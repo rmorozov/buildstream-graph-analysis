@@ -1,6 +1,6 @@
 # UX-2283: the hook splits each process's wall into CPU, run-queue wait and blocked time
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** Ruslan, 2026-12-18 (the scenario lab thread: "can't we derive something from knowing real traced durations and resource consumption profiles made by bga hook", then "yes, let’s file these rows these as well") | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** Ruslan, 2026-12-18 (the scenario lab thread: "can't we derive something from knowing real traced durations and resource consumption profiles made by bga hook", then "yes, let’s file these rows these as well") | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 
@@ -18,6 +18,446 @@ track: an architect shapes it
 ## Required Fix
 
 The hook reads `/proc/self/schedstat` at exit through its raw `read_proc` and adds `runq_ns=` and `run_ns=` to END, empty when unread (no CONFIG_SCHED_INFO, a refused read) or when it reads 0 run_ns beside non-zero utime + stime, as this container does. Children's wait is not folded in, for the same reason UX-379 gives for its counts. The reader derives `blocked = wall - cpu - runq` per process and sums it per element, `unmeasured` where the field is absent. A systems row: one Decision with `Proof:`, then the breaker's design pass (UX-1904).
+
+## Decision
+
+Amended:   (v3.1, session-written after breaker pass 3, 0 new Highs; no new route.)
+           P3-1 Med, clock rate: span is read from CLOCK_MONOTONIC_RAW, which NTP cannot slew. Pass 3 measured 0 of
+             103 over span at ADJ_TICK -8% and +8% with RAW, against 51 of 53 over with CLOCK_MONOTONIC.
+           P3-2 Med, sibling waits: off_cpu is per process and is never summed into an element figure. The element
+             gets sums of run and runq only. Pass 3's `head | gzip -1 | wc` read an element off_cpu of 2081 ms, 1.9x
+             its wall, which is the double count summing would publish. The waiter rule (reaped_us, ppid) now only
+             marks a record `waiter` for the page; it filters nothing.
+           P3-3 Low, live thread at END: END also requires num_threads == 1, read from the same /proc/self/stat
+             parse that hook.c already does for the start time. Pass 3: a thread live for 1 ms got words in 31 of
+             40 runs.
+           P3-4 Low, pid reuse: the ppid join keys on (pid, start time from START), not pid alone.
+           P3-5 Low, refusals: only a 5 µs SCHED_FIFO waker refuses (7 of 16); CFS at 8-32 spinners/CPU 0 of 600.
+             The report counts refused records beside measured ones.
+           P3-6 Low, vfork child exit(): pre-existing, unpaired record, no wrong words. Out of scope.
+           Throttling: cgroup v1 cfs_quota lands in runq (run 210 ms, runq 784-861 ms, off 3-6 ms per 1 s); the
+             note says so. cgroup v2 cpu.max is unmeasured.
+Amended:   (v3 re-shapes after breaker pass 2, UX-1905. New mechanism: each window end is a snapshot checked against
+           schedstat's own pcount, like a seqlock. All three cumulative tests become deltas within one image. The
+           claim narrows from "blocked" to "off CPU". Every bound in Proof is measured under load here, M1-M9.)
+           P2-1 High, window: the clock read sits between two schedstat reads, and the hook retries (3 times, then
+             refuses) unless field 2 and field 3 (pcount) are equal on both sides. The task therefore never left the
+             CPU around t0 or t1. Measured: 400 of 400 records under contention have run+runq <= span, min +1.8 µs (M1).
+           P2-2 Med, the leader's slice: END writes the words only when syscall(SYS_gettid) == getpid. texit: 40 of 40
+             refused (M2). I tried checking that field 1 equals the caller's thread clock instead: under load it
+             missed by ~125 ns and refused 5 and 21 of 200 leaders, so I rejected it.
+           P2-3 Med, steal: stolen time cannot be told apart per task, so the residual is published as off_cpu_ns,
+             "blocked, stopped or stolen", never "blocked". 4 one-per-CPU spinners: off 64/77/79 ms against
+             /proc/stat steal of 70/80/90 ms (M4). The short-spinner bound is gone; the guard asserts the identity.
+           P2-4 Med, dash `_exit`: the clause uses bash in bash. Both write END, and both read reaped_us > 0 (M7).
+             An `sh -c` level stays unmeasured, as it is today.
+           P2-5 Low, cutime carried across exec: reaped_us is the image's own RUSAGE_CHILDREN delta. The progs after
+             `bash -c "uname; exec progs"` reads reaped_us=0 (M7).
+           P2-6 Low, SIGCHLD SIG_IGN: the reader also counts a record as a waiter when a record of its invocation
+             names it as ppid. The residue is an untraced (static) child under SIG_IGN.
+           P2-7 Low, a thread under 1 ms: the threads test is an in-image delta at 10 µs. The smallest thread
+             measured, a 20 µs worker, adds 122992 ns of group CPU, and 7 of 7 were refused (M3).
+           P2-8 Low, threads in an earlier image: the delta covers this image only. spin_thread_exec's exec'd image
+             gets words, 3 of 3 (M8).
+           Suspects: the window's three clock reads use raw syscall(SYS_clock_gettime), so a libfaketime preload
+             cannot shift t1 alone. Throttled time under cgroup cpu.max is untested: the note says it lands in runq or
+             off_cpu, unmeasured which.
+Route:     END gains ` run_ns=N runq_ns=N span_ns=N reaped_us=N`: the image's leader on-CPU and run-queue time, the
+           CLOCK_MONOTONIC span between two pcount-checked snapshots (constructor and destructor), and the children's
+           CPU reaped in the image. The words are written only by the leader thread, and only when the image's group
+           CPU delta is within 10 µs of its run delta and the time namespace file is unchanged. The reader derives
+           off_cpu = span - run - runq, a residual it can prove non-negative, and sums run and runq per element over
+           measured processes and off_cpu over those that waited on no child.
+Rejected:  v2's order (one read, then the clock): a wait at the syscall return lands in runq outside span, 17-24 of
+             200 records over 1 ms (pass 2);
+           leader identity by field 1 == the thread clock: misses by ~125 ns under load (M1 diagnosis);
+           calling the residual "blocked": steal is in it (M4), and so are SIGSTOP and ptrace stops;
+           reading /proc/stat steal in the hook: it is host-wide, so it is no per-process figure. Host steal over
+             an element's span belongs to the host sampler, which already reads the field (tracer :1064): a
+             follow-up row;
+           run and runq only, with no span: narrower than needed, since the identity holds (M1). It is the fallback
+             if a breaker breaks the snapshot;
+           cumulative threads and children tests: they refuse exec chains and wrappers that exec (P2-5, P2-8);
+           every v1 and v2 rejection still stands (task/* sums, a window from START, empty words, an END on _exit).
+Files:     tools/native_trace/hook.c
+           tools/bst_native_build_tracer.py
+           bga/schemas.py
+           bga/anonymize.py
+           tests/unit/test_a_process_wall_splits_into_run_queue_and_blocked.py
+Size:      ~150 product lines (hook ~75, reader ~60, schemas ~15) and ~260 test lines
+Guard:     tests/unit/test_a_process_wall_splits_into_run_queue_and_blocked.py - under 4 spinners on 2 CPUs, 100
+           hooked short spinners all carry words with run+runq <= span, and sum(runq) > sum(run); a 2 s spinner reads
+           runq > run and runq >= 0.45 span; a sleeper reads off_cpu >= 0.9 span; join, a 20 µs thread and texit read
+           no words; the thread-exec image reads words; a bash-in-bash tree reads 2 waiters; a rewritten timens file
+           reads no words; reader fixtures cover pairing, `_join_entry`, absorb, run+runq > span as unmeasured, and
+           tokenize_line
+Mutation:  drop the pcount/runq comparison and take one read before t0 and after t1 (v2's order): clause 1 reds,
+           17-24 of 200 over span in pass 2. Also each reddens its clause: drop the gettid check (texit), the
+           threads delta (join), the reaped baseline (uname-exec leaf), the timens compare, `_SCHED_FIELDS` in
+           `_join_entry`, the `_LOG_KEYS` entries; swap fields 1 and 2 (contention)
+Class:     product
+Invariant: none across processes; the words ride inside END's single write(). Per record: run + runq <= span, by
+           construction (Proof Q2), measured at 0 violations in 600+ records (M1, M4, M9)
+Proof:     below: each bound is pasted from probe v3.c, the hook's END logic as a standalone preload
+Split:     one track, opus medium per dev_track_model.py (writes hook.c)
+Question:  none. The claim narrows to off_cpu (blocked, stopped or stolen). The Acceptance's "blocked near its wall"
+           holds as off_cpu (M5), and the Outcome names the deviation
+
+### Hook (tools/native_trace/hook.c)
+
+- `#ifndef` defines `SCHEDSTAT_PATH` and `TIMENS_PATH` (SEEN_SLOTS precedent) for the fixture clauses.
+- `sched_line(v[3])`: `read_proc`, then a hand-rolled parse of three digit fields (fd_number pattern; overflow
+  refused).
+- `snap(run, runq, t, late)`, at most 3 tries: tA = raw thread clock, read A, then t = raw CLOCK_MONOTONIC, then
+  tB = raw thread clock, read B. It accepts when A.run >= tA, B.run >= tB (the slice is flushed), A.runq == B.runq
+  and A.pcount == B.pcount. On accept, runq = A.runq and run = late ? B.run : A.run. With late at START and early at
+  END, run is never over-counted.
+- Constructor, inside `read_start` (it already saves errno and runs only with a log): `g_ok = snap(..., late=1)`,
+  then getrusage SELF and CHILDREN into g_cpu0 and g_ch0. The timens_offsets bytes it already reads go to g_tns0.
+- `format_sched`, END only, appended to `rusage[448]`, errno saved: return "" unless g_ok and gettid == g_pid. Then
+  getrusage SELF and CHILDREN, a re-read of TIMENS_PATH, and `snap(..., late=0)`. It writes the words only when the
+  snapshot is ok, the counters and clock did not go backwards, the timens bytes and read state equal g_tns0's, and
+  (cpu1 - g_cpu0) µs * 1000 <= (run1 - g_run0) + 10000. reaped_us = ch1 - g_ch0.
+- New: only the gettid syscall number. No new libc name; the glibc floor stays put (P3: `nm -D` diff empty in pass 1).
+- Cost, measured: the END work has a median of 23.5 µs under contention and 24.8 µs unloaded (M1, M9).
+
+Exits: unchanged. Only the destructor writes END, and is_mine plus gettid name the process and the thread. `_exit`,
+a signal and a vfork child carry no words. The window is the last image's.
+
+### Reader (tools/bst_native_build_tracer.py)
+
+- `_SCHED_FIELDS = ("run_ns", "runq_ns", "span_ns", "reaped_us")` joins `_RUSAGE_INT_KEYS`. An event carries them
+  only when all four are present. One tuple is read by `_end_fields`, `_join_entry` (:5496, copied from the hook
+  partner) and `_CpuTime.absorb`.
+- `_CpuTime.add`: no words, or run+runq > span, means `sched_unmeasured`. Otherwise run and runq are summed and the
+  record counts `sched_measured`. A record that is not a waiter (reaped_us == 0 and no record of its invocation
+  names it as ppid) also adds off_cpu; a waiter counts `sched_waiters`. Sums are None at 0 measured. Run level:
+  totals plus the three counts, and one note: run and runq are each process's main thread over its last image;
+  off_cpu is blocked, stopped (SIGSTOP, ptrace) or stolen by the hypervisor, summed over processes that waited on
+  no child; multithreaded images are unmeasured.
+- bga/schemas.py `cpu_time.properties`: the new keys. bga/anonymize.py `_LOG_KEYS`: the four words.
+- Report text, Perfetto, correlate and the page are untouched; follow-up rows carry the page and host steal.
+
+### Proof (this container: 6.18.44, 4 vCPU, PARAVIRT_TIME_ACCOUNTING per the breaker)
+
+Probe: /tmp/claude-0/-home-user/8a98816c-73e8-54c2-a730-bb1dd5d49ab8/scratchpad/v3/{v3.c,progs.c,summ.py}.
+
+```text
+M1 4 unhooked spin 40 + 200 hooked spin 0.006, taskset -c 0,1, two runs
+records 200 words 200 refused 0 | off_ns min 1986 max 1520356 off<0: 0 | span 2020.0 ms run 659.2 runq 1353.9
+records 200 words 200 refused 0 | off_ns min 1976 max 1020859 off<0: 0 | span 2212.7 ms run 702.9 runq 1506.6
+  tries max 1; dthr_ns (group-run delta, single thread) min -45156 max -5949; endcost_ns median 23522/23768
+  (field1 == thread-clock variant: refused 5 and 21 of 200, a[0]-ta = 124..138 ns)
+M2 texit x40 (leader spins, a thread calls exit): records 40 words 0 refused 40 ['notleader']
+M3 join 1: threads dthr 987430780 | join 0.0005: 533180 666730 569097 | join 0.00002: 124291 205876 122992
+M4 4 hooked spin 3, one per CPU: steal 7/8/9 ticks; off 64.4/76.7/79.3 ms; off/span max 0.007/0.010/0.019
+M5 sleep 1: run_ns=145456 runq_ns=0 span_ns=1000378764 off_ns=1000233308
+M6 4 spin 4 + hooked spin 2 on 0,1: run_ns=781373968 runq_ns=1215848934 span_ns=2000099410 off_ns=2876508
+M7 bash -c "uname; exec progs spin 1": progs reaped_us=0 off 5.9 ms
+   bash -c 'bash -c "progs spin 1; true"; true': bash reaped_us=966980, bash reaped_us=969557, progs reaped_us=0
+M8 spin_thread_exec x3 (pass 1's progs): words 3/3, dthr_ns -16099 -17266 -28864
+M9 unloaded 200 x spin 0.006: off<0: 0; off/span max 0.311 (runq/span max 0.044): steal, not contention
+```
+
+Questions:
+
+1. Whose counters are these? `/proc/self` resolves to the caller's tgid or fails, and gettid == getpid makes the
+   reader the leader itself (M2). The refresh before each read flushes the leader's own slice, so field 1 is
+   current (pass 1 P1).
+2. Is run + runq <= span? Between reads A and B pcount and runq did not move, so the task never left the CPU across
+   the clock read. Every wait counted in Δrunq therefore lies inside [t0, t1], and Δrun takes the later START and the
+   earlier END figure, so it never over-counts. M1: 0 of 400 violations under contention, min +1.8 µs.
+3. Is a reading real? A lagging field 1, `0 0 0` and `0 0 1` fail A.run >= tA. A group CPU delta beyond run by
+   10 µs means another thread worked in this image (M3, smallest 122992 ns). A changed timens file refuses the
+   window (pass 2: false refusals only).
+4. What is off_cpu? span less two exact in-window counters: blocked, stopped, or stolen (M4: off follows steal).
+   No component is claimed alone.
+Residue named for the breaker: a thread whose in-image CPU is under 10 µs (none seen); an untraced child under
+SIG_IGN; throttled time under cpu.max.
+
+### Guard clauses (one file; the only skip is fewer than 2 CPUs in the affinity set)
+
+1. Under 4 unhooked spinners on 2 CPUs: 100 hooked `spin 0.006` each carry words with run+runq <= span, and
+   sum(runq) > sum(run).
+2. A hooked `spin 2` under the same load: runq > run, runq >= 0.45 span, off_cpu <= 0.1 span (M6 0.0014; M4 max 0.019).
+3. A hooked `sleep 1`: off_cpu >= 0.9 span.
+4. `join 1`, `join 0.00002` and `texit` carry no words. `spin_thread_exec` carries words.
+5. `bash -c 'bash -c "spin 1; true"; true'` through the reader: sched_waiters 2, and off_cpu is the leaf's.
+   `bash -c "uname; exec spin 1"`: the leaf is measured.
+6. Fixtures: SCHEDSTAT_PATH missing, `0 0 0`, `0 0 1` or `12a 3 4`: no words. TIMENS_PATH rewritten during
+   `sleep 0.5`: no words.
+7. Reader fixtures: pairing, `_join_entry` with a spine partner, two absorbed `_CpuTime`s, run+runq > span counted as
+   unmeasured, a SIG_IGN parent made a waiter by its child's ppid, and `tokenize_line` keeping the words.
+Clauses 1-6 run here and in ci.yml's `test` job on ubuntu-latest; the Outcome pastes both junits. Steal on that
+runner is unknown, and only clause 2's 0.1 bound depends on it.
+
+## Attacks
+
+### Pass 1, on Decision v1
+
+Kernel 6.18.44 (CONFIG_SCHED_INFO=y, SCHEDSTATS off, HZ=250, 4 CPUs). Scratch `/tmp/breaker-ux2283`: `hook_sched.c`
+(hook.c plus the Decision's `format_sched`, built as `hook.so`), `progs.c`, `rd.c`, `fse.c`, `run.sh`, `many.py`.
+No lane code exists; "reproduced" means through the scratch hook and, where named, the tree's own reader.
+
+1. **High** · identity · reproduced - a multi-threaded process whose main thread waits reads blocked ~= wall while
+   its other threads run. `progs join` (worker spins 1 s, main joins): wall 1000.5 ms, run 1.5, runq 0, blocked 999.0,
+   utime+stime 981.6. Same class, both cases the Decision names and leaves unhandled: `pexit` (leader pthread_exits,
+   worker spins 1 s then exit()): blocked 1001.5 of 1003.0; `spin_thread_exec` (leader spins 0.5 s, a thread execs a
+   hooked image): the tree's `stream_records` pairs one record, exec_chain 2, duration 0.503 s, cpu_us 497398, run
+   2.8 ms, so blocked 0.50 s. lld/mold, rustc codegen, JVM tools, `xz -T`, `zstd -T` all wait on the main thread.
+   Proof 4 calls this out; the Invariant (run + runq + blocked = wall) holds while the claim is false. Input for the
+   guard: the `join` program; blocked must not be emitted. A check from the same line: in every single-threaded
+   run here utime+stime equalled run_ns to the microsecond (spin 1 s: 989.8/989.8; contention: 694.7/694.7; sleep:
+   1.2/1.2); it differed by >= 480 ms in all three cases above. Refusing (`sched_unmeasured`) when
+   cpu_us - run_ns > a tick closes all three.
+2. **Medium** · capacity (zero) · reproduced - Proof 3 is false: `0 0 1` is not "the kernel does not account".
+   proc_pid_schedstat prints se.sum_exec_runtime without update_curr, so a running task's field 1 lags its current
+   slice. `rd` (no hook): first read `0 0 1`, then clock_gettime(CLOCK_THREAD_CPUTIME_ID)=1046650, the next read
+   `1046650 0 1`; first read 0 in 3/5 cold runs, 3/200 in a loop. This kernel accounts: a python spinner read
+   `316391446 81995 2`, the contention shape run 694.7/runq 1306.3 ms. So the clause 4-5 skip ("field 1 reads 0 for
+   this process") and "unmeasured here" are wrong (both clauses run and pass here: runq 0.65 wall, blocked 0.001;
+   sleeper blocked 0.999), and the lag reads as blocked: a 1 s spinner blocked 10.2 ms; 300 x `spin 0.006` max
+   blocked 3.61 ms = 0.40 of wall. Input: refresh before the read - a raw `syscall(SYS_clock_gettime,
+   CLOCK_THREAD_CPUTIME_ID)` when gettid == getpid (no new libc name) - then assert field 1 >= that value.
+3. **Medium** · mode never run (spine on) · reasoned - `_join_entry` (bst_native_build_tracer.py:5495-5537) keeps
+   the spine record and copies a whitelist from the hook partner (children_cpu_us, children_max_rss_kb,
+   max_rss_kb, cpu_us); run_ns/runq_ns are not in it and `_join_entry` is not in Files. Every COVERAGE_BOTH process
+   then counts `sched_unmeasured`: UX-379's trap at the merge, not at pairing. Input: a capture with the spine on.
+4. **Medium** · identity (time namespace) · reproduced - an exec chain that crosses `unshare -T` shifts end_ts by
+   the monotonic offset. `LD_PRELOAD=hook unshare -T --monotonic 100 ./progs spin 0.1`: the tree's reader pairs one
+   record, exec_chain 2, duration_s 100.101, run 100.1 ms, so blocked 100.0 s. Wall is wrong before this lane; this
+   lane turns it into a contention claim. Input: that command; blocked must be refused when START and END ran in
+   different time namespaces (read_start already reads timens_offsets).
+5. **Medium** · scale (fold) · reproduced - summing blocked per element counts a wrapper's wait on its child.
+   `bash -c 'dash -c "./progs spin 1; true"; true'`: progs run 987 ms of 1000 wall; bash run 3, blocked 1001;
+   element sum wall 2004, run 990, blocked 1014, so a CPU-bound element reads half blocked. One level of nesting
+   adds one wall. cutime+cstime > 0 on the same line marks a waiter. Input: that tree; the element's blocked must
+   not count reaped-child waits as blocked.
+6. **Low** · two orders (fork, then exec) · reproduced - Proof 4's "bounded" has no bound. A fork child spins 0.5 s,
+   then execs a hooked `sleep 0.2` (`fse 0.5`): wall 200 ms, run 486.5 ms, runq 6.1, blocked clamped to 0, so a real
+   200 ms block disappears. The rejection of a START baseline is unsound: the reader pairs from the chain's first
+   START (:5293), so the first image's baseline loses no image's wall.
+7. **Low** · mode (SIGSTOP / ptrace-stop) · reproduced - `progs stop` held 1 s, then CONT: wall 1.001 s, run 1.8 ms,
+   blocked 0.999 s. Stopped time, including the spine's fork and exec stops, reads as blocked. State it in the note.
+8. **Low** · mode (version skew) · reproduced - today's reader on a new END: the fast parser returns None, the
+   general one stops at `run_ns=`, so `cmd=''` and `start=None` (start is UX-1864's pairing identity). With the keys
+   added to `_RUSAGE_INT_KEYS` both parsers return cmd, start and both values. This bites only if a hook outruns its reader.
+9. **Low** · pre-existing · reproduced - `anonymize.tokenize_line` with bundle's `_public_words()` pseudonymizes
+   every END key outside `_LOG_KEYS` (cutime, nivcsw, and now run_ns/runq_ns: `m-0p5xy8tu=5000000`), so a
+   tokenized raw log's END does not re-parse past `stime`.
+
+Clean (tried, nothing broke): `/proc/self/schedstat` from a non-leader thread calling exit() is the leader's
+(`thrd_exit_leader_spins`: run 998.0 = leader, utime+stime 1981.5 group). Counters carry across exec
+(`spin_exec`: run 501.3, wall from first START 502.2). Undefined dynamic symbols are identical to today's hook
+(`nm -D --undefined-only` diff empty), so the glibc floor does not move. errno: atexit handlers run before the
+destructor (a program's errno 1234 still 1234), and END already calls open/write/close. Line size: ENDs are 269-305
+bytes; `line[8192]` caps every line and cmd= is cut to fit, so the maximum length does not grow. The log is a
+regular O_APPEND file and no FIFO path reaches it, so PIPE_BUF does not apply. rusage[448] holds the 12 fields plus
+57 bytes. Not tried: ENOSPC and short writes (no new write), seccomp-filtered openat (same syscall as today), and a
+kernel printing `0 0 0`.
+
+### Pass 2, on Decision v2
+
+new Highs: 1
+
+Kernel 6.18.44 (CONFIG_SCHED_INFO=y, SCHEDSTATS off, PARAVIRT_TIME_ACCOUNTING=y, IRQ_TIME_ACCOUNTING off, HZ=250,
+NO_HZ_IDLE, TIME_NS=y, 4 vCPUs, /proc/stat steal moving). Scratch
+`/tmp/claude-0/-home-user/8a98816c-73e8-54c2-a730-bb1dd5d49ab8/scratchpad/breaker-ux2283-p2`: `sh2.c` (v2's hook
+text as a standalone preload: refresh then schedstat read then t0 at the constructor; t1, refresh, read, getrusage
+and timens re-read at the destructor; the threads, order, refresh and timens refusals), `sh3.c` (sh2 with each clock
+read bracketed by two schedstat reads), `progs.c` (pass 1's), `p2.c`, `tn.c`, `cost.c`, `fse2.c`. No lane code
+exists, so "reproduced" means through sh2.so; the dash END row used the repo's own hook.c built unchanged.
+
+#### Pass 1, answered?
+
+| # | answered | measured through sh2.so |
+|---|---|---|
+| 1 threads | yes, for the three named | `join` refused=threads, `pexit` refused=end, `spin_thread_exec` refused=threads. Residue: findings 2 and 7 |
+| 2 lag | yes | `spin 1` blocked 0.30 ms (pass 1: 10.2 ms). Short spinners still miss the guard bound (finding 3), but the cause is not lag |
+| 3 spine join | in text only | `_join_entry` is at :5496 and today copies only children_cpu_us and children_max_rss_kb. There is no code to run yet |
+| 4 time namespace | yes | `unshare -T --monotonic 100 progs spin 0.1`: span 100.09 ms, blocked 1.40 ms. A setns mid-image is refused (Tried and held) |
+| 5 wrappers | yes, for bash, make and timeout | bash cu=995405, make cu=980376, timeout cu=497920: all waiters. Gaps: findings 5 and 6 |
+| 6 fork, then exec | yes | `fse2` (the child spins 0.5 s, then execs `progs sleep 0.2`): span 200.28 ms, blocked 200.08 ms |
+| 7, 8, 9 | in text | nothing to run until the reader exists |
+
+#### Findings
+
+1. **High** · two orders (preemption at the gap syscall) · reproduced - the error bound in "the order bounds the
+   error" is false, and the Invariant fails under contention. In v2's order the refresh/read syscalls sit outside the
+   span at both ends: START is read, then t0; END is t1, then read. A syscall return is a preemption point. A wait that
+   starts there lands in runq_ns (run_delay is added at arrive, before the read) but falls outside span_ns. Input: 4
+   unhooked `progs spin 60` plus 200 hooked `progs spin 0.006`, all `taskset -c 0,1`. Two runs gave 17/200 and
+   24/200 records with run+runq-span > 1 ms. The worst was run 6.05, runq 9.11, span 6.05 ms (runq/span 1.50). Summed
+   over 200 records: span 1855 ms, run 682, runq 1376, so the element's runq is 14.8% outside any window (204 ms). The
+   reader's clamp hides this: blocked is 0 while run+runq > span. The Invariant says run+runq+blocked = span, and the
+   Decision allows a few µs. Same load with `sh3` (schedstat, clock, schedstat at each end): 0/200 below -1 ms
+   (min -0.001 ms), runq/span at most 0.76. No guard clause can see this. Clause 2 runs one 2 s spinner and clause
+   5 runs unloaded. Input for the guard: the short spinners under clause 2's load, with run+runq <= span + 0.1 ms
+   on every record. A cheap close: bracket each clock read and refuse or retry when field 2 or field 3 (pcount)
+   moves.
+2. **Medium** · identity (the leader's slice, caller not the leader) · reproduced - the named residue is not bounded
+   by 1 ms. getrusage's thread_group_cputime refreshes only the caller. It reads the other threads'
+   sum_exec_runtime as stale as schedstat does. So when a non-leader calls exit() while the leader runs, the threads
+   test does not see the leader's unflushed slice. Input: `p2 texit` (the leader spins; a thread sleeps 50 ms, then
+   calls exit()), 40 runs. 39 runs wrote words and 1 was refused. Blocked: median 1.88 ms, max 6.99 ms (14% of a
+   50 ms span) for a leader that never left the CPU. The Proof's Q1 ("passes only when the leader holds all but
+   1 ms") and the 1 ms residue are both false here. The bound is a tick or more. Input: refuse at END unless
+   gettid() == getpid(). That also closes `thrd_exit_leader_*` without relying on the refresh check.
+3. **Medium** · capacity (steal) and guard bound · reproduced - with PARAVIRT_TIME_ACCOUNTING the rq clock leaves out
+   steal, so stolen time reads as blocked. The note's "blocked is off CPU and not runnable" is false for it. Input:
+   4 hooked `progs spin 3`, one per CPU (no runq contention), 3 rounds. Summed blocked was 51.9 / 55.1 / 76.9 ms
+   against /proc/stat steal deltas of 60 / 80 / 90 ms (USER_HZ x 10). Clause 5's bound does not hold on this
+   container. Hooked `progs spin 0.006` alone: 14/200 records, and 18/300 pinned to CPU 2, had blocked > 0.1 span
+   (up to 1.36 ms, refusals 0). As clause 5 is written (50 per trial, all must pass): red 4/8 trials unloaded,
+   1/8 with one sibling spinner on CPUs 0,1, 3/8 with five. The Decision says clauses 2-7 run here and pass. The
+   note must name steal (and IRQ time where IRQ_TIME_ACCOUNTING=y), and clause 5 needs a bound that holds.
+   Whether ubuntu-latest's Hyper-V guests report steal is a suspect (not run).
+4. **Medium** · mode never run (`_exit`) · reproduced, guard spec - dash leaves by `_exit`, so it writes no END at
+   all. Repo hook.c built unchanged, `bash -c "dash -c 'progs spin 0.2; true'; true"`: START for bash, dash and
+   progs, END for progs and bash only. Clause 7's "sched_waiters 2" therefore cannot hold. dash counts as
+   unmeasured (or unpaired) and only bash is a waiter. The clause never tests a middle waiter that writes END.
+   Since /bin/sh is dash on Debian/Ubuntu, every `sh -c` level is unmeasured, never a waiter. Input:
+   `bash -c 'bash -c "spin 1; true"; true'` and a two-recipe `make`, for sched_waiters 2.
+5. **Low** · identity (a waiter that execs) · reproduced - RUSAGE_CHILDREN survives exec, so a wrapper that reaps a
+   child and then execs the real work makes its leaf a waiter. `bash -c "uname >/dev/null; exec progs spin 1"`:
+   progs run 997 ms, span 1000, cu=1296, so excluded. The same with `dash -c 'x=$(uname); exec progs spin 1'`
+   (cu=1317). The split loses the CPU-bound leaf. It is unmeasured, not wrong, but the counts call it a waiter.
+   Input: that command; the leaf is measured. One close: compare children_cpu_us against a constructor baseline.
+6. **Low** · identity (a waiter with zero cutime) · reproduced - with SIGCHLD set to SIG_IGN, children are auto-reaped
+   and never added to cutime. `p2 sigign 1 progs` (the parent ignores SIGCHLD, forks progs spin 1, wait()s): parent
+   cu=0, blocked 1001 ms, counted as a non-waiter. The child's own record has run 991 ms, so the element's blocked
+   counts the wait once more. That is attack 5's double count, through a rarer door.
+7. **Low** · identity (live threads under 1 ms) · reproduced - the named residue, measured. `p2 tjoin 0.0005` (a
+   worker spins 0.5 ms while main joins): words written, run 0.28, span 0.86, blocked 0.58 ms (68% of span).
+   0.9 ms and 1.2 ms are refused. The note's "multithreaded processes are unmeasured" is false below 1 ms. "The
+   guard's 0.1 bound is wider than that" compares against no clause: none runs a threaded process with words, and
+   on clause 5's 6 ms processes 1 ms is 0.17 of span.
+8. **Low** · mode (threads in an earlier image) · reproduced - both counters accumulate across exec, so an image
+   whose chain once had threads is refused for good. In `spin_thread_exec` the exec'd image is single-threaded and
+   still refused=threads (cpu 499064 us against leader run 2806 us). Go and other threaded launchers that exec make
+   their whole chain unmeasured. This is a false refusal, not a wrong number.
+
+#### Suspects (reasoned, not reproduced)
+
+- The hook takes t0, t1 and the refresh through libc `clock_gettime` (PLT). A second preload that interposes it
+  (libfaketime, including its speed mode) and whose constructor runs after the hook's could fake t1 but not t0. The
+  START/END ts are already exposed today. Pass 1 proposed a raw syscall for the refresh.
+- CFS bandwidth throttling (cpu.max in a CI container) could count throttled time as runq or as blocked, depending
+  on whether 6.18's task-based throttle dequeues. There was no cgroup v2 cpu controller here to try it.
+- Steal on ubuntu-latest (Hyper-V): unknown. It decides whether finding 3 flakes CI as it does here.
+
+#### Tried and held
+
+- **timens_offsets**: correct, and cheap at 1.44 µs per read (`cost`, 20k reads; refresh plus schedstat 1.56 µs,
+  getrusage 0.25 µs). The file shows the time namespace *for children*, not the clock's own. `tn` unshares and
+  writes `monotonic 100`: own clock delta 0.000 s, the file reads 100, refused=timens. That is a false refusal, and
+  harmless. `tn setns` (own clock +100.000 s mid-image): refused=timens. At exec the two namespaces coincide and setns
+  sets both, so no realistic path changes the clock with the file unchanged. Proof Q2's wording ("the offsets the
+  clock was read under") should say for_children.
+- **Destructor-only END**: `_exit`, signal death and an exec write no END at all (pre-existing), so no wrong words
+  can come from them. A fork child and a vfork child exiting through exit() fail is_mine. The window is the last image's (fse2).
+- **Guard clause 2 on two CPUs** (4 spinners for 3 s, hooked `spin 2`, `taskset -c 0,1`, 3 runs): runq/span 0.64,
+  0.63, 0.58; blocked/span 0.004, 0.003, 0.001. Clause 3 sleeper: blocked 1000.19 of 1000.41 ms. Clause 4: refused.
+- **Waiter rule on trees**: bash, make, timeout all have cu > 0 and are excluded. `env A=1 nice progs spin 0.5`
+  (exec wrappers): one record, cu=0, blocked 5 ms.
+- **Signal/failed write/fd/scale**: no new write, fd or shared state. A signal or SIGSTOP in a gap is finding 1's
+  class. The hook adds about 5 µs per process (cost above), so 1000x the processes adds 5 ms per 1000 of hook CPU.
+- **Not tried**: ENOSPC and short writes (no new write), seccomp-refused openat (words absent, as today), a kernel
+  printing `0 0 0`, the reader's `_join_entry`, `_LOG_KEYS` and parser changes (no code yet).
+
+### Pass 3, on Decision v3
+
+new Highs: 0
+
+Kernel 6.18.44 (PREEMPT_DYNAMIC, HZ=250, PARAVIRT_TIME_ACCOUNTING, 4 vCPUs, pid_max 32768, cgroup v1 `cpu` with
+cfs_quota, no NTP daemon, adjtimex freq 0). Scratch
+`/tmp/claude-0/-home-user/8a98816c-73e8-54c2-a730-bb1dd5d49ab8/scratchpad/breaker-ux2283-p3`: `b3.c` (the breaker's own
+build of v3's END logic as a preload: raw `syscall(SYS_clock_gettime)` for all three clocks, tA/A/t/tB/B snaps with 3
+tries, late at START, gettid gate, in-image group-CPU delta at 10 us, timens compare, reaped baseline), `b3raw.c`
+(b3 with span on CLOCK_MONOTONIC_RAW), `pr.c` (spin, sleep, join, texit, ste, live, sig, vfork*, sigign), `wk.c`
+(nanosleep waker, optional SCHED_FIFO), `sx.c`, `clk.c`/`tick.c` (adjtimex freq and tick), `storm.sh`, `par.sh`,
+`clauses.sh`, `reuse.sh`, `sm.py`. The architect's summ.py was not used. No lane code exists, so "reproduced" means
+through b3.so; the vfork row used the repo's hook.c built unchanged.
+
+#### Pass 2, answered?
+
+| # | answered | measured through b3.so |
+|---|---|---|
+| 1 window | yes | 0 of 1912 records with run+runq > span under contention: 200 each at 8/16/32 spinners per CPU on 0,1 (min off +2.3/+3.4/+3.6 us), 400 parallel at 8/CPU, 512 parallel on one CPU, 600 under wakers incl. SCHED_FIFO |
+| 2 leader | yes | `texit` 10/10 refused=notleader |
+| 3 steal | yes | 4 hooked `spin 3`, one per CPU: off 60.7 / 81.2 ms against /proc/stat steal 60 / 80 ms |
+| 4 dash `_exit` | yes, bash in bash | `bash -c 'bash -c "pr spin 0.3; true"; true'`: both bash reaped_us 298333 / 302587, leaf 0 |
+| 5 cutime across exec | yes | `bash -c "uname; exec pr spin 0.3"`: pr reaped_us=0 |
+| 6 SIG_IGN | yes, absent pid reuse | `pr sigign`: parent reaped_us=0, child names it as ppid. Residue: finding 4 |
+| 7 thread under 1 ms, joined | yes | `join 0.00002` 3/3 refused=threads. Residue: finding 3 (a live one) |
+| 8 earlier-image threads | yes | `ste` (thread execs `pr spin 0.2`): 3/3 words, run 199-200 ms |
+
+#### Findings
+
+1. **Medium** · capacity (clock rate) · new · reproduced - "run + runq <= span, by construction" assumes the scheduler
+   clock and CLOCK_MONOTONIC tick at one rate. NTP slews only the second. Input: `adjtimex` ADJ_FREQUENCY -500 ppm
+   (the kernel's steady-state range), 200 hooked `spin 0.006` on idle CPU 2: 77/200 records with run+runq > span
+   (min off -879 ns). ADJ_TICK 9200 (-8%, within chrony's default maxslewrate of 83333 ppm): 51/53 over, a 2 s
+   spinner by -167 ms. The other direction passes every check: tick 10800 (+8%) gives a CPU-bound 2 s spinner
+   off_cpu 153-172 ms (7.7-8.6% of span), published as words. The reader counts the negative side as unmeasured;
+   the positive side is wrong by the slew rate. Close, measured: span on raw CLOCK_MONOTONIC_RAW (b3raw.so, no new
+   libc name, and the timens test becomes moot): 0/103 over at both ticks; off back to 1-30 ms (steal). Input for
+   the guard: clause 1 under ADJ_TICK 9200 in a fixture, or span from a clock adjtimex cannot move. Medium, not
+   High: steady-state CI offsets are tens of ppm, and only a slew in progress moves a record by more than steal.
+2. **Medium** · scale (fold, sibling waits) · new · reproduced - the waiter rule only drops waits on children. A
+   pipeline's reader waits on a sibling and counts as a non-waiter, so pass 1's double count comes back through
+   pipes. `bash -c "head -c 300000000 /dev/zero | gzip -1 | wc -c"`: gzip run 1085 of 1104 ms span, yet head off
+   959 ms and wc 1103 ms both add off_cpu. The element reads off_cpu 2081 ms, 1.9x its wall, for a CPU-bound
+   pipeline. `pr spin 1 | cat`: cat adds 1000 ms. The note's wording ("summed over processes that waited on no
+   child") is literally true. The figure still does not say "the element waited". Input: that pipeline; the
+   element's off_cpu must not exceed its wall.
+3. **Low** · identity (a live thread at END) · new · reproduced - "an in-image threads delta of at most 10 us" is a
+   bound on flushed time only. getrusage refreshes only the caller, so a thread still running on another CPU at
+   END is up to a tick stale (4 ms at HZ=250). `pr live 0.02 L` (a thread starts L before main returns and spins
+   through exit), 40 runs each on CPUs 0,1: L=1 ms gives 31/40 with words (dthr max -22.7 us), L=3 ms 11/40,
+   L=8 ms 0/40. The leader's run/runq/off stay correct, but "multithreaded images are unmeasured" is false for
+   them, and up to a tick of worker CPU per process leaves run's sum. Input: `live 0.02 0.001`, no words. One
+   close: num_threads == 1 at END (/proc/self/stat field 20) next to the delta, which still covers dead threads.
+4. **Low** · identity (pid reuse) · new · reproduced (records), rule applied by sm-style script - "a record of its
+   invocation names it as ppid" has no instance key. Input: `unshare -pf`, pid_max 400, a hooked `pr sleep 0.3`
+   (pid 321), churn until 321 recurs, then a hooked SIG_IGN parent takes 321 and forks a child (322, ppid=321). The
+   rule as written makes both 321 records waiters: the sleeper's 300.1 ms off_cpu is dropped. The invocation is one
+   sandbox (bwrap_shim.py:919), whose pid namespace inherits pid_max 32768, so this needs an element with >32k
+   processes. `_parent_rows` (:6416, the instance alive at the child's start) is the precedent. Input: that log.
+5. **Low** · capacity (refusals under an RT waker) · new · reproduced - no retry storm under CFS load: 8/16/32
+   spinners per CPU, 0 refused of 600, every END on try 1; 16 CFS nanosleep(1 us) wakers on one CPU: 0 of 200
+   refused, 19 ENDs and 23 STARTs on try 2. A SCHED_FIFO waker every 20 us: 0/200 refused, 1 END on try 3. Every
+   5 us: 7 of 16 refused (6 at START, 1 at END). Builds do not run RT wakers, so this is a refusal rate, never a
+   wrong word.
+6. **Low** · mode (vfork child calls exit()) · pre-existing · reproduced on base hook.c - the child consumes the
+   shared fini list. The child's destructor returns on is_mine, and the parent then writes no END at all. Base
+   hook, `pr vforkexit 0.1`: START with no END, 2/2. No words, so nothing wrong, but the parent is unpaired.
+
+#### Suspects (reasoned, not reproduced)
+
+- Throttling, answered: cgroup v1 cfs_quota 20 ms/100 ms here lands throttled time in **runq**, not off_cpu. Alone:
+  run 210-220 ms, runq 784-861, off 3-6 ms of 1.0-1.08 s. With an unhooked sibling in the group: run 99-101, runq
+  897-903 ms. The note should say runq includes cpu.max throttling. Whether cgroup v2 cpu.max on the CI runner does
+  the same is not run.
+- The invocation id is the shim's host pid (bwrap_shim.py:1999). Under pid_max 32768 a long `bst build` can reuse
+  it, so two sandboxes would share `inv`, and finding 4's rule would then collide on every pid. Not run.
+- chrony's slew rate on ubuntu-latest at job start: unknown. It decides how far finding 1 moves CI records.
+
+#### Tried and held
+
+- **Snapshot vs preemption**: pcount is a 64-bit count incremented on every arrival, so two switches cannot cancel,
+  and equality needs no arrival between A and B. Forced with a SCHED_FIFO waker at 20 us: 49 ENDs and 71 STARTs
+  retried, 0/200 over span. A mid-read preemption gives A.runq != B.runq. Steal inside a snap moves no pcount and
+  lands in off (row 3).
+- **Signals between reads**: a 2 kHz SIGALRM handler spinning 200 us, 20 runs unloaded and 20 under 4 spinners on
+  0,1: 80 records, 0 over, 2 STARTs retried. A handler calling exit() during exit hangs 2/100 unhooked: UB, not the
+  hook.
+- **vfork**: `pr vforkexec 0.2`: child image words (run 196-198 ms), parent a waiter (reaped_us ~199000).
+- **Guard clauses 1-3 on 2 CPUs**, 8 trials (`clauses.sh 8`): clause 1 8/8 pass (runq/run 1.74-2.18), clause 2 8/8
+  (runq/span 0.590-0.667, off/span 0.0002-0.0040), clause 3 8/8.
+- **cgroup cpu.max**: run+runq <= span held in all 5 throttled records.
+- **Not tried**: cgroup v2 cpu.max, ENOSPC and short writes (no new write), seccomp-refused openat, the reader's
+  `_join_entry` and parser (no code), 1000x scale of END cost (pass 2: ~25 us per process).
 
 ## Out of Scope
 

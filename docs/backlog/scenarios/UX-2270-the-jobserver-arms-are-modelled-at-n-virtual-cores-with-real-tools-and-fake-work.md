@@ -700,6 +700,98 @@ token take by wrappers (capacity 1); controller add/withdraw (mode 2, order 3); 
 proxy 6, 16); output naming and readers (mode 10, proxy 12-13). Not tried: scale past 1000 concurrent payloads
 (13's graph caps concurrency near 200; `ulimit -n` 20000 here), ENOSPC on the records file (the walk names it).
 
+### Pass 2, on Decision v2 (4ca64eb8e)
+
+Read v2 (`/mnt/project-files/sim-lane-226/decision-v2.md`, the branch head) against the code at 4ca64eb8e; ran in
+the container (host gcc 13.3, pinned make 4.4.1, this tree's `bga-token`); scratch `/tmp/claude-0/brk2270`
+(`t.py`, `pl/{cc1,as,collect2}`, `gccshim`, `payload2.log`). Closed by v2 and checked: 3 (two integrals), 5 (key from
+the positional input; as's `-o` less `.o` gives `unit_07.c`, `payload2.log` line 1), 6 (sigma one column), 7, 8 for
+listeners, 9 for charges, 11, 13 for the bst route, 14, 15, 17, 19, 20; 1 for the dtlto cap (token.c:1823-1825:
+`--cap` bounds the tokens read past `--slots`, and N - width + 1 exceeds the N - width the pool holds, so it does not
+bind; the wrapper's ask is BST_TRACE_WRAPPER_CAP = N). The -B prefix reaches `as` and `collect2` too (`payload2.log`).
+"new" below means v2 introduced it or v1's answer does not close it.
+
+1. capacity edge · the saturation probe's population · v2 (2) "once the pool is full must read busy >= capacity - 1
+   in >= 90% of ticks, else every auto and patched arm at that N is refused". **High, new.** "Pool full" is not
+   "saturated": once the pool reaches ceiling - 1 it stays there through the giant's drain, the link and the
+   install, where a correct model reads busy far below capacity - 1. examples/11's giant is 256 equal units: at N
+   width the compile phase is 256/N unit-times and the drain about one, plus the link (one collect2 charge) and the
+   install. At A72 cost (1.6 s), N 16: 16 waves = 25.6 s, drain 1.6 s plus link and install ~2 s -> ~12% of
+   full-pool ticks under capacity - 1; N 32: 8 waves, ~22%; N 64: 4 waves, ~36%. The probe refuses every auto and
+   patched arm at 16, 32 and 64 on a model whose busy is right, so no 16-64 auto number can print. Input: judge only
+   ticks where the vault is empty (every token held, `_count_tokens == 0`, `controller.py:433`) and the records'
+   R + B + T >= N; a correct model passes, a charges-only busy (v1) still fails at 14.4.
+2. proxy · the contention band at an unmeasured N · v2 (4) "every arm runs twice, s = 1 and s = the nearest host's
+   s(1)". **High, new.** A constant s stretches every charged second of both arms alike, so it cancels in the arm
+   delta, which is the number the lane predicts: a compute-bound wall is s x CPU / width, and
+   (s W_auto)/(s W_off) = W_auto/W_off. The band's width on a delta is only the unscaled real share (T, the
+   uncharged classes), a few points, while the effect it exists for is the slope of s between the arms' widths:
+   cap3 at N 32 runs off at u 3/32 and auto at u 1; Graviton's own table gives s(0.09) = 1.0, s(1) = 1.155, a
+   15.5-point shift in the delta that neither edge contains. The output then prints a narrow band around a
+   delta that is wrong without saying so. Input: the band's edges are s(u) = 1 everywhere and s(u) = the nearest
+   host's table at each arm's own u (or its slope scaled to N), and model_reading prints the delta at both.
+3. proxy · T is runnable, not running · v2 (2) "T = the real runnable count from /proc/loadavg less the accountant".
+   **Medium, new.** Measured (`t.py`, 200 reads at 10 ms): idle T = 0 (199/200); with 12 spinners on this 4-CPU
+   container T = 12 (192/200), though 4 run. T counts the container's run queue as modelled cores: when the real
+   CPUs saturate, the queued harness both lasts longer (real speed /3 here) and is counted in full in busy, in the
+   payloads' share `N/(R+B+T)`, and in PSI's `R+B+T > N`. The after-run refusal allows real busy >= 0.9 x real CPUs
+   in 10% of samples; ten clustered 100 ms samples fill one 2 s PSI window (pct 1.0 -> avg10 +18 > 10), so a burst
+   reaches `cpu_psi` withdrawals (`controller.py:381`, :386). Input: T = min(running, real CPUs) scaled by the
+   real-speed ratio, or refuse a window whose PSI rise coincides with real saturation.
+4. identity collides · `drop` ends charges, not processes · v2 (9). **Medium, new.** `drop` EOFs the charges, but a
+   straggler past its payload (cc1-real, ld, a configure, a spinning recipe in a sandbox orphaned by
+   `killpg(bst, SIGKILL)`, UX-2210 attack 2) keeps running, and T, VM-wide, now counts it as busy in the next arm
+   (v1 had no T, so this route is new). `mark`'s live check reads charges only. Input: `mark` refuses until T
+   reads 0 over 1 s, or the driver reaps bst's descendants as a subreaper before `mark`.
+5. capacity edge · the control socket's path · v1 attack 8, not closed. **Medium.** The fchdir bind covers listeners;
+   `<model_dir>/control.sock` is bound and connected by absolute path (the accountant at start, `verify` in the
+   tracer, the driver), with `model_dir` under `--out`. Repro as pass 1: a 122-byte path -> `AF_UNIX path too
+   long`. Input: the 120-byte case for the control socket, bound the same way and connected by a short path.
+6. mode never run · the wrap's escapes · v2 (10) "only tools/vcpu/unwrap() reads inside". **Medium, not closed.** The
+   tracer writes measured content outside `args.output`: `write_resource_profile` beside it for the run store's
+   aggregate (`bst_native_build_tracer.py:12582-12585`), the `--run-dir` extraction with the jobserver block
+   (:12587-12614, and the Decision's arms pass `--run-dir`), a second `json.dump(report)` to `args.output`
+   (:12626) that a wrap.write at :12574 alone misses, `--json` and the text report on stdout (:12628-12631), and the
+   `.jobserver_ledger.jsonl` and `.jobserver_status.json` side files. Input: the guard lists every file a modelled
+   capture leaves and asserts each is wrapped or carries the stamp, and the second dump goes through wrap.write.
+7. mode never run · readers.py's grep · v2 (1) "a guard reds on an unlisted one". **Medium, not closed.** The patterns
+   (Python `os.cpu_count`, `sched_getaffinity`, `cpu_count(`; C `sched_getaffinity`, `_SC_NPROCESSORS`; shell
+   `nproc`, `getconf`) miss core counts read today: `read_cpu_sample` counting `cpuN` lines of /proc/stat
+   (`bst_native_build_tracer.py:1195-1196`); sysfs topology (`tools/_run_context_common.py:48`,
+   `tools/bga_snapshot.py:78`), which feeds `host_manifest` and `physical_cores` into the capture
+   (`_run_context_common.py:177`, `bga/hostinfo.py:184-185`); `/proc/cpuinfo` (`examples/20-forced-width/check_gate.py:117`);
+   Python's `os.sysconf("SC_NPROCESSORS_ONLN")` (no leading underscore). A modelled capture's header says 4 cores
+   and nothing names it. Input: the grep adds `cpu[0-9]`/`startswith("cpu")`, `devices/system/cpu`, `cpuinfo` and
+   `SC_NPROCESSORS`, and the mutation plants one of each.
+8. proxy · the `link` row reads collect2's own CPU · v1 attack 12, not closed. **Medium.** collect2 forks ld and waits;
+   the hook's END `utime + stime` (self) for collect2 holds none of ld's work, and ld is not a payload kind. The
+   giant's real link (256 objects of 9800 lines) is charged at collect2's milliseconds and runs at the miniature's
+   cost. Input: the link row sums collect2's END and its ld child's END, keyed by the collect2 `-o`.
+9. capacity edge · the validator's floor · v2 (15)/(4) "x64 at 8 is the only validator"; "rows a code change moved are
+   dropped". **Medium, new.** Six powered rows, one miss allowed, and no floor on what the researcher's drop leaves
+   (twogiants-b1's +47.7% was the builders floor UX-2006 since changed, so it is a candidate). After three drops the
+   model passes on two of three powered rows. Input: the judge refuses with fewer than five powered rows left, and
+   the allowed miss is one per five.
+10. identity · `as` key for a one-step compile and link · v2 (5). **Low, new.** `gcc m.c -o giant` hands as
+    `-o /tmp/ccXXXXXX.o` (`payload2.log` line 2): the key is random per run and always misses (cmake's compiler
+    identification compiles this way). Harmless on these fixtures (falls to the element's median); state it.
+11. a payload ran free · UX-2277's route has no Plane 2 · v2 (13). **Low, new.** `dtlto_arms.py --model` runs outside
+    `bga capture`, so there is no hook and no START count; its guard counts charges in a stub run only.
+12. proxy · s(u) from host-busy columns applied to cc1-only charges · v2 contention table. **Low, new.** Graviton's
+    pairs read cc1 454 -> 540 (1.189) against host 751 -> 842 (1.121); the table's s(1)/s(0.5) = 1.121 under-stretches
+    cc1. x64's s(1) = 1.168 also carries the pool's own CPU (pairs at equal u: +2.8%), which the model's real wrappers
+    add again in T.
+13. proxy · T counts the miniature's tool hops on top of full charges · v2 (2). **Low, new.** After `done`, cc1-real
+    and as-real run on 8 lines (real, in T) after their full cost was charged: a small over-read of busy per unit.
+14. signal · the paused-peer rule and the spine · v2 (18). **Low, new.** `/proc/<pid>/stat` reads `t` in a ptrace stop
+    (the optional spine) and `T` when stopped; say which pauses.
+
+Transitions x classes tried: saturation probe (capacity 1); band at unmeasured N (proxy 2); T sampling (capacity 3,
+measured; proxy 13); listen/mark/drop (identity 4, capacity 5); capture writes (mode 6); core-count readers (mode 7,
+grepped); profile rows (proxy 8, identity 10); judge (capacity 9, proxy 12); free-run (11); peer state (signal 14).
+Not tried: SO_PEERCRED across a real bwrap pid namespace (no bst or bwrap build here); the pinned gcc 14.3's
+`--with-as` (not staged in this container; if it is set, gcc ignores -B for as and the as payload never runs).
+
 ## Out of Scope
 
 Modelling contention, cache or memory-bandwidth effects beyond a stated slowdown term; replacing the owner's 16-core

@@ -55,6 +55,9 @@ Invariant: J1 peak<=pool and J2 vault==seed for any dead word that is not last; 
            sees what plain make sees; an openat2 refusal (ENOSYS/EPERM) undoes the fill (J3' held, J1 lost)
 Proof:     "can make's open reach a fill?" is answered by the kernel's walk of the last word under the filled fd
            table, in the constructor before main; only make's chdir changes the cwd (a magic link, so ELOOP covers it)
+Amended:   breaker pass 3: which word is last is getopt's (`-o X`, the first-word rule), not jsgate's to guess. The
+           undo walks EVERY absolute fifo: word in GNUMAKEFLAGS, MAKEFLAGS and argv (blanks end a path); the
+           last-word reading stays only for a relative dead word. UX-2292 reopens: J1 lost there, J3' kept.
 ```
 
 ## Outcome (round 228, 2026-12-18) — 🟢 Done
@@ -78,16 +81,16 @@ the write end, in the top make).
 ### After
 
 ```text
-python -m pytest -q -n 2 tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py   67 passed in 48.61s
+python -m pytest -q -n 2 tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py   61 passed in 47.99s
 ```
 
-jsgate reads only the word make opens, the last `fifo:` word in make's order (GNUMAKEFLAGS, MAKEFLAGS, argv; `--`
-ends each), and fills past any dead word ahead of it. A dead last word undoes the fill when it is relative, resolves
-once filled, or its `openat2(RESOLVE_NO_MAGICLINKS)` walk fails other than ENOENT/ENOTDIR (a magic link:
-`/dev/stdout`, `/proc/self/cwd/x`), so make opens what plain make opens. The relay is unchanged: 14 relayed 4.4.1
-cells pin its `fifo:` offer. Shaped by the architect after two breaker Highs (UX-1905); the Decision is above.
+jsgate fills past any dead word. After the fill, any absolute `fifo:` word in GNUMAKEFLAGS, MAKEFLAGS or argv
+whose `openat2(RESOLVE_NO_MAGICLINKS)` walk fails other than ENOENT/ENOTDIR (a magic link: `/dev/stdout`,
+`/proc/self/cwd/x`), or a relative last word dead before the fill, undoes it, so make opens what plain make opens
+however getopt splits its words. The relay is unchanged: 14 relayed 4.4.1 cells pin its `fifo:` offer. Shaped by
+the architect after two breaker Highs (UX-1905), amended after pass 3; the Decision is above.
 
-### Mutations verified red and reverted (8)
+### Mutations verified red and reverted (9)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -95,10 +98,11 @@ cells pin its `fifo:` offer. Shaped by the architect after two breaker Highs (UX
 | A2 | a dead path read as unsure again | 7: gated 4.2.1 and 4.3 every close set, 4.4.1 fds 1+2 |
 | A3 | the undo dropped | 3: the dead-last-word cells (4.4.1 spins, 0.61 s CPU for 8 x 0.2 s jobs) |
 | A4 | a relative fifo word unsure (the second answer here) | 7: the gated relative cells |
-| A5 | `resolve` 0 in the openat2 walk | 1: `/proc/self/cwd/js` under `-C sub` (spins, 1.42 s) |
-| A6 | the first fifo word kept, not the last | 18: every dead-ahead cell, the gated cells |
-| A7 | MAKEFLAGS read before GNUMAKEFLAGS | 1: the order cell |
-| A8 | `--` no longer ends a variable's words | 1: the `--` cell |
+| A5 | `resolve` 0 in the openat2 walk | 11: the dead-last-word, chdir, order and split cells |
+| A6 | jsgate.c at `ca78852a9` (the last word alone, the third answer) | 5: every split cell |
+| A7 | the relative-last-word undo dropped | 2: the relative chdir cells |
+| A8 | argv not scanned | 1: the argv-only split cell |
+| A9 | MAKEFLAGS read before GNUMAKEFLAGS (pass 2) | 1, at `ca78852a9`; moot once every word is walked |
 
 ### Deviation from the Required Fix
 
@@ -107,6 +111,6 @@ The relay half is not fixed. The first answer (the relay hands a pair when a std
 reverted, and the -Orecurse fds 1+2 cell filed as `UX-2291`. Relayed 4.2.1 and 4.3 with fds 1 and 2 both closed
 segfault in make itself (rc 139, or OOM-killed at 137), plain `make -O` with no width too: `UX-2290`. The breaker's
 second answer (a relative dead word unsure) fixed a `-C` spin and gave up the pool for every relative dead word ahead
-of the live one (27 of 36 cells peak 9-12, breaker pass 2). The last-word route closes the filed `UX-2292` (the undo
-read every word) and `UX-2294` (an 8-word cap) by deleting the code they name. A relative dead last word gets no fill,
-as at base.
+of the live one (27 of 36 cells peak 9-12, breaker pass 2). The last-word route closed `UX-2294` (an 8-word cap) by
+deleting its list; it closed `UX-2292` too until pass 3 showed the last word is getopt's, so `UX-2292` is open again.
+Pass 3's two pre-existing cells are `UX-2295` and `UX-2296`. A relative dead last word gets no fill, as at base.

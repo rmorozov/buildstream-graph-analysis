@@ -226,7 +226,10 @@ task file, which is the only place it ever lived twice.
 | UX-2226 | [a retried failed build loads a stale hook from its cached buildtree](UX-2226-a-retried-failed-build-loads-a-stale-hook-from-its-cached-buildtree.md) | capture | High | R4 | 🔴 Not Started |
 | UX-2290 | [a relayed make before 4.4 with stdout and stderr closed, under output sync, segfaults](UX-2290-a-relayed-make-before-4-4-with-stdout-and-stderr-closed-under-output-sync-segfaults.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-2291 | [a relayed make 4.4 with stdout and stderr closed under recursive output sync mints](UX-2291-a-relayed-make-4-4-with-stdout-and-stderr-closed-under-recursive-output-sync-mints.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-2292 | [a dead auth word naming a filled stdio ahead of the live word puts the pool on that fd](UX-2292-a-dead-auth-word-naming-a-filled-stdio-ahead-of-the-live-word-puts-the-pool-on-that-fd.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-2293 | [a recipe writing to a closed stdout under output sync ends make rc 0 once filled](UX-2293-a-recipe-writing-to-a-closed-stdout-under-output-sync-ends-make-rc-0-once-filled.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-2295 | [a backslashed auth option hides a magic-link word from jsgate](UX-2295-a-backslashed-auth-option-hides-a-magic-link-word-from-jsgate.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-2296 | [a live relative auth word that names a stdio after make's chdir is filled into](UX-2296-a-live-relative-auth-word-that-names-a-stdio-after-make-s-chdir-is-filled-into.md) | capture | Low | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

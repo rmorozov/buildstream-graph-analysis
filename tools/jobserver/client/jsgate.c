@@ -204,18 +204,52 @@ static int auth_turn(const char *w, const char *end, int *pending, int *named)
     return !value || clean_auth(value, end, named);
 }
 
-/* 1 when make's last auth path, dead before the fill, may reach a filled fd when make opens it: relative (make may
- * chdir first), resolving now, or its walk crossing a magic link (`/dev/stdout`, `/proc/self/cwd/x`). A walk that dies
- * before any magic link dies the same from every cwd, filled or not. */
-static int last_may_reach(void)
+/* 1 when the kernel's walk of an absolute path may cross a magic link (`/dev/stdout`, `/proc/self/cwd/x`), and so
+ * reach a filled fd; a walk that dies or ends before any magic link reads the same filled or not. */
+static int walk_may_reach(const char *path)
 {
     struct { unsigned long long flags, mode, resolve; } how = {O_PATH | O_CLOEXEC, 0, 0x02 /* RESOLVE_NO_MAGICLINKS */};
-    if (!g_last_dead)
-        return 0;
-    long fd = g_last[0] == '/' ? syscall(SYS_openat2, AT_FDCWD, g_last, &how, sizeof how) : -1;
+    long fd = syscall(SYS_openat2, AT_FDCWD, path, &how, sizeof how);
     if (fd >= 0)
         r_close((int)fd);
-    return g_last[0] != '/' || fd >= 0 || (errno != ENOENT && errno != ENOTDIR);
+    return fd < 0 && errno != ENOENT && errno != ENOTDIR;
+}
+
+/* 1 when any `fifo:/PATH` in a word may reach a filled fd: every word, however make swallows them; blanks end a path. */
+static int words_may_reach(const char *s, const char *end)
+{
+    char path[AUTH_MAX];
+    for (const char *f; (f = memmem(s, (size_t)(end - s), "fifo:/", 6)); s = f + 5) {
+        const char *e = f + 5;
+        while (e < end && *e != ' ' && *e != '\t')
+            e++;
+        if ((size_t)(e - f - 5) >= sizeof path)
+            return 1;
+        memcpy(path, f + 5, (size_t)(e - f - 5));
+        path[e - f - 5] = 0;
+        if (walk_may_reach(path))
+            return 1;
+    }
+    return 0;
+}
+
+/* 1 when make, opening its auth path after the fill, may not see what plain make sees: any absolute `fifo:` word in
+ * MAKEFLAGS, GNUMAKEFLAGS or argv whose walk crosses a magic link, or a last relative word dead before the fill
+ * (make may chdir first). */
+static int auth_may_reach(char **argv)
+{
+    static const char *const VARS[] = {"GNUMAKEFLAGS", "MAKEFLAGS"};
+    if (g_last_dead && g_last[0] != '/')
+        return 1;
+    for (int i = 0; i < 2; i++) {
+        const char *v = getenv(VARS[i]);
+        if (v && words_may_reach(v, v + strlen(v)))
+            return 1;
+    }
+    for (int i = 1; argv && argv[i]; i++)
+        if (words_may_reach(argv[i], argv[i] + strlen(argv[i])))
+            return 1;
+    return 0;
 }
 
 /* The stdio fds the filler may take: every auth make may read (MAKEFLAGS, GNUMAKEFLAGS, argv) read cleanly and naming
@@ -633,7 +667,7 @@ static void jsgate_body(int argc, char **argv)
                 r_close(null);
             }
         }
-    if (free_fds && last_may_reach()) /* make would open a filled fd (`/dev/stdout`): back to closed */
+    if (free_fds && auth_may_reach(argv)) /* make may open a filled fd (`/dev/stdout`): back to closed */
         for (int k = 0; k < 3; k++)
             if (free_fds >> k & 1)
                 r_close(k);

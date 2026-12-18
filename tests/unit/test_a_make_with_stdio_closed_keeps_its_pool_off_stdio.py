@@ -126,18 +126,6 @@ def test_a_recipe_writing_to_a_closed_stdout_still_fails(tmp_path, makes, helper
     assert proc.returncode == 2, (proc.returncode, proc.stderr)
 
 
-@pytest.mark.parametrize(
-    "word,close",
-    [("/dev/stdout", (1,)), ("/dev/stderr", (2,)), ("/proc/self/fd/1", (1, 2)), ("/proc/self/cwd/x", (1, 2))],
-    ids=["stdout", "stderr", "fd 1", "cwd link"],
-)
-@pytest.mark.parametrize("version", VERSIONS)
-def test_a_dead_word_ahead_of_the_live_one_keeps_the_fill(tmp_path, makes, helper, gate, version, word, close):  # noqa: F811
-    flags = f" --jobserver-auth=fifo:{word} --jobserver-auth=fifo:{{vault}}"
-    rc, peak, ran, back, err = _sync_cell(tmp_path, makes(version), helper, gate, flags, close)
-    assert (rc, ran, back) == (0, 12, sorted(b"+++")) and peak <= 4, (rc, peak, ran, back, err)
-
-
 def _plain_and_gated(tmp_path, make_dir, helper, gate, flags, argv, close, extra=None):  # noqa: F811
     """{route: (rc, CPU s)} of 8 x 0.2 s jobs, plain make and gated."""
     (tmp_path / "M").write_text("J := a b c d e f g h\nall: $(J)\n$(J): ; @sleep 0.2\n")
@@ -169,7 +157,7 @@ def test_a_last_word_make_reads_after_a_chdir_is_never_filled_into(tmp_path, mak
     assert res["gated"][0] == res["plain"][0] and res["gated"][1] < 0.5, res
 
 
-#: make opens the last word in its order: GNUMAKEFLAGS, MAKEFLAGS, argv; `--` ends a variable's switches.
+#: a dead magic-link word anywhere make reads (GNUMAKEFLAGS, MAKEFLAGS, past `--`) undoes the fill.
 ORDER = {
     "GNUMAKEFLAGS then MAKEFLAGS": (" --jobserver-auth=fifo:/dev/stdout", {"GNUMAKEFLAGS": " --jobserver-auth=fifo:/nonexistent/g"}),
     "--": (" --jobserver-auth=fifo:/dev/stdout -- --jobserver-auth=fifo:/nonexistent/x", {}),
@@ -177,7 +165,7 @@ ORDER = {
 
 
 @pytest.mark.parametrize("cell", list(ORDER))
-def test_the_last_word_is_read_in_makes_own_order(tmp_path, makes, helper, gate, cell):  # noqa: F811
+def test_a_magic_word_in_either_variable_or_after_dashdash_undoes_the_fill(tmp_path, makes, helper, gate, cell):  # noqa: F811
     flags, extra = ORDER[cell]
     res = _plain_and_gated(tmp_path, makes("4.4.1"), helper, gate, flags, [], (1,), extra)
     assert res["gated"][0] == res["plain"][0] and res["gated"][1] < 0.5, res
@@ -188,3 +176,27 @@ def test_nine_dead_words_ahead_of_the_live_one_still_fill(tmp_path, makes, helpe
     flags = "".join(f" --jobserver-auth=fifo:/nonexistent/GMfifo{i}" for i in range(9)) + CLEAN
     rc, peak, ran, back, err = _sync_cell(tmp_path, makes(version), helper, gate, flags, (2,))
     assert (rc, ran, back) == (0, 12, sorted(b"+++")) and peak <= 4, (rc, peak, ran, back, err)
+
+
+#: a word make reads as an option's argument, or splits otherwise, still counts: `/dev/stdout` undoes the fill.
+SWALLOWED = {
+    "argv -o": ([" --jobserver-auth=fifo:/dev/stdout"], ["-o", "--jobserver-auth=fifo:{live}"], {}),
+    "argv only": ([" "], ["--jobserver-auth=fifo:/dev/stdout", "-o", "--jobserver-auth=fifo:{live}"], {}),
+    "MAKEFLAGS -I": ([" --jobserver-auth=fifo:/dev/stdout -I --jobserver-auth=fifo:{live}"], [], {}),
+    "first word": (["o --jobserver-auth=fifo:{live}"], [], {"GNUMAKEFLAGS": " --jobserver-auth=fifo:/dev/stdout"}),
+    "newline": ([" --jobserver-auth=fifo:/dev/stdout -o\n--jobserver-auth=fifo:{live}"], [], {}),
+    "live cwd link, -C": ([" --jobserver-auth=fifo:/proc/self/cwd/js"], ["-C", "sub"], {}),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("cell", list(SWALLOWED))
+def test_a_word_make_splits_otherwise_still_undoes_the_fill(tmp_path, makes, helper, gate, cell):  # noqa: F811
+    (flags,), argv, extra = SWALLOWED[cell]
+    os.mkfifo(tmp_path / "live")
+    (tmp_path / "sub").mkdir()
+    os.mkfifo(tmp_path / "js")
+    os.symlink("/dev/stdout", tmp_path / "sub" / "js")
+    live = str(tmp_path / "live")
+    argv = [a.format(live=live) for a in argv]
+    res = _plain_and_gated(tmp_path, makes("4.4.1"), helper, gate, flags.format(live=live), argv, (1,), extra)
+    assert res["gated"][0] == res["plain"][0] and res["gated"][1] < 0.5, res

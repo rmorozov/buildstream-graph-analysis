@@ -200,6 +200,8 @@
     "tools/owner_reading.py": {"duplicate_blocks": 0, "file_lines": 552, "longest_function": 58},
     "tools/recc_arms.py": {"duplicate_blocks": 0, "file_lines": 227, "longest_function": 35},
     "tools/sysroot_manifest.py": {"duplicate_blocks": 0, "file_lines": 336, "longest_function": 48},
-    "tools/toolchain_params.py": {"duplicate_blocks": 0, "file_lines": 458, "longest_function": 78}
+    "tools/toolchain_params.py": {"duplicate_blocks": 0, "file_lines": 466, "longest_function": 84},
+    "tools/vcpu/__init__.py": {"duplicate_blocks": 0, "file_lines": 1, "longest_function": 0},
+    "tools/vcpu/stage.py": {"duplicate_blocks": 0, "file_lines": 182, "longest_function": 46}
   }
 }

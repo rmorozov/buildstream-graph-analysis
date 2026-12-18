@@ -448,6 +448,17 @@ KNOWN_SKIP_REASONS = {
     "no host ld.gold apart from the pinned one": ("the second gold grammar needs a second gold", 0),
     # `UX-1487` review 4: the host ninja is one of the two real ninjas the argv grammar is read against.
     "no ninja on the host PATH": ("ninja 1.11 from the host beside the pinned 1.13", 0),
+    # `UX-2272`: the payload guard runs the host gcc and cmake through the payload; 0 here and on `ubuntu-latest`.
+    "no host gcc to run the payload under": ("the payload's cases compile through the host gcc's -B", 0),
+    "no host cmake to identify a compiler through the payload": ("cmake's identification needs a host cmake", 0),
+    "this compiler cannot build and run an -fsanitize=address program": (
+        "`UX-2272`: the payload's overflow guard needs ASan",
+        0,
+    ),
+    # `UX-2271`: the held-t_cap case needs a real_cpus below t_cap, so two usable CPUs.
+    "one usable CPU: no real_cpus below the held t_cap": ("a one-CPU runner has no real_cpus below the held t_cap", 0),
+    # `UX-2274`: the generated project is compiled and built by the host's gcc and make.
+    "needs host gcc and make": ("`UX-2274`: the generated project is built by the host gcc and make", 0),
     # `UX-1512` review 3: strace holds bash between a row's two writes; a host without it skips dash and bash.
     "strace holds the shell between its row's writes": ("the glue needs a pause no shell builtin gives", 2),
     # `UX-1451`, `UX-1523`: real pid namespaces; GitHub's ubuntu runners refuse unshare -p (11 skips on #365, e441d37b4;

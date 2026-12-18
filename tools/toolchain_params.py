@@ -179,13 +179,15 @@ def reroot(params: dict, root: str) -> dict:
     return found
 
 
-def flags_for(params: dict) -> list:
+def flags_for(params: dict, extra_prefixes=()) -> list:
     """`-B` per found prefix, then `--sysroot`, then the RUNPATH the
     pin needs. A prefix that is not in the tree is left out rather
     than passed empty - `-B` at a directory with no `cc1` is the
     silent fallback this row exists for, so it is never written by
-    this code."""
-    flags = [f"-B{path}" for _name, path in sorted(params["prefixes"].items()) if path is not None]
+    this code. `extra_prefixes` (UX-2272) come first: gcc takes the
+    first `-B` that holds the name."""
+    flags = [f"-B{path}" for path in extra_prefixes]
+    flags += [f"-B{path}" for _name, path in sorted(params["prefixes"].items()) if path is not None]
     flags.append("--sysroot=" + params["sysroot"])
     if params.get("rpath"):
         flags.append("-Wl,-rpath," + params["rpath"].rstrip(os.sep))
@@ -353,14 +355,14 @@ def unreadable_here(dest: str, measured: Optional[dict] = None) -> list:
     ]
 
 
-def shim_text(driver: str, params: dict) -> str:
+def shim_text(driver: str, params: dict, extra_prefixes=()) -> str:
     """The PATH shim, as text. Shell-only (`UX-918`: the sandbox stages
     no `dirname` or `basename`), `exec` (one more `execve`, no extra
     process - measured 16 to 17 on a `#include <stdio.h>` link), and
     the parameters baked in rather than read from the environment, so
     there is no `PATH` search past this file and `UX-846`'s recursion
     hazard cannot arise."""
-    flags = flags_for(params)
+    flags = flags_for(params, extra_prefixes)
     for value in [driver] + flags:
         if "'" in value:
             raise ValueError(f"a single quote in {value!r} would break the shim")
@@ -389,6 +391,12 @@ def main(argv=None) -> int:
         default=os.sep,
         help="the root the shim's own flags name (default: /, the sandbox, where the staged tree is the root)",
     )
+    parser.add_argument(
+        "--extra-prefix",
+        action="append",
+        default=[],
+        help="with --shim: one more -B, ahead of the pin's own (UX-2272's payload directory)",
+    )
     args = parser.parse_args(argv)
     params = parameters(args.dest)
     if args.shim:
@@ -405,7 +413,7 @@ def main(argv=None) -> int:
         driver = nix_toolchain.driver_target(args.shim_root, args.shim) or os.path.join(
             args.shim_root, "usr", "bin", args.shim
         )
-        sys.stdout.write(shim_text(driver, shim))
+        sys.stdout.write(shim_text(driver, shim, args.extra_prefix))
         return 0
     # The stager calls this as a hard gate, so a driver that is not
     # there names itself rather than arriving as a traceback (UX-930).

@@ -765,6 +765,84 @@ grepped); profile rows (proxy 8, identity 10); judge (capacity 9, proxy 12); fre
 Not tried: SO_PEERCRED across a real bwrap pid namespace (no bst or bwrap build here); the pinned gcc 14.3's
 `--with-as` (not staged in this container; if it is set, gcc ignores -B for as and the as payload never runs).
 
+### Pass 3, on Decision v3 (cfbaf1049)
+
+Read v3 (`/mnt/project-files/sim-lane-226/decision-v3.md`, the branch head) against the code at cfbaf1049; ran in the
+container (host gcc 13.3, GNU make 4.3, 4 CPUs); scratch `/tmp/claude-0/brk2270/h` (a 256-unit 8-line make tree
+through `-B` with a payload that sleeps its cost, `samp.py` reading `/proc/loadavg` every 10 ms). Checked and closed:
+P2-5 (control under /tmp, <= 100 bytes), P2-7 (the grep now names every site pass 2 listed), P2-8, P2-9, P2-10,
+P2-11, P2-12's x64 arithmetic (1.168 / 1.028 = 1.136), P2-13, P2-14, Pre-2; the derived names under P2-6
+(`f"{args.output}.jobserver_ledger.jsonl"`, `.jobserver_status.json`, `.diagnostics.jsonl`,
+`bst_native_build_tracer.py:12293-12310`; `plane2-resource.json`, `bga/run_store.py:94`, is fixed-named and v3 wraps
+it). "new" means v3 introduced it or did not close it.
+
+1. proxy · the 32/64 ordering and its "lower bound" · P2-2 "an ordering prints only when both edges, s = 1 and the
+   nearer host's table at live u, give the same order with a gap >= 5%"; owner note "an ordering only where it holds
+   with and without contention". **High, new.** (a) At 32 and 64 the upper edge is Graviton's 16-core curve, which v3's
+   own Rejected line calls "an assumption, not a measurement" when used as a bound. Edges that do not bracket the
+   true contention at 64 cores certify nothing: if the real s(1) at 64 is above 1.225 (64 jobs on shared memory
+   bandwidth), auto's high-u work stretches further while off's low-u work does not, and an auto-first order that
+   held at both edges can flip outside them. (b) The 5% gap is inside the error the validator admits: a model passes
+   with each powered delta off by max(5 points, 25%), one miss per five, and every wall within +/-15%, so a 5% gap
+   between two modelled walls is below the resolution of the model that passed. (c) "Lower bound (contention only
+   slows)" holds only inside the model: the s = 1 wall carries the same +/-15% wall error, and list scheduling under
+   a feedback controller is not monotone in task length (Graham's anomalies), so a longer charge can shorten a
+   modelled wall. The output then prints "order holds" and "lower bound" where neither is established. Input: at
+   32/64 print walls labelled "s = 1, modelled", no bound; an ordering only when the gap exceeds the validator's
+   tolerance (>= max(5 points, 25%) plus the wall tolerance) at s = 1 and at an s(1) named as assumed, both stated.
+2. capacity edge · the 2% runnable refusal against the harness · P2-3 "refused when real runnable exceeds real CPUs in
+   > 2% of 10 ms samples". **Medium, new.** Measured on the emulated harness (make, sh, the gcc driver, a sh payload
+   sleeping its cost, cc1 and as on 8-line units; no bst, casd or hook): steady state, after a 3 s warm-up, runnable
+   > 4 in 2.2% of 1160 samples at -j8 with 0.35 s units (x64 at 8, the validator) and 3.4% of 1155 at -j16 with 1.6 s
+   (A72 at 16), max 8 and 16; whole run including start 3.9% and 3.6%. Both arms sit far inside the before-run bound
+   (need 8 x 0.04 / 0.35 = 0.9 and 16 x 0.04 / 1.6 = 0.4 of 2.0). Equal sleeps keep the emulation's jobs in step,
+   which overstates the bursts; real per-unit costs vary a few percent. Even so, a Poisson harness at mean 1.6
+   runnable (64 cores, A72) exceeds 4 in 2.35% of samples. The 2% bound does not follow from the before-run bound,
+   so an admitted calibration arm can be refused and the model killed ("no calibration arm refused"). Input: derive
+   the after-run bound from the before-run need (or the reverse), and measure the real harness's share at x64 8 in
+   UX-2274 before fixing either number.
+3. identity collides · the subreaper's "no child" rule and the accountant · P2-4 "mark for the next arm is refused
+   until the driver has no child", "SIGKILLs every remaining child". **Medium, new.** The driver starts one accountant
+   per (shape, cores, edge) and keeps it across arms; it is the driver's child (a double fork only re-parents it to
+   the same subreaper). As written, either the post-capture sweep SIGKILLs the accountant (the next `mark` meets a dead
+   control socket: refused) or the accountant keeps the child list non-empty (every `mark` refused). Input: the sweep
+   and the mark check exclude the accountant's pid, recorded at spawn; the guard's orphan case runs with a live
+   accountant child beside the orphan.
+4. mode never run · Pre-1's folded `as` against the free-run count · Pre-1 "the as kind is folded into cc1"; harness
+   "the free-run count: payload STARTs == real cc1/cc1plus/as/collect2 STARTs == charges". **Medium, new.** Folded
+   means as runs the pin's own binary with no payload in front, so every unit adds a real `as` START with no payload
+   START: the count refuses every arm on a `--with-as` toolchain, the case Pre-1 exists for. Input: under
+   `as: folded` the count drops `as` from the real side and the charges side, and the guard's --with-as stub runs
+   the count.
+5. proxy · Graviton's s(1) abscissa · v3 contention table "(1.0, 1.225, cc1 over 0.5)" from pairs auto. **Medium,
+   present in v2, not raised in pass 2.** The Graviton readings (2026-09-25) predate UX-1662. On x64 the same arm's
+   giant peaked at 13-14 on 8 usable CPUs before the fix (readings.md, run 47395108396), so pre-fix Graviton auto
+   likely ran with u above 1. The 18.9% cc1 rise then includes oversubscription cost and belongs at u > 1, while the
+   model's u is capped at 1 (`min(R+B+T, N)/N`). Placing it at 1.0 over-stretches every saturated charge at 16, where
+   deltas print. Input: the Graviton pairs-auto giant peak from its run, and the point at u = peak/16 (flat past 1 is
+   then a lower edge), or the point dropped and 16 printed like 32.
+6. proxy · user-named capture files · P2-6 "every file the tracer derives from it carries `.modelled.`". **Low, new.**
+   `--raw-log`, `--wrapped-log`, `--invocation-log` and `--cpu-samples` write where the caller names them
+   (`bst_native_build_tracer.py:11348`, :11369), not derived from the output, and the free-run count needs the raw log
+   kept. The guard lists the files of a stub capture with the flags it passes. Input: under the model each of these is
+   refused or must also end `.modelled.<ext>`.
+7. capacity edge · the quiet-T gate is VM-wide · P2-4 "until ... T's 1 s mean < 0.5". **Low, new.** `/proc/loadavg`
+   counts every process in the VM; any other workload in the container keeps T up and `mark` waits with no timeout.
+   Input: a bounded wait, then `refused: host not quiet`, with T's reading in the row.
+8. proxy · sensor drift is plumbing only · P2-1. **Low, new.** It compares the controller's busy with the accountant's
+   own min(N, R+B+T), so it passes whenever the seam works, whatever a real host would read. Since the probe's cut,
+   fidelity of the busy band rests on x64 at 8 alone; say so in the harness section. `read_sample`'s extrapolation
+   also keeps a stalled accountant's last rate for up to 0.5 s (the lateness check covers it).
+9. proxy · the hook preloaded into dtlto_arms --model · P2-11. **Low, new.** x64's dtlto rows were measured without
+   the hook (the capture overhead row reads +5.6 to +8.5%). Its cost lands in T, real; name it beside the row.
+
+Transitions x classes tried: the 32/64 print rule (proxy 1); after-run refusal (capacity 2, measured); arm sweep and
+mark (identity 3, capacity 7); folded staging against the free-run count (mode 4); contention points (proxy 5);
+capture file names (mode 6); drift check (proxy 8); dtlto route (proxy 9). Live contention at instantaneous u stays a
+payload-duration substitution (the controller code is unchanged, only charge lengths move), and between measured
+points it is read only by interpolation, flat outside them. Not tried: the real harness with bst, casd and the hook
+(no bst here), so finding 2's shares are an emulation, not the product's.
+
 ## Out of Scope
 
 Modelling contention, cache or memory-bandwidth effects beyond a stated slowdown term; replacing the owner's 16-core

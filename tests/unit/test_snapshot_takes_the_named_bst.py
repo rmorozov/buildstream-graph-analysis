@@ -42,7 +42,7 @@ def world(tmp_path, monkeypatch, capsys):
         # PATH is built from the scratch dir and the named dirs only: no host `bst` is reachable
         monkeypatch.setenv("PATH", os.pathsep.join([str(d) for d in path_dirs] + [str(scratch)]))
         if not path_dirs:
-            assert shutil.which("bst") is None
+            assert shutil.which("bst", path=os.environ["PATH"]) is None
 
         def refuse(cmd, env, cwd):
             w.seen.append((cmd[0], cwd))

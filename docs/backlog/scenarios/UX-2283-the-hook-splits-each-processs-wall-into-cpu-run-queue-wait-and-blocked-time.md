@@ -6,7 +6,7 @@
 
 ## Motivation
 
-A real capture says how long each process ran and how much CPU it used (`hook.c:589-631`: utime, stime, nvcsw, nivcsw), but not how long it waited for a CPU. Involuntary switches count preemptions, not their length. `/proc/self/schedstat`'s second field is the exact nanoseconds a task spent waiting on a run queue (on this container `cat /proc/self/schedstat` prints `0 0 1`: the field exists and reads zero, so a zero beside non-zero CPU must read unmeasured, never no wait). With it, wall = CPU + run-queue wait + blocked, per process, so the cost of CPU contention on a real host becomes a measurement on every capture rather than a guess.
+A real capture says how long each process ran and how much CPU it used (`hook.c:589-631`: utime, stime, nvcsw, nivcsw), but not how long it waited for a CPU. Involuntary switches count preemptions, not their length. `/proc/self/schedstat`'s second field is the exact nanoseconds a task spent waiting on a run queue (on this container a bare `cat /proc/self/schedstat` prints `0 0 1` because the current slice is not yet folded in; a `clock_gettime(CLOCK_THREAD_CPUTIME_ID)` before the read flushes it, and under contention the field read run 694.7 ms, runq 1306.3 ms). With it, wall = CPU + run-queue wait + blocked, per process, so the cost of CPU contention on a real host becomes a measurement on every capture rather than a guess.
 
 ## Decomposition
 

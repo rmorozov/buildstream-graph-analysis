@@ -94,7 +94,9 @@ def _a_small_file():
     on_ci = json.loads(dev_records.load("tests/ci_reference.json"))["files"]
     for path in sorted((REPO / "tests/unit").glob("test_*.py")):
         name = str(path.relative_to(REPO))
-        if name not in listed and on_ci.get(name, 99.0) < tiers.MEDIUM_FLOOR_S / 2:
+        # A bst-gated file is small on CI's record only because `test` has no bst; bst-tests runs it.
+        gated = 'which("bst")' in path.read_text(encoding="utf-8")
+        if name not in listed and not gated and on_ci.get(name, 99.0) < tiers.MEDIUM_FLOOR_S / 2:
             return name
     raise AssertionError("no unit file is both unlisted and small on CI's record")
 

@@ -411,9 +411,11 @@ def _max_jobs_advice(analyzer, native_report: dict) -> dict:
     # UX-847: the shim's own pin reading (UX-842), not a re-derivation -
     # a pinned element's advice row refuses rather than guesses a number.
     pinned_elements = {
-        row["element"]
+        name
         for row in (native_report or {}).get("jobserver_decisions") or []
-        if row.get("decision") == "pinned" and row.get("element")
+        if row.get("decision") == "pinned"
+        for name in [row.get("element"), *(row.get("candidates") or [])]  # UX-2187: a shared root pins each owner
+        if name
     }
     return compute_max_jobs_advice(
         host_samples,
@@ -3661,6 +3663,7 @@ def resolve_jobserver_ceiling(
     value: str,
     wrapped_cmd: list,
     cpu_count: Optional[int] = None,
+    patched: bool = False,
 ) -> tuple[Optional[str], Optional[int], Optional[int]]:
     """`bga capture --jobserver auto|N|off` (UX-851) -> `(mode, ceiling,
     seed)`, the tracer's own `--jobserver N` never sees `auto`/`off`.
@@ -3678,6 +3681,9 @@ def resolve_jobserver_ceiling(
     element now runs 4 jobs on 4 cores, not 3 (examples/11's README).
     `cpu_count` is a parameter (default `os.cpu_count()`) so this is
     testable against a fake host rather than the real one.
+
+    UX-2211: `patched` (`--bst-patch`) seeds `auto` at `cores - 1` whatever
+    `--builders` says, since the builders' tokens come from the vault.
     """
     if value == 'off':
         return 'off', None, None
@@ -3686,7 +3692,7 @@ def resolve_jobserver_ceiling(
         if cores is None:
             return 'auto', 1, 0
         builders = _capture_builders(wrapped_cmd)
-        headroom = builders if builders is not None else 1
+        headroom = builders if builders is not None and not patched else 1
         return 'auto', cores, min(cores - 1, max(0, cores - headroom))
     try:
         ceiling = int(value)
@@ -3736,6 +3742,11 @@ def _jobserver_argv_tokens(mode: Optional[str], ceiling: Optional[int], seed: Op
     return tokens
 
 
+def _bst_patched(tracer_args: list) -> bool:
+    """UX-2211: `--bst-patch` among the tracer's own tokens."""
+    return any(tok == '--bst-patch' or tok.startswith('--bst-patch=') for tok in tracer_args)
+
+
 def _translate_capture_jobserver(argv: list) -> list:
     """Rewrite `bga capture run ... --jobserver auto|N|off ...` into the
     tracer's own vocabulary (UX-851): an int `--jobserver N`, or no flag
@@ -3770,10 +3781,11 @@ def _translate_capture_jobserver(argv: list) -> list:
         has_sep = False
     out = []
     i = 0
+    patched = _bst_patched(tracer_args)
     while i < len(tracer_args):
         tok = tracer_args[i]
         if tok == '--jobserver' and i + 1 < len(tracer_args):
-            mode, ceiling, seed = resolve_jobserver_ceiling(tracer_args[i + 1], wrapped_cmd)
+            mode, ceiling, seed = resolve_jobserver_ceiling(tracer_args[i + 1], wrapped_cmd, patched=patched)
             if mode is None:
                 out.extend([tok, tracer_args[i + 1]])
             else:
@@ -3782,7 +3794,7 @@ def _translate_capture_jobserver(argv: list) -> list:
             i += 2
             continue
         if tok.startswith('--jobserver='):
-            mode, ceiling, seed = resolve_jobserver_ceiling(tok.split('=', 1)[1], wrapped_cmd)
+            mode, ceiling, seed = resolve_jobserver_ceiling(tok.split('=', 1)[1], wrapped_cmd, patched=patched)
             if mode is None:
                 out.append(tok)
             else:
@@ -3999,6 +4011,7 @@ CAPTURE_RUN_BGA_FLAGS = {
     '--lto-cap': 'N  the flto shim\'s static -flto=N (default nproc)',
     '--wrapper-dir': 'PATH  an operator\'s own wrapper directory',
     '--wrapper-dir-mode': 'augment|replace  ahead of the shipped shims, or instead',
+    '--bst-patch': "jobserver  run pip BuildStream through bga's patch; needs --jobserver",
 }
 
 

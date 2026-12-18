@@ -1,0 +1,272 @@
+"""UX-2212: run pip BuildStream through bga's runtime patch, refusing any BuildStream whose hooked code moved.
+
+bga side (Python 3.11+): `launch(cmd, env)` resolves `bst` to its pip console script and returns
+`[python, this file, *argv]`; `preflight` runs it once with BGA_BST_PATCH=check before the pool opens.
+bst side (bst's own interpreter, stdlib only, 3.10+): `main` hashes the source of the 29 objects the patch reads
+or replaces against the table read from pip 2.8.0, 2.8.1 and 2.8.2, loads `bst_scheduler.py` beside it,
+installs it, and calls `buildstream._frontend:cli`. One moved source exits 2 before any setattr.
+BGA_BST_PATCH=digests prints the table's rows for the installed BuildStream, for the release-watch run.
+
+The module body is imports and definitions: the forkserver re-runs this file as `__mp_main__`.
+"""
+
+import hashlib
+import importlib
+import importlib.machinery
+import importlib.util
+import inspect
+import json
+import os
+import re
+import shlex
+import shutil
+import stat
+import subprocess
+import sys
+
+CHECK_SECONDS = 30
+HOOKS = "BuildQueue builders past the first"
+SCHEDULER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bst_scheduler.py")
+#: label -> buildstream submodule:qualname, the 29 objects the Decision hashes.
+OBJECTS = {
+    "Resources.reserve": "_scheduler.resources:Resources.reserve",
+    "Resources.release": "_scheduler.resources:Resources.release",
+    "Queue.__init__": "_scheduler.queues.queue:Queue.__init__",
+    "Queue.harvest_jobs": "_scheduler.queues.queue:Queue.harvest_jobs",
+    "Queue._job_done": "_scheduler.queues.queue:Queue._job_done",
+    "BuildQueue": "_scheduler.queues.buildqueue:BuildQueue",
+    "Scheduler.__init__": "_scheduler.scheduler:Scheduler.__init__",
+    "Scheduler.run": "_scheduler.scheduler:Scheduler.run",
+    "Scheduler._sched": "_scheduler.scheduler:Scheduler._sched",
+    "Scheduler._sched_queue_jobs": "_scheduler.scheduler:Scheduler._sched_queue_jobs",
+    "Scheduler.job_completed": "_scheduler.scheduler:Scheduler.job_completed",
+    "Scheduler._connect_signals": "_scheduler.scheduler:Scheduler._connect_signals",
+    "Scheduler.terminate": "_scheduler.scheduler:Scheduler.terminate",
+    "Scheduler._terminate_jobs_real": "_scheduler.scheduler:Scheduler._terminate_jobs_real",
+    "Scheduler._handle_exception": "_scheduler.scheduler:Scheduler._handle_exception",
+    "Scheduler._interrupt_event": "_scheduler.scheduler:Scheduler._interrupt_event",
+    "Job.start": "_scheduler.jobs.job:Job.start",
+    "Job.terminate": "_scheduler.jobs.job:Job.terminate",
+    "Job.child_action": "_scheduler.jobs.job:Job.child_action",
+    "Job._parent_child_completed": "_scheduler.jobs.job:Job._parent_child_completed",
+    "ElementJob.parent_complete": "_scheduler.jobs.elementjob:ElementJob.parent_complete",
+    "_signals.terminator": "_signals:terminator",
+    "_signals.terminator_handler": "_signals:terminator_handler",
+    "_signals.suspendable": "_signals:suspendable",
+    "_signals.suspend_handler": "_signals:suspend_handler",
+    "SandboxBuildBoxRun._run_buildbox": "sandbox._sandboxbuildboxrun:SandboxBuildBoxRun._run_buildbox",
+    "utils._kill_process_tree": "utils:_kill_process_tree",
+    "App._interrupt_handler": "_frontend.app:App._interrupt_handler",
+    "App._global_exception_handler": "_frontend.app:App._global_exception_handler",
+}
+#: label -> sha256 of inspect.getsource: one digest read on pip 2.8.0 (3.10), 2.8.1 (3.12), 2.8.2 (3.10 to 3.13).
+DIGESTS = {
+    "Resources.reserve": ("e60b822e34b24e5768ca9f2587ab5b93639cbef9f359d847c0f393b2fb1799c6",),
+    "Resources.release": ("618bd60f7ada087dd734c1ddd2bf32e9cbedac9c5ae82ec4d3768a4dbc8db35d",),
+    "Queue.__init__": ("da4b97b23b38e18d74e667c48477bbb0428ad98c8ff6fa59657a12d0e1642d93",),
+    "Queue.harvest_jobs": ("31ae80d1960328bf3052f827b9d04f58d8e2a55ff3fbb52f99678ea1eb7c670d",),
+    "Queue._job_done": ("10ae2212d159ab921031719a12abd95c987a910a744a03fce5d33f1f7ed7930e",),
+    "BuildQueue": ("996b1a8c9445e02b4fbc0e5e7a7a9c11955e892f9e40b8ff7ca26dce2b83d3d0",),
+    "Scheduler.__init__": ("34c4c10b59cfb9b1b4b283259eb106165acd532c71f1c671080e310bf333e97d",),
+    "Scheduler.run": ("6cb72260bce757256e8337bc5a1d7f5d248da8fea2eb490a8d0b5ed9b51b7fb5",),
+    "Scheduler._sched": ("f34a92f26d5b916272de047166eb36bb7e827dcc622268fa9307fa6377398e73",),
+    "Scheduler._sched_queue_jobs": ("05e452551dc80359de8b45171d3aebdc40abff7c1ae08a53ff2e4ab9f94a4d65",),
+    "Scheduler.job_completed": ("fa92e29f833d4a357066706d43aff535cbd4ee636d4b1ffc54233324f26eb648",),
+    "Scheduler._connect_signals": ("b10678cc53a31d8d0f4b9b7bbbd87d493e5d6b1c3d6061590d292cdffecf515c",),
+    "Scheduler.terminate": ("56f76cc4b55e4aaadc90a3aa071c96b4aa46840f757b5b8103edcbb26481e1dc",),
+    "Scheduler._terminate_jobs_real": ("3fcf69cb4e1445ac36915d61b2b678a481dc875f8cd29e94d1ce9d421e601be5",),
+    "Scheduler._handle_exception": ("abe889ed5b741cf40f693d130d95acbeb8001f2c01475c85e5a78ec483d963f3",),
+    "Scheduler._interrupt_event": ("010937d29587dcb6273109ef1404054f5fa93f3a4a6dd1084a9bbc49dac68d12",),
+    "Job.start": ("42ad19985b6eabb680c1781e46656c1fa42a3411326b0cc3961fbeb582648909",),
+    "Job.terminate": ("e791e3e1405bed0724c3e3256aeea3c6feeba2e847be0304c326c68b0e03981d",),
+    "Job.child_action": ("9ca750c8b4e97725b1cb635c5be59255794fdac6890bb99ec9f7ae82367f5088",),
+    "Job._parent_child_completed": ("eccd45701f2569cf305c94886147e5a1c002842bf0ffefadc6c55355556e48ab",),
+    "ElementJob.parent_complete": ("be44e13f451c04170a25eac715449d39388634be0021cd4d527719edd018c7bc",),
+    "_signals.terminator": ("0422833ee1127daed6b38ef8421c6bb23a1ffb203787ff8b4c4fd49890c4613d",),
+    "_signals.terminator_handler": ("45dae12951905ff47f3483dc55a28c7576d1005c2f7e94abebf4c4a2e1aa302d",),
+    "_signals.suspendable": ("22a59f225f29788f96597a9d768969448edafe66e37546ba5921f96a83a11d34",),
+    "_signals.suspend_handler": ("a9a0808dda1eb958bf15594d3aedc080327e4ccea63b8ac9cc3ee66bab2a5012",),
+    "SandboxBuildBoxRun._run_buildbox": ("7c3aecf4e23c49a5ad2be4e2d92be96fcf3e71503112a0dcfbbc1e9e14542e81",),
+    "utils._kill_process_tree": ("6238fac83684f6be4e3bea77e3136a0de97d8af09ff1b7ec0176ab290152b54d",),
+    "App._interrupt_handler": ("cc51b3c730d7a62174ac35db021431174ecd6940942b7b4fac49537e7f16891d",),
+    "App._global_exception_handler": ("798b98af7c00e5c4ac61c395f155f0d037e6b239d359209dbe8801fb149d1340",),
+}
+_PYTHON = re.compile(r"python(\d+(\.\d+)?)?")
+_CLI_IMPORT = re.compile(r"^\s*from buildstream\._frontend import cli\s*$", re.M)
+
+
+class Refused(Exception):
+    """A refusal; the message is the one line bga prints."""
+
+
+def _pip_script_python(path, search):
+    """The interpreter of the pip console script at `path`, or the reason it is not one."""
+    if not stat.S_ISREG(os.stat(path).st_mode):
+        return None, "not a regular file"
+    try:
+        with open(path, "rb") as handle:
+            head = handle.read(4096).decode("utf-8", "replace")
+    except OSError as error:
+        return None, f"cannot be read: {error.strerror}"
+    lines = head.splitlines()
+    if not lines or not lines[0].startswith("#!"):
+        return None, "no #! line: a binary or a wrapper"
+    shebang = lines[0][2:].split()
+    name = os.path.basename(shebang[0]) if shebang else ""
+    if len(shebang) == 1 and _PYTHON.fullmatch(name):
+        python = shebang[0]
+    elif len(shebang) == 2 and name == "env" and _PYTHON.fullmatch(shebang[1]):
+        python = shutil.which(shebang[1], path=search)
+    elif len(shebang) == 1 and name == "sh" and len(lines) > 1:
+        try:
+            words = shlex.split(lines[1])
+        except ValueError:
+            return None, "line 2 does not parse"
+        python = words[1] if len(words) == 4 and words[0] == "exec" and words[2:] == ["$0", "$@"] else None
+    else:
+        return None, "its #! line is a shell or wrapper, or takes arguments"
+    if not python or not os.path.isabs(python) or not os.access(python, os.X_OK):
+        return None, "its interpreter is not an executable path"
+    if not _CLI_IMPORT.search(head):
+        return None, "no `from buildstream._frontend import cli`"
+    return python, None
+
+
+def launch(cmd, env=None, cwd=None):
+    """The argv that runs `cmd` (a `bst ...` command) through this patch; `Refused` for any other `bst`.
+
+    `cwd`: where stock bst would run, which a relative `cmd[0]` or PATH entry is read against.
+    """
+    env = os.environ if env is None else env
+    base = cwd or os.getcwd()
+    search = os.pathsep.join(os.path.join(base, entry or ".") for entry in env.get("PATH", "").split(os.pathsep))
+    found = shutil.which(os.path.join(base, cmd[0]) if os.sep in cmd[0] else cmd[0], path=search)
+    path = os.path.realpath(found) if found else cmd[0]
+    python, why = (None, "not found on PATH") if not found else _pip_script_python(path, search)
+    if python is None:
+        raise Refused(
+            f"bga: --bst-patch: {path} is not BuildStream's pip console script ({why}); name the venv's bin/bst after --"
+        )
+    return [python, os.path.abspath(__file__), *cmd[1:]]
+
+
+def preflight(cmd, env, cwd):
+    """`launch(cmd, env, cwd)`, after one check-mode run of it; `Refused` carries the line the check printed."""
+    argv = launch(cmd, env, cwd)
+    try:
+        done = subprocess.run(
+            argv[:2],
+            cwd=cwd,
+            env=dict(env, BGA_BST_PATCH="check"),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=CHECK_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        raise Refused(f"bga: --bst-patch: the check run did not finish in {CHECK_SECONDS} s") from None
+    except OSError as error:
+        raise Refused(f"bga: --bst-patch: the check run did not start: {error}") from error
+    if done.returncode != 0:
+        last = next((x for x in reversed(done.stderr.splitlines()) if x.strip()), f"exited {done.returncode}")
+        raise Refused(last if done.returncode == 2 else f"bga: --bst-patch: the check run failed: {last}")
+    return argv
+
+
+def _refuse(why):
+    print(f"bga: bst-patch: refused: {why}", file=sys.stderr)
+    return 2
+
+
+def _digest(where):
+    module, _, qualname = where.partition(":")
+    obj = importlib.import_module(f"buildstream.{module}")
+    for part in qualname.split("."):
+        obj = getattr(obj, part)
+    return hashlib.sha256(inspect.getsource(obj).encode()).hexdigest()
+
+
+def _row(where):
+    try:
+        return _digest(where)
+    except (ImportError, AttributeError, OSError, TypeError) as error:
+        return f"unreadable ({type(error).__name__})"
+
+
+def moved():
+    """`(label, how)` of the first hooked object whose source is not in the table, else None."""
+    for label, where in OBJECTS.items():
+        try:
+            digest = _digest(where)
+        except (ImportError, AttributeError, OSError, TypeError) as error:
+            return label, f"unreadable ({type(error).__name__})"
+        if digest not in DIGESTS.get(label, ()):
+            return label, "moved"
+    return None
+
+
+def _load_scheduler():
+    loader = importlib.machinery.SourceFileLoader("bga_bst_scheduler", SCHEDULER)
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    if spec is None:
+        raise ImportError(f"cannot load {SCHEDULER}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[loader.name] = module
+    loader.exec_module(module)
+    return module
+
+
+def _open_vault(path):
+    fd = os.open(path, os.O_RDWR | os.O_NONBLOCK | os.O_CLOEXEC)
+    if not stat.S_ISFIFO(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise OSError(f"{path} is not a FIFO")
+    return fd
+
+
+def main(argv):
+    """Check, patch, then run bst's own CLI with `argv`; the exit code on any refusal."""
+    mode = os.environ.get("BGA_BST_PATCH")
+    if mode not in ("jobserver", "check", "digests"):
+        return _refuse("BGA_BST_PATCH is unset; start this through `bga capture run --bst-patch jobserver`")
+    here = os.path.dirname(os.path.realpath(__file__))
+    if sys.path and os.path.realpath(sys.path[0] or os.getcwd()) == here:
+        del sys.path[0]
+    try:
+        buildstream = importlib.import_module("buildstream")
+    except ImportError as error:
+        return _refuse(f"this interpreter cannot import buildstream ({error})")
+    version = getattr(buildstream, "__version__", "unknown")
+    if mode == "digests":
+        print(json.dumps({label: _row(where) for label, where in OBJECTS.items()}, indent=1))
+        return 0
+    hit = moved()
+    if hit:
+        return _refuse(f"{hit[0]} {hit[1]} on BuildStream {version}; nothing patched")
+    matched = f"{len(OBJECTS)} hooked sources matched"
+    try:
+        scheduler = _load_scheduler()
+        if mode == "check":
+            scheduler.selftest()
+            print(f"bga: bst-patch: check passed on BuildStream {version}; {matched}", file=sys.stderr)
+            return 0
+        vault = os.environ.get("BST_TRACE_JOBSERVER", "")
+        scheduler.install(
+            _open_vault(vault),
+            os.environ.get("BGA_BST_PATCH_LEDGER"),
+            os.environ.get("BST_TRACE_JOBSERVER_AUDITED") == "1",
+        )
+    except Exception as error:  # any failure to load or install is a refusal, never a stock run
+        return _refuse(f"the scheduler patch did not load: {type(error).__name__}: {error}")
+    print(
+        f"bga: bst-patch: jobserver live on BuildStream {version}; {HOOKS} take a token from {vault}; {matched}",
+        file=sys.stderr,
+    )
+    cli = importlib.import_module("buildstream._frontend").cli
+
+    sys.argv = ["bst", *argv]
+    sys.exit(cli())
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

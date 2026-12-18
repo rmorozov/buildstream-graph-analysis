@@ -107,6 +107,7 @@ CONSUMERS = {
     "env['BST_TRACE_INVOCATION_LOG']": SHIM,
     "env['BST_TRACE_JOBSERVER_DECISIONS']": SHIM,
     "env['BST_TRACE_JOBSERVER_GATE']": "a relay's: token.c opens it O_NONBLOCK, reads a regular file only (UX-1543)",
+    "env['BGA_BST_PATCH_LEDGER']": "a path bst's own process appends to, host side: no sandbox reads it (UX-2212; UX-2213 opens it)",
 }
 
 

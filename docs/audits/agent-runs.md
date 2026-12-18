@@ -1453,6 +1453,34 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 219 | breaker | opus-5-5 | breaker pass 2 on round 219 fixes | 164k | 65 | 21.2 m | $3.18 | ended | 0 new Highs |
 | 219 | closer | haiku-5-5 | close round 219 (fixing guide 7a) | 86k | 23 | 3.2 m | $0.04 | ended | figures at the time this row was written, so low |
 | 219 | session | opus-5-5 | lane E, round 219: jobserver wrapper residue | 2237k | 681 | 3191.3 m | $48.26 | ended | whole session transcript from 2026-12-11, not round 219 alone |
+| 220 | general-purpose | sonnet-5-5 | walk seed 9, driving half, 0.7.1 gate | 77k | 13 | 1.6 m | $0.29 | report; no new filing, judged by the session | the census drives no control, so the page half is the census alone |
+| 220 | session | opus-5-5 | main green (UX-2181..UX-2184) and the 0.7.1 cut (UX-2185) | 400k | 110 | 80 m | $8.00 | round 220 closed; cut pushed with the tag clauses red | an estimate; the 3.11 red was read from main's push cells and reproduced in a local 3.11 venv |
+| 221 | architect | opus-5-5 | UX-2187 | 257k | 34 | 23.3 m | $2.46 | Decision v1-v3 + amendments | two Highs each in v1 and v2 sent it back |
+| 221 | breaker | opus-5-5 | UX-2187 design | 180k | 85 | 21.9 m | $4.41 | 3 passes: 2 High, 2 High, 0 High | - |
+| 221 | implementer | sonnet-5-5 | UX-2187 | 595k | 131 | 42.2 m | $5.02 | 39 tests, 22 mutations red | first cut withheld 7 of 10 held names |
+| 221 | verifier | sonnet-5-5 | UX-2187 | 343k | 65 | 41.8 m | $1.69 | 2 holds, 5 nits; 5 wiring mutations survived | full suite unrunnable at -n 2 in budget |
+| 221 | breaker | opus-5-5 | UX-2187 code pass 1 | 240k | 86 | 25.5 m | $3.88 | 1 High 2 Medium 2 Low (F1-F5) | - |
+| 221 | breaker | opus-5-5 | UX-2187 code passes 2-5 | 123k | 46 | 19.9 m | $1.52 | 2 Medium, 3 Low, then clean twice | hand-built auth maps hid the show parser's alias shape |
+| 221 | session | opus-5-5 | UX-2186..2189 | 544k | 265 | 134.1 m | $16.90 | 4 rows closed | - |
+| 222 | architect | opus-5-5 | UX-2210 design | 659k | 84 | 48 m | $7.71 | Decision v2.1 (0b7543d5a): pass-2 findings 11-17 folded in, no re-architecture | - |
+| 222 | breaker | opus-5-5 | UX-2210 design pass 2 | 477k | 93 | 30.8 m | $7.81 | pass 2 on Decision v2 (68b3bcc4e): 0 High, 2 Medium, 5 Low | - |
+| 222 | breaker | opus-5-5 | UX-2210 merged head | 193k | 106 | 21.2 m | $4.94 | merged head a75507c63 attacked: 0 High; 2 Medium, 2 Low filed UX-2220..2223 | - |
+| 222 | implementer | sonnet-5-5 | UX-2211 seed slice | 374k | 48 | 50.4 m | $1.48 | patched seed max(0, capped_width-1), merge d6e50eb8f; fixup 98c5d2718 | guard line named a not-yet-written file; the verifier's High, fixed in the fixup |
+| 222 | implementer | sonnet-5-5 | UX-2212 launcher | 2586k | 155 | 133.6 m | $10.68 | --bst-patch launcher, merge 3ac9a6ca9; fixup 7a00b9336 | conftest change selects every test; 2 hook-refusal tests red at -n 2 |
+| 222 | implementer | opus-5-5 | UX-2213 scheduler hook | 508k | 189 | 111.7 m | $14.41 | patched scheduler holds a vault token, merge e32da0727; fixup 80e9da027 | four review findings, closed in the fixup |
+| 222 | verifier | sonnet-5-5 | UX-2211 verifier | 66k | 28 | 10 m | $0.45 | HOLD: push-check red on a guard line naming a missing file (High); fixed in 98c5d2718 | - |
+| 222 | verifier | sonnet-5-5 | UX-2212 verifier | 113k | 46 | 11.7 m | $1.03 | HOLD: 2 Medium, Lows (check-mode preflight and tracer seam unguarded; snapshot junk dir) | - |
+| 222 | verifier | opus-5-5 | UX-2213 verifier | 255k | 69 | 31.2 m | $3.83 | HOLD (narrow): one Route line has no guard that reddens | - |
+| 222 | integrator | opus-5-5 | UX-2212 and UX-2211 merge | 307k | 65 | 56.4 m | $2.59 | three tracks merged; push-check red on the selector ceiling (240 vs 239, UX-2211's) | merged UX-2213 over the open red the brief said to wait for |
+| 222 | web-fetch | haiku-5-5 | BuildStream issue 1968 read | 18k | 4 | 0.3 m | $0.00 | report: issue open, no linked PRs | - |
+| 222 | session | opus-5-5 | UX-2210..UX-2217 MVP round, close | 413k | 175 | 337.9 m | $11.51 | rows 2210, 2212, 2213 closed; 2211 note; 2217 open | - |
+| 222 | closer | haiku-5-5 | round 222 close | 103k | 52 | 6.3 m | $0.09 |  |  |
+| 223 | general-purpose | sonnet-5-5 | walk seed 10, driving half, 0.7.2 gate | 111k | 32 | 3.8 m | $0.42 | report; one new filing, judged by the session | no bst or bwrap, so fixtures stood in; the guides name no page driver |
+| 223 | researcher | sonnet-5-5 | review 51, markers 1600 -> 1614 | 71k | 40 | 5.0 m | $0.27 | one optional key the head must name, two register drifts | the brief's marker maps to no commit; review 50's commit was the base |
+| 223 | session | opus-5-5 | the 0.7.2 cut (UX-2194) | 250k | 60 | 35 m | $5.00 | round 223 closed; cut pushed with the tag clauses red | an estimate |
+| 223 | general-purpose | sonnet-5-5 | walk seed 11, driving half, 0.8.0 gate | 99k | 32 | 4.0 m | $0.37 | report; three new filings, judged by the session | no bwrap, so no patched build; BuildStream venvs reached the launcher |
+| 223 | researcher | sonnet-5-5 | review 52, markers 1614 -> 1620 | 93k | 32 | 5.2 m | $0.35 | one red guard, two register drifts | a merge-added document hides from --diff-filter=A |
+| 223 | session | opus-5-5 | the catch-up onto #423, UX-2197 and the 0.8.0 cut (UX-2198) | 300k | 70 | 60 m | $6.00 | round 223 closed; cut pushed with the tag clauses red | an estimate |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1465,7 +1493,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand four hundred and thirty-one rows already say: a researcher that reads a document
+What the one thousand four hundred and fifty-nine rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

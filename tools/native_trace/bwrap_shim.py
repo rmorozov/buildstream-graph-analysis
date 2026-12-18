@@ -269,6 +269,14 @@ def extract_element_project(opts: list[str]) -> Optional[str]:
     return None
 
 
+def extract_build_root(opts: list[str]) -> Optional[str]:
+    """UX-2187: the sandbox's first `--dir`, through `build_root_key`; `None` with no `--dir` or an empty key."""
+    for i, opt in enumerate(opts):
+        if opt == "--dir" and i + 1 < len(opts):
+            return build_root_key(opts[i + 1]) or None
+    return None
+
+
 # >>> shim_policy: `write_bwrap_shim` splices tools/jobserver/shim_policy.py's source over these lines (UX-1519)
 from ..jobserver.shim_policy import (
     _AUTH_OVERRIDE_STYLES,
@@ -282,6 +290,7 @@ from ..jobserver.shim_policy import (
     _project_max_jobs_env,
     _respect_composed,
     _setenv_value,
+    build_root_key,
     compiler_safe_auth,
     jobserver_decision,
     kind_job_env,
@@ -390,14 +399,14 @@ def _forced_auth(override: str, auth_value: str, ctx: dict) -> Optional[str]:
     return auth_value
 
 
-def _forced_auth_source(element: Optional[str]) -> Optional[tuple[str, str]]:
+def _forced_auth_source(element: Optional[str], build_root: Optional[str] = None) -> Optional[tuple[str, str]]:
     """UX-1310: `(style, forced_by)` from the same two sources and order
     `_jobserver_injection` reads - `command_line` wins over `annotation`;
     `None` when neither forces the element."""
     style = resolve_auth_override(os.environ.get("BST_TRACE_JOBSERVER_AUTH_MAP"), element)
     if style is not None:
         return style, "command_line"
-    style = _annotation_style(element)
+    style = _annotation_style(element, build_root)
     return (style, "annotation") if style is not None else None
 
 
@@ -746,7 +755,7 @@ def _jobserver_injection(opts: list[str], binds: tuple, decision: str, pool: dic
     # does a committed `public: bga: jobserver-auth:` annotation apply.
     override = resolve_auth_override(
         os.environ.get("BST_TRACE_JOBSERVER_AUTH_MAP"), ctx["element"]
-    ) or _annotation_style(ctx["element"])
+    ) or _annotation_style(ctx["element"], extract_build_root(opts))
     if override is not None:
         safe_auth = _forced_auth(override, auth_value, ctx)
     else:
@@ -1272,6 +1281,7 @@ def record_jobserver_decision(
             # UX-1134: the host pid the pool's memory gate walks from (execv keeps it for bwrap).
             "pid": os.getpid(),
             "nonce": kind_context.get("nonce"),
+            "build_root": extract_build_root(opts),  # UX-2187: what the host re-keys `element` by
             "start": _own_start_time(),  # the broker tells this shim from a later holder of its pid by it
         }
         if unresolved:
@@ -1846,14 +1856,20 @@ def _element_kind_env(element: Optional[str]) -> Optional[str]:
     return kinds.get(element) if isinstance(kinds, dict) else None
 
 
-def _annotation_style(element: Optional[str]) -> Optional[str]:
+def _annotation_style(element: Optional[str], build_root: Optional[str] = None) -> Optional[str]:
     """UX-882: `BST_TRACE_ELEMENT_AUTH_MAP`'s map (a JSON `{name: style}`,
     written once by the tracer from each element's own `public: bga:
     jobserver-auth:` annotation), looked up the same way
     `_element_kind_env` reads `BST_TRACE_ELEMENT_KINDS`. `None` on an
     unset/unreadable file, an element the map does not name, or a
     stored value outside the four override styles - all three degrade
-    to "no annotation", the same as `resolve_auth_override`'s own miss."""
+    to "no annotation", the same as `resolve_auth_override`'s own miss.
+
+    UX-2187: with `BST_TRACE_ELEMENT_AUTH_BY_ROOT` set, only its `{build root: style}` table is read, by this
+    sandbox's `build_root`; an unreadable table, no root or a miss force nothing."""
+    by_root = os.environ.get("BST_TRACE_ELEMENT_AUTH_BY_ROOT")
+    if by_root is not None:
+        return _by_root_style(by_root, build_root)
     path = os.environ.get("BST_TRACE_ELEMENT_AUTH_MAP")
     if not path or element is None:
         return None
@@ -1865,6 +1881,19 @@ def _annotation_style(element: Optional[str]) -> Optional[str]:
     if not isinstance(auth_map, dict):
         return None
     style = auth_map.get(element)
+    return style if style in _AUTH_OVERRIDE_STYLES else None
+
+
+def _by_root_style(path: str, build_root: Optional[str]) -> Optional[str]:
+    """UX-2187: `build_root`'s style in the by-root table at `path`; `None` for anything unreadable or a miss."""
+    if not path or build_root is None:
+        return None
+    try:
+        with open(path, encoding="utf-8", opener=_regular_file) as handle:
+            table = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    style = table.get(build_root) if isinstance(table, dict) else None
     return style if style in _AUTH_OVERRIDE_STYLES else None
 
 
@@ -1888,6 +1917,7 @@ def _resolve_kind_and_probe(element, jobserver_fd, jobserver_fifo, project_max_j
     is consulted."""
     element_kind = _element_kind_env(element)
     wrappers_dir = os.environ.get("BST_TRACE_WRAPPER_DIR")
+    root = extract_build_root(split_bwrap_args(sys.argv[1:])[0])
     base = {
         "element_kind": element_kind,
         "ninja_probe": None,
@@ -1895,7 +1925,7 @@ def _resolve_kind_and_probe(element, jobserver_fd, jobserver_fifo, project_max_j
         "wrapper_dir_override": os.environ.get("BST_TRACE_WRAPPER_DIR_OVERRIDE"),
         "wrapper_mode": os.environ.get("BST_TRACE_WRAPPER_MODE"),
         # UX-1310: a no-inject sandbox forces nothing, so its row names nothing.
-        "forced_auth": None if os.environ.get("BST_TRACE_NO_INJECT") == "1" else _forced_auth_source(element),
+        "forced_auth": None if os.environ.get("BST_TRACE_NO_INJECT") == "1" else _forced_auth_source(element, root),
         "nonce": os.urandom(8).hex(),  # UX-1530 review: this sandbox's own, in its decision row and its marker
     }
     active = jobserver_fd is not None or jobserver_fifo is not None

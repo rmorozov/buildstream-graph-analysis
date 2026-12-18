@@ -15,7 +15,7 @@ from tools.native_trace import prebuilt
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CC = shutil.which("cc") or shutil.which("gcc")
 needs_cc = pytest.mark.skipif(CC is None, reason="no C compiler on PATH")
-GLIBC_HOST = prebuilt.builder_glibc() is not None
+GLIBC_HOST = CC is not None and prebuilt.libc_path([CC]) is not None
 needs_glibc = pytest.mark.skipif(not GLIBC_HOST, reason="no glibc on this host")
 ARCH = os.uname().machine
 
@@ -57,7 +57,7 @@ class TestTheBuildLinksNoLibc:
         stamp = prebuilt.build(str(tmp_path), [CC])
         assert (_links(tmp_path / "hook.so"), _links(tmp_path / "jsgate.so")) == ([], [])
         assert _binds_now(tmp_path / "hook.so") and _binds_now(tmp_path / "jsgate.so")
-        assert (stamp["libc"], stamp["glibc"]) == ("neutral", prebuilt.builder_glibc())
+        assert stamp["libc"] == "neutral" and stamp["binaries"]["hook.so"] == prebuilt.sha256(tmp_path / "hook.so")
 
     def test_a_preload_that_links_libc_is_refused(self, tmp_path):
         so = tmp_path / "linked.so"
@@ -67,7 +67,8 @@ class TestTheBuildLinksNoLibc:
             prebuilt.neutral_fields(str(so))
 
     def test_a_musl_build_host_is_refused(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(prebuilt, "builder_glibc", lambda: None)
+        monkeypatch.setattr(prebuilt, "libc_path", lambda cc: None)
+        monkeypatch.setattr(prebuilt, "headers_glibc", lambda cc: None)
         with pytest.raises(RuntimeError, match="on glibc"):
             prebuilt.build(str(tmp_path / "out"), [CC], _src(tmp_path))
         assert not (tmp_path / "out" / prebuilt.STAMP).exists()
@@ -88,9 +89,8 @@ class TestACompatBindingIsRefused:
         prebuilt.build(str(tmp_path), [CC])  # raises on one
 
     def test_the_real_preloads_link_only_names_musl_1_1_exports(self, tmp_path):
-        lacks = prebuilt.build(str(tmp_path), [CC])["musl_lacks"]
-        # glibc >= 2.38 headers redirect strtol to __isoc23_*; manylinux2014's 2.17, which ships the wheel, does not.
-        assert [n for n in lacks if not n.startswith("__isoc23_")] == []
+        # UX-2225: hook.c binds plain strtol, so glibc >= 2.38 headers no longer pull in __isoc23_*.
+        assert prebuilt.build(str(tmp_path), [CC])["musl_lacks"] == []
 
 
 @needs_cc
@@ -189,3 +189,83 @@ class TestTheBuiltWheelIsTaggedByItsOwnStamp:
         tag = f"manylinux_2_{stamp['glibc'].split('.')[1]}_{ARCH}"
         tag += f".musllinux_1_1_{ARCH}" if stamp["musl"] else ""
         assert wheel.name.endswith(f"-py3-none-{tag}.whl"), (wheel.name, stamp)
+
+
+def _floor_of(tmp_path, hook):
+    return prebuilt.build(str(tmp_path / "out"), [CC], _src(tmp_path, hook))["glibc"]
+
+
+def _defines(name):
+    return prebuilt.symbol_floor({name}, prebuilt.libc_path([CC])) is not None
+
+
+@needs_cc
+@needs_glibc
+class TestTheGlibcFloorIsReadFromTheNames:
+    """UX-2225: the stamp's glibc is the newest first version among the names the preloads need, not the host's."""
+
+    def test_names_every_glibc_has_stamp_the_floor(self, tmp_path):
+        assert _floor_of(tmp_path, "#include <stdlib.h>\nvoid *f(void){return malloc(1);}\n") == prebuilt.GLIBC_FLOOR
+
+    def test_a_c23_name_raises_it_to_2_38(self, tmp_path):
+        hook = (
+            "extern long __isoc23_strtol(const char *, char **, int);\nlong f(void){return __isoc23_strtol(0, 0, 0);}\n"
+        )
+        assert _floor_of(tmp_path, hook) == ("2.38" if _defines("__isoc23_strtol") else prebuilt.GLIBC_FLOOR)
+
+    def test_the_shipped_hook_reads_numbers_without_the_c23_names(self, tmp_path):
+        prebuilt.build(str(tmp_path), [CC])
+        data = (tmp_path / "hook.so").read_bytes()
+        names = set(prebuilt.undefined_symbols(data, *prebuilt.elf_sections(data)))
+        assert "strtol" in names and not {n for n in names if n.startswith("__isoc23_")}
+
+    def test_without_a_libc_the_headers_decide(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(prebuilt, "libc_path", lambda cc: None)
+        monkeypatch.setattr(prebuilt, "headers_glibc", lambda cc: (2, 24))
+        assert _floor_of(tmp_path, "int f(void){return 0;}\n") == "2.24"
+
+    def test_the_build_hosts_own_glibc_is_not_read(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(os, "confstr", lambda name: "glibc 9.99")
+        assert _floor_of(tmp_path, "int f(void){return 0;}\n") == prebuilt.GLIBC_FLOOR
+
+
+@needs_cc
+@needs_glibc
+class TestFindRefusesAPreloadItDidNotBuild:
+    """UX-2225: a hook.so beside a stamp that still matches hook.c is used only if it is the one built and neutral."""
+
+    def _linked(self, tmp_path):
+        so = tmp_path / "linked.so"
+        subprocess.run([CC, "-shared", "-fPIC", "-o", str(so), "-x", "c", "-"], input="#include <stdlib.h>\nvoid *f(void){return malloc(1);}\n",
+                       text=True, check=True)  # fmt: skip
+        return so
+
+    def test_the_built_hook_is_found(self, tmp_path):
+        prebuilt.build(str(tmp_path / "pb"), [CC])
+        assert prebuilt.find("hook.so", str(tmp_path / "pb")) is not None
+
+    def test_a_swapped_neutral_hook_is_refused(self, tmp_path):
+        prebuilt.build(str(tmp_path / "pb"), [CC])
+        prebuilt.build(str(tmp_path / "other"), [CC], _src(tmp_path))
+        shutil.copy2(tmp_path / "other" / "hook.so", tmp_path / "pb" / "hook.so")
+        assert prebuilt.find("hook.so", str(tmp_path / "pb")) is None
+
+    def test_a_linked_hook_is_refused_even_with_its_digest_stamped(self, tmp_path):
+        prebuilt.build(str(tmp_path / "pb"), [CC])
+        shutil.copy2(self._linked(tmp_path), tmp_path / "pb" / "hook.so")
+        stamp = json.loads((tmp_path / "pb" / prebuilt.STAMP).read_text())
+        stamp["binaries"]["hook.so"] = prebuilt.sha256(tmp_path / "pb" / "hook.so")
+        (tmp_path / "pb" / prebuilt.STAMP).write_text(json.dumps(stamp))
+        assert prebuilt.find("hook.so", str(tmp_path / "pb")) is None
+
+
+@needs_cc
+@needs_glibc
+class TestACompiledHookNamesItsGlibc:
+    def test_a_linked_hook_names_its_newest_version_and_a_neutral_one_none(self, tmp_path):
+        linked = tmp_path / "hook.so"
+        subprocess.run(prebuilt.hook_argv([CC], str(linked)), check=True, capture_output=True)
+        labels = [prebuilt.glibc_version(lb) for lb in _links(linked) if lb.startswith("GLIBC_")]
+        assert prebuilt.needs_glibc(str(linked)) == ".".join(map(str, max(labels)))
+        prebuilt.build(str(tmp_path / "pb"), [CC])
+        assert prebuilt.needs_glibc(str(tmp_path / "pb" / "hook.so")) is None

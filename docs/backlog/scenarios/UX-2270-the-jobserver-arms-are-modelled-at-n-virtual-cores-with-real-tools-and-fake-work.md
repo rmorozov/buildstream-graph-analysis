@@ -525,6 +525,144 @@ N though the real lld spawns 4; Graviton's readings come from older code; recc's
 2. recc remote execution (UX-2278) needs a local execution service the tree does not have yet; the MVP models recc
    cold and warm (cache-only), as x64 measured them.
 
+## Attacks
+
+### Pass 1, on Decision v1 (ecc8217c5, UX-1904)
+
+Read against the cited lines at ecc8217c5; run in the container (host gcc 13.3, cmake 3.28, pinned GNU make 4.4.1,
+this tree's `bga-token` built by `tests/token_fault.build_helper()`); scratch `/tmp/claude-0/brk2270`
+(`cap/`, `cm/`, `pl/`, `gccshim`, `payload.log`). No lane code exists yet, so nothing below is a suspect unless it says so.
+
+1. identity/capacity · the token client's own core count · Invariant "a modelled run's tokens move exactly as a real
+   run's would". **High.** `bga-token` sizes a wrapper's ask and the DTLTO distributor's cap from `cpus()` =
+   `sched_getaffinity` (`tools/jobserver/client/token.c:545-552`, used at :1783 and :1967) whenever
+   `BST_TRACE_WRAPPER_CAP` is empty, and `tests/jobserver_peak.clean_env` (:91), which `tests/dtlto_arms.py` (:132)
+   uses, pops that variable. UX-2277's route (`dtlto_arms.py --model`, not through bst) therefore runs pin and dtlto at
+   the container's 4 at every N. Repro `cap/`: pinned make `-jJ --jobserver-style=fifo`, one recipe
+   `+bga-token run --tool t --cap "" -- sleep 0.3`; ledger `acquire` rows: J=4 want 4 got 3, J=16 want 4 got 4,
+   J=64 want 4 got 4. On a 64-core host the same call wants 64. `cpus()` is a syscall, not an exec, so the sensor
+   table's "nproc counted in the raw log" net never sees it. (Under `bga capture`, the tracer sets the cap to the
+   ceiling, `bst_native_build_tracer.py:3441`, so the bst route is not hit.) Input for the guard: the modelled dtlto
+   arm at N 16 asserts the pin wrapper's `acquire.want` == 16 and the distributor's `--cap` == 16 - slots.
+2. mode never run · busy omits every token holder outside a charge · Sensor table "busy cores ... model stat";
+   Invariant. **High.** The stat's busy is `min(N, R + B)` with R the payload threads in a charge only. A make job
+   holds its token through make's fork, sh, the gcc driver, cc1-real, `as`, collect2/ld and the hook (the Decision's
+   own 30-50 ms `c_harness`), none of it in R; a real host's `/proc/stat` counts all of it (UX-857: cc1 is 87-90% of
+   the element's CPU). Saturated at N 16 with x64-class 0.35 s units and 40 ms harness, model busy =
+   16 x 0.35/0.39 = 14.4; the controller adds on two ticks below `capacity - 1` = 15 (`controller.py:391`, :356),
+   where a real host reads 16, in band (:393). The auto arm's pool grows where a real run's holds: the token flow the
+   Invariant fixes differs exactly on the arm being predicted. The five harness checks read lateness, not this.
+   Input for the guard: a saturated walk (N jobs held, each a charge then a 40 ms uncharged tail) must read busy
+   >= N - 1 at the controller, or the row names the under-read and refuses the auto arm.
+3. two orders of the same quantity · the walk's conservation check · UX-2271 Invariant "progress == busy integrated"
+   and the shared guard's "|integral(busy) - sum(progress)| < 1e-6". **High.** With the stated rate
+   `min(1, N/(R+B)) / (1 + alpha min(R+B, N)/N)` and stat busy `min(N, R+B)`, sum(progress) = busy only at alpha = 0
+   and B = 0. N 2, one thread, alpha 0.3: progress 0.87/s, busy 1.0/s (diff 0.13 per s, not 1e-6). The closed case
+   "B = N halves every rate" (N 2, R 2, B 2, alpha 0): progress 1.0/s, busy 2.0/s. The walk injects tenant edges, so
+   the guard cannot be green as written. The resolution that keeps it (busy := payload progress) drops the tenant
+   from busy and divides busy by 1 + alpha u, so the controller reads a loaded host as idle (attack 2's add, larger),
+   against the Decision's own "tenant ... raise busy and cpu_psi exactly as payload threads do". Input: two checks,
+   integral(busy) == integral(min(N, R+B)) and sum(progress) == integral(R min(1, N/(R+B)) / (1 + alpha u)).
+4. capacity edge · the alpha cross-check · Calibration "the other pair's CPU ratio is the first check (+/-5 points)";
+   the kill rule "the alpha cross-check outside 5 points". **High.** On x64 it cannot fire: alpha comes from cap3
+   (peak 3 -> 8), and every other x64 pair runs both arms at peak 8 (readings.md: pairs 8/8, mixed8 8/8, twogiants
+   8/8, widechain 8/8), so the predicted CPU ratio is 1.000 for any alpha; measured +2.8% (109 -> 112) and -0.5%
+   (210 -> 209) sit inside +/-5 points whatever alpha is. A check with no power is fitting, not prediction. On
+   Graviton the linear-in-u form is refuted by the guide's own figures (`docs/guides/jobserver.md:58-60`): alpha 0.47
+   from cc1 454 -> 540 at u 0.5 -> 1 predicts the max-jobs-3 pair (u 3/16 -> 1) at 1.47/1.088 = +35.1%; measured host
+   CPU 729 -> 841 = +15.4% (20 points). Host-on-host (751 -> 842, alpha 0.27) still predicts +21.0% (5.6 points).
+   So Graviton, the only host the Decision reads at 32 and 64, is killed before a run: no 32/64 number can ever print.
+   (Assumes 454 -> 540 is the 751 -> 842 pair, as the guide's sentence reads; either attribution misses.) Input:
+   a cross-check pair whose widths differ, named per host in `targets.py`, and a slowdown form fitted to both Graviton
+   pairs before the lane is built.
+5. identity collides · the profile key against the payload key · UX-2272 "key the -dumpbase value"; Calibration
+   "keyed by element and the unit's source basename from START's argv". **Medium.** GCC 11+ derives `-dumpbase` from
+   `-o`: cmake's `-o CMakeFiles/x.dir/u_007.c.o` gives cc1 `-dumpbase u_007.c.c` (repro `cm/`, host gcc 13.3; the pin is
+   gcc 14.3.0, `tools/nix_toolchain.py:48`); the source basename is `u_007.c`. Every unit misses and falls back to the
+   element median (small on these uniform generators, but the profile is never read as designed). `CMakeFiles/` reaches
+   cc1 only in `-dumpdir` (try-compile: `-dumpdir CMakeFiles/cmTC_9d2d9.dir/ -dumpbase CheckSymbolExists.c.c`), so the
+   probe class never matches and a check charges a full unit. The guard's stub ("CMakeFiles/x/CheckSymbolExists.c ->
+   key under CMakeFiles") passes a path with no `-dumpbase`, so it is green on the stub and wrong under gcc. Input:
+   the payload guard drives the real driver (`gcc -B<payload dir>`) with cmake's `-o` shape and a try-compile.
+6. proxy · sigma's numerator · Calibration "sigma = the host's measured cc1 (or host-busy) CPU ... / the profile's".
+   **Medium.** x64's readings carry host busy only (readings.md "CPU is host busy seconds"), the profile carries cc1
+   utime+stime only, so sigma absorbs bst, cmake, make, as, ld, casd and the hook (10-13%, UX-857) into every cc1
+   charge. The lowest-width off arm's CPU is also already inflated by 1 + alpha u_low, and the runtime rate divides by
+   it again. Input: sigma divides by (1 + alpha u_low) and uses the same column in numerator and denominator, or the
+   row names host-busy as a replaced input.
+7. order of two events · PSI's presence is read once · Sensor table "CPU pressure ... model pressure/cpu". **Medium.**
+   `PoolController.__init__` sets `psi_present = os.path.exists(path)` once (`controller.py:208`, :210) and `tick`
+   reads PSI only when it was true (:381, :383). The wire format writes `pressure/*` "every 2 s of virtual time" and
+   lists them apart from the host files written before `listen`; if the first write lands after the controller is
+   built, cpu_psi and memory_psi are off for the whole run while the stamp still says `source: accountant`, and
+   UX-2140's ranking reads zero withdrawals. Input: verify() refuses unless `stat` and both pressure files exist.
+8. capacity edge · AF_UNIX's 108-byte path · wire format `listen <abs path> <nonce>`. **Medium.** The listener's host
+   path is `<clone>/.bga/tmp/trace-XXXXXXXX/bind/model/vcpu.sock` (`bst_native_build_tracer.py:3254`, `capture_scratch`
+   under the project's `.bga/tmp`), with the clone under the driver's `--out`. Repro: a 122-byte path ->
+   `OSError: AF_UNIX path too long`. The format does not say `ok` follows a successful bind; if it follows the bind,
+   every arm under a deep `--out` exits 2; if not, the payloads exit 70 mid-build. Input: a 120-byte bind_dir; bind by
+   a short path (chdir + relative bind, or a symlinked short dir) and `ok` only after bind.
+9. identity collides · arm attribution by time window · UX-2274 Proof "which arm is this?: the accountant's `mark`
+   windows". **Medium.** One accountant serves every arm of a (shape, cores); listeners are added per capture and never
+   removed; a charge is attributed by when it arrived. A straggler from arm i (a sandbox orphaned by bga's
+   `killpg(bst, SIGKILL)`; `buildbox-run` runs `start_new_session=True`, UX-2210 attack 2) keeps its threads in R into
+   arm i+1's window and slows it. Input: `listen` returns a listener id, each charge records it, and an arm is refused
+   if any charge from an earlier listener is live at its `mark`.
+10. mode never run · measured readers · "every measured reader refuses that key (UX-2276)". **Medium.** UX-2276
+    touches `owner_reading.py` and UX-2274 `recc_arms.py`; `tools/jobserver_arms.py` (the off/auto pair reader),
+    `bga compare`, `bga sweep`/`whatif`/`cache-trend`, `examples/*/check_jobserver_width.py` and `calibrate_width.py`
+    read the same capture JSON and plane2 report and are in no row's Files. Input: a list of readers in the guard,
+    each refusing a stamped JSON, or the claim narrowed to the two readers that refuse.
+11. proxy · kinds with no profile source · "A miss falls back to the element's median for that kind, then the kind's
+    class". **Medium.** recc's dependency pass (`gcc -M` -> cc1 `-E -M`, repro `payload.log` line 3) charges `cpp`
+    on every hit and miss; the profile is an `off` capture with no `-E` lines, and the cpp class cost is not stated.
+    x64 measured that pass at 12.3 s against a 34.66 s arm (readings.md, recc 9800), and the recc rows are calibration
+    rows with sign rules. `lld-serial` has no profile source either (`profile.py --dtlto` times backends only). Input:
+    a profile row per kind the payload can emit, or the arm refuses on a class fallback for that kind.
+12. proxy · replaced inputs not named · Invariant "every replaced input is named in its output". **Medium.** The
+    `inputs` dict names sensors only. The real build's `as`, GNU ld through collect2 (not a payload kind: 11/13/19
+    link with ld, not lld), cmake configure and make CPU are also replaced, by the 8-line miniature's, and appear
+    only in the task file's prose. Input: model.json `inputs` carries each uncharged class with its miniature share.
+13. a payload ran free · no detector · the lane's failure mode "a payload ran free". **Medium.** Exit 70 stops a payload
+    with no accountant; nothing detects cc1-real running with no payload in front (a driver not rewritten, a cc1 found
+    by another prefix, attack 14's exemption). Plane 2 sees it: the payload's exec keeps argv[0] under
+    `/bga-model/libexec/`, a direct pin cc1 does not. Input: the arm refuses unless Plane 2's cc1/cc1plus START count
+    equals the accountant's charge count for the window, and no cc1 START has an argv[0] outside `/bga-model/`.
+14. mode never run · the payload's probe exemptions · UX-2272 "--help, --version, -v, -dumpversion and -print-* exec the
+    real tool uncharged". **Low.** The payload sees cc1's argv, not the driver's: `gcc --version` and `gcc -v` alone
+    never exec cc1, and `gcc -v -c` passes `-v` and `-version` to cc1 on a real compile (repro `payload.log` line 4:
+    cmake's ABI probe). The only cc1 the rule exempts are real compiles.
+15. capacity edge · the reference row of the tolerance · "|delta| < 5% must model inside +/-5 points". **Low.** Six of
+    thirteen x64 rows (pairs +3.9, mixed8 +3.2, twogiants-b2 +1.1, widechain +2.5, recc-cold/both-cold +2.4, dtlto64
+    +1.5) pass a model that predicts 0, and one magnitude miss is allowed: the gate's power rests on seven rows.
+16. proxy · Graviton's readings come from older code · kill rule "a sign flip on ... Graviton cap3, pairs, mixed".
+    **Low.** The model runs UX-1283/1662/2006, which the readings predate (UX-1662 moved x64's giant peak 13-14 -> 8):
+    a sign flip can be the code, not the model, and a match can be luck. Attack 4 already kills Graviton.
+17. identity · the stat's age · "older than 0.5 s virtual -> None". **Low.** `t` is accountant-relative and the
+    manifest carries no epoch, so `read_sample` can judge age only by mtime (real). State which.
+18. signal · SIGSTOP/SIGTSTP of a waiting payload. **Low.** A stopped payload stays in R and its charge progresses; a
+    stopped cc1 does not. bst under bga is non-interactive (UX-2210 attack 1), so only a hand-sent stop reaches it.
+19. capacity edge · `lld` width 0 = "the host's cores". **Low.** Real lld without `--thinlto-jobs` uses the real host's
+    hardware concurrency; the model's 0 is unspecified between 4 and N.
+20. failed write · the arm's own exit status. **Low.** The five checks do not include bst's exit status; an accountant
+    death mid-arm turns every compile into exit 70 and a short wall, with records possibly unflushed (SIGTERM and
+    `stop` flush; a crash does not). The arm refuses on a non-zero capture or a missing records window.
+
+Checked and true: the `-B` route (host gcc 13.3, `gccshim` with the payload prefix first: the payload ran in cc1's
+place for `-c`, `-E`, `-M`, `-v -c` and stdin; `-print-prog-name=cc1` names the payload); the trace bind and
+`BST_TRACE_LOG` are injected unconditionally (`bwrap_shim.py:893-902`); the controller's host inputs are `cpu_sampler`,
+`psi_paths` (cpu, memory, meminfo, cgroup, proc_root) and `_affine_cpus()` only when capacity is None
+(`controller.py:203-247`, :270), with `cpu_budget` None under a typed capacity (`bst_native_build_tracer.py:3530`);
+`read_cpu_sample` adds affine keys and the controller prefers them (`bst_native_build_tracer.py:1197-1199`, `controller.py:280-282`); controller
+timers are real (`time.monotonic`, 0.25 s, `time.time` rows). Not checked (no binary here): recc's local execution
+passing the environment through to the compiler; bst's max-jobs rule.
+
+Transitions x classes tried: charge/done/EOF (signal 18, failed write 20, identity 9); listen/verify (capacity 8,
+order 7); stat/pressure write and read (order 7, identity 17, scale 2-3); profile lookup (identity 5, proxy 11);
+token take by wrappers (capacity 1); controller add/withdraw (mode 2, order 3); calibration judge (capacity 4, 15,
+proxy 6, 16); output naming and readers (mode 10, proxy 12-13). Not tried: scale past 1000 concurrent payloads
+(13's graph caps concurrency near 200; `ulimit -n` 20000 here), ENOSPC on the records file (the walk names it).
+
 ## Out of Scope
 
 Modelling contention, cache or memory-bandwidth effects beyond a stated slowdown term; replacing the owner's 16-core

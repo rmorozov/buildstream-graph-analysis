@@ -3,10 +3,10 @@
 
 Checks the host (bwrap and userns, a writable `/nix`, BuildStream 2.8, `bga` on PATH, `/usr/bin/time`), stages the
 toolchain, runs `bga doctor --jobserver` on 11-serial-giant and refuses to measure on a failed check, then runs the
-legs of UX-1280, UX-1520, UX-1548 and UX-1858's 16-core arm. After each leg the JSON is rewritten whole: the host
-line and load, per build the arm, repeat, wall, cores busy, peak and the books' final row, plus every `::notice`
-line raw. A second run of the same command on the same head resumes: a leg that finished is not run again, a failed
-or interrupted one is. `reading.logs.tar.gz` beside the JSON carries every leg's logs. `--plan` prints the legs and
+legs of UX-1280, UX-1520, UX-1548, UX-1858's 16-core arm and UX-2216's patched pool. After each leg the JSON is
+rewritten whole: host line and load, per build the arm, repeat, wall, cores busy, peak and the books' final row,
+every `::notice` raw. A second run of the same command on the same head resumes: a finished leg is not run again,
+a failed or interrupted one is. `reading.logs.tar.gz` beside the JSON carries every leg's logs. `--plan` prints the legs and
 the estimate and exits; `--dry-run` writes the JSON from a fake leg runner without building anything; `--only` and
 `--skip` take leg names; `--fresh` starts over.
 """
@@ -82,6 +82,12 @@ LEGS = [
     _arms("twogiants", 15, ("UX-1280",), ("off", "autocap")),
     _arms("widechain", 15, ("UX-1280",), ("off", "autocap")),
     _arms("overhead", 35, ("UX-1520",), ("none", "capture", "trace", "spine", "all")),
+    _arms(
+        "patched",
+        40,
+        ("UX-2216", "UX-2215"),
+        tuple(f"{e}-{a}" for e in ("giant", "mixed") for a in ("off", "auto", "patched")),
+    ),
     Leg("gate", ("UX-1858",), 15, ["sh", ARMS, "gate"], ("off", "on"), needs=_gate_mode),
     _arms("memgiant", 20, ("UX-1280",), ("off", "autocap")),  # last: it drives memory to 1.5x RAM by design
 ]
@@ -317,7 +323,12 @@ def parse(leg: Leg, out: pathlib.Path, stdout: str) -> dict:
                 }
             )
     notices = [line.strip() for line in stdout.splitlines() if "::notice" in line or "::error" in line]
-    return {"builds": builds, "notices": notices}
+    entry = {"builds": builds, "notices": notices}
+    if leg.name == "patched" and lines:
+        from tools import patched_arms
+
+        entry["patched"] = patched_arms.read(out)  # UX-2215's slot seconds outside the sandbox, per build
+    return entry
 
 
 def run_leg(leg: Leg, out: pathlib.Path) -> tuple:

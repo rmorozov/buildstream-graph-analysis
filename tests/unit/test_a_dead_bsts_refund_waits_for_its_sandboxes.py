@@ -653,6 +653,7 @@ _SPEC.loader.exec_module(shape_property)
         ("drained", [(0, 5)] * 4 + [(5, 10)] * 2 + [(6, None)], 10.5, True),
         ("orphans past the ceiling", [(0, 5)] * 4 + [(3, 8)] * 3, 20, False),
         ("refund before the last cc1", [(0, 5)] * 4, 3, False),
+        ("unfinished cc1s past the ceiling", [(0, 5)] + [(0, None)] * 7, 20, False),
     ],
 )
 def test_the_kill_steps_check_reads_the_defect(tmp_path, case, spans, refund, ok):

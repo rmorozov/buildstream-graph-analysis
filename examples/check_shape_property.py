@@ -102,7 +102,7 @@ def late_peak(trace_log, element, k):
 
 
 def _cc1_spans(trace_log, wall):
-    """`(start, end)` on the wall clock per cc1 with both lines, and how many had no END (a TERM ends it silently)."""
+    """`(start, end)` on the wall clock per cc1 with both lines, and `{pid: start}` of those with no END (a TERM)."""
     spans, started = [], {}
     with open(trace_log, encoding="utf-8", errors="replace") as handle:
         for line in handle:
@@ -115,7 +115,7 @@ def _cc1_spans(trace_log, wall):
                 started[fields["pid"]] = float(fields["ts"]) + wall
             elif fields["pid"] in started:
                 spans.append((started.pop(fields["pid"]), float(fields["ts"]) + wall))
-    return spans, len(started)
+    return spans, started
 
 
 def killed_bst(trace_log, ledger, wall=None):
@@ -125,7 +125,8 @@ def killed_bst(trace_log, ledger, wall=None):
         rows = [json.loads(row) for row in handle if row.strip()]
     ceiling = [row for row in rows if row.get("event") == "final"][-1].get("ceiling")
     refunds = [row["t"] for row in rows if row.get("event") == "leaked" and row.get("tool") == "bst-scheduler"]
-    events = sorted([(start, 1) for start, _ in spans] + [(end, -1) for _, end in spans])
+    starts = [start for start, _ in spans] + list(silent.values())  # no END: running to the end, as far as known
+    events = sorted([(start, 1) for start in starts] + [(end, -1) for _, end in spans])
     running = top = 0
     for _, step in events:
         running += step
@@ -133,7 +134,7 @@ def killed_bst(trace_log, ledger, wall=None):
     last = max((end for _, end in spans), default=None)
     gap = None if not refunds or last is None else round(min(refunds) - last, 2)
     ok = bool(spans) and ceiling is not None and top <= ceiling and (gap is None or gap >= 0)
-    line = f"cc1s {len(spans)} (no END {silent}) most_overlapping={top} ceiling={ceiling} refund_after_last_cc1={gap}s"
+    line = f"cc1s {len(spans)} (no END {len(silent)}) most_overlapping={top} ceiling={ceiling} refund_after_last_cc1={gap}s"
     return ok, line
 
 

@@ -176,3 +176,52 @@ Not measured here: real `buildbox-run` under the keeper (no buildbox in this con
 reading. Read, not run: 2.8.2 starts each sandbox from bst's process with `start_new_session=True`
 (`_sandboxbuildboxrun.py:223-229`) and casd with `process_group=0` (`casdprocessmanager.py:150-160`), both bst's
 children by fork, so both are the keeper's descendants.
+
+## Attacks
+
+### Pass 1, on Decision v1 (breaker design pass, `3cd32b892`)
+
+Probes over `/tmp/claude-0/r224-brk-2220/` on the architect's `keeper2.py` (the Route's loop); none in the repo.
+
+1. latch · the latch is one bit for every `bst-scheduler` key, and `hold_scheduler(fd)` resetting it can *advance*
+   a refund, not only delay it: bst1 dies, keeper1 still draining (pending) or SIGKILLed (`never`, its tree now
+   init's); a second `hold_scheduler(fd2)` drops fd1; bst2 dies with no sandboxes, keeper2 writes D at once, and
+   the audit refunds bst1's key while bst1's sandboxes still build - over the ceiling. The harness's restart arm
+   reaches it (`_bst_step` -> `_start_bst` after the reap, `tests/jobserver_harness.py:2117-2118`); no production
+   caller launches twice today. **High.** Key the latch by the scheduler key (pid, start) -> its own fd; `never`
+   is terminal; a later `hold_scheduler` touches no other key's latch. Walk arm: restart between bst1's reap and D1.
+2. guard · "no process of the tree alive after" cannot redden on the prctl mutation: `run_wrapped` reads stdout
+   to EOF, and the orphans hold it. Keeper with `NOSUB=1`, two own-session sandboxes on inherited stdout, bst
+   `kill -9` at 1 s: D read at 1.08 s, `run_wrapped` returned at 4.08 s, nothing left alive. Only the overlap
+   reddens, and only if recipes outlast the 1.0 s audit (`JOBSERVER_AUDIT_INTERVAL_S`) after the kill; the base
+   reads `balanced true` too (bst's tokens refunded). **Medium.** Pin each make to >= 2 recipes of >= 3 s left at
+   the kill, and assert D's read time >= the last recipe's end from the recipe log.
+3. route · children found by `/proc/*/stat` ppid without the own-`/proc` test `audit.py` already carries
+   (`_is_zombie`/`_vouched`: `readlink("/proc/self") != getpid()`). Keeper at inner pid 3 under `unshare --pid
+   --fork` with the parent's `/proc`: 50+ rounds with 0 targets, the TERM-proof orphan never signalled, no D at
+   the give-up: every scheduler token lost. **Medium.** Refuse (no keeper, so no `--bst-patch`) when `/proc/self`
+   is not this pid.
+4. keeper · `hit()` swallows only `ProcessLookupError` (`keeper2.py:27`), and `os.write(fd, b"D")` meets EPIPE once
+   bga is gone (SIGPIPE ignored): a child it may not signal (a setuid helper that set its real uid) or a closed
+   read end ends the loop on a traceback - no D, rc 1 not bst's, the rest to init. By line; a setuid stand-in
+   cannot be reached as uid 65534 under `/tmp/claude-0` (0700). **Low.** EPERM per target skipped; any error in
+   the loop keeps draining; the guard's "unkillable stand-in" must not be built from EPERM.
+5. keeper · `pkill -f bst` matches the keeper (its argv carries bst's): `pgrep -f -s <keeper> bst` returned the
+   keeper's pid; with `-9` the pipe reads `b''`: every scheduler token lost, final null. **Low.** Name it in the
+   guide, or keep bst's argv out of the keeper's (a pipe or env).
+6. keeper · a stopped orphan (bst's SIGTSTP path, then bst killed) ignores the TERM round: D at 1.02 s with G=1,
+   i.e. always the full 15 s. **Low.** SIGCONT after each TERM.
+
+Suspects (not reproduced): casd's group TERMed in the same round as each `buildbox-run` (all children at once), so
+a sandbox that unstages through casd may leave staging or fuse mounts; a daemon a host-side fetch leaves (ssh
+`ControlPersist` master, `gpg-agent`) now TERMed at bst's normal exit; under item 3, a host pid number from the
+parent's `/proc` signalled in the keeper's namespace; a namespaced client holder judged gone by its invocation
+(`audit.py:648-650`) while its namespace still runs between TERM and KILL - closed by `--die-with-parent` in the
+real argv (`tests/unit/test_capture_diagnostics.py:29-30`), open for a sandbox without it.
+
+Tried with no break: `killpg` forwarding to a group of only bst's zombie (succeeds; ESRCH only after the reap);
+a TERM-proof daemonizing chain (setsid each generation, 2 ms life) - caught at the KILL step, D at 1.03 s; pid
+reuse between the scan and the kill (only the keeper reaps its children, in the same thread); D between
+`_gone_holders`' refreshes (D follows bst's reap, so its rows are final; the identity check holds); a bga fork
+holding the write end (EOF becomes EAGAIN: both refund nothing); bst's `ControlPersist`-style orphan during the
+build (reparents to the keeper, reaped). Not tried: real buildbox, a frozen or D-state process, OOM of the keeper.

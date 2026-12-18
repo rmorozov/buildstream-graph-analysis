@@ -92,7 +92,10 @@ and wrappers, only the payload and the sensor values replaced), and every replac
 
 ## Decision
 
-v4.2 (architect, 2026-12-18), amending v4.1 for breaker pass 5; the lane is the owner's scenario lab.
+v4.3 (session, 2026-12-18), amending v4.2 for breaker pass 6 with no new route; the lane is the owner's scenario lab.
+
+v4.3 answers pass 6 in the Amended block below and edits rows UX-2272 to UX-2277 in place; where v4.3 and the v4.2
+text differ, v4.3 wins. v4.2 (architect, 2026-12-18) amended v4.1 for breaker pass 5.
 
 An amendment of v4.1, itself v4 amended: the newest Amended block wins where they differ; (b), (c), the harness
 bound and rows UX-2272 and 2274-2277 are edited in place for v4.2. Also read: attacks-pass4.md. v4 replaced v3.1, answering the owner's re-scope (task file at 5d867d474: the Motivation's and Required Fix's first
@@ -102,6 +105,31 @@ paragraphs). Read as v3.1 was, plus `tools/native_trace/hook.c` (:781-906, START
 
 
 ```text
+Amended:   v4.2 -> v4.3, one line per finding of pass 6:
+  P6-1     the hook-off cost run is an `off`-arm run only: without the hook's END lines the MemoryGate reads
+           rss_unsettled (memory.py:248-266) and the controller holds (controller.py:361-363), so under auto and
+           patched the pool never grows past its seed. UX-2273 adds --model-no-hook (only the hook leaves
+           LD_PRELOAD; the gate preload, bind, env and wrappers stay), refused unless the arm is `off`; UX-2277's
+           hook row is on - off on `off` pairs, and under auto and patched reads `off arm only`. A pair whose
+           control rows differ by more than one token is refused
+  P6-2     exec lag is dropped. The hook records no spawn time (hook.c:1324-1333 wraps fork alone, sets g_forked;
+           gcc spawns by vfork, make by posix_spawn), and a hook change is out of this lane. The lab prints
+           start_lag, the charge's arrival less the payload's own START (post-exec, ld.so included), labelled
+           `post-exec; spawn queue unmeasured`
+  P6-3     under `fixed` the ledger exists in the bind (bwrap_shim.py:557-561); under the model the tracer copies
+           it in every pool mode (today dynamic-only, tracer :3630-3632) and records the vault's FIONREAD at the
+           Pool's close. C1 and C3 judge `fixed`, `no controller` printed beside
+  P6-4     the generator marks every LTO function __attribute__((noinline, used)) and declares main `ltrans<P>`:
+           at -O2 GCC inlines 8-line callees at WPA and P partitions collapse to 1 (reproduced); `partitions` P
+           means P + 1 LTRANS charges, and the guard compiles at -O2
+  P6-5     Lows (a) and (b) go into what C5 cannot see: t_cap held at 4 on 2 real CPUs counts queued work as
+           cores (the three-point filter makes a false flag unlikely, not impossible); tools sized by a cgroup CPU
+           quota (ninja 1.12+, GOMAXPROCS, Rust available_parallelism), which a cpuset leaves unchanged;
+           load-limited tools (make -l, ninja -l), which follow the VM's loadavg; C5a runs only at N 13 on the
+           first seed of each (family, arm)
+  bga-token stays C5a's worked case, not a filed defect: outside bst with BST_TRACE_WRAPPER_CAP unset it sizes to
+           its affinity (token.c:545-552), which is right on a real host and wrong only under the model
+
 Amended:   v4.1 -> v4.2, the last amendment on C5; one line per finding of pass 5:
   P5-1     C5 splits in two named coverages. C5a, affinity-sized tools: the differential, now over three
            affinity points (all real CPUs c0, then 2 and 3 when c0 is 4; generally c0, c0/2, 3c0/4). C5b,
@@ -240,7 +268,7 @@ Invariant: a modelled run's tokens move as a real run's: the same binaries and c
 Proof:     per row: a connection's EOF (the kernel), the subreaper's child list (the kernel), process accounting
            records and the hook's END lines (written at each exit, by the kernel and by the process), the
            accountant's loop state, a nonce only the live accountant holds
-Split:     breaker pass 6 on v4.2, the last amendment (UX-1904). Then UX-2271 || UX-2272 || UX-2273 || UX-2274; then UX-2275; then
+Split:     pass 6 answered by v4.3 with no new route (UX-1904 closes on no open High). Then UX-2271 || UX-2272 || UX-2273 || UX-2274; then UX-2275; then
            UX-2276 || UX-2277
 Question:  none blocking; owner calls at the end
 ```
@@ -307,7 +335,7 @@ imports the staged model toolchain. Same parameters, same bytes: the generator i
 Verdicts are per run and race-dependent: a topology reads "no failure in k of k runs" over k seeds with jitter
 (default 3), never "holds", each verdict printed with its bound (at 95% it excludes only races failing in more than
 1 - 0.05^(1/k) of runs: 63% at k 3). A failing checker names its facts and fails the run's verdict; the lab
-continues. Under `fixed` C1 and C3 read `not applicable (fixed: no controller, no ledger)`. C5a's worked case: the
+continues. Under `fixed` C1 and C3 judge the bind ledger and the close vault, `no controller` beside (v4.3). C5a's worked case: the
 DTLTO runs with the cap popped, as dtlto_arms runs today; the distributor runs slots + min(cpus(), free) children with
 slots itself cpus()-sized, 2c: 8, 4 and 6 at the three points, so C5a names `bga-token dtlto`.
 
@@ -315,7 +343,10 @@ What C5 cannot see, stated in lab.json beside every C5 verdict: a third-party to
 suspected (C5b), never caught, and a suspect can be a coincidence; a size equal to a bound the topology explains;
 sizing whose children live under 50 ms (the sampler's period) or that uses neither children nor threads (one
 process's internal queue); host daemons sized once at start (casd's pools appear only as C5b suspects by thread
-count); tools no topology runs; anything on a remote worker (UX-2278).
+count); tools no topology runs; anything on a remote worker (UX-2278); tools sized by a cgroup CPU quota (ninja 1.12+,
+GOMAXPROCS, Rust available_parallelism), which a cpuset leaves unchanged; load-limited tools (make -l, ninja -l),
+which follow the VM's loadavg; queued work read as cores while t_cap holds at the full run's value on fewer real CPUs;
+every run but N 13 on the first seed of each (family, arm).
 
 #### (c) The per-tool cost table (UX-2277)
 
@@ -435,10 +466,12 @@ Route:     v4's, with keys per P4-2: lto1 `ltrans<K>` from an input matching *.l
            -fwpa or no -o; any kind's key under /tmp/cc* or a CMakeFiles/ component sent as such (the meter
            classes it probe); stage.py writes the staged toolchain's manifest sha for the topology hash
 Guard:     v4's, plus, with the host gcc (skipped without): cmake's compiler identification runs to a GNU
-           compiler with depfile flags through the payload (no exit 70); a 4-function LTO link with
-           -flto-partition=max sends lto1 `ltrans0`..`ltrans3`, as `ltrans0`..`ltrans3` (from
-           /tmp/cc*.ltransK.ltrans.o, matched before the probe rule) and one `wpa`
-Mutation:  key LTRANS by its -o (every key a fresh /tmp/cc*.s: the ltrans case reds); also v4's
+           compiler with depfile flags through the payload (no exit 70); a 4-function LTO link at -O2, each
+           function noinline and used, with -flto-partition=max sends lto1 `ltrans0`..`ltrans4` (main the
+           fifth), as `ltrans0`..`ltrans4` (from /tmp/cc*.ltransK.ltrans.o, matched before the probe rule) and
+           one `wpa`
+Mutation:  key LTRANS by its -o (every key a fresh /tmp/cc*.s: the ltrans case reds); drop noinline (one LTRANS:
+           reds); also v4's
 Class:     product
 Invariant: none of its own
 Proof:     v4's
@@ -452,10 +485,15 @@ Files:     tools/jobserver/model_sensors.py, tools/vcpu/readers.py, tools/vcpu/w
            tests/unit/test_a_modelled_capture_reads_only_the_accountants_sensors.py,
            tests/unit/test_every_core_count_reader_is_named_by_the_model.py
 Size:      ~580
-Route:     v3.1's row unchanged, with BST_TRACE_LTO_CAP typed N under the flag (readers.py's -flto row now
-           `manifest`).
-Guard:     v3.1's cases, plus: under the flag a wrapper's environment carries BST_TRACE_LTO_CAP = N.
-Mutation:  v3.1's, plus: leave BST_TRACE_LTO_CAP unset (the wrapper falls to nproc: reds)
+Route:     v3.1's row, with BST_TRACE_LTO_CAP typed N under the flag (readers.py's -flto row now `manifest`);
+           v4.3: --model-no-hook drops only the hook from LD_PRELOAD, refused unless the pool mode is off; under
+           the flag the bind's jobserver_ledger.jsonl is copied in every pool mode, with the vault's FIONREAD at
+           the Pool's close
+Guard:     v3.1's cases, plus: under the flag a wrapper's environment carries BST_TRACE_LTO_CAP = N; a fixed
+           modelled capture holds the ledger and a close vault count; --model-no-hook on auto exits non-zero
+           naming P6-1, and on off leaves the gate preload in LD_PRELOAD and the hook out
+Mutation:  v3.1's, plus: leave BST_TRACE_LTO_CAP unset (the wrapper falls to nproc: reds); copy the ledger in
+           dynamic only (the fixed case reds); accept --model-no-hook on auto (reds)
 Class:     product
 Invariant: no token moved by this row's code; controller.py and memory.py byte-identical
 Proof:     v3.1's
@@ -469,9 +507,11 @@ Size:      ~640 (topology ~410, guard ~230)
 Route:     (a), with Low (a): the name is topo-<sha12> of the canonical project parameters, the generator's
            version and the staged toolchain's manifest sha; the full sha256 sits in bga-topology.json; cores,
            arms, tenant, repeats and seeds belong to the lab plan, not the hash. bga-topology.json carries
-           `defaults` (seconds per kind, `probe_s` 0), W (declared work) and CP (critical path) for C4.
+           `defaults` (seconds per kind, `probe_s` 0), W (declared work) and CP (critical path) for C4. v4.3:
+           every LTO function noinline and used; `partitions` P declares `ltrans0`..`ltrans<P>`, main the last
 Guard:     v4's, plus: two plans over one project (cores 4 vs 64) give one name; a toolchain manifest change gives
-           another; `defaults` round-trips; a `wide` W 128 x 256 units at 1 s gives W 32768 s and CP 32 s
+           another; `defaults` round-trips; a `wide` W 128 x 256 units at 1 s gives W 32768 s and CP 32 s; an LTO
+           element with partitions 4 declares five ltrans keys and writes noinline on each function
 Mutation:  hash the plan with the project (two plans, two names: reds); also v4's
 Class:     product
 Invariant: none (writes files)
@@ -489,17 +529,17 @@ Route:     v4's driver, plus: the /proc sampler (50 ms, every pid under the driv
            at N 13 on the first seed, set by sched_setaffinity on the lab before bga starts (a child cgroup's
            cpuset too when writable), the manifest's N and t_cap held at the full run's; the DTLTO points with
            BST_TRACE_WRAPPER_CAP popped (all three extra); C5b's runs at N 13 and 64 with max-jobs = N; the
-           hook-off cost run per (topology, N) chosen for costs (the hook omitted from LD_PRELOAD by the
-           tracer's no-hook mode if graviton_arms' overhead `capture` arm is one - a researcher reads it - else a
-           model-only --model-no-hook in UX-2273, stamped); k seeds with jitter; exec lag (P5-3) and the queued
-           share; three-repeat reference bounds and per-element overhead for C4
+           hook-off cost run per (topology, N) chosen for costs, on the `off` arm only, through UX-2273's
+           --model-no-hook (no existing mode drops only the hook: pass 6); k seeds with jitter; start_lag
+           labelled post-exec (P6-2) and the queued share; three-repeat reference bounds and per-element overhead for C4
 Guard:     v4.1's, plus: the planted affinity tool's children read 4, 2, 3 at the three points and C5a flags it;
            a make -j8 that reads 8, 4, 8 (pool starvation at 2 CPUs, the meter held) is not flagged; t_cap in the
            manifest is equal across the three runs; a planted sysconf(_SC_NPROCESSORS_ONLN) tool reads 4 at all
-           points, C5a passes it and C5b lists it as suspect at N 13; a cc1 of 2 s then as has exec lag of
-           milliseconds; the hook-off run's LD_PRELOAD holds the gate and not the hook
-Mutation:  halve t_cap with the affinity (the make -j8 case is flagged: reds); also exec lag from the driver's
-           START (the 2 s case refuses: reds), C5b silent on the online-sized tool (reds)
+           points, C5a passes it and C5b lists it as suspect at N 13; a cc1 of 2 s then as has start_lag of
+           milliseconds, labelled post-exec; the hook-off run's LD_PRELOAD holds the gate and not the hook; a
+           plan asking a hook-off run on auto is refused before bga starts
+Mutation:  halve t_cap with the affinity (the make -j8 case is flagged: reds); also start_lag from the driver's
+           START (the 2 s case refuses: reds), a hook-off run allowed on auto (reds), C5b silent on the online-sized tool (reds)
 Class:     product
 Invariant: no process of run i alive at run i+1's mark (the orphan case)
 Proof:     v4.1's
@@ -510,15 +550,15 @@ Model:     sonnet high (dev_track_model.py: a written Decision)
 UX-2276    the invariant checkers read every modelled capture
 Files:     tools/vcpu/checks.py, tests/unit/test_every_modelled_capture_is_checked_for_six_invariants.py
 Size:      ~600 (checks ~340, guard ~260)
-Route:     (b) above: C1 and C3 from raw rows, the product's verdicts beside, `not applicable` under fixed; C2
+Route:     (b) above: C1 and C3 from raw rows, the product's verdicts beside, judged under fixed from the bind ledger and close vault with `no controller` beside (v4.3); C2
            pool-wide; C4 Graham's deadline plus measured per-element overhead on CP; C5a over three affinity
            points, one c-form across all; C5b suspects; C6 reaps; each verdict with its k-of-k bound; "what C5
            cannot see" written beside every C5 verdict.
 Guard:     v4.1's fixtures with C5 split: C5a flags a tool reading 8, 4, 6 and passes one reading 8, 4, 8;
            C5b lists a tool with 4 threads at N 13 on 4 online CPUs and not one whose 8 equals max-jobs 8; a
-           fixed-arm capture reads C1 and C3 `not applicable`; a 64-deep chain of 0.1 s units passes C4 with
+           fixed-arm capture with one unreleased acquire reads C3 fail, `no controller` beside; a 64-deep chain of 0.1 s units passes C4 with
            its overhead term; k 3 prints 63%.
-Mutation:  pass C1 and C3 under fixed (reds); also flag on two of three points (8, 4, 8 flags: reds), C5b
+Mutation:  read C1 and C3 `not applicable` under fixed (the leak case: reds); also flag on two of three points (8, 4, 8 flags: reds), C5b
            without the explained-bound exclusion (max-jobs 8 is suspect: reds)
 Class:     product
 Invariant: none (reads files)
@@ -531,13 +571,13 @@ UX-2277    the lab's per-tool cost table reads process accounting
 Files:     tools/vcpu/costs.py, tests/unit/test_the_tool_cost_table_reads_only_real_tools.py
 Size:      ~500 (costs ~300, guard ~200)
 Route:     (c) above: the hook-off run's acct by comm, mapped to elements through the hook-on run; the hook row on -
-           off per class; bst, casd, tracer and sampler from the sampler's last /proc stat, acct beside; sums with
+           off per class on `off`-arm pairs only, `off arm only` under auto and patched (v4.3); bst, casd, tracer and sampler from the sampler's last /proc stat, acct beside; sums with
            count x 20 ms bounds; idle rate and residual or `undefined`; miniature rows apart; wall only for
            no-charge spans; with no acct, gross hook-END rows labelled `hook included`
 Guard:     200 acct records of 0 ticks print [0, 4.0 s] and no p50; a comp_t past 81.9 s decodes to its rounded
            value and the bst row prefers the sampler's ticks; make's row equals the hook-off record, and the hook
            row is the on - off difference by comm; no quiet window prints `undefined`; no acct prints gross with
-           the label and no hook row
+           the label and no hook row; a pair whose control rows differ by more than one token is refused
 Mutation:  take the tool rows from the hook-on run (the hook counted in them: reds); also the 10 ms bound (reds),
            a residual from an undefined rate (reds)
 Class:     product
@@ -1093,6 +1133,89 @@ Transitions x classes tried:
 
 Not tried: a real bst lab run (no bst here); which external daemon (casd) reads the online count (no buildbox binary
 here).
+
+### Pass 6, on Decision v4.2 (43f8ab9f8)
+
+Scoped to what v4.2 changed: P5-1 to P5-6, the folded Lows and the open question. Read against the code at
+43f8ab9f8; ran in the container (host gcc 13.3 with logging payloads under `-B`, `taskset`). Scratch is
+`/tmp/claude-0/brk2270` (`payload3.log`, `l*.c`).
+
+Checked and closed:
+
+- C5a's three points filter pool starvation: the guard's 8, 4, 8 follows no single c-form.
+- The DTLTO worked case reads 8, 4, 6 = 2c.
+- C5b's suspect rule and the "what C5 cannot see" list are honest about what C5 is: suspects are never a pass, and
+  "a suspect can be a coincidence" is said beside every verdict. A reader cannot take C5 for a proof.
+- P5-6's ordering (the ltrans pattern before the /tmp/cc* probe) and LTRANS `as` keyed `ltrans<K>`.
+
+**Open question, answered from the code: no existing mode drops only the hook.**
+
+- graviton_arms' overhead `capture` arm (`examples/11-serial-giant/graviton_arms.sh:241`) is
+  `bga snapshot --no-trace-opens`. The hook stays preloaded, and only open-recording is off. `none` (:240) is plain
+  bst with no capture at all.
+- The tracer's `--no-inject` (help at `bst_native_build_tracer.py:12104-12107`, env at :3376) passes BuildStream's
+  bwrap argv through untouched. That means no bind, no LD_PRELOAD, no BST_TRACE_LOG, no jobserver env and no
+  wrappers, so a payload cannot find its socket and exits 70.
+- The model-only `--model-no-hook` of UX-2273 is therefore needed, and finding 1 bounds what it may be.
+
+1. invariant broken · P5-5 "one more run with the hook left out of LD_PRELOAD and everything else ... unchanged; the
+   cost table is that run's acct records (net of the hook by construction), the hook row is on - off". **High, new
+   (code-cited).** The hook is an input to the controller. The no-plan MemoryGate takes finished peaks from the hook's
+   END lines in trace.log (`tools/jobserver/memory.py:181-194`, `_end_fields`). Its `_measure` returns None with
+   `_unsettled` set whenever a live sandbox's rss exceeds that element's finished peak (:248-254), which is every
+   element when no END line ever arrives. `withhold` then returns `rss_unsettled` (:264-266), and
+   `_handle_underload` holds on it (`controller.py:361-363`). The MemoryGate is armed under the model (no plan:
+   `bst_native_build_tracer.py:3544-3548`). So under `auto` and `patched` the hook-off run's pool never grows past its
+   seed. Its make, ninja, wrapper and bga-token CPU then belongs to a narrower build. "on - off per class" mixes the
+   hook's cost with a token-flow change, and the cost table is read from a run whose tokens did not move as the hook-on
+   run's did. Only the `off` arm (no controller) gives a clean pair. Input: run hook-off cost builds on `off` arms only,
+   or keep finished peaks flowing without the hook (the sampler's per-element max rss written in END format). The guard
+   asserts the hook-off run's control rows match the hook-on run's adds within one token.
+2. claim about the code false · P5-3 "the payload pid's fork ts when the hook's fork wrapper records it". **Medium, open
+   (P4-9 not closed).** The hook's `fork` wrapper records no timestamp. It sets `g_forked` only, and only when opens are
+   recorded (`tools/native_trace/hook.c:1324-1333`). It wraps `fork` alone, while gcc's driver spawns by `vfork`
+   (`nm -D /usr/bin/gcc`: `U vfork`) and GNU make by `posix_spawn` (`nm -D /usr/bin/make`). So exec lag always falls
+   back to the payload's START ts, which the constructor writes after exec and ld.so: v3.1's `start_lag` under another
+   name. The queue time between the parent's spawn and the payload's exec stays unmeasured. Input: the hook wraps
+   `vfork` and `posix_spawn{,p}` and writes the spawn ts into the child's START (a `spawn_ts=` field), and the guard's
+   2 s cc1 case asserts the source is `spawn_ts`.
+3. checker silenced · P5-4 "under `fixed` (no PoolController, no ledger) C1 and C3 read `not applicable`". **Medium,
+   new.** The wrappers' ledger exists under `fixed`. Every wrapper mount sets `BST_TRACE_JOBSERVER_LEDGER` to the bind's
+   `jobserver_ledger.jsonl` (`tools/native_trace/bwrap_shim.py:557-561`), whatever the pool mode. The tracer discards it
+   only because its copy to the output is dynamic-only (`bst_native_build_tracer.py:3630-3632`, with the path set at
+   :12302-12304). C3's acquire/release pairing has its facts in exactly the arm UX-2210 found leaks tokens, and C1 needs
+   only a final FIONREAD at the Pool's close. Input: under the model, copy the bind ledger in every pool mode and read
+   the vault at close. C1 and C3 judge `fixed` and print `no controller` beside.
+4. generator cannot reach its shape · P5-6 "`partitions` = P exactly" with `-flto-partition=max`. **Medium, new
+   (reproduced).** `max` gives one LTRANS per surviving symbol, and at -O2 GCC inlines small callees at WPA. Measured:
+   - objects compiled without `-O`: `-flto=8 -flto-partition=max` gave 4 LTRANS for g1, g2, g3 and main;
+   - the same sources compiled `-O2 -flto`: 1 LTRANS;
+   - the same `-O2` objects linked at `-O0`: still 1 LTRANS.
+   Generated 8-line functions called once are inlined, and `partitions` collapses to 1 (plus main and globals as extra
+   partitions when not inlined, so P + 1, not P). Input: the generator marks each LTO function
+   `__attribute__((noinline, used))`, declares `ltrans<P>` for main, and the guard compiles at -O2 and asserts P + 1
+   LTRANS charges.
+
+Lows, all new:
+
+- (a) Holding `t_cap` at 4 while affinity gives 2 real CPUs lets T count up to 4 runnable on 2 CPUs. That is queued
+  work read as cores, the class P2-3 measured (12 read on 4). busy and the controller still move between C5a's
+  points, so "only the real CPUs move" overstates. The three-point filter makes a false flag unlikely; state it.
+- (b) The "cannot see" list omits:
+  - tools sized by a cgroup CPU quota (ninja 1.12+, Go's GOMAXPROCS, Rust's `available_parallelism`), which the cpuset
+    leaves unchanged;
+  - load-limited tools (`make -l`, `ninja -l`), whose width follows the VM-wide loadavg rather than N;
+  - C5a runs only at N 13 on the first seed of each (family, arm).
+
+Transitions x classes tried:
+
+- hook-off cost run: mode (1, code);
+- exec lag: identity of the spawn call (2, code + `nm`);
+- `fixed` arm: mode (3, code);
+- LTO partitioning: capacity (4, reproduced);
+- C5a held meter, C5's list: Lows.
+
+Not run: a bst lab (no bst here).
 
 ## Out of Scope
 

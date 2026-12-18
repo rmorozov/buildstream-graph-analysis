@@ -466,6 +466,8 @@ KNOWN_SKIP_REASONS = {
     "no host clang and ld.lld": ("the lab's DTLTO arm links through the host clang and ld.lld", 0),
     "the pinned make did not stage in time": ("the DTLTO arm's pinned make is fetched", 0),
     "the pinned make could not be staged here": ("the DTLTO arm's pinned make is fetched", 0),
+    # `UX-2277`: acct(2) needs CAP_SYS_PACCT and a kernel with BSD process accounting; 4 cases call the probe.
+    "acct(2) unavailable here: the probe's reason is on stderr": ("the cost table's real-kernel cases", 0),
     # `UX-1512` review 3: strace holds bash between a row's two writes; a host without it skips dash and bash.
     "strace holds the shell between its row's writes": ("the glue needs a pause no shell builtin gives", 2),
     # `UX-1451`, `UX-1523`: real pid namespaces; GitHub's ubuntu runners refuse unshare -p (11 skips on #365, e441d37b4;

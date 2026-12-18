@@ -1070,12 +1070,12 @@ def main(argv=None) -> int:
     ap.add_argument("--c5", action="store_true")
     ap.add_argument("--hook-off", type=int, action="append", default=[], metavar="N")
     ap.add_argument("--hook-off-arm", default="off")
-    ap.add_argument("--capture-cmd")
+    ap.add_argument("--capture-cmd", type=str.split)
     ap.add_argument("--bst", default="bst")
     ap.add_argument("--plan", action="store_true")
     ap.add_argument("--print", dest="show", action="store_true")
     a = ap.parse_args(argv)
-    from tools.vcpu import checks  # checks imports this module
+    from tools.vcpu import checks, costs  # both import this module
 
     if a.show:
         print(checks.render(json.loads((pathlib.Path(a.topology) / "lab.json").read_text(encoding="utf-8"))))
@@ -1093,10 +1093,9 @@ def main(argv=None) -> int:
         print(f"lab: {why}", file=sys.stderr)
         return 2
     if a.plan:
-        for s in specs:
-            print(json.dumps(s, sort_keys=True))
+        sys.stdout.writelines(json.dumps(s, sort_keys=True) + "\n" for s in specs)
         return 0
-    lab = checks.CheckedLab(a.topology, a.out, capture_cmd=a.capture_cmd.split() if a.capture_cmd else None, bst=a.bst)
+    lab = costs.AccountedLab(a.topology, a.out, capture_cmd=a.capture_cmd, bst=a.bst)
     try:
         lab.execute(specs)
         print(lab.write())

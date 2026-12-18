@@ -423,6 +423,8 @@ tools/vcpu/lab.py            the lab driver: each topology at each N and arm, ev
                          reaped, a lagging or saturated harness refused
 tools/vcpu/checks.py         the lab's invariant checkers C1-C4 over a modelled
                          capture, C5 and C6 beside, each with its k-of-k bound
+tools/vcpu/costs.py          the lab's per-tool cost table read from BSD process
+                         accounting, and `AccountedLab` that turns it on
 tools/vcpu/readers.py        every core-count read and what a modelled capture does
 tools/vcpu/wrap.py           the `.modelled.` wrapper a modelled capture's JSON carries
 tools/jobserver/memory.py    the gate that withholds a token for measured RSS

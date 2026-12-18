@@ -152,6 +152,7 @@ flags, not variables (`--trace-opens`, `--trace-spine`, `--jobserver`).
 | `BGA_REQUESTED_AT` | unset: `CI_PIPELINE_CREATED_AT`, else none | unset it | none | the ISO-8601 instant a capture publishes as `requested_at_us`, and the `queue_wait_us` it derives from that. `CI_PIPELINE_CREATED_AT` is the fallback, and the published `requested_at_source` says which was used | `tools/_run_context_common.py` |
 | `BGA_TRACE_PROCESSOR` | unset: `PATH`, then the pinned download | unset it | none | the Perfetto `trace_processor_shell` the canned-question runner uses, ahead of `PATH` and ahead of the pinned download | `tests/trace_processor.py` |
 | `BGA_COMPAT_DIR` | unset: `~/.cache/bga/compat` | unset it | 2.8 GB on disk, 44.8 s to stage cold (all eight; clang alone 1.6 GB, 21.9 s) | where the jobserver guards stage the pinned make 4.4.1, ninja 1.13.1, lld 22.1.8, gold 1.16 (binutils 2.44), clang 22.1.8, meson 1.12.1, samurai 1.3 and cmake 4.1.2 closures and their shims (`UX-1480`, `UX-1522`), each on first use; `python3 tools/compat_clients.py` stages the first four, `--all` all eight; read only by the test suite | `tools/compat_clients.py` |
+| `BGA_NO_ACCT` | unset: a lab execution runs under acct(2) when it is usable | set it to anything non-empty | none | leaves BSD process accounting off around a lab execution (`tools/vcpu/lab.py`), so its runs carry no per-tool cost table (`UX-2277`); a lab only, never `bga` | `tools/vcpu/costs.py` |
 
 ### Set by `bga` itself, listed for debugging
 

@@ -1,8 +1,8 @@
 # UX-2063: a gated make with stdout or stderr closed, under output sync, lets its children mint
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-2059 | **Found by:** round 219 breaker design pass 4, 2026-12-13 (breakE/NOTES4.txt); round 219 breaker build pass 2 on 12aeea926, 2026-12-13: (a) a stale or unclean auth word ahead of ours, e.g. MAKEFLAGS ` --jobserver-auth=fifo:/tmp/gone-GMfifo1 --jobserver-auth=fifo:/proc/self/fd/700`, stops the fill; with fds 1-2 closed, 4.4.1 writes "make: *** ... Error 2" into its pool: tokens 35/3; (b) a make under `bga-token relay` (no preload) with fds 1-2 closed: 4.4.1 peak 12, tokens 35/3, on base too; both pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-2059 | **Found by:** round 219 breaker design pass 4, 2026-12-13 (breakE/NOTES4.txt); round 219 breaker build pass 2 on 12aeea926, 2026-12-13: (a) a stale or unclean auth word ahead of ours, e.g. MAKEFLAGS ` --jobserver-auth=fifo:/tmp/gone-GMfifo1 --jobserver-auth=fifo:/proc/self/fd/700`, stops the fill; with fds 1-2 closed, 4.4.1 writes "make: *** ... Error 2" into its pool: tokens 35/3; (b) a make under `bga-token relay` (no preload) with fds 1-2 closed: 4.4.1 peak 12, tokens 35/3, on base too; both pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the guard is the closed-stdio cell of the trust-rule walk with every `-O` mode
+**Guard:** tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py
 
 ## Motivation
 
@@ -40,3 +40,44 @@ a recipe `echo x` with stdout closed ends rc 2 as with plain make.
 - 2026-12-13 (round 219): UX-2059's fill (131689e68) closes the gated clean-auth cells: peak 12 -> 4, and 4.4.1 tokens
   35/3 -> 3/3, across all close sets and `-O` modes (guard:
   `test_a_gated_make_with_stdio_closed_keeps_its_pools_width`). Both cases in Found by remain; the row stays open.
+
+## Outcome (round 228, 2026-12-18) — 🟢 Done
+
+**Premise:** held. Container, 4 cores, Python 3.13, gcc 13.3, the staged 4.2.1, 4.3 and 4.4.1 shims; base `3f39e7b10` (main after
+#349).
+
+### The gap, measured
+
+```text
+# a top -j8 -Orecurse runs two `+` sub-makes -j8 of 6 jobs; fds 1, 2 or both closed; pool of 4
+gated, dead first word `fifo:/tmp/gone-GMfifo1`:  4.2.1 fds 1|2|1+2 peak 12; 4.3 fds 1|2|1+2 peak 12; 4.4.1 fds 2 peak 12
+relay alone (no preload):                          4.4.1 fd 2 peak 12, clean and dead first word
+every other cell (36): peak <= 4; vault 3/3 in all
+```
+
+Gated: `stdio_free` read a `fifo:` path that resolves to nothing as unsure and filled nothing, so make's pool took
+the closed fd. Relayed: make 4.4 open()s a `fifo:` auth onto its lowest free fd (strace: `2 -> pipe` read end, `3`
+the write end, in the top make).
+
+### After
+
+```text
+python -m pytest -q -n 2 tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py   31 passed in 16.43s
+```
+
+jsgate keeps a dead `fifo:` path (up to 8) and fills; once filled, a kept path that now resolves (`/dev/stdout`,
+`/proc/self/fd/2`) undoes the fill, so make sees what plain make sees. The relay offers its pair, never a fifo path,
+when any of fds 0-2 is closed (a plain line of that make then gets no pool, as with any pair).
+
+### Mutations verified red and reverted (3)
+
+| # | mutation | reddened |
+|---|---|---|
+| A1 | the relay's stdio check removed (fifo offered) | 1: relayed 4.4.1 fds 1+2 |
+| A2 | a dead path read as unsure again | 7: gated 4.2.1 and 4.3 every close set, 4.4.1 fds 1+2 |
+| A3 | the undo dropped | 3: the dead-last-word cells (4.4.1 spins, 0.61 s CPU for 8 x 0.2 s jobs) |
+
+### Deviation from the Required Fix
+
+Relayed 4.2.1 and 4.3 with fds 1 and 2 both closed segfault in make itself (rc 139, or OOM-killed at 137), plain
+`make -O` with no width too: filed as `UX-2290`, and those two cells are left out of the guard.

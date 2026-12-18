@@ -153,17 +153,34 @@ static int clean_half(const char *s, const char *end, long *v)
     return s > digits && s == end && *v <= INT_MAX && *v >= INT_MIN;
 }
 
-/* One auth value: `R,W` read cleanly (the stdio fds it names into *named), or `fifo:PATH` that resolves now; anything
- * else is unsure. */
+/* UX-2063: the `fifo:PATH` values that resolve to nothing now; each must still resolve to nothing once stdio is filled. */
+static const char *g_gone[8][2];
+static int g_ngone;
+
+static int fifo_path(const char *s, const char *end, char *path, size_t size)
+{
+    if ((size_t)(end - s) <= 5 || strncmp(s, "fifo:", 5) || (size_t)(end - s) >= size || memchr(s, '\\', (size_t)(end - s)))
+        return 0;
+    memcpy(path, s + 5, (size_t)(end - s - 5));
+    path[end - s - 5] = 0;
+    return 1;
+}
+
+/* One auth value: `R,W` read cleanly (the stdio fds it names into *named), or `fifo:PATH` that resolves now or is kept
+ * in g_gone; anything else is unsure. */
 static int clean_auth(const char *s, const char *end, int *named)
 {
     char path[AUTH_MAX];
     struct stat st;
     long v[2];
-    if ((size_t)(end - s) > 5 && !strncmp(s, "fifo:", 5) && (size_t)(end - s) < sizeof path && !memchr(s, '\\', (size_t)(end - s))) {
-        memcpy(path, s + 5, (size_t)(end - s - 5));
-        path[end - s - 5] = 0;
-        return stat(path, &st) == 0;
+    if (fifo_path(s, end, path, sizeof path)) {
+        if (stat(path, &st) == 0)
+            return 1;
+        if (g_ngone == (int)(sizeof g_gone / sizeof *g_gone))
+            return 0;
+        g_gone[g_ngone][0] = s;
+        g_gone[g_ngone++][1] = end;
+        return 1;
     }
     const char *comma = memchr(s, ',', (size_t)(end - s));
     if (!comma || !clean_half(s, comma, &v[0]) || !clean_half(comma + 1, end, &v[1]))
@@ -197,12 +214,24 @@ static int auth_turn(const char *w, const char *end, int *pending, int *named)
     return !value || clean_auth(value, end, named);
 }
 
+/* 1 when a `fifo:PATH` that resolved to nothing before the fill resolves now. */
+static int gone_now_resolves(void)
+{
+    char path[AUTH_MAX];
+    struct stat st;
+    for (int i = 0; i < g_ngone; i++)
+        if (fifo_path(g_gone[i][0], g_gone[i][1], path, sizeof path) && stat(path, &st) == 0)
+            return 1;
+    return 0;
+}
+
 /* The stdio fds the filler may take: every auth make may read (MAKEFLAGS, GNUMAKEFLAGS, argv) read cleanly and naming
  * none of them, else none at all - make's own parse is never second-guessed. Bit k: fd k is free to fill. */
 static int stdio_free(char **argv)
 {
     static const char *const VARS[] = {"MAKEFLAGS", "GNUMAKEFLAGS"};
     int named = 0, pending = 0;
+    g_ngone = 0;
     for (int i = 0; i < 2; i++) {
         for (const char *flags = getenv(VARS[i]); flags && *flags;) {
             while (*flags == ' ' || *flags == '\t' || *flags == '\n')
@@ -607,6 +636,10 @@ static void jsgate_body(int argc, char **argv)
                 r_close(null);
             }
         }
+    if (free_fds && gone_now_resolves()) /* a dead path that names a filled fd (`/dev/stdout`): back to closed */
+        for (int k = 0; k < 3; k++)
+            if (free_fds >> k & 1)
+                r_close(k);
     const char *last = last_auth(getenv("MAKEFLAGS"), auth);
     /* only an image that is GNU make 4.2-4.3 by its own strings: anything else may never parse the pair */
     if (last && !strncmp(auth, "fifo:", 5) && (dl_iterate_phdr(image_scan, &image), (image & 7) == 3) &&

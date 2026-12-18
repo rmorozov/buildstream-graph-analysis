@@ -1017,6 +1017,8 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
     }
     if (auth && strncmp(auth, "fifo:", 5) != 0)
         fifo = 0; /* brk402: a pair in is a pair out, so `fd:EL` still serves a make < 4.4 reached by path */
+    if (fcntl(0, F_GETFD) < 0 || fcntl(1, F_GETFD) < 0 || fcntl(2, F_GETFD) < 0)
+        fifo = 0; /* UX-2063: make 4.4 open()s a fifo auth onto its lowest free fd, here a closed stdio */
     if (r.own >= 0 && fifo) { /* UX-1797: an fd every descendant inherits; a description the relay never uses */
         int fresh = open(fdpath, O_RDWR | O_CLOEXEC), err = errno;
         char mine[48];

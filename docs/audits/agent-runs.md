@@ -1481,6 +1481,12 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 223 | general-purpose | sonnet-5-5 | walk seed 11, driving half, 0.8.0 gate | 99k | 32 | 4.0 m | $0.37 | report; three new filings, judged by the session | no bwrap, so no patched build; BuildStream venvs reached the launcher |
 | 223 | researcher | sonnet-5-5 | review 52, markers 1614 -> 1620 | 93k | 32 | 5.2 m | $0.35 | one red guard, two register drifts | a merge-added document hides from --diff-filter=A |
 | 223 | session | opus-5-5 | the catch-up onto #423, UX-2197 and the 0.8.0 cut (UX-2198) | 300k | 70 | 60 m | $6.00 | round 223 closed; cut pushed with the tag clauses red | an estimate |
+| 228 | breaker | opus-5-5 | lane W pass 1, merged head 662c5c0f0 | 137k | 56 | 13.3 m | $3.40 | 1 High new (relay pair offer), 1 Medium new, 3 Medium pre-existing; filed UX-2291..2294 | - |
+| 228 | breaker | opus-5-5 | lane W pass 2, 0eb6d7bb7 | 54k | 18 | 6.1 m | $1.35 | 1 High new (relative dead words) | base guard helpers missing, copied in |
+| 228 | architect | opus-5-5 | UX-2063 Decision after two Highs (UX-1905) | 108k | 41 | 19.5 m | $2.70 | last-word route, prototype 36/36 | - |
+| 228 | breaker | opus-5-5 | lane W pass 3, ca78852a9 | 49k | 13 | 4.4 m | $1.25 | 2 High new (getopt, tokenizer), 2 High pre-existing; filed UX-2295, UX-2296 | - |
+| 228 | breaker | opus-5-5 | lane W pass 4, bfb722356 | 51k | 14 | 4.4 m | $1.30 | 1 High new (over-undo), 1 Medium new; UX-2063 held | - |
+| 228 | session | opus-5-5 | lane W: UX-2065, UX-2062, UX-2011 closed, UX-2063 held, seven filings | 400k | 220 | 240 m | $9.00 | round 228 closed | an estimate; four answers to one row |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and

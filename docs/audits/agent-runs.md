@@ -1546,6 +1546,15 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 226 | breaker | opus-5-5 | UX-2283 design breaker 2 | 100k | — | — | — | — | no transcript in the container; model from the breaker's agent file |
 | 226 | breaker | opus-5-5 | UX-2283 design breaker 3 | 101k | — | — | — | — | no transcript in the container; model from the breaker's agent file |
 | 226 | session | opus-5-5 | round 226: the scenario lab lane's session | — | — | — | — | round 226 closed | no transcript in the container |
+| 233 | architect | opus-5-5 | lane S review of the Decision | 78k | 15 | 3.3 m | — | review of the Decision | no transcript in the container; figures from the brief, cost unknown |
+| 233 | breaker | opus-5-5 | design pass on the Decision | 145k | 51 | 15.5 m | — | 0 new High | no transcript in the container; figures from the brief, cost unknown |
+| 233 | implementer | opus-5-5 | lane S build: jsgate lift, stdio_hold (opus, medium) | 340k | 191 | 153.8 m | — | the fix commits | no transcript in the container; figures from the brief, cost unknown |
+| 233 | verifier | opus-5-5 | opus verifier, lane S rows | 145k | 69 | 30.4 m | — | 7 of 8 PASS; UX-2063 HOLD answered in c63b5f50d | no transcript in the container; figures from the brief, cost unknown |
+| 233 | verifier | haiku-5-5 | blind Haiku verifier (high), UX-2292 | 131k | 34 | 11.5 m | — | UX-2292 HOLD answered in 572278657; filed cell did not reproduce | no transcript in the container; figures from the brief, cost unknown |
+| 233 | breaker | opus-5-5 | build pass on 35cbdfd93 | 144k | 63 | 21.5 m | — | 0 High; Med folded into UX-2390, two Lows fixed | no transcript in the container; figures from the brief, cost unknown |
+| 233 | breaker | opus-5-5 | fix pass on 35cbdfd93 | 45k | 21 | 3.1 m | — | 0 new; UX-2392 filed | no transcript in the container; figures from the brief, cost unknown |
+| 233 | closer | haiku-5-5 | round 233 close, steps 1-6 | — | — | — | — | round document, ledger rows, history row | no transcript; the closer's own figures unknown |
+| 233 | session | opus-5-5 | lane S: UX-2063, UX-2290..UX-2296 closed; UX-2390..UX-2392 filed | — | — | — | — | round 233 closed | an estimate; tokens and cost unknown |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1558,7 +1567,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand five hundred and twenty-four rows already say: a researcher that reads a document
+What the one thousand five hundred and thirty-three rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

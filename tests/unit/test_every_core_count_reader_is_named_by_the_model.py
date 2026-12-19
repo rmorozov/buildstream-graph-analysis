@@ -1,7 +1,8 @@
 """UX-2273: every site that reads a core count is a row in `tools/vcpu/readers.py`, and every row is a site.
 
-The scan covers tools/, bga/, examples/ and tests/'s helpers (not tests/unit); comments and docstrings are
-stripped, so a site is code or a string a program reads. A planted site in an empty tree is found for each pattern.
+The scan covers the git-tracked files of tools/, bga/, examples/ and tests/'s helpers (not tests/unit); comments and
+docstrings are stripped, so a site is code or a string a program reads. A planted site in a tracked tree is found for
+each pattern; an untracked, ignored or symlinked file is never read.
 """
 
 import ast
@@ -9,6 +10,7 @@ import collections
 import io
 import pathlib
 import re
+import subprocess
 import tokenize
 
 import pytest
@@ -81,14 +83,23 @@ def _other_code(text: str, suffix: str) -> tuple:
     return lines, at
 
 
+def tracked(root: pathlib.Path) -> list:
+    """The files git tracks under the scan's roots: no walk, so run outputs and caches are never visited."""
+    out = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-z", "--", "tools", "bga", "examples", "tests"],
+        check=True,
+        capture_output=True,
+    ).stdout
+    names = sorted(n for n in out.decode().split("\0") if n)
+    return [root / n for n in names if not n.startswith("tests/") or n.count("/") == 1]
+
+
 def scan(root: pathlib.Path) -> collections.Counter:
-    """`{(file, function, call): reads}` for every PATTERNS hit under `root`, a read counted once each."""
-    paths = [p for top in ("tools", "bga", "examples") for p in sorted((root / top).rglob("*"))]
-    paths += sorted((root / "tests").glob("*"))
+    """`{(file, function, call): reads}` for every PATTERNS hit in `root`'s tracked files, a read counted once each."""
     found: collections.Counter = collections.Counter()
-    for path in paths:
+    for path in tracked(root):
         rel = path.relative_to(root).as_posix()
-        if not path.is_file() or "__pycache__" in path.parts or rel == SELF:
+        if path.is_symlink() or not path.is_file() or "__pycache__" in path.parts or rel == SELF:
             continue
         try:
             text = path.read_text(encoding="utf-8")
@@ -102,7 +113,9 @@ def scan(root: pathlib.Path) -> collections.Counter:
             lines, at = _other_code(text, path.suffix)
         for number, line in enumerate(lines, 1):
             for call, pattern in readers.PATTERNS.items():
-                found[(rel, at(number), call)] += len(re.findall(pattern, line))
+                hits = len(re.findall(pattern, line))
+                if hits:
+                    found[(rel, at(number), call)] += hits
     return found
 
 
@@ -116,11 +129,21 @@ def test_the_scan_finds_exactly_the_sites_readers_names():
     assert not NAMED - found, f"rows naming no read (delete them): {sorted((NAMED - found).items())}"
 
 
+def _git_tree(path: pathlib.Path) -> pathlib.Path:
+    subprocess.run(["git", "init", "-q", str(path)], check=True)
+    (path / "tools").mkdir(exist_ok=True)
+    return path
+
+
+def _track(path: pathlib.Path) -> None:
+    subprocess.run(["git", "-C", str(path.parent.parent), "add", "-f", "--", str(path)], check=True)
+
+
 def test_a_second_read_inside_a_named_function_is_an_unlisted_read(tmp_path):
-    (tmp_path / "tools").mkdir()
-    (tmp_path / "tools" / "twice.py").write_text(
-        "import os\n\n\ndef f():\n    a = os.cpu_count()\n    return os.cpu_count()\n"
-    )
+    _git_tree(tmp_path)
+    twice = tmp_path / "tools" / "twice.py"
+    twice.write_text("import os\n\n\ndef f():\n    a = os.cpu_count()\n    return os.cpu_count()\n")
+    _track(twice)
     key = ("tools/twice.py", "f", "cpu_count")
     assert scan(tmp_path)[key] == 2
     assert (scan(tmp_path) - collections.Counter({key: 1}))[key] == 1
@@ -139,8 +162,7 @@ def test_a_dispatch_to_the_meter_is_named_where_the_model_replaces_it():
 
 @pytest.fixture
 def tree(tmp_path):
-    (tmp_path / "tools").mkdir()
-    return tmp_path
+    return _git_tree(tmp_path)
 
 
 PLANTS = {
@@ -157,10 +179,32 @@ PLANTS = {
 def test_a_planted_unlisted_site_is_found(tree, call):
     target = tree / "tools" / "planted_probe.py"
     target.write_text("import os\n\n\ndef probe():\n    " + PLANTS[call])
+    _track(target)
     assert ("tools/planted_probe.py", "probe", call) in scan(tree) - NAMED
 
 
 def test_a_site_in_a_comment_or_a_docstring_is_not_one(tree):
     target = tree / "tools" / "planted_prose.py"
     target.write_text('"""reads /proc/cpuinfo."""\n\n\ndef prose():\n    """nproc"""\n    return 1  # os.cpu_count()\n')
+    _track(target)
     assert not +scan(tree)
+
+
+def test_the_scan_reads_tracked_files_only(tree, monkeypatch):
+    read = []
+    original = pathlib.Path.read_text
+    monkeypatch.setattr(
+        pathlib.Path, "read_text", lambda self, *a, **k: read.append(self.name) or original(self, *a, **k)
+    )
+    body = "import os\n\n\ndef probe():\n    return os.cpu_count()\n"
+    (tree / "tools" / "tracked.py").write_text(body)
+    _track(tree / "tools" / "tracked.py")
+    (tree / "tools" / "untracked.py").write_text(body)
+    (tree / ".gitignore").write_text("runs/\n")
+    (tree / "tools" / "runs").mkdir()
+    (tree / "tools" / "runs" / "ignored.py").write_text(body)
+    (tree / "tools" / "loop").symlink_to(tree / "tools")
+    (tree / "tools" / "link.py").symlink_to(tree / "tools" / "untracked.py")
+    _track(tree / "tools" / "link.py")
+    assert set(scan(tree)) == {("tools/tracked.py", "probe", "cpu_count")}
+    assert read == ["tracked.py"]

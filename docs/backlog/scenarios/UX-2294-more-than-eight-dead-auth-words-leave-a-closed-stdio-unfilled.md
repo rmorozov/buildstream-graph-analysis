@@ -66,4 +66,4 @@ python3 -m pytest -n 3 -q tests/unit/test_a_make_with_stdio_closed_keeps_its_poo
 
 ### Deviation from the Required Fix
 
-None; the Acceptance Test closes fds 0+2, not fd 2 alone: with fd 2 alone the read end takes it and (1b) stays green.
+The Acceptance Test closes fds 0+2, not fd 2 alone as filed: with fd 2 alone the read end takes it and (1b) stays green.

@@ -47,9 +47,9 @@ line on stdout and stderr: peak at most 4 and above 1, vault seed back.
 
 ## Outcome (round 233, 2026-12-19) — 🟢 Done
 
-**Premise:** held on the held branch (3f39e7b10, 08c9cfbf4), not on b9c799cbc: there main's dead `/dev/stderr` word
-resolves, so the fill stands and the cell passes. UX-2063 removed the surface: nothing reads a `fifo:` word to place a
-pool, and the FIFO make opens is lifted at its own call.
+**Premise:** filed from the breaker's pass on `08c9cfbf4`; not reproduced this round: the cell passes on b9c799cbc's
+jsgate.c and on `08c9cfbf4`'s jsgate.c alone (blind verifier). It stands as a pin on the lift: only (1b) reddens it.
+UX-2063 removed the surface: nothing reads a `fifo:` word to place a pool, and make's FIFO is lifted at its own call.
 
 ### The gap, measured
 
@@ -74,4 +74,4 @@ writes there fail EBADF. The cell closes fds 0+1.
 
 ### Deviation from the Required Fix
 
-None; the Acceptance Test closes fds 0+1, not fd 1 alone (above).
+The Acceptance Test closes fds 0+1, not fd 1 alone as filed (above); the filed premise did not reproduce.

@@ -14,10 +14,11 @@ stderr into its tmpfile, so the recipe's write succeeds.
 relayed 4.4.1, fds 1+2 closed, `all: ; @echo x >&2`, -j4 -O{line,target,recurse}:   rc 0 (plain: rc 2)
 the same, no -O:                                                                 rc 2
 gated 4.4.1 (the lift, no fill):                                                 rc 2
+`as --hold` (no -jN, -j1, SUBPOOL off/widen), -Otarget/-Oline, jsgate or not:      rc 0 (main: ungated 2, preloaded 0)
 ```
 
-J3' read the other way: a build plain make fails, bga lets pass. Only an ungated make with both streams closed under
-`-O` reaches it.
+J3' read the other way: a build plain make fails, bga lets pass. Any make the relay or `as --hold` runs (the hold comes
+ahead of `gate`, so no -jN gated makes too) with both streams closed under `-O` reaches it (`attacks-build.md` #1).
 
 ## Decomposition
 

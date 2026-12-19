@@ -47,7 +47,7 @@ Route:     (1) In-make lift (jsgate). The constructor records which of fds 0-2 a
                0+1, 0+2). With two or more closed, all but one get /dev/null the wrong way round (0 write-only,
                1-2 read-only), inherited, so make itself holds them; the one left closed is 1, else 2. The read end
                may take it; the write end lands above 2. The same fd 2 ends 4.2-4.3's recursion there (UX-2290,
-               and the no -jN `as` route, pass 1 #3). The gated `as` (probe said yes) holds nothing: (1)-(3) do.
+               and the no -jN `as` route, pass 1 #3). A -jN gated `as` holds nothing: (1)-(3) do; a no -jN one holds first.
            (5) Removed: the UX-2059 fill, stdio_free and clean_auth's `fifo:` walk. 2292, 2294, 2295, 2296 lose
                their surface: nothing reads a `fifo:` word to place a pool.
 Rejected:  - Any fill of fds 1-2 decided before main from make's flags: the four round-228 passes.
@@ -109,6 +109,14 @@ Breaker pass 1 (opus, medium) on protoA, 2026-12-19, notes in `laneS-round-233/a
 
 Architect review: route (4) of protoA still read flags (stdio_named) - stated in (3); lift used raw F_DUPFD - now
 dup_from; stdio_free left in - removed; EMFILE - fails open; Class/Split/Question added; per-wrapper mutations.
+
+Breaker build pass (opus, medium) on 0ef09568b, notes in `laneS-round-233/attacks-build.md`: 0 new High.
+
+| # | finding | answer |
+|---|---|---|
+| 1 | Med, new: `as --hold` (no -jN) 4.4.1 fds 1+2 -Otarget/-Oline, `echo x >&2` rc 2 -> 0 | UX-2390's class; its Motivation names the route |
+| 2 | Low, new: `__open_2` called `open` via the PLT; the hook ahead now recorded fortified opens (unique 1 -> 2) | forwards to glibc's `__open64_2`: unique 1 |
+| 3 | Low, new: the same skipped fortify's O_CREAT-without-mode abort (rc 134 -> 0) | the same fix: rc 134 |
 
 ## Required Fix
 
@@ -176,7 +184,7 @@ python3 -m pytest -n 3 -q <trust file> <minted file>       (whole)
 424 passed in 257.60s (0:04:17)
 ```
 
-### Mutations verified red and reverted (10), on the 355-test selection above
+### Mutations verified red and reverted (11), on the 355-test selection above
 
 | # | mutation | reddened |
 |---|---|---|
@@ -190,6 +198,7 @@ python3 -m pytest -n 3 -q <trust file> <minted file>       (whole)
 | (6) | restore the fd 1 fill | 11 failed: 4.4.1 plain -Otarget, fds 1+2 cells, `3,1`, the soft-limit pair, stand-in fd 1 |
 | (7) | restore the fd 0 fill | 3 failed: `0,3`, the stand-in fds 0 and 0+1+2 |
 | open | the lift fails closed (`close(fd); return -1`) | 2 failed: the soft-limit cells with no fd to lift to |
+| (8) | `__open_2` back to `open(path, flags)` | 2 failed in `test_jsgates_fortified_open_is_glibcs_own.py`: rc 0, unique=2 |
 
 (1c), (2) and (5) passed the Decision's walk alone (348 passed each): make takes no dup of its pool on these
 builds, a relay that never answers leaves peak 1 inside `<= 4`, and a write to fd 2 fails or succeeds into /dev/null
@@ -200,3 +209,5 @@ with the same rc. The stand-in, the `peak > 1` bound and the fd-2 flags cell wer
 None in behaviour. The guard adds three cells the Decision's Guard line does not name (stand-in GNU make, make's fd 1-2
 table, peak > 1); the test at ~1140 kept with its docstring reworded; gated 4.4.1's plain line under -Otarget with fds
 0+1+2 ends rc 2 like fds 1+2 (plain make 0, its own FIFO on fds 0-1).
+The Acceptance's clean-route -Orecurse fd 1/2 cells pass on the pre-lift jsgate too (14 passed); the gap is the
+dead-word route's (96 failed). UX-2059's FD0_SPELLINGS cut to one `0,3` cell and `3,K` to `3,1` (Files line).

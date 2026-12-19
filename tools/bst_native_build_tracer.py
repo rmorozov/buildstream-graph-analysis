@@ -114,6 +114,7 @@ from .bst_run_wrapped import (
     run_wrapped,
     run_wrapper_command,
     shutdown_build_group,
+    start_build,
 )
 from .bst_show_to_graph import FIELD_SEP, RECORD_SEP, _parse_yaml_mapping
 from .jobserver import (
@@ -127,6 +128,7 @@ from .jobserver import (
     admission_wait_by_element,
     bind_cpu_sampler,
     bind_pid_to_element_reader,
+    bst_patch_describe,
     bst_patch_preflight,
     cached_log_ranking,
     capped_width,
@@ -135,6 +137,7 @@ from .jobserver import (
     follow_sandbox_roots,
     iter_jsonl_rows,
     jobserver_auth_style,
+    keeper_argv,
     kind_job_env,
     opening_seed,
     opening_share,
@@ -2302,22 +2305,46 @@ def admission_enabled() -> bool:
     return os.environ.get("BGA_ADMISSION") == "1"
 
 
-def bst_patch_refusal(switch, jobserver, pool, plan, cmd) -> Optional[str]:
-    """UX-2212: the line refusing `--bst-patch jobserver` for a capture it cannot serve, else `None`."""
-    if not switch:
+def missing_positionals(project_dir, output, cmd) -> Optional[str]:
+    """UX-2199: the line naming the positionals left out, when `bst` itself was read as one of them."""
+    if is_bst_command(cmd):
         return None
+    if is_bst_command([project_dir]) and not os.path.isdir(project_dir):
+        missing, took, role = "PROJECT_DIR and OUTPUT are", project_dir, "PROJECT_DIR"
+    elif is_bst_command([output]) and not os.path.isdir(output):
+        missing, took, role = "OUTPUT is", output, "OUTPUT"
+    else:
+        return None
+    return f"{missing} missing: `{took}` was read as {role}; write `run PROJECT_DIR OUTPUT -- bst ...`"
+
+
+BST_PATCH_CHANGED = "bga: --bst-patch: BuildStream was {} when the capture began and is {} now; nothing was captured"
+
+
+def bst_patch_refusal(jobserver, pool, plan, cmd, cwd=None) -> Optional[str]:
+    """UX-2212: the line refusing `--bst-patch jobserver` for a capture it cannot serve, else `None`."""
     why = None
     if not jobserver:
         why = "needs --jobserver auto|N, which is off"
     elif pool == "fixed":
         why = "needs the dynamic pool: --jobserver-pool fixed has no audit to bring a dead bst's tokens home"
     elif not is_bst_command(cmd):
-        why = "needs `bst` itself after --, not a wrapper command"
+        what = bst_patch_describe(cmd[0], os.environ, cwd)
+        why = f"needs `bst` itself after --, not a wrapper command ({what}); name the venv's bin/bst after --"
     elif plan:
         why = "does not run with --plan: its Broker moves the vault into proxies every 0.1 s"
     elif admission_enabled():
         why = "does not run with BGA_ADMISSION=1"
+    elif not _own_proc():
+        why = "needs this pid namespace's /proc: bst's keeper finds its orphans there (UX-2220)"
     return f"bga: --bst-patch: {why}; nothing was captured" if why else None
+
+
+def _own_proc() -> bool:
+    try:
+        return os.readlink("/proc/self") == str(os.getpid())
+    except OSError:
+        return False
 
 
 def probe_jobserver_wrapper_policy(tools: tuple[str, ...] = JOBSERVER_WRAPPED_TOOLS) -> list[dict]:
@@ -3664,6 +3691,9 @@ def run_traced_build(
                 if isinstance(cmd, Launched):
                     env["BGA_BST_PATCH"] = "jobserver"
                     env["BGA_BST_PATCH_LEDGER"] = captured_jobserver_ledger
+                    keeper_r, keeper_w = os.pipe()  # UX-2220: the latch exists before bst does
+                    pool.hold_scheduler(keeper_r)
+                    cmd.keeper = (keeper_argv, keeper_w)
                 try:
                     with sampler, cpu_sampler, progress.timed_build():
                         if not is_bst_command(cmd):
@@ -3677,8 +3707,9 @@ def run_traced_build(
                         else:
                             # UX-157: same own-group treatment as the wrapped
                             # path, so an interrupt here cannot orphan the build.
+                            keeper = getattr(cmd, "keeper", None)  # UX-2220: its kill step is the keeper's
                             cmd = getattr(cmd, "launch", cmd)  # UX-2212: the patched launch, last use of cmd
-                            proc = subprocess.Popen(cmd, cwd=project_dir, env=env, start_new_session=True)
+                            proc = start_build(cmd, keeper, cwd=project_dir, env=env)
                             try:
                                 returncode = proc.wait()
                             except BaseException:
@@ -11398,6 +11429,7 @@ def _jobserver_block(report: dict) -> dict:
     the report in hand actually carries, `None` otherwise. `seed`
     (`UX-858`): what the FIFO opened holding, beside the ceiling it can
     grow toward; `seed_bound` (`UX-1283`): what bounded it.
+    `bst_patch`/`bst_patch_version` (`UX-2223`): present on a patched capture only, absent on a stock one.
     """
     return {
         "mode": os.environ.get("BGA_JOBSERVER_MODE") or "off",
@@ -11406,6 +11438,7 @@ def _jobserver_block(report: dict) -> dict:
         "seed_bound": report.get("jobserver_seed_bound"),
         "auth": report.get("jobserver_auth"),
         "project_max_jobs": report.get("project_max_jobs"),
+        **{key: report[key] for key in ("bst_patch", "bst_patch_version") if key in report},
     }
 
 
@@ -12178,6 +12211,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         default=None,
         help=argparse.SUPPRESS,  # UX-2212: help is at its cap; docs/guides/jobserver.md has it
     )
+    # UX-2223: the version `bga capture`'s own preflight read; this run's check must name the same one
+    run_parser.add_argument("--bst-patch-version", default=None, help=argparse.SUPPRESS)
     run_parser.add_argument("--json", action="store_true", help="Print the report as JSON to stdout too")
     run_parser.add_argument("cmd", nargs=argparse.REMAINDER, help="The bst command to run, e.g. -- bst build core.bst")
 
@@ -12275,12 +12310,22 @@ def main(argv: Optional[list[str]] = None) -> int:
                 "options must come before the positional arguments, e.g. "
                 "`run --wrapped-log PATH PROJECT_DIR OUTPUT -- bst build target.bst`"
             )
-        patch_refusal = bst_patch_refusal(args.bst_patch, args.jobserver, args.jobserver_pool, args.plan, cmd)
-        if args.bst_patch and patch_refusal is None:
-            try:
-                cmd = Launched(cmd, bst_patch_preflight(cmd, dict(os.environ), args.project_dir))
-            except BstPatchRefused as refused:
-                patch_refusal = str(refused)
+        missing = missing_positionals(args.project_dir, args.output, cmd)
+        if missing:
+            parser.error(missing)
+        bst_patch_version = None
+        patch_refusal = None
+        if args.bst_patch:
+            patch_refusal = bst_patch_refusal(args.jobserver, args.jobserver_pool, args.plan, cmd, args.project_dir)
+            if patch_refusal is None:
+                try:
+                    launch_argv, bst_patch_version = bst_patch_preflight(cmd, dict(os.environ), args.project_dir)
+                    cmd = Launched(cmd, launch_argv)
+                    carried = args.bst_patch_version
+                    if carried is not None and carried != bst_patch_version:
+                        patch_refusal = BST_PATCH_CHANGED.format(carried, bst_patch_version)
+                except BstPatchRefused as refused:
+                    patch_refusal = str(refused)
         if patch_refusal:
             print(patch_refusal, file=sys.stderr)
             return NO_BST_BUILD_EXIT
@@ -12570,6 +12615,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                 # `jobserver*` key - stays here rather than in `report_block`.
                 report["project_max_jobs"] = project_max_jobs
                 report["jobserver_seed_bound"] = jobserver_seed_bound
+                if isinstance(cmd, Launched):
+                    report["bst_patch"], report["bst_patch_version"] = args.bst_patch, bst_patch_version
                 report_escapes(report, args.jobserver, raw_log_path, jobserver_ledger_path, jsgate_state_path)
                 with open(args.output, "w", encoding="utf-8") as f:
                     json.dump(report, f, indent=2)

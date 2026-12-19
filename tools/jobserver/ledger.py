@@ -22,6 +22,7 @@ from typing import Optional
 
 from ._io import _PSI_CPU_PATH, _PSI_MEMORY_PATH
 from ._jsonl import iter_jsonl_rows, jsonl_rows, line_rows, regular_file
+from .bst_scheduler import TOOL as SCHEDULER_TOOL
 from .controller import REVERSAL_TICKS
 
 #: `UX-892`: how many points one element's width series may publish.
@@ -79,6 +80,13 @@ def _t_us(value: object) -> Optional[int]:
     return int(seconds * 1_000_000)
 
 
+def _row_element(row: dict, pid_to_element: Optional[dict]) -> Optional[str]:
+    """A holder row's element: its own, else the pid map's for a row with no invocation; a scheduler's row, none."""
+    if row.get("tool") == SCHEDULER_TOOL:
+        return None
+    return row.get("element") or (None if str(row.get("inv") or "") else (pid_to_element or {}).get(row.get("pid")))
+
+
 def _token_rows(ledger_rows: Iterable, pid_to_element: Optional[dict]) -> Iterator[tuple]:
     """`(element, event, holder, t, tokens)` for each well-formed wrapper row; `element` is None for an
     `acquire` no element owns. A malformed row, or a `release` no element owns, is skipped."""
@@ -92,7 +100,7 @@ def _token_rows(ledger_rows: Iterable, pid_to_element: Optional[dict]) -> Iterat
         if pid is None or not _holder_row_ok(row):  # what the hold and wait readers refuse, this one refuses too
             continue
         inv = str(row.get("inv") or "")
-        element = row.get("element") or (None if inv else (pid_to_element or {}).get(pid))
+        element = _row_element(row, pid_to_element)
         if element is None:
             if event == "acquire":
                 yield None, event, None, None, tokens
@@ -134,13 +142,8 @@ def tokens_by_element(ledger_rows: Iterable, pid_to_element: dict) -> tuple:
 
 
 def admission_wait_by_element(ledger_rows: list) -> dict:
-    """UX-1005 track B: `{element: wait_us}`, summed across every
-    `admission_wait` row - the shim's own record of time blocked on a
-    real token before `bwrap` started (`bwrap_shim.run_admitted`). Keyed
-    by `element` directly - unlike `tokens_by_element`'s wrapper rows,
-    the shim always knows which element it is admitting, so no pid map
-    is needed. A malformed row is skipped, the same posture every other
-    ledger reader here takes."""
+    """UX-1005: `{element: wait_us}` summed over every `admission_wait` row (`bwrap_shim.run_admitted`'s time blocked
+    on a real token), keyed by the row's own `element`, so no pid map. A malformed row is skipped."""
     totals: dict = {}
     for row in ledger_rows or []:
         if not isinstance(row, dict) or row.get("event") != "admission_wait":
@@ -551,8 +554,7 @@ def _holder_row_ok(row: dict) -> bool:
 
 
 def _holder_names(acquire: dict, pid_to_element: Optional[dict]) -> tuple:
-    inv = str(acquire.get("inv") or "")
-    element = acquire.get("element") or (None if inv else (pid_to_element or {}).get(acquire.get("pid")))
+    element = _row_element(acquire, pid_to_element)
     return tuple(
         (kind, name) for kind, name in (("by_tool", acquire.get("tool")), ("by_element", element)) if name is not None
     )
@@ -764,8 +766,7 @@ def summarize_jobserver_waits(ledger_rows: Iterable, pid_to_element: Optional[di
             unmeasured += read is None
             malformed += read == ()
             continue
-        inv = str(row.get("inv") or "")
-        element = row.get("element") or (None if inv else (pid_to_element or {}).get(row.get("pid")))
+        element = _row_element(row, pid_to_element)
         if not isinstance(element, str):
             unmapped += 1
             continue
@@ -995,10 +996,7 @@ def summarize_jobserver_ledger(path: str, ceiling: int) -> tuple[int, int, int]:
     changed nothing. A ledger with no rows (the build was shorter than
     one tick) reports the pool it started at, `ceiling - 1`.
 
-    UX-846: a wrapper's own `acquire`/`release` rows share this same
-    file (`event`/`tool`/`pid` keys, no `pool`) - skipped per-row rather
-    than aborting the whole read, which the previous single `try` around
-    the loop did on the first row missing `"pool"`.
+    A wrapper's own `acquire`/`release` rows (no `pool`) share the file and are skipped per row (UX-846).
     """
     moves, pool_min, pool_max = 0, ceiling - 1, ceiling - 1
     seen = False

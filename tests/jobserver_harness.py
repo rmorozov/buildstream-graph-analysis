@@ -359,6 +359,8 @@ BST_DEATH_P = {"wait": 0.003, "read": 0.05, "write": 0.15, "append": 0.06, "open
 BST_FAULT_P = 0.03
 BST_FAULTS = {"read": ("EIO",), "write": ("EIO", "EAGAIN", "short"), "append": ("ENOSPC", "EFBIG"), "open": ("EIO",)}
 BST_FAULTS["call_soon"] = ("raise",)  # a closing loop's RuntimeError, inside release or settle
+#: UX-2220: a keeper's moves a step: an orphan ends, D lands, the keeper is SIGKILLed, it gives up on an orphan
+ORPHAN_END_P, KEEPER_D_P, KEEPER_KILLED_P, KEEPER_GIVE_UP_P = 0.15, 0.2, 0.001, 0.01
 
 
 class StockResources:
@@ -501,6 +503,19 @@ class VirtualLoop:
                 self.handler(error)
 
 
+class Keeper:
+    """UX-2220: bst's keeper, as the controller sees it: the write end of its latch, and the builds bst left running
+    (`orphans`) as sandboxes it drains after its reap; `state` running, reaped, done, killed or gave up."""
+
+    def __init__(self, write_end):
+        self.w, self.orphans, self.state = write_end, 0, "running"
+        self.cut_unrefunded = False  # a ledger cut while its dead bst's refund waited: for D, then for an audit
+
+    def end(self, state):
+        os.close(self.w)
+        self.state = state
+
+
 class BstHolder(Client):
     """bst's pid as a host holder: its tokens are what its runs' `TokenResources` hold."""
 
@@ -538,6 +553,7 @@ class Harness:
         self.scheduler, self.bst_rng = scheduler, random.Random(f"bst-{seed}") if scheduler else None
         self.bst, self.bst_client, self.bst_actor, self.bst_suspended, self.bst_ending = None, None, None, 0, False
         self.bst_swallowed, self.bst_enqueued, self.bst_stderr = [], 0, None
+        self.keepers, self.latch_fds, self.keeper_rng = [], [], random.Random(f"keeper-{seed}")  # UX-2220
         self.stamped = stamped  # UX-1534: the client writes its start time, as `token.c` does
         self.cpu_rng = random.Random(f"cpu-{seed}")
         self.added_rng = random.Random(f"added-{seed}")  # UX-1644's draws: a seed none of them lands in replays
@@ -740,6 +756,9 @@ class Harness:
                 return
             if client.alive and client.sandbox is not None:
                 self.violations.append(f"{name} refunded {key} in {client.sandbox}: a live holder")
+            waiting = [keeper.state for keeper in self.keepers if keeper.state != "done"]
+            if isinstance(client, BstHolder) and waiting:  # UX-2220: only once every keeper so far wrote D
+                self.violations.append(f"{name} refunded bst's {key} with a keeper {waiting[0]}, no D")
             shares, left, into = [], landed, self.proxy_of.get(fd)
             owners = list(dict.fromkeys((client, *self.acquirers.get(key, ()))))  # a reused host pid's dead holders
             owners.sort(key=lambda owner: owner.fifo != fd)  # the holds that read this FIFO are paid first
@@ -812,13 +831,52 @@ class Harness:
         """The real `_gone_holders`; each key it returns is booked to the client whose acquire it judged."""
         source = "broker" if self.broker is not None and holders is self.broker._holders else "controller"
         self.attempts[source] = {}
-        gone = self._real_gone(holders)
+        gone = self._real_gone(holders) if source == "broker" or not self.keepers else self._gone_d_between(holders)
         actor = self._me()
         if actor is not None:
             actor.judged = {key: self.acquirer.get(key) for key, *_ in gone}
         if source == "broker":
             self._met_deferred(gone)
         return gone
+
+    def _gone_d_between(self, holders):
+        """UX-2220: a drained keeper's D may land between `_gone_holders`' two refreshes."""
+        calls = []
+
+        def refresh():
+            calls.append(None)
+            if len(calls) == 2:
+                self._keeper_d("between the tail's refreshes", 1.0)
+            return type(holders).refresh(holders)
+
+        holders.refresh = refresh
+        try:
+            return self._real_gone(holders)
+        finally:
+            del holders.refresh
+
+    def _keeper_d(self, where, odds=None):
+        for keeper in self.keepers:
+            if keeper.state == "reaped" and not keeper.orphans and self.keeper_rng.random() < (odds or KEEPER_D_P):
+                os.write(keeper.w, b"D")
+                keeper.end("done")
+                self.landed[f"keeper D {where}"] += 1
+
+    def _keeper_step(self):
+        """UX-2220: each keeper's world - its orphans end, its D, its death or give-up - on a stream of its own."""
+        rng = self.keeper_rng
+        for keeper in self.keepers:
+            if keeper.state in ("done", "killed", "gave up"):
+                keeper.orphans -= keeper.orphans > 0 and rng.random() < ORPHAN_END_P  # init reaps them
+            elif rng.random() < KEEPER_KILLED_P:
+                keeper.end("killed")
+                self.landed["keeper killed: EOF"] += 1
+            elif keeper.state == "reaped" and keeper.orphans and rng.random() < KEEPER_GIVE_UP_P:
+                keeper.end("gave up")
+                self.landed["keeper gave up on an orphan"] += 1
+            elif keeper.orphans and keeper.state == "reaped" and rng.random() < ORPHAN_END_P:
+                keeper.orphans -= 1
+        self._keeper_d("at a step")
 
     def _met_deferred(self, gone):
         """UX-1828: an audit meets a dead untagged host holder of a proxy whose element's exit is deferred."""
@@ -1015,6 +1073,9 @@ class Harness:
         if kind in ("truncate", "rotate") and os.path.exists(path):
             if path == self.ledger:
                 self._erase(self.gen.get(path, 0), kind)
+                for c in self.clients:  # UX-2220: a dead bst's rows wait for D and an audit; a cut may erase them
+                    if isinstance(c, BstHolder) and not c.alive and self._room(c.unit) > 0:
+                        c.keeper.cut_unrefunded = True
             self.gen[path] = self.gen.get(path, 0) + 1
         if kind == "truncate" and os.path.exists(path):
             os.truncate(path, 0)
@@ -1250,6 +1311,7 @@ class Harness:
             self._host_step()
         if world and self.bst_rng is not None:
             self._bst_step()
+            self._keeper_step()
         if world and rng.random() < 0.4 and self._world_step():
             return
         if rng.random() < 0.1:
@@ -1386,6 +1448,11 @@ class Harness:
             raise Violation(f"V {v}, pool {pool_n}, ceiling {self.ceiling}; last steps {self.trace[-12:]}")
         if total > pool_n + mints:
             raise Violation(f"V + P + H = {total} > pool {pool_n} + {mints} minted; last steps {self.trace[-12:]}")
+        orphaned = sum(max(keeper.orphans - 1, 0) for keeper in self.keepers)  # UX-2220: each past bst's own slot
+        if total + orphaned > pool_n + mints:
+            raise Violation(
+                f"V + P + H = {total} beside {orphaned} orphaned builds > pool {pool_n}; {self.trace[-12:]}"
+            )
         if mints < 0:
             raise Violation(
                 f"surplus {self.minted - mints} > the {self.minted} clients minted; last {self.trace[-12:]}"
@@ -1473,6 +1540,7 @@ class Harness:
                 )
             if "UX-1721" not in self.kept_out and books > self.ceiling + unread + uncaught:
                 raise Violation(f"a {row['source']} final row: vault + outstanding {books} > ceiling {self.ceiling}")
+        self._scheduler_join_check()
         owner = self.broker if self.broker is not None else self.controller
         auditing = owner._holders
         if auditing is None or auditing.refresh() is None:
@@ -1505,6 +1573,24 @@ class Harness:
                 unplaced |= {key for key in [_audit._row_key(row)] if beside[key] > 1}
         both = {"auditing tail": _tail_open(auditing, tail_ids), "fresh tail": _tail_open(fresh, tail_ids)}
         _readers_agree({name: {k: v for k, v in held.items() if k not in unplaced} for name, held in both.items()})
+
+    def _scheduler_join_check(self):
+        """UX-2222: a pid map naming bst's host pid for an element still credits it no hold or token. A pid a later
+        host client reused is no collision with bst's: that client's rows join the map as they should."""
+        rows = [r for r in _jsonl.iter_jsonl_rows(self.ledger) if isinstance(r, dict) and isinstance(r.get("pid"), int)]
+        pids = {r["pid"] for r in rows if r.get("tool") == _bst_scheduler.TOOL}
+        pids -= {r["pid"] for r in rows if r.get("tool") != _bst_scheduler.TOOL}
+        if not pids:
+            return
+        name, pid_map = "collides.bst", {**self.pid_map, **dict.fromkeys(pids, "collides.bst")}
+        self.landed["bst pid mapped to an element"] += 1
+        read = _ledger.LedgerRows(self.ledger)
+        credited = {
+            "tokens_by_element": _ledger.tokens_by_element(read, pid_map)[0],
+            "holds": _ledger.summarize_jobserver_holds(read, pid_map)["by_element"],
+        }
+        if named := [reader for reader, by_element in credited.items() if name in by_element]:
+            raise Violation(f"bst's host pid, mapped to {name}, was credited a scheduler row by {named}")
 
     def report_check(self):
         """The holds report and `_HolderTail`, over the ledger as it is, agree per holder key; neither reads a live
@@ -1616,6 +1702,11 @@ class Harness:
         rotate erased (`Client.erased`: `UX-1642`, `UX-1643`)."""
         now, owed = self.gen.get(self.ledger, 0), 0
         for c in self.clients:
+            if isinstance(c, BstHolder) and c.keeper.cut_unrefunded and "UX-1820" in self.kept_out:
+                owed += max(
+                    0, self._room(c.unit)
+                )  # UX-2220: bst's rows are the real writer's; one cut may be unwitnessed
+                continue
             if c.alive or c.unit[0] != "c" or c.acquired != 1 or c.released:
                 continue
             if c.gen < now and c.erased in self.kept_out:
@@ -1842,6 +1933,9 @@ class Harness:
 
     def reap(self, client):
         """Its parent waits for it: the pid is free for `_alloc_pid` to hand out again."""
+        keeper = getattr(client, "keeper", None)
+        if keeper is not None and keeper.state == "running":
+            keeper.state = "reaped"  # bst's parent is its keeper: the drain starts
         for member in client.family:
             member.zombie = False  # a process is reaped whole
         if client.sandbox is None:
@@ -2011,6 +2105,11 @@ class Harness:
     def drop_foreign(self):
         while self.foreign_fds:
             os.close(self.foreign_fds.pop())
+        for keeper in self.keepers:
+            if keeper.state in ("running", "reaped"):
+                keeper.end("running at the end")
+        while self.latch_fds:
+            os.close(self.latch_fds.pop())
         if self.bst_stderr is not None:
             with contextlib.suppress(OSError):  # its last line meets EPIPE once more
                 self.bst_stderr.close()
@@ -2022,6 +2121,14 @@ class Harness:
         self.next_host += 1
         pid = self._born(self.next_host)
         holder = BstHolder(len(self.clients), pid, self.starts[pid] if self.stamped else None, self)
+        holder.gen = self.gen.get(self.ledger, 0)  # its rows' first ledger generation
+        if any(keeper.state == "reaped" for keeper in self.keepers):
+            self.landed["bst restarted before the last keeper's D"] += 1
+        read_end, write_end = os.pipe()  # UX-2220: the latch exists before bst does
+        self.latch_fds.append(read_end)
+        self.controller.hold_scheduler(read_end)
+        holder.keeper = Keeper(write_end)
+        self.keepers.append(holder.keeper)
         self.clients.append(holder)
         self.acquirer[holder.key] = holder
         self.acquirers.setdefault(holder.key, []).append(holder)
@@ -2078,6 +2185,7 @@ class Harness:
             self.x_lost += tokens.held - tokens.booked
         if holder.alive:
             self.x_lost += in_flight
+            holder.keeper.orphans = sum(tokens.running for tokens in holder.tokens)  # its builds outlive it
         holder.state, holder.zombie = "dead", True
         self.landed[f"bst {how}"] += 1
 
@@ -2286,6 +2394,13 @@ class Harness:
         """bst exits: every sandbox exits and is reaped, a host wrapper finishes or dies (a zombie stays one)."""
         self._complete_torn()  # the write in flight returns first
         self._finish_bst()
+        if self.bst_client is not None and self.bst_client.zombie:
+            self.reap(self.bst_client)  # UX-2220: its keeper reaps it
+        for keeper in self.keepers:  # every orphan ends; a keeper whose bst it reaped writes D
+            keeper.orphans = 0
+            if keeper.state == "reaped":
+                os.write(keeper.w, b"D")
+                keeper.end("done")
         for key, box in self.sandboxes.items():
             if box.state == "running":
                 self.exit_sandbox(key)

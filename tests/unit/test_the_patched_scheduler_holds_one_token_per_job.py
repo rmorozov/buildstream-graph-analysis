@@ -107,7 +107,8 @@ def test_the_walk_with_bst_patched_holds_the_books(tmp_path, monkeypatch, seed):
 def test_the_walk_kills_bst_at_each_park_site(tmp_path):
     """Over the seeds bst moves tokens both ways, the audit refunds a dead one, and it dies at a read, an append,
     the count's open, a `call_soon`, between callbacks and on a token's way home; a raise lands in a release, SIGINT
-    terminates, SIGTSTP stops it."""
+    terminates, SIGTSTP stops it. UX-2220: its keeper is killed, gives up on an orphan, writes D between the tail's
+    two refreshes, and a bst restarts before the last keeper's D."""
     landed, rows = jobserver_harness.collections.Counter(), set()
     for seed in range(SEEDS):
         with pytest.MonkeyPatch.context() as patch:
@@ -118,6 +119,13 @@ def test_the_walk_kills_bst_at_each_park_site(tmp_path):
     assert sites >= {"read", "append", "open", "call_soon", "wait", "write"}, sites
     assert landed["bst raise in release"] and landed["bst SIGINT"] and landed["bst SIGTSTP"], landed
     assert rows == {"acquire", "release", "leaked"}, "the audit refunds a dead bst under its key"
+    keeper = {key for key in landed if key.startswith(("keeper", "bst restarted"))}  # UX-2220's faults
+    assert keeper >= {
+        "keeper killed: EOF",
+        "keeper gave up on an orphan",
+        "keeper D between the tail's refreshes",
+        "bst restarted before the last keeper's D",
+    }, keeper
 
 
 def test_a_release_then_a_harvest_spends_the_token_while_make_waits(tmp_path, loop, monkeypatch):

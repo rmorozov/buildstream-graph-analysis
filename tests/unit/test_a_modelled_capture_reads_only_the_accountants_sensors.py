@@ -560,8 +560,15 @@ def real_meter(tmp_path):
                 sock.sendall(line.encode() + b"\n")
                 return sock.recv(256).decode().strip()
 
-        def fds(self):
-            return len(os.listdir(f"/proc/{proc.pid}/fd"))
+        def fds(self, want=None, wait=5.0):
+            """The meter's settled fd count: its tick and stat writes open one briefly, a leak stays open."""
+            seen, deadline = [], time.monotonic() + (wait if want is not None else 0.2)
+            while not seen or time.monotonic() < deadline:
+                seen.append(len(os.listdir(f"/proc/{proc.pid}/fd")))
+                if seen[-1] == want:
+                    return want
+                time.sleep(0.02)
+            return min(seen)
 
     yield Real()
     proc.terminate()
@@ -581,7 +588,7 @@ class TestTheRealAccountantAfterCaptures:
             assert code == 0, index
             if index == 0:
                 before = real_meter.fds()
-        assert real_meter.fds() == before
+        assert real_meter.fds(want=before) == before
         assert real_meter.control("mark after") == "ok"  # `err live` while a listener stays
         nonce = json.loads(pathlib.Path(real_meter.manifest_path).read_text())["nonce"]
         (base / "second dir").mkdir()

@@ -412,6 +412,7 @@ tools/jobserver/cached_logs.py  admission's `cached-logs` ranking, read from
                          `bst artifact log`
 tools/jobserver/model_sensors.py  a modelled capture's sensors read from the meter's files,
                          under a live manifest only
+tools/ci_lab_cgroup.sh       CI's delegated cgroup2 subtree the lab's runs are born in
 tools/vcpu/__init__.py       the modelled virtual cores
 tools/vcpu/accountant.py     the meter: N virtual cores by processor sharing, its
                          control socket and manifest
@@ -424,7 +425,9 @@ tools/vcpu/lab.py            the lab driver: each topology at each N and arm, ev
 tools/vcpu/checks.py         the lab's invariant checkers C1-C4 over a modelled
                          capture, C5 and C6 beside, each with its k-of-k bound
 tools/vcpu/costs.py          the lab's per-tool cost table read from BSD process
-                         accounting, and `AccountedLab` that turns it on
+                         accounting, and `AccountedLab` that turns it on under `--acct`
+tools/vcpu/runcg.py          one cgroup v2 per lab run: the shim's join, cgroup.kill,
+                         the stale sweep
 tools/vcpu/readers.py        every core-count read and what a modelled capture does
 tools/vcpu/wrap.py           the `.modelled.` wrapper a modelled capture's JSON carries
 tools/jobserver/memory.py    the gate that withholds a token for measured RSS

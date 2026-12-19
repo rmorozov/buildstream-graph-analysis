@@ -14,7 +14,6 @@ a pass. Verdicts are per run and race-dependent: `summarize` reads "no failure i
 import bisect
 import contextlib
 import datetime
-import json
 import os
 import re
 from typing import TypeGuard
@@ -515,15 +514,11 @@ class CheckedLab(lab.Lab):
             if run.get("_meter") is meter and run.get("refused") and "C1" in run.get("checks", {}):
                 run["checks"].update(unjudged(f"harness refused: {', '.join(run['refused'])}"))
 
-    def write(self):
-        path = super().write()
-        doc = json.loads(path.read_text(encoding="utf-8"))
+    def document(self) -> dict:
+        doc = super().document()
         doc["c5"] = {name: bounded(v, len(v.get("seeds_read", []))) for name, v in doc["c5"].items()}
         doc["verdicts"] = summarize(doc["runs"])
-        if any(lab.TIME_KEYS.search(k) for k in lab._keys(doc)):
-            raise lab.Refused("lab.json would carry a time claim")
-        path.write_text(json.dumps(doc, indent=1, sort_keys=True), encoding="utf-8")
-        return path
+        return doc
 
 
 def render(doc: dict) -> str:

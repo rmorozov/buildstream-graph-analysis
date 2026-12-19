@@ -255,4 +255,6 @@ markers = [
     "small: pure Python over in-memory fixtures - the default tier",
     "medium: spawns a process or a node harness, or writes a run directory",
     "large: builds scale fixtures, streams traces, drives real process trees",
+    # UX-2275 v4.7: root-only lab cells; `make test` deselects them, CI's `Lab root cells` step runs them as root.
+    "lab_root: a lab cell that needs root (setpriv to 65534, unshare, the v1 freezer)",
 ]

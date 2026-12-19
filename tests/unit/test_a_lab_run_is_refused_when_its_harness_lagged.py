@@ -15,15 +15,17 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import types
 
 import pytest
 
 from bga.correlate import safe_builder_cap
-from tools.vcpu import lab, stage, topology
+from tools.vcpu import lab, runcg, stage, topology
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
+WALK = REPO / "tests" / "unit" / "test_nothing_the_lab_starts_outlives_it.py"
 HAVE_GCC = shutil.which("gcc") is not None and shutil.which("as") is not None
 C0 = len(os.sched_getaffinity(0))
 NEEDS = pytest.mark.skipif(not HAVE_GCC, reason="no host gcc to build the payload and the planted tools")
@@ -170,7 +172,7 @@ def orphans(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def rig(tmp_path, topo_dir, tools, monkeypatch):
+def rig(tmp_path, topo_dir, tools, monkeypatch, lab_cgroup):
     """A Lab over the stub bst and the stub capture; `steps(...)` names what the next build runs."""
     bst, capture = tmp_path / "bst", tmp_path / "capture.py"
     bst.write_text(BST.format(python=sys.executable))
@@ -477,7 +479,7 @@ class TestC5OnTables:
         assert "cgroup CPU quota" in out["cannot_see"]
 
 
-# --- the driver: the orphan --------------------------------------------------------------------------------
+# --- the run's cgroup ---------------------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -488,15 +490,13 @@ def driver(tmp_path, topo_dir):
     d.close()
 
 
-def orphan(driver, script=ORPHAN) -> None:
-    subprocess.run([sys.executable, "-c", script], check=True, env=driver.env())
-
-
-def wait_for(driver, count=1):
-    deadline = time.monotonic() + 5
-    while len(driver.strays()) < count and time.monotonic() < deadline:
-        time.sleep(0.01)
-    return driver.strays()
+@pytest.fixture
+def cg(lab_cgroup):
+    """A throwaway bga-lab-* cgroup of this process, removed after."""
+    path = os.path.join(lab_cgroup, runcg.name(runcg.identity(), "t" + os.urandom(4).hex()))
+    os.mkdir(path)
+    yield path
+    assert runcg.remove(path, 5.0) == []
 
 
 def alive(pid):
@@ -507,50 +507,7 @@ def alive(pid):
     return pathlib.Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
 
 
-class TestNoProcessOfRunIIsAliveAtRunIPlusOnesMark:
-    def test_a_grandchild_in_its_own_session_is_reaped_the_meter_is_spared_and_the_next_mark_answers(self, driver):
-        orphan(driver)
-        (pid,) = wait_for(driver)
-        with pytest.raises(lab.Refused, match="live children"):
-            driver.mark("with-the-orphan-alive")
-        gone = driver.reap()
-        assert [p for p, _ in gone] == [pid] and not alive(pid)
-        assert driver.meter.proc.poll() is None, "the meter was swept with the orphan"
-        driver.mark("next")
-        assert driver.meter.control("mark again") == "ok"
-
-    def test_a_child_that_survives_the_kill_is_named_unreaped_and_refuses_the_next_mark(self, driver, monkeypatch):
-        orphan(driver)
-        (pid,) = wait_for(driver)
-        monkeypatch.setattr(lab.os, "kill", lambda *a: None)  # a reap that cannot kill
-        started = time.monotonic()
-        driver.reap(deadline=0.3)
-        assert driver.unreaped == [pid] and time.monotonic() - started < 3, "the reap waited out the orphan"
-        with pytest.raises(lab.Refused, match="live children"):
-            driver.mark("next")
-        monkeypatch.undo()
-        driver.reap()
-        assert driver.unreaped == [] and not alive(pid)
-
-    def test_an_orphan_under_an_orphan_goes_too(self, driver):
-        orphan(driver, ORPHAN_PAIR)
-        wait_for(driver)
-        time.sleep(0.2)
-        assert len(driver.reap()) >= 1 and driver.strays() == []
-
-    def test_a_child_the_lab_did_not_start_is_never_counted_sampled_or_killed(self, driver):
-        foreign = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-        try:
-            orphan(driver)
-            (pid,) = wait_for(driver)
-            sampler = lab.Sampler(os.getpid(), exempt={driver.meter.pid}, owns=driver.owns)
-            assert foreign.pid not in sampler.descendants() and pid in sampler.descendants()
-            assert [p for p, _ in driver.reap()] == [pid] and foreign.poll() is None, "the reap killed a stranger"
-            driver.mark("beside-a-foreign-child")
-        finally:
-            foreign.kill()
-            foreign.wait()
-
+class TestTheRunsCgroup:
     def test_a_host_that_is_not_quiet_refuses_the_mark(self, driver, tmp_path):
         driver.quiet_wait = 0.4
         real = driver.meter
@@ -562,6 +519,164 @@ class TestNoProcessOfRunIIsAliveAtRunIPlusOnesMark:
         (tmp_path / "busy.jsonl").write_text("\n".join(json.dumps({"row": "tick", "T": 0.2}) for _ in range(30)))
         driver.mark("y")
         driver.meter = real
+
+    def test_a_member_left_unreaped_refuses_the_next_mark(self, driver):
+        driver.unreaped = [4242]
+        with pytest.raises(lab.Refused, match=r"kept live members \[4242\]"):
+            driver.mark("next")
+        driver.unreaped = []
+        driver.mark("next")
+
+    def test_a_shim_whose_join_fails_is_refused_shim_join_though_the_capture_was_expected_to_exit_1(self, cg):
+        """v4.6 5: a hook-off capture exits 1 by design; only the ack says the shim joined."""
+        removed = cg + "-removed"
+        with pytest.raises(lab.Refused, match="shim_join"):
+            runcg.spawn(removed, [sys.executable, "-c", "raise SystemExit(1)"])
+        assert runcg.members(cg) == []
+
+    @pytest.mark.parametrize("fd", [13, 25])
+    def test_the_ack_lands_on_a_high_fd_and_the_capture_inherits_no_fd_of_it(self, cg, fd):
+        """P9-2: an xdist worker's pipe is fd 13 or more; dash's `>&13` is `Bad fd number`."""
+        code = "import os; print(sorted(int(f) for f in os.listdir('/proc/self/fd')))"
+        proc = runcg.spawn(cg, [sys.executable, "-c", code], ack_fd=fd, stdout=subprocess.PIPE, text=True)
+        assert runcg.members(cg) == [proc.pid]
+        assert json.loads(proc.communicate()[0]) == [0, 1, 2, 3]  # 3 is listdir's own
+
+    def test_a_probe_dir_without_cgroup_kill_refuses_naming_the_kernel(self, lab_cgroup):
+        """v4.6 8: before 5.14 mkdir works and cgroup.kill is absent; the refusal comes before any run."""
+        mine = "bga-lab-{}-{}-{}-p".format(*runcg.identity())
+        with pytest.raises(lab.Refused, match=f"no cgroup.kill: kernel {os.uname().release}"):
+            runcg.probe(lab_cgroup, runcg.identity(), hide=("cgroup.kill",))
+        assert not [d for d in os.listdir(lab_cgroup) if d.startswith(mine)], "the probe dir was left"
+
+    def test_no_pid_namespace_is_made_and_the_sampler_reads_the_capture_by_its_host_pid(self, cg):
+        """A1: the lab stays in the host pid namespace; what the capture's getpid says the sampler records."""
+        for path in ("tools/vcpu/lab.py", "tools/vcpu/runcg.py"):
+            assert "CLONE_NEWPID" not in (REPO / path).read_text() and "unshare(" not in (REPO / path).read_text()
+        proc = runcg.spawn(
+            cg, [sys.executable, "-c", "import os, time; print(os.getpid(), flush=True); time.sleep(5)"],
+            stdout=subprocess.PIPE, text=True,
+        )  # fmt: skip
+        try:
+            told = int(proc.stdout.readline())
+            sampler = lab.Sampler(cg)
+            sampler.sample()
+            assert told == proc.pid and sampler.pids[told]["nspid"][0] == told
+            start = sampler.pids[told]["start"]
+            assert abs(start - time.time()) < 5, start
+        finally:
+            proc.kill()
+            proc.wait()
+
+    def test_a_child_the_lab_did_not_start_is_never_sampled_or_killed(self, cg):
+        foreign = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        try:
+            mine = runcg.spawn(cg, [sys.executable, "-c", "import time; time.sleep(60)"])
+            assert set(lab.Sampler(cg).live()) == {mine.pid}
+            assert runcg.remove(cg, 5.0) == [] and mine.wait(5) == -signal.SIGKILL
+            assert foreign.poll() is None, "the cgroup's kill reached a stranger"
+            os.mkdir(cg)
+        finally:
+            foreign.kill()
+            foreign.wait()
+
+    @pytest.mark.lab_root
+    @pytest.mark.skipif(os.geteuid() != 0 or not shutil.which("unshare"), reason="not root: acct cells")
+    def test_a_lab_in_a_pid_namespace_without_its_own_proc_refuses_before_the_lock(self, tmp_path, topo_dir):
+        """v4.6 6: under `unshare -p -f` getpid is 1 and /proc/1 is the host's init; the identity is /proc/self."""
+        code = (
+            f"import sys; sys.path.insert(0, {str(REPO)!r})\nfrom tools.vcpu import lab\n"
+            f"lab.Lab({str(topo_dir)!r}, {str(tmp_path / 'o')!r}, quiet_wait=0).start()\n"
+        )
+        done = subprocess.run(["unshare", "-p", "-f", sys.executable, "-c", code], capture_output=True, text=True)
+        assert done.returncode != 0 and "/proc is another pid namespace's" in done.stderr, done.stderr[-600:]
+        assert not (tmp_path / "o").exists(), "the lab reached its lock"
+
+
+class TestTheOutIsSweptThenCleaned:
+    def test_start_kills_a_dead_labs_cgroups_before_it_removes_their_meter_dirs(self, tmp_path, topo_dir, lab_cgroup):
+        """Pass 10: a dead lab's meter still writes into meters/ until its cgroup is killed."""
+        seen, real_sweep, real_clean = [], runcg.sweep, lab.clean_out
+        lb = lab.Lab(topo_dir, tmp_path / "out", quiet_wait=0)
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(runcg, "sweep", lambda *a, **k: seen.append("sweep") or real_sweep(*a, **k))
+            mp.setattr(lab, "clean_out", lambda root: seen.append("clean_out") or real_clean(root))
+            try:
+                lb.start()
+            finally:
+                lb.close()
+        assert seen == ["sweep", "clean_out"]
+
+    def test_a_meter_dir_a_writer_refills_while_it_is_removed_is_removed_and_nothing_raises(self, tmp_path):
+        """Pass 10: rmtree lists the dir, the writer adds an entry, rmdir is ENOTEMPTY; 4 of 150 on a live Meter."""
+        root = tmp_path / "out"
+        for k in range(12):
+            meter = root / "meters" / f"n{k}"
+            meter.mkdir(parents=True)
+            (meter / "MODELLED").write_text("")
+            stop = time.monotonic() + 0.15
+
+            def write(meter=meter, stop=stop):
+                i = 0
+                while time.monotonic() < stop:
+                    with contextlib.suppress(OSError):
+                        (meter / f"r{i}").write_text("x")
+                    i += 1
+
+            writer = threading.Thread(target=write)
+            writer.start()
+            try:
+                assert lab.clean_out(root) == [(f"meters/n{k}", "removed")]
+            finally:
+                writer.join()
+            assert not meter.exists()
+
+    def test_a_rerun_on_the_same_out_and_run_id_removes_the_stale_run_dir_once(self, tmp_path, topo_dir, lab_cgroup):
+        """Pass 10: clone_project raised FileExistsError on a second lab's run of the same id."""
+        stale = tmp_path / "out" / json.loads((topo_dir / "bga-topology.json").read_text())["name"] / "runs"
+        stale = stale / "normal-n4-off-s1-r0"
+        (stale / "project").mkdir(parents=True)
+        (stale / "project" / "old").write_text("")
+        lb = lab.Lab(topo_dir, tmp_path / "out", quiet_wait=0)
+        try:
+            lb.start()
+            run_dir = lb.run_dir(spec())
+            assert run_dir == stale and list(run_dir.iterdir()) == []
+            lab.clone_project(topo_dir, run_dir / "project")
+            assert lb.run_dir(spec()) == stale and (stale / "project").is_dir()  # this lab's own dir is kept
+        finally:
+            lb.close()
+        assert ["runs/normal-n4-off-s1-r0", "removed"] in [list(x) for x in lb.swept]
+
+    def test_lab_json_is_replaced_once_with_every_subclass_key(self, tmp_path, topo_dir, monkeypatch):
+        """Pass 10: Lab, CheckedLab and AccountedLab each replaced lab.json; a short FSIZE left a partial doc."""
+        from tools.vcpu import checks
+
+        calls, real = [], os.replace
+        monkeypatch.setattr(os, "replace", lambda a, b: calls.append(str(b)) or real(a, b))
+        lb = checks.CheckedLab(topo_dir, tmp_path / "out", quiet_wait=0)
+        lb.root.mkdir(parents=True)
+        doc = json.loads(lb.write().read_text())
+        assert calls == [str(lb.root / "lab.json")] and "verdicts" in doc and doc["schema"] == "bga-lab/1"
+
+
+@pytest.mark.lab_root
+@pytest.mark.skipif(os.geteuid() != 0 or not shutil.which("unshare"), reason="not root: acct cells")
+def test_under_a_read_only_cgroup2_the_lab_root_step_exits_nonzero_with_or_without_bga_expect_dev(tmp_path):
+    """Pass 10's measured case, in a private mount namespace: the cgroup2 mount bound and remounted read-only there."""
+    mount = runcg.mount()
+    script = (
+        f"mount --bind {mount} {mount} && mount -o remount,bind,ro {mount} || exit 90\n"
+        'exec env -i HOME=/root PATH="$PATH" PYTHONDONTWRITEBYTECODE=1 TMPDIR="$1" $2 '
+        f"{sys.executable} -m pytest -p no:cacheprovider -p no:xdist -q -rs -m lab_root {WALK}\n"
+    )
+    for extra in ("", "BGA_EXPECT_DEV=1"):
+        done = subprocess.run(
+            ["unshare", "-m", "--propagation", "private", "sh", "-c", script, "sh", str(tmp_path), extra],
+            cwd=REPO, capture_output=True, text=True, timeout=300,
+        )  # fmt: skip
+        assert done.returncode not in (0, 90), (extra, done.stdout[-800:], done.stderr[-400:])
+        assert ("errors" if extra else "the root step ran nothing") in done.stdout, done.stdout[-800:]
 
 
 # --- a real run through the lab ----------------------------------------------------------------------------
@@ -799,9 +914,7 @@ class TestTheDtltoRoute:
 
     @pytest.mark.skipif(not (shutil.which("clang") and shutil.which("ld.lld")), reason="no host clang and ld.lld")
     def test_dtlto_arms_model_links_through_the_payload_and_the_meter_records_the_charge(self, tmp_path, topo_dir):
-        driver = lab.Driver(quiet_wait=0)
         meter = lab.Meter(tmp_path / "meter", topo_dir / "bga-topology.json", 8)
-        driver.adopt(meter)
         try:
             listen = tmp_path.parent / f"bgalab-{os.getpid()}"
             listen.mkdir(exist_ok=True)
@@ -820,5 +933,4 @@ class TestTheDtltoRoute:
             rows = [r for r in lab.read_jsonl(meter.records) if r.get("row") == "charge"]
             assert [(r["kind"], r["element"]) for r in rows] == [("lld", "dtlto-link.bst")]
         finally:
-            driver.reap()
-            driver.close()
+            meter.stop()

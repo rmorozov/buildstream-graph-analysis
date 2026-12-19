@@ -149,7 +149,7 @@ jobs:
       # to read this runner against its own past and four would be four
       # references to keep true.
       - name: Test
-        run: make test PYTEST_ARGS="--junitxml=${{ runner.temp }}/junit.xml"
+        run: tools/ci_lab_cgroup.sh make test PYTEST_ARGS="--junitxml=${{ runner.temp }}/junit.xml"
         if: matrix.python-version != '3.13' && matrix.python-version != '3.12'
 
       # UX-524: the touching map, measured rather than grepped. Coverage
@@ -165,13 +165,24 @@ jobs:
       # already runs on push alone.
       - name: Test (with a coverage-derived touching map)
         run: |
-          make test PYTEST_ARGS="--cov=bga --cov=tools \
+          tools/ci_lab_cgroup.sh make test PYTEST_ARGS="--cov=bga --cov=tools \
             --cov-context=test --cov-report= \
             --junitxml=${{ runner.temp }}/junit.xml"
         if: matrix.python-version == '3.13' && github.event_name == 'push'
 
       - name: Test (with a timing report)
-        run: make test PYTEST_ARGS="--junitxml=${{ runner.temp }}/junit.xml"
+        run: tools/ci_lab_cgroup.sh make test PYTEST_ARGS="--junitxml=${{ runner.temp }}/junit.xml"
+        if: matrix.python-version == '3.12'
+
+      # `UX-2275` v4.7: the lab's root-only cells, deselected from `make test`, serially as root; sudo's env_reset
+      # drops BGA_EXPECT_DEV, so it is passed by name, and the conftest fails the step on a skipped cell.
+      - name: Lab root cells
+        run: >-
+          tools/ci_lab_cgroup.sh sudo -n env HOME=/root PATH="$PATH" PYTHONDONTWRITEBYTECODE=1
+          BGA_EXPECT_DEV="$BGA_EXPECT_DEV"
+          python -m pytest -p no:cacheprovider -p no:xdist -q -m lab_root
+          tests/unit/test_nothing_the_lab_starts_outlives_it.py
+          tests/unit/test_a_lab_run_is_refused_when_its_harness_lagged.py
         if: matrix.python-version == '3.12'
 
       - name: Keep the junit whatever the suite did
@@ -540,7 +551,7 @@ jobs:
       # `UX-1752`: 1200 -> 3600, 3.5x the 1036s run 47488717630 took on 3.14.
       # `UX-1111`: push only; the timeout stays for a hang in collection.
       - name: Test (small tier, single process)
-        run: PYTEST_XDIST= timeout 3600 make test-small
+        run: tools/ci_lab_cgroup.sh env PYTEST_XDIST= timeout 3600 make test-small
         if: github.event_name == 'push'
 
       # `UX-943`: what the adopt jobs read - every step of this cell
@@ -1548,7 +1559,7 @@ jobs:
       - name: The whole suite, with bst present
         # The tier does not live in isolation: an extraction change can
         # break an unmarked test only when a real bst produced the input.
-        run: make test
+        run: tools/ci_lab_cgroup.sh make test
 
   bst-examples:
     # Real builds of examples/*, gathering corner-case data (chrome

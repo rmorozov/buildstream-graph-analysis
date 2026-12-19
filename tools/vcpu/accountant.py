@@ -10,7 +10,8 @@ CMakeFiles/ component), else the kind's default; each miss is counted per kind. 
 kind outside KINDS. A width-w charge splits its declared seconds over w threads.
 Topology file: {"defaults": {kind: s}, "probe_s": 0, "steps": {"<element>.bst": {kind: {key: s}}}} (UX-2274).
 Control socket: listen <dir> <nonce> | mark <label> | drop <id> | stop | selftest <K>; <dir> and <label> are
-percent-escaped, as an element and a key are. One meter holds `meter.lock` in its directory for its life.
+percent-escaped, as an element and a key are; its dir is made under --control-dir (default /tmp). One meter holds
+`meter.lock` in its directory for its life. A charge row carries the peer's NSpid vector, host first.
 SIGTERM, SIGINT and SIGHUP stop it (INT and HUP unless inherited ignored): the closing row, the socket directory removed.
 Charge line: charge <kind> <element> <key> <width> <t0_ns> -> done <virtual_ns> <cpu_ns> | err <reason>.
 """
@@ -162,6 +163,16 @@ class Conn:
             self.peer_pid = struct.unpack("3i", sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[0]
         except (OSError, struct.error):
             self.peer_pid = None
+        self.peer_nspid = nspid(self.peer_pid) if self.peer_pid else None
+
+
+def nspid(pid: int):
+    """The peer's pid in each pid namespace, host first (a payload inside bwrap logs the last)."""
+    with contextlib.suppress(OSError, ValueError), open(f"/proc/{pid}/status", encoding="utf-8") as handle:
+        for line in handle:
+            if line.startswith("NSpid:"):
+                return [int(p) for p in line.split()[1:]]
+    return None
 
 
 @dataclasses.dataclass
@@ -199,6 +210,7 @@ OPTS = {
     "runnable": read_runnable,
     "topology_ref": None,
     "segment_hook": None,
+    "control_dir": None,
 }
 
 
@@ -238,6 +250,7 @@ class Meter:
         self.nonce = secrets.token_hex(16)
         self.sel = selectors.DefaultSelector()
         self.control_dir = ""
+        self.control_root = o["control_dir"] or "/tmp"
         self.control_sock: socket.socket | None = None
         self.rec_fd: int | None = None
         self.lock_fd: int | None = None
@@ -430,7 +443,7 @@ class Meter:
         self._lock(os.path.join(d, "meter.lock"))
         os.makedirs(os.path.join(d, "pressure"), exist_ok=True)
         os.makedirs(os.path.join(d, "cgroup"), exist_ok=True)
-        self.control_dir = tempfile.mkdtemp(prefix="bga-vcpu-", dir="/tmp")
+        self.control_dir = tempfile.mkdtemp(prefix="bga-vcpu-", dir=self.control_root)
         path = os.path.join(self.control_dir, "c.sock")
         if len(path.encode()) > CONTROL_MAX:
             self.close()
@@ -598,6 +611,7 @@ class Meter:
                 "cpu_s": c.progress() if how != "done" else c.cost,
                 "start_lag_ms": c.start_lag_ms,
                 "peer_pid": conn.peer_pid,
+                "peer_nspid": conn.peer_nspid,
             }
         )
         self._write_stat()
@@ -813,7 +827,9 @@ def main(argv=None) -> int:
     ap.add_argument("--ram-kb", type=int, default=8 << 20)
     ap.add_argument("--t-cap", type=int, default=None)
     ap.add_argument("--real-cpus", type=int, default=None)
+    ap.add_argument("--control-dir", default=None)
     a = ap.parse_args(argv)
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, signal.valid_signals())  # against a parent that masked them
     try:
         raw = pathlib.Path(a.topology).read_bytes()
         topology = json.loads(raw)
@@ -834,6 +850,7 @@ def main(argv=None) -> int:
             real_cpus=a.real_cpus,
             t_cap=a.t_cap,
             topology_ref=ref,
+            control_dir=a.control_dir,
         )
     except ValueError as e:
         print(f"accountant: {e}", file=sys.stderr)

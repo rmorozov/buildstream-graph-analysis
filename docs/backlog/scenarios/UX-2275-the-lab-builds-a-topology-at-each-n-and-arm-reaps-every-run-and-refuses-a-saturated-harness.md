@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-2271, UX-2272, UX-2273, UX-2274 | **Found by:** Ruslan, 2026-12-18 (the scenario lab, UX-2270's route) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** tests/unit/test_a_lab_run_is_refused_when_its_harness_lagged.py
+**Guard:** tests/unit/test_nothing_the_lab_starts_outlives_it.py, tests/unit/test_a_lab_run_is_refused_when_its_harness_lagged.py
 
 ## Motivation
 
@@ -63,67 +63,81 @@ The guard in the block above passes, and its named mutation reddens it (the `fal
 
 ## Outcome
 
-**Gap measured.** At base 259207504 `ls tools/vcpu` has no `lab.py`; `tests/dtlto_arms.py --help` has no `--model`;
-nothing built a topology at an N, killed the leftovers of a run, or refused a lagging harness.
+**Gap measured.** Pass 4 on 23f3cfe86 (v4.4's F1-F8): an orphan in its own session escaped the subreaper's reap to ppid
+1 (P1); a reused OUT's stale manifest was read on existence; QUIT, USR1 and the rest killed the lab outside `execute`'s
+finally; the meter's Popen-to-registration window was open; lab.json was `write_text`. Decisions v4.5 (a cgroup v2 per
+run), v4.6 (CI wrapper, ack, sweep flock, depth counter) and v4.7 (Python shim, `lab_root`, main-thread re-raise).
 
-**Built.** `tools/vcpu/lab.py`: subreaper `Driver`, `Meter` (one accountant per (N, seed, affinity), t_cap held at the
-full CPU count, a `MODELLED` marker file in its dir), the 50 ms `/proc` `Sampler`, `expand` (normal runs, C5a's three
-affinity points at N 13, C5b's max-jobs = N runs, hook-off runs), `check_plan` (hook-off off `off` refused before bga
-starts, P6-1), `harness_checks` (lateness, start_lag labelled `post-exec; spawn queue unmeasured`, spacing, done-to-EOF,
-no_sample, drift, queued share, free runs, exit, window), `c5a`, `c5b`, `token_flow` (a cpu_psi withdrawal inside a
-queued burst refuses only the moves), `Lab.write` (`bga-lab/1`, refuses a time-claim key), `--plan`, `--print`.
-`tests/dtlto_arms.py --model SOCK [--wrapper-cap N] [--arms] [--burners]`; guide "Scenario lab (modelled)".
-Review fixes: **reap scope** is every child the lab started but the meter, and their orphans (the lab is a subreaper):
-a child is the lab's when its environ carries the driver's `BGA_LAB_DRIVER` tag, kept by start time once seen, so a
-foreign child (an xdist worker's Chromium) is never counted, sampled or killed; SIGKILL, then WNOHANG polling for 5 s, a pid still there is `unreaped` (C6 names it)
-and the next `mark` refuses. SIGTERM, SIGHUP and SIGINT unwind through `capture` and `execute`: the capture is killed,
-the run reaped, the meters stopped, exit 128+n. A **hook-off run** is read for acct cost records only: its exit 1 with
-no report (no hook, no START/END: tracer 259207504) is the expected end, `harness.exit` reads `expected`, no C check is
-judged on it, `free_runs` is `n/a`. A stalled run reads `stalled: outlived by [pids]`. Per-pid `first`/`last` stamps
-left lab.json; `order` joined the time keys.
+**Built.** `tools/vcpu/runcg.py`: mount and own-cgroup discovery, identity through /proc/self (refused when it is not
+getpid's), the refusal probe (mkdir, cgroup.kill and cgroup.events present else `kernel <uname -r>`, a throwaway shim's
+join, populated 0, rmdir; any errno names its step), the Python `-c` shim acking `joined` on any fd, cgroup.kill with a
+POLLPRI `populated 0` wait and an EBUSY loop, the sweep (same pid namespace, same uid or root, parent-dir flock with
+LOCK_NB polling, ENOENT/ENODEV `already swept`, 1 s then `stuck`, every leftover named), `--sweep [CGROUP]`. `lab.py`:
+TAG, subreaper, strays and reap retired; `critical()` is a process-wide depth counter, the handler defers inside it and the
+outermost exit re-raises on the main thread (a thread's next section waits for that); the unwind set is HUP INT QUIT TERM
+USR1 USR2 IO PWR STKFLT XCPU RTMIN..RTMAX, only where the disposition is still the default; OUT/<topo>/.lab.lock opened
+O_RDONLY|O_CREAT (`Busy`), stale meters/* with MODELLED and lab.json.*.tmp removed under it; meter Popen and
+registration in one section, manifest accepted only from the Popen pid with a new nonce, exit proven by its pidfd; each
+capture born in run-<k> through the shim, C6 `outlived` = cgroup.procs at exit, then Popen pid killed, cgroup.kill,
+populated 0, rmdir, `unreaped` refusing the next mark; the Sampler reads run-<k>/cgroup.procs and records `nspid`
+(host first), `start` (wall s via CLOCK_REALTIME - CLOCK_BOOTTIME) and `boot_shift`; `write_json` moved here (one
+section, fsync); `drive` is main's run. `accountant.py`: `--control-dir`, `peer_nspid` per charge row, signals unblocked
+at entry; `free_runs` matches the vector's last pid. `tools/ci_lab_cgroup.sh`, ci.yml (five steps wrapped, `Lab root
+cells`), Makefile `-m "not lab_root"` (the census still runs under it), the `lab_cgroup` fixture with the `sudo -n`
+fallback and two declared reasons, the `lab_root` marker.
 
-**Close measured.** `python3 -m pytest -n 2 -q tests/unit/test_a_lab_run_is_refused_when_its_harness_lagged.py`:
-`45 passed in 15.93s`, after `git rebase --onto 259207504 e7cefdea7` (one conflict, `quality_reference.json`, re-adopted).
-`ruff` clean; `dev_baseline.py` red only until commit (two S603 `Popen`, UX-2275). Real in the guard: the accountant,
-`payload.c`, the host gcc (`cc1` 2 s then `as`: virtual_s 2.00, lag < 500 ms), `bga.cli` and the tracer (compile and
-bwrap stubbed as UX-2273's guard stubs them), two planted C tools (children = affinity count / online count): 4, 2, 3
-and 4, 4, 4. The orphan ignores SIGTERM and SIGHUP, calls setsid and sleeps 600 s. One manual `dtlto_arms.py --model`
-over host clang and ld.lld: exit 0, one `lld` charge.
+**Close measured.** Root, kernel 6.18.44, cgroup2 at /sys/fs/cgroup/unified, `-n 2`: walk, lab and cost guards
+`189 passed` (`-m "not lab_root"`) and `22 passed` (`-m lab_root`). As uid 65534: no delegation, `124 passed, 65
+skipped` (65 `no delegated cgroup2 with cgroup.kill here`; unfiltered 87, plus 22 `not root: acct cells`, both
+declared); in a chowned cgroup, `189 passed`, the 15 SIGKILL walk cells 6 x 15 passed. After every run: 0 bga-lab-*
+cgroups, 0 /tmp/bga-lab-* dirs, no planted sleeper alive. The walk: 15 steps x (a seeded unwind signal, x3 at the five
+finally steps; SIGKILL then a second start), 300 orphans plus one under `unshare -p -f` named 302 in C6.
 
-**Mutation table** (copy of lab.py, mutate, run the guard at `-n 2`, restore; 45 cases; final run `45 passed`):
+**Pass 10 (fixups).** `start()` sweeps before `clean_out`, so a dead lab's meter is killed before its dir goes;
+`lab.rmtree` retries ENOTEMPTY 50 x 0.02 s and reports `left: <errno>` rather than raising; `Lab.run_dir` removes a
+stale runs/<id> once, after the sweep, under the OUT lock; `Lab.document()` and one `write_json` (subclasses extend the
+doc). The `Lab root cells` step passes `BGA_EXPECT_DEV="$BGA_EXPECT_DEV"` through `sudo -n env`, and a `-m lab_root`
+session fails on any skip past `LAB_ROOT_SKIPS` (the 2 v1-freezer cells). Read-only cgroup2 in a private mount
+namespace: before `2 passed, 9 skipped` rc 0; after rc 1 (census) and `9 errors` rc 1 (BGA_EXPECT_DEV). The live-Meter
+micro rig read 150 of 150 removed here before and after; the refilled-dir cell is the one that discriminates.
 
-| Mutation | Reddened | Count |
-|---|---|---|
-| SIGTERM instead of SIGKILL in the reap | grandchild, unreaped, pair, real-run orphan, real-run cases | 11 failed, 1 error, 34 passed |
-| the reap never kills | the same | 13 failed, 1 error, 32 passed |
-| no signal handlers on the lab | SIGTERM mid-run leaves capture, bst, sleeper, meter | 1 failed, 44 passed |
-| hook-off exit must be 0 | hook-off exit 1 is expected | 1 failed, 44 passed |
-| hook-off judged like any run | hook-off judges no check | 1 failed, 44 passed |
-| stalled label dropped | stalled run names its outliving pids | 1 failed, 44 passed |
-| `MODELLED` marker not written | meter dir says modelled | 1 failed, 44 passed |
-| sampler first/last stamps kept | not in lab.json | 1 failed, 44 passed |
-| `order` not a time key | TIME_KEYS | 1 failed, 44 passed |
-| t_cap follows the affinity | manifests' N and t_cap equal across the three runs | 1 failed, 44 passed |
-| start_lag from the gcc driver's START | the 2 s case (alone: 1 failed); the synthetic lag cases too | 13 failed, 32 passed |
-| hook-off run allowed on auto | refused before bga starts, x3 arms | 3 failed, 42 passed |
-| C5b silent | table case, real online-tool case | 2 failed, 43 passed |
-| reap the meter too | next mark meets a dead meter | 14 failed, 1 error, 31 passed |
-| `mark` ignores live children | grandchild and unreaped cases | 2 failed, 43 passed |
-| the driver owns every child (no tag test) | a foreign child is not counted, sampled or killed | 1 failed, 4 passed |
-| costs printed on a failed harness | refused run prints no costs | 1 failed, 44 passed |
-| `wall_s` written to lab.json | no wall, delta or order; C5 real case | 2 failed, 43 passed |
-| affinity not narrowed | planted tool reads 4, 4, 4; Cpus_allowed_list | 2 failed, 43 passed |
-| `--model-no-hook` never passed | hook-off keeps `hook.so` | 1 failed, 44 passed |
-| C5a flags any change, no c-form | 4, 2, 3 flagged; 8, 4, 8 not | 2 failed, 43 passed |
-| `safe` builders = N | `safe` at 13 | 1 failed, 44 passed |
-| drift / free runs / as folded / queued share / burst never refuse | each its own case | 1, 2, 1, 1, 1 failed |
+**Pass 6 (fixups).** The OUT lock is held from the first `start` to `close`, past `write`: a rerun on the OUT is `Busy`
+and never deletes a finished lab's run dir before its lab.json (race.py). Under `-m lab_root` with BGA_EXPECT_DEV a
+call-phase skip counts against `LAB_ROOT_SKIPS` (`conftest.tally`): ENOSYS acct and a failing `mount` on PATH, rc 0 at
+the base, rc 1 after. Walk, lab and cost guards: `196 passed` at `-n 2` (root; uid 65534 in a chowned cgroup), `24
+passed` under `-m lab_root -p no:xdist` with BGA_EXPECT_DEV.
 
-**Deviations and readings owed.** make -j8 reading 8, 4, 8 is not flagged (a table, not a run: pool starvation at 2 CPUs
-cannot be produced here); the Decision's "halve t_cap: the make -j8 case is flagged" does not hold, t_cap reds through
-manifest equality. `off` has no jobserver, so its preload holds no gate: the Guard's "gate and not the hook" is UX-2273's
-`fixed` case. No bst, bwrap, compiled hook, `acct(2)` or writable cpuset ran; the free-run count reads stub trace lines;
-the DTLTO distributor was not charged (not a DTLTO-capable lld); `dtlto_argv` is guarded for the cap only. `BOUNDS` are
-provisional (three reference repeats unrun). C1-C4 and the cost table are UX-2276's and UX-2277's; `c5a` and `c5b` live
-here until checks.py exists. Surfaces beyond the declared four: `tools/vcpu/readers.py`, `tests/quality_baseline.json`,
-`tests/quality_reference.json`. Size 1088 + 812 + 66 + 26 against ~800. An orphan that holds bst's stdout holds the
-tracer's pipe until C4's deadline (121 s measured with the earlier guard orphan).
+**Mutation table** (copy, mutate, run the named cells at `-n 2`, restore from the copy):
+
+| Row | Mutation | Reddened | Count |
+|---|---|---|---|
+| A4, v4.4 F1 | the shim joins nothing (capture born in the parent) | 300-orphan cell | 1 failed |
+| A2, v4.4 F3 | the sweep skips cgroups | every SIGKILL walk cell | 9 failed, 6 passed |
+| v4.4 F3 | unwind set back to TERM, HUP, INT | QUIT and RT walk cells | 5 failed, 10 passed |
+| A7 | pthread_sigmask block in `critical()` | capture's SigBlk != 0 | 4 failed |
+| A9, v4.6 4 | teardown not a section / a bool flag for the depth | meter_stop x3 / nested section | 1 failed each |
+| v4.4 F2 | manifest read on existence | stale manifest at meter_popen | 1 failed |
+| v4.4 F5 | O_RDWR on .lab.lock | both 65534 cells (root 0444 lock) | 2 failed |
+| v4.4 F7, L3 (v4.5) | write_json writes in place / no lab.json.*.tmp sweep | RLIMIT_FSIZE cell | 1 failed each |
+| L2 (v4.5), v4.6 3 | sweep ignores pidns / no flock, no ENOENT tolerance | other namespace / two sweepers x 50 | 1 failed each |
+| delegation, v4.6 1 | probe refuses only on EACCES / only mkdirs | EROFS remount / 65534 outside its subtree | 1 failed each |
+| v4.6 1, P9-1 | the reason skips under BGA_EXPECT_DEV | the 65534 pytest cell | 1 failed |
+| v4.6 5, 6 | judged by exit code, not the ack / identity from /proc/<getpid()> | removed cgroup / `unshare -p -f` | 1 failed each |
+| v4.6 7, 8 | a uid-0 leftover dropped from the report / no presence check | 65534 sweep / hidden cgroup.kill | 1 failed each |
+| L1 (v4.6), A5 | the sweep waits 5 s per dir / a timeout read as empty | frozen stale member / past REAP_S 1 s | 1 failed each |
+| P9-2 | v4.6's dash shim (`>&"$1"`) | fd 13 and 25 (BGA_EXPECT_DEV: the fixture's probe fails) | 2 errors |
+| P9-4, P9-5 | the thread raises SystemExit itself / ALRM back in the set | TERM in the Sampler's section / ALRM | 1 failed each |
+| P10-2 | `clean_out` before the sweep / one plain `shutil.rmtree` | order cell / refilled meter dir | 1 failed each |
+| P10-4 | the `BGA_EXPECT_DEV` line dropped / the `lab_root` census off | ci.yml cell / read-only cgroup2 | 1 failed each |
+| P10-5, P10-6 | CheckedLab replaces lab.json again / no stale run dir removed | write-once / rerun cell | 1 failed each |
+| A3/A8 | free_runs on the host pid alone | payload in a nested pid ns | 1 failed |
+| P6-3 | `teardown` closes the OUT lock again (the base) | second lab on the OUT before `write` | 1 failed |
+| P6-2 | the root census reads setup skips (the base) / `tally` drops the call phase | ENOSYS, mount / + the tally cell | 2 / 3 failed |
+| L3 (v4.6) | the meter ignores --control-dir | socket outside the control dir | 4 failed |
+
+Green under their mutation, each for a measured reason: the Popen pid written after Popen (A4: interpreter start
+outlasts the write); registration after the manifest wait (F4: cgroup.kill of meter/ removes it); teardown not killing
+the Popen pid first (v4.6 2: the ack is read inside the section); a timeout read as empty (A5: rmdir's EBUSY loop).
+
+**Not run here.** acct (track B's); a kernel before 5.14; a real D state (the v1 freezer stands in); the DTLTO route
+under SIGKILL (no clang); a GitHub runner (the wrapper and the `sudo -n` fallback unexercised; S1 unprinted).

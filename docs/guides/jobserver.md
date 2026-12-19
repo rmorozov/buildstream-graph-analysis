@@ -322,8 +322,11 @@ builds: it is the token flow of an uncontended N-core build, said beside each ob
   spacing, done-to-EOF, `no_sample`, sensor drift, queued share, free runs, exit, records window). A refused run
   prints no costs. `start_lag` is the charge's arrival less the payload's own start, `post-exec; spawn queue
   unmeasured`.
-- Reaping: the lab is a subreaper; every child but the meter is killed and waited after each run, and the next
-  `mark` is refused while one lives. A leftover is named under `C6` and fails that run.
+- Reaping: each run is born in its own cgroup v2 (`tools/vcpu/runcg.py`); at the capture's exit its members are
+  named under `C6` (a leftover fails that run), then `cgroup.kill`, `populated 0` and `rmdir`. A member still there
+  after 5 s is `unreaped` and the next `mark` is refused. The lab refuses before any run without a cgroup it may
+  make and join (EACCES without delegation; CI runs under `tools/ci_lab_cgroup.sh`); a SIGKILLed lab's cgroups,
+  meter and control dir are removed at the next start or by the lab's `--sweep [CGROUP]`.
 - `--c5` re-runs each arm at N 13 with the lab's affinity on all, 1/2 and 3/4 of the real CPUs, N and the meter's
   `t_cap` held: a tool whose reading follows one of c, c+1, c+2, 2c at all three is flagged (`C5a`). A tool sized by
   the online count, which affinity cannot move, is only listed as `suspect, online-sized` (`C5b`); `cannot_see`

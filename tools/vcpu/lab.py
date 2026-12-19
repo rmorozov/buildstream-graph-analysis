@@ -4,8 +4,8 @@
         [--c5] [--hook-off N ...] [--capture-cmd CMD] [--plan] [--print]
 
 Per (N, seed) one meter (tools/vcpu/accountant.py); per run the hardlink clone, the XDG config with max-jobs and
-builders resolved at N, `mark`, `bga capture run --model-manifest M` under a subreaper, `drop`, kill and reap every
-child but the meter. A /proc sampler (50 ms) records every pid under the driver. After a run the harness refuses
+builders resolved at N, `mark`, `bga capture run --model-manifest M` born in the run's own cgroup v2 (runcg.py),
+`drop`, its members listed (C6), cgroup.kill. A sampler (50 ms) reads that cgroup. After a run the harness refuses
 on lateness, start_lag (post-exec; spawn queue unmeasured), tick spacing, done-to-EOF, no_sample, sensor drift,
 the queued share, the free-run count, the exit and the records window; a refused run prints no costs.
 C5a re-runs the topology at three affinity points with N and t_cap held; C5b lists online-sized suspects.
@@ -16,12 +16,14 @@ C1-C4 are tools/vcpu/checks.py's (UX-2276), the cost table UX-2277's: each reads
 
 import argparse
 import contextlib
-import ctypes
+import fcntl
 import json
 import math
 import os
 import pathlib
 import re
+import select
+import shutil
 import signal
 import socket
 import subprocess
@@ -32,7 +34,7 @@ import time
 from typing import Optional
 
 from bga.correlate import safe_builder_cap
-from tools.vcpu import wrap
+from tools.vcpu import runcg, wrap
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SCHEMA = "bga-lab/1"
@@ -45,8 +47,8 @@ ARM_FLAGS = {
 }
 C5_N, C5B_NS, DTLTO_BURN_S = 13, (13, 64), 6.0
 SAMPLE_S = 0.05
-REAP_S = 5.0
-TAG = "BGA_LAB_DRIVER"  # in every process the lab starts; an orphan re-parented here still carries it
+REAP_S, MANIFEST_S = 5.0, 20.0
+CLK_TCK = os.sysconf("SC_CLK_TCK")
 C_HARNESS_S, MAX_REAL_SHARE = 0.04, 0.5  # per-step real CPU of the harness: provisional until the reference run
 BOUNDS = {  # provisional until three reference repeats set 2 x the largest p99 (`reference_bounds`)
     "lateness_p99_ms": 10.0,
@@ -68,8 +70,7 @@ CONTENTION = {  # (e)'s table: which observables a real host's contention could 
 TIME_KEYS = re.compile(r"(^|_)(wall|delta|order|ordering|speedup)(_|$)")
 
 
-class Refused(Exception):
-    """The lab will not run, or will not mark, and says why."""
+Refused = runcg.Refused
 
 
 def real_cpus() -> int:
@@ -295,12 +296,12 @@ def _drift(ticks, ledger, n, b) -> dict:
 
 def free_runs(trace, charges, as_folded=False) -> list:
     """Pids of compile tools that started but were never charged: a step that ran free."""
-    charged = {c.get("peer_pid") for c in charges}
+    charged = {(c.get("peer_nspid") or [c.get("peer_pid")])[-1] for c in charges}  # the hook logs the innermost pid
     tools = set(TOOL_STARTS) - ({"as"} if as_folded else set())
     return sorted({r["pid"] for r in trace if r["event"] == "START" and r["tool"] in tools} - charged)
 
 
-# --- the /proc sampler ---------------------------------------------------------------------------------------
+# --- the cgroup sampler --------------------------------------------------------------------------------------
 
 
 def _stat(pid: int):
@@ -312,14 +313,16 @@ def _stat(pid: int):
 
 
 def _status(pid: int):
-    threads = cpus = None
+    threads = cpus = nspid = None
     with open(f"/proc/{pid}/status", encoding="utf-8", errors="replace") as handle:
         for line in handle:
             if line.startswith("Threads:"):
                 threads = int(line.split()[1])
             elif line.startswith("Cpus_allowed_list:"):
                 cpus = line.split(None, 1)[1].strip()
-    return threads, cpus
+            elif line.startswith("NSpid:"):
+                nspid = [int(p) for p in line.split()[1:]]
+    return threads, cpus, nspid
 
 
 def _element(pid: int) -> str:
@@ -330,40 +333,43 @@ def _element(pid: int) -> str:
     return ""
 
 
-class Sampler(threading.Thread):
-    """Every `period` s, every pid under `root` but the exempt ones: comm, exe, ppid, Threads, Cpus_allowed_list, ticks."""
+def wall_of_boot() -> float:
+    """CLOCK_REALTIME - CLOCK_BOOTTIME now: a /proc start time (boot ticks) plus this is wall seconds."""
+    return time.clock_gettime(time.CLOCK_REALTIME) - time.clock_gettime(time.CLOCK_BOOTTIME)
 
-    def __init__(self, root: int, exempt=(), period: float = SAMPLE_S, owns=None):
+
+class Sampler(threading.Thread):
+    """Every `period` s, every member of the run's cgroup: comm, exe, ppid, NSpid (host first), start (wall s),
+    Threads, Cpus_allowed_list, ticks; and CLOCK_BOOTTIME - CLOCK_MONOTONIC per tick (a suspend moves it)."""
+
+    def __init__(self, cgroup, period: float = SAMPLE_S):
         super().__init__(daemon=True)
-        self.root, self.exempt, self.period, self.owns = root, set(exempt), period, owns or (lambda pid: True)
+        self.cgroup, self.period = str(cgroup), period
         self.halt = threading.Event()
         self.pids: dict = {}
         self.peaks: dict = {}
         self.samples = 0
         self.cpu_s = 0.0
+        self.boot_shift: list = []
 
-    def descendants(self) -> dict:
-        kids, info = {}, {}
-        for name in os.listdir("/proc"):
-            if name.isdigit():
-                with contextlib.suppress(OSError, ValueError, IndexError):
-                    comm, ppid, utime, stime, _ = _stat(int(name))
-                    kids.setdefault(ppid, []).append(int(name))
-                    info[int(name)] = (comm, ppid, utime, stime)
-        out, stack = {}, [p for p in kids.get(self.root, []) if self.owns(p)]
-        while stack:
-            pid = stack.pop()
-            if pid in out or pid in self.exempt:
-                continue
-            out[pid] = info[pid]
-            stack += kids.get(pid, [])
-        return out
+    def live(self) -> dict:
+        info = {}
+        for pid in runcg.members(self.cgroup):
+            with contextlib.suppress(OSError, ValueError, IndexError):
+                info[pid] = _stat(pid)
+        return info
 
     def sample(self) -> None:
-        live = self.descendants()
+        with critical():  # only reads; a signal meanwhile is re-raised on the main thread
+            self._sample()
+
+    def _sample(self) -> None:
+        live = self.live()
         self.samples += 1
-        now = time.monotonic()
-        for pid, (comm, ppid, utime, stime) in live.items():
+        now, offset = time.monotonic(), wall_of_boot()
+        shift = time.clock_gettime(time.CLOCK_BOOTTIME) - now
+        self.boot_shift = [self.boot_shift[0] if self.boot_shift else shift, shift]
+        for pid, (comm, ppid, utime, stime, start) in live.items():
             row = self.pids.get(pid)
             if row is None:
                 exe = ""
@@ -372,11 +378,13 @@ class Sampler(threading.Thread):
                 parent = self.pids.get(ppid, {})
                 element = _element(pid) or parent.get("element", "")
                 row = self.pids[pid] = {"comm": comm, "exe": exe, "ppid": ppid, "element": element, "first": now}
+                row["start"] = round(start / CLK_TCK + offset, 3)
             with contextlib.suppress(OSError, ValueError):
-                row["threads"], row["cpus"] = _status(pid)
+                row["threads"], row["cpus"], nspid = _status(pid)
+                row.setdefault("nspid", nspid)
             row.update(comm=comm, utime=utime, stime=stime, last=now)
         children = {}
-        for pid, (_, ppid, _, _) in live.items():
+        for pid, (_, ppid, *_rest) in live.items():
             children.setdefault(ppid, []).append(pid)
         for pid in live:
             row = self.pids[pid]
@@ -395,7 +403,8 @@ class Sampler(threading.Thread):
 
     def stop(self) -> None:
         self.halt.set()
-        self.join(5)
+        if self.is_alive():
+            self.join(5)
 
     def table(self) -> dict:
         return {
@@ -470,30 +479,129 @@ def explained_by(topo: dict, n: int, all_jobs: bool) -> set:
     return out
 
 
-# --- the driver: a subreaper, the meter, mark and reap --------------------------------------------------------
+# --- signals: the unwind set, deferred inside a critical section ------------------------------------------------
+
+UNWIND = tuple(
+    getattr(signal, name)
+    for name in (
+        "SIGHUP",
+        "SIGINT",
+        "SIGQUIT",
+        "SIGTERM",
+        "SIGUSR1",
+        "SIGUSR2",
+        "SIGIO",
+        "SIGPWR",
+        "SIGSTKFLT",
+        "SIGXCPU",
+    )
+    if hasattr(signal, name)
+) + tuple(range(signal.SIGRTMIN, signal.SIGRTMAX + 1))
+_depth, _pending, _guard = [0], [], threading.Lock()
 
 
-def set_subreaper(on: bool) -> None:
-    libc = ctypes.CDLL(None, use_errno=True)
-    if libc.prctl(36, 1 if on else 0, 0, 0, 0):  # PR_SET_CHILD_SUBREAPER
-        raise OSError(ctypes.get_errno(), "prctl(PR_SET_CHILD_SUBREAPER)")
+@contextlib.contextmanager
+def critical():
+    """A section no unwind signal cuts: one landing inside is re-raised on the main thread when depth returns to 0."""
+    main = threading.current_thread() is threading.main_thread()
+    end = time.monotonic() + 1.0
+    while not main and _pending and time.monotonic() < end:
+        time.sleep(0.001)  # a thread's next section waits for the main thread to take the pending signal
+    with _guard:
+        _depth[0] += 1
+    try:
+        yield
+    finally:
+        with _guard:
+            _depth[0] -= 1
+            number = _pending[0] if _depth[0] == 0 and _pending else None
+            if number is not None and main:
+                _pending.clear()
+        if number is not None:
+            if main:
+                signal.raise_signal(number)
+            else:
+                signal.pthread_kill(threading.main_thread().ident or 0, number)
 
 
-def child_pids(parent: int) -> list:
-    found = []
-    for name in os.listdir("/proc"):
-        if name.isdigit():
-            with contextlib.suppress(OSError, ValueError, IndexError):
-                if _stat(int(name))[1] == parent:
-                    found.append(int(name))
-    return sorted(found)
+def _unwind(number, _frame):
+    if _depth[0] > 0:
+        _pending.append(number)
+        return
+    _pending.clear()
+    raise SystemExit(128 + number)
+
+
+def install_handlers() -> dict:
+    """Each unwind signal whose disposition is still the default raises SystemExit(128 + n); SIG_IGN and others stay."""
+    saved = {}
+    if threading.current_thread() is not threading.main_thread():
+        return saved
+    for number in UNWIND:
+        old = signal.getsignal(number)
+        if old is signal.SIG_DFL or (number == signal.SIGINT and old is signal.default_int_handler):
+            saved[number] = signal.signal(number, _unwind)
+    return saved
+
+
+def restore_handlers(saved: dict) -> None:
+    for number, old in saved.items():
+        signal.signal(number, old)
+
+
+# --- the driver: the meter, mark, the run's cgroup ---------------------------------------------------------------
+
+
+class Busy(Refused):
+    """Another lab holds this OUT."""
+
+
+def out_lock(path) -> int:
+    """The flock on OUT/<topo>/.lab.lock for the lab's life, opened O_RDONLY|O_CREAT (no write access needed)."""
+    fd = os.open(path, os.O_RDONLY | os.O_CREAT | os.O_CLOEXEC, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        raise Busy(f"{path} is held: another lab runs on this OUT") from None
+    return fd
+
+
+def rmtree(path, tries: int = 50) -> str:
+    """`removed`, or `left: <errno>` when a writer keeps refilling it past `tries` passes 0.02 s apart."""
+    why = None
+    for _ in range(tries):
+        try:
+            shutil.rmtree(path)
+            return "removed"
+        except FileNotFoundError:
+            if not os.path.lexists(path):
+                return "removed"
+        except OSError as err:  # ENOTEMPTY: a racing writer made an entry after the walk listed the dir
+            why = err
+        time.sleep(0.02)
+    return f"left: {why.strerror if why else 'still there'}"
+
+
+def clean_out(root: pathlib.Path) -> list:
+    """Under the OUT lock, after the sweep: a dead lab's meters/* (each carries MODELLED) and lab.json temps."""
+    out = []
+    for tmp in root.glob("lab.json.*.tmp"):
+        tmp.unlink(missing_ok=True)
+        out.append((tmp.name, "removed"))
+    meters = root / "meters"
+    for path in sorted(meters.iterdir()) if meters.is_dir() else []:
+        if not (path / "MODELLED").is_file():
+            raise Refused(f"{path}: no MODELLED stamp, not a meter's; refused, left")
+        out.append((f"meters/{path.name}", rmtree(path)))
+    return out
 
 
 class Meter:
-    """One accountant process and its manifest."""
+    """One accountant process, born in `cgroup` when given; its manifest is read only from the Popen pid, nonce new."""
 
     def __init__(self, directory, topology_json, n, **opts):
-        """`opts`: seed, jitter, tenant, t_cap, real_cpus: the accountant's own flags."""
+        """`opts`: seed, jitter, tenant, t_cap, real_cpus (the accountant's flags); cgroup, control_dir, nonces, launch."""
         seed, jitter, tenant = opts.get("seed", 0), opts.get("jitter", 0.0), opts.get("tenant", ())
         t_cap, real_cpus = opts.get("t_cap"), opts.get("real_cpus")
         self.dir = str(directory)
@@ -504,23 +612,56 @@ class Meter:
             cmd += ["--t-cap", str(t_cap)]
         if real_cpus is not None:
             cmd += ["--real-cpus", str(real_cpus)]
+        if opts.get("control_dir"):
+            cmd += ["--control-dir", str(opts["control_dir"])]
+        self.cmd, self.cgroup, self.nonces = cmd, opts.get("cgroup"), opts.get("nonces", set())
+        self.proc: Optional[subprocess.Popen] = None
+        self.pid, self.pidfd, self.manifest = None, -1, {}
         os.makedirs(self.dir, exist_ok=True)
         pathlib.Path(self.dir, "MODELLED").write_text(
             "modelled: every file here is the meter's, not a host's (UX-2270)\n"
         )
-        self.proc = subprocess.Popen(cmd, cwd=REPO, env={**os.environ, "PYTHONPATH": str(REPO)})
         self.manifest_path = os.path.join(self.dir, "manifest.json")
-        deadline = time.monotonic() + 20
-        while not os.path.exists(self.manifest_path):
-            if self.proc.poll() is not None or time.monotonic() > deadline:
+        self.records = os.path.join(self.dir, "records.jsonl")
+        if opts.get("launch", True):
+            try:
+                with critical():
+                    self.launch()
+                self.wait_manifest()
+            except BaseException:
+                self.stop()
+                raise
+
+    def launch(self) -> None:
+        """Popen, the pid and its pidfd; the caller holds a section and registers the meter inside it."""
+        env = {**os.environ, "PYTHONPATH": str(REPO)}
+        if self.cgroup:
+            self.proc = runcg.spawn(self.cgroup, self.cmd, cwd=REPO, env=env)
+        else:
+            self.proc = subprocess.Popen(self.cmd, cwd=REPO, env=env)
+        self.pid = self.proc.pid
+        self.pidfd = os.pidfd_open(self.pid)
+
+    def _read_manifest(self) -> Optional[dict]:
+        try:
+            with open(self.manifest_path, encoding="utf-8") as handle:
+                found = json.load(handle)
+        except (OSError, ValueError):
+            return None
+        return found if found.get("pid") == self.pid and found.get("nonce") not in self.nonces else None
+
+    def wait_manifest(self, timeout: float = MANIFEST_S) -> None:
+        deadline = time.monotonic() + timeout
+        while (found := self._read_manifest()) is None:
+            if self.proc is None or self.proc.poll() is not None or time.monotonic() > deadline:
                 raise Refused("the meter did not write its manifest")
             time.sleep(0.02)
-        with open(self.manifest_path, encoding="utf-8") as handle:
-            self.manifest = json.load(handle)
-        self.pid = self.proc.pid
-        self.records = os.path.join(self.dir, "records.jsonl")
+        self.nonces.add(found["nonce"])
+        self.manifest = found
 
     def control(self, line: str, timeout: float = 5.0) -> str:
+        if not self.manifest:
+            raise Refused("the meter has no manifest")
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
             sock.settimeout(timeout)
             sock.connect(self.manifest["control"])
@@ -534,42 +675,30 @@ class Meter:
         return data.decode().strip()
 
     def stop(self) -> None:
-        with contextlib.suppress(OSError, Refused):
-            self.control("stop")
-        try:
-            self.proc.wait(5)
-        except subprocess.TimeoutExpired:
-            self.proc.kill()
+        """`stop`, then SIGKILL after 5 s; gone when its pidfd reads ready and the pid is reaped."""
+        if self.proc is None:
+            return
+        with critical():
+            if self.proc.poll() is None and not self.manifest:
+                self.proc.terminate()  # no control socket read yet: TERM stops it with its closing row
+            elif self.proc.poll() is None:
+                with contextlib.suppress(OSError, Refused):
+                    self.control("stop")
+                if not select.select([self.pidfd], [], [], 5.0)[0]:
+                    self.proc.kill()
             self.proc.wait()
+            if self.pidfd >= 0:
+                os.close(self.pidfd)
+                self.pidfd = -1
 
 
 class Driver:
-    """The subreaper: runs one meter's captures one at a time and leaves nothing of one for the next mark.
-
-    Its own are the children carrying its tag (`env`), kept by start time once seen: a foreign child is never
-    counted, sampled or killed.
-    """
+    """Marks one meter's runs; a run whose cgroup kept a member past REAP_S (`unreaped`) refuses the next mark."""
 
     def __init__(self, quiet_wait: float = 30.0, quiet_t: float = 0.5):
         self.quiet_wait, self.quiet_t = quiet_wait, quiet_t
-        set_subreaper(True)
         self.meter: Optional[Meter] = None
         self.unreaped: list = []
-        self.tag, self.ours = f"{os.getpid()}.{os.urandom(6).hex()}", {}
-
-    def env(self, base=None) -> dict:
-        return {**(os.environ if base is None else base), TAG: self.tag}
-
-    def owns(self, pid: int) -> bool:
-        with contextlib.suppress(OSError, ValueError, IndexError):
-            start = _stat(pid)[4]
-            if self.ours.get(pid) != start:
-                with open(f"/proc/{pid}/environ", "rb") as handle:
-                    if f"{TAG}={self.tag}".encode() not in handle.read().split(b"\0"):
-                        return False
-            self.ours[pid] = start
-            return True
-        return False
 
     def adopt(self, meter: Meter) -> None:
         self.meter = meter
@@ -579,35 +708,6 @@ class Driver:
         if self.meter is None:
             raise Refused("no meter adopted")
         return self.meter
-
-    def strays(self) -> list:
-        return [p for p in child_pids(os.getpid()) if (self.meter is None or p != self.meter.pid) and self.owns(p)]
-
-    def reap(self, deadline: float = REAP_S) -> list:
-        """SIGKILL every child of the lab but the meter, then poll for its exit up to `deadline` s: [(pid, comm)].
-
-        Scope: every child the lab started, and orphans of them re-parented here. A pid still there at the
-        deadline is `unreaped` and the next `mark` refuses.
-        """
-        gone, seen, end = [], set(), time.monotonic() + deadline
-        self.unreaped = []
-        while True:
-            pids = self.strays()
-            if not pids:
-                return gone
-            for pid in pids:
-                if pid not in seen:
-                    seen.add(pid)
-                    with contextlib.suppress(OSError):
-                        gone.append((pid, _stat(pid)[0]))
-                with contextlib.suppress(OSError):
-                    os.kill(pid, signal.SIGKILL)
-                with contextlib.suppress(OSError):
-                    os.waitpid(pid, os.WNOHANG)
-            if time.monotonic() > end:
-                self.unreaped = self.strays()
-                return gone
-            time.sleep(0.01)
 
     def host_quiet(self) -> bool:
         """T's last second (ten tick rows) averaged below `quiet_t`, within `quiet_wait`."""
@@ -621,9 +721,8 @@ class Driver:
             time.sleep(0.1)
 
     def mark(self, label: str) -> None:
-        stray = self.strays()
-        if stray:
-            raise Refused(f"mark {label}: run left live children {stray}")
+        if self.unreaped:
+            raise Refused(f"mark {label}: the last run's cgroup kept live members {self.unreaped}")
         if self.quiet_wait and not self.host_quiet():
             raise Refused(
                 f"mark {label}: host not quiet (T's 1 s mean stayed >= {self.quiet_t} for {self.quiet_wait} s)"
@@ -644,7 +743,6 @@ class Driver:
     def close(self) -> None:
         if self.meter:
             self.meter.stop()
-        set_subreaper(False)
 
 
 @contextlib.contextmanager
@@ -740,9 +838,84 @@ class Lab:
         self.driver = Driver(quiet_wait)
         self.c0 = real_cpus()
         self.runs: list = []
+        self.cg: Optional[str] = None
+        self.ctl: Optional[str] = None
+        self.lock_fd, self.k, self.nonces, self.swept, self.kept, self.made = -1, 0, set(), [], [], set()
+        self.meters: dict = {}
+
+    def _step(self, name: str) -> None:
+        """The walk's seam: a fault lands at each named boundary."""
+
+    def start(self) -> None:
+        """Once: identity, the OUT lock (`Busy`), the sweep, the cgroup probe, the lab's cgroup and control dir."""
+        if self.cg:
+            return
+        with critical():
+            ident = runcg.identity()
+            self._step("lock")
+            self.root.mkdir(parents=True, exist_ok=True)
+            if self.lock_fd < 0:  # held from the first start to `close`, past `write`
+                self.lock_fd = out_lock(self.root / ".lab.lock")
+            parent = runcg.own()
+            self._step("sweep")
+            self.swept = runcg.sweep(parent, ident) + runcg.sweep_controls(ident)  # a dead lab's meter killed first
+            self.swept += clean_out(self.root)
+            runcg.probe(parent, ident)
+            self.cg = os.path.join(parent, runcg.name(ident))
+            self.ctl = os.path.join(runcg.CONTROL_ROOT, os.path.basename(self.cg))
+            os.mkdir(self.cg)
+            os.mkdir(os.path.join(self.cg, "meter"))
+            os.mkdir(self.ctl, 0o700)
+            self._step("cg_made")
+
+    def teardown(self) -> list:
+        """Every meter stopped, every cgroup of the lab killed and removed, the control dir gone; the OUT lock kept."""
+        left = []
+        with critical():
+            for meter in list(self.meters.values()):
+                self._step("meter_stop")
+                meter.stop()
+                self.settle(meter)
+            self.meters.clear()
+            self.driver.close()
+            if self.cg:
+                left = runcg.remove_tree(self.cg, REAP_S)
+                self.cg = None
+            if self.ctl:
+                shutil.rmtree(self.ctl, ignore_errors=True)
+                self.ctl = None
+        return left
 
     def close(self) -> None:
-        self.driver.close()
+        """`teardown`, then the OUT lock: a second lab on this OUT is `Busy` until lab.json is written."""
+        try:
+            self.teardown()
+        finally:
+            with critical():
+                if self.lock_fd >= 0:
+                    os.close(self.lock_fd)
+                    self.lock_fd = -1
+
+    def new_run(self) -> str:
+        self.start()
+        with critical():
+            cg = os.path.join(str(self.cg), f"run-{self.k}")
+            self.k += 1
+            os.mkdir(cg)
+        return cg
+
+    def end_run(self, cg, proc) -> list:
+        """The Popen pid killed and reaped, then cgroup.kill, `populated 0` and rmdir: the members left (`unreaped`)."""
+        with critical():
+            if proc is not None and proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            self._step("cg_kill")
+            left = runcg.remove(cg, REAP_S, pause=lambda: self._step("populated_wait"))
+            self.driver.unreaped = left
+            if left:
+                self.kept.append(cg)
+        return left
 
     def run_id(self, s: dict) -> str:
         tail = f"-c{s['cpus']}" if s["cpus"] else ""
@@ -796,46 +969,49 @@ class Lab:
         try:
             self.driver.mark(out["id"])
         except Refused as why:
-            gone = len(self.driver.reap())
-            return {**out, "verdict": "refused", "refused": ["mark"], "why": str(why), "reap_count": gone}
+            return {**out, "verdict": "refused", "refused": ["mark"], "why": str(why), "reap_count": 0}
         sampler, seen, code, gone = self.capture(s, meter, project, paths, run_dir)
         out.update(self.judge(s, meter, paths, out["id"], (sampler, seen, code, gone)))
         return out
 
     def capture(self, s, meter, project, paths, run_dir):
-        """The build under the sampler and the lab's affinity, then `drop` and the reap: (sampler, seen, code, gone)."""
-        env = self.driver.env({k: v for k, v in os.environ.items() if k != "BST_TRACE_WRAPPER_CAP"})
+        """The build born in the run's cgroup under the sampler, then `drop`, the members listed and the cgroup killed."""
+        env = {k: v for k, v in os.environ.items() if k != "BST_TRACE_WRAPPER_CAP"}
         env.update(self.env, XDG_CONFIG_HOME=str(run_dir / "xdg"), BST_TRACE_LTO_CAP=str(s["n"]), PYTHONPATH=str(REPO))
-        sampler, short = Sampler(os.getpid(), exempt={meter.pid}, owns=self.driver.owns), None
+        cg = self.new_run()
+        sampler, short, proc = Sampler(cg), None, None
         if s["route"] == "dtlto":
-            short = tempfile.mkdtemp(prefix="bgalab-", dir="/tmp")
+            short = tempfile.mkdtemp(prefix="d-", dir=self.ctl)
             meter.control(f"listen {short} {meter.manifest['nonce']}")
             argv = self.dtlto_argv(s, os.path.join(short, "vcpu.sock"))
         else:
             argv = self.capture_argv(s, meter, project, paths)
         stalled = False
         with affinity(s["cpus"]) as seen:
-            sampler.start()
-            proc = subprocess.Popen(argv, cwd=REPO, env=env, start_new_session=False)
             try:
-                code = proc.wait(deadline_s(self.topo, s["n"], s["arm"], s["all_jobs"]))
-            except subprocess.TimeoutExpired:
-                stalled, code = True, -9
-                proc.kill()
-                proc.wait()
-            except BaseException:  # a signal or ^C to the lab: nothing it started outlives it
-                proc.kill()
-                proc.wait()
-                sampler.stop()
-                self.driver.reap()
+                sampler.start()
+                with critical():
+                    self._step("capture_popen")
+                    proc = runcg.spawn(cg, argv, cwd=REPO, env=env)
+                try:
+                    code = proc.wait(deadline_s(self.topo, s["n"], s["arm"], s["all_jobs"]))
+                except subprocess.TimeoutExpired:
+                    stalled, code = True, -9
+                    proc.kill()
+                    proc.wait()
+                self._step("capture_exit")
+            except BaseException:  # nothing it started outlives it
+                with critical():
+                    sampler.stop()
+                    self.end_run(cg, proc)
                 raise
         sampler.stop()
         self.driver.drop_listeners()
-        gone = self.driver.reap()
+        self._step("procs_listed")
+        gone = [(p, _comm(p)) for p in runcg.members(cg)]
+        self.end_run(cg, proc)
         if short:
-            with contextlib.suppress(OSError):
-                os.unlink(os.path.join(short, "vcpu.sock"))
-                os.rmdir(short)
+            shutil.rmtree(short, ignore_errors=True)
         if stalled:
             code = f"stalled: outlived by {[p for p, _ in gone] + self.driver.unreaped}"
         return sampler, seen, code, gone
@@ -873,14 +1049,7 @@ class Lab:
             "token_flow": token_flow(
                 ledger, [r for r in rec if r.get("row") == "tick"], len(seen["cpus"] or range(self.c0))
             ),
-            "sampler": {
-                "table": sampler.table(),
-                "pids": {
-                    str(k): {a: b for a, b in v.items() if a not in ("first", "last")} for k, v in sampler.pids.items()
-                },
-                "cpu_s": sampler.cpu_s,
-                "samples": sampler.samples,
-            },
+            "sampler": sampled(sampler),
             "reap_count": len(gone),
             "_peaks": sampler.table(),
             "_meter": meter,
@@ -932,51 +1101,63 @@ class Lab:
 
     def execute(self, specs: list) -> list:
         """Each spec in order; one meter per (N, seed, affinity), its t_cap held at the full CPU count."""
-        meters: dict = {}
-        saved = self.install_handlers()
+        saved = install_handlers()
         try:
             for s in specs:
                 key = (s["n"], s["seed"], s["cpus"])
-                if key not in meters:
-                    for old in meters.values():
+                if key not in self.meters:
+                    self.start()
+                    for old in self.meters.values():
                         old.stop()
                         self.settle(old)
-                    meters.clear()
-                    seen = s["cpus"] or self.c0
-                    meters[key] = Meter(
-                        self.root / "meters" / f"n{s['n']}-s{s['seed']}-c{seen}",
-                        self.meter_json,
-                        s["n"],
-                        seed=s["seed"],
-                        jitter=self.jitter,
-                        tenant=self.topo["plan"]["tenant"],
-                        t_cap=self.c0,
-                        real_cpus=seen,
-                    )
-                run_dir = self.root / "runs" / self.run_id(s)
-                run_dir.mkdir(parents=True, exist_ok=True)
-                self.runs.append(self.run_one(s, meter=meters[key], run_dir=run_dir))
+                    self.meters.clear()
+                    self.launch_meter(key, s)
+                run_dir = self.run_dir(s)
+                self.runs.append(self.run_one(s, meter=self.meters[key], run_dir=run_dir))
         finally:
-            self.driver.reap()
-            for meter in meters.values():
-                meter.stop()
-                self.settle(meter)
-            for sig, old in saved.items():
-                signal.signal(sig, old)
+            try:
+                self.teardown()
+            finally:
+                restore_handlers(saved)
         return self.runs
 
-    def install_handlers(self) -> dict:
-        """SIGTERM, SIGHUP and SIGINT unwind through `capture` and `execute`: reap the run, stop the meters, exit."""
-        saved = {}
-        if threading.current_thread() is not threading.main_thread():
-            return saved
+    def run_dir(self, s: dict) -> pathlib.Path:
+        """OUT/<topo>/runs/<id>, empty: one a dead lab or an earlier lab on this OUT left is removed (after `start`)."""
+        path = self.root / "runs" / self.run_id(s)
+        if path.name not in self.made and os.path.lexists(path):
+            with critical():
+                gone = rmtree(path)
+            self.swept.append((f"runs/{path.name}", gone))
+            if gone != "removed":
+                raise Refused(f"{path}: a stale run dir, {gone}")
+        self.made.add(path.name)
+        path.mkdir(parents=True, exist_ok=True)
+        return path
 
-        def unwind(number, _frame):
-            raise SystemExit(128 + number)
-
-        for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
-            saved[sig] = signal.signal(sig, unwind)
-        return saved
+    def launch_meter(self, key, s) -> None:
+        """Popen and registration in one section; the manifest wait after it, so a timeout raises into teardown."""
+        seen = s["cpus"] or self.c0
+        meter = Meter(
+            self.root / "meters" / f"n{s['n']}-s{s['seed']}-c{seen}",
+            self.meter_json,
+            s["n"],
+            seed=s["seed"],
+            jitter=self.jitter,
+            tenant=self.topo["plan"]["tenant"],
+            t_cap=self.c0,
+            real_cpus=seen,
+            cgroup=os.path.join(str(self.cg), "meter"),
+            control_dir=self.ctl,
+            nonces=self.nonces,
+            launch=False,
+        )
+        with critical():
+            self._step("meter_popen")
+            meter.launch()
+            self.meters[key] = meter
+            self._step("meter_registered")
+        self._step("manifest_wait")
+        meter.wait_manifest()
 
     def c5_verdicts(self) -> dict:
         """C5a per (arm) over its three affinity points; C5b over the runs at N 13 and 64."""
@@ -1013,21 +1194,70 @@ class Lab:
                 out[f"C5b:{arm}"] = c5b(suspects) | _read(fed)
         return out
 
-    def write(self) -> pathlib.Path:
+    def document(self) -> dict:
+        """lab.json's content; a subclass adds its keys here, so `write` replaces the file once."""
         runs = [{k: v for k, v in r.items() if not k.startswith("_")} for r in self.runs]
-        doc = {
+        return {
             "schema": SCHEMA,
             "modelled": True,
             "topology": {"name": self.topo["name"], "sha256": self.topo["sha256"], "params": self.topo["params"]},
             "c5": self.c5_verdicts(),
             "runs": runs,
         }
+
+    def write(self) -> pathlib.Path:
+        doc = self.document()
         bad = sorted(set(_keys(doc)) & {k for k in _keys(doc) if TIME_KEYS.search(k)})
         if bad:
             raise Refused(f"lab.json would carry a time claim: {bad}")
         path = self.root / "lab.json"
-        path.write_text(json.dumps(doc, indent=1, sort_keys=True), encoding="utf-8")
+        write_json(path, doc, self._step)
         return path
+
+
+def drive(lb, specs) -> pathlib.Path:
+    """`main`'s run: the unwind handlers for the lab's life, execute, write, and close in the finally."""
+    install_handlers()
+    try:
+        lb.execute(specs)
+        return lb.write()
+    finally:
+        lb.close()
+
+
+def write_json(path, doc, step=None) -> None:
+    """Replace `path` whole or not at all, in one section: a temp beside it, fsync, os.replace; the temp gone on error."""
+    path, step = pathlib.Path(path), step or (lambda name: None)
+    with critical():
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                step("write_tmp")
+                handle.write(json.dumps(doc, indent=1, sort_keys=True))
+                handle.flush()
+                os.fsync(handle.fileno())
+            with contextlib.suppress(OSError):
+                shutil.copymode(path, tmp)
+            step("write_replace")
+            os.replace(tmp, path)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+            raise
+
+
+def sampled(sampler) -> dict:
+    """lab.json's sampler block: the peaks, each pid's row (host-first `nspid`, wall `start`), its CPU, the shift."""
+    pids = {str(k): {a: b for a, b in v.items() if a not in ("first", "last")} for k, v in sampler.pids.items()}
+    extra = {"boot_shift": getattr(sampler, "boot_shift", [])}
+    return {"table": sampler.table(), "pids": pids, "cpu_s": sampler.cpu_s, "samples": sampler.samples} | extra
+
+
+def _comm(pid: int) -> str:
+    try:
+        return _stat(pid)[0]
+    except (OSError, ValueError, IndexError):
+        return ""
 
 
 def _keys(obj):
@@ -1061,7 +1291,10 @@ def render(doc: dict) -> str:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="tools.vcpu.lab", description=(__doc__ or "").splitlines()[0])
-    ap.add_argument("topology", help="a generated project directory (topo-<sha12>) or, with --print, a lab output")
+    ap.add_argument(
+        "topology", nargs="?", help="a generated project directory (topo-<sha12>) or, with --print, a lab output"
+    )
+    ap.add_argument("--sweep", nargs="?", const="", metavar="CGROUP", help="remove dead labs' cgroups and control dirs")
     ap.add_argument("--out")
     ap.add_argument("--cores")
     ap.add_argument("--arms")
@@ -1075,6 +1308,9 @@ def main(argv=None) -> int:
     ap.add_argument("--plan", action="store_true")
     ap.add_argument("--print", dest="show", action="store_true")
     a = ap.parse_args(argv)
+    if a.sweep is not None:
+        return runcg.main(["--sweep", a.sweep] if a.sweep else ["--sweep"])
+    a.topology or ap.error("a topology is required")
     from tools.vcpu import checks, costs  # both import this module
 
     if a.show:
@@ -1095,15 +1331,11 @@ def main(argv=None) -> int:
     if a.plan:
         sys.stdout.writelines(json.dumps(s, sort_keys=True) + "\n" for s in specs)
         return 0
-    lab = costs.AccountedLab(a.topology, a.out, capture_cmd=a.capture_cmd, bst=a.bst)
     try:
-        lab.execute(specs)
-        print(lab.write())
+        print(drive(costs.AccountedLab(a.topology, a.out, capture_cmd=a.capture_cmd, bst=a.bst), specs))
     except Refused as why:
         print(f"lab: {why}", file=sys.stderr)
         return 2
-    finally:
-        lab.close()
     return 0
 
 

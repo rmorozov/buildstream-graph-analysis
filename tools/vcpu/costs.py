@@ -27,7 +27,6 @@ import math
 import os
 import pathlib
 import re
-import shutil
 import signal
 import statistics
 import struct
@@ -217,20 +216,7 @@ class AccountedLab(checks.CheckedLab):
         return path
 
 
-def write_json(path, doc) -> None:
-    """Replace `path` whole or not at all: a temp file beside it, then os.replace."""
-    path = pathlib.Path(path)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(json.dumps(doc, indent=1, sort_keys=True))
-        with contextlib.suppress(OSError):
-            shutil.copymode(path, tmp)
-        os.replace(tmp, path)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
-        raise
+write_json = lab.write_json  # moved to lab.py (F7); AccountedLab.write reuses it
 
 
 # --- rows ----------------------------------------------------------------------------------------------------

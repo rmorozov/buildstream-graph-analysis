@@ -903,26 +903,14 @@ static int relay_handoff(struct relay *r, int life, const sigset_t *catch)
 /* An ungated make opens a `fifo:` auth read end first onto its lowest free fds: with two or more of 0-2 closed, all
  * but one get an inherited /dev/null the wrong way round (0 write-only, 1-2 read-only), so the write end lands above
  * 2, reads and writes still fail EBADF, and 4.2-4.3's -O never sees both streams gone. Left closed: 1, else 2. */
-/* A closed fd the last auth word in MAKEFLAGS names as a pair stays closed: filled, make would take tokens it cannot
- * give back (Codex, #436). Only that word counts: an earlier or unreadable one would turn the hold off (I2). */
-static int stdio_named(void)
-{
-    char auth[AUTH_MAX];
-    int r, w;
-    if (!last_auth(getenv("MAKEFLAGS"), auth, NULL) || parse_pair(auth, &r, &w))
-        return 0;
-    return (r >= 0 && r < 3 ? 1 << r : 0) | (w >= 0 && w < 3 ? 1 << w : 0);
-}
-
 static void stdio_hold(void)
 {
     int closed = 0;
     for (int k = 0; k < 3; k++)
         closed |= fcntl(k, F_GETFD) < 0 ? 1 << k : 0;
-    int named = stdio_named();
     int keep = closed & 2 ? 2 : closed & 4 ? 4 : 1;
     for (int k = 0; k < 3 && (closed & (closed - 1)); k++)
-        if ((closed & ~keep & ~named) >> k & 1) {
+        if ((closed & ~keep) >> k & 1) {
             int null = open("/dev/null", k ? O_RDONLY : O_WRONLY);
             if (null >= 0 && null != k)
                 dup2(null, k), close(null);

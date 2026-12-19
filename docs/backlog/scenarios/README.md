@@ -239,7 +239,7 @@ task file, which is the only place it ever lived twice.
 | UX-2390 | [a relayed make 4.4 with stdout and stderr closed, under output sync, lets a recipe write stderr](UX-2390-a-relayed-make-4-4-with-stdout-and-stderr-closed-under-output-sync-lets-a-recipe-write-stderr.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2391 | [a dead pair as the last auth word lets a gated make run past its pool](UX-2391-a-dead-pair-as-the-last-auth-word-lets-a-gated-make-run-past-its-pool.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-2392 | [a fortified openat in make is never lifted off a closed stdio fd](UX-2392-a-fortified-openat-in-make-is-never-lifted-off-a-closed-stdio-fd.md) | capture | Low | R4 | 🔴 Not Started |
-| UX-2393 | [a held make fills a closed fd an abbreviated auth option names](UX-2393-a-held-make-fills-a-closed-fd-an-abbreviated-auth-option-names.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-2393 | [a held make fills a closed stdio fd its own pair names](UX-2393-a-held-make-fills-a-closed-stdio-fd-its-own-pair-names.md) | capture | Medium | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

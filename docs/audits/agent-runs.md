@@ -1481,6 +1481,34 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 223 | general-purpose | sonnet-5-5 | walk seed 11, driving half, 0.8.0 gate | 99k | 32 | 4.0 m | $0.37 | report; three new filings, judged by the session | no bwrap, so no patched build; BuildStream venvs reached the launcher |
 | 223 | researcher | sonnet-5-5 | review 52, markers 1614 -> 1620 | 93k | 32 | 5.2 m | $0.35 | one red guard, two register drifts | a merge-added document hides from --diff-filter=A |
 | 223 | session | opus-5-5 | the catch-up onto #423, UX-2197 and the 0.8.0 cut (UX-2198) | 300k | 70 | 60 m | $6.00 | round 223 closed; cut pushed with the tag clauses red | an estimate |
+| 224 | architect | opus-5-5 | UX-2220 design v1+v2 | 371k | 73 | 60.2 m | $5.40 | Decision v2.1 design | — |
+| 224 | architect | opus-5-5 | shape six rows | 122k | 50 | 28.9 m | $2.20 | six shapes | — |
+| 224 | breaker | opus-5-5 | design pass, four small rows | 124k | 73 | 37.5 m | $2.63 | pass | — |
+| 224 | breaker | opus-5-5 | UX-2220 design pass 1 | 159k | 57 | 54 m | $3.52 | attacks filed to design | — |
+| 224 | breaker | opus-5-5 | UX-2220 design pass 2 | 155k | 42 | 74.3 m | $3.04 | pass | — |
+| 224 | implementer | sonnet-5-5 | UX-2201 snapshot bst | 59k | 41 | 51.6 m | $0.47 | UX-2201 patch | — |
+| 224 | verifier | sonnet-5-5 | UX-2201 verifier (sonnet) | 31k | 10 | 43 m | $0.14 | pass | — |
+| 224 | verifier | haiku-5-5 | UX-2201 blind verifier (haiku) | 43k | 16 | 40.7 m | $0.02 | pass | — |
+| 224 | implementer | sonnet-5-5 | UX-2199 + UX-2200 refusals | 119k | 75 | 75.2 m | $1.43 | patch | — |
+| 224 | implementer | sonnet-5-5 | UX-2222 ledger join | 199k | 43 | 76.1 m | $1.02 | patch | — |
+| 224 | verifier | sonnet-5-5 | UX-2199/UX-2200/UX-2222 verifier (sonnet) | 74k | 43 | 100.8 m | $0.58 | holds | — |
+| 224 | verifier | haiku-5-5 | UX-2199/UX-2200/UX-2222 blind verifier (haiku) | 73k | 40 | 82.4 m | $0.04 | holds | — |
+| 224 | implementer | sonnet-5-5 | UX-2199/2200 verifier fixes | 65k | 43 | 113.3 m | $0.57 | fixes | — |
+| 224 | implementer | sonnet-5-5 | UX-2252 usable ceiling | 96k | 27 | 110.6 m | $0.47 | patch | — |
+| 224 | implementer | sonnet-5-5 | UX-2223 run context (+UX-2230) | 153k | 96 | 149.6 m | $1.96 | patch | — |
+| 224 | verifier | sonnet-5-5 | UX-2252/UX-2223 verifier (sonnet) | 63k | 24 | 157.1 m | $0.38 | holds | — |
+| 224 | verifier | haiku-5-5 | UX-2252/UX-2223 blind verifier (haiku) | 62k | 20 | 154.5 m | $0.03 | holds | — |
+| 224 | implementer | opus-5-5 | UX-2220 keeper | 2378k | 164 | 181.2 m | $22.52 | patch | — |
+| 224 | verifier | opus-5-5 | UX-2220 verifier (opus) | 141k | 48 | 199.6 m | $2.53 | holds | — |
+| 224 | verifier | haiku-5-5 | UX-2220 blind verifier (haiku) | 108k | 27 | 195.2 m | $0.09 | holds | — |
+| 224 | implementer | opus-5-5 | UX-2220 verifier-hold fixes | 142k | 93 | 227.8 m | $3.52 | fixes | — |
+| 224 | implementer | sonnet-5-5 | UX-2217 docs | 44k | 15 | 187.7 m | $0.22 | patch | — |
+| 224 | breaker | opus-5-5 | round 224 merged head breaker | 147k | 44 | 240.5 m | $2.78 | 0 High; 1 Med fixed; 1 Low filed UX-2231 | — |
+| 224 | implementer | opus-5-5 | UX-2220 breaker fix + UX-2231 filing | 63k | 37 | 255.7 m | $0.95 | fix | — |
+| 224 | breaker | opus-5-5 | keeper-death fix breaker | 31k | 10 | 258.5 m | $0.42 | 0 High; 1 Med + 2 Low filed UX-2232..2234 | — |
+| 224 | session | opus-5-5 | lane P session, round 224 close | 279k | 150 | 242.1 m | $8.16 | round 224 closed | — |
+| 224 | closer | haiku-5-5 | round 224 close, steps 1-6 | 59k | 25 | 260.4 m | $0.02 | closed; --check run | — |
+| 224 | verifier | haiku-5-5 | UX-2217/UX-2230/UX-2231 filings verifier | 64k | 26 | 272.2 m | $0.03 | UX-2217 pass; UX-2230, UX-2231 filings hold | brief too wide for filings |
 | 229 | breaker | opus-5-5 | UX-2311 hook.c owner_memory, three passes | 59k | 29 | 11.4 m | $1.04 | one High on main, two Meds and a Low of the fix's, all closed; pass 3 nothing new | each pass found what the last fix opened; probes copied per variant |
 | 229 | session | opus-5-5 | lane H: UX-2310, UX-2311, UX-2226 readings | 350k | 150 | 110 m | $7.00 | round 229 closed; UX-2226 open | an estimate |
 
@@ -1495,7 +1523,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand four hundred and sixty-one rows already say: a researcher that reads a document
+What the one thousand four hundred and eighty-nine rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

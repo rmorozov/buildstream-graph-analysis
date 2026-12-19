@@ -213,21 +213,19 @@ task file, which is the only place it ever lived twice.
 | UX-2192 | [a capture with no build roots says it credits by short name](UX-2192-a-capture-with-no-build-roots-says-it-credits-by-short-name.md) | capture | Low | R4, R5 | 🔴 Not Started |
 | UX-2193 | [blast and whatif exit 0 on an element they refuse](UX-2193-blast-and-whatif-exit-0-on-an-element-they-refuse.md) | analysis | Low | R4 | 🔴 Not Started |
 | UX-2195 | [a seeded relay fault picks an occurrence the faulted walk never reaches](UX-2195-a-seeded-relay-fault-picks-an-occurrence-the-faulted-walk-never-reaches.md) | capture | Low | R4 | 🔴 Not Started |
-| UX-2199 | [the patched-run recipe omits the project and output, and its refusal blames the wrapper](UX-2199-the-patched-run-recipe-omits-the-project-and-output-and-its-refusal-blames-the-wrapper.md) | docs | Medium | R2, R3 | 🔴 Not Started |
-| UX-2200 | [a shell wrapper named `bst` is refused for an interpreter that is executable](UX-2200-a-shell-wrapper-named-bst-is-refused-for-an-interpreter-that-is-executable.md) | capture | Low | R2 | 🔴 Not Started |
-| UX-2201 | [`snapshot --bst-patch` wants `bst` on PATH where the guide names it after the separator](UX-2201-snapshot-bst-patch-wants-bst-on-path-where-the-guide-names-it-after-the-separator.md) | capture | Low | R2 | 🔴 Not Started |
 | UX-2211 | [admission draws the element's implicit slot from the one vault](UX-2211-admission-draws-the-element-s-implicit-slot-from-the-one-vault.md) | capture | High | R5 | 🔴 Not Started |
 | UX-2214 | [a patched sandbox carries the pool into the build without the bwrap shim](UX-2214-a-patched-sandbox-carries-the-pool-without-the-bwrap-shim.md) | capture | Medium | R5 | 🔴 Not Started |
 | UX-2215 | [the builder token is held around the sandbox run, not through staging and commit](UX-2215-the-builder-token-is-held-around-the-sandbox-run-not-staging.md) | capture | Medium | R5 | 🔴 Not Started |
 | UX-2216 | [the patched single pool is read against off and today's auto](UX-2216-the-patched-single-pool-is-read-against-off-and-todays-auto.md) | capture | High | R4, R5 | 🔴 Not Started |
-| UX-2217 | [the patch lane has a guide section and a protocol actor](UX-2217-the-patch-lane-has-a-guide-section-and-a-protocol-actor.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-2218 | [casd's nested-execution pool sits outside the jobserver](UX-2218-casds-nested-execution-pool-sits-outside-the-jobserver.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-2219 | [the patch becomes a BuildStream branch and an answer on upstream #1968](UX-2219-the-patch-becomes-a-buildstream-branch-and-an-upstream-proposal.md) | capture | Medium | R5 | 🔴 Not Started |
-| UX-2220 | [a dead bst's refund waits for its own-session sandboxes](UX-2220-a-dead-bsts-refund-waits-for-its-own-session-sandboxes.md) | capture | High | R5 | 🔴 Not Started |
 | UX-2221 | [the PoolController can withdraw a token the patched scheduler holds](UX-2221-the-pool-controller-can-withdraw-a-token-the-scheduler-holds.md) | capture | Medium | R5 | 🔴 Not Started |
-| UX-2222 | [the ledger never joins a bst-scheduler row to an element by pid](UX-2222-the-ledger-never-joins-a-scheduler-row-to-an-element.md) | capture | Low | R5 | 🔴 Not Started |
-| UX-2223 | [a patched capture says so in its run context](UX-2223-a-patched-capture-says-so-in-its-run-context.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-2226 | [a retried failed build loads a stale hook from its cached buildtree](UX-2226-a-retried-failed-build-loads-a-stale-hook-from-its-cached-buildtree.md) | capture | High | R4 | 🔴 Not Started |
+| UX-2230 | [a jobserver capture's plane2.json is refused by the export policy](UX-2230-a-jobserver-capture-s-plane2-json-is-refused-by-the-export-policy.md) | capture | Medium | R5 | 🔴 Not Started |
+| UX-2231 | [a refused patched snapshot leaves a run directory naming the version it disproved](UX-2231-a-refused-patched-snapshot-leaves-a-run-directory-naming-the-version-it-disproved.md) | capture | Low | R5 | 🔴 Not Started |
+| UX-2232 | [a SIGINT before bst's exec crashes the keeper without D](UX-2232-a-sigint-before-bsts-exec-crashes-the-keeper-without-d.md) | capture | Medium | R5 | 🔴 Not Started |
+| UX-2233 | [a privileged launch binary clears the keeper's death signal](UX-2233-a-privileged-launch-binary-clears-the-keepers-death-signal.md) | capture | Low | R5 | 🔴 Not Started |
+| UX-2234 | [a signal the keeper does not forward kills it without D](UX-2234-a-signal-the-keeper-does-not-forward-kills-it-without-d.md) | capture | Low | R5 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

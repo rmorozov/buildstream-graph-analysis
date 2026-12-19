@@ -129,6 +129,11 @@ def _capture_context(
     )
 
 
+def _patch_version(version: Optional[str]) -> str:
+    """UX-2223: the BuildStream version a patched capture names; `unknown` when its check line named none."""
+    return version or "unknown"
+
+
 def why_the_project_is_not_one(project: str):
     """The sentence to print instead of capturing, or `None`.
 
@@ -324,6 +329,7 @@ def take_snapshot(
     cpu_count: Optional[int] = None,
     capture_env_flags: tuple = (),
     bst_patch: Optional[str] = None,
+    bst_patch_version: Optional[str] = None,
 ) -> tuple[str, int]:
     """Capture into a new snapshot directory. Returns it and the build's
     own exit code - which is the build's answer, not the capture's.
@@ -345,6 +351,8 @@ def take_snapshot(
     environment by `bga.cli.apply_capture_env_flags`, as `capture run` does.
 
     `bst_patch` (UX-2212): `jobserver` runs bst through `tools/jobserver/bst_patch.py`, as `capture run --bst-patch`.
+    `bst_patch_version` (UX-2223): the BuildStream `main`'s one preflight read, for capture-context and, as
+    `--bst-patch-version`, the tracer, which refuses a capture whose own check names another.
 
     `BGA_BASELINE_RUN_DIR` (UX-1083): set by `_set_baseline_run_dir_env`,
     the same `BGA_JOBSERVER_MODE` shape (UX-856) - the tracer's `run`
@@ -364,7 +372,10 @@ def take_snapshot(
     set_jobserver_mode_env(mode)
     _set_baseline_run_dir_env(project)
     with open(os.path.join(snapshot, CONTEXT_NAME), "w", encoding="utf-8") as handle:
-        handle.write(_capture_context(project, command, config, jobserver=(mode or "off", ceiling, seed), plan=plan))
+        handle.write(
+            _capture_context(project, command, config, jobserver=(mode or "off", ceiling, seed), plan=plan)
+            + (f"bst_patch: {bst_patch} {_patch_version(bst_patch_version)}\n" if bst_patch else "")
+        )
 
     argv = [
         "run",
@@ -406,7 +417,7 @@ def take_snapshot(
         argv += ["--jobserver-auth", jobserver_auth]
     if plan:
         argv += ["--plan", plan]
-    argv += ["--bst-patch", bst_patch] if bst_patch else []
+    argv += ["--bst-patch", bst_patch, "--bst-patch-version", _patch_version(bst_patch_version)] if bst_patch else []
     argv += [project, os.path.join(snapshot, PLANE2_NAME), "--"] + list(command)
 
     apply_capture_env_flags(list(capture_env_flags))
@@ -935,7 +946,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     # still exists for a call genuinely made with no phase open at all;
     # this one now always has one.
     with progress.timed("before the build", say="Checking bst is ready...", before_build=True):
-        refusal = why_the_build_cannot_start(command)
+        # UX-2201: a patched build's named path is judged by the preflight below, not by PATH
+        refusal = None if args.bst_patch and os.sep in command[0] else why_the_build_cannot_start(command)
     if refusal is not None:
         print(refusal, file=sys.stderr)
         return 2
@@ -955,13 +967,14 @@ def main(argv: Optional[list[str]] = None) -> int:
             file=sys.stderr,
         )
         return 2
+    patch_version = None
     if args.bst_patch:
         from .bst_native_build_tracer import BstPatchRefused, bst_patch_preflight, bst_patch_refusal
 
-        patch_refusal = bst_patch_refusal(args.bst_patch, args.jobserver != "off", "dynamic", args.plan, command)
+        patch_refusal = bst_patch_refusal(args.jobserver != "off", "dynamic", args.plan, command, project)
         try:  # the tracer checks again; this one is before the run directory exists
             if patch_refusal is None:
-                bst_patch_preflight(command, dict(os.environ), project)
+                _, patch_version = bst_patch_preflight(command, dict(os.environ), project)
         except BstPatchRefused as refused:
             patch_refusal = str(refused)
         if patch_refusal is not None:
@@ -994,6 +1007,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         plan=plan_path,
         capture_env_flags=capture_env_tokens(args),
         bst_patch=args.bst_patch,
+        bst_patch_version=patch_version,
     )
     if not bst_run_wrapped.is_bst_command(command) and not os.path.exists(os.path.join(snapshot, WRAPPED_LOG_NAME)):
         # UX-1322: the tracer already said no `bst build` ran; a kept directory would list as a build.

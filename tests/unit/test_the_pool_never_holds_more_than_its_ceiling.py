@@ -1945,6 +1945,11 @@ _SITES = {
     ("PoolController.__init__", "os.unlink"): (1, _SETUP),
     ("PoolController.__init__", "os.set_blocking"): (1, _SETUP),
     ("PoolController._try_withdraw", "os.read"): (1, PAUSED),
+    ("PoolController.hold_scheduler", "os.set_blocking"): (1, "a keeper's latch, before its bst starts (UX-2220)"),
+    ("PoolController._drained", "os.read"): (
+        1,
+        "a keeper's D (UX-2220): no token moves at it; the scheduler walk reads it",
+    ),
     ("PoolController._write_gate", "open"): (1, "the gate file a relay reads (UX-1543): no token moves at it"),
     ("PoolController._write_gate", "os.replace"): (1, "the gate file a relay reads (UX-1543): no token moves at it"),
     ("Broker.__init__", "os.set_blocking"): (1, _SETUP),

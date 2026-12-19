@@ -23,6 +23,9 @@
 # `js` (recc off, auto), `recc-cold`/`recc-warm` (recc on, jobserver off),
 # `both-cold`/`both-warm` (recc on, auto); a warm pass keeps the cache (KEEP=1),
 # deletes giant and neighbour, and `tools/recc_arms.py "$OUT"` reads the five.
+# UX-2216: `patched` runs 11-serial-giant and 13-mixed-graph, `off` and `auto` at the guide's builders (the
+# safe cap) against `patched` (`--bst-patch jobserver`) at builders = cores, bst's messages stamped by their own
+# wallclock so `tools/patched_arms.py "$OUT"` reads each build's slot seconds outside `Running commands` (UX-2215).
 # UX-1858: `gate` execs examples/20's arms.sh, off,on x REPEATS at pool capacity nproc/2; the host is read against itself.
 # REPEATS (default 3) and GIANT_LINES (default 1800) shorten or resize it.
 set -eu
@@ -34,6 +37,7 @@ export XDG_CONFIG_HOME="$OUT/xdg"
 printf 'cache:\n  quota: 20G\n  reserved-disk-space: 2G\n' > "$XDG_CONFIG_HOME/buildstream2.conf"
 [ "$MODE" != cap3 ] || printf 'build:\n  max-jobs: 3\n' >> "$XDG_CONFIG_HOME/buildstream2.conf"
 OLDPWD_REPO=$(cd "$PROJ/../.." && pwd)
+[ "$MODE" != patched ] || printf 'logging:\n  message-format: |\n\n    [%%{wallclock-us}][%%{elapsed}][%%{key}][%%{element}] %%{action} %%{message}\n' >> "$XDG_CONFIG_HOME/buildstream2.conf"  # stdout arrives batched; the message's own clock does not
 [ "$MODE" != gate ] || exec env OUT="$OUT" "$PROJ/../20-forced-width/arms.sh"
 [ "$MODE" != noharm ] || PROJ=$(cd "$PROJ/../10-jobserver" && pwd)  # four parallel elements: a graph that already fills the cores
 { [ "$MODE" = mixed ] || [ "$MODE" = mixed8 ]; } && PROJ=$(cd "$PROJ/../13-mixed-graph" && pwd)  # the giant plus 24 single-core elements, all ready at once
@@ -185,7 +189,7 @@ build() {  # build <arm> <repeat> <plane2 path or -> -- <command...>
 
 for i in 1 2 3; do
     [ "$MODE" != twomemgiants ] || [ "$i" != 3 ] || break  # two giants a build: two repeats fit the job's 90 minutes
-    [ "$MODE" != recc ] || [ "$i" -le "${REPEATS:-3}" ] || break
+    { [ "$MODE" != recc ] && [ "$MODE" != patched ]; } || [ "$i" -le "${REPEATS:-3}" ] || break
     case $MODE in
     pairs|cap3|noharm)
         for m in off auto; do
@@ -242,6 +246,19 @@ for i in 1 2 3; do
         build trace "$i" ".bga/runs/*/plane2.json" -- bga snapshot --trace-opens -- bst build all.bst
         build spine "$i" ".bga/runs/*/plane2.json" -- bga snapshot --no-trace-opens --trace-spine on -- bst build all.bst
         build all "$i" ".bga/runs/*/plane2.json" -- bga snapshot --trace-opens --trace-spine on -- bst build all.bst ;;
+    patched)  # UX-2216: three arms on two examples, interleaved; BST is the venv's console script the patch requires
+        BST=$(command -v bst)
+        for ex in 11-serial-giant:giant 13-mixed-graph:mixed; do
+            cd "$PROJ/../${ex%%:*}"; e=${ex##*:}
+            for a in off:off:"$SAFE" auto:auto:"$SAFE" patched:auto:"$NCPU"; do
+                m=${a%%:*} j=$(echo "$a" | cut -d: -f2) b=${a##*:}
+                p=$([ "$m" = patched ] && echo "--bst-patch jobserver" || true)
+                build "$e-$m" "$i" "$OUT/$e-$m-$i.json" -- bga capture run --run-dir "$OUT/run-$e-$m-$i" \
+                    --jobserver "$j" $p . "$OUT/$e-$m-$i.json" -- "$BST" --option giant_lines "${PATCHED_LINES:-9800}" --builders "$b" build all.bst
+            done
+        done
+        cd "$PROJ"
+        [ "$i" != 1 ] || echo "::notice title=patched builders::off/auto $SAFE (the safe cap), patched $NCPU" ;;
     diag)  # one small auto capture, its report's shape printed whole
         build diag 1 "$OUT/diag.json" -- bga capture run --run-dir "$OUT/run-diag" --jobserver auto \
             . "$OUT/diag.json" -- bst --option giant_lines 1800 build all.bst
@@ -253,6 +270,6 @@ for k in ("per_element_parallelism", "jobserver_decisions", "jobserver_pool"):
     print(k, json.dumps(r.get(k))[:1500])' "$OUT/diag.json"
         find "$OUT/run-diag" -maxdepth 2 | head -40
         exit 0 ;;
-    *) echo "usage: $0 pairs|cap3|noharm|mixed|mixed8|twogiants|widechain|memgiant|latepeak|recc|gate|overhead|diag" >&2; exit 2 ;;
+    *) echo "usage: $0 pairs|cap3|noharm|mixed|mixed8|twogiants|widechain|memgiant|latepeak|recc|gate|patched|overhead|diag" >&2; exit 2 ;;
     esac
 done

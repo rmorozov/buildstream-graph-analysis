@@ -39,7 +39,7 @@ import threading
 import time
 from typing import NamedTuple, Optional
 
-from tools.vcpu import checks, lab, runcg
+from tools.vcpu import checks, ident, lab, runcg
 
 TICK_S = 1.0 / os.sysconf("SC_CLK_TCK")
 AHZ = 100  # acct_v3's etime counts hundredths of a second
@@ -176,7 +176,7 @@ def sentinel() -> dict:
 
 def seen(recs, mark: dict) -> bool:
     """Whether the sentinel's record (its pid, its btime within JOIN_S of its start) is in `recs`."""
-    return any(r.pid == mark["pid"] and abs(r.btime - mark["start"]) < JOIN_S for r in recs)
+    return any(ident.host_join(r.pid, r.btime, mark["pid"], mark["start"], JOIN_S) for r in recs)
 
 
 def free_pct(path) -> float:
@@ -464,7 +464,7 @@ def join(every, pids: dict, widen: float = 0.0) -> list:
         for pid, v in pids.items()
         if v.get("start") is not None
         for i in by_pid.get(int(pid), [])
-        if abs(every[i].btime - v["start"]) < JOIN_S + widen
+        if ident.host_join(every[i].pid, every[i].btime, int(pid), v["start"], JOIN_S + widen)
     ]
     got: set = set()
     while todo:
@@ -491,7 +491,9 @@ def by_comm(recs, roots=()) -> dict:
 
 
 def element_roots(trace, pids: dict) -> dict:
-    """Map pid to element for the top process of each element's tree: the hook's START/END rows, then the sampler's."""
+    """Map pid to element for the top process of each element's tree: the hook's START/END rows, then the sampler's.
+
+    The keys meet acct's host pids in `element_finder`: a hook pid is a host pid only outside a pid namespace."""
     seen: dict = {}
     for r in trace:
         if r["element"]:
@@ -630,6 +632,7 @@ def trace_rows(path) -> list:
                     "ppid": int(m[3]),
                     "ts": float(m[4]),
                     "element": m[5],
+                    **ident.trace_fields(line),
                     "comm": comm,
                     "script": "" if script.startswith("-") else script,  # a shebang script's kernel comm is its name
                     "cpu": cpu.get("utime", 0.0) + cpu.get("stime", 0.0) if cpu else None,
@@ -675,21 +678,28 @@ def gross_rows(trace) -> tuple:
 
 
 def no_charge_spans(trace, charged) -> dict:
-    """Per tool, the time of the invocations with no charged pid at or under them (the only wall printed)."""
-    start = {r["pid"]: r for r in trace if r["event"] == "START"}
-    kids: dict = {}
-    for r in start.values():
-        kids.setdefault(r["ppid"], []).append(r["pid"])
+    """Per tool, the time of the invocations with no charged process at or under them (the only wall printed).
 
-    def holds(pid) -> bool:
-        return pid in charged or any(holds(k) for k in kids.get(pid, []))
+    A lifetime is an `ident.proc_key` (hook namespace pid, sandbox, start); `charged` holds charge rows' keys."""
+    charged = charged if isinstance(charged, ident.ProcSet) else ident.ProcSet(charged)
+    start = {ident.proc_key(r): r for r in trace if r["event"] == "START"}
+    end = {ident.proc_key(r): r["ts"] for r in trace if r["event"] == "END"}
+    kids: dict = {}
+    for key, r in start.items():
+        kids.setdefault((key[0], r["ppid"]), []).append(key)
+
+    def holds(key) -> bool:
+        lo, hi = start[key]["ts"], end.get(key, float("inf"))
+        mine = [k for k in kids.get(key[:2], []) if lo <= start[k]["ts"] <= hi and k != key]
+        return key in charged or any(holds(k) for k in mine)
 
     out: dict = {}
     for r in trace:
-        if r["event"] == "END" and r["pid"] in start and not is_miniature(r["comm"]) and not holds(r["pid"]):
+        key = ident.proc_key(r)
+        if r["event"] == "END" and key in start and not is_miniature(r["comm"]) and not holds(key):
             row = out.setdefault(r["comm"], {"count": 0, "span_s": 0.0})
             row["count"] += 1
-            row["span_s"] += r["ts"] - start[r["pid"]]["ts"]
+            row["span_s"] += r["ts"] - start[key]["ts"]
     return out
 
 
@@ -756,7 +766,7 @@ def tool_costs(run: dict, *, recs, trace, off=None, **more) -> dict:
         out["comm_miss"] = comm_miss(trace, recs)
     out["unattributed"] = unattributed(orphans)
     if trace:
-        out["spans"] = no_charge_spans(trace, set(charged))
+        out["spans"] = no_charge_spans(trace, charged)
     return out
 
 
@@ -838,10 +848,12 @@ def annotate(root, acct=None) -> dict:
             run["tool_costs"] = {"role": "hook-off cost run: read for acct only", "feeds": on}
             continue
         cap = pathlib.Path(run["capture"])
-        meter_rows = lab.read_jsonl(os.path.join(run["model_dir"], "records.jsonl"))
+        meter_rows = ident.meter_rows(
+            lab.read_jsonl(os.path.join(run["model_dir"], "records.jsonl")), run.get("meter_life")
+        )
         recs, how = ([], NOT_REQUESTED) if unasked else own_records(run, every, acct_on)
         charges = [c for c in run_slice(run, meter_rows) if c.get("row") == "charge"]
-        charged = {(c.get("peer_nspid") or [c.get("peer_pid")])[-1] for c in charges}  # the hook logs the innermost pid
+        charged = ident.ProcSet(charges)  # the meter's peer under its innermost NSpid, as the hook logs it
         pair = off_runs.get(pair_key(run))
         off = None
         if pair is not None:

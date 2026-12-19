@@ -109,6 +109,7 @@ file is not copied out of the bind, so `acquires_landed` is None in a real run a
 | Codex #427 4: C2 keyed by pid / by element / `inv` unread | pid 2 in sandboxes x, y of a.bst | 1 failed each |
 | breaker: `inv=none` kept as a sandbox id | hook lines, pid 2 and 3 in a.bst and b.bst at pool 1: work 4, bound 3 | 1 failed |
 | Codex #427 pass 2, 2: the sweep holds hook rows only | work 4 in one sandbox, pool 3 -> 2 -> 3 between hook rows: bound 3 | 1 failed, 1 passed |
+| Codex #427 pass 3: `ident.proc_key` drops the sandbox / drops the start (C3 `exited` by pid) | hook lines, pid 5 in boxA and boxB, an exec, a reuse: C2 peak 1 not 2 / the reused holder read `exited` | 2 failed / 4 failed |
 
 Review fixes: no hook START row, a missing ledger file, an undeclared seed (never `ceiling - 1` or `N - 1`) or a
 ledger with no control and no final row (`fixed` needs only rows) read `unjudged`; `acquires_landed` 0 with no
@@ -119,6 +120,7 @@ fed to each C5 verdict (`seeds_read`; C5a reads the first seed only: k 1, `C5 re
 A run's verdict is its harness with every checker (`lab.run_verdict`: `failed` on any fail, else `unjudged` on any
 unjudged), through `settle` too; C5 and the cost table still read every run whose harness passed. C2 reads the pool
 at each control row as well as at each hook row, so a dip between two hook rows is judged.
+C2's process and C3's `exited` go through `ident.proc_key` (Codex pass 3): an END closes only its own lifetime.
 
 **Deviation.** `tools/vcpu/lab.py` is edited, a surface the Decision's Files line does not list for this row: `Lab.checks`
 takes the facts `judge` read, each C5 verdict carries `seeds_read`, `main` builds a `CheckedLab`; 1112 lines before and

@@ -96,7 +96,7 @@ and the lab guard, `189 passed` (`-m "not lab_root"`) and `22 passed` (`-m lab_r
 cgroup, `-m "not lab_root"`: `189 passed`. Real kernel: 60 children, btime - sampled start in [-0.891, +0.089] s (bound
 1.01); A10 on a 4 MiB tmpfs: 100% free sentinel in file, low 99.9%; 1.6% free sentinel missing, low 1.56%.
 `make lint` rc 0 (645 findings match the baseline); `dev_sizes.py --check` ok after adopting lab.py 1306 -> 1339;
-`dev_close_task.py --check` rc 0.
+`dev_close_task.py --check` rc 0. Codex pass 3: spans, `charged` and the acct join go through `tools/vcpu/ident.py`.
 
 **Pass 6, 7 (fixups).** Under `--acct`, a `HOST_PACCT` file grown across a sentinel makes lab.json's note `acct: taken over`
 (a live owner record stays `Busy`). A default root start with a dead owner's record (and the lock free) removes the
@@ -110,15 +110,13 @@ was switched off, 640 -> 640 after the lab; now 1280 -> 1472); no record, it tou
 |---|---|---|
 | F6 non-root / costs-O_RDWR | the CapEff check removed / lock opened `O_RDWR` | 2 / 1 |
 | item 9 / P9-6 | lock wait ignored (`acct_wait` 0) | 4 (the two-lab cell among them) |
-| F6 live owner | a live owner not `Busy` | 2 |
-| F6 | the record never read | 5 |
+| F6 | a live owner not `Busy` / the record never read | 2 / 5 |
 | L4 | dead owner turned off only if its file exists | 2 (fake kernel, real umount cell) |
 | P10-1 | acct on by default / `main` asks it without `--acct` / unasked run joined | 2 / 1 / 1 |
 | P10-1 | a foreign accton refused, not taken over | 13 |
 | P10-3 | `release()` closes once / `AccountedLab.close` does not release | 2 / 1 |
 | P10-5 | lab.json replaced a second time for `acct` | 1 |
-| F6 | other pid namespace judged dead | 1 |
-| F6 | record written after acct(2) / unlinked though acct(NULL) refused | 8 / 5 |
+| F6 | other pid namespace judged dead / record written after acct(2) / unlinked though acct(NULL) refused | 1 / 8 / 5 |
 | v4.7, P9-6 | a TERM handler / none / `lock()` after `start()` / no `acct_on` / no `acct_off` seam | 2 / 1 / 1 / 4 / 1 |
 | P9-6 | `Busy` raises out of the lab | 7 |
 | A6 | window 0.9 s / window 1.5 s | 4 / 2 |
@@ -131,6 +129,7 @@ was switched off, 640 -> 640 after the lab; now 1280 -> 1472); no record, it tou
 | P6-1 | note always `on` / `_recording` never read / any known pacct counts, grown or not | 1 / 1 / 1 (110 cases) |
 | P6-4 | `settle_dead` not called / settles a live record / reads with no record present | 1 / 1 / 1 (the pass 5 cell) |
 | P7-1, P7-2 | settles any dead record / never turns off / growth `True` / census body skips only under BGA_EXPECT_DEV | 1 / 2 / 1 / 1 |
+| Codex #427 pass 3 | `no_charge_spans` keyed by pid (base) / `proc_key` drops the start: make at pid 5 in boxA, boxB and reused (hook lines) reads `{}` | 2 / 1 |
 
 **Deviations.** (1) Surfaces beyond the two declared: `tests/conftest.py` (two declared skip counts, re-measured as uid
 65534 with `-rs` after pass 10: 65 and 22), `docs/guides/cli.md` and `jobserver.md` (`--acct`), `tools/vcpu/lab.py` (the flag) and `tests/quality_reference.json` (costs.py's cell). (2) The statvfs

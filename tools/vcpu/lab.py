@@ -34,8 +34,7 @@ import time
 from typing import Optional
 
 from bga.correlate import safe_builder_cap
-from tools import bst_native_build_tracer as tracer
-from tools.vcpu import runcg, wrap
+from tools.vcpu import ident, runcg, wrap
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SCHEMA = "bga-lab/1"
@@ -91,6 +90,11 @@ def read_jsonl(path) -> list:
     return rows
 
 
+def meter_rows(meter) -> list:
+    """The meter's own lifetime's rows of its records.jsonl, by its manifest's `life`."""
+    return ident.meter_rows(read_jsonl(meter.records), (getattr(meter, "manifest", None) or {}).get("life"))
+
+
 def p99(values) -> float:
     ordered = sorted(values)
     return float(ordered[max(0, math.ceil(0.99 * len(ordered)) - 1)]) if ordered else 0.0
@@ -113,7 +117,7 @@ def parse_trace(path) -> list:
                         "ppid": int(found[3]),
                         "ts": float(found[4]),
                         "element": found[5],
-                        "inv": tracer._sandbox_of(line) or "",  # `inv=none` is no sandbox, as pair_events reads it
+                        **ident.trace_fields(line),  # `inv=none` is no sandbox, as pair_events reads it
                         "tool": os.path.basename(cmd[0]).removesuffix("-real") if cmd else "",
                     }
                 )
@@ -297,10 +301,14 @@ def _drift(ticks, ledger, n, b) -> dict:
 
 
 def free_runs(trace, charges, as_folded=False) -> list:
-    """Pids of compile tools that started but were never charged: a step that ran free."""
-    charged = {(c.get("peer_nspid") or [c.get("peer_pid")])[-1] for c in charges}  # the hook logs the innermost pid
+    """The pid of each compile-tool process that started but was never charged: a step that ran free.
+
+    A START (the hook's namespace pid) is charged by a charge row of the same `ident.proc_key`: the meter's peer
+    under its innermost NSpid, in the same sandbox, with the same start ticks. One entry per process, not per exec."""
+    charged = ident.ProcSet(charges)
     tools = set(TOOL_STARTS) - ({"as"} if as_folded else set())
-    return sorted({r["pid"] for r in trace if r["event"] == "START" and r["tool"] in tools} - charged)
+    free = [r for r in trace if r["event"] == "START" and r["tool"] in tools and r not in charged]
+    return sorted({ident.proc_key(r): r["pid"] for r in free}.values())
 
 
 # --- the cgroup sampler --------------------------------------------------------------------------------------
@@ -635,7 +643,7 @@ class Meter:
             "modelled: every file here is the meter's, not a host's (UX-2270)\n"
         )
         self.manifest_path = os.path.join(self.dir, "manifest.json")
-        self.records = os.path.join(self.dir, "records.jsonl")
+        self.records = os.path.join(self.dir, "records.jsonl")  # every lifetime on this dir appends here
         if opts.get("launch", True):
             try:
                 with critical():
@@ -726,7 +734,7 @@ class Driver:
         """T's last second (ten tick rows) averaged below `quiet_t`, within `quiet_wait`."""
         deadline = time.monotonic() + self.quiet_wait
         while True:
-            rows = [r for r in read_jsonl(self.live.records) if r.get("row") == "tick"][-10:]
+            rows = [r for r in meter_rows(self.live) if r.get("row") == "tick"][-10:]
             if len(rows) >= 10 and sum(r["T"] for r in rows) / 10 < self.quiet_t:
                 return True
             if time.monotonic() >= deadline:
@@ -1050,7 +1058,7 @@ class Lab:
         sampler, seen, code, gone = ran
         label = code if isinstance(code, str) else None
         code = -9 if label else code
-        rec = read_jsonl(meter.records)[self._start_row(meter, run_id) :]
+        rec = meter_rows(meter)[self._start_row(meter, run_id) :]
         ledger = read_jsonl(paths["json"] + ".jobserver_ledger.jsonl")
         harness = harness_checks(
             rec,
@@ -1069,6 +1077,7 @@ class Lab:
         out = {
             "capture": paths["json"],
             "model_dir": meter.dir,
+            "meter_life": meter.manifest.get("life"),
             "manifest": {k: meter.manifest[k] for k in ("cores", "t_cap", "real_cpus")},
             "harness": harness,
             "affinity_seen": seen,
@@ -1109,7 +1118,7 @@ class Lab:
 
     def settle(self, meter: Meter) -> None:
         """The meter has closed: its `no_sample` share joins each of its runs; a refusal there takes the costs back."""
-        rows = read_jsonl(meter.records)
+        rows = meter_rows(meter)
         check = no_sample(
             next((r for r in rows if r.get("row") == "closing"), None), [r for r in rows if r.get("row") == "tick"]
         )
@@ -1122,7 +1131,7 @@ class Lab:
                     run.pop("costs", None)
 
     def _start_row(self, meter: Meter, label: str) -> int:
-        rows = read_jsonl(meter.records)
+        rows = meter_rows(meter)
         for i in range(len(rows) - 1, -1, -1):
             if rows[i].get("row") == "mark" and rows[i].get("label") == label:
                 return i

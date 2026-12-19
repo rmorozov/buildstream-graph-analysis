@@ -106,6 +106,7 @@ and never deletes a finished lab's run dir before its lab.json (race.py). Under 
 call-phase skip counts against `LAB_ROOT_SKIPS` (`conftest.tally`): ENOSYS acct and a failing `mount` on PATH, rc 0 at
 the base, rc 1 after. Walk, lab and cost guards: `196 passed` at `-n 2` (root; uid 65534 in a chowned cgroup), `24
 passed` under `-m lab_root -p no:xdist` with BGA_EXPECT_DEV.
+**Codex pass 3.** `tools/vcpu/ident.py` keys every process (sandbox, pid, start); each meter row carries its `life`.
 
 **Mutation table** (copy, mutate, run the named cells at `-n 2`, restore from the copy):
 
@@ -116,8 +117,7 @@ passed` under `-m lab_root -p no:xdist` with BGA_EXPECT_DEV.
 | v4.4 F3 | unwind set back to TERM, HUP, INT | QUIT and RT walk cells | 5 failed, 10 passed |
 | A7 | pthread_sigmask block in `critical()` | capture's SigBlk != 0 | 4 failed |
 | A9, v4.6 4 | teardown not a section / a bool flag for the depth | meter_stop x3 / nested section | 1 failed each |
-| v4.4 F2 | manifest read on existence | stale manifest at meter_popen | 1 failed |
-| v4.4 F5 | O_RDWR on .lab.lock | both 65534 cells (root 0444 lock) | 2 failed |
+| v4.4 F2, F5 | manifest read on existence / O_RDWR on .lab.lock | stale manifest at meter_popen / both 65534 cells (root 0444 lock) | 1 / 2 failed |
 | v4.4 F7, L3 (v4.5) | write_json writes in place / no lab.json.*.tmp sweep | RLIMIT_FSIZE cell | 1 failed each |
 | L2 (v4.5), v4.6 3 | sweep ignores pidns / no flock, no ENOENT tolerance | other namespace / two sweepers x 50 | 1 failed each |
 | delegation, v4.6 1 | probe refuses only on EACCES / only mkdirs | EROFS remount / 65534 outside its subtree | 1 failed each |
@@ -125,8 +125,7 @@ passed` under `-m lab_root -p no:xdist` with BGA_EXPECT_DEV.
 | v4.6 5-8 | exit code, not the ack / /proc/<getpid()> / uid-0 leftover dropped / no presence check | removed cgroup / `unshare -p -f` / 65534 sweep / hidden cgroup.kill | 1 failed each |
 | L1 (v4.6), A5 | the sweep waits 5 s per dir / a timeout read as empty | frozen stale member / past REAP_S 1 s | 1 failed each |
 | P9-2 | v4.6's dash shim (`>&"$1"`) | fd 13 and 25 (BGA_EXPECT_DEV: the fixture's probe fails) | 2 errors |
-| P9-4, P9-5 | the thread raises SystemExit itself / ALRM back in the set | TERM in the Sampler's section / ALRM | 1 failed each |
-| P10-2 | `clean_out` before the sweep / one plain `shutil.rmtree` | order cell / refilled meter dir | 1 failed each |
+| P9-4, P9-5, P10-2 | the thread raises SystemExit itself / ALRM back in the set / `clean_out` before the sweep / one plain `shutil.rmtree` | TERM in the Sampler's section / ALRM / order cell / refilled meter dir | 1 failed each |
 | P10-4, P10-5, P10-6 | `BGA_EXPECT_DEV` dropped / `lab_root` census off / lab.json replaced again / stale run dir kept | ci.yml / read-only cgroup2 / write-once / rerun | 1 failed each |
 | CI job 155750003519 | `staged` yields REPO (no 0755 copy): the runner's checkout is 0700 to 65534 | the tree copied under a 0700 dir, run as root | 6 failed, 6 passed (12 passed after) |
 | Codex #427 pass 2, 1 | `run_verdict` reads the harness alone / `settle` resets `passed` on the harness | harness passes, C2 fails (escape) | 1 failed, 1 passed each |
@@ -134,6 +133,7 @@ passed` under `-m lab_root -p no:xdist` with BGA_EXPECT_DEV.
 | Codex #427 1, 2 + breaker | `files` only / no XDG_CACHE_HOME, `cachedir:` or removal / link kept verbatim / no escape refusal / rmtree on a link / `left: None` / outside critical / unquoted | dir symlink / two runs' caches / abs_in / `..`, `../outside` / linked cache / no strerror / depth 1 / `a b: c` | 1 failed each (3 for the escape) |
 | P6-2 | the root census reads setup skips (the base) / `tally` drops the call phase | ENOSYS, mount / + the tally cell | 2 / 3 failed |
 | L3 (v4.6) | the meter ignores --control-dir | socket outside the control dir | 4 failed |
+| Codex #427 pass 3, 1, 2 | `lab.meter_rows` ignores `life` / free_runs on the innermost pid alone / `proc_key` drops the sandbox / drops the start / the meter books no `peer_start` | two lifetimes on one dir, the first starved / box B's cc1 and box A's reused pid 5 / C2 peak, key cell / free_runs, c3, keys, cost span / charge row | 1 / 1 / 2 / 4 / 1 failed |
 
 Green under their mutation, each for a measured reason: the Popen pid written after Popen (A4: interpreter start
 outlasts the write); registration after the manifest wait (F4: cgroup.kill of meter/ removes it); teardown not killing

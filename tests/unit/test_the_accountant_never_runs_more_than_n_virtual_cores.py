@@ -386,6 +386,36 @@ def test_a_charge_row_records_start_lag_and_one_end(make):
     assert rows[-1]["row"] == "closing" and any(r["row"] == "tick" for r in rows)
 
 
+def _start_ticks(pid):
+    with open(f"/proc/{pid}/stat", encoding="utf-8") as fh:
+        return int(fh.read().rpartition(")")[2].split()[19])
+
+
+def test_a_charge_row_carries_the_peers_start_ticks_and_invocation_as_its_hook_logs_them(make):
+    """Codex pass 3 on #427: `ident.proc_key` joins a charge to the hook's (inv, pid, start), so the meter books all three."""
+    env = {**os.environ, "BST_TRACE_INVOCATION": "boxQ"}
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], env=env)
+    try:
+        deadline = time.monotonic() + 5  # exec closes the errpipe before it maps the new environ: wait for argv
+        while b"time.sleep" not in open(f"/proc/{child.pid}/cmdline", "rb").read() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert acc.peer_identity(child.pid) == (_start_ticks(child.pid), "boxQ")
+    finally:
+        child.kill()
+        child.wait()
+    m = make(4)
+    Client(m).charge()
+    advance(m, 1)
+    m.close_row()
+    rows = [json.loads(ln) for ln in open(os.path.join(m.dir, "records.jsonl"))]
+    (row,) = [r for r in rows if r["row"] == "charge"]
+    with open("/proc/self/environ", "rb") as fh:
+        own = dict(kv.partition(b"=")[::2] for kv in fh.read().split(b"\0") if kv)
+    assert row["peer_start"] == _start_ticks(os.getpid())
+    assert row["peer_inv"] == own.get(b"BST_TRACE_INVOCATION", b"").decode()
+    assert {r["life"] for r in rows} == {m.life}, "every row names its meter's lifetime"
+
+
 # --- the walk ----------------------------------------------------------------------------------------
 def _nudge(t, tenant):
     """Keep step times off the tick grid and the tenant edges the oracle cannot order."""

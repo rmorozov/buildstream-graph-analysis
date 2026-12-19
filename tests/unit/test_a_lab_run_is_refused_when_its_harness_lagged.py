@@ -22,7 +22,7 @@ import types
 import pytest
 
 from bga.correlate import safe_builder_cap
-from tools.vcpu import lab, runcg, stage, topology
+from tools.vcpu import checks, costs, ident, lab, runcg, stage, topology
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 WALK = REPO / "tests" / "unit" / "test_nothing_the_lab_starts_outlives_it.py"
@@ -511,6 +511,83 @@ def alive(pid):
     except ProcessLookupError:
         return False
     return pathlib.Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+
+
+# Two sandboxes' pid 5; box A's process execs cc1 (same start) and is charged; box B's runs free; box A's pid 5 is
+# reused later (start 1200) and runs free with no END. Real hook lines (`hook.c`'s head), read by the real parsers.
+IDENT_LINES = [
+    "START pid=5 ppid=1 ts=1.000000000 element=a.bst inv=boxA start=1000 argv=whole cmd=/bin/sh -c cc1\n",
+    "START pid=5 ppid=1 ts=1.100000000 element=a.bst inv=boxA start=1000 argv=whole cmd=/x/cc1 a.c\n",
+    "START pid=5 ppid=1 ts=1.200000000 element=b.bst inv=boxB start=1005 argv=whole cmd=/x/cc1 b.c\n",
+    "END pid=5 ppid=1 ts=2.000000000 element=a.bst inv=boxA utime=0.1 stime=0.0 start=1000 argv=whole cmd=/x/cc1 a.c\n",
+    "END pid=5 ppid=1 ts=3.000000000 element=b.bst inv=boxB utime=0.1 stime=0.0 start=1005 argv=whole cmd=/x/cc1 b.c\n",
+    "START pid=5 ppid=1 ts=4.000000000 element=a.bst inv=boxA start=1200 argv=whole cmd=/x/cc1 c.c\n",
+]
+IDENT_CHARGE = {"row": "charge", "element": "a.bst", "peer_pid": 7005, "peer_nspid": [7005, 5], "peer_start": 1000}
+IDENT_CHARGE["peer_inv"] = "boxA"
+
+
+def ident_trace(tmp_path, parse=lab.parse_trace, tool="cc1"):
+    path = tmp_path / "ident.log"
+    path.write_text("".join(line.replace("/x/cc1", f"/x/{tool}") for line in IDENT_LINES))
+    return parse(path)
+
+
+class TestOneProcessIdentityThroughEveryConsumer:
+    """Codex pass 3 on #427: (sandbox, pid, start) from `ident.proc_key`, the same in lab, checks and costs."""
+
+    def test_colliding_pids_are_two_processes_an_exec_is_one_and_a_reuse_is_another(self, tmp_path):
+        keys = [ident.proc_key(r) for r in ident_trace(tmp_path)]
+        assert keys[0] == keys[1] == keys[3] == ("boxA", 5, 1000), "an exec keeps the process"
+        assert keys[2] == keys[4] == ("boxB", 5, 1005) and keys[5] == ("boxA", 5, 1200)
+        assert ident.proc_key(IDENT_CHARGE) == keys[0]
+
+    def test_free_runs_names_box_b_and_the_reuse_not_the_charged_exec(self, tmp_path):
+        assert lab.free_runs(ident_trace(tmp_path), [IDENT_CHARGE]) == [5, 5]
+
+    def test_c2_counts_both_sandboxes_work_and_the_exec_once(self, tmp_path):
+        live, kinds, work, peak = {}, {}, 0, 0
+        for r in sorted(ident_trace(tmp_path), key=lambda r: (r["ts"], r["event"] != "END")):
+            work += checks._hook_row(r, live, kinds, ((), {"cc1"}))
+            peak = max(peak, work)
+        assert (peak, work) == (2, 1), "box A's and box B's cc1 at 1.2 s; the reuse still live"
+
+    def test_c3_sees_box_b_exit_and_not_the_reused_pids(self, tmp_path):
+        ends = [r for r in ident_trace(tmp_path) if r["event"] == "END"]
+        held = {"event": "acquire", "tokens": 1, "pid": 5, "tool": "cc1", "pidns": "pid:[1]"}
+        ledger = [held | {"inv": "boxB", "element": "b.bst", "start": 1005}]
+        ledger.append(held | {"inv": "boxA", "element": "a.bst", "start": 1200})
+        out = checks.c3(ledger, "fixed", exited=ends)
+        assert {h["element"]: h["exited"] for h in out["unpaired"]} == {"b.bst": True, "a.bst": None}
+
+    def test_the_cost_table_prints_box_b_span_alone(self, tmp_path):
+        rows = ident_trace(tmp_path, costs.trace_rows, "make")  # cc1 is a miniature: the table prints no wall for it
+        spans = costs.no_charge_spans(rows, ident.ProcSet([IDENT_CHARGE]))
+        assert spans == {"make": {"count": 1, "span_s": pytest.approx(1.8)}}
+
+
+class TestOneMeterLifetimeIsSettledFromItsOwnRows:
+    """Codex pass 3 on #427: records.jsonl is appended by every meter on its dir; settle() reads its own lifetime."""
+
+    def test_a_second_meter_on_the_dir_settles_from_its_own_closing_row(self, tmp_path):
+        topo = topology.build({"family": "chain", "depth": 1, "units": "1", "unit_s": "0.1,0.0"}, 1, "unstaged")
+        tj = topology.write(topo, tmp_path / "t") / "bga-topology.json"
+        lives = []
+        for _ in range(2):
+            meter = lab.Meter(tmp_path / "m", tj, 4)
+            time.sleep(0.2)
+            meter.stop()
+            lives.append(meter)
+        rows = lab.read_jsonl(lives[1].records)
+        first, second = (r for r in rows if r["row"] == "closing")
+        assert (first["life"], second["life"]) == (lives[0].manifest["life"], lives[1].manifest["life"])
+        first["no_runnable"] = 10**6  # the first lifetime starved: its closing row alone refuses
+        pathlib.Path(lives[1].records).write_text("".join(json.dumps(r) + "\n" for r in rows))
+        box = lab.Lab.__new__(lab.Lab)
+        box.runs = [{"_meter": lives[1], "harness": {"exit": {"verdict": "pass"}}, "checks": {}, "costs": {}}]
+        lab.Lab.settle(box, lives[1])
+        assert box.runs[0]["harness"]["no_sample"]["verdict"] == "pass" and box.runs[0]["refused"] == []
+        assert "costs" in box.runs[0]
 
 
 class TestTheRunsCgroup:

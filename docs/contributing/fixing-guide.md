@@ -432,6 +432,8 @@ tools/vcpu/runcg.py          one cgroup v2 per lab run: the shim's join, cgroup.
                          the stale sweep
 tools/vcpu/readers.py        every core-count read and what a modelled capture does
 tools/vcpu/wrap.py           the `.modelled.` wrapper a modelled capture's JSON carries
+tools/vcpu/ident.py          one process identity (sandbox, pid, start) across the
+                         hook, meter and ledger rows, and one meter lifetime
 tools/jobserver/memory.py    the gate that withholds a token for measured RSS
                          when no plan names a peak
 tools/nix_store_fetch.py     the examples' pinned make, fetched and

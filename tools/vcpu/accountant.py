@@ -11,7 +11,8 @@ kind outside KINDS. A width-w charge splits its declared seconds over w threads.
 Topology file: {"defaults": {kind: s}, "probe_s": 0, "steps": {"<element>.bst": {kind: {key: s}}}} (UX-2274).
 Control socket: listen <dir> <nonce> | mark <label> | drop <id> | stop | selftest <K>; <dir> and <label> are
 percent-escaped, as an element and a key are; its dir is made under --control-dir (default /tmp). One meter holds
-`meter.lock` in its directory for its life. A charge row carries the peer's NSpid vector, host first.
+`meter.lock` in its directory for its life. A charge row carries the peer's NSpid vector (host first), its start
+ticks and its invocation; every row carries the lifetime's `life`, which the manifest names.
 SIGTERM, SIGINT and SIGHUP stop it (INT and HUP unless inherited ignored): the closing row, the socket directory removed.
 Charge line: charge <kind> <element> <key> <width> <t0_ns> -> done <virtual_ns> <cpu_ns> | err <reason>.
 """
@@ -165,6 +166,7 @@ class Conn:
         except (OSError, struct.error):
             self.peer_pid = None
         self.peer_nspid = nspid(self.peer_pid) if self.peer_pid else None
+        self.peer_start, self.peer_inv = peer_identity(self.peer_pid) if self.peer_pid else (None, None)
 
 
 def nspid(pid: int):
@@ -174,6 +176,17 @@ def nspid(pid: int):
             if line.startswith("NSpid:"):
                 return [int(p) for p in line.split()[1:]]
     return None
+
+
+def peer_identity(pid: int):
+    """(start ticks, BST_TRACE_INVOCATION) of the peer, as its hook logs them: start= and inv= ("" unset); None unread."""
+    start = inv = None
+    with contextlib.suppress(OSError, ValueError, IndexError), open(f"/proc/{pid}/stat", encoding="utf-8") as fh:
+        start = int(fh.read().rpartition(")")[2].split()[19]) or None
+    with contextlib.suppress(OSError), open(f"/proc/{pid}/environ", "rb") as fh:
+        words = [kv.partition(b"=") for kv in fh.read().split(b"\0")]
+        inv = next((v.decode(errors="replace") for k, _, v in words if k == b"BST_TRACE_INVOCATION"), "")
+    return start, inv
 
 
 @dataclasses.dataclass
@@ -249,6 +262,7 @@ class Meter:
         self.selftest_cpu_ns = None
         self.stopping = self.closed = False
         self.nonce = secrets.token_hex(16)
+        self.life = secrets.token_hex(8)  # each lifetime's rows carry it: records.jsonl outlives a meter
         self.sel = selectors.DefaultSelector()
         self.control_dir = ""
         self.control_root = o["control_dir"] or "/tmp"
@@ -404,7 +418,7 @@ class Meter:
                 print(json.dumps(d), file=sys.stderr)  # the file is torn: the closing row goes where it can
             return
         try:
-            _append(self.rec_fd, json.dumps(d) + "\n")
+            _append(self.rec_fd, json.dumps({**d, "life": self.life}) + "\n")
         except OSError:
             self.write_errors += 1
             self.row_failed = True  # no row follows a torn one; serve() exits 1
@@ -475,6 +489,7 @@ class Meter:
                     "profile": self.topology_ref,
                     "control": path,
                     "nonce": self.nonce,
+                    "life": self.life,
                     "dir": d,
                     "mono0": self.mono0,
                     "pid": os.getpid(),
@@ -613,6 +628,8 @@ class Meter:
                 "start_lag_ms": c.start_lag_ms,
                 "peer_pid": conn.peer_pid,
                 "peer_nspid": conn.peer_nspid,
+                "peer_start": conn.peer_start,
+                "peer_inv": conn.peer_inv,
             }
         )
         self._write_stat()

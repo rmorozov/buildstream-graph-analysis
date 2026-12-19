@@ -18,7 +18,7 @@ import os
 import re
 from typing import TypeGuard
 
-from tools.vcpu import lab, topology, wrap
+from tools.vcpu import ident, lab, topology, wrap
 
 CHECKERS = ("C1", "C2", "C3", "C4")
 POOL_ARMS = ("auto", "patched", "fixed")
@@ -122,6 +122,7 @@ def c1(ledger, arm: str, *, seed, vault_close=None) -> dict:
 
 
 def _holder(row: dict) -> tuple:
+    """The ledger plane's holder, tools/jobserver/audit.py's: the client's getpid with its start, else inv and pidns."""
     start = row.get("start")
     tail = (start,) if _int(start) and start > 0 else (row.get("inv") or "", row.get("pidns") or "")
     return (row.get("pid"), *tail)
@@ -157,25 +158,33 @@ def unpaired(ledger) -> dict:
     for row in ledger:
         event, tokens = row.get("event"), row.get("tokens")
         if event == "acquire" and _int(tokens) and tokens > 0:
-            holds.setdefault(_holder(row), []).append([tokens, row.get("tool"), row.get("element")])
+            holds.setdefault(_holder(row), []).append(
+                [tokens, row.get("tool"), row.get("element"), ident.proc_key(row)]
+            )
         elif event in ("release", "leaked", "closed") and _int(row.get("pid")):
             _closing(holds, row)
         elif event == "closed" and row.get("element"):  # a sandbox-exit refund (pid null) pays its element's holds
             for key in [k for k, v in holds.items() if all(h[2] == row["element"] for h in v)]:
                 del holds[key]
-    return {k: {"tokens": sum(h[0] for h in v), "tool": v[-1][1], "element": v[-1][2]} for k, v in holds.items() if v}
+    return {
+        k: {"tokens": sum(h[0] for h in v), "tool": v[-1][1], "element": v[-1][2], "proc": v[-1][3]}
+        for k, v in holds.items()
+        if v
+    }
 
 
 def c3(ledger, arm: str, *, exited=(), acquires_landed=None, product=None) -> dict:
-    """Every raw acquire paired with a release or refund per holder (pid, start); each unpaired holder's exit named."""
+    """Every raw acquire paired with a release or refund per holder (pid, start); each unpaired holder's exit named.
+
+    `exited`: the hook's END rows (or bare pids, any sandbox): a holder exited when one is its `ident.proc_key`."""
     if not has_pool(arm):
         return _na("arm off runs no jobserver pool")
     if ledger is None:
         return _unjudged("no ledger file was copied out")
     rows = [r for r in ledger if r.get("event") == "acquire"]
-    left = unpaired(ledger)
+    left, ended = unpaired(ledger), ident.ProcSet(exited)
     holders = [
-        {"pid": k[0], "key": list(k[1:]), **v, "exited": (k[0] in exited) or None}
+        {"pid": k[0], "key": list(k[1:]), **v, "exited": (v.pop("proc") in ended) or None}
         for k, v in sorted(left.items(), key=str)
     ]
     out = {
@@ -226,17 +235,18 @@ def _hook_row(r: dict, live: dict, kinds: dict, ctx) -> int:
     """One START or END into the live sandboxes and processes; returns the change in live work."""
     decisions, tools = ctx
     el = r["element"]
-    box = (r.get("inv") or el, el)  # as pair_events: a sandbox is its invocation, and a pid is per sandbox
-    key = (box[0], r["pid"])
+    key = ident.proc_key(r)  # as pair_events: a pid is per sandbox
+    box, held = (key[0], el), kinds.get(key[:2])
     delta = 0
-    if key in kinds:  # an END, or an exec START that replaces the process's image
-        gone, was_work = kinds.pop(key)
-        live[gone] -= 1
-        delta -= was_work
+    # a START replaces the pid's process (an exec keeps its start; a reuse means it is gone); an END only its own
+    if held and (r["event"] == "START" or ident.same(key, held[0])):
+        del kinds[key[:2]]
+        live[held[1]] -= 1
+        delta -= held[2]
     if r["event"] == "START":
-        kinds[key] = (box, r["tool"] in tools and _joined(decisions, el))
+        kinds[key[:2]] = (key, box, r["tool"] in tools and _joined(decisions, el))
         live[box] = live.get(box, 0) + 1
-        delta += kinds[key][1]
+        delta += kinds[key[:2]][2]
     return delta
 
 
@@ -440,7 +450,7 @@ def read_run(topo: dict, s: dict, paths: dict, rec, trace, **facts) -> dict:
         "C3": c3(
             ledger,
             arm,
-            exited={r["pid"] for r in trace if r["event"] == "END"} | set(facts.get("exited", ())),
+            exited=[r for r in trace if r["event"] == "END"] + list(facts.get("exited", ())),
             acquires_landed=_landed(paths["json"] + ".jobserver_ledger.jsonl"),
             product=pool.get("leaks_by_cause"),
         ),

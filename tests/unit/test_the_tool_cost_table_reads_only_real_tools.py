@@ -27,7 +27,7 @@ from tests.unit.test_a_lab_run_is_refused_when_its_harness_lagged import (  # no
     tools,
     topo_dir,
 )
-from tools.vcpu import costs, lab, runcg
+from tools.vcpu import costs, ident, lab, runcg
 
 RECORD = struct.Struct("<BBHIIIIIIf" + "H" * 8 + "16s")
 TICK = 0.01
@@ -273,6 +273,29 @@ class TestMiniatureAndSpans:
         )
         spans = costs.no_charge_spans(rows, charged={202})
         assert spans == {"cmake": {"count": 1, "span_s": pytest.approx(2.5)}}
+
+    def test_a_lifetime_is_its_sandbox_pid_and_start_not_its_pid(self, tmp_path):
+        """Codex pass 3 on #427: two sandboxes' make at pid 5, box A's charged under its cc1 child, box A's pid 5
+        reused by a second make (start 1200) after its first died: box B's and the reuse's spans print."""
+        head = "pid={} ppid={} ts={} element={} inv={}{} start={} argv=whole cmd=/usr/bin/{}\n"
+        cpu = " utime=0.1 stime=0.0"
+        rows = [
+            ("START", 5, 1, 1.0, "a.bst", "boxA", "", 1000, "make"),
+            ("START", 6, 5, 1.1, "a.bst", "boxA", "", 1001, "cc1"),
+            ("START", 5, 1, 1.2, "b.bst", "boxB", "", 1005, "make"),
+            ("START", 6, 5, 1.3, "b.bst", "boxB", "", 1006, "cc1"),
+            ("END", 6, 5, 1.9, "a.bst", "boxA", cpu, 1001, "cc1"),
+            ("END", 5, 1, 2.0, "a.bst", "boxA", cpu, 1000, "make"),
+            ("END", 6, 5, 2.9, "b.bst", "boxB", cpu, 1006, "cc1"),
+            ("END", 5, 1, 3.0, "b.bst", "boxB", cpu, 1005, "make"),
+            ("START", 5, 1, 4.0, "a.bst", "boxA", "", 1200, "make"),
+            ("END", 5, 1, 5.0, "a.bst", "boxA", cpu, 1200, "make"),
+        ]
+        log = tmp_path / "hook.log"
+        log.write_text("".join(f"{r[0]} " + head.format(*r[1:]) for r in rows))
+        charge = {"row": "charge", "element": "a.bst", "peer_nspid": [7006, 6], "peer_start": 1001, "peer_inv": "boxA"}
+        spans = costs.no_charge_spans(costs.trace_rows(log), ident.ProcSet([charge]))
+        assert spans == {"make": {"count": 2, "span_s": pytest.approx(1.8 + 1.0)}}
 
 
 class TestElementsAreAMeasuredJoin:

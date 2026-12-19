@@ -12,7 +12,7 @@ where two token clients share a short pool and one of them is on the critical pa
 
 ## Decomposition
 
-surfaces: a new `examples/20-*` fixture (a giant plus a wide sibling off the critical path, both joined), a
+surfaces: a new `examples/21-grant-order` fixture (a giant plus a wide sibling off the critical path, both joined), a
 `graviton_arms.sh` mode
 guards: none; a reading
 gap: no fixture has two token clients at builders > cores
@@ -20,8 +20,10 @@ track: judgement — the fixture's shape
 
 ## Required Fix
 
-A fixture and an arms mode that read off, auto (with `UX-2140`) and auto with `BGA_ADMISSION=1`, 3 repeats each, with the
-giant's effective width per arm.
+A fixture (`examples/21-grant-order`) and an arms mode (`graviton_arms.sh grant`) that read off, auto (with `UX-2140`),
+auto with `BGA_ADMISSION=1` and auto with `--bst-patch jobserver` (the patch refuses admission, so it is its own arm;
+under it the scheduler competes with the giant's make for every released token, so grant order is live there), 3
+interleaved repeats each, with the giant's span, peak and effective width per arm.
 
 ## Out of Scope
 
@@ -29,6 +31,6 @@ Building ranked grants (`UX-2142`).
 
 ## Acceptance Test
 
-The three arms pasted in the Outcome with the giant's width; a loss is a gap beyond the arms' own min-max spread.
+The four arms pasted in the Outcome with the giant's width; a loss is a gap beyond the arms' own min-max spread.
 
 ## Outcome

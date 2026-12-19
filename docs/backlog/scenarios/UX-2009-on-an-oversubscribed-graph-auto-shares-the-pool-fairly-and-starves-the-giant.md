@@ -42,5 +42,6 @@ between that and refusing a builders count above cores, so that the recommendati
 ## Acceptance Test
 
 A rerun of the `mixed` leg on x64 reads auto32 at or below off32, with the giant's effective width at least 6.5.
+The leg also prints a `patched32` arm (auto at 32 builders under `--bst-patch jobserver`): reported, not gating.
 
 ## Outcome

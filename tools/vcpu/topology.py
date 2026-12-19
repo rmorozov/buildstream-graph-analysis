@@ -27,7 +27,7 @@ import sys
 
 from tools.vcpu.stage import MANIFEST
 
-GENERATOR_VERSION = 1
+GENERATOR_VERSION = 2
 FAMILIES = ("chain", "wide", "layered", "fanin-objects", "fanin-libs", "mixed")
 BUILD_SYSTEMS = ("make", "ninja", "cmake-make", "cmake-ninja")
 ARMS = ("off", "auto", "patched", "fixed")
@@ -476,7 +476,8 @@ def _recipe(el):
     if configure:
         text += "  configure-commands:\n" + "".join(f"  - {c}\n" for c in configure)
     text += f"  build-commands:\n  - {build_cmd}\n  install-commands:\n"
-    text += f'  - mkdir -p "%{{install-root}}{dest}"\n  - cp {artifact} "%{{install-root}}{dest}/"\n'
+    # the staged toolchain has cmake and no coreutils: an install with mkdir or cp exits 127
+    text += f'  - cmake -E make_directory "%{{install-root}}{dest}"\n  - cmake -E copy {artifact} "%{{install-root}}{dest}/"\n'
     return text
 
 

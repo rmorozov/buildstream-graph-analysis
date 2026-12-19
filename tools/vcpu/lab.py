@@ -832,8 +832,8 @@ def deadline_s(topo: dict, n: int, arm: str, all_jobs: bool, per_element_s: floa
 
 
 def queued_burst_s(ticks, t_end: float, cpus: int, window: float = 10.0) -> float:
-    """Seconds of the `window` ending at wall `t_end` in which runnable - 1 exceeded the real CPUs while work ran."""
-    return sum(0.1 for t in ticks if t_end - window < t["wall"] <= t_end and t["R"] > 0 and t["runnable"] - 1 > cpus)
+    """Seconds of `window` ending at `t_end` with runnable - 1 over the real CPUs while work ran (ticks counted: <3.12 sum)."""
+    return sum(1 for t in ticks if t_end - window < t["wall"] <= t_end and t["R"] > 0 and t["runnable"] - 1 > cpus) / 10
 
 
 def token_flow(ledger, ticks=(), cpus=0) -> dict:

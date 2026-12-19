@@ -30,3 +30,18 @@ Running it: the owner's host. A default change.
 
 `test_every_row_has_a_leg_and_every_leg_carries_its_arms` names `UX-2215` and `UX-2216` among the rows and finds the
 six arms in the dry run's `patched` entry; drop the leg and it reds.
+
+## Outcome (round 225, 2026-12-19) — 🟢 Done
+
+**Premise:** held — the owner's run had no `--bst-patch` leg.
+
+`tools/owner_reading.py` carries `patched` (rows `UX-2216`, `UX-2215`; 40 min upper bound), and its entry
+keeps `tools/patched_arms.py`'s reading beside the builds. `--dry-run` writes the six arms x three repeats.
+
+| Mutation | Reddened |
+|---|---|
+| the `patched` leg removed from `LEGS` | `test_every_row_has_a_leg_and_every_leg_carries_its_arms` (rows miss `UX-2215`, `UX-2216`) |
+
+### Deviation from the Required Fix
+
+None.

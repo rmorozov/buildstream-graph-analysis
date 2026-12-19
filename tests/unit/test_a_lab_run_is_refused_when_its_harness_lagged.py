@@ -319,6 +319,17 @@ class TestThePlan:
         assert len(capsys.readouterr().out.splitlines()) == 3  # k = 3 seeds
         assert not (tmp_path / "cap.py.ran").exists()
 
+    @pytest.mark.parametrize("flag, want", [([], [7, 9]), (["--seeds", "5"], [5])])
+    def test_the_plans_seeds_are_run_unless_the_flag_names_others(self, tmp_path, capsys, flag, want):
+        """Codex pass 4 on #427: `--seeds` defaulted to 1,2,3 and the topology's plan seeds were never read."""
+        topo = topology.build(
+            {"family": "chain", "depth": 1, "units": "1", "unit_s": "2.0,0.0", "seeds": "7,9"}, 1, "x"
+        )
+        root = topology.write(topo, tmp_path / "topo")
+        argv = [str(root), "--out", str(tmp_path / "o"), "--cores", "4", "--arms", "off", "--plan", *flag]
+        assert lab.main(argv) == 0
+        assert sorted({json.loads(line)["seed"] for line in capsys.readouterr().out.splitlines()}) == want
+
 
 # --- the harness refusals, each alone at its bound -----------------------------------------------------------
 

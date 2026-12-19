@@ -133,7 +133,7 @@ passed` under `-m lab_root -p no:xdist` with BGA_EXPECT_DEV.
 | Codex #427 1, 2 + breaker | `files` only / no XDG_CACHE_HOME, `cachedir:` or removal / link kept verbatim / no escape refusal / rmtree on a link / `left: None` / outside critical / unquoted | dir symlink / two runs' caches / abs_in / `..`, `../outside` / linked cache / no strerror / depth 1 / `a b: c` | 1 failed each (3 for the escape) |
 | P6-2 | the root census reads setup skips (the base) / `tally` drops the call phase | ENOSYS, mount / + the tally cell | 2 / 3 failed |
 | L3 (v4.6) | the meter ignores --control-dir | socket outside the control dir | 4 failed |
-| Codex #427 pass 3, 1, 2 | `lab.meter_rows` ignores `life` / free_runs on the innermost pid alone / `proc_key` drops the sandbox / drops the start / the meter books no `peer_start` | two lifetimes on one dir, the first starved / box B's cc1 and box A's reused pid 5 / C2 peak, key cell / free_runs, c3, keys, cost span / charge row | 1 / 1 / 2 / 4 / 1 failed |
+| Codex #427 passes 3, 4 | `lab.meter_rows` ignores `life` / free_runs on the innermost pid alone / `proc_key` drops the sandbox / drops the start / the meter books no `peer_start` / `--seeds` defaults to 1,2,3 / UX-2274 accepts `recc_mode: warm` | two lifetimes on one dir, the first starved / box B's cc1 and box A's reused pid 5 / C2 peak, key cell / free_runs, c3, keys, cost span / charge row / plan seeds 7,9 / a warm topology | 1 / 1 / 2 / 4 / 1 / 1 / 1 failed |
 
 Green under their mutation, each for a measured reason: the Popen pid written after Popen (A4: interpreter start
 outlasts the write); registration after the manifest wait (F4: cgroup.kill of meter/ removes it); teardown not killing

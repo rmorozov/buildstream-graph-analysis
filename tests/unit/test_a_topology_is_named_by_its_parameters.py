@@ -287,6 +287,7 @@ class TestTheFamilies:
             {"family": "fanin-libs", "link_inputs": 257},
             {"build_system": "bazel"},
             {"units": "a:2,b:3"},
+            {"recc_mode": "warm"},  # Codex pass 4 on #427: hashed into the name, never run warm
         ):
             with pytest.raises(ValueError):
                 _topo(bad)

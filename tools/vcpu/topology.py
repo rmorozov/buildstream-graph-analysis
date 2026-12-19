@@ -181,8 +181,8 @@ def resolve(params=None, seed=0):
         "max_jobs": _knob(raw["max_jobs"], "max_jobs"),
         "builders": _knob(raw["builders"], "builders"),
     }
-    if project["recc_mode"] not in ("cold", "warm"):
-        raise ValueError("recc_mode: cold or warm")
+    if project["recc_mode"] != "cold":  # every run starts a fresh cache: a warm mode would be a label, not a run
+        raise ValueError("recc_mode: cold only; warm is not modelled")
     plan_raw = {**PLAN_DEFAULTS, **{k: v for k, v in over.items() if k in PLAN_DEFAULTS}}
     arms = _items(plan_raw["arms"])
     if not set(arms) <= set(ARMS):

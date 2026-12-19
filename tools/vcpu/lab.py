@@ -1336,7 +1336,7 @@ def main(argv=None) -> int:
     ap.add_argument("--out")
     ap.add_argument("--cores")
     ap.add_argument("--arms")
-    ap.add_argument("--seeds", default="1,2,3")
+    ap.add_argument("--seeds", default=None, help="default: the plan's seeds, else 1,2,3")
     ap.add_argument("--repeats", type=int)
     ap.add_argument("--c5", action="store_true")
     ap.add_argument("--hook-off", type=int, action="append", default=[], metavar="N")
@@ -1360,7 +1360,7 @@ def main(argv=None) -> int:
     plan = topo["plan"]
     cores = [int(c) for c in a.cores.split(",")] if a.cores else plan["cores"]
     arms = a.arms.split(",") if a.arms else plan["arms"]
-    seeds = [int(s) for s in a.seeds.split(",")]
+    seeds = [int(s) for s in a.seeds.split(",")] if a.seeds else plan.get("seeds") or [1, 2, 3]
     hook_off = [(n, a.hook_off_arm) for n in a.hook_off]
     try:
         specs = expand(topo, cores, arms, seeds, a.repeats or plan["repeats"], c5=a.c5, hook_off=hook_off)

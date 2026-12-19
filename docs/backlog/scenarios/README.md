@@ -242,7 +242,7 @@ task file, which is the only place it ever lived twice.
 | UX-2294 | [more than eight dead auth words leave a closed stdio unfilled](UX-2294-more-than-eight-dead-auth-words-leave-a-closed-stdio-unfilled.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2295 | [a backslashed auth option hides a magic-link word from jsgate](UX-2295-a-backslashed-auth-option-hides-a-magic-link-word-from-jsgate.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2296 | [a live relative auth word that names a stdio after make's chdir is filled into](UX-2296-a-live-relative-auth-word-that-names-a-stdio-after-make-s-chdir-is-filled-into.md) | capture | Low | R4 | 🔴 Not Started |
-| UX-2333 | [the lab's reference bounds are never applied, so every real run is judged on provisional ones](UX-2333-the-lab-s-reference-bounds-are-never-applied-so-every-real-run-is-judged-on-provisional-ones.md) | capture | Medium | R4, R5 | 🔴 Not Started |
+| UX-2333 | [the lab's reference bounds are never applied, so every real run is judged on provisional ones](UX-2333-the-lab-s-reference-bounds-are-never-applied-so-every-real-run-is-judged-on-provisional-ones.md) | capture | High | R4, R5 | 🔴 Not Started |
 | UX-2335 | [C3 cannot judge a pool whose clients are all plain make, because make writes no ledger rows](UX-2335-c3-cannot-judge-a-pool-whose-clients-are-all-plain-make-because-make-writes-no-ledger-rows.md) | capture | Low | R4, R5 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**

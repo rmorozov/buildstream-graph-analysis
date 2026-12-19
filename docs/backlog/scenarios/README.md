@@ -201,7 +201,6 @@ task file, which is the only place it ever lived twice.
 | UX-2085 | [an unstamped holder's reused pid reads alive at the final read](UX-2085-an-unstamped-holders-reused-pid-reads-alive-at-the-final-read.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2086 | [an interrupt between the audit's refund and its booking refunds twice](UX-2086-an-interrupt-between-the-audits-refund-and-its-booking-refunds-twice.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2140 | [the pool withdraws only its own share of CPU pressure](UX-2140-the-pool-withdraws-only-its-own-share-of-cpu-pressure.md) | capture | High | R4, R5 | 🔴 Not Started |
-| UX-2141 | [does grant order ever cost: a giant beside a wide non-critical sibling](UX-2141-does-grant-order-ever-cost-a-giant-beside-a-wide-sibling.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 | UX-2142 | [the pool's own share goes to the least-slack element first](UX-2142-the-pools-own-share-goes-to-the-least-slack-element-first.md) | capture | Low | R4, R5 | 🔴 Not Started |
 | UX-2143 | [what the memory gate does for a joined element whose peak is unsettled](UX-2143-what-the-memory-gate-does-for-an-unsettled-joined-element.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 | UX-2180 | [a ledger tick carries the capacity it was read against](UX-2180-a-ledger-tick-carries-the-capacity-it-was-read-against.md) | capture | Medium | R4 | 🔴 Not Started |
@@ -214,7 +213,6 @@ task file, which is the only place it ever lived twice.
 | UX-2214 | [a patched sandbox carries the pool into the build without the bwrap shim](UX-2214-a-patched-sandbox-carries-the-pool-without-the-bwrap-shim.md) | capture | Medium | R5 | 🔴 Not Started |
 | UX-2218 | [casd's nested-execution pool sits outside the jobserver](UX-2218-casds-nested-execution-pool-sits-outside-the-jobserver.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-2219 | [the patch becomes a BuildStream branch and an answer on upstream #1968](UX-2219-the-patch-becomes-a-buildstream-branch-and-an-upstream-proposal.md) | capture | Medium | R5 | 🔴 Not Started |
-| UX-2221 | [the PoolController can withdraw a token the patched scheduler holds](UX-2221-the-pool-controller-can-withdraw-a-token-the-scheduler-holds.md) | capture | Medium | R5 | 🔴 Not Started |
 | UX-2226 | [a retried failed build loads a stale hook from its cached buildtree](UX-2226-a-retried-failed-build-loads-a-stale-hook-from-its-cached-buildtree.md) | capture | High | R4 | 🔴 Not Started |
 | UX-2230 | [a jobserver capture's plane2.json is refused by the export policy](UX-2230-a-jobserver-capture-s-plane2-json-is-refused-by-the-export-policy.md) | capture | Medium | R5 | 🔴 Not Started |
 | UX-2231 | [a refused patched snapshot leaves a run directory naming the version it disproved](UX-2231-a-refused-patched-snapshot-leaves-a-run-directory-naming-the-version-it-disproved.md) | capture | Low | R5 | 🔴 Not Started |

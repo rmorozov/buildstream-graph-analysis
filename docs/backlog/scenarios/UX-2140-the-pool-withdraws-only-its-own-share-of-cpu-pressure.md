@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** UX-2016's Decision (round 217, 2026-12-11) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:CodSpeed x64
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_the_pool_withdraws_only_its_own_share_of_cpu_pressure.py, tests/unit/test_a_pending_withdraw_takes_the_schedulers_next_release.py
 
 ## Motivation
 
@@ -85,8 +85,10 @@ Files:     tools/jobserver/controller.py (both own forms; outside_load, own_dema
            tests/unit/test_a_pending_withdraw_takes_the_schedulers_next_release.py
            tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py
            tests/unit/test_the_controller_decisions_are_summarized.py
-           tests/unit/test_the_patched_scheduler_holds_one_token_per_job.py
            tests/unit/test_the_bst_patch_refuses_moved_code.py (its stubs take install's 4th argument)
+           tools/native_trace/bwrap_shim.py docs/guides/cli.md tests/unit/test_the_protocol_names_every_row_kind.py
+           tests/unit/test_a_token_write_that_fails_part_way_is_booked_at_every_site.py
+           tests/unit/test_every_token_write_is_counted.py tests/conftest.py
 Size:      ~540 (controller 75, memory 30, bst_scheduler 22, bst_patch 14, lifecycle 15, tracer 6, arms 4, protocol
            20, harness 130, guards 225)
 Guard:     test_the_pool_withdraws_only_its_own_share_of_cpu_pressure.py: the e5 stock table unchanged; patched mixed
@@ -145,6 +147,11 @@ Amended:   (pass 2, 0 Highs) own_demand's quiet window doubles, from REVERSAL_TI
            ceiling 8 (on capacity 8 it posts no ticket and proves nothing). Pre-existing, filed: a tick outliving
            stop's join books after `final` (UX-2350); BGA_BST_PATCH and BGA_BST_PATCH_LEDGER reach bst's children
            (UX-2351).
+Amended:   (merged head, 0 Highs) the liveness check compares raw starttime with the shim's raw start, as the Broker
+           does; a live joined row with max_jobs null (no -j: manual, script) counts with want = capacity, an exited one
+           is skipped; a decisions file not ending in a newline reads own unknown. Residual: a start written across a
+           time-namespace boundary reads exited (no such boundary today); a complete row missing only its newline
+           reads unknown until the next row. Walk: the rule actors run in walk(rule=True), 20 seeds each arm.
 ```
 
 ## Attacks
@@ -184,6 +191,12 @@ PSI 24: mint 0 in every window, balanced 25/25 past the ticket read. A capacity 
 
 The session's answer, no third revision (0 Highs): 1-4 are folded into `Amended:`; 5 and 6 are filed as `UX-2350`
 and `UX-2351`.
+
+### Merged head
+
+Breaker on the merged head: 0 Highs; 2 Med (timens clock; null max_jobs); 2 Low (an unrecorded mark on a full fs,
+filed `UX-2352`; a short-by-newline row). Verifier (opus, high) hold on 3 Lows: timens, the reset-on-fail guard M15,
+and the stock walk never reaching own_demand. All fixed in 49a8c66d2; post-fix breaker 0 Highs, 2 Low residuals.
 
 ## Required Fix
 

@@ -13,7 +13,7 @@ file is the day-one summary, and
 
 | | |
 |---|---|
-| `make test` | the whole suite, which CI's matrix runs: **CI gates the merge** — the primary Python alone on the pull request, all four on push to main — and nothing merges red (`UX-995`). Wall clock moves >2x with the machine — the guide carries the readings |
+| `make test` | the whole suite but the root-only lab cells (`-m "not lab_root"`; CI runs them as root in their own step, and the lab's cgroup cells skip here without a delegated cgroup2, `UX-2275`); CI's matrix runs it: **CI gates the merge** — the primary Python alone on the pull request, all four on push to main — and nothing merges red (`UX-995`). Wall clock moves >2x with the machine — the guide carries the readings |
 | `make push-check` | **the gate before a push** (`UX-948`): `lint`, the touching selector against the merge-base, `dev_sizes.py --check`, `dev_close_task.py --check`; writes the push hook's marker only when all four pass |
 | `make test-touching` | just the files naming the modules your diff touched — a spread over the tree, not a duration; the guide carries it |
 | `make test-small` \| `-medium` \| `-large` \| `-fast` | tiers, from measured duration in `tests/tiers.py` |

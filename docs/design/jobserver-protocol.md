@@ -353,5 +353,6 @@ Every file it leaves says modelled: the output must end `.modelled.json` (each d
 output and the resource profile are wrapped as `{"schema": "bga-modelled-capture/1", "modelled", "capture"}`,
 and `--run-dir`, `--json`, `--plan` and `BGA_ADMISSION=1` exit 2. The bind's `jobserver_ledger.jsonl` is copied in
 every pool mode, with the vault's `FIONREAD` at the pool's close in the stamp (`vault_close`).
-`--model-no-hook` drops only the hook from `LD_PRELOAD` and is refused unless `--jobserver-pool fixed`: without the
-hook's END lines the memory gate holds a controlled pool at its seed.
+`--model-no-hook` drops only the hook from `LD_PRELOAD` and is refused where a controller runs (`--jobserver` on and
+`--jobserver-pool` not `fixed`; `--jobserver off` passes): without the hook's END lines the memory gate holds a
+controlled pool at its seed.

@@ -258,7 +258,7 @@ not be read whole (`UX-1641`).
 | `jobserver_pool_series` | `[t_us, pool]` at each tick where the pool changed, plus the first and last | `[]`: no tick |
 | `jobserver_rows_rejected` | counts of `admission_wait` and tick rows refused as malformed | both 0 |
 | `jobserver_tokens_by_element` | per element, tokens the wrapped tools held and their width series | `{}`: no wrapped acquire |
-| `jobserver_tokens_unmapped` | acquires no element owns | 0 |
+| `jobserver_tokens_unmapped` | acquires no element owns; under `--bst-patch` each `bst-scheduler` acquire is one (`UX-2222`) | 0 |
 | `jobserver_tokens_withheld` | wrapped-tool names whose held tokens no one element could be credited with: carried by two invocations, by none with a decision row, or onto an element another name already claims (`UX-2187`) | absent: no invocation map |
 | `jobserver_holds` | hold seconds per tool and per element: p50, p95, max of completed holds, `audited` and `open` holds as lower bounds (`UX-1514`) | `{}` per side: no acquire |
 | `jobserver_waits` | per element, client `waits` and relay `refill` seconds: p50, p95, max and the share that read fewer tokens than wanted (`UX-1517`) | `null` per side: no measured acquire |
@@ -336,7 +336,7 @@ builds: it is the token flow of an uncontended N-core build, said beside each ob
   the online count, which affinity cannot move, is only listed as `suspect, online-sized` (`C5b`); `cannot_see`
   names what neither sees.
 - `--hook-off N` adds one run with the hook left out of `LD_PRELOAD`, for the cost table. It is `off` only: a plan
-  asking it on `auto`, `dynamic` or `patched` exits 2 before the capture starts (no hook END lines, no memory gate reading,
+  asking it on `auto`, `fixed` or `patched` (`--hook-off-arm`) exits 2 before the capture starts (no hook END lines, no memory gate reading,
   so the controller would hold the pool at its seed).
 - `--acct` (root) takes over the host's process accounting for the run and turns it off after; without it the cost
   table is the hook's gross rows, `acct not requested` ([cli.md](cli.md)).

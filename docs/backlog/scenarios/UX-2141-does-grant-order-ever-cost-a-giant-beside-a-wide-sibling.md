@@ -80,7 +80,7 @@ None. The Guard stays `none`: this is a reading, and it adds no guard.
 ### Deviation from the Required Fix
 
 auto-adm and patched have 2 repeats, not 3: auto-adm's repeat 3 hung at admission (`wait 23 s`) and was cancelled at 90
-minutes; filed as `UX-2355`. patched has 2 repeats; the closer's notes do not record why, so the arms' spread for patched is read on 2.
+minutes; filed as `UX-2355`. patched has 2 repeats too: it runs after auto-adm in each repeat, so the hang stopped patched-3 before it started; both spreads are read on 2.
 
 ```text
 make push-check: not run for this reading (no code change; the bookkeeping gate is the session's step 7)

@@ -1555,6 +1555,7 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 231 | breaker | opus-5-5 | UX-2140, UX-2221 merged head | 145k | 55 | 142.9 m | $2.90 | 0 Highs; 2 Med and 2 Low (UX-2352 filed) | none recorded |
 | 231 | breaker | opus-5-5 | UX-2140 post-fix | 94k | 41 | 171.9 m | $1.73 | 0 Highs; 2 Low residuals | none recorded |
 | 231 | session | opus-5-5 | UX-2221, UX-2141 closed; UX-2140, UX-2009 open | 320k | 138 | 273.9 m | $10.03 | round 231 closed; four rows bookkept, two closed | the transcript is the whole main session; the row prices that file |
+| 231 | verifier | sonnet-5-5 | UX-2141 fixture | 46k | 12 | 325.1 m | $0.20 | pass: four arms, two token clients; header names no GRANT_LINES | make lint past the 120 s foreground limit |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1567,7 +1568,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand five hundred and thirty-three rows already say: a researcher that reads a document
+What the one thousand five hundred and thirty-four rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

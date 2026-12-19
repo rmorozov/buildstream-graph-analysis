@@ -31,7 +31,7 @@
 # GRANT_BUILDERS (default 32) builders, four arms x3: `off`, `auto`, `auto-adm` (BGA_ADMISSION=1) and `patched`
 # (`--bst-patch jobserver`, which refuses admission); each prints the giant's span/peak/mean width like `mixed`.
 # UX-2009: `mixed` also runs `patched32`, auto at 32 builders under the patch - reported, not gating.
-# REPEATS (default 3) and GIANT_LINES (default 1800) shorten or resize it.
+# REPEATS (default 3), GIANT_LINES (default 1800) and GRANT_LINES (`grant`, default 9800) shorten or resize it.
 set -eu
 MODE=$1
 PROJ=$(cd "$(dirname "$0")" && pwd)

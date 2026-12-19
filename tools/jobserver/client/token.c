@@ -1060,6 +1060,12 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
     }
     char *child_mf = r.own >= 0 ? child_flags(flags, fds, p[0], p[1], sub) : NULL;
     if (!child_mf) {
+        close(life[0]); /* UX-2065: the command inherits its pool, never a sub-pool that did not open */
+        close(life[1]);
+        close(r.own);
+        close(p[0]);
+        close(p[1]);
+        close(sub);
         /* A fifo goes down as the pair the relay's own child gets (make 4.2 stops on a fifo auth): the checked
          * vault, blocking and inherited - its own description, so make's are untouched. */
         int fl = r.vault >= 0 && strncmp(auth, "fifo:", 5) == 0 ? fcntl(r.vault, F_GETFL) : -1;

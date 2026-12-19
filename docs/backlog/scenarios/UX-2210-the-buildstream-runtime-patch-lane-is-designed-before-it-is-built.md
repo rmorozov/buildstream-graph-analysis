@@ -94,12 +94,8 @@ Guard:     one per row below; the shared one is test_the_patched_scheduler_holds
 Mutation:  per row below
 Class:     product (R5)
 Invariant: every byte the scheduler reads from the vault goes home once - by settle, or by the leak audit
-           once bst's pid is gone - and 1 + scheduler tokens + client tokens <= ceiling, except after bga's
-           killpg SIGKILL of bst's group: sandboxes run in sessions of their own and may outlive bst while
-           the audit refunds its tokens, until bga's teardown ends; and after a SIGTERM that lands while a
-           job thread is inside _run_buildbox's Popen (fork to exec of one sandbox command): kill_proc raises
-           NameError, terminator_handler passes it and os._exits, and that child lives on in its own session
-           (deferred, both: hold the refund until bst's descendants are gone, bga as child subreaper)
+           once bst's pid is gone and every keeper so far has written D (UX-2220) - and 1 + scheduler tokens
+           + client tokens <= ceiling, however bst dies, per live bst
 Proof:     per row below; every answer is state only bst's loop thread or the kernel changes
 Split:     UX-2212 first; then UX-2211 slice || UX-2213 (both need UX-2212's tracer flag; UX-2213 its
            loader and CONCURRENT line); breaker pass 2 on this v2 before any implementer (UX-1904)

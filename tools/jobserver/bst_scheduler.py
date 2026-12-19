@@ -25,9 +25,11 @@ import tempfile
 import termios
 import threading
 import time
+import weakref
 
 TOOL = "bst-scheduler"
 ACQUIRES = ".acquires"
+_EVERY = weakref.WeakSet()  # UX-2220: every TokenResources this bst made; one freed holds nothing a loop moves
 
 
 def say(text):
@@ -137,6 +139,7 @@ class TokenResources:
         self._armed = None  # the loop whose reader is ours
         self._ticket, self._pending, self._deferred = 0, False, False
         self._thread = threading.get_ident()
+        _EVERY.add(self)
 
     def _need(self):
         return max(self.running - 1, 0)
@@ -250,6 +253,11 @@ class TokenResources:
         if loop is not None:
             loop.remove_reader(self.fd)
         self._scheduler._sched()
+
+
+def idle():
+    """UX-2220: no TokenResources holds a token or keeps one for the audit."""
+    return all(tokens.held == 0 and tokens.kept == 0 for tokens in list(_EVERY))
 
 
 def wrap(build_queue, base, vault):

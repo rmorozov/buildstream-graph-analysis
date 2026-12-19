@@ -3679,7 +3679,7 @@ def resolve_jobserver_ceiling(
     FIFO to capacity. This changes the no-`--builders` case: on 4 cores
     the ceiling was 3 seeded 2 before UX-858, is 4 seeded 3 now - a lone
     element now runs 4 jobs on 4 cores, not 3 (examples/11's README).
-    `cpu_count` is a parameter (default `os.cpu_count()`) so this is
+    `cpu_count` is a parameter (default `usable_cpus()`) so this is
     testable against a fake host rather than the real one.
 
     UX-2211: `patched` (`--bst-patch`) seeds `auto` at `cores - 1` whatever
@@ -3688,9 +3688,9 @@ def resolve_jobserver_ceiling(
     if value == 'off':
         return 'off', None, None
     if value == 'auto':
-        cores = cpu_count if cpu_count is not None else os.cpu_count()
-        if cores is None:
-            return 'auto', 1, 0
+        from .tools_dispatch import _import_tool
+
+        cores = cpu_count if cpu_count is not None else _import_tool('tools.bst_native_build_tracer').usable_cpus()
         builders = _capture_builders(wrapped_cmd)
         headroom = builders if builders is not None and not patched else 1
         return 'auto', cores, min(cores - 1, max(0, cores - headroom))

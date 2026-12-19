@@ -174,7 +174,6 @@ task file, which is the only place it ever lived twice.
 | UX-2003 | [the anonymized export refused once on a residue `lib-a` in `plane2.json`](UX-2003-the-anonymized-export-refuses-once-on-a-residue-lib-a-in-plane2-json.md) | guards | Medium | R8 | 🔴 Not Started |
 | UX-2007 | [recc beside the jobserver starves the pool on a cold cache, 44% slower than recc alone](UX-2007-recc-beside-the-jobserver-starves-the-pool-on-a-cold-cache.md) | capture | High | R4, R5 | 🔴 Not Started |
 | UX-2009 | [on an oversubscribed graph, auto shares the pool fairly and the giant on the critical path runs 36% longer](UX-2009-on-an-oversubscribed-graph-auto-shares-the-pool-fairly-and-starves-the-giant.md) | capture | Medium | R4, R5 | 🔴 Not Started |
-| UX-2011 | [a /proc-less middle make on a plain line doubles main's overrun](UX-2011-a-proc-less-middle-make-on-a-plain-line-doubles-mains-overrun.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-2042 | [the wrapper's value reader, bga_make_mf and bga_keep, is deleted once the gate's readings are in](UX-2042-the-wrappers-value-reader-bga-make-mf-and-bga-keep-is-deleted-once-the-gates-readings-are-in.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 | UX-2043 | [the leak audit pays a dead relay's rows while its make's `+` sub-makes still run on copies](UX-2043-the-leak-audit-pays-a-dead-relays-rows-while-its-makes-sub-makes-still-run-on-copies.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-2044 | [the hook stamps the parent's pool identity into each child's environment, so the classifier binds a relay by pipe identity](UX-2044-the-hook-stamps-the-parents-pool-identity-into-each-childs-environment-so-the-classifier-binds-a-relay-by-pipe.md) | capture | Medium | R4 | 🔴 Not Started |
@@ -192,10 +191,8 @@ task file, which is the only place it ever lived twice.
 | UX-2058 | [`bga-token relay N --` hands its child make the top make's own pipe, unnamed](UX-2058-bga-token-relay-n-hands-its-child-make-the-top-makes-own-pipe-unnamed.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-2060 | [a killed make leaves its fifo in the shared /tmp, and a later make with its pid stops](UX-2060-a-killed-make-leaves-its-fifo-in-the-shared-tmp-and-a-later-make-with-its-pid-stops.md) | guards | Medium | R4 | 🔴 Not Started |
 | UX-2061 | [a sandbox under a ceiling keeps every slot change until it is emitted](UX-2061-a-sandbox-under-a-ceiling-keeps-every-slot-change-until-it-is-emitted.md) | capture | Low | R4 | 🔴 Not Started |
-| UX-2062 | [a recipe that strips MAKEFLAGS below a pool runs its make at its own width](UX-2062-a-recipe-that-strips-makeflags-below-a-pool-runs-its-make-at-its-own-width.md) | capture | High | R4 | 🔴 Not Started |
 | UX-2063 | [a gated make with stdout or stderr closed, under output sync, lets its children mint](UX-2063-a-gated-make-with-stdout-or-stderr-closed-under-output-sync-lets-its-children-mint.md) | capture | High | R4 | 🔴 Not Started |
 | UX-2064 | [a gated sub-make warns that its -j resets the jobserver where plain make is silent](UX-2064-a-gated-sub-make-warns-that-its-j-resets-the-jobserver-where-plain-make-is-silent.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-2065 | [a relay whose sub-pool cannot open leaks its empty pipe into the command](UX-2065-a-relay-whose-sub-pool-cannot-open-leaks-its-empty-pipe-into-the-command.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2080 | [a tagged twin's vault hold is closed unpaid by its element's exit](UX-2080-a-tagged-twins-vault-hold-is-closed-unpaid-by-its-elements-exit.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2081 | [a late tagged row is refunded twice](UX-2081-a-late-tagged-row-is-refunded-twice.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-2082 | [the harness's zombie oracle is keyed by pid](UX-2082-the-harnesss-zombie-oracle-is-keyed-by-pid.md) | capture | Low | R4 | 🔴 Not Started |
@@ -213,21 +210,18 @@ task file, which is the only place it ever lived twice.
 | UX-2192 | [a capture with no build roots says it credits by short name](UX-2192-a-capture-with-no-build-roots-says-it-credits-by-short-name.md) | capture | Low | R4, R5 | 🔴 Not Started |
 | UX-2193 | [blast and whatif exit 0 on an element they refuse](UX-2193-blast-and-whatif-exit-0-on-an-element-they-refuse.md) | analysis | Low | R4 | 🔴 Not Started |
 | UX-2195 | [a seeded relay fault picks an occurrence the faulted walk never reaches](UX-2195-a-seeded-relay-fault-picks-an-occurrence-the-faulted-walk-never-reaches.md) | capture | Low | R4 | 🔴 Not Started |
-| UX-2199 | [the patched-run recipe omits the project and output, and its refusal blames the wrapper](UX-2199-the-patched-run-recipe-omits-the-project-and-output-and-its-refusal-blames-the-wrapper.md) | docs | Medium | R2, R3 | 🔴 Not Started |
-| UX-2200 | [a shell wrapper named `bst` is refused for an interpreter that is executable](UX-2200-a-shell-wrapper-named-bst-is-refused-for-an-interpreter-that-is-executable.md) | capture | Low | R2 | 🔴 Not Started |
-| UX-2201 | [`snapshot --bst-patch` wants `bst` on PATH where the guide names it after the separator](UX-2201-snapshot-bst-patch-wants-bst-on-path-where-the-guide-names-it-after-the-separator.md) | capture | Low | R2 | 🔴 Not Started |
 | UX-2211 | [admission draws the element's implicit slot from the one vault](UX-2211-admission-draws-the-element-s-implicit-slot-from-the-one-vault.md) | capture | High | R5 | 🔴 Not Started |
 | UX-2214 | [a patched sandbox carries the pool into the build without the bwrap shim](UX-2214-a-patched-sandbox-carries-the-pool-without-the-bwrap-shim.md) | capture | Medium | R5 | 🔴 Not Started |
-| UX-2215 | [the builder token is held around the sandbox run, not through staging and commit](UX-2215-the-builder-token-is-held-around-the-sandbox-run-not-staging.md) | capture | Medium | R5 | 🔴 Not Started |
-| UX-2216 | [the patched single pool is read against off and today's auto](UX-2216-the-patched-single-pool-is-read-against-off-and-todays-auto.md) | capture | High | R4, R5 | 🔴 Not Started |
-| UX-2217 | [the patch lane has a guide section and a protocol actor](UX-2217-the-patch-lane-has-a-guide-section-and-a-protocol-actor.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-2218 | [casd's nested-execution pool sits outside the jobserver](UX-2218-casds-nested-execution-pool-sits-outside-the-jobserver.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-2219 | [the patch becomes a BuildStream branch and an answer on upstream #1968](UX-2219-the-patch-becomes-a-buildstream-branch-and-an-upstream-proposal.md) | capture | Medium | R5 | 🔴 Not Started |
-| UX-2220 | [a dead bst's refund waits for its own-session sandboxes](UX-2220-a-dead-bsts-refund-waits-for-its-own-session-sandboxes.md) | capture | High | R5 | 🔴 Not Started |
 | UX-2221 | [the PoolController can withdraw a token the patched scheduler holds](UX-2221-the-pool-controller-can-withdraw-a-token-the-scheduler-holds.md) | capture | Medium | R5 | 🔴 Not Started |
-| UX-2222 | [the ledger never joins a bst-scheduler row to an element by pid](UX-2222-the-ledger-never-joins-a-scheduler-row-to-an-element.md) | capture | Low | R5 | 🔴 Not Started |
-| UX-2223 | [a patched capture says so in its run context](UX-2223-a-patched-capture-says-so-in-its-run-context.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-2226 | [a retried failed build loads a stale hook from its cached buildtree](UX-2226-a-retried-failed-build-loads-a-stale-hook-from-its-cached-buildtree.md) | capture | High | R4 | 🔴 Not Started |
+| UX-2230 | [a jobserver capture's plane2.json is refused by the export policy](UX-2230-a-jobserver-capture-s-plane2-json-is-refused-by-the-export-policy.md) | capture | Medium | R5 | 🔴 Not Started |
+| UX-2231 | [a refused patched snapshot leaves a run directory naming the version it disproved](UX-2231-a-refused-patched-snapshot-leaves-a-run-directory-naming-the-version-it-disproved.md) | capture | Low | R5 | 🔴 Not Started |
+| UX-2232 | [a SIGINT before bst's exec crashes the keeper without D](UX-2232-a-sigint-before-bsts-exec-crashes-the-keeper-without-d.md) | capture | Medium | R5 | 🔴 Not Started |
+| UX-2233 | [a privileged launch binary clears the keeper's death signal](UX-2233-a-privileged-launch-binary-clears-the-keepers-death-signal.md) | capture | Low | R5 | 🔴 Not Started |
+| UX-2234 | [a signal the keeper does not forward kills it without D](UX-2234-a-signal-the-keeper-does-not-forward-kills-it-without-d.md) | capture | Low | R5 | 🔴 Not Started |
+| UX-2251 | [a broker takes the builder token at the sandbox, in the scheduler's order](UX-2251-a-broker-takes-the-builder-token-at-the-sandbox.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-2278 | [recc remote execution runs on a second virtual pool the jobserver does not govern](UX-2278-recc-remote-execution-runs-on-a-second-virtual-pool-the-jobserver-does-not-govern.md) | capture | Low | R4, R5 | 🔴 Not Started |
 | UX-2279 | [a modelled step declares its peak rss so memory-bound topologies reach the MemoryGate](UX-2279-a-modelled-step-declares-its-peak-rss-so-memory-bound-topologies-reach-the-memorygate.md) | capture | Low | R4, R5 | 🔴 Not Started |
 | UX-2280 | [the graph-only replay is checked against a lab run of the same graph and durations](UX-2280-the-graph-only-replay-is-checked-against-a-lab-run-of-the-same-graph-and-durations.md) | capture | Medium | R4, R5 | 🔴 Not Started |
@@ -238,6 +232,13 @@ task file, which is the only place it ever lived twice.
 | UX-2285 | [the payload charges seconds through a measured contention curve, inside its observed range only](UX-2285-the-payload-charges-seconds-through-a-measured-contention-curve-inside-its-observed-range-only.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 | UX-2286 | [the scenario lab runs one small topology in CI on a host with real bst](UX-2286-the-scenario-lab-runs-one-small-topology-in-ci-on-a-host-with-real-bst.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 | UX-2287 | [a raise at the restore loop's back-edge escapes signals held](UX-2287-a-raise-at-the-restore-loops-back-edge-escapes-signals-held.md) | guards | Medium | R4 | 🔴 Not Started |
+| UX-2290 | [a relayed make before 4.4 with stdout and stderr closed, under output sync, segfaults](UX-2290-a-relayed-make-before-4-4-with-stdout-and-stderr-closed-under-output-sync-segfaults.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-2291 | [a relayed make 4.4 with stdout and stderr closed under recursive output sync mints](UX-2291-a-relayed-make-4-4-with-stdout-and-stderr-closed-under-recursive-output-sync-mints.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-2292 | [a dead auth word naming a filled stdio ahead of the live word puts the pool on that fd](UX-2292-a-dead-auth-word-naming-a-filled-stdio-ahead-of-the-live-word-puts-the-pool-on-that-fd.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-2293 | [a recipe writing to a closed stdout under output sync ends make rc 0 once filled](UX-2293-a-recipe-writing-to-a-closed-stdout-under-output-sync-ends-make-rc-0-once-filled.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-2294 | [more than eight dead auth words leave a closed stdio unfilled](UX-2294-more-than-eight-dead-auth-words-leave-a-closed-stdio-unfilled.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-2295 | [a backslashed auth option hides a magic-link word from jsgate](UX-2295-a-backslashed-auth-option-hides-a-magic-link-word-from-jsgate.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-2296 | [a live relative auth word that names a stdio after make's chdir is filled into](UX-2296-a-live-relative-auth-word-that-names-a-stdio-after-make-s-chdir-is-filled-into.md) | capture | Low | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

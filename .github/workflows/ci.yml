@@ -2180,6 +2180,50 @@ jobs:
           grep '"event":"final"' "$LEDGER" | tail -1 | tee "$OUT/final.txt"
           grep -q '"balanced":true' "$OUT/final.txt"
 
+      - name: Kill -9 the patched bst mid-build (UX-2220)
+        # Its keeper drains bst's sandboxes before the audit refunds: no cc1 past the ceiling or past bst's refund,
+        # the books close and no buildbox-run is left.
+        run: |
+          set -euo pipefail
+          PROJ=examples/13-mixed-graph
+          OUT=artifacts/13-mixed-graph-killed
+          mkdir -p "$OUT"
+          rm -rf ~/.cache/buildstream ~/.local/share/buildstream
+          BEFORE=$(pgrep -f buildbox-run || true)
+          [ -z "$BEFORE" ] || { echo "buildbox-run before the capture:"; ps -fp ${BEFORE//$'\n'/,}; }
+          bga capture run --run-dir "$OUT/run" --raw-log "$OUT/trace.log" --jobserver auto --bst-patch jobserver \
+            "$PROJ" "$OUT/plane2.json" -- bst --builders 4 --option giant_lines 1800 build all.bst \
+            > "$OUT/capture.txt" 2>&1 &
+          CAPTURE=$!
+          BST=""
+          for _ in $(seq 1800); do  # bst, then a cc1 under it: the kill must land mid-compile, not mid-staging
+            BST=$(pgrep -f 'jobserver/bst_patch.py .*build all.bst' | head -1 || true)
+            [ -n "$BST" ] && ps -eo pid=,ppid=,args= | awk -v b="$BST" '{up[$1]=$2} $3 ~ /(^|\/)cc1(plus)?$/ {r[$1]=1}
+              END {for (p in r) for (q=p; q in up && q>1; q=up[q]) if (q==b) f=1; exit !f}' && break
+            BST=""; kill -0 "$CAPTURE" 2> /dev/null || break; sleep 0.2
+          done
+          if [ -z "$BST" ]; then
+            echo "no patched bst with a cc1 under it"; ps -eo pid,ppid,sid,stat,args --forest | tail -60
+            tail -40 "$OUT/capture.txt"; exit 1
+          fi
+          sleep 3
+          echo "kill -9 of bst $BST with $(pgrep -fc buildbox-run || true) buildbox-run running"
+          kill -9 "$BST"
+          wait "$CAPTURE" || true
+          LEDGER="$OUT/plane2.json.jobserver_ledger.jsonl"
+          grep '"event":"final"' "$LEDGER" | tail -1 | tee "$OUT/final.txt"
+          grep -q '"balanced":true' "$OUT/final.txt"
+          LEFT=$(pgrep -f buildbox-run | grep -vxF -e "${BEFORE:-none}" || true)
+          if [ -n "$LEFT" ]; then echo "buildbox-run left after the keeper's drain: $LEFT"; exit 1; fi
+          python3 examples/check_shape_property.py killed-bst "$OUT/trace.log" "$LEDGER" | tee "$OUT/property.txt"
+          MOUNTS=$(awk -v c="$HOME/.cache/buildstream" 'index($5, c) == 1 {print $5}' /proc/self/mountinfo | sort -r)
+          if [ -n "$MOUNTS" ]; then  # the drain's residue, read before the next step's rm trips on it
+            echo "::notice title=UX-2220 drain residue::$(echo "$MOUNTS" | wc -l) mount(s) under the cache: $(echo $MOUNTS)"
+            grep -F "$HOME/.cache/buildstream" /proc/self/mountinfo
+            for m in $MOUNTS; do fusermount -uz "$m" 2> /dev/null || sudo umount -l "$m"; done
+          fi
+          pgrep -fa 'buildbox|keeper.py' || true
+
       - name: Build + capture 15-wide-chain (UX-1132)
         # A chain of wide elements: each link must build wider than one job.
         run: |

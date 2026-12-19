@@ -1242,7 +1242,7 @@ def _reason(proc, foreign, fchild, subpools):
         return None
     if fchild:
         return OWN_POOL
-    if proc["word"] is not None and proc["name"] in _MAKES:
+    if proc["name"] in _MAKES:  # UX-2062: a make whose recipe stripped MAKEFLAGS carries no word and is named too
         widths = _relay_widths(proc, subpools)
         if widths is None:
             if is_make(proc["cmd"], proc["framing"]) and width(proc["cmd"], proc["framing"]):

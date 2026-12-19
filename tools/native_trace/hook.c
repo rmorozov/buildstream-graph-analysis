@@ -1168,15 +1168,57 @@ static pid_t other_thread(pid_t leader) {
     return found;
 }
 
-/* kcmp against the owner's memory: through a live thread of its group when kcmp calls the owner another memory, in
- * case it is a leader gone by pthread_exit. 0 the same, 1 another, -1 unknown. */
+/* Whether `pid` has no memory of its own, by /proc/<pid>/stat's vsize (field 23): a leader past exit_mm, zombie or
+ * not. 0 when unread, or when this /proc is another namespace's, whose numbers name other processes (UX-2311). */
+static int memory_dropped(pid_t pid) {
+    char path[48], stat[512], self[24];
+    snprintf(path, sizeof(path), "/proc/%d/stat", (int)pid);
+    long fd = syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return 0;
+    }
+    long n = syscall(SYS_read, (int)fd, stat, sizeof(stat) - 1);
+    syscall(SYS_close, (int)fd);
+    stat[n > 0 ? n : 0] = '\0';
+    const char *at = strrchr(stat, ')');
+    for (int field = 2; at != NULL && field < 23; field++) {
+        at = strchr(at + 1, ' ');
+    }
+    if (at == NULL || strtoull(at + 1, NULL, 10) != 0) {
+        return 0;
+    }
+    long r = syscall(SYS_readlinkat, AT_FDCWD, "/proc/self", self, sizeof(self) - 1);
+    return r > 0 && (self[r] = '\0', strtol(self, NULL, 10) == (long)syscall(SYS_getpid));
+}
+
+/* Whether any thread of `leader`'s group but the leader shares my memory by kcmp: only a 0 is proof, since a thread
+ * past its own exit_mm reads 1 (UX-2311). */
+static int group_shares(pid_t self, pid_t leader) {
+    char path[48], buf[512];
+    snprintf(path, sizeof(path), "/proc/%d/task", (int)leader);
+    long fd = syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    int shares = 0;
+    long n;
+    while (fd >= 0 && !shares && (n = syscall(SYS_getdents64, (int)fd, buf, sizeof(buf))) > 0) {
+        for (long at = 0; at < n && !shares;) {
+            unsigned short len = *(unsigned short *)(buf + at + 16);
+            long tid = strtol(buf + at + 19, NULL, 10);
+            shares = tid > 0 && tid != leader && tid != self && same_memory(self, (pid_t)tid) == 0;
+            at += len;
+        }
+    }
+    if (fd >= 0) {
+        syscall(SYS_close, (int)fd);
+    }
+    return shares;
+}
+
+/* kcmp against the owner's memory, and when it calls the owner another memory and the owner has none of its own (a
+ * leader gone by pthread_exit, zombie or still exiting), against every other thread of its group. 0 the same, 1
+ * another, -1 unknown. */
 static int owner_memory(pid_t self, pid_t owner) {
     int same = same_memory(self, owner);
-    if (same == 1 && proc_state(owner) == 'Z') {
-        pid_t tid = other_thread(owner);
-        same = tid != 0 ? same_memory(self, tid) : 1;
-    }
-    return same;
+    return same == 1 && memory_dropped(owner) && group_shares(self, owner) ? 0 : same;
 }
 
 static pid_t g_forked = 0; /* a child of the fork wrapper: its memory is its own, kcmp or none */

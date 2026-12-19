@@ -733,9 +733,10 @@ def _gone_holders(holders: _HolderTail) -> list[tuple[tuple, str, int, str]]:
 _UNVOUCHED = "a holder the final read could not judge alive or gone: its tokens are unaccounted"
 
 
-def _judged_at_read(outstanding: dict) -> tuple[dict, bool]:
+def _judged_at_read(outstanding: dict, withheld: frozenset = frozenset()) -> tuple[dict, bool]:
     """UX-1822: each holder of a tail already read, judged now, after the count that row closes on - `({key: tokens}
-    gone, unsure)`, `_gone_holders`' predicate and one namespace scan for them all; unsure when one cannot be judged."""
+    gone, unsure)`, `_gone_holders`' predicate and one namespace scan for them all; unsure when one cannot be judged.
+    UX-2220: a holder whose tool is `withheld` is booked alive and unvouched."""
     walked: list[tuple] = []
 
     def members() -> tuple:
@@ -744,8 +745,10 @@ def _judged_at_read(outstanding: dict) -> tuple[dict, bool]:
         return walked[0]
 
     gone, unsure = {}, False
-    for key, (_tool, tokens, _element) in outstanding.items():
-        if _holder_is_gone(key[0], key[1], key[2], members) or _restarted(key):
+    for key, (tool, tokens, _element) in outstanding.items():
+        if tool in withheld:
+            unsure = True
+        elif _holder_is_gone(key[0], key[1], key[2], members) or _restarted(key):
             gone[key] = tokens
         else:
             unsure = unsure or not _vouched(key, members)

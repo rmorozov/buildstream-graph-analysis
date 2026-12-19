@@ -275,35 +275,39 @@ starts `bst` in the interpreter its own console script names, through `tools/job
 disk changes: not the wheel, not the project, not a cache key. `--bst-patch` is off by default and stock `bst`
 runs without it, as does every `bst show` and `bst artifact log` that `bga` itself runs.
 
+Use it when `bst --builders N` and the pool's `max-jobs` multiply: unpatched, `N` builders each run `max-jobs`
+compile jobs (up to `N x max-jobs`); patched, one pool caps them all at the ceiling.
+
 | What | Reading |
 |---|---|
 | Versions | the 29 hashes were read on pip 2.8.0 (Python 3.10), 2.8.1 (3.12) and 2.8.2 (3.10, 3.11, 3.12, 3.13): one digest per object on all six; other pairs are not measured |
 | A moved source | `bga: bst-patch: refused: <function> moved on BuildStream <version>; nothing patched`, exit 2, before any setattr; a newer release whose 29 sources match runs patched |
 | The check | a first run of the same launcher with `BGA_BST_PATCH=check` (30 s), before the pool opens: hashes, loads `bst_scheduler.py`, runs its selftest |
+| Ran | run-context `jobserver.bst_patch` (`jobserver`) and `jobserver.bst_patch_version` (the version the check read, `unknown` if its line named none), absent on a stock capture; `capture-context.txt` carries `bst_patch: jobserver <version>` (`UX-2223`) |
 | Live | one stderr line: `bga: bst-patch: jobserver live on BuildStream <version>; ...; 29 hooked sources matched` |
 | `bst` it refuses | a shell or nix wrapper, an ELF, a shebang with arguments, a script without `from buildstream._frontend import cli`: name the venv's `bin/bst` after `--` |
-| Also refused | `--jobserver` off, `--jobserver-pool fixed`, `--plan`, `BGA_ADMISSION=1`, a wrapper command |
+| Also refused | `--jobserver` off, `--jobserver-pool fixed`, `--plan`, `BGA_ADMISSION=1`, a wrapper command, a `/proc` that is not this pid namespace's |
+| A dead `bst` | `UX-2220`: `bst` runs under a keeper (`tools/jobserver/keeper.py`, a child subreaper); a `kill -9`, crash or OOM of `bst` has its sandboxes TERMed (casd last, KILL at 15 s) and its tokens refunded only once they are gone; a clean exit ends nothing. A keeper killed, or one giving up after 45 s, leaves `balanced: null` |
 
 `UX-2213`: each BuildQueue's builder past the one in flight holds a vault token (`tool` `bst-scheduler` rows in the
-ledger), handed to the next build when one ends; the protocol page's patched-scheduler row is the contract. CI runs
+ledger), handed to the next build when one ends; [the protocol page's patched-scheduler row](../design/jobserver-protocol.md#actors) is the contract. CI runs
 the check on 2.8.0 and 2.8.2 under Python 3.10.
 
 ### Trying it on your own project
 
 On one host, the same target, the same warm cache state for both runs (`N` = the host's cores):
 
-1. `bga capture run --jobserver off -- /venv/bin/bst --builders N build TARGET`: today's run.
-2. `bga capture run --jobserver auto --bst-patch jobserver -- /venv/bin/bst --builders N build TARGET`: the
-   patched one; stderr must carry the `jobserver live` line, or the run was stock.
+1. `bga capture run --jobserver off PROJECT_DIR OUTPUT -- /venv/bin/bst --builders N build TARGET`: today's run.
+2. `bga capture run --jobserver auto --bst-patch jobserver PROJECT_DIR OUTPUT -- /venv/bin/bst --builders N build TARGET`:
+   the patched one; `jobserver.bst_patch` in its run-context, or the `jobserver live` line on stderr, says it was.
 
 Read, in this order: the peak of concurrent compile jobs (off can reach `N x max-jobs`; patched holds at the
 ceiling), cores busy, `jobserver_pool.conservation` (balanced on a clean exit), then the wall. One pair is one
 reading, not a verdict: the wall moves with cache state, so compare walls only across repeated pairs.
 
-What the patch does not cover yet: a `kill -9` or crash of `bst` can leave its sandboxes building after the audit
-refunds (`UX-2220`); the controller cannot withdraw a token `bst` holds while elements are ready (`UX-2221`);
+What the patch does not cover yet: the controller cannot withdraw a token `bst` holds while elements are ready (`UX-2221`);
 remote execution takes local tokens and under-uses them; nested recc through casd runs outside the pool
-(`UX-2218`); nothing in the report marks a run as patched (`UX-2223`), so name the run directories.
+(`UX-2218`).
 
 ## Before the first capture
 

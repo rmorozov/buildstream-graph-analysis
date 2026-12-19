@@ -1,8 +1,8 @@
 # UX-2062: a recipe that strips MAKEFLAGS below a pool runs its make at its own width
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the lane E breaker's design pass 1, round 219 (2026-12-13, P1; breakE/NOTES.txt) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the lane E breaker's design pass 1, round 219 (2026-12-13, P1; breakE/NOTES.txt) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; route open (withdrawn from lane E, round 219)
+**Guard:** tests/unit/test_a_make_with_its_own_width_is_named_a_pool_escape.py (the `strip-*` cases)
 
 ## Motivation
 
@@ -73,4 +73,46 @@ Breaker design pass 2 (round 219, base 3ed646bee; breakE/NOTES2.txt):
   A route that pins a make whose recipe opted out of the pool can stop a build that bst alone completes. That is the
   reason the route stays open and must respect an explicit opt-out.
 
-## Outcome
+## Outcome (round 228, 2026-12-18) — 🟢 Done
+
+**Premise:** held, narrowed. Container, 4 cores, Python 3.13, gcc 13.3, the staged 4.2.1, 4.3 and 4.4.1 shims; base `3f39e7b10` (main after PR
+349). Route: report-only (D2, Ruslan's answer pending; the recommended and
+reversible default). A recipe that strips MAKEFLAGS has opted out; bga names the make and never caps it.
+
+### The gap, measured
+
+```text
+# the hook over real makes, an injected pool, a recipe `<strip> make <width>`; read_jobserver_escapes
+4.4.1  fd|fifo  `MAKEFLAGS= make -j8`, `env -u MAKEFLAGS make -j8`   own pool, width 8    (named already)
+4.2.1  +|plain, outer make -j4 above:  the same -j8 cells             own pool, width 8    (named already)
+4.4.1 and 4.2.1, every style:          `MAKEFLAGS= make -j`, `env -u MAKEFLAGS make -j`    no row
+```
+
+A `-jN` make below a stripped MAKEFLAGS was named through its children (they carry its own pool, a foreign word).
+A bare `-j` mints no pool, so its children carry no word, and `_reason` read argv widths only for a make with a
+word: an unlimited make below the pool was silent.
+
+### After
+
+```text
+4.4.1 and 4.2.1, every style:  `<strip> make -j`   own pool, width unlimited
+python -m pytest -q -n 3 tests/unit/test_a_make_with_its_own_width_is_named_a_pool_escape.py -k "names_width_8 or names_the_argv"
+3 passed     # `strip-j8` 8, `strip-bare` unlimited, `strip-serial` (no -j) no row
+pool_escapes/jobserver_escapes files, -n 4: 766 passed after the twin's frozen oracle learned the rule
+```
+
+`_reason` reads a make's argv width whether or not it carries an auth word, under a root that has one. The twin
+test's frozen classifier is never edited: the test patches its `_minters` with the same one-rule extension, as it
+patches `_gaps`.
+
+### Mutations verified red and reverted (2)
+
+| # | mutation | reddened |
+|---|---|---|
+| A1 | the `word is not None` condition restored | 3 of 3 (`strip-bare.bst` missing, 4.4.1 fd and fifo, 4.2.1) |
+| A2 | the same, against the twin | 4 random-tree cells of `test_the_escape_reader_folds_finished_subtrees.py` |
+
+### Deviation from the Required Fix
+
+The rendezvous and the peak cells are unchanged by design: a stripped make still runs its own width (24 in
+brk402b's cell), as under bst alone.

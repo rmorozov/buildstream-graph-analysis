@@ -4,7 +4,8 @@ The compiled hook runs over real makes (4.4.1 and 4.2.1, the pins staged on firs
 case, each handed one injected pool: `make -j8`, a Makefile saying `MAKEFLAGS += -j4`, a bare `make -j`
 (its children get no auth: argv alone names it), and five that must not be named - a plain `make`,
 `make -j1`, the wrappers' `9,9` re-export of the same pipe, a stale first auth word, and a sandbox
-handed no auth at all. 4.2.1 keeps a Makefile's `-j4` in the pool (4.01 s for four 1 s jobs on one
+handed no auth at all. UX-2062: a recipe that strips MAKEFLAGS names its `make -j8` and its bare `make -j`, not its
+serial make. 4.2.1 keeps a Makefile's `-j4` in the pool (4.01 s for four 1 s jobs on one
 token), so it names no Makefile case. The classifier's arithmetic is held on a synthetic fold.
 """
 
@@ -41,7 +42,12 @@ CASES = {
     "reexport.bst": ("Makefile", 'exec 9<>/dev/fd/{fd}; MAKEFLAGS=" --jobserver-auth=9,9" {make}', ""),
     "stale-first.bst": ("Makefile", "{make}", STALE),
     "off.bst": ("Makefile", "{make} -j4; {make} -B -j4", None),
+    # UX-2062: a recipe that strips MAKEFLAGS below the pool; its make carries no auth word
+    "strip-j8.bst": ("Makefile", "env -u MAKEFLAGS {make} -j8", ""),
+    "strip-bare.bst": ("Makefile", "MAKEFLAGS= {make} -j", ""),
+    "strip-serial.bst": ("Makefile", "MAKEFLAGS= {make}", ""),
 }
+STRIPPED = {"strip-j8.bst": [8], "strip-bare.bst": ["unlimited"]}
 
 
 def _make42(monkeypatch):
@@ -119,7 +125,7 @@ def _widths(escapes):
 @pytest.mark.parametrize("style", ["fd", "fifo"])
 def test_make_4_4_names_width_8_unknown_and_unlimited_and_nothing_else(tmp_path, style):
     escapes = _capture(tmp_path, jobserver_peak.client("make"), style)
-    assert _widths(escapes) == {"argv.bst": [8], "makefile.bst": [None], "unlimited.bst": ["unlimited"]}
+    assert _widths(escapes) == {"argv.bst": [8], "makefile.bst": [None], "unlimited.bst": ["unlimited"], **STRIPPED}
     for rows in escapes.values():
         assert os.path.basename(rows[0]["cmd"].split()[0]) == "make", rows[0]
         assert rows[0]["parent"]["cmd"].startswith("sh -c -e"), rows[0]
@@ -129,16 +135,18 @@ def test_make_4_4_names_width_8_unknown_and_unlimited_and_nothing_else(tmp_path,
 
 def test_make_4_2_names_the_argv_widths_and_keeps_its_makefile_in_the_pool(tmp_path, monkeypatch):
     escapes = _capture(tmp_path, _make42(monkeypatch), "fd")
-    assert _widths(escapes) == {"argv.bst": [8], "unlimited.bst": ["unlimited"]}
+    assert _widths(escapes) == {"argv.bst": [8], "unlimited.bst": ["unlimited"], **STRIPPED}
     assert escapes["argv.bst"][0]["foreign_auths"], "4.2.1's -j8 children carry a pipe of their own"
 
 
 def test_the_finding_names_each_element_its_width_its_parent_and_its_bound(tmp_path):
     escapes = _capture(tmp_path, jobserver_peak.client("make"), "fd")
     [found] = findings._pool_escape_finding({"jobserver_escapes": escapes})
-    assert found["id"] == "pool-escape" and found["elements"] == ["argv.bst", "makefile.bst", "unlimited.bst"]
-    argv, makefile, unlimited = found["detail"]
+    names = ["argv.bst", "makefile.bst", "strip-bare.bst", "strip-j8.bst", "unlimited.bst"]
+    assert found["id"] == "pool-escape" and found["elements"] == names
+    argv, makefile, bare, stripped, unlimited = found["detail"]
     assert "(width 8)" in argv and "(width unknown)" in makefile and "(width unlimited)" in unlimited
+    assert "(width unlimited)" in bare and "(width 8)" in stripped, found["detail"]
     assert "parent `sh -c -e" in argv and "4 descendants" in makefile, found["detail"]
     assert "against 8 (argv)" in argv and "(observed peak)" in makefile and "idle tokens unknown" in argv
 

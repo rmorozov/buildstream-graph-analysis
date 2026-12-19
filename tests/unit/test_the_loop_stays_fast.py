@@ -214,7 +214,9 @@ class TestTheSelectorStillSelects:
     # `UX-2211` adds one file naming `bga.cli` (max 240 over 1110).
     # `UX-2273`'s guard adds one file naming `bga.cli` (max 241 over 1115; ae025549f measures 240 on the same map).
     # `UX-2275`'s guard adds one file naming `bga.cli` (max 242).
-    CEILING = {"median": 47, "p90": 78, "max": 242}
+    # `UX-2223` adds one file naming `bga.cli` (max 243 over 1116).
+    # `UX-2220` adds one file the widest module's selection takes (max 244 over 1117).
+    CEILING = {"median": 47, "p90": 78, "max": 244}
     POPULATION_FLOOR = 60
     #: `UX-645`: **13 census + 14 of your own**. The census floor is
     #: inside this bound because those files run - the figure is what

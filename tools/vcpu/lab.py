@@ -34,6 +34,7 @@ import time
 from typing import Optional
 
 from bga.correlate import safe_builder_cap
+from tools import bst_native_build_tracer as tracer
 from tools.vcpu import runcg, wrap
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -95,7 +96,7 @@ def p99(values) -> float:
     return float(ordered[max(0, math.ceil(0.99 * len(ordered)) - 1)]) if ordered else 0.0
 
 
-_TRACE = re.compile(r"^(START|END) pid=(\d+) ppid=(\d+) ts=([\d.]+) element=(\S*)(?: inv=(\S*))?")
+_TRACE = re.compile(r"^(START|END) pid=(\d+) ppid=(\d+) ts=([\d.]+) element=(\S*)")
 
 
 def parse_trace(path) -> list:
@@ -112,7 +113,7 @@ def parse_trace(path) -> list:
                         "ppid": int(found[3]),
                         "ts": float(found[4]),
                         "element": found[5],
-                        "inv": found[6] or "",
+                        "inv": tracer._sandbox_of(line) or "",  # `inv=none` is no sandbox, as pair_events reads it
                         "tool": os.path.basename(cmd[0]).removesuffix("-real") if cmd else "",
                     }
                 )
@@ -571,6 +572,9 @@ def out_lock(path) -> int:
 def rmtree(path, tries: int = 50) -> str:
     """`removed`, or `left: <errno>` when a writer keeps refilling it past `tries` passes 0.02 s apart."""
     why = None
+    if os.path.islink(path):  # rmtree refuses a symlink; the link is the run's, its target is not
+        os.unlink(path)
+        return "removed"
     for _ in range(tries):
         try:
             shutil.rmtree(path)
@@ -581,7 +585,7 @@ def rmtree(path, tries: int = 50) -> str:
         except OSError as err:  # ENOTEMPTY: a racing writer made an entry after the walk listed the dir
             why = err
         time.sleep(0.02)
-    return f"left: {why.strerror if why else 'still there'}"
+    return f"left: {(why.strerror or str(why)) if why else 'still there'}"
 
 
 def clean_out(root: pathlib.Path) -> list:
@@ -766,19 +770,32 @@ def affinity(cpus):
 
 def clone_project(src, dst) -> None:
     """Hardlink every file, copy every symlink as one (a dir symlink sits in `dirs`): bst writes by replace."""
+    src, dst = os.path.abspath(src), os.path.abspath(dst)
     for root, dirs, files in os.walk(src):
         rel = os.path.relpath(root, src)
         os.makedirs(os.path.join(dst, rel), exist_ok=True)
         for name in dirs + files:
             source, target = os.path.join(root, name), os.path.join(dst, rel, name)
             if os.path.islink(source):
-                os.symlink(os.readlink(source), target)
+                os.symlink(_clone_link(src, dst, source), target)
             elif name in files:
                 os.link(source, target)
 
 
+def _clone_link(src, dst, source) -> str:
+    """An absolute link into `src` retargeted into `dst`; one elsewhere kept (it resolves in the sandbox)."""
+    link = os.readlink(source)
+    lands = os.path.normpath(os.path.join(os.path.dirname(source), link))
+    inside = os.path.commonpath([src, lands]) == src
+    if os.path.isabs(link):
+        return os.path.normpath(os.path.join(dst, os.path.relpath(lands, src))) if inside else link
+    if not inside:
+        raise Refused(f"{source} -> {link} leaves the project {src}: refused, nothing cloned past it")
+    return link
+
+
 def write_config(home, max_jobs: int, builders: int, cachedir) -> None:
-    text = f"cachedir: {cachedir}\ncache:\n  quota: 20G\n  reserved-disk-space: 2G\nbuild:\n  max-jobs: {max_jobs}\nscheduler:\n  builders: {builders}\n"
+    text = f"cachedir: {json.dumps(str(cachedir))}\ncache:\n  quota: 20G\n  reserved-disk-space: 2G\nbuild:\n  max-jobs: {max_jobs}\nscheduler:\n  builders: {builders}\n"
     os.makedirs(home, exist_ok=True)
     for name in ("buildstream2.conf", "buildstream.conf"):
         pathlib.Path(home, name).write_text(text, encoding="utf-8")
@@ -972,7 +989,8 @@ class Lab:
         except Refused as why:
             return {**out, "verdict": "refused", "refused": ["mark"], "why": str(why), "reap_count": 0}
         sampler, seen, code, gone = self.capture(s, meter, project, paths, run_dir)
-        out["cache"] = rmtree(run_dir / "cache")  # the cgroup is dead: no casd writes into it now
+        with critical():
+            out["cache"] = rmtree(run_dir / "cache")  # the cgroup is dead: no casd writes into it now
         out.update(self.judge(s, meter, paths, out["id"], (sampler, seen, code, gone)))
         return out
 

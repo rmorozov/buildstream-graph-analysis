@@ -37,6 +37,7 @@ import struct
 import sys
 import tempfile
 import time
+import traceback
 from urllib.parse import unquote, unquote_to_bytes
 
 HZ = 100
@@ -867,5 +868,21 @@ def main(argv=None) -> int:
     return m.serve()
 
 
+def run(argv=None) -> None:
+    """`main`, then a guarded flush and `os._exit`: a stream that cannot flush never turns the exit code into 120."""
+    try:
+        code = main(argv)
+    except SystemExit as stop:
+        code = stop.code if isinstance(stop.code, int) else int(stop.code is not None)
+    except BaseException:  # the meter has released in its own finally; only the traceback is left to print
+        with contextlib.suppress(Exception):
+            traceback.print_exc()
+        code = 1
+    for stream in (sys.stdout, sys.stderr):
+        with contextlib.suppress(Exception):
+            stream.flush()
+    os._exit(code)
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    run()

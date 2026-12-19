@@ -116,6 +116,7 @@ Mutation table (each applied to a copy of accountant.py, run, restored from the 
 | one `os.write`; exit 0 after a torn file; closing row not on stderr | the short-write and `/dev/full` cases | 1 failed each |
 | `meter.lock` opened blocking | the FIFO case | 1 failed |
 | control dir kept on close; `serve()` closes only on a clean stop | the autouse leak fixture and the failing-loop case | 7 failed + 53 errors; 1 failed + 1 error |
+| CI 3.12 exit 120: `sys.exit(main())` back, the exit flush of a buffered stderr fails | dead stderr, PYTHONUNBUFFERED unset | 2 failed (buffered cells) |
 
 **Breaker passes on round 226's head (e7cefdea7, then 259207504).** One `meter.lock` flock per directory, a FIFO or link
 at its name refused; `real_cpus` above the affinity and `t_cap` above the online CPUs refused. T's cap stays `t_cap`:

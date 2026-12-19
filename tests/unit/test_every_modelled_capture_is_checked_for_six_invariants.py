@@ -115,6 +115,21 @@ def test_c2_keys_a_process_by_its_sandbox_and_pid_as_pair_events_does():
     assert one["verdict"] == "fail" and one["worst"]["work"] == 3 and one["worst"]["bound"] == 2, one
 
 
+def test_c2_reads_the_hooks_inv_none_as_no_sandbox_not_one_shared_sandbox(tmp_path):
+    """The breaker on #427's answer: hook.c writes `inv=none`; pid 2 in a.bst and in b.bst became one process."""
+    cmd = "argv=whole cmd=/usr/bin/cc1 a.c"
+    lines = [
+        f"START pid={p} ppid=1 ts={t + p / 100} element={e} inv=none {cmd}"
+        for e, t in (("a.bst", 10.0), ("b.bst", 10.5))
+        for p in (2, 3)
+    ]
+    lines += [f"END pid={p} ppid=1 ts=12.{p} element={e} inv=none {cmd}" for e in ("a.bst", "b.bst") for p in (2, 3)]
+    (tmp_path / "t.log").write_text("\n".join(lines) + "\n")
+    trace = lab.parse_trace(tmp_path / "t.log")
+    got = checks.c2(trace, [move("hold", 1, t_us=9_000_000)], "auto", seed=1, offset=0.0, window=WINDOW, escapes={})
+    assert got["verdict"] == "fail" and got["worst"]["work"] == 4 and got["worst"]["bound"] == 3, got
+
+
 def test_the_trace_reader_carries_the_invocation_the_hook_writes(tmp_path):
     log = tmp_path / "t.log"
     log.write_text("START pid=2 ppid=1 ts=1.0 element=a.bst inv=x argv=whole cmd=/usr/bin/cc1 a.c\n")

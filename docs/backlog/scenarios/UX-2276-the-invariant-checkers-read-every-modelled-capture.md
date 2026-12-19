@@ -107,6 +107,7 @@ file is not copied out of the bind, so `acquires_landed` is None in a real run a
 | k from seeds run, not runs read | C5a reads 1 run: k 1, `C5 read 1 run`, no 63% | 1 failed, 23 passed |
 | Codex #427 3: an exec START adds, not replaces | collect2 exec'ing as at pool 1 | 1 failed, 26 deselected |
 | Codex #427 4: C2 keyed by pid / by element / `inv` unread | pid 2 in sandboxes x, y of a.bst | 1 failed each |
+| breaker: `inv=none` kept as a sandbox id | hook lines, pid 2 and 3 in a.bst and b.bst at pool 1: work 4, bound 3 | 1 failed |
 
 Review fixes: no hook START row, a missing ledger file, an undeclared seed (never `ceiling - 1` or `N - 1`) or a
 ledger with no control and no final row (`fixed` needs only rows) read `unjudged`; `acquires_landed` 0 with no

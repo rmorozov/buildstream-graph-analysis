@@ -904,13 +904,17 @@ def test_a_meter_that_fails_in_its_loop_still_removes_its_socket_directory_and_l
 
 
 # --- the breaker's third pass (round 226) ------------------------------------------------------------
+@pytest.mark.parametrize("buffered", [True, False], ids=["buffered", "unbuffered"])
 @pytest.mark.parametrize("stderr", ["full", "pipe"])
-def test_a_full_disk_and_a_dead_stderr_still_remove_the_control_directory(tmp_path, stderr):
+def test_a_full_disk_and_a_dead_stderr_still_remove_the_control_directory(tmp_path, stderr, buffered):
     mdir = tmp_path / "m"
     mdir.mkdir()
     os.symlink("/dev/full", mdir / "records.jsonl")
     topology = tmp_path / "topo.json"
     topology.write_text(json.dumps(TOPO))
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONUNBUFFERED"} | {"PYTHONPATH": REPO}
+    if not buffered:
+        env["PYTHONUNBUFFERED"] = "1"
     if stderr == "full":
         sink = os.open("/dev/full", os.O_WRONLY)
     else:
@@ -920,7 +924,7 @@ def test_a_full_disk_and_a_dead_stderr_still_remove_the_control_directory(tmp_pa
         proc = subprocess.Popen(
             [sys.executable, "-m", "tools.vcpu.accountant", "--manifest-out", str(mdir), "--cores", "4",
              "--topology", str(topology)],
-            cwd=REPO, env={**os.environ, "PYTHONPATH": REPO}, stdout=subprocess.DEVNULL, stderr=sink,
+            cwd=REPO, env=env, stdout=subprocess.DEVNULL, stderr=sink,
             preexec_fn=_default_signals,
         )  # fmt: skip
     finally:
@@ -929,7 +933,11 @@ def test_a_full_disk_and_a_dead_stderr_still_remove_the_control_directory(tmp_pa
     control = os.path.dirname(_manifest(proc, mdir)["control"])
     proc.terminate()
     proc.wait(20)
-    assert proc.returncode == 1 and not os.path.exists(control), (proc.returncode, control)
+    assert not os.path.exists(control), f"the meter left its control directory {control} (exit {proc.returncode})"
+    assert proc.returncode != 120, (
+        "exit 120: the interpreter's exit flush of a buffered stderr failed after main returned"
+    )
+    assert proc.returncode == 1, proc.returncode
 
 
 def test_a_start_that_fails_after_its_control_directory_removes_it(tmp_path):

@@ -666,9 +666,39 @@ class TestTheOutIsSweptThenCleaned:
         assert os.readlink(dst / "bin") == "usr/bin" and os.readlink(dst / "sh-link") == "usr/bin/sh"
         assert (dst / "bin" / "sh").read_text() == "#!" and not (dst / "usr" / "bin" / "sh").is_symlink()
 
-    def test_the_config_points_bst_at_the_cachedir_it_is_given(self, tmp_path):
-        lab.write_config(tmp_path, 4, 2, tmp_path / "c")
-        assert f"cachedir: {tmp_path / 'c'}\n" in (tmp_path / "buildstream2.conf").read_text()
+    def test_an_absolute_link_into_the_project_is_retargeted_and_one_elsewhere_is_kept(self, tmp_path):
+        """The breaker on #427's answer: `abs_in -> <src>/sub` kept pointing at the fixture."""
+        src, dst = tmp_path / "src", tmp_path / "dst"
+        (src / "sub").mkdir(parents=True)
+        (src / "abs_in").symlink_to(src / "sub")
+        (src / "usr").symlink_to("/usr")
+        lab.clone_project(src, dst)
+        assert os.readlink(dst / "abs_in") == str(dst / "sub") and os.readlink(dst / "usr") == "/usr"
+
+    @pytest.mark.parametrize("link", ["../outside", "..", "sub/../../x"])
+    def test_a_relative_link_that_leaves_the_project_is_refused(self, tmp_path, link):
+        """The breaker on #427's answer: `up -> ..` resolved to the run dir and its cache."""
+        src = tmp_path / "src"
+        (src / "sub").mkdir(parents=True)
+        (src / "up").symlink_to(link)
+        with pytest.raises(lab.Refused, match="leaves the project"):
+            lab.clone_project(src, tmp_path / "dst")
+
+    def test_the_config_points_bst_at_the_cachedir_it_is_given_quoted(self, tmp_path):
+        lab.write_config(tmp_path, 4, 2, tmp_path / "a b: c")
+        assert f'cachedir: "{tmp_path / "a b: c"}"\n' in (tmp_path / "buildstream2.conf").read_text()
+
+    def test_a_symlinked_cache_is_unlinked_and_its_target_kept(self, tmp_path):
+        (tmp_path / "elsewhere").mkdir()
+        (tmp_path / "elsewhere" / "blob").write_text("x")
+        (tmp_path / "cache").symlink_to(tmp_path / "elsewhere")
+        assert lab.rmtree(tmp_path / "cache", tries=2) == "removed"
+        assert not os.path.lexists(tmp_path / "cache") and (tmp_path / "elsewhere" / "blob").exists()
+
+    def test_rmtree_never_reports_none_for_an_error_with_no_strerror(self, tmp_path, monkeypatch):
+        (tmp_path / "d").mkdir()
+        monkeypatch.setattr(lab.shutil, "rmtree", lambda path: (_ for _ in ()).throw(OSError("no errno here")))
+        assert lab.rmtree(tmp_path / "d", tries=1) == "left: no errno here"
 
     def test_lab_json_is_replaced_once_with_every_subclass_key(self, tmp_path, topo_dir, monkeypatch):
         """Pass 10: Lab, CheckedLab and AccountedLab each replaced lab.json; a short FSIZE left a partial doc."""
@@ -771,22 +801,22 @@ class TestARealRunThroughTheLab:
         clone = lb.root / "runs" / lb.run_id(spec()) / "project" / "bga-topology.json"
         assert clone.stat().st_ino == (rig.topo_dir / "bga-topology.json").stat().st_ino
 
-    def test_each_run_builds_in_its_own_cache_and_the_run_removes_it(self, rig):
+    def test_each_run_builds_in_its_own_cache_and_the_run_removes_it(self, rig, monkeypatch):
         """Codex on #427: every run shared ~/.cache/buildstream, so a repeat reused the first run's artifacts."""
         rig.steps({"element": "e.bst", "argv": [sys.executable, "-c", CACHE_WRITER]})
         lb = rig.make()
         meter = self._meter(lb, rig)
-        seen = []
+        depth, real = [], lab.rmtree
+        monkeypatch.setattr(lab, "rmtree", lambda path, **k: depth.append(lab._depth[0]) or real(path, **k))
         for name in ("a", "b"):
             run_dir = self._dir(rig, name)
             run = lb.run_one(spec(), meter=meter, run_dir=run_dir)
             env = json.loads(rig.env.read_text())
             conf = (run_dir / "xdg" / "buildstream2.conf").read_text()
             assert env["XDG_CACHE_HOME"] == str(run_dir / "cache"), env.get("XDG_CACHE_HOME")
-            assert f"cachedir: {run_dir / 'cache' / 'buildstream'}\n" in conf
+            assert f'cachedir: "{run_dir / "cache" / "buildstream"}"\n' in conf
             assert run["cache"] == "removed" and not (run_dir / "cache").exists()
-            seen.append(run["verdict"])
-        assert seen == ["passed", "passed"]
+        assert depth == [1, 1], depth  # removed inside critical()
 
     def test_the_hook_off_run_drops_the_hook_from_the_preload_and_the_normal_run_keeps_it(self, rig):
         rig.steps()

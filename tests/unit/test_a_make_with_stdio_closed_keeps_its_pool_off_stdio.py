@@ -384,3 +384,12 @@ def test_a_held_make_leaves_a_closed_fd_its_pair_names_closed(tmp_path, makes, h
     finally:
         os.close(rd), os.close(wr)
     assert (proc.returncode, back) == (0, b"+++"), (version, proc.returncode, back, proc.stderr)
+
+
+@pytest.mark.parametrize("dead", [" --jobserver-auth=x", " --jobserver-auth=1,2"], ids=["unreadable", "pair 1,2"])
+@pytest.mark.parametrize("version", VERSIONS)
+def test_a_dead_auth_word_ahead_of_the_live_one_keeps_the_hold(tmp_path, makes, helper, version, dead):  # noqa: F811
+    """Breaker on 42e4e77e2: only make's last auth word may stop the hold; an earlier one turned it off (4.4.1 peak 12,
+    make's text in the vault; 4.2.1/4.3 rc -11)."""
+    rc, peak, ran, back, err = _sync_cell(tmp_path, makes(version), helper, None, dead + CLEAN, (1, 2), top=())
+    assert (rc, ran, back) == (0, 12, sorted(b"+++")) and peak <= 4, (version, rc, peak, ran, back, err)

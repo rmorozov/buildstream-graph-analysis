@@ -68,12 +68,19 @@ write end lands above 2. `python3 -m pytest -n 3 -q tests/unit/test_a_make_with_
 110 passed in 52.04s
 ```
 
-### Mutations verified red and reverted (2)
+### Mutations verified red and reverted (4)
 
 | # | mutation | reddened |
 |---|---|---|
 | (4) | `stdio_hold` returns before it fills | 17 failed, 93 passed: the 16 above plus talk 4.4.1 fds 0+1 |
 | (4b) | keeps fd 0 instead of fd 1 (`keep = closed & 1 ? 1 : ...`) | 6 failed, 104 passed: talk 4.2.1/4.3/4.4.1 fds 0+1 and 0+1+2 (fd 1 read-only: make's own lines rc 2) |
+| (4c) | fill a closed fd the pair names (`~named` dropped) | 3 failed: `as --hold`, ` -j --jobserver-auth=3,2`, fds 1+2: rc 2, pipe drained |
+| (4d) | a dead `x` or `1,2` word ahead of the live one names all three | 2 failed: 4.4.1 -Orecurse fds 1+2, peak 12, text in the vault |
+
+Codex on #436 (P2): stdio_hold filled fd 2 under a `3,2` pair, so make took tokens it could not give back. A closed
+fd MAKEFLAGS' last auth word names as a pair now stays closed (`stdio_named`). Counting every word (42e4e77e2) let a
+dead `x` or `1,2` ahead of the live word turn the hold off: 4.4.1 peak 12, make's text in the vault (breaker). 395
+passed; getopt spellings of the option filed as UX-2393.
 
 Talk 4.4.1 fds 0+1 passed once on base (16 vs 17 failed): its gap is timing-dependent; fds 0+2, 1+2, 0+1+2 are not.
 

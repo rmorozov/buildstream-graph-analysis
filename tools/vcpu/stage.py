@@ -10,7 +10,8 @@ into DEST when given, then, in DEST:
 - Pre-1: asks the driver `-print-prog-name` for each under the shim's own -B flags and needs the payload;
   `as` alone answering elsewhere (a gcc built --with-as) is folded into cc1 and written to the manifest;
 - rewrites the four driver shims with the payload directory as the first -B;
-- Pre-4: needs a ninja in the tree and exits 2 naming it when none is staged;
+- Pre-4: needs a ninja in the tree and exits 2 naming it when none is staged (`--pinned-ninja` stages
+  compat_clients' pin and links usr/bin/ninja first);
 - writes bga-model/toolchain.json and its sha256 beside it (bga-model/toolchain.sha256), the staged
   toolchain's manifest sha that UX-2274's topology name hashes.
 
@@ -27,7 +28,7 @@ import subprocess
 import sys
 from typing import Optional
 
-from tools import nix_toolchain, sysroot_manifest, toolchain_params
+from tools import compat_clients, nix_closure, nix_toolchain, sysroot_manifest, toolchain_params
 
 REAL_DIR = "/bga-model/libexec"
 PAYLOAD_C = os.path.join(os.path.dirname(os.path.abspath(__file__)), "payload.c")
@@ -152,6 +153,14 @@ def stage(dest: str, driver: Optional[list] = None, cc: str = "cc") -> dict:
     return {"sha256": sha, "folded": folded, "manifest": manifest}
 
 
+def stage_ninja(dest: str, cache_dir: Optional[str] = None) -> str:
+    """compat_clients' pinned ninja closure into DEST, and `usr/bin/ninja` pointed at it; the path staged."""
+    store, binary = compat_clients.pins()["ninja"]
+    nix_closure.stage_closure(dest, [store], cache_dir or nix_closure.default_cache_dir())
+    nix_toolchain._relative_link(os.path.abspath(dest), "/usr/bin/ninja", f"{store}/{binary}")
+    return store
+
+
 def clone(source: str, dest: str) -> None:
     """`cp -al` where it works, `cp -a` across filesystems."""
     if os.path.exists(dest):
@@ -166,10 +175,13 @@ def main(argv=None) -> int:
     parser.add_argument("dest", help="the model toolchain's root")
     parser.add_argument("--source", help="a staged toolchain to hardlink-clone into DEST first")
     parser.add_argument("--cc", default="cc", help="the host C compiler that builds the payload")
+    parser.add_argument("--pinned-ninja", action="store_true", help="stage the pinned ninja when none is (network)")
     args = parser.parse_args(argv)
     try:
         if args.source:
             clone(args.source, args.dest)
+        if args.pinned_ninja and find_ninja(os.path.abspath(args.dest)) is None:
+            stage_ninja(args.dest)
         done = stage(args.dest, cc=args.cc)
     except StageError as error:
         print(f"stage: {error}", file=sys.stderr)

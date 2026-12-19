@@ -830,7 +830,7 @@ def annotate(root, acct=None) -> dict:
     doc = json.loads(path.read_text(encoding="utf-8"))
     every, acct_on = read_acct(acct or pathlib.Path(root) / "acct.v3"), doc.get("acct") == "on"
     unasked = doc.get("acct") == NOT_REQUESTED and acct is None
-    passed = [r for r in doc["runs"] if r.get("verdict") == "passed" and "sampler" in r]
+    passed = [r for r in doc["runs"] if r.get("verdict") not in (None, "refused") and "sampler" in r]
     off_runs = {pair_key(r): r for r in passed if r["no_hook"]}
     for run in passed:
         if run["no_hook"]:

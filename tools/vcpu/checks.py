@@ -222,30 +222,40 @@ def _joined(decisions, element) -> bool:
     return kinds.get(element, "joined") in ("joined", "capped_pending")
 
 
+def _hook_row(r: dict, live: dict, kinds: dict, ctx) -> int:
+    """One START or END into the live sandboxes and processes; returns the change in live work."""
+    decisions, tools = ctx
+    el = r["element"]
+    box = (r.get("inv") or el, el)  # as pair_events: a sandbox is its invocation, and a pid is per sandbox
+    key = (box[0], r["pid"])
+    delta = 0
+    if key in kinds:  # an END, or an exec START that replaces the process's image
+        gone, was_work = kinds.pop(key)
+        live[gone] -= 1
+        delta -= was_work
+    if r["event"] == "START":
+        kinds[key] = (box, r["tool"] in tools and _joined(decisions, el))
+        live[box] = live.get(box, 0) + 1
+        delta += kinds[key][1]
+    return delta
+
+
 def _widest(trace, steps, arm: str, seed: int, ctx) -> dict:
     """The instant work most exceeded pool + running sandboxes (`{"excess": 0}` when none did); `ctx` is
     (ceiling, decisions, work tools)."""
     ceiling, decisions, tools = ctx
-    events = sorted(((r["ts"], r["event"] != "END", r) for r in trace), key=lambda e: e[:2])
+    # a control row is an instant too: a pool that shrinks and regrows between hook rows is read at its low
+    events = [(r["ts"], int(r["event"] != "END"), r) for r in trace] + [(t, 2, {"pool": p}) for t, p in steps]
     times = [t for t, _ in steps]
     live: dict = {}
     kinds: dict = {}
     work, peak = 0, {"excess": 0}
-    for ts, _, r in events:
-        el = r["element"]
-        box = (r.get("inv") or el, el)  # as pair_events: a sandbox is its invocation, and a pid is per sandbox
-        key = (box[0], r["pid"])
-        if key in kinds:  # an END, or an exec START that replaces the process's image
-            gone, was_work = kinds.pop(key)
-            live[gone] -= 1
-            work -= was_work
-        if r["event"] == "START":
-            kinds[key] = (box, r["tool"] in tools and _joined(decisions, el))
-            live[box] = live.get(box, 0) + 1
-            work += kinds[key][1]
+    for ts, _, r in sorted(events, key=lambda e: e[:2]):
+        if "event" in r:
+            work += _hook_row(r, live, kinds, (decisions, tools))
         sandboxes = sum(1 for (_, e), n in live.items() if n > 0 and e and _joined(decisions, e))
         at = bisect.bisect_right(times, ts)
-        cur = steps[at - 1][1] if at else seed
+        cur = r["pool"] if "pool" in r else steps[at - 1][1] if at else seed
         bound = (ceiling if arm == "patched" and _int(ceiling) else cur) + sandboxes
         if work - bound > peak["excess"]:
             peak = {"excess": work - bound, "work": work, "bound": bound, "pool": cur, "sandboxes": sandboxes}

@@ -91,6 +91,15 @@ def test_c2_holds_work_to_the_pool_plus_one_slot_per_running_sandbox():
     assert ignored["verdict"] == "pass", "a pinned sandbox is outside the pool"
 
 
+def test_c2_reads_the_pool_at_each_control_row_not_only_at_hook_rows():
+    """Codex pass 2 on #427: the pool fell to 2 and rose to 3 between two hook rows and C2 never read the 2."""
+    trace = [row for pid in range(4) for row in proc(pid + 1, 10.0 + pid / 10, 12.0)]
+    dip = [move("withdraw", 2, t_us=11_000_000), move("add", 3, t_us=11_500_000)]
+    got = checks.c2(trace, dip, "auto", seed=3, offset=0.0, window=WINDOW, escapes={})
+    assert got["verdict"] == "fail" and (got["worst"]["work"], got["worst"]["pool"]) == (4, 2), got["worst"]
+    assert checks.c2(trace, dip[1:], "auto", seed=3, offset=0.0, window=WINDOW, escapes={})["verdict"] == "pass"
+
+
 def test_c2_reads_an_exec_in_one_process_as_one_process_not_two():
     """Codex on #427: collect2 exec'ing as in pid 1 left a phantom collect2 live beside it."""
     base = {"pid": 1, "ppid": 1, "element": "a.bst"}
@@ -292,7 +301,7 @@ def judged(tmp_path):
     box = checks.CheckedLab.__new__(checks.CheckedLab)
     box.topo, box.c0, box.driver = topo, 4, types.SimpleNamespace(unreaped=[])
 
-    def judge(arm, ledger, *, vault_close, no_hook=False, code=0, seed=3):
+    def judge(arm, ledger, *, vault_close, no_hook=False, code=0, seed=3, escapes=None):
         paths = {k: str(tmp_path / f"r.modelled.{k}") for k in ("log", "wlog")} | {
             "json": str(tmp_path / "r.modelled.json")
         }
@@ -304,7 +313,7 @@ def judged(tmp_path):
         (tmp_path / "r.modelled.wlog").write_text("[00:00:01] [1970-01-01 00:16:42,000] INFO: Pipeline Summary\n")
         wrap.write(
             paths["json"],
-            {"jobserver_pool": {"seed": seed} if seed else {}, "jobserver_escapes": {}},
+            {"jobserver_pool": {"seed": seed} if seed else {}, "jobserver_escapes": escapes or {}},
             {"cores": 4, "vault_close": vault_close},
         )
         (tmp_path / "r.modelled.json.jobserver_ledger.jsonl").write_text("".join(json.dumps(r) + "\n" for r in ledger))
@@ -315,8 +324,10 @@ def judged(tmp_path):
         (tmp_path / "rec.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
         sampler = types.SimpleNamespace(table=lambda: {}, pids={}, cpu_s=0.0, samples=1)
         spec = {"n": 4, "arm": arm, "no_hook": no_hook, "all_jobs": False, "kind": "normal"}
-        return box.judge(spec, meter, paths, "r", (sampler, {"cpus": None}, code, []))
+        box.runs = [box.judge(spec, meter, paths, "r", (sampler, {"cpus": None}, code, []))]
+        return box.runs[0]
 
+    judge.box = box
     return judge
 
 
@@ -337,6 +348,17 @@ def test_judge_writes_c1_to_c4_and_c6_into_the_run_and_never_judges_a_hook_off_r
     assert checks.read_run({}, spec, {}, [], [], exit_code=1) == {}
     expected = {"exit": {"label": "expected: a hook-off run leaves no START/END lines"}}
     assert checks.read_run({}, {**spec, "no_hook": False}, {}, [], [], exit_code=1, harness=expected) == {}
+
+
+def test_a_run_whose_checker_fails_is_failed_though_its_harness_passed_and_settle_keeps_it(judged):
+    """Codex pass 2 on #427: the run verdict read the harness alone, and settle() rewrote it the same way."""
+    out = judged("fixed", [acquire(9), release(9)], vault_close=3, escapes={"a.bst": [{"pid": 9}]})
+    assert out["refused"] == [] and out["checks"]["C2"]["verdict"] == "fail"
+    assert out["verdict"] == "failed"
+    checks.CheckedLab.settle(judged.box, out["_meter"])
+    assert out["refused"] == [] and out["verdict"] == "failed"
+    unread = judged("fixed", [acquire(9), release(9)], vault_close=3, seed=None)
+    assert unread["verdict"] == "unjudged", "an unjudged checker with none failing is no pass"
 
 
 def test_an_undeclared_seed_is_never_invented_from_n(judged):

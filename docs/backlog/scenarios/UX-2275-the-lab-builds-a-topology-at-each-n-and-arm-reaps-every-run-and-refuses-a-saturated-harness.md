@@ -122,14 +122,14 @@ passed` under `-m lab_root -p no:xdist` with BGA_EXPECT_DEV.
 | L2 (v4.5), v4.6 3 | sweep ignores pidns / no flock, no ENOENT tolerance | other namespace / two sweepers x 50 | 1 failed each |
 | delegation, v4.6 1 | probe refuses only on EACCES / only mkdirs | EROFS remount / 65534 outside its subtree | 1 failed each |
 | v4.6 1, P9-1 | the reason skips under BGA_EXPECT_DEV | the 65534 pytest cell | 1 failed |
-| v4.6 5, 6 | judged by exit code, not the ack / identity from /proc/<getpid()> | removed cgroup / `unshare -p -f` | 1 failed each |
-| v4.6 7, 8 | a uid-0 leftover dropped from the report / no presence check | 65534 sweep / hidden cgroup.kill | 1 failed each |
+| v4.6 5-8 | exit code, not the ack / /proc/<getpid()> / uid-0 leftover dropped / no presence check | removed cgroup / `unshare -p -f` / 65534 sweep / hidden cgroup.kill | 1 failed each |
 | L1 (v4.6), A5 | the sweep waits 5 s per dir / a timeout read as empty | frozen stale member / past REAP_S 1 s | 1 failed each |
 | P9-2 | v4.6's dash shim (`>&"$1"`) | fd 13 and 25 (BGA_EXPECT_DEV: the fixture's probe fails) | 2 errors |
 | P9-4, P9-5 | the thread raises SystemExit itself / ALRM back in the set | TERM in the Sampler's section / ALRM | 1 failed each |
 | P10-2 | `clean_out` before the sweep / one plain `shutil.rmtree` | order cell / refilled meter dir | 1 failed each |
-| P10-4 | the `BGA_EXPECT_DEV` line dropped / the `lab_root` census off | ci.yml cell / read-only cgroup2 | 1 failed each |
-| P10-5, P10-6 | CheckedLab replaces lab.json again / no stale run dir removed | write-once / rerun cell | 1 failed each |
+| P10-4, P10-5, P10-6 | `BGA_EXPECT_DEV` dropped / `lab_root` census off / lab.json replaced again / stale run dir kept | ci.yml / read-only cgroup2 / write-once / rerun | 1 failed each |
+| CI job 155750003519 | `staged` yields REPO (no 0755 copy): the runner's checkout is 0700 to 65534 | the tree copied under a 0700 dir, run as root | 6 failed, 6 passed (12 passed after) |
+| Codex #427 pass 2, 1 | `run_verdict` reads the harness alone / `settle` resets `passed` on the harness | harness passes, C2 fails (escape) | 1 failed, 1 passed each |
 | A3/A8, P6-3 | free_runs on the host pid alone / `teardown` closes the OUT lock again | nested pid ns / second lab on the OUT | 1 failed each |
 | Codex #427 1, 2 + breaker | `files` only / no XDG_CACHE_HOME, `cachedir:` or removal / link kept verbatim / no escape refusal / rmtree on a link / `left: None` / outside critical / unquoted | dir symlink / two runs' caches / abs_in / `..`, `../outside` / linked cache / no strerror / depth 1 / `a b: c` | 1 failed each (3 for the escape) |
 | P6-2 | the root census reads setup skips (the base) / `tally` drops the call phase | ENOSYS, mount / + the tally cell | 2 / 3 failed |

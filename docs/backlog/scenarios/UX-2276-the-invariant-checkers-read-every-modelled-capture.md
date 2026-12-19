@@ -108,6 +108,7 @@ file is not copied out of the bind, so `acquires_landed` is None in a real run a
 | Codex #427 3: an exec START adds, not replaces | collect2 exec'ing as at pool 1 | 1 failed, 26 deselected |
 | Codex #427 4: C2 keyed by pid / by element / `inv` unread | pid 2 in sandboxes x, y of a.bst | 1 failed each |
 | breaker: `inv=none` kept as a sandbox id | hook lines, pid 2 and 3 in a.bst and b.bst at pool 1: work 4, bound 3 | 1 failed |
+| Codex #427 pass 2, 2: the sweep holds hook rows only | work 4 in one sandbox, pool 3 -> 2 -> 3 between hook rows: bound 3 | 1 failed, 1 passed |
 
 Review fixes: no hook START row, a missing ledger file, an undeclared seed (never `ceiling - 1` or `N - 1`) or a
 ledger with no control and no final row (`fixed` needs only rows) read `unjudged`; `acquires_landed` 0 with no
@@ -115,6 +116,9 @@ acquire row too. The clock join needs the tick rows' wall - mono spread under 50
 meter's mark-to-drop window, else C2 is `unjudged`; a control row without `t_us` does too. A skew that keeps every
 row inside the window (a uniform offset) is not detectable from the files. `Lab.write` passes k = the distinct seeds of the runs
 fed to each C5 verdict (`seeds_read`; C5a reads the first seed only: k 1, `C5 read 1 run`).
+A run's verdict is its harness with every checker (`lab.run_verdict`: `failed` on any fail, else `unjudged` on any
+unjudged), through `settle` too; C5 and the cost table still read every run whose harness passed. C2 reads the pool
+at each control row as well as at each hook row, so a dip between two hook rows is judged.
 
 **Deviation.** `tools/vcpu/lab.py` is edited, a surface the Decision's Files line does not list for this row: `Lab.checks`
 takes the facts `judge` read, each C5 verdict carries `seeds_read`, `main` builds a `CheckedLab`; 1112 lines before and

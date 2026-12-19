@@ -470,6 +470,14 @@ def _read(runs) -> dict:
     return {"seeds_read": sorted({r["seed"] for r in runs})}
 
 
+def run_verdict(refused, checks) -> str:
+    """The harness with every checker: refused, else failed on any fail, else unjudged on any unjudged, else passed."""
+    if refused:
+        return "refused"
+    seen = {v.get("verdict") for v in (checks or {}).values() if isinstance(v, dict)}
+    return "failed" if "fail" in seen else "unjudged" if "unjudged" in seen else "passed"
+
+
 def explained_by(topo: dict, n: int, all_jobs: bool) -> set:
     p = topo["params"]
     jobs = n if all_jobs else resolve_knob(p["max_jobs"], n)
@@ -1064,7 +1072,6 @@ class Lab:
             "manifest": {k: meter.manifest[k] for k in ("cores", "t_cap", "real_cpus")},
             "harness": harness,
             "affinity_seen": seen,
-            "verdict": "refused" if refused else "passed",
             "refused": refused,
             "checks": self.checks(s, gone, paths, harness, refused, (rec, code)),
             "token_flow": token_flow(
@@ -1082,6 +1089,7 @@ class Lab:
                 "replaced": stamp.get("replaced"),
                 "readers": len(stamp.get("readers", [])),
             }
+        out["verdict"] = run_verdict(refused, out["checks"])
         if not refused:
             out["costs"] = {
                 "hook_off": s["no_hook"],
@@ -1109,7 +1117,7 @@ class Lab:
             if run.get("_meter") is meter and "harness" in run:
                 run["harness"]["no_sample"] = check
                 run["refused"] = [k for k, v in run["harness"].items() if v["verdict"] == "refuse"]
-                run["verdict"] = "refused" if run["refused"] else "passed"
+                run["verdict"] = run_verdict(run["refused"], run.get("checks"))
                 if run["refused"]:
                     run.pop("costs", None)
 
@@ -1192,7 +1200,7 @@ class Lab:
             by_c = {}
             for r in pts:
                 by_c.setdefault(len(r["affinity_seen"]["cpus"] or range(self.c0)), r)
-            if len(by_c) >= 3 and all(r["verdict"] == "passed" for r in by_c.values()):
+            if len(by_c) >= 3 and all(r["verdict"] != "refused" for r in by_c.values()):
                 out[f"C5a:{arm}"] = c5a([(c, r["_peaks"]) for c, r in by_c.items()]) | _read(by_c.values())
             elif len(by_c) >= 3:
                 out[f"C5a:{arm}"] = {
@@ -1208,7 +1216,7 @@ class Lab:
                 and r["affinity"] in (None, self.c0)
                 and r["n"] in C5B_NS
                 and "_peaks" in r
-                and r["verdict"] == "passed"
+                and r["verdict"] != "refused"
             ]
             suspects = [(r["n"], r["_peaks"], explained_by(self.topo, r["n"], r.get("all_jobs", False))) for r in fed]
             if suspects:

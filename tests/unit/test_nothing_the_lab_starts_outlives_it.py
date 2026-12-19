@@ -170,8 +170,8 @@ def wait_for(path, seconds=30.0) -> bool:
 class Rig:
     """One cell's files: the topology, OUT, the planter, the runner and its state, chowned to `uid` when given."""
 
-    def __init__(self, base: pathlib.Path, uid=None, orphans=3, nested=False, hold=0.0):
-        self.base, self.uid = base, uid
+    def __init__(self, base: pathlib.Path, uid=None, orphans=3, nested=False, hold=0.0, repo=REPO):
+        self.base, self.uid, self.repo = base, uid, repo
         topo = topology.build({"family": "chain", "depth": 1, "units": "1", "unit_s": "0.2,0.0"}, 1, "unstaged")
         self.topo_dir = topology.write(topo, base / "topo")
         self.name = topo["name"]
@@ -184,7 +184,13 @@ class Rig:
             self.env["WALK_NESTED"] = "1"
 
     def args(self, mode="run", **more) -> str:
-        doc = {"repo": str(REPO), "topo": str(self.topo_dir), "out": str(self.out), "state": self.state, "mode": mode}
+        doc = {
+            "repo": str(self.repo),
+            "topo": str(self.topo_dir),
+            "out": str(self.out),
+            "state": self.state,
+            "mode": mode,
+        }
         doc |= {"planter": str(self.base / "planter.py"), "env": self.env, "spec": SPEC} | more
         path = self.base / f"args-{mode}-{os.urandom(3).hex()}.json"
         path.write_text(json.dumps(doc))
@@ -201,7 +207,7 @@ class Rig:
 
     def launch(self, args, join=None, **popen) -> subprocess.Popen:
         argv = [sys.executable, str(self.base / "runner.py"), args]
-        env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": str(REPO)}
+        env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": str(self.repo)}
         if self.uid is not None:
             argv = ["setpriv", f"--reuid={self.uid}", f"--regid={self.uid}", "--clear-groups", *argv]
             env |= {"HOME": str(self.base), "TMPDIR": str(self.base)}
@@ -622,9 +628,32 @@ def test_a_payload_in_a_nested_pid_namespace_is_charged_under_its_inner_pid(tmp_
 # --- as uid 65534 -----------------------------------------------------------------------------------------------
 
 
+STAGED = ("tools", "bga", "pyproject.toml", "tests/conftest.py", "tests/tiers.py", "tests/token_fault.py")
+STAGED += ("tests/dom_shim.mjs", "tests/unit/__init__.py", f"tests/unit/{pathlib.Path(__file__).name}")
+
+
+@pytest.fixture(scope="module")
+def staged():
+    """What a 65534 process imports, in a 0755 dir: a runner's checkout under /home/runner is 0700 to it."""
+    top = pathlib.Path(tempfile.mkdtemp(prefix="bw-repo-", dir="/tmp"))
+    for rel in STAGED:
+        src, dst = REPO / rel, top / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if src.is_dir():
+            shutil.copytree(src, dst, ignore=shutil.ignore_patterns("__pycache__", "*.so", "*.o"))
+        else:
+            shutil.copy2(src, dst)
+    for root, _, files in os.walk(top):
+        os.chmod(root, 0o755)
+        for name in files:
+            os.chmod(os.path.join(root, name), 0o644)
+    yield top
+    shutil.rmtree(top, ignore_errors=True)
+
+
 @pytest.fixture
-def nobody(lab_cgroup):
-    """A subtree chowned to 65534 (the delegation CI's wrapper makes) and a short base dir it owns."""
+def nobody(lab_cgroup, staged):
+    """A subtree chowned to 65534 (the delegation CI's wrapper makes), a short base dir it owns, the staged tree."""
     sub = os.path.join(lab_cgroup, "bga-walk-" + os.urandom(4).hex())
     os.mkdir(sub)
     for name in [sub, *(os.path.join(sub, f) for f in os.listdir(sub))]:
@@ -632,7 +661,7 @@ def nobody(lab_cgroup):
     base = pathlib.Path(tempfile.mkdtemp(prefix="bw-", dir="/tmp"))
     os.chmod(base, 0o755)
     rigs = []
-    yield sub, base, rigs
+    yield sub, base, rigs, staged
     for each in rigs:
         each.kill_all()
     for entry in os.listdir(sub):
@@ -647,8 +676,8 @@ def nobody(lab_cgroup):
 @LAB_ROOT[1]
 def test_as_65534_in_a_delegated_subtree_a_fault_leaves_nothing_and_a_root_0444_lock_is_taken(nobody, sig):
     """The non-root cell; v4.4 F5: the OUT lock opens O_RDONLY, so a 0444 file of another uid locks."""
-    sub, base, rigs = nobody
-    r = Rig(base, uid=NOBODY)
+    sub, base, rigs, repo = nobody
+    r = Rig(base, uid=NOBODY, repo=repo)
     rigs.append(r)
     lock = r.out / r.name / ".lab.lock"
     lock.parent.mkdir(parents=True)
@@ -673,8 +702,8 @@ def test_as_65534_in_a_delegated_subtree_a_fault_leaves_nothing_and_a_root_0444_
 @LAB_ROOT[1]
 def test_as_65534_with_no_delegation_the_lab_refuses_before_any_meter_naming_the_errno(nobody):
     """delegation: mkdir in its own (root's) cgroup is EACCES; the refusal names the step and the errno."""
-    _, base, _ = nobody
-    r = Rig(base, uid=NOBODY)
+    _, base, _, repo = nobody
+    r = Rig(base, uid=NOBODY, repo=repo)
     proc = r.launch(r.args("start"))
     _, err = finish(proc)
     assert proc.returncode != 0 and "cgroup probe: mkdir" in err and "[Errno 13]" in err, err[-800:]
@@ -685,8 +714,8 @@ def test_as_65534_with_no_delegation_the_lab_refuses_before_any_meter_naming_the
 @LAB_ROOT[1]
 def test_as_65534_outside_its_chowned_subtree_the_probe_refuses_the_join(nobody):
     """v4.6 1, pass 8's case B: mkdir works, the join is EACCES by the common-ancestor rule."""
-    sub, base, _ = nobody
-    r = Rig(base, uid=NOBODY)
+    sub, base, _, repo = nobody
+    r = Rig(base, uid=NOBODY, repo=repo)
     proc = r.launch(r.args("start", own=sub))
     _, err = finish(proc)
     assert proc.returncode != 0 and "cgroup probe: join" in err, err[-800:]
@@ -710,9 +739,9 @@ def test_a_read_only_cgroup_mount_refuses_at_mkdir(tmp_path, lab_cgroup):
 @LAB_ROOT[1]
 def test_a_root_leftover_swept_as_65534_is_reported_by_name_and_sweep_path_removes_it_as_root(nobody):
     """v4.6 7: a leftover the sweep cannot remove is named, never dropped; `lab.py --sweep PATH` takes it."""
-    sub, base, _ = nobody
+    sub, base, _, repo = nobody
     path, pids = stale(sub, members=("run-0",))
-    r = Rig(base, uid=NOBODY, orphans=0)
+    r = Rig(base, uid=NOBODY, orphans=0, repo=repo)
     proc = r.launch(r.args("start"), join=sub)
     _, err = finish(proc)
     assert proc.returncode == 0, err[-800:]
@@ -729,9 +758,9 @@ def test_a_root_leftover_swept_as_65534_is_reported_by_name_and_sweep_path_remov
 @LAB_ROOT[1]
 def test_under_bga_expect_dev_a_host_without_delegation_fails_the_lab_cell_instead_of_skipping(nobody):
     """v4.6 1, v4.7 P9-1: the delegation reason fails under BGA_EXPECT_DEV; without it, it skips by its name."""
-    _, base, _ = nobody
+    _, base, _, repo = nobody
     os.chown(base, NOBODY, NOBODY)
-    cell = f"{__file__}::test_the_lab_cgroup_fixture_answers_here"
+    cell = f"{repo / 'tests' / 'unit' / pathlib.Path(__file__).name}::test_the_lab_cgroup_fixture_answers_here"
     argv = ["setpriv", f"--reuid={NOBODY}", f"--regid={NOBODY}", "--clear-groups", sys.executable, "-m", "pytest"]
     argv += ["-p", "no:cacheprovider", "-p", "no:xdist", "-q", "-rs", cell]
     env = {
@@ -739,13 +768,13 @@ def test_under_bga_expect_dev_a_host_without_delegation_fails_the_lab_cell_inste
         "HOME": str(base),
         "TMPDIR": str(base),
         "PYTHONDONTWRITEBYTECODE": "1",
-        "PYTHONPATH": str(REPO),
+        "PYTHONPATH": str(repo),
     }
     env.pop("BGA_EXPECT_DEV", None)
-    skipped = subprocess.run(argv, cwd=REPO, env=env, capture_output=True, text=True, timeout=300)
+    skipped = subprocess.run(argv, cwd=repo, env=env, capture_output=True, text=True, timeout=300)
     assert "1 skipped" in skipped.stdout and "no delegated cgroup2 with cgroup.kill here" in skipped.stdout
     failed = subprocess.run(
-        argv, cwd=REPO, env=env | {"BGA_EXPECT_DEV": "1"}, capture_output=True, text=True, timeout=300
+        argv, cwd=repo, env=env | {"BGA_EXPECT_DEV": "1"}, capture_output=True, text=True, timeout=300
     )
     assert failed.returncode != 0 and "skipped" not in failed.stdout, failed.stdout[-800:]
     assert "BGA_EXPECT_DEV says the lab runs here" in failed.stdout, failed.stdout[-800:]

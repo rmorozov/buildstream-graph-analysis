@@ -14,8 +14,7 @@ FORT = "#include <fcntl.h>\n#include <stdlib.h>\nint main(int c, char **v){retur
 @pytest.fixture(scope="module")
 def built(tmp_path_factory):
     cc, reason = prebuilt.compiler()
-    if not cc:
-        pytest.skip(reason)
+    assert cc, reason
     out = tmp_path_factory.mktemp("fort")
     (out / "fort.c").write_text(FORT)
     for argv in (
@@ -25,8 +24,7 @@ def built(tmp_path_factory):
     ):
         done = subprocess.run(argv, capture_output=True, text=True)
         assert done.returncode == 0, done.stderr
-    if b"__open_2" not in (out / "fort").read_bytes():
-        pytest.skip("this compiler does not fortify open()")
+    assert b"__open_2" in (out / "fort").read_bytes(), "this compiler did not fortify open(): the cells read nothing"
     return out
 
 

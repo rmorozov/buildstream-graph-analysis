@@ -33,7 +33,6 @@ _TRACER = "tools/bst_native_build_tracer.py"
 #: (file, function, call, disposition, why)
 SITES = (
     ("bga/cli.py", "<module>", "nproc", "real", "help text for --lto-cap"),
-    ("bga/cli.py", "resolve_jobserver_ceiling", "cpu_count", "manifest", "cpu_count = M.cores under the flag"),
     ("bga/hostinfo.py", "_cpu_model", "cpuinfo", "real", _HOST),
     ("examples/11-serial-giant/graviton_arms.sh", "<file>", "nproc", "real", _ARMS),
     ("examples/11-serial-giant/graviton_arms.sh", "<file>", "nproc", "real", _ARMS),

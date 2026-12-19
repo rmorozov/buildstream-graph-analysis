@@ -233,15 +233,17 @@ def _widest(trace, steps, arm: str, seed: int, ctx) -> dict:
     work, peak = 0, {"excess": 0}
     for ts, _, r in events:
         el = r["element"]
+        box = (r.get("inv") or el, el)  # as pair_events: a sandbox is its invocation, and a pid is per sandbox
+        key = (box[0], r["pid"])
+        if key in kinds:  # an END, or an exec START that replaces the process's image
+            gone, was_work = kinds.pop(key)
+            live[gone] -= 1
+            work -= was_work
         if r["event"] == "START":
-            kinds[r["pid"]] = (el, r["tool"] in tools and _joined(decisions, el))
-            live[el] = live.get(el, 0) + 1
-            work += kinds[r["pid"]][1]
-        elif r["pid"] in kinds:
-            el, is_work = kinds.pop(r["pid"])
-            live[el] -= 1
-            work -= is_work
-        sandboxes = sum(1 for e, n in live.items() if n > 0 and e and _joined(decisions, e))
+            kinds[key] = (box, r["tool"] in tools and _joined(decisions, el))
+            live[box] = live.get(box, 0) + 1
+            work += kinds[key][1]
+        sandboxes = sum(1 for (_, e), n in live.items() if n > 0 and e and _joined(decisions, e))
         at = bisect.bisect_right(times, ts)
         cur = steps[at - 1][1] if at else seed
         bound = (ceiling if arm == "patched" and _int(ceiling) else cur) + sandboxes

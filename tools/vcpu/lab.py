@@ -95,7 +95,7 @@ def p99(values) -> float:
     return float(ordered[max(0, math.ceil(0.99 * len(ordered)) - 1)]) if ordered else 0.0
 
 
-_TRACE = re.compile(r"^(START|END) pid=(\d+) ppid=(\d+) ts=([\d.]+) element=(\S*)")
+_TRACE = re.compile(r"^(START|END) pid=(\d+) ppid=(\d+) ts=([\d.]+) element=(\S*)(?: inv=(\S*))?")
 
 
 def parse_trace(path) -> list:
@@ -112,6 +112,7 @@ def parse_trace(path) -> list:
                         "ppid": int(found[3]),
                         "ts": float(found[4]),
                         "element": found[5],
+                        "inv": found[6] or "",
                         "tool": os.path.basename(cmd[0]).removesuffix("-real") if cmd else "",
                     }
                 )
@@ -764,20 +765,20 @@ def affinity(cpus):
 
 
 def clone_project(src, dst) -> None:
-    """Hardlink every file (copy symlinks): the lab and bst write by replace, never in place."""
-    for root, _dirs, files in os.walk(src):
+    """Hardlink every file, copy every symlink as one (a dir symlink sits in `dirs`): bst writes by replace."""
+    for root, dirs, files in os.walk(src):
         rel = os.path.relpath(root, src)
         os.makedirs(os.path.join(dst, rel), exist_ok=True)
-        for name in files:
+        for name in dirs + files:
             source, target = os.path.join(root, name), os.path.join(dst, rel, name)
             if os.path.islink(source):
                 os.symlink(os.readlink(source), target)
-            else:
+            elif name in files:
                 os.link(source, target)
 
 
-def write_config(home, max_jobs: int, builders: int) -> None:
-    text = f"cache:\n  quota: 20G\n  reserved-disk-space: 2G\nbuild:\n  max-jobs: {max_jobs}\nscheduler:\n  builders: {builders}\n"
+def write_config(home, max_jobs: int, builders: int, cachedir) -> None:
+    text = f"cachedir: {cachedir}\ncache:\n  quota: 20G\n  reserved-disk-space: 2G\nbuild:\n  max-jobs: {max_jobs}\nscheduler:\n  builders: {builders}\n"
     os.makedirs(home, exist_ok=True)
     for name in ("buildstream2.conf", "buildstream.conf"):
         pathlib.Path(home, name).write_text(text, encoding="utf-8")
@@ -959,7 +960,7 @@ class Lab:
         p = self.topo["params"]
         jobs = s["n"] if s["all_jobs"] else resolve_knob(p["max_jobs"], s["n"])
         builders = resolve_knob(p["builders"], s["n"])
-        write_config(run_dir / "xdg", jobs, builders)
+        write_config(run_dir / "xdg", jobs, builders, run_dir / "cache" / "buildstream")
         out["inputs"] = {"max_jobs": jobs, "builders": builders, "cores": s["n"], "t_cap": meter.manifest["t_cap"]}
         paths = {
             k: str(run_dir / f"{out['id']}.modelled.{e}")
@@ -971,6 +972,7 @@ class Lab:
         except Refused as why:
             return {**out, "verdict": "refused", "refused": ["mark"], "why": str(why), "reap_count": 0}
         sampler, seen, code, gone = self.capture(s, meter, project, paths, run_dir)
+        out["cache"] = rmtree(run_dir / "cache")  # the cgroup is dead: no casd writes into it now
         out.update(self.judge(s, meter, paths, out["id"], (sampler, seen, code, gone)))
         return out
 
@@ -978,6 +980,7 @@ class Lab:
         """The build born in the run's cgroup under the sampler, then `drop`, the members listed and the cgroup killed."""
         env = {k: v for k, v in os.environ.items() if k != "BST_TRACE_WRAPPER_CAP"}
         env.update(self.env, XDG_CONFIG_HOME=str(run_dir / "xdg"), BST_TRACE_LTO_CAP=str(s["n"]), PYTHONPATH=str(REPO))
+        env["XDG_CACHE_HOME"] = str(run_dir / "cache")  # each run's own CAS, artifacts, sources and logs: no reuse
         cg = self.new_run()
         sampler, short, proc = Sampler(cg), None, None
         if s["route"] == "dtlto":

@@ -91,6 +91,12 @@ ORPHAN_PAIR = (
     "    if os.fork() == 0:\n        note()\n        time.sleep(600)\n"
     "    time.sleep(600)\n"
 )
+CACHE_WRITER = (
+    "import os\n"
+    "d = os.path.join(os.environ['XDG_CACHE_HOME'], 'buildstream', 'cas')\n"
+    "os.makedirs(d)\n"
+    "open(os.path.join(d, 'blob'), 'w').write('x')\n"
+)
 SLEEPER = (
     "import json, os, sys, time\n"
     "pp = os.getppid()\n"
@@ -648,6 +654,22 @@ class TestTheOutIsSweptThenCleaned:
             lb.close()
         assert ["runs/normal-n4-off-s1-r0", "removed"] in [list(x) for x in lb.swept]
 
+    def test_the_clone_copies_a_dir_symlink_and_a_file_symlink_as_symlinks(self, tmp_path):
+        """Codex on #427: os.walk lists `bin -> usr/bin` in dirs, and the clone dropped it with /bin/sh."""
+        src = tmp_path / "src"
+        (src / "usr" / "bin").mkdir(parents=True)
+        (src / "usr" / "bin" / "sh").write_text("#!")
+        (src / "bin").symlink_to("usr/bin")
+        (src / "sh-link").symlink_to("usr/bin/sh")
+        lab.clone_project(src, tmp_path / "dst")
+        dst = tmp_path / "dst"
+        assert os.readlink(dst / "bin") == "usr/bin" and os.readlink(dst / "sh-link") == "usr/bin/sh"
+        assert (dst / "bin" / "sh").read_text() == "#!" and not (dst / "usr" / "bin" / "sh").is_symlink()
+
+    def test_the_config_points_bst_at_the_cachedir_it_is_given(self, tmp_path):
+        lab.write_config(tmp_path, 4, 2, tmp_path / "c")
+        assert f"cachedir: {tmp_path / 'c'}\n" in (tmp_path / "buildstream2.conf").read_text()
+
     def test_lab_json_is_replaced_once_with_every_subclass_key(self, tmp_path, topo_dir, monkeypatch):
         """Pass 10: Lab, CheckedLab and AccountedLab each replaced lab.json; a short FSIZE left a partial doc."""
         from tools.vcpu import checks
@@ -748,6 +770,23 @@ class TestARealRunThroughTheLab:
         )
         clone = lb.root / "runs" / lb.run_id(spec()) / "project" / "bga-topology.json"
         assert clone.stat().st_ino == (rig.topo_dir / "bga-topology.json").stat().st_ino
+
+    def test_each_run_builds_in_its_own_cache_and_the_run_removes_it(self, rig):
+        """Codex on #427: every run shared ~/.cache/buildstream, so a repeat reused the first run's artifacts."""
+        rig.steps({"element": "e.bst", "argv": [sys.executable, "-c", CACHE_WRITER]})
+        lb = rig.make()
+        meter = self._meter(lb, rig)
+        seen = []
+        for name in ("a", "b"):
+            run_dir = self._dir(rig, name)
+            run = lb.run_one(spec(), meter=meter, run_dir=run_dir)
+            env = json.loads(rig.env.read_text())
+            conf = (run_dir / "xdg" / "buildstream2.conf").read_text()
+            assert env["XDG_CACHE_HOME"] == str(run_dir / "cache"), env.get("XDG_CACHE_HOME")
+            assert f"cachedir: {run_dir / 'cache' / 'buildstream'}\n" in conf
+            assert run["cache"] == "removed" and not (run_dir / "cache").exists()
+            seen.append(run["verdict"])
+        assert seen == ["passed", "passed"]
 
     def test_the_hook_off_run_drops_the_hook_from_the_preload_and_the_normal_run_keeps_it(self, rig):
         rig.steps()

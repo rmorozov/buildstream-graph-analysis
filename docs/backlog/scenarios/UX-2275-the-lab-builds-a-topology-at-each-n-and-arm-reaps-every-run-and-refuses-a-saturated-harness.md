@@ -130,8 +130,8 @@ passed` under `-m lab_root -p no:xdist` with BGA_EXPECT_DEV.
 | P10-2 | `clean_out` before the sweep / one plain `shutil.rmtree` | order cell / refilled meter dir | 1 failed each |
 | P10-4 | the `BGA_EXPECT_DEV` line dropped / the `lab_root` census off | ci.yml cell / read-only cgroup2 | 1 failed each |
 | P10-5, P10-6 | CheckedLab replaces lab.json again / no stale run dir removed | write-once / rerun cell | 1 failed each |
-| A3/A8 | free_runs on the host pid alone | payload in a nested pid ns | 1 failed |
-| P6-3 | `teardown` closes the OUT lock again (the base) | second lab on the OUT before `write` | 1 failed |
+| A3/A8, P6-3 | free_runs on the host pid alone / `teardown` closes the OUT lock again | nested pid ns / second lab on the OUT | 1 failed each |
+| Codex #427 1, 2 | clone walks `files` only / no XDG_CACHE_HOME, no `cachedir:`, cache kept | dir symlink / two runs' own caches | 1 failed each |
 | P6-2 | the root census reads setup skips (the base) / `tally` drops the call phase | ENOSYS, mount / + the tally cell | 2 / 3 failed |
 | L3 (v4.6) | the meter ignores --control-dir | socket outside the control dir | 4 failed |
 

@@ -91,6 +91,36 @@ def test_c2_holds_work_to_the_pool_plus_one_slot_per_running_sandbox():
     assert ignored["verdict"] == "pass", "a pinned sandbox is outside the pool"
 
 
+def test_c2_reads_an_exec_in_one_process_as_one_process_not_two():
+    """Codex on #427: collect2 exec'ing as in pid 1 left a phantom collect2 live beside it."""
+    base = {"pid": 1, "ppid": 1, "element": "a.bst"}
+    chain = [
+        {**base, "event": "START", "ts": 10.0, "tool": "collect2"},
+        {**base, "event": "START", "ts": 10.1, "tool": "as"},
+    ]
+    trace = chain + [{**base, "event": "END", "ts": 12.0, "tool": "as"}] + proc(2, 10.2, 12.0)
+    got = checks.c2(trace, [move("hold", 1, t_us=9_000_000)], "auto", seed=1, offset=0.0, window=WINDOW, escapes={})
+    assert got["verdict"] == "pass", got
+
+
+def test_c2_keys_a_process_by_its_sandbox_and_pid_as_pair_events_does():
+    """Codex on #427: pid 2 in two concurrent sandboxes of a.bst (inv x, y); x's END closed y's cc1."""
+    x, y = proc(2, 10.0, 11.0), proc(2, 10.5, 12.0) + proc(3, 10.6, 12.0)
+    trace = [{**r, "inv": "x"} for r in x] + [{**r, "inv": "y"} for r in y]
+    late = [{**r, "inv": "y"} for r in proc(4, 11.5, 12.0)]
+    facts = {"seed": 1, "offset": 0.0, "window": WINDOW, "escapes": {}}
+    two = checks.c2(trace, [move("hold", 1, t_us=9_000_000)], "auto", **facts)
+    assert two["verdict"] == "pass", ("three cc1s in two sandboxes at pool 1", two)
+    one = checks.c2(trace + late, [move("hold", 1, t_us=9_000_000)], "auto", **facts)
+    assert one["verdict"] == "fail" and one["worst"]["work"] == 3 and one["worst"]["bound"] == 2, one
+
+
+def test_the_trace_reader_carries_the_invocation_the_hook_writes(tmp_path):
+    log = tmp_path / "t.log"
+    log.write_text("START pid=2 ppid=1 ts=1.0 element=a.bst inv=x argv=whole cmd=/usr/bin/cc1 a.c\n")
+    assert lab.parse_trace(log)[0]["inv"] == "x"
+
+
 def test_c2_fails_an_escape_and_does_not_pass_unread_escapes():
     trace = proc(1, 1.0, 2.0)
     escape = {"a.bst": [{"pid": 4}]}

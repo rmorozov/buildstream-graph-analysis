@@ -207,7 +207,7 @@
     "tools/vcpu/accountant.py": {"duplicate_blocks": 0, "file_lines": 871, "longest_function": 50},
     "tools/vcpu/checks.py": {"duplicate_blocks": 0, "file_lines": 536, "longest_function": 54},
     "tools/vcpu/costs.py": {"duplicate_blocks": 0, "file_lines": 896, "longest_function": 43},
-    "tools/vcpu/lab.py": {"duplicate_blocks": 0, "file_lines": 1344, "longest_function": 52},
+    "tools/vcpu/lab.py": {"duplicate_blocks": 0, "file_lines": 1347, "longest_function": 52},
     "tools/vcpu/readers.py": {"duplicate_blocks": 0, "file_lines": 108, "longest_function": 0},
     "tools/vcpu/runcg.py": {"duplicate_blocks": 0, "file_lines": 332, "longest_function": 32},
     "tools/vcpu/stage.py": {"duplicate_blocks": 0, "file_lines": 182, "longest_function": 46},

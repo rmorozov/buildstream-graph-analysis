@@ -241,6 +241,8 @@ task file, which is the only place it ever lived twice.
 | UX-2294 | [more than eight dead auth words leave a closed stdio unfilled](UX-2294-more-than-eight-dead-auth-words-leave-a-closed-stdio-unfilled.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2295 | [a backslashed auth option hides a magic-link word from jsgate](UX-2295-a-backslashed-auth-option-hides-a-magic-link-word-from-jsgate.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2296 | [a live relative auth word that names a stdio after make's chdir is filled into](UX-2296-a-live-relative-auth-word-that-names-a-stdio-after-make-s-chdir-is-filled-into.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-2312 | [a folded assembler never reaches the topology, so its real as STARTs read as free runs](UX-2312-a-folded-assembler-never-reaches-the-topology-so-its-real-as-starts-read-as-free-runs.md) | capture | Medium | — | 🔴 Not Started |
+| UX-2313 | [a meter that closes without its closing row settles its runs as passed, costs kept](UX-2313-a-meter-that-closes-without-its-closing-row-settles-its-runs-as-passed-costs-kept.md) | capture | High | — | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

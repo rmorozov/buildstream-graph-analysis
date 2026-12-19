@@ -1,8 +1,8 @@
 # UX-2291: a relayed make 4.4 with stdout and stderr closed under recursive output sync mints
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 228 (lane W), the breaker's pass on UX-2063 (`08c9cfbf4`), 2026-12-18 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 228 (lane W), the breaker's pass on UX-2063 (`08c9cfbf4`), 2026-12-18 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py
 
 ## Motivation
 
@@ -36,4 +36,48 @@ A relayed 4.4.1 under -Orecurse with fds 1 and 2 closed peaks at most 4 on `+` a
 
 ## Acceptance Test
 
-`test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py`: the two cells `RELAYED` leaves out end peak at most 4, rc 0, the vault its seed.
+`test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py`: the relayed walk's 4.4.1 -Orecurse fds 1+2 cells, `+` and
+plain lines (the two the old `RELAYED` left out), end peak at most 4, rc 0, the vault its seed; the relayed talk cells
+(fds 0+1, 0+2, 1+2, 0+1+2) too.
+
+## Outcome (round 233, 2026-12-19) — 🟢 Done
+
+**Premise:** held — a relayed 4.4.1 with fds 1+2 closed under -Orecurse peaks 12; make 4.4 opens the relay's `fifo:`
+read end then write end onto its two lowest free fds, so with two of 0-2 closed the write end sits on stdio.
+
+### The gap, measured
+
+At b9c799cbc (token.c, wrappers/_common.sh at base), this commit's test file, `-k "2] or no_width" --tb=line`:
+
+```text
+(('relay', '4.4.1', '+', ('-Orecurse',), (1, 2)), 0, 12, 12, [43, 43, 43], '')     rc, peak, ran, vault
+(('relay', '4.4.1', '', ('-Orecurse',), (1, 2)), 0, 12, 12, [43, 43, 43], '')
+(('relay', '4.4.1', '+', (), (0, 2)), 0, 9, 12, [43, 43, 43], '')                  talk cells
+(('relay', '4.4.1', '+', (), (1, 2)), 0, 12, 12, [43, 43, 43], '')
+(('relay', '4.4.1', '+', (), (0, 1, 2)), 0, 12, 12, [43, 43, 43], '')
+16 failed, 49 passed in 34.14s
+```
+
+### After
+
+token.c `stdio_hold()` in relay_main's child: with two or more of fds 0-2 closed, all but one get an inherited
+/dev/null the wrong way round (0 write-only, 1-2 read-only), fd 1 (else 2) left closed; the read end may take it, the
+write end lands above 2. `python3 -m pytest -n 3 -q tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py`:
+
+```text
+110 passed in 52.04s
+```
+
+### Mutations verified red and reverted (2)
+
+| # | mutation | reddened |
+|---|---|---|
+| (4) | `stdio_hold` returns before it fills | 17 failed, 93 passed: the 16 above plus talk 4.4.1 fds 0+1 |
+| (4b) | keeps fd 0 instead of fd 1 (`keep = closed & 1 ? 1 : ...`) | 6 failed, 104 passed: talk 4.2.1/4.3/4.4.1 fds 0+1 and 0+1+2 (fd 1 read-only: make's own lines rc 2) |
+
+Talk 4.4.1 fds 0+1 passed once on base (16 vs 17 failed): its gap is timing-dependent; fds 0+2, 1+2, 0+1+2 are not.
+
+### Deviation from the Required Fix
+
+None. Relayed 4.4.1's plain line under -Otarget with fds 1+2 closed now runs whole (rc 0, 12 jobs) where plain make
+ends rc 2: the read-only fd 2 enables sync, UX-2390's class.

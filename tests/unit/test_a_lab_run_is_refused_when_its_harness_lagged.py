@@ -618,6 +618,21 @@ class TestOneMeterLifetimeIsSettledFromItsOwnRows:
             assert run["harness"]["no_sample"]["label"] == "meter stopped without its closing row"
 
 
+class TestAFoldedAssemblerReachesTheTopology:
+    """UX-2312: the stager writes `folded: ["as"]`; the topology carries it, so a real `as` START is not free."""
+
+    @pytest.mark.parametrize("folded", [["as"], []])
+    def test_an_uncharged_as_start_passes_free_runs_only_when_the_staged_toolchain_folded_it(self, tmp_path, folded):
+        staged = tmp_path / "tc" / stage.MANIFEST
+        staged.parent.mkdir(parents=True)
+        staged.write_text(json.dumps({"schema": "bga-vcpu-toolchain/1", "folded": folded}))
+        topo = topology.build({"family": "chain", "depth": 1, "units": "1", "unit_s": "0.1,0.0"}, 1, "staged")
+        root = topology.write(topo, tmp_path / "t", tmp_path / "tc")
+        read = json.loads((root / "bga-topology.json").read_text())
+        trace = [{"event": "START", "pid": 77, "inv": "box", "start": 9, "tool": "as", "element": "e.bst"}]
+        assert lab.free_runs(trace, [], read.get("as_folded", False)) == ([] if folded else [77])
+
+
 class TestTheRunsCgroup:
     def test_a_host_that_is_not_quiet_refuses_the_mark(self, driver, tmp_path):
         driver.quiet_wait = 0.4

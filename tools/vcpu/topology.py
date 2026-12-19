@@ -25,6 +25,8 @@ import pathlib
 import shutil
 import sys
 
+from tools.vcpu.stage import MANIFEST
+
 GENERATOR_VERSION = 1
 FAMILIES = ("chain", "wide", "layered", "fanin-objects", "fanin-libs", "mixed")
 BUILD_SYSTEMS = ("make", "ninja", "cmake-make", "cmake-ninja")
@@ -488,6 +490,8 @@ def write(topo, out_root, toolchain_dir=None):
     tool = root / "files" / "toolchain"
     if toolchain_dir:
         shutil.copytree(toolchain_dir, tool, symlinks=True)
+        staged = tool / MANIFEST  # the lab and C2 read `as_folded` here, not the stager's manifest
+        topo["as_folded"] = staged.exists() and "as" in json.loads(staged.read_text("utf-8")).get("folded", [])
     else:
         tool.mkdir(parents=True)
         (tool / ".staged-by-the-lab").write_text("", encoding="utf-8")

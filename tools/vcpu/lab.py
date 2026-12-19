@@ -1307,6 +1307,7 @@ def main(argv=None) -> int:
     ap.add_argument("--bst", default="bst")
     ap.add_argument("--plan", action="store_true")
     ap.add_argument("--print", dest="show", action="store_true")
+    ap.add_argument("--acct", action="store_true", help="take over the host's process accounting for the run (root)")
     a = ap.parse_args(argv)
     if a.sweep is not None:
         return runcg.main(["--sweep", a.sweep] if a.sweep else ["--sweep"])
@@ -1332,7 +1333,7 @@ def main(argv=None) -> int:
         sys.stdout.writelines(json.dumps(s, sort_keys=True) + "\n" for s in specs)
         return 0
     try:
-        print(drive(costs.AccountedLab(a.topology, a.out, capture_cmd=a.capture_cmd, bst=a.bst), specs))
+        print(drive(costs.AccountedLab(a.topology, a.out, capture_cmd=a.capture_cmd, bst=a.bst, acct=a.acct), specs))
     except Refused as why:
         print(f"lab: {why}", file=sys.stderr)
         return 2

@@ -5,6 +5,7 @@ from kernel/acct.c; real-kernel cases run under `acct(2)` and skip where it is u
 under `AccountedLab` on UX-2275's stub-bst rig. What this cannot run: bst, bwrap, the hook, a real make.
 """
 
+import contextlib
 import json
 import os
 import pathlib
@@ -12,6 +13,7 @@ import signal
 import struct
 import subprocess
 import sys
+import threading
 import time
 
 import pytest
@@ -25,7 +27,7 @@ from tests.unit.test_a_lab_run_is_refused_when_its_harness_lagged import (  # no
     tools,
     topo_dir,
 )
-from tools.vcpu import costs, lab
+from tools.vcpu import costs, lab, runcg
 
 RECORD = struct.Struct("<BBHIIIIIIf" + "H" * 8 + "16s")
 TICK = 0.01
@@ -346,34 +348,21 @@ class TestTheIdleRate:
         assert got["idle_rate"] == pytest.approx(0.5) and got["residual_s_per_job"] == pytest.approx((2.0 - 0.5) / 4)
 
 
-class TestARealKernel:
-    def test_a_real_process_under_acct_decodes_to_its_ticks_and_its_comm(self, tmp_path):
-        usable()
-        path = tmp_path / "real.v3"
-        code = "import time\nt = time.process_time()\nwhile time.process_time() - t < 0.30: pass\nprint(time.process_time())"
-        with costs.Accounting(path, wait=120):
-            child = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
-            cpu = float(child.communicate()[0])
-        mine = [r for r in costs.read_acct(path) if r.pid == child.pid]
-        assert mine and mine[0].comm.startswith("python"), "the kernel wrote no record for the child"
-        low, high = costs.interval(mine)
-        assert low - 0.03 <= cpu <= high + 0.03, (low, high, cpu)  # the child's own CPU, read at its exit
-
-
 class TestLabJson:
     A, B, C = "normal-n4-off-s1-r0", "hookoff-n4-off-s1-r0", "normal-n4-auto-s1-r0"
 
-    def lab_dir(self, tmp_path, c_verdict="refused", marks=True, comm="make"):
-        """A (hook on), B (its hook-off twin), C (auto): one meter, marks at mono 1000, 1100 and 1200 (wall T0 + mono - 1000)."""
+    def lab_dir(self, tmp_path, c_verdict="refused", starts=True, comm="make"):
+        """A (hook on), B (its hook-off twin), C (auto): one meter, marks at mono 1000, 1100 and 1200; the sampled
+        pids carry their wall `start` (A at T0 + 1, B at T0 + 101, C at T0 + 201) unless `starts` is False."""
         out = tmp_path / "topo"
         runs_dir, meter = out / "runs", out / "meters" / "m"
         runs_dir.mkdir(parents=True)
         meter.mkdir(parents=True)
         rows = []
         for label, mono in ((self.A, 1000.0), (self.B, 1100.0), (self.C, 1200.0)):
-            rows += [{"row": "mark", "label": label, "mono": mono}] if marks else []
+            rows += [{"row": "mark", "label": label, "mono": mono}]
             rows += [{"row": "tick", "mono": mono + 0.5, "wall": T0 + mono - 1000 + 0.5}]
-            rows += [{"row": "charge", "peer_pid": 202}] if label == self.A else []
+            rows += [{"row": "charge", "peer_pid": 9999, "peer_nspid": [9999, 200]}] if label == self.A else []
             rows += [{"row": "tick", "mono": mono + 50, "wall": T0 + mono - 1000 + 50}]
         rows += [{"row": "closing", "cpu_s": 1.5, "selftest_cpu_ns": 80000}]
         (meter / "records.jsonl").write_text("\n".join(json.dumps(r) for r in rows))
@@ -393,15 +382,25 @@ class TestLabJson:
             "model_dir": str(meter),
             "harness": {"queued_share": {"value": 0.0}},
         }
-        stat = {"comm": "python3", "ppid": 1, "utime": 40, "stime": 10}
+
+        def at(wall, **fields):
+            return {
+                "comm": "python3",
+                "ppid": 1,
+                "utime": 40,
+                "stime": 10,
+                **fields,
+                **({"start": wall} if starts else {}),
+            }
+
         mk = {"comm": "make", "ppid": 500, "element": "a.bst", "utime": 1, "stime": 0}
         runs = [
             {**base, "id": self.A, "arm": "off", "no_hook": False, "verdict": "passed", "capture": on,
-             "sampler": {"cpu_s": 0.2, "pids": {"100": stat}}},
+             "sampler": {"cpu_s": 0.2, "pids": {"100": at(T0 + 1)}}},
             {**base, "id": self.B, "arm": "off", "no_hook": True, "kind": "hookoff", "verdict": "passed",
-             "capture": off, "sampler": {"cpu_s": 0.2, "pids": {"500": stat, "501": mk}}},
+             "capture": off, "sampler": {"cpu_s": 0.2, "pids": {"500": at(T0 + 101), "501": at(T0 + 101, **mk)}}},
             {**base, "id": self.C, "arm": "auto", "no_hook": False, "verdict": c_verdict, "capture": on,
-             "sampler": {"cpu_s": 0.2, "pids": {"700": stat}}},
+             "sampler": {"cpu_s": 0.2, "pids": {"700": at(T0 + 201)}}},
         ]  # fmt: skip
         (out / "lab.json").write_text(json.dumps({"schema": "bga-lab/1", "modelled": True, "runs": runs}))
         b, c = T0 + 101, T0 + 201
@@ -411,7 +410,7 @@ class TestLabJson:
             (503, 501, "cc1", 400, 0, b), (700, 1, "python3", 40, 10, c), (701, 700, "make", 9, 0, c),
             (900, 1, "stranger", 777, 0),
             (200, 100, "make", 777, 0, T0 - 5000), (501, 500, "make", 555, 0, T0 - 5000),  # earlier runs' pids, reused
-            (205, 200, "make", 333, 0, T0 + 5, 1_000_000.0),  # began in the window, ended 10000 s after it
+            (205, 200, "make", 333, 0, T0 + 5000),  # a child of the reused pid 200, born 5000 s after its life
         ]  # fmt: skip
         (out / "acct.v3").write_bytes(b"".join(pack(*s) for s in specs))
         return out
@@ -434,18 +433,18 @@ class TestLabJson:
         assert "tool_costs" not in by_id[self.C]  # a refused harness prints no costs
         assert json.loads((out / "lab.json").read_text())["runs"][0]["tool_costs"] == table
 
-    def test_a_pid_reused_from_outside_the_runs_window_is_not_taken(self, tmp_path):
+    def test_a_pid_reused_from_another_life_is_not_taken(self, tmp_path):
         table = self.runs(costs.annotate(self.lab_dir(tmp_path)))[self.A]["tool_costs"]
         make = table["hook"]["by_comm"]["make"]
         assert (make["count_on"], make["count_off"]) == (
             1,
             1,
-        )  # the T0 - 5000 pids 200 and 501 and the pid 205 that outlived the window are out
-        assert table["tools"]["make"]["cpu_s"][1] < 0.2 and table["acct_window"].startswith("meter")
+        )  # the T0 - 5000 pids 200 and 501 and the pid 205 born 5000 s after its parent are out
+        assert table["tools"]["make"]["cpu_s"][1] < 0.2 and table["acct_join"].startswith("sampled")
 
-    def test_a_run_with_no_mark_in_its_meter_reads_no_acct_at_all(self, tmp_path):
-        table = self.runs(costs.annotate(self.lab_dir(tmp_path, marks=False)))[self.A]["tool_costs"]
-        assert table["label"] == "hook included" and table["acct_window"].startswith("none")
+    def test_a_run_whose_sampled_pids_carry_no_start_reads_no_acct_at_all(self, tmp_path):
+        table = self.runs(costs.annotate(self.lab_dir(tmp_path, starts=False)))[self.A]["tool_costs"]
+        assert table["label"] == "hook included" and table["acct_join"].startswith("none")
         assert "hook" not in table
 
     @pytest.mark.parametrize("field,value", [("affinity", 2), ("kind", "c5a"), ("repeat", 1), ("all_jobs", True)])
@@ -499,151 +498,377 @@ class TestLabJson:
         assert os.path.exists(out / "lab.json")
 
 
-class TestARealKernelStaysOff:
-    def grew(self, path) -> bool:
-        before = os.path.getsize(path)
-        subprocess.run(["/bin/true"], check=True)
-        return os.path.getsize(path) > before
+class TestTheJoinIsByIdentity:
+    """A6 and F8: a record is a sampled pid's by (pid, btime), never by pid alone, and a child chains by its parent's life."""
 
-    def test_the_lock_is_one_path_whatever_tmpdir_says(self, tmp_path):
-        code = "from tools.vcpu import costs; print(costs.LOCK)"
-        env = {**os.environ, "TMPDIR": str(tmp_path), "PYTHONPATH": str(REPO)}
-        got = subprocess.run([sys.executable, "-c", code], env=env, cwd=REPO, capture_output=True, text=True)
-        assert got.stdout.strip() == "/tmp/bga-acct.lock", got.stderr
+    @pytest.mark.parametrize(
+        "delta,joins", [(-0.97, True), (0.88, True), (1.005, True), (-1.005, True), (1.02, False), (-1.02, False)]
+    )
+    def test_a_btime_within_one_second_and_a_tick_of_the_sampled_start_joins(self, tmp_path, delta, joins):
+        every = read(tmp_path, [(100, 1, "x", 1, 0, T0 + 10)])  # btime - start = delta
+        got = costs.join(every, {"100": {"start": T0 + 10 - delta}})
+        assert bool(got) is joins
 
-    def test_a_signal_just_after_acct_turns_it_on_turns_it_off_again(self, tmp_path, monkeypatch):
-        calls = []
+    def test_a_stranger_with_a_reused_pid_never_joins_and_neither_does_its_child(self, tmp_path):
+        every = read(tmp_path, [(100, 1, "stranger", 9, 0, T0 - 5000), (300, 100, "child", 9, 0, T0 - 4999)])
+        assert costs.join(every, {"100": {"start": T0 + 10}}) == []
 
-        def landed(path):
-            calls.append(path and str(path))
-            if path:
-                raise SystemExit(143)  # the signal lands as the syscall returns: accounting is on
-
-        monkeypatch.setattr(costs, "_acct", landed)
-        with pytest.raises(SystemExit):
-            costs.Accounting(tmp_path / "a.v3", wait=120).__enter__()
-        assert calls == [str(tmp_path / "a.v3"), None]
-        os.close(costs._lock(0))  # the lock is free again
-
-    def test_an_acct_that_refuses_is_never_turned_off_for_a_foreign_user(self, tmp_path, monkeypatch):
-        calls = []
-        monkeypatch.setattr(
-            costs, "_acct", lambda path: calls.append(path) or ("Operation not permitted" if path else None)
-        )
-        with pytest.raises(costs.Unavailable):
-            costs.Accounting(tmp_path / "a.v3", wait=120).__enter__()
-        assert calls == [str(tmp_path / "a.v3")]
-
-    def test_a_signal_after_the_lab_entered_accounting_still_turns_it_off(self, tmp_path, topo_dir, monkeypatch):  # noqa: F811
-        calls = []
-        monkeypatch.setattr(costs, "_acct", lambda path: calls.append(path and "on") or None)
-        monkeypatch.delenv("BGA_NO_ACCT", raising=False)
-        enter = costs.Accounting.__enter__
-
-        def late(self):
-            enter(self)
-            raise SystemExit(143)  # after `__enter__` returned, before the lab could keep the handle
-
-        monkeypatch.setattr(costs.Accounting, "__enter__", late)
-        lb = costs.AccountedLab(topo_dir, tmp_path / "out", quiet_wait=0, jitter=0.0)
-        try:
-            with pytest.raises(SystemExit):
-                lb.execute([])
-        finally:
-            lb.close()
-        assert calls == ["on", None]
-
-    def test_a_bare_accounting_killed_by_sigterm_exits_through_its_handler_and_accounting_is_off(self, tmp_path):
-        usable()
-        path = tmp_path / "term.v3"
-        code = (
-            "import sys, time\nfrom tools.vcpu import costs\n"
-            "with costs.Accounting(sys.argv[1], wait=120):\n    print('on', flush=True)\n    time.sleep(60)\n"
-        )
-        child = subprocess.Popen(
-            [sys.executable, "-c", code, str(path)], cwd=REPO, env={**os.environ, "PYTHONPATH": str(REPO)},
-            stdout=subprocess.PIPE, text=True,
+    def test_a_child_chains_only_while_its_parents_life_holds_its_btime(self, tmp_path):
+        every = read(
+            tmp_path,
+            [(100, 1, "p", 1, 0, T0 + 10, 500.0), (300, 100, "in", 1, 0, T0 + 13), (301, 300, "deep", 1, 0, T0 + 14),
+             (302, 100, "late", 1, 0, T0 + 310), (303, 100, "early", 1, 0, T0 + 10 - 300)],
         )  # fmt: skip
+        assert [r.comm for r in costs.join(every, {"100": {"start": T0 + 10}})] == ["p", "in", "deep"]
+
+    def test_two_runs_whose_pids_collide_each_hold_only_their_own_records(self, tmp_path):
+        every = read(
+            tmp_path,
+            [(100, 1, "p1", 1, 0, T0 + 10, 50.0), (300, 100, "c1", 1, 0, T0 + 11),
+             (100, 1, "p2", 1, 0, T0 + 200, 50.0), (300, 100, "c2", 1, 0, T0 + 201)],
+        )  # fmt: skip
+        one = [r.comm for r in costs.join(every, {"100": {"start": T0 + 10.4}})]
+        two = [r.comm for r in costs.join(every, {"100": {"start": T0 + 200.4}})]
+        assert (one, two) == (["p1", "c1"], ["p2", "c2"])
+
+    def test_a_sampled_pid_with_no_start_joins_nothing(self, tmp_path):
+        assert costs.join(read(tmp_path, [(100, 1, "x", 1, 0, T0 + 10)]), {"100": {"comm": "x"}}) == []
+
+    def test_the_samplers_start_is_wall_seconds_through_realtime_less_boottime(self, monkeypatch):
+        """Each child's recorded start is within 0.05 s of its fork; /proc/stat's integer btime is off by up to 1 s."""
+        sampler, spans = lab.Sampler("/nonexistent"), []
+        children = []
         try:
-            assert child.stdout.readline().strip() == "on"
-            child.send_signal(signal.SIGTERM)
-            assert child.wait(30) == 128 + signal.SIGTERM
-            assert not self.grew(path)
+            for _ in range(5):
+                before = time.time()
+                children.append(subprocess.Popen(["sleep", "5"]))
+                spans.append((before, time.time()))
+                time.sleep(0.13)
+            monkeypatch.setattr(lab.runcg, "members", lambda cg: [c.pid for c in children])
+            sampler._sample()
         finally:
-            if child.poll() is None:
-                child.kill()
-            with costs.Accounting(tmp_path / "cleanup.v3", wait=120):  # whatever happened, turn it off
-                pass
+            for c in children:
+                c.kill()
+                c.wait()
+        for child, (before, after) in zip(children, spans):
+            assert before - 0.05 <= sampler.pids[child.pid]["start"] <= after + 0.05
 
 
-class TestTheLabTurnsAccountingOnAndOffAgain:
-    def lab(self, tmp_path, topo_dir, monkeypatch, **kw):  # noqa: F811
-        monkeypatch.delenv("BGA_NO_ACCT", raising=False)
-        return costs.AccountedLab(topo_dir, tmp_path / "out", quiet_wait=0, jitter=0.0, **{"acct_wait": 120, **kw})
+class TestTheJoinWidensOnlyByAMeasuredShift:
+    """L2: CLOCK_BOOTTIME - CLOCK_MONOTONIC moved in the run (a suspend): btime lands that much later than the start."""
 
-    def grew(self, path) -> bool:
-        before = os.path.getsize(path)
-        subprocess.run(["/bin/true"], check=True)
-        return os.path.getsize(path) > before
+    def labs(self, tmp_path, shift, late=30):
+        out = TestLabJson().lab_dir(tmp_path)
+        doc = json.loads((out / "lab.json").read_text())
+        run = doc["runs"][0]
+        run["sampler"]["pids"]["100"]["start"] = T0 + 1 - late  # btime - start = late
+        run["sampler"]["boot_shift"] = shift
+        (out / "lab.json").write_text(json.dumps(doc))
+        return out
 
-    def test_a_real_lab_run_leaves_an_acct_file_annotate_maps_and_accounting_is_off_after(
-        self,
-        rig,  # noqa: F811
-        idle_host_not_needed,  # noqa: F811
-        monkeypatch,
-    ):
-        usable()
-        rig.steps(gcc_step(rig.tools, rig.topo_dir))
-        lb = self.lab(
-            rig.tmp,
-            rig.topo_dir,
-            monkeypatch,
-            capture_cmd=[sys.executable, str(rig.capture)],
-            bst=str(rig.tmp / "bst"),
-            env={"STUB_ENV": str(rig.env), "STUB_STEPS": str(rig.tmp / "steps.json")},
-        )
+    def test_a_30_s_shift_widens_the_join_by_30_s_and_says_so(self, tmp_path):
+        table = costs.annotate(self.labs(tmp_path, [100.0, 130.0]))["runs"][0]["tool_costs"]
+        assert table["acct_join"] == "suspended: acct join widened by 30.000 s"
+        assert table["label"] == "net of the hook" and table["tools"]["make"]["count"] == 1
+
+    def test_with_no_measured_shift_the_same_records_do_not_join(self, tmp_path):
+        table = costs.annotate(self.labs(tmp_path, [100.0, 100.0]))["runs"][0]["tool_costs"]
+        assert table["acct_join"].startswith("sampled") and table["label"] == "hook included"
+
+    def test_a_shift_below_a_tenth_of_a_second_is_read_noise_and_widens_nothing(self, tmp_path):
+        table = costs.annotate(self.labs(tmp_path, [100.0, 100.05], late=0))["runs"][0]["tool_costs"]
+        assert table["acct_join"].startswith("sampled")
+
+
+class TestASuspendedAccountingPrintsGross:
+    """A10: a sentinel missing from the file, or statvfs under 4%, and the run's rows are the hook's, labelled."""
+
+    def doc(self, tmp_path, sentinels, free=None, acct="on", extra=()):
+        out = TestLabJson().lab_dir(tmp_path)
+        doc = json.loads((out / "lab.json").read_text())
+        doc["acct"] = acct
+        if sentinels is not None:
+            doc["runs"][1]["acct_sentinels"] = self.MARKS  # the hook-off twin was bracketed, whole
+            doc["runs"][0]["acct_sentinels"] = sentinels
+        if free is not None:
+            doc["runs"][0]["acct_free_min"] = free
+        (out / "lab.json").write_text(json.dumps(doc))
+        with open(out / "acct.v3", "ab") as handle:
+            handle.write(b"".join(pack(*s) for s in extra))
+        return out
+
+    MARKS = [{"pid": 4242, "start": T0 + 1.0}, {"pid": 4243, "start": T0 + 90.0}]
+    BOTH = [(4242, 1, "true", 0, 0, T0 + 1), (4243, 1, "true", 0, 0, T0 + 90)]
+
+    def table(self, out):
+        return costs.annotate(out)["runs"][0]["tool_costs"]
+
+    def test_with_both_sentinels_in_the_file_the_rows_are_acct_s(self, tmp_path):
+        table = self.table(self.doc(tmp_path, self.MARKS, free=99.9, extra=self.BOTH))
+        assert table["label"] == "net of the hook" and table["acct_join"].startswith("sampled")
+
+    def test_a_sentinel_missing_from_the_file_prints_gross_and_says_acct_suspended(self, tmp_path):
+        table = self.table(self.doc(tmp_path, self.MARKS, free=99.9, extra=self.BOTH[:1]))
+        assert table["label"] == "hook included" and table["basis"] == "hook END lines, gross"
+        assert table["acct_join"].startswith("acct suspended") and "4243" in table["acct_join"]
+        assert "hook" not in table and "acct suspended" in costs.render(table)
+
+    def test_a_statvfs_reading_under_4_percent_prints_gross(self, tmp_path):
+        table = self.table(self.doc(tmp_path, self.MARKS, free=1.6, extra=self.BOTH))
+        assert table["label"] == "hook included" and table["acct_join"].startswith("acct suspended: statvfs 1.6%")
+
+    def test_a_lab_that_turned_acct_on_but_recorded_no_sentinel_is_not_trusted(self, tmp_path):
+        assert self.table(self.doc(tmp_path, None))["acct_join"].startswith("acct suspended: no sentinel")
+
+    def test_a_file_read_by_hand_with_no_lab_acct_key_needs_no_sentinel(self, tmp_path):
+        assert self.table(self.doc(tmp_path, None, acct="off"))["acct_join"].startswith("sampled")
+
+    def test_a_lab_that_did_not_ask_for_acct_prints_gross_labelled_so_whatever_file_lies_beside_it(self, tmp_path):
+        """Pass 10 item 1: a stale acct.v3 beside an unasked run is never joined; `--acct FILE` still reads one."""
+        out = self.doc(tmp_path, None, acct=costs.NOT_REQUESTED, extra=self.BOTH)
+        table = self.table(out)
+        assert table["acct_join"] == "acct not requested" and table["basis"] == "hook END lines, gross"
+        assert "acct: acct not requested" in costs.render(table)
+        assert costs.annotate(out, out / "acct.v3")["runs"][0]["tool_costs"]["acct_join"].startswith("sampled")
+
+
+class TestTheChargeRowsCarryTheInnerPid:
+    def test_the_hook_s_pid_is_the_last_element_of_the_peers_nspid(self, tmp_path):
+        """The fixture's charge row is peer_pid 9999, peer_nspid [9999, 200]; the hook logged pid 200."""
+        table = costs.annotate(TestLabJson().lab_dir(tmp_path))["runs"][0]["tool_costs"]
+        assert "make" not in table["spans"]  # pid 200 is charged: its span is not a no-charge span
+
+
+@pytest.fixture
+def kernel(tmp_path, monkeypatch):
+    """acct(2), the sentinel and root, in memory: `file` is where the fake kernel writes now."""
+
+    class Fake:
+        calls: list = []
+        file = None
+        refuse_off = False
+
+        def acct(self, path):
+            if path is None and self.refuse_off:
+                return "Operation not permitted"
+            if path:
+                assert os.path.exists(os.path.join(costs.ACCT_DIR, "acct.json")), "acct on before the owner record"
+            self.calls.append(path and str(path))
+            self.file = path and str(path)
+            return None
+
+        def sentinel(self):
+            if self.file:
+                with open(self.file, "ab") as handle:
+                    handle.write(b"\0" * 64)
+            return {"pid": 1, "start": 0.0}
+
+    fake = Fake()
+    fake.calls = []
+    monkeypatch.setattr(costs, "ACCT_DIR", str(tmp_path / "run"))
+    monkeypatch.setattr(costs, "_root", lambda: True)
+    monkeypatch.setattr(costs, "_acct", fake.acct)
+    monkeypatch.setattr(costs, "sentinel", fake.sentinel)
+    monkeypatch.setattr(costs, "HOST_PACCT", (str(tmp_path / "host-pacct"),))  # absent unless a cell makes it
+    return fake
+
+
+def owner(costs_dir, pid, alive, path="/gone/acct.v3", pidns=None):
+    """An owner record at `costs_dir`; `alive` names this process, else a pid that has exited."""
+    if not alive:
+        child = subprocess.Popen(["/bin/true"])
+        child.wait()
+        pid = child.pid
+    start = int(open(f"/proc/{pid}/stat").read().rpartition(")")[2].split()[19]) if alive else 1
+    ns = os.stat("/proc/self/ns/pid").st_ino if pidns is None else pidns
+    os.makedirs(costs_dir, exist_ok=True)
+    pathlib.Path(costs_dir, "acct.json").write_text(json.dumps({"pidns": ns, "pid": pid, "start": start, "path": path}))
+    return pid
+
+
+class TestWhoMayTurnAcctOn:
+    """F6, L4, P9-6, against an in-memory kernel: the record and the lock decide; a foreign accton is taken over."""
+
+    def test_a_lab_that_is_not_root_touches_no_lock_no_record_and_no_syscall(self, tmp_path, monkeypatch, kernel):
+        monkeypatch.setattr(costs, "_root", lambda: False)
+        with pytest.raises(costs.Unavailable, match="not root"):
+            costs.Accounting(tmp_path / "a.v3").__enter__()
+        assert not os.path.exists(costs.ACCT_DIR) and kernel.calls == []
+
+    def test_the_lock_is_opened_read_only(self, tmp_path, monkeypatch, kernel):
+        seen_flags = []
+        real = os.open
+        monkeypatch.setattr(costs.os, "open", lambda p, f, *a: seen_flags.append((str(p), f)) or real(p, f, *a))
+        with costs.Accounting(tmp_path / "a.v3"):
+            pass
+        flags = [f for p, f in seen_flags if p.endswith("acct.lock")]
+        assert flags and all(f & os.O_ACCMODE == os.O_RDONLY for f in flags)
+
+    def test_a_held_lock_is_busy_after_the_wait_it_was_given_and_not_before(self, tmp_path, kernel):
+        held = costs._lock(0)
         try:
-            lb.execute([spec(), spec(kind="hookoff", no_hook=True)])
-            path = lb.write()
-        finally:
-            lb.close()
-        acct = path.parent / "acct.v3"
-        assert acct.stat().st_size > 0 and not self.grew(acct)
-        doc = costs.annotate(path.parent)
-        normal = doc["runs"][0]["tool_costs"]
-        assert doc["acct"] == "on" and normal["label"] == "net of the hook"
-        assert normal["hook"]["by_comm"]["gcc"]["count_on"] == normal["hook"]["by_comm"]["gcc"]["count_off"] == 1
-        assert normal["tools"]["gcc"]["count"] == 1 and "gcc" in normal["tools"]
-
-    def test_a_signal_mid_run_turns_accounting_off(self, tmp_path, topo_dir, monkeypatch):  # noqa: F811
-        usable()
-        lb = self.lab(tmp_path, topo_dir, monkeypatch)
-
-        def killed(*_a, **_k):
-            raise SystemExit(143)
-
-        monkeypatch.setattr(lb, "run_one", killed)
-        try:
-            with pytest.raises(SystemExit):
-                lb.execute([spec()])
-        finally:
-            lb.close()
-        assert (lb.root / "acct.v3").exists() and not self.grew(lb.root / "acct.v3")
-        costs.probe()  # the lock is free again
-
-    def test_a_lab_refuses_to_start_while_another_user_holds_accounting(self, tmp_path, topo_dir, monkeypatch):  # noqa: F811
-        lb = self.lab(tmp_path, topo_dir, monkeypatch, acct_wait=0)
-        held = costs._lock(120)
-        try:
+            began = time.monotonic()
             with pytest.raises(costs.Busy):
-                lb.execute([spec()])
+                costs.Accounting(tmp_path / "a.v3", wait=1).lock()
+            assert 0.9 <= time.monotonic() - began < 5
         finally:
             os.close(held)
-            lb.close()
-        assert not lb.runs and not (lb.root / "meters").exists()
+        assert kernel.calls == []
 
-    def test_a_host_with_no_acct_still_runs_and_says_so(self, tmp_path, topo_dir, monkeypatch):  # noqa: F811
-        monkeypatch.setattr(costs, "_acct", lambda path: "Operation not permitted")
+    def test_a_lock_released_inside_the_wait_is_taken(self, tmp_path, kernel):
+        held = costs._lock(0)
+        timer = threading.Timer(0.3, os.close, [held])
+        timer.start()
+        with costs.Accounting(tmp_path / "a.v3", wait=20):
+            assert kernel.calls == [str(tmp_path / "a.v3")]
+        timer.join()
+
+    def test_a_live_owner_in_the_record_is_busy_and_acct_is_not_called(self, tmp_path, kernel):
+        owner(costs.ACCT_DIR, os.getpid(), alive=True)
+        with pytest.raises(costs.Busy, match="by lab"):
+            costs.Accounting(tmp_path / "a.v3").lock()
+        assert kernel.calls == [] and os.path.exists(os.path.join(costs.ACCT_DIR, "acct.json"))
+        os.close(costs._lock(0))  # the lock was released
+
+    def test_an_owner_in_another_pid_namespace_is_never_judged_dead(self, tmp_path, kernel):
+        owner(costs.ACCT_DIR, os.getpid(), alive=True, pidns=1)
+        with pytest.raises(costs.Busy, match="other pid namespace"):
+            costs.Accounting(tmp_path / "a.v3").lock()
+
+    def test_a_dead_owners_acct_is_turned_off_before_this_labs_goes_on_and_its_record_is_replaced(
+        self, tmp_path, kernel
+    ):
+        owner(costs.ACCT_DIR, 0, alive=False, path=str(tmp_path / "dead.v3"))
+        with costs.Accounting(tmp_path / "a.v3"):
+            record = json.loads(pathlib.Path(costs.ACCT_DIR, "acct.json").read_text())
+            assert record["pid"] == os.getpid() and record["path"] == str(tmp_path / "a.v3")
+        assert kernel.calls == [None, str(tmp_path / "a.v3"), None]
+        assert not os.path.exists(os.path.join(costs.ACCT_DIR, "acct.json"))
+
+    def test_a_dead_owners_unlinked_acct_file_is_turned_off_on_the_record_alone(self, tmp_path, kernel):
+        owner(costs.ACCT_DIR, 0, alive=False, path=str(tmp_path / "unlinked.v3"))  # the file is not there to grow
+        costs.Accounting(tmp_path / "a.v3").lock().close()
+        assert kernel.calls[:1] == [None]
+
+    def test_a_foreign_accton_is_taken_over_for_the_run_and_left_off_after_it(self, tmp_path, kernel):
+        """Pass 10 item 1: the kernel gives no way to ask whether acct is on; `--acct` says the lab takes it over."""
+        kernel.file = str(tmp_path / "pacct")  # an admin's accton writes there
+        with costs.Accounting(tmp_path / "a.v3"):
+            assert kernel.file == str(tmp_path / "a.v3")
+        assert kernel.calls == [str(tmp_path / "a.v3"), None] and kernel.file is None
+
+    def test_the_owner_record_is_written_before_acct_goes_on_and_removed_after_it_goes_off(self, tmp_path, kernel):
+        with costs.Accounting(tmp_path / "a.v3"):  # the fake asserts the record exists when acct is called
+            assert os.path.exists(os.path.join(costs.ACCT_DIR, "acct.json"))
+        assert not os.path.exists(os.path.join(costs.ACCT_DIR, "acct.json"))
+
+    def test_an_acct_off_the_kernel_refuses_leaves_the_record_for_the_next_root_start(self, tmp_path, kernel):
+        kernel.refuse_off = True
+        with costs.Accounting(tmp_path / "a.v3"):
+            pass
+        assert os.path.exists(os.path.join(costs.ACCT_DIR, "acct.json"))
+        os.close(costs._lock(0))
+
+    def test_an_acct_the_kernel_refuses_leaves_no_record_no_lock_and_no_off_call(self, tmp_path, monkeypatch, kernel):
+        monkeypatch.setattr(
+            costs, "_acct", lambda p: kernel.calls.append(p and str(p)) or ("Operation not permitted" if p else None)
+        )
+        with pytest.raises(costs.Unavailable, match="Operation not permitted"):
+            costs.Accounting(tmp_path / "a.v3").__enter__()
+        assert kernel.calls == [str(tmp_path / "a.v3")]
+        assert not os.path.exists(os.path.join(costs.ACCT_DIR, "acct.json"))
+        os.close(costs._lock(0))
+
+    def test_accounting_installs_no_handler_so_the_labs_own_unwind_takes_term(self, tmp_path, kernel):
+        assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
+        with costs.Accounting(tmp_path / "a.v3"):
+            assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
+            saved = lab.install_handlers()
+            try:
+                assert signal.SIGTERM in saved  # (SIGHUP may be SIG_IGN under nohup, which the lab leaves alone)
+            finally:
+                lab.restore_handlers(saved)
+
+    def test_the_names_the_per_run_window_and_the_global_lock_left_are_gone(self):
+        for gone in ("LOCK", "run_window", "within", "SLACK_S", "_terminate", "chain", "_growing", "PACCT_PATHS"):
+            assert not hasattr(costs, gone), gone
+
+
+class TestTheLabHoldsAccountingInTheOrderTheDecisionNames:
+    def lab(self, tmp_path, topo_dir, monkeypatch, steps=None, **kw):  # noqa: F811
+        class Seamed(costs.AccountedLab):
+            def _step(self, name):
+                (steps if steps is not None else []).append(name)
+                if name == "acct_on" and kw.get("land"):
+                    raise SystemExit(143)
+
+        wait, acct = kw.get("acct_wait", 0.0), kw.get("acct", True)
+        return Seamed(topo_dir, tmp_path / "out", quiet_wait=0, jitter=0.0, acct_wait=wait, acct=acct)
+
+    def test_acct_lock_comes_before_the_sweep_flock_and_acct_goes_on_after_it_and_off_at_the_end(
+        self,
+        tmp_path,
+        topo_dir,  # noqa: F811
+        monkeypatch,
+        kernel,
+        lab_cgroup,
+    ):
+        seq = []
+        real_lock, real_sweep = costs._lock, runcg.sweep
+        monkeypatch.setattr(costs, "_lock", lambda wait: seq.append("acct.lock") or real_lock(wait))
+        monkeypatch.setattr(runcg, "sweep", lambda *a, **k: seq.append("flock") or real_sweep(*a, **k))
+        lb = self.lab(tmp_path, topo_dir, monkeypatch, seq)
+        try:
+            lb.execute([])
+        finally:
+            lb.close()
+        assert seq == ["acct.lock", "lock", "sweep", "flock", "cg_made", "acct_on", "acct_off"]
+        assert lb.acct_note == "on" and kernel.calls == [str(lb.root / "acct.v3"), None]
+
+    def test_a_lab_that_finds_accounting_held_runs_on_gross_and_says_busy(
+        self,
+        tmp_path,
+        topo_dir,  # noqa: F811
+        monkeypatch,
+        kernel,
+        lab_cgroup,
+    ):
+        held = costs._lock(0)
+        lb = self.lab(tmp_path, topo_dir, monkeypatch, acct_wait=0.2)
+        lb.root.mkdir(parents=True, exist_ok=True)
+        try:
+            lb.execute([])
+            doc = json.loads(lb.write().read_text())
+        finally:
+            lb.close()
+            os.close(held)
+        assert doc["acct"].startswith("no acct: busy") and kernel.calls == []
+
+    def test_a_lab_that_is_not_root_runs_gross_and_says_so(
+        self,
+        tmp_path,
+        topo_dir,  # noqa: F811
+        monkeypatch,
+        kernel,
+        lab_cgroup,
+    ):
+        monkeypatch.setattr(costs, "_root", lambda: False)
+        lb = self.lab(tmp_path, topo_dir, monkeypatch)
+        try:
+            lb.execute([])
+        finally:
+            lb.close()
+        assert lb.acct_note.startswith("no acct: not root") and kernel.calls == []
+
+    def test_a_host_whose_kernel_refuses_acct_still_runs_and_says_so(
+        self,
+        tmp_path,
+        topo_dir,  # noqa: F811
+        monkeypatch,
+        kernel,
+        lab_cgroup,
+    ):
+        monkeypatch.setattr(costs, "_acct", lambda p: "Operation not permitted" if p else None)
         lb = self.lab(tmp_path, topo_dir, monkeypatch)
         try:
             lb.execute([])
@@ -652,13 +877,432 @@ class TestTheLabTurnsAccountingOnAndOffAgain:
             lb.close()
         assert doc["acct"] == "no acct: Operation not permitted"
 
-    def test_bga_no_acct_leaves_accounting_alone(self, tmp_path, topo_dir, monkeypatch):  # noqa: F811
-        monkeypatch.setattr(costs, "_acct", lambda path: pytest.fail("acct(2) was called"))
-        monkeypatch.setenv("BGA_NO_ACCT", "1")
-        lb = costs.AccountedLab(topo_dir, tmp_path / "out", quiet_wait=0, jitter=0.0)
+    def test_a_signal_landing_just_after_acct_goes_on_turns_it_off_and_frees_the_lock(
+        self,
+        tmp_path,
+        topo_dir,  # noqa: F811
+        monkeypatch,
+        kernel,
+        lab_cgroup,
+    ):
+        lb = self.lab(tmp_path, topo_dir, monkeypatch, land=True)
+        try:
+            with pytest.raises(SystemExit):
+                lb.execute([])
+        finally:
+            lb.close()
+        assert kernel.calls == [str(lb.root / "acct.v3"), None]
+        os.close(costs._lock(0))
+
+    def test_without_acct_requested_a_root_lab_never_calls_acct_or_takes_its_lock(
+        self,
+        tmp_path,
+        topo_dir,  # noqa: F811
+        monkeypatch,
+        kernel,
+    ):
+        """Pass 10 item 1: acct(2) is opt-in; root (faked here) and a free switch are not a request."""
+        touched = []
+        monkeypatch.setattr(costs, "_lock", lambda wait: touched.append("acct.lock"))
+        monkeypatch.setattr(costs, "_owner", lambda: touched.append("record"))
+        steps = []
+        lb = self.lab(tmp_path, topo_dir, monkeypatch, steps, acct=False)
         lb.root.mkdir(parents=True, exist_ok=True)
         try:
             lb.execute([])
-            assert json.loads(lb.write().read_text())["acct"] == "off"
+            doc = json.loads(lb.write().read_text())
         finally:
             lb.close()
+        assert kernel.calls == [] and touched == [] and "acct_on" not in steps
+        assert doc["acct"] == "acct not requested" and not os.path.exists(costs.ACCT_DIR)
+
+    @pytest.mark.parametrize("growing", [True, False])
+    def test_a_lab_that_finds_a_known_pacct_growing_says_taken_over_and_leaves_acct_off(
+        self,
+        tmp_path,
+        topo_dir,  # noqa: F811
+        monkeypatch,
+        kernel,
+        lab_cgroup,
+        growing,
+    ):
+        """Pass 6 #1, the session's ruling: `--acct` is an explicit takeover; lab.json names it when acct was recording."""
+        host = pathlib.Path(costs.HOST_PACCT[0])
+        host.touch()
+        kernel.file = str(host) if growing else None  # an admin's accton writes there, a record a process exit
+        lb = self.lab(tmp_path, topo_dir, monkeypatch)
+        try:
+            lb.execute([])
+            doc = json.loads(lb.write().read_text())
+        finally:
+            lb.close()
+        assert doc["acct"] == ("taken over" if growing else "on")
+        assert kernel.calls == [str(lb.root / "acct.v3"), None] and kernel.file is None
+
+    @pytest.mark.parametrize("alive, holds", [(False, False), (True, True), (True, False)])
+    def test_a_default_root_start_turns_a_dead_labs_acct_off_and_leaves_a_live_ones_alone(
+        self,
+        tmp_path,
+        topo_dir,  # noqa: F811
+        monkeypatch,
+        kernel,
+        alive,
+        holds,
+    ):
+        """Pass 6 #4: a default lab's one acct(2) call undoes a dead --acct lab's takeover, named by its record."""
+        own = tmp_path / "dead.v3"
+        own.touch()
+        owner(costs.ACCT_DIR, os.getpid(), alive=alive, path=str(own))
+        kernel.file = str(own)  # acct is still writing into the owner's own file
+        held = costs._lock(0) if holds else -1  # a live lab holds the switch for its on-span
+        lb = self.lab(tmp_path, topo_dir, monkeypatch, acct=False)
+        lb.root.mkdir(parents=True, exist_ok=True)
+        try:
+            lb.execute([])
+            doc = json.loads(lb.write().read_text())
+        finally:
+            lb.close()
+            if held >= 0:
+                os.close(held)
+        record = os.path.exists(os.path.join(costs.ACCT_DIR, "acct.json"))
+        assert doc["acct"] == "acct not requested"
+        assert (kernel.calls, record) == (([], True) if alive else ([None], False))
+
+    def test_a_dead_labs_record_is_settled_only_when_its_own_file_grows_not_a_foreign_accton(self, tmp_path, kernel):
+        """Pass 7: the record's death plus an admin's later accton must not switch the admin's acct off."""
+        own, admin = tmp_path / "dead.v3", tmp_path / "admin.pacct"
+        own.touch()
+        admin.touch()
+        owner(costs.ACCT_DIR, 0, alive=False, path=str(own))
+        kernel.file = str(admin)  # the admin ran accton after the lab died
+        costs.settle_dead()
+        assert kernel.calls == [] and kernel.file == str(admin)
+        assert not os.path.exists(os.path.join(costs.ACCT_DIR, "acct.json"))  # the record is dropped
+        owner(costs.ACCT_DIR, 0, alive=False, path=str(own))
+        kernel.file = str(own)
+        costs.settle_dead()
+        assert kernel.calls == [None] and kernel.file is None
+        assert not os.path.exists(os.path.join(costs.ACCT_DIR, "acct.json"))
+
+    def test_lab_json_is_replaced_once_and_carries_acct(self, tmp_path, topo_dir, monkeypatch):  # noqa: F811
+        """Pass 10 item 5: AccountedLab.write replaced lab.json a second time to add `acct`."""
+        calls, real = [], os.replace
+        monkeypatch.setattr(os, "replace", lambda a, b: calls.append(str(b)) or real(a, b))
+        lb = costs.AccountedLab(topo_dir, tmp_path / "out", quiet_wait=0, jitter=0.0)
+        lb.root.mkdir(parents=True)
+        doc = json.loads(lb.write().read_text())
+        assert calls == [str(lb.root / "lab.json")] and doc["acct"] == "acct not requested" and "verdicts" in doc
+
+    @pytest.mark.parametrize("argv, asked", [([], False), (["--acct"], True)])
+    def test_the_lab_command_asks_for_acct_only_with_its_flag(self, topo_dir, tmp_path, monkeypatch, argv, asked):  # noqa: F811
+        made = []
+        monkeypatch.setattr(costs, "AccountedLab", lambda *a, **kw: made.append(kw) or kw)
+        monkeypatch.setattr(lab, "drive", lambda lb, specs: tmp_path / "lab.json")
+        plan = ["--cores", "4", "--arms", "off", "--seeds", "1", "--repeats", "1"]
+        assert lab.main([str(topo_dir), "--out", str(tmp_path / "o"), *plan, *argv]) == 0
+        assert [kw["acct"] for kw in made] == [asked]
+
+    @pytest.mark.parametrize("twice", [1, 3])
+    def test_a_signal_at_closes_entry_still_turns_acct_off_and_is_raised_after(
+        self,
+        tmp_path,
+        topo_dir,  # noqa: F811
+        monkeypatch,
+        kernel,
+        lab_cgroup,
+        twice,
+    ):
+        """Pass 10 item 3 (gap.sh): a TERM landing before close's section left acct.json and acct on."""
+        real, landed = costs.Accounting.close, []
+
+        def close(acc):
+            if len(landed) < twice:
+                landed.append(1)
+                raise SystemExit(143)  # what the lab's unwind handler raises at close's first bytecode
+            real(acc)
+
+        monkeypatch.setattr(costs.Accounting, "close", close)
+        lb = self.lab(tmp_path, topo_dir, monkeypatch)
+        try:
+            with pytest.raises(SystemExit) as raised:
+                lb.execute([])
+            assert raised.value.code == 143 and kernel.calls == [str(lb.root / "acct.v3"), None]
+            assert not os.path.exists(os.path.join(costs.ACCT_DIR, "acct.json"))
+            os.close(costs._lock(0))
+        finally:
+            monkeypatch.setattr(costs.Accounting, "close", real)
+            lb.close()
+
+    def test_the_labs_close_releases_accounting_too_so_mains_finally_repeats_it(
+        self,
+        tmp_path,
+        topo_dir,  # noqa: F811
+        monkeypatch,
+        kernel,
+        lab_cgroup,
+    ):
+        lb = self.lab(tmp_path, topo_dir, monkeypatch)
+        lb.handle = costs.Accounting(lb.root / "acct.v3", step=lb._step)  # as `execute` leaves it when cut short
+        lb.handle.lock()
+        lb.start()
+        lb.handle.turn_on()
+        lb.close()
+        assert kernel.calls == [str(lb.root / "acct.v3"), None] and lb.handle.held == -1
+
+
+ROOT = os.geteuid() == 0
+ROOT_CELL = [pytest.mark.lab_root, pytest.mark.skipif(not ROOT, reason="not root: acct cells")]
+
+
+@contextlib.contextmanager
+def tmpfs(path, size="4m"):
+    path.mkdir()
+    made = subprocess.run(
+        ["mount", "-t", "tmpfs", "-o", f"size={size}", "tmpfs", str(path)], capture_output=True, text=True
+    )
+    if made.returncode:
+        print(f"mount tmpfs: {made.stderr.strip()}", file=sys.stderr)
+        pytest.skip(ACCT_UNUSABLE)
+    try:
+        yield path
+    finally:
+        subprocess.run(["umount", "-l", str(path)], capture_output=True)
+
+
+def record_pid():
+    """The pid in the machine-wide owner record, None without one: another worker's lab may hold it."""
+    try:
+        return json.loads(pathlib.Path(costs.ACCT_DIR, "acct.json").read_text())["pid"]
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def fill_to(path, percent_free: float) -> None:
+    st = os.statvfs(path)
+    keep = int(st.f_blocks * percent_free / 100)
+    with open(path / "filler", "wb") as handle:
+        handle.write(b"\0" * ((st.f_bavail - keep) * st.f_frsize))
+
+
+class TestARealKernel:
+    pytestmark = ROOT_CELL
+
+    def test_a_real_process_under_acct_decodes_to_its_ticks_and_its_comm(self, tmp_path):
+        usable()
+        path = tmp_path / "real.v3"
+        code = "import time\nt = time.process_time()\nwhile time.process_time() - t < 0.30: pass\nprint(time.process_time())"
+        with costs.Accounting(path, wait=120):
+            child = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+            cpu = float(child.communicate()[0])
+        mine = [r for r in costs.read_acct(path) if r.pid == child.pid]
+        assert mine and mine[0].comm.startswith("python"), "the kernel wrote no record for the child"
+        low, high = costs.interval(mine)
+        assert low - 0.03 <= cpu <= high + 0.03, (low, high, cpu)  # the child's own CPU, read at its exit
+
+    def test_the_btime_of_60_real_children_is_within_one_tick_and_a_second_of_the_samplers_start(self, tmp_path):
+        usable()
+        path, kids, starts = tmp_path / "join.v3", [], {}
+        with costs.Accounting(path, wait=120):
+            for _ in range(60):
+                kid = subprocess.Popen(["sleep", "0.1"])
+                kids.append(kid)
+                ticks = int(open(f"/proc/{kid.pid}/stat").read().rpartition(")")[2].split()[19])
+                starts[str(kid.pid)] = {"start": round(ticks / lab.CLK_TCK + lab.wall_of_boot(), 3)}
+                time.sleep(0.017)
+            for kid in kids:
+                kid.wait()
+        every = costs.read_acct(path)
+        gaps = [r.btime - starts[str(r.pid)]["start"] for r in every if str(r.pid) in starts and r.comm == "sleep"]
+        print(f"60 real children: btime - start in [{min(gaps):+.3f}, {max(gaps):+.3f}] s", file=sys.stderr)
+        assert len(gaps) == 60 and all(abs(g) < costs.JOIN_S for g in gaps)
+        assert len(costs.join(every, starts)) >= 60
+
+
+class TestARealKernelStaysOff:
+    pytestmark = ROOT_CELL
+
+    def grew(self, path) -> bool:
+        before = os.path.getsize(path)
+        subprocess.run(["/bin/true"], check=True)
+        return os.path.getsize(path) > before
+
+    def test_the_lock_and_the_record_live_under_run_bga_lab_whatever_tmpdir_says(self, tmp_path):
+        code = "from tools.vcpu import costs; print(costs.ACCT_DIR)"
+        env = {**os.environ, "TMPDIR": str(tmp_path), "PYTHONPATH": str(REPO)}
+        got = subprocess.run([sys.executable, "-c", code], env=env, cwd=REPO, capture_output=True, text=True)
+        assert got.stdout.strip() == "/run/bga-lab", got.stderr
+
+    def test_a_foreign_accton_is_taken_over_and_accounting_is_off_after_the_run(self, tmp_path):
+        """Pass 10 item 1: what `--acct` documents, on the real kernel: the admin's file stops growing."""
+        usable()
+        foreign = tmp_path / "pacct"
+        foreign.touch()
+        acc = costs.Accounting(tmp_path / "a.v3")
+        acc.held = costs._lock(120)  # held from the foreign accton on: no other worker's lab between
+        try:
+            assert costs._acct(foreign) is None and self.grew(foreign)
+            acc._settle()
+            acc.turn_on()
+            assert not self.grew(foreign) and self.grew(tmp_path / "a.v3")
+        finally:
+            costs._acct(None)
+            acc.close()
+        assert not self.grew(foreign) and not self.grew(tmp_path / "a.v3")
+
+    def test_a_dead_labs_acct_into_an_unlinked_file_is_turned_off_so_its_filesystem_can_unmount(self, tmp_path):
+        usable()
+        with tmpfs(tmp_path / "m") as mount:
+            held = costs._lock(120)
+            try:
+                dead = mount / "dead.v3"
+                dead.touch()
+                assert costs._acct(dead) is None
+                owner(costs.ACCT_DIR, 0, alive=False, path=str(dead))
+                dead.unlink()  # acct now writes into an unlinked inode: no growth to see
+                acc = costs.Accounting(tmp_path / "a.v3")
+                acc.held = held
+                acc._settle()
+                umount = subprocess.run(["umount", str(mount)], capture_output=True, text=True)
+                assert umount.returncode == 0, f"acct still pins the dead file: {umount.stderr}"
+            finally:
+                costs._acct(None)
+                os.close(held)
+        assert record_pid() != os.getpid()
+
+    def test_a_signal_at_the_acct_on_seam_turns_accounting_off_exits_143_and_frees_the_record(self, tmp_path, topo_dir):  # noqa: F811
+        usable()
+        child, files = start_lab(tmp_path, topo_dir, wait=120, hold=1.0)
+        try:
+            wait_for(files["reached"])
+            child.send_signal(signal.SIGTERM)
+            assert child.wait(60) == 128 + signal.SIGTERM
+            assert record_pid() != child.pid
+            assert not self.grew(files["acct"])
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+            with costs.Accounting(tmp_path / "cleanup.v3", wait=120):  # whatever happened, turn it off
+                pass
+
+
+LAB = r"""
+import json, os, sys, time
+a = json.load(open(sys.argv[1]))
+sys.path.insert(0, a["repo"])
+from tools.vcpu import costs
+class L(costs.AccountedLab):
+    def _step(self, name):
+        if name == "acct_on":
+            open(a["reached"], "w").close()
+            time.sleep(a["hold"])
+lb = L(a["topo"], a["out"], quiet_wait=0, jitter=0.0, acct_wait=a["wait"], acct=True)
+try:
+    lb.execute([])
+    print(lb.acct_note, flush=True)
+finally:
+    lb.close()
+"""
+
+
+def start_lab(tmp_path, topo_dir, wait, hold, name="lab"):  # noqa: F811
+    """A lab in its own process, holding accounting open for `hold` s at the acct_on seam."""
+    files = {k: str(tmp_path / f"{name}.{k}") for k in ("cfg", "reached")}
+    out = tmp_path / name
+    files["acct"] = str(out / json.loads((topo_dir / "bga-topology.json").read_text())["name"] / "acct.v3")
+    pathlib.Path(files["cfg"]).write_text(
+        json.dumps({"repo": str(REPO), "topo": str(topo_dir), "out": str(out), "wait": wait, "hold": hold, **files})
+    )
+    child = subprocess.Popen(
+        [sys.executable, "-c", LAB, files["cfg"]], cwd=REPO, stdout=subprocess.PIPE, text=True,
+        env={**os.environ, "PYTHONPATH": str(REPO)},
+    )  # fmt: skip
+    return child, files
+
+
+def wait_for(path, seconds=60):
+    end = time.monotonic() + seconds
+    while not os.path.exists(path):
+        assert time.monotonic() < end, f"{path} never appeared"
+        time.sleep(0.02)
+
+
+class TestTwoRootLabsQueueOnTheAcctLock:
+    pytestmark = ROOT_CELL
+
+    def test_a_second_lab_waits_for_the_first_and_both_print_acct_rows(self, tmp_path, topo_dir):  # noqa: F811
+        usable()
+        first, a = start_lab(tmp_path, topo_dir, wait=120, hold=1.5, name="one")
+        second = None
+        try:
+            wait_for(a["reached"])  # the first holds acct_on for 1.5 s, with the lock
+            second, b = start_lab(tmp_path, topo_dir, wait=120, hold=0.0, name="two")
+            out1, out2 = first.communicate(timeout=120)[0].strip(), second.communicate(timeout=120)[0].strip()
+        finally:
+            for child in (first, second):
+                if child is not None and child.poll() is None:
+                    child.kill()
+                    child.wait()
+        assert (out1, out2) == ("on", "on"), "a lab that found accounting held went gross"
+        with costs.Accounting(tmp_path / "cleanup.v3", wait=120):  # the switch is free and off after both
+            pass
+
+
+class TestARealSuspensionIsSeenByTheSentinel:
+    pytestmark = ROOT_CELL
+
+    def run_on(self, tmp_path, percent_free):
+        usable()
+        with tmpfs(tmp_path / "m") as mount:
+            if percent_free < 100:
+                fill_to(mount, percent_free)
+            path = mount / "acct.v3"
+            with costs.Accounting(path, wait=120) as acc:
+                mark = acc.sentinel()
+                time.sleep(0.45)  # the poller reads at 0.2 s
+                low = acc.take_low()
+            found = costs.seen(costs.read_acct(path), mark)
+            print(f"A10 at {percent_free}% free: sentinel in file {found}, statvfs low {low}%", file=sys.stderr)
+            return found, low
+
+    def test_at_99_9_percent_free_the_sentinel_is_in_the_file(self, tmp_path):
+        found, low = self.run_on(tmp_path, 100)
+        assert found and low >= costs.RESUME_PCT
+
+    def test_at_1_6_percent_free_the_kernel_pauses_acct_the_sentinel_is_missing_and_statvfs_reads_low(self, tmp_path):
+        found, low = self.run_on(tmp_path, 1.6)
+        assert not found and low < costs.RESUME_PCT
+
+
+class TestARealLabRun:
+    pytestmark = ROOT_CELL
+
+    def test_a_real_lab_run_leaves_an_acct_file_annotate_joins_by_identity_and_accounting_is_off_after(
+        self,
+        rig,  # noqa: F811
+        idle_host_not_needed,  # noqa: F811
+        monkeypatch,
+    ):
+        usable()
+        rig.steps(gcc_step(rig.tools, rig.topo_dir))
+        lb = costs.AccountedLab(
+            rig.topo_dir, rig.tmp / "out", quiet_wait=0, jitter=0.0, acct_wait=120, acct=True,
+            capture_cmd=[sys.executable, str(rig.capture)], bst=str(rig.tmp / "bst"),
+            env={"STUB_ENV": str(rig.env), "STUB_STEPS": str(rig.tmp / "steps.json")},
+        )  # fmt: skip
+        try:
+            lb.execute([spec(), spec(kind="hookoff", no_hook=True)])
+            path = lb.write()
+        finally:
+            lb.close()
+        acct = path.parent / "acct.v3"
+        before = os.path.getsize(acct)
+        subprocess.run(["/bin/true"], check=True)
+        assert acct.stat().st_size > 0 and os.path.getsize(acct) == before, "accounting is still on"
+        doc = costs.annotate(path.parent)
+        normal = doc["runs"][0]["tool_costs"]
+        assert doc["acct"] == "on" and normal["label"] == "net of the hook"
+        assert all(len(r["acct_sentinels"]) == 2 for r in doc["runs"])
+        assert normal["acct_join"].startswith("sampled")
+        assert normal["hook"]["by_comm"]["gcc"]["count_on"] == normal["hook"]["by_comm"]["gcc"]["count_off"] == 1
+        assert normal["tools"]["gcc"]["count"] == 1 and "gcc" in normal["tools"]

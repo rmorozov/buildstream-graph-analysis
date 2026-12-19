@@ -2,20 +2,23 @@
 
     python3 -m tools.vcpu.costs OUT/<topology> [--acct FILE]    writes runs[i]["tool_costs"] into lab.json
     python3 -m tools.vcpu.costs --probe                         says whether acct(2) is usable here
-    python3 -m tools.vcpu.lab ...                               runs `AccountedLab`; BGA_NO_ACCT=1 leaves acct off
+    python3 -m tools.vcpu.lab ... --acct                        runs `AccountedLab` under acct(2); without it, never
 
-`Accounting(path)` turns acct(2) on around a lab execution (root, kernel support); a bare one installs a SIGTERM and
-SIGHUP handler while on. A run's records are the file's struct acct_v3 rows inside its window (btime + etime against
-the meter's marks) whose pid is a sampled pid of the run or descends from one by ppid. A tool's CPU is the kernel's at
-exit: sums print [sum, sum + count x 20 ms] (a comp_t past 81.9 s rounds to 8 ticks, past 655 s to 64, and widens the
-bound). bst, casd and the tracer read the sampler's last /proc stat, acct beside. A hook-off run (arm `off`) is read for
-acct only; its rows, net of the hook, are the table of the hook-on run that matches it in every field but the hook;
-the hook row is on - off per comm, and a pair whose control rows differ by more than one token is refused.
-Elements: a record belongs to the element whose root pid it reaches by ppid (the hook's START/END rows, the sampler's
-BST_TRACE_ELEMENT); the rest is one `unattributed` row. A kernel comm is argv[0]'s, or a script's: `comm_miss` counts
-END lines whose neither name is in acct. With no acct the rows are the hook's END lines, gross, `hook included`.
-Compile steps are `miniature`, counted, never summed; a span with no charge in it prints its time.
-Not read: the per-job idle rate needs a sample series lab.json does not carry (`undefined`); ar and ranlib print no bytes.
+acct is machine-wide and opt-in: without `--acct` the host's acct state is untouched (a root start only turns off a
+dead lab's own, when the record's file still grows) and the table is the hook's gross rows, `acct not requested`. With it a root lab
+(CapEff bit 20) owns acct for the run and leaves it off after (`taken over` when a known pacct was growing):
+flock(/run/bga-lab/acct.lock, O_RDONLY) held for the whole on-span and taken before the sweep's flock, an owner
+record beside it, and a /bin/true sentinel around each run. A live owner is `Busy` and the run goes gross; a dead
+owner's acct is turned off on the record alone. A sentinel missing from the file, or statvfs under 4%, means acct was
+suspended: that run prints gross. A run's records are the struct acct_v3 rows whose (pid, btime) is a
+sampled pid's (pid, start) within 1.01 s (widened by a measured CLOCK_BOOTTIME shift), and the rows chained to one by
+ppid while the parent's life holds the child's btime. A tool's CPU is the kernel's at exit: sums print [sum, sum + count
+x 20 ms] (a comp_t past 81.9 s rounds to 8 ticks, past 655 s to 64). bst, casd and the tracer read the sampler's last
+/proc stat. A hook-off run (arm `off`) is read for acct only; its rows, net of the hook, are the table of the hook-on
+run that matches it in every field but the hook; a pair whose control rows differ by more than one token is refused.
+Elements: a record belongs to the element whose root pid it reaches by ppid; the rest is one `unattributed` row. With no
+acct the rows are the hook's END lines, gross, `hook included`. Compile steps are `miniature`, counted, never summed.
+Not read: the per-job idle rate needs a sample series lab.json does not carry (`undefined`).
 """
 
 import argparse
@@ -27,16 +30,16 @@ import math
 import os
 import pathlib
 import re
-import signal
 import statistics
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
 import time
 from typing import NamedTuple, Optional
 
-from tools.vcpu import checks, lab
+from tools.vcpu import checks, lab, runcg
 
 TICK_S = 1.0 / os.sysconf("SC_CLK_TCK")
 AHZ = 100  # acct_v3's etime counts hundredths of a second
@@ -44,13 +47,20 @@ ACCT_V3 = struct.Struct("=BBHIIIIIIf8H16s")  # linux/acct.h struct acct_v3, 64 b
 ACCT_VERSION = 3
 BOUND_TICKS = 1  # one tick truncated off each of utime and stime: 20 ms a record
 MIN_P50_TICKS = 2
-SLACK_S = 2.0  # btime is a whole second, the meter's rows a tick apart
+JOIN_S = 1.01  # btime is floor(now) - floor(elapsed), within 1 s of the sampled start, plus one tick (P3: 400 of 400)
+CHAIN_S = 2 * JOIN_S  # a parent's btime and its child's carry one floor each
+MOVED_S = 0.1  # CLOCK_BOOTTIME - CLOCK_MONOTONIC moved by more than this: a suspend
+RESUME_PCT = 4.0  # kernel.acct's resume level: statvfs below it, the kernel may have suspended acct
+CAP_SYS_PACCT = 20
+ACCT_DIR = os.path.join(os.sep, "run", "bga-lab")  # the lock and the owner record: one machine, one switch
+NOT_REQUESTED = "acct not requested"
+TAKEN_OVER = "taken over"
+HOST_PACCT = ("/var/log/account/pacct", "/var/account/pacct", "/var/log/pacct")  # where accton writes on each distro
 HOOK_INCLUDED = "hook included"
 SAMPLED = {"bst": "bst", "buildbox-casd": "casd"}
 MINIATURE = {"cc1", "cc1plus", "as", "collect2", "ld", "ld.bfd", "ld.gold", "ld.lld", "lld", "lto1", "ar", "ranlib"}
 INTERPRETERS = ("sh", "bash", "dash", "zsh", "perl", "ruby", "python")
 PAIR_FIELDS = ("kind", "n", "arm", "seed", "repeat", "affinity", "all_jobs", "route")
-LOCK = os.path.join(os.sep, "tmp", "bga-acct.lock")  # /tmp/bga-acct.lock, whatever TMPDIR says: one machine, one lock
 
 
 class Rec(NamedTuple):
@@ -71,10 +81,12 @@ def decode_comp_t(value: int):
     return mant << (3 * exp), (BOUND_TICKS if exp == 0 else 8**exp)
 
 
-def read_acct(path) -> list:
+def read_acct(path, offset: int = 0) -> list:
     rows = []
     try:
-        blob = pathlib.Path(path).read_bytes()
+        with open(path, "rb") as handle:
+            handle.seek(offset)
+            blob = handle.read()
     except OSError:
         return rows
     for off in range(0, len(blob) - ACCT_V3.size + 1, ACCT_V3.size):
@@ -94,129 +106,310 @@ def _acct(path) -> Optional[str]:
     return None
 
 
-class Busy(lab.Refused):
-    """Another bga accounting user holds the machine-global switch."""
-
-
 class Unavailable(lab.Refused):
-    """acct(2) does not work here (not root, or no kernel support)."""
+    """This run has no acct (not root, the kernel refuses): it goes on, gross."""
+
+
+class Busy(Unavailable):
+    """Another bga lab holds accounting."""
+
+
+def _root() -> bool:
+    """CapEff bit 20 (CAP_SYS_PACCT): the only lab that touches acct, its lock or its owner record."""
+    with open("/proc/self/status", encoding="utf-8") as handle:
+        for line in handle:
+            if line.startswith("CapEff:"):
+                return bool(int(line.split()[1], 16) >> CAP_SYS_PACCT & 1)
+    return False
 
 
 def _lock(wait: float) -> int:
-    """The flock fd that serialises accounting users; the kernel gives no way to ask whether acct is already on."""
-    fd = os.open(LOCK, os.O_CREAT | os.O_RDWR, 0o666)
-    deadline = time.monotonic() + wait
-    while True:
+    """flock(acct.lock), opened O_RDONLY (no write access needed), polled LOCK_NB for `wait` s: `Busy` past it."""
+    os.makedirs(ACCT_DIR, mode=0o755, exist_ok=True)
+    fd = os.open(os.path.join(ACCT_DIR, "acct.lock"), os.O_RDONLY | os.O_CREAT | os.O_CLOEXEC, 0o644)
+    end = time.monotonic() + wait
+    try:
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return fd
+            except BlockingIOError:
+                if time.monotonic() >= end:
+                    raise Busy(f"no acct: busy: accounting is already in use ({ACCT_DIR}/acct.lock is held)") from None
+                time.sleep(0.05)
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _record() -> str:
+    return os.path.join(ACCT_DIR, "acct.json")
+
+
+def _owner() -> Optional[dict]:
+    try:
+        return json.loads(pathlib.Path(_record()).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _owner_state(rec) -> str:
+    """`alive`, `dead` or `other pid namespace`: the record's pid still has the record's start time, in this namespace."""
+    try:
+        if rec["pidns"] != os.stat("/proc/self/ns/pid").st_ino:
+            return "other pid namespace"
+        return "alive" if runcg._start(rec["pid"]) == rec["start"] else "dead"
+    except (OSError, ValueError, IndexError, KeyError, TypeError):
+        return "dead"
+
+
+def sentinel() -> dict:
+    """Run /bin/true to its end: acct writes its record in do_exit, before the wait returns. {pid, start (wall s)}."""
+    with lab.critical():
+        proc = subprocess.Popen(["/bin/true"])
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return fd
-        except OSError:
-            if time.monotonic() >= deadline:
-                os.close(fd)
-                raise Busy(f"accounting is already in use: {LOCK} is held") from None
-            time.sleep(0.05)
+            ticks = runcg._start(proc.pid)  # a zombie's stat is readable until it is waited
+        finally:
+            proc.wait()
+    return {"pid": proc.pid, "start": round(ticks / lab.CLK_TCK + lab.wall_of_boot(), 3)}
 
 
-def probe() -> Optional[str]:
-    """None when acct(2) works here; else why not. Turns accounting off again: call it before a run, never during."""
-    try:
-        held = _lock(0)
-    except Busy as why:
-        return str(why)
-    try:
-        with tempfile.TemporaryDirectory(prefix="bgacct-") as tmp:
-            probe_file = pathlib.Path(tmp, "probe")
-            probe_file.touch()
-            why = _acct(probe_file)
-            if why is None:
-                _acct(None)
-            return why
-    finally:
-        os.close(held)
+def seen(recs, mark: dict) -> bool:
+    """Whether the sentinel's record (its pid, its btime within JOIN_S of its start) is in `recs`."""
+    return any(r.pid == mark["pid"] and abs(r.btime - mark["start"]) < JOIN_S for r in recs)
 
 
-def _terminate(sig, _frame):
-    raise SystemExit(128 + sig)
+def free_pct(path) -> float:
+    st = os.statvfs(path)
+    return 100.0 * st.f_bavail / st.f_blocks if st.f_blocks else 100.0
+
+
+class _Free(threading.Thread):
+    """statvfs of the acct file's directory every 0.2 s; `take` gives the lowest reading since the last one."""
+
+    def __init__(self, directory):
+        super().__init__(daemon=True)
+        self.directory, self.halt, self.low = str(directory), threading.Event(), free_pct(directory)
+
+    def run(self) -> None:
+        while not self.halt.is_set():
+            with contextlib.suppress(OSError):
+                self.low = min(self.low, free_pct(self.directory))
+            self.halt.wait(0.2)
+
+    def take(self) -> float:
+        low = self.low
+        with contextlib.suppress(OSError):
+            self.low = free_pct(self.directory)
+        return low
 
 
 class Accounting:
     """`with Accounting(path):` every process exit in the kernel appends a record to `path`; off on every exit.
 
-    Refuses (`Busy`) while another holder has the lock; a foreign `accton` is invisible to it. `wait`: seconds to queue.
-    While on, a default SIGTERM or SIGHUP raises SystemExit so the exit runs; SIGKILL leaves accounting on.
+    Root only: any other uid raises `Unavailable` before the lock or the record is touched. `lock` takes the flock
+    (`Busy` past `wait` s) and settles the owner record; `turn_on` writes the record and calls acct(2); `close` turns
+    it off and releases, in one section, and may be called again. `step` is the lab's seam (`acct_on`, `acct_off`).
     """
 
-    def __init__(self, path, wait: float = 0.0):
-        self.path, self.wait, self.held, self.on, self.caught = str(path), wait, -1, False, []
+    def __init__(self, path, wait: float = 0.0, step=None):
+        self.path, self.wait, self.step = str(path), wait, step or (lambda name: None)
+        self.held, self.on, self.watch, self.found = -1, False, None, None
 
     def __enter__(self):
-        self.held = _lock(self.wait)
-        if threading.current_thread() is threading.main_thread():
-            for sig in (signal.SIGTERM, signal.SIGHUP):
-                if signal.getsignal(sig) == signal.SIG_DFL:
-                    signal.signal(sig, _terminate)
-                    self.caught.append(sig)
-        try:
-            pathlib.Path(self.path).parent.mkdir(parents=True, exist_ok=True)
-            pathlib.Path(self.path).touch()
-            self.on = True  # before the syscall: a signal in its wake must still turn it off
-            why = _acct(self.path)
-            if why:
-                self.on = False
-                raise Unavailable(f"no acct: {why}")
-        except BaseException:
-            self.__exit__()
-            raise
+        self.lock()
+        self.turn_on()
         return self
 
     def __exit__(self, *_):
-        if self.held < 0:
-            return
+        self.close()
+
+    def lock(self) -> "Accounting":
+        if not _root():
+            raise Unavailable("no acct: not root (CAP_SYS_PACCT); the rows print gross")
+        self.held = _lock(self.wait)
         try:
-            if self.on:
-                _acct(None)
-        finally:
-            self.on, held, self.held = False, self.held, -1
-            os.close(held)
-            for sig in self.caught:
-                if signal.getsignal(sig) is _terminate:
-                    signal.signal(sig, signal.SIG_DFL)
-            self.caught = []
+            self._settle()
+        except BaseException:
+            self.close()
+            raise
+        return self
+
+    def _settle(self) -> None:
+        """Under the lock, on the record alone: a live owner is `Busy`; a dead one's acct is turned off (L4)."""
+        rec = _owner()
+        if rec is not None and (state := _owner_state(rec)) != "dead":
+            raise Busy(f"no acct: busy: accounting is already in use by lab {rec.get('pid')} ({state})")
+        if rec is not None:
+            _acct(None)
+            os.unlink(_record())
+        self.found = _recording()
+
+    def turn_on(self) -> None:
+        path = pathlib.Path(self.path)
+        try:
+            with lab.critical():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+                ns, pid, start = runcg.identity()
+                lab.write_json(_record(), {"pidns": ns, "pid": pid, "start": start, "path": str(path)})
+                self.on = True  # before the syscall: a signal in its wake must still turn it off
+                why = _acct(path)
+                if why:
+                    self.on = False
+                    os.unlink(_record())
+                    raise Unavailable(f"no acct: {why}")
+                self.step("acct_on")
+                with contextlib.suppress(OSError):
+                    self.watch = _Free(path.parent)
+                    self.watch.start()
+        except BaseException:
+            self.close()
+            raise
+
+    def sentinel(self) -> dict:
+        return sentinel()
+
+    def take_low(self) -> Optional[float]:
+        """The lowest statvfs reading (percent free) since the last call."""
+        return round(self.watch.take(), 2) if self.watch else None
+
+    def close(self) -> None:
+        with lab.critical():
+            if self.held < 0:
+                return
+            try:
+                if self.watch:
+                    self.watch.halt.set()
+                    self.watch = None
+                if self.on:
+                    self.step("acct_off")
+                    if _acct(None) is None:  # a refusal leaves the record: the next root start decides it
+                        self.on = False
+                        with contextlib.suppress(OSError):
+                            os.unlink(_record())
+            finally:
+                held, self.held = self.held, -1
+                os.close(held)
+
+
+def _recording() -> Optional[str]:
+    """A known pacct that grows across a sentinel: the host's accounting was on, and `--acct` takes it over."""
+    sizes = {}
+    for path in HOST_PACCT:
+        with contextlib.suppress(OSError):
+            sizes[path] = os.path.getsize(path)
+    if not sizes:
+        return None
+    sentinel()
+    return next((p for p, n in sizes.items() if os.path.exists(p) and os.path.getsize(p) > n), None)
+
+
+def _grows(path) -> bool:
+    """Whether `path` grows across a sentinel: acct is writing into that very file."""
+    try:
+        before = os.path.getsize(path)
+    except (OSError, TypeError):
+        return False
+    sentinel()
+    with contextlib.suppress(OSError):
+        return os.path.getsize(path) > before
+    return False
+
+
+def settle_dead() -> None:
+    """Any root start: a dead lab's record whose own file still grows means its acct is on: off; the record goes either way."""
+    if not os.path.exists(_record()) or not _root():
+        return
+    try:
+        held = _lock(0.0)
+    except Busy:
+        return  # a live lab holds the switch and its record
+    try:
+        rec = _owner()
+        if rec is not None and _owner_state(rec) == "dead":
+            mine = _grows(rec.get("path"))  # an admin's accton since the death is not the dead lab's to turn off
+            with lab.critical():
+                if not mine or _acct(None) is None:
+                    os.unlink(_record())
+    finally:
+        os.close(held)
+
+
+def probe(wait: float = 0.0) -> Optional[str]:
+    """None when acct(2) works here; else why not. Turns accounting off again: call it before a run, never during."""
+    try:
+        with tempfile.TemporaryDirectory(prefix="bgacct-") as tmp, Accounting(pathlib.Path(tmp, "probe"), wait):
+            return None
+    except Unavailable as why:
+        return str(why)
 
 
 class AccountedLab(checks.CheckedLab):
-    """`checks.CheckedLab` under acct(2) into OUT/<topology>/acct.v3, off on every exit; lab.json carries `acct`."""
+    """`checks.CheckedLab`, under acct(2) into OUT/<topology>/acct.v3 only with `acct=True`; lab.json carries `acct`."""
 
     def __init__(self, topo_dir, out, **opts):
         super().__init__(topo_dir, out, **opts)
-        self.acct_on, self.acct_wait, self.acct_note = (
-            not os.environ.get("BGA_NO_ACCT"),
-            opts.get("acct_wait", 0.0),
-            "off",
-        )
+        self.acct_on, self.acct_wait = bool(opts.get("acct")), opts.get("acct_wait", 0.0)
+        self.acct_note = "off" if self.acct_on else NOT_REQUESTED
         self.handle: Optional[Accounting] = None
 
     def execute(self, specs: list) -> list:
+        """acct.lock first, then `start`'s sweep flock (P9-6), then acct on; a refusal or a Busy run goes on, gross."""
         if not self.acct_on:
+            settle_dead()  # the one acct(2) a default lab may make: undoing a dead lab's own takeover
             return super().execute(specs)
-        self.handle = Accounting(self.root / "acct.v3", wait=self.acct_wait)  # held before it is entered
+        saved = lab.install_handlers()  # TERM and HUP are the lab's own: nothing here installs a handler
+        self.handle = Accounting(self.root / "acct.v3", wait=self.acct_wait, step=self._step)
         try:
             try:
-                self.handle.__enter__()
-                self.acct_note = "on"
-            except Unavailable as why:  # a host without acct runs on, its rows gross
+                self.handle.lock()
+                self.start()
+                self.handle.turn_on()
+                self.acct_note = TAKEN_OVER if self.handle.found else "on"
+            except Unavailable as why:
                 self.acct_note = str(why)
             return super().execute(specs)
         finally:
-            self.handle.__exit__()
+            try:
+                self.teardown()  # a refusal before `Lab.execute` still removes what `start` made
+            finally:
+                try:
+                    self.release()
+                finally:
+                    lab.restore_handlers(saved)
 
-    def write(self) -> pathlib.Path:
-        path = super().write()
-        write_json(path, {**json.loads(path.read_text(encoding="utf-8")), "acct": self.acct_note})
-        return path
+    def release(self) -> None:
+        """Accounting closed whatever lands at close's entry: a signal there is raised after a second close."""
+        landed = None
+        while self.handle is not None and self.handle.held >= 0:
+            try:
+                self.handle.close()
+            except BaseException as why:  # a signal's SystemExit at close's entry, raised again below
+                landed = landed or why
+        if landed is not None:
+            raise landed
+
+    def close(self) -> None:
+        try:
+            super().close()
+        finally:
+            self.release()
+
+    def run_one(self, s: dict, **kw) -> dict:
+        """A sentinel before and after the run, and the lowest statvfs reading between them."""
+        live = self.handle if self.handle and self.handle.on else None
+        before = live.sentinel() if live else None
+        out = super().run_one(s, **kw)
+        if live and live.on:
+            out["acct_sentinels"], out["acct_free_min"] = [before, live.sentinel()], live.take_low()
+        return out
+
+    def document(self) -> dict:
+        return {**super().document(), "acct": self.acct_note}
 
 
-write_json = lab.write_json  # moved to lab.py (F7); AccountedLab.write reuses it
+write_json = lab.write_json  # moved to lab.py (F7); annotate reuses it
 
 
 # --- rows ----------------------------------------------------------------------------------------------------
@@ -258,19 +451,31 @@ def roots_of(pids: dict) -> set:
     return {int(p) for p, v in pids.items() if str(v.get("ppid")) not in pids}
 
 
-def chain(recs, seeds) -> list:
-    """The records of the pids in `seeds` and of every process that descends from one through the records' ppid."""
-    known, out, grew = set(seeds), [], True
-    while grew:
-        grew = False
-        for r in recs:
-            if r.pid not in known and r.ppid in known:
-                known.add(r.pid)
-                grew = True
-    for r in recs:
-        if r.pid in known:
-            out.append(r)
-    return out
+def join(every, pids: dict, widen: float = 0.0) -> list:
+    """The records that are the sampled pids' own - same pid, |btime - start| < JOIN_S + widen, so a stranger's reused
+    pid never joins - and each record chained to one by ppid while its parent's [btime, btime + etime] holds its btime."""
+    kids: dict = {}
+    by_pid: dict = {}
+    for i, r in enumerate(every):
+        kids.setdefault(r.ppid, []).append(i)
+        by_pid.setdefault(r.pid, []).append(i)
+    todo = [
+        i
+        for pid, v in pids.items()
+        if v.get("start") is not None
+        for i in by_pid.get(int(pid), [])
+        if abs(every[i].btime - v["start"]) < JOIN_S + widen
+    ]
+    got: set = set()
+    while todo:
+        i = todo.pop()
+        if i in got:
+            continue
+        got.add(i)
+        p = every[i]
+        lo, hi = p.btime - CHAIN_S - widen, p.btime + p.etime / AHZ + CHAIN_S + widen
+        todo += [k for k in kids.get(p.pid, []) if k not in got and lo <= every[k].btime <= hi]
+    return [every[i] for i in sorted(got)]
 
 
 def by_comm(recs, roots=()) -> dict:
@@ -557,6 +762,8 @@ def tool_costs(run: dict, *, recs, trace, off=None, **more) -> dict:
 
 def render(table: dict) -> str:
     lines = [f"  basis: {table['basis']} ({table['label']}); queued share {table['queued_share']}"]
+    if "acct_join" in table:
+        lines.append(f"  acct: {table['acct_join']}")
     for comm, r in table["tools"].items():
         lo, hi = r["cpu_s"]
         p50 = f" p50 {r['p50_s']:.2f} s p95 {r['p95_s']:.2f} s" if "p50_s" in r else ""
@@ -585,38 +792,44 @@ def run_slice(run: dict, rows: list) -> list:
     return rows[marks[-1] : stop]
 
 
-def run_window(run: dict, rows: list):
-    """(start, end) wall seconds of the run's slice of its meter's rows; None without a mark and a tick."""
-    part = run_slice(run, rows)
-    ticks = [r for r in part if r.get("row") == "tick" and "wall" in r] or [
-        r for r in rows if r.get("row") == "tick" and "wall" in r
-    ]
-    if not part or not ticks:
-        return None
-    offset = statistics.median(r["wall"] - r["mono"] for r in ticks)  # mono to wall, from the meter's own ticks
-    monos = [r["mono"] for r in part if "mono" in r]
-    return min(monos) + offset, max(monos) + offset
+def acct_shift(run: dict) -> float:
+    """The sampler's measured move of CLOCK_BOOTTIME - CLOCK_MONOTONIC over the run (a suspend), 0 below MOVED_S."""
+    seen_shift = run.get("sampler", {}).get("boot_shift") or []
+    moved = abs(seen_shift[-1] - seen_shift[0]) if len(seen_shift) == 2 else 0.0
+    return moved if moved > MOVED_S else 0.0
 
 
-def within(recs, window) -> list:
-    """The records that began and ended inside the window (slack SLACK_S): a stranger's earlier pid is not this run's."""
-    lo, hi = window[0] - SLACK_S, window[1] + SLACK_S
-    return [r for r in recs if r.btime >= lo and r.btime + r.etime / AHZ <= hi]
+def suspension(run: dict, every, expected: bool) -> Optional[str]:
+    """Why this run's acct rows cannot be trusted: a sentinel missing from the file, or statvfs under RESUME_PCT."""
+    marks = run.get("acct_sentinels")
+    if marks is None:
+        return "no sentinel recorded" if expected else None
+    gone = [m["pid"] for m in marks if not seen(every, m)]
+    if gone:
+        return f"sentinel {gone} missing from acct"
+    low = run.get("acct_free_min")
+    return f"statvfs {low}% free, under {RESUME_PCT:g}%" if low is not None and low < RESUME_PCT else None
+
+
+def own_records(run: dict, every, acct_on: bool) -> tuple:
+    """(the run's records, how they were joined): by sampled (pid, start), none when acct was suspended."""
+    pids = run.get("sampler", {}).get("pids", {})
+    why = suspension(run, every, acct_on)
+    if why:
+        return [], f"acct suspended: {why}"
+    if not any(v.get("start") is not None for v in pids.values()):
+        return [], "none: no sampled pid carries a start; acct unread"
+    widen = acct_shift(run)
+    how = f"suspended: acct join widened by {widen:.3f} s" if widen else f"sampled (pid, start) within {JOIN_S} s"
+    return join(every, pids, widen), how
 
 
 def annotate(root, acct=None) -> dict:
     """Write each passed run's `tool_costs` into OUT/<topology>/lab.json; the hook-off run reads `feeds` its pair."""
     path = pathlib.Path(root) / "lab.json"
     doc = json.loads(path.read_text(encoding="utf-8"))
-    every = read_acct(acct or pathlib.Path(root) / "acct.v3")
-
-    def own(run):
-        """(records inside the run's window and chained from its sampled pids, its meter rows, window or None)."""
-        rows = lab.read_jsonl(os.path.join(run["model_dir"], "records.jsonl"))
-        window = run_window(run, rows)
-        seeds = {int(p) for p in run.get("sampler", {}).get("pids", {})}
-        return (chain(within(every, window), seeds) if window else []), rows, window
-
+    every, acct_on = read_acct(acct or pathlib.Path(root) / "acct.v3"), doc.get("acct") == "on"
+    unasked = doc.get("acct") == NOT_REQUESTED and acct is None
     passed = [r for r in doc["runs"] if r.get("verdict") == "passed" and "sampler" in r]
     off_runs = {pair_key(r): r for r in passed if r["no_hook"]}
     for run in passed:
@@ -625,12 +838,14 @@ def annotate(root, acct=None) -> dict:
             run["tool_costs"] = {"role": "hook-off cost run: read for acct only", "feeds": on}
             continue
         cap = pathlib.Path(run["capture"])
-        recs, meter_rows, window = own(run)
-        charged = {c.get("peer_pid") for c in run_slice(run, meter_rows) if c.get("row") == "charge"}
+        meter_rows = lab.read_jsonl(os.path.join(run["model_dir"], "records.jsonl"))
+        recs, how = ([], NOT_REQUESTED) if unasked else own_records(run, every, acct_on)
+        charges = [c for c in run_slice(run, meter_rows) if c.get("row") == "charge"]
+        charged = {(c.get("peer_nspid") or [c.get("peer_pid")])[-1] for c in charges}  # the hook logs the innermost pid
         pair = off_runs.get(pair_key(run))
         off = None
         if pair is not None:
-            off_recs = own(pair)[0]
+            off_recs = [] if unasked else own_records(pair, every, acct_on)[0]
             off = {"recs": off_recs, "pids": pair["sampler"]["pids"], "run": pair} if off_recs else None
         ledgers = (
             lab.read_jsonl(str(cap) + ".jobserver_ledger.jsonl"),
@@ -645,9 +860,7 @@ def annotate(root, acct=None) -> dict:
             ledgers=ledgers,
             meter=next((r for r in meter_rows if r.get("row") == "closing"), None),
         )
-        run["tool_costs"]["acct_window"] = (
-            "meter marks, mono to wall" if window else "none: no mark or tick; acct unread"
-        )
+        run["tool_costs"]["acct_join"] = how
     bad = sorted({k for k in lab._keys(doc) if lab.TIME_KEYS.search(k)})
     if bad:
         raise lab.Refused(f"lab.json would carry a time claim: {bad}")

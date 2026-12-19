@@ -791,6 +791,20 @@ def test_under_bga_expect_dev_a_lab_root_census_counts_a_skip_from_inside_a_test
     assert body == {"acct(2) unavailable here": 1} and not setup
 
 
+def test_a_lab_root_census_counts_a_body_skip_whatever_the_environment_says(monkeypatch):
+    """Pass 7: body skips counted only under BGA_EXPECT_DEV, so the same run was green without it."""
+    import collections
+
+    import conftest
+
+    monkeypatch.delenv("BGA_EXPECT_DEV", raising=False)
+    monkeypatch.setattr(conftest, "_SKIPS", collections.Counter({"setup reason": 1}))
+    monkeypatch.setattr(conftest, "_BODY_SKIPS", collections.Counter({"acct(2) unavailable here": 2}))
+    census = conftest.lab_root_census()
+    assert census == {"setup reason": 1, "acct(2) unavailable here": 2}
+    assert conftest.lab_root_complaints(census)
+
+
 COST_CELLS = "tests/unit/test_the_tool_cost_table_reads_only_real_tools.py::"
 ENOSYS = "from tools.vcpu import costs\ncosts._acct = lambda path: 'Function not implemented'\n"
 

@@ -311,7 +311,7 @@ remote execution takes local tokens and under-uses them; nested recc through cas
 
 ## Scenario lab (modelled)
 
-`PYTHONPATH=. python3 tools/vcpu/lab.py TOPO_DIR --out DIR --cores 4,13 --arms off,auto --seeds 1,2,3 [--c5] [--hook-off 13]`
+`PYTHONPATH=. python3 tools/vcpu/lab.py TOPO_DIR --out DIR --cores 4,13 --arms off,auto --seeds 1,2,3 [--c5] [--hook-off 13] [--acct]`
 from a checkout builds a generated topology (`tools/vcpu/topology.py`) with the real bst, bga, pool, controller, wrappers,
 make, ninja and cmake at N virtual cores. Each compile step charges the topology's declared seconds to the meter
 (`tools/vcpu/accountant.py`), then runs the real tool. `DIR/topo-<sha12>/lab.json` (`bga-lab/1`) is stamped
@@ -334,6 +334,8 @@ builds: it is the token flow of an uncontended N-core build, said beside each ob
 - `--hook-off N` adds one run with the hook left out of `LD_PRELOAD`, for the cost table. It is `off` only: a plan
   asking it on `auto`, `dynamic` or `patched` exits 2 before the capture starts (no hook END lines, no memory gate reading,
   so the controller would hold the pool at its seed).
+- `--acct` (root) takes over the host's process accounting for the run and turns it off after; without it the cost
+  table is the hook's gross rows, `acct not requested` ([cli.md](cli.md)).
 - The DTLTO route runs `tests/dtlto_arms.py --model`, `BST_TRACE_WRAPPER_CAP` N, popped at C5a's points.
 
 The harness bounds in `tools/vcpu/lab.py` are provisional until three reference repeats set them.

@@ -520,12 +520,15 @@ KNOWN_SKIP_REASONS = {
     "the three affinity points c0, c0/2, 3c0/4 need four real CPUs to differ": ("C5a's points on real runs", 0),
     "no host clang and ld.lld": ("the lab's DTLTO arm links through the host clang and ld.lld", 0),
     # `UX-2275` v4.6: a run's cgroup needs a delegated cgroup2 with cgroup.kill; under BGA_EXPECT_DEV it fails, not skips.
-    "no delegated cgroup2 with cgroup.kill here": ("the lab's cgroup cells, 55 as uid 65534 here; CI joins bga-ci", 55),
+    "no delegated cgroup2 with cgroup.kill here": ("the lab's cgroup cells, 65 as uid 65534 here; CI joins bga-ci", 65),
     # `UX-2275` v4.7: the root-only cells carry `lab_root`; `make test` deselects them, CI runs them in their own step.
-    "not root: acct cells": ("the lab's root-only cells (setpriv, unshare, the v1 freezer), 11 as uid 65534", 11),
+    "not root: acct cells": (
+        "the lab's root-only and acct cells (setpriv, unshare, the v1 freezer, acct), 22 as uid 65534 unfiltered",
+        22,
+    ),
     "the pinned make did not stage in time": ("the DTLTO arm's pinned make is fetched", 0),
     "the pinned make could not be staged here": ("the DTLTO arm's pinned make is fetched", 0),
-    # `UX-2277`: acct(2) needs CAP_SYS_PACCT and a kernel with BSD process accounting; 4 cases call the probe.
+    # `UX-2277`: a root host whose kernel lacks BSD process accounting (or refuses a tmpfs mount) skips the acct cells.
     "acct(2) unavailable here: the probe's reason is on stderr": ("the cost table's real-kernel cases", 0),
     # `UX-1512` review 3: strace holds bash between a row's two writes; a host without it skips dash and bash.
     "strace holds the shell between its row's writes": ("the glue needs a pause no shell builtin gives", 2),
@@ -688,10 +691,9 @@ def skip_census():
     return dict(_SKIPS)
 
 
-def lab_root_census(expect_dev=None):
-    """A `-m lab_root` run's skips: under BGA_EXPECT_DEV a body skip (acct refused, no mount) counts too."""
-    expect_dev = bool(os.environ.get("BGA_EXPECT_DEV")) if expect_dev is None else expect_dev
-    return dict(_SKIPS + _BODY_SKIPS) if expect_dev else dict(_SKIPS)
+def lab_root_census():
+    """A `-m lab_root` run's skips, setup and body: a root step that skipped its cells measured nothing, env or not."""
+    return dict(_SKIPS + _BODY_SKIPS)
 
 
 def census_complaints(census, known=None, cap=MAX_PER_REASON):

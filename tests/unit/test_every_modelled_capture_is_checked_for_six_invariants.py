@@ -215,7 +215,8 @@ def run_rows(t_end, charges=()):
         }
         for t in range(0, int(t_end) * 10 + 1)
     ]
-    return [{"row": "mark", "mono": 0.0}, *ticks, *charges, {"row": "drop", "mono": float(t_end)}]
+    closing = {"row": "closing", "mono": float(t_end), "no_runnable": 0}  # UX-2313: a meter that closed
+    return [{"row": "mark", "mono": 0.0}, *ticks, *charges, {"row": "drop", "mono": float(t_end)}, closing]
 
 
 def test_a_64_deep_chain_of_tenth_second_units_passes_c4_with_its_overhead_term():

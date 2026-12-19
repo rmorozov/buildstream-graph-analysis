@@ -1117,11 +1117,13 @@ class Lab:
         return {"C6": {"verdict": "fail" if gone else "pass", "outlived": outlived, "unreaped": self.driver.unreaped}}
 
     def settle(self, meter: Meter) -> None:
-        """The meter has closed: its `no_sample` share joins each of its runs; a refusal there takes the costs back."""
+        """The meter has stopped: its `no_sample` share, or a refusal when it left no closing row, joins each of its runs."""
         rows = meter_rows(meter)
         check = no_sample(
             next((r for r in rows if r.get("row") == "closing"), None), [r for r in rows if r.get("row") == "tick"]
         )
+        if check["verdict"] == "undefined":  # stopped with no closing row: its life is unjudged, never a pass
+            check = _check(None, check["bound"], False) | {"label": "meter stopped without its closing row"}
         for run in self.runs:
             if run.get("_meter") is meter and "harness" in run:
                 run["harness"]["no_sample"] = check

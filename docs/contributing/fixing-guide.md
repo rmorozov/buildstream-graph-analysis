@@ -398,6 +398,7 @@ tools/jobserver/bst_patch.py  `--bst-patch`'s launcher, run by bst's own python:
                          that moved, then installs bst_scheduler
 tools/jobserver/bst_scheduler.py  inside bst: a builder past the first holds a
                          vault token, `TokenResources`
+tools/jobserver/keeper.py  bst's child subreaper: `D` once bst's tree has left
 tools/jobserver/client/      the jobserver client: `token.c` (`bga-token`) and
                          the token-holding wrappers it serves
 tools/jobserver/lifecycle.py  `Pool`, the pool from its first open to its last close:

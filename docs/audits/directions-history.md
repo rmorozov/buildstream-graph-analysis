@@ -411,6 +411,7 @@ lives in `agent-runs.md`'s rows, counted per round from there.
 | [221](round-221.md) | junctioned targets - `UX-2186` (`extract` reads a bare log's Pipeline block for the qualified target), `UX-2187` (decision rows keyed to the full name; annotations and held tokens stay in their project), `UX-2188` (`blast` and `whatif` name a top-level name's junctioned namesakes) and `UX-2189` (one Junctions section states every restriction) |
 | [222](round-222.md) | the BuildStream runtime-patch MVP, PR #423 - `UX-2210` closed as a design (Decision v2.1, three breaker runs, the merged head's findings filed as `UX-2220`..`UX-2223`); `UX-2212` closed (a `--bst-patch` launcher that refuses any BuildStream outside 2.8.0-2.8.2); `UX-2213` closed (a patched builder past the first holds a vault token); `UX-2224` closed (the small-file picker skips a bst-gated file); `UX-2211` open with its MVP slice landed
 | [223](round-223.md) | the 0.7.2 and 0.8.0 cuts - `UX-2194`, 0.7.2 `patch` at marker 1615 (round 221's junctioned targets; walk seed 10 filed `UX-2193`); `UX-2196` superseded by `UX-2224`; `UX-2197` (the release state records flags); `UX-2198`, 0.8.0 `extending` at marker 1622 (#423's `--bst-patch`; walk seed 11 filed `UX-2199`..`UX-2201`); reviews 51 and 52 filed nothing |
+| [224](round-224.md) | lane P, "the patched pool is safe" - `UX-2199`, `UX-2200`, `UX-2201`, `UX-2217`, `UX-2220`, `UX-2222`, `UX-2223`, `UX-2252` closed; the merged head read 0 High, the keeper-death breaker 0 High; filed `UX-2230`..`UX-2234` |
 
 ## Verification Log
 

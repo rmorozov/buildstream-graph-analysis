@@ -27,6 +27,7 @@ CONCURRENT = (
     "tools/jobserver/shutdown.py",
     "tools/jobserver/lifecycle.py",
     "tools/jobserver/bst_scheduler.py",
+    "tools/jobserver/keeper.py",
 )
 HAIKU_LINES = 20
 

@@ -173,6 +173,31 @@ def drain_until_exit(proc, deadline: float, say) -> bool:
     return _wait_until(proc, deadline)
 
 
+#: How long the SIGTERM step waits before the kill step.
+TERM_WAIT_S = 30
+
+
+class _Kept(subprocess.Popen):
+    """UX-2220: a build under its keeper, whose kill step is SIGUSR1: the keeper SIGKILLs bst's group and drains it."""
+
+    kill_signal = signal.SIGUSR1
+
+
+def start_build(launch, keeper=None, env=None, **popen):
+    """`launch` in a session of its own. UX-2220: `keeper`, `(wrap, fd)`, runs it under `wrap(launch, fd)`'s argv and
+    env, `fd` (the D pipe's write end) passed and closed here."""
+    if keeper is None:
+        return subprocess.Popen(launch, env=env, start_new_session=True, **popen)
+    wrap, fd = keeper
+    try:
+        argv, extra = wrap(launch, fd)
+        return _Kept(
+            argv, env={**(os.environ if env is None else env), **extra}, pass_fds=(fd,), start_new_session=True, **popen
+        )
+    finally:
+        os.close(fd)
+
+
 def _wait_until(proc, deadline: float) -> bool:
     remaining = max(0.0, deadline - time.monotonic())
     try:
@@ -218,11 +243,11 @@ def shutdown_build_group(proc, emit=None, grace: Optional[float] = None) -> bool
     )
     signal_build_group(proc, signal.SIGTERM)
     try:
-        proc.wait(timeout=30)
+        proc.wait(timeout=TERM_WAIT_S)
         return False
     except subprocess.TimeoutExpired:
         say("the build did not stop after SIGTERM - sending SIGKILL")
-    signal_build_group(proc, signal.SIGKILL)
+    signal_build_group(proc, getattr(proc, "kill_signal", signal.SIGKILL))  # UX-2220: a keeper's is SIGUSR1
     try:
         proc.wait(timeout=30)
     except subprocess.TimeoutExpired:
@@ -466,11 +491,12 @@ def recorded_bst_argv(log_path: str) -> Optional[list[str]]:
 
 
 class Launched(list):
-    """UX-2212: a `bst` argv recorded as itself and started as `launch`."""
+    """UX-2212: a `bst` argv recorded as itself and started as `launch`; UX-2220: under `keeper`, when one is set."""
 
     def __init__(self, cmd, launch):
         super().__init__(cmd)
         self.launch = list(launch)
+        self.keeper: Optional[tuple] = None
 
 
 def run_wrapped(project_dir: str, cmd: list, out_f, env=None, inhibit: bool = False) -> int:
@@ -482,7 +508,7 @@ def run_wrapped(project_dir: str, cmd: list, out_f, env=None, inhibit: bool = Fa
     single real `bst build` invocation, at once - the tracer's own PATH-
     shadowing/LD_PRELOAD env vars have to reach the same subprocess this
     function spawns, not a second, separate one. `None` (the default)
-    reproduces this function's own prior behavior exactly, unchanged."""
+    reproduces this function's own prior behavior exactly, unchanged. A `Launched` cmd's `keeper`: `start_build`'s."""
     if not is_bst_command(cmd):
         raise ValueError(f"command must start with 'bst', got: {cmd!r}")
 
@@ -522,8 +548,9 @@ def run_wrapped(project_dir: str, cmd: list, out_f, env=None, inhibit: bool = Fa
             launch = suspend.inhibit_argv(launch)
             emit(f"Inhibiting sleep for this build: {' '.join(launch[:4])} ...")
 
-    proc = subprocess.Popen(
+    proc = start_build(
         launch,
+        getattr(cmd, "keeper", None),  # UX-2220
         cwd=project_dir,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -536,11 +563,8 @@ def run_wrapped(project_dir: str, cmd: list, out_f, env=None, inhibit: bool = Fa
         # the buffer, and unbuffered would read the whole build a byte
         # at a time.
         env=env,
-        # UX-157: its own session, hence its own process group. Without
-        # it there is nothing to address but the direct child, and round
-        # 16 watched a `bst` build on for hours after the `bga` that
-        # started it was gone.
-        start_new_session=True,
+        # UX-157: start_build gives it its own session, hence its own
+        # process group, so a `bga` gone never leaves it building unaddressed.
     )
     try:
         for line in proc.stdout:

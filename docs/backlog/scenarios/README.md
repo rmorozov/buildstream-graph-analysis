@@ -224,7 +224,6 @@ task file, which is the only place it ever lived twice.
 | UX-2232 | [a SIGINT before bst's exec crashes the keeper without D](UX-2232-a-sigint-before-bsts-exec-crashes-the-keeper-without-d.md) | capture | Medium | R5 | 🔴 Not Started |
 | UX-2233 | [a privileged launch binary clears the keeper's death signal](UX-2233-a-privileged-launch-binary-clears-the-keepers-death-signal.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-2234 | [a signal the keeper does not forward kills it without D](UX-2234-a-signal-the-keeper-does-not-forward-kills-it-without-d.md) | capture | Low | R5 | 🔴 Not Started |
-| UX-2235 | [the make relay's books test reds intermittently in CI](UX-2235-the-make-relays-books-test-reds-intermittently-in-ci.md) | capture | Medium | R5 | 🔴 Not Started |
 | UX-2251 | [a broker takes the builder token at the sandbox, in the scheduler's order](UX-2251-a-broker-takes-the-builder-token-at-the-sandbox.md) | capture | Low | R5 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**

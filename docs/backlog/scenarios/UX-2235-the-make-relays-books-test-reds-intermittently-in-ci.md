@@ -1,8 +1,8 @@
 # UX-2235: the make relay's books test reds intermittently in CI
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-1910 | **Found by:** lane P CI on PR #426 (1529e0cc6) and main's bst-tests on 2346e988, round 224, 2026-12-18 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-1910 | **Found by:** lane P CI on PR #426 (1529e0cc6) and main's bst-tests on 2346e988, round 224, 2026-12-18 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** test_a_minted_pools_books_hold_under_every_fault.py
 
 ## Motivation
 
@@ -32,3 +32,40 @@ The bst keeper (UX-2220): neither cell runs it.
 
 Both cells, 200 runs under CPU load in the container: no over-read, and a mutation that releases before `g` reddens
 the first (container).
+
+## Outcome (round 229, 2026-12-19) — 🟢 Done
+
+**Premise:** falsified as a relay or sampler defect: both reds are the test file's own `Audit` stand-in, which read the
+ledger, then judged liveness, and refunded a holder whose release row landed between the two (`UX-2310`).
+
+### The gap, measured
+
+```text
+# main's stand-in with time.sleep(0.05) between its ledger read and its liveness test
+$ pytest -n0 -q "tests/unit/test_a_minted_pools_books_hold_under_every_fault.py::test_a_daemon_holding_the_lifeline_never_holds_the_outer_recipe"
+E   AssertionError: (sleep 20 &), make SIGKILLed: running + free 7, vault 6
+E   AssertionError: sleep infinity &, make SIGTERMed: running + free 6, vault 6
+E   AssertionError: (sleep 6 &), a clean stop: running + free 6, vault 6
+3 failed in 7.60s
+```
+
+The first line is #426's red byte for byte; `[no kill]`'s `vault 4 at most, 4 + -1` reds the same way (UX-2310).
+
+### After
+
+```text
+# UX-2310's stand-in (liveness first, then a second read), the same 50 ms in each of its two windows
+3 passed in 7.50s
+```
+
+### Mutations verified red and reverted (1)
+
+| # | mutation | reddened |
+|---|---|---|
+| A1 | the stand-in's old order, the 50 ms window | the three daemon cells, above; `[no kill]` 3 of 3 (UX-2310) |
+
+### Deviation from the Required Fix
+
+Superseded by `UX-2310` (round 229, #428), which carries the fix; the sampler is unchanged, and the Acceptance Test's
+200 loaded runs were not run: the mutation window reproduces both reds deterministically.
+

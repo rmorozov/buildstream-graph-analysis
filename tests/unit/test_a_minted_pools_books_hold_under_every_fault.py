@@ -617,14 +617,18 @@ class Audit:
         self.ledger, self.vault, self.paid, self.stop = ledger, vault, {}, threading.Event()
         self.thread = threading.Thread(target=self.run)
 
+    def owed(self):
+        owed = {}
+        for row in _rows(self.ledger):
+            sign = {"acquire": 1, "release": -1, "leaked": -1}.get(row["event"], 0)
+            owed[row["pid"]] = owed.get(row["pid"], 0) + sign * row["tokens"]
+        return owed
+
     def run(self):
         while not self.stop.wait(0.02):
-            owed = {}
-            for row in _rows(self.ledger):
-                sign = {"acquire": 1, "release": -1, "leaked": -1}.get(row["event"], 0)
-                owed[row["pid"]] = owed.get(row["pid"], 0) + sign * row["tokens"]
-            for pid, n in owed.items():
-                if n > 0 and pid not in self.paid and not _alive(pid):
+            gone = {pid for pid, n in self.owed().items() if n > 0 and pid not in self.paid and not _alive(pid)}
+            for pid, n in self.owed().items():  # UX-2310: re-read after the liveness test, as `_gone_holders` does
+                if pid in gone and n > 0:
                     os.write(self.vault, b"+" * n)
                     self.paid[pid] = n
                     with open(self.ledger, "a") as out:

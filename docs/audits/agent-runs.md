@@ -1510,6 +1510,8 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 224 | closer | haiku-5-5 | round 224 close, steps 1-6 | 59k | 25 | 260.4 m | $0.02 | closed; --check run | — |
 | 224 | verifier | haiku-5-5 | UX-2217/UX-2230/UX-2231 filings verifier | 64k | 26 | 272.2 m | $0.03 | UX-2217 pass; UX-2230, UX-2231 filings hold | brief too wide for filings |
 | 225 | session | opus-5-5 | lane R session, round 225 close | 1052k | 168 | 1064.7 m | $16.66 | round 225 closed | waits on lane P and the steward; bst stdout batched, so the hold reading needed bst's own clock |
+| 229 | breaker | opus-5-5 | UX-2311 hook.c owner_memory, three passes | 59k | 29 | 11.4 m | $1.04 | one High on main, two Meds and a Low of the fix's, all closed; pass 3 nothing new | each pass found what the last fix opened; probes copied per variant |
+| 229 | session | opus-5-5 | lane H: UX-2310, UX-2311, UX-2226 readings | 350k | 150 | 110 m | $7.00 | round 229 closed; UX-2226 open | an estimate |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1522,7 +1524,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand four hundred and eighty-eight rows already say: a researcher that reads a document
+What the one thousand four hundred and ninety rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

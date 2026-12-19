@@ -68,7 +68,8 @@ def test_no_bare_os_write_outside_the_helper():
                 receiver = target.value if isinstance(target, ast.Attribute) and target.attr == "write" else None
                 if isinstance(receiver, ast.Name) and receiver.id == "os":
                     owners.append(func.name)
-    assert owners == ["_put_tokens"], f"os.write outside _put_tokens: {owners}"
+    # UX-2221: `_post` writes a withdraw ticket, never a token
+    assert owners == ["_put_tokens", "_post"], f"os.write outside _put_tokens: {owners}"
 
 
 #: UX-1462 review 3: each module that writes a `+` token, and the one function allowed to.

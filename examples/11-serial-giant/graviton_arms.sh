@@ -103,7 +103,8 @@ print("pool %s idle %.2f starved %.2f admit %s wait %.1fs rank %s psiw %s" % (po
       adm.get("pool_size"), (adm.get("wait_total_us") or 0) / 1e6, adm.get("ranking_source"),
       (pool.get("memory") or {}).get("psi_memory_withdraws")) + " rssw %s" % (pool.get("memory") or {}).get("rss_withheld")
       + "".join(" %s %d" % (c, sum(b["count"] for b in (pool.get("decisions") or {}).get("by_cause") or [] if b["cause"] == c))
-                for c in ("cpu_psi", "outside_load", "own_demand", "rss_unsettled")))' "$1"
+                for c in ("cpu_psi", "outside_load", "own_demand", "rss_unsettled"))
+      + " tickets %d" % sum(1 for x in r.get("jobserver_ledger") or [] if isinstance(x, dict) and x.get("from") == "ticket"))' "$1"
 }
 
 binaries() {  # the heaviest element's top binaries by kernel-measured CPU (UX-69)

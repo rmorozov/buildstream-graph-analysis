@@ -399,11 +399,11 @@ class MiniBst:
     and `Job._parent_child_completed`'s tail over the real `TokenResources`, as they read where a token moves; any
     loop with `call_soon`, `add_reader`, `remove_reader` and `stop` (asyncio's, or `VirtualLoop`)."""
 
-    def __init__(self, loop, builders, vault, ledger=None, audited=True, identity=None, stock=None):
+    def __init__(self, loop, builders, vault, ledger=None, audited=True, identity=None, stock=None, tickets=None):
         self.loop, self._sched_handle, self.terminated, self._active_jobs = loop, None, False, []
         self.ready, self.started, self.stopped_with = 0, 0, []  # elements left ready when a loop stopped unterminated
         self.resources = stock or StockResources(builders)
-        books = _bst_scheduler.Vault(vault, ledger, audited, identity)
+        books = _bst_scheduler.Vault(vault, ledger, audited, identity, tickets)
         self.tokens = _bst_scheduler.TokenResources(self.resources, self, books)
 
     def _sched(self):
@@ -591,6 +591,7 @@ class Harness:
         self.rule, self.psi_rng = rule, random.Random(f"psi-{seed}") if rule and seed is not None else None
         self.last_pool, self.last_memory = None, -REVERSAL  # UX-2140: the last control row's pool; a memory event's row
         self.control_rows = 0
+        self.tickets_fd, self.spent, self.posts, self.ticket_rows = None, 0, 0, 0  # UX-2221, rule and scheduler
         self.inner, self.next_inner = {}, 100000  # host pid -> the sandbox process it is
         self.timens = {}  # host pid -> its time namespace, when not the host's (UX-1534)
         self.boottime = 0  # the auditors' own boottime offset, seconds: /proc reads starts on their clock
@@ -660,7 +661,7 @@ class Harness:
             os.close(gone)
             self.bst_stderr = builtins.open(end, "w", buffering=1)
             bst = {
-                "os": _Module(os, read=self._read, write=self._bst_write, close=self._close),
+                "os": _Module(os, read=self._bst_read, write=self._bst_write, close=self._close),
                 "fcntl": _Module(fcntl, ioctl=self._ioctl),
                 "time": _Module(time, time=lambda: self.clock),
                 "sys": _Module(sys, stderr=self.bst_stderr),
@@ -731,6 +732,8 @@ class Harness:
                 _interrupt(frame, self._sigint)
 
     def _write(self, fd, data):
+        if fd == self.tickets_fd and fd is not None:
+            self._posting(sys._getframe(1))
         frame = sys._getframe(1)
         attempt = self._attempt(frame.f_back)
         fault = self._park("write", frame, fd=fd)
@@ -741,6 +744,7 @@ class Harness:
             _raise(fault)
         try:
             landed = os.write(fd, data)
+            self.posts += bool(landed) and fd == self.tickets_fd
             if landed:
                 self._moved(fd, landed, frame)
                 self._refunded(frame.f_back, fd, landed)
@@ -1247,7 +1251,15 @@ class Harness:
         paths = {"cpu": self.psi_cpu, "memory": self.psi_memory, "broker_owns_audit": not self.solo}
         if self.rule:  # UX-2140: own and target from the live decision rows, through memory.py's seams
             paths["decisions"] = self.decisions
-        self.controller = _controller.PoolController(self.vault, self.ceiling, self.ceiling, self.ledger, paths)
+        capacity = self.ceiling
+        if self.rule and self.scheduler:  # UX-2221: patched, tickets on; some seeds' ceiling past the capacity
+            os.mkfifo(tmp / "tickets")
+            self.tickets_fd = os.open(tmp / "tickets", os.O_RDWR | os.O_NONBLOCK)
+            paths |= {"patched": True, "tickets": self.tickets_fd}
+            capacity -= 2 * (self.psi_rng.random() < 0.5)
+        self.controller = _controller.PoolController(self.vault, self.ceiling, capacity, self.ledger, paths)
+        if self.tickets_fd is not None:  # own_demand's gate, passing
+            self.controller.memory_gate = types.SimpleNamespace(withhold=lambda pool: None, over=lambda pool: False)
         if not self.solo:
             self.proxies = _io.create_jobserver_proxies(str(tmp / "px"), dict.fromkeys(self.proxied, "make"))
             scratch = {"decisions": self.decisions, "proxies_dir": str(tmp / "px"), "raw_log_path": "virtual"}
@@ -1486,7 +1498,7 @@ class Harness:
         self.judged["quiescent"] += 1
         if self.judged["quiescent"] % REPORT_EVERY == 0:
             self.report_check()
-        whole = total + books["U"] + books["D"] + books["O"] + books["X"]
+        whole = total + books["U"] + books["D"] + books["O"] + books["X"] + books["W"]
         if whole != pool_n + mints:
             raise Violation(f"books {books} sum to {whole}, pool {pool_n}; last steps {self.trace[-12:]}")
         for element, fd in self.proxies.items():
@@ -1499,6 +1511,14 @@ class Harness:
             if self.count(fd) > self._readable(element):
                 raise Violation(f"{element}'s admission proxy holds a token no shim will read; last {self.trace[-12:]}")
 
+    def _posting(self, frame):
+        """UX-2221, at the controller's ticket write: none outstanding, pool >= 1, a CPU cause only past target."""
+        pc, cause = self.controller, frame.f_locals.get("cause")
+        if pc._posted is not None or pc.pool < 1:
+            self.violations.append(f"a ticket posted with {pc._posted} outstanding, pool {pc.pool}")
+        if cause != "memory_psi" and (pc.own is None or pc.own <= pc.target):
+            self.violations.append(f"a {cause} ticket posted at own {pc.own}, target {pc.target}")
+
     def _control_check(self, row):
         """UX-2140, per control row: the pool moved at most one; a CPU withdraw had own > target or own unknown;
         outside_load had own <= target; an own_demand add had own < target and no memory event within the window."""
@@ -1506,7 +1526,11 @@ class Harness:
         memory_over = (row.get("psi_mem10") or 0) > self.controller.memory_psi_bound
         if self.last_pool is not None and abs(row["pool"] - self.last_pool) > 1:
             self.violations.append(f"the pool moved {self.last_pool} -> {row['pool']} in one control row")
-        if cause in ("cpu_psi", "busy_over") and own is not None and own <= target:
+        if row.get("from") == "ticket":  # UX-2221: each booking follows a post whose rule held, checked there
+            self.ticket_rows += 1
+            if self.ticket_rows > self.posts:
+                self.violations.append(f"booking {self.ticket_rows} of a ticket, {self.posts} posted")
+        elif cause in ("cpu_psi", "busy_over") and own is not None and own <= target:
             self.violations.append(f"a {cause} {action} at own {own} <= target {target}")
         if cause == "outside_load" and (own is None or own > target):
             self.violations.append(f"outside_load held at own {own}, target {target}")
@@ -1715,6 +1739,7 @@ class Harness:
             "O": owed,
             "X": self.x_lost,
             "MS": self.minted - surplus,
+            "W": self.spent - self.controller.tickets_booked,  # UX-2221: tickets spent, not yet booked
         }
 
     def _judge_final(self, row, landed=True):
@@ -1725,9 +1750,10 @@ class Harness:
         live = sum(
             c.held - c.paid for c in self.clients if c.alive and c.pooled and c.acquired == 1 and not c.released
         )  # a live holder's tokens, booked outstanding
+        unbooked = self.spent - self.controller.tickets_booked  # UX-2221: W
         if verdict is True and vault + live != pool_n:
             self.violations.append(f"a {row['source']} final row says balanced, vault {vault}, pool {pool_n}")
-        elif verdict is False and pool_n - vault > named + self.x_lost + self._replaced():
+        elif verdict is False and pool_n - vault > named + self.x_lost + self._replaced() + unbooked:
             self.violations.append(f"a {row['source']} final row names {named} of a {pool_n - vault} shortfall")
         elif verdict is None and not row.get("unknown"):
             self.violations.append(f"a {row['source']} final row withholds its verdict and names no reason")
@@ -2184,8 +2210,9 @@ class Harness:
         loop = VirtualLoop(self, self._bst_bug)
         loop.closed = True  # no run yet
         builders = self.bst_rng.randint(2, 6)
-        bst = self.bst = MiniBst(loop, builders, self.vault, self.ledger, True, (holder.pid, holder.start))
-        books = _bst_scheduler.Vault(self.vault, self.ledger, True, (holder.pid, holder.start))
+        identity = (holder.pid, holder.start)
+        bst = self.bst = MiniBst(loop, builders, self.vault, self.ledger, True, identity, tickets=self.tickets_fd)
+        books = _bst_scheduler.Vault(self.vault, self.ledger, True, identity, self.tickets_fd)
         holder.tokens.append(bst.tokens)
         while True:
             self._park("wait", sys._getframe(0))
@@ -2204,6 +2231,12 @@ class Harness:
         """`Scheduler._handle_exception`: `App._global_exception_handler` reports a BUG and `stream.terminate()`s."""
         self.landed["bst BUG, terminated"] += 1
         self.bst.interrupt()
+
+    def _bst_read(self, fd, n):
+        data = self._read(fd, n)
+        if fd == self.tickets_fd and data:  # UX-2221: a ticket read is a token destroyed, W until it is booked
+            self.spent += len(data)
+        return data
 
     def _bst_write(self, fd, data):
         try:
@@ -2235,7 +2268,8 @@ class Harness:
         """`terminator_handler`'s `os._exit`, or kill -9, at the site its loop thread is parked at: nothing runs on."""
         actor = self.actors[self.bst_actor]
         self.landed[f"bst {how} at {actor.site}"] += 1
-        self._bst_gone(self.bst_client, "died", in_flight=actor.site == "write")
+        ticket = actor.site == "read" and actor.info.get("fd") == self.tickets_fd  # the token is on its way home
+        self._bst_gone(self.bst_client, "died", in_flight=actor.site == "write" or ticket)
         actor.done, actor.site = True, None
 
     def _bst_step(self):
@@ -2649,6 +2683,8 @@ def walk(tmp_path, monkeypatch, seed, steps=300, scheduler=False, rule=False):
         raise
     finally:
         harness.drop_foreign()
+        if harness.tickets_fd is not None:
+            os.close(harness.tickets_fd)
     return harness
 
 

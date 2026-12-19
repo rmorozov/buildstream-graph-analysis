@@ -1945,6 +1945,12 @@ _SITES = {
     ("PoolController.__init__", "os.unlink"): (1, _SETUP),
     ("PoolController.__init__", "os.set_blocking"): (1, _SETUP),
     ("PoolController._try_withdraw", "os.read"): (1, PAUSED),
+    ("PoolController._init_rule", "os.set_blocking"): (1, _SETUP),
+    ("PoolController._post", "os.write"): (1, "the withdraw ticket (UX-2221): the rule walk's scheduler arm faults it"),
+    ("PoolController._read_back", "os.read"): (
+        1,
+        "the withdraw ticket (UX-2221): the rule walk's scheduler arm faults it",
+    ),
     ("PoolController.hold_scheduler", "os.set_blocking"): (1, "a keeper's latch, before its bst starts (UX-2220)"),
     ("PoolController._drained", "os.read"): (
         1,

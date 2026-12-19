@@ -287,6 +287,11 @@ class PoolController:
         self.own: Optional[int] = None
         self.target: Optional[int] = None
         self._streak, self._checked = 0, False  # own_demand's ticks in a row; this tick reached its check
+        self.tickets: Optional[int] = psi_paths.get("tickets")  # UX-2221: the withdraw-ticket FIFO, patched only
+        self._posted: Optional[tuple[str, str]] = None  # (cause, reason) of the one ticket out
+        self.tickets_booked = 0
+        if self.tickets is not None:
+            os.set_blocking(self.tickets, False)
         self._quiet, self._since_memory, self._since_add = REVERSAL_TICKS, REVERSAL_TICKS, None
 
     def _sample_busy_cores(self) -> Optional[float]:
@@ -355,14 +360,52 @@ class PoolController:
         if self.pool == 0:
             return "hold", "pool_floor", "pool at floor"
         action = "withdraw_held"
+        if psi_mem_over:
+            cause, reason = "memory_psi", f"memory psi {psi_mem10}>{self.memory_psi_bound}"
+        elif psi_over:
+            cause, reason = "cpu_psi", f"psi {psi_some10}>{self.psi_bound}"
+        else:
+            cause, reason = "busy_over", f"busy {busy_cores}>capacity {self.capacity}"
         if self._try_withdraw():
             self.pool -= 1
             action = "withdraw"
-        if psi_mem_over:
-            return action, "memory_psi", f"memory psi {psi_mem10}>{self.memory_psi_bound}"
-        if psi_over:
-            return action, "cpu_psi", f"psi {psi_some10}>{self.psi_bound}"
-        return action, "busy_over", f"busy {busy_cores}>capacity {self.capacity}"
+        else:
+            self._post(cause, reason)
+        return action, cause, reason
+
+    def _post(self, cause: str, reason: str) -> None:
+        """UX-2221: a due withdraw the vault could not pay asks the scheduler's next release for its token."""
+        if self.tickets is None or self._posted is not None or self.pool < 1:
+            return
+        if cause != "memory_psi" and self.own is None:  # a CPU cause never posts on an unknown own
+            return
+        try:
+            os.write(self.tickets, b"w")
+        except OSError:
+            return
+        self._posted = (cause, reason)
+
+    def _read_back(self) -> Optional[tuple[str, str]]:
+        """UX-2221: the ticket posted last: read back, unspent; EAGAIN, the scheduler spent it - one token fewer."""
+        posted, self._posted = self._posted, None
+        if posted is None or self.tickets is None:
+            return None
+        try:
+            return None if os.read(self.tickets, 1) else posted
+        except BlockingIOError:
+            return posted
+        except OSError:  # unknown from here: tickets off, at most one token unbooked, never a mint
+            self.tickets = None
+            return None
+
+    def _spent(self, spent: tuple[str, str]) -> dict:
+        """The scheduler's release paid `spent`'s withdraw: pool - 1, booked with its posting cause and reason."""
+        self.pool -= 1
+        self.tickets_booked += 1
+        self._count_move("withdraw", *spent)
+        reason = f"{spent[1]}; the scheduler's release"
+        row = {"t_us": int(time.time() * 1_000_000), "pool": self.pool, "action": "withdraw", "cause": spent[0]}
+        return row | {"reason": reason, "from": "ticket"}
 
     def _own(self) -> tuple[Optional[int], Optional[int]]:
         """UX-2140: `(own, target)`, `(None, None)` unknown. The tick's one /proc scan is lent to the memory gates."""
@@ -475,7 +518,12 @@ class PoolController:
         psi_mem_over = psi_mem10 is not None and psi_mem10 > self.memory_psi_bound
         self._checked = False
         self._age_quiet(psi_mem_over)
-        self.own, self.target = self._own()
+        spent = self._read_back()
+        booked = self._spent(spent) if spent is not None else None
+        self.own, self.target = self._own()  # after the booking
+        if booked is not None:  # the tick's one move
+            booked |= {"busy_cores": busy_cores, "psi_some10": psi_some10, "psi_mem10": psi_mem10}
+            return self._close_tick(booked | {"own": self.own, "target": self.target}, psi_mem10)
         action, cause, reason = "hold", "no_sample", "no sample yet"
         if psi_over or psi_mem_over or (busy_cores is not None and busy_cores > self.capacity):
             # UX-1938: PSI withdraws on a tick with no busy reading too
@@ -487,11 +535,7 @@ class PoolController:
             action, cause, reason = self._handle_in_band(busy_cores, psi_mem10)
         if action == "hold" and self._withdraw_over_width():
             action, cause, reason = "withdraw", "rss_over_width", "rss over width"
-        if action == "withdraw" and cause in MEMORY_CAUSES:
-            self._memory_withdrew()
-        if action in ("add", "withdraw"):
-            self.moves += 1
-            self.memory_psi_withdraws += reason.startswith("memory psi") and action == "withdraw"
+        self._count_move(action, cause, reason)
         row = {
             "t_us": int(time.time() * 1_000_000),
             "busy_cores": busy_cores,
@@ -505,6 +549,13 @@ class PoolController:
             "target": self.target,
         }
         return self._close_tick(row, psi_mem10)
+
+    def _count_move(self, action: str, cause: str, reason: str) -> None:
+        if action == "withdraw" and cause in MEMORY_CAUSES:
+            self._memory_withdrew()
+        if action in ("add", "withdraw"):
+            self.moves += 1
+            self.memory_psi_withdraws += reason.startswith("memory psi") and action == "withdraw"
 
     def _close_tick(self, row: dict, psi_mem10: Optional[float]) -> dict:
         """The row, the gate, the vault's sample and surplus; own_demand's count resets on a tick that skipped it."""
@@ -658,6 +709,10 @@ class PoolController:
             if self._audit_thread.is_alive():
                 self._audit_thread.join(timeout=2.0)
             self.stopped = self.stopped and not self._audit_thread.is_alive()
+        if self._thread is None or not self._thread.is_alive():  # UX-2221: the one reader of the tickets left
+            spent = self._read_back()
+            if spent is not None:
+                _append_row(self.ledger_path, self._spent(spent))
         if self.stopped and not peer_unknown:  # UX-1462 review 3: a worker still running owns the tokens
             self.audit_leaks()  # UX-1462: a holder killed after the last audit is refilled before the books close
             self._unaudited = self._holders is not None and not self.broker_owns_audit and self._holders.unread

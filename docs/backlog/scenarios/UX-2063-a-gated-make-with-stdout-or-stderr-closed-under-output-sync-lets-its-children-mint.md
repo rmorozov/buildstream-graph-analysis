@@ -40,3 +40,13 @@ a recipe `echo x` with stdout closed ends rc 2 as with plain make.
 - 2026-12-13 (round 219): UX-2059's fill (131689e68) closes the gated clean-auth cells: peak 12 -> 4, and 4.4.1 tokens
   35/3 -> 3/3, across all close sets and `-O` modes (guard:
   `test_a_gated_make_with_stdio_closed_keeps_its_pools_width`). Both cases in Found by remain; the row stays open.
+- 2026-12-18 (round 228, held for a design round): four answers, each attacked by the breaker, each opened a new High,
+  because jsgate predicts the path make will open before make has parsed its flags. (1) The relay hands a pair when a
+  stdio is closed: relayed plain lines mint, peak 12 (reverted; the -Orecurse fds 1+2 cell is `UX-2291`). (2) A dead
+  `fifo:` word kept and filled, the fill undone if a kept path resolves after it (`08c9cfbf4`): fixed the 9 gated
+  cells; a relative word under `-C` spun 1.42 s; made unsure, every relative dead word lost the fill (27 of 36 cells).
+  (3) The architect's last-word route (`ca78852a9`): getopt's `-o X`, the first-word rule and newlines hide make's
+  real last word, 4.4.1 spins. (4) Walk every absolute word (`bfb722356`): a live vault behind `/proc/<pid>/fd` or a
+  `-- X=fifo:/dev/stdout` variable undoes the fill, 4.2.1/4.3 peak 12; a blank inside an argv path is missed. The
+  guard cells of (2)-(4) are in `bfb722356`'s guard file. Route for the design: decide at make's own `open()` of its
+  auth path (jsgate is already in make), not before `main`. Related: `UX-2292`, `UX-2294`..`UX-2296`.

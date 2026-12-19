@@ -414,6 +414,7 @@ lives in `agent-runs.md`'s rows, counted per round from there.
 | [224](round-224.md) | lane P, "the patched pool is safe" - `UX-2199`, `UX-2200`, `UX-2201`, `UX-2217`, `UX-2220`, `UX-2222`, `UX-2223`, `UX-2252` closed; the merged head read 0 High, the keeper-death breaker 0 High; filed `UX-2230`..`UX-2234` |
 | [225](round-225.md) | lane R, "the patched pool is measured" - `UX-2215`, `UX-2216`, `UX-2250` closed; patched holds peak 8 on 8 CPUs with no wall gain (run 50434144593); filed `UX-2251`, `UX-2252` |
 | [229](round-229.md) | lane H - `UX-2310` (main's relay books red was the test's audit stand-in, not the books), `UX-2311` (main's vfork zombie-leader timing flake: a leader still exiting; the breaker's three passes widened the fix to a vsize-gated scan of every thread); `UX-2226` measured on BuildStream 2.8.2, three classes, none stale, still open |
+| [228](round-228.md) | lane W, the jobserver wrapper rows - `UX-2065` (a relay's unopened sub-pool closes its pipe), `UX-2062` (stripped MAKEFLAGS makes named, report-only default for `D2`), `UX-2011` (report-only); `UX-2063` held after four breaker Highs (jsgate predicts make's open before its parse); filed `UX-2290`..`UX-2296` |
 
 ## Verification Log
 

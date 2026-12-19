@@ -1,4 +1,4 @@
-"""UX-2063, UX-2290, UX-2291, UX-2293: a make with stdio closed keeps its pool's width, and a recipe still fails.
+"""UX-2063, UX-2290..2293: a make with stdio closed keeps its pool's width, and a recipe still fails.
 
 Real make behind the wrappers under a FIFO pool of 4 (three bytes): a top `-j8` runs two sub-makes `-j8` of six 0.4 s
 jobs each, on `+` lines (4.2.1, 4.3) and on `+` and plain lines (4.4.1), under -O none, target and recurse, with fds 0,
@@ -12,7 +12,7 @@ make with stderr closed under every -O mode. `3,2` with fds 1+2 closed on 4.3 le
 kept. A gated make with fds 1+2 closed holds neither but fd 2 read-only (4.2.1, 4.3); a stand-in GNU make's FIFOs from
 pipe, pipe2, dup, open and openat land above 2, a regular file low. Every cell runs under RLIMIT_AS 2 GiB: a 4.2.1
 recursing under -O grows until it is killed. Every width cell that runs jobs peaks above 1: a relay that never answers
-is not one.
+is not one. A gated 4.4.1 joining the pool past a dead `/dev/stderr` word, fds 0+1 closed, keeps it off stdio.
 """
 
 import os
@@ -273,3 +273,51 @@ def test_a_gated_make_holds_no_stdio_fd_but_a_read_only_fd_2(tmp_path, makes, ga
     flags = [int(f, 8) & (O_ACCMODE | os.O_CLOEXEC) for f in (tmp_path / "fd2").read_text().split()[-1:]]
     want = ([2], [os.O_RDONLY | os.O_CLOEXEC]) if version != "4.4.1" else ([], [])
     assert (proc.returncode, held, flags) == (0, *want), (proc.returncode, held, flags, proc.stderr)
+
+
+def _word_cell(tmp_path, make_dir, helper, gate, flags, close, chdir=False):  # noqa: F811
+    """(rc, peak, jobs run, vault bytes back, CPU seconds, stderr) of a gated 4.4.1 `make` (no -j: it joins the pool)
+    of eight 0.4 s jobs, each starting with a line on each stream from make, under MAKEFLAGS `flags`; `chdir`: `-C sub`, sub/js a link
+    to /dev/stdout beside a live top-level FIFO js of three bytes."""
+    make = minted.gate_says_yes(make_dir / "make", helper, gate, tmp_path)
+    work = tmp_path / "sub" if chdir else tmp_path
+    work.mkdir(exist_ok=True)
+    jobs = " ".join(f"t{i}" for i in range(8))
+    (work / "in.mk").write_text(
+        f"LOG := {tmp_path / 'jobs.log'}\nJ := {jobs}\nall: $(J)\n$(J): ; @$(info $@ out)$(warning $@ err){minted.JOB}\n"
+    )
+    vault, js = _pool(tmp_path), None
+    if chdir:
+        os.mkfifo(tmp_path / "js")
+        js = os.open(tmp_path / "js", os.O_RDWR | os.O_NONBLOCK)
+        os.write(js, b"+++")
+        os.symlink("/dev/stdout", work / "js")
+    env = minted._env(make_dir, helper, gate, flags.format(vault=tmp_path / "vault"))
+    before = resource.getrusage(resource.RUSAGE_CHILDREN)
+    try:
+        proc = subprocess.run(
+            ["make", "-f", "in.mk", *(["-C", "sub"] if chdir else [])], executable=make, cwd=tmp_path, env=env,
+            capture_output=True, text=True, timeout=60, preexec_fn=_closing(close),
+        )  # fmt: skip
+        after = resource.getrusage(resource.RUSAGE_CHILDREN)
+        try:
+            back = os.read(vault, 64)
+        except BlockingIOError:
+            back = b""
+    finally:
+        os.close(vault)
+        if js is not None:
+            os.close(js)
+    cpu = after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime
+    peak, ran, _ = minted._peak(tmp_path / "jobs.log")
+    return proc.returncode, peak, ran, back, cpu, proc.stderr
+
+
+DEAD_STDERR = " --jobserver-auth=fifo:/dev/stderr --jobserver-auth=fifo:{vault}"
+
+
+def test_a_dead_word_naming_stderr_ahead_of_the_live_word_keeps_the_pool_off_stdout(tmp_path, makes, helper, gate):  # noqa: F811
+    """UX-2292: fds 0+1 closed (fd 1 alone takes only the read end), 4.4.1 opens the live word's FIFO onto both and
+    jsgate lifts each, so make's lines on stdout are never tokens."""
+    rc, peak, ran, back, cpu, err = _word_cell(tmp_path, makes("4.4.1"), helper, gate, DEAD_STDERR, (0, 1))
+    assert (rc, ran, back) == (0, 8, b"+++") and 1 < peak <= 4, (rc, peak, ran, back, err)

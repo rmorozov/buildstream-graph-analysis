@@ -92,8 +92,20 @@ character as `?`.
 ### Controller actions
 
 A control row has no `event`: `t_us`, `busy_cores`, `psi_some10`, `psi_mem10`,
-`pool`, `action`, `cause`, `reason`. `action` is one of four, written by
+`pool`, `action`, `cause`, `reason`, `own`, `target`. `action` is one of four, written by
 `PoolController.tick`; `cause` is one of the closed set below and `reason` is its free text (it embeds numbers).
+
+`UX-2140`: `own` and `target` are read at the tick's start, `null` when unknown. Under `--bst-patch jobserver`
+`own` is `pool + 1` (every job the pool's clients run is a token or bst's floating slot) and `target` is
+`capacity`. Otherwise `own` is `pool` plus the live unpinned sandboxes and `target` is `min(capacity, the sum of
+their max_jobs)`, from the decisions file: a row is live when its `pid`'s starttime, less this process's boottime
+offset, is its `start`; any unparseable row, a non-int `pid`, `start` or `max_jobs`, an unreadable boottime offset
+or a `decisions.unrecorded` file makes both unknown. A CPU cause (`cpu_psi`, `busy_over`) withdraws only while
+`own > target` or own is unknown, else it holds `outside_load`. With no `Broker`, a memory gate, `own < target`, a
+vault that reads 0, two such ticks in a row (the count resets on any tick that does not reach the check) and no
+memory PSI over and no memory withdraw within the quiet window, one token goes in as `own_demand`. The window
+starts at `REVERSAL_TICKS`, doubles up to 64 ticks when a memory withdraw lands within it after an `own_demand`
+add, and halves after a full window with no memory event.
 
 | Action | Meaning |
 |---|---|
@@ -124,6 +136,8 @@ A control row has no `event`: `t_us`, `busy_cores`, `psi_some10`, `psi_mem10`,
 | `cpu_psi` | `withdraw`, `withdraw_held` | CPU pressure over its bound |
 | `busy_over` | `withdraw`, `withdraw_held` | busy cores above `capacity` |
 | `rss_over_width` | `withdraw` | the width already out does not fit the memory |
+| `outside_load` | `hold` | a CPU cause, but the pool's own load is within its target (`UX-2140`) |
+| `own_demand` | `add` | own below target, the vault empty two ticks in a row, the gate passed (`UX-2140`) |
 
 ### Event rows
 
@@ -200,7 +214,7 @@ restart, so only rows the earlier read never took are new (an identical line wri
 
 | File | Where | Writer | Content |
 |---|---|---|---|
-| decisions | `BST_TRACE_JOBSERVER_DECISIONS` | `bwrap_shim.py`, before `bwrap` runs | one row per sandbox: `element`, `max_jobs`, `decision`, `kind`, `policy`, `pid` (the shim's), `nonce` (16 hex digits, the sandbox's own), `start` (the shim's own `/proc/self/stat` starttime: a later holder of its pid is another process), `build_root` (`UX-2187`: its first `--dir` as `build_root_key`, the non-empty segments joined by `/`, `null` with none); the `Broker` notes the element running unless `decision` is `pinned`. `element` is the shim's own spelling, read from `--dir`, and the live file keeps it; the copy the report reads (`jobserver_decisions`) is re-keyed by the host from the pre-build `bst show` over every target, whose `%{vars}` give each element's work directory (`cwd` when it has one, else `build-root`, under `command-subdir`) - `{key: [full names]}`: `dir_tag` is the shim's spelling; `element` is the full name a root one element owns, else `null` with `candidates` the owners (a shared root) or `[]` (a root the show did not list, or no `build_root`); `kind_mismatch` is `true` when the row's kind is not the show's for its element; a show that produced no roots leaves the rows as written with `qualified: false` |
+| decisions | `BST_TRACE_JOBSERVER_DECISIONS` | `bwrap_shim.py`, before `bwrap` runs | one row per sandbox: `element`, `max_jobs`, `decision`, `kind`, `policy`, `pid` (the shim's), `nonce` (16 hex digits, the sandbox's own), `start` (the shim's own `/proc/self/stat` starttime: a later holder of its pid is another process; `UX-2140`: a row that does not land touches `<decisions>.unrecorded`), `build_root` (`UX-2187`: its first `--dir` as `build_root_key`, the non-empty segments joined by `/`, `null` with none); the `Broker` notes the element running unless `decision` is `pinned`. `element` is the shim's own spelling, read from `--dir`, and the live file keeps it; the copy the report reads (`jobserver_decisions`) is re-keyed by the host from the pre-build `bst show` over every target, whose `%{vars}` give each element's work directory (`cwd` when it has one, else `build-root`, under `command-subdir`) - `{key: [full names]}`: `dir_tag` is the shim's spelling; `element` is the full name a root one element owns, else `null` with `candidates` the owners (a shared root) or `[]` (a root the show did not list, or no `build_root`); `kind_mismatch` is `true` when the row's kind is not the show's for its element; a show that produced no roots leaves the rows as written with `qualified: false` |
 | `<element>.<nonce>.done` | `BST_TRACE_PROXY_DIR` | `bwrap_shim.py`, after `waitpid` | empty; `<element>` with `%` and `/` written `%25` and `%2F`, `nonce` its decision row's; the `Broker` drains the element's proxy once no sandbox of it is live - a marker, or a dead `pid`, ends one |
 | `requests.jsonl` | `BST_TRACE_ADMISSION_BROKER_DIR` | admission client | a request `{element, pid, t}`, then, if no grant came in 5 s and one more read found none, `{event: withdraw, element, pid, t}` |
 | `<element>.fifo` | `BST_TRACE_ADMISSION_BROKER_DIR` | `AdmissionBroker` | the element's admission FIFO, shared by every shim of that element: one token per granted request |

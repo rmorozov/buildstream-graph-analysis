@@ -1289,9 +1289,18 @@ def record_jobserver_decision(
         forced = kind_context.get("forced_auth")
         if forced and decision != JOBSERVER_PINNED:
             record["forced_style"], record["forced_by"] = forced
-        return _append_framed(log_path, record)
+        return _append_or_mark(log_path, record)
     except Exception:
-        return False
+        return _append_or_mark(log_path, None)
+
+
+def _append_or_mark(log_path: str, record: Optional[dict]) -> bool:
+    """UX-2140: a row that does not land touches `<log>.unrecorded`: the pool reads its own share as unknown."""
+    if record is not None and _append_framed(log_path, record):
+        return True
+    with contextlib.suppress(OSError), open(log_path + ".unrecorded", "ab", opener=_regular_file):
+        pass
+    return False
 
 
 def record_diagnostics(

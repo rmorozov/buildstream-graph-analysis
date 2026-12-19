@@ -56,6 +56,7 @@ from tools.jobserver import broker as _broker
 from tools.jobserver import bst_scheduler as _bst_scheduler
 from tools.jobserver import controller as _controller
 from tools.jobserver import ledger as _ledger
+from tools.jobserver import memory as _memory
 from tools.jobserver import shutdown as _shutdown
 
 #: UX-1519: every module an actor runs in; a seam is patched in each module that binds its name.
@@ -109,7 +110,11 @@ AFTER, AFTER_P, REQUESTS_P = "interrupt-after", 0.5, 1 / 3  # UX-1644: a SIGINT 
 VIA_KEY = 0x1DD3F  # the first key from 0x1828 that leaves every walk seed a test names with its host draws off
 HOSTS_P, HOST_P, FOREIGN_P, TAGGED_P, STALE_P, SURVIVE_P, SIBLING_P = 0.25, 0.25, 0.15, 0.25, 0.3, 0.5, 0.4
 VAULT_P = 0.25  # of the non-solo host clients: one on the vault, the first hold of a process that later takes a proxy's  # UX-1828: the second stream's
-REAP_P, REUSE_P, TORN_P, RERUN_P = 0.3, 0.5, 0.1, 0.1  # a world event's odds; REUSE_P a reaped pid's
+REAP_P, REUSE_P, TORN_P, RERUN_P = 0.3, 0.5, 0.1, 0.1
+PSI_P, REVERSAL = (
+    0.2,
+    _controller.REVERSAL_TICKS,
+)  # UX-2140: a tick redraws PSI; own_demand's shortest quiet window  # a world event's odds; REUSE_P a reaped pid's
 DRAIN_POLLS = _broker._UNREAD_POLLS + 3  # a gone sandbox's drain: its row may be read that late, then one poll on
 FAULTS = {
     "write": ("EIO", "ENOSPC", "short", "EAGAIN", "EINTR"),
@@ -547,6 +552,7 @@ class Harness:
         nested=(),
         stamped=True,
         scheduler=False,
+        rule=False,
     ):
         self.rng = random.Random(seed) if seed is not None else None
         # UX-2213: bst under the patch - its rng, process, loop thread, a SIGSTOP's steps left, its end
@@ -581,6 +587,10 @@ class Harness:
         for element in nested:
             self.sandboxes[element].nested = True  # NSpid: host, its parent sandbox's, its own
         self.busy, self.total, self.cpu_script = 0, 0, []  # busy cores / capacity, one per tick
+        # UX-2140 (`rule`): the decisions and /proc reads beside the pool, PSI redrawn; off, a pinned walk's schedule
+        self.rule, self.psi_rng = rule, random.Random(f"psi-{seed}") if rule and seed is not None else None
+        self.last_pool, self.last_memory = None, -REVERSAL  # UX-2140: the last control row's pool; a memory event's row
+        self.control_rows = 0
         self.inner, self.next_inner = {}, 100000  # host pid -> the sandbox process it is
         self.timens = {}  # host pid -> its time namespace, when not the host's (UX-1534)
         self.boottime = 0  # the auditors' own boottime offset, seconds: /proc reads starts on their clock
@@ -633,6 +643,9 @@ class Harness:
         self._real_read_rows, self._real_fd_identity = _io._read_rows, _io._fd_identity
         for name, seam in {**seams, "open": self._open}.items():
             patch_actors(mp, name, seam)
+        if self.rule:
+            mp.setattr(_memory, "os", seams["os"])
+            mp.setattr(_memory, "open", self._open, raising=False)
         mp.setattr(_jsonl, "open", self._open, raising=False)
         mp.setattr(_ledger, "regular_file", self._open_regular, raising=False)  # UX-1555: the report's one open
         real_tail_read = _audit._HolderTail._read
@@ -1009,6 +1022,8 @@ class Harness:
                 self._unlanded(frame, row)
                 raise
             self.attempted.append(row)
+            if "action" in row:
+                self._control_check(row)
             if row.get("event") == "final":
                 self._judge_final(row, landed=not refused)  # a refused row's verdict was still computed: judged
             if refused:
@@ -1140,7 +1155,7 @@ class Harness:
         proc = _PROC_STAT.fullmatch(path)
         pid = int(proc[1]) if proc else None
         start = self.starts.get(pid, 0) + 100 * self.boottime  # field 22, on the reader's clock
-        tail = f"1 1 0 0 0 0 0 0 0 0 0 0 0 0 20 0 1 0 {start}"
+        tail = f"1 1 0 0 0 0 0 0 0 0 0 0 0 0 20 0 1 0 {start} 0 0"  # starttime, vsize, rss
         if pid in self._zombie_pids():
             return io.StringIO(f"{pid} (sh) Z {tail}")
         if pid in self._host_pids():
@@ -1167,6 +1182,12 @@ class Harness:
         return io.StringIO(head + ("NSpid:\t" + "\t".join(map(str, pids)) + "\n") * nspid)
 
     def _cpu(self):
+        if (
+            self.psi_rng is not None and self.psi_rng.random() < PSI_P
+        ):  # UX-2140: memory PSI at, under or over its bound
+            cpu, memory = self.psi_rng.choice((0.0, 24.0)), self.psi_rng.choice((0.0, 0.0, 10.0, 24.0))
+            for path, value in ((self.psi_cpu, cpu), (self.psi_memory, memory)):
+                pathlib.Path(path).write_text(f"some avg10={value:.2f} avg60=0.00 avg300=0.00 total=0\n")
         self.busy += int(100 * self.cpu_script.pop(0) if self.cpu_script else 130 * self.cpu_rng.random())
         self.total += 100
         return {"cpu_busy_jiffies": self.busy, "cpu_total_jiffies": self.total, "cores": self.ceiling}
@@ -1217,12 +1238,15 @@ class Harness:
     def _build(self, admission):
         tmp, elements = self.tmp, self.elements
         _path, self.vault, _ = _io.open_jobserver(self.ceiling, str(tmp))
-        psi = tmp / "psi"
-        psi.write_text("some avg10=0.00 avg60=0.00 avg300=0.00 total=0\n")
+        self.psi_cpu, self.psi_memory = str(tmp / "psi"), str(tmp / "psi-memory")
+        for psi in (self.psi_cpu, self.psi_memory):
+            pathlib.Path(psi).write_text("some avg10=0.00 avg60=0.00 avg300=0.00 total=0\n")
         self.ledger, self.decisions = str(tmp / "ledger.jsonl"), str(tmp / "decisions.jsonl")
         plan = {e: 10 * i for i, e in enumerate(elements)}
         self.proxies, self.adm, self.broker, self.admission = {}, {}, None, None
-        paths = {"cpu": str(psi), "memory": str(psi), "broker_owns_audit": not self.solo}
+        paths = {"cpu": self.psi_cpu, "memory": self.psi_memory, "broker_owns_audit": not self.solo}
+        if self.rule:  # UX-2140: own and target from the live decision rows, through memory.py's seams
+            paths["decisions"] = self.decisions
         self.controller = _controller.PoolController(self.vault, self.ceiling, self.ceiling, self.ledger, paths)
         if not self.solo:
             self.proxies = _io.create_jobserver_proxies(str(tmp / "px"), dict.fromkeys(self.proxied, "make"))
@@ -1474,6 +1498,23 @@ class Harness:
         for element, fd in self.adm.items():
             if self.count(fd) > self._readable(element):
                 raise Violation(f"{element}'s admission proxy holds a token no shim will read; last {self.trace[-12:]}")
+
+    def _control_check(self, row):
+        """UX-2140, per control row: the pool moved at most one; a CPU withdraw had own > target or own unknown;
+        outside_load had own <= target; an own_demand add had own < target and no memory event within the window."""
+        own, target, cause, action = row.get("own"), row.get("target"), row.get("cause"), row.get("action")
+        memory_over = (row.get("psi_mem10") or 0) > self.controller.memory_psi_bound
+        if self.last_pool is not None and abs(row["pool"] - self.last_pool) > 1:
+            self.violations.append(f"the pool moved {self.last_pool} -> {row['pool']} in one control row")
+        if cause in ("cpu_psi", "busy_over") and own is not None and own <= target:
+            self.violations.append(f"a {cause} {action} at own {own} <= target {target}")
+        if cause == "outside_load" and (own is None or own > target):
+            self.violations.append(f"outside_load held at own {own}, target {target}")
+        if cause == "own_demand" and (own is None or own >= target or self.control_rows - self.last_memory <= REVERSAL):
+            self.violations.append(f"own_demand added at own {own}, target {target}, {self.control_rows} rows")
+        if memory_over or (action == "withdraw" and cause in _controller.MEMORY_CAUSES):
+            self.last_memory = self.control_rows
+        self.last_pool, self.control_rows = row["pool"], self.control_rows + 1
 
     def _judge_books(self):
         """After stop: the last worker in the order wrote its final row or its stop's error row - the verdict, or the
@@ -1782,7 +1823,7 @@ class Harness:
             row = {"element": box.element, "pid": box.inv, "t": self.clock}
             self._append(self.requests, row, self._torn(torn), box)
 
-    def admit(self, key, via="proxy", max_jobs=4, torn=None):
+    def admit(self, key, via="proxy", max_jobs=None, torn=None):
         """Its admission token from its own proxy or the vault - or, `via=None`, a sandbox with no admission pool."""
         box = self.sandboxes[key]
         if via is not None:
@@ -1791,6 +1832,7 @@ class Harness:
             box.token = 1
         box.state = "running"
         if self.broker is not None:
+            max_jobs = max_jobs or (self.ceiling if self.rule else 4)  # UX-2140: one joined sandbox fills the target
             row = {"element": box.element, "decision": "jobserver", "max_jobs": max_jobs, "pid": box.shim}
             row["nonce"], row["start"] = box.nonce, self.starts[box.shim]  # the shim's own, read at its write
             self._append(self.decisions, row, self._torn(torn), box)
@@ -2560,9 +2602,9 @@ def _summary_open(holds, ids):
     return named
 
 
-def walk(tmp_path, monkeypatch, seed, steps=300, scheduler=False):
+def walk(tmp_path, monkeypatch, seed, steps=300, scheduler=False, rule=False):
     """One seed: `steps` seeded steps, the build's end, stop under faults, close; checked throughout. UX-2213:
-    `scheduler`, bst patched beside them - solo, as `--bst-patch` refuses `--plan` and admission."""
+    `scheduler`, bst patched beside them - solo, as `--bst-patch` refuses `--plan` and admission. UX-2140: `rule`."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     harness = Harness(
         tmp_path,
@@ -2574,6 +2616,7 @@ def walk(tmp_path, monkeypatch, seed, steps=300, scheduler=False):
         twins=("a.bst", "b.bst"),
         nested=("c.bst", "h.bst"),
         stamped=seed % 2 == 0,  # UX-1534: odd seeds' clients write no start time, as a helper with no /proc
+        rule=rule,
     )
     report_at = harness.rng.randrange(steps) if harness.rng.random() < REPORT_P else None
     try:

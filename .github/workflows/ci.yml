@@ -2224,6 +2224,14 @@ jobs:
           fi
           pgrep -fa 'buildbox|keeper.py' || true
 
+      - name: The scenario lab on one small topology (UX-2286)
+        # Real bst and the staged toolchain: C1-C6 per N and arm, refusals and unattributed records as one notice.
+        # A checker failure reds the step; a refused run is named, never a pass. No wall time is read.
+        if: ${{ !cancelled() }}
+        run: >-
+          tools/ci_lab_cgroup.sh python3 -m tools.vcpu.smoke
+          --source examples/05-cmake-cpp-toolchain/files/toolchain --work "${{ runner.temp }}/lab-smoke"
+
       - name: Build + capture 15-wide-chain (UX-1132)
         # A chain of wide elements: each link must build wider than one job.
         run: |

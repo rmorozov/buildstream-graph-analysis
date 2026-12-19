@@ -1555,6 +1555,8 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 233 | breaker | opus-5-5 | fix pass on 35cbdfd93 | 43k | 22 | 3.1 m | $0.62 | 0 new; UX-2392 filed | a scratch path typo landed probes in the worktree root |
 | 233 | closer | haiku-5-5 | round 233 close | 71k | 34 | 4.9 m | $0.04 | UX-2392 filed, round document, ledger rows | no costs in the brief; left two guards red |
 | 233 | session | opus-5-5 | lane S: UX-2063, UX-2290..UX-2296 closed; UX-2390..UX-2392 filed | 793k | 167 | 252.6 m | $15.38 | round 233 closed | two compactions; the stdio walk costs 150 s a run |
+| 233 | breaker | opus-5-5 | fix pass on 42e4e77e2 (Codex fix) | 72k | 24 | 5.7 m | $1.05 | 1 new High; fix reverted, UX-2393 | _sync_cell sorts vault bytes; makes only behind the fixture |
+| 233 | breaker | opus-5-5 | fix pass on 8aacb6d8e (Codex fix 2) | 78k | 17 | 17.6 m | $0.95 | 2 new High; reverted, UX-1905 to the architect | the wrapped top resets the jobserver, so guards never reach the seam |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1567,7 +1569,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand five hundred and thirty-three rows already say: a researcher that reads a document
+What the one thousand five hundred and thirty-five rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

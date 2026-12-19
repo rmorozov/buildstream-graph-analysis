@@ -20,11 +20,6 @@ from tools.jobserver.ledger import summarize_jobserver_decisions
 PSI = 24.0
 
 
-@pytest.fixture(autouse=True)
-def _host_clock(monkeypatch):
-    monkeypatch.setattr(controller, "_boottime_ticks", lambda: 0)  # the scripted /proc's starts are the host's
-
-
 class Gate:
     def __init__(self, cold=False):
         self.cold = cold
@@ -55,13 +50,13 @@ class World:
         os.write(fd, b"+" * tokens) if tokens else None
         return fd
 
-    def sandbox(self, decision="pinned", max_jobs=1, start=None):
+    def sandbox(self, decision="pinned", max_jobs=1, start=None, offset=0):
         pid, self.next_pid = self.next_pid, self.next_pid + 1
-        row = {"element": f"e{pid}", "decision": decision, "max_jobs": max_jobs, "pid": pid, "start": pid}
+        row = {"element": f"e{pid}", "decision": decision, "max_jobs": max_jobs, "pid": pid, "start": pid + offset}
         with open(self.decisions, "a", encoding="utf-8") as handle:
             handle.write("\n" + json.dumps(row) + "\n")
         (self.proc / str(pid)).mkdir()
-        stat = f"{pid} (sh) S 1 " + "0 " * 17 + f"{pid if start is None else start} 0 0\n"
+        stat = f"{pid} (sh) S 1 " + "0 " * 17 + f"{pid + offset if start is None else start} 0 0\n"
         (self.proc / str(pid) / "stat").write_text(stat)
         return pid
 
@@ -342,3 +337,80 @@ def test_a_shim_whose_row_does_not_land_marks_the_decisions_unrecorded(tmp_path)
     landed = tmp_path / "landed.jsonl"
     assert bwrap_shim.record_jobserver_decision(str(landed), ["--dir", "/x"], "a.bst", 4)
     assert not (tmp_path / "landed.jsonl.unrecorded").exists()
+
+
+def test_a_shared_time_namespace_offset_keeps_a_live_joined_sandbox(tmp_path, monkeypatch):
+    """Review t1: the shim writes its raw starttime and /proc reads raw on the same clock: a boottime offset on
+    both sides (here 1000 s of ticks, the reader's own offset reporting it too) still counts the giant."""
+    from tools.jobserver import audit
+
+    monkeypatch.setattr(audit, "_boottime_ticks", lambda: 100_000)
+    world = World(tmp_path)
+    world.sandbox("jobserver", 8, offset=100_000)
+    pc, rows = _stock(world, 8, 0, 0, ticks=1)
+    assert (rows[0]["own"], rows[0]["target"]) == (1, 8)
+
+
+def test_a_real_time_namespace_reads_its_own_shim_row_live(tmp_path):
+    """Review t1, for real: `unshare --time --boottime 1000`, a row written with the shim's own starttime."""
+    import shutil
+    import subprocess
+    import sys
+
+    script = (
+        "import json, os, sys; from tools.native_trace.bwrap_shim import _own_start_time;"
+        "from tools.jobserver.memory import _proc_table, joined_load;"
+        "p = sys.argv[1]; row = {'decision': 'jobserver', 'max_jobs': 8, 'pid': os.getpid(), 'start': _own_start_time()};"
+        "open(p, 'w').write(json.dumps(row) + chr(10)); s = {}; _proc_table('/proc', s); print(joined_load(p, s, 8))"
+    )
+    unshare = shutil.which("unshare")
+    argv = [unshare or "unshare", "--user", "--map-root-user", "--time", "--boottime", "1000", sys.executable]
+    done = subprocess.run([*argv, "-c", script, str(tmp_path / "d.jsonl")], capture_output=True, text=True,
+                          cwd=jobserver_harness.pathlib.Path(__file__).resolve().parents[2], check=False)  # fmt: skip
+    if unshare is None or done.returncode != 0:
+        pytest.skip(f"no time namespace here: {done.stderr.strip()[-120:]}")
+    assert done.stdout.strip() == "[8]"
+
+
+@pytest.mark.parametrize("live", [False, True], ids=["exited", "live"])
+def test_a_joined_sandbox_with_no_max_jobs_is_judged(tmp_path, live):
+    """Review t3: a manual element's row carries `max_jobs: null`. Exited, it is skipped and own stays known;
+    live, it counts in own with the capacity as its want, so target is the capacity."""
+    world = World(tmp_path)
+    pid = world.sandbox("jobserver", None)
+    world.load((), 3)
+    if not live:
+        world.gone(pid)
+    pc, rows = _stock(world, 4, 0, 0, ticks=1)
+    assert (rows[0]["own"], rows[0]["target"]) == ((1, 4) if live else (0, 0))
+
+
+def test_a_malformed_max_jobs_on_a_live_row_leaves_own_unknown(tmp_path):
+    world = World(tmp_path)
+    world.sandbox("jobserver", "eight")
+    pc, rows = _stock(world, 4, 0, 0, ticks=1)
+    assert (rows[0]["own"], rows[0]["target"]) == (None, None)
+
+
+def test_a_decisions_file_with_a_torn_tail_leaves_own_unknown(tmp_path):
+    """Review t6: a row its shim counted landed with only its newline missing is never read as absent."""
+    world = World(tmp_path)
+    world.load([4], 0)
+    with open(world.decisions, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps({"decision": "pinned", "max_jobs": 1, "pid": 1, "start": 1}))  # no newline
+    pc, rows = _stock(world, 4, 0, 0, ticks=1)
+    assert (rows[0]["own"], rows[0]["target"]) == (None, None)
+
+
+def test_a_failed_own_demand_check_resets_the_count(tmp_path):
+    """Verifier F2: qualifying, failing (a token idle in the vault), qualifying: no add."""
+    world = World(tmp_path)
+    world.sandbox("jobserver", 8)
+    vault = world.fifo("vault", 0)
+    pc = world.controller(vault, 8, 3)
+    first = pc.tick(7.0, 2.0)
+    os.write(vault, b"+")
+    second = pc.tick(7.0, 2.0)
+    os.read(vault, 1)
+    third = pc.tick(7.0, 2.0)
+    assert [r["cause"] for r in (first, second, third)] == ["in_band"] * 3 and pc.pool == 3

@@ -350,11 +350,11 @@ def follow_sandbox_roots(
     return roots, offset + len(complete)
 
 
-def joined_load(decisions: str, starts: dict, boottime: Optional[int]) -> Optional[list[int]]:
-    """UX-2140: each live unpinned sandbox's `max_jobs`; None (own unknown) on a row it cannot judge.
-
-    Live: the row's root pid has `start` in `starts` (one `_proc_table` scan) on the host's boottime clock."""
-    if boottime is None or os.path.exists(decisions + UNRECORDED):
+def joined_load(decisions: str, starts: dict, capacity: int) -> Optional[list[int]]:
+    """UX-2140: each live unpinned sandbox's `max_jobs` (`capacity` for none); None (own unknown) on a row it cannot
+    judge or a torn tail. Live: the row's root pid has its `start` in `starts` (one `_proc_table` scan), both raw
+    starttimes on one time namespace's clock - the shim runs in bst's, a descendant of this process (as the broker)."""
+    if os.path.exists(decisions + UNRECORDED):
         return None
     try:
         with open(decisions, "rb", opener=regular_file) as handle:
@@ -363,16 +363,18 @@ def joined_load(decisions: str, starts: dict, boottime: Optional[int]) -> Option
         return []
     except OSError:
         return None
+    if data and not data.endswith(b"\n"):  # a row its writer counted landed may lack only its newline
+        return None
     load = []
-    for line in data[: data.rfind(b"\n") + 1].split(b"\n"):
-        judged = _judged(line, starts, boottime) if line.strip() else 0
+    for line in data.split(b"\n"):
+        judged = _judged(line, starts, capacity) if line.strip() else 0
         if judged is None:
             return None
         load += [judged] if judged else []
     return load
 
 
-def _judged(line: bytes, starts: dict, boottime: int) -> Optional[int]:
+def _judged(line: bytes, starts: dict, capacity: int) -> Optional[int]:
     """One decision row: its `max_jobs` if live and unpinned, 0 if not counted, None if it cannot be judged."""
     try:
         row = json.loads(line.decode("utf-8", "surrogateescape"))
@@ -383,6 +385,10 @@ def _judged(line: bytes, starts: dict, boottime: int) -> Optional[int]:
     if row["decision"] == JOBSERVER_PINNED:
         return 0
     pid, start, max_jobs = row.get("pid"), row.get("start"), row.get("max_jobs")
-    if not (isinstance(pid, int) and isinstance(start, int) and isinstance(max_jobs, int) and max_jobs >= 1):
+    if not (isinstance(pid, int) and isinstance(start, int)):
         return None
-    return max_jobs if pid in starts and starts[pid] - boottime == start else 0
+    if starts.get(pid) != start:
+        return 0  # exited, or its pid reused: not counted, whatever else it says
+    if max_jobs is None:  # no -j: nothing bounds its want, so it never puts own past target
+        return capacity
+    return max_jobs if isinstance(max_jobs, int) and max_jobs >= 1 else None

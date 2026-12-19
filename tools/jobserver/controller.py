@@ -37,7 +37,6 @@ from ._io import (
 from ._jsonl import regular_file
 from .audit import (
     _UNVOUCHED,
-    _boottime_ticks,
     _closed_empty,
     _erased,
     _forgotten_fields,
@@ -418,7 +417,7 @@ class PoolController:
         for gate in (self.memory_gate, self.gate_memory):
             if gate is not None:
                 gate.tick_table = table
-        load = joined_load(self._decisions, starts, _boottime_ticks())
+        load = joined_load(self._decisions, starts, self.capacity)
         return (None, None) if load is None else (self.pool + len(load), min(self.capacity, sum(load)))
 
     def _age_quiet(self, memory_over: bool) -> None:

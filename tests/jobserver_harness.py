@@ -1258,7 +1258,7 @@ class Harness:
             paths |= {"patched": True, "tickets": self.tickets_fd}
             capacity -= 2 * (self.psi_rng.random() < 0.5)
         self.controller = _controller.PoolController(self.vault, self.ceiling, capacity, self.ledger, paths)
-        if self.tickets_fd is not None:  # own_demand's gate, passing
+        if self.tickets_fd is not None or (self.rule and self.solo):  # own_demand's gate, passing; no Broker
             self.controller.memory_gate = types.SimpleNamespace(withhold=lambda pool: None, over=lambda pool: False)
         if not self.solo:
             self.proxies = _io.create_jobserver_proxies(str(tmp / "px"), dict.fromkeys(self.proxied, "make"))
@@ -1857,7 +1857,7 @@ class Harness:
                 return False
             box.token = 1
         box.state = "running"
-        if self.broker is not None:
+        if self.broker is not None or self.rule:  # UX-2140: the rule reads the rows with no Broker too
             max_jobs = max_jobs or (self.ceiling if self.rule else 4)  # UX-2140: one joined sandbox fills the target
             row = {"element": box.element, "decision": "jobserver", "max_jobs": max_jobs, "pid": box.shim}
             row["nonce"], row["start"] = box.nonce, self.starts[box.shim]  # the shim's own, read at its write
@@ -2644,7 +2644,7 @@ def walk(tmp_path, monkeypatch, seed, steps=300, scheduler=False, rule=False):
         tmp_path,
         monkeypatch,
         seed=seed,
-        solo=scheduler or seed % 5 == 4,
+        solo=scheduler or seed % 5 == 4 or (rule and seed % 2 == 1),  # UX-2140: half the rule walks own_demand
         scheduler=scheduler,
         unproxied=("h.bst", "p.bst"),
         twins=("a.bst", "b.bst"),

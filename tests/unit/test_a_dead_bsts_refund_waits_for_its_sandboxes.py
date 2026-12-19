@@ -675,6 +675,22 @@ def test_the_kill_steps_check_reads_the_defect(tmp_path, case, spans, refund, ok
     assert got is ok, line
 
 
+def test_one_pid_in_two_sandboxes_is_two_cc1s(tmp_path):
+    """`killed-bst`: two invocations' cc1 both pid 17 overlap; at ceiling 1 that is red, not one cc1."""
+    cmd = "cmd=/usr/libexec/gcc/x86_64-linux-gnu/12/cc1 -quiet a.c"
+    lines = [
+        f"START pid=17 ppid=1 ts=0 element=e.bst inv=a argv=whole {cmd}",
+        f"START pid=17 ppid=1 ts=1 element=e.bst inv=b argv=whole {cmd}",
+        f"END pid=17 ppid=1 ts=4 element=e.bst inv=a {cmd}",
+        f"END pid=17 ppid=1 ts=5 element=e.bst inv=b {cmd}",
+    ]
+    (tmp_path / "trace.log").write_text("\n".join(lines) + "\n")
+    rows = [{"event": "leaked", "tool": bst_scheduler.TOOL, "tokens": 1, "t": 110}, {"event": "final", "ceiling": 1}]
+    (tmp_path / "ledger.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+    got, line = shape_property.killed_bst(str(tmp_path / "trace.log"), str(tmp_path / "ledger.jsonl"), wall=100)
+    assert not got and "cc1s 2 " in line, line
+
+
 def test_the_bst_examples_kill_step_runs_that_check_on_its_raw_log():
     import yaml
 

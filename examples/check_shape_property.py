@@ -102,7 +102,7 @@ def late_peak(trace_log, element, k):
 
 
 def _cc1_spans(trace_log, wall):
-    """`(start, end)` on the wall clock per cc1 with both lines, and `{pid: start}` of those with no END (a TERM)."""
+    """`(start, end)` on the wall clock per cc1 with both lines, and `{(inv, pid): start}` of those with no END (a TERM)."""
     spans, started = [], {}
     with open(trace_log, encoding="utf-8", errors="replace") as handle:
         for line in handle:
@@ -111,10 +111,11 @@ def _cc1_spans(trace_log, wall):
             if word not in ("START", "END") or os.path.basename(cmd.split(" ", 1)[0]) not in ("cc1", "cc1plus"):
                 continue
             fields = dict(token.split("=", 1) for token in head.split(" ") if "=" in token)
+            key = (fields.get("inv"), fields["pid"])  # a pid is per sandbox namespace; the invocation tells them apart
             if word == "START":
-                started[fields["pid"]] = float(fields["ts"]) + wall
-            elif fields["pid"] in started:
-                spans.append((started.pop(fields["pid"]), float(fields["ts"]) + wall))
+                started[key] = float(fields["ts"]) + wall
+            elif key in started:
+                spans.append((started.pop(key), float(fields["ts"]) + wall))
     return spans, started
 
 

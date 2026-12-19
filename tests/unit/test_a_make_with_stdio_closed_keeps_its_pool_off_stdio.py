@@ -216,7 +216,8 @@ def test_an_auth_naming_fd_2_keeps_a_closed_fd_2_closed(tmp_path, makes, helper,
 
 #: A stand-in GNU make by jsgate's image test: each fd its pipe, pipe2, dup, FIFO open, openat and a regular file's
 #: open return, then F_GETFD of the pipe's and pipe2's read ends.
-STANDIN = r"""#include <fcntl.h>
+STANDIN = r"""#define _GNU_SOURCE
+#include <fcntl.h>
 #include <stdio.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -240,7 +241,11 @@ def standin(tmp_path_factory):
     assert cc, reason
     out = tmp_path_factory.mktemp("standin")
     (out / "make.c").write_text(STANDIN)
-    built = subprocess.run([*cc, "-O0", "-o", str(out / "make"), str(out / "make.c")], capture_output=True, text=True)
+    built = subprocess.run(
+        [*cc, "-O0", "-Werror=implicit-function-declaration", "-o", str(out / "make"), str(out / "make.c")],
+        capture_output=True,
+        text=True,
+    )
     assert built.returncode == 0, built.stderr
     return str(out / "make")
 

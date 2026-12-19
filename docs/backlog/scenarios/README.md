@@ -233,7 +233,6 @@ task file, which is the only place it ever lived twice.
 | UX-2287 | [a raise at the restore loop's back-edge escapes signals held](UX-2287-a-raise-at-the-restore-loops-back-edge-escapes-signals-held.md) | guards | Medium | R4 | 🔴 Not Started |
 | UX-2288 | [the architecture document names none of the patched pool, the keeper or the scenario lab](UX-2288-the-architecture-document-names-none-of-the-patched-pool-the-keeper-or-the-scenario-lab.md) | docs | Low | — | 🔴 Not Started |
 | UX-2289 | [the lab's real-run cells are refused under a loaded four-core host](UX-2289-the-labs-real-run-cells-are-refused-under-a-loaded-four-core-host.md) | guards | Medium | — | 🔴 Not Started |
-| UX-2296 | [a live relative auth word that names a stdio after make's chdir is filled into](UX-2296-a-live-relative-auth-word-that-names-a-stdio-after-make-s-chdir-is-filled-into.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2390 | [a relayed make 4.4 with stdout and stderr closed, under output sync, lets a recipe write stderr](UX-2390-a-relayed-make-4-4-with-stdout-and-stderr-closed-under-output-sync-lets-a-recipe-write-stderr.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2391 | [a dead pair as the last auth word lets a gated make run past its pool](UX-2391-a-dead-pair-as-the-last-auth-word-lets-a-gated-make-run-past-its-pool.md) | capture | Medium | R4 | 🔴 Not Started |
 

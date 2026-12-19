@@ -1,4 +1,4 @@
-"""UX-2063, UX-2290..2295: a make with stdio closed keeps its pool's width, and a recipe still fails.
+"""UX-2063, UX-2290..2296: a make with stdio closed keeps its pool's width, and a recipe still fails.
 
 Real make behind the wrappers under a FIFO pool of 4 (three bytes): a top `-j8` runs two sub-makes `-j8` of six 0.4 s
 jobs each, on `+` lines (4.2.1, 4.3) and on `+` and plain lines (4.4.1), under -O none, target and recurse, with fds 0,
@@ -13,7 +13,8 @@ kept. A gated make with fds 1+2 closed holds neither but fd 2 read-only (4.2.1, 
 pipe, pipe2, dup, open and openat land above 2, a regular file low. Every cell runs under RLIMIT_AS 2 GiB: a 4.2.1
 recursing under -O grows until it is killed. Every width cell that runs jobs peaks above 1: a relay that never answers
 is not one. A gated 4.4.1 joining the pool past a dead `/dev/stderr` word (fds 0+1 closed) or nine dead words (fds 0+2)
-keeps it off stdio; one whose backslashed auth word names /dev/stdout, fd 1 closed, runs as plain, no spin.
+keeps it off stdio; one whose backslashed auth word, or relative word after -C, names /dev/stdout, fd 1 closed, runs as
+plain, no spin.
 """
 
 import os
@@ -341,4 +342,12 @@ BACKSLASHED = " --jobserver-auth=fifo:{vault} --jobserver\\-auth=fifo:/dev/stdou
 def test_a_backslashed_auth_word_naming_a_closed_stdout_runs_as_plain(tmp_path, makes, helper, gate):  # noqa: F811
     """UX-2295: make drops the backslash, its auth is /dev/stdout on a closed fd 1: it cannot open it, as plain, no spin."""
     rc, peak, ran, back, cpu, err = _word_cell(tmp_path, makes("4.4.1"), helper, gate, BACKSLASHED, (1,))
+    assert (rc, ran, cpu < 0.5) == (0, 8, True) and "cannot open jobserver" in err, (rc, ran, f"{cpu:.2f} s", err)
+
+
+def test_a_relative_auth_word_naming_stdout_after_make_s_chdir_runs_as_plain(tmp_path, makes, helper, gate):  # noqa: F811
+    """UX-2296: `fifo:js` live at the top, sub/js -> /dev/stdout under -C sub, fd 1 closed: as plain, no spin."""
+    rc, peak, ran, back, cpu, err = _word_cell(
+        tmp_path, makes("4.4.1"), helper, gate, " --jobserver-auth=fifo:js", (1,), True
+    )
     assert (rc, ran, cpu < 0.5) == (0, 8, True) and "cannot open jobserver" in err, (rc, ran, f"{cpu:.2f} s", err)

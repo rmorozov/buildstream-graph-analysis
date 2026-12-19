@@ -89,8 +89,21 @@ No guard of this item's own was found not to discriminate: every mutation above 
 
 ### Deviation from the Required Fix
 
-Acceptance says "(container)". The guard runs the real `bst_scheduler.TokenResources` in a MiniBst over real FIFOs,
-not a container: no container run was made in this round, so the container reading is still owed. Otherwise none.
+Acceptance says "(container)". The guard runs the real `bst_scheduler.TokenResources` in a MiniBst over real FIFOs;
+the container reading was made after the PR's first Codex pass (P1: the reading was owed), on head 8880ab7ba, BuildStream
+2.8.2 + bwrap, 4 CPUs, examples/13-mixed-graph (25 elements ready at once), `--builders 32`:
+
+```text
+bga capture run --jobserver auto --jobserver-capacity 1 --bst-patch jobserver . cap1.json -- bst --builders 32 build all.bst
+pool_series  2 -> 1 -> 0 at +0.25 s, +0.50 s; 0 to the end   withdraw busy_over 2, withdraw_held 0
+builds 27, at most 1 at once (bst's own START/SUCCESS spans)  wall 449.6 s   conservation balanced
+--jobserver-capacity 2 --jobserver-seed 3:  pool 3 -> 2 -> 1, builds 27, at most 2 at once, wall 218.1 s, balanced
+```
+
+The held count follows the pool: past bst's floating slot the scheduler holds exactly the pool. On a real bst the
+withdraw landed before bst's first harvest, so no ticket was spent (0 `from: ticket` rows in capacity 2's raw ledger,
+read before teardown); the ticket path itself stays the guard's. The arms' own `tickets` count reads a key the report
+dropped (`UX-2356`). The filing's 40 `withdraw_held` ticks read 0 here.
 
 ```text
 make push-check: not run by the closer; the push gate is the session's step 7 (fixing guide 7a)

@@ -9,7 +9,8 @@ closed        UX-2221 (a pending withdraw takes the patched scheduler's next rel
               UX-2141 (grant-order reading: auto costs the giant width 7.2 -> 5.8, wall unmoved; patched none; no guard)
 open          UX-2140 (Acceptance's noharm leg not run; card to Ruslan), UX-2009 (Depends on UX-2354; the head is the remaining gap)
 filed         UX-2350, UX-2351 (design-pass Lows, pre-existing), UX-2352, UX-2353 (merged-head Lows),
-              UX-2354 (head cost on auto, the remaining gap of UX-2009), UX-2355 (auto-adm repeat 3 hung)
+              UX-2354 (head cost on auto, the remaining gap of UX-2009), UX-2355 (auto-adm repeat 3 hung),
+              UX-2356 (the arms' ticket count reads a key plane2/v4 dropped; Codex pass 1's container reading)
 index         derived: `dev_close_task.py --counts` (printed, not committed)
 ```
 

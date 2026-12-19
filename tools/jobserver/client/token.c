@@ -903,14 +903,60 @@ static int relay_handoff(struct relay *r, int life, const sigset_t *catch)
 /* An ungated make opens a `fifo:` auth read end first onto its lowest free fds: with two or more of 0-2 closed, all
  * but one get an inherited /dev/null the wrong way round (0 write-only, 1-2 read-only), so the write end lands above
  * 2, reads and writes still fail EBADF, and 4.2-4.3's -O never sees both streams gone. Left closed: 1, else 2. */
-static void stdio_hold(void)
+/* The stdio fds an auth word may name: a pair's fds in 0-2, an unreadable word all three, a `fifo:` word none. */
+static int word_names(const char *word, size_t len)
+{
+    char buf[64];
+    int r, w;
+    if (len >= 5 && !strncmp(word, "fifo:", 5))
+        return 0;
+    if (len >= sizeof buf)
+        return 7;
+    memcpy(buf, word, len);
+    buf[len] = 0;
+    if (parse_pair(buf, &r, &w))
+        return 7;
+    return (r >= 0 && r < 3 ? 1 << r : 0) | (w >= 0 && w < 3 ? 1 << w : 0);
+}
+
+static int flags_name(const char *flags)
+{
+    int named = 0;
+    while (flags && *flags) {
+        while (*flags == ' ' || *flags == '\t' || *flags == '\n')
+            flags++;
+        const char *word = flags;
+        while (*flags && *flags != ' ' && *flags != '\t' && *flags != '\n')
+            flags++;
+        size_t n = (size_t)(flags - word);
+        if (n == 2 && word[0] == '-' && word[1] == '-')
+            break;
+        size_t skip = n > 17 && !strncmp(word, "--jobserver-auth=", 17) ? 17
+                      : n > 16 && !strncmp(word, "--jobserver-fds=", 16) ? 16 : 0;
+        if (skip)
+            named |= word_names(word + skip, n - skip);
+    }
+    return named;
+}
+
+/* A closed fd any pair word names stays closed: filled, make would take tokens it cannot give back (Codex, #436). */
+static int stdio_named(char *const *argv)
+{
+    int named = flags_name(getenv("MAKEFLAGS")) | flags_name(getenv("GNUMAKEFLAGS"));
+    for (; argv && *argv; argv++)
+        named |= flags_name(*argv);
+    return named;
+}
+
+static void stdio_hold(char *const *argv)
 {
     int closed = 0;
     for (int k = 0; k < 3; k++)
         closed |= fcntl(k, F_GETFD) < 0 ? 1 << k : 0;
+    int named = stdio_named(argv);
     int keep = closed & 2 ? 2 : closed & 4 ? 4 : 1;
     for (int k = 0; k < 3 && (closed & (closed - 1)); k++)
-        if ((closed & ~keep) >> k & 1) {
+        if ((closed & ~keep & ~named) >> k & 1) {
             int null = open("/dev/null", k ? O_RDONLY : O_WRONLY);
             if (null >= 0 && null != k)
                 dup2(null, k), close(null);
@@ -1107,7 +1153,7 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
         setenv("BGA_TOKEN_RELAY", relay, 1); /* `N@dev:ino`: the doctor names the relay its pipe belongs to */
         unsetenv("BST_TRACE_JOBSERVER_LEDGER"); /* the subtree's tokens are the relay's: its rows alone count them */
         unsetenv("BST_TRACE_JOBSERVER_AUDITED");
-        stdio_hold();
+        stdio_hold(cmd);
         if (sub >= 0)
             fcntl(sub, F_SETFD, 0); /* the child alone: make never learns fd N, so every descendant keeps it */
         if (life[1] >= 0)
@@ -1321,7 +1367,7 @@ static int as_main(int argc, char **argv, const sigset_t *old, const struct siga
     argv[4] = argv[2];
     unsetenv("BGA_JSGATE_PROBE"); /* UX-1859: the prober's alone; a caller's never reaches make */
     if (hold)
-        stdio_hold();
+        stdio_hold(argv + 4);
     restore(old, chld);
     execvp(path, argv + 4);
     fprintf(stderr, "bga: cannot run %s: %s\n", path, strerror(errno));

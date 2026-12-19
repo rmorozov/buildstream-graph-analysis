@@ -356,3 +356,31 @@ def test_a_relative_auth_word_naming_stdout_after_make_s_chdir_runs_as_plain(tmp
         tmp_path, makes("4.4.1"), helper, gate, " --jobserver-auth=fifo:js", (1,), True
     )
     assert (rc, ran, cpu < 0.5) == (0, 8, True) and "cannot open jobserver" in err, (rc, ran, f"{cpu:.2f} s", err)
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_a_held_make_leaves_a_closed_fd_its_pair_names_closed(tmp_path, makes, helper, version):  # noqa: F811
+    """Codex on #436: `as --hold` under ` -j --jobserver-auth=3,2` with fds 1+2 closed must not fill fd 2, or make
+    takes the pipe's tokens and cannot give them back."""
+    (tmp_path / "M").write_text("all: a b c d\na b c d: ; @sleep 0.1\n")
+    rd, wr = os.pipe()
+    os.write(wr, b"+++")
+
+    def pre():
+        os.dup2(rd, 3)
+        _closing((1, 2))()
+
+    env = dict(jobserver_peak.clean_env([]), MAKEFLAGS=" -j --jobserver-auth=3,2")
+    try:
+        proc = subprocess.run(
+            [helper, "as", "make", "--hold", "--", str(makes(version) / "make"), "-f", "M"], cwd=tmp_path, env=env,
+            capture_output=True, text=True, timeout=60, preexec_fn=pre, close_fds=False,
+        )  # fmt: skip
+        os.set_blocking(rd, False)
+        try:
+            back = os.read(rd, 16)
+        except BlockingIOError:
+            back = b""
+    finally:
+        os.close(rd), os.close(wr)
+    assert (proc.returncode, back) == (0, b"+++"), (version, proc.returncode, back, proc.stderr)

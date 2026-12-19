@@ -228,7 +228,6 @@ task file, which is the only place it ever lived twice.
 | UX-2222 | [the ledger never joins a bst-scheduler row to an element by pid](UX-2222-the-ledger-never-joins-a-scheduler-row-to-an-element.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-2223 | [a patched capture says so in its run context](UX-2223-a-patched-capture-says-so-in-its-run-context.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-2226 | [a retried failed build loads a stale hook from its cached buildtree](UX-2226-a-retried-failed-build-loads-a-stale-hook-from-its-cached-buildtree.md) | capture | High | R4 | 🔴 Not Started |
-| UX-2270 | [the jobserver arms are modelled at N virtual cores with real tools and fake work](UX-2270-the-jobserver-arms-are-modelled-at-n-virtual-cores-with-real-tools-and-fake-work.md) | capture | High | R4, R5 | 🟡 In Progress |
 | UX-2278 | [recc remote execution runs on a second virtual pool the jobserver does not govern](UX-2278-recc-remote-execution-runs-on-a-second-virtual-pool-the-jobserver-does-not-govern.md) | capture | Low | R4, R5 | 🔴 Not Started |
 | UX-2279 | [a modelled step declares its peak rss so memory-bound topologies reach the MemoryGate](UX-2279-a-modelled-step-declares-its-peak-rss-so-memory-bound-topologies-reach-the-memorygate.md) | capture | Low | R4, R5 | 🔴 Not Started |
 | UX-2280 | [the graph-only replay is checked against a lab run of the same graph and durations](UX-2280-the-graph-only-replay-is-checked-against-a-lab-run-of-the-same-graph-and-durations.md) | capture | Medium | R4, R5 | 🔴 Not Started |

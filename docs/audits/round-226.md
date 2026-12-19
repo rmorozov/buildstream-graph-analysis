@@ -1,13 +1,14 @@
-# Round 226 - the scenario lab: UX-2271..UX-2277 closed, UX-2270 left open
+# Round 226 - the scenario lab: UX-2270..UX-2277 closed
 
-Run on 2026-12-19 on `close/226`, base `258e01210`. Seven build rows closed by the closer's recipe (guide §7a);
-the design row stays open.
+Run on 2026-12-19 on `close/226`, base `493a9ad54`. Seven build rows closed by the closer's recipe (guide §7a);
+the design row closed after it, carrying v4.4-v4.7 and passes 7-9.
 
 ```text
 closed        UX-2271 meter, UX-2272 payload, UX-2273 sensors and manifest, UX-2274 topology generator,
-              UX-2275 lab driver with a cgroup per run, UX-2276 checkers, UX-2277 cost table (opt-in --acct)
+              UX-2275 lab driver with a cgroup per run, UX-2276 checkers, UX-2277 cost table (opt-in --acct),
+              UX-2270 the design row
 filed         UX-2280..UX-2287 (UX-2278 and UX-2279 were filed with the route rows, 77d8d380e)
-open          UX-2270 (design, see below), UX-2278, UX-2279 (deferred), UX-2280..UX-2282, UX-2283 (designed,
+open          UX-2278, UX-2279 (deferred), UX-2280..UX-2282, UX-2283 (designed,
               not built), UX-2284..UX-2287
 index         derived: `dev_close_task.py --counts` (printed, not committed)
 ```
@@ -42,10 +43,8 @@ The per-pass High counts for code passes 1-7 are not written here until they are
 
 ## What stays open
 
-- **UX-2270** stays open. Its Acceptance Test's literal conditions hold on the row's text: the Decision names
-  Files, Guard, Mutation and Proof per route row, and `dev_breaker_due.py --design` reads it as `designed`
-  (exit 0). But the row's Decision stops at v4.3 and its `## Attacks` at pass 6. The route the lab was built on
-  (v4.5-v4.7) is not in the row, and v4.7 has no breaker pass.
+- **UX-2270** closed once its row carried the lab Decisions v4.4-v4.7 and design passes 7-9. v4.7 had
+  no design pass of its own; code breaker passes 5-7 attacked it as built, the last with 0 High.
 - UX-2278 and UX-2279 are deferred. UX-2280..UX-2282 (replay, generator from a capture, blast radius) and
   UX-2284..UX-2287 are open. UX-2283 is designed, not built.
 

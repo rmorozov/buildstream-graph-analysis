@@ -240,6 +240,8 @@ task file, which is the only place it ever lived twice.
 | UX-2293 | [a recipe writing to a closed stdout under output sync ends make rc 0 once filled](UX-2293-a-recipe-writing-to-a-closed-stdout-under-output-sync-ends-make-rc-0-once-filled.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2350 | [a tick that outlives stop's join books a move after the final row](UX-2350-a-tick-that-outlives-stops-join-books-after-the-final-row.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-2351 | [bst's children inherit BGA_BST_PATCH and BGA_BST_PATCH_LEDGER](UX-2351-bst-s-children-inherit-the-patch-s-env.md) | capture | Low | R5 | 🔴 Not Started |
+| UX-2352 | [a shim row lost to a full filesystem leaves no unrecorded mark](UX-2352-a-shim-row-lost-to-a-full-filesystem-leaves-no-unrecorded-mark.md) | capture | Low | R5 | 🔴 Not Started |
+| UX-2353 | [joined_load re-reads the whole decisions file every tick](UX-2353-joined-load-re-reads-the-whole-decisions-file-every-tick.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-2294 | [more than eight dead auth words leave a closed stdio unfilled](UX-2294-more-than-eight-dead-auth-words-leave-a-closed-stdio-unfilled.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2295 | [a backslashed auth option hides a magic-link word from jsgate](UX-2295-a-backslashed-auth-option-hides-a-magic-link-word-from-jsgate.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2296 | [a live relative auth word that names a stdio after make's chdir is filled into](UX-2296-a-live-relative-auth-word-that-names-a-stdio-after-make-s-chdir-is-filled-into.md) | capture | Low | R4 | 🔴 Not Started |

@@ -18,6 +18,7 @@ from tools.jobserver import _io, bst_scheduler, controller
 from tools.jobserver.ledger import summarize_jobserver_decisions
 
 PSI = 24.0
+NO_TIMENS = "unshare --time is refused on this host (no time namespace)"
 
 
 class Gate:
@@ -368,7 +369,7 @@ def test_a_real_time_namespace_reads_its_own_shim_row_live(tmp_path):
     done = subprocess.run([*argv, "-c", script, str(tmp_path / "d.jsonl")], capture_output=True, text=True,
                           cwd=jobserver_harness.pathlib.Path(__file__).resolve().parents[2], check=False)  # fmt: skip
     if unshare is None or done.returncode != 0:
-        pytest.skip(f"no time namespace here: {done.stderr.strip()[-120:]}")
+        pytest.skip(NO_TIMENS)
     assert done.stdout.strip() == "[8]"
 
 

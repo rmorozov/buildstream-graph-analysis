@@ -244,6 +244,12 @@ task file, which is the only place it ever lived twice.
 | UX-2296 | [a live relative auth word that names a stdio after make's chdir is filled into](UX-2296-a-live-relative-auth-word-that-names-a-stdio-after-make-s-chdir-is-filled-into.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2312 | [a folded assembler never reaches the topology, so its real as STARTs read as free runs](UX-2312-a-folded-assembler-never-reaches-the-topology-so-its-real-as-starts-read-as-free-runs.md) | capture | Medium | — | 🔴 Not Started |
 | UX-2313 | [a meter that closes without its closing row settles its runs as passed, costs kept](UX-2313-a-meter-that-closes-without-its-closing-row-settles-its-runs-as-passed-costs-kept.md) | capture | High | — | 🔴 Not Started |
+| UX-2410 | [a test file a pull request adds first meets load and the floor Python on main](UX-2410-a-test-file-a-pull-request-adds-first-meets-load-and-the-floor-python-on-main.md) | guards | High | — | 🔴 Not Started |
+| UX-2411 | [main is unprotected, so a pull request merges ahead of its own checks](UX-2411-main-is-unprotected-so-a-pull-request-merges-ahead-of-its-own-checks.md) | guards | Medium | — | 🔴 Not Started |
+| UX-2412 | [bst-tests runs the whole suite twice more on every pull request](UX-2412-bst-tests-runs-the-whole-suite-twice-more-on-every-pull-request.md) | guards | Medium | — | 🔴 Not Started |
+| UX-2413 | [lanes collide on six registers each of them appends to](UX-2413-lanes-collide-on-six-registers-each-of-them-appends-to.md) | guards | High | — | 🔴 Not Started |
+| UX-2414 | [a breaker Low costs a task file, and Lows close while Highs rise](UX-2414-a-breaker-low-costs-a-task-file-and-lows-close-while-highs-rise.md) | guards | Medium | — | 🔴 Not Started |
+| UX-2415 | [the costliest lane has no price, and a session is priced before it ends](UX-2415-the-costliest-lane-has-no-price-and-a-session-is-priced-before-it-ends.md) | guards | Medium | — | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

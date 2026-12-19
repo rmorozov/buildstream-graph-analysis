@@ -1,8 +1,8 @@
 # UX-2063: a gated make with stdout or stderr closed, under output sync, lets its children mint
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-2059 | **Found by:** round 219 breaker design pass 4, 2026-12-13 (breakE/NOTES4.txt); round 219 breaker build pass 2 on 12aeea926, 2026-12-13: (a) a stale or unclean auth word ahead of ours, e.g. MAKEFLAGS ` --jobserver-auth=fifo:/tmp/gone-GMfifo1 --jobserver-auth=fifo:/proc/self/fd/700`, stops the fill; with fds 1-2 closed, 4.4.1 writes "make: *** ... Error 2" into its pool: tokens 35/3; (b) a make under `bga-token relay` (no preload) with fds 1-2 closed: 4.4.1 peak 12, tokens 35/3, on base too; both pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-2059 | **Found by:** round 219 breaker design pass 4, 2026-12-13 (breakE/NOTES4.txt); round 219 breaker build pass 2 on 12aeea926, 2026-12-13: (a) a stale or unclean auth word ahead of ours, e.g. MAKEFLAGS ` --jobserver-auth=fifo:/tmp/gone-GMfifo1 --jobserver-auth=fifo:/proc/self/fd/700`, stops the fill; with fds 1-2 closed, 4.4.1 writes "make: *** ... Error 2" into its pool: tokens 35/3; (b) a make under `bga-token relay` (no preload) with fds 1-2 closed: 4.4.1 peak 12, tokens 35/3, on base too; both pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — not started; the guard is the closed-stdio cell of the trust-rule walk with every `-O` mode
+**Guard:** tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py, tests/unit/test_a_make_that_mints_its_own_pool_is_fed_from_ours.py, tests/unit/test_a_descriptor_the_trust_rule_refuses_is_never_a_pool.py
 
 ## Motivation
 
@@ -140,3 +140,63 @@ a recipe `echo x` with stdout closed ends rc 2 as with plain make.
   `-- X=fifo:/dev/stdout` variable undoes the fill, 4.2.1/4.3 peak 12; a blank inside an argv path is missed. The
   guard cells of (2)-(4) are in `bfb722356`'s guard file. Route for the design: decide at make's own `open()` of its
   auth path (jsgate is already in make), not before `main`. Related: `UX-2292`, `UX-2294`..`UX-2296`.
+
+## Outcome (round 233, 2026-12-19) — 🟢 Done
+
+**Premise:** held — on b9c799cbc's jsgate a gated make past a dead word with fds 1|2 closed peaks 12, and fds 1+2
+under -Otarget ends rc -11; built as the Decision's Route (1)-(3), (5); (4) is UX-2291/UX-2290's commit.
+
+### The gap, measured
+
+jsgate.c at b9c799cbc, this commit's tests (the stdio file and the two soft-limit cells), `--tb=line`:
+
+```text
+('gated, dead word', '4.2.1'|'4.3', '+', -Orecurse, fds 1|2|0+1|0+2|1+2|0+1+2)  rc 0, peak 12, ran 12  (12 cells)
+('gated, dead word', '4.2.1'|'4.3', '+', -Otarget, fds 1+2|0+1+2)               rc -11, ran 0         (4 cells)
+('gated, dead word', '4.4.1', '+'|'', -Orecurse, fds 1+2)                       rc 0, peak 12         (2 cells)
+('gated, clean', '4.4.1', '', -Otarget, fds 1+2|0+1+2)  rc 0, ran 12 (plain make: rc 2, no job)
+24 gated cells: a wrapped make's probe said `gate 1` ({'gate 0', 'gate 1'})
+`echo x >&2`, fds 2|1+2: rc 0 in 12 cells (the writable fd 2 fill; plain make rc 2)
+soft limit 64, one fd free: gated 4.3 rc 2 "creating jobs pipe: Too many open files", 4.4.1 rc 2 "init jobserver pipe"
+61 failed, 258 passed in 140.11s
+```
+
+### After
+
+jsgate: `g_lift` records the stdio fds closed at a GNU make's start; pipe, pipe2, open, open64, openat, openat64,
+__open_2, __open64_2 and dup forward to RTLD_NEXT and a FIFO result on a g_lift fd moves by `dup_from(fd, 3)`,
+FD_CLOEXEC kept, failing open; spawn's relay-side ends move above 2; 4.2-4.3 with fds 1+2 closed and no pair word
+naming 2 get fd 2 read-only on /dev/null. The fill, `stdio_free` and clean_auth's `fifo:` walk are gone. UX-2059's
+guards reread: FD0_SPELLINGS cut to one `0,3` cell, `3,K` to `3,1`, two docstrings reworded.
+
+```text
+python3 -m pytest -n 3 -q <stdio file> <trust file::soft-limit cells> <minted file: the 7 UX-2059 stdio tests>
+355 passed in 160.47s
+python3 -m pytest -n 3 -q <trust file> <minted file>       (whole)
+424 passed in 257.60s (0:04:17)
+```
+
+### Mutations verified red and reverted (10), on the 355-test selection above
+
+| # | mutation | reddened |
+|---|---|---|
+| (1a) | pipe/pipe2 return unlifted | 112 failed, 243 passed |
+| (1b) | open/openat unlifted | 11 failed: gated 4.4.1 -Orecurse/-Otarget fds 1+2, 0+1+2 cells, the stand-in, minted 4.4.1 -Orecurse |
+| (1c) | dup unlifted | 4 failed: the stand-in, fds 0, 1, 2, 0+1+2 |
+| (2) | spawn keeps sv[1] low | 30 failed: gated fds 0+2 and 1+2 cells peak 1 (the relay never answers) |
+| (3) | drop jsgate's fd 2 open | 30 failed: gated 4.2.1/4.3 -O fds 1+2, 0+1+2 rc -11; stderr -O cells; fd 2 cells |
+| (3b) | drop `!(stdio_named & 4)` | 1 failed: `3,2` with fds 1+2 closed |
+| (5) | fd 2 O_WRONLY | 2 failed: `holds no stdio fd but a read-only fd 2` 4.2.1, 4.3 |
+| (6) | restore the fd 1 fill | 11 failed: 4.4.1 plain -Otarget, fds 1+2 cells, `3,1`, the soft-limit pair, stand-in fd 1 |
+| (7) | restore the fd 0 fill | 3 failed: `0,3`, the stand-in fds 0 and 0+1+2 |
+| open | the lift fails closed (`close(fd); return -1`) | 2 failed: the soft-limit cells with no fd to lift to |
+
+(1c), (2) and (5) passed the Decision's walk alone (348 passed each): make takes no dup of its pool on these
+builds, a relay that never answers leaves peak 1 inside `<= 4`, and a write to fd 2 fails or succeeds into /dev/null
+with the same rc. The stand-in, the `peak > 1` bound and the fd-2 flags cell were added for them.
+
+### Deviation from the Required Fix
+
+None in behaviour. The guard adds three cells the Decision's Guard line does not name (stand-in GNU make, make's fd 1-2
+table, peak > 1); the test at ~1140 kept with its docstring reworded; gated 4.4.1's plain line under -Otarget with fds
+0+1+2 ends rc 2 like fds 1+2 (plain make 0, its own FIFO on fds 0-1).

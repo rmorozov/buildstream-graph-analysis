@@ -2,11 +2,16 @@
 
 Real make behind the wrappers under a FIFO pool of 4 (three bytes): a top `-j8` runs two sub-makes `-j8` of six 0.4 s
 jobs each, on `+` lines (4.2.1, 4.3) and on `+` and plain lines (4.4.1), under -O none, target and recurse, with fds 0,
-1, 2, 0+1, 0+2, 1+2 or 0+1+2 closed: relayed (no preload), each peaks at most 4, rc 0, and the vault gets its three
-bytes back. A make that prints its own lines with two of fds 0-2 closed keeps the same width; a relayed `make
--Orecurse` with no -jN (the `as --hold` route) on 4.2.1 and 4.3 with fds 1+2 closed ends rc 0. A recipe's shell `echo
-x` with stdout closed ends make rc 2, gated past a dead auth word or relayed, on 4.2.1, 4.3 and 4.4.1. Every cell runs
-under RLIMIT_AS 2 GiB: a 4.2.1 recursing under -O grows until it is killed.
+1, 2, 0+1, 0+2, 1+2 or 0+1+2 closed: gated (jsgate preloaded, the probe saying yes, every wrapped make gated), past a
+clean or a dead auth word, and relayed (no preload), each peaks at most 4, rc 0, and the vault gets its three bytes
+back; gated, 4.4.1's plain line under -Otarget with fds 1+2 closed ends rc 2, no job run, as plain make. A make that
+prints its own lines with two of fds 0-2 closed keeps the same width; a relayed `make -Orecurse` with no -jN (the `as
+--hold` route) on 4.2.1 and 4.3 with fds 1+2 closed ends rc 0. A recipe's shell `echo x` with stdout closed ends make
+rc 2, gated past a dead auth word or relayed, on 4.2.1, 4.3 and 4.4.1; gated, `echo x >&2` with stderr closed ends as
+plain make under every -O mode. `3,2` with fds 1+2 closed on 4.3 leaves fd 2 closed: make runs -j1, tokens kept. A
+gated make with fds 1+2 closed holds neither but fd 2 read-only (4.2.1, 4.3); a stand-in GNU make's FIFOs from pipe,
+pipe2, dup, open and openat land above 2, a regular file low. Every cell runs under RLIMIT_AS 2 GiB: a 4.2.1 recursing
+under -O grows until it is killed. Every width cell that runs jobs peaks above 1: a relay that never answers is not one.
 """
 
 import os
@@ -19,8 +24,10 @@ import pytest
 from tests import jobserver_peak
 from tests.unit import test_a_make_that_mints_its_own_pool_is_fed_from_ours as minted
 from tests.unit.test_a_make_that_mints_its_own_pool_is_fed_from_ours import gate, helper, makes  # noqa: F401
+from tools.native_trace import prebuilt
 
 pytestmark = pytest.mark.timeout(240)
+O_ACCMODE = os.O_RDONLY | os.O_WRONLY | os.O_RDWR
 CLEAN = " --jobserver-auth=fifo:{vault}"
 DEAD = " --jobserver-auth=fifo:/nonexistent/GMfifo1 --jobserver-auth=fifo:{vault}"
 VERSIONS = ["4.2.1", "4.3", "4.4.1"]
@@ -103,6 +110,7 @@ def _whole(route, version, line, opts, close):
 
 
 RELAYED = _walk(["relay"])
+GATED = _walk(["gated, clean", "gated, dead word"])
 
 
 def _width(tmp_path, makes, helper, gate, cell, **kw):  # noqa: F811
@@ -111,7 +119,9 @@ def _width(tmp_path, makes, helper, gate, cell, **kw):  # noqa: F811
     flags = DEAD if route == "gated, dead word" else CLEAN
     rc, peak, ran, back, err = _sync_cell(tmp_path, makes(version), helper, preload, flags, close, line, opts, **kw)
     whole = _whole(*cell) if "talk" not in kw else (0, 12)
-    assert (rc, ran, back) == (*whole, sorted(b"+++")) and peak <= 4, (cell, rc, peak, ran, back, err)
+    assert (rc, ran, back) == (*whole, sorted(b"+++")) and (peak <= 4, peak > 1 or not ran) == (True, True), (
+        cell, rc, peak, ran, back, err,
+    )  # fmt: skip
 
 
 @pytest.mark.parametrize("cell", RELAYED, ids=_ids(RELAYED))
@@ -119,8 +129,15 @@ def test_a_relayed_make_with_stdio_closed_keeps_its_pools_width(tmp_path, makes,
     _width(tmp_path, makes, helper, None, cell)
 
 
+@pytest.mark.parametrize("cell", GATED, ids=_ids(GATED))
+def test_a_gated_make_with_stdio_closed_keeps_its_pools_width(tmp_path, makes, helper, gate, cell):  # noqa: F811
+    _width(tmp_path, makes, helper, gate, cell)
+
+
 TALK = "$(info hello from make)$(warning hello on stderr)\n"
-TALKS = [(r, v, "+", (), c) for r in ["relay"] for v in VERSIONS for c in [(0, 1), (0, 2), (1, 2), (0, 1, 2)]]
+TALKS = [
+    (r, v, "+", (), c) for r in ["gated, clean", "relay"] for v in VERSIONS for c in [(0, 1), (0, 2), (1, 2), (0, 1, 2)]
+]
 
 
 @pytest.mark.parametrize("cell", TALKS, ids=_ids(TALKS))
@@ -149,3 +166,106 @@ def test_a_recipe_writing_to_a_closed_stdout_still_fails(tmp_path, makes, helper
     finally:
         os.close(vault)
     assert proc.returncode == 2, (proc.returncode, proc.stderr)
+
+
+@pytest.mark.parametrize("opts", ["", "-Otarget", "-Oline", "-Orecurse"])
+@pytest.mark.parametrize("close", [(2,), (1, 2)], ids=["fd 2", "fds 1+2"])
+@pytest.mark.parametrize("version", VERSIONS)
+def test_a_recipe_writing_to_a_closed_stderr_ends_as_plain(tmp_path, makes, helper, gate, version, close, opts):  # noqa: F811
+    """rc 2, but 0 where plain 4.2.1/4.3 copy -O's output to a closed fd 2 and ignore the error (fds 1+2 closed)."""
+    (tmp_path / "M").write_text("all: ; @echo x >&2\n")
+    vault = _pool(tmp_path)
+    try:
+        proc = subprocess.run(
+            ["make", "-f", "M", "-j4", *filter(None, [opts])], cwd=tmp_path, capture_output=True, text=True,
+            env=_env(tmp_path, makes(version), helper, gate, CLEAN), timeout=60, preexec_fn=_closing(close),
+        )  # fmt: skip
+    finally:
+        os.close(vault)
+    plain = 0 if version != "4.4.1" and close == (1, 2) and opts else 2
+    assert proc.returncode == plain, (proc.returncode, proc.stderr)
+
+
+def test_an_auth_naming_fd_2_keeps_a_closed_fd_2_closed(tmp_path, makes, helper, gate):  # noqa: F811
+    """`3,2` with fds 1+2 closed on 4.3: jsgate opens nothing on fd 2, so make's FD_OK fails and it runs -j1, the pipe
+    on 3 keeping its three tokens (a read-only fd 2 there: make writes them back to it and loses them)."""
+    make = minted.gate_says_yes(makes("4.3") / "make", helper, gate, tmp_path)
+    (tmp_path / "M").write_text("J := a b c d\nall: $(J)\n$(J): ; @sleep 0.2\n")
+    env = minted._env(tmp_path, helper, gate, " -j --jobserver-auth=3,2")
+    env.pop("BGA_TOKEN")
+    r, w = os.pipe()
+    os.write(w, b"+++")
+    try:
+        proc = subprocess.run(
+            ["bash", "-c", f'exec 3<&{r} {r}<&- 1>&- 2>&-; exec "$@"', "sh", make, "-s", "-f", "M"],
+            cwd=tmp_path, env=env, pass_fds=(r,), capture_output=True, text=True, timeout=60,
+        )  # fmt: skip
+        os.set_blocking(r, False)
+        back = os.read(r, 64)
+    finally:
+        os.close(r)
+        os.close(w)
+    assert (proc.returncode, back) == (0, b"+++"), (proc.returncode, back)
+
+
+#: A stand-in GNU make by jsgate's image test: each fd its pipe, pipe2, dup, FIFO open, openat and a regular file's
+#: open return, then F_GETFD of the pipe's and pipe2's read ends.
+STANDIN = r"""#include <fcntl.h>
+#include <stdio.h>
+#include <sys/stat.h>
+#include <unistd.h>
+const char *marks[] = {"GNU Make", "jobserver-auth"};
+int main(int argc, char **argv) {
+    int p[2], q[2];
+    if (argc < 2 || pipe(p) || pipe2(q, O_CLOEXEC) || mkfifo("f", 0600))
+        return 3;
+    int d = dup(p[0]), r = open("f", O_RDONLY | O_NONBLOCK), a = openat(AT_FDCWD, "f", O_WRONLY), g = open(argv[0], 0);
+    FILE *out = fopen(argv[1], "w");
+    fprintf(out, "%d %d %d %d %d %d %d %d %d %d\n", p[0], p[1], q[0], q[1], d, r, a, g, fcntl(p[0], F_GETFD),
+            fcntl(q[0], F_GETFD));
+    return fclose(out) != 0 || marks[0][0] != 'G';
+}
+"""
+
+
+@pytest.fixture(scope="module")
+def standin(tmp_path_factory):
+    cc, reason = prebuilt.compiler()
+    assert cc, reason
+    out = tmp_path_factory.mktemp("standin")
+    (out / "make.c").write_text(STANDIN)
+    built = subprocess.run([*cc, "-O0", "-o", str(out / "make"), str(out / "make.c")], capture_output=True, text=True)
+    assert built.returncode == 0, built.stderr
+    return str(out / "make")
+
+
+@pytest.mark.parametrize("close", [(0,), (1,), (2,), (0, 1, 2)], ids=lambda c: "fds " + "+".join(map(str, c)))
+def test_a_fifo_a_gnu_make_opens_on_a_closed_stdio_fd_is_lifted(tmp_path, gate, standin, close):  # noqa: F811
+    """pipe, pipe2, dup, open and openat of a FIFO land above 2, CLOEXEC as asked; a regular file keeps its low fd."""
+    env = dict(jobserver_peak.clean_env([]), LD_PRELOAD=gate)
+    proc = subprocess.run(
+        [standin, str(tmp_path / "fds")], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=30,
+        preexec_fn=_closing(close),
+    )  # fmt: skip
+    assert proc.returncode == 0, proc.stderr
+    *fifos, regular, p_cloexec, q_cloexec = map(int, (tmp_path / "fds").read_text().split())
+    assert min(fifos) > 2 and regular == min(close) and (p_cloexec, q_cloexec) == (0, 1), (fifos, regular, close)
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_a_gated_make_holds_no_stdio_fd_but_a_read_only_fd_2(tmp_path, makes, gate, version):  # noqa: F811
+    """fds 1+2 closed, make's fds 1 and 2 as its recipe reads them: no pipe and no /dev/null, but 4.2.1 and 4.3 hold fd
+    2 on /dev/null, O_RDONLY | O_CLOEXEC (fd 0 closed too, plain make shows /dev/null there: not a cell)."""
+    held = "for k in 1 2; do echo $$k $$(readlink /proc/$$PPID/fd/$$k); done > fds"
+    (tmp_path / "M").write_text(f"all: ; @{held}; grep flags /proc/$$PPID/fdinfo/2 > fd2 || :\n")
+    env = minted._env(makes(version), "", gate)
+    env.pop("BGA_TOKEN")
+    proc = subprocess.run(
+        ["make", "-f", "M"], executable=str(makes(version) / "make"), cwd=tmp_path, env=env, capture_output=True,
+        text=True, timeout=60, preexec_fn=_closing((1, 2)),
+    )  # fmt: skip
+    held = [int(k) for k, *link in map(str.split, (tmp_path / "fds").read_text().splitlines()) if link and (
+        link[0] == "/dev/null" or link[0].startswith("pipe:"))]  # fmt: skip
+    flags = [int(f, 8) & (O_ACCMODE | os.O_CLOEXEC) for f in (tmp_path / "fd2").read_text().split()[-1:]]
+    want = ([2], [os.O_RDONLY | os.O_CLOEXEC]) if version != "4.4.1" else ([], [])
+    assert (proc.returncode, held, flags) == (0, *want), (proc.returncode, held, flags, proc.stderr)

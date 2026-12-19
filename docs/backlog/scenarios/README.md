@@ -241,6 +241,8 @@ task file, which is the only place it ever lived twice.
 | UX-2294 | [more than eight dead auth words leave a closed stdio unfilled](UX-2294-more-than-eight-dead-auth-words-leave-a-closed-stdio-unfilled.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2295 | [a backslashed auth option hides a magic-link word from jsgate](UX-2295-a-backslashed-auth-option-hides-a-magic-link-word-from-jsgate.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2296 | [a live relative auth word that names a stdio after make's chdir is filled into](UX-2296-a-live-relative-auth-word-that-names-a-stdio-after-make-s-chdir-is-filled-into.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-2390 | [a relayed make 4.4 with stdout and stderr closed, under output sync, lets a recipe write stderr](UX-2390-a-relayed-make-4-4-with-stdout-and-stderr-closed-under-output-sync-lets-a-recipe-write-stderr.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-2391 | [a dead pair as the last auth word lets a gated make run past its pool](UX-2391-a-dead-pair-as-the-last-auth-word-lets-a-gated-make-run-past-its-pool.md) | capture | Medium | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

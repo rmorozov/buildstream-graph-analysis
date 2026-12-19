@@ -1367,9 +1367,9 @@ See [`docs/audits/round-9.md`](../audits/round-9.md) and
 
 ## The owner's 16-core reading
 
-Six rows wait on a 16-core x86 host (`UX-1280`, `UX-1520`, `UX-1548`, `UX-1858`, and `UX-2216`/`UX-2215`'s
-patched pool, which also needs `--bst-patch`'s BuildStream 2.8.0-2.8.2). On that host, from a fresh
-clone:
+Four rows wait on a 16-core x86 host (`UX-1280`, `UX-1520`, `UX-1548`, `UX-1858`). The same run also reads the
+patched pool's three arms (`UX-2250`; `UX-2216`'s CodSpeed reading is closed), which needs `--bst-patch`'s
+BuildStream 2.8.0-2.8.2. On that host, from a fresh clone:
 
 ```sh
 python3 -m venv ~/bga-venv && . ~/bga-venv/bin/activate

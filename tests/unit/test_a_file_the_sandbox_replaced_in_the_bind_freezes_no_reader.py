@@ -96,6 +96,8 @@ CONSUMERS = {
     "compile_jsgate": BEFORE,
     "_write_kinds_read": BEFORE,
     "os.makedirs": BEFORE,
+    "_model_sensors": BEFORE + " (UX-2273: a directory made under the bind, where the meter binds its socket)",
+    "model.note_close": "UX-2273: the vault FIFO opened O_NOFOLLOW | O_NONBLOCK, `S_ISFIFO` checked, `FIONREAD` read, never read from",
     "open": BEFORE + " (each in mode `w`, checked)",
     "os.path.exists": STAT,
     "os.path.isdir": STAT,

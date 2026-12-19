@@ -16,6 +16,9 @@ LEDGER = REPO / "docs/audits/agent-runs.md"
 #: The first round run under the rule; rounds 179-206 priced about one row in ten.
 FIRST = 208
 MODEL = re.compile(r"^(opus|sonnet|haiku|fable)-\d+(-\d+)*$")
+#: Named, not patterned (`UX-757`): rounds whose runs left no transcript here, so a model or cost cell may hold `—`,
+#: the ledger's unknown (`UX-1351`), and nothing else; a guessed price is worse than a missing one.
+NO_TRANSCRIPT_WAIVER = {"226": ("2026-12-19", "the lab lane's runs: no transcripts in the container, 28 rows")}
 
 
 def problems(text):
@@ -27,9 +30,10 @@ def problems(text):
         if not number or int(number.group(1)) < FIRST:
             continue
         rounds.setdefault(cells[0], set()).add(cells[1])
-        if not MODEL.match(cells[2]):
+        unknown = "—" if cells[0] in NO_TRANSCRIPT_WAIVER else None
+        if not MODEL.match(cells[2]) and cells[2] != unknown:
             bad.append(f"round {cells[0]} {cells[1]}: model {cells[2]!r} has no version")
-        if not re.match(r"^\$\d", cells[7]):
+        if not re.match(r"^\$\d", cells[7]) and cells[7] != unknown:
             bad.append(f"round {cells[0]} {cells[1]}: cost {cells[7]!r} is not a price")
     bad += [f"round {name} has no session row" for name, agents in rounds.items() if "session" not in agents]
     return bad
@@ -54,6 +58,14 @@ def test_an_unpriced_or_unversioned_row_is_named():
 
 def test_a_round_with_no_session_row_is_named():
     assert problems(_row(209)) == ["round 209 has no session row"]
+
+
+def test_only_a_waived_round_may_say_unknown_and_only_with_the_dash():
+    waived, other = sorted(NO_TRANSCRIPT_WAIVER)[0], str(max(map(int, NO_TRANSCRIPT_WAIVER)) + 1)
+    assert problems("\n".join([_row(waived, model="—", price="—"), _row(waived, "session", "opus-5-5")])) == []
+    rows = [_row(waived, model="n/a", price="n/a"), _row(other, price="—")]
+    found = problems("\n".join([*rows, _row(waived, "session", "opus-5-5"), _row(other, "session")]))
+    assert len(found) == 3 and "'n/a'" in found[0] and "'n/a'" in found[1] and f"round {other}" in found[2]
 
 
 def test_older_rounds_are_left_alone():

@@ -5,7 +5,8 @@ overview. No closer ran: two rows filed and closed, moved by the session with `d
 
 ```text
 closed        UX-2310 (the relay books test's audit pays a holder whose release lands after its read),
-              UX-2311 (a vfork child beside a leader still exiting rewrites its owner's window)
+              UX-2311 (a vfork child beside a leader still exiting rewrites its owner's window),
+              UX-2235 (superseded by UX-2310)
 open          UX-2226 (three classes measured on BuildStream 2.8.2, none stale; the capture line of Ruslan's run is owed)
 filed         UX-2310, UX-2311
 index         derived: `dev_close_task.py --counts` (printed, not committed)

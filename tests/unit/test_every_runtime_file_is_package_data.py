@@ -15,7 +15,12 @@ from tools.bst_native_build_tracer import JOBSERVER_WRAPPERS_DIR
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 # Under a packaged directory, read only from a checkout.
-DEV_ONLY = {"tools/dev_run.sh", "tools/dev_cloud_setup.sh"}
+DEV_ONLY = {
+    "tools/dev_run.sh",
+    "tools/dev_cloud_setup.sh",
+    "tools/vcpu/payload.c",  # UX-2270: the scenario lab is never shipped
+    "tools/ci_lab_cgroup.sh",  # UX-2275: CI's cgroup wrapper, run from the checkout
+}
 
 
 def _setuptools():

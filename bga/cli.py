@@ -3747,6 +3747,31 @@ def _bst_patched(tracer_args: list) -> bool:
     return any(tok == '--bst-patch' or tok.startswith('--bst-patch=') for tok in tracer_args)
 
 
+def _model_cores(tracer_args: list) -> Optional[int]:
+    """UX-2273: the `cores` of a hidden `--model-manifest PATH`, or `None` (absent or unreadable: the tracer refuses)."""
+    path = None
+    for i, tok in enumerate(tracer_args):
+        if tok == '--model-manifest' and i + 1 < len(tracer_args):
+            path = tracer_args[i + 1]
+        elif tok.startswith('--model-manifest='):
+            path = tok.split('=', 1)[1]
+    if path is None:
+        return None
+    try:
+        with open(path, encoding='utf-8') as handle:
+            cores = json.load(handle).get('cores')
+    except (OSError, ValueError, AttributeError):
+        return None
+    return cores if isinstance(cores, int) and not isinstance(cores, bool) and cores > 0 else None
+
+
+def _model_manifest_arity(tok: str) -> int:
+    """UX-2273: 2 for a `--model-manifest` token that takes the next one, 1 for `--model-manifest=PATH`, else 0."""
+    if tok == '--model-manifest':
+        return 2
+    return 1 if tok.startswith('--model-manifest=') else 0
+
+
 def _translate_capture_jobserver(argv: list) -> list:
     """Rewrite `bga capture run ... --jobserver auto|N|off ...` into the
     tracer's own vocabulary (UX-851): an int `--jobserver N`, or no flag
@@ -3782,10 +3807,14 @@ def _translate_capture_jobserver(argv: list) -> list:
     out = []
     i = 0
     patched = _bst_patched(tracer_args)
+    cores = _model_cores(tracer_args)  # UX-2273: the manifest's N stands in for the host's
+    typed_capacity = any(t == '--jobserver-capacity' or t.startswith('--jobserver-capacity=') for t in tracer_args)
     while i < len(tracer_args):
         tok = tracer_args[i]
         if tok == '--jobserver' and i + 1 < len(tracer_args):
-            mode, ceiling, seed = resolve_jobserver_ceiling(tracer_args[i + 1], wrapped_cmd, patched=patched)
+            mode, ceiling, seed = resolve_jobserver_ceiling(
+                tracer_args[i + 1], wrapped_cmd, cpu_count=cores, patched=patched
+            )
             if mode is None:
                 out.extend([tok, tracer_args[i + 1]])
             else:
@@ -3794,7 +3823,9 @@ def _translate_capture_jobserver(argv: list) -> list:
             i += 2
             continue
         if tok.startswith('--jobserver='):
-            mode, ceiling, seed = resolve_jobserver_ceiling(tok.split('=', 1)[1], wrapped_cmd, patched=patched)
+            mode, ceiling, seed = resolve_jobserver_ceiling(
+                tok.split('=', 1)[1], wrapped_cmd, cpu_count=cores, patched=patched
+            )
             if mode is None:
                 out.append(tok)
             else:
@@ -3804,6 +3835,12 @@ def _translate_capture_jobserver(argv: list) -> list:
             continue
         out.append(tok)
         i += 1
+        arity = _model_manifest_arity(tok)
+        if arity and cores and not typed_capacity:
+            if arity == 2 and i < len(tracer_args):
+                out.append(tracer_args[i])
+                i += 1
+            out.extend(['--jobserver-capacity', str(cores)])  # UX-2273: N, beside the manifest: before the positionals
     _mark_typed_seed(tracer_args)
     new_rest = out + (['--'] + wrapped_cmd if has_sep else [])
     return argv[:2] + new_rest

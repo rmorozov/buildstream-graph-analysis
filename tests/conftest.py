@@ -32,12 +32,67 @@ declined: it is a dev tool and stays one. The claim gets honest instead.
 """
 
 import collections
+import contextlib
+import fcntl
 import os
 import pathlib
+import subprocess
 
 import pytest
 import token_fault
 from tiers import LARGE, MEDIUM
+
+# UX-2275 v4.6, v4.7: a run's cgroup. Under BGA_EXPECT_DEV a host with no delegation fails; `sudo -n` may join first.
+LAB_NO_CGROUP = "no delegated cgroup2 with cgroup.kill here"
+LAB_NOT_ROOT = "not root: acct cells"
+_LAB_CG: dict = {}
+
+
+def _lab_probe():
+    from tools.vcpu import runcg
+
+    try:
+        runcg.probe(runcg.own(), runcg.identity())
+        return None
+    except (runcg.Refused, OSError) as why:
+        return str(why)
+
+
+def _lab_sudo_join() -> None:
+    """bga-ci made, chowned and joined by this worker's pid with `sudo -n`; workers serialised on the mount's flock."""
+    from tools.vcpu import runcg
+
+    root = runcg.mount()
+    ci = os.path.join(root, "bga-ci")
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        for argv in (["mkdir", "-p", ci], ["chown", "-R", f"{os.getuid()}:{os.getgid()}", ci]):
+            subprocess.run(["sudo", "-n", *argv], check=True, capture_output=True, timeout=30)
+        procs = os.path.join(ci, "cgroup.procs")
+        subprocess.run(["sudo", "-n", "tee", procs], input=str(os.getpid()), text=True, check=True, capture_output=True)
+    finally:
+        os.close(fd)
+
+
+@pytest.fixture
+def lab_cgroup():
+    """This worker's cgroup v2 dir, where the lab makes its own; skipped, or failed under BGA_EXPECT_DEV, without one."""
+    if "why" not in _LAB_CG:
+        why = _lab_probe()
+        if why and os.environ.get("BGA_EXPECT_DEV"):
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                _lab_sudo_join()
+            why = _lab_probe()
+        _LAB_CG["why"] = why
+    if _LAB_CG["why"]:
+        if os.environ.get("BGA_EXPECT_DEV"):
+            pytest.fail(f"{LAB_NO_CGROUP}, and BGA_EXPECT_DEV says the lab runs here: {_LAB_CG['why']}")
+        pytest.skip(LAB_NO_CGROUP)
+    from tools.vcpu import runcg
+
+    return runcg.own()
+
 
 # UX-264: where the one DOM shim lives, as an absolute file URL.
 #
@@ -449,6 +504,33 @@ KNOWN_SKIP_REASONS = {
     "no host ld.gold apart from the pinned one": ("the second gold grammar needs a second gold", 0),
     # `UX-1487` review 4: the host ninja is one of the two real ninjas the argv grammar is read against.
     "no ninja on the host PATH": ("ninja 1.11 from the host beside the pinned 1.13", 0),
+    # `UX-2272`: the payload guard runs the host gcc and cmake through the payload; 0 here and on `ubuntu-latest`.
+    "no host gcc to run the payload under": ("the payload's cases compile through the host gcc's -B", 0),
+    "no host cmake to identify a compiler through the payload": ("cmake's identification needs a host cmake", 0),
+    "this compiler cannot build and run an -fsanitize=address program": (
+        "`UX-2272`: the payload's overflow guard needs ASan",
+        0,
+    ),
+    # `UX-2271`: the held-t_cap case needs a real_cpus below t_cap, so two usable CPUs.
+    "one usable CPU: no real_cpus below the held t_cap": ("a one-CPU runner has no real_cpus below the held t_cap", 0),
+    # `UX-2274`: the generated project is compiled and built by the host's gcc and make.
+    "needs host gcc and make": ("`UX-2274`: the generated project is built by the host gcc and make", 0),
+    # `UX-2275`: the lab guard builds the payload and planted tools with the host gcc; clang and ld.lld for the DTLTO arm.
+    "no host gcc to build the payload and the planted tools": ("the lab's real runs compile the payload", 0),
+    "no host gcc": ("the lab's planted affinity tools are compiled by the host gcc", 0),
+    "the three affinity points c0, c0/2, 3c0/4 need four real CPUs to differ": ("C5a's points on real runs", 0),
+    "no host clang and ld.lld": ("the lab's DTLTO arm links through the host clang and ld.lld", 0),
+    # `UX-2275` v4.6: a run's cgroup needs a delegated cgroup2 with cgroup.kill; under BGA_EXPECT_DEV it fails, not skips.
+    "no delegated cgroup2 with cgroup.kill here": ("the lab's cgroup cells, 65 as uid 65534 here; CI joins bga-ci", 65),
+    # `UX-2275` v4.7: the root-only cells carry `lab_root`; `make test` deselects them, CI runs them in their own step.
+    "not root: acct cells": (
+        "the lab's root-only and acct cells (setpriv, unshare, the v1 freezer, acct), 22 as uid 65534 unfiltered",
+        22,
+    ),
+    "the pinned make did not stage in time": ("the DTLTO arm's pinned make is fetched", 0),
+    "the pinned make could not be staged here": ("the DTLTO arm's pinned make is fetched", 0),
+    # `UX-2277`: a root host whose kernel lacks BSD process accounting (or refuses a tmpfs mount) skips the acct cells.
+    "acct(2) unavailable here: the probe's reason is on stderr": ("the cost table's real-kernel cases", 0),
     # `UX-1512` review 3: strace holds bash between a row's two writes; a host without it skips dash and bash.
     "strace holds the shell between its row's writes": ("the glue needs a pause no shell builtin gives", 2),
     # `UX-1451`, `UX-1523`: real pid namespaces; GitHub's ubuntu runners refuse unshare -p (11 skips on #365, e441d37b4;
@@ -571,21 +653,48 @@ KNOWN_SKIP_REASONS = {
 # than it was measured at is a module-level marker that silenced one.
 MAX_PER_REASON = 8
 
+# UX-2275 pass 10: a `-m lab_root` run is root by construction; it may skip only the two v1-freezer cells.
+LAB_ROOT_SKIPS = {"not root: acct cells": 2}
+
+
+def lab_root_complaints(census, allowed=None):
+    """A `-m lab_root` run's skips past LAB_ROOT_SKIPS: a root step that skipped its cells measured nothing."""
+    allowed = LAB_ROOT_SKIPS if allowed is None else allowed
+    return [
+        f"{count} lab_root cell(s) skipped for {reason!r}, {allowed.get(reason, 0)} allowed: the root step ran nothing"
+        for reason, count in sorted(census.items())
+        if count > allowed.get(reason, 0)
+    ]
+
+
 _SKIPS = collections.Counter()
+_BODY_SKIPS = collections.Counter()  # a pytest.skip inside a test body: call phase, invisible to the setup census
 
 
-def pytest_runtest_logreport(report):
-    if report.when != "setup" or not report.skipped:
-        return
+def tally(report, setup=None, body=None) -> None:
+    # Read at call time, so a swapped `_SKIPS` or `_BODY_SKIPS` is the one counted.
+    setup, body = _SKIPS if setup is None else setup, _BODY_SKIPS if body is None else body
+    counter = {"setup": setup, "call": body}.get(report.when)
+    if counter is None or not report.skipped or (report.when == "call" and hasattr(report, "wasxfail")):
+        return  # an xfail reports skipped at call; it is not a skip
     reason = ""
     if isinstance(report.longrepr, tuple) and len(report.longrepr) == 3:
         reason = report.longrepr[2]
-    _SKIPS[reason.replace("Skipped: ", "").strip()] += 1
+    counter[reason.replace("Skipped: ", "").strip()] += 1
+
+
+def pytest_runtest_logreport(report):
+    tally(report)
 
 
 def skip_census():
     """What this run skipped, by reason."""
     return dict(_SKIPS)
+
+
+def lab_root_census():
+    """A `-m lab_root` run's skips, setup and body: a root step that skipped its cells measured nothing, env or not."""
+    return dict(_SKIPS + _BODY_SKIPS)
 
 
 def census_complaints(census, known=None, cap=MAX_PER_REASON):
@@ -653,12 +762,14 @@ def pytest_sessionfinish(session, exitstatus):
     # census would report on a third of the suite while claiming to
     # have looked at all of it, which is the shape UX-235 exists to
     # prevent rather than to reproduce.
-    if getattr(session.config.option, "markexpr", ""):
-        return
-    args = [str(a) for a in getattr(session.config, "args", [])]
-    if [a.rstrip("/") for a in args] != ["tests"]:
-        return
-    complaints = census_complaints(skip_census())
+    markexpr = getattr(session.config.option, "markexpr", "")
+    if markexpr == "lab_root":  # UX-2275: CI's `Lab root cells` step, whatever files it names
+        complaints = lab_root_complaints(lab_root_census())
+    else:
+        whole = [str(a).rstrip("/") for a in getattr(session.config, "args", [])] == ["tests"]
+        if markexpr not in ("", "not lab_root") or not whole:  # UX-2275: make test's own filter
+            return
+        complaints = census_complaints(skip_census())
     if not complaints:
         return
     reporter = session.config.pluginmanager.get_plugin("terminalreporter")

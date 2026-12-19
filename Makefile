@@ -63,7 +63,7 @@ records:
 # where a blob CI's pinned PyMarkdown reddened still pushed because the
 # gate ran `make test` alone. `.claude/hooks/gate-covers-push.sh` reads it.
 test: records lint
-	python -m pytest tests/ -q $(PYTEST_XDIST) $(PYTEST_ARGS)
+	python -m pytest tests/ -q -m "not lab_root" $(PYTEST_XDIST) $(PYTEST_ARGS)
 	@git rev-parse HEAD > .gate-covered
 
 # UX-948: the gate before a push; CI's full matrix is the gate before merge.

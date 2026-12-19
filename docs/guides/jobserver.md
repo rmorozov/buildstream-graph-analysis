@@ -258,7 +258,7 @@ not be read whole (`UX-1641`).
 | `jobserver_pool_series` | `[t_us, pool]` at each tick where the pool changed, plus the first and last | `[]`: no tick |
 | `jobserver_rows_rejected` | counts of `admission_wait` and tick rows refused as malformed | both 0 |
 | `jobserver_tokens_by_element` | per element, tokens the wrapped tools held and their width series | `{}`: no wrapped acquire |
-| `jobserver_tokens_unmapped` | acquires no element owns | 0 |
+| `jobserver_tokens_unmapped` | acquires no element owns; under `--bst-patch` each `bst-scheduler` acquire is one (`UX-2222`) | 0 |
 | `jobserver_tokens_withheld` | wrapped-tool names whose held tokens no one element could be credited with: carried by two invocations, by none with a decision row, or onto an element another name already claims (`UX-2187`) | absent: no invocation map |
 | `jobserver_holds` | hold seconds per tool and per element: p50, p95, max of completed holds, `audited` and `open` holds as lower bounds (`UX-1514`) | `{}` per side: no acquire |
 | `jobserver_waits` | per element, client `waits` and relay `refill` seconds: p50, p95, max and the share that read fewer tokens than wanted (`UX-1517`) | `null` per side: no measured acquire |
@@ -312,6 +312,37 @@ remote execution takes local tokens and under-uses them; nested recc through cas
 ## Before the first capture
 
 `bga doctor PROJECT --jobserver [-- bst GLOBAL-OPTS build TARGET]` (`UX-1930`) reads the project's command text and the host and names each hazard above once per element with its row and flag; it never answers clear, and its last line lists the Makefiles, generated code, drivers another program starts and sandbox makes it did not read. Add `--baseline RUN` for the memory check.
+
+## Scenario lab (modelled)
+
+`PYTHONPATH=. python3 tools/vcpu/lab.py TOPO_DIR --out DIR --cores 4,13 --arms off,auto --seeds 1,2,3 [--c5] [--hook-off 13] [--acct]`
+from a checkout builds a generated topology (`tools/vcpu/topology.py`) with the real bst, bga, pool, controller, wrappers,
+make, ninja and cmake at N virtual cores. Each compile step charges the topology's declared seconds to the meter
+(`tools/vcpu/accountant.py`), then runs the real tool. `DIR/topo-<sha12>/lab.json` (`bga-lab/1`) is stamped
+`"modelled": true`; every capture it names ends `.modelled.json`. The output holds no wall, delta or ordering of
+builds: it is the token flow of an uncontended N-core build, said beside each observable.
+
+- Reading a verdict: per run, "passed" or "refused" with the check that refused it (lateness, `start_lag`, tick
+  spacing, done-to-EOF, `no_sample`, sensor drift, queued share, free runs, exit, records window). A refused run
+  prints no costs. `start_lag` is the charge's arrival less the payload's own start, `post-exec; spawn queue
+  unmeasured`.
+- Reaping: each run is born in its own cgroup v2 (`tools/vcpu/runcg.py`); at the capture's exit its members are
+  named under `C6` (a leftover fails that run), then `cgroup.kill`, `populated 0` and `rmdir`. A member still there
+  after 5 s is `unreaped` and the next `mark` is refused. The lab refuses before any run without a cgroup it may
+  make and join (EACCES without delegation; CI runs under `tools/ci_lab_cgroup.sh`); a SIGKILLed lab's cgroups,
+  meter and control dir are removed at the next start or by the lab's `--sweep [CGROUP]`.
+- `--c5` re-runs each arm at N 13 with the lab's affinity on all, 1/2 and 3/4 of the real CPUs, N and the meter's
+  `t_cap` held: a tool whose reading follows one of c, c+1, c+2, 2c at all three is flagged (`C5a`). A tool sized by
+  the online count, which affinity cannot move, is only listed as `suspect, online-sized` (`C5b`); `cannot_see`
+  names what neither sees.
+- `--hook-off N` adds one run with the hook left out of `LD_PRELOAD`, for the cost table. It is `off` only: a plan
+  asking it on `auto`, `fixed` or `patched` (`--hook-off-arm`) exits 2 before the capture starts (no hook END lines, no memory gate reading,
+  so the controller would hold the pool at its seed).
+- `--acct` (root) takes over the host's process accounting for the run and turns it off after; without it the cost
+  table is the hook's gross rows, `acct not requested` ([cli.md](cli.md)).
+- The DTLTO route runs `tests/dtlto_arms.py --model`, `BST_TRACE_WRAPPER_CAP` N, popped at C5a's points.
+
+The harness bounds in `tools/vcpu/lab.py` are provisional until three reference repeats set them.
 
 ## What is not measured yet
 

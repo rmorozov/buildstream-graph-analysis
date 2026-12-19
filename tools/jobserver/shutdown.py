@@ -15,7 +15,8 @@ _STOP_RAISED = "a pool worker's stop() raised: what it moved after its last row 
 
 _FINAL_SOURCE = {"admission": None, "pool": "controller", "broker": "broker"}  # the final row each loop writes
 
-_DEFERRED = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)  # UX-1535: the signals a Python handler turns into raises
+# UX-1535: the signals a Python handler turns into raises; QUIT only has one under UX-2273's model
+_DEFERRED = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
 
 _TRIES = 3  # UX-1535: a bookkeeping step a raise cut short is run again this many times
 

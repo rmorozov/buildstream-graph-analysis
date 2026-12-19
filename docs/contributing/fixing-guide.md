@@ -412,6 +412,28 @@ tools/jobserver/fdlimit.py   the soft open-file limit raised to what the proxy
                          FIFOs need, or a refusal naming it
 tools/jobserver/cached_logs.py  admission's `cached-logs` ranking, read from
                          `bst artifact log`
+tools/jobserver/model_sensors.py  a modelled capture's sensors read from the meter's files,
+                         under a live manifest only
+tools/ci_lab_cgroup.sh       CI's delegated cgroup2 subtree the lab's runs are born in
+tools/vcpu/__init__.py       the modelled virtual cores
+tools/vcpu/accountant.py     the meter: N virtual cores by processor sharing, its
+                         control socket and manifest
+tools/vcpu/payload.c         the compile tools' stand-in: charge the meter, then run
+                         the real tool
+tools/vcpu/stage.py          stages the toolchain with the payload ahead of the helpers
+tools/vcpu/topology.py       the seeded generator's topology and project
+tools/vcpu/lab.py            the lab driver: each topology at each N and arm, every run
+                         reaped, a lagging or saturated harness refused
+tools/vcpu/checks.py         the lab's invariant checkers C1-C4 over a modelled
+                         capture, C5 and C6 beside, each with its k-of-k bound
+tools/vcpu/costs.py          the lab's per-tool cost table read from BSD process
+                         accounting, and `AccountedLab` that turns it on under `--acct`
+tools/vcpu/runcg.py          one cgroup v2 per lab run: the shim's join, cgroup.kill,
+                         the stale sweep
+tools/vcpu/readers.py        every core-count read and what a modelled capture does
+tools/vcpu/wrap.py           the `.modelled.` wrapper a modelled capture's JSON carries
+tools/vcpu/ident.py          one process identity (sandbox, pid, start) across the
+                         hook, meter and ledger rows, and one meter lifetime
 tools/jobserver/memory.py    the gate that withholds a token for measured RSS
                          when no plan names a peak
 tools/nix_store_fetch.py     the examples' pinned make, fetched and

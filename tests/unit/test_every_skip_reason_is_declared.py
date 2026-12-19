@@ -247,14 +247,13 @@ def test_the_scan_knows_the_forms_the_suite_uses():
 def test_the_census_cannot_see_an_in_body_skip(pytester=None):
     """Why the scan is not a duplicate of the census.
 
-    Measured, not asserted: the hook in `conftest.py` counts
+    Measured, not asserted: the session census in `conftest.py` counts
     `report.when == "setup"`, and a `pytest.skip()` raised in a test
     body reports at `call`. 42 of the suite's 195 skip sites are that
-    shape, and the census has never counted one of them.
+    shape, and the census has never counted one of them. Only a
+    `-m lab_root` session's own census counts a body skip (`UX-2275`).
     """
     import collections
-
-    seen = collections.Counter()
 
     class Report:
         def __init__(self, when, reason):
@@ -262,17 +261,21 @@ def test_the_census_cannot_see_an_in_body_skip(pytester=None):
             self.longrepr = ("f", 1, f"Skipped: {reason}")
 
     # The hook, called with the two reports pytest would produce.
-    original = conftest._SKIPS
-    conftest._SKIPS = seen
+    original = conftest._SKIPS, conftest._BODY_SKIPS
+    conftest._SKIPS, conftest._BODY_SKIPS = collections.Counter(), collections.Counter()
     try:
         conftest.pytest_runtest_logreport(Report("setup", "a marker"))
         conftest.pytest_runtest_logreport(Report("call", "an in-body skip"))
+        session, lab_root = conftest.skip_census(), conftest.lab_root_census()
     finally:
-        conftest._SKIPS = original
-    assert dict(seen) == {"a marker": 1}, (
+        conftest._SKIPS, conftest._BODY_SKIPS = original
+    assert session == {"a marker": 1}, (
         "the census counted an in-body skip, so this scan's second reason "
         "for existing is gone and this clause should be deleted rather "
         "than adjusted"
+    )
+    assert lab_root == {"a marker": 1, "an in-body skip": 1}, (
+        f"a `-m lab_root` session's census must count the body skip too (UX-2275 pass 7): {lab_root}"
     )
 
 

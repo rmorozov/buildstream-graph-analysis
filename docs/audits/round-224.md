@@ -4,7 +4,7 @@ Run on 2026-12-18 on `claude/project-thread-wvokvd`, HEAD `09d2e1b2f` before the
 own commits; the close is the closer's: derived counts printed, ledger rows, this document.
 
 ```text
-closed        UX-2199 UX-2200 UX-2201 UX-2217 UX-2220 UX-2222 UX-2223 UX-2252
+closed        UX-2199 UX-2200 UX-2201 UX-2217 UX-2220 UX-2222 UX-2223 UX-2225 UX-2252
 filed         UX-2230 (filed by the UX-2223 track), UX-2231 (a refused patched snapshot names the version it disproved),
               UX-2232..UX-2234 (the keeper-death breaker: 1 Med, 2 Low; filed on `573efafdc`), and a note on UX-2230 (`eb03f8948`)
 index         derived: `dev_close_task.py --counts` (printed, not committed): 1828 scenarios, 197 open, 1631 closed

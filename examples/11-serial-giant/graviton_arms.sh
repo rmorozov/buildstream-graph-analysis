@@ -26,6 +26,8 @@
 # UX-2216: `patched` runs 11-serial-giant and 13-mixed-graph, `off` and `auto` at the guide's builders (the
 # safe cap) against `patched` (`--bst-patch jobserver`) at builders = cores, bst's messages stamped by their own
 # wallclock so `tools/patched_arms.py "$OUT"` reads each build's slot seconds outside `Running commands` (UX-2215).
+# UX-2370: `patchedcpu` runs 13-mixed-graph's off/auto at the safe cap and at cores, and patched at cores, each build
+# beside `tools/patched_cpu.py sample`, so `tools/patched_cpu.py read "$OUT"` splits host CPU by element and process.
 # UX-1858: `gate` execs examples/20's arms.sh, off,on x REPEATS at pool capacity nproc/2; the host is read against itself.
 # REPEATS (default 3) and GIANT_LINES (default 1800) shorten or resize it.
 set -eu
@@ -189,7 +191,7 @@ build() {  # build <arm> <repeat> <plane2 path or -> -- <command...>
 
 for i in 1 2 3; do
     [ "$MODE" != twomemgiants ] || [ "$i" != 3 ] || break  # two giants a build: two repeats fit the job's 90 minutes
-    { [ "$MODE" != recc ] && [ "$MODE" != patched ]; } || [ "$i" -le "${REPEATS:-3}" ] || break
+    ! mode_in recc patched patchedcpu || [ "$i" -le "${REPEATS:-3}" ] || break
     case $MODE in
     pairs|cap3|noharm)
         for m in off auto; do
@@ -259,6 +261,19 @@ for i in 1 2 3; do
         done
         cd "$PROJ"
         [ "$i" != 1 ] || echo "::notice title=patched builders::off/auto $SAFE (the safe cap), patched $NCPU" ;;
+    patchedcpu)  # UX-2370: builders and the patch apart - off/auto at the safe cap and at cores, patched at cores
+        BST=$(command -v bst)
+        cd "$PROJ/../13-mixed-graph"
+        for a in off:off:"$SAFE" off8:off:"$NCPU" auto:auto:"$SAFE" auto8:auto:"$NCPU" patched:auto:"$NCPU"; do
+            m=${a%%:*} j=$(echo "$a" | cut -d: -f2) b=${a##*:}
+            p=$([ "$m" = patched ] && echo "--bst-patch jobserver" || true)
+            (cd "$OLDPWD_REPO" && exec python3 -m tools.patched_cpu sample "$OUT/mixed-$m-$i.procs.json") & smp=$!
+            build "mixed-$m" "$i" "$OUT/mixed-$m-$i.json" -- bga capture run --run-dir "$OUT/run-mixed-$m-$i" \
+                --jobserver "$j" $p . "$OUT/mixed-$m-$i.json" -- "$BST" --option giant_lines "${PATCHED_LINES:-9800}" --builders "$b" build all.bst
+            kill "$smp"; wait "$smp" || true
+        done
+        cd "$PROJ"
+        [ "$i" != 1 ] || echo "::notice title=patchedcpu builders::safe cap $SAFE, cores $NCPU" ;;
     diag)  # one small auto capture, its report's shape printed whole
         build diag 1 "$OUT/diag.json" -- bga capture run --run-dir "$OUT/run-diag" --jobserver auto \
             . "$OUT/diag.json" -- bst --option giant_lines 1800 build all.bst
@@ -270,6 +285,6 @@ for k in ("per_element_parallelism", "jobserver_decisions", "jobserver_pool"):
     print(k, json.dumps(r.get(k))[:1500])' "$OUT/diag.json"
         find "$OUT/run-diag" -maxdepth 2 | head -40
         exit 0 ;;
-    *) echo "usage: $0 pairs|cap3|noharm|mixed|mixed8|twogiants|widechain|memgiant|latepeak|recc|gate|patched|overhead|diag" >&2; exit 2 ;;
+    *) echo "usage: $0 pairs|cap3|noharm|mixed|mixed8|twogiants|widechain|memgiant|latepeak|recc|gate|patched|patchedcpu|overhead|diag" >&2; exit 2 ;;
     esac
 done

@@ -416,6 +416,7 @@ lives in `agent-runs.md`'s rows, counted per round from there.
 | [229](round-229.md) | lane H - `UX-2310` (main's relay books red was the test's audit stand-in, not the books; `UX-2235` closed as superseded by it), `UX-2311` (main's vfork zombie-leader timing flake: a leader still exiting; the breaker's three passes widened the fix to a vsize-gated scan of every thread); `UX-2226` measured on BuildStream 2.8.2, three classes, none stale, still open |
 | [228](round-228.md) | lane W, the jobserver wrapper rows - `UX-2065` (a relay's unopened sub-pool closes its pipe), `UX-2062` (stripped MAKEFLAGS makes named, report-only default for `D2`), `UX-2011` (report-only); `UX-2063` held after four breaker Highs (jsgate predicts make's open before its parse); filed `UX-2290`..`UX-2296` |
 | [226](round-226.md) | the scenario lab - `UX-2271`..`UX-2277` closed (the vCPU meter, the payload, modelled sensors, the topology generator, a cgroup v2 per lab run, the checkers, the opt-in cost table); `UX-2270` left open (its Decision stops at v4.3; the lab's v4.5-v4.7 has no breaker pass); `UX-2280`..`UX-2287` filed |
+| [232](round-232.md) | lane R2, "the patched arm's extra CPU" - `UX-2370` (the +31% on `13-mixed-graph` is builders 8 against 2, not the patch: `off` at 8 builders burns the same 210 s, outside the elements in `buildbox-fuse` and `sh`); `UX-2371` filed |
 
 ## Verification Log
 

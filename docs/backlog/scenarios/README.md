@@ -244,6 +244,8 @@ task file, which is the only place it ever lived twice.
 | UX-2283 | [the hook splits each process's wall into CPU, run-queue wait and blocked time](UX-2283-the-hook-splits-each-processs-wall-into-cpu-run-queue-wait-and-blocked-time.md) | capture | High | R4, R5 | 🔴 Not Started |
 | UX-2284 | [a contention curve per tool class and host class is fitted from real captures at different widths](UX-2284-a-contention-curve-per-tool-class-and-host-class-is-fitted-from-real-captures-at-different-widths.md) | capture | High | R4, R5 | 🔴 Not Started |
 | UX-2285 | [the payload charges seconds through a measured contention curve, inside its observed range only](UX-2285-the-payload-charges-seconds-through-a-measured-contention-curve-inside-its-observed-range-only.md) | capture | Medium | R4, R5 | 🔴 Not Started |
+| UX-2286 | [the scenario lab runs one small topology in CI on a host with real bst](UX-2286-the-scenario-lab-runs-one-small-topology-in-ci-on-a-host-with-real-bst.md) | capture | Medium | R4, R5 | 🔴 Not Started |
+| UX-2287 | [a raise at the restore loop's back-edge escapes signals held](UX-2287-a-raise-at-the-restore-loops-back-edge-escapes-signals-held.md) | guards | Medium | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

@@ -503,10 +503,12 @@ def _leg(leg: Leg, reading: dict, state: pathlib.Path, runner) -> None:
         code, stdout = runner(leg, leg_dir)
     except Exception as exc:  # a broken leg is recorded; the next one still runs
         code, stdout = -1, f"{type(exc).__name__}: {exc}"
+    parsed = parse(leg, leg_dir, stdout)
+    refused = (parsed.get("patched") or {}).get("problems") and not reading.get("dry_run")  # retried, not DONE
     reading["legs"][leg.name] = {
         **entry,
-        **parse(leg, leg_dir, stdout),
-        "status": "ok" if code == 0 else "failed",
+        **parsed,
+        "status": "ok" if code == 0 and not refused else "failed",
         "exit_code": code,
         "ended": _now(),
         "leg_wall_s": round(time.monotonic() - t0, 1),

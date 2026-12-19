@@ -36,11 +36,13 @@ six arms in the dry run's `patched` entry; drop the leg and it reds.
 **Premise:** held — the owner's run had no `--bst-patch` leg.
 
 `tools/owner_reading.py` carries `patched` (rows `UX-2216`, `UX-2215`; 40 min upper bound), and its entry
-keeps `tools/patched_arms.py`'s reading beside the builds. `--dry-run` writes the six arms x three repeats.
+keeps `tools/patched_arms.py`'s reading beside the builds; a measured leg the reader refuses is `failed`, so a
+resumed run repeats it. `--dry-run` writes the six arms x three repeats.
 
 | Mutation | Reddened |
 |---|---|
 | the `patched` leg removed from `LEGS` | `test_every_row_has_a_leg_and_every_leg_carries_its_arms` (rows miss `UX-2215`, `UX-2216`) |
+| a measured leg whose reader refused its evidence kept `ok` (Codex P1 on #425) | `test_a_measured_patched_leg_the_reader_refuses_is_failed_and_retried` |
 
 ### Deviation from the Required Fix
 

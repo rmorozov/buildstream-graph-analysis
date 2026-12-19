@@ -161,3 +161,16 @@ def test_a_fresh_plan_keeps_the_reading_and_its_state(tmp_path):
     assert o.main(["--dry-run", "--plan", "--fresh", "--out", str(tmp_path / "reading.json")], runner=Recorder()) == 0
     assert (tmp_path / "reading.json").is_file() and not (tmp_path / "reading.json.old").exists()
     assert sorted(p.name for p in (tmp_path / "reading.json.d").iterdir()) == before
+
+
+def test_a_measured_patched_leg_the_reader_refuses_is_failed_and_retried(tmp_path):
+    # fake_leg leaves no stamped bst log, so patched_arms.read() refuses every build
+    leg = o.BY_NAME["patched"]
+    measured = {"dry_run": False, "legs": {}}
+    o._leg(leg, measured, tmp_path, o.fake_leg)
+    entry = measured["legs"]["patched"]
+    assert entry["exit_code"] == 0 and entry["patched"]["problems"]
+    assert entry["status"] == "failed"
+    dry = {"dry_run": True, "legs": {}}
+    o._leg(leg, dry, tmp_path, o.fake_leg)
+    assert dry["legs"]["patched"]["status"] == "ok"

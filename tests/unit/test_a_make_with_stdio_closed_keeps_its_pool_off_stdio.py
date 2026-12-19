@@ -1,4 +1,4 @@
-"""UX-2063, UX-2290, UX-2291: a make with stdin, stdout or stderr closed keeps its pool's width, and a recipe still fails.
+"""UX-2063, UX-2290, UX-2291, UX-2293: a make with stdio closed keeps its pool's width, and a recipe still fails.
 
 Real make behind the wrappers under a FIFO pool of 4 (three bytes): a top `-j8` runs two sub-makes `-j8` of six 0.4 s
 jobs each, on `+` lines (4.2.1, 4.3) and on `+` and plain lines (4.4.1), under -O none, target and recurse, with fds 0,
@@ -6,12 +6,13 @@ jobs each, on `+` lines (4.2.1, 4.3) and on `+` and plain lines (4.4.1), under -
 clean or a dead auth word, and relayed (no preload), each peaks at most 4, rc 0, and the vault gets its three bytes
 back; gated, 4.4.1's plain line under -Otarget with fds 1+2 closed ends rc 2, no job run, as plain make. A make that
 prints its own lines with two of fds 0-2 closed keeps the same width; a relayed `make -Orecurse` with no -jN (the `as
---hold` route) on 4.2.1 and 4.3 with fds 1+2 closed ends rc 0. A recipe's shell `echo x` with stdout closed ends make
-rc 2, gated past a dead auth word or relayed, on 4.2.1, 4.3 and 4.4.1; gated, `echo x >&2` with stderr closed ends as
-plain make under every -O mode. `3,2` with fds 1+2 closed on 4.3 leaves fd 2 closed: make runs -j1, tokens kept. A
-gated make with fds 1+2 closed holds neither but fd 2 read-only (4.2.1, 4.3); a stand-in GNU make's FIFOs from pipe,
-pipe2, dup, open and openat land above 2, a regular file low. Every cell runs under RLIMIT_AS 2 GiB: a 4.2.1 recursing
-under -O grows until it is killed. Every width cell that runs jobs peaks above 1: a relay that never answers is not one.
+--hold` route) on 4.2.1 and 4.3 with fds 1+2 closed ends rc 0. A recipe's shell `echo x` with stdout closed ends make rc
+2 under -O none, target, line and recurse, gated or relayed, on 4.2.1, 4.3 and 4.4.1; gated, `echo x >&2` ends as plain
+make with stderr closed under every -O mode. `3,2` with fds 1+2 closed on 4.3 leaves fd 2 closed: make runs -j1, tokens
+kept. A gated make with fds 1+2 closed holds neither but fd 2 read-only (4.2.1, 4.3); a stand-in GNU make's FIFOs from
+pipe, pipe2, dup, open and openat land above 2, a regular file low. Every cell runs under RLIMIT_AS 2 GiB: a 4.2.1
+recursing under -O grows until it is killed. Every width cell that runs jobs peaks above 1: a relay that never answers
+is not one.
 """
 
 import os
@@ -151,16 +152,19 @@ def test_a_relayed_make_with_no_width_and_stdio_closed_ends_whole(tmp_path, make
     assert (rc, ran, back) == (0, 12, sorted(b"+++")) and peak <= 4, (version, rc, peak, ran, back, err)
 
 
+@pytest.mark.parametrize("opts", ["", "-Otarget", "-Oline", "-Orecurse"])
 @pytest.mark.parametrize("close", [(1,), (1, 2)], ids=["fd 1", "fds 1+2"])
 @pytest.mark.parametrize("version", VERSIONS)
-@pytest.mark.parametrize("route", ["gated, dead word", "relay"])
-def test_a_recipe_writing_to_a_closed_stdout_still_fails(tmp_path, makes, helper, gate, version, close, route):  # noqa: F811
+@pytest.mark.parametrize("route", ["gated, clean", "gated, dead word", "relay"])
+def test_a_recipe_writing_to_a_closed_stdout_still_fails(tmp_path, makes, helper, gate, version, close, route, opts):  # noqa: F811
     (tmp_path / "M").write_text("all: ; @echo x;\n")  # `;` runs the shell's echo: uutils' /bin/echo exits 0 on EBADF
-    preload, flags = (gate, DEAD) if route.startswith("gated") else (None, CLEAN)
+    preload = gate if route.startswith("gated") else None
+    flags = DEAD if route == "gated, dead word" else CLEAN
     vault = _pool(tmp_path)
     try:
         proc = subprocess.run(
-            ["make", "-f", "M", "-j4"], cwd=tmp_path, env=_env(tmp_path, makes(version), helper, preload, flags),
+            ["make", "-f", "M", "-j4", *filter(None, [opts])], cwd=tmp_path,
+            env=_env(tmp_path, makes(version), helper, preload, flags),
             capture_output=True, text=True, timeout=60, preexec_fn=_closing(close),
         )  # fmt: skip
     finally:

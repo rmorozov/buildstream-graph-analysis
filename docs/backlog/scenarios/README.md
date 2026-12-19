@@ -220,6 +220,7 @@ task file, which is the only place it ever lived twice.
 | UX-2232 | [a SIGINT before bst's exec crashes the keeper without D](UX-2232-a-sigint-before-bsts-exec-crashes-the-keeper-without-d.md) | capture | Medium | R5 | 🔴 Not Started |
 | UX-2233 | [a privileged launch binary clears the keeper's death signal](UX-2233-a-privileged-launch-binary-clears-the-keepers-death-signal.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-2234 | [a signal the keeper does not forward kills it without D](UX-2234-a-signal-the-keeper-does-not-forward-kills-it-without-d.md) | capture | Low | R5 | 🔴 Not Started |
+| UX-2236 | [a late bst kill reads balanced false, one token short](UX-2236-a-late-bst-kill-reads-balanced-false-one-token-short.md) | capture | Medium | R5 | 🔴 Not Started |
 | UX-2251 | [a broker takes the builder token at the sandbox, in the scheduler's order](UX-2251-a-broker-takes-the-builder-token-at-the-sandbox.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-2278 | [recc remote execution runs on a second virtual pool the jobserver does not govern](UX-2278-recc-remote-execution-runs-on-a-second-virtual-pool-the-jobserver-does-not-govern.md) | capture | Low | R4, R5 | 🔴 Not Started |
 | UX-2279 | [a modelled step declares its peak rss so memory-bound topologies reach the MemoryGate](UX-2279-a-modelled-step-declares-its-peak-rss-so-memory-bound-topologies-reach-the-memorygate.md) | capture | Low | R4, R5 | 🔴 Not Started |
@@ -233,6 +234,8 @@ task file, which is the only place it ever lived twice.
 | UX-2287 | [a raise at the restore loop's back-edge escapes signals held](UX-2287-a-raise-at-the-restore-loops-back-edge-escapes-signals-held.md) | guards | Medium | R4 | 🔴 Not Started |
 | UX-2288 | [the architecture document names none of the patched pool, the keeper or the scenario lab](UX-2288-the-architecture-document-names-none-of-the-patched-pool-the-keeper-or-the-scenario-lab.md) | docs | Low | — | 🔴 Not Started |
 | UX-2289 | [the lab's real-run cells are refused under a loaded four-core host](UX-2289-the-labs-real-run-cells-are-refused-under-a-loaded-four-core-host.md) | guards | Medium | — | 🔴 Not Started |
+| UX-2312 | [a folded assembler never reaches the topology, so its real as STARTs read as free runs](UX-2312-a-folded-assembler-never-reaches-the-topology-so-its-real-as-starts-read-as-free-runs.md) | capture | Medium | — | 🔴 Not Started |
+| UX-2313 | [a meter that closes without its closing row settles its runs as passed, costs kept](UX-2313-a-meter-that-closes-without-its-closing-row-settles-its-runs-as-passed-costs-kept.md) | capture | High | — | 🔴 Not Started |
 | UX-2390 | [a relayed make 4.4 with stdout and stderr closed, under output sync, lets a recipe write stderr](UX-2390-a-relayed-make-4-4-with-stdout-and-stderr-closed-under-output-sync-lets-a-recipe-write-stderr.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2391 | [a dead pair as the last auth word lets a gated make run past its pool](UX-2391-a-dead-pair-as-the-last-auth-word-lets-a-gated-make-run-past-its-pool.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-2392 | [a fortified openat in make is never lifted off a closed stdio fd](UX-2392-a-fortified-openat-in-make-is-never-lifted-off-a-closed-stdio-fd.md) | capture | Low | R4 | 🔴 Not Started |

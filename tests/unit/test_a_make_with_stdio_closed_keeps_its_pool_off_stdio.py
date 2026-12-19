@@ -2,7 +2,7 @@
 
 Real make 4.4.1 behind the wrappers under a FIFO pool of 4 (three bytes), no preload: a top `-j8` runs two sub-makes
 `-j8` of six 0.4 s jobs each on `+` or plain lines, with and without -Orecurse, fds 0, 1, 2 or 1+2 closed: each peaks
-at most 4 and the vault gets its three bytes back (UX-2291's -Orecurse fds 1+2 cell left out). A recipe's `echo x`
+at most 4 and the vault gets its three bytes back (UX-2291's -Orecurse fds 1+2 cell left out). A recipe's shell `echo x`
 with stdout closed ends make rc 2, gated past a dead auth word or relayed, on 4.2.1, 4.3 and 4.4.1.
 """
 
@@ -82,7 +82,7 @@ def test_a_relayed_make_with_stdio_closed_keeps_its_pools_width(tmp_path, makes,
 @pytest.mark.parametrize("version", VERSIONS)
 @pytest.mark.parametrize("route", ["gated, dead word", "relay"])
 def test_a_recipe_writing_to_a_closed_stdout_still_fails(tmp_path, makes, helper, gate, version, close, route):  # noqa: F811
-    (tmp_path / "M").write_text("all: ; @echo x\n")
+    (tmp_path / "M").write_text("all: ; @echo x;\n")  # `;` runs the shell's echo: uutils' /bin/echo exits 0 on EBADF
     preload, flags = (gate, DEAD) if route.startswith("gated") else (None, CLEAN)
     vault = _pool(tmp_path)
     try:

@@ -464,14 +464,19 @@ def _recipe(el):
     jobs = "1" if el["notparallel"] else "%{max-jobs}"
     bs = el["build_system"]
     artifact, dest = el["artifact"], "/usr/bin" if el["exec"] else "/usr/lib"
+    # make reads its width from MAKEFLAGS, which bga's shim replaces with the pool's auth; an argv -jN would mint its own
+    pooled = bs in ("make", "cmake-make")
+    width = "" if pooled else f" -j{jobs}"
     if bs.startswith("cmake"):
         gen = "Ninja" if bs.endswith("ninja") else "Unix Makefiles"
         configure = [f'cmake -S . -B build -G "{gen}"']
-        build_cmd, artifact = f"cmake --build build -j{jobs}", f"build/{artifact}"
+        build_cmd, artifact = f"cmake --build build{width}", f"build/{artifact}"
     else:
-        configure, build_cmd = [], f"{bs} -j{jobs}"
+        configure, build_cmd = [], f"{bs}{width}"
     deps = ["toolchain.bst"] + el["deps"]
     text = "kind: manual\ndepends:\n" + "".join(f"- filename: {d}\n  type: build\n" for d in deps)
+    if pooled:
+        text += f"environment:\n  MAKEFLAGS: -j{jobs}\n"
     text += f"sources:\n- kind: local\n  path: src/{el['name'][:-4]}\nconfig:\n  strip-commands: []\n"
     if configure:
         text += "  configure-commands:\n" + "".join(f"  - {c}\n" for c in configure)

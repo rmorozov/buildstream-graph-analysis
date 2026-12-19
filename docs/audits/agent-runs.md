@@ -1546,15 +1546,15 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 226 | breaker | opus-5-5 | UX-2283 design breaker 2 | 100k | — | — | — | — | no transcript in the container; model from the breaker's agent file |
 | 226 | breaker | opus-5-5 | UX-2283 design breaker 3 | 101k | — | — | — | — | no transcript in the container; model from the breaker's agent file |
 | 226 | session | opus-5-5 | round 226: the scenario lab lane's session | — | — | — | — | round 226 closed | no transcript in the container |
-| 233 | architect | opus-5-5 | lane S review of the Decision | 78k | 15 | 3.3 m | — | review of the Decision | no transcript in the container; figures from the brief, cost unknown |
-| 233 | breaker | opus-5-5 | design pass on the Decision | 145k | 51 | 15.5 m | — | 0 new High | no transcript in the container; figures from the brief, cost unknown |
-| 233 | implementer | opus-5-5 | lane S build: jsgate lift, stdio_hold (opus, medium) | 340k | 191 | 153.8 m | — | the fix commits | no transcript in the container; figures from the brief, cost unknown |
-| 233 | verifier | opus-5-5 | opus verifier, lane S rows | 145k | 69 | 30.4 m | — | 7 of 8 PASS; UX-2063 HOLD answered in c63b5f50d | no transcript in the container; figures from the brief, cost unknown |
-| 233 | verifier | haiku-5-5 | blind Haiku verifier (high), UX-2292 | 131k | 34 | 11.5 m | — | UX-2292 HOLD answered in 572278657; filed cell did not reproduce | no transcript in the container; figures from the brief, cost unknown |
-| 233 | breaker | opus-5-5 | build pass on 35cbdfd93 | 144k | 63 | 21.5 m | — | 0 High; Med folded into UX-2390, two Lows fixed | no transcript in the container; figures from the brief, cost unknown |
-| 233 | breaker | opus-5-5 | fix pass on 35cbdfd93 | 45k | 21 | 3.1 m | — | 0 new; UX-2392 filed | no transcript in the container; figures from the brief, cost unknown |
-| 233 | closer | haiku-5-5 | round 233 close, steps 1-6 | — | — | — | — | round document, ledger rows, history row | no transcript; the closer's own figures unknown |
-| 233 | session | opus-5-5 | lane S: UX-2063, UX-2290..UX-2296 closed; UX-2390..UX-2392 filed | — | — | — | — | round 233 closed | an estimate; tokens and cost unknown |
+| 233 | architect | sonnet-5-5 | lane S review of the Decision | 68k | 16 | 49.5 m | $0.47 | review of the Decision | raw F_DUPFD, stdio_free left in, EMFILE policy, missing Class/Split/Question |
+| 233 | breaker | opus-5-5 | design pass on protoA (UX-2063) | 137k | 52 | 61.7 m | $2.60 | 0 new High | probe files must be copied into tests/unit to import the fixtures |
+| 233 | implementer | opus-5-5 | UX-2063 lane S build: jsgate lift, stdio_hold (mechanical) | 1863k | 192 | 224.8 m | $19.43 | 7 commits, 8 rows closed | three mutations needed extra cells to redden; full touching selector not run (~80 min) |
+| 233 | verifier | opus-5-5 | UX-2063 verifier (opus) | 280k | 70 | 256.1 m | $3.46 | 7 of 8 PASS; UX-2063 record HOLD answered in c63b5f50d | 150 s per mutation on the stdio file; touching run killed by a restart |
+| 233 | verifier | haiku-5-5 | UX-2063 blind verifier (haiku, high) | 129k | 35 | 237.2 m | $0.16 | UX-2292 HOLD answered in 572278657 | Outcome mutation counts are for other -k selections |
+| 233 | breaker | opus-5-5 | build pass on 0ef09568b | 142k | 64 | 247.1 m | $2.80 | 0 High; Med folded into UX-2390, two Lows fixed | the guard file has no helper module to reuse cells |
+| 233 | breaker | opus-5-5 | fix pass on 35cbdfd93 | 43k | 22 | 3.1 m | $0.62 | 0 new; UX-2392 filed | a scratch path typo landed probes in the worktree root |
+| 233 | closer | haiku-5-5 | round 233 close | 71k | 34 | 4.9 m | $0.04 | UX-2392 filed, round document, ledger rows | no costs in the brief; left two guards red |
+| 233 | session | opus-5-5 | lane S: UX-2063, UX-2290..UX-2296 closed; UX-2390..UX-2392 filed | 793k | 167 | 252.6 m | $15.38 | round 233 closed | two compactions; the stdio walk costs 150 s a run |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and

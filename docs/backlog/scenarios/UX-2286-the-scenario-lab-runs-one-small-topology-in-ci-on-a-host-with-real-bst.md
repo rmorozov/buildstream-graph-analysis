@@ -8,7 +8,7 @@
 
 The lab rows UX-2271..2277 are guarded on this container, which has no bst, bwrap or built hook, so every guard drives the lab with fake capture commands. The lab's real path (the patched bst, the jobserver arms, the hook-off arm, acct(2) under bwrap's pid namespace) runs nowhere. The bst-examples job already has real bst and a built hook.
 
-Round 230 landed the step (`tools/vcpu/smoke.py`, `bst-examples`): locally it ran in 27 s, both `off` runs passed and
+Round 230 landed the step (`tools/vcpu/smoke.py`, in the bst examples job): run here, both `off` runs passed and
 both `auto` runs were refused (drift 1 run, lateness 1 run), so its notice judged no pool run. The row stays open
 until a runner mutation reds it, which needs UX-2333's measured bounds so the pool arm is judged at all.
 

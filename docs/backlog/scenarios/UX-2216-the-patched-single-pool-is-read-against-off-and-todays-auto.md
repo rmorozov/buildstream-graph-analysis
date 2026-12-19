@@ -1,6 +1,6 @@
 # UX-2216: the patched single pool is read against off and today's auto
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-2213 | **Found by:** Ruslan, 2026-12-15 (the BuildStream integration analysis) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:CodSpeed x64
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-2213 | **Found by:** Ruslan, 2026-12-15 (the BuildStream integration analysis) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:CodSpeed x64
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 

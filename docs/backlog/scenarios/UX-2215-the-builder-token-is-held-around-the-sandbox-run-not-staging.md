@@ -1,6 +1,6 @@
 # UX-2215: the builder token is held around the sandbox run, not through staging and commit
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-2213 | **Found by:** Ruslan, 2026-12-15 (the BuildStream integration analysis) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:CodSpeed x64
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-2213 | **Found by:** Ruslan, 2026-12-15 (the BuildStream integration analysis) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:CodSpeed x64
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 
@@ -56,6 +56,11 @@ mixed   patched         8           6.7%
 The share grows with builders: eight jobs stage and commit at once against one CAS. Below the 10% bar put to
 Ruslan for the broker (`UX-2210`'s Decision named none), so `UX-2251` stays Low until a 16-core or real-project
 reading says otherwise.
+
+| Mutation (`test_the_patched_reading_counts_slot_seconds_outside_the_sandbox.py`) | Reddened |
+|---|---|
+| `Running commands` not subtracted from the slot | 3 of 4 |
+| an unstamped log accepted | 1 |
 
 ### Deviation from the Required Fix
 

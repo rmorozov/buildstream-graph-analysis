@@ -1,6 +1,6 @@
 # UX-2250: the owner's reading carries the patched pool's three arms
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-2017, UX-2213 | **Found by:** Ruslan, 2026-12-18 (D3 of the 12-18 backlog overview) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-2017, UX-2213 | **Found by:** Ruslan, 2026-12-18 (D3 of the 12-18 backlog overview) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
 
 **Guard:** `tests/unit/test_the_owner_reading_resumes_and_records.py`
 

@@ -19,7 +19,8 @@ track: judgement: settle writes back when a withdraw is pending, or the controll
 
 ## Required Fix
 
-A pending withdraw takes the scheduler's next released token before harvest does.
+A pending withdraw takes the scheduler's next released token before harvest does: the withdraw ticket of
+`UX-2140`'s Decision (one Decision for both rows, round 231), the second of its two commits.
 
 ## Out of Scope
 

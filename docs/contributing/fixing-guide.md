@@ -382,6 +382,7 @@ tools/bst_baseline_set.py    assembling a baseline set from published refs
 tools/jobserver_arms.py      an off/auto Plane 2 pair read by width (UX-905)
 tools/recc_arms.py          js / recc / both arms, cold and warm, read by width and hit rate - UX-1812 (open)
 tools/owner_reading.py       the owner's 16-core legs, resumable, into one JSON (UX-2017)
+tools/patched_arms.py        off / auto / patched arms by width, and slot seconds outside the sandbox (UX-2216)
 tools/hang_witness.py        what a quiet build waits on: processes, FIFOs,
                          the pool's unread tokens (UX-905)
 tools/jobserver/__init__.py  the jobserver subtool's declared surface; only
@@ -398,6 +399,7 @@ tools/jobserver/bst_patch.py  `--bst-patch`'s launcher, run by bst's own python:
                          that moved, then installs bst_scheduler
 tools/jobserver/bst_scheduler.py  inside bst: a builder past the first holds a
                          vault token, `TokenResources`
+tools/jobserver/keeper.py  bst's child subreaper: `D` once bst's tree has left
 tools/jobserver/client/      the jobserver client: `token.c` (`bga-token`) and
                          the token-holding wrappers it serves
 tools/jobserver/lifecycle.py  `Pool`, the pool from its first open to its last close:

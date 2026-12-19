@@ -5,6 +5,7 @@ sharer's write never touches the guard its creator's thread reads, and a pid rea
 """
 
 import collections
+import ctypes
 import os
 import re
 import shutil
@@ -28,6 +29,7 @@ PROGRAM_C = r"""
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/mount.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
@@ -48,6 +50,15 @@ static void *spawn(void *arg) {
     }
     return arg;
 }
+static volatile int go, ready;
+static void *spawn_at_go(void *arg) { while (!go) usleep(100); return spawn(arg); }
+static void slow_exit(void) { /* a memfd only this thread's table holds: its exit's last close, after exit_mm */
+    static char mb[1 << 20];
+    if (unshare(CLONE_FILES)) _exit(5);
+    int m = memfd_create("slow", 0);
+    for (int i = 0; i < 64; i++) if (write(m, mb, sizeof(mb)) != sizeof(mb)) _exit(6);
+}
+static void *slow_then_exit(void *arg) { slow_exit(); __atomic_add_fetch(&ready, 1, __ATOMIC_SEQ_CST); while (!go) usleep(100); pthread_exit(arg); }
 static volatile pid_t victim;
 static void *killer(void *arg) { while (victim == 0) usleep(1000); usleep(300000); kill(victim, SIGKILL); return arg; }
 static char stack[1 << 16] __attribute__((aligned(16)));
@@ -66,6 +77,21 @@ int main(int argc, char **argv) {
     if (!strcmp(mode, "chroot")) { if (chroot(".") != 0) return 3; o("r2"); return 0; } /* no /proc in here */
     if (!strcmp(mode, "failexec")) { execl("/nonexistent", "x", (char *)NULL); o("r2"); spawn(NULL); return 0; }
     if (!strcmp(mode, "zleader")) { pthread_t t; pthread_create(&t, NULL, spawn, NULL); pthread_exit(NULL); }
+    if (!strcmp(mode, "zslow") || !strcmp(mode, "zslow2")) { /* the leader's exit frees 64 MB past its exit_mm */
+        pthread_t t, w;
+        if (mode[5]) pthread_create(&w, NULL, slow_then_exit, NULL); /* a lower tid than the spawner's, exiting too */
+        pthread_create(&t, NULL, spawn_at_go, NULL);
+        slow_exit();
+        while (ready < (mode[5] ? 1 : 0)) usleep(100);
+        go = 1;
+        pthread_exit(NULL);
+    }
+    if (!strcmp(mode, "rawfork")) { /* a raw fork's child: no wrapper marks it, kcmp alone says another memory */
+        pid_t c = (pid_t)syscall(SYS_fork);
+        if (c == 0) { o("c1"); _exit(0); }
+        waitpid(c, NULL, 0);
+        return 0;
+    }
     if (!strcmp(mode, "daemon")) { return daemon(1, 1) != 0; } /* the child exits by exit(), never opening */
     if (!strcmp(mode, "vkill")) { /* V dies in its install's copy write; F, whose TLS V shared, opens r2 after */
         pid_t f = fork();
@@ -167,6 +193,13 @@ def _through_a_full_pipe(hook, argv, cwd, prefix=()):
     return tracer.parse_open_records(text)["f.bst"]["paths"], most
 
 
+def _kcmp_answers():
+    """Whether this host's kcmp works, as test_a_copied_window_is_taken_once_and_shared_for_free.py asks it."""
+    number = {"x86_64": 312, "aarch64": 272}.get(os.uname().machine)
+    libc = ctypes.CDLL(None, use_errno=True)
+    return number is not None and libc.syscall(number, os.getpid(), os.getpid(), 1, 0, 0) == 0
+
+
 def _named(cwd, *names):
     return {str(cwd / name) for name in names}
 
@@ -185,6 +218,29 @@ def test_a_vfork_child_after_its_owners_failed_exec_writes_no_copy(built, tmp_pa
 def test_a_vfork_child_beside_a_leader_gone_by_pthread_exit_writes_no_copy(built, tmp_path):
     hook, program = built
     assert _most_blocks(hook, program, "zleader", tmp_path) <= 2, "a zombie leader's group still runs in its memory"
+
+
+@pytest.mark.parametrize("mode", ["zslow", "zslow2"], ids=["leader", "leader and a lower tid"])
+def test_a_vfork_child_beside_a_leader_still_exiting_writes_no_copy(built, tmp_path, mode):
+    """UX-2311: a leader past dropping its memory and not yet a zombie reads another memory by kcmp and no `Z`; so
+    does a thread exiting beside it, which only a scan of every thread answers past."""
+    hook, program = built
+    assert _most_blocks(hook, program, mode, tmp_path) <= 2, "an exiting leader's group still runs in its memory"
+
+
+def test_a_raw_fork_child_in_a_pid_namespace_reading_the_hosts_proc_keeps_its_opens(built, tmp_path):
+    """UX-2311 (breaker): a host tid the scan reads answers kcmp -1 here, which is no proof the child shares memory."""
+    hook, program = built
+    if subprocess.run(["unshare", "-rpf", "true"], capture_output=True).returncode != 0:
+        pytest.skip(NO_PIDNS)
+    if not _kcmp_answers():  # without kcmp a raw fork child folds into its parent's window by design
+        pytest.skip("kcmp does not answer on this host")
+    (tmp_path / "r1").write_text("")
+    (tmp_path / "c1").write_text("")
+    log = tmp_path / "trace.log"
+    env = {**_env(hook, log), "LD_PRELOAD": hook}
+    subprocess.run(["unshare", "-rpf", program, "rawfork"], env=env, cwd=tmp_path, check=True)
+    assert str(tmp_path / "c1") in tracer.parse_open_records(log.read_text())["f.bst"]["paths"]
 
 
 def test_a_daemon_child_that_never_opens_writes_its_parents_copy(built, tmp_path):

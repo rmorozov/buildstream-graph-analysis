@@ -5,6 +5,7 @@
     wide-chain   PLANE2 E1 E2 ...    every chain element wider than one job
     memory-giant PLANE2 E FLOOR_MB   the element's peak RSS per job >= FLOOR_MB
     late-peak    TRACE_LOG E K       what ends after E's last cc1 peaks >= K x its largest cc1
+    killed-bst   TRACE_LOG LEDGER    UX-2220: cc1s at once <= the ceiling, none ending after bst's refund
 
 Prints one line (the step's `::notice::`) and exits 1 when the property
 does not hold. A committed module, not a `run:` one-liner (`UX-354`).
@@ -14,6 +15,7 @@ import gzip
 import json
 import os
 import sys
+import time
 
 
 def _plane2(path):
@@ -99,7 +101,52 @@ def late_peak(trace_log, element, k):
     return ok, line
 
 
-CHECKS = {"two-giants": two_giants, "wide-chain": wide_chain, "memory-giant": memory_giant, "late-peak": late_peak}
+def _cc1_spans(trace_log, wall):
+    """`(start, end)` on the wall clock per cc1 with both lines, and `{(inv, pid): start}` of those with no END (a TERM)."""
+    spans, started = [], {}
+    with open(trace_log, encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            word, _, rest = line.partition(" ")
+            head, _, cmd = rest.rstrip("\n").partition(" cmd=")
+            if word not in ("START", "END") or os.path.basename(cmd.split(" ", 1)[0]) not in ("cc1", "cc1plus"):
+                continue
+            fields = dict(token.split("=", 1) for token in head.split(" ") if "=" in token)
+            key = (fields.get("inv"), fields["pid"])  # a pid is per sandbox namespace; the invocation tells them apart
+            if word == "START":
+                started[key] = float(fields["ts"]) + wall
+            elif key in started:
+                spans.append((started.pop(key), float(fields["ts"]) + wall))
+    return spans, started
+
+
+def killed_bst(trace_log, ledger, wall=None):
+    wall = time.time() - time.monotonic() if wall is None else float(wall)  # the hook's ts is CLOCK_MONOTONIC
+    spans, silent = _cc1_spans(trace_log, wall)
+    with open(ledger, encoding="utf-8") as handle:
+        rows = [json.loads(row) for row in handle if row.strip()]
+    ceiling = [row for row in rows if row.get("event") == "final"][-1].get("ceiling")
+    refunds = [row["t"] for row in rows if row.get("event") == "leaked" and row.get("tool") == "bst-scheduler"]
+    starts = [start for start, _ in spans] + list(silent.values())  # no END: running to the end, as far as known
+    events = sorted([(start, 1) for start in starts] + [(end, -1) for _, end in spans])
+    running = top = 0
+    for _, step in events:
+        running += step
+        top = max(top, running)
+    last = max([end for _, end in spans] + list(silent.values()), default=None)  # an unfinished cc1 ran at its START
+    gap = None if not refunds or last is None else min(refunds) - last
+    ok = bool(spans) and ceiling is not None and top <= ceiling and (gap is None or gap >= 0)
+    shown = None if gap is None else round(gap, 2)  # rounded for the line only, never for the verdict
+    line = f"cc1s {len(spans)} (no END {len(silent)}) most_overlapping={top} ceiling={ceiling} refund_after_last_cc1={shown}s"
+    return ok, line
+
+
+CHECKS = {
+    "two-giants": two_giants,
+    "wide-chain": wide_chain,
+    "memory-giant": memory_giant,
+    "late-peak": late_peak,
+    "killed-bst": killed_bst,
+}
 
 
 def main(argv):

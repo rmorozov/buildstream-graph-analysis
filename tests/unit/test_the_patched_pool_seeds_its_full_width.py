@@ -26,10 +26,10 @@ def _seed_through_main(tmp_path, monkeypatch, *, patched, builders, share, jobse
 
     monkeypatch.delenv(cli.JOBSERVER_SEED_TYPED_ENV, raising=False)
     monkeypatch.delenv("BGA_ADMISSION", raising=False)
-    monkeypatch.setattr(os, "cpu_count", lambda: CORES)
+    monkeypatch.setattr(tracer, "usable_cpus", lambda: CORES)
     monkeypatch.setattr(tracer, "read_jobserver_metadata_for_build", lambda *a: (8, None, None, {}, {}, {}))
     monkeypatch.setattr(tracer, "run_traced_build", fake_run_traced_build)
-    monkeypatch.setattr(tracer, "bst_patch_preflight", lambda cmd, env, project: list(cmd))
+    monkeypatch.setattr(tracer, "bst_patch_preflight", lambda cmd, env, project: (list(cmd), "2.8.2"))
     monkeypatch.setattr(tracer, "opening_share", lambda: share)
     raw_log = tmp_path / "raw.log"
     raw_log.write_bytes(b"")
@@ -88,7 +88,7 @@ def test_the_resolver_ignores_builders_only_under_the_patch():
 @pytest.mark.parametrize("jobserver", [["--jobserver", "auto"], ["--jobserver=auto"]])
 @pytest.mark.parametrize("patch", [["--bst-patch", "jobserver"], ["--bst-patch=jobserver"]])
 def test_every_spelling_of_the_flags_reaches_the_resolver(monkeypatch, jobserver, patch):
-    monkeypatch.setattr(os, "cpu_count", lambda: CORES)
+    monkeypatch.setattr(tracer, "usable_cpus", lambda: CORES)
     tail = ["--", "bst", "--builders", "16", "build", "x.bst"]
     argv = cli._translate_capture_jobserver(["capture", "run", *jobserver, *patch, "proj", "out", *tail])
     seed = [tok for tok in argv if tok.startswith("--jobserver-seed=")] or [argv[argv.index("--jobserver-seed") + 1]]
@@ -115,7 +115,7 @@ def test_take_snapshot_resolves_the_seed_with_the_flag(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("abbreviation", ["--bst-p", "--bst"])
 def test_an_abbreviated_switch_is_refused_not_half_read(tmp_path, monkeypatch, capsys, abbreviation):
-    monkeypatch.setattr(os, "cpu_count", lambda: CORES)
+    monkeypatch.setattr(tracer, "usable_cpus", lambda: CORES)
     argv = ["capture", "run", "--jobserver", "auto", abbreviation, "jobserver", str(tmp_path), "out.json"]
     argv = cli._translate_capture_jobserver([*argv, "--", "bst", "--builders", "16", "build", "x.bst"])
     with pytest.raises(SystemExit) as refused:

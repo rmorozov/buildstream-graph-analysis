@@ -55,6 +55,10 @@ from .memory import MemoryGate, read_build_memory
 cpu_sampler = None
 
 
+#: UX-2220: `bst_scheduler.TOOL`, spelled here: that module runs in bst's interpreter, never a worker's.
+SCHEDULER_TOOL = "bst-scheduler"
+
+
 #: UX-1515: the closed set of `cause` values a control row carries, one per reason the controller has.
 CONTROLLER_CAUSES = (
     "no_sample",
@@ -257,6 +261,7 @@ class PoolController:
         self.ledger_path = ledger_path
         self._holders = _HolderTail(ledger_path) if ledger_path else None
         self._dead_unpaid: dict = {}  # UX-1462 review 4: the last audit's verified-dead holders it could not refund
+        self._latches: list = []  # UX-2220: [fd, "pending" | "drained" | "never"], one per keeper so far
         if ledger_path:
             open(ledger_path, "w", encoding="utf-8", opener=regular_file).close()  # UX-1664: a planted FIFO/link raises
             open(ledger_path + _ACQUIRES, "w", encoding="utf-8", opener=regular_file).close()  # UX-1643: from 0
@@ -449,6 +454,24 @@ class PoolController:
         if self.ledger_path:
             _append_row(self.ledger_path, {"event": "surplus", "tokens": surplus, "pool": self.pool, "t": time.time()})
 
+    def hold_scheduler(self, fd: int) -> None:
+        """UX-2220: one more keeper's D pipe; a bst-scheduler refund waits until every one so far reads D."""
+        os.set_blocking(fd, False)
+        self._latches.append([fd, "pending"])
+
+    def _drained(self) -> bool:
+        """Each pending latch read once: `D` drained, anything else or EOF never, nothing yet pending; open only when
+        every latch is drained. One reader at a time: the audit thread, or `stop` after its join."""
+        for latch in list(self._latches):
+            if latch[1] != "pending":
+                continue
+            try:
+                data = os.read(latch[0], 1)
+            except OSError:  # EAGAIN: the keeper is still draining
+                continue
+            latch[1] = "drained" if data == b"D" else "never"
+        return all(latch[1] == "drained" for latch in self._latches)
+
     def audit_leaks(self) -> list[dict]:
         """UX-852: outstanding wrapper tokens vs. the process table.
 
@@ -463,7 +486,11 @@ class PoolController:
         if holders is None or self.broker_owns_audit:
             return []
         leaked_rows, self._dead_unpaid = [], {}
-        for key, tool, tokens, own in _gone_holders(holders):  # UX-1552: each element's holds on a key apart
+        gone = _gone_holders(holders)
+        drained = self._drained()  # UX-2220: after the tail's second refresh, so every bst in it has its latch
+        for key, tool, tokens, own in gone:  # UX-1552: each element's holds on a key apart
+            if tool == SCHEDULER_TOOL and not drained:
+                continue
             pid = key[0]
             if not tokens:  # UX-1657: nothing to refund, but the hold is closed
                 _append_row(self.ledger_path, _closed_empty(holders, key, tool, own) | {"t": time.time()})
@@ -556,7 +583,8 @@ class PoolController:
         # UX-1528 review: a broker owns the verdict and reads the ledger itself; its holders here are informational
         gone, unsure = {}, False
         if holders is not None and not self.broker_owns_audit:  # UX-1822: judged after the count, not at the audit
-            gone, unsure = _judged_at_read(holders)
+            withheld = frozenset() if self._drained() else frozenset({SCHEDULER_TOOL})  # UX-2220
+            gone, unsure = _judged_at_read(holders, withheld)
         dead = {key: max(tokens, self._dead_unpaid.get(key, 0)) for key, tokens in gone.items()}
         debt, outstanding = (None, None) if holders is None else _dead_and_live(holders, self._dead_unpaid | dead)
         surplus = max(self.surplus_max, vault - self.pool)  # UX-1512 review: a vault read above the pool is a mint

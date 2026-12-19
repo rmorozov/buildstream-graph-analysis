@@ -5,6 +5,7 @@ sharer's write never touches the guard its creator's thread reads, and a pid rea
 """
 
 import collections
+import ctypes
 import os
 import re
 import shutil
@@ -192,6 +193,13 @@ def _through_a_full_pipe(hook, argv, cwd, prefix=()):
     return tracer.parse_open_records(text)["f.bst"]["paths"], most
 
 
+def _kcmp_answers():
+    """Whether this host's kcmp works, as test_a_copied_window_is_taken_once_and_shared_for_free.py asks it."""
+    number = {"x86_64": 312, "aarch64": 272}.get(os.uname().machine)
+    libc = ctypes.CDLL(None, use_errno=True)
+    return number is not None and libc.syscall(number, os.getpid(), os.getpid(), 1, 0, 0) == 0
+
+
 def _named(cwd, *names):
     return {str(cwd / name) for name in names}
 
@@ -225,6 +233,8 @@ def test_a_raw_fork_child_in_a_pid_namespace_reading_the_hosts_proc_keeps_its_op
     hook, program = built
     if subprocess.run(["unshare", "-rpf", "true"], capture_output=True).returncode != 0:
         pytest.skip(NO_PIDNS)
+    if not _kcmp_answers():  # without kcmp a raw fork child folds into its parent's window by design
+        pytest.skip("kcmp does not answer on this host")
     (tmp_path / "r1").write_text("")
     (tmp_path / "c1").write_text("")
     log = tmp_path / "trace.log"

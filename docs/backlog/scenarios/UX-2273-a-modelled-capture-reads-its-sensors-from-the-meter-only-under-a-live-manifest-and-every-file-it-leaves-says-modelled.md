@@ -1,6 +1,6 @@
 # UX-2273: a modelled capture reads its sensors from the meter, only under a live manifest, and every file it leaves says modelled
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-2270 | **Found by:** Ruslan, 2026-12-18 (the scenario lab, UX-2270's route) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-2270 | **Found by:** Ruslan, 2026-12-18 (the scenario lab, UX-2270's route) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** tests/unit/test_a_modelled_capture_reads_only_the_accountants_sensors.py, tests/unit/test_every_core_count_reader_is_named_by_the_model.py
 

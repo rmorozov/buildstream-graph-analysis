@@ -1,6 +1,6 @@
 # UX-2275: the lab builds a topology at each N and arm, reaps every run, and refuses a saturated harness
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-2271, UX-2272, UX-2273, UX-2274 | **Found by:** Ruslan, 2026-12-18 (the scenario lab, UX-2270's route) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-2271, UX-2272, UX-2273, UX-2274 | **Found by:** Ruslan, 2026-12-18 (the scenario lab, UX-2270's route) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** tests/unit/test_nothing_the_lab_starts_outlives_it.py, tests/unit/test_a_lab_run_is_refused_when_its_harness_lagged.py
 

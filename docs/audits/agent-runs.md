@@ -1481,6 +1481,34 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 223 | general-purpose | sonnet-5-5 | walk seed 11, driving half, 0.8.0 gate | 99k | 32 | 4.0 m | $0.37 | report; three new filings, judged by the session | no bwrap, so no patched build; BuildStream venvs reached the launcher |
 | 223 | researcher | sonnet-5-5 | review 52, markers 1614 -> 1620 | 93k | 32 | 5.2 m | $0.35 | one red guard, two register drifts | a merge-added document hides from --diff-filter=A |
 | 223 | session | opus-5-5 | the catch-up onto #423, UX-2197 and the 0.8.0 cut (UX-2198) | 300k | 70 | 60 m | $6.00 | round 223 closed; cut pushed with the tag clauses red | an estimate |
+| 226 | implementer | sonnet-5-5 | UX-2271, UX-2272, UX-2273, UX-2274, UX-2275, UX-2276, UX-2277 first builds (seven runs, one row) | — | — | — | — | seven rows built and merged; UX-2275 and UX-2277 re-built as tracks A and B | no transcript in the container; model from UX-2270's row table |
+| 226 | verifier | sonnet-5-5 | UX-2271, UX-2272, UX-2273, UX-2274, UX-2275, UX-2276 verifier, first builds (one row; run count not given) | — | — | — | — | — | no transcript in the container |
+| 226 | verifier | haiku-5-5 | UX-2271, UX-2272, UX-2273, UX-2274, UX-2275, UX-2276 blind verifier, first builds (one row; run count not given) | — | — | — | — | — | no transcript in the container |
+| 226 | verifier | sonnet-5-5 | UX-2277 verify-2277-s | 63k | — | — | — | HOLD, then fixed | no transcript in the container |
+| 226 | verifier | haiku-5-5 | UX-2277 verify-2277-h | — | — | — | — | pass | no transcript in the container |
+| 226 | fix | — | fix 226a | — | — | — | — | — | no transcript in the container; no Decision names a fix's model |
+| 226 | fix | — | fix 226b | 162k | — | — | — | — | no transcript in the container; no Decision names a fix's model |
+| 226 | fix | — | fix 2277b | 208k | — | — | — | — | no transcript in the container; no Decision names a fix's model |
+| 226 | integrator | opus-5-5 | integrator 226b | 248k | — | — | — | — | no transcript in the container; model from the integrator's agent file |
+| 226 | breaker | opus-5-5 | breaker passes 1-3 (tokens are pass 3's) | 144k | — | — | — | — | no transcript in the container; model from the breaker's agent file |
+| 226 | breaker | opus-5-5 | breaker pass 4 | 101k | — | — | — | — | no transcript in the container; model from the breaker's agent file |
+| 226 | architect | opus-5-5 | architect v4.4-v4.6 | 184k | — | — | — | — | no transcript in the container; model from the architect's agent file |
+| 226 | breaker | opus-5-5 | design breakers on v4.4 | 129k | — | — | — | — | no transcript in the container; model from the breaker's agent file |
+| 226 | breaker | opus-5-5 | design breakers on v4.5 | 119k | — | — | — | — | no transcript in the container; model from the breaker's agent file |
+| 226 | breaker | opus-5-5 | design breakers on v4.6 | 112k | — | — | — | — | no transcript in the container; model from the breaker's agent file |
+| 226 | implementer | opus-5-5 | UX-2275 track A, the re-build on a cgroup per run (1fc16efce) | 341k | — | — | — | merged; read by code breaker passes 5-7, no verifier pair | no transcript in the container; model from UX-2270 v4.5's Split (A opus medium) |
+| 226 | implementer | sonnet-5-5 | UX-2277 track B, the re-build on A's contract (3710e922d) | 279k | — | — | — | merged; read by code breaker passes 5-7, no verifier pair | no transcript in the container; model from UX-2270 v4.5's Split (B sonnet high) |
+| 226 | breaker | opus-5-5 | breaker pass 5 | 174k | — | — | — | — | no transcript in the container; model from the breaker's agent file |
+| 226 | fix | — | fix pass 5 | 247k | — | — | — | — | no transcript in the container; no Decision names a fix's model |
+| 226 | breaker | opus-5-5 | breaker pass 6 | 89k | — | — | — | — | no transcript in the container; model from the breaker's agent file |
+| 226 | fix | — | fix pass 6 | 120k | — | — | — | — | no transcript in the container; no Decision names a fix's model |
+| 226 | breaker | opus-5-5 | breaker pass 7 | 62k | — | — | — | — | no transcript in the container; model from the breaker's agent file |
+| 226 | fix | — | fix pass 7 | 62k | — | — | — | — | no transcript in the container; no Decision names a fix's model |
+| 226 | architect | opus-5-5 | architect-2283 | 172k | — | — | — | — | no transcript in the container; model from the architect's agent file |
+| 226 | breaker | opus-5-5 | UX-2283 design breaker 1 | — | — | — | — | — | no transcript in the container; model from the breaker's agent file |
+| 226 | breaker | opus-5-5 | UX-2283 design breaker 2 | 100k | — | — | — | — | no transcript in the container; model from the breaker's agent file |
+| 226 | breaker | opus-5-5 | UX-2283 design breaker 3 | 101k | — | — | — | — | no transcript in the container; model from the breaker's agent file |
+| 226 | session | opus-5-5 | round 226: the scenario lab lane's session | — | — | — | — | round 226 closed | no transcript in the container |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1493,7 +1521,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand four hundred and fifty-nine rows already say: a researcher that reads a document
+What the one thousand four hundred and eighty-seven rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

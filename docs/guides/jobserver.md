@@ -61,7 +61,13 @@ Builders: 3 with --jobserver off, max-jobs 4 - a small host: 4 cores, no more th
 - **Peak host memory 448 MB → 1611 MB** on the `max-jobs: 3` pair. Check
   it on memory-tight agents.
 - **About 2.3s fixed** per build: one `bst show` before the build starts
-  (`UX-1011`).
+  (`UX-1011`) - unless it runs beside the build (`UX-2354`). It does when
+  nothing bst reads can move `max-jobs` past bga's prediction: argv's last
+  `--max-jobs`, else the one config file bst reads, else `min(cores, 8)`.
+  An option exporting `max-jobs`, an `(@)` include, a junction target, a
+  bare `bst build`, `--plan`, admission or `--bst-patch` keep it first. A
+  show that reads another `max-jobs` prints a warning, and no sandbox
+  joins. Each capture prints one line naming every step it paid first.
 
 ## What not to do
 

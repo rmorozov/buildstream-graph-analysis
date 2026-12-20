@@ -80,6 +80,7 @@ SITES = (
     (_TRACER, "read_cpu_sample", 'startswith("cpu")', "accountant", _SAMPLER),
     ("tools/bst_native_build_tracer.py", "usable_cpus", "cpu_count", "manifest", "--jobserver-capacity N"),
     ("tools/bst_native_build_tracer.py", "usable_cpus", "sched_getaffinity", "manifest", "--jobserver-capacity N"),
+    ("tools/bst_show_beside.py", "predict_max_jobs", "sched_getaffinity", "real", "bst's own cpu_count(8) reads it"),
     ("tools/dev_mutation.py", "main", "cpu_count", "real", _DEV),
     ("tools/jobserver/client/token.c", "cpus", "CPU_COUNT", "manifest", "BST_TRACE_WRAPPER_CAP behind --cap"),
     ("tools/jobserver/client/token.c", "cpus", "CPU_COUNT", "manifest", "BST_TRACE_WRAPPER_CAP behind --cap"),

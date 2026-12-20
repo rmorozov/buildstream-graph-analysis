@@ -290,6 +290,7 @@ from ..jobserver.shim_policy import (
     _project_max_jobs_env,
     _respect_composed,
     _setenv_value,
+    await_show,
     build_root_key,
     compiler_safe_auth,
     jobserver_decision,
@@ -298,6 +299,7 @@ from ..jobserver.shim_policy import (
     ninja_is_client,
     parse_element_max_jobs,
     recipe_promise,
+    refusal,
     resolve_auth_override,
     style_for_make_version,
 )
@@ -1286,6 +1288,7 @@ def record_jobserver_decision(
         }
         if unresolved:
             record["element_unresolved"] = True
+        record.update(refusal())  # UX-2354: `await_show` dropped this sandbox's jobserver
         forced = kind_context.get("forced_auth")
         if forced and decision != JOBSERVER_PINNED:
             record["forced_style"], record["forced_by"] = forced
@@ -1759,6 +1762,7 @@ def open_jobserver_fd() -> tuple[Optional[int], Optional[str]]:
     `fifo:` style (GNU Make >= 4.4) opens nothing here - `make` opens the
     bound path itself inside the sandbox - so only the path is returned.
     """
+    await_show(os.environ)  # UX-2354: the show beside bst lands first, and may drop the jobserver
     jobserver_path = os.environ.get("BST_TRACE_JOBSERVER")
     if not jobserver_path:
         return None, None

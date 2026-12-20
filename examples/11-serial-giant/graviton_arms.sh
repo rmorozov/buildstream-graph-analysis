@@ -113,7 +113,9 @@ print("pool %s idle %s starved %s admit %s wait %.1fs rank %s psiw %s" % (pool.g
       (pool.get("memory") or {}).get("psi_memory_withdraws")) + " rssw %s" % (pool.get("memory") or {}).get("rss_withheld")
       + "".join(" %s %d" % (c, sum(b["count"] for b in (pool.get("decisions") or {}).get("by_cause") or [] if b["cause"] == c))
                 for c in ("cpu_psi", "outside_load", "own_demand", "rss_unsettled"))
-      + " tickets %s" % ("-" if pool.get("tickets_booked") is None else pool["tickets_booked"]))' "$1"
+      + " tickets %s" % ("-" if pool.get("tickets_booked") is None else pool["tickets_booked"])
+      + " joined %d/%d" % (sum(d.get("decision") == "joined" and not d.get("refused") for d in r.get("jobserver_decisions") or []),
+                           len(r.get("jobserver_decisions") or [])))' "$1"
 }
 
 binaries() {  # the heaviest element's top binaries by kernel-measured CPU (UX-69)
@@ -196,7 +198,9 @@ build() {  # build <arm> <repeat> <plane2 path or -> -- <command...>
     cpu=$(python3 -c "print(f'{$b1 - $b0:.0f}')")
     js=$([ "$plane2" = - ] && echo - || (cd "$OLDPWD_REPO" && shares "$plane2"; binaries "$plane2"
         { ! per_element || elements "$plane2"; }) | paste -sd' ' -)
-    echo "$arm wall ${wall}s $(tail_s "$OUT/$arm-$i.log" "$wall") cpu ${cpu}s mem ${mem}M giant-peak $p $js" | tee -a "$OUT/builds.txt"
+    case "$arm $js" in auto*" joined 0/"*) echo "::error title=$arm::no sandbox joined the jobserver ($js)"; exit 1 ;; esac  # UX-2354
+    steps=$(sed -n 's/^[0-9.]* \(bga head: .*\)$/\1/p' "$OUT/$arm-$i.log" | tail -1)  # UX-2354: the capture's own line at bst's exec
+    echo "$arm wall ${wall}s $(tail_s "$OUT/$arm-$i.log" "$wall") cpu ${cpu}s mem ${mem}M giant-peak $p $js ${steps:-bga head: none printed}" | tee -a "$OUT/builds.txt"
 }
 
 for i in 1 2 3; do

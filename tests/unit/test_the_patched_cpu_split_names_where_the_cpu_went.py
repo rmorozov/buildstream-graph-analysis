@@ -52,3 +52,21 @@ def test_a_stock_patched_arm_and_a_missing_capture_are_refused(tmp_path):
     problems = p.read(tmp_path)["problems"]
     assert any("ran stock bst" in x for x in problems)
     assert any("mixed-off-1: no capture" in x for x in problems)
+
+
+def test_an_element_without_measured_cpu_refuses_the_split(tmp_path):
+    _build(tmp_path, "off", 1, 160.0, {"giant.bst": 100.0})
+    report = tmp_path / "mixed-off-1.json"
+    cost = json.loads(report.read_text())
+    cost["binary_cost"]["narrow-01.bst"] = {"available": False, "note": "no CPU time was measured"}
+    report.write_text(json.dumps(cost))
+    assert any("no measured CPU for narrow-01.bst" in x for x in p.read(tmp_path)["problems"])
+
+
+def test_a_process_older_than_the_sampler_counts_from_its_first_sample():
+    tick = p._TICK
+    seen = {
+        ("10", 50): ("runner", 1000 * tick, 1003 * tick),  # started before the sampler at 100
+        ("20", 150): ("cc1", 0, 4 * tick),  # started after: all of it
+    }
+    assert p.account(seen, 100) == {"runner": 3.0, "cc1": 4.0}

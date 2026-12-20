@@ -75,8 +75,18 @@ it, is `UX-2371`.
 | A3 | a `patched` arm without the live line accepted | 1 |
 | A4 | the stat parse splits at the first `)` | 1 |
 | A5 | a missing capture accepted | 1 |
+| A6 | an element with no measured CPU accepted (Codex P1 on #434) | 1 |
+| A7 | a process older than the sampler counted from zero (Codex P2 on #434) | 1 |
+| A8 | the age test against zero instead of the sampler's own start | 1 |
 
 ### Deviation from the Required Fix
 
 None. The sampler misses processes shorter than 0.2 s, so its per-command figures are lower bounds; the split
 itself is host busy minus Plane 2's traced CPU and does not depend on it.
+
+Codex on #434 found two holes in the reader behind this reading. An element whose `binary_cost` was not
+`available` was dropped, so its CPU would have read as outside; the reader now refuses such a build. A process
+older than the sampler counted its whole lifetime; it now counts from its first sample. The second inflates only
+long-lived commands (the kernel's `migration/N` threads read 5.7 s in every arm), which subtract out of the deltas
+above; `buildbox-fuse` and `sh` are born inside each build. Whether run 50503098503 had an unavailable element
+is not readable here (the artifact is 403), so its table stands on the reader as it was.

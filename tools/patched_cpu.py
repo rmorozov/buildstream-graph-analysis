@@ -1,11 +1,12 @@
 """UX-2370: where `graviton_arms.sh patchedcpu`'s arms spend host CPU - inside the elements, or outside them.
 
 `sample FILE` polls every process's own utime+stime (keyed by pid and start time) until SIGTERM, then writes the
-CPU seconds per command name; a process shorter than the 0.2 s period is missed, so it is a lower bound. `read OUT`
-takes per arm the medians over repeats of: host busy CPU, the elements' traced CPU (Plane 2's
-`binary_cost[*].measured_cpu_us`), their difference (bst, casd, the sandbox launchers, bga), the traced CPU by
-binary summed over elements, the sampled CPU by command, and each element's traced CPU. A build with no capture,
-or a `patched` arm whose log lacks the patch's live line, is refused.
+CPU seconds per command name; a process older than the sampler counts from its first sample, and one shorter
+than the 0.2 s period is missed, so it is a lower bound. `read OUT` takes per arm the medians over repeats of:
+host busy CPU, the elements' traced CPU (Plane 2's `binary_cost[*].measured_cpu_us`), their difference (bst,
+casd, the sandbox launchers, bga), the traced CPU by binary summed over elements, the sampled CPU by command,
+and each element's traced CPU. A build with no capture, an element with no measured CPU, or a `patched` arm
+whose log lacks the patch's live line, is refused.
 
     python3 -m tools.patched_cpu sample FILE
     python3 -m tools.patched_cpu read OUT
@@ -33,10 +34,20 @@ def stat_cpu(text):
     return head.partition("(")[2], int(f[19]), int(f[11]) + int(f[12])
 
 
+def account(seen, t0):
+    """CPU seconds per command from `{(pid, start): (comm, first_cpu, last_cpu)}`; a process started before the
+    sampler (start ticks below `t0`) counts only what it spent after its first sample."""
+    by = {}
+    for (_, start), (comm, first, last) in seen.items():
+        by[comm] = by.get(comm, 0.0) + (last - (first if start < t0 else 0)) / _TICK
+    return {k: round(v, 2) for k, v in by.items()}
+
+
 def sample(path, period=0.2):
     seen, stop = {}, []
     signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
     me = os.getpid()
+    t0 = stat_cpu(pathlib.Path("/proc/self/stat").read_text())[1]
     while not stop:
         for pid in os.listdir("/proc"):
             if not pid.isdigit() or int(pid) == me:
@@ -45,12 +56,10 @@ def sample(path, period=0.2):
                 comm, start, cpu = stat_cpu(pathlib.Path(f"/proc/{pid}/stat").read_text())
             except (OSError, ValueError, IndexError):
                 continue
-            seen[(pid, start)] = (comm, cpu)
+            first = seen.get((pid, start), (comm, cpu, cpu))[1]
+            seen[(pid, start)] = (comm, first, cpu)
         time.sleep(period)
-    by = {}
-    for comm, cpu in seen.values():
-        by[comm] = by.get(comm, 0.0) + cpu / _TICK
-    pathlib.Path(path).write_text(json.dumps({k: round(v, 2) for k, v in by.items()}, sort_keys=True))
+    pathlib.Path(path).write_text(json.dumps(account(seen, t0), sort_keys=True))
 
 
 def _median(values):
@@ -74,6 +83,8 @@ def read(out):
             continue
         cost = json.loads(report.read_text()).get("binary_cost") or {}
         elements = {e: (c.get("measured_cpu_us") or 0) / 1e6 for e, c in cost.items() if c.get("available")}
+        if unmeasured := sorted(e for e, c in cost.items() if not c.get("available")):
+            problems.append(f"mixed-{arm}-{i}: no measured CPU for {', '.join(unmeasured)}, so outside would hold it")
         binaries = {}
         for c in cost.values():
             for b in c.get("by_cpu") or []:

@@ -872,6 +872,10 @@ CHECKS = (
         "every task file names its guard, and the guard exists (UX-1092)",
         lambda: checks.guard_problems(SCENARIOS, TESTS_ROOT),
     ),
+    (
+        "a breaker Low is a line until its second sighting (UX-2414)",
+        lambda: checks.low_problems(SCENARIOS, REPO / "docs/audits"),
+    ),
 )
 
 

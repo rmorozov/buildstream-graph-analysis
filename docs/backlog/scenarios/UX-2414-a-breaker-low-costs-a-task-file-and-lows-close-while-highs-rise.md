@@ -1,8 +1,8 @@
 # UX-2414: a breaker Low costs a task file, and Lows close while Highs rise
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the workflow review of 2026-12-19 and its advisor pass (Ruslan's thread "Review agentic workflow cost and speed"; doc https://claude.ai/artifact/4Tzjvg2kazhEvMBWofGuou) | **Serves:** the backlog overviews and the architect, who read every open row | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the workflow review of 2026-12-19 and its advisor pass (Ruslan's thread "Review agentic workflow cost and speed"; doc https://claude.ai/artifact/4Tzjvg2kazhEvMBWofGuou) | **Serves:** the backlog overviews and the architect, who read every open row | **Topic:** guards | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; `test_a_bookkeeping_finding_is_one_line.py` reads drifts, not a breaker's Lows
+**Guard:** test_a_breaker_low_is_one_line_until_seen_twice.py
 
 ## Motivation
 
@@ -23,6 +23,20 @@ track: judgement
 1. A breaker's Low is one line in the round document, promoted to a row on a second sighting.
 2. The open Lows are parked out of the overviews' default reading.
 3. A lane's plan takes an area's open Highs before its Lows, or says why not.
+
+## Decision
+
+Route:     (1) A breaker Low is the line `- low · `path` · <fault class> · <what breaks> · `<input>`` under `## Breaker Lows` in the round document; its key, derived not written, is `sha1("path · class")[:7]` via `dev_bookkeeping.derive_key`, the class from breaker.md's closed list of seven. A key seen in two round documents needs a task file whose `**Low:** `path` · class` header derives it, and a breaker-found Low task file needs that second sighting. (2) `dev_close_task.py --open` prints the open index, High and Medium only, ending "N Lows parked, by area; `--open --lows` lists them"; the orient skill makes it the overview's default reading. No new glyph. (3) `outranked(ids)` maps each Low to the open 🔴/🟡 Highs of its `**Area:**` outside the batch: `--open UX-a UX-b …` exits 1 naming them at plan time; `--move` refuses an outranked Low without `--over-high <why>`, which is written into the closed row.
+Rejected:  `docs/backlog/bookkeeping.md` lines (UX-994 cap, SWEEP_LIMIT=3 would drop an unseen defect); key on file + invariant (free text, fails open); a parked glyph (ripples through STATUS_WORDS, both glyph checks, `--counts`); a `## Parked` README table (placement committed beside a priority, UX-996); a guard over closed round documents (later Highs would red old documents).
+Files:     .claude/agents/breaker.md, tools/dev_breaker_due.py, tools/_close_task_checks.py, tools/dev_close_task.py, docs/contributing/rules.md, .claude/skills/orient/SKILL.md, three guards below
+Size:      about 140 lines of code, 150 of tests
+Guard:     test_a_breaker_low_is_one_line_until_seen_twice.py; test_open_lows_are_parked_out_of_the_overview.py; test_an_areas_open_highs_are_taken_before_its_lows.py
+Mutation:  sightings threshold `>= 2` to `>= 1`, or drop the first-sighting refusal (guard 1); drop the priority filter in `--open` (guard 2); `outranked()` ignoring Area or status (guard 3)
+Class:     optimization: rows filed per breaker pass r228 6 over 4 passes (4 Low), r229 0 over 3, r231 4 over 4 (4 Low); a first-sighting Low files 0 after. Default reading 230 open rows to 113.
+Invariant: none
+Proof:     none (not systems code)
+Split:     A part (1); B parts (2)+(3); overlap one CHECKS line and rules.md. Each bounded, `sonnet` at `high`.
+Question:  Area granularity — `tools` holds 23 of 26 open Highs and 87 of 117 Lows, so nearly every tools Low needs `--over-high`. Session's call: keep Area (mechanical, `area_problems()` validates it); the reason line is the "or says why not" the row asks for.
 
 ## Out of Scope
 

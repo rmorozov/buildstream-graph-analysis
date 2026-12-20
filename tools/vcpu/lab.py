@@ -235,7 +235,7 @@ def reference_bounds(runs) -> dict:
     out = dict(BOUNDS)
     for name in TIMING:
         seen = [run["harness"][name]["value"] for run in runs if name in run["harness"]]
-        seen = [v for v in seen if isinstance(v, (int, float))]
+        seen = [v for v in seen if isinstance(v, (int, float)) and v > 0]  # 0.0 is an empty p99, not a reading
         out[name] = 2 * max(seen) if seen else BOUNDS[name]
     drift = [run["harness"]["sensor_drift"] for run in runs if "sensor_drift" in run["harness"]]
     read = [d for d in drift if d.get("compared") and isinstance(d.get("value"), (int, float))]

@@ -445,3 +445,16 @@ def test_a_tick_preempted_between_its_clock_reads_is_an_outlier_not_a_drifting_c
     assert checks.clock_offset(ticks) == 1000.0
     ticks[8:20] = [{**t, "wall": t["wall"] + 0.2} for t in ticks[8:20]]  # 13 of 400: past the 1% each side admits
     assert checks.clock_offset(ticks) is None
+
+
+def test_a_short_run_or_a_low_outlier_keeps_the_whole_spread():
+    """The verifier on round 236: two ticks 1 s apart joined, and 4 low outliers refused where 4 high ones joined."""
+    assert (
+        checks.clock_offset(
+            [{"row": "tick", "mono": 0.0, "wall": 1000.0}, {"row": "tick", "mono": 1.0, "wall": 1002.0}]
+        )
+        is None
+    )
+    ticks = [{"row": "tick", "mono": t, "wall": 1000.0 + t} for t in range(400)]
+    low = [{**t, "wall": t["wall"] - 0.2} if i < 3 else t for i, t in enumerate(ticks)]
+    assert checks.clock_offset(low) == 1000.0

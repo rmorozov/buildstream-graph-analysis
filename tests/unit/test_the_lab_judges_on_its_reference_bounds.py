@@ -156,3 +156,15 @@ class TestJudgeHandsTheLabsBoundsToTheHarness:
         with pytest.raises(Seen):
             lab.Lab.judge(lb, spec, None, {"json": "x.json", "log": "x.log"}, "r", (None, {"cpus": None}, 0, []))
         assert seen["bounds"] is mine
+
+
+class TestTheVerifiersHoles:
+    def test_an_empty_timing_reading_sets_no_bound_of_zero(self):
+        runs = [{"harness": harness(late=0.0, late_max=0.0)}, {"harness": harness(late=0.0, late_max=0.0)}]
+        values = lab.reference_bounds(runs)
+        assert values["lateness_p99_ms"] == lab.BOUNDS["lateness_p99_ms"] and values["start_lag_p99_ms"] == 6.0
+
+    def test_a_reference_whose_only_completed_runs_are_pool_runs_refuses(self):
+        broken = readings() | {("reference", "off", r): harness(exit_ok=False) for r in range(3)}
+        with pytest.raises(lab.Refused, match="3 of 6 runs completed, none on arm off"):
+            Staged(broken).execute(plan())

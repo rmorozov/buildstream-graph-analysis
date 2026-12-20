@@ -366,7 +366,8 @@ def clock_offset(rec) -> object:
 
     A tick preempted between its two clock reads is one outlier, not a clock that disagrees (UX-2450)."""
     diffs = sorted(r["wall"] - r["mono"] for r in rec if r.get("row") == "tick" and "wall" in r)
-    if not diffs or diffs[(99 * (len(diffs) - 1)) // 100] - diffs[(len(diffs) - 1) // 100] >= CLOCK_SPREAD_S:
+    cut = (len(diffs) - 1) // 100  # 1% off each end; under 101 ticks, none
+    if not diffs or diffs[len(diffs) - 1 - cut] - diffs[cut] >= CLOCK_SPREAD_S:
         return None
     return diffs[len(diffs) // 2]
 

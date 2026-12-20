@@ -36,14 +36,19 @@ not UX-2289's family.
 ## The gates
 
 - **No breaker**: `dev_breaker_due.py --base origin/main` reads `not due` (the lab is not systems code by its list).
-- **Verifier**: one sonnet verifier over the five commits; its verdicts are in the session's row.
+- **Verifier** (sonnet, five commits): HOLD on `make lint` (C901 `expand`, PLR0913 `c3`), fixed. Answered: a
+  0.0 timing reading set a bound of 0, the "none on arm off" refusal was unguarded, and the p1-p99 cut joined two
+  ticks 1 s apart and was asymmetric (now 1% off each end, none under 101 ticks). Left as stated: after an unwind
+  every owned signal is `SIG_IGN` until `install_handlers` (a hung teardown takes SIGKILL); C3's vault plane
+  falls back to the product's final-row vault when `vault_close` is unread, as C1 does; a pid whose comm never
+  prefixes its exe (`gcc` -> `x86_64-linux-gnu-gcc-13`) re-reads exe and environ each sample.
 
 ## Agents
 
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |
 |---|---|---|---|---|---|---|---|---|
 | session | opus-5-5 | unknown | lane T, round 236 | round 236 closed; UX-2289 open | 700k | 300 | 240 m | $14.00 |
-| verifier | sonnet-5-5 | unknown | verify UX-2333/2335/2336/2450, UX-2289 progress | see the session's reply | — | — | — | — |
+| verifier | sonnet-5-5 | unknown | verify UX-2333/2335/2336/2450, UX-2289 progress | HOLD on lint, fixed | 88k | 39 | 11.7 m | $0.60 |
 
 This document's commit ran with `BGA_SKIP_SELECTOR=1`: its dateline guard reads the first commit, which an
 uncommitted document cannot have.

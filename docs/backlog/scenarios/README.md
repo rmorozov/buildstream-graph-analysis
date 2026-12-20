@@ -191,7 +191,6 @@ task file, which is the only place it ever lived twice.
 | UX-2058 | [`bga-token relay N --` hands its child make the top make's own pipe, unnamed](UX-2058-bga-token-relay-n-hands-its-child-make-the-top-makes-own-pipe-unnamed.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-2060 | [a killed make leaves its fifo in the shared /tmp, and a later make with its pid stops](UX-2060-a-killed-make-leaves-its-fifo-in-the-shared-tmp-and-a-later-make-with-its-pid-stops.md) | guards | Medium | R4 | 🔴 Not Started |
 | UX-2061 | [a sandbox under a ceiling keeps every slot change until it is emitted](UX-2061-a-sandbox-under-a-ceiling-keeps-every-slot-change-until-it-is-emitted.md) | capture | Low | R4 | 🔴 Not Started |
-| UX-2063 | [a gated make with stdout or stderr closed, under output sync, lets its children mint](UX-2063-a-gated-make-with-stdout-or-stderr-closed-under-output-sync-lets-its-children-mint.md) | capture | High | R4 | 🔴 Not Started |
 | UX-2064 | [a gated sub-make warns that its -j resets the jobserver where plain make is silent](UX-2064-a-gated-sub-make-warns-that-its-j-resets-the-jobserver-where-plain-make-is-silent.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-2080 | [a tagged twin's vault hold is closed unpaid by its element's exit](UX-2080-a-tagged-twins-vault-hold-is-closed-unpaid-by-its-elements-exit.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2081 | [a late tagged row is refunded twice](UX-2081-a-late-tagged-row-is-refunded-twice.md) | capture | Medium | R4 | 🔴 Not Started |
@@ -234,10 +233,6 @@ task file, which is the only place it ever lived twice.
 | UX-2288 | [the architecture document names none of the patched pool, the keeper or the scenario lab](UX-2288-the-architecture-document-names-none-of-the-patched-pool-the-keeper-or-the-scenario-lab.md) | docs | Low | — | 🔴 Not Started |
 | UX-2289 | [the lab's real-run cells are refused under a loaded four-core host](UX-2289-the-labs-real-run-cells-are-refused-under-a-loaded-four-core-host.md) | guards | Medium | — | 🔴 Not Started |
 | UX-2371 | [`sh` and `buildbox-fuse` CPU is attributed to no element](UX-2371-sh-and-buildbox-fuse-cpu-is-attributed-to-no-element.md) | capture | Medium | R1, R4 | 🔴 Not Started |
-| UX-2290 | [a relayed make before 4.4 with stdout and stderr closed, under output sync, segfaults](UX-2290-a-relayed-make-before-4-4-with-stdout-and-stderr-closed-under-output-sync-segfaults.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-2291 | [a relayed make 4.4 with stdout and stderr closed under recursive output sync mints](UX-2291-a-relayed-make-4-4-with-stdout-and-stderr-closed-under-recursive-output-sync-mints.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-2292 | [a dead auth word naming a filled stdio ahead of the live word puts the pool on that fd](UX-2292-a-dead-auth-word-naming-a-filled-stdio-ahead-of-the-live-word-puts-the-pool-on-that-fd.md) | capture | Medium | R4 | 🔴 Not Started |
-| UX-2293 | [a recipe writing to a closed stdout under output sync ends make rc 0 once filled](UX-2293-a-recipe-writing-to-a-closed-stdout-under-output-sync-ends-make-rc-0-once-filled.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2350 | [a tick that outlives stop's join books a move after the final row](UX-2350-a-tick-that-outlives-stops-join-books-after-the-final-row.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-2351 | [bst's children inherit BGA_BST_PATCH and BGA_BST_PATCH_LEDGER](UX-2351-bst-s-children-inherit-the-patch-s-env.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-2352 | [a shim row lost to a full filesystem leaves no unrecorded mark](UX-2352-a-shim-row-lost-to-a-full-filesystem-leaves-no-unrecorded-mark.md) | capture | Low | R5 | 🔴 Not Started |
@@ -245,15 +240,16 @@ task file, which is the only place it ever lived twice.
 | UX-2354 | [a jobserver arm pays a 1.6 s head before bst builds anything](UX-2354-a-jobserver-arm-pays-a-1-6-s-head-before-bst-builds.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 | UX-2355 | [an admission arm hung for 82 minutes on the grant fixture](UX-2355-an-admission-arm-hung-82-minutes-on-the-grant-fixture.md) | capture | Medium | R5 | 🔴 Not Started |
 | UX-2356 | [the arms' ticket count reads a field the report dropped](UX-2356-the-arms-ticket-count-reads-a-field-the-report-dropped.md) | capture | Medium | R5 | 🔴 Not Started |
-| UX-2294 | [more than eight dead auth words leave a closed stdio unfilled](UX-2294-more-than-eight-dead-auth-words-leave-a-closed-stdio-unfilled.md) | capture | Low | R4 | 🔴 Not Started |
-| UX-2295 | [a backslashed auth option hides a magic-link word from jsgate](UX-2295-a-backslashed-auth-option-hides-a-magic-link-word-from-jsgate.md) | capture | Low | R4 | 🔴 Not Started |
-| UX-2296 | [a live relative auth word that names a stdio after make's chdir is filled into](UX-2296-a-live-relative-auth-word-that-names-a-stdio-after-make-s-chdir-is-filled-into.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2410 | [a test file a pull request adds first meets load and the floor Python on main](UX-2410-a-test-file-a-pull-request-adds-first-meets-load-and-the-floor-python-on-main.md) | guards | High | — | 🔴 Not Started |
 | UX-2411 | [main is unprotected, so a pull request merges ahead of its own checks](UX-2411-main-is-unprotected-so-a-pull-request-merges-ahead-of-its-own-checks.md) | guards | Medium | — | 🔴 Not Started |
 | UX-2412 | [bst-tests runs the whole suite twice more on every pull request](UX-2412-bst-tests-runs-the-whole-suite-twice-more-on-every-pull-request.md) | guards | Medium | — | 🔴 Not Started |
 | UX-2413 | [lanes collide on six registers each of them appends to](UX-2413-lanes-collide-on-six-registers-each-of-them-appends-to.md) | guards | High | — | 🔴 Not Started |
 | UX-2414 | [a breaker Low costs a task file, and Lows close while Highs rise](UX-2414-a-breaker-low-costs-a-task-file-and-lows-close-while-highs-rise.md) | guards | Medium | — | 🔴 Not Started |
 | UX-2415 | [the costliest lane has no price, and a session is priced before it ends](UX-2415-the-costliest-lane-has-no-price-and-a-session-is-priced-before-it-ends.md) | guards | Medium | — | 🔴 Not Started |
+| UX-2390 | [a relayed make 4.4 with stdout and stderr closed, under output sync, lets a recipe write stderr](UX-2390-a-relayed-make-4-4-with-stdout-and-stderr-closed-under-output-sync-lets-a-recipe-write-stderr.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-2391 | [a dead pair as the last auth word lets a gated make run past its pool](UX-2391-a-dead-pair-as-the-last-auth-word-lets-a-gated-make-run-past-its-pool.md) | capture | Medium | R4 | 🔴 Not Started |
+| UX-2392 | [a fortified openat in make is never lifted off a closed stdio fd](UX-2392-a-fortified-openat-in-make-is-never-lifted-off-a-closed-stdio-fd.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-2393 | [a held make fills a closed stdio fd its own pair names](UX-2393-a-held-make-fills-a-closed-stdio-fd-its-own-pair-names.md) | capture | Medium | R4 | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

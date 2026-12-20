@@ -9,7 +9,9 @@ The cells: fd 700 a regular file of 50 `+`, an empty file, /dev/null, a socket, 
 (refused: peak 3, 36 of 36 jobs, rc 0 where main reads the file's bytes as tokens or stops at EBADF), and the shim's
 O_RDWR FIFO (trusted: peak <= 4). A seeded walk draws the class, /proc, helper, gate, make, line, depth, stdin and
 MAKEFLAGS. The verdict table runs 27 classes through dash, bash, the no-/proc shell and `bga-token check`. Every gated
-cell preloads `jsgate.so` and first asserts `bga-token gate` says yes for its make.
+cell preloads `jsgate.so` and first asserts `bga-token gate` says yes for its make. Under a soft fd limit of 64 with
+3..63 taken but one or two, fd 1 closed, a gated 4.3 or 4.4.1 whose pool jsgate cannot lift above 2 keeps plain
+make's placement (UX-2063: it fails open) and runs its four jobs, rc 0, as plain.
 """
 
 import collections
@@ -447,3 +449,34 @@ def test_a_write_end_on_fd_0_named_as_the_read_end_is_refused(tmp_path, make_dir
         flags=" --jobserver-auth=0,701",
     )
     assert (got.rc, got.ran, got.peak) == (0, ALL, 1), got.err
+
+
+# A soft fd limit LIMIT, fds 3..LIMIT-FREE-1 /dev/null and fd 1 closed, then exec argv[3:].
+CROWD = (
+    "import os, resource, sys\n"
+    "limit, free = int(sys.argv[1]), int(sys.argv[2])\n"
+    "resource.setrlimit(resource.RLIMIT_NOFILE, (limit, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))\n"
+    "for fd in range(3, limit - free): os.dup2(0, fd)\n"
+    "os.close(1)\n"
+    "os.execv(sys.argv[3], sys.argv[3:])\n"
+)
+
+
+@pytest.mark.parametrize("free", [1, 2], ids=["no fd to lift to", "one fd to lift to"])
+@pytest.mark.parametrize("version", ["4.3", "4.4.1"])
+def test_a_pool_with_no_fd_above_stdio_keeps_plain_makes_place(tmp_path, make_dirs, gate, version, free):
+    """UX-2063: make's pool on fd 1 and one free fd >= 3 (its other end): the lift fails open, rc 0 as plain."""
+    (tmp_path / "M").write_text("J := a b c d\nall: $(J)\n$(J): ; @sleep 0.2; touch $@.ran\n")
+    (tmp_path / "crowd.py").write_text(CROWD)
+    arms = []
+    for preload in (None, gate):
+        env = _env(make_dirs(version))
+        if preload:
+            env["LD_PRELOAD"] = preload
+        argv = [sys.executable, "crowd.py", "64", str(free), str(make_dirs(version) / "make"), "-f", "M", "-j4"]
+        proc = subprocess.run(
+            argv, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL
+        )
+        ran = [p.unlink() for p in tmp_path.glob("*.ran")]
+        arms.append((proc.returncode, len(ran), proc.stderr.strip()))
+    assert arms[0] == arms[1] == (0, 4, ""), arms

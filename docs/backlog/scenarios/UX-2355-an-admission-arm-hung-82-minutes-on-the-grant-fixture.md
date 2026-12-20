@@ -13,6 +13,9 @@ printed nothing from 18:07:52 until the job was cancelled at 19:30:33. The next 
 The head carried round 231's controller change (`UX-2140`), which leaves a Broker run's own_demand off; whether the
 hang is that change or older is unknown.
 
+At 1800 lines it did not recur: bga-bench run 50666980132 (main eb924277f, x64) ran `auto-adm` 3 of 3, walls
+14.79 / 14.89 / 14.99 s against off 11.07 / 10.27 / 10.16 s, `admit 8`, `rss_unsettled` 22 each.
+
 ## Decomposition
 
 surfaces: `tools/jobserver/broker.py`, `tools/jobserver/admission.py`, `tools/jobserver/controller.py`

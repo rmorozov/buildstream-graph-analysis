@@ -99,9 +99,9 @@ def sessions(monkeypatch):
     verdicts = []
     real_burn = dev_new_tests._burn
 
-    def burn(count):
-        seen["burners"] = real_burn(count)
-        return seen["burners"]
+    def burn(count, into):
+        seen["burners"] = into
+        real_burn(count, into)
 
     def session(files):
         seen["files"].append(list(files))
@@ -177,3 +177,18 @@ class TestTheRun:
         dev_new_tests._session([MINTED])
         env = seen["env"] if seen["env"] is not None else os.environ
         assert MINTED not in env.get("PYTEST_ADDOPTS", "")
+
+    def test_a_signal_mid_spawn_still_reaps_what_started(self, monkeypatch):
+        started = []
+        real_popen = subprocess.Popen
+
+        def popen(*a, **kw):
+            if len(started) == 1:
+                raise SystemExit(143)
+            started.append(real_popen(*a, **kw))
+            return started[-1]
+
+        monkeypatch.setattr(subprocess, "Popen", popen)
+        with pytest.raises(SystemExit):
+            dev_new_tests.run([MINTED], repeats=1, burners=3)
+        assert started and all(b.poll() is not None for b in started)

@@ -59,8 +59,10 @@ def _session(files) -> int:
     ).returncode
 
 
-def _burn(count):
-    return [subprocess.Popen([sys.executable, "-c", "while True: pass"]) for _ in range(count)]
+def _burn(count, into):
+    # Appends as it spawns, so a signal mid-spawn leaves every started burner reapable.
+    for _ in range(count):
+        into.append(subprocess.Popen([sys.executable, "-c", "while True: pass"]))
 
 
 def _reap(burners):
@@ -79,8 +81,9 @@ def run(files, repeats=REPEATS, deadline_min=DEADLINE_MIN, burners=None) -> int:
     count = burner_count() if burners is None else burners
     started, managed, code = time.monotonic(), 0, 0
     before = signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
-    procs = _burn(count)
+    procs: list = []
     try:
+        _burn(count, procs)
         while managed < repeats:
             code = _session(files)
             managed += 1

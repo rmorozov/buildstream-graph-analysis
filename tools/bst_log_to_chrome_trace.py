@@ -79,6 +79,8 @@ BST_MAX_PUSH_RE = re.compile(r"Maximum Push Tasks:\s+(\d+)")
 # exists in wrapped logs and requires shell-quoting-aware parsing; see
 # tools/bst_extract_run.py (P4-10), which uses this.
 TARGETS_RE = re.compile(r"^\s*Targets:\s+(.*)$")
+# The Pipeline header's `failed <cache key> <element>` entry: a failure bst cached earlier.
+CACHED_FAILURE_RE = re.compile(r"^\s*failed\s+[0-9a-f]{64}\s+(\S+)\s*$")
 
 # `UX-612`: where the bst-invocation's opening timestamp came from -
 # and so where `wall_clock.start_us` came from, since that is the same
@@ -178,6 +180,7 @@ class WrapperTraceConverter:
         self.bst_native_max_jobs = None
         self.queue_summary = {}
         self.targets = None  # from "Targets:" header, comma-separated string as seen
+        self.cached_failures = set()  # elements the Pipeline header lists as `failed`
         # UX-55: {"build": {"processed": int, "skipped": int,
         # "failed": int}, "fetch": {...}} from the closing Pipeline
         # Summary. Empty when the log has none (a truncated capture,
@@ -407,6 +410,7 @@ class WrapperTraceConverter:
         targets_match = TARGETS_RE.search(text)
         if targets_match:
             self.targets = targets_match.group(1).strip()
+        self.cached_failures.update(CACHED_FAILURE_RE.findall(text))
         # UX-55: BuildStream's own closing Pipeline Summary, which states
         # how many elements each queue actually processed versus skipped
         # as already cached. This is the only place in the log that says

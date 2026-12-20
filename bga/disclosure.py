@@ -359,6 +359,7 @@ POLICIES = {
         "build_outcome.failed_count": "C",
         "build_outcome.failed_elements[]": "A",
         "build_outcome.interrupted": "C",
+        "build_outcome.replayed_failures[]": "A",
         "build_outcome.suspended.suspended_seconds": "C",
         "cache_capacity.cache_used_bytes": "C",
         "cache_capacity.cache_used_source": "B:provenance",

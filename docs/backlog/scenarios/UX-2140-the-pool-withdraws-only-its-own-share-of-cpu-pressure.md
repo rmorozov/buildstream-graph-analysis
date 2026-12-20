@@ -1,6 +1,6 @@
 # UX-2140: the pool withdraws only its own share of CPU pressure
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** UX-2016's Decision (round 217, 2026-12-11) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:CodSpeed x64
+**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-2354 | **Found by:** UX-2016's Decision (round 217, 2026-12-11) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:CodSpeed x64
 
 **Guard:** tests/unit/test_the_pool_withdraws_only_its_own_share_of_cpu_pressure.py, tests/unit/test_a_pending_withdraw_takes_the_schedulers_next_release.py
 
@@ -197,6 +197,21 @@ and `UX-2351`.
 Breaker on the merged head: 0 Highs; 2 Med (timens clock; null max_jobs); 2 Low (an unrecorded mark on a full fs,
 filed `UX-2352`; a short-by-newline row). Verifier (opus, high) hold on 3 Lows: timens, the reset-on-fail guard M15,
 and the stock walk never reaching own_demand. All fixed in 49a8c66d2; post-fix breaker 0 Highs, 2 Low residuals.
+
+## Readings (open: the head)
+
+Built in round 231 (#437). `mixed`, bga-bench run 50519651313 (x64, 8 of 16 vCPUs, 3 repeats): auto32 47.44 s against
+off32 45.33 s (+4.7%, was +10.7%), giant effective width 6.6 (was 5.1), `outside_load` ~138 and `own_demand` 6 a run.
+`noharm`, run 50666980132 on main eb924277f (x64, 8 vCPUs, 3 repeats):
+
+```text
+off   wall 6.13 / 5.41 / 5.47 s   head 0.7 / 0.5 / 0.5 s   span 3.1 / 3.0 / 3.0 s
+auto  wall 7.17 / 7.05 / 7.12 s   head 2.0 / 2.0 / 2.1 s   span 3.1 / 3.1 / 3.1 s   cpu_psi 3 / 5 / 5   own_demand 0 / 3 / 3
+```
+
+CPU withdrawals still land (cpu_psi 3-5 a run). Auto's +1.6 s over off is its head (1.5 s); the build span is equal.
+No x64 `noharm` reading predates this round, so "at or below today's auto" has no baseline on this host. Both wall
+criteria wait on the jobserver head (`UX-2354`); the giant width, both counts and CPU withdrawals are met.
 
 ## Required Fix
 

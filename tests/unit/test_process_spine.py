@@ -147,6 +147,7 @@ def test_the_exit_status_is_the_commands_own(spine, script, expected):
     assert _run(spine, script).returncode == expected
     assert subprocess.run(["/bin/sh", "-c", script], capture_output=True).returncode == expected
 
+@pytest.mark.bst_job
 
 def test_a_static_binary_is_traced(spine, tmp_path):
     """The whole point. `LD_PRELOAD` produces nothing for a static

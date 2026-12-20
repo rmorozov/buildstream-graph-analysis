@@ -663,6 +663,7 @@ MAX_PER_REASON = 8
 BST_JOB_REASONS = frozenset(
     {
         "buildstream is not installed",
+        "no busybox on PATH to exercise a static binary with",
         "bst not found on PATH",
         "bst not found on PATH - see docs/spec/ingestion-pipeline.md",
         "bst and/or buildstream-plugins not available - see docs/spec/ingestion-pipeline.md",

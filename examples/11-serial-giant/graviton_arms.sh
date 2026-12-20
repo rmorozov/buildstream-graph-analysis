@@ -101,17 +101,19 @@ busy() {  # host-wide busy CPU seconds: the sandbox's work is not bst's rusage
 
 shares() {  # UX-847's two shares and the pool mode, off the Plane 2 ledger
     python3 -c 'import json, sys
-from bga.correlate import compute_jobserver_shares
+from bga.plane2 import jobserver_reductions
 r = json.load(open(sys.argv[1])); pool = r.get("jobserver_pool") or {}
 if not r.get("jobserver"): print("jobserver -"); sys.exit()
-i, s = compute_jobserver_shares(r.get("jobserver_ledger") or [], pool.get("capacity"))
+sh = (jobserver_reductions(r)["jobserver_shares"] if "jobserver_shares" in r or "jobserver_ledger" in r else None) or {}
+i, s = [("%.2f" % v) if isinstance(v, (int, float)) and not isinstance(v, bool) else "-"
+        for v in (sh.get("tokens_idle_share"), sh.get("tokens_starved_share"))]
 adm = r.get("jobserver_admission_pool") or {}
-print("pool %s idle %.2f starved %.2f admit %s wait %.1fs rank %s psiw %s" % (pool.get("mode"), i, s,
+print("pool %s idle %s starved %s admit %s wait %.1fs rank %s psiw %s" % (pool.get("mode"), i, s,
       adm.get("pool_size"), (adm.get("wait_total_us") or 0) / 1e6, adm.get("ranking_source"),
       (pool.get("memory") or {}).get("psi_memory_withdraws")) + " rssw %s" % (pool.get("memory") or {}).get("rss_withheld")
       + "".join(" %s %d" % (c, sum(b["count"] for b in (pool.get("decisions") or {}).get("by_cause") or [] if b["cause"] == c))
                 for c in ("cpu_psi", "outside_load", "own_demand", "rss_unsettled"))
-      + " tickets %d" % sum(1 for x in r.get("jobserver_ledger") or [] if isinstance(x, dict) and x.get("from") == "ticket"))' "$1"
+      + " tickets %s" % ("-" if pool.get("tickets_booked") is None else pool["tickets_booked"]))' "$1"
 }
 
 binaries() {  # the heaviest element's top binaries by kernel-measured CPU (UX-69)

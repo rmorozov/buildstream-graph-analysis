@@ -239,7 +239,6 @@ task file, which is the only place it ever lived twice.
 | UX-2353 | [joined_load re-reads the whole decisions file every tick](UX-2353-joined-load-re-reads-the-whole-decisions-file-every-tick.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-2354 | [a jobserver arm pays a 1.6 s head before bst builds anything](UX-2354-a-jobserver-arm-pays-a-1-6-s-head-before-bst-builds.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 | UX-2355 | [an admission arm hung for 82 minutes on the grant fixture](UX-2355-an-admission-arm-hung-82-minutes-on-the-grant-fixture.md) | capture | Medium | R5 | 🔴 Not Started |
-| UX-2356 | [the arms' ticket count reads a field the report dropped](UX-2356-the-arms-ticket-count-reads-a-field-the-report-dropped.md) | capture | Medium | R5 | 🔴 Not Started |
 | UX-2333 | [the lab's reference bounds are never applied, so every real run is judged on provisional ones](UX-2333-the-lab-s-reference-bounds-are-never-applied-so-every-real-run-is-judged-on-provisional-ones.md) | capture | High | R4, R5 | 🔴 Not Started |
 | UX-2335 | [C3 cannot judge a pool whose clients are all plain make, because make writes no ledger rows](UX-2335-c3-cannot-judge-a-pool-whose-clients-are-all-plain-make-because-make-writes-no-ledger-rows.md) | capture | Low | R4, R5 | 🔴 Not Started |
 | UX-2410 | [a test file a pull request adds first meets load and the floor Python on main](UX-2410-a-test-file-a-pull-request-adds-first-meets-load-and-the-floor-python-on-main.md) | guards | High | — | 🔴 Not Started |

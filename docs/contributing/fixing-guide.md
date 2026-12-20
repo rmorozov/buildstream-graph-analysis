@@ -372,6 +372,7 @@ tools/bst_run_wrapped.py     the wrapper that records the real invocation
 tools/bst_extract_run.py     wrapped log -> run-context/graph/trace
 tools/bst_untraced_cause.py   the no-plane-2 diagnosis: did the shim run (UX-1538)
 tools/bst_native_build_tracer.py  Plane 2: the LD_PRELOAD hook and the ptrace spine
+tools/bst_show_beside.py     the jobserver's `bst show` beside bst, when its max-jobs is predictable (UX-2354)
 tools/bst_cache_logs.py      Plane 3: BuildStream's own kept logs
 tools/bga_snapshot.py        the local loop: capture, analyze, compare
 tools/bga_doctor.py          can this machine capture at all

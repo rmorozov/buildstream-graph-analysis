@@ -1,8 +1,8 @@
 # UX-2354: a jobserver arm pays a 1.6 s head before bst builds anything
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** lane Q's reading, bga-bench run 50519651313 (CodSpeed x64, 8 CPUs, 2026-12-19); lane R's run 50434144593 read ~1.8 s for the patched arm | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:CodSpeed x64
+**Priority:** Medium | **Status:** 🟡 In Progress | **Depends on:** — | **Found by:** lane Q's reading, bga-bench run 50519651313 (CodSpeed x64, 8 CPUs, 2026-12-19); lane R's run 50434144593 read ~1.8 s for the patched arm | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** owner:CodSpeed x64
 
-**Guard:** `test_a_capture_prints_its_steps_before_bst.py` (track A)
+**Guard:** `test_a_capture_prints_its_steps_before_bst.py` (track A), `test_a_jobserver_arm_execs_bst_beside_its_show.py` (track B)
 
 ## Motivation
 
@@ -148,6 +148,26 @@ Question:  the Acceptance Test reads the probe, which A switches to the prebuilt
            run (real-project.md line 293 builds it), or does the owner want a source install read, where the
            compiles stay on the path? And should head end at the first sandbox rather than `START Build`
            (+0.3 s of the show's contention on 4 cores)?
+v4:        track B's amendments, from breaker pass 3's six findings (no new High), written before the code:
+             1. The ready thread compares the prediction against every show record without `notparallel` (a
+                junction's own option can export max-jobs). Every differing record is named in `ready.json`'s
+                `max_jobs_mismatch`, and every shim then joins nothing, its decision row `refused:
+                max_jobs_mismatch`.
+             2. The show's teardown: SIGINT its process group, wait at most 2 s, then SIGKILL every pid whose
+                session id is the show's (buildbox-casd calls setpgrp and survives a group kill). Only a show still
+                running when the teardown starts: the sweep runs before it is reaped, while its zombie pins the
+                pid, and a show that exited by itself is never signalled (the verifier's pid-reuse hold).
+             3. A bare `bst build`, with no target, keeps today's serial order.
+             4. `-C`, `-c` and a relative XDG_CONFIG_HOME resolve against project_dir; `options:` is parsed as
+                YAML, so a quoted "max-jobs" counts. A mismatch prints one warning line, `jobserver_pool.max_jobs`
+                carries `{predicted, bst}`, graviton_arms.sh prints `joined N/M`, and an auto arm with 0 joins
+                fails with `::error`.
+             5. argv: the last `--max-jobs` wins, and `--max-jobs=N` is read; both are guard rows.
+             6. The show is parsed only on rc 0 after EOF; a guard row kills a show mid-write.
+           Also: a failed show (exit, timeout, killed) still writes `ready.json` without kinds, and sandboxes join on
+           the prediction, as today's failed read does; only a raise on the thread leaves it absent, and every
+           shim then refuses (`show_lost`). The gate and the thread are `tools/bst_show_beside.py`, not
+           `tools/jobserver/`, which imports only the stdlib (UX-1466); the shim's half is `shim_policy.await_show`.
 ```
 
 ## Required Fix
@@ -297,51 +317,125 @@ in the probe); 2 accepted, an option exporting max-jobs, an include or a junctio
 mismatch joins no sandbox; 3 accepted, bst's exact rule with its five rows; 7 answered, off's code untouched; 8
 accepted on B's path.
 
-## Outcome (round 235, 2026-12-20) — 🟡 partial: track A landed, track B open
+### Pass 3 (UX-1904 design pass on v3 track B, 2026-12-20)
 
-**Premise:** held for A. The wheel's `compile_token`/`compile_jsgate`/`compile_hook` call `prebuilt.find` first; the
-probe's `pip install -e .` was why they compiled before bst.
+**new Highs: 0**. Repros in `/tmp/claude-0/brk2354/p3/` (uncommitted), real bst 2.8.2, real `read_jobserver_bst_show`,
+`jobserver_decision` and `opening_seed`. Commands: `python3 -I /tmp/claude-0/brk2354/p3/<script>` or `p3/mj3.sh`.
+
+1. **Medium · identity (two max-jobs in one graph) · pre-existing** - the Proof's "the only other writer is an
+   option's `variable:`, which B refuses". A junction's own project.conf is a writer the gate never reads. Input:
+   `p3/jtop`, a top project with no options and `all.bst` depending on `sub.bst:giant.bst`, where `sub` is `proj_opt`
+   (`variable: max-jobs`, default 2). `junc.py p3/jtop` measured: all three gate checks pass, show 4 and predicted 4
+   (`match`, seed 3), then `sub.bst:giant.bst bst max-jobs 2 -> shim decision capped_pending into seed 3`. Today's
+   seed is the same, so this is pre-existing. Fix: the ready thread compares the prediction against every record
+   without `notparallel`, not just one, and a differing element gets `max_jobs_mismatch`. A guard row covers it.
+2. **Medium · a signal (teardown) · new** - "the show is killed and reaped". casd calls `setpgrp` (casdprocessmanager.py
+   153), so it shares the show's session but has its own group. `casd.py 1.0` (killpg SIGKILL): `show reaped rc -9`,
+   then casd at `ppid 1` and still alive at +61 s. `casd_term.py 1.0 SIGTERM`: the same orphan. `SIGINT`: `show rc 1
+   after 0.59s`, casd gone. Fix: SIGINT the group, wait at most 2 s, then SIGKILL every pid whose sid is the show's.
+3. **Medium · a mode (no target) · new** - a bare `bst build`. `notarget.py`: `(no target) | elements 27 | show
+   max-jobs None -> today seed 31 | v3 predicted 4 seed 3 | MISMATCH`. The parse drops the value when `cmd` has no
+   targets. v3 then either refuses every sandbox or joins unchecked; the Decision defines neither. Today's seed of 31
+   against bst's 4 is a separate pre-existing defect. Fix: keep the serial order when `_cmd_targets` is empty.
+4. **Medium · a mode (loudness) · new** - a mismatch turns auto into off and leaves only per-sandbox rows behind.
+   The graviton's arm row prints `pool auto ...` with no joined count, so a mismatched arm reads head = off's and
+   passes the Acceptance. Real inputs that mismatch (`mj3.sh`), each against a prediction of 4:
+   - `-C proj_opt` from a project_dir whose conf has 0 max-jobs lines: bst reads 2;
+   - a relative `XDG_CONFIG_HOME=cfg`: bst resolves it against cwd=project_dir and reads 3, while a predictor in cwd
+     `/tmp` finds no file;
+   - a quoted `variable: "max-jobs"`: a textual scan finds 0 hits, bst reads 2.
+
+   Fix: resolve `-C` and a relative XDG path against project_dir, and parse `options:` as YAML. On a mismatch, print
+   one warning line, carry `{predicted, bst}` in `jobserver_pool`, and have the graviton print `joined N/M` and fail
+   an auto arm with 0 joins.
+5. **Low · a mode (argv rows)** - click lets the last value win: `--max-jobs=3` gives 3, and `--max-jobs 2
+   --max-jobs 5` gives 5 (`mj3.sh` A, B). Both are guard rows.
+6. **Low · two orders (a partial read)** - `trunc.py`: the real show's 48607 bytes cut at 10% parse as `elements 2
+   max-jobs 4`. Cut at 99.9% they parse as all 27 elements, because the last record is accepted without its RS.
+   Parse only on rc 0 after EOF; add a guard row with a show killed mid-write.
+
+Tried, holds: these all raise `invalid redefinition of protected variable 'max-jobs'`: an element's
+`variables: max-jobs`, project.conf `elements: cmake: variables: max-jobs`, and a `(?)` in project `variables:`.
+`-o giant_lines 1800` gives 4. No `BST_*` variable reaches max-jobs: the click group has no envvar, and bst reads only
+`BST_TEST_SUITE`. An orphaned casd does not block a later show (1.43 s). Not tried: workspaces, a plugin's defaults
+YAML, ENOSPC on `ready.json`, 1000 elements, the x64 margin, track A.
+
+## Outcome (round 235, 2026-12-20) — 🟡 partial: built and read in a container; the x64 reading is owed
+
+**Premise:** held. A: the wheel's `compile_*` call `prebuilt.find` first, and the probe's `pip install -e .` was why
+they compiled before bst. B: the show was the head's remaining step, and bst's own startup hides it.
 
 ### The gap, measured
 
 ```text
-$ python3 -I drive.py <source|wheel>   # run_traced_build, jobserver=8, a fake `bst` that exits 0, this container
+$ python3 -I drive.py <source|wheel>   # A: run_traced_build, jobserver=8, a fake `bst` that exits 0
 source  bga head: hook compiled 0.37s, selftest before 0.05s, token compiled 1.01s, jsgate compiled 0.49s; total 1.92s
-source  bga head: hook compiled 0.39s, selftest before 0.06s, token compiled 1.05s, jsgate compiled 0.56s; total 2.07s
 wheel   bga head: hook prebuilt 0.00s, selftest before 0.08s, token prebuilt 0.00s, jsgate prebuilt 0.00s; total 0.08s
-wheel   bga head: hook prebuilt 0.00s, selftest before 0.07s, token prebuilt 0.00s, jsgate prebuilt 0.00s; total 0.07s
 ```
 
-The wheel is `BGA_HOOK=prebuilt pip wheel --no-deps .` (bga-0.8.0-py3-none-manylinux_2_33_x86_64.musllinux_1_1_x86_64.whl,
-4.6 s), run under `python3 -I` from its own install. The show is not in this table (the fake bst has none); the
-architect's v3 reading above puts it at 1.45-2.26 s, B's.
+The architect's v3 reading above, with A in place: off head 0.51-0.61, auto 2.09-2.92 (the show 1.45-2.26 s).
 
-### After
+### The close, measured
 
 ```text
-$ python3 -m pytest -n 2 -q tests/unit/test_a_capture_prints_its_steps_before_bst.py
-7 passed
+$ drive.py <arm> <i> <mode>   # bga capture run --jobserver <mode> -- bst --builders 32 build all.bst; real bst 2.8.2
+# examples/13 shrunk (27 elements, 16 units x 100 lines), cold cache, prebuilt dir = the architect's natcache,
+# interleaved, load average 16 on 4 cores (UX-2236's track ran beside); head = capture start to bst's first START
+off   1 head 0.52 | bga head: hook prebuilt 0.00s, selftest before 0.05s; total 0.05s
+auto  1 head 0.85 | bga head: hook prebuilt 0.00s, selftest before 0.07s, token prebuilt 0.00s, jsgate prebuilt
+                    0.00s, show beside 0.00s; total 0.07s
+off   2 head 0.49    auto 2 head 0.68    off 3 head 0.53    auto 3 head 0.50   (same steps line per arm)
+median: off 0.52, auto 0.68, gap 0.16 s (auto 1 alone is 0.33 over off 1)
+each auto: joined 1/25, jobserver_pool.max_jobs {predicted 4, bst [4]}, kinds read
+$ python3 -m pytest -n 2 -q tests/unit/test_a_jobserver_arm_execs_bst_beside_its_show.py \
+    tests/unit/test_a_capture_prints_its_steps_before_bst.py
+50 passed
 ```
 
-One line at bst's exec, to stderr, so `graviton_arms.sh`'s `2>&1 | stamp` log carries it: `bga head: <step> <prebuilt|
-compiled|before> <s>s, ...; total <s>s`. `before` is a step run serially ahead of bst (`show`, `selftest`); B's `beside`
-is not built. `build()` copies the line after the row's `giant-peak` field; `owner_reading.py` and `patched_arms.py`
-match the row by prefix. The x64 acceptance (`auto32` head within 0.3 s of `off32`) is not read: it needs B and a run.
-`dev_sizes.py --check` holds: the four `compile_*` bodies became one `_stage`, 12931 -> 12929 lines; `tests/quality_baseline.json`
-drops four S603 entries and adds one (`--force --reason UX-2354`: `_stage`'s one `subprocess.run`).
+B: `tools/bst_show_beside.py` gates and predicts (v3 plus the v4 amendments) and runs the show in its own session
+from a thread; the shim's `open_jobserver_fd` calls `shim_policy.await_show` first. The x64 acceptance (`auto32`
+within 0.3 s of `off32` on CodSpeed) is not read here. `dev_sizes.py --adopt --force`: the tracer 12931 -> 12977 lines
+(longest function 697 -> 706), the shim 2182 -> 2186, `shim_policy.py` 373 -> 438; `tests/quality_baseline.json`
+adds one S603 (`--force --reason UX-2354`: the show's `Popen`).
+`kinds_read.json` goes beside the show's products, not the bind: written after sandboxes ran, a FIFO a sandbox
+planted there would hang the teardown (the bind-path classification reddened on the first draft).
 
-### Mutations verified red and reverted (7)
+### Mutations verified red and reverted (A: 7, B: 23)
 
 | mutation | red | count |
 |---|---|---|
-| `compile_token` without its `find` | stamped directory runs `cc` | 1 failed, 6 passed |
-| the workflow back on `pip install -e .` | the probe installs the prebuilt wheel | 1 failed, 6 passed |
-| `head_printed()` dropped from the exec | the line, in both modes, and once | 3 failed, 4 passed |
-| the row without `${steps}` | the arms script copies the line | 1 failed, 6 passed |
-| every step labelled `compiled` | the stamped directory's line | 1 failed, 6 passed |
-| the show's `_HEAD.append` deleted | the show is a step | 1 failed, 6 passed |
-| the self-test's `_HEAD.append` deleted | the self-test is a step | 1 failed, 6 passed |
+| A: `compile_token` without its `find` | stamped directory runs `cc` | 1 failed, 6 passed |
+| A: the workflow back on `pip install -e .` | the probe installs the prebuilt wheel | 1 failed, 6 passed |
+| A: `head_printed()` dropped from the exec | the line, in both modes, and once | 3 failed, 4 passed |
+| A: the row without `${steps}` | the arms script copies the line | 1 failed, 6 passed |
+| A: every step labelled `compiled` | the stamped directory's line | 1 failed, 6 passed |
+| A: the show's `_HEAD.append` deleted | the show is a step | 1 failed, 6 passed |
+| A: the self-test's `_HEAD.append` deleted | the self-test is a step | 1 failed, 6 passed |
+| option scan dropped | `option`, `-C`, main's option row | 4 failed, 36 passed |
+| the shim joins on a mismatch | both mismatch rows, the walk | 4 failed, 36 passed |
+| polling before reading | the close-first order hangs | 7 failed, 33 passed |
+| `buildstream.conf` read before `buildstream2.conf` | first-file-only | 1 failed, 39 passed |
+| only the first record compared | a-junction-two | 1 failed, 39 passed |
+| the session SIGKILL sweep dropped | the setpgrp'd daemon lives | 1 failed, 42 passed |
+| a bare `bst build` goes beside | no-target | 1 failed, 39 passed |
+| a relative XDG_CONFIG_HOME against bga's cwd | relative-xdg | 1 failed, 39 passed |
+| `-C` ignored | `-C` reads the project bst reads | 1 failed, 39 passed |
+| `options:` scanned as text | quoted-option | 1 failed, 39 passed |
+| the first `--max-jobs` wins | argv-last-wins | 1 failed, 39 passed |
+| `--max-jobs=N` unread | argv-equals, config-equals | 2 failed, 38 passed |
+| parsed on any rc | a show killed mid-write | 1 failed, 39 passed |
+| the join's interrupt not caught | the seeded walk | 1 failed, 35 passed |
+| no `ready.json` after exit 1 | exit-1 row, the walk | 4 failed, 36 passed |
+| the latch closed twice | the latch, the walk | 12 failed, 28 passed |
+| the shim never awaits | the written shim waits for the close | 1 failed, 39 passed |
+| main runs the show first on the beside path | main runs it first only when the gate refuses | 1 failed, 39 passed |
+| `refused` not on the decision row | the row, the written shim | 2 failed, 38 passed |
+| `joined N/M` counts a refusal | the arms-script row | 1 failed, 39 passed |
+| an auto arm with 0 joins passes | the arms-script row | 1 failed, 39 passed |
+| a show that exited by itself is signalled | never signalled; its pid reused by a setsid process | 2 failed, 41 passed |
+| the products read before the held signals | an interrupt there still copies the books | 1 failed, 39 passed |
 
 ### Deviation
 
-Left for the orchestrator.
+The Acceptance Test is not read: the x64 `mixed` leg (`auto32` within 0.3 s of `off32`, 3 repeats) is owed by the
+owner's CodSpeed run or the steward's, so the row stays In Progress. The container reading above stands for it until then.

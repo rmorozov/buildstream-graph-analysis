@@ -116,6 +116,7 @@ from .bst_run_wrapped import (
     shutdown_build_group,
     start_build,
 )
+from .bst_show_beside import ShowBeside, predict_max_jobs, serial_reason
 from .bst_show_to_graph import FIELD_SEP, RECORD_SEP, _parse_yaml_mapping
 from .jobserver import (
     JOBSERVER_POOL_INTERVAL_S,
@@ -2910,7 +2911,7 @@ def _parse_jobserver_show_records(stdout: str) -> tuple[str, str, dict, dict, di
 
 
 def read_jobserver_bst_show(
-    project_dir: str, cmd: list[str]
+    project_dir: str, cmd: list[str], run=None
 ) -> tuple[Optional[int], Optional[dict], dict, dict, dict, dict]:
     """UX-1011: one `bst show` call in place of the three separate ones
     (`read_project_max_jobs`/`read_element_kinds_for_jobserver`/
@@ -2943,7 +2944,7 @@ def read_jobserver_bst_show(
     )
     argv = [cmd[0], *global_opts, "show", "--format", fmt, *targets]
     try:
-        proc = subprocess.run(
+        proc = (run or subprocess.run)(
             argv,
             cwd=project_dir,
             capture_output=True,
@@ -2993,11 +2994,8 @@ def read_jobserver_bst_show(
 def read_jobserver_metadata_for_build(
     project_dir: str, cmd: list[str], jobserver: Optional[int]
 ) -> tuple[Optional[int], Optional[dict], Optional[dict], dict, dict, dict]:
-    """UX-1011: `main`'s own `--jobserver` site - the one call
-    (`read_jobserver_bst_show`) it pays before the build, and the one
-    place a regression back to the three separate calls would show up.
-    `(None, None, None, {}, {}, {})` when `jobserver` is falsy - no
-    read at all."""
+    """UX-1011: `main`'s one `read_jobserver_bst_show` before the build; `(None, None, None, {}, {}, {})`
+    with no jobserver."""
     _HEAD.clear()  # UX-2354: a capture's head starts here
     if not jobserver:
         return None, None, None, {}, {}, {}
@@ -3005,6 +3003,41 @@ def read_jobserver_metadata_for_build(
     read = read_jobserver_bst_show(project_dir, cmd)
     _HEAD.append(("show", time.monotonic() - began, "before"))
     return read
+
+
+def beside_products(beside: ShowBeside, jobserver: Optional[int]) -> tuple:
+    """UX-2354: the joined show's `(build_roots, kinds, auth map, deps)`, with its warnings; `kinds_read.json` goes
+    beside its products, outside the bind a sandbox has had the run of."""
+    _, kinds, diagnostic, auth_map, deps, _ = beside.read or (None, None, None, {}, {}, {})
+    lines = []
+    with contextlib.suppress(OSError):  # a diagnostic, in the teardown: never the reason the books are not copied
+        lines.append(_write_kinds_read(beside.directory, jobserver, kinds, diagnostic) if diagnostic else None)
+    if beside.error is not None:
+        lines.append(f"Warning: the show beside bst raised ({beside.error!r}); no sandbox joined the jobserver")
+    if beside.mismatch:
+        named = ", ".join(f"{name} {value}" for name, value in sorted(beside.mismatch.items())[:3])
+        lines.append(
+            f"Warning: bst's max-jobs differs from the {beside.predicted} the pool opened at ({named}"
+            f"{', ...' if len(beside.mismatch) > 3 else ''}); no sandbox joined the jobserver (max_jobs_mismatch)"
+        )
+    for line in filter(None, lines):
+        print(line, file=sys.stderr)
+    return getattr(kinds, "build_roots", None) or {}, kinds, auth_map, deps
+
+
+def show_beside_for(project_dir: str, cmd, jobserver: Optional[int], plan: Optional[str]) -> Optional[ShowBeside]:
+    """UX-2354: the show beside bst when nothing bst reads can move max-jobs past the prediction, else `None`;
+    a plan, admission and the patch read the show before the pool opens."""
+    _HEAD.clear()  # a capture's head starts here
+    if not jobserver or plan or admission_enabled() or isinstance(cmd, Launched):
+        return None
+    predicted = None if serial_reason(project_dir, cmd, _cmd_targets(cmd)) else predict_max_jobs(project_dir, cmd)
+    if predicted is None:
+        return None
+    read = functools.partial(read_jobserver_bst_show, project_dir, cmd)
+    return ShowBeside(
+        project_dir, predicted, read, lambda shown, directory: _show_env((directory,) * 2, shown[1], shown[3])
+    )
 
 
 def structural_ranking(element_kinds: dict, element_deps: dict, element_notparallel: dict) -> dict[str, float]:
@@ -3062,6 +3095,25 @@ def _declared_jobserver_env(project_dir: str) -> Optional[str]:
     except RuntimeError:
         return None
     return ",".join(f"{e['name']}={e['prefix']}" for e in entries) or None
+
+
+def _show_env(directories: tuple, element_kinds: Optional[dict], element_auth_map: Optional[dict]) -> dict:
+    """The kind table, then the by-root table (roots set only it, even empty) or the flat map; `None` unsets."""
+    shared, private = directories
+    env: dict[str, Optional[str]] = dict.fromkeys(("BST_TRACE_ELEMENT_KINDS", "BST_TRACE_ELEMENT_AUTH_MAP"))
+    env["BST_TRACE_ELEMENT_AUTH_BY_ROOT"] = None
+    roots = getattr(element_kinds, "build_roots", None)
+    by_root = auth_by_root(roots, element_auth_map) if roots else None
+    for name, directory, table in (
+        ("BST_TRACE_ELEMENT_KINDS", shared, element_kinds or None),
+        ("BST_TRACE_ELEMENT_AUTH_BY_ROOT", private, by_root),
+        ("BST_TRACE_ELEMENT_AUTH_MAP", shared, None if roots else element_auth_map or None),
+    ):
+        if table is not None:
+            path = env[name] = os.path.join(directory, f"{name.removeprefix('BST_TRACE_').lower()}.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(table, handle)
+    return env
 
 
 def _write_kinds_read(
@@ -3183,6 +3235,7 @@ def run_traced_build(
     broker_status_path: Optional[str] = None,
     admission_status_path: Optional[str] = None,
     model=None,
+    show_beside: Optional[ShowBeside] = None,
 ) -> int:
     """Run cmd (a real `bst` invocation) with the bwrap shim + LD_PRELOAD
     hook active, writing raw START/END lines to raw_log_path. Returns
@@ -3501,42 +3554,18 @@ def run_traced_build(
                 env["BST_TRACE_PROJECT_MAX_JOBS"] = str(project_max_jobs)
             else:
                 env.pop("BST_TRACE_PROJECT_MAX_JOBS", None)
-            # UX-843: the per-kind table's input - written once here so
-            # every sandbox's shim reads the same file rather than each
-            # shelling out to `bst show` itself.
-            if element_kinds:
-                captured_kinds = os.path.join(bind_dir, "element_kinds.json")
-                with open(captured_kinds, "w", encoding="utf-8") as handle:
-                    json.dump(element_kinds, handle)
-                env["BST_TRACE_ELEMENT_KINDS"] = captured_kinds
-            else:
-                env.pop("BST_TRACE_ELEMENT_KINDS", None)
+            # UX-843/UX-882/UX-2187: the shim's kind and annotation tables, written once rather than a show per sandbox.
+            for name, value in _show_env((bind_dir, tmp), element_kinds, element_auth_map).items():
+                if value is None:
+                    env.pop(name, None)
+                else:
+                    env[name] = value
             # UX-1304: `bga-jobserver-env`, for a kind outside the table; a malformed one is extraction's error.
             declared_env = _declared_jobserver_env(project_dir)
             if declared_env:
                 env["BST_TRACE_JOBSERVER_ENV"] = declared_env
             else:
                 env.pop("BST_TRACE_JOBSERVER_ENV", None)
-            # UX-882: the per-element annotation table's input, same
-            # shape as `element_kinds.json` beside it - the shim falls
-            # back to it only when the command-line override does not
-            # match the element.
-            # UX-2187: roots set only the by-root table, even empty, so the flat map never forces a duplicate.
-            if build_roots:
-                by_root = os.path.join(tmp, "element_auth_by_root.json")
-                with open(by_root, "w", encoding="utf-8") as handle:
-                    json.dump(auth_by_root(build_roots, element_auth_map), handle)
-                env["BST_TRACE_ELEMENT_AUTH_BY_ROOT"] = by_root
-                env.pop("BST_TRACE_ELEMENT_AUTH_MAP", None)
-            elif element_auth_map:
-                env.pop("BST_TRACE_ELEMENT_AUTH_BY_ROOT", None)
-                captured_auth_map = os.path.join(bind_dir, "element_auth_map.json")
-                with open(captured_auth_map, "w", encoding="utf-8") as handle:
-                    json.dump(element_auth_map, handle)
-                env["BST_TRACE_ELEMENT_AUTH_MAP"] = captured_auth_map
-            else:
-                env.pop("BST_TRACE_ELEMENT_AUTH_BY_ROOT", None)
-                env.pop("BST_TRACE_ELEMENT_AUTH_MAP", None)
             # UX-870: always written beside `element_kinds.json` when the
             # read ran at all - argv+count on success, argv+exit/stderr/
             # reason on failure - so a silent `unknown_kind` capture has
@@ -3713,6 +3742,10 @@ def run_traced_build(
                     pool.hold_scheduler(keeper_r)
                     cmd.keeper = (keeper_argv, keeper_w)
                 try:
+                    if show_beside is not None:  # UX-2354: its latch is in bst's env before any sandbox can run
+                        began = time.monotonic()
+                        env.update(show_beside.start(tmp))
+                        _HEAD.append(("show", time.monotonic() - began, "beside"))
                     with head_printed(), sampler, cpu_sampler, progress.timed_build():
                         if not is_bst_command(cmd):
                             # UX-1322: a wrapper; its `bst` shim writes the log of the `bst build` it runs.
@@ -3741,8 +3774,14 @@ def run_traced_build(
                 finally:
                     # UX-845/849/1005: stopped before `copy_out` reads the ledger; `Pool` closes its fds on exit (UX-1511).
                     halted = None
+                    if show_beside is not None:  # UX-2354: joined, killed and reaped before any reader of its products
+                        interrupted = show_beside.stop(interrupted) or interrupted
                     with teardown_signals() as interrupts:  # UX-1590: a signal waits for the books; the pool's nests
                         torn = True
+                        if show_beside is not None:  # under the held signals: an interrupt here still copies the books
+                            build_roots, element_kinds, element_auth_map, element_deps = beside_products(
+                                show_beside, jobserver
+                            )
                         try:
                             pool.stop()
                         except BaseException as raised:  # UX-1537: the status and the copy land first, then this
@@ -12542,6 +12581,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         jobserver_seed = (
             args.jobserver_seed if args.jobserver_seed is not None else (args.jobserver - 1 if args.jobserver else None)
         )
+        beside = show_beside_for(os.path.abspath(args.project_dir), cmd, args.jobserver, args.plan)
         # UX-842/UX-843/UX-882/UX-1011: one `bst show` call, before the
         # build, for the project's own `max-jobs` (`-j1` vs. an
         # element-level cap), the per-kind table and the `%{public}`
@@ -12559,7 +12599,11 @@ def main(argv: Optional[list[str]] = None) -> int:
             element_auth_map,
             element_deps,
             element_notparallel,
-        ) = read_jobserver_metadata_for_build(args.project_dir, cmd, args.jobserver)
+        ) = (
+            read_jobserver_metadata_for_build(args.project_dir, cmd, args.jobserver)
+            if beside is None
+            else (beside.predicted, None, None, {}, {}, {})  # UX-2354: the rest lands beside bst
+        )
         # UX-1283: under `auto` with no plan, open at bst's own max-jobs, not the cores-sized seed.
         cli_seed = jobserver_seed
         jobserver_mode = os.environ.get("BGA_JOBSERVER_MODE") or "off"
@@ -12638,6 +12682,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 broker_status_path=broker_status_path,
                 admission_status_path=admission_status_path,
                 model=model,
+                show_beside=beside,
             )
         except CaptureInterrupted as stop:
             if stop.raw_log_refused:
@@ -12689,6 +12734,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         # UX-1082: the build's own `Pipeline` block, not a second
         # `bst show` - reflects the options this run actually used.
         cache_key_set = read_cache_key_set_from_plane1_log(wrapped_log_path)
+        element_kinds = beside.read[1] if beside is not None and beside.read else element_kinds  # UX-2354
 
         if diagnostics_path:
             # UX-147: how many element tasks actually ran, so a zero can
@@ -12790,6 +12836,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                 # `None`/`[]` when the jobserver itself is off. Not a
                 # `jobserver*` key - stays here rather than in `report_block`.
                 report["project_max_jobs"] = project_max_jobs
+                if beside is not None:  # UX-2354: what the pool opened at, and every value bst composed
+                    report["jobserver_pool"]["max_jobs"] = {"predicted": beside.predicted, "bst": beside.composed()}
                 report["jobserver_seed_bound"] = jobserver_seed_bound
                 if isinstance(cmd, Launched):
                     report["bst_patch"], report["bst_patch_version"] = args.bst_patch, bst_patch_version

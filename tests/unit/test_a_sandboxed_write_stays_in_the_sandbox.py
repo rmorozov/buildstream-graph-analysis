@@ -48,7 +48,7 @@ class TestCheckWritesNoFile:
 
     def test_a_sandboxed_check_adds_removes_or_rewrites_nothing(self, tmp_path, monkeypatch, capsys):
         scenarios = _narrow_sandbox(tmp_path)
-        for name in ("SCENARIOS", "INDEX", "CLOSED"):
+        for name in ("SCENARIOS", "CLOSED"):
             monkeypatch.setattr(close_task, name, getattr(close_task, name))
         before = _listing(tmp_path)
 
@@ -59,7 +59,7 @@ class TestCheckWritesNoFile:
 
     def test_areas_prints_and_writes_nothing(self, tmp_path, monkeypatch, capsys):
         scenarios = _narrow_sandbox(tmp_path)
-        for name in ("SCENARIOS", "INDEX", "CLOSED"):
+        for name in ("SCENARIOS", "CLOSED"):
             monkeypatch.setattr(close_task, name, getattr(close_task, name))
         before = _listing(tmp_path)
 

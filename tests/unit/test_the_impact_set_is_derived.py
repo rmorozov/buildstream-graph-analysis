@@ -14,12 +14,14 @@ partial row read as a complete one - `UX-376`'s rule.
 """
 
 import pathlib
+import subprocess
 import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "tools"))
 
+import dev_close_task
 import dev_impact
 
 from bga import contracts
@@ -45,23 +47,24 @@ class TestTheSetNamesWhatTheChangeReaches:
         assert any("test_correlate" in row for row in rows), rows[:5]
 
     def test_the_filings_are_the_open_rows_on_the_module_s_topic(self, tmp_path, monkeypatch):
-        """`UX-812`: the guard reads the tool, on an index it wrote."""
-        index = tmp_path / "README.md"
-        index.write_text(
-            "| ID | Title | Topic | Priority | Serves | Status |\n"
-            "|---|---|---|---|---|---|\n"
-            "| UX-1 | [an analysis row](UX-0001-x.md) | analysis | Medium | R4 | 🔴 |\n"
-            "| UX-2 | [a docs row](UX-0002-y.md) | docs | Medium | R1 | 🟡 |\n",
-            encoding="utf-8",
-        )
-        monkeypatch.setattr(dev_impact, "INDEX", index)
-        assert dev_impact.filings_of("bga/correlate.py") == ["UX-1 an analysis row"]
+        """`UX-812`: the guard reads the tool, on a backlog it wrote."""
+        for n, topic in ((1, "analysis"), (2, "docs")):
+            (tmp_path / f"UX-000{n}-x.md").write_text(
+                f"# UX-{n}: a {topic} row\n\n**Priority:** Medium | **Status:** \U0001f534 Not Started | "
+                f"**Serves:** R4 | **Topic:** {topic}\n",
+                encoding="utf-8",
+            )
+        monkeypatch.setattr(dev_close_task, "SCENARIOS", tmp_path)
+        monkeypatch.setattr(dev_close_task, "CLOSED", tmp_path / "closed.md")
+        assert dev_impact.filings_of("bga/correlate.py") == ["UX-1 a analysis row"]
 
     def test_the_real_index_agrees_with_an_independent_parse(self):
         """Empty when the backlog has no open analysis row - that is the
         backlog's state, not the tool's defect (`UX-812`)."""
         expected = []
-        for line in (REPO / "docs/backlog/scenarios/README.md").read_text(encoding="utf-8").splitlines():
+        for line in subprocess.run(
+            [sys.executable, str(REPO / "tools/dev_close_task.py"), "--index"], capture_output=True, text=True
+        ).stdout.splitlines():
             cells = [c.strip() for c in line.split("|")]
             if len(cells) > 4 and cells[1].startswith("UX-") and cells[3] == "analysis":
                 expected.append(f"{cells[1]} {cells[2].split(']')[0].lstrip('[')}")

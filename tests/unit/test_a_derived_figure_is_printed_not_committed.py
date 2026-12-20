@@ -13,7 +13,6 @@ pair of closes collides on its last row, and union keeps both.
 
 import pathlib
 import re
-import shutil
 import subprocess
 import sys
 
@@ -98,106 +97,6 @@ class TestCountsPrintsTheDerivation:
         assert done.returncode == 0, done.stdout + done.stderr
         assert sentence in done.stdout, done.stdout
         assert table in done.stdout, done.stdout
-
-
-#: The task file this item introduces, so two branches can each close a
-#: real (Outcome-carrying) row without depending on the live backlog's
-#: current open table - a non-adjacent pair, by row index.
-_TASK = (
-    "# UX-{n}: a batch row\n\n"
-    "**Priority:** Low | **Status:** \U0001f534 Not Started | "
-    "**Serves:** nobody | **Topic:** guards | **Shape:** judgement | "
-    "**Reading:** container\n\n"
-    "**Guard:** none — a fixture row\n\n"
-    "## Outcome\n\nmeasured.\n"
-)
-
-
-def _git(repo, *argv, check=True):
-    return subprocess.run(["git", *argv], cwd=repo, check=check, capture_output=True, text=True)
-
-
-def _scratch_repo(tmp_path):
-    """A throwaway backlog: two open rows, several apart, so the two
-    branches' row edits are non-adjacent hunks."""
-    repo = tmp_path / "repo"
-    scenarios = repo / "docs/backlog/scenarios"
-    scenarios.mkdir(parents=True)
-    rows = []
-    for n in (9801, 9802, 9803, 9804, 9805):
-        (scenarios / f"UX-{n}-a-batch-row.md").write_text(_TASK.format(n=n), encoding="utf-8")
-        rows.append(f"| UX-{n} | [a batch row](UX-{n}-a-batch-row.md) | guards | Low | — | \U0001f534 |")
-    (scenarios / "README.md").write_text("# Index\n\n## Open scenarios\n\n" + "\n".join(rows) + "\n", encoding="utf-8")
-    (scenarios / "closed").mkdir()
-    (scenarios / "closed/0001.md").write_text(
-        "# Closed\n\n| UX-1 | done row | guards | Low | — | \U0001f7e2 Done — x | [UX-1](../UX-1.md) |\n",
-        encoding="utf-8",
-    )
-    shutil.copyfile(REPO / ".gitattributes", repo / ".gitattributes")
-    for argv in (
-        ["init", "-q", "-b", "main"],
-        ["config", "user.email", "a@b"],
-        ["config", "user.name", "a"],
-        ["add", "-f", "docs", ".gitattributes"],
-        ["commit", "-qm", "base"],
-    ):
-        _git(repo, *argv)
-    return repo, scenarios
-
-
-def _move(scenarios, uid, note):
-    return subprocess.run(
-        [
-            sys.executable,
-            str(REPO / "tools/dev_close_task.py"),
-            uid,
-            "--move",
-            "--note",
-            note,
-            "--scenarios",
-            str(scenarios),
-        ],
-        cwd=scenarios,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-
-
-class TestTwoClosesMergeCleanly:
-    """The Acceptance Test: two scratch branches off one base, each
-    closing a different row not adjacent in the open table, merge with
-    no conflict and a green `--check`."""
-
-    def test_two_non_adjacent_closes_merge_and_check_green(self, tmp_path):
-        repo, scenarios = _scratch_repo(tmp_path)
-        _git(repo, "checkout", "-qb", "close-a")
-        moved = _move(scenarios, "UX-9801", "first found")
-        assert moved.returncode == 0, moved.stdout + moved.stderr
-        _git(repo, "commit", "-qam", "close UX-9801")
-
-        _git(repo, "checkout", "-q", "main")
-        _git(repo, "checkout", "-qb", "close-b")
-        moved = _move(scenarios, "UX-9805", "second found")
-        assert moved.returncode == 0, moved.stdout + moved.stderr
-        _git(repo, "commit", "-qam", "close UX-9805")
-
-        # Sequential, not octopus: a single `merge a b` skips path-level
-        # merge drivers (`.gitattributes`' `merge=union`) on anything but
-        # a trivial merge, which would hide the property this proves.
-        _git(repo, "checkout", "-q", "main")
-        _git(repo, "merge", "-q", "close-a")
-        merged = _git(repo, "merge", "-q", "close-b", check=False)
-        assert merged.returncode == 0, merged.stdout + merged.stderr
-
-        checked = subprocess.run(
-            [sys.executable, str(REPO / "tools/dev_close_task.py"), "--check", "--scenarios", str(scenarios)],
-            cwd=repo,
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-        assert checked.returncode == 0, checked.stdout + checked.stderr
 
 
 if __name__ == "__main__":  # pragma: no cover

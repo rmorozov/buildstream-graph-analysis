@@ -152,3 +152,9 @@ class TestTheJob:
         fetch_at = next(i for i, s in enumerate(lines) if "dev_records.py fetch" in s)
         publish_at = next(i for i, s in enumerate(lines) if "dev_records.py publish --pages" in s)
         assert fetch_at < publish_at, lines
+
+    def test_it_writes_the_round_register_into_what_it_publishes(self):
+        runs = [" ".join((step.get("run") or "").split()) for step in self._job()["steps"]]
+        write_at = next(i for i, s in enumerate(runs) if 'dev_round_register.py --out "$RUNNER_TEMP/areas"' in s)
+        publish_at = next(i for i, s in enumerate(runs) if 'publish --pages "$RUNNER_TEMP/areas"' in s)
+        assert write_at < publish_at, runs

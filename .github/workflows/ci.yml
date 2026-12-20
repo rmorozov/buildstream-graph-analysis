@@ -859,6 +859,11 @@ jobs:
         run: |
           python tools/dev_area_pages.py --out "$RUNNER_TEMP/areas" \
             --link-base "https://github.com/${{ github.repository }}/blob/${{ github.sha }}/docs/backlog/scenarios"
+      # `UX-2413`: the round register is untracked; records carries it, routed by `PAGE_HOMES`.
+      - name: Write the round register, links pinned to this sha
+        run: |
+          python tools/dev_round_register.py --out "$RUNNER_TEMP/areas" \
+            --link-base "https://github.com/${{ github.repository }}/blob/${{ github.sha }}/docs/audits"
       - name: Publish the pages this run wrote
         run: python tools/dev_records.py publish --pages "$RUNNER_TEMP/areas"
 

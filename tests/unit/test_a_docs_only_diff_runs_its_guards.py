@@ -28,6 +28,9 @@ WORKFLOW = REPO / ".github" / "workflows" / "ci.yml"
 SKIPS = "needs.changes.outputs.docs_only != 'true'"
 RUNS = "needs.changes.outputs.docs_only == 'true'"
 HEAVY = {"test", "bst-smoke", "bst-tests", "bst-examples", "bst-patch"}
+#: Heavy and a pull request's alone (`UX-2410`): the docs-only skip, behind the event.
+PR_HEAVY = {"new-tests"}
+PR_ONLY = "github.event_name == 'pull_request'"
 #: Jobs that run whatever the diff is; a new job has to be put in one set.
 EITHER = {
     "changes",
@@ -240,8 +243,13 @@ class TestTheHeavyJobsSkip:
         assert "changes" in _needs(jobs[name]), name
         assert jobs[name].get("if") == SKIPS, name
 
+    @pytest.mark.parametrize("name", sorted(PR_HEAVY))
+    def test_a_pull_request_heavy_job_carries_the_event_and_the_docs_only_if(self, jobs, name):
+        assert "changes" in _needs(jobs[name]), name
+        assert jobs[name].get("if") == f"{PR_ONLY} && {SKIPS}", name
+
     def test_every_job_is_classified(self, jobs):
-        assert set(jobs) == HEAVY | EITHER | {"docs-lane"}
+        assert set(jobs) == HEAVY | PR_HEAVY | EITHER | {"docs-lane"}
 
     def test_nothing_that_adopts_runs_on_a_pull_request(self, jobs):
         writers = [name for name, job in jobs.items() if (job.get("permissions") or {}).get("contents") == "write"]

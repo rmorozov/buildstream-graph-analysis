@@ -18,7 +18,8 @@ The close is bookkeeping with a fixed recipe; it ran on opus in round
 
 Fixing guide §7a steps 1-6, in its order, from the brief's rows, notes
 and runs: each row's `dev_close_task.py UX-NNN --move --note-file <path>`
-with the note written to a file first (`UX-768`); a ledger row per run
+with the note written to a file first (`UX-768`), which edits the task file and the
+closed chunk and never an index line (the open table is derived, `UX-2413`); a ledger row per run
 through `dev_track_cost.py --ledger <transcript> --round N --append`, which writes
 the round's fragment under `docs/audits/runs/` (`agent-runs.md` froze at round 236), and one for the lane's own session
 (`--ledger <its transcript> --agent session`): from round 208 every row

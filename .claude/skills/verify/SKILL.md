@@ -182,12 +182,11 @@ the default branch's own run adopts the row after the merge.
 
 ## 4. The two copies of the status marker
 
-The row in `docs/backlog/scenarios/README.md` and the `**Status:**`
-line in the task file are two hand-maintained copies of one fact and
-have drifted in three separate rounds. Change both in the same commit,
-and move the row to
-[`closed.md`](../../../docs/backlog/scenarios/closed.md) when it closes
-— open rows live in `README.md`, closed ones verbatim in the numbered files under `closed/`, read through
+The `**Status:**` line in the task file is the open row (`UX-2413`: the
+open table is derived from the headers, `dev_close_task.py --index`); the
+closed row is the other copy, and they drifted in three separate rounds.
+Change both in the same commit with `--move`, which writes the closed row
+to [`closed.md`](../../../docs/backlog/scenarios/closed.md)'s chunks — closed ones verbatim in the numbered files under `closed/`, read through
 `closed_rows()` in `tools/dev_close_task.py` (`closed.md` links them).
 
 `tests/unit/test_docs_links_and_commands.py::test_the_table_status_matches_the_task_files`

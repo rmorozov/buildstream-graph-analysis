@@ -41,6 +41,7 @@ sys.path.insert(0, str(REPO))
 
 from bga import cli
 from bga.tools_dispatch import TOOL_ALIASES
+from tools import dev_records
 
 # The same set `test_docs_links_and_commands.py` calls instructional:
 # guides and READMEs, where a command is an instruction. Case studies
@@ -306,16 +307,18 @@ class TestTheHelpDoesNotCiteWhatIsNotThere:
         docs/guides/local-loop.md", and that file has never existed. A
         help string is a document a reader is being sent to."""
         pattern = re.compile(r"docs/[a-z0-9/_-]+\.md")
+        # `UX-2413`: a derived page lives on `records`, not in the checkout.
+        published = set(dev_records.PAGE_HOMES.values())
         missing = []
         for path in sorted((REPO / "tools").glob("*.py")):
             text = path.read_text(encoding="utf-8")
             for match in pattern.findall(text):
-                if not (REPO / match).exists():
+                if match not in published and not (REPO / match).exists():
                     missing.append(f"{path.relative_to(REPO)} -> {match}")
         for path in sorted((REPO / "bga").rglob("*.py")):
             text = path.read_text(encoding="utf-8")
             for match in pattern.findall(text):
-                if not (REPO / match).exists():
+                if match not in published and not (REPO / match).exists():
                     missing.append(f"{path.relative_to(REPO)} -> {match}")
         assert not missing, "source names documentation that does not exist:\n  " + "\n  ".join(sorted(set(missing)))
 

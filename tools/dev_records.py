@@ -59,7 +59,10 @@ BASELINE = REPO / "tests" / ".records-baseline.json"
 #: before it overlays onto whatever tip is current *now*.
 BASE_KEY = "bga.records-base"
 #: `UX-2413`: a page published beside the area pages whose records path is not `docs/backlog/areas/<name>`.
-PAGE_HOMES = {"round-register.md": "docs/audits/round-register.md"}
+PAGE_HOMES = {
+    "round-register.md": "docs/audits/round-register.md",
+    "open-index.md": "docs/backlog/open-index.md",
+}
 AREAS = "docs/backlog/areas/"
 
 

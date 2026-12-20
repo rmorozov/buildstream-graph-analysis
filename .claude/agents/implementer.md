@@ -35,12 +35,11 @@ node off the major `.node-version` declares.
 
 ## What you do not touch
 
-Four files are shared by every track and are the orchestrator's, once,
+Three files are shared by every track and are the orchestrator's, once,
 after the merge. Editing one is how two tracks collide on a line
 neither of them meant to change:
 
 ```text
-docs/backlog/scenarios/README.md      the row (the counts are derived, never committed)
 docs/backlog/scenarios/closed.md      the closed row (in closed/NNNN.md; `closed_rows()` reads them)
 tests/tiers.py                        a new file's tier
 tests/ci_reference.json               a new file's CI seconds

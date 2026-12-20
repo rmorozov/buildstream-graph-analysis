@@ -15,7 +15,7 @@ findings    bga.findings.FINDING_READERS   id mentioned in the module
 guides      docs/guides/**, README.md      the module or its `bga` command
 styleguide  the viewer module's own text   the sections it cites
 guards      dev_touching.select()          grep u map u census
-filings     the open index                 same Topic (Area: UX-688)
+filings     dev_close_task.open_rows()     same Topic (Area: UX-688)
 ```
 
 The tool lists; the session judges what a change may break.
@@ -30,13 +30,13 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "tools"))
 
+import dev_close_task
 import dev_touching
 
 from bga import contracts, findings
 
 #: Where a reader meets a module by name, or by the command it serves.
 PROSE = ("docs/guides", "README.md")
-INDEX = REPO / "docs/backlog/scenarios/README.md"
 STYLEGUIDE_SECTION = re.compile(r"§\s?[0-9]+[a-z]?(?:\.[0-9]+)?")
 
 
@@ -146,12 +146,7 @@ def filings_of(module):
     topic = _topic_of(module)
     if not topic:
         return []
-    rows = []
-    for line in INDEX.read_text(encoding="utf-8").splitlines():
-        cells = [c.strip() for c in line.split("|")]
-        if len(cells) > 4 and cells[1].startswith("UX-") and cells[3] == topic:
-            rows.append(f"{cells[1]} {cells[2].split(']')[0].lstrip('[')}")
-    return rows
+    return [f"{row[0]} {row[1]}" for row in dev_close_task.open_rows() if row[3] == topic]
 
 
 def _topic_of(module):

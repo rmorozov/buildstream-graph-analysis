@@ -98,12 +98,13 @@ class TestTheRealBacklogAgrees:
         for path in (REPO / "docs/backlog/scenarios").glob("*.md"):
             shutil.copy(path, into / path.name)
         shutil.copytree(REPO / "docs/backlog/scenarios/closed", into / "closed")
-        # Round 116 closed every open row, so the copy reopens one:
-        # the index the tool reads is the copy's own (`--scenarios`).
-        rows = [line for line in tool.closed_rows(into) if tool._TABLE_ROW.match(line)]
-        uid = int(tool._TABLE_ROW.match(rows[-1]).group(1))
-        with (into / "README.md").open("a", encoding="utf-8") as index:
-            index.write("\n" + rows[-1] + "\n")
+        # Round 116 closed every open row, so the copy reopens one: a task
+        # file is open when no closed row names it (`UX-2413`).
+        last = tool.closed_files(into)[-1]
+        lines = last.read_text(encoding="utf-8").splitlines()
+        reopened = max(i for i, line in enumerate(lines) if line.startswith("| UX-"))
+        uid = int(tool._TABLE_ROW.match(lines.pop(reopened)).group(1))
+        last.write_text("\n".join(lines) + "\n", encoding="utf-8")
         target = next(into.glob(f"UX-{uid:04d}-*.md"))
         text = target.read_text(encoding="utf-8")
         derived = tool.derived_shape(text)

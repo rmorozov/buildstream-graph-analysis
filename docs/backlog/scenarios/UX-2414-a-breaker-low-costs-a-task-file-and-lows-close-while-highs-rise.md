@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the workflow review of 2026-12-19 and its advisor pass (Ruslan's thread "Review agentic workflow cost and speed"; doc https://claude.ai/artifact/4Tzjvg2kazhEvMBWofGuou) | **Serves:** the backlog overviews and the architect, who read every open row | **Topic:** guards | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** test_a_breaker_low_is_one_line_until_seen_twice.py
+**Guard:** test_a_breaker_low_is_one_line_until_seen_twice.py; test_open_lows_are_parked_out_of_the_overview.py; test_an_areas_open_highs_are_taken_before_its_lows.py
 
 ## Motivation
 

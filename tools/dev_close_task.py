@@ -165,6 +165,51 @@ def render_index(link_base=None) -> str:
     return "\n".join([INDEX_HEADER, *(render_row(row, link_base) for row in open_rows())])
 
 
+def _is_priority(row: tuple, word: str) -> bool:
+    return row[4] == word
+
+
+def shown_rows(lows: bool = False) -> list:
+    """`UX-2414`: the open rows an overview reads - High and Medium; `lows` flips it to the parked Lows."""
+    return [row for row in open_rows() if _is_priority(row, "Low") == lows]
+
+
+def parked_line(rows: list) -> str:
+    """One line: how many Lows are parked, and in which areas."""
+    areas = file_areas()
+    by_area: dict = {}
+    for row in rows:
+        area = areas.get(row[0], AREA_UNKNOWN)
+        by_area[area] = by_area.get(area, 0) + 1
+    spread = ", ".join(f"{a} {n}" for a, n in sorted(by_area.items(), key=lambda kv: (-kv[1], kv[0])))
+    return f"{len(rows)} Lows parked, by area: {spread or 'none'}; `--open --lows` lists them"
+
+
+def render_open(lows: bool = False) -> str:
+    """`--open`: the index without the Lows and ending in the parked count; `--open --lows`: the Lows."""
+    rows = shown_rows(lows)
+    lines = [INDEX_HEADER, *(render_row(row) for row in rows)]
+    if not lows:
+        lines.append(parked_line(shown_rows(True)))
+    return "\n".join(lines)
+
+
+def outranked(ids) -> dict:
+    """`UX-2414`: `{low: [high, ...]}` - each Low among `ids` with the open 🔴/🟡 Highs of its `**Area:**` outside `ids`."""
+    batch = {f"UX-{int(re.sub(r'[^0-9]', '', one))}" for one in ids}
+    rows = open_rows()
+    areas = file_areas()
+    highs: dict = {}
+    for row in rows:
+        if _is_priority(row, "High") and row[6][:1] in ("🔴", "🟡") and row[0] not in batch and row[0] in areas:
+            highs.setdefault(areas[row[0]], []).append(row[0])
+    return {
+        row[0]: highs[areas[row[0]]]
+        for row in rows
+        if row[0] in batch and _is_priority(row, "Low") and areas.get(row[0]) in highs
+    }
+
+
 def open_ids() -> list:
     return [row[0] for row in open_rows()]
 
@@ -1057,6 +1102,37 @@ def _refuse_multiline_note(uid: str, note: str) -> str:
     return f"{uid}: --note is one line; a multi-line note is a substituted note (UX-768)"
 
 
+def report_open(ids: list, lows: bool) -> int:
+    """`--open`: the overview; with `ids`, 1 and the Highs each outranked Low waits on."""
+    if not ids:
+        print(render_open(lows))
+        return 0
+    held = outranked(ids)
+    for low, highs in held.items():
+        print(f"{low}: a Low; its area's open High(s) come first: {', '.join(highs)}")
+    return 1 if held else 0
+
+
+def _reasoned(note: str, over_high: str, outranked_lows: bool) -> str:
+    """The note with the `--over-high` reason appended when the Low was outranked."""
+    return f"{note} (over open High: {over_high.strip()})" if outranked_lows and over_high.strip() else note
+
+
+def _refuse_outranked(ids: list, over_high: str) -> str:
+    """`UX-2414`: `""` or the refusal for a Low closed over its area's open High without `--over-high <why>`."""
+    held = outranked(ids)
+    if not held:
+        return ""
+    if "\n" in over_high:
+        return "--over-high is one line"
+    if over_high.strip():
+        return ""
+    return "\n".join(
+        f"{low}: a Low; its area's open High(s) come first: {', '.join(highs)} - take them, or --over-high <why>"
+        for low, highs in held.items()
+    )
+
+
 def _close_one(uid: str, note: str, path, line: str, topic) -> str:
     """The write `move()` and `move_batch()` both perform, once the
     caller has already validated `uid` with `_validate_close`. Returns
@@ -1100,8 +1176,12 @@ def _close_one(uid: str, note: str, path, line: str, topic) -> str:
     return ""
 
 
-def move(uid: str, note: str) -> int:
+def move(uid: str, note: str, over_high: str = "") -> int:
     path, line, topic, refusal = _validate_close(uid)
+    if refusal:
+        print(refusal, file=sys.stderr)
+        return 2
+    refusal = _refuse_outranked([uid], over_high)
     if refusal:
         print(refusal, file=sys.stderr)
         return 2
@@ -1109,6 +1189,7 @@ def move(uid: str, note: str) -> int:
     if refusal:
         print(refusal, file=sys.stderr)
         return 2
+    note = _reasoned(note, over_high, bool(outranked([uid])))
     _close_one(uid, note, path, line, topic)
     # `UX-501`/`UX-996`: the aggregates are never committed. Measured on
     # two branches each closing one item: writing them made the topic
@@ -1130,7 +1211,7 @@ def move(uid: str, note: str) -> int:
     return 0
 
 
-def move_batch(pairs: list) -> int:
+def move_batch(pairs: list, over_high: str = "") -> int:
     """Several `(uid, note)` pairs, closed as one unit.
 
     # UX-709: every id validated before any of them writes - a bad note
@@ -1168,7 +1249,13 @@ def move_batch(pairs: list) -> int:
             return 2
         validated.append((uid, note, path, line, topic))
 
+    refusal = _refuse_outranked([one[0] for one in validated], over_high)
+    if refusal:
+        print(refusal, file=sys.stderr)
+        return 2
+    held = outranked([one[0] for one in validated])
     for uid, note, path, line, topic in validated:
+        note = _reasoned(note, over_high, uid in held)
         refusal = _close_one(uid, note, path, line, topic)
         if refusal:
             print(refusal, file=sys.stderr)
@@ -1183,7 +1270,16 @@ def move_batch(pairs: list) -> int:
 #: `UX-709`: the argparse flags that take a value, vs. the plain
 #: switches - `_split_move_batch` needs both to walk past them without
 #: mistaking a flag's value for a bare id.
-_FLAGS_WITH_VALUE = ("--note", "--note-file", "--scenarios", "--round", "--date", "--mutations", "--diff")
+_FLAGS_WITH_VALUE = (
+    "--note",
+    "--note-file",
+    "--over-high",
+    "--scenarios",
+    "--round",
+    "--date",
+    "--mutations",
+    "--diff",
+)
 _FLAGS_BOOL = (
     "--move",
     "--check",
@@ -1191,6 +1287,8 @@ _FLAGS_BOOL = (
     "--shape",
     "--counts",
     "--index",
+    "--open",
+    "--lows",
     "--figures",
     "--outcome",
     "-h",
@@ -1309,6 +1407,16 @@ def main(argv=None) -> int:
         help="print the open table, derived from the task-file headers (UX-2413); never committed",
     )
     parser.add_argument(
+        "--open",
+        action="store_true",
+        help="print the open index without the Lows, ending in the parked count (UX-2414); "
+        "with ids, exit 1 naming each Low an open High of its area outranks",
+    )
+    parser.add_argument("--lows", action="store_true", help="with --open: list the parked Lows")
+    parser.add_argument(
+        "--over-high", default="", help="with --move: why a Low closes over its area's open High (UX-2414)"
+    )
+    parser.add_argument(
         "--areas",
         nargs="?",
         const="",
@@ -1337,6 +1445,8 @@ def main(argv=None) -> int:
     raw = list(sys.argv[1:] if argv is None else argv)
     pairs, leftover_bare, filtered = _split_move_batch(raw)
     batch = bool(pairs) and "--move" in filtered
+    if "--open" in filtered:
+        filtered = [token for token in filtered if token not in leftover_bare]
     if batch and leftover_bare:
         parser.error("--move needs --note for every id; missing for: " + ", ".join(leftover_bare))
     args = parser.parse_args(filtered)
@@ -1360,6 +1470,8 @@ def main(argv=None) -> int:
     if args.index:
         print(render_index())
         return 0
+    if args.open:
+        return report_open(leftover_bare, args.lows)
     if args.areas is not None:
         # UX-1000: the page (Guard column, covered N/M) moved out; this
         # id stays the read-only entry point (--areas never writes).
@@ -1373,13 +1485,13 @@ def main(argv=None) -> int:
         diff = pathlib.Path(args.diff).read_text(encoding="utf-8") if args.diff else working_diff()
         return report_figures(diff, skip=task_file(args.uid) if args.uid else None)
     if not args.uid and not batch:
-        parser.error("a UX id is required unless --check, --counts, --index, --areas or --figures is given")
+        parser.error("a UX id is required unless --check, --counts, --index, --open, --areas or --figures is given")
     if args.outcome:
         print(OUTCOME_SKELETON.format(round=args.round, date=args.date, n=args.mutations, cap=OUTCOME_CAP))
         return 0
     if args.move:
         if batch:
-            return move_batch(pairs)
+            return move_batch(pairs, args.over_high)
         if args.note and args.note_file:
             parser.error("--note and --note-file: give one, not both")
         note = pathlib.Path(args.note_file).read_text(encoding="utf-8").rstrip("\n") if args.note_file else args.note
@@ -1389,8 +1501,8 @@ def main(argv=None) -> int:
                 "closed row is a sentence about what was "
                 "found, and nothing can write it for you"
             )
-        return move(args.uid, note)
-    parser.error("give --outcome, --move, --check, --counts, --index, --areas or --figures")
+        return move(args.uid, note, args.over_high)
+    parser.error("give --outcome, --move, --check, --counts, --index, --open, --areas or --figures")
 
 
 if __name__ == "__main__":

@@ -58,7 +58,6 @@ SPEC = REPO / "docs/spec/specification.md"
 QUESTIONS_JS = REPO / "bga/viewer/questions.js"
 RUN = REPO / "tests/fixtures/macro_micro/run"
 STYLEGUIDE = REPO / "docs/design/styleguide.md"
-AGENT_RUNS = REPO / "docs/audits/agent-runs.md"
 VOCABULARY_GUARD = REPO / "tests/unit/test_the_contract_names_its_vocabulary.py"
 
 #: How these documents spell a count, derived from the writer's own
@@ -670,28 +669,6 @@ class TestTheStyleguideCountsItsOwnVocabulary:
             f"styleguide.md's §1a should open '{word.capitalize()} hints, "
             f"and this table is the one place they are all written'; the "
             f"table has {len(documented)} rows: {sorted(documented)}"
-        )
-
-
-def _agent_run_rows():
-    """`docs/audits/agent-runs.md`'s own table rows - every table line
-    after the `|---|` separator, header excluded."""
-    lines = AGENT_RUNS.read_text(encoding="utf-8").splitlines()
-    start = next(i for i, line in enumerate(lines) if line.startswith("|---"))
-    return [line for line in lines[start + 1 :] if line.startswith("| ")]
-
-
-class TestTheAuditLedgerCountsItsOwnRows:
-    """`docs/audits/agent-runs.md:41`. Prose about the table below it,
-    not a pasted measurement of a run - `_counted_files()` excludes
-    `docs/audits/` as the historical record, so this reads the row
-    count directly rather than through that sweep."""
-
-    def test_the_summary_counts_the_table_rows(self):
-        rows = _agent_run_rows()
-        word = WORDS[len(rows)]
-        assert f"What the {word} rows already say" in _flat(AGENT_RUNS.read_text(encoding="utf-8")), (
-            f"agent-runs.md should say 'What the {word} rows already say'; the table has {len(rows)} rows"
         )
 
 

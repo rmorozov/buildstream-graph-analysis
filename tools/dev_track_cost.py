@@ -466,7 +466,7 @@ def _model_cell(raw):
 
 
 def ledger_row(path, round_, task, outcome, friction):
-    """One `agent-runs.md` row, derived from the transcript."""
+    """One ledger row, derived from the transcript."""
     rows = responses(path)
     agent, model = _agent_and_model(path)
     tokens = sum(_fresh(usage) for _, usage in rows)
@@ -485,10 +485,13 @@ def ledger_row(path, round_, task, outcome, friction):
     )
 
 
-#: `UX-666`: the ledger the rows go into. A round appends here; the
-#: summary sentence below the table is derived from the row count, never
-#: typed - `test_a_counted_figure_is_derived.py` reads it back.
-LEDGER = pathlib.Path(__file__).resolve().parents[1] / "docs/audits/agent-runs.md"
+#: `UX-2413`: one fragment per round under `RUNS`; `agent-runs.md` is frozen at round 236 and
+#: `dev_process_bands.ledger_runs()` reads both.
+RUNS = pathlib.Path(__file__).resolve().parents[1] / "docs/audits/runs"
+FRAGMENT_HEAD = (
+    "| round | agent | model | task | tokens (fresh: input + cache creation, `UX-710`) | tool calls | wall | cost "
+    "| outcome | what cost the most / what went wrong |\n|---|---|---|---|---|---|---|---|---|---|\n"
+)
 
 _TENS = ("", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
 _UNITS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
@@ -510,16 +513,18 @@ def count_word(n):
     return _TENS[tens] + (f"-{_UNITS[unit]}" if unit else "")
 
 
-def append_row(row, ledger=LEDGER):
-    """`UX-666`: the row after the table's last, count sentence re-derived."""
-    lines = ledger.read_text(encoding="utf-8").splitlines()
-    start = next(i for i, line in enumerate(lines) if line.startswith("|---"))
-    body = [i for i, line in enumerate(lines[start + 1 :], start + 1) if line.startswith("| ")]
-    lines.insert(body[-1] + 1, row)
-    said = count_word(len(body) + 1)
-    text = re.sub(r"What the [a-z -]+ rows already say", f"What the {said} rows already say", "\n".join(lines) + "\n")
-    ledger.write_text(text, encoding="utf-8")
-    return said
+def append_row(row, runs=RUNS):
+    """`UX-2413`: the row goes to its round's own fragment, header on the first."""
+    round_ = row.split("|")[1].strip()
+    if not round_.isdigit():
+        raise ValueError(f"a ledger row opens with its round number, not {round_!r}")
+    path = runs / f"round-{int(round_)}.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        path.write_text(f"# Agent runs: round {int(round_)}\n\n{FRAGMENT_HEAD}", encoding="utf-8")
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(row + "\n")
+    return path
 
 
 def main(argv=None):
@@ -532,7 +537,7 @@ def main(argv=None):
     parser.add_argument("--session", help="Count and price one session's rebuilds.")
     parser.add_argument("--floor", type=int, default=30000, help="Fresh-token floor for a rebuild.")
     parser.add_argument("--rounds", help="name=ISO-timestamp,... round boundaries.")
-    parser.add_argument("--ledger", help="Print one agent-runs.md row for a transcript.")
+    parser.add_argument("--ledger", help="Print one ledger row for a transcript.")
     parser.add_argument("--round", dest="round_", help="The round cell for --ledger.")
     parser.add_argument("--agent", help="The agent cell for --ledger: `session` for a lane's own transcript.")
     parser.add_argument("--task", default="", help="The task cell for --ledger.")
@@ -541,9 +546,7 @@ def main(argv=None):
     parser.add_argument(
         "--append",
         action="store_true",
-        help="With --ledger: write the row into "
-        "docs/audits/agent-runs.md and re-derive its "
-        "count sentence, instead of printing it.",
+        help="With --ledger: write the row into its round's docs/audits/runs/round-N.md fragment, instead of printing it.",
     )
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args(argv)
@@ -560,8 +563,7 @@ def main(argv=None):
             cells = row.split(" | ")
             row = " | ".join([cells[0], args.agent, *cells[2:]])
         if args.append:
-            said = append_row(row)
-            print(f"appended to {LEDGER}; the summary now says {said}")
+            print(f"appended to {append_row(row)}")
         else:
             print(row)
         return 0

@@ -1,12 +1,16 @@
 # Agent runs — what a subagent cost, and what went wrong
 
+**Frozen at round 236 (`UX-2413`).** Later rows are one fragment per round,
+`runs/round-N.md`, written by `dev_track_cost.py --ledger --append`; this
+file holds the rows up to round 236 and is edited no more.
+`dev_process_bands.ledger_runs()` reads it and every fragment as one ledger.
+
 One row per subagent run the audit sessions launched, from the figures
 the Agent tool returns (tokens, tool calls, wall clock) and the
 agent's own closing *friction* line. `tools/dev_process_bands.py`
 reads the Outcomes for what the *process* did; this table is where
 the *runs* are counted, so the next round can choose a model and a
-shape from numbers rather than from memory. Rows are appended by the
-orchestrating session at the end of the round; a run cut off by a
+shape from numbers rather than from memory. A run cut off by a
 limit is a row too.
 
 **Convention (`UX-761`):** a task's id opens its `implementer` row's
@@ -1570,7 +1574,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand five hundred and thirty-six rows already say: a researcher that reads a document
+What the rows up to round 236 already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

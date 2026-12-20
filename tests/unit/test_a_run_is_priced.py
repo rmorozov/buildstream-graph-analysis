@@ -3,7 +3,7 @@
 The ledger (`docs/audits/agent-runs.md`) had a habit problem in both
 directions: nothing required the row, and nothing read the table. These
 clauses hold the two halves - `dev_track_cost.py --append` writes the
-row and re-derives the count sentence, `dev_process_bands.py --runs`
+row into its round's fragment, `dev_process_bands.py --runs`
 reads the table back, and every round document from 90 on prices the
 agents it launched.
 
@@ -15,7 +15,6 @@ so this file never demands a document from a round still in progress.
 """
 
 import pathlib
-import re
 import subprocess
 import sys
 
@@ -40,7 +39,7 @@ LEDGER_HEAD = """# Agent runs
 | 90 | researcher | sonnet | a | 100k | 10 | 5 m | complete | — |
 | 91 | verifier | sonnet | b | 50k | 20 | 2 m | complete | — |
 
-What the two rows already say: something.
+What the rows already say: something.
 """
 
 
@@ -52,34 +51,41 @@ def ledger(tmp_path):
 
 
 class TestTheRowIsWritten:
-    """`dev_track_cost.py --append`: the row lands, and the sentence
-    below the table is derived from the count rather than typed."""
+    """`dev_track_cost.py --append`: the row lands in its own round's fragment (`UX-2413`)."""
 
-    def test_the_row_goes_after_the_tables_last_row(self, ledger):
-        dev_track_cost.append_row("| 92 | implementer | sonnet | c | 1k | 1 | 1 m | merged | — |", ledger)
-        rows = [
-            line
-            for line in ledger.read_text(encoding="utf-8").splitlines()
-            if line.startswith("| ") and line.split("|")[1].strip().isdigit()
-        ]
-        assert [row.split("|")[1].strip() for row in rows] == ["90", "91", "92"], (
-            f"the appended row belongs after the table's last row, in round order; the table now reads {rows}"
-        )
+    ROW = "| 237 | implementer | sonnet | c | 1k | 1 | 1 m | — | merged | — |"
 
-    def test_the_count_sentence_is_re_derived(self, ledger):
-        said = dev_track_cost.append_row("| 92 | implementer | sonnet | c | 1k | 1 | 1 m | merged | — |", ledger)
-        assert said == "three"
-        assert "What the three rows already say" in ledger.read_text(encoding="utf-8"), (
-            "appending a third row must leave the summary saying 'three'; "
-            "a typed count is the defect UX-666 was filed on"
-        )
+    def test_the_first_row_creates_the_fragment_with_its_header(self, tmp_path):
+        path = dev_track_cost.append_row(self.ROW, tmp_path)
+        assert path == tmp_path / "round-237.md"
+        lines = path.read_text(encoding="utf-8").splitlines()
+        assert lines[-1] == self.ROW
+        assert [line for line in lines if line.startswith("|---")], "the first row brings the table header"
 
-    def test_nothing_else_in_the_document_moves(self, ledger):
-        before = ledger.read_text(encoding="utf-8")
-        dev_track_cost.append_row("| 92 | a | b | c | 1k | 1 | 1 m | d | e |", ledger)
-        after = ledger.read_text(encoding="utf-8")
-        assert after.startswith("# Agent runs\n")
-        assert len(after.splitlines()) == len(before.splitlines()) + 1
+    def test_the_second_row_appends_below_the_first(self, tmp_path):
+        dev_track_cost.append_row(self.ROW, tmp_path)
+        second = self.ROW.replace("implementer", "verifier")
+        path = dev_track_cost.append_row(second, tmp_path)
+        assert path.read_text(encoding="utf-8").splitlines()[-2:] == [self.ROW, second]
+        assert sum(line.startswith("|---") for line in path.read_text(encoding="utf-8").splitlines()) == 1
+
+    def test_a_row_never_touches_the_frozen_ledger(self, tmp_path):
+        before = LEDGER.read_text(encoding="utf-8")
+        dev_track_cost.append_row(self.ROW, tmp_path)
+        assert LEDGER.read_text(encoding="utf-8") == before
+        assert [p.name for p in tmp_path.iterdir()] == ["round-237.md"]
+
+    def test_the_writer_and_the_loader_agree_on_the_directory(self):
+        assert dev_track_cost.RUNS == dev_process_bands.RUNS
+
+    def test_the_loader_reads_the_frozen_ledger_then_each_fragment_in_round_order(self, ledger, tmp_path):
+        runs = tmp_path / "runs"
+        for row in (self.ROW.replace("237", "238"), self.ROW.replace("237", "1000"), self.ROW):
+            dev_track_cost.append_row(row, runs)
+        names = [p.name for p in dev_process_bands.ledger_files(ledger, runs)]
+        assert names == ["agent-runs.md", "round-237.md", "round-238.md", "round-1000.md"]
+        text = dev_process_bands.ledger_text(ledger, runs)
+        assert text.index("| 91 |") < text.index("| 237 |") < text.index("| 1000 |")
 
     def test_the_word_is_built_not_tabled(self):
         assert dev_track_cost.count_word(37) == "thirty-seven"
@@ -107,9 +113,10 @@ class TestTheTableIsRead:
         assert [run["round"] for run in runs] == ["90", "91"]
 
     def test_the_real_ledger_parses_to_its_own_row_count(self):
-        rows = [line for line in LEDGER.read_text(encoding="utf-8").splitlines() if line.startswith("| ")]
-        # `rows` includes the header; the separator starts `|---`.
-        assert len(dev_process_bands.ledger_runs()) == len(rows) - 1
+        rows = [line for line in dev_process_bands.ledger_text().splitlines() if line.startswith("| ")]
+        # `rows` includes each file's header; a separator starts `|---`.
+        files = len(dev_process_bands.ledger_files())
+        assert len(dev_process_bands.ledger_runs()) == len(rows) - files
 
     def test_an_unfilled_token_cell_is_unknown_and_not_zero(self, tmp_path):
         path = tmp_path / "l.md"
@@ -153,11 +160,9 @@ class TestTheTableIsRead:
 
 
 def _registered_rounds():
-    """`UX-744`'s written register, `FIRST_PRICED_ROUND` on. The newest
-    round is already excluded there - a round in progress cannot yet
-    have written its document (fixing-guide.md §7a) - so this class
-    never demands one from it."""
-    return sorted((n for n in dev_round_register.written_rounds() if int(n) >= FIRST_PRICED_ROUND), key=int)
+    """`UX-744`'s register, `FIRST_PRICED_ROUND` on; no round is held back (`UX-2413`),
+    a lane writes its own round document."""
+    return sorted((n for n in dev_round_register.rounds() if int(n) >= FIRST_PRICED_ROUND), key=int)
 
 
 #: `UX-757`: named, not patterned - any other round arriving unpriced
@@ -191,24 +196,15 @@ NO_DOCUMENT_WAIVER = {
 }
 
 
-class TestTheInProgressExemptionIsOneRound:
-    """`UX-926`: the exemption is where this guard becomes a no-op - one
-    written as a range, or as "any round with no document yet", passes
-    whatever any round does. At most the single highest number."""
-
-    def test_at_most_the_newest_round_is_held_back(self):
-        registered = dev_round_register.rounds()
-        held = set(registered) - set(dev_round_register.written_rounds())
-        assert held <= {max(registered, key=int)} and len(held) <= 1, (
-            f"the register holds back {sorted(held, key=int)} as in progress; only the one newest number may be"
-        )
+class TestAWaivedRoundIsStillOwedItsDocument:
+    """`UX-926`: a waiver names a round with no document; one that gained a document is stale."""
 
     def test_a_waived_round_is_still_owed_its_document(self):
-        written = set(dev_round_register.written_rounds())
+        written = set(dev_round_register.rounds())
         stale = [n for n in NO_DOCUMENT_WAIVER if n not in written or (AUDITS / f"round-{n}.md").exists()]
         assert not stale, (
-            f"NO_DOCUMENT_WAIVER names {stale}, which the written "
-            "register no longer lists or which now has a document - "
+            f"NO_DOCUMENT_WAIVER names {stale}, which the register no "
+            "longer lists or which now has a document - "
             "drop it from the waiver"
         )
 
@@ -274,31 +270,8 @@ class TestEveryRegisteredRoundPricesItsAgents:
 
 
 class TestTheRoundRegisterIsDerived:
-    """`UX-744`: the register is a derivation, never a hand-kept list -
-    `dev_round_register.py --check`'s own pattern, over the file this
-    task commits."""
-
-    def test_the_written_table_matches_the_derivation(self):
-        # The discriminating cells first: `dev_junit_tail.py` is what a
-        # red CI run is read through and it truncates, so a message that
-        # opens with an absolute path spends the whole budget on it.
-        written = set(dev_round_register.written_rounds())
-        on_disk = set(
-            re.findall(r"^\| (\d+) \|", dev_round_register.REGISTER.read_text(encoding="utf-8"), re.MULTILINE)
-        )
-        derived = dev_round_register.rounds()
-        odd = sorted(written ^ on_disk, key=int)
-        dates = [(n, derived[n]["date"]) for n in odd if n in derived]
-        problems = dev_round_register.check()
-        # `UX-781`: the set difference alone said "the file disagrees"
-        # for a truncated history *and* for a real drift, and a round
-        # went to the wrong one. `check()` is what is being asserted;
-        # printing everything except its own words was the defect.
-        assert problems == [], (
-            f"derived-not-written {sorted(written - on_disk, key=int)} "
-            f"written-not-derived {sorted(on_disk - written, key=int)} "
-            f"dates {dates} check {problems}"
-        )
+    """`UX-744`: the register is a derivation, never a hand-kept list; it is
+    gitignored (`UX-2413`), so these read the derivation itself."""
 
     def test_the_register_names_99_through_103(self):
         registered = set(dev_round_register.rounds())

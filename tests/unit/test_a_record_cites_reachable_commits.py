@@ -19,12 +19,16 @@ import functools
 import pathlib
 import re
 import subprocess
+import sys
 
 import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO))
+
+from tools import dev_process_bands
+
 AUDITS = REPO / "docs/audits"
-AGENT_RUNS = AUDITS / "agent-runs.md"
 
 #: The floor this guard reads from. `UX-998`'s census found round 134
 #: still citing an unreachable commit; 142 is where the sweep that
@@ -76,15 +80,16 @@ def round_citations():
 
 
 def agent_runs_citations():
-    """`{lineno: {citation, ...}}` for rows whose round >= FIRST_CLEAN_ROUND."""
+    """`{"file:lineno": {citation, ...}}` for ledger rows (frozen file and fragments) whose round >= FIRST_CLEAN_ROUND."""
     found = {}
-    for lineno, line in enumerate(AGENT_RUNS.read_text(encoding="utf-8").splitlines(), start=1):
-        match = AGENT_RUNS_ROW.match(line)
-        if not match or int(match.group(1)) < FIRST_CLEAN_ROUND:
-            continue
-        cites = set(CITATION.findall(line))
-        if cites:
-            found[lineno] = cites
+    for path in dev_process_bands.ledger_files():
+        for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+            match = AGENT_RUNS_ROW.match(line)
+            if not match or int(match.group(1)) < FIRST_CLEAN_ROUND:
+                continue
+            cites = set(CITATION.findall(line))
+            if cites:
+                found[f"{path.name}:{lineno}"] = cites
     return found
 
 
@@ -97,10 +102,10 @@ def _unreachable():
         for sha in sorted(cites):
             if not _reachable(sha):
                 problems.append((where, sha))
-    for lineno, cites in agent_runs_citations().items():
+    for where, cites in agent_runs_citations().items():
         for sha in sorted(cites):
             if not _reachable(sha):
-                problems.append((f"agent-runs.md:{lineno}", sha))
+                problems.append((where, sha))
     return problems
 
 

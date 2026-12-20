@@ -758,7 +758,9 @@ missed two, both caught by CI (`UX-763`). In order:
    `dev_close_task.py --counts` —
    `test_the_index_counts_match_the_rows_they_index`.
 3. A ledger row per subagent, with its friction line:
-   `dev_track_cost.py --append` (`UX-666`) —
+   `dev_track_cost.py --ledger T --round N --append` writes
+   the round's fragment under `docs/audits/runs/`, one per round; `agent-runs.md`
+   froze at round 236 (`UX-666`, `UX-2413`) —
    `test_a_run_is_priced.py::TestTheRowIsWritten`.
 4. The touch-map spread, printed rather than committed (`UX-756`,
    `UX-996`): `dev_touching.py --spread` —
@@ -766,8 +768,11 @@ missed two, both caught by CI (`UX-763`). In order:
 5. The round document, its `## Agents` table from step 3's rows or
    stating none ran —
    `test_a_run_is_priced.py::TestEveryRegisteredRoundPricesItsAgents`.
-6. `docs/audits/directions-history.md`'s history row and the `docs/audits/README.md` link —
-   `test_the_round_history_names_every_audit.py` (`UX-583`).
+6. Nothing to type: `docs/audits/directions-history.md`'s history table and the
+   `docs/audits/README.md` round list froze at round 236, and
+   the round register is derived (`dev_round_register.py`, gitignored, published to
+   `records` by CI) from the round document's H1, so a lane writes only its own
+   round's files (`UX-2413`) — `test_two_rounds_close_without_a_shared_line.py`.
 7. The gate, last: `make push-check` on the commit about to push —
    `test_the_gate_covers_the_pushed_commit.py` (`UX-762`, `UX-948`).
    Steps 1-6 are commits too, so a gate before them is stale by ship
@@ -780,7 +785,6 @@ missed two, both caught by CI (`UX-763`). In order:
 
 **Self-reference (`UX-744`):** a history-derived figure cannot name
 the commit that first states it. Step 2 counts rows, not commits
-(`UX-501`); a register counting *rounds* is one round behind by
-construction, caught up next round.
+(`UX-501`).
 
 Each step names the guard it already has, and replaces none. Steps 1-6 are the `closer` agent's recipe (`UX-1039`).

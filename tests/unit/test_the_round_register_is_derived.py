@@ -110,69 +110,62 @@ class TestDocumentDate:
         assert reg.document_date("404", repo=tmp_path) is None
 
 
-class TestWrittenRoundsExcludesOnlyAnUndocumentedNewest:
-    """The self-reference fix (fixing-guide.md §7a), bounded: a round
-    in progress cannot commit the row that names it, but a documented
-    round must not stay excluded forever waiting for a strictly higher
-    round to appear - the permanence risk a verifier named."""
-
-    def test_an_undocumented_newest_is_excluded(self):
-        full = {"5": {"date": "a"}, "9": {"date": "b"}}
-        written = reg.written_rounds(full, documented=lambda n: False)
-        assert set(written) == {"5"}
-
-    def test_a_documented_newest_is_kept(self):
-        """The permanence-risk pin: if this ever regresses to "always
-        drop the max", a round with a finished document stays out
-        forever once the naming convention pauses."""
-        full = {"5": {"date": "a"}, "9": {"date": "b"}}
-        written = reg.written_rounds(full, documented=lambda n: n == "9")
-        assert set(written) == {"5", "9"}
-
-    def test_every_other_round_survives_either_way(self):
-        full = {str(n): {"date": "x"} for n in (1, 2, 3)}
-        assert set(reg.written_rounds(full, documented=lambda n: False)) == {"1", "2"}
-
-    def test_an_empty_register_writes_nothing(self):
-        assert reg.written_rounds({}, documented=lambda n: False) == {}
-
-
-class TestTheExemptionIsTheOneNextRound:
-    """`UX-926`: held back is at most the newest number, and only when
-    it is the one after the newest document - a round claimed past
-    that, or any round below the newest, is owed its document."""
+class TestTheRegisterNamesEachRoundItsTitleAndLink:
+    """`UX-2413`: the register is derived and published, never compared to a committed copy - what
+    it still owes is a row per round, with the document's H1 and a link, none held back."""
 
     @staticmethod
-    def _held(numbers, documented):
-        full = {str(n): {"date": ""} for n in numbers}
-        written = reg.written_rounds(full, documented=lambda n: n in documented)
-        return sorted(set(full) - set(written), key=int)
+    def _rows(reg_in, have, link_base=""):
+        text = reg.render(reg_in, link_base, titles=lambda n: f"Round {n} - title", linked=lambda: have)
+        return [line for line in text.splitlines() if line.startswith("| ") and not line.startswith("| round")]
 
-    def test_the_next_round_is_held(self):
-        assert self._held((136, 137, 138), {"136", "137"}) == ["138"]
+    def test_a_documented_round_carries_its_h1_and_a_link(self):
+        rows = self._rows({"5": {"date": "2026-01-01"}}, {"5"})
+        assert rows == ["| 5 | 2026-01-01 | Round 5 - title | [round-5.md](round-5.md) |"]
 
-    def test_a_claimed_round_past_the_next_is_not_held(self):
-        assert self._held((136, 137, 200), {"136", "137"}) == []
+    def test_an_undocumented_round_has_no_title_and_no_link(self):
+        assert self._rows({"6": {"date": ""}}, set()) == ["| 6 |  |  |  |"]
 
-    def test_only_the_highest_of_two_undocumented_is_held(self):
-        assert self._held((136, 137, 138), {"136"}) == []
-        assert self._held((137, 138), {"137"}) == ["138"]
-        assert self._held((131, 132, 133), {"131"}) == []
+    def test_the_link_base_pins_the_link(self):
+        rows = self._rows({"5": {"date": ""}}, {"5"}, link_base="https://x/blob/abc/docs/audits/")
+        assert rows[0].endswith("[round-5.md](https://x/blob/abc/docs/audits/round-5.md) |")
+
+    def test_the_newest_undocumented_round_is_not_held_back(self):
+        assert [r.split(" | ")[0] for r in self._rows({str(n): {"date": ""} for n in (1, 2, 3)}, {"1"})] == [
+            "| 1",
+            "| 2",
+            "| 3",
+        ]
+
+    def test_the_h1_is_read_from_the_document(self, tmp_path):
+        (tmp_path / "docs/audits").mkdir(parents=True)
+        (tmp_path / "docs/audits/round-9.md").write_text("# Round 9 - a | b\n\nbody\n", encoding="utf-8")
+        assert reg.document_title("9", repo=tmp_path) == "Round 9 - a \\| b"
+        assert reg.document_title("8", repo=tmp_path) == ""
+
+    def test_out_writes_the_register_into_the_directory(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(reg, "rounds", lambda: {"3": {"date": "d"}})
+        monkeypatch.setattr(reg, "is_shallow", lambda: False)
+        monkeypatch.setattr(sys, "argv", ["dev_round_register.py", "--out", str(tmp_path / "out")])
+        assert reg.main() == 0
+        assert "| 3 | d |" in (tmp_path / "out/round-register.md").read_text(encoding="utf-8")
 
 
-class TestRenderAndCheckRoundTrip:
-    def test_check_reds_when_the_file_is_stale(self, tmp_path, monkeypatch):
+class TestCheckDoesNotCompareACommittedCopy:
+    """`UX-2413`: the file is gitignored; `--check` reds a git-only conflict and nothing about the file."""
+
+    def test_check_is_clean_with_no_register_on_disk(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(reg, "REGISTER", tmp_path / "round-register.md")
+        monkeypatch.setattr(reg, "is_shallow", lambda: False)
+        monkeypatch.setattr(reg, "git_only_conflicts", lambda: [])
+        assert reg.check() == []
+
+    def test_check_does_not_read_a_stale_register(self, tmp_path, monkeypatch):
         path = tmp_path / "round-register.md"
         path.write_text("stale\n", encoding="utf-8")
         monkeypatch.setattr(reg, "REGISTER", path)
-        monkeypatch.setattr(reg, "rounds", lambda: {"3": {"date": "d"}})
-        assert reg.check() != []
-
-    def test_check_is_clean_once_written(self, tmp_path, monkeypatch):
-        path = tmp_path / "round-register.md"
-        monkeypatch.setattr(reg, "REGISTER", path)
-        monkeypatch.setattr(reg, "rounds", lambda: {"3": {"date": "d"}, "4": {"date": "e"}})
-        path.write_text(reg.render(reg.written_rounds()), encoding="utf-8")
+        monkeypatch.setattr(reg, "is_shallow", lambda: False)
+        monkeypatch.setattr(reg, "git_only_conflicts", lambda: [])
         assert reg.check() == []
 
 
@@ -340,11 +333,7 @@ class TestAShallowCloneIsRefused:
         """The discriminator: the same tree without the boundary
         passes, so the refusal reads history and not a directory."""
         root = self._repo(tmp_path / "r", commits=2)
-        path = root / "round-register.md"
         monkeypatch.setattr(reg, "REPO", root)
-        monkeypatch.setattr(reg, "REGISTER", path)
-        monkeypatch.setattr(reg, "rounds", lambda: {"3": {"date": "d"}})
-        path.write_text(reg.render(reg.written_rounds()), encoding="utf-8")
         assert reg.check() == []
 
     def test_a_depth_fetch_onto_a_complete_clone_is_shallow(self, tmp_path):

@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the workflow review of 2026-12-19 and its advisor pass (Ruslan's thread "Review agentic workflow cost and speed"; doc https://claude.ai/artifact/4Tzjvg2kazhEvMBWofGuou) | **Serves:** every lane that lands while another is open, and the steward | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open
+**Guard:** test_two_rounds_close_without_a_shared_line.py
 
 ## Motivation
 
@@ -32,6 +32,21 @@ track: judgement
 A lane writes only files of its own round (its task files, its round document, one runs fragment); the six registers
 are derived from those, at merge or on main, never edited on a lane branch. The architect decides per register whether
 it is derived in the tree or published to `records`.
+
+## Decision
+
+Route:     A lane writes only its own round's files; each register stops being committed or freezes at round 236. (1) `scenarios/README.md` loses its open table: `dev_close_task.py --index` builds it from the task-file headers, CI publishes a copy to records. (2) `round-register.md`, already derived, is untracked and gains the round document's H1 and a link column; CI publishes it to records. (3) `directions-history.md`'s history table and (4) `audits/README.md`'s round list freeze at 236; (2) takes over both. (5) `agent-runs.md` freezes at 236; new rows go to `docs/audits/runs/round-N.md`, read through one loader, and the committed row-count sentence goes. (6) `tests/quality_reference.json` is deferred to its own row.
+Rejected:  `merge=union` (README and the ledger tail delete and rewrite lines, so union revives swept rows, round 149) | custom `merge=` drivers (GitHub's server-side merge and mergeability check never run them) | a bot committing the derived output to main (`dev_records.py` never pushes to main; a bot commit races lanes) | splitting the legacy ledger into per-round files (~200 files, no gain)
+Files:     tools/dev_close_task.py, dev_impact.py, dev_area_pages.py, dev_records.py, dev_track_cost.py, dev_process_bands.py, dev_retro.py, dev_round_register.py; .github/workflows/ci.yml (area-pages-publish); .gitignore; the six data files; .claude/agents/closer.md; fixing guide §7a; CLAUDE.md; the tests reading the six
+Size:      about 830 lines written, 300 deleted, beside the 246 README table lines
+Guard:     test_two_rounds_close_without_a_shared_line.py: (a) two scratch branches each run the closer recipe (close adjacent rows, file one row, write round-N.md, append a runs fragment) and merge in both orders with no conflict, `--check` clean; (b) round-register.md untracked, README holds no `| UX-` row, the three frozen files hold no round above 236
+Mutation:  `append_row` back to agent-runs.md (walk reds) | `git add -f docs/audits/round-register.md` ((b) reds) | a round-237 row in directions-history.md ((b) reds) | `--move` deleting a README row again (walk reds)
+Class:     optimization: by first parent 15 of 24 catch-ups conflicted on 52 paths, 42 of them these six; the five built here are 31 of the 42.
+Retire:    TestTwoClosesMergeCleanly (a subset of the new walk); the agent-runs count claim; round-register's committed-equals-derived claim; the >= 237 half of test_the_round_history_names_every_audit; the status/priority table-vs-file checks (the table is the files)
+Invariant: none (no process-shared state); under merge, ledger rows = rows(A) ∪ rows(B) and index = f(task files), walked in both orders
+Proof:     none (not systems code); a round number belongs to the lane its brief assigned, and two lanes given one N collide add/add on round-N.md, the right red
+Split:     track 1 agent-runs fragments then the round register; track 2 the open index, parallel; then the session: the walk, closer.md, fixing guide, CLAUDE.md. `sonnet` at `high`.
+Question:  UX-1000 — the open index and the round register leave main's tree (records copies on GitHub, `--index` locally). Put to Ruslan 2026-12-20; the session builds it meanwhile.
 
 ## Out of Scope
 

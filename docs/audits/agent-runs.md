@@ -1588,7 +1588,8 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 235 | verifier | opus-5-5 | UX-2354 verifier | 256k | 69 | 232.3 m | $3.34 | tracks A and B | — |
 | 235 | integrator | sonnet-5-5 | round 235 merge | 71k | 75 | 287.1 m | $0.76 | lane F merged | — |
 | 235 | guard-auditor | sonnet-5-5 | round 235 guard audit | 95k | 18 | 292.9 m | $0.45 | — | — |
-| 235 | implementer | opus-5-5 | lane F merged-head follow-ups | 1066k | 167 | 424.5 m | $11.29 | merged-head findings and guard gaps fixed | — |
+| 235 | implementer | opus-5-5 | UX-2236 merged-head follow-ups | 1066k | 167 | 424.5 m | $11.29 | guard gaps fixed in 2236, 2226 and 2354; four Lows filed | — |
+| 235 | verifier | sonnet-5-5 | UX-2236 follow-ups verifier | 57k | 26 | 6.7 m | $0.34 | pass; 2 Low (an unnamed survivor at checks.py:484, evidence paths uncommitted) | — |
 | 235 | breaker | opus-5-5 | lane F merged head | 229k | 81 | 312.8 m | $3.24 | 0 High; 1 Medium, 2 Low | — |
 | 235 | session | opus-5-5 | lane F: UX-2226, UX-2356, UX-2236 closed; UX-2354 open | 600k | 141 | 418.1 m | $10.43 | three rows closed, UX-2354 open, four filed | — |
 
@@ -1603,7 +1604,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand five hundred and sixty-nine rows already say: a researcher that reads a document
+What the one thousand five hundred and seventy rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

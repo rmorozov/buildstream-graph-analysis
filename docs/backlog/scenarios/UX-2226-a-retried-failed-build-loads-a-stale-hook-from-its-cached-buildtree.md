@@ -105,6 +105,9 @@ bind, so no root or buildtree content can sit under the hook's path. 2.8.0 and 2
 buildtree staging, failed-build caching or `/tmp`. `bst artifact delete` clearing the error fits a replay: it deletes
 the cached failure.
 
+Owner's run, confirmed 2026-12-20 19:01Z: the retry was a plain `bst build`, without `--retry-failed` - the replay
+class above, not a stale load.
+
 ## Outcome (round 235, 2026-12-20) — 🟢 Done
 
 **Premise:** falsified — the stale hook is not loaded: bst without `--retry-failed` replays the cached failure and runs no

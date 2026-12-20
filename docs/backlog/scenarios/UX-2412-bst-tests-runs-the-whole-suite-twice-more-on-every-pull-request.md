@@ -71,6 +71,12 @@ commit, which `== 'push'` would have dropped). conftest marks `bst_job` at colle
 | M3 | the session-end complaint dropped | 1 |
 | M4 | the collection clause inert | 1 |
 | M5 | the whole-suite `if:` removed | 1 |
+| M6 | `bst_job_reason`'s importorskip prefix dropped | 2 |
+| M7 | one `bst_job` mark dropped (either file) | 1 |
+
+Codex on #440 (P2): `pytest.importorskip("buildstream...")` skips with a generated `could not import 'buildstream...`
+reason that no census set names, so four tests (`test_round16_debts.py` 2, `test_the_kinds_read_carries_the_options.py`
+2) ran on no PR job with bst. Marked `bst_job`; `bst_job_reason` counts the prefix, so the session clause reds the next.
 
 Runner reading, `runner:bst-tests`, PR #440 at 7389962c6 against #439's head (the last PR run before):
 

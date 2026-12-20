@@ -3,9 +3,10 @@
 Four claims: the job's steps hold per event (the suite off a pull request, the lane on one, the pinned tier on
 both); every census reason naming bst, bwrap, buildstream or a staged tree is in the lane or named as excluded;
 the collection clause marks a skipif on a lane reason; a skip on a lane reason from a test in neither lane is a
-complaint at the session's end.
+complaint at the session's end, a buildstream import skip's generated reason included.
 """
 
+import ast
 import pathlib
 import re
 import sys
@@ -122,3 +123,38 @@ def test_the_session_fails_on_such_a_skip(monkeypatch):
     conftest.pytest_sessionfinish(session, 0)
     assert session.exitstatus == 1
     assert any("f.py::t" in line for line in lines), lines
+
+
+def test_a_buildstream_import_skip_is_a_lane_reason(monkeypatch):
+    seen = []
+    monkeypatch.setattr(conftest, "_UNLANED", seen)
+    reason = "could not import 'buildstream._frontend.cli': No module named 'buildstream'"
+    conftest.pytest_runtest_logreport(_report(reason, {"small": 1}))
+    conftest.pytest_runtest_logreport(
+        _report("could not import 'jsonschema': No module named 'jsonschema'", {"small": 1})
+    )
+    assert seen == [("f.py::t", reason)]
+
+
+IMPORT_SKIP_FILES = ("tests/unit/test_round16_debts.py", "tests/unit/test_the_kinds_read_carries_the_options.py")
+
+
+def _skips_on_buildstream(fn):
+    return any(
+        isinstance(n, ast.Call)
+        and getattr(n.func, "attr", "") == "importorskip"
+        and n.args
+        and str(getattr(n.args[0], "value", "")).startswith("buildstream")
+        for n in ast.walk(fn)
+    )
+
+
+def test_each_buildstream_import_skip_in_the_tree_rides_the_lane():
+    found, unmarked = [], []
+    for name in IMPORT_SKIP_FILES:
+        for fn in ast.walk(ast.parse((REPO / name).read_text(encoding="utf-8"))):
+            if isinstance(fn, ast.FunctionDef) and _skips_on_buildstream(fn):
+                found.append(fn.name)
+                if not any(ast.unparse(d) == "pytest.mark.bst_job" for d in fn.decorator_list):
+                    unmarked.append(fn.name)
+    assert len(found) == 4 and unmarked == [], (found, unmarked)

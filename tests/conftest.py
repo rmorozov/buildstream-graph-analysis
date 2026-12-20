@@ -740,10 +740,15 @@ def tally(report, setup=None, body=None) -> None:
 _UNLANED = []  # `UX-2412`: (nodeid, reason) of a skip `bst-tests` would satisfy, from a test in neither of its lanes
 
 
+def bst_job_reason(reason) -> bool:
+    """A census reason `bst-tests` satisfies, `pytest.importorskip("buildstream...")`'s generated one included."""
+    return reason in BST_JOB_REASONS or (reason or "").startswith("could not import 'buildstream")
+
+
 def tally_lane(report, unlaned=None) -> None:
     unlaned = _UNLANED if unlaned is None else unlaned
     reason = _skip_reason(report)
-    if reason in BST_JOB_REASONS and not {"bst", "bst_job"} & set(report.keywords):
+    if bst_job_reason(reason) and not {"bst", "bst_job"} & set(report.keywords):
         unlaned.append((report.nodeid, reason))
 
 

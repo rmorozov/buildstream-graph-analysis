@@ -26,12 +26,14 @@ class TestTheFingerprintNamesTheRealBuildboxRun:
     puts it on PATH - and UX-151's motivation had named this exact field
     as the one a maintainer needs."""
 
+    @pytest.mark.bst_job  # UX-2412: skips without buildstream; bst-tests has it
     def test_it_finds_the_vendored_binary(self):
         pytest.importorskip("buildstream")
         resolved = resolve_buildbox_run()
         assert resolved is not None, "null is the bug this item is about"
         assert os.access(resolved, os.X_OK)
 
+    @pytest.mark.bst_job  # UX-2412: skips without buildstream; bst-tests has it
     def test_the_fingerprint_carries_it(self):
         pytest.importorskip("buildstream")
         assert capture_fingerprint()["buildbox_run_path"] is not None

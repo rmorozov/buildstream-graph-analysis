@@ -360,9 +360,11 @@ CLOCK_SPREAD_S = 0.05
 
 
 def clock_offset(rec) -> object:
-    """Wall less mono, the median over the meter's tick rows; None with none or a spread of 50 ms or more."""
+    """Wall less mono, the median over the meter's tick rows; None with none or a p1-p99 spread of 50 ms or more.
+
+    A tick preempted between its two clock reads is one outlier, not a clock that disagrees (UX-2450)."""
     diffs = sorted(r["wall"] - r["mono"] for r in rec if r.get("row") == "tick" and "wall" in r)
-    if not diffs or diffs[-1] - diffs[0] >= CLOCK_SPREAD_S:
+    if not diffs or diffs[(99 * (len(diffs) - 1)) // 100] - diffs[(len(diffs) - 1) // 100] >= CLOCK_SPREAD_S:
         return None
     return diffs[len(diffs) // 2]
 

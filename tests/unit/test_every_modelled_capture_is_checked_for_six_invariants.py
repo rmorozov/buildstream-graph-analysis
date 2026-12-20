@@ -436,3 +436,12 @@ def test_a_make_only_run_reads_c3_from_the_capture_s_vault_through_judge(judged)
     assert home["verdict"] == "pass" and home["plane"].startswith("vault at close"), home
     lost = judged("auto", moves, vault_close=3)["checks"]["C3"]
     assert lost["verdict"] == "fail" and "1 tokens held" in lost["findings"][0], lost
+
+
+def test_a_tick_preempted_between_its_clock_reads_is_an_outlier_not_a_drifting_clock():
+    """UX-2450: at N 4 39 of 4,112 ticks sat > 5 ms off the median; their min-max spread (181 ms) unjudged C2 and C4."""
+    ticks = [{"row": "tick", "mono": t, "wall": 1000.0 + t} for t in range(400)]
+    ticks[7]["wall"] += 0.18
+    assert checks.clock_offset(ticks) == 1000.0
+    ticks[8:20] = [{**t, "wall": t["wall"] + 0.2} for t in ticks[8:20]]  # 13 of 400: past the 1% each side admits
+    assert checks.clock_offset(ticks) is None

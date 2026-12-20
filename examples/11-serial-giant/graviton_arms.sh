@@ -194,7 +194,8 @@ build() {  # build <arm> <repeat> <plane2 path or -> -- <command...>
     cpu=$(python3 -c "print(f'{$b1 - $b0:.0f}')")
     js=$([ "$plane2" = - ] && echo - || (cd "$OLDPWD_REPO" && shares "$plane2"; binaries "$plane2"
         { ! per_element || elements "$plane2"; }) | paste -sd' ' -)
-    echo "$arm wall ${wall}s $(tail_s "$OUT/$arm-$i.log" "$wall") cpu ${cpu}s mem ${mem}M giant-peak $p $js" | tee -a "$OUT/builds.txt"
+    steps=$(sed -n 's/^[0-9.]* \(bga head: .*\)$/\1/p' "$OUT/$arm-$i.log" | tail -1)  # UX-2354: the capture's own line at bst's exec
+    echo "$arm wall ${wall}s $(tail_s "$OUT/$arm-$i.log" "$wall") cpu ${cpu}s mem ${mem}M giant-peak $p $js ${steps:-bga head: none printed}" | tee -a "$OUT/builds.txt"
 }
 
 for i in 1 2 3; do

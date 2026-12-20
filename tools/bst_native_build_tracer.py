@@ -210,6 +210,34 @@ class TraceError(RuntimeError):
     pass
 
 
+_HEAD: list[tuple[str, float, str]] = []  # UX-2354: (step, seconds, prebuilt|compiled|before) paid before bst execs
+
+
+@contextlib.contextmanager
+def head_printed():
+    """At bst's exec, one line: each step paid before it, its seconds, and where its binary came from."""
+    steps = ", ".join(f"{name} {how} {seconds:.2f}s" for name, seconds, how in _HEAD)
+    print(f"bga head: {steps or 'none'}; total {sum(seconds for _, seconds, _ in _HEAD):.2f}s", file=sys.stderr)
+    _HEAD.clear()
+    yield
+
+
+def _stage(build_dir: str, name: str, purpose: str, argv_of) -> str:
+    """`name` in build_dir: the wheel's prebuilt one while its stamp matches (UX-1373), else compiled (UX-11)."""
+    out, began = os.path.join(build_dir, name), time.monotonic()
+    prebuilt = native_prebuilt.find(name)
+    if prebuilt is not None:
+        shutil.copy2(prebuilt, out)
+    else:
+        source = native_prebuilt.source_path(native_prebuilt.SOURCES[name])
+        result = subprocess.run(argv_of(c_compiler(purpose), out), capture_output=True, text=True)
+        if result.returncode != 0:
+            raise TraceError(f"failed to compile {source}:\n{result.stderr}")
+    how = "compiled" if prebuilt is None else "prebuilt"
+    _HEAD.append((name.split(".")[0].removeprefix("bga-"), time.monotonic() - began, how))
+    return out
+
+
 _MODELLED_MARK = ".modelled."  # tools.vcpu.wrap.MARK, which is not imported without the flag
 _MODELLED_OUTPUTS = ("output", "raw_log", "wrapped_log", "invocation_log", "cpu_samples", "argv_log", "host_samples")
 
@@ -228,16 +256,7 @@ def c_compiler(purpose: str) -> list:
 
 def compile_hook(build_dir: str) -> str:
     """The hook in build_dir: the wheel's prebuilt one while its stamp matches hook.c (UX-1373), else compiled (UX-11)."""
-    hook_so = os.path.join(build_dir, "hook.so")
-    prebuilt = native_prebuilt.find("hook.so")
-    if prebuilt is not None:
-        shutil.copy2(prebuilt, hook_so)
-        return hook_so
-    cc = c_compiler("LD_PRELOAD hook")
-    result = subprocess.run(native_prebuilt.hook_argv(cc, hook_so), capture_output=True, text=True)
-    if result.returncode != 0:
-        raise TraceError(f"failed to compile {_HOOK_C}:\n{result.stderr}")
-    return hook_so
+    return _stage(build_dir, "hook.so", "LD_PRELOAD hook", native_prebuilt.hook_argv)
 
 
 def compile_spine(build_dir: str) -> str:
@@ -253,45 +272,18 @@ def compile_spine(build_dir: str) -> str:
     Compiled fresh, or the wheel's prebuilt one while it matches its
     source, the same rule `compile_hook` follows (UX-11, UX-1373).
     """
-    spine_bin = os.path.join(build_dir, "spine")
-    prebuilt = native_prebuilt.find("spine")
-    if prebuilt is not None:
-        shutil.copy2(prebuilt, spine_bin)
-        return spine_bin
-    cc = c_compiler("ptrace spine")
-    result = subprocess.run(native_prebuilt.spine_argv(cc, spine_bin), capture_output=True, text=True)
-    if result.returncode != 0:
-        raise TraceError(f"failed to compile {_SPINE_C}:\n{result.stderr}")
-    return spine_bin
+    return _stage(build_dir, "spine", "ptrace spine", native_prebuilt.spine_argv)
 
 
 def compile_token(build_dir: str) -> str:
     """UX-1512: the jobserver token helper the wrappers exec, static and beside the spine, built like it."""
-    token_bin = os.path.join(build_dir, "bga-token")
-    prebuilt = native_prebuilt.find("bga-token")
-    if prebuilt is not None:
-        shutil.copy2(prebuilt, token_bin)
-        return token_bin
-    cc = c_compiler("jobserver token helper")
-    result = subprocess.run(native_prebuilt.token_argv(cc, token_bin), capture_output=True, text=True)
-    if result.returncode != 0:
-        raise TraceError(f"failed to compile {_TOKEN_C}:\n{result.stderr}")
-    return token_bin
+    return _stage(build_dir, "bga-token", "jobserver token helper", native_prebuilt.token_argv)
 
 
 def compile_jsgate(build_dir: str) -> str:
     """UX-1854: the gate a minted make's pool is fed through, a preload built like the hook; UX-1856: the shim loads it
     when the bind holds it."""
-    jsgate_so = os.path.join(build_dir, "jsgate.so")
-    prebuilt = native_prebuilt.find("jsgate.so")
-    if prebuilt is not None:
-        shutil.copy2(prebuilt, jsgate_so)
-        return jsgate_so
-    cc = c_compiler("jobserver gate")
-    result = subprocess.run(native_prebuilt.jsgate_argv(cc, jsgate_so), capture_output=True, text=True)
-    if result.returncode != 0:
-        raise TraceError(f"failed to compile {_JSGATE_C}:\n{result.stderr}")
-    return jsgate_so
+    return _stage(build_dir, "jsgate.so", "jobserver gate", native_prebuilt.jsgate_argv)
 
 
 def install_bwrap_shim(shim_dir: str) -> str:
@@ -779,8 +771,10 @@ def probe_bwrap_shim(shim_path: str) -> None:
     """
     from .native_trace.bwrap_shim import SELF_TEST_ARGV
 
+    began = time.monotonic()
     try:
         result = subprocess.run([shim_path, SELF_TEST_ARGV], capture_output=True, text=True, timeout=120)
+        _HEAD.append(("selftest", time.monotonic() - began, "before"))
     except OSError as error:
         if error.errno == errno.ENOENT:
             # Either the shim or the interpreter its shebang names. Both
@@ -3004,9 +2998,13 @@ def read_jobserver_metadata_for_build(
     place a regression back to the three separate calls would show up.
     `(None, None, None, {}, {}, {})` when `jobserver` is falsy - no
     read at all."""
+    _HEAD.clear()  # UX-2354: a capture's head starts here
     if not jobserver:
         return None, None, None, {}, {}, {}
-    return read_jobserver_bst_show(project_dir, cmd)
+    began = time.monotonic()
+    read = read_jobserver_bst_show(project_dir, cmd)
+    _HEAD.append(("show", time.monotonic() - began, "before"))
+    return read
 
 
 def structural_ranking(element_kinds: dict, element_deps: dict, element_notparallel: dict) -> dict[str, float]:
@@ -3715,7 +3713,7 @@ def run_traced_build(
                     pool.hold_scheduler(keeper_r)
                     cmd.keeper = (keeper_argv, keeper_w)
                 try:
-                    with sampler, cpu_sampler, progress.timed_build():
+                    with head_printed(), sampler, cpu_sampler, progress.timed_build():
                         if not is_bst_command(cmd):
                             # UX-1322: a wrapper; its `bst` shim writes the log of the `bst build` it runs.
                             log = wrapped_log_path or os.path.join(tmp, "wrapped.log")

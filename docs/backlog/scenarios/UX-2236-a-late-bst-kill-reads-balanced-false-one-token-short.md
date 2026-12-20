@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-2220 | **Found by:** bst-examples killed-bst step on PR #429 (483482024), round 224 follow-up, 2026-12-19; lane L's positive control (round 230), 8 of 8 landed mid-build kills of the patched bst on the lab's mixed topology | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** tests/unit/test_a_killed_trees_unseen_loss_reads_null.py
+**Guard:** tests/unit/test_a_killed_trees_unseen_loss_reads_null.py, tests/unit/test_every_modelled_capture_is_checked_for_six_invariants.py
 
 ## Motivation
 
@@ -371,7 +371,7 @@ scheduler refund, `_judge_unseen`, `walk(wrap_mint=)`); C1 cases in
 `test_the_loop_stays_fast.py` (`tools/bst_run_wrapped.py` joins WIDE, 55 against `HANDFUL` 54); `ci.yml`'s bst-tier pin 56 -> 57 (the
 `-m bst` install cell).
 
-### Mutations verified red and reverted (19 of 20)
+### Mutations verified red and reverted (23 of 25)
 
 | # | mutation | reddened (failed of run) |
 |---|---|---|
@@ -395,3 +395,8 @@ scheduler refund, `_judge_unseen`, `walk(wrap_mint=)`); C1 cases in
 | M14 | the keeper writes K when unarmed | scrubbed cells, argv cell, reaped-signal cell (4 of 69) |
 | M15 | an uncountable refund read as unwitnessed | walk seeds 154, 178, 244 (3 of 33) |
 | M16 | `unwitnessed` dropped on another null | the `_FORGOTTEN` row (1 of 33) |
+| M17 | `CheckedLab.checks` passes `killed=False` (guard audit) | the landed kill reaches C1 (1 of 32, `test_every_modelled_...`) |
+| M18 | `read_run` hands C1 `killed=False` | the same cell (1 of 32) |
+| M19 | `killed = True` on every run | the same cell: a normal run's `_UNSEEN` reads pass (1 of 32) |
+| M20 | `killed` read under another run id | the same cell (1 of 32) |
+| M21 | `landed` ignored (`kill_s` alone) | survives: the harness refuses an unlanded kill's exit before C1 runs (32 of 32) |

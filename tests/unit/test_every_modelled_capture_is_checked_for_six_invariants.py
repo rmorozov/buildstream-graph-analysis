@@ -315,7 +315,7 @@ def judged(tmp_path):
     box = checks.CheckedLab.__new__(checks.CheckedLab)
     box.topo, box.c0, box.driver = topo, 4, types.SimpleNamespace(unreaped=[])
 
-    def judge(arm, ledger, *, vault_close, no_hook=False, code=0, seed=3, escapes=None):
+    def judge(arm, ledger, *, vault_close, no_hook=False, code=0, seed=3, escapes=None, kill=None):
         paths = {k: str(tmp_path / f"r.modelled.{k}") for k in ("log", "wlog")} | {
             "json": str(tmp_path / "r.modelled.json")
         }
@@ -338,7 +338,12 @@ def judged(tmp_path):
         (tmp_path / "rec.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
         sampler = types.SimpleNamespace(table=lambda: {}, pids={}, cpu_s=0.0, samples=1)
         spec = {"n": 4, "arm": arm, "no_hook": no_hook, "all_jobs": False, "kind": "normal"}
-        box.runs = [box.judge(spec, meter, paths, "r", (sampler, {"cpus": None}, code, []))]
+        rid = "r"
+        if kill is not None:
+            spec |= {"kind": "kill", "kill_s": 4, "cpus": None, "seed": 1, "repeat": 0}
+            rid = box.run_id(spec)
+            box.killed = {rid: {"kill_s": 4, "landed": kill}}
+        box.runs = [box.judge(spec, meter, paths, rid, (sampler, {"cpus": None}, code, []))]
         return box.runs[0]
 
     judge.box = box
@@ -373,6 +378,18 @@ def test_a_run_whose_checker_fails_is_failed_though_its_harness_passed_and_settl
     assert out["refused"] == [] and out["verdict"] == "failed"
     unread = judged("fixed", [acquire(9), release(9)], vault_close=3, seed=None)
     assert unread["verdict"] == "unjudged", "an unjudged checker with none failing is no pass"
+
+
+def test_the_labs_landed_kill_reaches_c1_through_checked_lab(judged):
+    """UX-2236 guard audit: `CheckedLab.checks` hands C1 `killed` only when the run's kill landed."""
+    final = {"event": "final", "pool": 3, "vault": 1, "balanced": None, "unknown": _io._UNSEEN, "unseen": 2}
+    ledger = [acquire(9), release(9), final]
+    landed = judged("fixed", ledger, vault_close=1, kill=True)["checks"]["C1"]
+    assert (landed["verdict"], landed.get("lost_unseen")) == ("pass", 2), landed
+    normal = judged("fixed", ledger, vault_close=1)["checks"]["C1"]
+    assert normal["verdict"] == "fail" and "no landed kill" in " ".join(normal["findings"]), normal
+    missed = judged("fixed", ledger, vault_close=1, kill=False)
+    assert missed["refused"] == ["exit"] and missed["checks"]["C1"]["verdict"] == "unjudged", missed["checks"]
 
 
 def test_an_undeclared_seed_is_never_invented_from_n(judged):

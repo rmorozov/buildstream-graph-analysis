@@ -289,6 +289,7 @@ class PoolController:
         self.tickets: Optional[int] = psi_paths.get("tickets")  # UX-2221: the withdraw-ticket FIFO, patched only
         self._posted: Optional[tuple[str, str]] = None  # (cause, reason) of the one ticket out
         self.tickets_booked = 0
+        self._ticketed = self.tickets is not None  # UX-2356: a final row's count is None when no ticket FIFO was opened
         if self.tickets is not None:
             os.set_blocking(self.tickets, False)
         self._quiet, self._since_memory, self._since_add = REVERSAL_TICKS, REVERSAL_TICKS, None
@@ -729,6 +730,7 @@ class PoolController:
             _log_malformed(self, "ledger", self._holders.lost)
         if vault is None or ((holders is None or self._unaudited) and not self.broker_owns_audit):
             row = {"event": "final", "source": "controller", "ceiling": self.ceiling} | _UNREAD
+            row["tickets_booked"] = self.tickets_booked if self._ticketed else None
             unknown = (self._peer_unknown or _UNCOUNTED) if self.stopped else _OUTLIVED
             unknown = _UNTAILED if vault is not None else unknown
             _append_row(self.ledger_path, row | {"balanced": None, "unknown": unknown, "t": time.time()})
@@ -769,6 +771,7 @@ class PoolController:
             else None,
             **forgotten,
             **erased,
+            "tickets_booked": self.tickets_booked if self._ticketed else None,
             "idle_token_s": round(self.idle_token_s, 3),
             "vault_empty_s": round(self.vault_empty_s, 3),
             "sampled_s": round(self.sampled_s, 3),

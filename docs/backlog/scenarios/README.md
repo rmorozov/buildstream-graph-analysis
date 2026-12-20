@@ -244,7 +244,6 @@ task file, which is the only place it ever lived twice.
 | UX-2353 | [joined_load re-reads the whole decisions file every tick](UX-2353-joined-load-re-reads-the-whole-decisions-file-every-tick.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-2354 | [a jobserver arm pays a 1.6 s head before bst builds anything](UX-2354-a-jobserver-arm-pays-a-1-6-s-head-before-bst-builds.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 | UX-2355 | [an admission arm hung for 82 minutes on the grant fixture](UX-2355-an-admission-arm-hung-82-minutes-on-the-grant-fixture.md) | capture | Medium | R5 | 🔴 Not Started |
-| UX-2356 | [the arms' ticket count reads a field the report dropped](UX-2356-the-arms-ticket-count-reads-a-field-the-report-dropped.md) | capture | Medium | R5 | 🔴 Not Started |
 | UX-2294 | [more than eight dead auth words leave a closed stdio unfilled](UX-2294-more-than-eight-dead-auth-words-leave-a-closed-stdio-unfilled.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2295 | [a backslashed auth option hides a magic-link word from jsgate](UX-2295-a-backslashed-auth-option-hides-a-magic-link-word-from-jsgate.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2296 | [a live relative auth word that names a stdio after make's chdir is filled into](UX-2296-a-live-relative-auth-word-that-names-a-stdio-after-make-s-chdir-is-filled-into.md) | capture | Low | R4 | 🔴 Not Started |

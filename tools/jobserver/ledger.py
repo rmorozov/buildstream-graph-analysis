@@ -1085,13 +1085,15 @@ CONSERVATION_KEYS = (
 def summarize_jobserver_books(path: Optional[str]) -> dict:
     """UX-1462: the last `final` row (the broker's when one ran, it stops second) as
     `conservation` and `leaks_by_cause`; UX-1463's `token_seconds` beside them; all `None` with no row."""
-    final = None
+    final, booked = None, None
     for row in iter_jsonl_rows(path):
         if isinstance(row, dict) and row.get("event") == "final":
             final = row
+            booked = row.get("tickets_booked") if row.get("source") == "controller" else booked  # UX-2356
     if final is None:
-        return {"conservation": None, "leaks_by_cause": None, "token_seconds": None}
+        return {"conservation": None, "leaks_by_cause": None, "token_seconds": None, "tickets_booked": None}
     return {
+        "tickets_booked": booked if isinstance(booked, int) and not isinstance(booked, bool) else None,
         "conservation": {key: final.get(key) for key in CONSERVATION_KEYS},
         "leaks_by_cause": final.get("refills"),
         "token_seconds": {

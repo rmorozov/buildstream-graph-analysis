@@ -225,6 +225,7 @@ bga/analyzer.py        orchestrator - wires every stage together, BuildEfficienc
 
 ```text
 bga/findings.py        every conclusion the report draws, as data with stable ids
+bga/replayed_failure.py the sentence a failure bst replayed from its cache leads with (UX-2226)
 bga/provenance.py      why each claim is made: evidence refs, rule, trace query (UX-229)
 bga/consistency.py     whether the published verdicts agree, pairwise; names a disagreement, picks no winner
 bga/schemas.py         every published contract + view-hints; `--schema` prints from here

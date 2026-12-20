@@ -1,5 +1,5 @@
 {
-  "paths": ["tools/vcpu/costs.py"],
+  "paths": ["tools/vcpu/checks.py", "tools/vcpu/lab.py"],
   "files": {
     ".claude/hooks/agent_worktree_limits.py": {"duplicate_blocks": 0, "file_lines": 128, "longest_function": 23},
     ".claude/hooks/codex_before_merge.py": {"duplicate_blocks": 0, "file_lines": 185, "longest_function": 17},
@@ -205,10 +205,10 @@
     "tools/toolchain_params.py": {"duplicate_blocks": 0, "file_lines": 466, "longest_function": 84},
     "tools/vcpu/__init__.py": {"duplicate_blocks": 0, "file_lines": 1, "longest_function": 0},
     "tools/vcpu/accountant.py": {"duplicate_blocks": 0, "file_lines": 905, "longest_function": 50},
-    "tools/vcpu/checks.py": {"duplicate_blocks": 0, "file_lines": 555, "longest_function": 55},
+    "tools/vcpu/checks.py": {"duplicate_blocks": 0, "file_lines": 581, "longest_function": 56},
     "tools/vcpu/costs.py": {"duplicate_blocks": 0, "file_lines": 908, "longest_function": 44},
     "tools/vcpu/ident.py": {"duplicate_blocks": 0, "file_lines": 73, "longest_function": 10},
-    "tools/vcpu/lab.py": {"duplicate_blocks": 0, "file_lines": 1460, "longest_function": 56},
+    "tools/vcpu/lab.py": {"duplicate_blocks": 0, "file_lines": 1565, "longest_function": 62},
     "tools/vcpu/readers.py": {"duplicate_blocks": 0, "file_lines": 108, "longest_function": 0},
     "tools/vcpu/runcg.py": {"duplicate_blocks": 0, "file_lines": 332, "longest_function": 32},
     "tools/vcpu/stage.py": {"duplicate_blocks": 0, "file_lines": 194, "longest_function": 46},

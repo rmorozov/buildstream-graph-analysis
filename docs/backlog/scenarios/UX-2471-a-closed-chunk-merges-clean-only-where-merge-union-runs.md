@@ -11,6 +11,9 @@ Its clean merge rests on `.gitattributes`' `merge=union`: deleting that line red
 `test_two_rounds_close_without_a_shared_line.py` with `('237+238', 1, ['docs/backlog/scenarios/closed/0001.md'])`.
 Whether GitHub's server-side merge and its mergeability check honour the built-in union driver is unmeasured; on
 2026-10-01 two PRs appending at one closed table's end merged clean locally and GitHub still asked for a catch-up.
+Second shape, measured 2026-12-20 catching round 237 up onto eb924277f: main moved UX-2334's row from `closed/0013.md`
+into a new `closed/0014.md`; the union merge kept the base's 0013 row too, so UX-2334 stood in both chunks and
+`test_every_scenario_has_exactly_one_row_across_the_two_files` redded. Union cannot express a move between chunks.
 
 ## Decomposition
 

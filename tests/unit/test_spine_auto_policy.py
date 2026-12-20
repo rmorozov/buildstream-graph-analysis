@@ -79,6 +79,7 @@ class TestWhichElementsGetTraced:
         assert spine_for_element(policy, census, "dynamic.bst", None) is None
 
 
+@pytest.mark.bst_job
 class TestTheCensusVerdicts:
     def test_a_busybox_project_needs_the_spine_everywhere(self):
         project = staged_project("01-resource-contention", "files", "runtime", "bin", "sh")

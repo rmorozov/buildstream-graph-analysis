@@ -65,6 +65,7 @@ class TestTheDeclarationCoversWhatIsStaged:
         assert pinned, "the pin declares no gcc-internal helper any more"
         assert staged | pinned == declared
 
+    @pytest.mark.bst_job
     def test_a_pinned_helper_is_really_in_the_closure(self):
         """The declaration's other end. A helper named but absent is
         `not staged, or staged more than once` in every version probe,

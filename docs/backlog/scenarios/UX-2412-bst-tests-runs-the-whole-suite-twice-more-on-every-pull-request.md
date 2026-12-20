@@ -1,8 +1,8 @@
 # UX-2412: bst-tests runs the whole suite twice more on every pull request
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the workflow review of 2026-12-19 and its advisor pass (Ruslan's thread "Review agentic workflow cost and speed"; doc https://claude.ai/artifact/4Tzjvg2kazhEvMBWofGuou) | **Serves:** every lane's push-to-green cycle | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the workflow review of 2026-12-19 and its advisor pass (Ruslan's thread "Review agentic workflow cost and speed"; doc https://claude.ai/artifact/4Tzjvg2kazhEvMBWofGuou) | **Serves:** every lane's push-to-green cycle | **Topic:** guards | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; `tests/unit/test_the_loop_stays_fast.py` reads the local tiers, not CI's critical path
+**Guard:** `tests/unit/test_a_pull_request_runs_what_skips_without_bst.py`
 
 ## Motivation
 
@@ -24,6 +24,19 @@ track: judgement
 
 On a pull request `bst-tests` runs the tests that skip without bst (from the skip census) on both images; the whole
 suite with bst present stays on push to main. The critical path becomes `test (3.12)`.
+
+## Decision
+
+Route:     keep the pinned `-m bst` step (56) on both events; a pull-request-only step `python -m pytest -m "bst_job and not bst and not lab_root" -n auto -p no:cacheprovider`; `The whole suite, with bst present` gets `if: github.event_name == 'push'`. conftest marks `bst_job` at collection on every item whose skipif reason is in a new BST_JOB_REASONS (a subset of KNOWN_SKIP_REASONS); `pytestmark` covers files that raise the skip in a body or helper; the census hook fails the session when a test skips with a BST_JOB reason carrying neither `bst` nor `bst_job`.
+Rejected:  `-m bst` plus a push-only whole suite: the marker set (56 in 27 files) is not the skip set; at least 48 unmarked ids skip without bst (test_the_journey_has_an_answer_key.py 24, test_the_toolchain_axis_is_pinned.py 14, test_the_sysroot_declares_both_axes.py 3, test_the_staged_make_is_the_pinned_one.py 3, test_a_wrapper_row_names_the_fifo_it_read.py 2, three more, test_spine_auto_policy.py by f-string) | selecting from tests/skip_reasons.py alone (cannot resolve runtime-built reasons) | marking them `bst` (grows the pinned tier) | a tool branching on the event (hides the layout from `_holds`; the fallback if a yml edit is refused)
+Files:     tests/conftest.py; pyproject.toml (marker); .github/workflows/ci.yml (bst-tests: one step, one `if:`); `pytestmark` lines; tests/unit/test_a_pull_request_runs_what_skips_without_bst.py
+Size:      about 130 lines
+Guard:     test_a_pull_request_runs_what_skips_without_bst.py: through `_holds`, the whole suite on push only, the lane on pull_request only, the tier on both; every census key naming bst, bwrap, buildstream or staged is in BST_JOB_REASONS or a named exclusion; BST_JOB_REASONS is a subset of the census; a BST_JOB skip without the keyword is a complaint
+Mutation:  delete the journey's reason from BST_JOB_REASONS (claim 2 reds); drop the runtime clause (claim 4 reds)
+Class:     optimization: PR wall 47.5 min median (94 runs) toward test (3.12)'s 39 min; two whole-suite runs fewer per code run, 3.9 runs per PR
+Invariant: none
+Proof:     none (not systems code)
+Split:     one track, parallel with UX-2410; `sonnet` at `high`
 
 ## Out of Scope
 

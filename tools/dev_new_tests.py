@@ -34,7 +34,7 @@ sys.path.insert(0, str(REPO / "tools"))
 
 import dev_touching
 
-REPEATS = 10
+REPEATS = 30
 DEADLINE_MIN = 20
 
 

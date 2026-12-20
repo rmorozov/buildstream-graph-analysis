@@ -248,7 +248,6 @@ task file, which is the only place it ever lived twice.
 | UX-2294 | [more than eight dead auth words leave a closed stdio unfilled](UX-2294-more-than-eight-dead-auth-words-leave-a-closed-stdio-unfilled.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2295 | [a backslashed auth option hides a magic-link word from jsgate](UX-2295-a-backslashed-auth-option-hides-a-magic-link-word-from-jsgate.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2296 | [a live relative auth word that names a stdio after make's chdir is filled into](UX-2296-a-live-relative-auth-word-that-names-a-stdio-after-make-s-chdir-is-filled-into.md) | capture | Low | R4 | 🔴 Not Started |
-| UX-2333 | [the lab's reference bounds are never applied, so every real run is judged on provisional ones](UX-2333-the-lab-s-reference-bounds-are-never-applied-so-every-real-run-is-judged-on-provisional-ones.md) | capture | High | R4, R5 | 🔴 Not Started |
 | UX-2410 | [a test file a pull request adds first meets load and the floor Python on main](UX-2410-a-test-file-a-pull-request-adds-first-meets-load-and-the-floor-python-on-main.md) | guards | High | — | 🔴 Not Started |
 | UX-2411 | [main is unprotected, so a pull request merges ahead of its own checks](UX-2411-main-is-unprotected-so-a-pull-request-merges-ahead-of-its-own-checks.md) | guards | Medium | — | 🔴 Not Started |
 | UX-2412 | [bst-tests runs the whole suite twice more on every pull request](UX-2412-bst-tests-runs-the-whole-suite-twice-more-on-every-pull-request.md) | guards | Medium | — | 🔴 Not Started |

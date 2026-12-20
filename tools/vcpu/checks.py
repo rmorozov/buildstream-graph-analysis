@@ -28,6 +28,8 @@ CONFIDENCE = 0.05
 NO_CONTROLLER = "no controller"
 _STAMP = re.compile(r"^\[[^\]]*\]\s*\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+)\]")
 _SUMMARY = re.compile(r"Pipeline Summary|\bSUMMARY\b")
+#: UX-2236: the controller's `_io._UNSEEN`, by value: the lab reads the ledger, never imports the jobserver (UX-901)
+_UNSEEN = "a bst tree that did not end clean held pool tokens no ledger row names: lost unseen"
 
 
 def k_bound(k: int) -> float:
@@ -76,10 +78,11 @@ def _int(value) -> TypeGuard[int]:
 # --- C1 ---------------------------------------------------------------------------------------------------------
 
 
-def c1(ledger, arm: str, *, seed, vault_close=None) -> dict:
+def c1(ledger, arm: str, *, seed, vault_close=None, killed=False) -> dict:
     """Every token home: the declared seed plus the control rows' adds less withdraws, against the vault read at close.
 
-    `ledger` None is a missing file; `seed` None one the capture did not declare: both `unjudged`."""
+    `ledger` None is a missing file; `seed` None one the capture did not declare: both `unjudged`. UX-2236: on a
+    landed kill (`killed`), the product's null `_UNSEEN` with `unseen` == pool - vault is `lost_unseen`, no finding."""
     if not has_pool(arm):
         return _na("arm off runs no jobserver pool")
     if ledger is None:
@@ -107,8 +110,7 @@ def c1(ledger, arm: str, *, seed, vault_close=None) -> dict:
     }
     if not _int(vault):
         return {**out, **_unjudged("the vault count was not read at close (vault_unread)")}
-    if vault != pool:
-        out["findings"].append(f"vault {vault} != pool {pool}: {pool - vault} tokens not home")
+    out |= _home(final, pool, vault, killed, out["findings"])
     if says["balanced"] is False and vault == pool:
         out["findings"].append("disagreement: the product says unbalanced, the reckoning is home")
     if says["balanced"] is True and vault != pool:
@@ -116,6 +118,20 @@ def c1(ledger, arm: str, *, seed, vault_close=None) -> dict:
     if _int(says["pool"]) and says["pool"] != pool:
         out["findings"].append(f"disagreement: the product's pool {says['pool']}, the reckoning {pool}")
     return {**out, "verdict": "fail" if out["findings"] else "pass"}
+
+
+def _home(final: dict, pool: int, vault: int, killed: bool, findings: list) -> dict:
+    """Tokens not home are a finding; UX-2236: `lost_unseen` instead when a landed kill's null `unseen` is them."""
+    short, unseen = pool - vault, final.get("unknown") == _UNSEEN
+    if unseen and not killed:
+        findings.append("the product says lost unseen on a run with no landed kill")
+    elif unseen and final.get("unseen") == short:
+        return {"lost_unseen": short}
+    elif unseen:
+        findings.append(f"the product's unseen {final.get('unseen')} != pool - vault {short}")
+    if short:
+        findings.append(f"vault {vault} != pool {pool}: {short} tokens not home")
+    return {}
 
 
 # --- C3 ---------------------------------------------------------------------------------------------------------
@@ -417,7 +433,7 @@ def unjudged(why: str) -> dict:
 def read_run(topo: dict, s: dict, paths: dict, rec, trace, **facts) -> dict:
     """C1-C4 of one run from its files: `s` the plan's spec, `paths` the capture's, `rec` the meter's rows since the mark.
 
-    `facts`: exit_code, exited (pids the hook or acct saw end), harness (the run's harness checks)."""
+    `facts`: exit_code, exited (pids the hook or acct saw end), harness (the run's harness checks), killed (landed)."""
     expected = str(facts.get("harness", {}).get("exit", {}).get("label", "")).startswith("expected")
     if s["no_hook"] or expected:
         return {}
@@ -434,7 +450,7 @@ def read_run(topo: dict, s: dict, paths: dict, rec, trace, **facts) -> dict:
     seed = declared if _int(declared) else None
     stamps, summary = parse_bst_log(paths["wlog"])
     out = {
-        "C1": c1(ledger, arm, seed=seed, vault_close=stamp.get("vault_close")),
+        "C1": c1(ledger, arm, seed=seed, vault_close=stamp.get("vault_close"), killed=bool(facts.get("killed"))),
         "C2": c2(
             trace,
             ledger,
@@ -529,7 +545,9 @@ class CheckedLab(lab.Lab):
         paths, harness, refused, (rec, code) = judged
         if refused:
             return out | unjudged(f"harness refused: {', '.join(refused)}")
-        return out | read_run(self.topo, s, paths, rec, lab.parse_trace(paths["log"]), exit_code=code, harness=harness)
+        killed = s.get("kill_s") is not None and self.killed.get(self.run_id(s), {}).get("landed")
+        trace = lab.parse_trace(paths["log"])
+        return out | read_run(self.topo, s, paths, rec, trace, exit_code=code, harness=harness, killed=killed)
 
     def settle(self, meter) -> None:
         """A refusal the meter's close adds takes C1-C4 back to unjudged."""

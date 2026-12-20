@@ -1550,12 +1550,12 @@ jobs:
           # - grep 43, echo 45 - for two commits, because
           # `test_the_bst_tier_pin_matches_what_collects` read the echo
           # and nothing read the grep. It now reads both (`UX-480`).
-          grep -qE "(^|[[:space:]=])56 passed([[:space:],]|$)" /tmp/bst-tier.txt || {
-            echo "Expected exactly 56 bst-gated tests to run. Got:" >&2
+          grep -qE "(^|[[:space:]=])57 passed([[:space:],]|$)" /tmp/bst-tier.txt || {
+            echo "Expected exactly 57 bst-gated tests to run. Got:" >&2
             tail -3 /tmp/bst-tier.txt >&2
             exit 1
           }
-          echo "56 bst-gated tests ran, none skipped."
+          echo "57 bst-gated tests ran, none skipped."
 
       - name: The whole suite, with bst present
         # The tier does not live in isolation: an extraction change can
@@ -2212,7 +2212,8 @@ jobs:
           wait "$CAPTURE" || true
           LEDGER="$OUT/plane2.json.jobserver_ledger.jsonl"
           grep '"event":"final"' "$LEDGER" | tail -1 | tee "$OUT/final.txt"
-          grep -q '"balanced":true' "$OUT/final.txt"
+          grep -q '"balanced":true' "$OUT/final.txt" || grep -q '"balanced":null.*no ledger row names: lost unseen' \
+            "$OUT/final.txt"  # UX-2236: a killed tree's rowless make tokens read null unseen, never false
           LEFT=$(pgrep -f buildbox-run | grep -vxF -e "${BEFORE:-none}" || true)
           if [ -n "$LEFT" ]; then echo "buildbox-run left after the keeper's drain: $LEFT"; exit 1; fi
           python3 examples/check_shape_property.py killed-bst "$OUT/trace.log" "$LEDGER" | tee "$OUT/property.txt"

@@ -107,8 +107,9 @@ def test_the_walk_with_bst_patched_holds_the_books(tmp_path, monkeypatch, seed):
 def test_the_walk_kills_bst_at_each_park_site(tmp_path):
     """Over the seeds bst moves tokens both ways, the audit refunds a dead one, and it dies at a read, an append,
     the count's open, a `call_soon`, between callbacks and on a token's way home; a raise lands in a release, SIGINT
-    terminates, SIGTSTP stops it. UX-2220: its keeper is killed, gives up on an orphan, writes D between the tail's
-    two refreshes, and a bst restarts before the last keeper's D."""
+    terminates, SIGTSTP stops it. UX-2220: its keeper is killed, gives up on an orphan, writes its byte between the
+    tail's two refreshes, and a bst restarts before the last keeper's D. UX-2236: an orphan takes vault bytes rowless;
+    the vault loses and mints a byte of the final scheduler refund."""
     landed, rows = jobserver_harness.collections.Counter(), set()
     for seed in range(SEEDS):
         with pytest.MonkeyPatch.context() as patch:
@@ -123,9 +124,11 @@ def test_the_walk_kills_bst_at_each_park_site(tmp_path):
     assert keeper >= {
         "keeper killed: EOF",
         "keeper gave up on an orphan",
-        "keeper D between the tail's refreshes",
+        "keeper K between the tail's refreshes",
         "bst restarted before the last keeper's D",
     }, keeper
+    assert landed["an orphan took vault bytes rowless"] and landed["vault lost a scheduler refund"], landed
+    assert landed["vault minted a scheduler refund"], landed
 
 
 def test_a_release_then_a_harvest_spends_the_token_while_make_waits(tmp_path, loop, monkeypatch):
@@ -352,7 +355,7 @@ def test_os_exit_mid_reserve_or_mid_settle_mints_nothing_under_the_real_audit(tm
     )
     assert child.returncode == 0
     lost = 1 - refunded
-    leaked = controller.audit_leaks()
+    leaked = controller.audit_leaks(final=True)  # UX-2236: a scheduler key refunds only in stop()'s audit
     assert sum(row["tokens"] for row in leaked) == refunded
     assert vault.count() == POOL - lost, "a token minted or lost past the one the window costs"
     os.close(vault.fd)

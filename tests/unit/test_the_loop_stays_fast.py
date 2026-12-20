@@ -308,6 +308,9 @@ class TestTheSelectorStillSelects:
         # Round 209: 54 = 39 census + 15 own, one over `HANDFUL`. Wide by **name**: UX-1930's preflight guard and
         # the doctor guards invoke `tools.bga_doctor` (10 files name it; 4 of them also by map entry).
         "tools/bga_doctor.py",
+        # Round 235: 55, one over `HANDFUL`. Wide by **name**: UX-2220/2236's keeper guards run a stand-in bst through
+        # `run_wrapped`, the launch the capture itself uses.
+        "tools/bst_run_wrapped.py",
         # `UX-740`, round 102: 46 = 31 census + 16 named, one over the
         # bound. Wide by **name**: loading a fixture run is what a guard
         # does to get one, so `from bga.ingest.loader import load_all`

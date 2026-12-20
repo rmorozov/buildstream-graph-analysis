@@ -113,9 +113,9 @@ print("pool %s idle %s starved %s admit %s wait %.1fs rank %s psiw %s" % (pool.g
       (pool.get("memory") or {}).get("psi_memory_withdraws")) + " rssw %s" % (pool.get("memory") or {}).get("rss_withheld")
       + "".join(" %s %d" % (c, sum(b["count"] for b in (pool.get("decisions") or {}).get("by_cause") or [] if b["cause"] == c))
                 for c in ("cpu_psi", "outside_load", "own_demand", "rss_unsettled"))
-      + " tickets %s" % ("-" if pool.get("tickets_booked") is None else pool["tickets_booked"])
       + " joined %d/%d" % (sum(d.get("decision") == "joined" and not d.get("refused") for d in r.get("jobserver_decisions") or []),
-                           len(r.get("jobserver_decisions") or [])))' "$1"
+                           len(r.get("jobserver_decisions") or []))
+      + " tickets %s" % ("-" if pool.get("tickets_booked") is None else pool["tickets_booked"]))' "$1"
 }
 
 binaries() {  # the heaviest element's top binaries by kernel-measured CPU (UX-69)

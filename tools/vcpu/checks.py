@@ -173,10 +173,11 @@ def unpaired(ledger) -> dict:
     }
 
 
-def c3(ledger, arm: str, *, exited=(), acquires_landed=None, product=None, seed=None, vault_close=None) -> dict:
+def c3(ledger, arm: str, *, exited=(), **facts) -> dict:
     """Every raw acquire paired with a release or refund per holder (pid, start); each unpaired holder's exit named.
 
-    `exited`: the hook's END rows (or bare pids, any sandbox): a holder exited when one is its `ident.proc_key`.
+    `exited`: the hook's END rows (or bare pids, any sandbox): a holder exited when one is its `ident.proc_key`;
+    `facts`: acquires_landed, product (the capture's leaks_by_cause), books ((declared seed, vault_close)).
     With no acquire row (plain make takes tokens off the pipe unrecorded) C3 reads the vault at close against the
     seed and the moves, C1's reckoning: a token not home is one a client still held (UX-2335)."""
     if not has_pool(arm):
@@ -193,16 +194,17 @@ def c3(ledger, arm: str, *, exited=(), acquires_landed=None, product=None, seed=
         "controller": controller_of(arm),
         "acquire_rows": len(rows),
         "unpaired": holders,
-        "product_says": {"leaks_by_cause": product},
+        "product_says": {"leaks_by_cause": facts.get("product")},
         "findings": [],
     }
     for h in holders:
         gone = "exited" if h["exited"] else "exit unseen"
         out["findings"].append(f"pid {h['pid']} ({h['tool']}, {h['element']}) holds {h['tokens']} unreleased: {gone}")
+    acquires_landed = facts.get("acquires_landed")
     if _int(acquires_landed) and acquires_landed > len(rows):
         out["findings"].append(f"{acquires_landed} acquires landed, {len(rows)} rows: a landed acquire has no row")
     if not rows and not out["findings"]:
-        return {**out, **held_at_close(ledger, arm, seed, vault_close)}
+        return {**out, **held_at_close(ledger, arm, *facts.get("books", (None, None)))}
     return {**out, "verdict": "fail" if out["findings"] else "pass"}
 
 
@@ -475,8 +477,7 @@ def read_run(topo: dict, s: dict, paths: dict, rec, trace, **facts) -> dict:
             exited=[r for r in trace if r["event"] == "END"] + list(facts.get("exited", ())),
             acquires_landed=_landed(paths["json"] + ".jobserver_ledger.jsonl"),
             product=pool.get("leaks_by_cause"),
-            seed=seed,
-            vault_close=stamp.get("vault_close"),
+            books=(seed, stamp.get("vault_close")),
         ),
         "C4": c4(
             rec,

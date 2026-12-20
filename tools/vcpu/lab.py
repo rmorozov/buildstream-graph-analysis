@@ -197,11 +197,7 @@ def expand(topo: dict, cores, arms, seeds, repeats, **opts) -> list:
             "kill_s": over.get("kill_s"),
         }
 
-    reference = opts.get("reference", 0)
-    if reference and cores:  # first: off at the smallest N (its lateness is the worst), the first pool arm at the
-        # largest (drift needs control rows, and misses grow with N)
-        ref = [("off", min(cores))] + [(a, max(cores)) for a in arms if a != "off"][:1]
-        runs += [spec("reference", n, a, seeds[0], r) for a, n in ref for r in range(reference)]
+    runs += [spec("reference", n, a, seeds[0], r) for a, n, r in reference_plan(cores, arms, opts.get("reference", 0))]
     for n in cores:
         for arm in arms:
             runs += [spec("normal", n, arm, s, r) for s in seeds for r in range(repeats)]
@@ -217,6 +213,15 @@ def expand(topo: dict, cores, arms, seeds, repeats, **opts) -> list:
     for k in opts.get("kill", ()):  # SIGKILL of bst k s after a cc1 runs under it: one per N, pool arm and seed
         runs += [spec("kill", n, a, sd, 0, kill_s=k) for n in cores for a in arms if a != "off" for sd in seeds]
     return runs
+
+
+def reference_plan(cores, arms, repeats) -> list:
+    """(arm, N, repeat) of the reference: off at the smallest N (its lateness is the worst), the first pool arm at the
+    largest (drift needs control rows, and misses grow with N)."""
+    if not (repeats and cores):
+        return []
+    ref = [("off", min(cores))] + [(a, max(cores)) for a in arms if a != "off"][:1]
+    return [(a, n, r) for a, n in ref for r in range(repeats)]
 
 
 TIMING = ("lateness_p99_ms", "lateness_max_ms", "start_lag_p99_ms", "spacing_p99_s", "done_to_eof_p99_ms")

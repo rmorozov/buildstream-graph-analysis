@@ -218,3 +218,4 @@ Derived by `tools/dev_round_register.py --write` from the committed union: every
 | 232 | 2026-12-19 |
 | 233 | 2026-12-19 |
 | 235 | 2026-12-20 |
+| 236 | 2026-12-20 |

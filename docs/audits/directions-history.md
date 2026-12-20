@@ -421,6 +421,7 @@ lives in `agent-runs.md`'s rows, counted per round from there.
 | [235](round-235.md) | lane F, the killed tree's books and the replayed failure - `UX-2226`, `UX-2356`, `UX-2236` closed, `UX-2354` open (head cut measured, x64 reading owed); filed `UX-2430`..`UX-2433` (all Low) |
 | [232](round-232.md) | lane R2, "the patched arm's extra CPU" - `UX-2370` (the +31% on `13-mixed-graph` is builders 8 against 2, not the patch: `off` at 8 builders burns the same 210 s, outside the elements in `buildbox-fuse` and `sh`); `UX-2371` filed |
 | [230](round-230.md) | lane L, the scenario lab on real bst - `UX-2312`, `UX-2313` (Codex pass 5 on #427), `UX-2330`, `UX-2331`, `UX-2334` (the lab could not stage, install, or put make in the pool), `UX-2332` (`--kill`: the positive control reproduced `UX-2236` on 8 of 8 landed kills, whole pool lost); a 54-run sweep, 0 checker failures, 22 refused (`UX-2333`); `UX-2286`'s smoke step landed, row open |
+| [236](round-236.md) | lane T, trust the lab - `UX-2333` (`--reference R`: the re-sweep 46 passed, 8 refused, 0 unjudged of 54, was 21, 22, 11), `UX-2335` (C3 reads the vault on a make-only pool), `UX-2336` (a repeat unwind signal killed the lab at interpreter exit; from draft #438), `UX-2450` filed and closed (a preempted tick unjudged C2 and C4 at N 4); `UX-2289` open, its sampler half fixed |
 
 ## Verification Log
 

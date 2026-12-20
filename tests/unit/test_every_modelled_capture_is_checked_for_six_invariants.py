@@ -457,3 +457,34 @@ def test_each_c5_verdict_carries_k_from_the_runs_it_read(tmp_path):
     a, b = doc["c5"]["C5a:auto"], doc["c5"]["C5b:auto"]
     assert a["k"] == 1 and "C5 read 1 run" in a["bound"] and "63%" not in a["bound"], "C5a read the first seed only"
     assert b["k"] == 3 and "C5 read 3 runs" in b["bound"] and "63%" in b["bound"], "C5b was fed three seeds' runs"
+
+
+def test_a_make_only_run_reads_c3_from_the_capture_s_vault_through_judge(judged):
+    """UX-2335: no acquire row; C3 reads the capture's `vault_close` against the declared seed and moves."""
+    moves = [{"event": "control", "action": "add", "pool": 4}]
+    home = judged("auto", moves, vault_close=4)["checks"]["C3"]
+    assert home["verdict"] == "pass" and home["plane"].startswith("vault at close"), home
+    lost = judged("auto", moves, vault_close=3)["checks"]["C3"]
+    assert lost["verdict"] == "fail" and "1 tokens held" in lost["findings"][0], lost
+
+
+def test_a_tick_preempted_between_its_clock_reads_is_an_outlier_not_a_drifting_clock():
+    """UX-2450: at N 4 39 of 4,112 ticks sat > 5 ms off the median; their min-max spread (181 ms) unjudged C2 and C4."""
+    ticks = [{"row": "tick", "mono": t, "wall": 1000.0 + t} for t in range(400)]
+    ticks[7]["wall"] += 0.18
+    assert checks.clock_offset(ticks) == 1000.0
+    ticks[8:20] = [{**t, "wall": t["wall"] + 0.2} for t in ticks[8:20]]  # 13 of 400: past the 1% each side admits
+    assert checks.clock_offset(ticks) is None
+
+
+def test_a_short_run_or_a_low_outlier_keeps_the_whole_spread():
+    """The verifier on round 236: two ticks 1 s apart joined, and 4 low outliers refused where 4 high ones joined."""
+    assert (
+        checks.clock_offset(
+            [{"row": "tick", "mono": 0.0, "wall": 1000.0}, {"row": "tick", "mono": 1.0, "wall": 1002.0}]
+        )
+        is None
+    )
+    ticks = [{"row": "tick", "mono": t, "wall": 1000.0 + t} for t in range(400)]
+    low = [{**t, "wall": t["wall"] - 0.2} if i < 3 else t for i, t in enumerate(ticks)]
+    assert checks.clock_offset(low) == 1000.0

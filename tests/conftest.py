@@ -314,7 +314,7 @@ KNOWN_SKIP_REASONS = {
         1,
     ),
     "placing a pid needs a writable ns_last_pid (root)": (
-        "UX-2354's pid-reuse cell writes ns_last_pid to place an unrelated process on the show's pid",
+        "UX-2354's pid-reuse cell writes ns_last_pid; a lab_root cell, so make test deselects it (1 unfiltered)",
         1,
     ),
     "needs root": ("UX-2220's two pid-namespace keeper cases unshare a pid namespace; CI's runner is not root", 2),

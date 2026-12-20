@@ -7,6 +7,7 @@ import json
 import os
 import pathlib
 import random
+import shutil
 import signal
 import subprocess
 import sys
@@ -77,54 +78,82 @@ def _beside(proj, bst, plan=None):
     return tracer.show_beside_for(str(proj), [str(bst), "build", "all.bst"], 8, plan)
 
 
+CONFIG_ROWS = [
+    ({}, [], "xdg", CORES),
+    ({"xdg/buildstream2.conf": "build:\n  max-jobs: 0\n"}, [], "xdg", CORES),
+    ({"xdg/buildstream2.conf": "build:\n  max-jobs: 2\n"}, ["--max-jobs", "0"], "xdg", CORES),
+    (
+        {"xdg/buildstream2.conf": "scheduler: {}\n", "xdg/buildstream.conf": "build:\n  max-jobs: 2\n"},
+        [],
+        "xdg",
+        CORES,
+    ),
+    ({"home/.config/buildstream2.conf": "build:\n  max-jobs: 3\n"}, [], "", 3),
+    ({}, ["--max-jobs", "3"], "xdg", 3),
+    ({}, ["--max-jobs=3"], "xdg", 3),
+    ({}, ["--max-jobs", "2", "--max-jobs", "5"], "xdg", 5),
+    ({"proj/cfg/buildstream2.conf": "build:\n  max-jobs: 3\n"}, [], "cfg", 3),
+    ({"proj/my.conf": "build:\n  max-jobs: 5\n"}, ["-c", "my.conf"], "xdg", 5),
+    ({"proj/my.conf": "build:\n  max-jobs: 5\n"}, ["--config=my.conf"], "xdg", 5),
+]
+CONFIG_IDS = [
+    "nothing",
+    "conf-zero",
+    "argv-zero-over-conf",
+    "first-file-only",
+    "empty-xdg-is-home",
+    "argv",
+    "argv-equals",
+    "argv-last-wins",
+    "relative-xdg-against-project",
+    "config-against-project",
+    "config-equals",
+]
+
+
+def _config_row(tmp_path, files, argv, xdg):
+    """The row's files under `tmp_path`; returns bst's argv and the environment both readers see."""
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text)
+    (tmp_path / "proj").mkdir(parents=True, exist_ok=True)
+    return ["bst", *argv, "build", "x.bst"], {"XDG_CONFIG_HOME": str(tmp_path / xdg) if xdg == "xdg" else xdg}
+
+
 class TestTheConfigRowsPredictBstsOwnValue:
     """Pass 2's five rows, `--max-jobs`, pass 3's argv and path rows; bst 2.8.2 read each by hand (UX-2354)."""
 
-    @pytest.mark.parametrize(
-        ("files", "argv", "xdg", "expected"),
-        [
-            ({}, [], "xdg", CORES),
-            ({"xdg/buildstream2.conf": "build:\n  max-jobs: 0\n"}, [], "xdg", CORES),
-            ({"xdg/buildstream2.conf": "build:\n  max-jobs: 2\n"}, ["--max-jobs", "0"], "xdg", CORES),
-            (
-                {"xdg/buildstream2.conf": "scheduler: {}\n", "xdg/buildstream.conf": "build:\n  max-jobs: 2\n"},
-                [],
-                "xdg",
-                CORES,
-            ),
-            ({"home/.config/buildstream2.conf": "build:\n  max-jobs: 3\n"}, [], "", 3),
-            ({}, ["--max-jobs", "3"], "xdg", 3),
-            ({}, ["--max-jobs=3"], "xdg", 3),
-            ({}, ["--max-jobs", "2", "--max-jobs", "5"], "xdg", 5),
-            ({"proj/cfg/buildstream2.conf": "build:\n  max-jobs: 3\n"}, [], "cfg", 3),
-            ({"proj/my.conf": "build:\n  max-jobs: 5\n"}, ["-c", "my.conf"], "xdg", 5),
-            ({"proj/my.conf": "build:\n  max-jobs: 5\n"}, ["--config=my.conf"], "xdg", 5),
-        ],
-        ids=[
-            "nothing",
-            "conf-zero",
-            "argv-zero-over-conf",
-            "first-file-only",
-            "empty-xdg-is-home",
-            "argv",
-            "argv-equals",
-            "argv-last-wins",
-            "relative-xdg-against-project",
-            "config-against-project",
-            "config-equals",
-        ],
-    )
+    @pytest.mark.parametrize(("files", "argv", "xdg", "expected"), CONFIG_ROWS, ids=CONFIG_IDS)
     def test_the_row(self, tmp_path, monkeypatch, files, argv, xdg, expected):
-        for rel, text in files.items():
-            (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
-            (tmp_path / rel).write_text(text)
-        (tmp_path / "proj").mkdir(exist_ok=True)
+        cmd, environ = _config_row(tmp_path, files, argv, xdg)
         monkeypatch.setenv("HOME", str(tmp_path / "home"))
         monkeypatch.chdir(tmp_path)  # the predictor's own cwd is not bst's
         monkeypatch.setattr(beside_mod.os, "sched_getaffinity", lambda pid: set(range(CORES)))
-        environ = {"XDG_CONFIG_HOME": str(tmp_path / xdg) if xdg == "xdg" else xdg}
-        got = beside_mod.predict_max_jobs(str(tmp_path / "proj"), ["bst", *argv, "build", "x.bst"], environ)
-        assert got == expected
+        assert beside_mod.predict_max_jobs(str(tmp_path / "proj"), cmd, environ) == expected
+
+    @pytest.mark.bst
+    @pytest.mark.skipif(shutil.which("bst") is None, reason="bst not found on PATH")
+    def test_every_row_matches_the_installed_bsts_own_max_jobs(self, tmp_path, monkeypatch):
+        """Guard audit: the installed BuildStream, not a hand reading, says each row's max-jobs (a pin's drift reds)."""
+        from tests.unit._bst_env import isolated_bst_env
+
+        differ = []
+        for i, (files, argv, xdg, _expected) in enumerate(CONFIG_ROWS):
+            root = tmp_path / CONFIG_IDS[i]
+            cmd, environ = _config_row(root, files, argv, xdg)
+            (root / "proj" / "project.conf").write_text("name: p\nmin-version: 2.0\nelement-path: elements\n")
+            (root / "proj" / "elements").mkdir()
+            (root / "proj" / "elements" / "x.bst").write_text("kind: stack\n")
+            env = isolated_bst_env(root / "home", XDG_CACHE_HOME=str(root / "cache"), **environ)
+            show = [*cmd[:-2], "--no-colors", "show", "--deps", "none", "--format", "%{vars}", "x.bst"]
+            done = subprocess.run(show, cwd=root / "proj", env=env, capture_output=True, text=True, timeout=120)
+            assert done.returncode == 0, (CONFIG_IDS[i], done.stderr[-2000:])
+            real = int(next(ln.split(":")[1] for ln in done.stdout.splitlines() if ln.startswith("max-jobs:")))
+            monkeypatch.setenv("HOME", str(root / "home"))
+            predicted = beside_mod.predict_max_jobs(str(root / "proj"), cmd, environ)
+            if predicted != real:
+                differ.append((CONFIG_IDS[i], predicted, real))
+        assert differ == [], f"predict_max_jobs against bst's own (row, predicted, bst): {differ}"
 
 
 OPTION = "options:\n  j:\n    type: enum\n    values: ['2']\n    default: '2'\n    variable: max-jobs\n"
@@ -379,6 +408,7 @@ def _ns_last_pid_writable() -> bool:
     return os.access("/proc/sys/kernel/ns_last_pid", os.W_OK)
 
 
+@pytest.mark.lab_root  # make test deselects it; CI's root step runs it and fails on its skip
 @pytest.mark.skipif(not _ns_last_pid_writable(), reason="placing a pid needs a writable ns_last_pid (root)")
 def test_a_reaped_shows_pid_reused_by_another_session_survives_the_teardown(project):
     proj, bst = project
@@ -403,6 +433,17 @@ def test_a_reaped_shows_pid_reused_by_another_session_survives_the_teardown(proj
     finally:
         victim.kill()
         victim.wait()
+
+
+def test_ci_s_root_step_selects_the_pid_reuse_cell():
+    """Guard audit: no unprivileged CI step can write ns_last_pid, so only the `lab_root` step runs the cell."""
+    import yaml
+
+    marks = {m.name for m in test_a_reaped_shows_pid_reused_by_another_session_survives_the_teardown.pytestmark}
+    assert "lab_root" in marks, marks
+    jobs = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text())["jobs"]
+    step = next(s for j in jobs.values() for s in j.get("steps", []) if s.get("name") == "Lab root cells")
+    assert "-m lab_root" in step["run"] and pathlib.Path(__file__).relative_to(REPO).as_posix() in step["run"].split()
 
 
 OUTCOMES = ("ok", "exit1", "timeout", "raise", "mismatch")

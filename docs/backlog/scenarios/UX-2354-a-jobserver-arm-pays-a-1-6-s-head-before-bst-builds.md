@@ -379,28 +379,26 @@ The architect's v3 reading above, with A in place: off head 0.51-0.61, auto 2.09
 
 ```text
 $ drive.py <arm> <i> <mode>   # bga capture run --jobserver <mode> -- bst --builders 32 build all.bst; real bst 2.8.2
-# examples/13 shrunk (27 elements, 16 units x 100 lines), cold cache, prebuilt dir = the architect's natcache,
-# interleaved, load average 16 on 4 cores (UX-2236's track ran beside); head = capture start to bst's first START
-off   1 head 0.52 | bga head: hook prebuilt 0.00s, selftest before 0.05s; total 0.05s
-auto  1 head 0.85 | bga head: hook prebuilt 0.00s, selftest before 0.07s, token prebuilt 0.00s, jsgate prebuilt
-                    0.00s, show beside 0.00s; total 0.07s
-off   2 head 0.49    auto 2 head 0.68    off 3 head 0.53    auto 3 head 0.50   (same steps line per arm)
-median: off 0.52, auto 0.68, gap 0.16 s (auto 1 alone is 0.33 over off 1)
-each auto: joined 1/25, jobserver_pool.max_jobs {predicted 4, bst [4]}, kinds read
-$ python3 -m pytest -n 2 -q tests/unit/test_a_jobserver_arm_execs_bst_beside_its_show.py \
-    tests/unit/test_a_capture_prints_its_steps_before_bst.py
-50 passed
+# examples/13 shrunk (27 elements, 16 units x 100 lines), cold cache, prebuilt dir, interleaved, load average 16 on 4
+# cores (UX-2236's track ran beside); head = capture start to bst's first START; steps line per arm as in the gap
+off   head 0.52 0.49 0.53    auto head 0.85 0.68 0.50    median gap 0.16 s; each auto joined 1/25, max_jobs {4, [4]}
+review (fresh prebuilt dir, load ~1):  off 0.43 0.45 0.44  auto 0.51 0.62 0.75  gap 0.18 s
+$ python3 -m pytest -n 2 -q <the two guard files>   # 50 passed at merge; review: 51 passed, 1 skipped (no bst)
 ```
 
-B: `tools/bst_show_beside.py` gates and predicts (v3 plus the v4 amendments) and runs the show in its own session
-from a thread; the shim's `open_jobserver_fd` calls `shim_policy.await_show` first. The x64 acceptance (`auto32`
-within 0.3 s of `off32` on CodSpeed) is not read here. `dev_sizes.py --adopt --force`: the tracer 12931 -> 12977 lines
-(longest function 697 -> 706), the shim 2182 -> 2186, `shim_policy.py` 373 -> 438; `tests/quality_baseline.json`
-adds one S603 (`--force --reason UX-2354`: the show's `Popen`).
-`kinds_read.json` goes beside the show's products, not the bind: written after sandboxes ran, a FIFO a sandbox
-planted there would hang the teardown (the bind-path classification reddened on the first draft).
+B: `tools/bst_show_beside.py` gates, predicts and runs the show in its own session from a thread; the shim calls
+`shim_policy.await_show` first. `dev_sizes.py --adopt --force`: tracer 12931 -> 12977 (longest function 697 -> 706), shim
+2182 -> 2186, `shim_policy.py` 373 -> 438, one S603 (the show's `Popen`); `kinds_read.json` sits beside the products.
 
-### Mutations verified red and reverted (A: 7, B: 23)
+Review fixes (round 235): the breaker's Ctrl-C hang is bst's own (UX-2430). `sig.sh <tag> INT 3` (`-o giant_lines
+1800`, `--jobserver 4`, cold cache): show at nice 0, 3 of 11 hung 303 s; the show at nice 19 + SCHED_IDLE, 3 of 11
+(every hang landed in bst's fetch queue); plain `bst`, no bga, INT at 0.9-1.3 s: 1 of 11 hung (61 s, KILLed), of 2
+landing in fetch. Not applied: it moves no hang, and with it auto's wall read 16.8 18.5 16.8 against off's 16.8 17.2
+16.6 (every sandbox awaits the show's latch; head off 0.57 0.49 0.52, auto 0.53 0.80 0.59). Guard audit: the pid-reuse cell is
+`lab_root`, in ci.yml's root step; a `-m bst` cell compares `predict_max_jobs` with the installed bst's `%{vars}`
+max-jobs for all 11 config rows (2.8.2 and 2.8.0: 1 passed), the bst-tier pin 57 -> 58.
+
+### Mutations verified red and reverted (A: 7, B: 23, review: 8)
 
 | mutation | red | count |
 |---|---|---|
@@ -434,6 +432,9 @@ planted there would hang the teardown (the bind-path classification reddened on 
 | an auto arm with 0 joins passes | the arms-script row | 1 failed, 39 passed |
 | a show that exited by itself is signalled | never signalled; its pid reused by a setsid process | 2 failed, 41 passed |
 | the products read before the held signals | an interrupt there still copies the books | 1 failed, 39 passed |
+| review: the pid-reuse cell without `lab_root` | the root step selects it; `-m lab_root` selects 0 | 1 failed, 44 passed |
+| review: the file out of ci.yml's root step; the bst pin back at 57 | root step; `..._bst_tier_pin_matches_what_collects` | 1 failed each |
+| review (5): `buildstream.conf` first; the first `--max-jobs`; XDG or `-c` not joined to project_dir; `value or 8` | the installed bst's rows: first-file-only; argv-last-wins; relative-xdg; config-*; nothing + 3 | 1 failed each |
 
 ### Deviation
 

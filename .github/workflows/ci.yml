@@ -184,6 +184,7 @@ jobs:
           tests/unit/test_nothing_the_lab_starts_outlives_it.py
           tests/unit/test_a_lab_run_is_refused_when_its_harness_lagged.py
           tests/unit/test_the_tool_cost_table_reads_only_real_tools.py
+          tests/unit/test_a_jobserver_arm_execs_bst_beside_its_show.py
         if: matrix.python-version == '3.12'
 
       - name: Keep the junit whatever the suite did
@@ -1550,12 +1551,12 @@ jobs:
           # - grep 43, echo 45 - for two commits, because
           # `test_the_bst_tier_pin_matches_what_collects` read the echo
           # and nothing read the grep. It now reads both (`UX-480`).
-          grep -qE "(^|[[:space:]=])57 passed([[:space:],]|$)" /tmp/bst-tier.txt || {
-            echo "Expected exactly 57 bst-gated tests to run. Got:" >&2
+          grep -qE "(^|[[:space:]=])58 passed([[:space:],]|$)" /tmp/bst-tier.txt || {
+            echo "Expected exactly 58 bst-gated tests to run. Got:" >&2
             tail -3 /tmp/bst-tier.txt >&2
             exit 1
           }
-          echo "57 bst-gated tests ran, none skipped."
+          echo "58 bst-gated tests ran, none skipped."
 
       - name: The whole suite, with bst present
         # The tier does not live in isolation: an extraction change can

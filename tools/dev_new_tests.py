@@ -24,7 +24,6 @@ import argparse
 import math
 import os
 import pathlib
-import shlex
 import signal
 import subprocess
 import sys
@@ -53,12 +52,10 @@ def selection(paths) -> list[str]:
 
 
 def _session(files) -> int:
-    # The files ride in PYTEST_ADDOPTS so the argv stays a literal list (ruff S603 is the baseline's, not ours to grow).
-    env = {**os.environ, "PYTEST_ADDOPTS": " ".join([*map(shlex.quote, files), os.environ.get("PYTEST_ADDOPTS", "")])}
+    # Files in argv, never PYTEST_ADDOPTS: a selected test's nested pytest would inherit them.
     return subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "-n", "auto", "-p", "no:cacheprovider", "-m", "not lab_root"],
+        [sys.executable, "-m", "pytest", "-q", "-n", "auto", "-p", "no:cacheprovider", "-m", "not lab_root", *files],
         cwd=REPO,
-        env=env,
     ).returncode
 
 

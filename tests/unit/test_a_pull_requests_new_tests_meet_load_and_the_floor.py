@@ -7,6 +7,7 @@ its sessions beside burners derived from `os.cpu_count()`, reaped whatever
 happens, and stops at the first red or the deadline.
 """
 
+import os
 import pathlib
 import re
 import subprocess
@@ -153,11 +154,26 @@ class TestTheRun:
         seen = {}
 
         def fake(argv, **kw):
-            seen.update(argv=argv, env=kw["env"])
+            seen.update(argv=argv, env=kw.get("env"))
             return subprocess.CompletedProcess(argv, 0)
 
         monkeypatch.setattr(subprocess, "run", fake)
+        monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
         assert dev_new_tests._session([MINTED]) == 0
         argv = seen["argv"]
-        assert argv[1:3] == ["-m", "pytest"] and MINTED in seen["env"]["PYTEST_ADDOPTS"].split()
+        assert argv[1:3] == ["-m", "pytest"] and argv[-1] == MINTED
         assert argv[argv.index("-n") : argv.index("-n") + 2] == ["-n", "auto"] and "no:cacheprovider" in argv
+        assert argv[argv.index("-m", 3) + 1] == "not lab_root"
+
+    def test_a_nested_pytest_inherits_no_file_list(self, monkeypatch):
+        seen = {}
+
+        def fake(argv, **kw):
+            seen.update(env=kw.get("env"))
+            return subprocess.CompletedProcess(argv, 0)
+
+        monkeypatch.setattr(subprocess, "run", fake)
+        monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
+        dev_new_tests._session([MINTED])
+        env = seen["env"] if seen["env"] is not None else os.environ
+        assert MINTED not in env.get("PYTEST_ADDOPTS", "")

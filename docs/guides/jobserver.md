@@ -342,7 +342,10 @@ builds: it is the token flow of an uncontended N-core build, said beside each ob
   table is the hook's gross rows, `acct not requested` ([cli.md](cli.md)).
 - The DTLTO route runs `tests/dtlto_arms.py --model`, `BST_TRACE_WRAPPER_CAP` N, popped at C5a's points.
 
-The harness bounds in `tools/vcpu/lab.py` are provisional until three reference repeats set them.
+The harness bounds in `tools/vcpu/lab.py` are provisional unless `--reference R` is given: R repeats on `off`
+at the smallest N and on the first pool arm at the largest run first, and every later run is judged on twice their
+largest readings (the drift share on twice their worst miss, no finer than one row in the rows compared). `lab.json`'s `bounds` names the source and the runs read; a reference
+with no completed `off` run refuses the plan. A drift check that compared no control rows reads `n/a`.
 
 ## What is not measured yet
 

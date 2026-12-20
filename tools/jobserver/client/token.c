@@ -655,7 +655,7 @@ static int usage(void)
     fputs("usage: bga-token run --tool T --cap N --budget-ms M -- command [args...]\n"
           "       bga-token relay N [--mode ceiling|adaptive] [--style fifo|pair] [--argv0 NAME] -- command [args...]\n"
           "       bga-token relay --attach R,W|fifo:PATH --ctl FD [--done FD] --life FD\n"
-          "       bga-token as NAME -- command [args...]\n"
+          "       bga-token as NAME [--hold] -- command [args...]\n"
           "       bga-token check\n"
           "       bga-token gate NAME -- PATH\n"
           "       bga-token dtlto [--slots=N] [--cap=N] [--compiler=PATH] JSON\n",
@@ -900,6 +900,23 @@ static int relay_handoff(struct relay *r, int life, const sigset_t *catch)
     return 0;
 }
 
+/* An ungated make opens a `fifo:` auth read end first onto its lowest free fds: with two or more of 0-2 closed, all
+ * but one get an inherited /dev/null the wrong way round (0 write-only, 1-2 read-only), so the write end lands above
+ * 2, reads and writes still fail EBADF, and 4.2-4.3's -O never sees both streams gone. Left closed: 1, else 2. */
+static void stdio_hold(void)
+{
+    int closed = 0;
+    for (int k = 0; k < 3; k++)
+        closed |= fcntl(k, F_GETFD) < 0 ? 1 << k : 0;
+    int keep = closed & 2 ? 2 : closed & 4 ? 4 : 1;
+    for (int k = 0; k < 3 && (closed & (closed - 1)); k++)
+        if ((closed & ~keep) >> k & 1) {
+            int null = open("/dev/null", k ? O_RDONLY : O_WRONLY);
+            if (null >= 0 && null != k)
+                dup2(null, k), close(null);
+        }
+}
+
 /* MAKEFLAGS less every auth and -j word, plus the child pipe's auth in the spelling the parent's was given (or
  * `fifo:/proc/self/fd/SUB` when SUB >= 0), all before a `--`: what follows it is make's command-line variables. */
 static char *child_flags(const char *flags, int fds, int rd, int wr, int sub)
@@ -1090,6 +1107,7 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
         setenv("BGA_TOKEN_RELAY", relay, 1); /* `N@dev:ino`: the doctor names the relay its pipe belongs to */
         unsetenv("BST_TRACE_JOBSERVER_LEDGER"); /* the subtree's tokens are the relay's: its rows alone count them */
         unsetenv("BST_TRACE_JOBSERVER_AUDITED");
+        stdio_hold();
         if (sub >= 0)
             fcntl(sub, F_SETFD, 0); /* the child alone: make never learns fd N, so every descendant keeps it */
         if (life[1] >= 0)
@@ -1290,14 +1308,20 @@ static int attach_main(int argc, char **argv, const sigset_t *catch)
     return r.kept ? 1 : 0;
 }
 
-/* `as NAME`: the command with argv[0] NAME, so make's `$(MAKE)` names the wrapper on PATH, not the real path. */
+/* `as NAME [--hold] --`: the command with argv[0] NAME, so make's `$(MAKE)` names the wrapper on PATH, not the real
+ * path; `--hold` (an ungated make) runs stdio_hold first. */
 static int as_main(int argc, char **argv, const sigset_t *old, const struct sigaction *chld)
 {
+    int hold = argc >= 4 && strcmp(argv[3], "--hold") == 0;
+    if (hold)
+        argv[3] = argv[2], argv++, argc--;
     if (argc < 5 || strcmp(argv[3], "--") != 0)
         return usage();
     const char *path = argv[4];
     argv[4] = argv[2];
     unsetenv("BGA_JSGATE_PROBE"); /* UX-1859: the prober's alone; a caller's never reaches make */
+    if (hold)
+        stdio_hold();
     restore(old, chld);
     execvp(path, argv + 4);
     fprintf(stderr, "bga: cannot run %s: %s\n", path, strerror(errno));

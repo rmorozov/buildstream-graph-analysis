@@ -40,3 +40,26 @@ The harness bounds themselves; the round 226 Codex rows.
 ## Acceptance Test
 
 The two files at `-n 4`, 20 runs on a 4-core host, read 0 red, and a mutation that makes every run refused reds the census.
+
+## Progress (round 236, 2026-12-20) — still open
+
+The same two files at `-n 4`, 20 runs each, beside `pytest -n 4 -m "not lab_root" tests/unit` (the rest of the suite):
+
+```text
+before            1 of 12 red: C5a flagged nothing
+exe on comm       2 of 20, then 3 of 20: C5a x3 (the affine tool read children 0 with procs 3 at c = 3), an
+                  accountant charge row with no inv, a refused ['exit']
+exe and element   3 of 20: no C5a empty table; 2 x refused ['exit', 'records_window'], 1 x a refused C5a point
+                  re-read on any image that does not match comm
+```
+
+The C5a and C5b modes were the sampler keying a pid by its fork: the parent seen before its exec kept the stub's
+image and environ (`|python3.13`, no element), so its children were counted under another key. `Sampler._sample`
+now re-reads exe and element whenever the image does not match comm; `lab.json`'s sampler block carries
+`gap_max_s` (0.053-0.065 s in the red runs: the sampler was never starved). Guard:
+`tests/unit/test_the_sampler_keys_a_tool_by_its_image_after_exec.py`, 4 cells, 2 mutations red (comm-change only:
+1 of 4; element not re-read: 1 of 4).
+
+Left: the harness legitimately refusing a run on a busy host (records window, a C5a point) and one accountant
+charge row read without its invocation. The Required Fix's decision (skip with the refusal named, or run serially)
+is still to take.

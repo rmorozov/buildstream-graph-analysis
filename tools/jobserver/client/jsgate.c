@@ -24,9 +24,8 @@
  * on each above 2 when it is 4.3 (".EXTRA_PREREQS": its pre_child(1) re-opens them for `+` children) or its argv
  * surely sets a width.
  * Trust (UX-2059): an inherited `R,W` is a pool only by pair_trusted (R reads, W writes, R == W only O_RDWR), here,
- * in reopen() and in token_check alike. A GNU make gets /dev/null, O_CLOEXEC, on each closed fd 0-2 no auth names,
- * when every auth it may read is read cleanly: its own pool then lands above stdio, out of its children's stdin and its
- * own diagnostics.
+ * in reopen() and in token_check alike. Lift (UX-2063): a FIFO a GNU make's pipe, open or dup puts on a fd 0-2 closed
+ * at start moves above 2; 4.2-4.3 with fds 1+2 closed and no pair word naming 2 get fd 2 read-only on /dev/null.
  * The relay and its stop protocol: docs/design/jobserver-protocol.md (`relay --attach`).
  * Name (UX-1856): the relay alone gets BGA_JSGATE_MAKE=pid:start:t[:r,w], this image as the hook's START binds it.
  * Probe (UX-1859): `make --bga-jsgate-probe` under BGA_JSGATE_PROBE=fd:ppid writes `g` (gated GNU make) or `n`, exits. */
@@ -38,6 +37,7 @@
 #include <link.h>
 #include <poll.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -69,6 +69,8 @@ static int (*r_close)(int);
 static int (*r_pipe)(int[2]);
 static int (*r_pipe2)(int[2], int);
 static int (*r_mkfifo)(const char *, mode_t);
+static int (*r_open)(const char *, int, ...), (*r_openat)(int, const char *, int, ...), (*r_dup)(int);
+static int (*r_open_2)(const char *, int);
 
 static int g_on;             /* identity held and the gate not yet stopped */
 static int g_par = -1;       /* the inherited pool, our own description: the relay's vault */
@@ -99,6 +101,10 @@ static void resolve(void)
     r_pipe = (int (*)(int[2]))dlsym(RTLD_NEXT, "pipe");
     r_pipe2 = (int (*)(int[2], int))dlsym(RTLD_NEXT, "pipe2");
     r_mkfifo = (int (*)(const char *, mode_t))dlsym(RTLD_NEXT, "mkfifo");
+    r_open = (int (*)(const char *, int, ...))dlsym(RTLD_NEXT, "open64");
+    r_openat = (int (*)(int, const char *, int, ...))dlsym(RTLD_NEXT, "openat64");
+    r_dup = (int (*)(int))dlsym(RTLD_NEXT, "dup");
+    r_open_2 = (int (*)(const char *, int))dlsym(RTLD_NEXT, "__open64_2");
 }
 
 /* The value of the last `--jobserver-auth=`/`--jobserver-fds=` word before `--`, as token.c's last_auth reads it. */
@@ -153,18 +159,10 @@ static int clean_half(const char *s, const char *end, long *v)
     return s > digits && s == end && *v <= INT_MAX && *v >= INT_MIN;
 }
 
-/* One auth value: `R,W` read cleanly (the stdio fds it names into *named), or `fifo:PATH` that resolves now; anything
- * else is unsure. */
+/* One pair value `R,W` read cleanly, the stdio fds it names into *named; anything else is unsure. */
 static int clean_auth(const char *s, const char *end, int *named)
 {
-    char path[AUTH_MAX];
-    struct stat st;
     long v[2];
-    if ((size_t)(end - s) > 5 && !strncmp(s, "fifo:", 5) && (size_t)(end - s) < sizeof path && !memchr(s, '\\', (size_t)(end - s))) {
-        memcpy(path, s + 5, (size_t)(end - s - 5));
-        path[end - s - 5] = 0;
-        return stat(path, &st) == 0;
-    }
     const char *comma = memchr(s, ',', (size_t)(end - s));
     if (!comma || !clean_half(s, comma, &v[0]) || !clean_half(comma + 1, end, &v[1]))
         return 0;
@@ -183,46 +181,44 @@ static int auth_word(const char *w, const char *end, const char **value)
     return n >= 7 && ((n <= 16 && !strncmp(w, "--jobserver-auth", n)) || (n <= 15 && !strncmp(w, "--jobserver-fds", n)));
 }
 
-/* One word's turn: 0 when it leaves the filler unsure. *pending: this word is the last one's value. */
-static int auth_turn(const char *w, const char *end, int *pending, int *named)
+static int g_lift; /* bit k: fd k was closed when a GNU make started */
+static int g_named[2] = {-1, -1}; /* the fds MAKEFLAGS' auth names: make may close them, so no gate fd lands there */
+
+/* One pair value read into *named; a `fifo:` word names none (4.2-4.3 never open it), anything else is unsure. */
+static int pair_value(const char *w, const char *end, int *named)
 {
-    const char *value;
-    if (*pending) {
-        *pending = 0;
-        return clean_auth(w, end, named);
-    }
-    if (!auth_word(w, end, &value))
-        return 1;
-    *pending = !value;
-    return !value || clean_auth(value, end, named);
+    return (size_t)(end - w) >= 5 && !strncmp(w, "fifo:", 5) ? 1 : clean_auth(w, end, named);
 }
 
-/* The stdio fds the filler may take: every auth make may read (MAKEFLAGS, GNUMAKEFLAGS, argv) read cleanly and naming
- * none of them, else none at all - make's own parse is never second-guessed. Bit k: fd k is free to fill. */
-static int stdio_free(char **argv)
+/* The stdio fds a pair word of MAKEFLAGS, GNUMAKEFLAGS or argv may name; 7 when one is unsure. */
+static int stdio_named(char **argv)
 {
     static const char *const VARS[] = {"MAKEFLAGS", "GNUMAKEFLAGS"};
     int named = 0, pending = 0;
-    for (int i = 0; i < 2; i++) {
-        for (const char *flags = getenv(VARS[i]); flags && *flags;) {
-            while (*flags == ' ' || *flags == '\t' || *flags == '\n')
-                flags++;
-            const char *word = flags;
-            while (*flags && *flags != ' ' && *flags != '\t' && *flags != '\n')
-                flags++;
-            if (word < flags && !auth_turn(word, flags, &pending, &named))
-                return 0;
+    const char *value;
+    for (int i = 0; i < 3; i++) {
+        const char *flags = i < 2 ? getenv(VARS[i]) : NULL;
+        for (int a = 1; i == 2 ? argv && argv[a] : flags && *flags; a++) {
+            const char *word = i == 2 ? argv[a] : flags;
+            if (i < 2) {
+                while (*flags == ' ' || *flags == '\t' || *flags == '\n')
+                    word = ++flags;
+                while (*flags && *flags != ' ' && *flags != '\t' && *flags != '\n')
+                    flags++;
+            }
+            const char *end = i == 2 ? word + strlen(word) : flags;
+            if (word == end)
+                continue;
+            if (pending ? (pending = 0, !pair_value(word, end, &named))
+                        : auth_word(word, end, &value) && (!(pending = !value)) && !pair_value(value, end, &named))
+                return 7;
         }
-        if (pending)
-            return 0;
+        if (pending && i < 2)
+            return 7;
     }
-    for (int i = 1; argv && argv[i]; i++)
-        if (!auth_turn(argv[i], argv[i] + strlen(argv[i]), &pending, &named))
-            return 0;
-    return pending ? 0 : 7 & ~named;
+    return pending ? 7 : named;
 }
 
-static int g_named[2] = {-1, -1}; /* the fds MAKEFLAGS' auth names: make may close them, so the gate never lands there */
 static dev_t g_adev; /* the inherited auth's FIFO, known before g_par is */
 static ino_t g_aino;
 static int g_aset;
@@ -594,19 +590,19 @@ static void jsgate_body(int argc, char **argv)
     resolve();
     if (!name || (strcmp(name, "make") && strcmp(name, "gmake")))
         return;
-    /* GNU make's own pool may never land on stdio: a closed fd 0-2 its children's stdio replaces (0), or its own
-     * diagnostics write into (1, 2). /dev/null, O_CLOEXEC: children still find them closed. */
-    int free_fds = 0;
+    /* make's own pool never sits on a stdio fd closed now: lift() moves it as make's call returns */
     for (int k = 0; k < 3; k++)
-        free_fds |= fcntl(k, F_GETFD) < 0 ? 1 << k : 0;
-    if (free_fds && (free_fds &= stdio_free(argv)) && (dl_iterate_phdr(image_scan, &image), (image & 3) == 3))
-        for (int k = 0; k < 3; k++) {
-            int null = (free_fds >> k & 1) ? (int)syscall(SYS_openat, AT_FDCWD, "/dev/null", (k ? O_WRONLY : O_RDONLY) | O_CLOEXEC) : k;
-            if (null >= 0 && null != k) {
-                syscall(SYS_dup3, null, k, O_CLOEXEC);
-                r_close(null);
-            }
+        g_lift |= fcntl(k, F_GETFD) < 0 ? 1 << k : 0;
+    if (g_lift && (dl_iterate_phdr(image_scan, &image), (image & 3) != 3))
+        g_lift = 0;
+    /* 4.2-4.3 with fds 1 and 2 closed recurse on any message under -O: read-only fd 2 answers F_GETFD, writes EBADF */
+    if ((g_lift & 6) == 6 && (image & 7) == 3 && !(stdio_named(argv) & 4)) {
+        int null = (int)syscall(SYS_openat, AT_FDCWD, "/dev/null", O_RDONLY | O_CLOEXEC);
+        if (null >= 0 && null != 2) {
+            syscall(SYS_dup3, null, 2, O_CLOEXEC);
+            r_close(null);
         }
+    }
     const char *last = last_auth(getenv("MAKEFLAGS"), auth);
     /* only an image that is GNU make 4.2-4.3 by its own strings: anything else may never parse the pair */
     if (last && !strncmp(auth, "fifo:", 5) && (dl_iterate_phdr(image_scan, &image), (image & 7) == 3) &&
@@ -641,6 +637,74 @@ static void jsgate_body(int argc, char **argv)
         stamp();
 }
 
+/* `fd`, a FIFO on a stdio fd closed at make's start: its lowest free number above 2, same FD_CLOEXEC; else `fd`. */
+static int lift(int fd)
+{
+    struct stat st;
+    if (fd < 0 || fd > 2 || !(g_lift >> fd & 1) || fstat(fd, &st) != 0 || !S_ISFIFO(st.st_mode))
+        return fd;
+    int cl = fcntl(fd, F_GETFD), hi = cl < 0 ? -1 : dup_from(fd, 3); /* fails open: plain make's placement */
+    if (hi < 0 || (!(cl & FD_CLOEXEC) && fcntl(hi, F_SETFD, 0) != 0)) {
+        if (hi >= 0)
+            r_close(hi);
+        return fd;
+    }
+    r_close(fd);
+    return hi;
+}
+
+static int lift_open(int fd)
+{
+    int e = errno, r = lift(fd);
+    errno = e;
+    return r;
+}
+
+int open(const char *path, int flags, ...)
+{
+    mode_t mode = 0;
+    if (flags & (O_CREAT | O_TMPFILE)) {
+        va_list ap;
+        va_start(ap, flags);
+        mode = (mode_t)va_arg(ap, int);
+        va_end(ap);
+    }
+    if (!r_open)
+        resolve();
+    return lift_open(r_open(path, flags, mode));
+}
+int open64(const char *path, int flags, ...) __attribute__((alias("open")));
+
+int openat(int dir, const char *path, int flags, ...)
+{
+    mode_t mode = 0;
+    if (flags & (O_CREAT | O_TMPFILE)) {
+        va_list ap;
+        va_start(ap, flags);
+        mode = (mode_t)va_arg(ap, int);
+        va_end(ap);
+    }
+    if (!r_openat)
+        resolve();
+    return lift_open(r_openat(dir, path, flags, mode));
+}
+int openat64(int dir, const char *path, int flags, ...) __attribute__((alias("openat")));
+/* glibc's own: keeps its fortify abort and stays off the PLT, so the hook sees what it saw before */
+int __open_2(const char *path, int flags)
+{
+    if (!r_open_2)
+        resolve();
+    return lift_open(r_open_2 ? r_open_2(path, flags) : r_open(path, flags));
+}
+int __open64_2(const char *path, int flags) __attribute__((alias("__open_2")));
+
+int dup(int fd)
+{
+    if (!r_dup)
+        resolve();
+    return lift_open(r_dup(fd));
+}
+
 static int same(int fd)
 {
     struct stat st;
@@ -665,6 +729,8 @@ int pipe(int fds[2])
         resolve();
     int rc = r_pipe(fds);
     if (rc == 0)
+        fds[0] = lift(fds[0]), fds[1] = lift(fds[1]);
+    if (rc == 0)
         note(fds[0], fds[0], fds[1]);
     return rc;
 }
@@ -674,6 +740,8 @@ int pipe2(int fds[2], int flags)
     if (!r_pipe2)
         resolve();
     int rc = r_pipe2(fds, flags);
+    if (rc == 0)
+        fds[0] = lift(fds[0]), fds[1] = lift(fds[1]);
     if (rc == 0)
         note(fds[0], fds[0], fds[1]);
     return rc;
@@ -788,6 +856,14 @@ static int spawn(int w)
     if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) || r_pipe2(done, O_CLOEXEC) || r_pipe2(st, O_CLOEXEC) ||
         r_pipe2(life, O_CLOEXEC))
         goto fail;
+    int *mine[] = {&sv[1], &done[1], &st[0], &st[1], &life[0]}; /* above 2: relay_exec's /dev/null on fd 2 overwrites */
+    for (size_t i = 0; i < sizeof mine / sizeof *mine; i++)
+        if (*mine[i] <= 2) {
+            int up = dup_from(*mine[i], 3);
+            r_close(*mine[i]);
+            if ((*mine[i] = up) < 0)
+                goto fail;
+        }
     sv[0] = high(sv[0]); /* make's ends move before the relay exists, so a failure leaves none behind */
     done[0] = high(done[0]);
     life[1] = high(life[1]);

@@ -1,13 +1,14 @@
 """The scenario lab's driver: a generated topology at each N and arm, every run reaped, a lagging harness refused (UX-2270).
 
     python3 -m tools.vcpu.lab TOPO_DIR --out DIR [--cores 4,13] [--arms off,auto] [--seeds 1,2,3] [--repeats R]
-        [--c5] [--hook-off N ...] [--kill S,S] [--capture-cmd CMD] [--plan] [--print]
+        [--reference R] [--c5] [--hook-off N ...] [--kill S,S] [--capture-cmd CMD] [--plan] [--print]
 
 Per (N, seed) one meter (tools/vcpu/accountant.py); per run the hardlink clone, the XDG config with max-jobs and
 builders resolved at N, `mark`, `bga capture run --model-manifest M` born in the run's own cgroup v2 (runcg.py),
 `drop`, its members listed (C6), cgroup.kill. A sampler (50 ms) reads that cgroup. After a run the harness refuses
 on lateness, start_lag (post-exec; spawn queue unmeasured), tick spacing, done-to-EOF, no_sample, sensor drift,
 the queued share, the free-run count, the exit and the records window; a refused run prints no costs.
+`--reference R` runs R repeats first (off at the least N, a pool arm at the most); twice their readings judge the rest.
 C5a re-runs the topology at three affinity points with N and t_cap held; C5b lists online-sized suspects.
 `--hook-off` runs (arm `off` only: no PoolController) go through the tracer's --model-no-hook.
 lab.json (`bga-lab/1`, "modelled": true) holds verdicts, token-flow observables and costs; no wall, delta or order.
@@ -50,7 +51,7 @@ SAMPLE_S = 0.05
 REAP_S, MANIFEST_S = 5.0, 20.0
 CLK_TCK = os.sysconf("SC_CLK_TCK")
 C_HARNESS_S, MAX_REAL_SHARE = 0.04, 0.5  # per-step real CPU of the harness: provisional until the reference run
-BOUNDS = {  # provisional until three reference repeats set 2 x the largest p99 (`reference_bounds`)
+BOUNDS = {  # provisional: `--reference R` replaces them with the reference runs' (`reference_bounds`)
     "lateness_p99_ms": 10.0,
     "lateness_max_ms": 100.0,
     "start_lag_p99_ms": 20.0,
@@ -196,6 +197,7 @@ def expand(topo: dict, cores, arms, seeds, repeats, **opts) -> list:
             "kill_s": over.get("kill_s"),
         }
 
+    runs += [spec("reference", n, a, seeds[0], r) for a, n, r in reference_plan(cores, arms, opts.get("reference", 0))]
     for n in cores:
         for arm in arms:
             runs += [spec("normal", n, arm, s, r) for s in seeds for r in range(repeats)]
@@ -213,13 +215,56 @@ def expand(topo: dict, cores, arms, seeds, repeats, **opts) -> list:
     return runs
 
 
+def reference_plan(cores, arms, repeats) -> list:
+    """(arm, N, repeat) of the reference: off at the smallest N (its lateness is the worst), the first pool arm at the
+    largest (drift needs control rows, and misses grow with N)."""
+    if not (repeats and cores):
+        return []
+    ref = [("off", min(cores))] + [(a, max(cores)) for a in arms if a != "off"][:1]
+    return [(a, n, r) for a, n in ref for r in range(repeats)]
+
+
+TIMING = ("lateness_p99_ms", "lateness_max_ms", "start_lag_p99_ms", "spacing_p99_s", "done_to_eof_p99_ms")
+
+
 def reference_bounds(runs) -> dict:
-    """Bounds from repeats of the reference run: 2 x the largest p99 of each timing check."""
-    out = {}
-    for name in ("lateness_p99_ms", "start_lag_p99_ms", "spacing_p99_s", "done_to_eof_p99_ms"):
+    """BOUNDS with 2 x the largest reading of each timing check, and drift's miss share doubled, from the reference runs.
+
+    An `off` run compares no control rows, so `drift_share` moves only on a pool-arm reference, its miss share
+    floored at one row in the rows compared; a check no run read keeps its provisional bound."""
+    out = dict(BOUNDS)
+    for name in TIMING:
         seen = [run["harness"][name]["value"] for run in runs if name in run["harness"]]
+        seen = [v for v in seen if isinstance(v, (int, float)) and v > 0]  # 0.0 is an empty p99, not a reading
         out[name] = 2 * max(seen) if seen else BOUNDS[name]
+    drift = [run["harness"]["sensor_drift"] for run in runs if "sensor_drift" in run["harness"]]
+    read = [d for d in drift if d.get("compared") and isinstance(d.get("value"), (int, float))]
+    if read:  # a reading of k rows vouches for no finer than one miss in k
+        miss = max(max(1 - d["value"], 1 / d["compared"]) for d in read)
+        out["drift_share"] = round(1 - 2 * miss, 6)
     return out
+
+
+def usable_reference(runs) -> list:
+    """The reference runs that ran a whole build: exit 0 and a closed records window (other refusals are its readings)."""
+    return [
+        r
+        for r in runs
+        if r.get("kind") == "reference"
+        and all(r.get("harness", {}).get(k, {}).get("verdict") == "pass" for k in ("exit", "records_window"))
+    ]
+
+
+def bounds_from_reference(runs) -> dict:
+    """lab.json's `bounds`: the reference's values and the runs read, or a refusal when it gives nothing to judge on."""
+    ref = [r for r in runs if r.get("kind") == "reference"]
+    used = usable_reference(ref)
+    if not used or not any(r["arm"] == "off" for r in used):
+        raise Refused(f"reference: {len(used)} of {len(ref)} runs completed, none on arm off: no bound to judge on")
+    values = reference_bounds(used)
+    if values["drift_share"] < 0.5:
+        raise Refused(f"reference: sensor drift share {values['drift_share']:.3f} < 0.5: the meter cannot be judged")
+    return {"source": "reference", "values": values, "runs": [r["id"] for r in used], "read": len(ref)}
 
 
 # --- the harness refusals ------------------------------------------------------------------------------------
@@ -300,7 +345,9 @@ def _drift(ticks, ledger, n, b) -> dict:
         if window:
             seen += 1
             within += abs(busy - sum(window) / len(window)) <= tol
-    share = within / seen if seen else 1.0
+    if not seen:  # an `off` run has no control rows: a verdict on nothing is no pass (UX-2333)
+        return {"value": None, "bound": b["drift_share"], "verdict": "n/a", "compared": 0, "label": "no control rows"}
+    share = within / seen
     out = _check(share, b["drift_share"], share >= b["drift_share"])
     out["compared"] = seen
     return out
@@ -412,6 +459,7 @@ class Sampler(threading.Thread):
         self.samples = 0
         self.cpu_s = 0.0
         self.boot_shift: list = []
+        self.gap_max_s, self._last = 0.0, None  # the longest wait between two samples: a child shorter is unseen
 
     def live(self) -> dict:
         info = {}
@@ -428,10 +476,17 @@ class Sampler(threading.Thread):
         live = self.live()
         self.samples += 1
         now, offset = time.monotonic(), wall_of_boot()
+        if self._last is not None:
+            self.gap_max_s = max(self.gap_max_s, now - self._last)
+        self._last = now
         shift = time.clock_gettime(time.CLOCK_BOOTTIME) - now
         self.boot_shift = [self.boot_shift[0] if self.boot_shift else shift, shift]
         for pid, (comm, ppid, utime, stime, start) in live.items():
             row = self.pids.get(pid)
+            if row is not None and not os.path.basename(row["exe"]).startswith(comm[:15]):  # an exec since, or mid-exec
+                with contextlib.suppress(OSError):
+                    row["exe"] = os.readlink(f"/proc/{pid}/exe")
+                row["element"] = _element(pid) or row["element"]  # the exec's environ, not the fork's
             if row is None:
                 exe = ""
                 with contextlib.suppress(OSError):
@@ -566,7 +621,7 @@ UNWIND = tuple(
     )
     if hasattr(signal, name)
 ) + tuple(range(signal.SIGRTMIN, signal.SIGRTMAX + 1))
-_depth, _pending, _guard = [0], [], threading.Lock()
+_depth, _pending, _guard, _ignored = [0], [], threading.Lock(), set()
 
 
 @contextlib.contextmanager
@@ -598,6 +653,10 @@ def _unwind(number, _frame):
         _pending.append(number)
         return
     _pending.clear()
+    for each in UNWIND:  # a repeat during teardown or interpreter exit (which resets SIG_DFL) must not kill (UX-2336)
+        if signal.getsignal(each) is _unwind:
+            signal.signal(each, signal.SIG_IGN)
+            _ignored.add(each)
     raise SystemExit(128 + number)
 
 
@@ -606,6 +665,7 @@ def install_handlers() -> dict:
     saved = {}
     if threading.current_thread() is not threading.main_thread():
         return saved
+    unwound()
     for number in UNWIND:
         old = signal.getsignal(number)
         if old is signal.SIG_DFL or (number == signal.SIGINT and old is signal.default_int_handler):
@@ -613,9 +673,19 @@ def install_handlers() -> dict:
     return saved
 
 
+def unwound() -> None:
+    """An in-process caller that caught the unwind's SystemExit: the signals it set to SIG_IGN get their defaults back."""
+    for number in list(_ignored):
+        if signal.getsignal(number) is signal.SIG_IGN:
+            signal.signal(number, signal.default_int_handler if number == signal.SIGINT else signal.SIG_DFL)
+        _ignored.discard(number)
+
+
 def restore_handlers(saved: dict) -> None:
+    """Each saved disposition back, except one `_unwind` set to SIG_IGN: its exit is unwinding (UX-2336)."""
     for number, old in saved.items():
-        signal.signal(number, old)
+        if number not in _ignored:
+            signal.signal(number, old)
 
 
 # --- the driver: the meter, mark, the run's cgroup ---------------------------------------------------------------
@@ -904,6 +974,8 @@ def token_flow(ledger, ticks=(), cpus=0) -> dict:
 
 
 class Lab:
+    bounds: Optional[dict] = None  # `settle_reference`'s; None judges on the provisional BOUNDS
+
     def __init__(self, topo_dir, out, **opts):
         """`opts`: capture_cmd, bst, quiet_wait, jitter, env."""
         capture_cmd, bst, quiet_wait = opts.get("capture_cmd"), opts.get("bst", "bst"), opts.get("quiet_wait", 30.0)
@@ -1141,6 +1213,7 @@ class Lab:
             cpus=len(seen["cpus"] or range(self.c0)),
             as_folded=self.topo.get("as_folded", False),
             need=harness_need(self.topo, s["n"]),
+            bounds=self.judged_on()["values"],
             hook_off=s["no_hook"],
             killed=None if kill is None else bool(kill.get("landed")),
         )
@@ -1194,7 +1267,9 @@ class Lab:
         """The meter has stopped: its `no_sample` share, or a refusal when it left no closing row, joins each of its runs."""
         rows = meter_rows(meter)
         check = no_sample(
-            next((r for r in rows if r.get("row") == "closing"), None), [r for r in rows if r.get("row") == "tick"]
+            next((r for r in rows if r.get("row") == "closing"), None),
+            [r for r in rows if r.get("row") == "tick"],
+            self.judged_on()["values"],
         )
         if check["verdict"] == "undefined":  # stopped with no closing row: its life is unjudged, never a pass
             check = _check(None, check["bound"], False) | {"label": "meter stopped without its closing row"}
@@ -1226,14 +1301,29 @@ class Lab:
                         self.settle(old)
                     self.meters.clear()
                     self.launch_meter(key, s)
+                if s["kind"] != "reference" and self.bounds is None and self.reference_ran():
+                    self.settle_reference()
                 run_dir = self.run_dir(s)
                 self.runs.append(self.run_one(s, meter=self.meters[key], run_dir=run_dir))
+            if self.bounds is None and self.reference_ran():
+                self.settle_reference()
         finally:
             try:
                 self.teardown()
             finally:
                 restore_handlers(saved)
         return self.runs
+
+    def judged_on(self) -> dict:
+        """The reference's bounds once `settle_reference` set them, else the provisional ones as BOUNDS reads now."""
+        return self.bounds or {"source": "provisional", "values": BOUNDS}
+
+    def reference_ran(self) -> bool:
+        return any(r.get("kind") == "reference" for r in self.runs)
+
+    def settle_reference(self) -> None:
+        """The reference runs' readings become the bounds every later run is judged on."""
+        self.bounds = bounds_from_reference(self.runs)
 
     def run_dir(self, s: dict) -> pathlib.Path:
         """OUT/<topo>/runs/<id>, empty: one a dead lab or an earlier lab on this OUT left is removed (after `start`)."""
@@ -1316,6 +1406,7 @@ class Lab:
             "modelled": True,
             "topology": {"name": self.topo["name"], "sha256": self.topo["sha256"], "params": self.topo["params"]},
             "c5": self.c5_verdicts(),
+            "bounds": self.judged_on(),
             "runs": runs,
         }
 
@@ -1363,7 +1454,10 @@ def write_json(path, doc, step=None) -> None:
 def sampled(sampler) -> dict:
     """lab.json's sampler block: the peaks, each pid's row (host-first `nspid`, wall `start`), its CPU, the shift."""
     pids = {str(k): {a: b for a, b in v.items() if a not in ("first", "last")} for k, v in sampler.pids.items()}
-    extra = {"boot_shift": getattr(sampler, "boot_shift", [])}
+    extra = {
+        "boot_shift": getattr(sampler, "boot_shift", []),
+        "gap_max_s": round(getattr(sampler, "gap_max_s", 0.0), 3),
+    }
     return {"table": sampler.table(), "pids": pids, "cpu_s": sampler.cpu_s, "samples": sampler.samples} | extra
 
 
@@ -1414,6 +1508,7 @@ def main(argv=None) -> int:
     ap.add_argument("--arms")
     ap.add_argument("--seeds", default=None, help="default: the plan's seeds, else 1,2,3")
     ap.add_argument("--repeats", type=int)
+    ap.add_argument("--reference", type=int, default=0, metavar="R", help="R reference repeats set the bounds first")
     ap.add_argument("--c5", action="store_true")
     ap.add_argument("--hook-off", type=int, action="append", default=[], metavar="N")
     ap.add_argument("--hook-off-arm", default="off")
@@ -1441,7 +1536,17 @@ def main(argv=None) -> int:
     hook_off = [(n, a.hook_off_arm) for n in a.hook_off]
     try:
         kill = [float(k) for k in a.kill.split(",") if k]
-        specs = expand(topo, cores, arms, seeds, a.repeats or plan["repeats"], c5=a.c5, hook_off=hook_off, kill=kill)
+        specs = expand(
+            topo,
+            cores,
+            arms,
+            seeds,
+            a.repeats or plan["repeats"],
+            c5=a.c5,
+            hook_off=hook_off,
+            kill=kill,
+            reference=a.reference,
+        )
     except Refused as why:
         print(f"lab: {why}", file=sys.stderr)
         return 2

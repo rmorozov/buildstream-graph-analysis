@@ -1551,6 +1551,8 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 226 | breaker | opus-5-5 | UX-2283 design breaker 3 | 101k | — | — | — | — | no transcript in the container; model from the breaker's agent file |
 | 226 | session | opus-5-5 | round 226: the scenario lab lane's session | — | — | — | — | round 226 closed | no transcript in the container |
 | 230 | session | opus-5-5 | lane L: lab on real bst, positive control, sweep, UX-2312/2313 | 900k | 400 | 300 m | $18.00 | round 230 closed; UX-2286, 2333, 2335 open | an estimate; no agents ran |
+| 236 | session | opus-5-5 | lane T: reference bounds, C3 on make, repeat-signal kill, sampler keys, re-sweep | 700k | 300 | 240 m | $14.00 | round 236 closed; UX-2289 open | an estimate |
+| 236 | verifier | sonnet-5-5 | verify UX-2333/2335/2336/2450 and UX-2289's progress | 88k | 39 | 11.7 m | $0.60 | HOLD on lint (fixed); 4 guard holes, 3 answered | cost an estimate from the token count |
 | 231 | architect | opus-5-5 | UX-2140, UX-2221 Decision | 341k | 55 | 42.8 m | $4.59 | Decision with Proof; revised after breaker pass 1 (patched own = pool + 1 vs capacity) | none recorded |
 | 231 | breaker | opus-5-5 | UX-2140, UX-2221 design passes 1-2 | 288k | 53 | 50 m | $4.04 | pass 1: 1 High, 2 Med, 2 Low; pass 2: 0 Highs, 1 Med and 3 Low folded into Amended, 2 Lows filed | none recorded |
 | 231 | implementer | opus-5-5 | UX-2140, UX-2221, review fix | 704k | 181 | 163.3 m | $14.76 | 4195aa3e8, bfdda6809; mutation tables red; review fix 49a8c66d2 | mutation loop passed 120 s, moved to background; dev_sizes --adopt rewrote seven cells, re-adopted by path |
@@ -1562,6 +1564,17 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 231 | session | opus-5-5 | UX-2221, UX-2141 closed; UX-2140, UX-2009 open | 320k | 138 | 273.9 m | $10.03 | round 231 closed; four rows bookkept, two closed | the transcript is the whole main session; the row prices that file |
 | 231 | verifier | sonnet-5-5 | UX-2141 fixture | 46k | 12 | 325.1 m | $0.20 | pass: four arms, two token clients; header names no GRANT_LINES | make lint past the 120 s foreground limit |
 | 232 | session | opus-5-5 | lane R2: UX-2370 reading, UX-2371 filed | 300k | 70 | 75 m | $6.00 | round 232 closed | an estimate; the CodSpeed run is not in it |
+| 233 | architect | sonnet-5-5 | lane S review of the Decision | 68k | 16 | 49.5 m | $0.47 | review of the Decision | raw F_DUPFD, stdio_free left in, EMFILE policy, missing Class/Split/Question |
+| 233 | breaker | opus-5-5 | design pass on protoA (UX-2063) | 137k | 52 | 61.7 m | $2.60 | 0 new High | probe files must be copied into tests/unit to import the fixtures |
+| 233 | implementer | opus-5-5 | UX-2063 lane S build: jsgate lift, stdio_hold (mechanical) | 1863k | 192 | 224.8 m | $19.43 | 7 commits, 8 rows closed | three mutations needed extra cells to redden; full touching selector not run (~80 min) |
+| 233 | verifier | opus-5-5 | UX-2063 verifier (opus) | 280k | 70 | 256.1 m | $3.46 | 7 of 8 PASS; UX-2063 record HOLD answered in c63b5f50d | 150 s per mutation on the stdio file; touching run killed by a restart |
+| 233 | verifier | haiku-5-5 | UX-2063 blind verifier (haiku, high) | 129k | 35 | 237.2 m | $0.16 | UX-2292 HOLD answered in 572278657 | Outcome mutation counts are for other -k selections |
+| 233 | breaker | opus-5-5 | build pass on 0ef09568b | 142k | 64 | 247.1 m | $2.80 | 0 High; Med folded into UX-2390, two Lows fixed | the guard file has no helper module to reuse cells |
+| 233 | breaker | opus-5-5 | fix pass on 35cbdfd93 | 43k | 22 | 3.1 m | $0.62 | 0 new; UX-2392 filed | a scratch path typo landed probes in the worktree root |
+| 233 | closer | haiku-5-5 | round 233 close | 71k | 34 | 4.9 m | $0.04 | UX-2392 filed, round document, ledger rows | no costs in the brief; left two guards red |
+| 233 | session | opus-5-5 | lane S: UX-2063, UX-2290..UX-2296 closed; UX-2390..UX-2392 filed | 793k | 167 | 252.6 m | $15.38 | round 233 closed | two compactions; the stdio walk costs 150 s a run |
+| 233 | breaker | opus-5-5 | fix pass on 42e4e77e2 (Codex fix) | 72k | 24 | 5.7 m | $1.05 | 1 new High; fix reverted, UX-2393 | _sync_cell sorts vault bytes; makes only behind the fixture |
+| 233 | breaker | opus-5-5 | fix pass on 8aacb6d8e (Codex fix 2) | 78k | 17 | 17.6 m | $0.95 | 2 new High; reverted, UX-1905 to the architect | the wrapped top resets the jobserver, so guards never reach the seam |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and

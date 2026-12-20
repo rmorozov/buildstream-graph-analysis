@@ -1,8 +1,8 @@
 # UX-2294: more than eight dead auth words leave a closed stdio unfilled
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 228 (lane W), the breaker's pass on UX-2063 (`08c9cfbf4`); pre-existing at `3f39e7b10`, 2026-12-18 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 228 (lane W), the breaker's pass on UX-2063 (`08c9cfbf4`); pre-existing at `3f39e7b10`, 2026-12-18 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py
 
 ## Motivation
 
@@ -25,7 +25,8 @@ note: on main (`3f39e7b10`) any dead word is unsure, so this cap exists only on 
 
 ## Required Fix
 
-Nine or more dead words still fill: peak at most 4, the vault its seed.
+Nine or more dead words change nothing: no fill and no bound, make's pool lifted above 2 at its own open (UX-2063):
+peak at most 4, the vault its seed.
 
 ## Out of Scope
 
@@ -33,4 +34,36 @@ Nine or more dead words still fill: peak at most 4, the vault its seed.
 
 ## Acceptance Test
 
-A gated cell with nine dead words, fd 2 closed, 4.4.1: peak at most 4, vault seed back.
+A gated cell in `test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py` with nine dead words then the live word,
+fds 0+2 closed (fd 2 alone takes only the read end), 4.4.1, each job starting with a line on stdout and stderr: peak
+at most 4 and above 1, vault seed back.
+
+## Outcome (round 233, 2026-12-19) — 🟢 Done
+
+**Premise:** held — on b9c799cbc any dead word leaves jsgate unsure, nothing is filled, and with fds 0+2 closed
+4.4.1's write end lands on fd 2: make's warnings are tokens. UX-2063 removed `g_gone`, the bound and the fill.
+
+### The gap, measured
+
+jsgate.c at b9c799cbc, this cell, `-p no:xdist --tb=line`:
+
+```text
+(0, 8, 8, b'k:4: t0 err ...)        rc 0, peak 8, ran 8, the vault holds make's `in.mk:4: t0 err` warnings
+```
+
+### After
+
+```text
+python3 -m pytest -n 3 -q tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py
+384 passed in 145.32s (0:02:25)
+```
+
+### Mutations verified red and reverted (1)
+
+| # | mutation | reddened |
+|---|---|---|
+| (1b) | open/openat return unlifted | 1 failed: (0, 8, 8, b'k:4: t0 err ...), the base's numbers |
+
+### Deviation from the Required Fix
+
+The Acceptance Test closes fds 0+2, not fd 2 alone as filed: with fd 2 alone the read end takes it and (1b) stays green.

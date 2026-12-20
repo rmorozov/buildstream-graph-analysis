@@ -1,8 +1,8 @@
 # UX-2295: a backslashed auth option hides a magic-link word from jsgate
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 228 (lane W), the breaker's pass 3 on UX-2063 (`ca78852a9`); pre-existing at `3f39e7b10`, 2026-12-18 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 228 (lane W), the breaker's pass 3 on UX-2063 (`ca78852a9`); pre-existing at `3f39e7b10`, 2026-12-18 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py
 
 ## Motivation
 
@@ -32,4 +32,36 @@ A backslashed auth word naming `/dev/stdout`, fd 1 closed, runs gated as plain: 
 
 ## Acceptance Test
 
-A cell with `--jobserver\-auth=fifo:/dev/stdout`.
+A gated 4.4.1 cell in `test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py`, MAKEFLAGS
+` --jobserver-auth=fifo:{vault} --jobserver\-auth=fifo:/dev/stdout`, fd 1 closed: rc 0, 8 jobs, CPU < 0.5 s, and
+"cannot open jobserver" on stderr, as plain make.
+
+## Outcome (round 233, 2026-12-19) — 🟢 Done
+
+**Premise:** held — on b9c799cbc jsgate's fill puts /dev/null on fd 1 (it reads no backslashed word), make opens
+/dev/stdout, reads EOF as its pool and spins. UX-2063 removed the fill: nothing reads a `fifo:` word.
+
+### The gap, measured
+
+jsgate.c at b9c799cbc, this cell, `-p no:xdist --tb=line`:
+
+```text
+(0, 8, '2.89 s', 'in.mk:4: t0 err ...)        rc 0, 8 jobs, 2.89 s CPU, no "cannot open jobserver"
+```
+
+### After
+
+```text
+python3 -m pytest -n 3 -q tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py
+385 passed in 146.11s (0:02:26)
+```
+
+### Mutations verified red and reverted (1)
+
+| # | mutation | reddened |
+|---|---|---|
+| (6) | restore the fd 1 fill | 1 failed: (0, 8, '2.89 s', ...), the base's numbers |
+
+### Deviation from the Required Fix
+
+None.

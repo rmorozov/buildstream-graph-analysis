@@ -427,3 +427,12 @@ def test_each_c5_verdict_carries_k_from_the_runs_it_read(tmp_path):
     a, b = doc["c5"]["C5a:auto"], doc["c5"]["C5b:auto"]
     assert a["k"] == 1 and "C5 read 1 run" in a["bound"] and "63%" not in a["bound"], "C5a read the first seed only"
     assert b["k"] == 3 and "C5 read 3 runs" in b["bound"] and "63%" in b["bound"], "C5b was fed three seeds' runs"
+
+
+def test_a_make_only_run_reads_c3_from_the_capture_s_vault_through_judge(judged):
+    """UX-2335: no acquire row; C3 reads the capture's `vault_close` against the declared seed and moves."""
+    moves = [{"event": "control", "action": "add", "pool": 4}]
+    home = judged("auto", moves, vault_close=4)["checks"]["C3"]
+    assert home["verdict"] == "pass" and home["plane"].startswith("vault at close"), home
+    lost = judged("auto", moves, vault_close=3)["checks"]["C3"]
+    assert lost["verdict"] == "fail" and "1 tokens held" in lost["findings"][0], lost

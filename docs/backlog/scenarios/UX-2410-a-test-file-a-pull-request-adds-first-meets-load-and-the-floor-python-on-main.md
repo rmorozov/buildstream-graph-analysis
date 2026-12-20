@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the workflow review of 2026-12-19 and its advisor pass (Ruslan's thread "Review agentic workflow cost and speed"; doc https://claude.ai/artifact/4Tzjvg2kazhEvMBWofGuou) | **Serves:** main's push runs, which every lane's catch-up reads | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the pull request runs `test (3.12)` once, on an idle runner
+**Guard:** `test_a_pull_requests_new_tests_meet_load_and_the_floor.py`
 
 ## Motivation
 

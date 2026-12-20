@@ -62,6 +62,13 @@ def test_a_low_is_outranked_by_the_open_highs_of_its_area_only(backlog):
     }
 
 
+def test_a_new_low_with_no_area_is_a_check_problem(backlog):
+    (backlog / "UX-9010-row-9010.md").write_text(_task(9010, "Low").replace(" | **Area:** tools", ""), encoding="utf-8")
+    assert any(p.startswith("UX-9010:") and "names no **Area:**" in p for p in tasks.area_problems())
+    (backlog / "UX-2000-row-2000.md").write_text(_task(2000, "Low").replace(" | **Area:** tools", ""), encoding="utf-8")
+    assert not any(p.startswith("UX-2000:") for p in tasks.area_problems())
+
+
 def test_an_in_progress_high_outranks_too(backlog):
     assert tasks.outranked(["UX-9007"]) == {"UX-9007": ["UX-9006"]}
 
@@ -75,13 +82,7 @@ def test_a_high_in_the_batch_does_not_outrank(backlog):
 
 
 def test_a_closed_high_does_not_outrank(backlog):
-    closed = backlog / "closed"
-    closed.mkdir()
-    (closed / "0001.md").write_text(
-        "| ID | Scenario | Priority | Depends on | Status | Task File |\n|---|---|---|---|---|---|\n"
-        "| UX-9001 | row | High | — | \N{LARGE GREEN CIRCLE} Done — x | [UX-9001](UX-9001-row-9001.md) |\n",
-        encoding="utf-8",
-    )
+    assert _cli(backlog, "UX-9001", "--move", "--note", "x").returncode == 0
     assert tasks.outranked(["UX-9003"]) == {}
 
 

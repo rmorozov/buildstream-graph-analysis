@@ -121,3 +121,19 @@ def test_the_brief_names_the_form_and_every_class():
     brief = " ".join((REPO / ".claude/agents/breaker.md").read_text(encoding="utf-8").split())
     assert "## Breaker Lows" in brief and "- low · `path` · <class>" in brief
     assert all(f"`{name}`" in brief for name in breaker.LOW_CLASSES)
+
+
+def test_a_path_spelled_two_ways_is_one_low(tree):
+    write, problems, audits = tree
+    (audits / "round-238.md").write_text(
+        f"# Round 238\n\n## breaker lows\n\n{LOW_A.replace('`tools/', '`./tools/')}\n", encoding="utf-8"
+    )
+    assert breaker.low_sightings(audits)[KEY_A][2] == ["round-237.md", "round-238.md"]
+    assert any(KEY_A in p for p in problems())
+
+
+def test_a_low_written_off_the_form_is_malformed(tree):
+    _, _, audits = tree
+    off = LOW_A.replace("- low", "- Low", 1)
+    (audits / "round-238.md").write_text(f"# Round 238\n\n## Breaker Lows\n\n{off}\n* low · x\n", encoding="utf-8")
+    assert len(breaker.low_malformed(audits)) == 2

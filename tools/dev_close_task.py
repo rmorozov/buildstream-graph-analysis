@@ -553,11 +553,16 @@ def file_areas():
 
 def area_problems():
     """An `**Area:**` the §6 tree does not know, named with its file."""
-    known = declared_areas()
+    known, areas = declared_areas(), file_areas()
     return [
         f"{uid}: area {area!r} is not in the fixing guide's §6 tree"
-        for uid, area in sorted(file_areas().items())
+        for uid, area in sorted(areas.items())
         if area not in known
+    ] + [
+        # `UX-2414`: an arealess Low could never be outranked, so a new one must say its area.
+        f"{row[0]}: a Low filed from UX-{checks.LOW_FILED_FROM} on names no **Area:**"
+        for row in open_rows()
+        if _is_priority(row, "Low") and int(row[0][3:]) >= checks.LOW_FILED_FROM and row[0] not in areas
     ]
 
 

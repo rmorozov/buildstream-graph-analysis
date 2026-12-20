@@ -17,6 +17,7 @@ serves is [fixing guide](../../../docs/contributing/fixing-guide.md) §2
 ```bash
 python3 tools/dev_close_task.py --shape UX-NNN        # one id; no id: every open row
 python3 tools/dev_close_task.py --shape --write       # put the word in the header
+python3 tools/dev_close_task.py --open UX-a UX-b      # exit 1: a Low outranked by its area's open High (UX-2414)
 ```
 
 Three readings of the file's own text, never typed (`UX-706`): the

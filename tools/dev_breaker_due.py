@@ -20,6 +20,7 @@ review findings all sat in those paths.
 
 import argparse
 import pathlib
+import posixpath
 import re
 import subprocess
 import sys
@@ -71,16 +72,16 @@ def design_problems(text):
 
 
 def low_key(path, fault_class):
-    """A Low's key: `sha1("path · class")[:7]`, the bookkeeping ledger's own."""
-    return dev_bookkeeping.derive_key(path, fault_class)
+    """A Low's key: `sha1("path · class")[:7]`, the bookkeeping ledger's own; `./a/../b` keys as `b`."""
+    return dev_bookkeeping.derive_key(posixpath.normpath(path.strip()), fault_class)
 
 
 def _low_sections(audits):
     """`(document name, text of its `## Breaker Lows` section)` for each that has one."""
     for doc in sorted(pathlib.Path(audits).glob("round-*.md")):
-        text = "\n" + doc.read_text(encoding="utf-8")
-        if "\n## Breaker Lows" in text:
-            yield doc.name, text.split("\n## Breaker Lows", 1)[1].split("\n## ", 1)[0]
+        parts = re.split(r"\n## breaker lows[^\n]*", "\n" + doc.read_text(encoding="utf-8"), maxsplit=1, flags=re.I)
+        if len(parts) == 2:
+            yield doc.name, parts[1].split("\n## ", 1)[0]
 
 
 def low_malformed(audits=AUDITS):
@@ -89,7 +90,8 @@ def low_malformed(audits=AUDITS):
         f"{name}: {line.strip()}"
         for name, section in _low_sections(audits)
         for line in section.splitlines()
-        if line.startswith("- low") and not ((m := LOW_LINE.match(line)) and m.group(2) in LOW_CLASSES)
+        if re.match(r"[-*+]\s*low\b", line.strip(), re.I)
+        and not ((m := LOW_LINE.match(line)) and m.group(2) in LOW_CLASSES)
     ]
 
 

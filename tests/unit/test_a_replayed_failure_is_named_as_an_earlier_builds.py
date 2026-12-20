@@ -2,10 +2,12 @@
 
 Without `--retry-failed` bst lists the element `failed` in its Pipeline header, runs no sandbox and
 reprints the cached error; a fresh failure of the same element is listed `waiting` or `buildable`.
-The log below is BuildStream 2.8.0's, paths anonymised; only the header's state word differs.
+`REAL` holds BuildStream 2.8.0's three logs of one failing element, paths and hashes made neutral;
+the several-element case is synthetic, shaped like them.
 """
 
 import json
+import pathlib
 import shutil
 
 import pytest
@@ -16,6 +18,7 @@ from bga.report.text import format_text
 from tools import bst_extract_run as mod
 
 GOLDEN = "tests/fixtures/golden/mixed_task_kinds"
+REAL = pathlib.Path("tests/fixtures/replayed_failure_280")  # c1 fresh, c2noflag replayed, c2retry --retry-failed
 KEY = "b7650ea4f517da6730f5f68654b43453348d731c608997030648e92199b31e3e"
 
 HEAD = """\
@@ -50,9 +53,10 @@ def _log(states):
 
 
 def _outcome(tmp_path, monkeypatch, states):
+    """`states` a `_log` dict, or the name of one of the `REAL` logs."""
     monkeypatch.setattr(mod, "extract_graph", lambda *a, **k: {"elements": [], "dependencies": []})
     log = tmp_path / "build.log"
-    log.write_text(_log(states))
+    log.write_text((REAL / f"{states}.txt").read_text() if isinstance(states, str) else _log(states))
     mod.extract_run(str(tmp_path), str(log), str(tmp_path / "run"), log_format="raw")
     return json.loads((tmp_path / "run" / "run-context.json").read_text())["build_outcome"]
 
@@ -69,22 +73,22 @@ def _report(tmp_path, outcome):
 
 
 def test_a_cached_failure_is_listed_as_replayed(tmp_path, monkeypatch):
-    outcome = _outcome(tmp_path, monkeypatch, {"fail.bst": "failed"})
+    outcome = _outcome(tmp_path, monkeypatch, "c2noflag")
 
     assert outcome["failed_elements"] == ["fail.bst"]
     assert outcome["replayed_failures"] == ["fail.bst"]
 
 
-@pytest.mark.parametrize("state", ["waiting", "buildable"])
-def test_a_fresh_failure_stays_a_failure(tmp_path, monkeypatch, state):
-    outcome = _outcome(tmp_path, monkeypatch, {"fail.bst": state})
+@pytest.mark.parametrize("log", ["c1", "c2retry"])
+def test_a_fresh_failure_stays_a_failure(tmp_path, monkeypatch, log):
+    outcome = _outcome(tmp_path, monkeypatch, log)
 
     assert outcome["failed_elements"] == ["fail.bst"]
     assert outcome["replayed_failures"] == []
 
 
 def test_the_headline_and_the_report_name_the_replay_first(tmp_path, monkeypatch):
-    headline, text = _report(tmp_path, _outcome(tmp_path, monkeypatch, {"fail.bst": "failed"}))
+    headline, text = _report(tmp_path, _outcome(tmp_path, monkeypatch, "c2noflag"))
 
     assert headline.startswith("fail.bst's failure was replayed from BuildStream's cache")
     assert "`bst build --retry-failed`" in headline
@@ -93,7 +97,7 @@ def test_the_headline_and_the_report_name_the_replay_first(tmp_path, monkeypatch
 
 
 def test_a_fresh_failure_is_not_called_a_replay(tmp_path, monkeypatch):
-    headline, text = _report(tmp_path, _outcome(tmp_path, monkeypatch, {"fail.bst": "waiting"}))
+    headline, text = _report(tmp_path, _outcome(tmp_path, monkeypatch, "c1"))
 
     assert headline.startswith("THIS BUILD FAILED")
     assert "replayed" not in headline

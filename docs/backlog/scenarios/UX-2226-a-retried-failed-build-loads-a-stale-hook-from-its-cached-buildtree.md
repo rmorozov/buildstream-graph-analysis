@@ -135,7 +135,7 @@ $ python3 -m pytest -q tests/unit/test_a_replayed_failure_is_named_as_an_earlier
 "DID NOT FINISH" block lead with "<element>'s failure was replayed from BuildStream's cache ... `bst build --retry-failed`
 reruns it". `bga/disclosure.py` carries the key as class A; no JSON schema or Part 32 text names `build_outcome` keys.
 
-### Mutations verified red and reverted (10)
+### Mutations verified red and reverted (13)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -149,9 +149,14 @@ reruns it". `bga/disclosure.py` carries the key as class A; no JSON schema or Pa
 | A8 | cap of 3 widened to 4 | 1 failed, 6 passed |
 | A9 | the ", ..." past the cap dropped | 1 failed, 6 passed |
 | A10 | a junction name cut at its colon | 1 failed, 6 passed |
+| A11 | the header regex without its trailing `\s*` (guard audit: real logs) | 2 failed, 5 passed; the self-written header guard: 7 passed |
+| A12 | the header's `failed` word ignored, on the real logs | 4 failed, 3 passed |
+| A13 | `c2noflag.txt`'s header word `failed` -> `waiting` | 2 failed, 5 passed |
 
-All ten guards discriminate; each reverted from a copy and the file re-run green (7 passed). The guard holds a
-five-element case (four replays, one fresh, one `junction.bst:sub/x.bst`) and the single-junction case.
+All thirteen discriminate; each reverted from a copy and re-run green (7 passed). Guard audit: the single-element cases
+read `tests/fixtures/replayed_failure_280/{c1,c2noflag,c2retry}.txt`, bst 2.8.0's own logs cut from the capture console
+(`/tmp/claude-0/ux2226/arm280/log-*.txt`; paths to `/work`, keys and hook shas to repeated digits, trailing spaces kept);
+the five-element case (four replays, one `junction.bst:sub/x.bst`) and the single-junction case stay synthetic.
 
 `dev_sizes.py --check` was red on the first commit (10 grown cells); the sentence moved to `bga/replayed_failure.py`
 (findings.py +2 lines, models.py 0) and the 8 cells left are adopted by hand in `tests/quality_reference.json`

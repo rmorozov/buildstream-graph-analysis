@@ -1,0 +1,127 @@
+[--:--:--][        ][    main:core activity                 ] START   Build
+[--:--:--][        ][    main:core activity                 ] START   Loading elements
+[00:00:00][        ][    main:core activity                 ] SUCCESS Loading elements
+[--:--:--][        ][    main:core activity                 ] START   Resolving elements
+[00:00:00][        ][    main:core activity                 ] SUCCESS Resolving elements
+[--:--:--][        ][    main:core activity                 ] START   Initializing remote caches
+[00:00:00][        ][    main:core activity                 ] SUCCESS Initializing remote caches
+[--:--:--][        ][    main:core activity                 ] START   Query cache
+[00:00:00][        ][    main:core activity                 ] SUCCESS Query cache
+
+BuildStream Version 2.8.0
+    Session Start: Sunday, 20-12-2026 at 11:29:24
+    Project:       proj (/work/proj)
+    Targets:       fail.bst
+
+User Configuration
+    Configuration File:      Default Configuration
+    Cache Directory:         /work/cache/buildstream
+    Log Files:               /work/cache/buildstream/logs
+    Source Mirrors:          /work/cache/buildstream/sources
+    Build Area:              /work/cache/buildstream/build
+    Strict Build Plan:       Yes
+    Maximum Fetch Tasks:     10
+    Maximum Build Tasks:     4
+    Maximum Push Tasks:      4
+    Maximum Network Retries: 2
+
+Project: proj
+
+    Element Plugins
+        manual: core plugin
+        import: core plugin
+
+    Source Plugins
+        local: core plugin
+
+Pipeline
+   buildable 1111111111111111111111111111111111111111111111111111111111111111 runtime.bst 
+     waiting 2222222222222222222222222222222222222222222222222222222222222222 fail.bst 
+===============================================================================
+[--:--:--][11111111][   fetch:runtime.bst                   ] START   proj/runtime/11111111-fetch.20261220-112924.log
+[--:--:--][22222222][   fetch:fail.bst                      ] START   proj/fail/22222222-fetch.20261220-112924.log
+[00:00:00][22222222][   fetch:fail.bst                      ] SUCCESS proj/fail/22222222-fetch.20261220-112924.log
+[00:00:00][11111111][   fetch:runtime.bst                   ] SUCCESS proj/runtime/11111111-fetch.20261220-112924.log
+[--:--:--][11111111][   build:runtime.bst                   ] START   proj/runtime/11111111-build.20261220-112924.log
+[--:--:--][11111111][   build:runtime.bst                   ] START   Staging sources
+[00:00:00][11111111][   build:runtime.bst                   ] SUCCESS Staging sources
+[--:--:--][11111111][   build:runtime.bst                   ] START   Caching artifact
+[00:00:00][11111111][   build:runtime.bst                   ] SUCCESS Caching artifact
+[00:00:00][11111111][   build:runtime.bst                   ] SUCCESS proj/runtime/11111111-build.20261220-112924.log
+[--:--:--][22222222][   build:fail.bst                      ] START   proj/fail/22222222-build.20261220-112924.log
+[--:--:--][22222222][   build:fail.bst                      ] START   Staging dependencies at: /
+[00:00:00][22222222][   build:fail.bst                      ] SUCCESS Staging dependencies at: /
+[--:--:--][22222222][   build:fail.bst                      ] START   Integrating sandbox
+[00:00:00][22222222][   build:fail.bst                      ] SUCCESS Integrating sandbox
+[--:--:--][22222222][   build:fail.bst                      ] START   Staging sources
+[00:00:00][22222222][   build:fail.bst                      ] SUCCESS Staging sources
+[--:--:--][22222222][   build:fail.bst                      ] START   Running commands
+
+    echo HOOK $(wc -c < /tmp/.bst-native-trace/hook.so) $(sha256sum /tmp/.bst-native-trace/hook.so | cut -c1-12); grep native /proc/self/mountinfo | sed 's/ - .*//' | sed 's/^/MNT /'; exit 1
+
+[00:00:00][22222222][   build:fail.bst                      ] FAILURE Running commands
+[--:--:--][22222222][   build:fail.bst                      ] START   Caching artifact
+[00:00:00][22222222][   build:fail.bst                      ] SUCCESS Caching artifact
+[00:00:00][22222222][   build:fail.bst                      ] FAILURE Command failed
+
+    Printing the last 20 lines from log file:
+    /work/cache/buildstream/logs/proj/fail/22222222-build.20261220-112924.log
+    ======================================================================
+    [--:--:--] START   [22222222] fail.bst: Staging dependencies at: /
+    [--:--:--] STATUS  [11111111] runtime.bst: Staging runtime.bst/11111111
+    [00:00:00] SUCCESS [22222222] fail.bst: Staging dependencies at: /
+    [--:--:--] START   [22222222] fail.bst: Integrating sandbox
+    [00:00:00] SUCCESS [22222222] fail.bst: Integrating sandbox
+    [--:--:--] START   [22222222] fail.bst: Staging sources
+    [00:00:00] SUCCESS [22222222] fail.bst: Staging sources
+    [--:--:--] START   fail.bst: Running commands
+
+        echo HOOK $(wc -c < /tmp/.bst-native-trace/hook.so) $(sha256sum /tmp/.bst-native-trace/hook.so | cut -c1-12); grep native /proc/self/mountinfo | sed 's/ - .*//' | sed 's/^/MNT /'; exit 1
+    + sh -c -e 'echo HOOK $(wc -c < /tmp/.bst-native-trace/hook.so) $(sha256sum /tmp/.bst-native-trace/hook.so | cut -c1-12); grep native /proc/self/mountinfo | sed '"'"'s/ - .*//'"'"' | sed '"'"'s/^/MNT /'"'"'; exit 1
+    '
+    HOOK 40632 aaaaaaaaaaaa
+    MNT 103 94 254:0 /work/proj/.bga/tmp/trace-xxxxxxxx/bind /tmp/.bst-native-trace rw,nosuid,nodev,relatime
+    Command 'echo HOOK $(wc -c < /tmp/.bst-native-trace/hook.so) $(sha256sum /tmp/.bst-native-trace/hook.so | cut -c1-12); grep native /proc/self/mountinfo | sed 's/ - .*//' | sed 's/^/MNT /'; exit 1' failed with exitcode 1
+    2026-12-20T11:29:24.398+0000 [1000:1000] [buildboxcommon_stageddirectory.cpp:112] [INFO] Action output size 0 bytes
+    [00:00:00] FAILURE fail.bst: Running commands
+    [--:--:--] START   [22222222] fail.bst: Caching artifact
+    [00:00:00] SUCCESS [22222222] fail.bst: Caching artifact
+    [00:00:00] FAILURE [22222222] fail.bst: Command failed
+    ======================================================================
+
+[00:00:00][        ][    main:core activity                 ] FAILURE Build
+
+Failure Summary
+    fail.bst:
+    [00:00:00][22222222][   build:fail.bst                      ] FAILURE Command failed
+
+        Printing the last 20 lines from log file:
+        /work/cache/buildstream/logs/proj/fail/22222222-build.20261220-112924.log
+        ======================================================================
+        [--:--:--] START   [22222222] fail.bst: Staging dependencies at: /
+        [--:--:--] STATUS  [11111111] runtime.bst: Staging runtime.bst/11111111
+        [00:00:00] SUCCESS [22222222] fail.bst: Staging dependencies at: /
+        [--:--:--] START   [22222222] fail.bst: Integrating sandbox
+        [00:00:00] SUCCESS [22222222] fail.bst: Integrating sandbox
+        [--:--:--] START   [22222222] fail.bst: Staging sources
+        [00:00:00] SUCCESS [22222222] fail.bst: Staging sources
+        [--:--:--] START   fail.bst: Running commands
+
+            echo HOOK $(wc -c < /tmp/.bst-native-trace/hook.so) $(sha256sum /tmp/.bst-native-trace/hook.so | cut -c1-12); grep native /proc/self/mountinfo | sed 's/ - .*//' | sed 's/^/MNT /'; exit 1
+        + sh -c -e 'echo HOOK $(wc -c < /tmp/.bst-native-trace/hook.so) $(sha256sum /tmp/.bst-native-trace/hook.so | cut -c1-12); grep native /proc/self/mountinfo | sed '"'"'s/ - .*//'"'"' | sed '"'"'s/^/MNT /'"'"'; exit 1
+        '
+        HOOK 40632 aaaaaaaaaaaa
+        MNT 103 94 254:0 /work/proj/.bga/tmp/trace-xxxxxxxx/bind /tmp/.bst-native-trace rw,nosuid,nodev,relatime
+        Command 'echo HOOK $(wc -c < /tmp/.bst-native-trace/hook.so) $(sha256sum /tmp/.bst-native-trace/hook.so | cut -c1-12); grep native /proc/self/mountinfo | sed 's/ - .*//' | sed 's/^/MNT /'; exit 1' failed with exitcode 1
+        2026-12-20T11:29:24.398+0000 [1000:1000] [buildboxcommon_stageddirectory.cpp:112] [INFO] Action output size 0 bytes
+        [00:00:00] FAILURE fail.bst: Running commands
+        [--:--:--] START   [22222222] fail.bst: Caching artifact
+        [00:00:00] SUCCESS [22222222] fail.bst: Caching artifact
+        [00:00:00] FAILURE [22222222] fail.bst: Command failed
+        ======================================================================
+
+Pipeline Summary
+    Total:       2
+    Session:     2
+    Fetch Queue: processed 2, skipped 0, failed 0 
+    Build Queue: processed 1, skipped 0, failed 1 

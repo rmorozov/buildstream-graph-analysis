@@ -126,8 +126,8 @@ def test_a_pid_answering_with_another_start_after_the_audit_is_gone(pool, monkey
     pool.take(pid, start=audit._start_time(pid) - audit._boottime_ticks())
     real, reuse = pool.controller.audit_leaks, []
 
-    def audit_then_restart():
-        out = real()
+    def audit_then_restart(final=False):  # UX-2236: stop()'s audit passes `final`
+        out = real(final=final)
         monkeypatch.setattr(audit, "_start_time", lambda p, proc="/proc": 10**9 if p == pid else None)
         reuse.append(pid)
         return out
@@ -148,8 +148,8 @@ def test_a_pid_reused_by_a_real_process_before_the_read_is_gone_by_its_start(poo
     with open(last, encoding="utf-8") as handle:
         was = handle.read()
 
-    def audit_then_reuse():
-        out = real()
+    def audit_then_reuse(final=False):  # UX-2236: stop()'s audit passes `final`
+        out = real(final=final)
         _kill(holder)
         time.sleep(0.05)  # the reuser starts on a later tick
         with open(last, "w", encoding="utf-8") as handle:

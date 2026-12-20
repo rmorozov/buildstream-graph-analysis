@@ -3,7 +3,8 @@
 The container case: a stand-in bst booking the real `bst_scheduler` rows runs 8 sandboxes 4 at a time, each the make
 wrapper over GNU make in a session of its own, through `run_wrapped` under the keeper and `Pool(dynamic)` at ceiling
 4; kill -9 of its pid at 2 s. Recipes log their start and end, a TERM trap the end of a killed one. The keeper cases
-run stand-ins; the latch cases the real `PoolController` over a FIFO.
+run stand-ins that arm C with `A` as bst_patch does (UX-2236: an abnormal end then reads `K`, an unarmed one `N`);
+the latch cases the real `PoolController` over a FIFO.
 """
 
 import contextlib
@@ -146,7 +147,7 @@ class Keeper:
         return dict(line.split() for line in path.read_text().splitlines()) if path.exists() else {}
 
 
-SPAWN = """
+BASE = """
 import os, subprocess, sys, time
 tmp = sys.argv[1]
 def spawn(name, argv, **kw):
@@ -161,6 +162,13 @@ def sandbox(name="sandbox", slow=0, ignore=False):
 with open(os.path.join(tmp, "bst"), "w") as f:
     f.write(f"{os.getpid()}\\n")
 """
+SPAWN = (
+    BASE
+    + """
+if os.environ.get("BGA_KEEPER_CLEAN"):  # bst_patch.clean_fd(): armed
+    os.write(int(os.environ["BGA_KEEPER_CLEAN"].split(":")[0]), b"A")
+"""
+)
 
 
 @pytest.mark.parametrize("how", ["kill -9 bst", "kill -9 bst's group", "SIGTERM keeper", "SIGUSR1 keeper"])
@@ -178,7 +186,7 @@ def test_a_death_drains_bsts_tree_before_d(tmp_path, how):
         rc, data, at = handle.finish()
     finally:
         _end([bst, box])
-    assert data == b"D" and rc == (-15 if how == "SIGTERM keeper" else -9)
+    assert data == b"K" and rc == (-15 if how == "SIGTERM keeper" else -9)
     assert float(handle.log()["sandbox"]) <= at, "D was read before the TERMed sandbox ended"
     assert _gone(bst) and _gone(box)
 
@@ -187,7 +195,7 @@ def test_exit_255_with_an_orphan_writes_d_only_after_it(tmp_path):
     handle = Keeper(tmp_path, SPAWN + "sandbox(slow=0.5)\ntime.sleep(0.3)\nos._exit(255)\n")
     rc, data, at = handle.finish()
     box = handle.pids("sandbox")[0]
-    assert (rc, data) == (255, b"D")
+    assert (rc, data) == (255, b"K")
     assert float(handle.log()["sandbox"]) <= at and _gone(box)
 
 
@@ -195,7 +203,7 @@ def test_a_stopped_orphan_is_continued_for_its_term(tmp_path):
     code = SPAWN + "p = sandbox()\ntime.sleep(0.3)\nos.kill(p.pid, 19)\nos._exit(1)\n"
     started = time.monotonic()
     rc, data, _ = Keeper(tmp_path, code).finish()
-    assert (rc, data) == (1, b"D")
+    assert (rc, data) == (1, b"K")
     assert time.monotonic() - started < keeper.KILL_S / 3, "the stopped orphan waited for the KILL step"
 
 
@@ -210,7 +218,7 @@ def test_casd_is_termed_once_no_other_child_is_left(tmp_path):
     os.kill(bst, signal.SIGKILL)
     rc, data, _ = handle.finish()
     ends = handle.log()
-    assert data == b"D" and float(ends["casd"]) >= float(ends["sandbox"]), ends
+    assert data == b"K" and float(ends["casd"]) >= float(ends["sandbox"]), ends
     assert _gone(casd_pid)
 
 
@@ -234,7 +242,7 @@ def test_a_double_forked_setsid_grandchild_is_drained(tmp_path):
         rc, data, at = handle.finish()
     finally:
         _end([grandchild])
-    assert data == b"D" and float(handle.log()["grandchild"]) <= at
+    assert data == b"K" and float(handle.log()["grandchild"]) <= at
 
 
 ZLEADER = """
@@ -257,7 +265,7 @@ def test_an_orphan_whose_main_thread_exited_is_drained(tmp_path):
     assert len(os.listdir(f"/proc/{box}/task")) > 1, "the stand-in's leader never read Z with a thread left"
     os.kill(bst, signal.SIGKILL)
     rc, data, _ = handle.finish()
-    assert (rc, data) == (-9, b"D") and not os.path.exists(f"/proc/{box}")
+    assert (rc, data) == (-9, b"K") and not os.path.exists(f"/proc/{box}")
 
 
 needs_root = pytest.mark.skipif(os.geteuid() != 0 or not os.path.exists("/usr/bin/unshare"), reason="needs root")
@@ -276,7 +284,7 @@ def test_a_pid_namespaces_init_is_reparented_and_killed(tmp_path):
     time.sleep(0.2)
     os.kill(bst, signal.SIGKILL)
     rc, data, _ = handle.finish()
-    assert inner and data == b"D" and all(_gone(pid) for pid in inner)
+    assert inner and data == b"K" and all(_gone(pid) for pid in inner)
 
 
 @needs_root
@@ -324,7 +332,7 @@ def test_bsts_argv_past_max_arg_strlen_reaches_it_whole(tmp_path):
     assert len(json.dumps(targets)) > 131072
     done = subprocess.run(argv, env={**os.environ, **extra}, pass_fds=(w,), capture_output=True, text=True)
     os.close(w)
-    assert (done.returncode, done.stdout.strip(), os.read(r, 4)) == (0, "4200", b"D")
+    assert (done.returncode, done.stdout.strip(), os.read(r, 4)) == (0, "4200", b"N")  # never armed
     os.close(r)
 
 
@@ -346,7 +354,7 @@ bst_patch.run_cli(lambda: 0, bst_scheduler, clean)
 
 
 def test_a_clean_idle_exit_writes_d_at_once_and_ends_nothing(tmp_path):
-    handle = Keeper(tmp_path, SPAWN + CLI, args=("idle",))
+    handle = Keeper(tmp_path, BASE + CLI, args=("idle",))
     rc, data, _ = handle.finish()
     box = handle.pids("sandbox")[0]
     alive = not _gone(box)
@@ -356,9 +364,9 @@ def test_a_clean_idle_exit_writes_d_at_once_and_ends_nothing(tmp_path):
 
 def test_a_clean_exit_holding_a_token_takes_the_drain(tmp_path):
     """bst_patch writes C only when idle(): a held token sends the keeper down the abnormal path."""
-    handle = Keeper(tmp_path, SPAWN + CLI, args=("held",))
+    handle = Keeper(tmp_path, BASE + CLI, args=("held",))
     rc, data, at = handle.finish()
-    assert (rc, data) == (0, b"D")
+    assert (rc, data) == (0, b"K")
     assert float(handle.log()["sandbox"]) <= at and _gone(handle.pids("sandbox")[0])
 
 
@@ -383,7 +391,7 @@ def test_the_plain_paths_kill_step_reaches_bst_through_the_keeper(tmp_path, monk
         assert shutdown_build_group(proc, grace=0.3) is False
     finally:
         _end([bst, box])
-    assert proc.returncode == -9 and os.read(r, 4) == b"D"
+    assert proc.returncode == -9 and os.read(r, 4) == b"K"
     assert _gone(bst) and _gone(box)
     os.close(r)
 
@@ -420,7 +428,7 @@ def test_a_signal_after_bsts_reap_is_never_forwarded_to_its_pid(tmp_path):
     done = subprocess.run(
         [sys.executable, "-c", REUSED, str(REPO / "tools/jobserver")], capture_output=True, text=True, timeout=60
     )
-    assert json.loads(done.stdout) == [0, "D", []], done.stderr
+    assert json.loads(done.stdout) == [0, "N", []], done.stderr  # C never armed; a forward is never clean
 
 
 # -- the latch -----------------------------------------------------------------------------------------------------
@@ -450,8 +458,8 @@ class Books:
         self.controller.hold_scheduler(r)
         return w
 
-    def refunded(self):
-        return sum(row["tokens"] for row in self.controller.audit_leaks())
+    def refunded(self, final=True):
+        return sum(row["tokens"] for row in self.controller.audit_leaks(final=final))
 
     def final(self):
         self.controller.stop()
@@ -468,6 +476,7 @@ def test_a_later_drained_keeper_never_opens_an_earlier_ones_gate(tmp_path):
     os.write(second, b"D")
     assert books.refunded() == 0
     os.write(first, b"D")
+    assert books.refunded(final=False) == 0, "UX-2236: a scheduler key refunds only in stop()'s audit"
     assert books.refunded() == 1
     assert books.final()["balanced"] is True
 
@@ -698,3 +707,5 @@ def test_the_bst_examples_kill_step_runs_that_check_on_its_raw_log():
     (step,) = [s for s in ci["jobs"]["bst-examples"]["steps"] if "(UX-2220)" in s.get("name", "")]
     assert '--raw-log "$OUT/trace.log"' in step["run"]
     assert 'check_shape_property.py killed-bst "$OUT/trace.log" "$LEDGER"' in step["run"]
+    tail = "no ledger row names: lost unseen"  # UX-2236: the step reads true or null unseen
+    assert _io._UNSEEN.endswith(tail) and f'"balanced":null.*{tail}' in step["run"]

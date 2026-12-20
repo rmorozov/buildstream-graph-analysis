@@ -10,6 +10,7 @@ import types
 
 import pytest
 
+from tools.jobserver import _io
 from tools.vcpu import checks, lab, topology, wrap
 
 CHAIN64 = {"family": "chain", "depth": 64, "units": 1, "unit_s": "0.1,0", "max_jobs": 4, "builders": 1}
@@ -53,6 +54,18 @@ def test_c1_counts_adds_less_withdraws_and_fails_a_disagreement_with_the_product
     assert "disagreement" in said["findings"][0]
     lied = checks.c1([*rows, {**final, "balanced": True}], "auto", seed=3, vault_close=3)
     assert lied["verdict"] == "fail" and any("product says balanced" in f for f in lied["findings"])
+
+
+def test_c1_records_a_killed_trees_unseen_loss_and_fails_it_on_a_run_with_no_landed_kill():
+    """UX-2236: null `_UNSEEN` is `lost_unseen` on a landed kill when its `unseen` is the reckoning's shortfall."""
+    assert checks._UNSEEN == _io._UNSEEN
+    final = {"event": "final", "pool": 3, "vault": 1, "balanced": None, "unknown": _io._UNSEEN, "unseen": 2}
+    killed = checks.c1([final], "patched", seed=3, vault_close=1, killed=True)
+    assert (killed["verdict"], killed["lost_unseen"], killed["findings"]) == ("pass", 2, [])
+    unkilled = checks.c1([final], "patched", seed=3, vault_close=1)
+    assert unkilled["verdict"] == "fail" and "no landed kill" in unkilled["findings"][0]
+    off = checks.c1([{**final, "unseen": 1}], "patched", seed=3, vault_close=1, killed=True)
+    assert off["verdict"] == "fail" and "unseen 1 != pool - vault 2" in off["findings"][0]
 
 
 def test_a_fixed_arm_capture_with_one_unreleased_acquire_reads_c3_fail_beside_no_controller():

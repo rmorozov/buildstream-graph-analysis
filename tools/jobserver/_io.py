@@ -83,6 +83,16 @@ _FORGOTTEN = "the ledger was truncated or replaced under the audit: its holders 
 _ERASED = "the ledger lost acquire rows its writers counted: its holders are uncounted"
 
 
+#: UX-2236: a False verdict read null under a bst keeper latch that did not read `D`.
+_UNARMED = "bst never armed the keeper's C pipe: whether its tree ended clean is unknown"
+
+
+_UNSEEN = "a bst tree that did not end clean held pool tokens no ledger row names: lost unseen"
+
+
+_UNCOUNTABLE = "the vault could not be counted around a bst-scheduler refund: whether it landed is unknown"
+
+
 #: UX-1643: one byte per landed `acquire` row beside the ledger, so a truncate that erases an unread row is counted.
 _ACQUIRES = ".acquires"
 

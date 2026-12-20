@@ -206,6 +206,13 @@ class Violation(AssertionError):
     pass
 
 
+def _read_nonblocking(fd, n):
+    try:
+        return os.read(fd, n)
+    except BlockingIOError:
+        return b""
+
+
 def _raise(fault):
     kind, code = _ERRORS[fault]
     raise kind(code, f"injected {fault}")
@@ -366,6 +373,8 @@ BST_FAULTS = {"read": ("EIO",), "write": ("EIO", "EAGAIN", "short"), "append": (
 BST_FAULTS["call_soon"] = ("raise",)  # a closing loop's RuntimeError, inside release or settle
 #: UX-2220: a keeper's moves a step: an orphan ends, D lands, the keeper is SIGKILLed, it gives up on an orphan
 ORPHAN_END_P, KEEPER_D_P, KEEPER_KILLED_P, KEEPER_GIVE_UP_P = 0.15, 0.2, 0.001, 0.01
+#: UX-2236: an orphan's plain make takes vault bytes rowless; the vault loses or mints a byte of a scheduler refund
+ROWLESS_P, ROWLESS_MAX, SCHED_REFUND_FAULT_P = 0.6, 2, 0.5
 
 
 class StockResources:
@@ -510,10 +519,11 @@ class VirtualLoop:
 
 class Keeper:
     """UX-2220: bst's keeper, as the controller sees it: the write end of its latch, and the builds bst left running
-    (`orphans`) as sandboxes it drains after its reap; `state` running, reaped, done, killed or gave up."""
+    (`orphans`) as sandboxes it drains after its reap; `state` running, reaped, done, killed or gave up. UX-2236:
+    `byte` D once bst exited by code idle and ended no job (`AC`), else K."""
 
     def __init__(self, write_end):
-        self.w, self.orphans, self.state = write_end, 0, "running"
+        self.w, self.orphans, self.state, self.byte = write_end, 0, "running", b"K"
         self.cut_unrefunded = False  # a ledger cut while its dead bst's refund waited: for D, then for an audit
 
     def end(self, state):
@@ -574,6 +584,8 @@ class Harness:
         self._back, self._by_ident, self.actors = threading.Event(), {}, {}
         self.violations, self.sites, self.closed, self.final, self.after_close = [], {}, set(), None, False
         self.loss, self.refund, self.x_lost, self.minted, self.minted_in = {}, {}, 0, 0, {}
+        self.sched_lost, self.sched_minted, self.wrap_minted = 0, 0, 0  # UX-2236: the vault's faults on a refund
+        self.wrap_mint = False  # UX-2236's residual cell: a wrapper's refund at the final audit mints one
         self.clients, self.acquirer, self.next_host, self.pid_map = [], {}, 3000, {}
         self.acquirers = {}  # key -> every client that wrote an acquire under it, a reused key's included
         self.free_pids, self.free_ns, self.next_ns, self.torn, self.seq = [], [], 4026532000, None, 0
@@ -742,8 +754,18 @@ class Harness:
             data = data[: max(1, len(data) // 2)]
         elif fault and fault != AFTER:
             _raise(fault)
+        vault_fault = self._vault_fault(frame.f_back, fd) if fault is None else None
+        if vault_fault == "lose":  # the vault says landed and keeps nothing: the token is gone, unbooked
+            self.sched_lost += len(data)
+            self.landed["vault lost a scheduler refund"] += 1
+            return len(data)
         try:
             landed = os.write(fd, data)
+            if vault_fault in ("mint", "wrap-mint") and landed == len(data) and os.write(fd, b"+"):
+                self.minted += 1  # one byte more than the refund reports
+                self.landed[f"vault minted a {'scheduler' if vault_fault == 'mint' else 'wrapper'} refund"] += 1
+                self.sched_minted += vault_fault == "mint"
+                self.wrap_minted += vault_fault == "wrap-mint"
             self.posts += bool(landed) and fd == self.tickets_fd
             if landed:
                 self._moved(fd, landed, frame)
@@ -776,6 +798,8 @@ class Harness:
             waiting = [keeper.state for keeper in self.keepers if keeper.state != "done"]
             if isinstance(client, BstHolder) and waiting:  # UX-2220: only once every keeper so far wrote D
                 self.violations.append(f"{name} refunded bst's {key} with a keeper {waiting[0]}, no D")
+            if isinstance(client, BstHolder) and name == "audit_leaks" and not local.get("final"):
+                self.violations.append(f"audit_leaks refunded bst's {key} outside stop()'s final audit")  # UX-2236
             shares, left, into = [], landed, self.proxy_of.get(fd)
             owners = list(dict.fromkeys((client, *self.acquirers.get(key, ()))))  # a reused host pid's dead holders
             owners.sort(key=lambda owner: owner.fifo != fd)  # the holds that read this FIFO are paid first
@@ -875,9 +899,9 @@ class Harness:
     def _keeper_d(self, where, odds=None):
         for keeper in self.keepers:
             if keeper.state == "reaped" and not keeper.orphans and self.keeper_rng.random() < (odds or KEEPER_D_P):
-                os.write(keeper.w, b"D")
+                os.write(keeper.w, keeper.byte)
                 keeper.end("done")
-                self.landed[f"keeper D {where}"] += 1
+                self.landed[f"keeper {keeper.byte.decode()} {where}"] += 1
 
     def _keeper_step(self):
         """UX-2220: each keeper's world - its orphans end, its D, its death or give-up - on a stream of its own."""
@@ -892,8 +916,16 @@ class Harness:
                 keeper.end("gave up")
                 self.landed["keeper gave up on an orphan"] += 1
             elif keeper.orphans and keeper.state == "reaped" and rng.random() < ORPHAN_END_P:
+                self._rowless_take(keeper)
                 keeper.orphans -= 1
         self._keeper_d("at a step")
+
+    def _rowless_take(self, keeper):
+        """UX-2236: an orphan's plain make reads vault bytes with no ledger row and dies with them at the drain (X)."""
+        if keeper.byte == b"K" and self.keeper_rng.random() < ROWLESS_P:
+            taken = len(_read_nonblocking(self.vault, self.keeper_rng.randint(1, ROWLESS_MAX)))
+            self.x_lost += taken
+            self.landed["an orphan took vault bytes rowless"] += bool(taken)
 
     def _met_deferred(self, gone):
         """UX-1828: an audit meets a dead untagged host holder of a proxy whose element's exit is deferred."""
@@ -1751,18 +1783,60 @@ class Harness:
             c.held - c.paid for c in self.clients if c.alive and c.pooled and c.acquired == 1 and not c.released
         )  # a live holder's tokens, booked outstanding
         unbooked = self.spent - self.controller.tickets_booked  # UX-2221: W
+        allowed = named + self.x_lost + self._replaced() + unbooked + self.sched_lost
         if verdict is True and vault + live != pool_n:
             self.violations.append(f"a {row['source']} final row says balanced, vault {vault}, pool {pool_n}")
-        elif verdict is False and pool_n - vault > named + self.x_lost + self._replaced() + unbooked:
+        elif verdict is False and pool_n - vault > allowed:
             self.violations.append(f"a {row['source']} final row names {named} of a {pool_n - vault} shortfall")
         elif verdict is None and not row.get("unknown"):
             self.violations.append(f"a {row['source']} final row withholds its verdict and names no reason")
+        if row["source"] == "controller":
+            self._judge_unseen(row, vault, live, unbooked)
         if (
             row.get("vault") is not None and row.get("outstanding") is not None
         ):  # a broker's controller row may not read
             self._judge_dead(row)
         if verdict is not None and landed:
             self.final = row
+
+    def _judge_unseen(self, row, vault, live, unbooked):
+        """UX-2236: under a latch not drained a loss reads null, its `unseen` the harness's own rowless count X + W;
+        a refund the vault lost or minted reads False `unwitnessed`, and nothing else does."""
+        states = {latch[1] for latch in self.controller._latches}
+        faulted = self.sched_lost + self.sched_minted
+        oracle = self.x_lost + unbooked + self._replaced()
+        excused = row.get("unknown") in (_io._UNSEEN, _io._UNARMED)
+        if row.get("unwitnessed") and not faulted:
+            self.violations.append(f"final row reads unwitnessed {row['unwitnessed']}: no refund was faulted")
+        if faulted and row.get("balanced") is not None and not row.get("unwitnessed"):
+            self.violations.append(f"the vault lost {self.sched_lost}, minted {self.sched_minted}: not unwitnessed")
+        if excused and (not states - {"drained"} or row.get("surplus") or row.get("debt") or row.get("unwitnessed")):
+            self.violations.append(f"final row excuses unseen {row.get('unseen')} beside {states}, {row}")
+        elif excused and vault + live > self.controller.pool:
+            self.violations.append(f"final row excuses unseen with vault {vault} + live {live} past the pool")
+        elif excused and row.get("unseen") != oracle:
+            self.violations.append(f"final row reads unseen {row.get('unseen')}, its rowless loss X + W is {oracle}")
+        short = None if row.get("outstanding") is None else self.controller.pool - vault - row["outstanding"]
+        quiet = not (row.get("surplus") or row.get("debt") or row.get("unwitnessed"))
+        if row.get("balanced") is False and states - {"drained"} and short and short > 0 and quiet:
+            self.violations.append(f"a loss of {short} under a latch {states - {'drained'}} reads False")
+
+    def _vault_fault(self, caller, fd):
+        """UX-2236: the stop's final refund of a dead bst's key loses or mints a byte (`wrap_mint`: a wrapper's)."""
+        if (
+            fd != getattr(self, "vault", None)
+            or caller.f_code.co_name != "audit_leaks"
+            or not caller.f_locals.get("final")
+        ):
+            return None
+        client = self.acquirer.get(caller.f_locals.get("key"))
+        if self.wrap_mint and not isinstance(client, BstHolder) and not self.wrap_minted:
+            return "wrap-mint"
+        if not isinstance(client, BstHolder) or self.wrap_mint or self.bst_rng is None:
+            return None
+        if self.bst_rng.random() < SCHED_REFUND_FAULT_P and not (self.sched_lost or self.sched_minted):
+            return self.bst_rng.choice(("lose", "mint"))
+        return None
 
     def _replaced(self):
         """Tokens dead vault-bound holders still owe, kept out by their row's signature: an acquire row a truncate or
@@ -2261,6 +2335,9 @@ class Harness:
         if holder.alive:
             self.x_lost += in_flight
             holder.keeper.orphans = sum(tokens.running for tokens in holder.tokens)  # its builds outlive it
+            terminated = self.bst is not None and self.bst.terminated  # `Job.terminate` ran: `ended`, no C
+            idle = all(tokens.held == 0 and tokens.kept == 0 for tokens in holder.tokens)
+            holder.keeper.byte = b"D" if how == "exit" and not terminated and idle else b"K"
         holder.state, holder.zombie = "dead", True
         self.landed[f"bst {how}"] += 1
 
@@ -2472,10 +2549,12 @@ class Harness:
         self._finish_bst()
         if self.bst_client is not None and self.bst_client.zombie:
             self.reap(self.bst_client)  # UX-2220: its keeper reaps it
-        for keeper in self.keepers:  # every orphan ends; a keeper whose bst it reaped writes D
+        for keeper in self.keepers:  # every orphan ends; a keeper whose bst it reaped writes D or K
+            if keeper.orphans and keeper.state == "reaped":
+                self._rowless_take(keeper)
             keeper.orphans = 0
             if keeper.state == "reaped":
-                os.write(keeper.w, b"D")
+                os.write(keeper.w, keeper.byte)
                 keeper.end("done")
         for key, box in self.sandboxes.items():
             if box.state == "running":
@@ -2636,9 +2715,10 @@ def _summary_open(holds, ids):
     return named
 
 
-def walk(tmp_path, monkeypatch, seed, steps=300, scheduler=False, rule=False):
+def walk(tmp_path, monkeypatch, seed, steps=300, scheduler=False, rule=False, wrap_mint=False):
     """One seed: `steps` seeded steps, the build's end, stop under faults, close; checked throughout. UX-2213:
-    `scheduler`, bst patched beside them - solo, as `--bst-patch` refuses `--plan` and admission. UX-2140: `rule`."""
+    `scheduler`, bst patched beside them - solo, as `--bst-patch` refuses `--plan` and admission. UX-2140: `rule`.
+    UX-2236: `wrap_mint`, a wrapper's refund at the final audit mints one byte."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     harness = Harness(
         tmp_path,
@@ -2652,6 +2732,7 @@ def walk(tmp_path, monkeypatch, seed, steps=300, scheduler=False, rule=False):
         stamped=seed % 2 == 0,  # UX-1534: odd seeds' clients write no start time, as a helper with no /proc
         rule=rule,
     )
+    harness.wrap_mint = wrap_mint
     report_at = harness.rng.randrange(steps) if harness.rng.random() < REPORT_P else None
     try:
         for step in range(steps):

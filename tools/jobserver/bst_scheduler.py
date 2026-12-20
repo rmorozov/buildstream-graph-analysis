@@ -10,6 +10,7 @@ waiting (`tickets`, the controller's FIFO), a release gives up its kept token at
 ticket first, after its release row, and one read is a token destroyed. `release` and `settle` never raise: an error is one line through `say`. Rows are
 `acquire` / `release`, tool `bst-scheduler`, keyed `(pid, "", "", start)`, framed as every ledger writer's.
 `selftest()` is check mode's: install on a stub queue, then rows on a scratch ledger over a private FIFO.
+UX-2236: `install` also wraps `Job.terminate` and `utils._kill_process_tree` to set `ended` first (a live pid only).
 
 Stdlib only, Python 3.10: bst's own interpreter loads this file by path (`bst_patch.py`). The module body is
 imports and definitions.
@@ -18,6 +19,7 @@ imports and definitions.
 import contextlib
 import errno
 import fcntl
+import functools
 import importlib
 import json
 import os
@@ -275,6 +277,33 @@ class TokenResources:
         self._scheduler._sched()
 
 
+ended = False
+
+
+def _resolves(pid):
+    try:
+        os.kill(pid, 0)
+    except PermissionError:
+        return True
+    except (OSError, TypeError, ValueError, OverflowError):
+        return False
+    return True
+
+
+def wrap_ended(owner, name, live_pid=False):
+    """`owner.name` sets `ended` before calling through (with `live_pid`, only if its first argument's pid resolves)."""
+    real = getattr(owner, name)
+
+    @functools.wraps(real)
+    def call(*args, **kwargs):
+        global ended
+        if not live_pid or (args and _resolves(args[0])):  # an already-reaped buildbox-run ended no tree
+            ended = True
+        return real(*args, **kwargs)
+
+    setattr(owner, name, call)
+
+
 def idle():
     """UX-2220: no TokenResources holds a token or keeps one for the audit."""
     return all(tokens.held == 0 and tokens.kept == 0 for tokens in list(_EVERY))
@@ -295,6 +324,8 @@ def install(vault_fd, ledger, audited, tickets=None):
     build = importlib.import_module("buildstream._scheduler.queues.buildqueue")  # bst's own, loaded already
     base = importlib.import_module("buildstream._scheduler.queues.queue")
     wrap(build.BuildQueue, base.Queue, Vault(vault_fd, ledger, audited, tickets=tickets))
+    wrap_ended(importlib.import_module("buildstream._scheduler.jobs.job").Job, "terminate")
+    wrap_ended(importlib.import_module("buildstream.utils"), "_kill_process_tree", live_pid=True)
 
 
 class _Stock:

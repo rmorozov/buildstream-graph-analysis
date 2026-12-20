@@ -5,9 +5,10 @@ chunked under MAX_ARG_STRLEN), so `pgrep -f bst` never matches the keeper. Keepe
 (exit 2) unless `/proc` is its own pid namespace's, sets PR_SET_CHILD_SUBREAPER, and starts the child in its own
 session with pipe C's write end named in `BGA_KEEPER_CLEAN` (`fd:dev:ino`) and PR_SET_PDEATHSIG=SIGKILL, so a
 SIGKILLed keeper takes it along. While the child is unreaped INT, TERM
-and HUP go to its group and USR1 SIGKILLs it. At its reap: exited by code with `C` on C -> `D` at once, nothing
-ended. Else every other child gets TERM then CONT once, to its group and its pid, `buildbox-casd` once no other is
-left, KILL to all from +15 s; `D` when waitpid answers ECHILD; exit without `D` at +45 s. Exits as its child did.
+and HUP go to its group and USR1 SIGKILLs it. At its reap: exited by code with `AC` on C and no signal forwarded ->
+`D` at once, nothing ended. Else every other child gets TERM then CONT once, to its group and its pid, `buildbox-casd`
+once no other is left, KILL to all from +15 s; at waitpid's ECHILD `K` (C read anything: armed, the tree did not end
+clean) or `N` (C read nothing: never armed); exit without a byte at +45 s. Exits as its child did.
 """
 
 import contextlib
@@ -118,9 +119,9 @@ def _reap(child_pid):
             status = got
 
 
-def _write_d(fd):
+def _write_d(fd, byte=b"D"):
     with contextlib.suppress(OSError):  # EPIPE: bga is gone
-        os.write(fd, b"D")
+        os.write(fd, byte)
 
 
 def _exit_as(status):
@@ -135,13 +136,12 @@ def _exit_as(status):
     return 128 + sig
 
 
-def _clean(status, fd):
-    if not os.WIFEXITED(status):
-        return False
+def _clean(fd):
+    """Up to two bytes of C: `A` once bst_patch armed it, `C` after it once cli() ended idle and ended no job."""
     try:
-        return os.read(fd, 1) == b"C"
+        return os.read(fd, 2)
     except OSError:
-        return False
+        return b""
 
 
 def _dies_with(keeper_pid):
@@ -192,25 +192,27 @@ def main(argv):
 
 
 def _loop(child_pid, d_fd, clean_r):
-    status, drain = None, None
+    status, drain, forwarded, read = None, None, False, b""
     while True:
         got = signal.sigtimedwait(SIGNALS, TICK_S)
         if got is not None and status is None and got.si_signo != signal.SIGCHLD:
             sig = signal.SIGKILL if got.si_signo == signal.SIGUSR1 else got.si_signo
             with contextlib.suppress(OSError):
                 os.killpg(child_pid, sig)
+            forwarded = True
         reaped, alone = _reap(child_pid)
         now = time.monotonic()
         if reaped is not None:
             status = reaped
-            if _clean(status, clean_r):
+            read = _clean(clean_r)
+            if read == b"AC" and os.WIFEXITED(status) and not forwarded:
                 _write_d(d_fd)
                 return _exit_as(status)
             drain = Drain(now)
         if drain is None:
             continue
         if alone:
-            _write_d(d_fd)
+            _write_d(d_fd, b"K" if read else b"N")
             return _exit_as(status)
         if now - drain.started >= GIVE_UP_S:
             say(f"gave up after {GIVE_UP_S:g} s: bst's tree is still running; no D")

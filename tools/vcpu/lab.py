@@ -454,6 +454,7 @@ class Sampler(threading.Thread):
         self.samples = 0
         self.cpu_s = 0.0
         self.boot_shift: list = []
+        self.gap_max_s, self._last = 0.0, None  # the longest wait between two samples: a child shorter is unseen
 
     def live(self) -> dict:
         info = {}
@@ -470,10 +471,17 @@ class Sampler(threading.Thread):
         live = self.live()
         self.samples += 1
         now, offset = time.monotonic(), wall_of_boot()
+        if self._last is not None:
+            self.gap_max_s = max(self.gap_max_s, now - self._last)
+        self._last = now
         shift = time.clock_gettime(time.CLOCK_BOOTTIME) - now
         self.boot_shift = [self.boot_shift[0] if self.boot_shift else shift, shift]
         for pid, (comm, ppid, utime, stime, start) in live.items():
             row = self.pids.get(pid)
+            if row is not None and not os.path.basename(row["exe"]).startswith(comm[:15]):  # an exec since, or mid-exec
+                with contextlib.suppress(OSError):
+                    row["exe"] = os.readlink(f"/proc/{pid}/exe")
+                row["element"] = _element(pid) or row["element"]  # the exec's environ, not the fork's
             if row is None:
                 exe = ""
                 with contextlib.suppress(OSError):
@@ -1441,7 +1449,10 @@ def write_json(path, doc, step=None) -> None:
 def sampled(sampler) -> dict:
     """lab.json's sampler block: the peaks, each pid's row (host-first `nspid`, wall `start`), its CPU, the shift."""
     pids = {str(k): {a: b for a, b in v.items() if a not in ("first", "last")} for k, v in sampler.pids.items()}
-    extra = {"boot_shift": getattr(sampler, "boot_shift", [])}
+    extra = {
+        "boot_shift": getattr(sampler, "boot_shift", []),
+        "gap_max_s": round(getattr(sampler, "gap_max_s", 0.0), 3),
+    }
     return {"table": sampler.table(), "pids": pids, "cpu_s": sampler.cpu_s, "samples": sampler.samples} | extra
 
 

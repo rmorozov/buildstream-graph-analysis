@@ -600,6 +600,38 @@ class TestOneMeterLifetimeIsSettledFromItsOwnRows:
         assert box.runs[0]["harness"]["no_sample"]["verdict"] == "pass" and box.runs[0]["refused"] == []
         assert "costs" in box.runs[0]
 
+    @pytest.mark.parametrize("closing", [False, True])
+    def test_a_meter_that_left_no_closing_row_refuses_its_runs_and_takes_their_costs(self, tmp_path, closing):
+        """UX-2313: a killed accountant's ticks and drop, no closing row: its runs are refused, never passed."""
+        rows = [{"row": "tick", "mono": 1.0 + i / 100, "life": "L"} for i in range(50)] + [{"row": "drop", "life": "L"}]
+        rows += [{"row": "closing", "mono": 1.5, "no_runnable": 0, "life": "L"}] if closing else []
+        (tmp_path / "records.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        meter = types.SimpleNamespace(records=str(tmp_path / "records.jsonl"), manifest={"life": "L"})
+        box = lab.Lab.__new__(lab.Lab)
+        box.runs = [{"_meter": meter, "harness": {"exit": {"verdict": "pass"}}, "checks": {}, "costs": {}}]
+        lab.Lab.settle(box, meter)
+        run = box.runs[0]
+        if closing:
+            assert (run["verdict"], run["refused"], "costs" in run) == ("passed", [], True)
+        else:
+            assert (run["verdict"], run["refused"], "costs" in run) == ("refused", ["no_sample"], False)
+            assert run["harness"]["no_sample"]["label"] == "meter stopped without its closing row"
+
+
+class TestAFoldedAssemblerReachesTheTopology:
+    """UX-2312: the stager writes `folded: ["as"]`; the topology carries it, so a real `as` START is not free."""
+
+    @pytest.mark.parametrize("folded", [["as"], []])
+    def test_an_uncharged_as_start_passes_free_runs_only_when_the_staged_toolchain_folded_it(self, tmp_path, folded):
+        staged = tmp_path / "tc" / stage.MANIFEST
+        staged.parent.mkdir(parents=True)
+        staged.write_text(json.dumps({"schema": "bga-vcpu-toolchain/1", "folded": folded}))
+        topo = topology.build({"family": "chain", "depth": 1, "units": "1", "unit_s": "0.1,0.0"}, 1, "staged")
+        root = topology.write(topo, tmp_path / "t", tmp_path / "tc")
+        read = json.loads((root / "bga-topology.json").read_text())
+        trace = [{"event": "START", "pid": 77, "inv": "box", "start": 9, "tool": "as", "element": "e.bst"}]
+        assert lab.free_runs(trace, [], read.get("as_folded", False)) == ([] if folded else [77])
+
 
 class TestTheRunsCgroup:
     def test_a_host_that_is_not_quiet_refuses_the_mark(self, driver, tmp_path):

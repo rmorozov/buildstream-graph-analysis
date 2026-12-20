@@ -22,7 +22,7 @@ C_WRITERS = ("tools/jobserver/client/token.c",)
 SHELL_WRITER_DIRS = ("tools/jobserver/client/wrappers",)
 CONTROLLER = ("tools/jobserver/controller.py", "PoolController")
 #: The `PoolController` methods that decide a control row's action; `tick` delegates to the other two.
-ACTION_METHODS = ("tick", "_handle_overload", "_handle_underload")
+ACTION_METHODS = ("tick", "_handle_overload", "_handle_underload", "_handle_in_band", "_own_demand")
 
 
 def _writer_files():

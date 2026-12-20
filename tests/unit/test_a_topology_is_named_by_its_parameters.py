@@ -306,7 +306,11 @@ class TestTheRecipes:
             recipe = (root / "elements" / el["name"]).read_text()
             text = (src / {"make": "Makefile", "ninja": "build.ninja"}.get(bs, "CMakeLists.txt")).read_text()
             assert all(f"u_{k:04d}.c" in text for k in range(el["units"]))
-            assert {"make": "make -j", "ninja": "ninja -j"}.get(bs, "cmake --build build -j") in recipe
+            pooled = bs in ("make", "cmake-make")  # UX-2334: make takes its width from MAKEFLAGS, never argv
+            assert ("MAKEFLAGS: -j" in recipe) == pooled
+            assert {"make": "- make\n", "ninja": "ninja -j", "cmake-ninja": "cmake --build build -j"}.get(
+                bs, "- cmake --build build\n"
+            ) in recipe
             assert ("Ninja" in recipe) == (bs == "cmake-ninja")
 
     def test_not_parallel_and_recc_elements_say_so(self, tmp_path):

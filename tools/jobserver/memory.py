@@ -12,6 +12,7 @@ import os
 from typing import Callable, Optional
 
 from ._jsonl import regular_file
+from .shim_policy import JOBSERVER_PINNED
 
 try:
     _PAGE_SIZE = os.sysconf("SC_PAGE_SIZE")
@@ -26,6 +27,7 @@ MEMORY_RESERVE_JOBS = 1
 #: v1 reports "no limit" as a page-rounded `LONG_MAX`; anything this large is no cap.
 _V1_UNLIMITED = 1 << 62
 _READ_CHUNK = 1 << 16  # UX-1524: a decision log already long at the first tick is read this much at a time
+UNRECORDED = ".unrecorded"  # UX-2140: beside the decisions file, a shim whose row did not land touched it
 _ROW_CHECK = 64  # the last bytes consumed, re-read to tell the same file from one truncated and rewritten
 
 
@@ -130,8 +132,8 @@ def _end_fields(line: str) -> Optional[tuple[str, int]]:
         return None
 
 
-def _proc_table(proc_root: str) -> dict[int, tuple[int, int]]:
-    """`{pid: (ppid, rss_bytes)}` over every readable `<proc_root>/<pid>/stat`."""
+def _proc_table(proc_root: str, starts: Optional[dict] = None) -> dict[int, tuple[int, int]]:
+    """`{pid: (ppid, rss_bytes)}` over every readable `<proc_root>/<pid>/stat`; `starts` gets each one's starttime."""
     table: dict[int, tuple[int, int]] = {}
     try:
         names = os.listdir(proc_root)
@@ -145,6 +147,8 @@ def _proc_table(proc_root: str) -> dict[int, tuple[int, int]]:
                 stat = handle.read()
             fields = stat[stat.rindex(")") + 2 :].split()
             table[int(name)] = (int(fields[1]), int(fields[21]) * _PAGE_SIZE)
+            if starts is not None:
+                starts[int(name)] = int(fields[19])
         except (OSError, ValueError, IndexError):
             continue
     return table
@@ -177,6 +181,7 @@ class MemoryGate:
         self._roots_offset = 0
         self._roots_inode: Optional[int] = None
         self._roots_last = b""  # the last bytes consumed, ending at `_roots_offset`
+        self.tick_table: Optional[dict] = None  # UX-2140: the controller's one scan this tick, when it made one
 
     def _read_finished(self) -> None:
         try:
@@ -230,7 +235,7 @@ class MemoryGate:
 
     def _measure(self) -> Optional[tuple[int, int, int, int]]:
         """`(per_job, live jobs, available, live_total)`; `None` with nothing to read or a job unsettled (`_unsettled`)."""
-        table = _proc_table(self.proc_root)
+        table = self.tick_table if self.tick_table is not None else _proc_table(self.proc_root)
         children: dict[int, list[int]] = {}
         for pid, (ppid, _rss) in table.items():
             children.setdefault(ppid, []).append(pid)
@@ -343,3 +348,47 @@ def follow_sandbox_roots(
         if element:
             roots[row[pid_key]] = element
     return roots, offset + len(complete)
+
+
+def joined_load(decisions: str, starts: dict, capacity: int) -> Optional[list[int]]:
+    """UX-2140: each live unpinned sandbox's `max_jobs` (`capacity` for none); None (own unknown) on a row it cannot
+    judge or a torn tail. Live: the row's root pid has its `start` in `starts` (one `_proc_table` scan), both raw
+    starttimes on one time namespace's clock - the shim runs in bst's, a descendant of this process (as the broker)."""
+    if os.path.exists(decisions + UNRECORDED):
+        return None
+    try:
+        with open(decisions, "rb", opener=regular_file) as handle:
+            data = handle.read()
+    except FileNotFoundError:
+        return []
+    except OSError:
+        return None
+    if data and not data.endswith(b"\n"):  # a row its writer counted landed may lack only its newline
+        return None
+    load = []
+    for line in data.split(b"\n"):
+        judged = _judged(line, starts, capacity) if line.strip() else 0
+        if judged is None:
+            return None
+        load += [judged] if judged else []
+    return load
+
+
+def _judged(line: bytes, starts: dict, capacity: int) -> Optional[int]:
+    """One decision row: its `max_jobs` if live and unpinned, 0 if not counted, None if it cannot be judged."""
+    try:
+        row = json.loads(line.decode("utf-8", "surrogateescape"))
+    except ValueError:
+        return None
+    if not isinstance(row, dict) or not isinstance(row.get("decision"), str):
+        return None
+    if row["decision"] == JOBSERVER_PINNED:
+        return 0
+    pid, start, max_jobs = row.get("pid"), row.get("start"), row.get("max_jobs")
+    if not (isinstance(pid, int) and isinstance(start, int)):
+        return None
+    if starts.get(pid) != start:
+        return 0  # exited, or its pid reused: not counted, whatever else it says
+    if max_jobs is None:  # no -j: nothing bounds its want, so it never puts own past target
+        return capacity
+    return max_jobs if isinstance(max_jobs, int) and max_jobs >= 1 else None

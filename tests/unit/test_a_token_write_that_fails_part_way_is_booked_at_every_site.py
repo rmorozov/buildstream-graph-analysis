@@ -11,6 +11,7 @@ import json
 import os
 import pathlib
 import subprocess
+import types
 
 import pytest
 
@@ -107,6 +108,22 @@ def grow(tmp_path, monkeypatch):
     assert (pc.pool, _n(vault)) == (2, 2), "the pool counts only the token that landed"
     pc.tick(0.0)
     assert (pc.pool, _n(vault)) == (3, 3)
+    assert errors == [None] * 3
+
+
+def own_demand(tmp_path, monkeypatch):
+    """UX-2140: own below target, the vault empty two ticks: one in; the next add refused holds, then lands."""
+    _, vault, _ = _io.open_jobserver(CEILING, str(tmp_path), seed=0)
+    pc = controller.PoolController(vault, CEILING, CEILING, None, _psi(tmp_path, seed=0, patched=True))
+    pc.memory_gate = types.SimpleNamespace(withhold=lambda pool: None, over=lambda pool: False)
+    _one_then_eio(monkeypatch, vault)
+    errors = [_step(pc.tick, 3.5) for _ in range(2)]
+    assert (pc.pool, _n(vault)) == (1, 1)
+    os.read(vault, 1)  # a client took it: the vault reads empty
+    errors.append(_step(pc.tick, 3.5))
+    assert pc.pool == 1, "the pool counts only the token that landed"
+    pc.tick(3.5)
+    assert (pc.pool, _n(vault)) == (2, 1)
     assert errors == [None] * 3
 
 
@@ -219,6 +236,7 @@ def admission_home(tmp_path, monkeypatch):
 SITES = [
     (("open_jobserver", "fd"), [seed]),
     (("PoolController._handle_underload", "self.fd"), [grow]),
+    (("PoolController._own_demand", "self.fd"), [own_demand]),
     (("PoolController.audit_leaks", "self.fd"), [controller_audit]),
     (("Broker._repay", "self.global_fd"), [broker_repay]),
     (("Broker._audit_wrapper_leaks", "self.proxy_fds[element]"), [broker_audit_running]),

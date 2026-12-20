@@ -1546,6 +1546,18 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 226 | breaker | opus-5-5 | UX-2283 design breaker 2 | 100k | — | — | — | — | no transcript in the container; model from the breaker's agent file |
 | 226 | breaker | opus-5-5 | UX-2283 design breaker 3 | 101k | — | — | — | — | no transcript in the container; model from the breaker's agent file |
 | 226 | session | opus-5-5 | round 226: the scenario lab lane's session | — | — | — | — | round 226 closed | no transcript in the container |
+| 230 | session | opus-5-5 | lane L: lab on real bst, positive control, sweep, UX-2312/2313 | 900k | 400 | 300 m | $18.00 | round 230 closed; UX-2286, 2333, 2335 open | an estimate; no agents ran |
+| 231 | architect | opus-5-5 | UX-2140, UX-2221 Decision | 341k | 55 | 42.8 m | $4.59 | Decision with Proof; revised after breaker pass 1 (patched own = pool + 1 vs capacity) | none recorded |
+| 231 | breaker | opus-5-5 | UX-2140, UX-2221 design passes 1-2 | 288k | 53 | 50 m | $4.04 | pass 1: 1 High, 2 Med, 2 Low; pass 2: 0 Highs, 1 Med and 3 Low folded into Amended, 2 Lows filed | none recorded |
+| 231 | implementer | opus-5-5 | UX-2140, UX-2221, review fix | 704k | 181 | 163.3 m | $14.76 | 4195aa3e8, bfdda6809; mutation tables red; review fix 49a8c66d2 | mutation loop passed 120 s, moved to background; dev_sizes --adopt rewrote seven cells, re-adopted by path |
+| 231 | implementer | sonnet-5-5 | UX-2141 fixture | 69k | 22 | 137.7 m | $0.41 | 76c81432e: examples/21-grant-order and the grant leg | none recorded |
+| 231 | verifier | opus-5-5 | UX-2140, UX-2221 verify | 111k | 41 | 154 m | $1.85 | F1: a6 and a8 live in the second file; hold on 3 Lows (timens, M15 reset guard, stock walk) | none recorded |
+| 231 | verifier | haiku-5-5 | UX-2140, UX-2221 blind verify | 81k | 26 | 139.8 m | $0.04 | blind pass beside the opus verifier; findings not recorded in the close notes | none recorded |
+| 231 | breaker | opus-5-5 | UX-2140, UX-2221 merged head | 145k | 55 | 142.9 m | $2.90 | 0 Highs; 2 Med and 2 Low (UX-2352 filed) | none recorded |
+| 231 | breaker | opus-5-5 | UX-2140 post-fix | 94k | 41 | 171.9 m | $1.73 | 0 Highs; 2 Low residuals | none recorded |
+| 231 | session | opus-5-5 | UX-2221, UX-2141 closed; UX-2140, UX-2009 open | 320k | 138 | 273.9 m | $10.03 | round 231 closed; four rows bookkept, two closed | the transcript is the whole main session; the row prices that file |
+| 231 | verifier | sonnet-5-5 | UX-2141 fixture | 46k | 12 | 325.1 m | $0.20 | pass: four arms, two token clients; header names no GRANT_LINES | make lint past the 120 s foreground limit |
+| 232 | session | opus-5-5 | lane R2: UX-2370 reading, UX-2371 filed | 300k | 70 | 75 m | $6.00 | round 232 closed | an estimate; the CodSpeed run is not in it |
 | 233 | architect | sonnet-5-5 | lane S review of the Decision | 68k | 16 | 49.5 m | $0.47 | review of the Decision | raw F_DUPFD, stdio_free left in, EMFILE policy, missing Class/Split/Question |
 | 233 | breaker | opus-5-5 | design pass on protoA (UX-2063) | 137k | 52 | 61.7 m | $2.60 | 0 new High | probe files must be copied into tests/unit to import the fixtures |
 | 233 | implementer | opus-5-5 | UX-2063 lane S build: jsgate lift, stdio_hold (mechanical) | 1863k | 192 | 224.8 m | $19.43 | 7 commits, 8 rows closed | three mutations needed extra cells to redden; full touching selector not run (~80 min) |
@@ -1569,7 +1581,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand five hundred and thirty-five rows already say: a researcher that reads a document
+What the one thousand five hundred and forty-seven rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

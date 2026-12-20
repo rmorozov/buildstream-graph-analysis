@@ -5,7 +5,7 @@
 # `overhead` (none/capture/trace/spine/all x3) and UX-1132's `twogiants`/
 # `widechain`/`memgiant`/`latepeak` (examples/14-17, off against auto at the safe
 # cap) and UX-1812's `recc` (examples/19, five builds a repeat: js, recc and
-# both x cold/warm), UX-1858's `gate` (examples/20, the jobserver's gate off and on), UX-2216's `patched` (11 and 13, off/auto/patched) and UX-1653's `dtlto` (tests/dtlto_arms.py). Host, width and the sandbox were probed in earlier runs of this
+# both x cold/warm), UX-1858's `gate` (examples/20, the jobserver's gate off and on), UX-2216's `patched` (11 and 13, off/auto/patched), UX-2370's `patchedcpu` (13's host CPU by element and process), UX-2141's `grant` (examples/21, off/auto/auto-adm/patched) and UX-1653's `dtlto` (tests/dtlto_arms.py). Host, width and the sandbox were probed in earlier runs of this
 # file. `runner: x64` reads the same legs on the Ryzen 9950X (UX-1280); on
 # 2026-09-24 that label never started on the free plan.
 name: CodSpeed runner probe
@@ -182,6 +182,12 @@ jobs:
         if: matrix.leg == 'patched'
         shell: bash  # -eo pipefail: the reader's refusal survives the tee
         run: python3 -m tools.patched_arms "$RUNNER_TEMP/arms" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # UX-2370: host CPU by arm, split into the elements' traced CPU and what ran outside them.
+      - name: Read the patched CPU split
+        if: matrix.leg == 'patchedcpu'
+        shell: bash  # -eo pipefail: the reader's refusal survives the tee
+        run: python3 -m tools.patched_cpu read "$RUNNER_TEMP/arms" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Read the gate arms
         if: matrix.leg == 'gate'

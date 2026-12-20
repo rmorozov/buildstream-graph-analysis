@@ -286,7 +286,8 @@ for clone in \
     "$HERE/16-memory-bound-giant/files/toolchain" \
     "$HERE/17-late-peak-giant/files/toolchain" \
     "$HERE/19-recc-cache-only/files/toolchain" \
-    "$HERE/20-forced-width/files/toolchain"; do
+    "$HERE/20-forced-width/files/toolchain" \
+    "$HERE/21-grant-order/files/toolchain"; do
   rm -rf "$clone"
   mkdir -p "$(dirname "$clone")"
   cp -al "$DEST" "$clone"
@@ -307,7 +308,8 @@ for GEN_DEST in "$HERE/11-serial-giant/files/gen/cmake" \
                 "$HERE/15-wide-chain/files/gen/cmake" \
                 "$HERE/16-memory-bound-giant/files/gen/cmake" \
                 "$HERE/17-late-peak-giant/files/gen/cmake" \
-                "$HERE/19-recc-cache-only/files/gen/cmake"; do
+                "$HERE/19-recc-cache-only/files/gen/cmake" \
+                "$HERE/21-grant-order/files/gen/cmake"; do
   rm -rf "$GEN_DEST"
   mkdir -p "$(dirname "$GEN_DEST")"
   cp -al "$GEN_SRC" "$GEN_DEST"

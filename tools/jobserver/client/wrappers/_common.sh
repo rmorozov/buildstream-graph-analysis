@@ -1435,7 +1435,7 @@ bga_auth_word() {
 bga_make_exec() {
     bga_fifo_pair
     if [ -n "${BGA_TOKEN:-}" ] && [ -f "$BGA_TOKEN" ] && [ -x "$BGA_TOKEN" ]; then
-        exec "$BGA_TOKEN" as "$bga_tool" -- "$real" "$@"
+        exec "$BGA_TOKEN" as "$bga_tool" --hold -- "$real" "$@"
     fi
     exec "$real" "$@"
 }

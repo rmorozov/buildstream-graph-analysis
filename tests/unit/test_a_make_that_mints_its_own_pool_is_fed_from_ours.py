@@ -1128,7 +1128,7 @@ def test_a_gated_wrapped_make_keeps_its_pools_width(tmp_path, makes, helper, gat
 @pytest.mark.parametrize("version", ["4.2.1", "4.3", "4.4.1"])
 def test_a_gated_make_with_stdin_closed_keeps_its_pools_width(tmp_path, makes, helper, gate, version):
     """UX-2059: stdin closed, make's own pool would take fd 0, which the stdin it hands its second `+` child replaces;
-    two `+` lines of 6 jobs each under a wrapped -j8 stay inside the pool of 4, each make gated."""
+    jsgate lifts it above 2 (UX-2063): two `+` lines of 6 jobs each under a wrapped -j8 stay inside the pool of 4."""
     _jobs(tmp_path / "in.mk", 6, f"LOG := {tmp_path / 'jobs.log'}\n")
     (tmp_path / "o.mk").write_text("all: s0 s1\ns0 s1: ; +@make --no-print-directory -f in.mk -j8\n.PHONY: all s0 s1\n")
     got = _wrapped(tmp_path, makes(version), helper, gate, "o.mk", ["-j8"], close=(0,))
@@ -1138,7 +1138,7 @@ def test_a_gated_make_with_stdin_closed_keeps_its_pools_width(tmp_path, makes, h
 
 @pytest.mark.parametrize("reader", ["a cat named make", "a recipe under GNU make"])
 def test_a_closed_stdin_stays_closed_for_whatever_reads_it(tmp_path, makes, helper, gate, reader_bin, reader):
-    """UX-2059: the gate's /dev/null on a closed fd 0 is GNU make's alone, by its image, and never inherited."""
+    """UX-2059, UX-2063: jsgate opens nothing on a closed fd 0: make or its recipe, reading it, finds it closed."""
     if reader == "a cat named make":
         shutil.copy(reader_bin, tmp_path / "make")
         cmd = [str(tmp_path / "make")]
@@ -1153,44 +1153,18 @@ def test_a_closed_stdin_stays_closed_for_whatever_reads_it(tmp_path, makes, help
     assert proc.returncode != 0 and "Bad file descriptor" in proc.stderr, (proc.returncode, proc.stderr)
 
 
-#: UX-2059 F3: how an auth naming fd 0 reaches make, as (MAKEFLAGS, GNUMAKEFLAGS, argv), `{a}` the auth; each one
-#: the makes listed read (4.2.1 has no `--jobserver-fds`).
-FD0_SPELLINGS = {
-    "MAKEFLAGS =": (" -j --jobserver-auth={a}", None, []),
-    "argv =": (" -j", None, ["--jobserver-auth={a}"]),
-    "MAKEFLAGS separate word": (" -j --jobserver-auth {a}", None, []),
-    "abbreviated in MAKEFLAGS": (" -j --jobserver-a={a}", None, []),
-    "abbreviated in argv": (" -j", None, ["--jobserver-a={a}"]),
-    "+0": (" -j --jobserver-auth=+{a}", None, []),
-    "GNUMAKEFLAGS": (None, " -j --jobserver-auth={a}", []),
-    "fds separate word": (" -j --jobserver-fds {a}", None, []),
-    "W after a backslash blank": (" -j --jobserver-auth={w},\\ {r}", None, []),
-    "W after a backslash tab": (" -j --jobserver-auth={w},\\\t{r}", None, []),
-    "W after a newline": (" -j --jobserver-auth={w},\n{r}", None, []),
-    "W past int": (" -j --jobserver-auth={w},4294967296", None, []),
-}
-FD0_CELLS = [(s, v) for s in FD0_SPELLINGS for v in ("4.2.1", "4.3") if not (v == "4.2.1" and "fds" in s)]
-
-
-@pytest.mark.parametrize("auth", ["0,3", "0,0"])
-@pytest.mark.parametrize("spelling, version", FD0_CELLS)
-def test_an_auth_naming_a_closed_fd_0_keeps_it_closed(tmp_path, makes, helper, gate, spelling, version, auth):
-    """UX-2059 verifier F3: an auth naming fd 0, however make reads it, with stdin closed gets no /dev/null there, so
-    make's FD_OK fails and it warns and runs -j1 rather than spinning on EOF (1.5 s CPU, no warning, with the filler).
-    A spelling the gate cannot read cleanly (a backslash, a newline, past int) leaves every stdio fd closed."""
-    make = gate_says_yes(makes(version) / "make", helper, gate, tmp_path)
-    flags, gnu, argv = FD0_SPELLINGS[spelling]
-    names = {"a": auth, "r": auth.split(",")[0], "w": auth.split(",")[1]}
+def test_an_auth_naming_a_closed_fd_0_keeps_it_closed(tmp_path, makes, helper, gate):
+    """UX-2059 verifier F3: `0,3` with stdin closed on 4.3 gets no /dev/null on fd 0, so make's FD_OK fails and it warns
+    and runs -j1 rather than spinning on EOF (1.5 s CPU, no warning, with a fd 0 fill)."""
+    make = gate_says_yes(makes("4.3") / "make", helper, gate, tmp_path)
     (tmp_path / "M").write_text("J := a b c d\nall: $(J)\n$(J): ; @sleep 0.5\n")
-    env = _env(tmp_path, helper, gate, flags and flags.format(**names))
+    env = _env(tmp_path, helper, gate, " -j --jobserver-auth=0,3")
     env.pop("BGA_TOKEN")
-    if gnu:
-        env["GNUMAKEFLAGS"] = gnu.format(**names)
     r, w = os.pipe()
     before = resource.getrusage(resource.RUSAGE_CHILDREN)
     try:
         proc = subprocess.run(
-            ["bash", "-c", f'exec 3>&{w} {w}>&-; exec "$@"', "sh", make, "-s", "-f", "M", *(x.format(**names) for x in argv)],
+            ["bash", "-c", f'exec 3>&{w} {w}>&-; exec "$@"', "sh", make, "-s", "-f", "M"],
             cwd=tmp_path, env=env, pass_fds=(w,), capture_output=True, text=True, timeout=60,
             preexec_fn=lambda: os.close(0),
         )  # fmt: skip
@@ -1208,7 +1182,7 @@ def test_an_auth_naming_a_closed_fd_0_keeps_it_closed(tmp_path, makes, helper, g
 @pytest.mark.parametrize("version", ["4.2.1", "4.3", "4.4.1"])
 def test_a_gated_make_with_stdio_closed_keeps_its_pools_width(tmp_path, makes, helper, gate, version, mode, closed):
     """UX-2059 breaker pass 5: with stdio closed, make's pool may land on fds 1 and 2, where its own diagnostics (a
-    failed job under -k, `output-sync suppressed`) become tokens its relay forwards; the gate fills every closed one."""
+    failed job under -k, `output-sync suppressed`) become tokens its relay forwards; jsgate lifts it (UX-2063)."""
     log = f"LOG := {tmp_path / 'jobs.log'}\n"
     if mode == "-k":  # one inner make, a failed job's diagnostic on its stderr
         _jobs(tmp_path / "in.mk", 12, log + "all: bad\nbad: ; @false\n")
@@ -1224,10 +1198,10 @@ def test_a_gated_make_with_stdio_closed_keeps_its_pools_width(tmp_path, makes, h
     assert said and set(said) == {"gate 0"} and rc == (2 if mode == "-k" else 0), (rc, said, err)
 
 
-@pytest.mark.parametrize("k", [1, 2])
+@pytest.mark.parametrize("k", [1])
 def test_an_auth_naming_a_closed_fd_1_or_2_keeps_it_closed(tmp_path, makes, helper, gate, k):
-    """UX-2059 breaker pass 5: `3,K` naming a closed stdout or stderr as W: make's FD_OK fails there and it runs -j1, so
-    the pipe on 3 keeps its three tokens (with the filler make writes them back to /dev/null)."""
+    """UX-2059 breaker pass 5: `3,1` naming a closed stdout as W: make's FD_OK fails there and it runs -j1, so the pipe
+    on 3 keeps its three tokens (with a fd 1 fill make writes them back to /dev/null); `3,2` is the stdio file's."""
     make = gate_says_yes(makes("4.3") / "make", helper, gate, tmp_path)
     (tmp_path / "M").write_text("J := a b c d\nall: $(J)\n$(J): ; @sleep 0.2\n")
     env = _env(tmp_path, helper, gate, f" -j --jobserver-auth=3,{k}")

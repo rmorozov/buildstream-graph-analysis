@@ -1558,6 +1558,17 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 231 | session | opus-5-5 | UX-2221, UX-2141 closed; UX-2140, UX-2009 open | 320k | 138 | 273.9 m | $10.03 | round 231 closed; four rows bookkept, two closed | the transcript is the whole main session; the row prices that file |
 | 231 | verifier | sonnet-5-5 | UX-2141 fixture | 46k | 12 | 325.1 m | $0.20 | pass: four arms, two token clients; header names no GRANT_LINES | make lint past the 120 s foreground limit |
 | 232 | session | opus-5-5 | lane R2: UX-2370 reading, UX-2371 filed | 300k | 70 | 75 m | $6.00 | round 232 closed | an estimate; the CodSpeed run is not in it |
+| 233 | architect | sonnet-5-5 | lane S review of the Decision | 68k | 16 | 49.5 m | $0.47 | review of the Decision | raw F_DUPFD, stdio_free left in, EMFILE policy, missing Class/Split/Question |
+| 233 | breaker | opus-5-5 | design pass on protoA (UX-2063) | 137k | 52 | 61.7 m | $2.60 | 0 new High | probe files must be copied into tests/unit to import the fixtures |
+| 233 | implementer | opus-5-5 | UX-2063 lane S build: jsgate lift, stdio_hold (mechanical) | 1863k | 192 | 224.8 m | $19.43 | 7 commits, 8 rows closed | three mutations needed extra cells to redden; full touching selector not run (~80 min) |
+| 233 | verifier | opus-5-5 | UX-2063 verifier (opus) | 280k | 70 | 256.1 m | $3.46 | 7 of 8 PASS; UX-2063 record HOLD answered in c63b5f50d | 150 s per mutation on the stdio file; touching run killed by a restart |
+| 233 | verifier | haiku-5-5 | UX-2063 blind verifier (haiku, high) | 129k | 35 | 237.2 m | $0.16 | UX-2292 HOLD answered in 572278657 | Outcome mutation counts are for other -k selections |
+| 233 | breaker | opus-5-5 | build pass on 0ef09568b | 142k | 64 | 247.1 m | $2.80 | 0 High; Med folded into UX-2390, two Lows fixed | the guard file has no helper module to reuse cells |
+| 233 | breaker | opus-5-5 | fix pass on 35cbdfd93 | 43k | 22 | 3.1 m | $0.62 | 0 new; UX-2392 filed | a scratch path typo landed probes in the worktree root |
+| 233 | closer | haiku-5-5 | round 233 close | 71k | 34 | 4.9 m | $0.04 | UX-2392 filed, round document, ledger rows | no costs in the brief; left two guards red |
+| 233 | session | opus-5-5 | lane S: UX-2063, UX-2290..UX-2296 closed; UX-2390..UX-2392 filed | 793k | 167 | 252.6 m | $15.38 | round 233 closed | two compactions; the stdio walk costs 150 s a run |
+| 233 | breaker | opus-5-5 | fix pass on 42e4e77e2 (Codex fix) | 72k | 24 | 5.7 m | $1.05 | 1 new High; fix reverted, UX-2393 | _sync_cell sorts vault bytes; makes only behind the fixture |
+| 233 | breaker | opus-5-5 | fix pass on 8aacb6d8e (Codex fix 2) | 78k | 17 | 17.6 m | $0.95 | 2 new High; reverted, UX-1905 to the architect | the wrapped top resets the jobserver, so guards never reach the seam |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1570,7 +1581,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand five hundred and thirty-six rows already say: a researcher that reads a document
+What the one thousand five hundred and forty-seven rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

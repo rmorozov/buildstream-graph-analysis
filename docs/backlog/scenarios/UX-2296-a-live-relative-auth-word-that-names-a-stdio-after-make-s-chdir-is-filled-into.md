@@ -1,8 +1,8 @@
 # UX-2296: a live relative auth word that names a stdio after make's chdir is filled into
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 228 (lane W), the breaker's pass 3 on UX-2063 (`ca78852a9`); pre-existing at `3f39e7b10`, 2026-12-18 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 228 (lane W), the breaker's pass 3 on UX-2063 (`ca78852a9`); pre-existing at `3f39e7b10`, 2026-12-18 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py
 
 ## Motivation
 
@@ -33,4 +33,35 @@ The cell above runs gated as plain: rc equal, CPU < 0.5 s.
 
 ## Acceptance Test
 
-A cell: live `fifo:js` under `-C sub`.
+A gated 4.4.1 cell in `test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py`: live `fifo:js` at the top, `sub/js`
+a link to /dev/stdout, `make -C sub`, fd 1 closed: rc 0, 8 jobs, CPU < 0.5 s, "cannot open jobserver" as plain.
+
+## Outcome (round 233, 2026-12-19) — 🟢 Done
+
+**Premise:** held — on b9c799cbc the relative word resolves at the constructor (cwd top), so the fill stands, make
+opens sub/js after its chdir, reads the filled /dev/null as its pool and spins. UX-2063 removed the fill.
+
+### The gap, measured
+
+jsgate.c at b9c799cbc, this cell, `-p no:xdist --tb=line`:
+
+```text
+(0, 8, '2.90 s', 'in.mk:4: t0 err ...)        rc 0, 8 jobs, 2.90 s CPU, no "cannot open jobserver"
+```
+
+### After
+
+```text
+python3 -m pytest -n 3 -q tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py
+386 passed in 147.16s (0:02:27)
+```
+
+### Mutations verified red and reverted (1)
+
+| # | mutation | reddened |
+|---|---|---|
+| (6) | restore the fd 1 fill | 1 failed: (0, 8, '2.90 s', ...), the base's numbers |
+
+### Deviation from the Required Fix
+
+None.

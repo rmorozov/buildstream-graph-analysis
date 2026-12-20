@@ -1,12 +1,16 @@
 # UX-2286: the scenario lab runs one small topology in CI on a host with real bst
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-2275, UX-2276, UX-2277 | **Found by:** Ruslan, 2026-12-18 (the scenario lab thread: the overview's recommendation, then "let's go recommended") | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-2275, UX-2276, UX-2277, UX-2333 | **Found by:** Ruslan, 2026-12-18 (the scenario lab thread: the overview's recommendation, then "let's go recommended") | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 
 ## Motivation
 
 The lab rows UX-2271..2277 are guarded on this container, which has no bst, bwrap or built hook, so every guard drives the lab with fake capture commands. The lab's real path (the patched bst, the jobserver arms, the hook-off arm, acct(2) under bwrap's pid namespace) runs nowhere. The bst-examples job already has real bst and a built hook.
+
+Round 230 landed the step (`tools/vcpu/smoke.py`, in the bst examples job): run here, both `off` runs passed and
+both `auto` runs were refused (drift 1 run, lateness 1 run), so its notice judged no pool run. The row stays open
+until a runner mutation reds it, which needs UX-2333's measured bounds so the pool arm is judged at all.
 
 ## Decomposition
 

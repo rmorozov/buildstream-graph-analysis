@@ -1546,6 +1546,7 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 226 | breaker | opus-5-5 | UX-2283 design breaker 2 | 100k | — | — | — | — | no transcript in the container; model from the breaker's agent file |
 | 226 | breaker | opus-5-5 | UX-2283 design breaker 3 | 101k | — | — | — | — | no transcript in the container; model from the breaker's agent file |
 | 226 | session | opus-5-5 | round 226: the scenario lab lane's session | — | — | — | — | round 226 closed | no transcript in the container |
+| 230 | session | opus-5-5 | lane L: lab on real bst, positive control, sweep, UX-2312/2313 | 900k | 400 | 300 m | $18.00 | round 230 closed; UX-2286, 2333, 2335 open | an estimate; no agents ran |
 | 231 | architect | opus-5-5 | UX-2140, UX-2221 Decision | 341k | 55 | 42.8 m | $4.59 | Decision with Proof; revised after breaker pass 1 (patched own = pool + 1 vs capacity) | none recorded |
 | 231 | breaker | opus-5-5 | UX-2140, UX-2221 design passes 1-2 | 288k | 53 | 50 m | $4.04 | pass 1: 1 High, 2 Med, 2 Low; pass 2: 0 Highs, 1 Med and 3 Low folded into Amended, 2 Lows filed | none recorded |
 | 231 | implementer | opus-5-5 | UX-2140, UX-2221, review fix | 704k | 181 | 163.3 m | $14.76 | 4195aa3e8, bfdda6809; mutation tables red; review fix 49a8c66d2 | mutation loop passed 120 s, moved to background; dev_sizes --adopt rewrote seven cells, re-adopted by path |
@@ -1569,7 +1570,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand five hundred and thirty-five rows already say: a researcher that reads a document
+What the one thousand five hundred and thirty-six rows already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

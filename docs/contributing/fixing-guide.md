@@ -435,6 +435,7 @@ tools/vcpu/readers.py        every core-count read and what a modelled capture d
 tools/vcpu/wrap.py           the `.modelled.` wrapper a modelled capture's JSON carries
 tools/vcpu/ident.py          one process identity (sandbox, pid, start) across the
                          hook, meter and ledger rows, and one meter lifetime
+tools/vcpu/smoke.py          the lab's CI smoke: one small topology, a checker failure reds
 tools/jobserver/memory.py    the gate that withholds a token for measured RSS
                          when no plan names a peak
 tools/nix_store_fetch.py     the examples' pinned make, fetched and

@@ -365,7 +365,7 @@ def widest_gap(spans, start: float, end: float) -> float:
 def c4(rec, trace, topo: dict, arm: str, n: int, **facts) -> dict:
     """C4: bst exits 0 inside 3 x (W/P + CP) + 120 s (+ per-element overhead on CP), no 10 s span with nothing live.
 
-    `facts`: exit_code, offset, stamps (bst log, epoch), summary (its summary line), per_element_s, all_jobs."""
+    `facts`: exit_code, offset, stamps (bst log, epoch), summary (its summary line), per_element_s, all_jobs, killed."""
     exit_code, offset, summary = facts["exit_code"], facts["offset"], facts.get("summary")
     stamps = facts.get("stamps") or ()
     per, all_jobs = facts.get("per_element_s", PER_ELEMENT_S), facts.get("all_jobs", False)
@@ -394,7 +394,7 @@ def c4(rec, trace, topo: dict, arm: str, n: int, **facts) -> dict:
         "bst_log_stamps": len(stamps),
         "findings": [],
     }
-    if exit_code != 0:
+    if exit_code != 0 and not facts.get("killed"):  # a kill run's bst was SIGKILLed by the lab (UX-2332)
         out["findings"].append(f"bst exited {exit_code!r}, not 0")
     if not out["within_deadline"]:
         out["findings"].append(f"bst outlived its deadline {out['deadline_s']} s")
@@ -465,6 +465,7 @@ def read_run(topo: dict, s: dict, paths: dict, rec, trace, **facts) -> dict:
             stamps=stamps,
             summary=summary,
             all_jobs=s.get("all_jobs", False),
+            killed=s.get("kill_s") is not None,
         ),
     }
     return out
@@ -492,11 +493,12 @@ def c5b_verdict(runs, online=None, k: int = 1) -> dict:
 
 
 def summarize(runs, c5=None) -> dict:
-    """Per (N, arm): each checker's reading over the normal runs that were judged; hook-off and refused runs left out."""
+    """Per (N, arm), and per (N, arm) for kill runs: each checker's reading over the judged runs; hook-off left out."""
     groups: dict = {}
     for r in runs:
-        if r.get("kind") == "normal" and not r.get("no_hook") and "checks" in r:
-            groups.setdefault(f"N{r['n']}:{r['arm']}", []).append(r["checks"])
+        if r.get("kind") in ("normal", "kill") and not r.get("no_hook") and "checks" in r:
+            tail = ":kill" if r["kind"] == "kill" else ""  # a killed bst's books are read apart (UX-2332)
+            groups.setdefault(f"N{r['n']}:{r['arm']}{tail}", []).append(r["checks"])
     out = {}
     for key, rows in sorted(groups.items()):
         out[key] = {}

@@ -313,6 +313,10 @@ KNOWN_SKIP_REASONS = {
         "UX-2140's review t1: a real shared time namespace; a runner may refuse unshare --time",
         1,
     ),
+    "placing a pid needs a writable ns_last_pid (root)": (
+        "UX-2354's pid-reuse cell writes ns_last_pid to place an unrelated process on the show's pid",
+        1,
+    ),
     "needs root": ("UX-2220's two pid-namespace keeper cases unshare a pid namespace; CI's runner is not root", 2),
     "a second uid needs root and setpriv": (
         "UX-1826's three cases that write as uid 65534; CI's runner is not root",

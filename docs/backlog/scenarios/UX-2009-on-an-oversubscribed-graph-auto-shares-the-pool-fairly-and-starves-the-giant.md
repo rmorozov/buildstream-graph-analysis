@@ -1,6 +1,6 @@
 # UX-2009: on an oversubscribed graph, auto shares the pool fairly and the giant on the critical path runs 36% longer
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** CodSpeed x64 run 47990286182, `mixed` leg (2026-12-08) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:CodSpeed x64
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-2354 | **Found by:** CodSpeed x64 run 47990286182, `mixed` leg (2026-12-08) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:CodSpeed x64
 
 **Guard:** none — open, no guard named yet
 
@@ -22,6 +22,10 @@ With 32 builders on 8 cores, the pool hands its tokens to the 24 narrow jobs as 
 on the critical path, yet its effective width falls from 7.2 to 5.1. The 2026-09-25 Graviton reading of the same
 graph at 8 builders was auto -18% (16 cores).
 
+Lane Q's reading after `UX-2140` (bga-bench run 50519651313, head 3faba4d4f, `graviton_arms.sh mixed`, 3 repeats,
+CodSpeed x64 Ryzen 9950X, 8 of 16 vCPUs): the giant's effective width rises from 5.1 to 6.6 and auto32 sits +4.7%
+over off32 (median 47.44 s against 45.33 s), down from +10.7%. The remaining gap is the head, which `UX-2354` names.
+
 ## Decomposition
 
 surfaces: `tools/jobserver/` (grant order), `bga/correlate.py` (the builders recommendation for an oversubscribed graph)
@@ -42,5 +46,6 @@ between that and refusing a builders count above cores, so that the recommendati
 ## Acceptance Test
 
 A rerun of the `mixed` leg on x64 reads auto32 at or below off32, with the giant's effective width at least 6.5.
+The leg also prints a `patched32` arm (auto at 32 builders under `--bst-patch jobserver`): reported, not gating.
 
 ## Outcome

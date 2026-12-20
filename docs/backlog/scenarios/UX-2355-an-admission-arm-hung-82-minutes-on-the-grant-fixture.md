@@ -1,0 +1,33 @@
+# UX-2355: an admission arm hung for 82 minutes on the grant fixture
+
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** lane Q's reading, bga-bench run 50519651313, job `probe (grant)` cancelled at the 90 min timeout (CodSpeed x64, 2026-12-19) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:CodSpeed x64
+
+**Guard:** none — open; the Acceptance Test names the guard to write
+
+## Motivation
+
+`graviton_arms.sh grant` (examples/21, `--builders 32`, 9800 lines) printed ten arms in 6.5 minutes, each 37-50 s, then
+printed nothing from 18:07:52 until the job was cancelled at 19:30:33. The next arm was repeat 3 of `auto-adm`
+(`BGA_ADMISSION=1`, the ranked Broker); its first two repeats read 49.94 s and 49.63 s with `admit 8 wait 23 s` and
+`rss_unsettled` 113-115. The arms' logs are in the run's `arms-grant` artifact, which the session proxy cannot download.
+The head carried round 231's controller change (`UX-2140`), which leaves a Broker run's own_demand off; whether the
+hang is that change or older is unknown.
+
+## Decomposition
+
+surfaces: `tools/jobserver/broker.py`, `tools/jobserver/admission.py`, `tools/jobserver/controller.py`
+guards: the grant fixture's admission arm completes, base and head, N repeats
+gap: an admission run on examples/21 can wait forever
+track: judgement: read the artifact's `auto-adm-3.log`, then reproduce in a container at 1800 lines
+
+## Required Fix
+
+Name the wait that never ended and make it end, or fail loudly, within a bound.
+
+## Out of Scope
+
+The admission arm's 33% loss on the same fixture (a reading, `UX-2141`'s Outcome).
+
+## Acceptance Test
+
+Ten consecutive `auto-adm` builds of examples/21 complete; a wait past its bound ends the run with a named cause.

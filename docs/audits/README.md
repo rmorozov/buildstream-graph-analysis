@@ -185,7 +185,7 @@ The rounds themselves:
 [195](round-195.md) ·
 [196](round-196.md) ·
 [197](round-197.md) ·
-[198](round-198.md) · [199](round-199.md) · [200](round-200.md) · [201](round-201.md) · [202](round-202.md) · [203](round-203.md) · [204](round-204.md) · [205](round-205.md) · [206](round-206.md) · [207](round-207.md) · [208](round-208.md) · [209](round-209.md) · [210](round-210.md) · [211](round-211.md) · [212](round-212.md) · [213](round-213.md) · [214](round-214.md) · [215](round-215.md) · [216](round-216.md) · [217](round-217.md) · [218](round-218.md) · [219](round-219.md) · [220](round-220.md) · [221](round-221.md) · [222](round-222.md) · [223](round-223.md) · [224](round-224.md) · [225](round-225.md) · [229](round-229.md) · [228](round-228.md) · [226](round-226.md) ·
+[198](round-198.md) · [199](round-199.md) · [200](round-200.md) · [201](round-201.md) · [202](round-202.md) · [203](round-203.md) · [204](round-204.md) · [205](round-205.md) · [206](round-206.md) · [207](round-207.md) · [208](round-208.md) · [209](round-209.md) · [210](round-210.md) · [211](round-211.md) · [212](round-212.md) · [213](round-213.md) · [214](round-214.md) · [215](round-215.md) · [216](round-216.md) · [217](round-217.md) · [218](round-218.md) · [219](round-219.md) · [220](round-220.md) · [221](round-221.md) · [222](round-222.md) · [223](round-223.md) · [224](round-224.md) · [225](round-225.md) · [229](round-229.md) · [228](round-228.md) · [226](round-226.md) · [231](round-231.md) · [232](round-232.md) · [230](round-230.md) ·
 [the guard census of round 64](guard-census-round-64.md)
 
 ## Case studies

@@ -383,6 +383,7 @@ tools/jobserver_arms.py      an off/auto Plane 2 pair read by width (UX-905)
 tools/recc_arms.py          js / recc / both arms, cold and warm, read by width and hit rate - UX-1812 (open)
 tools/owner_reading.py       the owner's 16-core legs, resumable, into one JSON (UX-2017)
 tools/patched_arms.py        off / auto / patched arms by width, and slot seconds outside the sandbox (UX-2216)
+tools/patched_cpu.py         host CPU by arm split into element and process, and its /proc sampler (UX-2370)
 tools/hang_witness.py        what a quiet build waits on: processes, FIFOs,
                          the pool's unread tokens (UX-905)
 tools/jobserver/__init__.py  the jobserver subtool's declared surface; only
@@ -434,6 +435,7 @@ tools/vcpu/readers.py        every core-count read and what a modelled capture d
 tools/vcpu/wrap.py           the `.modelled.` wrapper a modelled capture's JSON carries
 tools/vcpu/ident.py          one process identity (sandbox, pid, start) across the
                          hook, meter and ledger rows, and one meter lifetime
+tools/vcpu/smoke.py          the lab's CI smoke: one small topology, a checker failure reds
 tools/jobserver/memory.py    the gate that withholds a token for measured RSS
                          when no plan names a peak
 tools/nix_store_fetch.py     the examples' pinned make, fetched and

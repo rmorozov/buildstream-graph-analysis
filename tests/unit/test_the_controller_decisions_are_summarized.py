@@ -133,11 +133,14 @@ def _written_causes():
     module = ast.parse((REPO / "tools/jobserver/controller.py").read_text(encoding="utf-8"))
     controller = next(n for n in module.body if isinstance(n, ast.ClassDef) and n.name == "PoolController")
     for method in (n for n in controller.body if isinstance(n, ast.FunctionDef)):
-        if method.name not in ("tick", "_handle_overload", "_handle_underload"):
+        if method.name not in ("tick", "_handle_overload", "_handle_underload", "_handle_in_band", "_own_demand"):
             continue
         for node in ast.walk(method):
-            if isinstance(node, ast.Return) and isinstance(node.value, ast.Tuple) and len(node.value.elts) == 3:
-                causes |= _literal(node.value.elts[1])
+            if isinstance(node, ast.Return):  # `a or (action, cause, reason)` returns its fallback tuple too
+                values = node.value.values if isinstance(node.value, ast.BoolOp) else [node.value]
+                for value in values:
+                    if isinstance(value, ast.Tuple) and len(value.elts) == 3:
+                        causes |= _literal(value.elts[1])
             elif isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Tuple):
                 names = [ast.unparse(elt) for elt in node.targets[0].elts]
                 if "cause" in names and isinstance(node.value, ast.Tuple):

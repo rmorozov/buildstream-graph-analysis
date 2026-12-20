@@ -309,6 +309,10 @@ KNOWN_SKIP_REASONS = {
         "UX-1926's two /proc-masked cells (4.3, 4.4.1) mount a tmpfs over /proc in a user namespace of their own",
         2,
     ),
+    "unshare --time is refused on this host (no time namespace)": (
+        "UX-2140's review t1: a real shared time namespace; a runner may refuse unshare --time",
+        1,
+    ),
     "needs root": ("UX-2220's two pid-namespace keeper cases unshare a pid namespace; CI's runner is not root", 2),
     "a second uid needs root and setpriv": (
         "UX-1826's three cases that write as uid 65534; CI's runner is not root",

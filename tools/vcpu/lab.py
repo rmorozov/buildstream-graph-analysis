@@ -1,7 +1,7 @@
 """The scenario lab's driver: a generated topology at each N and arm, every run reaped, a lagging harness refused (UX-2270).
 
     python3 -m tools.vcpu.lab TOPO_DIR --out DIR [--cores 4,13] [--arms off,auto] [--seeds 1,2,3] [--repeats R]
-        [--c5] [--hook-off N ...] [--capture-cmd CMD] [--plan] [--print]
+        [--c5] [--hook-off N ...] [--kill S,S] [--capture-cmd CMD] [--plan] [--print]
 
 Per (N, seed) one meter (tools/vcpu/accountant.py); per run the hardlink clone, the XDG config with max-jobs and
 builders resolved at N, `mark`, `bga capture run --model-manifest M` born in the run's own cgroup v2 (runcg.py),
@@ -193,6 +193,7 @@ def expand(topo: dict, cores, arms, seeds, repeats, **opts) -> list:
             "no_hook": over.get("no_hook", False),
             "all_jobs": over.get("all_jobs", False),
             "route": "dtlto" if dtlto else "bst",
+            "kill_s": over.get("kill_s"),
         }
 
     for n in cores:
@@ -207,6 +208,8 @@ def expand(topo: dict, cores, arms, seeds, repeats, **opts) -> list:
                 if topo["params"]["max_jobs"] != "N" and not dtlto:
                     runs.append(spec("c5b", n, arm, seeds[0], 0, all_jobs=True))
     runs += [spec("hookoff", n, arm, seeds[0], 0, no_hook=True) for n, arm in hook_off]
+    for k in opts.get("kill", ()):  # SIGKILL of bst k s after a cc1 runs under it: one per N, pool arm and seed
+        runs += [spec("kill", n, a, sd, 0, kill_s=k) for n in cores for a in arms if a != "off" for sd in seeds]
     return runs
 
 
@@ -267,6 +270,9 @@ def harness_checks(rec, trace, ledger, **facts) -> dict:
         out["free_runs"] = {"value": None, "bound": 0, "verdict": "n/a", "label": "no hook, no STARTs"}
         out["exit"] = _check(exit_code, "0 or 1", exit_code in (0, 1))
         out["exit"]["label"] = "expected: a hook-off run leaves no START/END lines, so no report (exit 1)"
+    if facts.get("killed") is not None:  # the run's bst was SIGKILLed by the lab: its exit says nothing
+        out["exit"] = _check(exit_code, "any", facts["killed"])
+        out["exit"]["label"] = "kill run: bst SIGKILLed" if facts["killed"] else "kill run: the kill never landed"
     marks = [i for i, r in enumerate(rec) if r.get("row") == "mark"]
     closed = bool(marks) and any(r.get("row") in ("drop", "closing") for r in rec[marks[0] :])
     out["records_window"] = _check(int(closed), 1, closed)
@@ -309,6 +315,51 @@ def free_runs(trace, charges, as_folded=False) -> list:
     tools = set(TOOL_STARTS) - ({"as"} if as_folded else set())
     free = [r for r in trace if r["event"] == "START" and r["tool"] in tools and r not in charged]
     return sorted({ident.proc_key(r): r["pid"] for r in free}.values())
+
+
+def _argv(pid: int) -> list:
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as handle:
+            return [a.decode(errors="replace") for a in handle.read().split(b"\0") if a]
+    except OSError:
+        return []
+
+
+def _ppid(pid: int) -> int:
+    try:
+        with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as handle:
+            return int(handle.read().rpartition(")")[2].split()[1])
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
+def _tree(pids) -> dict:
+    """{pid: (ppid, argv)} of every live member."""
+    return {p: (_ppid(p), _argv(p)) for p in pids}
+
+
+def _comm_of(argv: list) -> str:
+    return os.path.basename(argv[0]).removesuffix("-real") if argv else ""
+
+
+def _is_bst(argv: list, target: str) -> bool:
+    """The build's bst: `bst build TARGET`, or the patched wrapper `bst_patch.py ... build TARGET`."""
+    names = [os.path.basename(a) for a in argv[:3]]
+    return ("bst" in names or "bst_patch.py" in names) and "build" in argv and target in argv
+
+
+def _under(procs: dict, pid: int, root: int) -> bool:
+    seen = set()
+    while pid in procs and pid not in seen and pid > 1:
+        if pid == root:
+            return True
+        seen.add(pid)
+        pid = procs[pid][0]
+    return pid == root
+
+
+def _count(pids, comm: str) -> int:
+    return sum(1 for p in pids if _comm_of(_argv(p)) == comm)
 
 
 # --- the cgroup sampler --------------------------------------------------------------------------------------
@@ -870,6 +921,7 @@ class Lab:
         self.capture_cmd = list(capture_cmd or [sys.executable, "-m", "bga.cli"])
         self.bst, self.jitter, self.env = bst, jitter, dict(env or {})
         self.driver = Driver(quiet_wait)
+        self.killed: dict = {}  # run id -> the kill thread's record
         self.c0 = real_cpus()
         self.runs: list = []
         self.cg: Optional[str] = None
@@ -953,6 +1005,7 @@ class Lab:
 
     def run_id(self, s: dict) -> str:
         tail = f"-c{s['cpus']}" if s["cpus"] else ""
+        tail += f"-k{s['kill_s']:g}" if s.get("kill_s") is not None else ""
         return f"{s['kind']}-n{s['n']}-{s['arm']}-s{s['seed']}-r{s['repeat']}{tail}"
 
     def capture_argv(self, s, meter, project, paths) -> list:
@@ -1030,6 +1083,8 @@ class Lab:
                 with critical():
                     self._step("capture_popen")
                     proc = runcg.spawn(cg, argv, cwd=REPO, env=env)
+                if s.get("kill_s") is not None:
+                    threading.Thread(target=self.kill_bst, args=(cg, proc, s), daemon=True).start()
                 try:
                     code = proc.wait(deadline_s(self.topo, s["n"], s["arm"], s["all_jobs"]))
                 except subprocess.TimeoutExpired:
@@ -1053,6 +1108,22 @@ class Lab:
             code = f"stalled: outlived by {[p for p, _ in gone] + self.driver.unreaped}"
         return sampler, seen, code, gone
 
+    def kill_bst(self, cg, proc, s) -> None:
+        """SIGKILL the run's bst `kill_s` seconds after a cc1 first runs under it (CI's UX-2220 step); `landed` says it hit."""
+        rec = self.killed[self.run_id(s)] = {"kill_s": s["kill_s"], "landed": False}
+        while proc.poll() is None:
+            procs = _tree(runcg.members(cg))
+            bst = next((p for p, (_, argv) in procs.items() if _is_bst(argv, self.topo["target"])), None)
+            if bst and any(_under(procs, p, bst) for p, (_, a) in procs.items() if _comm_of(a) in ("cc1", "cc1plus")):
+                time.sleep(s["kill_s"])
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(bst, signal.SIGKILL)
+                    rec.update(
+                        landed=proc.poll() is None, pid=bst, buildbox_run=_count(runcg.members(cg), "buildbox-run")
+                    )
+                return
+            time.sleep(0.1)
+
     def judge(self, s, meter, paths, run_id, ran) -> dict:
         """The harness refusals, C6, the token flow and (only when the harness passed) the costs facts."""
         sampler, seen, code, gone = ran
@@ -1060,6 +1131,7 @@ class Lab:
         code = -9 if label else code
         rec = meter_rows(meter)[self._start_row(meter, run_id) :]
         ledger = read_jsonl(paths["json"] + ".jobserver_ledger.jsonl")
+        kill = None if s.get("kill_s") is None else self.killed.get(run_id, {})
         harness = harness_checks(
             rec,
             parse_trace(paths["log"]),
@@ -1070,6 +1142,7 @@ class Lab:
             as_folded=self.topo.get("as_folded", False),
             need=harness_need(self.topo, s["n"]),
             hook_off=s["no_hook"],
+            killed=None if kill is None else bool(kill.get("landed")),
         )
         if label:
             harness["exit"]["label"] = label
@@ -1088,6 +1161,7 @@ class Lab:
             ),
             "sampler": sampled(sampler),
             "reap_count": len(gone),
+            "kill": kill,
             "_peaks": sampler.table(),
             "_meter": meter,
         }
@@ -1117,11 +1191,13 @@ class Lab:
         return {"C6": {"verdict": "fail" if gone else "pass", "outlived": outlived, "unreaped": self.driver.unreaped}}
 
     def settle(self, meter: Meter) -> None:
-        """The meter has closed: its `no_sample` share joins each of its runs; a refusal there takes the costs back."""
+        """The meter has stopped: its `no_sample` share, or a refusal when it left no closing row, joins each of its runs."""
         rows = meter_rows(meter)
         check = no_sample(
             next((r for r in rows if r.get("row") == "closing"), None), [r for r in rows if r.get("row") == "tick"]
         )
+        if check["verdict"] == "undefined":  # stopped with no closing row: its life is unjudged, never a pass
+            check = _check(None, check["bound"], False) | {"label": "meter stopped without its closing row"}
         for run in self.runs:
             if run.get("_meter") is meter and "harness" in run:
                 run["harness"]["no_sample"] = check
@@ -1341,6 +1417,7 @@ def main(argv=None) -> int:
     ap.add_argument("--c5", action="store_true")
     ap.add_argument("--hook-off", type=int, action="append", default=[], metavar="N")
     ap.add_argument("--hook-off-arm", default="off")
+    ap.add_argument("--kill", default="", metavar="S,S", help="per pool arm: SIGKILL bst S s after its first cc1")
     ap.add_argument("--capture-cmd", type=str.split)
     ap.add_argument("--bst", default="bst")
     ap.add_argument("--plan", action="store_true")
@@ -1363,7 +1440,8 @@ def main(argv=None) -> int:
     seeds = [int(s) for s in a.seeds.split(",")] if a.seeds else plan.get("seeds") or [1, 2, 3]
     hook_off = [(n, a.hook_off_arm) for n in a.hook_off]
     try:
-        specs = expand(topo, cores, arms, seeds, a.repeats or plan["repeats"], c5=a.c5, hook_off=hook_off)
+        kill = [float(k) for k in a.kill.split(",") if k]
+        specs = expand(topo, cores, arms, seeds, a.repeats or plan["repeats"], c5=a.c5, hook_off=hook_off, kill=kill)
     except Refused as why:
         print(f"lab: {why}", file=sys.stderr)
         return 2

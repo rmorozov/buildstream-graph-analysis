@@ -1,11 +1,13 @@
 """UX-2213: under `--bst-patch jobserver`, a BuildQueue builder past bst's first holds one vault token.
 
-`install(vault_fd, ledger, audited)` wraps `BuildQueue.__init__` so each build queue's `_resources` is a
+`install(vault_fd, ledger, audited, tickets)` wraps `BuildQueue.__init__` so each build queue's `_resources` is a
 `TokenResources` over the scheduler's stock `Resources`: a reservation past bst's one floating implicit slot
 spends a token it already holds, else reads one vault byte non-blocking, else arms `loop.add_reader` and refuses
 (a failed read refuses unarmed: `running` is at least 1 there, so a build's end harvests again).
 A release keeps its token for the same iteration's harvest; `settle`, queued by `call_soon` behind that harvest,
-writes the excess home; a release that leaves no build running settles at once. `release` and `settle` never raise: an error is one line through `say`. Rows are
+writes the excess home; a release that leaves no build running settles at once. UX-2221: with a withdraw ticket
+waiting (`tickets`, the controller's FIFO), a release gives up its kept token at once; every token going home reads a
+ticket first, after its release row, and one read is a token destroyed. `release` and `settle` never raise: an error is one line through `say`. Rows are
 `acquire` / `release`, tool `bst-scheduler`, keyed `(pid, "", "", start)`, framed as every ledger writer's.
 `selftest()` is check mode's: install on a stub queue, then rows on a scratch ledger over a private FIFO.
 
@@ -113,8 +115,8 @@ class Vault:
     """The vault's fd, fstat'd once, and the books its tokens go to: the ledger, whether an audit refunds a refused
     release, and the holder `(pid, start)` its rows name."""
 
-    def __init__(self, fd, ledger=None, audited=False, identity=None):
-        self.fd, self.ledger, self.audited = fd, ledger, audited
+    def __init__(self, fd, ledger=None, audited=False, identity=None, tickets=None):
+        self.fd, self.ledger, self.audited, self.tickets = fd, ledger, audited, tickets
         self.pid, self.start = identity if identity is not None else (os.getpid(), start_time())
         info = os.fstat(fd)
         self.fifo = f"{info.st_dev}:{info.st_ino}"
@@ -125,6 +127,7 @@ class TokenResources:
 
     def __init__(self, stock, scheduler, vault):
         self._stock, self._scheduler, self.fd = stock, scheduler, vault.fd
+        self.tickets = getattr(vault, "tickets", None)  # UX-2221
         self.ledger, self.audited, self.pid, self.start, self.fifo = (
             vault.ledger,
             vault.audited,
@@ -199,7 +202,10 @@ class TokenResources:
             self.running = max(self.running - 1, 0)
             if self.running == 0:
                 self.settle()
-            elif not self._pending:
+                return
+            if self.held > self._need() and self._ticket_waiting():  # a pending withdraw before the harvest
+                self._home_one()
+            if not self._pending:
                 self._queue(deferred=False)
         except Exception as error:
             say(f"release: {type(error).__name__}: {error}")
@@ -236,7 +242,21 @@ class TokenResources:
         else:  # a refused release row under an audit: the token waits for it
             self.held, self.booked, self.kept = self.held - 1, self.booked - 1, self.kept + 1
 
+    def _ticket_waiting(self):
+        try:
+            return self.tickets is not None and _readable(self.tickets) > 0
+        except OSError:
+            return False
+
+    def _spend_ticket(self):
+        try:
+            return self.tickets is not None and bool(os.read(self.tickets, 1))
+        except OSError:  # EAGAIN: none waiting, or the controller read it back first
+            return False
+
     def _put_token(self):
+        if self._spend_ticket():  # its release row already landed: destroyed, never also written home
+            return
         try:
             _put(self.fd, 1)
         except OSError as error:  # a failed write is a lost token, never retried into a mint
@@ -270,11 +290,11 @@ def wrap(build_queue, base, vault):
     build_queue.__init__ = __init__
 
 
-def install(vault_fd, ledger, audited):
-    """Wrap BuildStream's own BuildQueue over the vault `vault_fd`."""
+def install(vault_fd, ledger, audited, tickets=None):
+    """Wrap BuildStream's own BuildQueue over the vault `vault_fd`; `tickets` the withdraw-ticket FIFO or None."""
     build = importlib.import_module("buildstream._scheduler.queues.buildqueue")  # bst's own, loaded already
     base = importlib.import_module("buildstream._scheduler.queues.queue")
-    wrap(build.BuildQueue, base.Queue, Vault(vault_fd, ledger, audited))
+    wrap(build.BuildQueue, base.Queue, Vault(vault_fd, ledger, audited, tickets=tickets))
 
 
 class _Stock:

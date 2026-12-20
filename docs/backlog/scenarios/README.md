@@ -201,7 +201,6 @@ task file, which is the only place it ever lived twice.
 | UX-2085 | [an unstamped holder's reused pid reads alive at the final read](UX-2085-an-unstamped-holders-reused-pid-reads-alive-at-the-final-read.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2086 | [an interrupt between the audit's refund and its booking refunds twice](UX-2086-an-interrupt-between-the-audits-refund-and-its-booking-refunds-twice.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2140 | [the pool withdraws only its own share of CPU pressure](UX-2140-the-pool-withdraws-only-its-own-share-of-cpu-pressure.md) | capture | High | R4, R5 | 🔴 Not Started |
-| UX-2141 | [does grant order ever cost: a giant beside a wide non-critical sibling](UX-2141-does-grant-order-ever-cost-a-giant-beside-a-wide-sibling.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 | UX-2142 | [the pool's own share goes to the least-slack element first](UX-2142-the-pools-own-share-goes-to-the-least-slack-element-first.md) | capture | Low | R4, R5 | 🔴 Not Started |
 | UX-2143 | [what the memory gate does for a joined element whose peak is unsettled](UX-2143-what-the-memory-gate-does-for-an-unsettled-joined-element.md) | capture | Medium | R4, R5 | 🔴 Not Started |
 | UX-2180 | [a ledger tick carries the capacity it was read against](UX-2180-a-ledger-tick-carries-the-capacity-it-was-read-against.md) | capture | Medium | R4 | 🔴 Not Started |
@@ -214,14 +213,13 @@ task file, which is the only place it ever lived twice.
 | UX-2214 | [a patched sandbox carries the pool into the build without the bwrap shim](UX-2214-a-patched-sandbox-carries-the-pool-without-the-bwrap-shim.md) | capture | Medium | R5 | 🔴 Not Started |
 | UX-2218 | [casd's nested-execution pool sits outside the jobserver](UX-2218-casds-nested-execution-pool-sits-outside-the-jobserver.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-2219 | [the patch becomes a BuildStream branch and an answer on upstream #1968](UX-2219-the-patch-becomes-a-buildstream-branch-and-an-upstream-proposal.md) | capture | Medium | R5 | 🔴 Not Started |
-| UX-2221 | [the PoolController can withdraw a token the patched scheduler holds](UX-2221-the-pool-controller-can-withdraw-a-token-the-scheduler-holds.md) | capture | Medium | R5 | 🔴 Not Started |
 | UX-2226 | [a retried failed build loads a stale hook from its cached buildtree](UX-2226-a-retried-failed-build-loads-a-stale-hook-from-its-cached-buildtree.md) | capture | High | R4 | 🔴 Not Started |
 | UX-2230 | [a jobserver capture's plane2.json is refused by the export policy](UX-2230-a-jobserver-capture-s-plane2-json-is-refused-by-the-export-policy.md) | capture | Medium | R5 | 🔴 Not Started |
 | UX-2231 | [a refused patched snapshot leaves a run directory naming the version it disproved](UX-2231-a-refused-patched-snapshot-leaves-a-run-directory-naming-the-version-it-disproved.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-2232 | [a SIGINT before bst's exec crashes the keeper without D](UX-2232-a-sigint-before-bsts-exec-crashes-the-keeper-without-d.md) | capture | Medium | R5 | 🔴 Not Started |
 | UX-2233 | [a privileged launch binary clears the keeper's death signal](UX-2233-a-privileged-launch-binary-clears-the-keepers-death-signal.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-2234 | [a signal the keeper does not forward kills it without D](UX-2234-a-signal-the-keeper-does-not-forward-kills-it-without-d.md) | capture | Low | R5 | 🔴 Not Started |
-| UX-2236 | [a late bst kill reads balanced false, one token short](UX-2236-a-late-bst-kill-reads-balanced-false-one-token-short.md) | capture | Medium | R5 | 🔴 Not Started |
+| UX-2236 | [a late bst kill reads balanced false, one token short](UX-2236-a-late-bst-kill-reads-balanced-false-one-token-short.md) | capture | High | R5 | 🔴 Not Started |
 | UX-2251 | [a broker takes the builder token at the sandbox, in the scheduler's order](UX-2251-a-broker-takes-the-builder-token-at-the-sandbox.md) | capture | Low | R5 | 🔴 Not Started |
 | UX-2278 | [recc remote execution runs on a second virtual pool the jobserver does not govern](UX-2278-recc-remote-execution-runs-on-a-second-virtual-pool-the-jobserver-does-not-govern.md) | capture | Low | R4, R5 | 🔴 Not Started |
 | UX-2279 | [a modelled step declares its peak rss so memory-bound topologies reach the MemoryGate](UX-2279-a-modelled-step-declares-its-peak-rss-so-memory-bound-topologies-reach-the-memorygate.md) | capture | Low | R4, R5 | 🔴 Not Started |
@@ -235,15 +233,29 @@ task file, which is the only place it ever lived twice.
 | UX-2287 | [a raise at the restore loop's back-edge escapes signals held](UX-2287-a-raise-at-the-restore-loops-back-edge-escapes-signals-held.md) | guards | Medium | R4 | 🔴 Not Started |
 | UX-2288 | [the architecture document names none of the patched pool, the keeper or the scenario lab](UX-2288-the-architecture-document-names-none-of-the-patched-pool-the-keeper-or-the-scenario-lab.md) | docs | Low | — | 🔴 Not Started |
 | UX-2289 | [the lab's real-run cells are refused under a loaded four-core host](UX-2289-the-labs-real-run-cells-are-refused-under-a-loaded-four-core-host.md) | guards | Medium | — | 🔴 Not Started |
+| UX-2371 | [`sh` and `buildbox-fuse` CPU is attributed to no element](UX-2371-sh-and-buildbox-fuse-cpu-is-attributed-to-no-element.md) | capture | Medium | R1, R4 | 🔴 Not Started |
 | UX-2290 | [a relayed make before 4.4 with stdout and stderr closed, under output sync, segfaults](UX-2290-a-relayed-make-before-4-4-with-stdout-and-stderr-closed-under-output-sync-segfaults.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-2291 | [a relayed make 4.4 with stdout and stderr closed under recursive output sync mints](UX-2291-a-relayed-make-4-4-with-stdout-and-stderr-closed-under-recursive-output-sync-mints.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-2292 | [a dead auth word naming a filled stdio ahead of the live word puts the pool on that fd](UX-2292-a-dead-auth-word-naming-a-filled-stdio-ahead-of-the-live-word-puts-the-pool-on-that-fd.md) | capture | Medium | R4 | 🔴 Not Started |
 | UX-2293 | [a recipe writing to a closed stdout under output sync ends make rc 0 once filled](UX-2293-a-recipe-writing-to-a-closed-stdout-under-output-sync-ends-make-rc-0-once-filled.md) | capture | Low | R4 | 🔴 Not Started |
+| UX-2350 | [a tick that outlives stop's join books a move after the final row](UX-2350-a-tick-that-outlives-stops-join-books-after-the-final-row.md) | capture | Low | R5 | 🔴 Not Started |
+| UX-2351 | [bst's children inherit BGA_BST_PATCH and BGA_BST_PATCH_LEDGER](UX-2351-bst-s-children-inherit-the-patch-s-env.md) | capture | Low | R5 | 🔴 Not Started |
+| UX-2352 | [a shim row lost to a full filesystem leaves no unrecorded mark](UX-2352-a-shim-row-lost-to-a-full-filesystem-leaves-no-unrecorded-mark.md) | capture | Low | R5 | 🔴 Not Started |
+| UX-2353 | [joined_load re-reads the whole decisions file every tick](UX-2353-joined-load-re-reads-the-whole-decisions-file-every-tick.md) | capture | Low | R5 | 🔴 Not Started |
+| UX-2354 | [a jobserver arm pays a 1.6 s head before bst builds anything](UX-2354-a-jobserver-arm-pays-a-1-6-s-head-before-bst-builds.md) | capture | Medium | R4, R5 | 🔴 Not Started |
+| UX-2355 | [an admission arm hung for 82 minutes on the grant fixture](UX-2355-an-admission-arm-hung-82-minutes-on-the-grant-fixture.md) | capture | Medium | R5 | 🔴 Not Started |
+| UX-2356 | [the arms' ticket count reads a field the report dropped](UX-2356-the-arms-ticket-count-reads-a-field-the-report-dropped.md) | capture | Medium | R5 | 🔴 Not Started |
 | UX-2294 | [more than eight dead auth words leave a closed stdio unfilled](UX-2294-more-than-eight-dead-auth-words-leave-a-closed-stdio-unfilled.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2295 | [a backslashed auth option hides a magic-link word from jsgate](UX-2295-a-backslashed-auth-option-hides-a-magic-link-word-from-jsgate.md) | capture | Low | R4 | 🔴 Not Started |
 | UX-2296 | [a live relative auth word that names a stdio after make's chdir is filled into](UX-2296-a-live-relative-auth-word-that-names-a-stdio-after-make-s-chdir-is-filled-into.md) | capture | Low | R4 | 🔴 Not Started |
-| UX-2312 | [a folded assembler never reaches the topology, so its real as STARTs read as free runs](UX-2312-a-folded-assembler-never-reaches-the-topology-so-its-real-as-starts-read-as-free-runs.md) | capture | Medium | — | 🔴 Not Started |
-| UX-2313 | [a meter that closes without its closing row settles its runs as passed, costs kept](UX-2313-a-meter-that-closes-without-its-closing-row-settles-its-runs-as-passed-costs-kept.md) | capture | High | — | 🔴 Not Started |
+| UX-2333 | [the lab's reference bounds are never applied, so every real run is judged on provisional ones](UX-2333-the-lab-s-reference-bounds-are-never-applied-so-every-real-run-is-judged-on-provisional-ones.md) | capture | High | R4, R5 | 🔴 Not Started |
+| UX-2335 | [C3 cannot judge a pool whose clients are all plain make, because make writes no ledger rows](UX-2335-c3-cannot-judge-a-pool-whose-clients-are-all-plain-make-because-make-writes-no-ledger-rows.md) | capture | Low | R4, R5 | 🔴 Not Started |
+| UX-2410 | [a test file a pull request adds first meets load and the floor Python on main](UX-2410-a-test-file-a-pull-request-adds-first-meets-load-and-the-floor-python-on-main.md) | guards | High | — | 🔴 Not Started |
+| UX-2411 | [main is unprotected, so a pull request merges ahead of its own checks](UX-2411-main-is-unprotected-so-a-pull-request-merges-ahead-of-its-own-checks.md) | guards | Medium | — | 🔴 Not Started |
+| UX-2412 | [bst-tests runs the whole suite twice more on every pull request](UX-2412-bst-tests-runs-the-whole-suite-twice-more-on-every-pull-request.md) | guards | Medium | — | 🔴 Not Started |
+| UX-2413 | [lanes collide on six registers each of them appends to](UX-2413-lanes-collide-on-six-registers-each-of-them-appends-to.md) | guards | High | — | 🔴 Not Started |
+| UX-2414 | [a breaker Low costs a task file, and Lows close while Highs rise](UX-2414-a-breaker-low-costs-a-task-file-and-lows-close-while-highs-rise.md) | guards | Medium | — | 🔴 Not Started |
+| UX-2415 | [the costliest lane has no price, and a session is priced before it ends](UX-2415-the-costliest-lane-has-no-price-and-a-session-is-priced-before-it-ends.md) | guards | Medium | — | 🔴 Not Started |
 
 **The narrative round headings below are retired at round 94**
 (`UX-763`): each one hand-types an id range and a date that a register

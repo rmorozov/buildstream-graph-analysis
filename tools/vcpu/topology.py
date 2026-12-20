@@ -25,7 +25,9 @@ import pathlib
 import shutil
 import sys
 
-GENERATOR_VERSION = 1
+from tools.vcpu.stage import MANIFEST
+
+GENERATOR_VERSION = 2
 FAMILIES = ("chain", "wide", "layered", "fanin-objects", "fanin-libs", "mixed")
 BUILD_SYSTEMS = ("make", "ninja", "cmake-make", "cmake-ninja")
 ARMS = ("off", "auto", "patched", "fixed")
@@ -462,19 +464,25 @@ def _recipe(el):
     jobs = "1" if el["notparallel"] else "%{max-jobs}"
     bs = el["build_system"]
     artifact, dest = el["artifact"], "/usr/bin" if el["exec"] else "/usr/lib"
+    # make reads its width from MAKEFLAGS, which bga's shim replaces with the pool's auth; an argv -jN would mint its own
+    pooled = bs in ("make", "cmake-make")
+    width = "" if pooled else f" -j{jobs}"
     if bs.startswith("cmake"):
         gen = "Ninja" if bs.endswith("ninja") else "Unix Makefiles"
         configure = [f'cmake -S . -B build -G "{gen}"']
-        build_cmd, artifact = f"cmake --build build -j{jobs}", f"build/{artifact}"
+        build_cmd, artifact = f"cmake --build build{width}", f"build/{artifact}"
     else:
-        configure, build_cmd = [], f"{bs} -j{jobs}"
+        configure, build_cmd = [], f"{bs}{width}"
     deps = ["toolchain.bst"] + el["deps"]
     text = "kind: manual\ndepends:\n" + "".join(f"- filename: {d}\n  type: build\n" for d in deps)
+    if pooled:
+        text += f"environment:\n  MAKEFLAGS: -j{jobs}\n"
     text += f"sources:\n- kind: local\n  path: src/{el['name'][:-4]}\nconfig:\n  strip-commands: []\n"
     if configure:
         text += "  configure-commands:\n" + "".join(f"  - {c}\n" for c in configure)
     text += f"  build-commands:\n  - {build_cmd}\n  install-commands:\n"
-    text += f'  - mkdir -p "%{{install-root}}{dest}"\n  - cp {artifact} "%{{install-root}}{dest}/"\n'
+    # the staged toolchain has cmake and no coreutils: an install with mkdir or cp exits 127
+    text += f'  - cmake -E make_directory "%{{install-root}}{dest}"\n  - cmake -E copy {artifact} "%{{install-root}}{dest}/"\n'
     return text
 
 
@@ -488,6 +496,8 @@ def write(topo, out_root, toolchain_dir=None):
     tool = root / "files" / "toolchain"
     if toolchain_dir:
         shutil.copytree(toolchain_dir, tool, symlinks=True)
+        staged = tool / MANIFEST  # the lab and C2 read `as_folded` here, not the stager's manifest
+        topo["as_folded"] = staged.exists() and "as" in json.loads(staged.read_text("utf-8")).get("folded", [])
     else:
         tool.mkdir(parents=True)
         (tool / ".staged-by-the-lab").write_text("", encoding="utf-8")

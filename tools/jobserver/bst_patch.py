@@ -300,6 +300,18 @@ def _open_vault(path):
     return fd
 
 
+def tickets_fd(env=None):
+    """UX-2221: the withdraw-ticket FIFO `BGA_BST_PATCH_TICKETS` names, popped; None unset, or unopened with one line."""
+    path = (os.environ if env is None else env).pop("BGA_BST_PATCH_TICKETS", "")
+    if not path:
+        return None
+    try:
+        return _open_vault(path)
+    except OSError as error:
+        print(f"bga: bst-patch: no withdraw tickets ({error}); a withdraw waits for the vault", file=sys.stderr)
+        return None
+
+
 def clean_fd(env=None):
     """UX-2220: the keeper's C fd that `BGA_KEEPER_CLEAN` (`fd:dev:ino`) names, popped and made non-inheritable."""
     value = (os.environ if env is None else env).pop("BGA_KEEPER_CLEAN", "")
@@ -329,6 +341,7 @@ def run_cli(cli, scheduler, clean):
 def main(argv):
     """Check, patch, then run bst's own CLI with `argv`; the exit code on any refusal."""
     clean = clean_fd()
+    tickets = tickets_fd()
     mode = os.environ.get("BGA_BST_PATCH")
     if mode not in ("jobserver", "check", "digests"):
         return _refuse("BGA_BST_PATCH is unset; start this through `bga capture run --bst-patch jobserver`")
@@ -358,6 +371,7 @@ def main(argv):
             _open_vault(vault),
             os.environ.get("BGA_BST_PATCH_LEDGER"),
             os.environ.get("BST_TRACE_JOBSERVER_AUDITED") == "1",
+            tickets,
         )
     except Exception as error:  # any failure to load or install is a refusal, never a stock run
         return _refuse(f"the scheduler patch did not load: {type(error).__name__}: {error}")

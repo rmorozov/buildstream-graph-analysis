@@ -28,7 +28,7 @@ Route:     the owner's stale `GLIBC_2.38` reads as a replayed cached failure: bs
            lists it `waiting` or `buildable`). The Plane 1 converter reads that word beside the targets;
            `build_outcome.replayed_failures` lists those elements (always written, [] when none), and the report's
            failure headline names them first: "<element>'s failure was replayed from BuildStream's cache: it is an
-           earlier build's error and no sandbox ran under this capture; `bst build --retry-failed` reruns it".
+           earlier build's error and no sandbox ran for it under this capture; `bst build --retry-failed` reruns it".
 Rejected:  the START log name's date (a replay writes a new log named at replay time, 112930 for a session started
            11:29:30; the earlier date survives only nested inside the cache file); a nonce in the bind beside the
            hook, or the hook refusing a foreign bind (the hook is never loaded: no sandbox runs); Plane 2's "no

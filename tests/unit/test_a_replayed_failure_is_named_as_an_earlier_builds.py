@@ -92,6 +92,7 @@ def test_the_headline_and_the_report_name_the_replay_first(tmp_path, monkeypatch
 
     assert headline.startswith("fail.bst's failure was replayed from BuildStream's cache")
     assert "`bst build --retry-failed`" in headline
+    assert "no sandbox ran for it under this capture" in headline
     assert "THIS BUILD FAILED: 1 element" in headline
     assert text.index("was replayed from BuildStream's cache") < text.index("THIS BUILD DID NOT FINISH")
 
@@ -119,6 +120,7 @@ def test_several_replays_are_named_together_and_only_the_replays(tmp_path, monke
     assert headline.startswith("The failures of a.bst, c.bst, d.bst, ... were replayed from BuildStream's cache")
     assert "fresh.bst" not in headline.split("THIS BUILD FAILED")[0]
     assert "reruns them." in headline
+    assert "no sandbox ran for them under this capture" in headline
     assert text.index("were replayed from BuildStream's cache") < text.index("THIS BUILD DID NOT FINISH")
 
 

@@ -9,7 +9,7 @@ Every rule this repository holds a session to, one line each, with the guard tha
 | A judgement row goes to the `architect` first, and at most 40% of a round's rows are process bookkeeping; a process row that cuts a measured cost is exempt (`UX-993`, `UX-994`) | `test_the_agent_configuration_holds.py` — that the architect cannot edit; the share is judgement |
 | Read the task file fully, then only the line ranges it cites | — |
 | Replace the placeholder; a removed comment is not an implementation | — |
-| Stay inside the declared scope; a bug you notice becomes a row | — |
+| Stay inside the declared scope; a bug you notice becomes a row; a Low is taken after its area's open Highs, or `--over-high <why>` (`UX-2414`) | `test_an_areas_open_highs_are_taken_before_its_lows.py`; `test_open_lows_are_parked_out_of_the_overview.py` |
 | Touching the page? Run the styleguide's seven questions | `test_the_page_conforms_to_its_sections.py` |
 | A finding title opens with its number, in 100 characters (styleguide §4g item 9) | `test_a_finding_title_leads_with_its_number.py` |
 | Never delete, weaken or skip a test to make a change pass | `.claude/hooks/keep-the-guards-able-to-fail.sh` |

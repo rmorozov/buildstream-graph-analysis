@@ -173,10 +173,13 @@ def unpaired(ledger) -> dict:
     }
 
 
-def c3(ledger, arm: str, *, exited=(), acquires_landed=None, product=None) -> dict:
+def c3(ledger, arm: str, *, exited=(), **facts) -> dict:
     """Every raw acquire paired with a release or refund per holder (pid, start); each unpaired holder's exit named.
 
-    `exited`: the hook's END rows (or bare pids, any sandbox): a holder exited when one is its `ident.proc_key`."""
+    `exited`: the hook's END rows (or bare pids, any sandbox): a holder exited when one is its `ident.proc_key`;
+    `facts`: acquires_landed, product (the capture's leaks_by_cause), books ((declared seed, vault_close)).
+    With no acquire row (plain make takes tokens off the pipe unrecorded) C3 reads the vault at close against the
+    seed and the moves, C1's reckoning: a token not home is one a client still held (UX-2335)."""
     if not has_pool(arm):
         return _na("arm off runs no jobserver pool")
     if ledger is None:
@@ -191,17 +194,36 @@ def c3(ledger, arm: str, *, exited=(), acquires_landed=None, product=None) -> di
         "controller": controller_of(arm),
         "acquire_rows": len(rows),
         "unpaired": holders,
-        "product_says": {"leaks_by_cause": product},
+        "product_says": {"leaks_by_cause": facts.get("product")},
         "findings": [],
     }
     for h in holders:
         gone = "exited" if h["exited"] else "exit unseen"
         out["findings"].append(f"pid {h['pid']} ({h['tool']}, {h['element']}) holds {h['tokens']} unreleased: {gone}")
+    acquires_landed = facts.get("acquires_landed")
     if _int(acquires_landed) and acquires_landed > len(rows):
         out["findings"].append(f"{acquires_landed} acquires landed, {len(rows)} rows: a landed acquire has no row")
     if not rows and not out["findings"]:
-        return {**out, **_unjudged("no acquire rows: a ledger with none cannot pair anything")}
+        return {**out, **held_at_close(ledger, arm, *facts.get("books", (None, None)))}
     return {**out, "verdict": "fail" if out["findings"] else "pass"}
+
+
+def held_at_close(ledger, arm: str, seed, vault_close) -> dict:
+    """C3 with no acquire rows: `pass` when every token is home at close, `fail` naming the ones held, else unjudged."""
+    books = c1(ledger, arm, seed=seed, vault_close=vault_close)
+    if books["verdict"] not in ("pass", "fail"):
+        return _unjudged(f"no acquire rows, and the vault cannot stand in: {books['why']}")
+    held = books["pool"] - books["vault"]
+    out = {"plane": "vault at close (no acquire rows)", "pool": books["pool"], "vault": books["vault"]}
+    if held > 0:
+        return {**out, "verdict": "fail", "findings": [f"{held} tokens held at close by clients that write no rows"]}
+    if held < 0:
+        return {
+            **out,
+            "verdict": "fail",
+            "findings": [f"vault {books['vault']} > pool {books['pool']}: a token minted"],
+        }
+    return {**out, "verdict": "pass", "findings": []}
 
 
 # --- C2 ---------------------------------------------------------------------------------------------------------
@@ -340,9 +362,12 @@ CLOCK_SPREAD_S = 0.05
 
 
 def clock_offset(rec) -> object:
-    """Wall less mono, the median over the meter's tick rows; None with none or a spread of 50 ms or more."""
+    """Wall less mono, the median over the meter's tick rows; None with none or a p1-p99 spread of 50 ms or more.
+
+    A tick preempted between its two clock reads is one outlier, not a clock that disagrees (UX-2450)."""
     diffs = sorted(r["wall"] - r["mono"] for r in rec if r.get("row") == "tick" and "wall" in r)
-    if not diffs or diffs[-1] - diffs[0] >= CLOCK_SPREAD_S:
+    cut = (len(diffs) - 1) // 100  # 1% off each end; under 101 ticks, none
+    if not diffs or diffs[len(diffs) - 1 - cut] - diffs[cut] >= CLOCK_SPREAD_S:
         return None
     return diffs[len(diffs) // 2]
 
@@ -453,6 +478,7 @@ def read_run(topo: dict, s: dict, paths: dict, rec, trace, **facts) -> dict:
             exited=[r for r in trace if r["event"] == "END"] + list(facts.get("exited", ())),
             acquires_landed=_landed(paths["json"] + ".jobserver_ledger.jsonl"),
             product=pool.get("leaks_by_cause"),
+            books=(seed, stamp.get("vault_close")),
         ),
         "C4": c4(
             rec,

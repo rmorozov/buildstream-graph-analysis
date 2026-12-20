@@ -1,8 +1,8 @@
 # UX-2333: the lab's reference bounds are never applied, so every real run is judged on provisional ones
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** lane L's real-bst runs, 2026-12-19: 5 of 13 normal runs refused on lateness or drift (N 4 off: lateness p99 130.5 ms, max 140.5 ms against 10 and 100); round 230's sweep, 22 of 54 runs refused | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** lane L's real-bst runs, 2026-12-19: 5 of 13 normal runs refused on lateness or drift (N 4 off: lateness p99 130.5 ms, max 140.5 ms against 10 and 100); round 230's sweep, 22 of 54 runs refused | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_the_lab_judges_on_its_reference_bounds.py
 
 ## Motivation
 
@@ -39,3 +39,46 @@ Moving the meter off the build's CPUs; the C4 per-element overhead (PER_ELEMENT_
 
 With `--reference 3`, lab.json carries `bounds` from the three repeats and each later run's harness reads them;
 with the call removed, the provisional bounds come back and the guard reds.
+
+## Outcome (round 236, 2026-12-20) — 🟢 Done
+
+**Premise:** held. `reference_bounds` had no caller; every real run was judged on the provisional numbers.
+
+### The gap, measured
+
+```text
+$ grep -n "reference_bounds(" tools/vcpu/*.py          # on main 5e09bdf53
+tools/vcpu/lab.py:216:def reference_bounds(runs) -> dict:
+round 230's sweep (6 families x N 4/13/32 x off/auto/patched, seed 1): 21 passed · 11 unjudged · 22 refused · 0 failed
+```
+
+### After
+
+```text
+$ python3 -m tools.vcpu.lab TOPO --out sweep --cores 4,13,32 --arms off,auto,patched --seeds 1 --repeats 1 --reference 3
+54 normal runs: 46 passed · 8 refused · 0 unjudged · 0 failed     (reference runs: 36, 30 min for the six families)
+refused: start_lag 4 · lateness p99 2 · lateness max 2 · done-to-EOF 1 · sensor_drift 1 (one run can name two)
+bounds per family: lateness p99 12.0-60.2 ms, max 17.0-330.2 · start_lag 9.7-17.9 · drift 0.830-0.957
+```
+
+lab.json carries `bounds` (`source`, `values`, the runs read); each later run's harness `bound` is the reference's.
+`--reference R` runs R repeats on `off` at the smallest N and on the first pool arm at the largest, first. A drift
+check that compared no rows reads `n/a`: the 18 `off` runs no longer read `pass` on nothing.
+
+### Mutations verified red and reverted (7)
+
+| # | mutation | reddened |
+|---|---|---|
+| A1 | `settle_reference` not called before the first later run | 2 of 10 |
+| A2 | `judge` drops `bounds` from `harness_checks` | 1 of 10 |
+| A3 | `lab.json` drops `bounds` | 2 of 10 |
+| A4 | `lateness_max_ms` off the reference list | 1 of 10 |
+| A5 | drift from the pool reference not applied | 2 of 10 |
+| A6 | drift miss not floored at one row in those compared | 1 of 11 |
+| A7 | a drift check on no rows reads `pass` | 1 of 10 |
+
+### Deviation from the Required Fix
+
+The pool-arm reference runs at the largest N, not the smallest: the first family's N 4 reference read drift
+0.994-1.0 and set 0.988, which refused 4 of 4 pool runs at N 13 and 32 (0.896-0.966). The guard stages runs
+rather than starting bst; the sweep above is the real reading.

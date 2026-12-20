@@ -374,6 +374,7 @@ def test_a_nested_section_keeps_a_signal_deferred_until_the_outermost_ends():
         assert raised.value.code == 143 and done == ["inner", "after inner"]
     finally:
         lab.restore_handlers(saved)
+        lab.unwound()
 
 
 @pytest.fixture

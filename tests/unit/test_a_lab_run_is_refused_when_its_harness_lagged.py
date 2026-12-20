@@ -1058,7 +1058,8 @@ class TestC5aOnRealRuns:
         flagged = {
             (f["tool"], f["form"], tuple(f["reads"])) for f in c5["C5a:off"]["flagged"] if f["observable"] == "children"
         }
-        assert ("planted.bst|affine-tool", "c", (4, 2, 3)) in flagged
+        peaks = [(r["_peaks"].get("planted.bst|affine-tool"), r["sampler"]["gap_max_s"]) for r in lb.runs]
+        assert ("planted.bst|affine-tool", "c", (4, 2, 3)) in flagged, (c5["C5a:off"], peaks)
         assert not [f for f in c5["C5a:off"]["flagged"] if f["tool"].endswith("online-tool")], c5["C5a:off"]
         suspects = {s["tool"] for s in c5["C5b:off"]["suspects"]}
         assert "planted.bst|online-tool" in suspects

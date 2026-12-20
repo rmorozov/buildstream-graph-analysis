@@ -20,7 +20,7 @@ mechanically and neither catchable by reading:
 Both are style-guide rules (`docs/contributing/style-guide.md`); these are
 that can be enforced rather than asked for.
 
-holds: rules.md#both-status-markers-same-commit-the-counts-are-derived
+holds: rules.md#one-status-line-the-open-table-is-derived-and-a-lane-writes-only-its-own-rounds-files-ux-2413
 """
 
 import re

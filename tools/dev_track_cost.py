@@ -485,7 +485,7 @@ def ledger_row(path, round_, task, outcome, friction):
     )
 
 
-#: `UX-2413`: one fragment per round under `RUNS`; `agent-runs.md` is frozen at round 236 and
+#: `UX-2413`: one fragment per round under `RUNS`; `agent-runs.md` is frozen and
 #: `dev_process_bands.ledger_runs()` reads both.
 RUNS = pathlib.Path(__file__).resolve().parents[1] / "docs/audits/runs"
 FRAGMENT_HEAD = (

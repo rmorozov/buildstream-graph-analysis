@@ -28,7 +28,7 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 SCENARIOS = REPO / "docs/backlog/scenarios"
 #: `UX-666`: the runs band's source. The Outcomes above say what the
 #: *process* did; this table says what a *run* cost, and until now
-#: nothing read it. `UX-2413`: `LEDGER` is frozen at round 236, `RUNS` holds one fragment per round after.
+#: nothing read it. `UX-2413`: `LEDGER` is frozen, `RUNS` holds one fragment per round after.
 LEDGER = REPO / "docs/audits/agent-runs.md"
 RUNS = REPO / "docs/audits/runs"
 sys.path.insert(0, str(REPO))

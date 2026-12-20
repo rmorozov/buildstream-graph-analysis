@@ -7,6 +7,8 @@ clean `--check`; (b) the registers that
 used to take every round's row are untracked or frozen at round 236.
 
 Extend the walk by appending a step to `RECIPE`: it gets the scratch repo and the round.
+
+holds: rules.md#one-status-line-the-open-table-is-derived-and-a-lane-writes-only-its-own-rounds-files-ux-2413
 """
 
 import os

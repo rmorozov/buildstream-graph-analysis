@@ -566,7 +566,7 @@ UNWIND = tuple(
     )
     if hasattr(signal, name)
 ) + tuple(range(signal.SIGRTMIN, signal.SIGRTMAX + 1))
-_depth, _pending, _guard = [0], [], threading.Lock()
+_depth, _pending, _guard, _ignored = [0], [], threading.Lock(), set()
 
 
 @contextlib.contextmanager
@@ -598,6 +598,10 @@ def _unwind(number, _frame):
         _pending.append(number)
         return
     _pending.clear()
+    for each in UNWIND:  # a repeat during teardown or interpreter exit (which resets SIG_DFL) must not kill (UX-2336)
+        if signal.getsignal(each) is _unwind:
+            signal.signal(each, signal.SIG_IGN)
+            _ignored.add(each)
     raise SystemExit(128 + number)
 
 
@@ -606,6 +610,7 @@ def install_handlers() -> dict:
     saved = {}
     if threading.current_thread() is not threading.main_thread():
         return saved
+    unwound()
     for number in UNWIND:
         old = signal.getsignal(number)
         if old is signal.SIG_DFL or (number == signal.SIGINT and old is signal.default_int_handler):
@@ -613,9 +618,19 @@ def install_handlers() -> dict:
     return saved
 
 
+def unwound() -> None:
+    """An in-process caller that caught the unwind's SystemExit: the signals it set to SIG_IGN get their defaults back."""
+    for number in list(_ignored):
+        if signal.getsignal(number) is signal.SIG_IGN:
+            signal.signal(number, signal.default_int_handler if number == signal.SIGINT else signal.SIG_DFL)
+        _ignored.discard(number)
+
+
 def restore_handlers(saved: dict) -> None:
+    """Each saved disposition back, except one `_unwind` set to SIG_IGN: its exit is unwinding (UX-2336)."""
     for number, old in saved.items():
-        signal.signal(number, old)
+        if number not in _ignored:
+            signal.signal(number, old)
 
 
 # --- the driver: the meter, mark, the run's cgroup ---------------------------------------------------------------

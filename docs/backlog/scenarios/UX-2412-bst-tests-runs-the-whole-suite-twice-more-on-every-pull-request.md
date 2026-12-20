@@ -1,6 +1,6 @@
 # UX-2412: bst-tests runs the whole suite twice more on every pull request
 
-**Priority:** Medium | **Status:** 🟡 In Progress — built and verified; the two-run reading on the runner is owed | **Depends on:** — | **Found by:** the workflow review of 2026-12-19 and its advisor pass (Ruslan's thread "Review agentic workflow cost and speed"; doc https://claude.ai/artifact/4Tzjvg2kazhEvMBWofGuou) | **Serves:** every lane's push-to-green cycle | **Topic:** guards | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟡 In Progress — runner wall read (bst-tests 50-58 min to 4-7 min); the id-union half is owed | **Depends on:** — | **Found by:** the workflow review of 2026-12-19 and its advisor pass (Ruslan's thread "Review agentic workflow cost and speed"; doc https://claude.ai/artifact/4Tzjvg2kazhEvMBWofGuou) | **Serves:** every lane's push-to-green cycle | **Topic:** guards | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_a_pull_request_runs_what_skips_without_bst.py`
 
@@ -72,5 +72,18 @@ commit, which `== 'push'` would have dropped). conftest marks `bst_job` at colle
 | M4 | the collection clause inert | 1 |
 | M5 | the whole-suite `if:` removed | 1 |
 
-The runner half of the Acceptance Test (two pull-request runs, the union of ids and the wall) is read on the round's
+Runner reading, `runner:bst-tests`, PR #440 at 7389962c6 against #439's head (the last PR run before):
+
+| job | before (#439) | after (#440) |
+|---|---|---|
+| bst-tests (ubuntu-24.04) | 55.4 min, whole suite 21299 passed / 134 skipped | 4.4 min: 56 pinned + 59 `bst_job` passed |
+| bst-tests (ubuntu-26.04) | 49.8 min | 6.6 min |
+| test (3.12) | 36.9 min | 41.2 min (21271 passed / 245 skipped; lab_root 22 / 2) |
+| PR wall, push to last check | ~56 min | 42 min |
+
+Not yet read: the union of ids. `-q` logs name no ids and artifacts are 403 here; the skip gap (245 - 134 = 111) exceeds
+the 59 `bst_job` ids, so 52 skips differ by host or tree, not by bst. The conftest's runtime clause reds any bst skip
+without a mark; an id-level diff (`-rs` on both jobs, one run) closes this row.
+
+The runner half of the Acceptance Test was read on the round's
 pull request; f-string reasons (`test_spine_auto_policy.py`) ride a class mark the runtime clause cannot check.

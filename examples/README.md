@@ -477,6 +477,13 @@ Three elements that each force `-j8` by a spelling of their own (a Makefile's `M
 off (`UX-1858`). `check_gate.py` reads the jobs' own peak, cores busy and the `busy_over` rows; `census.py` the pools
 a field capture minted. Needs the sysroot `../stage_cpp_toolchain.sh` stages; `README.md` there has the rest.
 
+## 21-grant-order
+
+A giant on the critical path (`giant -> tail`) beside a wide sibling off it (`wide`), both `make` joiners, both ready at
+once: the shape where grant order can cost (`UX-2141`). `../11-serial-giant/graviton_arms.sh grant` reads `off`, `auto`,
+`auto-adm` (`BGA_ADMISSION=1`) and `patched` (`--bst-patch jobserver`) at 32 builders, 3 interleaved repeats, the giant's
+span, peak and mean width per arm. Same staged sysroot and generator as `11`/`13`.
+
 ## Shared setup
 
 `01-resource-contention`, `02-deep-chain-mixed-kinds`, and

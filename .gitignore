@@ -228,6 +228,8 @@ examples/17-late-peak-giant/files/
 examples/19-recc-cache-only/files/
 # examples/20 (UX-1858): the same sysroot clone, staged by stage_cpp_toolchain.sh, never committed.
 examples/20-forced-width/files/toolchain/
+# examples/21 (UX-2141): the same sysroot and generator clones as 11, staged by stage_cpp_toolchain.sh, never committed.
+examples/21-grant-order/files/
 
 # Agent worktrees: whole clones the Agent tool makes under the repo (UX-509).
 .claude/worktrees/

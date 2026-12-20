@@ -3589,6 +3589,7 @@ def run_traced_build(
                     ),
                 },
                 admission=admission_pool_size is not None,
+                patched=isinstance(cmd, Launched),  # UX-2221: the withdraw-ticket FIFO
                 elements=element_kinds if proxied else None,
                 plan=slack_plan,
                 broker_scratch={
@@ -3697,6 +3698,7 @@ def run_traced_build(
         try:
             sensors.enter_context(_model_sensors(model, bind_dir))
             with Pool(pool_spec) as pool:
+                env.pop("BGA_BST_PATCH_TICKETS", None)  # UX-2221: the pool's own, or none
                 for name, value in pool.env().items():
                     if value is None:
                         env.pop(name, None)

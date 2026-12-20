@@ -5,11 +5,13 @@ brokers; a raise part way closes what was opened. `pool.env()` is the sandbox's 
 one to unset. `pool.stop()` stops the workers once, in `PoolShutdown`'s order, and returns a frozen
 `PoolStopped`. `__exit__` runs any step no stop began, closes each fd once through `PoolShutdown.close` - a
 worker past its join keeps its own and closes them as it exits - and unlinks the vault FIFO. A close
-error under an in-flight one is a note on it, never its replacement. `Pool(None)` is the pool off.
+error under an in-flight one is a note on it, never its replacement. `Pool(None)` is the pool off. UX-2221: a
+`patched` spec with a controller adds the withdraw-ticket FIFO, in a 0700 directory of its own outside the bind.
 """
 
 import dataclasses
 import os
+import tempfile
 from typing import Optional
 
 from ._io import create_jobserver_proxies, open_jobserver
@@ -40,6 +42,7 @@ class PoolSpec:
     elements: Optional[dict] = None
     plan: Optional[dict] = None
     broker_scratch: dict = dataclasses.field(default_factory=dict)
+    patched: bool = False  # UX-2221: bst runs under `--bst-patch jobserver`
 
 
 @dataclasses.dataclass(frozen=True)
@@ -73,6 +76,8 @@ class Pool:
         self._teardown: Optional[PoolShutdown] = None  # one, so a re-entered stop runs only steps never begun
         self._stopped: Optional[PoolStopped] = None
         self._latches: list = []  # UX-2220: keepers' D pipes, closed with the pool's fds
+        self._tickets: Optional[int] = None  # UX-2221: the withdraw-ticket FIFO's fd, and its path
+        self.tickets_path: Optional[str] = None
 
     def __enter__(self) -> "Pool":
         try:
@@ -111,6 +116,8 @@ class Pool:
         ledger, brokered = spec.ledger_path, bool(spec.elements) and spec.plan is not None
         if spec.dynamic:  # UX-1523: the controller defers its audit only to a broker this pool starts
             paths = {**spec.controller_paths, "broker_owns_audit": brokered}
+            if spec.patched:
+                paths |= {"patched": True, "tickets": self._open_tickets()}
             self._controller = PoolController(self._vault, spec.width, spec.capacity, ledger, paths)
             self._controller.start()
         if not spec.elements or spec.plan is None:
@@ -125,6 +132,12 @@ class Pool:
             self._admission = AdmissionBroker(self._vault, self._admission_proxies, spec.plan, requests, ledger)
             self._admission.start()
 
+    def _open_tickets(self) -> int:
+        self.tickets_path = os.path.join(tempfile.mkdtemp(prefix="bga-tickets-"), "tickets")  # never in the bind
+        os.mkfifo(self.tickets_path, 0o600)
+        self._tickets = os.open(self.tickets_path, os.O_RDWR | os.O_NONBLOCK | os.O_CLOEXEC)
+        return self._tickets
+
     def env(self) -> dict:
         admission = self.spec is not None and self.spec.admission
         return {
@@ -133,6 +146,7 @@ class Pool:
             "BST_TRACE_PROXY_DIR": self._dir("proxies") if self._broker is not None else None,
             "BST_TRACE_ADMISSION_BROKER_DIR": self._dir("admission_proxies") if self._admission is not None else None,
             AUDITED_ENV: "1" if wrapper_audit_owned(self._controller, self._broker) else None,
+            "BGA_BST_PATCH_TICKETS": self.tickets_path if self._tickets is not None else None,
         }
 
     def hold_scheduler(self, fd: int) -> None:
@@ -179,11 +193,18 @@ class Pool:
 
     def _close_fds(self) -> None:
         fds = [*self._proxies.values(), *self._admission_proxies.values(), self._vault, *self._latches]
+        fds += [self._tickets] if self._tickets is not None else []
         self._proxies, self._admission_proxies, self._vault, self._latches = {}, {}, None, []  # forgotten first
+        self._tickets = None
         self._shutdown().close(*fds)
 
     def _unlink(self) -> None:
         fifo, self.fifo = self.fifo, None
+        tickets, self.tickets_path = self.tickets_path, None
+        if tickets is not None:
+            for remove, path in ((os.remove, tickets), (os.rmdir, os.path.dirname(tickets))):
+                if os.path.lexists(path):
+                    remove(path)
         if fifo is not None:
             os.remove(fifo)
 

@@ -219,4 +219,4 @@ mkdir -p "<the scratchpad path you were given>/$(basename "$PWD")"
   its scope costs the orchestrator a round to discover.
 - **Any guard of yours that turned out not to discriminate**, and why.
 
-Close with one **friction** line — what cost the most, what was missing, what went wrong — for the run ledger (`docs/audits/agent-runs.md`).
+Close with one **friction** line — what cost the most, what was missing, what went wrong — for the run ledger (the round's fragment under `docs/audits/runs/`; `agent-runs.md` froze at round 236).

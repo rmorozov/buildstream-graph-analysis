@@ -780,7 +780,8 @@ missed two, both caught by CI (`UX-763`). In order:
    `test_the_gate_covers_the_pushed_commit.py` (`UX-762`, `UX-948`).
    Steps 1-6 are commits too, so a gate before them is stale by ship
    time. CI on the pull request is the gate before merge, on the
-   the primary Python alone; push to main still runs all four (`UX-995`).
+   primary Python alone, the diff's own test files on the floor Python too
+   (`UX-2410`); push to main still runs all four (`UX-995`).
    Nothing merges red.
 8. Once a round: sweep `docs/backlog/bookkeeping.md` —
    `dev_bookkeeping.py --sweep` — and bundle what fits the cap into

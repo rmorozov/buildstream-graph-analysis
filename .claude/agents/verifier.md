@@ -100,4 +100,4 @@ Close with the commands you ran and their real output. If the
 Acceptance Test does not pass, that is the report; do not investigate
 why, and do not repair it.
 
-Close with one **friction** line — what cost the most, what was missing, what went wrong — for the run ledger (`docs/audits/agent-runs.md`).
+Close with one **friction** line — what cost the most, what was missing, what went wrong — for the run ledger (the round's fragment under `docs/audits/runs/`; `agent-runs.md` froze at round 236).

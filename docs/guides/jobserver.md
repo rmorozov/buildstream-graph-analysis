@@ -321,15 +321,16 @@ remote execution takes local tokens and under-uses them; nested recc through cas
 
 ## Scenario lab (modelled)
 
-`PYTHONPATH=. python3 tools/vcpu/lab.py TOPO_DIR --out DIR --cores 4,13 --arms off,auto --seeds 1,2,3 [--c5] [--hook-off 13] [--acct]`
+`PYTHONPATH=. python3 tools/vcpu/lab.py TOPO_DIR --out DIR --cores 4,13 --arms off,auto --seeds 1,2,3 [--reference R] [--c5] [--hook-off 13] [--kill S,S] [--acct]`
 from a checkout builds a generated topology (`tools/vcpu/topology.py`) with the real bst, bga, pool, controller, wrappers,
 make, ninja and cmake at N virtual cores. Each compile step charges the topology's declared seconds to the meter
 (`tools/vcpu/accountant.py`), then runs the real tool. `DIR/topo-<sha12>/lab.json` (`bga-lab/1`) is stamped
 `"modelled": true`; every capture it names ends `.modelled.json`. The output holds no wall, delta or ordering of
 builds: it is the token flow of an uncontended N-core build, said beside each observable.
 
-- Reading a verdict: per run, "passed" or "refused" with the check that refused it (lateness, `start_lag`, tick
-  spacing, done-to-EOF, `no_sample`, sensor drift, queued share, free runs, exit, records window). A refused run
+- Reading a verdict: per run, "passed", or "refused" with the check that refused it (lateness, `start_lag`, tick
+  spacing, done-to-EOF, `no_sample`, sensor drift, queued share, free runs, exit, records window), else "failed"
+  on any check that fails and "unjudged" on any it cannot judge. A refused run
   prints no costs. `start_lag` is the charge's arrival less the payload's own start, `post-exec; spawn queue
   unmeasured`.
 - Reaping: each run is born in its own cgroup v2 (`tools/vcpu/runcg.py`); at the capture's exit its members are
@@ -344,6 +345,8 @@ builds: it is the token flow of an uncontended N-core build, said beside each ob
 - `--hook-off N` adds one run with the hook left out of `LD_PRELOAD`, for the cost table. It is `off` only: a plan
   asking it on `auto`, `fixed` or `patched` (`--hook-off-arm`) exits 2 before the capture starts (no hook END lines, no memory gate reading,
   so the controller would hold the pool at its seed).
+- `--kill S,S` (`UX-2332`) adds, per value, one run on each pool arm, N and seed whose `bst` the lab SIGKILLs S s
+  after its first `cc1`; its exit check reads the kill (`kill run: bst SIGKILLed`, or `the kill never landed`).
 - `--acct` (root) takes over the host's process accounting for the run and turns it off after; without it the cost
   table is the hook's gross rows, `acct not requested` ([cli.md](cli.md)).
 - The DTLTO route runs `tests/dtlto_arms.py --model`, `BST_TRACE_WRAPPER_CAP` N, popped at C5a's points.

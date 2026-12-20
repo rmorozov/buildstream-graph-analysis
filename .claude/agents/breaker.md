@@ -72,4 +72,4 @@ names the invariant it restores (`Restores:`), and you read it against
 that invariant, not the finding (`UX-1907`). Then the suspects, then
 the transitions × classes you tried, so a reader sees what was not.
 
-Close with one **friction** line for `docs/audits/agent-runs.md`.
+Close with one **friction** line for the round's fragment under `docs/audits/runs/`.

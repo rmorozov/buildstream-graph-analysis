@@ -15,6 +15,10 @@ as --hold, MAKEFLAGS " -j --jobserver-auth=3,2", fds 1+2 closed, pipe on 3 holdi
 same under GNUMAKEFLAGS, or getopt spellings (--jobserver-a=, --jobserver-auth 3,2, ...):   plain (0, +++)  held (2, drained)
 ```
 
+The gated route has the same class: jsgate's read-only fd 2 for 4.2/4.3 with fds 1+2 closed skips a fd only when
+`stdio_named` reads a pair naming it, and an escaped `--jobserver\-auth=3,2` after a dead fifo word is not read (Codex
+on d79414f13: 4.3 rc 0 with `+++` kept before, rc 2 drained after; not re-measured here).
+
 Reached on the `as --hold` route (no -jN, SUBPOOL off/widen) below an unwrapped `-jN` make with fds 1+2 closed.
 
 Two fixes were tried and reverted, each a new High (UX-1905: back to the architect):
@@ -28,7 +32,8 @@ Whether make uses a pair depends on its own parse (argv -jN, getopt spellings, G
 
 ## Decomposition
 
-surfaces: `stdio_hold` (`tools/jobserver/client/token.c`), `bga_make_exec` (`wrappers/_common.sh`)
+surfaces: `stdio_hold` (`tools/jobserver/client/token.c`), `bga_make_exec` (`wrappers/_common.sh`), jsgate's fd-2 fill
+and `stdio_named` (`tools/jobserver/client/jsgate.c`)
 input classes: 4.2.1, 4.3, 4.4.1; pair last, dead word ahead, argv -jN, GNUMAKEFLAGS, getopt spellings; -O modes;
 fds 1+2, 0+1+2 closed
 guards: the stdio-closed walk's held cells; an unwrapped `-jN` top over a held sub-make
@@ -41,7 +46,7 @@ crash 4.2/4.3 under -O, whichever auth make actually uses.
 
 ## Out of Scope
 
-- The gated route: jsgate's lift fills nothing.
+- jsgate's lift at make's own open, pipe and dup: it fills nothing.
 
 ## Acceptance Test
 

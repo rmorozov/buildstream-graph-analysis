@@ -562,7 +562,7 @@ class TestTheSubagentsAreWellFormed:
             declared = re.search(r"^name:\s*(\S+)", head, re.M).group(1)
             assert declared == path.stem, (path.name, declared)
 
-    #: `UX-504`: the one agent that may edit, and the four files no
+    #: `UX-504`: the one agent that may edit, and the three files no
     #: track writes. Named here rather than "everything except the
     #: implementer", so adding a third editing agent is a decision
     #: somebody makes in this list.
@@ -701,13 +701,13 @@ class TestTheSubagentsAreWellFormed:
     def test_the_implementer_names_the_files_no_track_touches(self):
         """`UX-501` measured the collision: two branches each closing one
         item conflicted on the topic table and silently auto-merged the
-        counts sentence to a number neither meant. The four are named in
-        the body because an agent reads its body, not this file."""
+        counts sentence to a number neither meant. `UX-2413` derived the
+        open index, so three remain, named in the body because an agent reads its body, not this file."""
         body = (AGENTS / "implementer.md").read_text(encoding="utf-8")
-        # Four literal comparisons, not a loop over a shared tuple: each
+        # Literal comparisons, not a loop over a shared tuple: each
         # is the one shared file every track must leave alone
         # (UX-501, UX-503), named here so `implementer.md` states it too.
-        assert "docs/backlog/scenarios/README.md" in body, "README.md unnamed"
+        assert "scenarios/README.md" not in body, "the open index is derived (UX-2413); no track edits it"
         assert "docs/backlog/scenarios/closed.md" in body, "closed.md unnamed"
         assert "tests/tiers.py" in body, "tiers.py unnamed"
         assert "tests/ci_reference.json" in body, "ci_reference.json unnamed"

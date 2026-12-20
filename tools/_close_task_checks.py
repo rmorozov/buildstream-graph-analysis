@@ -9,6 +9,8 @@ import pathlib
 import re
 import sys
 
+import dev_breaker_due as breaker
+
 _FILE_ID = re.compile(r"^UX-0*(\d+)-")
 _TITLE = re.compile(r"^# (.*)$", re.M)
 
@@ -144,3 +146,52 @@ def guard_problems(scenarios: pathlib.Path, tests_root: pathlib.Path):
             f"{path.name}: **Guard:** {name} is absent from tests/" for name in guard[0] if name not in present
         ]
     return problems
+
+
+#: `UX-2414`: a breaker Low is a task file only from its second sighting;
+#: rows filed below this id keep the file they have.
+LOW_FILED_FROM = 2470
+_LOW_HEADER = re.compile(r"^\*\*Low:\*\*[ \t]*`([^`]+)` · (\S+)[ \t]*$", re.M)
+_PRIORITY_LOW = re.compile(r"\*\*Priority:\*\*\s*Low\b")
+_FOUND_BY = re.compile(r"\*\*Found by:\*\*(.*?)(?:\|\s*\*\*|$)", re.M)
+
+
+def _low_file(path: pathlib.Path, sightings):
+    """`(key or None, problem or None)` for one task file filed from `LOW_FILED_FROM` on."""
+    head = path.read_text(encoding="utf-8").split("\n## ", 1)[0]
+    header, found_by = _LOW_HEADER.search(head), _FOUND_BY.search(head)
+    if header:
+        key = breaker.low_key(*header.groups())
+        seen = len(sightings.get(key, ("", "", []))[2])
+        need = breaker.SIGHTINGS_FOR_A_ROW
+        return key, (
+            None
+            if seen >= need
+            else f"{path.name}: **Low:** {key} is seen in {seen} round documents, {need} make a row - a first-sighting Low is one line"
+        )
+    if found_by and "breaker" in found_by.group(1).lower() and _PRIORITY_LOW.search(head):
+        return None, f"{path.name}: a breaker Low names no **Low:** `path` · class header to derive its sightings from"
+    return None, None
+
+
+def low_problems(scenarios: pathlib.Path, audits: pathlib.Path):
+    """`UX-2414`: a Low seen in two round documents has a task file, and a task file has that second sighting.
+
+    A file is a breaker Low from `LOW_FILED_FROM` on when it is Low priority and its
+    `Found by` names the breaker or it carries a `**Low:** `path` · class` header.
+    """
+    problems = [
+        f"{audits.name}/{m}: not `- low · `path` · class · what · `input``" for m in breaker.low_malformed(audits)
+    ]
+    sightings, headed = breaker.low_sightings(audits), set()
+    for path in sorted(scenarios.glob("UX-*.md")):
+        number = _FILE_ID.match(path.name)
+        if number and int(number.group(1)) >= LOW_FILED_FROM:
+            key, problem = _low_file(path, sightings)
+            headed.add(key)
+            problems += [problem] if problem else []
+    return problems + [
+        f"{key}: `{path}` · {fault_class} is in {len(docs)} round documents ({', '.join(docs)}) and has no task file with its **Low:** header"
+        for key, (path, fault_class, docs) in sorted(sightings.items())
+        if len(docs) >= breaker.SIGHTINGS_FOR_A_ROW and key not in headed
+    ]

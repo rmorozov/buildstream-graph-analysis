@@ -227,9 +227,14 @@ guessing).
 This document used to carry the findings of rounds 2-6 inline, which
 made it an argument about direction *and* a changelog. They live with
 the other rounds now. A row does not type a verifier count: round
-142's said "seven" when nothing read `agent-runs.md` to check it, and
+142's said "seven" when nothing read the ledger to check it, and
 by review time the round document itself said seven too — the count
-lives in `agent-runs.md`'s rows, counted per round from there.
+lives in the ledger's rows, counted per round from there.
+
+**Frozen at round 236 (`UX-2413`):** two lanes each adding their round's row
+collided on this table. Later rounds are in the round register
+(`tools/dev_round_register.py`, published to the `records` branch), which
+carries each round's date, title and link.
 
 | round | what it found |
 |---|---|

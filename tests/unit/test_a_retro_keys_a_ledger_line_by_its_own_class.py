@@ -100,6 +100,27 @@ class TestNoFindingFrictionCellsAddNothing:
         assert "friction without a command" not in out, out
 
 
+class TestARunsFragmentRowIsALedgerRow:
+    """`UX-2413`: a row in `docs/audits/runs/round-N.md` is read like one in the frozen ledger."""
+
+    def test_a_fragment_friction_cell_is_a_finding(self, tmp_path):
+        repo = _repo(tmp_path)
+        since = (TODAY - datetime.timedelta(days=10)).isoformat()
+        in_window = (TODAY - datetime.timedelta(days=3)).isoformat()
+        (repo / "docs/audits/runs").mkdir()
+        fragment = repo / "docs/audits/runs/round-237.md"
+        fragment.write_text(
+            "| round | agent | model | task | tokens | tool calls | wall | cost | outcome | friction |\n"
+            "|---|---|---|---|---|---|---|---|---|---|\n"
+            "| 237 | implementer | sonnet-5-5 | UX-1 | 10k | 5 | 1 m | $1.00 | merged | tools/dev_probe.py drifted |\n",
+            encoding="utf-8",
+        )
+        _git(repo, "add", ".")
+        _git(repo, "commit", "-qm", "fragment", date=in_window)
+        out = retro.report(repo, since)
+        assert any("implementer · tools/dev_probe.py" in line for line in out.splitlines()), out
+
+
 class TestATokenedFrictionCellKeysByAgentAndToken:
     def test_the_key_is_agent_then_token(self, tmp_path):
         repo = _repo(tmp_path)

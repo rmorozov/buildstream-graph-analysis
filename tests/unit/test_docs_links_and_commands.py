@@ -20,7 +20,7 @@ mechanically and neither catchable by reading:
 Both are style-guide rules (`docs/contributing/style-guide.md`); these are
 that can be enforced rather than asked for.
 
-holds: rules.md#both-status-markers-same-commit-the-counts-are-derived
+holds: rules.md#one-status-line-the-open-table-is-derived-and-a-lane-writes-only-its-own-rounds-files-ux-2413
 """
 
 import re
@@ -515,6 +515,9 @@ from tools.dev_close_task import (
     index_header as _index_header,
 )
 from tools.dev_close_task import (
+    open_rows as _open_rows,
+)
+from tools.dev_close_task import (
     priority_disagreements as _priority_disagreements,
 )
 from tools.dev_close_task import (
@@ -533,10 +536,14 @@ from tools.dev_close_task import (
     topic_disagreements as _topic_disagreements,
 )
 
+OPEN = "the open index (derived from the task files, UX-2413)"
+
 
 def _rows_by_file():
     """`{item number: [file, ...]}` - for the exactly-one-of-two guard."""
     where = {}
+    for uid, *_rest in _open_rows():
+        where.setdefault(int(uid[3:]), []).append(OPEN)
     for path in _backlog_files():
         if not path.exists():
             continue
@@ -594,17 +601,10 @@ def test_every_rows_priority_matches_its_task_files():
     """
     assert _priority_disagreements() == [], (
         "backlog row(s) whose priority disagrees with the task file's "
-        "header:\n  " + "\n  ".join(_priority_disagreements()) + "\nThe task file is the record; update the row in "
-        "docs/backlog/scenarios/README.md or the closed rows to match it."
+        "header:\n  "
+        + "\n  ".join(_priority_disagreements())
+        + "\nThe task file is the record; update the closed row to match it."
     )
-
-
-def test_every_task_file_has_a_row_in_the_table():
-    """A file with no row is a scenario the backlog does not list, which
-    is the same invisibility the status drift causes."""
-    rows = _table_statuses()
-    orphans = [name for number, (name, _line) in sorted(_file_statuses().items()) if number not in rows]
-    assert orphans == [], f"task file(s) with no backlog table row: {orphans}"
 
 
 def _in_a_linked_worktree():
@@ -685,7 +685,7 @@ def test_the_table_status_matches_the_task_files():
     table it sits in.
     """
     tables = {
-        "docs/backlog/scenarios/README.md or the closed rows": _table_statuses(),
+        "the closed rows": _table_statuses(),
         "docs/design/architecture.md": _architecture_table_statuses(),
     }
     file_statuses = _file_statuses()
@@ -716,9 +716,9 @@ def test_the_table_status_matches_the_task_files():
     # on every closed row and raises on exactly this). `README.md`'s own
     # rows are not covered by that and are read here, alongside
     # architecture.md's.
-    readme_only = {number for number, files in _rows_by_file().items() if files == ["docs/backlog/scenarios/README.md"]}
+    open_only = {number for number, files in _rows_by_file().items() if files == [OPEN]}
     orphan_tables = {
-        "docs/backlog/scenarios/README.md": readme_only,
+        "the open index": open_only,
         "docs/design/architecture.md": set(tables["docs/design/architecture.md"]),
     }
     for table_name, numbers in orphan_tables.items():
@@ -737,8 +737,7 @@ def test_the_table_status_matches_the_task_files():
     assert disagreements == [], (
         "a status table and its task files disagree about status:\n  "
         + "\n  ".join(disagreements)
-        + "\nUpdate the row in docs/backlog/scenarios/README.md in the same "
-        "commit as the file (docs/contributing/fixing-guide.md)."
+        + "\nUpdate the closed row in the same commit as the file (docs/contributing/fixing-guide.md)."
     )
 
 
@@ -1164,26 +1163,24 @@ def test_the_docs_explain_how_to_turn_completion_on():
 def test_every_scenario_has_exactly_one_row_across_the_two_files():
     """UX-232 clause 5: the split must not duplicate or drop a row.
 
-    A row moves from `README.md` to `closed.md` in the same commit that
-    flips its marker. Two rows means a move that copied; zero means the
-    file exists and the backlog has forgotten it (covered by
-    `test_every_task_file_has_a_row_in_the_table`, which now reads
-    both).
+    A row is open until a closed row names it (`UX-2413`: the open index
+    is the task files). Two rows means a close written twice.
     """
     duplicated = {number: files for number, files in _rows_by_file().items() if len(files) != 1}
-    assert duplicated == {}, f"a scenario must appear in exactly one of README.md/closed.md: {duplicated}"
+    assert duplicated == {}, (
+        f"a scenario must appear in exactly one of the open index and the closed rows: {duplicated}"
+    )
 
 
-def test_open_rows_are_in_the_readme_and_closed_rows_are_not():
+def test_open_rows_are_open_and_closed_rows_are_closed():
     """Liveness is what the split is *for*."""
     misplaced = []
-    for number, files in _rows_by_file().items():
-        marker = _table_statuses().get(number, "")
-        in_readme = files == ["docs/backlog/scenarios/README.md"]
-        if marker[:1] in ("🔴", "🟡") and not in_readme:
-            misplaced.append(f"UX-{number} is {marker[:1]} but lives in closed.md")
-        if marker[:1] in ("🟢", "⚪") and in_readme:
-            misplaced.append(f"UX-{number} is {marker[:1]} but is still in README.md")
+    for uid, *_rest, status in _open_rows():
+        if status.startswith("🟢"):
+            misplaced.append(f"{uid} is 🟢 but has no closed row")
+    for number, marker in _table_statuses().items():
+        if marker[:1] in ("🔴", "🟡"):
+            misplaced.append(f"UX-{number} is {marker[:1]} but has a closed row")
     assert misplaced == [], misplaced
 
 
@@ -1196,18 +1193,13 @@ def test_every_open_row_carries_a_topic_from_the_closed_set():
     index's table already orders by.
     """
     topics = set(_TOPIC_ORDER)
-    path = REPO / "docs/backlog/scenarios/README.md"
-    rows = [line for line in path.read_text(encoding="utf-8").splitlines() if _TABLE_ROW.match(line)]
+    rows = _open_rows()
     # `UX-562`: 0 open rows is a backlog a round emptied, not a parser
     # that matched nothing - so the vacuity refusal stands on closed.md,
     # which only grows, and the open rows are checked however many.
     closed = [line for line in closed_rows() if _TABLE_ROW.match(line)]
     assert closed, "the row pattern matches nothing in closed.md"
-    bad = []
-    for line in rows:
-        cells = [c.strip() for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
-        if cells[2] not in topics:
-            bad.append(f"{cells[0]}: {cells[2]!r}")
+    bad = [f"{row[0]}: {row[3]!r}" for row in rows if row[3] not in topics]
     assert bad == [], f"topic outside the closed set {sorted(topics)}: {bad}"
 
 
@@ -1263,7 +1255,7 @@ def test_the_index_counts_match_the_rows_they_index():
     committed pair used to be held to each other (`UX-131`)."""
     path = REPO / "docs/backlog/scenarios/README.md"
     text = path.read_text(encoding="utf-8")
-    rows = [line for line in text.splitlines() if _TABLE_ROW.match(line)]
+    rows = _open_rows()
     assert not re.search(r"\*\*\d+ open\*\*", text), "the index states the open count; `--counts` prints it instead"
     assert "| Topic | Open | Total |" not in text, "the index states the topic table; `--counts` prints it instead"
     sentence, table = _index_header()
@@ -1276,9 +1268,8 @@ def test_the_index_counts_match_the_rows_they_index():
         if match:
             per_topic[match.group(1)] = int(match.group(2))
     counted = {}
-    for line in rows:
-        cells = [c.strip() for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
-        counted[cells[2]] = counted.get(cells[2], 0) + 1
+    for row in rows:
+        counted[row[3]] = counted.get(row[3], 0) + 1
     for topic, number in counted.items():
         assert per_topic.get(topic) == number, (
             f"index_header() says {per_topic.get(topic)} open {topic} rows; the table has {number}"

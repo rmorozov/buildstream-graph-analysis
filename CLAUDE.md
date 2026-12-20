@@ -42,8 +42,8 @@ context at each rebuild — the `decompose` skill carries the measured share, wi
   record, and a later round reads it instead of the code.
 - **A new guard is not done until a mutation reddens it.** See the
   `falsify` skill.
-- Task status lives in **two** places: the `**Status:**` line and the
-  index row. `--move` edits both; the counts are derived, never typed.
+- Task status lives in the `**Status:**` line; `--index` derives the open
+  table, `--move` writes the closed row (`UX-2413`); counts are derived.
 - `docs/spec/specification.md` is ground truth — read line ranges,
   never the whole file, and edit only inside Part 32 (§3.12).
 
@@ -66,7 +66,7 @@ and `git log`, never in a comment or docstring. Numbers, not narrative.
 bga/            analysis, report, schemas · bga/viewer/  the page's modules
 tools/          capture, the LD_PRELOAD hook, the spine, dev helpers
 tests/unit/     one file per item, named for its claim
-docs/backlog/scenarios/   one file per task; README.md open, closed/ closed
+docs/backlog/scenarios/   one file per task; closed/ closed rows; open = --index (derived)
 Fixing guide §6 is the full map. Don't re-derive it.
 ```
 

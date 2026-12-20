@@ -26,7 +26,7 @@ guide is right and the skill is a bug.
 ## 1. How to pick a task
 
 1. **First decide which stream you are in** (`§6a`). Only *feature* and *fix* start from a backlog row; *design* and *audit* produce rows and have none to pick, and *documentation* and *refactor* may start from either. If your instruction was "audit the last range" or "where should this go", steps 2-4 do not apply to you — `§6a` says what does.
-2. Open `docs/backlog/scenarios/README.md` for active work (or `docs/backlog/progress-tracker.md` if you're specifically re-verifying the closed spec-compliance backlog). Both are compact tables, not documents to read cover-to-cover.
+2. Run `python3 tools/dev_close_task.py --index` for the open rows (derived from the task files, `UX-2413`; or `docs/backlog/progress-tracker.md` if you're specifically re-verifying the closed spec-compliance backlog). Both are compact tables, not documents to read cover-to-cover.
 3. Find the highest-priority row with status 🔴 (Not Started) or 🟡 (In Progress) whose **Depends on** column is empty or all 🟢.
 4. Open **only** that task's file. Each task file is self-contained: it tells you the exact spec/background to read, the exact source lines to open, what to change, what NOT to touch, and how to prove you're done.
 5. One task, one commit — per **track**. A session is a batch of tracks (`decompose` skill §5): mechanical and bounded shapes run as `implementer` tracks on `sonnet` in worktrees (on `opus` when architect-shaped from judgement or over 150 lines of code, `UX-1039`), a judgement shape is the session's own, and the session opens a second judgement task only when the first is committed and verified. The context budget that matters is the orchestrator's live context at each rebuild, not the number of tracks.
@@ -127,7 +127,7 @@ Round 80's 8m52s is **not reproducible on the tree that produced it**: the same 
    ```
 
    `tests/test_e2e.py` is also directly runnable without pytest (`PYTHONPATH=. python3 tests/test_e2e.py`) if you want the fastest possible sanity check, but prefer the full `pytest tests/ -v` run before marking anything 🟢 — it now also covers `tests/test_cli.py` and `tests/test_synthetic_multi_subproject.py` (a larger multi-subproject fixture; see `docs/backlog/tasks/P3-10-synthetic-multi-subproject-large-test.md`), both of which the single e2e script does not run. Tests marked `xfail` (a handful, each pointing at the specific task file that will fix them) are expected — only genuinely new failures are regressions.
-5. Only then: update the status cell in the tracker (`docs/backlog/progress-tracker.md` or `docs/backlog/scenarios/README.md`) to 🟢, and update the task file's own status line. **Both, in the same commit.** These are two hand-maintained copies of one fact and they have drifted in three separate rounds — round 11 found a row 🟢 over a 🔴 file, round 12 found row wording drift, round 13 found *five* rows 🔴 over files that were 🟢 with full verification logs, because the closing commit of a range never touched the table. `tests/unit/test_docs_links_and_commands.py::test_the_table_status_matches_the_task_files` now compares the two markers and fails naming the item, so this one is caught rather than trusted (`UX-131`).
+5. Only then: update the status cell in the tracker (`docs/backlog/progress-tracker.md`) to 🟢, or for a scenario run `dev_close_task.py --move`, which flips the task file's status line and writes the closed row. **Both, in the same commit.** For the closed spec-compliance tracker these were two hand-maintained copies of one fact and they have drifted in three separate rounds — round 11 found a row 🟢 over a 🔴 file, round 12 found row wording drift, round 13 found *five* rows 🔴 over files that were 🟢 with full verification logs, because the closing commit of a range never touched the table. `tests/unit/test_docs_links_and_commands.py::test_the_table_status_matches_the_task_files` now compares the two markers and fails naming the item, so this one is caught rather than trusted (`UX-131`).
 6. **If your fix changes a number, a mechanism or an explanation an earlier task file presents as current, annotate that file in the same commit.** Not a rewrite — the old figure stays, with one line naming what changed it and when, the way `UX-118` annotated `UX-106`'s superseded explanation: *"a wrong explanation that was believed for a while is worth being able to recognise again"*. `UX-123`'s exec-chain collapse moved `examples/06` from 822 processes to 813 and left three earlier files describing a parser that no longer exists; a later task then quoted 822 fresh, because the convention lived only where one author remembered it. `git grep <old figure> docs/backlog/scenarios` before you commit. This one is judgment-shaped and cannot be a hard test — it is a checklist item because of that (`UX-132`). **It covers mechanisms, not only figures** (`UX-144`), and the precedent `UX-132` itself cites is a mechanism: `UX-118` annotated `UX-106`'s superseded *explanation*. The scope was written as "a number" and the very next range showed why that is too narrow — `UX-130` deleted `UX-118`'s entire seen-set (`g_seen`/`first_stop_for`/`forget_pid`) and `UX-128`'s `initial` restart site, leaving both files describing code that no longer exists, including the worked example the convention was built on. `git grep` the removed identifier as well as the old figure.
    `docs/design/architecture.md`'s **Verification Log is the same shape and takes the opposite rule: it is append-only below its newest entry** (`UX-653`, held by `tests/unit/test_the_verification_log_is_true.py`). An entry names the contract id that was live the day it was written, so a grep-and-replace of a bumped id — right everywhere else in the document — reaches the one block whose whole purpose is to say what an earlier session checked: four `analyze` bumps carried the 2026-08-25 entry from `analyze/v2` to `v6`, one sweep at a time, before architecture review 16 restored it. When `tests/unit/test_no_document_serves_a_retired_contract.py` (`UX-353`) reddens on an old entry, **the green meant is the marker word** — say in that entry that the id is *superseded* — not the sweep. Both reach green; only one keeps the record, and the sweep is the cheaper reflex — which is why it won four times running and why the rule is written down here rather than remembered. The newest entry is exempt, because every round that re-grounds the document rewrites it: freezing that one would forbid the log's only working mechanism. Nothing about this applies to the contract tables above the log, where a bumped id is *supposed* to be swept forward, and the guard reads the log's entries only.
 
@@ -139,7 +139,7 @@ Round 80's 8m52s is **not reproducible on the tree that produced it**: the same 
 
 10. **Does this change what `docs/design/architecture.md` or the spec says is true? Then they change in the same commit.** The user's observation, and it is measurable: when `UX-233` was filed, `architecture.md` still described three analysis planes and stopped at round 20 — before the entire viewer axis (the server, the schema-driven page, the export) and before the contract wave that followed it — and five of the eight published schemas were named in no document at all. Documentation that has fallen a whole axis behind is what makes a big refactor expensive to price, which is exactly the cost the observation names. The mechanical half is guarded: `tests/unit/test_the_documents_keep_up_with_the_contracts.py` asserts every schema id the code emits appears in the spec's Part 32.5 and in the architecture inventory, and that neither names one nothing emits. The judgment half — a *mechanism* the document describes and your change moved — is a checklist item for the same reason item 6 is.
 
-11. **Does this change need documentation you are not writing now? File it before the commit lands.** There were two escape valves for work a session cannot do — a bug you notice becomes a tracker row (`§2.5`), and a doc your change made *wrong* is fixed in the same commit (item 10) — and no door at all for the third and commonest shape: *this needs a proper explanation, and writing it well is half a session's work.* That thought had nowhere to go, so it became a comment, or nothing. Round 28 produced three instances and all three survived only because someone happened to say so out loud: `capacity_recommendation` and `memory_envelope` reach no consumer, and `bga/whatif.py`'s convention was documented only in its own docstring. The rule is the same shape as `§2.5` and costs the same: a row in `docs/backlog/scenarios/README.md` — id, one line, 🔴, topic `docs` — in the commit that creates the debt. A task file can come later; naming the gap is the minimum. If you decide the gap is not worth documenting, say that in the Outcome instead — a stated decline is a decision, and silence is not. `tests/unit/test_documentation_debt_has_a_door.py` holds the mechanical half: a filing that defers documentation must name where it went (`UX-237`).
+11. **Does this change need documentation you are not writing now? File it before the commit lands.** There were two escape valves for work a session cannot do — a bug you notice becomes a tracker row (`§2.5`), and a doc your change made *wrong* is fixed in the same commit (item 10) — and no door at all for the third and commonest shape: *this needs a proper explanation, and writing it well is half a session's work.* That thought had nowhere to go, so it became a comment, or nothing. Round 28 produced three instances and all three survived only because someone happened to say so out loud: `capacity_recommendation` and `memory_envelope` reach no consumer, and `bga/whatif.py`'s convention was documented only in its own docstring. The rule is the same shape as `§2.5` and costs the same: a task file under `docs/backlog/scenarios/` — id, one line, 🔴, topic `docs`; its header is its row (`UX-2413`) — in the commit that creates the debt. Its sections can come later; naming the gap is the minimum. If you decide the gap is not worth documenting, say that in the Outcome instead — a stated decline is a decision, and silence is not. `tests/unit/test_documentation_debt_has_a_door.py` holds the mechanical half: a filing that defers documentation must name where it went (`UX-237`).
 12. **`docs/spec/specification.md` is ground truth, and Part 32 is the one Part a round may edit.** `UX-556` is what settled the boundary, because a round hit it and read it two ways. The spec's contract registry said "The last four are **written but not printable**" of a set that is six (`unprintable()` less `superseded()`) and that four rows follow; `UX-549` fixed the architecture's copy of the same sentence and filed the spec's, reading the rule as forbidding the edit. It does not: the sentence is at line 1694 and Part 32 spans 1515-1963, so it was inside the permitted region the whole time (the range is derived by `test_the_spec_outside_part_32_is_read_only.py`, which also digests everything outside it). **The Part, not the table** — a rule that lets you correct a registry row but not the sentence counting the rows is not a boundary, it is an accident of where someone drew the line. Everything outside Part 32 stays read-only for a round; a factual error there is filed, not fixed. And the second half, which is what stops this recurring: **a counted figure in Part 32 is derived by a guard, never restated in prose.** Both copies of this error were prose nothing checked. `tests/unit/test_a_counted_figure_is_derived.py::TestTheSpecCountsItsOwnTable` reads the count and the position off the table's own rows.
 
 13. If the acceptance test does **not** pass after your change, leave status at 🟡 (In Progress) with a note on what's blocking, and stop — do not mark it 🟢 "mostly working."
@@ -471,6 +471,7 @@ tools/dev_touching.py        the tests that name what your diff touched, plus th
                              can hold a record any more (UX-997)
 tools/dev_docs_only.py, dev_docs_lane.py  whether a PR is docs only, and the doc
                              guards its one-Python CI lane runs (UX-956)
+tools/dev_new_tests.py       a PR's added or changed test files, again on the floor Python beside CPU burners
 tools/dev_lint_docs.py       the markdown list `lint-docs` scans, or only what a
                              diff changed, for push-check
 tools/dev_touch_map.py       which test files executed which module, off CI's own
@@ -686,7 +687,7 @@ docs/spec/specification.md v9 spec, ground truth - use line ranges, never read w
 docs/design/architecture.md  all three planes plus the viewer axis and the contracts
 docs/design/directions.md    where the tool is going, argued · roles.md  who it answers to
 docs/design/graph-narrowing.md  what a key covers against what an output depends on: Direction 21's evidence
-docs/backlog/scenarios/README.md   active backlog index - start here
+docs/backlog/scenarios/README.md   backlog prose; the open table is `dev_close_task.py --index`
 docs/backlog/scenarios/closed/     every closed row, verbatim, in chunks; `closed_rows()`
 docs/backlog/progress-tracker.md   closed spec-compliance backlog - archaeology only
 CLAUDE.md                  the day-one page, loaded every session; this guide is the rule
@@ -753,14 +754,16 @@ A quick correctness sanity check with this fixture: the Attribution Breakdown sh
 Round obligations are scattered; round 104 closed from memory and
 missed two, both caught by CI (`UX-763`). In order:
 
-1. Each row moves, both markers, one commit:
-   `dev_close_task.py UX-NNN --move --note-file F` (`UX-768`) —
+1. Each row moves, both markers, one commit; no index line is edited, the open
+   table is derived (`UX-2413`): `dev_close_task.py UX-NNN --move --note-file F` (`UX-768`) —
    `test_the_table_status_matches_the_task_files`.
 2. The index counts, printed rather than committed (`UX-501`, `UX-996`):
    `dev_close_task.py --counts` —
    `test_the_index_counts_match_the_rows_they_index`.
 3. A ledger row per subagent, with its friction line:
-   `dev_track_cost.py --append` (`UX-666`) —
+   `dev_track_cost.py --ledger T --round N --append` writes
+   the round's fragment under `docs/audits/runs/`, one per round; `agent-runs.md`
+   froze at round 236 (`UX-666`, `UX-2413`) —
    `test_a_run_is_priced.py::TestTheRowIsWritten`.
 4. The touch-map spread, printed rather than committed (`UX-756`,
    `UX-996`): `dev_touching.py --spread` —
@@ -768,8 +771,11 @@ missed two, both caught by CI (`UX-763`). In order:
 5. The round document, its `## Agents` table from step 3's rows or
    stating none ran —
    `test_a_run_is_priced.py::TestEveryRegisteredRoundPricesItsAgents`.
-6. `docs/audits/directions-history.md`'s history row and the `docs/audits/README.md` link —
-   `test_the_round_history_names_every_audit.py` (`UX-583`).
+6. Nothing to type: `docs/audits/directions-history.md`'s history table and the
+   `docs/audits/README.md` round list froze at round 236, and
+   the round register is derived (`dev_round_register.py`, gitignored, published to
+   `records` by CI) from the round document's H1, so a lane writes only its own
+   round's files (`UX-2413`) — `test_two_rounds_close_without_a_shared_line.py`.
 7. The gate, last: `make push-check` on the commit about to push —
    `test_the_gate_covers_the_pushed_commit.py` (`UX-762`, `UX-948`).
    Steps 1-6 are commits too, so a gate before them is stale by ship
@@ -782,7 +788,6 @@ missed two, both caught by CI (`UX-763`). In order:
 
 **Self-reference (`UX-744`):** a history-derived figure cannot name
 the commit that first states it. Step 2 counts rows, not commits
-(`UX-501`); a register counting *rounds* is one round behind by
-construction, caught up next round.
+(`UX-501`).
 
 Each step names the guard it already has, and replaces none. Steps 1-6 are the `closer` agent's recipe (`UX-1039`).

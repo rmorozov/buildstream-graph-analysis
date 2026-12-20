@@ -12,6 +12,8 @@ import token_fault
 
 from tools.jobserver import _io
 
+pytestmark = pytest.mark.bst_job
+
 BWRAP = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--unshare-pid"]
 BWRAP += ["--unshare-user", "--die-with-parent"]
 

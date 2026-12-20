@@ -592,6 +592,42 @@ jobs:
         run: |
           python tools/dev_junit_tail.py "${{ runner.temp }}/junit.xml"
 
+  # `UX-2410`: a pull request's added or changed test files, again on the floor Python, repeated beside CPU burners.
+  new-tests:
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-tags: true
+          fetch-depth: 0
+
+      # A literal, not fromJSON: the floor in pyproject.toml's requires-python.
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -e ".[dev]"
+
+      - name: Install strace
+        run: sudo apt-get update && sudo apt-get install -y strace
+
+      - name: Read the records branch the suite reads
+        run: python tools/dev_records.py fetch || true
+
+      - name: Allow a user namespace to mount
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: The test files this diff adds or changes, repeated beside load
+        # `HEAD^1`: the merge ref's own first parent, as in `changes` (`UX-991`).
+        run: |
+          set -o pipefail
+          git diff --name-only --diff-filter=d HEAD^1 \
+            | tools/ci_lab_cgroup.sh python tools/dev_new_tests.py --run
+
   # The AI-native SDLC playbook's Test stage: the eval suite runs "on
   # any change to `CLAUDE.md`, skills or hooks, since that configuration
   # steers the agent and deserves the regression testing that code
@@ -860,6 +896,11 @@ jobs:
         run: |
           python tools/dev_area_pages.py --out "$RUNNER_TEMP/areas" \
             --link-base "https://github.com/${{ github.repository }}/blob/${{ github.sha }}/docs/backlog/scenarios"
+      # `UX-2413`: the round register is untracked; records carries it, routed by `PAGE_HOMES`.
+      - name: Write the round register, links pinned to this sha
+        run: |
+          python tools/dev_round_register.py --out "$RUNNER_TEMP/areas" \
+            --link-base "https://github.com/${{ github.repository }}/blob/${{ github.sha }}/docs/audits"
       - name: Publish the pages this run wrote
         run: python tools/dev_records.py publish --pages "$RUNNER_TEMP/areas"
 
@@ -1558,9 +1599,16 @@ jobs:
           }
           echo "58 bst-gated tests ran, none skipped."
 
+      - name: What skips without bst, with bst present
+        # UX-2412: a pull request runs the tests whose skip this job satisfies (`bst_job`), not the suite a second time.
+        if: github.event_name == 'pull_request'
+        run: tools/ci_lab_cgroup.sh python -m pytest -m "bst_job and not bst and not lab_root" -n auto -p no:cacheprovider
+
       - name: The whole suite, with bst present
         # The tier does not live in isolation: an extraction change can
         # break an unmarked test only when a real bst produced the input.
+        # UX-2412: every event but a pull request (push, and the dispatch that checks a lock commit); a pull request runs the lane above.
+        if: github.event_name != 'pull_request'
         run: tools/ci_lab_cgroup.sh make test
 
   bst-examples:

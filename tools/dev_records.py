@@ -23,7 +23,7 @@ gitignored, so `_dirty` hashes rather than trusting `git diff`, which
 reads nothing for a path outside the index at all. `--pages DIR`
 (`UX-1000` T2) overlays `docs/backlog/areas/` from that directory's
 `.md` files onto the same commit, beside whichever of the five paths
-this run also changed.
+this run also changed; `round-register.md` lands in `docs/audits/` (`UX-2413`).
 """
 
 import argparse
@@ -58,6 +58,18 @@ BASELINE = REPO / "tests" / ".records-baseline.json"
 #: confirmed the tree reflects, for `publish` to check itself against
 #: before it overlays onto whatever tip is current *now*.
 BASE_KEY = "bga.records-base"
+#: `UX-2413`: a page published beside the area pages whose records path is not `docs/backlog/areas/<name>`.
+PAGE_HOMES = {
+    "round-register.md": "docs/audits/round-register.md",
+    "open-index.md": "docs/backlog/open-index.md",
+}
+AREAS = "docs/backlog/areas/"
+
+
+def _page_home(name):
+    return PAGE_HOMES.get(name, AREAS + name)
+
+
 BOT_ENV = {
     "GIT_AUTHOR_NAME": "github-actions[bot]",
     "GIT_COMMITTER_NAME": "github-actions[bot]",
@@ -180,21 +192,19 @@ def _records_tip():
 
 
 def _pages_dirty(pages_dir, tip):
-    """Whether `pages_dir`'s `.md` files differ from `docs/backlog/areas/`
-    at `tip` - name set or content, either counts (`UX-1000` T2).
-    `tip is None` (nothing ever published) counts any local page as new,
-    same as `_dirty` reading `None` for the five record paths."""
+    """Whether `pages_dir`'s `.md` files differ from their homes at `tip` -
+    the area pages by name set or content, a `PAGE_HOMES` page by content
+    (`UX-1000` T2, `UX-2413`). `tip is None` (nothing ever published)
+    counts any local page as new, same as `_dirty` reading `None` for the
+    five record paths."""
     local = sorted(pathlib.Path(pages_dir).glob("*.md"))
     if tip is None:
         return bool(local)
-    names = {p.name for p in local}
-    listed = _git("ls-tree", "--name-only", tip, "docs/backlog/areas/")
-    tip_names = {pathlib.Path(n).name for n in listed.stdout.split()}
-    if names != tip_names:
+    areas = [p for p in local if p.name not in PAGE_HOMES]
+    listed = _git("ls-tree", "--name-only", tip, AREAS)
+    if {p.name for p in areas} != {pathlib.Path(n).name for n in listed.stdout.split()}:
         return True
-    return any(
-        _git("show", f"{tip}:docs/backlog/areas/{p.name}").stdout != p.read_text(encoding="utf-8") for p in local
-    )
+    return any(_git("show", f"{tip}:{_page_home(p.name)}").stdout != p.read_text(encoding="utf-8") for p in local)
 
 
 def publish(argv=None):
@@ -248,7 +258,7 @@ def publish(argv=None):
                     "update-index",
                     "--add",
                     "--cacheinfo",
-                    f"100644,{blob},docs/backlog/areas/{src.name}",
+                    f"100644,{blob},{_page_home(src.name)}",
                     env=index_env,
                     check=True,
                 )
@@ -257,7 +267,7 @@ def publish(argv=None):
         shutil.rmtree(scratch, ignore_errors=True)
     parents = [] if seeding else ["-p", tip]
     commit_env = {**os.environ, **BOT_ENV}
-    label = ", ".join(changed + (["docs/backlog/areas/"] if pages_changed else []))
+    label = ", ".join(changed + (["pages"] if pages_changed else []))
     commit = _git("commit-tree", tree, *parents, "-m", f"records: {label}", env=commit_env, check=True).stdout.strip()
     pushed = _git("push", "origin", f"{commit}:{RECORDS_REF}")
     if pushed.returncode:

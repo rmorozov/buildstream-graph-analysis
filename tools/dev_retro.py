@@ -8,7 +8,7 @@ that shows it - the input to a weekly `retro`.
 Reads only lines **added** since `--since` (`git log -p --since`, so a
 line filed before the window is never counted) to three sources: the
 bookkeeping ledger (`UX-998`, `docs/backlog/bookkeeping.md`), the
-friction cell of every new `docs/audits/agent-runs.md` row, and the
+friction cell of every new `docs/audits/agent-runs.md` or `docs/audits/runs/` row, and the
 `Class:`/`Guard:` fields of every task file whose Status turned green
 in the window. `--since` defaults to the newest `docs/audits/retro-*.md`
 date, else 7 days back.
@@ -35,6 +35,7 @@ import dev_records
 REPO = pathlib.Path(__file__).resolve().parents[1]
 BOOKKEEPING = "docs/backlog/bookkeeping.md"
 LEDGER = "docs/audits/agent-runs.md"
+RUNS = "docs/audits/runs"
 SCENARIOS = "docs/backlog/scenarios"
 
 RETRO_DATE = re.compile(r"^retro-(\d{4}-\d{2}-\d{2})\.md$")
@@ -130,17 +131,23 @@ def bookkeeping_findings(added):
     return findings, weeks
 
 
+def ledger_added(repo, since, sign="+"):
+    """`added_lines` over the frozen ledger and the per-round fragments, `None` if neither exists (`UX-2413`)."""
+    parts = [a for path in (LEDGER, RUNS) if (a := added_lines(repo, path, since, sign)) is not None]
+    return sum(parts, []) if parts else None
+
+
 def ledger_findings(repo, since):
-    """`(findings, no_command)` from `added_lines(repo, LEDGER, since)`:
+    """`(findings, no_command)` from `ledger_added(repo, since)`:
     a friction cell reporting nothing (`NO_FINDING`) is not a finding at
     all; a cell naming a token keys as `<agent> · <token>`; a cell with
     neither is counted in `no_command`, outside the classed/unclassed
     total - its class is unknowable, not missing."""
-    added = added_lines(repo, LEDGER, since)
+    added = ledger_added(repo, since)
     if added is None:
         return [], 0
     # A row rewritten in the window (UX-1351 widened every row) is not a new run.
-    gone = added_lines(repo, LEDGER, since, "-") or []
+    gone = ledger_added(repo, since, "-") or []
     removed = {tuple(c) for _date, line in gone if (c := _nine_cells(line))}
     out, no_command = [], 0
     for _date, line in added:

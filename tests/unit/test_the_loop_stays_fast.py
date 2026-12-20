@@ -680,12 +680,6 @@ class TestTheCloseHelperRefusesTheJudgementParts:
             f"## Motivation\n\nNo Outcome section, which is the point.\n",
             encoding="utf-8",
         )
-        readme = scenarios / "README.md"
-        text = readme.read_text(encoding="utf-8")
-        marker = "\n## UX-333"
-        assert marker in text, "the open table's end moved"
-        row = f"| {uid} | [a row this guard wrote]({slug}.md) | guards | Low | — | \U0001f534 |\n"
-        readme.write_text(text.replace(marker, "\n" + row + marker, 1), encoding="utf-8")
         return uid, scenarios
 
     def test_move_refuses_without_the_one_line_nobody_can_write_for_you(self, tmp_path):
@@ -696,11 +690,11 @@ class TestTheCloseHelperRefusesTheJudgementParts:
 
     def test_move_refuses_a_task_file_with_no_outcome(self, tmp_path):
         uid, scenarios = self._backlog_with_an_open_row(tmp_path)
-        before = (scenarios / "README.md").read_bytes()
+        before = sorted((p.name, p.read_bytes()) for p in scenarios.glob("*.md"))
         done = self._run(uid, "--move", "--note", "x" * 20, "--scenarios", str(scenarios))
         assert done.returncode == 2, done.stdout + done.stderr
         assert "no Outcome section" in done.stderr, done.stderr
-        assert (scenarios / "README.md").read_bytes() == before, "a refused --move still wrote to the index"
+        assert sorted((p.name, p.read_bytes()) for p in scenarios.glob("*.md")) == before, "a refused --move wrote"
 
     def test_the_verify_skill_cites_the_helper(self):
         """A scaffold nobody is told about is a scaffold nobody uses."""
@@ -777,7 +771,7 @@ class TestTheIndexIsDerivedNotMerged:
             for line in table.splitlines()
             if line.startswith("| ") and not line.startswith("| Topic")
         ]
-        rows = len(close_task.row_ids(close_task.INDEX)) + len(close_task.closed_ids())
+        rows = len(close_task.open_ids()) + len(close_task.closed_ids())
         assert sum(totals) == rows, f"the topic table accounts for {sum(totals)} of {rows} rows"
 
     def test_no_row_is_left_in_the_unclassified_bucket(self, monkeypatch):
@@ -823,7 +817,6 @@ class TestTheIndexIsDerivedNotMerged:
         victim.write_text(re.sub(r" \| \*\*Topic:\*\* [a-z]+", "", text, count=1), encoding="utf-8")
 
         monkeypatch.setattr(close_task, "SCENARIOS", scenarios)
-        monkeypatch.setattr(close_task, "INDEX", scenarios / "README.md")
         monkeypatch.setattr(close_task, "CLOSED", scenarios / "closed.md")
         of = close_task.topics()
         assert [uid for uid, topic in of.items() if topic == close_task.TOPIC_UNKNOWN] == ["UX-01"], (

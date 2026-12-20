@@ -140,8 +140,8 @@ class TestTheReadersTakeBothWidths:
         assert (old["cost"], old["outcome"]) == (None, "PASS")
         assert (new["cost"], new["outcome"]) == (0.02, "PASS")
 
-    def test_the_live_ledger_is_ten_cells_wide(self):
-        lines = (REPO / "docs/audits/agent-runs.md").read_text(encoding="utf-8").splitlines()
+    def test_the_live_ledger_and_its_fragments_are_ten_cells_wide(self):
+        lines = dev_process_bands.ledger_text().splitlines()
         rows = [r for r in lines if r.startswith("| ") and r.split("|")[1].strip().isdigit()]
         assert rows and {len(r.split("|")) - 2 for r in rows} == {10}
 

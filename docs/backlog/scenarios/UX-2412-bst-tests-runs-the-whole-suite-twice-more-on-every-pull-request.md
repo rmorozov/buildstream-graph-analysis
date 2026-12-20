@@ -1,6 +1,6 @@
 # UX-2412: bst-tests runs the whole suite twice more on every pull request
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the workflow review of 2026-12-19 and its advisor pass (Ruslan's thread "Review agentic workflow cost and speed"; doc https://claude.ai/artifact/4Tzjvg2kazhEvMBWofGuou) | **Serves:** every lane's push-to-green cycle | **Topic:** guards | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟡 In Progress — built and verified; the two-run reading on the runner is owed | **Depends on:** — | **Found by:** the workflow review of 2026-12-19 and its advisor pass (Ruslan's thread "Review agentic workflow cost and speed"; doc https://claude.ai/artifact/4Tzjvg2kazhEvMBWofGuou) | **Serves:** every lane's push-to-green cycle | **Topic:** guards | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_a_pull_request_runs_what_skips_without_bst.py`
 
@@ -46,3 +46,31 @@ Sharding `test (3.12)`; the suite's growth itself; the push run's matrix.
 
 Two pull-request runs on one sha, before and after: the union of test ids run is unchanged, no id runs more than once
 per image, and the run's wall is pasted for both. A census entry dropped from the selection reds the job.
+
+## Outcome
+
+On a pull request `bst-tests` keeps the pinned `-m bst` tier (56) and adds `-m "bst_job and not bst and not lab_root"`;
+the whole suite with bst present runs on every event but a pull request (push, and the dispatch that checks a lock
+commit, which `== 'push'` would have dropped). conftest marks `bst_job` at collection on every skip whose reason is in
+`BST_JOB_REASONS` (19 of the census, two excluded by name), and fails a session where such a skip carries neither mark.
+
+### Measured so far (container)
+
+| reading | result |
+|---|---|
+| `pytest --collect-only -q -m "bst_job and not bst and not lab_root"` | 59 of 21,150 (47 by reason at collection, 12 by mark, one the verifier's busybox case) |
+| main's last push: `test (3.12)` skipped against `bst-tests` skipped | 245 against 134: 111, beside 56 + 59 = 115 |
+| an unmarked body skip with a lane reason in `pytest tests -m "not lab_root"` | the session fails naming it |
+
+### Mutations verified red and reverted
+
+| # | mutation | reddened |
+|---|---|---|
+| M1 | the journey's reason out of `BST_JOB_REASONS` | 2 |
+| M2 | `tally_lane` dropped from the logreport hook | 1 |
+| M3 | the session-end complaint dropped | 1 |
+| M4 | the collection clause inert | 1 |
+| M5 | the whole-suite `if:` removed | 1 |
+
+The runner half of the Acceptance Test (two pull-request runs, the union of ids and the wall) is read on the round's
+pull request; f-string reasons (`test_spine_auto_policy.py`) ride a class mark the runtime clause cannot check.

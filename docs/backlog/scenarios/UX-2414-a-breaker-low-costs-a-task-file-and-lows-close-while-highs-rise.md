@@ -1,6 +1,6 @@
 # UX-2414: a breaker Low costs a task file, and Lows close while Highs rise
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the workflow review of 2026-12-19 and its advisor pass (Ruslan's thread "Review agentic workflow cost and speed"; doc https://claude.ai/artifact/4Tzjvg2kazhEvMBWofGuou) | **Serves:** the backlog overviews and the architect, who read every open row | **Topic:** guards | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the workflow review of 2026-12-19 and its advisor pass (Ruslan's thread "Review agentic workflow cost and speed"; doc https://claude.ai/artifact/4Tzjvg2kazhEvMBWofGuou) | **Serves:** the backlog overviews and the architect, who read every open row | **Topic:** guards | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** test_a_breaker_low_is_one_line_until_seen_twice.py; test_open_lows_are_parked_out_of_the_overview.py; test_an_areas_open_highs_are_taken_before_its_lows.py
 
@@ -46,3 +46,42 @@ The breaker's High and Medium rows; its pass budget (`UX-1905`); closing the par
 
 A breaker report carrying one High and two Lows yields one task file and two lines; a plan scheduling a Low over an
 open High in its area reds; the count of rows filed per breaker pass is pasted for the round before and after.
+
+## Outcome
+
+(1) A breaker Low is `- low · `path` · class · what breaks · `input`` under `## Breaker Lows` in the round
+document, keyed `sha1("normpath · class")[:7]`; a key in two round documents needs a task file with its `**Low:**`
+header, and a breaker Low task file from `UX-2470` on needs that second sighting (`low_problems()` in `--check`).
+(2) `dev_close_task.py --open` shows High and Medium and parks the Lows behind one line; the orient skill names it as
+the overview's default reading. (3) `outranked()` refuses an area's Low while its open 🔴/🟡 Highs wait: `--open
+<ids>` exits 1 at plan time (named in the decompose skill), `--move` refuses without `--over-high <why>`, which lands
+in the closed row; a Low from `UX-2470` on must name its `**Area:**`.
+
+### The gap and the close, measured (container, real tree)
+
+| reading | before | after |
+|---|---|---|
+| rows filed per breaker pass | r228 6 over 4 passes (4 Low), r229 0 over 3, r231 4 over 4 (4 Low) | a first-sighting Low files 0; a report with one High and two Lows files one task file (`test_a_report_with_one_high_and_two_lows_files_only_the_high`) |
+| default reading | 230 open rows (`--index`) | 113 (`--open`): `117 Lows parked, by area: tools 87, unassigned 21, bga 6, tests 2, bga/viewer 1` |
+| an outranked Low closed without a reason | allowed | rc 2, tree checksum unchanged (verifier) |
+
+### Mutations verified red and reverted
+
+| # | mutation | reddened |
+|---|---|---|
+| M1 | `SIGHTINGS_FOR_A_ROW` 2 to 1 | 6 |
+| M2 | first-sighting refusal dropped | 1 |
+| M3 | `--open` priority filter dropped | 2 |
+| M4 | `outranked()` ignores Area / status | 6 / 3 |
+| M5 | `--move` refusal removed / reason not written | 1 / 1 |
+| M6 | the path not normalised (verifier) | 1 |
+| M7 | the heading matched case-sensitively | 7 |
+| M8 | only `- low` checked for the form | 1 |
+| M9 | a new arealess Low accepted | 1 |
+
+### Deviation from the Required Fix
+
+The rule folds into two existing rules-card rows (the card is at its 80-line cap). Area is the ordering key: `tools`
+holds 23 of 26 open Highs and 87 of 117 Lows, so a tools Low needs `--over-high` until those drain, which is the
+"or says why not". The 21 arealess Lows filed before `UX-2470` are not outranked. The after count per breaker pass
+is read at the next round with a breaker.

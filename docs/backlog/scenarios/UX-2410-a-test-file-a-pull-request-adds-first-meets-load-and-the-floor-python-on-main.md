@@ -1,6 +1,6 @@
 # UX-2410: a test file a pull request adds first meets load and the floor Python on main
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the workflow review of 2026-12-19 and its advisor pass (Ruslan's thread "Review agentic workflow cost and speed"; doc https://claude.ai/artifact/4Tzjvg2kazhEvMBWofGuou) | **Serves:** main's push runs, which every lane's catch-up reads | **Topic:** guards | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the workflow review of 2026-12-19 and its advisor pass (Ruslan's thread "Review agentic workflow cost and speed"; doc https://claude.ai/artifact/4Tzjvg2kazhEvMBWofGuou) | **Serves:** main's push runs, which every lane's catch-up reads | **Topic:** guards | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `test_a_pull_requests_new_tests_meet_load_and_the_floor.py`
 
@@ -54,3 +54,45 @@ The full matrix on pull requests (`test (3.11)` ran 79 min on main); deflaking a
 
 Replayed on the pre-fix commits of UX-2181 and UX-2002, the job reds on both; with the repeat count set to one and the
 floor leg removed, it passes both. Its wall on a diff touching three test files is pasted.
+
+## Outcome
+
+`tools/dev_new_tests.py` and the `new-tests` job (pull requests only, Python 3.11 literal, `fetch-depth: 0`, under
+`tools/ci_lab_cgroup.sh`): the diff's added or changed test files plus the importers of a changed `tests/` helper,
+run as sequential `python -m pytest FILES -n auto -m "not lab_root"` sessions beside ceil(1.5 x nproc) burners, up
+to 30 times, stopping at the first red or past 20 minutes. The suite stays on 3.12 alone.
+
+### The gap and the close, measured (container, 4 cores)
+
+| replay | command | result |
+|---|---|---|
+| UX-2181 pre-fix 17ddc049c, 3.11, 43 files (`git diff --name-only 595bb5f85^ c7c5083aa`), 1 run, 0 burners | `--run --repeats 1 --burners 0` | 5 minted failures, RED, 592 s |
+| UX-2181 fix d7c4ae762, same | same | 1926 passed, green, 540 s |
+| UX-2181 pre-fix, 3.13 (floor leg removed), minted file, 1 run | `run([...], repeats=1, burners=0)` | 194 passed, green, 79 s |
+| UX-2002 pre-fix f9dac400f, 3.11, minted file, 6 burners | `run([...], repeats=8, deadline_min=35, burners=6)` | 7 green, run 8 RED: J4 waited 0.0102 s > 0.01, 183 s |
+| UX-2002 fix 6fe4eebc0, same | `repeats=30, deadline_min=20, burners=6` | 30 of 30 green, 682 s |
+| three small test files, 3.13, defaults | `--run` | 10 of 10 runs, 6 burners, 90 s |
+
+So each pre-fix commit reds the job and each single plain run passes: UX-2181 only on the floor, UX-2002 only under
+load (1 run in 8). The default rose from 10 to 30 repeats on that rate: P(catch) at 1/8 per run is 74% at 10 and
+98% at 30; the 20-minute deadline bounds a large diff (a 9.8-minute run stops after its third).
+
+### Mutations verified red and reverted
+
+| # | mutation | reddened |
+|---|---|---|
+| M1 | drop the helper-import edge | 1 |
+| M2 | the job on "3.12" | 1 |
+| M3 | burners fixed at 4 | 5 |
+| M4 | `_reap` removed | 2 |
+| M5 | no stop at the first red | 1 |
+| M6 | files back in `PYTEST_ADDOPTS` (verifier hold) | 2 |
+| M7 | `-m lab_root` for `-m "not lab_root"` | 1 |
+| M8 | burners spawned before the `try` (blind verifier) | 1 |
+
+### Deviation from the Required Fix
+
+None in route. The verifier found the first build passed the file list through `PYTEST_ADDOPTS`, which every
+nested pytest a selected test spawns inherits (a false red, or an unbounded process chain); the list is in argv now
+and ruff S603 is forced in the baseline under this id. A SIGKILL of the tool still orphans its burners; the runner
+is thrown away after the job. The job's wall on the runner is read on the round's pull request.

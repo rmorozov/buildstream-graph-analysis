@@ -1,6 +1,6 @@
 # UX-2413: lanes collide on six registers each of them appends to
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the workflow review of 2026-12-19 and its advisor pass (Ruslan's thread "Review agentic workflow cost and speed"; doc https://claude.ai/artifact/4Tzjvg2kazhEvMBWofGuou) | **Serves:** every lane that lands while another is open, and the steward | **Topic:** guards | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the workflow review of 2026-12-19 and its advisor pass (Ruslan's thread "Review agentic workflow cost and speed"; doc https://claude.ai/artifact/4Tzjvg2kazhEvMBWofGuou) | **Serves:** every lane that lands while another is open, and the steward | **Topic:** guards | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** test_two_rounds_close_without_a_shared_line.py
 
@@ -56,3 +56,42 @@ Code conflicts; `tests/quality_baseline.json`; what each register is read for (a
 
 Two scratch branches that each close a different round merge in both orders with no conflict and
 `dev_close_task.py --check` clean; a lane-branch edit to a derived register reds a guard.
+
+## Outcome
+
+A lane writes only its own round's files. `docs/backlog/scenarios/README.md` lost its 230-row open table
+(`dev_close_task.py --index` derives it from the headers; `--move` touches no index line); `round-register.md` is
+untracked and gains the round document's H1 and a link; `agent-runs.md`, `directions-history.md`'s history and
+`docs/audits/README.md`'s round list froze at 236; new run rows go to `docs/audits/runs/round-N.md` through one loader
+(`dev_process_bands.ledger_runs`). CI's `area-pages-publish` writes `open-index.md` and `round-register.md` to
+records (`PAGE_HOMES`), checked on a depth-1 clone into a local bare remote.
+
+### The gap and the close, measured (container)
+
+| reading | before (main 5e09bdf53) | after |
+|---|---|---|
+| catch-ups conflicting on these registers, 2026-12-06..19 (first parent) | 31 of 52 paths in the five built here | the walk: 0 |
+| `test_two_rounds_close_without_a_shared_line.py`, both merge orders, `--check` on each | README and ledger tail conflict (`test_the_walk_sees_an_index_row_deleted`) | 16 passed |
+| `--index` against the deleted table | — | 230 ids equal; title, topic, priority, status equal; 27 Serves cells now the header's text; sorted by id |
+| `dev_close_task.py --check` | 0 problems | 0 problems over 11 properties |
+
+### Mutations verified red and reverted
+
+| # | mutation | reddened |
+|---|---|---|
+| M1 | `append_row` back to `agent-runs.md` | 2 |
+| M2 | `git add -f docs/audits/round-register.md` | 1 |
+| M3 | a round-237 row in `directions-history.md` | 1 |
+| M4 | a round-237 link in the audits README | 1 |
+| M5 | a round-237 row in `agent-runs.md` | 1 |
+| M6 | the register's `.gitignore` line removed | 1 |
+| M7 | `_close_one` deletes its README row again | 4 |
+| M8 | `--index` in reverse order / status word dropped / closed ids listed | 3 / 1 / 4 |
+| M9 | the area-pages job writes the register elsewhere | 1 |
+
+### Deviation from the Required Fix
+
+`tests/quality_reference.json` is deferred to `UX-2470`, as the Decision says. The walk's clean merge of the closed
+chunk rests on `.gitattributes`' `merge=union` (deleting it reds the walk); whether GitHub's server merge runs it is
+unmeasured, filed as `UX-2471`. Edits to a pre-237 row of a frozen file are not caught; the guard holds new rounds.
+Ruslan's call on the README table (UX-1000) was asked on 2026-12-20; the table is built out meanwhile.

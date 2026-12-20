@@ -1557,9 +1557,16 @@ jobs:
           }
           echo "56 bst-gated tests ran, none skipped."
 
+      - name: What skips without bst, with bst present
+        # UX-2412: a pull request runs the tests whose skip this job satisfies (`bst_job`), not the suite a second time.
+        if: github.event_name == 'pull_request'
+        run: tools/ci_lab_cgroup.sh python -m pytest -m "bst_job and not bst and not lab_root" -n auto -p no:cacheprovider
+
       - name: The whole suite, with bst present
         # The tier does not live in isolation: an extraction change can
         # break an unmarked test only when a real bst produced the input.
+        # UX-2412: every event but a pull request (push, and the dispatch that checks a lock commit); a pull request runs the lane above.
+        if: github.event_name != 'pull_request'
         run: tools/ci_lab_cgroup.sh make test
 
   bst-examples:

@@ -144,6 +144,8 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(pytest.mark.medium)
         else:
             item.add_marker(pytest.mark.small)
+        if any(mark.kwargs.get("reason") in BST_JOB_REASONS for mark in item.iter_markers("skipif")):
+            item.add_marker(pytest.mark.bst_job)
 
 
 # Every skip reason this suite is known to produce: what each one means,
@@ -657,6 +659,38 @@ KNOWN_SKIP_REASONS = {
 # than it was measured at is a module-level marker that silenced one.
 MAX_PER_REASON = 8
 
+# `UX-2412`: the census reasons `bst-tests` satisfies; a pull request runs what carries one (`bst_job`), a push the suite.
+BST_JOB_REASONS = frozenset(
+    {
+        "buildstream is not installed",
+        "bst not found on PATH",
+        "bst not found on PATH - see docs/spec/ingestion-pipeline.md",
+        "bst and/or buildstream-plugins not available - see docs/spec/ingestion-pipeline.md",
+        "bst/bwrap/bga not all found on PATH - see docs/spec/ingestion-pipeline.md",
+        "bst/bwrap/busybox not all found on PATH - see docs/spec/ingestion-pipeline.md",
+        "bst/bwrap/cc not all found on PATH - see docs/spec/ingestion-pipeline.md",
+        "bst or a staged runtime is missing",
+        "bwrap not on PATH",
+        "bwrap/cc not both on PATH",
+        "this host has no bwrap that runs",
+        "no bwrap for the capture's shim to fall back to",
+        "the preflight's live bst show needs bst, bwrap and buildstream-plugins",
+        "the journey needs bst, bwrap and example 06's staged toolchain (files/toolchain, written by generate_sources.py)",
+        "examples/01 is not staged - run examples/stage_runtimes.sh",
+        "examples/05-cmake-cpp-toolchain's toolchain isn't staged - run stage_cpp_toolchain.sh first",
+        "examples/06 is not staged - run examples/stage_cpp_toolchain.sh",
+        "the toolchain closure isn't staged",
+    }
+)
+
+# A census reason naming bst, bwrap, buildstream or a staged tree that `bst-tests` cannot satisfy, with why.
+BST_JOB_EXCLUDED = {
+    "no pip BuildStream is installed here; the bst-patch CI job reads the table on 2.8.0 and the pin": (
+        "the `bst-patch` job reads the table on 2.8.0 and the pin; `bst-tests` installs one version"
+    ),
+    "the pinned make could not be staged here": "the lab's dtlto arms stage the pinned make themselves, in no `bst-tests` step",
+}
+
 # UX-2275 pass 10: a `-m lab_root` run is root by construction; it may skip only the two v1-freezer cells.
 LAB_ROOT_SKIPS = {"not root: acct cells": 2}
 
@@ -675,20 +709,51 @@ _SKIPS = collections.Counter()
 _BODY_SKIPS = collections.Counter()  # a pytest.skip inside a test body: call phase, invisible to the setup census
 
 
+def _skip_reason(report):
+    """The reason a skipped setup or call report carries, or `None` when it is no skip (an xfail reports skipped)."""
+    if (
+        report.when not in ("setup", "call")
+        or not report.skipped
+        or (report.when == "call" and hasattr(report, "wasxfail"))
+    ):
+        return None
+    reason = ""
+    if isinstance(report.longrepr, tuple) and len(report.longrepr) == 3:
+        reason = report.longrepr[2]
+    return reason.replace("Skipped: ", "").strip()
+
+
 def tally(report, setup=None, body=None) -> None:
     # Read at call time, so a swapped `_SKIPS` or `_BODY_SKIPS` is the one counted.
     setup, body = _SKIPS if setup is None else setup, _BODY_SKIPS if body is None else body
     counter = {"setup": setup, "call": body}.get(report.when)
-    if counter is None or not report.skipped or (report.when == "call" and hasattr(report, "wasxfail")):
-        return  # an xfail reports skipped at call; it is not a skip
-    reason = ""
-    if isinstance(report.longrepr, tuple) and len(report.longrepr) == 3:
-        reason = report.longrepr[2]
-    counter[reason.replace("Skipped: ", "").strip()] += 1
+    reason = _skip_reason(report)
+    if counter is not None and reason is not None:
+        counter[reason] += 1
+
+
+_UNLANED = []  # `UX-2412`: (nodeid, reason) of a skip `bst-tests` would satisfy, from a test in neither of its lanes
+
+
+def tally_lane(report, unlaned=None) -> None:
+    unlaned = _UNLANED if unlaned is None else unlaned
+    reason = _skip_reason(report)
+    if reason in BST_JOB_REASONS and not {"bst", "bst_job"} & set(report.keywords):
+        unlaned.append((report.nodeid, reason))
 
 
 def pytest_runtest_logreport(report):
     tally(report)
+    tally_lane(report)
+
+
+def lane_complaints(unlaned):
+    """A skip `bst-tests` would satisfy, raised by a test its pull-request lane does not select."""
+    return [
+        f"{nodeid} skipped for {reason!r}, a BST_JOB reason, and carries neither `bst` nor `bst_job`: "
+        f"the pull request runs it nowhere with bst. Add `pytestmark = pytest.mark.bst_job` to it."
+        for nodeid, reason in sorted(set(unlaned))
+    ]
 
 
 def skip_census():
@@ -773,7 +838,7 @@ def pytest_sessionfinish(session, exitstatus):
         whole = [str(a).rstrip("/") for a in getattr(session.config, "args", [])] == ["tests"]
         if markexpr not in ("", "not lab_root") or not whole:  # UX-2275: make test's own filter
             return
-        complaints = census_complaints(skip_census())
+        complaints = census_complaints(skip_census()) + lane_complaints(_UNLANED)
     if not complaints:
         return
     reporter = session.config.pluginmanager.get_plugin("terminalreporter")

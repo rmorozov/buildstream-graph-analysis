@@ -45,6 +45,7 @@ from .cache_effectiveness import (
 from .edge_whatif import PROPOSALS_SHOWN
 from .ingest.models import AnalysisResult
 from .plural import plural
+from .replayed_failure import replayed_failure_sentence
 from .units import GIB, human_bytes
 
 # Severity is about what it means for the reader, not about size:
@@ -878,9 +879,10 @@ def _run_blocking_findings(result: AnalysisResult) -> list[dict]:
         # for a compile error that does not exist. `UX-157` fixed that
         # wording in the report and this second site kept it.
         suspended = build_failed.get('suspended')
+        lead = replayed_failure_sentence(failed, build_failed.get('replayed_failures'))
         if failed:
             headline = (
-                f"THIS BUILD FAILED: {plural(build_failed.get('failed_count'), 'element')} "
+                f"{lead + ' ' if lead else ''}THIS BUILD FAILED: {plural(build_failed.get('failed_count'), 'element')} "
                 f"ended in FAILURE ({shown}) — every figure below describes a build "
                 f"that did not complete, and the elements that failed contributed "
                 f"only the time they ran before failing"

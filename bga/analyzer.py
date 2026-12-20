@@ -593,6 +593,9 @@ class BuildEfficiencyAnalyzer:
                     'type': 'build_failed',
                     'failed_count': len(failed),
                     'failed_elements': failed,
+                    'replayed_failures': (getattr(self.run_context, 'build_outcome', None) or {}).get(
+                        'replayed_failures', []
+                    ),
                     'built_count': queue.get('processed') if recorded else None,
                     'scheduled_count': sum(counts) if recorded else None,
                     # UX-164 item 3: what actually happened to the rest.

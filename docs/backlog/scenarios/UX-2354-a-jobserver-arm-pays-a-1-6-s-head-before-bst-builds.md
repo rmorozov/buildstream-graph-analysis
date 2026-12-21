@@ -157,6 +157,10 @@ v4:        track B's amendments, from breaker pass 3's six findings (no new High
                 session id is the show's (buildbox-casd calls setpgrp and survives a group kill). Only a show still
                 running when the teardown starts: the sweep runs before it is reaped, while its zombie pins the
                 pid, and a show that exited by itself is never signalled (the verifier's pid-reuse hold).
+                Review (Codex r4995919087, breaker): the ready thread drains the pipes and leaves the show
+                unreaped (waitid WNOWAIT); only the teardown reaps it, after sweeping its session in rounds, so
+                the zombie pins the sid throughout. A show that exited first still has its other members swept.
+                kill() is serialised (the thread's timeout and the teardown); a stat `Z` with a live thread is live.
              3. A bare `bst build`, with no target, keeps today's serial order.
              4. `-C`, `-c` and a relative XDG_CONFIG_HOME resolve against project_dir; `options:` is parsed as
                 YAML, so a quoted "max-jobs" counts. A mismatch prints one warning line, `jobserver_pool.max_jobs`
@@ -430,7 +434,7 @@ max-jobs for all 11 config rows (2.8.2 and 2.8.0: 1 passed), the bst-tier pin 57
 | `refused` not on the decision row | the row, the written shim | 2 failed, 38 passed |
 | `joined N/M` counts a refusal | the arms-script row | 1 failed, 39 passed |
 | an auto arm with 0 joins passes | the arms-script row | 1 failed, 39 passed |
-| a show that exited by itself is signalled | never signalled; its pid reused by a setsid process | 2 failed, 41 passed |
+| a show that exited by itself is signalled; review (Codex, breaker x2): exited path unswept, thread reaps, one sweep round, old early return, kill() unlocked, stat Z read as dead, rc from returncode | never signalled; pid pinned until the teardown; a daemon outliving the show (held, closed, forking, threaded); two kills; the drain's rc | 2 failed, 41 passed; 4, 7, 1, 3, 1, 1, 1 failed |
 | the products read before the held signals | an interrupt there still copies the books | 1 failed, 39 passed |
 | review: the pid-reuse cell without `lab_root` | the root step selects it; `-m lab_root` selects 0 | 1 failed, 44 passed |
 | review: the file out of ci.yml's root step; the bst pin back at 57 | root step; `..._bst_tier_pin_matches_what_collects` | 1 failed each |

@@ -1,5 +1,5 @@
 {
-  "paths": [".claude/hooks", "bga", "tools"],
+  "paths": ["tests/unit/test_a_jobserver_arm_execs_bst_beside_its_show.py", "tools/bst_show_beside.py"],
   "files": {
     ".claude/hooks/agent_worktree_limits.py": {"duplicate_blocks": 0, "file_lines": 128, "longest_function": 23},
     ".claude/hooks/codex_before_merge.py": {"duplicate_blocks": 0, "file_lines": 185, "longest_function": 17},
@@ -97,6 +97,7 @@
     "bga/validation/invariants.py": {"duplicate_blocks": 1, "file_lines": 440, "longest_function": 407},
     "bga/validation/provenance.py": {"duplicate_blocks": 0, "file_lines": 98, "longest_function": 33},
     "bga/whatif.py": {"duplicate_blocks": 0, "file_lines": 219, "longest_function": 43},
+    "tests/unit/test_a_jobserver_arm_execs_bst_beside_its_show.py": {"duplicate_blocks": 0, "file_lines": 650, "longest_function": 55},
     "tools/__init__.py": {"duplicate_blocks": 0, "file_lines": 0, "longest_function": 0},
     "tools/_close_task_checks.py": {"duplicate_blocks": 0, "file_lines": 197, "longest_function": 30},
     "tools/_record_readers.py": {"duplicate_blocks": 0, "file_lines": 174, "longest_function": 26},
@@ -117,7 +118,7 @@
     "tools/bst_rebuild_set.py": {"duplicate_blocks": 0, "file_lines": 148, "longest_function": 35},
     "tools/bst_run_context.py": {"duplicate_blocks": 7, "file_lines": 269, "longest_function": 92},
     "tools/bst_run_wrapped.py": {"duplicate_blocks": 1, "file_lines": 623, "longest_function": 91},
-    "tools/bst_show_beside.py": {"duplicate_blocks": 0, "file_lines": 249, "longest_function": 26},
+    "tools/bst_show_beside.py": {"duplicate_blocks": 0, "file_lines": 299, "longest_function": 26},
     "tools/bst_show_to_graph.py": {"duplicate_blocks": 0, "file_lines": 425, "longest_function": 77},
     "tools/bst_untraced_cause.py": {"duplicate_blocks": 0, "file_lines": 27, "longest_function": 18},
     "tools/chrome_trace_to_bga_trace.py": {"duplicate_blocks": 0, "file_lines": 202, "longest_function": 86},

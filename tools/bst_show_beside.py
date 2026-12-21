@@ -13,6 +13,7 @@ first, then `ready.json` (`shim_policy.await_show`).
 import contextlib
 import json
 import os
+import selectors
 import signal
 import subprocess
 import tempfile
@@ -27,6 +28,7 @@ from .bst_show_to_graph import FIELD_SEP, RECORD_SEP
 
 _LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)  # the C loader: 999 records cost 1.16 s in pure Python
 GRACE_S = 2.0  # SIGINT to the show's group, then SIGKILL to its session (buildbox-casd calls setpgrp)
+SWEEPS = 100  # rounds of the session sweep: a forking member needs more than one snapshot
 
 
 def _option_values(cmd: list[str], *names: str) -> list[str]:
@@ -116,13 +118,23 @@ def records_max_jobs(stdout: str) -> dict[str, int]:
     return found
 
 
+def _a_task_lives(pid: str) -> bool:
+    """A process whose main thread exited reads Z while another of its threads runs."""
+    for task in os.listdir(f"/proc/{pid}/task"):
+        with contextlib.suppress(OSError), open(f"/proc/{pid}/task/{task}/stat", encoding="utf-8") as handle:
+            if handle.read().rpartition(")")[2].split()[0] not in "ZX":
+                return True
+    return False
+
+
 def session_pids(sid: int) -> list[int]:
-    """Every live pid whose session id is `sid`, read off /proc."""
+    """Every live pid whose session id is `sid`, read off /proc; a zombie with no live thread is dead."""
     pids = []
     for entry in os.listdir("/proc"):
         try:
             with open(f"/proc/{entry}/stat", encoding="utf-8", errors="replace") as handle:
-                if int(handle.read().rpartition(")")[2].split()[3]) == sid:
+                fields = handle.read().rpartition(")")[2].split()
+                if int(fields[3]) == sid and (fields[0] != "Z" or _a_task_lives(entry)):
                     pids.append(int(entry))
         except (OSError, ValueError, IndexError):
             continue
@@ -137,7 +149,7 @@ class ShowBeside:
         self._read, self._products = read, products  # read(run) -> the 6-tuple; products(read, dir) -> env
         self.read, self.stdout, self.seen, self.mismatch, self.proc, self.error = None, "", {}, {}, None, None
         self.closes, self.writes, self._fd, self._thread = 0, 0, None, None
-        self._lock, self._stopping = threading.Lock(), threading.Event()
+        self._lock, self._stopping, self._killing = threading.Lock(), threading.Event(), threading.Lock()
 
     def composed(self) -> list[int]:
         """Every max-jobs bst composed into a record without `notparallel`, sorted; `[]` when unread."""
@@ -159,15 +171,36 @@ class ShowBeside:
             if self._stopping.is_set():
                 raise OSError("the capture stopped before the show began")
             self.proc = subprocess.Popen(
-                argv, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True
+                argv, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True
             )
         try:
-            out, err = self.proc.communicate(timeout=timeout)
+            rc, out, err = self._drain(self.proc, time.monotonic() + (timeout or 1e9))
         except subprocess.TimeoutExpired:
             self.kill()
             raise
-        self.stdout = out if self.proc.returncode == 0 else ""  # parsed only on rc 0 after EOF
-        return subprocess.CompletedProcess(argv, self.proc.returncode, self.stdout, err)
+        self.stdout = out if rc == 0 else ""  # parsed only on rc 0 after EOF
+        return subprocess.CompletedProcess(argv, rc, self.stdout, err)
+
+    def _drain(self, proc: subprocess.Popen, deadline: float):
+        """Both pipes to EOF, then the exit status left unreaped: only the teardown reaps, after its sweep."""
+        chunks, pipes = {}, [pipe for pipe in (proc.stdout, proc.stderr) if pipe is not None]
+        with selectors.DefaultSelector() as selector:
+            for pipe in pipes:
+                selector.register(pipe, selectors.EVENT_READ)
+                chunks[pipe] = []
+            while selector.get_map():
+                if time.monotonic() > deadline:
+                    raise subprocess.TimeoutExpired(proc.args, 0)
+                for key, _ in selector.select(min(1.0, max(0.0, deadline - time.monotonic()))):
+                    data = os.read(key.fd, 65536)
+                    chunks[key.fileobj].append(data) if data else selector.unregister(key.fileobj)
+        while (row := self._waited()) is None:
+            if time.monotonic() > deadline:
+                raise subprocess.TimeoutExpired(proc.args, 0)
+            time.sleep(0.02)
+        rc = proc.wait(GRACE_S) if row is False else row.si_status * (1 if row.si_code == os.CLD_EXITED else -1)
+        out, err = (b"".join(chunks[pipe]).decode("utf-8", "replace") for pipe in pipes)
+        return rc, out, err
 
     def _ready(self) -> None:
         try:
@@ -193,12 +226,15 @@ class ShowBeside:
                 os.close(fd)
                 self.closes += 1
 
-    def _exited(self) -> bool:
-        """The show has exited; unreaped, its zombie still pins its pid, so no other process can hold that sid."""
+    def _waited(self):
+        """The show's waitid row, never reaping: None while it runs, False once the teardown reaped it."""
         try:
-            return os.waitid(os.P_PID, getattr(self.proc, "pid", 0), os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+            return os.waitid(os.P_PID, getattr(self.proc, "pid", 0), os.WEXITED | os.WNOHANG | os.WNOWAIT)
         except ChildProcessError:
-            return True  # reaped by the thread's communicate
+            return False
+
+    def _exited(self) -> bool:
+        return self._waited() is not None
 
     def _wait_exit(self, seconds: float) -> bool:
         deadline = time.monotonic() + seconds
@@ -206,21 +242,35 @@ class ShowBeside:
             time.sleep(0.02)
         return self._exited()
 
+    def _sweep(self) -> None:
+        """SIGKILL the show's session but its leader, in rounds while a member forks; its zombie pins the sid."""
+        pid = getattr(self.proc, "pid", 0)
+        for _ in range(SWEEPS):
+            members = [p for p in session_pids(pid) if p != pid]
+            for member in members:
+                with contextlib.suppress(OSError):
+                    os.kill(member, signal.SIGKILL)
+            if not members:
+                return
+            time.sleep(0.01)
+
     def kill(self) -> None:
-        """A show still running: SIGINT its group, wait at most `GRACE_S`, then SIGKILL its session before it is
-        reaped. A show that exited by itself is never signalled: its pid may already be another process's."""
-        proc = self.proc
-        if proc is None or proc.returncode is not None or self._exited():
-            return
-        with contextlib.suppress(OSError):
-            os.killpg(proc.pid, signal.SIGINT)
-        if not self._wait_exit(GRACE_S):
+        """A show still running: SIGINT its group, wait at most `GRACE_S`, then SIGKILL its session; one that exited
+        by itself is never signalled, only its session's other members swept. Reaped only after the sweep."""
+        with self._killing:  # the thread's timeout and the teardown: the second finds it reaped
+            self._kill(self.proc)
+
+    def _kill(self, proc) -> None:
+        if proc is None or proc.returncode is not None or self._waited() is False:
+            return  # reaped: its pid and sid may already be another process's
+        if not self._exited():
             with contextlib.suppress(OSError):
-                os.killpg(proc.pid, signal.SIGKILL)
-            self._wait_exit(GRACE_S)
-        for pid in session_pids(proc.pid):  # buildbox-casd left the group by setpgrp, not the session
-            with contextlib.suppress(OSError):
-                os.kill(pid, signal.SIGKILL)
+                os.killpg(proc.pid, signal.SIGINT)
+            if not self._wait_exit(GRACE_S):
+                with contextlib.suppress(OSError):
+                    os.killpg(proc.pid, signal.SIGKILL)
+                self._wait_exit(GRACE_S)
+        self._sweep()  # buildbox-casd left the group by setpgrp, not the session
         with contextlib.suppress(subprocess.TimeoutExpired, ChildProcessError):
             proc.wait(GRACE_S)
 

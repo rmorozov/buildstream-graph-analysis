@@ -2,6 +2,8 @@
 no sandbox joins before the show lands or after it read a max-jobs the pool did not open at."""
 
 import _thread
+import contextlib
+import glob
 import itertools
 import json
 import os
@@ -31,8 +33,19 @@ if "show" not in sys.argv:
     sys.exit(0)
 if mode.get("grandchild") and os.fork() == 0:
     os.setpgrp()  # buildbox-casd's own group, in the show's session
+    if mode.get("close_stdio"):
+        os.close(1); os.close(2)
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     open(mode["grandchild"], "w").write(str(os.getpid()))
+    if mode.get("main_thread_exits"):  # /proc reads it Z while its other thread runs
+        import ctypes, threading
+        threading.Thread(target=time.sleep, args=(60,)).start()
+        ctypes.CDLL(None).pthread_exit(None)
+    while mode.get("storm"):  # a member forking while the teardown sweeps
+        if os.fork() == 0:
+            time.sleep(60)
+            os._exit(0)
+        time.sleep(0.001)
     time.sleep(60)
     os._exit(0)
 out = "".join("@US@".join([n, "cmake", f"max-jobs: {j}\nnotparallel: {p}\n", "{}", "[]", "[]"]) + "@RS@"
@@ -306,9 +319,12 @@ class TestWhatTheShowReads:
 
 
 def _alive(pid: int) -> bool:
+    """Any thread of it not Z or X: a process whose main thread exited reads Z in its own stat."""
     try:
-        with open(f"/proc/{pid}/stat") as handle:
-            return handle.read().rpartition(")")[2].split()[0] != "Z"
+        return any(
+            (pathlib.Path(task) / "stat").read_text().rpartition(")")[2].split()[0] not in "ZX"
+            for task in glob.glob(f"/proc/{pid}/task/*")
+        )
     except OSError:
         return False
 
@@ -333,6 +349,71 @@ def test_the_teardown_kills_a_daemon_that_left_the_shows_group(project, tmp_path
     assert not _alive(pid), "a setpgrp'd child of the show outlived the teardown"
     assert time.monotonic() - began < beside_mod.GRACE_S + 2
     assert beside.proc.returncode is not None and beside.closes == 1
+
+
+@pytest.mark.parametrize("stdio", ["held", "closed", "storm", "threaded"])
+def test_a_daemon_outliving_a_show_that_exited_by_itself_is_swept(project, tmp_path, stdio):
+    """Held: the daemon keeps the show's pipe open; closed: the show was read whole. Either way its zombie pins the sid."""
+    proj, bst = project
+    marker = tmp_path / "grandchild.pid"
+    _mode(
+        bst,
+        grandchild=str(marker),
+        close_stdio=stdio != "held",
+        storm=stdio == "storm",
+        main_thread_exits=stdio == "threaded",
+    )
+    beside = _beside(proj, bst)
+    beside.start(str(proj))
+    for _ in range(200):
+        if marker.exists() and marker.read_text():
+            break
+        time.sleep(0.02)
+    pid = int(marker.read_text())
+    if stdio != "held":
+        beside._thread.join(10)
+        assert not beside._thread.is_alive() and beside.read[1], "the show's records were not read"
+    assert beside._wait_exit(10) and beside._waited(), "the show is not an unreaped zombie before the teardown"
+    beside.stop(True)
+    for _ in range(50):
+        if not _alive(pid):
+            break
+        time.sleep(0.02)
+    assert not _alive(pid), f"a setpgrp'd daemon outlived a show that exited first ({stdio})"
+    assert not beside_mod.session_pids(beside.proc.pid), f"a member of the show's session outlived it ({stdio})"
+
+
+def test_two_kills_at_once_sweep_only_while_the_show_is_unreaped(project, monkeypatch):
+    """The thread's timeout kill and the teardown's: the second must find the show reaped, never sweep after it."""
+    proj, bst = project
+    _mode(bst)
+    beside = _beside(proj, bst)
+    beside.start(str(proj))
+    beside._thread.join(10)
+    sweep, late = beside._sweep, []
+
+    def slow_sweep():
+        sweep()
+        time.sleep(0.2)
+        late.append(beside.proc.returncode is not None or beside._waited() is False)
+
+    monkeypatch.setattr(beside, "_sweep", slow_sweep)
+    second = threading.Timer(0.05, beside.kill)
+    second.start()
+    beside.kill()
+    second.join(5)
+    assert late == [False], f"a sweep ended after the show was reaped: {late}"
+
+
+def test_a_show_reaped_under_the_drain_reads_its_own_rc(tmp_path, monkeypatch):
+    beside = beside_mod.ShowBeside(str(tmp_path), 4, read=None, products=None)
+    beside.proc = subprocess.Popen(
+        [sys.executable, "-c", "import sys; sys.exit(3)"], stdout=subprocess.PIPE, stderr=subprocess.PIPE
+    )
+    beside.proc.stdout.read()
+    beside._wait_exit(10)
+    monkeypatch.setattr(beside, "_waited", lambda: False)  # the teardown's reap landing inside the poll
+    assert beside._drain(beside.proc, time.monotonic() + 10)[0] == 3
 
 
 def test_the_exec_precedes_the_shows_exit(stamped, project, monkeypatch, tmp_path):  # noqa: F811
@@ -410,36 +491,38 @@ def _ns_last_pid_writable() -> bool:
 
 @pytest.mark.lab_root  # make test deselects it; CI's root step runs it and fails on its skip
 @pytest.mark.skipif(not _ns_last_pid_writable(), reason="placing a pid needs a writable ns_last_pid (root)")
-def test_a_reaped_shows_pid_reused_by_another_session_survives_the_teardown(project):
+def test_a_read_shows_pid_stays_pinned_until_the_teardown_reaps_it(project):
+    """The breaker's reuse: a reaped show's pid taken by a setsid session that forks a member and leaves."""
     proj, bst = project
     _mode(bst)
     beside = _beside(proj, bst)
     beside.start(str(proj))
     beside._thread.join(10)
-    pid = beside.proc.pid
-    for _ in range(50):
+    pid, placed = beside.proc.pid, []
+    for _ in range(20):
         with open("/proc/sys/kernel/ns_last_pid", "w") as handle:
             handle.write(str(pid - 1))
-        victim = subprocess.Popen(["sleep", "30"], start_new_session=True)
+        victim = subprocess.Popen(["sh", "-c", "sleep 30 & exit 0"], start_new_session=True)
+        victim.wait()
+        placed.append(victim.pid)
         if victim.pid == pid:
             break
-        victim.kill()
-        victim.wait()
+    members = [p for v in placed for p in beside_mod.session_pids(v) if p != v]
     try:
-        assert victim.pid == pid, "the pid was not reused"
+        assert pid not in placed, "a read show's pid was free for another session before the teardown"
         beside.stop(False)
-        time.sleep(0.2)
-        assert victim.poll() is None, "an unrelated session leader that reused the show's pid was signalled"
+        assert beside.proc.returncode == 0 and all(_alive(p) for p in members), "another session's member was swept"
     finally:
-        victim.kill()
-        victim.wait()
+        for member in members:
+            with contextlib.suppress(OSError):
+                os.kill(member, signal.SIGKILL)
 
 
 def test_ci_s_root_step_selects_the_pid_reuse_cell():
     """Guard audit: no unprivileged CI step can write ns_last_pid, so only the `lab_root` step runs the cell."""
     import yaml
 
-    marks = {m.name for m in test_a_reaped_shows_pid_reused_by_another_session_survives_the_teardown.pytestmark}
+    marks = {m.name for m in test_a_read_shows_pid_stays_pinned_until_the_teardown_reaps_it.pytestmark}
     assert "lab_root" in marks, marks
     jobs = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text())["jobs"]
     step = next(s for j in jobs.values() for s in j.get("steps", []) if s.get("name") == "Lab root cells")

@@ -12,15 +12,18 @@ import traceback
 
 import pytest
 
+from tests import jobserver_harness
 from tools.jobserver import _io
 from tools.jobserver import audit as audit_mod
 from tools.jobserver import ledger as ledger_mod
 from tools.jobserver.broker import Broker
 
+FULL_PIPE = "a 16-page pipe: the user's pipe-user-pages-soft is spent"
+
 
 class _Rig:
     def __init__(self, tmp_path, elements=("e",), pool=4, mode="nodec"):
-        self.mode, self.pool, self.procs, self.fds = mode, pool, [], []
+        self.mode, self.pool, self.procs, self.fds, self.rooms = mode, pool, [], [], []
         self.vault = self._fifo(tmp_path / "global")
         self.proxy = {name: self._fifo(tmp_path / f"proxy-{name}") for name in elements}
         os.write(self.vault, b"+" * pool)
@@ -34,7 +37,13 @@ class _Rig:
     def _fifo(self, path):
         os.mkfifo(path)
         self.fds.append(os.open(path, os.O_RDWR | os.O_NONBLOCK))
+        self.rooms.append(jobserver_harness.pipe_room(self.fds[-1]))
         return self.fds[-1]
+
+    def need(self, room=65536):
+        """A cell whose arithmetic is a 16-page pipe; a spent soft limit gives new pipes 2 (UX-2435)."""
+        if min(self.rooms) < room:
+            pytest.skip(FULL_PIPE)
 
     def sleeper(self):
         self.procs.append(subprocess.Popen(["sleep", "600"]))
@@ -503,6 +512,7 @@ def test_a_trailing_zero_token_hold_closes_with_the_run_before_it(make_rig, case
 def test_the_unpaid_rest_of_a_partial_refund_stays_the_oldest_hold(make_rig, monkeypatch):
     monkeypatch.setattr(_io, "_PUT_WAIT_S", 0.05)
     rig = make_rig(pool=12000)
+    rig.need()
     rig.broker.note_running("e", 10001)
     rig.broker.tick()
     holder = rig.sleeper()
@@ -526,6 +536,7 @@ def test_a_partial_refunds_rest_goes_to_the_fifo_its_tokens_left(make_rig, monke
     """UX-1907: a trailing zero-token hold names the rest's FIFO only when it is the run's last non-zero hold."""
     monkeypatch.setattr(_io, "_PUT_WAIT_S", 0.05)
     rig = make_rig(pool=0)
+    rig.need()
     rig.broker.note_running("e", 3)
     rig.broker.tick()
     _fill(rig.proxy["e"])
@@ -545,3 +556,18 @@ def test_a_partial_refunds_rest_goes_to_the_fifo_its_tokens_left(make_rig, monke
     assert broker_open == fresh_open == [] and summary_open == 0
     assert rig.peek(rig.vault) == 0  # the rest went back to e's proxy, not the vault
     assert rig.peek(rig.vault) + rig.peek(rig.proxy["e"]) + 8000 + held == total == 65536
+
+
+@pytest.mark.parametrize("cell", ["unpaid_rest", "foreign", "vault"])
+def test_a_spent_pipe_page_limit_skips_the_16_page_cells(make_rig, monkeypatch, cell):
+    """UX-2435: 3.14 and xdist runs gave these cells 8192-byte pipes, and they read `8192 == 9000`."""
+
+    def two_pages(fd):
+        return fcntl.fcntl(fd, fcntl.F_SETPIPE_SZ, 8192)
+
+    monkeypatch.setattr(jobserver_harness, "pipe_room", two_pages)
+    with pytest.raises(pytest.skip.Exception, match="16-page"):
+        if cell == "unpaid_rest":
+            test_the_unpaid_rest_of_a_partial_refund_stays_the_oldest_hold(make_rig, monkeypatch)
+        else:
+            test_a_partial_refunds_rest_goes_to_the_fifo_its_tokens_left(make_rig, monkeypatch, cell)

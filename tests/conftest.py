@@ -315,6 +315,10 @@ KNOWN_SKIP_REASONS = {
         "UX-2140's review t1: a real shared time namespace; a runner may refuse unshare --time",
         1,
     ),
+    "a 16-page pipe: the user's pipe-user-pages-soft is spent": (
+        "UX-2435's three proxy-refund cells, sized for 65536-byte FIFOs; a runner whose soft pages are spent skips them",
+        0,
+    ),
     "placing a pid needs a writable ns_last_pid (root)": (
         "UX-2354's pid-reuse cell writes ns_last_pid; a lab_root cell, so make test deselects it (1 unfiltered)",
         1,

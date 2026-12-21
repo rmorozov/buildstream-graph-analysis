@@ -624,8 +624,29 @@ def test_a_show_that_exited_by_itself_is_never_signalled(project, monkeypatch):
     assert sent == [], f"a reaped show's pid was signalled: {sent}"
 
 
-def _ns_last_pid_writable() -> bool:
-    return os.access("/proc/sys/kernel/ns_last_pid", os.W_OK)
+def _ns_last_pid_writable(path: str = "/proc/sys/kernel/ns_last_pid") -> bool:
+    """The write itself: root without CAP_CHECKPOINT_RESTORE passes os.access and gets EPERM (main's cgroup step)."""
+    try:
+        with open(path) as handle:
+            last = handle.read().strip()
+        with open(path, "w") as handle:  # its own value back: only a hint for the next pid
+            handle.write(last)
+    except OSError:
+        return False
+    return True
+
+
+def test_the_pid_reuse_probe_tries_the_write(monkeypatch):
+    real = open
+
+    def refused(path, mode="r", *args, **kwargs):
+        if "w" in mode and str(path).endswith("ns_last_pid"):
+            raise PermissionError(1, "Operation not permitted")
+        return real(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(os, "access", lambda *a, **k: True)
+    monkeypatch.setattr("builtins.open", refused)
+    assert not _ns_last_pid_writable(), "a refused write read as writable: the cell runs and reds unprivileged"
 
 
 @pytest.mark.lab_root  # make test deselects it; CI's root step runs it and fails on its skip

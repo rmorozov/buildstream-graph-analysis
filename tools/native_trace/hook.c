@@ -635,7 +635,6 @@ static int format_rusage(char *buf, size_t size) {
 
 /* UX-1864: ` start=<ticks>`, this process's start time on the initial time namespace's clock; "" when unread. */
 static char g_start[32];
-static uint64_t g_raw_start; /* field 22 as this image's /proc read it, whoever's pid it named */
 
 /* A small /proc file into `buf`, NUL-ended: raw calls, so a refusal sets no errno a program sees; -1 unread. */
 static long read_proc(const char *path, char *buf, size_t cap) {
@@ -703,10 +702,9 @@ static void read_start(void) {
     int saved = errno;
     char stat[1024], offsets[256];
     int timens = read_proc("/proc/self/timens_offsets", offsets, sizeof(offsets)) > 0;
-    int got = read_proc("/proc/self/stat", stat, sizeof(stat)) > 0;
-    uint64_t start = got ? stat_start(stat, timens ? offsets : NULL, syscall(SYS_getpid)) : 0;
-    const char *raw = got ? stat_field(stat, 22) : NULL;
-    g_raw_start = raw != NULL ? strtoull(raw, NULL, 10) : 0;
+    uint64_t start = read_proc("/proc/self/stat", stat, sizeof(stat)) > 0
+                         ? stat_start(stat, timens ? offsets : NULL, syscall(SYS_getpid))
+                         : 0;
     g_start[0] = '\0';
     if (start != 0) {
         snprintf(g_start, sizeof(g_start), " start=%" PRIu64, start);
@@ -1369,15 +1367,14 @@ static void write_end(void) {
     }
 }
 
-/* No other thread of my group lives, read from the kernel by this image: stat's pid, num_threads and start, in
- * the constructor's pid namespace (a CLONE_NEWPID child of pid 1 can match the rest within one tick). */
+/* No other thread of my group lives, read from the kernel: stat's pid and num_threads, in the constructor's pid
+ * namespace (a CLONE_NEWPID child of pid 1 reads pid 1 in its own). */
 static int alone(void) {
     char stat[1024];
-    const char *threads, *start;
+    const char *threads;
     return read_proc("/proc/self/stat", stat, sizeof(stat)) > 0 && strtol(stat, NULL, 10) == (long)g_pid &&
-           (threads = stat_field(stat, 20)) != NULL && strtol(threads, NULL, 10) == 1 &&
-           (start = stat_field(stat, 22)) != NULL && g_raw_start != 0 && strtoull(start, NULL, 10) == g_raw_start &&
-           g_first.pidns != 0 && my_pidns() == g_first.pidns;
+           (threads = stat_field(stat, 20)) != NULL && strtol(threads, NULL, 10) == 1 && g_first.pidns != 0 &&
+           my_pidns() == g_first.pidns;
 }
 
 typedef int (*pthread_create_fn)(pthread_t *, const pthread_attr_t *, void *(*)(void *), void *);
@@ -1386,8 +1383,16 @@ static pthread_create_fn g_real_pthread_create = NULL;
 /* A process that ever made a thread through the PLT leaves `_exit`'s END to its reaper, unread. */
 int pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)(void *), void *arg) {
     __atomic_store_n(&g_threaded, 1, __ATOMIC_RELEASE);
-    if (g_real_pthread_create == NULL &&
-        (g_real_pthread_create = (pthread_create_fn)resolve("pthread_create")) == NULL) {
+    if (g_real_pthread_create == NULL) {
+#ifndef HOOK_PTHREAD_NO_NEXT /* a test takes the fallback: glibc before 2.34 with libpthread loaded RTLD_LOCAL */
+        g_real_pthread_create = (pthread_create_fn)resolve("pthread_create");
+#endif
+        void *lib = g_real_pthread_create == NULL ? dlopen("libpthread.so.0", RTLD_LAZY | RTLD_NOLOAD) : NULL;
+        if (lib != NULL) {
+            g_real_pthread_create = (pthread_create_fn)dlsym(lib, "pthread_create");
+        }
+    }
+    if (g_real_pthread_create == NULL) {
         return EAGAIN;
     }
     return g_real_pthread_create(thread, attr, start, arg);

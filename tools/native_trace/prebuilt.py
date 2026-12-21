@@ -34,8 +34,9 @@ STB_WEAK = 2
 # its own libc, so first it would bind every call ahead of the hook.
 PRELOAD_AFTER = "libdl.so.2"
 # Names whose oldest glibc version, the one an unversioned reference binds, is a compat one the preloads may call:
-# memcpy@2.2.5 is memmove, and realpath@2.2.5 refuses only a NULL buffer, which they never pass.
-COMPAT_SAFE = frozenset(("memcpy", "clock_gettime", "dlsym", "realpath"))
+# memcpy@2.2.5 is memmove, realpath@2.2.5 refuses only a NULL buffer, which they never pass, and dlopen@2.2.5 is
+# libdl's, the same call (UX-1860's RTLD_NOLOAD lookup).
+COMPAT_SAFE = frozenset(("memcpy", "clock_gettime", "dlopen", "dlsym", "realpath"))
 # The lowest glibc the CI load matrix runs the neutral preloads on (manylinux2014); a stamp never claims lower.
 GLIBC_FLOOR = "2.17"
 # The lowest musl the CI load matrix runs the neutral preloads on (Alpine 3.12).
@@ -45,9 +46,9 @@ MUSL_FLOOR = "1.1"
 # fmt: off
 MUSL_SYMBOLS = frozenset((
     "__errno_location", "__fxstat", "__lxstat", "__stack_chk_fail", "__stack_chk_guard", "__tls_get_addr",
-    "__xstat", "clock_gettime", "close", "dl_iterate_phdr", "dlsym", "environ", "exit", "fcntl", "free", "fstat",
-    "ftruncate", "getcwd", "getenv", "getpid", "getppid", "getrlimit", "getrusage", "ioctl", "kill", "lstat",
-    "madvise", "malloc", "memchr", "memcpy", "memmem", "memmove", "memset", "mmap", "munmap", "poll",
+    "__xstat", "clock_gettime", "close", "dl_iterate_phdr", "dlopen", "dlsym", "environ", "exit", "fcntl", "free",
+    "fstat", "ftruncate", "getcwd", "getenv", "getpid", "getppid", "getrlimit", "getrusage", "ioctl", "kill",
+    "lstat", "madvise", "malloc", "memchr", "memcpy", "memmem", "memmove", "memset", "mmap", "munmap", "poll",
     "program_invocation_short_name", "read", "readlink", "realpath", "send", "setenv", "sigaction", "sigemptyset",
     "sigfillset", "sigismember", "sigprocmask", "snprintf", "socketpair", "stat", "strchr", "strcmp", "strdup",
     "strlen", "strncmp", "strnlen", "strrchr", "strstr", "strtol", "strtoll", "strtoul", "strtoull", "syscall",

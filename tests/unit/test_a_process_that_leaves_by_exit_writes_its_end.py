@@ -179,10 +179,15 @@ __attribute__((destructor)) static void bar_fini(void) { if (syscall(SYS_gettid)
 @pytest.fixture(scope="module")
 def built(tmp_path_factory):
     where = tmp_path_factory.mktemp("exitend")
-    for name, flags in (("hook.so", []), ("hook_pid_only.so", ["-DHOOK_PID_ONLY"])):
+    builds = [("hook.so", []), ("hook_pid_only.so", ["-DHOOK_PID_ONLY"])]
+    builds.append(("hook_no_next.so", ["-DHOOK_PTHREAD_NO_NEXT"]))
+    for name, flags in builds:
         subprocess.run([CC, "-shared", "-fPIC", "-O2", *flags, "-o", str(where / name), _HOOK_C, "-ldl"], check=True)
     (where / "probe.c").write_text(PROBE_C)
-    subprocess.run([CC, "-O2", "-pthread", "-o", str(where / "probe"), str(where / "probe.c"), "-ldl"], check=True)
+    probe = [CC, "-O2", "-pthread", "-o", str(where / "probe"), str(where / "probe.c"), "-Wl,--no-as-needed"]
+    glibc = subprocess.run([*probe, "-l:libpthread.so.0", "-ldl"]).returncode == 0  # loaded, for the fallback
+    if not glibc:
+        subprocess.run([*probe, "-ldl"], check=True)
     (where / "libbar.c").write_text(LIBBAR_C)
     (where / "once.c").write_text(ONCE_C)
     libbar = [CC, "-shared", "-fPIC", "-O2", "-pthread", "-o", str(where / "libbar.so"), str(where / "libbar.c")]
@@ -192,7 +197,8 @@ def built(tmp_path_factory):
         + ["-lbar", f"-Wl,-rpath,{where}", "-ldl"],
         check=True,
     )
-    return str(where / "hook.so"), str(where / "probe"), str(where / "once"), str(where / "hook_pid_only.so")
+    hooks = (str(where / "hook_pid_only.so"), str(where / "hook_no_next.so"))
+    return str(where / "hook.so"), str(where / "probe"), str(where / "once"), *hooks, glibc
 
 
 def _env(hook, log):
@@ -252,6 +258,14 @@ def test_a_thread_that_lives_or_came_through_the_plt_leaves_the_end_to_the_reape
     """A SIGEV_THREAD timer's thread, a live thread's own `_exit`, a joined thread made by the PLT: no END."""
     done, events = _run(built, tmp_path, [built[1], mode])
     assert (done.returncode, _ends(events)) == (3, []), events
+
+
+def test_a_pthread_create_rtld_next_misses_is_made_through_the_loaded_libpthread(built, tmp_path):
+    """Glibc before 2.34 with libpthread loaded RTLD_LOCAL, built in: the thread is made (77 when refused)."""
+    if not built[5]:
+        pytest.skip("no glibc on this host")
+    done, events = _run((built[4],), tmp_path, [built[1], "joined_plt"])
+    assert (done.returncode, _ends(events)) == (3, []), (done, events)
 
 
 def test_a_thread_joined_past_the_plt_then_exit_writes_one_end(built, tmp_path):

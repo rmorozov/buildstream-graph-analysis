@@ -1,6 +1,6 @@
 # UX-2491: no guide names a replayed failure's lead sentence or `build_outcome.replayed_failures`
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 54, 2026-12-20 | **Serves:** a user whose report opens with a failure bst replayed from its cache | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 54, 2026-12-20 | **Serves:** a user whose report opens with a failure bst replayed from its cache | **Topic:** docs | **Area:** bga | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — open; no guard reads a guide's account of a failed build
 

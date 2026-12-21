@@ -1,6 +1,6 @@
 # UX-2490: no guide or design page names the closed-stdio lift or `bga-token as --hold`
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 54, 2026-12-20 | **Serves:** an operator reading a make's pool on a build whose recipes run with stdout or stderr closed | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 54, 2026-12-20 | **Serves:** an operator reading a make's pool on a build whose recipes run with stdout or stderr closed | **Topic:** docs | **Area:** tools/jobserver | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — open; no guard reads the jobserver guide's or the protocol page's account of jsgate
 

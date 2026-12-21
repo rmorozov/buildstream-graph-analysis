@@ -169,6 +169,97 @@ class TestTheConfigRowsPredictBstsOwnValue:
         assert differ == [], f"predict_max_jobs against bst's own (row, predicted, bst): {differ}"
 
 
+LOGDIR_ROWS = [  # (config text, XDG_CACHE_HOME set): where bst's casd writes its log
+    ("", True),
+    ("", False),
+    ("logdir: /ABS/mylogs\n", True),
+    ("logdir: ~/hlogs\n", True),
+    ("logdir: ${XDG_CACHE_HOME}/x/logs\n", False),
+    ("cachedir: /ABS/othercache\n", True),
+]
+
+
+class TestTheCasdLogsAreReadyForTwoBsts:
+    """bst's CASDProcessManager lists, then makedirs or removes: two bsts on one cache race there (UX-2354)."""
+
+    def test_a_cold_cache_gets_the_dir_and_a_full_one_keeps_the_newest(self, tmp_path):
+        cold, full = tmp_path / "cold" / "_casd", tmp_path / "full"
+        full.mkdir()
+        names = [f"{1766000000 + i}.{i}.log" for i in range(12)]
+        for name in names:
+            (full / name).write_text("")
+        assert beside_mod.ready_casd_logs(str(cold)) and cold.is_dir()
+        assert beside_mod.ready_casd_logs(str(full)) and sorted(os.listdir(full)) == names[-beside_mod.CASD_KEPT :]
+
+    @pytest.mark.bst
+    @pytest.mark.parametrize("warm", [0, 10], ids=["cold", "ten-logs"])
+    def test_two_rotations_from_one_listing_neither_make_nor_remove(self, tmp_path, monkeypatch, warm):
+        cpm = pytest.importorskip("buildstream._cas.casdprocessmanager")
+        logs = tmp_path / "logs" / "_casd"
+        for i in range(warm):
+            logs.mkdir(parents=True, exist_ok=True)
+            (logs / f"{1766000000 + i}.log").write_text("")
+        assert beside_mod.ready_casd_logs(str(logs))
+        listed, real = [], os.listdir
+
+        def one_listing(path):  # both bsts list before either acts
+            if not listed:
+                try:
+                    listed.append(real(path))
+                except OSError as error:
+                    listed.append(error)
+            if isinstance(listed[0], OSError):
+                raise listed[0]
+            return list(listed[0])
+
+        def refused(*args, **kwargs):
+            raise AssertionError(f"a rotation raced: {args}")
+
+        monkeypatch.setattr(cpm.os, "listdir", one_listing)
+        monkeypatch.setattr(cpm.os, "makedirs", refused)
+        monkeypatch.setattr(cpm.os, "remove", refused)
+        for start in (1.0, 2.0):
+            stub = type("M", (), {"_log_dir": str(logs), "_start_time": 1767000000 + start})()
+            pathlib.Path(cpm.CASDProcessManager._rotate_and_get_next_logfile(stub)).write_text("")
+
+    def test_an_unresolvable_log_dir_keeps_the_show_first(self, project, monkeypatch, tmp_path):
+        proj, bst = project
+        monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+        assert _beside(proj, bst) is not None and (tmp_path / "cache" / "buildstream" / "logs" / "_casd").is_dir()
+        monkeypatch.setattr(tracer, "casd_log_dir", lambda *a: None)
+        assert _beside(proj, bst) is None
+
+    @pytest.mark.bst
+    @pytest.mark.skipif(shutil.which("bst") is None, reason="bst not found on PATH")
+    def test_every_row_names_the_dir_the_installed_bsts_casd_logs_in(self, tmp_path, monkeypatch):
+        from tests.unit._bst_env import isolated_bst_env
+
+        differ = []
+        for i, (conf, cache) in enumerate(LOGDIR_ROWS):
+            root = tmp_path / f"row{i}"
+            (root / "xdg").mkdir(parents=True)
+            (root / "xdg" / "buildstream2.conf").write_text(conf.replace("/ABS", str(root)))
+            (root / "proj" / "elements").mkdir(parents=True)
+            (root / "proj" / "project.conf").write_text("name: p\nmin-version: 2.0\nelement-path: elements\n")
+            (root / "proj" / "elements" / "x.bst").write_text("kind: stack\n")
+            environ = {"XDG_CONFIG_HOME": str(root / "xdg"), "HOME": str(root / "home")}
+            if cache:
+                environ["XDG_CACHE_HOME"] = str(root / "cache")
+            env = isolated_bst_env(root / "home", **environ)
+            if not cache:
+                env.pop("XDG_CACHE_HOME", None)
+            show = ["bst", "--no-colors", "show", "--deps", "none", "x.bst"]
+            done = subprocess.run(show, cwd=root / "proj", env=env, capture_output=True, text=True, timeout=120)
+            assert done.returncode == 0, (i, done.stderr[-2000:])
+            monkeypatch.setenv("HOME", str(root / "home"))
+            monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
+            predicted = beside_mod.casd_log_dir(str(root / "proj"), ["bst", "build", "x.bst"], environ)
+            written = sorted(str(p.parent) for p in root.rglob("_casd/*.log"))
+            if written != [predicted]:
+                differ.append((i, predicted, written))
+        assert differ == [], f"casd_log_dir against bst's own (row, predicted, written): {differ}"
+
+
 OPTION = "options:\n  j:\n    type: enum\n    values: ['2']\n    default: '2'\n    variable: max-jobs\n"
 
 

@@ -13,6 +13,7 @@ first, then `ready.json` (`shim_policy.await_show`).
 import contextlib
 import json
 import os
+import re
 import selectors
 import signal
 import subprocess
@@ -28,6 +29,7 @@ from .bst_show_to_graph import FIELD_SEP, RECORD_SEP
 
 _LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)  # the C loader: 999 records cost 1.16 s in pure Python
 GRACE_S = 2.0  # SIGINT to the show's group, then SIGKILL to its session (buildbox-casd calls setpgrp)
+CASD_KEPT = 8  # bst keeps 10 (_CASD_MAX_LOGFILES): two new logs make 10, so no rotation removes
 SWEEPS = 100  # rounds of the session sweep: a forking member needs more than one snapshot
 
 
@@ -76,21 +78,55 @@ def serial_reason(project_dir: str, cmd: list[str], targets: list[str]) -> Optio
 
 def predict_max_jobs(project_dir: str, cmd: list[str], environ=None) -> Optional[int]:
     """The max-jobs bst reads for this argv from `project_dir`, its cwd; `None` when its config cannot be read."""
-    environ = os.environ if environ is None else environ
-    given, config = _option_values(cmd, "--max-jobs"), (_option_values(cmd, "-c", "--config") or [None])[-1]
-    if config is None:  # bst expands only its default, and joins the rest against its cwd (_context.py 279, 829)
-        home = os.path.join(project_dir, environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"))
-        found = [os.path.join(home, name) for name in ("buildstream2.conf", "buildstream.conf")]
-        config = next((path for path in found if os.path.exists(path)), None)
+    given, config = _option_values(cmd, "--max-jobs"), _config_path(project_dir, cmd, environ)
     try:
         if given:
             value = int(given[-1])
         else:
-            build = (_yaml_file(os.path.join(project_dir, config)) if config else {}).get("build") or {}
+            build = (_yaml_file(config) if config else {}).get("build") or {}
             value = int(build.get("max-jobs") or 0)
     except (OSError, yaml.YAMLError, AttributeError, TypeError, ValueError):
         return None
     return value or min(len(os.sched_getaffinity(0)), 8)
+
+
+def _config_path(project_dir: str, cmd: list[str], environ=None) -> Optional[str]:
+    """The one user config bst reads for this argv, joined against its cwd (_context.py 279, 829); `None`: none."""
+    environ = os.environ if environ is None else environ
+    config = (_option_values(cmd, "-c", "--config") or [None])[-1]
+    if config is None:  # bst expands only its default
+        home = os.path.join(project_dir, environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"))
+        found = [os.path.join(home, name) for name in ("buildstream2.conf", "buildstream.conf")]
+        config = next((path for path in found if os.path.exists(path)), None)
+    return None if config is None else os.path.join(project_dir, config)
+
+
+def casd_log_dir(project_dir: str, cmd: list[str], environ=None) -> Optional[str]:
+    """Where bst's CASDProcessManager rotates its logs (_context.py 323, 731); `None` when not resolvable."""
+    environ = dict(os.environ if environ is None else environ)
+    environ["XDG_CACHE_HOME"] = environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")  # _context.py 826
+    try:
+        config = _config_path(project_dir, cmd, environ)
+        logdir = (_yaml_file(config) if config else {}).get("logdir") or "${XDG_CACHE_HOME}/buildstream/logs"
+        expand = re.compile(r"\$(\w+|\{([^}]*)\})")  # os.path.expandvars over `environ`, unknown names kept
+        logdir = expand.sub(lambda m: environ.get(m.group(2) or m.group(1), m.group(0)), os.path.expanduser(logdir))
+        logdir = os.path.normpath(logdir)
+    except (OSError, yaml.YAMLError, AttributeError, TypeError):
+        return None
+    return os.path.join(logdir, "_casd") if os.path.isabs(logdir) and "$" not in logdir else None
+
+
+def ready_casd_logs(log_dir: str) -> bool:
+    """Two bsts rotate one dir at once: made, and at most `CASD_KEPT` logs, neither makedirs nor removes."""
+    try:
+        os.makedirs(log_dir, exist_ok=True)
+        logs = sorted(os.listdir(log_dir))  # bst's own order (casdprocessmanager.py 313)
+        for name in logs[: max(0, len(logs) - CASD_KEPT)]:
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(os.path.join(log_dir, name))
+    except OSError:
+        return False
+    return True
 
 
 def _safe_yaml(text: str):

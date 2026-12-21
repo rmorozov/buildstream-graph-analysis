@@ -116,7 +116,7 @@ from .bst_run_wrapped import (
     shutdown_build_group,
     start_build,
 )
-from .bst_show_beside import ShowBeside, predict_max_jobs, serial_reason
+from .bst_show_beside import ShowBeside, casd_log_dir, predict_max_jobs, ready_casd_logs, serial_reason
 from .bst_show_to_graph import FIELD_SEP, RECORD_SEP, _parse_yaml_mapping
 from .jobserver import (
     JOBSERVER_POOL_INTERVAL_S,
@@ -3032,8 +3032,9 @@ def show_beside_for(project_dir: str, cmd, jobserver: Optional[int], plan: Optio
     if not jobserver or plan or admission_enabled() or isinstance(cmd, Launched):
         return None
     predicted = None if serial_reason(project_dir, cmd, _cmd_targets(cmd)) else predict_max_jobs(project_dir, cmd)
-    if predicted is None:
-        return None
+    logs = casd_log_dir(project_dir, cmd) if predicted else None
+    if predicted is None or logs is None or not ready_casd_logs(logs):
+        return None  # two bsts starting casd on one cold cache race in bst's makedirs (casdprocessmanager.py 316)
     read = functools.partial(read_jobserver_bst_show, project_dir, cmd)
     return ShowBeside(
         project_dir, predicted, read, lambda shown, directory: _show_env((directory,) * 2, shown[1], shown[3])

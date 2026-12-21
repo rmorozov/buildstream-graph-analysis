@@ -97,15 +97,16 @@ int main(int argc, char **argv) {
     if (!strcmp(m, "timer")) { timer(); _exit(3); }
     if (!strcmp(m, "thread_exit")) { spawn(0, leave3, &t); for (;;) pause(); }
     if (!strncmp(m, "joined_", 7)) { spawn(!strcmp(m, "joined_plt"), ret, &t); pthread_join(t, 0); settle(1); _exit(3); }
-    if (!strcmp(m, "race")) { spawn(1, leave3, &t); exit(0); }
+    if (!strncmp(m, "race", 4)) { spawn(!strcmp(m, "race"), leave3, &t); exit(0); }
     if (!strcmp(m, "execrace")) { memset(big, 'x', sizeof big - 1); spawn(0, execs, &t); while (!go); _exit(5); }
     if (!strcmp(m, "vfork")) { pid_t p = vfork(); if (p == 0) _exit(2); waitpid(p, 0, 0); printf("child=%d\n", p); fflush(stdout); _exit(3); }
-    if (!strncmp(m, "vmns", 4)) {
-        int ns = !strcmp(m, "vmnsproc");
-        usleep(30000); /* a start tick of its own: the hook tells the child by its start */
-        pid_t p = clone(nschild, stack + sizeof stack, CLONE_VM | CLONE_NEWPID | (ns ? CLONE_NEWNS : 0) | SIGCHLD, ns ? (void *)stack : 0);
+    if (!strncmp(m, "vmns", 4) || !strcmp(m, "forkns")) { /* cloned in the parent's start tick */
+        int ns = strcmp(m, "vmns") != 0;
+        int flags = CLONE_NEWPID | (ns ? CLONE_NEWNS : 0) | (strcmp(m, "forkns") ? CLONE_VM : 0) |
+                    (!strcmp(m, "vmnsvfork") ? CLONE_VFORK : 0);
+        pid_t p = clone(nschild, stack + sizeof stack, flags | SIGCHLD, ns ? (void *)stack : 0);
         int st = 0; waitpid(p, &st, 0); printf("reaped=%.9f\n", now()); fflush(stdout);
-        usleep(300000); _exit(WIFEXITED(st) ? WEXITSTATUS(st) == 2 ? 3 : WEXITSTATUS(st) : 9);
+        usleep(20000); _exit(WIFEXITED(st) ? WEXITSTATUS(st) == 2 ? 3 : WEXITSTATUS(st) : 9);
     }
     if (!strcmp(m, "trap")) { signal(SIGSYS, h_exit4); filter(!strcmp(argv[2], "read") ? SYS_read : SYS_openat, SECCOMP_RET_TRAP); leave(argv[3], 3); }
     if (!strcmp(m, "kill")) { filter(!strcmp(argv[2], "getpid") ? SYS_getpid : SYS_openat, SECCOMP_RET_KILL_PROCESS); _exit(3); }
@@ -140,14 +141,58 @@ int main(int argc, char **argv) {
 """
 
 
+#: A thread made past the PLT calls exit(): the hook's destructor writes the END, then a later DSO's destructor
+#: pthread_exit()s that thread and main, alone again, `_exit`s.
+ONCE_C = r"""
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+typedef int (*create_fn)(pthread_t *, const pthread_attr_t *, void *(*)(void *), void *);
+static long threads(void) {
+    char b[1024]; int fd = open("/proc/self/stat", O_RDONLY); long n = read(fd, b, sizeof b - 1); close(fd);
+    b[n > 0 ? n : 0] = 0; char *p = strrchr(b, ')');
+    for (int f = 2; p && f < 20; f++) p = strchr(p + 1, ' ');
+    return p ? strtol(p + 1, 0, 10) : -1;
+}
+static void *leaver(void *a) { (void)a; exit(0); }
+int main(void) {
+    create_fn f = (create_fn)dlsym(dlopen("libc.so.6", RTLD_LAZY | RTLD_NOLOAD), "pthread_create");
+    pthread_t t;
+    if (!f || f(&t, 0, leaver, 0)) return 77;
+    while (threads() != 1) usleep(1000);
+    _exit(3);
+}
+"""
+LIBBAR_C = r"""
+#define _GNU_SOURCE
+#include <pthread.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+__attribute__((destructor)) static void bar_fini(void) { if (syscall(SYS_gettid) != getpid()) pthread_exit(0); }
+"""
+
+
 @pytest.fixture(scope="module")
 def built(tmp_path_factory):
     where = tmp_path_factory.mktemp("exitend")
-    hook = where / "hook.so"
-    subprocess.run([CC, "-shared", "-fPIC", "-O2", "-o", str(hook), _HOOK_C, "-ldl"], check=True)
+    for name, flags in (("hook.so", []), ("hook_pid_only.so", ["-DHOOK_PID_ONLY"])):
+        subprocess.run([CC, "-shared", "-fPIC", "-O2", *flags, "-o", str(where / name), _HOOK_C, "-ldl"], check=True)
     (where / "probe.c").write_text(PROBE_C)
     subprocess.run([CC, "-O2", "-pthread", "-o", str(where / "probe"), str(where / "probe.c"), "-ldl"], check=True)
-    return str(hook), str(where / "probe")
+    (where / "libbar.c").write_text(LIBBAR_C)
+    (where / "once.c").write_text(ONCE_C)
+    libbar = [CC, "-shared", "-fPIC", "-O2", "-pthread", "-o", str(where / "libbar.so"), str(where / "libbar.c")]
+    subprocess.run(libbar, check=True)
+    subprocess.run(  # no symbol of libbar is used: --no-as-needed keeps it NEEDED, so its destructor runs
+        [CC, "-O2", "-pthread", "-o", str(where / "once"), str(where / "once.c"), f"-L{where}", "-Wl,--no-as-needed"]
+        + ["-lbar", f"-Wl,-rpath,{where}", "-ldl"],
+        check=True,
+    )
+    return str(where / "hook.so"), str(where / "probe"), str(where / "once"), str(where / "hook_pid_only.so")
 
 
 def _env(hook, log):
@@ -215,11 +260,21 @@ def test_a_thread_joined_past_the_plt_then_exit_writes_one_end(built, tmp_path):
     assert (done.returncode, len(_ends(events))) == (3, 1), events
 
 
-def test_a_threads_exit_racing_mains_exit_gives_one_end_at_most(built, tmp_path):
-    for _ in range(60):
-        done, events = _run(built, tmp_path, [built[1], "race"])
-        ends = len(_ends(events))
-        assert done.returncode in (0, 3) and ends <= 1 and (done.returncode == 3 or ends == 1), (done, events)
+@pytest.mark.parametrize("mode", ["race", "race_direct"], ids=["plt", "past-plt"])
+def test_a_threads_exit_racing_mains_exit_gives_one_end_at_most(built, tmp_path, mode):
+    """Rc 0 is main's exit_group, after its destructor's END; which thread wrote an END under rc 3 is not in the log."""
+    for _ in range(40):
+        done, events = _run(built, tmp_path, [built[1], mode])
+        ends = _ends(events)
+        assert done.returncode in (0, 3) and len(ends) <= 1, (done, events)
+        assert done.returncode == 3 or len(ends) == 1, ("rc 0 without main's END", events)
+        assert all(end["cpu_us"] is not None for end in ends), events
+
+
+def test_an_end_written_by_a_thread_that_left_is_the_only_one(built, tmp_path):
+    """The once flag: the destructor's END on a thread a later destructor ends, then main alone at `_exit`."""
+    done, events = _run(built, tmp_path, [built[2]])
+    assert (done.returncode, len(_ends(events))) == (3, 1), (done, events)
 
 
 def test_an_exec_racing_exit_never_gives_an_end_then_a_start_of_one_start(built, tmp_path):
@@ -244,16 +299,21 @@ def _pid_one():
     return None
 
 
-@pytest.mark.parametrize("mode", ["vmns", "vmnsproc"], ids=["host-proc", "own-proc"])
-def test_a_clone_vm_pid_namespace_child_writes_none_of_its_parents_end(built, tmp_path, mode):
-    """A hooked pid 1's CLONE_VM|CLONE_NEWPID child (own /proc or not) `_exit`s; the END is the parent's, later."""
+@pytest.mark.parametrize(
+    ("mode", "hook", "trials"),
+    [("vmns", 0, 15), ("vmnsproc", 0, 50), ("vmnsvfork", 0, 50), ("forkns", 0, 15), ("forkns", 3, 25)],
+    ids=["host-proc", "own-proc", "own-proc-vfork", "fork-own-proc", "fork-own-proc-pid-only"],
+)
+def test_a_pid_namespace_child_of_pid_1_writes_none_of_its_parents_end(built, tmp_path, mode, hook, trials):
+    """A hooked pid 1's CLONE_NEWPID child, cloned in its start tick, `_exit`s: one END, the parent's, later."""
     unshare = _pid_one()
     if unshare is None:
         pytest.skip("unshare cannot make a pid namespace on this host")
-    done, events = _run(built, tmp_path, [*unshare, built[1], mode])
-    reaped = float(done.stdout.split("reaped=")[1])
-    (end,) = _ends(events, pid=1)
-    assert (done.returncode, end["ts"] > reaped) == (3, True), (done.stdout, events)
+    for _ in range(trials):
+        done, events = _run((built[hook],), tmp_path, [*unshare, built[1], mode])
+        reaped = float(done.stdout.split("reaped=")[1])
+        ends = _ends(events, pid=1)
+        assert (done.returncode, len(ends), all(end["ts"] > reaped for end in ends)) == (3, 1, True), events
 
 
 @pytest.mark.parametrize("call", ["openat", "read"])

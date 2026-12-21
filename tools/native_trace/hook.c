@@ -1367,14 +1367,14 @@ static void write_end(void) {
     }
 }
 
-/* No other thread of my group lives, read from the kernel: stat's pid and num_threads, in the constructor's pid
- * namespace (a CLONE_NEWPID child of pid 1 reads pid 1 in its own). */
+/* No other thread of my group lives, read from the kernel: stat's pid and num_threads; for pid 1 alone, in the
+ * constructor's pid namespace (a CLONE_NEWPID child reads pid 1, a new namespace's first, in its own). */
 static int alone(void) {
     char stat[1024];
     const char *threads;
     return read_proc("/proc/self/stat", stat, sizeof(stat)) > 0 && strtol(stat, NULL, 10) == (long)g_pid &&
-           (threads = stat_field(stat, 20)) != NULL && strtol(threads, NULL, 10) == 1 && g_first.pidns != 0 &&
-           my_pidns() == g_first.pidns;
+           (threads = stat_field(stat, 20)) != NULL && strtol(threads, NULL, 10) == 1 &&
+           (g_pid != 1 || (g_first.pidns != 0 && my_pidns() == g_first.pidns));
 }
 
 typedef int (*pthread_create_fn)(pthread_t *, const pthread_attr_t *, void *(*)(void *), void *);

@@ -109,7 +109,11 @@ int main(int argc, char **argv) {
         usleep(20000); _exit(WIFEXITED(st) ? WEXITSTATUS(st) == 2 ? 3 : WEXITSTATUS(st) : 9);
     }
     if (!strcmp(m, "trap")) { signal(SIGSYS, h_exit4); filter(!strcmp(argv[2], "read") ? SYS_read : SYS_openat, SECCOMP_RET_TRAP); leave(argv[3], 3); }
-    if (!strcmp(m, "kill")) { filter(!strcmp(argv[2], "getpid") ? SYS_getpid : SYS_openat, SECCOMP_RET_KILL_PROCESS); _exit(3); }
+    if (!strcmp(m, "kill")) {
+        int nr = !strcmp(argv[2], "getpid") ? SYS_getpid : !strcmp(argv[2], "newfstatat") ? SYS_newfstatat : SYS_openat;
+        filter(nr, SECCOMP_RET_KILL_PROCESS);
+        _exit(3);
+    }
     if (!strcmp(m, "altm")) {
         size_t sz = strtoul(argv[2], 0, 10);
         char *s = mmap(0, sz + 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -352,6 +356,14 @@ def test_with_the_log_unset_a_kill_filter_leaves_the_exit_status(built, tmp_path
     if done.returncode == 2:
         pytest.skip("seccomp cannot install a filter on this host")
     assert done.returncode == 3, done
+
+
+def test_a_kill_filter_on_newfstatat_after_start_leaves_the_status_and_the_end(built, tmp_path):
+    """Not pid 1, `_exit` asks no namespace: the call the constructor alone made stays unmade."""
+    done, events = _run(built, tmp_path, [built[1], "kill", "newfstatat"])
+    if done.returncode == 2:
+        pytest.skip("seccomp cannot install a filter on this host")
+    assert (done.returncode, len(_ends(events))) == (3, 1), (done, events)
 
 
 def test_a_foreign_proc_writes_no_end_and_its_own_proc_closes(built, tmp_path):

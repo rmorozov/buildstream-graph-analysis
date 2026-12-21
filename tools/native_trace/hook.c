@@ -83,6 +83,7 @@
 #include <string.h>
 #include <fcntl.h>
 #include <inttypes.h>
+#include <pthread.h>
 #include <sched.h>
 #include <signal.h>
 #include <stdio.h>
@@ -634,6 +635,7 @@ static int format_rusage(char *buf, size_t size) {
 
 /* UX-1864: ` start=<ticks>`, this process's start time on the initial time namespace's clock; "" when unread. */
 static char g_start[32];
+static uint64_t g_raw_start; /* field 22 as this image's /proc read it, whoever's pid it named */
 
 /* A small /proc file into `buf`, NUL-ended: raw calls, so a refusal sets no errno a program sees; -1 unread. */
 static long read_proc(const char *path, char *buf, size_t cap) {
@@ -645,6 +647,15 @@ static long read_proc(const char *path, char *buf, size_t cap) {
     syscall(SYS_close, (int)fd);
     buf[n > 0 ? n : 0] = '\0';
     return n;
+}
+
+/* Field `n` (3 or later) of a stat line, after the last `)`; NULL when the line is short. */
+static const char *stat_field(const char *stat, int n) {
+    const char *p = strrchr(stat, ')');
+    for (int field = 2; p != NULL && field < n; field++) {
+        p = strchr(p + 1, ' ');
+    }
+    return p != NULL ? p + 1 : NULL;
 }
 
 /* Field 22 of a stat line that is `pid`'s, after the last `)` (comm may hold one), less this time namespace's
@@ -692,9 +703,10 @@ static void read_start(void) {
     int saved = errno;
     char stat[1024], offsets[256];
     int timens = read_proc("/proc/self/timens_offsets", offsets, sizeof(offsets)) > 0;
-    uint64_t start = read_proc("/proc/self/stat", stat, sizeof(stat)) > 0
-                         ? stat_start(stat, timens ? offsets : NULL, syscall(SYS_getpid))
-                         : 0;
+    int got = read_proc("/proc/self/stat", stat, sizeof(stat)) > 0;
+    uint64_t start = got ? stat_start(stat, timens ? offsets : NULL, syscall(SYS_getpid)) : 0;
+    const char *raw = got ? stat_field(stat, 22) : NULL;
+    g_raw_start = raw != NULL ? strtoull(raw, NULL, 10) : 0;
     g_start[0] = '\0';
     if (start != 0) {
         snprintf(g_start, sizeof(g_start), " start=%" PRIu64, start);
@@ -880,7 +892,7 @@ static void write_trace_line(const char *event, double ts, int with_rusage) {
      * the only free-form field, so the parser reads it as "everything
      * after cmd=". `argv=` says it is framed (`frame_argv`) and whole
      * or cut. Anything appended after `cmd=` would be unparseable. */
-    char line[8192];
+    static char line[8192]; /* off a small signal stack: only the constructor and write_end's winner write it */
     int head = snprintf(line, sizeof(line), "%s pid=%d ppid=%d ts=%.9f element=%s inv=%s%s%s%s argv=whole cmd=",
                         event, (int)g_pid, (int)getppid(), ts, g_element ? g_element : "unknown",
                         g_invocation ? g_invocation : "none", rusage, with_rusage ? "" : g_jsauth, g_start);
@@ -1346,9 +1358,49 @@ static void write_opens_before_exec(void) {
     leave_window();
 }
 
+static int g_end_taken = 0;
+static int g_threaded = 0;
+static __thread int t_exiting = 0;
+
+/* One END per image, by whichever of `_exit` and the destructor exchanges first; a loser never waits. */
+static void write_end(void) {
+    if (!__atomic_exchange_n(&g_end_taken, 1, __ATOMIC_ACQ_REL)) {
+        write_trace_line("END", monotonic_seconds(), 1);
+    }
+}
+
+/* No other thread of my group lives, read from the kernel by this image: stat's pid, num_threads and start. */
+static int alone(void) {
+    char stat[1024];
+    const char *threads, *start;
+    return read_proc("/proc/self/stat", stat, sizeof(stat)) > 0 && strtol(stat, NULL, 10) == (long)g_pid &&
+           (threads = stat_field(stat, 20)) != NULL && strtol(threads, NULL, 10) == 1 &&
+           (start = stat_field(stat, 22)) != NULL && g_raw_start != 0 && strtoull(start, NULL, 10) == g_raw_start;
+}
+
+typedef int (*pthread_create_fn)(pthread_t *, const pthread_attr_t *, void *(*)(void *), void *);
+static pthread_create_fn g_real_pthread_create = NULL;
+
+/* A process that ever made a thread through the PLT leaves `_exit`'s END to its reaper, unread. */
+int pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)(void *), void *arg) {
+    __atomic_store_n(&g_threaded, 1, __ATOMIC_RELEASE);
+    if (g_real_pthread_create == NULL &&
+        (g_real_pthread_create = (pthread_create_fn)resolve("pthread_create")) == NULL) {
+        return EAGAIN;
+    }
+    return g_real_pthread_create(thread, attr, start, arg);
+}
+
 /* A vfork child that leaves without exec hands its window back too; a raw exit_group, since dlsym takes locks the
  * parent's other threads may hold. */
 void _exit(int status) {
+    if (g_trace_log != NULL && is_mine(MARK_PROCESS, g_pid) && !t_exiting++) {
+        if (!__atomic_load_n(&g_threaded, __ATOMIC_ACQUIRE) && alone()) {
+            write_end();
+        } else {
+            t_exiting = 0; /* a CLONE_VM child shares this TLS: its refusal must not spend its parent's turn */
+        }
+    }
     leave_window();
     for (;;) {
         syscall(SYS_exit_group, status);
@@ -1565,8 +1617,8 @@ __attribute__((constructor)) static void bst_trace_start(void) {
 }
 
 __attribute__((destructor)) static void bst_trace_end(void) {
-    if (is_mine(MARK_PROCESS, g_pid)) { /* UX-1620: a fork child that exits has no START, so writes no END */
-        write_trace_line("END", monotonic_seconds(), 1);
+    if (is_mine(MARK_PROCESS, g_pid) && !t_exiting++) { /* UX-1620: a fork child that exits writes no END */
+        write_end();
     }
     leave_window();
 }

@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1740` | **Found by:** round 204 (`UX-1658`), 2026-12-05 (`tests/fixtures/dtlto_link/direct.trace`) | **Serves:** R1, R2 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; reopened by Ruslan 2026-12-21 (UX-2371), the Acceptance Test names the guard
+**Guard:** test_a_process_that_leaves_by_exit_writes_its_end.py
 
 ## Motivation
 

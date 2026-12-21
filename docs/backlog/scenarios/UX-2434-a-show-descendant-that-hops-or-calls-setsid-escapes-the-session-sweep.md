@@ -17,6 +17,9 @@ round finds no member. Two descendants leave no trace a /proc snapshot can catch
 3. Breaker pass 3: a member SIGKILL cannot retire (a thread held in ptrace exit-stop, or one in D state) stays live
    in every round, so `_sweep` runs all `SWEEPS` = 100 rounds: `stop(True)` 5.36 s at 3,141 processes in /proc
    (one scan 0.043 s), over the 4.0 s bound; 1.21 s at 142.
+4. Breaker suspect (unreproduced, base code): a KeyboardInterrupt right after `with self._lock` or `with
+   self._killing` acquires (`_end`, `kill`) leaves the lock held, and stop()'s restart deadlocks on it; the same
+   window in Event.wait hung stop() 7 of 16 times under a frame-targeted interrupt storm (fixed there by polling).
 
 None is buildbox-casd's shape (setpgrp, a stable pid), so the field case UX-2354 guards holds.
 

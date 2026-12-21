@@ -507,6 +507,54 @@ def test_a_show_reaped_under_the_drain_reads_its_own_rc(tmp_path, monkeypatch):
     assert beside._drain(beside.proc, time.monotonic() + 10)[0] == 3
 
 
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_stop_waits_for_the_products_when_thread_join_lies(project, interrupted):
+    """3.11/3.12: a KeyboardInterrupt in Thread.join(timeout) marks the live thread stopped; join returns at once."""
+    proj, bst = project
+    _mode(bst, delay=0.3)
+    beside = _beside(proj, bst)
+    products = beside._products
+    beside._products = lambda *a: (time.sleep(0.3), products(*a))[1]  # the thread still busy after the show
+    beside.start(str(proj))
+    beside._thread.join = lambda *a, **k: None
+    beside.stop(interrupted)
+    assert beside.writes == 1 and os.path.exists(beside.ready_path), "stop returned before the ready thread wrote"
+    if not interrupted:
+        assert beside.proc.returncode == 0 and beside.read[1], "a build that ended first did not wait for the show"
+
+
+STORM = r"""
+import os, signal, sys, tempfile, threading, time
+sys.path.insert(0, sys.argv[1])
+from tools.bst_show_beside import ShowBeside
+waits = {threading.Event.wait.__code__, threading.Thread.join.__code__, ShowBeside._wait_done.__code__}
+armed = False
+def interrupt(sig, frame):  # every KeyboardInterrupt lands inside a wait of stop() or _end
+    while armed and frame is not None:
+        if frame.f_code in waits:
+            raise KeyboardInterrupt
+        frame = frame.f_back
+signal.signal(signal.SIGALRM, interrupt)
+beside = ShowBeside("/nonexistent", 1, lambda run: (time.sleep(0.5), ("r",))[1], lambda r, d: {}, timeout=5)
+beside.start(tempfile.mkdtemp(dir=sys.argv[2]))
+threading.Timer(1.0, lambda: globals().update(armed=False)).start()
+armed = True
+signal.setitimer(signal.ITIMER_REAL, 0.0001, 0.0001)
+beside.stop(False)
+signal.setitimer(signal.ITIMER_REAL, 0)
+print(beside.writes, beside.closes, beside._fd)
+"""
+
+
+@pytest.mark.parametrize("run", range(3))
+def test_an_interrupt_storm_in_stops_waits_neither_hangs_nor_strands_the_latch(tmp_path, run):
+    """Breaker: Event.wait's condition lock strands under an interrupt (hang, or RuntimeError with the latch open)."""
+    done = subprocess.run(
+        [sys.executable, "-c", STORM, str(REPO), str(tmp_path)], capture_output=True, text=True, timeout=30
+    )
+    assert done.returncode == 0 and done.stdout.split() == ["1", "1", "None"], (done.returncode, done.stderr[-800:])
+
+
 def test_the_exec_precedes_the_shows_exit(stamped, project, monkeypatch, tmp_path):  # noqa: F811
     proj, bst = project
     _mode(bst, delay=0.6)
@@ -679,7 +727,7 @@ def _walk_one(proj, bst, shim_at, outcome, fault):
     shim.join(5)
     assert not shim.is_alive(), case
     assert beside.closes == 1 and beside._fd is None, case
-    assert beside.writes == (0 if outcome == "raise" else 1), case
+    assert beside.writes == (0 if outcome == "raise" else 1), (case, repr(beside.error), beside._thread.is_alive())
     assert not beside._thread.is_alive() and beside.proc.returncode is not None, case
     assert not beside_mod.session_pids(beside.proc.pid), case
     assert landed == (fault == "join"), case  # every show outlives 0.1 s, so the timer lands inside the join

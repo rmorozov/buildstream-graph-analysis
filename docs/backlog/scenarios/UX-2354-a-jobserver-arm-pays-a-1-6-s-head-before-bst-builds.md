@@ -165,6 +165,10 @@ v4:        track B's amendments, from breaker pass 3's six findings (no new High
                 makedirs or removes (casdprocessmanager.py 313-319). Before either starts, bga makes the casd log
                 dir it resolves from the same config and keeps at most 8 logs, so neither rotation writes; an
                 unresolvable dir keeps the show first.
+                Steward (new-tests, 3.11): an interrupt in Thread.join(timeout) marks the live thread stopped on
+                3.11/3.12 (bpo-45274's except clause), so `_end` closed the latch before the write (4 of 120 walk
+                cases under 10 burners); stop and `_end` poll the thread's own Event (0 of 240). Breaker: Event.wait's
+                condition lock strands under an interrupt too (7 of 16 hung, 5 RuntimeError), so `is_set` + sleep.
              3. A bare `bst build`, with no target, keeps today's serial order.
              4. `-C`, `-c` and a relative XDG_CONFIG_HOME resolve against project_dir; `options:` is parsed as
                 YAML, so a quoted "max-jobs" counts. A mismatch prints one warning line, `jobserver_pool.max_jobs`
@@ -441,7 +445,7 @@ max-jobs for all 11 config rows (2.8.2 and 2.8.0: 1 passed), the bst-tier pin 57
 | a show that exited by itself is signalled; review (Codex, breaker x2): exited path unswept, thread reaps, one sweep round, old early return, kill() unlocked, stat Z read as dead, rc from returncode | never signalled; pid pinned until the teardown; a daemon outliving the show (held, closed, forking, threaded); two kills; the drain's rc | 2 failed, 41 passed; 4, 7, 1, 3, 1, 1, 1 failed |
 | the products read before the held signals | an interrupt there still copies the books | 1 failed, 39 passed |
 | review: the pid-reuse cell without `lab_root`; the file out of ci.yml's root step; the bst pin back at 57 | the root step selects it; `-m lab_root` selects 0; `..._bst_tier_pin_matches_what_collects` | 1 failed each |
-| steward (bst-examples red, two casds on a cold cache): CASD_KEPT 10; no makedirs; unwired; config logdir or the XDG default ignored | two rotations from one listing (cold, ten logs); the cold dir; the show first when unresolvable; the installed bst's casd log rows | 1 failed each, 3 for no makedirs |
+| steward (bst-examples red, two casds on a cold cache): CASD_KEPT 10; no makedirs; unwired; config logdir or the XDG default ignored. new-tests red (3.11): stop's or _end's wait back on Thread.join, or on Event.wait | two rotations from one listing (cold, ten logs); the cold dir; the show first when unresolvable; the installed bst's casd log rows; stop waits when Thread.join lies (False, True); an interrupt storm in stop's waits (3 runs, 3.11 and 3.13) | 1 failed each, 3 for no makedirs |
 | review (5): `buildstream.conf` first; the first `--max-jobs`; XDG or `-c` not joined to project_dir; `value or 8` | the installed bst's rows: first-file-only; argv-last-wins; relative-xdg; config-*; nothing + 3 | 1 failed each |
 
 ### Deviation

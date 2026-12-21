@@ -185,6 +185,7 @@ class ShowBeside:
         self._read, self._products = read, products  # read(run) -> the 6-tuple; products(read, dir) -> env
         self.read, self.stdout, self.seen, self.mismatch, self.proc, self.error = None, "", {}, {}, None, None
         self.closes, self.writes, self._fd, self._thread = 0, 0, None, None
+        self._done = threading.Event()  # polled: an interrupt in Thread.join or Event.wait can strand their locks
         self._lock, self._stopping, self._killing = threading.Lock(), threading.Event(), threading.Lock()
 
     def composed(self) -> list[int]:
@@ -254,6 +255,7 @@ class ShowBeside:
             self.error = error
         finally:
             self._close()
+            self._done.set()
 
     def _close(self) -> None:
         with self._lock:
@@ -310,13 +312,19 @@ class ShowBeside:
         with contextlib.suppress(subprocess.TimeoutExpired, ChildProcessError):
             proc.wait(GRACE_S)
 
+    def _wait_done(self, seconds: float) -> None:
+        """`is_set` takes no lock and `sleep` takes an interrupt cleanly; Event.wait's condition lock does neither."""
+        deadline = time.monotonic() + seconds
+        while not self._done.is_set() and time.monotonic() < deadline:
+            time.sleep(0.01)
+
     def stop(self, interrupted: bool) -> bool:
         """Joined, killed and reaped before any reader; True when an interrupt landed during it, which restarts it."""
         landed = False
         while True:
             try:
                 if not (interrupted or landed) and self._thread is not None:
-                    self._thread.join(self.timeout + GRACE_S)  # a build that ended first waits for the products
+                    self._wait_done(self.timeout + GRACE_S)  # a build that ended first waits for the products
                 self._end()
                 return landed
             except KeyboardInterrupt:
@@ -328,7 +336,7 @@ class ShowBeside:
             pass  # a spawn under way has finished; none begins after this
         self.kill()
         if self._thread is not None:
-            self._thread.join(GRACE_S * 2)
+            self._wait_done(GRACE_S * 2)
         with contextlib.suppress(subprocess.TimeoutExpired):
             if self.proc is not None:
                 self.proc.wait(GRACE_S)

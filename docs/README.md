@@ -22,7 +22,7 @@ Start here: find the job, open the one page beside it.
 | change **the page** — its visual contract | [`design/styleguide.md`](design/styleguide.md) |
 | **work on this repository** | [`contributing/fixing-guide.md`](contributing/fixing-guide.md) |
 | see **what was found, and when** — every round and review | [`audits/README.md`](audits/README.md) |
-| find **what is still open** | [`backlog/scenarios/README.md`](backlog/scenarios/README.md) |
+| find **what is still open** | `python3 tools/dev_close_task.py --index` — derived, never committed; [`backlog/scenarios/README.md`](backlog/scenarios/README.md) says how (`UX-2413`) |
 | know **what changed** since the `bga` you installed | [`CHANGELOG.md`](../CHANGELOG.md) |
 
 ## Words this project uses precisely

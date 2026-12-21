@@ -313,7 +313,7 @@ def tickets_fd(env=None):
 
 
 def clean_fd(env=None):
-    """UX-2220: the keeper's C fd that `BGA_KEEPER_CLEAN` (`fd:dev:ino`) names, popped and made non-inheritable."""
+    """UX-2220: the keeper's C fd that `BGA_KEEPER_CLEAN` (`fd:dev:ino`) names, popped, non-inheritable, armed `A`."""
     value = (os.environ if env is None else env).pop("BGA_KEEPER_CLEAN", "")
     try:
         fd, dev, ino = (int(part) for part in value.split(":"))
@@ -321,18 +321,19 @@ def clean_fd(env=None):
         if (info.st_dev, info.st_ino) != (dev, ino):
             return None
         os.set_inheritable(fd, False)
+        os.write(fd, b"A")  # UX-2236: armed; the keeper reads a reap with no byte as never armed
         return fd
     except (ValueError, OSError):
         return None
 
 
 def run_cli(cli, scheduler, clean):
-    """`cli()`'s exit re-raised; first one `C` on `clean` when bst exits by code holding no token (`idle()`)."""
+    """`cli()`'s exit re-raised; first one `C` on `clean` when bst holds no token (`idle()`) and ended no job."""
     try:
         done = SystemExit(cli())
     except SystemExit as exited:
         done = exited
-    if clean is not None and scheduler.idle():
+    if clean is not None and scheduler.idle() and not scheduler.ended:
         with contextlib.suppress(OSError):  # EPIPE: the keeper is gone; EBADF: a launcher closed it
             os.write(clean, b"C")
     raise done

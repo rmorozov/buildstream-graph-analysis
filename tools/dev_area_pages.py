@@ -2,7 +2,7 @@
 """`UX-1000`: an area page names each scenario's guard.
 
     python tools/dev_area_pages.py --areas [NAME]        # print, never writes
-    python tools/dev_area_pages.py --out DIR --link-base URL
+    python tools/dev_area_pages.py --out DIR --link-base URL   # + open-index.md
 
 Takes `area_page_body`/`report_areas` out of `dev_close_task.py`
 (`area_pages()` stays there - `dev_scenario.py` imports it) and adds a
@@ -109,6 +109,15 @@ def report_areas(name):
     return 0
 
 
+def open_index_page(link_base):
+    """`UX-2413`: the open table `dev_close_task.py --index` prints, titled, links pinned to `link_base`."""
+    return (
+        "# Open scenarios\n\n"
+        "Derived from the task files' headers by `dev_close_task.py --index` (`UX-2413`); never committed to main.\n\n"
+        f"{tasks.render_index(link_base)}\n"
+    )
+
+
 def write_pages(out_dir, link_base):
     """The only writer (`UX-1000`): one file per area, for
     `dev_records.py publish --pages` to overlay on the records tip."""
@@ -119,7 +128,10 @@ def write_pages(out_dir, link_base):
         path = out_dir / (area.replace("/", "-") + ".md")
         path.write_text(area_page_body(area, ids, link_base=link_base), encoding="utf-8")
         written.append(path)
-    print(f"wrote {len(written)} page(s) to {out_dir}")
+    # `UX-2413`: the open index is derived, so records carries it (`PAGE_HOMES`).
+    index = out_dir / "open-index.md"
+    index.write_text(open_index_page(link_base), encoding="utf-8")
+    print(f"wrote {len(written)} page(s) and {index.name} to {out_dir}")
     return 0
 
 

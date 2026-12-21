@@ -61,7 +61,13 @@ Builders: 3 with --jobserver off, max-jobs 4 - a small host: 4 cores, no more th
 - **Peak host memory 448 MB → 1611 MB** on the `max-jobs: 3` pair. Check
   it on memory-tight agents.
 - **About 2.3s fixed** per build: one `bst show` before the build starts
-  (`UX-1011`).
+  (`UX-1011`) - unless it runs beside the build (`UX-2354`). It does when
+  nothing bst reads can move `max-jobs` past bga's prediction: argv's last
+  `--max-jobs`, else the one config file bst reads, else `min(cores, 8)`.
+  An option exporting `max-jobs`, an `(@)` include, a junction target, a
+  bare `bst build`, `--plan`, admission or `--bst-patch` keep it first. A
+  show that reads another `max-jobs` prints a warning, and no sandbox
+  joins. Each capture prints one line naming every step it paid first.
 
 ## What not to do
 
@@ -287,7 +293,7 @@ compile jobs (up to `N x max-jobs`); patched, one pool caps them all at the ceil
 | Live | one stderr line: `bga: bst-patch: jobserver live on BuildStream <version>; ...; 29 hooked sources matched` |
 | `bst` it refuses | a shell or nix wrapper, an ELF, a shebang with arguments, a script without `from buildstream._frontend import cli`: name the venv's `bin/bst` after `--` |
 | Also refused | `--jobserver` off, `--jobserver-pool fixed`, `--plan`, `BGA_ADMISSION=1`, a wrapper command, a `/proc` that is not this pid namespace's |
-| A dead `bst` | `UX-2220`: `bst` runs under a keeper (`tools/jobserver/keeper.py`, a child subreaper); a `kill -9`, crash or OOM of `bst` has its sandboxes TERMed (casd last, KILL at 15 s) and its tokens refunded only once they are gone; a clean exit ends nothing. A keeper killed, or one giving up after 45 s, leaves `balanced: null` |
+| A dead `bst` | `UX-2220`: `bst` runs under a keeper (`tools/jobserver/keeper.py`, a child subreaper); a `kill -9`, crash or OOM of `bst` has its sandboxes TERMed (casd last, KILL at 15 s) and its tokens refunded only once they are gone; a clean exit ends nothing. A keeper killed, or one giving up after 45 s, leaves `balanced: null`. `UX-2236`: tokens a plain make held when a tree that did not end clean died read `balanced: null` with `unseen: n`, never false |
 
 `UX-2213`: each BuildQueue's builder past the one in flight holds a vault token (`tool` `bst-scheduler` rows in the
 ledger), handed to the next build when one ends; [the protocol page's patched-scheduler row](../design/jobserver-protocol.md#actors) is the contract. CI runs
@@ -315,15 +321,16 @@ remote execution takes local tokens and under-uses them; nested recc through cas
 
 ## Scenario lab (modelled)
 
-`PYTHONPATH=. python3 tools/vcpu/lab.py TOPO_DIR --out DIR --cores 4,13 --arms off,auto --seeds 1,2,3 [--c5] [--hook-off 13] [--acct]`
+`PYTHONPATH=. python3 tools/vcpu/lab.py TOPO_DIR --out DIR --cores 4,13 --arms off,auto --seeds 1,2,3 [--reference R] [--c5] [--hook-off 13] [--kill S,S] [--acct]`
 from a checkout builds a generated topology (`tools/vcpu/topology.py`) with the real bst, bga, pool, controller, wrappers,
 make, ninja and cmake at N virtual cores. Each compile step charges the topology's declared seconds to the meter
 (`tools/vcpu/accountant.py`), then runs the real tool. `DIR/topo-<sha12>/lab.json` (`bga-lab/1`) is stamped
 `"modelled": true`; every capture it names ends `.modelled.json`. The output holds no wall, delta or ordering of
 builds: it is the token flow of an uncontended N-core build, said beside each observable.
 
-- Reading a verdict: per run, "passed" or "refused" with the check that refused it (lateness, `start_lag`, tick
-  spacing, done-to-EOF, `no_sample`, sensor drift, queued share, free runs, exit, records window). A refused run
+- Reading a verdict: per run, "passed", or "refused" with the check that refused it (lateness, `start_lag`, tick
+  spacing, done-to-EOF, `no_sample`, sensor drift, queued share, free runs, exit, records window), else "failed"
+  on any check that fails and "unjudged" on any it cannot judge. A refused run
   prints no costs. `start_lag` is the charge's arrival less the payload's own start, `post-exec; spawn queue
   unmeasured`.
 - Reaping: each run is born in its own cgroup v2 (`tools/vcpu/runcg.py`); at the capture's exit its members are
@@ -338,6 +345,8 @@ builds: it is the token flow of an uncontended N-core build, said beside each ob
 - `--hook-off N` adds one run with the hook left out of `LD_PRELOAD`, for the cost table. It is `off` only: a plan
   asking it on `auto`, `fixed` or `patched` (`--hook-off-arm`) exits 2 before the capture starts (no hook END lines, no memory gate reading,
   so the controller would hold the pool at its seed).
+- `--kill S,S` (`UX-2332`) adds, per value, one run on each pool arm, N and seed whose `bst` the lab SIGKILLs S s
+  after its first `cc1`; its exit check reads the kill (`kill run: bst SIGKILLed`, or `the kill never landed`).
 - `--acct` (root) takes over the host's process accounting for the run and turns it off after; without it the cost
   table is the hook's gross rows, `acct not requested` ([cli.md](cli.md)).
 - The DTLTO route runs `tests/dtlto_arms.py --model`, `BST_TRACE_WRAPPER_CAP` N, popped at C5a's points.

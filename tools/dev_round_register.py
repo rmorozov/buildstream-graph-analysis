@@ -1,26 +1,27 @@
-"""UX-744/772/782/926: which rounds happened, derived rather than typed.
+"""UX-744/772/782/926/2413: which rounds happened, derived rather than typed.
 
     python tools/dev_round_register.py --check
     python tools/dev_round_register.py --write
+    python tools/dev_round_register.py --out DIR [--link-base URL]
 
 Population is the committed union: every docs/audits/round-N.md, every
-round the ledger's round column names (UX-782), and every round a task
-file names - an Outcome's round marker or `Found by: round N` (UX-926).
-Not `git log` - its reachability is a property of the clone (UX-776,
-UX-781), so a round found only in a commit subject (`GIT_ONLY_ROUNDS`)
-is accepted as lost, but checked against the tree: a git-only round
-that gains a document, a ledger row or a task file reds `--check`.
+round the ledger's round column names (the frozen `agent-runs.md` and
+`docs/audits/runs/` fragments, UX-782) and every round a task file names -
+an Outcome's round marker or `Found by: round N` (UX-926). Not `git log` -
+its reachability is a property of the clone (UX-776, UX-781), so a round
+found only in a commit subject (`GIT_ONLY_ROUNDS`) is accepted as lost,
+but checked against the tree: a git-only round that gains a document, a
+ledger row or a task file reds `--check`.
 
 A round's date is its own document's dateline (`document_date()`,
-UX-772) - an empty cell, never a commit date, when it states none.
-`first_commit_date()` is the independent check, and skips, naming the
-depth, on a shallow clone.
+UX-772) - an empty cell, never a commit date, when it states none; its
+`found` cell is the document's H1. `first_commit_date()` is the
+independent check, and skips, naming the depth, on a shallow clone.
 
-`written_rounds()` holds back at most one round (`in_progress()`): the
-newest number, when it has no document and is the one after the newest
-document. A round in progress cannot commit the row that names it; a
-claimed number past that is owed its document, not exempt (UX-926).
-`--write` renders that view; `--check` reds when the file disagrees.
+The register is not committed (UX-2413): two lanes each adding their
+round's row collided on it. `--write` derives it locally (gitignored),
+`--out DIR` writes `DIR/round-register.md` for CI, which publishes it to
+`records` beside the area pages. `--check` reds a git-only conflict.
 """
 
 import argparse
@@ -123,12 +124,9 @@ def header(documented=None, ledger_runs=None):
         "(UX-782). "
         f"{_git_only_note(effective)} A round's date is its own "
         "document's dateline (UX-772); a round that states none is an "
-        "empty cell, never a commit date. At most one round is held "
-        "back as still in progress - the newest number, when it has no "
-        "document and is the one after the newest document - and it "
-        "is never written here. Never hand-edit; `--check` reds when "
-        "this disagrees with the derivation.\n\n"
-        "| round | date |\n|---|---|\n"
+        "empty cell, never a commit date. Not committed (UX-2413): "
+        "CI publishes it to the `records` branch.\n\n"
+        "| round | date | found | document |\n|---|---|---|---|\n"
     )
 
 
@@ -217,73 +215,56 @@ def rounds(documented=None, ledger_runs=None, dates=document_date, named=None):
     return {number: {"date": dates(number) or ""} for number in numbers}
 
 
-def _has_document(number, repo=REPO):
-    return (repo / "docs/audits" / f"round-{number}.md").exists()
+def document_title(number, repo=None):
+    """The round document's H1 without its marker, `""` if it has none."""
+    path = pathlib.Path(repo or REPO, "docs/audits", f"round-{number}.md")
+    if not path.exists():
+        return ""
+    first = path.read_text(encoding="utf-8").split("\n", 1)[0]
+    return first.removeprefix("# ").replace("|", "\\|").strip() if first.startswith("# ") else ""
 
 
-def in_progress(reg, is_documented):
-    """The one round held back, or `None`: the newest number, undocumented
-    and one past the newest document - a later claim is owed (UX-926)."""
-    if not reg or is_documented(newest := max(reg, key=int)):
-        return None
-    documented = [int(n) for n in reg if is_documented(n)]
-    if documented and int(newest) != max(documented) + 1:
-        return None
-    return newest
-
-
-def written_rounds(reg=None, documented=None):
-    """`rounds()` minus `in_progress()` (fixing-guide.md §7a)."""
-    reg = rounds() if reg is None else reg
-    is_documented = _has_document if documented is None else documented
-    held = in_progress(reg, is_documented)
-    return {number: row for number, row in reg.items() if number != held}
-
-
-def render(reg):
+def render(reg, link_base="", titles=document_title, linked=documented_rounds):
+    """The table; a round with a document carries its H1 and a link, `link_base` a URL or `""` for relative."""
+    have = linked()
     lines = [header().rstrip("\n")]
     for number in sorted(reg, key=int):
-        lines.append(f"| {number} | {reg[number]['date']} |")
+        link = f"[round-{number}.md]({link_base.rstrip('/') + '/' if link_base else ''}round-{number}.md)"
+        found, doc = (titles(number), link) if number in have else ("", "")
+        lines.append(f"| {number} | {reg[number]['date']} | {found} | {doc} |")
     return "\n".join(lines) + "\n"
 
 
 def check():
-    """`[]`, or each reason the file is not the derivation - a git-only
-    conflict named before the generic disagreement."""
+    """`[]`, or each git-only conflict - the register itself is derived, never compared (UX-2413)."""
     if is_shallow():
         return [SHALLOW.format(repo=REPO)]
-    problems = [
+    return [
         f"round {number} is in GIT_ONLY_ROUNDS (accepted as lost) but "
         f"now exists at {where} - drop it from GIT_ONLY_ROUNDS"
         for number, where in git_only_conflicts()
     ]
-    want = render(written_rounds())
-    if not REGISTER.exists():
-        return [*problems, f"{REGISTER} does not exist - run --write"]
-    have = REGISTER.read_text(encoding="utf-8")
-    if have != want:
-        problems.append(f"{REGISTER} disagrees with the derivation - run --write")
-    return problems
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true")
-    parser.add_argument("--write", action="store_true")
+    parser.add_argument("--write", action="store_true", help=f"write {REGISTER.relative_to(REPO)} (gitignored)")
+    parser.add_argument("--out", type=pathlib.Path, metavar="DIR", help="write DIR/round-register.md")
+    parser.add_argument("--link-base", default="", help="URL the document column links under; default relative")
     args = parser.parse_args()
-    if is_shallow():
-        print(SHALLOW.format(repo=REPO), file=sys.stderr)
-        return 1
-    if args.write:
-        REGISTER.write_text(render(written_rounds()), encoding="utf-8")
-        print(f"wrote {REGISTER}")
+    if args.write or args.out:
+        target = args.out / REGISTER.name if args.out else REGISTER
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(render(rounds(), args.link_base), encoding="utf-8")
+        print(f"wrote {target}")
         return 0
     if args.check:
         problems = check()
         for problem in problems:
             print(problem)
         return 1 if problems else 0
-    print(render(written_rounds()), end="")
+    print(render(rounds(), args.link_base), end="")
     return 0
 
 

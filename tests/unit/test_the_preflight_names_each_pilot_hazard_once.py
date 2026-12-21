@@ -23,6 +23,7 @@ import yaml
 from tests.unit._bst_env import bst_env
 from tools import bga_doctor
 from tools import jobserver_preflight as pre
+from tools.dev_close_task import render_index
 from tools.jobserver import fdlimit
 
 REPO = Path(__file__).resolve().parents[2]
@@ -334,11 +335,11 @@ def test_memory_is_checked_only_against_a_baselines_peak_and_names_its_bound(tmp
     assert fine["status"] == "ok"
 
 
-def test_every_row_the_findings_name_is_still_open_in_the_readme():
-    readme = (REPO / "docs/backlog/scenarios/README.md").read_text(encoding="utf-8")
+def test_every_row_the_findings_name_is_still_open_in_the_index():
+    index = render_index()
     rows = {row for _, rows, _, _ in pre.HAZARDS.values() for row in rows.split()}
     assert rows >= {row for hazard, row, _ in EXPECTED.values() if hazard in pre.HAZARDS}
-    closed = [row for row in sorted(rows) if not re.search(rf"^\| {row} \|", readme, re.M)]
+    closed = [row for row in sorted(rows) if not re.search(rf"^\| {row} \|", index, re.M)]
     assert closed == [], f"{closed} closed: re-read the preflight's finding for it"
 
 

@@ -4,8 +4,10 @@ system is handed, which auth a sandbox make can read. Stdlib only and no package
 """
 
 import fnmatch
+import json
 import os
 import re
+import select
 from typing import Optional
 
 # make/autotools compose `MAKEFLAGS: -j%{max-jobs}`; cmake composes
@@ -371,3 +373,66 @@ def _project_max_jobs_env() -> Optional[int]:
         return int(raw) if raw else None
     except ValueError:
         return None
+
+
+_SHOW_ENV = (
+    "BST_TRACE_PROJECT_MAX_JOBS",
+    "BST_TRACE_ELEMENT_KINDS",
+    "BST_TRACE_ELEMENT_AUTH_MAP",
+    "BST_TRACE_ELEMENT_AUTH_BY_ROOT",
+)
+
+
+def await_show(environ) -> None:
+    """UX-2354: with the show beside bst, the latch read to EOF first, then `ready.json` merged into `environ`;
+    no ready.json or a max-jobs mismatch drops `BST_TRACE_JOBSERVER`, so this sandbox joins nothing."""
+    latch = environ.get("BST_TRACE_SHOW_LATCH")
+    if not latch:
+        return
+    ready = _ready_after_close(latch, environ.get("BST_TRACE_SHOW_READY", ""))
+    shown = ready.get("env")
+    if not isinstance(shown, dict):
+        refused = "show_lost"
+    else:
+        refused = "max_jobs_mismatch" if ready.get("max_jobs_mismatch") else None
+        for name in _SHOW_ENV:
+            value = shown.get(name)
+            if isinstance(value, str):
+                environ[name] = value
+            else:
+                environ.pop(name, None)
+    if refused:
+        environ.pop("BST_TRACE_JOBSERVER", None)
+        environ["BST_TRACE_JOBSERVER_REFUSED"] = refused
+
+
+def _ready_after_close(latch: str, ready_path: str) -> dict:
+    """`ready.json` once the latch reads EOF; `{}` when either is unreadable."""
+    try:
+        fd = os.open(latch, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+        try:
+            while True:
+                try:
+                    if os.read(fd, 64) == b"":
+                        break  # no writer left: a reader that opens after the close never sees POLLHUP
+                except BlockingIOError:
+                    poller = select.poll()
+                    poller.register(fd, select.POLLIN)
+                    poller.poll(1000)
+        finally:
+            os.close(fd)
+        with open(ready_path, encoding="utf-8", opener=_nofollow) as handle:
+            ready = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    return ready if isinstance(ready, dict) else {}
+
+
+def refusal() -> dict:
+    """UX-2354: the decision row's `refused`, when `await_show` dropped this sandbox's jobserver."""
+    refused = os.environ.get("BST_TRACE_JOBSERVER_REFUSED")
+    return {"refused": refused} if refused else {}
+
+
+def _nofollow(path, flags):
+    return os.open(path, flags | os.O_NOFOLLOW)

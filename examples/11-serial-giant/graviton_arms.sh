@@ -101,17 +101,21 @@ busy() {  # host-wide busy CPU seconds: the sandbox's work is not bst's rusage
 
 shares() {  # UX-847's two shares and the pool mode, off the Plane 2 ledger
     python3 -c 'import json, sys
-from bga.correlate import compute_jobserver_shares
+from bga.plane2 import jobserver_reductions
 r = json.load(open(sys.argv[1])); pool = r.get("jobserver_pool") or {}
 if not r.get("jobserver"): print("jobserver -"); sys.exit()
-i, s = compute_jobserver_shares(r.get("jobserver_ledger") or [], pool.get("capacity"))
+sh = (jobserver_reductions(r)["jobserver_shares"] if "jobserver_shares" in r or "jobserver_ledger" in r else None) or {}
+i, s = [("%.2f" % v) if isinstance(v, (int, float)) and not isinstance(v, bool) else "-"
+        for v in (sh.get("tokens_idle_share"), sh.get("tokens_starved_share"))]
 adm = r.get("jobserver_admission_pool") or {}
-print("pool %s idle %.2f starved %.2f admit %s wait %.1fs rank %s psiw %s" % (pool.get("mode"), i, s,
+print("pool %s idle %s starved %s admit %s wait %.1fs rank %s psiw %s" % (pool.get("mode"), i, s,
       adm.get("pool_size"), (adm.get("wait_total_us") or 0) / 1e6, adm.get("ranking_source"),
       (pool.get("memory") or {}).get("psi_memory_withdraws")) + " rssw %s" % (pool.get("memory") or {}).get("rss_withheld")
       + "".join(" %s %d" % (c, sum(b["count"] for b in (pool.get("decisions") or {}).get("by_cause") or [] if b["cause"] == c))
                 for c in ("cpu_psi", "outside_load", "own_demand", "rss_unsettled"))
-      + " tickets %d" % sum(1 for x in r.get("jobserver_ledger") or [] if isinstance(x, dict) and x.get("from") == "ticket"))' "$1"
+      + " joined %d/%d" % (sum(d.get("decision") == "joined" and not d.get("refused") for d in r.get("jobserver_decisions") or []),
+                           len(r.get("jobserver_decisions") or []))
+      + " tickets %s" % ("-" if pool.get("tickets_booked") is None else pool["tickets_booked"]))' "$1"
 }
 
 binaries() {  # the heaviest element's top binaries by kernel-measured CPU (UX-69)
@@ -194,7 +198,9 @@ build() {  # build <arm> <repeat> <plane2 path or -> -- <command...>
     cpu=$(python3 -c "print(f'{$b1 - $b0:.0f}')")
     js=$([ "$plane2" = - ] && echo - || (cd "$OLDPWD_REPO" && shares "$plane2"; binaries "$plane2"
         { ! per_element || elements "$plane2"; }) | paste -sd' ' -)
-    echo "$arm wall ${wall}s $(tail_s "$OUT/$arm-$i.log" "$wall") cpu ${cpu}s mem ${mem}M giant-peak $p $js" | tee -a "$OUT/builds.txt"
+    case "$arm $js" in auto*" joined 0/"*) echo "::error title=$arm::no sandbox joined the jobserver ($js)"; exit 1 ;; esac  # UX-2354
+    steps=$(sed -n 's/^[0-9.]* \(bga head: .*\)$/\1/p' "$OUT/$arm-$i.log" | tail -1)  # UX-2354: the capture's own line at bst's exec
+    echo "$arm wall ${wall}s $(tail_s "$OUT/$arm-$i.log" "$wall") cpu ${cpu}s mem ${mem}M giant-peak $p $js ${steps:-bga head: none printed}" | tee -a "$OUT/builds.txt"
 }
 
 for i in 1 2 3; do

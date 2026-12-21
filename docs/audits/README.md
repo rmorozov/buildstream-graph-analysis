@@ -2,8 +2,10 @@
 
 What was found, and when. Append-only by nature: each round is a
 timestamped record, not a statement of current state.
-[`round-register.md`](round-register.md) derives which rounds happened
-and when; this page links each one.
+The round register, `tools/dev_round_register.py`, derives which rounds happened
+and when, with each one's title and link; CI publishes it to the
+[`records` branch](https://github.com/rmorozov/buildstream-graph-analysis/blob/records/docs/audits/round-register.md).
+This page's round list is frozen at round 236 (`UX-2413`); later rounds are in the register.
 
 These are not rounds. They stand outside the sequence and are appended
 to instead of superseded:
@@ -23,10 +25,10 @@ to instead of superseded:
 | [`walk-seed-9.md`](walk-seed-9.md) | the 0.7.1 release walk at `17ddc049` — the incremental fixture pair again, the census without a control drive; no new filing, `UX-1998` and `UX-1999` still read |
 | [`walk-seed-10.md`](walk-seed-10.md) | the 0.7.2 release walk at `78f1d598` — `same_build_twice_cold` and `nested_junctions` standing in for a capture, one control per class driven in headless Chrome; `UX-2193` filed from it |
 | [`walk-seed-11.md`](walk-seed-11.md) | the 0.8.0 release walk at `bb15f7c8` — `--bst-patch`'s launcher on pip BuildStream 2.8.2 and 2.5.0 venvs, no patched build (no bwrap); `UX-2199`..`UX-2201` filed from it |
-| [`agent-runs.md`](agent-runs.md) | what each subagent run cost — tokens, tool calls, wall clock — and its own friction line, one row per run, so a model and a report shape are chosen from numbers (`UX-666`) |
+| [`agent-runs.md`](agent-runs.md) | what each subagent run cost — tokens, tool calls, wall clock — and its own friction line, one row per run, so a model and a report shape are chosen from numbers (`UX-666`); frozen at round 236, later rows are `runs/round-N.md`, one per round (`UX-2413`) |
 | [mutation.md](https://github.com/rmorozov/buildstream-graph-analysis/blob/records/docs/audits/mutation.md) | the weekly mutation run's survivors — a mutant the touched modules' own guards did not kill, one dated section per run. A survivor is a filing, not a failure (`UX-703`); gitignored since `UX-997` T2 — `tools/dev_records.py fetch` writes it locally, `refs/heads/records` carries it |
-| [`round-register.md`](round-register.md) | which rounds happened and when, derived from the committed union — every round document, the ledger's round column and every round a task file names, never `git log` — dated by the document's own dateline; only the one next round, still without its document, is held out of it (`UX-744`, `UX-782`, `UX-926`) |
-| [`directions-history.md`](directions-history.md) | the round, status and verification chapters `design/directions.md` carried between its Directions, and the round-history table every round adds a row to (`UX-1293`) |
+| [round-register.md](https://github.com/rmorozov/buildstream-graph-analysis/blob/records/docs/audits/round-register.md) | which rounds happened and when, derived from the committed union — every round document, the ledger's round column and every round a task file names, never `git log` — dated by the document's own dateline, titled by its H1 and linked; not committed, `dev_round_register.py --write` derives it locally and CI publishes it to `records` (`UX-744`, `UX-782`, `UX-926`, `UX-2413`) |
+| [`directions-history.md`](directions-history.md) | the round, status and verification chapters `design/directions.md` carried between its Directions, and the round-history table, frozen at round 236 — the round register carries every later round (`UX-1293`, `UX-2413`) |
 | [`retro-2026-09-28.md`](retro-2026-09-28.md) | the first weekly retro (`UX-999`) — the week's findings by class, main's CI history, three `optimization` proposals |
 | [`retro-2026-10-05.md`](retro-2026-10-05.md) | the second weekly retro — the ledger by class, main's 3.9 cell red since 2026-09-29 on a dev pin above the floor, three `optimization` proposals |
 | [`retro-2026-10-12.md`](retro-2026-10-12.md) | the third weekly retro — a quiet ledger, the browser-share guard adopted up 9.2 points in two days, last week's proposals unfiled |
@@ -185,7 +187,7 @@ The rounds themselves:
 [195](round-195.md) ·
 [196](round-196.md) ·
 [197](round-197.md) ·
-[198](round-198.md) · [199](round-199.md) · [200](round-200.md) · [201](round-201.md) · [202](round-202.md) · [203](round-203.md) · [204](round-204.md) · [205](round-205.md) · [206](round-206.md) · [207](round-207.md) · [208](round-208.md) · [209](round-209.md) · [210](round-210.md) · [211](round-211.md) · [212](round-212.md) · [213](round-213.md) · [214](round-214.md) · [215](round-215.md) · [216](round-216.md) · [217](round-217.md) · [218](round-218.md) · [219](round-219.md) · [220](round-220.md) · [221](round-221.md) · [222](round-222.md) · [223](round-223.md) · [224](round-224.md) · [225](round-225.md) · [229](round-229.md) · [228](round-228.md) · [226](round-226.md) · [231](round-231.md) · [232](round-232.md) · [230](round-230.md) · [233](round-233.md) · [236](round-236.md) ·
+[198](round-198.md) · [199](round-199.md) · [200](round-200.md) · [201](round-201.md) · [202](round-202.md) · [203](round-203.md) · [204](round-204.md) · [205](round-205.md) · [206](round-206.md) · [207](round-207.md) · [208](round-208.md) · [209](round-209.md) · [210](round-210.md) · [211](round-211.md) · [212](round-212.md) · [213](round-213.md) · [214](round-214.md) · [215](round-215.md) · [216](round-216.md) · [217](round-217.md) · [218](round-218.md) · [219](round-219.md) · [220](round-220.md) · [221](round-221.md) · [222](round-222.md) · [223](round-223.md) · [224](round-224.md) · [225](round-225.md) · [229](round-229.md) · [228](round-228.md) · [226](round-226.md) · [231](round-231.md) · [232](round-232.md) · [230](round-230.md) · [233](round-233.md) · [235](round-235.md) · [236](round-236.md) ·
 [the guard census of round 64](guard-census-round-64.md)
 
 ## Case studies

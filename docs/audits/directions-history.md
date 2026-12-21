@@ -227,9 +227,14 @@ guessing).
 This document used to carry the findings of rounds 2-6 inline, which
 made it an argument about direction *and* a changelog. They live with
 the other rounds now. A row does not type a verifier count: round
-142's said "seven" when nothing read `agent-runs.md` to check it, and
+142's said "seven" when nothing read the ledger to check it, and
 by review time the round document itself said seven too — the count
-lives in `agent-runs.md`'s rows, counted per round from there.
+lives in the ledger's rows, counted per round from there.
+
+**Frozen at round 236 (`UX-2413`):** two lanes each adding their round's row
+collided on this table. Later rounds are in the round register
+(`tools/dev_round_register.py`, published to the `records` branch), which
+carries each round's date, title and link.
 
 | round | what it found |
 |---|---|
@@ -418,6 +423,7 @@ lives in `agent-runs.md`'s rows, counted per round from there.
 | [228](round-228.md) | lane W, the jobserver wrapper rows - `UX-2065` (a relay's unopened sub-pool closes its pipe), `UX-2062` (stripped MAKEFLAGS makes named, report-only default for `D2`), `UX-2011` (report-only); `UX-2063` held after four breaker Highs (jsgate predicts make's open before its parse); filed `UX-2290`..`UX-2296` |
 | [226](round-226.md) | the scenario lab - `UX-2271`..`UX-2277` closed (the vCPU meter, the payload, modelled sensors, the topology generator, a cgroup v2 per lab run, the checkers, the opt-in cost table); `UX-2270` left open (its Decision stops at v4.3; the lab's v4.5-v4.7 has no breaker pass); `UX-2280`..`UX-2287` filed |
 | [233](round-233.md) | lane S, the pool off a closed stdio - `UX-2063` and `UX-2290`..`UX-2296` closed (jsgate lifts make's pool at its own open, pipe and dup; `stdio_hold` for ungated makes); filed `UX-2390`, `UX-2391`, `UX-2392` |
+| [235](round-235.md) | lane F, the killed tree's books and the replayed failure - `UX-2226`, `UX-2356`, `UX-2236` closed, `UX-2354` open (head cut measured, x64 reading owed); filed `UX-2430`..`UX-2433` (all Low) |
 | [232](round-232.md) | lane R2, "the patched arm's extra CPU" - `UX-2370` (the +31% on `13-mixed-graph` is builders 8 against 2, not the patch: `off` at 8 builders burns the same 210 s, outside the elements in `buildbox-fuse` and `sh`); `UX-2371` filed |
 | [230](round-230.md) | lane L, the scenario lab on real bst - `UX-2312`, `UX-2313` (Codex pass 5 on #427), `UX-2330`, `UX-2331`, `UX-2334` (the lab could not stage, install, or put make in the pool), `UX-2332` (`--kill`: the positive control reproduced `UX-2236` on 8 of 8 landed kills, whole pool lost); a 54-run sweep, 0 checker failures, 22 refused (`UX-2333`); `UX-2286`'s smoke step landed, row open |
 | [236](round-236.md) | lane T, trust the lab - `UX-2333` (`--reference R`: the re-sweep 46 passed, 8 refused, 0 unjudged of 54, was 21, 22, 11), `UX-2335` (C3 reads the vault on a make-only pool), `UX-2336` (a repeat unwind signal killed the lab at interpreter exit; from draft #438), `UX-2450` filed and closed (a preempted tick unjudged C2 and C4 at N 4); `UX-2289` open, its sampler half fixed |

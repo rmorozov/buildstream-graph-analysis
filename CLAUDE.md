@@ -13,7 +13,7 @@ file is the day-one summary, and
 
 | | |
 |---|---|
-| `make test` | the whole suite but the root-only lab cells (`-m "not lab_root"`; CI runs them as root in their own step, and the lab's cgroup cells skip here without a delegated cgroup2, `UX-2275`); CI's matrix runs it: **CI gates the merge** — the primary Python alone on the pull request, all four on push to main — and nothing merges red (`UX-995`). Wall clock moves >2x with the machine — the guide carries the readings |
+| `make test` | the whole suite but the root-only lab cells (`-m "not lab_root"`; CI runs them as root in their own step, and the lab's cgroup cells skip here without a delegated cgroup2, `UX-2275`); CI's matrix runs it: **CI gates the merge** — the primary Python alone on the pull request (beside it, the diff's own test files on the floor Python under load, `UX-2410`), all four on push to main — and nothing merges red (`UX-995`). Wall clock moves >2x with the machine — the guide carries the readings |
 | `make push-check` | **the gate before a push** (`UX-948`): `lint`, the touching selector against the merge-base, `dev_sizes.py --check`, `dev_close_task.py --check`; writes the push hook's marker only when all four pass |
 | `make test-touching` | just the files naming the modules your diff touched — a spread over the tree, not a duration; the guide carries it |
 | `make test-small` \| `-medium` \| `-large` \| `-fast` | tiers, from measured duration in `tests/tiers.py` |
@@ -27,10 +27,10 @@ file is the day-one summary, and
 ## The pipeline
 
 `orient` → `architect` shapes each row, at most 40% of a round's rows bookkeeping (`UX-993`, `UX-994`) → `decompose` (the **shape**, derived by `dev_close_task.py --shape`) → tracks → `verifier` → `integrator` merges, a `breaker` attacks systems code from its invariants when `dev_breaker_due.py` says so and again after each review fix (`UX-1491`), `guard-auditor` reads each new test against its Acceptance Test, `walker` on a viewer round → `closer` (row moves, derived counts, ledger rows, round document — fixing guide §7a) → `make push-check`, push; CI on the pull request gates the merge, on the primary Python alone (`UX-995`); marked ready, the round PR asks Codex once (`dev_codex_status.py --ask`; a session's merge waits for it, `UX-1490`), its findings answered like verifier holds ([procedure](docs/contributing/codex-reviews.md), `UX-1369`).
-A systems lane is designed before it is built: one Decision with `Proof:`, then the `breaker` attacks it into `## Attacks` (`dev_breaker_due.py --design`, `UX-1904`), and two passes with a new High in the lane's code send it back to the architect (`UX-1905`). Mechanical and bounded shapes are `implementer` tracks in worktrees on the model `dev_track_model.py` reads from the Decision — `sonnet` at `high`, `opus` at `medium` for the hook, spine, token client and signal or teardown code, `haiku` at 20 lines or fewer, never `opus` at `low` (`UX-1906`); a judgement shape the `architect` has not shaped is the session's own — the *judgement*, not the work: those rows ran for a 242k median against bounded's 223k (190 of 595 runs; `dev_process_bands.py --runs 600`). Outside systems lanes the architect is pulled, never a gate.
+A systems lane is designed before it is built: one Decision with `Proof:`, then the `breaker` attacks it into `## Attacks` (`dev_breaker_due.py --design`, `UX-1904`), and two passes with a new High in the lane's code send it back to the architect (`UX-1905`). Mechanical and bounded shapes are `implementer` tracks in worktrees on the model `dev_track_model.py` reads from the Decision — `sonnet` at `high`, `opus` at `medium` for the hook, spine, token client and signal or teardown code, `haiku` at 20 lines or fewer, never `opus` at `low` (`UX-1906`); a judgement shape the `architect` has not shaped is the session's own — the *judgement*, not the work: those rows ran for a 242k median against bounded's 223k (190 of 607 runs; `dev_process_bands.py --runs 600`). Outside systems lanes the architect is pulled, never a gate.
 `researcher` and `verifier` read on `sonnet`, a model apart from the writers they check (on `opus` for an opus track in systems code, attacking before it conforms, `UX-1493`), with a blind Haiku `verifier` at `high` beside each sonnet one and the `closer` on Haiku at `medium` (`UX-1040`), and every agent names its `effort` (`UX-1039`); the session judges, briefs and merges, and reads reports, never diffs or logs (a red log goes to the `triager`, which returns a table) — its cost is the live
 context at each rebuild — the `decompose` skill carries the measured share, with its window; a result over a screen goes to the scratchpad (`UX-711`). `measure`, `falsify`, `verify`
-(which calls `self-review` last) run inside a track; `derive` before moving viewer code; `walk` and `design-review` audit the page and `review` the documents and a surface diff with no page; `retro` runs weekly, grouping bookkeeping into proposals; every run, the session's own included, is a costed row in `docs/audits/agent-runs.md` (`UX-1908`).
+(which calls `self-review` last) run inside a track; `derive` before moving viewer code; `walk` and `design-review` audit the page and `review` the documents and a surface diff with no page; `retro` runs weekly, grouping bookkeeping into proposals; every run, the session's own included, is a costed row in the round's fragment under `docs/audits/runs/` (`UX-1908`; `agent-runs.md` froze at round 236, `UX-2413`).
 
 ## Conventions
 
@@ -42,8 +42,8 @@ context at each rebuild — the `decompose` skill carries the measured share, wi
   record, and a later round reads it instead of the code.
 - **A new guard is not done until a mutation reddens it.** See the
   `falsify` skill.
-- Task status lives in **two** places: the `**Status:**` line and the
-  index row. `--move` edits both; the counts are derived, never typed.
+- Task status lives in the `**Status:**` line; `--index` derives the open
+  table, `--move` writes the closed row (`UX-2413`); counts are derived.
 - `docs/spec/specification.md` is ground truth — read line ranges,
   never the whole file, and edit only inside Part 32 (§3.12).
 
@@ -66,7 +66,7 @@ and `git log`, never in a comment or docstring. Numbers, not narrative.
 bga/            analysis, report, schemas · bga/viewer/  the page's modules
 tools/          capture, the LD_PRELOAD hook, the spine, dev helpers
 tests/unit/     one file per item, named for its claim
-docs/backlog/scenarios/   one file per task; README.md open, closed/ closed
+docs/backlog/scenarios/   one file per task; closed/ closed rows; open = --index (derived)
 Fixing guide §6 is the full map. Don't re-derive it.
 ```
 

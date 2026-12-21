@@ -10,6 +10,7 @@ import types
 
 import pytest
 
+from tools.jobserver import _io
 from tools.vcpu import checks, lab, topology, wrap
 
 CHAIN64 = {"family": "chain", "depth": 64, "units": 1, "unit_s": "0.1,0", "max_jobs": 4, "builders": 1}
@@ -53,6 +54,18 @@ def test_c1_counts_adds_less_withdraws_and_fails_a_disagreement_with_the_product
     assert "disagreement" in said["findings"][0]
     lied = checks.c1([*rows, {**final, "balanced": True}], "auto", seed=3, vault_close=3)
     assert lied["verdict"] == "fail" and any("product says balanced" in f for f in lied["findings"])
+
+
+def test_c1_records_a_killed_trees_unseen_loss_and_fails_it_on_a_run_with_no_landed_kill():
+    """UX-2236: null `_UNSEEN` is `lost_unseen` on a landed kill when its `unseen` is the reckoning's shortfall."""
+    assert checks._UNSEEN == _io._UNSEEN
+    final = {"event": "final", "pool": 3, "vault": 1, "balanced": None, "unknown": _io._UNSEEN, "unseen": 2}
+    killed = checks.c1([final], "patched", seed=3, vault_close=1, killed=True)
+    assert (killed["verdict"], killed["lost_unseen"], killed["findings"]) == ("pass", 2, [])
+    unkilled = checks.c1([final], "patched", seed=3, vault_close=1)
+    assert unkilled["verdict"] == "fail" and "no landed kill" in unkilled["findings"][0]
+    off = checks.c1([{**final, "unseen": 1}], "patched", seed=3, vault_close=1, killed=True)
+    assert off["verdict"] == "fail" and "unseen 1 != pool - vault 2" in off["findings"][0]
 
 
 def test_a_fixed_arm_capture_with_one_unreleased_acquire_reads_c3_fail_beside_no_controller():
@@ -302,7 +315,7 @@ def judged(tmp_path):
     box = checks.CheckedLab.__new__(checks.CheckedLab)
     box.topo, box.c0, box.driver = topo, 4, types.SimpleNamespace(unreaped=[])
 
-    def judge(arm, ledger, *, vault_close, no_hook=False, code=0, seed=3, escapes=None):
+    def judge(arm, ledger, *, vault_close, no_hook=False, code=0, seed=3, escapes=None, kill=None):
         paths = {k: str(tmp_path / f"r.modelled.{k}") for k in ("log", "wlog")} | {
             "json": str(tmp_path / "r.modelled.json")
         }
@@ -325,7 +338,12 @@ def judged(tmp_path):
         (tmp_path / "rec.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
         sampler = types.SimpleNamespace(table=lambda: {}, pids={}, cpu_s=0.0, samples=1)
         spec = {"n": 4, "arm": arm, "no_hook": no_hook, "all_jobs": False, "kind": "normal"}
-        box.runs = [box.judge(spec, meter, paths, "r", (sampler, {"cpus": None}, code, []))]
+        rid = "r"
+        if kill is not None:
+            spec |= {"kind": "kill", "kill_s": 4, "cpus": None, "seed": 1, "repeat": 0}
+            rid = box.run_id(spec)
+            box.killed = {rid: {"kill_s": 4, "landed": kill}}
+        box.runs = [box.judge(spec, meter, paths, rid, (sampler, {"cpus": None}, code, []))]
         return box.runs[0]
 
     judge.box = box
@@ -360,6 +378,18 @@ def test_a_run_whose_checker_fails_is_failed_though_its_harness_passed_and_settl
     assert out["refused"] == [] and out["verdict"] == "failed"
     unread = judged("fixed", [acquire(9), release(9)], vault_close=3, seed=None)
     assert unread["verdict"] == "unjudged", "an unjudged checker with none failing is no pass"
+
+
+def test_the_labs_landed_kill_reaches_c1_through_checked_lab(judged):
+    """UX-2236 guard audit: `CheckedLab.checks` hands C1 `killed` only when the run's kill landed."""
+    final = {"event": "final", "pool": 3, "vault": 1, "balanced": None, "unknown": _io._UNSEEN, "unseen": 2}
+    ledger = [acquire(9), release(9), final]
+    landed = judged("fixed", ledger, vault_close=1, kill=True)["checks"]["C1"]
+    assert (landed["verdict"], landed.get("lost_unseen")) == ("pass", 2), landed
+    normal = judged("fixed", ledger, vault_close=1)["checks"]["C1"]
+    assert normal["verdict"] == "fail" and "no landed kill" in " ".join(normal["findings"]), normal
+    missed = judged("fixed", ledger, vault_close=1, kill=False)
+    assert missed["refused"] == ["exit"] and missed["checks"]["C1"]["verdict"] == "unjudged", missed["checks"]
 
 
 def test_an_undeclared_seed_is_never_invented_from_n(judged):

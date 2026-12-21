@@ -568,11 +568,11 @@ class TestTheReleaseConsumesTheWalk:
         the day it closes; that it sits in exactly one of them is the
         claim - a filing in neither was lost, and one in both is a row
         the move left behind."""
-        from tools.dev_close_task import closed_rows
+        from tools.dev_close_task import closed_rows, render_index
         from tools.dev_scenario import audits_documents, is_walk_report
 
         indexes = {
-            "README.md": (REPO / "docs/backlog/scenarios/README.md").read_text(encoding="utf-8"),
+            "open index": render_index(),
             "closed rows": "\n".join(closed_rows()),
         }
         filed = set()

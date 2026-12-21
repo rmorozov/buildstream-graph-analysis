@@ -24,7 +24,6 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 from tools import dev_process_bands
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-LEDGER = REPO / "docs/audits/agent-runs.md"
 
 #: Round 103 is where `round-103.md:12-14` says the practice started,
 #: but two of its own rows are unpaired and cannot be told apart from
@@ -54,7 +53,7 @@ def _is_merged_track(run):
 def merged_track_rows(runs=None):
     """`(round, task_id, task_cell)` for every merged track from
     `FIRST_PAIRED_ROUND` on; from `WIDENED_FROM`, one per id it names."""
-    runs = dev_process_bands.ledger_runs(LEDGER) if runs is None else runs
+    runs = dev_process_bands.ledger_runs() if runs is None else runs
     found = []
     for run in runs:
         if int(run["round"]) < FIRST_PAIRED_ROUND or not _is_merged_track(run):
@@ -79,7 +78,7 @@ def unpaired(runs=None):
     """The subset of `merged_track_rows` with no same-round `verifier`
     row naming its id - matched by id, so a verifier row that ran in
     the same round but named a different task does not count."""
-    runs = dev_process_bands.ledger_runs(LEDGER) if runs is None else runs
+    runs = dev_process_bands.ledger_runs() if runs is None else runs
     by_round = _verifier_ids_by_round(runs)
     return [
         (round_, task_id, task)

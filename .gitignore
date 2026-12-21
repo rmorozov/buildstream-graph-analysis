@@ -248,3 +248,6 @@ docs/audits/mutation.md
 tests/red_ledger.json
 tests/.records-sha
 tests/.records-baseline.json
+
+# UX-2413: derived by `tools/dev_round_register.py --write`, published to `records` by CI.
+docs/audits/round-register.md

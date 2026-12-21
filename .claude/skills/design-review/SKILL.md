@@ -73,7 +73,8 @@ human reading the list.
 ## Ledger
 
 Every subagent run ends with one line the orchestrator copies into
-[`docs/audits/agent-runs.md`](../../../docs/audits/agent-runs.md):
+the round's fragment under `docs/audits/runs/` (frozen before it:
+[`docs/audits/agent-runs.md`](../../../docs/audits/agent-runs.md)):
 round · agent · model · tokens · wall · what cost the most · what
 went wrong. That table is where the process learns what a run
 costs; `tools/dev_process_bands.py` reads the Outcomes, this reads

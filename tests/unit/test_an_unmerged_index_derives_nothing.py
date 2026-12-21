@@ -74,7 +74,6 @@ def _pointed_at(repo, monkeypatch):
     scenarios = repo / "docs/backlog/scenarios"
     monkeypatch.setattr(close_task, "REPO", repo)
     monkeypatch.setattr(close_task, "SCENARIOS", scenarios)
-    monkeypatch.setattr(close_task, "INDEX", scenarios / "README.md")
     monkeypatch.setattr(close_task, "CLOSED", scenarios / "closed.md")
 
 

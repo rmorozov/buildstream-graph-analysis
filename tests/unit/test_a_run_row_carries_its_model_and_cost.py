@@ -10,9 +10,9 @@ import sys
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
+from tools import dev_process_bands
 from tools import dev_track_cost as cost
 
-LEDGER = REPO / "docs/audits/agent-runs.md"
 #: The first round run under the rule; rounds 179-206 priced about one row in ten.
 FIRST = 208
 MODEL = re.compile(r"^(opus|sonnet|haiku|fable)-\d+(-\d+)*$")
@@ -44,7 +44,7 @@ def _row(round_, agent="implementer", model="sonnet-5-5", price="$1.20"):
 
 
 def test_the_ledger_holds():
-    assert problems(LEDGER.read_text(encoding="utf-8")) == []
+    assert problems(dev_process_bands.ledger_text()) == []
 
 
 def test_a_priced_round_passes():

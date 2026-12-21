@@ -53,4 +53,4 @@ context map. It says where things live so you do not re-derive it.
   is worth more than a plausible sentence, which is exactly the failure
   this repository files items about.
 
-Close with one **friction** line — what cost the most, what was missing, what went wrong — for the run ledger (`docs/audits/agent-runs.md`).
+Close with one **friction** line — what cost the most, what was missing, what went wrong — for the run ledger (the round's fragment under `docs/audits/runs/`; `agent-runs.md` froze at round 236).

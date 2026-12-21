@@ -1,12 +1,16 @@
 # Agent runs — what a subagent cost, and what went wrong
 
+**Frozen at round 236 (`UX-2413`).** Later rows are one fragment per round,
+`runs/round-N.md`, written by `dev_track_cost.py --ledger --append`; this
+file holds the rows up to round 236 and is edited no more.
+`dev_process_bands.ledger_runs()` reads it and every fragment as one ledger.
+
 One row per subagent run the audit sessions launched, from the figures
 the Agent tool returns (tokens, tool calls, wall clock) and the
 agent's own closing *friction* line. `tools/dev_process_bands.py`
 reads the Outcomes for what the *process* did; this table is where
 the *runs* are counted, so the next round can choose a model and a
-shape from numbers rather than from memory. Rows are appended by the
-orchestrating session at the end of the round; a run cut off by a
+shape from numbers rather than from memory. A run cut off by a
 limit is a row too.
 
 **Convention (`UX-761`):** a task's id opens its `implementer` row's
@@ -1571,6 +1575,29 @@ The model cell carries the version from then on (`sonnet-5-5`).
 | 233 | session | opus-5-5 | lane S: UX-2063, UX-2290..UX-2296 closed; UX-2390..UX-2392 filed | 793k | 167 | 252.6 m | $15.38 | round 233 closed | two compactions; the stdio walk costs 150 s a run |
 | 233 | breaker | opus-5-5 | fix pass on 42e4e77e2 (Codex fix) | 72k | 24 | 5.7 m | $1.05 | 1 new High; fix reverted, UX-2393 | _sync_cell sorts vault bytes; makes only behind the fixture |
 | 233 | breaker | opus-5-5 | fix pass on 8aacb6d8e (Codex fix 2) | 78k | 17 | 17.6 m | $0.95 | 2 new High; reverted, UX-1905 to the architect | the wrapped top resets the jobserver, so guards never reach the seam |
+| 235 | architect | opus-5-5 | UX-2236 design v1+v2 | 316k | 82 | 39.3 m | $4.60 | Decision v1 then v2; breaker runs next | — |
+| 235 | architect | opus-5-5 | UX-2354 design v1+v2+v3 | 476k | 85 | 55.9 m | $5.68 | Decision v3 after two breaker passes with High | — |
+| 235 | researcher | sonnet-5-5 | UX-2226 retry on bst 2.8.0 | 69k | 34 | 17.2 m | $0.48 | replay read from the cached failure | — |
+| 235 | breaker | opus-5-5 | UX-2354 design pass 1 | 86k | 33 | 35.1 m | $1.40 | 2 High | — |
+| 235 | breaker | opus-5-5 | UX-2236+2356 design pass 1 | 95k | 43 | 35.5 m | $1.79 | UX-2236 2 High; UX-2356 2 Medium | — |
+| 235 | breaker | opus-5-5 | UX-2354 design pass 2 | 99k | 46 | 51.2 m | $2.02 | 2 High; reshape to v3 | — |
+| 235 | breaker | opus-5-5 | UX-2236 design pass 2 | 125k | 43 | 50.4 m | $2.45 | 0 High | — |
+| 235 | breaker | opus-5-5 | UX-2354 design pass 3 | 84k | 36 | 63.8 m | $1.52 | 0 High | — |
+| 235 | implementer | sonnet-5-5 | UX-2226 replay detection | 332k | 76 | 72.4 m | $1.93 | replayed cached failure named | — |
+| 235 | implementer | sonnet-5-5 | UX-2356 ticket count | 200k | 51 | 90 m | $1.06 | tickets_booked on the final rows | — |
+| 235 | implementer | sonnet-5-5 | UX-2354 track A | 290k | 78 | 105.2 m | $2.06 | probe installs the prebuilt wheel | — |
+| 235 | implementer | opus-5-5 | UX-2236 killed-tree books | 2019k | 198 | 225.1 m | $19.80 | rowless tokens read null unseen | — |
+| 235 | implementer | opus-5-5 | UX-2354 track B | 1738k | 172 | 245.4 m | $18.37 | bst show beside bst when max-jobs predictable | — |
+| 235 | verifier | sonnet-5-5 | UX-2226 verifier | 47k | 21 | 58.6 m | $0.30 | — | — |
+| 235 | verifier | sonnet-5-5 | UX-2356 verifier | 92k | 19 | 84 m | $0.40 | — | — |
+| 235 | verifier | opus-5-5 | UX-2236 verifier | 601k | 68 | 196.6 m | $4.84 | — | — |
+| 235 | verifier | opus-5-5 | UX-2354 verifier | 256k | 69 | 232.3 m | $3.34 | tracks A and B | — |
+| 235 | integrator | sonnet-5-5 | round 235 merge | 71k | 75 | 287.1 m | $0.76 | lane F merged | — |
+| 235 | guard-auditor | sonnet-5-5 | round 235 guard audit | 95k | 18 | 292.9 m | $0.45 | — | — |
+| 235 | implementer | opus-5-5 | UX-2236 merged-head follow-ups | 1066k | 167 | 424.5 m | $11.29 | guard gaps fixed in 2236, 2226 and 2354; four Lows filed | — |
+| 235 | verifier | sonnet-5-5 | UX-2236 follow-ups verifier | 57k | 26 | 6.7 m | $0.34 | pass; 2 Low (an unnamed survivor at checks.py:484, evidence paths uncommitted) | — |
+| 235 | breaker | opus-5-5 | lane F merged head | 229k | 81 | 312.8 m | $3.24 | 0 High; 1 Medium, 2 Low | — |
+| 235 | session | opus-5-5 | lane F: UX-2226, UX-2356, UX-2236 closed; UX-2354 open | 600k | 141 | 418.1 m | $10.43 | three rows closed, UX-2354 open, four filed | — |
 
 Round 101's four tracks are **not** here: this session could not
 identify their transcripts with certainty after a context rebuild, and
@@ -1583,7 +1610,7 @@ committed cleanly once told to run in the foreground. Three of the five
 left a derived figure or a §6 context-map row behind - the same class
 the round itself was about, arriving in the tracks' own work.
 
-What the one thousand five hundred and forty-nine rows already say: a researcher that reads a document
+What the rows up to round 236 already say: a researcher that reads a document
 whole costs 100-180k; a walker that drives every control costs 336k;
 the two cuts cost a re-run each. The `walk` and `design-review`
 skills fix the report shape so the next rows are smaller, and the

@@ -898,6 +898,7 @@ def extract_run(
     run_context["build_outcome"] = {
         "failed_elements": failed,
         "failed_count": len(failed),
+        "replayed_failures": sorted(set(failed) & converter.cached_failures),
         # UX-157: an interrupted build is incomplete for exactly the same
         # reason a failed one is - elements that never ran contribute no
         # time, so its duration is not a measurement. Recorded as its own

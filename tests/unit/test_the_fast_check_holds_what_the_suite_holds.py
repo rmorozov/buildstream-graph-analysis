@@ -130,13 +130,15 @@ class TestItReadsTheWholeBacklog:
         )
         assert path.name in result.stdout, result.stdout
 
-    def test_it_reads_both_halves_of_the_backlog(self):
-        """The scope that was wrong, asserted directly: `closed.md`
-        carries the overwhelming majority of the rows, so a reader that
-        skipped it would be checking a rounding error."""
+    def test_it_reads_the_closed_rows_and_derives_the_open_ones(self):
+        """The scope that was wrong, asserted directly: the closed chunks
+        carry the overwhelming majority of the rows, so a reader that
+        skipped them would be checking a rounding error. `UX-2413`: the
+        open half is the task files, so no index file is read."""
         names = [path.name for path in close.backlog_files()]
-        assert names[0] == "README.md" and len(names) > 2
-        assert names[1:] == sorted(names[1:])
+        assert len(names) > 1 and "README.md" not in names
+        assert names == sorted(names)
+        assert close.open_ids(), "no open row derived from the task files"
         rows = close.table_statuses()
         assert len(rows) > 100, f"only {len(rows)} row(s) read - the closed half is missing"
 
@@ -199,12 +201,12 @@ class TestTheScopeFlagIsHonoured:
     clause above rests on this working."""
 
     def test_the_readers_follow_the_flag(self, backlog, monkeypatch):
-        (backlog / "README.md").write_text("| UX-9001 | x | 🔴 |\n", encoding="utf-8")
         shutil.rmtree(backlog / "closed")
+        (backlog / "closed").mkdir()
+        (backlog / "closed/0001.md").write_text("| UX-9001 | x | 🟢 |\n", encoding="utf-8")
         monkeypatch.setattr(close, "SCENARIOS", backlog)
-        monkeypatch.setattr(close, "INDEX", backlog / "README.md")
         monkeypatch.setattr(close, "CLOSED", backlog / "closed.md")
-        assert close.table_statuses() == {9001: "🔴"}
+        assert close.table_statuses() == {9001: "🟢"}
 
 
 if __name__ == "__main__":  # pragma: no cover

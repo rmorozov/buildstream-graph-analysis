@@ -176,6 +176,7 @@ class TestTheCensusChecksAreTwoDifferentThings:
         assert findings["staged-sources"]["status"] == OK
         assert "not local" in findings["staged-sources"]["summary"]
 
+    @pytest.mark.bst_job
     def test_a_busybox_project_is_reported_as_a_blind_spot_not_a_failure(self):
         """`examples/01` builds perfectly and produces an empty Plane 2
         capture. That is a coverage fact with a remedy (`--trace-spine`),
@@ -190,6 +191,7 @@ class TestTheCensusChecksAreTwoDifferentThings:
         assert "--trace-spine=auto" in findings["static-blind-spot"]["remedy"]
         assert findings["staged-sources"]["status"] == OK
 
+    @pytest.mark.bst_job
     def test_an_all_dynamic_project_is_not_flagged_blind(self):
         project = os.path.join(REPO, "examples", "06-macro-micro-optimization")
         if not os.path.isfile(os.path.join(project, "files", "toolchain", "usr", "bin", "gcc")):

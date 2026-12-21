@@ -62,6 +62,7 @@ class TestEveryTopLevelDirectoryIsRead:
         monkeypatch.setattr(
             dev_close_task, "file_areas", lambda: {"UX-1": "tests", "UX-2": "tests/unit", "UX-3": "bga/nowhere"}
         )
+        monkeypatch.setattr(dev_close_task, "open_rows", lambda: [])  # the live tree's Lows are not this population
         found = dev_close_task.area_problems()
         assert len(found) == 1 and "UX-3" in found[0], found
 
@@ -102,6 +103,7 @@ class TestEveryRowFiledSinceCarriesOne:
         this clause survived deleting the comparison. So the population
         is replaced with one known-bad row and the report must name it."""
         monkeypatch.setattr(dev_close_task, "file_areas", lambda: {"UX-1": "bga/nowhere"})
+        monkeypatch.setattr(dev_close_task, "open_rows", lambda: [])
         found = dev_close_task.area_problems()
         assert len(found) == 1 and "bga/nowhere" in found[0], found
 

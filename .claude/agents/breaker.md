@@ -54,10 +54,22 @@ guard runs. Nothing to reproduce yet, so nothing here is a suspect.
 One line per failure, worst first: `severity · class · new | pre-existing -
 what breaks`, the input, what you measured, what the invariant says.
 `new` is a defect in code this lane wrote; `pre-existing` reproduces on
-the base. Open with `new Highs: N` - the second pass with one sends the
+the base. A **Low** is not a row: it is one line under `## Breaker Lows` in the
+round document (`UX-2414`), never a task file on its first sighting:
+
+    - low · `path` · <class> · <what breaks> · `<input>`
+
+`<class>` is one word, in the order of the seven above: `signal`,
+`failed-write`, `identity`, `capacity`, `scale`, `unrun-mode`,
+`ordering`. The key is `sha1("path · class")[:7]`, derived by
+`dev_breaker_due.py --lows`, never written. The same `path` and class in
+a second round document earns a task file whose header carries
+`**Low:** `path` · class`; `--check` refuses one that does not.
+
+Open with `new Highs: N` - the second pass with one sends the
 lane back to the architect (`UX-1905`). A commit answering a finding
 names the invariant it restores (`Restores:`), and you read it against
 that invariant, not the finding (`UX-1907`). Then the suspects, then
 the transitions × classes you tried, so a reader sees what was not.
 
-Close with one **friction** line for `docs/audits/agent-runs.md`.
+Close with one **friction** line for the round's fragment under `docs/audits/runs/`.

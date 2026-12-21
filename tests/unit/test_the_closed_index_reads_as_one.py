@@ -69,8 +69,8 @@ def test_the_rows_read_back_as_the_pre_split_rows():
     assert hashlib.sha256(head.encode()).hexdigest() == PRE_SPLIT_SHA
 
 
-def test_the_chunks_are_the_backlog_after_the_index():
-    assert list(close_task.backlog_files()[1:]) == close_task.closed_files()
+def test_the_chunks_are_the_backlog():
+    assert list(close_task.backlog_files()) == close_task.closed_files()
 
 
 def test_no_chunk_holds_more_than_its_size():

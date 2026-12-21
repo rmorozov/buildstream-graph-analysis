@@ -17,6 +17,7 @@ serves is [fixing guide](../../../docs/contributing/fixing-guide.md) §2
 ```bash
 python3 tools/dev_close_task.py --shape UX-NNN        # one id; no id: every open row
 python3 tools/dev_close_task.py --shape --write       # put the word in the header
+python3 tools/dev_close_task.py --open UX-a UX-b      # exit 1: a Low outranked by its area's open High (UX-2414)
 ```
 
 Three readings of the file's own text, never typed (`UX-706`): the
@@ -70,13 +71,12 @@ either (falsify skill: one mutation, one claim).
 ## 3. Tracks — what can run in parallel
 
 Two items are one track when their surface rows overlap; otherwise
-they are parallel. Four files are shared by *every* item and are the
+they are parallel. Three files are shared by *every* item and are the
 merge hotspots, so a track never touches them — the orchestrating
 session does, once, at the end. The count is the block's own rows,
 and `test_the_process_documents_derive_their_figures.py` reads it:
 
 ```text
-docs/backlog/scenarios/README.md    the row (the counts are derived - below)
 docs/backlog/scenarios/closed.md    the closed row (chunks in closed/NNNN.md)
 tests/tiers.py                      a new file's tier
 tests/ci_reference.json             a new file's CI seconds

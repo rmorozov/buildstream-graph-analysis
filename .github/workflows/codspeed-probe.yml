@@ -111,7 +111,9 @@ jobs:
           . "$RUNNER_TEMP/venv/bin/activate"
           pip install -q --upgrade pip
           pip install -q 'BuildStream==2.8.2' 'buildstream-plugins==2.8.0'
-          pip install -q -e .
+          # UX-2354: the wheel users install (real-project.md), so the token helper and gate come prebuilt, not compiled before bst.
+          BGA_HOOK=prebuilt pip wheel -q --no-deps -w "$RUNNER_TEMP/wheel" .
+          pip install -q "$RUNNER_TEMP"/wheel/bga-*.whl
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
           echo "::notice title=bst::$(bst --version 2>&1 | tail -1)"
           bga --help > /dev/null && echo "::notice title=bga::imports"

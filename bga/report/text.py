@@ -10,6 +10,7 @@ from ..findings import compute_findings, compute_headline, compute_next_steps, r
 from ..floors.cpu import ASSUMPTIONS as cpu_floor_assumptions
 from ..ingest.models import AnalysisResult
 from ..plural import plural
+from ..replayed_failure import replayed_failure_sentence
 from ..units import GIB, US_PER_S
 from . import rate
 from ._shared import (
@@ -678,6 +679,10 @@ def _render_header_section(result: AnalysisResult, section, by_kind, full_sectio
         else:
             named = ", ".join(violation.get('failed_elements') or []) or "unnamed element"
             what = f"{plural(violation.get('failed_count'), 'element')} ended in FAILURE ({named})"
+            if lead := replayed_failure_sentence(
+                violation.get('failed_elements') or [], violation.get('replayed_failures')
+            ):
+                lines.append(lead)
         lines.append(f"THIS BUILD DID NOT FINISH: {what}{counts}. Every figure below describes a partial build.")
         break
     lines.append("")

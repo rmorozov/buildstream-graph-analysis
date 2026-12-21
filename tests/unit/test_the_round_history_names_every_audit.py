@@ -53,6 +53,8 @@ DIRECTIONS = "docs/audits/directions-history.md"
 README = "docs/audits/README.md"
 SCENARIOS = "docs/backlog/scenarios"
 HISTORY_HEADING = "## Round history"
+#: `UX-2413`: the round history and the README's round list freeze here; the round register carries every later round.
+FROZEN_AT = 236
 
 #: `UX-798`: rows from here on carry a derived "N closed, M filed";
 #: older rows are records, read by nobody but a person.
@@ -84,10 +86,14 @@ def _tracked():
 
 
 def _round_documents():
-    """Every audit document that records a round, directly under `docs/audits/`."""
+    """Every audit document that records a round up to `FROZEN_AT`, directly under `docs/audits/`."""
     return tuple(
         sorted(
-            p for p in _tracked() if posixpath.dirname(p) == AUDITS and re.search(r"round-\d+", posixpath.basename(p))
+            p
+            for p in _tracked()
+            if posixpath.dirname(p) == AUDITS
+            and (found := re.search(r"round-(\d+)", posixpath.basename(p)))
+            and int(found.group(1)) <= FROZEN_AT
         )
     )
 

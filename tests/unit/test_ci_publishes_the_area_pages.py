@@ -107,6 +107,38 @@ class TestPublishPages:
         assert tip_after_second == tip_after_first
 
 
+class TestTheRoundRegisterRidesWithThePages:
+    """`UX-2413`: `round-register.md` in the pages directory lands at `docs/audits/`, not in the areas."""
+
+    def test_it_lands_at_its_own_home_and_a_rerun_publishes_nothing(self, tmp_path):
+        tmp_path_work, remote = _repo(tmp_path)
+        assert _dev_records(tmp_path_work, "publish").returncode == 0
+        assert _dev_records(tmp_path_work, "fetch").returncode == 0
+        pages = _pages(tmp_path, **{"bga.md": "# bga\n", "round-register.md": "# Round register\n"})
+        done = _dev_records(tmp_path_work, "publish", "--pages", str(pages))
+        assert done.returncode == 0, done.stdout + done.stderr
+        shown = _git(remote, "show", "refs/heads/records:docs/audits/round-register.md")
+        assert shown.stdout == "# Round register\n"
+        assert _git(remote, "show", "refs/heads/records:docs/backlog/areas/bga.md").stdout == "# bga\n"
+        assert _git(remote, "show", "refs/heads/records:docs/backlog/areas/round-register.md", check=False).returncode
+
+        assert _dev_records(tmp_path_work, "fetch").returncode == 0
+        again = _dev_records(tmp_path_work, "publish", "--pages", str(pages))
+        assert again.stdout.strip() == "nothing to publish - no record changed", again.stdout
+
+    def test_a_changed_register_alone_publishes(self, tmp_path):
+        tmp_path_work, remote = _repo(tmp_path)
+        assert _dev_records(tmp_path_work, "publish").returncode == 0
+        assert _dev_records(tmp_path_work, "fetch").returncode == 0
+        pages = _pages(tmp_path, **{"round-register.md": "# one\n"})
+        assert _dev_records(tmp_path_work, "publish", "--pages", str(pages)).returncode == 0
+        assert _dev_records(tmp_path_work, "fetch").returncode == 0
+        (pages / "round-register.md").write_text("# two\n", encoding="utf-8")
+        done = _dev_records(tmp_path_work, "publish", "--pages", str(pages))
+        assert done.returncode == 0 and "nothing to publish" not in done.stdout, done.stdout + done.stderr
+        assert _git(remote, "show", "refs/heads/records:docs/audits/round-register.md").stdout == "# two\n"
+
+
 class TestTheJob:
     def _job(self):
         jobs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
@@ -120,3 +152,9 @@ class TestTheJob:
         fetch_at = next(i for i, s in enumerate(lines) if "dev_records.py fetch" in s)
         publish_at = next(i for i, s in enumerate(lines) if "dev_records.py publish --pages" in s)
         assert fetch_at < publish_at, lines
+
+    def test_it_writes_the_round_register_into_what_it_publishes(self):
+        runs = [" ".join((step.get("run") or "").split()) for step in self._job()["steps"]]
+        write_at = next(i for i, s in enumerate(runs) if 'dev_round_register.py --out "$RUNNER_TEMP/areas"' in s)
+        publish_at = next(i for i, s in enumerate(runs) if 'publish --pages "$RUNNER_TEMP/areas"' in s)
+        assert write_at < publish_at, runs

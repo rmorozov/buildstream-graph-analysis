@@ -248,6 +248,8 @@ markers = [
     # rot behind a permanently green CI. The marker is what lets the
     # `bst-tests` job assert the exact number that really ran.
     "bst: requires a real `bst` binary (and sometimes bwrap/cc) on PATH",
+    # UX-2412: skips without bst and is not `bst`; `bst-tests` runs it on a pull request, the whole suite on push.
+    "bst_job: skips without what the bst-tests job installs (bst, bwrap, the staged examples) and is not `bst`",
     # UX-238: Google's taxonomy, assigned from measured per-file
     # duration in `tests/tiers.py` and applied by a collection hook, so
     # no test file carries one by hand. `bst` above is the enormous
@@ -256,5 +258,5 @@ markers = [
     "medium: spawns a process or a node harness, or writes a run directory",
     "large: builds scale fixtures, streams traces, drives real process trees",
     # UX-2275 v4.7: root-only lab cells; `make test` deselects them, CI's `Lab root cells` step runs them as root.
-    "lab_root: a lab cell that needs root (setpriv to 65534, unshare, the v1 freezer)",
+    "lab_root: a lab cell that needs root (setpriv to 65534, unshare, the v1 freezer, ns_last_pid)",
 ]

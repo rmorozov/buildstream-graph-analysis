@@ -28,8 +28,9 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 SCENARIOS = REPO / "docs/backlog/scenarios"
 #: `UX-666`: the runs band's source. The Outcomes above say what the
 #: *process* did; this table says what a *run* cost, and until now
-#: nothing read it.
+#: nothing read it. `UX-2413`: `LEDGER` is frozen, `RUNS` holds one fragment per round after.
 LEDGER = REPO / "docs/audits/agent-runs.md"
+RUNS = REPO / "docs/audits/runs"
 sys.path.insert(0, str(REPO))
 
 #: `(key, headline, pattern)`. Every pattern is matched against the
@@ -187,10 +188,26 @@ def _number(cell, suffix):
         return None
 
 
-def ledger_runs(path=LEDGER):
-    """`UX-666`: one dict per `agent-runs.md` row, oldest first."""
+def _round_of(path):
+    return int(re.sub(r"\D", "", path.stem))
+
+
+def ledger_files(ledger=LEDGER, runs=RUNS):
+    """`UX-2413`: the frozen ledger, then each round's fragment in round order."""
+    fragments = sorted(runs.glob("round-*.md"), key=_round_of) if runs.is_dir() else []
+    return [ledger, *fragments]
+
+
+def ledger_text(ledger=LEDGER, runs=RUNS):
+    """Every ledger file's text, joined: the one reading of the whole ledger."""
+    return "\n".join(p.read_text(encoding="utf-8") for p in ledger_files(ledger, runs))
+
+
+def ledger_runs(path=None):
+    """`UX-666`: one dict per ledger row, oldest first; no `path` reads the frozen ledger and every fragment."""
     runs = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    text = ledger_text() if path is None else path.read_text(encoding="utf-8")
+    for line in text.splitlines():
         cells = [c.strip() for c in line.split("|")[1:-1]]
         # The header and the `|---|` separator split into nine cells
         # too; a round is the only one that is a number.
@@ -338,7 +355,7 @@ def main(argv=None):
         type=int,
         metavar="N",
         help="instead of the Outcome bands: what the last N "
-        "runs in docs/audits/agent-runs.md cost, by "
+        "runs in docs/audits/agent-runs.md and docs/audits/runs/ cost, by "
         "agent kind and model (UX-666)",
     )
     args = parser.parse_args(argv)

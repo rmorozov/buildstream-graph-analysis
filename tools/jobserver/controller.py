@@ -20,8 +20,11 @@ from ._io import (
     _PSI_MEMORY_PATH,
     _SELF_CGROUP,
     _STOP_GRACE_S,
+    _UNARMED,
+    _UNCOUNTABLE,
     _UNCOUNTED,
     _UNREAD,
+    _UNSEEN,
     _UNTAILED,
     _acquires_landed,
     _append_row,
@@ -289,6 +292,7 @@ class PoolController:
         self.tickets: Optional[int] = psi_paths.get("tickets")  # UX-2221: the withdraw-ticket FIFO, patched only
         self._posted: Optional[tuple[str, str]] = None  # (cause, reason) of the one ticket out
         self.tickets_booked = 0
+        self._ticketed = self.tickets is not None  # UX-2356: a final row's count is None when no ticket FIFO was opened
         if self.tickets is not None:
             os.set_blocking(self.tickets, False)
         self._quiet, self._since_memory, self._since_add = REVERSAL_TICKS, REVERSAL_TICKS, None
@@ -603,14 +607,17 @@ class PoolController:
         if self.ledger_path:
             _append_row(self.ledger_path, {"event": "surplus", "tokens": surplus, "pool": self.pool, "t": time.time()})
 
+    _unwitnessed = 0  # UX-2236: scheduler-key tokens whose refund the vault's count did not see land as reported
+    _uncountable = 0  # UX-2236: scheduler-key tokens refunded where a count around the write failed
+
     def hold_scheduler(self, fd: int) -> None:
-        """UX-2220: one more keeper's D pipe; a bst-scheduler refund waits until every one so far reads D."""
+        """UX-2220: one more keeper's latch pipe; a bst-scheduler refund waits until every one so far has read."""
         os.set_blocking(fd, False)
         self._latches.append([fd, "pending"])
 
     def _drained(self) -> bool:
-        """Each pending latch read once: `D` drained, anything else or EOF never, nothing yet pending; open only when
-        every latch is drained. One reader at a time: the audit thread, or `stop` after its join."""
+        """Each pending latch read once: `D` drained, `K` killed, `N` unarmed, anything else or EOF never, nothing yet
+        pending; open when every latch is drained, killed or unarmed. One reader: the audit thread, or `stop`'s."""
         for latch in list(self._latches):
             if latch[1] != "pending":
                 continue
@@ -618,10 +625,10 @@ class PoolController:
                 data = os.read(latch[0], 1)
             except OSError:  # EAGAIN: the keeper is still draining
                 continue
-            latch[1] = "drained" if data == b"D" else "never"
-        return all(latch[1] == "drained" for latch in self._latches)
+            latch[1] = {b"D": "drained", b"K": "killed", b"N": "unarmed"}.get(data, "never")
+        return all(latch[1] in ("drained", "killed", "unarmed") for latch in self._latches)
 
-    def audit_leaks(self) -> list[dict]:
+    def audit_leaks(self, final: bool = False) -> list[dict]:
         """UX-852: outstanding wrapper tokens vs. the process table.
 
         A wrapper `acquire` row is outstanding until a `release` or a
@@ -629,7 +636,8 @@ class PoolController:
         `_HolderTail` at once, so a `leaked` row the disk refused never
         refills twice. `_holder_is_gone` is the liveness test. Returns the `leaked`
         rows this call wrote. A no-op when `broker_owns_audit` - the
-        `Broker` this ledger also belongs to is the sole auditor.
+        `Broker` this ledger also belongs to is the sole auditor. UX-2236: a bst-scheduler key refunds only at
+        `final` (stop()'s call after both joins), between two vault counts: a delta != landed is `unwitnessed`.
         """
         holders = self._holders
         if holders is None or self.broker_owns_audit:
@@ -638,13 +646,21 @@ class PoolController:
         gone = _gone_holders(holders)
         drained = self._drained()  # UX-2220: after the tail's second refresh, so every bst in it has its latch
         for key, tool, tokens, own in gone:  # UX-1552: each element's holds on a key apart
-            if tool == SCHEDULER_TOOL and not drained:
+            if tool == SCHEDULER_TOOL and not (drained and final):
                 continue
             pid = key[0]
             if not tokens:  # UX-1657: nothing to refund, but the hold is closed
                 _append_row(self.ledger_path, _closed_empty(holders, key, tool, own) | {"t": time.time()})
                 continue
+            witness = tool == SCHEDULER_TOOL
+            before = _count_tokens(self.fd) if witness else None
             landed = _put_tokens(self.fd, tokens).landed
+            if witness:
+                after = _count_tokens(self.fd)
+                if before is None or after is None:  # a count that cannot be read is unknown, not a mismatch
+                    self._uncountable += tokens
+                elif after - before != landed:
+                    self._unwitnessed += tokens
             if landed < tokens:  # UX-1462 review 4: verified dead, owed the rest
                 self._dead_unpaid[key] = self._dead_unpaid.get(key, 0) + tokens - landed
             if not landed:
@@ -713,7 +729,9 @@ class PoolController:
             if spent is not None:
                 _append_row(self.ledger_path, self._spent(spent))
         if self.stopped and not peer_unknown:  # UX-1462 review 3: a worker still running owns the tokens
-            self.audit_leaks()  # UX-1462: a holder killed after the last audit is refilled before the books close
+            self.audit_leaks(
+                final=True
+            )  # UX-1462: a holder killed after the last audit is refilled before the books close
             self._unaudited = self._holders is not None and not self.broker_owns_audit and self._holders.unread
         self._write_final()
 
@@ -729,9 +747,11 @@ class PoolController:
             _log_malformed(self, "ledger", self._holders.lost)
         if vault is None or ((holders is None or self._unaudited) and not self.broker_owns_audit):
             row = {"event": "final", "source": "controller", "ceiling": self.ceiling} | _UNREAD
+            row["tickets_booked"] = self.tickets_booked if self._ticketed else None
             unknown = (self._peer_unknown or _UNCOUNTED) if self.stopped else _OUTLIVED
             unknown = _UNTAILED if vault is not None else unknown
-            _append_row(self.ledger_path, row | {"balanced": None, "unknown": unknown, "t": time.time()})
+            row |= {"balanced": None, "unknown": unknown, "t": time.time()}
+            _append_row(self.ledger_path, row | ({"unwitnessed": self._unwitnessed} if self._unwitnessed else {}))
             return
         # UX-1528 review: a broker owns the verdict and reads the ledger itself; its holders here are informational
         gone, unsure = {}, False
@@ -769,9 +789,24 @@ class PoolController:
             else None,
             **forgotten,
             **erased,
+            "tickets_booked": self.tickets_booked if self._ticketed else None,
             "idle_token_s": round(self.idle_token_s, 3),
             "vault_empty_s": round(self.vault_empty_s, 3),
             "sampled_s": round(self.sampled_s, 3),
             "t": time.time(),
         }
-        _append_row(self.ledger_path, row)
+        _append_row(self.ledger_path, row | self._unseen(row))
+
+    def _unseen(self, row: dict) -> dict:
+        """UX-2236: an unwitnessed scheduler refund reads False, an uncountable one null; a loss under a latch not
+        drained reads null. An `unwitnessed` count rides every row, another null's included."""
+        if self._unwitnessed:
+            return {"unwitnessed": self._unwitnessed} | ({"balanced": False} if row["balanced"] is not None else {})
+        if self._uncountable and row["balanced"] is not None:
+            return {"balanced": None, "unknown": _UNCOUNTABLE, "uncountable": self._uncountable}
+        states = {latch[1] for latch in self._latches}
+        unseen = self.pool - row["vault"] - (row["outstanding"] or 0)
+        if row["balanced"] is not False or not states - {"drained"} or unseen <= 0 or row["surplus"] or row["debt"]:
+            return {}
+        why = _UNARMED if "unarmed" in states and "killed" not in states else _UNSEEN
+        return {"balanced": None, "unknown": why, "unseen": unseen}

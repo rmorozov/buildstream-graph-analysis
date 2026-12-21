@@ -143,6 +143,7 @@ def test_a_bare_flag_before_the_subcommand_consumes_no_value():
     assert (opts, found) == (["--no-strict"], True)
 
 
+@pytest.mark.bst_job  # UX-2412: skips without buildstream; bst-tests has it
 def test_every_valued_option_of_the_installed_bst_consumes_its_values():
     """The arity table is read off the installed `cli` group, so the
     group is what checks it - a bst release that adds a valued global
@@ -164,6 +165,7 @@ def test_every_valued_option_of_the_installed_bst_consumes_its_values():
     assert wrong == [], wrong
 
 
+@pytest.mark.bst_job  # UX-2412: skips without buildstream; bst-tests has it
 def test_every_valued_option_of_the_installed_build_skips_its_value():
     """UX-873: `build`'s own arity table is read off the installed
     `build` command, so the case list is - a bst release adding a

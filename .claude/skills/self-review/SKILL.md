@@ -61,6 +61,6 @@ the one filed is still a finding.
 
 ## 4. Write the row
 
-One row in [`docs/audits/agent-runs.md`](../../../docs/audits/agent-runs.md),
-like any other agent run. Target **under 40k tokens**; a run that
+One row in the round's fragment under `docs/audits/runs/` (`agent-runs.md`
+froze at round 236, `UX-2413`), like any other agent run. Target **under 40k tokens**; a run that
 needs more is a diff that wanted decomposing.

@@ -34,8 +34,7 @@ STB_WEAK = 2
 # its own libc, so first it would bind every call ahead of the hook.
 PRELOAD_AFTER = "libdl.so.2"
 # Names whose oldest glibc version, the one an unversioned reference binds, is a compat one the preloads may call:
-# memcpy@2.2.5 is memmove, realpath@2.2.5 refuses only a NULL buffer, which they never pass, and dlopen@2.2.5 is
-# libdl's, the same call (UX-1860's RTLD_NOLOAD lookup).
+# memcpy@2.2.5 is memmove, realpath@2.2.5 refuses only a NULL buffer, which they never pass, dlopen@2.2.5 is libdl's.
 COMPAT_SAFE = frozenset(("memcpy", "clock_gettime", "dlopen", "dlsym", "realpath"))
 # The lowest glibc the CI load matrix runs the neutral preloads on (manylinux2014); a stamp never claims lower.
 GLIBC_FLOOR = "2.17"

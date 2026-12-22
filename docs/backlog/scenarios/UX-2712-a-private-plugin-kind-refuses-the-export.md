@@ -1,6 +1,6 @@
 # UX-2712: a private plugin kind refuses the whole anonymized export
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** lane E's real exports, round 253, 2026-12-22 | **Serves:** R4, R5 | **Topic:** capture | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** lane E's real exports, round 253, 2026-12-22 | **Serves:** R4, R5 | **Topic:** capture | **Area:** bga | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_every_exported_value_path_declares_what_it_discloses.py::test_a_private_plugin_kind_is_no_gap`
 

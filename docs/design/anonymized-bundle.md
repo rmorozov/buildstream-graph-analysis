@@ -59,7 +59,7 @@ unit is the **value class**:
 | E. content hashes | `cache_key`, `manifest_hash`, `run_identity_hash`, source refs | re-keyed by HMAC: equal stays equal, unlinkable to the owner's artifact server |
 | F. free text | `plane2.log.gz` `cmd=` lines, `redundant_operations[].example_cmd` and `signature`, `build.log`, `capture-context.txt`, finding prose naming elements | tokenized line by line, raw logs included (`UX-1066`) |
 | G. secrets | userinfo in remote-cache URLs, tokens in env or `-D` values | dropped, never pseudonymized: a pseudonym would copy the secret into the local map |
-| H. time | absolute `ts_us`, wall-clock stamps, the snapshot stamp | shifted to 2000-01-01 by whole seconds, every delta exact and every instant on the grid `bga analyze` rounds to (`UX-2711`); the three raw logs keep `ts=`, `wall=` and the wrapper stamp verbatim (`UX-1066`'s deviation) |
+| H. time | absolute `ts_us`, wall-clock stamps, the snapshot stamp | shifted to 2000-01-01 by whole seconds, every delta exact and every instant at its place on the grid `bga analyze` rounds to (`UX-2711`); the three raw logs keep `ts=`, `wall=` and the wrapper stamp verbatim (`UX-1066`'s deviation) |
 
 An allowlist, never a denylist: a denylist fails open on the next field
 anyone adds. The class does **not** live in `bga/schemas.py`: that module

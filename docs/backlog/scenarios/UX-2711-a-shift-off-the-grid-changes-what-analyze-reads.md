@@ -1,6 +1,6 @@
 # UX-2711: the anonymized export's time shift moves spans off the analyzer's grid
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** lane E's real exports, round 253, 2026-12-22 | **Serves:** R4, R5 | **Topic:** capture | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** lane E's real exports, round 253, 2026-12-22 | **Serves:** R4, R5 | **Topic:** capture | **Area:** bga | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_analysis_commutes_with_anonymization.py::test_a_capture_off_the_analyzers_grid_commutes`
 

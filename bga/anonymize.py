@@ -292,11 +292,12 @@ def pseudonymize_identifier(value, key, pmap):
     """
     if not isinstance(value, str) or not value:
         return value
-    if "|" in value:
-        head, *rest = value.split("|")
+    head, *rest = value.split("|")
+    if rest:
+        task = head.endswith(_BST_SUFFIX)  # UX-2716: any other `|` is a grep pattern, whose capitals may be a name
         return "|".join(
             [pseudonymize_identifier(head, key, pmap)]
-            + [part if _TASK_WORD.fullmatch(part) else pseudonymize_identifier(part, key, pmap) for part in rest]
+            + [w if task and _TASK_WORD.fullmatch(w) else pseudonymize_identifier(w, key, pmap) for w in rest]
         )
     if value.endswith(_BST_SUFFIX) or f"{_BST_SUFFIX}{_JUNCTION_SEP}" in value:
         return pseudonymize_element_path(value, key, pmap)

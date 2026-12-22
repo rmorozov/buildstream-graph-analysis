@@ -1,6 +1,6 @@
 # UX-2003: the anonymized export refused once on a residue `lib-a` in `plane2.json`
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the 0.7.0 cut reading main's cells (2026-12-07) | **Serves:** R8 | **Topic:** guards | **Area:** unassigned | **Shape:** judgement | **Reading:** runner: test
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the 0.7.0 cut reading main's cells (2026-12-07) | **Serves:** R8 | **Topic:** guards | **Area:** unassigned | **Shape:** judgement | **Reading:** runner: test
 
 **Flake:** tests/unit/test_bundle_export_has_an_anonymize_switch.py
 
@@ -30,19 +30,20 @@ The reproducing key, pinned: the export writes a clean bundle; a mutation that d
 ## Outcome (round 253, 2026-12-22)
 
 Reproduced: under a pinned key the anonymized `cmake` line holds the pseudonym `f-liba`, and `liba` is `lib-a` with its
-separator stripped. With fresh keys it happens once in about 3,000 exports of `tests/fixtures/macro_micro`. The refusal
+separator stripped. The key was found by exporting `tests/fixtures/macro_micro` under 3,000 fresh keys; it was the one that tripped. The refusal
 leaked nothing, but the owner got no bundle.
 
 An export the scan stops is now built once more, and that time no pseudonym may spell a name of the dictionary: the HMAC
 is drawn again over a salted value until one is clear. The redraw is in the map, so the next export finds it and a name
 keeps one pseudonym. The second archive is scanned in full, so a real name left in still refuses.
 
-The first build is unchanged, so every pseudonym an owner already shared stays the same.
+The first build is unchanged, so a pseudonym an owner already shared stays the same unless the scan stops a later
+capture on it: then that one name gets a second pseudonym, and the map resolves both.
 
 | mutation | reddens |
 |---|---|
 | no redraw | the pinned key's export |
 | no second build | the pinned key's export |
 | the first build's draws not forgotten | the pinned key's export |
-| the redraw not found again | the next export |
+| the redraw not taken from the map | the capture exported again, and a later clean export |
 | the second archive not scanned | a name left in |

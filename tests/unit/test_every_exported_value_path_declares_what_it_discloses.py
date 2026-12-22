@@ -7,8 +7,10 @@ is a red naming it. A fixture predates the keys added after it, so the
 same holds over documents today's producers write (UX-2592, UX-2230).
 """
 
+import ast
 import json
 import pathlib
+import re
 
 import pytest
 
@@ -222,6 +224,7 @@ def test_the_words_the_jobserver_writes_are_on_its_vocabulary(monkeypatch, tmp_p
         ("jobserver_width", 8, True),
         ("jobserver_width", "unlimited", True),
         ("jobserver_width", True, False),
+        ("jobserver_width", "falcon", False),
         ("jobserver_word_auth", "3,4", True),
         ("jobserver_word_auth", "fifo:/tmp/falcon/pool", False),
     ],
@@ -237,8 +240,38 @@ def test_a_pair_of_another_length_is_a_gap(pair):
     assert [g.path for g in gaps] == ["jobserver_pool_series[]"]
 
 
+def test_the_jobservers_free_text_and_host_ties_are_dropped():
+    """UX-2230: words, paths and ids no analysis reads."""
+    policy = disclosure.POLICIES["plane2/v4"]
+    dropped = (
+        "pool.decisions.rule",
+        "pool.conservation.unknown",
+        "pool.broker.plan",
+        "decisions[].nonce",
+        "decisions[].start",
+    )
+    assert {policy[f"jobserver_{path}"] for path in dropped} == {"F"}
+
+
 def test_a_private_plugin_kind_is_no_gap():
     """UX-2712: the export pseudonymizes it (`test_a_jobserver_capture_exports_anonymized.py`)."""
     document = _documents(FIXTURES / "host_cpu" / "run" / "graph.json")[0]
     document["elements"][0]["element_kind"] = "acme_private_kind"
     assert disclosure.gaps("run/graph.json", "graph/v9", [document]) == []
+    assert disclosure.VOCABULARIES["source_kind"].fallback == "b-"
+
+
+def test_every_key_the_tracer_sets_on_its_report_is_named():
+    """UX-2592: read from the source, since only a real build runs the whole assembly."""
+    source = (REPO / "tools" / "bst_native_build_tracer.py").read_text(encoding="utf-8")
+    targets = [t for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Assign) for t in n.targets]
+    targets = [e for t in targets for e in (t.elts if isinstance(t, ast.Tuple) else [t])]
+    keys = {
+        t.slice.value
+        for t in targets
+        if isinstance(t, ast.Subscript) and isinstance(t.value, ast.Name) and t.value.id == "report"
+        if isinstance(t.slice, ast.Constant)
+    }
+    assert {"cache_key_set", "bst_patch_version", "jobserver_escapes"} <= keys
+    named = {re.split(r"[.\[]", pattern)[0] for pattern in disclosure.POLICIES["plane2/v4"]}
+    assert not keys - named

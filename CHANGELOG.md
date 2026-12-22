@@ -83,8 +83,8 @@ element and by cause class (`bga-cause-classes`); the first line says how many o
 
 `bga bundle --export --anonymize` writes a capture taken by this version again, with or without the jobserver (`UX-2592`,
 `UX-2230`, `UX-2710`). Before, it refused every one. A private plugin kind becomes a pseudonym (`UX-2712`), times
-shift by whole seconds so the reader's `bga analyze` agrees with yours (`UX-2711`), and the rare refusal
-of a clean export is gone (`UX-2003`). Pseudonyms already shared stay the same.
+shift by whole seconds so the reader's `bga analyze` agrees with yours (`UX-2711`), and a
+pseudonym that spells a real name by chance is drawn again instead of refusing the export (`UX-2003`).
 
 **Contract delta:** two contracts added, `cutoff/v1` and `churn/v1`, none bumped, which makes the row
 `extending`, and two commands. `bga cutoff`: which rebuilds came out identical under

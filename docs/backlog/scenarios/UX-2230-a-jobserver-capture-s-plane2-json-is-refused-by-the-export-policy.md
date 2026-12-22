@@ -1,6 +1,6 @@
 # UX-2230: a jobserver capture's plane2.json is refused by the export policy
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** implementer on UX-2223, breaker attack 2, 2026-12-18 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** implementer on UX-2223, breaker attack 2, 2026-12-18 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_jobserver_capture_exports_anonymized.py`, `tests/unit/test_every_exported_value_path_declares_what_it_discloses.py`
 
@@ -54,8 +54,8 @@ Proof: `test_a_jobserver_capture_exports_anonymized.py` over a report from `repo
 
 ## Outcome (round 253, 2026-12-22)
 
-`plane2/v3` and `plane2/v4` share one `_JOBSERVER` block. The vocabulary guard reads the producers' sources, so a word one
-starts to write and the policy lacks reddens. Four real jobserver captures export (table in `UX-2592`), and a grep of the
+`plane2/v3` and `plane2/v4` share one `_JOBSERVER` block. The vocabulary guard reads the producers' own word lists, so a
+word added to one and not to the policy reddens; a word written outside those lists exports as a pseudonym. Four real jobserver captures export (table in `UX-2592`), and a grep of the
 decoded bundles finds no project, element or path name.
 
 | mutation | reddens |

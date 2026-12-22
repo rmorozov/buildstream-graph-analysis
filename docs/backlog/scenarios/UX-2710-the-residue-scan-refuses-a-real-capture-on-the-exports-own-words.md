@@ -1,6 +1,6 @@
 # UX-2710: the residue scan refuses a real capture on words the export wrote itself
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** lane E's real exports, round 253, 2026-12-22 | **Serves:** R4, R5 | **Topic:** capture | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** lane E's real exports, round 253, 2026-12-22 | **Serves:** R4, R5 | **Topic:** capture | **Area:** bga | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_name_spelled_like_a_build_word_exports.py`, `tests/unit/test_a_real_snapshot_exports_anonymized.py`
 
@@ -47,7 +47,8 @@ real snapshots exported, of six      before 0   after 6
 `anonymize.kept_words()` derives the words from the lists the grammar and the log tokenizer write from, and `bundle.py`
 leaves them out of the scan beside the policy's own words. A version is left out only when a kept toolchain or host
 string of this capture holds it. The cost is stated: a private element called `makefile` or `linux` is still a pseudonym
-wherever the policy says so, but the scan no longer looks for a copy of it.
+wherever the policy says so, but the scan no longer looks for a copy of it. The policy's key names were unscanned already, so the jobserver block adds its
+own: `gate`, `grants`, `holds`, `plan`, `pool`, `rule`, `series`, `tick` and the like.
 
 A `CMAKE_*` macro is kept by its prefix, so its name can hold a private word. On the second build (`UX-2003`) one that
 spells a name of the dictionary becomes an `m-` pseudonym.

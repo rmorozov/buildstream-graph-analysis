@@ -48,7 +48,7 @@ def test_the_export_draws_it_again_and_writes_a_clean_bundle(tmp_path):
 
 
 def test_the_next_export_finds_the_redraw_in_the_map(tmp_path):
-    """One name, one pseudonym across captures: the second export meets no residue of its own and must not go back."""
+    """One name, one pseudonym: exporting the capture again adds nothing to the map."""
     first = _plane2(_export(tmp_path, _map(tmp_path)))
     saved = pathlib.Path(tmp_path / "anon" / "map.json").read_text(encoding="utf-8")
     again = _plane2(_export(tmp_path, _map(tmp_path), "again"))
@@ -72,6 +72,14 @@ def test_a_redraw_keeps_the_shape_and_resolves(n, tmp_path):
     drawn = anonymize.pseudonymize("lib-a", "file", KEY, pmap)
     assert drawn not in pmap.seen and len(set(pmap.seen)) == n
     assert len(drawn) == len(pmap.seen[0]) and pmap.resolve(drawn) == "file\0lib-a"
+
+
+def test_an_export_that_trips_nothing_keeps_the_redraw(tmp_path):
+    """The scan stopped an earlier capture and does not stop this one: the name keeps the pseudonym that was shared."""
+    pmap = _Spelled(tmp_path, 1)
+    drawn = anonymize.pseudonymize("lib-a", "file", KEY, pmap)
+    pmap.spells = None
+    assert anonymize.pseudonymize("lib-a", "file", KEY, pmap) == drawn
 
 
 def test_a_name_nothing_clears_keeps_its_first_draw_for_the_scan(tmp_path):

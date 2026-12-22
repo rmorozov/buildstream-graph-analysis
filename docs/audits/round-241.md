@@ -20,7 +20,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 | bst on the terminal, which closes (2.8.2) | over 45 s, 15 sandboxes stopped | 0.1 s, none left |
 | 500 seeded storm captures (3.13, 3.11) | - | 0 wrong |
 
-UX-1931's Outcome carries the commands and the 111 mutations.
+UX-1931's Outcome carries the commands and the 114 mutations.
 
 ## What a user sees change
 
@@ -37,6 +37,7 @@ UX-1931's Outcome carries the commands and the 111 mutations.
   breaker's pass on that fix: 0 new Highs, one High the base has too and three Mediums, fixed in `393c85ce7`. Its
   pass on that one: 0 Highs, two Mediums fixed by the session with a guard each, and UX-2531, which the base has too.
   The steward's breaker on those and on the merge: 0 Highs, one Medium and one Low, fixed the same way.
+- **Codex on 458**: one P2, a blocking write to `--wrapped-log` on a terminal, reproduced on a pty (5 of 5 cells red) and fixed.
 - **Deviation**: both implementers ran at the definition's `high`, not the `medium` that `UX-1906` names for opus in signal code.
 
 ## Breaker Lows

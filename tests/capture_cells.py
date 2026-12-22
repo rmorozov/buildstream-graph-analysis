@@ -370,7 +370,8 @@ class Cell:
     def end_row(self, name: str = "core.bst") -> list:
         """When the fake build ended, and how."""
         path = pathlib.Path(f"{self.mark}.ended.{name}")
-        return path.read_text().split() if path.exists() else ["", ""]
+        row = path.read_text().split() if path.exists() else []
+        return row or ["", ""]  # made, and not written yet
 
     def bst_ended_before_the_pool(self) -> bool:
         ended = float(self.end_row()[0])

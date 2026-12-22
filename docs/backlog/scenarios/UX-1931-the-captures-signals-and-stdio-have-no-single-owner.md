@@ -178,7 +178,7 @@ A fake `bst` whose casd calls setpgrp and ignores SIGINT, SIGHUP and SIGTERM; `p
 | `bst build & wait` in bash, SIGINT (bst 2.8.2) | first build of this row: 18.4 s, all 3 elements built | 1.1 s, 0 more started |
 | bst on the terminal, closed; `timeout -k`; Ctrl-C, closed (2.8.2) | over 45 s, 15 sandboxes stopped | 0.1; 2.3; 0.2 s, none left |
 | flood on one pipe, SIGINT, reader back after the stop | first build: the report lost | whole |
-| `--wrapped-log` on a full FIFO, SIGINT | first build: deaf, bst alive | bst stops at once; the next signal ends the wait |
+| `--wrapped-log` on a full FIFO; on a terminal nobody reads, or stopped by Ctrl-S (Codex on 458), SIGINT | first build; 2b34213: deaf, bst alive | bst stops at once; the next signal ends the wait |
 | no descriptor free at the kill step | first build: casd left | none left |
 | 1: `bst build & wait`, SIGINT as the shim starts (`det.py`) | 47e2f21: bst and casd left, named the wrapper's own | no bst started, none left |
 | 2: SIGINT as the backgrounded bst 2.8.2 loads; a trapping script, two builds | 11.8 s, 3 built; 22.1 s of a 20 s grace, second started | 2.4 s, 0 built; 1.8 s, not started |
@@ -210,7 +210,7 @@ seen to ignore SIGINT is told `HEARD_S`, 1 s, after it stops ignoring it.
 No deterministic cell: an escape from the live hopping chain (14; the two freeze units fake the scan instead) and the
 thread a stopped process's signal lands on (1; the cell directs the signal at another thread).
 
-### Mutations verified red and reverted (111)
+### Mutations verified red and reverted (114)
 
 | mutation (attack) | reddened |
 |---|---|
@@ -232,4 +232,4 @@ thread a stopped process's signal lands on (1; the cell directs the signal at an
 | pass 2, 2: a late build not told; told while it ignores it; as its handler goes up; the group's signal missed | 1 each |
 | pass 2, 3: the first signal ends the wait; mutes both; the second ends nothing; 2 s in a build's echo; `building` kept; a raise mutes both | 4; 2; 1; 1; 4; 1 |
 | pass 2, 4: `--no-interactive` not read; not under the keeper; pass 3: any marked process; `late` forgotten; `hurried` unread | 4; 2; 1; 1; 2 |
-| pass 4: a signal between writes hurries none; one in a build does; a wrapper's build is none; the mark without its pid; one with no log is none | 6; 2; 1; 2; 1 |
+| pass 4: a signal between writes hurries none; one in a build does; a wrapper's build is none; the mark without its pid; one with no log is none; Codex: the log's terminal written blocking; a stop's line retried; a stuck log deaf | 6; 2; 1; 2; 1; 1; 1; 1 |

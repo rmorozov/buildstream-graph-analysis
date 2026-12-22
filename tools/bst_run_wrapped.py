@@ -40,6 +40,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import weakref
 from datetime import datetime, timezone
 from typing import Callable, Optional
 
@@ -52,7 +53,7 @@ else:  # run as a file
 
 #: UX-1931: how long an OPEN wait may sleep: a signal another thread took is seen when it ends.
 POLL_S = 0.25
-_PIECE = select.PIPE_BUF // 4  # characters: a FIFO with room takes this much without blocking
+_PIECE = select.PIPE_BUF  # a FIFO with room takes this much without blocking
 _POPEN = subprocess.Popen
 
 
@@ -782,30 +783,43 @@ def _read_to_eof(stream, owner, emit, begun: bytearray) -> None:
 
 class _Log:
     """The wrapped log, echoed on stderr. `fault`: the first line of a stop the OS refused. One that is no regular file
-    (a FIFO) can keep a write waiting: a line waits in `owed` instead, for room or a signal."""
+    (a FIFO, a terminal) can keep a write waiting: a line waits in `owed` instead, for room or a signal. A terminal with
+    room for a byte holds a longer write, and Ctrl-S one that `poll` allowed, so it is written through `own_description`."""
 
     def __init__(self, out_f, owner):
         self.out_f, self.owner, self.fault = out_f, owner, None
-        self.owed, self.room, self.waits = "", select.poll(), False
+        self.owed, self.room, self.waits = b"", select.poll(), False
+        self.stuck = False  # the last write found no room where the poll had
         with contextlib.suppress(AttributeError, OSError, ValueError):
-            if not stat.S_ISREG(os.fstat(out_f.fileno()).st_mode):
-                self.room.register(out_f.fileno(), select.POLLOUT)
+            self.fd = out_f.fileno()
+            if not stat.S_ISREG(os.fstat(self.fd).st_mode):
+                out_f.flush()
+                self.fd = stdio_sink.own_description(self.fd) if stdio_sink.is_terminal(self.fd) else self.fd
+                if self.fd != out_f.fileno():
+                    weakref.finalize(self, os.close, self.fd)
+                self.room.register(self.fd, select.POLLOUT)
                 self.waits = True
 
-    def write(self, line: str, wait: Callable) -> None:
+    def write(self, line: str, wait: Optional[Callable]) -> None:
         text = f"[wrapper][{_now_str()}] INFO: {line}\n"
         if not self.waits:
             self.out_f.write(text)
             self.out_f.flush()
         else:
-            self.owed += text
+            self.owed += text.encode(self.out_f.encoding or "utf-8", self.out_f.errors or "strict")
             self._pay(wait)
 
-    def _pay(self, wait: Callable) -> None:
-        while self.owed and wait():
-            piece, self.owed = self.owed[:_PIECE], self.owed[_PIECE:]
-            self.out_f.write(piece)
-            self.out_f.flush()
+    def _pay(self, wait: Optional[Callable]) -> None:
+        """`owed`, as `wait` finds room for it; with none, what there is room for now."""
+        while self.owed and (wait() if wait else self.room.poll(0)):
+            try:
+                self.owed = self.owed[os.write(self.fd, self.owed[:_PIECE]) :]
+                self.stuck = False
+            except BlockingIOError:  # stopped since the poll, or room for less than a newline takes
+                self.stuck = True
+                if wait is None:
+                    return
+                time.sleep(0.05)
 
     def _waited(self) -> bool:
         while not self.owner.opened(self.room.poll, POLL_S * 1000):
@@ -820,7 +834,8 @@ class _Log:
             _to_stderr(waits)
 
         def room() -> bool:
-            while not self.room.poll(POLL_S * 1000):
+            while not self.room.poll(POLL_S * 1000) or self.stuck:
+                self.stuck = False
                 if self.owner.presses != presses or time.monotonic() > end:
                     raise OSError(errno.ETIMEDOUT, "nobody read the build's log", getattr(self.out_f, "name", None))
             return True
@@ -828,7 +843,7 @@ class _Log:
         try:
             self._pay(room)
         except OSError as error:
-            self.fault, self.owed = self.fault or error, ""
+            self.fault, self.owed = self.fault or error, b""
 
     def emit(self, line: str) -> None:
         self.write(line, self._waited)
@@ -844,7 +859,7 @@ class _Log:
     def told(self, line: str) -> None:
         """`emit` while the build stops: a full disk under the log is kept as the fault and never cuts the stop."""
         try:
-            self.write(line, lambda: self.room.poll(0))
+            self.write(line, None)
         except OSError as error:
             self.fault = self.fault or error
         with contextlib.suppress(OSError):

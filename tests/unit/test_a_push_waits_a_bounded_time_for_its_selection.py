@@ -37,8 +37,12 @@ def test_the_diffs_tests_and_the_census_always_run_and_the_rest_fill_the_budget(
     assert not set(kept) & left
 
 
-def test_a_shared_harness_path_runs_what_names_it_then_fills_the_budget_with_the_cheapest():
+def test_a_shared_harness_path_runs_what_names_it_then_fills_the_budget_with_the_cheapest(monkeypatch):
     files, budget = dev_shard.test_files(), 1200
+    spread = {
+        name: 1 + at * 37 % 101 / 10 for at, name in enumerate(files)
+    }  # CI's record is absent in a fresh checkout
+    monkeypatch.setattr(dev_shard, "seconds", lambda: spread)
     kept, left = dev_push_tests.within(["tests/tiers.py"], budget)
     assert sorted([*kept, *left]) == files
     named = dev_push_tests._naming(["tests/tiers.py"])

@@ -564,12 +564,17 @@ POLICIES = {
             for key in (
                 "available",
                 "measured_processes",
+                "runq_measured_processes",
+                "runq_unmeasured_processes",
                 "spine_sourced_processes",
                 "total_cpu_us",
+                "total_runq_cpu_us",
+                "total_runq_us",
                 "unmeasured_processes",
             )
         },
         "cpu_time.note": "F",
+        "cpu_time.runq_note": "F",
         **{
             f"cpu_time.per_element.{_PER_ELEMENT}.{key}": "C"
             for key in (
@@ -578,6 +583,10 @@ POLICIES = {
                 "cpu_per_wall_second",
                 "cpu_us",
                 "measured",
+                "runq_cpu_us",
+                "runq_measured",
+                "runq_unmeasured",
+                "runq_us",
                 "unmeasured",
                 "wall_span_s",
             )

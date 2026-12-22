@@ -527,6 +527,8 @@ KNOWN_SKIP_REASONS = {
     ),
     # `UX-2271`: the held-t_cap case needs a real_cpus below t_cap, so two usable CPUs.
     "one usable CPU: no real_cpus below the held t_cap": ("a one-CPU runner has no real_cpus below the held t_cap", 0),
+    # `UX-2283`: the run-queue cells pin a process beside four spinners to two CPUs.
+    "fewer than two usable CPUs: no spinner has a second CPU to leave": ("a one-CPU runner cannot contend for two", 0),
     # `UX-2274`: the generated project is compiled and built by the host's gcc and make.
     "needs host gcc and make": ("`UX-2274`: the generated project is built by the host gcc and make", 0),
     # `UX-2275`: the lab guard builds the payload and planted tools with the host gcc; clang and ld.lld for the DTLTO arm.

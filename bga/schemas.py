@@ -1156,6 +1156,10 @@ _CUTOFF_HINTS = {
                 "description": "Elements whose key did not move and whose recorded output did: not re-keyed, "
                 "and counted as changed for whatever stages them."
             },
+            "same_key_unread": {
+                "description": "Elements whose key did not move and whose output was not read in one build or the other: "
+                "counted as changed for whatever stages them."
+            },
             "rekeyed_build_us": {**_JUNCTION_US, "description": "Build time the candidate spent on re-keyed elements."},
             "saved_us": {
                 **_JUNCTION_US,

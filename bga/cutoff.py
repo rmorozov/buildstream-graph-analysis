@@ -178,6 +178,7 @@ def _priced(baseline: dict, candidate: dict) -> dict:
     old_keys, build_us = baseline["keys"], candidate["build_us"]
     rows: list[dict] = []
     drifted: list[str] = []
+    unread: list[str] = []
     # Bitsets over the graph: the elements whose build scope holds an output the cutoff replay changed, one
     # that merely read different, and one whose weak key moved.
     changed = differs = own_moved = 0
@@ -185,9 +186,9 @@ def _priced(baseline: dict, candidate: dict) -> dict:
         key = candidate["keys"].get(uid)
         verdict, unknown = _verdict(uid, baseline, candidate)
         if key and key == old_keys.get(uid):
-            if verdict in ("different", "public_data_differs"):
-                # Evicted and rebuilt, or two caches: its consumers staged something else either way.
-                drifted.append(uid)
+            if verdict != "identical":
+                # Evicted and rebuilt, or two caches: its consumers staged something else, or may have.
+                (unread if verdict == "unknown" else drifted).append(uid)
                 changed |= stages.mask(uid)
                 differs |= stages.mask(uid)
             continue
@@ -220,6 +221,7 @@ def _priced(baseline: dict, candidate: dict) -> dict:
         **_weighed(rows, reach),
         "build_scopes": "recorded" if recorded else "widened",
         "same_key_different": sorted(drifted),
+        "same_key_unread": sorted(unread),
         "elements": rows,
     }
 
@@ -310,6 +312,9 @@ def _render_priced(priced: dict) -> list[str]:
     if priced["same_key_different"]:
         names = priced["same_key_different"]
         lines.append(f"  Same key, different output - counted as changed ({len(names)}): {_names(names)}")
+    if priced["same_key_unread"]:
+        names = priced["same_key_unread"]
+        lines.append(f"  Same key, unread output - counted as changed ({len(names)}): {_names(names)}")
     drifted = [row["element"] for row in rows if row["irreproducible"]]
     if drifted:
         lines.append(f"  Not reproducible - same inputs, different output ({len(drifted)}): {_names(drifted)}")

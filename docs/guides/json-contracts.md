@@ -183,7 +183,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **680 keys** today, and
+its own nine buckets are not. The surface is **681 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -837,6 +837,7 @@ text output cites; `refusals` is a list of `{check, sentence}`; and `cutoff`,
 | `skipped` | elements an ideal cutoff would not have rebuilt |
 | `skipped_not_built` | of those, how many have no build in the candidate (pulled, or already cached), so they save no build time |
 | `same_key_different` | elements whose key did not move and whose output did (rebuilt after an eviction, or two caches): not re-keyed, but counted as changed for whatever stages them |
+| `same_key_unread` | elements whose key did not move and whose output was not read in one build or the other: counted as changed the same way |
 | `build_scopes` | `recorded`, or `widened` for a graph that predates `also_runtime` on its edges: the saving is then a lower bound |
 | `rekeyed_build_us` / `saved_us` | build time spent on re-keyed elements, and the part of it on skipped ones, each counted once |
 | `elements` | per element: `verdict`, `cause` (`own`, `dependency`, `own_or_dependency`, `unknown`), `skipped`, `irreproducible`, `build_us`, `above_us` (re-keyed build time its key reaches) and `saved_us` (the skipped part of it, where the element was rebuilt and came out identical); rows overlap |

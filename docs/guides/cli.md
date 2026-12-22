@@ -1574,7 +1574,7 @@ A comment in `base.bst`'s source moved its key and four keys above it, and the l
 
 - **Came out different** lists where nothing could have stopped, with the re-keyed build time above each: the most an identical output there would have saved.
 - **Not reproducible** names elements whose inputs were all the same and whose output was not. No hash comparison can stop there until that is fixed.
-- **Same key, different output** names elements rebuilt under an unmoved key (an eviction, or two caches) that did not repeat: whatever stages them counts as rebuilt.
+- **Same key, different output** names elements rebuilt under an unmoved key (an eviction, or two caches) that did not repeat: whatever stages them counts as rebuilt. **Same key, unread output** names those whose output could not be read in one build or the other, which count the same way.
 - **Unknown** names what could not be read on one side, and why. It counts as changed, so the saving never includes a guess. The usual cause is a build that pulled its target and never fetched the rest.
 
 One pair prices one change. The element's own edit is told from its dependencies' by BuildStream's weak key; a compose, filter or script hashes its dependencies' weak keys too, so those are counted as rebuilt when a dependency was edited. A refusal is an answer and exits 0; the same run twice exits 2. Every key: [its contract](json-contracts.md#rebuilds-that-changed-nothing-ux-1807).

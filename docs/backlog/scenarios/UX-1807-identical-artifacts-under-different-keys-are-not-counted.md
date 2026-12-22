@@ -83,7 +83,7 @@ The code change reads different, `user.bst` and `unrelated.bst` rebuild and come
 stop. A 6,000-element synthetic chain-and-fan graph prices in 0.31 s (`cutoff.project` timed alone); `read_outputs` over 1,104 refs (the pair's six, repeated) takes 0.02 s and adds 150 bytes per
 element.
 
-### Mutations verified red and reverted (26)
+### Mutations verified red and reverted (29)
 
 The replay, 11: compare the proto rather than the files tree (3 red: the real pair among them); ignore public data (1);
 spread a change through the whole key reach (3); treat an unread output as unchanged (6); keep a failed baseline (1);
@@ -93,7 +93,8 @@ build (1); spread a skipped element's output (1); answer an ambiguous prefix (1)
 Fifteen from the review below, one red each and three for the damaged row: extraction not recording; a failed build's
 seconds; an unread weak key read as unmoved; a same-key drift not counted (twice: the replay, reproducibility);
 question marks read as a key; a damaged row trusted; a new element caused by a dependency; each of five printed lines
-dropped; a number read as a digest; an unwritable `-o`.
+dropped; a number read as a digest; an unwritable `-o`. Three more for Codex's finding: its old test back in (3), its
+printed line dropped (1), unread listed as different (3).
 
 ### What the verifier held
 
@@ -103,6 +104,8 @@ dropped; a number read as a digest; an unwritable `-o`.
 - The text said "pulled" and "rebuilt" of elements that were neither; a damaged record gave a traceback.
 - A dependency's environment reaches its integration commands and is not compared. It is a printed assumption
   (`environment_not_compared`): reading it needs the metadata blob, not the ref.
+- Codex, on #449: an unmoved key with an output unread on one side was still taken as unchanged. It counts as changed
+  and is listed (`same_key_unread`).
 - `extract_run`'s own call was unguarded: deleting it left the suite green.
 
 ### Deviation from the Required Fix

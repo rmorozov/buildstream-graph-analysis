@@ -239,6 +239,19 @@ class TestEachInputClass:
         assert not rows["app"]["skipped"] and not rows["app"]["irreproducible"]
         assert priced["saved_us"] == 0
 
+    @pytest.mark.parametrize("side", ["before", "after"])
+    def test_an_unread_output_under_one_key_is_a_change(self, side):
+        """The key says it was not re-keyed, not that both builds staged the same bytes."""
+        edges = [("lib", "app", BUILD), ("tool", "app", BUILD), ("app", "image", BUILD)]
+        before = {"lib": _out(), "tool": _out(), "app": _out(), "image": _out()}
+        after = {**before, "lib": _out(weak="x"), "app": _out(files="h")}
+        {"before": before, "after": after}[side]["tool"] = {"source": "ref_absent"}
+        priced, rows = _price(edges, before, after, unmoved=("tool",))
+        assert priced["same_key_unread"] == ["tool"] and priced["same_key_different"] == []
+        assert "tool" not in rows and priced["unknown"] == 0
+        assert not rows["app"]["skipped"] and not rows["app"]["irreproducible"]
+        assert priced["saved_us"] == 0
+
     def test_two_changes_under_one_consumer_count_it_once(self):
         edges = [("a", "app", BUILD), ("b", "app", BUILD)]
         before = {"a": _out(), "b": _out(), "app": _out()}
@@ -279,6 +292,7 @@ class TestTheTextSaysWhatTheFiguresLeaveOut:
             (CHAIN, {"lib": {"source": "failed"}}, {}, "Unknown, candidate failed (1): lib"),
             (CHAIN, {"lib": _out(weak="x"), "app": _out(files="g")}, {}, "Not reproducible"),
             (CHAIN, {"lib": _out(files="g")}, {"unmoved": ("lib",)}, "Same key, different output"),
+            (CHAIN, {"lib": {"source": "failed"}}, {"unmoved": ("lib",)}, "Same key, unread output"),
         ],
     )
     def test_each_line_is_printed_for_its_case(self, edges, after, kind, sentence):

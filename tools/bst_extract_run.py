@@ -40,6 +40,7 @@ from typing import Optional
 from bga.run_store import BUILD_LOG_NAME, refuse_unresolved
 
 from ._run_context_common import (
+    add_artifact_outputs,
     add_artifact_weights,
     add_build_class,
     add_build_class_arguments,
@@ -461,7 +462,11 @@ def _read_bga_source_kind_map(project_dir: str) -> Optional[dict]:
         data = yaml.safe_load(project_conf_path.read_text()) or {}
     except yaml.YAMLError:
         return None
-    declared = (data.get("variables") or {}).get("bga-source-kinds")
+    return parse_source_kind_map((data.get("variables") or {}).get("bga-source-kinds"), project_conf_path)
+
+
+def parse_source_kind_map(declared, project_conf_path) -> Optional[dict]:
+    """The `custom=known` entries of a declared `bga-source-kinds`, or a `RuntimeError` naming the bad one."""
     if not declared:
         return None
     from bga.sources import KEYING_BY_KIND
@@ -866,6 +871,7 @@ def extract_run(
     # different questions: one sizes the cache, one ranks the elements.
     if artifact_weights:
         add_artifact_weights(run_context, _read_project_name(project_dir), graph)
+    add_artifact_outputs(run_context, _read_project_name(project_dir), graph)
     # UX-898/UX-903: and what build it was. Parity with
     # `tools/bst_run_context.py`, which UX-18 exists to keep.
     add_build_class(run_context, build_type=build_type, variant=variant)

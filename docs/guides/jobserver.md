@@ -50,6 +50,21 @@ Slots up to the core count are nearly free: −38% for 10% more CPU. The second 
 more, so on a shared agent `--jobserver N` at the core count is the better trade. One wide element building alone does not
 need a jobserver: raising bst's own `--max-jobs` gives the same width without the capture's fixed cost, about 4 s here.
 
+Several wide elements at once are where the pool pays. Four C++ elements of 256, 128, 64 and 32 units, ready together at 4
+builders, medians of three (`UX-2503`):
+
+| Setup | Wall | Host CPU | Peak memory |
+|---|---|---|---|
+| no jobserver, `--max-jobs 8`, bst's default | 164.6s | 2682s | 7.0 GB |
+| no jobserver, `--max-jobs 16` | 137.2s | 3398s | 13.5 GB |
+| no jobserver, `--max-jobs 32` | 138.5s | 3932s | 25.3 GB |
+| auto | 133.8s | 3592s | 6.9 GB |
+| `--jobserver 16 --jobserver-pool fixed` | 146.4s | 2423s | 3.7 GB |
+
+No fixed `--max-jobs` beat auto. The wall is close to a tie with 16 (the ranges touch); the memory is half of it, since the
+elements share one pool in place of a full `-j` each. The pool held to the core count beats bst's default on wall, CPU and
+memory together.
+
 ## What to tell a user
 
 If `bga analyze` shows a wide element on the critical path whose peak

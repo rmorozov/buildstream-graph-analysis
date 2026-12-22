@@ -116,6 +116,14 @@ is what the chain becomes. Re-run `bga whatif @last --element A` against
 `--element A --element B` and keep the pair only if the second number
 exceeds the first.
 
+**How often.** Reach is not cost until a change comes. `bga churn` replays
+the project's git log and reports, per element, the commits that changed its
+key and the elements a change of its own re-keys - no run needed
+([cli.md](cli.md#bga-churn--how-often-each-elements-key-changes-ux-1800)).
+With `--run` it prices those re-keys in that run's build times and ranks whose
+changes cost most; its first line says how much of the window the run
+measured.
+
 ## 4. Several variants: `bga variant-cost`
 
 N builds of one project under different variants, priced against one

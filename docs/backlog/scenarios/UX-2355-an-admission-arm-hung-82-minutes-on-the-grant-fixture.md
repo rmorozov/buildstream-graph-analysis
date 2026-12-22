@@ -1,6 +1,6 @@
 # UX-2355: an admission arm hung for 82 minutes on the grant fixture
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** lane Q's reading, bga-bench run 50519651313, job `probe (grant)` cancelled at the 90 min timeout (CodSpeed x64, 2026-12-19) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:CodSpeed x64
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-2211` | **Found by:** lane Q's reading, bga-bench run 50519651313, job `probe (grant)` cancelled at the 90 min timeout (CodSpeed x64, 2026-12-19) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:CodSpeed x64
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 
@@ -15,6 +15,20 @@ hang is that change or older is unknown.
 
 At 1800 lines it did not recur: bga-bench run 50666980132 (main eb924277f, x64) ran `auto-adm` 3 of 3, walls
 14.79 / 14.89 / 14.99 s against off 11.07 / 10.27 / 10.16 s, `admit 8`, `rss_unsettled` 22 each.
+
+### A cause (round 245, 2026-12-22)
+
+The Broker lends to every element with a decision row, and the shim writes that row before it is admitted. So the
+whole pool can sit in the proxy of a sandbox that waits for one token. Real `Pool` and shims, a fake `bwrap`, 15 s bound:
+
+```text
+width 8, 2 elements   6/6 hung, 0 admitted, proxies {'e0.bst': 7}, vault 0, pool 7
+width 4, 2 elements   2/6 hung      width 8, 16 elements   4/6 hung
+```
+
+The driver is `hang.py`, its command in `UX-2211`'s `### Reproduce`; a second set of 18 read 2/6, 3/6 and 6/6.
+The pool is at `ceiling - 1`, so the controller adds nothing and the wait has no end. The cancelled run's own ledger is
+unread, so this is a cause that fits, not that run's proven one. `UX-2211`'s Decision removes the order that allows it.
 
 ## Decomposition
 

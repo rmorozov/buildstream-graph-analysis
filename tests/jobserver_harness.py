@@ -82,6 +82,18 @@ def pipe_room(fd):
         return fcntl.fcntl(fd, fcntl.F_GETPIPE_SZ)
 
 
+def pipe_grows_to(size):
+    """Whether this kernel gives a fresh pipe `size` bytes now (UX-2653)."""
+    ends = os.pipe()
+    try:
+        return fcntl.fcntl(ends[0], fcntl.F_SETPIPE_SZ, size) >= size
+    except OSError:
+        return False
+    finally:
+        for end in ends:
+            os.close(end)
+
+
 def patch_actors(mp, name, value):
     """`name` replaced in every actor module that binds it - each from-import is a binding of its own - or,
     bound in none (a builtin such as `open`), shadowed in each."""

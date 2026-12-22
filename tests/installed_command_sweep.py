@@ -60,6 +60,8 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 ARCHITECTURE = REPO / "docs/design/architecture.md"
 FIXTURE_RUN = REPO / "tests/fixtures/macro_micro/run"
 SECOND_RUN = REPO / "tests/fixtures/host_cpu/run"  # same keys, another run id
+#: `UX-1807`: two real builds that recorded what each artifact holds.
+CUTOFF_PAIR = REPO / "tests/fixtures/cutoff_pair"
 
 _ROW = re.compile(r"^\| `bga ([a-z-]+)", re.M)
 
@@ -175,6 +177,12 @@ class Fixtures:
         self.not_a_log = root / "not-a-wrapped.log"
         self.not_a_log.write_text("this is not a bst build log\n", encoding="utf-8")
 
+        # `UX-1800`: the one command that reads a project's git history rather than a run.
+        sys.path.insert(0, str(REPO))
+        from tests import churn_project
+
+        self.churn = churn_project.build(root / "churn").project
+
         self.out = root / "out"
         self.out.mkdir()
         self.empty = root / "empty"
@@ -213,9 +221,11 @@ def invocations(fx: Fixtures):
         "cache-trend": (OK, ["cache-trend", run]),
         "sweep": (OK, ["sweep", run]),
         "blast": (OK, ["blast", fx.element, run]),
+        "churn": (OK, ["churn", str(fx.churn)]),
         # `UX-904`: two runs of one type; one run named twice exits 2 (`same_run`).
         "junction-cost": (OK, ["junction-cost", run, str(SECOND_RUN)]),
         "variant-cost": (OK, ["variant-cost", run, str(SECOND_RUN)]),
+        "cutoff": (OK, ["cutoff", str(CUTOFF_PAIR / "before"), str(CUTOFF_PAIR / "comment")]),
         # `UX-520`, and a **path**, not `@last`: this sweep runs from an
         # empty cwd (see `_run` below), so there is no project store for
         # a stamp to resolve against, and `bundle` takes no `--project`

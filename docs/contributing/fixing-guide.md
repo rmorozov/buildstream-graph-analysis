@@ -478,8 +478,8 @@ tools/dev_touching.py        the tests that name what your diff touched, plus th
 tools/dev_docs_only.py, dev_docs_lane.py  whether a PR is docs only, and the doc
                              guards its one-Python CI lane runs (UX-956)
 tools/dev_new_tests.py       a PR's added or changed test files, again on the floor Python beside CPU burners
-tools/dev_push_tests.py      the tests push-check waits for, inside a budget of CI seconds (UX-2692)
-tools/dev_shard.py           which test files one of N CI runners runs, and their reports as one (UX-2690)
+tools/dev_push_tests.py      the tests push-check waits for, inside a budget of CI seconds - UX-2692 (open)
+tools/dev_shard.py           which test files one of N CI runners runs, and their reports as one - UX-2690 (open)
 tools/dev_lint_docs.py       the markdown list `lint-docs` scans, or only what a
                              diff changed, for push-check
 tools/dev_touch_map.py       which test files executed which module, off CI's own
@@ -608,7 +608,7 @@ A citation is closed or marked (open).
 
 ```text
 .github/workflows/ci.yml                    push/PR - the gate: suite
-                                             (four shares on a PR, UX-2690),
+                                             (four shares on a PR, UX-2690 (open)),
                                              lint, one `gate` status, tier-drift parse, the
                                              ci-reference-candidate artefact
 .github/workflows/quality.yml               PR+weekly - eslint, codeql,
@@ -678,6 +678,7 @@ tests/jobserver_harness.py the pool's real actors, one syscall site at a time, u
 tests/jobserver_longrun.py the pool's file readers over a million rows: bytes read per tick, the final row
 tests/token_fault.py       `bga-token` under ptrace, one fault at one syscall site, and the suite's one build of it
 tests/checkpoint_walk.py   a signal landed at each interpreter check point of a region, read with sys.monitoring
+tests/linear.py            the size ratio on thread CPU, read again until the noise is gone - UX-2695 (open)
 tests/minted_fault.py      a make that mints under `jsgate.so`, and its relay, under ptrace to quiescence (UX-1857)
 tests/subpool_measure.py   UX-1543's readings rerunnable: the sub-make relay's repro, three arms, mutation matrix
 tests/argv_measure.py      UX-1554's readings rerunnable: a relayed make's argv, `-j` spellings, the hook's stack, mutation matrix

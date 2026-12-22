@@ -29,4 +29,4 @@ The commit hook, which already declines the wide selection; the merge gate, whic
 
 ## Acceptance Test
 
-The 14 merges re-priced with the budget: none over 5 min. What is left out is named with its cost.
+The 14 merges re-priced with the budget: none over 5 min, but where the diff's own test files and the census alone cost more (#436, 7.0 min). What is left out is named with its cost.

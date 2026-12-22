@@ -736,3 +736,8 @@ under the 10 us residue's reach and is asserted at 0.5 ms. Residuals: a handler'
 and a destructor that execs after END, whose two ENDs are both summed, as main's CPU is.
 
 "Separator unchecked" survived the first draft (`12a 3 4` falls to the empty second field); `12:3 4` was added for it.
+
+**Codex, PR 451 (P2)**: the 0.5 ms joined thread gave words in 72 of 100 of its runs (Linux 6.18.64), 0 of 700 here,
+idle, loaded or at nice 19. A hook copy whose CPU readings step by 2 ms gave 171 of 300; the threads now spin on their own
+RUSAGE_THREAD, and that copy gives 0 of 300. The 10 us gate dropped reddens 4. So where the scheduler clock is coarse
+(inferred, that host was not read), the residue is a thread under one tick made past the PLT or before the last exec.

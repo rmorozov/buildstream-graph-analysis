@@ -34,6 +34,7 @@ PROBE_C = r"""
 #include <stdlib.h>
 #include <string.h>
 #include <sys/prctl.h>
+#include <sys/resource.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -43,13 +44,19 @@ static double secs;
 static int is(const char *a, const char *b) { while (*a && *a == *b) a++, b++; return *a == *b; }
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
 static void spin(double s) { double end = now() + s; while (now() < end); }
+static double cpu(void) { /* the caller's CPU by the call the gate makes for the group's */
+    struct rusage r; getrusage(RUSAGE_THREAD, &r);
+    return r.ru_utime.tv_sec + r.ru_stime.tv_sec + (r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6;
+}
+/* CPU, not wall: a thread off the CPU, or under a coarse scheduler clock's tick, passes the time with none. */
+static void burn(double s) { double end = cpu() + s; while (cpu() < end); }
 static long threads(void) { /* field 20 of /proc/self/stat */
     char b[1024]; int fd = open("/proc/self/stat", O_RDONLY); long n = read(fd, b, sizeof b - 1); close(fd);
     b[n > 0 ? n : 0] = 0; char *p = strrchr(b, ')');
     for (int f = 2; p && f < 20; f++) p = strchr(p + 1, ' ');
     return p ? strtol(p + 1, 0, 10) : -1;
 }
-static void *spins(void *a) { spin(secs); return a; }
+static void *spins(void *a) { burn(secs); return a; }
 static void *exits(void *a) { spin(secs); exit(0); return a; }
 static void *idles(void *a) { for (;;) pause(); return a; }
 static void *execs(void *a) { char *v[] = {"/proc/self/exe", "spin", "0.02", "exit", 0}; execv(v[0], v); return a; }
@@ -77,7 +84,7 @@ int main(int argc, char **argv) { /* <mode> <seconds> <exit|_exit|direct|plt> [p
     if (is(mode, "live")) spawn(how, idles);
     if (is(mode, "texit")) { spawn(how, exits); for (;;) pause(); }
     if (is(mode, "pexit")) { spawn(how, exits); pthread_exit(0); }
-    if (is(mode, "texec")) { spin(secs); spawn(how, execs); for (;;) pause(); }
+    if (is(mode, "texec")) { burn(secs); spawn(how, execs); for (;;) pause(); }
     if (is(mode, "joinexec")) { pthread_join(spawn(how, spins), 0); execs(0); }
     if (is(mode, "kill_clock")) { refuse(SYS_clock_gettime); now(); } /* no vDSO clock: dead hooked or not */
     if (is(mode, "kill_gettid")) refuse(SYS_gettid);

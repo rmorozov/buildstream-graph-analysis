@@ -26,6 +26,7 @@ width 8, 2 elements   6/6 hung, 0 admitted, proxies {'e0.bst': 7}, vault 0, pool
 width 4, 2 elements   2/6 hung      width 8, 16 elements   4/6 hung
 ```
 
+The driver is `hang.py`, its command in `UX-2211`'s `### Reproduce`; a second set of 18 read 2/6, 3/6 and 6/6.
 The pool is at `ceiling - 1`, so the controller adds nothing and the wait has no end. The cancelled run's own ledger is
 unread, so this is a cause that fits, not that run's proven one. `UX-2211`'s Decision removes the order that allows it.
 

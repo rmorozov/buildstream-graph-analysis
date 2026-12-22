@@ -130,8 +130,8 @@ Question:  build this, or retire unpatched admission and keep `--bst-patch jobse
            cached_logs.py, run_admitted and the Broker's admission half, and closes UX-2355, 1880 and 1884 as moot
 ```
 
-**The reading** (this container, 4 vCPU, bst 2.8.2, `--builders 16`, 3 interleaved repeats, all 30 rc 0 and balanced;
-wall s, then the giant's mean width). `today` is main's `BGA_ADMISSION=1`, `one` the version 1 prototype:
+**The reading** (this container, 4 vCPU, bst 2.8.2, `--builders 16`, 3 interleaved repeats, all 30 rc 0, the 24
+with a pool balanced; other fault drivers ran beside the first repeat, so it was not a quiet host; wall s, then the giant's mean width). `today` is main's `BGA_ADMISSION=1`, `one` the version 1 prototype:
 
 ```text
                  off                 auto                today                one                 patched
@@ -142,6 +142,62 @@ wall s, then the giant's mean width). `today` is main's `BGA_ADMISSION=1`, `one`
 
 One pool wins back what today's admission loses, and is no faster than plain `auto` or the patch. Nothing beats `off`
 on wall here. What it would add is the ceiling held on a bst the patch refuses. The pool opened at 3 of 4 (cgroup share).
+
+### Reproduce
+
+`docs/audits/data/round-245-one-pool/` holds the prototype and every driver as patches on `400aa292e`: `1-prototype`
+(version 1, the tree the timings used), `2-first-refund` (what the breaker attacked), `3-refund-v2`, and `drivers`.
+Only the machine's own paths were replaced, by `$S`, `$R` and `$REPO`. The trees, `$R` a checkout and `$S` a scratch directory:
+
+```text
+$ D=<this checkout>/docs/audits/data/round-245-one-pool; export S R
+$ for t in base v1 p v2; do git -C $R worktree add --detach $S/$t 400aa292e; done
+$ for t in v1 p v2; do git -C $S/$t apply $D/1-prototype.patch; done
+$ for t in p v2; do git -C $S/$t apply $D/2-first-refund.patch; done
+$ git -C $S/v2 apply $D/3-refund-v2.patch; cd $S && git apply $D/drivers.patch
+```
+
+**The timings.** `$R` at `400aa292e`; apt `bubblewrap busybox-static fuse3`; then:
+
+```text
+$ python3 -m venv $S/venv; $S/venv/bin/pip install buildstream==2.8.2 buildstream-plugins; (cd $R; $S/venv/bin/pip install -e '.[nix]')
+$ (cd $R; PATH=$S/venv/bin:$PATH; bash examples/stage_runtimes.sh; bash examples/stage_cpp_toolchain.sh)
+$ for i in 1 2 3; do for ex in 21-grant-order 13-mixed-graph; do for a in off auto adm one patched; do
+    $S/one-pool/arm.sh ${ex%%-*}-$a-$i $ex 16 $a; rm -rf $S/cache-* $S/data-*; done; done; done > reading.txt
+```
+
+`arm.sh` holds the build command (`bga capture run ... bst --option giant_lines 1800 --builders 16 build all.bst`) and the
+extraction from the report's JSON; `one-pool/reading.txt` is its output, one line a build, as `element:span/peak/mean`.
+In the table `adm` reads `today`. The builds were not run again for this section.
+
+**The faults**, rerun from the patches alone on 2026-12-22 (`cd $S`; `breaker/` drivers from `$S/one-pool/breaker`):
+
+```text
+$ python3 one-pool/hang.py $S/base 8 7 2 8 0.5 15       # width seed elements max_jobs sleep bound; six runs a shape,
+    HUNG 2/6; `4 3 2 4 0.5 15` 3/6; `8 7 16 8 0.5 15` 6/6      the three shapes at once: 11 of 18, against 12 above
+$ python3 one-pool/hang.py $S/v1 8 8 32 8 0.5 15        # also `8 8 2 8`, `4 4 2 4`, `1 1 4 1 0.3`: all done, balanced
+    done 3.4s left 0/32, peak admitted 8, final pool 8 vault 8 balanced True
+$ REPO=$S/base python3 one-pool/maink.py                # defects 4 and 5, and UX-2610's 17
+    signal 15 vault 0/1 rows False    signal 9 vault 0/1 rows False    patched, pool 7: rss 1073741824x17 > 12 GiB
+$ gcc -O2 -static -o bga-token v1/tools/jobserver/client/token.c; python3 one-pool/admit.py ./bga-token
+    TERM waiting 0/0, TERM running 1/1, KILL running 0/1 with its acquire row, ledger ENOSPC 1/1
+$ python3 one-pool/lost.py $S/v1 4 4 6                  # and v2: all four tokens stolen, six waiters
+    v1 left 6 of 6 in 20.0s    v2 left 0 of 6 in 6.4s, leaked [1]
+$ REPO=$S/p python3 race.py 1 6 0.1 1500 30             # attack 1: width workers sandbox_s idle_processes bound_s
+    597 sandboxes, quiescent refunds 2, peak 3, surplus 2, balanced False
+$ REPO=$S/v2 python3 race.py 1 6 0.1 1500 25
+    248 sandboxes, quiescent refunds 0, peak 1, balanced True
+$ sed -i 's/holds = None if self._holders is None else self._holders.refresh()$/holds = {}/' $S/v2/tools/jobserver/controller.py
+$ REPO=$S/v2 python3 race.py 2 8 0.05 1500 30           # the hold veto cut out
+    1150 sandboxes, 18 of 29 scans "none runs", quiescent refunds 0, balanced True
+$ REPO=$S/p python3 say.py; REPO=$S/p python3 dbl.py emfile        # attack 2; v2 unmutated: one leaked row, 1 running
+    leaked ['quiescent', 'pid'], 2 sandboxes at width 1, in both
+$ REPO=$S/p python3 part.py 4 3 16 1                    # attack 3; 0 lost 4.0s, 4 lost 18.1s
+    16 sandboxes of 1s in 16.0s, quiescent refunds 0, balanced False
+```
+
+Attack 3's `killwin.py` and attacks 4 to 8 are the breaker's own runs, not repeated here: `orphan.py 10 40 80 150 400`, `parents.py`, `shell.py`,
+`psishim.py 4 12 0.5 15`, `c3.py`, `read.py`, `seed.py`, each with `REPO=$S/p` (or `$S/base` for main).
 
 ## Attacks
 

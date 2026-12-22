@@ -9,7 +9,7 @@
 `MemoryGate` sizes the memory a pool may use as `per_job x (pool + live + 1 + reserve)`, `live` the running sandboxes,
 each with an implicit slot no token names. Under `--bst-patch jobserver` each build's token *is* that slot (one build
 rides bst's free one), so the pool's jobs are `pool + 1` whatever `live` reads. A real `PoolController`, 8 live builds
-on 8 cores, 1 GiB a job, 12 GiB in all, pool 7:
+on 8 cores, 1 GiB a job, 12 GiB in all, pool 7 (`maink.py`, in `UX-2211`'s `### Reproduce`):
 
 ```text
 patched  withhold(7) -> rss_over  1 GiB x 17 > 12 GiB     over(7) -> True

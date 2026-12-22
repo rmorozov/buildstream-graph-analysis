@@ -10,6 +10,7 @@ import select
 import signal
 import subprocess
 import sys
+import termios
 import threading
 import time
 import types
@@ -18,7 +19,7 @@ import pytest
 
 from tests import capture_cells
 from tests.capture_cells import Cell
-from tools import bst_run_wrapped, stdio_sink
+from tools import bst_run_wrapped, capture_owner, stdio_sink
 
 HUP, INT, TERM = signal.SIGHUP, signal.SIGINT, signal.SIGTERM
 REFUSED = "bga: standard output refused a write (No space left on device)"
@@ -291,6 +292,64 @@ def test_a_wrapped_log_nobody_reads_does_not_hold_the_stop(tmp_path, read):
         assert ("nobody read the build's log" in cell.said()) == (not read)
         lines = got.splitlines()
         assert not read or (b"Pipeline Summary" in lines[-1] and all(line.startswith(b"[wrapper][") for line in lines))
+
+
+def _log_on_a_terminal(cell) -> tuple:
+    master, slave = os.openpty()
+    cell.log.unlink(missing_ok=True)
+    cell.log.symlink_to(os.ttyname(slave))
+    return master, slave
+
+
+@pytest.mark.parametrize("sig", [INT, TERM])
+@pytest.mark.parametrize("shared", [False, True], ids=["log alone", "stderr too"])
+def test_a_wrapped_log_on_a_terminal_nobody_reads_does_not_hold_the_stop(tmp_path, sig, shared):
+    """A terminal takes a blocking write whole, so the flood's last line, which does not fit, held the capture deaf."""
+    with Cell(tmp_path, mode="flood") as cell:
+        master, slave = _log_on_a_terminal(cell)
+        cell.start(stderr=slave if shared else None)
+        cell.built()
+        time.sleep(0.5)
+        cell.kill(sig)
+        capture_cells.until(cell.ended, 20)
+        assert cell.ended() == "stopped"
+        time.sleep(3)  # past `STALL_S`: what is left waits for a reader
+        assert _pressed(cell, INT) == 128 + sig
+        cell.log.unlink()
+        _stopped(cell)
+        os.close(slave)
+        os.close(master)
+
+
+def test_a_log_stopped_by_ctrl_s_after_the_poll_keeps_no_signal_out(tmp_path):
+    """The poll finds room, then Ctrl-S: the write returns, and one signal ends the wait. After Ctrl-Q all of it comes."""
+    master, slave = os.openpty()
+    owner = capture_owner.Owner()
+    ready = types.SimpleNamespace(poll=lambda _wait: [(slave, select.POLLOUT)])  # as one byte of room reads, too
+
+    def ends(call, *args) -> bool:
+        thread = threading.Thread(target=call, args=args, daemon=True)
+        thread.start()
+        thread.join(5)
+        return not thread.is_alive()
+
+    with open(os.ttyname(slave), "w") as out:
+        log, late = bst_run_wrapped._Log(out, owner), bst_run_wrapped._Log(out, owner)
+        real, log.room, late.room = log.room, ready, ready
+        termios.tcflow(slave, termios.TCOOFF)
+        try:
+            told = ends(log.told, "a line of the stop") and ends(late.told, "never read")
+            threading.Timer(0.5, setattr, (owner, "presses", 1)).start()
+            settled = told and ends(late.settle)
+        finally:
+            termios.tcflow(slave, termios.TCOON)
+        assert told and log.fault is None and b"a line of the stop" in log.owed
+        assert settled and "nobody read the build's log" in str(late.fault)
+        log.room = real
+        log.settle()
+        assert log.owed == b"" and b"INFO: a line of the stop" in os.read(master, 4096)
+    os.close(slave)
+    os.close(master)
 
 
 def test_a_press_during_a_stops_log_write_escalates_the_stop(tmp_path):

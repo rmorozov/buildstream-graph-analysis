@@ -37,7 +37,7 @@ def is_terminal(fd: int) -> bool:
     return True
 
 
-def _own_description(fd: int) -> int:
+def own_description(fd: int) -> int:
     """A terminal takes a blocking write whole, however little room it has: ours is its own, non-blocking description, so
     no other process sees the flag. `fd` itself when it cannot be opened again."""
     try:
@@ -55,7 +55,7 @@ class Quiet(io.FileIO):
         super().__init__(fd, "wb", closefd=False)
         self.owner, self.refused, self.tty = owner, None, super().isatty()
         self.terminal, self.cut = is_terminal(fd), False  # `cut`: bytes a stalled reader never got
-        self.out = _own_description(fd) if self.tty else fd
+        self.out = own_description(fd) if self.tty else fd
         info = os.fstat(fd)
         self.file = info.st_dev, info.st_ino
         self.given_up = False

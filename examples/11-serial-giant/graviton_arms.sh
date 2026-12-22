@@ -33,12 +33,16 @@
 # GRANT_BUILDERS (default 32) builders, four arms x3: `off`, `auto`, `auto-adm` (BGA_ADMISSION=1) and `patched`
 # (`--bst-patch jobserver`, which refuses admission); each prints the giant's span/peak/mean width like `mixed`.
 # UX-2009: `mixed` also runs `patched32`, auto at 32 builders under the patch - reported, not gating.
+# UX-2501: `heavy` is `pairs` with the giant's 256 units in C++ at -O2, so compiling is most of the wall.
+# UX-2502: `width` is `heavy` on a fixed pool of a quarter, half, three quarters and all of nproc, beside `plain`:
+# no jobserver, bst's own `--max-jobs` at nproc.
 # REPEATS (default 3), GIANT_LINES (default 1800) and GRANT_LINES (`grant`, default 9800) shorten or resize it.
 set -eu
 MODE=$1
 PROJ=$(cd "$(dirname "$0")" && pwd)
 OUT=${OUT:-$PWD/arms}
 mkdir -p "$OUT/xdg"
+. "$PROJ/../own_cache.sh"  # UX-2500: the caller's cache is never the one wiped
 export XDG_CONFIG_HOME="$OUT/xdg"
 printf 'cache:\n  quota: 20G\n  reserved-disk-space: 2G\n' > "$XDG_CONFIG_HOME/buildstream2.conf"
 [ "$MODE" != cap3 ] || printf 'build:\n  max-jobs: 3\n' >> "$XDG_CONFIG_HOME/buildstream2.conf"
@@ -48,6 +52,7 @@ OLDPWD_REPO=$(cd "$PROJ/../.." && pwd)
 [ "$MODE" != noharm ] || PROJ=$(cd "$PROJ/../10-jobserver" && pwd)  # four parallel elements: a graph that already fills the cores
 { [ "$MODE" = mixed ] || [ "$MODE" = mixed8 ]; } && PROJ=$(cd "$PROJ/../13-mixed-graph" && pwd)  # the giant plus 24 single-core elements, all ready at once
 OPTS=
+{ [ "$MODE" != heavy ] && [ "$MODE" != width ]; } || OPTS="--option giant_work cxx"
 [ "$MODE" != grant ] || { PROJ=$(cd "$PROJ/../21-grant-order" && pwd); OPTS="--option giant_lines ${GRANT_LINES:-9800}"; }  # a giant and a wide sibling off its path
 [ "$MODE" != twogiants ] || PROJ=$(cd "$PROJ/../14-two-giants" && pwd)  # two giants, two critical chains
 [ "$MODE" != widechain ] || PROJ=$(cd "$PROJ/../15-wide-chain" && pwd)  # one wide element ready at a time
@@ -76,13 +81,16 @@ fi
 NCPU=$(nproc)
 SAFE=$(python3 -c 'import sys; from bga.correlate import safe_builder_cap as s; n = int(sys.argv[1]); print(s(n, min(n, 8)))' "$NCPU")  # UX-2006: bga's own rule
 cd "$PROJ"
+GEN=files/gen/cmake/generate.sh  # a clone staged before a pull is the old generator
+[ ! -f "$GEN" ] || cmp -s ../10-jobserver/$GEN $GEN || cp ../10-jobserver/$GEN $GEN
 
 summary() {
     for arm in $(cut -d' ' -f1 "$OUT/builds.txt" 2>/dev/null | sort -u); do
         echo "::notice title=$MODE $arm::$(grep "^$arm " "$OUT/builds.txt" | cut -d' ' -f2- | paste -sd';' -)"
     done
 }
-trap summary EXIT
+trap 'summary; wipe_own_cache || true' EXIT  # the wipe: $OUT is uploaded, the cache is up to 20G
+trap 'exit 130' INT; trap 'exit 143' TERM
 
 traced() {  # a capture whose hook never ran is not an arm (bwrap shim shadowed)
     python3 -c 'import json, sys; sys.exit(not json.load(open(sys.argv[1])).get("process_count"))' "$1"
@@ -151,7 +159,7 @@ mode_in() {  # mode_in <mode...>: is $MODE one of them
 }
 
 per_element() {  # the modes whose arms print every element's width
-    mode_in noharm mixed mixed8 grant twogiants widechain memgiant latepeak memcap twomemgiants recc
+    mode_in pairs cap3 heavy width noharm mixed mixed8 grant twogiants widechain memgiant latepeak memcap twomemgiants recc
 }
 
 used_mb() {
@@ -180,7 +188,7 @@ print("start", pools[0], "max", max(pools), "ticks", len(rows), "adds", acts.cou
 
 build() {  # build <arm> <repeat> <plane2 path or -> -- <command...>
     arm=$1 i=$2 plane2=$3; shift 4
-    [ "${KEEP:-}" = 1 ] || rm -rf ~/.cache/buildstream ~/.local/share/buildstream .bga  # KEEP=1: a warm pass keeps the cache
+    [ "${KEEP:-}" = 1 ] || { wipe_own_cache; rm -rf .bga; }  # KEEP=1: a warm pass keeps the cache
     m0=$(used_mb); b0=$(busy)
     (while :; do used_mb; sleep 1; done) > "$OUT/mem" & sampler=$!
     { /usr/bin/time -f '%e' -o "$OUT/time" "$@" 2>&1 || echo "BGA-ARM-FAILED"; } | stamp > "$OUT/$arm-$i.log"
@@ -192,6 +200,7 @@ build() {  # build <arm> <repeat> <plane2 path or -> -- <command...>
     ! mode_in mixed grant twogiants widechain memgiant latepeak memcap twomemgiants || [ "$i" != 1 ] || { echo "== $arm bst lines"; grep -E ' (START|SUCCESS|FAILURE) |Pipeline Summary' "$OUT/$arm-$i.log" | cut -c1-160; }
     mem=$(( $(sort -n "$OUT/mem" | tail -1) - m0 ))
     [ "$plane2" = - ] || plane2=$(ls $plane2 2>/dev/null | tail -1)
+    case $plane2 in -|/*|"") ;; *) plane2=$PWD/$plane2 ;; esac  # `overhead` globs .bga/, and shares() reads from the repo root
     [ "$plane2" = - ] || traced "$plane2" || { echo "::error title=$arm::Plane 2 traced 0 processes"; exit 1; }
     case $arm in spine|all) spined "$plane2" || { echo "::error title=$arm::no process outcomes"; exit 1; } ;; esac
     p=$([ "$plane2" = - ] && echo - || peak "$plane2")
@@ -205,13 +214,21 @@ build() {  # build <arm> <repeat> <plane2 path or -> -- <command...>
 
 for i in 1 2 3; do
     [ "$MODE" != twomemgiants ] || [ "$i" != 3 ] || break  # two giants a build: two repeats fit the job's 90 minutes
-    ! mode_in recc patched patchedcpu grant || [ "$i" -le "${REPEATS:-3}" ] || break
+    ! mode_in pairs heavy width recc patched patchedcpu grant || [ "$i" -le "${REPEATS:-3}" ] || break
     case $MODE in
-    pairs|cap3|noharm)
+    pairs|cap3|heavy|noharm)
         for m in off auto; do
             build "$m" "$i" "$OUT/$m-$i.json" -- bga capture run --run-dir "$OUT/run-$m-$i" \
-                --jobserver "$m" . "$OUT/$m-$i.json" -- bst build all.bst
+                --jobserver "$m" . "$OUT/$m-$i.json" -- bst $OPTS build all.bst
         done ;;
+    width)  # UX-2502: what each further slot buys, and whether make's own -j buys the same
+        for a in quarter:1 half:2 most:3 full:4; do
+            m=${a%%:*} n=$((NCPU * ${a##*:} / 4)); [ "$n" -ge 1 ] || n=1
+            build "$m" "$i" "$OUT/$m-$i.json" -- bga capture run --run-dir "$OUT/run-$m-$i" \
+                --jobserver "$n" --jobserver-pool fixed . "$OUT/$m-$i.json" -- bst $OPTS build all.bst
+        done
+        build plain "$i" "$OUT/plain-$i.json" -- bga capture run --run-dir "$OUT/run-plain-$i" \
+            --jobserver off . "$OUT/plain-$i.json" -- bst --max-jobs "$NCPU" $OPTS build all.bst ;;
     mixed)
         build off4 "$i" "$OUT/off4-$i.json" -- bga capture run --run-dir "$OUT/run-off4-$i" \
             --jobserver off . "$OUT/off4-$i.json" -- bst build all.bst
@@ -311,6 +328,6 @@ for k in ("per_element_parallelism", "jobserver_decisions", "jobserver_pool"):
     print(k, json.dumps(r.get(k))[:1500])' "$OUT/diag.json"
         find "$OUT/run-diag" -maxdepth 2 | head -40
         exit 0 ;;
-    *) echo "usage: $0 pairs|cap3|noharm|mixed|mixed8|grant|twogiants|widechain|memgiant|latepeak|recc|gate|patched|patchedcpu|overhead|diag" >&2; exit 2 ;;
+    *) echo "usage: $0 pairs|cap3|heavy|width|noharm|mixed|mixed8|grant|twogiants|widechain|memgiant|latepeak|recc|gate|patched|patchedcpu|overhead|diag" >&2; exit 2 ;;
     esac
 done

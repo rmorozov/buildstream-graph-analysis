@@ -3,7 +3,7 @@
 `--jobserver auto` lets an element's `make` borrow the cores the other
 builders leave idle. It pays when **one wide element sits on the critical
 path running below the host's cores**; elsewhere it costs about one
-`bst show`. Every number below is a pasted reading from one host:
+`bst show`. Every number below, except where a host is named, is a pasted reading from one host:
 CodSpeed's Graviton runner, 16 Cortex-A72 cores, cold cache, 3 repeats
 per arm, `examples/11-serial-giant/graviton_arms.sh`.
 
@@ -19,6 +19,36 @@ per arm, `examples/11-serial-giant/graviton_arms.sh`.
 | 4-vCPU cloud runner (2 cores with SMT) | 235s | 233s | −1%, inside noise | `UX-1004` |
 
 Medians of three except the last two rows, which are single pairs.
+
+## A fast x86 desktop
+
+Ryzen 9 5950X, 16 cores and 32 threads, medians of three (`UX-1280`):
+
+| Graph shape | Off | Auto | Wall |
+|---|---|---|---|
+| One wide element, `max-jobs: 3` | 98.4s | 79.8s | **−19%** |
+| One wide C++ element, 125 s of the 135 s compiling | 135.4s | 80.3s | **−41%** |
+| One wide C element, 17 s of the 26 s compiling | 26.2s | 24.5s | −7%, ranges touch |
+| Four wide C elements in a chain | 44.3s | 41.3s | −7% |
+| One giant plus 24 single-job elements | 85.8s | 85.7s | no change (before `UX-2501`) |
+
+Auto shortens only the parallel part of an element, so the saving follows how much of the wall is compiling. The width is
+not free: the C++ element ran 26 jobs against 8 on average, 3.4 times the width for 1.9 times the speed, and took 70% more
+host CPU and 7.5 GB of memory against 1.4.
+
+What each further slot buys on the same C++ element, medians of three (`UX-2502`):
+
+| Slots | Wall | Host CPU | Peak memory |
+|---|---|---|---|
+| 8 | 139.0s | 1089s | 1.7 GB |
+| 16, one a core | 85.8s | 1197s | 4.3 GB |
+| 24 | 81.3s | 1602s | 4.9 GB |
+| 32, one a thread | 77.9s | 1865s | 7.4 GB |
+| no jobserver, `--max-jobs 32` | 74.0s | 1841s | 7.0 GB |
+
+Slots up to the core count are nearly free: −38% for 10% more CPU. The second thread of a core buys another 9% for 56%
+more, so on a shared agent `--jobserver N` at the core count is the better trade. One wide element building alone does not
+need a jobserver: raising bst's own `--max-jobs` gives the same width without the capture's fixed cost, about 4 s here.
 
 ## What to tell a user
 
@@ -358,7 +388,7 @@ with no completed `off` run refuses the plan. A drift check that compared no con
 
 ## What is not measured yet
 
-One arm64 host with slow cores carries every row. Two critical chains, a
-memory-bound giant, an x86 16-core host and a real project are
-`UX-1014`; per-element "drew from the jobserver" in the report is
+One arm64 host with slow cores carries every row of the first table. The
+first x86 reading is above; its re-read on compile-bound giants
+(`UX-1280`, `UX-2501`) and a real project (`UX-1014`) are open; per-element "drew from the jobserver" in the report is
 `UX-1012`.

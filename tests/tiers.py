@@ -181,6 +181,8 @@ CENSUS = (
     # `UX-1497`, `UX-1592`: walk `.claude/agents/` and the leak example's wrappers.
     "tests/unit/test_an_agent_rule_has_a_card_row.py",
     "tests/unit/test_the_leak_example_stages_what_the_wrapper_runs.py",
+    # `UX-2500`: greps `examples/`, `tools/` and the guides for a remove under the caller's home.
+    "tests/unit/test_an_experiment_never_wipes_the_callers_cache.py",
 )
 
 

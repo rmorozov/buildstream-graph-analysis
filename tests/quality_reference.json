@@ -204,7 +204,7 @@
     "tools/nix_closure.py": {"duplicate_blocks": 0, "file_lines": 367, "longest_function": 39},
     "tools/nix_store_fetch.py": {"duplicate_blocks": 0, "file_lines": 344, "longest_function": 40},
     "tools/nix_toolchain.py": {"duplicate_blocks": 0, "file_lines": 359, "longest_function": 42},
-    "tools/owner_reading.py": {"duplicate_blocks": 0, "file_lines": 565, "longest_function": 63},
+    "tools/owner_reading.py": {"duplicate_blocks": 0, "file_lines": 595, "longest_function": 63},
     "tools/patched_arms.py": {"duplicate_blocks": 0, "file_lines": 143, "longest_function": 38},
     "tools/patched_cpu.py": {"duplicate_blocks": 0, "file_lines": 177, "longest_function": 40},
     "tools/process_tree.py": {"duplicate_blocks": 0, "file_lines": 279, "longest_function": 28},

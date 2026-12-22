@@ -27,8 +27,8 @@ bst build all.bst
 
 ## Real captures, this box, 2026-09-14
 
-4-core host, cold artifact cache both times (`rm -rf ~/.cache/buildstream
-~/.local/share/buildstream` before each), `bga 0.4.1`:
+4-core host, cold artifact cache both times (a fresh `XDG_CACHE_HOME` and
+`XDG_DATA_HOME` for each), `bga 0.4.1`:
 
 ```
 bga capture run --run-dir run-off  --jobserver off  examples/10-jobserver plane2-off.json  -- bst build all.bst

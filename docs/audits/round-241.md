@@ -45,4 +45,4 @@ UX-1931's Outcome carries the commands and the 104 mutations.
 - low · `tools/process_tree.py` · signal · the SIGKILL step leaves one dead FUSE mount in bst's cache, and the next build passes · `STOPBST=wedged after.py wt plain 3 all.bst`
 - low · `tools/jobserver/controller.py` · signal · an interrupted `--jobserver` run without the patch can write `balanced: false`, not null; the base does too · `make.py TREE 7`
 - low · `tools/jobserver/keeper.py` · signal · a keeper launched with SIGCHLD ignored never returns; the base does too · `trap '' CHLD`
-- low · `tools/bst_run_wrapped.py` · ordering · bst 2.8.2 itself hangs on a SIGINT within 0.1 s of setting its handler, so the stop waits out its grace; bst alone does too, 4 of 4 · `plain.py`, delay 0
+- low · `tools/bst_run_wrapped.py` · ordering · bst 2.8.2 itself hangs on a SIGINT within 0.1 s of setting its handler, so the stop waits out its grace; bst alone does too, 4 of 4 · `plain.py, delay 0`

@@ -678,7 +678,7 @@ tests/jobserver_harness.py the pool's real actors, one syscall site at a time, u
 tests/jobserver_longrun.py the pool's file readers over a million rows: bytes read per tick, the final row
 tests/token_fault.py       `bga-token` under ptrace, one fault at one syscall site, and the suite's one build of it
 tests/checkpoint_walk.py   a signal landed at each interpreter check point of a region, read with sys.monitoring
-tests/linear.py            the size ratio on thread CPU, read again until the noise is gone - UX-2695 (open)
+tests/linear.py            the size ratio on thread CPU, the least of twelve interleaved rounds - UX-2695 (open)
 tests/minted_fault.py      a make that mints under `jsgate.so`, and its relay, under ptrace to quiescence (UX-1857)
 tests/subpool_measure.py   UX-1543's readings rerunnable: the sub-make relay's repro, three arms, mutation matrix
 tests/argv_measure.py      UX-1554's readings rerunnable: a relayed make's argv, `-j` spellings, the hook's stack, mutation matrix

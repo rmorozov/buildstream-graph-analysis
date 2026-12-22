@@ -35,6 +35,7 @@ import collections
 import contextlib
 import fcntl
 import functools
+import json
 import os
 import pathlib
 import subprocess
@@ -162,6 +163,18 @@ def pytest_sessionstart(session):
     if share and xml is not None:
         xml.add_global_property(dev_shard.SHARD, share)
         xml.add_global_property(dev_shard.PLAN, dev_shard.digest(_shard_plan(dev_shard.parse(share)[1])))
+        session.config.pluginmanager.register(_StampSkips(xml))
+
+
+class _StampSkips:
+    """This shard's skip census, in the junit: the cap is the suite's, so `dev_shard.py --merge` holds the sum to it."""
+
+    def __init__(self, xml):
+        self.xml = xml
+
+    @pytest.hookimpl(tryfirst=True)  # before the junit plugin writes its file
+    def pytest_sessionfinish(self):
+        self.xml.add_global_property(dev_shard.SKIPS, json.dumps(skip_census()))
 
 
 def pytest_collection_modifyitems(config, items):

@@ -28,5 +28,5 @@ def _replay_s(tmp_path, n: int) -> float:
 
 
 def test_replaying_identical_lines_is_linear(tmp_path):
-    ratio, small, large = linear.ratio(lambda: _replay_s(tmp_path, 2_000), lambda: _replay_s(tmp_path, 8_000), bound=8)
+    ratio, small, large = linear.ratio(lambda: _replay_s(tmp_path, 2_000), lambda: _replay_s(tmp_path, 8_000))
     assert ratio < 8, json.dumps({"2000_s": small, "8000_s": large, "ratio": ratio})

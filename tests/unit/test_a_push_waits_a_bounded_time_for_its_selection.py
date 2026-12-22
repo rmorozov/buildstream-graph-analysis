@@ -1,7 +1,7 @@
 """`UX-2692`: `push-check` runs the selection inside a budget of CI's own file-seconds.
 
 The diff's own tests and the census run whatever they cost; the rest join cheapest first and what is left is
-named, not silent; a shared-harness path no longer selects the suite there, and still does without a budget.
+named, not silent; a shared-harness path selects what names it, then the suite's cheapest files.
 """
 
 import pathlib
@@ -37,10 +37,18 @@ def test_the_diffs_tests_and_the_census_always_run_and_the_rest_fill_the_budget(
     assert not set(kept) & left
 
 
-def test_a_shared_harness_path_selects_what_names_it_and_not_the_suite():
-    kept, left = dev_push_tests.within(["tests/tiers.py"], 1200)
-    assert U + "test_the_tiers_are_a_partition.py" in {*kept, *left}
-    assert len(kept) + len(left) < len(dev_shard.test_files()) / 2
+def test_a_shared_harness_path_runs_what_names_it_then_fills_the_budget_with_the_cheapest():
+    files, budget = dev_shard.test_files(), 1200
+    kept, left = dev_push_tests.within(["tests/tiers.py"], budget)
+    assert sorted([*kept, *left]) == files
+    named = dev_push_tests._naming(["tests/tiers.py"])
+    assert U + "test_the_tiers_are_a_partition.py" in named & set(kept)
+    spent = sum(dev_push_tests.seconds_of(kept).values())
+    assert spent <= budget < spent + min(left.values())
+    selected, _ = dev_push_tests.dev_touching.select([])
+    fill, costs = set(kept) - named - set(selected), dev_push_tests.seconds_of(files)
+    dearest = max(costs[f] for f in fill)
+    assert len(fill) > 100 and all(costs[f] >= dearest for f in set(left) - named)
 
 
 def test_a_harness_path_beside_a_module_keeps_the_modules_tests():

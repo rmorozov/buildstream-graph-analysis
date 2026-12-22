@@ -8,7 +8,7 @@ The diff's own test files and the census run whatever they cost. The rest of
 `dev_touching`'s selection joins cheapest first until the budget is spent, and
 what is left is named: the pull request runs every file whatever is selected
 here. So a shared-harness path (`conftest.py`, the `Makefile`) selects the
-tests that name it, not the suite. Seconds are `tests/ci_reference.json`'s;
+tests that name it, then the suite's cheapest files, not the suite. Seconds are `tests/ci_reference.json`'s;
 1,200 is about five minutes on four cores.
 `test_a_push_waits_a_bounded_time_for_its_selection.py` holds it.
 """
@@ -47,11 +47,12 @@ def within(changed, budget):
     harness = [path for path in changed if _is_harness(path)]
     selected, why = dev_touching.select([path for path in changed if path not in harness])
     first = {name for name in selected if {"changed", "census"} & set(why[name])}
-    costs = seconds_of(set(selected) | (_naming(harness) if harness else set()))
+    asked = set(selected) | (_naming(harness) if harness else set())
+    costs = seconds_of(asked | set(dev_shard.test_files() if harness else ()))
     kept, spent = set(first), sum(costs[name] for name in first)
-    for name in sorted(set(costs) - first, key=lambda f: (costs[f], f)):
+    for name in sorted(set(costs) - first, key=lambda f: (f not in asked, costs[f], f)):
         if spent + costs[name] > budget:
-            break
+            continue
         kept.add(name)
         spent += costs[name]
     return sorted(kept), {name: cost for name, cost in costs.items() if name not in kept}

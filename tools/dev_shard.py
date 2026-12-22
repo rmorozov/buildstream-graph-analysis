@@ -8,13 +8,15 @@
 The plan is a function of the tree's test files and `tests/ci_reference.json`:
 the costliest file goes to the least-loaded shard, ties by name, so runners
 that read one tree and one record hold disjoint shares whose union is every
-file. Each shard's junit carries the plan's digest; `--merge` writes one
-report only when shards 1..N are all there under one digest, and exits 1
+file. Each shard's junit carries the plan's digest and its skips; `--merge`
+writes one report only when shards 1..N are there under one digest, every
+test file has a case in it and the summed skips pass the census. It exits 1
 otherwise - a file no runner ran is a red, never a gap in a green.
 `test_a_sharded_suite_runs_every_file_once.py` holds it.
 """
 
 import argparse
+import collections
 import hashlib
 import json
 import pathlib
@@ -24,7 +26,7 @@ import sys
 REPO = pathlib.Path(__file__).resolve().parents[1]
 REFERENCE = REPO / "tests" / "ci_reference.json"
 DEFAULT_S = 1.0  # a file CI has not measured yet
-PLAN, SHARD = "bga-shard-plan", "bga-shard"
+PLAN, SHARD, SKIPS = "bga-shard-plan", "bga-shard", "bga-shard-skips"
 
 
 def test_files(root=REPO):
@@ -63,25 +65,45 @@ def parse(text):
     return int(match[1]), int(match[2])
 
 
-def merge(reports, count):
-    """The one report's bytes, its case count, and what is wrong with the set of reports."""
+def unreported(files, classnames):
+    """The files with no case among junit `classname`s, each `tests.unit.test_x[.TestClass]`."""
+    parts = {tuple(name.split(".")[:end]) for name in classnames for end in range(1, name.count(".") + 2)}
+    return [name for name in files if pathlib.PurePosixPath(name).with_suffix("").parts not in parts]
+
+
+def merge(reports, count, files):
+    """The one report's bytes, its case count, its skips by reason, and what is wrong with the set of reports."""
     import xml.etree.ElementTree as ElementTree
 
     import defusedxml.ElementTree as ET  # here, so conftest imports this module without the dev extra
 
     root, seen, digests, wrong = ElementTree.Element("testsuites"), [], set(), []
+    skips = collections.Counter()
     for path in reports:
         document = ET.parse(path)
         found = {p.get("name"): p.get("value") for p in document.iter("property")}
         seen.append(found.get(SHARD))
         digests.add(found.get(PLAN))
+        skips.update(json.loads(found.get(SKIPS) or "{}"))
+        if SKIPS not in found:
+            wrong.append(f"{path} carries no skip census")
         root.extend(document.iter("testsuite"))
     wanted = [f"{k}/{count}" for k in range(1, count + 1)]
     if sorted(map(str, seen)) != sorted(wanted):
         wrong.append(f"wanted shards {wanted}, got {sorted(map(str, seen))}")
     if len(digests) != 1 or None in digests:
         wrong.append(f"the shards ran different plans: {sorted(map(str, digests))}")
-    return ElementTree.tostring(root, encoding="utf-8", xml_declaration=True), len(list(root.iter("testcase"))), wrong
+    cases = list(root.iter("testcase"))
+    wrong += [f"{name} has no case in any shard" for name in unreported(files, {c.get("classname", "") for c in cases})]
+    return ElementTree.tostring(root, encoding="utf-8", xml_declaration=True), len(cases), skips, wrong
+
+
+def census(skips):
+    """What `tests/conftest.py`'s skip census says of the whole suite's skips."""
+    sys.path.insert(0, str(REPO / "tests"))
+    import conftest  # here, because conftest imports this module
+
+    return conftest.census_complaints(skips)
 
 
 def main(argv=None):
@@ -100,7 +122,8 @@ def main(argv=None):
         return 0
     if not args.merge or not args.of:
         parser.error("--plan N, or --merge OUT --of N REPORT...")
-    text, cases, wrong = merge(args.reports, args.of)
+    text, cases, skips, wrong = merge(args.reports, args.of, test_files())
+    wrong += census(skips)
     for line in wrong:
         print(f"dev_shard: {line}", file=sys.stderr)
     if wrong:

@@ -56,13 +56,17 @@ jobs:
             | python3 tools/dev_docs_only.py --event "${{ github.event_name }}" \
             | tee -a "$GITHUB_OUTPUT"
 
-  # `UX-956`: the light lane - one Python, the lint, the index check and
-  # the doc guards `dev_docs_lane.py` derives, which carry the census.
-
       # `UX-2690`: every shard plans from one record, however far the branch moves meanwhile.
       - name: The records commit this run's shards read
         id: records
-        run: echo "records=$(git ls-remote origin refs/heads/records | cut -f1)" >> "$GITHUB_OUTPUT"
+        run: |
+          set -o pipefail
+          sha=$(git ls-remote origin refs/heads/records | cut -f1)
+          test -n "$sha"
+          echo "records=$sha" >> "$GITHUB_OUTPUT"
+
+  # `UX-956`: the light lane - one Python, the lint, the index check and
+  # the doc guards `dev_docs_lane.py` derives, which carry the census.
 
   docs-lane:
     needs: changes
@@ -2474,8 +2478,8 @@ jobs:
         if: always()
         run: python3 tools/dev_bst_examples_spread.py --notices artifacts examples/05-cmake-cpp-toolchain/files/toolchain
 
-  # `UX-2694`: one name for branch protection to require, whatever the matrix above is called. A skipped job
-  # is the lane's choice (docs-only, push-only); a red or cancelled one reds this.
+  # `UX-2694`: one name for branch protection to require, whatever the matrix above is called. A job may be
+  # skipped only in a lane that names it here; any other skip reds this, as a red or cancelled job does.
   gate:
     needs:
       - changes
@@ -2495,9 +2499,16 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Every job above is green or was not wanted
+      - name: Every job above is green, or this lane does not run it
         env:
+          EVENT: ${{ github.event_name }}
           RESULTS: ${{ toJSON(needs) }}
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.value.result)\t\(.key)"'
-          echo "$RESULTS" | jq -e 'all(.[]; .result == "success" or .result == "skipped")' > /dev/null
+          echo "$RESULTS" | jq -e --arg event "$EVENT" '
+            (if .changes.outputs.docs_only == "true" then
+               ["lint", "suite", "test", "new-tests", "bst-smoke", "bst-patch", "bst-tests", "bst-examples"]
+             elif $event == "pull_request" then ["docs-lane"]
+             else ["docs-lane", "suite", "new-tests"] end) as $may_skip
+            | all(to_entries[]; .value.result == "success"
+                or (.value.result == "skipped" and (.key | IN($may_skip[]))))' > /dev/null

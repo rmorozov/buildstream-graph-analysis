@@ -42,7 +42,7 @@ def test_a_newline_free_run_reads_in_linear_time(tmp_path):
         _run_of(tmp_path, 16 * MiB),
         _run_of(tmp_path, 64 * MiB),
     )
-    ratio, small_s, large_s = linear.ratio(small, large, bound=8)
+    ratio, small_s, large_s = linear.ratio(small, large)
     assert ratio < 8, json.dumps({"16MiB_s": small_s, "64MiB_s": large_s, "ratio": ratio})
     assert set(map(str, read_small)) == set(map(str, read_large)) == {str(({}, 1, True))}
     assert after_small() == after_large() == ({(7, "i", ""): ("cc", 2, "e.bst")}, 1, True)

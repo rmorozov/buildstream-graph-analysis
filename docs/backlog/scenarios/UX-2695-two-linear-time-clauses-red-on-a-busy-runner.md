@@ -19,7 +19,7 @@ track: judgement
 
 ## Required Fix
 
-Thread CPU, interleaved, running minima over up to twelve rounds, stopping once the ratio is under the bound.
+Thread CPU, interleaved, the least of each size over twelve rounds, all of them run.
 
 ## Out of Scope
 

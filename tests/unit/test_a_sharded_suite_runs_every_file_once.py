@@ -1,7 +1,8 @@
 """`UX-2690`: a pull request's suite over N runners is the whole suite, once.
 
 The plan is a partition of the tree's test files; `--shard` collects one share and stamps the plan's digest in
-its junit; `--merge` refuses a missing, repeated or differently planned share; `ci.yml`'s shares, plan count and
+its junit; `--merge` refuses a missing, repeated or differently planned share, a file with no case and skips
+past the suite's census; `ci.yml`'s shares, plan count and
 merge count are one number, and `test` runs on a pull request only behind a green `suite`.
 """
 
@@ -58,16 +59,23 @@ def test_a_share_collects_its_files_and_no_other_and_stamps_the_plan(tmp_path):
     text = report.read_text(encoding="utf-8")
     assert f'name="{dev_shard.SHARD}" value="200/300"' in text
     assert f'name="{dev_shard.PLAN}" value="{dev_shard.digest(planned)}"' in text
+    assert f'name="{dev_shard.SKIPS}" value="{{}}"' in text  # collected only, so nothing skipped
 
 
-def _report(tmp_path, share, plan="p"):
+def _report(tmp_path, share, plan="p", skips="{}"):
     path = tmp_path / f"{len(list(tmp_path.iterdir()))}.xml"
     stamp = f'<property name="bga-shard" value="{share}"/><property name="bga-shard-plan" value="{plan}"/>'
+    stamp += f"<property name='bga-shard-skips' value='{skips}'/>" if skips else ""
     case = f'<testcase classname="tests.unit.test_{share[0]}" name="t" time="1.5"/>'
-    path.write_text(
-        f"<testsuites><testsuite tests='1'><properties>{stamp if share else ''}</properties>{case}</testsuite></testsuites>"
-    )
+    path.write_text(f"<testsuites><testsuite tests='1'><properties>{stamp}</properties>{case}</testsuite></testsuites>")
     return str(path)
+
+
+@pytest.fixture(autouse=True)
+def _two_files(request, monkeypatch):
+    """The reports below stand for a tree of two test files."""
+    if {"shares", "skips"} & set(request.fixturenames) or "one_report" in request.node.name:
+        monkeypatch.setattr(dev_shard, "test_files", lambda: ["tests/unit/test_1.py", "tests/unit/test_2.py"])
 
 
 def _merged(tmp_path, *shares):
@@ -96,6 +104,30 @@ def test_a_set_that_is_not_the_whole_suite_is_refused(shares, tmp_path):
     assert code == 1 and not out.exists()
 
 
+def test_a_file_no_share_reported_is_named(tmp_path, monkeypatch, capsys):
+    """Four green stamped shards over a hole: what a `-k` or `--deselect` in PYTEST_ARGS would leave."""
+    monkeypatch.setattr(dev_shard, "test_files", lambda: [f"tests/unit/test_{n}.py" for n in ("1", "2", "21")])
+    code, out = _merged(tmp_path, ("1/2",), ("2/2",))
+    assert code == 1 and not out.exists()
+    assert "tests/unit/test_21.py has no case" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "skips, code",
+    [
+        pytest.param(('{"known": 5}', '{"known": 5}'), 0, id="at-the-cap"),
+        pytest.param(('{"known": 5}', '{"known": 6}'), 1, id="past-it-only-as-one-suite"),
+        pytest.param(("{}", '{"undeclared": 1}'), 1, id="undeclared"),
+        pytest.param(("{}", ""), 1, id="no-census"),
+    ],
+)
+def test_the_census_is_the_whole_suites(skips, code, tmp_path, monkeypatch):
+    import conftest
+
+    monkeypatch.setattr(conftest, "KNOWN_SKIP_REASONS", {"known": ("a reason measured at 2", 2)})
+    assert _merged(tmp_path, ("1/2", "p", skips[0]), ("2/2", "p", skips[1]))[0] == code
+
+
 def test_the_workflow_states_one_count():
     shards = JOBS["suite"]["strategy"]["matrix"]["shard"]
     count = len(shards)
@@ -105,9 +137,15 @@ def test_the_workflow_states_one_count():
     assert f"SHARD=${{{{ matrix.shard }}}}/{count}" in share and f"--of {count}" in merge
 
 
-def test_every_shard_reads_the_one_record_commit_or_fails():
+def test_every_shard_reads_the_one_record_commit_or_fails(tmp_path):
     (fetch,) = [s["run"] for s in JOBS["suite"]["steps"] if "dev_records.py fetch" in s.get("run", "")]
     assert "--at" in fetch and "needs.changes.outputs.records" in fetch and "||" not in fetch
+    (read,) = [s["run"] for s in JOBS["changes"]["steps"] if s.get("id") == "records"]
+    env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "GITHUB_OUTPUT": "/dev/null"}
+    for argv in (["init", "-q"], ["remote", "add", "origin", str(tmp_path)]):  # a remote with no records branch
+        subprocess.run(["git", *argv], cwd=tmp_path, check=True)
+    assert subprocess.run(["git", "ls-remote", "origin"], cwd=tmp_path, capture_output=True).returncode == 0
+    assert subprocess.run(["bash", "-e", "-c", read], cwd=tmp_path, env=env, capture_output=True).returncode != 0
 
 
 @pytest.mark.parametrize(
@@ -131,13 +169,12 @@ def test_the_cell_reads_the_reports_only_behind_a_green_suite(event, suite, docs
 UNGATED = re.compile(r"-adopt$|-publish$|^tier-reference$|^fdsdk-reading$|^gate$")
 
 
-def _gate(tmp_path, results):
+def _gate(results, event, docs_only):
     (step,) = JOBS["gate"]["steps"]
-    env = {
-        "PATH": "/usr/local/bin:/usr/bin:/bin",
-        "RESULTS": json.dumps({k: {"result": v} for k, v in results.items()}),
-    }
-    return subprocess.run(["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True).returncode
+    needs = {k: {"result": v, "outputs": {}} for k, v in results.items()}
+    needs["changes"]["outputs"] = {"docs_only": docs_only}
+    env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "EVENT": event, "RESULTS": json.dumps(needs)}
+    return subprocess.run(["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True).returncode == 0
 
 
 def test_the_gate_waits_for_every_check_and_runs_whatever_they_said():
@@ -148,12 +185,23 @@ def test_the_gate_waits_for_every_check_and_runs_whatever_they_said():
 
 @pytest.mark.skipif(shutil.which("jq") is None, reason="jq not found on PATH")
 @pytest.mark.parametrize(
-    "results, green",
-    [
-        ({"a": "success", "b": "skipped"}, True),
-        ({"a": "success", "b": "failure"}, False),
-        ({"a": "cancelled", "b": "success"}, False),
-    ],
+    "event, docs_only",
+    [("pull_request", "false"), ("pull_request", "true"), ("push", "false"), ("workflow_dispatch", "false")],
 )
-def test_the_gate_is_red_on_a_red_or_cancelled_check(results, green, tmp_path):
-    assert (_gate(tmp_path, results) == 0) is green
+def test_the_gate_passes_the_lanes_own_skips_and_no_other(event, docs_only):
+    """What each lane skips is read off the jobs' own `if:`; any further skip, a red and a cancel red the gate."""
+    needs = {"changes": {"result": "success", "outputs": {"docs_only": docs_only}}}
+    needs["suite"] = {"result": "success" if event == "pull_request" else "skipped"}
+    context = {"github": {"event_name": event}, "needs": needs}
+    wanted = {
+        name: _holds(JOBS[name].get("if", "always()"), context, _status(["success"])) for name in JOBS["gate"]["needs"]
+    }
+    lane = {name: "success" if runs else "skipped" for name, runs in wanted.items()}
+    assert _gate(lane, event, docs_only)
+    wrongly_green = [
+        (name, result)
+        for name, runs in wanted.items()
+        for result in ("skipped", "failure", "cancelled")
+        if (runs or result != "skipped") and _gate({**lane, name: result}, event, docs_only)
+    ]
+    assert not wrongly_green

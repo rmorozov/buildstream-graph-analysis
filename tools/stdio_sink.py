@@ -3,7 +3,8 @@
 `install` rebuilds both; the buffered and text layers, `fileno()`, `isatty()` and the interpreter's exit flush work as
 before, but no write raises: EIO, EPIPE, ENOSPC and any other refusal make the stream quiet, EAGAIN and EINTR wait.
 Once a signal came, a reader that stopped reading is waited for: `STALL_S` while the build is being stopped, whose file
-is then muted until that stop is over, else `REPORT_S`, muted for good. A counted signal ends such a wait at once.
+is then muted until that stop is over, else `REPORT_S`, muted for good. A counted signal ends such a wait at once, but
+the first of all, with no build left for it to stop, leaves the reader `STALL_S` more and then mutes that stream alone.
 `lost()` names what cut stdout short, never a reader that left (EPIPE, a hung-up terminal)."""
 
 import errno
@@ -20,7 +21,7 @@ STALL_S = 2.0
 REPORT_S = 60.0
 _CHUNK = select.PIPE_BUF  # a pipe with room takes this much without blocking
 FOR_GOOD = -1  # no count of stops
-_NOBODY = types.SimpleNamespace(stopping=False, first=None, presses=0, stops=0, stalled={})
+_NOBODY = types.SimpleNamespace(stopping=False, building=False, first=None, presses=0, stops=0, stalled={})
 
 
 def is_terminal(fd: int) -> bool:
@@ -55,6 +56,7 @@ class Quiet(io.FileIO):
         self.out = _own_description(fd) if self.tty else fd
         info = os.fstat(fd)
         self.file = info.st_dev, info.st_ino
+        self.given_up = False
         self.kept = False  # the stream replaced holds bytes its descriptor refused
 
     def isatty(self) -> bool:
@@ -66,7 +68,7 @@ class Quiet(io.FileIO):
             os.close(out)
 
     def _muted(self) -> bool:
-        return self.owner.stalled.get(self.file) in (FOR_GOOD, self.owner.stops)
+        return self.given_up or self.owner.stalled.get(self.file) in (FOR_GOOD, self.owner.stops)
 
     def write(self, data) -> int:
         view = memoryview(data).cast("B")
@@ -78,7 +80,7 @@ class Quiet(io.FileIO):
 
     def _write(self, view) -> None:
         owner = self.owner
-        done, before, fresh, stuck = 0, owner.presses, owner.first is None, None
+        done, before, unsignalled, stuck, asked = 0, owner.presses, owner.first is None, None, None
         poll = select.poll()  # one per write: two threads may not share a poll
         poll.register(self.out, select.POLLOUT)
         while done < len(view):
@@ -93,14 +95,28 @@ class Quiet(io.FileIO):
                 return
             except KeyboardInterrupt:
                 if not poll.poll(0):
-                    owner.stalled[self.file], self.cut = FOR_GOOD, True
+                    self._stalled(FOR_GOOD, unsignalled)
                 raise
             stuck = stuck or time.monotonic()
             limit = STALL_S if owner.stopping else REPORT_S if owner.first is not None else float("inf")
-            if owner.presses != before or time.monotonic() - stuck >= limit:
-                # in a stop, or at the signal that brings one, the report is still owed to a reader that comes back
-                owner.stalled[self.file], self.cut = owner.stops if owner.stopping or fresh else FOR_GOOD, True
+            if unsignalled and owner.presses == before + 1 and not (owner.stopping or owner.building):
+                asked = asked or time.monotonic()
+                if time.monotonic() - max(stuck, asked) >= STALL_S:
+                    self._stalled(FOR_GOOD, True)
+                    return
+            elif owner.presses != before or time.monotonic() - stuck >= limit:
+                # a stop, and the signal that brings one, leave the report owed to a reader that comes back
+                stop = owner.stopping or (unsignalled and owner.building)
+                self._stalled(owner.stops if stop else FOR_GOOD)
                 return
+
+    def _stalled(self, until: int, alone: bool = False) -> None:
+        """Mute the file, or this stream `alone`: the other one may still say what was lost."""
+        self.cut = True
+        if alone:
+            self.given_up = True
+        else:
+            self.owner.stalled[self.file] = until
 
 
 def _quiet(stream) -> Optional[Quiet]:

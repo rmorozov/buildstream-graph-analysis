@@ -2,6 +2,7 @@
 
 `capture_cells.Cell` drops PYTHONUNBUFFERED: with it, no exit flush is left to fail."""
 
+import contextlib
 import itertools
 import os
 import pty
@@ -141,6 +142,67 @@ def test_a_reader_that_comes_back_after_the_stop_gets_the_report(tmp_path):
         _stopped(cell)
 
 
+def _paused_in_the_report(cell) -> int:
+    """The build is over, and the reader of both streams sleeps as the report comes; its end of the pipe."""
+    reader, writer = os.pipe()
+    cell.start(stdout=writer, stderr=writer)
+    got = b""
+    while b"Return code: 0" not in got:
+        assert (data := os.read(reader, 65536)), got
+        got += data
+    os.set_blocking(writer, False)
+    with contextlib.suppress(BlockingIOError):
+        while True:
+            os.write(writer, b"z" * 512)
+    os.set_blocking(writer, True)  # one description: the capture's end too
+    os.close(writer)
+    capture_cells.until(lambda: cell.out.exists())
+    time.sleep(1)  # into the write
+    return reader
+
+
+@pytest.mark.parametrize("sig", [INT, HUP])
+@pytest.mark.parametrize("back", [1, 4])
+def test_the_first_signal_after_the_build_leaves_the_reader_two_seconds(tmp_path, sig, back):
+    """Nothing is left to stop: a reader back in time gets the report, a later one the line that says it is lost."""
+    with Cell(tmp_path, patch=capture_cells.SLOW_REPORT, CELL_SECONDS="0.1") as cell:
+        reader = _paused_in_the_report(cell)
+        cell.kill(sig)
+        time.sleep(back)
+        got = b""
+        while data := os.read(reader, 65536):
+            got += data
+        os.close(reader)
+        assert cell.wait() == 128 + sig
+        said = got.replace(b"z" * 512, b"")
+        assert (b"Wrapped command exit code: 0" in said) == (back == 1)
+        assert (b"bga: standard output refused a write (its reader stopped reading)" in said) == (back == 4)
+
+
+def test_a_ctrl_c_that_cuts_a_stuck_report_still_says_so(tmp_path):
+    """A report past stdout's buffer is written as it is made, where a Ctrl-C raises: stderr is not muted with it."""
+    patch = capture_cells.SLOW_REPORT + "slow_ = t._dump_report\n"
+    patch += "t._dump_report = lambda *args: (slow_(*args), print('r' * 300_000))\n"
+    with Cell(tmp_path, patch=patch, CELL_SECONDS="0.1") as cell:
+        reader = _paused_in_the_report(cell)
+        cell.kill(INT)
+        time.sleep(1)
+        got = b""
+        while data := os.read(reader, 65536):
+            got += data
+        os.close(reader)
+        assert cell.wait() == 128 + INT
+        assert b"refused a write (its reader stopped reading)" in got
+
+
+def test_the_second_press_after_the_build_ends_the_wait_at_once(tmp_path):
+    with Cell(tmp_path, patch=capture_cells.SLOW_REPORT, CELL_SECONDS="0.1") as cell:
+        reader = _paused_in_the_report(cell)
+        cell.kill(INT, INT, gap=1.2)
+        assert cell.proc.wait(20) == 128 + INT  # well inside `REPORT_S`
+        os.close(reader)
+
+
 def _fifo(cell):
     cell.log.unlink(missing_ok=True)
     os.mkfifo(cell.log)
@@ -277,7 +339,7 @@ def test_a_signal_during_a_stuck_write_ends_it(monkeypatch):
     """Held, with nothing being stopped: without this, no Ctrl-C would end a write to a reader that sleeps."""
     monkeypatch.setattr(stdio_sink, "REPORT_S", 0.5)
     reader, writer = os.pipe()
-    owner = types.SimpleNamespace(stopping=False, first=None, presses=0, stops=0, stalled={})
+    owner = types.SimpleNamespace(stopping=False, building=True, first=None, presses=0, stops=0, stalled={})
     quiet, beside = stdio_sink.Quiet(writer, owner), stdio_sink.Quiet(writer, owner)
     threading.Timer(0.5, lambda: owner.__dict__.update(first=INT, presses=1)).start()
     began = time.monotonic()

@@ -91,12 +91,23 @@ def alive(member: tuple) -> bool:
         return True
 
 
-def catches(pid: int, sig: int) -> bool:
-    """Whether `pid` has a handler for `sig`; one that is gone has none."""
+def disposes(pid: int, sig: int, how: str) -> bool:
+    """Whether `sig` is in `pid`'s `how` mask: `SigCgt`, it has a handler, or `SigIgn`; one that is gone has neither."""
     with contextlib.suppress(OSError):
         with open(f"/proc/{pid}/status", encoding="utf-8", errors="replace") as handle:
-            caught = next((line.split()[1] for line in handle if line.startswith("SigCgt:")), "0")
-        return bool(int(caught, 16) >> (sig - 1) & 1)
+            mask = next((line.split()[1] for line in handle if line.startswith(f"{how}:")), "0")
+        return bool(int(mask, 16) >> (sig - 1) & 1)
+    return False
+
+
+def carries(pid: int, script: str, mark: str) -> bool:
+    """Whether `pid` is an interpreter running `script`, or has `mark` (`NAME=value`) in its environment."""
+    with contextlib.suppress(OSError):
+        with open(f"/proc/{pid}/cmdline", "rb") as handle:
+            if handle.read().split(b"\0")[1:2] == [os.fsencode(script)]:
+                return True
+        with open(f"/proc/{pid}/environ", "rb") as handle:
+            return os.fsencode(mark) in handle.read().split(b"\0")
     return False
 
 

@@ -227,6 +227,19 @@ def test_a_bst_on_the_terminal_is_asked_only_by_a_ctrl_c(tmp_path, first):
             os.close(master)
 
 
+@pytest.mark.parametrize("patch", ["", capture_cells.KEEPER], ids=["", "keeper"])
+@pytest.mark.parametrize("sig", [HUP, TERM])
+def test_a_bst_told_not_to_ask_is_sent_sigint_first(tmp_path, patch, sig):
+    """`--no-interactive`: it answers SIGINT by stopping, with its summary, and SIGTERM by dying."""
+    with Cell(tmp_path, log=False, patch=patch, flags=("--no-interactive",)) as cell:
+        master = cell.on_terminal()
+        cell.built()
+        cell.kill(sig)
+        assert cell.wait() == 128 + sig
+        os.close(master)
+        assert cell.ended() == "stopped" and cell.bst_ended_before_the_pool() and cell.left() == {}
+
+
 def test_a_hangup_under_the_keeper_leaves_no_keeper(tmp_path):
     """UX-2432, `--bst-patch jobserver`: the keeper is bst's parent, in a session of its own."""
     with Cell(tmp_path, patch=capture_cells.KEEPER) as cell:
@@ -241,14 +254,14 @@ def test_a_hangup_under_the_keeper_leaves_no_keeper(tmp_path):
 @pytest.mark.parametrize("shell", ["bash", "sh"])
 def test_a_wrapper_stops_at_the_build_the_signal_ended(tmp_path, shell):
     """Attack 9: a shell goes on to its next command after a child that exited 130, not after one a signal killed."""
-    wrapper = f"#!/usr/bin/env {shell}\nbst build core.bst\nbst build second.bst\n"
+    wrapper = f"#!/usr/bin/env {shell}\nbst build core.bst\n: > $CELL_MARK.on\nbst build second.bst\n"
     with Cell(tmp_path, wrapper=wrapper) as cell:
         cell.start()
         cell.built()
         cell.kill(INT)
         assert cell.wait() == 128 + INT
         assert cell.ended() == "stopped"
-        assert not os.path.exists(f"{cell.mark}.second.bst"), "the wrapper went on to its next build"
+        assert not os.path.exists(f"{cell.mark}.on"), "the wrapper went on to its next command"
         assert cell.left() == {}
 
 
@@ -262,6 +275,65 @@ def test_a_build_a_script_put_in_the_background_is_told_to_stop(tmp_path, shell)
         assert cell.wait() == 128 + INT  # well inside the grace of 300 s
         assert cell.ended() == "stopped"
         assert cell.left() == {}
+
+
+#: The report comes once a late shim has woken.
+LATE_REPORT = "report = t._dump_report\nt._dump_report = lambda *args: time.sleep(1.5) or report(*args)\n"
+
+
+@pytest.mark.parametrize("wrapper", ["bst build core.bst &", "setsid bst build core.bst &"])
+def test_a_shim_still_starting_at_the_stop_starts_no_bst(tmp_path, wrapper):
+    """The shell is gone and nothing was recorded yet: the shim finds the stop's mark, or the sweep finds the shim."""
+    patch = capture_cells.slow_shim(before=30 if "setsid" in wrapper else 0.5) + LATE_REPORT
+    with Cell(tmp_path, wrapper=f'#!/bin/bash\n{wrapper}\n: > "$CELL_MARK.w"\nwait\n', patch=patch) as cell:
+        cell.start()
+        cell.built(".w")
+        cell.built(".shim")
+        cell.kill(INT)
+        assert cell.wait() == 128 + INT
+        assert cell.left() == {} and "started for itself" not in cell.said()
+        assert not cell.mark.exists(), "a build was started for a capture that stops"
+        assert ("was not started." in cell.said()) == ("setsid" not in wrapper)
+
+
+def test_a_build_its_shim_starts_after_the_signal_is_told_to_stop(tmp_path):
+    """Recorded and past the mark at the signal, and `bst` hears no SIGINT until it has loaded, nor just after."""
+    wrapper = '#!/bin/bash\nbst build core.bst &\n: > "$CELL_MARK.w"\nwait\n'
+    with Cell(tmp_path, wrapper=wrapper, patch=capture_cells.slow_shim(after=0.7), CELL_LATE_S="0.7") as cell:
+        cell.start()
+        cell.built(".past")
+        assert not cell.mark.exists()
+        cell.kill(INT)
+        assert cell.wait() == 128 + INT  # well inside the grace of 300 s
+        assert cell.ended() == "stopped" and cell.left() == {}
+
+
+def test_a_build_passed_through_in_the_background_is_told_once_it_hears(tmp_path):
+    """The second build is in the shell's group, whose SIGINT came while it still ignored it."""
+    wrapper = "#!/bin/bash\nbst build core.bst &\nwhile [ ! -e $CELL_MARK.core.bst ]; do sleep 0.05; done\n"
+    wrapper += "sleep 0.5\n"  # past core's first moments, when a SIGINT hangs it
+    with Cell(tmp_path, wrapper=wrapper + "bst build second.bst &\nwait\n", CELL_LATE_S="1") as cell:
+        cell.start()
+        cell.built(".loading.second.bst")
+        cell.kill(INT)
+        assert cell.wait() == 128 + INT  # well inside the grace of 300 s
+        assert (cell.ended(), cell.ended("second.bst")) == ("stopped", "stopped") and cell.left() == {}
+
+
+@pytest.mark.parametrize("late", ["the next one", "one starting"])
+def test_no_build_starts_after_the_one_signal(tmp_path, late):
+    """A script that traps SIGINT goes on to its next build; one with two at once has the second shim still starting."""
+    wrapper = "#!/bin/bash\ntrap : INT\nbst build core.bst\nbst build second.bst\n"
+    if late == "one starting":
+        wrapper = "#!/bin/bash\nbst build core.bst &\nwhile [ ! -e $CELL_MARK.core.bst ]; do sleep 0.05; done\n"
+        wrapper += "bst build second.bst &\n: > $CELL_MARK.w\nwait\n"
+    with Cell(tmp_path, wrapper=wrapper, patch=capture_cells.slow_shim(before=0.5), CELL_STOP_S_core="1.5") as cell:
+        cell.start()
+        cell.built(".w" if late == "one starting" else "")
+        cell.kill(INT)
+        assert cell.wait() == 128 + INT
+        assert cell.ended() == "stopped" and cell.left() == {}
+        assert not os.path.exists(f"{cell.mark}.second.bst"), "it was started, and the stop waits for it"
 
 
 def test_a_report_that_fails_after_the_signal_keeps_its_status(tmp_path):

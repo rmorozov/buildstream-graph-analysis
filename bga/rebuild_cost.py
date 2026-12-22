@@ -114,10 +114,9 @@ def run_times(run_dir: str) -> tuple[dict, set]:
         raise ProjectError(
             f"{run_dir} is not a run directory ({printable(said)}). A snapshot's run directory is `<snapshot>/run`."
         ) from None
-    done = [task for task in tasks if not task.failed]  # a failed build measured no build
-    durations = compute_element_durations(done)
-    ran = {task.task_key.element_uid for task in tasks}
-    return {uid: durations[uid] for uid in built_elements(done)}, ran
+    # A failed build measured no build, and a fetch longer than the build is not its price.
+    built = [task for task in tasks if not task.failed and built_elements([task])]
+    return compute_element_durations(built), {task.task_key.element_uid for task in tasks}
 
 
 def _rank(row: dict) -> tuple:

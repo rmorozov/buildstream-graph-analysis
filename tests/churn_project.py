@@ -131,7 +131,9 @@ def write_run(directory: pathlib.Path, built: dict, pulled: dict | None = None) 
     identity = {"run_identity_hash": "churn-fixture"}
     documents = {
         "graph.json": {
-            "elements": [{"uid": uid, "cache_key": uid, "requested_target": True} for uid, _, _ in tasks],
+            "elements": [
+                {"uid": uid, "cache_key": uid, "requested_target": True} for uid in {uid: 0 for uid, _, _ in tasks}
+            ],
             "dependencies": [],
             **identity,
         },

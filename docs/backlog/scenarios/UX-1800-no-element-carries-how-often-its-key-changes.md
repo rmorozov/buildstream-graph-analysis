@@ -137,3 +137,4 @@ a two-way stdin path) are in `UX-1801`'s table.
 
 **Deviation.** 1,200 lines against the Decision's 600: plugin origins, links and the input refusals were not in it.
 The shared `element_path` default is wrong for every other caller: `UX-2510`. A closed or full stdout still raises.
+**Codex** (r5016881053): `bga-source-kinds` set in a `project.conf` include is read, and an unmapped kind keys a `path` the project holds; two mutations, 1 red each.

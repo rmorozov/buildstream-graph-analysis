@@ -267,6 +267,10 @@ class TestARefusalIsOneSentence:
         assert (block["build_us"], block["priced_elements"]) == (32_000_000, 5)
         assert "zstd.bst" in block["unpriced"] and block["absent"] == ["sub.bst:one.bst"]
 
+    def test_a_fetch_longer_than_the_build_is_not_its_price(self, capsys, repo, tmp_path):
+        run_dir = churn_project.write_run(tmp_path / "run", BUILT, {**PULLED, "zstd.bst": 1000})
+        assert cost(capsys, repo, run_dir)["build_us"] == 42_000_000
+
 
 def many(tmp_path) -> tuple[churn_project.Repo, object]:
     """Eleven causes, the one re-keying most with nothing measured under it: the table of ten drops it."""

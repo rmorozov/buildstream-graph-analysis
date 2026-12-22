@@ -701,3 +701,23 @@ class TestWhatTheReaderResolves:
         repo.commit("odd", **{"elements/odd.bst": "kind: manual\n(@): {a: b}\n"})
         reasons = [u["reason"] for u in replayed(repo)["unreadable"]]
         assert reasons == ["is not a file name (included by elements/odd.bst)"]
+
+
+class TestACustomSourceKind:
+    FILES = {
+        "files/mirrored/f": "1\n",
+        "elements/mirrored.bst": "kind: import\nsources:\n- kind: mirror\n  %s: files/mirrored\n",
+    }
+
+    def test_a_kind_mapped_in_an_include_of_project_conf_is_read(self, repo):
+        repo.commit("bad", **{"include/kinds.yml": 'variables:\n  bga-source-kinds: "mirror=nothing"\n'})
+        repo.commit("in", **{"project.conf": "name: p\nelement-path: elements\n(@): include/kinds.yml\n"})
+        with pytest.raises(RuntimeError, match="mirror=nothing"):
+            ProjectGraph(str(repo.project))
+        repo.write("include/kinds.yml", 'variables:\n  bga-source-kinds: "mirror=git"\n')
+        assert ProjectGraph(str(repo.project))._kind_map == {"mirror": "git"}
+
+    def test_an_unmapped_kind_keys_a_path_the_project_holds(self, repo):
+        repo.commit("custom", **{name: text.replace("%s", "path") for name, text in self.FILES.items()})
+        repo.touch("files/mirrored/f")
+        assert rekeyed(repo) == ["mirrored.bst"]

@@ -243,10 +243,9 @@ class ProjectGraph:
             self._name("include", "project.conf", str(refused))
         self.conf_files = {alias for path in included for alias in self._aliases(path)}
         self.variables = _mapping(composed.get("variables"))
-        # The shared reader assumes a `variables` mapping.
-        extract = _import_tool("tools.bst_extract_run")
-        declared = isinstance(conf.get("variables"), dict)
-        self._kind_map = extract._read_bga_source_kind_map(self.root) if declared else None
+        self._kind_map = _import_tool("tools.bst_extract_run").parse_source_kind_map(
+            self.variables.get("bga-source-kinds"), os.path.join(self.root, "project.conf")
+        )
         self.elements: dict[str, str] = {}
         self.owners: dict[str, set] = {}
         nodes = {}
@@ -534,6 +533,11 @@ class ProjectGraph:
                         self._self_staging[junction] = True
         return self._self_staging[junction]
 
+    def _has_path(self, path) -> bool:
+        if not isinstance(path, str) or "\0" in path or os.path.normpath(path) == ".":
+            return False
+        return self._inside(os.path.join(self.root, path)) and os.path.lexists(os.path.join(self.root, path))
+
     def _own(self, path: str, name: str) -> None:
         """A path, and every symlink on the way to it, keys `name`; "" is the whole project."""
         for found in self._aliases(path):
@@ -550,7 +554,10 @@ class ProjectGraph:
         for source in flat(node.get("sources")):
             if not isinstance(source, dict) or not isinstance(source.get("kind"), str):
                 continue
-            if keying_of(source["kind"], self._kind_map) != "content":
+            keying = keying_of(source["kind"], self._kind_map)
+            if keying == "unknown" and self._has_path(source.get("path")):  # upper bound: it may read that path
+                source, keying = {**source, "kind": "local"}, "content"
+            if keying != "content":
                 continue
             if "\0" in str(source.get("path")):
                 self._name("source", name, "its path holds a NUL byte")

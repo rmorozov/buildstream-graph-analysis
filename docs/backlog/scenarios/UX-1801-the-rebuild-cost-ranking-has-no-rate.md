@@ -111,3 +111,6 @@ refused; the first line names the run and the commits left out.
 
 **Deviation.** `mask_sum` was factored out of `weighted_sum` in `bga/graph/edg.py`; classes read the composed
 `project.conf`. The ranking covers what the run built: a whole-project capture is what prices the project.
+
+**Codex** (r5016881044): the price was the longest task of any kind, so a fetch longer than its build was the price. Only
+successful BUILD tasks are priced now; the old line reds the new cell. The fdsdk figures do not move.

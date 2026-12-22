@@ -462,7 +462,11 @@ def _read_bga_source_kind_map(project_dir: str) -> Optional[dict]:
         data = yaml.safe_load(project_conf_path.read_text()) or {}
     except yaml.YAMLError:
         return None
-    declared = (data.get("variables") or {}).get("bga-source-kinds")
+    return parse_source_kind_map((data.get("variables") or {}).get("bga-source-kinds"), project_conf_path)
+
+
+def parse_source_kind_map(declared, project_conf_path) -> Optional[dict]:
+    """The `custom=known` entries of a declared `bga-source-kinds`, or a `RuntimeError` naming the bad one."""
     if not declared:
         return None
     from bga.sources import KEYING_BY_KIND

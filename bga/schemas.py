@@ -1003,9 +1003,12 @@ _CHURN_HINTS = {
             "properties": {
                 "commit": {"description": "The commit that was replayed."},
                 "committed": {"description": "When that commit was committed."},
-                "keyed": {"description": "The elements whose keys its files feed."},
+                "keyed": {
+                    "description": "The elements whose keys its files feed. A junction or link is named only "
+                    "when they feed no element of the population."
+                },
                 "rekeyed": {**_CHURN_COUNT, "description": "Elements the commit re-keyed in all."},
-                "widest": {"description": "The keyed element that reaches most, then the first name."},
+                "widest": {"description": "The `keyed` entry that reaches most, then the first name."},
             }
         },
     },
@@ -1019,6 +1022,8 @@ _CHURN_HINTS = {
             "files": {**_CHURN_COUNT, "description": "Changed files read from the range or stdin."},
             "elements": {"description": "The elements the change re-keys, sorted."},
             "ends_at": {"description": "The commit the range ends at when it is not HEAD."},
+            "against": {"description": "What a `REV^!` of a merge or of a first commit was compared with."},
+            "unmatched": {**_CHURN_COUNT, "description": "Listed paths that match nothing in the project."},
         },
     },
 }

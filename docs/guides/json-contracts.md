@@ -182,7 +182,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **699 keys** today, and
+its own nine buckets are not. The surface is **701 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -754,12 +754,15 @@ adds:
 | `window` | `since`, `from` (`default`, `date`, `revision`), `since_commit`, `until`, `days`, `truncated` (a shallow clone) |
 | `commits` | `read`, `merges_skipped`, `not_judged` and `not_judged_reasons`, `replayed`, `outside_project`, `keying_nothing`, `keying`, `touching_gone_paths`, `half`, `rekeying_half`, `rekeyed_builds` |
 | `elements` | per element: `name`, `kind`, `direct_commits` (a file of its own key changed), `rekeyed_commits` (its key changed at all), `reach` (others a change of its own re-keys) |
-| `landings` | per commit that re-keyed something: `commit`, `committed`, `keyed`, `rekeyed`, `widest` |
+| `landings` | per commit that re-keyed something: `commit`, `committed`, `keyed`, `rekeyed`, `widest` (a junction or link only when the files feed nothing else) |
 
 `--diff` carries `diff` instead: `range`, `judged`, `not_judged_reason`,
-`files`, `elements` and `ends_at` (the range's end when it is not `HEAD`).
+`files`, `elements`, `ends_at` (the range's end when it is not `HEAD`),
+`against` (`first_parent` or `empty_tree`, for a `REV^!` of a merge or a
+first commit) and `unmatched` (stdin paths that match nothing).
 `judged: false` lists every element, because `project.conf`, one of its
-includes, `project.refs` or `junction.refs` changed. Every figure is an
+includes, `project.refs`, `junction.refs`, a local plugin or a plugin
+junction changed. Every figure is an
 upper bound per file: a comment-only edit counts.
 
 ### N variant builds, or one junctioned invocation (`UX-904`)

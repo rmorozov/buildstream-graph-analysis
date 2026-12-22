@@ -1,7 +1,8 @@
-"""`UX-1800`: a BuildStream project's graph and key files, read from its `.bst` files as BuildStream composes them.
+"""`UX-1800`: a BuildStream project's graph and key files, read from its `.bst` files.
 
-No `bst`, no plugins: true `(?)` branches, then `(@)` under the node, then `(<)` `(>)` `(=)`. The YAML and
-its conditions are untrusted: nothing is `eval`ed, and what cannot be read is named in `unreadable`.
+No `bst`, no plugins: true `(?)` branches, then `(@)` under the node, then `(<)` `(>)` `(=)`, as BuildStream
+composites them. The YAML and its conditions are untrusted: nothing is `eval`ed, and what cannot be read is
+named in `unreadable`.
 """
 
 import ast
@@ -204,7 +205,7 @@ class ProjectGraph:
         self.root = os.path.abspath(root)
         self._real = os.path.realpath(self.root)
         self._problems: set = set()
-        self._included: dict[str, tuple] = {}
+        self._included: dict[tuple, tuple] = {}
         self._self_staging: dict[str, bool] = {}
         self.options: dict = {}
         if not os.path.isfile(os.path.join(self.root, "project.conf")):
@@ -214,15 +215,21 @@ class ProjectGraph:
         except _Refused as refused:
             raise ProjectError(f"project.conf {refused}.") from None
         self.options = resolve_options(conf.get("options"), overrides or {})
-        self.conf_files = {"project.conf"}
-        try:
-            self._compose_node(conf, "project.conf", self.conf_files, ["project.conf"])
-        except (_Refused, RecursionError) as refused:
-            self._name("include", "project.conf", str(refused))
-        tracer = _import_tool("tools.bst_native_build_tracer")
-        self.element_path = os.path.normpath(tracer.element_path(self.root))
+        # BuildStream reads `element-path` before any include, and its default is the project's root.
+        declared_path = conf.get("element-path")
+        if declared_path is not None and not isinstance(declared_path, str):
+            raise ProjectError("element-path in project.conf is not a directory name.")
+        self.element_path = os.path.normpath(declared_path or ".")
         if not self._inside(os.path.join(self.root, self.element_path)):
             raise ProjectError(f"element-path {self.element_path!r} leads outside the project.")
+        self._junctions: dict[str, list] = {}
+        included = {"project.conf"}
+        composed: dict = {}
+        try:
+            composed = self._compose_node(conf, "project.conf", included, ["project.conf"])
+        except (_Refused, RecursionError) as refused:
+            self._name("include", "project.conf", str(refused))
+        self.conf_files = {alias for path in included for alias in self._aliases(path)}
         # The shared reader assumes a `variables` mapping.
         extract = _import_tool("tools.bst_extract_run")
         declared = isinstance(conf.get("variables"), dict)
@@ -230,7 +237,7 @@ class ProjectGraph:
         self.elements: dict[str, str] = {}
         self.owners: dict[str, set] = {}
         nodes = {}
-        for name in tracer.discover_element_names(self.root):
+        for name in self._element_names():
             nodes[name] = self._element(name)
         if not nodes:
             raise ProjectError(f"no .bst files under {os.path.join(self.root, self.element_path)}.")
@@ -242,6 +249,7 @@ class ProjectGraph:
         }
         for name, node in nodes.items():
             self._edges_of(name, node)
+        self.plugin_paths = self._plugin_paths(composed)
 
     @property
     def unreadable(self) -> list[dict]:
@@ -298,47 +306,62 @@ class ProjectGraph:
                         node = composite(value, node)
         return {key: self._conditions(value) for key, value in node.items()}
 
-    def _includes(self, node, where: str, files: set, stack: list):
+    def _includes(self, node, where: str, files: set, stack: list, through: Optional[str] = None):
         """Each `(@)` composed under its mapping, later files over earlier ones, the mapping over all."""
         if isinstance(node, list):
-            return [self._includes(item, where, files, stack) for item in node]
+            return [self._includes(item, where, files, stack, through) for item in node]
         if not isinstance(node, dict):
             return node
         if "(@)" in node:
             node = dict(node)
             wanted = node.pop("(@)")
             for include in reversed(wanted if isinstance(wanted, list) else [wanted]):
-                node = composite(node, self._include(str(include), where, files, stack))
-        return {key: self._includes(value, where, files, stack) for key, value in node.items()}
+                if isinstance(include, str):
+                    node = composite(node, self._include(include, where, files, stack, through))
+                else:
+                    self._name("include", str(include)[:200], f"is not a file name (included by {where})")
+        return {key: self._includes(value, where, files, stack, through) for key, value in node.items()}
 
-    def _include(self, include: str, where: str, files: set, stack: list) -> dict:
-        if ":" in include:
-            junction, _, rest = include.partition(":")
-            files.add(os.path.normpath(os.path.join(self.element_path, junction)))
-            if not self._stages_self(junction):
-                self._name("include", include, f"behind a junction, not read (included by {where})")
+    def _include(self, include: str, where: str, files: set, stack: list, through: Optional[str]) -> dict:
+        """One included file; `through` is the junction whose project the including file belongs to."""
+        junction, colon, rest = include.partition(":")
+        if through is not None:
+            if colon:
+                self._name("include", include, f"behind a second junction, not read (included by {where})")
                 return {}
-            include = rest
-        rel = os.path.normpath(include)
+            junction, rest, colon = through, include, ":"
+        rel, inner = include, None
+        if colon:
+            files.add(os.path.normpath(os.path.join(self.element_path, junction)))
+            if self._stages_self(junction):
+                rel = rest
+            else:
+                rel, patches = self._through(junction, rest)
+                if rel is None:
+                    self._name("include", f"{junction}:{rest}", f"behind a junction, not read (included by {where})")
+                    return {}
+                inner = junction
+                files.update(patches)
+        rel = os.path.normpath(rel)
         files.add(rel)
         if rel in stack or len(stack) > _MAX_INCLUDE_DEPTH:
             why = "includes itself" if rel in stack else f"includes over {_MAX_INCLUDE_DEPTH} deep"
             self._name("include", rel, f"{why} (from {where})")
             return {}
-        if rel not in self._included:
+        if (inner, rel) not in self._included:
             found = {rel}
             try:
-                node = self._compose_node(self._load(rel), rel, found, [*stack, rel])
+                node = self._compose_node(self._load(rel), rel, found, [*stack, rel], inner)
             except _Refused as refused:
                 self._name("include", rel, f"{refused} (included by {where})")
                 node = {}
-            self._included[rel] = (node, found)
-        node, found = self._included[rel]
+            self._included[inner, rel] = (node, found)
+        node, found = self._included[inner, rel]
         files.update(found)
         return node
 
-    def _compose_node(self, raw: dict, where: str, files: set, stack: list) -> dict:
-        return _mapping(self._includes(self._conditions(raw), where, files, stack))
+    def _compose_node(self, raw: dict, where: str, files: set, stack: list, through: Optional[str] = None) -> dict:
+        return _mapping(self._includes(self._conditions(raw), where, files, stack, through))
 
     def _compose(self, rel: str, files: set) -> dict:
         try:
@@ -347,14 +370,101 @@ class ProjectGraph:
             self._name("element", rel, str(refused) or "is too deeply nested")
             return {}
 
+    def _junction_sources(self, junction: str) -> list:
+        """A junction element's composed sources; none while it is being composed, so it cannot include itself."""
+        if junction not in self._junctions:
+            self._junctions[junction] = []
+            rel = os.path.normpath(os.path.join(self.element_path, junction))
+            node = self._compose(rel, set()) if os.path.isfile(os.path.join(self.root, rel)) else {}
+            self._junctions[junction] = [s for s in flat(node.get("sources")) if isinstance(s, dict)]
+        return self._junctions[junction]
+
+    def _through(self, junction: str, rest: str) -> tuple[Optional[str], list]:
+        """Where a junction's `local` sources put its file `rest`, and the patches it applies over them."""
+        rest, found = os.path.normpath(rest), None
+        sources = self._junction_sources(junction)
+        for source in sources:
+            directory = os.path.normpath(str(source.get("directory") or "."))
+            if source.get("kind") != "local" or not (directory == "." or rest.startswith(directory + os.sep)):
+                continue
+            inside = os.path.relpath(rest, directory)
+            path = os.path.normpath(os.path.join(str(source.get("path") or "."), inside))
+            if "\0" not in path and os.path.isfile(os.path.join(self.root, path)):
+                found = path  # a later source is staged over an earlier one
+        patches = [str(s["path"]) for s in sources if s.get("kind") in ("patch", "patch_queue") and "path" in s]
+        return found, patches
+
+    def _element_names(self) -> list[str]:
+        """Every `.bst` under `element-path`; a project nested under the root is not this one's."""
+        top = os.path.normpath(os.path.join(self.root, self.element_path))
+        names = []
+        for directory, below, files in os.walk(top):
+            if self.element_path == ".":
+                below[:] = [
+                    d
+                    for d in below
+                    if not d.startswith(".") and not os.path.isfile(os.path.join(directory, d, "project.conf"))
+                ]
+            names += [
+                os.path.relpath(os.path.join(directory, f), top).replace(os.sep, "/")
+                for f in files
+                if f.endswith(".bst")
+            ]
+        return sorted(names)
+
+    def _plugin_paths(self, composed: dict) -> dict:
+        """Paths whose change can move any key, each with the reason: local plugins and plugin junctions."""
+        paths: dict[str, str] = {}
+        for plugin in flat(composed.get("plugins")):
+            if not isinstance(plugin, dict):
+                continue
+            if plugin.get("origin") == "local" and isinstance(plugin.get("path"), str):
+                found, why = {plugin["path"]}, "a local plugin"
+            elif plugin.get("origin") == "junction":
+                junction = str(plugin.get("junction")).partition(":")[0]
+                found = {os.path.join(self.element_path, junction)}
+                found |= {path for path, names in self.owners.items() if junction in names}
+                why = "a plugin junction"
+            else:
+                continue
+            for path in found:
+                for alias in self._aliases(path):
+                    paths[alias or "."] = why
+        return paths
+
+    def _aliases(self, rel: str) -> set:
+        """A path, every symlink met on the way to it, and what it resolves to; all relative to the root."""
+        start = os.path.normpath(rel or ".")
+        if "\0" in start:
+            return set()
+        found, pending, followed = {start}, [start], set()
+        while pending:
+            parts = pending.pop().split(os.sep)
+            for i in range(1, len(parts) + 1):
+                head = os.path.join(*parts[:i])
+                link = os.path.join(self.root, head)
+                if head in followed or not os.path.islink(link):
+                    continue
+                followed.add(head)
+                target = os.readlink(link)
+                if os.path.isabs(target):
+                    target = os.path.relpath(target, self.root)
+                else:
+                    target = os.path.normpath(os.path.join(os.path.dirname(head), target))
+                if target.split(os.sep)[0] != "..":
+                    pending.append(os.path.normpath(os.path.join(target, *parts[i:])))
+                    found.update((head, pending[-1]))
+                break
+        if self._inside(os.path.join(self.root, start)):
+            found.add(os.path.relpath(os.path.realpath(os.path.join(self.root, start)), self._real))
+        return found
+
     def _stages_self(self, junction: str) -> bool:
         """Whether a junction's `local` sources put this project's element files at the same place inside it."""
         if junction not in self._self_staging:
             self._self_staging[junction] = False  # a junction that includes from itself reads as not staging
-            rel = os.path.join(self.element_path, junction)
-            node = self._compose(rel, set()) if os.path.isfile(os.path.join(self.root, rel)) else {}
-            for source in flat(node.get("sources")):
-                if not isinstance(source, dict) or source.get("kind") != "local":
+            for source in self._junction_sources(junction):
+                if source.get("kind") != "local":
                     continue
                 path = os.path.normpath(str(source.get("path") or "."))
                 if path in (".", self.element_path) or self.element_path.startswith(path + os.sep):
@@ -365,16 +475,12 @@ class ProjectGraph:
         return self._self_staging[junction]
 
     def _own(self, path: str, name: str) -> None:
-        """A path, and what it is a symlink to, keys `name`; "" is the whole project."""
-        path = os.path.normpath(path)
-        if "\0" in path:
-            return
-        real = os.path.realpath(os.path.join(self.root, path))
-        for found in {path, os.path.relpath(real, self._real) if self._inside(real) else path}:
+        """A path, and every symlink on the way to it, keys `name`; "" is the whole project."""
+        for found in self._aliases(path):
             self.owners.setdefault("" if found == "." else found, set()).add(name)
 
     def _element(self, name: str) -> dict:
-        rel = os.path.join(self.element_path, name)
+        rel = os.path.normpath(os.path.join(self.element_path, name))
         files = {rel}
         node = self._compose(rel, files)
         kind = node.get("kind")

@@ -3159,7 +3159,7 @@ def _add_churn_subcommand(subparsers) -> None:
         help="How often does each element's key change? (git log)",
         description="Replay the project's git log over today's graph, read from the .bst files: per commit the "
         "elements it re-keyed, per element how often. No build and no `bst`. With --diff, one change set's "
-        're-keyed elements on stdout, one per line. An upper bound per file.',
+        're-keyed elements on stdout, one per line, of tracked files only. An upper bound per file.',
     )
     churn_parser.add_argument(
         'project', nargs='?', metavar='PROJECT', help='The project directory; the enclosing one by default.'

@@ -1301,17 +1301,24 @@ git -C PROJECT diff --cached --name-only --relative | bga churn PROJECT --diff -
 and how many re-keyed at least half of them; then the window, what was not
 replayed, and the elements edited often and reaching far. Merges are
 skipped. A commit that changes `project.conf`, a file it includes,
-`project.refs`, `junction.refs` or over 400 files is counted and set apart.
+`project.refs`, `junction.refs`, a local plugin, a plugin junction or over
+400 files is counted and set apart.
 
 **`--diff`.** stdout is one element per line, sorted, and nothing else; the
 count, the graph and whatever could not be read go to stderr. An empty
-answer prints nothing, hence `xargs -r`. A change `bga` cannot map
-(`project.conf` or its includes, `project.refs`, `junction.refs`) prints
-**every** element and says so, never an empty list.
+answer prints nothing, hence `xargs -r`. A change to `project.conf` or its
+includes, `project.refs`, `junction.refs`, a local plugin or a plugin
+junction prints **every** element and says so. A range reads tracked files
+only: an untracked file is not in it. `REV^!` of a merge compares with its
+first parent, of the first commit with nothing, and stderr says which. `-`
+takes paths relative to the project or to the git root, quoted as git quotes
+them, and counts on stderr the ones that match nothing.
 
-**The graph** is today's, applied to the whole window, composed as
-BuildStream composes it: true `(?)` branches, then `(@)`, then `(<)`,
-`(>)`, `(=)`. Options take `project.conf`'s defaults, `arch` the host's,
+**The graph** is today's, applied to the whole window, read without `bst`:
+true `(?)` branches, then `(@)`, then `(<)`, `(>)`, `(=)`, for the
+dependencies and sources keys depend on. An include through a junction is
+read when the junction's `local` sources hold it; any other is named as
+unreadable. Options take `project.conf`'s defaults, `arch` the host's,
 and `--option NAME VALUE` overrides. A condition it cannot evaluate takes
 its branch and is named; nothing in the project is executed. `--target
 ELEMENT` (repeatable) counts only that element's closure; by default the

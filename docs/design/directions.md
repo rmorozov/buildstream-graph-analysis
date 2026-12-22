@@ -2430,7 +2430,7 @@ headers, libc) into their own elements, feed several elements from one git
 repository, cut the headers with a native script, and refactor towards a
 graph wide at every level.
 
-On freedesktop-sdk's last year (1,094 elements, 2,585 commits replayed by `bga churn`,
+On freedesktop-sdk's last year (1,094 elements, 2,574 commits replayed by `bga churn`,
 `UX-1800`) the interface class caused 13 of 226 commits that re-keyed half the project
 and 3.8% of 443,985 re-keyed builds; build tools caused 137 and 39.2%. An ideal early
 cutoff removes 59.7% overall and 0.8% on interfaces alone (the prototype's figures,

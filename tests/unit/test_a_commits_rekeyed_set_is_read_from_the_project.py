@@ -14,7 +14,7 @@ from bga.churn import diff, history
 from bga.cli import main
 from bga.graph.edg import compute_rekeyed
 from bga.ingest.models import DependencyEdge, Element, Graph
-from bga.project_graph import ProjectGraph
+from bga.project_graph import ProjectGraph, resolve_options
 from tests import churn_project
 from tests.churn_project import ELEMENTS, SHARED_SET
 from tools.bst_rebuild_set import rebuild_set
@@ -397,8 +397,14 @@ class TestAHostileShapeIsNoTraceback:
             ("elements/odd.bst", "kind: [a]\nsources: {kind: local}\ndepends:\n- [1]\n- {filename: {a: 1}}\n"),
             ("elements/odd.bst", "kind: import\nwhen: 2026-13-45\n"),
             ("elements/odd.bst", "? [a]\n: b\n"),
+            # `element-path` was read after these were composed.
+            ("project.conf", "name: p\nelement-path: elements\n(@): j.bst:inc.yml\n"),
+            ("project.conf", "name: p\nelement-path: elements\n(@): {a: b}\n"),
         ],
-        ids=["shapes", "date-default", "nul-source", "nul-include", "nul-junction", "types", "bad-date", "list-key"],
+        ids=[
+            *("shapes", "date-default", "nul-source", "nul-include", "nul-junction", "types", "bad-date", "list-key"),
+            *("conf-junction-include", "conf-mapping-include"),
+        ],
     )
     def test_the_document_is_still_written(self, repo, capsys, path, text):
         repo.commit("odd", **{path: text})
@@ -412,3 +418,230 @@ class TestAHostileShapeIsNoTraceback:
         code, out, _ = run(capsys, str(repo.project), "--diff", "HEAD^!")
         assert code == 0
         assert "\x1b" not in out and "e\\x1b[31m.bst" in out.splitlines()
+
+
+def small(tmp_path, conf: str, **files) -> churn_project.Repo:
+    """A repository of just these files, the project at its `proj/`."""
+    repo = churn_project.Repo(tmp_path / "small")
+    repo.root.mkdir()
+    repo.git("init", "-q", "-b", "main")
+    repo.commit("small", **{"project.conf": conf, **files})
+    return repo
+
+
+class TestAChangeThatCanMoveAnyKey:
+    PLUGINS = (
+        "plugins:\n- origin: local\n  path: plugins\n  elements:\n  - mine\n"
+        "- origin: junction\n  junction: pj.bst\n  elements:\n  - theirs\n"
+    )
+
+    @pytest.mark.parametrize(
+        ("path", "why"),
+        [
+            ("plugins/mine.yaml", "a local plugin"),
+            ("elements/pj.bst", "a plugin junction"),
+            ("vendor/plugins/theirs.py", "a plugin junction"),
+            ("project.refs", "project.refs"),
+            ("junction.refs", "junction.refs"),
+        ],
+    )
+    def test_it_is_not_judged_and_named(self, repo, capsys, path, why):
+        junction = "kind: junction\nsources:\n- kind: local\n  path: vendor\n"
+        conf = churn_project.FILES["project.conf"] + self.PLUGINS
+        first = dict.fromkeys(("plugins/mine.yaml", "vendor/plugins/theirs.py", "project.refs", "junction.refs"), "x\n")
+        repo.commit("plugins", **{"project.conf": conf, "elements/pj.bst": junction, **first})
+        repo.touch(path)
+        code, out, err = run(capsys, str(repo.project), "--diff", "HEAD^!")
+        assert code == 0 and out.splitlines() == ELEMENTS, err
+        assert f"Not judged ({why} changed)" in err
+        assert {"reason": why, "commits": 1} in replayed(repo)["commits"]["not_judged_reasons"]
+
+
+class TestWhatAChangeSetIsReadFrom:
+    def test_a_merge_is_compared_with_its_first_parent(self, repo, capsys):
+        repo.git("checkout", "-q", "-b", "side")
+        repo.touch("files/other/x")
+        repo.git("checkout", "-q", "main")
+        repo.touch("files/never/x")
+        repo.git("merge", "-q", "--no-ff", "side", "-m", "merge")
+        code, out, err = run(capsys, str(repo.project), "--diff", "HEAD^!")
+        assert (code, out.splitlines()) == (0, ["bare.bst", "other.bst"]), err
+        assert "HEAD^! is compared with a merge's first parent." in err
+
+    def test_a_first_commit_is_compared_with_nothing(self, tmp_path, capsys):
+        repo = churn_project.Repo(tmp_path / "repo")
+        repo.root.mkdir()
+        repo.git("init", "-q", "-b", "main")
+        repo.commit("a file", **{"files/other/x": "1\n"})
+        repo.commit("the project", **churn_project.FILES)
+        root = repo.git("rev-list", "--max-parents=0", "HEAD").strip()
+        code, out, err = run(capsys, str(repo.project), "--diff", f"{root}^!")
+        assert (code, out.splitlines()) == (0, ["bare.bst", "other.bst"]), err
+        assert "compared with nothing: the commit has no parent" in err
+
+    def listed(self, capsys, monkeypatch, repo, text):
+        monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(text.encode()), encoding="utf-8"))
+        code, out, err = run(capsys, str(repo.project), "--diff", "-")
+        assert code == 0, err
+        return out.splitlines(), err
+
+    def test_a_path_git_quoted(self, repo, capsys, monkeypatch):
+        element = "kind: import\nsources:\n- kind: local\n  path: files/\u00e9\n"
+        repo.commit("accent", **{"elements/accent.bst": element, "files/\u00e9/x": "1\n"})
+        assert self.listed(capsys, monkeypatch, repo, '"files/\\303\\251/x"\n')[0] == ["accent.bst"]
+
+    def test_a_path_from_the_git_root_and_an_absolute_one(self, repo, capsys, monkeypatch):
+        out, err = self.listed(capsys, monkeypatch, repo, "proj/files/other/x\n")
+        assert out == ["bare.bst", "other.bst"] and "match nothing" not in err
+        assert self.listed(capsys, monkeypatch, repo, f"{repo.project}/files/bare/x\n")[0] == ["bare.bst"]
+
+    def test_paths_that_match_nothing_are_counted(self, repo, capsys, monkeypatch):
+        out, err = self.listed(capsys, monkeypatch, repo, "notes.txt\nnope/x\nfiles/bare/gone\n")
+        assert out == ["bare.bst"]
+        assert "2 of 3 listed paths match nothing in the project." in err
+
+
+class TestTheDefaultElementPathIsTheRoot:
+    @pytest.mark.parametrize("declared", ["", "element-path: .\n"], ids=["absent", "dot"])
+    def test_names_are_root_relative(self, tmp_path, capsys, declared):
+        repo = small(
+            tmp_path,
+            "name: p\nmin-version: 2.0\n" + declared,
+            **{
+                "files/x": "1\n",
+                "elements/x.bst": "kind: import\nsources:\n- kind: local\n  path: files\n",
+                "top.bst": "kind: stack\ndepends:\n- elements/x.bst\n",
+                "nested/project.conf": "name: n\n",
+                "nested/other.bst": "kind: stack\n",
+            },
+        )
+        repo.touch("files/x")
+        assert rekeyed(repo) == ["elements/x.bst", "top.bst"]
+        assert replayed(repo)["graph"]["element_count"] == 2
+
+
+class TestAFileBehindALinkOrAJunction:
+    def test_an_include_through_a_junction_is_read(self, repo):
+        junction = "kind: junction\nsources:\n- kind: local\n  path: sub\n  directory: in\n"
+        repo.commit(
+            "junction",
+            **{
+                "elements/j.bst": junction,
+                "sub/inc.yml": "(@): nested.yml\n",
+                "sub/nested.yml": "build-depends:\n- other.bst\n",
+                "elements/through.bst": "kind: manual\n(@): j.bst:in/inc.yml\n",
+            },
+        )
+        # `nested.yml` is the junction's own, so it resolves at the junction's root.
+        repo.write("sub/inc.yml", "(@): in/nested.yml\n")
+        repo.commit("rooted")
+        repo.touch("sub/nested.yml")
+        assert rekeyed(repo) == ["through.bst"]
+        repo.touch("files/other/x")
+        assert "through.bst" in rekeyed(repo)
+
+    def test_a_symlink_on_the_way_to_a_local_path(self, repo):
+        repo.write("v1/d/f", "1\n")
+        repo.write("v2/d/f", "2\n")
+        (repo.project / "files/cur").symlink_to("../v1")
+        element = "kind: import\nsources:\n- kind: local\n  path: files/cur/d\n"
+        repo.commit("linked", **{"elements/linked.bst": element})
+        (repo.project / "files/cur").unlink()
+        (repo.project / "files/cur").symlink_to("../v2")
+        repo.commit("retarget")
+        assert rekeyed(repo) == ["linked.bst"]
+
+    def test_an_include_of_project_conf_behind_a_symlink(self, repo, capsys):
+        repo.write("include/real.yml", "variables:\n  q: '1'\n")
+        (repo.project / "include/conf.yml").unlink()
+        (repo.project / "include/conf.yml").symlink_to("real.yml")
+        repo.commit("linked")
+        repo.touch("include/real.yml")
+        assert (
+            "Not judged (an include of project.conf changed)" in run(capsys, str(repo.project), "--diff", "HEAD^!")[2]
+        )
+
+
+class TestTheWindowAndItsBoundaries:
+    def test_a_commit_dated_earlier_does_not_end_the_walk(self, repo, monkeypatch):
+        repo.touch("files/other/x", when="2020-01-01T00:00:00Z")
+        repo.touch("files/bare/x")
+        for by_date in (None, lambda project, at: []):  # git's own filter, and the one for an older git
+            if by_date:
+                monkeypatch.setattr("bga.churn._by_date", by_date)
+            commits = replayed(repo, since="2026-01-01")["commits"]
+            assert commits["read"] == 4, commits
+
+    def test_the_default_window_is_365_days(self, repo):
+        repo.touch("files/other/x", when="2024-01-01T00:00:00Z")
+        repo.touch("files/bare/x")
+        assert replayed(repo)["commits"]["read"] == 4
+
+    @pytest.mark.parametrize(("files", "reasons"), [(400, []), (401, [{"reason": "over 400 files", "commits": 1}])])
+    def test_over_400_files_is_tree_wide(self, repo, files, reasons):
+        repo.commit("bulk", **{f"files/bulk/{i}": "1\n" for i in range(files)})
+        told = replayed(repo)["commits"]["not_judged_reasons"]
+        assert [r for r in told if r["reason"] != "project.conf"] == reasons
+
+    def test_exactly_half_counts(self, tmp_path):
+        repo = small(
+            tmp_path,
+            "name: p\nelement-path: elements\n",
+            **{
+                "files/a": "1\n",
+                "elements/a.bst": "kind: import\nsources:\n- kind: local\n  path: files/a\n",
+                "elements/b.bst": "kind: stack\ndepends:\n- a.bst\n",
+                "elements/c.bst": "kind: stack\n",
+                "elements/d.bst": "kind: stack\n",
+            },
+        )
+        repo.touch("files/a")
+        commits = replayed(repo)["commits"]
+        assert (commits["half"], commits["rekeying_half"]) == (2, 1)
+
+
+class TestWhatTheReaderResolves:
+    def test_a_later_include_overrides_an_earlier_one(self, repo):
+        repo.commit(
+            "order",
+            **{
+                "include/one.yml": "build-depends:\n- base.bst\n",
+                "include/two.yml": "build-depends:\n- other.bst\n",
+                "elements/ordered.bst": "kind: manual\n(@):\n- include/one.yml\n- include/two.yml\n",
+            },
+        )
+        repo.touch("files/other/x")
+        assert "ordered.bst" in rekeyed(repo)
+        repo.touch("files/base/x")
+        assert "ordered.bst" not in rekeyed(repo)
+
+    def test_a_prepend_onto_a_prepend_keeps_both(self, repo):
+        repo.commit(
+            "prepend",
+            **{
+                "include/first.yml": "build-depends:\n  (<):\n  - other.bst\n",
+                "elements/both.bst": "kind: manual\n(@): include/first.yml\nbuild-depends:\n  (<):\n  - extra.bst\n",
+            },
+        )
+        for path in ("files/other/x", "files/extra/x"):
+            repo.touch(path)
+            assert "both.bst" in rekeyed(repo), path
+
+    def test_the_arch_is_the_hosts_not_the_first_listed(self, monkeypatch):
+        monkeypatch.setattr("platform.machine", lambda: "AMD64")
+        declared = {"a": {"type": "arch", "values": ["aarch64", "x86_64"]}}
+        assert resolve_options(declared, {}) == {"a": "x86_64"}
+
+    def test_reach_counts_only_the_population(self, base):
+        rows = {e["name"]: e["reach"] for e in replayed(base, targets=["top.bst"])["elements"]}
+        assert rows["base.bst"] == 2  # shared-a and top, not the eight it reaches in the whole project
+
+    def test_git_that_will_not_start_is_said_so(self, base, capsys, tmp_path, monkeypatch):
+        monkeypatch.setenv("PATH", str(tmp_path))
+        code, _, err = run(capsys, str(base.project))
+        assert code == 2 and "git cannot be run" in err and "checkout" not in err, err
+
+    def test_an_include_that_is_no_file_name_is_named_so(self, repo):
+        repo.commit("odd", **{"elements/odd.bst": "kind: manual\n(@): {a: b}\n"})
+        reasons = [u["reason"] for u in replayed(repo)["unreadable"]]
+        assert reasons == ["is not a file name (included by elements/odd.bst)"]

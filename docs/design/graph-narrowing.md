@@ -28,14 +28,14 @@ such officer.
 
 freedesktop-sdk at `cc867253` (2026-12-04), x86_64, read by `bga churn`
 (`UX-1800`, the command in §9): 1,094 elements that build or assemble, its
-2,610 non-merge commits since 2025-12-05T08:00:00Z, 25 not judged, and the
-other 2,585 replayed one by one (2,390 key at least one element). Each changed
+2,610 non-merge commits since 2025-12-05T08:00:00Z, 36 not judged, and the
+other 2,574 replayed one by one (2,390 key at least one element). Each changed
 file maps to the elements whose key it feeds (the `.bst`, its `(@)` includes,
 its `local`, `patch` and `patch_queue` paths); a commit's cost is the union of
 their blasts under the trigger rule of `compute_rebuild_triggers`
 (`bga/graph/edg.py`): an element re-keys everything with a path to it whose
 last edge is a build edge. Not judged means `project.conf`, a file it
-includes, or over 400 files. The first reading was a prototype's, kept with its
+includes, a local plugin, a plugin junction, or over 400 files. The first reading was a prototype's, kept with its
 output in [`graph-narrowing/`](graph-narrowing/churn-out.txt): 454,547
 re-keyed builds over 1,102 elements; `UX-1800`'s Acceptance Test itemises the
 difference.

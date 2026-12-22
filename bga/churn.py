@@ -38,13 +38,17 @@ class Churn:
     closure: object
 
 
+class _NoGit(ProjectError):
+    """git did not start, which says nothing about the directory."""
+
+
 def _git(project: str, *args: str) -> str:
     # The repository is untrusted: no fsmonitor hook and no signature program it configures.
     command = ["git", "-C", project, "-c", "core.fsmonitor=false", "-c", "log.showSignature=false", *args]
     try:
         done = subprocess.run(command, capture_output=True)
     except OSError as error:
-        raise ProjectError(f"git cannot be run ({error.strerror}).") from error
+        raise _NoGit(f"git cannot be run ({error.strerror}).") from error
     if done.returncode != 0:
         said = done.stderr.decode("utf-8", "replace").strip().splitlines()
         raise ProjectError(f"git {args[0]}: {said[0] if said else done.returncode}")
@@ -67,6 +71,8 @@ def _checkout(project: str) -> str:
         raise ProjectError(f"no project.conf in {project}: not a BuildStream project.")
     try:
         _git(project, "rev-parse", "--show-toplevel")
+    except _NoGit:
+        raise
     except ProjectError as error:
         raise ProjectError(f"{project} is not inside a git checkout ({error}).") from None
     head = _commit(project, "HEAD")
@@ -100,7 +106,17 @@ def _window(project: str, since: Optional[str], head_time: int) -> tuple[list, d
         at = _committed(project, commit)
         return [f"{commit}..HEAD"], {"since": _iso(at), "from": "revision", "since_commit": commit}, at
     at = max(at, 0)
-    return [f"--max-age={at}", "HEAD"], {"since": _iso(at), "from": source}, at
+    return [*_by_date(project, at), "HEAD"], {"since": _iso(at), "from": source}, at
+
+
+def _by_date(project: str, at: int) -> list:
+    """The date filter git has for this; `--since` would stop the walk at the first older commit."""
+    option = f"--since-as-filter=@{at} +0000"
+    try:
+        _git(project, "rev-list", "-n", "1", option, "HEAD", "--")
+    except ProjectError:  # git before 2.37: `history` filters the log by date itself
+        return []
+    return [option]
 
 
 def _read_log(project: str, window: list) -> list[tuple]:
@@ -139,13 +155,23 @@ def _shallow_boundary(project: str) -> set:
         return set(handle.read().split())
 
 
-def _not_judged(files: list, conf_files: set) -> Optional[str]:
+def _not_judged(files: list, project: ProjectGraph) -> Optional[str]:
     """Why a change set cannot be mapped to elements: it moves keys the files do not name."""
     if "project.conf" in files:
         return "project.conf"
-    if conf_files.intersection(files):
+    if project.conf_files.intersection(files):
         return "an include of project.conf"
-    return next((name for name in _REFS if name in files), None)
+    for name in files:
+        if name in _REFS:
+            return name
+        plugin = next((why for path, why in project.plugin_paths.items() if _under(name, path)), None)
+        if plugin:
+            return plugin
+    return None
+
+
+def _under(name: str, path: str) -> bool:
+    return path == "." or name == path or name.startswith(path + "/")
 
 
 class Replay:
@@ -237,9 +263,11 @@ def history(project_dir: str, since: Optional[str] = None, targets=(), options: 
     head_time = _committed(project_dir, head)
     window, resolved, opened = _window(project_dir, since, head_time)
     boundary = _shallow_boundary(project_dir)
-    read = _read_log(project_dir, window)
+    since_date = opened if resolved["from"] != "revision" else 0
+    read = [row for row in _read_log(project_dir, window) if row[1] >= since_date]
     commits = [row for row in read if row[0] not in boundary]
-    merges = int(_git(project_dir, "rev-list", "--count", "--merges", *window, "--").strip())
+    merged = _git(project_dir, "log", "--merges", "--format=%ct", *window, "--").split()
+    merges = sum(int(stamp) >= since_date for stamp in merged)
 
     counts: Counter = Counter()
     reasons: Counter = Counter()
@@ -249,7 +277,7 @@ def history(project_dir: str, since: Optional[str] = None, targets=(), options: 
     gone: dict[str, bool] = {}
     half = (len(replay.population) + 1) // 2
     for commit, stamp, files in commits:
-        reason = _not_judged(files, replay.project.conf_files)
+        reason = _not_judged(files, replay.project)
         if reason is None and len(files) > MAX_FILES:
             reason = f"over {MAX_FILES} files"
         if reason:
@@ -323,18 +351,69 @@ def history(project_dir: str, since: Optional[str] = None, targets=(), options: 
     return Churn(document, masks, replay.closure)
 
 
+_ESCAPES = dict(zip(b'abtnvfr"\\', b'\a\b\t\n\v\f\r"\\'))
+
+
+def _unquoted(line: str) -> str:
+    """A path as git prints it by default: C-quoted when it holds a byte outside ASCII or a control."""
+    if len(line) < 2 or not (line.startswith('"') and line.endswith('"')):
+        return line
+
+    def byte(match) -> bytes:
+        token = match.group(1)
+        if len(token) == 3:
+            return bytes([int(token, 8)])
+        return bytes([_ESCAPES[token[0]]]) if token[0] in _ESCAPES else match.group(0)
+
+    raw = line[1:-1].encode("utf-8", "surrogateescape")
+    return re.sub(rb"\\([0-3][0-7]{2}|.)", byte, raw).decode("utf-8", "surrogateescape")
+
+
 def _listed(project_dir: str, text: str) -> list:
     """Paths from stdin, one per line or NUL-terminated, made relative to the project."""
     root = os.path.abspath(project_dir)
+    prefix = _git(project_dir, "rev-parse", "--show-prefix").rstrip("\n")  # "proj/" below the git root
     paths = []
-    for line in text.split("\0") if "\0" in text else text.splitlines():
+    terminated = "\0" in text  # `-z` output is never quoted
+    for line in text.split("\0") if terminated else text.splitlines():
         if not line:
             continue
-        path = os.path.normpath(line)
+        path = os.path.normpath(line if terminated else _unquoted(line))
         if os.path.isabs(path) and path.startswith(root + os.sep):
             path = os.path.relpath(path, root)
+        # A path from the git root: the project has nothing of that name, and does of the rest.
+        if prefix and path.startswith(prefix) and not os.path.lexists(os.path.join(root, path)):
+            rest = path[len(prefix) :]
+            if os.path.lexists(os.path.join(root, rest)) or not os.path.lexists(os.path.join(root, prefix)):
+                path = rest
         paths.append(path)
     return paths
+
+
+def _unmatched(replay: "Replay", paths: list) -> int:
+    """Listed paths that are no file of the project and feed no element."""
+    root = replay.project.root
+    return sum(
+        os.path.isabs(path)
+        or path.split("/")[0] == ".."
+        or not (os.path.lexists(os.path.join(root, path)) or replay.keyed([path]))
+        for path in paths
+    )
+
+
+def _compared(project_dir: str, spec: str) -> tuple[list, Optional[str]]:
+    """What `git diff` is given for `spec`, and what `REV^!` was compared with when git's own reading is wrong:
+    of a merge it names almost nothing, of a first commit it compares the checkout."""
+    commit = _commit(project_dir, spec[:-2]) if spec.endswith("^!") else None
+    if commit is None:
+        return [spec], None
+    parents = _git(project_dir, "rev-list", "--parents", "-n", "1", commit, "--").split()[1:]
+    if len(parents) == 1:
+        return [spec], None
+    if parents:
+        return [parents[0], commit], "first_parent"
+    empty = _git(project_dir, "hash-object", "-t", "tree", os.devnull).strip()
+    return [empty, commit], "empty_tree"
 
 
 def _range_end(spec: str) -> Optional[str]:
@@ -350,12 +429,13 @@ def _range_end(spec: str) -> Optional[str]:
 def diff(project_dir: str, spec: str, stdin_text: str = "", targets=(), options: Optional[dict] = None) -> Churn:
     """One change set's re-keyed elements: `spec` is a `git diff` range, or `-` for paths read from stdin."""
     head, replay, document = _head_of(project_dir, list(targets), options or {})
-    ends_at = None
+    ends_at, against = None, None
     if spec == "-":
         files = _listed(project_dir, stdin_text)
     else:
         if not spec or spec.startswith("-"):
             raise ProjectError(f"--diff {spec!r} is not a git range.")
+        compared, against = _compared(project_dir, spec)
         try:
             out = _git(
                 project_dir,
@@ -366,7 +446,7 @@ def diff(project_dir: str, spec: str, stdin_text: str = "", targets=(), options:
                 "--relative",
                 "--no-ext-diff",
                 "--end-of-options",
-                spec,
+                *compared,
                 "--",
             )
         except ProjectError as error:
@@ -375,7 +455,7 @@ def diff(project_dir: str, spec: str, stdin_text: str = "", targets=(), options:
         end = _range_end(spec)
         commit = _commit(project_dir, end) if end else None
         ends_at = commit if commit and commit != head else None
-    reason = _not_judged(files, replay.project.conf_files)
+    reason = _not_judged(files, replay.project)
     mask = replay.mask if reason else replay.rekeyed(replay.keyed(files))
     document["diff"] = {
         "range": spec,
@@ -385,6 +465,10 @@ def diff(project_dir: str, spec: str, stdin_text: str = "", targets=(), options:
         "elements": sorted(replay.closure.members(mask)),
         "ends_at": ends_at,
     }
+    if against:
+        document["diff"]["against"] = against
+    if spec == "-":
+        document["diff"]["unmatched"] = _unmatched(replay, files)
     return Churn(document, [mask], replay.closure)
 
 
@@ -422,6 +506,13 @@ def render_diff_notes(document: dict) -> list:
         ]
     else:
         lines = [f"Not judged ({change['not_judged_reason']} changed): printing all {total:,} elements."]
+    if change.get("against"):
+        what = {"first_parent": "a merge's first parent", "empty_tree": "nothing: the commit has no parent"}
+        lines.append(f"{printable(change['range'])} is compared with {what[change['against']]}.")
+    if change.get("unmatched"):
+        lines.append(
+            f"{change['unmatched']:,} of {plural(change['files'], 'listed path')} match nothing in the project."
+        )
     if change["ends_at"]:
         lines.append(
             f"The range ends at {change['ends_at'][:9]}, not at HEAD: the graph is HEAD's checkout all the same."

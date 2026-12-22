@@ -73,9 +73,9 @@ class Repo:
         self.project = self.root / "proj"
         self._day = 0
 
-    def git(self, *args: str) -> str:
+    def git(self, *args: str, when: str | None = None) -> str:
         self._day += 1
-        when = f"2026-01-{self._day % 27 + 1:02d}T12:00:00Z"
+        when = when or f"2026-01-{self._day % 27 + 1:02d}T12:00:00Z"
         env = {
             **os.environ,
             "GIT_CONFIG_GLOBAL": os.devnull,
@@ -96,16 +96,17 @@ class Repo:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
 
-    def commit(self, message: str, **files) -> None:
+    def commit(self, message: str, when: str | None = None, **files) -> None:
         """Stage everything changed (in this throwaway repository) and commit."""
         for path, text in files.items():
             self.write(path, text)
         self.git("add", "--all", ".")
-        self.git("commit", "-q", "--allow-empty", "-m", message)
+        self.git("commit", "-q", "--allow-empty", "-m", message, when=when)
 
-    def touch(self, path: str) -> None:
+    def touch(self, path: str, when: str | None = None) -> None:
         """One commit changing one project file."""
-        self.commit(f"touch {path}", **{path: (self.project / path).read_text(encoding="utf-8") + "# again\n"})
+        text = (self.project / path).read_text(encoding="utf-8") + "# again\n"
+        self.commit(f"touch {path}", when, **{path: text})
 
 
 def build(root: pathlib.Path) -> Repo:

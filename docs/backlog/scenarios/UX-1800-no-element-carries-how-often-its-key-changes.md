@@ -46,7 +46,7 @@ Per-commit graph reconstruction (the graph as of each commit). Durations, which 
 
 *Amended 2026-12-22: the filed figures (12, 2,598, 2,488, 1,102, 454,547) carried prototype defects, measured against BuildStream's keys; steps below.*
 
-On fdsdk at `cc867253`, `--since 2025-12-05T08:00:00Z`, x86_64: 2,610 non-merge commits read, 25 not judged, 2,585 replayed, 2,390 keying an element, 226 re-keying at least half (547) of 1,094 elements, 443,985 re-keyed builds, `components/_private/cmake-stage1.bst` reaches 757. No CI test holds these; the Outcome pastes the command.
+On fdsdk at `cc867253`, `--since 2025-12-05T08:00:00Z`, x86_64: 2,610 non-merge commits read, 36 not judged, 2,574 replayed, 2,390 keying an element, 226 re-keying at least half (547) of 1,094 elements, 443,985 re-keyed builds, `components/_private/cmake-stage1.bst` reaches 757. No CI test holds these; the Outcome pastes the command.
 
 | From 454,547 | Builds |
 |---|---|
@@ -55,6 +55,7 @@ On fdsdk at `cc867253`, `--since 2025-12-05T08:00:00Z`, x86_64: 2,610 non-merge 
 | `project.conf`'s own includes are not judged: an edit to `include/flags.yml` moved 1,069 keys, 0 predicted | -608 |
 | `x.bst:y` where x stages this project follows this project's y | +584 |
 | a junction's `.bst` keys its consumers | +8 |
+| a plugin junction's `.bst` or a local plugin is not judged: 11 more commits set apart, none of which keyed an element | 0 |
 
 A committed three-commit fixture project in `tests/unit/` holds an include shared by two elements and a `(>)` list; a mutation that ignores `(>)` reddens it, and the fixture's last diff prints the two sharing elements and their trigger set as its target list.
 
@@ -67,11 +68,11 @@ A committed three-commit fixture project in `tests/unit/` holds an include share
 
 ```text
 $ bga churn fdsdk --since 2025-12-05T08:00:00Z
-2,390 of 2,585 replayed commits since 2025-12-05T08:00:00Z re-keyed an element; 226 re-keyed at least 547 of 1,094 elements.
+2,390 of 2,574 replayed commits since 2025-12-05T08:00:00Z re-keyed an element; 226 re-keyed at least 547 of 1,094 elements.
 443,985 element builds re-keyed over 364 days. An upper bound per file: a comment-only edit counts.
 Window: 2025-12-05T08:00:00Z to HEAD (2026-12-04T11:48:20Z).
-Commits: 2,610 non-merge read, 313 merges skipped; 25 not judged (an include of project.conf 14, over 400 files 1, project.conf 10).
-Replayed: 0 outside the project, 195 keyed nothing; 156 touched a path gone today.
+Commits: 2,610 non-merge read, 313 merges skipped; 36 not judged (a local plugin 1, a plugin junction 11, an include of project.conf 14, project.conf 10).
+Replayed: 0 outside the project, 184 keyed nothing; 156 touched a path gone today.
 Unreadable include ostree-config.yml: is not a file here (included by elements/vm/config/ostree.bst)
 Unreadable include secure-version.yml: is not a file here (included by elements/vm/minimal-secure/usr-image.bst)
   edited   reach  re-keyed  element
@@ -119,3 +120,18 @@ project and NUL bytes are refused by name.
 
 `accept a - range` first stayed green (`--end-of-options` refuses it too);
 the cell now asserts which refusal spoke.
+
+**After two verifiers**, each cell red without its fix; the 21 pairs still miss 0.
+
+| mutation | red | mutation | red | mutation | red |
+|---|---|---|---|---|---|
+| merge spec as is | 1 | root spec as is | 1 | `element_path` unset | 85 |
+| mapping include stringified | 1 | plugins judged | 3 | junction sources not plugin | 1 |
+| default `elements` | 1 | nested project walked | 2 | junction include unread | 1 |
+| its nested include at root | 1 | quoted path as is | 1 | prefix kept | 1 |
+| unmatched uncounted | 1 | symlink unfollowed | 1 | conf include unresolved | 1 |
+| `--max-age` | 2 | no filter for old git | 1 | failed git as no checkout | 1 |
+| `_REFS` empty | 2 | include order | 1 | `WINDOW_DAYS` | 1 |
+| `>` for `>=` | 1 | `(<)` onto `(<)` | 1 | absolute stdin | 1 |
+| arch first listed | 1 | `reach` unmasked | 1 | `MAX_FILES` 10**9, `>=` | 1, 1 |
+Left: stdout to `/dev/full` and a closed stdin still raise, as elsewhere.

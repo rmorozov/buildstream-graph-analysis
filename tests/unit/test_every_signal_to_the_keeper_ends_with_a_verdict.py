@@ -35,7 +35,8 @@ c = int(os.environ["BGA_KEEPER_CLEAN"].split(":")[0])
 os.write(c, b"A")
 open(tmp + "/up", "w").close()
 """
-RUNS = BST + "while True: time.sleep(60)\n"
+#: Naps: a signal between the last bytecode and a long sleep is handled only when that sleep ends.
+RUNS = BST + "while True: time.sleep(0.2)\n"
 #: The keeper started with one of its functions replaced by `{patch}`, which may read `tmp`.
 BOOT = """
 import os, sys, time

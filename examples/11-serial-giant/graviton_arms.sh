@@ -40,6 +40,7 @@
 set -eu
 MODE=$1
 PROJ=$(cd "$(dirname "$0")" && pwd)
+(cd "$PROJ/../.." && python3 -m tools.host_preflight $([ "$MODE" != memcap ] || echo --memory-cgroup) "$PROJ")  # UX-2551
 OUT=${OUT:-$PWD/arms}
 mkdir -p "$OUT/xdg"
 . "$PROJ/../own_cache.sh"  # UX-2500: the caller's cache is never the one wiped

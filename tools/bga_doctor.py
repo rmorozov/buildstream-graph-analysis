@@ -381,6 +381,16 @@ def check_sleep_policy() -> Optional[dict]:
     )
 
 
+def check_temp_dir() -> dict:
+    """UX-2551: a warning, since a capture runs its shim from the project; two commands do run from the temp dir."""
+    from .host_preflight import temp_dir
+
+    found = temp_dir(tempfile.gettempdir(), WARN)
+    if found["status"] != OK:
+        found["detail"] = ["`bga jobserver doctor` and `bga wrap` over a script need it; a capture does not"]
+    return found
+
+
 def check_scratch(project_dir: Optional[str] = None) -> list[dict]:
     """Can bga execute the shim it writes, and is `TMPDIR` sane?
 
@@ -782,6 +792,7 @@ def run_checks(project_dir: Optional[str] = None) -> list[dict]:
     sleep_policy = check_sleep_policy()
     if sleep_policy:
         checks.append(sleep_policy)
+    checks.append(check_temp_dir())
     checks.extend(check_scratch(project_dir))
     if project_dir:
         checks.append(check_root_spanning_sources(project_dir))

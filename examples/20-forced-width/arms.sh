@@ -19,6 +19,7 @@ width_for() {  # the first of 8/16/32/64 strictly above $1: over any ceiling the
 CAP=$((NCPU / 2)); [ "$CAP" -ge 1 ] || CAP=1
 BUILDERS=$((NCPU / 8)); [ "$BUILDERS" -ge 1 ] || BUILDERS=1
 [ -d "$HERE/files/toolchain" ] || { echo "no $HERE/files/toolchain: run examples/stage_cpp_toolchain.sh first" >&2; exit 1; }
+(cd "$HERE/../.." && python3 -m tools.host_preflight "$HERE")  # UX-2551
 mkdir -p "$OUT/xdg"
 . "$HERE/../own_cache.sh"  # UX-2500: the caller's cache is never the one wiped
 trap 'wipe_own_cache || true' EXIT  # $OUT is uploaded, the cache is up to 20G

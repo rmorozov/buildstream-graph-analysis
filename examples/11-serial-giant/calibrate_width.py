@@ -17,6 +17,7 @@ build here without moving that committed default.
 UX-2500: every build uses a cache of its own under `$OUT` (default: the
 working directory), removed at the end, never the caller's.
 """
+
 import os
 import shutil
 import subprocess
@@ -62,8 +63,7 @@ def build_at(project: str, width: int, run=subprocess.run, env=None) -> float:
         env = dict(os.environ if env is None else env, XDG_CONFIG_HOME=xdg)
         run(["bst"] + lines_option() + ["artifact", "delete", "giant.bst"], cwd=project, env=env, check=False)
         start = time.monotonic()
-        run(["bst"] + lines_option() + ["build", "giant.bst"],
-            cwd=project, env=env, check=True)
+        run(["bst"] + lines_option() + ["build", "giant.bst"], cwd=project, env=env, check=True)
         return time.monotonic() - start
 
 
@@ -80,6 +80,11 @@ def main(argv=None, run=subprocess.run) -> int:
         print("usage: calibrate_width.py PROJECT 1 W2 W3 ...", file=sys.stderr)
         return 2
     project, widths = args[0], sorted({int(w) for w in args[1:]})
+    if run is subprocess.run:  # UX-2551
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+        asked = [sys.executable, "-m", "tools.host_preflight", os.path.abspath(project)]
+        if run(asked, cwd=root).returncode:
+            return 3
     own = tempfile.mkdtemp(prefix="bga-own-cache-", dir=os.path.abspath(os.environ.get("OUT") or os.curdir))
     env = dict(os.environ)
     env.update({f"XDG_{kind}_HOME": os.path.join(own, kind.lower()) for kind in ("CACHE", "DATA", "CONFIG")})

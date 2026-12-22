@@ -164,6 +164,8 @@ def _check(cid, ok, detail, remedy) -> dict:
 
 
 def prerequisites() -> list:
+    from tools.host_preflight import temp_dir
+
     apt = "sudo apt-get install -y bubblewrap lzip gcc make python3-venv time"
     out = [_check("python", sys.version_info >= (3, 9), sys.version.split()[0], "Python 3.9 or newer")]
     for tool in ("bwrap", "gcc", "make", "lzip"):
@@ -174,6 +176,8 @@ def prerequisites() -> list:
     if shutil.which("bwrap"):  # without bwrap the probe has nothing to say past the line above
         remedy = "sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0   # Ubuntu 24.04"
         out.append(_check("userns", userns.returncode == 0, userns.stderr.strip()[-200:] or "bwrap runs", remedy))
+    temp = temp_dir(child_env()["TMPDIR"])  # the legs' helper is built in it and run from it
+    out.append(_check("tmpdir", temp["status"] == "ok", temp["summary"], temp["remedy"]))
     if platform.machine() == "aarch64":  # nix_buildbox stages buildbox at `/`; x86_64's BuildStream wheel bundles it
         nix = pathlib.Path("/nix")
         out.append(

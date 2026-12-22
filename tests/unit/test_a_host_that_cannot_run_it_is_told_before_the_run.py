@@ -1,0 +1,159 @@
+"""UX-2551: a noexec temp dir, a bwrap that is missing or refused, ARM without `/nix` and a cgroup nobody can cap are
+findings with a remedy before the first build or wipe; a host without the fault is not refused."""
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import pytest
+
+from tools import bga_doctor, host_preflight, owner_reading
+
+ROOT = Path(__file__).resolve().parents[2]
+ARMS = "examples/11-serial-giant/graviton_arms.sh"
+GATE = "examples/20-forced-width/arms.sh"
+CALIBRATE = "examples/11-serial-giant/calibrate_width.py"
+
+#: A noexec tmpfs on `$1`, then the rest of the argv.
+NOEXEC = 'mount -t tmpfs -o noexec,mode=1777 none "$1" && shift && exec "$@"'
+
+
+def _mounts():
+    argv = ["unshare", "-Urm", "sh", "-c", NOEXEC, "sh", "/mnt", "true"]
+    return shutil.which("unshare") and subprocess.run(argv, capture_output=True).returncode == 0
+
+
+needs_mount = pytest.mark.skipif(
+    not _mounts(), reason="this host refuses an unprivileged user namespace (unshare -Urm)"
+)
+
+
+def _noexec(temp, argv, **kw):
+    env = {**os.environ, "TMPDIR": str(temp), "PYTHONPATH": str(ROOT), "PYTHONDONTWRITEBYTECODE": "1"}
+    env.pop("BGA_TOKEN", None)
+    argv = ["unshare", "-Urm", "sh", "-c", NOEXEC, "sh", str(temp), *argv]
+    return subprocess.run(argv, env=env, capture_output=True, text=True, timeout=120, **kw)
+
+
+@needs_mount
+def test_the_doctor_warns_of_a_noexec_temp_dir(tmp_path):
+    done = _noexec(tmp_path, [sys.executable, "-m", "tools.bga_doctor"], cwd=ROOT)
+    assert f"[warn] tmpdir-executable: nothing runs from the temp dir {tmp_path}: Permission denied" in done.stdout
+    assert "-> point TMPDIR at" in done.stdout
+
+
+@needs_mount
+def test_the_owner_reading_refuses_a_noexec_temp_dir_the_caller_chose(tmp_path):
+    ask = "from tools import owner_reading as o; print([c for c in o.prerequisites() if not c['ok'] and c['id'] == 'tmpdir'])"
+    done = _noexec(tmp_path, [sys.executable, "-c", ask], cwd=ROOT)
+    assert "nothing runs from the temp dir" in done.stdout and "point TMPDIR at" in done.stdout, done
+
+
+@needs_mount
+def test_the_jobserver_doctor_names_the_temp_dir_and_not_a_traceback(tmp_path):
+    main = "import sys; from bga.cli import main; sys.exit(main())"
+    done = _noexec(tmp_path, [sys.executable, "-c", main, "jobserver", "doctor"], cwd=ROOT)
+    if "no bga-token helper" in done.stderr:
+        pytest.fail(done.stderr)
+    assert done.returncode == 2 and "Traceback" not in done.stderr
+    assert re.search(r"Error: \S+/bga-token would not run: Permission denied\. Point TMPDIR at", done.stderr), (
+        done.stderr
+    )
+
+
+def test_a_temp_dir_that_runs_programs_is_ok_everywhere(tmp_path, monkeypatch):
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    assert host_preflight.temp_dir(str(tmp_path))["status"] == "ok"
+    assert [c for c in owner_reading.prerequisites() if c["id"] == "tmpdir"][0]["ok"]
+    monkeypatch.setattr(tempfile, "tempdir", None)  # python keeps its first answer
+    assert bga_doctor.check_temp_dir()["status"] == "ok"
+    assert list(tmp_path.iterdir()) == []
+    assert "No such file" in host_preflight.runs_from(str(tmp_path / "gone"))
+
+
+BWRAPS = {"refused": "#!/bin/sh\necho 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n", "missing": None}
+
+
+@pytest.mark.parametrize("bwrap", BWRAPS)
+@pytest.mark.parametrize("script", [ARMS, GATE, CALIBRATE])
+def test_an_experiment_without_bwrap_stops_before_it_builds_or_writes(tmp_path, script, bwrap):
+    """PATH is this directory alone, so a host's own bwrap answers nothing."""
+    tools, out = tmp_path / "bin", tmp_path / "out"
+    tools.mkdir()
+    out.mkdir()
+    for name in ("sh", "dirname", "python3", "nproc", "seq", "awk", "date", "mkdir", "rm", "env"):
+        (tools / name).symlink_to(sys.executable if name == "python3" else shutil.which(name))
+    for name in ("bga", "bst"):
+        (tools / name).write_text(f"#!/bin/sh\necho started >> {tmp_path}/builds\n")
+        (tools / name).chmod(0o755)
+    if BWRAPS[bwrap]:
+        (tools / "bwrap").write_text(BWRAPS[bwrap])
+        (tools / "bwrap").chmod(0o755)
+    clone = tmp_path / "clone"
+    for tree in (Path(script).parent, Path("examples/own_cache.sh"), Path("tools"), Path("bga")):
+        (clone / tree).parent.mkdir(parents=True, exist_ok=True)
+        copy = shutil.copytree if (ROOT / tree).is_dir() else shutil.copy2
+        copy(ROOT / tree, clone / tree, **({"symlinks": True} if (ROOT / tree).is_dir() else {}))
+    (clone / "examples/20-forced-width/files/toolchain").mkdir(parents=True, exist_ok=True)
+    argv = (
+        [sys.executable, clone / script, clone / Path(script).parent, "1", "2"]
+        if script == CALIBRATE
+        else ["sh", clone / script, "pairs"]
+    )
+    env = {
+        "PATH": str(tools),
+        "OUT": str(out),
+        "HOME": str(tmp_path),
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONPATH": str(clone),
+    }
+    done = subprocess.run(argv, env=env, cwd=tmp_path, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 3, done.stderr
+    want = "bwrap failed to build a sandbox" if bwrap == "refused" else "bwrap is not on PATH"
+    assert want in done.stderr and "Nothing was built or removed." in done.stderr
+    assert not (tmp_path / "builds").exists() and list(out.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "machine, there, buildbox, asked",
+    [
+        ("x86_64", False, None, 0),
+        ("aarch64", False, None, 1),
+        ("aarch64", True, None, 0),
+        ("aarch64", False, "/bin/x", 0),
+    ],
+)
+def test_nix_is_asked_of_an_arm_host_with_no_buildbox(tmp_path, monkeypatch, machine, there, buildbox, asked):
+    monkeypatch.setattr(host_preflight.platform, "machine", lambda: machine)
+    monkeypatch.setattr(host_preflight.shutil, "which", lambda name: buildbox)
+    root = tmp_path / "nix"
+    if there:
+        root.mkdir()
+    found = host_preflight.nix_store(str(root))
+    assert len(found) == asked and all(f"sudo mkdir -p {root}" in c["remedy"] for c in found)
+
+
+@pytest.mark.parametrize(
+    "controllers, sudo, status",
+    [("cpu memory", 0, "ok"), ("cpu memory", 1, "fail"), ("cpu", 0, "fail"), (None, 0, "fail")],
+)
+def test_a_mode_that_caps_memory_needs_a_cgroup_it_can_cap(tmp_path, monkeypatch, controllers, sudo, status):
+    if controllers:
+        (tmp_path / "cgroup.controllers").write_text(controllers)
+    real = subprocess.run
+    monkeypatch.setattr(host_preflight.subprocess, "run", lambda argv, **kw: real(["sh", "-c", f"exit {sudo}"], **kw))
+    assert host_preflight.memory_cgroup(str(tmp_path))["status"] == status
+
+
+def test_only_the_capped_mode_asks_for_the_cgroup(monkeypatch):
+    monkeypatch.setattr(host_preflight, "check_bwrap", lambda: {"status": "ok"})
+    monkeypatch.setattr(host_preflight, "check_scratch", lambda project: [])
+    monkeypatch.setattr(host_preflight, "nix_store", list)
+    monkeypatch.setattr(host_preflight, "memory_cgroup", lambda: {"status": "fail", "id": "memory-cgroup"})
+    assert host_preflight.findings(".") == []
+    assert [c["id"] for c in host_preflight.findings(".", capped=True)] == ["memory-cgroup"]
+    assert re.search(r'"\$MODE" != memcap \] \|\| echo --memory-cgroup', (ROOT / ARMS).read_text())

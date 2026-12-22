@@ -31,6 +31,8 @@ def _caller(tmp_path, xdg):
     for name in ("bga", "bst"):
         (bin_dir / name).write_text(BUILD)
         (bin_dir / name).chmod(0o755)
+    (bin_dir / "bwrap").write_text("#!/bin/sh\n")  # UX-2551's preflight asks for one
+    (bin_dir / "bwrap").chmod(0o755)
     env = {k: v for k, v in os.environ.items() if not k.startswith("XDG_")}
     env.update(HOME=str(home), PATH=f"{bin_dir}{os.pathsep}{env['PATH']}", SEEN=str(tmp_path / "seen"))
     env.update(OUT=str(tmp_path / "out"), PYTHONPATH=str(ROOT))
@@ -54,6 +56,7 @@ def _project(tmp_path, script):
         copy.write_text(path.read_text())
         copy.chmod(0o755)
     (tmp_path / "examples/20-forced-width/files/toolchain").mkdir(parents=True)
+    (tmp_path / "tools").symlink_to(ROOT / "tools")
     return tmp_path / script.relative_to(ROOT)
 
 

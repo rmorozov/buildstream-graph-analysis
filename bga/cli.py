@@ -2391,6 +2391,13 @@ def cmd_jobserver_doctor(args: argparse.Namespace) -> int:
         done = subprocess.run(
             [helper, 'check'], close_fds=False, capture_output=True, text=True, errors='backslashreplace'
         )
+    except OSError as exc:  # UX-2551: the temp dir it was built in is mounted noexec
+        print(
+            f"Error: {helper} would not run: {exc.strerror}. Point TMPDIR at a directory on a mount with exec, "
+            "or pass --helper.",
+            file=sys.stderr,
+        )
+        return 2
     finally:
         if scratch is not None:
             scratch.cleanup()

@@ -189,6 +189,8 @@ def drain_until_exit(proc, deadline: float, say, cut=lambda: False, begun: bytes
     return _wait_until(proc, deadline, cut)
 
 
+#: UX-1931: BuildStream 2.8.2 hangs on a SIGINT that comes within about 0.1 s of its setting its handler.
+HEARD_S = 1.0
 #: How long the SIGTERM step waits before the kill step.
 TERM_WAIT_S = 30
 #: UX-1931: past the keeper's own drain, whose KILL is at 15 s and whose give-up is at 45 s.
@@ -218,6 +220,7 @@ def start_build(launch, keeper=None, env=None, **popen):
             proc = process_tree.started(_Kept, argv, env=env, pass_fds=(fd,), start_new_session=True, **popen)
         finally:
             signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+        proc.launched = launch  # the keeper's own argv does not show it
         return proc
     except BaseException:  # without an owner a signal that waited raises here, before the caller has `proc` to stop
         if proc is not None:
@@ -335,40 +338,59 @@ def _to_stderr(line: str) -> None:
     print(line, file=sys.stderr, flush=True)
 
 
-def _signal_rest(proc, rows, sig, skip_kept: bool = False) -> None:
-    """`sig` to each recorded build outside `proc`'s group, to its whole group when it leads one. `skip_kept`: not one
-    whose own shim runs and passes the signal on, or bst would get two; `bst build &` in a script starts a shim that
-    ignores SIGINT."""
-    pids = {pid for pid, _start in rows if not skip_kept or process_tree.catches(pid, sig)}
-    for member in rows:
-        with contextlib.suppress(OSError):
-            group = os.getpgid(member[0])
-            kept = skip_kept and process_tree.parent(member[0]) in pids
-            if group == proc.pid or kept or not process_tree.alive(member):
-                continue
-            if group == member[0]:
-                os.killpg(group, sig)
-            else:
-                process_tree.send(member, sig)
-
-
 class _Stop:
     """One stop of `proc`; `rest`, `begun`: `shutdown_build_group`'s."""
 
     def __init__(self, proc, say, owner, rest):
         self.proc, self.say, self.owner, self.rest = proc, say, owner, rest
         self.waited = _Unreaped(proc) if isinstance(proc, _POPEN) else proc
+        self.sig = signal.SIGINT
+        self.told: set = set()  # the recorded builds this stage's signal went to
+        self.deaf: dict = {}  # each that ignored it, and when it was first seen not to
 
     def running(self) -> list:
         return [] if self.rest is None else [row for row in self.rest() if process_tree.alive(row)]
 
     def unanswerable(self) -> bool:
         """A `bst` on a terminal of ours answers SIGINT with a question, its jobs stopped: only a Ctrl-C has someone there
-        to answer it."""
+        to answer it. It asks when stdout and stderr are terminals, whatever stdin is, and not under --no-interactive."""
         if getattr(self.proc, "stdout", None) is not None or self.rest is not None or self.owner.first is None:
             return False
-        asks = stdio_sink.is_terminal(1) and stdio_sink.is_terminal(2)
+        argv = getattr(self.proc, "launched", None) or getattr(self.proc, "args", None) or ()
+        asks = "--no-interactive" not in argv and stdio_sink.is_terminal(1) and stdio_sink.is_terminal(2)
         return asks and any(sig != signal.SIGINT for sig in self.owner.seen)
+
+    def signal(self, sig) -> None:
+        """A stage's signal to the group and to the recorded builds."""
+        self.sig, self.told = sig, set()
+        self.deaf = {row: None for row in self.running() if process_tree.disposes(row[0], sig, "SigIgn")}
+        signal_build_group(self.proc, sig)
+        self.tell()
+
+    def tell(self) -> None:
+        """The stage's signal once to each recorded build, a late one too, to its whole group when it leads one. Not while
+        it ignores it, as `bst build &` in a script does until it sets its handler, nor for `HEARD_S` more; not to one the
+        group's signal reached, nor at SIGINT to one whose own shim passes it on: two would cost `bst` its summary."""
+        rows, sig = self.running(), self.sig
+        shims = {pid for pid, _start in rows if sig == signal.SIGINT and process_tree.disposes(pid, sig, "SigCgt")}
+        for member in [row for row in rows if row not in self.told]:
+            with contextlib.suppress(OSError):
+                group = os.getpgid(member[0])
+                if process_tree.disposes(member[0], sig, "SigIgn"):
+                    self.deaf[member] = None
+                    continue
+                if member in self.deaf:
+                    self.deaf[member] = self.deaf[member] or time.monotonic()
+                    if time.monotonic() - self.deaf[member] < HEARD_S:
+                        continue
+                self.told.add(member)
+                reached = group == self.proc.pid and member not in self.deaf
+                if reached or process_tree.parent(member[0]) in shims or not process_tree.alive(member):
+                    continue
+                if group == member[0]:
+                    os.killpg(group, sig)
+                else:
+                    process_tree.send(member, sig)
 
     def ended(self, deadline: float, begun: bytes = b"", hopeless=lambda: False) -> bool:
         """Whether the build ended before `deadline` or the next counted signal, which this then has acted on."""
@@ -376,6 +398,7 @@ class _Stop:
 
         def cut() -> bool:
             self.owner.reap()
+            self.tell()
             return self.owner.presses > asked or hopeless()
 
         done = drain_until_exit(self.waited, deadline, self.say, cut, begun)
@@ -406,8 +429,7 @@ class _Stop:
             self.say(
                 f"waiting up to {grace:g}s for the build to stop and print its summary; interrupt again to end the wait"
             )
-        signal_build_group(self.proc, signal.SIGINT)
-        _signal_rest(self.proc, self.running(), signal.SIGINT, skip_kept=True)
+        self.signal(signal.SIGINT)
         # UX-175: draining *is* the wait. `proc.wait(timeout=grace)` left the
         # pipe unread for the whole window.
         began = time.monotonic()
@@ -424,8 +446,7 @@ class _Stop:
 
     def escalate(self) -> None:
         """SIGTERM, then the kill step."""
-        signal_build_group(self.proc, signal.SIGTERM)
-        _signal_rest(self.proc, self.running(), signal.SIGTERM)
+        self.signal(signal.SIGTERM)
         ended = self.ended(time.monotonic() + TERM_WAIT_S)
         kill_signal = getattr(self.proc, "kill_signal", None)
         if not ended:
@@ -546,6 +567,8 @@ SHIM_DIR_ENV = "BGA_BST_SHIM_DIR"
 SHIM_INHIBIT_ENV = "BGA_BST_SHIM_INHIBIT"
 MORE_BUILDS_NAME = "more-builds.txt"
 SHIMS_NAME = "shims.txt"  # UX-1931: `pid start` of each `bst` a shim ran, and of the recording shim
+SHIM_MARK_ENV = "BGA_BST_SHIM_RAN"  # in the environment of each `bst` a shim starts: that shim's directory
+STOPPING_NAME = "stopping"  # made before the shims' records are read; a shim records itself, then looks for it
 NO_BST_BUILD_EXIT = 2
 WRAPPER_JOBSERVER_REFUSAL = (
     "Error: --jobserver needs the `bst` command itself (`-- bst build TARGET`): it reads the "
@@ -614,6 +637,11 @@ def _recorded(path: str) -> list[tuple]:
         return []
 
 
+def _stopping(shim_dir: str) -> bool:
+    """Whether the capture that wrote this shim stops, or is over and its scratch gone."""
+    return os.path.exists(os.path.join(shim_dir, STOPPING_NAME)) or not os.path.isdir(shim_dir)
+
+
 def shim_main(argv: list[str]) -> int:
     """The `bst` a wrapper finds: records its first `build`, passes the rest through."""
     shim_dir = os.environ.get(SHIM_DIR_ENV) or os.path.dirname(os.path.abspath(sys.argv[0]))
@@ -623,6 +651,10 @@ def shim_main(argv: list[str]) -> int:
         return 127
     log_path = os.environ.get(SHIM_LOG_ENV)
     _record_pid(os.path.join(shim_dir, SHIMS_NAME), os.getpid())  # the pid and its start time survive the execv
+    if _stopping(shim_dir):  # after the record: the stop sees that, or this sees the stop
+        print(f"bga: the capture is stopping, so `bst {' '.join(argv)}` was not started.", file=sys.stderr)
+        return 128 + signal.SIGINT
+    os.environ[SHIM_MARK_ENV] = shim_dir
     if log_path and bst_subcommand(["bst", *argv]) == "build":
         try:
             fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
@@ -667,10 +699,12 @@ def run_wrapper_command(project_dir: str, cmd: list, log_path: str, env=None, sh
         owner, shims = capture_owner.current(), os.path.join(shim_dir, SHIMS_NAME)
         with owner.held():
             proc = process_tree.started(subprocess.Popen, cmd, cwd=project_dir, env=env, start_new_session=True)
-            owner.wrapper = proc
+            owner.wrapper, owner.shim = proc, (os.path.join(shim_dir, "bst"), f"{SHIM_MARK_ENV}={shim_dir}")
             try:
                 returncode = wait_open(proc, owner)
             except BaseException:
+                with contextlib.suppress(OSError):  # before the first read of the records
+                    open(os.path.join(shim_dir, STOPPING_NAME), "w").close()
                 shutdown_build_group(proc, emit=_to_stderr, rest=lambda: _recorded(shims))
                 raise
             finally:
@@ -875,6 +909,7 @@ def run_wrapped(project_dir: str, cmd: list, out_f, env=None, inhibit: bool = Fa
     )
 
     begun = bytearray()  # a line whose end has not come
+    owner.building = True
     try:
         if owner.shims:
             _record_pid(owner.shims, proc.pid)
@@ -900,6 +935,8 @@ def run_wrapped(project_dir: str, cmd: list, out_f, env=None, inhibit: bool = Fa
         if log.fault is not None and not isinstance(error, OSError):
             raise error from log.fault  # the caller names the log the OS refused
         raise
+    finally:
+        owner.building = False
 
     emit(_clock_line("end", suspend.clocks()))
     emit(f"Return code: {proc.returncode}")

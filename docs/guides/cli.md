@@ -190,6 +190,7 @@ deserves an answer:
 | `BGA_VCPU_SOCK` | the unix socket path `tools/vcpu/payload.c` sends its `charge` line to; default `model/vcpu.sock` in `BST_TRACE_LOG`'s directory, the modelled capture's listener (`UX-2272`) | `tools/vcpu/payload.c` |
 | `BGA_BST_SHIM_DIR` | the directory holding the `bst` shim, set by `tools/bst_run_wrapped.py` into the wrapped `bst` so the shim and the wrapper agree on one place (`UX-1322`); plumbing between wrapper and shim, not a switch | `tools/bst_run_wrapped.py` |
 | `BGA_BST_SHIM_INHIBIT` | read by the shim to run `run_wrapped(inhibit=True)`, set when the wrapper asks for it (`UX-1322`); plumbing between wrapper and shim, not a switch | `tools/bst_run_wrapped.py` |
+| `BGA_BST_SHIM_RAN` | the shim's directory, set by the shim on the `bst` it starts, so that the stop of an interrupted capture knows that `bst` and what it runs from the wrapper's own services (`UX-1931`); plumbing, not a switch | `tools/bst_run_wrapped.py` |
 | `BGA_BST_SHIM_LOG` | the log path the shim writes and the wrapper reads back after the build (`UX-1322`); plumbing between wrapper and shim, not a switch | `tools/bst_run_wrapped.py` |
 
 The capture path's own namespace, `BST_TRACE_*` — how `bga snapshot`
@@ -2032,11 +2033,13 @@ by `tests/unit/test_the_exit_table_derives_from_the_codes.py`.
   is the wrapper's session and each `bst` it ran, and whatever else it started
   in a session of its own (`setsid service &`) is left running and named on
   stderr (`UX-1931`). A process whose parent had left before the first signal
-  is neither ended nor named. Under `--bst-patch jobserver` the third Ctrl-C
+  is neither ended nor named, a `bst` excepted. A `bst` the wrapper comes to
+  after the signal is not started. Under `--bst-patch jobserver` the third Ctrl-C
   waits for `bst`'s keeper, which drains the build's tree first (15 s
   measured). A `bst` that writes to your terminal itself (no `--wrapped-log`
   or `--run-dir`) asks what to do at a Ctrl-C, and gets `SIGTERM` instead when
-  the terminal closed or a `SIGTERM` came, since nobody is there to answer.
+  the terminal closed or a `SIGTERM` came, since nobody is there to answer;
+  under `bst --no-interactive` it never asks, and gets `SIGINT` as ever.
 
 This table is `bga`'s own codes; `bga snapshot` does not map into it for
 the wrapped build's outcome (line 194 above) — a `bst` that dies at

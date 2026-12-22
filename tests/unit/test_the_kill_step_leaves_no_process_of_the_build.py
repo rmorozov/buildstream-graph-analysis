@@ -224,21 +224,22 @@ def test_a_reaped_leaders_number_is_not_signalled(tag, quick):
     row = process_tree.identity(build.pid)
     bst_run_wrapped.shutdown_build_group(wrapper, grace=0.3, rest=lambda: [row])
     assert build.wait(30) == -KILL
-    assert stranger.poll() is None and set(capture_cells.tagged(tag["tag"])) >= {stranger.pid}
+    with pytest.raises(subprocess.TimeoutExpired):  # a SIGKILL takes a moment to show
+        stranger.wait(0.5)
 
 
 @pytest.mark.parametrize("shim", ["passes it on", "ignores it"])
 def test_a_build_gets_one_sigint_from_its_shim_or_from_us(tag, quick, monkeypatch, shim):
     """Two could coalesce or cost `bst` its summary; none, under a shell's `&`, and the build runs on for the grace."""
-    build = "import time; time.sleep(60)"
+    build = "import signal, sys, time\nsignal.signal(2, lambda *_: sys.exit())\ntime.sleep(60)"
     code = f"import signal, subprocess, sys, time\nsignal.signal(2, {'signal.SIG_IGN' if 'ign' in shim else 'print'})\n"
     code += f"one = subprocess.Popen([sys.executable, '-c', {build!r}], start_new_session=True)\n"
-    code += "print(one.pid, flush=True); time.sleep(60)"
+    code += "print(one.pid, flush=True); one.wait()"
     proc = bst_run_wrapped.start_build([sys.executable, "-c", code], env=tag["env"], stdout=subprocess.PIPE)
     bst, sent, killpg = int(proc.stdout.readline()), [], os.killpg
     rows = [process_tree.identity(proc.pid), process_tree.identity(bst)]
     monkeypatch.setattr(os, "killpg", lambda group, sig: sent.append((group, sig)) or killpg(group, sig))
-    bst_run_wrapped.shutdown_build_group(proc, grace=0.3, rest=lambda: rows)
+    bst_run_wrapped.shutdown_build_group(proc, grace=0.3 if "passes" in shim else 30, rest=lambda: rows)
     assert (proc.pid, INT) in sent and ((bst, INT) in sent) == (shim == "ignores it")
 
 
@@ -335,6 +336,45 @@ def test_a_build_its_wrapper_left_running_is_ended_as_a_build(tmp_path):
     """The wrapper went before its `bst`, whose record went with the scratch: the sweep still knows it is no service."""
     wrapper = "#!/bin/sh\nsetsid bst build core.bst &\nwhile [ ! -e $CELL_MARK ]; do sleep 0.05; done\n"
     with Cell(tmp_path, wrapper=wrapper, patch='hit(t, "_dump_report", 15)') as cell:
+        cell.start()
+        assert cell.wait() == 128 + TERM
+        assert cell.left() == {} and "for itself" not in cell.said()
+
+
+def test_what_a_dead_build_left_with_no_environment_is_still_its_own(tag, tmp_path):
+    """A sandbox's processes have a cleared one, so only their session, the recorded number, says whose they are."""
+    bst = tmp_path / "bst"
+    bst.write_text("#!/bin/sh\nenv -i sleep 60 >/dev/null 2>&1 &\necho $! > left\nsleep 0.3\n")
+    bst.chmod(0o755)
+    code = f"""
+import os, sys
+from tools import bst_run_wrapped, capture_owner, process_tree
+owner = capture_owner.Owner()
+capture_owner.current = lambda: owner
+process_tree.adopt_orphans(True)
+env = {{**os.environ, "PATH": {str(tmp_path)!r} + ":" + os.environ["PATH"]}}
+bst_run_wrapped.run_wrapper_command({str(tmp_path)!r}, ["sh", "-c", "bst build x.bst; exit 0"], {str(tmp_path / "log")!r}, env=env)
+left = int(open({str(tmp_path / "left")!r}).read())
+print(left in {{pid for pid, _start in owner.left(process_tree.scan())}})
+os.kill(left, 9)
+"""
+    assert _run(tag, code) == "True\n"
+
+
+def test_a_build_recorded_after_the_wrapper_left_is_ended_as_a_build(tmp_path):
+    """Its record comes after the last read of them: its environment says whose it is."""
+    late = "while [ ! -e $CELL_MARK.poolstop ]; do sleep 0.05; done; exec bst build late.bst"
+    waits = """
+stop_ = lifecycle.Pool.stop
+def stop_and_wait(self):
+    got = stop_(self)
+    while not os.path.exists(mark + ".late.bst"): time.sleep(0.01)
+    return got
+lifecycle.Pool.stop = stop_and_wait
+hit(t, "_dump_report", 15)
+"""
+    wrapper = f"#!/bin/sh\nsetsid sh -c '{late}' &\nbst build core.bst\n"
+    with Cell(tmp_path, wrapper=wrapper, patch=waits, CELL_SECONDS_core="0.1") as cell:
         cell.start()
         assert cell.wait() == 128 + TERM
         assert cell.left() == {} and "for itself" not in cell.said()

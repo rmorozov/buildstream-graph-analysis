@@ -61,13 +61,19 @@ else:
 if mode in ("slow", "asks"):  # to SIGINT, and stops at SIGTERM; one that asks hears nothing more until answered
     signal.signal(2, lambda *_: mode == "asks" and signal.pthread_sigmask(signal.SIG_BLOCK, [15]))
     signal.signal(15, lambda *_: stop.append(1))
+if env("CELL_LATE_S"):  # as bst 2.8.2: loads first, its SIGINT as inherited, and hangs on one just after its handler is up
+    signal.signal(2, first := signal.getsignal(2) if signal.getsignal(2) == signal.SIG_IGN else signal.SIG_IGN)
+    open(mark + ".loading." + name, "w").close()
+    time.sleep(float(env("CELL_LATE_S")))
+    up = time.time()
+    signal.signal(2, lambda *_: stop.append(1) if time.time() - up > 0.3 else signal.signal(2, first))
 print("fake build started", flush=True)
 with open(mark + "." + name, "w") as handle:
     handle.write(str(os.getpid()))
 open(mark, "w").close()
 while mode == "flood" and not stop:
     print("x" * 400, flush=True)
-end = time.time() + float(env("CELL_SECONDS", "60"))
+end = time.time() + float(env("CELL_SECONDS_" + name.split(".")[0], env("CELL_SECONDS", "60")))
 while not stop and time.time() < end:
     time.sleep(0.02)
 if stop:
@@ -157,6 +163,27 @@ run = t.run_traced_build
 t.run_traced_build = lambda project, cmd, *args, **more: run(project, t.Launched(cmd, cmd), *args, **more)
 """
 
+
+def slow_shim(before: float = 0.0, after: float = 0.0) -> str:
+    """Each shim sleeps `before` its first line, once `mark`.shim is there, and `after` it saw no stop, just before it
+    starts `bst`, once `mark`.past is."""
+    first = f"import os, sys, time\nopen(os.environ['CELL_MARK'] + '.shim', 'w').close()\ntime.sleep({before})\n"
+    last = "import tools.bst_run_wrapped as w\nlook = w._stopping\ndef past(where):\n    if look(where): return True\n"
+    last += f"    open(os.environ['CELL_MARK'] + '.past', 'w').close()\n    time.sleep({after})\nw._stopping = past\nsys.exit("
+    return f"""
+from tools import bst_run_wrapped
+write_shim = bst_run_wrapped.write_bst_shim
+def slow(where):
+    path = write_shim(where)
+    with open(path) as handle:
+        text = handle.read().replace("import sys\\n", {first!r}, 1).replace("sys.exit(", {last if after else "sys.exit("!r}, 1)
+    with open(path, "w") as handle:
+        handle.write(text)
+    return path
+bst_run_wrapped.write_bst_shim = slow
+"""
+
+
 SLOW_REPORT = """
 report = t._dump_report
 t._dump_report = lambda *args: time.sleep(0.5) or report(*args)
@@ -210,10 +237,20 @@ def free_of(tag: str) -> dict:
 
 class Cell:
     """One capture. `drive`: `capture` or `snapshot`; `wrapper`: a script's text in place of `bst build core.bst`; `log`:
-    whether `bst` writes to a pipe of the capture's, for `--wrapped-log`, or to its stdout."""
+    whether `bst` writes to a pipe of the capture's, for `--wrapped-log`, or to its stdout; `flags`: `bst`'s own."""
 
     def __init__(
-        self, where, mode="graceful", drive="capture", wrapper=None, patch="", before="", extra=(), log=True, **env
+        self,
+        where,
+        mode="graceful",
+        drive="capture",
+        wrapper=None,
+        patch="",
+        before="",
+        extra=(),
+        log=True,
+        flags=(),
+        **env,
     ):
         self.where = where = pathlib.Path(tempfile.mkdtemp(prefix="cell-", dir=where))
         self.project, self.mark, self.out, self.log = where / "proj", where / "mark", where / "out.json", where / "log"
@@ -224,7 +261,7 @@ class Cell:
         bst.write_text(FAKE_BST.replace("{python}", sys.executable))
         bst.chmod(0o755)
         (where / "bin" / "buildbox-casd").symlink_to(shutil.which(sys.executable) or sys.executable)
-        cmd = ["bst", "build", "core.bst"]
+        cmd = ["bst", *flags, "build", "core.bst"]
         if wrapper is not None:
             script = self.project / "wrapper.sh"
             script.write_text(wrapper)
@@ -358,27 +395,34 @@ class Cell:
 
 #: What `_storm_run` takes for an unsignalled exit of each kind: the fake `bst`'s log names no target, so a snapshot of it
 #: has no run directory, and a refused status write is an error like any other.
-PLAIN = {"direct": 0, "terminal": 0, "wrapper": 0, "snapshot": 1, "refused": 1}
+PLAIN = {"direct": 0, "terminal": 0, "wrapper": 0, "background": 0, "snapshot": 1, "refused": 1}
+WRAPPERS = {
+    "wrapper": "#!/bin/sh\nbst build core.bst\n",
+    "background": '#!/bin/sh\nbst build core.bst &\n: > "$CELL_MARK.w"\nwait\n',
+}
 
 
 def _storm_run(where, seed: int) -> list:
     """One seeded capture under 1-3 signals; what is wrong with what it left, `[]` for nothing."""
     rng = random.Random(seed)
-    kind = rng.choice(["direct", "refused", "terminal", "wrapper", "snapshot"])
+    kind = rng.choice(["direct", "refused", "terminal", "wrapper", "background", "snapshot"])
     signals = [rng.choice([signal.SIGHUP, signal.SIGINT, signal.SIGTERM]) for _ in range(rng.choice([1, 2, 3]))]
     gaps = [rng.uniform(0.05, 1.6)] + [rng.choice([0.0005, 0.2, 1.1]) for _ in signals[1:]]
     if kind == "terminal":
         signals[0] = signal.SIGHUP  # the kernel's, as the terminal goes
+    if kind == "background":
+        gaps[0] = rng.uniform(0, 0.3)  # as its shim starts
     mode = rng.choice(["graceful", "stubborn"])
+    shim = slow_shim(before=rng.uniform(0, 0.4)) if kind == "background" else ""
     cell = Cell(
         where,
         mode=mode,
         drive="snapshot" if kind == "snapshot" else "capture",
-        wrapper="#!/bin/sh\nbst build core.bst\n" if kind == "wrapper" else None,
+        wrapper=WRAPPERS.get(kind),
         extra=("--jobserver", "4") if kind == "snapshot" else (),
-        patch=SLOW_REPORT + (REFUSED_STATUS if kind == "refused" else ""),
-        CELL_SECONDS="0.6",
-        BGA_INTERRUPT_GRACE_SECONDS="2",
+        patch=SLOW_REPORT + (REFUSED_STATUS if kind == "refused" else "") + shim,
+        CELL_SECONDS="8" if shim else "0.6",  # longer than its grace: an end by itself is one no signal brought
+        BGA_INTERRUPT_GRACE_SECONDS="5" if shim else "2",
     )
     with cell:
         master, shown, sent, began, running = None, b"", [], 0.0, False
@@ -386,6 +430,8 @@ def _storm_run(where, seed: int) -> list:
             master = cell.on_terminal()
         else:
             cell.start()
+        if kind == "background":
+            cell.built(".w")
         for sig, gap in zip(signals, gaps):
             time.sleep(gap)
             if cell.proc.poll() is None:
@@ -405,6 +451,8 @@ def _storm_run(where, seed: int) -> list:
         wrong = _wrong_status(cell, kind, sent, gaps, status, said, began) + _wrong_left(cell, kind, said)
         if running and mode == "graceful" and len(sent) == 1 and not cell.ended():
             wrong.append("bst was not let stop by itself")
+        if shim and mode == "graceful" and len(sent) == 1 and cell.mark.exists() and cell.ended() != "stopped":
+            wrong.append("a bst its shim started late was not told to stop")
         if wrong:
             return [
                 f"seed {seed} {kind} {mode} {[s.name for s in sent]} {[round(g, 4) for g in gaps]} -> {status}",
@@ -423,7 +471,8 @@ def _wrong_status(cell, kind, sent, gaps, status, said, began) -> list:
     wanted = {128 + int(sig) for sig in first} if sent else {PLAIN[kind]}
     owned = cell.mark.exists() or "Compiling the trace hook" in said
     left = pathlib.Path(f"{cell.mark}.left")  # `main` returned; a refused write raises instead, and leaves no such file
-    late = began > float(left.read_text()) - 0.1 if left.exists() else kind == "refused"
+    returned = left.read_text() if left.exists() else None  # empty: a signal's default action came as it was written
+    late = kind == "refused" if returned is None else not returned or began > float(returned) - 0.1
     done = cell.ended() == "completed" and float(cell.end_row()[0]) < began and late
     if done:
         wanted |= {PLAIN[kind]} | {-int(sig) for sig in sent}
@@ -443,6 +492,8 @@ def _wrong_left(cell, kind, said) -> list:
     child = "bst-shim/bst" in said or "Fatal Python error: init_" in said
     if ours and owned and not child and kind != "refused":
         wrong.append("a traceback: " + said.strip().splitlines()[-1][:100])
+    if "started for itself" in said:
+        wrong.append("a build was taken for the wrapper's own service")
     if ran and "Nothing was captured" in said:
         wrong.append("said nothing was captured")
     stopped = pathlib.Path(f"{cell.mark}.poolstop")

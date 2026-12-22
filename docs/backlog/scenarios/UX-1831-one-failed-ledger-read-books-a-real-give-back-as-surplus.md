@@ -151,3 +151,18 @@ reuse of `inv`, real TERM and HUP to stop.
    late_then_claim`). Answer: a claim whose holders' rows name more tokens than it lends keeps none of them.
 7. **Medium · ordering · pre-existing** - stop left one holder's tokens of two proxies open (`p6.py stop_two`). Answer: 5's.
 8. **Low** - `p8.py outage_two_exits` holds now; the rest are round 254's Breaker Lows.
+
+### Pass 4 (e8e2b398b, the answers to pass 3; its scripts: `breaker-4/`)
+
+**new Highs: 0**
+
+1. **Medium · failed-write · new** - a mint's byte read, the next proxy read failed and the count too: the last look stood,
+   and the expiry closed and paid a live holder on it (`q1.py stale_look`: 5/4). Answer: a failed drain leaves no look.
+2. **Medium · ordering · new** - the stop closed a dead holder's vault token, unpaid, for the element its row names (`q1.py
+   stop_vault_tag`: 3/4). Answer: no exit closes a hold drawn from the vault; an element still running at stop had it too.
+3. **Medium · failed-write · new** - the exit's drain and the claim's both failed, nothing was granted, and the stop never
+   ended that run: a hold outlasted its payment (`q1.py two_eio_claim_stop`). Answer: the stop ends a run still owed.
+4. **Medium · failed-write · pre-existing** - a close left pending by an outage takes the next sandbox's live hold (`q2.py`:
+   5/4, the same on main). Filed as `UX-2730`.
+5. Found while answering: `_living` asked its holders in a set's order, so seed 51's walk moved with the hash seed (14 of 64
+   missed its defer). Answer: row order.

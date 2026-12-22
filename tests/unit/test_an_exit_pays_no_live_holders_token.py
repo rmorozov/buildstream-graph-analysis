@@ -820,3 +820,66 @@ def test_a_byte_parked_across_a_claim_is_placed_after_the_next_exit(make_rig, mo
     for _ in range(3):
         _tick(rig)
     assert _books(rig) == (rig.pool, 0, {})
+
+
+def test_a_look_whose_proxy_read_failed_pays_nobody(make_rig, monkeypatch):  # noqa: F811
+    """A mint's byte is read, the next proxy read fails and so does the count: nothing was seen, and one still holds."""
+    rig = make_rig(mode="dec")
+    (holder,) = _exited(rig)
+    os.write(rig.proxy["e"], b"+")
+    real, seen = broker_mod._read_tokens, []
+
+    def read(fd, count):
+        if fd == rig.proxy["e"]:
+            seen.append(fd)
+            if len(seen) == 2:
+                raise OSError(5, "EIO")
+        return real(fd, count)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(broker_mod, "_read_tokens", read)
+        _fail_opens(patch, rig.ledger, range(1, 2))
+        _tick(rig)
+        assert len(seen) == 2 and rig.broker.debt["e"] == {"undecided": 1}
+    for _ in range(4):
+        _tick(rig)
+    assert holder.poll() is None and rig.rows("closed") == []
+    assert _books(rig) == (rig.pool - 1, 1, {"unclaimed": 1})
+
+
+@pytest.mark.parametrize("element", ["e", "f"], ids=["exited", "running"])
+def test_a_stop_leaves_a_dead_vault_holders_token_to_the_audit(make_rig, element):  # noqa: F811
+    """Its row names the element, its token is the vault's: no exit pays it, so none closes its hold."""
+    rig = make_rig(mode="dec", elements=("e", "f"))
+    rig.start("e", nonce="e", max_jobs=2)
+    rig.start("f", nonce="f", max_jobs=2)
+    rig.broker.tick()
+    rig.exit("e")
+    for _ in range(3):
+        _tick(rig)
+    holder = rig.sleeper()
+    rig.take(rig.vault, holder.pid, element=element)
+    rig.reap(holder)
+    rig.row(rig.ledger, event="final", source="controller", vault=0, pool=rig.pool, balanced=None, t=time.time())
+    rig.broker.stop()
+    (final,) = (row for row in rig.rows("final") if row["source"] == "broker")
+    assert (final["balanced"], final["vault"], final["outstanding"]) == (True, rig.pool, 0)
+
+
+def test_a_stop_closes_the_holds_of_a_claim_that_could_read_nothing(make_rig, monkeypatch):  # noqa: F811
+    """The exit's drain fails and the claim's: the element runs with no grant, its last exit still owed."""
+    rig = make_rig(mode="dec")
+    rig.start(max_jobs=9)
+    rig.broker.tick()
+    holder = rig.sleeper()
+    rig.take(rig.proxy["e"], holder.pid, element="e")
+    with monkeypatch.context() as patch:
+        patch.setattr(broker_mod, "_read_tokens", _refuse(rig.proxy["e"]))
+        rig.exit()
+        rig.start(nonce="n2", max_jobs=9)
+        _tick(rig)
+    assert rig.broker.debt["e"].keys() == {"undrained"} and not rig.broker.granted["e"]
+    rig.row(rig.ledger, event="final", source="controller", vault=0, pool=rig.pool, balanced=None, t=time.time())
+    rig.broker.stop()
+    (final,) = (row for row in rig.rows("final") if row["source"] == "broker")
+    assert (final["balanced"], final["vault"], final["outstanding"]) == (True, rig.pool, 0)

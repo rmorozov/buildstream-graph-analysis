@@ -300,6 +300,7 @@ class Broker:
         finally:
             self._book_drain(element, got, took, gave)  # an interrupt after a read books its bytes, on the safe side
         if failed:
+            self._looks[element].rows = None  # some bytes may be read, but nothing was seen: look again before paying
             return
         room = self._room(element, took, gave)
         look = self._looks[element]
@@ -381,7 +382,8 @@ class Broker:
         gone = {}
         for key, counts in holders.let_go.items():
             gone[key] = sum(n for (own, fifo), n in counts.items() if self._source(fifo, own, key)[1] == element)
-        lives = {key for key in found.keys() | {key for key, back in gone.items() if back} if _holder_lives(key)}
+        either = found | {key: back for key, back in gone.items() if back}  # in row order, never a set's
+        lives = [key for key in either if _holder_lives(key)]
         return {key: found.get(key, 0) for key in lives}, sum(gone.get(key, 0) for key in lives)
 
     def _counts(self, element: str) -> Optional[tuple]:
@@ -553,6 +555,7 @@ class Broker:
         for key, holds in list(holders.holds.items()):
             for element in sorted(self._unclosed):  # UX-1552: a reused key's holds each close with their own sandbox
                 mine = [h for h in holds if h[3] == element and key not in self._looks[element].held]
+                mine = [h for h in mine if self._source(h[4], h[3])[0] != "vault"]  # its token is no exit's to pay
                 for own in dict.fromkeys(hold[3] for hold in mine):  # one row per acquire `element`: its `of`
                     self._close_group(holders, key, element, [hold for hold in mine if hold[3] == own])
             for element, group in self._untagged(holders, key):
@@ -871,7 +874,8 @@ class Broker:
         for look in self._looks.values():
             look.held = {}  # every hold's token is paid below: each closes
         self._scan_done()  # UX-1462 review 2: a sandbox that exited after the last poll drains before the books
-        for element in [element for element, tokens in self.granted.items() if tokens]:
+        again = self.running & self.debt.keys()  # running again, its last exit still owed: a claim whose reads failed
+        for element in [element for element, tokens in self.granted.items() if tokens or element in again]:
             self._live.pop(element, None)  # bst has exited by stop: a proxy still lent, its marker never written
             self.note_done(element)
         for element, fd in self.proxy_fds.items():  # UX-1462 review 3: a `+` after an exit refund is a second copy

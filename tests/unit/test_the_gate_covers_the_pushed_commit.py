@@ -248,7 +248,7 @@ class TestTheEscapeHatch:
 
 #: Every check `make push-check` runs, prerequisites included, as a
 #: substring of the stubbed command line that runs it.
-PUSH_CHECKS = ("pymarkdown", "ruff", "dev_baseline.py", "dev_touching.py", "dev_sizes.py", "dev_close_task.py")
+PUSH_CHECKS = ("pymarkdown", "ruff", "dev_baseline.py", "dev_push_tests.py", "dev_sizes.py", "dev_close_task.py")
 
 #: The changed-docs selector prints one file, so `xargs -r` has something to lint.
 STUB = (
@@ -295,7 +295,7 @@ class TestThePushCheckWritesTheMarkerOnlyOnGreen:
         missing = [one for one in PUSH_CHECKS if one not in done.stdout]
         assert not missing, (missing, done.stdout)
         assert "merge-base HEAD origin/main" in done.stdout, done.stdout
-        assert "dev_touching.py --base \"$base\"" in done.stdout, done.stdout
+        assert "dev_push_tests.py --base \"$base\"" in done.stdout, done.stdout
 
     def test_all_green_writes_the_marker_naming_head(self, repo, tmp_path):
         done = self._push_check(repo, tmp_path, "no-such-check")

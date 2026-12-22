@@ -4,6 +4,7 @@ name: Timing
 # default branch, both gates against CI's own record; each tool's `--carry`
 # (UX-442) reds only when two consecutive scheduled runs agree, from a
 # carry family of this workflow's own so ci.yml's series never mixes in.
+# `UX-2691`: and the small tier single-process, which held every push to main for 50 minutes more.
 on:
   schedule:
     - cron: "30 4 * * *"
@@ -125,3 +126,37 @@ jobs:
             || echo "a gate wrote no summary."
           echo "red at a timing gate on two consecutive scheduled runs (UX-1121)"
           exit 1
+
+  # `UX-336`: the suite runs `-n auto` everywhere else, so an ordering assumption xdist hides would ship.
+  # The timeout is a hang backstop, `SMALL_TIER_BACKSTOP_1P_S` in tests/tiers.py (`UX-421`).
+  single-process:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-tags: true
+          fetch-depth: 0
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: pip install -e ".[dev]"
+
+      - name: Install strace
+        run: sudo apt-get update && sudo apt-get install -y strace
+
+      - name: Read the records branch the tier reads
+        run: python tools/dev_records.py fetch || true
+
+      - name: Allow a user namespace to mount
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Test (small tier, single process)
+        run: tools/ci_lab_cgroup.sh env PYTEST_XDIST= timeout 3600 make test-small

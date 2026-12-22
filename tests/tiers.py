@@ -709,6 +709,8 @@ LARGE = (
 )
 
 MEDIUM = (
+    # `UX-1953`: two nested pytest runs under `BGA_EXPECT_DEV`. Alone, -n 0: 4.9s.
+    "tests/unit/test_a_refused_namespace_skip_is_a_census_complaint.py",  # 4.9s
     # `UX-2551`: three noexec tmpfs mounts, three arms scripts stopped at the check. Alone, -n 0: 12.99s.
     "tests/unit/test_a_host_that_cannot_run_it_is_told_before_the_run.py",  # 13.0s
     # `UX-1788`: 5 hook builds and 29 cases, 20 runs of two inside one. 13.25 / 13.09s single-process.

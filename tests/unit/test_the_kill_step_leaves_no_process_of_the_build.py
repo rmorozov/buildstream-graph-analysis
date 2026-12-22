@@ -593,6 +593,17 @@ def test_an_unreadable_proc_is_not_read_as_gone(monkeypatch):
     assert process_tree.alive(member)
 
 
+def test_the_mark_names_a_bst_by_its_pid_whatever_its_script_is_called():
+    """Nix runs `.bst-wrapped`, `python -m buildstream` names no `bst`: an exec keeps the pid, a child has another."""
+    code = "import os, subprocess, sys; os.environ['M'] = f'/dir:{os.getpid()}'\n"
+    code += "os.execvp('sh', ['sh', '-c', 'sleep 60 & echo $!; wait'])"
+    with subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, start_new_session=True) as proc:
+        child = int(proc.stdout.readline())
+        assert process_tree.carries(proc.pid, "/shim/bst", "M=/dir")
+        assert not process_tree.carries(child, "/shim/bst", "M=/dir")
+        os.killpg(proc.pid, KILL)
+
+
 def test_a_daemon_of_the_users_that_bst_started_is_left(tmp_path, monkeypatch):
     """A `gpg-agent` has the mark `bst` was given in its environment, and is no `bst`: it stays, as under a direct one."""
     daemon = """
@@ -604,7 +615,7 @@ if verb == "build" and os.fork() == 0:
         os.dup2(os.open(os.devnull, os.O_RDWR), fd)
     with open(mark + ".daemon", "w") as handle:
         handle.write(str(os.getpid()))
-    os.execvp("sleep", ["user-daemon", "60"])
+    os.execvp("tail", ["user-daemon", "-f", sys.argv[0]])  # a word that ends in /bst makes it no `bst`
 """
     fake = capture_cells.FAKE_BST.replace("name = sys.argv[-1]\n", daemon + "name = sys.argv[-1]\n", 1)
     monkeypatch.setattr(capture_cells, "FAKE_BST", fake)

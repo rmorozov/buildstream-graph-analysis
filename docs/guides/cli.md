@@ -190,7 +190,7 @@ deserves an answer:
 | `BGA_VCPU_SOCK` | the unix socket path `tools/vcpu/payload.c` sends its `charge` line to; default `model/vcpu.sock` in `BST_TRACE_LOG`'s directory, the modelled capture's listener (`UX-2272`) | `tools/vcpu/payload.c` |
 | `BGA_BST_SHIM_DIR` | the directory holding the `bst` shim, set by `tools/bst_run_wrapped.py` into the wrapped `bst` so the shim and the wrapper agree on one place (`UX-1322`); plumbing between wrapper and shim, not a switch | `tools/bst_run_wrapped.py` |
 | `BGA_BST_SHIM_INHIBIT` | read by the shim to run `run_wrapped(inhibit=True)`, set when the wrapper asks for it (`UX-1322`); plumbing between wrapper and shim, not a switch | `tools/bst_run_wrapped.py` |
-| `BGA_BST_SHIM_RAN` | the shim's directory, set by the shim on the `bst` it starts, so that the stop of an interrupted capture knows that `bst` from the wrapper's own services (`UX-1931`); plumbing, not a switch | `tools/bst_run_wrapped.py` |
+| `BGA_BST_SHIM_RAN` | the shim's directory and pid, set by the shim on the `bst` it starts, so that the stop of an interrupted capture knows that `bst` from the wrapper's own services (`UX-1931`); plumbing, not a switch | `tools/bst_run_wrapped.py` |
 | `BGA_BST_SHIM_LOG` | the log path the shim writes and the wrapper reads back after the build (`UX-1322`); plumbing between wrapper and shim, not a switch | `tools/bst_run_wrapped.py` |
 
 The capture path's own namespace, `BST_TRACE_*` — how `bga snapshot`

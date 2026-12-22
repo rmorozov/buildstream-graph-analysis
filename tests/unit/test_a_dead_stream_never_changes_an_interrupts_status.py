@@ -142,6 +142,14 @@ def test_a_reader_that_comes_back_after_the_stop_gets_the_report(tmp_path):
         _stopped(cell)
 
 
+def _fill(writer) -> None:
+    os.set_blocking(writer, False)
+    with contextlib.suppress(BlockingIOError):
+        while True:
+            os.write(writer, b"z" * 512)
+    os.set_blocking(writer, True)  # one description: the capture's end too
+
+
 def _paused_in_the_report(cell) -> int:
     """The build is over, and the reader of both streams sleeps as the report comes; its end of the pipe."""
     reader, writer = os.pipe()
@@ -150,11 +158,7 @@ def _paused_in_the_report(cell) -> int:
     while b"Return code: 0" not in got:
         assert (data := os.read(reader, 65536)), got
         got += data
-    os.set_blocking(writer, False)
-    with contextlib.suppress(BlockingIOError):
-        while True:
-            os.write(writer, b"z" * 512)
-    os.set_blocking(writer, True)  # one description: the capture's end too
+    _fill(writer)
     os.close(writer)
     capture_cells.until(lambda: cell.out.exists())
     time.sleep(1)  # into the write
@@ -193,6 +197,48 @@ def test_a_ctrl_c_that_cuts_a_stuck_report_still_says_so(tmp_path):
         os.close(reader)
         assert cell.wait() == 128 + INT
         assert b"refused a write (its reader stopped reading)" in got
+
+
+def test_a_wrappers_stopped_build_leaves_its_report_a_minute(tmp_path):
+    """The one signal came while a build ran under the wrapper: its report waits past `STALL_S`, as a direct one's does."""
+    slow = capture_cells.SLOW_REPORT.replace("0.5", "1.5")
+    with Cell(tmp_path, wrapper="#!/bin/sh\nbst build core.bst\n", patch=slow) as cell:
+        reader, writer = os.pipe()
+        cell.start(stdout=writer, stderr=writer)
+        cell.built()
+        cell.kill(INT)
+        capture_cells.until(cell.ended)
+        time.sleep(0.7)
+        _fill(writer)
+        os.close(writer)
+        time.sleep(5)
+        got = b""
+        while data := os.read(reader, 65536):
+            got += data
+        os.close(reader)
+        assert cell.wait() == 128 + INT and b"Wrapped command exit code: 130" in got
+
+
+@pytest.mark.parametrize("stopped,sig", [(False, INT), (False, HUP), (True, INT)])
+@pytest.mark.parametrize("wrapper", [None, "#!/bin/sh\nbst build core.bst\n"], ids=["direct", "wrapper"])
+def test_a_signal_no_write_was_waiting_at_hurries_every_later_one(tmp_path, stopped, sig, wrapper):
+    """It comes as the report is computed, `stopped` a second one after the build's, and nobody reads either pipe."""
+    slow = capture_cells.SLOW_REPORT.replace("0.5", "4")
+    with Cell(tmp_path, wrapper=wrapper, patch=slow, CELL_SECONDS="60" if stopped else "0.1") as cell:
+        (out, out_w), (err, err_w) = os.pipe(), os.pipe()
+        cell.start(stdout=out_w, stderr=err_w)
+        cell.built()
+        if stopped:
+            cell.kill(INT)
+        capture_cells.until(cell.ended)
+        time.sleep(1.5)  # the build's end is read, and the next signal a press of its own
+        for end in (out_w, err_w):
+            _fill(end)
+            os.close(end)
+        cell.kill(sig)
+        assert cell.proc.wait(25) == 128 + sig  # not `REPORT_S` for each pipe
+        os.close(out)
+        os.close(err)
 
 
 @pytest.mark.parametrize("sig", [INT, HUP])
@@ -306,8 +352,10 @@ from tools import capture_owner as c, stdio_sink
 stdio_sink.STALL_S = 0.3
 def body():
     try:
+        c.current().building = True
         os.kill(os.getpid(), signal.SIGINT); time.sleep(60)
     except KeyboardInterrupt:
+        c.current().building = False
         print("up", file=sys.stderr, flush=True)
     for _ in range(3000):
         print("r" * 99)

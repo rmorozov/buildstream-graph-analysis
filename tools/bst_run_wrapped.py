@@ -567,7 +567,7 @@ SHIM_DIR_ENV = "BGA_BST_SHIM_DIR"
 SHIM_INHIBIT_ENV = "BGA_BST_SHIM_INHIBIT"
 MORE_BUILDS_NAME = "more-builds.txt"
 SHIMS_NAME = "shims.txt"  # UX-1931: `pid start` of each `bst` a shim ran, and of the recording shim
-SHIM_MARK_ENV = "BGA_BST_SHIM_RAN"  # in the environment of each `bst` a shim starts: that shim's directory
+SHIM_MARK_ENV = "BGA_BST_SHIM_RAN"  # in the environment of each `bst` a shim starts: that shim's directory and pid
 STOPPING_NAME = "stopping"  # made before the shims' records are read; a shim records itself, then looks for it
 NO_BST_BUILD_EXIT = 2
 WRAPPER_JOBSERVER_REFUSAL = (
@@ -654,7 +654,7 @@ def shim_main(argv: list[str]) -> int:
     if _stopping(shim_dir):  # after the record: the stop sees that, or this sees the stop
         print(f"bga: the capture is stopping, so `bst {' '.join(argv)}` was not started.", file=sys.stderr)
         return 128 + signal.SIGINT
-    os.environ[SHIM_MARK_ENV] = shim_dir
+    os.environ[SHIM_MARK_ENV] = f"{shim_dir}:{os.getpid()}"  # an execv keeps the pid
     if log_path and bst_subcommand(["bst", *argv]) == "build":
         try:
             fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
@@ -700,6 +700,7 @@ def run_wrapper_command(project_dir: str, cmd: list, log_path: str, env=None, sh
         with owner.held():
             proc = process_tree.started(subprocess.Popen, cmd, cwd=project_dir, env=env, start_new_session=True)
             owner.wrapper, owner.shim = proc, (os.path.join(shim_dir, "bst"), f"{SHIM_MARK_ENV}={shim_dir}")
+            owner.building = True
             try:
                 returncode = wait_open(proc, owner)
             except BaseException:
@@ -708,6 +709,7 @@ def run_wrapper_command(project_dir: str, cmd: list, log_path: str, env=None, sh
                 shutdown_build_group(proc, emit=_to_stderr, rest=lambda: _recorded(shims))
                 raise
             finally:
+                owner.building = False
                 owner.builds.update(_recorded(shims))  # the scratch that holds them goes before the sweep
         try:
             with open(os.path.join(shim_dir, MORE_BUILDS_NAME), encoding="utf-8") as handle:

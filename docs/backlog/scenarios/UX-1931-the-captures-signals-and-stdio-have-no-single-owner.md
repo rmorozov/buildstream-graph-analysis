@@ -184,7 +184,7 @@ A fake `bst` whose casd calls setpgrp and ignores SIGINT, SIGHUP and SIGTERM; `p
 | 2: SIGINT as the backgrounded bst 2.8.2 loads; a trapping script, two builds | 11.8 s, 3 built; 22.1 s of a 20 s grace, second started | 2.4 s, 0 built; 1.8 s, not started |
 | 3: build over, SIGINT or SIGHUP, reader back after 1 s; 4 s | report lost, nothing said | whole; "refused a write" |
 | 4: `bst --no-interactive` 2.8.2 on a terminal, SIGTERM or SIGHUP | SIGTERM first, no summary | SIGINT first, summary, 0.3 s |
-| a `gpg-agent` that a wrapped bst started, SIGINT; build over, a reader that never comes back, SIGINT | 393c85c: killed; 62.5 s | left; 4.4 s |
+| a `gpg-agent` that a wrapped bst started, SIGINT; build over, a reader that never comes back, SIGINT | 393c85c: killed; 62.5 s | left; 4.4 s, 2.4-7.2 s as the report is computed (56eb6e6: 60-124 s) |
 
 ### After
 
@@ -210,7 +210,7 @@ seen to ignore SIGINT is told `HEARD_S`, 1 s, after it stops ignoring it.
 No deterministic cell: an escape from the live hopping chain (14; the two freeze units fake the scan instead) and the
 thread a stopped process's signal lands on (1; the cell directs the signal at another thread).
 
-### Mutations verified red and reverted (107)
+### Mutations verified red and reverted (110)
 
 | mutation (attack) | reddened |
 |---|---|
@@ -225,11 +225,11 @@ thread a stopped process's signal lands on (1; the cell directs the signal at an
 | foreign `/proc` (13); no halt, a dead newcomer, an unread pid (14); reaps none, reaps ours (15); `Z`, main thread, vfork (16) | 1; 1 each |
 | Lows: streams kept; an undelivered one; no import as a file; `_settled` late; a library's late signal; a line held, cut | 1 each |
 | review 1: a deaf shim trusted; `skip_kept` dropped; 2: the prompt waited for; a later hangup ignored; a Ctrl-C skips it | 2; 1; 2; 1; 1 |
-| review 3: a stall for good; no press ends it; no 60 s | 2; 4; 1 |
-| review 4: FIFO holds the loop, the stop; the rest dropped; no press; opened held; read back | 2, 3; 2; 1; 1; 2 |
+| review 3: a stall for good; no press ends it; no 60 s; 4: FIFO holds the loop, the stop; the rest dropped; no press; opened held; read back | 2; 4; 1; 2, 3; 2; 1; 1; 2 |
 | review 5: the fallback held, its part left; 6: not named; 7: no spares; 8: hung-up is a file; 10: the run's own exit (storm) | 1 each |
 | review 11: `known`, `reap`, the capture's HELD, `signalled`, the report OPEN, snapshot's HELD, its CUTTABLE OPEN, a later SIGHUP a press, the subreaper flag, our helpers, a wrapper's service, `delivered`, `TERM_S` 0, start time unread, builds not kept | 1 each |
 | pass 2, 1: no stop mark; a gone scratch no stop; mark read before the record; a starting shim, a late build a service; sought only below us | 2; 1 each |
 | pass 2, 2: a late build not told; told while it ignores it; as its handler goes up; the group's signal missed | 1 each |
 | pass 2, 3: the first signal ends the wait; mutes both; the second ends nothing; 2 s in a build's echo; `building` kept; a raise mutes both | 4; 2; 1; 1; 4; 1 |
 | pass 2, 4: `--no-interactive` not read; not under the keeper; pass 3: any marked process; `late` forgotten; `hurried` unread | 4; 2; 1; 1; 2 |
+| pass 4: a signal between writes hurries none; one in a build does; a wrapper's build is none; the mark without its pid | 6; 2; 1; 2 |

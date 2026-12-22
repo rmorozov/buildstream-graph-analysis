@@ -48,11 +48,11 @@ class Owner:
         self.late: set = (
             set()
         )  # the members of a build found by its mark: what it leaves has neither mark nor its session
-        self.shim: Optional[tuple] = None  # the shim's own path, and the mark every `bst` it starts carries
-        self.building = False  # a build runs that a signal has to reach: no write waits for a reader past one
-        self.hurried = (
-            False  # a signal after the build was not answered by a stream's reader: the other waits as briefly
+        self.shim: Optional[tuple] = (
+            None  # the shim's own path, and the mark each `bst` it became carries, before its pid
         )
+        self.building = False  # a build runs that a signal has to reach: no write waits for a reader past one
+        self.hurried = False  # a signal came with no build to stop: from then on no write waits long for a reader
         self.streams: Optional[tuple] = None
         self.stalled: dict = {}  # each file whose reader stopped reading: muted until `stops` passes this, or for good
         self.spares: list = []  # held so that a stop has descriptors to look with
@@ -68,6 +68,7 @@ class Owner:
         if self.counted_at is not None and (now - self.counted_at < PAIR_S or signum == signal.SIGHUP):
             return
         self.counted_at, self.presses = now, self.presses + 1
+        self.hurried = self.hurried or not (self.building or self.stopping)
         if self.mode is OPEN or (self.mode is CUTTABLE and signum != signal.SIGHUP):
             self.delivered = self.presses
             raise KeyboardInterrupt

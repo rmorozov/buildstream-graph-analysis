@@ -4,7 +4,7 @@
 before, but no write raises: EIO, EPIPE, ENOSPC and any other refusal make the stream quiet, EAGAIN and EINTR wait.
 Once a signal came, a reader that stopped reading is waited for: `STALL_S` while the build is being stopped, whose file
 is then muted until that stop is over, else `REPORT_S`, muted for good. A counted signal ends such a wait at once, but
-the first of all, with no build left for it to stop, leaves the reader `STALL_S` more, stream by stream.
+the first of all, with no build left for it to stop, leaves the reader `STALL_S` more, and every later write.
 `lost()` names what cut stdout short, never a reader that left (EPIPE, a hung-up terminal)."""
 
 import errno
@@ -118,7 +118,7 @@ class Quiet(io.FileIO):
         """Mute the file, or this stream `alone`: the other one may still say what was lost."""
         self.cut = True
         if alone:
-            self.given_up = self.owner.hurried = True
+            self.given_up = True
         else:
             self.owner.stalled[self.file] = until
 

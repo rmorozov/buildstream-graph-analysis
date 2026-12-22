@@ -1,5 +1,5 @@
 {
-  "paths": ["tools/owner_reading.py"],
+  "paths": ["tools/dev_track_cost.py"],
   "files": {
     ".claude/hooks/agent_worktree_limits.py": {"duplicate_blocks": 0, "file_lines": 128, "longest_function": 23},
     ".claude/hooks/codex_before_merge.py": {"duplicate_blocks": 0, "file_lines": 185, "longest_function": 17},
@@ -165,7 +165,7 @@
     "tools/dev_touch_map.py": {"duplicate_blocks": 0, "file_lines": 167, "longest_function": 37},
     "tools/dev_touching.py": {"duplicate_blocks": 0, "file_lines": 459, "longest_function": 93},
     "tools/dev_trace_coverage.py": {"duplicate_blocks": 0, "file_lines": 573, "longest_function": 59},
-    "tools/dev_track_cost.py": {"duplicate_blocks": 0, "file_lines": 579, "longest_function": 46},
+    "tools/dev_track_cost.py": {"duplicate_blocks": 0, "file_lines": 581, "longest_function": 46},
     "tools/dev_track_model.py": {"duplicate_blocks": 0, "file_lines": 58, "longest_function": 11},
     "tools/gen_synthetic_scale_run.py": {"duplicate_blocks": 0, "file_lines": 720, "longest_function": 141},
     "tools/hang_witness.py": {"duplicate_blocks": 0, "file_lines": 150, "longest_function": 36},

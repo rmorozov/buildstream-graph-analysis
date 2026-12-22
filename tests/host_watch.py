@@ -216,10 +216,9 @@ def read(text, start):
             elif call.startswith(("mkdir", "unlink")):
                 links.pop(events[-1].real, None)
             elif call.startswith("rename"):
-                moved = links.pop(events[-2].real, None)
-                links.pop(events[-1].real, None)
-                if moved:
-                    links[events[-1].real] = moved
+                old, new = events[-2].real, events[-1].real
+                moved = {new + at[len(old) :]: links.pop(at) for at in list(links) if _under(at, (old,))}
+                links = {at: to for at, to in links.items() if not _under(at, (new,))} | moved
         if call == "chdir" and value == "0" and events:
             here[0] = events[-1].real
         if call in ("execve", "execveat") and value == "0":

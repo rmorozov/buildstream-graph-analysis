@@ -354,6 +354,61 @@ def test_a_log_stopped_by_ctrl_s_after_the_poll_keeps_no_signal_out(tmp_path):
     os.close(master)
 
 
+def _full_pipe() -> tuple:
+    """Its write end takes nothing more, and a poll that says otherwise: a second writer took the room in between."""
+    reader, writer = os.pipe()
+    _fill(writer)
+    ready = types.SimpleNamespace(poll=lambda _wait: [(writer, select.POLLOUT)], register=lambda *_: None)
+    return reader, writer, ready
+
+
+def test_a_second_writer_on_the_streams_pipe_keeps_no_signal_out(monkeypatch):
+    """The poll finds room and another process takes it: a signal still ends the wait, and the pipe's flags stay."""
+    reader, writer, ready = _full_pipe()
+    owner = capture_owner.Owner()
+    owner.stopping = True
+    monkeypatch.setattr(stdio_sink.select, "poll", lambda: ready)
+    quiet = stdio_sink.Quiet(writer, owner)
+    thread = threading.Thread(target=quiet.write, args=(b"a line",), daemon=True)
+    thread.start()
+    time.sleep(0.3)
+    owner.presses = 1
+    thread.join(5)
+    held = thread.is_alive()
+    os.read(reader, 65536)  # lets a blocked write go
+    thread.join(5)
+    assert not held and quiet.cut and os.get_blocking(writer)
+    quiet.release()
+    os.close(writer)
+    os.close(reader)
+
+
+def test_a_second_writer_on_the_logs_fifo_keeps_no_signal_out():
+    reader, writer, ready = _full_pipe()
+    owner = capture_owner.Owner()
+    with open(writer, "w") as out:
+        log = bst_run_wrapped._Log(out, owner)
+        log.room = ready
+        thread = threading.Thread(target=lambda: (log.told("a line"), log.settle()), daemon=True)
+        thread.start()
+        time.sleep(0.3)
+        owner.presses = 1
+        thread.join(5)
+        held = thread.is_alive()
+        os.read(reader, 65536)
+        thread.join(5)
+        assert not held and "nobody read the build's log" in str(log.fault) and os.get_blocking(writer)
+    os.close(reader)
+
+
+def test_a_pty_master_is_written_as_it_is():
+    """Opened again it is a new pty, and the lines went there."""
+    master, slave = os.openpty()
+    assert stdio_sink.own_description(master) == master
+    os.close(slave)
+    os.close(master)
+
+
 def test_a_press_during_a_stops_log_write_escalates_the_stop(tmp_path):
     """The log is full, `bst` ignores SIGINT: the second Ctrl-C still brings the SIGTERM."""
     with Cell(tmp_path, mode="slow", CELL_STOP_LINES="400") as cell:
@@ -474,6 +529,7 @@ def test_eagain_is_waited_out():
     thread = threading.Thread(target=read)
     thread.start()
     assert quiet.write(b"x" * 300_000) == 300_000
+    quiet.release()  # its own description holds the pipe open too
     os.close(writer)
     thread.join()
     os.close(reader)

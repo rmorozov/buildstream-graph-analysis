@@ -803,7 +803,8 @@ def _read_to_eof(stream, owner, emit, begun: bytearray) -> None:
 class _Log:
     """The wrapped log, echoed on stderr. `fault`: the first line of a stop the OS refused. One that is no regular file
     (a FIFO, a terminal) can keep a write waiting: a line waits in `owed` instead, for room or a signal. A terminal with
-    room for a byte holds a longer write, and Ctrl-S one that `poll` allowed, so it is written through `own_description`."""
+    room for a byte holds a longer write, Ctrl-S one that `poll` allowed, and so does a pipe's second writer: it is written
+    through `own_description`."""
 
     def __init__(self, out_f, owner):
         self.out_f, self.owner, self.fault = out_f, owner, None
@@ -813,7 +814,7 @@ class _Log:
             self.fd = out_f.fileno()
             if not stat.S_ISREG(os.fstat(self.fd).st_mode):
                 out_f.flush()
-                self.fd = stdio_sink.own_description(self.fd) if stdio_sink.is_terminal(self.fd) else self.fd
+                self.fd = stdio_sink.own_description(self.fd)
                 if self.fd != out_f.fileno():
                     weakref.finalize(self, os.close, self.fd)
                 self.room.register(self.fd, select.POLLOUT)

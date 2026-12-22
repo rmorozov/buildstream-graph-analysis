@@ -487,8 +487,9 @@ READING = {
         "d=$(mktemp -d); ln -s /nix $d/n; test -d $d/n/store; rm -r $d",
         "asked for /nix/store",
     ),
-    "a look at a link, not through it": (  # made by python: Ubuntu 26.04's own `ln` looks at /nix here
-        f"{PY} -c 'import os; os.symlink(\"/nix\", \"nix\")'; readlink nix; ls -ld nix; test -L nix",
+    "a look at a link, not through it": (  # Ubuntu 26.04's own `ln` and `ls` look at /nix here
+        f"{PY} -c 'import os; os.symlink(\"/nix\", \"nix\"); os.readlink(\"nix\"); os.lstat(\"nix\"); "
+        "os.listxattr(\"nix\", follow_symlinks=False)'; test -L nix",
         None,
     ),
     "a link removed or moved": ("ln -s /nix a; ln -s /nix b; rm a; mv b c; test -e a; test -e b", None),
@@ -535,6 +536,16 @@ def test_a_threads_chdir_moves_its_parent_and_a_forks_does_not(flags, at):
 10 unlink("precious") = 0
 """
     assert [event.path for event in host_watch.read(text, "/own")][-1] == f"{at}/precious"
+
+
+def test_a_link_in_a_renamed_directory_moves_with_it():
+    text = """10 mkdir("a", 0777) = 0
+10 symlink("/home/x", "a/link") = 0
+10 rename("a", "b") = 0
+10 unlink("b/link/precious") = -1 ENOENT (No such file or directory)
+10 unlink("a/link/precious") = -1 ENOENT (No such file or directory)
+"""
+    assert [event.real for event in host_watch.read(text, "/own")][-2:] == ["/home/x/precious", "/own/a/link/precious"]
 
 
 def test_a_sandboxs_grandchild_writes_in_the_sandbox():

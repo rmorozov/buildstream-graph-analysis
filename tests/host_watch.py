@@ -11,6 +11,7 @@
 """
 
 import dataclasses
+import functools
 import os
 import pathlib
 import re
@@ -227,6 +228,13 @@ def _above(path, roots):
     return any(_under(str(root), [path]) for root in roots)
 
 
+@functools.cache
+def _bare():
+    """What this interpreter looks at to start and read `openssl.cnf`, wherever installed: no program asks it."""
+    with tempfile.TemporaryDirectory(prefix="bga-watch-") as scratch:
+        return frozenset(ev.path for ev in _traced([sys.executable, "-I", "-c", "import hashlib"], scratch)[1])
+
+
 def faults(events, host):
     """One sentence per path and process that broke a rule, in the order they happened."""
     own = [os.path.realpath(p) for p in host.own]
@@ -252,14 +260,14 @@ def faults(events, host):
         elif ev.kind == "exec" and _under(at, temp) and not _under(at, [host.home]):
             if not re.fullmatch(host.runs, at):
                 out.setdefault(("ran", at), f"ran from the temp dir {who}")
-        elif ev.kind != "write" and not (WALKED.fullmatch(at) or _under(at, machine) or _above(at, machine)):
+        elif not (WALKED.fullmatch(at) or _under(at, machine) or _above(at, machine) or at in _bare()):
             out.setdefault(("asked", at), f"asked for {who}")
     out.update({("left", at): f"left in the temp dir {who}" for at, who in made.items() if os.path.lexists(at)})
     return list(out.values())
 
 
-def watch(argv, host, *, env, cwd, timeout=300):
-    """`argv` run under strace: `(CompletedProcess, faults, events)`."""
+def _traced(argv, cwd, env=None, timeout=300):
+    """`argv` run under strace: its result and its events."""
     with tempfile.TemporaryDirectory(prefix="bga-watch-") as scratch:
         log = os.path.join(scratch, "strace")
         trace = "trace=%file,fork,vfork,clone,clone3,fchdir,mmap,fchmod,fchown,fsetxattr,fremovexattr,bind"
@@ -269,7 +277,12 @@ def watch(argv, host, *, env, cwd, timeout=300):
             env=env, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=timeout,
         )  # fmt: skip
         with open(log, encoding="latin-1") as handle:
-            events = read(handle.read(), cwd)
+            return done, read(handle.read(), cwd)
+
+
+def watch(argv, host, *, env, cwd, timeout=300):
+    """`argv` run under strace: `(CompletedProcess, faults, events)`."""
+    done, events = _traced(argv, cwd, env, timeout)
     return done, faults(events, host), events
 
 

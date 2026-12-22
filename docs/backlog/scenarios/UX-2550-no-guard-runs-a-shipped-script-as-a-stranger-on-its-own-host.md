@@ -88,6 +88,12 @@ and both files were still there. `bga doctor PROJECT` loads the project through 
 | a write planted in `memcap`'s `sudo`, in `twomemgiants`, in the pilot's capture | 1 each |
 | `subpool_measure tokens` leaves its directory again | 1 |
 
+**CI** (`new-tests`, 88 cells red in run 1 of 30): a Python under `/opt/hostedtoolcache` looks for `python311.zip` in each
+parent up to `/opt/lib`, and that host's `openssl.cnf` includes a directory under `/var/lib`. The watch now lets by, path for
+path, what a bare start of the same interpreter asks; `bga doctor` declares `systemctl`'s `/run/systemd/system`. With this
+Python copied under `/opt`: 3 of 3 cells red before, 160 passed after. Mutations: the start unread / OpenSSL unread / whole
+directories let by, 1 each.
+
 **Not read:** 14 of the 37 programs that build nothing are given a fixture that ends them at their no-data verdict, so a
 write after it is unseen (the guard audit; `UX-2553`); `bga-pilot.sh setup` (`pip install` from GitHub) and `calibrate_width.py` past its stand-in build.
 

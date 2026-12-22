@@ -394,7 +394,8 @@ BUILDS = {
 #: What a command may ask or do beyond the rules, each its own reason.
 ALLOWED = {
     "doctor": {
-        "declared": ("/.dockerenv", "/run/.containerenv"),  # is this a container?
+        # is this a container; `systemctl is-enabled` asks whether systemd booted it
+        "declared": ("/.dockerenv", "/run/.containerenv", "/run/systemd/system"),
         "runs": r"/tmp/bga-exec-\w+/probe",  # does the temp dir run a program?
     },
     "wrap-script": {"runs": r"/tmp/bga-bst-shim-\w+/bst-shim/bst"},  # no project of its own to hold the shim
@@ -491,6 +492,18 @@ def test_a_change_the_trace_missed_is_read_from_the_home(tmp_path, stranger, mon
     monkeypatch.setattr(host_watch, "faults", lambda events, host: [])
     for script, want in (("rm $HOME/.cache/buildstream/theirs", ["the caller's home changed"]), (":", [])):
         assert _watched(["sh", "-c", script], tmp_path, stranger, ROOT, own=(tmp_path / "out",), run=Run(()))[1] == want
+
+
+def test_an_interpreters_own_search_is_not_the_programs(tmp_path, stranger, monkeypatch):
+    """CI's Python looks for `python311.zip` up to `/opt/lib`; only the paths a bare start asks for are let by."""
+    assert any(path.endswith("/openssl.cnf") for path in host_watch._bare())  # and what an include in it names
+    monkeypatch.setattr(host_watch, "_bare", lambda: frozenset({"/opt/lib/python311.zip"}))
+    script = "test -e /opt/lib/python311.zip; test -e /opt/lib/python311.zip/bga; echo > /opt/lib/python311.zip/x"
+    faults = _watched(["sh", "-c", script], tmp_path, stranger, ROOT, own=(tmp_path / "out",), run=Run(()))[1]
+    assert [each.split(" (")[0] for each in faults] == [
+        "asked for /opt/lib/python311.zip/bga",
+        "touched /opt/lib/python311.zip/x",
+    ]
 
 
 def test_a_sandboxs_grandchild_writes_in_the_sandbox():

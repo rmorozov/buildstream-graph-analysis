@@ -487,7 +487,10 @@ READING = {
         "d=$(mktemp -d); ln -s /nix $d/n; test -d $d/n/store; rm -r $d",
         "asked for /nix/store",
     ),
-    "a look at a link, not through it": ("ln -s /nix nix; readlink nix; ls -ld nix; test -L nix", None),
+    "a look at a link, not through it": (  # made by python: Ubuntu 26.04's own `ln` looks at /nix here
+        f"{PY} -c 'import os; os.symlink(\"/nix\", \"nix\")'; readlink nix; ls -ld nix; test -L nix",
+        None,
+    ),
     "a link removed or moved": ("ln -s /nix a; ln -s /nix b; rm a; mv b c; test -e a; test -e b", None),
     "a link replaced": ("ln -s /nix a; echo x > b; mv -T b a; test -e a", None),
     "a system path through its own symlink": ("ln -s /lib lib; ln -s /bin/sh sh; ls lib/; ./sh -c :", None),

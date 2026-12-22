@@ -1,6 +1,6 @@
 # UX-2732: a relay held at a fixed time is not there yet on a busy host
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 254's push gate at `b1f739c4a` | **Serves:** a session reading a red run | **Topic:** guards | **Area:** tests | **Shape:** mechanical | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 254's push gate at `b1f739c4a` | **Serves:** a session reading a red run | **Topic:** guards | **Area:** tests | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_minted_pools_books_hold_under_every_fault.py`
 
@@ -15,7 +15,7 @@ reproduced: 3 of 3 pass quiet, 6 of 6 beside ten busy loops on four CPUs, and 6 
 surfaces: `_timed` and the driver in `tests/unit/test_a_minted_pools_books_hold_under_every_fault.py`
 inputs: the timed SIGSTOP and SIGKILL cells; a host too busy to start the sub-make in 0.4 s
 gap: the time stands for "the relay holds the pool", which it does not read
-track: mechanical
+track: judgement
 
 ## Required Fix
 

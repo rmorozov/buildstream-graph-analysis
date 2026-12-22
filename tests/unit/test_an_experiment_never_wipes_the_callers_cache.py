@@ -77,6 +77,7 @@ def test_the_callers_cache_survives_and_bst_never_sees_it(tmp_path, script, args
         argv = ["sh", str(_project(tmp_path, script)), *args]
     done = subprocess.run(argv, env=env, cwd=tmp_path, capture_output=True, text=True, timeout=120)
     assert [p.read_text() for p in kept] == ["the caller's"] * 2, done.stderr
+    assert done.returncode != 2, done.stderr  # UX-2504
     seen = {part for line in (tmp_path / "seen").read_text().splitlines() for part in line.split(" ")}
     assert seen and all(part.startswith(f"{tmp_path}/out/bga-own-cache") for part in seen), seen
     assert not list((tmp_path / "out").glob("bga-own-cache*"))  # $OUT is uploaded, and the cache is up to 20G

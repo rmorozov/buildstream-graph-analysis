@@ -2,6 +2,7 @@
 they always did, and `heavy` builds the giant from C++ - on the generator of this checkout, not one staged earlier."""
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -63,7 +64,8 @@ def _run_arms(tmp_path, mode, code, cpus=None):
         copy = tmp_path / path.relative_to(ROOT)
         copy.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(path, copy)
-    stale = tmp_path / "examples/11-serial-giant/files/gen/cmake/generate.sh"
+    project = "14-two-giants" if mode == "uneven" else "11-serial-giant"
+    stale = tmp_path / "examples" / project / "files/gen/cmake/generate.sh"
     stale.parent.mkdir(parents=True)
     stale.write_text("# staged before a pull\n")
     (tmp_path / "bin").mkdir()
@@ -98,6 +100,28 @@ def test_width_sweeps_fixed_pools_beside_plain_make(tmp_path, cpus, pools):
     assert "--jobserver off " in seen[4] and f"bst --max-jobs {cpus} " in seen[4]
 
 
+@pytest.mark.parametrize("cpus, quarter, half", [(32, 8, 16), (1, 1, 1)])
+def test_uneven_sets_fixed_jobs_beside_the_pool(tmp_path, cpus, quarter, half):
+    """UX-2503: three hand-picked `--max-jobs` with no jobserver, then the default pool and one held at the half."""
+    seen = _run_arms(tmp_path, "uneven", 0, cpus)
+    assert len(seen) == 5 and all(line.endswith("--builders 4 build uneven.bst") for line in seen)
+    for line, jobs in zip(seen, (quarter, half, cpus)):
+        assert "--jobserver off " in line and f"bst --max-jobs {jobs} " in line
+    assert "--jobserver auto " in seen[3] and f"--jobserver {half} --jobserver-pool fixed " in seen[4]
+    assert not any("--max-jobs" in line for line in seen[3:])
+
+
+def test_the_uneven_elements_differ_in_length_and_are_ready_together():
+    elements = ROOT / "examples/14-two-giants/elements"
+    names = re.findall(r"^- (uneven-\d+)\.bst$", (elements / "uneven.bst").read_text(), re.M)
+    units = []
+    for name in names:
+        text = (elements / f"{name}.bst").read_text()
+        assert re.findall(r"^- filename: (\S+)$", text, re.M) == ["toolchain.bst"]
+        units += re.findall(r"generate\.sh \w+ (\d+) 0 cxx$", text, re.M)
+    assert units == ["256", "128", "64", "32"]
+
+
 def test_the_owners_reading_runs_heavy():
     assert owner_reading.BY_NAME["heavy"].argv[-1] == "heavy"
     assert owner_reading.BY_NAME["heavy"].arms == ("off", "auto")
@@ -106,3 +130,8 @@ def test_the_owners_reading_runs_heavy():
 def test_the_owners_reading_runs_width():
     leg = owner_reading.BY_NAME["width"]
     assert leg.argv[-1] == "width" and leg.arms == ("quarter", "half", "most", "full", "plain")
+
+
+def test_the_owners_reading_runs_uneven():
+    leg = owner_reading.BY_NAME["uneven"]
+    assert leg.argv[-1] == "uneven" and leg.arms == ("j-quarter", "j-half", "j-full", "auto", "pool-half")

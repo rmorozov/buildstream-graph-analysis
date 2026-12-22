@@ -36,6 +36,8 @@
 # UX-2501: `heavy` is `pairs` with the giant's 256 units in C++ at -O2, so compiling is most of the wall.
 # UX-2502: `width` is `heavy` on a fixed pool of a quarter, half, three quarters and all of nproc, beside `plain`:
 # no jobserver, bst's own `--max-jobs` at nproc.
+# UX-2503: `uneven` builds examples/14's uneven.bst (four C++ elements, 256 to 32 units) at 4 builders: `j-quarter`,
+# `j-half`, `j-full` are bst's `--max-jobs` at that share of nproc with no jobserver; `auto`; `pool-half` a fixed pool.
 # REPEATS (default 3), GIANT_LINES (default 1800) and GRANT_LINES (`grant`, default 9800) shorten or resize it.
 set -eu
 MODE=$1
@@ -55,6 +57,7 @@ OPTS=
 { [ "$MODE" != heavy ] && [ "$MODE" != width ]; } || OPTS="--option giant_work cxx"
 [ "$MODE" != grant ] || { PROJ=$(cd "$PROJ/../21-grant-order" && pwd); OPTS="--option giant_lines ${GRANT_LINES:-9800}"; }  # a giant and a wide sibling off its path
 [ "$MODE" != twogiants ] || PROJ=$(cd "$PROJ/../14-two-giants" && pwd)  # two giants, two critical chains
+[ "$MODE" != uneven ] || PROJ=$(cd "$PROJ/../14-two-giants" && pwd)
 [ "$MODE" != widechain ] || PROJ=$(cd "$PROJ/../15-wide-chain" && pwd)  # one wide element ready at a time
 if [ "$MODE" = memcap ] || [ "$MODE" = twomemgiants ] || [ "$MODE" = memgiant ]; then
     PROJ=$(cd "$PROJ/../16-memory-bound-giant" && pwd)  # cc1 sized to oversubscribe RAM 1.5x at one job per core
@@ -100,7 +103,7 @@ peak() {
     python3 -c 'import json, sys
 r = json.load(open(sys.argv[1]))
 print(next((e.get("peak_work_concurrency") for e in r.get("per_element_parallelism") or []
-            if e.get("element") in ("giant.bst", "giant-a.bst", "wide-1.bst")), "?"))' "$1" 2>/dev/null || echo "?"
+            if e.get("element") in ("giant.bst", "giant-a.bst", "wide-1.bst", "uneven-256.bst")), "?"))' "$1" 2>/dev/null || echo "?"
 }
 
 busy() {  # host-wide busy CPU seconds: the sandbox's work is not bst's rusage
@@ -159,7 +162,7 @@ mode_in() {  # mode_in <mode...>: is $MODE one of them
 }
 
 per_element() {  # the modes whose arms print every element's width
-    mode_in pairs cap3 heavy width noharm mixed mixed8 grant twogiants widechain memgiant latepeak memcap twomemgiants recc
+    mode_in pairs cap3 heavy width uneven noharm mixed mixed8 grant twogiants widechain memgiant latepeak memcap twomemgiants recc
 }
 
 used_mb() {
@@ -214,7 +217,7 @@ build() {  # build <arm> <repeat> <plane2 path or -> -- <command...>
 
 for i in 1 2 3; do
     [ "$MODE" != twomemgiants ] || [ "$i" != 3 ] || break  # two giants a build: two repeats fit the job's 90 minutes
-    ! mode_in pairs heavy width recc patched patchedcpu grant || [ "$i" -le "${REPEATS:-3}" ] || break
+    ! mode_in pairs heavy width uneven recc patched patchedcpu grant || [ "$i" -le "${REPEATS:-3}" ] || break
     case $MODE in
     pairs|cap3|heavy|noharm)
         for m in off auto; do
@@ -229,6 +232,15 @@ for i in 1 2 3; do
         done
         build plain "$i" "$OUT/plain-$i.json" -- bga capture run --run-dir "$OUT/run-plain-$i" \
             --jobserver off . "$OUT/plain-$i.json" -- bst --max-jobs "$NCPU" $OPTS build all.bst ;;
+    uneven)  # UX-2503: a fixed -j is right while four share the host or while one is left, never both
+        HALF=$((NCPU / 2)); [ "$HALF" -ge 1 ] || HALF=1
+        QUARTER=$((NCPU / 4)); [ "$QUARTER" -ge 1 ] || QUARTER=1
+        for a in "j-quarter:off:--max-jobs $QUARTER" "j-half:off:--max-jobs $HALF" "j-full:off:--max-jobs $NCPU" \
+                 "auto:auto:" "pool-half:$HALF --jobserver-pool fixed:"; do
+            m=${a%%:*} j=$(echo "$a" | cut -d: -f2) b=${a##*:}
+            build "$m" "$i" "$OUT/$m-$i.json" -- bga capture run --run-dir "$OUT/run-$m-$i" \
+                --jobserver $j . "$OUT/$m-$i.json" -- bst $b --builders 4 build uneven.bst
+        done ;;
     mixed)
         build off4 "$i" "$OUT/off4-$i.json" -- bga capture run --run-dir "$OUT/run-off4-$i" \
             --jobserver off . "$OUT/off4-$i.json" -- bst build all.bst
@@ -328,6 +340,6 @@ for k in ("per_element_parallelism", "jobserver_decisions", "jobserver_pool"):
     print(k, json.dumps(r.get(k))[:1500])' "$OUT/diag.json"
         find "$OUT/run-diag" -maxdepth 2 | head -40
         exit 0 ;;
-    *) echo "usage: $0 pairs|cap3|heavy|width|noharm|mixed|mixed8|grant|twogiants|widechain|memgiant|latepeak|recc|gate|patched|patchedcpu|overhead|diag" >&2; exit 2 ;;
+    *) echo "usage: $0 pairs|cap3|heavy|width|uneven|noharm|mixed|mixed8|grant|twogiants|widechain|memgiant|latepeak|recc|gate|patched|patchedcpu|overhead|diag" >&2; exit 2 ;;
     esac
 done

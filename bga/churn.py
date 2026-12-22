@@ -16,7 +16,8 @@ from .blast import declared_default_targets
 from .graph.edg import _popcount, compute_rekeyed
 from .ingest.models import DependencyEdge, Element, Graph
 from .plural import plural
-from .project_graph import ProjectError, ProjectGraph
+from .project_graph import ProjectError, ProjectGraph, printable
+from .rebuild_cost import rebuild_cost, render_classes, render_cost
 
 SCHEMA = "churn/v1"
 GRAPH_CONVENTION = "today's graph, read from the .bst files"
@@ -31,7 +32,7 @@ _TOP = 10
 
 @dataclass
 class Churn:
-    """The document, and per landing its re-keyed mask: `closure.members(mask)` names it (`UX-1801` prices it)."""
+    """The document, and per landing its re-keyed mask: `closure.members(mask)` names it."""
 
     document: dict
     masks: list
@@ -257,8 +258,14 @@ def _head_of(project_dir: str, targets: list, options: dict) -> tuple[str, Repla
     return head, replay, document
 
 
-def history(project_dir: str, since: Optional[str] = None, targets=(), options: Optional[dict] = None) -> Churn:
-    """Replay the window's non-merge commits over today's graph."""
+def history(
+    project_dir: str,
+    since: Optional[str] = None,
+    targets=(),
+    options: Optional[dict] = None,
+    run_dir: Optional[str] = None,
+) -> Churn:
+    """Replay the window's non-merge commits over today's graph; `run_dir` prices them."""
     head, replay, document = _head_of(project_dir, list(targets), options or {})
     head_time = _committed(project_dir, head)
     window, resolved, opened = _window(project_dir, since, head_time)
@@ -348,6 +355,7 @@ def history(project_dir: str, since: Optional[str] = None, targets=(), options: 
         for name in replay.population
     ]
     document["landings"] = landings
+    document["rebuild_cost"] = rebuild_cost(document, masks, replay.closure, project_dir, run_dir)
     return Churn(document, masks, replay.closure)
 
 
@@ -472,11 +480,6 @@ def diff(project_dir: str, spec: str, stdin_text: str = "", targets=(), options:
     return Churn(document, [mask], replay.closure)
 
 
-def printable(text: str) -> str:
-    """A name or condition from the project, with nothing a terminal would act on."""
-    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
-
-
 def _graph_lines(document: dict) -> list:
     graph = document["graph"]
     options = ", ".join(
@@ -559,4 +562,8 @@ def render_text(document: dict) -> str:
             for e in rows
         ]
         lines += ["", "edited and re-keyed count commits. One commit's set: bga churn --diff COMMIT^!"]
+    if "causes" in document["rebuild_cost"]:  # with a run the cost is the answer asked for
+        lines = [*render_cost(document), "", *lines]
+    else:
+        lines += ["", *render_classes(document)]
     return "\n".join(lines)

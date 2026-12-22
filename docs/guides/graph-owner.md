@@ -120,6 +120,9 @@ exceeds the first.
 the project's git log and reports, per element, the commits that changed its
 key and the elements a change of its own re-keys - no run needed
 ([cli.md](cli.md#bga-churn--how-often-each-elements-key-changes-ux-1800)).
+With `--run` it prices those re-keys in that run's build times and ranks whose
+changes cost most; its first line says how much of the window the run
+measured.
 
 ## 4. Several variants: `bga variant-cost`
 

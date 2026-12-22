@@ -294,12 +294,13 @@ class ReachabilitySets(Mapping):
         decode (UX-1106): per-byte lookup tables, built once per weight map.
         """
         i = self._index.get(uid)
-        if i is None:
-            return 0
+        return 0 if i is None else self.mask_sum(self._bits[i], weights)
+
+    def mask_sum(self, mask: int, weights: Mapping) -> int:
+        """`weighted_sum` over any mask of these positions - a union of sets, each member once."""
         if self._tables is None or self._tables[0] is not weights:
             self._tables = (weights, self._byte_tables(weights))
         tables = self._tables[1]
-        mask = self._bits[i]
         data = mask.to_bytes((mask.bit_length() + 7) // 8, 'little')
         return sum(tables[k][b] for k, b in enumerate(data) if b)
 

@@ -1292,6 +1292,7 @@ no `bst`, no build, no run directory:
 ```bash
 bga churn                                   # the enclosing project, the last 365 days
 bga churn PROJECT --since 2025-12-05        # from a date (T00:00:00Z), or a revision (REV..HEAD)
+bga churn PROJECT --run @last               # what those changes cost in the last snapshot's build times
 bga churn PROJECT --diff HEAD^!             # one commit's re-keyed elements
 bga churn PROJECT --diff origin/main...HEAD | xargs -r bst build     # build only what a review re-keys
 git -C PROJECT diff --cached --name-only --relative | bga churn PROJECT --diff -
@@ -1325,6 +1326,29 @@ ELEMENT` (repeatable) counts only that element's closure; by default the
 project's `defaults: targets`, else every element. Junction and link
 elements never build and are not counted; `x.bst:y` follows `x.bst`, and
 this project's `y` when `x` stages this project.
+
+**What it costs (`--run`, `UX-1801`).** Each commit costs the measured build
+time of the elements it re-keyed, each counted once, under its widest keyed
+element. The first line says how much of the window that prices; the rest is
+of the priced builds alone. Then the costliest widest elements, the cause
+classes' share of re-keyed builds and of priced time, the elements the run did
+not build, and the run's elements this checkout does not have. Uids are matched
+exactly, a junction prefix included; a pulled element is unpriced, a build
+measured at 0 s is priced, and where nothing is measured there is a sentence,
+not 0 s. Without `--run` the report ends with the class shares in builds.
+`--run` prices a window, so it does not go with `--diff`.
+
+A project declares its classes in `project.conf` itself, first match wins and
+the rest is `other`:
+
+```yaml
+variables:
+  bga-cause-classes: "interface=linux-headers|glibc;tools=cmake|meson"
+```
+
+Without it the name rules are `interface`, `toolchain` and `build tools`, else
+`libraries`. A bad entry, or a pattern that runs over 5 s on the element
+names, is refused by name.
 
 Every figure is an **upper bound per file**: a comment-only edit counts.
 `-f json` is [`churn/v1`](json-contracts.md). Exit 0 on an answer, 2 when

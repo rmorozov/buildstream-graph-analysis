@@ -884,6 +884,7 @@ _SWEEP_HINTS = {
 
 
 _CHURN_COUNT = {QUANTITY: "count"}
+_CHURN_TIME = {QUANTITY: "duration_us"}
 
 _CHURN_REQUIRED = {
     "head": "string",
@@ -892,12 +893,13 @@ _CHURN_REQUIRED = {
     "unreadable": "array",
 }
 
-#: A history document carries the first four; `--diff` carries `diff` instead.
+#: A history document carries all but `diff`; `--diff` carries `diff` alone.
 _CHURN_OPTIONAL = {
     "window": "object",
     "commits": "object",
     "elements": "array",
     "landings": "array",
+    "rebuild_cost": "object",
     "diff": "object",
 }
 
@@ -1010,6 +1012,45 @@ _CHURN_HINTS = {
                 "rekeyed": {**_CHURN_COUNT, "description": "Elements the commit re-keyed in all."},
                 "widest": {"description": "The `keyed` entry that reaches most, then the first name."},
             }
+        },
+    },
+    "rebuild_cost": {
+        QUESTION: "Whose changes cost the most build time?",
+        "description": "History only: per commit the union of what it re-keyed, counted under its widest keyed "
+        "element. Time is `--run`'s measured build time and is absent, never 0, where nothing is measured.",
+        "properties": {
+            "classes_from": {"description": "`default` name rules, or `project.conf`'s `bga-cause-classes`."},
+            "not_priced": {"description": "Why there is no time: no run, or nothing re-keyed was built in it."},
+            "classes": {
+                "description": "The window's cost by cause class of the widest keyed element.",
+                "items": {
+                    "properties": {
+                        "name": {"description": "The class."},
+                        "commits": {**_CHURN_COUNT, "description": "Commits counted under the class."},
+                        "rekeyed_builds": {**_CHURN_COUNT, "description": "Elements those commits re-keyed."},
+                        "priced_builds": {**_CHURN_COUNT, "description": "Of those, the ones the run measured."},
+                        "build_us": {**_CHURN_TIME, "description": "Measured build time of the priced ones."},
+                    }
+                },
+            },
+            "priced_elements": {**_CHURN_COUNT, "description": "Elements of the population the run built."},
+            "priced_builds": {**_CHURN_COUNT, "description": "Re-keyed builds the run measured."},
+            "build_us": {**_CHURN_TIME, "description": "Measured build time of the priced builds."},
+            "causes": {
+                "description": "With `--run`: one row per widest keyed element, most measured time first.",
+                "items": {
+                    "properties": {
+                        "name": {"description": "The element the commits are counted under."},
+                        "class": {"description": "Its cause class."},
+                        "commits": {**_CHURN_COUNT, "description": "Commits counted under it."},
+                        "rekeyed_builds": {**_CHURN_COUNT, "description": "Elements those commits re-keyed."},
+                        "priced_builds": {**_CHURN_COUNT, "description": "Of those, the ones the run measured."},
+                        "build_us": {**_CHURN_TIME, "description": "Measured build time of the priced ones."},
+                    }
+                },
+            },
+            "unpriced": {"description": "Elements the run did not build, re-keyed in most commits first."},
+            "absent": {"description": "Elements the run has tasks for that the checkout does not."},
         },
     },
     "diff": {

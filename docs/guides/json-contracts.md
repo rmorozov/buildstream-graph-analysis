@@ -18,7 +18,7 @@ contracts. Thirty ids, and what writes each:
 | `analyze/v7` | `bga analyze --format json` — the analysis, its findings, and why each one is believed (`UX-229`) |
 | `compare/v2` | `bga compare --format json` — the verdict, the noise band, the culprit elements |
 | `blast/v2` | `bga blast --format json` — what a change to one resource rebuilds |
-| `churn/v1` | `bga churn --format json` — how often each element's cache key changes, replayed from the project's git log; with `--diff`, one change set's re-keyed elements (`UX-1800`) |
+| `churn/v1` | `bga churn --format json` — how often each element's cache key changes, replayed from the project's git log; with `--run`, what those changes cost in a run's build times; with `--diff`, one change set's re-keyed elements (`UX-1800`) |
 | `correlate/v2` | `bga correlate --format json` — Plane 1 and Plane 2 joined on element uid |
 | `whatif/v1` | `bga whatif --format json` — what the build drops to if a chosen set is fixed, and whether the savings add (`UX-230`) |
 | `junction-cost/v1` | `bga variant-cost RUN RUN --format json` — N builds of one type under different variants priced against one junctioned invocation: the elements shared by cache key, the pipeline paid N times, the union floor, each figure citing its assumption (`UX-904`) |
@@ -182,7 +182,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **701 keys** today, and
+its own nine buckets are not. The surface is **710 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -740,6 +740,7 @@ card asks the same question for any edge of the chain.
 
 ```bash
 bga churn PROJECT --since 2025-12-05 --format json
+bga churn PROJECT --run RUN --format json
 bga churn PROJECT --diff origin/main...HEAD --format json
 ```
 
@@ -755,6 +756,7 @@ adds:
 | `commits` | `read`, `merges_skipped`, `not_judged` and `not_judged_reasons`, `replayed`, `outside_project`, `keying_nothing`, `keying`, `touching_gone_paths`, `half`, `rekeying_half`, `rekeyed_builds` |
 | `elements` | per element: `name`, `kind`, `direct_commits` (a file of its own key changed), `rekeyed_commits` (its key changed at all), `reach` (others a change of its own re-keys) |
 | `landings` | per commit that re-keyed something: `commit`, `committed`, `keyed`, `rekeyed`, `widest` (a junction or link only when the files feed nothing else) |
+| `rebuild_cost` | `classes_from` (`default`, `project.conf`), `classes` (`name`, `commits`, `rekeyed_builds`), `not_priced` (why there is no time). With `--run` also `priced_elements`, `priced_builds`, `build_us`, `causes` (the same per widest element, with its `class`), `unpriced` and `absent`; rows carry `priced_builds`, and `build_us` only where something is measured (`UX-1801`) |
 
 `--diff` carries `diff` instead: `range`, `judged`, `not_judged_reason`,
 `files`, `elements`, `ends_at` (the range's end when it is not `HEAD`),

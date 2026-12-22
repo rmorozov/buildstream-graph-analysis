@@ -37,6 +37,11 @@ class ProjectError(RuntimeError):
     """One sentence saying why the project, or the question, cannot be read."""
 
 
+def printable(text: str) -> str:
+    """A name or condition from the project, with nothing a terminal would act on."""
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
+
+
 class _Refused(Exception):
     """A reason one file or condition cannot be read; the caller names it."""
 

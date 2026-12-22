@@ -2070,8 +2070,21 @@ def cmd_whatif(args: argparse.Namespace) -> int:
     return 0
 
 
+def _churn_run(args: argparse.Namespace, project: str) -> Optional[str]:
+    """`--run`'s directory, refused beside `--diff` and when it is none; `@last` is PROJECT's snapshot."""
+    if args.run is None:
+        return None
+    if args.diff is not None:
+        raise RuntimeError("--run prices a window's commits, so it does not go with --diff.")
+    run_dir = resolve_run_alias(args.run, project)
+    if not Path(run_dir).is_dir():
+        raise RuntimeError(f"not a run directory: {run_dir}")
+    return run_dir
+
+
 def cmd_churn(args: argparse.Namespace) -> int:
     """Execute `bga churn [PROJECT]` (UX-1800): how often each element's key changes, from the git log.
+    With `--run` (UX-1801), what those changes cost in that run's build times.
 
     A question: an answer exits 0, a project or a range that cannot be read exits 2.
     """
@@ -2081,15 +2094,16 @@ def cmd_churn(args: argparse.Namespace) -> int:
     project = args.project or project_root() or "."
     options = dict(args.option or [])
     try:
+        run_dir = _churn_run(args, project)
         if args.diff is None:
-            document = history(project, args.since, args.bst_target or (), options).document
+            document = history(project, args.since, args.bst_target or (), options, run_dir).document
         else:
             text = ""
             if args.diff == '-':  # path names are bytes, and git does not promise UTF-8
                 raw = getattr(sys.stdin, 'buffer', None)
                 text = raw.read().decode('utf-8', 'surrogateescape') if raw else sys.stdin.read()
             document = diff(project, args.diff, text, args.bst_target or (), options).document
-    except RuntimeError as error:
+    except (RuntimeError, StoreError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2
     if args.format == 'json':
@@ -3159,7 +3173,8 @@ def _add_churn_subcommand(subparsers) -> None:
         help="How often does each element's key change? (git log)",
         description="Replay the project's git log over today's graph, read from the .bst files: per commit the "
         "elements it re-keyed, per element how often. No build and no `bst`. With --diff, one change set's "
-        're-keyed elements on stdout, one per line, of tracked files only. An upper bound per file.',
+        're-keyed elements on stdout, one per line, of tracked files only. With --run, what the changes cost. '
+        'An upper bound per file.',
     )
     churn_parser.add_argument(
         'project', nargs='?', metavar='PROJECT', help='The project directory; the enclosing one by default.'
@@ -3178,6 +3193,11 @@ def _add_churn_subcommand(subparsers) -> None:
     )
     churn_parser.add_argument(
         '--option', nargs=2, action='append', metavar=('NAME', 'VALUE'), help='A project option, as `bst` takes it.'
+    )
+    churn_parser.add_argument(
+        '--run',
+        metavar='RUN',
+        help="Price the window's re-keyed builds with RUN's build times. `@last` is PROJECT's.",
     )
     churn_parser.add_argument('-f', '--format', choices=['text', 'json'], default='text', help='text or json.')
     churn_parser.add_argument('-o', '--output', metavar='PATH', help='Write output to PATH instead of stdout.')

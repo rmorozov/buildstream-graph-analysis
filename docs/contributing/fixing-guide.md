@@ -244,6 +244,7 @@ bga/compare.py         two runs, the noise band, the verdict, the culprits
 bga/blast.py           what rebuilds if one resource changes
 bga/churn.py           each element's key-change rate, replayed from the git log
 bga/project_graph.py   the graph and key files, composed from the .bst files with no bst
+bga/rebuild_cost.py    what each element's changes cost in a run's build times (`bga churn --run`)
 bga/correlate.py       the two planes joined on element uid
 bga/sweep_curve.py     the builder sweep's range, its curve, a knee or the range's edge
 bga/whatif.py          the projection for a chosen set of fixes (UX-230)

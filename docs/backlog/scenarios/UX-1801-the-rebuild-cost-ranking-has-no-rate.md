@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🔴 Not Started | **Depends on:** `UX-1800` | **Found by:** Ruslan's element-splitting thread, 2026-12-05 ([graph-narrowing.md](../../design/graph-narrowing.md); prototype in /mnt/project-files/element-splitting-2026-12-05/) | **Serves:** R3, R8 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_rebuild_cost_is_a_union_per_landing.py`
 
 ## Motivation
 
@@ -44,3 +44,50 @@ Batching of landings by a merge queue. Choosing the class regex for every projec
 ## Acceptance Test
 
 On fdsdk's replay with the cold capture's durations, the output names the share of re-keyed builds it could price (10,369 of 443,985, 2.3%), and the class shares in builds read build tools 39.2%, libraries 52.1%, toolchain 4.9%, interface 3.8% (amended with `UX-1800`'s: the filed shares were of the prototype's 454,547). A two-landing fixture whose blasts overlap prices the overlap once; a mutation that sums per-element blasts reddens it.
+
+## Outcome
+
+**Gap.** At `21f24879f`: `bga: error: unrecognized arguments: --run`.
+
+**Close.** fdsdk at `cc867253`, a clone, with the cold capture's run (126 built),
+wall 1.6 s on 4 cores (lines cut):
+
+```text
+$ bga churn fdsdk --since 2025-12-05T08:00:00Z --run cap/x/run
+Priced 2.3% of re-keyed builds (10,369 of 443,985; 126 of 1,094 elements): 530.8 h over 364 days for those alone, not the project's cost.
+      time  priced  re-keyed  commits  class        element
+    66.5 h    9.2%    13,559       13  build tools  bootstrap/build/python3.bst
+    61.5 h    9.5%    12,576       12  build tools  bootstrap/base-sdk/pkg-config.bst
+    30.1 h    9.1%     6,252        6  toolchain    bootstrap/build/gcc-stage1.bst
+  builds    time  class
+   39.2%   60.0%  build tools
+   52.1%   19.2%  libraries
+    4.9%   12.7%  toolchain
+    3.8%    8.2%  interface
+Unpriced: 968 of 1,094 elements have no measured build in this run. Re-keyed most (10 shown):
+```
+
+The architect's script on the same run gives the same 10,369, 530.8 h, top six
+causes and four time shares; its total is 443,401, without `UX-1800`'s
+self-junction edges.
+
+`--run` with `--diff` is refused in one sentence. The block is in every history
+document: without `--run` it holds the class shares in builds and `not_priced`.
+A declared pattern gets 5 s of matching (`SIGALRM`), then is refused by name.
+`@last` is PROJECT's snapshot.
+
+| mutation (23 cells) | red | mutation | red |
+|---|---|---|---|
+| sum per-element blasts | 5 | unpriced priced at 0 | 10 |
+| no name tie-break, attribution | 4 | no name tie-break, rank | 3 |
+| price a pulled element | 9 | swap class order | 4 |
+| strip the junction prefix | 7 | narrowest, not widest | 10 |
+| 0 s where unmeasured | 8 | nothing built not refused | 1 |
+| absent not named | 2 | unpriced by name | 1 |
+| first line without coverage | 1 | last declared rule wins | 5 |
+| bad entry not caught | 1 | alarm handler not restored | 1 |
+| `--diff` takes `--run` | 1 | broken run file raises | 3 |
+| `@last` from the cwd | 1 | | |
+
+The attribution tie-break is two things, `sorted` over the hit set and the name
+in the key: either alone keeps the order, so the mutation drops both.

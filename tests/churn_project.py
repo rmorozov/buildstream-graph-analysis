@@ -4,6 +4,7 @@ Commit 1 adds it, commit 2 edits a source only a `(>)` dependency reaches, commi
 elements share. Built, not committed here, so each test can add commits of its own.
 """
 
+import json
 import os
 import pathlib
 import subprocess
@@ -107,6 +108,46 @@ class Repo:
         """One commit changing one project file."""
         text = (self.project / path).read_text(encoding="utf-8") + "# again\n"
         self.commit(f"touch {path}", when, **{path: text})
+
+
+def write_run(directory: pathlib.Path, built: dict, pulled: dict | None = None) -> pathlib.Path:
+    """A run directory in which `built` elements built, and `pulled` ones only fetched, for these seconds."""
+    tasks = [(uid, "BUILD", seconds) for uid, seconds in built.items()]
+    tasks += [(uid, "FETCH", seconds) for uid, seconds in (pulled or {}).items()]
+    spans, at = [], 0
+    for uid, kind, seconds in tasks:
+        duration = int(seconds * 1_000_000)
+        resource = "PROCESS" if kind == "BUILD" else "DOWNLOAD"
+        spans.append(
+            {
+                "task_key": f"{uid}|{kind}|{kind}|0",
+                "ts_us": at,
+                "dur_us": duration,
+                "resources": [resource],
+                "primary_resource": resource,
+            }
+        )
+        at += duration
+    identity = {"run_identity_hash": "churn-fixture"}
+    documents = {
+        "graph.json": {
+            "elements": [{"uid": uid, "cache_key": uid, "requested_target": True} for uid, _, _ in tasks],
+            "dependencies": [],
+            **identity,
+        },
+        "trace.json": {"spans": spans, "phases": [], **identity},
+        "run-context.json": {
+            "trace_epsilon_us": 1000,
+            "wall_clock": {"start_us": 0, "end_us": max(at, 1)},
+            "resource_capacities": {"PROCESS": 2, "DOWNLOAD": 2},
+            "max_jobs": 2,
+            "run_identity": {"manifest_hash": "churn-fixture"},
+        },
+    }
+    directory.mkdir(parents=True, exist_ok=True)
+    for name, document in documents.items():
+        (directory / name).write_text(json.dumps(document), encoding="utf-8")
+    return directory
 
 
 def build(root: pathlib.Path) -> Repo:

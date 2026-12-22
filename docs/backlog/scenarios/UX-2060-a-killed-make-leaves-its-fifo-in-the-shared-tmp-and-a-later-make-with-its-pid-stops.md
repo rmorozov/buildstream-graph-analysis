@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-1910 | **Found by:** round 213 push-check 2026-12-13 (flake213) | **Serves:** R4 | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the guard is a count of `GMfifo*` left in the suite's TMPDIR after the fault file
+**Guard:** tests/unit/test_a_killed_makes_fifo_stays_in_its_modules_dir.py
 
 ## Motivation
 
@@ -46,3 +46,44 @@ The session's, 2026-12-22, on main 64df99f03 (round 242, lane U).
   4.4 make are found by running the 4.4 files under an empty `TMPDIR` and reading what lands there.
 
 Declined: unlinking after a kill (every kill site would have to know its make's pid, and the tracer's kills do not).
+
+## Outcome (round 242, 2026-12-22)
+
+`tests/conftest.py`'s `make_tmpdir` (autouse, module-scoped) sets `MAKE_TMPDIR` to a `tmp_path_factory` dir.
+
+Method: `unshare -m`, a private `/tmp`, the pinned make 4.4.1 bound over `/usr/bin/make` (CI's version),
+`TMPDIR=/tmp/empty`, inotify on both roots, `pytest -n 2`.
+
+**Gap**, without the fixture (`fallback_that_cannot_relay`, `relayed_makes_plain_line`, `minted_pools_books`):
+
+```text
+GMfifo created in the shared roots: 7 (5 fallback, 2 fault file)
+left: /tmp/empty/GMfifo20278          (the fault file's SIGKILL cell)
+13 failed, 227 passed
+```
+
+**Close**, with it, the same three files:
+
+```text
+GMfifo created in the shared roots: 0
+left: (nothing)
+.../pytest-0/popen-gw1/make1/GMfifo14885      <- the killed make's, in its module's dir
+13 failed, 227 passed                          <- the control's 13: a shell script as /usr/bin/make
+```
+
+The 138 test files that name make or a 4.4 pin, under the same sandbox with the fixture: 0 fifos created in
+`/tmp` or `TMPDIR`, 0 left; 4965 passed, 19 failed, 22 errors. The failing files rerun outside the sandbox:
+380 passed, 5 failed, the 5 `test_the_loop_stays_fast.py` fails on a clean clone of e433d452b too.
+
+No child built from an empty dict lands a fifo in a shared root. The other direction does: `MAKE_TMPDIR`
+outranks a `TMPDIR` a test names for its own child. `relayed_makes_plain_line[closed]` went red (peak 24 for
+12: make's own pool left the `t m$p` TMPDIR the case is about). That `_setup` and the fault file's `walk`
+env now name `MAKE_TMPDIR` beside `TMPDIR`.
+
+| mutation | guard |
+|---|---|
+| `autouse=False` | 1 failed: fifo in the shared TMPDIR |
+| `scope="session"` | 1 failed: two modules share one `MAKE_TMPDIR` |
+| the basetemp, not a `mktemp` | 1 failed: two modules share one `MAKE_TMPDIR` |
+| `MAKETMPDIR` (misspelt) | 1 failed: fifo in the shared TMPDIR |
+| `_setup` without `MAKE_TMPDIR` | `relayed_makes_plain_line[closed]` 1 failed, peak 24 |

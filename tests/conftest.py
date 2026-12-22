@@ -94,6 +94,14 @@ def lab_cgroup():
     return runcg.own()
 
 
+@pytest.fixture(autouse=True, scope="module")
+def make_tmpdir(tmp_path_factory):
+    """`UX-2060`: a killed make leaves `GMfifo<pid>` behind, so each module's makes get a `MAKE_TMPDIR` of their own."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("MAKE_TMPDIR", str(tmp_path_factory.mktemp("make")))
+        yield
+
+
 # UX-264: where the one DOM shim lives, as an absolute file URL.
 #
 # The viewer harnesses run `node -e` in a subprocess, and several of

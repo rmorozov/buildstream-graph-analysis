@@ -365,6 +365,7 @@ def run_cell(tmp_path, makes, helper, preload, version, shape, whom, site, kind,
             BST_TRACE_JOBSERVER_POOL=f"{st.st_dev}:{st.st_ino}",
             BST_TRACE_JOBSERVER_SUBPOOL=mode,
             TMPDIR=str(work),
+            MAKE_TMPDIR=str(work),  # make reads it before TMPDIR
         )
         if direct:  # UX-2040: make untraced; `token` the relay's stand-in, `width` its -j, `noproc`, `pair` its auth
             body = {

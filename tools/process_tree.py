@@ -91,6 +91,15 @@ def alive(member: tuple) -> bool:
         return True
 
 
+def catches(pid: int, sig: int) -> bool:
+    """Whether `pid` has a handler for `sig`; one that is gone has none."""
+    with contextlib.suppress(OSError):
+        with open(f"/proc/{pid}/status", encoding="utf-8", errors="replace") as handle:
+            caught = next((line.split()[1] for line in handle if line.startswith("SigCgt:")), "0")
+        return bool(int(caught, 16) >> (sig - 1) & 1)
+    return False
+
+
 def parent(pid: int) -> Optional[int]:
     row = _row(f"/proc/{pid}/stat")
     return None if row is None else row.ppid

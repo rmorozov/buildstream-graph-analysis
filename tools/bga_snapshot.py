@@ -442,12 +442,11 @@ def _run_capture(capture_main, argv: list[str], snapshot: str, keep_raw: bool) -
     if keep_raw and os.path.exists(compressor.plain):
         with progress.timed("raw log gzip", say="Compressing the raw Plane 2 log..."):
             try:
-                published = capture_owner.current().cut(compressor.finish)
+                if not capture_owner.current().cut(compressor.finish):
+                    capture_owner.current().cut(_compress_raw_log, snapshot)
             except BaseException:  # an interrupt during the wait still owes the partial's cleanup
                 compressor.abandon()
                 raise
-            if not published:
-                _compress_raw_log(snapshot)
     return exit_code
 
 
@@ -589,16 +588,22 @@ def _compress_raw_log(snapshot: str) -> None:
     hours - so an error here leaves the uncompressed log where it is and
     says so, rather than raising.
     """
-    plain = os.path.join(snapshot, RAW_LOG_NAME[:-3])
+    plain, packed = os.path.join(snapshot, RAW_LOG_NAME[:-3]), os.path.join(snapshot, RAW_LOG_NAME)
     if not os.path.exists(plain):
         return
     try:
-        with (
-            open(plain, "rb") as source,
-            gzip.open(os.path.join(snapshot, RAW_LOG_NAME), "wb", compresslevel=RAW_LOG_COMPRESSLEVEL) as target,
-        ):
-            shutil.copyfileobj(source, target, length=1024 * 1024)
-        os.remove(plain)
+        try:
+            with (
+                open(plain, "rb") as source,
+                gzip.open(packed, "wb", compresslevel=RAW_LOG_COMPRESSLEVEL) as target,
+            ):
+                shutil.copyfileobj(source, target, length=1024 * 1024)
+            os.remove(plain)
+        except BaseException:
+            if os.path.exists(plain):  # the archive is a part of it, or its twin
+                with contextlib.suppress(OSError):
+                    os.remove(packed)
+            raise
     except OSError as error:
         print(
             f"Warning: could not compress the raw Plane 2 log ({error}); it is kept uncompressed at {plain}.",

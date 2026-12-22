@@ -23,6 +23,16 @@ HUP, INT, TERM = signal.SIGHUP, signal.SIGINT, signal.SIGTERM
 REFUSED = "bga: standard output refused a write (No space left on device)"
 
 
+def _pressed(cell, sig=TERM) -> int:
+    """Its status once it was asked again, past the twins, until it went: each request ends one wait."""
+    for _ in range(12):
+        time.sleep(1.2)
+        if cell.proc.poll() is not None:
+            break
+        cell.kill(sig)
+    return cell.proc.wait(5)
+
+
 def _stopped(cell):
     assert cell.left() == {}
     assert cell.ended() == "stopped"
@@ -37,6 +47,18 @@ def test_a_terminal_hung_up_with_no_signal_costs_the_build_nothing(tmp_path):
         cell.start(stdout=slave, stderr=slave, start_new_session=True)
         os.close(slave)
         cell.built()
+        os.close(master)
+        assert cell.wait() == 0
+        assert cell.ended() == "completed"
+
+
+def test_a_terminal_already_hung_up_costs_the_build_nothing(tmp_path):
+    """Gone before the streams are rebuilt, when `isatty` says no: its EIO is still no refusal by a file or disk."""
+    gone = "import termios\nwhile True:\n    try: termios.tcgetattr(1)\n    except termios.error: break\n    time.sleep(0.01)\n"
+    with Cell(tmp_path, before=gone, CELL_SECONDS="0.1") as cell:
+        master, slave = pty.openpty()
+        cell.start(stdout=slave, stderr=slave, start_new_session=True)
+        os.close(slave)
         os.close(master)
         assert cell.wait() == 0
         assert cell.ended() == "completed"
@@ -82,7 +104,8 @@ def test_a_reader_that_left_is_no_refusal(tmp_path):
 
 @pytest.mark.parametrize("where", ["pipe", "full terminal", "filling terminal", "stopped terminal"])
 def test_a_reader_that_stopped_reading_does_not_hold_the_stop(tmp_path, where):
-    """Attack 4: a terminal takes a blocking write whole, however little room poll saw; Ctrl-S leaves it none."""
+    """Attack 4: a terminal takes a blocking write whole, however little room poll saw; Ctrl-S leaves it none. The report
+    then waits for the reader, until one more signal."""
     with Cell(
         tmp_path, mode="flood" if where in ("pipe", "full terminal") else "graceful", CELL_STOP_LINES="200"
     ) as cell:
@@ -94,9 +117,93 @@ def test_a_reader_that_stopped_reading_does_not_hold_the_stop(tmp_path, where):
             os.write(reader, b"\x13")
         time.sleep(0.5)  # a flood has filled either by now
         cell.kill(TERM)
-        assert cell.wait() == 128 + TERM
+        capture_cells.until(cell.ended)
+        # the stop read all of it with no signal to free a write
+        capture_cells.until(lambda: b"Pipeline Summary" in cell.log.read_bytes())
+        assert _pressed(cell) == 128 + TERM
         _stopped(cell)
         os.close(reader)
+
+
+def test_a_reader_that_comes_back_after_the_stop_gets_the_report(tmp_path):
+    """`bga ... 2>&1 | less`: what the stop said is lost past `STALL_S`, the report is not."""
+    with Cell(tmp_path, mode="flood", CELL_STOP_LINES="200") as cell:
+        proc = cell.start(stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        cell.built()
+        time.sleep(0.5)
+        cell.kill(INT)
+        capture_cells.until(lambda: cell.ended())
+        time.sleep(3)  # past the stop's own limit
+        assert proc.poll() is None
+        out = proc.stdout.read()
+        assert cell.wait() == 128 + INT
+        assert b"Wrapped command exit code: 130" in out
+        _stopped(cell)
+
+
+def _fifo(cell):
+    cell.log.unlink(missing_ok=True)
+    os.mkfifo(cell.log)
+    return os.open(cell.log, os.O_RDONLY | os.O_NONBLOCK)
+
+
+@pytest.mark.parametrize("read", [False, True], ids=["nobody reads", "read late"])
+def test_a_wrapped_log_nobody_reads_does_not_hold_the_stop(tmp_path, read):
+    """`--wrapped-log` on a FIFO that is full: the first Ctrl-C stops the build, the next ends the wait for a reader."""
+    with Cell(tmp_path, mode="flood") as cell:
+        fifo = _fifo(cell)
+        cell.start()
+        cell.built()
+        time.sleep(0.5)
+        cell.kill(INT)
+        capture_cells.until(lambda: "for a reader of the build's log" in cell.said())
+        assert cell.ended() == "stopped"
+        got = b""
+        if read:
+            while select.select([fifo], [], [], 30)[0] and (data := os.read(fifo, 65536)):
+                got += data
+            cell.wait()
+        else:
+            _pressed(cell, INT)
+        os.close(fifo)
+        cell.log.unlink()  # a FIFO would hold `_stopped`'s reads
+        assert cell.wait() == 128 + INT
+        _stopped(cell)
+        assert ("nobody read the build's log" in cell.said()) == (not read)
+        lines = got.splitlines()
+        assert not read or (b"Pipeline Summary" in lines[-1] and all(line.startswith(b"[wrapper][") for line in lines))
+
+
+def test_a_press_during_a_stops_log_write_escalates_the_stop(tmp_path):
+    """The log is full, `bst` ignores SIGINT: the second Ctrl-C still brings the SIGTERM."""
+    with Cell(tmp_path, mode="slow", CELL_STOP_LINES="400") as cell:
+        fifo = _fifo(cell)
+        filler = os.open(cell.log, os.O_WRONLY | os.O_NONBLOCK)
+        cell.start()
+        cell.built()
+        time.sleep(0.5)  # its first line is in the log
+        os.write(filler, b"x" * 65000)
+        cell.kill(INT, INT, gap=1.2)
+        capture_cells.until(lambda: "for a reader of the build's log" in cell.said())
+        assert cell.ended() == "stopped"
+        assert _pressed(cell, INT) == 128 + INT
+        os.close(fifo)
+        os.close(filler)
+        cell.log.unlink()
+        _stopped(cell)
+
+
+def test_a_log_whose_reader_never_came_starts_no_build(tmp_path):
+    """Opening a FIFO waits for the other end: a signal ends that too."""
+    with Cell(tmp_path) as cell:
+        os.close(_fifo(cell))
+        cell.start()
+        capture_cells.until(lambda: "bga head:" in cell.said() or cell.where.joinpath("proj/.bga/tmp").exists())
+        time.sleep(1)
+        cell.kill(INT)
+        assert cell.wait() == 128 + INT
+        cell.log.unlink()
+        assert not cell.mark.exists() and cell.left() == {}
 
 
 @pytest.mark.parametrize("how", ["env", "-u", "buffered"])
@@ -141,7 +248,8 @@ sys.exit(c.entry(body, process=True))"""
     assert proc.stderr.readline() == "up\n"
     time.sleep(1.5)
     out, err = proc.communicate(timeout=60)
-    assert (len(out), proc.returncode, err) == (300_000, 128 + INT, "")
+    assert (len(out), proc.returncode) == (300_000, 128 + INT)
+    assert err == "bga: SIGINT came once the work was over (exit 0); exiting 130.\n"
 
 
 def test_eagain_is_waited_out():
@@ -167,14 +275,21 @@ def test_eagain_is_waited_out():
 
 def test_a_signal_during_a_stuck_write_ends_it(monkeypatch):
     """Held, with nothing being stopped: without this, no Ctrl-C would end a write to a reader that sleeps."""
-    monkeypatch.setattr(stdio_sink, "STALL_S", 0.2)
+    monkeypatch.setattr(stdio_sink, "REPORT_S", 0.5)
     reader, writer = os.pipe()
-    owner = types.SimpleNamespace(stopping=False, seen=[], stalled=set())
-    quiet = stdio_sink.Quiet(writer, owner)
-    threading.Timer(0.5, owner.seen.append, [INT]).start()
+    owner = types.SimpleNamespace(stopping=False, first=None, presses=0, stops=0, stalled={})
+    quiet, beside = stdio_sink.Quiet(writer, owner), stdio_sink.Quiet(writer, owner)
+    threading.Timer(0.5, lambda: owner.__dict__.update(first=INT, presses=1)).start()
     began = time.monotonic()
     quiet.write(b"x" * 300_000)
-    assert quiet.refused and time.monotonic() - began >= 0.5
+    assert quiet.cut and time.monotonic() - began >= 0.5
+    assert beside.write(b"y") == 1 and beside.cut, "the same file, so the same reader"
+    owner.stops = 1  # the stop is over: a reader is waited for again, and then given up
+    quiet.cut, began = False, time.monotonic()
+    quiet.write(b"x")
+    assert quiet.cut and time.monotonic() - began >= 0.5
+    owner.stops, quiet.cut = 2, False
+    assert os.read(reader, 65536) and quiet.write(b"x") == 1 and quiet.cut, "given up for good"
     os.close(reader)
     os.close(writer)
 

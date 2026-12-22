@@ -67,7 +67,8 @@ Class:     product (R4, R1)
 Invariant: From `entry` to `leave`, a signal at any check point: (a) the status is 128 + `first`, and `first` never changes;
            (b) no process of the capture runs once it returns; (c) each status file is whole JSON or absent; (d) the build
            has ended, or been killed, before pool.stop; (e) no write to stdout or stderr raises. The storm walks it with
-           signals, ENOSPC, a dead terminal and a reused pid in the shim's record. Residuals: the design file's eight.
+           signals, ENOSPC and a dead terminal; a reused pid in the shim's record has its own cell. Residuals: the design
+           file's eight.
 Proof:     "what set the status" -> `owner.seen[0]`; only the handler appends, on the main thread.
            "may this raise now" -> `owner.mode`; only the main thread writes it, never the handler.
            "is an owner live" -> `getsignal(sig).__self__`; only `install`, `add`, `drop` and `leave` set it.
@@ -156,6 +157,8 @@ pool.stop. Mutation: SIGHUP out of the owner (red).
 
 **Premise:** held. Of the 16 attacks on the design, 14 is stronger here than its ruling: the freeze also needs a scan that
 read every listed pid and met no newly dead member (3 to 4 of 60 hopping chains escaped the ruling's rule, 0 of 400 this).
+Ruling 12 is wider: a stop's 2 s mute a stalled reader until the stop is over, the report then waits 60 s for it, and one
+more signal ends that wait. Two verifiers and a breaker on BuildStream 2.8.2 then found the last five rows' gaps.
 
 ### The gap, measured
 
@@ -171,50 +174,49 @@ A fake `bst` whose casd calls setpgrp and ignores SIGINT, SIGHUP and SIGTERM; `p
 | bst ignores all, SIGINT at 0, 1.5, 3 s | 130 at 3.0 s, bst and casd left | 130 at 3.1 s, none left |
 | SIGINT in a serial `bst show` | -2, casd left | 130 at 0.3 s, none left |
 | two SIGHUPs in snapshot's gzip | -1, the plain log only | 129, `.gz` whole |
+| `bst build & wait` in bash, SIGINT (bst 2.8.2) | first build of this row: 18.4 s, all 3 elements built | 1.1 s, 0 more started |
+| bst on the terminal, closed; `timeout -k`; Ctrl-C, closed (2.8.2) | over 45 s, 15 sandboxes stopped | 0.1; 2.3; 0.2 s, none left |
+| flood on one pipe, SIGINT, reader back after the stop | first build: the report lost | whole |
+| `--wrapped-log` on a full FIFO, SIGINT | first build: deaf, bst alive | bst stops at once; the next signal ends the wait |
+| no descriptor free at the kill step | first build: casd left | none left |
 
 ### After
 
 ```text
-$ python3 -m tests.capture_cells 200 2 SEED   (1-3 of HUP, INT, TERM; direct, dash, snapshot; seeds 5000-, 6000-)
-3.13.18: 400 runs, 3.11.18: 400 runs; a process left 0, a status file lost or torn 0, another signal's status 0
-one run of the 800 died of SIGTERM's default action as Python printed the refused status write's own traceback, after the
-owner had left (the design's residual 1)
+$ python3 -m tests.capture_cells 300 2 7000      (3.13.18; 200 on 3.11.18): 0 wrong of 500
+  direct, status write refused, on a terminal that closes, dash-wrapped, snapshot; 1-3 of HUP, INT, TERM in 0.05-3.8 s
+  accepted: 128 + the first signal (or of those 0.5 ms apart); the plain exit or a default action only for a build that had
+  completed and a signal sent as `main` returned; a default action before `entry`. Checked on all: no process left, bst
+  gone at pool.stop, every .json whole; both status files on direct, terminal and snapshot (a wrapper has none)
 attack 1, stopped then hung up: 16 of 16 end 129 in 1.6-1.7 s (prototype: 13 of 16 ran the build out)
 attack 14, 5 ms setsid chain, 5 at a time: 0 of 400 survive, slowest freeze 0.06 s
 attack 15, 1,500 double forks in the grace: at most 385 zombies (prototype 1,501)
-attacks 4, 12: unread pty 143 at 6.6 s (hung before); a reader back after 4 s gets all 300,000 bytes
-uninterrupted, 300,000 lines (23 MB): base 1.17-1.27 s, now 1.40-1.61 s, same bytes; a whole capture 0.90-1.20, 0.91-1.17 s
-the three files: 75 tests, about 35 s at -n 3; also green on 3.11
+attacks 4, 12: a pty nobody reads: bst ended 0.3 s after the SIGTERM, 143 at 62.8 s (hung before); a reader back after 4 s
+  gets all 300,000 bytes
+uninterrupted, 300,000 lines (23 MB): base 1.45-1.68 s, now 1.54-1.81 s, same bytes; a whole capture 0.90-1.20, 0.91-1.17 s
+the three files: 108 tests, 41 s at -n 4; also green on 3.11
 ```
 
 No deterministic cell: an escape from the live hopping chain (14; the two freeze units fake the scan instead) and the
 thread a stopped process's signal lands on (1; the cell directs the signal at another thread).
 
-### Mutations verified red and reverted (52)
+### Mutations verified red and reverted (86)
 
 | mutation (attack) | reddened |
 |---|---|
-| SIGHUP out of `SIGNALS` | 5 |
-| `PAIR_S` 0 | 1 |
-| the span's mode not restored; `opened` as a class `with` | 2; 1 (the check-point walk) |
-| the sink takes only EIO; `lost()` never read | 5; 3 |
-| no adoption at the first signal; SIGKILL with no freeze | 3; 1 |
-| the kill step removed; no session end after SIGTERM ended bst | 2; 1 |
-| the sweep sends only SIGTERM; the shim's pids not waited for | 3; 3 |
-| `start_build`'s mask dropped; it does not stop what it holds | 3; 1 |
-| the read loop's poll, the wait's poll unbounded (1) | 2; 2 |
-| no fallback to the number; a missing `pidfd_open` raises; all found are named gone (2) | 1; 2; 1 |
-| a refused log line raises in the stop; its fault dropped; the sweep only after a signal (3) | 3; 1; 1 |
-| the terminal's own description not used; the stop not marked before its first line (4) | 1 (the filling terminal); 1 |
-| always a buffer (5) | 2 |
-| a reaped leader's group signalled, its session killed; a reused recorded number taken (6) | 1; 1; 1 |
-| a wrapper swept whole; what is left not named (7) | 1; 1 |
-| a passed-through `bst` not recorded (8); the shim exits by status (9) | 1; 1 (bash) |
-| a later error replaces the status (10); the handlers back before the flush (11) | 5; 1 |
-| hurried from the first signal on; no signal ends a stuck write (12) | 1; 1 |
-| another namespace's `/proc` walked (13) | 1 |
-| a round ends without the halt; a newcomer that died, an unread pid ignored (14) | 1; 1; 1 |
-| nothing reaped; our own children reaped (15) | 1; 1 |
-| a `Z` is dead whatever its threads; a stop seen in the main thread only; a vfork's parent waited for (16) | 1; 1; 1 |
-| Lows: streams not given back; `opened` waits for an undelivered one; no import as a file; the exit's signals ignored too late | 1; 1; 1; 1 |
-| a late signal swallowed from a library caller; a line held back; a line's start dropped | 1; 1; 1 |
+| SIGHUP out of `SIGNALS`; `PAIR_S` 0; the sink takes only EIO; `lost()` never read | 5; 1; 5; 3 |
+| the span's mode not restored; `opened` as a class `with` (the check-point walk) | 2; 1 |
+| no adoption at the first signal; no freeze; no kill step; no session end after SIGTERM | 3; 1; 2; 1 |
+| the sweep sends only SIGTERM; shims' pids not waited for; `start_build`'s mask dropped, not stopping what it holds | 3; 3; 3; 1 |
+| either poll unbounded (1); no number fallback, a missing `pidfd_open` raises, all found named gone (2) | 1, 1; 1, 2, 1 |
+| a refused log line raises, its fault dropped, no sweep without a signal (3); own description unused, the stop unmarked (4) | 3, 1, 1; 1, 1 |
+| always a buffer (5); a reaped leader's group, its session, a reused number (6); swept whole, unnamed (7) | 2; 1, 1, 1; 2, 2 |
+| passed-through `bst` unrecorded (8); exit by status (9); a later error wins (10); handlers back early (11); 2 s from `first` (12) | 1; 1; 4; 1; 1 |
+| foreign `/proc` (13); no halt, a dead newcomer, an unread pid (14); reaps none, reaps ours (15); `Z`, main thread, vfork (16) | 1; 1 each |
+| Lows: streams kept; an undelivered one; no import as a file; `_settled` late; a library's late signal; a line held, cut | 1 each |
+| review 1: a deaf shim trusted; `skip_kept` dropped | 2; 1 |
+| review 2: the prompt waited for; a later hangup ignored; a Ctrl-C skips it | 1; 1; 1 |
+| review 3: a stall for good; no press ends it; no 60 s | 2; 4; 1 |
+| review 4: FIFO holds the loop, the stop; the rest dropped; no press; opened held; read back | 2, 3; 2; 1; 1; 2 |
+| review 5: the fallback held, its part left; 6: not named; 7: no spares; 8: hung-up is a file; 10: the run's own exit (storm) | 1 each |
+| review 11: `known`, `reap`, the capture's HELD, `signalled`, the report OPEN, snapshot's HELD, its CUTTABLE OPEN, a later SIGHUP a press, the subreaper flag, our helpers, a wrapper's service, `delivered`, `TERM_S` 0, start time unread, builds not kept | 1 each |

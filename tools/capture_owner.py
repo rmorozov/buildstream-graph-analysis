@@ -25,6 +25,7 @@ from . import process_tree, stdio_sink
 OPEN, HELD, CUTTABLE = "open", "held", "cuttable"
 SIGNALS = (signal.SIGHUP, signal.SIGTERM, signal.SIGINT)  # SIGQUIT stays the user's way out
 PAIR_S = 1.0
+SPARES = 8  # descriptors: a listing, a file, a pidfd, and what runs beside them
 REAP_S = 0.25
 
 
@@ -37,7 +38,7 @@ class Owner:
         self.saved: dict = {}
         self.presses = self.delivered = 0  # counted signals; how many of them were raised or acted on
         self.counted_at: Optional[float] = None
-        self.stopping = False  # the build is being stopped or swept: no write waits long for a reader
+        self.stopping, self.stops = False, 0  # being stopped or swept: no write waits long for a reader; stops ended
         self.adopts: Optional[bool] = None  # whether this process was a subreaper before it adopted; None until then
         self.reaped_at = 0.0
         self.known: set = set()  # what was already below us
@@ -45,7 +46,8 @@ class Owner:
         self.builds: set = set()  # the `(pid, start)` its shims recorded
         self.shims: Optional[str] = None  # in a shim: where it records the `bst` it starts
         self.streams: Optional[tuple] = None
-        self.stalled: set = set()  # the files whose reader stopped reading during a stop
+        self.stalled: dict = {}  # each file whose reader stopped reading: muted until `stops` passes this, or for good
+        self.spares: list = []  # held so that a stop has descriptors to look with
 
     @property
     def first(self) -> Optional[int]:
@@ -72,6 +74,26 @@ class Owner:
             with contextlib.suppress(OSError):
                 process_tree.reap(self.known)
             self.reaped_at = time.monotonic()
+
+    @contextlib.contextmanager
+    def halting(self):
+        """The span a build is stopped or swept in; call it held."""
+        before, self.stopping = self.stopping, True
+        self._spare(0)
+        try:
+            yield
+        finally:
+            self.stopping = before
+            if not before:
+                self.stops += 1
+                self._spare(SPARES)
+
+    def _spare(self, count: int) -> None:
+        while len(self.spares) > count:
+            os.close(self.spares.pop())
+        with contextlib.suppress(OSError):
+            while self.process and self.live and len(self.spares) < count:
+                self.spares.append(os.open(os.devnull, os.O_RDONLY))
 
     def _run(self, mode, fn, args, kwargs):
         before = self.mode
@@ -123,41 +145,42 @@ class Owner:
             _signal.pthread_sigmask(signal.SIG_SETMASK, before)
         if self.process:
             self.streams = stdio_sink.install(self)
+            self._spare(SPARES)
             with contextlib.suppress(OSError):
                 rows = process_tree.scan()
                 self.known = process_tree.living(rows, process_tree.below(rows, os.getpid()))
 
-    def left(self, rows: dict, helpers: bool = True) -> set:
+    def left(self, rows: dict) -> set:
         """What the capture still runs. A wrapper's own service is the user's: under one, only the wrapper's session, the
-        recorded builds and, as `helpers`, what is in our own session."""
+        recorded builds and what is in our own session: bga's helpers."""
         ours = process_tree.below(rows, os.getpid(), self.known)
         if self.wrapper is not None:
-            mine = {pid for pid in ours if helpers and rows[pid].sid == rows[os.getpid()].sid}
+            mine = {pid for pid in ours if rows[pid].sid == rows[os.getpid()].sid}
             leader = self.wrapper.pid if self.wrapper.returncode is None else None
             ours = mine | process_tree.of_build(rows, leader, self.builds)
         return process_tree.living(rows, ours, self.known)
 
     def sweep(self) -> None:
         """End what is `left`, and name what is the wrapper's own. Nothing here raises: the status is decided."""
-        self.stopping = True
-        try:
-            self.adopt()
-            process_tree.end(self.left, self.reap)
-            rows = process_tree.scan()
-            below = process_tree.below(rows, os.getpid(), self.known)
-            others = process_tree.living(rows, below, self.known) - self.left(rows)
-            if others and self.wrapper is not None:
-                names = ", ".join(sorted(f"{rows[pid].name} ({pid})" for pid, _start in others))
-                print(f"bga: left running what the wrapper started for itself: {names}", file=sys.stderr)
-        except Exception as error:
-            _say(f"bga: could not look for what the capture left running: {error}")
-        self.stopping = False
+        with self.halting():
+            try:
+                self.adopt()
+                process_tree.end(self.left, self.reap)
+                rows = process_tree.scan()
+                below = process_tree.below(rows, os.getpid(), self.known)
+                others = process_tree.living(rows, below, self.known) - self.left(rows)
+                if others and self.wrapper is not None:
+                    names = ", ".join(sorted(f"{rows[pid].name} ({pid})" for pid, _start in others))
+                    print(f"bga: left running what the wrapper started for itself: {names}", file=sys.stderr)
+            except Exception as error:
+                _say(f"bga: could not look for what the capture left running: {error}")
 
     def leave(self) -> None:
         """The streams, the subreaper flag and, last, the handlers given back: until then no signal changes the status."""
         if self.wrapper is not None:
             self.wrapper.poll()  # kept unreaped until its session was swept
         stdio_sink.restore(self.streams)
+        self._spare(0)
         if self.process:
             atexit.unregister(_settled)
             atexit.register(_settled)  # now, so that it runs before every callback the body registered
@@ -253,13 +276,16 @@ def _closed(owner: Owner, code: Optional[int], raised: Optional[BaseException]) 
         owner.sweep()
     if isinstance(raised, SystemExit):
         code = raised.code if isinstance(raised.code, int) else int(raised.code is not None)
-    if owner.first is not None and raised is not None:
+    quiet = raised is None or (exits and not isinstance(raised.args[0] if raised.args else None, str))
+    if owner.first is not None and not quiet:
         name = signal.Signals(owner.first).name
-        if isinstance(raised, KeyboardInterrupt):
-            _say(f"\nInterrupted ({name}).")
-        elif not exits or isinstance(raised.args[0] if raised.args else None, str):
-            _say(f"bga: after {name}: {type(raised).__name__}: {raised}")
-    status = owner.status(code)
+        interrupted = isinstance(raised, KeyboardInterrupt)
+        _say(f"\nInterrupted ({name})." if interrupted else f"bga: after {name}: {type(raised).__name__}: {raised}")
+    status = owner.status(code)  # its flush of stdout may wait: a signal can still come in it
+    if owner.first is not None and status != code and quiet:
+        _say(
+            f"bga: {signal.Signals(owner.first).name} came once the work was over (exit {code or 0}); exiting {status}."
+        )
     owner.leave()
     return status
 

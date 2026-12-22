@@ -12,6 +12,7 @@ import os
 import pathlib
 import pty
 import random
+import select
 import shutil
 import signal
 import subprocess
@@ -57,8 +58,12 @@ if mode == "stubborn":
     signal.signal(15, signal.SIG_IGN)
 else:
     signal.signal(2, lambda *_: stop.append(1))
+if mode in ("slow", "asks"):  # to SIGINT, and stops at SIGTERM; one that asks hears nothing more until answered
+    signal.signal(2, lambda *_: mode == "asks" and signal.pthread_sigmask(signal.SIG_BLOCK, [15]))
+    signal.signal(15, lambda *_: stop.append(1))
 print("fake build started", flush=True)
-open(mark + "." + name, "w").close()
+with open(mark + "." + name, "w") as handle:
+    handle.write(str(os.getpid()))
 open(mark, "w").close()
 while mode == "flood" and not stop:
     print("x" * 400, flush=True)
@@ -71,7 +76,10 @@ if stop:
     time.sleep(float(env("CELL_STOP_S_" + name.split(".")[0], env("CELL_STOP_S", "0.3"))))
 server.kill()
 server.wait()
-print("Pipeline Summary", flush=True)
+try:
+    print("Pipeline Summary", flush=True)
+except OSError:  # its terminal is gone
+    os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
 with open(mark + ".ended." + name, "w") as handle:
     handle.write(f"{time.time()} {'stopped' if stop else 'completed'}")
 sys.exit(1 if stop else 0)
@@ -88,14 +96,35 @@ t.install_bwrap_shim = lambda _where: "/usr/bin/bwrap"
 t.write_bwrap_shim = lambda where: os.path.join(where, "bwrap")
 mark, pool_stop = os.environ["CELL_MARK"], lifecycle.Pool.stop
 
+def running():
+    try:
+        with open(mark + ".core.bst") as handle, open(f"/proc/{{handle.read()}}/stat") as row:
+            return row.read().rpartition(")")[2].split()[0] not in "ZX"
+    except OSError:
+        return False
+
 def stop(self):
     with open(mark + ".poolstop", "a") as handle:
-        handle.write(str(time.time()) + "\n")
+        handle.write(f"{{time.time()}} {{running()}}\n")
     return pool_stop(self)
+
+def hit(where, name, sig, after=False):
+    "`sig` to this process at the first call of `where.name`, before it or `after` it."
+    real, sent = getattr(where, name), []
+    def once(*args, **more):
+        got = real(*args, **more) if after else None
+        if not sent:
+            sent.append(os.kill(os.getpid(), sig))
+            time.sleep(0.01)
+        return got if after else real(*args, **more)
+    setattr(where, name, once)
 
 lifecycle.Pool.stop = stop
 {patch}
-sys.exit({main}())
+code = {main}()
+with open(mark + ".left", "w") as handle:
+    handle.write(str(time.time()))
+sys.exit(code)
 """
 
 #: The wrapped log refuses every line after its fourth, as a full disk does.
@@ -122,6 +151,17 @@ def once(path, row):
 t._dump_status = once
 """
 
+#: `bst` runs under its keeper, as with `--bst-patch jobserver`.
+KEEPER = """
+run = t.run_traced_build
+t.run_traced_build = lambda project, cmd, *args, **more: run(project, t.Launched(cmd, cmd), *args, **more)
+"""
+
+SLOW_REPORT = """
+report = t._dump_report
+t._dump_report = lambda *args: time.sleep(0.5) or report(*args)
+"""
+
 SLOW_GZIP = """
 finish = bga_snapshot.RawLogCompressor.finish
 def slow(self):
@@ -130,6 +170,12 @@ def slow(self):
     return finish(self)
 bga_snapshot.RawLogCompressor.finish = slow
 """
+
+
+def dispositions() -> None:
+    """In a new process: the three signals as a shell leaves them, whatever `nohup` or `&` gave the test run."""
+    for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, signal.SIG_DFL)
 
 
 def until(what, seconds: float = DEADLINE_S):
@@ -150,7 +196,7 @@ def tagged(tag: str) -> dict:
                 state = pathlib.Path(f"/proc/{name}/stat").read_text().rpartition(")")[2].split()
                 if state[0] not in "ZX" or int(state[17]) > 1:
                     words = pathlib.Path(f"/proc/{name}/cmdline").read_bytes().split(b"\0")
-                    found[int(name)] = b" ".join(words).decode("utf-8", "replace")[:120]
+                    found[int(name)] = b" ".join(words).decode("utf-8", "replace")[:400]
     return found
 
 
@@ -163,9 +209,12 @@ def free_of(tag: str) -> dict:
 
 
 class Cell:
-    """One capture. `drive`: `capture` or `snapshot`; `wrapper`: a script's text in place of `bst build core.bst`."""
+    """One capture. `drive`: `capture` or `snapshot`; `wrapper`: a script's text in place of `bst build core.bst`; `log`:
+    whether `bst` writes to a pipe of the capture's, for `--wrapped-log`, or to its stdout."""
 
-    def __init__(self, where, mode="graceful", drive="capture", wrapper=None, patch="", before="", extra=(), **env):
+    def __init__(
+        self, where, mode="graceful", drive="capture", wrapper=None, patch="", before="", extra=(), log=True, **env
+    ):
         self.where = where = pathlib.Path(tempfile.mkdtemp(prefix="cell-", dir=where))
         self.project, self.mark, self.out, self.log = where / "proj", where / "mark", where / "out.json", where / "log"
         (self.project / "elements").mkdir(parents=True)
@@ -186,7 +235,14 @@ class Cell:
         driver.write_text(DRIVER.format(repo=str(REPO), patch=patch, before=before, main=main))
         if drive == "capture":
             pool = [] if wrapper is not None else ["--jobserver", "4"]
-            argv = ["run", "--wrapped-log", str(self.log), *pool, *extra, str(self.project), str(self.out)]
+            argv = [
+                "run",
+                *(["--wrapped-log", str(self.log)] if log else []),
+                *pool,
+                *extra,
+                str(self.project),
+                str(self.out),
+            ]
         else:
             argv = ["--project", str(self.project), "--no-compare", *extra]
         self.argv = [sys.executable, str(driver), *argv, "--", *cmd]
@@ -231,6 +287,7 @@ class Cell:
                 stdin=popen.pop("stdin", subprocess.DEVNULL),
                 stdout=stdout,
                 stderr=stderr or err,
+                preexec_fn=popen.pop("preexec_fn", dispositions),
                 **popen,
             )
         return self.proc
@@ -240,6 +297,7 @@ class Cell:
         master, slave = pty.openpty()
 
         def lead():
+            dispositions()
             fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 
         self.start(stdout=slave, stderr=slave, stdin=slave, start_new_session=True, preexec_fn=lead)
@@ -269,11 +327,15 @@ class Cell:
 
     def ended(self, name: str = "core.bst") -> str:
         """`stopped`, `completed`, or `` when the fake build never reached its own end."""
+        return self.end_row(name)[1]
+
+    def end_row(self, name: str = "core.bst") -> list:
+        """When the fake build ended, and how."""
         path = pathlib.Path(f"{self.mark}.ended.{name}")
-        return path.read_text().split()[1] if path.exists() else ""
+        return path.read_text().split() if path.exists() else ["", ""]
 
     def bst_ended_before_the_pool(self) -> bool:
-        ended = float(pathlib.Path(f"{self.mark}.ended.core.bst").read_text().split()[0])
+        ended = float(self.end_row()[0])
         return ended < float(pathlib.Path(f"{self.mark}.poolstop").read_text().split()[0])
 
     def left(self) -> dict:
@@ -294,62 +356,108 @@ class Cell:
         return sorted(path.name for path in self.project.glob(".bga/tmp/*"))
 
 
+#: What `_storm_run` takes for an unsignalled exit of each kind: the fake `bst`'s log names no target, so a snapshot of it
+#: has no run directory, and a refused status write is an error like any other.
+PLAIN = {"direct": 0, "terminal": 0, "wrapper": 0, "snapshot": 1, "refused": 1}
+
+
 def _storm_run(where, seed: int) -> list:
     """One seeded capture under 1-3 signals; what is wrong with what it left, `[]` for nothing."""
     rng = random.Random(seed)
-    kind = rng.choice(["direct", "direct", "wrapper", "snapshot"])
+    kind = rng.choice(["direct", "refused", "terminal", "wrapper", "snapshot"])
     signals = [rng.choice([signal.SIGHUP, signal.SIGINT, signal.SIGTERM]) for _ in range(rng.choice([1, 2, 3]))]
     gaps = [rng.uniform(0.05, 1.6)] + [rng.choice([0.0005, 0.2, 1.1]) for _ in signals[1:]]
-    refused = seed % 2 == 1 and kind == "direct"
+    if kind == "terminal":
+        signals[0] = signal.SIGHUP  # the kernel's, as the terminal goes
+    mode = rng.choice(["graceful", "stubborn"])
     cell = Cell(
         where,
-        mode=rng.choice(["graceful", "stubborn"]),
+        mode=mode,
         drive="snapshot" if kind == "snapshot" else "capture",
         wrapper="#!/bin/sh\nbst build core.bst\n" if kind == "wrapper" else None,
-        patch=REFUSED_STATUS if refused else "",
+        extra=("--jobserver", "4") if kind == "snapshot" else (),
+        patch=SLOW_REPORT + (REFUSED_STATUS if kind == "refused" else ""),
         CELL_SECONDS="0.6",
         BGA_INTERRUPT_GRACE_SECONDS="2",
     )
     with cell:
-        proc, sent = cell.start(), []
+        master, shown, sent, began, running = None, b"", [], 0.0, False
+        if kind == "terminal":
+            master = cell.on_terminal()
+        else:
+            cell.start()
         for sig, gap in zip(signals, gaps):
             time.sleep(gap)
-            if proc.poll() is None:
-                proc.send_signal(sig)
+            if cell.proc.poll() is None:
+                if not sent:
+                    running, began = cell.mark.exists(), time.time()
+                if master is not None:
+                    while select.select([master], [], [], 0)[0]:
+                        shown += os.read(master, 65536)
+                    master = os.close(master)
+                else:
+                    cell.proc.send_signal(sig)
                 sent.append(sig)
-        status, left, said = cell.wait(), cell.left(), cell.said()
-        ran = cell.mark.exists()
-        owned = ran or "Compiling the trace hook" in said  # before `entry`, each signal has its default action
-        wrong = [f"left {left}"] if left else []
-        # two signals before the handler runs, or as it is entered, have no order; one sent as the run ends may miss it
-        wanted = {128 + int(sig) for sig in sent[:2]} | {0, 1}
-        failed = refused and "Traceback (most" in said  # the refused write's own, printed once the owner has left
-        if status not in wanted and ((owned and not failed) or -status not in sent):
-            wrong.append(f"status {status}, owned {owned}")
-        # An unsignalled capture's refused status write is an error like any other. A signal as `bst`, or its shim, still
-        # starts its Python prints that Python's own traceback: `bst`'s is in the log too.
-        echoed = sum(path.read_text(errors="replace").count("Traceback (most") for path in cell.logs())
-        ours = (
-            said.count("Traceback (most") > echoed
-            and "bst-shim/bst" not in said
-            and "Fatal Python error: init_" not in said
-        )
-        if ours and owned and not (refused and (status == 1 or -status in sent)):
-            wrong.append("a traceback: " + said.strip().splitlines()[-1][:100])
-        if ran and "Nothing was captured" in said:
-            wrong.append("said nothing was captured")
-        try:
-            books = cell.books()
-        except ValueError as torn:
-            wrong.append(f"a torn status file: {torn}")
-        else:
-            if kind == "direct" and ran and not refused and "jobserver_status.json" not in books:
-                wrong.append("no status file")
+        status = cell.wait()
+        if master is not None:
+            os.close(master)
+        said = cell.said() + shown.decode("utf-8", "replace")
+        wrong = _wrong_status(cell, kind, sent, gaps, status, said, began) + _wrong_left(cell, kind, said)
+        if running and mode == "graceful" and len(sent) == 1 and not cell.ended():
+            wrong.append("bst was not let stop by itself")
         if wrong:
-            wrong = [f"seed {seed} {kind} {[s.name for s in sent]} {[round(g, 4) for g in gaps]} -> {status}", *wrong]
-        else:
-            shutil.rmtree(cell.where, ignore_errors=True)
-        return wrong
+            return [
+                f"seed {seed} {kind} {mode} {[s.name for s in sent]} {[round(g, 4) for g in gaps]} -> {status}",
+                *wrong,
+            ]
+        shutil.rmtree(cell.where, ignore_errors=True)
+        return []
+
+
+def _wrong_status(cell, kind, sent, gaps, status, said, began) -> list:
+    """128 + the first signal, or of those a millisecond apart, which have no order as the handler is entered. The plain
+    exit only for no signal, or for a build that had completed and a first signal sent as `main` returned or later: the
+    owner may have left. Then, and before `entry`, a signal has its default action, and one while Python starts can end
+    it with a 1."""
+    first = sent[: next((at for at, gap in enumerate(gaps[1:], 1) if gap > 0.1), len(gaps))]
+    wanted = {128 + int(sig) for sig in first} if sent else {PLAIN[kind]}
+    owned = cell.mark.exists() or "Compiling the trace hook" in said
+    left = pathlib.Path(f"{cell.mark}.left")  # `main` returned; a refused write raises instead, and leaves no such file
+    late = began > float(left.read_text()) - 0.1 if left.exists() else kind == "refused"
+    done = cell.ended() == "completed" and float(cell.end_row()[0]) < began and late
+    if done:
+        wanted |= {PLAIN[kind]} | {-int(sig) for sig in sent}
+    if not owned:
+        wanted |= {-int(sig) for sig in sent} | ({1} if signal.SIGINT in sent else set())
+    return [] if status in wanted else [f"status {status}, owned {owned}, the owner may have left {done}"]
+
+
+def _wrong_left(cell, kind, said) -> list:
+    """Processes, status files, `bst` at the pool's stop, and what stderr said."""
+    ran = cell.mark.exists()
+    wrong = [f"left {left}"] if (left := cell.left()) else []
+    owned = ran or "Compiling the trace hook" in said
+    # a signal as `bst`, or its shim, still starts its Python prints that Python's own traceback: `bst`'s is in the log too
+    echoed = sum(path.read_text(errors="replace").count("Traceback (most") for path in cell.logs())
+    ours = said.count("Traceback (most") > echoed
+    child = "bst-shim/bst" in said or "Fatal Python error: init_" in said
+    if ours and owned and not child and kind != "refused":
+        wrong.append("a traceback: " + said.strip().splitlines()[-1][:100])
+    if ran and "Nothing was captured" in said:
+        wrong.append("said nothing was captured")
+    stopped = pathlib.Path(f"{cell.mark}.poolstop")
+    if ran and stopped.exists() and "True" in stopped.read_text().split():
+        wrong.append("bst was alive at the pool's stop")
+    names = set()
+    for path in cell.where.rglob("*.json"):
+        try:
+            json.loads(path.read_text())
+            names.add(".".join(path.name.split(".")[-2:]))
+        except ValueError as torn:
+            wrong.append(f"torn {path.name}: {torn}")
+    if ran and kind in ("direct", "terminal", "snapshot"):  # a wrapper has no jobserver, so no status file
+        wrong += [f"no {name}" for name in ("jobserver_status.json", "admission_status.json") if name not in names]
+    return wrong
 
 
 def storm(where, runs: int, workers: int = 4, first: int = 0) -> list:

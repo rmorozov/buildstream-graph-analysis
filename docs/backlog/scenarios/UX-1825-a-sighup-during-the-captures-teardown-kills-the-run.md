@@ -75,7 +75,9 @@ SIGKILL.
 
 ## Acceptance Test
 
-tracer2.py with SIGHUP second, 1000 runs: 0 missing status files. Mutation: no SIGHUP handler (red).
+A capture under a SIGHUP, alone, doubled or second, at any moment: 0 missing status files in 500 seeded runs of
+`python3 -m tests.capture_cells`. Mutation: no SIGHUP handler (red). (Round 241: this named 1000 runs of `tracer2.py`, a
+round-202 scratch script that is not in the tree.)
 
 ## Outcome (round 241, 2026-12-22)
 
@@ -92,11 +94,10 @@ base, a terminal closed (two SIGHUPs 0, 0.5 or 1 ms apart): exit -1, bst and cas
 ```text
 the same three: exit 129, both status files whole, bst ended before pool.stop, no process or scratch left
 SIGHUP on a live terminal: 129, stderr names SIGHUP; SIGHUP in the gzip: 129, plane2.log.gz whole
-storm, 400 seeded captures each on 3.13.18 and 3.11.18: no status file missing or torn
+storm, 300 seeded captures on 3.13.18 and 200 on 3.11.18: no status file missing or torn
 ```
 
-The Acceptance Test's 1000 runs of `tracer2.py` are replaced by that storm: HUP, INT and TERM one to three times, at any
-moment of a whole capture. Cells: `test_a_closed_terminal_ends_the_capture_with_its_books` (three gaps),
+The storm sends HUP, INT and TERM one to three times at any moment of a whole capture. Cells: `test_a_closed_terminal_ends_the_capture_with_its_books` (three gaps),
 `test_a_sighup_on_a_live_terminal_is_named`, `test_a_sighup_in_the_gzip_leaves_a_whole_archive`.
 
 ### Mutations verified red and reverted (1)

@@ -131,6 +131,61 @@ sys.exit(c.entry(body, process=True))"""
     assert capture_cells.free_of(tag["tag"]) == {}
 
 
+def test_what_ran_before_the_capture_is_left_alone(tmp_path):
+    """`sleep & exec bga ...`: the shell's child is ours by its parent, and no process of the capture."""
+    with Cell(tmp_path) as cell:
+        cell.argv = ["sh", "-c", 'KIND=before sleep 100 & exec "$@"', "sh", *cell.argv]
+        cell.start()
+        cell.built()
+        cell.kill(INT)
+        assert cell.wait() == 128 + INT
+        left = capture_cells.until(lambda: len(found := capture_cells.tagged(cell.tag)) <= 1 and (found or {"none": 0}))
+        assert list(left.values()) == ["sleep 100 "] and "sleep" not in cell.said()
+
+
+def test_a_stop_with_no_descriptor_free_still_ends_casd(tag):
+    """The owner gives its spares back as a stop begins: something in the process took every other one."""
+    code = """
+import os, resource, signal, subprocess, sys, time
+from tools import capture_owner as c, process_tree
+process_tree.TERM_S = 0.3
+def body():
+    resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
+    child = subprocess.Popen([sys.executable, "-c", "import signal, time; signal.signal(15, 1); "
+                              "print(flush=True); time.sleep(100)"], stdout=subprocess.PIPE, start_new_session=True)
+    child.stdout.readline()
+    held = []
+    try:
+        while True: held.append(os.open("/dev/null", os.O_RDONLY))
+    except OSError:
+        os.kill(os.getpid(), signal.SIGINT)
+        time.sleep(60)
+sys.exit(c.entry(body, process=True))"""
+    done = subprocess.run([sys.executable, "-c", code], env=tag["env"], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 128 + INT and "ended what the capture had left" in done.stderr, done.stderr
+    assert capture_cells.free_of(tag["tag"]) == {}
+
+
+def test_a_sent_signal_never_reaches_a_number_reused(tag):
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], env=tag["env"])
+    pid, start = process_tree.identity(child.pid)
+    assert process_tree.send((pid, start - 1), KILL) is False
+    time.sleep(0.2)
+    assert child.poll() is None
+    child.kill()
+    child.wait()
+
+
+def test_the_sweep_lets_a_process_end_by_itself_first(tag):
+    """SIGTERM, then `TERM_S`: one that closes its files on it is not cut."""
+    code = "import signal, sys, time\ndef end(*_): time.sleep(0.5); print('closed', flush=True); sys.exit()\n"
+    code += "signal.signal(15, end); print('up', flush=True); time.sleep(60)"
+    child = subprocess.Popen([sys.executable, "-c", code], env=tag["env"], stdout=subprocess.PIPE, text=True)
+    assert child.stdout.readline() == "up\n"
+    process_tree.end(lambda rows: process_tree.living(rows, {child.pid} & set(rows)), told=False)
+    assert child.communicate(timeout=60)[0] == "closed\n" and child.returncode == 0
+
+
 def test_a_send_with_one_free_descriptor_uses_the_number(tag):
     """Attack 2: the pidfd takes the last one, so the start time could not be read beside it."""
     code = """
@@ -172,6 +227,21 @@ def test_a_reaped_leaders_number_is_not_signalled(tag, quick):
     assert stranger.poll() is None and set(capture_cells.tagged(tag["tag"])) >= {stranger.pid}
 
 
+@pytest.mark.parametrize("shim", ["passes it on", "ignores it"])
+def test_a_build_gets_one_sigint_from_its_shim_or_from_us(tag, quick, monkeypatch, shim):
+    """Two could coalesce or cost `bst` its summary; none, under a shell's `&`, and the build runs on for the grace."""
+    build = "import time; time.sleep(60)"
+    code = f"import signal, subprocess, sys, time\nsignal.signal(2, {'signal.SIG_IGN' if 'ign' in shim else 'print'})\n"
+    code += f"one = subprocess.Popen([sys.executable, '-c', {build!r}], start_new_session=True)\n"
+    code += "print(one.pid, flush=True); time.sleep(60)"
+    proc = bst_run_wrapped.start_build([sys.executable, "-c", code], env=tag["env"], stdout=subprocess.PIPE)
+    bst, sent, killpg = int(proc.stdout.readline()), [], os.killpg
+    rows = [process_tree.identity(proc.pid), process_tree.identity(bst)]
+    monkeypatch.setattr(os, "killpg", lambda group, sig: sent.append((group, sig)) or killpg(group, sig))
+    bst_run_wrapped.shutdown_build_group(proc, grace=0.3, rest=lambda: rows)
+    assert (proc.pid, INT) in sent and ((bst, INT) in sent) == (shim == "ignores it")
+
+
 def test_a_recorded_number_with_another_start_time_is_no_build(tag, quick):
     """The shim's record outlives its process: a stranger that has the number now is neither waited for nor signalled."""
     stranger, _ = _build(tag)
@@ -196,6 +266,19 @@ def test_a_wrappers_own_service_is_left_and_named(tmp_path):
         (pid,) = left
         assert b"KIND=mine" in open(f"/proc/{pid}/environ", "rb").read()
         assert "left running what the wrapper started for itself:" in cell.said() and f"({pid})" in cell.said()
+
+
+def test_the_kill_step_leaves_a_wrappers_own_service(tmp_path):
+    """Attack 7 at the third Ctrl-C: `bst` ignores them all, and only it and the wrapper's session are killed."""
+    sleeper = f"{sys.executable} -c 'import signal, time; signal.signal(2, 1); time.sleep(120)'"
+    with Cell(tmp_path, mode="stubborn", wrapper=f"#!/bin/sh\nsetsid {sleeper} &\nbst build core.bst\n") as cell:
+        cell.start()
+        cell.built()
+        time.sleep(0.5)
+        cell.kill(INT, INT, INT, gap=1.5)
+        assert cell.wait() == 128 + INT
+        (pid,) = capture_cells.until(lambda: len(found := capture_cells.tagged(cell.tag)) <= 1 and (found or {0: ""}))
+        assert "sending SIGKILL" in cell.said() and f"({pid})" in cell.said()
 
 
 def test_every_build_a_wrapper_runs_finishes_its_stop(tmp_path):
@@ -231,6 +314,30 @@ def test_another_namespaces_proc_is_not_walked(tag, quick, monkeypatch, capsys):
 
 def _row(state="S", ppid=1, start=1):
     return process_tree.Row(ppid, 9, state, 1, start, "x")
+
+
+def test_what_shares_our_session_under_a_wrapper_is_ended_as_ours(tag):
+    """Attack 7's third set: a helper of bga's own is neither the wrapper's session nor its build."""
+    code = """
+import subprocess, sys
+from tools import capture_owner as c
+def body():
+    c.current().wrapper = subprocess.Popen(["true"], start_new_session=True)
+    subprocess.Popen([sys.executable, "-c", "import time; time.sleep(100)"])
+    raise RuntimeError("no signal")
+sys.exit(c.entry(body, process=True))"""
+    done = subprocess.run([sys.executable, "-c", code], env=tag["env"], stderr=subprocess.PIPE, text=True, timeout=60)
+    assert "bga: ended what the capture had left running: " in done.stderr and "for itself" not in done.stderr
+    assert capture_cells.free_of(tag["tag"]) == {}
+
+
+def test_a_build_its_wrapper_left_running_is_ended_as_a_build(tmp_path):
+    """The wrapper went before its `bst`, whose record went with the scratch: the sweep still knows it is no service."""
+    wrapper = "#!/bin/sh\nsetsid bst build core.bst &\nwhile [ ! -e $CELL_MARK ]; do sleep 0.05; done\n"
+    with Cell(tmp_path, wrapper=wrapper, patch='hit(t, "_dump_report", 15)') as cell:
+        cell.start()
+        assert cell.wait() == 128 + TERM
+        assert cell.left() == {} and "for itself" not in cell.said()
 
 
 @pytest.mark.parametrize(
@@ -282,8 +389,9 @@ while pt.scan()[threads[0]].state != "Z": time.sleep(0.01)
 print(pt._halted(threads), pt.send(threads, signal.SIGSTOP) and halted(threads))
 vfork = ready(start("import ctypes, os, signal\\nlibc = ctypes.PyDLL(None)\\nprint(os.getpid(), flush=True)\\n"
                     "libc.vfork() or os.kill(os.getpid(), signal.SIGSTOP)"))
+while not [row for row in pt.scan().values() if row.ppid == vfork[0]]: time.sleep(0.01)
 pt.send(vfork, signal.SIGSTOP)
-print(halted(vfork), pt.scan()[vfork[0]].state)
+print(halted(vfork), row.state if (row := pt.scan().get(vfork[0])) else "gone")
 for member in (threads, vfork, *((pid, row.start) for pid, row in pt.scan().items() if row.ppid == vfork[0])):
     pt.send(member, signal.SIGKILL)
 """.replace("SYS_EXIT", str(SYS_EXIT))
@@ -345,6 +453,29 @@ pt.reap()
 print(before, len(zombies()), own.wait(), beside.wait(), build.wait())
 """
     assert _run(tag, code) == "203 3 7 8 0\n"
+
+
+def test_the_stops_own_waits_reap(tag):
+    """Attack 15, in the stop: orphans that end while `bst` stops are gone before it has."""
+    code = """
+import os, signal, subprocess, sys
+from tools import bst_run_wrapped as w, capture_owner as c, process_tree as pt
+build = '''
+import os, signal, time
+def stop(*_):
+    for _ in range(50):
+        if (one := os.fork()) == 0:
+            os.fork(); os._exit(0)
+        os.waitpid(one, 0)
+    time.sleep(1.5); os._exit(0)
+signal.signal(2, stop); print(flush=True); time.sleep(60)'''
+def body():
+    proc = w.start_build([sys.executable, "-c", build], stdout=subprocess.PIPE)
+    proc.stdout.readline()
+    w.shutdown_build_group(proc)
+    print(len([1 for row in pt.scan().values() if row.ppid == os.getpid() and row.dead]))
+sys.exit(c.entry(body, process=True))"""
+    assert _run(tag, code) == "0\n"
 
 
 def test_a_process_whose_main_thread_left_is_ended_too(tag, quick):

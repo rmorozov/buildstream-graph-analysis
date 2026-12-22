@@ -106,6 +106,8 @@ printed line dropped (1), unread listed as different (3).
   (`environment_not_compared`): reading it needs the metadata blob, not the ref.
 - Codex, on #449: an unmoved key with an output unread on one side was still taken as unchanged. It counts as changed
   and is listed (`same_key_unread`).
+- Codex, on #452: a truncated digest inside a ref was a traceback, and at capture lost every row. It is `incomplete`
+  now, for that element alone; the weight walk refuses a damaged tree the same way. On the old reader 7 new tests red.
 - `extract_run`'s own call was unguarded: deleting it left the suite green.
 
 ### Deviation from the Required Fix

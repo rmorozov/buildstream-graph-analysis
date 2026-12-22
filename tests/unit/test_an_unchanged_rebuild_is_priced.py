@@ -381,6 +381,60 @@ def test_a_ref_says_when_its_output_cannot_be_compared(fields, source, tmp_path)
     assert artifact_weight.read_output(str(tmp_path / "ref"))["source"] == source
 
 
+def _ref(tmp_path, data):
+    (tmp_path / "ref").write_bytes(data)
+    return str(tmp_path / "ref")
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        b"\x42\x01\x0a",
+        b"\x42\x02\x0a\x40",
+        b"\x42\x42\x0a\x40" + b"a" * 9,
+        b"\x42\x05\x0a\x03\xff\xfe\xfd",
+        b"\x42\x01\x0b",
+    ],
+)
+def test_a_damaged_digest_is_incomplete_and_not_a_traceback(tail, tmp_path):
+    path = _ref(tmp_path, b"\x10\x01" + tail)
+    assert artifact_weight.read_output(path) == {"source": "incomplete"}
+    assert artifact_weight.read_ref(path) == {}
+
+
+def test_no_cut_of_a_real_ref_reads_as_an_output(tmp_path):
+    whole = next(p for p in (PAIR / "cache" / "artifacts" / "refs").rglob("*") if p.is_file()).read_bytes()
+    said = artifact_weight.read_output(_ref(tmp_path, whole))
+    assert said["source"] == "ref"
+    for cut in range(len(whole)):
+        row = artifact_weight.read_output(_ref(tmp_path, whole[:cut]))
+        assert row["source"] != "ref" or row == said, cut
+        artifact_weight.read_ref(str(tmp_path / "ref"))
+
+
+def test_one_damaged_ref_costs_the_capture_one_row(tmp_path):
+    """Codex on #452: the raise was suppressed with every healthy row beside it."""
+    from tools._run_context_common import add_artifact_outputs
+
+    shutil.copytree(PAIR / "cache", tmp_path / "cache")
+    graph = json.loads((PAIR / "comment" / "graph.json").read_text())
+    context = {"cache_capacity": {"cachedir": str(tmp_path / "cache")}}
+    first = graph["elements"][0]
+    ref = artifact_weight.find_ref(str(tmp_path / "cache"), "dep-usage-example", first["uid"], first["cache_key"])
+    pathlib.Path(ref).write_bytes(b"\x10\x01\x42\x01\x0a")
+    add_artifact_outputs(context, "dep-usage-example", graph)
+    rows = context["artifact_outputs"]["elements"]
+    assert rows.pop(first["uid"]) == {"source": "incomplete"}
+    assert len(rows) == len(graph["elements"]) - 1 and {row["source"] for row in rows.values()} == {"ref"}
+
+
+def test_a_damaged_directory_refuses_the_sum(tmp_path):
+    root = "a" * 64
+    (tmp_path / "objects" / "aa").mkdir(parents=True)
+    (tmp_path / "objects" / "aa" / root[2:]).write_bytes(b"\x0a\x03\x12\x01\x0a")
+    assert artifact_weight.walk_tree(str(tmp_path), (root, 5))[:2] == (None, None)
+
+
 def test_a_capture_records_what_each_element_produced():
     from tools._run_context_common import add_artifact_outputs
 

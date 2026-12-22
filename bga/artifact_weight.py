@@ -23,6 +23,7 @@ of the parts - `weigh_elements` returns both.
 
 import contextlib
 import os
+import re
 import time
 from collections.abc import Iterable, Iterator
 from typing import Any, Optional
@@ -31,6 +32,7 @@ from typing import Any, Optional
 # weight, so exceeding the budget is a named outcome, not a smaller number.
 WALK_BUDGET_S = 30.0
 
+_SHA256 = re.compile("[0-9a-f]{64}")
 _VALID = set("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-._")
 
 
@@ -65,6 +67,8 @@ def _fields(buf: bytes) -> Iterator[tuple[int, int, Any]]:
             if wire == 0:
                 yield num, wire, value
             else:
+                if i + value > n:
+                    raise ValueError("protobuf field runs past its message")
                 yield num, wire, buf[i : i + value]
                 i += value
         elif wire == 5:
@@ -82,7 +86,9 @@ def _digest(buf: bytes) -> tuple:
     hash_, size = None, 0
     for num, wire, value in _fields(buf):
         if num == 1 and wire == 2:
-            hash_ = value.decode("utf-8", "replace")
+            hash_ = value.decode("ascii")
+            if not _SHA256.fullmatch(hash_):
+                raise ValueError("not a sha256")
         elif num == 2 and wire == 0:
             size = value
     return hash_, size
@@ -147,9 +153,14 @@ def read_output(path: Optional[str]) -> dict:
     names = {2: "success", 6: "weak_key", 7: "workspaced", 8: "files", 10: "public_data"}
     try:
         with open(path, "rb") as handle:
-            proto = {names[num]: value for num, _wire, value in _fields(handle.read()) if num in names}
-    except (OSError, IndexError, ValueError):
+            buf = handle.read()
+    except OSError:
         return {"source": "ref_absent"}
+    try:
+        proto = {names[num]: value for num, _wire, value in _fields(buf) if num in names}
+        digests = {key: _digest(proto[key])[0] for key in ("files", "public_data") if isinstance(proto.get(key), bytes)}
+    except (IndexError, ValueError):  # a truncated or damaged ref
+        return {"source": "incomplete"}
     if any(isinstance(proto.get(key), int) for key in ("weak_key", "files", "public_data")):
         return {"source": "incomplete"}
     row = {"source": "ref"}
@@ -160,7 +171,7 @@ def read_output(path: Optional[str]) -> dict:
     if proto.get("workspaced"):
         return {**row, "source": "workspaced"}
     for key in ("files", "public_data"):
-        hash_ = _digest(proto[key])[0] if key in proto else None
+        hash_ = digests.get(key)
         if not hash_:
             return {**row, "source": "incomplete"}
         row[key] = hash_[:DIGEST_CHARS]
@@ -186,11 +197,14 @@ def read_ref(path: str) -> dict:
         return {}
     wanted = {8: "files", 12: "buildtree"}
     roots = {}
-    for num, wire, value in _fields(buf):
-        if wire == 2 and num in wanted:
-            hash_, size = _digest(value)
-            if hash_:
-                roots[wanted[num]] = (hash_, size)
+    try:
+        for num, wire, value in _fields(buf):
+            if wire == 2 and num in wanted:
+                hash_, size = _digest(value)
+                if hash_:
+                    roots[wanted[num]] = (hash_, size)
+    except (IndexError, ValueError):  # a truncated or damaged ref weighs nothing
+        return {}
     return roots
 
 
@@ -230,13 +244,13 @@ def walk_tree(casdir: str, root: tuple, seen: Optional[set] = None, deadline: Op
         counted[hash_] = size
         try:
             with open(os.path.join(casdir, "objects", hash_[:2], hash_[2:]), "rb") as handle:
-                buf = handle.read()
-        except OSError:
-            # A ref whose tree is half-evicted: the bytes still in the
+                children = list(_children(handle.read()))
+        except (OSError, IndexError, ValueError):
+            # A tree half-evicted or damaged: the bytes still in the
             # cache are not the artifact's weight, so refuse the sum.
             return None, None, dirs
         dirs += 1
-        for is_file, child in _children(buf):
+        for is_file, child in children:
             if is_file:
                 counted.setdefault(child[0], child[1])
             else:

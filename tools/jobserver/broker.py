@@ -526,6 +526,10 @@ class Broker:
         runs = [(source[1], run) for source, run in self._runs(key, held)]
         return list(itertools.takewhile(lambda run: run[0] in self._unclosed, runs))
 
+    def _tagged(self, element: str, holds) -> list:
+        """`element`'s own-tagged `holds` its exit pays: never one drawn from the vault."""
+        return [hold for hold in holds if hold[3] == element and self._source(hold[4], hold[3])[0] != "vault"]
+
     def _close_group(self, holders: _HolderTail, key: tuple, element: str, group: list) -> None:
         tokens = sum(hold[1] for hold in group)
         closes = holders.close(key, group)  # closed whether or not its row lands (UX-1459)
@@ -554,8 +558,7 @@ class Broker:
             return None
         for key, holds in list(holders.holds.items()):
             for element in sorted(self._unclosed):  # UX-1552: a reused key's holds each close with their own sandbox
-                mine = [h for h in holds if h[3] == element and key not in self._looks[element].held]
-                mine = [h for h in mine if self._source(h[4], h[3])[0] != "vault"]  # its token is no exit's to pay
+                mine = [] if key in self._looks[element].held else self._tagged(element, holds)
                 for own in dict.fromkeys(hold[3] for hold in mine):  # one row per acquire `element`: its `of`
                     self._close_group(holders, key, element, [hold for hold in mine if hold[3] == own])
             for element, group in self._untagged(holders, key):
@@ -590,9 +593,9 @@ class Broker:
                 owed, tool = sum(hold[1] for hold in run), run[-1][2]
                 unsure = kind == "element" and src is None and not own and _namespace_unsure(key)
                 pending = kind in ("element", "proxy") and src in self._deferred  # the exit refund (UX-1663)
-                if unsure or pending and not self._pay_dead(src, owed):
+                if unsure or pending and not (src and self._pay_dead(src, owed)):
                     break  # ownership unsure (UX-1451 review), or what the exit still owes
-                lent = src in self.running and key in self._looks[src].lent
+                lent = bool(src) and src in self.running and key in self._looks[src].lent
                 paid = not own and src in self._exited and not lent or kind == "proxy" and src not in self.running
                 paid = paid or pending
                 if kind == "foreign" or kind != "vault" and paid:

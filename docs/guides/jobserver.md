@@ -326,8 +326,24 @@ compile jobs (up to `N x max-jobs`); patched, one pool caps them all at the ceil
 | A dead `bst` | `UX-2220`: `bst` runs under a keeper (`tools/jobserver/keeper.py`, a child subreaper); a `kill -9`, crash or OOM of `bst` has its sandboxes TERMed (casd last, KILL at 15 s) and its tokens refunded only once they are gone; a clean exit ends nothing. A keeper killed, or one giving up after 45 s, leaves `balanced: null`. `UX-2236`: tokens a plain make held when a tree that did not end clean died read `balanced: null` with `unseen: n`, never false |
 
 `UX-2213`: each BuildQueue's builder past the one in flight holds a vault token (`tool` `bst-scheduler` rows in the
-ledger), handed to the next build when one ends; [the protocol page's patched-scheduler row](../design/jobserver-protocol.md#actors) is the contract. CI runs
+ledger), handed to the next build when one ends, up to a quarter of the slots (`UX-2670`, below); [the protocol page's patched-scheduler row](../design/jobserver-protocol.md#actors) is the contract. CI runs
 the check on 2.8.0 and 2.8.2 under Python 3.10.
+
+### How many builders under the patch
+
+Pass `--builders` = the host's cores and leave it. Under the patch it is only the most elements in flight, not a
+number to size around a wide element (`UX-2670`):
+
+- the first quarter of the pool's slots, never fewer than two builds, starts elements as soon as they are ready;
+- past that, a slot a finished element frees is offered to the elements already building. A ready element gets it only
+  if no running make took it within 0.05 s.
+
+So wide elements widen first, and narrow ones fill whatever they leave. On 32 slots about 8 elements keep building
+whatever the wide ones want, and the wide ones can share the other 24. The rule in [What to tell a user](#what-to-tell-a-user) (the
+cores less the wide element's `max-jobs`) is for runs without the patch.
+
+A build that has started keeps its slot to its end, so an element that becomes wide late waits for others to finish.
+A recipe with its own `make -jN` that bga has to relay can still keep ready elements waiting (`UX-2672`).
 
 ### Trying it on your own project
 
@@ -341,8 +357,7 @@ Read, in this order: the peak of concurrent compile jobs (off can reach `N x max
 ceiling), cores busy, `jobserver_pool.conservation` (balanced on a clean exit), then the wall. One pair is one
 reading, not a verdict: the wall moves with cache state, so compare walls only across repeated pairs.
 
-What the patch does not cover yet: the controller cannot withdraw a token `bst` holds while elements are ready (`UX-2221`);
-remote execution takes local tokens and under-uses them; nested recc through casd runs outside the pool
+What the patch does not cover yet: remote execution takes local tokens and under-uses them; nested recc through casd runs outside the pool
 (`UX-2218`).
 
 ## Before the first capture

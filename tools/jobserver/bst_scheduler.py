@@ -35,7 +35,7 @@ import weakref
 
 TOOL = "bst-scheduler"
 ACQUIRES = ".acquires"
-GRACE_S = 0.1  # UX-2670: a token still in the vault this long after it was seen is one no make was waiting for
+GRACE_S = 0.05  # UX-2670: what a running make has to take a token before a ready build past the floor may
 _EVERY = weakref.WeakSet()  # UX-2220: every TokenResources this bst made; one freed holds nothing a loop moves
 
 
@@ -147,7 +147,7 @@ class TokenResources:
         self.kept = 0  # booked tokens whose release row was refused: the audit's (token.c's rule)
         self._armed = None  # the loop whose reader is ours
         self._look = None  # UX-2670: (its loop, the timer) while a readable vault is given GRACE_S to the makes
-        self._idle = False  # one build past the floor may read: the vault stayed readable through the grace
+        self._idle = 0  # builds past the floor that may read now: the tokens in the vault at both ends of the grace
         self._ticket, self._pending, self._deferred = 0, False, False
         self._thread = threading.get_ident()
         _EVERY.add(self)
@@ -182,11 +182,12 @@ class TokenResources:
         if self.held > self._need():  # a token a release kept for this harvest
             self.running += 1
             return True
-        if self.running >= self.floor and not self._idle:  # UX-2670: the running makes first
-            self._stock.release(resources)
-            self._arm()
-            return False
-        self._idle = False
+        if self.running >= self.floor:  # UX-2670: the running makes first
+            if not self._idle:
+                self._stock.release(resources)
+                self._arm()
+                return False
+            self._idle -= 1
         try:
             data = os.read(self.fd, 1)
         except BlockingIOError:
@@ -214,7 +215,7 @@ class TokenResources:
         try:
             if not self._on_loop("release"):
                 return
-            self.running, self._idle = max(self.running - 1, 0), False
+            self.running = max(self.running - 1, 0)
             if self.running == 0:
                 self.settle()
                 return
@@ -295,18 +296,25 @@ class TokenResources:
         if loop is not None:
             loop.remove_reader(self.fd)
             if self.running >= self.floor:
-                self._look = (loop, loop.call_later(GRACE_S, self._looked))
+                self._look = (loop, loop.call_later(GRACE_S, self._looked, _readable(self.fd)))
                 return
         self._scheduler._sched()
 
-    def _looked(self):
-        """UX-2670: the grace is over; a token still there starts one build, none re-arms the reader."""
+    def _looked(self, seen):
+        """UX-2670: the grace is over; each token there at both ends starts one build in the harvest queued now, none
+        re-arms the reader."""
         self._look = None
-        if self.running >= self.floor and _readable(self.fd) <= 0:
+        if self.running == 0:  # its last release queued a harvest, or the loop is stopping
+            return
+        self._idle = min(seen, _readable(self.fd))
+        if self.running >= self.floor and not self._idle:
             self._arm()
             return
-        self._idle = True
         self._scheduler._sched()
+        self._scheduler.loop.call_soon(self._forget)  # behind that harvest: the count is no later one's
+
+    def _forget(self):
+        self._idle = 0
 
 
 ended = False

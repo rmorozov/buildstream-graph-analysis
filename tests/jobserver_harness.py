@@ -409,7 +409,9 @@ class MiniBst:
     and `Job._parent_child_completed`'s tail over the real `TokenResources`, as they read where a token moves; any
     loop with `call_soon`, `call_later`, `add_reader`, `remove_reader` and `stop` (asyncio's, or `VirtualLoop`)."""
 
-    def __init__(self, loop, builders, vault, ledger=None, audited=True, identity=None, stock=None, tickets=None, floor=None):
+    def __init__(
+        self, loop, builders, vault, ledger=None, audited=True, identity=None, stock=None, tickets=None, floor=None
+    ):
         self.loop, self._sched_handle, self.terminated, self._active_jobs = loop, None, False, []
         self.ready, self.started, self.stopped_with = 0, 0, []  # elements left ready when a loop stopped unterminated
         self.resources = stock or StockResources(builders)
@@ -2475,7 +2477,9 @@ class Harness:
         self.bst_deaf = self.bst_deaf and not waking
         idle = not (bst.loop.closed or bst.loop.stopping or bst.loop.ready or bst._sched_handle or bst.terminated)
         if idle and bst.ready and 0 < jobs < bst.resources.builders and not (waking or self.bst_deaf):  # UX-2670
-            self.violations.append(f"bst refused {bst.ready} ready element(s) with no reader and no timer: nothing wakes")
+            self.violations.append(
+                f"bst refused {bst.ready} ready element(s) with no reader and no timer: nothing wakes"
+            )
 
     def _host_step(self):
         """With `HOST_P`, one move of a host client: a new one on a running element's proxy or a FIFO of its own, a

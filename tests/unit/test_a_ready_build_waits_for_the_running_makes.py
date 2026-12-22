@@ -1,5 +1,5 @@
 """UX-2670: under `--bst-patch jobserver`, past `builds_floor(ceiling)` builds a freed token is offered to the running
-makes first, and one ready build starts per token still in the vault a grace later.
+makes first, and each token still in the vault a grace later starts one ready build.
 
 The seeded walk (`test_the_patched_scheduler_holds_one_token_per_job.py`) draws a floor per bst and fires its timer; here
 the rule itself: a real FIFO, a real asyncio loop, and a real GNU make beside ready builds.
@@ -54,15 +54,35 @@ def _vault(bst):
     return bst_scheduler._readable(bst.tokens.fd)
 
 
-def test_builds_up_to_the_floor_start_at_once_and_the_rest_one_a_grace(bench):
-    bst = bench(tokens=7, floor=3)
-    bst.enqueue(8)
+def test_builds_up_to_the_floor_start_at_once_and_the_rest_after_one_grace(bench):
+    bst = bench(tokens=15, floor=3)
+    bst.enqueue(16)
     _run(bst, GRACE / 2)
-    assert (len(bst._active_jobs), _vault(bst)) == (3, 5)
+    assert (len(bst._active_jobs), _vault(bst)) == (3, 13)
+    _run(bst, GRACE * 1.5)
+    assert (len(bst._active_jobs), _vault(bst), bst.ready) == (16, 0, 0), "a grace per build leaves cores idle"
+
+
+def test_a_token_that_came_during_the_grace_waits_for_its_own(bench):
+    bst = bench(tokens=2, floor=2)
+    bst.enqueue(9)
+    _run(bst, GRACE / 2)
+    os.write(bst.tokens.fd, b"+++")
     _run(bst, GRACE)
-    assert len(bst._active_jobs) == 4, "one build per grace, not every idle token at once"
-    _run(bst, GRACE * 10)
-    assert (len(bst._active_jobs), _vault(bst), bst.ready) == (8, 0, 0), "an idle core was left idle"
+    assert (len(bst._active_jobs), _vault(bst)) == (3, 3), "a token seen once started a build"
+    _run(bst, GRACE * 2)
+    assert (len(bst._active_jobs), _vault(bst)) == (6, 0)
+
+
+def test_a_look_with_nothing_ready_leaves_no_pass_to_a_later_build(bench):
+    bst = bench(tokens=3, floor=2)
+    bst.enqueue(3)
+    _run(bst, GRACE / 2)
+    bst.ready = 0
+    _run(bst, GRACE * 2)
+    bst.enqueue(1)
+    _run(bst, GRACE / 2)
+    assert (len(bst._active_jobs), bst.ready) == (2, 1), "it read with no grace of its own"
 
 
 def test_a_build_past_the_floor_ends_and_its_token_goes_home_before_the_harvest(bench):
@@ -125,7 +145,7 @@ def test_a_peek_past_the_floor_says_what_a_reserve_would(bench):
     bst = bench(tokens=2, floor=2)
     bst.tokens.running, bst.tokens.held = 2, 1
     assert (bst.tokens.reserve([2, 0], peek=True), _vault(bst)) == (False, 2)
-    bst.tokens._idle = True
+    bst.tokens._idle = 1
     assert (bst.tokens.reserve([2, 0], peek=True), _vault(bst)) == (True, 2)
 
 

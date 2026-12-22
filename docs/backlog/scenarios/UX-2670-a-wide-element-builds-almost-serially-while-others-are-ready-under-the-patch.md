@@ -22,23 +22,25 @@ track: this row, a systems lane
 
 ## Required Fix
 
-Up to a guaranteed number of builds the scheduler keeps today's hand-over. Past it a finished build's token goes home
+Up to a floor of builds the scheduler keeps today's hand-over. Past it a finished build's token goes home
 before the next harvest, and a ready element starts only on a token no running make takes.
 
-**Invariant:** no core is left idle with an element ready: with the vault readable, a ready element and a builder slot,
-a reader or a timer is armed. The books of `UX-2213` are unchanged (held == builds - 1 at every settled step).
+**Invariant:** no ready element is forgotten: with the vault readable, a ready element and a builder slot, a reader or a
+timer is armed, so a core idles at most one grace. The books of `UX-2213` are unchanged (held == builds - 1 at every settled step).
 
 ## Decision
 
 ```text
 Route:     floor = max(2, ceiling // 4), from the pool's ceiling (`BGA_BST_PATCH_FLOOR`, popped by bst_patch).
            reserve with running < floor: as today - a kept token, else one read, else the reader.
-           reserve with running >= floor: refused unless the vault stayed readable for a grace of 0.1 s; then one read.
+           reserve with running >= floor: refused unless a grace of 0.05 s left tokens in the vault; then one read each,
+             for as many as were there at both ends of it (v2).
            release leaving running >= floor: the token goes home at once (release row, ticket, byte: today's order), not
              to the harvest. Leaving running < floor: kept for the harvest, as today.
-           the grace: the reader fires, is removed, and a loop timer looks again after 0.1 s. A readable vault then
-             starts one build; an empty one arms the reader again. A blocked make reads a token within microseconds of
-             its write, so one resting at both looks had no make waiting for it.
+           the grace: the reader fires, is removed, and a loop timer looks again. What is left starts builds in the
+             harvest queued then and no later one; an empty vault arms the reader again. A blocked make reads a token
+             within microseconds of its write, so a token resting at both looks rarely had a make waiting for it: a
+             make of 0.01 s jobs let 7 builds past the floor in 30 s, one of 0.3 s jobs none (attack 3).
            `--builders` stays the cap on elements in flight. No new flag; `--builders` at the cores stays the advice.
 Rejected:  - Lower `--builders` in the guide alone (cores less the wide element's jobs). It needs the wide element
              known beforehand and leaves cores idle while narrow elements run; Ruslan does not set counts by hand.
@@ -51,8 +53,9 @@ Files:     tools/jobserver/bst_scheduler.py, tools/jobserver/bst_patch.py, tools
            docs/design/jobserver-protocol.md, docs/guides/jobserver.md, tests/jobserver_harness.py
 Size:      about 60 added, 10 removed, tests aside
 Guard:     tests/unit/test_a_ready_build_waits_for_the_running_makes.py, and the seeded walk (a floor per bst, its timer)
-Mutation:  no floor; a release past the floor kept for the harvest; the empty look not re-arming; all idle tokens taken
-           at one look; the floor from anything but the ceiling. Each must redden one named case
+Mutation:  no floor; a release past the floor kept for the harvest; the empty look not re-arming; one build a grace; the
+           count left for a later harvest; the look alone, not both ends; the floor from anything but the ceiling. Each
+           must redden one named case
 Class:     product
 Invariant: V + H == pool as before; held == max(running - 1, 0) once settled; ready, V > 0 and a free builder imply
            an armed reader or a pending timer
@@ -62,7 +65,33 @@ Proof:     who owns a freed token past the floor: nobody, it is in the vault (it
            can a timer outlive its loop: it is bst's loop's own; a new Scheduler.run has a new loop, and _arm reads
              which loop the timer is on.
            can a wide element starve the rest: builds under the floor read the vault without a grace, in competition
-             with the makes; the first job that ends in a make is a chance to win a token.
-           is an empty core possible with work ready: at most one grace per build started past the floor.
+             with the makes. Beside a plain make they had their tokens in 0.02-0.61 s. A relayed `make -jN` gives its
+             tokens to its own pipe, not the vault, and can hold a build under the floor off for 20 s and more: so on
+             main too, and `UX-2672`'s. The floor is therefore a preference, not a guarantee.
+           is an empty core possible with work ready: at most one grace, whatever the number of builds (v2).
 Split:     one track
 ```
+
+## Attacks
+
+One breaker pass (opus, high, round 250) on version 1, on the real 2.8.2 `Scheduler` and loop; version 2 answers it.
+
+```text
+1 High    one build a grace: 160 elements of 0.25 s, 16 slots, no make: 2.52 s before, 9.14 s with v1. v2 counts the
+          tokens at both ends and halves the grace: 3.02 s; 96 of 1 s 6.01 -> 6.36 s; 640 of 0.5 s on 64, 5.04 -> 5.49 s
+2 Medium  a relayed `make -jN` starves builds under the floor. On main too. Proof corrected; filed as UX-2672
+3 Low     churn fools the two looks: 7 builds past the floor in 30 s beside 0.01 s jobs, 0 beside 0.3 s. Stated above
+4 Low     a look with nothing ready left its pass to a later element. v2 drops the count behind its harvest
+5 Low     a SIGCONT finds the grace already spent, so ready builds beat the resumed makes once. Declined: one round
+Held      1234 random runs on the real loop: no hang, mint or unarmed refusal; a second run(); relays and ninja
+```
+
+## Out of Scope
+
+A relay's hold on the pool (`UX-2672`); critical-path order; a build's own token (`UX-2251`).
+
+## Acceptance Test
+
+`tests/unit/test_a_ready_build_waits_for_the_running_makes.py` and the seeded walk pass; every mutation above reds a
+named case. In the container, a real `bst build` with wide elements beside narrow ones: the wide elements' spans fall
+against main's and the wall does not rise past the runs' spread (container).

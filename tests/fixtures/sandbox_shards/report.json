@@ -1649,6 +1649,10 @@
     "cpu_per_wall_second": 0.308,
     "cpu_us": 3080000,
     "measured": 34,
+    "runq_cpu_us": null,
+    "runq_measured": 0,
+    "runq_unmeasured": 36,
+    "runq_us": null,
     "unmeasured": 2,
     "wall_span_s": 10.0
    },
@@ -1658,6 +1662,10 @@
     "cpu_per_wall_second": 0.308,
     "cpu_us": 3080000,
     "measured": 34,
+    "runq_cpu_us": null,
+    "runq_measured": 0,
+    "runq_unmeasured": 36,
+    "runq_us": null,
     "unmeasured": 2,
     "wall_span_s": 10.0
    },
@@ -1667,6 +1675,10 @@
     "cpu_per_wall_second": 0.308,
     "cpu_us": 3080000,
     "measured": 34,
+    "runq_cpu_us": null,
+    "runq_measured": 0,
+    "runq_unmeasured": 36,
+    "runq_us": null,
     "unmeasured": 2,
     "wall_span_s": 10.0
    },
@@ -1676,6 +1688,10 @@
     "cpu_per_wall_second": 0.0996774193548387,
     "cpu_us": 3090000,
     "measured": 35,
+    "runq_cpu_us": null,
+    "runq_measured": 0,
+    "runq_unmeasured": 37,
+    "runq_us": null,
     "unmeasured": 2,
     "wall_span_s": 31.0
    },
@@ -1685,6 +1701,10 @@
     "cpu_per_wall_second": 0.144,
     "cpu_us": 1440000,
     "measured": 16,
+    "runq_cpu_us": null,
+    "runq_measured": 0,
+    "runq_unmeasured": 17,
+    "runq_us": null,
     "unmeasured": 1,
     "wall_span_s": 10.0
    },
@@ -1694,6 +1714,10 @@
     "cpu_per_wall_second": 0.144,
     "cpu_us": 1440000,
     "measured": 16,
+    "runq_cpu_us": null,
+    "runq_measured": 0,
+    "runq_unmeasured": 17,
+    "runq_us": null,
     "unmeasured": 1,
     "wall_span_s": 10.0
    },
@@ -1703,6 +1727,10 @@
     "cpu_per_wall_second": 0.144,
     "cpu_us": 1440000,
     "measured": 16,
+    "runq_cpu_us": null,
+    "runq_measured": 0,
+    "runq_unmeasured": 17,
+    "runq_us": null,
     "unmeasured": 1,
     "wall_span_s": 10.0
    },
@@ -1712,6 +1740,10 @@
     "cpu_per_wall_second": 0.43200000000000005,
     "cpu_us": 4320000,
     "measured": 48,
+    "runq_cpu_us": null,
+    "runq_measured": 0,
+    "runq_unmeasured": 51,
+    "runq_us": null,
     "unmeasured": 3,
     "wall_span_s": 10.0
    },
@@ -1721,6 +1753,10 @@
     "cpu_per_wall_second": 0.30303030303030304,
     "cpu_us": 300000,
     "measured": 3,
+    "runq_cpu_us": null,
+    "runq_measured": 0,
+    "runq_unmeasured": 3,
+    "runq_us": null,
     "unmeasured": 0,
     "wall_span_s": 0.99
    },
@@ -1730,6 +1766,10 @@
     "cpu_per_wall_second": 0.4111387694363643,
     "cpu_us": 300000,
     "measured": 3,
+    "runq_cpu_us": null,
+    "runq_measured": 0,
+    "runq_unmeasured": 3,
+    "runq_us": null,
     "unmeasured": 0,
     "wall_span_s": 0.729680639
    }
@@ -1748,8 +1788,13 @@
     ]
    ]
   },
+  "runq_measured_processes": 0,
+  "runq_note": "the capture's hook predates the measurement, the kernel offers no /proc/self/schedstat, or every process ran a second thread",
+  "runq_unmeasured_processes": 253,
   "spine_sourced_processes": 0,
   "total_cpu_us": 21570000,
+  "total_runq_cpu_us": null,
+  "total_runq_us": null,
   "unmeasured_processes": 14
  },
  "element_attribution": {

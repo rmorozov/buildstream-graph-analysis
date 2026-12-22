@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** Ruslan, 2026-12-18 (the scenario lab thread: "can't we derive something from knowing real traced durations and resource consumption profiles made by bga hook", then "yes, let’s file these rows these as well") | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** test_a_process_wall_splits_into_run_queue_and_blocked.py
 
 ## Motivation
 
@@ -578,3 +578,50 @@ Extrapolating a curve past the loads or host class it was measured on; speed cla
 ## Acceptance Test
 
 A process spinning on 2 CPUs beside 4 spinners reads runq near half its wall; one sleeping reads blocked near its wall; with the read refused, END carries no field and the reader prints unmeasured; the guard goes red under the Decision's mutation.
+
+## Outcome
+
+**Gap measured** - the same trace without the words, as main's hook writes it, `bga capture report old.log`:
+`spin.bst 0.66s CPU over 2.00s wall = 0.33 cores busy`, and nothing says whether it was blocked or starved.
+
+**Close measured** - this container (6.18.44, 4 vCPU). The probe pinned to CPUs 0 and 1 beside 4 spinners, 2 s each;
+END's words, then the reader's (`refused` is the test build with `/proc/self/schedstat` at a missing path):
+
+```text
+element=spin.bst utime=0.664028 nivcsw=168 run_ns=660816636 runq_ns=1331530608 span_ns=2000146354 life_runq_ns=1343117203
+element=sleep.bst utime=0.003720 nivcsw=2 run_ns=116222 runq_ns=0 span_ns=2000181182 life_runq_ns=10126632
+element=refused.bst utime=0.670371 nivcsw=168
+off_cpu_ns: spin 7799110, sleep 2000064960, refused none
+  spin.bst      0.66s CPU over   2.00s wall =  0.33 cores busy
+                1.34s waiting for a CPU beside 0.66s CPU, 1 of 1 processes
+  refused.bst   0.67s CPU over   2.01s wall =  0.33 cores busy
+                wait for a CPU unmeasured
+Wait for a CPU: 1.35s beside 0.67s CPU of the same 2 of 3 processes
+old.log: Wait for a CPU: unmeasured - the capture's hook predates the measurement, ...
+```
+
+runq is 0.67 of the spinner's span, off_cpu 1.00 of the sleeper's. `nm -D --undefined-only` of the hook equals main's.
+The guard: 45 passed in 5.6 s at `-n 4`; 8 of 8 runs green beside 8 CPU hogs on the 4 cores (8.5 to 9.6 s).
+
+**Mutation table** (the guard file at `-n 4`, 45 tests, each source restored from its copy):
+
+| mutation | reddened | failed |
+|---|---|---|
+| schedstat before the clock at START, after it at END, uncompared | the 100 short spinners | 1 |
+| num_threads test dropped | texit and live, past the PLT | 3 |
+| 10 us test dropped | joined past the PLT, 1 s and 0.5 ms | 2 |
+| `g_threaded` dropped at the destructor | joined through the PLT, test build | 2 |
+| runq printed for life_runq | the fork child | 1 |
+| raw `clock_gettime`; raw `gettid` | the KILL filter, both exits | 2; 2 |
+| timens compare dropped | the rewritten TIMENS_PATH | 1 |
+| schedstat fields 1 and 2 swapped | spinners, sleeper, fork child | 13 |
+| END reads schedstat before getrusage | the four timing clauses | 4 |
+| `0 0 0` accepted; separator unchecked | the malformed schedstats | 1; 1 |
+| END's errno unsaved | the destructor after the hook's | 1 |
+| pid 1 test dropped | pid 1's `exit` | 1 |
+| `strcmp` for `strncmp` | every measured run beside a trapping `strcmp` | 16 |
+| words dropped from `_join_entry`; `_end_fields` | the joined record; every reader record | 1; 7 |
+| dropped from `absorb`; `_LOG_KEYS` | two partial folds; the anonymized log | 1; 1 |
+| over-span record kept; 0 for None; runq summed for life | the reader's counts | 1; 1; 4 |
+
+"Separator unchecked" survived the first draft (`12a 3 4` falls to the empty second field); `12:3 4` was added for it.

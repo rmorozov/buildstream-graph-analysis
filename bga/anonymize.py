@@ -746,6 +746,7 @@ def resolve_text(text, pmap):
 
 _LOG_KEYS = frozenset(
     {"pid", "ppid", "inv", "ts", "exit", "utime", "stime", "maxrss_kb", "src", "wall", "monotonic", "argv"}
+    | {"run_ns", "runq_ns", "span_ns", "life_runq_ns"}
 )
 _LOG_WORDS = frozenset(
     {

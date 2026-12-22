@@ -3848,7 +3848,12 @@ _RUSAGE_KEYS = frozenset({"utime", "stime", "cutime", "cstime"})
 # two above, so they join that set rather than getting a third.
 # `inblock`/`oublock` are the kernel's 512-byte block-layer units;
 # `_IO_BLOCK_BYTES` is where that is converted, once.
-_RUSAGE_INT_KEYS = frozenset({"maxrss_kb", "cmaxrss_kb", "inblock", "oublock", "majflt", "minflt", "nvcsw", "nivcsw"})
+#: UX-2283: END's scheduler words, all or none on a record: the last image's run, run-queue wait and span, then the
+#: process's wait since its fork.
+_SCHED_WORDS = ("run_ns", "runq_ns", "span_ns", "life_runq_ns")
+_RUSAGE_INT_KEYS = frozenset(
+    {"maxrss_kb", "cmaxrss_kb", "inblock", "oublock", "majflt", "minflt", "nvcsw", "nivcsw", *_SCHED_WORDS}
+)
 
 #: `ru_inblock`/`ru_oublock` count 512-byte blocks (the kernel divides
 #: its byte counters by 512 on the way in), so this recovers bytes.
@@ -3870,6 +3875,19 @@ _PRESSURE_FIELDS = (
     "voluntary_switches",
     "involuntary_switches",
 )
+
+#: UX-2283: a record's scheduler fields; `off_cpu_ns` is what run and wait leave of the span.
+_SCHED_FIELDS = (*_SCHED_WORDS, "off_cpu_ns")
+
+
+def _sched_fields(rusage: dict) -> dict:
+    """The five, or nothing when a word is absent or run and wait exceed the span (a scaled clock): unmeasured."""
+    if not all(word in rusage for word in _SCHED_WORDS):
+        return {}
+    words = {word: rusage[word] for word in _SCHED_WORDS}
+    off = words["span_ns"] - words["run_ns"] - words["runq_ns"]
+    return {**words, "off_cpu_ns": off} if off >= 0 and min(words.values()) >= 0 else {}
+
 
 # UX-57: `part=` is appended by hooks that flush more than one window
 # per process, and absent in logs written before that existed - optional
@@ -4387,6 +4405,7 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
                 **({"argv_cut": True} if framing == "cut" else {}),
                 **({"argv_words": argv_words} if argv_words else {}),
                 **_start_word(fields),
+                **_sched_fields(rusage),
             }
         except (KeyError, ValueError):
             continue
@@ -4441,8 +4460,8 @@ _CLOSER_SRCS = (_REAP_SRC, _SELF_SRC)
 
 
 def _end_fields(record: dict, ev: dict) -> None:
-    """The END's pressure fields, its status and, for a reaper's END, its source onto `record`."""
-    for field in _PRESSURE_FIELDS:
+    """The END's pressure and scheduler fields, its status and, for a reaper's END, its source onto `record`."""
+    for field in (*_PRESSURE_FIELDS, *_SCHED_FIELDS):
         if field in ev:
             record[field] = ev[field]
     # UX-106: the spine and a reaper have a status; the hook's destructor runs before one exists, and not at all when killed.
@@ -5584,7 +5603,7 @@ def _join_entry(entry: dict, partner: Optional[dict], plan_partner: int) -> dict
         # never a second copy of a quantity the spine already
         # carries, which is the whole defect this function exists to
         # prevent.
-        for field in ("children_cpu_us", "children_max_rss_kb"):
+        for field in ("children_cpu_us", "children_max_rss_kb", *_SCHED_FIELDS):
             if field in partner:
                 entry[field] = partner[field]
         if "max_rss_kb" in partner:
@@ -9578,6 +9597,30 @@ def compute_cpu_time(records: list[dict]) -> dict:
     return state.finish()
 
 
+_RUNQ_UNMEASURED = (
+    "the capture's hook predates the measurement, the kernel offers no /proc/self/schedstat, or every process ran "
+    "a second thread"
+)
+
+
+def _runq_totals(per_element: dict) -> dict:
+    """UX-2283: the run level of the elements' wait for a CPU; None, not 0, where no record measured it."""
+    waited = [e for e in per_element.values() if e["runq_measured"]]
+    return {
+        "total_runq_us": sum(e["runq_us"] for e in waited) if waited else None,
+        "total_runq_cpu_us": sum(e["runq_cpu_us"] for e in waited) if waited else None,
+        "runq_measured_processes": sum(e["runq_measured"] for e in waited),
+        "runq_unmeasured_processes": sum(e["runq_unmeasured"] for e in per_element.values()),
+        "runq_note": (
+            "Run-queue wait (/proc/self/schedstat) of processes whose last image ran one thread only, each since its "
+            "fork. It includes cgroup CPU throttling (v1 measured, v2 not). In a process record, off_cpu is time "
+            "blocked, stopped or stolen by the host."
+            if waited
+            else _RUNQ_UNMEASURED
+        ),
+    }
+
+
 class _CpuTime:
     """`compute_cpu_time`, one record at a time.
 
@@ -9594,6 +9637,8 @@ class _CpuTime:
         self.spans: dict[str, list] = {}
         self.spine_sourced = 0
         self.first: dict[str, int] = {}
+        #: UX-2283: per element, [wait ns since the fork, CPU us of the same records, how many carried it].
+        self.runq: dict[str, list] = {}
 
     def add(self, record):
         element = record["element"]
@@ -9615,6 +9660,11 @@ class _CpuTime:
             entry["unmeasured"] += 1
         if record.get("cpu_source") == "spine":
             self.spine_sourced += 1
+        if "life_runq_ns" in record and "cpu_us" in record:
+            runq = self.runq.setdefault(element, [0, 0, 0])
+            runq[0] += record["life_runq_ns"]
+            runq[1] += record["cpu_us"]
+            runq[2] += 1
         if record["end_ts"] is not None:
             span = self.spans.get(element)
             if span is None:
@@ -9637,6 +9687,8 @@ class _CpuTime:
         for element, (low, high) in other.spans.items():
             span = self.spans.setdefault(element, [low, high])
             span[0], span[1] = min(span[0], low), max(span[1], high)
+        for element, theirs in other.runq.items():
+            self.runq[element] = [a + b for a, b in zip(self.runq.get(element, (0, 0, 0)), theirs)]
         self.spine_sourced += other.spine_sourced
         _absorb_first(self.first, other.first)
 
@@ -9658,6 +9710,10 @@ class _CpuTime:
                 entry["cpu_per_wall_second"] = (entry["cpu_us"] / 1e6) / entry["wall_span_s"]
             else:
                 entry["cpu_per_wall_second"] = None
+            wait_ns, cpu_us, waited = self.runq.get(element, (0, 0, 0))
+            entry["runq_us"] = wait_ns // 1000 if waited else None
+            entry["runq_cpu_us"] = cpu_us if waited else None
+            entry["runq_measured"], entry["runq_unmeasured"] = waited, total - waited
 
         measured_total = sum(e["measured"] for e in per_element.values())
         unmeasured_total = sum(e["unmeasured"] for e in per_element.values())
@@ -9680,6 +9736,7 @@ class _CpuTime:
             # naming only `getrusage` would be describing a measurement this
             # report did not make.
             "spine_sourced_processes": spine_sourced,
+            **_runq_totals(per_element),
             "note": (
                 "Real CPU time (getrusage utime+stime) for processes that exited "
                 "normally. "
@@ -10820,6 +10877,29 @@ def _summarize_records(
     return report
 
 
+def _format_runq(cpu_time: dict) -> list[str]:
+    """UX-2283: the run's wait for a CPU, or one line saying nobody measured it - never 0."""
+    waited = cpu_time.get("runq_measured_processes") or 0
+    if not waited:
+        return [f"Wait for a CPU: unmeasured - {cpu_time.get('runq_note') or _RUNQ_UNMEASURED}"]
+    return [
+        f"Wait for a CPU: {cpu_time['total_runq_us'] / 1e6:.2f}s beside {cpu_time['total_runq_cpu_us'] / 1e6:.2f}s "
+        f"CPU of the same {waited} of {waited + cpu_time['runq_unmeasured_processes']} processes",
+        f"  ({cpu_time['runq_note']})",
+    ]
+
+
+def _format_element_runq(entry: dict, cpu_time: dict) -> list[str]:
+    """One element's wait; nothing when no element's was measured, which `_format_runq` says once."""
+    waited = entry.get("runq_measured")
+    if not waited:
+        return [f"  {'':30s} wait for a CPU unmeasured"] if cpu_time.get("runq_measured_processes") else []
+    return [
+        f"  {'':30s} {entry['runq_us'] / 1e6:7.2f}s waiting for a CPU beside {entry['runq_cpu_us'] / 1e6:.2f}s "
+        f"CPU, {waited} of {waited + entry['runq_unmeasured']} processes"
+    ]
+
+
 def _format_cpu_time(cpu_time: dict) -> list[str]:
     """Render UX-45's per-element CPU block, or say plainly that no CPU
     time was captured. Never renders a zero as if it were a measurement."""
@@ -10853,7 +10933,9 @@ def _format_cpu_time(cpu_time: dict) -> list[str]:
         if entry["coverage"] < 1.0:
             detail += f"  [{entry['coverage'] * 100:.0f}% of processes measured]"
         lines.append(detail)
+        lines.extend(_format_element_runq(entry, cpu_time))
     lines.append(f"  ({cpu_time['note']})")
+    lines.extend(_format_runq(cpu_time))
     return lines
 
 

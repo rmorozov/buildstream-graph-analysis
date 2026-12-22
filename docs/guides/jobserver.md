@@ -358,7 +358,7 @@ whatever the wide ones want, and the wide ones can share the other 24. The rule 
 cores less the wide element's `max-jobs`) is for runs without the patch.
 
 A build that has started keeps its slot to its end, so an element that becomes wide late waits for others to finish.
-A recipe with its own `make -jN` that bga has to relay can still keep ready elements waiting (`UX-2672`).
+A recipe with its own `make -jN` that has to be relayed can still keep ready elements waiting (`UX-2672`).
 
 ### Trying it on your own project
 

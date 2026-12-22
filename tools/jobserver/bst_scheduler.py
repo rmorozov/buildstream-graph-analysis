@@ -135,7 +135,7 @@ class TokenResources:
     def __init__(self, stock, scheduler, vault):
         self._stock, self._scheduler, self.fd = stock, scheduler, vault.fd
         self.tickets = getattr(vault, "tickets", None)  # UX-2221
-        self.floor = vault.floor or sys.maxsize
+        self.floor = getattr(vault, "floor", None) or sys.maxsize
         self.ledger, self.audited, self.pid, self.start, self.fifo = (
             vault.ledger,
             vault.audited,

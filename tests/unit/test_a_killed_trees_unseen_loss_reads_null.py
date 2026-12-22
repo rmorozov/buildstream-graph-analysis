@@ -377,7 +377,7 @@ def test_the_walk_catches_a_wrapper_mint_netted_inside_a_killed_trees_loss(tmp_p
         jobserver_harness.walk(tmp_path, monkeypatch, 21, scheduler=True, wrap_mint=True)
 
 
-@pytest.mark.parametrize("seed", [154, 178, 244])
+@pytest.mark.parametrize("seed", [178, 217, 458])
 def test_a_vault_count_that_fails_around_the_scheduler_refund_reads_null_uncountable(tmp_path, monkeypatch, seed):
     """FIONREAD's EIO beside the final scheduler refund: unknown, not unwitnessed; the walk's checks hold."""
     finals = []

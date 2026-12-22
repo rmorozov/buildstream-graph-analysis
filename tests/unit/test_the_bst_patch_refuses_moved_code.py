@@ -87,7 +87,7 @@ def selftest():
     _mark("selftest")
 
 
-def install(vault_fd, ledger, audited, tickets=None):
+def install(vault_fd, ledger, audited, tickets=None, floor=None):
     if os.environ.get("FAIL_INSTALL"):
         raise RuntimeError("boom")
     from buildstream._scheduler.queues.buildqueue import BuildQueue

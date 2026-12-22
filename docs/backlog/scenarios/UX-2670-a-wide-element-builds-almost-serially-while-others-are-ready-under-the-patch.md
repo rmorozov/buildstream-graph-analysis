@@ -142,4 +142,5 @@ Beside a real GNU make on 16 slots with 40 builds of 3 s arriving, make's jobs g
 | the floor named to an unpatched bst | 1 failed |
 
 **Deviations.** The walk's site test runs 40 seeds, not 20: with a floor per bst its rare deaths come later. No reading on
-more than 4 CPUs: the 16-core one is Ruslan's full-project pair.
+more than 4 CPUs: the 16-core one is Ruslan's full-project pair. The uncountable-refund case runs seeds 178, 217 and 458
+for 154, 178 and 244: with a floor per bst the walk meets that fault at other seeds (five in 0-799).

@@ -36,7 +36,7 @@ GB of processes, from 25 s to 4 to 7. The peak and the wall do not move past the
 | architect | opus-5-6 | high | UX-2610 | v4 changed in three places, v6 taken | 606k | 42 | 49.5 m | $5.03 |
 | verifier | opus-5-6 | high | UX-2610 | v7: 46 existing tests red, two Mediums, five guards that could not fail; v11 re-read | 508k | 28 | 46.5 m | $3.29 |
 | verifier | opus-5-6 | high | UX-2610 | on v6; stopped when pass 5 changed the design | 74k | 12 | 2 m | $0.55 |
-| advisor | fable-5-2 | high | UX-2610 | Ruslan asked for a second opinion: ship the third design's idea, no larger reserve | 80k | 5 | 2.5 m | — |
+| advisor | fable-5-2 | high | UX-2610 | Ruslan asked for a second opinion: ship the third design's idea, no larger reserve | 80k | 5 | 2.5 m | $1.29 |
 | session | opus-5-6 | unknown | UX-2610 | measured six gaps, eleven designs, eight rows filed, eight closed | 1085k | 265 | 173.1 m | $22.62 |
 
 ## Breaker Lows

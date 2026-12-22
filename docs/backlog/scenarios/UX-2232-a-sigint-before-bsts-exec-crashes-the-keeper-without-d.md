@@ -45,8 +45,9 @@ Mutation:  SIGQUIT out of SIGNALS; SIGPIPE into it; SIGINT left on CPython's han
            as itself; the check never reads the death signal; the preflight never sets it. Each red.
 Class:     product (R5)
 Invariant: Once `main` has blocked SIGNALS, any signal in SIGNALS to the keeper, or to bst's child before its exec, ends with
-           one byte on D after the tree has gone, or none at the 45 s give-up; a token is lost at worst, never minted. The
-           walk: each signal at each step from the block to the reap. Earlier signals wait on `start_build`'s mask, which
+           one byte on D after the tree has gone, or none at the 45 s give-up; a token is lost at worst, never minted.
+           Except a synchronous fault in the keeper itself: the kernel ends it whatever is blocked, bst goes by its death
+           signal, and D closes with no byte. The walk: each signal at each step from the block to the reap. Earlier signals wait on `start_build`'s mask, which
            the owner track adds.
 Proof:     "did bst run" -> the bytes on pipe C; only bst_patch writes them, after exec.
            "has the tree left" -> waitpid's ECHILD in the subreaper; only the kernel answers it.
@@ -72,7 +73,8 @@ Signals after exec, which bst owns.
 
 ## Acceptance Test
 
-A keeper whose child takes SIGINT before exec writes D and exits non-zero naming the spawn failure (container).
+A keeper whose child takes SIGINT before exec writes a byte on D and exits non-zero; a spawn that raises is also named
+(container). Reworded in round 241: `Popen` cannot tell a child ended by INT before its exec from one after.
 
 ## Outcome (round 241, 2026-12-22)
 
@@ -107,3 +109,13 @@ that end from one after exec. A spawn that fails with an exception is the one na
 | A1 | CPython's INT handler kept, only `OSError` caught | 2 of 30: INT before exec `(1, b'', '')`, the raising preexec |
 | A2 | CPython's INT handler kept | 1 of 30: INT before exec `(127, b'D', '')` |
 | A3 | only `OSError` caught | 1 of 30: the raising preexec `(1, b'', '')` |
+
+### Review: two verifiers on a14f884f0
+
+Restores: a failed spawn ends with one byte on D, whatever has become of stderr; bst starts with the INT disposition its
+launcher gave the keeper. `say` ran before the write, so a full stderr no one reads held D back: the write is first now.
+
+| # | mutation | reddened |
+|---|---|---|
+| R1 | `say` before D | 1 of 33: the failed spawn over a full stderr, "no D while stderr was full" |
+| R2 | INT set to its default whatever it was | 1 of 33: bst's `SigIgn` under a launcher that ignores INT |

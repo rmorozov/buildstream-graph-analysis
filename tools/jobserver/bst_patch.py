@@ -246,7 +246,7 @@ def preflight(cmd, env, cwd):
         )
     except subprocess.TimeoutExpired:
         raise Refused(f"bga: --bst-patch: the check run did not finish in {CHECK_SECONDS} s") from None
-    except OSError as error:
+    except (OSError, subprocess.SubprocessError) as error:  # the latter: an INT raised in the child before its exec
         raise Refused(f"bga: --bst-patch: the check run did not start: {error}") from error
     if done.returncode != 0:
         last = next((x for x in reversed(done.stderr.splitlines()) if x.strip()), f"exited {done.returncode}")
@@ -261,7 +261,7 @@ def _refuse(why):
 
 
 def _death_signal():
-    """This process's own PR_GET_PDEATHSIG; 0 once an exec that changed credentials has cleared it."""
+    """This process's own PR_GET_PDEATHSIG; 0 once an exec that changed credentials, or a fork, has cleared it."""
     value = ctypes.c_int(0)
     ctypes.CDLL(None).prctl(PR_GET_PDEATHSIG, ctypes.byref(value), 0, 0, 0)
     return value.value
@@ -361,7 +361,8 @@ def main(argv):
         return _refuse("BGA_BST_PATCH is unset; start this through `bga capture run --bst-patch jobserver`")
     if mode == "check" and DEATH_ENV in os.environ and not _death_signal():  # UX-2233
         return _refuse(
-            f"{sys.executable} is setuid, setgid or has file capabilities, so bst would outlive a killed keeper"
+            f"the keeper's death signal did not reach {sys.executable} (setuid, setgid, file capabilities, or a wrapper "
+            "that forks), so bst would outlive a killed keeper"
         )
     here = os.path.dirname(os.path.realpath(__file__))
     if sys.path and os.path.realpath(sys.path[0] or os.getcwd()) == here:

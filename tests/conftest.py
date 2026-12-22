@@ -323,7 +323,14 @@ KNOWN_SKIP_REASONS = {
         "UX-2354's pid-reuse cell writes ns_last_pid; a lab_root cell, so make test deselects it (1 unfiltered)",
         1,
     ),
-    "needs root": ("UX-2220's two pid-namespace keeper cases unshare a pid namespace; CI's runner is not root", 2),
+    "needs root": (
+        "UX-2220's two pid-namespace keeper cases and UX-2233's setuid interpreter; CI's runner is not root",
+        3,
+    ),
+    "no setid exec changes an id here: no second group, a nosuid tmp, or no_new_privs": (
+        "UX-2233's setuid and setgid interpreter cells; none on this container or where the user has a second group",
+        0,
+    ),
     "a second uid needs root and setpriv": (
         "UX-1826's three cases that write as uid 65534; CI's runner is not root",
         3,

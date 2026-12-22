@@ -56,8 +56,9 @@ $ pytest -q -n 2 tests/unit/test_every_signal_to_the_keeper_ends_with_a_verdict.
 
 What the wide mask could have broken, by a probe on the real keeper: bst's `SigBlk`, `SigIgn` and `SigCgt` equal a plain
 child's (0, 0, 0x400 for `sh`); a real SEGV, ABRT, ILL, FPE or BUS in the keeper still ends it by that signal, with bst
-gone and no byte; 3000 queued SIGRTMIN end in -15 and `N`. `kill -HUP` to a keeper started with HUP ignored (`nohup`)
-now ends bst by TERM; the base passed HUP on and bst, ignoring it too, ran to its end.
+gone and no byte; 3000 queued SIGRTMIN end in -15 and `N`. A blocked signal is queued even where it is ignored, so any
+newly taken signal the launcher ignored, sent to the keeper, now ends bst by TERM: HUP under `nohup`, which the base
+passed on to a bst that ignored it too, and QUIT, USR2 or any other, which the base's keeper itself ignored.
 
 ### Mutations verified red and reverted (5)
 
@@ -68,3 +69,12 @@ now ends bst by TERM; the base passed HUP on and bst, ignoring it too, ran to it
 | A3 | QUIT forwarded as itself | 2 of 30: QUIT to the keeper (`(-3, b'K', '')`), QUIT held from before its start |
 | A4 | INT forwarded as TERM | 2 of 30: INT to the keeper, INT held from before its start |
 | A5 | the child keeps the keeper's mask | 3 of 3 (`-k SIGTERM`): TERM never lands |
+
+### Review: two verifiers on a14f884f0
+
+Restores: any signal in `SIGNALS` but INT and USR1 reaches bst's group as TERM, the real-time ones between the two ends
+included: one keeper now takes all 31 in turn over a bst that outlives a TERM.
+
+| # | mutation | reddened |
+|---|---|---|
+| R1 | SIGRTMIN+7 mapped to KILL | 1 of 33: the real-time range, at signal 41 |

@@ -191,8 +191,8 @@ def main(argv):
             child_argv, env=env, pass_fds=(clean_w,), start_new_session=True, preexec_fn=_dies_with(os.getpid())
         )
     except Exception as error:  # Popen has reaped a child it raises for, so bst never ran
+        _write_d(d_fd)  # first: `say` blocks on a full stderr no one reads
         say(f"bst did not start: {type(error).__name__}: {error}")
-        _write_d(d_fd)
         return 127
     os.close(clean_w)
     os.set_blocking(clean_r, False)

@@ -51,18 +51,33 @@ base 16c4f0bd9   bst      preflight passes, 2.8.2
 
 ```text
 bst      preflight passes, 2.8.2
-bst-sg   bga: bst-patch: refused: .../bin/python3.99 is setuid, setgid or has file capabilities, so bst would outlive a killed keeper
+bst-sg   bga: bst-patch: refused: the keeper's death signal did not reach .../bin/python3.99 (setuid, setgid, file
+         capabilities, or a wrapper that forks), so bst would outlive a killed keeper
 $ pytest -q -n 2 tests/unit/test_the_bst_patch_refuses_moved_code.py tests/unit/test_every_signal_to_the_keeper_ends_with_a_verdict.py
-83 passed, 1 skipped
+91 passed, 1 skipped
 ```
 
-The setgid cell runs as root, or as a user with a second group (uid 1000, groups 1000 and 4: 2 passed); with neither it
-skips as "needs root". 60 preflights off the main thread beside 3 allocating threads: 0 failed. The 29 hooked objects and
+The setgid cell runs as root or as a user with a second group (uid 1000, groups 1000 and 4), the setuid one as root; both
+skip under no_new_privs. 60 preflights off the main thread beside 3 allocating threads: 0 failed. The 29 hooked objects and
 their digest table are unchanged.
 
 ### Mutations verified red and reverted (2)
 
 | # | mutation | reddened |
 |---|---|---|
-| A1 | the check never reads the death signal | 1 of 2: the setgid interpreter (`DID NOT RAISE Refused`) |
-| A2 | the preflight never sets it | 1 of 2: the setgid script over a plain interpreter, refused |
+| A1 | the check never reads the death signal | 3 of 58: setgid, setuid and the forking wrapper (`DID NOT RAISE Refused`) |
+| A2 | the preflight never sets it | 4 of 58: the three that keep the signal, refused; the paused child |
+
+### Review: two verifiers on a14f884f0
+
+Restores: a preflight that cannot run its check is one `BstPatchRefused` line, never a traceback; and the refusal is the
+kernel's answer, true for each way the signal is lost. An INT to the check's child before its exec raises there, which
+`subprocess` turns into a `SubprocessError` (5 of 300 real preflights); it is caught now. A `#!` wrapper that forks was
+refused too, with a reason that named only ids.
+
+| # | mutation | reddened |
+|---|---|---|
+| R1 | the preflight catches `OSError` alone | 1 of 58: an INT to the paused child (`SubprocessError`) |
+| R2 | the check reads `egid != gid` | 2 of 58: setuid to another user, the forking wrapper |
+| R3 | the check reads `st_mode & 0o6000` | 2 of 58: setgid to our own group, the forking wrapper |
+| R4 | the check reads any id change | 1 of 58: the forking wrapper |

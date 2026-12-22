@@ -5,9 +5,11 @@ Each cell runs the real keeper over a stand-in bst that arms C with `A` as bst_p
 what the kernel does by default, so one dropped from `keeper.SIGNALS` is red here and not a missing cell.
 """
 
+import contextlib
 import json
 import os
 import pathlib
+import select
 import signal
 import subprocess
 import sys
@@ -72,6 +74,7 @@ def start(tmp_path):
             rc, trap = proc.wait(timeout=30), tmp_path / "trap"
             return rc, os.read(r, 8), trap.read_text() if trap.exists() else ""
 
+        end.ready = lambda seconds: bool(select.select([r], [], [], seconds)[0])
         return proc, end
 
     yield begin
@@ -133,6 +136,23 @@ def test_a_signal_to_the_keeper_runs_bsts_trap_and_writes_a_byte(tmp_path, start
     proc.send_signal(sig)
 
     assert end() == (3, b"K", "SIGINT" if sig == signal.SIGINT else "SIGTERM")
+
+
+def test_every_real_time_signal_reaches_bst_as_term(tmp_path, start):
+    """One keeper takes the whole range in turn, over a bst that outlives a TERM."""
+    proc, end = start(_bst(tmp_path, RUNS.replace("    sys.exit(3)\n", "")))
+    _until(tmp_path / "up")
+    trap, taken = tmp_path / "trap", 0
+    for sig in range(signal.SIGRTMIN, signal.SIGRTMAX + 1):
+        proc.send_signal(sig)
+        taken += 1
+        deadline = time.monotonic() + 30
+        while not trap.exists() or trap.read_text() != "SIGTERM" * taken:
+            assert proc.poll() is None and time.monotonic() < deadline, f"signal {sig}: {trap.read_text()}"
+            time.sleep(0.005)
+    proc.send_signal(signal.SIGUSR1)
+
+    assert end() == (-signal.SIGKILL, b"K", "SIGTERM" * taken)
 
 
 @pytest.mark.parametrize("sig", [signal.SIGINT, signal.SIGQUIT, signal.SIGTERM], ids=lambda sig: sig.name)
@@ -215,3 +235,35 @@ def test_a_child_that_raises_before_its_exec_is_bst_never_started(tmp_path, star
 
     assert end() == (127, b"D", "")
     assert proc.stderr.read().decode().startswith("bga: keeper: bst did not start: SubprocessError: ")
+
+
+def test_a_failed_spawn_writes_d_past_a_stderr_no_one_reads(tmp_path, start):
+    """D comes first: the line about it waits on the pipe for as long as nobody reads."""
+    r, w = os.pipe()
+    os.set_blocking(w, False)
+    with contextlib.suppress(BlockingIOError):
+        while True:
+            os.write(w, b"x")
+    os.set_blocking(w, True)
+    proc, end = start(["/nonexistent/bst"], stderr=w)
+    os.close(w)
+    try:
+        assert end.ready(30), "no D while stderr was full"
+        assert proc.poll() is None, "stderr was not full: the cell measured nothing"
+        said = b"".join(iter(lambda: os.read(r, 65536), b""))
+    finally:
+        os.close(r)
+
+    assert end() == (127, b"D", "") and b"bst did not start" in said
+
+
+def test_bst_keeps_an_int_its_launcher_ignored(tmp_path, start):
+    """`cmd &` in a non-interactive shell ignores INT; the keeper's own default must not undo it for bst."""
+    before = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        _, end = start(["sh", "-c", f"grep SigIgn /proc/self/status > {tmp_path / 'ignored'}"])
+    finally:
+        signal.signal(signal.SIGINT, before)
+
+    assert end()[0] == 0
+    assert int((tmp_path / "ignored").read_text().split()[1], 16) & 1 << signal.SIGINT - 1

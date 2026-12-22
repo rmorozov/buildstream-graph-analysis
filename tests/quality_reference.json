@@ -175,7 +175,7 @@
     "tools/jobserver/admission.py": {"duplicate_blocks": 3, "file_lines": 188, "longest_function": 27},
     "tools/jobserver/audit.py": {"duplicate_blocks": 2, "file_lines": 844, "longest_function": 40},
     "tools/jobserver/broker.py": {"duplicate_blocks": 2, "file_lines": 794, "longest_function": 71},
-    "tools/jobserver/bst_patch.py": {"duplicate_blocks": 0, "file_lines": 407, "longest_function": 49},
+    "tools/jobserver/bst_patch.py": {"duplicate_blocks": 0, "file_lines": 408, "longest_function": 50},
     "tools/jobserver/bst_scheduler.py": {"duplicate_blocks": 3, "file_lines": 400, "longest_function": 37},
     "tools/jobserver/cached_logs.py": {"duplicate_blocks": 0, "file_lines": 75, "longest_function": 20},
     "tools/jobserver/controller.py": {"duplicate_blocks": 2, "file_lines": 812, "longest_function": 95},

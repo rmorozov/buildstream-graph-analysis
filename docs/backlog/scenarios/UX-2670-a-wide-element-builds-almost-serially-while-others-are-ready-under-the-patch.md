@@ -26,7 +26,7 @@ Up to a floor of builds the scheduler keeps today's hand-over. Past it a finishe
 before the next harvest, and a ready element starts only on a token no running make takes.
 
 **Invariant:** no ready element is forgotten: with the vault readable, a ready element and a builder slot, a reader or a
-timer is armed, so a core idles at most one grace. The books of `UX-2213` are unchanged (held == builds - 1 at every settled step).
+timer is armed, so a core idles at most two graces. The books of `UX-2213` are unchanged (held == builds - 1 at every settled step).
 
 ## Decision
 
@@ -68,13 +68,14 @@ Proof:     who owns a freed token past the floor: nobody, it is in the vault (it
              with the makes. Beside a plain make they had their tokens in 0.02-0.61 s. A relayed `make -jN` gives its
              tokens to its own pipe, not the vault, and can hold a build under the floor off for 20 s and more: so on
              main too, and `UX-2672`'s. The floor is therefore a preference, not a guarantee.
-           is an empty core possible with work ready: at most one grace, whatever the number of builds (v2).
+           is an empty core possible with work ready: at most two graces, whatever the number of builds (v2): a token
+             that comes home inside one waits for the next.
 Split:     one track
 ```
 
 ## Attacks
 
-One breaker pass (opus, high, round 250) on version 1, on the real 2.8.2 `Scheduler` and loop; version 2 answers it.
+Two breaker passes (opus, high, round 250), the first on version 1, both on the real 2.8.2 `Scheduler` and loop; version 2 answers it.
 
 ```text
 1 High    one build a grace: 160 elements of 0.25 s, 16 slots, no make: 2.52 s before, 9.14 s with v1. v2 counts the
@@ -83,6 +84,7 @@ One breaker pass (opus, high, round 250) on version 1, on the real 2.8.2 `Schedu
 3 Low     churn fools the two looks: 7 builds past the floor in 30 s beside 0.01 s jobs, 0 beside 0.3 s. Stated above
 4 Low     a look with nothing ready left its pass to a later element. v2 drops the count behind its harvest
 5 Low     a SIGCONT finds the grace already spent, so ready builds beat the resumed makes once. Declined: one round
+Pass 2    on v2: 0 new Highs; 2929 random runs clean; one Low, the Proof's one grace is two, corrected
 Held      1234 random runs on the real loop: no hang, mint or unarmed refusal; a second run(); relays and ninja
 ```
 

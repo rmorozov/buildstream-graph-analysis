@@ -51,6 +51,7 @@ UX-1931's Outcome carries the commands and the 111 mutations.
 - low · `tools/jobserver/keeper.py` · signal · a keeper launched with SIGCHLD ignored never returns; the base does too · `trap '' CHLD`
 - low · `tools/bst_run_wrapped.py` · ordering · bst 2.8.2 itself hangs on a SIGINT within 0.1 s of setting its handler, so the stop waits out its grace; bst alone does too, 4 of 4 · `plain.py, delay 0`
 - low · `tools/bst_run_wrapped.py` · failed-write · a scratch with no free inode ends a wrapper's second `bst build` in an ENOSPC traceback; the base does too · `rt.py wt inodes none`
+- low · `tools/bst_native_build_tracer.py` · signal · a Ctrl-C inside `start_build` comes before `owner.building`, so a paused reader's report is cut, with a log or without · `win.py popen nolog keeper`
 
 ## Agents
 

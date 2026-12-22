@@ -33,6 +33,7 @@ GB of processes, from 25 s to 4 to 7. The peak and the wall do not move past the
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |
 |---|---|---|---|---|---|---|---|---|
 | breaker | opus-5-6 | high | UX-2610 | design and code, passes 1 to 8: 13 new Highs, every one answered | 2390k | 103 | 165.3 m | $17.48 |
+| breaker | opus-5-6 | high | UX-2610 | steward's pass on 454, 455 and 458 joined: 1 High and 1 Medium in the join, so 455 waits; 2 Lows | 204k | 54 | 32.9 m | $2.95 |
 | architect | opus-5-6 | high | UX-2610 | v4 changed in three places, v6 taken | 606k | 42 | 49.5 m | $5.03 |
 | verifier | opus-5-6 | high | UX-2610 | v7: 46 existing tests red, two Mediums, five guards that could not fail; v11 re-read | 508k | 28 | 46.5 m | $3.29 |
 | verifier | opus-5-6 | high | UX-2610 | on v6; stopped when pass 5 changed the design | 74k | 12 | 2 m | $0.55 |

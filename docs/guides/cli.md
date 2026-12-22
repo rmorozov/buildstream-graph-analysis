@@ -1283,6 +1283,80 @@ where the refusal grammar already lives.
 The work it reports is the **sum of the blast elements' own durations**,
 not wall clock — a build with any parallelism completes it in less.
 
+## `bga churn` — how often each element's key changes (`UX-1800`)
+
+`bga blast` says how far a change reaches, never how often one comes. `bga
+churn` reads the project's git log and the `.bst` files of the checkout -
+no `bst`, no build, no run directory:
+
+```bash
+bga churn                                   # the enclosing project, the last 365 days
+bga churn PROJECT --since 2025-12-05        # from a date (T00:00:00Z), or a revision (REV..HEAD)
+bga churn PROJECT --run @last               # what those changes cost in the last snapshot's build times
+bga churn PROJECT --diff HEAD^!             # one commit's re-keyed elements
+bga churn PROJECT --diff origin/main...HEAD | xargs -r bst build     # build only what a review re-keys
+git -C PROJECT diff --cached --name-only --relative | bga churn PROJECT --diff -
+```
+
+**The history.** The first line says how many commits re-keyed an element
+and how many re-keyed at least half of them; then the window, what was not
+replayed, and the elements edited often and reaching far. Merges are
+skipped. A commit that changes `project.conf`, a file it includes,
+`project.refs`, `junction.refs`, a local plugin, a plugin junction or over
+400 files is counted and set apart.
+
+**`--diff`.** stdout is one element per line, sorted, and nothing else; the
+count, the graph and whatever could not be read go to stderr. An empty
+answer prints nothing, hence `xargs -r`. A change to `project.conf` or its
+includes, `project.refs`, `junction.refs`, a local plugin or a plugin
+junction prints **every** element and says so. A range reads tracked files
+only: an untracked file is not in it. `REV^!` of a merge compares with its
+first parent, of the first commit with nothing, and stderr says which. `-`
+takes paths relative to the project or to the git root, quoted as git quotes
+them; a path that reads both ways keys both, and stderr counts the ones that
+match nothing.
+
+**The graph** is today's, applied to the whole window, read without `bst`:
+true `(?)` branches, then `(@)`, then `(<)`, `(>)`, `(=)`, for the
+dependencies and sources keys depend on. An include through a junction is
+read when the junction's `local` sources hold it, its conditions under that
+project's option defaults and the junction's `config: options:`; any other is
+named as unreadable. A plugin junction is followed through `link` elements. Options take `project.conf`'s defaults, `arch` the host's,
+and `--option NAME VALUE` overrides. A condition it cannot evaluate takes
+its branch and is named; nothing in the project is executed. `--target
+ELEMENT` (repeatable) counts only that element's closure; by default the
+project's `defaults: targets`, else every element. Junction and link
+elements never build and are not counted; `x.bst:y` follows `x.bst`, and
+this project's `y` when `x` stages this project.
+
+**What it costs (`--run`, `UX-1801`).** A replay at the run's build times:
+each commit would take the time of the elements it re-keyed, each counted once,
+under its widest keyed element; it is not hours anyone spent. The first line
+names the run, how much of the window it prices and how many commits were not
+judged. Then the costliest widest elements, how many of those that re-key most
+are missing for want of a price, the cause classes' share of re-keyed builds and
+of priced time, the elements the run did not build, and the run's elements this
+checkout does not have. Uids are matched exactly, a junction prefix included; a
+pulled or failed build is unpriced, a build measured at 0 s is priced, and
+where nothing is measured there is a sentence, not 0 s. Without `--run` the report ends with the class shares in builds.
+`--run` prices a window, so it does not go with `--diff`.
+
+A project declares its classes in `project.conf` or a file it includes, first
+match wins and the rest is `other`, a name no class may take:
+
+```yaml
+variables:
+  bga-cause-classes: "interface=linux-headers|glibc;tools=cmake|meson"
+```
+
+Without it the name rules are `interface`, `toolchain` and `build tools`, else
+`libraries`. A bad entry, or a pattern that runs over 5 s on the element
+names, is refused by name.
+
+Every figure is an **upper bound per file**: a comment-only edit counts.
+`-f json` is [`churn/v1`](json-contracts.md). Exit 0 on an answer, 2 when
+the project, the range or an option cannot be read.
+
 ## `bga compare` — Run-to-Run Comparison
 
 Not a spec-mandated command (`UX-1`) - compares a baseline run against a candidate run and reports signed deltas in certified floors, efficiency score, and attribution, plus a verdict:

@@ -56,6 +56,8 @@ import tempfile
 
 import pytest
 
+from tests import churn_project
+
 REPO = pathlib.Path(__file__).resolve().parents[2]
 FIXTURES = {
     "golden": REPO / "tests/fixtures/golden/mixed_task_kinds",
@@ -71,6 +73,9 @@ needs_node = pytest.mark.skipif(node is None, reason="node is not installed")
 _CUTOFF_PAIR = REPO / "tests/fixtures/cutoff_pair"
 _GOLDEN_TWIN = pathlib.Path(tempfile.mkdtemp(prefix="bga-golden-twin-")) / "run"
 shutil.copytree(FIXTURES["golden"], _GOLDEN_TWIN)
+# UX-1800: `churn` reads a project's git log, so its sample is a repository built for it.
+_CHURN = churn_project.build(pathlib.Path(tempfile.mkdtemp(prefix="bga-churn-")) / "repo")
+_CHURN_RUN = churn_project.write_run(_CHURN.root.parent / "run", {"extra.bst": 3, "shared-a.bst": 1})
 
 # The numbers that genuinely cannot resolve a unit, and why. An
 # allowlist with reasons rather than a count: a count says how many are
@@ -234,6 +239,7 @@ CONTRACT_RUNS = {
     ],
     "blast/v2": ["blast", "toolchain.bst", str(FIXTURES["golden"]), "--format", "json"],
     "whatif/v1": ["whatif", str(FIXTURES["macro_micro"]), "--format", "json"],
+    "churn/v1": ["churn", str(_CHURN.project), "--run", str(_CHURN_RUN), "--format", "json"],
     "junction-cost/v1": [
         "junction-cost",
         str(FIXTURES["macro_micro"]),

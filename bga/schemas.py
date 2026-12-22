@@ -199,6 +199,8 @@ TAIL = "tail/v1"
 JUNCTION_COST = "junction-cost/v1"
 # UX-1807: which rebuilds came out identical under a new key, and the build time above them.
 CUTOFF = "cutoff/v1"
+# UX-1800: how often each element's cache key changes, replayed from the project's git log.
+CHURN = "churn/v1"
 
 #: `UX-408`: **what `serialized_pairs` is**, written once.
 #:
@@ -879,6 +881,194 @@ _SWEEP_HINTS = {
         "the memory knee — is the tighter one, as "
         "`{name, builders}`. `{}` under the same condition "
         "as the memory knee."
+    },
+}
+
+
+_CHURN_COUNT = {QUANTITY: "count"}
+_CHURN_TIME = {QUANTITY: "duration_us"}
+
+_CHURN_REQUIRED = {
+    "head": "string",
+    "graph": "object",
+    "upper_bound": "string",
+    "unreadable": "array",
+}
+
+#: A history document carries all but `diff`; `--diff` carries `diff` alone.
+_CHURN_OPTIONAL = {
+    "window": "object",
+    "commits": "object",
+    "elements": "array",
+    "landings": "array",
+    "rebuild_cost": "object",
+    "diff": "object",
+}
+
+_CHURN_HINTS = {
+    "head": {"description": "The commit checked out, whose `.bst` files the graph is read from."},
+    "graph": {
+        "description": "Today's graph, applied to the whole window.",
+        "properties": {
+            "convention": {"description": "Where the graph replayed over the window comes from."},
+            "path": {"description": "The project's directory inside its git checkout."},
+            "options": {"description": "Each project option as resolved: `--option`, else its default."},
+            "targets": {"description": "The elements the population is closed under; empty means every element."},
+            "element_count": {
+                **_CHURN_COUNT,
+                "description": "Elements in the population. Junctions and links are not in it.",
+            },
+        },
+    },
+    "upper_bound": {"description": "What the figures count too much of, and why."},
+    "unreadable": {
+        "description": "Every include, condition, element, source or dependency that could not be read, by name. "
+        "A condition that cannot be evaluated is taken as true.",
+        "items": {
+            "properties": {
+                "kind": {"description": "`element`, `include`, `condition`, `source` or `dependency`."},
+                "name": {"description": "The file, the condition's text, the element or the reference."},
+                "reason": {"description": "Why the reader could not read it."},
+            }
+        },
+    },
+    "window": {
+        QUESTION: "Which history was replayed?",
+        "description": "History only: from `since` to HEAD.",
+        "properties": {
+            "since": {"description": "The instant the window opens, resolved."},
+            "from": {"description": "`default` (365 days before HEAD), `date` or `revision`."},
+            "since_commit": {"description": "The revision `--since` named, when it named one."},
+            "until": {"description": "When HEAD was committed, where the window ends."},
+            "days": {**_CHURN_COUNT, "description": "The window's length in whole days."},
+            "truncated": {"description": "A shallow clone's boundary commit was dropped."},
+        },
+    },
+    "commits": {
+        "description": "History only: every non-merge commit read, and where it went.",
+        "properties": {
+            "read": {**_CHURN_COUNT, "description": "Non-merge commits in the window."},
+            "merges_skipped": {**_CHURN_COUNT, "description": "Merge commits in the window, not read."},
+            "not_judged": {
+                **_CHURN_COUNT,
+                "description": "Commits set apart: they change keys the changed files do not name.",
+            },
+            "not_judged_reasons": {
+                "description": "The commits set apart, counted by reason.",
+                "items": {
+                    "properties": {
+                        "reason": {"description": "What the commits changed that set them apart."},
+                        "commits": {**_CHURN_COUNT, "description": "How many commits, for this reason."},
+                    }
+                },
+            },
+            "replayed": {**_CHURN_COUNT, "description": "The commits read, less those set apart."},
+            "outside_project": {
+                **_CHURN_COUNT,
+                "description": "Replayed commits with no file inside the project.",
+            },
+            "keying_nothing": {**_CHURN_COUNT, "description": "Replayed commits whose files key no element."},
+            "keying": {**_CHURN_COUNT, "description": "Replayed commits that re-keyed at least one element."},
+            "touching_gone_paths": {
+                **_CHURN_COUNT,
+                "description": "Replayed commits naming a path today's checkout no longer has.",
+            },
+            "half": {**_CHURN_COUNT, "description": "Half the population, rounded up."},
+            "rekeying_half": {**_CHURN_COUNT, "description": "Commits that re-keyed at least `half` elements."},
+            "rekeyed_builds": {**_CHURN_COUNT, "description": "Re-keyed elements summed over the commits."},
+        },
+    },
+    "elements": {
+        QUESTION: "How often does each element's key change?",
+        "description": "History only: one row per element, by name.",
+        "items": {
+            "properties": {
+                "name": {"description": "The element, as BuildStream names it."},
+                "kind": {"description": "The element's BuildStream plugin kind."},
+                "direct_commits": {
+                    **_CHURN_COUNT,
+                    "description": "Commits that changed a file feeding its own key.",
+                },
+                "rekeyed_commits": {
+                    **_CHURN_COUNT,
+                    "description": "Commits that re-keyed it, directly or through a dependency.",
+                },
+                "reach": {
+                    **_CHURN_COUNT,
+                    "description": "Other elements a change of its own re-keys.",
+                },
+            }
+        },
+    },
+    "landings": {
+        "description": "History only: the commits that re-keyed something, newest first. One commit's full set "
+        "is `--diff COMMIT^!`.",
+        "items": {
+            "properties": {
+                "commit": {"description": "The commit that was replayed."},
+                "committed": {"description": "When that commit was committed."},
+                "keyed": {
+                    "description": "The elements whose keys its files feed. A junction or link is named only "
+                    "when they feed no element of the population."
+                },
+                "rekeyed": {**_CHURN_COUNT, "description": "Elements the commit re-keyed in all."},
+                "widest": {"description": "The `keyed` entry that reaches most, then the first name."},
+            }
+        },
+    },
+    "rebuild_cost": {
+        QUESTION: "Whose changes cost the most build time?",
+        "description": "History only: per commit the union of what it re-keyed, counted under its widest keyed "
+        "element. Time is `--run`'s measured build time and is absent, never 0, where nothing is measured.",
+        "properties": {
+            "classes_from": {"description": "`default` name rules, or `project.conf`'s `bga-cause-classes`."},
+            "not_priced": {"description": "Why there is no time: no run, or nothing re-keyed was built in it."},
+            "classes": {
+                "description": "The window's cost by cause class of the widest keyed element.",
+                "items": {
+                    "properties": {
+                        "name": {"description": "The class."},
+                        "commits": {**_CHURN_COUNT, "description": "Commits counted under the class."},
+                        "rekeyed_builds": {**_CHURN_COUNT, "description": "Elements those commits re-keyed."},
+                        "priced_builds": {**_CHURN_COUNT, "description": "Of those, the ones the run measured."},
+                        "build_us": {**_CHURN_TIME, "description": "Measured build time of the priced ones."},
+                    }
+                },
+            },
+            "run": {"description": "The run directory whose build times are replayed."},
+            "priced_elements": {**_CHURN_COUNT, "description": "Elements of the population the run built."},
+            "priced_builds": {**_CHURN_COUNT, "description": "Re-keyed builds the run measured."},
+            "build_us": {**_CHURN_TIME, "description": "Measured build time of the priced builds."},
+            "causes": {
+                "description": "With `--run`: one row per widest keyed element, most measured time first.",
+                "items": {
+                    "properties": {
+                        "name": {"description": "The element the commits are counted under."},
+                        "class": {"description": "Its cause class."},
+                        "commits": {**_CHURN_COUNT, "description": "Commits counted under it."},
+                        "rekeyed_builds": {**_CHURN_COUNT, "description": "Elements those commits re-keyed."},
+                        "priced_builds": {**_CHURN_COUNT, "description": "Of those, the ones the run measured."},
+                        "build_us": {**_CHURN_TIME, "description": "Measured build time of the priced ones."},
+                    }
+                },
+            },
+            "unpriced": {"description": "Elements the run did not build, re-keyed in most commits first."},
+            "absent": {"description": "Elements the run has tasks for that the checkout does not."},
+        },
+    },
+    "diff": {
+        QUESTION: "What does this change re-key?",
+        "description": "One change set's answer, with `--diff` only.",
+        "properties": {
+            "range": {"description": "The range asked for, or `-` for paths read from stdin."},
+            "judged": {"description": "False when the change cannot be mapped, so every element is listed."},
+            "not_judged_reason": {"description": "What the change touched that made it so."},
+            "files": {**_CHURN_COUNT, "description": "Changed files read from the range or stdin."},
+            "elements": {"description": "The elements the change re-keys, sorted."},
+            "ends_at": {"description": "The commit the range ends at when it is not HEAD."},
+            "against": {"description": "What a `REV^!` of a merge or of a first commit was compared with."},
+            "unmatched": {**_CHURN_COUNT, "description": "Listed paths that match nothing in the project."},
+        },
     },
 }
 
@@ -7454,6 +7644,16 @@ _SCHEMAS = {
         "durations, so the caveat travels with the numbers rather than "
         "beside them.",
         hints=_SWEEP_HINTS,
+    ),
+    CHURN: lambda: _document(
+        CHURN,
+        "bga churn [PROJECT] --format json",
+        _CHURN_REQUIRED,
+        "How often each element's cache key changes: the project's git log replayed over today's graph, "
+        "read from the `.bst` files. With `--diff`, one change set's re-keyed elements. An upper bound per "
+        "file.",
+        optional=_CHURN_OPTIONAL,
+        hints=_CHURN_HINTS,
     ),
     JUNCTION_COST: lambda: _document(
         JUNCTION_COST,

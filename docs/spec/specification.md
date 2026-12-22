@@ -1523,6 +1523,7 @@ store/v1            store-aggregate/v1          whatif/v1     (published outputs
 sweep/v1            capacity-model/v1                         (what capacity buys - 32.5)
 junction-cost/v1                                              (N variant builds against one junctioned invocation - 32.5, UX-904)
 cutoff/v1                                                     (rebuilds whose output did not change - 32.5, UX-1807)
+churn/v1                                                      (how often each element's key changes - 32.5, UX-1800)
 tail/v1                                                       (what bga cost after the build - 32.5, UX-1078)
 host/v2                                                       (the measuring machine - UX-186)
 sources/v1                                                    (the source inventory - UX-171)
@@ -1680,6 +1681,7 @@ key:
 | `bga whatif --format json` | `whatif/v1` | as above |
 | `bga junction-cost --format json` | `junction-cost/v1` | `bga junction-cost --schema` |
 | `bga cutoff --format json` | `cutoff/v1` | `bga cutoff --schema` |
+| `bga churn --format json`: the project's git log replayed over today's graph; per element how often its key changes, per commit what it re-keyed, or with `--diff` one change set's re-keyed elements (`UX-1800`) | `churn/v1` | `bga churn --schema` |
 | `bga sweep --format json` | `sweep/v1` | as above |
 | `tail.json` beside a snapshot, written by `bga snapshot`: each phase's wall and peak RSS, staged `before`/`after` the build, and the build's own wall (`UX-1078`) | `tail/v1` | as above |
 | the host manifest inside `run-context.json` | `host/v2` | `bga.hostinfo.collect` |

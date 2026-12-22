@@ -432,11 +432,11 @@ with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
 
-Updated 2026-12-22 (after `UX-1801` and `UX-1807`), covering three changes
-to this document, the third this entry itself. The command table and the
-contract table each gain a `bga churn` row (`churn/v1`: `bga/churn.py`,
+Updated 2026-12-22 (after `UX-2651`), covering three changes to this
+document, the third this entry itself. The command table and the
+contract table each gain a `bga churn` row (`UX-1800`, `UX-1801`; `churn/v1`: `bga/churn.py`,
 `bga/project_graph.py`, `bga/rebuild_cost.py`, `--run`) and a `bga cutoff`
-row (`cutoff/v1`: which rebuilds came out identical under a new key, read
+row (`UX-1807`; `cutoff/v1`: which rebuilds came out identical under a new key, read
 from `run-context.json`'s `artifact_outputs` block). The figures are
 re-grounded in `bga analyze --schema` (`analyze/v7`: **66 top-level properties**) and
 `bga.contracts.ids()`: **31 emitted ids**.

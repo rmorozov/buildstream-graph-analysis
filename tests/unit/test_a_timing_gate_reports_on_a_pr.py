@@ -111,7 +111,7 @@ def test_each_gate_carries_from_a_family_of_its_own(tool, family):
 )
 def test_the_daily_run_fails_when_a_gate_held(red, result, tmp_path):
     doc, _on = _timing()
-    (job,) = doc["jobs"].values()
+    job = doc["jobs"]["timing"]
     names = {s["name"] for s in job["steps"] if s.get("id") in red}
     github = {**MAIN, "event_name": "schedule"}
     assert _cell(job, "3.12", names, github, tmp_path)[0] == result

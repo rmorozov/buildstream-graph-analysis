@@ -188,7 +188,7 @@ class TestTheDefaultTierStaysFast:
 
     @staticmethod
     def _workflow():
-        return (REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        return (REPO / ".github/workflows/timing.yml").read_text(encoding="utf-8")  # `UX-2691`: daily, not per push
 
     @pytest.mark.parametrize("pattern,constant", STEPS)
     def test_ci_enforces_the_budget_the_table_declares(self, pattern, constant):

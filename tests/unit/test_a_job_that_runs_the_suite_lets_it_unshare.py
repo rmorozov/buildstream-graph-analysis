@@ -7,7 +7,7 @@ import re
 import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-SUITE = re.compile(r"(^|[;&|\s])make test(\s|$)", re.M)
+SUITE = re.compile(r"(^|[;&|\s])make test(-shard)?(\s|$)", re.M)
 SYSCTL = "kernel.apparmor_restrict_unprivileged_userns=0"
 
 

@@ -35,6 +35,9 @@ import subprocess
 import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "tools"))
+import dev_shard
+
 TESTS = REPO / "tests"
 
 # A change to one of these is a change to everything, and pretending
@@ -207,7 +210,7 @@ def _candidate_text(candidate):
         return None
 
 
-def select(changed, census=True):
+def select(changed, census=True, harness=True):
     """The test files to run, and why each was chosen.
 
     `census=False` asks for the grep half alone. Only the derivation in
@@ -219,9 +222,10 @@ def select(changed, census=True):
     files under every one of the 87 mapped modules. It is inside the
     width figure because those files run, and `naming(...)` below is
     the other half, for the questions that are about the change.
+    `harness=False` (`UX-2692`) reads a shared-harness path like any other.
     """
     everything = [c for c in changed if any(c == e or c.startswith(e) for e in EVERYTHING)]
-    if everything:
+    if everything and harness:
         return sorted(test_files()), {"*": f"shared harness changed: {everything}"}
 
     chosen, why = {}, {}
@@ -262,6 +266,39 @@ def select(changed, census=True):
                 chosen[candidate] = True
                 why.setdefault(candidate, []).append(path)
     return sorted(chosen), why
+
+
+def cost_of(files):
+    """CI's own seconds per file (`tests/ci_reference.json`); a file it has not measured counts 1 s."""
+    costs = dev_shard.seconds()
+    return {name: costs.get(name, dev_shard.DEFAULT_S) for name in files}
+
+
+def within(changed, budget):
+    """`UX-2692`: the selection a push waits for, and what is left to the pull request's own suite.
+
+    The diff's own test files and the census always run. The rest join cheapest first until `budget`
+    file-seconds are spent, so one 500 s file never displaces fifty guards. A shared-harness path selects
+    what names it, not the suite: the pull request runs every file whatever is selected here.
+    """
+    selected, why = select(changed, harness=False)
+    costs = cost_of(selected)
+    first = [f for f in selected if "changed" in why[f] or "census" in why[f]]
+    kept, spent = set(first), sum(costs[f] for f in first)
+    for name in sorted(set(selected) - kept, key=lambda f: (costs[f], f)):
+        if spent + costs[name] > budget:
+            break
+        kept.add(name)
+        spent += costs[name]
+    return sorted(kept), why, {f: costs[f] for f in selected if f not in kept}
+
+
+def deferred_line(deferred):
+    if not deferred:
+        return ""
+    top = sorted(deferred, key=lambda f: -deferred[f])[:3]
+    names = ", ".join(pathlib.Path(f).name for f in top)
+    return f"left to the pull request's suite: {len(deferred)} file(s), {sum(deferred.values()):.0f}s of CI's time ({names}{', ...' if len(deferred) > 3 else ''})"
 
 
 def naming(selected, why):
@@ -372,6 +409,13 @@ def main(argv=None) -> int:
         action="store_true",
         help="print what a one-module diff selects, over every module the map names - never written (UX-996)",
     )
+    parser.add_argument(
+        "--budget",
+        type=float,
+        default=None,
+        metavar="S",
+        help="run at most S file-seconds beyond the diff's own tests and the census (UX-2692)",
+    )
     parser.add_argument("--size", action="store_true", help="print the guide's stated size")
     parser.add_argument(
         "--write", action="store_true", help="with --size, put that figure in the documents that state it"
@@ -395,7 +439,10 @@ def main(argv=None) -> int:
         )
         return 0
 
-    selected, why = select(changed)
+    if args.budget is None:
+        (selected, why), deferred = select(changed), {}
+    else:
+        selected, why, deferred = within(changed, args.budget)
     named = naming(selected, why)
     if not named:
         # `UX-645`: read off the naming half, not the whole selection.
@@ -432,6 +479,8 @@ def main(argv=None) -> int:
         print("\n".join(selected))
         return 0
 
+    if deferred:
+        print(deferred_line(deferred), file=sys.stderr)
     argv = [sys.executable, "-m", "pytest", *selected, "-q", "-n", "auto", *rest]
     env = {**os.environ, "BGA_TIER_ANY": "1"}
     if args.loud:

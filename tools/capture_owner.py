@@ -45,8 +45,14 @@ class Owner:
         self.wrapper: Optional[subprocess.Popen] = None  # the command that is not `bst` itself, unreaped while stopping
         self.builds: set = set()  # the `(pid, start)` its shims recorded
         self.shims: Optional[str] = None  # in a shim: where it records the `bst` it starts
+        self.late: set = (
+            set()
+        )  # the members of a build found by its mark: what it leaves has neither mark nor its session
         self.shim: Optional[tuple] = None  # the shim's own path, and the mark every `bst` it starts carries
         self.building = False  # a build runs that a signal has to reach: no write waits for a reader past one
+        self.hurried = (
+            False  # a signal after the build was not answered by a stream's reader: the other waits as briefly
+        )
         self.streams: Optional[tuple] = None
         self.stalled: dict = {}  # each file whose reader stopped reading: muted until `stops` passes this, or for good
         self.spares: list = []  # held so that a stop has descriptors to look with
@@ -160,8 +166,10 @@ class Owner:
             mine = {pid for pid in ours if rows[pid].sid == rows[os.getpid()].sid}
             leader = self.wrapper.pid if self.wrapper.returncode is None else None
             # a shim or its `bst` with no record when `builds` was read, init's child by now or ours
-            late = {pid for pid in rows if self.shim and process_tree.carries(pid, *self.shim)}
-            ours = mine | process_tree.of_build(rows, leader, self.builds | {(pid, rows[pid].start) for pid in late})
+            late = {(pid, rows[pid].start) for pid in rows if self.shim and process_tree.carries(pid, *self.shim)}
+            self.late |= process_tree.living(rows, process_tree.of_build(rows, None, late))
+            ours = mine | process_tree.of_build(rows, leader, self.builds)
+            ours |= {pid for pid, start in self.late if pid in rows and rows[pid].start == start}
         return process_tree.living(rows, ours, self.known)
 
     def sweep(self) -> None:

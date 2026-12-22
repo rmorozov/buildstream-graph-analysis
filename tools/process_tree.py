@@ -101,11 +101,15 @@ def disposes(pid: int, sig: int, how: str) -> bool:
 
 
 def carries(pid: int, script: str, mark: str) -> bool:
-    """Whether `pid` is an interpreter running `script`, or has `mark` (`NAME=value`) in its environment."""
+    """Whether `pid` is an interpreter running `script`, or a program of that name with `mark` (`NAME=value`) in its
+    environment: what such a program starts inherits the mark too, a daemon of the user's among it."""
     with contextlib.suppress(OSError):
         with open(f"/proc/{pid}/cmdline", "rb") as handle:
-            if handle.read().split(b"\0")[1:2] == [os.fsencode(script)]:
-                return True
+            words = handle.read().split(b"\0")[:3]
+        if words[1:2] == [os.fsencode(script)]:
+            return True
+        if os.path.basename(os.fsencode(script)) not in map(os.path.basename, words):
+            return False
         with open(f"/proc/{pid}/environ", "rb") as handle:
             return os.fsencode(mark) in handle.read().split(b"\0")
     return False

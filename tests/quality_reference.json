@@ -1,5 +1,5 @@
 {
-  "paths": [".claude/hooks", "bga", "tools"],
+  "paths": ["tools/capture_owner.py", "tools/process_tree.py", "tools/stdio_sink.py"],
   "files": {
     ".claude/hooks/agent_worktree_limits.py": {"duplicate_blocks": 0, "file_lines": 128, "longest_function": 23},
     ".claude/hooks/codex_before_merge.py": {"duplicate_blocks": 0, "file_lines": 185, "longest_function": 17},
@@ -121,7 +121,7 @@
     "tools/bst_show_beside.py": {"duplicate_blocks": 0, "file_lines": 345, "longest_function": 26},
     "tools/bst_show_to_graph.py": {"duplicate_blocks": 0, "file_lines": 425, "longest_function": 77},
     "tools/bst_untraced_cause.py": {"duplicate_blocks": 0, "file_lines": 27, "longest_function": 18},
-    "tools/capture_owner.py": {"duplicate_blocks": 0, "file_lines": 315, "longest_function": 22},
+    "tools/capture_owner.py": {"duplicate_blocks": 0, "file_lines": 323, "longest_function": 24},
     "tools/chrome_trace_to_bga_trace.py": {"duplicate_blocks": 0, "file_lines": 202, "longest_function": 86},
     "tools/compat_clients.py": {"duplicate_blocks": 0, "file_lines": 137, "longest_function": 11},
     "tools/dev_adopt_check.py": {"duplicate_blocks": 0, "file_lines": 69, "longest_function": 22},
@@ -207,9 +207,9 @@
     "tools/owner_reading.py": {"duplicate_blocks": 0, "file_lines": 595, "longest_function": 63},
     "tools/patched_arms.py": {"duplicate_blocks": 0, "file_lines": 143, "longest_function": 38},
     "tools/patched_cpu.py": {"duplicate_blocks": 0, "file_lines": 177, "longest_function": 40},
-    "tools/process_tree.py": {"duplicate_blocks": 0, "file_lines": 279, "longest_function": 28},
+    "tools/process_tree.py": {"duplicate_blocks": 0, "file_lines": 283, "longest_function": 28},
     "tools/recc_arms.py": {"duplicate_blocks": 0, "file_lines": 227, "longest_function": 35},
-    "tools/stdio_sink.py": {"duplicate_blocks": 0, "file_lines": 177, "longest_function": 31},
+    "tools/stdio_sink.py": {"duplicate_blocks": 0, "file_lines": 181, "longest_function": 33},
     "tools/sysroot_manifest.py": {"duplicate_blocks": 0, "file_lines": 336, "longest_function": 48},
     "tools/toolchain_params.py": {"duplicate_blocks": 0, "file_lines": 466, "longest_function": 84},
     "tools/vcpu/__init__.py": {"duplicate_blocks": 0, "file_lines": 1, "longest_function": 0},

@@ -158,8 +158,8 @@ pool.stop. Mutation: SIGHUP out of the owner (red).
 **Premise:** held. Of the 16 attacks on the design, 14 is stronger here than its ruling: the freeze also needs a scan that
 read every listed pid and met no newly dead member (3 to 4 of 60 hopping chains escaped the ruling's rule, 0 of 400 this).
 Ruling 12 is wider: a stop's 2 s mute a stalled reader until the stop is over, the report then waits 60 s for it, and one
-more signal ends that wait. Two verifiers and a breaker on BuildStream 2.8.2 then found the
-"first build" rows' gaps, and the breaker's second pass the last four rows'.
+more signal ends that wait. Two verifiers and a breaker on BuildStream 2.8.2 then found the "first build" rows' gaps, the
+breaker's second pass the next four rows', and its third the last row's (`gc.py`, `rn.py`).
 
 ### The gap, measured
 
@@ -184,6 +184,7 @@ A fake `bst` whose casd calls setpgrp and ignores SIGINT, SIGHUP and SIGTERM; `p
 | 2: SIGINT as the backgrounded bst 2.8.2 loads; a trapping script, two builds | 11.8 s, 3 built; 22.1 s of a 20 s grace, second started | 2.4 s, 0 built; 1.8 s, not started |
 | 3: build over, SIGINT or SIGHUP, reader back after 1 s; 4 s | report lost, nothing said | whole; "refused a write" |
 | 4: `bst --no-interactive` 2.8.2 on a terminal, SIGTERM or SIGHUP | SIGTERM first, no summary | SIGINT first, summary, 0.3 s |
+| a `gpg-agent` that a wrapped bst started, SIGINT; build over, a reader that never comes back, SIGINT | 393c85c: killed; 62.5 s | left; 4.4 s |
 
 ### After
 
@@ -200,7 +201,7 @@ attack 15, 1,500 double forks in the grace: at most 385 zombies (prototype 1,501
 attacks 4, 12: a pty nobody reads: bst ended 0.3 s after the SIGTERM, 143 at 62.8 s (hung before); a reader back after 4 s
   gets all 300,000 bytes
 uninterrupted, 300,000 lines (23 MB): base 1.45-1.68 s, now 1.54-1.81 s, same bytes; a whole capture 0.90-1.20, 0.91-1.17 s
-the three files: 126 tests, 49 s at -n 4; also green on 3.11
+the three files: 129 tests, 55 s at -n 4
 ```
 
 bst 2.8.2 alone hangs on a SIGINT within about 0.1 s of setting its handler (4 of 4 at 0 s, 0 of 4 at 0.2 s), so a build
@@ -209,7 +210,7 @@ seen to ignore SIGINT is told `HEARD_S`, 1 s, after it stops ignoring it.
 No deterministic cell: an escape from the live hopping chain (14; the two freeze units fake the scan instead) and the
 thread a stopped process's signal lands on (1; the cell directs the signal at another thread).
 
-### Mutations verified red and reverted (104)
+### Mutations verified red and reverted (107)
 
 | mutation (attack) | reddened |
 |---|---|
@@ -223,8 +224,7 @@ thread a stopped process's signal lands on (1; the cell directs the signal at an
 | passed-through `bst` unrecorded (8); exit by status (9); a later error wins (10); handlers back early (11); 2 s from `first` (12) | 1; 1; 4; 1; 1 |
 | foreign `/proc` (13); no halt, a dead newcomer, an unread pid (14); reaps none, reaps ours (15); `Z`, main thread, vfork (16) | 1; 1 each |
 | Lows: streams kept; an undelivered one; no import as a file; `_settled` late; a library's late signal; a line held, cut | 1 each |
-| review 1: a deaf shim trusted; `skip_kept` dropped | 2; 1 |
-| review 2: the prompt waited for; a later hangup ignored; a Ctrl-C skips it | 2; 1; 1 |
+| review 1: a deaf shim trusted; `skip_kept` dropped; 2: the prompt waited for; a later hangup ignored; a Ctrl-C skips it | 2; 1; 2; 1; 1 |
 | review 3: a stall for good; no press ends it; no 60 s | 2; 4; 1 |
 | review 4: FIFO holds the loop, the stop; the rest dropped; no press; opened held; read back | 2, 3; 2; 1; 1; 2 |
 | review 5: the fallback held, its part left; 6: not named; 7: no spares; 8: hung-up is a file; 10: the run's own exit (storm) | 1 each |
@@ -232,4 +232,4 @@ thread a stopped process's signal lands on (1; the cell directs the signal at an
 | pass 2, 1: no stop mark; a gone scratch no stop; mark read before the record; a starting shim, a late build a service; sought only below us | 2; 1 each |
 | pass 2, 2: a late build not told; told while it ignores it; as its handler goes up; the group's signal missed | 1 each |
 | pass 2, 3: the first signal ends the wait; mutes both; the second ends nothing; 2 s in a build's echo; `building` kept; a raise mutes both | 4; 2; 1; 1; 4; 1 |
-| pass 2, 4: `--no-interactive` not read; not under the keeper | 4; 2 |
+| pass 2, 4: `--no-interactive` not read; not under the keeper; pass 3: any marked process; `late` forgotten; `hurried` unread | 4; 2; 1; 1; 2 |

@@ -591,3 +591,30 @@ def test_an_unreadable_proc_is_not_read_as_gone(monkeypatch):
     member = process_tree.identity(os.getpid())
     monkeypatch.setattr("builtins.open", refused)
     assert process_tree.alive(member)
+
+
+def test_a_daemon_of_the_users_that_bst_started_is_left(tmp_path, monkeypatch):
+    """A `gpg-agent` has the mark `bst` was given in its environment, and is no `bst`: it stays, as under a direct one."""
+    daemon = """
+if verb == "build" and os.fork() == 0:
+    os.setsid()
+    if os.fork():
+        os._exit(0)
+    for fd in (0, 1, 2):
+        os.dup2(os.open(os.devnull, os.O_RDWR), fd)
+    with open(mark + ".daemon", "w") as handle:
+        handle.write(str(os.getpid()))
+    os.execvp("sleep", ["user-daemon", "60"])
+"""
+    fake = capture_cells.FAKE_BST.replace("name = sys.argv[-1]\n", daemon + "name = sys.argv[-1]\n", 1)
+    monkeypatch.setattr(capture_cells, "FAKE_BST", fake)
+    with Cell(tmp_path, wrapper="#!/bin/bash\nbst build core.bst\n") as cell:
+        cell.start()
+        cell.built()
+        cell.built(".daemon")
+        time.sleep(0.3)  # past its exec
+        pid = int(open(f"{cell.mark}.daemon").read())
+        cell.kill(INT)
+        assert cell.wait() == 128 + INT
+        assert set(cell.left()) == {pid}
+        os.kill(pid, 9)

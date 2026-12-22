@@ -4,7 +4,7 @@
 before, but no write raises: EIO, EPIPE, ENOSPC and any other refusal make the stream quiet, EAGAIN and EINTR wait.
 Once a signal came, a reader that stopped reading is waited for: `STALL_S` while the build is being stopped, whose file
 is then muted until that stop is over, else `REPORT_S`, muted for good. A counted signal ends such a wait at once, but
-the first of all, with no build left for it to stop, leaves the reader `STALL_S` more and then mutes that stream alone.
+the first of all, with no build left for it to stop, leaves the reader `STALL_S` more, stream by stream.
 `lost()` names what cut stdout short, never a reader that left (EPIPE, a hung-up terminal)."""
 
 import errno
@@ -21,7 +21,9 @@ STALL_S = 2.0
 REPORT_S = 60.0
 _CHUNK = select.PIPE_BUF  # a pipe with room takes this much without blocking
 FOR_GOOD = -1  # no count of stops
-_NOBODY = types.SimpleNamespace(stopping=False, building=False, first=None, presses=0, stops=0, stalled={})
+_NOBODY = types.SimpleNamespace(
+    stopping=False, building=False, first=None, presses=0, stops=0, hurried=False, stalled={}
+)
 
 
 def is_terminal(fd: int) -> bool:
@@ -98,7 +100,9 @@ class Quiet(io.FileIO):
                     self._stalled(FOR_GOOD, unsignalled)
                 raise
             stuck = stuck or time.monotonic()
-            limit = STALL_S if owner.stopping else REPORT_S if owner.first is not None else float("inf")
+            limit = (
+                STALL_S if owner.stopping or owner.hurried else REPORT_S if owner.first is not None else float("inf")
+            )
             if unsignalled and owner.presses == before + 1 and not (owner.stopping or owner.building):
                 asked = asked or time.monotonic()
                 if time.monotonic() - max(stuck, asked) >= STALL_S:
@@ -114,7 +118,7 @@ class Quiet(io.FileIO):
         """Mute the file, or this stream `alone`: the other one may still say what was lost."""
         self.cut = True
         if alone:
-            self.given_up = True
+            self.given_up = self.owner.hurried = True
         else:
             self.owner.stalled[self.file] = until
 

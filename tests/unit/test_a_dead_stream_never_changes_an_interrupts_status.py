@@ -162,7 +162,7 @@ def _paused_in_the_report(cell) -> int:
 
 
 @pytest.mark.parametrize("sig", [INT, HUP])
-@pytest.mark.parametrize("back", [1, 4])
+@pytest.mark.parametrize("back", [1, 3])
 def test_the_first_signal_after_the_build_leaves_the_reader_two_seconds(tmp_path, sig, back):
     """Nothing is left to stop: a reader back in time gets the report, a later one the line that says it is lost."""
     with Cell(tmp_path, patch=capture_cells.SLOW_REPORT, CELL_SECONDS="0.1") as cell:
@@ -176,7 +176,7 @@ def test_the_first_signal_after_the_build_leaves_the_reader_two_seconds(tmp_path
         assert cell.wait() == 128 + sig
         said = got.replace(b"z" * 512, b"")
         assert (b"Wrapped command exit code: 0" in said) == (back == 1)
-        assert (b"bga: standard output refused a write (its reader stopped reading)" in said) == (back == 4)
+        assert (b"bga: standard output refused a write (its reader stopped reading)" in said) == (back == 3)
 
 
 def test_a_ctrl_c_that_cuts_a_stuck_report_still_says_so(tmp_path):
@@ -193,6 +193,16 @@ def test_a_ctrl_c_that_cuts_a_stuck_report_still_says_so(tmp_path):
         os.close(reader)
         assert cell.wait() == 128 + INT
         assert b"refused a write (its reader stopped reading)" in got
+
+
+@pytest.mark.parametrize("sig", [INT, HUP])
+def test_one_signal_after_the_build_ends_a_capture_nobody_reads(tmp_path, sig):
+    """Each stream gets its two seconds, not `REPORT_S`: a `timeout -k 10` would send its SIGKILL first."""
+    with Cell(tmp_path, patch=capture_cells.SLOW_REPORT, CELL_SECONDS="0.1") as cell:
+        reader = _paused_in_the_report(cell)
+        cell.kill(sig)
+        assert cell.proc.wait(20) == 128 + sig
+        os.close(reader)
 
 
 def test_the_second_press_after_the_build_ends_the_wait_at_once(tmp_path):
@@ -339,7 +349,9 @@ def test_a_signal_during_a_stuck_write_ends_it(monkeypatch):
     """Held, with nothing being stopped: without this, no Ctrl-C would end a write to a reader that sleeps."""
     monkeypatch.setattr(stdio_sink, "REPORT_S", 0.5)
     reader, writer = os.pipe()
-    owner = types.SimpleNamespace(stopping=False, building=True, first=None, presses=0, stops=0, stalled={})
+    owner = types.SimpleNamespace(
+        stopping=False, building=True, first=None, presses=0, stops=0, hurried=False, stalled={}
+    )
     quiet, beside = stdio_sink.Quiet(writer, owner), stdio_sink.Quiet(writer, owner)
     threading.Timer(0.5, lambda: owner.__dict__.update(first=INT, presses=1)).start()
     began = time.monotonic()

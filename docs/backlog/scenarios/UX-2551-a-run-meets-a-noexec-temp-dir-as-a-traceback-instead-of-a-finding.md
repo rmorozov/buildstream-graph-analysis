@@ -1,6 +1,6 @@
 # UX-2551: a run meets a noexec temp dir as a traceback instead of a finding
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-2500 | **Found by:** the robustness read of 2026-12-22 | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-2500 | **Found by:** the robustness read of 2026-12-22 | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_host_that_cannot_run_it_is_told_before_the_run.py`
 

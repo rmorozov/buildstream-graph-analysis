@@ -1,6 +1,6 @@
 # UX-2060: a killed make leaves its fifo in the shared /tmp, and a later make with its pid stops
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-1910 | **Found by:** round 213 push-check 2026-12-13 (flake213) | **Serves:** R4 | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-1910 | **Found by:** round 213 push-check 2026-12-13 (flake213) | **Serves:** R4 | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** tests/unit/test_a_killed_makes_fifo_stays_in_its_modules_dir.py
 
@@ -87,3 +87,5 @@ env now name `MAKE_TMPDIR` beside `TMPDIR`.
 | the basetemp, not a `mktemp` | 1 failed: two modules share one `MAKE_TMPDIR` |
 | `MAKETMPDIR` (misspelt) | 1 failed: fifo in the shared TMPDIR |
 | `_setup` without `MAKE_TMPDIR` | `relayed_makes_plain_line[closed]` 1 failed, peak 24 |
+
+**Deviation:** the directory is one a module, not one a test, by the Decision; fifos a killed make leaves stay in it until pytest prunes its base dir.

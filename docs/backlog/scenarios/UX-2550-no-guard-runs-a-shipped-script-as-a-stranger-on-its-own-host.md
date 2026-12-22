@@ -1,6 +1,6 @@
 # UX-2550: no guard runs a shipped script as a stranger on their own host
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-2500 | **Found by:** the robustness read of 2026-12-22, after Ruslan's `tools/owner_reading.py` run met three host assumptions in one evening | **Serves:** R4, R5 | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-2500 | **Found by:** the robustness read of 2026-12-22, after Ruslan's `tools/owner_reading.py` run met three host assumptions in one evening | **Serves:** R4, R5 | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_shipped_program_keeps_to_its_own_directory.py`, `tests/unit/test_an_experiment_never_wipes_the_callers_cache.py`
 
@@ -88,6 +88,7 @@ and both files were still there. `bga doctor PROJECT` loads the project through 
 | a write planted in `memcap`'s `sudo`, in `twomemgiants`, in the pilot's capture | 1 each |
 | `subpool_measure tokens` leaves its directory again | 1 |
 
-**Not read:** `bga-pilot.sh setup` (`pip install` from GitHub) and `calibrate_width.py` past its stand-in build.
+**Not read:** 14 of the 37 programs that build nothing are given a fixture that ends them at their no-data verdict, so a
+write after it is unseen (the guard audit; `UX-2553`); `bga-pilot.sh setup` (`pip install` from GitHub) and `calibrate_width.py` past its stand-in build.
 
 **Deviation:** the arms scripts' `for i in 1 2 3` runs once in the guard's copy; a repeat starts nothing the first did not.

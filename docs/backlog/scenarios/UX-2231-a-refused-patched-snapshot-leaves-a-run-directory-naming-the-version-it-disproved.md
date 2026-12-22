@@ -1,6 +1,6 @@
 # UX-2231: a refused patched snapshot leaves a run directory naming the version it disproved
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** breaker on round 224's merged head, 2026-12-18 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** breaker on round 224's merged head, 2026-12-18 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_build_run_through_a_wrapper_script_is_captured.py`
 
@@ -100,3 +100,5 @@ The `@<unreadable>` row is measured: status 2, one directory holding `capture-co
 | any non-zero status refuses | 1 failed, 11 passed | `interrupted-before-the-build` |
 | log check dropped (`if refused:`) | 1 failed, 11 passed | `bst-exited-2` |
 | removal message printed for `bst` too | 2 failed, 10 passed | both refusal cases |
+
+**Deviation:** none from the Required Fix; two refusals that never reach this branch are `UX-2552`.

@@ -11,6 +11,7 @@ import errno
 import io
 import os
 import select
+import stat
 import sys
 import termios
 import time
@@ -19,6 +20,7 @@ from typing import Any, Optional
 
 STALL_S = 2.0
 REPORT_S = 60.0
+_PTMX = os.makedev(5, 2)  # a pty's master: opened again, it is another pty
 _CHUNK = select.PIPE_BUF  # a pipe with room takes this much without blocking
 FOR_GOOD = -1  # no count of stops
 _NOBODY = types.SimpleNamespace(
@@ -38,8 +40,11 @@ def is_terminal(fd: int) -> bool:
 
 
 def own_description(fd: int) -> int:
-    """A terminal takes a blocking write whole, however little room it has: ours is its own, non-blocking description, so
-    no other process sees the flag. `fd` itself when it cannot be opened again."""
+    """A terminal takes a blocking write whole, however little room it has, and a second writer takes the room a poll found
+    in a pipe: ours is its own, non-blocking description, so no other process sees the flag. `fd` itself when it is
+    neither or cannot be opened again."""
+    if not (is_terminal(fd) or stat.S_ISFIFO(os.fstat(fd).st_mode)) or os.fstat(fd).st_rdev == _PTMX:
+        return fd
     try:
         own = os.open(f"/proc/self/fd/{fd}", os.O_WRONLY | os.O_NONBLOCK | os.O_NOCTTY)
     except OSError:
@@ -55,7 +60,7 @@ class Quiet(io.FileIO):
         super().__init__(fd, "wb", closefd=False)
         self.owner, self.refused, self.tty = owner, None, super().isatty()
         self.terminal, self.cut = is_terminal(fd), False  # `cut`: bytes a stalled reader never got
-        self.out = own_description(fd) if self.tty else fd
+        self.out = own_description(fd)
         info = os.fstat(fd)
         self.file = info.st_dev, info.st_ino
         self.given_up = False

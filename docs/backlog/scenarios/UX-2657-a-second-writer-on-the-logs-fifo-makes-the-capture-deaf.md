@@ -1,8 +1,8 @@
 # UX-2657: a second writer on the wrapped log's FIFO makes the capture deaf to every signal
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** breaker, round 241, on Codex's log fixes, 2026-12-22 | **Serves:** a capture whose log pipe another process writes to as well | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** breaker, round 241, on Codex's log fixes, 2026-12-22 | **Serves:** a capture whose log pipe another process writes to as well | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the cells of `test_a_dead_stream_never_changes_an_interrupts_status.py` have one writer per FIFO
+**Guard:** `tests/unit/test_a_dead_stream_never_changes_an_interrupts_status.py`
 
 ## Motivation
 
@@ -38,7 +38,24 @@ A regular file; the order in which two writers' lines land.
 A cell with a second writer and a poll that promises room there is not: one signal ends the build and sets the status,
 red on `b9794d2fe`; the second writer's descriptor still reads blocking.
 
+## Outcome
+
+Codex reproduced the same on the capture's own stdout and stderr (PR 456), where `bst` and its children do write beside us.
+`own_description` now opens a pipe or FIFO again too, non-blocking, and both writers use it; the inherited descriptor keeps
+its flags. A pty's master is left as it is: opened again it is another pty, and the lines went there.
+
+```text
+$ python3 -m pytest -k "second_writer or pty_master" tests/unit/test_a_dead_stream_never_changes_an_interrupts_status.py
+a full pipe whose poll says there is room; one signal 0.3 s in
+  before: both writers still in write(2) 5 s later      after: 3 passed, each back at the signal
+```
+
+| mutation | reddened |
+|---|---|
+| the stream's pipe written as it is; the log's; a master opened again | 1 each |
+
+**Not covered:** a stream that is a socket, which cannot be opened again.
+
 ## Breaker Lows
 
 - low · `tools/bst_run_wrapped.py` · scale · `owed` is copied whole per line, so a stop with an unread log is quadratic: 35.6 s for 40,000 lines, 0.9 s to a file; main hangs · `bst` flooding, FIFO never read
-- low · `tools/stdio_sink.py` · identity · `own_description` of a pty master opens a new pty and the lines vanish; no CLI path does it · `_Log` over `os.openpty()[0]`

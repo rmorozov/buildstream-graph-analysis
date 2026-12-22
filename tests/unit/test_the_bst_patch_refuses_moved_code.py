@@ -14,6 +14,7 @@ import json
 import os
 import py_compile
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -469,6 +470,57 @@ class TestThePreflightRunsCheckModeFirst:
         run, _ = self._preflight(tmp_path, "exit 0\n", shebang="#!/nonexistent/interpreter")
         with pytest.raises(bst_patch.Refused, match="the check run did not start"):
             run()
+
+
+def _other_group(tmp_path):
+    """A group this user may give a file and is not running as; None where a setgid exec changes nothing."""
+    if os.statvfs(tmp_path).f_flag & os.ST_NOSUID:
+        return None
+    return 65534 if os.geteuid() == 0 else next((gid for gid in os.getgroups() if gid != os.getegid()), None)
+
+
+class TestThePreflightRefusesAnInterpreterThatDropsTheDeathSignal:
+    """UX-2233: exec of a setid or file-capability interpreter clears it, so a killed keeper would leave bst running."""
+
+    @pytest.fixture
+    def check(self, tmp_path, launcher, monkeypatch):
+        """The preflight of a pip `bst` whose `#!` is a copy of this Python, with the two files' modes."""
+        stub = _stub(tmp_path / "ok")
+        table = f"DIGESTS = json.loads({_digests(launcher, stub).read_text()!r})\n"
+        source = launcher.read_text()
+        assert source.count('\nif __name__ == "__main__":') == 1
+        launcher.write_text(source.replace('\nif __name__ == "__main__":', f'\n{table}\nif __name__ == "__main__":'))
+        monkeypatch.setattr(bst_patch, "__file__", str(launcher))
+        env = {**os.environ, "PYTHONHOME": sys.base_prefix, "PYTHONPATH": str(stub), "MARK": str(tmp_path / "mark")}
+
+        def run(python_mode, script_mode, group=-1):
+            python = shutil.copy(os.path.realpath(sys.executable), str(tmp_path / "python3.12"))
+            script = _script(tmp_path / "venv" / "bst", f"#!{python}")
+            for path, mode in ((python, python_mode), (script, script_mode)):
+                os.chown(path, -1, group)
+                os.chmod(path, mode)
+            return python, lambda: bst_patch.preflight([str(script), "build", "x.bst"], env, str(tmp_path))
+
+        return run
+
+    def test_a_setgid_interpreter_is_refused_in_one_line(self, tmp_path, check):
+        group = _other_group(tmp_path)
+        if group is None:
+            pytest.skip("needs root")
+        python, preflight = check(0o2755, 0o755, group)
+
+        with pytest.raises(bst_patch.Refused) as refused:
+            preflight()
+        assert str(refused.value) == (
+            f"bga: bst-patch: refused: {python} is setuid, setgid or has file capabilities, "
+            "so bst would outlive a killed keeper"
+        )
+
+    def test_a_setgid_script_over_a_plain_interpreter_is_not(self, tmp_path, check):
+        python, preflight = check(0o755, 0o2755, _other_group(tmp_path) or -1)
+
+        argv, version = preflight()
+        assert argv[0] == python and version == "2.8.2"
 
 
 class TestTheSwitchAbsentRunsStock:

@@ -1,0 +1,110 @@
+{
+  "elements": [
+    {
+      "uid": "toolchain.bst",
+      "cache_key": "054742cf",
+      "requested_target": false,
+      "max_jobs": 4,
+      "notparallel": null,
+      "element_kind": "import"
+    },
+    {
+      "uid": "base.bst",
+      "cache_key": "eb53ba4c",
+      "requested_target": false,
+      "max_jobs": 4,
+      "notparallel": null,
+      "element_kind": "cmake"
+    },
+    {
+      "uid": "user.bst",
+      "cache_key": "798b2f11",
+      "requested_target": false,
+      "max_jobs": 4,
+      "notparallel": null,
+      "element_kind": "cmake"
+    },
+    {
+      "uid": "bundle.bst",
+      "cache_key": "390263e4",
+      "requested_target": false,
+      "max_jobs": 4,
+      "notparallel": null,
+      "element_kind": "compose"
+    },
+    {
+      "uid": "unrelated.bst",
+      "cache_key": "1ad7f030",
+      "requested_target": false,
+      "max_jobs": 4,
+      "notparallel": null,
+      "element_kind": "cmake"
+    },
+    {
+      "uid": "all.bst",
+      "cache_key": "29220c71",
+      "requested_target": true,
+      "max_jobs": 4,
+      "notparallel": null,
+      "element_kind": "stack"
+    }
+  ],
+  "dependencies": [
+    {
+      "predecessor": "toolchain.bst",
+      "successor": "base.bst",
+      "dependency_type": "build",
+      "also_runtime": false
+    },
+    {
+      "predecessor": "base.bst",
+      "successor": "user.bst",
+      "dependency_type": "build",
+      "also_runtime": false
+    },
+    {
+      "predecessor": "toolchain.bst",
+      "successor": "user.bst",
+      "dependency_type": "build",
+      "also_runtime": false
+    },
+    {
+      "predecessor": "user.bst",
+      "successor": "bundle.bst",
+      "dependency_type": "build",
+      "also_runtime": false
+    },
+    {
+      "predecessor": "base.bst",
+      "successor": "unrelated.bst",
+      "dependency_type": "build",
+      "also_runtime": false
+    },
+    {
+      "predecessor": "toolchain.bst",
+      "successor": "unrelated.bst",
+      "dependency_type": "build",
+      "also_runtime": false
+    },
+    {
+      "predecessor": "bundle.bst",
+      "successor": "all.bst",
+      "dependency_type": "build",
+      "also_runtime": true
+    },
+    {
+      "predecessor": "unrelated.bst",
+      "successor": "all.bst",
+      "dependency_type": "build",
+      "also_runtime": true
+    },
+    {
+      "predecessor": "user.bst",
+      "successor": "all.bst",
+      "dependency_type": "build",
+      "also_runtime": true
+    }
+  ],
+  "foundation": [],
+  "run_identity_hash": "d865641a5c4f72a76f447f6686d732cf6c6494275ed6f34fca7d4723a8f7cb3e"
+}

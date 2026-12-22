@@ -21,6 +21,7 @@ total is walked with one seen-set and is therefore smaller than the sum
 of the parts - `weigh_elements` returns both.
 """
 
+import contextlib
 import os
 import time
 from collections.abc import Iterable, Iterator
@@ -98,6 +99,35 @@ def normal_name(element_name: str) -> str:
 def ref_path(cachedir: str, project: str, element_name: str, cache_key: str) -> str:
     """Where BuildStream wrote this element's `Artifact` proto."""
     return os.path.join(cachedir, "artifacts", "refs", project, normal_name(element_name), cache_key)
+
+
+def find_ref(cachedir: str, project: Optional[str], element_name: str, cache_key: str) -> Optional[str]:
+    """The ref file `cache_key` names, or `None` (`UX-2590`).
+
+    `graph.json` carries `%{key}`, BuildStream's abbreviated key, and the
+    ref is named by the full one, so an exact join finds nothing. A
+    junctioned element (`j.bst:x.bst`) sits under its own project's name,
+    which no capture records, so every project is tried; two refs one
+    prefix names are ambiguous and read as none.
+    """
+    if not cache_key:
+        return None
+    if project and ":" not in element_name:
+        exact = ref_path(cachedir, project, element_name, cache_key)
+        if os.path.isfile(exact):
+            return exact
+    root = os.path.join(cachedir, "artifacts", "refs")
+    name = normal_name(element_name.rsplit(":", 1)[-1])
+    try:
+        projects = [project] if project and ":" not in element_name else sorted(os.listdir(root))
+    except OSError:
+        return None
+    found = []
+    for candidate in projects:
+        directory = os.path.join(root, candidate, name)
+        with contextlib.suppress(OSError):
+            found += [os.path.join(directory, ref) for ref in os.listdir(directory) if ref.startswith(cache_key)]
+    return found[0] if len(found) == 1 else None
 
 
 def read_ref(path: str) -> dict:
@@ -193,7 +223,8 @@ def weigh_elements(cachedir: str, project: str, elements: Iterable, budget_s: fl
     shared: set = set()
     rows, unique, dirs = {}, 0, 0
     for element_name, cache_key in elements:
-        roots = {} if not cache_key else read_ref(ref_path(cachedir, project, element_name, cache_key))
+        ref = find_ref(cachedir, project, element_name, cache_key)
+        roots = {} if ref is None else read_ref(ref)
         if "files" not in roots:
             rows[element_name] = {"files_bytes": None, "buildtree_bytes": None, "source": "ref_absent"}
             continue

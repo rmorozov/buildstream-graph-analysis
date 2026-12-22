@@ -25,6 +25,17 @@ The guard audit: 9 of 12 guards can fail on their defect; the other three run a 
 is `UX-2553`: 14 programs that only read end at a no-data verdict in the guard. Its look at the allowances found `UX-2554`:
 `bga wrap` over a script on a noexec `/tmp` builds everything, then says no build ran.
 
+## Agents
+
+| role | model | effort | task | outcome | tokens | tool calls | wall | cost |
+|---|---|---|---|---|---|---|---|---|
+| implementer | sonnet-5-6 | high | UX-2231 | refused capture keeps nothing; UX-2552 found | 94k | 25 | 408.7 m | $0.61 |
+| implementer | sonnet-5-6 | high | UX-2060, UX-1953 | MAKE_TMPDIR a module; a refused namespace is red | 567k | 70 | 452.6 m | $2.79 |
+| verifier | sonnet-5-6 | high | UX-2550, UX-2551, UX-2231 | 8 findings, 4 High | 272k | 33 | 52.5 m | $1.32 |
+| verifier (blind) | haiku-5-5 | high | UX-2550, UX-2551, UX-2231 | a red cell in the guard; one surviving mutation | 291k | 49 | 52.1 m | $0.20 |
+| verifier | sonnet-5-6 | high | UX-2060, UX-1953 | both hold; the census guard never ran under xdist | 181k | 27 | 57 m | $0.89 |
+| guard-auditor | haiku-5-5 | high | UX-2550, UX-2551, UX-2231, UX-2060, UX-1953 | 3 of 12 guards narrower than their name; UX-2553 filed | 178k | 52 | 29.6 m | $0.46 |
+
 ## Breaker
 
 `dev_breaker_due.py --base origin/main`: not due.

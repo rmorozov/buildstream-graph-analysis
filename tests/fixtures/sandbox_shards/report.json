@@ -1789,7 +1789,7 @@
    ]
   },
   "runq_measured_processes": 0,
-  "runq_note": "the capture's hook predates the measurement, the kernel offers no /proc/self/schedstat, or every process ran a second thread",
+  "runq_note": "the capture's hook predates the measurement, the kernel offers no /proc/self/schedstat, or every process ran a second thread or was seen by the spine alone",
   "runq_unmeasured_processes": 253,
   "spine_sourced_processes": 0,
   "total_cpu_us": 21570000,

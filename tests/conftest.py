@@ -34,13 +34,20 @@ declined: it is a dev tool and stays one. The claim gets honest instead.
 import collections
 import contextlib
 import fcntl
+import functools
+import json
 import os
 import pathlib
 import subprocess
+import sys
 
 import pytest
 import token_fault
+from _pytest.junitxml import xml_key
 from tiers import LARGE, MEDIUM
+
+sys.path.append(str(pathlib.Path(__file__).resolve().parents[1] / "tools"))
+import dev_shard
 
 # UX-2275 v4.6, v4.7: a run's cgroup. Under BGA_EXPECT_DEV a host with no delegation fails; `sudo -n` may join first.
 LAB_NO_CGROUP = "no delegated cgroup2 with cgroup.kill here"
@@ -129,6 +136,45 @@ def pytest_configure(config):
     os.environ["PYTEST_XDIST_TESTRUNUID"] = config.option.testrunuid
     # a nested pytest inherits the outer owner's pid, so it never claims the cache
     config._bga_cache_owner = os.environ.setdefault("BGA_PAGE_CACHE_OWNER", str(os.getpid())) == str(os.getpid())
+
+
+def pytest_addoption(parser):
+    parser.addoption("--shard", metavar="K/N", help="UX-2690: collect only this runner's share of the test files")
+
+
+@functools.lru_cache(maxsize=4)
+def _shard_plan(count):
+    return dev_shard.plan(count)
+
+
+def pytest_ignore_collect(collection_path, config):
+    """`UX-2690`: another shard's file is not even imported; an option, not a variable, so no nested pytest inherits it."""
+    share = config.getoption("--shard", default=None)
+    if not share or not (collection_path.name.startswith("test_") and collection_path.suffix == ".py"):
+        return None
+    mine, count = dev_shard.parse(share)
+    name = collection_path.relative_to(dev_shard.REPO).as_posix()
+    return True if _shard_plan(count)[name] != mine else None
+
+
+def pytest_sessionstart(session):
+    """The shard and its plan's digest, in the junit `dev_shard.py --merge` reads."""
+    share, xml = session.config.getoption("--shard", default=None), session.config.stash.get(xml_key, None)
+    if share and xml is not None:
+        xml.add_global_property(dev_shard.SHARD, share)
+        xml.add_global_property(dev_shard.PLAN, dev_shard.digest(_shard_plan(dev_shard.parse(share)[1])))
+        session.config.pluginmanager.register(_StampSkips(xml))
+
+
+class _StampSkips:
+    """This shard's skip census, in the junit: the cap is the suite's, so `dev_shard.py --merge` holds the sum to it."""
+
+    def __init__(self, xml):
+        self.xml = xml
+
+    @pytest.hookimpl(tryfirst=True)  # before the junit plugin writes its file
+    def pytest_sessionfinish(self):
+        self.xml.add_global_property(dev_shard.SKIPS, json.dumps(skip_census()))
 
 
 def pytest_collection_modifyitems(config, items):

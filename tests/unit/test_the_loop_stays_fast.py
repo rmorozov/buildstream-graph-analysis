@@ -68,10 +68,9 @@ class TestTheSuiteStillRunsInParallel:
         )
 
     def test_ci_still_runs_the_small_tier_single_process(self):
-        """The one thing parallelism can hide: an ordering assumption.
-        CI runs the tier both ways so a test that only passes because
-        xdist happened to separate it cannot ship."""
-        ci = (REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        """The one thing parallelism can hide: an ordering assumption. The daily run (`UX-2691`) takes the
+        tier single-process, so a test that passes only because xdist separated it reds within a day."""
+        ci = (REPO / ".github/workflows/timing.yml").read_text(encoding="utf-8")
         assert "PYTEST_XDIST= " in ci, (
             "no CI step runs a tier single-process; a suite that is only ever run parallel has untested parallel-safety"
         )

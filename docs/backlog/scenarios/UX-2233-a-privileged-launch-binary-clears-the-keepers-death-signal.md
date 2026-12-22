@@ -16,6 +16,10 @@ surfaces: `tools/jobserver/keeper.py`, `tools/jobserver/bst_patch.py`'s launch r
 input classes: plain, setgid, file-capability launch binary
 guards: a privileged launch binary is refused or reported before the capture starts
 
+## Decision
+
+UX-2232's Decision (round 241) carries this row; its Guard names this row's cells.
+
 ## Required Fix
 
 The patch's preflight refuses (or names) a launch binary whose exec would clear the death signal.
@@ -26,4 +30,5 @@ Privilege changes bst makes after exec.
 
 ## Acceptance Test
 
-A setgid stand-in named as `bst` is refused by the preflight with one line naming why (container).
+A `bst` whose `#!` interpreter is setgid to another group is refused by the preflight with one line naming why; a setgid
+script, which keeps the death signal, is not (container). Reworded in round 241: the kernel ignores a script's own bits.

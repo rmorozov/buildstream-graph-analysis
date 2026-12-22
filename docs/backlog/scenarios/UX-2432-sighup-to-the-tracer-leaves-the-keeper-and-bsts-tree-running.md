@@ -16,6 +16,10 @@ surfaces: `tools/bst_native_build_tracer.py` (the SIGTERM handler, `_model_signa
 input classes: HUP inherited ignored (nohup), HUP default, HUP during the show
 guards: a HUP to a capture unwinds as TERM does, and an inherited SIG_IGN is kept
 
+## Decision
+
+UX-1931's Decision (round 241) carries this row; its Guard names this row's cells.
+
 ## Required Fix
 
 Treat HUP like TERM in an ordinary capture, unless it was inherited ignored.

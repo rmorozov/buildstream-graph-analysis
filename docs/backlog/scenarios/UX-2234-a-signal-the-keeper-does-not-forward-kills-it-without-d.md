@@ -16,6 +16,10 @@ surfaces: `tools/jobserver/keeper.py` `SIGNALS`
 input classes: QUIT, USR2, ALRM, HUP to the keeper
 guards: each such signal is forwarded to bst's group (or ignored), and the keeper drains and writes D
 
+## Decision
+
+UX-2232's Decision (round 241) carries this row; its Guard names this row's cells.
+
 ## Required Fix
 
 Every catchable signal whose default action terminates is forwarded or ignored by the keeper.

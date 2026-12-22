@@ -22,6 +22,10 @@ surfaces: `tools/bst_run_wrapped.py` (`shutdown_build_group`), `tools/bst_show_b
 input classes: bst stops within the grace; bst SIGKILLed at the grace; the keeper's kill step
 guards: a fake bst whose setpgrp'd child ignores SIGINT is gone after the capture returns
 
+## Decision
+
+UX-1931's Decision (round 241) carries this row; its Guard names this row's cells.
+
 ## Required Fix
 
 After the build's group is SIGKILLed and before it is reaped, SIGKILL every pid in its session, as `ShowBeside.kill`

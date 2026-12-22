@@ -745,8 +745,12 @@ def resolve_text(text, pmap):
 
 
 _LOG_KEYS = frozenset(
-    {"pid", "ppid", "inv", "ts", "exit", "utime", "stime", "maxrss_kb", "src", "wall", "monotonic", "argv"}
-)
+    {
+        "pid", "ppid", "inv", "ts", "exit", "utime", "stime", "maxrss_kb", "src", "wall", "monotonic", "argv", "start",
+        "cutime", "cstime", "cmaxrss_kb", "inblock", "oublock", "majflt", "minflt", "nvcsw", "nivcsw",
+        "run_ns", "runq_ns", "span_ns", "life_runq_ns",
+    }
+)  # fmt: skip
 _LOG_WORDS = frozenset(
     {
         "START", "END", "SUCCESS", "FAILURE", "SKIPPED", "STATUS", "INFO", "WARNING", "ERROR", "DEBUG",

@@ -712,6 +712,100 @@ static void read_start(void) {
     errno = saved;
 }
 
+/* UX-2283: one CLOCK_MONOTONIC_RAW reading (no NTP slew) taken with the caller on the CPU, and its counters. */
+#ifndef SCHEDSTAT_PATH
+#define SCHEDSTAT_PATH "/proc/self/schedstat"
+#endif
+#ifndef TIMENS_PATH
+#define TIMENS_PATH "/proc/self/timens_offsets"
+#endif
+#ifndef SCHED_SLACK_NS
+#define SCHED_SLACK_NS 10000 /* getrusage's microseconds against schedstat's nanoseconds */
+#endif
+struct sched_snap {
+    uint64_t run, runq, at;
+    int64_t cpu_us;
+    long tns_len;
+    char tns[256];
+};
+static struct sched_snap g_began;
+static int g_began_ok = 0;
+
+static int cpu_us(int64_t *us) { /* getrusage folds the caller's current slice into schedstat's first field */
+    struct rusage r;
+    if (syscall(SYS_getrusage, RUSAGE_SELF, &r) != 0) { /* a program may own the name */
+        return 0;
+    }
+    *us = ((int64_t)r.ru_utime.tv_sec + r.ru_stime.tv_sec) * 1000000 + r.ru_utime.tv_usec + r.ru_stime.tv_usec;
+    return 1;
+}
+
+/* Run ns, run-queue ns and arrivals; 0 when unread, malformed or not accounted (`0 0 0`). */
+static int read_schedstat(uint64_t v[3]) {
+    char text[96];
+    if (read_proc(SCHEDSTAT_PATH, text, sizeof(text)) <= 0) {
+        return 0;
+    }
+    const char *p = text;
+    for (int i = 0; i < 3; i++) {
+        const char *first = p;
+        for (v[i] = 0; *p >= '0' && *p <= '9'; p++) {
+            if (v[i] > (UINT64_MAX - 9) / 10) {
+                return 0;
+            }
+            v[i] = v[i] * 10 + (uint64_t)(*p - '0');
+        }
+        if (p == first || *p++ != (i < 2 ? ' ' : '\n')) {
+            return 0;
+        }
+    }
+    return v[0] != 0;
+}
+
+/* Equal waits and arrivals on both sides of the clock: the caller never left the CPU across it. `late` takes the
+ * run time after the clock (START), else before it (END), so a window never holds more run than span. START folds
+ * the slice in by a raw stat read: a program's own getrusage would run before its main. */
+static int take_snap(struct sched_snap *s, int late) {
+    uint64_t a[3], b[3];
+    char stat[64];
+    struct timespec ts;
+    s->tns_len = read_proc(TIMENS_PATH, s->tns, sizeof(s->tns));
+    for (int tries = 0; tries < 3; tries++) {
+        if ((!late && !cpu_us(&s->cpu_us)) || !read_schedstat(a) || clock_gettime(CLOCK_MONOTONIC_RAW, &ts) != 0 ||
+            (late && read_proc("/proc/self/stat", stat, sizeof(stat)) <= 0) || !read_schedstat(b)) {
+            return 0;
+        }
+        if (a[1] == b[1] && a[2] == b[2]) {
+            s->run = late ? b[0] : a[0];
+            s->runq = a[1];
+            s->at = (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* END's ` run_ns= runq_ns= span_ns=` over this image and ` life_runq_ns=` since the fork, or "" unless the leader's
+ * CPU since the fork is the group's (no other thread worked, in an earlier image either) and the clock's time namespace never moved. */
+static void format_sched(char *buf, size_t size) {
+    static struct sched_snap now; /* off a small signal stack, as write_trace_line's line */
+    int saved = errno;
+    buf[0] = '\0';
+    int ok = __atomic_load_n(&g_began_ok, __ATOMIC_ACQUIRE) && take_snap(&now, 0);
+    errno = saved;
+    if (!ok || now.run < g_began.run || now.runq < g_began.runq || now.at < g_began.at ||
+        now.tns_len != g_began.tns_len || strncmp(now.tns, g_began.tns, sizeof(now.tns)) != 0 ||
+        now.cpu_us * 1000 > (int64_t)now.run + SCHED_SLACK_NS) {
+        return;
+    }
+    int n = snprintf(buf, size,
+                     " run_ns=%" PRIu64 " runq_ns=%" PRIu64 " span_ns=%" PRIu64 " life_runq_ns=%" PRIu64,
+                     now.run - g_began.run, now.runq - g_began.runq, now.at - g_began.at, now.runq);
+    if (n < 0 || (size_t)n >= size) {
+        buf[0] = '\0';
+    }
+}
+
 /* UX-1542: the last `--jobserver-auth=`/`--jobserver-fds=` word of MAKEFLAGS before any `--` and, when it
  * resolves to a FIFO (the `fifo:` path, or both fds one pipe), `@<dev>:<inode>`: a `-j` make's new pool differs
  * from its sandbox's in one or the other. Empty when MAKEFLAGS names no auth. Read at START only. */
@@ -850,6 +944,8 @@ static int frame_argv(char *out, size_t cap, size_t *len) {
     return state;
 }
 
+static int g_single = 0; /* write_end: the caller is its group's only thread, so its leader */
+
 static void write_trace_line(const char *event, double ts, int with_rusage) {
     if (g_trace_log == NULL) {
         return;
@@ -870,10 +966,13 @@ static void write_trace_line(const char *event, double ts, int with_rusage) {
      * little to spare; twelve need more. Oversized on purpose -
      * `format_rusage` returns 0 when the line does not fit, which
      * drops *every* field rather than the ones that overflowed. */
-    char rusage[384];
+    static char rusage[512]; /* static as `line` is, and for the same writers */
     rusage[0] = '\0';
     if (with_rusage) {
-        format_rusage(rusage, sizeof(rusage));
+        size_t used = (size_t)format_rusage(rusage, 384); /* the rest is format_sched's: neither drops the other */
+        if (g_single && used > 0) {
+            format_sched(rusage + used, sizeof(rusage) - used);
+        }
     }
 
     /* The whole line is composed into one buffer and written with a
@@ -1361,20 +1460,24 @@ static int g_threaded = 0;
 static __thread int t_exiting = 0;
 
 /* One END per image, by whichever of `_exit` and the destructor exchanges first; a loser never waits. */
-static void write_end(void) {
+static void write_end(int single) {
     if (!__atomic_exchange_n(&g_end_taken, 1, __ATOMIC_ACQ_REL)) {
+        g_single = single;
         write_trace_line("END", monotonic_seconds(), 1);
     }
 }
 
-/* No other thread of my group lives, read from the kernel: stat's pid and num_threads; for pid 1 alone, in the
- * constructor's pid namespace (a CLONE_NEWPID child reads pid 1, a new namespace's first, in its own). */
-static int alone(void) {
+/* The caller is its group's only thread, so its leader: stat's pid and num_threads (a dead leader still counts). */
+static int one_thread(void) {
     char stat[1024];
     const char *threads;
     return read_proc("/proc/self/stat", stat, sizeof(stat)) > 0 && strtol(stat, NULL, 10) == (long)g_pid &&
-           (threads = stat_field(stat, 20)) != NULL && strtol(threads, NULL, 10) == 1 &&
-           (g_pid != 1 || (g_first.pidns != 0 && my_pidns() == g_first.pidns));
+           (threads = stat_field(stat, 20)) != NULL && strtol(threads, NULL, 10) == 1;
+}
+
+/* ... and, for pid 1 alone, in the constructor's pid namespace (a CLONE_NEWPID child reads pid 1 in its own). */
+static int alone(void) {
+    return one_thread() && (g_pid != 1 || (g_first.pidns != 0 && my_pidns() == g_first.pidns));
 }
 
 typedef int (*pthread_create_fn)(pthread_t *, const pthread_attr_t *, void *(*)(void *), void *);
@@ -1403,7 +1506,7 @@ int pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)
 void _exit(int status) {
     if (g_trace_log != NULL && is_mine(MARK_PROCESS, g_pid) && !t_exiting++) {
         if (!__atomic_load_n(&g_threaded, __ATOMIC_ACQUIRE) && alone()) {
-            write_end();
+            write_end(1);
         } else {
             t_exiting = 0; /* a CLONE_VM child shares this TLS: its refusal must not spend its parent's turn */
         }
@@ -1621,11 +1724,17 @@ __attribute__((constructor)) static void bst_trace_start(void) {
         read_start();
     }
     write_trace_line("START", monotonic_seconds(), 0);
+    if (g_trace_log != NULL) {
+        int saved = errno;
+        __atomic_store_n(&g_began_ok, take_snap(&g_began, 1), __ATOMIC_RELEASE);
+        errno = saved;
+    }
 }
 
 __attribute__((destructor)) static void bst_trace_end(void) {
     if (is_mine(MARK_PROCESS, g_pid) && !t_exiting++) { /* UX-1620: a fork child that exits writes no END */
-        write_end();
+        /* not pid 1: a CLONE_VM|CLONE_NEWPID child, pid 1 too, would write its parent's words */
+        write_end(!__atomic_load_n(&g_threaded, __ATOMIC_ACQUIRE) && g_pid != 1 && one_thread());
     }
     leave_window();
 }

@@ -34,11 +34,12 @@ reasoning behind each):
   build and runtime) appears in *both* %{build-deps} and
   %{runtime-deps} for the same element. Since bga's graph/v9 schema
   models one dependency_type per edge (Part 32.2) and nothing
-  downstream yet needs a genuine tri-state, an edge present in
+  downstream needs a tri-state there, an edge present in
   build-deps is always emitted as "build" (a strict superset of what
   "runtime" alone would constrain), even if it's also present in
   runtime-deps; only edges present in runtime-deps *and not* in
-  build-deps are emitted as "runtime".
+  build-deps are emitted as "runtime". `also_runtime` on a "build"
+  edge says whether it was both (`UX-1807`).
 - Junction-qualified element names (`junction-name:element-name`)
   round-trip identically between `bst show`'s %{name} and a real `bst
   build`'s own log lines - confirmed empirically, so no special-casing
@@ -360,7 +361,15 @@ def build_graph(stdout: str, targets: Sequence[str]) -> dict:
         build_deps = set(_parse_dep_list(build_deps_raw))
         runtime_deps = set(_parse_dep_list(runtime_deps_raw))
         for dep in sorted(build_deps):
-            dependencies.append({"predecessor": dep, "successor": name, "dependency_type": "build"})
+            dependencies.append(
+                {
+                    "predecessor": dep,
+                    "successor": name,
+                    "dependency_type": "build",
+                    # UX-1807: "build" hides the default type's runtime half, which a build scope runs through.
+                    "also_runtime": dep in runtime_deps,
+                }
+            )
         for dep in sorted(runtime_deps - build_deps):
             dependencies.append({"predecessor": dep, "successor": name, "dependency_type": "runtime"})
 

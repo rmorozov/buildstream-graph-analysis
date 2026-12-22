@@ -1,0 +1,66 @@
+{
+  "spans": [
+    {
+      "task_key": "base.bst|FETCH|FETCH|0",
+      "ts_us": 1797932558839000,
+      "dur_us": 1000,
+      "resources": [
+        "DOWNLOAD"
+      ],
+      "primary_resource": "DOWNLOAD",
+      "status": "SUCCESS"
+    },
+    {
+      "task_key": "base.bst|BUILD|BUILD|0",
+      "ts_us": 1797932558840000,
+      "dur_us": 0,
+      "resources": [
+        "PROCESS"
+      ],
+      "primary_resource": "PROCESS",
+      "status": "SUCCESS"
+    },
+    {
+      "task_key": "unrelated.bst|BUILD|BUILD|0",
+      "ts_us": 1797932558840000,
+      "dur_us": 650000,
+      "resources": [
+        "PROCESS"
+      ],
+      "primary_resource": "PROCESS",
+      "status": "SUCCESS"
+    },
+    {
+      "task_key": "user.bst|BUILD|BUILD|0",
+      "ts_us": 1797932558840000,
+      "dur_us": 650000,
+      "resources": [
+        "PROCESS"
+      ],
+      "primary_resource": "PROCESS",
+      "status": "SUCCESS"
+    },
+    {
+      "task_key": "all.bst|BUILD|BUILD|0",
+      "ts_us": 1797932559490000,
+      "dur_us": 0,
+      "resources": [
+        "PROCESS"
+      ],
+      "primary_resource": "PROCESS",
+      "status": "SUCCESS"
+    },
+    {
+      "task_key": "bundle.bst|BUILD|BUILD|0",
+      "ts_us": 1797932559490000,
+      "dur_us": 0,
+      "resources": [
+        "PROCESS"
+      ],
+      "primary_resource": "PROCESS",
+      "status": "SUCCESS"
+    }
+  ],
+  "phases": [],
+  "run_identity_hash": "d865641a5c4f72a76f447f6686d732cf6c6494275ed6f34fca7d4723a8f7cb3e"
+}

@@ -49,8 +49,9 @@ CAPTURE_RUN_CAP = CAP + 9
 # them. Its length is the command count, not prose, so it gets its own
 # bound - the thing to guard here is that no entry grows to two lines.
 # Raised by one per command added: 50 -> 51 for `bundle` (`UX-520`); 51 -> 57 for the
-# "Start here" block and the maintainer-tools heading (`UX-1329`).
-TOP_LEVEL_CAP = 57
+# "Start here" block and the maintainer-tools heading (`UX-1329`); 57 -> 59 for `cutoff` and
+# `churn` (`UX-1807`, `UX-1800`).
+TOP_LEVEL_CAP = 59
 
 # UX-179: `blast` was outside this list, so neither the line cap nor the
 # terminator check ran over its help - a guard that does not cover the
@@ -68,6 +69,7 @@ SUBCOMMANDS = [
     "cache-trend",
     "compare",
     "blast",
+    "churn",
     "extract",
     "capture",
     "snapshot",
@@ -77,6 +79,7 @@ SUBCOMMANDS = [
     "whatif",
     "variant-cost",
     "junction-cost",
+    "cutoff",
     "bundle",
     "jobserver",
 ]

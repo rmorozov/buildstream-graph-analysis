@@ -11,16 +11,18 @@ Every JSON document `bga` writes carries its schema id, and
 and the view-hints the browser report renders from (`UX-201`). Where a
 command emits two documents, the flag selects: `bga snapshot --list
 --schema` and `bga snapshot --aggregate --schema` print different
-contracts. Twenty-nine ids, and what writes each:
+contracts. Thirty-one ids, and what writes each:
 
 | document | written by |
 |---|---|
 | `analyze/v7` | `bga analyze --format json` — the analysis, its findings, and why each one is believed (`UX-229`) |
 | `compare/v2` | `bga compare --format json` — the verdict, the noise band, the culprit elements |
 | `blast/v2` | `bga blast --format json` — what a change to one resource rebuilds |
+| `churn/v1` | `bga churn --format json` — how often each element's cache key changes, replayed from the project's git log; with `--run`, what those changes cost in a run's build times; with `--diff`, one change set's re-keyed elements (`UX-1800`) |
 | `correlate/v2` | `bga correlate --format json` — Plane 1 and Plane 2 joined on element uid |
 | `whatif/v1` | `bga whatif --format json` — what the build drops to if a chosen set is fixed, and whether the savings add (`UX-230`) |
 | `junction-cost/v1` | `bga variant-cost RUN RUN --format json` — N builds of one type under different variants priced against one junctioned invocation: the elements shared by cache key, the pipeline paid N times, the union floor, each figure citing its assumption (`UX-904`) |
+| `cutoff/v1` | `bga cutoff BASELINE CANDIDATE --format json` — which re-keyed elements came out identical, and the build time an early cutoff would have saved above them (`UX-1807`) |
 | `store/v1` | `bga snapshot --list --format json` — the runs in this project's `.bga/runs` |
 | `store-aggregate/v1` | `bga snapshot --aggregate --format json` — the store as a distribution, per host class (`UX-234`) |
 | `capacity-model/v1` | `bga snapshot --capacity N,RATE --format json` — a builder count and an arrival rate as a queue: utilization, the wait before a build starts and the number waiting, per host class, each figure carrying the assumptions its own arithmetic used (`UX-613`) |
@@ -51,7 +53,7 @@ printed by a command, so no `--schema` invocation prints them, and twelve of tho
 are only ever *read* - they are the shapes an older store's artifacts
 are in (`plane2/v1` from `UX-297`, `plane2/v2` from `UX-384`, `plane2/v3` from `UX-1524`, five from
 `UX-341`, `analyze/v3` from `UX-344`, `analyze/v4` from `UX-535`,
-`analyze/v5` from `UX-641` and `analyze/v6` from `UX-1247`). The other ten
+`analyze/v5` from `UX-641` and `analyze/v6` from `UX-1247`). The other twelve
 each have a command that prints their contract, and
 `tests/unit/test_every_emitted_contract_is_answerable.py` holds that
 split by running both sides rather than by reading this table
@@ -181,7 +183,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **661 keys** today, and
+its own nine buckets are not. The surface is **729 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -732,6 +734,40 @@ card asks the same question for any edge of the chain.
 
 `bga whatif --schema` prints the whole shape without needing a run.
 
+### How often each element's key changes (`UX-1800`)
+
+`bga churn` replays a project's git log over today's graph, read from the
+`.bst` files with no `bst` and no build:
+
+```bash
+bga churn PROJECT --since 2025-12-05 --format json
+bga churn PROJECT --run RUN --format json
+bga churn PROJECT --diff origin/main...HEAD --format json
+```
+
+**The payload: `churn/v1`.** Every document carries `head` (the commit
+checked out), `graph` (`convention`, `path`, `options`, `targets`,
+`element_count`), `upper_bound` and `unreadable` (`{kind, name, reason}`
+per include, condition, element, source or dependency not read). A history
+adds:
+
+| key | what it is |
+|---|---|
+| `window` | `since`, `from` (`default`, `date`, `revision`), `since_commit`, `until`, `days`, `truncated` (a shallow clone) |
+| `commits` | `read`, `merges_skipped`, `not_judged` and `not_judged_reasons`, `replayed`, `outside_project`, `keying_nothing`, `keying`, `touching_gone_paths`, `half`, `rekeying_half`, `rekeyed_builds` |
+| `elements` | per element: `name`, `kind`, `direct_commits` (a file of its own key changed), `rekeyed_commits` (its key changed at all), `reach` (others a change of its own re-keys) |
+| `landings` | per commit that re-keyed something: `commit`, `committed`, `keyed`, `rekeyed`, `widest` (a junction or link only when the files feed nothing else) |
+| `rebuild_cost` | `classes_from` (`default`, `project.conf`), `classes` (`name`, `commits`, `rekeyed_builds`), `not_priced` (why there is no time). With `--run` also `run`, `priced_elements`, `priced_builds`, `build_us`, `causes` (the same per widest element, with its `class`), `unpriced` and `absent`; rows carry `priced_builds`, and `build_us` only where something is measured (`UX-1801`) |
+
+`--diff` carries `diff` instead: `range`, `judged`, `not_judged_reason`,
+`files`, `elements`, `ends_at` (the range's end when it is not `HEAD`),
+`against` (`first_parent` or `empty_tree`, for a `REV^!` of a merge or a
+first commit) and `unmatched` (stdin paths that match nothing).
+`judged: false` lists every element, because `project.conf`, one of its
+includes, `project.refs`, `junction.refs`, a local plugin or a plugin
+junction changed. Every figure is an
+upper bound per file: a comment-only edit counts.
+
 ### N variant builds, or one junctioned invocation (`UX-904`)
 
 `bga variant-cost` (alias `junction-cost`) prices N separate builds of one type under
@@ -773,6 +809,41 @@ figure cites; `refusals` is a list of `{check, runs, sentence}`; and
 With no shared key the build-work saving is zero and `overlap` says so;
 the pipeline term is then all that remains, and it is an assumption.
 A re-capture of the junctioned invocation is still the ground truth.
+
+### Rebuilds that changed nothing (`UX-1807`)
+
+`bga cutoff` compares what two builds of one project produced. A key hashes
+the dependencies' keys and never their output, so a rebuild that comes out
+byte-identical still re-keys everything above it; this prices that.
+
+```bash
+bga cutoff @prev @last --format json
+```
+
+**The payload: `cutoff/v1`.** `runs` lists each build's `role`, `run`,
+`run_id`, `elements`, `artifacts_read` and `artifacts_from` (`capture` for
+digests recorded at capture time, `cache` for an older capture read now from
+the cache directory it names); `assumptions` is a list of `{id, text}` the
+text output cites; `refusals` is a list of `{check, sentence}`; and `cutoff`,
+`null` on a refusal, carries:
+
+| key | what it is |
+|---|---|
+| `rekeyed` | candidate elements whose key is not the baseline's, or was not resolved |
+| `identical` / `different` | of those, the same or another files tree |
+| `public_data_differs` | the same files and other public data (integration commands, split rules), which a consumer reads: counted as changed |
+| `unknown` | not comparable, `unknown_reason` per row: counted as changed |
+| `irreproducible` | different, although its own inputs and everything staged to build it were the same |
+| `skipped` | elements an ideal cutoff would not have rebuilt |
+| `skipped_not_built` | of those, how many have no build in the candidate (pulled, or already cached), so they save no build time |
+| `same_key_different` | elements whose key did not move and whose output did (rebuilt after an eviction, or two caches): not re-keyed, but counted as changed for whatever stages them |
+| `same_key_unread` | elements whose key did not move and whose output was not read in one build or the other: counted as changed the same way |
+| `build_scopes` | `recorded`, or `widened` for a graph that predates `also_runtime` on its edges: the saving is then a lower bound |
+| `rekeyed_build_us` / `saved_us` | build time spent on re-keyed elements, and the part of it on skipped ones, each counted once |
+| `elements` | per element: `verdict`, `cause` (`own`, `dependency`, `own_or_dependency`, `unknown`), `skipped`, `irreproducible`, `build_us`, `above_us` (re-keyed build time its key reaches) and `saved_us` (the skipped part of it, where the element was rebuilt and came out identical); rows overlap |
+
+`run-context.json` carries the digests as `artifact_outputs.elements.<uid>`:
+`weak_key`, `files`, `public_data`, each the first 16 characters, and `source`.
 
 ### Why this one is ranked first (`UX-227`)
 

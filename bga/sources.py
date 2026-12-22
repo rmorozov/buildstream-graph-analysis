@@ -60,6 +60,7 @@ KEYING_BY_KIND: dict[str, str] = {
     "local": "content",
     "patch": "content",
     "workspace": "content",
+    "patch_queue": "content",
     # buildstream-plugins, widely used and keyed the same way.
     "git_repo": "ref",
     "git_tag": "ref",

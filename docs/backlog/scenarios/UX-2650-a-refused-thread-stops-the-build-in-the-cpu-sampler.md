@@ -1,0 +1,35 @@
+# UX-2650: a refused sampler thread stops the build
+
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 246's breaker, seen beside round 245's on the same file and class (`UX-2414`), 2026-12-22 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+
+**Low:** `tools/bst_native_build_tracer.py` · capacity
+
+**Guard:** none — open; the Acceptance Test names the guard to write
+
+## Motivation
+
+`ElementCpuSampler.__enter__` calls `Thread.start()` unguarded. On a host at its process limit that raises
+`RuntimeError: can't start new thread`, and the capture stops before the build runs, for a sampler documented as
+best-effort. An unwritable samples file already degrades to no series one statement above.
+
+Round 245's line under the same path and class is a different defect, in a prototype that is not on main (its seed is
+below the Decision's formula); it belongs to `UX-2211`.
+
+## Decomposition
+
+surfaces: `ElementCpuSampler.__enter__` and `HostSampler.__enter__` in `tools/bst_native_build_tracer.py`
+inputs: `Thread.start` raises, `Thread.start` succeeds
+gap: a best-effort sampler whose start is not best-effort
+
+## Required Fix
+
+A refused thread leaves the capture running with no series, and the capture says the series is missing.
+
+## Out of Scope
+
+The `UX-2211` prototype's seed; retrying the start.
+
+## Acceptance Test
+
+In the container: with `threading.Thread.start` patched to raise, both samplers enter and exit and the build runs; a
+mutation that lets the error out reddens it.

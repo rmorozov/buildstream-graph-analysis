@@ -924,6 +924,12 @@ def report_shapes(uids, write):
     return 0
 
 
+def _audits_beside(scenarios):
+    """The round documents of the tree `scenarios` sits in; this repository's for a bare copy (`UX-2652`)."""
+    beside = scenarios.parents[1] / "audits"
+    return beside if beside.is_dir() else REPO / "docs/audits"
+
+
 CHECKS = (
     ("every closed row's status glyph matches its task file's", lambda: status_disagreements()),
     ("every closed row's priority matches its task file's", lambda: priority_disagreements()),
@@ -943,7 +949,7 @@ CHECKS = (
     ),
     (
         "a breaker Low is a line until its second sighting (UX-2414)",
-        lambda: checks.low_problems(SCENARIOS, REPO / "docs/audits"),
+        lambda: checks.low_problems(SCENARIOS, _audits_beside(SCENARIOS)),
     ),
 )
 

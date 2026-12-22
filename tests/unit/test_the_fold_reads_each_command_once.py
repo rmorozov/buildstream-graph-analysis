@@ -16,13 +16,15 @@ from tools import bst_native_build_tracer as tracer
 # re-baseline, integer-nanosecond sums, moved it - the task file lists each field. UX-1524's `plane2/v4`
 # stamp moved it again (83e4e78c3c0c633a with the stamp put back); UX-1571's `uncontended_reference` again
 # (94daedc2678ae016 without it); UX-1577's `serial_wall_under_jobs_one_s` again (d63bddb0917fae31 without it);
-# UX-1573's compiler-proper records in `_log` and `compile_cost_by_subtree` (4e8cff0d353bf51a without both).
-_SHA_BEFORE = "b663bafbad60b775"
+# UX-1573's compiler-proper records in `_log` and `compile_cost_by_subtree` (4e8cff0d353bf51a without both);
+# UX-2283's `runq` keys in `cpu_time` (b663bafbad60b775 without them).
+_SHA_BEFORE = "cc6e1711bb7cc654"
 # `_report` over `_with_odd_commands(...)`, taken on 46463db6 (a05e1baca430f38c); re-baselined as above
 # (d1f567707aa1ca32 under `plane2/v3`); UX-1571 gave `layer0/e0.bst` 100 s alone so its reference is computed, and
 # sampled the others over their own processes - a new fixture, re-pinned (f9f43872238d2c3c before); UX-1577's added
-# field again (cf658ab0ed4c0bdd without it); UX-1573's records and block again (c78877d6eb4c5766 without both).
-_SHA_ODD_BEFORE = "4e234dec8ad1450d"
+# field again (cf658ab0ed4c0bdd without it); UX-1573's records and block again (c78877d6eb4c5766 without both);
+# UX-2283's keys again (4e234dec8ad1450d without them).
+_SHA_ODD_BEFORE = "f6e881d824c7ca3d"
 
 
 class _CountingPattern:

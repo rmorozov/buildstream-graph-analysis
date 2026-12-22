@@ -119,6 +119,7 @@ RUN_CONTEXT_ADDITIONS = {
     "cache_capacity",
     # `UX-907`: and what each element's artifact weighs inside it,
     # walked from the CAS the refs point into.
+    "artifact_outputs",
     "artifact_weights",
 }
 

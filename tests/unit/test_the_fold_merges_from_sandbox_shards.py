@@ -306,6 +306,9 @@ def test_the_rebaseline_moved_only_the_summed_seconds(capture, monkeypatch):
     after = json.loads(json.dumps(_report(monkeypatch, capture, 1, True), sort_keys=True))
     del after[OPENS]
     del after["compile_cost_by_subtree"]  # UX-1573: a block added after the re-baseline
+    for block in (after["cpu_time"], *after["cpu_time"]["per_element"].values()):  # UX-2283: so are these keys
+        for key in [key for key in block if "runq" in key]:
+            del block[key]
     _in_old_order(before, after)
     old, new = list(_leaves(before)), list(_leaves(after))
     assert [path for path, _ in old] == [path for path, _ in new]

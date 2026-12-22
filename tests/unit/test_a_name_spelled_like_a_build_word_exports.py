@@ -8,6 +8,7 @@ import pytest
 
 from bga import anonymize, bundle
 from tests.unit.test_a_jobserver_capture_exports_anonymized import _decoded
+from tests.unit.test_a_raw_log_travels_tokenized import _archive
 from tests.unit.test_an_anonymized_bundle_trips_on_a_leftover_name import _snapshot
 
 KEY = bytes(range(32))
@@ -17,7 +18,7 @@ LINES = [
     "sh -c echo > /dev/null",
     "cc -shared -include /usr/include/linux/version.h -c /src/shared/static/include/export.c",
     "ld -plugin /usr/lib/gcc/13.3.0/plugin -o /src/output/target/install /src/config/build.o",
-    "cmake -DCMAKE_AUTOMOC=ON -DCMAKE_FALCON_DIR=/src/x /src/automoc/falcon",
+    "cmake -DCMAKE_AUTOMOC=ON -DCMAKE_ECLIPSE_VERSION=4 /src/automoc/eclipse",
 ]
 
 
@@ -44,10 +45,10 @@ def test_an_ordinary_build_line_exports(line, tmp_path):
     assert "/src" not in out and "cmd=" in out
 
 
-def test_the_public_cmake_names_stay_and_a_private_one_does_not(tmp_path):
+def test_the_public_cmake_names_stay_and_one_that_spells_an_original_does_not(tmp_path):
     out = _export(tmp_path, [LINES[0], LINES[4]])
     assert "-DCMAKE_VERBOSE_MAKEFILE=ON" in out and "-DCMAKE_INSTALL_PREFIX:PATH=" in out
-    assert "falcon" not in out.lower() and "-Dm-" in out
+    assert "eclipse" not in out.lower() and "-Dm-" in out
 
 
 @pytest.mark.parametrize("model", ["Xeon falcon edition", "Xeon falcon.internal"])
@@ -66,3 +67,12 @@ def test_a_version_is_unscanned_only_where_the_export_keeps_it():
     names = {"13.3.0", "10.20.30", "lib-a"}
     assert bundle.residue_dictionary(names, {"13.3.0"}) == {"10.20.30", "lib-a"}
     assert bundle.residue_dictionary(names) == names
+
+
+def test_a_measurement_with_a_versions_digits_is_no_residue(tmp_path):
+    """UX-2718: `1430` µs and 3.13 s beside `gcc/14.3.0` and `python/3.13`."""
+    names = bundle.residue_dictionary({"14.3.0", "3.13", "2026-12-22", "lib-a"})
+    text = '{"wall_us": 1430, "wall_s": 3.13, "n": 143}'
+    assert bundle.residue(_archive(tmp_path, text), names) == []
+    for left, name in (("14.3.0", "14.3.0"), ("14_3_0", "14.3.0"), ("20261222", "2026-12-22"), ("liba", "lib-a")):
+        assert bundle.residue(_archive(tmp_path, f"/usr/{left}/x"), names) == [f"plane2.log.gz: {name}"]

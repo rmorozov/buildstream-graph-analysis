@@ -59,7 +59,7 @@ unit is the **value class**:
 | E. content hashes | `cache_key`, `manifest_hash`, `run_identity_hash`, source refs | re-keyed by HMAC: equal stays equal, unlinkable to the owner's artifact server |
 | F. free text | `plane2.log.gz` `cmd=` lines, `redundant_operations[].example_cmd` and `signature`, `build.log`, `capture-context.txt`, finding prose naming elements | tokenized line by line, raw logs included (`UX-1066`) |
 | G. secrets | userinfo in remote-cache URLs, tokens in env or `-D` values | dropped, never pseudonymized: a pseudonym would copy the secret into the local map |
-| H. time | absolute `ts_us`, wall-clock stamps, the snapshot stamp | shifted to 2000-01-01 by whole seconds, every delta exact and every instant at its place on the grid `bga analyze` rounds to (`UX-2711`); the three raw logs keep `ts=`, `wall=` and the wrapper stamp verbatim (`UX-1066`'s deviation) |
+| H. time | absolute `ts_us`, wall-clock stamps, the snapshot stamp | shifted to 2000-01-01 by whole seconds, every delta exact and every instant at its place on the grid `bga analyze` rounds to (`UX-2711`); the raw logs' own stamps shift with them, and any other number there that can be a date reads `2000-01-01` (`UX-2714`). A time since boot and a time of day stay |
 
 An allowlist, never a denylist: a denylist fails open on the next field
 anyone adds. The class does **not** live in `bga/schemas.py`: that module
@@ -173,7 +173,7 @@ shape can identify a project with every name replaced. The export says
 so; the only cure removes the structure the reader needs.
 
 **6.6 Command lines.** Keep an allowlisted `argv[0]` basename, flag
-names (`-O2`, `-flto`, `-j`) and public macro names (`CMAKE_*`);
+names (`-O2`, `-flto`, `-j`) and the macro names CMake documents (`UX-2717`);
 pseudonymize path and identifier values, private macro names and values,
 and private tool names (`b-`).
 

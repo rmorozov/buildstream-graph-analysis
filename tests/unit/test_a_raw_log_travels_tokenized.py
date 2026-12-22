@@ -83,7 +83,9 @@ def test_the_log_keeps_its_shape_and_the_planes_still_join(exported):
     _path, _manifest, members = exported
     log = next(text for name, text in members.items() if name.endswith("plane2.log.gz")).splitlines()
     assert [line.split()[0] for line in log] == ["START", "END"] * 3
-    assert log[0].split()[1:4] == ["pid=1000", "ppid=1", "ts=1787331690.000000"]
+    assert log[0].split()[1:3] == ["pid=1000", "ppid=1"]
+    stamps = [float(line.split()[3].removeprefix("ts=")) for line in log]
+    assert [t - stamps[0] for t in stamps] == [0, 1, 1, 2, 2, 3], "UX-2714: shifted, every delta kept"
     names = [next(w for w in line.split() if w.startswith("element=")).partition("=")[2] for line in log]
     assert len(set(names)) == 3
     assert all(" cmd=b-" in line and "<dropped>" in line for line in log), log[0]

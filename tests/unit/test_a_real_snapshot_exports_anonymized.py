@@ -3,9 +3,11 @@
 The one population no hand-kept list replaces: a key any producer gains is in it the day it is written.
 """
 
+import datetime
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -78,5 +80,10 @@ def test_a_snapshot_of_a_real_build_exports_and_names_nothing(flags, tmp_path):
     decoded = _decoded(path)
     text = "\n".join([*decoded, *decoded.values()]).lower()
     assert [name for name in ("falcon", "osprey", "acme") if name in text] == []
+    day = datetime.datetime.strptime(stamp[:8], "%Y%m%d")
+    spelled = [f"{day:{form}}" for form in ("%Y-%m-%d", "%d-%m-%Y", "%Y%m%d", "%a %b %d")]
+    assert [d for d in spelled if d.lower() in text] == []
+    started = int(json.loads((snapshot / "run/trace.json").read_text(encoding="utf-8"))["spans"][0]["ts_us"]) // 10**6
+    assert re.findall(rf"(?:ts|wall)={str(started)[:5]}\d{{5}}", text) == []
     target, _loaded = bundle.load(path, str(tmp_path / "far"))
     assert (pathlib.Path(target) / "plane2.json").is_file()

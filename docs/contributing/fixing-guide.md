@@ -270,6 +270,9 @@ bga/disclosure.py      what each bundle member's value paths disclose,
 bga/jsonstream.py      a JSON member read record by record under its
                        disclosure trie, in bounded memory
 bga/anonymize.py       keyed, shape-keeping pseudonyms and the local map
+bga/cmake_names.py     the `CMAKE_*` variables CMake documents, the only
+                       ones an export names (UX-2717)
+bga/log_dates.py       a raw log's dates, shifted with the export (UX-2714)
 bga/public_names.py    a declared public junction's name list, from
                        `git ls-tree` at its tag, never the working tree
 bga/sources.py         the source inventory and resource identity

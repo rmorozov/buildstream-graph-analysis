@@ -42,7 +42,7 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import NamedTuple, Optional
 
-from . import __version__, anonymize, contracts, disclosure, jsonstream, public_names, run_store
+from . import __version__, anonymize, contracts, disclosure, jsonstream, log_dates, public_names, run_store
 from .plural import plural
 
 SCHEMA = "bundle-manifest/v1"
@@ -379,6 +379,7 @@ class _Anonymizer:
         self.versions: set = set()  # the version numbers in the kept toolchain and host strings
         self.times: dict = {}  # clock -> earliest instant, in µs
         self.origins: dict = {}
+        self.dates = log_dates.WallShift()  # its seconds set with `origins`
         self.policy = ""
 
     def _axis(self, pattern: str) -> tuple[str, int]:
@@ -414,6 +415,8 @@ class _Anonymizer:
                 clock: t // SHIFT_GRID_US * SHIFT_GRID_US - CANONICAL_ORIGIN_US.get(clock, 0)
                 for clock, t in self.times.items()
             }
+            if "wall" in self.origins:
+                self.dates.seconds = int(self.origins["wall"]) // 10**6
         self.policy = policy
         return _rewrite(node, value, pattern, self._leaf, self._rename)
 
@@ -499,8 +502,8 @@ class _Anonymizer:
     def line(self, text: str) -> str:
         """One raw-log line tokenized: names through the recording map, the rest through the bare one."""
         self.counts["F tokenized"] += 1
-        return anonymize.tokenize_line(
-            text,
+        line = anonymize.tokenize_line(
+            self.dates.shifted(text),
             self.key,
             self.pmap,
             disclosure.VOCABULARIES["binary"].allowed,
@@ -508,6 +511,7 @@ class _Anonymizer:
             self.pmap.pmap,
             self.counts,
         )
+        return self.dates.undated(line)
 
     def _public(self, vocabulary: str, value):
         vocab = disclosure.VOCABULARIES[vocabulary]
@@ -656,8 +660,13 @@ def residue_dictionary(originals: set, versions: Optional[set] = None) -> set:
     return {
         o
         for o in originals
-        if isinstance(o, str) and len(o) >= RESIDUE_MIN and not o.isdigit() and o.lower() not in public
+        if isinstance(o, str) and len(o) >= RESIDUE_MIN and not _NUMBER.fullmatch(o) and o.lower() not in public
     }
+
+
+#: UX-2718: what a measurement spells by chance: a decimal, and a whole number shorter than a compact date.
+_NUMBER = re.compile(r"\d+(?:\.\d+)?")
+_SHORT_NUMBER = re.compile(r"\d{1,7}")
 
 
 #: A residue token or word-boundary span, case-folded, any Unicode script
@@ -681,7 +690,7 @@ def _residue_index(dictionary) -> tuple[dict, dict, int]:
     for token in dictionary:
         low = _fold(token)
         for form in {low, re.sub(r"[-_.]", "", low), *(re.sub(r"[-_.]", sep, low) for sep in "-_.")}:
-            if form == low or (len(form) >= RESIDUE_MIN and form not in public):
+            if form == low or not (len(form) < RESIDUE_MIN or form in public or _SHORT_NUMBER.fullmatch(form)):
                 variants.setdefault(form, token)
     single = {f: t for f, t in variants.items() if not re.search(r"[-_.]", f)}
     spans = [len(_WORD.findall(f)) for f in variants if re.search(r"[-_.]", f)]
@@ -879,7 +888,7 @@ def _built(snapshot: str, manifest: dict, walk: _Anonymizer, junctions: tuple, s
     shipped, sources, dropped = _anonymized_members(snapshot, manifest["members"], walk, scratch)
     anon_manifest = anonymized_manifest(dict(manifest, members=shipped), walk.key, walk.pmap, junctions)
     archive = _pack(anon_manifest, sources, scratch)
-    dictionary = residue_dictionary(walk.pmap.originals, walk.versions)
+    dictionary = residue_dictionary(walk.pmap.originals | walk.dates.spellings(), walk.versions)
     return _Built(archive, anon_manifest, dropped, walk, dictionary, residue(archive, dictionary))
 
 

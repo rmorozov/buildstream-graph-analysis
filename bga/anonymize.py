@@ -17,6 +17,8 @@ import re
 from collections.abc import Callable
 from typing import Optional
 
+from . import cmake_names
+
 ANON_DIRNAME = "anon"
 KEY_FILENAME = "key"
 MAP_FILENAME = "map.json"
@@ -286,7 +288,8 @@ _TASK_WORD = re.compile(r"[A-Z_]+|\d+")
 _URL = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*)://(?:[^@/]*@)?([^/]*)(.*)", re.S)
 _SCP_USER = re.compile(r"^[^@/:\s]+@(?=[^/]*:)")
 _PUBLIC_SCHEMES = frozenset({"http", "https", "git", "ssh", "file", "ftp", "git+ssh", "git+https"})
-_EXTENSION = re.compile(r"(.+?)(\.[A-Za-z0-9]{1,5})")
+#: UX-2714: not one with four digits in a row, which is a year: `backup.2026`.
+_EXTENSION = re.compile(r"(.+?)(\.(?![A-Za-z0-9]*\d{4})[A-Za-z0-9]{1,5})")
 
 
 def pseudonymize_identifier(value, key, pmap):
@@ -357,7 +360,9 @@ def pseudonymize_toolchain(value, key, pmap):
     return f"{pseudonymize(shaped.group(1), 'binary', key, pmap)} {shaped.group(2)}"
 
 
-_PUBLIC_MACRO = re.compile(r"CMAKE_[A-Z0-9_]+|BUILD_SHARED_LIBS|BUILD_TESTING|NDEBUG|_GNU_SOURCE|_FORTIFY_SOURCE")
+_PUBLIC_MACRO = re.compile(
+    cmake_names.DOCUMENTED.pattern + "|BUILD_SHARED_LIBS|BUILD_TESTING|NDEBUG|_GNU_SOURCE|_FORTIFY_SOURCE"
+)
 _CMAKE_TYPES = frozenset({"PATH", "FILEPATH", "STRING", "BOOL", "INTERNAL"})
 _PUBLIC_VALUES = frozenset(
     {"ON", "OFF", "TRUE", "FALSE", "YES", "NO", "Release", "Debug", "RelWithDebInfo", "MinSizeRel"}
@@ -680,7 +685,7 @@ def _dash_d_argument(word, key, pmap, counts):
     name, kind, assigned = macro.groups()
     credential = bool(_CREDENTIAL_NAME.search(name))
     macro_safe = name in _MACRO_SAFE_NAMES
-    # UX-2710: a `CMAKE_*` name may hold a private word: one that spells an original is a private macro
+    # UX-2710: a documented name may still spell an original: it is then a private macro
     public = _PUBLIC_MACRO.fullmatch(name) and not pmap.avoids(name)
     name = name if public else pseudonymize(name, "macro", key, pmap)
     if kind is not None:

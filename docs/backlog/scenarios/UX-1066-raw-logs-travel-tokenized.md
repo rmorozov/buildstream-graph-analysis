@@ -62,5 +62,5 @@ shape assertion is what discriminates it.
 **Deviation.** Timestamps in the three logs (`ts=`, `wall=`, the wrapper
 stamp) travel verbatim, not shifted to epoch 0 (class H): the Decision names
 no time policy. The timeline still renders both planes in the guard (it aligns on an
-anchor element); whether a reader wants the stamps shifted is undecided. `disclosure.LINE_MEMBERS` is new and
+anchor element); since `UX-2714` they shift. `disclosure.LINE_MEMBERS` is new and
 the existing every-transform-has-a-policy test skips it.

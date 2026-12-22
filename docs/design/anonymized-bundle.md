@@ -59,7 +59,7 @@ unit is the **value class**:
 | E. content hashes | `cache_key`, `manifest_hash`, `run_identity_hash`, source refs | re-keyed by HMAC: equal stays equal, unlinkable to the owner's artifact server |
 | F. free text | `plane2.log.gz` `cmd=` lines, `redundant_operations[].example_cmd` and `signature`, `build.log`, `capture-context.txt`, finding prose naming elements | tokenized line by line, raw logs included (`UX-1066`) |
 | G. secrets | userinfo in remote-cache URLs, tokens in env or `-D` values | dropped, never pseudonymized: a pseudonym would copy the secret into the local map |
-| H. time | absolute `ts_us`, wall-clock stamps, the snapshot stamp | shifted to epoch 0, every delta exact; the three raw logs keep `ts=`, `wall=` and the wrapper stamp verbatim (`UX-1066`'s deviation) |
+| H. time | absolute `ts_us`, wall-clock stamps, the snapshot stamp | shifted to 2000-01-01 by whole seconds, every delta exact and every instant on the grid `bga analyze` rounds to (`UX-2711`); the three raw logs keep `ts=`, `wall=` and the wrapper stamp verbatim (`UX-1066`'s deviation) |
 
 An allowlist, never a denylist: a denylist fails open on the next field
 anyone adds. The class does **not** live in `bga/schemas.py`: that module
@@ -120,7 +120,8 @@ is refused.
    named tag. An element added inside a fork still gets a pseudonym.
    Declaring nothing passes nothing. What remains visible: that the
    project builds on that junction, and roughly at which version.
-2. **Kinds and binaries** already survive (`element_kind`, `by_binary`).
+2. **Kinds and binaries** already survive (`element_kind`, `by_binary`),
+   when public (6.11).
 3. **Role tags** the owner adds by hand, for one element whose purpose
    the reader needs.
 
@@ -147,6 +148,14 @@ the decoded archive. It cannot find a codename, address, URL, credential
 or short identifier the dictionary never held, so a clean scan is never
 described as "no original name or secret"; what closes that gap is the
 policy's allowlist and the owner's review (6.8).
+
+It does not look for a word the export writes from a fixed list (a flag, a
+log word, `null`), nor for a version a kept host or toolchain string holds:
+a build opens files called that, and the scan cannot tell the two apart
+(`UX-2710`). A pseudonym can spell a name by chance (`f-liba` against
+`lib-a`), so an export the scan stops is built once more with every
+such pseudonym drawn again, then scanned again; a hit then refuses
+(`UX-2003`).
 
 **6.3 Short names collide with vocabulary.** `core.bst` must not rewrite
 "core activity" or "cores": replace at word boundaries, outside
@@ -201,7 +210,8 @@ B says what the field is for, not that every value in it is public:
 B path carries a **value allowlist** and a fallback. A binary basename
 not on the list becomes a `b-` pseudonym; a toolchain string must parse
 as an allowlisted tool plus a version, else the tool name is
-pseudonymized the same way; a class B path with no pseudonym class
+pseudonymized the same way, and so is an element or source kind of the
+project's own (`UX-2712`); a class B path with no pseudonym class
 refuses the export on an unknown value. The same rule holds for every
 other kept string whose contents vary by project.
 

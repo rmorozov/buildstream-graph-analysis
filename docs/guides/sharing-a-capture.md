@@ -37,8 +37,8 @@ bga bundle --export @last --anonymize -o share.bga-bundle.tar.gz
 
 Every element name, path, URL, ref and the hostname becomes a keyed
 pseudonym, equal names staying equal; content hashes are re-keyed,
-credentials dropped, and times shifted to epoch 0 with every delta
-exact. Durations, counts, the host's shape and public tool names are
+credentials dropped, and times shifted to 2000-01-01 with every delta
+exact, except in the raw logs, which keep the real date (`UX-2714`). Durations, counts, the host's shape and public tool names are
 kept, so the joins, the critical path and the findings built on them
 still compute. The graph's shape alone can
 still identify a project.

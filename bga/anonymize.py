@@ -14,6 +14,8 @@ import hmac
 import json
 import os
 import re
+from collections.abc import Callable
+from typing import Optional
 
 ANON_DIRNAME = "anon"
 KEY_FILENAME = "key"
@@ -121,6 +123,9 @@ class PseudonymMap:
 
     def __init__(self, path):
         self.path = path
+        self._drawn = []  # the pseudonyms added since `mark`, for `rollback`
+        # UX-2003: whether a candidate spells an original's residue
+        self.spells: Optional[Callable[[str], bool]] = None
         self._forward = {}
         if os.path.exists(path):
             with open(path, encoding="utf-8") as fh:
@@ -133,7 +138,24 @@ class PseudonymMap:
         return pseudonym in self._forward
 
     def add(self, pseudonym, original):
+        if pseudonym not in self._forward:
+            self._drawn.append(pseudonym)
         self._forward[pseudonym] = original
+
+    def avoids(self, candidate):
+        return self.spells is not None and self.spells(candidate)
+
+    def mark(self):
+        self._drawn = []
+
+    def rollback(self):
+        """Forgets every pseudonym added since `mark`."""
+        for pseudonym in self._drawn:
+            self._forward.pop(pseudonym, None)
+        self._drawn = []
+
+    def pseudonyms(self):
+        return iter(self._forward)
 
     def save(self):
         data = json.dumps(self._forward, indent=2, sort_keys=True).encode("utf-8")
@@ -177,25 +199,48 @@ def pseudonymize(value, cls, key, pmap):
     9-char one. `cls` picks the prefix and salts the HMAC so the same
     string in two classes never shares a token. `k` (the token length)
     grows past the band on collision until the result is injective in
-    `pmap`.
+    `pmap`. A candidate `pmap.avoids` (it spells an original, UX-2003) is
+    redrawn under a salted input; the redraw is found again in `pmap` by the
+    next export, so the name keeps one pseudonym. With every draw avoided the
+    first stands, and the residue scan refuses it.
     """
     if cls not in CLASS_PREFIXES:
         raise ValueError(f"unknown pseudonym class: {cls!r}")
+    first = clear = ""
+    for draw in range(_DRAWS):
+        candidate, known = _draw(value, cls, key, pmap, draw)
+        first = first or candidate
+        if pmap.avoids(candidate):
+            continue
+        if known or clear:
+            clear = candidate if known else clear
+            break
+        clear = candidate
+    chosen = clear or first
+    pmap.add(chosen, f"{cls}\0{value}")
+    return chosen
+
+
+#: Redraws before a name whose every pseudonym spells an original is left to the residue scan.
+_DRAWS = 32
+
+
+def _draw(value, cls, key, pmap, draw):
+    """`(candidate, whether pmap already maps it to value)`, the `draw`-th for `value`."""
     prefix = CLASS_PREFIXES[cls]
     _, alphabet = _charset_for(value)
     band = _length_band(len(value))
     k = band
+    salted = f"{value}\0{draw}" if draw else value
     while True:
-        token = _token(key, cls, value, alphabet, k)
+        token = _token(key, cls, salted, alphabet, k)
         candidate = f"{prefix}{token}"
         existing = pmap.resolve(candidate)
         if existing is None or existing == f"{cls}\0{value}":
-            break
+            return candidate, existing is not None
         k += 1
         if k > band + 8:
             raise RuntimeError(f"pseudonym map exhausted for class {cls!r}")
-    pmap.add(candidate, f"{cls}\0{value}")
-    return candidate
 
 
 _JUNCTION_SEP = ":"
@@ -628,7 +673,9 @@ def _dash_d_argument(word, key, pmap, counts):
     name, kind, assigned = macro.groups()
     credential = bool(_CREDENTIAL_NAME.search(name))
     macro_safe = name in _MACRO_SAFE_NAMES
-    name = name if _PUBLIC_MACRO.fullmatch(name) else pseudonymize(name, "macro", key, pmap)
+    # UX-2710: a `CMAKE_*` name may hold a private word: one that spells an original is a private macro
+    public = _PUBLIC_MACRO.fullmatch(name) and not pmap.avoids(name)
+    name = name if public else pseudonymize(name, "macro", key, pmap)
     if kind is not None:
         kind = kind if kind in _CMAKE_TYPES else pseudonymize(kind, "macro", key, pmap)
     mode = _CREDENTIAL_MODE if credential else macro_safe
@@ -784,6 +831,32 @@ def _log_core(core, key, pmap, plain, public):
     if sep:
         return _log_core(head, key, pmap, plain, public) + sep + _log_core(rest, key, pmap, plain, public)
     return pseudonymize_identifier(core, key, plain)
+
+
+#: The commonest `CMAKE_*` names are spelled in these; one spelled in another word that is also a name is redrawn.
+_CMAKE_WORDS = frozenset(
+    {
+        "verbose", "makefile", "makefiles", "install", "prefix", "libdir", "build", "type", "compiler", "flags", "linker",
+        "shared", "static", "library", "module", "path", "toolchain", "export", "commands", "position", "independent",
+    }
+)  # fmt: skip
+#: Host facts and toolchain strings travel as they are (section 8): the vendors' words in them.
+_HOST_WORDS = frozenset(
+    {
+        "linux", "generic", "ubuntu", "debian", "fedora", "redhat", "alpine", "arch", "nixos", "intel", "core",
+        "processor", "binutils", "linkers", "compatible", "bubblewrap",
+    }
+)  # fmt: skip
+
+
+def kept_words():
+    """UX-2710: every word the grammar, the log tokenizer or JSON itself writes from a fixed list, lower-cased. The
+    residue scan cannot tell one of them from a name of the same spelling, so it does not scan for it."""
+    phrases = {*PUBLIC_FLAGS, *_PUBLIC_VALUES, *_CMAKE_TYPES, *_PUBLIC_SCHEMES, *_MACRO_SAFE_NAMES, *_LOG_WORDS}
+    phrases |= {*_LOG_KEYS, *_CMAKE_WORDS, *_HOST_WORDS, "null", "shared", "static", "pipe", "pthread", "rdynamic"}
+    phrases |= {"BUILD_SHARED_LIBS", "BUILD_TESTING", "NDEBUG", "_GNU_SOURCE", "_FORTIFY_SOURCE", "dropped"}
+    low = {phrase.lower().lstrip("-") for phrase in phrases}
+    return frozenset(low | {word for phrase in low for word in re.split(r"[^a-z0-9]+", phrase) if word})
 
 
 def _log_piece(piece, key, pmap, plain, public):

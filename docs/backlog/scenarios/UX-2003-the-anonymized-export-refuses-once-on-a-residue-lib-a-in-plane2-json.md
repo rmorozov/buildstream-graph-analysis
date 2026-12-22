@@ -4,7 +4,7 @@
 
 **Flake:** tests/unit/test_bundle_export_has_an_anonymize_switch.py
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_an_export_draws_no_pseudonym_that_spells_a_name.py`
 
 ## Motivation
 
@@ -26,3 +26,23 @@ The residue dictionary's public words.
 ## Acceptance Test
 
 The reproducing key, pinned: the export writes a clean bundle; a mutation that drops the redraw reddens it.
+
+## Outcome (round 253, 2026-12-22)
+
+Reproduced: under a pinned key the anonymized `cmake` line holds the pseudonym `f-liba`, and `liba` is `lib-a` with its
+separator stripped. With fresh keys it happens once in about 3,000 exports of `tests/fixtures/macro_micro`. The refusal
+leaked nothing, but the owner got no bundle.
+
+An export the scan stops is now built once more, and that time no pseudonym may spell a name of the dictionary: the HMAC
+is drawn again over a salted value until one is clear. The redraw is in the map, so the next export finds it and a name
+keeps one pseudonym. The second archive is scanned in full, so a real name left in still refuses.
+
+The first build is unchanged, so every pseudonym an owner already shared stays the same.
+
+| mutation | reddens |
+|---|---|
+| no redraw | the pinned key's export |
+| no second build | the pinned key's export |
+| the first build's draws not forgotten | the pinned key's export |
+| the redraw not found again | the next export |
+| the second archive not scanned | a name left in |

@@ -30,6 +30,27 @@ elements whose full key moved, so the reader is held to the keys and not to the 
   first pass and all are red now. No breaker: no systems code.
 - `dev_track_cost.py`'s two 5.6 price rows are UX-2500's, taken byte-identical.
 
+## Codex, third reading (r5018495505, r5018495514)
+
+Both real, and both silent: a junction staging this project under other `config: options:`, and one behind two links.
+Twenty shapes went through `bst show` keys before and after an edit; the consumer was missed in both and in nine
+more: options through links, the junction through itself, options that change again inside, a `patch` source, a
+remapped source, `config: path:`, another `project.conf`, options in an include, an override by such a junction. None
+is missed now. The rule: every source `local` and staged at its own place, else the junction owns its sources;
+other options are composed as their own graph, and other options again inside that fall back to the sources.
+
+| mutation | red | mutation | red |
+|---|---|---|---|
+| options ignored | 6 | one link followed | 4 |
+| no length cap on links | 1 | loop edge kept | 1 |
+| options again not owned | 1 | staged place unread | 1 |
+| non-local source unread | 1 | `config: path:` unread | 2 |
+| its include at root | 1 | no override source | 1 |
+| no plugin source | 1 | no paths of its own | 6 |
+| no followed edge | 1 | every inner path owned | 2 |
+
+freedesktop-sdk's figures do not move (443,985; its four cross junctions set other options).
+
 ## Agents
 
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |

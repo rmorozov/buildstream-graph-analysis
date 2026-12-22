@@ -203,6 +203,18 @@ def resolve_options(declared, overrides: dict) -> dict:
     return {name: _option_value(name, _mapping(spec), overrides.get(name)) for name, spec in declared.items()}
 
 
+def _reach(neighbours: dict, start) -> set:
+    """`start` and every name reached from it."""
+    seen: set = set()
+    stack = list(start)
+    while stack:
+        name = stack.pop()
+        if name not in seen:
+            seen.add(name)
+            stack.extend(neighbours.get(name, ()))
+    return seen
+
+
 #: What `_declared_options` reads aside.
 _MEMOS = ("_problems", "_included", "_self_staging", "_junctions", "_junction_options")
 
@@ -210,7 +222,9 @@ _MEMOS = ("_problems", "_included", "_self_staging", "_junctions", "_junction_op
 class ProjectGraph:
     """`elements` {name: kind}, `edges` (predecessor, successor, type), `owners` {path: elements it keys}."""
 
-    def __init__(self, root: str, overrides: Optional[dict] = None):
+    def __init__(self, root: str, overrides: Optional[dict] = None, _under: Optional[dict] = None):
+        """`_under` is the options a junction reads this same project under, already resolved."""
+        self._nested = _under is not None
         self.root = os.path.abspath(root)
         self._real = os.path.realpath(self.root)
         self._problems: set = set()
@@ -234,12 +248,12 @@ class ProjectGraph:
         self._junction_options: dict[str, dict] = {}
         self._exported: dict = {}
         declared = self._declared_options(conf, "project.conf")
-        self.options = resolve_options(declared, overrides or {})
+        self.options = resolve_options(declared, overrides or {}) if _under is None else _under
         # What `%{...}` in a junction's `config: options:` can name: the options this project exports.
         self._exported = {
             str(spec["variable"]): self.options[name]
             for name, spec in declared.items()
-            if isinstance(spec, dict) and "variable" in spec
+            if isinstance(spec, dict) and "variable" in spec and name in self.options
         }
         included = {"project.conf"}
         composed: dict = conf
@@ -265,8 +279,11 @@ class ProjectGraph:
             for n, node in nodes.items()
             if self.elements[n] == "link"
         }
+        self._referenced: dict[str, set] = {}  # junction: {(consumer, element behind it)}
         for name, node in nodes.items():
             self._edges_of(name, node)
+        for junction, refs in self._referenced.items():
+            self._own_referenced(junction, refs)
         self.plugin_paths = self._plugin_paths(composed)
 
     @property
@@ -449,25 +466,42 @@ class ProjectGraph:
                     continue
         return self._junction_options[junction]
 
-    def _behind_links(self, name: str) -> list:
-        """A junction reference's element here, and what each `link` on the way points at."""
+    def _behind_links(self, ref: str) -> list:
+        """The elements here a reference to a junction goes through: each `link`, then the junction."""
         seen: list = []
-        head = name.partition(":")[0]
-        while head in self.elements and head not in seen:
+        while ref and len(seen) <= _MAX_INCLUDE_DEPTH:
+            head, _, rest = ref.partition(":")
+            if head not in self.elements:
+                break
             seen.append(head)
-            head = self._links.get(head, "").partition(":")[0]
+            if head in self._links:
+                target = self._links[head]
+                ref = f"{target}:{rest}" if target and rest else target
+            else:
+                ref = rest if self._stages_self(head) else ""
         return seen
+
+    def _whole(self, ref: str) -> set:
+        """Every source path of a self-staging junction `ref` takes as a project, or reads under other options."""
+        seen = self._behind_links(ref)
+        return {
+            str(source.get("path"))
+            for junction in seen
+            if self._stages_self(junction) and (junction == seen[-1] or not self._same_options(junction))
+            for source in self._junction_sources(junction)
+        }
 
     def _through(self, junction: str, rest: str) -> tuple[Optional[str], list]:
         """Where a junction's `local` sources put its file `rest`, and the patches it applies over them."""
-        rest, found = os.path.normpath(rest), None
+        rest, found = os.path.normpath(os.path.join(self._subpath(junction), rest)), None
         sources = self._junction_sources(junction)
         for source in sources:
             directory = os.path.normpath(str(source.get("directory") or "."))
             if source.get("kind") != "local" or not (directory == "." or rest.startswith(directory + os.sep)):
                 continue
-            inside = os.path.relpath(rest, directory)
-            path = os.path.normpath(os.path.join(str(source.get("path") or "."), inside))
+            path = os.path.normpath(str(source.get("path") or "."))
+            if self._staged_at(source) != rest:  # else the source is the file itself
+                path = os.path.normpath(os.path.join(path, os.path.relpath(rest, directory)))
             if "\0" not in path and os.path.isfile(os.path.join(self.root, path)):
                 found = path  # a later source is staged over an earlier one
         patches = [str(s["path"]) for s in sources if s.get("kind") in ("patch", "patch_queue") and "path" in s]
@@ -500,9 +534,11 @@ class ProjectGraph:
             if plugin.get("origin") == "local" and isinstance(plugin.get("path"), str):
                 found, why = {plugin["path"]}, "a local plugin"
             elif plugin.get("origin") == "junction":
-                junctions = self._behind_links(str(plugin.get("junction")))
+                name = str(plugin.get("junction"))
+                junctions = self._behind_links(name)
                 found = {os.path.join(self.element_path, junction) for junction in junctions}
                 found |= {path for path, names in self.owners.items() if names.intersection(junctions)}
+                found |= self._whole(name)
                 why = "a plugin junction"
             else:
                 continue
@@ -538,20 +574,58 @@ class ProjectGraph:
             found.add(os.path.relpath(os.path.realpath(os.path.join(self.root, start)), self._real))
         return found
 
+    def _staged_at(self, source: dict) -> str:
+        """Where a `local` source puts its path: a file by its name, a directory's content as it is."""
+        path = os.path.normpath(str(source.get("path") or "."))
+        name = os.path.basename(path) if self._has_path(path) and os.path.isfile(os.path.join(self.root, path)) else "."
+        return os.path.normpath(os.path.join(str(source.get("directory") or "."), name))
+
+    def _subpath(self, junction: str) -> str:
+        """Where in a junction's sources its project is: `config: path:`."""
+        return os.path.normpath(str(_mapping(self._junction_node(junction).get("config")).get("path") or "."))
+
     def _stages_self(self, junction: str) -> bool:
-        """Whether a junction's `local` sources put this project's element files at the same place inside it."""
+        """Whether a junction is this project: every source `local` and staged where it is here."""
         if junction not in self._self_staging:
             self._self_staging[junction] = False  # a junction that includes from itself reads as not staging
-            for source in self._junction_sources(junction):
-                if source.get("kind") != "local":
-                    continue
-                path = os.path.normpath(str(source.get("path") or "."))
-                if path in (".", self.element_path) or self.element_path.startswith(path + os.sep):
-                    inside = os.path.relpath(self.element_path, path)
-                    staged = os.path.normpath(os.path.join(str(source.get("directory") or "."), inside))
-                    if staged == self.element_path:
-                        self._self_staging[junction] = True
+            sources = self._junction_sources(junction)
+            paths = {os.path.normpath(str(source.get("path") or ".")) for source in sources}
+            above = {".", self.element_path}
+            above.update(self.element_path[:i] for i, c in enumerate(self.element_path) if c == os.sep)
+            self._self_staging[junction] = (
+                all(
+                    s.get("kind") == "local" and self._staged_at(s) == os.path.normpath(str(s.get("path")))
+                    for s in sources
+                )
+                and bool(paths & above)
+                and self._subpath(junction) == "."
+            )
         return self._self_staging[junction]
+
+    def _same_options(self, junction: str) -> bool:
+        return self._options_of(junction) == self.options
+
+    def _own_referenced(self, junction: str, refs: set) -> None:
+        """This project under a junction's own options: each consumer follows the elements its references reach there,
+        and owns the paths they take only there."""
+        inner = ProjectGraph(self.root, _under=self._options_of(junction))
+        for consumer, ref in refs:
+            inner._depend(f"{junction}:{consumer}", ref, "build")
+        self._problems |= inner._problems
+        inner_below, below, above = inner._neighbours()[0], *self._neighbours()
+        for consumer in sorted({consumer for consumer, _ in refs}):
+            named = set(inner_below.get(f"{junction}:{consumer}", ()))
+            reached = _reach(inner_below, named)
+            here = reached & set(self.elements) - _reach(above, [consumer])  # so the graph stays acyclic
+            for followed in (named & here, here):  # what the named elements reach here needs no edge of its own
+                for name in sorted(followed - _reach(below, [consumer])):
+                    self.edges.append((name, consumer, "build"))
+                    below.setdefault(consumer, []).append(name)
+                    above.setdefault(name, []).append(consumer)
+            covered = _reach(below, [consumer]) & reached
+            for path, names in inner.owners.items():
+                if names & reached and not self.owners.get(path, set()) & covered:
+                    self.owners.setdefault(path, set()).add(consumer)
 
     def _has_path(self, path) -> bool:
         if not isinstance(path, str) or "\0" in path or os.path.normpath(path) == ".":
@@ -588,8 +662,8 @@ class ProjectGraph:
         for reason in complaints + notes:
             self._name("source", name, reason)
         # A junction stages what its consumers build against; only one that stages this project is left to the
-        # elements' own paths.
-        if kind != "junction" or not self._stages_self(name):
+        # elements' own paths, and a junction in it under other options again is not.
+        if kind != "junction" or not self._stages_self(name) or (self._nested and not self._same_options(name)):
             files.update(r["identity"] for r in resources + linked)
         for path in files:
             self._own(path, name)
@@ -610,27 +684,38 @@ class ProjectGraph:
         if self.elements[name] == "junction":
             for target in _mapping(_mapping(node.get("config")).get("overrides")).values():
                 self._depend(name, str(target), "runtime")
+                for path in self._whole(str(target)):
+                    self._own(path, name)
 
-    def _depend(self, consumer: str, ref: str, how: str, seen: frozenset = frozenset()) -> None:
-        """`x.bst:y` keys the consumer by x, and by this project's y when x stages this project."""
+    def _depend(self, consumer: str, ref: str, how: str, trail: tuple = ()) -> None:
+        """`x.bst:y` keys the consumer by x, by what x links to, and by this project's y when x stages this project."""
         head, _, rest = ref.partition(":")
         if head not in self.elements:
             self._name("dependency", ref, f"is not an element here (needed by {consumer})")
             return
+        if ref in trail or len(trail) > _MAX_INCLUDE_DEPTH:
+            self._name("dependency", trail[0], f"its links lead to no end (needed by {consumer})")
+            return
         self.edges.append((head, consumer, how))
-        if rest and head not in seen and self._stages_self(self._links.get(head) or head):
-            self._depend(consumer, rest, how, seen | {head})
+        if not rest:
+            return
+        if self._links.get(head):
+            self._depend(consumer, f"{self._links[head]}:{rest}", how, (*trail, ref))
+        elif self._stages_self(head):
+            if self._same_options(head):
+                self._depend(consumer, rest, how, (*trail, ref))
+            elif not self._nested:  # nested, the junction owns its sources
+                self._referenced.setdefault(head, set()).add((consumer, rest))
+
+    def _neighbours(self) -> tuple[dict, dict]:
+        """`{element: what it depends on}` and `{element: what depends on it}`, over every edge."""
+        below: dict[str, list] = {}
+        above: dict[str, list] = {}
+        for predecessor, successor, _ in self.edges:
+            below.setdefault(successor, []).append(predecessor)
+            above.setdefault(predecessor, []).append(successor)
+        return below, above
 
     def closure(self, targets: list) -> set:
         """The targets and everything they depend on, over every edge."""
-        below: dict[str, list] = {}
-        for predecessor, successor, _ in self.edges:
-            below.setdefault(successor, []).append(predecessor)
-        seen: set = set()
-        stack = list(targets)
-        while stack:
-            name = stack.pop()
-            if name not in seen:
-                seen.add(name)
-                stack.extend(below.get(name, ()))
-        return seen
+        return _reach(self._neighbours()[0], targets)

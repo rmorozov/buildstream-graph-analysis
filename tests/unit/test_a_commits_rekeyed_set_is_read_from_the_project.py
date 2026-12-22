@@ -778,3 +778,132 @@ def test_the_fixture_starts_no_background_maintenance(repo, tmp_path, monkeypatc
     repo.touch("files/other/x")
     trace = (tmp_path / "trace").read_text(encoding="utf-8")
     assert "commit" in trace and "maintenance run" not in trace
+
+
+def _junction(sources: str, config: str = "") -> str:
+    return "kind: junction\n" + (f"config:\n{config}" if config else "") + f"sources:\n{sources}"
+
+
+def _staged(path: str, directory: str = ".") -> str:
+    return f"- kind: local\n  path: {path}\n  directory: {directory}\n"
+
+
+def _uses(*names: str) -> str:
+    return "kind: manual\nbuild-depends:\n" + "".join(f"- {name}\n" for name in names)
+
+
+def _link(target: str) -> str:
+    return f"kind: link\nconfig:\n  target: {target}\n"
+
+
+#: `self.bst`'s sources in the fixture, and its `extra` set the other way.
+_ALL = _staged("project.conf") + _staged("elements", "elements") + _staged("files", "files")
+_EXTRA = "  options:\n    extra: True\n"
+_NEVER, _BASE = "files/never/x", "files/base/x"
+#: `mid.bst` needs `choosy.bst` only where `mode` is b, and `choosy.bst` takes `files/never` only where it is c.
+_MODES = "options:\n  mode:\n    type: enum\n    description: d\n    values: [a, b, c]\n    default: a\n"
+_NESTED = {
+    "project.conf": "name: p\nelement-path: elements\n" + _MODES,
+    "elements/self.bst": _junction(_ALL)
+    + "(?):\n- mode == 'a':\n    config:\n      options:\n        mode: b\n"
+    + "- mode != 'a':\n    config:\n      options:\n        mode: c\n",
+    "elements/choosy.bst": "kind: manual\n(?):\n- mode == 'c':\n    sources:\n    - kind: local\n      path: files/never\n",
+    "elements/mid.bst": "kind: manual\n(?):\n- mode == 'b':\n    build-depends:\n    - self.bst:choosy.bst\n",
+}
+_OUTER = {
+    "outer/project.conf": "name: outer\nelement-path: elements\n",
+    "outer/elements/theirs.bst": "kind: junction\n",
+    "outer/elements/top.bst": _uses("theirs.bst:base.bst"),
+    "elements/outer.bst": _junction(_staged("outer"), "  overrides:\n    theirs.bst: self.bst\n"),
+}
+
+
+class TestAReferenceThroughThisProjectsOwnJunction:
+    """Each shape's `user.bst` moves its key in BuildStream 2.8.2 when the edited file changes."""
+
+    @pytest.mark.parametrize(
+        ("needs", "edit", "files"),
+        [
+            ("self.bst:choosy.bst", _NEVER, {"elements/self.bst": _junction(_ALL, _EXTRA)}),
+            ("self.bst:choosy.bst", _NEVER, {"elements/self.bst": _junction(_staged("."), _EXTRA)}),
+            ("a.bst:choosy.bst", _NEVER, {"elements/self.bst": _junction(_ALL, _EXTRA)}),
+            ("a.bst:base.bst", _BASE, {}),
+            ("self.bst:self.bst:base.bst", _BASE, {}),
+            ("self.bst:mid.bst", _NEVER, _NESTED),
+            ("self.bst:base.bst", "alt/x", {"elements/self.bst": _junction(_ALL + _staged("alt", "files/base"))}),
+            (
+                "self.bst:base.bst",
+                "fix.patch",
+                {"elements/self.bst": _junction(_ALL + "- kind: patch\n  path: fix.patch\n")},
+            ),
+            ("self.bst:base.bst", "in/x", {"elements/self.bst": _junction(_ALL + _staged("in", "in"), "  path: in\n")}),
+            (
+                "self.bst:choosy.bst",
+                _NEVER,
+                {"elements/self.bst": _junction(_ALL.replace("project.conf", "alt/project.conf"))},
+            ),
+            ("outer.bst:top.bst", _BASE, _OUTER),
+        ],
+        ids=[
+            *("options", "options-whole-tree", "links-then-options", "two-links", "twice", "options-again"),
+            *("remapped", "patched", "subpath", "other-conf", "override"),
+        ],
+    )
+    def test_the_consumer_is_rekeyed(self, repo, needs, edit, files):
+        links = {"elements/a.bst": _link("b.bst"), "elements/b.bst": _link("self.bst")}
+        first = {
+            "alt/x": "1\n",
+            "alt/project.conf": "name: alt\nelement-path: elements\n",
+            "fix.patch": "1\n",
+            "in/x": "1\n",
+        }
+        repo.commit("shape", **{**first, **links, **files, "elements/user.bst": _uses(needs)})
+        repo.touch(edit)
+        assert "user.bst" in rekeyed(repo)
+
+    def test_other_options_do_not_key_the_whole_project(self, repo):
+        junction = _junction(_ALL, _EXTRA)
+        repo.commit("shape", **{"elements/self.bst": junction, "elements/user.bst": _uses("self.bst:choosy.bst")})
+        repo.touch("files/listed/x")
+        assert rekeyed(repo) == ["grown.bst"]
+        repo.touch(_NEVER)
+        assert rekeyed(repo) == ["user.bst"], "nor another element behind the junction its other consumers"
+
+    def test_what_a_shared_element_reaches_counts_its_consumers(self, repo):
+        junction = _junction(_ALL, _EXTRA)
+        repo.commit("shape", **{"elements/self.bst": junction, "elements/user.bst": _uses("self.bst:shared-a.bst")})
+        assert ("shared-a.bst", "user.bst", "build") in ProjectGraph(str(repo.project)).edges
+
+    def test_a_loop_only_the_other_options_lack_is_no_cycle(self, repo):
+        leaf = "kind: manual\n(?):\n- not extra:\n    build-depends:\n    - user.bst\n"
+        repo.commit(
+            "shape",
+            **{
+                "elements/self.bst": _junction(_ALL, _EXTRA),
+                "elements/leaf.bst": leaf,
+                "elements/user.bst": _uses("self.bst:leaf.bst"),
+            },
+        )
+        repo.commit("leaf", **{"elements/leaf.bst": leaf + "variables:\n  z: '1'\n"})
+        assert rekeyed(repo) == ["leaf.bst", "user.bst"]
+
+    @pytest.mark.parametrize("back", ["a.bst", "a.bst:b.bst"])
+    def test_links_with_no_end_are_named(self, repo, back):
+        links = {"elements/a.bst": _link("b.bst"), "elements/b.bst": _link(back)}
+        repo.commit("loop", **{**links, "elements/user.bst": _uses("a.bst:base.bst")})
+        assert any("lead to no end" in e["reason"] for e in ProjectGraph(str(repo.project)).unreadable)
+
+    def test_an_include_below_a_junctions_path(self, repo):
+        files = {"in/project.conf": "name: q\n", "in/v.yml": "variables:\n  v: '1'\n"}
+        junction = _junction(_staged("."), "  path: in\n")
+        repo.commit(
+            "shape", **{**files, "elements/j.bst": junction, "elements/user.bst": "kind: manual\n(@): j.bst:v.yml\n"}
+        )
+        repo.touch("in/v.yml")
+        assert "user.bst" in rekeyed(repo)
+
+    def test_a_plugin_junction_that_is_this_project(self, repo, capsys):
+        conf = churn_project.FILES["project.conf"] + "plugins:\n- origin: junction\n  junction: a.bst\n"
+        repo.commit("plugins", **{"project.conf": conf, "elements/a.bst": _link("self.bst")})
+        repo.touch(_BASE)
+        assert "Not judged (a plugin junction changed)" in run(capsys, "--diff", "HEAD^!", str(repo.project))[2]

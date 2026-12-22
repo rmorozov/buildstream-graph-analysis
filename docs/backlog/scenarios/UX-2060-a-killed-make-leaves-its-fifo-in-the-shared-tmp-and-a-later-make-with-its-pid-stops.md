@@ -32,3 +32,17 @@ No test leaves a `GMfifo*` in a TMPDIR another test's make reads.
 ## Acceptance Test
 
 After the fault file runs, its TMPDIR holds no `GMfifo*`, and no other file's make shares that TMPDIR.
+
+## Decision
+
+The session's, 2026-12-22, on main 64df99f03 (round 242, lane U).
+
+- make 4.4.1 reads `MAKE_TMPDIR` before `TMPDIR` for its own temporaries (`strings` on the pinned 4.4.1:
+  `get_tmpdir`, `MAKE_TMPDIR`). Setting it moves the fifo and nothing else: python's `tempfile`, casd and the
+  wrappers keep their `TMPDIR`.
+- `tests/conftest.py` gives each test **module** its own `MAKE_TMPDIR` in `os.environ` (an autouse, module-scoped
+  fixture over `tmp_path_factory`), so no two files' makes share a directory and pytest removes it.
+- A test that builds a child's environment from an empty dict must pass `MAKE_TMPDIR` on; the ones that start a
+  4.4 make are found by running the 4.4 files under an empty `TMPDIR` and reading what lands there.
+
+Declined: unlinking after a kill (every kill site would have to know its make's pid, and the tracer's kills do not).

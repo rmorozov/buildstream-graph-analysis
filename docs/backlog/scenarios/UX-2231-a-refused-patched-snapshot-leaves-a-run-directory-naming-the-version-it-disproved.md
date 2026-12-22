@@ -35,3 +35,15 @@ The preflight's version read itself (`UX-2223`); `--diagnose`'s content for a bu
 `main` over a stand-in tracer that refuses with `nothing was captured` and exit 2 for a bst command leaves no
 directory under `.bga/runs/`, `--list` counts 0, and stderr carries no "Re-run with --diagnose"; a stand-in that
 writes the wrapped log keeps its directory.
+
+## Decision
+
+The session's, 2026-12-22, on main 64df99f03 (round 242, lane U).
+
+- `tools/bga_snapshot.py` `main`'s `UX-1322` branch also takes a bst command when no wrapped log exists **and** the
+  tracer's status is 2, its own refusal code. `run_wrapped` writes the log's header before it starts bst, so no
+  log is no build. An interrupt before the build (130, 143) keeps its directory and its message.
+- The branch prints `Nothing was kept: ... was removed.` before the tracer's refusal is lost: the refusal must be the
+  last line of stderr, so for a bst command the removal is silent or comes first.
+
+Declined: matching the refusal's text; a status and a missing file are what the tracer already promises.

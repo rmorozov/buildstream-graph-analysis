@@ -28,6 +28,8 @@ Revision 3.2 (2026-12-22, round 243, session-written; v3.1 follows for the recor
 - **3, 4**: `strncmp`, already imported; `format_sched` saves errno. **5**: no words from pid 1's destructor. **7**: none once `g_threaded` is set.
 - **6 (a handler's `_exit` inside END loses it more often)** and **8 (libfaketime at 2x)**: residuals, named; the reader refuses run + runq > span.
 
+Revision 3.4, after the code pass (0 Highs, 2 Mediums), moves two lines of the Route below: the 10 us test compares the group's CPU and the leader's run since the fork, not in this image, so threads in an earlier image refuse too (life_runq is one task's); START flushes by a raw read of /proc/self/stat, not getrusage, whose symbol a program may own. That retires 1 above, and P2-8's thread-exec image reads no words again.
+
 ```text
 Route:     END gains ` run_ns=N runq_ns=N span_ns=N life_runq_ns=N`: the last is the leader's wait since its fork; the others are the image's leader on-CPU time, run-queue wait and CLOCK_MONOTONIC_RAW span between two pcount-checked snapshots: the constructor's, after START, and write_end's winner's, by `_exit` or by the destructor. No new syscall number and no new libc name:
            (a) the slice is flushed by getrusage(RUSAGE_SELF), which END already calls, not by a raw thread-clock read; (b) "the caller is the leader and no thread lives" is UX-1860's own stat read (pid == g_pid, num_threads == 1; a dead leader still counts), so gettid goes, and P3-3 is the same test; (c) the span clock is libc's clock_gettime, vDSO, as `ts=` is.
@@ -571,6 +573,69 @@ patch), `q.c`, `sg.c`/`pi.c` + `storm*.py`, `lb.c`/`er.c`, `sc*.c`, `fk.c`, `hoo
 
 friction: the hook's 31 test files took 260 s at -n 4 and hit two of my shorter timeouts first; a list of the files that build hook.c would save that.
 
+### Code pass, on 4a854d50d
+
+new Highs: 0
+Code pass on 4a854d50d against 400aa292e. Kernel 6.18.44, 4 vCPU, glibc 2.39. Hooks built from both trees; "reproduced" = through these.
+Scratch: /tmp/claude-0/-home-user/a2d363c7-48b5-5df7-b276-11d4dd3e23a1/scratchpad/breaker-code (`new/`, `main/`, `fix/hook.so`; `wit.c`, a ptrace witness
+that reads /proc/<tid>/schedstat of every task at its exit stop; `cmp.py` joins it to END by pid).
+
+#### Findings
+
+1. Medium · identity (threads before the last exec) · new · reproduced - life_runq_ns is the calling task's wait, and it passes for the process's when an
+   earlier image had threads. The 10 us test and g_threaded cover the last image only. The record counts as measured, "1 of 1 processes", beside CPU that does
+   include the dead threads. All on CPUs 0,1 beside 4 spinners:
+   | input | witness, all tasks | published |
+   |---|---|---|
+   | `jx`: 3 threads spin 0.5 s, joined, then execl | 1130.2 ms | 29.3 ms ("0.03s beside 0.43s CPU"); with the spine, 0.02s beside 0.42s |
+   | `pyx.py`: 3 Python threads, then os.execv | 924.5 ms | 208.3 ms |
+   | `ch ste 0.3`: a thread execs and takes the leader's pid | 324.6 ms | 113.6 ms, the thread's; the old leader's is gone |
+   Breaks "this process's own wait since its fork", runq_note's "each since its fork", and real-project.md's "a process that ran a second thread is unmeasured".
+   Close, built in `fix/hook.c`: at START accept the snapshot only if g_began.cpu_us * 1000 <= g_began.run + SCHED_SLACK_NS. jx and ste then read unmeasured;
+   0 false refusals in 3 x 34 make -j4 records and 602 sh/exec records. It also drops those images' (correct) window words, so the guard's thread-exec clause must
+   flip. To keep them, drop only the life word, and let the reader take three words without it.
+2. Medium · identity (symbol) · new · reproduced - START now calls getrusage by name, before the program's own initialisation. A program that defines getrusage
+   (plain link, no -rdynamic: ld exports it because libc has it) and uses state set in main dies: `grp`, rc 3 on main, rc 139 on this hook. With `_Exit` (`gr`):
+   main rc 3 and "ran", here 139 and no output. Main reaches that symbol only at END. Same class as design finding 3 (strcmp), but it kills at START.
+   Close, built in `fix/`: syscall(SYS_getrusage, RUSAGE_SELF, &r) in cpu_us. Same syscall number, so no filter sees a new one; rc 3 for all three again.
+3. Low · ordering (END, then exec) · pre-existing shape, new sum · reproduced - a DSO destructor finalised after the hook's execs a hooked image: one process, two
+   ENDs, both life words summed. `LATE=1 latem`: witness 79.1 ms, published 134.3 ms, "2 of 2 processes". Main doubles the CPU the same way (0.13 s against
+   78.8 ms). Close: in the reader, a later END with the same invocation, pid and `start=` replaces the earlier one's cumulative words; or name it.
+
+#### Suspects
+
+- A hook START more than 1 s after the spine's exec stop (MERGE_START_TOLERANCE_S) would split one process into two records. It is
+  pre-existing, and starvation makes it likelier. Not forced.
+
+#### Independent witness
+
+| run, CPUs 0,1 | witness | element sum | not in the sum |
+|---|---|---|---|
+| make -j4, 8 cc, no spinners | 275.2 ms, 37 tasks | 271.0, 34 of 34 ENDs | 3.9 ms, 3 `sh` forks that never exec |
+| the same beside 4 spinners | 885.0 ms | 876.3 | 8.7 ms, the same forks |
+| real capture in bwrap, examples/05 core.bst, 2 spinners | 2580.3 ms, /proc sampled every 2 ms from outside, 117 tasks | 2627.7, 119 of 119 | the sampler loses each task's tail |
+Per process, witness less life_runq_ns was 0 to 0.25 ms over the 68 make records and never negative. Both make runs ended in a link error of my own Makefile.
+cpu.pressure was not used: it is stall time, not a sum over tasks.
+
+#### Tried and held
+
+- Life word, equal to the witness to the ns: 4-image exec chain, fork then exec, double fork, daemon() then exec, `_exit`. A fork child that never execs, and
+  daemon()'s parent, carry no words and no wrong ones (98.1 and 11.4 ms absent, as their CPU is).
+- Real `bst build` in bwrap (BuildStream 2.8.2, bwrap 0.9): examples/08 cut to 300 cats, spine on 303 of 303 joined and measured, spine off 303 of 303; 05: 119.
+- Spine: make -j4 twice beside 4 spinners, 34 of 34, over 0. exit 3, TERM and SEGV under it: 3, 143, 139 on both hooks.
+- Longest line: every new word 2^64-1 and nvcsw/nivcsw at LONG_MIN, 412 element/invocation/argv sizes across the cut: longest 8190 bytes, 380 cut, 0 bad.
+- Static rusage and re-entry: SIGALRM repeating from preinit through exit, handler spinning, fork+exec, fork+exit() or vfork+_exit, exit and `_exit`, 300 runs per
+  hook: rc 6 on all, one END each, 0 torn, 0 over, 0 with life < runq.
+- errno at main 0 and first fd 3 on both; RLIMIT_NOFILE 3, 4, 5; /proc over-mounted; /proc of another pid namespace: status and END counts equal main's.
+- pid 1: `exit` no words, `_exit` words. CLONE_VM and CLONE_VM|CLONE_NEWPID children, by `_exit` and exit(): END counts equal main's, no child's counters.
+  thrd_create, past the wrapper: no words. gcc's static ASan and TSan programs: rc equal.
+- Imports equal main's; the libc-neutral build by gcc and clang stays inside MUSL_SYMBOLS and measures 5 of 5; HOOK_PID_ONLY 5 of 5.
+- Reader at 400x (99,600 lines, 47,600 ENDs): 1051.07 s, equal to the direct sum; 3.1 s against main's 3.5 s. Main's reader on that log prints the same outside the wait lines.
+- Cost, 500 x /bin/true, 3 pairs: main 1.13 0.99 1.33 ms, new 1.18 1.08 1.35.
+- Not tried: musl at run time, aarch64, cgroup quota (pass 3 has v1; my cell was refused by the permission check over its cleanup and I dropped it), clang's
+  sanitizers (no runtime here), the inherited getrusage filter (accepted residual 1).
+friction: neither bwrap nor bst is on this container's PATH; a .deb unpacked into scratch and a venv gave a real capture in 8 s, so a documented one-liner would let every hook lane run one.
+
 ## Out of Scope
 
 Extrapolating a curve past the loads or host class it was measured on; speed claims at scales never run.
@@ -623,5 +688,25 @@ The guard: 45 passed in 5.6 s at `-n 4`; 8 of 8 runs green beside 8 CPU hogs on 
 | words dropped from `_join_entry`; `_end_fields` | the joined record; every reader record | 1; 7 |
 | dropped from `absorb`; `_LOG_KEYS` | two partial folds; the anonymized log | 1; 1 |
 | over-span record kept; 0 for None; runq summed for life | the reader's counts | 1; 1; 4 |
+
+Review fixes (66b89508a, 52 tests), each reddened once:
+
+| mutation | reddened | failed |
+|---|---|---|
+| the 10 us test over this image only | a thread that execs; a thread joined before an exec | 2 |
+| START flushes by getrusage | the program with its own getrusage | 1 |
+| START's stat read dropped | the 100 short spinners | 1 |
+| the wait and arrival compare dropped | a wait, and an arrival, across the clock | 2 |
+| the overflow check dropped | a 24-digit field | 1 |
+| `nivcsw` pseudonymized | the anonymized log read back | 1 |
+
+**Independent witness** (the breaker's ptrace reader of every task's schedstat at its exit, CPUs 0,1): `make -j4`
+275.2 ms against the element's 271.0; beside 4 spinners 885.0 against 876.3; the rest is `sh` forks that never exec.
+A real bwrap capture of `examples/05` measured 119 of 119 processes: 2627.7 ms, 2580.3 by a 2 ms outside sampler.
+
+**Deviations**: `bga/schemas.py` is untouched: it describes `analyze`, which does not carry the wait (UX-2570 does).
+The shard fixture and two fold pins were regenerated: only the new keys differ. A 20 us thread made past the PLT is
+under the 10 us residue's reach and is asserted at 0.5 ms. Residuals: a handler's `_exit` inside END, libfaketime at 2x,
+and a destructor that execs after END, whose two ENDs are both summed, as main's CPU is.
 
 "Separator unchecked" survived the first draft (`12a 3 4` falls to the empty second field); `12:3 4` was added for it.

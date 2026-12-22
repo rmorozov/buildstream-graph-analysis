@@ -120,8 +120,10 @@ class Vault:
     """The vault's fd, fstat'd once, and the books its tokens go to: the ledger, whether an audit refunds a refused
     release, and the holder `(pid, start)` its rows name."""
 
-    def __init__(self, fd, ledger=None, audited=False, identity=None, tickets=None, floor=None):
-        self.fd, self.ledger, self.audited, self.tickets, self.floor = fd, ledger, audited, tickets, floor
+    floor = None  # UX-2670: the builds that take a token without waiting for the makes; None, all of them
+
+    def __init__(self, fd, ledger=None, audited=False, identity=None, tickets=None):
+        self.fd, self.ledger, self.audited, self.tickets = fd, ledger, audited, tickets
         self.pid, self.start = identity if identity is not None else (os.getpid(), start_time())
         info = os.fstat(fd)
         self.fifo = f"{info.st_dev}:{info.st_ino}"
@@ -133,7 +135,7 @@ class TokenResources:
     def __init__(self, stock, scheduler, vault):
         self._stock, self._scheduler, self.fd = stock, scheduler, vault.fd
         self.tickets = getattr(vault, "tickets", None)  # UX-2221
-        self.floor = getattr(vault, "floor", None) or sys.maxsize  # UX-2670: builds that take a token as a make does
+        self.floor = vault.floor or sys.maxsize
         self.ledger, self.audited, self.pid, self.start, self.fifo = (
             vault.ledger,
             vault.audited,
@@ -182,14 +184,8 @@ class TokenResources:
         if self.held > self._need():  # a token a release kept for this harvest
             self.running += 1
             return True
-        if self.running >= self.floor:  # UX-2670: the running makes first
-            if not self._idle:
-                self._stock.release(resources)
-                self._arm()
-                return False
-            self._idle -= 1
         try:
-            data = os.read(self.fd, 1)
+            data = None if self._makes_first() else os.read(self.fd, 1)
         except BlockingIOError:
             data = None
         except OSError as error:  # a raise here loses what this harvest popped, and bst hangs with none running
@@ -205,6 +201,16 @@ class TokenResources:
             self.booked += 1
             _count_acquire(self.ledger)
         self.running += 1
+        return True
+
+    def _makes_first(self):
+        """UX-2670: past the floor with no token left over by a grace; one that was is this build's."""
+        if self.running < self.floor:
+            return False
+        self._idle -= 1
+        if self._idle >= 0:
+            return False
+        self._idle = 0
         return True
 
     def release(self, resources):
@@ -364,7 +370,9 @@ def install(vault_fd, ledger, audited, tickets=None, floor=None):
     `floor` the builds that keep today's hand-over (None: all of them)."""
     build = importlib.import_module("buildstream._scheduler.queues.buildqueue")  # bst's own, loaded already
     base = importlib.import_module("buildstream._scheduler.queues.queue")
-    wrap(build.BuildQueue, base.Queue, Vault(vault_fd, ledger, audited, tickets=tickets, floor=floor))
+    vault = Vault(vault_fd, ledger, audited, tickets=tickets)
+    vault.floor = floor
+    wrap(build.BuildQueue, base.Queue, vault)
     wrap_ended(importlib.import_module("buildstream._scheduler.jobs.job").Job, "terminate")
     wrap_ended(importlib.import_module("buildstream.utils"), "_kill_process_tree", live_pid=True)
 

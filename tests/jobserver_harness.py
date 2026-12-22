@@ -427,7 +427,8 @@ class MiniBst:
         self.loop, self._sched_handle, self.terminated, self._active_jobs = loop, None, False, []
         self.ready, self.started, self.stopped_with = 0, 0, []  # elements left ready when a loop stopped unterminated
         self.resources = stock or StockResources(builders)
-        books = _bst_scheduler.Vault(vault, ledger, audited, identity, tickets, floor)
+        books = _bst_scheduler.Vault(vault, ledger, audited, identity, tickets)
+        books.floor = floor
         self.tokens = _bst_scheduler.TokenResources(self.resources, self, books)
 
     def _sched(self):
@@ -2316,7 +2317,8 @@ class Harness:
         bst = self.bst = MiniBst(
             loop, builders, self.vault, self.ledger, True, identity, tickets=self.tickets_fd, floor=floor
         )
-        books = _bst_scheduler.Vault(self.vault, self.ledger, True, identity, self.tickets_fd, floor)
+        books = _bst_scheduler.Vault(self.vault, self.ledger, True, identity, self.tickets_fd)
+        books.floor = floor
         holder.tokens.append(bst.tokens)
         while True:
             self._park("wait", sys._getframe(0))

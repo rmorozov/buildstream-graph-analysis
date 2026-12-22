@@ -111,7 +111,7 @@ def test_the_walk_kills_bst_at_each_park_site(tmp_path):
     tail's two refreshes, and a bst restarts before the last keeper's D. UX-2236: an orphan takes vault bytes rowless;
     the vault loses and mints a byte of the final scheduler refund."""
     landed, rows = jobserver_harness.collections.Counter(), set()
-    for seed in range(SEEDS):
+    for seed in range(2 * SEEDS):
         with pytest.MonkeyPatch.context() as patch:
             harness = jobserver_harness.walk(tmp_path / str(seed), patch, seed, scheduler=True)
         landed.update(harness.landed)

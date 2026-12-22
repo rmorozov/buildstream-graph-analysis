@@ -65,6 +65,11 @@ class PoolStopped:
     admission_grants: int = 0
 
 
+def builds_floor(ceiling: int) -> int:
+    """UX-2670: the builds bst keeps its slots for; the rest start only on a token no running make takes."""
+    return max(2, ceiling // 4)
+
+
 class Pool:
     def __init__(self, spec: Optional[PoolSpec]):
         self.spec = spec
@@ -146,6 +151,7 @@ class Pool:
             "BST_TRACE_PROXY_DIR": self._dir("proxies") if self._broker is not None else None,
             "BST_TRACE_ADMISSION_BROKER_DIR": self._dir("admission_proxies") if self._admission is not None else None,
             AUDITED_ENV: "1" if wrapper_audit_owned(self._controller, self._broker) else None,
+            "BGA_BST_PATCH_FLOOR": str(builds_floor(self.spec.width)) if self.spec and self.spec.patched else None,
             "BGA_BST_PATCH_TICKETS": self.tickets_path if self._tickets is not None else None,
         }
 

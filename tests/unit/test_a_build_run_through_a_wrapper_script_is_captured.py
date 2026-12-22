@@ -4,6 +4,7 @@ A fake `bst` on PATH stands in for BuildStream: the wrapper reaches it through b
 which records the first `bst build` as `run_wrapped` records a direct one.
 """
 
+import json
 import os
 import pathlib
 import re
@@ -103,6 +104,50 @@ def test_a_snapshot_with_no_bst_build_leaves_no_husk(project, capsys, monkeypatc
     assert code == bst_run_wrapped.NO_BST_BUILD_EXIT
     assert run_store.list_snapshots(str(proj)) == []
     assert "Nothing was kept" in capsys.readouterr().err
+
+
+def test_a_refused_patch_version_leaves_no_run_directory(project, capsys, monkeypatch):
+    """UX-2231: the real tracer's refusal, its preflight reading a version `main`'s did not."""
+    proj, env = project
+    monkeypatch.setenv("PATH", env["PATH"])
+    monkeypatch.setenv("BGA_NO_PROGRESS", "1")
+    read = iter(["2.8.2", "2.8.3"])
+    monkeypatch.setattr(tracer, "bst_patch_preflight", lambda cmd, env, cwd=None: (list(cmd), next(read)))
+    flags = ["--project", str(proj), "--no-progress", "--jobserver", "2", "--bst-patch", "jobserver"]
+    code = bga_snapshot.main([*flags, "--", "bst", "build", "t.bst"])
+    lines = capsys.readouterr().err.splitlines()
+    assert code == bst_run_wrapped.NO_BST_BUILD_EXIT
+    assert lines[-1] == tracer.BST_PATCH_CHANGED.format("2.8.2", "2.8.3")
+    assert run_store.list_snapshots(str(proj)) == []
+    bga_snapshot.main(["--project", str(proj), "--list", "--format", "json"])
+    assert json.loads(capsys.readouterr().out)["snapshots"] == []
+
+
+@pytest.mark.parametrize(
+    "writes_log, status, kept",
+    [(False, 2, False), (True, 2, True), (False, 130, True)],
+    ids=["refused-before-any-build", "bst-exited-2", "interrupted-before-the-build"],
+)
+def test_a_bst_command_keeps_its_directory_unless_refused(project, capsys, monkeypatch, writes_log, status, kept):
+    proj, env = project
+    monkeypatch.setenv("PATH", env["PATH"])
+    monkeypatch.setenv("BGA_NO_PROGRESS", "1")
+
+    def stand_in(argv):
+        if writes_log:
+            log = pathlib.Path(argv[argv.index("--wrapped-log") + 1])
+            log.write_text("[wrapper][2026-10-03 14:48:15,759] INFO: Executing command: bst build t.bst\n")
+        print("bga: nothing was captured", file=sys.stderr)
+        return status
+
+    monkeypatch.setattr(tracer, "main", stand_in)
+    code = bga_snapshot.main(["--project", str(proj), "--no-progress", "--", "bst", "build", "t.bst"])
+    err = capsys.readouterr().err
+    assert code == status
+    assert len(run_store.list_snapshots(str(proj))) == int(kept)
+    if not kept:
+        assert err.splitlines()[-1] == "bga: nothing was captured"
+        assert "Re-run with --diagnose" not in err
 
 
 def test_a_wrapper_with_a_jobserver_is_refused_before_the_hook_compiles(project, capsys, monkeypatch):

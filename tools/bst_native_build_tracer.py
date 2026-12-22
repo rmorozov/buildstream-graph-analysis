@@ -3781,11 +3781,14 @@ def run_traced_build(
                             keeper = getattr(cmd, "keeper", None)  # UX-2220: its kill step is the keeper's
                             cmd = getattr(cmd, "launch", cmd)  # UX-2212: the patched launch, last use of cmd
                             proc = start_build(cmd, keeper, cwd=project_dir, env=env)
+                            owner.building = True  # UX-1931: a signal now stops it, and leaves the report its minute
                             try:
                                 returncode = wait_open(proc, owner)
                             except BaseException:
                                 shutdown_build_group(proc, emit=lambda line: print(line, file=sys.stderr))
                                 raise
+                            finally:
+                                owner.building = False
                 except KeyboardInterrupt as stop:
                     # The trace is already on disk; `copy_out` in the `finally`
                     # below is what saves it. Re-raised after it as

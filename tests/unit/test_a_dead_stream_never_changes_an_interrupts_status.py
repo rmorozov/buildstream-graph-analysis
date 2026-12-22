@@ -199,10 +199,11 @@ def test_a_ctrl_c_that_cuts_a_stuck_report_still_says_so(tmp_path):
         assert b"refused a write (its reader stopped reading)" in got
 
 
-def test_a_wrappers_stopped_build_leaves_its_report_a_minute(tmp_path):
-    """The one signal came while a build ran under the wrapper: its report waits past `STALL_S`, as a direct one's does."""
+@pytest.mark.parametrize("log", [True, False], ids=["wrapper", "no log"])
+def test_a_stopped_build_leaves_its_report_a_minute(tmp_path, log):
+    """The one signal came while a build ran, under a wrapper or with no log of it: its report waits past `STALL_S`."""
     slow = capture_cells.SLOW_REPORT.replace("0.5", "1.5")
-    with Cell(tmp_path, wrapper="#!/bin/sh\nbst build core.bst\n", patch=slow) as cell:
+    with Cell(tmp_path, wrapper="#!/bin/sh\nbst build core.bst\n" if log else None, patch=slow, log=log) as cell:
         reader, writer = os.pipe()
         cell.start(stdout=writer, stderr=writer)
         cell.built()

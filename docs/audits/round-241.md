@@ -20,7 +20,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 | bst on the terminal, which closes (2.8.2) | over 45 s, 15 sandboxes stopped | 0.1 s, none left |
 | 500 seeded storm captures (3.13, 3.11) | - | 0 wrong |
 
-UX-1931's Outcome carries the commands and the 110 mutations.
+UX-1931's Outcome carries the commands and the 111 mutations.
 
 ## What a user sees change
 

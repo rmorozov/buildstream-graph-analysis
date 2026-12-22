@@ -88,8 +88,10 @@ class Repo:
             "GIT_AUTHOR_DATE": when,
             "GIT_COMMITTER_DATE": when,
         }
+        # A commit's detached maintenance races a copy of the repository.
+        quiet = ("-c", "maintenance.auto=false", "-c", "gc.auto=0")
         return subprocess.run(
-            ["git", "-C", str(self.root), *args], check=True, capture_output=True, text=True, env=env
+            ["git", *quiet, "-C", str(self.root), *args], check=True, capture_output=True, text=True, env=env
         ).stdout
 
     def write(self, path: str, text: str) -> None:

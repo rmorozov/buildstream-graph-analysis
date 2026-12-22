@@ -721,3 +721,60 @@ class TestACustomSourceKind:
         repo.commit("custom", **{name: text.replace("%s", "path") for name, text in self.FILES.items()})
         repo.touch("files/mirrored/f")
         assert rekeyed(repo) == ["mirrored.bst"]
+
+
+class TestProjectConfIsReadAsBuildStreamReadsIt:
+    """BuildStream 2.8.2: `options` once includes are composed, `defaults` and `element-path` before any."""
+
+    F = "options:\n  extra:\n    type: bool\n    description: d\n    default: False\n  f:\n    type: bool\n    description: d\n    default: {}\n"
+    CHOICE = "kind: stack\n(?):\n- f:\n    depends:\n    - other.bst\n"
+
+    @pytest.mark.parametrize("default", [True, False])
+    def test_an_option_declared_in_an_include(self, repo, default):
+        repo.commit(
+            "options",
+            **{
+                "project.conf": "name: p\nelement-path: elements\n(@): include/options.yml\n",
+                "include/options.yml": self.F.format(default) + "(?):\n- f:\n    variables:\n      v: '1'\n",
+                "elements/choice.bst": self.CHOICE,
+            },
+        )
+        project = ProjectGraph(str(repo.project))
+        assert (project.options, project.unreadable) == ({"extra": False, "f": default}, [])
+        assert project.variables.get("v") == ("1" if default else None)
+        assert (("other.bst", "choice.bst", "build") in project.edges) is default
+        assert ProjectGraph(str(repo.project), {"f": "True"}).options["f"] is True
+
+    def test_a_junctions_option_declared_in_an_include(self, repo):
+        repo.commit(
+            "junction",
+            **{
+                "sub/project.conf": "name: sub\n(@): options.yml\n",
+                "sub/options.yml": self.F.format("False"),
+                "sub/inc.yml": "(?):\n- f:\n    (@): deep.yml\n",
+                "sub/deep.yml": "variables:\n  v: '1'\n",
+                "elements/j.bst": "kind: junction\nsources:\n- kind: local\n  path: sub\n",
+                "elements/reads.bst": "kind: manual\n(@): j.bst:inc.yml\n",
+            },
+        )
+        assert ProjectGraph(str(repo.project)).unreadable == []
+
+    @pytest.mark.parametrize(("raw", "read"), [("", []), ("defaults:\n  targets:\n  - top.bst\n", ["top.bst"])])
+    def test_defaults_and_element_path_in_an_include_are_not_read(self, repo, raw, read):
+        repo.commit(
+            "include",
+            **{
+                "project.conf": churn_project.FILES["project.conf"].replace("- include/conf.yml", "- include/late.yml")
+                + raw,
+                "include/late.yml": "element-path: files\ndefaults:\n  targets:\n  - base.bst\n",
+            },
+        )
+        document = replayed(repo)
+        assert (document["graph"]["targets"], document["unreadable"]) == (read, [])
+
+
+def test_the_fixture_starts_no_background_maintenance(repo, tmp_path, monkeypatch):
+    monkeypatch.setenv("GIT_TRACE", str(tmp_path / "trace"))
+    repo.touch("files/other/x")
+    trace = (tmp_path / "trace").read_text(encoding="utf-8")
+    assert "commit" in trace and "maintenance run" not in trace

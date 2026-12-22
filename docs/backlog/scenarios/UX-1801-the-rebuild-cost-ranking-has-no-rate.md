@@ -112,5 +112,16 @@ refused; the first line names the run and the commits left out.
 **Deviation.** `mask_sum` was factored out of `weighted_sum` in `bga/graph/edg.py`; classes read the composed
 `project.conf`. The ranking covers what the run built: a whole-project capture is what prices the project.
 
-**Codex** (r5016881044): the price was the longest task of any kind, so a fetch longer than its build was the price. Only
-successful BUILD tasks are priced now; the old line reds the new cell. The fdsdk figures do not move.
+**Codex** (r5016881044): a fetch longer than its build was the price. Only successful BUILD tasks are priced now; the old
+line reds the new cell. The fdsdk figures do not move, here or below.
+
+**Codex, second reading** (r5017229736): `defaults` in an include is not read, as BuildStream 2.8.2 does not (`bst show`
+with `targets: [b.bst]` only in an include shows every element; under `(?)` it refuses); a cell pins it. The sweep of raw
+`project.conf` reads found one defect: `options` in an include, this project's or a junction's, was undeclared. Also:
+the never-ending pattern is `a.*b` (CodeQL), its message cuts a long name, and the fixture starts no git maintenance.
+
+| mutation | red | mutation | red |
+|---|---|---|---|
+| project options raw | 2 | junction options raw | 1 |
+| first reading's memos kept | 2 | `defaults` composed | 1 |
+| no budget, maintenance on | 1, 1 | name not cut | 1 |

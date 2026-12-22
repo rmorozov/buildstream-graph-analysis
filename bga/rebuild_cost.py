@@ -98,6 +98,7 @@ def classify(names, rules: list, rest: str, budget_s: float = MATCH_BUDGET_S) ->
                         break
     except _Expired:
         label, pattern, name = (printable(part) for part in running)
+        name = name if len(name) <= 80 else f"{name[:79]}…"
         raise ProjectError(
             f"{CLASSES_KEY} entry '{label}={pattern}' in project.conf took over {budget_s:g} s on the element "
             f"names (at {name}): simplify the pattern."

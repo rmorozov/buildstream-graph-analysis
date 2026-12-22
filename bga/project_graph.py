@@ -203,6 +203,10 @@ def resolve_options(declared, overrides: dict) -> dict:
     return {name: _option_value(name, _mapping(spec), overrides.get(name)) for name, spec in declared.items()}
 
 
+#: What `_declared_options` reads aside.
+_MEMOS = ("_problems", "_included", "_self_staging", "_junctions", "_junction_options")
+
+
 class ProjectGraph:
     """`elements` {name: kind}, `edges` (predecessor, successor, type), `owners` {path: elements it keys}."""
 
@@ -219,7 +223,6 @@ class ProjectGraph:
             conf = self._load("project.conf")
         except _Refused as refused:
             raise ProjectError(f"project.conf {refused}.") from None
-        self.options = resolve_options(conf.get("options"), overrides or {})
         # BuildStream reads `element-path` before any include, and its default is the project's root.
         declared_path = conf.get("element-path")
         if declared_path is not None and not isinstance(declared_path, str):
@@ -229,10 +232,13 @@ class ProjectGraph:
             raise ProjectError(f"element-path {self.element_path!r} leads outside the project.")
         self._junctions: dict[str, dict] = {}
         self._junction_options: dict[str, dict] = {}
+        self._exported: dict = {}
+        declared = self._declared_options(conf, "project.conf")
+        self.options = resolve_options(declared, overrides or {})
         # What `%{...}` in a junction's `config: options:` can name: the options this project exports.
         self._exported = {
             str(spec["variable"]): self.options[name]
-            for name, spec in _mapping(conf.get("options")).items()
+            for name, spec in declared.items()
             if isinstance(spec, dict) and "variable" in spec
         }
         included = {"project.conf"}
@@ -376,6 +382,20 @@ class ProjectGraph:
         options = self.options if through is None else self._options_of(through)
         return _mapping(self._includes(self._conditions(raw, options), where, files, stack, through))
 
+    def _declared_options(self, conf: dict, rel: str, through: Optional[str] = None) -> dict:
+        """A project's `options:`, its includes composed: BuildStream refuses one under a `(?)`."""
+        kept = {name: getattr(self, name) for name in _MEMOS}
+        for name, memo in kept.items():  # what is read before the options are known is read again
+            setattr(self, name, memo.copy())
+        try:
+            plain = {key: value for key, value in conf.items() if key != "(?)"}
+            return _mapping(_mapping(self._includes(plain, rel, set(), [rel], through)).get("options"))
+        except (_Refused, RecursionError):
+            return _mapping(conf.get("options"))
+        finally:
+            for name, memo in kept.items():
+                setattr(self, name, memo)
+
     def _compose(self, rel: str, files: set) -> dict:
         try:
             return self._compose_node(self._load(rel), rel, files, [rel])
@@ -414,7 +434,7 @@ class ProjectGraph:
             declared: dict = {}
             if conf:
                 try:
-                    declared = _mapping(self._load(conf).get("options"))
+                    declared = self._declared_options(self._load(conf), conf, junction)
                 except _Refused as refused:
                     self._name("include", conf, f"{refused} (the project of {junction})")
             given = _mapping(_mapping(self._junction_node(junction).get("config")).get("options"))

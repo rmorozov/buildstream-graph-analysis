@@ -225,8 +225,9 @@ class TestTheProjectDeclaresItsClasses:
 
     def test_a_pattern_that_never_ends_is_refused_by_name(self):
         before, timer = signal.getsignal(signal.SIGALRM), signal.getitimer(signal.ITIMER_REAL)[0]
-        with pytest.raises(ProjectError, match=r"entry 'slow=\(a\+\)\+\$' .* took over 0.2 s .*simplify"):
-            classify(["a" * 60 + "!"], [("slow", re.compile(r"(a+)+$"))], "other", budget_s=0.2)
+        with pytest.raises(ProjectError, match=r"entry 'slow=a\.\*b' .* took over 0.2 s .*simplify") as refused:
+            classify(["a" * 200_000], [("slow", re.compile(r"a.*b"))], "other", budget_s=0.2)
+        assert len(str(refused.value)) < 250, "a long name is cut"
         assert signal.getsignal(signal.SIGALRM) == before
         left = signal.getitimer(signal.ITIMER_REAL)[0]
         assert left <= timer and bool(left) == bool(timer), "an outer alarm is put back"

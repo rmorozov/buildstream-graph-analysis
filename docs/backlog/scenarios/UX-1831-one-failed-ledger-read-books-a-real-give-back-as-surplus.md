@@ -166,3 +166,12 @@ reuse of `inv`, real TERM and HUP to stop.
    5/4, the same on main). Filed as `UX-2730`.
 5. Found while answering: `_living` asked its holders in a set's order, so seed 51's walk moved with the hash seed (14 of 64
    missed its defer). Answer: row order.
+
+### Pass 5 (52a3b51a1, the answers to pass 4; its scripts: `breaker-5/`)
+
+**new Highs: 0**
+
+1. **Medium · ordering** - a holder tagged with the element holds a vault token first and a proxy token second: the exit
+   closed the second, and its row, read back, closes the first (`r3.py rs_ve`). The lost token is pre-existing, the readers'
+   disagreement new. Answer: the exit leaves only the vault holds after the last one it paid; one before it closes with it,
+   as on main - 3 of 4 and `balanced` False, never a mint. No breaker ran on this answer: it returns that shape to main's.

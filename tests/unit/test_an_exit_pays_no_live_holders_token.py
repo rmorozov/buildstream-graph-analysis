@@ -883,3 +883,25 @@ def test_a_stop_closes_the_holds_of_a_claim_that_could_read_nothing(make_rig, mo
     rig.broker.stop()
     (final,) = (row for row in rig.rows("final") if row["source"] == "broker")
     assert (final["balanced"], final["vault"], final["outstanding"]) == (True, rig.pool, 0)
+
+
+@MODES
+@pytest.mark.parametrize("first", ["vault", "proxy"])
+def test_an_exits_close_reads_back_as_the_holds_it_closed(make_rig, mode, first):  # noqa: F811
+    """One dead holder, tagged, of a vault token and a proxy one: a fresh reader of the ledger finds what the broker has."""
+    rig = make_rig(mode=mode)
+    rig.start()
+    rig.broker.tick()
+    holder = rig.sleeper()
+    for fd in (rig.vault, rig.proxy["e"])[:: 1 if first == "vault" else -1]:
+        rig.take(fd, holder.pid, element="e")
+    rig.reap(holder)
+    rig.exit()
+    for _ in range(3):
+        _tick(rig)
+    fresh = broker_mod._HolderTail(str(rig.ledger))
+    fresh.refresh()
+    seen = {key: [hold[:2] for hold in holds] for key, holds in fresh.holds.items() if holds}
+    assert seen == {key: [hold[:2] for hold in holds] for key, holds in rig.broker._holders.holds.items() if holds}
+    assert [row["tokens"] for row in rig.rows("closed")] == [2 if first == "vault" else 1]
+    assert rig.peek(rig.vault) == rig.pool - (first == "vault")  # lost, as before this round: never minted

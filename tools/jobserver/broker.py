@@ -527,8 +527,12 @@ class Broker:
         return list(itertools.takewhile(lambda run: run[0] in self._unclosed, runs))
 
     def _tagged(self, element: str, holds) -> list:
-        """`element`'s own-tagged `holds` its exit pays: never one drawn from the vault."""
-        return [hold for hold in holds if hold[3] == element and self._source(hold[4], hold[3])[0] != "vault"]
+        """`element`'s own-tagged `holds` its exit closes: none drawn from the vault, but one before the last it paid - a
+        `closed` row takes the oldest first, so every reader would close that one."""
+        mine = [hold for hold in holds if hold[3] == element]
+        while mine and self._source(mine[-1][4], element)[0] == "vault":
+            mine.pop()
+        return mine
 
     def _close_group(self, holders: _HolderTail, key: tuple, element: str, group: list) -> None:
         tokens = sum(hold[1] for hold in group)

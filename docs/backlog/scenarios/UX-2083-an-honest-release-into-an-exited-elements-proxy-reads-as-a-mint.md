@@ -57,7 +57,8 @@ Mutation:  the exit pays a live holder (red); the look made after the read (red)
 Class:     product (R4)
 Invariant: UX-1831's. Residuals: a holder whose acquire row never landed, was erased, or lands after the payment is unknown
            and paid at the exit; a process that gave its token back and lives on hides one
-           rowless token of the same exit until it ends, as does a proxy that is never quiet (its byte may still be coming); an unstamped holder's reused pid reads alive (UX-2085), its token out until stop.
+           rowless token of the same exit until it ends, as does a proxy that is never quiet (its byte may still be coming); an unstamped holder's reused pid reads alive (UX-2085), its token out until stop. A vault
+           token held under a proxy one by a holder tagged with the element closes with the exit, unpaid (pass 5).
 Proof:     "Does somebody still hold it?" - the kernel's process table, for the pid (and start) the holder's own acquire
            row names; the row is read by the payment's own read of the ledger, or the holder is unknown.
 Split:     with UX-1831: the same functions.

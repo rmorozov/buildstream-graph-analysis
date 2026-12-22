@@ -375,6 +375,7 @@ BST_FAULTS["call_soon"] = ("raise",)  # a closing loop's RuntimeError, inside re
 ORPHAN_END_P, KEEPER_D_P, KEEPER_KILLED_P, KEEPER_GIVE_UP_P = 0.15, 0.2, 0.001, 0.01
 #: UX-2236: an orphan's plain make takes vault bytes rowless; the vault loses or mints a byte of a scheduler refund
 ROWLESS_P, ROWLESS_MAX, SCHED_REFUND_FAULT_P = 0.6, 2, 0.5
+BST_FLOORS, TIMER_P = (None, 1, 2, 3), 0.5  # UX-2670: the builds guaranteed; a waiting timer's odds an idle turn
 
 
 class StockResources:
@@ -406,13 +407,13 @@ class BstJob:
 class MiniBst:
     """2.8.2's `Scheduler._sched`, `job_completed`, `terminate`, `_interrupt_event`, `Queue.harvest_jobs`, `_job_done`
     and `Job._parent_child_completed`'s tail over the real `TokenResources`, as they read where a token moves; any
-    loop with `call_soon`, `add_reader`, `remove_reader` and `stop` (asyncio's, or `VirtualLoop`)."""
+    loop with `call_soon`, `call_later`, `add_reader`, `remove_reader` and `stop` (asyncio's, or `VirtualLoop`)."""
 
-    def __init__(self, loop, builders, vault, ledger=None, audited=True, identity=None, stock=None, tickets=None):
+    def __init__(self, loop, builders, vault, ledger=None, audited=True, identity=None, stock=None, tickets=None, floor=None):
         self.loop, self._sched_handle, self.terminated, self._active_jobs = loop, None, False, []
         self.ready, self.started, self.stopped_with = 0, 0, []  # elements left ready when a loop stopped unterminated
         self.resources = stock or StockResources(builders)
-        books = _bst_scheduler.Vault(vault, ledger, audited, identity, tickets)
+        books = _bst_scheduler.Vault(vault, ledger, audited, identity, tickets, floor)
         self.tokens = _bst_scheduler.TokenResources(self.resources, self, books)
 
     def _sched(self):
@@ -474,7 +475,7 @@ class VirtualLoop:
 
     def __init__(self, harness, handler):
         self.harness, self.handler, self.ready, self.readers = harness, handler, collections.deque(), {}
-        self.batch, self.stopping, self.closed = 0, False, False
+        self.batch, self.stopping, self.closed, self.timers = 0, False, False, []
 
     def call_soon(self, callback, *args):
         if self.harness._park("call_soon", sys._getframe(1)) == "raise":
@@ -485,6 +486,13 @@ class VirtualLoop:
     def post(self, callback, *args, task=False):
         """`call_soon_threadsafe`: a job thread's end, a signal."""
         self.ready.append((callback, args, task))
+
+    def call_later(self, _delay, callback, *args):
+        """UX-2670: a timer the walk fires at some idle turn, whatever its delay; a cancelled one never."""
+        timer = types.SimpleNamespace(callback=callback, args=args)
+        timer.cancel = lambda: self.timers.remove(timer) if timer in self.timers else None
+        self.timers.append(timer)
+        return timer
 
     def add_reader(self, fd, callback):
         self.readers[fd] = callback
@@ -503,6 +511,10 @@ class VirtualLoop:
                 self.closed = True  # `run_forever` returns, `close` drops what is still queued
                 return
             self.ready.extend((cb, (), False) for fd, cb in list(self.readers.items()) if self.harness.count(fd))
+            if self.timers and self.harness.floor_rng.random() < TIMER_P:
+                self.harness.landed["bst timer fired"] += 1
+                timer = self.timers.pop(0)
+                self.ready.append((timer.callback, timer.args, False))
             self.batch = len(self.ready)
             if not self.batch:
                 return
@@ -567,8 +579,9 @@ class Harness:
         self.rng = random.Random(seed) if seed is not None else None
         # UX-2213: bst under the patch - its rng, process, loop thread, a SIGSTOP's steps left, its end
         self.scheduler, self.bst_rng = scheduler, random.Random(f"bst-{seed}") if scheduler else None
+        self.floor_rng = random.Random(f"floor-{seed}")  # UX-2670: a stream of its own, so bst's draws stand
         self.bst, self.bst_client, self.bst_actor, self.bst_suspended, self.bst_ending = None, None, None, 0, False
-        self.bst_swallowed, self.bst_enqueued, self.bst_stderr = [], 0, None
+        self.bst_swallowed, self.bst_enqueued, self.bst_stderr, self.bst_deaf = [], 0, None, False
         self.keepers, self.latch_fds, self.keeper_rng = [], [], random.Random(f"keeper-{seed}")  # UX-2220
         self.stamped = stamped  # UX-1534: the client writes its start time, as `token.c` does
         self.cpu_rng = random.Random(f"cpu-{seed}")
@@ -2285,8 +2298,11 @@ class Harness:
         loop.closed = True  # no run yet
         builders = self.bst_rng.randint(2, 6)
         identity = (holder.pid, holder.start)
-        bst = self.bst = MiniBst(loop, builders, self.vault, self.ledger, True, identity, tickets=self.tickets_fd)
-        books = _bst_scheduler.Vault(self.vault, self.ledger, True, identity, self.tickets_fd)
+        floor = self.floor_rng.choice(BST_FLOORS)
+        bst = self.bst = MiniBst(
+            loop, builders, self.vault, self.ledger, True, identity, tickets=self.tickets_fd, floor=floor
+        )
+        books = _bst_scheduler.Vault(self.vault, self.ledger, True, identity, self.tickets_fd, floor)
         holder.tokens.append(bst.tokens)
         while True:
             self._park("wait", sys._getframe(0))
@@ -2323,7 +2339,9 @@ class Harness:
         kinds = BST_FAULTS.get(actor.site)
         if actor.site == "call_soon" and actor.frame.f_code.co_filename != _bst_scheduler.__file__:
             kinds = None  # bst's own `_sched` and `terminate` do not raise there
-        return self.bst_rng.choice(kinds) if kinds and self.bst_rng.random() < BST_FAULT_P else None
+        fault = self.bst_rng.choice(kinds) if kinds and self.bst_rng.random() < BST_FAULT_P else None
+        self.bst_deaf = self.bst_deaf or (fault == "EIO" and actor.site == "read")  # a failed read arms nothing
+        return fault
 
     def _bst_gone(self, holder, how, in_flight=False):
         """bst's process ends: booked tokens the audit's (O until it refunds), the rest lost (X); a zombie until reaped."""
@@ -2453,6 +2471,11 @@ class Harness:
             self.violations.append(f"bst holds {tokens.held} tokens for {tokens.running} builds, no settle queued")
         if (bst.resources.used, tokens.running) != (jobs, jobs):
             self.violations.append(f"bst's stock counts {bst.resources.used}, its tokens {tokens.running}: {jobs} jobs")
+        waking = tokens._armed is bst.loop or (tokens._look is not None and tokens._look[0] is bst.loop)
+        self.bst_deaf = self.bst_deaf and not waking
+        idle = not (bst.loop.closed or bst.loop.stopping or bst.loop.ready or bst._sched_handle or bst.terminated)
+        if idle and bst.ready and 0 < jobs < bst.resources.builders and not (waking or self.bst_deaf):  # UX-2670
+            self.violations.append(f"bst refused {bst.ready} ready element(s) with no reader and no timer: nothing wakes")
 
     def _host_step(self):
         """With `HOST_P`, one move of a host client: a new one on a running element's proxy or a FIFO of its own, a

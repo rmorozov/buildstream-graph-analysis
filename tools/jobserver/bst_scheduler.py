@@ -7,8 +7,10 @@ spends a token it already holds, else reads one vault byte non-blocking, else ar
 A release keeps its token for the same iteration's harvest; `settle`, queued by `call_soon` behind that harvest,
 writes the excess home; a release that leaves no build running settles at once. UX-2221: with a withdraw ticket
 waiting (`tickets`, the controller's FIFO), a release gives up its kept token at once; every token going home reads a
-ticket first, after its release row, and one read is a token destroyed. `release` and `settle` never raise: an error is one line through `say`. Rows are
-`acquire` / `release`, tool `bst-scheduler`, keyed `(pid, "", "", start)`, framed as every ledger writer's.
+ticket first, after its release row, and one read is a token destroyed. UX-2670: with `floor` builds running a release
+sends its token home before the harvest, and a reservation reads only once the vault stayed readable for `GRACE_S`.
+`release` and `settle` never raise: an error is one line through `say`. Rows are `acquire` / `release`, tool
+`bst-scheduler`, keyed `(pid, "", "", start)`, framed as every ledger writer's.
 `selftest()` is check mode's: install on a stub queue, then rows on a scratch ledger over a private FIFO.
 UX-2236: `install` also wraps `Job.terminate` and `utils._kill_process_tree` to set `ended` first (a live pid only).
 
@@ -33,6 +35,7 @@ import weakref
 
 TOOL = "bst-scheduler"
 ACQUIRES = ".acquires"
+GRACE_S = 0.1  # UX-2670: a token still in the vault this long after it was seen is one no make was waiting for
 _EVERY = weakref.WeakSet()  # UX-2220: every TokenResources this bst made; one freed holds nothing a loop moves
 
 
@@ -117,8 +120,8 @@ class Vault:
     """The vault's fd, fstat'd once, and the books its tokens go to: the ledger, whether an audit refunds a refused
     release, and the holder `(pid, start)` its rows name."""
 
-    def __init__(self, fd, ledger=None, audited=False, identity=None, tickets=None):
-        self.fd, self.ledger, self.audited, self.tickets = fd, ledger, audited, tickets
+    def __init__(self, fd, ledger=None, audited=False, identity=None, tickets=None, floor=None):
+        self.fd, self.ledger, self.audited, self.tickets, self.floor = fd, ledger, audited, tickets, floor
         self.pid, self.start = identity if identity is not None else (os.getpid(), start_time())
         info = os.fstat(fd)
         self.fifo = f"{info.st_dev}:{info.st_ino}"
@@ -130,6 +133,7 @@ class TokenResources:
     def __init__(self, stock, scheduler, vault):
         self._stock, self._scheduler, self.fd = stock, scheduler, vault.fd
         self.tickets = getattr(vault, "tickets", None)  # UX-2221
+        self.floor = getattr(vault, "floor", None) or sys.maxsize  # UX-2670: builds that take a token as a make does
         self.ledger, self.audited, self.pid, self.start, self.fifo = (
             vault.ledger,
             vault.audited,
@@ -142,6 +146,8 @@ class TokenResources:
         self.booked = 0  # of `held`, those whose acquire row landed
         self.kept = 0  # booked tokens whose release row was refused: the audit's (token.c's rule)
         self._armed = None  # the loop whose reader is ours
+        self._look = None  # UX-2670: (its loop, the timer) while a readable vault is given GRACE_S to the makes
+        self._idle = False  # one build past the floor may read: the vault stayed readable through the grace
         self._ticket, self._pending, self._deferred = 0, False, False
         self._thread = threading.get_ident()
         _EVERY.add(self)
@@ -165,7 +171,9 @@ class TokenResources:
         if not self._stock.reserve(resources, exclusive, peek=peek):
             return False
         if peek:
-            return self.running == 0 or self.held > self._need() or _readable(self.fd) > 0
+            if self.running == 0 or self.held > self._need():
+                return True
+            return (self.running < self.floor or self._idle) and _readable(self.fd) > 0
         if not self._on_loop("reserve"):
             return True
         if self.running == 0:  # bst's own implicit slot
@@ -174,6 +182,11 @@ class TokenResources:
         if self.held > self._need():  # a token a release kept for this harvest
             self.running += 1
             return True
+        if self.running >= self.floor and not self._idle:  # UX-2670: the running makes first
+            self._stock.release(resources)
+            self._arm()
+            return False
+        self._idle = False
         try:
             data = os.read(self.fd, 1)
         except BlockingIOError:
@@ -201,11 +214,12 @@ class TokenResources:
         try:
             if not self._on_loop("release"):
                 return
-            self.running = max(self.running - 1, 0)
+            self.running, self._idle = max(self.running - 1, 0), False
             if self.running == 0:
                 self.settle()
                 return
-            if self.held > self._need() and self._ticket_waiting():  # a pending withdraw before the harvest
+            # UX-2221: a pending withdraw before the harvest; UX-2670: past the floor, the makes before it
+            if self.held > self._need() and (self.running >= self.floor or self._ticket_waiting()):
                 self._home_one()
             if not self._pending:
                 self._queue(deferred=False)
@@ -266,14 +280,32 @@ class TokenResources:
 
     def _arm(self):
         loop = self._scheduler.loop
-        if self._armed is not loop:
-            loop.add_reader(self.fd, self._woken)
-            self._armed = loop
+        if self._armed is loop:
+            return
+        if self._look is not None and self._look[0] is loop:
+            if self.running >= self.floor:
+                return  # its timer looks again
+            self._look[1].cancel()  # a build under the floor waits for no grace
+        self._look = None
+        loop.add_reader(self.fd, self._woken)
+        self._armed = loop
 
     def _woken(self):
         loop, self._armed = self._armed, None
         if loop is not None:
             loop.remove_reader(self.fd)
+            if self.running >= self.floor:
+                self._look = (loop, loop.call_later(GRACE_S, self._looked))
+                return
+        self._scheduler._sched()
+
+    def _looked(self):
+        """UX-2670: the grace is over; a token still there starts one build, none re-arms the reader."""
+        self._look = None
+        if self.running >= self.floor and _readable(self.fd) <= 0:
+            self._arm()
+            return
+        self._idle = True
         self._scheduler._sched()
 
 
@@ -319,11 +351,12 @@ def wrap(build_queue, base, vault):
     build_queue.__init__ = __init__
 
 
-def install(vault_fd, ledger, audited, tickets=None):
-    """Wrap BuildStream's own BuildQueue over the vault `vault_fd`; `tickets` the withdraw-ticket FIFO or None."""
+def install(vault_fd, ledger, audited, tickets=None, floor=None):
+    """Wrap BuildStream's own BuildQueue over the vault `vault_fd`; `tickets` the withdraw-ticket FIFO or None;
+    `floor` the builds that keep today's hand-over (None: all of them)."""
     build = importlib.import_module("buildstream._scheduler.queues.buildqueue")  # bst's own, loaded already
     base = importlib.import_module("buildstream._scheduler.queues.queue")
-    wrap(build.BuildQueue, base.Queue, Vault(vault_fd, ledger, audited, tickets=tickets))
+    wrap(build.BuildQueue, base.Queue, Vault(vault_fd, ledger, audited, tickets=tickets, floor=floor))
     wrap_ended(importlib.import_module("buildstream._scheduler.jobs.job").Job, "terminate")
     wrap_ended(importlib.import_module("buildstream.utils"), "_kill_process_tree", live_pid=True)
 

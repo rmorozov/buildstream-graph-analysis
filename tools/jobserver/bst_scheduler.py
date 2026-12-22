@@ -173,9 +173,8 @@ class TokenResources:
         if not self._stock.reserve(resources, exclusive, peek=peek):
             return False
         if peek:
-            if self.running == 0 or self.held > self._need():
-                return True
-            return (self.running < self.floor or self._idle) and _readable(self.fd) > 0
+            may_read = self.running < self.floor or self._idle > 0
+            return self.running == 0 or self.held > self._need() or (may_read and _readable(self.fd) > 0)
         if not self._on_loop("reserve"):
             return True
         if self.running == 0:  # bst's own implicit slot

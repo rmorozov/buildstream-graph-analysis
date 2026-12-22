@@ -130,7 +130,7 @@ Beside a real GNU make on 16 slots with 40 builds of 3 s arriving, make's jobs g
 | mutation | result |
 |---|---|
 | no floor | 8 failed |
-| a release past the floor kept for the harvest | 2 failed |
+| a release past the floor kept for the harvest | 1-2 failed |
 | the empty look does not re-arm | 1 failed |
 | one build a grace (version 1) | 2 failed |
 | the count left for a later harvest | 1 failed |
@@ -138,7 +138,7 @@ Beside a real GNU make on 16 slots with 40 builds of 3 s arriving, make's jobs g
 | no grace | 5 failed |
 | a build under the floor waits for the timer | 1 failed |
 | the floor a constant 4 | 5 failed |
-| a refusal keeps bst's own slot | 19 failed |
+| a refusal keeps bst's own slot | 24 failed |
 | the floor named to an unpatched bst | 1 failed |
 
 **Deviations.** The walk's site test runs 40 seeds, not 20: with a floor per bst its rare deaths come later. No reading on

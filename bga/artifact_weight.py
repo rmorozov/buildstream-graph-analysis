@@ -36,6 +36,15 @@ _SHA256 = re.compile("[0-9a-f]{64}")
 _VALID = set("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-._")
 
 
+def _varint(buf: bytes, i: int) -> tuple[int, int]:
+    """The varint at `i`, and where the next byte is."""
+    value, shift = 0, 0
+    while buf[i] & 0x80:
+        value |= (buf[i] & 0x7F) << shift
+        i, shift = i + 1, shift + 7
+    return value | buf[i] << shift, i + 1
+
+
 def _fields(buf: bytes) -> Iterator[tuple[int, int, Any]]:
     """`(field_number, wire_type, value)` over a protobuf message.
 
@@ -46,24 +55,10 @@ def _fields(buf: bytes) -> Iterator[tuple[int, int, Any]]:
     """
     i, n = 0, len(buf)
     while i < n:
-        key, shift = 0, 0
-        while True:
-            byte = buf[i]
-            i += 1
-            key |= (byte & 0x7F) << shift
-            if not byte & 0x80:
-                break
-            shift += 7
+        key, i = _varint(buf, i)
         num, wire = key >> 3, key & 7
         if wire in (0, 2):
-            value, shift = 0, 0
-            while True:
-                byte = buf[i]
-                i += 1
-                value |= (byte & 0x7F) << shift
-                if not byte & 0x80:
-                    break
-                shift += 7
+            value, i = _varint(buf, i)
             if wire == 0:
                 yield num, wire, value
             else:

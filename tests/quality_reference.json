@@ -11,7 +11,7 @@
     "bga/__init__.py": {"duplicate_blocks": 1, "file_lines": 105, "longest_function": 0},
     "bga/analyzer.py": {"duplicate_blocks": 2, "file_lines": 2911, "longest_function": 348},
     "bga/anonymize.py": {"duplicate_blocks": 0, "file_lines": 829, "longest_function": 34},
-    "bga/artifact_weight.py": {"duplicate_blocks": 0, "file_lines": 298, "longest_function": 47},
+    "bga/artifact_weight.py": {"duplicate_blocks": 0, "file_lines": 307, "longest_function": 47},
     "bga/attribution/__init__.py": {"duplicate_blocks": 0, "file_lines": 19, "longest_function": 0},
     "bga/attribution/blame_chain.py": {"duplicate_blocks": 0, "file_lines": 1633, "longest_function": 166},
     "bga/blast.py": {"duplicate_blocks": 0, "file_lines": 753, "longest_function": 99},

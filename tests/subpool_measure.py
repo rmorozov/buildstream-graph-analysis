@@ -11,6 +11,7 @@ around `/bin/true` against a FIFO pool beside `/bin/true` alone, 1000 calls an a
 guard run at `-n 1`, the file restored from the copy.
 """
 
+import atexit
 import json
 import os
 import pathlib
@@ -259,6 +260,7 @@ def arm(mode, idle):
 
 def tokens(calls=1000):
     d = pathlib.Path(tempfile.mkdtemp())
+    atexit.register(shutil.rmtree, d, ignore_errors=True)
     fd, helper = _pool(d, 15), token_fault.build_helper()
     env = {
         **os.environ,

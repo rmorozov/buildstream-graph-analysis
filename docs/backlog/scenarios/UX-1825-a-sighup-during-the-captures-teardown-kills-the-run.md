@@ -1,8 +1,8 @@
 # UX-1825: a SIGHUP during the capture's teardown kills the run before its status files
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-1931 | **Found by:** round 202's UX-1590 verifier | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-1931 | **Found by:** round 202's UX-1590 verifier | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_one_owner_takes_every_signal_of_a_capture.py`
 
 ## Motivation
 
@@ -17,42 +17,10 @@ guards: SIGHUP as the first and second signal under tracer2.py
 gap: a default-action signal is never deferred
 track: judgement - treat SIGHUP as SIGTERM for the capture
 
-Deferred past the pilot (2026-12-06): two design passes found 14, then 13 attacks; the route is UX-1931's one design for signal ownership and dead stdio. The pilot runs under tmux or nohup.
-
 ## Decision
 
-```text
-Route:     SIGHUP joins UX-1826's owner as SIGTERM's twin: the first raises, later ones only recorded, so the two
-           SIGHUPs a terminal close sends never cut shutdown_build_group. A SIGHUP ignored at entry (nohup) is left
-           alone. Nothing is redirected when the signal lands. Each command-line entry point wraps sys.stdout and
-           sys.stderr in a sink: any OSError from a write or flush (EIO from a hung terminal, EPIPE from a dead tee,
-           ENOSPC) makes that stream quiet for the rest of the process. So `kill -HUP` on a live terminal still names
-           it, a hung terminal costs nothing, and CPython's exit 120 on a failed flush at exit cannot happen. Snapshot's
-           owner covers the gzip (a SIGHUP there is SIGTERM). 129 joins INTERRUPT_EXIT_STATUSES.
-Rejected:  a SIGHUP handler that redirects by isatty (the terminal is already hung up when it runs; a live one would
-           be silenced); /dev/null opened at entry and dup2 under a mask (SIGHUP only, an fd under UX-1464's fitted
-           limit, EPIPE/ENOSPC with no SIGHUP still exit 1); `_swapped_in` deferring default-action signals; SIG_IGN
-Files:     tools/bst_native_build_tracer.py (the owner's signal set, 363); tools/stdio_sink.py (new);
-           tools/bga_snapshot.py (its entry installs the sink); tests/unit/test_a_sighup_stops_the_capture_like_sigterm.py;
-           tests/unit/test_a_dead_stdout_or_stderr_never_changes_the_exit_status.py;
-           tests/unit/test_a_sigterm_snapshot_reads_as_an_interrupt.py (80, 91); the walk draws SIGHUP
-Size:      200
-Guard:     subprocess cases on a pty: (i) master closed, two SIGHUPs 0-1 ms apart: exit 129, three status files, bst's
-           group gone before pool.stop's first row; (ii) live terminal, one kill -HUP: stderr names SIGHUP; (iii) stdout
-           to a reader that exits, then SIGINT: 130; (iv) stderr on /dev/full, then SIGINT: 130; (v) nohup: the build
-           completes; (vi) snapshot, SIGHUP in the gzip: 129, the partial file removed; (vii) hung terminal, no SIGHUP:
-           the run completes, exit 0.
-Mutation:  SIGHUP left out of the owner (i); every SIGHUP raises (i, bst alive); the sink swallows only EIO (iii, iv);
-           the sink only in the capture's main (vi); the owner over ignore (v); 129 dropped. Each red.
-Class:     product (R4)
-Invariant: UX-1826's for SIGINT, SIGTERM and SIGHUP; no write to a dead stdout or stderr raises; after a first SIGTERM
-           or SIGHUP the build's process group is stopped before pool.stop
-Proof:     "is this stream dead" -> the sink's flag, which only goes live to dead; any writing thread may set it, none
-           clears it. "is SIGHUP taken over" -> getsignal(SIGHUP) holds the owner's handler from entry to return; only
-           the main thread sets it, and inside only `_swapped_in`, `_given_back`, `_signals_held` save and restore it.
-Split:     track 2 of 2, on UX-1826; opus medium
-Question:  none
-```
+UX-1931's Decision (round 241) carries this row; its Guard names this row's cells. The two attack passes below were
+made on this row's superseded December Decision (`git log` has it); UX-1931's design answers each.
 
 ## Attacks
 
@@ -107,4 +75,31 @@ SIGKILL.
 
 ## Acceptance Test
 
-tracer2.py with SIGHUP second, 1000 runs: 0 missing status files. Mutation: no SIGHUP handler (red).
+A capture under a SIGHUP, alone, doubled or second, at any moment: 0 missing status files in 500 seeded runs of
+`python3 -m tests.capture_cells`. Mutation: no SIGHUP handler (red). (Round 241: this named 1000 runs of `tracer2.py`, a
+round-202 scratch script that is not in the tree.)
+
+## Outcome (round 241, 2026-12-22)
+
+**Premise:** held; UX-1931 carries the change and its readings.
+
+### The gap, measured
+
+```text
+base, a terminal closed (two SIGHUPs 0, 0.5 or 1 ms apart): exit -1, bst and casd left, no status file
+```
+
+### After
+
+```text
+the same three: exit 129, both status files whole, bst ended before pool.stop, no process or scratch left
+SIGHUP on a live terminal: 129, stderr names SIGHUP; SIGHUP in the gzip: 129, plane2.log.gz whole
+storm, 300 seeded captures on 3.13.18 and 200 on 3.11.18: no status file missing or torn
+```
+
+The storm sends HUP, INT and TERM one to three times at any moment of a whole capture. Cells: `test_a_closed_terminal_ends_the_capture_with_its_books` (three gaps),
+`test_a_sighup_on_a_live_terminal_is_named`, `test_a_sighup_in_the_gzip_leaves_a_whole_archive`.
+
+### Mutations verified red and reverted (1)
+
+SIGHUP out of `SIGNALS`: 5 of 5 (the cells above).

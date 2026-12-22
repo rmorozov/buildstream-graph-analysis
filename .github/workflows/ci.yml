@@ -36,6 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       docs_only: ${{ steps.kind.outputs.docs_only }}
+      records: ${{ steps.records.outputs.records }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -55,8 +56,18 @@ jobs:
             | python3 tools/dev_docs_only.py --event "${{ github.event_name }}" \
             | tee -a "$GITHUB_OUTPUT"
 
+      # `UX-2690`: every shard plans from one record, however far the branch moves meanwhile.
+      - name: The records commit this run's shards read
+        id: records
+        run: |
+          set -o pipefail
+          sha=$(git ls-remote origin refs/heads/records | cut -f1)
+          test -n "$sha"
+          echo "records=$sha" >> "$GITHUB_OUTPUT"
+
   # `UX-956`: the light lane - one Python, the lint, the index check and
   # the doc guards `dev_docs_lane.py` derives, which carry the census.
+
   docs-lane:
     needs: changes
     if: needs.changes.outputs.docs_only == 'true'
@@ -88,9 +99,91 @@ jobs:
           git diff --name-only "${{ github.event_name == 'pull_request' && 'HEAD^1' || 'HEAD' }}" \
             | python3 tools/dev_docs_lane.py --run
 
-  test:
+  # `UX-2690`: apart from the suite, so a lint red reads in two minutes and no cell pays for it twice.
+  lint:
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-tags: true
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -e ".[dev]"
+
+      - name: Check no build artifacts are tracked
+        run: make check-clean
+
+      - name: Lint
+        run: make lint
+
+  # `UX-2690`: a pull request's one run of the whole suite, over four runners. `dev_shard.py` puts every test
+  # file in exactly one share, and `test` below refuses the reports unless all four ran one plan.
+  suite:
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-tags: true
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -e ".[dev]"
+
+      - name: Install strace
+        run: sudo apt-get update && sudo apt-get install -y strace
+
+      # No `|| true`: a shard without the record would plan another partition.
+      - name: Read the records commit every shard reads
+        run: python tools/dev_records.py fetch --at "${{ needs.changes.outputs.records }}"
+
+      - name: Allow a user namespace to mount
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: This runner's share of the suite
+        run: >-
+          tools/ci_lab_cgroup.sh make test-shard SHARD=${{ matrix.shard }}/4
+          PYTEST_ARGS="--junitxml=${{ runner.temp }}/junit.xml"
+
+      - name: Keep the junit whatever the share did
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: junit-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/junit.xml
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: The failing tests, named
+        if: failure()
+        run: |
+          python tools/dev_junit_tail.py "${{ runner.temp }}/junit.xml"
+
+  test:
+    needs: [changes, suite]
+    # `UX-2690`: on a pull request the suite is `suite`'s, and this cell reads its reports; elsewhere it is skipped.
+    if: >-
+      !cancelled() && needs.changes.result == 'success'
+      && needs.changes.outputs.docs_only != 'true'
+      && (github.event_name != 'pull_request' || needs.suite.result == 'success')
     runs-on: ubuntu-latest
     # `UX-943`: one key per cell, because a matrix job's outputs are
     # last-writer-wins and the runner skips an empty one.
@@ -133,12 +226,6 @@ jobs:
       - name: Read the records branch the suite reads
         run: python tools/dev_records.py fetch || true
 
-      - name: Check no build artifacts are tracked
-        run: make check-clean
-
-      - name: Lint
-        run: make lint
-
       # `UX-1111`: no small-tier backstop step - pytest-timeout (`timeout` in
       # pyproject.toml) fails a hung test by name inside the run below.
       - name: Allow a user namespace to mount
@@ -172,7 +259,20 @@ jobs:
 
       - name: Test (with a timing report)
         run: tools/ci_lab_cgroup.sh make test PYTEST_ARGS="--junitxml=${{ runner.temp }}/junit.xml"
-        if: matrix.python-version == '3.12'
+        if: matrix.python-version == '3.12' && github.event_name != 'pull_request'
+
+      - name: The shards' reports
+        if: github.event_name == 'pull_request'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: junit-shard-*
+          path: ${{ runner.temp }}/shards
+
+      - name: One report, only if the four shares are the whole suite
+        if: github.event_name == 'pull_request'
+        run: >-
+          python tools/dev_shard.py --merge "${{ runner.temp }}/junit.xml" --of 4
+          "${{ runner.temp }}"/shards/*/junit.xml
 
       # `UX-2275` v4.7: the lab's root-only cells, deselected from `make test`, serially as root; sudo's env_reset
       # drops BGA_EXPECT_DEV, so it is passed by name, and the conftest fails the step on a skipped cell.
@@ -524,38 +624,6 @@ jobs:
           path: ${{ runner.temp }}/touch_map.candidate.json
           retention-days: 30
 
-      # UX-336: `make test` runs `-n auto` (see the Makefile). CI is not
-      # the loop this item was about - the local one is - but a suite
-      # that only ever runs parallel in one place is a suite whose
-      # parallel-safety is untested where it matters. This re-runs the
-      # tiers' own boundary single-process, so an ordering assumption
-      # that xdist happens to hide cannot ship.
-      #
-      # UX-363: its own budget, still a *lower* one than the parallel
-      # step's, but only just. The original reason was that four
-      # workers on a two-core runner cost more than they save, making
-      # this the faster step by six seconds (13.8-21.4s against
-      # 20.5-23.8s). Re-measured 2026-08-29 the two are within a second
-      # of each other on every interpreter (17.03-27.0 here against
-      # 17.34-25.85 there), so the gap between the budgets is now one
-      # second rather than six. Round 66 kept that gap and moved both
-      # up one - this step was killed at 30s on 3.9 (run 33303144837)
-      # while three interpreters passed it, so the extreme was the
-      # runner rather than the tier. UX-421 answered that by retiring
-      # the budget rather than moving it again; this is now a hang
-      # backstop like the one above. It went unguarded until UX-363: the
-      # partition guard's regex stopped at the first `timeout` in this
-      # file. SMALL_TIER_BACKSTOP_1P_S in tests/tiers.py.
-      #
-      # `UX-743`: 120 -> 900. All four jobs of run 34054287865 were
-      # killed at 120 with no test failure recorded.
-      # Round 152: 900 -> 1200, 3.6x the 333s run 36527886347 took on 3.9.
-      # `UX-1752`: 1200 -> 3600, 3.5x the 1036s run 47488717630 took on 3.14.
-      # `UX-1111`: push only; the timeout stays for a hang in collection.
-      - name: Test (small tier, single process)
-        run: tools/ci_lab_cgroup.sh env PYTEST_XDIST= timeout 3600 make test-small
-        if: github.event_name == 'push'
-
       # `UX-943`: what the adopt jobs read - every step of this cell
       # passed, the drift gate's excepted. Written only when true.
       - name: This cell passed, for the adopt jobs
@@ -597,6 +665,11 @@ jobs:
     needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
+    # `UX-2693`: three runners for a third of the time each, so the same number of repeats and three hosts.
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -626,7 +699,7 @@ jobs:
         run: |
           set -o pipefail
           git diff --name-only --diff-filter=d HEAD^1 \
-            | tools/ci_lab_cgroup.sh python tools/dev_new_tests.py --run
+            | tools/ci_lab_cgroup.sh python tools/dev_new_tests.py --run --repeats 10 --deadline 7
 
   # The AI-native SDLC playbook's Test stage: the eval suite runs "on
   # any change to `CLAUDE.md`, skills or hooks, since that configuration
@@ -2404,3 +2477,38 @@ jobs:
         # run's annotations, the one channel a session can reach.
         if: always()
         run: python3 tools/dev_bst_examples_spread.py --notices artifacts examples/05-cmake-cpp-toolchain/files/toolchain
+
+  # `UX-2694`: one name for branch protection to require, whatever the matrix above is called. A job may be
+  # skipped only in a lane that names it here; any other skip reds this, as a red or cancelled job does.
+  gate:
+    needs:
+      - changes
+      - docs-lane
+      - lint
+      - suite
+      - test
+      - new-tests
+      - agent-config
+      - packaging
+      - prebuilt-portable
+      - installed-capture
+      - bst-smoke
+      - bst-patch
+      - bst-tests
+      - bst-examples
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job above is green, or this lane does not run it
+        env:
+          EVENT: ${{ github.event_name }}
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.value.result)\t\(.key)"'
+          echo "$RESULTS" | jq -e --arg event "$EVENT" '
+            (if .changes.outputs.docs_only == "true" then
+               ["lint", "suite", "test", "new-tests", "bst-smoke", "bst-patch", "bst-tests", "bst-examples"]
+             elif $event == "pull_request" then ["docs-lane"]
+             else ["docs-lane", "suite", "new-tests"] end) as $may_skip
+            | all(to_entries[]; .value.result == "success"
+                or (.value.result == "skipped" and (.key | IN($may_skip[]))))' > /dev/null

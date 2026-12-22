@@ -49,7 +49,7 @@ from typing import Optional
 from bga import build_rate, progress, run_store
 from bga.plural import plural
 
-from . import bst_run_wrapped
+from . import bst_run_wrapped, capture_owner
 from ._run_context_common import cpu_topology_counts
 
 # What a snapshot is made of. Deliberately the layout the published
@@ -432,6 +432,7 @@ def _run_capture(capture_main, argv: list[str], snapshot: str, keep_raw: bool) -
     progress.set_on_raw_log_ready(compressor.start if keep_raw else None)
     try:
         exit_code = capture_main(argv)
+        capture_owner.current().mode = capture_owner.HELD
     except BaseException:
         compressor.abandon()
         raise
@@ -441,12 +442,11 @@ def _run_capture(capture_main, argv: list[str], snapshot: str, keep_raw: bool) -
     if keep_raw and os.path.exists(compressor.plain):
         with progress.timed("raw log gzip", say="Compressing the raw Plane 2 log..."):
             try:
-                published = compressor.finish()
+                if not capture_owner.current().cut(compressor.finish):
+                    capture_owner.current().cut(_compress_raw_log, snapshot)
             except BaseException:  # an interrupt during the wait still owes the partial's cleanup
                 compressor.abandon()
                 raise
-            if not published:
-                _compress_raw_log(snapshot)
     return exit_code
 
 
@@ -547,7 +547,8 @@ class RawLogCompressor:
         """Wait, then publish: True when the plain log is gone and the `.gz` in place."""
         if self.thread is None:
             return False
-        self.thread.join()
+        while self.thread.is_alive():
+            self.thread.join(0.25)  # UX-1931: a signal that thread took is handled between two joins
         if self.done:
             try:
                 os.replace(self.partial, self.target)
@@ -587,16 +588,22 @@ def _compress_raw_log(snapshot: str) -> None:
     hours - so an error here leaves the uncompressed log where it is and
     says so, rather than raising.
     """
-    plain = os.path.join(snapshot, RAW_LOG_NAME[:-3])
+    plain, packed = os.path.join(snapshot, RAW_LOG_NAME[:-3]), os.path.join(snapshot, RAW_LOG_NAME)
     if not os.path.exists(plain):
         return
     try:
-        with (
-            open(plain, "rb") as source,
-            gzip.open(os.path.join(snapshot, RAW_LOG_NAME), "wb", compresslevel=RAW_LOG_COMPRESSLEVEL) as target,
-        ):
-            shutil.copyfileobj(source, target, length=1024 * 1024)
-        os.remove(plain)
+        try:
+            with (
+                open(plain, "rb") as source,
+                gzip.open(packed, "wb", compresslevel=RAW_LOG_COMPRESSLEVEL) as target,
+            ):
+                shutil.copyfileobj(source, target, length=1024 * 1024)
+            os.remove(plain)
+        except BaseException:
+            if os.path.exists(plain):  # the archive is a part of it, or its twin
+                with contextlib.suppress(OSError):
+                    os.remove(packed)
+            raise
     except OSError as error:
         print(
             f"Warning: could not compress the raw Plane 2 log ({error}); it is kept uncompressed at {plain}.",
@@ -828,6 +835,7 @@ def capture_env_tokens(args: argparse.Namespace) -> tuple:
     return tuple(tokens)
 
 
+@capture_owner.owned
 def main(argv: Optional[list[str]] = None) -> int:
     args = create_parser().parse_args(argv)
 
@@ -1009,11 +1017,15 @@ def main(argv: Optional[list[str]] = None) -> int:
         bst_patch=args.bst_patch,
         bst_patch_version=patch_version,
     )
-    if not bst_run_wrapped.is_bst_command(command) and not os.path.exists(os.path.join(snapshot, WRAPPED_LOG_NAME)):
-        # UX-1322: the tracer already said no `bst build` ran; a kept directory would list as a build.
+    capture_owner.current().mode = capture_owner.CUTTABLE
+    wrapper = not bst_run_wrapped.is_bst_command(command)
+    refused = wrapper or build_exit == bst_run_wrapped.NO_BST_BUILD_EXIT
+    if refused and not os.path.exists(os.path.join(snapshot, WRAPPED_LOG_NAME)):
+        # UX-1322, UX-2231: the tracer already said no `bst build` ran; a kept directory would list as a build.
         progress.reset_ledger()
         shutil.rmtree(snapshot, ignore_errors=True)
-        print(f"Nothing was kept: {snapshot} was removed.", file=sys.stderr)
+        if wrapper:  # UX-2231: a `bst` command's refusal stays the last line
+            print(f"Nothing was kept: {snapshot} was removed.", file=sys.stderr)
         return build_exit or 2
 
     if args.no_inject:

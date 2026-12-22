@@ -64,7 +64,8 @@ is the four fast checks, and they write the push hook's marker only
 when all pass:
 
 ```bash
-make push-check  # lint, the touching selector against the merge-base,
+make push-check  # lint, the touching selector against the merge-base (five
+                 # minutes at most; the rest is named and left to CI, UX-2692),
                  # dev_sizes.py --check, dev_close_task.py --check
 ```
 

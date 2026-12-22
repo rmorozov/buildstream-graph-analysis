@@ -383,6 +383,9 @@ tools/bst_extract_run.py     wrapped log -> run-context/graph/trace
 tools/bst_untraced_cause.py   the no-plane-2 diagnosis: did the shim run (UX-1538)
 tools/bst_native_build_tracer.py  Plane 2: the LD_PRELOAD hook and the ptrace spine
 tools/bst_show_beside.py     the jobserver's `bst show` beside bst, when its max-jobs is predictable - UX-2354 (open)
+tools/capture_owner.py       one owner of SIGHUP, SIGINT and SIGTERM per process, entry to exit
+tools/stdio_sink.py          stdout and stderr that go quiet instead of raising
+tools/process_tree.py        which processes are the capture's, and their end
 tools/bst_cache_logs.py      Plane 3: BuildStream's own kept logs
 tools/bga_snapshot.py        the local loop: capture, analyze, compare
 tools/bga_doctor.py          can this machine capture at all
@@ -392,6 +395,7 @@ tools/bga_timeline.py        one trace, both planes
 tools/bst_baseline_set.py    assembling a baseline set from published refs
 tools/jobserver_arms.py      an off/auto Plane 2 pair read by width (UX-905)
 tools/recc_arms.py          js / recc / both arms, cold and warm, read by width and hit rate - UX-1812 (open)
+tools/host_preflight.py      what an experiment needs of the host, asked before it builds or wipes (UX-2551)
 tools/owner_reading.py       the owner's 16-core legs, resumable, into one JSON (UX-2017)
 tools/patched_arms.py        off / auto / patched arms by width, and slot seconds outside the sandbox (UX-2216)
 tools/patched_cpu.py         host CPU by arm split into element and process, and its /proc sampler (UX-2370)
@@ -481,6 +485,8 @@ tools/dev_touching.py        the tests that name what your diff touched, plus th
 tools/dev_docs_only.py, dev_docs_lane.py  whether a PR is docs only, and the doc
                              guards its one-Python CI lane runs (UX-956)
 tools/dev_new_tests.py       a PR's added or changed test files, again on the floor Python beside CPU burners
+tools/dev_push_tests.py      the tests push-check waits for, inside a budget of CI seconds - UX-2692
+tools/dev_shard.py           which test files one of N CI runners runs, and their reports as one - UX-2690
 tools/dev_lint_docs.py       the markdown list `lint-docs` scans, or only what a
                              diff changed, for push-check
 tools/dev_touch_map.py       which test files executed which module, off CI's own
@@ -609,8 +615,8 @@ A citation is closed or marked (open).
 
 ```text
 .github/workflows/ci.yml                    push/PR - the gate: suite
-                                             (parallel + single-process),
-                                             lint, tier-drift parse, the
+                                             (four shares on a PR, UX-2690),
+                                             lint, one `gate` status, tier-drift parse, the
                                              ci-reference-candidate artefact
 .github/workflows/quality.yml               PR+weekly - eslint, codeql,
                                              pip-audit, sizes (UX-698/699/787)
@@ -679,6 +685,8 @@ tests/jobserver_harness.py the pool's real actors, one syscall site at a time, u
 tests/jobserver_longrun.py the pool's file readers over a million rows: bytes read per tick, the final row
 tests/token_fault.py       `bga-token` under ptrace, one fault at one syscall site, and the suite's one build of it
 tests/checkpoint_walk.py   a signal landed at each interpreter check point of a region, read with sys.monitoring
+tests/capture_cells.py     whole captures over a fake bst that ignores signals, and the seeded signal storm
+tests/linear.py            the size ratio on thread CPU, the least of twelve interleaved rounds - UX-2695
 tests/minted_fault.py      a make that mints under `jsgate.so`, and its relay, under ptrace to quiescence (UX-1857)
 tests/subpool_measure.py   UX-1543's readings rerunnable: the sub-make relay's repro, three arms, mutation matrix
 tests/argv_measure.py      UX-1554's readings rerunnable: a relayed make's argv, `-j` spellings, the hook's stack, mutation matrix
@@ -686,6 +694,7 @@ tests/pool_escapes_frozen.py  the in-memory escape classifier at `6ff6dabb3`, fr
 tests/jobserver_split_measure.py  the jobserver split's readings rerunnable: import vs socket boundary, walk traces, the written shim (UX-1519)
 tests/wrapper_argv_shapes.py  each wrapped tool's argv grammar and a seeded generator of shapes over it (UX-1513)
 tests/skip_reasons.py      every skip reason as *written*, parsed not grepped - the census reads what fired (UX-449)
+tests/host_watch.py        a program under strace: what it wrote, ran or asked outside its own directory (UX-2550)
 tests/installed_command_sweep.py  every documented command, run against an installed wheel (UX-325)
 tests/degenerate_store.py  a real store with one row damaged, for both readers (UX-335)
 tests/churn_project.py     a three-commit BuildStream project in its own git repository, for `bga churn`

@@ -34,13 +34,20 @@ declined: it is a dev tool and stays one. The claim gets honest instead.
 import collections
 import contextlib
 import fcntl
+import functools
+import json
 import os
 import pathlib
 import subprocess
+import sys
 
 import pytest
 import token_fault
+from _pytest.junitxml import xml_key
 from tiers import LARGE, MEDIUM
+
+sys.path.append(str(pathlib.Path(__file__).resolve().parents[1] / "tools"))
+import dev_shard
 
 # UX-2275 v4.6, v4.7: a run's cgroup. Under BGA_EXPECT_DEV a host with no delegation fails; `sudo -n` may join first.
 LAB_NO_CGROUP = "no delegated cgroup2 with cgroup.kill here"
@@ -94,6 +101,14 @@ def lab_cgroup():
     return runcg.own()
 
 
+@pytest.fixture(autouse=True, scope="module")
+def make_tmpdir(tmp_path_factory):
+    """`UX-2060`: a killed make leaves `GMfifo<pid>` behind, so each module's makes get a `MAKE_TMPDIR` of their own."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("MAKE_TMPDIR", str(tmp_path_factory.mktemp("make")))
+        yield
+
+
 # UX-264: where the one DOM shim lives, as an absolute file URL.
 #
 # The viewer harnesses run `node -e` in a subprocess, and several of
@@ -129,6 +144,45 @@ def pytest_configure(config):
     os.environ["PYTEST_XDIST_TESTRUNUID"] = config.option.testrunuid
     # a nested pytest inherits the outer owner's pid, so it never claims the cache
     config._bga_cache_owner = os.environ.setdefault("BGA_PAGE_CACHE_OWNER", str(os.getpid())) == str(os.getpid())
+
+
+def pytest_addoption(parser):
+    parser.addoption("--shard", metavar="K/N", help="UX-2690: collect only this runner's share of the test files")
+
+
+@functools.lru_cache(maxsize=4)
+def _shard_plan(count):
+    return dev_shard.plan(count)
+
+
+def pytest_ignore_collect(collection_path, config):
+    """`UX-2690`: another shard's file is not even imported; an option, not a variable, so no nested pytest inherits it."""
+    share = config.getoption("--shard", default=None)
+    if not share or not (collection_path.name.startswith("test_") and collection_path.suffix == ".py"):
+        return None
+    mine, count = dev_shard.parse(share)
+    name = collection_path.relative_to(dev_shard.REPO).as_posix()
+    return True if _shard_plan(count)[name] != mine else None
+
+
+def pytest_sessionstart(session):
+    """The shard and its plan's digest, in the junit `dev_shard.py --merge` reads."""
+    share, xml = session.config.getoption("--shard", default=None), session.config.stash.get(xml_key, None)
+    if share and xml is not None:
+        xml.add_global_property(dev_shard.SHARD, share)
+        xml.add_global_property(dev_shard.PLAN, dev_shard.digest(_shard_plan(dev_shard.parse(share)[1])))
+        session.config.pluginmanager.register(_StampSkips(xml))
+
+
+class _StampSkips:
+    """This shard's skip census, in the junit: the cap is the suite's, so `dev_shard.py --merge` holds the sum to it."""
+
+    def __init__(self, xml):
+        self.xml = xml
+
+    @pytest.hookimpl(tryfirst=True)  # before the junit plugin writes its file
+    def pytest_sessionfinish(self):
+        self.xml.add_global_property(dev_shard.SKIPS, json.dumps(skip_census()))
 
 
 def pytest_collection_modifyitems(config, items):
@@ -308,8 +362,12 @@ KNOWN_SKIP_REASONS = {
     "zstandard is not installed - `pip install -e '.[dev]'`": ("reading a `zstd` NAR is a dev extra", 0),
     "buildstream is not installed": ("the bst-dependent guards run in the bst-* CI jobs", 0),
     "this host refuses an unprivileged user namespace (unshare -Urm)": (
-        "UX-1926's two /proc-masked cells (4.3, 4.4.1) mount a tmpfs over /proc in a user namespace of their own",
-        2,
+        "UX-1926's two /proc-masked cells (4.3, 4.4.1) and UX-2551's four noexec-temp-dir cells mount in one",
+        6,
+    ),
+    "no strace: what a program did to the host cannot be read": (
+        "UX-2550's guard reads each shipped program's system calls; CI installs strace and fails without it",
+        0,
     ),
     "unshare --time is refused on this host (no time namespace)": (
         "UX-2140's review t1: a real shared time namespace; a runner may refuse unshare --time",
@@ -323,7 +381,14 @@ KNOWN_SKIP_REASONS = {
         "UX-2354's pid-reuse cell writes ns_last_pid; a lab_root cell, so make test deselects it (1 unfiltered)",
         1,
     ),
-    "needs root": ("UX-2220's two pid-namespace keeper cases unshare a pid namespace; CI's runner is not root", 2),
+    "needs root": (
+        "UX-2220's two pid-namespace keeper cases and UX-2233's setuid interpreter; CI's runner is not root",
+        3,
+    ),
+    "no setid exec changes an id here: no second group, a nosuid tmp, or no_new_privs": (
+        "UX-2233's setuid and setgid interpreter cells; none on this container or where the user has a second group",
+        0,
+    ),
     "a second uid needs root and setpriv": (
         "UX-1826's three cases that write as uid 65534; CI's runner is not root",
         3,
@@ -621,7 +686,7 @@ KNOWN_SKIP_REASONS = {
     # `UX-1649`: the check-point walk reads `sys.monitoring`; counted as the 3.11 cell's cases.
     "sys.monitoring is 3.12+; the 3.12-3.14 cells run the check-point walk": (
         "the check-point walk on the 3.11 floor, which has no sys.monitoring",
-        21,
+        23,
     ),
     # `UX-588`: the PEP 604 clause retiring itself; taken since `UX-1348`'s
     # 3.12 floor, a body skip, so the census reads 0.
@@ -668,6 +733,20 @@ KNOWN_SKIP_REASONS = {
 # handful per reason; a reason that suddenly accounts for a file more
 # than it was measured at is a module-level marker that silenced one.
 MAX_PER_REASON = 8
+
+# `UX-1953`: a namespace the host refused. A body skip for one is read under BGA_EXPECT_DEV, where 0 are allowed
+# (a non-root uid that can make a user namespace skipped none in a body).
+NAMESPACE_SKIP_REASONS = frozenset(
+    {
+        "this host refuses an unprivileged user namespace (unshare -Urm)",
+        "this host cannot make a time namespace (CAP_SYS_ADMIN)",
+        "unshare --time is refused on this host (no time namespace)",
+        "unshare cannot make a pid namespace on this host",
+        "unshare cannot unmount /proc on this host",
+        "no private mount namespace here (neither unshare -m nor unshare -r -m, with a tmpfs over /proc)",
+        "no private mount namespace for the descriptor guard's no-/proc cells (unshare -m, a tmpfs over /proc)",
+    }
+)
 
 # `UX-2412`: the census reasons `bst-tests` satisfies; a pull request runs what carries one (`bst_job`), a push the suite.
 BST_JOB_REASONS = frozenset(
@@ -817,6 +896,18 @@ def census_complaints(census, known=None, cap=MAX_PER_REASON):
     return complaints
 
 
+def namespace_complaints(body):
+    """`UX-1953`: the setup census never sees a body skip, so a refused namespace's guards ran nowhere unsaid."""
+    if not os.environ.get("BGA_EXPECT_DEV"):
+        return []
+    return [
+        f"{count} test(s) skipped in their body for {reason!r}: BGA_EXPECT_DEV says this runner makes that "
+        f"namespace, so what they guard ran nowhere (ci.yml's `test` job sets the sysctl)."
+        for reason, count in sorted(body.items())
+        if reason in NAMESPACE_SKIP_REASONS
+    ]
+
+
 def pytest_sessionfinish(session, exitstatus):
     """Fail the session on a bad census, whatever the test order was.
 
@@ -854,7 +945,7 @@ def pytest_sessionfinish(session, exitstatus):
         whole = [str(a).rstrip("/") for a in getattr(session.config, "args", [])] == ["tests"]
         if markexpr not in ("", "not lab_root") or not whole:  # UX-2275: make test's own filter
             return
-        complaints = census_complaints(skip_census()) + lane_complaints(_UNLANED)
+        complaints = census_complaints(skip_census()) + namespace_complaints(_BODY_SKIPS) + lane_complaints(_UNLANED)
     if not complaints:
         return
     reporter = session.config.pluginmanager.get_plugin("terminalreporter")

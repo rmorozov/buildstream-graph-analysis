@@ -7,8 +7,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+import installed_command_sweep as sweep
 import pytest
 
+from bga.tools_dispatch import TOOL_ALIASES
+from tests.unit.test_a_shipped_program_keeps_to_its_own_directory import BUILDS, PROGRAMS, UNRUN
 from tools import owner_reading
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -31,6 +34,8 @@ def _caller(tmp_path, xdg):
     for name in ("bga", "bst"):
         (bin_dir / name).write_text(BUILD)
         (bin_dir / name).chmod(0o755)
+    (bin_dir / "bwrap").write_text("#!/bin/sh\n")  # UX-2551's preflight asks for one
+    (bin_dir / "bwrap").chmod(0o755)
     env = {k: v for k, v in os.environ.items() if not k.startswith("XDG_")}
     env.update(HOME=str(home), PATH=f"{bin_dir}{os.pathsep}{env['PATH']}", SEEN=str(tmp_path / "seen"))
     env.update(OUT=str(tmp_path / "out"), PYTHONPATH=str(ROOT))
@@ -54,6 +59,7 @@ def _project(tmp_path, script):
         copy.write_text(path.read_text())
         copy.chmod(0o755)
     (tmp_path / "examples/20-forced-width/files/toolchain").mkdir(parents=True)
+    (tmp_path / "tools").symlink_to(ROOT / "tools")
     return tmp_path / script.relative_to(ROOT)
 
 
@@ -142,3 +148,32 @@ def test_a_leg_and_the_doctor_run_from_the_clone_not_the_global_tmp(tmp_path, mo
 def test_the_clones_own_scratch_is_ignored_by_git():
     assert owner_reading.SCRATCH.is_relative_to(ROOT)
     assert subprocess.run(["git", "check-ignore", "-q", str(owner_reading.SCRATCH)], cwd=ROOT).returncode == 0
+
+
+# --- UX-2550: every program shipped is run by the strace guard, or excused there -------------------------------------
+
+
+def _shipped():
+    listed = subprocess.run(
+        ["git", "ls-files", "-s", "examples", "tools"], cwd=ROOT, capture_output=True, text=True, check=True
+    )
+    for mode, _, _, name in map(str.split, listed.stdout.splitlines()):
+        path = Path(name)
+        runs = path.suffix == ".sh" or (path.suffix == ".py" and "__main__" in (ROOT / path).read_text())
+        runs = runs or (mode == "100755" and path.suffix != ".py")
+        if runs and not path.name.startswith("dev_"):  # those edit this repository, by its developers' hand
+            yield name
+
+
+def _uncovered(shipped):
+    modules = {module.replace(".", "/") + ".py": alias for alias, (module, _) in TOOL_ALIASES.items()}
+    commands = sweep.documented_commands() | set(BUILDS)
+    return [n for n in shipped if n not in PROGRAMS and n not in UNRUN and modules.get(n) not in commands]
+
+
+def test_every_shipped_program_is_run_by_the_guard_or_excused():
+    shipped = set(_shipped())
+    assert _uncovered(shipped) == []
+    assert _uncovered([*shipped, "tools/new_script.sh"]) == ["tools/new_script.sh"]
+    assert sorted((set(PROGRAMS) | set(UNRUN)) - shipped) == [], "a table names a program that is gone"
+    assert not set(PROGRAMS) & set(UNRUN)

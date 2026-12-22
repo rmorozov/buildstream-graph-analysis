@@ -24,6 +24,7 @@ from typing import Callable, Optional
 
 import yaml
 
+from . import process_tree
 from .bst_run_wrapped import _bst_global_options, bst_subcommand
 from .bst_show_to_graph import FIELD_SEP, RECORD_SEP
 
@@ -207,8 +208,8 @@ class ShowBeside:
         with self._lock:
             if self._stopping.is_set():
                 raise OSError("the capture stopped before the show began")
-            self.proc = subprocess.Popen(
-                argv, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True
+            self.proc = process_tree.started(  # UX-1931: `_wait_exit` reaps it, never the capture's owner
+                subprocess.Popen, argv, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True
             )
         try:
             rc, out, err = self._drain(self.proc, time.monotonic() + (timeout or 1e9))
@@ -312,19 +313,20 @@ class ShowBeside:
         with contextlib.suppress(subprocess.TimeoutExpired, ChildProcessError):
             proc.wait(GRACE_S)
 
-    def _wait_done(self, seconds: float) -> None:
+    def _wait_done(self, seconds: float, signalled: Callable = lambda: False) -> None:
         """`is_set` takes no lock and `sleep` takes an interrupt cleanly; Event.wait's condition lock does neither."""
         deadline = time.monotonic() + seconds
-        while not self._done.is_set() and time.monotonic() < deadline:
+        while not self._done.is_set() and time.monotonic() < deadline and not signalled():
             time.sleep(0.01)
 
-    def stop(self, interrupted: bool) -> bool:
+    def stop(self, interrupted: bool, signalled: Callable = lambda: False) -> bool:
         """Joined, killed and reaped before any reader; True when an interrupt landed during it, which restarts it."""
         landed = False
         while True:
             try:
                 if not (interrupted or landed) and self._thread is not None:
-                    self._wait_done(self.timeout + GRACE_S)  # a build that ended first waits for the products
+                    self._wait_done(self.timeout + GRACE_S, signalled)  # a build that ended first waits for these
+                    landed = signalled()
                 self._end()
                 return landed
             except KeyboardInterrupt:

@@ -250,8 +250,9 @@ def test_the_census_cannot_see_an_in_body_skip(pytester=None):
     Measured, not asserted: the session census in `conftest.py` counts
     `report.when == "setup"`, and a `pytest.skip()` raised in a test
     body reports at `call`. 42 of the suite's 195 skip sites are that
-    shape, and the census has never counted one of them. Only a
-    `-m lab_root` session's own census counts a body skip (`UX-2275`).
+    shape, and the census has never counted one of them. A `-m lab_root`
+    session's own census counts a body skip (`UX-2275`), and a whole run a
+    refused namespace's under `BGA_EXPECT_DEV` (`UX-1953`).
     """
     import collections
 

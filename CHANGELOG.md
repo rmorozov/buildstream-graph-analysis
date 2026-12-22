@@ -93,7 +93,9 @@ refuses a capture that measured 1430 (`UX-2718`).
 a new key, and the build time above them (`UX-1807`). `run-context/v9` gains `artifact_outputs` and a `graph/v9` build edge
 `also_runtime`. `bga extract --artifact-weights` weighs a real capture, where it found no artifact (`UX-2590`).
 
-**Upgrade note:** none; a capture without the new fields is read as before.
+**Upgrade note:** a capture without the new fields is read as before. A capture, `bga snapshot` or `bga doctor` whose
+stdout a full disk refuses exits `1` where it exited `0`, and one whose terminal closes exits `129` with its status
+files written (`UX-1931`).
 
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1

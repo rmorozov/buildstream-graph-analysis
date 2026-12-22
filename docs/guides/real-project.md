@@ -88,8 +88,9 @@ expect the churn; `bga doctor` warns when it finds one.
 A multi-hour capture is interrupted more often than it fails, so Ctrl-C
 is a supported way to end one rather than an accident.
 
-`bga snapshot` exits **130**, or **143** when SIGTERM stopped it (a CI
-job's cancel, `timeout`; `UX-1496`). Whatever the build completed is kept and,
+`bga snapshot` exits **130**, **143** when SIGTERM stopped it (a CI
+job's cancel, `timeout`; `UX-1496`), or **129** when the terminal closed
+(`UX-1931`; under `nohup` the capture runs on). Whatever the build completed is kept and,
 but for the copy-out case below, analyzed, and the report says the build did not finish — so no figure
 in it is presented as a measurement of a whole build, and a later
 comparison against that snapshot refuses for the same reason any
@@ -120,7 +121,9 @@ The build gets a grace period to stop on its own before `bga`
 escalates, because a big build's `queue_summary` — which the whole
 comparison is built from — is written during that shutdown. Five
 minutes by default; raise it with `BGA_INTERRUPT_GRACE_SECONDS` if your
-build's own teardown is slower than that.
+build's own teardown is slower than that. A second Ctrl-C ends that wait
+and costs the summary; a third kills the build ([the exit-code table](cli.md#exit-codes)
+says what is ended and what is left).
 
 A snapshot scales with process count, so a big project's store grows
 quickly — `--list` shows a size per snapshot and a total, and
@@ -1383,7 +1386,8 @@ See [`docs/audits/round-9.md`](../audits/round-9.md) and
 
 ## The owner's 16-core reading
 
-Four rows wait on a 16-core x86 host (`UX-1280`, `UX-1520`, `UX-1548`, `UX-1858`). The same run also reads the
+One row still waits on a 16-core x86 host: `UX-1280`, for its `memgiant` leg. `UX-1520`, `UX-1548` and `UX-1858`'s 16-core
+arm were read on 2026-12-22. The same run also reads the
 patched pool's three arms (`UX-2250`; `UX-2216`'s CodSpeed reading is closed), which needs `--bst-patch`'s
 BuildStream 2.8.0-2.8.2. On that host, from a fresh clone:
 

@@ -65,6 +65,11 @@ class PoolStopped:
     admission_grants: int = 0
 
 
+def builds_floor(ceiling: int) -> int:
+    """UX-2670: the builds bst keeps its slots for; the rest start only on a token no running make takes."""
+    return max(2, ceiling // 4)
+
+
 class Pool:
     def __init__(self, spec: Optional[PoolSpec]):
         self.spec = spec
@@ -78,6 +83,7 @@ class Pool:
         self._latches: list = []  # UX-2220: keepers' D pipes, closed with the pool's fds
         self._tickets: Optional[int] = None  # UX-2221: the withdraw-ticket FIFO's fd, and its path
         self.tickets_path: Optional[str] = None
+        self._scarce: Optional[int] = None  # UX-2670: the fd of the byte that says memory binds, beside the tickets
 
     def __enter__(self) -> "Pool":
         try:
@@ -117,7 +123,7 @@ class Pool:
         if spec.dynamic:  # UX-1523: the controller defers its audit only to a broker this pool starts
             paths = {**spec.controller_paths, "broker_owns_audit": brokered}
             if spec.patched:
-                paths |= {"patched": True, "tickets": self._open_tickets()}
+                paths |= {"patched": True, "tickets": self._open_tickets(), "scarce": self._scarce}
             self._controller = PoolController(self._vault, spec.width, spec.capacity, ledger, paths)
             self._controller.start()
         if not spec.elements or spec.plan is None:
@@ -136,6 +142,7 @@ class Pool:
         self.tickets_path = os.path.join(tempfile.mkdtemp(prefix="bga-tickets-"), "tickets")  # never in the bind
         os.mkfifo(self.tickets_path, 0o600)
         self._tickets = os.open(self.tickets_path, os.O_RDWR | os.O_NONBLOCK | os.O_CLOEXEC)
+        self._scarce = os.open(f"{self.tickets_path}.scarce", os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600)
         return self._tickets
 
     def env(self) -> dict:
@@ -146,7 +153,9 @@ class Pool:
             "BST_TRACE_PROXY_DIR": self._dir("proxies") if self._broker is not None else None,
             "BST_TRACE_ADMISSION_BROKER_DIR": self._dir("admission_proxies") if self._admission is not None else None,
             AUDITED_ENV: "1" if wrapper_audit_owned(self._controller, self._broker) else None,
+            "BGA_BST_PATCH_FLOOR": str(builds_floor(self.spec.width)) if self.spec and self.spec.patched else None,
             "BGA_BST_PATCH_TICKETS": self.tickets_path if self._tickets is not None else None,
+            "BGA_BST_PATCH_SCARCE": f"{self.tickets_path}.scarce" if self._scarce is not None else None,
         }
 
     def hold_scheduler(self, fd: int) -> None:
@@ -193,16 +202,20 @@ class Pool:
 
     def _close_fds(self) -> None:
         fds = [*self._proxies.values(), *self._admission_proxies.values(), self._vault, *self._latches]
-        fds += [self._tickets] if self._tickets is not None else []
+        fds += [fd for fd in (self._tickets, self._scarce) if fd is not None]
         self._proxies, self._admission_proxies, self._vault, self._latches = {}, {}, None, []  # forgotten first
-        self._tickets = None
+        self._tickets = self._scarce = None
         self._shutdown().close(*fds)
 
     def _unlink(self) -> None:
         fifo, self.fifo = self.fifo, None
         tickets, self.tickets_path = self.tickets_path, None
         if tickets is not None:
-            for remove, path in ((os.remove, tickets), (os.rmdir, os.path.dirname(tickets))):
+            for remove, path in (
+                (os.remove, tickets),
+                (os.remove, f"{tickets}.scarce"),
+                (os.rmdir, os.path.dirname(tickets)),
+            ):
                 if os.path.lexists(path):
                     remove(path)
         if fifo is not None:

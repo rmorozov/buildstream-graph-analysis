@@ -523,6 +523,17 @@ def test_an_interpreters_own_search_is_not_the_programs(tmp_path, stranger, monk
     ]
 
 
+@pytest.mark.parametrize("flags,at", [("CLONE_VM|CLONE_FS|CLONE_THREAD", "/home/x"), ("SIGCHLD", "/own")])
+def test_a_threads_chdir_moves_its_parent_and_a_forks_does_not(flags, at):
+    """`CLONE_FS` shares the working directory both ways."""
+    text = f"""\
+10 clone3({{flags={flags}, exit_signal=0}}, 88) = 11
+11 chdir("/home/x") = 0
+10 unlink("precious") = 0
+"""
+    assert [event.path for event in host_watch.read(text, "/own")][-1] == f"{at}/precious"
+
+
 def test_a_sandboxs_grandchild_writes_in_the_sandbox():
     """bwrap's `--unshare-pid`: a fork inside returns the namespace's own number, strace decodes the host's."""
     text = """10 execve("/usr/bin/bwrap", ["bwrap"], 0x7f /* 9 vars */) = 0

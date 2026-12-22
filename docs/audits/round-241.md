@@ -71,3 +71,5 @@ UX-1931's Outcome carries the commands and the 114 mutations.
 | breaker | opus-5-6 | high | UX-1931 | second fix pass: 0 Highs, 2 new Mediums (fixed), UX-2531 | 133k | 23 | 18.4 m | $1.56 |
 | session | opus-5-6 | unknown | UX-1931 | judged, briefed, merged, fixed the last two Mediums, closed | 495k | 121 | 452.9 m | $8.02 |
 | breaker | opus-5-6 | high | UX-1931 | steward's pass on 56eb6e64f and the merge: 0 Highs, 1 Medium and 1 Low (fixed) | 146k | 31 | 13.1 m | $1.71 |
+| breaker | opus-5-6 | high | UX-1931 | Codex's two log fixes on b9794d2fe: 0 Highs, 1 Medium main has too (UX-2657), 2 Lows | 89k | 26 | 15.5 m | $1.07 |
+| general-purpose | opus-5-6 | unknown | review 55 | ten statements fixed, UX-2655 and UX-2656 filed | 515k | 35 | 121.4 m | $3.62 |

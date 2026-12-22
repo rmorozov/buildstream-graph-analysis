@@ -99,6 +99,9 @@ A look or run under its own directory or the temp dir is now judged where it lan
 Eight cells. Mutations: the path read / temp dir left out / system links followed / links themselves followed / a removed,
 moved or replaced link still followed, 1 or more red each. Green too from a Python under `/opt`, also through a symlink.
 
+**Codex** (P2): a thread's `chdir` (`CLONE_FS`) left its parent's directory unread, so a later relative delete passed. It is
+shared now, a fork's is a copy. Two cells; mutations: never shared / always shared, 1 red each.
+
 **Not read:** 14 of the 37 programs that build nothing are given a fixture that ends them at their no-data verdict, so a
 write after it is unseen (the guard audit; `UX-2553`); `bga-pilot.sh setup` (`pip install` from GitHub) and `calibrate_width.py` past its stand-in build.
 

@@ -159,7 +159,9 @@ def read(text, start):
             inner = _CHILD.search(args, done.end()) if done else None  # its own number in a pid namespace is another's
             value = inner[1] if inner else value
             if value.isdigit() and value != "0":
-                cwd[value], exe[value] = list(here), exe.get(pid, "?")
+                exe[value] = exe.get(pid, "?")
+                shares = "CLONE_FS" in args[: done.start()]  # a thread's chdir is its parent's
+                cwd[value] = here if shares else list(here)
                 (boxed.add if pid in boxed else boxed.discard)(value)
             continue
         if pid in boxed:

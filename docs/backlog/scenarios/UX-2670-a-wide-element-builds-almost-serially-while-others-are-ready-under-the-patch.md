@@ -1,6 +1,6 @@
 # UX-2670: a wide element builds almost serially while others are ready, under the patch
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the 300-element trial before Ruslan's full-project build, 2026-12-22 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the 300-element trial before Ruslan's full-project build, 2026-12-22 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
 
 **Guard:** tests/unit/test_a_ready_build_waits_for_the_running_makes.py
 
@@ -97,3 +97,49 @@ A relay's hold on the pool (`UX-2672`); critical-path order; a build's own token
 `tests/unit/test_a_ready_build_waits_for_the_running_makes.py` and the seeded walk pass; every mutation above reds a
 named case. In the container, a real `bst build` with wide elements beside narrow ones: the wide elements' spans fall
 against main's and the wall does not rise past the runs' spread (container).
+
+## Outcome
+
+**The gap, measured.** Main `64df99f03`, bst 2.8.2, 4 CPUs, `--jobserver auto --bst-patch jobserver --builders 8`, cold
+caches, arms interleaved. `two wides`: two 12-unit C++ elements in a chain beside 20 `notparallel` ones; `four wides`:
+four of 8 units beside 10. Spans are each wide element's `Running commands`, in order.
+
+```text
+two wides    main   wall 107  97 109   first wide 75 66 73   both 100 92 100
+             v2     wall 107 100 102   first wide 33 32 32   both  60 56  56
+             main at --builders 2: wall 162, both 56        no patch, builders 2, -j4: wall 97, both 74
+four wides   main   wall  88  86  84   first wide 39 42 40   all   84 82  81
+             v2     wall  88  75  78   first wide 27 23 23   all   84 72  74
+300 elements main   wall 323   C++ span width 1.0 in 22 of 23, m177 79.6 s
+(one run)    v2     wall 333   C++ span width 2.17 on average, m177 24.3 s; every one of the 23 shorter
+```
+
+**The close.** The wide elements get their width with builders at 8 as with builders at 2, without the 2-builder wall.
+The wall follows only where the wide elements are the critical path: median 86 -> 78 s on `four wides`, ranges touching;
+the other two graphs always have other work ready, and their walls stay within the spread (`two wides`) or are one pair
+(300 elements, +3%). Every run ended balanced.
+
+A token-flow model (a slot is a core; no memory, no SMT; floor 1 to half the slots) picked the quarter: a chain of 12 wide
+elements beside 300 narrow, 16 slots: 1902 s handing over, 1638 s at a quarter, 1739 s at half; 32 slots 1132, 975, 1064.
+Over 1000 mixed elements every floor is within 2%. A floor of 1 costs 44% when the wide element is off the path.
+
+Beside a real GNU make on 16 slots with 40 builds of 3 s arriving, make's jobs go 16 -> 1 on main and stay at 13 now.
+
+**Mutations**, each on the guard file and the walk's file (62 tests):
+
+| mutation | result |
+|---|---|
+| no floor | 8 failed |
+| a release past the floor kept for the harvest | 2 failed |
+| the empty look does not re-arm | 1 failed |
+| one build a grace (version 1) | 2 failed |
+| the count left for a later harvest | 1 failed |
+| the look alone, not both ends | 1 failed |
+| no grace | 5 failed |
+| a build under the floor waits for the timer | 1 failed |
+| the floor a constant 4 | 5 failed |
+| a refusal keeps bst's own slot | 19 failed |
+| the floor named to an unpatched bst | 1 failed |
+
+**Deviations.** The walk's site test runs 40 seeds, not 20: with a floor per bst its rare deaths come later. No reading on
+more than 4 CPUs: the 16-core one is Ruslan's full-project pair.

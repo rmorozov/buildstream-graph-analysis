@@ -33,28 +33,35 @@ The session's, 2026-12-22 (lane J; its Invariant is UX-1831's).
 
 ```text
 Route:     The exit defers a live holder's token. `_drain_proxy` looks, before it reads, at the tail's open holds that
-           left this proxy (by `fifo`, UX-1721) and keeps in `_held[element]` those whose pid is of this namespace and
-           alive (`_holder_lives`), with every one an earlier look kept that still lives. The exit's missing tokens wait
-           as `unclaimed`, with or without a decisions file; `_expire` pays them less what `_held` sums, closes the dead
-           holders' holds and leaves the live ones' open. Each tick drains that proxy again: the give-back retires
-           `unclaimed` as `drain_back`; a death empties `_held` at a look made before a clean read, so its last byte is
-           in hand before the rest is paid. A new sandbox of the element claims the deferred tokens. Stop pays them all.
+           left this proxy (by `fifo`, UX-1721) whose pid is of this namespace and alive (`_holder_lives`), kept as
+           `_held[element]`; `_kept` is their sum plus what living released holders may still be writing back
+           (`_HolderTail.let_go`: a release row lands before its bytes), at most the proxy's room. The exit's missing
+           tokens wait as `unclaimed`, with or without a decisions file; `_expire` pays them less `_kept`, closes the
+           dead holders' holds and leaves the live ones' open. A tick drains that proxy again when it has bytes, when a
+           held pid is gone, or when the last look is out of date: the give-back retires `unclaimed` as `drain_back`; a
+           death is paid after a clean read. A claim lends the deferred tokens and keeps `_held`. Stop pays them all.
 Rejected:  - pay at the exit and book the later give-back as its return: running + free is pool + 1 until then (J1);
            - a grace of one tick after the release row: a holder stopped between its row and its byte outlasts it;
            - judging a sandbox's own holders too: its pids are another namespace's and its exit is their death.
-Files:     tools/jobserver/broker.py (`_living`, `_expire`, `_closed_tail`, `_claim`), tools/jobserver/audit.py
-           (`_holder_lives`); tests/unit/test_a_proxy_token_is_refunded_once_by_the_fifo_it_left.py;
+Files:     tools/jobserver/broker.py (`_living`, `_stale`, `_pay_gone`, `_expire`, `_closed_tail`, `_claim`),
+           tools/jobserver/audit.py (`_holder_lives`, `let_go`); tests/unit/test_an_exit_pays_no_live_holders_token.py;
            tests/jobserver_harness.py (UX-2083's signature leaves `kept_out`)
-Size:      70
+Size:      130
 Guard:     release after exit with and without a decisions file, beside a dead holder of the same exit; the claim orders;
            a holder stopped between its row and its byte; one killed there; a mint after the exit stays surplus.
 Mutation:  the exit pays a live holder (red); the look made after the read (red); a released holder forgotten while it
-           lives (red); the live hold closed by the exit (red).
+           lives (red); the live hold closed by the exit (red); a rowless payment's room left open (red).
 Class:     product (R4)
-Invariant: UX-1831's. Residuals: a holder whose acquire row never landed, or was erased, is unknown and paid at the exit;
-           an unstamped holder's reused pid reads alive (UX-2085), its token out until stop.
+Invariant: UX-1831's. Residuals: a holder whose acquire row never landed, was erased, or lands after the payment is unknown
+           and paid at the exit; an unstamped holder's reused pid reads alive (UX-2085), its token out until stop.
 Proof:     "Does somebody still hold it?" - the kernel's process table, for the pid (and start) the holder's own acquire
-           row names; the row lands before the exit's drain, or the holder is unknown.
+           row names; the row is read by the payment's own read of the ledger, or the holder is unknown.
 Split:     with UX-1831: the same functions.
 Question:  none
 ```
+
+## Attacks
+
+Breaker design pass 1 (2026-12-22, **new Highs: 2**) is pasted whole in UX-1831's `## Attacks`. This row's findings are 1
+(a rowless payment's open room), 4 (a claim forgets the live hold), 7 (a byte in flight at the first look), 8 (a released
+holder hides a dead one), 9 and 11, answered there.

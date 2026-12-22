@@ -26,12 +26,13 @@ ACTORS = (
     "a reused host pid on another fifo",
     "a stale host pid mapped to another element",
     "host holder at its element's exit",
-    "a paid host holder dies, kept out by UX-2083",
+    "a host holder gives back after its element's exit",
     "live holder at stop",
     "an audit met a dead untagged host holder of a deferred exit",
 )
 
-#: Walk seeds a test names, each trace's digest at 7cf0426a0, before any host draw: `_digest` below.
+#: Walk seeds a test names, each trace's digest at 7cf0426a0, before any host draw: `_digest` below. 2356, 4516 and 5191
+#: re-pinned at UX-1831: where an exit's payment meets a failed read or a late row, it now looks again first.
 PINNED = {
     3: "78f598d210b6139d",
     5: "d55ac06d5eee688f",
@@ -53,15 +54,15 @@ PINNED = {
     1773: "218a39cb7f982363",
     2211: "e270c820e1fa4b68",
     2264: "8f7495bb204719a8",
-    2356: "88d75073c02449f1",
+    2356: "1e86b7a3638f6556",
     2357: "1d620597bd4eaf6c",
     2411: "d524032547444006",
     2573: "1a6c12db43f76fe3",
     4235: "88910d0a5ba58685",
-    4516: "38c7b1d1661ecadb",
+    4516: "5be98bebe048392e",
     4808: "b5c29dd11a00268d",
     4809: "f9203ed3538321a5",
-    5191: "3faaeb9c090dec02",
+    5191: "1629666b2ac553bb",
     7362: "df5efba1dce2e655",
     10808: "006679b8e63290fa",
     12444: "91d880b96c2f1fe8",
@@ -170,7 +171,7 @@ REVERTED = {
         _FIFO,
         "if fifo and not (key is not None and (self.pid_to_element if pid_map is None else pid_map).get(key[0])):\n"
         "        if fifo in self._fifo_of:",
-        25,
+        57,
         True,
     ),
     "UX-1835 a foreign fifo read as the vault": (
@@ -211,11 +212,13 @@ def test_defer_doubles_schedule_is_reached_by_seed_56(tmp_path, monkeypatch):
     assert harness.drawn["an audit met a dead untagged host holder of a deferred exit"] > 0
 
 
-def test_the_ux_2083_signature_is_what_keeps_the_walk_green(tmp_path, monkeypatch):
-    """Released, seed 25 reds: a paid holder's honest give-back lands as a token past the pool."""
-    monkeypatch.setattr(Harness, "kept_out", Harness.kept_out - {"UX-2083"})
-    with pytest.raises(Violation, match=r"_repay refunded 1 for \('E', 'n.bst'\), which lost 0"):
-        jobserver_harness.walk(tmp_path, monkeypatch, 25)
+def test_a_seed_reds_once_the_exit_pays_a_live_holder_again(tmp_path, monkeypatch):
+    """UX-2083: with no look at who lives or what landed since, seed 25's exit pays a token its holder still has."""
+    jobserver_harness.walk(tmp_path / "fixed", monkeypatch, 25)
+    monkeypatch.setattr(_broker, "_holder_lives", lambda key: False)
+    monkeypatch.setattr(_broker.Broker, "_rows_of", lambda self, element: ())
+    with pytest.raises(Violation, match="'s exit pays 1, a live holder's among them|refunded 1 for"):
+        jobserver_harness.walk(tmp_path / "reverted", monkeypatch, 25)
 
 
 def _solo_stop_with_a_live_holder(tmp_path, monkeypatch, fault=lambda actor: None):
@@ -240,8 +243,8 @@ def test_a_live_holder_the_final_read_cannot_vouch_for_is_no_verdict(tmp_path, m
     assert (row["balanced"], row["unknown"] is None) == (None, False)
 
 
-def test_a_holder_its_elements_exit_paid_reads_closed_to_the_holds_report(tmp_path, monkeypatch):
-    """The exit closed the live holder's acquire with its refund: `report_check` names no live holder over it."""
+def test_a_live_holder_past_its_elements_exit_reads_open_to_the_holds_report(tmp_path, monkeypatch):
+    """UX-2083: the exit leaves the live holder's acquire open: `report_check` names it in every reader."""
     harness = Harness(tmp_path, monkeypatch, elements=("a.bst",), ceiling=4, admission=False)
     harness.start_sandbox("a.bst")
     harness.admit("a.bst", via=None)
@@ -253,7 +256,7 @@ def test_a_holder_its_elements_exit_paid_reads_closed_to_the_holds_report(tmp_pa
     harness.exit_sandbox("a.bst")
     for _ in range(4):
         harness.tick("broker")
-    assert (holder.alive, holder.held, holder.paid) == (True, 1, 1)
+    assert (holder.alive, holder.held, holder.paid) == (True, 1, 0)
     harness.report_check()
 
 

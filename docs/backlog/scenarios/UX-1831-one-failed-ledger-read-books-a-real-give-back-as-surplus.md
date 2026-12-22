@@ -46,26 +46,67 @@ Route:     A drain whose counts were not read (`_HolderTail.unread`, never a res
            `unclaimed` tokens move to a debt cause `undecided`, one per byte in hand, never repaid as such. `_settle`
            drains that proxy again each tick and `_book_drain` books them on the first good read: within the proxy's
            room `drain_back`, past it `surplus` and the token back to `unclaimed`. Bytes past `unclaimed` are surplus
-           at once: no count could place them. Stop drains once more, then books what is still unread as surplus.
-           An exit's expiry pays `unclaimed` alone, so a parked byte's token is never paid; a claim lends `unclaimed`
-           alone, and the parked ones wait for that sandbox's exit.
+           at once: no count could place them. A claim reads once more before it lends; stop drains once more, then
+           books what is still unread as surplus. Nothing is paid behind an unread ledger, nor while a byte is
+           undecided: `_expire` reads first, and pays only if the proxy's rows are those the last drain looked at.
 Rejected:  - leaving the bytes in the proxy when the first count fails: the second can fail after they are read;
            - writing them back: a live client reads them again, and a mint is laundered;
            - booking against the last good counts: `f3287b737`'s mint reads as a repayment.
-Files:     tools/jobserver/broker.py (`_drain_proxy`, `_book_drain`, `_settle`, `_repay`, `stop`);
-           tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py; tests/jobserver_harness.py
-Size:      70
-Guard:     the twin give-back with one EIO on `took`, one on `gave`, a tail past `_TAIL_MAX`: surplus 0, vault 3; a mint
-           after a failed read, then a good one: surplus, whichever drain reads it.
-Mutation:  an unread drain booked at once (red); a parked byte booked home whatever the room (red).
+Files:     tools/jobserver/broker.py (`_drain_proxy`, `_book_drain`, `_settle`, `_claim`, `_expire`, `stop`);
+           tests/unit/test_an_unread_ledger_decides_no_byte.py; tests/jobserver_harness.py
+Size:      90
+Guard:     the twin give-back with an EIO on `took`, on `gave`, on both, and a tail past `_TAIL_MAX`: surplus 0, vault 3;
+           a mint after a failed read, then a good one: surplus, whichever drain reads it; an unread exit pays nothing.
+Mutation:  an unread drain booked at once (red); a parked byte booked home whatever the room (red); an unread exit
+           paid at once (red).
 Class:     product (R4)
 Invariant: vault + proxies + held + debt = pool + mints not yet named, at every step; an exit token goes home once: for
-           its byte, or for its holder's death, never both, and never while a process holds it. A byte is surplus only
-           when a good read of the ledger leaves it no room.
+           its byte, or for its holder's death, never both, and never while a process a row names holds it. A byte is
+           surplus only when a good read of the ledger leaves it no room, or at a stop that never had one.
            Walk: tests/jobserver_harness.py, its EIOs on both counts.
 Proof:     "Was this byte released or minted?" - the ledger's rows for this FIFO, read whole: room = lent in + released -
-           acquired - drained. A release row lands before its bytes (`token.c`), so a good read after the byte has it;
-           a later good read has it too, and an acquire landed since took a byte that was not drained.
+           acquired - drained, a token paid with no row counted drained. A release row lands before its bytes
+           (`token.c`), so a good read after the byte has it; a later good read has it too, and an acquire landed since
+           took a byte that was not drained.
 Split:     one track, one file.
 Question:  none
 ```
+
+## Attacks
+
+Breaker design pass on the lane's prototype (opus, 2026-12-22), on ee0f77e61 plus the uncommitted prototype; pool 4. Its
+scripts: `/mnt/project-files/laneJ-round-254/breaker-1/`, run there as `python3 SCRIPT TREE CASE`. The answers are the
+session's, each repro re-run on the built head.
+
+### Pass 1 (UX-1904 design pass, 2026-12-22)
+
+**new Highs: 2**
+
+1. **High · ordering · new** - a token no row names is paid at the exit, a client then mints 1 beside a live holder:
+   `room` never closed, so the mint repaid the holder's token and was never named (`att3.py rowless`: 5/4, surplus 0).
+   Answer: the room the last look left past the live holders is closed by the payment (`_spare`, `_pay_gone`).
+2. **High · failed-write · new** - `_expire` read `unclaimed` 0 as settled while `undecided` was not (`att.py mint_eio`,
+   `mint_eio_nodec`: 5/4, surplus 2 for 1 mint). Answer: nothing expires while a byte is undecided.
+3. **Medium · failed-write · new** - bytes parked by one EIO waited for the next sandbox's exit (`att2.py parked_claim`:
+   0 of 4 usable for 50 polls). Answer: the claim drains and reads once more before it lends; only a ledger unread then
+   too leaves them parked.
+4. **Medium · failed-write · new** - a claim dropped `_held` while a close was pending, and the live hold closed
+   (`att2.py unclosed_claim`). Answer: a claim keeps `_held`; the next drain rewrites it.
+5. **Medium · failed-write · new** - a relay whose `release` row the disk refused exits clean and its token waits for the
+   sandbox (`relay_refused.py enospc`: 3/4). Accepted, UX-2043's residual: no row tells it from a killed relay whose
+   copies run on.
+6. **Medium · failed-write · pre-existing** - an exit paid behind a ledger it could not read (`att.py unread_nodec`,
+   `unread4`: 5/4). Answer: a payment needs a good read, and the proxy's rows as the last look saw them.
+7. **Medium · ordering · pre-existing** - a holder between its release row and its byte at the first look was paid
+   (`att.py stopped_first`, `stopped_claim`, `att3.py paid_twice`: 5/4). Answer: `_HolderTail.let_go`.
+8. **Medium · ordering · new** - a holder that gave everything back and lives hid a dead one (`att2.py dead_behind`: 5/6).
+   Answer: what released holders may still be writing is capped by the proxy's room.
+9. **Low · identity · pre-existing** - one pid, two proxies, the older token given back first (`att.py two_wrong`).
+10. **Low · failed-write · new** - an EIO over both of stop's drains, gone by the final read (`att.py stop_eio6`).
+11. **Low · scale · new** - 400 held elements re-drained took 0.159 s a tick. Answer: a proxy is re-drained when it has
+    bytes, a holder died, or a look is out of date: 0.010 s.
+12. **Low · signal · pre-existing** - an interrupt inside `_move` at stop drops a token (`att2.py int_stop`, 7 of 134 lines).
+
+Suspects: under `--diagnose` the shim forks bwrap, so `inv` is bwrap's parent; an acquire row landing after its token's
+payment (`att2.py late_row`, `waiter`) is paid beside its holder. Both are residuals below. Not tried: real bwrap, pid
+reuse of `inv`, real TERM and HUP to stop.

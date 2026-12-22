@@ -119,6 +119,7 @@ def test_the_walk_kills_bst_at_each_park_site(tmp_path):
     sites = {key.rsplit(" at ", 1)[1] for key in landed if key.startswith("bst ") and " at " in key}
     assert sites >= {"read", "append", "open", "call_soon", "wait", "write"}, sites
     assert landed["bst raise in release"] and landed["bst SIGINT"] and landed["bst SIGTSTP"], landed
+    assert landed["bst's floor set or lifted"], landed  # UX-2670
     assert rows == {"acquire", "release", "leaked"}, "the audit refunds a dead bst under its key"
     keeper = {key for key in landed if key.startswith(("keeper", "bst restarted"))}  # UX-2220's faults
     assert keeper >= {

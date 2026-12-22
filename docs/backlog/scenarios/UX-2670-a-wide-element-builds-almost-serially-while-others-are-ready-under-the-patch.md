@@ -88,6 +88,57 @@ Pass 2    on v2: 0 new Highs; 2929 random runs clean; one Low, the Proof's one g
 Held      1234 random runs on the real loop: no hang, mint or unarmed refusal; a second run(); relays and ninja
 ```
 
+### Joined
+
+Two more passes, on this row merged with `UX-2610`'s gate (`05111f35d`), found what neither shows alone:
+
+```text
+Pass 3  1 High    a token resting for a ready build read as unread. With one large job ended, the gate's sum took it at
+                  every tick that saw one, and the pool fell with memory free: 16 slots, 118 GiB, a 40 GiB job, 15 -> 3
+        2 Medium  past the floor makes hold the tokens, so `pool + 1` builds never ran at once and none came back (UX-2664)
+        3 Low     with short elements a token nearly always rests, and underloaded ticks read `tokens_idle`. Declined:
+                  the ticks between two rests add
+Pass 4            on a first answer, bst counting its waiting builds for the gate: 2 new Highs. With builds waiting the
+                  pool stayed at 15, or came back to it, and past the floor the giant took it: 13 jobs of 10 GiB in
+                  118 GiB, 14 runs of 14, where main and either row alone survive
+Pass 5            on the route below, against the join as it was: 1 High, declined, the last Residual. 2 Medium: the byte
+                  stuck at `1` with the pool's ceiling above the capacity, fixed; and the first Residual, its price.
+                  Held: 1500 runs with 67646 flips of the byte, no forgotten wake, no token lost
+```
+
+```text
+Route:     the other way round. The gate knows when the largest job does not fit at the pool's width; the floor is what
+             hands that width to a make. So the controller writes one byte beside the ticket FIFO
+             (`BGA_BST_PATCH_SCARCE`), `1` while memory binds, and bst then has no floor: a freed token is the next ready
+             build's, as on main, none rests, and `pool + 1` builds run, which is what the return asks.
+           memory binds while the gate's sum does not fit; from memory pressure until every element that ran then has
+             ended; from a memory withdraw until the pool is as wide as before it, or as the capacity. Unreadable, the
+             byte reads `1`: main's rule. An unread token waits one tick.
+Rejected:  - The count, whichever way it is read: the pool's size is not the question, who takes the token is.
+           - Letting the pool shrink instead (the join as it was): safe, 65 builds where main ends 142.
+Residual:  - A wide element that has shown one large job is as narrow as on main while others are ready. On 124 GB and 32
+             slots that is one job above about 3.6 GB; the control rows' `scarce` says for how long. In a model of 300
+             small elements and two giants, one of them linking early: 75% of the build, both 4.5 wide for 6.0, the
+             wall the same. One second of memory pressure while both ran: 69%.
+           - A wide element whose large jobs come with none seen before still gets this row's width for them, as with
+             this row alone, and on main only once nothing else is ready.
+           - As on main, a giant that has linked once takes every token when the ready builds run out, and dies if it
+             links on all of them. The join as it was had shrunk the pool by then: 16 runs of 58.
+```
+
+```text
+$ T=<tree> python3 a1.py 40 118 30 16      builds ended: main 142   joined 69 (pool 15 -> 4)    now 142 (15 throughout)
+$ T=<tree> python3 a1.py 6 118 25 32       builds ended: main 243   joined 156 (pool 31 -> 17)  now 243 (31 throughout)
+$ TREE=<tree> python3 x2.py 118 16 10 60   least free GiB: main 105   this row alone 77   joined 47   now 105
+$ TREE=<tree> python3 x3.py 118 16 10 12 5 99             main 106   this row alone 27   joined 51   now 105
+real builds on 4 CPUs, first wide element's span, three each: two wides, main 59-78 s, now 24-32 s; four, main 39-48 s, now 22-25 s
+the 1.5 GiB build of `joined/real.sh`, last narrow build ended: main 35.3 s; joined 41.9-48.9 s; now 34.7 and 36.0 s
+```
+
+Guard: `tests/unit/test_while_memory_binds_a_token_starts_a_build.py`; 18 mutations of the byte, its writer and its reader, 18 red.
+The seeded walk flips the byte at random turns. The drivers are `docs/audits/data/round-250-wide-elements/joined.patch`, run in its
+`joined/`; `<tree>` is a checkout. The real build, with `$S` and its venv as under `## Reproduce`: `T=<tree> joined/real.sh NAME`.
+
 ## Out of Scope
 
 A relay's hold on the pool (`UX-2672`); critical-path order; a build's own token (`UX-2251`).

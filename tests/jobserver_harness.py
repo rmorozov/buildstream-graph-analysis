@@ -387,7 +387,11 @@ BST_FAULTS["call_soon"] = ("raise",)  # a closing loop's RuntimeError, inside re
 ORPHAN_END_P, KEEPER_D_P, KEEPER_KILLED_P, KEEPER_GIVE_UP_P = 0.15, 0.2, 0.001, 0.01
 #: UX-2236: an orphan's plain make takes vault bytes rowless; the vault loses or mints a byte of a scheduler refund
 ROWLESS_P, ROWLESS_MAX, SCHED_REFUND_FAULT_P = 0.6, 2, 0.5
-BST_FLOORS, TIMER_P = (None, 1, 2, 3), 0.5  # UX-2670: the builds guaranteed; a waiting timer's odds an idle turn
+BST_FLOORS, TIMER_P, SCARCE_P = (
+    (None, 1, 2, 3),
+    0.5,
+    0.1,
+)  # UX-2670: the builds guaranteed; odds a turn: a timer, a flip
 
 
 class StockResources:
@@ -595,6 +599,7 @@ class Harness:
         # UX-2213: bst under the patch - its rng, process, loop thread, a SIGSTOP's steps left, its end
         self.scheduler, self.bst_rng = scheduler, random.Random(f"bst-{seed}") if scheduler else None
         self.floor_rng = random.Random(f"floor-{seed}")  # UX-2670: a stream of its own, so bst's draws stand
+        self.scarce_rng = random.Random(f"scarce-{seed}")  # UX-2670: the turns at which "memory binds" flips
         self.bst, self.bst_client, self.bst_actor, self.bst_suspended, self.bst_ending = None, None, None, 0, False
         self.bst_swallowed, self.bst_enqueued, self.bst_stderr, self.bst_deaf = [], 0, None, False
         self.keepers, self.latch_fds, self.keeper_rng = [], [], random.Random(f"keeper-{seed}")  # UX-2220
@@ -631,6 +636,7 @@ class Harness:
         self.rule, self.psi_rng = rule, random.Random(f"psi-{seed}") if rule and seed is not None else None
         self.last_pool, self.last_memory = None, -REVERSAL  # UX-2140: the last control row's pool; a memory event's row
         self.control_rows = 0
+        self.scarce_fd = None
         self.tickets_fd, self.spent, self.posts, self.ticket_rows = None, 0, 0, 0  # UX-2221, rule and scheduler
         self.inner, self.next_inner = {}, 100000  # host pid -> the sandbox process it is
         self.timens = {}  # host pid -> its time namespace, when not the host's (UX-1534)
@@ -1311,6 +1317,8 @@ class Harness:
         paths = {"cpu": self.psi_cpu, "memory": self.psi_memory, "broker_owns_audit": not self.solo}
         if self.rule:  # UX-2140: own and target from the live decision rows, through memory.py's seams
             paths["decisions"] = self.decisions
+        if self.scheduler:
+            self.scarce_fd = os.open(tmp / "scarce", os.O_RDWR | os.O_CREAT)
         capacity = self.ceiling
         if self.rule and self.scheduler:  # UX-2221: patched, tickets on; some seeds' ceiling past the capacity
             os.mkfifo(tmp / "tickets")
@@ -2319,10 +2327,14 @@ class Harness:
         )
         books = _bst_scheduler.Vault(self.vault, self.ledger, True, identity, self.tickets_fd)
         books.floor = floor
+        books.scarce = bst.tokens.scarce = self.scarce_fd
         holder.tokens.append(bst.tokens)
         while True:
             self._park("wait", sys._getframe(0))
             if not bst.loop.closed:
+                if self.scarce_rng.random() < SCARCE_P:
+                    os.pwrite(self.scarce_fd, self.scarce_rng.choice((b"0", b"1")), 0)
+                    self.landed["bst's floor set or lifted"] += 1
                 bst.loop.turn()
             elif bst.terminated or (self.bst_ending and not bst.ready):
                 break
@@ -2807,6 +2819,8 @@ def walk(tmp_path, monkeypatch, seed, steps=300, scheduler=False, rule=False, wr
         harness.drop_foreign()
         if harness.tickets_fd is not None:
             os.close(harness.tickets_fd)
+        if harness.scarce_fd is not None:
+            os.close(harness.scarce_fd)
     return harness
 
 

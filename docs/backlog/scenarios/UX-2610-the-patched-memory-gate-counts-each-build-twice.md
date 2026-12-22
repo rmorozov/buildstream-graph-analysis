@@ -118,6 +118,9 @@ Proof:     1. "How many metered jobs may run?" patched: pool + 1, the controller
 Modes:     stock auto, --plan's gate_memory: main's. Patched: everything. fixed: no gate.
 Question:  none
 Model:     opus medium
+Amended:   (`UX-2670`, rounds 249 and 250 joined) "an unread token costs no build" held while a freed token went from build
+           to build. Past `UX-2670`'s floor it rests in the vault for a ready build, and that build pays. So the floor is
+           off while memory binds, and no token rests then; `UX-2670`'s `### Joined`.
 Residual:  the pool opens at its ceiling, so the first set of large jobs, all started before the memory was seen full,
            is not held: sixteen 5 GiB cc1 giants on 118 GiB pass it on main and here. A running job is never stopped;
            the pool shrinks as jobs end. A job that grows from room to spare to none within one job's length is seen

@@ -121,6 +121,7 @@ class Vault:
     release, and the holder `(pid, start)` its rows name."""
 
     floor = None  # UX-2670: the builds that take a token without waiting for the makes; None, all of them
+    scarce = None  # UX-2670: the fd of the controller's one byte: `0`, the floor holds; else memory binds, no floor
 
     def __init__(self, fd, ledger=None, audited=False, identity=None, tickets=None):
         self.fd, self.ledger, self.audited, self.tickets = fd, ledger, audited, tickets
@@ -135,7 +136,8 @@ class TokenResources:
     def __init__(self, stock, scheduler, vault):
         self._stock, self._scheduler, self.fd = stock, scheduler, vault.fd
         self.tickets = getattr(vault, "tickets", None)  # UX-2221
-        self.floor = getattr(vault, "floor", None) or sys.maxsize
+        self.floor = self._kept = getattr(vault, "floor", None) or sys.maxsize
+        self.scarce = getattr(vault, "scarce", None)
         self.ledger, self.audited, self.pid, self.start, self.fifo = (
             vault.ledger,
             vault.audited,
@@ -153,6 +155,16 @@ class TokenResources:
         self._ticket, self._pending, self._deferred = 0, False, False
         self._thread = threading.get_ident()
         _EVERY.add(self)
+
+    def _read_floor(self):
+        """UX-2670: once a `reserve` or `release`. No floor while memory binds the pool, or its byte cannot be read: a token
+        then starts a build and never widens a make whose jobs may not fit."""
+        if self.scarce is None:
+            return
+        self.floor = sys.maxsize
+        with contextlib.suppress(OSError):
+            if os.pread(self.scarce, 1, 0) == b"0":
+                self.floor = self._kept
 
     def _need(self):
         return max(self.running - 1, 0)
@@ -172,6 +184,7 @@ class TokenResources:
     def reserve(self, resources, exclusive=None, *, peek=False):
         if not self._stock.reserve(resources, exclusive, peek=peek):
             return False
+        self._read_floor()
         if peek:
             may_read = self.running < self.floor or self._idle > 0
             return self.running == 0 or self.held > self._need() or (may_read and _readable(self.fd) > 0)
@@ -220,6 +233,7 @@ class TokenResources:
         try:
             if not self._on_loop("release"):
                 return
+            self._read_floor()
             self.running = max(self.running - 1, 0)
             if self.running == 0:
                 self.settle()
@@ -364,13 +378,13 @@ def wrap(build_queue, base, vault):
     build_queue.__init__ = __init__
 
 
-def install(vault_fd, ledger, audited, tickets=None, floor=None):
+def install(vault_fd, ledger, audited, tickets=None, builds=(None, None)):
     """Wrap BuildStream's own BuildQueue over the vault `vault_fd`; `tickets` the withdraw-ticket FIFO or None;
-    `floor` the builds that keep today's hand-over (None: all of them)."""
+    `builds` the number that keep today's hand-over (None: all of them) and the fd of the byte that suspends it."""
     build = importlib.import_module("buildstream._scheduler.queues.buildqueue")  # bst's own, loaded already
     base = importlib.import_module("buildstream._scheduler.queues.queue")
     vault = Vault(vault_fd, ledger, audited, tickets=tickets)
-    vault.floor = floor
+    vault.floor, vault.scarce = builds
     wrap(build.BuildQueue, base.Queue, vault)
     wrap_ended(importlib.import_module("buildstream._scheduler.jobs.job").Job, "terminate")
     wrap_ended(importlib.import_module("buildstream.utils"), "_kill_process_tree", live_pid=True)

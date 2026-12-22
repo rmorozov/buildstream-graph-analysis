@@ -1,6 +1,6 @@
 # UX-1800: no element carries how often its key changes, so blast is priced as if every element changed equally often
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** Ruslan's element-splitting thread, 2026-12-05 ([graph-narrowing.md](../../design/graph-narrowing.md); prototype in /mnt/project-files/element-splitting-2026-12-05/) | **Serves:** R3, R8 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** Ruslan's element-splitting thread, 2026-12-05 ([graph-narrowing.md](../../design/graph-narrowing.md); prototype in /mnt/project-files/element-splitting-2026-12-05/) | **Serves:** R3, R8 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_a_commits_rekeyed_set_is_read_from_the_project.py`
 
@@ -137,3 +137,6 @@ the cell now asserts which refusal spoke.
 Left: stdout to `/dev/full` and a closed stdin still raise, as elsewhere. The
 second pass's three (a `link` to a plugin junction, a junction's own options,
 a two-way stdin path) are in `UX-1801`'s table.
+
+**Deviation.** 1,200 lines against the Decision's 600: plugin origins, links and the input refusals were not in it.
+The shared `element_path` default is wrong for every other caller: `UX-2510`. A closed or full stdout still raises.

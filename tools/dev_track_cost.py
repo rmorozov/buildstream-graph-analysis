@@ -336,8 +336,10 @@ _MODEL_WORD = re.compile(r"[a-zA-Z]+")
 #: billing table - input, output, 5-minute write, 1-hour write, cache read.
 PRICES = {
     "claude-haiku-5-5": (0.10, 0.50, 0.125, 0.20, 0.01),
+    "claude-sonnet-5-6": (2.0, 10.0, 2.5, 4.0, 0.10),  # both 5.6 rows: the claude-api skill, "same prices as 5.5"
     "claude-sonnet-5-5": (2.0, 10.0, 2.5, 4.0, 0.10),
     "claude-sonnet-5": (2.0, 10.0, 2.5, 4.0, 0.20),
+    "claude-opus-5-6": (4.0, 20.0, 5.0, 8.0, 0.20),
     "claude-opus-5-5": (4.0, 20.0, 5.0, 8.0, 0.20),
     "claude-opus-5": (5.0, 25.0, 6.25, 10.0, 0.50),
     "claude-fable-5-1": (10.0, 50.0, 12.5, 20.0, 0.25),

@@ -1,6 +1,6 @@
 # UX-1801: the rebuild-cost ranking multiplies reach by duration but not by how often the change lands
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** `UX-1800` | **Found by:** Ruslan's element-splitting thread, 2026-12-05 ([graph-narrowing.md](../../design/graph-narrowing.md); prototype in /mnt/project-files/element-splitting-2026-12-05/) | **Serves:** R3, R8 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** `UX-1800` | **Found by:** Ruslan's element-splitting thread, 2026-12-05 ([graph-narrowing.md](../../design/graph-narrowing.md); prototype in /mnt/project-files/element-splitting-2026-12-05/) | **Serves:** R3, R8 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_a_rebuild_cost_is_a_union_per_landing.py`
 
@@ -108,3 +108,6 @@ refused; the first line names the run and the commits left out.
 | builds header, commits header | 1, 1 | no left-out line | 1 |
 | run not named | 4 | not-judged count unsaid | 1 |
 | time column unnamed | 1 | | |
+
+**Deviation.** `mask_sum` was factored out of `weighted_sum` in `bga/graph/edg.py`; classes read the composed
+`project.conf`. The ranking covers what the run built: a whole-project capture is what prices the project.

@@ -21,14 +21,19 @@ The hook reads `/proc/self/schedstat` at exit through its raw `read_proc` and ad
 
 ## Decision
 
-Revision 3.2 (2026-12-22, round 243, session-written; v3.1 follows for the record). UX-1860 landed after v3.1 (`400aa292e`): `_exit` writes END too, from a process alone, and its passes set a rule v3.1 breaks - END makes no system call a KILL filter could newly refuse. v3.1's raw `clock_gettime` and `gettid` are both new. Three substitutions close it, prototyped on main's `hook.c` and measured below; two leftovers of P3-2 are removed.
+Revision 3.2 (2026-12-22, round 243, session-written; v3.1 follows for the record). UX-1860 landed after v3.1 (`400aa292e`): `_exit` writes END too, from a process alone, and its passes set a rule v3.1 breaks - END makes no system call a KILL filter could newly refuse. v3.1's raw `clock_gettime` and `gettid` are both new. Three substitutions close it, prototyped on main's `hook.c` and measured below; two leftovers of P3-2 are removed. Revision 3.3, after design pass 4 (0 Highs), answers its findings:
+
+- **1 (inherited getrusage filter)**: accepted, named. Such a filter already kills every ordinary exit under main's END; the stat-read flush would bring P2-8's false refusals back.
+- **2 (short images)**: a fourth word, `life_runq_ns=`, is the leader's wait since its fork, which the kernel zeroes. The element's wait sums that; the window words stay for the per-process split. 300 short records beside 4 spinners: 1841.7 ms against the windows' 582.2.
+- **3, 4**: `strncmp`, already imported; `format_sched` saves errno. **5**: no words from pid 1's destructor. **7**: none once `g_threaded` is set.
+- **6 (a handler's `_exit` inside END loses it more often)** and **8 (libfaketime at 2x)**: residuals, named; the reader refuses run + runq > span.
 
 ```text
-Route:     END gains ` run_ns=N runq_ns=N span_ns=N`, the image's leader on-CPU time, run-queue wait and CLOCK_MONOTONIC_RAW span between two pcount-checked snapshots: the constructor's, after START, and write_end's winner's, by `_exit` or by the destructor. No new syscall number; one new libc name, strcmp (in MUSL_SYMBOLS):
+Route:     END gains ` run_ns=N runq_ns=N span_ns=N life_runq_ns=N`: the last is the leader's wait since its fork; the others are the image's leader on-CPU time, run-queue wait and CLOCK_MONOTONIC_RAW span between two pcount-checked snapshots: the constructor's, after START, and write_end's winner's, by `_exit` or by the destructor. No new syscall number and no new libc name:
            (a) the slice is flushed by getrusage(RUSAGE_SELF), which END already calls, not by a raw thread-clock read; (b) "the caller is the leader and no thread lives" is UX-1860's own stat read (pid == g_pid, num_threads == 1; a dead leader still counts), so gettid goes, and P3-3 is the same test; (c) the span clock is libc's clock_gettime, vDSO, as `ts=` is.
            Snapshot: getrusage, schedstat A, clock, getrusage, schedstat B; accepted when waits and arrivals are equal in A and B, at most 3 tries. START takes B's run and the second rusage, END takes A's and the first.
-           Refused (no words): not alone; either snapshot failed; a counter went backwards; the timens_offsets bytes moved (RAW carries that offset too); group CPU over run by more than 10 us in this image.
-           The reader derives off_cpu = span - run - runq per process record, never summed (P3-2), and sums run and runq per element and per run beside measured and unmeasured counts.
+           Refused (no words): not alone; a pthread_create seen; pid 1 in its destructor; either snapshot failed; a counter went backwards; the timens_offsets bytes moved (RAW carries that offset too); group CPU over run by more than 10 us in this image.
+           The reader derives off_cpu = span - run - runq per process record, never summed (P3-2), and sums life_runq per element and per run beside the CPU of the same records and measured and unmeasured counts.
 Rejected:  v3.1's raw syscalls (UX-1860's KILL rule); words from the destructor only (dash, every `sh -c` level, would stay unmeasured for no gain: _exit's caller is already proven alone);
            reaped_us, the waiter mark and the ppid join: P3-2 left them no consumer in this row, and `cutime=` is on the line already; the row that puts off_cpu on a page brings its own;
            every v1, v2 and v3 rejection still stands.
@@ -40,8 +45,8 @@ Files:     tools/native_trace/hook.c
            docs/guides/real-project.md
            tests/unit/test_a_process_wall_splits_into_run_queue_and_blocked.py
 Size:      ~160 product lines (hook ~100, reader ~45, schemas ~15) and ~260 test lines
-Guard:     tests/unit/test_a_process_wall_splits_into_run_queue_and_blocked.py - on 2 CPUs beside 4 spinners, 100 short spinners, half leaving by `_exit`, all carry words with run+runq <= span and sum(runq) > sum(run); a 2 s spinner reads runq >= 0.45 span, off_cpu <= 0.1 span; a sleeper off_cpu >= 0.9 span; join (1 s, 20 us), texit, pexit and a live thread carry none; a thread-exec image and both dash levels of `dash -c 'dash -c "spin; true"; true'` carry them; a KILL filter on clock_gettime or gettid leaves both exits' status alone; SCHEDSTAT_PATH missing, `0 0 0`, `12a 3 4`, and a TIMENS_PATH rewritten mid-image carry none; reader fixtures: pairing, `_join_entry` with a spine partner, two absorbed `_CpuTime`s, run+runq > span counted unmeasured, an old capture printing unmeasured, `tokenize_line` keeping the words
-Mutation:  one schedstat read before the clock at START and after it at END, no comparison (clause 1: over span); drop the num_threads test (texit, live); drop the 10 us test (join); a raw clock_gettime (the KILL probe); drop the timens compare; swap fields 1 and 2; drop the words from `_join_entry`, from `absorb`, from `_LOG_KEYS`
+Guard:     tests/unit/test_a_process_wall_splits_into_run_queue_and_blocked.py - on 2 CPUs beside 4 spinners, 100 short spinners, half leaving by `_exit`, all carry words with run+runq <= span and sum(runq) > sum(run); a 2 s spinner reads runq >= 0.45 span, off_cpu <= 0.1 span; a sleeper off_cpu >= 0.9 span; join (1 s, 20 us), texit, pexit and a live thread carry none; a thread-exec image and both dash levels of `dash -c 'dash -c "spin; true"; true'` carry them; a KILL filter on clock_gettime or gettid leaves both exits' status alone; SCHEDSTAT_PATH missing, `0 0 0`, `12a 3 4`, and a TIMENS_PATH rewritten mid-image carry none; a parent whose fork child spun beside the spinners before its exec reads life_runq > runq; reader fixtures: pairing, `_join_entry` with a spine partner, two absorbed `_CpuTime`s, run+runq > span counted unmeasured, an old capture printing unmeasured, `tokenize_line` keeping the words
+Mutation:  one schedstat read before the clock at START and after it at END, no comparison (clause 1: over span); drop the num_threads test (texit, live); drop the 10 us test (a joined thread made past the PLT); drop the g_threaded test (a PLT thread that returns at once, 400 runs, or its test-build equivalent); print runq for life_runq; a raw clock_gettime (the KILL probe); drop the timens compare; swap fields 1 and 2; drop the words from `_join_entry`, from `absorb`, from `_LOG_KEYS`
 Class:     product
 Invariant: none across processes; the words ride inside END's single write(). Per record run + runq <= span
 Proof:     whose counters - /proc/self/stat names g_pid with num_threads 1, and only the caller could change that; is the slice flushed - getrusage(SELF) runs task_sched_runtime(current) (kernel/sched/cputime.c, thread_group_cputime), and at END an unflushed read fails the 10 us test; is the window tight - waits and arrivals equal across the clock read, so the caller never left the CPU
@@ -49,12 +54,12 @@ Split:     one track, opus medium per dev_track_model.py
 Question:  none
 ```
 
-Reader names: a record carries `run_ns`, `runq_ns`, `span_ns`, `off_cpu_ns`, all or none, only when run + runq <= span. `cpu_time.per_element` gains `run_us`, `runq_us`, `sched_measured`, `sched_unmeasured`; the run level `total_run_us`, `total_runq_us` (None at 0 measured), `sched_measured_processes`, `sched_unmeasured_processes`, `sched_note`. The text report prints the run's and each element's wait for a CPU, `unmeasured` at 0 measured. The note says: single-threaded images only, each over its last image; runq includes cgroup CPU throttling (v1 measured, v2 not); off_cpu is blocked, stopped or stolen. The page, Perfetto and correlate stay untouched.
+Reader names: a record carries `run_ns`, `runq_ns`, `span_ns`, `life_runq_ns`, `off_cpu_ns`, all or none, only when run + runq <= span. `cpu_time.per_element` gains `runq_us` (sum of life_runq), `runq_cpu_us` (cpu_us of those same records), `runq_measured`, `runq_unmeasured`; the run level `total_runq_us`, `total_runq_cpu_us` (None at 0 measured, as the element's), `runq_measured_processes`, `runq_unmeasured_processes`, `runq_note`. The text report prints the run's and each element's wait for a CPU, `unmeasured` at 0 measured. The note says: processes whose last image ran one thread only, each since its fork; runq includes cgroup CPU throttling (v1 measured, v2 not); off_cpu is blocked, stopped or stolen. The page, Perfetto and correlate stay untouched.
 
-Prototype on main's `hook.c` (`/mnt/project-files/ux2283-round-243/hook-v32.patch`), this container (6.18.44, 4 vCPU):
+Prototype on main's `hook.c` (`/mnt/project-files/ux2283-round-243/hook-v33.patch`), this container (6.18.44, 4 vCPU):
 
 ```text
-undefined dynamic symbols: strcmp added (GLIBC_2.2.5, already in prebuilt.py's MUSL_SYMBOLS)
+undefined dynamic symbols: unchanged against main's hook (nm -D diff empty, v3.3)
 4 spinners on CPUs 0,1; 200 x spin 0.006, exit():   words 200, run 740 runq 1621 span 2365 ms, off min +1549 ns, over 0
 4 spinners on CPUs 0,1; 200 x spin 0.006, _exit():  words 200, run 780 runq 1639 span 2422 ms, off min +1558 ns, over 0
 spin 2, same load: run 663.9 runq 1333.1 span 2000.1 ms, off 3.0 ms
@@ -501,6 +506,70 @@ through b3.so; the vfork row used the repo's hook.c built unchanged.
 - **cgroup cpu.max**: run+runq <= span held in all 5 throttled records.
 - **Not tried**: cgroup v2 cpu.max, ENOSPC and short writes (no new write), seccomp-refused openat, the reader's
   `_join_entry` and parser (no code), 1000x scale of END cost (pass 2: ~25 us per process).
+
+### Design pass 4, on Decision v3.2 (delta only)
+
+new Highs: 0
+Kernel 6.18.44 (4 vCPU, clocksource tsc, steal moving, AVX-512/AMX). Scratch
+`/tmp/claude-0/-home-user/a2d363c7-48b5-5df7-b276-11d4dd3e23a1/scratchpad/breaker-v32`: `main/hook.so`, `v32/hook.so` (the
+patch), `q.c`, `sg.c`/`pi.c` + `storm*.py`, `lb.c`/`er.c`, `sc*.c`, `fk.c`, `hook_cum.c`, `tree-v32`. No lane code; "reproduced" = through these.
+
+#### Findings
+
+1. **Medium** · unrun-mode (inherited filter) · new · reproduced - "no new syscall" is true of the set, false of START: main's
+   constructor never calls getrusage, v3.2's does. Input: a seccomp filter on getrusage (98) inherited across exec, then a program
+   that never reaches END. KILL: thread made and joined, `_exit(3)`: main rc 3 "ran", v3.2 rc 159, no output; `dash -c 'echo hi;
+   kill -TERM $$'`: 143 "hi" against 159, nothing; `dash -c 'echo hi; exit 3'`: 159 both, but "hi" lost. TRAP with a SIGSYS
+   handler set in main(): rc 3 "ran" against 159. Status and output invariant broken; Medium by UX-1860's newfstatat precedent.
+   Close: flush START with a read of /proc/self/stat, which START already makes (`fl.c`, 2000 reads, worst schedstat lag: none
+   187 us, getrusage 27, stat 35). The 10 us test then lacks a us baseline, so it turns cumulative (P2-8's false refusals
+   return); or name the residual. Gating on `Seccomp: 0` would drop every word under a container's default filter.
+2. **Medium** · scale (short images; the snapshot after START's line) · new · reproduced - the words miss most of a configure-shaped
+   element's wait: exec, ld.so and the fork child before exec are outside the window. `conf.sh` (60 x echo|sed, expr, uname, grep)
+   on CPUs 0,1 beside 4 spinners, 241 records: since fork run 260.4 runq 652.0 ms, words run 33.6 runq 212.3 (13% and 33%). `cc -c
+   hook.c`: 99% and 97%. Summed runq then reads 3x low exactly where processes are short, and nothing says so. Close: the reader
+   prints sum(run) over the same records' utime+stime (already on END) as coverage; the note says so (taking it before START's line would not help).
+3. **Low** · identity (symbol) · new · reproduced - strcmp binds to the program's own when it exports one. A program whose strcmp
+   prints: output "mine" added; whose strcmp traps: rc 132, main 3. Main has this exposure for the names it already imports.
+   Close, built: `strncmp(now.tns, g_began.tns, sizeof(now.tns))`; import set equals main's, rc 3. "One new libc name" goes.
+4. **Low** · unrun-mode (errno) · new · reproduced - format_sched does not save errno (v3's text did). With timens_offsets absent
+   (`-DTIMENS_PATH` at a missing file; a kernel before 5.6 or without TIME_NS), a dependency's destructor after the hook's reads
+   errno 2, main 0, on every measured exit(). Close: save and restore in format_sched; guard: that build beside `er`.
+5. **Low** · identity (pid 1) · pre-existing END, new words - a CLONE_VM|CLONE_NEWPID child of a hooked pid 1, own /proc, leaving
+   by exit(): the destructor's one_thread() has no pid-namespace test, so the child takes the parent's END (main too) and v3.2
+   adds the child's counters: run 299.1 of span 350.3 ms, for a parent that ran 50. Close: words need the stat line's start time
+   (field 22, same read) to equal START's; a child born in the same tick remains.
+6. **Low** · signal (lost END) · pre-existing, wider - a handler that `_exit(4)`s inside END loses it. One SIGALRM at 0-120 us,
+   1500 trials: exit() 133 lost on main, 246 on v3.2; `_exit` 200 and 312. No image had two ENDs, no torn line, statuses 3 or 4.
+   No close short of writing END before the snapshot; name it.
+7. **Low** · capacity (thread under 10 us) · new · reproduced - the residue "none seen" is seen: one pthread that returns at once,
+   1 of 400 with words; a raw clone thread that exits at once, 1 of 400 by exit(), 3 of 400 by `_exit`. Two or more: 0 of 800.
+   PLT threads leaving by `_exit` write no END. Close: also refuse when g_threaded is set; past-PLT ones stay a named residue.
+8. **Low** · ordering (interposed clock) · new against v3, which was raw - a preload that scales clock_gettime (libfaketime's rate
+   or frozen mode, simulated by `fk.c`): x0 span 0 with run 247 ms; x0.5 over by 130 ms; x2 off_cpu 251 ms for a CPU-bound dash.
+   `ts=` is faked the same way today. Close: format_sched itself refuses run + runq > span; x2 stays, name it.
+
+#### Suspects (reasoned, not reproduced)
+
+- x86 vDSO serves CLOCK_MONOTONIC_RAW only from about Linux 5.3 (from memory). Before that it is a syscall and `ts=`'s
+  MONOTONIC is not, so a post-START KILL on clock_gettime would kill both exits there. Held here (tsc, both vDSO).
+- sched_clock against RAW on bare metal: a 40 s pinned FIFO spinner read off +195 ms with 230 ms of steal, too coarse to bound it.
+
+#### Tried and held
+
+- **Window**: 800 records, 8 lanes on 2 CPUs beside 4 spinners, exit and `_exit` mixed: words 800, over 0, off min +1558 ns
+  (run 2320 runq 12009 span 14344 ms). 241 conf.sh and 200 `/bin/true` records: over 0.
+- **Filters set after START**: KILL and TRAP on 18 numbers (0 1 3 9 11 13 14 20 35 39 72 98 110 186 201 228 257 262), exit and
+  `_exit`: status and END count equal main's in all 72 cells. END adds no number.
+- **Alternate stacks**: smallest that keeps rc 5, `_exit` 7680 to 7808 bytes, exit() 8000 to 8064 (gcc -O2). 8192 holds, by 128.
+- **Handler inside the constructor** (preinit_array SIGALRM at 1-300 us, `_exit(4)`), 1500 trials: no torn line or second END.
+- **UX-1860's file and the 30 others naming hook.c**, in a scratch tree: 1076 passed, 3 failed (a_cut_head_keeps_its_start,
+  a_head_past_the_line, a_head_that_leaves_no_room). Main passes them; they pass with `run_ns runq_ns span_ns` added to the
+  reader's `_RUSAGE_INT_KEYS`: land hook and reader together. Cost: 600 `_exit`s twice, main 1328/1171 us, v3.2 1347/1195.
+- **Not tried**: real libfaketime, musl, aarch64, a kernel before 5.6, cgroup v2 cpu.max, the reader (no code). The spine was
+  read, not run: PTRACE_CONT, no syscall stops. The one image checked under strace had no words (a false refusal).
+
+friction: the hook's 31 test files took 260 s at -n 4 and hit two of my shorter timeouts first; a list of the files that build hook.c would save that.
 
 ## Out of Scope
 

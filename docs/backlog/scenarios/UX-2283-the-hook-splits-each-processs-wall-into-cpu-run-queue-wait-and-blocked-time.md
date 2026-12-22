@@ -21,6 +21,49 @@ The hook reads `/proc/self/schedstat` at exit through its raw `read_proc` and ad
 
 ## Decision
 
+Revision 3.2 (2026-12-22, round 243, session-written; v3.1 follows for the record). UX-1860 landed after v3.1 (`400aa292e`): `_exit` writes END too, from a process alone, and its passes set a rule v3.1 breaks - END makes no system call a KILL filter could newly refuse. v3.1's raw `clock_gettime` and `gettid` are both new. Three substitutions close it, prototyped on main's `hook.c` and measured below; two leftovers of P3-2 are removed.
+
+```text
+Route:     END gains ` run_ns=N runq_ns=N span_ns=N`, the image's leader on-CPU time, run-queue wait and CLOCK_MONOTONIC_RAW span between two pcount-checked snapshots: the constructor's, after START, and write_end's winner's, by `_exit` or by the destructor. No new syscall number; one new libc name, strcmp (in MUSL_SYMBOLS):
+           (a) the slice is flushed by getrusage(RUSAGE_SELF), which END already calls, not by a raw thread-clock read; (b) "the caller is the leader and no thread lives" is UX-1860's own stat read (pid == g_pid, num_threads == 1; a dead leader still counts), so gettid goes, and P3-3 is the same test; (c) the span clock is libc's clock_gettime, vDSO, as `ts=` is.
+           Snapshot: getrusage, schedstat A, clock, getrusage, schedstat B; accepted when waits and arrivals are equal in A and B, at most 3 tries. START takes B's run and the second rusage, END takes A's and the first.
+           Refused (no words): not alone; either snapshot failed; a counter went backwards; the timens_offsets bytes moved (RAW carries that offset too); group CPU over run by more than 10 us in this image.
+           The reader derives off_cpu = span - run - runq per process record, never summed (P3-2), and sums run and runq per element and per run beside measured and unmeasured counts.
+Rejected:  v3.1's raw syscalls (UX-1860's KILL rule); words from the destructor only (dash, every `sh -c` level, would stay unmeasured for no gain: _exit's caller is already proven alone);
+           reaped_us, the waiter mark and the ppid join: P3-2 left them no consumer in this row, and `cutime=` is on the line already; the row that puts off_cpu on a page brings its own;
+           every v1, v2 and v3 rejection still stands.
+Files:     tools/native_trace/hook.c
+           tools/bst_native_build_tracer.py
+           bga/schemas.py
+           bga/disclosure.py
+           bga/anonymize.py
+           docs/guides/real-project.md
+           tests/unit/test_a_process_wall_splits_into_run_queue_and_blocked.py
+Size:      ~160 product lines (hook ~100, reader ~45, schemas ~15) and ~260 test lines
+Guard:     tests/unit/test_a_process_wall_splits_into_run_queue_and_blocked.py - on 2 CPUs beside 4 spinners, 100 short spinners, half leaving by `_exit`, all carry words with run+runq <= span and sum(runq) > sum(run); a 2 s spinner reads runq >= 0.45 span, off_cpu <= 0.1 span; a sleeper off_cpu >= 0.9 span; join (1 s, 20 us), texit, pexit and a live thread carry none; a thread-exec image and both dash levels of `dash -c 'dash -c "spin; true"; true'` carry them; a KILL filter on clock_gettime or gettid leaves both exits' status alone; SCHEDSTAT_PATH missing, `0 0 0`, `12a 3 4`, and a TIMENS_PATH rewritten mid-image carry none; reader fixtures: pairing, `_join_entry` with a spine partner, two absorbed `_CpuTime`s, run+runq > span counted unmeasured, an old capture printing unmeasured, `tokenize_line` keeping the words
+Mutation:  one schedstat read before the clock at START and after it at END, no comparison (clause 1: over span); drop the num_threads test (texit, live); drop the 10 us test (join); a raw clock_gettime (the KILL probe); drop the timens compare; swap fields 1 and 2; drop the words from `_join_entry`, from `absorb`, from `_LOG_KEYS`
+Class:     product
+Invariant: none across processes; the words ride inside END's single write(). Per record run + runq <= span
+Proof:     whose counters - /proc/self/stat names g_pid with num_threads 1, and only the caller could change that; is the slice flushed - getrusage(SELF) runs task_sched_runtime(current) (kernel/sched/cputime.c, thread_group_cputime), and at END an unflushed read fails the 10 us test; is the window tight - waits and arrivals equal across the clock read, so the caller never left the CPU
+Split:     one track, opus medium per dev_track_model.py
+Question:  none
+```
+
+Reader names: a record carries `run_ns`, `runq_ns`, `span_ns`, `off_cpu_ns`, all or none, only when run + runq <= span. `cpu_time.per_element` gains `run_us`, `runq_us`, `sched_measured`, `sched_unmeasured`; the run level `total_run_us`, `total_runq_us` (None at 0 measured), `sched_measured_processes`, `sched_unmeasured_processes`, `sched_note`. The text report prints the run's and each element's wait for a CPU, `unmeasured` at 0 measured. The note says: single-threaded images only, each over its last image; runq includes cgroup CPU throttling (v1 measured, v2 not); off_cpu is blocked, stopped or stolen. The page, Perfetto and correlate stay untouched.
+
+Prototype on main's `hook.c` (`/mnt/project-files/ux2283-round-243/hook-v32.patch`), this container (6.18.44, 4 vCPU):
+
+```text
+undefined dynamic symbols: strcmp added (GLIBC_2.2.5, already in prebuilt.py's MUSL_SYMBOLS)
+4 spinners on CPUs 0,1; 200 x spin 0.006, exit():   words 200, run 740 runq 1621 span 2365 ms, off min +1549 ns, over 0
+4 spinners on CPUs 0,1; 200 x spin 0.006, _exit():  words 200, run 780 runq 1639 span 2422 ms, off min +1558 ns, over 0
+spin 2, same load: run 663.9 runq 1333.1 span 2000.1 ms, off 3.0 ms
+sleep 1 x5: off 1000.07..1000.22 ms | ste x5: words 5, off max 1.5 ms
+join 1, join 0.0005, join 0.00002, texit, pexit x5 each: words 0 | live 0.02 0.001 x40: words 0 (P3-3: 31 of 40)
+dash -c 'dash -c "spin 0.3; true"; true': words on all three, dash off ~ its child's span
+cost: 1000 hooked processes, 1.63 and 1.65 ms each on main's hook, 1.67 and 1.64 with this one
+```
+
 Amended:   (v3.1, session-written after breaker pass 3, 0 new Highs; no new route.)
            P3-1 Med, clock rate: span is read from CLOCK_MONOTONIC_RAW, which NTP cannot slew. Pass 3 measured 0 of
              103 over span at ADJ_TICK -8% and +8% with RAW, against 51 of 53 over with CLOCK_MONOTONIC.

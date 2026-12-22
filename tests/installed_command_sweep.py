@@ -60,6 +60,8 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 ARCHITECTURE = REPO / "docs/design/architecture.md"
 FIXTURE_RUN = REPO / "tests/fixtures/macro_micro/run"
 SECOND_RUN = REPO / "tests/fixtures/host_cpu/run"  # same keys, another run id
+#: `UX-1807`: two real builds that recorded what each artifact holds.
+CUTOFF_PAIR = REPO / "tests/fixtures/cutoff_pair"
 
 _ROW = re.compile(r"^\| `bga ([a-z-]+)", re.M)
 
@@ -216,6 +218,7 @@ def invocations(fx: Fixtures):
         # `UX-904`: two runs of one type; one run named twice exits 2 (`same_run`).
         "junction-cost": (OK, ["junction-cost", run, str(SECOND_RUN)]),
         "variant-cost": (OK, ["variant-cost", run, str(SECOND_RUN)]),
+        "cutoff": (OK, ["cutoff", str(CUTOFF_PAIR / "before"), str(CUTOFF_PAIR / "comment")]),
         # `UX-520`, and a **path**, not `@last`: this sweep runs from an
         # empty cwd (see `_run` below), so there is no project store for
         # a stamp to resolve against, and `bundle` takes no `--project`

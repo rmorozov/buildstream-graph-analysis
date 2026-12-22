@@ -294,11 +294,6 @@ class ReachabilitySets(Mapping):
         i = self._index.get(uid)
         return 0 if i is None else self._bits[i]
 
-    def bit(self, uid: str) -> int:
-        """The single bit `mask` sets for `uid`; 0 for an unknown one."""
-        i = self._index.get(uid)
-        return 0 if i is None else 1 << i
-
     def topological(self) -> Sequence[str]:
         """Every element, dependencies first."""
         return self._order

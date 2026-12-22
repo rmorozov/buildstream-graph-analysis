@@ -451,6 +451,9 @@ class TestTheDocumentSaysWhatTheToolDoes:
             "twenty-seven": 27,
             "twenty-eight": 28,
             "twenty-nine": 29,
+            "thirty": 30,
+            "thirty-one": 31,
+            "thirty-two": 32,
         }
         claimed = re.search(r"\b(" + "|".join(words) + r")\b ids", block, re.I)
         assert claimed, "the block no longer states a count at all"

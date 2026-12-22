@@ -197,6 +197,8 @@ CAPACITY_MODEL = "capacity-model/v1"
 TAIL = "tail/v1"
 # UX-904: N separate variant builds priced against one junctioned invocation.
 JUNCTION_COST = "junction-cost/v1"
+# UX-1807: which rebuilds came out identical under a new key, and the build time above them.
+CUTOFF = "cutoff/v1"
 
 #: `UX-408`: **what `serialized_pairs` is**, written once.
 #:
@@ -882,6 +884,133 @@ _SWEEP_HINTS = {
 
 
 _JUNCTION_US = {QUANTITY: "duration_us"}
+
+_CUTOFF_REQUIRED = {
+    "runs": "array",
+    "convention": "string",
+    "assumptions": "array",
+    "refusals": "array",
+    "cutoff": "object",
+}
+
+_CUTOFF_COUNT = {QUANTITY: "count"}
+
+_CUTOFF_HINTS = {
+    "runs": {
+        "description": "The two builds, baseline first, and how many artifacts of each could be read.",
+        "items": {
+            "properties": {
+                "role": {"description": "`baseline` or `candidate`."},
+                "run": {"description": "The run directory read."},
+                "run_id": {
+                    "description": "Its identity hash. Two builds of one uncommitted tree share it, so it does "
+                    "not tell the pair apart."
+                },
+                "elements": {**_CUTOFF_COUNT, "description": "Elements in its graph."},
+                "artifacts_read": {**_CUTOFF_COUNT, "description": "Of those, how many artifacts were read."},
+                "artifacts_from": {
+                    "description": "`capture`: digests recorded at capture time. `cache`: an older capture's, "
+                    "read now from the cache directory it names."
+                },
+            }
+        },
+    },
+    "convention": {"description": "What `identical` compares, and that this is a replay over two real builds."},
+    "assumptions": {
+        "description": "Every assumption a figure uses, by id; the text renderer tags each figure with its id.",
+        "items": {
+            "properties": {
+                "id": {"description": "The name a figure cites."},
+                "text": {"description": "The assumption in words."},
+            }
+        },
+    },
+    "refusals": {
+        "description": "Why nothing is priced, when nothing is: one run named twice, no cache keys, no shared "
+        "element, or no artifact read on one side.",
+        "items": {
+            "properties": {
+                "check": {"description": "The name a caller matches on, rather than the prose."},
+                "sentence": {"description": "The refusal in words."},
+            }
+        },
+    },
+    "cutoff": {
+        "description": "The priced pair, or null on a refusal.",
+        "properties": {
+            "rekeyed": {
+                **_CUTOFF_COUNT,
+                "description": "Candidate elements whose key is not the baseline's, or was not resolved.",
+            },
+            "identical": {**_CUTOFF_COUNT, "description": "Re-keyed, with the same files tree and public data."},
+            "public_data_differs": {
+                **_CUTOFF_COUNT,
+                "description": "Same files, different public data, which a consumer reads: counted as changed.",
+            },
+            "different": {**_CUTOFF_COUNT, "description": "Re-keyed, with a different files tree."},
+            "unknown": {**_CUTOFF_COUNT, "description": "Re-keyed, and not comparable: counted as changed."},
+            "irreproducible": {
+                **_CUTOFF_COUNT,
+                "description": "Different, although its own inputs and everything in its build scope were the same.",
+            },
+            "skipped": {**_CUTOFF_COUNT, "description": "Re-keyed elements an ideal cutoff would not have rebuilt."},
+            "skipped_not_built": {
+                **_CUTOFF_COUNT,
+                "description": "Of those, how many have no build in the candidate (pulled, or already cached): they save no time.",
+            },
+            "build_scopes": {
+                "description": "`recorded`: the graph says which build edges are runtime ones too. `widened`: it "
+                "predates that, every build edge is taken to be both, and the saving is a lower bound."
+            },
+            "same_key_different": {
+                "description": "Elements whose key did not move and whose recorded output did: not re-keyed, "
+                "and counted as changed for whatever stages them."
+            },
+            "rekeyed_build_us": {**_JUNCTION_US, "description": "Build time the candidate spent on re-keyed elements."},
+            "saved_us": {
+                **_JUNCTION_US,
+                "description": "Of that, the skipped elements' build time, each counted once.",
+            },
+            "elements": {
+                "description": "One row per re-keyed element, the largest saving first.",
+                "items": {
+                    "properties": {
+                        "element": {"description": "The element."},
+                        "verdict": {
+                            "enum": ["identical", "public_data_differs", "different", "unknown"],
+                            "description": "Whether its files tree and its public data came out as before.",
+                        },
+                        "unknown_reason": {
+                            "description": "Which side could not be read and why, that the element is new, "
+                            "or that its key was not resolved; null otherwise."
+                        },
+                        "cause": {
+                            "enum": ["own", "dependency", "own_or_dependency", "unknown"],
+                            "description": "What re-keyed it: its own inputs, a dependency, or one of the two where "
+                            "its key cannot tell them apart (compose, filter, script, a strict edge).",
+                        },
+                        "skipped": {"description": "Whether an ideal cutoff would have kept the baseline's artifact."},
+                        "irreproducible": {"description": "Whether the same inputs gave a different output."},
+                        "build_us": {
+                            **_JUNCTION_US,
+                            "description": "Its build time in the candidate; null when it was not built there.",
+                        },
+                        "above_us": {
+                            **_JUNCTION_US,
+                            "description": "Build time of every re-keyed element its key reaches: the most an "
+                            "identical output here could save.",
+                        },
+                        "saved_us": {
+                            **_JUNCTION_US,
+                            "description": "Build time of the skipped elements its key reaches, for one that was "
+                            "rebuilt and came out identical; null otherwise. Rows overlap.",
+                        },
+                    }
+                },
+            },
+        },
+    },
+}
 
 _JUNCTION_COST_REQUIRED = {
     "runs": "array",
@@ -7337,6 +7466,17 @@ _SCHEMAS = {
         "each figure citing its assumption; refused for a single run, "
         "mixed build types, or runs with no cache keys.",
         hints=_JUNCTION_COST_HINTS,
+    ),
+    CUTOFF: lambda: _document(
+        CUTOFF,
+        "bga cutoff BASELINE CANDIDATE --format json",
+        _CUTOFF_REQUIRED,
+        "Which re-keyed elements came out byte-identical between two "
+        "builds, and the build time an ideal early cutoff would have "
+        "saved above them. A replay over two builds that both ran; an "
+        "artifact that could not be read counts as changed, so the "
+        "saving is a lower bound.",
+        hints=_CUTOFF_HINTS,
     ),
     WHATIF: lambda: _document(
         WHATIF,

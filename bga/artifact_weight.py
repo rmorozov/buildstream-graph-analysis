@@ -130,6 +130,48 @@ def find_ref(cachedir: str, project: Optional[str], element_name: str, cache_key
     return found[0] if len(found) == 1 else None
 
 
+#: Enough of a sha256 to compare one element's two artifacts, at a quarter of the bytes.
+DIGEST_CHARS = 16
+
+
+def read_output(path: Optional[str]) -> dict:
+    """What an `Artifact` proto says its element produced (`UX-1807`).
+
+    `weak_key` moves with the element's own inputs and not with its
+    dependencies' content; `files` and `public_data` are what a consumer
+    stages and reads. A failed build and a workspace one (whose tree
+    carries mtimes) produced nothing two runs can compare.
+    """
+    if path is None:
+        return {"source": "ref_absent"}
+    names = {2: "success", 6: "weak_key", 7: "workspaced", 8: "files", 10: "public_data"}
+    try:
+        with open(path, "rb") as handle:
+            proto = {names[num]: value for num, _wire, value in _fields(handle.read()) if num in names}
+    except (OSError, IndexError, ValueError):
+        return {"source": "ref_absent"}
+    if any(isinstance(proto.get(key), int) for key in ("weak_key", "files", "public_data")):
+        return {"source": "incomplete"}
+    row = {"source": "ref"}
+    if proto.get("weak_key"):
+        row["weak_key"] = proto["weak_key"].decode("utf-8", "replace")[:DIGEST_CHARS]
+    if not proto.get("success"):
+        return {**row, "source": "failed"}
+    if proto.get("workspaced"):
+        return {**row, "source": "workspaced"}
+    for key in ("files", "public_data"):
+        hash_ = _digest(proto[key])[0] if key in proto else None
+        if not hash_:
+            return {**row, "source": "incomplete"}
+        row[key] = hash_[:DIGEST_CHARS]
+    return row
+
+
+def read_outputs(cachedir: str, project: Optional[str], elements: Iterable) -> dict:
+    """`{element: read_output}` over `(element_name, cache_key)` pairs: one small file each, no walk."""
+    return {name: read_output(find_ref(cachedir, project, name, key)) for name, key in elements}
+
+
 def read_ref(path: str) -> dict:
     """The digests an `Artifact` proto roots, by name.
 

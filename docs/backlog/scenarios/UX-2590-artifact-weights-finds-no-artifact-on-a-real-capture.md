@@ -11,6 +11,12 @@
 element reads `ref_absent`, the block publishes nothing, and the `artifact-weight` finding (`UX-907`) cannot fire on a
 real capture. Its own fixture passes full keys, so its guard never saw one.
 
+## Decomposition
+
+surfaces: `bga/artifact_weight.py`
+input classes: a full key; an abbreviated one; two refs under one prefix; a junctioned element; no project name
+guards: every element of a real capture finds its ref
+
 ## Required Fix
 
 Resolve the ref by prefix in `bga/artifact_weight.py`, and read two refs under one prefix as none. Find a junctioned
@@ -32,13 +38,14 @@ a mutation back to the exact join reddens it.
 ### The gap, measured
 
 ```text
-$ bga extract --artifact-weights --format wrapped . build.log out    # six elements, all cached
+$ bga extract --artifact-weights --format wrapped . build.log out    # tests/fixtures/cutoff_pair/before, live cache
   every element  {"files_bytes": null, "source": "ref_absent"}, run_unique_bytes 0
 ```
 
 ### After
 
 ```text
+$ the same command
 toolchain.bst 448038153 cas_walk    base.bst 1809 cas_walk    user.bst 1758 cas_walk
 unrelated.bst 1633 cas_walk         run_unique_bytes 448043353, 768 directories read
 ```
@@ -53,4 +60,5 @@ unrelated.bst 1633 cas_walk         run_unique_bytes 448043353, 768 directories 
 
 ### Deviation from the Required Fix
 
-None.
+No capture records a junction's own project name, so every project is tried for a junctioned element. Two that hold a
+match read as none, never as a guess.

@@ -1470,6 +1470,41 @@ What would the build drop to if I fixed these? See [its contract and worked exam
 
 N variant builds, or one junctioned invocation? `bga junction-cost` is its old name, kept as an alias (`UX-1327`); a run's own junctions are `bga analyze`'s By Junction section. See [its contract and worked example](json-contracts.md#n-variant-builds-or-one-junctioned-invocation-ux-904).
 
+## `bga cutoff`
+
+**Which rebuilds changed nothing, and what did they cost?** (`UX-1807`) Snapshot the project before and after a change, on the same cache, then:
+
+```bash
+bga cutoff                 # @prev against @last
+bga cutoff BEFORE/ AFTER/
+```
+
+```console
+$ bga cutoff tests/fixtures/cutoff_pair/before tests/fixtures/cutoff_pair/comment
+Early cutoff: what stopping at an unchanged output would have saved
+  baseline tests/fixtures/cutoff_pair/before: 6 of 6 artifacts read from the capture
+  candidate tests/fixtures/cutoff_pair/comment: 6 of 6 artifacts read from the capture
+  Skipped: 4 of 5 re-keyed elements, 1.1s of 1.1s build time [ideal_cutoff] [work_not_wall]
+  Outputs: 5 identical under a new key, 0 different, 0 with only the public data changed, 0 unknown [unread_is_different]
+  Came out identical - where a cutoff stops (rows overlap; the total above does not):
+         1.1s saved above  base.bst
+  [ideal_cutoff] BuildStream has no early cutoff: the saving is what one would have skipped, by a snapshot import or by hashing outputs instead of keys.
+  [unread_is_different] An artifact that could not be read on both sides counts as changed, so the saving is a lower bound where artifacts are missing.
+  [work_not_wall] Seconds are the skipped elements' own build durations summed, not wall clock.
+  [environment_not_compared] A dependency's integration commands run in its declared environment, which is not compared: an edit to that alone reads identical.
+  [one_change] One pair of builds prices the change between them, not the project's usual change.
+  A replay over two builds that both ran. `identical` compares the files tree a consumer stages and the public data it reads.
+```
+
+A comment in `base.bst`'s source moved its key and four keys above it, and the library came out byte for byte the same. BuildStream rebuilds all five; an early cutoff would have stopped after the first. BuildStream has none, so the figure is what a snapshot import (pin the output, re-pin only when its bytes move) at that element is worth.
+
+- **Came out different** lists where nothing could have stopped, with the re-keyed build time above each: the most an identical output there would have saved.
+- **Not reproducible** names elements whose inputs were all the same and whose output was not. No hash comparison can stop there until that is fixed.
+- **Same key, different output** names elements rebuilt under an unmoved key (an eviction, or two caches) that did not repeat: whatever stages them counts as rebuilt.
+- **Unknown** names what could not be read on one side, and why. It counts as changed, so the saving never includes a guess. The usual cause is a build that pulled its target and never fetched the rest.
+
+One pair prices one change. The element's own edit is told from its dependencies' by BuildStream's weak key; a compose, filter or script hashes its dependencies' weak keys too, so those are counted as rebuilt when a dependency was edited. A refusal is an answer and exits 0; the same run twice exits 2. Every key: [its contract](json-contracts.md#rebuilds-that-changed-nothing-ux-1807).
+
 ## `bga junction-cost`
 
 The old name of [`bga variant-cost`](#bga-variant-cost), kept as an alias (`UX-1327`).

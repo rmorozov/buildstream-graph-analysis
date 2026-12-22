@@ -48,6 +48,7 @@ Confirmed against `bga/cli.py` directly, not the original spec's Part 37 proposa
 | `bga whatif [RUN] --element UID …` | What the build drops to if those elements were fixed *together*: one longest-path recompute with each of them zeroed, never a sum of their individual savings — which is wrong the moment two of them share a chain. "Fixed" means instant over this run's measured durations, so the figure is an upper bound and not a forecast. `--drop-edge PRED SUCC` replays without that edge and prunes what only it pulled into the target's closure (`UX-1357`), and splits the saving into work removed (a second replay with only the pruned elements gone) and work moved alongside, the moved part capped by spare physical cores over the moved chain head's window when a Plane 2 report sits beside the run and unbounded without one or for a head with no measured CPU rate (`UX-1398`). **Not spec-mandated**, `UX-230` | — |
 | `bga variant-cost RUN RUN [RUN...]` | `junction-cost` is its old name, kept as an alias (`UX-1327`). N separate builds of one type under different variants, priced against one junctioned invocation: the elements they share by cache key, the pipeline cost paid N times, the union graph's T∞ and a lower bound on the one invocation, each figure citing its assumption. Refused for one run, mixed build types, or runs with no cache keys. **Not spec-mandated**, `UX-904` | — |
 | `bga junction-cost RUN RUN [RUN...]` | The old name of `bga variant-cost`, kept as an alias. **Not spec-mandated**, `UX-1327` | — |
+| `bga cutoff [BASELINE CANDIDATE]` | Which re-keyed elements came out byte-identical between two builds, and the build time an ideal early cutoff would have saved above them: the skipped set replayed over both builds' real artifacts, not assumed. Defaults to `@prev @last`; a question, not a gate. **Not spec-mandated**, `UX-1807` | — |
 | `bga cache-trend RUN...` | Is the cache getting worse? A chronological *series*, not a pair — hit ratio, transfer seconds, churn per step, and a finding when the newest run leaves the band its trailing window describes. **Not spec-mandated**, `UX-103` | — |
 | `bga compare BASELINE CANDIDATE` | Run-to-run deltas + improved/regressed verdict, and **two independent CI gates** — duration (`--fail-on-regression`, exit 4) and efficiency (`--fail-on-efficiency-regression`/`--min-efficiency`, exit 5); `--baseline-run`/`--band-k` compare against a baseline *set* instead of a fixed threshold. **Not spec-mandated**, `UX-01`/`UX-03`/`UX-39`/`UX-59` | — |
 | `bga cache-logs [PROJECT_DIR\|LOG_ROOT]` | **Plane 3** — BuildStream's own persisted element logs: per-element phase breakdown, sandbox tax, configure tax, developer tax. Needs no capture, and takes the project directory a user has rather than the log root they would have to derive (`UX-127`). **Not spec-mandated**, `UX-91`/`UX-99`/`UX-101`/`UX-102` | — |
@@ -323,6 +324,7 @@ renderers are built against, so nothing here is a second copy to drift.
 | `capacity-model/v1` | that same store as a queue (`UX-613`): what a builder count and a declared arrival rate would do to utilization, the wait before a build starts and the number waiting, per host class. A model over the fact base rather than a block inside it - the arrival rate is the operator's, not measured, and every figure carries the assumption ids its own arithmetic used | `bga snapshot --capacity N,RATE --format json` |
 | `whatif/v1` | what the build would drop to for a chosen set of fixes - one projection, never a sum | `bga whatif --format json` |
 | `junction-cost/v1` | N variant builds against one junctioned invocation (`UX-904`): the elements shared by cache key, the pipeline paid N times against once, the union floor and a lower bound on one invocation - a projection whose figures cite their assumptions, junction staging among them, unmeasured | `bga variant-cost --format json` |
+| `cutoff/v1` | two builds of one project (`UX-1807`): per re-keyed element whether its output moved, what re-keyed it, whether an ideal early cutoff would have skipped it, and the build time saved, each skipped element counted once | `bga cutoff --format json` |
 | `sweep/v1` | what more capacity would buy: one makespan per capacity tried, the knee past which it buys little, and where the replay model contradicted itself (`UX-339`) | `bga sweep --format json` |
 | `tail/v1` | what bga itself cost after the build (`UX-1078`): one row per phase with its wall, peak RSS and `stage` (`before` or `after` the build; only `after` rows sum into the tail) and, on the `Plane 2 report` row, its named `parts` (`UX-1438`), and the build's own wall; rewritten after every phase, `complete: false` when interrupted. No total is stored - `store/v1` rows carry the sum as `bga_tail_us` beside `build_wall_us` | at `tail.json` beside a snapshot |
 | `host/v2` | the machine a capture was taken on; written into every run context and read by the cross-host refusal | inside `run-context.json` |
@@ -427,6 +429,14 @@ and is superseded now is what the record says, and sweeping it forward
 with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
+
+Updated 2026-12-22 (after `UX-1807`), covering two changes to this
+document, the second this entry itself. The command table and the contract
+table each gain a `bga cutoff` row: `cutoff/v1`, which rebuilds came out
+identical under a new key and the build time above them, read from
+`run-context.json`'s new `artifact_outputs` block. The figures are
+re-grounded in `bga analyze --schema` (`analyze/v7`: **66 top-level properties**) and
+`bga.contracts.ids()`: **30 emitted ids**.
 
 Updated 2026-12-07 (after `UX-1990`), covering three changes to this
 document, the third this entry itself. The first landed with `UX-1930`

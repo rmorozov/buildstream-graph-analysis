@@ -68,6 +68,7 @@ needs_node = pytest.mark.skipif(node is None, reason="node is not installed")
 # (a capture pointed at itself) - a byte-identical copy at a distinct
 # path keeps this census's compare/v2 sample (the verdict content is
 # not what this file reads).
+_CUTOFF_PAIR = REPO / "tests/fixtures/cutoff_pair"
 _GOLDEN_TWIN = pathlib.Path(tempfile.mkdtemp(prefix="bga-golden-twin-")) / "run"
 shutil.copytree(FIXTURES["golden"], _GOLDEN_TWIN)
 
@@ -240,6 +241,7 @@ CONTRACT_RUNS = {
         "--format",
         "json",
     ],
+    "cutoff/v1": ["cutoff", str(_CUTOFF_PAIR / "before"), str(_CUTOFF_PAIR / "comment"), "--format", "json"],
     "sweep/v1": ["sweep", str(FIXTURES["macro_micro"]), "--format", "json"],
     "store/v1": None,
     "store-aggregate/v1": None,

@@ -40,6 +40,7 @@ from typing import Optional
 from bga.run_store import BUILD_LOG_NAME, refuse_unresolved
 
 from ._run_context_common import (
+    add_artifact_outputs,
     add_artifact_weights,
     add_build_class,
     add_build_class_arguments,
@@ -866,6 +867,7 @@ def extract_run(
     # different questions: one sizes the cache, one ranks the elements.
     if artifact_weights:
         add_artifact_weights(run_context, _read_project_name(project_dir), graph)
+    add_artifact_outputs(run_context, _read_project_name(project_dir), graph)
     # UX-898/UX-903: and what build it was. Parity with
     # `tools/bst_run_context.py`, which UX-18 exists to keep.
     add_build_class(run_context, build_type=build_type, variant=variant)

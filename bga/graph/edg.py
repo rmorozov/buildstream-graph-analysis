@@ -270,6 +270,20 @@ class ReachabilitySets(Mapping):
         i = self._index.get(uid)
         return 0 if i is None else _popcount(self._bits[i])
 
+    def mask(self, uid: str) -> int:
+        """`self[uid]` as the raw bitset, for a caller that ORs many of them (UX-1807)."""
+        i = self._index.get(uid)
+        return 0 if i is None else self._bits[i]
+
+    def bit(self, uid: str) -> int:
+        """The single bit `mask` sets for `uid`; 0 for an unknown one."""
+        i = self._index.get(uid)
+        return 0 if i is None else 1 << i
+
+    def topological(self) -> Sequence[str]:
+        """Every element, dependencies first."""
+        return self._order
+
     def weighted_sum(self, uid: str, weights: Mapping) -> int:
         """`sum(weights.get(u, 0) for u in self[uid])` off the mask, no
         decode (UX-1106): per-byte lookup tables, built once per weight map.
@@ -377,6 +391,37 @@ def compute_rebuild_triggers(graph: Graph) -> ReachabilitySets:
             j = index.get(pred)
             if j is not None:
                 mask |= (1 << j) | ancestors[j]
+        masks[index[uid]] = mask
+    return ReachabilitySets(upstream._iter_order, upstream._order, index, masks)
+
+
+def compute_rebuild_reach(graph: Graph, scope_only: bool = False) -> ReachabilitySets:
+    """`compute_rebuild_triggers` the other way round: every element whose key a change to this one moves (UX-1807).
+
+    With `scope_only`, only the elements that stage this one's output - it is in their build scope: a build
+    dependency of theirs, or one of its runtime dependencies. A build edge whose runtime half was not recorded
+    is taken to have one, which can only add elements.
+    """
+    upstream = _reachability_closure(graph)[1]
+    index = upstream._index
+    masks = [0] * len(upstream._bits)
+    keyed: dict[str, list[int]] = defaultdict(list)
+    through: dict[str, list[int]] = defaultdict(list)
+    for dep in graph.dependencies:
+        succ = index.get(dep.successor)
+        if succ is None:
+            continue
+        build = dep.dependency_type != "runtime"
+        if build:
+            keyed[dep.predecessor].append(succ)
+        if not (scope_only and build and dep.also_runtime is False):
+            through[dep.predecessor].append(succ)
+    for uid in reversed(upstream._order):  # reverse topological, so a successor's mask is final before it is read
+        mask = 0
+        for succ in keyed.get(uid, ()):
+            mask |= 1 << succ
+        for succ in through.get(uid, ()):
+            mask |= masks[succ]
         masks[index[uid]] = mask
     return ReachabilitySets(upstream._iter_order, upstream._order, index, masks)
 

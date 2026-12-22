@@ -237,7 +237,7 @@
             "severity": "info",
             "title": "7 upstream elements that build under lib-f.bst, each a trigger for its 4.0 s",
             "detail": [
-                "    lib-f.bst: 7 upstream elements that build \u00d7 4.0 s = 28.0 s",
+                "    the one named above: 7 upstream elements that build \u00d7 4.0 s = 28.0 s",
                 "    app.bst: 8 upstream elements that build \u00d7 3.1 s = 25.2 s",
                 "    lib-d.bst: 5 upstream elements that build \u00d7 4.0 s = 20.0 s"
             ],
@@ -250,7 +250,7 @@
                 "command": "bga blast lib-f.bst <fixture>/run"
             },
             "reader": "graph-owner",
-            "copy_text": "BGA finding: 7 upstream elements that build under lib-f.bst, each a trigger for its 4.0 s\n      lib-f.bst: 7 upstream elements that build \u00d7 4.0 s = 28.0 s\n      app.bst: 8 upstream elements that build \u00d7 3.1 s = 25.2 s\n      lib-d.bst: 5 upstream elements that build \u00d7 4.0 s = 20.0 s\n  Elements: lib-f.bst\n  Run: 054a6c451c526eae4c3d22bc7eac00aba96b45a1eb3bcb42d653aba83f6f1aec\n  Captured: 2026-08-21 17:01:28 UTC",
+            "copy_text": "BGA finding: 7 upstream elements that build under lib-f.bst, each a trigger for its 4.0 s\n      the one named above: 7 upstream elements that build \u00d7 4.0 s = 28.0 s\n      app.bst: 8 upstream elements that build \u00d7 3.1 s = 25.2 s\n      lib-d.bst: 5 upstream elements that build \u00d7 4.0 s = 20.0 s\n  Elements: lib-f.bst\n  Run: 054a6c451c526eae4c3d22bc7eac00aba96b45a1eb3bcb42d653aba83f6f1aec\n  Captured: 2026-08-21 17:01:28 UTC",
             "trace_query": "dependency-wait"
         },
         {
@@ -2387,10 +2387,10 @@
         }
     ],
     "document_shape": {
-        "leaves": 1609,
+        "leaves": 1611,
         "deepest_depth": 6,
         "deepest_path": "findings.[].evidence.rows.[].element_uid",
-        "deeper_than_three": 972,
-        "deeper_than_three_share": 0.6041019266625233
+        "deeper_than_three": 973,
+        "deeper_than_three_share": 0.6039726877715704
     }
 }

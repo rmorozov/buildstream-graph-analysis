@@ -41,7 +41,7 @@ process table, so an uncertain token is out for a while where it used to be paid
 - low · `tools/jobserver/broker.py` · ordering · a holder whose row lands late is paid at the exit and may hold on · `breaker-2/p2.py late_dies`
 - low · `tools/jobserver/audit.py` · identity · a reused `inv` pid holds a dead relay's tokens until it ends · `breaker-2/p4.py inv_reuse`
 - low · `tools/jobserver/audit.py` · identity · a relay of another pid namespace that drew from the vault · `breaker-2/p3.py relay_vault_ns`
-- low · `tools/jobserver/broker.py` · restart · after a cut ledger, a living holder that gave back three times hides a dead one with no row · `breaker-2/p3.py restart_flying`
+- low · `tools/jobserver/broker.py` · ordering · after a cut ledger, a living holder that gave back three times hides a dead one with no row · `breaker-2/p3.py restart_flying`
 - low · `tools/jobserver/broker.py` · scale · 300 exited elements with a holder each cost 0.363 s a tick · `breaker-3/p8.py scale`
 - low · `tools/jobserver/broker.py` · scale · 200 deaths beside 400 released living processes cost one 1.7 s tick · `breaker-4/sc.py`
 - low · `tools/jobserver/broker.py` · unrun-mode · without a decisions file, a dead holder's tokens wait for the element's second exit · `breaker-4/q1.py nodec_running`

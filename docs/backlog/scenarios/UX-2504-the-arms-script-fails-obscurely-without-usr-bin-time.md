@@ -27,5 +27,19 @@ Timing a build without it.
 
 ## Outcome (round 240, 2026-12-22)
 
-The script checks before it builds, and both test files that drive it show its message on exit 2. Mutation: with the check
-removed, `test_a_host_without_time_is_told_so` fails.
+The script checks before it builds, and both test files that drive it show its message on exit 2.
+
+```text
+$ python3 -m pytest -q -p no:xdist -o addopts= tests/unit/test_the_giants_time_is_its_compile.py -k without_time
+1 passed, 15 deselected in 0.36s
+```
+
+Mutation, the check removed, the same command:
+
+```text
+E       AssertionError: (1, '')
+E       assert (1 == 2)
+1 failed, 15 deselected in 7.40s
+```
+
+Found by Codex on the pull request: the first version of this row and of `UX-2503` described these runs without pasting them.

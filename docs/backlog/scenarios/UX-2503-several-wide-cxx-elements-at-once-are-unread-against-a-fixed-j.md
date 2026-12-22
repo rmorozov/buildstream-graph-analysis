@@ -38,7 +38,12 @@ The leg is built. One repeat ran all five arms with BuildStream 2.8.2 on a loade
 3 and 2 units: a check that it runs, not a reading. Six mutations, each red: a plain arm without `--max-jobs`, a dynamic half
 pool, the quarter unfloored, an edge between two elements, the leg's arms reordered, and the leg left on example 11.
 
-The owner's run (`reading4.json`, 14:04-14:40Z, Ryzen 9 5950X, 16 cores and 32 threads, three interleaved repeats), medians:
+```text
+$ python3 -m pytest -q -p no:xdist -o addopts= tests/unit/test_the_giants_time_is_its_compile.py -k uneven
+4 passed, 12 deselected in 7.74s
+```
+
+The owner's run, `python3 tools/owner_reading.py --only uneven --out reading4.json` (leg status `ok`, exit code 0, 14:04-14:40Z, Ryzen 9 5950X, 16 cores and 32 threads, three interleaved repeats), medians:
 
 ```text
 arm         wall s (range)          host cpu s   mem peak MB   256's span s

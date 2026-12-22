@@ -94,6 +94,11 @@ path, what a bare start of the same interpreter asks; `bga doctor` declares `sys
 Python copied under `/opt`: 3 of 3 cells red before, 160 passed after. Mutations: the start unread / OpenSSL unread / whole
 directories let by, 1 each.
 
+**Codex** (P2): a look through the program's own symlink was judged by the link's path, so `<own>/nix/store` said nothing.
+A look or run under its own directory or the temp dir is now judged where it lands; a system path's links stay the host's.
+Eight cells. Mutations: the path read / temp dir left out / system links followed / links themselves followed / a removed,
+moved or replaced link still followed, 1 or more red each. Green too from a Python under `/opt`, also through a symlink.
+
 **Not read:** 14 of the 37 programs that build nothing are given a fixture that ends them at their no-data verdict, so a
 write after it is unseen (the guard audit; `UX-2553`); `bga-pilot.sh setup` (`pip install` from GitHub) and `calibrate_width.py` past its stand-in build.
 

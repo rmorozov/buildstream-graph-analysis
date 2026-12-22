@@ -482,6 +482,15 @@ READING = {
     ),
     "a file left in the temp dir": ("mktemp", "left in the temp dir /tmp/"),
     "a host path looked at": ("test -d /nix/store", "asked for /nix/store"),
+    "a look through its own symlink": ("ln -s /nix nix; test -d nix/store", "asked for /nix/store"),
+    "a look through a temp dir's symlink": (
+        "d=$(mktemp -d); ln -s /nix $d/n; test -d $d/n/store; rm -r $d",
+        "asked for /nix/store",
+    ),
+    "a look at a link, not through it": ("ln -s /nix nix; readlink nix; ls -ld nix; test -L nix", None),
+    "a link removed or moved": ("ln -s /nix a; ln -s /nix b; rm a; mv b c; test -e a; test -e b", None),
+    "a link replaced": ("ln -s /nix a; echo x > b; mv -T b a; test -e a", None),
+    "a system path through its own symlink": ("ln -s /lib lib; ln -s /bin/sh sh; ls lib/; ./sh -c :", None),
     "its own files": ('mkdir -p a/b; echo x > a/b/c; mv a d; rm -r d; : > "$OUT/x"; cd /; echo > /dev/null', None),
     "a temp file removed": ("t=$(mktemp); echo x > $t; rm $t", None),
     "their files read": ('cat "$HOME/.cache/buildstream/theirs"; ls "$HOME"', None),
@@ -492,6 +501,14 @@ def test_a_change_the_trace_missed_is_read_from_the_home(tmp_path, stranger, mon
     monkeypatch.setattr(host_watch, "faults", lambda events, host: [])
     for script, want in (("rm $HOME/.cache/buildstream/theirs", ["the caller's home changed"]), (":", [])):
         assert _watched(["sh", "-c", script], tmp_path, stranger, ROOT, own=(tmp_path / "out",), run=Run(()))[1] == want
+
+
+def test_a_system_paths_own_link_is_the_hosts():
+    """`/etc/resolv.conf` leads to `/run` on systemd hosts; the same look through the program's link is its own."""
+    host = host_watch.Host("/home/x", ("/work",))
+    looks = [("/etc/resolv.conf", "/run/theirs"), ("/work/l", "/run/its")]
+    events = [host_watch.Event("look", "openat", path, "cat", "", real) for path, real in looks]
+    assert host_watch.faults(events, host) == ["asked for /run/its (openat by cat)"]
 
 
 def test_an_interpreters_own_search_is_not_the_programs(tmp_path, stranger, monkeypatch):

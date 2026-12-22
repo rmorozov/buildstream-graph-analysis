@@ -45,6 +45,9 @@ _FOLLOWS = frozenset(
 #: Calls on an open descriptor that change its file, however it was opened.
 _ON_FD = re.compile(r"\d+<(/(?:[^>\\]|\\.)*)>")
 _FD_WRITES = frozenset({"fchmod", "fchown", "fsetxattr", "fremovexattr"})
+#: A look at a link itself, not at what it names.
+_NOFOLLOW = re.compile(r"\b(AT_SYMLINK_NOFOLLOW|O_NOFOLLOW)\b")
+_LINK_LOOKS = frozenset({"lstat", "readlink", "readlinkat", "lgetxattr", "llistxattr"})
 _CHILD = re.compile(r"/\* (\d+) in strace's PID NS \*/")
 _OPENS = frozenset({"open", "openat", "openat2", "creat"})
 _FORKS = frozenset({"clone", "clone3", "fork", "vfork"})
@@ -199,7 +202,8 @@ def read(text, start):
             if path is None:
                 continue  # a call on an open fd: its open was read
             path = os.path.join(base or here[0], path)
-            at = _resolved(path, links, last=kind != "write" or call in _FOLLOWS)
+            itself = call in _LINK_LOOKS or _NOFOLLOW.search(args)
+            at = _resolved(path, links, last=call in _FOLLOWS if kind == "write" else not itself)
             if call in _OPENS and real and real.startswith("/") and " (deleted)" not in real:
                 path = at = os.path.normpath(_text(real))  # what a symlink led to
             path = os.path.normpath("/" + path.lstrip("/"))  # normpath keeps a leading `//`
@@ -207,10 +211,13 @@ def read(text, start):
         if value == "0" and events:
             if call in ("symlink", "symlinkat"):
                 links[events[-1].real] = _text(found[0][3])
-            elif call.startswith("mkdir"):
+            elif call.startswith(("mkdir", "unlink")):
                 links.pop(events[-1].real, None)
-            elif call.startswith("rename") and events[-2].real in links:
-                links[events[-1].real] = links[events[-2].real]
+            elif call.startswith("rename"):
+                moved = links.pop(events[-2].real, None)
+                links.pop(events[-1].real, None)
+                if moved:
+                    links[events[-1].real] = moved
         if call == "chdir" and value == "0" and events:
             here[0] = events[-1].real
         if call in ("execve", "execveat") and value == "0":
@@ -238,15 +245,16 @@ def _bare():
 def faults(events, host):
     """One sentence per path and process that broke a rule, in the order they happened."""
     own = [os.path.realpath(p) for p in host.own]
-    python = {sys.prefix, sys.base_prefix, *(p for p in sys.path if p), str(REPO)}
+    python = {sys.prefix, sys.base_prefix, os.path.dirname(sys.executable), *(p for p in sys.path if p), str(REPO)}
+    python |= {os.path.realpath(p) for p in python}
     temp = [host.tmp, "/dev/shm"]
     known = [*own, *map(str, host.path), str(host.home), host.tmp, *SYSTEM, *python]
     machine = [*known, *host.declared]
     out, made = {}, {}
     for ev in events:
         at = ev.real or ev.path if ev.kind == "write" else ev.path
-        if ev.kind == "exec" and _under(ev.real or ev.path, temp):
-            at = ev.real or ev.path  # run through a link in its own directory, it still runs from there
+        if _under(ev.path, [*own, *temp]) or (ev.kind == "exec" and _under(ev.real or ev.path, temp)):
+            at = ev.real or ev.path  # through a link of its own it is still there; a system path's links are the host's
         if _under(at, own) or SINKS.fullmatch(at):
             continue
         if ev.kind != "write" and _under(at, host.path):

@@ -12,6 +12,7 @@ import os
 import pathlib
 import pty
 import random
+import re
 import select
 import shutil
 import signal
@@ -481,6 +482,13 @@ def _wrong_status(cell, kind, sent, gaps, status, said, began) -> list:
     return [] if status in wanted else [f"status {status}, owned {owned}, the owner may have left {done}"]
 
 
+#: A SIGINT inside an import's weakref callback, before `entry`: Python prints it and runs on, as if none had come.
+SWALLOWED = re.compile(
+    r"Exception ignored in: .*KeyedRef.*\nTraceback \(most recent call last\):\n"
+    r'  File "<frozen importlib\._bootstrap>", .*\nKeyboardInterrupt: ?\n'
+)
+
+
 def _wrong_left(cell, kind, said) -> list:
     """Processes, status files, `bst` at the pool's stop, and what stderr said."""
     ran = cell.mark.exists()
@@ -488,7 +496,7 @@ def _wrong_left(cell, kind, said) -> list:
     owned = ran or "Compiling the trace hook" in said
     # a signal as `bst`, or its shim, still starts its Python prints that Python's own traceback: `bst`'s is in the log too
     echoed = sum(path.read_text(errors="replace").count("Traceback (most") for path in cell.logs())
-    ours = said.count("Traceback (most") > echoed
+    ours = SWALLOWED.sub("", said).count("Traceback (most") > echoed
     child = "bst-shim/bst" in said or "Fatal Python error: init_" in said
     if ours and owned and not child and kind != "refused":
         wrong.append("a traceback: " + said.strip().splitlines()[-1][:100])

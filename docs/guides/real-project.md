@@ -1397,7 +1397,9 @@ python3 tools/owner_reading.py --out reading.json
 It checks the host first and, on a missing prerequisite or a failed `bga doctor --jobserver` check, prints the
 command that fixes it and measures nothing. Close other work before it starts: a busy desktop is noise. An
 interrupted run resumes when the same command is run again on the same head: finished legs stay, a failed or
-interrupted leg runs again. Send back `reading.json` and `reading.logs.tar.gz`.
+interrupted leg runs again. Every leg builds in a cache of its own under `reading.json.d/`, up to 20 GiB, and removes
+it when it ends; your own BuildStream cache is neither read nor wiped (`UX-2500`). Temporary files go to `.tmp/reading/` in the clone
+unless you set `TMPDIR`, and only an ARM host needs a writable `/nix`. Send back `reading.json` and `reading.logs.tar.gz`.
 
 ## Where to go next
 

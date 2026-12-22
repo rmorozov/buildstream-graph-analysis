@@ -21,7 +21,7 @@ variables:
   generator: Unix Makefiles
 config:
   configure-commands:
-  - sh generate.sh giant 256 %{giant_lines}
+  - sh generate.sh giant 256 %{giant_lines} %{giant_work}
   - |
     %{cmake}
 

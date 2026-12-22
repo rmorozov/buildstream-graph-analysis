@@ -220,7 +220,8 @@ class TestTheSelectorStillSelects:
     # `UX-1807`'s guard adds one file naming `bga.cli` (max 247 over 1157).
     # `UX-1800`'s guard adds one file naming `bga.cli` (max 247 over 1156).
     # `UX-1801`'s guard adds one more (max 248 over 1157).
-    CEILING = {"median": 47, "p90": 78, "max": 249}
+    # `UX-2500` grows the census to 41: median 48, p90 79, max 247 over 1156.
+    CEILING = {"median": 48, "p90": 79, "max": 250}
     POPULATION_FLOOR = 60
     #: `UX-645`: **13 census + 14 of your own**. The census floor is
     #: inside this bound because those files run - the figure is what
@@ -271,8 +272,9 @@ class TestTheSelectorStillSelects:
     #: `UX-1497` and `UX-1592` moved it 37 -> 39 (their guards glob
     #: `.claude/agents/` and the leak example's wrappers). Same arithmetic: 51 -> 53.
     #: `UX-2182` moved it 39 -> 40 (its guard globs `.github/workflows/`). Same arithmetic: 53 -> 54.
-    HANDFUL = 54
-    CENSUS_FLOOR = 40
+    #: `UX-2500` moved it 40 -> 41 (its guard greps `examples/`, `tools/` and the guides). Same arithmetic: 54 -> 55.
+    HANDFUL = 55
+    CENSUS_FLOOR = 41
 
     # Wide because the module's name is how a test invokes it, not
     # because the selector is wrong. `UX-606` argued each one.

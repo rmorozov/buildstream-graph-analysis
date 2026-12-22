@@ -13,8 +13,12 @@ UX-1009: a slow single core makes width 1 at `giant.bst`'s committed
 9800 lines/unit expensive (2013s measured at -j1, raw, on Graviton) -
 `CALIBRATE_GIANT_LINES` overrides `giant_lines` (`--option`) for every
 build here without moving that committed default.
+
+UX-2500: every build uses a cache of its own under `$OUT` (default: the
+working directory), removed at the end, never the caller's.
 """
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -22,6 +26,9 @@ import time
 
 #: A wider width that saves less than this is not paying for itself.
 GAIN = 0.05
+
+#: Every build's `cache:` block: the default reserve, 5% of the volume, can exceed what is free (UX-755).
+CACHE = "cache:\n  quota: 3G\n  reserved-disk-space: 500M\n"
 
 
 def effective(walls: dict) -> dict:
@@ -47,13 +54,12 @@ def lines_option() -> list:
     return ["--option", "giant_lines", lines] if lines else []
 
 
-def build_at(project: str, width: int, run=subprocess.run) -> float:
+def build_at(project: str, width: int, run=subprocess.run, env=None) -> float:
     """Seconds for `bst build giant.bst` at `max-jobs: width`, giant rebuilt."""
     with tempfile.TemporaryDirectory() as xdg:
         with open(os.path.join(xdg, "buildstream2.conf"), "w", encoding="utf-8") as conf:
-            conf.write(f"cache:\n  quota: 3G\n  reserved-disk-space: 500M\n"
-                       f"build:\n  max-jobs: {width}\n")
-        env = dict(os.environ, XDG_CONFIG_HOME=xdg)
+            conf.write(f"{CACHE}build:\n  max-jobs: {width}\n")
+        env = dict(os.environ if env is None else env, XDG_CONFIG_HOME=xdg)
         run(["bst"] + lines_option() + ["artifact", "delete", "giant.bst"], cwd=project, env=env, check=False)
         start = time.monotonic()
         run(["bst"] + lines_option() + ["build", "giant.bst"],
@@ -74,8 +80,17 @@ def main(argv=None, run=subprocess.run) -> int:
         print("usage: calibrate_width.py PROJECT 1 W2 W3 ...", file=sys.stderr)
         return 2
     project, widths = args[0], sorted({int(w) for w in args[1:]})
-    run(["bst", "build", "toolchain.bst"], cwd=project, check=True)
-    walls = {w: build_at(project, w, run) for w in widths}
+    own = tempfile.mkdtemp(prefix="bga-own-cache-", dir=os.path.abspath(os.environ.get("OUT") or os.curdir))
+    env = dict(os.environ)
+    env.update({f"XDG_{kind}_HOME": os.path.join(own, kind.lower()) for kind in ("CACHE", "DATA", "CONFIG")})
+    try:
+        os.mkdir(env["XDG_CONFIG_HOME"])
+        with open(os.path.join(env["XDG_CONFIG_HOME"], "buildstream2.conf"), "w", encoding="utf-8") as conf:
+            conf.write(CACHE)
+        run(["bst", "build", "toolchain.bst"], cwd=project, env=env, check=True)
+        walls = {w: build_at(project, w, run, env) for w in widths}
+    finally:
+        shutil.rmtree(own, ignore_errors=True)
     print("\n".join(render(walls)))
     return 0
 

@@ -251,9 +251,9 @@ bst --builders 4 --max-jobs 4 build all.bst              # the mis-optimized bas
 ```
 
 Same wrapped-log capture note as `04`/`05` (`--format wrapped`, see
-`UX-06`), and the same full-rebuild caveat: clear
-`~/.cache/buildstream ~/.local/share/buildstream` between the two builds
-or the second one is a near-total cache hit with nothing to time.
+`UX-06`), and the same full-rebuild caveat: give each build a cache of its own
+(`XDG_CACHE_HOME=$(mktemp -d) XDG_DATA_HOME=$(mktemp -d) bst ...`) or the
+second one is a near-total cache hit with nothing to time.
 
 ## 07-declared-vs-used-dependencies
 

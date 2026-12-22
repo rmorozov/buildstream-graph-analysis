@@ -702,17 +702,17 @@ LARGE = (
     "tests/unit/test_clang_22_has_no_jobserver_client_in_its_driver.py",  #   21.9s
     # `UX-1510`, then round 202's merged sites (`UX-1663`, `UX-1665`): alone, -n 0: 18.75 / 16.72 / 18.04s.
     "tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py",  #   18.8s
-    # `UX-2550`: 60-odd shipped programs under strace, each arms mode among them. Alone, -n 0: 141.04 / 141.92s.
-    "tests/unit/test_a_shipped_program_keeps_to_its_own_directory.py",  #  141.0s
+    # `UX-2550`: 60-odd shipped programs under strace, each arms mode among them. Alone, -n 0: 181.03s.
+    "tests/unit/test_a_shipped_program_keeps_to_its_own_directory.py",  #  181.0s
     # `UX-2500`, then `UX-2551`'s check before each of its cold arms. Alone, -n 0: 17.60s.
     "tests/unit/test_an_experiment_never_wipes_the_callers_cache.py",  #   17.6s
 )
 
 MEDIUM = (
-    # `UX-1953`: two nested pytest runs under `BGA_EXPECT_DEV`. Alone, -n 0: 4.9s.
-    "tests/unit/test_a_refused_namespace_skip_is_a_census_complaint.py",  # 4.9s
-    # `UX-2551`: three noexec tmpfs mounts, three arms scripts stopped at the check. Alone, -n 0: 12.99s.
-    "tests/unit/test_a_host_that_cannot_run_it_is_told_before_the_run.py",  # 13.0s
+    # `UX-1953`: three nested pytest runs, one with `-n 2`. Alone, -n 0: 8.43s.
+    "tests/unit/test_a_refused_namespace_skip_is_a_census_complaint.py",  # 8.4s
+    # `UX-2551`: three noexec tmpfs mounts, three arms scripts stopped at the check. Alone, -n 0: 4.48s.
+    "tests/unit/test_a_host_that_cannot_run_it_is_told_before_the_run.py",  # 4.5s
     # `UX-1788`: 5 hook builds and 29 cases, 20 runs of two inside one. 13.25 / 13.09s single-process.
     "tests/unit/test_a_copied_window_is_taken_once_and_shared_for_free.py",  # 13.2s
     # `UX-1788`: the seeded walk, 2 hook builds of 20 seeds each. 4.58 / 4.57s single-process.

@@ -154,12 +154,14 @@ def test_the_clones_own_scratch_is_ignored_by_git():
 
 def _shipped():
     listed = subprocess.run(
-        ["git", "ls-files", "examples", "tools"], cwd=ROOT, capture_output=True, text=True, check=True
+        ["git", "ls-files", "-s", "examples", "tools"], cwd=ROOT, capture_output=True, text=True, check=True
     )
-    for path in map(Path, listed.stdout.split()):
+    for mode, _, _, name in map(str.split, listed.stdout.splitlines()):
+        path = Path(name)
         runs = path.suffix == ".sh" or (path.suffix == ".py" and "__main__" in (ROOT / path).read_text())
+        runs = runs or (mode == "100755" and path.suffix != ".py")
         if runs and not path.name.startswith("dev_"):  # those edit this repository, by its developers' hand
-            yield str(path)
+            yield name
 
 
 def _uncovered(shipped):

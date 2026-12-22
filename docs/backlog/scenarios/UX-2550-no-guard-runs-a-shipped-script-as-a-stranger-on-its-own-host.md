@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-2500 | **Found by:** the robustness read of 2026-12-22, after Ruslan's `tools/owner_reading.py` run met three host assumptions in one evening | **Serves:** R4, R5 | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** `tests/unit/test_a_shipped_program_keeps_to_its_own_directory.py`
+**Guard:** `tests/unit/test_a_shipped_program_keeps_to_its_own_directory.py`, `tests/unit/test_an_experiment_never_wipes_the_callers_cache.py`
 
 ## Motivation
 
@@ -40,6 +40,7 @@ The session's, 2026-12-22, on main 64df99f03 (round 242, lane U).
 - noexec is read as an exec, or an executable map, of a file under `/tmp`. A real noexec mount is `UX-2551`'s guard.
 - `bga` commands come from `tests/installed_command_sweep.py`, arms modes from the script's own usage line: a new one
   is run without an entry. The list of what ships is `UX-2500`'s census file, which every selection already runs.
+- A read of the caller's home, and of any host's own `/etc` or `/usr`, is not a fault: a program may read what is theirs.
 - What cannot run in a test (the network, a CI token) sits in `UNRUN` with its reason.
 
 Declined: a container or an overlay per program (hides the attempt, names no process); `ptrace` of our own.
@@ -51,7 +52,7 @@ temp dir (`UX-2551`) and `tests/subpool_measure.py tokens` leaving a directory i
 
 ### After
 
-110 cells, 141.04 s alone at `-n 0`, 50 s at `-n 4` on 4 cores; `large`. Needs `strace`, which CI's `test` jobs install.
+123 cells, 181.03 s alone at `-n 0`, 72 s at `-n 3` on 4 cores beside two more files; `large`. Needs `strace`, which CI's `test` jobs install.
 
 `stage_cpp_toolchain.sh` is in `UNRUN` (it fetches 617 MB); run once by hand under the watch: 562,965 events, 85 s, every
 write in the clone or `~/.cache/bga/nix-store`, its documented store.
@@ -70,5 +71,23 @@ and both files were still there. `bga doctor PROJECT` loads the project through 
 | the watch: an exec from the temp dir unread / looks unread | 3 / 2 |
 | symlinked parents, rename sources, refused calls, executable maps, leftovers: each unread | 1 each |
 | a fork's cwd / `chdir` / `chmod` / the second reading: green at first, cells added, then | 1 / 2 / 1 / 1 |
+
+**Review** (two verifiers, before the push) found the guard short of its claim; each is fixed and has a cell:
+
+- `memcap` and `twomemgiants` never ran: the modes came from a usage line that omits them. They come from the script's
+  own tests and labels now, and `sudo` is a stand-in whose arguments are checked.
+- Seven programs stopped at a usage error or a traceback, so nothing they do was read; each has an input now, and a
+  traceback or an undeclared exit is red. The pilot's captured build and its report run too.
+- The watch missed a `..` after a symlink, a link since removed, an exec through a link, `fchmod`, `bind` and
+  `/dev/shm`, and called a sandbox's grandchildren (`--unshare-pid`) the host's.
+- An executable with no extension was in no table.
+
+| mutation after review | red |
+|---|---|
+| nine in the watch, one per reading above and `fchdir` | 1 each, `/dev/shm` 2 |
+| a write planted in `memcap`'s `sudo`, in `twomemgiants`, in the pilot's capture | 1 each |
+| `subpool_measure tokens` leaves its directory again | 1 |
+
+**Not read:** `bga-pilot.sh setup` (`pip install` from GitHub) and `calibrate_width.py` past its stand-in build.
 
 **Deviation:** the arms scripts' `for i in 1 2 3` runs once in the guard's copy; a repeat starts nothing the first did not.

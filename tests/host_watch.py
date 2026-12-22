@@ -7,7 +7,7 @@
 * a path the program made in the temp dir and left there (`left`);
 * a path outside the system, the interpreter and `host` that it looked at and `host.declared` does not name (`asked`).
 
-The syscall is read, not the result, so `rm -rf X || true` on a missing X is still a fault.
+`/dev/shm` counts as the temp dir. The syscall is read, not the result, so `rm -rf X || true` on a missing X is still a fault.
 """
 
 import dataclasses
@@ -37,6 +37,14 @@ _WRITES = {
     **dict.fromkeys(("rename", "renameat", "renameat2"), (0, 1)),
     **dict.fromkeys(("symlink", "symlinkat", "link", "linkat"), (1,)),
 }
+#: Calls whose last component is followed when it is a symlink.
+_FOLLOWS = frozenset(
+    {"open", "openat", "openat2", "creat", "truncate", "chmod", "fchmodat", "chown", "fchownat", "utimensat"}
+)
+#: Calls on an open descriptor that change its file, however it was opened.
+_ON_FD = re.compile(r"\d+<(/(?:[^>\\]|\\.)*)>")
+_FD_WRITES = frozenset({"fchmod", "fchown", "fsetxattr", "fremovexattr"})
+_CHILD = re.compile(r"/\* (\d+) in strace's PID NS \*/")
 _OPENS = frozenset({"open", "openat", "openat2", "creat"})
 _FORKS = frozenset({"clone", "clone3", "fork", "vfork"})
 _CALL = re.compile(r"^(\d+) +(\w+)\((.*)$", re.S)
@@ -67,6 +75,7 @@ class Event:
     path: str
     by: str  # the program that made the call
     error: str
+    real: str = ""  # `path` through every symlink, one the program made and removed among them
 
 
 def _text(raw):
@@ -108,9 +117,32 @@ def _kind(call, args, error):
     return "look"
 
 
+def _resolved(path, links, last=True):
+    """`path` as the kernel walks it, `..` after a symlink included; `links` holds those the program made."""
+    parts, at, hops = path.split("/")[::-1], "/", 0
+    while parts:
+        part = parts.pop()
+        if part in ("", "."):
+            continue
+        if part == "..":
+            at = os.path.dirname(at)
+            continue
+        step = os.path.join(at, part)
+        target = None
+        if (last or parts) and hops < 40 and not _under(step, ("/proc", "/dev")):
+            target = links.get(step) or (os.readlink(step) if os.path.islink(step) else None)
+        if target is None:
+            at = step
+            continue
+        hops += 1
+        at = "/" if target.startswith("/") else at
+        parts.extend(target.split("/")[::-1])
+    return at
+
+
 def read(text, start):
     """The events of one `strace -f -y -o` file begun in `start`, every path absolute; none from inside a bwrap."""
-    cwd, exe, boxed, events = {}, {}, set(), []
+    cwd, exe, boxed, events, links = {}, {}, set(), [], {}
     for line in _joined(text.splitlines()):
         m = _CALL.match(line)
         if not m:
@@ -120,6 +152,8 @@ def read(text, start):
         done = (list(_RESULT.finditer(args)) or [None])[-1]  # the last one: a path may hold ") = 0"
         value, real, error = (done[1], done[2], done[3] or "") if done else ("?", None, "")
         if call in _FORKS:  # the child's first line is after this one, `_joined` saw to it
+            inner = _CHILD.search(args, done.end()) if done else None  # its own number in a pid namespace is another's
+            value = inner[1] if inner else value
             if value.isdigit() and value != "0":
                 cwd[value], exe[value] = list(here), exe.get(pid, "?")
                 (boxed.add if pid in boxed else boxed.discard)(value)
@@ -130,6 +164,20 @@ def read(text, start):
             fd = re.match(r"\d+<((?:[^>\\]|\\.)*)>", args)
             if fd and value == "0":
                 here[0] = _text(fd[1])
+            continue
+        if call in _FD_WRITES:
+            fd = _ON_FD.match(args)
+            if fd:
+                path = _text(fd[1])
+                events.append(Event("write", call, path, exe.get(pid, "?"), error, path))
+            continue
+        if call == "bind":
+            sock = re.search(r"sun_path=" + _STRING, args)
+            if sock:
+                path = os.path.join(here[0], _text(sock[1]))
+                events.append(
+                    Event("write", call, os.path.normpath(path), exe.get(pid, "?"), error, _resolved(path, links))
+                )
             continue
         if call == "mmap":
             mapped = re.search(r"PROT_EXEC.*?, \d+<((?:[^>\\]|\\.)*)>", args)
@@ -149,12 +197,21 @@ def read(text, start):
             path = _text(path) if path else base
             if path is None:
                 continue  # a call on an open fd: its open was read
-            path = os.path.normpath(os.path.join(base or here[0], path))
+            path = os.path.join(base or here[0], path)
+            at = _resolved(path, links, last=kind != "write" or call in _FOLLOWS)
             if call in _OPENS and real and real.startswith("/") and " (deleted)" not in real:
-                path = os.path.normpath(_text(real))  # what a symlink led to
-            events.append(Event(kind, call, path, exe.get(pid, "?"), error))
+                path = at = os.path.normpath(_text(real))  # what a symlink led to
+            path = os.path.normpath("/" + path.lstrip("/"))  # normpath keeps a leading `//`
+            events.append(Event(kind, call, path, exe.get(pid, "?"), error, at))
+        if value == "0" and events:
+            if call in ("symlink", "symlinkat"):
+                links[events[-1].real] = _text(found[0][3])
+            elif call.startswith("mkdir"):
+                links.pop(events[-1].real, None)
+            elif call.startswith("rename") and events[-2].real in links:
+                links[events[-1].real] = links[events[-2].real]
         if call == "chdir" and value == "0" and events:
-            here[0] = events[-1].path
+            here[0] = events[-1].real
         if call in ("execve", "execveat") and value == "0":
             exe[pid] = os.path.basename(events[-1].path)
             if exe[pid] == "bwrap" and _under(events[-1].path, SYSTEM):  # from here on the paths are the sandbox's
@@ -170,31 +227,29 @@ def _above(path, roots):
     return any(_under(str(root), [path]) for root in roots)
 
 
-def _real(path):
-    """`path` through its parent's symlinks: a delete by name reaches the directory the link leads to."""
-    return os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
-
-
 def faults(events, host):
     """One sentence per path and process that broke a rule, in the order they happened."""
     own = [os.path.realpath(p) for p in host.own]
     python = {sys.prefix, sys.base_prefix, *(p for p in sys.path if p), str(REPO)}
+    temp = [host.tmp, "/dev/shm"]
     known = [*own, *map(str, host.path), str(host.home), host.tmp, *SYSTEM, *python]
     machine = [*known, *host.declared]
     out, made = {}, {}
     for ev in events:
-        at = _real(ev.path) if ev.kind == "write" else ev.path
+        at = ev.real or ev.path if ev.kind == "write" else ev.path
+        if ev.kind == "exec" and _under(ev.real or ev.path, temp):
+            at = ev.real or ev.path  # run through a link in its own directory, it still runs from there
         if _under(at, own) or SINKS.fullmatch(at):
             continue
         if ev.kind != "write" and _under(at, host.path):
             continue
         who = f"{at} ({ev.call} by {ev.by}{', ' + ev.error if ev.error else ''})"
         if ev.kind == "write":
-            if _under(at, [host.tmp]) and at != host.tmp and not _under(at, [host.home]):
+            if _under(at, temp) and at not in temp and not _under(at, [host.home]):
                 made.setdefault(at, who)
             elif not _under(at, host.writes):
                 out.setdefault(("touched", at), f"touched {who}")
-        elif ev.kind == "exec" and _under(at, [host.tmp]) and not _under(at, [host.home]):
+        elif ev.kind == "exec" and _under(at, temp) and not _under(at, [host.home]):
             if not re.fullmatch(host.runs, at):
                 out.setdefault(("ran", at), f"ran from the temp dir {who}")
         elif ev.kind != "write" and not (WALKED.fullmatch(at) or _under(at, machine) or _above(at, machine)):
@@ -207,10 +262,11 @@ def watch(argv, host, *, env, cwd, timeout=300):
     """`argv` run under strace: `(CompletedProcess, faults, events)`."""
     with tempfile.TemporaryDirectory(prefix="bga-watch-") as scratch:
         log = os.path.join(scratch, "strace")
-        trace = "trace=%file,fork,vfork,clone,clone3,fchdir,mmap"
+        trace = "trace=%file,fork,vfork,clone,clone3,fchdir,mmap,fchmod,fchown,fsetxattr,fremovexattr,bind"
+        pids = "--decode-pids=pidns"  # a child of a sandbox's own pid namespace, by the number its lines carry
         done = subprocess.run(
-            ["strace", "-f", "-y", "--seccomp-bpf", "-qq", "-e", "signal=none", "-e", trace, "-o", log, *argv],
-            env=env, cwd=cwd, capture_output=True, text=True, errors="replace", timeout=timeout,
+            ["strace", "-f", "-y", pids, "--seccomp-bpf", "-qq", "-e", "signal=none", "-e", trace, "-o", log, *argv],
+            env=env, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=timeout,
         )  # fmt: skip
         with open(log, encoding="latin-1") as handle:
             events = read(handle.read(), cwd)

@@ -316,8 +316,8 @@ KNOWN_SKIP_REASONS = {
     "zstandard is not installed - `pip install -e '.[dev]'`": ("reading a `zstd` NAR is a dev extra", 0),
     "buildstream is not installed": ("the bst-dependent guards run in the bst-* CI jobs", 0),
     "this host refuses an unprivileged user namespace (unshare -Urm)": (
-        "UX-1926's two /proc-masked cells (4.3, 4.4.1) and UX-2551's three noexec-temp-dir cells mount in one",
-        5,
+        "UX-1926's two /proc-masked cells (4.3, 4.4.1) and UX-2551's four noexec-temp-dir cells mount in one",
+        6,
     ),
     "no strace: what a program did to the host cannot be read": (
         "UX-2550's guard reads each shipped program's system calls; CI installs strace and fails without it",

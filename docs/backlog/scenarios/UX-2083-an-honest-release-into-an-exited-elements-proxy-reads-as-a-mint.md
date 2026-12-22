@@ -1,8 +1,8 @@
 # UX-2083: an honest release into an exited element's proxy reads as a mint
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1663` | **Found by:** breaker brk213 pass 1 #8 (`release_after_exit.py`, `claim_orders.py exit1,expire,claim,release,exit2`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1663` | **Found by:** breaker brk213 pass 1 #8 (`release_after_exit.py`, `claim_orders.py exit1,expire,claim,release,exit2`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_an_exit_pays_no_live_holders_token.py`
 
 ## Motivation
 
@@ -70,3 +70,40 @@ Question:  none
 Breaker design pass 1 (2026-12-22, **new Highs: 2**) is pasted whole in UX-1831's `## Attacks`. This row's findings are 1
 (a rowless payment's open room), 4 (a claim forgets the live hold), 7 (a byte in flight at the first look), 8 (a released
 holder hides a dead one), 9 and 11, answered there.
+
+## Outcome (round 254, 2026-12-22) — 🟢 Done
+
+**Premise:** held.
+
+### The gap and the close, measured
+
+```text
+$ python3 -I /mnt/project-files/laneC-round-214/rep/release_after_exit.py <tree> DIR nodec|dec
+main b3d24cb11   nodec vault 4 pool 4 surplus 1 | dec vault 4 pool 4 surplus 1
+here             nodec vault 4 pool 4 surplus 0 | dec vault 4 pool 4 surplus 0
+```
+
+A mint after the exit still reads surplus 1 (`test_a_release_after_the_exit_is_no_mint`). While the holder lives the vault
+reads 3 of 4, where main read 4 with one still held: 5 running or free of 4. The suite's and the fuzzers' figures are
+`UX-1831`'s.
+
+### Mutations verified red and reverted
+
+| mutation | reddened |
+|---|---|
+| the exit pays a live holder | 62 |
+| the look taken after the read | 1 |
+| a released holder forgotten while it lives | 12 |
+| the live hold closed by the exit: tagged; untagged | 6; 3 |
+| a rowless payment's room left open | 2 |
+| late rows unseen; the look not taken again | 13; 23 |
+| a dead holder never paid on a busy proxy; paid what a live one's row names | 6; 1 |
+| a claim keeps no holder; keeps one an exit paid | 3; 1 |
+| the stop keeps the holds: before its drain; at it | 4; 18 |
+| the exit closes a vault hold; skips one under a proxy hold | 4; 2 |
+| a run still owed is not ended at the stop | 1 |
+
+### Deviation from the Required Fix
+
+The second of its two routes. What it cannot see is in the Decision's residuals. `_living` first asked its holders in a set's
+order, so a walk moved with the hash seed: seed 51 missed its defer in 14 of 64 processes, 0 of 64 in row order.

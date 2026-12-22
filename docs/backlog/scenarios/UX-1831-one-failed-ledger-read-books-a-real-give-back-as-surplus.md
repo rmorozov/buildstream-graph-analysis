@@ -1,8 +1,8 @@
 # UX-1831: one failed ledger read books a real give-back as surplus
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1663` | **Found by:** round 202's breaker on the UX-1663 review fix (`f3287b737`, Codex P2 on PR 397) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1663` | **Found by:** round 202's breaker on the UX-1663 review fix (`f3287b737`, Codex P2 on PR 397) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_an_unread_ledger_decides_no_byte.py`
 
 ## Motivation
 
@@ -175,3 +175,45 @@ reuse of `inv`, real TERM and HUP to stop.
    closed the second, and its row, read back, closes the first (`r3.py rs_ve`). The lost token is pre-existing, the readers'
    disagreement new. Answer: the exit leaves only the vault holds after the last one it paid; one before it closes with it,
    as on main - 3 of 4 and `balanced` False, never a mint. No breaker ran on this answer: it returns that shape to main's.
+
+## Outcome (round 254, 2026-12-22) — 🟢 Done
+
+**Premise:** held, at both reads and past `_TAIL_MAX`.
+
+### The gap and the close, measured
+
+`PYTHONPATH=<tree> python3 /mnt/project-files/round-202-filings/ux1831/<repro>.py DIR`, after the drain (surplus, vault of 3):
+
+| repro | main b3d24cb11 | here |
+|---|---|---|
+| `repro_give_back_eio.py`, EIO on open 1 or 2 | 2, 1 | 0, 3 |
+| `repro_tail_max.py`, burst 8 | 2, 1 | 0, 3 |
+| the same, burst 40 (the tail never catches up in the run) | 2, 1; at stop 2, 3 | 0, 1; at stop 0, 3 |
+| `repro_transient_eio.py`, EIO on open 3, at stop | 3, 3 | 0, 3 |
+
+`f3287b737`'s guard is green. The files that drive the broker or its harness: 1,508 passed, 1 skipped.
+
+### Against what no test wrote down
+
+Walk seeds 0 to 3850: 0 red. The breaker's two fuzzers since pass 4, 7,550 seeds with no ledger rotation: one failure, 65023,
+which is `UX-2730`. Forking clients through one proxy (`real1.py`, `real2.py`), three runs: surplus 0, vault 4 of 4.
+
+### Mutations verified red and reverted
+
+42 over `broker.py` and `audit.py` for this row, `UX-2083` and `UX-2043`, each red. This row's:
+
+| mutation | reddened |
+|---|---|
+| an unread drain booked at once | 25 |
+| parked bytes sent home whatever the room | 6 |
+| parked bytes not drained again | 1 |
+| the stop leaves a byte undecided; decides without a last read | 1; 3 |
+| an expiry on an unread ledger; on a look whose counts failed | 1; 5 |
+| a failed proxy read keeps the last look | 1 |
+| a claim leaves `undrained` behind; lends on from a stale tail | 1; 1 |
+
+### Deviation from the Required Fix
+
+One commit with `UX-2083`: the same four functions. Five breaker passes, not two: pass 3's High was in an answer to pass 2,
+a rule that inferred a missing token from five busy looks, and it was removed, not tuned. `broker.py` and `audit.py` grew
+past the size ledger's cells, adopted with `--force`. `UX-2730` and `UX-2731` filed.

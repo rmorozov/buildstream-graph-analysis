@@ -62,7 +62,7 @@ owner_reading.py --only tokencost                tokencost ok, 1278-1459 us bare
 graviton_arms.sh pairs, REPEATS=1, 60 lines      off 50.62s, auto 48.93s, giant-peak 4 and 4, joined 6/6
 ```
 
-### Mutations (the guard file, 24 cells)
+### Mutations (the guard file)
 
 | mutation | red |
 |---|---|
@@ -79,4 +79,11 @@ graviton_arms.sh pairs, REPEATS=1, 60 lines      off 50.62s, auto 48.93s, giant-
 a host that works, with `No module named 'tools'`; fixed, both scripts in a cell. `20-forced-width/arms.sh` now asks the
 host before it asks for the staged toolchain.
 
-**Not read:** the aarch64 and cgroup arms ran on a stubbed `platform.machine()` and cgroup root; no ARM host was used.
+**Codex** (P1 on the pull request): `cgroup.controllers` and `sudo -n true` both read well on a read-only cgroup mount, and
+`graviton_arms.sh memcap` went on uncapped when its cap failed. The check now sets the cap on a cgroup of its own, moves a
+`sleep` in, and undoes it, `subtree_control` included; the script stops when the cap is not set. Mutations:
+the probe left behind 4, memory left enabled 4, `memory.max` / `cgroup.procs` untried 3 / 3, `sudo -n true` alone 7, the
+script going on 3, memory disabled where it had been on 1.
+
+**Not read:** the aarch64 arm ran on a stubbed `platform.machine()`, no ARM host. The cgroup steps ran on a real cgroup v2
+mount here except `memory.max` and `subtree_control` (this container's memory controller is v1), which a stand-in took.

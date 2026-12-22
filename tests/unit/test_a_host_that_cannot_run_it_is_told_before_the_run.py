@@ -185,16 +185,74 @@ def test_nix_is_asked_of_an_arm_host_with_no_buildbox(tmp_path, monkeypatch, mac
     assert len(found) == asked and all(f"sudo mkdir -p {root}" in c["remedy"] for c in found)
 
 
-@pytest.mark.parametrize(
-    "controllers, sudo, status",
-    [("cpu memory", 0, "ok"), ("cpu memory", 1, "fail"), ("cpu", 0, "fail"), (None, 0, "fail")],
-)
-def test_a_mode_that_caps_memory_needs_a_cgroup_it_can_cap(tmp_path, monkeypatch, controllers, sudo, status):
+#: `sudo -n CMD`: logged, refused when it matches $REFUSED, and `rmdir` drops the files a real cgroup drops itself.
+CGROUP_SUDO = """#!/bin/sh
+shift; echo "$*" >> "$SUDO_LOG"
+case "$*" in $REFUSED) echo "refused: Read-only file system" >&2; exit 1 ;; esac
+[ "$1" != rmdir ] || rm -f "$2/memory.max" "$2/cgroup.procs"
+exec "$@"
+"""
+
+
+@pytest.fixture
+def cgroup(tmp_path, monkeypatch):
+    """A directory standing for the cgroup v2 root, and a `sudo` that writes there."""
+    root, tools = tmp_path / "cgroup", tmp_path / "bin"
+    root.mkdir()
+    tools.mkdir()
+    (tools / "sudo").write_text(CGROUP_SUDO)
+    (tools / "sudo").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tools}:{os.environ['PATH']}")
+    monkeypatch.setenv("SUDO_LOG", str(tmp_path / "sudo.log"))
+    monkeypatch.setenv("REFUSED", "")
+    (root / "cgroup.controllers").write_text("cpu memory")
+    (root / "cgroup.subtree_control").write_text("cpu")
+    return root
+
+
+@pytest.mark.parametrize("refused", ["*", "tee*subtree_control", "mkdir*", "tee*memory.max", "tee*cgroup.procs"])
+def test_a_cap_that_cannot_be_set_is_refused_and_undone(cgroup, monkeypatch, refused):
+    monkeypatch.setenv("REFUSED", refused)
+    check = host_preflight.memory_cgroup(str(cgroup))
+    assert check["status"] == "fail" and "Read-only file system" in check["summary"]
+    assert not list(cgroup.glob("bga-cap*"))
+    assert (cgroup / "cgroup.subtree_control").read_text() in ("cpu", "-memory")
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_a_cap_that_can_be_set_passes_and_leaves_nothing(cgroup, enabled):
+    control = cgroup / "cgroup.subtree_control"
+    control.write_text("cpu memory" if enabled else "cpu")
+    assert host_preflight.memory_cgroup(str(cgroup))["status"] == "ok"
+    said = (cgroup.parent / "sudo.log").read_text()
+    assert [word in said for word in ("mkdir", "memory.max", "cgroup.procs", "rmdir")] == [True] * 4
+    assert not list(cgroup.glob("bga-cap*"))
+    assert control.read_text() == ("cpu memory" if enabled else "-memory")
+
+
+@pytest.mark.parametrize("controllers", ["cpu", None])
+def test_a_host_with_no_memory_controller_is_refused(cgroup, controllers):
+    (cgroup / "cgroup.controllers").unlink()
     if controllers:
-        (tmp_path / "cgroup.controllers").write_text(controllers)
-    real = subprocess.run
-    monkeypatch.setattr(host_preflight.subprocess, "run", lambda argv, **kw: real(["sh", "-c", f"exit {sudo}"], **kw))
-    assert host_preflight.memory_cgroup(str(tmp_path))["status"] == status
+        (cgroup / "cgroup.controllers").write_text(controllers)
+    assert host_preflight.memory_cgroup(str(cgroup))["status"] == "fail"
+    assert not (cgroup.parent / "sudo.log").exists()
+
+
+@pytest.mark.parametrize("refused", ["", "mkdir*", "tee*memory.max", "tee*cgroup.procs"])
+def test_the_capped_mode_stops_when_its_cap_is_not_set(cgroup, monkeypatch, refused):
+    script = (ROOT / ARMS).read_text()
+    block = re.search(r'^if \[ "\$MODE" = memcap \]; then  # this shell.*?^fi$', script, re.M | re.S).group()
+    block = block.replace("/sys/fs/cgroup", str(cgroup))
+    monkeypatch.setenv("REFUSED", refused)
+    done = subprocess.run(
+        ["bash", "-c", f"set -eu\n{block}\necho built"],
+        env={**os.environ, "MODE": "memcap"},
+        capture_output=True,
+        text=True,
+    )
+    assert (done.returncode != 0, "built\n" in done.stdout) == (bool(refused), not refused), done.stderr
+    assert not refused or "no 20G cap could be set" in done.stderr
 
 
 def test_only_the_capped_mode_asks_for_the_cgroup(monkeypatch):

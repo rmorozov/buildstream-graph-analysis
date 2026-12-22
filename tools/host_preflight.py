@@ -50,17 +50,45 @@ def nix_store(root: str = "/nix") -> list:
     return [_check("nix", FAIL, f"no buildbox-casd on PATH and no {root} to stage one in (ARM)", remedy)]
 
 
+def _sudo(*argv: str, text: str = "") -> None:
+    subprocess.run(["sudo", "-n", *argv], input=text, text=True, check=True, capture_output=True, timeout=30)
+
+
+def _try_the_cap(root: str) -> None:
+    """The steps of `graviton_arms.sh memcap` on a cgroup of its own, a `sleep` in it, all undone; raises what fails."""
+    probe, control = os.path.join(root, f"bga-cap-probe-{os.getpid()}"), os.path.join(root, "cgroup.subtree_control")
+    with open(control, encoding="utf-8") as handle:
+        enabled = "memory" in handle.read().split()
+    if not enabled:
+        _sudo("tee", control, text="+memory")
+    try:
+        _sudo("mkdir", probe)
+        try:
+            _sudo("tee", os.path.join(probe, "memory.max"), text="20G")
+            with subprocess.Popen(["sleep", "60"]) as member:
+                try:
+                    _sudo("tee", os.path.join(probe, "cgroup.procs"), text=str(member.pid))
+                finally:
+                    member.kill()
+        finally:
+            _sudo("rmdir", probe)
+    finally:
+        if not enabled:
+            _sudo("tee", control, text="-memory")
+
+
 def memory_cgroup(root: str = CGROUP_ROOT) -> dict:
     """A cgroup v2 this run can cap with `sudo -n`, as `graviton_arms.sh memcap` does; uncapped it reads the host."""
-    remedy = "run it on a cgroup v2 host where `sudo -n true` passes, or take another mode"
+    remedy = "run it on a host whose cgroup v2 `sudo -n` can write to, or take another mode"
     try:
         with open(os.path.join(root, "cgroup.controllers"), encoding="utf-8") as handle:
             if "memory" not in handle.read().split():
                 return _check("memory-cgroup", FAIL, f"{root} has no memory controller", remedy)
-        subprocess.run(["sudo", "-n", "true"], check=True, capture_output=True, timeout=30)
+        _try_the_cap(root)
     except (OSError, subprocess.SubprocessError) as error:
-        return _check("memory-cgroup", FAIL, f"no cgroup v2 to cap: {error}", remedy)
-    return _check("memory-cgroup", OK, f"{root} has a memory controller and sudo asks no password")
+        why = (getattr(error, "stderr", None) or str(error)).strip()
+        return _check("memory-cgroup", FAIL, f"no memory cap can be set under {root}: {why}", remedy)
+    return _check("memory-cgroup", OK, f"a memory cap was set under {root} and removed")
 
 
 def findings(project: str, capped: bool = False) -> list:

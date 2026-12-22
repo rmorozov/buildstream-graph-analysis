@@ -71,7 +71,8 @@ fi
 if [ "$MODE" = memcap ]; then  # this shell and every child in a 20G cgroup; the host keeps its RAM
     CG=/sys/fs/cgroup/bga-cap
     echo +memory | sudo -n tee /sys/fs/cgroup/cgroup.subtree_control >/dev/null || true
-    sudo -n mkdir -p "$CG" && echo 20G | sudo -n tee "$CG/memory.max" >/dev/null && echo $$ | sudo -n tee "$CG/cgroup.procs" >/dev/null
+    sudo -n mkdir -p "$CG" && echo 20G | sudo -n tee "$CG/memory.max" >/dev/null && echo $$ | sudo -n tee "$CG/cgroup.procs" >/dev/null || {
+        echo "$0: no 20G cap could be set at $CG; nothing was built" >&2; exit 1; }  # uncapped, it reads the host
     echo "::notice title=memcap::$(cat /proc/self/cgroup) max $(cat "$CG/memory.max")"
 fi
 if [ "$MODE" = latepeak ]; then

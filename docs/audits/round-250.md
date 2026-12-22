@@ -6,7 +6,8 @@ the issues that would spoil their full-project comparison to be fixed first; thi
 ```text
 closed        UX-2670 (past a quarter of the slots a freed token goes to the running makes first)
 filed         UX-2671 (four of 1600 patched walk seeds red, on main too),
-              UX-2672 (a relayed `make -jN` keeps ready builds off the pool, on main too)
+              UX-2672 (a relayed `make -jN` keeps ready builds off the pool, on main too),
+             UX-2658 (a few seconds of memory pressure can keep the floor off for the whole build)
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
@@ -38,6 +39,7 @@ ended at 34.7 and 36.0 s (main 35.3 s), with the byte on for 97% of the ticks. `
 | breaker | opus-5-6 | high | UX-2670 | pass 1: 1 new High, 1 Medium, 3 Lows; pass 2: 0 Highs | 236k | 34 | 69.5 m | $2.48 |
 | breaker | opus-5-6 | high | UX-2670 | round 249's session: the count of waiting builds attacked, 2 new Highs, 1 Medium, 1 Low; the count dropped | 237k | 73 | 40.5 m | $4.30 |
 | breaker | opus-5-6 | high | UX-2670 | round 249's session: the byte attacked, 1 High against the join alone and declined, 2 Mediums, one fixed | 197k | 36 | 20.3 m | $2.43 |
+| breaker | opus-5-6 | high | UX-2670 | steward's pass on the merged batch: 0 Highs, 1 Medium (UX-2658), 1 Low; both table scenarios hold | 135k | 24 | 11.9 m | $1.50 |
 | session | opus-5-6 | unknown | UX-2670 | modelled, designed v1-v2, built, 22 real builds; two rows filed | 295k | 82 | 80.9 m | $5.96 |
 
 This document's commit ran with `BGA_SKIP_SELECTOR=1`: its dateline guard reads the first commit, which an uncommitted

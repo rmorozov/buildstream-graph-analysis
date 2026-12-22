@@ -1,6 +1,6 @@
 # UX-2657: a second writer on the wrapped log's FIFO makes the capture deaf to every signal
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** breaker, round 241, on Codex's log fixes, 2026-12-22 | **Serves:** a capture whose log pipe another process writes to as well | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** breaker, round 241, on Codex's log fixes, 2026-12-22 | **Serves:** a capture whose log pipe another process writes to as well | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — open; the cells of `test_a_dead_stream_never_changes_an_interrupts_status.py` have one writer per FIFO
 
@@ -22,7 +22,7 @@ bga alone writes the log and stderr from one thread, so a plain `2>&1 | less` do
 surfaces: `tools/bst_run_wrapped.py` (`_Log`), `tools/stdio_sink.py` (`own_description`)
 guards: `tests/unit/test_a_dead_stream_never_changes_an_interrupts_status.py`
 gap: a poll is a promise only while nobody else writes; the terminal's non-blocking description does not have it
-track: bounded
+track: judgement
 
 ## Required Fix
 

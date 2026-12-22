@@ -108,7 +108,7 @@ bga_snapshot.RawLogCompressor.finish = lambda self: self.abandon()
 real = bga_snapshot._compress_raw_log
 def slow(*_args, **_more):
     open(mark + ".gzip", "w").close()
-    time.sleep(100)
+    [time.sleep(0.2) for _ in range(500)]
 def pack(snapshot):
     bga_snapshot.shutil.copyfileobj = slow
     real(snapshot)
@@ -383,7 +383,7 @@ def test_a_signal_while_the_last_output_waits_changes_nothing(tmp_path):
         f"""
         try:
             print("up", file=sys.stderr, flush=True)
-            time.sleep(60)
+            [time.sleep(0.2) for _ in range(300)]
         except KeyboardInterrupt:
             pass
         print("r" * 5000)

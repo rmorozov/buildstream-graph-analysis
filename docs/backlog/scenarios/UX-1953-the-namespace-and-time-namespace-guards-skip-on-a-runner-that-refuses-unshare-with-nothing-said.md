@@ -87,3 +87,6 @@ The guard stands a refusing `unshare` on `PATH` in for that kernel limit.
 
 A `skipif` for a refused namespace is a setup skip, counted by the census as before at its declared count plus 8:
 the `/proc` and time-namespace cells above stay skipped on a non-root runner, declared.
+
+**Review:** the nested run was single-process alone, so a census lost under xdist, CI's mode, stayed green. A `-n 2` run
+is a cell now; dropping the complaint where `numprocesses` is set reds it (1 of 11).

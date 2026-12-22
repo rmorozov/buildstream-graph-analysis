@@ -20,15 +20,19 @@ NOT_A_REFUSAL = {
 }
 
 
-@pytest.mark.parametrize("expect_dev", ["1", ""], ids=["under BGA_EXPECT_DEV", "off CI"])
-def test_a_whole_run_whose_unshare_is_refused(tmp_path, expect_dev):
+@pytest.mark.parametrize(
+    "expect_dev, workers",
+    [("1", ["-p", "no:xdist"]), ("1", ["-n", "2"]), ("", ["-p", "no:xdist"])],
+    ids=["under BGA_EXPECT_DEV", "under it with xdist, as CI runs", "off CI"],
+)
+def test_a_whole_run_whose_unshare_is_refused(tmp_path, expect_dev, workers):
     """A real `pytest tests` run narrowed by `python_files`, so the census reads it as whole."""
     unshare = tmp_path / "unshare"
     unshare.write_text("#!/bin/sh\necho 'unshare: unshare failed: Operation not permitted' >&2\nexit 1\n")
     unshare.chmod(0o755)
     env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", "BGA_EXPECT_DEV": expect_dev}
     argv = [sys.executable, "-m", "pytest", "tests", "-o", f"python_files={ONE_FILE}", "-m", "not lab_root"]
-    argv += ["-p", "no:xdist", "-p", "no:cacheprovider", "-q", "-rs", "--basetemp", str(tmp_path / "base")]
+    argv += [*workers, "-p", "no:cacheprovider", "-q", "-rs", "--basetemp", str(tmp_path / "base")]
     done = subprocess.run(argv, cwd=REPO, env=env, capture_output=True, text=True, timeout=280)
     assert " skipped" in done.stdout and all(r in done.stdout for r in REFUSED), done.stdout[-1500:]
     if expect_dev:

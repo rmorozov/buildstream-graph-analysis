@@ -40,7 +40,7 @@
 set -eu
 MODE=$1
 PROJ=$(cd "$(dirname "$0")" && pwd)
-(cd "$PROJ/../.." && python3 -m tools.host_preflight $([ "$MODE" != memcap ] || echo --memory-cgroup) "$PROJ")  # UX-2551
+(cd -P "$PROJ/../.." && PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python3 -m tools.host_preflight $([ "$MODE" != memcap ] || echo --memory-cgroup) "$PROJ")  # UX-2551
 OUT=${OUT:-$PWD/arms}
 mkdir -p "$OUT/xdg"
 . "$PROJ/../own_cache.sh"  # UX-2500: the caller's cache is never the one wiped
@@ -329,6 +329,6 @@ for k in ("per_element_parallelism", "jobserver_decisions", "jobserver_pool"):
     print(k, json.dumps(r.get(k))[:1500])' "$OUT/diag.json"
         find "$OUT/run-diag" -maxdepth 2 | head -40
         exit 0 ;;
-    *) echo "usage: $0 pairs|cap3|heavy|width|noharm|mixed|mixed8|grant|twogiants|widechain|memgiant|latepeak|recc|gate|patched|patchedcpu|overhead|diag" >&2; exit 2 ;;
+    *) echo "usage: $0 pairs|cap3|heavy|width|noharm|mixed|mixed8|grant|twogiants|widechain|memgiant|memcap|twomemgiants|latepeak|recc|gate|patched|patchedcpu|overhead|diag" >&2; exit 2 ;;
     esac
 done

@@ -2,6 +2,7 @@
 findings with a remedy before the first build or wipe; a host without the fault is not refused."""
 
 import os
+import pathlib
 import re
 import shutil
 import subprocess
@@ -63,6 +64,53 @@ def test_the_jobserver_doctor_names_the_temp_dir_and_not_a_traceback(tmp_path):
     assert re.search(r"Error: \S+/bga-token would not run: Permission denied\. Point TMPDIR at", done.stderr), (
         done.stderr
     )
+
+
+@needs_mount
+def test_an_experiment_that_runs_nothing_from_the_temp_dir_is_not_refused_a_noexec_one(tmp_path):
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "temp").mkdir()
+    (tmp_path / "bin/bwrap").write_text("#!/bin/sh\n")
+    (tmp_path / "bin/bwrap").chmod(0o755)
+    path = ["env", f"PATH={tmp_path}/bin:{os.environ['PATH']}"]
+    argv = [*path, sys.executable, "-m", "tools.host_preflight", "examples/11-serial-giant"]
+    done = _noexec(tmp_path / "temp", argv, cwd=ROOT)
+    assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
+
+
+@pytest.mark.parametrize("script", ["examples/11-serial-giant/graviton_arms.sh", "examples/20-forced-width/arms.sh"])
+def test_a_script_reached_through_a_link_finds_the_check(tmp_path, script):
+    (tmp_path / "gate").symlink_to((ROOT / script).parent)
+    env = {"PATH": f"{pathlib.Path(sys.executable).parent}:/usr/bin:/bin", "PYTHONSAFEPATH": "1", "OUT": str(tmp_path)}
+    env["PATH"] = f"{tmp_path}/bin:{env['PATH']}"
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin/bwrap").write_text("#!/bin/sh\necho no sandbox here >&2; exit 1\n")
+    (tmp_path / "bin/bwrap").chmod(0o755)
+    argv = ["sh", str(tmp_path / "gate" / pathlib.Path(script).name), "diag"]
+    done = subprocess.run(argv, env=env, cwd=tmp_path, capture_output=True, text=True)
+    assert done.returncode == 3 and "Nothing was built or removed." in done.stderr, done
+
+
+def test_only_a_failed_check_refuses_and_the_projects_own_directory_is_one(tmp_path, monkeypatch, capsys):
+    def one(status):
+        return bga_doctor._check("x", status, "said")
+
+    monkeypatch.setattr(host_preflight, "check_bwrap", lambda: one(bga_doctor.WARN))
+    assert host_preflight.findings(str(tmp_path)) == []
+    monkeypatch.setattr(host_preflight, "check_scratch", lambda project: [one(bga_doctor.FAIL)])
+    assert host_preflight.main([str(tmp_path)]) == 3
+    with pytest.raises(SystemExit):
+        host_preflight.main([str(tmp_path / "gone")])
+    assert "no directory" in capsys.readouterr().err
+
+
+def test_a_named_helper_that_will_not_run_is_not_blamed_on_the_temp_dir(tmp_path):
+    (tmp_path / "helper").write_bytes(b"\x00")
+    (tmp_path / "helper").chmod(0o755)
+    main = "import sys; from bga.cli import main; sys.exit(main())"
+    argv = [sys.executable, "-c", main, "jobserver", "doctor", "--helper", str(tmp_path / "helper")]
+    done = subprocess.run(argv, cwd=ROOT, capture_output=True, text=True)
+    assert done.returncode == 2 and "would not run" in done.stderr and "TMPDIR" not in done.stderr, done
 
 
 def test_a_temp_dir_that_runs_programs_is_ok_everywhere(tmp_path, monkeypatch):

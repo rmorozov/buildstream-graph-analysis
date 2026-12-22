@@ -62,14 +62,21 @@ owner_reading.py --only tokencost                tokencost ok, 1278-1459 us bare
 graviton_arms.sh pairs, REPEATS=1, 60 lines      off 50.62s, auto 48.93s, giant-peak 4 and 4, joined 6/6
 ```
 
-### Mutations (the guard file, 19 cells)
+### Mutations (the guard file, 24 cells)
 
 | mutation | red |
 |---|---|
 | the temp dir always runs / its finding dropped from the doctor / from the reading | 2 / 1 / 2 |
-| the check skipped by `graviton_arms.sh` / `arms.sh` / `calibrate_width.py` | 2 / 2 / 2 |
+| the check skipped by `graviton_arms.sh` / `arms.sh` / `calibrate_width.py` | 3 / 2 / 2 |
+| the temp dir asked of the arms scripts too (green at first; a cell added) | 1 |
 | `/nix` asked on x86_64 / asked past a `buildbox-casd` on `PATH` | 1 / 1 |
 | the cgroup never asked | 1 |
 | `bga jobserver doctor` back to its traceback | 1 |
+| review: `cd` without `-P` / no `PYTHONPATH` / a WARN refuses / the project's own directory unasked | 1 each |
+| review: a missing PROJECT says nothing / a named `--helper` blamed on `TMPDIR` | 1 each |
+
+**Review** (two verifiers, before the push): a script reached through a symlink, or under `PYTHONSAFEPATH`, was refused on
+a host that works, with `No module named 'tools'`; fixed, both scripts in a cell. `20-forced-width/arms.sh` now asks the
+host before it asks for the staged toolchain.
 
 **Not read:** the aarch64 and cgroup arms ran on a stubbed `platform.machine()` and cgroup root; no ARM host was used.

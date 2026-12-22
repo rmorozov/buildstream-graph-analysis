@@ -75,6 +75,8 @@ def main(argv=None) -> int:
     parser.add_argument("project", help="the project it builds: bga runs its shim from the project's .bga/tmp")
     parser.add_argument("--memory-cgroup", action="store_true", help="the mode caps its memory in a cgroup")
     args = parser.parse_args(argv)
+    if not os.path.isdir(args.project):
+        parser.error(f"no directory {args.project}")
     found = findings(args.project, args.memory_cgroup)
     for check in found:
         print(f"{check['id']}: {check['summary']}", *check["detail"], sep="\n  ", file=sys.stderr)

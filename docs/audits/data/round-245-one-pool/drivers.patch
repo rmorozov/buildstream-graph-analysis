@@ -1,0 +1,676 @@
+diff --git a/one-pool/admit.py b/one-pool/admit.py
+new file mode 100644
+index 0000000..a5326f5
+--- /dev/null
++++ b/one-pool/admit.py
+@@ -0,0 +1,26 @@
++"""bga-token admit under each fault: what comes home, what a row says."""
++import json, os, signal, subprocess, sys, tempfile, time, fcntl, termios, array
++tok = sys.argv[1]
++def readable(fd):
++    a = array.array("i",[0]); fcntl.ioctl(fd, termios.FIONREAD, a, True); return a[0]
++def alive(pat): return subprocess.run(["pgrep","-f",pat],capture_output=True,text=True).stdout.split()
++def case(name, tokens, act, cmd=None, ledger=None, launcher=False):
++    d = tempfile.mkdtemp(prefix="adt-"); p=d+"/f"; os.mkfifo(p); fd=os.open(p,os.O_RDWR|os.O_NONBLOCK); os.write(fd,b"+"*tokens) if tokens else 0
++    led = ledger or d+"/led"; mark="313.%d"%(hash(name)%100000)
++    argv=[tok,"admit","--pool",p,"--ledger",led,"--element","e.bst","--"]+(cmd or ["sleep",mark])
++    if launcher: argv=["sh","-c",'"$@" & echo $!; wait',"x"]+argv
++    q=subprocess.Popen(argv,stderr=subprocess.PIPE,stdout=subprocess.PIPE); time.sleep(.3)
++    pid=int(q.stdout.readline()) if launcher else q.pid
++    act(q,pid,fd); time.sleep(.3)
++    rc=q.poll(); rows=[json.loads(l) for l in open(led,errors="replace") if l.strip()] if led.startswith(d) and os.path.exists(led) else []
++    print(f"{name:34} rc {rc} vault {readable(fd)}/{tokens} rows {[r['event']+':'+str(r['tokens']) for r in rows]} sandbox alive {len(alive('^sleep '+mark))} start {[r.get('start') for r in rows][:1]}")
++    for x in alive("^sleep "+mark): os.kill(int(x),9)
++    if q.poll() is None: q.kill()
++K=lambda s: (lambda q,pid,fd: os.kill(pid,s))
++case("exit 7",1,lambda q,p,f: q.wait(),["sh","-c","exit 7"])
++case("sandbox dies of SEGV",1,lambda q,p,f: q.wait(),["sh","-c","kill -SEGV $$"])
++case("TERM waiting",0,K(15)); case("TERM running",1,K(15)); case("KILL waiting",0,K(9)); case("KILL running (audit owes 1)",1,K(9))
++case("parent KILLed, waiting",0,lambda q,p,f: q.kill(),launcher=True); case("parent KILLed, running",1,lambda q,p,f: q.kill(),launcher=True)
++case("ledger ENOSPC",1,lambda q,p,f: q.wait(),["true"],ledger="/dev/full")
++case("STOP/CONT waiting then token",0,lambda q,p,f:(os.kill(p,19),os.write(f,b"+"),time.sleep(.2),os.kill(p,18),time.sleep(.1)))
++case("pool gone",1,lambda q,p,f:None)
+diff --git a/one-pool/arm.sh b/one-pool/arm.sh
+new file mode 100755
+index 0000000..2915a99
+--- /dev/null
++++ b/one-pool/arm.sh
+@@ -0,0 +1,22 @@
++#!/bin/bash
++# arm.sh <name> <example> <builders> <arm>: one cold build, one line
++S=${S:?scratch directory}
++n=$1 ex=$2 b=$3 arm=$4
++export PATH=$S/venv/bin:$PATH R=${R:?checkout of 400aa292e}
++js=auto; pre=; p=; tree=$R
++case $arm in off) js=off;; adm) pre=BGA_ADMISSION=1;; one) pre=BGA_ADMISSION=1; tree=$S/v1;; patched) p="--bst-patch jobserver";; esac
++export XDG_CACHE_HOME=$S/cache-$n XDG_DATA_HOME=$S/data-$n; rm -rf $XDG_CACHE_HOME $XDG_DATA_HOME $S/run-$n
++cd $R/examples/$ex
++a=$(awk '/^cpu /{print ($2+$3+$4+$7+$8)/100}' /proc/stat); t=$(date +%s.%N)
++env $pre PYTHONPATH=$tree timeout 180 python3 -m bga.cli capture run --run-dir $S/run-$n --jobserver $js $p . $S/$n.json -- $S/venv/bin/bst --option giant_lines 1800 --builders $b build all.bst > $S/$n.log 2>&1; rc=$?
++w=$(echo "$(date +%s.%N) - $t" | bc); c=$(awk -v a=$a '/^cpu /{print ($2+$3+$4+$7+$8)/100-a}' /proc/stat)
++python3 - $S/$n.json $n $w $c $rc <<'P'
++import json,sys
++f,n,w,c,rc=sys.argv[1:]
++try: r=json.load(open(f))
++except Exception as e: print(n,"rc",rc,"wall",w,e); sys.exit()
++p=r.get("jobserver_pool") or {}; ad=r.get("jobserver_admission_pool") or {}
++big=[e for e in r["per_element_parallelism"] if e["element"].split(".")[0] in("giant","wide","tail")]
++print(f"{n} rc {rc} wall {float(w):.1f} span {r.get('wall_span_s'):.1f} cpu {float(c):.0f}", " ".join("%s:%.1f/%s/%.1f"%(e["element"][:-4],e.get("work_span_s") or 0,e.get("peak_work_concurrency"),e.get("mean_work_concurrency") or 0) for e in big),
++ "pool",p.get("pool_min"),p.get("pool_max"),"bal",(p.get("conservation") or {}).get("balanced"), {b["cause"]:b["count"] for b in (p.get("decisions") or {}).get("by_cause") or [] if b["action"]!="hold" or "rss" in b["cause"]}, "waits", (r.get("jobserver_waits") or {}).keys() if 0 else "")
++P
+diff --git a/one-pool/breaker/c.py b/one-pool/breaker/c.py
+new file mode 100644
+index 0000000..1138ab1
+--- /dev/null
++++ b/one-pool/breaker/c.py
+@@ -0,0 +1,24 @@
++import os,sys,time,json,subprocess,signal,tempfile,array,fcntl,termios,stat
++S=os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0,os.environ.get("REPO",S+"/p"))
++import tools.bst_native_build_tracer as T
++from tools.jobserver.lifecycle import Pool,PoolSpec
++from tools.jobserver import _io, controller as C
++def readable(fd):
++    a=array.array("i",[0]);fcntl.ioctl(fd,termios.FIONREAD,a,True);return a[0]
++def rows(l): 
++    return [json.loads(x) for x in open(l,errors="replace") if x.strip()]
++def pool(w,seed=None,mem=None,paths=None):
++    d=tempfile.mkdtemp(prefix="b-"); T.compile_token(d); led=d+"/jobserver_ledger.jsonl"
++    p={"seed":w if seed is None else seed}|(paths or {})
++    return d,led,Pool(PoolSpec(w,d,seed=p["seed"],dynamic=True,capacity=w,ledger_path=led,controller_paths=p,admission=True))
++def admit(d,led,fifo,el,*cmd,**k): return subprocess.Popen([d+"/bga-token","admit","--pool",fifo,"--ledger",led,"--element",el,"--",*cmd],**k)
++def shimenv(d,pool,sleep):
++    bw=d+"/real-bwrap"
++    if not os.path.exists(bw):
++        open(bw,"w").write("#!/bin/sh\nexec sleep %s\n"%sleep);os.chmod(bw,0o755)
++    env=os.environ|{k:v for k,v in pool.env().items() if v is not None}
++    return env|{"BST_TRACE_REAL_BWRAP":bw,"BST_TRACE_BIND_SRC":d,"BST_TRACE_BIND_DST":"/bga","BST_TRACE_PRELOAD_SO":"/bga/h.so","BST_TRACE_LOG_DST":"/bga/trace.log","BST_TRACE_JOBSERVER_DECISIONS":d+"/jobserver_decisions.jsonl","BST_TRACE_PROJECT_MAX_JOBS":"4"}
++def shimargs(e): return ["--dir",f"/buildstream/p/{e}","--setenv","MAKEFLAGS","-j4","sh"]
++def alive(pid):
++    try: return open(f"/proc/{pid}/stat").read().rpartition(")")[2].split()[0]!="Z"
++    except OSError: return False
+diff --git a/one-pool/breaker/c3.py b/one-pool/breaker/c3.py
+new file mode 100644
+index 0000000..7aaee9a
+--- /dev/null
++++ b/one-pool/breaker/c3.py
+@@ -0,0 +1,7 @@
++import sys;from c import *
++from tools.vcpu import checks
++base=[{"action":"hold","pool":4,"t_us":1,"cause":"x"},{"event":"final","source":"controller","pool":4,"vault":1,"balanced":False,"outstanding":0,"ceiling":4}]
++adm=[{"event":e,"tool":"admission","pid":9,"tokens":1,"t":t,"inv":"","pidns":"p","start":5,"element":"a.bst"} for e,t in(("acquire",1.0),("release",2.0))]
++import inspect;print(inspect.signature(checks.c3))
++for n,l in(("plain make, 3 tokens never home, no rows",base),("the same, with one admission pair",base[:1]+adm+base[1:])):
++    v=checks.c3(l,"auto",books=(4,1));print(n,"->",v["verdict"],v.get("findings"),v.get("why"))
+diff --git a/one-pool/breaker/dbl.py b/one-pool/breaker/dbl.py
+new file mode 100644
+index 0000000..23c23bf
+--- /dev/null
++++ b/one-pool/breaker/dbl.py
+@@ -0,0 +1,18 @@
++"""width 1: the one admitted sandbox's admit is KILLed while the ledger cannot be read (a >64 MiB... or a mode) for 5 audits: quiescent, then the holder's own refund"""
++from c import *
++from tools.jobserver import audit as A
++d,led,P=pool(1)
++how=sys.argv[1]
++with P as p:
++    a=admit(d,led,p.fifo,"a.bst","sleep","60");time.sleep(.5)
++    ws=[admit(d,led,p.fifo,f"w{i}.bst","sleep","30") for i in range(4)];time.sleep(.3)
++    if how=="emfile":  # the tracer at its fd limit: every open() in the audit fails, listdir too
++        real=A.regular_file
++        def no(*x,**k): raise OSError(24,"EMFILE")
++        A.regular_file=no
++    a.kill();a.wait();time.sleep(5.5)
++    if how=="emfile":A.regular_file=real
++    time.sleep(3)
++    r=rows(led);print(how,"leaked",[(x["tool"],x["pid"],x["tokens"],x.get("cause")) for x in r if x.get("event")=="leaked"],"sandboxes running",sum(alive(q.pid) and "S"!=0 and subprocess.run(["pgrep","-P",str(q.pid)],capture_output=True).returncode==0 for q in ws),"pool",p._controller.pool,"vault",readable(p._vault))
++    for q in ws:q.kill();q.wait()
++print(rows(led)[-1])
+diff --git a/one-pool/breaker/fixscan.py b/one-pool/breaker/fixscan.py
+new file mode 100644
+index 0000000..9d1e441
+--- /dev/null
++++ b/one-pool/breaker/fixscan.py
+@@ -0,0 +1,24 @@
++"""race.py's load, counting scans only: does re-listing after (children) or an unchanged admit set + its context switches across the 3 audits end the false reads? argv sandbox_s idle bound"""
++from c import *
++import threading
++sl,idle,bound=sys.argv[1],int(sys.argv[2]),float(sys.argv[3])
++fill=[subprocess.Popen(["sleep","600"]) for _ in range(idle)]
++d,led,P=pool(1);end=time.time()+bound;C.PoolController._refund_quiescent=lambda self:None
++def sw(h):
++    out={};w=os.stat(h)
++    for n in filter(str.isdigit,os.listdir("/proc")):
++        try:
++            e=os.stat(f"/proc/{n}/exe")
++            if (e.st_dev,e.st_ino)==(w.st_dev,w.st_ino): out[n]=[l for l in open(f"/proc/{n}/status") if "ctxt" in l]
++        except OSError:pass
++    return out
++old=[];new=[];h=d+"/bga-token"
++with P as p:
++    def work(i):
++        while time.time()<end: admit(d,led,p.fifo,f"e{i}","sleep",sl).wait()
++    th=[threading.Thread(target=work,args=(i,)) for i in range(6)];[t.start() for t in th]
++    while time.time()<end-1:
++        a=sw(h);r=C.admits_waiting(h);old.append(r);time.sleep(.05);new.append(r and sw(h)==a)
++    [t.join() for t in th]
++for f in fill:f.kill();f.wait()
++print("scans",len(old),"false 'none runs'",sum(old),"with unchanged switches",sum(map(bool,new)))
+diff --git a/one-pool/breaker/forge.py b/one-pool/breaker/forge.py
+new file mode 100644
+index 0000000..20f5150
+--- /dev/null
++++ b/one-pool/breaker/forge.py
+@@ -0,0 +1,18 @@
++"""BGA_ADMITTED=1 in the capture's own environment; and `bwrap --version` with the vault empty"""
++from c import *
++d,led,P=pool(1)
++with P as p:
++    shim=T.write_bwrap_shim(d); env=shimenv(d,p,"3")
++    for forged in (0,1):
++        e=env|({"BGA_ADMITTED":"1"} if forged else {})
++        ps=[subprocess.Popen([sys.executable,shim,*shimargs(f"f{forged}{i}.bst")],env=e) for i in range(5)]
++        time.sleep(2)
++        n=sum(1 for q in ps if 'sleep\0003' in open(f"/proc/{q.pid}/cmdline").read()) + sum(int(subprocess.run(["pgrep","-c","-P",str(q.pid)],capture_output=True,text=True).stdout) for q in ps)
++        print("BGA_ADMITTED",forged,"width 1: sandboxes running at once",n,"acquires",sum(x.get("event")=="acquire" for x in rows(led)))
++        for q in ps:q.kill()
++        for q in ps:q.wait()
++        time.sleep(2.5)
++    os.read(p._vault,1)
++    q=subprocess.Popen([sys.executable,shim,"--version"],env=env)
++    try: q.wait(2); print("--version rc",q.returncode)
++    except subprocess.TimeoutExpired: print("bwrap --version: blocked 2 s waiting for a token"); q.kill()
+diff --git a/one-pool/breaker/herd.py b/one-pool/breaker/herd.py
+new file mode 100644
+index 0000000..de5f177
+--- /dev/null
++++ b/one-pool/breaker/herd.py
+@@ -0,0 +1,7 @@
++from c import *
++import resource
++n=int(sys.argv[1]);d,led,P=pool(4)
++with P as p:
++    t=time.time();ps=[admit(d,led,p.fifo,f"e{i}","true") for i in range(n)];[q.wait() for q in ps]
++    ru=resource.getrusage(resource.RUSAGE_CHILDREN);print(n,"waiters width 4 `true`: %.1fs"%(time.time()-t),"child cpu %.1fs"%(ru.ru_utime+ru.ru_stime),"max admission wait",max(x["wait_s"] for x in rows(led) if x.get("event")=="acquire"),"refunds",sum(x.get("cause")=="quiescent" for x in rows(led)))
++print({k:rows(led)[-1][k] for k in("vault","pool","balanced")})
+diff --git a/one-pool/breaker/herd2.py b/one-pool/breaker/herd2.py
+new file mode 100644
+index 0000000..b7a03f0
+--- /dev/null
++++ b/one-pool/breaker/herd2.py
+@@ -0,0 +1,8 @@
++from c import *
++import resource
++n=int(sys.argv[1]);d,led,P=pool(4)
++with P as p:
++    x=os.read(p._vault,4);ps=[admit(d,led,p.fifo,f"e{i}","true") for i in range(n)];time.sleep(1)
++    t=time.time();os.write(p._vault,x);[q.wait() for q in ps]
++    ru=resource.getrusage(resource.RUSAGE_CHILDREN);print(n,"already waiting, width 4 `true`: %.1fs"%(time.time()-t),"child cpu %.1fs"%(ru.ru_utime+ru.ru_stime),"refunds",sum(x.get("cause")=="quiescent" for x in rows(led)))
++print({k:rows(led)[-1][k] for k in("vault","pool","balanced","surplus")})
+diff --git a/one-pool/breaker/killwin.py b/one-pool/breaker/killwin.py
+new file mode 100644
+index 0000000..4db5340
+--- /dev/null
++++ b/one-pool/breaker/killwin.py
+@@ -0,0 +1,12 @@
++"""KILL admits running `true` at random instants: tokens lost with no open row (what only the quiescent rule could repay)"""
++from c import *
++import random
++d=tempfile.mkdtemp();T.compile_token(d);f=d+"/f";os.mkfifo(f);v=os.open(f,os.O_RDWR|os.O_NONBLOCK);os.write(v,b"+"*4);led=d+"/l";lost=rowless=0;N=4000
++for i in range(N):
++    open(led,"w").close();b=readable(v);q=admit(d,led,f,"e","true");time.sleep(random.random()*.0016);q.kill();q.wait()
++    a=readable(v)
++    if a<b:
++        lost+=1;ev=[x["event"] for x in rows(led)]
++        if ev!=["acquire"]:rowless+=1
++        os.write(v,b"+"*(b-a))
++print(N,"KILLs: token out",lost,"of them no open acquire row",rowless)
+diff --git a/one-pool/breaker/oldside.py b/one-pool/breaker/oldside.py
+new file mode 100644
+index 0000000..f97fd43
+--- /dev/null
++++ b/one-pool/breaker/oldside.py
+@@ -0,0 +1,11 @@
++"""base: the same launcher-dies and stopped-group cases against main's run_admitted (REPO=base)"""
++from c import *
++d,led,P=pool(2)
++with P as p:
++    env=shimenv(d,p,"4243");shim=T.write_bwrap_shim(d);hold=os.read(p._vault,1)
++    q=subprocess.Popen(["sh","-c",'"$@" & echo $!; wait',"x",sys.executable,shim,*shimargs("e.bst")],env=env,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
++    pid=int(q.stdout.readline());time.sleep(.5);q.kill();q.wait();time.sleep(1);print("base: launcher killed at 500 ms, waiter alive",alive(pid));alive(pid) and os.kill(pid,9)
++    os.write(p._vault,hold)
++    r=subprocess.Popen([sys.executable,shim,*shimargs("r.bst")],env=env,start_new_session=True);time.sleep(1);os.killpg(r.pid,19)
++    s=subprocess.Popen([sys.executable,shim,*shimargs("s.bst")],env=env);time.sleep(5);kids=subprocess.run(["pgrep","-P",str(s.pid)],capture_output=True).stdout
++    print("base: shell beside a STOPped holder started",bool(kids));os.killpg(r.pid,9);s.kill();r.wait();s.wait()
+diff --git a/one-pool/breaker/orphan.py b/one-pool/breaker/orphan.py
+new file mode 100644
+index 0000000..393fb97
+--- /dev/null
++++ b/one-pool/breaker/orphan.py
+@@ -0,0 +1,18 @@
++"""launcher (buildbox-run stand-in) KILLed at T ms after it starts the real shim; does the waiter outlive it, and does it later run its sandbox?"""
++from c import *
++d,led,P=pool(1)
++with P as p:
++    env=shimenv(d,p,"4242"); shim=T.write_bwrap_shim(d)
++    hold=os.read(p._vault,1)   # the one token is out
++    out=[]
++    for ms in [int(x) for x in sys.argv[1:]]:
++        q=subprocess.Popen(["sh","-c",'"$@" & echo $!; wait',"x",sys.executable,shim,*shimargs(f"e{ms}.bst")],env=env,stdout=subprocess.PIPE)
++        pid=int(q.stdout.readline()); time.sleep(ms/1000); q.kill(); q.wait(); time.sleep(1.0)
++        a=alive(pid); out.append((ms,pid,a))
++        print("killed at",ms,"ms: waiter alive 1 s later:",a, open(f"/proc/{pid}/cmdline").read().replace("\0"," ")[-90:] if a else "")
++    os.write(p._vault,hold); time.sleep(1.5)
++    r=[x for x in rows(led) if x.get("event")=="acquire"]
++    print("token returned: dead builds' acquires:",[x["element"] for x in r],"their sandboxes running:",subprocess.run(["pgrep","-c","-f","^sleep 4242"],capture_output=True,text=True).stdout.strip())
++for ms,pid,a in out:
++    if a: print("after Pool closed, orphan",ms,"alive",alive(pid))
++    if alive(pid): os.kill(pid,9)
+diff --git a/one-pool/breaker/parents.py b/one-pool/breaker/parents.py
+new file mode 100644
+index 0000000..e9de83c
+--- /dev/null
++++ b/one-pool/breaker/parents.py
+@@ -0,0 +1,26 @@
++from c import *
++import threading
++d,led,P=pool(1)
++with P as p:
++    # 1 the thread that started admit exits; the process lives
++    box=[]
++    th=threading.Thread(target=lambda:box.append(admit(d,led,p.fifo,"thr.bst","sleep","60",stderr=subprocess.DEVNULL)));th.start();th.join();time.sleep(.6)
++    print("parent thread exited, parent process alive: admit rc",box[0].poll(), "(None = still running)")
++    b=box[0]; 
++    if b.poll() is None:b.kill();b.wait()
++    # 1b: with the thread alive long enough to be admitted
++    box.clear();th=threading.Thread(target=lambda:(box.append(admit(d,led,p.fifo,"thr2.bst","sleep","60")),time.sleep(.7)));th.start();th.join();time.sleep(.5)
++    print(" admitted first, then the thread exits: admit rc",box[0].poll())
++    if box[0].poll() is None:box[0].kill();box[0].wait()
++    time.sleep(1.5)
++    # 2 TERM ignored on entry
++    hold=os.read(p._vault,1)
++    q=subprocess.Popen(["sh","-c",'trap "" TERM; "$@" & echo $!; wait',"x",d+"/bga-token","admit","--pool",p.fifo,"--ledger",led,"--element","ign.bst","--","sleep","60"],stdout=subprocess.PIPE)
++    pid=int(q.stdout.readline());time.sleep(.3);q.kill();q.wait();time.sleep(.5);print("TERM ignored on entry, parent dead: waiter alive",alive(pid));alive(pid) and os.kill(pid,9)
++    # 3 the grandparent (bst) dies; buildbox-run, waiting on its child, lives on
++    q=subprocess.Popen(["sh","-c",'sh -c \'"$@" & echo $! $$; wait\' y "$@" & wait',"x",d+"/bga-token","admit","--pool",p.fifo,"--ledger",led,"--element","gp.bst","--","sleep","60"],stdout=subprocess.PIPE,stdin=subprocess.DEVNULL)
++    pid,bb=map(int,q.stdout.readline().split());time.sleep(.3);q.kill();q.wait();gp=pid
++time.sleep(1)
++print("bst stand-in KILLed, Pool closed: waiter alive",alive(gp),"its buildbox-run stand-in alive",alive(bb))
++for x in(gp,bb):
++    alive(x) and os.kill(x,9)
+diff --git a/one-pool/breaker/part.py b/one-pool/breaker/part.py
+new file mode 100644
+index 0000000..2433ccb
+--- /dev/null
++++ b/one-pool/breaker/part.py
+@@ -0,0 +1,9 @@
++"""width 4, K tokens lost to KILL-in-window (read raw), N sandboxes of S s: concurrency after the loss"""
++from c import *
++w,k,n,sl=int(sys.argv[1]),int(sys.argv[2]),int(sys.argv[3]),sys.argv[4]
++d,led,P=pool(w)
++with P as p:
++    os.read(p._vault,k) if k else 0;t=time.time()
++    ps=[admit(d,led,p.fifo,f"e{i}","sleep",sl) for i in range(n)]
++    [q.wait() for q in ps];el=time.time()-t
++r=rows(led);print(f"width {w} lost {k}: {n} sandboxes of {sl}s in {el:.1f}s, quiescent refunds {sum(x.get('cause')=='quiescent' for x in r)}, pool at end {r[-1]['pool']} vault {r[-1]['vault']} balanced {r[-1]['balanced']}")
+diff --git a/one-pool/breaker/psi.py b/one-pool/breaker/psi.py
+new file mode 100644
+index 0000000..ba18831
+--- /dev/null
++++ b/one-pool/breaker/psi.py
+@@ -0,0 +1,15 @@
++"""memory PSI 90 from t=0, width W, N waiters, no clients: does the pool shrink? argv W N sandbox_s bound"""
++from c import *
++import threading
++w,n,sl,bound=int(sys.argv[1]),int(sys.argv[2]),sys.argv[3],float(sys.argv[4])
++f=tempfile.mktemp();open(f,"w").write("some avg10=90.00 avg60=90.00 avg300=90.00 total=1\n")
++d,led,P=pool(w,paths={"memory":f});end=time.time()+bound
++def work(i,p):
++    while time.time()<end: admit(d,led,p.fifo,f"e{i}","sleep",sl).wait()
++with P as p:
++    th=[threading.Thread(target=work,args=(i,p)) for i in range(n)];time.sleep(0)
++    [t.start() for t in th];[t.join() for t in th]
++    r=rows(led)
++import collections
++t=[x for x in r if "action" in x]
++print(f"width {w} waiters {n}: ticks",len(t),dict(collections.Counter(x["action"]+"/"+x["cause"] for x in t)),"pool first/last",t[0]["pool"],t[-1]["pool"],"sandboxes",sum(x.get("event")=="acquire" for x in r))
+diff --git a/one-pool/breaker/psishim.py b/one-pool/breaker/psishim.py
+new file mode 100644
+index 0000000..36f75a0
+--- /dev/null
++++ b/one-pool/breaker/psishim.py
+@@ -0,0 +1,13 @@
++"""REPO env; memory PSI 90, real shim + fake bwrap, N respawning waiters"""
++from c import *
++import threading,collections
++w,n,sl,bound=int(sys.argv[1]),int(sys.argv[2]),sys.argv[3],float(sys.argv[4])
++f=tempfile.mktemp();open(f,"w").write("some avg10=90.00 avg60=90.00 avg300=90.00 total=1\n")
++d,led,P=pool(w,seed=w,paths={"memory":f});end=time.time()+bound;done=[0]
++with P as p:
++    shim=T.write_bwrap_shim(d);env=shimenv(d,p,sl)
++    def work(i):
++        while time.time()<end: subprocess.Popen([sys.executable,shim,*shimargs(f"e{i}.bst")],env=env,stderr=subprocess.DEVNULL).wait();done[0]+=1
++    th=[threading.Thread(target=work,args=(i,)) for i in range(n)];[t.start() for t in th];[t.join() for t in th]
++t=[x for x in rows(led) if "action" in x]
++print(os.environ.get("REPO","p")[-5:],f"width {w} waiters {n} ticks",len(t),dict(collections.Counter(x["action"]+"/"+x["cause"] for x in t)),"pool",t[0]["pool"],"->",t[-1]["pool"],"sandboxes",done[0])
+diff --git a/one-pool/breaker/race.py b/one-pool/breaker/race.py
+new file mode 100644
+index 0000000..0e9bd46
+--- /dev/null
++++ b/one-pool/breaker/race.py
+@@ -0,0 +1,23 @@
++"""natural scan race at width W: nothing is killed or lost; count quiescent refunds and peak sandboxes. argv W workers sandbox_s idleprocs bound"""
++from c import *
++w,n,sl,idle,bound=int(sys.argv[1]),int(sys.argv[2]),sys.argv[3],int(sys.argv[4]),float(sys.argv[5])
++import threading
++fill=[subprocess.Popen(["sleep","600"]) for _ in range(idle)]
++hits=[];orig=C.admits_waiting
++def spy(h):
++    t=time.time();r=orig(h);hits.append((r,time.time()-t));return r
++C.admits_waiting=spy
++d,led,P=pool(w); end=time.time()+bound; done=[0]
++def work(i,p):
++    while time.time()<end:
++        admit(d,led,p.fifo,f"e{i}","sleep",sl).wait(); done[0]+=1
++with P as p:
++    th=[threading.Thread(target=work,args=(i,p)) for i in range(n)]
++    [t.start() for t in th];[t.join() for t in th]
++for f in fill:f.kill();f.wait()
++r=rows(led);ev=sorted([(x["t"],1) for x in r if x.get("event")=="acquire"]+[(x["t"],-1) for x in r if x.get("event")=="release"])
++c=m=0
++for _,x in ev:c+=x;m=max(m,c)
++q=[x for x in r if x.get("cause")=="quiescent"]
++f=[x for x in r if x.get("event")=="final"][-1]
++print(f"width {w} workers {n} sandbox {sl}s: sandboxes {done[0]}, scans {len(hits)} said 'none runs' {sum(bool(h) for h,_ in hits)} (mean scan {1e3*sum(t for _,t in hits)/max(1,len(hits)):.1f} ms), quiescent refunds {len(q)}, peak acquires open {m}, final pool {f['pool']} vault {f['vault']} surplus {f['surplus']} balanced {f['balanced']}")
+diff --git a/one-pool/breaker/read.py b/one-pool/breaker/read.py
+new file mode 100644
+index 0000000..2e59132
+--- /dev/null
++++ b/one-pool/breaker/read.py
+@@ -0,0 +1,12 @@
++from c import *
++from tools.jobserver import ledger as L
++def r(tool,ev,t,tok,pid,el,inv): return {"event":ev,"tool":tool,"pid":pid,"tokens":tok,"t":t,"inv":inv,"pidns":"n"+inv,"element":el,**({"want":tok,"got":tok,"wait_s":w} if ev=="acquire" and (w:=(900.0 if tool=="admission" else .001)) else {})}
++cl=[r("ld.lld","acquire",10.+i,4,50+i,"a.bst","7") for i in range(1)]+[r("ld.lld","release",10.5,4,50,"a.bst","7")]
++ad=[r("admission","acquire",1.,1,900,"a.bst",""),r("admission","acquire",1.5,1,901,"pin.bst","")]
++end=[r("admission","release",20.,1,900,"a.bst",""),r("admission","release",20.,1,901,"pin.bst","")]
++for n,l in(("clients only",cl),("with admission",ad+cl+end)):
++    print(n);print("  waits",json.dumps(L.summarize_jobserver_waits(l)["by_element"]))
++    try: x=L.summarize_jobserver_tokens_by_element(l,{}) 
++    except TypeError as e: x=repr(e)
++    print("  tokens",json.dumps(x)[:600])
++    h=L.summarize_jobserver_holds(l);print("  holds",{k:v.get("p50_s") for k,v in h["by_element"].items()},{k:v.get("p50_s") for k,v in h["by_tool"].items()})
+diff --git a/one-pool/breaker/replaced.py b/one-pool/breaker/replaced.py
+new file mode 100644
+index 0000000..fd155a1
+--- /dev/null
++++ b/one-pool/breaker/replaced.py
+@@ -0,0 +1,10 @@
++"""bga-token at the helper path replaced (a second compile_token / an install over it) while sandboxes run; and a waiter not visible"""
++from c import *
++import shutil
++d,led,P=pool(1)
++with P as p:
++    a=admit(d,led,p.fifo,"a.bst","sleep","60");time.sleep(.4)
++    shutil.copy(d+"/bga-token",d+"/n");os.replace(d+"/n",d+"/bga-token")
++    ws=[admit(d,led,p.fifo,f"w{i}.bst","sleep","60") for i in range(3)];time.sleep(7.5)
++    r=rows(led);print("helper replaced: running",sum(x.get("event")=="acquire" for x in r),"of width 1, quiescent",sum(x.get("cause")=="quiescent" for x in r))
++    for q in [a,*ws]:q.kill();q.wait()
+diff --git a/one-pool/breaker/say.py b/one-pool/breaker/say.py
+new file mode 100644
+index 0000000..c76ee6f
+--- /dev/null
++++ b/one-pool/breaker/say.py
+@@ -0,0 +1,16 @@
++"""width 1: the holder's release row is refused (RLIMIT_FSIZE, standing for ENOSPC) and its stderr is a full pipe nobody reads yet: admit sleeps in say(), childless, its acquire row open"""
++from c import *
++import resource
++d,led,P=pool(1)
++with P as p:
++    r,w=os.pipe();os.set_blocking(w,False)
++    try:
++        while 1:os.write(w,b"x"*4096)
++    except BlockingIOError:pass
++    os.set_blocking(w,True)
++    a=admit(d,led,p.fifo,"a","sleep","1",stderr=w);time.sleep(.4);resource.prlimit(a.pid,resource.RLIMIT_FSIZE,(1,1))
++    ws=[admit(d,led,p.fifo,f"w{i}","sleep","40") for i in range(3)];time.sleep(6)
++    print("holder",open(f"/proc/{a.pid}/stat").read().split()[2],"children",subprocess.run(["pgrep","-c","-P",str(a.pid)],capture_output=True,text=True).stdout.strip())
++    os.read(r,65536);time.sleep(3)
++    print("leaked",[(x["pid"],x.get("cause")) for x in rows(led) if x.get("event")=="leaked"],"sandboxes running",sum(subprocess.run(["pgrep","-P",str(q.pid)],capture_output=True).returncode==0 for q in ws),"at width 1")
++    [q.kill() for q in ws]
+diff --git a/one-pool/breaker/seed.py b/one-pool/breaker/seed.py
+new file mode 100644
+index 0000000..dc0c777
+--- /dev/null
++++ b/one-pool/breaker/seed.py
+@@ -0,0 +1,10 @@
++from c import *
++from tools.jobserver._io import opening_seed,capped_width
++print("prototype seed, N=8:",{s:opening_seed(8,capped_width(9,s),"auto",False,False) for s in (1,.5,.25,.1,.05)},"Decision",{s:max(1,int(8*s)) for s in(1,.5,.25,.1,.05)})
++f=tempfile.mktemp();open(f,"w").write("some avg10=90.00 avg60=90.00 avg300=90.00 total=1\n")
++for w,paths in((1,{"memory":f}),(4,{"memory":f}),(1,{})):
++    d,led,P=pool(w,seed=0,paths=paths)
++    with P as p:
++        q=admit(d,led,p.fifo,"a.bst","true");time.sleep(8)
++        t=[x for x in rows(led) if "action" in x][-1]
++        print("typed seed 0 width",w,"memory psi over" if paths else "calm, no gate","-> started",q.poll() is not None,t["action"],t["cause"],"pool",t["pool"]);q.kill();q.wait()
+diff --git a/one-pool/breaker/shell.py b/one-pool/breaker/shell.py
+new file mode 100644
+index 0000000..f40f456
+--- /dev/null
++++ b/one-pool/breaker/shell.py
+@@ -0,0 +1,9 @@
++"""bst's failure prompt: it SIGSTOPs each running sandbox's group, then (s)hell starts one more sandbox"""
++from c import *
++W=2;d,led,P=pool(W)
++with P as p:
++    run=[admit(d,led,p.fifo,f"r{i}.bst","sleep","60",start_new_session=True) for i in range(W)];time.sleep(.5)
++    [os.killpg(q.pid,19) for q in run];time.sleep(.2)
++    sh=admit(d,led,p.fifo,"failed.bst","true");time.sleep(10)
++    print("prompt's shell started:",sh.poll() is not None,"after 10 s; refunds",sum(x.get("event")=="leaked" for x in rows(led)))
++    [os.killpg(q.pid,9) for q in run];[q.wait() for q in run];sh.kill();sh.wait()
+diff --git a/one-pool/breaker/stopw.py b/one-pool/breaker/stopw.py
+new file mode 100644
+index 0000000..20f90ec
+--- /dev/null
++++ b/one-pool/breaker/stopw.py
+@@ -0,0 +1,7 @@
++"""width 1: last token lost AND one of 4 waiters STOPped"""
++from c import *
++d,led,P=pool(1)
++with P as p:
++    os.read(p._vault,1);ws=[admit(d,led,p.fifo,f"w{i}","sleep",".2") for i in range(4)];time.sleep(.2);ws[0].send_signal(19);time.sleep(9)
++    print("one waiter STOPped: ended in 9 s",sum(q.poll() is not None for q in ws),"of 3 runnable, refunds",sum(x.get("cause")=="quiescent" for x in rows(led)))
++    ws[0].send_signal(18);time.sleep(6);print(" after CONT ended",sum(q.poll() is not None for q in ws));[q.kill() for q in ws]
+diff --git a/one-pool/breaker/tear.py b/one-pool/breaker/tear.py
+new file mode 100644
+index 0000000..bb4b8c9
+--- /dev/null
++++ b/one-pool/breaker/tear.py
+@@ -0,0 +1,24 @@
++"""real bwrap (--unshare-pid --die-with-parent) under a real admit; KILL admit (or TERM): how long after admit is gone / the token is home does the sandbox's last process live"""
++from c import *
++sig=int(sys.argv[1]); procs=int(sys.argv[2]);mb=int(sys.argv[3])
++d,led,P=pool(1)
++with P as p:
++    m="77%d"%os.getpid()
++    code=f"import os,time\nb=bytearray({mb}<<20)\nfor i in range(0,len(b),4096):b[i]=1\nfor _ in range({procs}):\n  if os.fork()==0:\n    time.sleep(600)\ntime.sleep(600)"
++    q=admit(d,led,p.fifo,"a.bst","/usr/bin/bwrap","--ro-bind","/","/","--dev","/dev","--proc","/proc","--unshare-pid","--die-with-parent",sys.executable,"-c",code,m)
++    def left():
++        n=0
++        for x in os.listdir("/proc"):
++            if x.isdigit():
++                try:
++                    if m.encode() in open(f"/proc/{x}/cmdline","rb").read() and x!=str(q.pid): n+=1
++                except OSError: pass
++        return n
++    time.sleep(4);n0=left();t=time.time();q.send_signal(sig);q.wait();gone=time.time()-t
++    home=None
++    while True:
++        n=left()
++        if home is None and readable(p._vault):home=time.time()-t;nh=n
++        if n==0 and home is not None:break
++        if n==0 and time.time()-t>4:break
++    print(f"signal {sig} procs {n0} rss {mb}M: admit gone {1e3*gone:.0f} ms, sandbox empty seen by {1e3*(time.time()-t):.0f} ms, token home at {home and round(1e3*home)} ms with {nh} sandbox processes left")
+diff --git a/one-pool/breaker/two.py b/one-pool/breaker/two.py
+new file mode 100644
+index 0000000..cbe6582
+--- /dev/null
++++ b/one-pool/breaker/two.py
+@@ -0,0 +1,8 @@
++"""two captures at once: A's sandbox runs at width 1; B lost its only token"""
++from c import *
++da,la,PA=pool(1);db,lb,PB=pool(1)
++with PA as a, PB as b:
++    x=admit(da,la,a.fifo,"a","sleep","60");xs=[admit(da,la,a.fifo,"aw","sleep","60")];os.read(b._vault,1)
++    y=[admit(db,lb,b.fifo,f"b{i}","true") for i in range(3)];time.sleep(9)
++    print("B recovered",[q.poll() for q in y],"A refunds",sum(r.get("cause")=="quiescent" for r in rows(la)),"A acquires",sum(r.get("event")=="acquire" for r in rows(la)))
++    for q in [x,*xs,*y]:q.kill();q.wait()
+diff --git a/one-pool/breaker/uid.py b/one-pool/breaker/uid.py
+new file mode 100644
+index 0000000..c2a87e6
+--- /dev/null
++++ b/one-pool/breaker/uid.py
+@@ -0,0 +1,13 @@
++from c import *
++d,led,P=pool(1);
++with P as p:
++    os.read(p._vault,1);w=admit(d,led,p.fifo,"x","sleep","5");time.sleep(.3)
++    print("same uid:",C.admits_waiting(d+"/bga-token"))
++    r,wr=os.pipe()
++    if os.fork()==0:
++        for q in (S,): pass
++        st=os.stat(d+"/bga-token");os.setresuid(65534,65534,65534)
++        try: os.stat(f"/proc/{w.pid}/exe");m="exe readable"
++        except OSError as e:m="exe unreadable: "+type(e).__name__
++        print("other uid:",m);sys.stdout.flush();os._exit(0)
++    os.wait();w.kill();w.wait()
+diff --git a/one-pool/hang.py b/one-pool/hang.py
+new file mode 100644
+index 0000000..498e805
+--- /dev/null
++++ b/one-pool/hang.py
+@@ -0,0 +1,43 @@
++"""Real Pool (vault, controller, Broker, AdmissionBroker) and the real shim main() over a fake bwrap.
++argv: repo width seed nsandbox max_jobs sleep bound"""
++import json, os, stat, subprocess, sys, tempfile, time
++repo, width, seed, n, mj, sl, bound = sys.argv[1], *map(int, sys.argv[2:6]), float(sys.argv[6]), float(sys.argv[7])
++sys.path.insert(0, repo)
++from tools.jobserver.lifecycle import Pool, PoolSpec
++import tools.bst_native_build_tracer as T  # binds the cpu sampler
++d = tempfile.mkdtemp(prefix="adm-")
++bw = os.path.join(d, "real-bwrap"); open(bw, "w").write(f"#!/bin/sh\nsleep {sl}\n"); os.chmod(bw, 0o755)
++dec, led = os.path.join(d, "jobserver_decisions.jsonl"), os.path.join(d, "jobserver_ledger.jsonl")
++open(os.path.join(d, "trace.log"), "w").close()
++shim = T.write_bwrap_shim(d); els = {f"e{i}.bst": "manual" for i in range(n)}
++paths = {"seed": seed, "gate": d + "/gate", "gate_rss": {"trace_log": d + "/trace.log", "decisions": dec, "peak_rss": {}},
++         "trace_log": d + "/trace.log", "decisions": dec}
++new = 'admit' in open(repo+'/tools/jobserver/client/token.c').read()
++if new: T.compile_token(d)
++spec = PoolSpec(width, d, seed=seed, dynamic=True, capacity=width, ledger_path=led, controller_paths=paths, admission=True,
++                elements=None if new else els, plan=None if new else {e: 0 for e in els}, broker_scratch={"decisions": dec, "raw_log_path": d + "/trace.log"})
++with Pool(spec) as pool:
++    env = os.environ | {k: v for k, v in pool.env().items() if v is not None}
++    env |= {"BST_TRACE_REAL_BWRAP": bw, "BST_TRACE_BIND_SRC": d, "BST_TRACE_BIND_DST": "/bga", "BST_TRACE_PRELOAD_SO": "/bga/h.so",
++            "BST_TRACE_LOG_DST": "/bga/trace.log", "BST_TRACE_JOBSERVER_DECISIONS": dec, "BST_TRACE_PROJECT_MAX_JOBS": str(mj)}
++    t0 = time.time()
++    ps = [subprocess.Popen([sys.executable, shim, "--dir", f"/buildstream/p/{e}",
++          "--setenv", "MAKEFLAGS", f"-j{mj}", "sh"], env=env) for e in els]
++    while any(p.poll() is None for p in ps) and time.time() - t0 < bound: time.sleep(0.05)
++    left = sum(p.poll() is None for p in ps)
++    rows = [json.loads(l) for l in open(led, errors="replace") if l.strip()]
++    from collections import Counter
++    grants = Counter()
++    for r in rows:
++        if r.get("event") == "grant": grants[r["element"]] += r["tokens"]
++    last = [r for r in rows if "action" in r][-1]
++    print(f"{'HUNG' if left else 'done'} {time.time()-t0:.1f}s left {left}/{n} admitted {n-left} proxies {dict(grants)} "
++          f"vault {pool._controller and __import__('tools.jobserver._io',fromlist=['x'])._count_tokens(pool._vault)} "
++          f"last {last['action']}/{last['cause']} pool {last['pool']} own {last['own']} target {last['target']}")
++    acq=[r for r in rows if r.get('event')=='acquire']; ev=sorted([(r['t'],1) for r in acq]+[(r['t'],-1) for r in rows if r.get('event')=='release'])
++    c=m=0
++    for _,x in ev: c+=x; m=max(m,c)
++    print('  peak admitted',m,'acquires',len(acq))
++    for p in ps: p.poll() is None and p.kill()
++rows=[json.loads(l) for l in open(led) if l.strip()]
++print('  final', {k:[r for r in rows if r.get('event')=='final'][-1].get(k) for k in ('pool','vault','outstanding','balanced','unknown')})
+diff --git a/one-pool/lost.py b/one-pool/lost.py
+new file mode 100644
+index 0000000..a12030d
+--- /dev/null
++++ b/one-pool/lost.py
+@@ -0,0 +1,15 @@
++"""The last tokens are stolen (a SIGKILL in the window): does the build go on, and is nothing minted? argv: repo width steal n"""
++import json,os,subprocess,sys,tempfile,time
++repo,w,steal,n=sys.argv[1],*map(int,sys.argv[2:5]); sys.path.insert(0,repo)
++import tools.bst_native_build_tracer as T
++from tools.jobserver.lifecycle import Pool,PoolSpec
++from tools.jobserver._io import _count_tokens
++d=tempfile.mkdtemp(prefix="adl-"); T.compile_token(d); led=d+"/jobserver_ledger.jsonl"
++with Pool(PoolSpec(w,d,seed=w,capacity=w,ledger_path=led,controller_paths={"seed":w},admission=True)) as pool:
++    os.read(pool._vault,steal); t=time.time()
++    ps=[subprocess.Popen([d+"/bga-token","admit","--pool",pool.fifo,"--ledger",led,"--element",f"e{i}","--","sleep","0.4"]) for i in range(n)]
++    while any(p.poll() is None for p in ps) and time.time()-t<20: time.sleep(.05)
++    print(repo[-6:],"width",w,"stolen",steal,"left",sum(p.poll() is None for p in ps),"of",n,"in %.1fs"%(time.time()-t),"vault",_count_tokens(pool._vault),"pool",pool._controller.pool)
++    [p.kill() for p in ps if p.poll() is None]
++rows=[json.loads(l) for l in open(led) if l.strip()]
++print("  leaked",[r["tokens"] for r in rows if r.get("event")=="leaked"],"final",{k:rows[-1].get(k) for k in("pool","vault","balanced","surplus")})
+diff --git a/one-pool/maink.py b/one-pool/maink.py
+new file mode 100644
+index 0000000..a42e813
+--- /dev/null
++++ b/one-pool/maink.py
+@@ -0,0 +1,18 @@
++import os,sys,time,signal,subprocess,tempfile,json,array,fcntl,termios
++sys.path.insert(0,os.environ["REPO"])
++R='import os,sys;sys.path.insert(0,os.environ["REPO"]);from tools.native_trace.bwrap_shim import run_admitted;sys.exit(run_admitted(sys.argv[1],[sys.argv[1],"377.1"],(None,None),(sys.argv[2],None),(sys.argv[3],"e.bst")))'
++for s in (15,9):
++    d=tempfile.mkdtemp(prefix="adk-");p=d+"/f";os.mkfifo(p);fd=os.open(p,os.O_RDWR|os.O_NONBLOCK);os.write(fd,b"+")
++    q=subprocess.Popen([sys.executable,"-c",R,"/usr/bin/sleep",p,d+"/led"]);time.sleep(1);q.send_signal(s);q.wait();time.sleep(.3)
++    a=array.array("i",[0]);fcntl.ioctl(fd,termios.FIONREAD,a,True)
++    print("main run_admitted signal",s,"vault",a[0],"/1 rows",os.path.exists(d+"/led"),"sandbox still running",subprocess.run(["pgrep","-fc","^/usr/bin/sleep 377.1"],capture_output=True,text=True).stdout.strip())
++    subprocess.run(["pkill","-f","^/usr/bin/sleep 377.1"])
++from tools.jobserver.controller import PoolController
++from tools.jobserver.memory import MemoryGate
++G=1<<30
++for patched in(False,True):
++    r,w=os.pipe(); 
++    c=PoolController(r,8,8,None,{"patched":patched,"seed":7,"trace_log":"/dev/null","decisions":"/dev/null"})
++    # 8 live builds; patched: 7 pool tokens + bst's floating slot = 8 jobs, all held by the 8 builds
++    c.memory_gate._measure=lambda: (G,8,4*G,8*G)
++    print("patched" if patched else "stock","8 live builds, 1 GiB a job, 12 GiB in all; pool 7:", c.memory_gate.withhold(7), "over", c.memory_gate.over(7))
+diff --git a/one-pool/reading.txt b/one-pool/reading.txt
+new file mode 100644
+index 0000000..19e7a36
+--- /dev/null
++++ b/one-pool/reading.txt
+@@ -0,0 +1,30 @@
++21-off-1 rc 0 wall 37.2 span 32.4 cpu 89 giant:9.1/4/3.0 wide:6.0/4/2.9 tail:0.8/4/1.3 pool None None bal None {} waits 
++21-auto-1 rc 0 wall 50.7 span 43.4 cpu 113 wide:16.5/3/1.0 giant:12.5/4/2.4 tail:1.0/3/1.0 pool 0 3 bal True {'own_demand': 3, 'rss_unsettled': 105, 'cpu_psi': 3} waits 
++21-adm-1 rc 0 wall 67.4 span 57.6 cpu 144 giant:22.5/2/1.3 wide:17.5/3/0.8 tail:1.1/3/1.1 pool 0 3 bal True {'underload': 3, 'rss_unsettled': 133} waits 
++21-one-1 rc 0 wall 50.0 span 41.6 cpu 106 giant:10.5/4/2.9 wide:9.3/2/1.5 tail:0.9/4/1.2 pool 3 4 bal True {'underload': 1, 'rss_unsettled': 31} waits 
++21-patched-1 rc 0 wall 49.1 span 40.6 cpu 107 giant:10.5/4/2.9 wide:9.7/2/1.5 tail:0.9/4/1.2 pool 2 3 bal True {'underload': 1, 'rss_unsettled': 33} waits 
++13-off-1 rc 0 wall 57.1 span 46.9 cpu 196 giant:14.9/4/2.8 pool None None bal None {} waits 
++13-auto-1 rc 0 wall 61.7 span 48.1 cpu 206 giant:15.3/4/2.7 pool 0 3 bal True {'own_demand': 3, 'rss_unsettled': 113, 'cpu_psi': 3} waits 
++13-adm-1 rc 0 wall 121.1 span 99.3 cpu 250 giant:33.2/2/0.9 pool 0 3 bal True {'underload': 3, 'rss_unsettled': 145, 'cpu_psi': 108} waits 
++13-one-1 rc 0 wall 63.5 span 47.9 cpu 191 giant:30.4/3/1.0 pool 3 4 bal True {'own_demand': 1, 'rss_unsettled': 11} waits 
++13-patched-1 rc 0 wall 56.7 span 45.7 cpu 178 giant:35.8/4/0.9 pool 2 3 bal True {'underload': 1} waits 
++21-off-2 rc 0 wall 41.8 span 36.5 cpu 99 giant:11.1/4/2.9 wide:6.8/4/2.9 tail:0.9/4/1.3 pool None None bal None {} waits 
++21-auto-2 rc 0 wall 52.4 span 44.8 cpu 107 wide:16.6/3/0.8 giant:10.3/4/2.8 tail:0.9/4/1.2 pool 0 3 bal True {'own_demand': 1, 'underload': 2, 'rss_unsettled': 121} waits 
++21-adm-2 rc 0 wall 75.7 span 65.4 cpu 122 giant:26.4/2/1.1 wide:13.8/3/1.0 tail:1.0/3/1.1 pool 0 3 bal True {'underload': 3, 'rss_unsettled': 190} waits 
++21-one-2 rc 0 wall 50.1 span 41.6 cpu 105 wide:9.6/2/1.5 giant:9.6/4/2.9 tail:1.0/4/1.2 pool 3 4 bal True {'underload': 1, 'rss_unsettled': 33} waits 
++21-patched-2 rc 0 wall 51.3 span 42.3 cpu 102 wide:9.2/2/1.5 giant:8.8/4/2.8 tail:1.0/4/1.1 pool 2 3 bal True {'underload': 1, 'rss_unsettled': 32} waits 
++13-off-2 rc 0 wall 46.8 span 37.3 cpu 157 giant:9.0/4/2.8 pool None None bal None {} waits 
++13-auto-2 rc 0 wall 49.7 span 38.0 cpu 164 giant:10.1/4/2.6 pool 0 3 bal True {'own_demand': 3, 'rss_unsettled': 100, 'cpu_psi': 3} waits 
++13-adm-2 rc 0 wall 95.2 span 74.3 cpu 196 giant:30.6/2/0.8 pool 0 3 bal True {'underload': 3, 'rss_unsettled': 118, 'cpu_psi': 45} waits 
++13-one-2 rc 0 wall 61.3 span 47.6 cpu 171 giant:31.5/3/0.8 pool 3 4 bal True {'own_demand': 1, 'rss_unsettled': 58} waits 
++13-patched-2 rc 0 wall 52.1 span 41.2 cpu 157 giant:31.4/2/0.8 pool 2 3 bal True {'underload': 1} waits 
++21-off-3 rc 0 wall 37.7 span 32.6 cpu 83 giant:8.1/4/2.9 wide:5.9/4/2.8 tail:0.8/4/1.3 pool None None bal None {} waits 
++21-auto-3 rc 0 wall 46.6 span 40.3 cpu 92 wide:15.2/3/0.8 giant:8.5/4/2.8 tail:0.9/4/1.1 pool 0 3 bal True {'own_demand': 1, 'underload': 2, 'rss_unsettled': 112} waits 
++21-adm-3 rc 0 wall 63.7 span 55.6 cpu 101 giant:22.4/2/1.0 wide:10.9/3/1.1 tail:0.9/3/1.2 pool 0 3 bal True {'underload': 3, 'rss_unsettled': 164} waits 
++21-one-3 rc 0 wall 45.3 span 37.7 cpu 90 giant:8.2/4/2.8 wide:7.7/2/1.5 tail:0.9/4/1.2 pool 3 4 bal True {'underload': 1, 'rss_unsettled': 28} waits 
++21-patched-3 rc 0 wall 47.4 span 39.1 cpu 95 giant:9.3/4/2.8 wide:8.4/2/1.5 tail:0.9/4/1.1 pool 2 3 bal True {'underload': 1, 'rss_unsettled': 30} waits 
++13-off-3 rc 0 wall 49.6 span 39.8 cpu 168 giant:9.1/4/2.7 pool None None bal None {} waits 
++13-auto-3 rc 0 wall 50.9 span 39.4 cpu 170 giant:13.2/4/2.6 pool 0 3 bal True {'own_demand': 3, 'rss_unsettled': 93, 'cpu_psi': 3} waits 
++13-adm-3 rc 0 wall 112.5 span 90.5 cpu 221 giant:16.3/2/1.5 pool 0 3 bal True {'underload': 3, 'rss_unsettled': 22, 'cpu_psi': 7} waits 
++13-one-3 rc 0 wall 52.2 span 38.8 cpu 152 giant:25.0/3/1.0 pool 3 4 bal True {'own_demand': 1, 'rss_unsettled': 9} waits 
++13-patched-3 rc 0 wall 50.6 span 39.9 cpu 155 giant:31.0/4/0.8 pool 2 3 bal True {'underload': 1} waits 

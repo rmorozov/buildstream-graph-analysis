@@ -233,6 +233,11 @@ class RunContext:
     # `--artifact-weights`, which is the default.
     artifact_weights: Optional[dict] = None
 
+    # `UX-1807`: and what each element produced, as digests - `{elements:
+    # {uid: {weak_key, files, public_data, source}}}`, one ref read per
+    # element. `None` for every capture taken before the field existed.
+    artifact_outputs: Optional[dict] = None
+
     @property
     def plane1_resolution_s(self) -> Optional[float]:
         """UX-110: how far a Plane 1 duration in this run may be from the
@@ -481,6 +486,7 @@ class DependencyEdge:
     predecessor: str  # element uid
     successor: str  # element uid
     dependency_type: str = "build"  # "build" or "runtime"
+    also_runtime: Optional[bool] = None  # a "build" edge that is a runtime one too; None: not recorded (UX-1807)
 
 
 @dataclass

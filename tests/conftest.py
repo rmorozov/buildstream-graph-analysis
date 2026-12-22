@@ -316,8 +316,8 @@ KNOWN_SKIP_REASONS = {
         1,
     ),
     "a 16-page pipe: the user's pipe-user-pages-soft is spent": (
-        "UX-2435's three proxy-refund cells, sized for 65536-byte FIFOs; a runner whose soft pages are spent skips them",
-        0,
+        "UX-2435's three proxy-refund cells and UX-2653's six wide-pool ones, counted, not measured on CI: the user's soft pages are spent",
+        9,
     ),
     "placing a pid needs a writable ns_last_pid (root)": (
         "UX-2354's pid-reuse cell writes ns_last_pid; a lab_root cell, so make test deselects it (1 unfiltered)",
@@ -534,6 +534,8 @@ KNOWN_SKIP_REASONS = {
     ),
     # `UX-2271`: the held-t_cap case needs a real_cpus below t_cap, so two usable CPUs.
     "one usable CPU: no real_cpus below the held t_cap": ("a one-CPU runner has no real_cpus below the held t_cap", 0),
+    # `UX-2283`: the run-queue cells pin a process beside four spinners to two CPUs.
+    "fewer than two usable CPUs: no spinner has a second CPU to leave": ("a one-CPU runner cannot contend for two", 0),
     # `UX-2274`: the generated project is compiled and built by the host's gcc and make.
     "needs host gcc and make": ("`UX-2274`: the generated project is built by the host gcc and make", 0),
     # `UX-2275`: the lab guard builds the payload and planted tools with the host gcc; clang and ld.lld for the DTLTO arm.

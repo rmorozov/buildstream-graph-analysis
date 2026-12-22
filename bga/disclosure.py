@@ -283,6 +283,7 @@ VOCABULARIES = {
     "bst_version": Vocabulary(re.compile(r"\d+(?:\.\d+)*|unknown"), "b-"),
     "jobserver_seed_bound": Vocabulary(frozenset({"max_jobs", "cores", "typed", "cgroup"}), None),
     "artifact_weight_source": Vocabulary(frozenset({"cas_walk", "ref_absent", "incomplete", "budget_exceeded"}), None),
+    "artifact_output_source": Vocabulary(frozenset({"ref", "ref_absent", "failed", "workspaced", "incomplete"}), None),
 }
 
 _PER_ELEMENT = "{A}"
@@ -299,6 +300,7 @@ POLICIES = {
         "dependencies[].predecessor": "A",
         "dependencies[].successor": "A",
         "dependencies[].dependency_type": "B:dependency_type",
+        "dependencies[].also_runtime": "C",
         "foundation[]": "A",
     },
     "trace/v9": {
@@ -354,6 +356,10 @@ POLICIES = {
         "artifact_weights.elements.{A}.files_bytes": "C",
         "artifact_weights.elements.{A}.buildtree_bytes": "C",
         "artifact_weights.elements.{A}.source": "B:artifact_weight_source",
+        "artifact_outputs.elements.{A}.weak_key": "E",
+        "artifact_outputs.elements.{A}.files": "E",
+        "artifact_outputs.elements.{A}.public_data": "E",
+        "artifact_outputs.elements.{A}.source": "B:artifact_output_source",
         "project_refs_provenance.path": "A",
         "project_refs_provenance.sha256": "E",
         "build_outcome.failed_count": "C",
@@ -558,12 +564,17 @@ POLICIES = {
             for key in (
                 "available",
                 "measured_processes",
+                "runq_measured_processes",
+                "runq_unmeasured_processes",
                 "spine_sourced_processes",
                 "total_cpu_us",
+                "total_runq_cpu_us",
+                "total_runq_us",
                 "unmeasured_processes",
             )
         },
         "cpu_time.note": "F",
+        "cpu_time.runq_note": "F",
         **{
             f"cpu_time.per_element.{_PER_ELEMENT}.{key}": "C"
             for key in (
@@ -572,6 +583,10 @@ POLICIES = {
                 "cpu_per_wall_second",
                 "cpu_us",
                 "measured",
+                "runq_cpu_us",
+                "runq_measured",
+                "runq_unmeasured",
+                "runq_us",
                 "unmeasured",
                 "wall_span_s",
             )

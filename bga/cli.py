@@ -2070,6 +2070,61 @@ def cmd_whatif(args: argparse.Namespace) -> int:
     return 0
 
 
+def _churn_run(args: argparse.Namespace, project: str) -> Optional[str]:
+    """`--run`'s directory, refused beside `--diff` and when it is none; `@last` is PROJECT's snapshot."""
+    if args.run is None:
+        return None
+    if args.diff is not None:
+        raise RuntimeError("--run prices a window's commits, so it does not go with --diff.")
+    run_dir = resolve_run_alias(args.run, project)
+    if not Path(run_dir).is_dir():
+        raise RuntimeError(f"not a run directory: {run_dir}")
+    return run_dir
+
+
+def cmd_churn(args: argparse.Namespace) -> int:
+    """Execute `bga churn [PROJECT]` (UX-1800): how often each element's key changes, from the git log.
+    With `--run` (UX-1801), what those changes cost in that run's build times.
+
+    A question: an answer exits 0, a project or a range that cannot be read exits 2.
+    """
+    from bga.churn import diff, history, printable, render_diff_notes, render_text
+    from bga.run_store import project_root
+
+    project = args.project or project_root() or "."
+    options = dict(args.option or [])
+    try:
+        run_dir = _churn_run(args, project)
+        if args.diff is None:
+            document = history(project, args.since, args.bst_target or (), options, run_dir).document
+        else:
+            text = ""
+            if args.diff == '-':  # path names are bytes, and git does not promise UTF-8
+                raw = getattr(sys.stdin, 'buffer', None)
+                text = raw.read().decode('utf-8', 'surrogateescape') if raw else sys.stdin.read()
+            document = diff(project, args.diff, text, args.bst_target or (), options).document
+    except (RuntimeError, StoreError) as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 2
+    if args.format == 'json':
+        output = json.dumps(document, indent=2, default=str) + "\n"  # an option may default to a date
+    elif args.diff is None:
+        output = render_text(document) + "\n"
+    else:
+        print("\n".join(render_diff_notes(document)), file=sys.stderr)
+        output = "".join(f"{printable(name)}\n" for name in document["diff"]["elements"])
+    if args.output:
+        try:
+            with open(args.output, 'w', encoding='utf-8', errors='backslashreplace') as handle:
+                handle.write(output)
+        except OSError as error:
+            print(f"Error: cannot write {args.output}: {error.strerror}.", file=sys.stderr)
+            return 2
+    else:
+        sys.stdout.write(output)
+    return 0
+
+
 def cmd_junction_cost(args: argparse.Namespace) -> int:
     """Execute `bga variant-cost RUN RUN [RUN...]`, alias `junction-cost` (UX-904): N variants or one invocation.
 
@@ -2099,6 +2154,43 @@ def cmd_junction_cost(args: argparse.Namespace) -> int:
     else:
         print(output)
     return 2 if any(r.get("check") == "same_run" for r in document["refusals"]) else 0
+
+
+def cmd_cutoff(args: argparse.Namespace) -> int:
+    """Execute `bga cutoff [BASELINE CANDIDATE]` (UX-1807): what early cutoff would have saved between two builds.
+
+    A question, not a gate: a refusal is the answer, so it exits 0, bar `same_run`, which exits 2.
+    """
+    from bga.cutoff import project, render, run_view
+
+    views = []
+    for run in (args.baseline, args.candidate):
+        try:
+            run_dir = resolve_run_alias(run)
+        except StoreError as error:
+            print(f"Error: {error}", file=sys.stderr)
+            return 2
+        if not Path(run_dir).is_dir():
+            print(f"Error: not a run directory: {run_dir}", file=sys.stderr)
+            return 2
+        analyzer = BuildEfficiencyAnalyzer(verbose=getattr(args, 'verbose', False))
+        try:
+            run_id = analyzer.analyze(Path(run_dir)).run_id
+        except (FileNotFoundError, AnalysisError, IngestionError, json.JSONDecodeError) as error:
+            print(f"Error: {run_dir} could not be read as a run - {error}", file=sys.stderr)
+            return 2
+        views.append({**run_view(analyzer), "run": str(run_dir), "run_id": run_id})
+    document = project(*views)
+    output = json.dumps(document, indent=2, default=str) if args.format == 'json' else "\n".join(render(document))
+    if args.output:
+        try:
+            Path(args.output).write_text(output + "\n", encoding='utf-8')
+        except OSError as error:
+            print(f"Error: {args.output} could not be written - {error}", file=sys.stderr)
+            return 2
+    else:
+        print(output)
+    return 2 if any(r["check"] == "same_run" for r in document["refusals"]) else 0
 
 
 def cmd_blast(args: argparse.Namespace) -> int:
@@ -3112,6 +3204,43 @@ def _add_blast_subcommand(subparsers) -> None:
     blast_parser.set_defaults(func=cmd_blast)
 
 
+def _add_churn_subcommand(subparsers) -> None:
+    churn_parser = subparsers.add_parser(
+        'churn',
+        help="How often does each element's key change? (git log)",
+        description="Replay the project's git log over today's graph, read from the .bst files: per commit the "
+        "elements it re-keyed, per element how often. No build and no `bst`. With --diff, one change set's "
+        're-keyed elements on stdout, one per line, of tracked files only. With --run, what the changes cost. '
+        'An upper bound per file.',
+    )
+    churn_parser.add_argument(
+        'project', nargs='?', metavar='PROJECT', help='The project directory; the enclosing one by default.'
+    )
+    window = churn_parser.add_mutually_exclusive_group()
+    window.add_argument('--since', metavar='DATE|REV', help='Where the history starts. Default: 365 days before HEAD.')
+    window.add_argument(
+        '--diff', metavar='RANGE|-', help='A `git diff` range, or `-` to read changed paths from stdin.'
+    )
+    churn_parser.add_argument(
+        '--target',
+        dest='bst_target',
+        action='append',
+        metavar='ELEMENT',
+        help="Count only this element and what it depends on. Repeatable.\nDefault: the project's `defaults: targets`, else every element.",
+    )
+    churn_parser.add_argument(
+        '--option', nargs=2, action='append', metavar=('NAME', 'VALUE'), help='A project option, as `bst` takes it.'
+    )
+    churn_parser.add_argument(
+        '--run',
+        metavar='RUN',
+        help="Price the window's re-keyed builds with RUN's build times. `@last` is PROJECT's.",
+    )
+    churn_parser.add_argument('-f', '--format', choices=['text', 'json'], default='text', help='text or json.')
+    churn_parser.add_argument('-o', '--output', metavar='PATH', help='Write output to PATH instead of stdout.')
+    churn_parser.set_defaults(func=cmd_churn)
+
+
 def _add_whatif_subcommand(subparsers) -> None:
     whatif_parser = subparsers.add_parser(
         'whatif',
@@ -3178,6 +3307,20 @@ def _add_junction_cost_subcommand(subparsers) -> None:
             help='Write output to PATH instead of stdout.',
         )
         junction_parser.set_defaults(func=cmd_junction_cost)
+
+
+def _add_cutoff_subcommand(subparsers) -> None:
+    cutoff_parser = subparsers.add_parser(
+        'cutoff',
+        help='Which rebuilds changed nothing, and what did they cost?',
+        description='Which re-keyed elements came out byte-identical between two builds, and the build time an '
+        'early cutoff there would have saved above them. A refusal is an answer, so it exits 0.',
+    )
+    cutoff_parser.add_argument('baseline', nargs='?', default='@prev', help='The build before. Default: @prev.')
+    cutoff_parser.add_argument('candidate', nargs='?', default='@last', help='The build after. Default: @last.')
+    cutoff_parser.add_argument('-f', '--format', choices=['text', 'json'], default='text', help='Default: text.')
+    cutoff_parser.add_argument('-o', '--output', default=None, help='Write output to PATH instead of stdout.')
+    cutoff_parser.set_defaults(func=cmd_cutoff)
 
 
 def _add_cache_trend_subcommand(subparsers) -> None:
@@ -3439,8 +3582,10 @@ _SUBCOMMAND_BUILDERS = [
     _add_diagnostics_subcommand,
     _add_correlate_subcommand,
     _add_blast_subcommand,
+    _add_churn_subcommand,
     _add_whatif_subcommand,
     _add_junction_cost_subcommand,
+    _add_cutoff_subcommand,
     _add_cache_trend_subcommand,
     _add_compare_subcommand,
     _add_bundle_subcommand,
@@ -3536,6 +3681,7 @@ _SCHEMA_BY_COMMAND = {
     "diagnostics": schemas.ANALYZE,
     "compare": schemas.COMPARE,
     "blast": schemas.BLAST,
+    "churn": schemas.CHURN,
     # UX-215: the join has emitted this JSON since UX-51 and answered
     # "correlate produces no versioned JSON output" when asked what
     # shape it was.
@@ -3550,6 +3696,7 @@ _SCHEMA_BY_COMMAND = {
     "whatif": schemas.WHATIF,
     "variant-cost": schemas.JUNCTION_COST,
     "junction-cost": schemas.JUNCTION_COST,
+    "cutoff": schemas.CUTOFF,
     # UX-339: and the capacity sweep, which is `R5`'s command and was
     # the one printed document a consumer could not version-check.
     "sweep": schemas.SWEEP,

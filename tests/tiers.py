@@ -699,6 +699,10 @@ LARGE = (
     "tests/unit/test_clang_22_has_no_jobserver_client_in_its_driver.py",  #   21.9s
     # `UX-1510`, then round 202's merged sites (`UX-1663`, `UX-1665`): alone, -n 0: 18.75 / 16.72 / 18.04s.
     "tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py",  #   18.8s
+    # `UX-1931`: whole captures of a fake bst under one to three signals, sums of setup+call+teardown at -n 4.
+    "tests/unit/test_one_owner_takes_every_signal_of_a_capture.py",  # 41.3s
+    "tests/unit/test_a_dead_stream_never_changes_an_interrupts_status.py",  # 48.2s
+    "tests/unit/test_the_kill_step_leaves_no_process_of_the_build.py",  # 47.6s
 )
 
 MEDIUM = (
@@ -1322,4 +1326,6 @@ MEDIUM = (
     "tests/unit/test_the_bst_patch_refuses_moved_code.py",  #    2.3s
     # `UX-2213`: the scheduler walk under the jobserver harness. 4.91 / 5.09s single-process.
     "tests/unit/test_the_patched_scheduler_holds_one_token_per_job.py",  #    5.0s
+    # `UX-2234`: a real keeper and a paused child per signal, at -n 4.
+    "tests/unit/test_every_signal_to_the_keeper_ends_with_a_verdict.py",  # 2.5s
 )

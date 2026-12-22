@@ -1,6 +1,6 @@
 # UX-1931: the capture's signals and stdio have no single owner, so a hangup or a dead terminal loses the run
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 209's two breaker design passes on UX-1825/UX-1826 (`/tmp/brk208-teardown/`, pasted in both task files) | **Serves:** R4, R1 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 209's two breaker design passes on UX-1825/UX-1826 (`/tmp/brk208-teardown/`, pasted in both task files) | **Serves:** R4, R1 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_one_owner_takes_every_signal_of_a_capture.py`, `tests/unit/test_a_dead_stream_never_changes_an_interrupts_status.py`, `tests/unit/test_the_kill_step_leaves_no_process_of_the_build.py`
 

@@ -118,9 +118,6 @@ project and NUL bytes are refused by name.
 | raw names on stdout | 1 | drop the kept masks | 1 |
 | stdin read as strict UTF-8 | 1 | | |
 
-`accept a - range` first stayed green (`--end-of-options` refuses it too);
-the cell now asserts which refusal spoke.
-
 **After two verifiers**, each cell red without its fix; the 21 pairs still miss 0.
 
 | mutation | red | mutation | red | mutation | red |

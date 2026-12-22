@@ -1,6 +1,6 @@
 # UX-2510: a project that declares no `element-path` is read as `elements/`, where BuildStream reads the project root
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** UX-1800's verifier, 2026-12-22, against BuildStream 2.8.2 | **Serves:** R1, R3 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** UX-1800's verifier, 2026-12-22, against BuildStream 2.8.2 | **Serves:** R1, R3 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 

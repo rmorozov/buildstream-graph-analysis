@@ -8,7 +8,8 @@ fixes and chose lanes E and J to start (19:11Z); this is lane J. Every repro and
 closed        UX-1831 (a failed ledger read decides no byte), UX-2083 (an exit pays no live holder's token), UX-2043 (a
               dead relay's tokens wait for its sandbox)
 filed         UX-2730 (a close left pending by an outage takes the next sandbox's live hold, pre-existing), UX-2731 (the
-              seeded walk never asks whether a dead holder's token came home)
+              seeded walk never asks whether a dead holder's token came home), UX-2732 (a test cell stops a relay at a fixed
+              time, seen red once in this push gate)
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 

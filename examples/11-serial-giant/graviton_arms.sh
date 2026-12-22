@@ -51,6 +51,7 @@ printf 'cache:\n  quota: 20G\n  reserved-disk-space: 2G\n' > "$XDG_CONFIG_HOME/b
 OLDPWD_REPO=$(cd "$PROJ/../.." && pwd)
 [ "$MODE" != patched ] || printf 'logging:\n  message-format: |\n\n    [%%{wallclock-us}][%%{elapsed}][%%{key}][%%{element}] %%{action} %%{message}\n' >> "$XDG_CONFIG_HOME/buildstream2.conf"  # stdout arrives batched; the message's own clock does not
 [ "$MODE" != gate ] || exec env OUT="$OUT" "$PROJ/../20-forced-width/arms.sh"
+[ -x /usr/bin/time ] || { echo "$0: needs /usr/bin/time, which times each build (apt install time)" >&2; exit 2; }  # UX-2504
 [ "$MODE" != noharm ] || PROJ=$(cd "$PROJ/../10-jobserver" && pwd)  # four parallel elements: a graph that already fills the cores
 { [ "$MODE" = mixed ] || [ "$MODE" = mixed8 ]; } && PROJ=$(cd "$PROJ/../13-mixed-graph" && pwd)  # the giant plus 24 single-core elements, all ready at once
 OPTS=

@@ -82,6 +82,7 @@ def _run_arms(tmp_path, mode, code, cpus=None):
     env.update(OUT=str(tmp_path / "out"), SEEN=str(tmp_path / "seen"), REPEATS="1")
     argv = ["sh", str(tmp_path / ARMS.relative_to(ROOT)), mode]
     proc = subprocess.run(argv, env=env, cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    assert proc.returncode != 2, proc.stderr  # UX-2504: a missing prerequisite, by name
     assert stale.read_text() == CMAKE.read_text(), proc.stderr
     return (tmp_path / "seen").read_text().splitlines()
 
@@ -120,6 +121,20 @@ def test_the_uneven_elements_differ_in_length_and_are_ready_together():
         assert re.findall(r"^- filename: (\S+)$", text, re.M) == ["toolchain.bst"]
         units += re.findall(r"generate\.sh \w+ (\d+) 0 cxx$", text, re.M)
     assert units == ["256", "128", "64", "32"]
+
+
+def test_a_host_without_time_is_told_so(tmp_path):
+    """UX-2504: it built, failed every arm and said `no such file`."""
+    script = tmp_path / ARMS.relative_to(ROOT)
+    script.parent.mkdir(parents=True)
+    script.write_text(ARMS.read_text().replace("/usr/bin/time", str(tmp_path / "no-time")))
+    shutil.copy(ROOT / "examples/own_cache.sh", tmp_path / "examples")
+    env = {**os.environ, "OUT": str(tmp_path / "out")}
+    proc = subprocess.run(
+        ["sh", str(script), "pairs"], env=env, cwd=tmp_path, capture_output=True, text=True, timeout=30
+    )
+    assert proc.returncode == 2 and "apt install time" in proc.stderr, (proc.returncode, proc.stderr)
+    assert not (tmp_path / "out/builds.txt").exists() and "BGA-ARM-FAILED" not in proc.stdout
 
 
 def test_the_owners_reading_runs_heavy():

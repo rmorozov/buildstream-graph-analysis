@@ -1,16 +1,17 @@
 # Round 240 - the owner's reading leaves the owner's host alone (UX-2500)
 
 Run on 2026-12-22 on `claude/project-thread-y7tw3b`, base main `400aa292e`. Ruslan ran `tools/owner_reading.py` on their
-own host; its cold arms emptied their BuildStream cache. Four rows and three readings, the session's own: no agents launched.
+own host; its cold arms emptied their BuildStream cache. Five rows and three readings, the session's own: no agents launched.
 
 ```text
 closed        UX-2500 (cold arms own their cache; /nix on ARM only; TMPDIR inside the clone)
               UX-2501 (the generator writes in blocks; a C++ `heavy` leg)
               UX-1548 (the 16-core subpool table), UX-1520 (the saving, re-read)
               UX-2502 (the `width` leg and its reading)
+              UX-2504 (`graviton_arms.sh` names a missing `/usr/bin/time`)
 in progress   UX-1280 (memgiant owed), UX-1858 (its 16-core arm holds),
               UX-2503 (the `uneven` leg is built, its reading owed; a pull request of its own)
-filed         UX-2500, UX-2501, UX-2502, UX-2503
+filed         UX-2500, UX-2501, UX-2502, UX-2503, UX-2504
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 

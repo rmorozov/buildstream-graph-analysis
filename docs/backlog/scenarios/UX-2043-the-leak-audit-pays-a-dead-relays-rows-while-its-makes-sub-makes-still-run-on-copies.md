@@ -38,7 +38,7 @@ The session's, 2026-12-22 (lane J; its Invariant is UX-1831's).
 Route:     A `make-relay` row's tokens run on as copies in the pool the relay fed, so its process's death frees nothing.
            `_tokens_are_free` judges such a key by its sandbox invocation alone (`inv`, the shim's host pid): the leak
            audit, the controller's and the broker's, pays it once the sandbox is gone, and the controller's final row
-           judges it so. A relay with no numeric `inv` (no sandbox) is judged by its pid, as before. Lose, never mint:
+           judges it so. A relay with no numeric `inv` (no sandbox) is judged by its pid, as before; one alive in this pid namespace holds them. Lose, never mint:
            a dead relay's tokens stay out until its sandbox exits.
 Rejected:  - the make its `attached` row names, dead: its orphans run on (UX-1910), and relay_main names none;
            - the lifeline's or the sub-pool's inode in /proc/*/fd: a plain recipe holds no pool fd, no row names L, and
@@ -50,14 +50,14 @@ Files:     tools/jobserver/audit.py (`_tokens_are_free`, `_gone_holders`, `_judg
 Size:      60
 Guard:     chain and chain-wrap with a relay SIGKILLed while the inner make's jobs run, audited: running + free <= 4 at
            every sample; UX-1910's three J1-exempt hand-off cells hold J1; after the sandbox is gone, vault = seed.
-Mutation:  the audit pays a dead relay by its pid again (red, J1).
+Mutation:  the audit pays a dead relay by its pid again (red, J1); a relay's sandbox dead, itself alive here, paid (red).
 Class:     product (R4)
 Invariant: UX-1831's, and J1: running + free <= pool at every instant. Residuals: a relay outside a sandbox;
            the element runs a dead relay's tokens short until it exits, and those of a relay whose release row the disk
-           refused. Under `--diagnose` the shim forks bwrap: buildbox-run's `--die-with-parent` (UX-1910's Decision)
-           ends the sandbox with it.
+           refused; a reused `inv` holds its relay's tokens until that process ends.
 Proof:     "Can any process still hold a copy?" - the sandbox's own life: bwrap's pid namespace dies with it, and every
-           copy with that. `inv` is the shim's pid, exec'd into bwrap, read by `kill(pid, 0)`.
+           copy with that. `inv` is the shim's pid, read by `kill(pid, 0)`: exec'd into bwrap, or bwrap's parent
+           (a proxied or admitted element, `--diagnose`), which ends with it by `--die-with-parent`.
 Split:     apart from the other two: audit.py's predicate only.
 Question:  none
 ```

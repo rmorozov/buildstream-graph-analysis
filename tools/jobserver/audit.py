@@ -160,11 +160,7 @@ class _HolderTail:
         self._forget()
         self.offset, self.last_line, self.last_end, self.outstanding, self._open = 0, b"", 0, {}, {}
         self.acquires, self.acquire_rows, self._dropping = 0, 0, False
-        self.acquired, self.released, self.let_go = (
-            {},
-            {},
-            {},
-        )  # UX-1663: counted again from the rows of the file read now
+        self.acquired, self.released, self.let_go = {}, {}, {}  # UX-1663: counted again from the file read now
 
     @property
     def holds(self) -> dict[tuple, list[tuple[int, int, str, str]]]:
@@ -725,8 +721,8 @@ _RELAY = "make-relay"  # token.c's `g_tool` for a relay, attached or not, and it
 def _tokens_are_free(key: tuple, tool: str, members: Callable[[], tuple]) -> bool:
     """Whether a holder's tokens are nobody's: its process gone. UX-2043: a relay's tokens run on as copies in the pool
     it fed, past its own death, so they are free only once its sandbox invocation is gone; with none recorded, as any."""
-    if tool == _RELAY and key[1].isdigit():
-        return _holder_is_gone(int(key[1]))
+    if tool == _RELAY and key[1].isdecimal():
+        return _holder_is_gone(int(key[1])) and not _holder_lives(key)
     return _holder_is_gone(key[0], key[1], key[2], members) or _restarted(key)
 
 

@@ -1,6 +1,7 @@
 """UX-2083: a holder that outlives its element's exit keeps its token until it releases or dies: real FIFOs, real
 processes, the broker driven directly, with and without a decisions file."""
 
+import inspect
 import itertools
 import os
 import signal
@@ -20,22 +21,33 @@ def _tick(rig):
     rig.broker.poll() if rig.mode == "dec" else rig.broker.tick()
 
 
-def _say_release(rig, pid, tokens=1):
+def _say_release(rig, pid, tokens=1, element="e"):
     fifo = rig.ident(rig.proxy["e"])
-    rig.row(rig.ledger, event="release", pid=pid, tool="make", tokens=tokens, element="e", fifo=fifo, t=time.time())
+    rig.row(rig.ledger, event="release", pid=pid, tool="make", tokens=tokens, element=element, fifo=fifo, t=time.time())
 
 
-def _exited(rig, holders=1):
+def _exited(rig, holders=1, element="e"):
     """e runs, `holders` host processes take one token each, e exits; ticks past the claim's wait."""
     rig.start()
     rig.broker.tick()
     procs = [rig.sleeper() for _ in range(holders)]
     for proc in procs:
-        rig.take(rig.proxy["e"], proc.pid, element="e")
+        rig.take(rig.proxy["e"], proc.pid, element=element)
     rig.exit()
     for _ in range(4):
         _tick(rig)
     return procs
+
+
+def _refuse(unreadable):
+    real = broker_mod._read_tokens
+
+    def read(fd, count):
+        if fd == unreadable:
+            raise OSError(5, "EIO")
+        return real(fd, count)
+
+    return read
 
 
 def _books(rig):
@@ -57,13 +69,15 @@ def test_a_release_after_the_exit_is_no_mint(make_rig, mode):  # noqa: F811
 
 
 @MODES
-def test_a_dead_holder_beside_a_live_one_is_paid_alone(make_rig, mode):  # noqa: F811
+@pytest.mark.parametrize("element", ["e", ""], ids=["tagged", "untagged"])
+def test_a_dead_holder_beside_a_live_one_is_paid_alone(make_rig, mode, element):  # noqa: F811
     rig = make_rig(mode=mode)
-    live, dead = _exited(rig, 2)
+    live, dead = _exited(rig, 2, element)
     rig.reap(dead)
     for _ in range(4):
         _tick(rig)
     assert _books(rig) == (rig.pool - 1, 0, {"unclaimed": 1})
+    assert [row["pid"] for row in rig.rows("closed")] == [dead.pid]
     rig.reap(live)
     for _ in range(4):
         _tick(rig)
@@ -102,19 +116,23 @@ def test_a_holder_between_its_row_and_its_byte_still_holds(make_rig, mode, ends,
     assert _books(rig) == (rig.pool, 0, {})
 
 
-def test_a_byte_written_as_its_holder_dies_is_read_before_the_rest_is_paid(make_rig, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("said", ["before the exit", "with the byte"])
+def test_a_byte_written_as_its_holder_dies_is_read_before_the_rest_is_paid(make_rig, monkeypatch, said):  # noqa: F811
     """The holder gives back and exits between the drain's read and its look, so the look must come first."""
     rig = make_rig()
     rig.start()
     rig.broker.tick()
     holder = rig.sleeper()
     rig.take(rig.proxy["e"], holder.pid, element="e")
+    if said == "before the exit":
+        _say_release(rig, holder.pid)
     real = broker_mod._read_tokens
 
     def gone_after(fd, *args, **kwargs):
         got = real(fd, *args, **kwargs)
         if fd == rig.proxy["e"] and not got and holder.poll() is None:
-            _say_release(rig, holder.pid)
+            if said != "before the exit":
+                _say_release(rig, holder.pid)
             os.write(fd, b"+")
             rig.reap(holder)
         return got
@@ -159,6 +177,28 @@ def test_stop_pays_a_token_its_holder_never_gave_back(make_rig, mode):  # noqa: 
     _exited(rig)
     rig.broker.stop()
     assert (rig.count(rig.vault), rig.broker.surplus) == (rig.pool, 0)
+
+
+@MODES
+@pytest.mark.parametrize("element", ["e", ""], ids=["tagged", "untagged"])
+@pytest.mark.parametrize("seen", ["lent", "seen", "unread", "proxy unread"])
+def test_a_stop_closes_every_hold_it_pays(make_rig, monkeypatch, mode, element, seen):  # noqa: F811
+    """Its holder alive, its element still lent, or its exit seen: the final row balances."""
+    rig = make_rig(mode=mode)
+    rig.start()
+    rig.broker.tick()
+    rig.take(rig.proxy["e"], rig.sleeper().pid, element=element)
+    if seen != "lent":
+        rig.exit()
+        _tick(rig)
+    rig.row(rig.ledger, event="final", source="controller", vault=0, pool=rig.pool, balanced=None, t=time.time())
+    if seen == "unread":
+        _fail_opens(monkeypatch, rig.ledger, (1,))
+    if seen == "proxy unread":
+        monkeypatch.setattr(broker_mod, "_read_tokens", _refuse(rig.proxy["e"]))
+    rig.broker.stop()
+    (final,) = (row for row in rig.rows("final") if row["source"] == "broker")
+    assert (final["balanced"], final["vault"], final["outstanding"], final["debt"]) == (True, rig.pool, 0, 0)
 
 
 @MODES
@@ -367,3 +407,251 @@ def test_a_long_ledgers_released_holders_are_kept_only_while_they_live(make_rig)
     holders = rig.broker._holders
     holders.refresh()
     assert (live.pid, "", "") in holders.let_go and len(holders.let_go) <= 256
+
+
+@pytest.mark.parametrize("element", ["e", ""], ids=["tagged", "untagged"])
+@pytest.mark.parametrize("dies", ["before the claim", "after the claim"])
+@pytest.mark.parametrize("partly", [False, True], ids=["exited before", "a dead one paid"])
+def test_a_holder_whose_tokens_a_claim_lent_on_is_refunded_to_the_proxy(make_rig, element, dies, partly):  # noqa: F811
+    """An untagged holder of an element that exited once is not a paid one: its token was lent on, never refunded."""
+    rig = make_rig(mode="dec")
+    if not partly:
+        rig.start(nonce="n0")
+        rig.exit()
+        _tick(rig)
+    holder, *dead = _exited(rig, 1 + partly, element)
+    for proc in dead:
+        rig.reap(proc)
+        for _ in range(3):
+            _tick(rig)
+    assert _books(rig) == (rig.pool - 1, 0, {"unclaimed": 1})
+    if dies == "before the claim":
+        rig.reap(holder)
+        rig.broker._audit_wrapper_leaks({})  # the audit meets it before any look or payment
+    rig.start(nonce="n2", max_jobs=9)
+    _tick(rig)
+    if dies == "after the claim":
+        assert rig.peek(rig.proxy["e"]) == rig.pool - 1
+        rig.reap(holder)
+        _tick(rig)
+    assert (rig.peek(rig.proxy["e"]), rig.peek(rig.vault), rig.broker.surplus) == (rig.pool, 0, 0)
+    rig.exit()
+    for _ in range(4):
+        _tick(rig)
+    assert _books(rig) == (rig.pool, 0, {})
+
+
+def test_a_hold_an_exit_paid_is_not_refunded_after_the_next_start(make_rig):  # noqa: F811
+    """Two exits of one element, the first's holder still unclaimed at the second: one payment closes both holds."""
+    rig = make_rig(mode="nodec")
+    first = _exited(rig)[0]
+    rig.start(nonce="n2")
+    rig.broker.tick()
+    second = rig.sleeper()
+    rig.take(rig.proxy["e"], second.pid, element="e")
+    rig.reap(first)
+    rig.reap(second)
+    rig.exit()
+    rig.start(nonce="n3")
+    for _ in range(3):
+        rig.broker.tick()
+    assert rig.peek(rig.vault) + rig.peek(rig.proxy["e"]) == rig.pool
+
+
+@MODES
+def test_a_token_handed_on_is_paid_when_its_second_holder_dies(make_rig, mode):  # noqa: F811
+    """The first gave it back and lives; the second took that byte before any look: the first hides no dead one."""
+    rig = make_rig(mode=mode)
+    (first,) = _exited(rig)
+    _say_release(rig, first.pid)
+    os.write(rig.proxy["e"], b"+")
+    second = rig.sleeper()
+    rig.take(rig.proxy["e"], second.pid, element="e")
+    for _ in range(3):
+        _tick(rig)
+    assert _books(rig) == (rig.pool - 1, 0, {"unclaimed": 1})
+    rig.reap(second)
+    for _ in range(4):
+        _tick(rig)
+    assert first.poll() is None and _books(rig) == (rig.pool, 0, {})
+
+
+@MODES
+@pytest.mark.parametrize("clients", [1, 2, 21], ids=["one", "two", "each gone after its own"])
+def test_a_busy_proxy_does_not_put_off_a_dead_holders_payment(make_rig, mode, clients):  # noqa: F811
+    """Live clients cycle a token between every two looks: the dead one's comes home, only that, and its hold alone
+    closes. Between the fifth look and the payment a slow client takes that byte, its row still to come."""
+    rig = make_rig(mode=mode)
+    rig.start()
+    rig.broker.tick()
+    dead, slow, *live = (rig.sleeper() for _ in range(2 + clients))
+    for proc in (live[0], dead):
+        rig.take(rig.proxy["e"], proc.pid, element="e")
+    rig.exit()
+    rig.reap(dead)
+    turns = 4 * broker_mod._BUSY_LOOKS
+    for turn in range(turns):
+        _say_release(rig, live[turn % clients].pid)
+        os.write(rig.proxy["e"], b"+")
+        if clients > turns:
+            rig.reap(live[turn])
+        late = not rig.rows("closed") and len(rig.broker._looks["e"].busy) == broker_mod._BUSY_LOOKS - 2
+        taker = slow if late else live[(turn + 1) % clients]
+        rig.take(rig.proxy["e"], taker.pid, element="e", write_row=not late)
+        _tick(rig)
+        if late:
+            assert rig.peek(rig.vault) == rig.pool - 2
+            fifo = rig.ident(rig.proxy["e"])
+            rig.row(rig.ledger, event="acquire", pid=slow.pid, tool="make", tokens=1, element="e", fifo=fifo, t=1.0)
+            _tick(rig)
+            _say_release(rig, slow.pid)
+            os.write(rig.proxy["e"], b"+")
+            rig.take(rig.proxy["e"], live[(turn + 1) % clients].pid, element="e")
+        assert rig.peek(rig.vault) <= rig.pool - 1 and rig.broker.surplus == 0
+    assert rig.peek(rig.vault) == rig.pool - 1
+    assert [row["pid"] for row in rig.rows("closed")] == [dead.pid]
+    _say_release(rig, live[turns % clients].pid)
+    os.write(rig.proxy["e"], b"+")
+    for _ in range(3):
+        _tick(rig)
+    assert _books(rig) == (rig.pool, 0, {})
+
+
+def test_a_byte_taken_at_one_busy_look_is_not_paid(make_rig):  # noqa: F811
+    """The rows moved past every look, and at one a client was between its byte and its row: it is no dead holder."""
+    rig = make_rig(mode="dec")
+    rig.start()
+    rig.broker.tick()
+    live, slow = rig.sleeper(), rig.sleeper()
+    rig.take(rig.proxy["e"], live.pid, element="e")
+    rig.take(rig.proxy["e"], slow.pid, write_row=False)
+    rig.exit()
+    for turn in range(4 * broker_mod._BUSY_LOOKS):
+        if turn == broker_mod._BUSY_LOOKS - 2:
+            rig.row(rig.ledger, event="acquire", pid=slow.pid, tool="make", tokens=1, element="e", fifo=rig.ident(rig.proxy["e"]), t=time.time())  # fmt: skip
+        _say_release(rig, live.pid)
+        os.write(rig.proxy["e"], b"+")
+        rig.take(rig.proxy["e"], live.pid, element="e")
+        rig.broker.poll()
+        assert rig.peek(rig.vault) == rig.pool - 2, "a token in a live client's hand was paid"
+
+
+@MODES
+@pytest.mark.parametrize("element", ["e", ""], ids=["tagged", "untagged"])
+@pytest.mark.parametrize("held", [0, 1])
+def test_an_exit_whose_proxy_cannot_be_read_closes_no_hold(make_rig, monkeypatch, mode, element, held):  # noqa: F811
+    """The exit's drain fails whole: who lives is unknown, and the next look decides - nothing paid, no hold closed."""
+    rig = make_rig(mode=mode)
+    rig.start()
+    rig.broker.tick()
+    if held:
+        holder = rig.sleeper()
+        rig.take(rig.proxy["e"], holder.pid, element=element)
+    real, fails = broker_mod._read_tokens, [1]
+
+    def flaky(fd, count):
+        if fd == rig.proxy["e"] and fails:
+            fails.pop()
+            raise OSError(5, "EIO")
+        return real(fd, count)
+
+    monkeypatch.setattr(broker_mod, "_read_tokens", flaky)
+    rig.exit()
+    assert not fails and rig.rows("closed") == []
+    for _ in range(5):
+        _tick(rig)
+    assert _books(rig) == (rig.pool - held, 0, {"unclaimed": 1} if held else {})
+    assert rig.rows("closed") == []
+    assert held or not rig.broker._deferred, "an exit with nothing left owed still waits"
+    if held:
+        _say_release(rig, holder.pid, element=element)
+        os.write(rig.proxy["e"], b"+")
+        for _ in range(3):
+            _tick(rig)
+        assert _books(rig) == (rig.pool, 0, {})
+
+
+def test_a_close_that_could_not_read_the_ledger_is_done_by_the_next_read(make_rig, monkeypatch):  # noqa: F811
+    """UX-1528: every byte is home, one dead holder's row open: the audit must not pay it before the close."""
+    rig = make_rig(mode="dec")
+    rig.start()
+    rig.broker.tick()
+    holder = rig.sleeper()
+    rig.take(rig.proxy["e"], holder.pid, element="e")
+    os.write(rig.proxy["e"], b"+")  # its byte is back, its release row refused
+    rig.reap(holder)
+    real = rig.broker._holders.refresh
+
+    def refresh():
+        closing = any(frame.function == "_closed_tail" for frame in inspect.stack())
+        return None if closing and rig.broker.rows_fail else real()
+
+    rig.broker.rows_fail = True
+    monkeypatch.setattr(rig.broker._holders, "refresh", refresh)
+    rig.exit()
+    assert rig.broker._unclosed == {"e"} and rig.rows("closed") == []
+    rig.broker.rows_fail = False
+    _tick(rig)
+    assert _books(rig) == (rig.pool, 0, {})
+    assert [row["pid"] for row in rig.rows("closed")] == [holder.pid] and rig.rows("leaked") == []
+
+
+def test_a_ledger_started_over_leaves_a_live_holder_its_token(make_rig):  # noqa: F811
+    """Its acquire row is gone with the old file: the last look still knows it, until it dies."""
+    rig = make_rig(mode="dec")
+    (holder,) = _exited(rig)
+    os.truncate(rig.ledger, 0)
+    for _ in range(4):
+        _tick(rig)
+    assert rig.broker._holders.restarts and _books(rig) == (rig.pool - 1, 0, {"unclaimed": 1})
+    rig.reap(holder)
+    for _ in range(4):
+        _tick(rig)
+    assert _books(rig) == (rig.pool, 0, {})
+
+
+def test_a_ledger_read_again_counts_its_give_backs_once(make_rig):  # noqa: F811
+    rig = make_rig()
+    holder = rig.sleeper()
+    rig.take(rig.vault, holder.pid)
+    _say_release(rig, holder.pid)
+    rig.broker._holders.refresh()
+    before = {key: dict(gave) for key, gave in rig.broker._holders.let_go.items()}
+    copy = rig.ledger.with_suffix(".new")
+    copy.write_text(rig.ledger.read_text() + "\n")
+    copy.replace(rig.ledger)
+    rig.broker._holders.refresh()
+    assert rig.broker._holders.restarts and rig.broker._holders.let_go == before != {}
+
+
+def test_a_late_row_of_a_paid_token_is_not_refunded_as_one_lent_on(make_rig):  # noqa: F811
+    """The holder's first token was lent on to sandbox 2; its second, taken there, exit 2 paid before its row."""
+    rig = make_rig(mode="dec")
+    (holder,) = _exited(rig, 1, "")
+    rig.start(nonce="n2", max_jobs=9)
+    _tick(rig)
+    _say_release(rig, holder.pid, element="")
+    os.write(rig.proxy["e"], b"+")
+    rig.take(rig.proxy["e"], holder.pid, write_row=False)
+    rig.exit()
+    rig.reap(holder)
+    for _ in range(4):
+        _tick(rig)
+    assert _books(rig) == (rig.pool, 0, {})
+    fifo = rig.ident(rig.proxy["e"])
+    rig.row(rig.ledger, event="acquire", pid=holder.pid, tool="make", tokens=1, element="", fifo=fifo, t=time.time())
+    rig.start(nonce="n3", max_jobs=9)
+    for _ in range(3):
+        _tick(rig)
+    assert rig.peek(rig.vault) + rig.peek(rig.proxy["e"]) == rig.pool
+
+
+@pytest.mark.parametrize("opens", [(1,), (1, 2), (2,)], ids=str)
+def test_a_stop_reads_the_ledger_again_before_it_names_a_mint(make_rig, monkeypatch, opens):  # noqa: F811
+    rig = make_rig(mode="dec")
+    (holder,) = _exited(rig)
+    _say_release(rig, holder.pid)
+    os.write(rig.proxy["e"], b"+")
+    _fail_opens(monkeypatch, rig.ledger, opens)
+    rig.broker.stop()
+    assert (rig.broker.surplus, rig.count(rig.vault)) == (0, rig.pool)

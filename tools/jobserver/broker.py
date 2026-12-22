@@ -2,6 +2,7 @@
 `pid_to_element_reader` is the tracer's raw-log reader, bound by `bind_pid_to_element_reader`.
 """
 
+import collections
 import itertools
 import os
 import statistics
@@ -60,6 +61,7 @@ from .shim_policy import JOBSERVER_PINNED
 pid_to_element_reader = None
 
 
+_BUSY_LOOKS = 5  # UX-2083: a taker between its byte and its row is missing from one look, not from five
 _CLAIM_READS = 1  # UX-1530 review: a sandbox's row is written before it runs - the first read after a drain has it
 
 
@@ -85,6 +87,18 @@ class _Owed:
             self.owed[self.cause] = tokens
         else:
             self.owed.pop(self.cause, None)
+
+
+class _Look:
+    """UX-2083: what the last drain of an exited element's proxy found."""
+
+    def __init__(self) -> None:
+        self.held: dict = {}  # a live holder's key: the proxy's tokens it holds
+        self.kept = 0  # what those holders held or were giving back
+        self.spare = 0  # the proxy's room none of them accounts for
+        self.rows: tuple = ()  # `_rows_of` at the look
+        self.busy: dict = {}  # looks the rows moved past: {rows: (tokens no holder had, spare)}
+        self.lent: frozenset = frozenset()  # holders whose tokens a claim lent on: no exit paid them
 
 
 class Broker:
@@ -137,9 +151,8 @@ class Broker:
         self.granted = dict.fromkeys(self.proxy_fds, 0)
         self.grants = 0
         self.drains = 0
-        # UX-854: leaks refilled either at `note_done` (proxy remainder
-        # to the global FIFO) or on `tick()` (a dead wrapper holder's
-        # tokens back to the still-running element's proxy).
+        # UX-854: leaks refilled at `note_done` (the proxy's remainder, to the vault) or on `tick()` (a dead wrapper
+        # holder's tokens, back to its running element's proxy).
         self.leaks = 0
         self.tokens_refilled = 0
         self.debt: dict[str, dict[str, int]] = {}  # UX-1462 review: exit refunds unpaid, by cause
@@ -168,11 +181,7 @@ class Broker:
         self._good_reads = 0  # UX-1530 review: decisions reads that succeeded
         self._unclaimed_at: dict[str, int] = {}  # element -> `_good_reads` when its unclaimed tokens were drained
         self._deferred: set = set()  # UX-1663: exited elements whose holds close when their refund commits
-        self._held: dict[str, dict] = {}  # UX-2083: exited element -> {live holder's key: its proxy's tokens it holds}
-        self._kept: dict[str, int] = {}  # UX-2083: element -> what those holders held or were giving back at that look
-        self._spare: dict[str, int] = {}  # UX-2083: the proxy's room no live holder accounts for, at that look
-        self._looked: dict[str, tuple] = {}  # UX-2083: `_rows_of` at that look
-        self._look_again: set = set()  # UX-2083: elements whose last drain read bytes, so its look is out of date
+        self._looks: dict[str, _Look] = collections.defaultdict(_Look)
         self._lent_in: dict[str, int] = {}  # UX-1663: element -> tokens written into its proxy, ever
         self._drained: dict[str, int] = {}  # UX-1663: element -> bytes read back out of it, ever
         self._stopping = False
@@ -254,13 +263,15 @@ class Broker:
         fd = self.proxy_fds.get(element)
         if fd is None:
             return
+        self._looks[element].lent = frozenset()
         # UX-1462 review 2: owed in full before any I/O; the drain re-tags only what it reads.
         owed, self.granted[element] = self.granted[element], 0
         self._owe(element, "undrained", owed)
         self._drain_proxy(element, fd)
         if element in self.debt:
             self._repay(element)
-        if element in self._unclaimed_at or self._decisions_at.restarts and not self._stopping:
+        unread = "undrained" in self.debt.get(element, {})  # its drain failed: no look says who lives yet
+        if element in self._unclaimed_at or (unread or self._decisions_at.restarts) and not self._stopping:
             self._deferred.add(element)  # UX-1663: a live sandbox's row may be lost - closed as its refund commits
         else:
             self._close_holders_of(element)
@@ -272,7 +283,7 @@ class Broker:
         the proxy's room is a mint whatever it would retire; within it, `unclaimed` goes home as `drain_back`.
         UX-2083: what a live holder of this proxy still holds stays `unclaimed` until it releases or dies."""
         took = self._counts(element)  # acquire rows before the first byte: each row lands after its bytes left
-        unread, looked = self._holders is not None and self._holders.unread, self._rows_of(element)
+        looked = self._rows_of(element)
         lives, flying = self._living(element)  # before the read: a holder gone by now wrote its last byte before it
         got, failed, gave = 0, False, None
         try:
@@ -293,25 +304,28 @@ class Broker:
         if failed:
             return
         room = self._room(element, took, gave)
-        self._held[element], self._looked[element] = lives, looked
+        look = self._looks[element]
+        look.held, look.rows = {} if self._stopping else lives, looked  # stop pays them all
         flying = flying if room is None else min(flying, room)
-        self._kept[element], self._spare[element] = sum(lives.values()) + flying, room - flying if room else 0
-        (self._look_again.add if got and self._kept[element] else self._look_again.discard)(element)
+        look.kept, look.spare = sum(lives.values()) + flying, room - flying if room else 0
         missing = self.debt.get(element, {}).get("undrained", 0)
-        wait = self.decisions_path or self._kept[element] or unread
-        if missing and wait and not self._stopping:  # UX-1530 review: a sibling may hold them
+        if self._stopping:
+            self._pay_gone(element, "undrained", missing)
+        elif missing:  # UX-1530 review: a sibling may hold them
             self._move(element, "undrained", "unclaimed", missing)
             self._unclaimed_at[element] = self._good_reads
             if not self.decisions_path:
                 self._expire(element)
-            return
-        self._pay_gone(element, "undrained", missing)
+        elif element not in self._unclaimed_at and not self._decisions_at.restarts:
+            self._close_deferred(element, read=False)  # the drain that failed at its exit found every byte home
 
     def _pay_gone(self, element: str, source: str, tokens: int) -> None:
         """An exit's refund of what no live process holds. The room its last drain left past a live holder's own is
         a token no row names: its payment closes that room to a later mint."""
         if tokens:
-            self._drained[element] = self._drained.get(element, 0) + min(tokens, self._spare.pop(element, 0))
+            look = self._looks[element]
+            self._drained[element] = self._drained.get(element, 0) + min(tokens, look.spare)
+            look.spare = 0
             self._move(element, source, "sandbox_exit", tokens)
 
     def _drawn(self, element: str, key: tuple, holds) -> int:
@@ -361,7 +375,7 @@ class Broker:
         holders = self._holders
         if holders is None:
             return {}, 0
-        found = dict(self._held.get(element, {})) if holders.restarts else {}
+        found = dict(self._looks[element].held) if holders.restarts else {}
         for key, holds in holders.holds.items():
             if tokens := self._drawn(element, key, holds):
                 found[key] = max(tokens, found.get(key, 0))
@@ -446,9 +460,12 @@ class Broker:
 
     def _stale(self, element: str) -> bool:
         """Whether an exited element's proxy is worth another drain: something undecided, or a live holder moved."""
-        if self.debt[element].keys() & {"undrained", "undecided"} or element in self._look_again:
+        look = self._looks[element]
+        if self.debt[element].keys() & {"undrained", "undecided"}:
             return True
-        held = self._held.get(element)
+        if element in self._unclaimed_at and look.rows != self._rows_of(element):  # held by others since
+            return True
+        held = look.held
         return bool(held) and (_count_tokens(self.proxy_fds[element]) != 0 or not all(map(_holder_lives, held)))
 
     def _rows_of(self, element: str) -> tuple:
@@ -536,11 +553,11 @@ class Broker:
             return None
         for key, holds in list(holders.holds.items()):
             for element in sorted(self._unclosed):  # UX-1552: a reused key's holds each close with their own sandbox
-                mine = [h for h in holds if h[3] == element and key not in self._held.get(element, ())]
+                mine = [h for h in holds if h[3] == element and key not in self._looks[element].held]
                 for own in dict.fromkeys(hold[3] for hold in mine):  # one row per acquire `element`: its `of`
                     self._close_group(holders, key, element, [hold for hold in mine if hold[3] == own])
             for element, group in self._untagged(holders, key):
-                if key in self._held.get(element, ()):  # UX-2083: its tokens are still owed, not paid
+                if key in self._looks[element].held:  # UX-2083: its tokens are still owed, not paid
                     break
                 self._close_group(holders, key, element, group)
         self._unclosed.clear()
@@ -569,10 +586,12 @@ class Broker:
             group = next((group for group in holders.scopes(key) if group[-1][3] == own), [])
             for (kind, src), run in self._runs(key, group, pid_to_element):  # each leading run, oldest first
                 owed, tool = sum(hold[1] for hold in run), run[-1][2]
-                if kind == "element" and (src is None and not own and _namespace_unsure(key) or src in self._deferred):
+                unsure = kind == "element" and src is None and not own and _namespace_unsure(key)
+                if unsure or kind in ("element", "proxy") and src in self._deferred:
                     break  # ownership unsure (UX-1451 review); the exit refund pending (UX-1663)
-                paid = kind == "proxy" and not (src in self.running and (own or src not in self._exited))
-                if kind == "foreign" or paid or kind == "element" and not own and src in self._exited:
+                lent = src in self.running and key in self._looks[src].lent
+                paid = not own and src in self._exited and not lent or kind == "proxy" and src not in self.running
+                if kind == "foreign" or kind != "vault" and paid:
                     closes = holders.close(key, run)  # no pool of ours, or its element's exit paid it: never refunded
                     self._log(
                         {"event": "closed", "element": src, "tool": tool, "pid": key[0], "tokens": owed}
@@ -692,7 +711,10 @@ class Broker:
         tokens = self.debt.get(element, {}).pop("unclaimed", 0)
         self._unclaimed_at.pop(element, None)
         self._deferred.discard(element)  # UX-1663: lent again, its holds close with the sandbox started since
+        self._looks[element].busy.clear()
         if tokens:
+            held = self._holders.holds.items() if self._holders else ()
+            self._looks[element].lent = frozenset(key for key, holds in held if self._drawn(element, key, holds))
             self.granted[element] += tokens
             self._log({"event": "claimed", "element": element, "tokens": tokens, "t": time.time()})
         if element in self.debt and not self.debt[element]:
@@ -712,16 +734,20 @@ class Broker:
         proxy with: they wait for its release or its death, its hold open. UX-1831: nothing is paid unread."""
         if self.debt.get(element, {}).get("undecided"):
             return
-        owed = self.debt.get(element, {}).get("unclaimed", 0)
-        if 0 < owed <= self._kept.get(element, 0) or self._holders is not None and self._holders.refresh() is None:
+        owed, look = self.debt.get(element, {}).get("unclaimed", 0), self._looks[element]
+        if 0 < owed <= look.kept or self._holders is not None and self._holders.refresh() is None:
             return
-        if self._looked.get(element) != self._rows_of(element):  # a late row: its holder, or its byte, is unseen
-            self._look_again.add(element)
-            return
-        kept = min(owed, self._kept.get(element, 0))
+        kept = min(owed, look.kept)
+        if look.rows != self._rows_of(element):  # a late row: its holder, or its byte, is unseen
+            look.busy[look.rows] = owed - kept, look.spare
+            if len(look.busy) < _BUSY_LOOKS:
+                return
+            owed, look.spare = map(min, zip(*look.busy.values(), strict=True))  # what every one of them missed
+            owed, look.held = owed + kept, look.held | self._living(element)[0]
+        look.busy.clear()
         self._pay_gone(element, "unclaimed", owed - kept)
-        if not kept:
-            self._held.pop(element, None)
+        if not self.debt.get(element, {}).get("unclaimed"):
+            look.held = {}
             del self._unclaimed_at[element]
             self._close_deferred(element, read=False)
         elif owed > kept:
@@ -832,6 +858,8 @@ class Broker:
             self._write_final()
             return
         self._stopping = True  # UX-1530 review: no sandbox runs after stop - nothing is left to claim
+        for look in self._looks.values():
+            look.held = {}  # every hold's token is paid below: each closes
         self._scan_done()  # UX-1462 review 2: a sandbox that exited after the last poll drains before the books
         for element in [element for element, tokens in self.granted.items() if tokens]:
             self._live.pop(element, None)  # bst has exited by stop: a proxy still lent, its marker never written
@@ -841,7 +869,6 @@ class Broker:
         for element in [element for element, owed in self.debt.items() if owed.get("undecided")]:
             self._drain_proxy(element, self.proxy_fds[element])
             self._mint_undecided(element)
-        self._held.clear()
         for element in list(self._unclaimed_at):
             self._move(element, "unclaimed", "sandbox_exit", self.debt.get(element, {}).get("unclaimed", 0))
         for element in sorted(self._deferred):

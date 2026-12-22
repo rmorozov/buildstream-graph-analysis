@@ -48,7 +48,8 @@ Route:     A drain whose counts were not read (`_HolderTail.unread`, never a res
            room `drain_back`, past it `surplus` and the token back to `unclaimed`. Bytes past `unclaimed` are surplus
            at once: no count could place them. A claim reads once more before it lends; stop drains once more, then
            books what is still unread as surplus. Nothing is paid behind an unread ledger, nor while a byte is
-           undecided: `_expire` reads first, and pays only if the proxy's rows are those the last drain looked at.
+           undecided: `_expire` reads first, and pays if the proxy's rows are those the last drain looked at, or, on a
+           busy proxy, the least that five looks in a row could not account for.
 Rejected:  - leaving the bytes in the proxy when the first count fails: the second can fail after they are read;
            - writing them back: a live client reads them again, and a mint is laundered;
            - booking against the last good counts: `f3287b737`'s mint reads as a repayment.
@@ -110,3 +111,22 @@ session's, each repro re-run on the built head.
 Suspects: under `--diagnose` the shim forks bwrap, so `inv` is bwrap's parent; an acquire row landing after its token's
 payment (`att2.py late_row`, `waiter`) is paid beside its holder. Both are residuals below. Not tried: real bwrap, pid
 reuse of `inv`, real TERM and HUP to stop.
+
+### Pass 2 (the built head 65091202f, 2026-12-22)
+
+**new Highs: 0** - every new failure errs short (tokens out with no process holding them). Breaker (opus; its scripts:
+`breaker-2/`, beside pass 1's), a verifier and a guard-auditor; answers re-run on the head after them.
+
+1. **Medium · signal · new** - a claimed deferred holder dies: an untagged one read as paid by an exit, and its tokens
+   stayed out until the next (`p5.py`, a real `bga-token run`: 0/4). Answer: a claim keeps whose tokens it lent on
+   (`_Look.lent`), and the audit leaves a deferred exit's holds to its refund: 4/4 on the next tick.
+2. **Medium · ordering · new** - a dead holder behind a live process that holds nothing (`p2.py handover`: 3/4 for 50
+   polls). Answer: the proxy is looked at again when its rows moved. `rowless_hidden` and `two_released` stay: UX-2083's
+   residual.
+3. **Medium · ordering · new** - a busy proxy put a dead holder's payment off for as long as it was busy (`p3.py
+   handover_real`: 19.3 s). Answer: after `_BUSY_LOOKS` (5) looks the rows moved past, the least they all missed is paid.
+4. **Medium · ordering · new** - stop paid a live holder's token and left its hold open: `balanced: false` over a
+   balanced pool (`p2.py stop_open`, `p3.py stop_marker`). Answer: no hold outlasts the stop's payments.
+5. **Medium · failed-write · pre-existing** - an exit whose proxy read failed closed its live holder's hold and paid it
+   (`p4.py proxy_eio_exit`: 5/4). Answer: that exit is deferred until a drain succeeds.
+6. **Low, five** - round 254's Breaker Lows; `p3.py relay_live_hostns` is fixed (UX-2043).

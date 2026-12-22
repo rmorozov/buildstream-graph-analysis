@@ -34,12 +34,13 @@ The session's, 2026-12-22 (lane J; its Invariant is UX-1831's).
 ```text
 Route:     The exit defers a live holder's token. `_drain_proxy` looks, before it reads, at the tail's open holds that
            left this proxy (by `fifo`, UX-1721) whose pid is of this namespace and alive (`_holder_lives`), kept as
-           `_held[element]`; `_kept` is their sum plus what living released holders may still be writing back
-           (`_HolderTail.let_go`: a release row lands before its bytes), at most the proxy's room. The exit's missing
-           tokens wait as `unclaimed`, with or without a decisions file; `_expire` pays them less `_kept`, closes the
+           `held`; `kept` is their sum plus what living released holders may still be writing back
+           (`_HolderTail.let_go`: a release row lands before its bytes), at most the proxy's room: one `_Look`. The exit's missing
+           tokens wait as `unclaimed`, with or without a decisions file; `_expire` pays them less `kept`, closes the
            dead holders' holds and leaves the live ones' open. A tick drains that proxy again when it has bytes, when a
            held pid is gone, or when the last look is out of date: the give-back retires `unclaimed` as `drain_back`; a
-           death is paid after a clean read. A claim lends the deferred tokens and keeps `_held`. Stop pays them all.
+           death is paid after a clean read. A claim lends the deferred tokens and keeps who holds them (`lent`): one that
+           dies later is refunded to the proxy. An exit whose drain failed is deferred too. Stop pays and closes them all.
 Rejected:  - pay at the exit and book the later give-back as its return: running + free is pool + 1 until then (J1);
            - a grace of one tick after the release row: a holder stopped between its row and its byte outlasts it;
            - judging a sandbox's own holders too: its pids are another namespace's and its exit is their death.
@@ -50,10 +51,12 @@ Size:      130
 Guard:     release after exit with and without a decisions file, beside a dead holder of the same exit; the claim orders;
            a holder stopped between its row and its byte; one killed there; a mint after the exit stays surplus.
 Mutation:  the exit pays a live holder (red); the look made after the read (red); a released holder forgotten while it
-           lives (red); the live hold closed by the exit (red); a rowless payment's room left open (red).
+           lives (red); the live hold closed by the exit (red); a rowless payment's room left open (red);
+           a claimed holder read as paid (red); a busy proxy's payment put off for ever, or made on one look (red).
 Class:     product (R4)
 Invariant: UX-1831's. Residuals: a holder whose acquire row never landed, was erased, or lands after the payment is unknown
-           and paid at the exit; an unstamped holder's reused pid reads alive (UX-2085), its token out until stop.
+           and paid at the exit; a process that gave its token back and lives on hides one
+           rowless or killed holder of the same exit until it ends (its byte may still be coming); an unstamped holder's reused pid reads alive (UX-2085), its token out until stop.
 Proof:     "Does somebody still hold it?" - the kernel's process table, for the pid (and start) the holder's own acquire
            row names; the row is read by the payment's own read of the ledger, or the holder is unknown.
 Split:     with UX-1831: the same functions.

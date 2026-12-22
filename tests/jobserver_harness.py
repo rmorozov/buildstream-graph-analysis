@@ -352,6 +352,7 @@ class Client:
         self.hosted = False  # UX-1828: the second stream moves it, never `_next_move`'s draws
         self.pooled = True  # False: a make's own FIFO, no token of the pool's
         self.paid = 0  # tokens its element's exit refunded while it held them
+        self.unrowed = False  # that exit's broker had read no row naming it
         self.family = [self]  # the holds of one process: it dies with all of them
         self.booked = 0  # tokens its acquire row names
         self.row_no = 0  # the order its acquire row was written in, among every client's
@@ -848,6 +849,7 @@ class Harness:
             if client.hosted and client.alive and client.pooled and client.unit == unit and client.held > client.paid:
                 share = min(short, client.held - client.paid)
                 client.paid += share
+                client.unrowed = client.unrowed or client.key not in self.broker._holders.holds
                 self.loss[unit] = self.loss.get(unit, 0) + share
                 self.drawn["an unknown host holder paid at its element's exit"] += 1
 
@@ -2587,8 +2589,8 @@ class Harness:
             for other in client.family
         ):
             return (self.kill, client)  # a release closes the newest hold (UX-1583): a process nests its holds
-        if client.paid and move[0] != self.release:
-            return (self.kill, client)  # the exit never read its acquire: its give-back is a second copy (UX-2083)
+        if client.unrowed and move[0] != self.release:
+            return (self.kill, client)  # the exit had no row of it to read: its give-back is a second copy (UX-2083)
         if client.acquired == 2 and box is not None and box.state != "running":
             return (self.kill, client)  # its acquire row was refused, so the exit paid what no row names (UX-2083)
         if box is not None and box.state != "running" and move[0] != self.release:

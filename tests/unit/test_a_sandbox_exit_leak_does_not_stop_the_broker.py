@@ -13,6 +13,7 @@ import time
 import pytest
 
 from tools.jobserver import _io
+from tools.jobserver import audit as audit_mod
 from tools.jobserver import broker as broker_mod
 
 
@@ -107,7 +108,7 @@ def test_a_holder_its_sandbox_exit_paid_is_never_paid_again(tmp_path, owner):
 
 def test_a_live_hand_off_holder_across_its_sandbox_exit_is_paid_once(tmp_path):
     """UX-1910: relay_main's rows closed by its release, the holder's acquire open under its own pid and start, and
-    the sandbox exits with the holder alive: its tokens are paid once, under `sandbox_exit`, never again."""
+    the sandbox exits with the holder alive: the host's number for its pid says nothing of it, and its tokens are paid once, under `sandbox_exit`, never again."""
     broker, vault, proxies = _broker(tmp_path)
     broker.note_running("a.bst")
     broker.tick()
@@ -132,3 +133,28 @@ def test_a_live_hand_off_holder_across_its_sandbox_exit_is_paid_once(tmp_path):
     rows = [json.loads(line) for line in open(broker.ledger_path, encoding="utf-8") if line.strip()]
     assert [r["cause"] for r in rows if r["event"] == "closed"] == ["sandbox_exit"], rows
     assert [r for r in rows if r["event"] == "leaked" and r.get("pid") is not None] == [], rows
+
+
+@pytest.mark.parametrize(
+    ("tool", "inv", "pidns", "alive", "free"),
+    [
+        ("make-relay", "dead", "pid:[1]", False, True),
+        ("make-relay", "live", "pid:[1]", False, False),  # UX-2043: its copies run on in its sandbox
+        ("make-relay", "live", "", False, False),
+        ("make-relay", "live", "host", False, False),
+        ("make-relay", "dead", "host", True, False),  # no sandbox between: its own process is still there
+        ("make-relay", "dead", "host", False, True),
+        ("make-relay", "x", "host", False, True),  # no invocation recorded: judged as any holder
+        ("make-relay", "", "", True, False),
+        ("make-relay", "", "", False, True),
+        ("make", "live", "host", False, True),
+    ],
+)
+def test_a_relays_tokens_are_free_once_its_sandbox_is_gone(tool, inv, pidns, alive, free):
+    """In every reader: the audit's test and the final row's."""
+    dead = _dead_pid()
+    names = {"dead": str(dead), "live": str(os.getpid())}
+    pidns = audit_mod._host_pid_namespace() if pidns == "host" else pidns
+    key = (os.getpid() if alive else dead, names.get(inv, inv), pidns)
+    assert audit_mod._tokens_are_free(key, tool, lambda: ({}, set())) == free
+    assert audit_mod._judged_at_read({key: (tool, 2, "a.bst")})[0] == ({key: 2} if free else {})

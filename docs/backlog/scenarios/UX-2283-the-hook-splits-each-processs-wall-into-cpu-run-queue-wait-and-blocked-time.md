@@ -646,7 +646,6 @@ Findings 1 and 2 are closed; one Low remains from 2, and `make lint` is red.
 2. Low · identity (symbol) · new · reproduced - END still calls getrusage by name once more than main, in cpu_us. A program whose own getrusage prints: gr2 and grp write
    "mine" 3 times, main's hook 2; rc 3 on both. Close: syscall(SYS_getrusage, ...) in cpu_us, same number; or name it, as main already calls it twice there.
 
-
 #### Held (v2/hook.so, CPUs 0,1 beside 4 spinners unless named)
 
 - Threads before an exec: jx (witness 1154.0 ms), pyx (552.1), ch ste (288.8) and a thread's exec under a spinning leader (173.2) all read unmeasured.

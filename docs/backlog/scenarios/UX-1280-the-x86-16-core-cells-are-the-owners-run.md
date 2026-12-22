@@ -89,4 +89,17 @@ Peak first: auto widened every giant 2.5 to 3 times. The walls did not follow be
 70 s writing its own sources, one process at 0.42 core (`UX-2501`); its compile span went 15.1 -> 12.1 s (-20%) at
 mean width 6.4 -> 14.4 while `cc1`'s CPU for the same units went 86 -> 158 s.
 
-Still owed: `pairs`, `heavy` and `widechain` on that host with `UX-2501`'s generator, and `memgiant`.
+Second reading, same host, `de1e8de2d` plus `UX-2501`'s generator and `heavy` leg, 2026-12-22 12:29-12:47Z, medians of three:
+
+```text
+leg         off s (range)          auto s (range)       wall   mean width    host cpu s    mem peak MB   default holds?
+heavy      135.4 (134.6-135.7)   80.3 (78.5-81.2)    -41%   7.6 -> 26.2  1072 -> 1824  1406 -> 7454  yes
+pairs       26.2 (25.3-26.6)     24.5 (24.4-25.7)     -7%   5.7 -> 13.6   202 -> 294   1319 -> 2181  yes; the ranges touch
+widechain   44.3 (43.2-44.4)     41.3 (40.4-42.5)     -7%   5.9 -> ~16    340 -> 597   1006 -> 2489  yes
+```
+
+`pairs` off fell 79.4 -> 26.2 s and `widechain` off 155.8 -> 44.3 s on the generator alone. The compilers' CPU for the same
+units rose 1.76 times in both `heavy` (width 26) and `pairs` (width 13.6, under the 16 cores), so SMT sharing alone does not
+explain it. `UX-2502` asks what each further slot buys.
+
+Still owed: `memgiant`. `cap3`, `mixed8` and `twogiants` stand on the old generator.

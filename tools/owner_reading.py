@@ -81,6 +81,7 @@ LEGS = [
     ),
     _arms("pairs", 13, ("UX-1280", "UX-1520"), ("off", "auto")),
     _arms("heavy", 60, ("UX-1280", "UX-1520"), ("off", "auto")),
+    _arms("width", 25, ("UX-1280", "UX-2502"), ("quarter", "half", "most", "full", "plain")),
     _arms("cap3", 19, ("UX-1280",), ("off", "auto")),
     _arms("mixed8", 15, ("UX-1280",), ("off8", "auto8")),
     _arms("twogiants", 15, ("UX-1280",), ("off", "autocap")),

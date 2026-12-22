@@ -57,8 +57,8 @@ def test_the_cxx_units_are_cxx_at_o2(tmp_path):
     subprocess.run(["g++", "-fsyntax-only", "unit_01.cpp"], cwd=tmp_path, check=True, timeout=60)
 
 
-@pytest.mark.parametrize("mode, cxx", [("heavy", True), ("pairs", False)])
-def test_heavy_asks_for_cxx_and_a_stale_generator_is_replaced(tmp_path, mode, cxx):
+def _run_arms(tmp_path, mode, code, cpus=None):
+    """The leg on a copied tree with a `bga` that records its argv and exits `code`; returns the argvs."""
     for path in (ARMS, ROOT / "examples/own_cache.sh", CMAKE):
         copy = tmp_path / path.relative_to(ROOT)
         copy.parent.mkdir(parents=True, exist_ok=True)
@@ -67,17 +67,42 @@ def test_heavy_asks_for_cxx_and_a_stale_generator_is_replaced(tmp_path, mode, cx
     stale.parent.mkdir(parents=True)
     stale.write_text("# staged before a pull\n")
     (tmp_path / "bin").mkdir()
-    bga = tmp_path / "bin/bga"
-    bga.write_text('#!/bin/sh\necho "$*" >> "$SEEN"\nexit 1\n')
-    bga.chmod(0o755)
+    report = '{"process_count": 1}'
+    fakes = {
+        "bga": f"""echo "$*" >> "$SEEN"; for a; do case $a in *.json) echo '{report}' > "$a" ;; esac; done; exit {code}"""
+    }
+    if cpus:
+        fakes["nproc"] = f"echo {cpus}"
+    for name, body in fakes.items():
+        (tmp_path / "bin" / name).write_text(f"#!/bin/sh\n{body}\n")
+        (tmp_path / "bin" / name).chmod(0o755)
     env = {**os.environ, "PATH": f"{tmp_path}/bin{os.pathsep}{os.environ['PATH']}", "PYTHONPATH": str(ROOT)}
-    env.update(OUT=str(tmp_path / "out"), SEEN=str(tmp_path / "seen"))
+    env.update(OUT=str(tmp_path / "out"), SEEN=str(tmp_path / "seen"), REPEATS="1")
     argv = ["sh", str(tmp_path / ARMS.relative_to(ROOT)), mode]
-    subprocess.run(argv, env=env, cwd=tmp_path, capture_output=True, timeout=60)
-    assert ("--option giant_work cxx build all.bst" in (tmp_path / "seen").read_text()) is cxx
-    assert stale.read_text() == CMAKE.read_text()
+    proc = subprocess.run(argv, env=env, cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    assert stale.read_text() == CMAKE.read_text(), proc.stderr
+    return (tmp_path / "seen").read_text().splitlines()
+
+
+@pytest.mark.parametrize("mode, cxx", [("heavy", True), ("pairs", False)])
+def test_heavy_asks_for_cxx_and_a_stale_generator_is_replaced(tmp_path, mode, cxx):
+    assert ("--option giant_work cxx build all.bst" in _run_arms(tmp_path, mode, 1)[0]) is cxx
+
+
+@pytest.mark.parametrize("cpus, pools", [(32, [8, 16, 24, 32]), (2, [1, 1, 1, 2])])
+def test_width_sweeps_fixed_pools_beside_plain_make(tmp_path, cpus, pools):
+    seen = _run_arms(tmp_path, "width", 0, cpus)
+    assert len(seen) == 5 and all(line.endswith("--option giant_work cxx build all.bst") for line in seen)
+    for line, pool in zip(seen, pools):
+        assert f"--jobserver {pool} --jobserver-pool fixed " in line and "--max-jobs" not in line
+    assert "--jobserver off " in seen[4] and f"bst --max-jobs {cpus} " in seen[4]
 
 
 def test_the_owners_reading_runs_heavy():
     assert owner_reading.BY_NAME["heavy"].argv[-1] == "heavy"
     assert owner_reading.BY_NAME["heavy"].arms == ("off", "auto")
+
+
+def test_the_owners_reading_runs_width():
+    leg = owner_reading.BY_NAME["width"]
+    assert leg.argv[-1] == "width" and leg.arms == ("quarter", "half", "most", "full", "plain")

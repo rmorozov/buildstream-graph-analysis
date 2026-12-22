@@ -27,14 +27,14 @@ Ryzen 9 5950X, 16 cores and 32 threads, medians of three (`UX-1280`):
 | Graph shape | Off | Auto | Wall |
 |---|---|---|---|
 | One wide element, `max-jobs: 3` | 98.4s | 79.8s | **−19%** |
-| One wide element, the default `max-jobs` 8 | 79.4s | 80.3s | +1% |
-| One giant plus 24 single-job elements | 85.8s | 85.7s | no change |
-| Four wide elements in a chain | 155.8s | 155.1s | no change |
+| One wide C++ element, 125 s of the 135 s compiling | 135.4s | 80.3s | **−41%** |
+| One wide C element, 17 s of the 26 s compiling | 26.2s | 24.5s | −7%, ranges touch |
+| Four wide C elements in a chain | 44.3s | 41.3s | −7% |
+| One giant plus 24 single-job elements | 85.8s | 85.7s | no change (before `UX-2501`) |
 
-Auto took each wide element from 8 jobs to 20-26, and the wall stayed: about 54 s of the giant's 70 s was one
-process writing the example's sources, which no pool can shorten (`UX-2501` removed it after this reading). The compile
-alone went 15.1 s to 12.1 s, −20%, for 1.8 times the compiler CPU. Two things follow for a real project: auto shortens
-only the parallel part of an element, and on SMT threads the second job on a core buys far less than the first.
+Auto shortens only the parallel part of an element, so the saving follows how much of the wall is compiling. The width is
+not free: the C++ element ran 26 jobs against 8 on average, 3.4 times the width for 1.9 times the speed, and took 70% more
+host CPU and 7.5 GB of memory against 1.4. How much of that the last slots buy is `UX-2502`.
 
 ## What to tell a user
 

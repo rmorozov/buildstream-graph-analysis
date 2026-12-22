@@ -547,7 +547,7 @@ def test_arms_off_then_on_with_the_switch_only_on_the_off_arm_at_half_the_cores(
     assert text.index("for arm in off on") < text.index(switch)
     assert "--jobserver auto --jobserver-capacity \"$CAP\"" in text and "CAP=$((NCPU / 2))" in text
     assert '--option width "$WIDTH"' in text
-    assert "BUILDERS=$((NCPU / 8))" in text and "rm -rf ~/.cache/buildstream" in text
+    assert "BUILDERS=$((NCPU / 8))" in text and "wipe_own_cache; rm -rf .bga" in text
     assert subprocess.run(["sh", "-n", str(EXAMPLE / "arms.sh")]).returncode == 0
 
 

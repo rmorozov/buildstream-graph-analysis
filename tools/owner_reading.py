@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """UX-2017: the owner's 16-core reading, one command, one JSON (`python3 tools/owner_reading.py --out reading.json`).
 
-Checks the host (bwrap and userns, a writable `/nix`, BuildStream 2.8, `bga` on PATH, `/usr/bin/time`), stages the
+Checks the host (bwrap and userns, on ARM a writable `/nix`, BuildStream 2.8, `bga` on PATH, `/usr/bin/time`), stages the
 toolchain, runs `bga doctor --jobserver` on 11-serial-giant and refuses to measure on a failed check, then runs the
 legs of UX-1280, UX-1520, UX-1548, UX-1858's 16-core arm and UX-2216's patched pool. After each leg the JSON is
 rewritten whole: host line and load, per build the arm, repeat, wall, cores busy, peak and the books' final row,
@@ -17,6 +17,7 @@ import datetime
 import json
 import os
 import pathlib
+import platform
 import re
 import shutil
 import subprocess
@@ -32,6 +33,8 @@ SCHEMA = "bga-owner-reading/1"
 GIANT = "examples/11-serial-giant"
 ARMS = f"{GIANT}/graviton_arms.sh"
 TOOLCHAIN = REPO / "examples/05-cmake-cpp-toolchain/files/toolchain"
+#: Every child's TMPDIR unless the caller set one: legs run programs they build there, which a noexec /tmp refuses.
+SCRATCH = REPO / ".tmp/reading"
 DONE = ("ok", "skipped")  # a resumed run never repeats these; failed and interrupted legs run again
 
 
@@ -77,6 +80,8 @@ LEGS = [
         env={"CALIBRATE_GIANT_LINES": "1800"},
     ),
     _arms("pairs", 13, ("UX-1280", "UX-1520"), ("off", "auto")),
+    _arms("heavy", 60, ("UX-1280", "UX-1520"), ("off", "auto")),
+    _arms("width", 25, ("UX-1280", "UX-2502"), ("quarter", "half", "most", "full", "plain")),
     _arms("cap3", 19, ("UX-1280",), ("off", "auto")),
     _arms("mixed8", 15, ("UX-1280",), ("off8", "auto8")),
     _arms("twogiants", 15, ("UX-1280",), ("off", "autocap")),
@@ -169,15 +174,16 @@ def prerequisites() -> list:
     if shutil.which("bwrap"):  # without bwrap the probe has nothing to say past the line above
         remedy = "sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0   # Ubuntu 24.04"
         out.append(_check("userns", userns.returncode == 0, userns.stderr.strip()[-200:] or "bwrap runs", remedy))
-    nix = pathlib.Path("/nix")
-    out.append(
-        _check(
-            "nix",
-            nix.is_dir() and os.access(nix, os.W_OK),
-            "/nix writable",
-            'sudo mkdir -p /nix && sudo chown "$(id -u):$(id -g)" /nix',
+    if platform.machine() == "aarch64":  # nix_buildbox stages buildbox at `/`; x86_64's BuildStream wheel bundles it
+        nix = pathlib.Path("/nix")
+        out.append(
+            _check(
+                "nix",
+                nix.is_dir() and os.access(nix, os.W_OK),
+                "/nix writable",
+                'sudo mkdir -p /nix && sudo chown "$(id -u):$(id -g)" /nix',
+            )
         )
-    )
     venv = (
         "python3 -m venv ~/bga-venv && . ~/bga-venv/bin/activate && "
         "pip install 'BuildStream==2.8.2' 'buildstream-plugins==2.8.0' && pip install -e '.[nix]'"
@@ -206,21 +212,39 @@ def advisories(info: dict) -> list:
     return out
 
 
+def child_env(**extra) -> dict:
+    """The environment of everything the reading starts: `TMPDIR` inside the clone, unless the caller chose one."""
+    env = {**os.environ, **extra}
+    if not env.get("TMPDIR"):
+        SCRATCH.mkdir(parents=True, exist_ok=True)
+        env["TMPDIR"] = str(SCRATCH)
+    return env
+
+
 def stage(log: pathlib.Path, staged: bool) -> dict:
     if staged and TOOLCHAIN.is_dir() and any(TOOLCHAIN.iterdir()):
         return {"ok": True, "detail": "staged by an earlier run of this reading"}
     with log.open("w") as handle:
         rc = subprocess.run(
-            ["bash", "examples/stage_cpp_toolchain.sh"], cwd=REPO, stdout=handle, stderr=subprocess.STDOUT
+            ["bash", "examples/stage_cpp_toolchain.sh"],
+            cwd=REPO,
+            env=child_env(),
+            stdout=handle,
+            stderr=subprocess.STDOUT,
         ).returncode
     last = (log.read_text(errors="replace").strip().splitlines() or [""])[-1][-300:]
     return {"ok": rc == 0, "detail": f"examples/stage_cpp_toolchain.sh exit {rc} ({log}): {last}"}
 
 
-def doctor() -> dict:
+def doctor(own: pathlib.Path) -> dict:
+    env = child_env(XDG_CACHE_HOME=str(own / "cache"), XDG_DATA_HOME=str(own / "data"))  # UX-2500
     run = _sh(
-        ["bga", "doctor", "--jobserver", GIANT, "-f", "json", "--", "bst", "build", "all.bst"], cwd=REPO, timeout=600
+        ["bga", "doctor", "--jobserver", GIANT, "-f", "json", "--", "bst", "build", "all.bst"],
+        cwd=REPO,
+        timeout=600,
+        env=env,
     )
+    shutil.rmtree(own, ignore_errors=True)
     try:
         checks = json.loads(run.stdout)["checks"]
     except (ValueError, KeyError, TypeError):
@@ -333,7 +357,7 @@ def parse(leg: Leg, out: pathlib.Path, stdout: str) -> dict:
 
 def run_leg(leg: Leg, out: pathlib.Path) -> tuple:
     """The real runner: `(exit code, stdout)`, every byte also in `out/leg.log`."""
-    env = {**os.environ, "OUT": str(out), **leg.env}
+    env = child_env(OUT=str(out), **leg.env)
     text = []
     with (out / "leg.log").open("w") as log:
         for _ in range(leg.repeats):
@@ -415,7 +439,11 @@ def _tarball(state: pathlib.Path, dest: pathlib.Path) -> None:
     with tarfile.open(dest, "w:gz") as tar:
         for path in sorted(state.rglob("*")):
             rel = path.relative_to(state)
-            if path.is_file() and keep.search(path.name) and not any(p.startswith(("run-", "xdg")) for p in rel.parts):
+            if (
+                path.is_file()
+                and keep.search(path.name)
+                and not any(p.startswith(("run-", "xdg", "bga-own-cache")) for p in rel.parts)
+            ):
                 tar.add(path, arcname=str(pathlib.Path(state.name) / rel))
 
 
@@ -478,7 +506,7 @@ def _refusals(reading: dict, state: pathlib.Path) -> list:
     reading["staging"] = stage(state / "stage.log", (reading.get("staging") or {}).get("ok", False))
     if not reading["staging"]["ok"]:
         return [{"id": "staging", "detail": reading["staging"]["detail"], "remedy": "read the log"}]
-    reading["doctor"] = doctor()
+    reading["doctor"] = doctor(state / "bga-own-cache")
     missing = [
         {"id": f"doctor {c.get('id')}", "detail": c.get("summary"), "remedy": c.get("remedy")}
         for c in reading["doctor"]["failed"]
@@ -503,6 +531,8 @@ def _leg(leg: Leg, reading: dict, state: pathlib.Path, runner) -> None:
         code, stdout = runner(leg, leg_dir)
     except Exception as exc:  # a broken leg is recorded; the next one still runs
         code, stdout = -1, f"{type(exc).__name__}: {exc}"
+    finally:
+        shutil.rmtree(SCRATCH, ignore_errors=True)
     parsed = parse(leg, leg_dir, stdout)
     refused = (parsed.get("patched") or {}).get("problems") and not reading.get("dry_run")  # retried, not DONE
     reading["legs"][leg.name] = {

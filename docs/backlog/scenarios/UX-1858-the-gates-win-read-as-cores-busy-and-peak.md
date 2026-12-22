@@ -91,6 +91,22 @@ On each of 3 repeats, every element whose ungated job peak is above the pool's c
 
 ## Outcome (round 213, in progress)
 
+### The 16-core arm (round 240, 2026-12-22)
+
+`check_gate.py` on the owner's Ryzen 9 5950X (32 threads), pool ceiling 32, capacity 16, forced width 64, make 4.4.1:
+
+```text
+repeat   job peak ungated        gated      bound   cores busy p95    psi some avg10 max
+1        makefile 64 expand 64   15, 13     15      32.00 -> 16.80    93.03 -> 1.60
+2        makefile 64 expand 64   10,  8     15      32.00 -> 16.88    93.36 -> 1.64
+3        makefile 61 expand 54    8, 15     15      32.00 -> 16.89    93.01 -> 1.61
+```
+
+Holds on 3 of 3. `eval.bst` peaked at 15 ungated, under the ceiling, so it is no contrast here. Still owed: the
+4 vCPU reading pasted from CI, and fdsdk x2.
+
+### Round 213
+
 Partial. The instrument landed (`examples/20-forced-width`, `check_gate.py` job-peak gate, `census.py`). Its three
 readings are not taken: 4 vCPU CI on push, the 16-core graviton `gate` leg, fdsdk x2. Status stays In Progress.
 

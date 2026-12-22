@@ -1,6 +1,6 @@
 # UX-2530: under gnome-session-inhibit the pool stops while bst still builds
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 241's breaker on UX-1931, real BuildStream 2.8.2, 2026-12-22 (`leader.py wt gnome INT`; the base does the same and leaves 22 processes) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 241's breaker on UX-1931, real BuildStream 2.8.2, 2026-12-22 (`leader.py wt gnome INT`; the base does the same and leaves 22 processes) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 

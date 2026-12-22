@@ -279,6 +279,23 @@ def add_artifact_weights(run_context: dict, project_name: Optional[str], graph: 
         run_context["artifact_weights"] = artifact_weight.weigh_elements(cachedir, project_name, elements)
 
 
+def add_artifact_outputs(run_context: dict, project_name: Optional[str], graph: Optional[dict]) -> None:
+    """UX-1807: what each element produced, as digests, so a later capture can say which rebuilds changed nothing.
+
+    Always on: one ref of under a kilobyte per element, and no walk.
+    """
+    from bga import artifact_weight
+
+    cachedir = (run_context.get("cache_capacity") or {}).get("cachedir")
+    elements = [(e.get("uid"), e.get("cache_key")) for e in (graph or {}).get("elements") or [] if e.get("uid")]
+    if not cachedir or not elements:
+        return
+    with contextlib.suppress(Exception):
+        run_context["artifact_outputs"] = {
+            "elements": artifact_weight.read_outputs(cachedir, project_name, elements),
+        }
+
+
 #: `UX-898`/`UX-903`: the declaration flags, written once. Both
 #: producers take them and must not drift - which is what this module
 #: is for (`UX-18`) - and pylint counted the second copy as a

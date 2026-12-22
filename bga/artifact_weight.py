@@ -21,6 +21,7 @@ total is walked with one seen-set and is therefore smaller than the sum
 of the parts - `weigh_elements` returns both.
 """
 
+import contextlib
 import os
 import time
 from collections.abc import Iterable, Iterator
@@ -98,6 +99,77 @@ def normal_name(element_name: str) -> str:
 def ref_path(cachedir: str, project: str, element_name: str, cache_key: str) -> str:
     """Where BuildStream wrote this element's `Artifact` proto."""
     return os.path.join(cachedir, "artifacts", "refs", project, normal_name(element_name), cache_key)
+
+
+def find_ref(cachedir: str, project: Optional[str], element_name: str, cache_key: str) -> Optional[str]:
+    """The ref file `cache_key` names, or `None` (`UX-2590`).
+
+    `graph.json` carries `%{key}`, BuildStream's abbreviated key, and the
+    ref is named by the full one, so an exact join finds nothing. A
+    junctioned element (`j.bst:x.bst`) sits under its own project's name,
+    which no capture records, so every project is tried; two refs one
+    prefix names are ambiguous and read as none.
+    """
+    if not cache_key:
+        return None
+    if project and ":" not in element_name:
+        exact = ref_path(cachedir, project, element_name, cache_key)
+        if os.path.isfile(exact):
+            return exact
+    root = os.path.join(cachedir, "artifacts", "refs")
+    name = normal_name(element_name.rsplit(":", 1)[-1])
+    try:
+        projects = [project] if project and ":" not in element_name else sorted(os.listdir(root))
+    except OSError:
+        return None
+    found = []
+    for candidate in projects:
+        directory = os.path.join(root, candidate, name)
+        with contextlib.suppress(OSError):
+            found += [os.path.join(directory, ref) for ref in os.listdir(directory) if ref.startswith(cache_key)]
+    return found[0] if len(found) == 1 else None
+
+
+#: Enough of a sha256 to compare one element's two artifacts, at a quarter of the bytes.
+DIGEST_CHARS = 16
+
+
+def read_output(path: Optional[str]) -> dict:
+    """What an `Artifact` proto says its element produced (`UX-1807`).
+
+    `weak_key` moves with the element's own inputs and not with its
+    dependencies' content; `files` and `public_data` are what a consumer
+    stages and reads. A failed build and a workspace one (whose tree
+    carries mtimes) produced nothing two runs can compare.
+    """
+    if path is None:
+        return {"source": "ref_absent"}
+    names = {2: "success", 6: "weak_key", 7: "workspaced", 8: "files", 10: "public_data"}
+    try:
+        with open(path, "rb") as handle:
+            proto = {names[num]: value for num, _wire, value in _fields(handle.read()) if num in names}
+    except (OSError, IndexError, ValueError):
+        return {"source": "ref_absent"}
+    if any(isinstance(proto.get(key), int) for key in ("weak_key", "files", "public_data")):
+        return {"source": "incomplete"}
+    row = {"source": "ref"}
+    if proto.get("weak_key"):
+        row["weak_key"] = proto["weak_key"].decode("utf-8", "replace")[:DIGEST_CHARS]
+    if not proto.get("success"):
+        return {**row, "source": "failed"}
+    if proto.get("workspaced"):
+        return {**row, "source": "workspaced"}
+    for key in ("files", "public_data"):
+        hash_ = _digest(proto[key])[0] if key in proto else None
+        if not hash_:
+            return {**row, "source": "incomplete"}
+        row[key] = hash_[:DIGEST_CHARS]
+    return row
+
+
+def read_outputs(cachedir: str, project: Optional[str], elements: Iterable) -> dict:
+    """`{element: read_output}` over `(element_name, cache_key)` pairs: one small file each, no walk."""
+    return {name: read_output(find_ref(cachedir, project, name, key)) for name, key in elements}
 
 
 def read_ref(path: str) -> dict:
@@ -193,7 +265,8 @@ def weigh_elements(cachedir: str, project: str, elements: Iterable, budget_s: fl
     shared: set = set()
     rows, unique, dirs = {}, 0, 0
     for element_name, cache_key in elements:
-        roots = {} if not cache_key else read_ref(ref_path(cachedir, project, element_name, cache_key))
+        ref = find_ref(cachedir, project, element_name, cache_key)
+        roots = {} if ref is None else read_ref(ref)
         if "files" not in roots:
             rows[element_name] = {"files_bytes": None, "buildtree_bytes": None, "source": "ref_absent"}
             continue

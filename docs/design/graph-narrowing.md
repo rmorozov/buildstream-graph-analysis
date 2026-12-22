@@ -276,7 +276,7 @@ lld's PID.
 | `UX-1804` | interface churn and version stamps in a source repository | no |
 | `UX-1805` | which source subtrees an element's build opened | Plane 2 |
 | `UX-1806` | key-coupling lint | no |
-| `UX-1807` | cutoff potential: identical artifacts under different keys | two artifacts |
+| `UX-1807` | cutoff potential: identical artifacts under different keys | two captures: `bga cutoff` |
 | `UX-1808` | recc potential (compile share × rate), then its hit rate and cost per element | Plane 2; recc metrics for the second half |
 | `UX-1809` | test-phase read sets | Plane 2 |
 | `UX-1810` | twice-built components paired | Plane 1 |

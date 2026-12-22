@@ -1313,13 +1313,15 @@ junction prints **every** element and says so. A range reads tracked files
 only: an untracked file is not in it. `REV^!` of a merge compares with its
 first parent, of the first commit with nothing, and stderr says which. `-`
 takes paths relative to the project or to the git root, quoted as git quotes
-them, and counts on stderr the ones that match nothing.
+them; a path that reads both ways keys both, and stderr counts the ones that
+match nothing.
 
 **The graph** is today's, applied to the whole window, read without `bst`:
 true `(?)` branches, then `(@)`, then `(<)`, `(>)`, `(=)`, for the
 dependencies and sources keys depend on. An include through a junction is
-read when the junction's `local` sources hold it; any other is named as
-unreadable. Options take `project.conf`'s defaults, `arch` the host's,
+read when the junction's `local` sources hold it, its conditions under that
+project's option defaults and the junction's `config: options:`; any other is
+named as unreadable. A plugin junction is followed through `link` elements. Options take `project.conf`'s defaults, `arch` the host's,
 and `--option NAME VALUE` overrides. A condition it cannot evaluate takes
 its branch and is named; nothing in the project is executed. `--target
 ELEMENT` (repeatable) counts only that element's closure; by default the
@@ -1327,19 +1329,20 @@ project's `defaults: targets`, else every element. Junction and link
 elements never build and are not counted; `x.bst:y` follows `x.bst`, and
 this project's `y` when `x` stages this project.
 
-**What it costs (`--run`, `UX-1801`).** Each commit costs the measured build
-time of the elements it re-keyed, each counted once, under its widest keyed
-element. The first line says how much of the window that prices; the rest is
-of the priced builds alone. Then the costliest widest elements, the cause
-classes' share of re-keyed builds and of priced time, the elements the run did
-not build, and the run's elements this checkout does not have. Uids are matched
-exactly, a junction prefix included; a pulled element is unpriced, a build
-measured at 0 s is priced, and where nothing is measured there is a sentence,
-not 0 s. Without `--run` the report ends with the class shares in builds.
+**What it costs (`--run`, `UX-1801`).** A replay at the run's build times:
+each commit would take the time of the elements it re-keyed, each counted once,
+under its widest keyed element; it is not hours anyone spent. The first line
+names the run, how much of the window it prices and how many commits were not
+judged. Then the costliest widest elements, how many of those that re-key most
+are missing for want of a price, the cause classes' share of re-keyed builds and
+of priced time, the elements the run did not build, and the run's elements this
+checkout does not have. Uids are matched exactly, a junction prefix included; a
+pulled or failed build is unpriced, a build measured at 0 s is priced, and
+where nothing is measured there is a sentence, not 0 s. Without `--run` the report ends with the class shares in builds.
 `--run` prices a window, so it does not go with `--diff`.
 
-A project declares its classes in `project.conf` itself, first match wins and
-the rest is `other`:
+A project declares its classes in `project.conf` or a file it includes, first
+match wins and the rest is `other`, a name no class may take:
 
 ```yaml
 variables:

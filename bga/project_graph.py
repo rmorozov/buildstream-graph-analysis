@@ -227,14 +227,22 @@ class ProjectGraph:
         self.element_path = os.path.normpath(declared_path or ".")
         if not self._inside(os.path.join(self.root, self.element_path)):
             raise ProjectError(f"element-path {self.element_path!r} leads outside the project.")
-        self._junctions: dict[str, list] = {}
+        self._junctions: dict[str, dict] = {}
+        self._junction_options: dict[str, dict] = {}
+        # What `%{...}` in a junction's `config: options:` can name: the options this project exports.
+        self._exported = {
+            str(spec["variable"]): self.options[name]
+            for name, spec in _mapping(conf.get("options")).items()
+            if isinstance(spec, dict) and "variable" in spec
+        }
         included = {"project.conf"}
-        composed: dict = {}
+        composed: dict = conf
         try:
             composed = self._compose_node(conf, "project.conf", included, ["project.conf"])
         except (_Refused, RecursionError) as refused:
             self._name("include", "project.conf", str(refused))
         self.conf_files = {alias for path in included for alias in self._aliases(path)}
+        self.variables = _mapping(composed.get("variables"))
         # The shared reader assumes a `variables` mapping.
         extract = _import_tool("tools.bst_extract_run")
         declared = isinstance(conf.get("variables"), dict)
@@ -292,10 +300,10 @@ class ProjectGraph:
             raise _Refused(reason or "is not readable YAML")
         return data
 
-    def _conditions(self, node):
+    def _conditions(self, node, options: dict):
         """Every true `(?)` branch composed onto its mapping; one that cannot be evaluated is taken and named."""
         if isinstance(node, list):
-            return [self._conditions(item) for item in node]
+            return [self._conditions(item, options) for item in node]
         if not isinstance(node, dict):
             return node
         while "(?)" in node:
@@ -303,13 +311,13 @@ class ProjectGraph:
             for branch in _as_list(node.pop("(?)")):
                 for expression, value in branch.items() if isinstance(branch, dict) else ():
                     try:
-                        held = evaluate(str(expression), self.options)
+                        held = evaluate(str(expression), options)
                     except _Refused as refused:
                         self._name("condition", str(expression)[:200], str(refused))
                         held = True
                     if held and isinstance(value, dict):
                         node = composite(value, node)
-        return {key: self._conditions(value) for key, value in node.items()}
+        return {key: self._conditions(value, options) for key, value in node.items()}
 
     def _includes(self, node, where: str, files: set, stack: list, through: Optional[str] = None):
         """Each `(@)` composed under its mapping, later files over earlier ones, the mapping over all."""
@@ -339,7 +347,7 @@ class ProjectGraph:
         if colon:
             files.add(os.path.normpath(os.path.join(self.element_path, junction)))
             if self._stages_self(junction):
-                rel = rest
+                rel, inner = rest, junction
             else:
                 rel, patches = self._through(junction, rest)
                 if rel is None:
@@ -366,7 +374,8 @@ class ProjectGraph:
         return node
 
     def _compose_node(self, raw: dict, where: str, files: set, stack: list, through: Optional[str] = None) -> dict:
-        return _mapping(self._includes(self._conditions(raw), where, files, stack, through))
+        options = self.options if through is None else self._options_of(through)
+        return _mapping(self._includes(self._conditions(raw, options), where, files, stack, through))
 
     def _compose(self, rel: str, files: set) -> dict:
         try:
@@ -375,14 +384,60 @@ class ProjectGraph:
             self._name("element", rel, str(refused) or "is too deeply nested")
             return {}
 
-    def _junction_sources(self, junction: str) -> list:
-        """A junction element's composed sources; none while it is being composed, so it cannot include itself."""
+    def _junction_node(self, junction: str) -> dict:
+        """A junction element, composed; empty while it is being composed, so it cannot include itself."""
         if junction not in self._junctions:
-            self._junctions[junction] = []
+            self._junctions[junction] = {}
             rel = os.path.normpath(os.path.join(self.element_path, junction))
-            node = self._compose(rel, set()) if os.path.isfile(os.path.join(self.root, rel)) else {}
-            self._junctions[junction] = [s for s in flat(node.get("sources")) if isinstance(s, dict)]
+            if os.path.isfile(os.path.join(self.root, rel)):
+                self._junctions[junction] = self._compose(rel, set())
         return self._junctions[junction]
+
+    def _junction_sources(self, junction: str) -> list:
+        return [s for s in flat(self._junction_node(junction).get("sources")) if isinstance(s, dict)]
+
+    def _passed(self, value) -> Optional[str]:
+        """A `config: options:` value as text, or None where it takes a variable this cannot resolve."""
+        if isinstance(value, list):
+            value = ",".join(map(str, value))
+        value = str(value)
+        name = value[2:-1] if value.startswith("%{") and value.endswith("}") else None
+        if name in self._exported:
+            value = self._exported[name]
+            value = ",".join(map(str, value)) if isinstance(value, list) else str(value)
+        return None if "%{" in value else value
+
+    def _options_of(self, junction: str) -> dict:
+        """The options a junction's files are read under: that project's defaults, then `config: options:`."""
+        if junction not in self._junction_options:
+            self._junction_options[junction] = {}
+            conf = "project.conf" if self._stages_self(junction) else self._through(junction, "project.conf")[0]
+            declared: dict = {}
+            if conf:
+                try:
+                    declared = _mapping(self._load(conf).get("options"))
+                except _Refused as refused:
+                    self._name("include", conf, f"{refused} (the project of {junction})")
+            given = _mapping(_mapping(self._junction_node(junction).get("config")).get("options"))
+            resolved = self._junction_options[junction]
+            for name, spec in declared.items():
+                value = self._passed(given[name]) if name in given else None
+                if name in given and value is None:
+                    continue  # unresolved: a condition naming it takes its branch and is named
+                try:
+                    resolved[name] = _option_value(name, _mapping(spec), value)
+                except ProjectError:
+                    continue
+        return self._junction_options[junction]
+
+    def _behind_links(self, name: str) -> list:
+        """A junction reference's element here, and what each `link` on the way points at."""
+        seen: list = []
+        head = name.partition(":")[0]
+        while head in self.elements and head not in seen:
+            seen.append(head)
+            head = self._links.get(head, "").partition(":")[0]
+        return seen
 
     def _through(self, junction: str, rest: str) -> tuple[Optional[str], list]:
         """Where a junction's `local` sources put its file `rest`, and the patches it applies over them."""
@@ -426,9 +481,9 @@ class ProjectGraph:
             if plugin.get("origin") == "local" and isinstance(plugin.get("path"), str):
                 found, why = {plugin["path"]}, "a local plugin"
             elif plugin.get("origin") == "junction":
-                junction = str(plugin.get("junction")).partition(":")[0]
-                found = {os.path.join(self.element_path, junction)}
-                found |= {path for path, names in self.owners.items() if junction in names}
+                junctions = self._behind_links(str(plugin.get("junction")))
+                found = {os.path.join(self.element_path, junction) for junction in junctions}
+                found |= {path for path, names in self.owners.items() if names.intersection(junctions)}
                 why = "a plugin junction"
             else:
                 continue

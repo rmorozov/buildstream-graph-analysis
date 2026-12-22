@@ -355,7 +355,7 @@ def history(
         for name in replay.population
     ]
     document["landings"] = landings
-    document["rebuild_cost"] = rebuild_cost(document, masks, replay.closure, project_dir, run_dir)
+    document["rebuild_cost"] = rebuild_cost(document, masks, replay.closure, replay.project.variables, run_dir)
     return Churn(document, masks, replay.closure)
 
 
@@ -378,7 +378,7 @@ def _unquoted(line: str) -> str:
 
 
 def _listed(project_dir: str, text: str) -> list:
-    """Paths from stdin, one per line or NUL-terminated, made relative to the project."""
+    """Per path on stdin, one per line or NUL-terminated, each way it reads relative to the project."""
     root = os.path.abspath(project_dir)
     prefix = _git(project_dir, "rev-parse", "--show-prefix").rstrip("\n")  # "proj/" below the git root
     paths = []
@@ -389,24 +389,24 @@ def _listed(project_dir: str, text: str) -> list:
         path = os.path.normpath(line if terminated else _unquoted(line))
         if os.path.isabs(path) and path.startswith(root + os.sep):
             path = os.path.relpath(path, root)
-        # A path from the git root: the project has nothing of that name, and does of the rest.
-        if prefix and path.startswith(prefix) and not os.path.lexists(os.path.join(root, path)):
+        readings = (path,)
+        if prefix and path.startswith(prefix):  # it may be from the git root, and then it is the rest
             rest = path[len(prefix) :]
-            if os.path.lexists(os.path.join(root, rest)) or not os.path.lexists(os.path.join(root, prefix)):
-                path = rest
-        paths.append(path)
+            here = os.path.lexists(os.path.join(root, prefix))  # the project has such a directory too
+            readings = (path, rest) if here else (rest,)
+        paths.append(readings)
     return paths
 
 
-def _unmatched(replay: "Replay", paths: list) -> int:
-    """Listed paths that are no file of the project and feed no element."""
+def _unmatched(replay: "Replay", listed: list) -> int:
+    """Listed paths that are, however read, no file of the project and feed no element."""
     root = replay.project.root
-    return sum(
-        os.path.isabs(path)
-        or path.split("/")[0] == ".."
-        or not (os.path.lexists(os.path.join(root, path)) or replay.keyed([path]))
-        for path in paths
-    )
+
+    def found(path: str) -> bool:
+        inside = not (os.path.isabs(path) or path.split("/")[0] == "..")
+        return inside and bool(os.path.lexists(os.path.join(root, path)) or replay.keyed([path]))
+
+    return sum(not any(map(found, readings)) for readings in listed)
 
 
 def _compared(project_dir: str, spec: str) -> tuple[list, Optional[str]]:
@@ -438,8 +438,10 @@ def diff(project_dir: str, spec: str, stdin_text: str = "", targets=(), options:
     """One change set's re-keyed elements: `spec` is a `git diff` range, or `-` for paths read from stdin."""
     head, replay, document = _head_of(project_dir, list(targets), options or {})
     ends_at, against = None, None
+    listed = None
     if spec == "-":
-        files = _listed(project_dir, stdin_text)
+        listed = _listed(project_dir, stdin_text)
+        files = [path for readings in listed for path in readings]
     else:
         if not spec or spec.startswith("-"):
             raise ProjectError(f"--diff {spec!r} is not a git range.")
@@ -469,14 +471,14 @@ def diff(project_dir: str, spec: str, stdin_text: str = "", targets=(), options:
         "range": spec,
         "judged": reason is None,
         "not_judged_reason": reason,
-        "files": len(files),
+        "files": len(files) if listed is None else len(listed),
         "elements": sorted(replay.closure.members(mask)),
         "ends_at": ends_at,
     }
     if against:
         document["diff"]["against"] = against
-    if spec == "-":
-        document["diff"]["unmatched"] = _unmatched(replay, files)
+    if listed is not None:
+        document["diff"]["unmatched"] = _unmatched(replay, listed)
     return Churn(document, [mask], replay.closure)
 
 
@@ -555,13 +557,13 @@ def render_text(document: dict) -> str:
         lines += [
             "",
             f"Edited often and reaching far (top {len(rows)}; reach is of {total:,} elements):",
-            f"{'edited':>8} {'reach':>7} {'re-keyed':>9}  element",
+            f"{'commits edited':>14} {'reach':>7} {'commits re-keyed':>16}  element",
         ]
         lines += [
-            f"{e['direct_commits']:>8,} {e['reach']:>7,} {e['rekeyed_commits']:>9,}  {printable(e['name'])}"
+            f"{e['direct_commits']:>14,} {e['reach']:>7,} {e['rekeyed_commits']:>16,}  {printable(e['name'])}"
             for e in rows
         ]
-        lines += ["", "edited and re-keyed count commits. One commit's set: bga churn --diff COMMIT^!"]
+        lines += ["", "One commit's set: bga churn --diff COMMIT^!"]
     if "causes" in document["rebuild_cost"]:  # with a run the cost is the answer asked for
         lines = [*render_cost(document), "", *lines]
     else:

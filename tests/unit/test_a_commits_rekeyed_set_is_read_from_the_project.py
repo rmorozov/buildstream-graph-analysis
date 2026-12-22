@@ -430,6 +430,22 @@ def small(tmp_path, conf: str, **files) -> churn_project.Repo:
 
 
 class TestAChangeThatCanMoveAnyKey:
+    def test_a_plugin_junction_behind_a_link(self, repo, capsys):
+        conf = churn_project.FILES["project.conf"] + "plugins:\n- origin: junction\n  junction: pj.bst\n"
+        repo.commit(
+            "linked plugins",
+            **{
+                "project.conf": conf,
+                "elements/pj.bst": "kind: link\nconfig:\n  target: outer.bst:inner.bst\n",
+                "elements/outer.bst": "kind: junction\nsources:\n- kind: local\n  path: outer\n",
+                "outer/plugin.yaml": "x\n",
+            },
+        )
+        for path in ("outer/plugin.yaml", "elements/outer.bst", "elements/pj.bst"):
+            repo.touch(path)
+            _, out, err = run(capsys, str(repo.project), "--diff", "HEAD^!")
+            assert out.splitlines() == ELEMENTS and "Not judged (a plugin junction changed)" in err, path
+
     PLUGINS = (
         "plugins:\n- origin: local\n  path: plugins\n  elements:\n  - mine\n"
         "- origin: junction\n  junction: pj.bst\n  elements:\n  - theirs\n"
@@ -455,6 +471,39 @@ class TestAChangeThatCanMoveAnyKey:
         assert code == 0 and out.splitlines() == ELEMENTS, err
         assert f"Not judged ({why} changed)" in err
         assert {"reason": why, "commits": 1} in replayed(repo)["commits"]["not_judged_reasons"]
+
+
+class TestAJunctionsFilesAreReadUnderItsOwnOptions:
+    @pytest.mark.parametrize(
+        ("given", "read"),
+        [
+            ("", True),  # the subproject's default is True, this project's False
+            ("config:\n  options:\n    f: 'False'\n", False),
+            ("config:\n  options:\n    f: '%{mine}'\n", False),  # this project's exported option
+            ("config:\n  options:\n    f: '%{nobody}'\n", True),  # unresolved: taken, and named
+        ],
+        ids=["default", "config", "variable", "unresolved"],
+    )
+    def test_a_condition_in_an_included_file(self, repo, given, read):
+        option = "options:\n  f:\n    type: bool\n    description: d\n    default: {}\n"
+        conf = churn_project.FILES["project.conf"] + (
+            "  f:\n    type: bool\n    description: d\n    default: False\n    variable: mine\n"
+        )
+        repo.commit(
+            "junction",
+            **{
+                "project.conf": conf,
+                "sub/project.conf": "name: sub\n" + option.format("True"),
+                "sub/inc.yml": "(?):\n- f:\n    (@): deep.yml\n",
+                "sub/deep.yml": "variables:\n  v: '1'\n",
+                "elements/j.bst": "kind: junction\nsources:\n- kind: local\n  path: sub\n" + given,
+                "elements/reads.bst": "kind: manual\n(@): j.bst:inc.yml\n",
+            },
+        )
+        repo.touch("sub/deep.yml")
+        assert ("reads.bst" in rekeyed(repo)) is read
+        unnamed = [u["name"] for u in replayed(repo)["unreadable"] if u["kind"] == "condition"]
+        assert unnamed == (["f"] if "nobody" in given else [])
 
 
 class TestWhatAChangeSetIsReadFrom:
@@ -494,6 +543,13 @@ class TestWhatAChangeSetIsReadFrom:
         out, err = self.listed(capsys, monkeypatch, repo, "proj/files/other/x\n")
         assert out == ["bare.bst", "other.bst"] and "match nothing" not in err
         assert self.listed(capsys, monkeypatch, repo, f"{repo.project}/files/bare/x\n")[0] == ["bare.bst"]
+
+    def test_a_path_that_reads_both_ways_keys_both(self, repo, capsys, monkeypatch):
+        element = "kind: import\nsources:\n- kind: local\n  path: proj/files/other\n"
+        repo.commit("nested", **{"elements/nested.bst": element, "proj/files/other/x": "1\n"})
+        out, err = self.listed(capsys, monkeypatch, repo, "proj/files/other/x\n")
+        assert out == ["bare.bst", "nested.bst", "other.bst"]
+        assert "by 1 changed file." in err and "match nothing" not in err
 
     def test_paths_that_match_nothing_are_counted(self, repo, capsys, monkeypatch):
         out, err = self.listed(capsys, monkeypatch, repo, "notes.txt\nnope/x\nfiles/bare/gone\n")

@@ -75,8 +75,8 @@ Commits: 2,610 non-merge read, 313 merges skipped; 36 not judged (a local plugin
 Replayed: 0 outside the project, 184 keyed nothing; 156 touched a path gone today.
 Unreadable include ostree-config.yml: is not a file here (included by elements/vm/config/ostree.bst)
 Unreadable include secure-version.yml: is not a file here (included by elements/vm/minimal-secure/usr-image.bst)
-  edited   reach  re-keyed  element
-      17     757       129  components/_private/cmake-stage1.bst
+commits edited   reach commits re-keyed  element
+            17     757              129  components/_private/cmake-stage1.bst
 ```
 
 Against BuildStream 2.8.2's full keys, `--diff PARENT..COMMIT` with the
@@ -134,4 +134,6 @@ the cell now asserts which refusal spoke.
 | `_REFS` empty | 2 | include order | 1 | `WINDOW_DAYS` | 1 |
 | `>` for `>=` | 1 | `(<)` onto `(<)` | 1 | absolute stdin | 1 |
 | arch first listed | 1 | `reach` unmasked | 1 | `MAX_FILES` 10**9, `>=` | 1, 1 |
-Left: stdout to `/dev/full` and a closed stdin still raise, as elsewhere.
+Left: stdout to `/dev/full` and a closed stdin still raise, as elsewhere. The
+second pass's three (a `link` to a plugin junction, a junction's own options,
+a two-way stdin path) are in `UX-1801`'s table.

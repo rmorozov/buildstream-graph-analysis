@@ -1033,6 +1033,7 @@ _CHURN_HINTS = {
                     }
                 },
             },
+            "run": {"description": "The run directory whose build times are replayed."},
             "priced_elements": {**_CHURN_COUNT, "description": "Elements of the population the run built."},
             "priced_builds": {**_CHURN_COUNT, "description": "Re-keyed builds the run measured."},
             "build_us": {**_CHURN_TIME, "description": "Measured build time of the priced builds."},

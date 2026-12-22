@@ -54,16 +54,17 @@ wall 1.6 s on 4 cores (lines cut):
 
 ```text
 $ bga churn fdsdk --since 2025-12-05T08:00:00Z --run cap/x/run
-Priced 2.3% of re-keyed builds (10,369 of 443,985; 126 of 1,094 elements): 530.8 h over 364 days for those alone, not the project's cost.
-      time  priced  re-keyed  commits  class        element
-    66.5 h    9.2%    13,559       13  build tools  bootstrap/build/python3.bst
-    61.5 h    9.5%    12,576       12  build tools  bootstrap/base-sdk/pkg-config.bst
-    30.1 h    9.1%     6,252        6  toolchain    bootstrap/build/gcc-stage1.bst
-  builds    time  class
-   39.2%   60.0%  build tools
-   52.1%   19.2%  libraries
-    4.9%   12.7%  toolchain
-    3.8%    8.2%  interface
+Priced 2.3% of re-keyed builds (10,369 of 443,985; 126 of 1,094 elements): replayed at the times of cap/x/run they would take 530.8 h over 364 days, not hours spent nor the project's cost; 36 commits not judged.
+      time  priced re-keyed builds  commits  class        element
+    66.5 h    9.2%          13,559       13  build tools  bootstrap/build/python3.bst
+    61.5 h    9.5%          12,576       12  build tools  bootstrap/base-sdk/pkg-config.bst
+    30.1 h    9.1%           6,252        6  toolchain    bootstrap/build/gcc-stage1.bst
+5 of the 10 causes with the most re-keyed builds are not above and have unpriced builds; the largest is components/_private/bpf.bst (12,047 builds, 0.0% priced).
+re-keyed builds    time, of the priced 2.3%  class
+          39.2%                       60.0%  build tools
+          52.1%                       19.2%  libraries
+           4.9%                       12.7%  toolchain
+           3.8%                        8.2%  interface
 Unpriced: 968 of 1,094 elements have no measured build in this run. Re-keyed most (10 shown):
 ```
 
@@ -91,3 +92,19 @@ A declared pattern gets 5 s of matching (`SIGALRM`), then is refused by name.
 
 The attribution tie-break is two things, `sorted` over the hit set and the name
 in the key: either alone keeps the order, so the mutation drops both.
+
+**Second pass**, each cell red without its fix: classes set through a
+`project.conf` include are read (the composed node, not
+`project_conf_variables`); a failed BUILD is unpriced; a declared `other` is
+refused; the first line names the run and the commits left out.
+
+| mutation | red | mutation | red |
+|---|---|---|---|
+| a `link` to the plugin junction | 1 | this project's options | 2 |
+| `config: options:` dropped | 3 | exported variable unresolved | 1 |
+| unresolved takes the default | 1 | one reading of a stdin path | 1 |
+| both readings counted as files | 1 | raw `project.conf` variables | 1 |
+| failed build priced | 1 | declared `other` accepted | 1 |
+| builds header, commits header | 1, 1 | no left-out line | 1 |
+| run not named | 4 | not-judged count unsaid | 1 |
+| time column unnamed | 1 | | |

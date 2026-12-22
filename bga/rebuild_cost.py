@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional
 
-from .blast import _tasks_of, _tool
+from .blast import _tasks_of
 from .cache_effectiveness import built_elements
 from .graph.edg import _popcount, compute_element_durations
 from .plural import plural
@@ -30,6 +30,7 @@ DEFAULT_CLASSES = (
         r"bzip2|zstd|diffutils|findutils|patch",
     ),
 )
+REST = "other"  # reserved: a declared project's names that no rule matches
 MATCH_BUDGET_S = 5.0  # a declared pattern is the project's: one that backtracks without end is refused
 _TOP = 10
 
@@ -57,9 +58,9 @@ def _within(seconds: float):
         signal.signal(signal.SIGALRM, handler or signal.SIG_DFL)
 
 
-def cause_classes(project_dir: str) -> tuple[list, str, str]:
-    """`(rules, the class of a name no rule matches, "default" or "project.conf")`."""
-    declared = _tool("tools.bst_extract_run").project_conf_variables(project_dir)[0].get(CLASSES_KEY)
+def cause_classes(variables: dict) -> tuple[list, str, str]:
+    """`(rules, the class of a name no rule matches, "default" or "project.conf")`, of the composed variables."""
+    declared = variables.get(CLASSES_KEY)
     if declared in (None, ""):
         return [(name, re.compile(rule)) for name, rule in DEFAULT_CLASSES], "libraries", "default"
     if not isinstance(declared, str):
@@ -69,13 +70,18 @@ def cause_classes(project_dir: str) -> tuple[list, str, str]:
         name, _, rule = (part.strip() for part in entry.partition("="))
         if not name or not rule:
             raise ProjectError(f"{CLASSES_KEY} entry '{printable(entry)}' in project.conf is not `name=regex`.")
+        if name == REST:
+            raise ProjectError(
+                f"{CLASSES_KEY} entry '{printable(entry)}' in project.conf declares `{REST}`, the class of the "
+                "names no rule matches."
+            )
         try:
             rules.append((name, re.compile(rule)))
         except (re.error, OverflowError, RecursionError, ValueError) as error:
             raise ProjectError(
                 f"{CLASSES_KEY} entry '{printable(entry)}' in project.conf is not a pattern ({printable(str(error))})."
             ) from None
-    return rules, "other", "project.conf"
+    return rules, REST, "project.conf"
 
 
 def classify(names, rules: list, rest: str, budget_s: float = MATCH_BUDGET_S) -> dict:
@@ -108,8 +114,10 @@ def run_times(run_dir: str) -> tuple[dict, set]:
         raise ProjectError(
             f"{run_dir} is not a run directory ({printable(said)}). A snapshot's run directory is `<snapshot>/run`."
         ) from None
-    durations = compute_element_durations(tasks)
-    return {uid: durations[uid] for uid in built_elements(tasks)}, set(durations)
+    done = [task for task in tasks if not task.failed]  # a failed build measured no build
+    durations = compute_element_durations(done)
+    ran = {task.task_key.element_uid for task in tasks}
+    return {uid: durations[uid] for uid in built_elements(done)}, ran
 
 
 def _rank(row: dict) -> tuple:
@@ -158,9 +166,9 @@ def _tallies(landings: list, masks: list, closure, priced: dict, label: dict) ->
     return causes, classes, total
 
 
-def rebuild_cost(document: dict, masks: list, closure, project_dir: str, run_dir: Optional[str] = None) -> dict:
+def rebuild_cost(document: dict, masks: list, closure, variables: dict, run_dir: Optional[str] = None) -> dict:
     """The block for a history document; `masks` are its landings' re-keyed sets."""
-    rules, rest, source = cause_classes(project_dir)
+    rules, rest, source = cause_classes(variables)
     landings = document["landings"]
     label = classify(sorted({landing["widest"] for landing in landings}), rules, rest)
     names = {element["name"] for element in document["elements"]}
@@ -179,6 +187,7 @@ def rebuild_cost(document: dict, masks: list, closure, project_dir: str, run_dir
         return block
 
     rekeyed = {element["name"]: element["rekeyed_commits"] for element in document["elements"]}
+    block["run"] = str(run_dir)
     block["priced_elements"] = len(priced)
     block["priced_builds"] = total["priced_builds"]
     if total["priced_builds"]:
@@ -211,6 +220,21 @@ def render_classes(document: dict) -> list:
     return lines + [f"not priced: {block['not_priced']} (--run RUN prices them in measured build time)."]
 
 
+def _left_out(causes: list) -> list:
+    """The causes that re-key most and that the table, ranked by measured time, does not show."""
+    most = sorted(causes, key=lambda c: (-c["rekeyed_builds"], c["name"]))[:_TOP]
+    shown = {c["name"] for c in causes[:_TOP]}
+    missing = [c for c in most if c["name"] not in shown and c["priced_builds"] < c["rekeyed_builds"]]
+    if not missing:
+        return []
+    first = missing[0]
+    return [
+        f"{len(missing)} of the {len(most)} causes with the most re-keyed builds are not above and have unpriced "
+        f"builds; the largest is {printable(first['name'])} ({first['rekeyed_builds']:,} builds, "
+        f"{_share(first['priced_builds'], first['rekeyed_builds'])} priced)."
+    ]
+
+
 def render_cost(document: dict) -> list:
     """With a run: how much of the window it prices first, then what costs most."""
     block, total = document["rebuild_cost"], document["commits"]["rekeyed_builds"]
@@ -218,16 +242,24 @@ def render_cost(document: dict) -> list:
     days = plural(document["window"]["days"], "day")
     priced = block["priced_builds"]
     covered = f"{block['priced_elements']:,} of {elements:,} elements"
+    unjudged = document["commits"]["not_judged"]
+    left_out = f"{plural(unjudged, 'commit')} not judged"
+    run = printable(block["run"])
     if "not_priced" in block:
-        first = f"Not priced: {block['not_priced']}. {total:,} element builds re-keyed over {days} have no time."
-    elif priced == total:
         first = (
-            f"Priced every re-keyed build ({total:,}; {covered}): {_time(block['build_us'])} of build time over {days}."
+            f"Not priced at the times of {run}: {block['not_priced']}. {total:,} element builds re-keyed over "
+            f"{days} have no time; {left_out}."
         )
     else:
+        which = (
+            f"every re-keyed build ({total:,}; {covered})"
+            if priced == total
+            else f"{_share(priced, total)} of re-keyed builds ({priced:,} of {total:,}; {covered})"
+        )
+        whole = "not hours spent" if priced == total else "not hours spent nor the project's cost"
         first = (
-            f"Priced {_share(priced, total)} of re-keyed builds ({priced:,} of {total:,}; {covered}): "
-            f"{_time(block['build_us'])} over {days} for those alone, not the project's cost."
+            f"Priced {which}: replayed at the times of {run} they would take {_time(block['build_us'])} over "
+            f"{days}, {whole}; {left_out}."
         )
     lines = [first]
     causes = block["causes"]
@@ -237,21 +269,23 @@ def render_cost(document: dict) -> list:
             "",
             f"Costliest changes {order} (top {min(_TOP, len(causes))} of {len(causes):,}; a commit counts under "
             "its widest element; all in -f json):",
-            f"{'time':>10} {'priced':>7} {'re-keyed':>9} {'commits':>8}  {'class':<12} element",
+            f"{'time':>10} {'priced':>7} {'re-keyed builds':>15} {'commits':>8}  {'class':<12} element",
         ]
         lines += [
             f"{_time(c.get('build_us')):>10} {_share(c['priced_builds'], c['rekeyed_builds']):>7} "
-            f"{c['rekeyed_builds']:>9,} {c['commits']:>8,}  {printable(c['class']):<12} {printable(c['name'])}"
+            f"{c['rekeyed_builds']:>15,} {c['commits']:>8,}  {printable(c['class']):<12} {printable(c['name'])}"
             for c in causes[:_TOP]
         ]
+        lines += _left_out(causes)
+        of_priced = "time" if "not_priced" in block else f"time, of the priced {_share(priced, total)}"
         lines += [
             "",
-            f"Cause classes ({_rules(block)}), of the re-keyed builds and of the priced time:",
-            f"{'builds':>8} {'time':>7}  class",
+            f"Cause classes ({_rules(block)}):",
+            f"{'re-keyed builds':>15}  {of_priced:>26}  class",
         ]
         lines += [
-            f"{_share(c['rekeyed_builds'], total):>8} "
-            f"{_share(c.get('build_us', 0), block.get('build_us', 0)) if 'build_us' in c else '-':>7}  "
+            f"{_share(c['rekeyed_builds'], total):>15}  "
+            f"{_share(c.get('build_us', 0), block.get('build_us', 0)) if 'build_us' in c else '-':>26}  "
             f"{printable(c['name'])}"
             for c in block["classes"]
         ]

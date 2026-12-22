@@ -115,13 +115,17 @@ class TestAPriceIsAUnionPerCommit:
         lines = out.splitlines()
         assert code == 0, err
         assert lines[0] == (
-            "Priced 72.7% of re-keyed builds (8 of 11; 6 of 10 elements): 42.0 s over 365 days "
-            "for those alone, not the project's cost."
+            "Priced 72.7% of re-keyed builds (8 of 11; 6 of 10 elements): replayed at the times of "
+            f"{base / 'run'} they would take 42.0 s over 365 days, not hours spent nor the project's cost; "
+            "1 commit not judged."
         )
-        assert "    30.0 s   60.0%         5        1  build tools  zstd.bst" in lines
-        assert "         -    0.0%         1        1  interface    gcc-headers.bst" in lines
-        assert "   45.5%   71.4%  build tools" in lines
-        assert "    9.1%       -  interface" in lines
+        assert "      time  priced re-keyed builds  commits  class        element" in lines
+        assert "    30.0 s   60.0%               5        1  build tools  zstd.bst" in lines
+        assert "         -    0.0%               1        1  interface    gcc-headers.bst" in lines
+        assert "re-keyed builds   time, of the priced 72.7%  class" in lines
+        assert "          45.5%                       71.4%  build tools" in lines
+        assert "           9.1%                           -  interface" in lines
+        assert "commits edited   reach commits re-keyed  element" in out
         assert "       1 commits  one.bst" in lines
         assert "Not in this checkout: 1 element the run has tasks for: sub.bst:one.bst." in lines
 
@@ -168,7 +172,8 @@ class TestWithoutAMeasuredBuildThereIsNoTime:
         assert block["not_priced"] == why
         assert '"build_us"' not in json.dumps(block)
         _, out, _ = run(capsys, repo.project, "--run", run_dir)
-        assert out.startswith(f"Not priced: {why}. 11 element builds"), out
+        assert out.startswith(f"Not priced at the times of {run_dir}: {why}. 11 element builds"), out
+        assert "of the priced" not in out
         assert " 0.0 s" not in out and " 0.0 h" not in out
         # Ranked by re-keyed builds instead, a tie by name.
         assert [c["name"] for c in block["causes"]] == ["left.bst", "zstd.bst", "gcc-headers.bst"]
@@ -190,6 +195,14 @@ class TestTheProjectDeclaresItsClasses:
         _, out, _ = run(capsys, repo.project)
         assert "(bga-cause-classes in project.conf): mine 90.9%, other 9.1%." in out
 
+    def test_classes_from_an_include_of_project_conf_are_read(self, capsys, repo):
+        conf = CONF + "(@): classes.yml\n"
+        include = "variables:\n  bga-cause-classes: 'mine=.'\n"
+        repo.commit("included", **{"project.conf": conf, "classes.yml": include})
+        block = cost(capsys, repo)
+        assert block["classes_from"] == "project.conf"
+        assert [c["name"] for c in block["classes"]] == ["mine"]
+
     def test_a_name_two_default_rules_match_takes_the_first(self, capsys, repo):
         # `gcc-headers.bst` is both an interface (headers.bst) and a toolchain (gcc) name.
         assert [c["name"] for c in cost(capsys, repo)["classes"]][-1] == "interface"
@@ -201,6 +214,7 @@ class TestTheProjectDeclaresItsClasses:
             ("'mine'", "entry 'mine' in project.conf is not `name=regex`"),
             ("'=x'", "entry '=x' in project.conf is not `name=regex`"),
             ("[a]", "bga-cause-classes in project.conf is not a string"),
+            ("'mine=left;other=zstd'", "entry 'other=zstd' in project.conf declares `other`"),
         ],
     )
     def test_a_bad_entry_fails_naming_itself(self, capsys, repo, value, named):
@@ -241,3 +255,42 @@ class TestARefusalIsOneSentence:
     def test_an_alias_is_the_churned_projects_snapshot(self, capsys, repo, base):
         shutil.copytree(base / "run", repo.project / ".bga" / "runs" / "20260101T000000-aaaaaa" / "run")
         assert cost(capsys, repo, "@last")["build_us"] == 42_000_000
+
+    def test_a_failed_build_is_not_a_measured_one(self, capsys, repo, base, tmp_path):
+        shutil.copytree(base / "run", tmp_path / "run")
+        trace = json.loads((tmp_path / "run" / "trace.json").read_text())
+        for span in trace["spans"]:
+            if span["task_key"].startswith("zstd.bst|BUILD"):
+                span["status"] = "FAILURE"
+        (tmp_path / "run" / "trace.json").write_text(json.dumps(trace))
+        block = cost(capsys, repo, tmp_path / "run")
+        assert (block["build_us"], block["priced_elements"]) == (32_000_000, 5)
+        assert "zstd.bst" in block["unpriced"] and block["absent"] == ["sub.bst:one.bst"]
+
+
+def many(tmp_path) -> tuple[churn_project.Repo, object]:
+    """Eleven causes, the one re-keying most with nothing measured under it: the table of ten drops it."""
+    files = {"project.conf": "name: many\nelement-path: elements\n"}
+    names = [f"c{i}" for i in range(10)] + ["wide"]
+    for name in names:
+        files[f"files/{name}"] = "1\n"
+        files[f"elements/{name}.bst"] = f"kind: import\nsources:\n- kind: local\n  path: files/{name}\n"
+    for user in "abc":
+        files[f"elements/{user}.bst"] = "kind: stack\ndepends:\n- wide.bst\n"
+    repo = churn_project.Repo(tmp_path / "many")
+    repo.root.mkdir()
+    repo.git("init", "-q", "-b", "main")
+    repo.commit("many", **files)
+    for name in names:
+        repo.commit(name, **{f"files/{name}": "2\n"})
+    run_dir = churn_project.write_run(tmp_path / "run", {f"c{i}.bst": 10 + i for i in range(10)})
+    return repo, run_dir
+
+
+def test_the_table_says_what_the_ranking_by_time_drops(capsys, tmp_path):
+    repo, run_dir = many(tmp_path)
+    _, out, _ = run(capsys, repo.project, "--run", run_dir)
+    assert (
+        "1 of the 10 causes with the most re-keyed builds are not above and have unpriced builds; "
+        "the largest is wide.bst (4 builds, 0.0% priced)."
+    ) in out.splitlines()

@@ -231,6 +231,25 @@ def start_build(launch, keeper=None, env=None, **popen):
         os.close(fd)
 
 
+def open_log(path: str, owner):
+    """`path` for writing, called held. A FIFO's blocking open waits for its reader deaf to a signal another thread took,
+    so it is tried until one is there."""
+
+    def at_once(name, flags) -> int:
+        fd = os.open(name, flags | os.O_NONBLOCK, 0o666)
+        os.set_blocking(fd, True)
+        return fd
+
+    while True:
+        owner.opened(time.sleep, 0)  # an earlier signal raises here, with nothing open
+        try:
+            return open(path, "w", encoding="utf-8", opener=at_once)
+        except OSError as error:
+            if error.errno != errno.ENXIO or not stat.S_ISFIFO(os.stat(path).st_mode):
+                raise
+        owner.opened(time.sleep, 0.05)
+
+
 def wait_open(proc, owner) -> int:
     """`proc.wait()` in sleeps of at most `POLL_S`, the only spans a signal raises in: none cuts the reap itself."""
     if not isinstance(getattr(proc, "pid", None), int) or not hasattr(proc, "poll"):

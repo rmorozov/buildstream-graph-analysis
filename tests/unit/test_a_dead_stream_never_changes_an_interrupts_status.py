@@ -3,11 +3,13 @@
 `capture_cells.Cell` drops PYTHONUNBUFFERED: with it, no exit flush is left to fail."""
 
 import contextlib
+import ctypes
 import itertools
 import os
 import pty
 import select
 import signal
+import socket
 import subprocess
 import sys
 import termios
@@ -371,17 +373,42 @@ def test_a_press_during_a_stops_log_write_escalates_the_stop(tmp_path):
         _stopped(cell)
 
 
-def test_a_log_whose_reader_never_came_starts_no_build(tmp_path):
-    """Opening a FIFO waits for the other end: a signal ends that too."""
+@pytest.mark.parametrize("sig,elsewhere", [(INT, False), (HUP, True)], ids=["main thread", "another thread"])
+def test_a_log_whose_reader_never_came_starts_no_build(tmp_path, sig, elsewhere):
+    """Opening a FIFO waits for the other end: a signal ends that too, whichever thread took it."""
     with Cell(tmp_path) as cell:
         os.close(_fifo(cell))
         cell.start()
         capture_cells.until(lambda: "bga head:" in cell.said() or cell.where.joinpath("proj/.bga/tmp").exists())
         time.sleep(1)
-        cell.kill(INT)
-        assert cell.wait() == 128 + INT
+        if elsewhere:
+            tids = f"/proc/{cell.proc.pid}/task"
+            other = capture_cells.until(lambda: [int(tid) for tid in os.listdir(tids) if int(tid) != cell.proc.pid])[0]
+            assert ctypes.CDLL(None).tgkill(cell.proc.pid, other, int(sig)) == 0
+        else:
+            cell.kill(sig)
+        assert cell.wait() == 128 + sig
         cell.log.unlink()
         assert not cell.mark.exists() and cell.left() == {}
+
+
+def test_a_log_whose_reader_comes_late_gets_the_whole_build(tmp_path):
+    with Cell(tmp_path, CELL_SECONDS="0.5") as cell:
+        os.close(_fifo(cell))
+        cell.start()
+        capture_cells.until(lambda: "bga head:" in cell.said() or cell.where.joinpath("proj/.bga/tmp").exists())
+        time.sleep(1)
+        assert not cell.mark.exists(), "the build began with nobody to read its log"
+        got = cell.log.read_bytes()
+        assert cell.wait() == 0 and cell.ended() == "completed"
+        assert b"Executing command:" in got.splitlines()[0] and b"Return code: 0" in got.splitlines()[-1]
+
+
+def test_a_log_on_a_socket_is_refused_and_not_waited_for(tmp_path):
+    with socket.socket(socket.AF_UNIX) as listener:
+        listener.bind(str(tmp_path / "log"))
+        with pytest.raises(OSError, match="No such device or address"):
+            bst_run_wrapped.open_log(str(tmp_path / "log"), capture_owner.Owner())
 
 
 @pytest.mark.parametrize("how", ["env", "-u", "buffered"])

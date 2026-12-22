@@ -210,7 +210,7 @@ seen to ignore SIGINT is told `HEARD_S`, 1 s, after it stops ignoring it.
 No deterministic cell: an escape from the live hopping chain (14; the two freeze units fake the scan instead) and the
 thread a stopped process's signal lands on (1; the cell directs the signal at another thread).
 
-### Mutations verified red and reverted (114)
+### Mutations verified red and reverted (117)
 
 | mutation (attack) | reddened |
 |---|---|
@@ -232,4 +232,4 @@ thread a stopped process's signal lands on (1; the cell directs the signal at an
 | pass 2, 2: a late build not told; told while it ignores it; as its handler goes up; the group's signal missed | 1 each |
 | pass 2, 3: the first signal ends the wait; mutes both; the second ends nothing; 2 s in a build's echo; `building` kept; a raise mutes both | 4; 2; 1; 1; 4; 1 |
 | pass 2, 4: `--no-interactive` not read; not under the keeper; pass 3: any marked process; `late` forgotten; `hurried` unread | 4; 2; 1; 1; 2 |
-| pass 4: a signal between writes hurries none; one in a build does; a wrapper's build is none; the mark without its pid; one with no log is none; Codex: the log's terminal written blocking; a stop's line retried; a stuck log deaf | 6; 2; 1; 2; 1; 1; 1; 1 |
+| pass 4: a signal between writes hurries none; one in a build does; a wrapper's build is none; the mark without its pid; one with no log is none; Codex: the log's terminal written blocking; a stop's line retried; a stuck log deaf; a FIFO's open blocking, not tried again, a socket's waited for | 6; 2; 1; 2; 1; 1; 1; 1; 1; 3; 1 |

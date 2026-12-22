@@ -111,6 +111,7 @@ from .bst_run_wrapped import (
     NoBstBuild,
     _bst_global_options,
     is_bst_command,
+    open_log,
     recorded_bst_argv,
     run_wrapped,
     run_wrapper_command,
@@ -3772,8 +3773,7 @@ def run_traced_build(
                             env[SHIM_INHIBIT_ENV] = "1" if inhibit else ""
                             returncode = run_wrapper_command(project_dir, cmd, log, env=env, shim_root=tmp)
                         elif wrapped_log_path is not None:
-                            # `opened`: a FIFO's open waits for its reader
-                            with owner.opened(open, wrapped_log_path, "w", encoding="utf-8") as out_f:
+                            with open_log(wrapped_log_path, owner) as out_f:
                                 returncode = run_wrapped(project_dir, cmd, out_f, env=env, inhibit=inhibit)
                         else:
                             # UX-157: same own-group treatment as the wrapped

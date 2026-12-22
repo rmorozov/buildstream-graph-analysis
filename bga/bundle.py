@@ -316,6 +316,9 @@ class _Recording(anonymize.PseudonymMap):
     def save(self) -> None:
         self.pmap.save()
 
+    def holds(self, original: str) -> bool:
+        return self.pmap.holds(original)
+
     def avoids(self, candidate: str) -> bool:
         return self.pmap.avoids(candidate)
 

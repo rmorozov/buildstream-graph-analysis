@@ -74,12 +74,16 @@ def test_a_redraw_keeps_the_shape_and_resolves(n, tmp_path):
     assert len(drawn) == len(pmap.seen[0]) and pmap.resolve(drawn) == "file\0lib-a"
 
 
-def test_an_export_that_trips_nothing_keeps_the_redraw(tmp_path):
+@pytest.mark.parametrize("n", [1, 2, 5])
+def test_an_export_that_trips_nothing_keeps_the_redraw(n, tmp_path):
     """The scan stopped an earlier capture and does not stop this one: the name keeps the pseudonym that was shared."""
-    pmap = _Spelled(tmp_path, 1)
+    pmap = _Spelled(tmp_path, n)
     drawn = anonymize.pseudonymize("lib-a", "file", KEY, pmap)
     pmap.spells = None
     assert anonymize.pseudonymize("lib-a", "file", KEY, pmap) == drawn
+    (tmp_path / "anon").mkdir()
+    pmap.save()
+    assert anonymize.pseudonymize("lib-a", "file", KEY, _map(tmp_path)) == drawn
 
 
 def test_a_name_nothing_clears_keeps_its_first_draw_for_the_scan(tmp_path):

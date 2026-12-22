@@ -130,6 +130,7 @@ class PseudonymMap:
         if os.path.exists(path):
             with open(path, encoding="utf-8") as fh:
                 self._forward = json.load(fh)
+        self._named = set(self._forward.values())
 
     def resolve(self, pseudonym):
         return self._forward.get(pseudonym)
@@ -141,6 +142,11 @@ class PseudonymMap:
         if pseudonym not in self._forward:
             self._drawn.append(pseudonym)
         self._forward[pseudonym] = original
+        self._named.add(original)
+
+    def holds(self, original):
+        """Whether some pseudonym already maps to `original`, under any key."""
+        return original in self._named
 
     def avoids(self, candidate):
         return self.spells is not None and self.spells(candidate)
@@ -152,7 +158,7 @@ class PseudonymMap:
         """Forgets every pseudonym added since `mark`."""
         for pseudonym in self._drawn:
             self._forward.pop(pseudonym, None)
-        self._drawn = []
+        self._drawn, self._named = [], set(self._forward.values())
 
     def pseudonyms(self):
         return iter(self._forward)
@@ -207,15 +213,15 @@ def pseudonymize(value, cls, key, pmap):
     if cls not in CLASS_PREFIXES:
         raise ValueError(f"unknown pseudonym class: {cls!r}")
     first = clear = ""
+    drawn_before = pmap.holds(f"{cls}\0{value}")  # then every draw is looked at for the saved one
     for draw in range(_DRAWS):
         candidate, known = _draw(value, cls, key, pmap, draw)
         first = first or candidate
         if pmap.avoids(candidate):
             continue
-        if known or clear:
-            clear = candidate if known else clear
+        clear = candidate if known else clear or candidate
+        if known or not drawn_before:
             break
-        clear = candidate
     chosen = clear or first
     pmap.add(chosen, f"{cls}\0{value}")
     return chosen

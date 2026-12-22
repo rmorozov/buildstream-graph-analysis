@@ -35,7 +35,7 @@ leaked nothing, but the owner got no bundle.
 
 An export the scan stops is now built once more, and that time no pseudonym may spell a name of the dictionary: the HMAC
 is drawn again over a salted value until one is clear. The redraw is in the map, so the next export finds it and a name
-keeps one pseudonym. The second archive is scanned in full, so a real name left in still refuses.
+keeps one pseudonym. A name the map already holds is looked for through every draw, however many were skipped (Codex on #459). The second archive is scanned in full, so a real name left in still refuses.
 
 The first build is unchanged, so a pseudonym an owner already shared stays the same unless the scan stops a later
 capture on it: then that one name gets a second pseudonym, and the map resolves both.
@@ -45,5 +45,6 @@ capture on it: then that one name gets a second pseudonym, and the map resolves 
 | no redraw | the pinned key's export |
 | no second build | the pinned key's export |
 | the first build's draws not forgotten | the pinned key's export |
+| only the first redraw looked for | a clean export after two or five skipped draws |
 | the redraw not taken from the map | the capture exported again, and a later clean export |
 | the second archive not scanned | a name left in |

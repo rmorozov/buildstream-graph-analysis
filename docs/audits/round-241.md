@@ -61,8 +61,8 @@ UX-1931's Outcome carries the commands and the 107 mutations.
 | verifier | opus-5-6 | high | UX-2232, UX-2233, UX-2234 | HOLD: D written after a blocking say; the check's own INT (fixed) | 190k | 28 | 162.9 m | $1.77 |
 | verifier | haiku-5-5 | high | UX-2232, UX-2233, UX-2234 | blind HOLD: guard strength, the forking wrapper's reason (fixed) | 319k | 55 | 161.5 m | $0.49 |
 | implementer | opus-5-6 | high | UX-1931, UX-1825, UX-2431, UX-2432 | owner track, 13 review items 47e2f2158, 4 breaker findings 393c85ce7 | 2728k | 268 | 430.6 m | $30.13 |
-| verifier | opus-5-6 | high | UX-1931 | HOLD: about 12 green mutants, the snapshot's fallback gzip (fixed) | 768k | 47 | 279.7 m | $5.60 |
-| verifier | haiku-5-5 | high | UX-1931 | blind HOLD: 6 green mutants, a vfork flake, a storm that accepted a lost status (fixed) | 666k | 70 | 278.3 m | $1.15 |
+| verifier | opus-5-6 | high | UX-1931, UX-1825, UX-2431, UX-2432 | HOLD: about 12 green mutants, the snapshot's fallback gzip (fixed) | 768k | 47 | 279.7 m | $5.60 |
+| verifier | haiku-5-5 | high | UX-1931, UX-1825, UX-2431, UX-2432 | blind HOLD: 6 green mutants, a vfork flake, a storm that accepted a lost status (fixed) | 666k | 70 | 278.3 m | $1.15 |
 | breaker | opus-5-6 | high | UX-1931 | code pass, bst 2.8.2: 0 new Highs, 3 Mediums, Lows; UX-2530 | 240k | 72 | 268.5 m | $4.39 |
 | breaker | opus-5-6 | high | UX-1931 | fix pass: 0 new Highs, 1 the base has too, 3 Mediums (fixed) | 159k | 29 | 23.4 m | $1.99 |
 | breaker | opus-5-6 | high | UX-1931 | second fix pass: 0 Highs, 2 new Mediums (fixed), UX-2531 | 133k | 23 | 18.4 m | $1.56 |

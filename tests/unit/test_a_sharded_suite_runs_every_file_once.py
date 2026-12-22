@@ -7,6 +7,7 @@ merge count are one number, and `test` runs on a pull request only behind a gree
 """
 
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -126,6 +127,16 @@ def test_the_census_is_the_whole_suites(skips, code, tmp_path, monkeypatch):
 
     monkeypatch.setattr(conftest, "KNOWN_SKIP_REASONS", {"known": ("a reason measured at 2", 2)})
     assert _merged(tmp_path, ("1/2", "p", skips[0]), ("2/2", "p", skips[1]))[0] == code
+
+
+def test_the_merge_runs_as_the_workflow_runs_it(tmp_path):
+    """A process of its own: under pytest the repository is already importable, and the first CI run found it was not."""
+    argv = ["tools/dev_shard.py", "--merge", str(tmp_path / "out.xml"), "--of", "1", _report(tmp_path, "1/1")]
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    done = subprocess.run([sys.executable, *argv], cwd=REPO, env=env, capture_output=True, text=True)
+    lines = done.stderr.splitlines()
+    assert done.returncode == 1 and len(lines) == len(dev_shard.test_files()), done.stderr[-600:]
+    assert all(line.endswith("has no case in any shard") for line in lines)
 
 
 def test_the_workflow_states_one_count():

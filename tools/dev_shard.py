@@ -100,7 +100,7 @@ def merge(reports, count, files):
 
 def census(skips):
     """What `tests/conftest.py`'s skip census says of the whole suite's skips."""
-    sys.path.insert(0, str(REPO / "tests"))
+    sys.path[:0] = [str(REPO), str(REPO / "tests")]
     import conftest  # here, because conftest imports this module
 
     return conftest.census_complaints(skips)

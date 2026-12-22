@@ -30,6 +30,7 @@ first on its PATH, which records its first `bst build` the same way (UX-1322).
 
 import argparse
 import contextlib
+import errno
 import os
 import re
 import select
@@ -45,12 +46,13 @@ from typing import Callable, Optional
 from bga import suspend
 
 if __package__:
-    from . import capture_owner, process_tree
+    from . import capture_owner, process_tree, stdio_sink
 else:  # run as a file
-    from tools import capture_owner, process_tree
+    from tools import capture_owner, process_tree, stdio_sink
 
 #: UX-1931: how long an OPEN wait may sleep: a signal another thread took is seen when it ends.
 POLL_S = 0.25
+_PIECE = select.PIPE_BUF // 4  # characters: a FIFO with room takes this much without blocking
 _POPEN = subprocess.Popen
 
 
@@ -317,15 +319,14 @@ def shutdown_build_group(
     owner = capture_owner.current()
     with owner.held():
         owner.adopt()
-        before, owner.stopping = owner.stopping, True
         try:
-            stop = _Stop(proc, say, owner, rest)
-            if stop.by_itself(grace, begun):
-                return True
-            stop.escalate()
-            return False
+            with owner.halting():
+                stop = _Stop(proc, say, owner, rest)
+                if stop.by_itself(grace, begun):
+                    return True
+                stop.escalate()
+                return False
         finally:
-            owner.stopping = before
             if hasattr(proc, "poll") and owner.wrapper is not proc:  # a wrapper's number names its session to the sweep
                 proc.poll()
 
@@ -336,8 +337,9 @@ def _to_stderr(line: str) -> None:
 
 def _signal_rest(proc, rows, sig, skip_kept: bool = False) -> None:
     """`sig` to each recorded build outside `proc`'s group, to its whole group when it leads one. `skip_kept`: not one
-    whose own shim still runs and passes the signal on, or bst would get two."""
-    pids = {pid for pid, _start in rows}
+    whose own shim runs and passes the signal on, or bst would get two; `bst build &` in a script starts a shim that
+    ignores SIGINT."""
+    pids = {pid for pid, _start in rows if not skip_kept or process_tree.catches(pid, sig)}
     for member in rows:
         with contextlib.suppress(OSError):
             group = os.getpgid(member[0])
@@ -360,13 +362,21 @@ class _Stop:
     def running(self) -> list:
         return [] if self.rest is None else [row for row in self.rest() if process_tree.alive(row)]
 
-    def ended(self, deadline: float, begun: bytes = b"") -> bool:
+    def unanswerable(self) -> bool:
+        """A `bst` on a terminal of ours answers SIGINT with a question, its jobs stopped: only a Ctrl-C has someone there
+        to answer it."""
+        if getattr(self.proc, "stdout", None) is not None or self.rest is not None or self.owner.first is None:
+            return False
+        asks = stdio_sink.is_terminal(1) and stdio_sink.is_terminal(2)
+        return asks and any(sig != signal.SIGINT for sig in self.owner.seen)
+
+    def ended(self, deadline: float, begun: bytes = b"", hopeless=lambda: False) -> bool:
         """Whether the build ended before `deadline` or the next counted signal, which this then has acted on."""
         asked = self.owner.delivered  # state, not an event: every loop below reads the same answer
 
         def cut() -> bool:
             self.owner.reap()
-            return self.owner.presses > asked
+            return self.owner.presses > asked or hopeless()
 
         done = drain_until_exit(self.waited, deadline, self.say, cut, begun)
         while done and self.running():  # the shell is gone, the shim it started is still stopping bst
@@ -389,6 +399,9 @@ class _Stop:
 
     def by_itself(self, grace: float, begun: bytes) -> bool:
         """SIGINT and the grace."""
+        if self.unanswerable():
+            self.say("nobody is left to answer bst's prompt: sending SIGTERM, not SIGINT")
+            return False
         if self.owner.first is not None:
             self.say(
                 f"waiting up to {grace:g}s for the build to stop and print its summary; interrupt again to end the wait"
@@ -398,7 +411,7 @@ class _Stop:
         # UX-175: draining *is* the wait. `proc.wait(timeout=grace)` left the
         # pipe unread for the whole window.
         began = time.monotonic()
-        if self.ended(began + grace, begun):
+        if self.ended(began + grace, begun, self.unanswerable):
             return True
         took = time.monotonic() - began
         why = f"the build did not stop within {grace:g}s of SIGINT"
@@ -732,17 +745,57 @@ def _read_to_eof(stream, owner, emit, begun: bytearray) -> None:
 
 
 class _Log:
-    """The wrapped log, echoed on stderr. `fault`: the first line of a stop the OS refused."""
+    """The wrapped log, echoed on stderr. `fault`: the first line of a stop the OS refused. One that is no regular file
+    (a FIFO) can keep a write waiting: a line waits in `owed` instead, for room or a signal."""
 
-    def __init__(self, out_f):
-        self.out_f, self.fault = out_f, None
+    def __init__(self, out_f, owner):
+        self.out_f, self.owner, self.fault = out_f, owner, None
+        self.owed, self.room, self.waits = "", select.poll(), False
+        with contextlib.suppress(AttributeError, OSError, ValueError):
+            if not stat.S_ISREG(os.fstat(out_f.fileno()).st_mode):
+                self.room.register(out_f.fileno(), select.POLLOUT)
+                self.waits = True
 
-    def write(self, line: str) -> None:
-        self.out_f.write(f"[wrapper][{_now_str()}] INFO: {line}\n")
-        self.out_f.flush()
+    def write(self, line: str, wait: Callable) -> None:
+        text = f"[wrapper][{_now_str()}] INFO: {line}\n"
+        if not self.waits:
+            self.out_f.write(text)
+            self.out_f.flush()
+        else:
+            self.owed += text
+            self._pay(wait)
+
+    def _pay(self, wait: Callable) -> None:
+        while self.owed and wait():
+            piece, self.owed = self.owed[:_PIECE], self.owed[_PIECE:]
+            self.out_f.write(piece)
+            self.out_f.flush()
+
+    def _waited(self) -> bool:
+        while not self.owner.opened(self.room.poll, POLL_S * 1000):
+            pass
+        return True
+
+    def settle(self) -> None:
+        """What the stop said and found no room for: until a signal, or for as long as the report waits for a reader."""
+        presses, end = self.owner.presses, time.monotonic() + stdio_sink.REPORT_S
+        if self.owed and not self.room.poll(0):
+            waits = f"waiting up to {stdio_sink.REPORT_S:g}s for a reader of the build's log; interrupt again to end the wait"
+            _to_stderr(waits)
+
+        def room() -> bool:
+            while not self.room.poll(POLL_S * 1000):
+                if self.owner.presses != presses or time.monotonic() > end:
+                    raise OSError(errno.ETIMEDOUT, "nobody read the build's log", getattr(self.out_f, "name", None))
+            return True
+
+        try:
+            self._pay(room)
+        except OSError as error:
+            self.fault, self.owed = self.fault or error, ""
 
     def emit(self, line: str) -> None:
-        self.write(line)
+        self.write(line, self._waited)
         # Also echo live to this process's own stderr - without this, a
         # real build failure is completely silent to whatever's watching
         # this process (e.g. a CI job log), since every line otherwise
@@ -755,7 +808,7 @@ class _Log:
     def told(self, line: str) -> None:
         """`emit` while the build stops: a full disk under the log is kept as the fault and never cuts the stop."""
         try:
-            self.write(line)
+            self.write(line, lambda: self.room.poll(0))
         except OSError as error:
             self.fault = self.fault or error
         with contextlib.suppress(OSError):
@@ -775,7 +828,8 @@ def run_wrapped(project_dir: str, cmd: list, out_f, env=None, inhibit: bool = Fa
     reproduces this function's own prior behavior exactly, unchanged. A `Launched` cmd's `keeper`: `start_build`'s."""
     if not is_bst_command(cmd):
         raise ValueError(f"command must start with 'bst', got: {cmd!r}")
-    owner, log = capture_owner.current(), _Log(out_f)
+    owner = capture_owner.current()
+    log = _Log(out_f, owner)
     emit = log.emit
     emit(f"Executing command: {' '.join(cmd)}")
     # UX-185: both clocks, at both ends. The hook and the spine stamp
@@ -831,18 +885,18 @@ def run_wrapped(project_dir: str, cmd: list, out_f, env=None, inhibit: bool = Fa
         # case this exists for, and it is not an `Exception`. Anything
         # that gets us out of the read loop leaves a build running that
         # nobody is reading from any more, so it is stopped either way.
-        before, owner.stopping = owner.stopping, True  # from the first line said about it
-        log.told(f"Stopping the build after {type(error).__name__}")
-        # UX-175: the answer is used, not discarded. "Say why the summary
-        # is missing instead of just missing it" was UX-163's own wording
-        # for this, and it reached the tests and nothing else.
-        if not shutdown_build_group(proc, emit=log.told, begun=bytes(begun)):
-            log.told(
-                "bst was escalated before it could print its closing "
-                "summary - this run has no queue_summary, so the "
-                "built/cached counts are unavailable rather than zero."
-            )
-        owner.stopping = before
+        with owner.halting():  # from the first line said about it
+            log.told(f"Stopping the build after {type(error).__name__}")
+            # UX-175: the answer is used, not discarded. "Say why the summary
+            # is missing instead of just missing it" was UX-163's own wording
+            # for this, and it reached the tests and nothing else.
+            if not shutdown_build_group(proc, emit=log.told, begun=bytes(begun)):
+                log.told(
+                    "bst was escalated before it could print its closing "
+                    "summary - this run has no queue_summary, so the "
+                    "built/cached counts are unavailable rather than zero."
+                )
+            log.settle()
         if log.fault is not None and not isinstance(error, OSError):
             raise error from log.fault  # the caller names the log the OS refused
         raise

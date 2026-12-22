@@ -397,6 +397,18 @@ INTERRUPT_EXIT_STATUSES = frozenset(
 last_interrupt_status: Optional[int] = None
 
 
+def _readable_log(path: Optional[str]) -> Optional[str]:
+    """UX-1931: `path`, or None for a FIFO or a terminal: its bytes went to whoever read it, and opening it would wait."""
+    if path is None:
+        return None
+    with contextlib.suppress(OSError):
+        mode = os.stat(path).st_mode
+        if not (stat.S_ISREG(mode) or os.path.samefile(path, os.devnull)):
+            print(f"{path} is no regular file, so nothing is read back from the build's log.", file=sys.stderr)
+            return None
+    return path
+
+
 def _interrupt_name() -> str:
     """The signal that stopped this capture: the owner's first, SIGINT for a KeyboardInterrupt no signal raised."""
     return _signal.Signals(capture_owner.current().first or _signal.SIGINT).name
@@ -3760,7 +3772,8 @@ def run_traced_build(
                             env[SHIM_INHIBIT_ENV] = "1" if inhibit else ""
                             returncode = run_wrapper_command(project_dir, cmd, log, env=env, shim_root=tmp)
                         elif wrapped_log_path is not None:
-                            with open(wrapped_log_path, "w", encoding="utf-8") as out_f:
+                            # `opened`: a FIFO's open waits for its reader
+                            with owner.opened(open, wrapped_log_path, "w", encoding="utf-8") as out_f:
                                 returncode = run_wrapped(project_dir, cmd, out_f, env=env, inhibit=inhibit)
                         else:
                             # UX-157: same own-group treatment as the wrapped
@@ -12720,6 +12733,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         except NoBstBuild as refusal:
             print(refusal, file=sys.stderr)
             return NO_BST_BUILD_EXIT
+        wrapped_log_path = _readable_log(wrapped_log_path)
         if not is_bst_command(cmd):
             # UX-1322: every read below wants the `bst` argv, not the wrapper's.
             cmd = (recorded_bst_argv(wrapped_log_path) if wrapped_log_path else None) or cmd
@@ -12843,7 +12857,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 # wanted them used to parse the whole document again, once
                 # per snapshot, on every page load.
                 _dump_resource(args.output, report, model)
-            if args.run_dir:
+            if args.run_dir and wrapped_log_path is not None:
                 # Best-effort, and after the report is on disk: a build that
                 # failed early produces a log with no `Targets:` line, and
                 # losing the Plane 2 capture over that would throw away the

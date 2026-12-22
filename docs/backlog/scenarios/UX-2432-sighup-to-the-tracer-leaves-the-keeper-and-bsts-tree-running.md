@@ -49,8 +49,8 @@ base, SIGHUP to an ordinary capture: exit -1, bst, its casd and the keeper left,
 the same: exit 129, no process of the capture and no scratch left; under nohup the build completes, exit 0
 ```
 
-Cells: `test_a_closed_terminal_ends_the_capture_with_its_books[None]` (one SIGHUP, the keeper and the fake bst gone),
-`test_nohup_keeps_its_sighup_ignored`.
+Cells: `test_a_closed_terminal_ends_the_capture_with_its_books[None]` (one SIGHUP, the fake bst gone),
+`test_nohup_keeps_its_sighup_ignored`, and `test_a_hangup_under_the_keeper_leaves_no_keeper` for `--bst-patch jobserver`.
 
 ### Mutations verified red and reverted (1)
 

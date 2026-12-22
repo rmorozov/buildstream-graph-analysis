@@ -1992,7 +1992,9 @@ Every code below is `bga/exceptions.py`'s `EXIT_CODES`; the two are compared
 by `tests/unit/test_the_exit_table_derives_from_the_codes.py`.
 
 - `0`: Success.
-- `1`: General error (e.g., invalid arguments, missing files) — including
+- `1`: General error (e.g., invalid arguments, missing files); a capture,
+  `bga snapshot` or `bga doctor` that would have exited `0` but whose stdout
+  a file or a full disk refused, which stderr names (`UX-1931`); and
   argparse's own usage errors (unrecognized flag, invalid choice, missing
   positional), which `UX-574` moved here from argparse's default `2` so a CI
   job reading `2` can trust it means the run could not be read.
@@ -2029,7 +2031,12 @@ by `tests/unit/test_the_exit_table_derives_from_the_codes.py`.
   third `SIGKILL`s what remains. When the command is a wrapper script, that
   is the wrapper's session and each `bst` it ran, and whatever else it started
   in a session of its own (`setsid service &`) is left running and named on
-  stderr (`UX-1931`).
+  stderr (`UX-1931`). A process whose parent had left before the first signal
+  is neither ended nor named. Under `--bst-patch jobserver` the third Ctrl-C
+  waits for `bst`'s keeper, which drains the build's tree first (15 s
+  measured). A `bst` that writes to your terminal itself (no `--wrapped-log`
+  or `--run-dir`) asks what to do at a Ctrl-C, and gets `SIGTERM` instead when
+  the terminal closed or a `SIGTERM` came, since nobody is there to answer.
 
 This table is `bga`'s own codes; `bga snapshot` does not map into it for
 the wrapped build's outcome (line 194 above) — a `bst` that dies at

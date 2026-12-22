@@ -4,6 +4,7 @@ Each cell is a whole capture over `tests/capture_cells.py`'s fake `bst`, whose c
 
 import contextlib
 import ctypes
+import json
 import os
 import signal
 import subprocess
@@ -98,6 +99,143 @@ def test_a_sighup_in_the_gzip_leaves_a_whole_archive(tmp_path):
         assert cell.wait() == 128 + HUP
         logs = sorted(path.name for path in cell.where.rglob("plane2.log*"))
         assert logs == ["plane2.log.gz"]
+        assert cell.said().count("SIGHUP") == 1 and "bga: SIGHUP came once the work was over" in cell.said()
+
+
+#: The thread's archive failed, so the snapshot packs the log itself, for longer than any test waits.
+FALLBACK = """
+bga_snapshot.RawLogCompressor.finish = lambda self: self.abandon()
+real = bga_snapshot._compress_raw_log
+def slow(*_args, **_more):
+    open(mark + ".gzip", "w").close()
+    time.sleep(100)
+def pack(snapshot):
+    bga_snapshot.shutil.copyfileobj = slow
+    real(snapshot)
+bga_snapshot._compress_raw_log = pack
+"""
+
+
+def test_a_ctrl_c_ends_the_snapshots_own_packing(tmp_path):
+    with Cell(tmp_path, drive="snapshot", patch=FALLBACK, CELL_SECONDS="0.1") as cell:
+        cell.start()
+        cell.built(".gzip")
+        cell.kill(INT)
+        assert cell.wait() == 128 + INT
+        assert [path.name for path in cell.where.rglob("plane2.log*")] == ["plane2.log"]
+
+
+def test_a_ctrl_c_between_the_capture_and_its_gzip_keeps_the_archive(tmp_path):
+    """The snapshot's own span from the capture's return to the gzip is held."""
+    patch = 'hit(bga_snapshot, "_remove_capture_pid", 2)'
+    with Cell(tmp_path, drive="snapshot", patch=patch, CELL_SECONDS="0.1") as cell:
+        cell.start()
+        assert cell.wait() == 128 + INT
+        assert [path.name for path in cell.where.rglob("plane2.log*")] == ["plane2.log.gz"]
+
+
+@pytest.mark.parametrize("drive", ["capture", "snapshot"])
+def test_a_hangup_waits_for_the_report(tmp_path, drive):
+    """CUTTABLE: a SIGHUP as the report is written, or as a snapshot closes its tail, is recorded and the work goes on."""
+    patch = 'hit(t, "_dump_report", 1)' if drive == "capture" else 'hit(bga_snapshot, "_close_tail", 1)'
+    with Cell(tmp_path, drive=drive, patch=patch, CELL_SECONDS="0.1") as cell:
+        cell.start()
+        assert cell.wait() == 128 + HUP
+        if drive == "capture":
+            assert json.loads(cell.out.read_text())["wrapped_command_exit_code"] == 0
+        else:
+            assert [json.loads(path.read_text())["complete"] for path in cell.where.rglob("tail.json")] == [True]
+
+
+def test_a_signal_as_the_build_starts_still_lets_it_stop(tmp_path):
+    """From the pool on nothing raises between two named spans: here `start_build` had not handed its process over."""
+    patch = """
+real = t.start_build
+def start(*args, **more):
+    proc = real(*args, **more)
+    while not os.path.exists(mark): time.sleep(0.01)
+    os.kill(os.getpid(), 15)
+    time.sleep(0.01)
+    return proc
+t.start_build = start
+"""
+    with Cell(tmp_path, patch=patch, log=False) as cell:
+        cell.start()
+        assert cell.wait() == 128 + TERM
+        assert cell.ended() == "stopped" and cell.left() == {}
+
+
+def test_a_signal_ends_the_wait_for_a_show_beside_the_build(tmp_path):
+    """The build ended first and its `bst show` runs on: that wait is held, and polls for a signal."""
+    patch = """
+import functools
+from tools.bst_show_beside import ShowBeside
+t.show_beside_for = lambda project, cmd, *_: ShowBeside(
+    project, 4, functools.partial(t.read_jobserver_bst_show, project, cmd), lambda *_: {})
+"""
+    with Cell(tmp_path, mode="slowshow", patch=patch, CELL_SECONDS="0.1", BGA_ADMISSION="0") as cell:
+        cell.start()
+        cell.built(".ended.core.bst")
+        capture_cells.time.sleep(0.5)
+        cell.kill(TERM)
+        began = capture_cells.time.monotonic()
+        assert cell.wait() == 128 + TERM
+        assert capture_cells.time.monotonic() - began < 40, "the show was waited out"
+        assert cell.left() == {}
+
+
+def test_a_hangup_after_a_ctrl_c_does_not_escalate(tmp_path):
+    """A SIGHUP after the first signal is no press: the terminal closing behind a Ctrl-C asks for nothing more."""
+    with Cell(tmp_path, CELL_STOP_S="2.5") as cell:
+        cell.start()
+        cell.built()
+        cell.kill(INT, HUP, gap=1.2)
+        assert cell.wait() == 128 + INT
+        assert "sending SIGTERM" not in cell.said()
+        _whole(cell)
+
+
+def test_a_second_ctrl_c_ends_one_stage_and_not_the_next(tmp_path):
+    """`bst` ignores SIGINT and needs 1.5 s to stop at the SIGTERM the second one brings."""
+    with Cell(tmp_path, mode="slow", CELL_STOP_S="1.5") as cell:
+        cell.start()
+        cell.built()
+        cell.kill(INT, INT, gap=1.2)
+        assert cell.wait() == 128 + INT
+        assert "sending SIGTERM" in cell.said() and "sending SIGKILL" not in cell.said()
+        _whole(cell)
+
+
+@pytest.mark.parametrize("first", ["hangup", "SIGTERM", "Ctrl-C, hangup", "Ctrl-C"])
+def test_a_bst_on_the_terminal_is_asked_only_by_a_ctrl_c(tmp_path, first):
+    """With no pipe of ours `bst` answers SIGINT with a prompt: one nobody can answer would hold the stop for the grace.
+    The fake "asks" and hears no SIGTERM after a SIGINT; "slow" stops at the SIGTERM alone, "graceful" at the SIGINT."""
+    mode = {"Ctrl-C": "graceful", "Ctrl-C, hangup": "slow"}.get(first, "asks")
+    with Cell(tmp_path, mode=mode, log=False) as cell:
+        master = cell.on_terminal()
+        cell.built()
+        if first.startswith("Ctrl-C"):
+            os.write(master, b"\x03")
+            capture_cells.time.sleep(1.2)
+        if "hangup" in first:
+            master = os.close(master)
+        elif first == "SIGTERM":
+            cell.kill(TERM)
+        assert cell.wait() == 128 + {"h": HUP, "S": TERM, "C": INT}[first[0]]
+        assert cell.ended() == "stopped" and cell.bst_ended_before_the_pool() and cell.left() == {}
+        if master is not None:
+            os.close(master)
+
+
+def test_a_hangup_under_the_keeper_leaves_no_keeper(tmp_path):
+    """UX-2432, `--bst-patch jobserver`: the keeper is bst's parent, in a session of its own."""
+    with Cell(tmp_path, patch=capture_cells.KEEPER) as cell:
+        master = cell.on_terminal()
+        cell.built()
+        assert [line for line in capture_cells.tagged(cell.tag).values() if "jobserver/keeper.py" in line]
+        os.close(master)
+        assert cell.wait() == 128 + HUP
+        _whole(cell)
 
 
 @pytest.mark.parametrize("shell", ["bash", "sh"])
@@ -111,6 +249,18 @@ def test_a_wrapper_stops_at_the_build_the_signal_ended(tmp_path, shell):
         assert cell.wait() == 128 + INT
         assert cell.ended() == "stopped"
         assert not os.path.exists(f"{cell.mark}.second.bst"), "the wrapper went on to its next build"
+        assert cell.left() == {}
+
+
+@pytest.mark.parametrize("shell", ["bash", "sh"])
+def test_a_build_a_script_put_in_the_background_is_told_to_stop(tmp_path, shell):
+    """The shell starts it with SIGINT ignored, so its shim passes none on: `bst` gets ours."""
+    with Cell(tmp_path, wrapper=f"#!/usr/bin/env {shell}\nbst build core.bst &\nwait\n") as cell:
+        cell.start()
+        cell.built()
+        cell.kill(INT)
+        assert cell.wait() == 128 + INT  # well inside the grace of 300 s
+        assert cell.ended() == "stopped"
         assert cell.left() == {}
 
 
@@ -134,7 +284,8 @@ def _entry(body: str, **popen) -> subprocess.Popen:
     code += textwrap.indent(textwrap.dedent(body), "    ") + "\nsys.exit(c.entry(body, process=True))"
     env = {**os.environ, "PYTHONPATH": str(capture_cells.REPO)}
     env.pop("PYTHONUNBUFFERED", None)
-    return subprocess.Popen([sys.executable, "-c", code], env=env, stderr=subprocess.PIPE, text=True, **popen)
+    more = {"preexec_fn": capture_cells.dispositions, "stderr": subprocess.PIPE, "text": True, **popen}
+    return subprocess.Popen([sys.executable, "-c", code], env=env, **more)
 
 
 @pytest.mark.parametrize("ending", ["return 0", "sys.exit(2)", "raise OSError(28, 'full')", "sys.exit('why')"])
@@ -172,10 +323,10 @@ def test_a_signal_while_the_last_output_waits_changes_nothing(tmp_path):
         assert proc.stderr.readline() == "up\n"
         proc.send_signal(TERM)
         capture_cells.until(over.exists)
-        capture_cells.time.sleep(0.3)  # into the flush
+        capture_cells.time.sleep(1.2)  # into the flush, and past the first one's twins
         assert proc.poll() is None
-        proc.send_signal(INT)  # its twin by the clock: it still ends the wait
-        assert "Traceback" not in proc.communicate(timeout=60)[1]
+        proc.send_signal(INT)
+        assert "Traceback" not in proc.communicate(timeout=40)[1]  # not the 60 s a report waits
         assert proc.returncode == 128 + TERM
     finally:
         proc.kill()
@@ -188,6 +339,28 @@ def test_a_signal_while_the_interpreter_exits_says_nothing():
     proc = _entry("import atexit; atexit.register(lambda: (os.kill(os.getpid(), signal.SIGINT), time.sleep(0.01)))")
     assert proc.communicate(timeout=60)[1] == ""
     assert proc.returncode == 0
+
+
+@pytest.mark.parametrize("before", [0, 1])
+def test_the_subreaper_flag_goes_back_to_what_it_was(before):
+    code = f"""
+import ctypes, os, signal
+from tools import capture_owner as c
+def flag():
+    value = ctypes.c_int()
+    ctypes.CDLL(None).prctl(37, ctypes.byref(value), 0, 0, 0)
+    return value.value
+ctypes.CDLL(None).prctl(36, {before}, 0, 0, 0)
+seen = []
+def body():
+    with c.current().held():
+        os.kill(os.getpid(), signal.SIGTERM)
+        seen.append(flag())
+status = c.entry(body, process=True)
+print(status, seen, flag())"""
+    env = {**os.environ, "PYTHONPATH": str(capture_cells.REPO)}
+    done = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60)
+    assert done.stdout == f"{128 + TERM} [1] {before}\n", done.stderr
 
 
 def test_a_swallowed_signal_starts_no_build():
@@ -317,6 +490,6 @@ def test_a_signal_at_every_check_point_of_an_entry_is_its_status(handlers):
 
 
 def test_a_storm_of_signals_leaves_nothing_behind(tmp_path):
-    """Seeded: 1-3 of the three at random times over direct, wrapped and snapshot captures, a refused status write in
-    the odd direct ones. `python3 -m tests.capture_cells 300 4` is the long one."""
+    """Seeded: 1-3 of the three at random times over direct, wrapped and snapshot captures, one with its status write
+    refused, one on a terminal that closes; `capture_cells._wrong_status` says what it accepts. `python3 -m tests.capture_cells 300 4` is the long one."""
     assert capture_cells.storm(tmp_path, 12, workers=3) == []

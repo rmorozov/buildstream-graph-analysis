@@ -2,22 +2,36 @@
 
 `install` rebuilds both; the buffered and text layers, `fileno()`, `isatty()` and the interpreter's exit flush work as
 before, but no write raises: EIO, EPIPE, ENOSPC and any other refusal make the stream quiet, EAGAIN and EINTR wait.
-A write waits `STALL_S` for a reader that stopped reading, then the stream is quiet too: while the owner is `stopping` the
-build, once a signal arrives during a write that is stuck, or on a file already `stalled`. `lost()` names what cut stdout
-short: a refusal by a file or disk, never a reader that left (EPIPE, a hung-up terminal)."""
+Once a signal came, a reader that stopped reading is waited for: `STALL_S` while the build is being stopped, whose file
+is then muted until that stop is over, else `REPORT_S`, muted for good. A counted signal ends such a wait at once.
+`lost()` names what cut stdout short, never a reader that left (EPIPE, a hung-up terminal)."""
 
 import errno
 import io
 import os
 import select
 import sys
+import termios
 import time
 import types
 from typing import Any, Optional
 
 STALL_S = 2.0
+REPORT_S = 60.0
 _CHUNK = select.PIPE_BUF  # a pipe with room takes this much without blocking
-_NOBODY = types.SimpleNamespace(stopping=False, seen=(), stalled=set())
+FOR_GOOD = -1  # no count of stops
+_NOBODY = types.SimpleNamespace(stopping=False, first=None, presses=0, stops=0, stalled={})
+
+
+def is_terminal(fd: int) -> bool:
+    """Whether `fd` is a terminal, one already hung up included: `isatty` says no then."""
+    try:
+        termios.tcgetattr(fd)
+    except termios.error as error:
+        return error.args[0] == errno.EIO
+    except (OSError, ValueError):
+        return False
+    return True
 
 
 def _own_description(fd: int) -> int:
@@ -37,6 +51,7 @@ class Quiet(io.FileIO):
     def __init__(self, fd: int, owner: Any = _NOBODY):
         super().__init__(fd, "wb", closefd=False)
         self.owner, self.refused, self.tty = owner, None, super().isatty()
+        self.terminal, self.cut = is_terminal(fd), False  # `cut`: bytes a stalled reader never got
         self.out = _own_description(fd) if self.tty else fd
         info = os.fstat(fd)
         self.file = info.st_dev, info.st_ino
@@ -50,12 +65,23 @@ class Quiet(io.FileIO):
         if out != self.out:
             os.close(out)
 
+    def _muted(self) -> bool:
+        return self.owner.stalled.get(self.file) in (FOR_GOOD, self.owner.stops)
+
     def write(self, data) -> int:
         view = memoryview(data).cast("B")
-        done, before, stuck = 0, len(self.owner.seen), None
+        if self.refused is None and self._muted():
+            self.cut = True
+        elif self.refused is None:
+            self._write(view)
+        return len(view)
+
+    def _write(self, view) -> None:
+        owner = self.owner
+        done, before, fresh, stuck = 0, owner.presses, owner.first is None, None
         poll = select.poll()  # one per write: two threads may not share a poll
         poll.register(self.out, select.POLLOUT)
-        while self.refused is None and done < len(view):
+        while done < len(view):
             try:
                 if poll.poll(250):
                     done, stuck = done + os.write(self.out, view[done : done + _CHUNK]), None
@@ -64,13 +90,17 @@ class Quiet(io.FileIO):
                 time.sleep(0.05)  # room for less than this write needs
             except OSError as error:
                 self.refused = error.errno or errno.EIO
-                break
-            hurried = self.owner.stopping or len(self.owner.seen) != before or self.file in self.owner.stalled
-            stuck = (stuck or time.monotonic()) if hurried else None
-            if stuck is not None and time.monotonic() - stuck >= STALL_S:
-                self.refused = errno.ETIMEDOUT
-                self.owner.stalled.add(self.file)
-        return len(view)
+                return
+            except KeyboardInterrupt:
+                if not poll.poll(0):
+                    owner.stalled[self.file], self.cut = FOR_GOOD, True
+                raise
+            stuck = stuck or time.monotonic()
+            limit = STALL_S if owner.stopping else REPORT_S if owner.first is not None else float("inf")
+            if owner.presses != before or time.monotonic() - stuck >= limit:
+                # in a stop, or at the signal that brings one, the report is still owed to a reader that comes back
+                owner.stalled[self.file], self.cut = owner.stops if owner.stopping or fresh else FOR_GOOD, True
+                return
 
 
 def _quiet(stream) -> Optional[Quiet]:
@@ -124,6 +154,8 @@ def lost() -> Optional[str]:
     if quiet is None:
         return None
     sys.stdout.flush()
-    if quiet.refused in (None, errno.EPIPE) or quiet.tty:
+    if quiet.terminal or quiet.refused == errno.EPIPE:
         return None
+    if quiet.refused is None:
+        return "its reader stopped reading" if quiet.cut else None
     return os.strerror(quiet.refused)

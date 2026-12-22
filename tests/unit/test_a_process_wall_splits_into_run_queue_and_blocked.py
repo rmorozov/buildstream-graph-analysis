@@ -14,7 +14,7 @@ import subprocess
 
 import pytest
 
-from bga import anonymize, disclosure
+from bga import anonymize, bundle, disclosure
 from tools import bst_native_build_tracer as tracer
 
 CC = shutil.which("cc") or shutil.which("gcc")
@@ -78,6 +78,7 @@ int main(int argc, char **argv) { /* <mode> <seconds> <exit|_exit|direct|plt> [p
     if (is(mode, "texit")) { spawn(how, exits); for (;;) pause(); }
     if (is(mode, "pexit")) { spawn(how, exits); pthread_exit(0); }
     if (is(mode, "texec")) { spin(secs); spawn(how, execs); for (;;) pause(); }
+    if (is(mode, "joinexec")) { pthread_join(spawn(how, spins), 0); execs(0); }
     if (is(mode, "kill_clock")) { refuse(SYS_clock_gettime); now(); } /* no vDSO clock: dead hooked or not */
     if (is(mode, "kill_gettid")) refuse(SYS_gettid);
     if (is(mode, "rewrite")) { int fd = open(argv[4], O_WRONLY | O_TRUNC); if (write(fd, "boottime 9 0\n", 13) != 13) _exit(77); close(fd); }
@@ -102,10 +103,20 @@ int strcmp(const char *a, const char *b) { (void)a; (void)b; __builtin_trap(); }
 __attribute__((destructor)) static void late(void) { int e = errno; if (getenv("SAY_ERRNO")) { printf("errno=%d\n", e); fflush(stdout); } }
 """
 
+#: A program's own getrusage, exported because libc has the name, answers only once main has run.
+OWN_C = r"""
+#include <sys/time.h>
+struct rusage { struct timeval ut, st; long rest[14]; };
+static struct rusage *ready, zero;
+int getrusage(int who, struct rusage *r) { (void)who; if (!ready) __builtin_trap(); *r = *ready; return 0; }
+int main(void) { ready = &zero; return 3; }
+"""
+
 #: The test build: the group-CPU gate opened, so a refusal is the gate named, and both /proc files from the environment.
 GATES_OPEN = [
     "-DSCHED_SLACK_NS=1000000000000",
-    '-DSCHEDSTAT_PATH=(getenv("T_SCHEDSTAT")?getenv("T_SCHEDSTAT"):"/proc/self/schedstat")',
+    '-DSCHEDSTAT_PATH=({static int n; const char *a = getenv("T_SCHEDSTAT"), *b = getenv("T_SCHEDSTAT_B"); '
+    'b && n++ % 2 ? b : a ? a : "/proc/self/schedstat";})',
     '-DTIMENS_PATH=(getenv("T_TIMENS")?getenv("T_TIMENS"):"/proc/self/timens_offsets")',
 ]
 
@@ -120,6 +131,8 @@ def built(tmp_path_factory):
     shared = [CC, "-shared", "-fPIC", "-O2"]
     builds = [subprocess.Popen([*shared, "-o", str(where / "hook.so"), tracer._HOOK_C, "-ldl"])]
     builds.append(subprocess.Popen([*shared, *GATES_OPEN, "-o", str(where / "open.so"), tracer._HOOK_C, "-ldl"]))
+    (where / "own.c").write_text(OWN_C)
+    subprocess.run([CC, "-O2", "-fno-builtin", "-o", str(where / "own"), str(where / "own.c")], check=True)
     late = [*shared, "-fno-builtin", "-o", str(where / "liblate.so"), str(where / "late.c")]
     subprocess.run(late, check=True)
     probe = [CC, "-O2", "-pthread", "-o", str(where / "probe"), str(where / "probe.c"), f"-L{where}"]
@@ -239,9 +252,20 @@ def test_a_joined_threads_cpu_is_no_part_of_a_measured_window(built, tmp_path, s
     assert [each is not None for _, each in ends] == [words], ends
 
 
-def test_an_image_a_thread_execd_and_both_dash_levels_carry_words(built, tmp_path):
-    _done, ends = _run(built, tmp_path / "trace.log", "texec", 0.01, "plt")
-    assert [words is not None for _, words in ends] == [True], ends
+@pytest.mark.parametrize("mode", ["texec", "joinexec"])
+def test_threads_before_the_last_exec_give_no_words(built, tmp_path, mode):
+    """The life word is one task's; the open build measures it, so the default's refusal is the since-fork CPU gate's."""
+    for hook, words in (("hook.so", False), ("open.so", True)):
+        _done, ends = _run(built, tmp_path / "trace.log", mode, 0.01, "plt", hook=hook)
+        assert [each is not None for _, each in ends] == [words], (hook, ends)
+
+
+def test_start_never_calls_a_programs_own_getrusage(built, tmp_path):
+    env = _env(built, tmp_path / "trace.log")
+    assert subprocess.run([str(built / "own")], env=env, timeout=60).returncode == 3
+
+
+def test_both_dash_levels_carry_words(built, tmp_path):
     if shutil.which("dash") is None:
         pytest.skip("this shell is not installed on the host")
     inner = f"{built / 'probe'} spin 0.02 exit; true"
@@ -262,7 +286,14 @@ def test_a_kill_filter_after_start_leaves_the_status_alone(built, tmp_path, mode
 
 @pytest.mark.parametrize(
     ("text", "words"),
-    [("12 3 4\n", True), (None, False), ("0 0 0\n", False), ("12a 3 4\n", False), ("12:3 4\n", False)],
+    [
+        ("12 3 4\n", True),
+        (None, False),
+        ("0 0 0\n", False),
+        ("12a 3 4\n", False),
+        ("12:3 4\n", False),
+        ("9" * 24 + " 3 4\n", False),
+    ],
 )
 def test_a_schedstat_that_is_absent_zero_or_malformed_gives_no_words(built, tmp_path, text, words):
     path = tmp_path / "schedstat"
@@ -270,6 +301,16 @@ def test_a_schedstat_that_is_absent_zero_or_malformed_gives_no_words(built, tmp_
         path.write_text(text)
     _done, ends = _run(built, tmp_path / "trace.log", "spin", 0.001, "exit", hook="open.so", T_SCHEDSTAT=path)
     assert [each is not None for _, each in ends] == [words] and " nivcsw=" in ends[0][0], ends
+
+
+@pytest.mark.parametrize(("after", "words"), [("12 3 4\n", True), ("12 4 4\n", False), ("12 3 5\n", False)])
+def test_a_wait_or_an_arrival_across_the_clock_read_gives_no_words(built, tmp_path, after, words):
+    """Every second read is the one after the clock, on each of the three tries."""
+    (tmp_path / "a").write_text("12 3 4\n")
+    (tmp_path / "b").write_text(after)
+    paths = {"T_SCHEDSTAT": tmp_path / "a", "T_SCHEDSTAT_B": tmp_path / "b"}
+    _done, ends = _run(built, tmp_path / "trace.log", "spin", 0.001, "exit", hook="open.so", **paths)
+    assert [each is not None for _, each in ends] == [words], ends
 
 
 def test_a_time_namespace_that_moved_gives_no_words_and_an_absent_one_moves_nothing(built, tmp_path):
@@ -302,6 +343,7 @@ FIELDS = {"run_ns": 4000000, "runq_ns": 5000000, "span_ns": 10000000, "life_runq
 def _process(pid, sched=SCHED, element="e.bst", spine=False, box="inv-a"):
     head = f"pid={pid} ppid=1 ts={{}} element={element} inv={box}"
     rusage = "utime=0.004000 stime=0.001000 cutime=0.0 cstime=0.0 maxrss_kb=9 cmaxrss_kb=0"
+    rusage += " inblock=0 oublock=8 majflt=0 minflt=90 nvcsw=1 nivcsw=2"
     lines = [f"START {head.format(pid)} argv=whole cmd=cc a.c"]
     lines.append(f"END {head.format(pid + 0.5)} {rusage} {sched + ' ' if sched else ''}argv=whole cmd=cc a.c")
     if spine:
@@ -377,8 +419,11 @@ def test_an_old_capture_prints_one_unmeasured_line_and_no_zero(tmp_path):
     assert (cpu_time["total_runq_us"], cpu_time["total_runq_cpu_us"]) == (None, None)
 
 
-def test_an_anonymized_log_keeps_the_words(tmp_path):
+def test_an_anonymized_log_reads_back_the_words(tmp_path):
     pmap = anonymize.PseudonymMap(str(tmp_path / "map.json"))
-    end = _process(5).splitlines()[1]
-    out = anonymize.tokenize_line(end + "\n", b"k" * 32, pmap, disclosure.VOCABULARIES["binary"].allowed)
-    assert f" {SCHED} " in out, out
+    allowed = disclosure.VOCABULARIES["binary"].allowed
+    log = _process(5, SCHED + " start=77").splitlines(keepends=True)
+    (record,) = _records(
+        tmp_path, *(anonymize.tokenize_line(line, b"k" * 32, pmap, allowed, bundle._public_words()) for line in log)
+    )
+    assert {key: record.get(key) for key in FIELDS} == FIELDS

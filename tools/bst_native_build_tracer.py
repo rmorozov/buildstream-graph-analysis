@@ -9599,7 +9599,7 @@ def compute_cpu_time(records: list[dict]) -> dict:
 
 _RUNQ_UNMEASURED = (
     "the capture's hook predates the measurement, the kernel offers no /proc/self/schedstat, or every process ran "
-    "a second thread"
+    "a second thread or was seen by the spine alone"
 )
 
 
@@ -9612,8 +9612,7 @@ def _runq_totals(per_element: dict) -> dict:
         "runq_measured_processes": sum(e["runq_measured"] for e in waited),
         "runq_unmeasured_processes": sum(e["runq_unmeasured"] for e in per_element.values()),
         "runq_note": (
-            "Run-queue wait (/proc/self/schedstat) of processes whose last image ran one thread only, each since its "
-            "fork. It includes cgroup CPU throttling (v1 measured, v2 not). In a process record, off_cpu is time "
+            "Run-queue wait (/proc/self/schedstat) of processes that ran one thread only, each since its fork. It includes cgroup CPU throttling (v1 measured, v2 not). In a process record, off_cpu is time "
             "blocked, stopped or stolen by the host."
             if waited
             else _RUNQ_UNMEASURED

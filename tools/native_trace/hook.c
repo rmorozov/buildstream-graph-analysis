@@ -763,20 +763,20 @@ static int read_schedstat(uint64_t v[3]) {
 }
 
 /* Equal waits and arrivals on both sides of the clock: the caller never left the CPU across it. `late` takes the
- * run time after the clock (START), else before it (END), so a window never holds more run than span. */
+ * run time after the clock (START), else before it (END), so a window never holds more run than span. START folds
+ * the slice in by a raw stat read: a program's own getrusage would run before its main. */
 static int take_snap(struct sched_snap *s, int late) {
     uint64_t a[3], b[3];
+    char stat[64];
     struct timespec ts;
-    int64_t us;
     s->tns_len = read_proc(TIMENS_PATH, s->tns, sizeof(s->tns));
     for (int tries = 0; tries < 3; tries++) {
-        if (!cpu_us(&s->cpu_us) || !read_schedstat(a) || clock_gettime(CLOCK_MONOTONIC_RAW, &ts) != 0 ||
-            !cpu_us(&us) || !read_schedstat(b)) {
+        if ((!late && !cpu_us(&s->cpu_us)) || !read_schedstat(a) || clock_gettime(CLOCK_MONOTONIC_RAW, &ts) != 0 ||
+            (late && read_proc("/proc/self/stat", stat, sizeof(stat)) <= 0) || !read_schedstat(b)) {
             return 0;
         }
         if (a[1] == b[1] && a[2] == b[2]) {
             s->run = late ? b[0] : a[0];
-            s->cpu_us = late ? us : s->cpu_us;
             s->runq = a[1];
             s->at = (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
             return 1;
@@ -786,7 +786,7 @@ static int take_snap(struct sched_snap *s, int late) {
 }
 
 /* END's ` run_ns= runq_ns= span_ns=` over this image and ` life_runq_ns=` since the fork, or "" unless the leader's
- * CPU is the group's (no other thread worked) and the clock's time namespace never moved. */
+ * CPU since the fork is the group's (no other thread worked, in an earlier image either) and the clock's time namespace never moved. */
 static void format_sched(char *buf, size_t size) {
     static struct sched_snap now; /* off a small signal stack, as write_trace_line's line */
     int saved = errno;
@@ -795,7 +795,7 @@ static void format_sched(char *buf, size_t size) {
     errno = saved;
     if (!ok || now.run < g_began.run || now.runq < g_began.runq || now.at < g_began.at ||
         now.tns_len != g_began.tns_len || strncmp(now.tns, g_began.tns, sizeof(now.tns)) != 0 ||
-        (now.cpu_us - g_began.cpu_us) * 1000 > (int64_t)(now.run - g_began.run) + SCHED_SLACK_NS) {
+        now.cpu_us * 1000 > (int64_t)now.run + SCHED_SLACK_NS) {
         return;
     }
     int n = snprintf(buf, size,

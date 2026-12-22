@@ -5,6 +5,7 @@
 import contextlib
 import errno
 import os
+import select
 import threading
 import time
 from typing import Optional
@@ -154,6 +155,10 @@ def _read_usage_s(path: str) -> Optional[float]:
         return None
 
 
+#: UX-2666: how long a due memory withdraw waits in its tick for a token some make returns.
+TOKEN_WAIT_S = 0.1
+
+
 class PoolController:
     """UX-845: the jobserver as a client of its own FIFO.
 
@@ -163,9 +168,9 @@ class PoolController:
     the pool by at most one token: two consecutive samples below
     `capacity - 1` write a `+`; a sample above `capacity`, or PSI above
     `JOBSERVER_POOL_PSI_BOUND`, reads one token back - non-blocking, so a
-    tick where every token is held records `withdraw_held` and does
-    nothing, and the pool shrinks on whichever later tick finds a token
-    to read. `busy_cores`/`psi_some10` passed to `tick()` let a caller
+    tick where every token is held records `withdraw_held`, and the pool
+    shrinks on whichever later tick finds a token to read; patched, it
+    posts a ticket (UX-2221), and a memory one waits for a token (UX-2666). `busy_cores`/`psi_some10` passed to `tick()` let a caller
     (the guard) script the series directly instead of reading `/proc`.
 
     UX-852: `start()` also runs `audit_leaks()` on its own
@@ -237,12 +242,15 @@ class PoolController:
         # UX-1134: with no plan, measured RSS gates each `+` (`trace_log`/`decisions` given only then).
         meminfo = psi_paths.get("meminfo") or _MEMINFO_PATH
         cgroup = (psi_paths.get("cgroup_root") or _CGROUP_ROOT, psi_paths.get("self_cgroup") or _SELF_CGROUP)
+        patched = bool(psi_paths.get("patched"))
         self.memory_gate = (
             MemoryGate(
                 psi_paths["trace_log"],
                 psi_paths["decisions"],
-                lambda: read_build_memory(meminfo, *cgroup)[0],
+                lambda: read_build_memory(meminfo, *cgroup, active=patched)[0],
                 psi_paths.get("proc_root") or "/proc",
+                patched=patched,
+                opened=self.pool,
             )
             if psi_paths.get("trace_log") and psi_paths.get("decisions")
             else None
@@ -374,7 +382,20 @@ class PoolController:
             action = "withdraw"
         else:
             self._post(cause, reason)
+            if psi_mem_over and self._await_token():
+                action = "withdraw"
         return action, cause, reason
+
+    def _await_token(self) -> bool:
+        """UX-2666: patched, a memory withdraw with nothing unread waits `TOKEN_WAIT_S` for a make's returned token, which
+        another make retakes before a tick can see it. The ticket stays out: the next tick reads it back or books it."""
+        end, ready = time.monotonic() + TOKEN_WAIT_S, select.poll()
+        ready.register(self.fd, select.POLLIN)
+        while self.tickets is not None and (left := end - time.monotonic()) > 0:
+            if ready.poll(left * 1000) and self._try_withdraw():
+                self.pool -= 1
+                return True
+        return False
 
     def _post(self, cause: str, reason: str) -> None:
         """UX-2221: a due withdraw the vault could not pay asks the scheduler's next release for its token."""
@@ -420,7 +441,7 @@ class PoolController:
         table = _proc_table(self._proc_root, starts)
         for gate in (self.memory_gate, self.gate_memory):
             if gate is not None:
-                gate.tick_table = table
+                gate.tick_table, gate.tick_starts = table, starts
         load = joined_load(self._decisions, starts, self.capacity)
         return (None, None) if load is None else (self.pool + len(load), min(self.capacity, sum(load)))
 
@@ -471,15 +492,19 @@ class PoolController:
         self._since_add = 0
         return "add", "own_demand", f"own {self.own}<target {self.target}"
 
-    def _withdraw_over_width(self) -> bool:
-        """UX-1339: the width already out does not fit the memory - read one unread token back."""
-        if not (self.memory_gate and self.pool > 0 and self.memory_gate.over(self.pool)):
-            return False
+    def _withdraw_over_width(self) -> Optional[bool]:
+        """UX-1339: the width already out does not fit the memory - read one unread token back. UX-2660: under the
+        patch with none unread, ask the scheduler's next release for its token. True: withdrawn; False: due and held; None: nothing to do."""
+        gate = self.memory_gate
+        if not (gate and self.pool > 0 and (due := gate.over(self.pool))):
+            return None
         if (_count_tokens(self.fd) or 0) > 0 and self._try_withdraw():
             self.pool -= 1
-            self.memory_rss_withdraws += 1
             return True
-        return False
+        if self.tickets is None or due == "unread":
+            return None
+        self._post("rss_over_width", "rss over width")
+        return self._await_token()
 
     def _handle_underload(self, busy_cores: float) -> tuple[str, str, str]:
         """Below `capacity - 1` - the two-sample hysteresis before a
@@ -536,8 +561,8 @@ class PoolController:
         elif busy_cores is not None:
             self._below_streak = 0
             action, cause, reason = self._handle_in_band(busy_cores, psi_mem10)
-        if action == "hold" and self._withdraw_over_width():
-            action, cause, reason = "withdraw", "rss_over_width", "rss over width"
+        if action == "hold" and (taken := self._withdraw_over_width()) is not None:
+            action, cause, reason = "withdraw" if taken else "withdraw_held", "rss_over_width", "rss over width"
         self._count_move(action, cause, reason)
         row = {
             "t_us": int(time.time() * 1_000_000),
@@ -558,6 +583,7 @@ class PoolController:
             self._memory_withdrew()
         if action in ("add", "withdraw"):
             self.moves += 1
+            self.memory_rss_withdraws += cause == "rss_over_width"
             self.memory_psi_withdraws += reason.startswith("memory psi") and action == "withdraw"
 
     def _close_tick(self, row: dict, psi_mem10: Optional[float]) -> dict:

@@ -256,6 +256,15 @@ _HELD = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)  # the signals a Python h
 _RESTORE_TRIES = 3  # a restore a raise cut short is run again this many times
 
 
+def capture_owner():
+    """UX-1931: the capture's live signal owner, known by the handler it installed; None for any other caller.
+    Read by attribute: this package imports nothing of `tools`."""
+    if threading.current_thread() is not threading.main_thread():
+        return None
+    found = [getattr(signal.getsignal(sig), "__self__", None) for sig in (*_HELD, signal.SIGQUIT)]
+    return next((owner for owner in found if getattr(owner, "owns_the_capture", False)), None)
+
+
 class _Held:
     """UX-1700: one `_signals_held` block's signals, recorded until `closed`; then each goes to the handler it
     replaced, so a restore a raise cut short leaves no handler that swallows one."""
@@ -278,6 +287,11 @@ def _signals_held():
     it landed in - a raise there loses what the write moved. Elsewhere no handler runs, so nothing is swapped."""
     if threading.current_thread() is not threading.main_thread():
         yield
+        return
+    owner = capture_owner()
+    if owner is not None:  # UX-1931: the capture's owner records it
+        with owner.held():
+            yield
         return
     block = _Held()
     before = signal.pthread_sigmask(signal.SIG_BLOCK, [])

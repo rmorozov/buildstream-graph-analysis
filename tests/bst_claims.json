@@ -122,6 +122,16 @@
       "read": "buildstream/_messenger.py:298-319 (timed_activity: elapsed = datetime.datetime.now() - timedata.start_time, at 312 and 317)"
     },
     {
+      "id": "a-sigint-as-its-handler-goes-up-hangs-it",
+      "claim": "`bst build` hangs in its own job termination on a SIGINT that comes within about 0.1 s of the scheduler setting its SIGINT handler",
+      "sites": [
+        {"path": "tools/bst_run_wrapped.py", "anchor": "UX-1931: BuildStream 2.8.2 hangs on a SIGINT"}
+      ],
+      "confirmed_on": "2.8.2",
+      "confirmed_by": "UX-1931",
+      "read": "measured, bst alone, one SIGINT after SigCgt first shows it: 4 of 4 hung at 0 s, 0 of 4 at 0.2 s; the handler is buildstream/_scheduler/scheduler.py:508 (_connect_signals), the jobs' end :517 (_terminate_jobs_real)"
+    },
+    {
       "id": "no-buildbox-run-bubblewrap-binary",
       "claim": "no `buildbox-run-bubblewrap` binary ships with BuildStream; only the single-layer `buildbox-run` does",
       "sites": [

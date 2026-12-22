@@ -90,6 +90,7 @@ CONSUMERS = {
     "_copy_gate_state": (),  # UX-1859: its copy is `_copy_regular`, held above
     "shutil.copytree": "a link copied as a link, a file through `_copy_regular` (its keywords checked)",
     "publish_raw_log": "`move_out` opens O_NOFOLLOW | O_NONBLOCK and moves a regular file only (checked)",
+    "interrupts.cut": "UX-1931: the span `publish_raw_log`, above, runs in",
     "compile_hook": BEFORE,
     "compile_spine": BEFORE,
     "compile_token": BEFORE,

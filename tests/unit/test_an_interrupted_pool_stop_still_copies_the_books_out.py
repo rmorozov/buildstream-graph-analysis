@@ -27,6 +27,7 @@ import pytest
 from bga import progress
 from tests.unit.test_the_pool_owns_its_fds_from_open_to_close import STATUS, STEPS, _Build, _capture, refuse_a_dump
 from tools import bst_native_build_tracer as tracer
+from tools import capture_owner
 from tools.jobserver import lifecycle
 
 ROWS = 8  # lines in each file the fake shim writes
@@ -241,6 +242,7 @@ def test_a_second_interrupt_in_the_raw_copy_cuts_it_and_names_the_kept_log(tmp_p
         _interrupt()  # the second Ctrl-C, while the copy is still inside its step
 
     monkeypatch.setattr(tracer, "_copy_into", paced)
+    monkeypatch.setattr(capture_owner, "PAIR_S", 0)  # however fast the pool's joins were, this one is no twin
     caught, _ = _twice(tmp_path, monkeypatch)
     assert isinstance(caught, tracer.CaptureInterrupted) and "interrupted" in (caught.raw_log_refused or ""), caught
     assert not (tmp_path / "trace.log").exists(), "a cut copy is never left to be parsed as the whole trace"
@@ -255,6 +257,7 @@ def test_a_second_interrupt_at_the_raw_steps_edge_still_leaves_the_raw_log_and_t
         return real(*args, **kw)
 
     monkeypatch.setattr(tracer, "publish_raw_log", edge)
+    monkeypatch.setattr(capture_owner, "PAIR_S", 0)  # as above
     caught, _ = _twice(tmp_path, monkeypatch)
     assert isinstance(caught, tracer.CaptureInterrupted) and caught.raw_log_refused is None, caught
     _assert_the_books_are_out(tmp_path, caught)

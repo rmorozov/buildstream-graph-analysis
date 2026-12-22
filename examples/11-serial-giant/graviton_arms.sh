@@ -42,6 +42,8 @@
 set -eu
 MODE=$1
 PROJ=$(cd "$(dirname "$0")" && pwd)
+[ "$MODE" = gate ] || [ -x /usr/bin/time ] || { echo "$0: needs /usr/bin/time, which times each build (apt install time)" >&2; exit 2; }  # UX-2504
+(cd -P "$PROJ/../.." && PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python3 -m tools.host_preflight $([ "$MODE" != memcap ] || echo --memory-cgroup) "$PROJ")  # UX-2551
 OUT=${OUT:-$PWD/arms}
 mkdir -p "$OUT/xdg"
 . "$PROJ/../own_cache.sh"  # UX-2500: the caller's cache is never the one wiped
@@ -51,7 +53,6 @@ printf 'cache:\n  quota: 20G\n  reserved-disk-space: 2G\n' > "$XDG_CONFIG_HOME/b
 OLDPWD_REPO=$(cd "$PROJ/../.." && pwd)
 [ "$MODE" != patched ] || printf 'logging:\n  message-format: |\n\n    [%%{wallclock-us}][%%{elapsed}][%%{key}][%%{element}] %%{action} %%{message}\n' >> "$XDG_CONFIG_HOME/buildstream2.conf"  # stdout arrives batched; the message's own clock does not
 [ "$MODE" != gate ] || exec env OUT="$OUT" "$PROJ/../20-forced-width/arms.sh"
-[ -x /usr/bin/time ] || { echo "$0: needs /usr/bin/time, which times each build (apt install time)" >&2; exit 2; }  # UX-2504
 [ "$MODE" != noharm ] || PROJ=$(cd "$PROJ/../10-jobserver" && pwd)  # four parallel elements: a graph that already fills the cores
 { [ "$MODE" = mixed ] || [ "$MODE" = mixed8 ]; } && PROJ=$(cd "$PROJ/../13-mixed-graph" && pwd)  # the giant plus 24 single-core elements, all ready at once
 OPTS=
@@ -70,7 +71,8 @@ fi
 if [ "$MODE" = memcap ]; then  # this shell and every child in a 20G cgroup; the host keeps its RAM
     CG=/sys/fs/cgroup/bga-cap
     echo +memory | sudo -n tee /sys/fs/cgroup/cgroup.subtree_control >/dev/null || true
-    sudo -n mkdir -p "$CG" && echo 20G | sudo -n tee "$CG/memory.max" >/dev/null && echo $$ | sudo -n tee "$CG/cgroup.procs" >/dev/null
+    sudo -n mkdir -p "$CG" && echo 20G | sudo -n tee "$CG/memory.max" >/dev/null && echo $$ | sudo -n tee "$CG/cgroup.procs" >/dev/null || {
+        echo "$0: no 20G cap could be set at $CG; nothing was built" >&2; exit 1; }  # uncapped, it reads the host
     echo "::notice title=memcap::$(cat /proc/self/cgroup) max $(cat "$CG/memory.max")"
 fi
 if [ "$MODE" = latepeak ]; then
@@ -341,6 +343,6 @@ for k in ("per_element_parallelism", "jobserver_decisions", "jobserver_pool"):
     print(k, json.dumps(r.get(k))[:1500])' "$OUT/diag.json"
         find "$OUT/run-diag" -maxdepth 2 | head -40
         exit 0 ;;
-    *) echo "usage: $0 pairs|cap3|heavy|width|uneven|noharm|mixed|mixed8|grant|twogiants|widechain|memgiant|latepeak|recc|gate|patched|patchedcpu|overhead|diag" >&2; exit 2 ;;
+    *) echo "usage: $0 pairs|cap3|heavy|width|uneven|noharm|mixed|mixed8|grant|twogiants|widechain|memgiant|memcap|twomemgiants|latepeak|recc|gate|patched|patchedcpu|overhead|diag" >&2; exit 2 ;;
     esac
 done

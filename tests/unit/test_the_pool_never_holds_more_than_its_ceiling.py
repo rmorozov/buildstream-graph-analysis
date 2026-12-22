@@ -1947,6 +1947,7 @@ _SITES = {
     ("PoolController._try_withdraw", "os.read"): (1, PAUSED),
     ("PoolController._init_rule", "os.set_blocking"): (1, _SETUP),
     ("PoolController._post", "os.write"): (1, "the withdraw ticket (UX-2221): the rule walk's scheduler arm faults it"),
+    ("PoolController._await_token", "select.poll"): (1, "waits for a readable vault (UX-2666): the read is paused"),
     ("PoolController._read_back", "os.read"): (
         1,
         "the withdraw ticket (UX-2221): the rule walk's scheduler arm faults it",

@@ -11,6 +11,7 @@ The module body is imports and definitions: the forkserver re-runs this file as 
 """
 
 import contextlib
+import ctypes
 import hashlib
 import importlib
 import importlib.machinery
@@ -21,11 +22,14 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 
 CHECK_SECONDS = 30
+PR_SET_PDEATHSIG, PR_GET_PDEATHSIG = 1, 2
+DEATH_ENV = "BGA_BST_PATCH_DEATH"  # `preflight` started this check with a death signal, as the keeper starts bst
 HOOKS = "BuildQueue builders past the first"
 SCHEDULER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bst_scheduler.py")
 #: label -> buildstream submodule:qualname, the 29 objects the Decision hashes.
@@ -228,11 +232,13 @@ def preflight(cmd, env, cwd):
     `version` is the BuildStream the check line names, `"unknown"` when a passing check printed no such line.
     """
     argv = launch(cmd, env, cwd)
+    prctl = ctypes.CDLL(None).prctl  # resolved before the fork: the child only calls it
     try:
         done = subprocess.run(
             argv[:2],
             cwd=cwd,
-            env=dict(env, BGA_BST_PATCH="check"),
+            env={**env, "BGA_BST_PATCH": "check", DEATH_ENV: "1"},
+            preexec_fn=lambda: prctl(PR_SET_PDEATHSIG, signal.SIGKILL, 0, 0, 0),
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
@@ -240,7 +246,7 @@ def preflight(cmd, env, cwd):
         )
     except subprocess.TimeoutExpired:
         raise Refused(f"bga: --bst-patch: the check run did not finish in {CHECK_SECONDS} s") from None
-    except OSError as error:
+    except (OSError, subprocess.SubprocessError) as error:  # the latter: an INT raised in the child before its exec
         raise Refused(f"bga: --bst-patch: the check run did not start: {error}") from error
     if done.returncode != 0:
         last = next((x for x in reversed(done.stderr.splitlines()) if x.strip()), f"exited {done.returncode}")
@@ -252,6 +258,13 @@ def preflight(cmd, env, cwd):
 def _refuse(why):
     print(f"bga: bst-patch: refused: {why}", file=sys.stderr)
     return 2
+
+
+def _death_signal():
+    """This process's own PR_GET_PDEATHSIG; 0 once an exec that changed credentials, or a fork, has cleared it."""
+    value = ctypes.c_int(0)
+    ctypes.CDLL(None).prctl(PR_GET_PDEATHSIG, ctypes.byref(value), 0, 0, 0)
+    return value.value
 
 
 def _digest(where):
@@ -346,6 +359,11 @@ def main(argv):
     mode = os.environ.get("BGA_BST_PATCH")
     if mode not in ("jobserver", "check", "digests"):
         return _refuse("BGA_BST_PATCH is unset; start this through `bga capture run --bst-patch jobserver`")
+    if mode == "check" and DEATH_ENV in os.environ and not _death_signal():  # UX-2233
+        return _refuse(
+            f"the keeper's death signal did not reach {sys.executable} (setuid, setgid, file capabilities, or a wrapper "
+            "that forks), so bst would outlive a killed keeper"
+        )
     here = os.path.dirname(os.path.realpath(__file__))
     if sys.path and os.path.realpath(sys.path[0] or os.getcwd()) == here:
         del sys.path[0]

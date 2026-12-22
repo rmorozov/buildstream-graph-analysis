@@ -220,7 +220,9 @@ class TestTheSelectorStillSelects:
     # `UX-1800`'s guard adds one file naming `bga.cli` (max 247 over 1156).
     # `UX-1801`'s guard adds one more (max 248 over 1157).
     # `UX-2500` grows the census to 41: median 48, p90 79, max 247 over 1156.
-    CEILING = {"median": 48, "p90": 79, "max": 250}
+    # `UX-1931` adds one file naming `bga.cli` (max 248 over 1161).
+    # `UX-2551` and `UX-2550` add one file each naming `bga.cli`: max 252 over 1166.
+    CEILING = {"median": 48, "p90": 79, "max": 252}
     POPULATION_FLOOR = 60
     #: `UX-645`: **13 census + 14 of your own**. The census floor is
     #: inside this bound because those files run - the figure is what
@@ -378,6 +380,8 @@ class TestTheSelectorStillSelects:
         # `UX-2012`: 54, one over `HANDFUL` (53 without the guard). Wide by **name**: the descriptor guard stages the
         # pinned make-4.2 through `nix_store_fetch.PINS`, the only place that store path is pinned.
         "tools/nix_store_fetch.py",
+        # Round 242: 56, one over `HANDFUL`. Wide by **name**: UX-2550's guard runs it as a stranger, by its path.
+        "tools/bst_log_to_chrome_trace.py",
     }
 
     def test_a_one_module_change_selects_a_handful_not_the_suite(self):

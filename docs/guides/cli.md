@@ -170,6 +170,7 @@ deserves an answer:
 | `BGA_BST_PATCH` | `jobserver` (or `check`, the preflight's) in the environment of the `bst` that `bga capture run --bst-patch jobserver` and `bga snapshot --bst-patch jobserver` start (`UX-2212`); `tools/jobserver/bst_patch.py` refuses to run without it. `BGA_BST_PATCH_LEDGER` beside it is the capture's jobserver ledger the patched scheduler appends to | `tools/bst_native_build_tracer.py`, `tools/jobserver/bst_patch.py` |
 | `BGA_BST_PATCH_LEDGER` | the path of the capture's jobserver ledger, set with `BGA_BST_PATCH` (`UX-2212`) | `tools/bst_native_build_tracer.py`, `tools/jobserver/bst_patch.py` |
 | `BGA_BST_PATCH_TICKETS` | `UX-2221`: the withdraw-ticket FIFO the `Pool` makes in a 0700 directory outside the bind when bst is patched; popped by `bst_patch.py` before `cli()`, an inherited one dropped by the tracer | `tools/jobserver/lifecycle.py`, `tools/bst_native_build_tracer.py`, `tools/jobserver/bst_patch.py` |
+| `BGA_BST_PATCH_DEATH` | `UX-2233`: set to `1` by the preflight, which starts the `check` run with a parent-death signal as the keeper starts bst; the check refuses an interpreter whose exec cleared it | `tools/jobserver/bst_patch.py` |
 | `BGA_KEEPER_ARGV` | `UX-2220`: the count of `BGA_KEEPER_ARGV_<n>` chunks that carry bst's argv (JSON) to its keeper; popped before bst starts | `tools/jobserver/keeper.py` |
 | `BGA_KEEPER_CLEAN` | `UX-2220`: `fd:dev:ino` of the pipe bst writes `C` to at a clean, idle exit; popped by `bst_patch.py` before `cli()` | `tools/jobserver/keeper.py`, `tools/jobserver/bst_patch.py` |
 | `BGA_FORCE_PROGRESS` | draws the progress line onto a pipe, so a test can compare a run with progress genuinely on against one with it off. Deliberately not a user-facing switch: it writes control characters into a redirected stderr, which is the one thing `UX-183` exists to prevent | `bga/progress.py` |
@@ -189,6 +190,7 @@ deserves an answer:
 | `BGA_VCPU_SOCK` | the unix socket path `tools/vcpu/payload.c` sends its `charge` line to; default `model/vcpu.sock` in `BST_TRACE_LOG`'s directory, the modelled capture's listener (`UX-2272`) | `tools/vcpu/payload.c` |
 | `BGA_BST_SHIM_DIR` | the directory holding the `bst` shim, set by `tools/bst_run_wrapped.py` into the wrapped `bst` so the shim and the wrapper agree on one place (`UX-1322`); plumbing between wrapper and shim, not a switch | `tools/bst_run_wrapped.py` |
 | `BGA_BST_SHIM_INHIBIT` | read by the shim to run `run_wrapped(inhibit=True)`, set when the wrapper asks for it (`UX-1322`); plumbing between wrapper and shim, not a switch | `tools/bst_run_wrapped.py` |
+| `BGA_BST_SHIM_RAN` | the shim's directory and pid, set by the shim on the `bst` it starts, so that the stop of an interrupted capture knows that `bst` from the wrapper's own services (`UX-1931`); plumbing, not a switch | `tools/bst_run_wrapped.py` |
 | `BGA_BST_SHIM_LOG` | the log path the shim writes and the wrapper reads back after the build (`UX-1322`); plumbing between wrapper and shim, not a switch | `tools/bst_run_wrapped.py` |
 
 The capture path's own namespace, `BST_TRACE_*` — how `bga snapshot`
@@ -2100,7 +2102,9 @@ Every code below is `bga/exceptions.py`'s `EXIT_CODES`; the two are compared
 by `tests/unit/test_the_exit_table_derives_from_the_codes.py`.
 
 - `0`: Success.
-- `1`: General error (e.g., invalid arguments, missing files) — including
+- `1`: General error (e.g., invalid arguments, missing files); a capture,
+  `bga snapshot` or `bga doctor` that would have exited `0` but whose stdout
+  a file or a full disk refused, which stderr names (`UX-1931`); and
   argparse's own usage errors (unrecognized flag, invalid choice, missing
   positional), which `UX-574` moved here from argparse's default `2` so a CI
   job reading `2` can trust it means the run could not be read.
@@ -2123,12 +2127,28 @@ by `tests/unit/test_the_exit_table_derives_from_the_codes.py`.
   not a failure and not a verdict: whatever the build completed is kept,
   analyzed, and labelled as a build that did not finish. SIGTERM (a CI
   job's cancel, `timeout`) unwinds the same way and exits `143`
-  (`UX-1496`). A comparison
+  (`UX-1496`), and so does SIGHUP (a closed terminal), which exits `129`;
+  the first signal sets the code (`UX-1931`). A comparison
   against that snapshot obeys the same incompleteness rules as any
   unfinished build. Interrupting *before* the build starts leaves
   nothing behind and says so — and so does a machine that cannot start
   the build at all, which refuses with `2` before creating a snapshot
   (`UX-324`).
+
+  A Ctrl-C ends the build and every process it left, and bga's own helpers:
+  `bst` gets `SIGINT` and up to `BGA_INTERRUPT_GRACE_SECONDS` to stop, a
+  second Ctrl-C a second or more later sends it `SIGTERM` at once, and a
+  third `SIGKILL`s what remains. When the command is a wrapper script, that
+  is the wrapper's session and each `bst` it ran, and whatever else it started
+  in a session of its own (`setsid service &`) is left running and named on
+  stderr (`UX-1931`). A process whose parent had left before the first signal
+  is neither ended nor named, a `bst` excepted. A `bst` the wrapper comes to
+  after the signal is not started. Under `--bst-patch jobserver` the third Ctrl-C
+  waits for `bst`'s keeper, which drains the build's tree first (15 s
+  measured). A `bst` that writes to your terminal itself (no `--wrapped-log`
+  or `--run-dir`) asks what to do at a Ctrl-C, and gets `SIGTERM` instead when
+  the terminal closed or a `SIGTERM` came, since nobody is there to answer;
+  under `bst --no-interactive` it never asks, and gets `SIGINT` as ever.
 
 This table is `bga`'s own codes; `bga snapshot` does not map into it for
 the wrapped build's outcome (line 194 above) — a `bst` that dies at

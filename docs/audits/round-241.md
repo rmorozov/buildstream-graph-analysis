@@ -19,7 +19,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 | bst on the terminal, which closes (2.8.2) | over 45 s, 15 sandboxes stopped | 0.1 s, none left |
 | 500 seeded storm captures (3.13, 3.11) | - | 0 wrong |
 
-UX-1931's Outcome carries the commands and the 86 mutations.
+UX-1931's Outcome carries the commands and the 104 mutations.
 
 ## What a user sees change
 
@@ -28,3 +28,21 @@ UX-1931's Outcome carries the commands and the 86 mutations.
 - A service that the user's own `--wrapper` put in a session of its own is named on stderr and left running.
 - `--bst-patch jobserver` refuses an interpreter on which the keeper's death signal does not survive the exec.
 
+## The gates
+
+- **Design**: 16 attacks (2 new Highs), each ruled on in UX-1931 before the build.
+- **Keeper track**: both verifiers held, six findings, fixed in `5c7a9c9bd`.
+- **Owner track**: both verifiers and the breaker held (0 new Highs, 3 Mediums), 13 items fixed in `47e2f2158`. The
+  breaker's pass on that fix: 0 new Highs, one High the base has too and three Mediums, fixed in `393c85ce7`.
+
+## Breaker Lows
+
+- low · `tools/capture_owner.py` · ordering · `first` is the lower signal number when two arrive inside one long C call · `TERM, then INT 0.3 s later: exit 130`
+- low · `tools/capture_owner.py` · capacity · the 8 spare descriptors refuse a snapshot at 16 open files, 20 is enough · `nf.py wt 16 -`
+- low · `tools/bst_run_wrapped.py` · signal · started with SIGINT ignored, a TERM or HUP 0.2 s after bst starts is dropped by bst and the build completes · `ignint.py wt plain 0.2 TERM`
+- low · `tools/bst_run_wrapped.py` · capacity · the log's 60 s wait is a total, so a slow FIFO reader is cut at 467,271 of 702,522 bytes · `s4slow.py wt fifo2000`
+- low · `tools/stdio_sink.py` · capacity · a wrapper whose stderr stalls exits after 125.7 s, the shim and bga waiting 62 s each; bst ends at 4.8 s · `s4.py wt wrapstall`
+- low · `tools/process_tree.py` · signal · the SIGKILL step leaves one dead FUSE mount in bst's cache, and the next build passes · `STOPBST=wedged after.py wt plain 3 all.bst`
+- low · `tools/jobserver/controller.py` · signal · an interrupted `--jobserver` run without the patch can write `balanced: false`, not null; the base does too · `make.py TREE 7`
+- low · `tools/jobserver/keeper.py` · signal · a keeper launched with SIGCHLD ignored never returns; the base does too · `trap '' CHLD`
+- low · `tools/bst_run_wrapped.py` · ordering · bst 2.8.2 itself hangs on a SIGINT within 0.1 s of setting its handler, so the stop waits out its grace; bst alone does too, 4 of 4 · `plain.py`, delay 0

@@ -79,9 +79,9 @@ test-shard:
 PUSH_BUDGET ?= 600
 push-check: records lint-code
 	base=$$(git merge-base HEAD origin/main) && python3 tools/dev_lint_docs.py --base "$$base" > .lint-docs.list && xargs -0 -r -a .lint-docs.list python3 -m pymarkdown --config .pymarkdown.json scan; status=$$?; rm -f .lint-docs.list; exit $$status
-	base=$$(git merge-base HEAD origin/main) && python tools/dev_push_tests.py --base "$$base" --budget $(PUSH_BUDGET)
 	python3 tools/dev_sizes.py --check
 	python3 tools/dev_close_task.py --check
+	base=$$(git merge-base HEAD origin/main) && python tools/dev_push_tests.py --base "$$base" --budget $(PUSH_BUDGET)
 	@git rev-parse HEAD > .gate-covered
 
 # UX-418: the full suite, then which files have outgrown their tier.

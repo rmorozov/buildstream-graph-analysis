@@ -316,8 +316,8 @@ KNOWN_SKIP_REASONS = {
         1,
     ),
     "a 16-page pipe: the user's pipe-user-pages-soft is spent": (
-        "UX-2435's three proxy-refund cells, sized for 65536-byte FIFOs; a runner whose soft pages are spent skips them",
-        0,
+        "UX-2435's three proxy-refund cells and UX-2653's six wide-pool ones, counted, not measured on CI: the user's soft pages are spent",
+        9,
     ),
     "placing a pid needs a writable ns_last_pid (root)": (
         "UX-2354's pid-reuse cell writes ns_last_pid; a lab_root cell, so make test deselects it (1 unfiltered)",

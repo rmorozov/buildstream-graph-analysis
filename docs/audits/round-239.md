@@ -11,7 +11,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 
 ## The reading
 
-freedesktop-sdk `cc867253`, a year: 443,985 re-keyed builds over 2,574 replayed commits, 226 of them re-keying at
+freedesktop-sdk at cc867253, a year: 443,985 re-keyed builds over 2,574 replayed commits, 226 of them re-keying at
 least half of 1,094 elements. With the cold capture's 126 durations 2.3% of those builds are priced; within it
 `bootstrap/build/python3.bst` costs the most (66.5 h) and build tools carry 60.0% of the time, 39.2% of the builds.
 

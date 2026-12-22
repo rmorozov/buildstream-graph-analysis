@@ -2070,6 +2070,47 @@ def cmd_whatif(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_churn(args: argparse.Namespace) -> int:
+    """Execute `bga churn [PROJECT]` (UX-1800): how often each element's key changes, from the git log.
+
+    A question: an answer exits 0, a project or a range that cannot be read exits 2.
+    """
+    from bga.churn import diff, history, printable, render_diff_notes, render_text
+    from bga.run_store import project_root
+
+    project = args.project or project_root() or "."
+    options = dict(args.option or [])
+    try:
+        if args.diff is None:
+            document = history(project, args.since, args.bst_target or (), options).document
+        else:
+            text = ""
+            if args.diff == '-':  # path names are bytes, and git does not promise UTF-8
+                raw = getattr(sys.stdin, 'buffer', None)
+                text = raw.read().decode('utf-8', 'surrogateescape') if raw else sys.stdin.read()
+            document = diff(project, args.diff, text, args.bst_target or (), options).document
+    except RuntimeError as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 2
+    if args.format == 'json':
+        output = json.dumps(document, indent=2, default=str) + "\n"  # an option may default to a date
+    elif args.diff is None:
+        output = render_text(document) + "\n"
+    else:
+        print("\n".join(render_diff_notes(document)), file=sys.stderr)
+        output = "".join(f"{printable(name)}\n" for name in document["diff"]["elements"])
+    if args.output:
+        try:
+            with open(args.output, 'w', encoding='utf-8', errors='backslashreplace') as handle:
+                handle.write(output)
+        except OSError as error:
+            print(f"Error: cannot write {args.output}: {error.strerror}.", file=sys.stderr)
+            return 2
+    else:
+        sys.stdout.write(output)
+    return 0
+
+
 def cmd_junction_cost(args: argparse.Namespace) -> int:
     """Execute `bga variant-cost RUN RUN [RUN...]`, alias `junction-cost` (UX-904): N variants or one invocation.
 
@@ -3112,6 +3153,37 @@ def _add_blast_subcommand(subparsers) -> None:
     blast_parser.set_defaults(func=cmd_blast)
 
 
+def _add_churn_subcommand(subparsers) -> None:
+    churn_parser = subparsers.add_parser(
+        'churn',
+        help="How often does each element's key change? (git log)",
+        description="Replay the project's git log over today's graph, read from the .bst files: per commit the "
+        "elements it re-keyed, per element how often. No build and no `bst`. With --diff, one change set's "
+        're-keyed elements on stdout, one per line. An upper bound per file.',
+    )
+    churn_parser.add_argument(
+        'project', nargs='?', metavar='PROJECT', help='The project directory; the enclosing one by default.'
+    )
+    window = churn_parser.add_mutually_exclusive_group()
+    window.add_argument('--since', metavar='DATE|REV', help='Where the history starts. Default: 365 days before HEAD.')
+    window.add_argument(
+        '--diff', metavar='RANGE|-', help='A `git diff` range, or `-` to read changed paths from stdin.'
+    )
+    churn_parser.add_argument(
+        '--target',
+        dest='bst_target',
+        action='append',
+        metavar='ELEMENT',
+        help="Count only this element and what it depends on. Repeatable.\nDefault: the project's `defaults: targets`, else every element.",
+    )
+    churn_parser.add_argument(
+        '--option', nargs=2, action='append', metavar=('NAME', 'VALUE'), help='A project option, as `bst` takes it.'
+    )
+    churn_parser.add_argument('-f', '--format', choices=['text', 'json'], default='text', help='text or json.')
+    churn_parser.add_argument('-o', '--output', metavar='PATH', help='Write output to PATH instead of stdout.')
+    churn_parser.set_defaults(func=cmd_churn)
+
+
 def _add_whatif_subcommand(subparsers) -> None:
     whatif_parser = subparsers.add_parser(
         'whatif',
@@ -3439,6 +3511,7 @@ _SUBCOMMAND_BUILDERS = [
     _add_diagnostics_subcommand,
     _add_correlate_subcommand,
     _add_blast_subcommand,
+    _add_churn_subcommand,
     _add_whatif_subcommand,
     _add_junction_cost_subcommand,
     _add_cache_trend_subcommand,
@@ -3536,6 +3609,7 @@ _SCHEMA_BY_COMMAND = {
     "diagnostics": schemas.ANALYZE,
     "compare": schemas.COMPARE,
     "blast": schemas.BLAST,
+    "churn": schemas.CHURN,
     # UX-215: the join has emitted this JSON since UX-51 and answered
     # "correlate produces no versioned JSON output" when asked what
     # shape it was.

@@ -265,6 +265,25 @@ class ReachabilitySets(Mapping):
     def __len__(self):
         return len(self._iter_order)
 
+    def bit(self, uid: str) -> int:
+        """`uid`'s own bit in this closure's masks; 0 for a uid it does not hold."""
+        i = self._index.get(uid)
+        return 0 if i is None else 1 << i
+
+    def bits(self, uid: str) -> int:
+        """`self[uid]` as a mask, for a caller that unions many without decoding any."""
+        i = self._index.get(uid)
+        return 0 if i is None else self._bits[i]
+
+    def members(self, mask: int) -> list[str]:
+        """The uids whose bits `mask` holds, in the closure's order."""
+        found = []
+        while mask:
+            low = mask & -mask
+            found.append(self._order[low.bit_length() - 1])
+            mask ^= low
+        return found
+
     def count(self, uid: str) -> int:
         """The size of `self[uid]` without decoding it (UX-1074)."""
         i = self._index.get(uid)
@@ -379,6 +398,27 @@ def compute_rebuild_triggers(graph: Graph) -> ReachabilitySets:
                 mask |= (1 << j) | ancestors[j]
         masks[index[uid]] = mask
     return ReachabilitySets(upstream._iter_order, upstream._order, index, masks)
+
+
+def compute_rekeyed(graph: Graph) -> ReachabilitySets:
+    """`compute_rebuild_triggers` inverted: what a change of each element's own key re-keys, itself excluded."""
+    downstream = _reachability_closure(graph)[0]
+    index, order = downstream._index, downstream._order
+    _, successors = build_element_graph(graph)
+    _, builders = build_element_graph(graph, exclude_dependency_types={"runtime"})
+    masks = [0] * len(order)
+    for uid in reversed(order):  # reverse topological, so a successor's mask is final before it is read
+        mask = 0
+        for succ in builders.get(uid, ()):
+            j = index.get(succ)
+            if j is not None:
+                mask |= 1 << j
+        for succ in successors.get(uid, ()):
+            j = index.get(succ)
+            if j is not None:
+                mask |= masks[j]
+        masks[index[uid]] = mask
+    return ReachabilitySets(downstream._iter_order, order, index, masks)
 
 
 def compute_reachability(graph: Graph) -> tuple[ReachabilitySets, ReachabilitySets]:

@@ -51,7 +51,10 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
 from bga import contracts, schemas
+from tests import churn_project
 
+# UX-1800: `churn` reads a project's git log, so its emitter needs a repository of its own.
+_CHURN = churn_project.build(pathlib.Path(tempfile.mkdtemp(prefix="bga-churn-")) / "repo")
 RUN = REPO / "tests/fixtures/golden/mixed_task_kinds"
 # UX-848: `bga compare` now refuses two runs at the same resolved path
 # - a byte-identical copy keeps the "compare" emitter entry below working.
@@ -70,6 +73,7 @@ EMITTERS = {
     "analyze": ["analyze", str(RUN), "--format", "json"],
     "compare": ["compare", str(RUN), str(_RUN_TWIN), "--format", "json"],
     "blast": ["blast", "toolchain.bst", str(RUN), "--format", "json"],
+    "churn": ["churn", str(_CHURN.project), "--format", "json"],
     "correlate": ["correlate", str(MACRO), str(PLANE2), "--format", "json"],
     "whatif": ["whatif", str(RUN), "--format", "json"],
     "sweep": ["sweep", str(RUN), "--format", "json"],
@@ -451,6 +455,7 @@ class TestTheDocumentSaysWhatTheToolDoes:
             "twenty-seven": 27,
             "twenty-eight": 28,
             "twenty-nine": 29,
+            "thirty": 30,
         }
         claimed = re.search(r"\b(" + "|".join(words) + r")\b ids", block, re.I)
         assert claimed, "the block no longer states a count at all"

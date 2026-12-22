@@ -1,0 +1,471 @@
+"""`UX-1800`: `churn/v1`, how often each element's cache key changes, replayed from the project's git log.
+
+Today's graph applied to the window: a changed file keys the elements it feeds, and a commit re-keys the
+union of their trigger sets. An upper bound per file: a comment-only edit counts.
+"""
+
+import os
+import re
+import subprocess
+from collections import Counter
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Optional
+
+from .blast import declared_default_targets
+from .graph.edg import _popcount, compute_rekeyed
+from .ingest.models import DependencyEdge, Element, Graph
+from .plural import plural
+from .project_graph import ProjectError, ProjectGraph
+
+SCHEMA = "churn/v1"
+GRAPH_CONVENTION = "today's graph, read from the .bst files"
+UPPER_BOUND = "An upper bound per file: a comment-only edit counts."
+WINDOW_DAYS = 365
+MAX_FILES = 400  # over this a commit is tree-wide, set apart in a history
+_DAY_S = 86400
+_REFS = ("project.refs", "junction.refs")
+_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}([T ].*)?$")
+_TOP = 10
+
+
+@dataclass
+class Churn:
+    """The document, and per landing its re-keyed mask: `closure.members(mask)` names it (`UX-1801` prices it)."""
+
+    document: dict
+    masks: list
+    closure: object
+
+
+def _git(project: str, *args: str) -> str:
+    # The repository is untrusted: no fsmonitor hook and no signature program it configures.
+    command = ["git", "-C", project, "-c", "core.fsmonitor=false", "-c", "log.showSignature=false", *args]
+    try:
+        done = subprocess.run(command, capture_output=True)
+    except OSError as error:
+        raise ProjectError(f"git cannot be run ({error.strerror}).") from error
+    if done.returncode != 0:
+        said = done.stderr.decode("utf-8", "replace").strip().splitlines()
+        raise ProjectError(f"git {args[0]}: {said[0] if said else done.returncode}")
+    return done.stdout.decode("utf-8", "surrogateescape")
+
+
+def _commit(project: str, rev: str) -> Optional[str]:
+    """The commit a revision names, or None; a leading `-` is never handed to git as one."""
+    if rev.startswith("-"):
+        return None
+    try:
+        return _git(project, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{rev}^{{commit}}").strip()
+    except ProjectError:
+        return None
+
+
+def _checkout(project: str) -> str:
+    """HEAD's commit, refusing a directory that is no project or has no git history to read."""
+    if not os.path.isfile(os.path.join(project, "project.conf")):
+        raise ProjectError(f"no project.conf in {project}: not a BuildStream project.")
+    try:
+        _git(project, "rev-parse", "--show-toplevel")
+    except ProjectError as error:
+        raise ProjectError(f"{project} is not inside a git checkout ({error}).") from None
+    head = _commit(project, "HEAD")
+    if head is None:
+        raise ProjectError(f"{project} has no commit yet.")
+    return head
+
+
+def _iso(stamp: float) -> str:
+    return datetime.fromtimestamp(stamp, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _committed(project: str, commit: str) -> int:
+    return int(_git(project, "log", "-1", "--format=%ct", commit, "--").strip())
+
+
+def _window(project: str, since: Optional[str], head_time: int) -> tuple[list, dict, int]:
+    """The git arguments for the window, how it was resolved, and the instant it opens."""
+    if since is None:
+        at, source = head_time - WINDOW_DAYS * _DAY_S, "default"
+    elif _DATE.match(since):
+        try:
+            when = datetime.fromisoformat(since.replace("Z", "+00:00"))
+        except ValueError:
+            raise ProjectError(f"--since {since!r} is not a date this calendar has.") from None
+        at, source = int((when if when.tzinfo else when.replace(tzinfo=timezone.utc)).timestamp()), "date"
+    else:
+        commit = _commit(project, since)
+        if commit is None:
+            raise ProjectError(f"--since {since!r} is neither a date (YYYY-MM-DD) nor a commit here.")
+        at = _committed(project, commit)
+        return [f"{commit}..HEAD"], {"since": _iso(at), "from": "revision", "since_commit": commit}, at
+    at = max(at, 0)
+    return [f"--max-age={at}", "HEAD"], {"since": _iso(at), "from": source}, at
+
+
+def _read_log(project: str, window: list) -> list[tuple]:
+    """`(commit, committed, files)` for each non-merge commit; files are relative to the project."""
+    out = _git(
+        project,
+        "log",
+        "--no-merges",
+        "--no-renames",
+        "--name-only",
+        "-z",
+        "--relative",
+        "--format=%x00%H%x00%ct",
+        *window,
+        "--",
+    )
+    tokens, at, commits = out.split("\0"), 0, []
+    while at + 2 < len(tokens):  # "", commit, time, then file names up to the next ""
+        commit, stamp, at = tokens[at + 1], tokens[at + 2], at + 3
+        files = []
+        while at < len(tokens) and tokens[at]:
+            files.append(tokens[at])
+            at += 1
+        if files:
+            files[0] = files[0].removeprefix("\n")
+        commits.append((commit, int(stamp), files))
+    return commits
+
+
+def _shallow_boundary(project: str) -> set:
+    """The commits a shallow clone cut at, whose "changed files" are the whole tree."""
+    if _git(project, "rev-parse", "--is-shallow-repository").strip() != "true":
+        return set()
+    path = os.path.join(project, _git(project, "rev-parse", "--git-path", "shallow").rstrip("\n"))
+    with open(path, encoding="ascii") as handle:
+        return set(handle.read().split())
+
+
+def _not_judged(files: list, conf_files: set) -> Optional[str]:
+    """Why a change set cannot be mapped to elements: it moves keys the files do not name."""
+    if "project.conf" in files:
+        return "project.conf"
+    if conf_files.intersection(files):
+        return "an include of project.conf"
+    return next((name for name in _REFS if name in files), None)
+
+
+class Replay:
+    """Today's project graph as masks: which elements a changed file set re-keys."""
+
+    def __init__(self, project: ProjectGraph, targets: list):
+        self.project = project
+        kinds = project.elements
+        edges = {(p, s, how) for p, s, how in project.edges}
+        graph = Graph(
+            elements=[Element(uid=name, element_kind=kind) for name, kind in sorted(kinds.items())],
+            dependencies=[DependencyEdge(p, s, how) for p, s, how in sorted(edges)],
+        )
+        self.closure = compute_rekeyed(graph)
+        cyclic = sorted(name for name in kinds if not self.closure.bit(name))
+        if cyclic:
+            raise ProjectError(f"the dependencies form a cycle through {cyclic[0]} ({len(cyclic)} elements in it).")
+        self.targets, population = self._population(targets)
+        self.population = sorted(population)
+        self.mask = 0
+        for name in self.population:
+            self.mask |= self.closure.bit(name)
+
+    def _population(self, targets: list) -> tuple[list, set]:
+        everything = set(self.project.population)
+        for target in targets:
+            if target not in everything:
+                why = "is a junction or link" if target in self.project.elements else "is not an element here"
+                raise ProjectError(f"--target {target} {why}.")
+        if not targets:
+            try:
+                declared = declared_default_targets(self.project.root)
+            except AttributeError:  # `defaults:` is not a mapping
+                declared = []
+            targets = [t for t in declared if t in self.project.elements]
+        if not targets:
+            return [], everything
+        population = self.project.closure(targets) & everything
+        if not population:
+            raise ProjectError("the default targets build no element: pass --target.")
+        return sorted(targets), population
+
+    def keyed(self, files: list) -> set:
+        """The elements a changed file feeds, by the file itself or a directory above it."""
+        hit: set = set()
+        owners = self.project.owners
+        for path in files:
+            while True:
+                hit.update(owners.get(path, ()))
+                if not path:
+                    break
+                path = path.rpartition("/")[0]
+        return hit
+
+    def reach(self, name: str) -> int:
+        return _popcount(self.closure.bits(name) & self.mask)
+
+    def rekeyed(self, hit: set) -> int:
+        mask = 0
+        for name in hit:
+            mask |= self.closure.bits(name) | self.closure.bit(name)
+        return mask & self.mask
+
+
+def _head_of(project_dir: str, targets: list, options: dict) -> tuple[str, Replay, dict]:
+    head = _checkout(project_dir)
+    project = ProjectGraph(project_dir, options)
+    replay = Replay(project, targets)
+    inside = _git(project_dir, "rev-parse", "--show-prefix").strip().rstrip("/")
+    document = {
+        "schema": SCHEMA,
+        "head": head,
+        "graph": {
+            "convention": GRAPH_CONVENTION,
+            "path": inside or ".",
+            "options": project.options,
+            "targets": replay.targets,
+            "element_count": len(replay.population),
+        },
+        "upper_bound": UPPER_BOUND,
+        "unreadable": project.unreadable,
+    }
+    return head, replay, document
+
+
+def history(project_dir: str, since: Optional[str] = None, targets=(), options: Optional[dict] = None) -> Churn:
+    """Replay the window's non-merge commits over today's graph."""
+    head, replay, document = _head_of(project_dir, list(targets), options or {})
+    head_time = _committed(project_dir, head)
+    window, resolved, opened = _window(project_dir, since, head_time)
+    boundary = _shallow_boundary(project_dir)
+    read = _read_log(project_dir, window)
+    commits = [row for row in read if row[0] not in boundary]
+    merges = int(_git(project_dir, "rev-list", "--count", "--merges", *window, "--").strip())
+
+    counts: Counter = Counter()
+    reasons: Counter = Counter()
+    direct: Counter = Counter()
+    seen: Counter = Counter()  # distinct re-keyed masks, so each is decoded once
+    landings, masks = [], []
+    gone: dict[str, bool] = {}
+    half = (len(replay.population) + 1) // 2
+    for commit, stamp, files in commits:
+        reason = _not_judged(files, replay.project.conf_files)
+        if reason is None and len(files) > MAX_FILES:
+            reason = f"over {MAX_FILES} files"
+        if reason:
+            reasons[reason] += 1
+            continue
+        if not files:
+            counts["outside_project"] += 1
+            continue
+        for path in files:
+            if path not in gone:
+                gone[path] = not os.path.lexists(os.path.join(replay.project.root, path))
+        counts["touching_gone_paths"] += any(gone[path] for path in files)
+        hit = replay.keyed(files)
+        direct.update(hit)
+        mask = replay.rekeyed(hit)
+        if not mask:
+            counts["keying_nothing"] += 1
+            continue
+        rekeyed = _popcount(mask)
+        keyed = sorted(name for name in hit if replay.closure.bit(name) & replay.mask) or sorted(hit)
+        landings.append(
+            {
+                "commit": commit,
+                "committed": _iso(stamp),
+                "keyed": keyed,
+                "rekeyed": rekeyed,
+                "widest": min(keyed, key=lambda name: (-replay.reach(name), name)),
+            }
+        )
+        masks.append(mask)
+        seen[mask] += 1
+        counts["rekeying_half"] += rekeyed >= half
+        counts["rekeyed_builds"] += rekeyed
+
+    rekeyed_commits: Counter = Counter()
+    for mask, times in seen.items():
+        for name in replay.closure.members(mask):
+            rekeyed_commits[name] += times
+    not_judged = sum(reasons.values())
+    document["window"] = {
+        **resolved,
+        "until": _iso(head_time),
+        "days": max(0, round((head_time - opened) / _DAY_S)),
+        "truncated": len(commits) < len(read),
+    }
+    document["commits"] = {
+        "read": len(commits),
+        "merges_skipped": merges,
+        "not_judged": not_judged,
+        "not_judged_reasons": [{"reason": r, "commits": n} for r, n in sorted(reasons.items())],
+        "replayed": len(commits) - not_judged,
+        "outside_project": counts["outside_project"],
+        "keying_nothing": counts["keying_nothing"],
+        "keying": len(landings),
+        "touching_gone_paths": counts["touching_gone_paths"],
+        "half": half,
+        "rekeying_half": counts["rekeying_half"],
+        "rekeyed_builds": counts["rekeyed_builds"],
+    }
+    document["elements"] = [
+        {
+            "name": name,
+            "kind": replay.project.elements[name],
+            "direct_commits": direct[name],
+            "rekeyed_commits": rekeyed_commits[name],
+            "reach": replay.reach(name),
+        }
+        for name in replay.population
+    ]
+    document["landings"] = landings
+    return Churn(document, masks, replay.closure)
+
+
+def _listed(project_dir: str, text: str) -> list:
+    """Paths from stdin, one per line or NUL-terminated, made relative to the project."""
+    root = os.path.abspath(project_dir)
+    paths = []
+    for line in text.split("\0") if "\0" in text else text.splitlines():
+        if not line:
+            continue
+        path = os.path.normpath(line)
+        if os.path.isabs(path) and path.startswith(root + os.sep):
+            path = os.path.relpath(path, root)
+        paths.append(path)
+    return paths
+
+
+def _range_end(spec: str) -> Optional[str]:
+    """The revision a RANGE ends at, or None where git compares against the checkout."""
+    if spec.endswith("^!"):
+        return spec[:-2]
+    for dots in ("...", ".."):
+        if dots in spec:
+            return spec.split(dots, 1)[1] or "HEAD"
+    return None
+
+
+def diff(project_dir: str, spec: str, stdin_text: str = "", targets=(), options: Optional[dict] = None) -> Churn:
+    """One change set's re-keyed elements: `spec` is a `git diff` range, or `-` for paths read from stdin."""
+    head, replay, document = _head_of(project_dir, list(targets), options or {})
+    ends_at = None
+    if spec == "-":
+        files = _listed(project_dir, stdin_text)
+    else:
+        if not spec or spec.startswith("-"):
+            raise ProjectError(f"--diff {spec!r} is not a git range.")
+        try:
+            out = _git(
+                project_dir,
+                "diff",
+                "--name-only",
+                "-z",
+                "--no-renames",
+                "--relative",
+                "--no-ext-diff",
+                "--end-of-options",
+                spec,
+                "--",
+            )
+        except ProjectError as error:
+            raise ProjectError(f"--diff {spec!r} is not a range git can read here ({error})") from None
+        files = [path for path in out.split("\0") if path]
+        end = _range_end(spec)
+        commit = _commit(project_dir, end) if end else None
+        ends_at = commit if commit and commit != head else None
+    reason = _not_judged(files, replay.project.conf_files)
+    mask = replay.mask if reason else replay.rekeyed(replay.keyed(files))
+    document["diff"] = {
+        "range": spec,
+        "judged": reason is None,
+        "not_judged_reason": reason,
+        "files": len(files),
+        "elements": sorted(replay.closure.members(mask)),
+        "ends_at": ends_at,
+    }
+    return Churn(document, [mask], replay.closure)
+
+
+def printable(text: str) -> str:
+    """A name or condition from the project, with nothing a terminal would act on."""
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
+
+
+def _graph_lines(document: dict) -> list:
+    graph = document["graph"]
+    options = ", ".join(
+        f"{name}={','.join(map(str, value)) if isinstance(value, list) else value}"
+        for name, value in graph["options"].items()
+    )
+    lines = [
+        f"Graph: {GRAPH_CONVENTION} at HEAD {document['head'][:9]}; "
+        f"{printable('options ' + options) if options else 'no project options'}."
+    ]
+    if graph["targets"]:
+        lines.append(f"Targets: {printable(', '.join(graph['targets']))} and what they depend on.")
+    lines += [
+        f"Unreadable {entry['kind']} {printable(entry['name'])}: {printable(entry['reason'])}"
+        for entry in document["unreadable"]
+    ]
+    return lines
+
+
+def render_diff_notes(document: dict) -> list:
+    """What `--diff` says beside its element list, which alone goes to stdout."""
+    change, total = document["diff"], document["graph"]["element_count"]
+    if change["judged"]:
+        lines = [
+            f"{len(change['elements']):,} of {plural(total, 'element', shown=f'{total:,}')} re-keyed by "
+            f"{plural(change['files'], 'changed file')}. {UPPER_BOUND}"
+        ]
+    else:
+        lines = [f"Not judged ({change['not_judged_reason']} changed): printing all {total:,} elements."]
+    if change["ends_at"]:
+        lines.append(
+            f"The range ends at {change['ends_at'][:9]}, not at HEAD: the graph is HEAD's checkout all the same."
+        )
+    return lines + _graph_lines(document)
+
+
+def render_text(document: dict) -> str:
+    window, commits = document["window"], document["commits"]
+    total = document["graph"]["element_count"]
+    if not commits["read"]:
+        head = f"No non-merge commit since {window['since']}: nothing to replay."
+    else:
+        head = (
+            f"{commits['keying']:,} of {commits['replayed']:,} replayed commits since {window['since']} re-keyed "
+            f"an element; {commits['rekeying_half']:,} re-keyed at least {commits['half']:,} of "
+            f"{plural(total, 'element', shown=f'{total:,}')}."
+        )
+    reasons = ", ".join(f"{r['reason']} {r['commits']:,}" for r in commits["not_judged_reasons"])
+    lines = [
+        head,
+        f"{commits['rekeyed_builds']:,} element builds re-keyed over {plural(window['days'], 'day')}. {UPPER_BOUND}",
+        "",
+        f"Window: {window['since']} to HEAD ({window['until']})"
+        + ("; truncated, the clone is shallow." if window["truncated"] else "."),
+        f"Commits: {commits['read']:,} non-merge read, {commits['merges_skipped']:,} merges skipped; "
+        f"{commits['not_judged']:,} not judged" + (f" ({reasons})" if reasons else "") + ".",
+        f"Replayed: {commits['outside_project']:,} outside the project, {commits['keying_nothing']:,} keyed "
+        f"nothing; {commits['touching_gone_paths']:,} touched a path gone today.",
+        *_graph_lines(document),
+    ]
+    rows = sorted(
+        (e for e in document["elements"] if e["direct_commits"]),
+        key=lambda e: (-e["direct_commits"] * (e["reach"] + 1), e["name"]),
+    )[:_TOP]
+    if rows:
+        lines += [
+            "",
+            f"Edited often and reaching far (top {len(rows)}; reach is of {total:,} elements):",
+            f"{'edited':>8} {'reach':>7} {'re-keyed':>9}  element",
+        ]
+        lines += [
+            f"{e['direct_commits']:>8,} {e['reach']:>7,} {e['rekeyed_commits']:>9,}  {printable(e['name'])}"
+            for e in rows
+        ]
+        lines += ["", "edited and re-keyed count commits. One commit's set: bga churn --diff COMMIT^!"]
+    return "\n".join(lines)

@@ -11,13 +11,14 @@ Every JSON document `bga` writes carries its schema id, and
 and the view-hints the browser report renders from (`UX-201`). Where a
 command emits two documents, the flag selects: `bga snapshot --list
 --schema` and `bga snapshot --aggregate --schema` print different
-contracts. Twenty-nine ids, and what writes each:
+contracts. Thirty ids, and what writes each:
 
 | document | written by |
 |---|---|
 | `analyze/v7` | `bga analyze --format json` — the analysis, its findings, and why each one is believed (`UX-229`) |
 | `compare/v2` | `bga compare --format json` — the verdict, the noise band, the culprit elements |
 | `blast/v2` | `bga blast --format json` — what a change to one resource rebuilds |
+| `churn/v1` | `bga churn --format json` — how often each element's cache key changes, replayed from the project's git log; with `--diff`, one change set's re-keyed elements (`UX-1800`) |
 | `correlate/v2` | `bga correlate --format json` — Plane 1 and Plane 2 joined on element uid |
 | `whatif/v1` | `bga whatif --format json` — what the build drops to if a chosen set is fixed, and whether the savings add (`UX-230`) |
 | `junction-cost/v1` | `bga variant-cost RUN RUN --format json` — N builds of one type under different variants priced against one junctioned invocation: the elements shared by cache key, the pipeline paid N times, the union floor, each figure citing its assumption (`UX-904`) |
@@ -51,7 +52,7 @@ printed by a command, so no `--schema` invocation prints them, and twelve of tho
 are only ever *read* - they are the shapes an older store's artifacts
 are in (`plane2/v1` from `UX-297`, `plane2/v2` from `UX-384`, `plane2/v3` from `UX-1524`, five from
 `UX-341`, `analyze/v3` from `UX-344`, `analyze/v4` from `UX-535`,
-`analyze/v5` from `UX-641` and `analyze/v6` from `UX-1247`). The other ten
+`analyze/v5` from `UX-641` and `analyze/v6` from `UX-1247`). The other eleven
 each have a command that prints their contract, and
 `tests/unit/test_every_emitted_contract_is_answerable.py` holds that
 split by running both sides rather than by reading this table
@@ -181,7 +182,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **661 keys** today, and
+its own nine buckets are not. The surface is **699 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -731,6 +732,35 @@ removal verdict: the tool cannot know why an edge exists. The page's chain
 card asks the same question for any edge of the chain.
 
 `bga whatif --schema` prints the whole shape without needing a run.
+
+### How often each element's key changes (`UX-1800`)
+
+`bga churn` replays a project's git log over today's graph, read from the
+`.bst` files with no `bst` and no build:
+
+```bash
+bga churn PROJECT --since 2025-12-05 --format json
+bga churn PROJECT --diff origin/main...HEAD --format json
+```
+
+**The payload: `churn/v1`.** Every document carries `head` (the commit
+checked out), `graph` (`convention`, `path`, `options`, `targets`,
+`element_count`), `upper_bound` and `unreadable` (`{kind, name, reason}`
+per include, condition, element, source or dependency not read). A history
+adds:
+
+| key | what it is |
+|---|---|
+| `window` | `since`, `from` (`default`, `date`, `revision`), `since_commit`, `until`, `days`, `truncated` (a shallow clone) |
+| `commits` | `read`, `merges_skipped`, `not_judged` and `not_judged_reasons`, `replayed`, `outside_project`, `keying_nothing`, `keying`, `touching_gone_paths`, `half`, `rekeying_half`, `rekeyed_builds` |
+| `elements` | per element: `name`, `kind`, `direct_commits` (a file of its own key changed), `rekeyed_commits` (its key changed at all), `reach` (others a change of its own re-keys) |
+| `landings` | per commit that re-keyed something: `commit`, `committed`, `keyed`, `rekeyed`, `widest` |
+
+`--diff` carries `diff` instead: `range`, `judged`, `not_judged_reason`,
+`files`, `elements` and `ends_at` (the range's end when it is not `HEAD`).
+`judged: false` lists every element, because `project.conf`, one of its
+includes, `project.refs` or `junction.refs` changed. Every figure is an
+upper bound per file: a comment-only edit counts.
 
 ### N variant builds, or one junctioned invocation (`UX-904`)
 

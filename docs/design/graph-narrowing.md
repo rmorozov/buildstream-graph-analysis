@@ -26,22 +26,25 @@ such officer.
 
 ## 1. The measurement
 
-freedesktop-sdk at `cc867253` (2026-12-04), 1,102 elements, x86_64; its
-2,610 non-merge commits since 2025-12-05 read, 12 tree-wide set apart, and
-the other 2,598 replayed one by one (2,488 key at least one element). Each changed file maps to
-the elements whose key it feeds (the `.bst`, its `(@)` includes, its `local`
-and `patch` paths); a commit's cost is the union of their blasts under the
-trigger rule of `compute_rebuild_triggers` (`bga/graph/edg.py`): an element
-re-keys everything with a path to it whose last edge is a build edge.
-Tree-wide means `project.conf`, or over 400 files. The
-prototype and its output are in [`graph-narrowing/`](graph-narrowing/churn-out.txt),
-the commands in §9; `UX-1800` ports it.
+freedesktop-sdk at `cc867253` (2026-12-04), x86_64, read by `bga churn`
+(`UX-1800`, the command in §9): 1,094 elements that build or assemble, its
+2,610 non-merge commits since 2025-12-05T08:00:00Z, 25 not judged, and the
+other 2,585 replayed one by one (2,390 key at least one element). Each changed
+file maps to the elements whose key it feeds (the `.bst`, its `(@)` includes,
+its `local`, `patch` and `patch_queue` paths); a commit's cost is the union of
+their blasts under the trigger rule of `compute_rebuild_triggers`
+(`bga/graph/edg.py`): an element re-keys everything with a path to it whose
+last edge is a build edge. Not judged means `project.conf`, a file it
+includes, or over 400 files. The first reading was a prototype's, kept with its
+output in [`graph-narrowing/`](graph-narrowing/churn-out.txt): 454,547
+re-keyed builds over 1,102 elements; `UX-1800`'s Acceptance Test itemises the
+difference.
 
-| Widest-touched element's class | Commits re-keying ≥ 50% | Share of 454,547 re-keyed builds |
+| Widest-touched element's class | Commits re-keying ≥ 50% | Share of 443,985 re-keyed builds |
 |---|---|---|
-| libraries and the rest | 61 | 52.5% |
-| build tools (python3, pkg-config, rsync, cmake, meson, git-minimal, bpftool) | 137 | 38.9% |
-| toolchain (gcc, binutils, seed, llvm) | 15 | 4.8% |
+| libraries and the rest | 61 | 52.1% |
+| build tools (python3, pkg-config, rsync, cmake, meson, git-minimal, bpftool) | 137 | 39.2% |
+| toolchain (gcc, binutils, seed, llvm) | 15 | 4.9% |
 | interface (glibc, linux-headers, `*-headers`, libxcrypt) | 13 | 3.8% |
 
 The library row is partly build-tool coupling: expat, sqlite, openssl and
@@ -53,6 +56,9 @@ rebuild and come out byte-identical, so propagation stops there. It needs
 reproducible builds; fdsdk runs `buildstream-reprotest`, and its
 `vmlinuxh-pregenerated` import is the same cutoff done by hand:
 
+The table is the prototype's (1,102 elements, its own 454,547); `bga churn`
+does not compute a cutoff.
+
 | Cutoff applied to | Re-keyed builds | World commits |
 |---|---|---|
 | nothing (today) | 454,547 | 226 |
@@ -62,7 +68,7 @@ reproducible builds; fdsdk runs `buildstream-reprotest`, and its
 | every element | −59.7% | 62 |
 
 Limits: the unit is element builds, not hours (durations exist for 126 of the
-1,102); today's graph is applied to a year of history; each commit counts as
+1,094); today's graph is applied to a year of history; each commit counts as
 its own landing; the class is a name regex.
 
 **fdsdk already splits the kernel's headers**, by policy: `linux-headers` is
@@ -292,7 +298,13 @@ lld's PID.
 
 ## 9. Readings
 
-The fdsdk replay, reproduced byte-identical to
+The fdsdk replay of §1, from a checkout at `cc867253`:
+
+```console
+$ bga churn fdsdk --since 2025-12-05T08:00:00Z
+```
+
+The prototype's replay, reproduced byte-identical to
 [`churn-out.txt`](graph-narrowing/churn-out.txt) on 2026-12-05 (Python 3
 with PyYAML; `--since` takes a time, so it is pinned to the original run's):
 

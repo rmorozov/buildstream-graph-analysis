@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** Ruslan's element-splitting thread, 2026-12-05 ([graph-narrowing.md](../../design/graph-narrowing.md); prototype in /mnt/project-files/element-splitting-2026-12-05/) | **Serves:** R3, R8 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_commits_rekeyed_set_is_read_from_the_project.py`
 
 ## Motivation
 
@@ -57,3 +57,65 @@ On fdsdk at `cc867253`, `--since 2025-12-05T08:00:00Z`, x86_64: 2,610 non-merge 
 | a junction's `.bst` keys its consumers | +8 |
 
 A committed three-commit fixture project in `tests/unit/` holds an include shared by two elements and a `(>)` list; a mutation that ignores `(>)` reddens it, and the fixture's last diff prints the two sharing elements and their trigger set as its target list.
+
+## Outcome
+
+**Gap.** At `aeaa62979` there is no command: `bga churn .` answers
+`bga: error: argument COMMAND: invalid choice: 'churn'`.
+
+**Close.** fdsdk at `cc867253`, a clone, wall 1.4 s on 4 cores (lines cut):
+
+```text
+$ bga churn fdsdk --since 2025-12-05T08:00:00Z
+2,390 of 2,585 replayed commits since 2025-12-05T08:00:00Z re-keyed an element; 226 re-keyed at least 547 of 1,094 elements.
+443,985 element builds re-keyed over 364 days. An upper bound per file: a comment-only edit counts.
+Window: 2025-12-05T08:00:00Z to HEAD (2026-12-04T11:48:20Z).
+Commits: 2,610 non-merge read, 313 merges skipped; 25 not judged (an include of project.conf 14, over 400 files 1, project.conf 10).
+Replayed: 0 outside the project, 195 keyed nothing; 156 touched a path gone today.
+Unreadable include ostree-config.yml: is not a file here (included by elements/vm/config/ostree.bst)
+Unreadable include secure-version.yml: is not a file here (included by elements/vm/minimal-secure/usr-image.bst)
+  edited   reach  re-keyed  element
+      17     757       129  components/_private/cmake-stage1.bst
+```
+
+Against BuildStream 2.8.2's full keys, `--diff PARENT..COMMIT` with the
+commit checked out, over the 21 sampled pairs whose keys exist (10 more
+failed in `bst show`): **missed 0**. 13 pairs match exactly; 6 name one
+element more (`kernel-conf-utils/compare.bst`, whose `bst` key is `????`);
+2 changed `project.conf` or its include, moved no key and list all 1,094.
+
+The landings' widest elements, classed by the prototype's names, give build
+tools 39.2%, libraries 52.1%, toolchain 4.9%, interface 3.8% of 443,985.
+
+Added past the Decision, each guarded: a junction staging a subproject of its
+own keys its consumers by those paths; `overrides:` targets key them too; a
+`link` passes its target's key on; anchors, over-deep YAML, paths outside the
+project and NUL bytes are refused by name.
+
+**Mutations**, each against the whole guard (61 cells, the last against 62); all red.
+
+| mutation | red | mutation | red |
+|---|---|---|---|
+| ignore `(>)` in depends | 4 | ignore `(>)` in sources | 2 |
+| ignore `(>)` onto a list | 8 | take the false `(?)` branch | 2 |
+| skip a nested include | 4 | drop `patch_queue` | 1 |
+| judge a project include | 1 | drop the self-junction edge | 2 |
+| count junctions | 9 | empty list when not judged | 1 |
+| drop the merge count | 1 | drop `--relative` (log) | 7 |
+| drop `--relative` (diff) | 21 | runtime edges re-key | 9 |
+| `eval` a condition | 2 | allow anchors | 1 |
+| no depth cap | 1 | read outside the project | 1 |
+| no cycle refusal | 1 | keep the shallow boundary | 1 |
+| accept a `-` range | 1 | never name a range end | 1 |
+| no gone-path count | 1 | ignore `--target` | 2 |
+| own no junction paths | 1 | no override edge | 1 |
+| no include through a junction | 1 | junction include keys no `.bst` | 1 |
+| symlinks not followed | 1 | ignore default targets | 1 |
+| non-mapping `defaults` | 1 | non-mapping `variables` | 1 |
+| a date as an option default | 1 | NUL reaches `realpath` | 1 |
+| NUL path owned | 2 | NUL source kept | 1 |
+| raw names on stdout | 1 | drop the kept masks | 1 |
+| stdin read as strict UTF-8 | 1 | | |
+
+`accept a - range` first stayed green (`--end-of-options` refuses it too);
+the cell now asserts which refusal spoke.

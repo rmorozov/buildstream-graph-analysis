@@ -1283,6 +1283,46 @@ where the refusal grammar already lives.
 The work it reports is the **sum of the blast elements' own durations**,
 not wall clock — a build with any parallelism completes it in less.
 
+## `bga churn` — how often each element's key changes (`UX-1800`)
+
+`bga blast` says how far a change reaches, never how often one comes. `bga
+churn` reads the project's git log and the `.bst` files of the checkout -
+no `bst`, no build, no run directory:
+
+```bash
+bga churn                                   # the enclosing project, the last 365 days
+bga churn PROJECT --since 2025-12-05        # from a date (T00:00:00Z), or a revision (REV..HEAD)
+bga churn PROJECT --diff HEAD^!             # one commit's re-keyed elements
+bga churn PROJECT --diff origin/main...HEAD | xargs -r bst build     # build only what a review re-keys
+git -C PROJECT diff --cached --name-only --relative | bga churn PROJECT --diff -
+```
+
+**The history.** The first line says how many commits re-keyed an element
+and how many re-keyed at least half of them; then the window, what was not
+replayed, and the elements edited often and reaching far. Merges are
+skipped. A commit that changes `project.conf`, a file it includes,
+`project.refs`, `junction.refs` or over 400 files is counted and set apart.
+
+**`--diff`.** stdout is one element per line, sorted, and nothing else; the
+count, the graph and whatever could not be read go to stderr. An empty
+answer prints nothing, hence `xargs -r`. A change `bga` cannot map
+(`project.conf` or its includes, `project.refs`, `junction.refs`) prints
+**every** element and says so, never an empty list.
+
+**The graph** is today's, applied to the whole window, composed as
+BuildStream composes it: true `(?)` branches, then `(@)`, then `(<)`,
+`(>)`, `(=)`. Options take `project.conf`'s defaults, `arch` the host's,
+and `--option NAME VALUE` overrides. A condition it cannot evaluate takes
+its branch and is named; nothing in the project is executed. `--target
+ELEMENT` (repeatable) counts only that element's closure; by default the
+project's `defaults: targets`, else every element. Junction and link
+elements never build and are not counted; `x.bst:y` follows `x.bst`, and
+this project's `y` when `x` stages this project.
+
+Every figure is an **upper bound per file**: a comment-only edit counts.
+`-f json` is [`churn/v1`](json-contracts.md). Exit 0 on an answer, 2 when
+the project, the range or an option cannot be read.
+
 ## `bga compare` — Run-to-Run Comparison
 
 Not a spec-mandated command (`UX-1`) - compares a baseline run against a candidate run and reports signed deltas in certified floors, efficiency score, and attribution, plus a verdict:

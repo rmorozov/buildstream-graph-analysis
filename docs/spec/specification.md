@@ -1522,6 +1522,7 @@ analyze/v7          compare/v2    blast/v2      correlate/v2  (published outputs
 store/v1            store-aggregate/v1          whatif/v1     (published outputs - 32.5)
 sweep/v1            capacity-model/v1                         (what capacity buys - 32.5)
 junction-cost/v1                                              (N variant builds against one junctioned invocation - 32.5, UX-904)
+churn/v1                                                      (how often each element's key changes - 32.5, UX-1800)
 tail/v1                                                       (what bga cost after the build - 32.5, UX-1078)
 host/v2                                                       (the measuring machine - UX-186)
 sources/v1                                                    (the source inventory - UX-171)
@@ -1678,6 +1679,7 @@ key:
 | `bga snapshot --capacity N,RATE --format json` | `capacity-model/v1` | as above |
 | `bga whatif --format json` | `whatif/v1` | as above |
 | `bga junction-cost --format json` | `junction-cost/v1` | `bga junction-cost --schema` |
+| `bga churn --format json`: the project's git log replayed over today's graph; per element how often its key changes, per commit what it re-keyed, or with `--diff` one change set's re-keyed elements (`UX-1800`) | `churn/v1` | `bga churn --schema` |
 | `bga sweep --format json` | `sweep/v1` | as above |
 | `tail.json` beside a snapshot, written by `bga snapshot`: each phase's wall and peak RSS, staged `before`/`after` the build, and the build's own wall (`UX-1078`) | `tail/v1` | as above |
 | the host manifest inside `run-context.json` | `host/v2` | `bga.hostinfo.collect` |
@@ -1734,7 +1736,7 @@ run directory for nine rounds while appearing in no registry, no guard
 and no document.
 
 **The versioning rule**: a field *rename or removal* bumps the version — and so does a key entering **`required`** under a live id (`UX-629`), because a document a consumer already wrote stops validating, which is a break by the only reading a consumer has. A *permitted* addition does not.
-So `additionalProperties` is true in all eleven schemas `bga/schemas.py` defines, and a consumer that pins `analyze/v7` keeps working while the tool grows.
+So `additionalProperties` is true in all twelve schemas `bga/schemas.py` defines, and a consumer that pins `analyze/v7` keeps working while the tool grows.
 A key the emitter writes on every document therefore lands **permitted-and-always-written** rather than required: declared, named in the schema's own `bga:always_written` so `--schema` states the choice, and guaranteed against the real payload by a guard rather than by `required`.
 `compare/v2`'s `verdict_provenance` is the worked example — `UX-610` took its required set from 14 to 15 under an unmoved id, and this is that undone without a `v3`.
 

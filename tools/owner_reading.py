@@ -80,6 +80,7 @@ LEGS = [
         env={"CALIBRATE_GIANT_LINES": "1800"},
     ),
     _arms("pairs", 13, ("UX-1280", "UX-1520"), ("off", "auto")),
+    _arms("heavy", 60, ("UX-1280", "UX-1520"), ("off", "auto")),
     _arms("cap3", 19, ("UX-1280",), ("off", "auto")),
     _arms("mixed8", 15, ("UX-1280",), ("off8", "auto8")),
     _arms("twogiants", 15, ("UX-1280",), ("off", "autocap")),

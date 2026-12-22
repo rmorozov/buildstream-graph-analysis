@@ -1,6 +1,6 @@
 # UX-1280: the x86 16-core cells of the builders-and-auto default are the owner's run, and it is written down
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-1014 | **Found by:** split out of UX-1014 at round 166 (2026-10-02): Ruslan has not run his 16-core Intel host and asked for the steps as their own row | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:an x86 16-core host
+**Priority:** High | **Status:** 🟡 In Progress | **Depends on:** UX-1014 | **Found by:** split out of UX-1014 at round 166 (2026-10-02): Ruslan has not run his 16-core Intel host and asked for the steps as their own row | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:an x86 16-core host
 
 **Guard:** none — open, no guard named yet
 
@@ -69,4 +69,24 @@ UX-1014's table carries an x86 row per shape, each wall with the
 owner's log name and host line, and each shape names whether the
 default holds.
 
-## Outcome
+## Outcome (round 240, 2026-12-22, in progress)
+
+First reading, `tools/owner_reading.py` on main `400aa292e`: Ryzen 9 5950X (16 cores, 32 threads, 124 GB), kernel
+7.0.0-48, BuildStream 2.8.2, cold cache, three interleaved repeats, medians. `nproc` reads 32, so bst's `max-jobs`
+default is 8 and the safe cap is 24 builders.
+
+```text
+leg         off s   auto s   wall   peak      host cpu s   default holds?
+cap3        98.4     79.8    -19%    3 -> 26  232 -> 350   yes
+pairs       79.4     80.3     +1%    8 -> 26  245 -> 369   no gain
+mixed8      85.8     85.7      0%    8 -> 20  490 -> 549   no gain
+twogiants   94.3     93.2     -1%    8 -> 20  548 -> 687   no gain
+widechain  155.8    155.1      0%    8 -> 20  455 -> 710   no gain
+memgiant    not run
+```
+
+Peak first: auto widened every giant 2.5 to 3 times. The walls did not follow because the giant spends about 54 of its
+70 s writing its own sources, one process at 0.42 core (`UX-2501`); its compile span went 15.1 -> 12.1 s (-20%) at
+mean width 6.4 -> 14.4 while `cc1`'s CPU for the same units went 86 -> 158 s.
+
+Still owed: `pairs`, `heavy` and `widechain` on that host with `UX-2501`'s generator, and `memgiant`.

@@ -33,6 +33,7 @@
 # GRANT_BUILDERS (default 32) builders, four arms x3: `off`, `auto`, `auto-adm` (BGA_ADMISSION=1) and `patched`
 # (`--bst-patch jobserver`, which refuses admission); each prints the giant's span/peak/mean width like `mixed`.
 # UX-2009: `mixed` also runs `patched32`, auto at 32 builders under the patch - reported, not gating.
+# UX-2501: `heavy` is `pairs` with the giant's 256 units in C++ at -O2, so compiling is most of the wall.
 # REPEATS (default 3), GIANT_LINES (default 1800) and GRANT_LINES (`grant`, default 9800) shorten or resize it.
 set -eu
 MODE=$1
@@ -49,6 +50,7 @@ OLDPWD_REPO=$(cd "$PROJ/../.." && pwd)
 [ "$MODE" != noharm ] || PROJ=$(cd "$PROJ/../10-jobserver" && pwd)  # four parallel elements: a graph that already fills the cores
 { [ "$MODE" = mixed ] || [ "$MODE" = mixed8 ]; } && PROJ=$(cd "$PROJ/../13-mixed-graph" && pwd)  # the giant plus 24 single-core elements, all ready at once
 OPTS=
+[ "$MODE" != heavy ] || OPTS="--option giant_work cxx"
 [ "$MODE" != grant ] || { PROJ=$(cd "$PROJ/../21-grant-order" && pwd); OPTS="--option giant_lines ${GRANT_LINES:-9800}"; }  # a giant and a wide sibling off its path
 [ "$MODE" != twogiants ] || PROJ=$(cd "$PROJ/../14-two-giants" && pwd)  # two giants, two critical chains
 [ "$MODE" != widechain ] || PROJ=$(cd "$PROJ/../15-wide-chain" && pwd)  # one wide element ready at a time
@@ -77,6 +79,8 @@ fi
 NCPU=$(nproc)
 SAFE=$(python3 -c 'import sys; from bga.correlate import safe_builder_cap as s; n = int(sys.argv[1]); print(s(n, min(n, 8)))' "$NCPU")  # UX-2006: bga's own rule
 cd "$PROJ"
+GEN=files/gen/cmake/generate.sh  # a clone staged before a pull is the old generator
+[ ! -f "$GEN" ] || cmp -s ../10-jobserver/$GEN $GEN || cp ../10-jobserver/$GEN $GEN
 
 summary() {
     for arm in $(cut -d' ' -f1 "$OUT/builds.txt" 2>/dev/null | sort -u); do
@@ -153,7 +157,7 @@ mode_in() {  # mode_in <mode...>: is $MODE one of them
 }
 
 per_element() {  # the modes whose arms print every element's width
-    mode_in noharm mixed mixed8 grant twogiants widechain memgiant latepeak memcap twomemgiants recc
+    mode_in pairs cap3 heavy noharm mixed mixed8 grant twogiants widechain memgiant latepeak memcap twomemgiants recc
 }
 
 used_mb() {
@@ -208,12 +212,12 @@ build() {  # build <arm> <repeat> <plane2 path or -> -- <command...>
 
 for i in 1 2 3; do
     [ "$MODE" != twomemgiants ] || [ "$i" != 3 ] || break  # two giants a build: two repeats fit the job's 90 minutes
-    ! mode_in recc patched patchedcpu grant || [ "$i" -le "${REPEATS:-3}" ] || break
+    ! mode_in pairs heavy recc patched patchedcpu grant || [ "$i" -le "${REPEATS:-3}" ] || break
     case $MODE in
-    pairs|cap3|noharm)
+    pairs|cap3|heavy|noharm)
         for m in off auto; do
             build "$m" "$i" "$OUT/$m-$i.json" -- bga capture run --run-dir "$OUT/run-$m-$i" \
-                --jobserver "$m" . "$OUT/$m-$i.json" -- bst build all.bst
+                --jobserver "$m" . "$OUT/$m-$i.json" -- bst $OPTS build all.bst
         done ;;
     mixed)
         build off4 "$i" "$OUT/off4-$i.json" -- bga capture run --run-dir "$OUT/run-off4-$i" \
@@ -314,6 +318,6 @@ for k in ("per_element_parallelism", "jobserver_decisions", "jobserver_pool"):
     print(k, json.dumps(r.get(k))[:1500])' "$OUT/diag.json"
         find "$OUT/run-diag" -maxdepth 2 | head -40
         exit 0 ;;
-    *) echo "usage: $0 pairs|cap3|noharm|mixed|mixed8|grant|twogiants|widechain|memgiant|latepeak|recc|gate|patched|patchedcpu|overhead|diag" >&2; exit 2 ;;
+    *) echo "usage: $0 pairs|cap3|heavy|noharm|mixed|mixed8|grant|twogiants|widechain|memgiant|latepeak|recc|gate|patched|patchedcpu|overhead|diag" >&2; exit 2 ;;
     esac
 done

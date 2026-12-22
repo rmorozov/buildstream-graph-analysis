@@ -3,7 +3,7 @@
 `--jobserver auto` lets an element's `make` borrow the cores the other
 builders leave idle. It pays when **one wide element sits on the critical
 path running below the host's cores**; elsewhere it costs about one
-`bst show`. Every number below is a pasted reading from one host:
+`bst show`. Every number below, except where a host is named, is a pasted reading from one host:
 CodSpeed's Graviton runner, 16 Cortex-A72 cores, cold cache, 3 repeats
 per arm, `examples/11-serial-giant/graviton_arms.sh`.
 
@@ -19,6 +19,22 @@ per arm, `examples/11-serial-giant/graviton_arms.sh`.
 | 4-vCPU cloud runner (2 cores with SMT) | 235s | 233s | −1%, inside noise | `UX-1004` |
 
 Medians of three except the last two rows, which are single pairs.
+
+## A fast x86 desktop
+
+Ryzen 9 5950X, 16 cores and 32 threads, medians of three (`UX-1280`):
+
+| Graph shape | Off | Auto | Wall |
+|---|---|---|---|
+| One wide element, `max-jobs: 3` | 98.4s | 79.8s | **−19%** |
+| One wide element, the default `max-jobs` 8 | 79.4s | 80.3s | +1% |
+| One giant plus 24 single-job elements | 85.8s | 85.7s | no change |
+| Four wide elements in a chain | 155.8s | 155.1s | no change |
+
+Auto took each wide element from 8 jobs to 20-26, and the wall stayed: about 54 s of the giant's 70 s was one
+process writing the example's sources, which no pool can shorten (`UX-2501` removed it after this reading). The compile
+alone went 15.1 s to 12.1 s, −20%, for 1.8 times the compiler CPU. Two things follow for a real project: auto shortens
+only the parallel part of an element, and on SMT threads the second job on a core buys far less than the first.
 
 ## What to tell a user
 
@@ -358,7 +374,7 @@ with no completed `off` run refuses the plan. A drift check that compared no con
 
 ## What is not measured yet
 
-One arm64 host with slow cores carries every row. Two critical chains, a
-memory-bound giant, an x86 16-core host and a real project are
-`UX-1014`; per-element "drew from the jobserver" in the report is
+One arm64 host with slow cores carries every row of the first table. The
+first x86 reading is above; its re-read on compile-bound giants
+(`UX-1280`, `UX-2501`) and a real project (`UX-1014`) are open; per-element "drew from the jobserver" in the report is
 `UX-1012`.

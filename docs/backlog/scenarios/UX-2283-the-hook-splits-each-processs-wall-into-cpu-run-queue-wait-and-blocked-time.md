@@ -636,6 +636,33 @@ cpu.pressure was not used: it is stall time, not a sum over tasks.
   sanitizers (no runtime here), the inherited getrusage filter (accepted residual 1).
 friction: neither bwrap nor bst is on this container's PATH; a .deb unpacked into scratch and a venv gave a real capture in 8 s, so a documented one-liner would let every hook lane run one.
 
+### Fix pass, on 66b89508a (diff from 4a854d50d only)
+
+new Highs: 0
+Findings 1 and 2 are closed; one Low remains from 2, and `make lint` is red.
+
+1. Gate, not a product defect · new · reproduced - `python3 -m ruff check` (0.17.6, the pin): 1 error, SIM905 at bga/anonymize.py:748, `"...".split()` for a
+   literal. 4a854d50d's anonymize.py passes. `make push-check` will stop on it. Close: a set or list literal. Format check clean.
+2. Low · identity (symbol) · new · reproduced - END still calls getrusage by name once more than main, in cpu_us. A program whose own getrusage prints: gr2 and grp write
+   "mine" 3 times, main's hook 2; rc 3 on both. Close: syscall(SYS_getrusage, ...) in cpu_us, same number; or name it, as main already calls it twice there.
+
+
+#### Held (v2/hook.so, CPUs 0,1 beside 4 spinners unless named)
+
+- Threads before an exec: jx (witness 1154.0 ms), pyx (552.1), ch ste (288.8) and a thread's exec under a spinning leader (173.2) all read unmeasured.
+- Life word still equal to the witness to the ns: chain of 4, fork then exec, double fork, `_exit`.
+- gr, gr2, grp: rc 3, as main's; gr prints "ran". START calls no getrusage. Imports equal main's.
+- Window: 400 spinners of 6 ms, half by `_exit`: 401 of 401 words, over 0, off min +2515 ns.
+- Tiny images, 400 /bin/true and 200 sh-exec-sh: 603 of 603 words, over 0. The truncated stat read (63 bytes) still flushes: the kernel builds the line first.
+- False refusals 0: make -j4 34 of 34, three times; 200k pipe switches in one process, 1 of 1; 30 of 30 children spawned from a threaded Python.
+- Real bwrap captures beside 2 spinners: examples/08 spine on 303 of 303; 05 core.bst spine off 119 of 119 and spine on 119 of 119; over 0, rc 0.
+- SIGALRM from preinit through exit (170 us spin; fork+exec; fork+exit(); vfork+_exit), 60 runs each: rc 6, one END per image, 0 torn, 0 over, status as main's.
+  At a 97 us period with an 80 us handler 1 of 60 hit my 5 s limit. That is starvation main has too: at a 1 s limit main 1 and 5 of 25, this hook 7, 4a854d50d 12.
+- The guard file: 52 passed in 6.3 s. Not re-run: the other hook tests, seccomp filters, the mutation table.
+friction: the lint error would have shown in one `python3 -m ruff check` before the commit; the ruff on PATH here is 0.16.9, not the pin.
+
+Both answered at the next commit: a set literal, and `syscall(SYS_getrusage)` in `cpu_us`.
+
 ## Out of Scope
 
 Extrapolating a curve past the loads or host class it was measured on; speed claims at scales never run.

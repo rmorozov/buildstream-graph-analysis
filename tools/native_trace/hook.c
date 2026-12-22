@@ -733,7 +733,7 @@ static int g_began_ok = 0;
 
 static int cpu_us(int64_t *us) { /* getrusage folds the caller's current slice into schedstat's first field */
     struct rusage r;
-    if (getrusage(RUSAGE_SELF, &r) != 0) {
+    if (syscall(SYS_getrusage, RUSAGE_SELF, &r) != 0) { /* a program may own the name */
         return 0;
     }
     *us = ((int64_t)r.ru_utime.tv_sec + r.ru_stime.tv_sec) * 1000000 + r.ru_utime.tv_usec + r.ru_stime.tv_usec;

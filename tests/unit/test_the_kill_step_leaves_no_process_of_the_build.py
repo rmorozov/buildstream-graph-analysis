@@ -178,7 +178,8 @@ def test_a_sent_signal_never_reaches_a_number_reused(tag):
 
 def test_the_sweep_lets_a_process_end_by_itself_first(tag):
     """SIGTERM, then `TERM_S`: one that closes its files on it is not cut."""
-    code = "import signal, sys, time\ndef end(*_): time.sleep(0.5); print('closed', flush=True); sys.exit()\n"
+    # `os.write`: a `print` in the handler is refused as reentrant while the first line is still being flushed
+    code = "import os, signal, time\ndef end(*_): time.sleep(0.5); os.write(1, b'closed\\n'); os._exit(0)\n"
     code += "signal.signal(15, end); print('up', flush=True); [time.sleep(0.2) for _ in range(300)]"
     child = subprocess.Popen([sys.executable, "-c", code], env=tag["env"], stdout=subprocess.PIPE, text=True)
     assert child.stdout.readline() == "up\n"
@@ -232,7 +233,7 @@ def test_a_reaped_leaders_number_is_not_signalled(tag, quick):
 def test_a_build_gets_one_sigint_from_its_shim_or_from_us(tag, quick, monkeypatch, shim):
     """Two could coalesce or cost `bst` its summary; none, under a shell's `&`, and the build runs on for the grace."""
     build = "import signal, sys, time\nsignal.signal(2, lambda *_: sys.exit())\n[time.sleep(0.2) for _ in range(300)]"
-    code = f"import signal, subprocess, sys, time\nsignal.signal(2, {'signal.SIG_IGN' if 'ign' in shim else 'print'})\n"
+    code = f"import signal, subprocess, sys, time\nsignal.signal(2, {'signal.SIG_IGN' if 'ign' in shim else 'lambda *_: None'})\n"
     code += f"one = subprocess.Popen([sys.executable, '-c', {build!r}], start_new_session=True)\n"
     code += "print(one.pid, flush=True); one.wait()"
     proc = bst_run_wrapped.start_build([sys.executable, "-c", code], env=tag["env"], stdout=subprocess.PIPE)

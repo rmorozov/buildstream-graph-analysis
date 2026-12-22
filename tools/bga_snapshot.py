@@ -1018,11 +1018,14 @@ def main(argv: Optional[list[str]] = None) -> int:
         bst_patch_version=patch_version,
     )
     capture_owner.current().mode = capture_owner.CUTTABLE
-    if not bst_run_wrapped.is_bst_command(command) and not os.path.exists(os.path.join(snapshot, WRAPPED_LOG_NAME)):
-        # UX-1322: the tracer already said no `bst build` ran; a kept directory would list as a build.
+    wrapper = not bst_run_wrapped.is_bst_command(command)
+    refused = wrapper or build_exit == bst_run_wrapped.NO_BST_BUILD_EXIT
+    if refused and not os.path.exists(os.path.join(snapshot, WRAPPED_LOG_NAME)):
+        # UX-1322, UX-2231: the tracer already said no `bst build` ran; a kept directory would list as a build.
         progress.reset_ledger()
         shutil.rmtree(snapshot, ignore_errors=True)
-        print(f"Nothing was kept: {snapshot} was removed.", file=sys.stderr)
+        if wrapper:  # UX-2231: a `bst` command's refusal stays the last line
+            print(f"Nothing was kept: {snapshot} was removed.", file=sys.stderr)
         return build_exit or 2
 
     if args.no_inject:

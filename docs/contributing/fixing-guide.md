@@ -392,6 +392,7 @@ tools/bga_timeline.py        one trace, both planes
 tools/bst_baseline_set.py    assembling a baseline set from published refs
 tools/jobserver_arms.py      an off/auto Plane 2 pair read by width (UX-905)
 tools/recc_arms.py          js / recc / both arms, cold and warm, read by width and hit rate - UX-1812 (open)
+tools/host_preflight.py      what an experiment needs of the host, asked before it builds or wipes (UX-2551)
 tools/owner_reading.py       the owner's 16-core legs, resumable, into one JSON (UX-2017)
 tools/patched_arms.py        off / auto / patched arms by width, and slot seconds outside the sandbox (UX-2216)
 tools/patched_cpu.py         host CPU by arm split into element and process, and its /proc sampler (UX-2370)
@@ -690,6 +691,7 @@ tests/pool_escapes_frozen.py  the in-memory escape classifier at `6ff6dabb3`, fr
 tests/jobserver_split_measure.py  the jobserver split's readings rerunnable: import vs socket boundary, walk traces, the written shim (UX-1519)
 tests/wrapper_argv_shapes.py  each wrapped tool's argv grammar and a seeded generator of shapes over it (UX-1513)
 tests/skip_reasons.py      every skip reason as *written*, parsed not grepped - the census reads what fired (UX-449)
+tests/host_watch.py        a program under strace: what it wrote, ran or asked outside its own directory (UX-2550)
 tests/installed_command_sweep.py  every documented command, run against an installed wheel (UX-325)
 tests/degenerate_store.py  a real store with one row damaged, for both readers (UX-335)
 tests/churn_project.py     a three-commit BuildStream project in its own git repository, for `bga churn`

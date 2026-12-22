@@ -101,6 +101,14 @@ def lab_cgroup():
     return runcg.own()
 
 
+@pytest.fixture(autouse=True, scope="module")
+def make_tmpdir(tmp_path_factory):
+    """`UX-2060`: a killed make leaves `GMfifo<pid>` behind, so each module's makes get a `MAKE_TMPDIR` of their own."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("MAKE_TMPDIR", str(tmp_path_factory.mktemp("make")))
+        yield
+
+
 # UX-264: where the one DOM shim lives, as an absolute file URL.
 #
 # The viewer harnesses run `node -e` in a subprocess, and several of
@@ -354,8 +362,12 @@ KNOWN_SKIP_REASONS = {
     "zstandard is not installed - `pip install -e '.[dev]'`": ("reading a `zstd` NAR is a dev extra", 0),
     "buildstream is not installed": ("the bst-dependent guards run in the bst-* CI jobs", 0),
     "this host refuses an unprivileged user namespace (unshare -Urm)": (
-        "UX-1926's two /proc-masked cells (4.3, 4.4.1) mount a tmpfs over /proc in a user namespace of their own",
-        2,
+        "UX-1926's two /proc-masked cells (4.3, 4.4.1) and UX-2551's four noexec-temp-dir cells mount in one",
+        6,
+    ),
+    "no strace: what a program did to the host cannot be read": (
+        "UX-2550's guard reads each shipped program's system calls; CI installs strace and fails without it",
+        0,
     ),
     "unshare --time is refused on this host (no time namespace)": (
         "UX-2140's review t1: a real shared time namespace; a runner may refuse unshare --time",
@@ -722,6 +734,20 @@ KNOWN_SKIP_REASONS = {
 # than it was measured at is a module-level marker that silenced one.
 MAX_PER_REASON = 8
 
+# `UX-1953`: a namespace the host refused. A body skip for one is read under BGA_EXPECT_DEV, where 0 are allowed
+# (a non-root uid that can make a user namespace skipped none in a body).
+NAMESPACE_SKIP_REASONS = frozenset(
+    {
+        "this host refuses an unprivileged user namespace (unshare -Urm)",
+        "this host cannot make a time namespace (CAP_SYS_ADMIN)",
+        "unshare --time is refused on this host (no time namespace)",
+        "unshare cannot make a pid namespace on this host",
+        "unshare cannot unmount /proc on this host",
+        "no private mount namespace here (neither unshare -m nor unshare -r -m, with a tmpfs over /proc)",
+        "no private mount namespace for the descriptor guard's no-/proc cells (unshare -m, a tmpfs over /proc)",
+    }
+)
+
 # `UX-2412`: the census reasons `bst-tests` satisfies; a pull request runs what carries one (`bst_job`), a push the suite.
 BST_JOB_REASONS = frozenset(
     {
@@ -870,6 +896,18 @@ def census_complaints(census, known=None, cap=MAX_PER_REASON):
     return complaints
 
 
+def namespace_complaints(body):
+    """`UX-1953`: the setup census never sees a body skip, so a refused namespace's guards ran nowhere unsaid."""
+    if not os.environ.get("BGA_EXPECT_DEV"):
+        return []
+    return [
+        f"{count} test(s) skipped in their body for {reason!r}: BGA_EXPECT_DEV says this runner makes that "
+        f"namespace, so what they guard ran nowhere (ci.yml's `test` job sets the sysctl)."
+        for reason, count in sorted(body.items())
+        if reason in NAMESPACE_SKIP_REASONS
+    ]
+
+
 def pytest_sessionfinish(session, exitstatus):
     """Fail the session on a bad census, whatever the test order was.
 
@@ -907,7 +945,7 @@ def pytest_sessionfinish(session, exitstatus):
         whole = [str(a).rstrip("/") for a in getattr(session.config, "args", [])] == ["tests"]
         if markexpr not in ("", "not lab_root") or not whole:  # UX-2275: make test's own filter
             return
-        complaints = census_complaints(skip_census()) + lane_complaints(_UNLANED)
+        complaints = census_complaints(skip_census()) + namespace_complaints(_BODY_SKIPS) + lane_complaints(_UNLANED)
     if not complaints:
         return
     reporter = session.config.pluginmanager.get_plugin("terminalreporter")

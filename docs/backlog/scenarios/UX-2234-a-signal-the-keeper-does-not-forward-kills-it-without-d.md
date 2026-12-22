@@ -2,7 +2,7 @@
 
 **Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-2220 | **Found by:** breaker on the UX-2220 keeper-death fix, round 224, 2026-12-18 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_every_signal_to_the_keeper_ends_with_a_verdict.py
 
 ## Motivation
 
@@ -31,3 +31,40 @@ SIGKILL and SIGSTOP, which cannot be caught.
 ## Acceptance Test
 
 SIGQUIT to the keeper of a running stand-in bst ends with bst's TERM trap run and D written (container).
+
+## Outcome (round 241, 2026-12-22)
+
+**Premise:** held, and wider: base 16c4f0bd9 died of 19 of the 21 signals tried without running bst's TERM trap.
+
+### The gap, measured
+
+Cells as `(keeper's exit, D's bytes, bst's trap)`; the guard's file run on the base's `keeper.py`: 23 failed, 7 passed.
+
+```text
+QUIT, USR2, ALRM, ABRT, SEGV to the keeper     (-3 | -12 | -14 | -6 | -11, b'', '')   bst SIGKILLed, no byte
+HUP to the keeper                              (-1, b'N', '')   forwarded as HUP, which bst does not handle
+```
+
+### The close, measured
+
+```text
+QUIT, HUP, ILL, TRAP, ABRT, BUS, FPE, SEGV, USR2, ALRM, STKFLT, XCPU, VTALRM, PROF, IO, PWR, SYS, RTMIN, RTMAX
+                                               (3, b'K', 'SIGTERM')      INT  (3, b'K', 'SIGINT')
+$ pytest -q -n 2 tests/unit/test_every_signal_to_the_keeper_ends_with_a_verdict.py
+30 passed in 2.17s          (with the bst_patch guard, 6 runs beside 4 busy loops: 83 passed, 1 skipped each)
+```
+
+What the wide mask could have broken, by a probe on the real keeper: bst's `SigBlk`, `SigIgn` and `SigCgt` equal a plain
+child's (0, 0, 0x400 for `sh`); a real SEGV, ABRT, ILL, FPE or BUS in the keeper still ends it by that signal, with bst
+gone and no byte; 3000 queued SIGRTMIN end in -15 and `N`. `kill -HUP` to a keeper started with HUP ignored (`nohup`)
+now ends bst by TERM; the base passed HUP on and bst, ignoring it too, ran to its end.
+
+### Mutations verified red and reverted (5)
+
+| # | mutation | reddened |
+|---|---|---|
+| A1 | SIGQUIT out of `SIGNALS` | 3 of 30: the kernel census, QUIT to the keeper (`(-3, b'', '')`), QUIT held from before its start |
+| A2 | SIGPIPE into `SIGNALS` | 2 of 30: the census, the write to a dead stderr (`(-15, b'K', 'SIGTERMSIGTERM')`) |
+| A3 | QUIT forwarded as itself | 2 of 30: QUIT to the keeper (`(-3, b'K', '')`), QUIT held from before its start |
+| A4 | INT forwarded as TERM | 2 of 30: INT to the keeper, INT held from before its start |
+| A5 | the child keeps the keeper's mask | 3 of 3 (`-k SIGTERM`): TERM never lands |

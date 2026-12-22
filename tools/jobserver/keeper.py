@@ -4,11 +4,12 @@ bga side: `spawn_argv(launch, fd)` is `([python, -I, this file, fd], env)`, bst'
 chunked under MAX_ARG_STRLEN), so `pgrep -f bst` never matches the keeper. Keeper side (stdlib only): refuses
 (exit 2) unless `/proc` is its own pid namespace's, sets PR_SET_CHILD_SUBREAPER, and starts the child in its own
 session with pipe C's write end named in `BGA_KEEPER_CLEAN` (`fd:dev:ino`) and PR_SET_PDEATHSIG=SIGKILL, so a
-SIGKILLed keeper takes it along. While the child is unreaped INT, TERM
-and HUP go to its group and USR1 SIGKILLs it. At its reap: exited by code with `AC` on C and no signal forwarded ->
-`D` at once, nothing ended. Else every other child gets TERM then CONT once, to its group and its pid, `buildbox-casd`
-once no other is left, KILL to all from +15 s; at waitpid's ECHILD `K` (C read anything: armed, the tree did not end
-clean) or `N` (C read nothing: never armed); exit without a byte at +45 s. Exits as its child did.
+SIGKILLed keeper takes it along. While the child is unreaped INT and TERM go to its group, USR1 SIGKILLs it, and any
+other signal that would end the keeper reaches the group as TERM (UX-2234). At its reap: exited by code with `AC` on C
+and no signal forwarded -> `D` at once, nothing ended. Else every other child gets TERM then CONT once, to its group
+and its pid, `buildbox-casd` once no other is left, KILL to all from +15 s; at waitpid's ECHILD `K` (C read anything:
+armed, the tree did not end clean) or `N` (C read nothing: never armed); exit without a byte at +45 s. Exits as its
+child did.
 """
 
 import contextlib
@@ -28,7 +29,12 @@ PR_SET_CHILD_SUBREAPER = 36
 PR_SET_PDEATHSIG = 1
 CASD = "buildbox-casd"
 TICK_S, KILL_S, GIVE_UP_S = 0.05, 15.0, 45.0
-SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGUSR1, signal.SIGCHLD)
+#: Not taken: what cannot be, what stops or does nothing by default, and PIPE and XFSZ, which CPython ignores (an
+#: ignored signal is still queued once blocked, so `say` to a dead stderr would forward one).
+_LEFT = {signal.SIGKILL, signal.SIGSTOP, signal.SIGTSTP, signal.SIGTTIN, signal.SIGTTOU, signal.SIGCONT}
+_LEFT |= {signal.SIGURG, signal.SIGWINCH, signal.SIGPIPE, signal.SIGXFSZ}
+SIGNALS = tuple(signal.valid_signals() - _LEFT)
+AS_SENT = (signal.SIGINT, signal.SIGTERM)  # the two bst handles
 WALL = 0x40000000  # __WALL: clone children too
 LIBC = ctypes.CDLL(None, use_errno=True)
 
@@ -196,7 +202,8 @@ def _loop(child_pid, d_fd, clean_r):
     while True:
         got = signal.sigtimedwait(SIGNALS, TICK_S)
         if got is not None and status is None and got.si_signo != signal.SIGCHLD:
-            sig = signal.SIGKILL if got.si_signo == signal.SIGUSR1 else got.si_signo
+            sig = got.si_signo if got.si_signo in AS_SENT else signal.SIGTERM
+            sig = signal.SIGKILL if got.si_signo == signal.SIGUSR1 else sig
             with contextlib.suppress(OSError):
                 os.killpg(child_pid, sig)
             forwarded = True

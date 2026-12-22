@@ -83,6 +83,7 @@
 #include <string.h>
 #include <fcntl.h>
 #include <inttypes.h>
+#include <pthread.h>
 #include <sched.h>
 #include <signal.h>
 #include <stdio.h>
@@ -647,6 +648,15 @@ static long read_proc(const char *path, char *buf, size_t cap) {
     return n;
 }
 
+/* Field `n` (3 or later) of a stat line, after the last `)`; NULL when the line is short. */
+static const char *stat_field(const char *stat, int n) {
+    const char *p = strrchr(stat, ')');
+    for (int field = 2; p != NULL && field < n; field++) {
+        p = strchr(p + 1, ' ');
+    }
+    return p != NULL ? p + 1 : NULL;
+}
+
 /* Field 22 of a stat line that is `pid`'s, after the last `)` (comm may hold one), less this time namespace's
  * boottime offset (USER_HZ 100); 0 when either is unread or the offset is part of a tick. */
 static uint64_t stat_start(const char *stat, const char *offsets, long pid) {
@@ -880,7 +890,7 @@ static void write_trace_line(const char *event, double ts, int with_rusage) {
      * the only free-form field, so the parser reads it as "everything
      * after cmd=". `argv=` says it is framed (`frame_argv`) and whole
      * or cut. Anything appended after `cmd=` would be unparseable. */
-    char line[8192];
+    static char line[8192]; /* off a small signal stack: only the constructor and write_end's winner write it */
     int head = snprintf(line, sizeof(line), "%s pid=%d ppid=%d ts=%.9f element=%s inv=%s%s%s%s argv=whole cmd=",
                         event, (int)g_pid, (int)getppid(), ts, g_element ? g_element : "unknown",
                         g_invocation ? g_invocation : "none", rusage, with_rusage ? "" : g_jsauth, g_start);
@@ -1346,9 +1356,58 @@ static void write_opens_before_exec(void) {
     leave_window();
 }
 
+static int g_end_taken = 0;
+static int g_threaded = 0;
+static __thread int t_exiting = 0;
+
+/* One END per image, by whichever of `_exit` and the destructor exchanges first; a loser never waits. */
+static void write_end(void) {
+    if (!__atomic_exchange_n(&g_end_taken, 1, __ATOMIC_ACQ_REL)) {
+        write_trace_line("END", monotonic_seconds(), 1);
+    }
+}
+
+/* No other thread of my group lives, read from the kernel: stat's pid and num_threads; for pid 1 alone, in the
+ * constructor's pid namespace (a CLONE_NEWPID child reads pid 1, a new namespace's first, in its own). */
+static int alone(void) {
+    char stat[1024];
+    const char *threads;
+    return read_proc("/proc/self/stat", stat, sizeof(stat)) > 0 && strtol(stat, NULL, 10) == (long)g_pid &&
+           (threads = stat_field(stat, 20)) != NULL && strtol(threads, NULL, 10) == 1 &&
+           (g_pid != 1 || (g_first.pidns != 0 && my_pidns() == g_first.pidns));
+}
+
+typedef int (*pthread_create_fn)(pthread_t *, const pthread_attr_t *, void *(*)(void *), void *);
+static pthread_create_fn g_real_pthread_create = NULL;
+
+/* A process that ever made a thread through the PLT leaves `_exit`'s END to its reaper, unread. */
+int pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)(void *), void *arg) {
+    __atomic_store_n(&g_threaded, 1, __ATOMIC_RELEASE);
+    if (g_real_pthread_create == NULL) {
+#ifndef HOOK_PTHREAD_NO_NEXT /* a test takes the fallback: glibc before 2.34 with libpthread loaded RTLD_LOCAL */
+        g_real_pthread_create = (pthread_create_fn)resolve("pthread_create");
+#endif
+        void *lib = g_real_pthread_create == NULL ? dlopen("libpthread.so.0", RTLD_LAZY | RTLD_NOLOAD) : NULL;
+        if (lib != NULL) {
+            g_real_pthread_create = (pthread_create_fn)dlsym(lib, "pthread_create");
+        }
+    }
+    if (g_real_pthread_create == NULL) {
+        return EAGAIN;
+    }
+    return g_real_pthread_create(thread, attr, start, arg);
+}
+
 /* A vfork child that leaves without exec hands its window back too; a raw exit_group, since dlsym takes locks the
  * parent's other threads may hold. */
 void _exit(int status) {
+    if (g_trace_log != NULL && is_mine(MARK_PROCESS, g_pid) && !t_exiting++) {
+        if (!__atomic_load_n(&g_threaded, __ATOMIC_ACQUIRE) && alone()) {
+            write_end();
+        } else {
+            t_exiting = 0; /* a CLONE_VM child shares this TLS: its refusal must not spend its parent's turn */
+        }
+    }
     leave_window();
     for (;;) {
         syscall(SYS_exit_group, status);
@@ -1565,8 +1624,8 @@ __attribute__((constructor)) static void bst_trace_start(void) {
 }
 
 __attribute__((destructor)) static void bst_trace_end(void) {
-    if (is_mine(MARK_PROCESS, g_pid)) { /* UX-1620: a fork child that exits has no START, so writes no END */
-        write_trace_line("END", monotonic_seconds(), 1);
+    if (is_mine(MARK_PROCESS, g_pid) && !t_exiting++) { /* UX-1620: a fork child that exits writes no END */
+        write_end();
     }
     leave_window();
 }

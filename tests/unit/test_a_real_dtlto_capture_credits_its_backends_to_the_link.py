@@ -6,7 +6,7 @@ a backend whose distributor has no record is walked from the link its output nam
 capture (`tests/fixtures/dtlto_link/`, lld and clang 22.1.8, make -j4) the link is the serial owner and peak work
 concurrency is the backend width 4, not 5; the pin arm's link is one work process; a direct `ld.lld` with no
 wrapper has no reaper and stays open; a wrapper that execs `bga-token` is closed by its `src=self` END
-(UX-1861). Live: `bga-token run` closes a child that `_exit`s or is killed.
+(UX-1861). Live: `bga-token run` closes a child killed; one alone at `_exit` closes on its own END (UX-1860).
 """
 
 import json
@@ -198,7 +198,7 @@ _EXITS = [sys.executable, "-c", "import os; os._exit(3)"]
 @pytest.mark.parametrize(
     ("mode", "status", "element"),
     [
-        ("run _exit", "3", "e.bst"),
+        ("run _exit", None, "e.bst"),  # UX-1860: its own END, no status, before the reap END
         ("run killed", "signal:9", "e.bst"),
         ("dtlto killed", "signal:9", "e.bst"),
         ("relay killed", "signal:9", "e.bst"),
@@ -218,4 +218,5 @@ def test_bga_token_closes_a_child_that_writes_no_end(hooked, tmp_path, mode, sta
     subprocess.run(_launch(mode, helper, tmp_path), env=env, capture_output=True, timeout=60, check=False)
     child = _EXITS if mode == "run _exit" else _KILLED
     records = [r for r in load_records(str(log)) if r["cmd"].startswith(" ".join(child[:2]))]
-    assert [(r["open"], r.get("end_source"), r.get("exit_status")) for r in records] == [(False, "reap", status)]
+    expected = (False, None, None) if status is None else (False, "reap", status)
+    assert [(r["open"], r.get("end_source"), r.get("exit_status")) for r in records] == [expected]

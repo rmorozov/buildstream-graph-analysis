@@ -1,8 +1,8 @@
 # UX-2371: `sh` and `buildbox-fuse` CPU is attributed to no element
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-2370 | **Found by:** UX-2370's reading (bga-bench run 50503098503), 2026-12-19 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-2370 | **Found by:** UX-2370's reading (bga-bench run 50503098503), 2026-12-19 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_process_that_leaves_by_exit_writes_its_end.py` (UX-1860)
 
 ## Motivation
 
@@ -32,3 +32,21 @@ Rewriting the example's generator (that removes the witness, not the gap).
 ## Acceptance Test
 
 A capture whose element runs a CPU-bound shell loop reports that CPU in `binary_cost`, or says it does not.
+
+## Outcome
+
+Closed by `UX-1860` (round 238) for the `sh` half; the `buildbox-fuse` half moves to `UX-2440`.
+
+**Which `sh`** (a /proc sampler with cmdline and parent chain beside `bga capture run --jobserver off` of
+`narrow-01.bst narrow-02.bst`): `sh generate.sh narrow_NN 24 1800`, parent chain `sh > sh > bwrap > bwrap`, 1.11 and
+1.13 s. /bin/sh is dash, which leaves by `_exit`, so the hook's destructor never wrote its rusage: 83 of 238
+processes per element unmeasured, `cpu_time.coverage` 0.65.
+
+**Why it is large** — `strace -f -c sh generate.sh narrow_01 24 1800`: 43,402 `write` calls (dash's `printf`
+builtin writes each line); 0.14 s outside the sandbox against 1.1-1.2 s of `sh` plus ~1.25 s of `buildbox-fuse` per
+element inside it.
+
+**Close measured** — the same capture on UX-1860's hook (`narrow-11`, `narrow-12`): coverage 1.0, `sh` in
+`binary_cost` at 83 runs, 1.13 and 1.38 s (sampled 0.96 and 1.20 s, a 0.1 s-period lower bound). The Acceptance
+Test is `test_a_dash_loop_under_an_element_closes_with_its_cpu_in_binary_cost`, red with `write_end` removed from
+`_exit` (UX-1860's mutation table).

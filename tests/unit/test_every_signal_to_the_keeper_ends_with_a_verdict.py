@@ -1,4 +1,4 @@
-"""UX-2234: a signal to bst's keeper ends with one byte on D.
+"""UX-2232, UX-2234: a signal to bst's keeper, or to its child before bst's exec, ends with one byte on D.
 
 Each cell runs the real keeper over a stand-in bst that arms C with `A` as bst_patch does and traps INT and TERM, so
 `K` is an ended bst that had started and `N` one that never did. The signals are this file's own list, checked against
@@ -170,3 +170,48 @@ def test_the_keepers_own_write_to_a_dead_stderr_never_reaches_bst(tmp_path, star
         os.close(w)
 
     assert end() == (0, b"D", "")
+
+
+# -- UX-2232: before bst's exec --------------------------------------------------------------------------------------
+
+PAUSED = """
+real = keeper._dies_with
+def paused(me):
+    def setup():
+        with open(tmp + "/child.part", "w") as f:
+            f.write(str(os.getpid()))
+        os.rename(tmp + "/child.part", tmp + "/child")
+        while not os.path.exists(tmp + "/go") and os.getppid() == me:
+            time.sleep(0.01)
+        real(me)()
+    return setup
+keeper._dies_with = paused
+"""
+
+
+@pytest.mark.parametrize("sig", [signal.SIGINT, signal.SIGQUIT, signal.SIGTERM], ids=lambda sig: sig.name)
+def test_a_signal_to_the_child_before_its_exec_ends_with_a_byte(tmp_path, start, sig):
+    """The child ends by the signal itself: nothing raises in it, and no byte on C says bst never ran."""
+    _, end = start(_bst(tmp_path), PAUSED)
+    _until(tmp_path / "child")
+    os.kill(int((tmp_path / "child").read_text()), sig)
+    (tmp_path / "go").touch()
+
+    assert end() == (-sig, b"N", "")
+    assert not (tmp_path / "up").exists()
+
+
+RAISES = """
+def raises(_me):
+    def setup():
+        raise KeyboardInterrupt
+    return setup
+keeper._dies_with = raises
+"""
+
+
+def test_a_child_that_raises_before_its_exec_is_bst_never_started(tmp_path, start):
+    proc, end = start(_bst(tmp_path), RAISES, stderr=subprocess.PIPE)
+
+    assert end() == (127, b"D", "")
+    assert proc.stderr.read().decode().startswith("bga: keeper: bst did not start: SubprocessError: ")

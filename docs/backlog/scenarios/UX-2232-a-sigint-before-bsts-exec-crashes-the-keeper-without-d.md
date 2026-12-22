@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-2220 | **Found by:** breaker on the UX-2220 keeper-death fix, round 224, 2026-12-18 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_every_signal_to_the_keeper_ends_with_a_verdict.py
 
 ## Motivation
 
@@ -73,3 +73,37 @@ Signals after exec, which bst owns.
 ## Acceptance Test
 
 A keeper whose child takes SIGINT before exec writes D and exits non-zero naming the spawn failure (container).
+
+## Outcome (round 241, 2026-12-22)
+
+**Premise:** held.
+
+### The gap, measured
+
+Cells as `(keeper's exit, D's bytes, bst's trap)`, the child paused in its preexec, on base 16c4f0bd9's `keeper.py`:
+
+```text
+INT to the child        (1, b'', '')     subprocess.SubprocessError: Exception occurred in preexec_fn.
+QUIT, TERM to it        (-3 | -15, b'N', '')
+a preexec that raises   (1, b'', '')
+```
+
+### The close, measured
+
+```text
+INT, QUIT, TERM         (-2 | -3 | -15, b'N', '')
+a preexec that raises   (127, b'D', '')  bga: keeper: bst did not start: SubprocessError: Exception occurred in preexec_fn.
+$ pytest -q -n 2 tests/unit/test_every_signal_to_the_keeper_ends_with_a_verdict.py
+30 passed in 2.17s
+```
+
+An INT before exec ends the child by INT, so the keeper exits -2 with `N` and prints no spawn failure: `Popen` cannot tell
+that end from one after exec. A spawn that fails with an exception is the one named.
+
+### Mutations verified red and reverted (3)
+
+| # | mutation | reddened |
+|---|---|---|
+| A1 | CPython's INT handler kept, only `OSError` caught | 2 of 30: INT before exec `(1, b'', '')`, the raising preexec |
+| A2 | CPython's INT handler kept | 1 of 30: INT before exec `(127, b'D', '')` |
+| A3 | only `OSError` caught | 1 of 30: the raising preexec `(1, b'', '')` |

@@ -184,12 +184,14 @@ def main(argv):
     info = os.fstat(clean_w)
     env[CLEAN_ENV] = f"{clean_w}:{info.st_dev}:{info.st_ino}"
     signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
+    if signal.getsignal(signal.SIGINT) is signal.default_int_handler:  # it would raise in the child before its exec
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
     try:
         child = subprocess.Popen(
             child_argv, env=env, pass_fds=(clean_w,), start_new_session=True, preexec_fn=_dies_with(os.getpid())
         )
-    except OSError as error:
-        say(f"bst did not start: {error}")
+    except Exception as error:  # Popen has reaped a child it raises for, so bst never ran
+        say(f"bst did not start: {type(error).__name__}: {error}")
         _write_d(d_fd)
         return 127
     os.close(clean_w)

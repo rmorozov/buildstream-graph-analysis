@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """UX-2692: the tests a push waits for, inside a budget of CI's own file-seconds.
 
-    python tools/dev_push_tests.py --base "$(git merge-base HEAD origin/main)" --budget 1200
-    python tools/dev_push_tests.py --base origin/main --budget 1200 --list
+    python tools/dev_push_tests.py --base "$(git merge-base HEAD origin/main)" --budget 600
+    python tools/dev_push_tests.py --base origin/main --budget 600 --list
 
 The diff's own test files and the census run whatever they cost. The rest of
 `dev_touching`'s selection joins cheapest first until the budget is spent, and
 what is left is named: the pull request runs every file whatever is selected
 here. So a shared-harness path (`conftest.py`, the `Makefile`) selects the
-tests that name it, then the suite's cheapest files, not the suite. Seconds are `tests/ci_reference.json`'s;
-1,200 is about five minutes on four cores.
+tests that name it, then the suite's cheapest files, not the suite. Seconds
+are `tests/ci_reference.json`'s; 600 is about five minutes on a four-core
+container, which ran 1,200 in 9.3 min.
 `test_a_push_waits_a_bounded_time_for_its_selection.py` holds it.
 """
 

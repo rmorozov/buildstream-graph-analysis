@@ -76,7 +76,7 @@ test-shard:
 # UX-1112: markdown is linted only where it changed against the merge-base
 # (`make lint` and CI scan all of it); a `.pymarkdown.json` change scans all.
 # UX-2692: file-seconds on CI's clock, about five minutes on four cores; past it the pull request's suite answers.
-PUSH_BUDGET ?= 1200
+PUSH_BUDGET ?= 600
 push-check: records lint-code
 	base=$$(git merge-base HEAD origin/main) && python3 tools/dev_lint_docs.py --base "$$base" > .lint-docs.list && xargs -0 -r -a .lint-docs.list python3 -m pymarkdown --config .pymarkdown.json scan; status=$$?; rm -f .lint-docs.list; exit $$status
 	base=$$(git merge-base HEAD origin/main) && python tools/dev_push_tests.py --base "$$base" --budget $(PUSH_BUDGET)

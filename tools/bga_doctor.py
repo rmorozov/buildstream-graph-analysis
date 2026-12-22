@@ -38,6 +38,11 @@ from typing import Optional
 from bga import progress
 from bga.plural import plural
 
+if __package__:
+    from . import capture_owner
+else:  # run as a file
+    from tools import capture_owner
+
 # Findings-style ids (UX-75), so a script can key on the check rather
 # than on its prose.
 OK = "ok"
@@ -933,6 +938,7 @@ def check_capture_chain(project_dir: Optional[str] = None) -> list[dict]:
         ]
 
     from .bst_native_build_tracer import (
+        CaptureInterrupted,
         count_build_tasks,
         load_and_summarize,
         read_capture_diagnostics,
@@ -966,6 +972,8 @@ def check_capture_chain(project_dir: Optional[str] = None) -> list[dict]:
                 diagnostics_path=diagnostics,
                 trace_spine="auto",
             )
+        except CaptureInterrupted as stop:
+            raise KeyboardInterrupt from stop
         except Exception as error:
             return [
                 _check(
@@ -978,6 +986,7 @@ def check_capture_chain(project_dir: Optional[str] = None) -> list[dict]:
         finally:
             os.environ.clear()
             os.environ.update(previous)
+            capture_owner.current().mode = capture_owner.CUTTABLE
 
         # 1. the shim was executable at all - `run_traced_build` probes
         #    this itself (UX-147) and raises above if it fails.
@@ -1131,6 +1140,7 @@ def _CompactRawHelp(prog):
     return CompactRawHelp(prog)
 
 
+@capture_owner.owned
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         description=HELP,

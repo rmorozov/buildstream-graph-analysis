@@ -2015,12 +2015,21 @@ by `tests/unit/test_the_exit_table_derives_from_the_codes.py`.
   not a failure and not a verdict: whatever the build completed is kept,
   analyzed, and labelled as a build that did not finish. SIGTERM (a CI
   job's cancel, `timeout`) unwinds the same way and exits `143`
-  (`UX-1496`). A comparison
+  (`UX-1496`), and so does SIGHUP (a closed terminal), which exits `129`;
+  the first signal sets the code (`UX-1931`). A comparison
   against that snapshot obeys the same incompleteness rules as any
   unfinished build. Interrupting *before* the build starts leaves
   nothing behind and says so — and so does a machine that cannot start
   the build at all, which refuses with `2` before creating a snapshot
   (`UX-324`).
+
+  A Ctrl-C ends the build and every process it left, and bga's own helpers:
+  `bst` gets `SIGINT` and up to `BGA_INTERRUPT_GRACE_SECONDS` to stop, a
+  second Ctrl-C a second or more later sends it `SIGTERM` at once, and a
+  third `SIGKILL`s what remains. When the command is a wrapper script, that
+  is the wrapper's session and each `bst` it ran, and whatever else it started
+  in a session of its own (`setsid service &`) is left running and named on
+  stderr (`UX-1931`).
 
 This table is `bga`'s own codes; `bga snapshot` does not map into it for
 the wrapped build's outcome (line 194 above) — a `bst` that dies at

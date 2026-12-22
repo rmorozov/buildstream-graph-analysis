@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-1931 | **Found by:** round 202's UX-1590 verifier | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_one_owner_takes_every_signal_of_a_capture.py`
 
 ## Motivation
 
@@ -76,3 +76,29 @@ SIGKILL.
 ## Acceptance Test
 
 tracer2.py with SIGHUP second, 1000 runs: 0 missing status files. Mutation: no SIGHUP handler (red).
+
+## Outcome (round 241, 2026-12-22)
+
+**Premise:** held; UX-1931 carries the change and its readings.
+
+### The gap, measured
+
+```text
+base, a terminal closed (two SIGHUPs 0, 0.5 or 1 ms apart): exit -1, bst and casd left, no status file
+```
+
+### After
+
+```text
+the same three: exit 129, both status files whole, bst ended before pool.stop, no process or scratch left
+SIGHUP on a live terminal: 129, stderr names SIGHUP; SIGHUP in the gzip: 129, plane2.log.gz whole
+storm, 400 seeded captures each on 3.13.18 and 3.11.18: no status file missing or torn
+```
+
+The Acceptance Test's 1000 runs of `tracer2.py` are replaced by that storm: HUP, INT and TERM one to three times, at any
+moment of a whole capture. Cells: `test_a_closed_terminal_ends_the_capture_with_its_books` (three gaps),
+`test_a_sighup_on_a_live_terminal_is_named`, `test_a_sighup_in_the_gzip_leaves_a_whole_archive`.
+
+### Mutations verified red and reverted (1)
+
+SIGHUP out of `SIGNALS`: 5 of 5 (the cells above).

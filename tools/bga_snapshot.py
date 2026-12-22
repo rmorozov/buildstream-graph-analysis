@@ -49,7 +49,7 @@ from typing import Optional
 from bga import build_rate, progress, run_store
 from bga.plural import plural
 
-from . import bst_run_wrapped
+from . import bst_run_wrapped, capture_owner
 from ._run_context_common import cpu_topology_counts
 
 # What a snapshot is made of. Deliberately the layout the published
@@ -432,6 +432,7 @@ def _run_capture(capture_main, argv: list[str], snapshot: str, keep_raw: bool) -
     progress.set_on_raw_log_ready(compressor.start if keep_raw else None)
     try:
         exit_code = capture_main(argv)
+        capture_owner.current().mode = capture_owner.HELD
     except BaseException:
         compressor.abandon()
         raise
@@ -441,7 +442,7 @@ def _run_capture(capture_main, argv: list[str], snapshot: str, keep_raw: bool) -
     if keep_raw and os.path.exists(compressor.plain):
         with progress.timed("raw log gzip", say="Compressing the raw Plane 2 log..."):
             try:
-                published = compressor.finish()
+                published = capture_owner.current().cut(compressor.finish)
             except BaseException:  # an interrupt during the wait still owes the partial's cleanup
                 compressor.abandon()
                 raise
@@ -547,7 +548,8 @@ class RawLogCompressor:
         """Wait, then publish: True when the plain log is gone and the `.gz` in place."""
         if self.thread is None:
             return False
-        self.thread.join()
+        while self.thread.is_alive():
+            self.thread.join(0.25)  # UX-1931: a signal that thread took is handled between two joins
         if self.done:
             try:
                 os.replace(self.partial, self.target)
@@ -828,6 +830,7 @@ def capture_env_tokens(args: argparse.Namespace) -> tuple:
     return tuple(tokens)
 
 
+@capture_owner.owned
 def main(argv: Optional[list[str]] = None) -> int:
     args = create_parser().parse_args(argv)
 
@@ -1009,6 +1012,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         bst_patch=args.bst_patch,
         bst_patch_version=patch_version,
     )
+    capture_owner.current().mode = capture_owner.CUTTABLE
     if not bst_run_wrapped.is_bst_command(command) and not os.path.exists(os.path.join(snapshot, WRAPPED_LOG_NAME)):
         # UX-1322: the tracer already said no `bst build` ran; a kept directory would list as a build.
         progress.reset_ledger()

@@ -88,8 +88,8 @@ def test_a_signalled_snapshot_says_interrupted_and_exits_with_the_signal(snapsho
     assert "\nInterrupted. The capture was kept in " in text, text
 
 
-def test_the_tracer_exports_both_interrupt_statuses():
-    assert frozenset({130, 143}) == bst_native_build_tracer.INTERRUPT_EXIT_STATUSES
+def test_the_tracer_exports_every_interrupt_status():
+    assert frozenset({129, 130, 131, 143}) == bst_native_build_tracer.INTERRUPT_EXIT_STATUSES
 
 
 def test_a_bst_that_exits_143_by_itself_is_not_an_interrupt(tmp_path):

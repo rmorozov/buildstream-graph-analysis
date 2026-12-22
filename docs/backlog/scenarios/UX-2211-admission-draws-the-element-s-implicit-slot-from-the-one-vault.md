@@ -1,6 +1,6 @@
 # UX-2211: admission draws the element's implicit slot from the one vault
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-2210, UX-1931 | **Found by:** Ruslan, 2026-12-15 (the BuildStream integration analysis) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-2210, UX-1931 | **Found by:** Ruslan, 2026-12-15 (the BuildStream integration analysis) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** tests/unit/test_the_patched_pool_seeds_its_full_width.py
 

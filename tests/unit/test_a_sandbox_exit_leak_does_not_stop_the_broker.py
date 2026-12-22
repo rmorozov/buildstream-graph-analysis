@@ -113,6 +113,7 @@ def test_a_live_hand_off_holder_across_its_sandbox_exit_is_paid_once(tmp_path):
     broker.tick()
     os.read(proxies["a.bst"], 2)
     relay_main, relay = _dead_pid(), {"tool": "make-relay", "element": "a.bst", "subpool": "1:2", "width": 4}
+    relay |= {"inv": str(_dead_pid()), "pidns": "pid:[1]"}  # in its sandbox: the exit is its end, whatever this pid is
     for event in ("acquire", "acquire", "release"):
         _acquire_row(broker.ledger_path, relay_main, 2 if event == "release" else 1, event=event, **relay)
     holder = subprocess.Popen(["sleep", "30"])

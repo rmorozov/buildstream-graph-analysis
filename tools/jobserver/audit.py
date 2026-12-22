@@ -701,6 +701,17 @@ def _shim_is_gone(pid: int, start: Optional[int]) -> bool:
     return _holder_is_gone(pid) or start is not None and _start_time(pid) not in (start, None)
 
 
+_RELAY = "make-relay"  # token.c's `g_tool` for a relay, attached or not, and its hand-off's holder
+
+
+def _tokens_are_free(key: tuple, tool: str, members: Callable[[], tuple]) -> bool:
+    """Whether a holder's tokens are nobody's: its process gone. UX-2043: a relay's tokens run on as copies in the pool
+    it fed, past its own death, so they are free only once its sandbox invocation is gone; with none recorded, as any."""
+    if tool == _RELAY and key[1].isdigit():
+        return _holder_is_gone(int(key[1]))
+    return _holder_is_gone(key[0], key[1], key[2], members) or _restarted(key)
+
+
 def _gone_holders(holders: _HolderTail) -> list[tuple[tuple, str, int, str]]:
     """UX-1451: the outstanding holders judged gone, as `(key, tool, tokens,
     element)`, with at most one /proc scan shared by every namespaced
@@ -715,7 +726,7 @@ def _gone_holders(holders: _HolderTail) -> list[tuple[tuple, str, int, str]]:
 
     judged, tail = [], holders.refresh()
     for key, held in list((tail or {}).items()):
-        if _holder_is_gone(key[0], key[1], key[2], members) or _restarted(key):
+        if _tokens_are_free(key, held[0], members):
             judged.append((key, held))
     if not judged or holders.refresh() is None:  # a dead process wrote its last row before it died
         return []
@@ -748,7 +759,7 @@ def _judged_at_read(outstanding: dict, withheld: frozenset = frozenset()) -> tup
     for key, (tool, tokens, _element) in outstanding.items():
         if tool in withheld:
             unsure = True
-        elif _holder_is_gone(key[0], key[1], key[2], members) or _restarted(key):
+        elif _tokens_are_free(key, tool, members):
             gone[key] = tokens
         else:
             unsure = unsure or not _vouched(key, members)

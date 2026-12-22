@@ -52,10 +52,19 @@ Guard:     chain and chain-wrap with a relay SIGKILLed while the inner make's jo
            every sample; UX-1910's three J1-exempt hand-off cells hold J1; after the sandbox is gone, vault = seed.
 Mutation:  the audit pays a dead relay by its pid again (red, J1).
 Class:     product (R4)
-Invariant: UX-1831's, and J1: running + free <= pool at every instant. Residuals: a relay outside a sandbox; the
-           element runs a dead relay's tokens short until it exits.
+Invariant: UX-1831's, and J1: running + free <= pool at every instant. Residuals: a relay outside a sandbox;
+           the element runs a dead relay's tokens short until it exits, and those of a relay whose release row the disk
+           refused. Under `--diagnose` the shim forks bwrap: buildbox-run's `--die-with-parent` (UX-1910's Decision)
+           ends the sandbox with it.
 Proof:     "Can any process still hold a copy?" - the sandbox's own life: bwrap's pid namespace dies with it, and every
            copy with that. `inv` is the shim's pid, exec'd into bwrap, read by `kill(pid, 0)`.
 Split:     apart from the other two: audit.py's predicate only.
 Question:  none
 ```
+
+## Attacks
+
+Breaker design pass 1 (2026-12-22, **new Highs: 2**, neither this row's) is pasted whole in UX-1831's `## Attacks`. This
+row's finding is 5 (a refused release row waits for the sandbox: accepted) and the `--diagnose` suspect
+(closed by `--die-with-parent`); both are in the Decision. A real `bga-token relay` SIGKILLed under the controller's audit left the vault at 2 of 4 until its
+sandbox went, where the base paid 4 of 4 at once.

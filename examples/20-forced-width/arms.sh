@@ -20,7 +20,9 @@ CAP=$((NCPU / 2)); [ "$CAP" -ge 1 ] || CAP=1
 BUILDERS=$((NCPU / 8)); [ "$BUILDERS" -ge 1 ] || BUILDERS=1
 [ -d "$HERE/files/toolchain" ] || { echo "no $HERE/files/toolchain: run examples/stage_cpp_toolchain.sh first" >&2; exit 1; }
 mkdir -p "$OUT/xdg"
-OUT=$(cd "$OUT" && pwd)  # the builds run from the project directory
+. "$HERE/../own_cache.sh"  # UX-2500: the caller's cache is never the one wiped
+trap 'wipe_own_cache || true' EXIT  # $OUT is uploaded, the cache is up to 20G
+trap 'exit 130' INT; trap 'exit 143' TERM
 export XDG_CONFIG_HOME="$OUT/xdg"
 printf 'cache:\n  quota: 20G\n  reserved-disk-space: 2G\n' > "$XDG_CONFIG_HOME/buildstream2.conf"
 
@@ -39,7 +41,7 @@ for i in $(seq "$REPEATS"); do
         dir="$OUT/$arm-$i"
         mkdir -p "$dir"
         python3 "$HERE/check_gate.py" --fingerprint > "$dir/host.json"
-        rm -rf ~/.cache/buildstream ~/.local/share/buildstream .bga
+        wipe_own_cache; rm -rf .bga
         if [ "$arm" = off ]; then export BST_TRACE_JSGATE=off; else unset BST_TRACE_JSGATE; fi
         bga capture run --raw-log "$dir/trace.log" --host-samples "$dir/host-samples.jsonl" \
             --jobserver auto --jobserver-capacity "$CAP" . "$dir/plane2.json" \

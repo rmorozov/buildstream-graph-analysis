@@ -39,6 +39,7 @@ MODE=$1
 PROJ=$(cd "$(dirname "$0")" && pwd)
 OUT=${OUT:-$PWD/arms}
 mkdir -p "$OUT/xdg"
+. "$PROJ/../own_cache.sh"  # UX-2500: the caller's cache is never the one wiped
 export XDG_CONFIG_HOME="$OUT/xdg"
 printf 'cache:\n  quota: 20G\n  reserved-disk-space: 2G\n' > "$XDG_CONFIG_HOME/buildstream2.conf"
 [ "$MODE" != cap3 ] || printf 'build:\n  max-jobs: 3\n' >> "$XDG_CONFIG_HOME/buildstream2.conf"
@@ -82,7 +83,8 @@ summary() {
         echo "::notice title=$MODE $arm::$(grep "^$arm " "$OUT/builds.txt" | cut -d' ' -f2- | paste -sd';' -)"
     done
 }
-trap summary EXIT
+trap 'summary; wipe_own_cache || true' EXIT  # the wipe: $OUT is uploaded, the cache is up to 20G
+trap 'exit 130' INT; trap 'exit 143' TERM
 
 traced() {  # a capture whose hook never ran is not an arm (bwrap shim shadowed)
     python3 -c 'import json, sys; sys.exit(not json.load(open(sys.argv[1])).get("process_count"))' "$1"
@@ -180,7 +182,7 @@ print("start", pools[0], "max", max(pools), "ticks", len(rows), "adds", acts.cou
 
 build() {  # build <arm> <repeat> <plane2 path or -> -- <command...>
     arm=$1 i=$2 plane2=$3; shift 4
-    [ "${KEEP:-}" = 1 ] || rm -rf ~/.cache/buildstream ~/.local/share/buildstream .bga  # KEEP=1: a warm pass keeps the cache
+    [ "${KEEP:-}" = 1 ] || { wipe_own_cache; rm -rf .bga; }  # KEEP=1: a warm pass keeps the cache
     m0=$(used_mb); b0=$(busy)
     (while :; do used_mb; sleep 1; done) > "$OUT/mem" & sampler=$!
     { /usr/bin/time -f '%e' -o "$OUT/time" "$@" 2>&1 || echo "BGA-ARM-FAILED"; } | stamp > "$OUT/$arm-$i.log"

@@ -1,0 +1,1060 @@
+diff --git a/wide/arm.sh b/wide/arm.sh
+new file mode 100755
+index 0000000..d48bf9d
+--- /dev/null
++++ b/wide/arm.sh
+@@ -0,0 +1,6 @@
++#!/bin/bash
++# arm.sh NAME TREE BUILDERS PROJECT [off]: one cold build of $S/PROJECT with bga from TREE, its output under $S/PROJECT-b/out
++S=${S:?scratch directory, 40 characters or fewer}; D=$(cd "$(dirname "$0")" && pwd)
++export PATH=$S/venv/bin:$PATH PYTHONPATH=$2 PATCH_BUILDERS=$3 PROJECT=$S/$4 TARGET=all.bst BENCH=$S/$4-b RUN=$1
++cd "$S" || exit; [ -d "$BENCH/seed" ] || bash "$D/build_pair.sh" fetch > "$S/$4-fetch.log" 2>&1
++bash "$D/build_pair.sh" "${5:-patched}" > "$S/$4-$1.log" 2>&1; tail -1 "$S/$4-$1.log"
+diff --git a/wide/breaker/a_short.py b/wide/breaker/a_short.py
+new file mode 100644
+index 0000000..0363578
+--- /dev/null
++++ b/wide/breaker/a_short.py
+@@ -0,0 +1,7 @@
++"""16 slots, 48 ready elements of 0.25 s, no make: base / head / fix."""
++from rig import *
++for which in ("base", "head", "fix"):
++    b = Bst(which, 15, 4, 16); b.q.enqueue([El(i, .25) for i in range(48)])
++    t = time.monotonic(); b.run(); w = time.monotonic() - t
++    print(f"{which} {w:.2f}s mean builds {48*.25/w:.1f} vault {b.vault()}/15", flush=True); b.close()
++os._exit(0)
+diff --git a/wide/breaker/a_throughput.py b/wide/breaker/a_throughput.py
+new file mode 100644
+index 0000000..40e6763
+--- /dev/null
++++ b/wide/breaker/a_throughput.py
+@@ -0,0 +1,13 @@
++import sys, time, os
++from rig import *
++for C, n, d in ((16, 160, .25), (16, 96, 1.0), (32, 320, .5), (64, 640, .5)):
++    for which in ("base", "head"):
++        b = Bst(which, C - 1, max(2, C // 4), C)
++        area = [0, time.monotonic(), 0]
++        peak = [0]
++        Job.on_start = lambda j: peak.__setitem__(0, max(peak[0], len(b.sched._active_jobs)))
++        b.q.enqueue([El(i, d) for i in range(n)])
++        t = time.monotonic(); b.run(); w = time.monotonic() - t
++        print(f"ceiling {C:2} floor {max(2,C//4):2} {n} elements of {d}s, no make: {which} {w:5.2f}s  mean builds {n*d/w:4.1f} peak {peak[0]} vault {b.vault()}/{C-1}", flush=True); b.close()
++
++os._exit(0)
+diff --git a/wide/breaker/b_client.py b/wide/breaker/b_client.py
+new file mode 100644
+index 0000000..e8b9318
+--- /dev/null
++++ b/wide/breaker/b_client.py
+@@ -0,0 +1,29 @@
++"""A real GNU make 4.3 -j on the vault beside bst. argv: which ceiling jobdur style mode seconds
++ under: build 0 runs alone (running=1), its make owns the vault, then ceiling-1 elements turn ready: when do they start?
++ past: floor builds run (long), the make owns the rest, more elements ready: does the churn let any past the two looks?"""
++import subprocess
++from rig import *
++which, C, dur, style, mode, limit = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5], float(sys.argv[6])
++F = max(2, C // 4); b = Bst(which, C - 1, F, C); s = b.sched; mkf = f"Mk.{os.getpid()}"
++n = max(int((limit + 3) * C / float(dur)), 50) if float(dur) else 40000
++open(mkf, "w").write(".PHONY: all\nall: " + " ".join(f"t{i}" for i in range(min(n, 60000))) + "\nt%:\n\t@" + (f"sleep {dur}" if float(dur) else "/bin/true") + "\n")
++mk, starts, t0 = [None], [], [0]
++def make():
++    fd = os.open(b.path, os.O_RDWR)
++    auth = f"fifo:{b.path}" if style == "fifo" else f"{fd},{fd}"
++    argv = ["make", "-s", "-f", mkf]
++    if style.startswith("relay"): argv = [W + "/bga-token", "relay", style[5:], "--"] + argv; auth = f"fifo:{b.path}"
++    if style.startswith("ninja"):
++        open(mkf, "w").write(f"rule r\n  command = {W}/bga-token run --tool cc --cap 1 --budget-ms 60000 -- sleep {dur}\n" + "".join(f"build t{i}: r\n" for i in range(min(n, 30000)))); argv = ["ninja", "--quiet", "-j", style[5:], "-f", mkf]; auth = f"fifo:{b.path}"
++    mk[0] = subprocess.Popen(argv, env=dict(os.environ, MAKEFLAGS=f" -j --jobserver-auth={auth}"), pass_fds=(fd,)); os.close(fd)
++def late(): t0[0] = time.monotonic(); b.q.enqueue([El(i, None) for i in range(100, 100 + C)]); s._sched()
++def fin():
++    alive = mk[0].poll() is None; mk[0].terminate(); mk[0].wait()
++    print(f"{which} C={C} floor={F} {mode} jobs {dur}s {style}: started {len(starts)} in {limit}s at {starts[:16]} (make alive {alive}, running {b.tok.running})", flush=True)
++    b.q._ready_queue.clear(); [j.finish() for j in list(s._active_jobs)]
++Job.on_start = lambda j: j.element.n >= 100 and starts.append(round(time.monotonic() - t0[0], 2))
++orig = s._sched
++def first():
++    s._sched = orig; orig(); s.loop.call_later(.1, make); s.loop.call_later(1.5, late); s.loop.call_later(1.5 + limit, fin)
++s._sched = first
++b.q.enqueue([El(i, None) for i in range(1 if mode == "under" else F)]); b.run(); b.close(); os.unlink(mkf); os._exit(0)
+diff --git a/wide/breaker/b_make.py b/wide/breaker/b_make.py
+new file mode 100644
+index 0000000..173c1c2
+--- /dev/null
++++ b/wide/breaker/b_make.py
+@@ -0,0 +1,25 @@
++"""A real GNU make 4.3 -j on the vault beside bst. argv: which ceiling jobdur style mode seconds
++ under: build 0 runs alone (running=1), its make owns the vault, then ceiling-1 elements turn ready: when do they start?
++ past: floor builds run (long), the make owns the rest, more elements ready: does the churn let any past the two looks?"""
++import subprocess
++from rig import *
++which, C, dur, style, mode, limit = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5], float(sys.argv[6])
++F = max(2, C // 4); b = Bst(which, C - 1, F, C); s = b.sched; mkf = f"Mk.{os.getpid()}"
++n = max(int((limit + 3) * C / float(dur)), 50) if float(dur) else 40000
++open(mkf, "w").write(".PHONY: all\nall: " + " ".join(f"t{i}" for i in range(min(n, 60000))) + "\nt%:\n\t@" + (f"sleep {dur}" if float(dur) else "/bin/true") + "\n")
++mk, starts, t0 = [None], [], [0]
++def make():
++    fd = os.open(b.path, os.O_RDWR)
++    auth = f"fifo:{b.path}" if style == "fifo" else f"{fd},{fd}"
++    mk[0] = subprocess.Popen(["make", "-s", "-f", mkf], env=dict(os.environ, MAKEFLAGS=f" -j --jobserver-auth={auth}"), pass_fds=(fd,)); os.close(fd)
++def late(): t0[0] = time.monotonic(); b.q.enqueue([El(i, None) for i in range(100, 100 + C)]); s._sched()
++def fin():
++    alive = mk[0].poll() is None; mk[0].terminate(); mk[0].wait()
++    print(f"{which} C={C} floor={F} {mode} jobs {dur}s {style}: started {len(starts)} in {limit}s at {starts[:16]} (make alive {alive}, running {b.tok.running})", flush=True)
++    b.q._ready_queue.clear(); [j.finish() for j in list(s._active_jobs)]
++Job.on_start = lambda j: j.element.n >= 100 and starts.append(round(time.monotonic() - t0[0], 2))
++orig = s._sched
++def first():
++    s._sched = orig; orig(); s.loop.call_later(.1, make); s.loop.call_later(1.5, late); s.loop.call_later(1.5 + limit, fin)
++s._sched = first
++b.q.enqueue([El(i, None) for i in range(1 if mode == "under" else F)]); b.run(); b.close(); os.unlink(mkf); os._exit(0)
+diff --git a/wide/breaker/c_stale.py b/wide/breaker/c_stale.py
+new file mode 100644
+index 0000000..87154c7
+--- /dev/null
++++ b/wide/breaker/c_stale.py
+@@ -0,0 +1,17 @@
++"""The look outlives its refusal: with nothing ready it leaves _idle set, and a later element reads with no grace."""
++from rig import *
++b = Bst("head", 3, 2, 8); s, t = b.sched, b.tok; log = []; T0 = [0]
++now = lambda: round(time.monotonic() - T0[0], 3)
++Job.on_start = lambda j: log.append((j.element.n, now()))
++def drive():
++    s.loop.call_later(.03, lambda: s._active_jobs[0].finish())          # running 2 -> 1, element 2 takes the kept token
++    s.loop.call_later(.30, lambda: log.append(("idle flag", t._idle, "running", t.running, "ready", len(b.q._ready_queue), "vault", b.vault())))
++    def take(): os.read(b.fd, 3); log.append(("makes drained the vault", now()))
++    s.loop.call_later(.35, take)
++    def back(): os.write(b.fd, b"+"); b.q.enqueue([El(3, None)]); log.append(("a token is given back and element 3 turns ready", now())); s._sched()
++    s.loop.call_later(.40, back)
++    s.loop.call_later(.60, lambda: [setattr(s, "_queue_jobs", False)] + [j.finish() for j in list(s._active_jobs)])
++orig = s._sched
++def first(): orig(); s._sched = orig; T0[0] = time.monotonic(); drive()
++s._sched = first
++b.q.enqueue([El(i, None) for i in range(3)]); b.run(); print(*log, sep="\n"); b.close(); os._exit(0)
+diff --git a/wide/breaker/d_fuzz.py b/wide/breaker/d_fuzz.py
+new file mode 100644
+index 0000000..805d84c
+--- /dev/null
++++ b/wide/breaker/d_fuzz.py
+@@ -0,0 +1,50 @@
++"""Random floors, builders, pools, a taker/giver standing in for makes, withdraws, tickets, EIO, terminate: real Scheduler and loop."""
++import random, collections
++from rig import *
++which = sys.argv[1]; end = time.monotonic() + float(sys.argv[2]); tally = collections.Counter(); seed = 0
++class Hang(Exception): pass
++while time.monotonic() < end:
++    seed += 1; r = random.Random(seed)
++    pool = r.choice([0, 1, 1, 2, 3, 7, 15]); floor = r.choice([1, 2, 3, 4, 20]); builders = r.choice([1, 2, 3, 5, 16]); n = r.randint(1, 25)
++    b = Bst(which, pool, floor, builders); m = b.m; m.GRACE_S = .001; m.say = lambda x: tally.update([x[:22]])
++    s, t = b.sched, b.tok; ext = [0]; gone = [0]; bad = []; late = r.randint(0, 6); eio = r.random() < .2; kill = r.random() < .1; tick = None
++    if r.random() < .3:
++        os.path.exists(W + "/tk") and os.unlink(W + "/tk"); os.mkfifo(W + "/tk"); tick = os.open(W + "/tk", os.O_RDWR | os.O_NONBLOCK); t.tickets = tick
++    real = os.read
++    def rd(fd, k):
++        if eio and fd == b.fd and r.random() < .3: deaf[0] = True; raise OSError(5, "EIO")
++        return real(fd, k)
++    deaf = [False]; m.os = types.SimpleNamespace(**{k: getattr(os, k) for k in dir(os) if not k.startswith("__")}); m.os.read = rd
++    def check():
++        waking = s._sched_handle or t._armed is s.loop or (which != "base" and t._look and t._look[0] is s.loop)
++        if waking: deaf[0] = False
++        if b.q._ready_queue and s._active_jobs and len(s._active_jobs) < builders and not waking and not deaf[0] and not s.terminated: bad.append("ready, nothing armed")
++        if not t._pending and t.held != max(t.running - 1, 0): bad.append(f"held {t.held} running {t.running}")
++        if b.vault() + t.held + t.kept + ext[0] + gone[0] > pool: bad.append("mint")
++    def step():
++        check(); x = r.random()
++        if x < .35:
++            try: real(b.fd, 1); ext[0] += 1
++            except BlockingIOError: pass
++        elif x < .75 and ext[0]: ext[0] -= 1; os.write(b.fd, b"+")
++        elif x < .78 and ext[0]: ext[0] -= 1; gone[0] += 1
++        elif x < .85 and tick is not None: os.write(tick, b"x")
++        elif x < .9 and late[0] and s._active_jobs: k = late[0]; late[0] = 0; b.q.enqueue([El(100 + i, r.random() * .003) for i in range(k)]); s._sched()
++        elif x < .95: s._sched()
++        elif kill and x > .985 and not s.terminated: s.terminate()
++        s.loop.call_later(r.random() * .002, step)
++    late = [late]; done = [0]
++    def hang(): bad.append(f"HANG ready {len(b.q._ready_queue)} running {t.running} vault {b.vault()}"); s._queue_jobs = False; [j.finish() for j in list(s._active_jobs)]; s.loop.stop()
++    orig = s._sched
++    def first(): s._sched = orig; orig(); s.loop.call_later(0, step); s.loop.call_later(3, hang)
++    s._sched = first
++    Job.on_start = lambda j: done.__setitem__(0, done[0] + 1)
++    b.q.enqueue([El(i, r.random() * .004) for i in range(n)]); b.run()
++    if not s.terminated and b.q._ready_queue: bad.append(f"loop stopped with {len(b.q._ready_queue)} ready")
++    left = 0
++    if tick is not None: left = m._readable(tick); os.close(tick)
++    if t.held or t.running: bad.append(f"end held {t.held} running {t.running}")
++    tally["runs"] += 1; tally["terminated"] += s.terminated; tally["eio runs"] += eio; tally["tickets"] += tick is not None
++    if bad: tally["BAD"] += 1; print(seed, dict(pool=pool, floor=floor, builders=builders, n=n, eio=eio, kill=kill, tick=tick is not None), bad[:3]) if tally["BAD"] < 6 else None
++    b.close()
++print(which, dict(tally)); os._exit(0)
+diff --git a/wide/breaker/e_runs.py b/wide/breaker/e_runs.py
+new file mode 100644
+index 0000000..ab94ffc
+--- /dev/null
++++ b/wide/breaker/e_runs.py
+@@ -0,0 +1,22 @@
++"""A look pending when run 1's loop stops; the same Scheduler runs again (new loop, new queue, same vault)."""
++from rig import *
++b = Bst("head", 3, 2, 3); s = b.sched
++b.q.enqueue([El(0, .15), El(1, .02), El(2, .15), El(3, .02)]); b.run()
++print("run 1 over: look", b.tok._look is not None, "handle", s._sched_handle, "vault", b.vault())
++b.new_queue(); b.q.enqueue([El(i, .05) for i in range(6)]); t = time.monotonic(); b.run()
++print(f"run 2 over in {time.monotonic()-t:.2f}s ready {len(b.q._ready_queue)} vault {b.vault()}"); b.close()
++# the timer due in the batch whose real_schedule stops the loop
++for which in ("head",):
++    b = Bst(which, 2, 2, 3); s = b.sched; t = b.tok; b.q.enqueue([El(0, None), El(1, None), El(2, None)])
++    orig = s._sched
++    def first():
++        s._sched = orig; orig()
++        s.loop.call_later(.02, lambda: (setattr(s, "_queue_jobs", True), b.q._ready_queue.clear(), s._active_jobs[0].finish()))
++        s.loop.call_later(.04, last)
++    def last():
++        j = s._active_jobs[0]; real = s.job_completed
++        def slow(*a): s.job_completed = real; real(*a); time.sleep(.12)   # bst's own main-thread work, stretched
++        s.job_completed = slow; j.finish()
++    s._sched = first; b.run()
++    print(which, "after the stop: _sched_handle left", s._sched_handle is not None, "->", "the next run() never schedules" if s._sched_handle else "ok"); b.close()
++os._exit(0)
+diff --git a/wide/breaker/f_tstp.py b/wide/breaker/f_tstp.py
+new file mode 100644
+index 0000000..80be579
+--- /dev/null
++++ b/wide/breaker/f_tstp.py
+@@ -0,0 +1,12 @@
++"""Ctrl-Z during a grace: is the grace spent while everything is stopped?"""
++from rig import *
++import signal, subprocess, faulthandler; faulthandler.dump_traceback_later(8, exit=True)
++b = Bst("head", 3, 2, 8); s = b.sched; log = []; Job.on_start = lambda j: log.append((j.element.n, round(time.monotonic() - t, 3)))
++b.q.enqueue([El(i, 1.2) for i in range(3)]); orig = s._sched
++def first():
++    s._sched = orig; orig()
++    s.loop.call_later(.02, lambda: os.kill(os.getpid(), signal.SIGTSTP))
++real = s._resume_jobs
++def res(): log.append(("resumed", round(time.monotonic() - t, 3))); real()
++s._resume_jobs = res; s._sched = first
++t = time.monotonic(); b.run(); print(log, "vault", b.vault()); b.close(); os._exit(0)
+diff --git a/wide/breaker/g_rows.py b/wide/breaker/g_rows.py
+new file mode 100644
+index 0000000..c266286
+--- /dev/null
++++ b/wide/breaker/g_rows.py
+@@ -0,0 +1,4 @@
++"""How much does idle capacity past the floor cost: k-th build past the floor waits k graces (Proof: 'at most one')."""
++from rig import *
++b = Bst("head", 15, 4, 16); at = []; Job.on_start = lambda j: at.append(round(time.monotonic() - t, 2))
++b.q.enqueue([El(i, 1.6) for i in range(16)]); t = time.monotonic(); b.run(); print("16 ready, 15 idle tokens, no make; starts at", at, "idle core-seconds", round(sum(at), 1)); b.close(); os._exit(0)
+diff --git a/wide/breaker/rig.py b/wide/breaker/rig.py
+new file mode 100644
+index 0000000..33007f0
+--- /dev/null
++++ b/wide/breaker/rig.py
+@@ -0,0 +1,70 @@
++"""Real BuildStream 2.8.2 Scheduler + BuildQueue under the patch; only the job body is a stub (a sleep or a callback)."""
++import importlib.util, os, sys, time, types, threading, subprocess
++import multiprocessing.forkserver as fs
++fs.ensure_running = lambda: None
++from buildstream._scheduler import scheduler as S
++from buildstream._scheduler.queues import queue as Q, buildqueue as B
++from buildstream._scheduler.jobs.job import JobStatus
++W = os.path.dirname(os.path.abspath(__file__))
++def load(which):
++    spec = importlib.util.spec_from_file_location("m_" + which, f"{W}/{which}.py"); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
++class El:
++    _depth = 0
++    def __init__(s, n, dur): s.n, s.dur, s._unique_id = n, dur, n
++    def _get_full_name(s): return f"e{s.n}"
++    def _get_display_key(s): return "k"
++    def _get_workspace(s): return None
++    def _cached_success(s): return False
++    def _buildable(s): return True
++    def _assemble_done(s, ok): pass
++class Job:
++    ids = 0
++    on_start = None
++    def __init__(s, sched, action, log, *, element, queue, action_cb, complete_cb, max_retries):
++        Job.ids += 1; s.id, s.sched, s.element, s.cb = Job.ids, sched, element, complete_cb; s.action_name, s.name = action, element._get_full_name(); s.timer = None; s.t = s.over = False
++    def get_element(s): return s.element
++    def get_terminated(s): return s.t
++    def start(s):
++        if Job.on_start: Job.on_start(s)
++        if s.element.dur is not None: s.timer = s.sched.loop.call_later(s.element.dur, s.finish)
++    def finish(s, status=JobStatus.OK):
++        if s.over: return
++        s.over = True
++        async def tail():
++            s.cb(s, s.element, status, None); s.sched.job_completed(s, status)
++        s.sched.loop.create_task(tail())
++    def terminate(s):
++        s.t = True
++        if s.timer: s.timer.cancel()
++        s.finish(JobStatus.FAIL)
++Q.ElementJob = Job
++class State:
++    def __getattr__(s, n):
++        if n == "add_task_group":
++            return lambda *a: types.SimpleNamespace(failed_tasks=[], add_processed_task=lambda: None, add_skipped_task=lambda: None, add_failed_task=lambda n: None)
++        return lambda *a, **k: 0
++B.BuildQueue.log_to_file = False
++real_init = B.BuildQueue.__init__
++class Bst:
++    def __init__(s, which, tokens, floor, builders):
++        s.m = load(which)
++        s.path = f"{W}/vault.{os.getpid()}"
++        if os.path.exists(s.path): os.unlink(s.path)
++        os.mkfifo(s.path); s.fd = os.open(s.path, os.O_RDWR | os.O_NONBLOCK); os.write(s.fd, b"+" * tokens)
++        s.ledger = f"{W}/ledger.{os.getpid()}"
++        kw = {"floor": floor} if which != "base" else {}
++        B.BuildQueue.__init__ = real_init
++        fl = kw.pop('floor', None); v = s.m.Vault(s.fd, s.ledger, True, **kw); v.floor = fl; s.m.wrap(B.BuildQueue, Q.Queue, v)
++        ctx = types.SimpleNamespace(sched_builders=builders, sched_fetchers=1, sched_pushers=1, sched_network_retries=0, messenger=types.SimpleNamespace(message=lambda m: print("MSG", m)))
++        s.sched = S.Scheduler(ctx, None, State(), lambda: None, lambda: None)
++        s.new_queue()
++    def new_queue(s):
++        s.q = B.BuildQueue(s.sched, imperative=True); s.tok = s.q._resources
++    def run(s):
++        ev = threading.Event(); casd = types.SimpleNamespace(process=types.SimpleNamespace(wait=ev.wait))
++        s.sched.run([s.q], casd)
++    def vault(s): return s.m._readable(s.fd)
++    def close(s):
++        os.close(s.fd)
++        for p in (s.path, s.ledger, s.ledger + ".acquires"):
++            if os.path.exists(p): os.unlink(p)
+diff --git a/wide/build_pair.sh b/wide/build_pair.sh
+new file mode 100755
+index 0000000..2dcf63c
+--- /dev/null
++++ b/wide/build_pair.sh
+@@ -0,0 +1,98 @@
++#!/usr/bin/env bash
++# Two cold builds of one real project: `off` (your settings, no jobserver), then `patched` (--jobserver auto --bst-patch jobserver).
++# Usage: PROJECT=/path/to/project TARGET=all.bst BENCH=/big/disk/bga-bench bash full_build_pair.sh check|fetch|off|patched|result
++# Written: $BENCH, plus bga's own scratch in $PROJECT/.bga while a build runs. Your BuildStream cache and config are never
++# written to, and no artifact server is used. Delete $BENCH when you are done.
++set -euo pipefail
++: "${PROJECT:?set PROJECT to the BuildStream project directory}" "${TARGET:?set TARGET to the element to build}"
++: "${BENCH:?set BENCH to a new directory on a disk with room}"
++STEP=${1:?check, fetch, off, patched or result}; RUN=${RUN:-1}
++PROJECT=$(cd "$PROJECT" && pwd); mkdir -p "$BENCH"; BENCH=$(cd "$BENCH" && pwd)
++BST=${BST:-$(command -v bst)}; PY=$(dirname "$BST")/python3
++PATCH_BUILDERS=${PATCH_BUILDERS:-$(lscpu -p=CORE,SOCKET | grep -v '^#' | sort -u | wc -l)}   # physical cores
++read -r -a OPTS <<< "${BST_OPTS:-}"                                                           # e.g. BST_OPTS="-o arch x86_64"
++CONF=${BST_CONFIG:-}
++if [ -z "$CONF" ]; then for f in buildstream2.conf buildstream.conf; do
++    [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/$f" ] && { CONF="${XDG_CONFIG_HOME:-$HOME/.config}/$f"; break; }; done; fi
++export TMPDIR="$BENCH/tmp"; mkdir -p "$TMPDIR"
++[ ${#BENCH} -le 50 ] || { echo "BENCH is ${#BENCH} characters; use 50 or fewer, or buildbox-casd's socket path is too long" >&2; exit 2; }
++
++config() {  # config <cachedir> <out> <keep-remotes 0|1>: your config with the cache moved and the artifact servers dropped
++    "$PY" - "$CONF" "$1" "$BENCH/sources" "$2" "$3" <<'PYEOF'
++import sys
++from ruamel.yaml import YAML
++src, cache, sources, out, remotes = sys.argv[1:]
++yaml = YAML()
++conf = (yaml.load(open(src)) if src else None) or {}
++none = lambda: {"override-project-caches": True, "servers": []}  # a shared one would dump as a YAML anchor, which bst refuses
++for key in ("builddir", "remote-execution"):
++    if conf.pop(key, None) is not None:
++        print("note: dropped %s from the copied config" % key, file=sys.stderr)
++if "storage-service" in (conf.get("cache") or {}):
++    del conf["cache"]["storage-service"]
++    print("note: dropped cache.storage-service from the copied config", file=sys.stderr)
++conf.update(cachedir=cache, sourcedir=sources, logdir=cache + "/logs", artifacts=none())
++if remotes == "0":
++    conf["source-caches"] = none()
++for project in (conf.get("projects") or {}).values():
++    for key in ("artifacts", "remote-execution") + (("source-caches",) if remotes == "0" else ()):
++        project.pop(key, None)
++yaml.dump(conf, open(out, "w"))
++PYEOF
++}
++
++case $STEP in
++check)
++    echo "bst $("$BST" --version) at $BST; config: ${CONF:-BuildStream defaults}"
++    echo "$(nproc) threads, $PATCH_BUILDERS physical cores (patched runs --builders $PATCH_BUILDERS)"
++    free -g | sed -n 1,3p; df -h "$BENCH" | tail -1
++    grep -nE '^(remote-execution|cachedir|artifacts|scheduler|build):|builders:|max-jobs:' "${CONF:-/dev/null}" || true
++    [ -e "$BENCH/seed" ] && echo "sources: fetched" || echo "sources: not fetched yet"
++    config "$BENCH/check" "$BENCH/check.conf" 0
++    (cd "$PROJECT" && "$BST" -c "$BENCH/check.conf" "${OPTS[@]}" show --format '%{name}' "$TARGET" 2>"$BENCH/check.err") > "$BENCH/check.txt" || { tail -20 "$BENCH/check.err" >&2; exit 1; }
++    wc -l < "$BENCH/check.txt" | sed 's/$/ elements/'
++    mkdir -p "$BENCH/xdg"; cp "$BENCH/check.conf" "$BENCH/xdg/buildstream2.conf"      # doctor's own bst reads the default config
++    (cd "$PROJECT" && XDG_CONFIG_HOME="$BENCH/xdg" XDG_CACHE_HOME="$BENCH/check" bga doctor "$PROJECT" --jobserver -- "$BST" -c "$BENCH/check.conf" "${OPTS[@]}" build "$TARGET") || true
++    ;;
++fetch)
++    [ ! -e "$BENCH/seed" ] || { echo "$BENCH/seed exists; nothing to do"; exit 0; }
++    config "$BENCH/seed.tmp" "$BENCH/seed.conf" 1
++    (cd "$PROJECT" && "$BST" -c "$BENCH/seed.conf" --no-interactive "${OPTS[@]}" source fetch --deps all "$TARGET")
++    sleep 3; mv "$BENCH/seed.tmp" "$BENCH/seed"; du -sh "$BENCH/seed"
++    ;;
++off|patched)
++    [ -d "$BENCH/seed" ] || { echo "run the fetch step first" >&2; exit 2; }
++    name=$STEP-$RUN; cache="$BENCH/cache-$name"; out="$BENCH/out/$name"
++    [ ! -e "$out" ] || { echo "$out exists; use RUN=2 for a repeat" >&2; exit 2; }
++    mkdir -p "$out"; cp -a --reflink=auto "$BENCH/seed" "$cache"; config "$cache" "$out/bst.conf" 0
++    if [ "$STEP" = off ]; then JS=(--jobserver off); B=()
++    else JS=(--jobserver auto --bst-patch jobserver); B=(--builders "$PATCH_BUILDERS"); fi
++    (while sleep 5; do awk -v t="$(date +%s)" '/^(MemAvailable|SwapFree|MemTotal|SwapTotal):/{v[$1]=$2}
++        END{printf "%d %.1f %.1f\n", t, (v["MemTotal:"]-v["MemAvailable:"])/1048576, (v["SwapTotal:"]-v["SwapFree:"])/1048576}' /proc/meminfo; done > "$out/memory.txt") & mem=$!
++    trap 'kill $mem 2>/dev/null || true' EXIT
++    awk '/^cpu /{print ($2+$3+$4+$7+$8)/100}' /proc/stat > "$out/cpu0"
++    rc=0
++    bga capture run --run-dir "$out/run" "${JS[@]}" "$PROJECT" "$out/report.json" -- \
++        "$BST" -c "$out/bst.conf" --no-interactive "${B[@]}" "${OPTS[@]}" build "$TARGET" 2>&1 | tee "$out/build.log" || rc=$?
++    awk '/^cpu /{print ($2+$3+$4+$7+$8)/100}' /proc/stat > "$out/cpu1"
++    echo "$rc" > "$out/rc"; echo "$name finished with exit code $rc"
++    [ "$rc" != 0 ] || rm -rf "${BENCH:?}/cache-$name"      # only this run's private copy
++    exit "$rc"
++    ;;
++result)
++    "$PY" - "$BENCH/out" <<'PYEOF'
++import pathlib, re, sys
++print("%-12s %4s %10s %10s %9s %9s" % ("run", "exit", "build", "host CPU", "peak mem", "peak swap"))
++for d in sorted(pathlib.Path(sys.argv[1]).iterdir()):
++    if not (d / "rc").exists():
++        print(d.name, "unfinished"); continue
++    log = re.sub(r"\x1b\[[0-9;]*m", "", (d / "build.log").read_text(errors="replace"))
++    ends = re.findall(r"\[(\d+):(\d\d):(\d\d)\][^\n]*\b(?:SUCCESS|FAILURE)\s+Build\b", log)
++    wall = ":".join(ends[-1]) if ends else "?"
++    cpu = float((d / "cpu1").read_text()) - float((d / "cpu0").read_text())
++    mem = [list(map(float, l.split()))[1:] for l in (d / "memory.txt").read_text().splitlines()] or [[0, 0]]
++    print("%-12s %4s %10s %9.0fs %7.1fGB %7.1fGB" % (d.name, (d / "rc").read_text().strip(), wall, cpu, max(m[0] for m in mem), max(m[1] for m in mem)))
++PYEOF
++    ;;
++*) echo "unknown step $STEP" >&2; exit 2 ;;
++esac
+diff --git a/wide/compare.py b/wide/compare.py
+new file mode 100644
+index 0000000..674d96a
+--- /dev/null
++++ b/wide/compare.py
+@@ -0,0 +1,16 @@
++"""Per-element work spans of graph-300 runs: compare.py PROJECT RUN_DIR..."""
++import json, pathlib, statistics as st, sys
++proj = pathlib.Path(sys.argv[1]); runs = [pathlib.Path(p) for p in sys.argv[2:]]
++cxx = {p.name for p in (proj / "elements").glob("m*.bst") if p.read_text().rstrip().endswith("cxx")}
++data = {}
++for d in runs:
++    r = json.loads((d / "report.json").read_text())
++    data[d.name] = {e["element"]: e for e in r["per_element_parallelism"]}
++    holds = ((r.get("jobserver_holds") or {}).get("by_tool") or {}).get("bst-scheduler")
++    c = [e for n, e in data[d.name].items() if n in cxx]
++    w = lambda es: sum((e.get("mean_work_concurrency") or 0) * (e.get("work_span_s") or 0) for e in es) / sum(e.get("work_span_s") or 0 for e in es)
++    print(d.name, "| C++ elements", len(c), "span median %.1f sum %.0f s, mean width %.2f, peak %s" % (st.median(e["work_span_s"] for e in c),
++          sum(e["work_span_s"] for e in c), w(c), max(e["peak_work_concurrency"] for e in c)), "| all width %.2f" % w(data[d.name].values()), "| idle", (r.get("jobserver_shares") or {}).get("tokens_idle_share"), "| sched", holds and (holds["holds"], holds["p50_s"]))
++print("\nC++ element: work span s / mean width / peak per run")
++for n in sorted(cxx):
++    print(n, *("%6.1f/%.1f/%s" % (x[n]["work_span_s"], x[n]["mean_work_concurrency"], x[n]["peak_work_concurrency"]) if n in x else "-" for x in data.values()))
+diff --git a/wide/graph-300.txt b/wide/graph-300.txt
+new file mode 100644
+index 0000000..8e353f2
+--- /dev/null
++++ b/wide/graph-300.txt
+@@ -0,0 +1,300 @@
++m000 autotools - - 8 400
++m001 cmake - - 4 300
++m002 cmake - - 4 1 cxx
++m003 autotools - - 4 1200
++m004 autotools - - 4 400
++m005 autotools - - 8 100
++m006 cmake - - 4 300
++m007 cmake - - 4 1 cxx
++m008 autotools serial - 4 400
++m009 cmake - - 16 300
++m010 autotools serial - 4 400
++m011 cmake - - 8 300
++m012 autotools - - 8 100
++m013 cmake - - 4 300
++m014 autotools - - 8 1200
++m015 autotools - - 16 1200
++m016 cmake - - 4 1 cxx
++m017 autotools - - 8 400
++m018 autotools - - 4 1200
++m019 autotools - - 8 400
++m020 cmake - - 8 300
++m021 cmake - - 8 1 cxx
++m022 cmake - - 8 300
++m023 autotools - - 8 100
++m024 cmake - - 4 300
++m025 autotools - - 16 1200
++m026 autotools - - 16 1200
++m027 autotools - - 4 100
++m028 cmake - - 4 300
++m029 cmake - - 4 1 cxx
++m030 autotools - 029,015 4 1200
++m031 autotools serial 018,025 4 400
++m032 autotools - 010,022 32 1200
++m033 autotools - 025,014 4 400
++m034 cmake - 015,022 4 300
++m035 autotools - 023,022 32 400
++m036 autotools serial 022,012 4 400
++m037 autotools serial 011,000 4 400
++m038 cmake - 011,005 8 300
++m039 cmake - 001,006 4 1 cxx
++m040 autotools - 023,007 32 100
++m041 autotools - 005,014 16 100
++m042 autotools serial 026,013 4 400
++m043 autotools - 008,022 16 1200
++m044 autotools serial 028,012 4 400
++m045 autotools - 004,002 8 1200
++m046 autotools - 007,000 8 400
++m047 autotools - 009,000 16 1200
++m048 autotools serial 018,010 4 400
++m049 cmake - 022,027 16 300
++m050 cmake - 020,021 8 300
++m051 cmake - 028,027 12 1 cxx
++m052 autotools - 025,017 32 400
++m053 cmake - 003,015 4 300
++m054 autotools serial 006,002 4 400
++m055 autotools - 014,005 4 100
++m056 autotools - 000,018 4 400
++m057 autotools - 019,000 8 1200
++m058 cmake - 012,004 8 300
++m059 autotools - 019,011 4 400
++m060 autotools - 044,045 4 100
++m061 autotools - 033,053 16 400
++m062 autotools - 056,052 4 100
++m063 autotools - 046,041 4 1200
++m064 autotools serial 039,050 4 400
++m065 autotools - 052,057 16 100
++m066 autotools - 041,054 16 1200
++m067 cmake - 037,049 4 1 cxx
++m068 cmake - 055,037 12 1 cxx
++m069 autotools - 055,037 32 400
++m070 autotools serial 053,030 4 400
++m071 autotools - 055,038 8 1200
++m072 autotools - 049,041 16 400
++m073 autotools - 032,037 32 100
++m074 autotools - 040,036 4 400
++m075 autotools - 059,050 4 1200
++m076 autotools - 033,059 8 400
++m077 autotools - 058,035 16 100
++m078 autotools - 055,053 32 1200
++m079 autotools - 032,053 8 100
++m080 autotools serial 034,048 4 400
++m081 autotools - 055,050 32 1200
++m082 autotools - 059,041 8 100
++m083 autotools serial 030,055 4 400
++m084 cmake - 050,033 4 300
++m085 autotools - 043,057 8 100
++m086 autotools - 038,036 8 1200
++m087 cmake - 040,038 4 300
++m088 cmake - 031,059 8 300
++m089 cmake - 051,048 12 1 cxx
++m090 autotools serial 073,086 4 400
++m091 cmake - 076,064 16 300
++m092 autotools serial 076,060 4 400
++m093 cmake - 084,065 4 300
++m094 autotools - 065,064 4 1200
++m095 cmake - 061,070 16 300
++m096 cmake - 077,075 4 1 cxx
++m097 autotools - 088,077 8 400
++m098 autotools - 061,084 32 1200
++m099 autotools serial 060,084 4 400
++m100 autotools - 062,074 8 1200
++m101 cmake - 068,074 8 300
++m102 cmake - 076,067 8 300
++m103 autotools serial 089,077 4 400
++m104 autotools - 066,086 32 100
++m105 autotools - 072,074 8 400
++m106 cmake - 062,066 4 300
++m107 autotools - 088,084 16 100
++m108 autotools - 068,088 32 100
++m109 autotools - 083,063 32 100
++m110 autotools - 081,086 32 1200
++m111 autotools - 072,070 16 400
++m112 autotools - 062,083 16 1200
++m113 autotools - 074,082 16 1200
++m114 cmake - 079,069 4 300
++m115 cmake - 063,089 4 1 cxx
++m116 autotools - 062,068 8 400
++m117 cmake - 084,064 12 1 cxx
++m118 autotools - 086,068 32 1200
++m119 autotools - 070,062 8 400
++m120 autotools - 118,092 4 1200
++m121 autotools - 092,115 8 100
++m122 autotools - 098,117 4 400
++m123 autotools serial 107,103 4 400
++m124 autotools - 098,109 8 100
++m125 autotools - 095,098 8 400
++m126 cmake - 110,099 4 300
++m127 cmake - 099,104 4 300
++m128 cmake - 098,101 8 1 cxx
++m129 autotools - 091,090 8 1200
++m130 autotools serial 105,097 4 400
++m131 cmake - 093,111 8 1 cxx
++m132 cmake - 111,105 8 300
++m133 cmake - 106,099 4 300
++m134 autotools serial 100,096 4 400
++m135 cmake - 112,113 8 300
++m136 autotools serial 101,091 4 400
++m137 cmake - 090,092 8 300
++m138 autotools - 103,095 32 1200
++m139 cmake - 111,099 16 300
++m140 autotools - 099,091 8 400
++m141 autotools - 104,090 16 1200
++m142 autotools - 100,097 16 100
++m143 autotools - 101,095 32 100
++m144 cmake - 105,098 4 300
++m145 cmake - 097,106 4 1 cxx
++m146 autotools - 098,116 32 1200
++m147 autotools - 091,102 16 1200
++m148 cmake - 097,092 16 300
++m149 autotools - 117,114 32 400
++m150 autotools - 143,135 8 100
++m151 autotools serial 146,142 4 400
++m152 cmake - 140,133 16 300
++m153 cmake - 124,149 16 300
++m154 cmake - 138,146 4 1 cxx
++m155 cmake - 146,141 16 300
++m156 cmake - 141,142 4 300
++m157 autotools - 120,121 16 100
++m158 autotools - 132,146 4 1200
++m159 cmake - 120,140 4 300
++m160 autotools - 135,128 4 1200
++m161 autotools serial 149,136 4 400
++m162 cmake - 122,141 16 300
++m163 autotools - 143,135 4 400
++m164 cmake - 127,143 4 1 cxx
++m165 autotools serial 143,140 4 400
++m166 autotools - 135,147 32 1200
++m167 autotools - 129,144 8 100
++m168 autotools - 139,124 16 1200
++m169 autotools - 138,124 4 400
++m170 autotools - 128,141 8 1200
++m171 cmake - 135,129 8 300
++m172 autotools - 134,144 8 400
++m173 autotools - 122,149 16 400
++m174 cmake - 122,146 8 300
++m175 autotools - 128,132 8 100
++m176 autotools - 138,122 16 400
++m177 cmake - 124,139 12 1 cxx
++m178 autotools - 128,148 16 100
++m179 autotools serial 135,148 4 400
++m180 autotools - 162,150 32 1200
++m181 autotools - 164,162 8 400
++m182 autotools - 161,162 16 100
++m183 autotools - 160,174 32 100
++m184 cmake - 179,156 16 300
++m185 autotools - 159,158 32 400
++m186 autotools - 177,168 32 400
++m187 autotools - 177,151 4 1200
++m188 autotools serial 159,170 4 400
++m189 autotools - 157,158 16 100
++m190 cmake - 174,161 8 1 cxx
++m191 cmake - 178,150 12 1 cxx
++m192 autotools serial 162,179 4 400
++m193 cmake - 167,156 4 300
++m194 autotools - 179,173 8 1200
++m195 autotools - 177,159 8 100
++m196 autotools - 165,163 16 400
++m197 autotools - 173,170 8 400
++m198 cmake - 165,167 4 300
++m199 autotools - 155,170 8 1200
++m200 autotools - 178,175 8 400
++m201 autotools serial 179,160 4 400
++m202 autotools - 164,163 8 100
++m203 autotools - 152,155 4 400
++m204 autotools - 157,161 8 100
++m205 autotools - 173,177 32 1200
++m206 autotools - 166,156 16 100
++m207 cmake - 165,158 8 300
++m208 cmake - 154,171 16 300
++m209 autotools serial 175,177 4 400
++m210 autotools serial 182,188 4 400
++m211 autotools - 192,200 16 100
++m212 autotools - 184,181 32 1200
++m213 autotools - 195,180 32 400
++m214 autotools - 187,205 8 100
++m215 autotools - 196,201 32 100
++m216 autotools - 197,204 8 100
++m217 autotools - 198,209 16 100
++m218 cmake - 200,188 8 300
++m219 autotools - 202,204 4 400
++m220 autotools - 196,198 16 100
++m221 autotools - 205,199 16 400
++m222 cmake - 188,190 4 300
++m223 autotools - 195,196 8 100
++m224 cmake - 193,202 4 300
++m225 autotools - 180,186 32 100
++m226 cmake - 188,187 8 300
++m227 autotools - 187,195 16 1200
++m228 cmake - 193,191 4 300
++m229 autotools - 180,205 4 100
++m230 autotools - 195,186 8 100
++m231 autotools - 194,187 16 100
++m232 cmake - 199,195 4 300
++m233 autotools serial 195,193 4 400
++m234 autotools - 181,199 32 100
++m235 autotools serial 186,180 4 400
++m236 autotools - 184,193 4 100
++m237 autotools serial 192,194 4 400
++m238 cmake - 208,190 4 300
++m239 autotools - 209,185 8 1200
++m240 cmake - 239,226 4 300
++m241 cmake - 219,231 8 300
++m242 autotools - 220,224 4 100
++m243 autotools - 218,212 4 1200
++m244 autotools - 234,216 16 400
++m245 cmake - 212,211 4 300
++m246 autotools serial 221,227 4 400
++m247 autotools - 216,220 32 100
++m248 autotools - 230,223 32 100
++m249 autotools - 222,211 4 400
++m250 autotools - 216,233 16 400
++m251 autotools serial 218,220 4 400
++m252 autotools - 229,211 16 400
++m253 cmake - 219,210 16 300
++m254 cmake - 239,235 4 300
++m255 autotools - 210,236 32 1200
++m256 autotools - 224,234 16 400
++m257 autotools - 236,225 32 100
++m258 autotools serial 210,235 4 400
++m259 cmake - 219,236 4 300
++m260 autotools - 229,217 16 400
++m261 cmake - 221,235 4 1 cxx
++m262 autotools - 226,216 8 100
++m263 cmake - 223,212 8 300
++m264 autotools - 227,220 32 100
++m265 cmake - 212,218 4 300
++m266 autotools - 213,223 32 100
++m267 autotools - 217,214 8 1200
++m268 cmake - 227,237 4 1 cxx
++m269 autotools - 234,236 16 1200
++m270 autotools - 248,251 16 100
++m271 autotools - 254,247 8 100
++m272 autotools serial 249,268 4 400
++m273 autotools - 246,250 16 100
++m274 cmake - 256,247 4 300
++m275 autotools serial 260,254 4 400
++m276 autotools - 243,240 8 400
++m277 autotools - 269,251 16 100
++m278 autotools - 243,241 8 100
++m279 autotools serial 251,256 4 400
++m280 autotools - 254,259 4 100
++m281 cmake - 260,259 8 300
++m282 autotools - 246,241 8 100
++m283 autotools - 246,248 8 100
++m284 autotools - 266,250 16 100
++m285 autotools - 259,249 4 400
++m286 autotools - 257,255 4 400
++m287 autotools - 261,257 4 1200
++m288 cmake - 245,252 8 300
++m289 autotools - 249,261 4 400
++m290 autotools serial 263,258 4 400
++m291 autotools serial 253,240 4 400
++m292 cmake - 265,251 8 300
++m293 autotools - 263,252 4 400
++m294 autotools - 268,245 4 400
++m295 autotools - 258,268 8 100
++m296 cmake - 240,241 16 300
++m297 autotools - 265,269 16 1200
++m298 autotools - 256,245 16 100
++m299 autotools serial 256,245 4 400
+diff --git a/wide/projects.py b/wide/projects.py
+new file mode 100644
+index 0000000..3d0849a
+--- /dev/null
++++ b/wide/projects.py
+@@ -0,0 +1,33 @@
++"""projects.py EXAMPLE OUT: write wide2 (`two wides`), wide3 (`four wides`) and big (300 elements) from examples/10-jobserver."""
++import pathlib, shutil, subprocess, sys
++example, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
++
++
++def element(name, kind, serial, deps, args):
++    head = f"kind: {kind}\nbuild-depends:\n- toolchain.bst\n" + "".join(f"- {d}.bst\n" for d in deps)
++    source = f"sources:\n- kind: local\n  path: files/gen/{kind}\n"
++    np = "  notparallel: True\n" if serial else ""
++    if kind == "cmake":
++        return head + source + f"variables:\n  generator: Unix Makefiles\n{np}config:\n  configure-commands:\n    (<):\n    - sh generate.sh {name} {args}\n"
++    return head + (f"variables:\n{np}" if np else "") + source + f"config:\n  configure-commands:\n  - sh generate.sh {name} {args}\n"
++
++
++def chain(wides, units, narrow):
++    rows = [(f"w{i}", "cmake", False, [f"w{i - 1}"] if i else [], f"{units} 1 cxx") for i in range(wides)]
++    return rows + [(f"n{i:02}", "cmake", True, [], f"{narrow(i)} 1 cxx") for i in range(20 if wides == 2 else 10)]
++
++
++def table():
++    for line in (pathlib.Path(__file__).parent / "graph-300.txt").read_text().splitlines():
++        name, kind, serial, deps, args = line.split(" ", 4)
++        yield name, kind, serial == "serial", [] if deps == "-" else ["m" + d for d in deps.split(",")], args
++
++
++for project, rows in {"wide2": chain(2, 12, lambda i: 1 + i % 3), "wide3": chain(4, 8, lambda i: 2), "big": list(table())}.items():
++    (out / project / "elements").mkdir(parents=True)
++    shutil.copy(example / "project.conf", out / project)
++    shutil.copy(example / "elements/toolchain.bst", out / project / "elements")
++    subprocess.run(["cp", "-a", example / "files", out / project], check=True)
++    for name, *rest in rows:
++        (out / project / "elements" / f"{name}.bst").write_text(element(name, *rest))
++    (out / project / "elements/all.bst").write_text("kind: stack\ndepends:\n" + "".join(f"- {r[0]}.bst\n" for r in rows))
+diff --git a/wide/queue.sh b/wide/queue.sh
+new file mode 100755
+index 0000000..ecab81a
+--- /dev/null
++++ b/wide/queue.sh
+@@ -0,0 +1,9 @@
++#!/bin/bash
++# The builds of the Outcome's table, as they ran (version 1's, between the wide2 base ones, left out): base is 64df99f03, v2 bd074208d
++A=$(cd "$(dirname "$0")" && pwd)/arm.sh; : "${S:?}"
++for i in 1 2 3; do "$A" base$i "$S/base" 8 wide2; done
++"$A" basetwo1 "$S/base" 2 wide2
++"$A" off1 "$S/base" 2 wide2 off
++for i in 1 2 3; do "$A" base$i "$S/base" 8 wide3; "$A" v2$i "$S/v2" 8 wide3; done
++for i in 1 2 3; do "$A" v2$i "$S/v2" 8 wide2; done
++"$A" base1 "$S/base" 8 big; "$A" v21 "$S/v2" 8 big
+diff --git a/wide/race.py b/wide/race.py
+new file mode 100644
+index 0000000..ceaae09
+--- /dev/null
++++ b/wide/race.py
+@@ -0,0 +1,27 @@
++"""A real GNU make holds a 16-slot pool; 40 builds become ready beside it: when does each start, how wide is make?"""
++import asyncio, os, sys, subprocess, tempfile, time, pathlib
++sys.path.insert(0,os.environ['T'])
++from tests.jobserver_harness import MiniBst
++from tools.jobserver import bst_scheduler as b
++floor=int(sys.argv[1]) or None; jd=sys.argv[2]; hold=float(sys.argv[3])
++d=pathlib.Path(tempfile.mkdtemp()); os.mkfifo(d/'v'); fd=os.open(d/'v',os.O_RDWR|os.O_NONBLOCK); os.write(fd,b'+'*15)
++(d/'Makefile').write_text('all: '+' '.join(f't{i}' for i in range(4000))+f'\nt%:\n\t@sleep {jd}\n')
++loop=asyncio.new_event_loop(); bst=MiniBst(loop,16,fd,str(d/'l'),True)
++bst.tokens.floor=floor or sys.maxsize
++pfd=os.open(d/'v',os.O_RDWR)
++mk=subprocess.Popen(['make','-s','-f',str(d/'Makefile')],env=dict(os.environ,MAKEFLAGS=f' -j --jobserver-auth={pfd},{pfd}'),pass_fds=(pfd,))
++time.sleep(1); t0=time.time(); starts=[]; width=[]
++real=bst.harvest_jobs
++def harvest():
++    jobs=real()
++    for j in jobs:
++        starts.append(round(time.time()-t0,2))
++        async def end(j=j): bst.completed(j,'OK')
++        loop.call_later(hold,lambda j=j: loop.create_task(end(j)))
++    return jobs
++bst.harvest_jobs=harvest
++def sample():
++    n=len(subprocess.run(['ps','--ppid',str(mk.pid),'-o','pid='],capture_output=True,text=True).stdout.split())
++    width.append((n,bst.tokens.running)); loop.call_later(.5,sample)
++loop.call_soon(sample); bst.enqueue(40); loop.call_later(15,loop.stop); loop.run_forever(); mk.kill()
++print('floor',floor,'job',jd,'hold',hold,'starts',starts[:14],'n',len(starts)); print(' (make jobs, builds):',width[::3])
+diff --git a/wide/read.py b/wide/read.py
+new file mode 100644
+index 0000000..1f6ffee
+--- /dev/null
++++ b/wide/read.py
+@@ -0,0 +1,12 @@
++import json,os,re,sys,pathlib
++for d in sorted(pathlib.Path(os.environ['S'],sys.argv[1]+'-b/out').iterdir()):
++    if not (d/'rc').exists(): continue
++    log=re.sub(r'\x1b\[[0-9;]*m','',(d/'build.log').read_text(errors='replace'))
++    s=lambda m:int(m[0])*3600+int(m[1])*60+int(m[2])
++    wall=[s(m) for m in re.findall(r'\[(\d+):(\d\d):(\d\d)\][^\n]*SUCCESS\s+Build\b',log)]
++    w=[(s(m)) for m in re.findall(r'\[(\d+):(\d\d):(\d\d)\]\[\w+\]\[\s+build:w\d\.bst\s+\] SUCCESS Running commands',log)]
++    cpu=float((d/'cpu1').read_text())-float((d/'cpu0').read_text())
++    mem=max(float(l.split()[1]) for l in (d/'memory.txt').read_text().splitlines())
++    r=json.load(open(d/'report.json'))
++    p=r.get('jobserver_pool') or {}; sh=r.get('jobserver_shares')
++    print(f"{d.name:18} wall {wall[-1:]} wide spans {w} sum {sum(w)} cpu {cpu:.0f} mem {mem:.1f} shares {sh} bal {(p.get('conservation') or {}).get('balanced')}")
+diff --git a/wide/reading.txt b/wide/reading.txt
+new file mode 100644
+index 0000000..bd908b4
+--- /dev/null
++++ b/wide/reading.txt
+@@ -0,0 +1,68 @@
++# read.py wide2, 2026-12-22 (new* is version 1, final1 the closed branch)
++off-off1           wall [97] wide spans [50, 24] sum 74 cpu 379 mem 2.2 shares None bal None
++patched-base1      wall [107] wide spans [75, 25] sum 100 cpu 419 mem 1.6 shares {'tokens_idle_share': 0.06569343065693431, 'tokens_starved_share': 0.0, 'ticks': 411} bal True
++patched-base2      wall [97] wide spans [66, 26] sum 92 cpu 377 mem 1.6 shares {'tokens_idle_share': 0.064343163538874, 'tokens_starved_share': 0.0, 'ticks': 373} bal True
++patched-base3      wall [109] wide spans [73, 27] sum 100 cpu 423 mem 1.6 shares {'tokens_idle_share': 0.07655502392344497, 'tokens_starved_share': 0.0, 'ticks': 418} bal True
++patched-basetwo1   wall [162] wide spans [32, 24] sum 56 cpu 422 mem 1.6 shares {'tokens_idle_share': 0.7413249211356467, 'tokens_starved_share': 0.0, 'ticks': 634} bal True
++patched-final1     wall [96] wide spans [28, 24] sum 52 cpu 373 mem 1.7 shares {'tokens_idle_share': 0.06720430107526881, 'tokens_starved_share': 0.0, 'ticks': 372} bal True
++patched-new1       wall [99] wide spans [31, 25] sum 56 cpu 392 mem 1.7 shares {'tokens_idle_share': 0.03125, 'tokens_starved_share': 0.0, 'ticks': 384} bal True
++patched-new2       wall [109] wide spans [33, 27] sum 60 cpu 426 mem 1.6 shares {'tokens_idle_share': 0.04285714285714286, 'tokens_starved_share': 0.0, 'ticks': 420} bal True
++patched-new3       wall [109] wide spans [32, 28] sum 60 cpu 428 mem 1.7 shares {'tokens_idle_share': 0.04523809523809524, 'tokens_starved_share': 0.0, 'ticks': 420} bal True
++patched-v21        wall [107] wide spans [33, 27] sum 60 cpu 412 mem 1.8 shares {'tokens_idle_share': 0.07506053268765134, 'tokens_starved_share': 0.0, 'ticks': 413} bal True
++patched-v22        wall [100] wide spans [32, 24] sum 56 cpu 388 mem 1.7 shares {'tokens_idle_share': 0.05714285714285714, 'tokens_starved_share': 0.0, 'ticks': 385} bal True
++patched-v23        wall [102] wide spans [32, 24] sum 56 cpu 401 mem 1.6 shares {'tokens_idle_share': 0.04314720812182741, 'tokens_starved_share': 0.0, 'ticks': 394} bal True
++# read.py wide3
++patched-base1      wall [88] wide spans [39, 17, 13, 15] sum 84 cpu 303 mem 1.6 shares {'tokens_idle_share': 0.23976608187134502, 'tokens_starved_share': 0.0, 'ticks': 342} bal True
++patched-base2      wall [86] wide spans [42, 16, 13, 11] sum 82 cpu 308 mem 1.6 shares {'tokens_idle_share': 0.18674698795180722, 'tokens_starved_share': 0.0, 'ticks': 332} bal True
++patched-base3      wall [84] wide spans [40, 16, 13, 12] sum 81 cpu 297 mem 1.6 shares {'tokens_idle_share': 0.2116564417177914, 'tokens_starved_share': 0.0, 'ticks': 326} bal True
++patched-v21        wall [88] wide spans [27, 25, 19, 13] sum 84 cpu 333 mem 1.7 shares {'tokens_idle_share': 0.08529411764705883, 'tokens_starved_share': 0.0, 'ticks': 340} bal True
++patched-v22        wall [75] wide spans [23, 20, 17, 12] sum 72 cpu 290 mem 1.7 shares {'tokens_idle_share': 0.08561643835616438, 'tokens_starved_share': 0.0, 'ticks': 292} bal True
++patched-v23        wall [78] wide spans [23, 22, 17, 12] sum 74 cpu 299 mem 1.6 shares {'tokens_idle_share': 0.0891089108910891, 'tokens_starved_share': 0.0, 'ticks': 303} bal True
++# compare.py big, main then v2
++patched-basebig1 | C++ elements 23 span median 28.6 sum 965 s, mean width 0.99, peak 3 | all width 0.94 | idle 0.028618152085036794 | sched (3, 315.272355)
++patched-v2big1 | C++ elements 23 span median 15.3 sum 438 s, mean width 2.17, peak 3 | all width 1.79 | idle 0.059190031152647975 | sched (159, 0.480596)
++
++C++ element: work span s / mean width / peak per run
++m002.bst   29.4/1.0/2   13.6/1.8/3
++m007.bst   27.3/1.0/2   12.4/2.0/3
++m016.bst   26.9/1.0/2   13.3/1.9/3
++m021.bst   49.3/1.0/2   20.1/2.4/3
++m029.bst   25.5/1.0/2   19.1/1.3/2
++m039.bst   24.2/1.0/2   13.2/1.9/3
++m051.bst   70.3/1.0/2   33.4/2.3/3
++m067.bst   23.9/1.0/2   13.5/1.9/3
++m068.bst   74.9/1.0/2   34.6/2.3/3
++m089.bst   79.7/1.0/2   26.6/2.7/3
++m096.bst   21.5/1.0/2   13.5/1.8/3
++m115.bst   24.0/1.0/2   15.3/1.8/3
++m117.bst   75.2/1.0/2   34.0/2.2/3
++m128.bst   53.4/1.0/2   20.6/2.4/3
++m131.bst   37.1/1.1/3   21.0/2.2/3
++m145.bst   21.6/1.0/2   15.3/1.6/3
++m154.bst   23.6/1.0/2   11.5/1.9/3
++m164.bst   25.3/1.0/2   12.9/2.0/3
++m177.bst   79.6/1.0/2   24.3/2.8/3
++m190.bst   42.8/1.0/2   21.4/2.2/3
++m191.bst   72.5/1.0/2   24.4/2.7/3
++m261.bst   28.6/1.0/2   12.0/1.9/3
++m268.bst   27.9/1.0/2   11.7/1.9/3
++# sim.py 16,32 chain300 real offpath giant narrow medium
++C 16
++chain300 F=1:   1656s w 0.0 | F=2:   1661s w 0.0 | F=4:   1638s w 0.0 | F=8:   1739s w 0.0 | F=all:   1902s w 0.0
++real     F=1:   6354s w12.4 | F=2:   6355s w10.5 | F=4:   6342s w 7.2 | F=8:   6383s w 3.4 | F=all:   6387s w 2.8
++offpath  F=1:   2466s w15.5 | F=2:   1721s w13.6 | F=4:   1723s w10.6 | F=8:   1724s w10.6 | F=all:   1722s w10.6
++giant    F=1:   2361s w14.5 | F=2:   2360s w13.5 | F=4:   2359s w11.6 | F=8:   2378s w10.1 | F=all:   2375s w10.1
++narrow   F=1:   1155s w 0.0 | F=2:   1158s w 0.0 | F=4:   1162s w 0.0 | F=8:   1156s w 0.0 | F=all:   1162s w 0.0
++medium   F=1:   3249s w 0.0 | F=2:   3248s w 0.0 | F=4:   3243s w 0.0 | F=8:   3221s w 0.0 | F=all:   3225s w 0.0
++C 32
++chain300 F=1:   1025s w 0.0 | F=2:   1014s w 0.0 | F=4:   1002s w 0.0 | F=8:    975s w 0.0 | F=16:   1064s w 0.0 | F=all:   1132s w 0.0
++real     F=1:   3190s w20.9 | F=2:   3192s w18.7 | F=4:   3188s w16.8 | F=8:   3183s w 9.5 | F=16:   3233s w 5.9 | F=all:   3238s w 5.7
++offpath  F=1:   1676s w29.7 | F=2:   1240s w27.8 | F=4:   1128s w22.7 | F=8:   1122s w22.1 | F=16:   1152s w22.2 | F=all:   1169s w22.3
++giant    F=1:   1191s w26.9 | F=2:   1194s w26.9 | F=4:   1195s w25.1 | F=8:   1185s w21.0 | F=16:   1205s w20.2 | F=all:   1205s w20.2
++narrow   F=1:   1077s w 0.0 | F=2:   1080s w 0.0 | F=4:   1080s w 0.0 | F=8:   1079s w 0.0 | F=16:   1073s w 0.0 | F=all:   1075s w 0.0
++medium   F=1:   1692s w 0.0 | F=2:   1689s w 0.0 | F=4:   1688s w 0.0 | F=8:   1629s w 0.0 | F=16:   1619s w 0.0 | F=all:   1615s w 0.0
++# rerun from these drivers: arm.sh base1 and v21 on wide2, then wide3
++patched-base1      wall [96] wide spans [64, 25] sum 89 cpu 372 mem 1.8 shares {'tokens_idle_share': 0.06267029972752043, 'tokens_starved_share': 0.0, 'ticks': 367} bal True
++patched-v21        wall [95] wide spans [30, 22] sum 52 cpu 371 mem 1.7 shares {'tokens_idle_share': 0.038461538461538464, 'tokens_starved_share': 0.0, 'ticks': 364} bal True
++patched-base1      wall [74] wide spans [37, 13, 10, 10] sum 70 cpu 266 mem 1.7 shares {'tokens_idle_share': 0.18685121107266436, 'tokens_starved_share': 0.0, 'ticks': 289} bal True
++patched-v21        wall [66] wide spans [19, 19, 15, 10] sum 63 cpu 259 mem 1.7 shares {'tokens_idle_share': 0.07307692307692308, 'tokens_starved_share': 0.0, 'ticks': 260} bal True
+diff --git a/wide/sim.py b/wide/sim.py
+new file mode 100644
+index 0000000..6b61c05
+--- /dev/null
++++ b/wide/sim.py
+@@ -0,0 +1,107 @@
++"""Token-flow model: C slots, bst's scheduler against pool-joined makes. One slot = one core; no SMT, no memory."""
++import heapq, random, sys, statistics as st
++def graph(kind, seed):
++    r=random.Random(seed); E=[]
++    # element: (deps, serial_before, njobs, jobdur, serial_after)
++    def small(deps):
++        j=max(1,int(r.lognormvariate(2.5,1.2))); return (deps,r.uniform(5,20),j,r.uniform(.5,3),r.uniform(2,6))
++    if kind.startswith('real'):   # layered, 1000 elements, 1% giants
++        n=1000; layers=25
++        L=[[] for _ in range(layers)]
++        for i in range(n):
++            l=min(layers-1,i*layers//n); prev=[x for k in range(max(0,l-3),l) for x in L[k]]
++            deps=r.sample(prev,min(len(prev),r.randint(1,4))) if prev else []
++            e=small(deps)
++            if r.random()<.01: e=(deps,20,r.randint(500,3000),3,10)
++            E.append(e); L[l].append(i)
++    elif kind=='giant':     # one wide on the critical path, thousands of narrow ready
++        E=[small([]) for _ in range(400)]; E.append(([],20,3000,3,10)); E.append(([400],10,1500,3,10))
++    elif kind=='offpath':   # a giant off the path; a chain of narrow ones is the path
++        E=[([],20,6000,3,10)]
++        p=None
++        for i in range(60):
++            E.append(([p] if p else [],10,20,1.5,4)); p=len(E)-1
++        E+= [small([]) for _ in range(100)]
++    elif kind=='narrow':
++        E=[(r.sample(range(max(0,i-60),i),min(i,2)) if i>30 else [],r.uniform(5,20),r.randint(1,4),2,3) for i in range(800)]
++    elif kind=='medium':
++        E=[(r.sample(range(max(0,i-60),i),min(i,2)) if i>30 else [],r.uniform(5,15),r.randint(40,120),2,3) for i in range(300)]
++    elif kind.startswith('chain'):   # a chain of wide elements, serial 30 s each, beside a crowd of N narrow ones
++        for i in range(12): E.append(([i-1] if i else [],20,200,3,10))
++        E+=[small([]) for _ in range(int(kind[5:]))]
++    return E
++def run(E,C,builders,F,grace=.1,mj=None,pwin=.7,seed=0):
++    """F floor; mj: stock (no pool), each element at most mj jobs, cores shared -> modelled as processor sharing off."""
++    r=random.Random(seed); n=len(E)
++    depth=[0]*n; users=[[] for _ in range(n)]; need=[len(set(e[0])) for e in E]
++    for i,e in enumerate(E):
++        for d in set(e[0]): users[d].append(i)
++    for i in reversed(range(n)): depth[i]=1+max([depth[u] for u in users[i]],default=0)
++    ready=[(-depth[i],i) for i in range(n) if not need[i]]; heapq.heapify(ready)
++    ev=[];seq=0;t=0;free=C-1;running=0
++    left=[e[2] for e in E]; act=[0]*n; wants=[]; W=set(); span={}; busy=0; timer=False; maxb=0
++    def push(dt,what,i):
++        nonlocal seq; seq+=1; heapq.heappush(ev,(t+dt,seq,what,i))
++    def start(i):
++        nonlocal running,maxb; running+=1; maxb=max(maxb,running); push(E[i][1],'ser',i)
++    def spawn(i,first=False):
++        nonlocal busy; left[i]-=1; act[i]+=1; busy+=E[i][3]; push(E[i][3]*r.uniform(.7,1.3),'job',i)
++        if not left[i]: W.discard(i)
++    def clients():
++        nonlocal free
++        while free and W:
++            i=r.choice(tuple(W)); free-=1; spawn(i)
++            if not left[i]: W.discard(i)
++    def sched(idle=False):
++        nonlocal free,timer
++        while ready and running<builders:
++            if running==0: start(heapq.heappop(ready)[1]); continue
++            if free and running<F and (not W or r.random()>pwin or idle):
++                free-=1; start(heapq.heappop(ready)[1]); continue
++            if W: clients()
++            if running>=F and free and not timer: timer=True; push(grace,'idle',0)
++            break
++        clients()
++    sched()
++    while ev:
++        t,_,w,i=heapq.heappop(ev)
++        if w=='ser':
++            span[i]=[t,0]; spawn(i,True)
++            if left[i]: W.add(i)
++            clients()
++        elif w=='job':
++            act[i]-=1
++            if act[i]==0 and left[i]==0:
++                span[i][1]=t; W.discard(i); push(E[i][4],'end',i)
++            elif act[i]==0: spawn(i)          # its own slot is always its own
++            else:
++                free+=1;
++                if not left[i]: W.discard(i)
++                sched()
++        elif w=='end':
++            running-=1
++            for u in users[i]:
++                need[u]-=1
++                if not need[u]: heapq.heappush(ready,(-depth[u],u))
++            if running>0:
++                if running<=F-1 and ready and running<builders: start(heapq.heappop(ready)[1])   # hand over
++                else: free+=1
++            sched()
++        elif w=='idle':
++            timer=False
++            if free and ready and running<builders and not W:
++                free-=1; start(heapq.heappop(ready)[1])
++            sched()
++    big=[i for i in range(n) if E[i][2]>=500]
++    width=[E[i][2]*E[i][3]/(span[i][1]-span[i][0]) for i in big]
++    return t,(st.mean(width) if width else 0),maxb
++if __name__=='__main__':
++    for C in map(int,sys.argv[1].split(',')):
++        print('C',C)
++        for k in (sys.argv[2:] or ('real','giant','offpath','narrow','medium')):
++            row=[]
++            for F in sorted({1,2,max(1,C//8),C//4,C//2,10**9}):
++                F=max(F,1)
++                x=[run(graph(k,s),C,C,F,seed=s) for s in range(4 if k=='real' else 2)]
++                row.append(f"F={F if F<999 else 'all'}: {st.mean(a[0] for a in x):6.0f}s w{st.mean(a[1] for a in x):4.1f}")
++            print(f"{k:8}",' | '.join(row))
+diff --git a/wide/sweep.py b/wide/sweep.py
+new file mode 100644
+index 0000000..debfcb7
+--- /dev/null
++++ b/wide/sweep.py
+@@ -0,0 +1,9 @@
++import sys,collections,pathlib,tempfile,time; import os; sys.path.insert(0,os.environ['T']); os.chdir(os.environ['T'])
++import pytest
++from tests import jobserver_harness as j
++a,b=map(int,sys.argv[1:3]); red=[]; L=collections.Counter(); t=time.time(); d=pathlib.Path(tempfile.mkdtemp())
++for seed in range(a,b):
++    with pytest.MonkeyPatch.context() as p:
++        try: h=j.walk(d/str(seed),p,seed,scheduler=True); L.update(h.landed)
++        except Exception as e: red.append((seed,type(e).__name__,str(e)[:300]))
++print(len(red),'red of',b-a,round(time.time()-t,1),'s; timers',L['bst timer fired'],{k:v for k,v in L.items() if 'keeper' in k}); print(red[:3])

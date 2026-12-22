@@ -45,7 +45,7 @@ Route:     floor = max(2, ceiling // 4), from the pool's ceiling (`BGA_BST_PATCH
 Rejected:  - Lower `--builders` in the guide alone (cores less the wide element's jobs). It needs the wide element
              known beforehand and leaves cores idle while narrow elements run; Ruslan does not set counts by hand.
            - Every freed token to the makes (floor 1). One large element off the critical path then starves every
-             other chain until it ends: +44% modelled at 16 slots.
+             other chain until it ends: +43% modelled at 16 slots.
            - Half the ceiling guaranteed. Wide elements keep half at most; modelled 6-9% slower than a quarter.
            - Take tokens back from running builds. A build is one process tree with no slot to give up.
            - Order by critical path. bst's heap is by depth, and the patch does not know durations before the build.
@@ -101,7 +101,7 @@ against main's and the wall does not rise past the runs' spread (container).
 ## Outcome
 
 **The gap, measured.** Main `64df99f03`, bst 2.8.2, 4 CPUs, `--jobserver auto --bst-patch jobserver --builders 8`, cold
-caches, arms interleaved. `two wides`: two 12-unit C++ elements in a chain beside 20 `notparallel` ones; `four wides`:
+caches; arms interleaved, except that the v2 builds of `two wides` came after main's. `two wides`: two 12-unit C++ elements in a chain beside 20 `notparallel` ones; `four wides`:
 four of 8 units beside 10. Spans are each wide element's `Running commands`, in order.
 
 ```text
@@ -121,7 +121,7 @@ the other two graphs always have other work ready, and their walls stay within t
 
 A token-flow model (a slot is a core; no memory, no SMT; floor 1 to half the slots) picked the quarter: a chain of 12 wide
 elements beside 300 narrow, 16 slots: 1902 s handing over, 1638 s at a quarter, 1739 s at half; 32 slots 1132, 975, 1064.
-Over 1000 mixed elements every floor is within 2%. A floor of 1 costs 44% when the wide element is off the path.
+Over 1000 mixed elements every floor is within 2%. A floor of 1 costs 43% when the wide element is off the path.
 
 Beside a real GNU make on 16 slots with 40 builds of 3 s arriving, make's jobs go 16 -> 1 on main and stay at 13 now.
 
@@ -144,3 +144,53 @@ Beside a real GNU make on 16 slots with 40 builds of 3 s arriving, make's jobs g
 **Deviations.** The walk's site test runs 40 seeds, not 20: with a floor per bst its rare deaths come later. No reading on
 more than 4 CPUs: the 16-core one is Ruslan's full-project pair. The uncountable-refund case runs seeds 178, 217 and 458
 for 154, 178 and 244: with a floor per bst the walk meets that fault at other seeds (five in 0-799).
+
+## Reproduce
+
+`docs/audits/data/round-250-wide-elements/drivers.patch` holds every driver and, in `wide/reading.txt`, what each printed.
+`wide/projects.py` writes the three graphs from `examples/10-jobserver`; they are byte for byte the ones measured. `$R` is
+a checkout, `$S` a scratch directory whose path is 40 characters or fewer. Setup, with apt `bubblewrap busybox-static fuse3`:
+
+```text
+$ export S R T=$R; D=$R/docs/audits/data/round-250-wide-elements; cd $S && git init -q && git apply $D/drivers.patch
+$ python3 -m venv $S/venv; $S/venv/bin/pip install buildstream==2.8.2 buildstream-plugins; (cd $R; $S/venv/bin/pip install -e '.[nix]')
+$ (cd $R; PATH=$S/venv/bin:$PATH; bash examples/stage_runtimes.sh; bash examples/stage_cpp_toolchain.sh)
+$ git -C $R worktree add --detach $S/base 64df99f03; git -C $R worktree add --detach $S/v2 bd074208d
+$ python3 wide/projects.py $R/examples/10-jobserver $S          # wide2 `two wides`, wide3 `four wides`, big
+```
+
+**The builds.** `wide/arm.sh NAME TREE BUILDERS PROJECT` runs one; the command is in `wide/build_pair.sh`:
+`bga capture run --jobserver auto --bst-patch jobserver ... bst --builders 8 build all.bst`. Wall and spans are bst's own
+log times; C++ width is `mean_work_concurrency` weighted by `work_span_s` in the report's `per_element_parallelism`.
+
+```text
+$ bash wide/queue.sh                                            # all 16 builds of the table
+$ python3 wide/read.py wide2; python3 wide/read.py wide3        # one line a build: wall, `Running commands` of each w*.bst
+$ python3 wide/compare.py big big-b/out/patched-base1 big-b/out/patched-v21
+```
+
+Rerun on 2026-12-22 from the patch's own drivers, one build an arm:
+
+```text
+two wides    main   wall  96   wide 64 25          v2   wall  95   wide 30 22
+four wides   main   wall  74   wide 37 13 10 10    v2   wall  66   wide 19 19 15 10
+```
+
+**The model and the make.** The model is seeded and repeats exactly; `race.py` is timed, against a real GNU make. Run again on 2026-12-22:
+
+```text
+$ python3 wide/sim.py 16,32 chain300 real offpath giant narrow medium     # F is the floor, `all` hands over always
+    C 16 chain300 F=4 1638s  F=8 1739s  F=all 1902s     offpath F=1 2466s  F=4 1723s  F=all 1722s
+    C 32 chain300 F=8  975s  F=16 1064s F=all 1132s     real    3183 to 3238s over every floor
+$ python3 wide/race.py 0 0.3 3; python3 wide/race.py 4 0.3 3    # floor (0: as on main) job_s build_s
+    (make jobs, builds): 0: (16, 0) (6, 11) (3, 14) (2, 15)     4: (16, 0) (13, 4) (13, 4) (13, 4)
+```
+
+**The attacks.** `wide/breaker/` on the real `Scheduler`; put `base.py` (64df99f03's `bst_scheduler.py`) and `head.py` beside `rig.py`:
+
+```text
+$ git -C $R show 64df99f03:tools/jobserver/bst_scheduler.py > wide/breaker/base.py; cp $R/tools/jobserver/bst_scheduler.py wide/breaker/head.py
+$ $S/venv/bin/python wide/breaker/a_throughput.py               # attack 1, base against head
+    160 of 0.25s, 16 slots: 2.52s, 2.98s    96 of 1.0s: 6.01s, 6.31s    640 of 0.5s, 64 slots: 5.04s, 5.54s
+$ $S/venv/bin/python wide/breaker/d_fuzz.py head 25             # random runs for 25 s; T=$R wide/sweep.py 0 370 is the walk
+```

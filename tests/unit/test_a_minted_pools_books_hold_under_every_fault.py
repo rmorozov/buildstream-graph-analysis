@@ -689,6 +689,18 @@ def relay_main_cell(tmp_path, helper, make, recipe="", mode="drive", extra_env=N
     return result, sampler.worst(log), max(free for _, free in sampler.samples), end, _rows(ledger)
 
 
+def test_a_timed_kill_waits_for_a_target_a_loaded_host_starts_late(tmp_path):
+    """The schedule moves with the target, its spacing kept: the kills of a loaded host landed on nothing."""
+    name = "sleep 7.25"
+    kills = [[name, 0.4, "SIGSTOP"], [name, 0.6, "SIGCONT"], [name, 0.7]]
+    spec = {"argv": ["sh", "-c", f"sleep 1; exec {name}"], "env": dict(os.environ), "cwd": str(tmp_path)}
+    result = minted_fault.drive({**spec, "kills": kills}, mode="reap")
+    assert [kill[2] for kill in result["killed"]] == [1, 1, 1] and result["rc"] == -signal.SIGKILL, result
+    assert result["late"] >= 1 - minted_fault.SETTLED_S, result
+    assert all(at >= kill[1] for (_, at, _), kill in zip(result["killed"], kills, strict=True)), result
+    assert 0 <= result["ended"] - result["killed"][-1][1] < result["late"], result
+
+
 #: (window, relay_main's site, kind, J1 held): breaker pass 4's table. A kill before the release, or of the holder
 #: after its acquire, has the audit pay while the orphans run: UX-2043's class.
 HAND_CELLS = [

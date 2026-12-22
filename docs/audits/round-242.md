@@ -7,7 +7,8 @@ section 3 of the robustness read: `UX-2500` fixed three host assumptions, and no
 closed        UX-2550 (every shipped program runs as a stranger under strace)
               UX-2551 (a host that cannot run it is told before the run)
               UX-2231 (a refused capture keeps nothing), UX-2060 (MAKE_TMPDIR a module), UX-1953 (a refused namespace is red)
-filed         UX-2550, UX-2551, UX-2552, UX-2553, UX-2554
+              UX-2555 (a timed kill waits for its target)
+filed         UX-2550, UX-2551, UX-2552, UX-2553, UX-2554, UX-2555
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 

@@ -813,6 +813,22 @@ Coverage is always stated. A process killed by a signal or replaced by
 `exec` runs no destructor, so it is counted as **unmeasured**, never as
 zero.
 
+**The wait for a CPU** separates "blocked" from "ready to run, no core
+free". One process spinning for 2 s on two cores that four others also
+want:
+
+```text
+  spin.bst                          0.66s CPU over   2.00s wall =  0.33 cores busy
+                                    1.34s waiting for a CPU beside 0.66s CPU, 1 of 1 processes
+```
+
+0.33 cores busy looks like an idle element; the wait says it was
+starved, so fewer builders or jobs help and a code change does not. The
+wait is the kernel's own run-queue count, summed over processes, and the
+CPU beside it is that of the same processes. A process that ran a second
+thread is unmeasured. A capture from an older hook, or a kernel without
+`/proc/self/schedstat`, prints one line, `Wait for a CPU: unmeasured`.
+
 **Where that CPU went**, ranked by time rather than by invocation count:
 
 ```text

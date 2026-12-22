@@ -2423,17 +2423,18 @@ R1 (the inner loop a world rebuild stalls), R5 (the fleet that pays every
 re-key and the per-invocation tax) and R8 (the lead pricing a refactor in
 hours).
 
-**Status:** partial — argued here, evidence in [graph-narrowing.md](graph-narrowing.md); `UX-1800`..`UX-1807`, `UX-1809`..`UX-1812` and `UX-1815`..`UX-1816` are open; `UX-1808` and `UX-1813` closed in round 208; `UX-1814` closed: a persisted cache reruns 2 of 13 backends on a one-module relink.
+**Status:** partial — argued here, evidence in [graph-narrowing.md](graph-narrowing.md); `UX-1802`..`UX-1806`, `UX-1809`..`UX-1812` and `UX-1815`..`UX-1816` are open; `UX-1808` and `UX-1813` closed in round 208; `UX-1800` and `UX-1801` closed: `bga churn` replays the log and prices it; `UX-1807` closed: `bga cutoff` prices a pair of builds; `UX-1814` closed: a persisted cache reruns 2 of 13 backends on a one-module relink.
 
 The user's brief: shrink blast radius by splitting interfaces (kernel
 headers, libc) into their own elements, feed several elements from one git
 repository, cut the headers with a native script, and refactor towards a
 graph wide at every level.
 
-On freedesktop-sdk's last year (1,102 elements, 2,598 commits replayed) the interface
-class caused 13 of 226 commits that re-keyed half the project and 3.8% of
-454,547 re-keyed builds; build tools caused 137 and 38.9%. An ideal early
-cutoff removes 59.7% overall and 0.8% on interfaces alone. So the leverage is
+On freedesktop-sdk's last year (1,094 elements, 2,574 commits replayed by `bga churn`,
+`UX-1800`) the interface class caused 13 of 226 commits that re-keyed half the project
+and 3.8% of 443,985 re-keyed builds; build tools caused 137 and 39.2%. An ideal early
+cutoff removes 59.7% overall and 0.8% on interfaces alone (the prototype's figures,
+over its own 454,547). So the leverage is
 at narrow waists, but what makes a waist expensive is mostly the gap between
 what its key covers (a whole repository's ref, its build tools, its shared
 includes) and what its output depends on.

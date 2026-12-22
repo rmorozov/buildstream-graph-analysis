@@ -1,0 +1,61 @@
+diff --git a/tools/jobserver/controller.py b/tools/jobserver/controller.py
+index 23c646d..ce972d0 100644
+--- a/tools/jobserver/controller.py
++++ b/tools/jobserver/controller.py
+@@ -154,12 +154,12 @@ def _read_usage_s(path: str) -> Optional[float]:
+         return None
+ 
+ 
+-def admits_waiting(helper: str, proc: str = "/proc") -> bool:
+-    """At least one `bga-token admit` alive, each asleep (state S) and childless: none holds a token, no sandbox runs."""
++def admits_waiting(helper: str, proc: str = "/proc") -> Optional[dict]:
++    """Each live `bga-token admit` with its context switches, when all are asleep and childless; None otherwise."""
+     try:
+         want = os.stat(helper)
+     except OSError:
+-        return False
++        return None
+     admits, parents = {}, set()
+     for name in filter(str.isdigit, os.listdir(proc)):
+         try:
+@@ -170,10 +170,12 @@ def admits_waiting(helper: str, proc: str = "/proc") -> bool:
+             if (exe.st_dev, exe.st_ino) == (want.st_dev, want.st_ino):
+                 with open(f"{proc}/{name}/cmdline", "rb") as handle:
+                     if handle.read().split(b"\0")[1:2] == [b"admit"]:
+-                        admits[name] = state
++                        with open(f"{proc}/{name}/status", encoding="utf-8", errors="replace") as handle:
++                            admits[name] = (state, *(line for line in handle if "ctxt" in line))
+         except (OSError, ValueError):
+             continue
+-    return bool(admits) and all(state == "S" and pid not in parents for pid, state in admits.items())
++    asleep = admits and all(seen[0] == "S" and pid not in parents for pid, seen in admits.items())
++    return admits if asleep else None
+ 
+ 
+ class PoolController:
+@@ -715,6 +717,7 @@ class PoolController:
+         finally:
+             _thread_exits()
+ 
++    _quiet_admits: Optional[dict] = None
+     _quiet_audits = 0  # UX-2211: audits in a row that found every admit process asleep with no sandbox
+ 
+     def _audit(self) -> None:
+@@ -724,11 +727,14 @@ class PoolController:
+ 
+     def _refund_quiescent(self) -> None:
+         """UX-2211: an empty vault, a sandbox waiting and none admitted, three audits in a row: one token is lost, not lent."""
+-        stuck = self.pool >= 1 and _count_tokens(self.fd) == 0 and admits_waiting(self.helper)
+-        self._quiet_audits = self._quiet_audits + 1 if stuck else 0
++        holds = None if self._holders is None else self._holders.refresh()
++        idle = self.pool >= 1 and holds == {} and _count_tokens(self.fd) == 0
++        waiting = admits_waiting(self.helper) if idle else None
++        same = waiting is not None and waiting == self._quiet_admits  # a waiter that ran since is no longer the same
++        self._quiet_admits, self._quiet_audits = waiting, self._quiet_audits + 1 if same else 0
+         if self._quiet_audits < 3:
+             return
+-        self._quiet_audits = 0
++        self._quiet_audits, self._quiet_admits = 0, None
+         landed = _put_tokens(self.fd, 1).landed
+         self._log({"event": "leaked", "tool": "admission", "pid": None, "tokens": landed, "cause": "quiescent", "t": time.time()})
+ 

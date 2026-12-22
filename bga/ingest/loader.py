@@ -73,6 +73,7 @@ def load_run_context(path: Path) -> RunContext:
         jobserver=data.get('jobserver'),
         cache_capacity=data.get('cache_capacity'),
         artifact_weights=data.get('artifact_weights'),
+        artifact_outputs=data.get('artifact_outputs'),
     )
 
 
@@ -312,6 +313,7 @@ def load_graph(path: Path) -> Graph:
                     predecessor=dep_data['predecessor'],
                     successor=dep_data['successor'],
                     dependency_type=dep_data.get('dependency_type', 'build'),
+                    also_runtime=dep_data.get('also_runtime'),
                 )
             )
     else:

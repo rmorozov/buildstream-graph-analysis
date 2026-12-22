@@ -4,6 +4,6 @@ Printed by `dev_area_pages.py --areas` (`UX-688`, `UX-1000`) from each task's `*
 
 | Task | Topic | Guard |
 |---|---|---|
-| [UX-2490](https://github.com/rmorozov/buildstream-graph-analysis/blob/64df99f0309c5c81afee2eeac51be1a244fd3607/docs/backlog/scenarios/UX-2490-no-guide-or-design-page-names-the-closed-stdio-lift-or-bga-token-as-hold.md) | docs | none — open; no guard reads the jobserver guide's or the protocol page's account of jsgate |
+| [UX-2490](https://github.com/rmorozov/buildstream-graph-analysis/blob/aec7dad24f9c5d4fab78b31aa6aeaf6c19101174/docs/backlog/scenarios/UX-2490-no-guide-or-design-page-names-the-closed-stdio-lift-or-bga-token-as-hold.md) | docs | none — open; no guard reads the jobserver guide's or the protocol page's account of jsgate |
 
 covered 0 / 1 (none 1, inferred r149 0, no line 0)

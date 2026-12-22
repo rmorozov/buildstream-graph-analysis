@@ -19,7 +19,6 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tools"))
 
 import dev_shard
-import dev_touching
 
 from tests.unit.test_a_run_red_for_another_reason_adopts_nothing import _holds, _status
 
@@ -30,7 +29,7 @@ def test_every_test_file_is_in_exactly_one_share_and_the_shares_are_level():
     files = dev_shard.test_files()
     costs = {**dict.fromkeys(files, 1.0), **dict(zip(files, (90.0, 80.0, 40.0, 30.0, 20.0, 10.0), strict=False))}
     planned = dev_shard.plan(4, costs=costs)
-    assert sorted(planned) == sorted(dev_touching.test_files())
+    assert sorted(planned) == sorted(p.relative_to(REPO).as_posix() for p in (REPO / "tests").rglob("test_*.py"))
     loads = [sum(costs[f] for f, at in planned.items() if at == shard) for shard in (1, 2, 3, 4)]
     assert max(loads) - min(loads) <= 1.0, loads
 

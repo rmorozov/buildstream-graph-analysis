@@ -79,7 +79,7 @@ test-shard:
 PUSH_BUDGET ?= 1200
 push-check: records lint-code
 	base=$$(git merge-base HEAD origin/main) && python3 tools/dev_lint_docs.py --base "$$base" > .lint-docs.list && xargs -0 -r -a .lint-docs.list python3 -m pymarkdown --config .pymarkdown.json scan; status=$$?; rm -f .lint-docs.list; exit $$status
-	base=$$(git merge-base HEAD origin/main) && python tools/dev_touching.py --base "$$base" --budget $(PUSH_BUDGET)
+	base=$$(git merge-base HEAD origin/main) && python tools/dev_push_tests.py --base "$$base" --budget $(PUSH_BUDGET)
 	python3 tools/dev_sizes.py --check
 	python3 tools/dev_close_task.py --check
 	@git rev-parse HEAD > .gate-covered

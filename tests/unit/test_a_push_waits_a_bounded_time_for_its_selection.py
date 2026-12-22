@@ -13,7 +13,8 @@ import pytest
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tools"))
 
-import dev_touching
+import dev_push_tests
+import dev_shard
 
 U = "tests/unit/"
 
@@ -22,8 +23,8 @@ U = "tests/unit/"
 def selection(monkeypatch):
     why = {"changed.py": ["changed"], "census.py": ["census"], "big.py": ["x"], "mid.py": ["x"], "small.py": ["map"]}
     costs = {"changed.py": 500, "census.py": 100, "big.py": 90, "mid.py": 30, "small.py": 5}
-    monkeypatch.setattr(dev_touching, "select", lambda changed, harness=True: (sorted(why), why))
-    monkeypatch.setattr(dev_touching.dev_shard, "seconds", lambda: costs)
+    monkeypatch.setattr(dev_push_tests.dev_touching, "select", lambda changed: (sorted(why), why))
+    monkeypatch.setattr(dev_shard, "seconds", lambda: costs)
 
 
 @pytest.mark.parametrize(
@@ -31,30 +32,31 @@ def selection(monkeypatch):
     [(0, {"big.py", "mid.py", "small.py"}), (640, {"big.py"}), (606, {"big.py", "mid.py"}), (1000, set())],
 )
 def test_the_diffs_tests_and_the_census_always_run_and_the_rest_fill_the_budget(selection, budget, left):
-    kept, _why, deferred = dev_touching.within(["x"], budget)
-    assert set(deferred) == left and {"changed.py", "census.py"} <= set(kept)
+    kept, out = dev_push_tests.within(["x"], budget)
+    assert set(out) == left and {"changed.py", "census.py"} <= set(kept)
     assert not set(kept) & left
 
 
-def test_a_shared_harness_change_is_the_suite_only_without_a_budget():
-    whole, _ = dev_touching.select(["tests/conftest.py"])
-    kept, _why, deferred = dev_touching.within(["tests/conftest.py"], 1200)
-    assert len(whole) == len(dev_touching.test_files())
-    assert set(dev_touching.census_set()) <= set(kept)
-    assert len(kept) + len(deferred) < len(whole)
-    assert sum(dev_touching.cost_of(kept).values()) <= max(
-        1200, sum(dev_touching.cost_of(dev_touching.census_set()).values())
-    )
+def test_a_shared_harness_path_selects_what_names_it_and_not_the_suite():
+    kept, left = dev_push_tests.within(["tests/tiers.py"], 1200)
+    assert U + "test_the_tiers_are_a_partition.py" in {*kept, *left}
+    assert len(kept) + len(left) < len(dev_shard.test_files()) / 2
+
+
+def test_a_harness_path_beside_a_module_keeps_the_modules_tests():
+    alone, _ = dev_push_tests.within(["tools/dev_new_tests.py"], 10**6)
+    beside, _ = dev_push_tests.within(["tools/dev_new_tests.py", "Makefile"], 10**6)
+    assert set(alone) < set(beside)
 
 
 def test_what_is_left_is_named_with_its_cost():
-    line = dev_touching.deferred_line({U + "test_a.py": 500.0, U + "test_b.py": 20.0})
+    line = dev_push_tests.left_line({U + "test_a.py": 500.0, U + "test_b.py": 20.0})
     assert "2 file(s), 520s" in line and "test_a.py" in line and "pull request" in line
-    assert dev_touching.deferred_line({}) == ""
+    assert "nothing left" in dev_push_tests.left_line({})
 
 
 def test_the_push_gate_passes_the_budget():
     makefile = (REPO / "Makefile").read_text(encoding="utf-8")
     recipe = re.search(r"^push-check:.*\n((?:\t.*\n)+)", makefile, re.M)[1]
-    assert "dev_touching.py --base \"$$base\" --budget $(PUSH_BUDGET)" in recipe
+    assert "dev_push_tests.py --base \"$$base\" --budget $(PUSH_BUDGET)" in recipe
     assert re.search(r"^PUSH_BUDGET \?= \d+$", makefile, re.M)

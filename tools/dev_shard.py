@@ -71,7 +71,7 @@ def merge(reports, count):
 
     root, seen, digests, wrong = ElementTree.Element("testsuites"), [], set(), []
     for path in reports:
-        document = ET.parse(path).getroot()
+        document = ET.parse(path)
         found = {p.get("name"): p.get("value") for p in document.iter("property")}
         seen.append(found.get(SHARD))
         digests.add(found.get(PLAN))

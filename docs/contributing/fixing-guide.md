@@ -478,6 +478,7 @@ tools/dev_touching.py        the tests that name what your diff touched, plus th
 tools/dev_docs_only.py, dev_docs_lane.py  whether a PR is docs only, and the doc
                              guards its one-Python CI lane runs (UX-956)
 tools/dev_new_tests.py       a PR's added or changed test files, again on the floor Python beside CPU burners
+tools/dev_push_tests.py      the tests push-check waits for, inside a budget of CI seconds (UX-2692)
 tools/dev_shard.py           which test files one of N CI runners runs, and their reports as one (UX-2690)
 tools/dev_lint_docs.py       the markdown list `lint-docs` scans, or only what a
                              diff changed, for push-check

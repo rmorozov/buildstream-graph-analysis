@@ -35,14 +35,14 @@ ACTORS = (
 #: re-pinned at UX-1831: where an exit's payment meets a failed read or a late row, it now looks again first.
 PINNED = {
     3: "2b1146d5ec585818",
-    5: "d55ac06d5eee688f",
+    5: "8f34ef49373dc0da",
     94: "6dd64d5f0dd0ba78",
     110: "b2c61579c7a84c56",
     259: "97a3d143c5f0aaca",
-    271: "3380c229911d94fc",
+    271: "94c0699671c28801",
     294: "db574d89054fc672",
-    390: "154ffda17895834d",
-    415: "fe88242fac4aa26a",
+    390: "c66f4981db029428",
+    415: "a45f7682682ee08a",
     575: "7f46e90e713f8d29",
     837: "e4beb4f9b256b6d4",
     974: "846b8964d01049af",
@@ -50,7 +50,7 @@ PINNED = {
     1133: "73a7a8717a2d1e84",
     1271: "9715855cac74e57e",
     1613: "da5505bd65a5b6ae",
-    1717: "27d08ea184457904",
+    1717: "3cf1a5290a6b0cca",
     1773: "218a39cb7f982363",
     2211: "e270c820e1fa4b68",
     2264: "8f7495bb204719a8",
@@ -63,8 +63,8 @@ PINNED = {
     4808: "b5c29dd11a00268d",
     4809: "f9203ed3538321a5",
     5191: "1629666b2ac553bb",
-    7362: "2358b8e9b5a89dc7",
-    10808: "006679b8e63290fa",
+    7362: "ecec7bcf60b677c3",
+    10808: "aac7088f8cfd9117",
     12444: "91d880b96c2f1fe8",
 }
 #: 4924 is red at 7cf0426a0 (UX-1833's open row): its host draws are off all the same.
@@ -204,12 +204,13 @@ def test_defer_doubles_schedule_is_reached_by_seed_51(tmp_path, monkeypatch):
     assert harness.drawn["an audit met a dead untagged host holder of a deferred exit"] > 0
 
 
-def test_a_seed_reds_once_the_exit_pays_a_live_holder_again(tmp_path, monkeypatch):
+@pytest.mark.parametrize("seed", [2066, 2295])
+def test_a_seed_reds_once_the_exit_pays_a_live_holder_again(tmp_path, monkeypatch, seed):
     """UX-2083: a look that finds nobody alive, and the exit pays a token its holder still has."""
-    jobserver_harness.walk(tmp_path / "fixed", monkeypatch, 206)
+    jobserver_harness.walk(tmp_path / "fixed", monkeypatch, seed)
     monkeypatch.setattr(_broker.Broker, "_living", lambda self, element: ({}, 0))
-    with pytest.raises(Violation, match="'s exit pays 3, a live holder's among them|refunded 3 for"):
-        jobserver_harness.walk(tmp_path / "reverted", monkeypatch, 206)
+    with pytest.raises(Violation, match="'s exit pays 3, a live holder's among them|refunded 1 for"):
+        jobserver_harness.walk(tmp_path / "reverted", monkeypatch, seed)
 
 
 def _solo_stop_with_a_live_holder(tmp_path, monkeypatch, fault=lambda actor: None):

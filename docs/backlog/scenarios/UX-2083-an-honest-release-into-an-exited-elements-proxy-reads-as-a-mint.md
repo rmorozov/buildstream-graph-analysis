@@ -40,11 +40,12 @@ Route:     The exit defers a live holder's token. `_drain_proxy` looks, before i
            dead holders' holds and leaves the live ones' open. A tick drains that proxy again when it has bytes, when a
            held pid is gone, or when the last look is out of date: the give-back retires `unclaimed` as `drain_back`; a
            death is paid after a clean read. A claim lends the deferred tokens and keeps who holds them (`lent`): one that
-           dies later is refunded to the proxy. An exit whose drain failed is deferred too. Stop pays and closes them all.
+           dies later is refunded to the proxy. The leak audit pays a dead one of a deferred exit from what no live
+           holder's row names (`_pay_dead`), however busy the proxy. An exit whose drain failed is deferred too. Stop pays and closes them all.
 Rejected:  - pay at the exit and book the later give-back as its return: running + free is pool + 1 until then (J1);
            - a grace of one tick after the release row: a holder stopped between its row and its byte outlasts it;
            - judging a sandbox's own holders too: its pids are another namespace's and its exit is their death.
-Files:     tools/jobserver/broker.py (`_living`, `_stale`, `_pay_gone`, `_expire`, `_closed_tail`, `_claim`),
+Files:     tools/jobserver/broker.py (`_Look`, `_living`, `_stale`, `_expire`, `_pay_dead`, `_closed_tail`, `_claim`),
            tools/jobserver/audit.py (`_holder_lives`, `let_go`); tests/unit/test_an_exit_pays_no_live_holders_token.py;
            tests/jobserver_harness.py (UX-2083's signature leaves `kept_out`)
 Size:      130
@@ -52,11 +53,11 @@ Guard:     release after exit with and without a decisions file, beside a dead h
            a holder stopped between its row and its byte; one killed there; a mint after the exit stays surplus.
 Mutation:  the exit pays a live holder (red); the look made after the read (red); a released holder forgotten while it
            lives (red); the live hold closed by the exit (red); a rowless payment's room left open (red);
-           a claimed holder read as paid (red); a busy proxy's payment put off for ever, or made on one look (red).
+           a claimed holder read as paid (red); a dead holder on a busy proxy never paid, or paid what a live one's row names (red).
 Class:     product (R4)
 Invariant: UX-1831's. Residuals: a holder whose acquire row never landed, was erased, or lands after the payment is unknown
            and paid at the exit; a process that gave its token back and lives on hides one
-           rowless or killed holder of the same exit until it ends (its byte may still be coming); an unstamped holder's reused pid reads alive (UX-2085), its token out until stop.
+           rowless token of the same exit until it ends, as does a proxy that is never quiet (its byte may still be coming); an unstamped holder's reused pid reads alive (UX-2085), its token out until stop.
 Proof:     "Does somebody still hold it?" - the kernel's process table, for the pid (and start) the holder's own acquire
            row names; the row is read by the payment's own read of the ledger, or the holder is unknown.
 Split:     with UX-1831: the same functions.

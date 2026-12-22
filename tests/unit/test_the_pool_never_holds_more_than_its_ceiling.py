@@ -203,12 +203,11 @@ def test_a_failed_read_at_a_sandbox_exit_pays_and_closes_its_holders_on_the_next
     harness.take(holder, 2)
     harness.acquire(holder)
     harness.exit_sandbox("a.bst")
-    harness.tick("broker")  # UX-1663: 2 tokens unclaimed - the close waits for their refund, one read on
-    harness.run_to("broker", "open", "refresh", fault="EIO")  # `_expire` reads nothing
+    harness.run_to("broker", "open", "refresh", fault="EIO")  # the exit's count reads nothing
     unit = ("E", "a.bst")
-    assert harness.broker.debt["a.bst"] == {"unclaimed": 2} and unit not in harness.refund
+    assert unit not in harness.refund and _rows(pathlib.Path(harness.ledger), "closed") == []
     harness.tick("broker")
-    harness.tick("broker")  # the next poll's good read pays it, then closes it before judging anyone
+    harness.tick("broker")
     assert (harness.loss.get(unit), harness.refund.get(unit)) == (2, 2)
     assert harness.broker._unclosed == set() and harness.broker._holders.outstanding == {}
     assert [row["tokens"] for row in _rows(pathlib.Path(harness.ledger), "closed")] == [2]

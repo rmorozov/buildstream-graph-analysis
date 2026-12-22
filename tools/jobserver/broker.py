@@ -61,7 +61,6 @@ from .shim_policy import JOBSERVER_PINNED
 pid_to_element_reader = None
 
 
-_BUSY_LOOKS = 5  # UX-2083: a taker between its byte and its row is missing from one look, not from five
 _CLAIM_READS = 1  # UX-1530 review: a sandbox's row is written before it runs - the first read after a drain has it
 
 
@@ -96,8 +95,7 @@ class _Look:
         self.held: dict = {}  # a live holder's key: the proxy's tokens it holds
         self.kept = 0  # what those holders held or were giving back
         self.spare = 0  # the proxy's room none of them accounts for
-        self.rows: tuple = ()  # `_rows_of` at the look
-        self.busy: dict = {}  # looks the rows moved past: {rows: (tokens no holder had, spare)}
+        self.rows: Optional[tuple] = ()  # `_rows_of` at the look; None: its counts were not read, look again
         self.lent: frozenset = frozenset()  # holders whose tokens a claim lent on: no exit paid them
 
 
@@ -305,7 +303,8 @@ class Broker:
             return
         room = self._room(element, took, gave)
         look = self._looks[element]
-        look.held, look.rows = {} if self._stopping else lives, looked  # stop pays them all
+        uncounted = room is None and self._holders is not None and not self._holders.restarts
+        look.held, look.rows = {} if self._stopping else lives, None if uncounted else looked  # stop pays them all
         flying = flying if room is None else min(flying, room)
         look.kept, look.spare = sum(lives.values()) + flying, room - flying if room else 0
         missing = self.debt.get(element, {}).get("undrained", 0)
@@ -587,10 +586,12 @@ class Broker:
             for (kind, src), run in self._runs(key, group, pid_to_element):  # each leading run, oldest first
                 owed, tool = sum(hold[1] for hold in run), run[-1][2]
                 unsure = kind == "element" and src is None and not own and _namespace_unsure(key)
-                if unsure or kind in ("element", "proxy") and src in self._deferred:
-                    break  # ownership unsure (UX-1451 review); the exit refund pending (UX-1663)
+                pending = kind in ("element", "proxy") and src in self._deferred  # the exit refund (UX-1663)
+                if unsure or pending and not self._pay_dead(src, owed):
+                    break  # ownership unsure (UX-1451 review), or what the exit still owes
                 lent = src in self.running and key in self._looks[src].lent
                 paid = not own and src in self._exited and not lent or kind == "proxy" and src not in self.running
+                paid = paid or pending
                 if kind == "foreign" or kind != "vault" and paid:
                     closes = holders.close(key, run)  # no pool of ours, or its element's exit paid it: never refunded
                     self._log(
@@ -706,19 +707,24 @@ class Broker:
     def _claim(self, element: str) -> None:
         """UX-1530 review: tokens a drain found missing are lent again to the sandbox started since. UX-1831: parked
         bytes get one more read first; still unread, they wait for this sandbox's exit."""
-        if self.debt.get(element, {}).get("undecided") and not self.granted[element]:
+        if self.debt.get(element, {}).keys() & {"undrained", "undecided"} and not self.granted[element]:
             self._drain_proxy(element, self.proxy_fds[element])
         tokens = self.debt.get(element, {}).pop("unclaimed", 0)
         self._unclaimed_at.pop(element, None)
         self._deferred.discard(element)  # UX-1663: lent again, its holds close with the sandbox started since
-        self._looks[element].busy.clear()
         if tokens:
-            held = self._holders.holds.items() if self._holders else ()
-            self._looks[element].lent = frozenset(key for key, holds in held if self._drawn(element, key, holds))
+            self._looks[element].lent = self._lent_on(element, tokens)
             self.granted[element] += tokens
             self._log({"event": "claimed", "element": element, "tokens": tokens, "t": time.time()})
         if element in self.debt and not self.debt[element]:
             del self.debt[element]
+
+    def _lent_on(self, element: str, tokens: int) -> frozenset:
+        """The holders whose `tokens` a claim lends on; none when their rows name more: an exit paid one of them."""
+        if self._holders is None or self._holders.refresh() is None:
+            return frozenset()
+        drawn = {key: self._drawn(element, key, holds) for key, holds in self._holders.holds.items()}
+        return frozenset(key for key, held in drawn.items() if held) if sum(drawn.values()) <= tokens else frozenset()
 
     def _expire_unclaimed(self) -> None:
         """Unclaimed `_CLAIM_READS` reads after their drain, with no sandbox of the element live: a holder's, gone.
@@ -731,27 +737,31 @@ class Broker:
 
     def _expire(self, element: str) -> None:
         """UX-2083: `unclaimed` tokens are a gone holder's, less those the last drain's look found a live holder of the
-        proxy with: they wait for its release or its death, its hold open. UX-1831: nothing is paid unread."""
-        if self.debt.get(element, {}).get("undecided"):
-            return
+        proxy with: they wait for its release or its death, its hold open. UX-1831: nothing is paid unread, nor while a byte is undecided: that look counted nothing."""
         owed, look = self.debt.get(element, {}).get("unclaimed", 0), self._looks[element]
         if 0 < owed <= look.kept or self._holders is not None and self._holders.refresh() is None:
             return
+        if look.rows != self._rows_of(element):  # a late row: its holder, or its byte, is unseen; `_stale` looks again
+            return
         kept = min(owed, look.kept)
-        if look.rows != self._rows_of(element):  # a late row: its holder, or its byte, is unseen
-            look.busy[look.rows] = owed - kept, look.spare
-            if len(look.busy) < _BUSY_LOOKS:
-                return
-            owed, look.spare = map(min, zip(*look.busy.values(), strict=True))  # what every one of them missed
-            owed, look.held = owed + kept, look.held | self._living(element)[0]
-        look.busy.clear()
         self._pay_gone(element, "unclaimed", owed - kept)
-        if not self.debt.get(element, {}).get("unclaimed"):
+        if not kept:
             look.held = {}
             del self._unclaimed_at[element]
             self._close_deferred(element, read=False)
         elif owed > kept:
             self._close_holders_of(element, read=False)
+
+    def _pay_dead(self, element: str, owed: int) -> bool:
+        """UX-2083: a gone holder's `owed` tokens of an exited element's proxy, its row read and its process gone: paid
+        of what no live holder's row names, however busy that proxy is. False while its bytes are not placed."""
+        debt = self.debt.get(element, {})
+        if debt.keys() & {"undrained", "undecided"}:
+            return False
+        living = sum(self._living(element)[0].values())
+        self._move(element, "unclaimed", "sandbox_exit", min(owed, debt.get("unclaimed", 0) - living))
+        self._repay(element)
+        return True
 
     def _close_deferred(self, element: str, read: bool = True) -> None:
         """UX-1663: a deferred exit's holds close once its refund commits as `sandbox_exit`."""
@@ -871,8 +881,9 @@ class Broker:
             self._mint_undecided(element)
         for element in list(self._unclaimed_at):
             self._move(element, "unclaimed", "sandbox_exit", self.debt.get(element, {}).get("unclaimed", 0))
-        for element in sorted(self._deferred):
-            self._close_deferred(element)
+        self._unclosed |= self._exited | self._deferred  # paid, each one: no hold of theirs outlasts the stop
+        self._deferred.clear()
+        self._closed_tail()
         self._settle()
         self._audit_wrapper_leaks(self.pid_to_element)  # UX-1462: the same last audit, the broker's own
         self._write_final()

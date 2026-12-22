@@ -63,6 +63,11 @@ calibrate_width.py . 1 4            width 1 71.59s, width 4 38.70s, knee 4 (1800
 after each: the caller's two files unchanged, nothing added beside them, no bga-own-cache left
 ```
 
+Ruslan's same run then met the `overhead` leg's `FileNotFoundError: '.bga/runs/20261222T091854Z/plane2.json'`: the path
+was relative to the project and `shares` opens it from the repository root. The build line was still written, without
+its jobserver and binary columns. Fixed; the leg's capture arm on a real build (1800 lines) now ends
+`giant-peak 4 jobserver - bin cc1:31s,sh:18s,as:4s`. Removing the fix reds the new cell with Ruslan's traceback.
+
 | mutation | cells red of 22 |
 |---|---|
 | `graviton_arms.sh` / `arms.sh` back to `rm -rf ~/.cache/...` | 3 / 5 |

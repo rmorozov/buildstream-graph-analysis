@@ -76,6 +76,27 @@ def test_the_callers_cache_survives_and_bst_never_sees_it(tmp_path, script, args
     assert not list((tmp_path / "out").glob("bga-own-cache*"))  # $OUT is uploaded, and the cache is up to 20G
 
 
+#: `bga snapshot` as the overhead leg calls it: the run lands in the project's own `.bga/`.
+SNAPSHOT = """
+run=.bga/runs/20260101T000000Z; [ "$1" != snapshot ] || { mkdir -p $run; echo \
+  '{"process_count": 1, "process_outcomes": [1], "jobserver": true, "jobserver_pool": {"mode": "static"}}' > $run/plane2.json; }
+exit 0
+"""
+
+
+def test_the_overhead_leg_reads_the_report_it_found_under_the_project(tmp_path):
+    """shares() runs from the repo root, so a report named relative to the project was a FileNotFoundError there."""
+    env, _ = _caller(tmp_path, xdg=False)
+    for name in ("bga", "bst"):
+        (tmp_path / "bin" / name).write_text(BUILD.replace("exit ${BUILD_EXIT:-0}\n", SNAPSHOT))
+    argv = ["sh", str(_project(tmp_path, ARMS)), "overhead"]
+    done = subprocess.run(argv, env=env, cwd=tmp_path, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0 and "Traceback" not in done.stderr, done.stderr
+    lines = (tmp_path / "out/builds.txt").read_text().splitlines()
+    assert len(lines) == 15
+    assert all("pool static" in line for line in lines if not line.startswith("none ")), lines
+
+
 #: A recursive remove naming a home, or an XDG cache or data root the script did not itself set.
 WIPES = re.compile(r"rm\s+-\w*r\w*\s[^\n;|&]*(~|\$\{?HOME|\$\{?XDG_)")
 

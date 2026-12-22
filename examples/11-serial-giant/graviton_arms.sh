@@ -194,6 +194,7 @@ build() {  # build <arm> <repeat> <plane2 path or -> -- <command...>
     ! mode_in mixed grant twogiants widechain memgiant latepeak memcap twomemgiants || [ "$i" != 1 ] || { echo "== $arm bst lines"; grep -E ' (START|SUCCESS|FAILURE) |Pipeline Summary' "$OUT/$arm-$i.log" | cut -c1-160; }
     mem=$(( $(sort -n "$OUT/mem" | tail -1) - m0 ))
     [ "$plane2" = - ] || plane2=$(ls $plane2 2>/dev/null | tail -1)
+    case $plane2 in -|/*|"") ;; *) plane2=$PWD/$plane2 ;; esac  # `overhead` globs .bga/, and shares() reads from the repo root
     [ "$plane2" = - ] || traced "$plane2" || { echo "::error title=$arm::Plane 2 traced 0 processes"; exit 1; }
     case $arm in spine|all) spined "$plane2" || { echo "::error title=$arm::no process outcomes"; exit 1; } ;; esac
     p=$([ "$plane2" = - ] && echo - || peak "$plane2")

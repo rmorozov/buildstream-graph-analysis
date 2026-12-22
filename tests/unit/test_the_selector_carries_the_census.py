@@ -324,8 +324,9 @@ class TestTheDeclarationIsTheDerivation:
         `UX-1381`: 36 files, 2445 tests/116.0s single-process (`-p no:xdist`).
         `UX-1406`: 37 files, 2495 tests/35.5s at `-n auto`, load 1.5.
         `UX-1497`, `UX-1592`: 39 files, 2762 tests/48.2s at `-n auto`, load 0.4.
-        `UX-2182`: 40 files, 3216 tests/44.5s at `-n auto`, load 1.0."""
-        assert len(tiers.CENSUS) <= 40, (
+        `UX-2182`: 40 files, 3216 tests/44.5s at `-n auto`, load 1.0.
+        `UX-2500`: 41 files, 3417 tests/108.9s at `-n auto` on 4 cores, load 1.6."""
+        assert len(tiers.CENSUS) <= 41, (
             f"{len(tiers.CENSUS)} census files - re-measure the set's seconds and move this bound with the number"
         )
 

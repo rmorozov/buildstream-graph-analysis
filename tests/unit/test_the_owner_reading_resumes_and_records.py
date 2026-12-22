@@ -12,7 +12,7 @@ import pytest
 from tools import owner_reading as o
 
 ROOT = Path(__file__).resolve().parents[2]
-ROWS = ("UX-1280", "UX-1520", "UX-1548", "UX-1858", "UX-2215", "UX-2216", "UX-2502")
+ROWS = ("UX-1280", "UX-1520", "UX-1548", "UX-1858", "UX-2215", "UX-2216", "UX-2502", "UX-2503")
 
 
 def _run(tmp_path, runner, *extra):

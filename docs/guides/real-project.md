@@ -1386,7 +1386,8 @@ See [`docs/audits/round-9.md`](../audits/round-9.md) and
 
 ## The owner's 16-core reading
 
-Four rows wait on a 16-core x86 host (`UX-1280`, `UX-1520`, `UX-1548`, `UX-1858`). The same run also reads the
+One row still waits on a 16-core x86 host: `UX-1280`, for its `memgiant` leg. `UX-1520`, `UX-1548` and `UX-1858`'s 16-core
+arm were read on 2026-12-22. The same run also reads the
 patched pool's three arms (`UX-2250`; `UX-2216`'s CodSpeed reading is closed), which needs `--bst-patch`'s
 BuildStream 2.8.0-2.8.2. On that host, from a fresh clone:
 

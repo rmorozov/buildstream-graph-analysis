@@ -26,7 +26,7 @@ Ryzen 9 5950X, 16 cores and 32 threads, medians of three (`UX-1280`):
 
 | Graph shape | Off | Auto | Wall |
 |---|---|---|---|
-| One wide element, `max-jobs: 3` | 98.4s | 79.8s | **−19%** |
+| One wide element, `max-jobs: 3` | 98.4s | 79.8s | **−19%** (before `UX-2501`) |
 | One wide C++ element, 125 s of the 135 s compiling | 135.4s | 80.3s | **−41%** |
 | One wide C element, 17 s of the 26 s compiling | 26.2s | 24.5s | −7%, ranges touch |
 | Four wide C elements in a chain | 44.3s | 41.3s | −7% |
@@ -403,7 +403,6 @@ with no completed `off` run refuses the plan. A drift check that compared no con
 
 ## What is not measured yet
 
-One arm64 host with slow cores carries every row of the first table. The
-first x86 reading is above; its re-read on compile-bound giants
-(`UX-1280`, `UX-2501`) and a real project (`UX-1014`) are open; per-element "drew from the jobserver" in the report is
-`UX-1012`.
+One arm64 host with slow cores carries every row of the first table, and one
+x86 desktop the tables after it. The memory-bound giant on x86 (`UX-1280`)
+and a real project (`UX-1014`) are open.

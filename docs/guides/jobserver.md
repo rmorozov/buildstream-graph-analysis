@@ -34,7 +34,21 @@ Ryzen 9 5950X, 16 cores and 32 threads, medians of three (`UX-1280`):
 
 Auto shortens only the parallel part of an element, so the saving follows how much of the wall is compiling. The width is
 not free: the C++ element ran 26 jobs against 8 on average, 3.4 times the width for 1.9 times the speed, and took 70% more
-host CPU and 7.5 GB of memory against 1.4. How much of that the last slots buy is `UX-2502`.
+host CPU and 7.5 GB of memory against 1.4.
+
+What each further slot buys on the same C++ element, medians of three (`UX-2502`):
+
+| Slots | Wall | Host CPU | Peak memory |
+|---|---|---|---|
+| 8 | 139.0s | 1089s | 1.7 GB |
+| 16, one a core | 85.8s | 1197s | 4.3 GB |
+| 24 | 81.3s | 1602s | 4.9 GB |
+| 32, one a thread | 77.9s | 1865s | 7.4 GB |
+| no jobserver, `--max-jobs 32` | 74.0s | 1841s | 7.0 GB |
+
+Slots up to the core count are nearly free: −38% for 10% more CPU. The second thread of a core buys another 9% for 56%
+more, so on a shared agent `--jobserver N` at the core count is the better trade. One wide element building alone does not
+need a jobserver: raising bst's own `--max-jobs` gives the same width without the capture's fixed cost, about 4 s here.
 
 ## What to tell a user
 

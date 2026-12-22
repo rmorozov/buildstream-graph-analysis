@@ -99,7 +99,7 @@ widechain   44.3 (43.2-44.4)     41.3 (40.4-42.5)     -7%   5.9 -> ~16    340 ->
 ```
 
 `pairs` off fell 79.4 -> 26.2 s and `widechain` off 155.8 -> 44.3 s on the generator alone. The compilers' CPU for the same
-units rose 1.76 times in both `heavy` (width 26) and `pairs` (width 13.6, under the 16 cores), so SMT sharing alone does not
-explain it. `UX-2502` asks what each further slot buys.
+units rose 1.76 times in both `heavy` (width 26) and `pairs` (mean width 13.6, peak 25). `UX-2502` reads it by width: it jumps
+only past the 16 cores.
 
 Still owed: `memgiant`. `cap3`, `mixed8` and `twogiants` stand on the old generator.

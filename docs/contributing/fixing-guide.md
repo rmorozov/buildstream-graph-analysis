@@ -374,6 +374,9 @@ tools/bst_extract_run.py     wrapped log -> run-context/graph/trace
 tools/bst_untraced_cause.py   the no-plane-2 diagnosis: did the shim run (UX-1538)
 tools/bst_native_build_tracer.py  Plane 2: the LD_PRELOAD hook and the ptrace spine
 tools/bst_show_beside.py     the jobserver's `bst show` beside bst, when its max-jobs is predictable - UX-2354 (open)
+tools/capture_owner.py       one owner of SIGHUP, SIGINT and SIGTERM per process, entry to exit
+tools/stdio_sink.py          stdout and stderr that go quiet instead of raising
+tools/process_tree.py        which processes are the capture's, and their end
 tools/bst_cache_logs.py      Plane 3: BuildStream's own kept logs
 tools/bga_snapshot.py        the local loop: capture, analyze, compare
 tools/bga_doctor.py          can this machine capture at all
@@ -670,6 +673,7 @@ tests/jobserver_harness.py the pool's real actors, one syscall site at a time, u
 tests/jobserver_longrun.py the pool's file readers over a million rows: bytes read per tick, the final row
 tests/token_fault.py       `bga-token` under ptrace, one fault at one syscall site, and the suite's one build of it
 tests/checkpoint_walk.py   a signal landed at each interpreter check point of a region, read with sys.monitoring
+tests/capture_cells.py     whole captures over a fake bst that ignores signals, and the seeded signal storm
 tests/minted_fault.py      a make that mints under `jsgate.so`, and its relay, under ptrace to quiescence (UX-1857)
 tests/subpool_measure.py   UX-1543's readings rerunnable: the sub-make relay's repro, three arms, mutation matrix
 tests/argv_measure.py      UX-1554's readings rerunnable: a relayed make's argv, `-j` spellings, the hook's stack, mutation matrix

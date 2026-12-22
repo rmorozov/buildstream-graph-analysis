@@ -2,7 +2,7 @@
 
 **Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 235 (lane F), the breaker's signal pass on UX-2354, 2026-12-20 (`/tmp/claude-0/brk235m-s/out-hup7.txt`, uncommitted) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_one_owner_takes_every_signal_of_a_capture.py`
 
 ## Motivation
 
@@ -32,3 +32,26 @@ QUIT, and a modelled capture's existing handlers.
 
 A capture of a fake `bst` sent SIGHUP returns 129 with its keeper and fake bst gone and its scratch removed; under
 `nohup` the HUP is ignored. Dropping the handler reddens the first (container).
+
+## Outcome (round 241, 2026-12-22)
+
+**Premise:** held; UX-1931 carries the change and its readings.
+
+### The gap, measured
+
+```text
+base, SIGHUP to an ordinary capture: exit -1, bst, its casd and the keeper left, no status file
+```
+
+### After
+
+```text
+the same: exit 129, no process of the capture and no scratch left; under nohup the build completes, exit 0
+```
+
+Cells: `test_a_closed_terminal_ends_the_capture_with_its_books[None]` (one SIGHUP, the keeper and the fake bst gone),
+`test_nohup_keeps_its_sighup_ignored`.
+
+### Mutations verified red and reverted (1)
+
+SIGHUP out of `SIGNALS`: 5 of 5 cells of UX-1825, `[None]` among them.

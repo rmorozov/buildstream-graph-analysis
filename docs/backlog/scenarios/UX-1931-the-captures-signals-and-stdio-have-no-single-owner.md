@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 209's two breaker design passes on UX-1825/UX-1826 (`/tmp/brk208-teardown/`, pasted in both task files) | **Serves:** R4, R1 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_one_owner_takes_every_signal_of_a_capture.py`, `tests/unit/test_a_dead_stream_never_changes_an_interrupts_status.py`, `tests/unit/test_the_kill_step_leaves_no_process_of_the_build.py`
 
 ## Motivation
 
@@ -151,3 +151,70 @@ SIGKILL; a disowned job's hung terminal past what the sink covers.
 
 The pty cases of UX-1825's pass-1/pass-2 attacks: exit 128+first signal, status files whole, bst's group gone before
 pool.stop. Mutation: SIGHUP out of the owner (red).
+
+## Outcome (round 241, 2026-12-22)
+
+**Premise:** held. Of the 16 attacks on the design, 14 is stronger here than its ruling: the freeze also needs a scan that
+read every listed pid and met no newly dead member (3 to 4 of 60 hopping chains escaped the ruling's rule, 0 of 400 this).
+
+### The gap, measured
+
+A fake `bst` whose casd calls setpgrp and ignores SIGINT, SIGHUP and SIGTERM; `probes/e2e.py` in `laneT-round-241`.
+
+| cell | base | now |
+|---|---|---|
+| terminal closed, second SIGHUP at 0, 0.5, 1 ms | -1, bst and casd left, no status file | 129, none left, bst before the pool, files whole |
+| terminal hung up, no signal | 120 | 0 |
+| dead tee, SIGINT | 120, bst and casd left | 130, none left |
+| `--json > /dev/full`, clean; SIGINT | 0; 130, nothing said | 1; 130, stderr says it |
+| two SIGTERMs in 1 ms | 143, bst and casd left | 143, bst's summary kept, none left |
+| bst ignores all, SIGINT at 0, 1.5, 3 s | 130 at 3.0 s, bst and casd left | 130 at 3.1 s, none left |
+| SIGINT in a serial `bst show` | -2, casd left | 130 at 0.3 s, none left |
+| two SIGHUPs in snapshot's gzip | -1, the plain log only | 129, `.gz` whole |
+
+### After
+
+```text
+$ python3 -m tests.capture_cells 200 2 SEED   (1-3 of HUP, INT, TERM; direct, dash, snapshot; seeds 5000-, 6000-)
+3.13.18: 400 runs, 3.11.18: 400 runs; a process left 0, a status file lost or torn 0, another signal's status 0
+one run of the 800 died of SIGTERM's default action as Python printed the refused status write's own traceback, after the
+owner had left (the design's residual 1)
+attack 1, stopped then hung up: 16 of 16 end 129 in 1.6-1.7 s (prototype: 13 of 16 ran the build out)
+attack 14, 5 ms setsid chain, 5 at a time: 0 of 400 survive, slowest freeze 0.06 s
+attack 15, 1,500 double forks in the grace: at most 385 zombies (prototype 1,501)
+attacks 4, 12: unread pty 143 at 6.6 s (hung before); a reader back after 4 s gets all 300,000 bytes
+uninterrupted, 300,000 lines (23 MB): base 1.17-1.27 s, now 1.40-1.61 s, same bytes; a whole capture 0.90-1.20, 0.91-1.17 s
+the three files: 75 tests, about 35 s at -n 3; also green on 3.11
+```
+
+No deterministic cell: an escape from the live hopping chain (14; the two freeze units fake the scan instead) and the
+thread a stopped process's signal lands on (1; the cell directs the signal at another thread).
+
+### Mutations verified red and reverted (52)
+
+| mutation (attack) | reddened |
+|---|---|
+| SIGHUP out of `SIGNALS` | 5 |
+| `PAIR_S` 0 | 1 |
+| the span's mode not restored; `opened` as a class `with` | 2; 1 (the check-point walk) |
+| the sink takes only EIO; `lost()` never read | 5; 3 |
+| no adoption at the first signal; SIGKILL with no freeze | 3; 1 |
+| the kill step removed; no session end after SIGTERM ended bst | 2; 1 |
+| the sweep sends only SIGTERM; the shim's pids not waited for | 3; 3 |
+| `start_build`'s mask dropped; it does not stop what it holds | 3; 1 |
+| the read loop's poll, the wait's poll unbounded (1) | 2; 2 |
+| no fallback to the number; a missing `pidfd_open` raises; all found are named gone (2) | 1; 2; 1 |
+| a refused log line raises in the stop; its fault dropped; the sweep only after a signal (3) | 3; 1; 1 |
+| the terminal's own description not used; the stop not marked before its first line (4) | 1 (the filling terminal); 1 |
+| always a buffer (5) | 2 |
+| a reaped leader's group signalled, its session killed; a reused recorded number taken (6) | 1; 1; 1 |
+| a wrapper swept whole; what is left not named (7) | 1; 1 |
+| a passed-through `bst` not recorded (8); the shim exits by status (9) | 1; 1 (bash) |
+| a later error replaces the status (10); the handlers back before the flush (11) | 5; 1 |
+| hurried from the first signal on; no signal ends a stuck write (12) | 1; 1 |
+| another namespace's `/proc` walked (13) | 1 |
+| a round ends without the halt; a newcomer that died, an unread pid ignored (14) | 1; 1; 1 |
+| nothing reaped; our own children reaped (15) | 1; 1 |
+| a `Z` is dead whatever its threads; a stop seen in the main thread only; a vfork's parent waited for (16) | 1; 1; 1 |
+| Lows: streams not given back; `opened` waits for an undelivered one; no import as a file; the exit's signals ignored too late | 1; 1; 1; 1 |
+| a late signal swallowed from a library caller; a line held back; a line's start dropped | 1; 1; 1 |

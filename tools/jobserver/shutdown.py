@@ -8,7 +8,17 @@ import threading
 import time
 from typing import Optional
 
-from ._io import _EXITED, _HANDED, _HANDOFF_LOCK, _OUTLIVED, _UNREAD, _append_row, _error_text, _fd_identity
+from ._io import (
+    _EXITED,
+    _HANDED,
+    _HANDOFF_LOCK,
+    _OUTLIVED,
+    _UNREAD,
+    _append_row,
+    _error_text,
+    _fd_identity,
+    capture_owner,
+)
 from ._jsonl import line_rows, regular_file
 
 _STOP_RAISED = "a pool worker's stop() raised: what it moved after its last row is unread"
@@ -48,6 +58,10 @@ class _Interrupts:
         finally:
             self.stepping = False
 
+    def cut(self, fn, *args, **kwargs):
+        with self.step():
+            return fn(*args, **kwargs)
+
 
 def _swapped_in(guard: _Interrupts) -> _Interrupts:
     """UX-1535: the guard the block runs under - an open outer one, or `guard` with its handlers swapped in under
@@ -80,7 +94,13 @@ def _swapped_in(guard: _Interrupts) -> _Interrupts:
 def _teardown_signals():
     """UX-1535: an `_Interrupts` over the block, its handlers swapped in and out with the signals masked. A signal
     that lands while they are swapped in waits for the block's end like one inside it. UX-1655: one that cuts the
-    swap short is re-raised at the end, and the swap is resumed, so the block still runs guarded."""
+    swap short is re-raised at the end, and the swap is resumed, so the block still runs guarded. UX-1931: under a
+    capture's owner nothing is swapped: the owner holds, and it is what the block gets."""
+    owner = capture_owner()
+    if owner is not None:
+        with owner.held():
+            yield owner
+        return
     guard, used, early = None, None, None
     for _ in range(_TRIES):
         try:
@@ -203,8 +223,7 @@ class PoolShutdown:
         outcome, since = _STOP_RAISED, _ledger_size(worker.ledger_path)
         try:
             worker._stop.set()  # UX-1701: here `_on` records; a raise inside the step would strand the Event's lock
-            with interrupts.step():
-                worker.stop(**peers)
+            interrupts.cut(worker.stop, **peers)
             outcome = None
         except BaseException as exc:  # UX-1558: an interrupt leaves the same error row and a final row naming it
             self._begun[loop] = outcome

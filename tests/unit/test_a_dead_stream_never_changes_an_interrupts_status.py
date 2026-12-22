@@ -1,0 +1,278 @@
+"""UX-1931: a stdout or stderr whose reader, terminal or disk is gone, full or asleep never changes how a capture ends.
+
+`capture_cells.Cell` drops PYTHONUNBUFFERED: with it, no exit flush is left to fail."""
+
+import itertools
+import os
+import pty
+import select
+import signal
+import subprocess
+import sys
+import threading
+import time
+import types
+
+import pytest
+
+from tests import capture_cells
+from tests.capture_cells import Cell
+from tools import bst_run_wrapped, stdio_sink
+
+HUP, INT, TERM = signal.SIGHUP, signal.SIGINT, signal.SIGTERM
+REFUSED = "bga: standard output refused a write (No space left on device)"
+
+
+def _stopped(cell):
+    assert cell.left() == {}
+    assert cell.ended() == "stopped"
+    assert cell.bst_ended_before_the_pool()
+    assert "jobserver_status.json" in cell.books()
+
+
+def test_a_terminal_hung_up_with_no_signal_costs_the_build_nothing(tmp_path):
+    """EIO on every write from then on: a disowned job."""
+    with Cell(tmp_path, CELL_SECONDS="1") as cell:
+        master, slave = pty.openpty()
+        cell.start(stdout=slave, stderr=slave, start_new_session=True)
+        os.close(slave)
+        cell.built()
+        os.close(master)
+        assert cell.wait() == 0
+        assert cell.ended() == "completed"
+
+
+def test_a_dead_tee_keeps_the_interrupts_status(tmp_path):
+    with Cell(tmp_path) as cell:
+        proc = cell.start(stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        cell.built()
+        proc.stdout.close()
+        cell.kill(INT)
+        assert cell.wait() == 128 + INT
+        _stopped(cell)
+
+
+def test_a_full_disk_under_stderr_keeps_the_interrupts_status(tmp_path):
+    with Cell(tmp_path) as cell, open("/dev/full", "w") as full:
+        cell.start(stderr=full)
+        cell.built()
+        cell.kill(INT)
+        assert cell.wait() == 128 + INT
+        _stopped(cell)
+
+
+@pytest.mark.parametrize("sig", [None, INT], ids=["clean", "interrupted"])
+def test_a_refused_json_report_is_named_and_turns_only_a_zero_into_one(tmp_path, sig):
+    with Cell(tmp_path, extra=("--json",), CELL_SECONDS="60" if sig else "0.1") as cell, open("/dev/full", "w") as full:
+        cell.start(stdout=full)
+        cell.built()
+        if sig:
+            cell.kill(sig)
+        assert cell.wait() == (128 + sig if sig else 1)
+        assert REFUSED in cell.said()
+
+
+def test_a_reader_that_left_is_no_refusal(tmp_path):
+    """`bga capture run --json | head`: EPIPE is the reader's choice, so the build's own 0 stays."""
+    with Cell(tmp_path, extra=("--json",), CELL_SECONDS="0.1") as cell:
+        cell.start(stdout=subprocess.PIPE).stdout.close()
+        assert cell.wait() == 0
+        assert "refused a write" not in cell.said()
+
+
+@pytest.mark.parametrize("where", ["pipe", "full terminal", "filling terminal", "stopped terminal"])
+def test_a_reader_that_stopped_reading_does_not_hold_the_stop(tmp_path, where):
+    """Attack 4: a terminal takes a blocking write whole, however little room poll saw; Ctrl-S leaves it none."""
+    with Cell(
+        tmp_path, mode="flood" if where in ("pipe", "full terminal") else "graceful", CELL_STOP_LINES="200"
+    ) as cell:
+        reader, writer = os.pipe() if where == "pipe" else pty.openpty()
+        cell.start(stdout=writer, stderr=writer, start_new_session=True)
+        os.close(writer)
+        cell.built()
+        if where == "stopped terminal":
+            os.write(reader, b"\x13")
+        time.sleep(0.5)  # a flood has filled either by now
+        cell.kill(TERM)
+        assert cell.wait() == 128 + TERM
+        _stopped(cell)
+        os.close(reader)
+
+
+@pytest.mark.parametrize("how", ["env", "-u", "buffered"])
+def test_an_unbuffered_python_still_shows_a_line_at_once(how):
+    """Attack 5: `python -u` and PYTHONUNBUFFERED=1 write stdout through; the stream that replaces it must too."""
+    body = "import sys\nfrom tools import capture_owner as c\n"
+    body += "sys.exit(c.entry(lambda: print('out') or sys.stdin.read() and 0, process=True))"
+    env = {**os.environ, "PYTHONPATH": str(capture_cells.REPO)}
+    env.pop("PYTHONUNBUFFERED", None)
+    if how == "env":
+        env["PYTHONUNBUFFERED"] = "1"
+    argv = [sys.executable, *(["-u"] if how == "-u" else []), "-c", body]
+    proc = subprocess.Popen(argv, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    try:
+        ready = bool(select.select([proc.stdout], [], [], 1 if how == "buffered" else 60)[0])
+        assert ready == (how != "buffered")  # the last arm: a buffered pipe is still buffered, as on any Python
+        assert proc.communicate(b"", timeout=60)[0] == b"out\n"
+        assert proc.returncode == 0
+    finally:
+        proc.kill()
+
+
+def test_a_live_reader_that_pauses_after_the_stop_gets_every_byte():
+    """Attack 12: SIGINT, a 300,000-byte report, a reader that starts past `STALL_S`: nothing is being stopped by then."""
+    body = """
+import os, signal, sys, time
+from tools import capture_owner as c, stdio_sink
+stdio_sink.STALL_S = 0.3
+def body():
+    try:
+        os.kill(os.getpid(), signal.SIGINT); time.sleep(60)
+    except KeyboardInterrupt:
+        print("up", file=sys.stderr, flush=True)
+    for _ in range(3000):
+        print("r" * 99)
+sys.exit(c.entry(body, process=True))"""
+    env = {**os.environ, "PYTHONPATH": str(capture_cells.REPO)}
+    env.pop("PYTHONUNBUFFERED", None)
+    proc = subprocess.Popen(
+        [sys.executable, "-c", body], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+    )
+    assert proc.stderr.readline() == "up\n"
+    time.sleep(1.5)
+    out, err = proc.communicate(timeout=60)
+    assert (len(out), proc.returncode, err) == (300_000, 128 + INT, "")
+
+
+def test_eagain_is_waited_out():
+    """A description another program made non-blocking: full is not refused."""
+    reader, writer = os.pipe()
+    os.set_blocking(writer, False)
+    quiet = stdio_sink.Quiet(writer)
+    got = []
+
+    def read():
+        time.sleep(0.3)
+        while data := os.read(reader, 65536):
+            got.append(data)
+
+    thread = threading.Thread(target=read)
+    thread.start()
+    assert quiet.write(b"x" * 300_000) == 300_000
+    os.close(writer)
+    thread.join()
+    os.close(reader)
+    assert quiet.refused is None and len(b"".join(got)) == 300_000
+
+
+def test_a_signal_during_a_stuck_write_ends_it(monkeypatch):
+    """Held, with nothing being stopped: without this, no Ctrl-C would end a write to a reader that sleeps."""
+    monkeypatch.setattr(stdio_sink, "STALL_S", 0.2)
+    reader, writer = os.pipe()
+    owner = types.SimpleNamespace(stopping=False, seen=[], stalled=set())
+    quiet = stdio_sink.Quiet(writer, owner)
+    threading.Timer(0.5, owner.seen.append, [INT]).start()
+    began = time.monotonic()
+    quiet.write(b"x" * 300_000)
+    assert quiet.refused and time.monotonic() - began >= 0.5
+    os.close(reader)
+    os.close(writer)
+
+
+def test_the_streams_go_back_after_a_system_exit():
+    """`main()` left by argparse's own exit: the caller's stdout is its own again; on a full disk that exit is no 0."""
+    body = "import sys\nfrom tools import bga_doctor\nmine, sys.argv = sys.stdout, ['bga doctor', '--help']\n"
+    body += "try:\n    bga_doctor.main()\nfinally:\n    print('mine' if sys.stdout is mine else 'not', file=sys.stderr)"
+    env = {**os.environ, "PYTHONPATH": str(capture_cells.REPO)}
+    env.pop("PYTHONUNBUFFERED", None)
+    run = [sys.executable, "-c", body]
+    clean = subprocess.run(run, env=env, capture_output=True, text=True, timeout=60)
+    assert (clean.returncode, clean.stderr) == (0, "mine\n") and "usage:" in clean.stdout
+    with open("/dev/full", "w") as full:
+        refused = subprocess.run(run, env=env, stdout=full, stderr=subprocess.PIPE, text=True, timeout=60)
+    assert refused.returncode == 1
+    assert REFUSED in refused.stderr and "Exception ignored" not in refused.stderr
+
+
+@pytest.mark.parametrize("tool", ["bga_doctor", "bst_run_wrapped"])
+def test_the_tool_still_runs_as_a_file(tool):
+    env = {**os.environ, "PYTHONPATH": str(capture_cells.REPO)}
+    argv = [sys.executable, str(capture_cells.REPO / "tools" / f"{tool}.py"), "--help"]
+    done = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0 and "usage:" in done.stdout, done.stderr
+
+
+def test_a_full_log_does_not_cancel_the_stop(tmp_path):
+    """Attack 3, under a signal: the stop runs to its end, the status stays, and stderr names the refused log."""
+    with Cell(tmp_path, patch=capture_cells.FULL_LOG) as cell:
+        cell.start()
+        cell.built()
+        cell.kill(INT)
+        assert cell.wait() == 128 + INT
+        _stopped(cell)
+        assert "Pipeline Summary" in cell.said()
+        assert "No space left on device (errno 28)" in cell.said()
+
+
+def test_a_full_log_ends_an_unsignalled_capture_and_its_build(tmp_path):
+    """Attack 3, no signal: an error and not a 0, and the sweep runs for an exception as for a signal."""
+    with Cell(tmp_path, mode="flood", patch=capture_cells.FULL_LOG) as cell:
+        cell.start()
+        assert cell.wait() == 1
+        assert "No space left on device" in cell.said()
+        _stopped(cell)
+
+
+def test_a_library_run_wrapped_stops_its_build_when_the_log_fills(tmp_path, monkeypatch):
+    """The same with no owner, and the first refusal is what is raised."""
+
+    class Full:
+        lines = 0
+
+        def write(self, _text):
+            Full.lines += 1
+            if Full.lines > 4:
+                raise OSError(28, "No space left on device", f"line {Full.lines}")
+
+        def flush(self):
+            pass
+
+    with Cell(tmp_path, mode="flood") as cell:
+        monkeypatch.chdir(cell.project)
+        with pytest.raises(OSError, match="line 5"):
+            bst_run_wrapped.run_wrapped(str(cell.project), ["bst", "build", "core.bst"], Full(), env=cell.env)
+        assert cell.ended() == "stopped"
+        assert cell.left() == {}
+
+
+def test_each_line_is_logged_as_it_comes_and_none_is_lost(tmp_path):
+    """The read loop polls: a line is out before the next one is written, a line in two halves is one, a last one with no
+    newline and one a grandchild writes after `bst` left still count."""
+    bst = tmp_path / "bst"
+    bst.write_text(
+        f"#!{sys.executable}\n"
+        "import os, subprocess, sys, time\n"
+        "print('one', flush=True)\n"
+        "end = time.monotonic() + 30\n"
+        f"while not os.path.exists({str(tmp_path / 'seen')!r}):\n"
+        "    if time.monotonic() > end: sys.exit('the first line was held back')\n"
+        "    time.sleep(0.01)\n"
+        "os.write(1, b'tw'); time.sleep(0.4); os.write(1, b'o\\r\\n' + b''.join(b'%d\\n' % i for i in range(5000)))\n"
+        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(1); print(\"late\", end=\"\")'])\n"
+    )
+    bst.chmod(0o755)
+    lines = []
+
+    class Log:
+        def write(self, text):
+            lines.append(text.partition("INFO: ")[2])
+            if lines[-1] == "one\n":
+                (tmp_path / "seen").touch()  # `bst` waits for this
+
+        def flush(self):
+            pass
+
+    assert bst_run_wrapped.run_wrapped(str(tmp_path), [str(bst), "build", "x.bst"], Log()) == 0
+    want = ["one\n", "two\n", *(f"{i}\n" for i in range(5000)), "late\n"]
+    pairs = itertools.zip_longest(lines[lines.index("one\n") : -2], want)
+    assert next((pair for pair in pairs if pair[0] != pair[1]), None) is None  # a diff of 5000 lines takes minutes

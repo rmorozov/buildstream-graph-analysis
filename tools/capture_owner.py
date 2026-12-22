@@ -1,0 +1,285 @@
+"""UX-1931: one owner per process for SIGHUP, SIGINT and SIGTERM: a signal is state, an exception only in a named span.
+
+`entry(body, process)` runs `body` as the owner; a nested one finds the live owner by its handler and only runs.
+`mode`: OPEN (a signal raises KeyboardInterrupt), HELD (recorded), CUTTABLE (SIGINT and SIGTERM raise, SIGHUP never).
+`first` is the signal that sets the exit status and never changes. A signal within `PAIR_S` of the last counted one is
+its twin (a closing terminal's second SIGHUP, `timeout`'s second SIGTERM): recorded, never raised nor escalated on.
+A signal another thread took reaches the handler when the main thread next runs, so no OPEN wait is unbounded.
+A `process` entry also owns stdout and stderr (`stdio_sink`) and, once interrupted or raised out of, ends the processes
+it left: all of a direct `bst`'s; of a wrapper's, only its session, its recorded builds and our own helpers."""
+
+import _signal
+import atexit
+import contextlib
+import functools
+import os
+import signal
+import subprocess
+import sys
+import threading
+import time
+from typing import Callable, Optional
+
+from . import process_tree, stdio_sink
+
+OPEN, HELD, CUTTABLE = "open", "held", "cuttable"
+SIGNALS = (signal.SIGHUP, signal.SIGTERM, signal.SIGINT)  # SIGQUIT stays the user's way out
+PAIR_S = 1.0
+REAP_S = 0.25
+
+
+class Owner:
+    owns_the_capture = property(lambda self: self.live)  # what tools/jobserver finds it by
+
+    def __init__(self, process: bool = False):
+        self.process, self.mode, self.live = process, HELD, False
+        self.seen: list = []
+        self.saved: dict = {}
+        self.presses = self.delivered = 0  # counted signals; how many of them were raised or acted on
+        self.counted_at: Optional[float] = None
+        self.stopping = False  # the build is being stopped or swept: no write waits long for a reader
+        self.adopts: Optional[bool] = None  # whether this process was a subreaper before it adopted; None until then
+        self.reaped_at = 0.0
+        self.known: set = set()  # what was already below us
+        self.wrapper: Optional[subprocess.Popen] = None  # the command that is not `bst` itself, unreaped while stopping
+        self.builds: set = set()  # the `(pid, start)` its shims recorded
+        self.shims: Optional[str] = None  # in a shim: where it records the `bst` it starts
+        self.streams: Optional[tuple] = None
+        self.stalled: set = set()  # the files whose reader stopped reading during a stop
+
+    @property
+    def first(self) -> Optional[int]:
+        return self.seen[0] if self.seen else None
+
+    def _on(self, signum, _frame):
+        now = time.monotonic()
+        self.adopt()
+        self.seen.append(signum)
+        if self.counted_at is not None and (now - self.counted_at < PAIR_S or signum == signal.SIGHUP):
+            return
+        self.counted_at, self.presses = now, self.presses + 1
+        if self.mode is OPEN or (self.mode is CUTTABLE and signum != signal.SIGHUP):
+            self.delivered = self.presses
+            raise KeyboardInterrupt
+
+    def adopt(self) -> None:
+        """From the first signal or the build's stop, never before: a build's orphans are not ours to reap for hours."""
+        if self.process and self.adopts is None:
+            self.adopts = process_tree.adopt_orphans(True)
+
+    def reap(self) -> None:
+        if self.adopts is not None and time.monotonic() - self.reaped_at >= REAP_S:
+            with contextlib.suppress(OSError):
+                process_tree.reap(self.known)
+            self.reaped_at = time.monotonic()
+
+    def _run(self, mode, fn, args, kwargs):
+        before = self.mode
+        try:  # a function, not a `with`: no check point lies between the store and the `finally` that undoes it
+            self.mode = mode
+            if mode is OPEN and self.first is not None:  # a raise some finalizer swallowed included
+                self.delivered = self.presses
+                raise KeyboardInterrupt
+            return fn(*args, **kwargs)
+        finally:
+            self.mode = before
+
+    def opened(self, fn: Callable, *args, **kwargs):
+        """`fn` where a signal raises, any earlier one included; call it inside the `try` that handles it."""
+        return self._run(OPEN, fn, args, kwargs)
+
+    def cut(self, fn: Callable, *args, **kwargs):
+        """`fn` where a new SIGINT or SIGTERM raises; an earlier one, or a SIGHUP, does not."""
+        return self._run(CUTTABLE, fn, args, kwargs)
+
+    @contextlib.contextmanager
+    def held(self):
+        before, self.mode = self.mode, HELD
+        try:
+            yield self
+        finally:
+            self.mode = before
+        if before is OPEN and self.presses > self.delivered:
+            self.delivered = self.presses
+            raise KeyboardInterrupt
+
+    def add(self, signum) -> None:
+        """Own `signum` too, unless it was inherited ignored (nohup) or has no Python-visible handler."""
+        if self.live and signum not in self.saved and signal.getsignal(signum) not in (signal.SIG_IGN, None):
+            self.saved[signum] = signal.getsignal(signum)
+            signal.signal(signum, self._on)
+
+    def drop(self, signum) -> None:
+        if signum in self.saved:
+            signal.signal(signum, self.saved.pop(signum))
+
+    def install(self) -> None:
+        self.live = True
+        before = signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
+        try:
+            for sig in SIGNALS:
+                self.add(sig)
+        finally:
+            _signal.pthread_sigmask(signal.SIG_SETMASK, before)
+        if self.process:
+            self.streams = stdio_sink.install(self)
+            with contextlib.suppress(OSError):
+                rows = process_tree.scan()
+                self.known = process_tree.living(rows, process_tree.below(rows, os.getpid()))
+
+    def left(self, rows: dict, helpers: bool = True) -> set:
+        """What the capture still runs. A wrapper's own service is the user's: under one, only the wrapper's session, the
+        recorded builds and, as `helpers`, what is in our own session."""
+        ours = process_tree.below(rows, os.getpid(), self.known)
+        if self.wrapper is not None:
+            mine = {pid for pid in ours if helpers and rows[pid].sid == rows[os.getpid()].sid}
+            leader = self.wrapper.pid if self.wrapper.returncode is None else None
+            ours = mine | process_tree.of_build(rows, leader, self.builds)
+        return process_tree.living(rows, ours, self.known)
+
+    def sweep(self) -> None:
+        """End what is `left`, and name what is the wrapper's own. Nothing here raises: the status is decided."""
+        self.stopping = True
+        try:
+            self.adopt()
+            process_tree.end(self.left, self.reap)
+            rows = process_tree.scan()
+            below = process_tree.below(rows, os.getpid(), self.known)
+            others = process_tree.living(rows, below, self.known) - self.left(rows)
+            if others and self.wrapper is not None:
+                names = ", ".join(sorted(f"{rows[pid].name} ({pid})" for pid, _start in others))
+                print(f"bga: left running what the wrapper started for itself: {names}", file=sys.stderr)
+        except Exception as error:
+            _say(f"bga: could not look for what the capture left running: {error}")
+        self.stopping = False
+
+    def leave(self) -> None:
+        """The streams, the subreaper flag and, last, the handlers given back: until then no signal changes the status."""
+        if self.wrapper is not None:
+            self.wrapper.poll()  # kept unreaped until its session was swept
+        stdio_sink.restore(self.streams)
+        if self.process:
+            atexit.unregister(_settled)
+            atexit.register(_settled)  # now, so that it runs before every callback the body registered
+        if self.adopts is not None:
+            process_tree.adopt_orphans(self.adopts)
+        before = signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
+        try:
+            for sig in list(self.saved):
+                signal.signal(sig, self.saved.pop(sig))
+        finally:
+            _signal.pthread_sigmask(signal.SIG_SETMASK, before)
+            self.live = False
+
+    def status(self, code: Optional[int]) -> int:
+        """The exit status: the first signal's, else `code`; a file or disk that refused stdout makes a 0 a 1."""
+        lost = stdio_sink.lost() if self.process else None
+        if lost:
+            _say(f"bga: standard output refused a write ({lost}): what is printed there is cut short.")
+        if self.first is not None:
+            return 128 + int(self.first)
+        return int(code or 0) or (1 if lost else 0)
+
+
+def _say(line: str) -> None:
+    with contextlib.suppress(OSError, ValueError):  # a caller's own stream may still refuse
+        print(line, file=sys.stderr)
+
+
+def _settled() -> None:
+    """A process entry returned and the interpreter is exiting: the status is decided, no signal changes it."""
+    for sig in SIGNALS:
+        signal.signal(sig, signal.SIG_IGN)
+
+
+class _Unowned(Owner):
+    """No owner: a signal does what the caller's handlers do, and every span only runs its body."""
+
+    def _run(self, mode, fn, args, kwargs):
+        return fn(*args, **kwargs)
+
+    @contextlib.contextmanager
+    def held(self):
+        yield self
+
+
+def current() -> Owner:
+    """The live owner, found by the handler it installed (never a flag a cut restore could leave), on the main thread."""
+    if threading.current_thread() is threading.main_thread():
+        for sig in (*SIGNALS, signal.SIGQUIT):
+            found = getattr(signal.getsignal(sig), "__self__", None)
+            if isinstance(found, Owner) and found.live:
+                return found
+    return _Unowned()
+
+
+def _die_of(signum: int) -> None:
+    """End by `signum`'s default action: a shell stops its script only for a child that a signal killed."""
+    signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
+    for sig in SIGNALS:
+        signal.signal(sig, signal.SIG_DFL if sig == signum else signal.SIG_IGN)
+    os.kill(os.getpid(), signum)
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, SIGNALS)
+
+
+def entry(body: Callable[[], Optional[int]], process: bool = False, dies: bool = False) -> int:
+    """`body()`'s exit status, or 128 + the first signal; `process`: this call is the whole command line's; `dies`: a first
+    signal then ends this process by its default action."""
+    if not isinstance(current(), _Unowned) or threading.current_thread() is not threading.main_thread():
+        return int(body() or 0)
+    owner, code = Owner(process), None
+    raised: Optional[BaseException] = None
+    try:
+        owner.install()
+        code = owner.opened(body)
+    except BaseException as error:  # HELD again: nothing below is cut
+        raised = error
+    status = _closed(owner, code, raised)
+    if owner.first is None:
+        if raised is None:
+            return status
+        if isinstance(raised, SystemExit) and status and not raised.code:
+            raise SystemExit(status)  # stdout was refused
+        raise raised
+    if dies:
+        _die_of(owner.first)
+    return 128 + int(owner.first)  # read again: one may have come while the streams were flushed
+
+
+def _closed(owner: Owner, code: Optional[int], raised: Optional[BaseException]) -> int:
+    """The sweep, the body's last word, the status and everything given back, all held."""
+    exits = isinstance(raised, SystemExit)
+    if owner.process and (owner.first is not None or (raised is not None and not exits)):
+        owner.sweep()
+    if isinstance(raised, SystemExit):
+        code = raised.code if isinstance(raised.code, int) else int(raised.code is not None)
+    if owner.first is not None and raised is not None:
+        name = signal.Signals(owner.first).name
+        if isinstance(raised, KeyboardInterrupt):
+            _say(f"\nInterrupted ({name}).")
+        elif not exits or isinstance(raised.args[0] if raised.args else None, str):
+            _say(f"bga: after {name}: {type(raised).__name__}: {raised}")
+    status = owner.status(code)
+    owner.leave()
+    return status
+
+
+def held_throughout(fn: Callable) -> Callable:
+    """`fn` with every signal recorded but in the spans it opens itself."""
+
+    @functools.wraps(fn)
+    def held(*args, **kwargs):
+        with current().held():
+            return fn(*args, **kwargs)
+
+    return held
+
+
+def owned(main: Callable) -> Callable:
+    """A tool's `main(argv)` as an `entry`: a process one when `argv` is None, which is the command line's call."""
+
+    @functools.wraps(main)
+    def entered(argv: Optional[list] = None) -> int:
+        return entry(lambda: main(argv), process=argv is None)
+
+    return entered

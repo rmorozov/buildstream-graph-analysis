@@ -40,9 +40,18 @@ import sys
 import tempfile
 import time
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Callable, Optional
 
 from bga import suspend
+
+if __package__:
+    from . import capture_owner, process_tree
+else:  # run as a file
+    from tools import capture_owner, process_tree
+
+#: UX-1931: how long an OPEN wait may sleep: a signal another thread took is seen when it ends.
+POLL_S = 0.25
+_POPEN = subprocess.Popen
 
 
 def _now_str():
@@ -64,8 +73,11 @@ def signal_build_group(proc, sig) -> None:
     our job, which is what this is.
 
     Silent on a group that is already gone - a race with the build's own
-    exit is the normal case here, not an error.
+    exit is the normal case here, not an error. UX-1931: nor is one whose
+    leader was reaped signalled: its number may be another process's by now.
     """
+    if getattr(proc, "returncode", None) is not None:
+        return
     with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
         os.killpg(os.getpgid(proc.pid), sig)
 
@@ -89,7 +101,7 @@ def sigint_grace_seconds() -> float:
     return value if value > 0 else DEFAULT_SIGINT_GRACE
 
 
-def drain_until_exit(proc, deadline: float, say) -> bool:
+def drain_until_exit(proc, deadline: float, say, cut=lambda: False, begun: bytes = b"") -> bool:
     """Read everything the stopping build still writes, until it exits.
 
     `UX-175`, and the whole reason the grace window is worth anything.
@@ -108,13 +120,15 @@ def drain_until_exit(proc, deadline: float, say) -> bool:
     Whatever Python had already buffered ahead of the interrupt is
     picked up first, so no line the build produced before it is lost.
 
-    Returns True when the process exited before the deadline.
+    `cut()`: a caller's reason to stop waiting (`UX-1931`). `begun`: a
+    line the read loop took the start of. Returns True when the process
+    exited before the deadline.
     """
     # `getattr`: a process spawned without `stdout=PIPE` has nothing to
     # drain, and neither does a stand-in for one.
     stream = getattr(proc, "stdout", None)
     if stream is None:
-        return _wait_until(proc, deadline)
+        return _wait_until(proc, deadline, cut)
     fd = stream.fileno()
     try:
         os.set_blocking(fd, False)
@@ -124,9 +138,9 @@ def drain_until_exit(proc, deadline: float, say) -> bool:
         # it is not. An unbuffered stream has no `read1` and nothing to
         # hand over.
         read1 = getattr(stream, "read1", None)
-        pending = (read1(1 << 20) or b"") if read1 is not None else b""
+        pending = begun + ((read1(1 << 20) or b"") if read1 is not None else b"")
     except (OSError, ValueError):
-        return _wait_until(proc, deadline)
+        return _wait_until(proc, deadline, cut)
 
     def flush_lines():
         nonlocal pending
@@ -137,7 +151,7 @@ def drain_until_exit(proc, deadline: float, say) -> bool:
     flush_lines()
     while True:
         remaining = deadline - time.monotonic()
-        if remaining <= 0:
+        if remaining <= 0 or cut():
             break
         try:
             ready, _, _ = select.select([fd], [], [], min(remaining, 0.5))
@@ -170,11 +184,14 @@ def drain_until_exit(proc, deadline: float, say) -> bool:
             break
     if pending:
         say(pending.decode("utf-8", "replace"))
-    return _wait_until(proc, deadline)
+    return _wait_until(proc, deadline, cut)
 
 
 #: How long the SIGTERM step waits before the kill step.
 TERM_WAIT_S = 30
+#: UX-1931: past the keeper's own drain, whose KILL is at 15 s and whose give-up is at 45 s.
+KEEPER_WAIT_S = 50
+KILL_WAIT_S = 10
 
 
 class _Kept(subprocess.Popen):
@@ -187,27 +204,88 @@ def start_build(launch, keeper=None, env=None, **popen):
     """`launch` in a session of its own. UX-2220: `keeper`, `(wrap, fd)`, runs it under `wrap(launch, fd)`'s argv and
     env, `fd` (the D pipe's write end) passed and closed here."""
     if keeper is None:
-        return subprocess.Popen(launch, env=env, start_new_session=True, **popen)
+        return process_tree.started(subprocess.Popen, launch, env=env, start_new_session=True, **popen)
     wrap, fd = keeper
+    proc = None
     try:
         argv, extra = wrap(launch, fd)
-        return _Kept(
-            argv, env={**(os.environ if env is None else env), **extra}, pass_fds=(fd,), start_new_session=True, **popen
-        )
+        env = {**(os.environ if env is None else env), **extra}
+        # UX-2234: the keeper starts with every signal blocked, so one before its own block waits instead of killing it
+        mask = signal.pthread_sigmask(signal.SIG_BLOCK, signal.valid_signals())
+        try:
+            proc = process_tree.started(_Kept, argv, env=env, pass_fds=(fd,), start_new_session=True, **popen)
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+        return proc
+    except BaseException:  # without an owner a signal that waited raises here, before the caller has `proc` to stop
+        if proc is not None:
+            shutdown_build_group(proc)
+        raise
     finally:
         os.close(fd)
 
 
-def _wait_until(proc, deadline: float) -> bool:
-    remaining = max(0.0, deadline - time.monotonic())
+def wait_open(proc, owner) -> int:
+    """`proc.wait()` in sleeps of at most `POLL_S`, the only spans a signal raises in: none cuts the reap itself."""
+    if not isinstance(getattr(proc, "pid", None), int) or not hasattr(proc, "poll"):
+        return owner.opened(proc.wait)
+    fd, poller = None, select.poll()
+    with contextlib.suppress(AttributeError, OSError):
+        fd = os.pidfd_open(proc.pid)
+        poller.register(fd, select.POLLIN)
     try:
-        proc.wait(timeout=remaining)
-    except subprocess.TimeoutExpired:
-        return False
-    return True
+        while True:
+            if fd is not None:
+                owner.opened(poller.poll, POLL_S * 1000)
+            else:
+                owner.opened(time.sleep, 0.02)
+            if (returncode := proc.poll()) is not None:
+                return returncode
+    finally:
+        if fd is not None:
+            os.close(fd)
 
 
-def shutdown_build_group(proc, emit=None, grace: Optional[float] = None) -> bool:
+def _wait_until(proc, deadline: float, cut=lambda: False) -> bool:
+    while not cut():
+        remaining = max(0.0, deadline - time.monotonic())
+        try:
+            proc.wait(timeout=min(remaining, POLL_S))
+            return True
+        except subprocess.TimeoutExpired:
+            if remaining <= POLL_S:
+                return False
+    return False
+
+
+class _Unreaped:
+    """UX-1931: a stopping build's process, waited for without the reap: its zombie keeps its number, so the number still
+    names its group and its session until `shutdown_build_group` has signalled both for the last time."""
+
+    def __init__(self, proc):
+        self.proc, self.pid, self.stdout = proc, proc.pid, proc.stdout
+
+    def poll(self):
+        if self.proc.returncode is not None:
+            return self.proc.returncode
+        try:
+            row = os.waitid(os.P_PID, self.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        except ChildProcessError:  # reaped behind Popen's back
+            return self.proc.poll()
+        return None if row is None else row.si_status
+
+    def wait(self, timeout: float) -> int:
+        deadline = time.monotonic() + timeout
+        while (status := self.poll()) is None:
+            if time.monotonic() >= deadline:
+                raise subprocess.TimeoutExpired(self.proc.args, timeout)
+            time.sleep(0.02)
+        return status
+
+
+def shutdown_build_group(
+    proc, emit=None, grace: Optional[float] = None, rest: Optional[Callable] = None, begun: bytes = b""
+) -> bool:
     """Stop an interrupted build the way a user pressing Ctrl-C expects.
 
     `UX-157`. SIGINT first, because `bst` handles it properly - it stops
@@ -223,36 +301,133 @@ def shutdown_build_group(proc, emit=None, grace: Optional[float] = None) -> bool
     printed its closing summary, so the run's `queue_summary` is missing
     rather than absent-by-nature, and a caller that says "N of M
     scheduled" should say why it cannot instead (`UX-163` item 3).
+
+    UX-1931: held, so no signal cuts it; the next Ctrl-C or SIGTERM ends the wait under way instead, and no refused
+    `emit` does. `rest()`: `proc` is a wrapper, and these are the `(pid, start)` its shims recorded, waited for like
+    `proc`: a shell that died of the SIGINT leaves them running. `begun`: `drain_until_exit`'s.
     """
 
     def say(message):
         if emit is not None:
-            emit(message)
+            with contextlib.suppress(OSError):
+                emit(message)
 
     if grace is None:
         grace = sigint_grace_seconds()
-    signal_build_group(proc, signal.SIGINT)
-    # UX-175: draining *is* the wait. `proc.wait(timeout=grace)` left the
-    # pipe unread for the whole window.
-    if drain_until_exit(proc, time.monotonic() + grace, say):
-        return True
-    say(
-        f"the build did not stop within {grace:g}s of SIGINT - sending "
-        f"SIGTERM. bst's closing summary may be lost; set "
-        f"{SIGINT_GRACE_ENV} higher if this project needs longer."
-    )
-    signal_build_group(proc, signal.SIGTERM)
-    try:
-        proc.wait(timeout=TERM_WAIT_S)
+    owner = capture_owner.current()
+    with owner.held():
+        owner.adopt()
+        before, owner.stopping = owner.stopping, True
+        try:
+            stop = _Stop(proc, say, owner, rest)
+            if stop.by_itself(grace, begun):
+                return True
+            stop.escalate()
+            return False
+        finally:
+            owner.stopping = before
+            if hasattr(proc, "poll") and owner.wrapper is not proc:  # a wrapper's number names its session to the sweep
+                proc.poll()
+
+
+def _to_stderr(line: str) -> None:
+    print(line, file=sys.stderr, flush=True)
+
+
+def _signal_rest(proc, rows, sig, skip_kept: bool = False) -> None:
+    """`sig` to each recorded build outside `proc`'s group, to its whole group when it leads one. `skip_kept`: not one
+    whose own shim still runs and passes the signal on, or bst would get two."""
+    pids = {pid for pid, _start in rows}
+    for member in rows:
+        with contextlib.suppress(OSError):
+            group = os.getpgid(member[0])
+            kept = skip_kept and process_tree.parent(member[0]) in pids
+            if group == proc.pid or kept or not process_tree.alive(member):
+                continue
+            if group == member[0]:
+                os.killpg(group, sig)
+            else:
+                process_tree.send(member, sig)
+
+
+class _Stop:
+    """One stop of `proc`; `rest`, `begun`: `shutdown_build_group`'s."""
+
+    def __init__(self, proc, say, owner, rest):
+        self.proc, self.say, self.owner, self.rest = proc, say, owner, rest
+        self.waited = _Unreaped(proc) if isinstance(proc, _POPEN) else proc
+
+    def running(self) -> list:
+        return [] if self.rest is None else [row for row in self.rest() if process_tree.alive(row)]
+
+    def ended(self, deadline: float, begun: bytes = b"") -> bool:
+        """Whether the build ended before `deadline` or the next counted signal, which this then has acted on."""
+        asked = self.owner.delivered  # state, not an event: every loop below reads the same answer
+
+        def cut() -> bool:
+            self.owner.reap()
+            return self.owner.presses > asked
+
+        done = drain_until_exit(self.waited, deadline, self.say, cut, begun)
+        while done and self.running():  # the shell is gone, the shim it started is still stopping bst
+            done = not cut() and time.monotonic() < deadline
+            time.sleep(0.05)
+        self.owner.delivered = self.owner.presses
+        return done
+
+    def tree(self, rows: dict) -> set:
+        """The build's processes: `proc`'s session and each recorded build's tree and session; of a direct `bst` its
+        whole tree too, and what this process adopted since the first signal, never what it had before the run."""
+        proc, owner = self.proc, self.owner
+        leader = proc.pid if getattr(proc, "returncode", None) is None else None
+        found = process_tree.of_build(rows, leader, () if self.rest is None else self.rest())
+        if self.rest is None and leader is not None:
+            found |= process_tree.below(rows, leader)
+        if self.rest is None and owner.process:
+            found |= process_tree.below(rows, os.getpid(), owner.known)
+        return process_tree.living(rows, found, owner.known)
+
+    def by_itself(self, grace: float, begun: bytes) -> bool:
+        """SIGINT and the grace."""
+        if self.owner.first is not None:
+            self.say(
+                f"waiting up to {grace:g}s for the build to stop and print its summary; interrupt again to end the wait"
+            )
+        signal_build_group(self.proc, signal.SIGINT)
+        _signal_rest(self.proc, self.running(), signal.SIGINT, skip_kept=True)
+        # UX-175: draining *is* the wait. `proc.wait(timeout=grace)` left the
+        # pipe unread for the whole window.
+        began = time.monotonic()
+        if self.ended(began + grace, begun):
+            return True
+        took = time.monotonic() - began
+        why = f"the build did not stop within {grace:g}s of SIGINT"
+        self.say(
+            f"{why if took >= grace else f'interrupted again after {took:.0f}s'} - sending "
+            f"SIGTERM. bst's closing summary may be lost; set "
+            f"{SIGINT_GRACE_ENV} higher if this project needs longer."
+        )
         return False
-    except subprocess.TimeoutExpired:
-        say("the build did not stop after SIGTERM - sending SIGKILL")
-    signal_build_group(proc, getattr(proc, "kill_signal", signal.SIGKILL))  # UX-2220: a keeper's is SIGUSR1
-    try:
-        proc.wait(timeout=30)
-    except subprocess.TimeoutExpired:
-        say("the build's process group survived SIGKILL; giving up on it")
-    return False
+
+    def escalate(self) -> None:
+        """SIGTERM, then the kill step."""
+        signal_build_group(self.proc, signal.SIGTERM)
+        _signal_rest(self.proc, self.running(), signal.SIGTERM)
+        ended = self.ended(time.monotonic() + TERM_WAIT_S)
+        kill_signal = getattr(self.proc, "kill_signal", None)
+        if not ended:
+            self.say("the build did not stop after SIGTERM - sending SIGKILL")
+        if not ended and kill_signal is not None:  # UX-2220: a keeper's is SIGUSR1, and it ends bst's tree itself
+            signal_build_group(self.proc, kill_signal)
+            ended = _wait_until(self.waited, time.monotonic() + KEEPER_WAIT_S, self.owner.reap)
+        if not ended:
+            process_tree.kill(self.tree)
+            signal_build_group(self.proc, signal.SIGKILL)
+            if not _wait_until(self.waited, time.monotonic() + KILL_WAIT_S, self.owner.reap):
+                self.say("the build's process group survived SIGKILL; giving up on it")
+        elif not self.owner.process:  # no sweep follows: what left bst's group and outlived it goes here
+            with contextlib.suppress(OSError):
+                process_tree.end(self.tree, told=False)
 
 
 # UX-185: the marker the extractor reads back. A wrapper INFO line
@@ -357,6 +532,7 @@ SHIM_LOG_ENV = "BGA_BST_SHIM_LOG"
 SHIM_DIR_ENV = "BGA_BST_SHIM_DIR"
 SHIM_INHIBIT_ENV = "BGA_BST_SHIM_INHIBIT"
 MORE_BUILDS_NAME = "more-builds.txt"
+SHIMS_NAME = "shims.txt"  # UX-1931: `pid start` of each `bst` a shim ran, and of the recording shim
 NO_BST_BUILD_EXIT = 2
 WRAPPER_JOBSERVER_REFUSAL = (
     "Error: --jobserver needs the `bst` command itself (`-- bst build TARGET`): it reads the "
@@ -408,6 +584,23 @@ def write_bst_shim(shim_dir: str) -> str:
     return path
 
 
+def _record_pid(path: str, pid: int) -> None:
+    with contextlib.suppress(OSError):  # a full scratch disk is no reason to run no `bst`
+        member = process_tree.identity(pid)
+        if member:
+            with open(path, "a", encoding="utf-8") as handle:
+                handle.write(f"{member[0]} {member[1]}\n")
+
+
+def _recorded(path: str) -> list[tuple]:
+    """Each recorded `(pid, start)`, running or not; a reused pid has another start time."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return [(int(pid), int(start)) for pid, start in (line.split() for line in handle if line.endswith("\n"))]
+    except (OSError, ValueError):
+        return []
+
+
 def shim_main(argv: list[str]) -> int:
     """The `bst` a wrapper finds: records its first `build`, passes the rest through."""
     shim_dir = os.environ.get(SHIM_DIR_ENV) or os.path.dirname(os.path.abspath(sys.argv[0]))
@@ -416,6 +609,7 @@ def shim_main(argv: list[str]) -> int:
         print("bga: no real `bst` on PATH behind bga's own `bst` shim.", file=sys.stderr)
         return 127
     log_path = os.environ.get(SHIM_LOG_ENV)
+    _record_pid(os.path.join(shim_dir, SHIMS_NAME), os.getpid())  # the pid and its start time survive the execv
     if log_path and bst_subcommand(["bst", *argv]) == "build":
         try:
             fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
@@ -423,16 +617,18 @@ def shim_main(argv: list[str]) -> int:
             with open(os.path.join(shim_dir, MORE_BUILDS_NAME), "a", encoding="utf-8") as handle:
                 handle.write(" ".join(["bst", *argv]) + "\n")
         else:
-            # The recorded argv stays `bst ...`; the launch finds `real` on a PATH without the shim.
-            env = dict(os.environ, PATH=os.pathsep.join(_path_without(shim_dir)))
-            with os.fdopen(fd, "w", encoding="utf-8") as out_f:
-                try:
-                    inhibit = bool(os.environ.get(SHIM_INHIBIT_ENV))
-                    return run_wrapped(os.getcwd(), ["bst", *argv], out_f, env=env, inhibit=inhibit)
-                except KeyboardInterrupt:
-                    return 130
+            return capture_owner.entry(lambda: _record_build(argv, shim_dir, fd), process=True, dies=True)
     os.execv(real, ["bst", *argv])
     return 127
+
+
+def _record_build(argv: list[str], shim_dir: str, log_fd: int) -> int:
+    # The recorded argv stays `bst ...`; the launch finds the real one on a PATH without the shim.
+    env = dict(os.environ, PATH=os.pathsep.join(_path_without(shim_dir)))
+    inhibit = bool(os.environ.get(SHIM_INHIBIT_ENV))
+    capture_owner.current().shims = os.path.join(shim_dir, SHIMS_NAME)
+    with os.fdopen(log_fd, "w", encoding="utf-8") as out_f:
+        return run_wrapped(os.getcwd(), ["bst", *argv], out_f, env=env, inhibit=inhibit)
 
 
 def run_wrapper_command(project_dir: str, cmd: list, log_path: str, env=None, shim_root: Optional[str] = None) -> int:
@@ -455,12 +651,17 @@ def run_wrapper_command(project_dir: str, cmd: list, log_path: str, env=None, sh
         env["PATH"] = shim_dir + os.pathsep + env.get("PATH", "")
         env[SHIM_DIR_ENV] = shim_dir
         env[SHIM_LOG_ENV] = log_path
-        proc = subprocess.Popen(cmd, cwd=project_dir, env=env, start_new_session=True)
-        try:
-            returncode = proc.wait()
-        except BaseException:
-            shutdown_build_group(proc)
-            raise
+        owner, shims = capture_owner.current(), os.path.join(shim_dir, SHIMS_NAME)
+        with owner.held():
+            proc = process_tree.started(subprocess.Popen, cmd, cwd=project_dir, env=env, start_new_session=True)
+            owner.wrapper = proc
+            try:
+                returncode = wait_open(proc, owner)
+            except BaseException:
+                shutdown_build_group(proc, emit=_to_stderr, rest=lambda: _recorded(shims))
+                raise
+            finally:
+                owner.builds.update(_recorded(shims))  # the scratch that holds them goes before the sweep
         try:
             with open(os.path.join(shim_dir, MORE_BUILDS_NAME), encoding="utf-8") as handle:
                 more = [line.strip() for line in handle if line.strip()]
@@ -499,6 +700,69 @@ class Launched(list):
         self.keeper: Optional[tuple] = None
 
 
+def _read_to_eof(stream, owner, emit, begun: bytearray) -> None:
+    """`emit` every line as it comes, to EOF, whoever holds the pipe; `begun`: the start of one whose end has not come.
+    Under an owner nothing raises but the polls, so no line is lost."""
+
+    def line(raw: bytes) -> None:
+        emit(raw.decode("utf-8", "replace").rstrip("\n").rstrip("\r"))
+
+    if not hasattr(stream, "fileno"):  # a stand-in for a process
+        for raw in stream:
+            line(raw)
+        return
+    poller = select.poll()
+    poller.register(stream.fileno(), select.POLLIN)
+    while True:
+        if not owner.opened(poller.poll, POLL_S * 1000):
+            continue
+        ready = stream.peek(1)  # the whole buffer, filled by one read when empty: a raise with no owner costs a line
+        if not ready:
+            break
+        for _ in range(ready.count(b"\n")):
+            raw = bytes(begun) + stream.readline()
+            begun.clear()
+            line(raw)
+        if not ready.endswith(b"\n"):
+            begun.extend(stream.read1(len(ready)))
+    if begun:
+        raw = bytes(begun)
+        begun.clear()
+        line(raw)
+
+
+class _Log:
+    """The wrapped log, echoed on stderr. `fault`: the first line of a stop the OS refused."""
+
+    def __init__(self, out_f):
+        self.out_f, self.fault = out_f, None
+
+    def write(self, line: str) -> None:
+        self.out_f.write(f"[wrapper][{_now_str()}] INFO: {line}\n")
+        self.out_f.flush()
+
+    def emit(self, line: str) -> None:
+        self.write(line)
+        # Also echo live to this process's own stderr - without this, a
+        # real build failure is completely silent to whatever's watching
+        # this process (e.g. a CI job log), since every line otherwise
+        # only ever reaches the log *file* - confirmed via a real CI
+        # failure that showed nothing but a bare "exit code 255", making
+        # the actual underlying bst error impossible to diagnose from the
+        # CI log alone.
+        _to_stderr(line)
+
+    def told(self, line: str) -> None:
+        """`emit` while the build stops: a full disk under the log is kept as the fault and never cuts the stop."""
+        try:
+            self.write(line)
+        except OSError as error:
+            self.fault = self.fault or error
+        with contextlib.suppress(OSError):
+            _to_stderr(line)
+
+
+@capture_owner.held_throughout
 def run_wrapped(project_dir: str, cmd: list, out_f, env=None, inhibit: bool = False) -> int:
     """`env`: UX-24 - when given, replaces the subprocess's own
     environment entirely (matching `subprocess.Popen`'s own semantics),
@@ -511,19 +775,8 @@ def run_wrapped(project_dir: str, cmd: list, out_f, env=None, inhibit: bool = Fa
     reproduces this function's own prior behavior exactly, unchanged. A `Launched` cmd's `keeper`: `start_build`'s."""
     if not is_bst_command(cmd):
         raise ValueError(f"command must start with 'bst', got: {cmd!r}")
-
-    def emit(line: str):
-        out_f.write(f"[wrapper][{_now_str()}] INFO: {line}\n")
-        out_f.flush()
-        # Also echo live to this process's own stderr - without this, a
-        # real build failure is completely silent to whatever's watching
-        # this process (e.g. a CI job log), since every line otherwise
-        # only ever reaches the log *file* - confirmed via a real CI
-        # failure that showed nothing but a bare "exit code 255", making
-        # the actual underlying bst error impossible to diagnose from the
-        # CI log alone.
-        print(line, file=sys.stderr, flush=True)
-
+    owner, log = capture_owner.current(), _Log(out_f)
+    emit = log.emit
     emit(f"Executing command: {' '.join(cmd)}")
     # UX-185: both clocks, at both ends. The hook and the spine stamp
     # CLOCK_MONOTONIC, which does not advance while the machine is
@@ -566,25 +819,32 @@ def run_wrapped(project_dir: str, cmd: list, out_f, env=None, inhibit: bool = Fa
         # UX-157: start_build gives it its own session, hence its own
         # process group, so a `bga` gone never leaves it building unaddressed.
     )
+
+    begun = bytearray()  # a line whose end has not come
     try:
-        for line in proc.stdout:
-            emit(line.decode("utf-8", "replace").rstrip("\n").rstrip("\r"))
-        proc.wait()
+        if owner.shims:
+            _record_pid(owner.shims, proc.pid)
+        _read_to_eof(proc.stdout, owner, emit, begun)
+        wait_open(proc, owner)
     except BaseException as error:
         # `BaseException`, not `Exception`: `KeyboardInterrupt` is the
         # case this exists for, and it is not an `Exception`. Anything
         # that gets us out of the read loop leaves a build running that
         # nobody is reading from any more, so it is stopped either way.
-        emit(f"Stopping the build after {type(error).__name__}")
+        before, owner.stopping = owner.stopping, True  # from the first line said about it
+        log.told(f"Stopping the build after {type(error).__name__}")
         # UX-175: the answer is used, not discarded. "Say why the summary
         # is missing instead of just missing it" was UX-163's own wording
         # for this, and it reached the tests and nothing else.
-        if not shutdown_build_group(proc, emit=emit):
-            emit(
+        if not shutdown_build_group(proc, emit=log.told, begun=bytes(begun)):
+            log.told(
                 "bst was escalated before it could print its closing "
                 "summary - this run has no queue_summary, so the "
                 "built/cached counts are unavailable rather than zero."
             )
+        owner.stopping = before
+        if log.fault is not None and not isinstance(error, OSError):
+            raise error from log.fault  # the caller names the log the OS refused
         raise
 
     emit(_clock_line("end", suspend.clocks()))
@@ -592,14 +852,15 @@ def run_wrapped(project_dir: str, cmd: list, out_f, env=None, inhibit: bool = Fa
     return proc.returncode
 
 
-def main() -> int:
+@capture_owner.owned
+def main(argv: Optional[list] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("project_dir", help="Path to the BuildStream project directory (cwd for the command).")
     parser.add_argument("output_log", help="Path to write the wrapped-format log to.")
     parser.add_argument(
         "cmd", nargs=argparse.REMAINDER, help="The bst command to run, e.g. -- bst --builders 2 build all.bst."
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     cmd = args.cmd
     if cmd and cmd[0] == "--":

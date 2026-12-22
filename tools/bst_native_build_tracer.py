@@ -102,6 +102,7 @@ from bga import progress
 # shape rather than by the writer - which is how `bga.contracts` finds it.
 from bga.plane2 import SCHEMA as PLANE2_SCHEMA
 
+from . import capture_owner
 from .bst_run_wrapped import (
     NO_BST_BUILD_EXIT,
     SHIM_INHIBIT_ENV,
@@ -115,6 +116,7 @@ from .bst_run_wrapped import (
     run_wrapper_command,
     shutdown_build_group,
     start_build,
+    wait_open,
 )
 from .bst_show_beside import ShowBeside, casd_log_dir, predict_max_jobs, ready_casd_logs, serial_reason
 from .bst_show_to_graph import FIELD_SEP, RECORD_SEP, _parse_yaml_mapping
@@ -383,43 +385,45 @@ def _books_note(stop: CaptureInterrupted, output: str) -> str:
 
 
 _CAPTURE_INTERRUPTED = "the capture was interrupted; the trace captured so far was kept"
-_INTERRUPT_SIGNAL = "SIGINT"  # the signal that stopped this capture, for its message and exit status
 
 
-#: UX-1496: the exit statuses a capture stopped by SIGINT or SIGTERM returns; `bga snapshot` reads them.
-INTERRUPT_EXIT_STATUSES = frozenset(128 + int(sig) for sig in (_signal.SIGINT, _signal.SIGTERM))
+#: UX-1496: the exit statuses a capture stopped by a signal returns; `bga snapshot` reads them.
+INTERRUPT_EXIT_STATUSES = frozenset(
+    128 + int(sig) for sig in (_signal.SIGHUP, _signal.SIGINT, _signal.SIGQUIT, _signal.SIGTERM)
+)
 
 
 #: The status this process's last capture returned for its own interrupt; a `bst` exiting 143 by itself never sets it.
 last_interrupt_status: Optional[int] = None
 
 
+def _interrupt_name() -> str:
+    """The signal that stopped this capture: the owner's first, SIGINT for a KeyboardInterrupt no signal raised."""
+    return _signal.Signals(capture_owner.current().first or _signal.SIGINT).name
+
+
 def _interrupt_status() -> int:
     global last_interrupt_status
-    last_interrupt_status = 128 + int(getattr(_signal, _INTERRUPT_SIGNAL))
+    last_interrupt_status = 128 + int(_signal.Signals[_interrupt_name()])
     return last_interrupt_status
 
 
-def _sigterm_is_an_interrupt(run):
-    """SIGTERM unwinds `run` like Ctrl-C, so its `finally` removes the FIFOs and the scratch."""
+def _owned(run):
+    """UX-1931: `run` under this process's signal owner - the entry point's, or its own for a library caller."""
 
     @functools.wraps(run)
     def wrapped(*args, **kwargs):
-        if threading.current_thread() is not threading.main_thread():
+        if capture_owner.current().live or threading.current_thread() is not threading.main_thread():
             return run(*args, **kwargs)
-        global _INTERRUPT_SIGNAL
-        _INTERRUPT_SIGNAL = "SIGINT"
-
-        def on_term(_signum, _frame):
-            global _INTERRUPT_SIGNAL
-            _INTERRUPT_SIGNAL = "SIGTERM"
-            raise KeyboardInterrupt
-
-        previous = _signal.signal(_signal.SIGTERM, on_term)
+        owner = capture_owner.Owner()
         try:
-            return run(*args, **kwargs)
+            owner.install()
+            returned = owner.opened(run, *args, **kwargs)
         finally:
-            _signal.signal(_signal.SIGTERM, previous)
+            owner.leave()
+        if owner.first is not None:  # recorded after `run`'s last look
+            raise CaptureInterrupted(_CAPTURE_INTERRUPTED)
+        return returned
 
     return wrapped
 
@@ -3201,7 +3205,7 @@ def _write_pool_status(stopped: PoolStopped, paths: tuple, admission: tuple) -> 
         _dump_status(admission_status_path, row | {"ranking_source": ranking_source})
 
 
-@_sigterm_is_an_interrupt
+@_owned
 def run_traced_build(
     project_dir: str,
     cmd: list[str],
@@ -3661,9 +3665,9 @@ def run_traced_build(
             captured_log = os.path.join(bind_dir, "trace.log")
             published, signals = False, progress.raw_log_signals()
             try:
-                with interrupts.step():  # UX-1590: the one span a second interrupt may cut; the rest runs held
-                    refused[0] = publish_raw_log(captured_log, raw_log_path, scratch=tmp)
-                    published = True
+                # UX-1590: the one span a second interrupt may cut; the rest runs held
+                refused[0] = interrupts.cut(publish_raw_log, captured_log, raw_log_path, scratch=tmp)
+                published = True
             except PublishInterrupted as stop:
                 refused[0], interrupted = stop.reason, True
             except KeyboardInterrupt:  # UX-1590: cut at the step's edge, outside the publish's own handler
@@ -3723,6 +3727,8 @@ def run_traced_build(
             else contextlib.nullcontext()
         )
         sensors = contextlib.ExitStack()  # UX-2273: bound before the Pool opens, released after it closes
+        owner = capture_owner.current()
+        owner.mode = capture_owner.HELD  # UX-1931: from here to the caller, only the named spans raise
         try:
             sensors.enter_context(_model_sensors(model, bind_dir))
             with Pool(pool_spec) as pool:
@@ -3763,20 +3769,21 @@ def run_traced_build(
                             cmd = getattr(cmd, "launch", cmd)  # UX-2212: the patched launch, last use of cmd
                             proc = start_build(cmd, keeper, cwd=project_dir, env=env)
                             try:
-                                returncode = proc.wait()
+                                returncode = wait_open(proc, owner)
                             except BaseException:
-                                shutdown_build_group(proc)
+                                shutdown_build_group(proc, emit=lambda line: print(line, file=sys.stderr))
                                 raise
-                except KeyboardInterrupt:
+                except KeyboardInterrupt as stop:
                     # The trace is already on disk; `copy_out` in the `finally`
                     # below is what saves it. Re-raised after it as
                     # `CaptureInterrupted`, carrying whether Plane 2 survived.
                     interrupted = True
+                    fault = stop.__cause__ if isinstance(stop.__cause__, OSError) else None  # UX-1931: the log's
                 finally:
                     # UX-845/849/1005: stopped before `copy_out` reads the ledger; `Pool` closes its fds on exit (UX-1511).
                     halted = None
                     if show_beside is not None:  # UX-2354: joined, killed and reaped before any reader of its products
-                        interrupted = show_beside.stop(interrupted) or interrupted
+                        interrupted = show_beside.stop(interrupted, lambda: owner.first is not None) or interrupted
                     with teardown_signals() as interrupts:  # UX-1590: a signal waits for the books; the pool's nests
                         torn = True
                         if show_beside is not None:  # under the held signals: an interrupt here still copies the books
@@ -3828,13 +3835,14 @@ def run_traced_build(
                         ):
                             print(line, file=sys.stderr)
         except BaseException as error:
-            if not interrupted:  # a bare interrupt after `torn` is converted on the way out of the `with`
+            if not interrupted and owner.first is None:  # a bare interrupt after `torn` is converted by the `with`
                 raise
+            fault = fault or (error if isinstance(error, OSError) else None)
             # UX-1526: a teardown that fails after an interrupt is its cause, never its replacement
             raise CaptureInterrupted(_CAPTURE_INTERRUPTED, raw_log_refused=refused[0], fault=fault) from error
         finally:
             sensors.close()
-        if interrupted:
+        if interrupted or owner.first is not None:  # a signal no span raised still stopped this capture
             raise CaptureInterrupted(_CAPTURE_INTERRUPTED, raw_log_refused=refused[0], fault=fault)
         if refused[0]:
             raise RawLogRefused(refused[0])
@@ -4967,24 +4975,6 @@ def _model_begin(args):
     return model, None
 
 
-def _on_model_signal(signum, _frame):
-    """UX-2273: HUP and QUIT unwind a modelled capture like Ctrl-C, so its listener is dropped."""
-    global _INTERRUPT_SIGNAL
-    _INTERRUPT_SIGNAL = _signal.Signals(signum).name
-    raise KeyboardInterrupt
-
-
-def _model_signals():
-    """Install `_on_model_signal` for HUP and QUIT unless inherited ignored; the handlers they replace."""
-    if threading.current_thread() is not threading.main_thread():
-        return {}
-    return {
-        number: _signal.signal(number, _on_model_signal)
-        for number in (_signal.SIGHUP, _signal.SIGQUIT)
-        if _signal.getsignal(number) is not _signal.SIG_IGN
-    }
-
-
 @contextlib.contextmanager
 def _model_sensors(model, bind_dir):
     """UX-2273: before the pool opens, verify the meter and bind its sampler; the host's reader returns after."""
@@ -4993,7 +4983,8 @@ def _model_sensors(model, bind_dir):
         return
     sensors = load_model_sensors()
     listener = None
-    previous = _model_signals()
+    owner = capture_owner.current()
+    owner.add(_signal.SIGQUIT)  # UX-2273: under a model it unwinds too, so the listener is dropped
     try:
         try:
             listener = sensors.verify(model.manifest, bind_dir)
@@ -5008,8 +4999,7 @@ def _model_sensors(model, bind_dir):
                 with teardown_signals():  # a second Ctrl-C waits for the drop
                     sensors.drop(model.manifest, listener)  # the meter's listener and its fd go with the capture
         finally:
-            for number, handler in previous.items():
-                _signal.signal(number, handler)
+            owner.drop(_signal.SIGQUIT)
 
 
 def _mark_modelled(root, model):
@@ -12266,6 +12256,7 @@ def _jobserver_width(text: str) -> int:
     return width
 
 
+@capture_owner.owned
 def main(argv: Optional[list[str]] = None) -> int:
     """`argv` defaults to `sys.argv[1:]`, as argparse does.
 
@@ -12688,7 +12679,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         except CaptureInterrupted as stop:
             if stop.raw_log_refused:
                 print(
-                    f"\nInterrupted ({_INTERRUPT_SIGNAL}), and no Plane 2 trace can be analyzed: {stop.raw_log_refused}",
+                    f"\nInterrupted ({_interrupt_name()}), and no Plane 2 trace can be analyzed: {stop.raw_log_refused}",
                     file=sys.stderr,
                 )
                 print(_books_note(stop, args.output), file=sys.stderr)
@@ -12703,19 +12694,20 @@ def main(argv: Optional[list[str]] = None) -> int:
             # the report was still below it. It prints before any of the
             # analysis, so "below" is the whole of it.
             print(
-                f"\nInterrupted ({_INTERRUPT_SIGNAL}). Analyzing what was captured before the "
+                f"\nInterrupted ({_interrupt_name()}). Analyzing what was captured before the "
                 "interrupt - this is a partial build, and every figure "
                 "that follows describes only the elements that finished.",
                 file=sys.stderr,
             )
             print(_books_note(stop, args.output), file=sys.stderr)
         except KeyboardInterrupt:
+            capture_owner.current().mode = capture_owner.HELD
             # UX-163: the *pre*-build window - compiling the hook, and the
             # census walk, which on a big project is minutes of silence
             # with only UX-159's one line to show for it. Nothing was
             # built, so there is nothing to salvage and nothing to resume.
             print(
-                f"\nInterrupted before the build started ({_INTERRUPT_SIGNAL}). Nothing was captured and nothing was left behind.",
+                f"\nInterrupted before the build started ({_interrupt_name()}). Nothing was captured and nothing was left behind.",
                 file=sys.stderr,
             )
             return _interrupt_status()
@@ -12763,6 +12755,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         # *because* they take minutes, so they are exactly where a user
         # who has already waited three hours presses Ctrl-C.
         try:
+            capture_owner.current().mode = capture_owner.CUTTABLE  # a hangup waits for the report, Ctrl-C cuts it
             with progress.timed("Plane 2 report", say="Analyzing the captured trace..."):
                 element_projects = (
                     read_element_projects(args.project_dir, cmd)
@@ -12927,6 +12920,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             )
             return 1
         except KeyboardInterrupt:
+            capture_owner.current().mode = capture_owner.HELD
             print(
                 format_post_build_interrupt(
                     args.output, wrapped_log_path, args.run_dir, args.project_dir, build_interrupted=interrupted

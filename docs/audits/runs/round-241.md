@@ -14,3 +14,4 @@
 | 241 | breaker | opus-5-6 | UX-1931 | 159k | 29 | 23.4 m | $1.99 | fix pass: 0 new Highs, 1 the base has too, 3 Mediums (fixed) | a storm started with & inherits SIGINT ignored |
 | 241 | breaker | opus-5-6 | UX-1931 | 133k | 23 | 18.4 m | $1.56 | second fix pass: 0 Highs, 2 new Mediums (fixed), UX-2531 | repros hardcode one path, so two breakers cannot run at once |
 | 241 | session | opus-5-6 | UX-1931 | 495k | 121 | 452.9 m | $8.02 | judged, briefed, merged, fixed the last two Mediums, closed | read at the close, before the gate and CI |
+| 241 | breaker | opus-5-6 | UX-1931 | 146k | 31 | 13.1 m | $1.71 | steward's pass on 56eb6e64f and the merge: 0 Highs, 1 Medium and 1 Low (fixed) | no bst or bwrap in the container, so the fake bst only |

@@ -50,7 +50,10 @@ def test_fdsdk_proposes_the_capacity_builders_with_the_jobserver_off():
     lines = _builder_pool_text_lines(sized)
     assert (sized["regime"], sized["jobserver"], sized["builders"], sized["max_jobs"]) == ("small", "off", 3, 4)
     assert lines[0].startswith("Builders: 3 with --jobserver off, max-jobs 4 - a small host: 4 cores")
-    assert "this run's replay puts 3 at 3.1 h against 4.8 h at 1, its knee at 3; more builders buy 2.4%" in lines[0]
+    assert (
+        "this run's replay puts 3 at 3 h 6 min against 4 h 48 min at 1, its knee at 3; more builders buy 2.4%"
+        in lines[0]
+    )
     assert not any(line.startswith("Builders: 1") or "what-if" in line for line in lines)
 
 
@@ -60,10 +63,10 @@ def test_fdsdk_sizes_auto_and_the_defaults_without_proposing_them():
     assert [a["name"] for a in sized["approaches"] if a["proposed"]] == ["off"]
     assert (_row(sized, "auto")["builders"], _row(sized, "defaults")["builders"]) == (2, 4)
     assert any(
-        line.startswith("    auto: --builders 2 --max-jobs 4 --jobserver auto - 3.3 h; a 4-vCPU") for line in lines
+        line.startswith("    auto: --builders 2 --max-jobs 4 --jobserver auto - 3 h 18 min; a 4-vCPU") for line in lines
     )
     assert any(
-        line.startswith("    defaults: --builders 4 --max-jobs 4 - 3.0 h;") and "16 jobs on 4 cores" in line
+        line.startswith("    defaults: --builders 4 --max-jobs 4 - 3 h 1 min;") and "16 jobs on 4 cores" in line
         for line in lines
     )
     assert [a["name"] for a in sized["approaches"]] == ["off", "auto", "defaults"]
@@ -160,14 +163,16 @@ def test_the_configured_row_keeps_its_jobserver_mode():
     sized = _sized(17, 4, 4, FDSDK_SWEEP, (4, 4), capacity=3, mode="auto")
     lines = _builder_pool_text_lines(sized)
     assert _row(sized, "configured")["jobserver"] == "auto"
-    assert any(line.startswith("    configured: --builders 4 --max-jobs 4 --jobserver auto - 3.0 h;") for line in lines)
+    assert any(
+        line.startswith("    configured: --builders 4 --max-jobs 4 --jobserver auto - 3 h 1 min;") for line in lines
+    )
     assert not any(line.startswith("    defaults:") and "as this run was configured" in line for line in lines)
 
 
 def test_an_unrecorded_mode_is_said_and_never_called_off():
     lines = _builder_pool_text_lines(_sized(17, 4, 4, FDSDK_SWEEP, (4, 4), capacity=3, mode=None))
     assert any(
-        line.startswith("    configured: --builders 4 --max-jobs 4 - 3.0 h;") and "not recorded" in line
+        line.startswith("    configured: --builders 4 --max-jobs 4 - 3 h 1 min;") and "not recorded" in line
         for line in lines
     )
 

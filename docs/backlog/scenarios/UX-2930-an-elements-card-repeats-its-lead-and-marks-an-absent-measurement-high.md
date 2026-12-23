@@ -1,8 +1,8 @@
 # UX-2930: an element's card repeats its lead and marks an absent measurement High
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the `bga view` design review, round 266, 2026-12-23 (`/mnt/project-files/view-ui-review/round-266/`) | **Serves:** R1, R2 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the `bga view` design review, round 266, 2026-12-23 (`/mnt/project-files/view-ui-review/round-266/`) | **Serves:** R1, R2 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_the_page_says_it_in_the_readers_words.py`
 
 ## Motivation
 
@@ -35,3 +35,25 @@ The text report's own order.
 
 On a page with contention unmeasured no High note says "not measured" and no two notes share their first clause;
 restoring the shared prefix reddens it.
+
+## Outcome (round 268, 2026-12-23)
+
+Before is `8eaa1ca87`, after is this commit; read in the browser and in `bga analyze`.
+
+`cmake-stage1.bst` on F:
+
+```text
+before  High "holds 56.2% of the critical path and fixing it is worth 14.2 min (26.3% of the build) — ..." twice
+        High "... contention not measured"; Medium "see the memory envelope above"; 1.9 GiB and 1909 MiB
+after   High "3.5 min of its 29.8 min sampled with a core free (11.9%) ran at or under 1.25 cores busy ..."
+        Info "Contention not measured: ..."; Medium "Its largest single process peaked at 1.9 GiB resident"
+```
+
+`text` is as published before; `note` is there where a card says less, and the card reads it.
+
+`python -m pytest -q tests/unit/test_the_page_says_it_in_the_readers_words.py` prints `14 passed`; under each mutation:
+
+| mutation | first red |
+|---|---|
+| the worth in front of each note | `test_a_cards_notes_do_not_repeat_its_worth` |
+| an absent measurement High | `test_an_absent_measurement_is_info` |

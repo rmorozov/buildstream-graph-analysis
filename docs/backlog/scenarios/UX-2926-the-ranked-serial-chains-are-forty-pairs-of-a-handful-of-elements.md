@@ -1,8 +1,8 @@
 # UX-2926: the ranked serial chains are forty pairs of a handful of elements
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the `bga view` design review, round 266, 2026-12-23 (`/mnt/project-files/view-ui-review/round-266/`) | **Serves:** R3 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the `bga view` design review, round 266, 2026-12-23 (`/mnt/project-files/view-ui-review/round-266/`) | **Serves:** R3 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_size_decides_what_is_shown_first.py`
 
 ## Motivation
 
@@ -33,3 +33,20 @@ The row height and bound alone, which `UX-2853` holds for another table.
 
 On a planted element with six zero-length partners the table has one row for it; restoring one row per pair reddens
 it.
+
+## Outcome (round 268, 2026-12-23)
+
+Before is `8eaa1ca87`, after is this commit; read in the browser and in `bga analyze`.
+
+```text
+serial chains   before      after
+F               40 rows     23
+S               40 rows     40, each with its own split
+```
+
+`python -m pytest -q tests/unit/test_size_decides_what_is_shown_first.py` prints `14 passed`; under each mutation:
+
+| mutation | first red |
+|---|---|
+| one row per pair | `test_one_element_to_split_is_one_row` |
+| zero-time chains stay | the same |

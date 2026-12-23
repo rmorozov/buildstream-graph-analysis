@@ -160,11 +160,10 @@ console.log(JSON.stringify({
         assert out["shownBefore"] == out["head"] + out["tail"], out
         assert out["folded"] == 20 - out["head"] - out["tail"], out
 
-    def test_the_fold_sits_between_the_two_ends(self):
-        """Not at the bottom: the middle is what was elided, so the
-        control stands where the middle was."""
+    def test_the_fold_stands_where_the_elided_rows_were(self):
+        """`UX-2924`: this chain's durations fall, so its nine longest are its first nine."""
         out = self._chain(20)
-        assert out["foldedAt"] == out["head"], out
+        assert out["foldedAt"] == out["head"] + out["tail"], out
 
     def test_it_says_how_many_and_out_of_how_many(self):
         """§3a.1's rule on this surface: the count is visible before the
@@ -173,7 +172,7 @@ console.log(JSON.stringify({
         chain."""
         out = self._chain(20)
         assert out["label"] == "+11 More elements (20 in all)", out["label"]
-        assert out["title"] == ("Show the 11 elements between the first 6 and the last 3")
+        assert out["title"] == ("Show 11 elements that took less than the ones shown")
 
     def test_opening_it_shows_every_element(self):
         out = self._chain(20)
@@ -200,7 +199,7 @@ console.log(JSON.stringify({
         # numbers rather than restating them, wherever the listing is.
         listing = (VIEWER / "structured.js").read_text(encoding="utf-8")
         assert re.search(r"export const PATH_HEAD = \d+;", views), "the chain's fold numbers are not exported"
-        assert "PATH_HEAD, PATH_TAIL } from \"./views.js\"" in listing, (
+        assert re.search(r"import \{[^}]*\bfoldPath\b[^}]*\} from \"./views.js\"", listing), (
             "structured.js declares its own chain fold rather than importing the one the drawing uses"
         )
         for name in ("app.js", "structured.js"):

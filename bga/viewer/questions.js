@@ -700,13 +700,28 @@ export const NEEDS_TRACKEVENT = {
   counter: "the `counter` and `counter_track` tables",
 };
 
+/** `UX-2936`: whether `question` reads the process slices, and this timeline was drawn without them. */
+export const lacksProcesses = (question, planes) =>
+  Array.isArray(planes) && !planes.includes("2") && String(question?.sql ?? "").includes(PLANE_2);
+
+export const NO_PROCESS_ROWS = "no process rows: raw Plane 2 log not kept";
+
+export const NO_PROCESSES = "This timeline holds no processes, so this query returns no rows: they are drawn from the raw "
+  + "Plane 2 log, and it is not beside this run. `bga snapshot` keeps it as plane2.log.gz.";
+
 // `UX-1156`: `said` spans one section, so the why is written once and later lines point up.
-export function requirementLine(question, make, said = new Set()) {
+export function requirementLine(question, make, said = new Set(), planes = null) {
+  if (lacksProcesses(question, planes)) {
+    const again = said.has(NO_PROCESSES);
+    said.add(NO_PROCESSES);
+    return make("p", { class: "muted query-needs", "data-needs": "processes" },
+      again ? "Returns no rows here: the timeline holds no processes, as above." : NO_PROCESSES);
+  }
   const needs = NEEDS_TRACKEVENT[question?.reads];
   if (!needs) return null;
   const line = make("p", { class: "muted query-needs" });
   line.setAttribute("data-reads", question.reads);
-  line.textContent = said.size ? "Needs a trackevent trace, as above."
+  line.textContent = [...said].some((line) => line !== NO_PROCESSES) ? "Needs a trackevent trace, as above."
     : `Needs a trackevent trace: this reads ${needs}, which `
     + "`bga timeline --format chrome` does not write. Against the "
     + "legacy JSON it returns no rows — which is the format missing "
@@ -836,7 +851,7 @@ export function renderQuestions(make, options = {}) {
   // one of the queries the choice applies to.
   const chosen = elementPicker(section, make, options);
   const worked = byId(WORKED_EXAMPLE);
-  if (worked) section.append(workedExample(worked, make, chosen));
+  if (worked) section.append(workedExample(worked, make, chosen, options.tracePlanes));
   const said = new Set();
   for (const category of CATEGORIES) {
     // UX-1147: the worked question is already open above; a fold repeating it is a second heading.
@@ -860,7 +875,7 @@ export function renderQuestions(make, options = {}) {
       heading.textContent = question.title;
       const why = make("p", { class: "muted" });
       why.textContent = question.why;
-      const needs = requirementLine(question, make, said);
+      const needs = requirementLine(question, make, said, options.tracePlanes);
       fold.append(heading, why, ...(needs ? [needs] : []),
                   ...sqlBlock(question, make, chosen));
     }
@@ -1028,7 +1043,7 @@ function applyElement(section, element) {
  * example *before* any fold, and a fold that happens to be open is one
  * click from being the closed thing this item was filed about.
  */
-function workedExample(question, make, element = null) {
+function workedExample(question, make, element = null, planes = null) {
   const box = make("div", { class: "worked-example",
                             "data-worked": question.id });
   box.append(make("p", { class: "worked-lead" },
@@ -1038,7 +1053,7 @@ function workedExample(question, make, element = null) {
   heading.textContent = question.title;
   const why = make("p", { class: "muted" });
   why.textContent = question.why;
-  const needs = requirementLine(question, make);
+  const needs = requirementLine(question, make, new Set(), planes);
   box.append(heading, why, ...(needs ? [needs] : []),
              ...sqlBlock(question, make, element));
   const returns = question.returns ?? [];

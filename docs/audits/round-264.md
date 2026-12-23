@@ -1,12 +1,12 @@
 # Round 264 - the outsider walk's other eleven findings
 
-Run on 2026-12-23 on `claude/project-thread-wbrf82`, base main `1de9255d7` joined with round 263. Eight of the eleven rows change what a
-command or the page tells a reader, so the merge waits for Ruslan's yes.
+Run on 2026-12-23 on `claude/project-thread-wbrf82`, base main `a3c2c979e`. Eight of the eleven rows change what a
+command or the page tells a reader; Ruslan approved the merge the same day. A twelfth, `UX-2938`, came from the review of round 266.
 
 ```text
-closed        UX-2845 .. UX-2855
+closed        UX-2845 .. UX-2855, UX-2938
 filed         none
-review        59 (`architecture-review.md`): five stale statements fixed, none filed
+review        60 (`architecture-review.md`): five stale statements fixed, none filed
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 

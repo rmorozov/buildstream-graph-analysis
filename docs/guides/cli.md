@@ -808,7 +808,7 @@ never silently folded into an unestimated blast.
 | `cache-capacity` | varies | the local cache is at or past the low watermark it is configured with, or its quota is larger than the volume under it can give - so a rebuild here may be an evicted artifact rather than a moved cache key (`UX-896`) |
 | `artifact-weight` | info | which elements' artifacts are the heaviest in the local cache, walked per element from the CAS (`bga extract --artifact-weights`). Each figure is that artifact's whole weight, so the rows overlap where two artifacts share a blob; the finding says by how much (`UX-907`) |
 | `cache-transfer-cost` | medium | this build spent a notable share of wall-clock moving artifacts rather than making them |
-| `wait-category` | varies | the single largest non-execution wait category, when it clears the 1% floor |
+| `wait-category` | varies | the single largest non-execution wait category, when it clears the 1% floor: `high` from 15% of the wall, `medium` from 5%, `info` below (`UX-2923`) |
 | `execution-bound` | info | no wait category clears the floor — the time is in the work itself |
 | `certified-headroom` | varies | proven room to improve scheduling without changing any element |
 | `efficiency-score` | varies | how close the scheduler got to the certified floor |
@@ -829,7 +829,7 @@ never silently folded into an unestimated blast.
 | `optimization-horizon` | varies | what the build drops to after each of the next few fixes |
 | `joint-saving` | varies | whether the recommended set's savings add up or overlap; absent beside `slot-saving-ranking` |
 | `latent-heavies` | info | heavy elements off the critical path, worth nothing to fix today; absent beside `slot-saving-ranking` |
-| `capacity-recommendation` | varies | the joint `--builders` × `--max-jobs` answer (`UX-116`): the sweep's scheduling knee, Plane 2's measured cores-busy, the `UX-104` memory ceiling and the host's cores, intersected, with the **binding** constraint named and the others shown beneath it. `high` when the run is configured above what its own measurements support, `medium` when there is room to grow, `info` when it is already at its ceiling. Needs `--plane2` |
+| `capacity-recommendation` | varies | the joint `--builders` × `--max-jobs` answer (`UX-116`): the sweep's scheduling knee, Plane 2's measured cores-busy, the `UX-104` memory ceiling and the host's cores, intersected, with the **binding** constraint named and the others shown beneath it. `high` when the run is configured above what its own measurements support, `info` when only the graph is the limit there (`UX-2923`), `medium` when there is room to grow, `info` when it is already at its ceiling. Needs `--plane2` |
 | `memory-envelope` | varies | what this build's measured per-element peak RSS implies for `--builders` against the host's RAM — `high` when the current builders count does not fit, `medium` when one more would not, `info` otherwise. Needs `--plane2` and a capture that recorded the host's memory (`UX-104`) |
 | `swap-observed` | high | pages were written to swap while the host's CPU was oversampled — the window span and the elements building in it, from `overcommitted_intervals`' own `swapped_out` count (`UX-676`, `UX-860`). Needs a capture with a host CPU series that recorded a rising `pswpout` |
 | `costliest-binary` | info | the binary that spent the most CPU, `by_binary[0]`, when its share of measured CPU clears the 1% opportunity floor (`UX-1255`). Needs `--plane2` with per-element binaries |

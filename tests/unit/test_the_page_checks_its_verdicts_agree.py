@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from bga.consistency import PAIRS, VIOLATION_TYPE, disagreements, verdict_violations
+from bga.consistency import PAIRS, READER_NAMES, VIOLATION_TYPE, disagreements, verdict_violations
 from bga.findings import compute_headline
 from tests.browser import NO_BROWSER, Browser, find_chrome
 from tests.fixtures import topologies
@@ -95,7 +95,7 @@ def test_one_disagreement_is_one_violation_naming_both_sides(pair):
     assert violation['type'] == VIOLATION_TYPE
     row = next(r for r in PAIRS if r.pair == pair)
     assert violation['left']['verdict'] == row.left and violation['right']['verdict'] == row.right
-    assert row.left in violation['detail'] and row.right in violation['detail']
+    assert READER_NAMES[row.left] in violation['detail'] and READER_NAMES[row.right] in violation['detail']
 
 
 @pytest.mark.parametrize(
@@ -133,7 +133,7 @@ def test_the_json_and_text_reports_publish_a_disagreement():
     published = [v['pair'] for v in build_document(result)['violations'] if v.get('type') == VIOLATION_TYPE]
     assert published == ['oversubscription_vs_capacity_verdict']
     assert result.violations == before
-    assert 'verdicts disagree: utilisation.potential_oversubscription reads oversubscribed' in format_text(result)
+    assert 'verdicts disagree: What the machine cost: oversubscribed' in format_text(result)
 
 
 def _full_slots_with_fetches(tmp_path):

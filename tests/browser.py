@@ -371,6 +371,10 @@ class Browser:
         for every unignored node of those roles."""
         return self._drive(url, expression, width, height, ("--ax",))
 
+    def printed_pages(self, url, expression="null"):
+        """`UX-2933`: the A4 pages a print of `url` takes, after `expression` ran on it."""
+        return self._drive(url, expression, 1440, 900, ("--pdf",))["pages"]
+
     def journey(self, url, steps, width=1440, height=900):
         """`UX-1016`: real `Tab`/`Enter`/`Escape` key events, one
         navigated session for the whole sequence. `steps` is

@@ -139,6 +139,11 @@ refuses is one line and a build without it, where the run ended `1` with no buil
 there is not read as this build's (`UX-2633`, `UX-2684`). `bga wrap` exits `2` before the build when nothing runs from the
 temp dir (`UX-2554`), and a refused `bga snapshot` leaves no run directory (`UX-2552`).
 
+On a build whose builder slots or cores are the limit, the page, the runbook and `bga analyze` open on the same first action, with
+one saving and one command for it (`UX-2920`, `UX-2921`, `UX-2931`, `UX-2934`). `wait-category` is `high` from 15% of the wall and
+`medium` from 5%, where it was `high` at any size (`UX-2923`): a gate that keys on severity can change. Above 90 minutes a duration
+reads `2 h 17 min` (`UX-2928`). A printed report keeps its first five elements and prints 72 pages, where it was 106 (`UX-2933`).
+
 With `--trace-opens`, a full capture disk no longer ends a build step that would have passed, btrfs aside (`UX-3000`), and a
 block of paths it refuses is counted as cut and its paths logged by the next process that opens them (`UX-2680`). The CPU of
 a `buildbox-casd` behind a wrapper of any name is read, and what was missed is said (`UX-2752`, `UX-2685`).

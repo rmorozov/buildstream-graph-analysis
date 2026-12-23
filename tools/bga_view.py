@@ -1162,6 +1162,18 @@ def _inline_module(name: str) -> str:
 #: the code the browser runs is `_viewer_module()` byte for byte, and a
 #: stack trace's line is that text's line.
 MODULE_BLOCK_ID = "bga-module-gz"
+#: Base85 (RFC 1924) with `,` for `<`, which a script block cannot hold: 5 characters for 4 bytes against base64's 4 for 3.
+_MODULE_DECODE = """\
+  const digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+-;,=>?@^_`{|}~";
+  const short = (5 - packed.length % 5) % 5, words = Math.ceil(packed.length / 5);
+  const view = new DataView(new ArrayBuffer(4 * words));
+  for (let w = 0; w < words; w++) {
+    let n = 0;
+    for (let i = 0; i < 5; i++) n = n * 85 + digits.indexOf(packed[5 * w + i] ?? "~");
+    view.setUint32(4 * w, n);
+  }
+  const bytes = new Uint8Array(view.buffer, 0, 4 * words - short);
+"""
 _MODULE_LOADER = """\
 const report = document.getElementById("report");
 if (typeof DecompressionStream !== "function") {
@@ -1170,8 +1182,7 @@ if (typeof DecompressionStream !== "function") {
   report.removeAttribute("aria-busy");
 } else {
   const packed = document.getElementById("@ID@").textContent;
-  const bytes = Uint8Array.from(atob(packed), (c) => c.charCodeAt(0));
-  const code = await new Response(new Response(bytes).body
+@DECODE@  const code = await new Response(new Response(bytes).body
     .pipeThrough(new DecompressionStream("gzip"))).text();
   const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
   try {
@@ -1179,7 +1190,7 @@ if (typeof DecompressionStream !== "function") {
   } finally {
     URL.revokeObjectURL(url);
   }
-}""".replace("@ID@", MODULE_BLOCK_ID)
+}""".replace("@ID@", MODULE_BLOCK_ID).replace("@DECODE@", _MODULE_DECODE)
 
 
 def _viewer_module() -> str:
@@ -1194,7 +1205,7 @@ def _module_blocks(script: str) -> str:
     the module is page, and every page/data split reads that type.
     `mtime=0` so one tree exports one page.
     """
-    packed = base64.b64encode(gzip.compress(script.encode("utf-8"), 9, mtime=0)).decode()
+    packed = base64.b85encode(gzip.compress(script.encode("utf-8"), 9, mtime=0)).decode().replace("<", ",")
     return (
         f'<script type="application/gzip" id="{MODULE_BLOCK_ID}">'
         f'{packed}</script>\n'
@@ -1211,7 +1222,7 @@ def inflated_module(page: str) -> str:
     )
     if found is None:
         raise ValueError(f"no {MODULE_BLOCK_ID} block: not an export's page")
-    return gzip.decompress(base64.b64decode(found.group(1))).decode("utf-8")
+    return gzip.decompress(base64.b85decode(found.group(1).replace(",", "<"))).decode("utf-8")
 
 
 def _uncommented(text: str):
@@ -2050,6 +2061,8 @@ def serve(
     `bga view`s never collide and nothing is left listening on a
     predictable port.
     """
+    from bga import run_store
+
     documents = dict(documents if documents is not None else payloads(run, baseline, reanalyse))
     documents.setdefault("schemas.json", schemas_payload())
 
@@ -2099,6 +2112,8 @@ def serve(
             # So the page can offer the button only when there is something
             # behind it - a dead "Open in Perfetto" is worse than none.
             "has_timeline": offered,
+            # `UX-2936`: the process slices are drawn from the raw log alone, so its presence says which planes land.
+            **({"trace_planes": ["1", "2"] if run_store.sibling_raw_log(run) else ["1"]} if offered else {}),
             # UX-299: the threshold above which the trace is fetched by
             # Perfetto rather than copied through this page. The *size* is
             # not here, and cannot be: knowing it means rendering the

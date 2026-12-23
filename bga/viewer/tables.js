@@ -799,8 +799,9 @@ export function sortable(table, { always = false } = {}) {
       const sort = { column: th.getAttribute("data-column"), direction: next(th) };
       showSort(table, sort);
       // A head-and-tail fold is about the listing's order, which a sort replaces: open it first.
-      childrenNamed(body, "tr").find((tr) => tr.className === "fold-row" && !tr.hidden)
-        ?.querySelector?.("button")?.click?.();
+      for (const tr of childrenNamed(body, "tr")) {
+        if (tr.className === "fold-row" && !tr.hidden) tr.querySelector?.("button")?.click?.();
+      }
       // The table's own tools re-rank past a bound; with none, every row is shown and reordered here.
       const event = new CustomEvent("bga:sort", { cancelable: true, detail: sort });
       table.dispatchEvent?.(event);

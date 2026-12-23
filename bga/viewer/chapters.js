@@ -39,8 +39,8 @@
  * belongs to rather than in a bucket at the end.
  */
 
-import { duration, el, quantity, title } from "./format.js";
-import { headRow } from "./primitives.js";
+import { el, quantity, title } from "./format.js";
+import { duration, headRow } from "./primitives.js";
 
 /**
  * `UX-347`: **the distance budget, and what a folded chapter says.**
@@ -858,7 +858,10 @@ export function revealAndLand(node, behavior, at) {
   // `UX-1196`: and a head-and-tail fold whose middle holds it, through the fold's own control.
   const middle = node?.closest?.("tr[data-fold-middle]");
   if (middle?.hidden) {
-    [...(middle.parentNode?.children ?? [])].find((tr) => tr.className === "fold-row")?.querySelector?.("button")?.click?.();
+    // `UX-2924`: several stretches fold, each behind the row before it.
+    let stub = middle;
+    while (stub && stub.className !== "fold-row") stub = stub.previousElementSibling;
+    stub?.querySelector?.("button")?.click?.();
   }
   const view = node?.ownerDocument?.defaultView ?? globalThis;
   let landed = null;

@@ -196,6 +196,9 @@ def _reread_oversubscription(analyzer, result) -> None:
         peak=util.get('max_observed_concurrency') or 0,
         config_violation=config,
     )
+    capacity = result.plane2_capacity or {}
+    if capacity.get('cores_busy') is not None and capacity.get('host_cpu_count'):
+        util['cores_busy_share'] = capacity['cores_busy'] / capacity['host_cpu_count']
 
 
 def _note_plane2(result, directory, path, native_report) -> None:
@@ -328,6 +331,19 @@ def _attach_plane2_capacity(args: argparse.Namespace, analyzer, result) -> None:
     # is gated on Plane 2 being in hand anyway.
     result.capacity_recommendation = _capacity_recommendation(analyzer, result, context, native_report)
     _finish_capacity_recommendation(analyzer, result, native_report)
+    _price_the_pinned(analyzer, result)
+
+
+def _price_the_pinned(analyzer, result) -> None:
+    """UX-2920: what the elements pinned to one job can be worth at most, so their step is ranked by its own figure."""
+    pinned = (result.capacity_recommendation or {}).get('pinned_elements')
+    if pinned and getattr(result, 'slot_savings', None) is not None:
+        from bga import slot_saving
+
+        result.slot_savings = {
+            **result.slot_savings,
+            'pinned': slot_saving.replayed(analyzer.replay_scheduler, pinned),
+        }
 
 
 def _finish_capacity_recommendation(analyzer, result, native_report: dict) -> None:

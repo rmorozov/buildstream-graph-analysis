@@ -82,7 +82,7 @@ class TestNextLeadsWithTheElementStartWithNames:
         monkeypatch.setattr(
             findings_mod, 'diagnose', lambda result: {'diagnosis': findings_mod.DIAGNOSIS_CAPACITY_BOUND}
         )
-        monkeypatch.setattr(findings_mod, '_builders_actions', lambda result, by_id: [{'step': 'raise builders'}])
+        monkeypatch.setattr(findings_mod, '_fix_actions', lambda result, by_id: ([{'step': 'raise builders'}], []))
         rows = [{'element_uid': 'gcc'}, {'element_uid': 'gcc-base'}]
         found = [
             {'id': 'time-concentration', 'evidence': {'rows': rows}},

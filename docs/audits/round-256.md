@@ -31,6 +31,7 @@ runs 10 for 2. No real build was run in this round.
 |---|---|---|---|---|---|---|---|---|
 | breaker | opus-5-6 | high | UX-2658 | v1: 0 new Highs, 1 Medium, 1 Low; v1 dropped | 123k | 24 | 57.7 m | $1.42 |
 | breaker | opus-5-6 | high | UX-2658 | v2: 0 new Highs, 2 Mediums and 1 Low, all named as Residuals | 132k | 30 | 27.6 m | $1.51 |
+| breaker | opus-5-6 | high | UX-2658 | pass 3, on the joined head: 1 High (pressure counted as waiting, fixed) | 208k | 42 | 13.9 m | $2.42 |
 | session | opus-5-6 | unknown | UX-2658 | designed v1 and v2, built, 13 mutations | 166k | 42 | 75.8 m | $3.21 |
 
 ## Breaker Lows

@@ -7,8 +7,9 @@ catch-ups and the merges of every lane's pull request, once CI and review are cl
 closed        UX-2651 (the verification log's newest entry covers churn and cutoff),
               UX-2652 (the check of a scratch backlog reads its own audits),
               UX-2653 (the wide-pool cells skip when the user's pipe pages are spent),
-              UX-2657 (a second writer on the log's FIFO leaves the capture hearing)
-filed         UX-2650, UX-2651, UX-2652, UX-2653, UX-2654, UX-2657
+              UX-2657 (a second writer on the log's FIFO leaves the capture hearing),
+              UX-2659 (a directory a test makes is no path it rests on; main's bst job was red)
+filed         UX-2650, UX-2651, UX-2652, UX-2653, UX-2654, UX-2657, UX-2659
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 

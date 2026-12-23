@@ -26,6 +26,7 @@ from ._io import (
     JOBSERVER_BROKER_INTERVAL_S,
     _append_row,
     _count_tokens,
+    _cut_short,
     _dead_and_live,
     _done_marker,
     _drain_vault,
@@ -119,6 +120,7 @@ class Broker:
     surplus = 0  # UX-1454: tokens clients returned beyond their grant, kept out of the vault
     _peer_unknown: Optional[str] = None  # UX-1462 review 4: set by `stop`
     clock = staticmethod(time.monotonic)  # UX-1517: a guard scripts it
+    cut_short = False  # UX-2654: a signal ended the build
 
     def __init__(
         self,
@@ -982,7 +984,7 @@ class Broker:
             "proxy_empty_s": self._proxy_empty(),
             "t": time.time(),
         }
-        _append_row(self.ledger_path, row)
+        _append_row(self.ledger_path, row | (_cut_short(row) if self.cut_short else {}))
 
     def _proxy_empty(self) -> dict:
         return {element: round(seconds, 3) for element, seconds in sorted(self.proxy_empty_s.items())}

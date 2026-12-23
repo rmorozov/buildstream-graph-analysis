@@ -157,6 +157,12 @@ class Pool:
             self._teardown = PoolShutdown(self._controller, self._broker)
         return self._teardown
 
+    def cut_short(self) -> None:
+        """UX-2654: a signal ended the build: the final row may be short of tokens its clients still held."""
+        for worker in (self._controller, self._broker):
+            if worker is not None:
+                worker.cut_short = True
+
     def stop(self) -> PoolStopped:
         try:
             self._shutdown().stop()

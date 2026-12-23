@@ -3888,6 +3888,8 @@ def run_traced_build(
                                 show_beside, jobserver
                             )
                         try:
+                            if (interrupted and returncode is None) or (isinstance(returncode, int) and returncode < 0):
+                                pool.cut_short()
                             pool.stop()
                         except BaseException as raised:  # UX-1537: the status and the copy land first, then this
                             halted = raised

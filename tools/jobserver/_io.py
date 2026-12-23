@@ -90,6 +90,10 @@ _UNARMED = "bst never armed the keeper's C pipe: whether its tree ended clean is
 _UNSEEN = "a bst tree that did not end clean held pool tokens no ledger row names: lost unseen"
 
 
+#: UX-2654: a signal ended an unpatched build, whose clients write no row for what they held.
+_CUT_SHORT = "a signal ended the build: tokens its clients still held are named by no ledger row"
+
+
 _UNCOUNTABLE = "the vault could not be counted around a bst-scheduler refund: whether it landed is unknown"
 
 
@@ -335,6 +339,15 @@ def _dead_and_live(holders: dict, dead_unpaid: dict) -> tuple[int, int]:
     refund is owed (`debt`); only the rest is a live holder's `outstanding`."""
     dead = sum(min(owed, holders[key][1]) for key, owed in dead_unpaid.items() if key in holders)
     return dead, sum(tokens for _tool, tokens, _element in holders.values()) - dead
+
+
+def _cut_short(row: dict) -> dict:
+    """UX-2654: a final row short of tokens after a signal ended the build: null, the loss `unseen`. A surplus, a debt
+    or a token still lent is the pool's own, and stays false."""
+    if row["balanced"] is not False or row["surplus"] or row["debt"] or row["lent"]:
+        return {}
+    unseen = row["pool"] - row["vault"] - row["outstanding"]
+    return {"balanced": None, "unknown": _CUT_SHORT, "unseen": unseen} if unseen > 0 else {}
 
 
 def _shortfall(owed: int, landed: int) -> dict:

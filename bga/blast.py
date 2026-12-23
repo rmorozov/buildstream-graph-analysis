@@ -409,7 +409,7 @@ def blast(run_dir, target: str, project_dir: Optional[str] = None, measure: bool
     # UX-341: integer microseconds, kept exact.
     durations = compute_element_durations(_tasks_of(run_dir)) if measure else None
     return {
-        **answer(graph, inventory, target, project_dir, durations, run_dir),
+        **answer(graph, inventory, target, project_dir, durations),
         "read_from": "run",
         "project_targets": None,
     }
@@ -464,9 +464,7 @@ def _elements_staging(inventory: dict, key: tuple) -> set[str]:
     }
 
 
-def answer(
-    graph, inventory: dict, target: str, project_dir: Optional[str], durations: Optional[dict], run_dir=None
-) -> dict:
+def answer(graph, inventory: dict, target: str, project_dir: Optional[str], durations: Optional[dict]) -> dict:
     """The answer over a loaded graph and inventory; `durations=None` is `--no-cost`."""
     measure = durations is not None
     durations = durations or {}
@@ -512,7 +510,7 @@ def answer(
     miss, read_under = None, None
     if not direct:
         by_junction = junction and (set(), _junction_miss(junction, used), None)
-        fed, miss, read_under = by_junction or _project_file(target, project_dir, known, used, bool(inventory), run_dir)
+        fed, miss, read_under = by_junction or _project_file(target, project_dir, graph, used, bool(inventory))
         if fed:
             direct, used, shapes = fed, "include", ["include"] + shapes
 
@@ -571,13 +569,11 @@ def answer(
     }
 
 
-def _build_options(run_dir) -> tuple[dict, bool]:
+def _build_options(recorded: Optional[list]) -> tuple[dict, bool]:
     """`({name: value}, whole)` of the build's own `--option`; not `whole` where the run cannot say what else was set."""
-    try:
-        recorded = json.loads((Path(run_dir) / "graph.json").read_text(encoding="utf-8")).get("cache_fingerprint")
-        tokens = [str(token) for token in recorded["bst_global_options"]]
-    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+    if recorded is None:
         return {}, False
+    tokens = [str(token) for token in recorded]
     at = [i for i, token in enumerate(tokens) if token in ("-o", "--option") and i + 2 < len(tokens)]
     configured = any(token in ("-c", "--config") or token.startswith("--config=") for token in tokens)
     return {tokens[i + 1]: tokens[i + 2] for i in at}, not configured
@@ -629,9 +625,7 @@ def _not_a_file(target, project_dir, used, has_inventory) -> Optional[str]:
     return None
 
 
-def _project_file(
-    target, project_dir, known, used, has_inventory, run_dir
-) -> tuple[set[str], Optional[str], Optional[str]]:
+def _project_file(target, project_dir, graph, used, has_inventory) -> tuple[set[str], Optional[str], Optional[str]]:
     """UX-2845: what the project's own files say of a target no source stages: `(elements, why none, options read)`.
 
     Churn's reader answers: an include feeds the elements that read it, and no source inventory names one.
@@ -642,7 +636,8 @@ def _project_file(
     if why := _not_a_file(target, project_dir, used, has_inventory):
         return set(), why, None
     path = _in_project(target, project_dir)
-    given, whole = _build_options(run_dir)
+    given, whole = _build_options(graph.bst_global_options)
+    known = {element.uid for element in graph.elements}
     try:
         project = ProjectGraph(project_dir, given)
     except ProjectError as error:
@@ -786,18 +781,19 @@ def _junction_miss(junction: dict, resolved_as: str) -> str:
 
 
 def _read_from(answer: dict) -> list[str]:
-    """UX-1326: an answer read from the project says so, and which targets it read."""
+    """UX-1326: an answer read from the project says so, which targets it read, and under which options (UX-2845)."""
+    under = [f"  {answer['read_under']}"] if answer.get('read_under') else []
     if answer.get('read_from') != "project":
-        return []
+        return under
     targets = ", ".join(answer.get('project_targets') or []) or (
         "every element in the project (BuildStream's default: project.conf declares no `defaults: targets`)"
     )
-    return [f"  Read from the project, not a run - no snapshot here yet; `bst show` on {targets}"]
+    return [f"  Read from the project, not a run - no snapshot here yet; `bst show` on {targets}", *under]
 
 
 def _miss_lines(answer: dict) -> list[str]:
     """The answer when nothing matched: why, and never that the target rebuilds nothing (UX-2845)."""
-    lines = [f"  {said}" for said in (answer['miss'], answer.get('read_under')) if said]
+    lines = [f"  {answer['miss']}"]
     if answer.get('did_you_mean'):
         lines.append(f"  Did you mean {', '.join(answer['did_you_mean'])}?")
     return lines
@@ -831,8 +827,6 @@ def format_blast_text(answer: dict) -> str:
         f"  Rebuilds {sources_mod.format_kind_split(answer['building_count'], answer['assembling_count'])}"
         f" of {answer['element_count']} in {'the project' if answer.get('read_from') == 'project' else 'this build'}",
     ]
-    if answer.get('read_under'):
-        lines.append(f"  {answer['read_under']}")
     if answer.get('upstream_building_count'):
         lines.append(
             f"  Built on {plural(answer['upstream_building_count'], 'upstream element')} that build, "

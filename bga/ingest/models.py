@@ -502,6 +502,8 @@ class Graph:
     # UX-683: the declared foundation tier - uids validated against
     # `elements` at extraction time, never a kind-based guess.
     foundation: frozenset[str] = field(default_factory=frozenset)
+    # The build's `bst` options before the subcommand; None where the run records none (UX-2845).
+    bst_global_options: Optional[list[str]] = None
 
     # Derived metrics (computed during analysis)
     in_degree: dict[str, int] = field(default_factory=dict)

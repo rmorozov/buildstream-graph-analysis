@@ -1278,7 +1278,7 @@ def _low_cores_step(joined: ElementJoin, impact: str, starved: Optional[bool]) -
 
 def _cores_busy_steps(joined: ElementJoin, impact: str, starved: Optional[bool], unused: bool) -> list[tuple]:
     """What its cores busy says; at or over the compute-bound line a negative result, so the reader stops looking."""
-    if joined.cores_busy < _COMPUTE_BOUND_CORES:
+    if (joined.cores_busy or 0.0) < _COMPUTE_BOUND_CORES:
         return _low_cores_step(joined, impact, starved)
     return [] if unused else _compute_bound_step(joined, impact, starved)
 

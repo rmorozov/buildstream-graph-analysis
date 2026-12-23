@@ -348,6 +348,14 @@ def test_a_refused_report_is_said_and_no_half_of_it_is_kept(tmp_path, capsys, mo
     assert tracer._report_kept(str(out), {"a": 1}, None) and json.loads(out.read_text()) == {"a": 1}
 
 
+def test_a_refused_file_that_cannot_be_removed_is_emptied(tmp_path, monkeypatch):
+    out = tmp_path / "plane2.json"
+    out.write_text('{"proc')
+    monkeypatch.setattr(tracer.os, "remove", _raising(PermissionError(errno.EACCES, "not our directory")))
+    tracer._discard(str(out))
+    assert out.read_text() == ""
+
+
 def test_a_report_keeps_the_mode_the_link_and_the_long_name_it_was_given(tmp_path):
     real, link, long = tmp_path / "real.json", tmp_path / "p.json", tmp_path / ("n" * 246 + ".json")
     real.write_text("{}")

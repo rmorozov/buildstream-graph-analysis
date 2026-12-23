@@ -20,10 +20,10 @@ kept. `exitrace`, 900 runs: every cut block was told and no partial path kept.
 ## The gates
 
 - **Design**: one breaker pass, 18 findings, answered in the Decision before the build.
-- **Code**: two breaker passes, 3 new Highs. Both Highs of the first and the one of the second were a figure or a verdict
+- **Code**: three breaker passes, 3 new Highs, none in the last. Both Highs of the first and the one of the second were a figure or a verdict
   read from an input known to be short; the rule is now the Decision's last invariant.
 - **Verifiers**: two, blind to each other; the wider one found 15 existing tests red and two cuts in a row read as whole.
-- **Mutations**: 111, each red. The first list of 78 ran beside a guard that was red without them, in a process of its
+- **Mutations**: 113, each red. The first list of 78 ran beside a guard that was red without them, in a process of its
   own; every one was run again over a green baseline.
 - **Speed**: 67 MB of paths, the record pass 0.69 s against 0.50 to 0.63 s on main, the opens pass 0.94 against 0.89.
 
@@ -34,7 +34,8 @@ kept. `exitrace`, 900 runs: every cut block was told and no partial path kept.
 | breaker | opus-5-6 | high | UX-2632 | design pass: 18 findings, all answered before the build | 146k | 26 | 4.6 m | $1.54 |
 | verifier | haiku-5-5 | high | UX-2632 | blind: six rows hold, three in part | 211k | 94 | 12.7 m | $0.79 |
 | verifier | opus-5-6 | high | UX-2632 | 15 existing tests red, two Highs; every one answered | 553k | 64 | 36.1 m | $4.48 |
-| breaker | opus-5-6 | high | UX-2632 | two code passes: 3 new Highs, 14 findings, all answered | 482k | 62 | 38.1 m | $4.83 |
+| breaker | opus-5-6 | high | UX-2632 | three code passes: 3 new Highs, all answered; the last pass found none | 784k | 68 | 63.9 m | $6.76 |
+| session | opus-5-6 | unknown | UX-2632 | nine rows shaped, built, falsified and closed; one filed | 920k | 239 | 96.8 m | $19.27 |
 
 ## Breaker Lows
 

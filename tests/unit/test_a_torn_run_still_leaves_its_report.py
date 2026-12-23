@@ -217,7 +217,7 @@ def test_two_cuts_in_a_row_leave_no_set_read_as_whole():
     """Every cut of `a.bst`'s last block, then every cut of `b.bst`'s, then a whole record or the log's end."""
     before, first, second = "".join(WHOLE), _opens(["/a3", "/a4"]), _opens(["/b3", "/b4"], "b.bst", 3)
     for at in range(len("OPENS "), len(first)):
-        for then in range(len("OPENS "), len(second)):
+        for then in range(1, len(second)):
             for after in ("", _record("START", 7, 5.0, "c.bst")):
                 _, opens = _read(before + first[:at] + second[:then] + after)
                 where = (first[:at][-20:], second[:then][-20:], after[:5])

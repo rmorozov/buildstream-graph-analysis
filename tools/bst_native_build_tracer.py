@@ -490,7 +490,10 @@ def _discard(target: str) -> None:
     """Remove a regular file, through a link; never a device."""
     with contextlib.suppress(OSError):
         if stat.S_ISREG(os.stat(target).st_mode):
-            os.remove(os.path.realpath(target))
+            try:
+                os.remove(os.path.realpath(target))
+            except OSError:  # its directory is not ours to write in: emptied, no half of it reads as the whole
+                os.truncate(target, 0)
 
 
 @contextlib.contextmanager
@@ -3297,8 +3300,7 @@ def _dump_whole(path: str, dump, keep: bool = False) -> None:
         _replace_whole(path, dump, before)
     except BaseException as error:
         if not keep and not isinstance(error, PermissionError):
-            with contextlib.suppress(OSError):
-                os.unlink(path)  # a failed dump leaves no file that could pass for this run's
+            _discard(path)  # a failed dump leaves no file that could pass for this run's
         if isinstance(error, OSError) and error.filename is None:
             error.filename = path  # a kernel ENOSPC names nothing
         raise
@@ -3773,7 +3775,7 @@ def run_traced_build(
             env.pop("BST_TRACE_WRAPPER_MODE", None)
 
         interrupted = False
-        returncode: Optional[int] = None
+        returncode: Any = None  # bound by the build's wait alone
         failed = [] if lost_books is None else lost_books  # UX-1827: each teardown write that failed, in order
 
         def copy_out(interrupts):
@@ -3938,7 +3940,9 @@ def run_traced_build(
                                     failed,
                                 )
                             for target, error in failed:  # said here: a refused raw log may be what is raised
-                                why = error if getattr(error, "errno", 1) else error.args[0]  # shutil.Error has none
+                                why = (
+                                    error if getattr(error, "errno", 1) or not error.args else error.args[0]
+                                )  # shutil.Error has none
                                 print(f"Warning: a record of this capture was lost: {target}: {why}", file=sys.stderr)
                             fault = fault or next((error for _, error in failed if isinstance(error, OSError)), None)
                     if halted is not None:
@@ -4247,32 +4251,35 @@ class OpensReader:
             ):
                 self._add(text[:-1].split("\n"))
                 continue
-            # The slow walk: UX-169's per-line rules, unchanged.
-            paths, held = [], 0
-            for index, line in enumerate(block):
-                if line.startswith(("START ", "END ")) or _OPENS_HEADER_RE.match(line.rstrip("\r\n")):
-                    # Cut short - the process was killed mid-write, or a
-                    # header arrived mid-block; the rest is ordinary input.
-                    pending[:0] = block[index:]
+            self._walk(block, remaining, pending)
+
+    def _walk(self, block: list[str], remaining: int, pending: list[str]) -> None:
+        """The slow walk: UX-169's per-line rules; what does not belong to the block goes back to `pending`."""
+        paths, held = [], 0
+        for index, line in enumerate(block):
+            if line.startswith(("START ", "END ")) or _OPENS_HEADER_RE.match(line.rstrip("\r\n")):
+                # Cut short - the process was killed mid-write, or a
+                # header arrived mid-block; the rest is ordinary input.
+                pending[:0] = block[index:]
+                break
+            if line[:1] != "/":
+                if _spliced_at(line) >= 0 or (self._ended and not line.endswith("\n")):
+                    pending[:0] = block[index:]  # another cut record, right after a cut that fell between two paths
                     break
-                if line[:1] != "/":
-                    if _spliced_at(line) >= 0 or (self._ended and not line.endswith("\n")):
-                        pending[:0] = block[index:]  # another cut record, right after a cut that fell between two paths
-                        break
-                    held += 1  # a path's own newline makes a second line, counted in `unique=`
-                    continue
-                spliced = _spliced_at(line)
-                if spliced >= 0:  # the next append ran on from a path cut short
-                    self.unnamed_cuts += _hides_a_cut(line[:spliced])
-                    pending[:0] = [line[spliced:], *block[index + 1 :]]
-                    break
-                if self._ended and not line.endswith("\n"):
-                    break  # the log ends inside this path
-                paths.append(line.rstrip("\r\n"))
-            self._add(paths)
-            if len(paths) + held < remaining:
-                self._cut(self._entry)
-                self.unnamed_cuts += not pending  # the log ends here: on a full disk every later block is lost whole
+                held += 1  # a path's own newline makes a second line, counted in `unique=`
+                continue
+            spliced = _spliced_at(line)
+            if spliced >= 0:  # the next append ran on from a path cut short
+                self.unnamed_cuts += _hides_a_cut(line[:spliced])
+                pending[:0] = [line[spliced:], *block[index + 1 :]]
+                break
+            if self._ended and not line.endswith("\n"):
+                break  # the log ends inside this path
+            paths.append(line.rstrip("\r\n"))
+        self._add(paths)
+        if len(paths) + held < remaining:
+            self._cut(self._entry)
+            self.unnamed_cuts += not pending  # the log ends here: on a full disk every later block is lost whole
 
     def _cut(self, entry: dict) -> None:
         """UX-1611: a block short of its `unique=`: its element's read set is not whole."""
@@ -4585,7 +4592,7 @@ def _is_a_stub(line: str, *heads: str) -> bool:
 
 
 _HEADS = ("START ", "END ", "OPENS ")
-_STUB_RE = re.compile("(?:START|END|OPENS) ")
+_STUB_RE = re.compile("(?:START|END|OPENS) |(?:S(?:T(?:A(?:RT?)?)?)?|E(?:ND?)?|O(?:P(?:E(?:NS?)?)?)?)$")
 
 
 def _hides_a_cut(prefix: str) -> bool:

@@ -59,7 +59,7 @@ Files:     tools/bst_native_build_tracer.py tools/bga_snapshot.py tools/bga_doct
            bga/public_names.py
 Guard:     test_a_torn_run_still_leaves_its_report.py (rows, lines, blocks); test_a_failed_copy_ends_no_other_copy.py
            (copies, reader start, samplers); test_an_undeclared_element_path_is_the_project_root.py
-Mutation:  111, one per check named above, in the Outcome
+Mutation:  113, one per check named above, in the Outcome
 Class:     product (R1, R4)
 Invariant: Every book the shim wrote is copied unless its own copy failed, and a failure is named. No part of a cut
            record is read as a value, and no cut record goes uncounted. A sampler or a log reader that cannot start
@@ -153,6 +153,12 @@ lost diagnostics file read as "the shim ran 0 times" (now "not known"); `[Errno 
 Lows left: a hard link to the report keeps the old bytes; a START cut just after a space in `cmd=` takes the next record
 into its argv, with every set withheld and that process unsaid (4 of 104 cut points).
 
+### Code pass 3 (breaker, opus, 2026-12-23, on 96917be85): new Highs: 0
+
+No Medium either; passes 1 and 2 are closed. Three Lows, answered: a second cut of 1 to 5 bytes went unseen (any tail that
+may start a head now marks every element); a half report in a directory not ours to write in stayed (now emptied); an
+`OSError()` with no arguments broke the line that names the loss.
+
 ## Required Fix
 
 The three reads of that log in `tools/bst_native_build_tracer.py` (lines 2695, 10674, 10691) skip a row they cannot parse and the report counts the rows skipped.
@@ -180,16 +186,16 @@ a lost ledger, in bga analyze        first commit  held -> "offered, not drawn" 
 67 MB of paths, the record pass      main  0.50 to 0.63 s     here  0.69 s
 ```
 
-### Mutations verified red and reverted (111)
+### Mutations verified red and reverted (113)
 
 | checks removed or reversed | count | reddened |
 |---|---|---|
 | a row or a line that does not parse, its range, its count, a record run on from a cut one | 21 | `test_a_torn_run_still_leaves_its_report.py` |
-| a cut block or header: its paths, its mark, a mark for every element, two cuts in a row | 23 | the same |
+| a cut block or header: its paths, its mark, a mark for every element, two cuts in a row | 24 | the same |
 | what is published: `unreadable`, `lost_records`, `cut`, `bga analyze`'s line, disclosure | 9 | the same |
 | each copy's guard, its removal, its message, samplers, the exit status, `bga snapshot`'s | 30 | `test_a_failed_copy_ends_no_other_copy.py` |
 | a lost file: ledger, status, decisions, diagnostics, verdicts, advice | 11 | the same |
-| the report: an earlier run's, the rewrite, a pipe, a long name, the archive | 9 | the same |
+| the report: an earlier run's, the rewrite, a pipe, a long name, the archive | 10 | the same |
 | `element-path` | 8 | `test_an_undeclared_element_path_is_the_project_root.py` |
 
 A first list of 78 ran in single-process pytest beside a guard that was red with no mutation (`platform.platform()` asks

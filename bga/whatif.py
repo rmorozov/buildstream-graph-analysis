@@ -50,9 +50,10 @@ CONVENTION = (
 
 #: UX-2841: the capacity-bound run's, where the chain alone is no bound: a full slot is worth more than it says.
 CONVENTION_AT_BUILDERS = (
-    "This build is short of builder slots, so the first figure replays the run at its own builders with the selected "
-    "builds instant. Every other build keeps its recorded length; with fewer neighbours they would run faster. The "
-    "second is the critical path alone, as if every ready element had a slot. A re-capture is still the ground truth."
+    "This build is short of slots, so the first figure replays the run at its own builder, download and upload slots "
+    "with the selected builds instant. Every other build keeps its recorded length; with fewer neighbours they would "
+    "run faster. The second is the critical path alone, as if every ready element had a slot. A re-capture is still "
+    "the ground truth."
 )
 
 
@@ -199,7 +200,7 @@ def render(document: dict) -> list[str]:
                 f"{slots['makespan_after_us'] / 1e6:.3f}s ({_saved(slots['saving_us'])})"
             )
         lines.append(
-            f"  {'With unlimited builders: ' if slots else 'Makespan '}{projected['baseline_makespan_us'] / 1e6:.3f}s -> "
+            f"  {'On the chain alone: ' if slots else 'Makespan '}{projected['baseline_makespan_us'] / 1e6:.3f}s -> "
             f"{projected['makespan_after_us'] / 1e6:.3f}s "
             f"(saves {projected['joint_saving_us'] / 1e6:.3f}s)"
         )

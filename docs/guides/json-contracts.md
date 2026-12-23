@@ -676,7 +676,7 @@ and on the golden fixture the two figures already differ.
 
 "Fixed" means the element becomes instant, over this run's measured
 durations, with nothing else assumed to change — an upper bound, not a
-forecast. Where builder slots set the wall, the path is no bound: the
+forecast. Where slots set the wall, the path is no bound: the
 same selection is replayed at the run's own builders beside it
 (`UX-2841`). The convention travels in every answer. A selection with an
 element the run does not know, one with no measured duration, or an

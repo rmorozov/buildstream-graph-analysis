@@ -98,7 +98,7 @@ pseudonym that spells a real name by chance is drawn again instead of refusing t
 refuses a capture that measured 1430 (`UX-2718`). A capture with a `notparallel` element whose processes overlap exports
 too (`UX-2840`).
 
-On a build whose builder slots set the wall, savings are replayed at its own builders: `bga analyze` names the elements
+On a build whose slots set the wall, savings are replayed at its own builders: `bga analyze` names the elements
 worth most to shorten that way instead of by blast radius, and `bga whatif` and the page print that figure first
 (`UX-2841`). The first action no longer promises a wall below the CPU this build used over its cores (`UX-2842`).
 An element with few cores busy whose processes were waiting for a free core is called that, not "waiting, not

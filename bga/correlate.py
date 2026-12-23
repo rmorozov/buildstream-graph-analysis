@@ -1029,7 +1029,12 @@ def _compute_bound_step(joined: ElementJoin, impact: str, starved: Optional[bool
     """UX-1358/UX-1397/UX-2570: "already compute-bound" only when no serial, sampled or measured starved step has a line."""
     serial = _serial_step(joined, impact)
     steps = [serial] if serial else []
-    for finding_id, body in _starved_summary(joined.starved, joined.siblings):
+    sampled = _starved_summary(joined.starved, joined.siblings)
+    if starved and not any(reading != 'contention-not-measured' for reading, _ in sampled):
+        # The hook measured the wait, so a sampling gap neither hides it nor calls it unmeasured.
+        sampled = []
+        steps.append(_core_wait_step(joined, f"{impact}, and runs at {joined.cores_busy:.2f} cores busy —"))
+    for finding_id, body in sampled:
         steps.append(
             (
                 _EVIDENCE_PARALLELISM,
@@ -1037,8 +1042,6 @@ def _compute_bound_step(joined: ElementJoin, impact: str, starved: Optional[bool
                 f"{impact} — {_STARVED_HEADS[finding_id]}: {body}, so this does not call it compute-bound",
             )
         )
-    if starved and not joined.starved:
-        steps.append(_core_wait_step(joined, f"{impact}, and runs at {joined.cores_busy:.2f} cores busy —"))
     return steps or [
         (
             _EVIDENCE_PARALLELISM,

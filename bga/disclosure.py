@@ -286,7 +286,7 @@ VOCABULARIES = {
                 "Resolving elements",
                 "Initializing remote caches",
                 "Query cache",
-                # BuildStream 2.8.2 times these too, the last only when casd takes over 0.5 s to end
+                # the last only when casd takes over 0.5 s to end
                 "Checking sources",
                 "Loading artifacts",
                 "Querying remotes for cached status",

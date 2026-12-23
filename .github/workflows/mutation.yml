@@ -17,6 +17,7 @@ on:
 jobs:
   mutate-touched:
     runs-on: ubuntu-latest
+    timeout-minutes: 360  # the runner's own ceiling; `UX-3140`: the week's run no longer fits it
     # Direct-push, not a PR: the ledger is an append-only filing (never
     # a gate), so a PR would need a human review of a table nobody is
     # asked to act on. Revisit if `UX-698` gives this a shared shelf

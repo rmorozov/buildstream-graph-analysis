@@ -39,3 +39,18 @@ def test_a_suite_step_before_the_sysctl_is_found():
 
 def test_a_tier_is_not_the_suite():
     assert unprotected({"jobs": {"t": {"steps": [{"run": "PYTEST_XDIST= make test-small"}]}}}) == []
+
+
+def unlimited(workflow):
+    """`UX-2759`: the jobs that state no `timeout-minutes` within GitHub's own 360."""
+    limits = {job: body.get("timeout-minutes") for job, body in (workflow.get("jobs") or {}).items()}
+    return [job for job, limit in limits.items() if not isinstance(limit, int) or not 0 < limit <= 360]
+
+
+def test_every_job_states_its_limit():
+    found = {
+        path.name: unlimited(yaml.safe_load(path.read_text(encoding="utf-8")))
+        for path in sorted((REPO / ".github/workflows").glob("*.yml"))
+    }
+    assert len(found) >= 7
+    assert {name: jobs for name, jobs in found.items() if jobs} == {}, "one stalled step may hold a runner for 6 hours"

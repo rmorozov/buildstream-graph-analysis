@@ -4,6 +4,8 @@
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 
+**Invariant:** a path the program opened is in the log, or the log says a block or a path was lost.
+
 ## Motivation
 
 `record_open` in `tools/native_trace/hook.c` takes a slot and an arena offset with plain reads, so two threads write over one
@@ -16,6 +18,27 @@ another. Threads that each open distinct files, 20 runs, every one with a loss a
 
 A dependency only a multi-threaded linker or indexer reads can then be called unused. `flush_open_window` also empties what
 another thread added since the block was copied.
+
+## Decision
+
+```text
+Amended:   (v2, after the design pass.) `left` counts the threads that are leaving, a hash is trusted only while it is
+           zero, a counter moved past the leaving write is said by a block of its own, and an opener looks 200 times before
+           it goes without the window.
+Route:     One try-lock a window. Whoever holds it appends, or writes a full window and empties it. Whoever does not get it in
+           200 looks (an append is over sooner) writes its own path as a block of one line under the window's identity, as a snapshot does: the reader takes
+           the largest counters and the union of paths. Nobody waits; a holder that never comes back (a vfork child
+           killed there) costs one short write per new path and no path. A path already in the window's hashes or the
+           sandbox's table is not written again; a hash is stored after its line.
+           Leaving (exec, `_exit`, the destructor): `left` is set first, then the window is written, under the lock if it is
+           free and as a snapshot if not. An appender reads `left` after it published its line, and with it set writes the
+           line itself: either the leaver's copy holds it or its own block does (both sequentially consistent).
+           `sending` goes: only the holder uses the second buffer.
+Rejected:  A lock-free arena (fetch_add for the space, a flag a line): a flush must know every reserved line is finished, and
+           one that never is must be waited for or lost. A window a thread: 2 MiB each, and a thread's end to catch.
+           Counting a lost race in `dropped`: it withholds every verdict of a threaded linker's element.
+Proof:     the two runs in the Motivation lose nothing in 20 of 20; one thread's opens cost an exchange and a store more.
+```
 
 ## Decomposition
 

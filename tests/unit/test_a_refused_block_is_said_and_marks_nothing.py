@@ -60,7 +60,7 @@ int main(int argc, char **argv) {
     close(open(argv[2], O_RDONLY));
     if (!strcmp(argv[1], "filtered")) {
         int calls[] = {SYS_mknodat, SYS_fchmodat, SYS_unlinkat, SYS_mmap,     SYS_munmap,
-                       SYS_fstat,   SYS_ftruncate, SYS_fallocate, SYS_pwrite64, SYS_rt_sigprocmask};
+                       SYS_fstat,   SYS_ftruncate, SYS_fallocate, SYS_pwrite64, SYS_prlimit64};
         for (unsigned i = 0; i < sizeof(calls) / sizeof(*calls); i++) deny(calls[i]);
         _exit(0);
     } else if (!strcmp(argv[1], "small-stack")) { /* a handler that leaves on 8 KiB: `SIGSTKSZ`, as programs have it */
@@ -123,7 +123,7 @@ class Sandbox:
         env = {k: v for k, v in os.environ.items() if not k.startswith("BST_TRACE")}
         env |= {"LD_PRELOAD": str(self.built / "hook.so"), "BST_TRACE_LOG": str(log or self.log)}
         env |= {"BST_TRACE_OPENS": "1", "BST_TRACE_ELEMENT": element, "BST_TRACE_INVOCATION": "7"}
-        env["BST_TRACE_OPENS_SEEN"] = str(table or self.table)
+        env |= {"BST_TRACE_OPENS_SEEN": str(table or self.table), "BST_TRACE_OPENS_REFUSED": str(self.refused)}
         return subprocess.run(argv, env=env, capture_output=True, text=True, preexec_fn=preexec)
 
     def actor(self, how, *deps, **kwargs):
@@ -220,7 +220,7 @@ def test_a_handler_on_a_small_stack_still_leaves(box, log):
 
 @pytest.mark.parametrize("log", [None, "/dev/full"], ids=["lands", "refused"])
 def test_a_filter_that_kills_new_calls_kills_no_step(box, log):
-    """A refusal, and the block that says one, call only `openat`, `writev` and `close`, past the fd limit apart."""
+    """A refusal, and the block that says one, call only `openat`, `writev`, `rt_sigprocmask` and `close`, past the fd limit apart."""
     box.run("cat", box.dep("dep0"), log="/dev/full")
     done = box.actor("filtered", box.dep("dep1"), log=log)
     assert done.returncode == 0, done.returncode  # 77: the filter itself was refused

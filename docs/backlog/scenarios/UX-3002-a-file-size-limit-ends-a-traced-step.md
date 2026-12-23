@@ -4,11 +4,30 @@
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 
+**Invariant:** no write of the hook's changes what the program it watches is sent, or its exit.
+
 ## Motivation
 
 A recipe under `ulimit -f` runs with that limit on the hook's log too. Once the log is past it, the hook's own write raises
 SIGXFSZ in the program it watches: a 2,000,000-byte log, `ulimit -f 1024`, `cat dep1` exits 153 before it prints a byte, and 0
 without the hook. Sizing the shared path table past the limit does the same.
+
+## Decision
+
+```text
+Amended:   (v2, after the design pass.) Every signal is blocked, not SIGXFSZ alone: a handler inside the section could
+           `longjmp` or exec with the mask.
+Route:     Every write of the hook's to the log, and the table's `fallocate`, runs with signals blocked in its thread. The kernel
+           sends that signal to the writing thread alone, so on EFBIG it is taken back with a zero `rt_sigtimedwait`, then
+           the thread's mask is put back. One that was pending before, in a program that blocks it, is left: it is looked
+           for only when the old mask held it. Raw calls, no name a program may own. The record is refused as on a full
+           disk, `UX-2680`'s file and stub included.
+Rejected:  Reading the limit first: another process appends between the reading and the write, and a shell that sets its own
+           `ulimit -f` is past the constructor. Wrapping `setrlimit`: a name a program may own, and `prlimit` from outside.
+           Blocking only under a finite limit: the same two.
+Proof:     two more calls a write, `rt_sigprocmask` twice. A filter that kills on them and allows openat, writev, getppid and
+           getrusage would end a step; libmagic's allows both signal calls and neither `prlimit64` nor `sigpending`.
+```
 
 ## Decomposition
 

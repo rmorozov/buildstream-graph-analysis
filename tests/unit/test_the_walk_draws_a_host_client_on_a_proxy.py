@@ -31,8 +31,9 @@ ACTORS = (
 )
 
 #: Walk seeds a test walks by number, each trace's digest since `UX-2611` took admission out of the walk: `_digest`.
+#: 187's since `UX-2613`: its ledger is cut, and the broker looks at the proxy where it paid.
 #: A seed only a docstring names was read before that, and is a script there.
-PINNED = {3: "ec0e35fb41aa1ad3", 187: "ecf2c479197190ba", 4766: "533c388f617a27cb", 5099: "17e992abacc3cf4f"}
+PINNED = {3: "ec0e35fb41aa1ad3", 187: "007e4b19bb018e67", 4766: "533c388f617a27cb", 5099: "17e992abacc3cf4f"}
 #: 301 reds only with `UX-1881` released; the four after it are the scheduler tier's.
 OFF = [*PINNED, 301, 14, 24, 36, 147]
 
@@ -172,12 +173,12 @@ def test_defer_doubles_schedule_is_reached_by_seed_37(tmp_path, monkeypatch):
     assert harness.drawn["an audit met a dead untagged host holder of a deferred exit"] > 0
 
 
-@pytest.mark.parametrize("seed", [25, 476])
+@pytest.mark.parametrize("seed", [25, 546])
 def test_a_seed_reds_once_the_exit_pays_a_live_holder_again(tmp_path, monkeypatch, seed):
     """UX-2083: a look that finds nobody alive, and the exit pays a token its holder still has."""
     jobserver_harness.walk(tmp_path / "fixed", monkeypatch, seed)
     monkeypatch.setattr(_broker.Broker, "_living", lambda self, element: ({}, 0))
-    with pytest.raises(Violation, match="'s exit pays 2, a live holder's among them|refunded 2 for"):
+    with pytest.raises(Violation, match="'s exit pays 1, a live holder's among them|refunded 2 for"):
         jobserver_harness.walk(tmp_path / "reverted", monkeypatch, seed)
 
 

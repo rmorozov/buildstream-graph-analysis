@@ -328,7 +328,7 @@ def test_an_exit_read_that_recovers_after_the_next_grant_pays_each_hold_once(mak
     with monkeypatch.context() as unseen:  # UX-2083: a holder the exit cannot vouch for is paid by it
         unseen.setattr(broker_mod, "_holder_lives", lambda key: False)
         broker.note_done("e")
-    assert broker._unclosed == {"e"}
+    assert set(broker._unclosed) == {"e"}
     rig.start("e", "n2")
     broker.tick()  # the tail read recovers inside this tick
     rig.take(rig.proxy["e"], holder.pid)

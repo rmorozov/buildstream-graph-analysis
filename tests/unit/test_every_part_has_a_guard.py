@@ -92,6 +92,8 @@ ANALYSIS_ADDITIONS = {
     "by_junction",
     # `UX-1401`: the pruning edges, read only by the `pruning-edge` finding.
     "pruning_edges",
+    # `UX-2841`: the replayed savings, read only by the `slot-saving-ranking` finding.
+    "slot_savings",
 }
 
 # Likewise for 32.1's six against what `load_run_context` reads.

@@ -12,7 +12,7 @@
  */
 import { commandLine, identify, labelFor } from "./controls.js";
 import {
-  SVG, svg, seconds, mib, bar, OVERVIEW_SHOWN, elementAnchor, findingAnchor, plainValue,
+  SVG, svg, duration, mib, bar, OVERVIEW_SHOWN, elementAnchor, findingAnchor, plainValue,
 } from "./primitives.js";
 import {
   SCALE, GRADE_ANNOTATION, GRADE_EXHIBIT, exhibitAxis, exhibitTwin,
@@ -614,11 +614,14 @@ function wireReaderControl(payload, slot) {
   // dash hides with it rather than standing alone before an empty span.
   const sep = document.createElement("span");
   sep.textContent = " — ";
+  sep.setAttribute("data-role", "reader-sep");
   const questionFor = (value) => readers.find((e) => e.id === value)
     ?.question ?? "";
   const setQuestion = (value) => {
     const text = questionFor(value);
     question.textContent = text;
+    // `UX-2927`: the compact header has no room for the question, so the control carries it.
+    select.title = text;
     sep.hidden = !text;
   };
   select.addEventListener?.("change", () => {
@@ -720,7 +723,7 @@ export function renderDecision(payload, investigate = null, copy = null,
     detail.className = "num";
     detail.setAttribute("data-field", `headline.${key}`);
     detail.setAttribute("data-raw", String(value));
-    detail.textContent = kind === "duration_us" ? seconds(value) : String(value);
+    detail.textContent = kind === "duration_us" ? duration(value) : String(value);
     split.append(term, detail);
   }
   if (split.children?.length) section.append(split);
@@ -891,9 +894,9 @@ function actionRow(action, investigate, whyBlock = null, rate = null) {
   }
 
   // UX-1274: a replayed gain is said as a replay and priced a day as a saving is; a reach is not priced.
-  const [field, text] = typeof action.saving_us === "number" ? ["saving_us", `saves ${seconds(action.saving_us)}`]
+  const [field, text] = typeof action.saving_us === "number" ? ["saving_us", `saves ${duration(action.saving_us)}`]
     : typeof action.replayed_delta_us === "number"
-      ? ["replayed_delta_us", `replays ${seconds(action.replayed_delta_us)} shorter`]
+      ? ["replayed_delta_us", `replays ${duration(action.replayed_delta_us)} shorter`]
       : typeof action.downstream_count === "number"
         ? ["downstream_count", `${tally(action.downstream_count)} downstream`] : [];
   if (field) {

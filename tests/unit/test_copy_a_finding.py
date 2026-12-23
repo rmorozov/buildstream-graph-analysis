@@ -100,12 +100,12 @@ class TestTheEvidenceIsInItsDeclaredUnit:
         """Asserted against the payload's own number, not a literal."""
         finding = _finding(report, "wait-category")
         published = finding["evidence"]["category_us"]
-        assert f"category_us {shown.duration(published)}" in finding["copy_text"]
+        assert f"Time waiting {shown.duration(published)}" in finding["copy_text"]
 
     def test_a_share_reads_as_a_percentage(self, report):
         finding = _finding(report, "wait-category")
         published = finding["evidence"]["share"]
-        assert f"share {shown.share(published)}" in finding["copy_text"]
+        assert f"Share {shown.share(published)}" in finding["copy_text"]
 
     def test_two_keys_are_never_reduced_to_one_label(self, report):
         """`category` and `category_us` are different numbers. A first
@@ -113,9 +113,8 @@ class TestTheEvidenceIsInItsDeclaredUnit:
         "category" - two numbers under one name is worse than an ugly
         one."""
         text = _finding(report, "wait-category")["copy_text"]
-        assert "category_us " in text
-        assert "\n  category " in text
-        assert text.count("category") >= 2
+        assert "\n  Time waiting " in text
+        assert "\n  Category " in text
 
     def test_a_nested_value_is_left_out_rather_than_dumped(self, ranking):
         """`blast_radius` is a dict of dicts. A first draft rendered it
@@ -142,7 +141,7 @@ class TestItCarriesWhatAReaderWouldRetype:
     def test_the_published_next_step_for_that_finding(self, ranking):
         finding = _finding(ranking, "blast-radius-ranking")
         step = next(s for s in ranking["next_steps"] if s["follows_from"] == "blast-radius-ranking")
-        assert f"Next: {' '.join(step['argv'])}" in finding["copy_text"]
+        assert f"Next: {finding['step']['text']}\n    {' '.join(step['argv'])}" in finding["copy_text"]
 
     def test_a_finding_with_no_step_gets_no_next_line(self, report):
         finding = _finding(report, "confidence")

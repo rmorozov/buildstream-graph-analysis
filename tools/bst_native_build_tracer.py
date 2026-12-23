@@ -3344,6 +3344,11 @@ def _write_pool_status(
             _dump_status(broker_status_path, dataclasses.asdict(stopped.broker))
 
 
+def _signal_ended(interrupted, returncode) -> bool:
+    """UX-2654: whether a signal ended the build: bga raised out of its wait, or `bst`'s status is a signal's."""
+    return bool(interrupted) if returncode is None else isinstance(returncode, int) and returncode < 0
+
+
 def _logged_build(project_dir: str, cmd: list, path: str, failed: list, **how) -> Optional[int]:
     """The build under its wrapped log. A refused log is one more record lost (UX-1827): what the build ran is in the trace."""
     returncode: Optional[int] = None
@@ -3952,6 +3957,8 @@ def run_traced_build(
                                 show_beside, jobserver
                             )
                         try:
+                            if _signal_ended(interrupted, returncode):
+                                pool.cut_short()
                             pool.stop()
                         except BaseException as raised:  # UX-1537: the status and the copy land first, then this
                             halted = raised
@@ -8453,6 +8460,24 @@ def detect_named_but_unobserved(project_dir: Optional[str], elements: list[str],
     }
 
 
+def _build_deps_of(data: dict) -> list[str]:
+    """The build dependencies one element's `depends:` and `build-depends:` name, each once (`UX-2843`)."""
+    deps: dict[str, None] = {}
+    for key in ("depends", "build-depends"):
+        entries = data.get(key)
+        for entry in entries if isinstance(entries, list) else []:
+            # Shorthand `- foo.bst` in `depends:` is a build and a runtime dependency.
+            names, junction = entry, None
+            if isinstance(entry, dict):
+                if entry.get("type") == "runtime":
+                    continue
+                names, junction = entry.get("filename"), entry.get("junction")
+            for name in names if isinstance(names, list) else [names]:
+                if name:
+                    deps[f"{junction}:{name}" if junction else str(name)] = None
+    return list(deps)
+
+
 def read_declared_build_deps(project_dir: str, elements: list[str]) -> dict[str, list[str]]:
     """`{element: [directly declared build dependencies]}`, read from the
     element files themselves.
@@ -8480,18 +8505,7 @@ def read_declared_build_deps(project_dir: str, elements: list[str]) -> dict[str,
         data = read_element_yaml(path)
         if data is None:
             continue
-        deps: list[str] = []
-        for entry in data.get("depends") or []:
-            if isinstance(entry, str):
-                # Shorthand `- foo.bst` defaults to a build+runtime dep.
-                deps.append(entry)
-            elif isinstance(entry, dict):
-                if entry.get("type") == "runtime":
-                    continue
-                name = entry.get("filename")
-                if name:
-                    deps.append(name)
-        declared[element] = deps
+        declared[element] = _build_deps_of(data)
     return declared
 
 
@@ -8946,7 +8960,8 @@ def compute_declared_vs_used(
             "is skipped, since a stat/access probe is not recorded. A relative open is joined "
             "against its opener's cwd and matched like an absolute one, but "
             "a path reached under another spelling - a symlink alias - is "
-            "not matched, since the join is lexical and never resolves one."
+            "not matched, since the join is lexical and never resolves one. A "
+            "dependency that an include or an option adds is not compared."
         ),
     }
 

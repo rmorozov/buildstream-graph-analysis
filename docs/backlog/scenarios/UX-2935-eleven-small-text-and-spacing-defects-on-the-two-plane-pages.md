@@ -1,8 +1,8 @@
 # UX-2935: eleven small text and spacing defects on the two-plane pages
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the `bga view` design review, round 266, 2026-12-23 (`/mnt/project-files/view-ui-review/round-266/`) | **Serves:** R1 | **Topic:** viewer | **Area:** bga/viewer | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the `bga view` design review, round 266, 2026-12-23 (`/mnt/project-files/view-ui-review/round-266/`) | **Serves:** R1 | **Topic:** viewer | **Area:** bga/viewer | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_the_page_says_it_in_the_readers_words.py`
 
 ## Motivation
 
@@ -44,3 +44,28 @@ and the project path is absolute.
 ## Acceptance Test
 
 The rendered-strings guard finds none of these on the two-plane fixture; restoring any one reddens it.
+
+## Outcome (round 268, 2026-12-23)
+
+Before is `8eaa1ca87`, after is this commit; read in the browser and in `bga analyze`.
+
+```text
+"run it in .."                       the project's absolute path
+"( 56.2% of path)"                   "(56.2% of path)"
+"120025 of them", "1036", "1335"     "all of them", "1,036", "1,335"
+"--no-cost, or no run"               "not measured here: `bga blast` on this run gives the time"
+"-78.3% of the replayed build"       "78.3% ..."
+"these 1 waiting element"            "this 1 waiting element"
+"--install --forc."                  cut between words, with " …"
+"Span s", "Bst elapsed s"            "Plane 2 measured", "BuildStream logged", "Shorter by"
+"· save trace", the copy button      no separator; a margin
+```
+
+`python -m pytest -q tests/unit/test_the_page_says_it_in_the_readers_words.py` prints `14 passed`; under each mutation:
+
+| mutation | first red |
+|---|---|
+| counts without separators | `test_counts_commands_and_sizes_read_as_the_page_writes_them` |
+| a silent cut | the same |
+| sizes by 1000 | `test_a_size_reads_the_same_in_a_sentence_and_a_cell` |
+| a relative project | `test_the_runbook_names_an_absolute_project` |

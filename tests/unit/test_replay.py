@@ -5,6 +5,8 @@ monotonicity (Part 18/19), on small hand-built NormalizedTask lists -
 no run-dir/JSON fixture needed.
 """
 
+from dataclasses import replace
+
 from bga.ingest.models import NormalizedTask, Resource, RunContext, TaskKey, TaskKind
 from bga.replay.scheduler import ReplayScheduler
 
@@ -126,21 +128,13 @@ def test_capacity_sweep_first_sample_normalized_improvement_is_not_nan():
 # duplicate ---
 
 
-def test_fifo_tie_break_is_lexicographic_by_task_key():
-    """Several independent same-duration tasks, capacity 1 (forces
-    strict one-at-a-time ordering) - fifo must schedule them in
-    task_key's own lexicographic order, regardless of construction/push
-    order (pushed here in reverse - c, b, a)."""
-    tasks = [_task(uid, 1000) for uid in ("c.bst", "b.bst", "a.bst")]
-    scheduler = ReplayScheduler(tasks)
-
-    result = scheduler.replay(capacities={"PROCESS": 1}, priority_rule="fifo")
+def test_fifo_takes_tasks_in_the_order_the_run_started_them():
+    """Capacity 1 forces one at a time; the names sort the other way, so a
+    tie that fell to the task key would reverse this (UX-2841)."""
+    started = [replace(_task(uid, 1000), start_us=at) for at, uid in enumerate(("c.bst", "b.bst", "a.bst"))]
+    result = ReplayScheduler(started[::-1]).replay(capacities={"PROCESS": 1}, priority_rule="fifo")
     order = [t.task_key for t in sorted(result.scheduled_tasks, key=lambda t: t.start_us)]
-
-    assert order == sorted(order)
-    assert order[0].startswith("a.bst")
-    assert order[1].startswith("b.bst")
-    assert order[2].startswith("c.bst")
+    assert [key.split("|")[0] for key in order] == ["c.bst", "b.bst", "a.bst"]
 
 
 def test_fifo_is_deterministic_across_separate_processes():

@@ -120,6 +120,14 @@ export function stampIdentity(doc, payload, run) {
   }
 }
 
+/** `UX-2927`: `--head` is the header's own height, so an anchor clears it whatever it holds. */
+function holdTheHead(doc) {
+  const header = doc.querySelector?.("body > header");
+  if (!header || typeof ResizeObserver !== "function") return;
+  new ResizeObserver(() => doc.body.style.setProperty("--head", `${Math.ceil(header.getBoundingClientRect().height)}px`))
+    .observe(header, { box: "border-box" });
+}
+
 export function stampHeader(doc, payload, run) {
   const slot = doc.getElementById("version-line");
   if (!slot) return;
@@ -760,6 +768,8 @@ async function boot() {
     // existed, and absent is shown as absent rather than guessed.
     stampHeader(document, payload, run);
     document.title = `bga — ${run.name ?? "report"}`;
+    // `UX-2936`: every query a card offers reads this before it promises rows.
+    if (run.trace_planes) document.body.setAttribute("data-trace-planes", run.trace_planes.join(" "));
     // UX-204: the investigate buttons exist only when there is a
     // timeline to investigate - `UX-194`'s dead-button rule, applied to
     // ten more buttons than it was written for. Passed in rather than
@@ -872,9 +882,10 @@ async function boot() {
     // per snapshot and one row per host class are different shapes,
     // and a page with no aggregate simply draws no band.
     const aggregate = await optional(run, "store-aggregate");
+    const said = new Set();
     const decision = contained(document, "decision", "report.json", () =>
       renderDecision(payload,
-      run.has_timeline ? (action) => decisionInvestigation(action, payload) : null,
+      run.has_timeline ? (action) => decisionInvestigation(action, payload, said) : null,
       // UX-218: the clipboard helper, passed in so `views.js` keeps
       // having no dependency on `tables.js`.
       copy,
@@ -1062,6 +1073,7 @@ async function boot() {
       }
       document.body.setAttribute("data-has-toc", "true");
       foldOnNarrow(contents, document);
+      holdTheHead(document);
       // `UX-399`: the rail says where the reader is - after it is in
       // the document, so the observer's first callback marks a link
       // that is already on screen. A no-op under the shim, which has no

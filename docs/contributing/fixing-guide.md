@@ -247,6 +247,7 @@ bga/project_graph.py   the graph and key files, composed from the .bst files wit
 bga/rebuild_cost.py    what each element's changes cost in a run's build times (`bga churn --run`)
 bga/correlate.py       the two planes joined on element uid
 bga/sweep_curve.py     the builder sweep's range, its curve, a knee or the range's edge
+bga/slot_saving.py     what an element is worth where builders set the wall: a replay at the run's own
 bga/whatif.py          the projection for a chosen set of fixes (UX-230)
 bga/edge_whatif.py     the --drop-edge replay: one dependency edge removed
 bga/element_scaling.py  a host-saturating element's wall projected onto bigger hosts, and its jobs' memory there

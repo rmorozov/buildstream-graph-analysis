@@ -715,6 +715,10 @@ LARGE = (
 )
 
 MEDIUM = (
+    # `UX-3003`: four hook builds, then programs whose threads open files at once. Alone, -n 0: 7.96s.
+    "tests/unit/test_threads_that_open_at_once_lose_no_path.py",  #    8.0s
+    # `UX-3002`: the hook compiled twice, then short programs under a size limit. Alone, -n 0: 1.85s.
+    "tests/unit/test_a_size_limit_on_the_log_ends_no_step.py",  #    1.9s
     # `UX-2680`: the hook compiled once, then a few `cat`s per cell. Alone, -n 0: 1.26s.
     "tests/unit/test_a_refused_block_is_said_and_marks_nothing.py",  #    1.3s
     # `UX-2753`: one nested pytest run of two tests. Alone, -n 0: 2.27s.
@@ -839,6 +843,9 @@ MEDIUM = (
     "tests/unit/test_the_readers_are_drawn_once.py",  #  2.3s
     "tests/unit/test_a_distribution_twin_draws_every_mark.py",  #  3.5s
     "tests/unit/test_the_header_keeps_its_budget.py",  #  2.9s
+    "tests/unit/test_the_layout_yields_to_what_it_holds.py",  #  9.4s
+    "tests/unit/test_the_page_says_it_in_the_readers_words.py",  #  8.4s
+    "tests/unit/test_size_decides_what_is_shown_first.py",  #  4.2s
     "tests/unit/test_a_reader_never_sees_the_register.py",  #  3.6s
     "tests/unit/test_the_max_jobs_advice_is_one_level.py",  #  1.3s
     "tests/unit/test_the_serial_chains_are_ranked.py",  #  5.4s

@@ -71,7 +71,9 @@ needs_node = pytest.mark.skipif(node is None, reason="node is not installed")
 #: 196,138 -> 175,327 without both. 335,000 is the class's 1.25x.
 #: `UX-1578`: 105,000 -> 107,000 - the `upstream-exposure` finding and its provenance claim, macro_micro 106,271 measured.
 DATA_BUDGETS = (
-    (50, 107_000),
+    # `UX-2841`: 107,000 -> 108,000 - round 263's keys and claims, macro_micro 107,500 measured.
+    # `UX-2920`: 108,000 -> 109,000 - a fix's saving, command and reader names, macro_micro 108,183 measured.
+    (50, 109_000),
     (4_100, 335_000),
 )
 

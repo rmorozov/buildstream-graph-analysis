@@ -931,7 +931,10 @@ def build_shim_argv(
         injected += ["--setenv", "BST_TRACE_OPENS", "1"]
         # UX-1241: one table per sandbox, so a path its processes repeat is written once.
         if invocation_id is not None:
-            injected += ["--setenv", "BST_TRACE_OPENS_SEEN", f"{bind_dst}/opens-seen-{invocation_id}"]
+            # UX-3004: on a tmpfs of the sandbox's own, whose pages no full disk can refuse once allocated. Beside the
+            # bind and not in it: there bwrap would make the mount point on the capture's disk, and end on a full one.
+            table = ["--tmpfs", f"{bind_dst}-seen", "--setenv", "BST_TRACE_OPENS_SEEN", f"{bind_dst}-seen/table"]
+            injected += [*table, "--setenv", "BST_TRACE_OPENS_REFUSED", f"{bind_dst}/opens-refused-{invocation_id}"]
     injected += jobserver
     # UX-106: the ptrace spine, prepended to the sandboxed command so it
     # becomes the parent of everything BuildStream asked to run - which

@@ -80,6 +80,47 @@ def test_a_zombie_holder_reaped_during_its_stat_open_is_judged_gone(tmp_path, mo
     assert harness.violations == []
 
 
+def test_a_zombies_pid_reused_before_the_second_kill_is_not_judged_alive(tmp_path, monkeypatch):
+    """UX-2671, seed 511's schedule: reaped at its stat's open, and a new process, dead too, has the pid at the second
+    kill: "cannot tell" for this look, and no zombie the audit saw."""
+    harness = Harness(tmp_path, monkeypatch, solo=True, ceiling=10)
+    holder = harness.spawn()
+    harness.take(holder, 1)
+    harness.acquire(holder)
+    harness.kill(holder)
+    reused = []
+
+    def fault(actor):
+        stat = f"/proc/{holder.pid}/stat"
+        if actor.site == "open" and actor.info.get("path") == stat and actor.inside("_is_zombie") and not reused:
+            harness.reap(holder)
+        elif actor.site == "kill" and actor.inside("_is_zombie") and not reused:
+            reused.append(harness.spawn(pid=holder.pid))
+            harness.kill(reused[0])
+        return None
+
+    harness.stop(fault=fault)
+    assert reused, "the stop never asked twice"
+    assert harness.violations == []
+
+
+def test_a_zombie_still_there_at_the_second_kill_is_judged_alive_wrongly(tmp_path, monkeypatch):
+    """The walk's check keeps its teeth: the same process answers both kills, its stat lost by the product."""
+    harness = Harness(tmp_path, monkeypatch, solo=True, ceiling=10)
+    holder = harness.spawn()
+    harness.take(holder, 1)
+    harness.acquire(holder)
+    harness.kill(holder)
+    real = harness._proc
+    lost = lambda path: real("/proc/0/stat") if str(path) == f"/proc/{holder.pid}/stat" else real(path)
+    monkeypatch.setattr(harness, "_proc", lost)
+    with pytest.raises(AssertionError, match="judged alive"):
+        harness.stop()
+    monkeypatch.setattr(harness, "_proc", real)
+    harness.violations.clear()
+    harness.finish(harness.stopper)  # parked in its teardown guard, it reds a later file's search for one
+
+
 _FOREIGN = textwrap.dedent(
     """
     import os, sys

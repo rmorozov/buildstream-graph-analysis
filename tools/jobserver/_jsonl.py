@@ -21,14 +21,15 @@ def regular_file(path, flags: int) -> int:
 _DECODER = json.JSONDecoder()
 
 
-def line_rows(line: bytes) -> list:
+def line_rows(line: bytes, ends: Optional[list] = None) -> list:
     """Each JSON value on one line, then None for a remainder that does not parse. Bytes, decoded per line with
     `surrogateescape`, so a writer's raw bytes (`token.c` writes an element's as they are) never make a written
     row unreadable and read as the str a Python writer escaped from the same bytes; values side by side are rows
-    a split write put on one line (bash flushes a row's leading newline alone), each read (UX-1512 reviews 3-5)."""
+    a split write put on one line (bash flushes a row's leading newline alone), each read (UX-1512 reviews 3-5).
+    `ends` takes the byte each one ends at (UX-2730)."""
     text = line.decode("utf-8", "surrogateescape")
     rows: list = []
-    at, end = 0, len(text)
+    at, end, told = 0, len(text), 0
     while True:
         while at < end and text[at] in " \t\r\n":
             at += 1
@@ -39,6 +40,9 @@ def line_rows(line: bytes) -> list:
         except ValueError:
             return [*rows, None]
         rows.append(row)
+        if ends is not None:
+            ends.append((ends[-1] if ends else 0) + len(text[told:at].encode("utf-8", "surrogateescape")))
+            told = at
 
 
 def iter_jsonl_rows(path: Optional[str]) -> Iterator:

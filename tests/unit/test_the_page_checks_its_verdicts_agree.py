@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from bga.consistency import PAIRS, VIOLATION_TYPE, disagreements
+from bga.consistency import PAIRS, READER_NAMES, VIOLATION_TYPE, disagreements
 from tests.browser import NO_BROWSER, Browser, find_chrome
 
 REPO = Path(__file__).resolve().parents[2]
@@ -91,7 +91,7 @@ def test_one_disagreement_is_one_violation_naming_both_sides(pair):
     assert violation['type'] == VIOLATION_TYPE
     row = next(r for r in PAIRS if r.pair == pair)
     assert violation['left']['verdict'] == row.left and violation['right']['verdict'] == row.right
-    assert row.left in violation['detail'] and row.right in violation['detail']
+    assert READER_NAMES[row.left] in violation['detail'] and READER_NAMES[row.right] in violation['detail']
 
 
 @pytest.mark.parametrize(
@@ -129,7 +129,7 @@ def test_the_json_and_text_reports_publish_a_disagreement():
     published = [v['pair'] for v in build_document(result)['violations'] if v.get('type') == VIOLATION_TYPE]
     assert published == ['oversubscription_vs_capacity_verdict']
     assert result.violations == before
-    assert 'verdicts disagree: utilisation.potential_oversubscription reads oversubscribed' in format_text(result)
+    assert 'verdicts disagree: What the machine cost: oversubscribed' in format_text(result)
 
 
 #: `UX-1268`: the 2,402-element two-plane page, capacity-bound with a matched capacity verdict.
@@ -146,5 +146,5 @@ def test_a_capacity_bound_page_names_the_matched_verdict(tmp_path):
         pytest.skip(NO_BROWSER)
     with Browser(chrome) as opened:
         text = opened.measure(pages.two_plane_uri(PAGE_SHAPE, runs=2), _VIOLATIONS_TEXT)
-    assert 'capacity_bound_vs_capacity_verdict' in text, text
-    assert 'headline.diagnosis reads capacity_bound; capacity_verdict reads capacity matched demand' in text, text
+    assert 'The diagnosis: capacity-bound. Whether the capacity was right: capacity matched demand' in text, text
+    assert 'capacity_bound' not in text and 'capacity_verdict' not in text, text

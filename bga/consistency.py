@@ -107,6 +107,32 @@ PAIRS = (
 )
 
 
+#: UX-2922: each verdict as its section is about it, so the sentence leads a reader there.
+READER_NAMES = {
+    'headline.diagnosis': 'The diagnosis',
+    'floors.lb': 'The wall-clock bounds',
+    'floors.lb_cpu_binds': 'The wall-clock bounds',
+    'utilisation.potential_oversubscription': 'What the machine cost',
+    'capacity_verdict.oversubscribed': 'Whether the capacity was right',
+    'capacity_verdict': 'Whether the capacity was right',
+    'capacity_recommendation.binding_constraint': 'What the capacity should be',
+    'capacity_recommendation.builders_change': 'What the capacity should be',
+}
+
+#: The verdicts the first screen acts on: a pair holding one is named beside its confidence.
+DECIDING = frozenset(
+    {
+        'headline.diagnosis',
+        'capacity_recommendation.binding_constraint',
+        'capacity_recommendation.builders_change',
+    }
+)
+
+
+def _said(reads: str) -> str:
+    return reads.replace('_', '-')
+
+
 def disagreements(verdicts: dict) -> list[dict]:
     """One `verdict_disagreement` record per pair in `PAIRS` whose two sides contradict."""
     out = []
@@ -120,7 +146,8 @@ def disagreements(verdicts: dict) -> list[dict]:
                 'pair': row.pair,
                 'left': {'verdict': row.left, 'reads': left_reads},
                 'right': {'verdict': row.right, 'reads': right_reads},
-                'detail': f"{row.left} reads {left_reads}; {row.right} reads {right_reads}",
+                'detail': f"{READER_NAMES[row.left]}: {_said(left_reads)}. {READER_NAMES[row.right]}: {_said(right_reads)}.",
+                'decides': bool({row.left, row.right} & DECIDING),
             }
         )
     return out

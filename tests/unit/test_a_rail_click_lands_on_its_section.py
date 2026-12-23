@@ -278,7 +278,8 @@ class TestARailClickLandsUnderTheHeader:
     #: it, 7rem -> 3.25rem, so the landing moved 119-121 -> 59-60. A set
     #: equality was this clause's first form and it went red in the
     #: suite for that pixel, so the band is +-3 and stated.
-    BAND = (57, 63)
+    #: `UX-2927`: the 46 px header itself and the 8 px gap; the constant had read 52.
+    BAND = (53, 57)
 
     def test_the_landing_is_the_header_and_not_merely_close(self, landings):
         """A narrow band, not "somewhere near the top" - which is what

@@ -527,7 +527,9 @@ long syscall(long nr, ...) { /* a signal just before the hook's `at`th call */
     if (calls >= 0 && calls++ == at) fired = 1, raise(SIGUSR1);
     return real(nr, a[0], a[1], a[2], a[3], a[4], a[5]);
 }
-static int fresh, bad;
+static int fresh, bad, frame;
+static char *top;
+static void measures(int sig) { frame = top - (char *)&sig; } /* the kernel's own frame */
 static void opens(int sig) {
     char path[] = "/no/sys00";
     int status = 0, child = getenv("FORKS") ? fork() : -1;
@@ -540,6 +542,7 @@ static void opens(int sig) {
 static void *thread(void *arg) {
     char path[] = "/no/a0";
     stack_t above = {.ss_sp = room + (3 << 18), .ss_size = 1 << 18};
+    if (getenv("TOUCHING")) above = (stack_t){.ss_sp = room + (1 << 18), .ss_size = frame + 1200};
     sigaltstack(&above, NULL);
     for (calls = 0; path[5] < 'z'; path[5]++) open(path, O_RDONLY);
     calls = -1;
@@ -558,11 +561,16 @@ int main(int argc, char **argv) {
     pthread_attr_t attr;
     pthread_t made;
     at = atoi(getenv("AT"));
+    room = mmap(NULL, 1 << 20, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    top = room + (1 << 18);
+    sigaltstack(&(stack_t){.ss_sp = room, .ss_size = 1 << 18}, NULL);
+    sigaction(SIGUSR1, &(struct sigaction){.sa_handler = measures, .sa_flags = SA_ONSTACK}, NULL);
+    raise(SIGUSR1);
+    sigaltstack(&(stack_t){.ss_flags = SS_DISABLE}, NULL);
     sigaction(SIGUSR1, &act, NULL);
     sigaction(SIGSYS, &act, NULL);
     prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
     if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &all)) return 99;
-    room = mmap(NULL, 1 << 20, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     pthread_attr_init(&attr);
     pthread_attr_setstack(&attr, room, 1 << 18);
     pthread_create(&made, &attr, thread, NULL);
@@ -572,16 +580,19 @@ int main(int argc, char **argv) {
 """
 
 
-@pytest.mark.parametrize("call, forks", [("writev", ""), ("rt_sigprocmask", ""), ("writev", "1"), ("close", "1")])
-def test_a_handler_on_a_stack_above_the_block_ends_no_program(built, tmp_path, monkeypatch, call, forks):
+@pytest.mark.parametrize(
+    "call, more",
+    [("writev", ""), ("rt_sigprocmask", ""), ("rt_sigprocmask", "TOUCHING"), ("writev", "FORKS"), ("close", "FORKS")],
+)
+def test_a_handler_on_a_stack_above_the_block_ends_no_program(built, tmp_path, monkeypatch, call, more):
     """Its frame is higher than the block it interrupted, as one past a jump is; the block goes on."""
     (tmp_path / "own.c").write_text(ABOVE)
     argv = [CC, "-O1", "-w", "-rdynamic", "-pthread", "-o", tmp_path / "own", tmp_path / "own.c", "-ldl"]
     subprocess.run(argv, check=True)
     monkeypatch.setenv("NR", number_of(call))
-    if forks:
-        monkeypatch.setenv("FORKS", forks)
-    for at in range(8) if (call, forks) == ("writev", "") else [-2]:
+    if more:
+        monkeypatch.setenv(more, "1")
+    for at in range(8) if (call, more) == ("writev", "") else [-2]:
         monkeypatch.setenv("AT", str(at))
         log_of_own(built / "small.so", tmp_path, 6)
 

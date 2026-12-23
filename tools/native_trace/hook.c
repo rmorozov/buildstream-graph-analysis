@@ -370,9 +370,9 @@ static void set_block(const struct in_block *b) {
     t_in_block.at = b->at;
 }
 
-/* Whether what is found may be asking still. A handler on an alternate stack can be above it too, but not this near: its
- * own frame and the signal's lie between. */
-enum { NEAR = 4096 };
+/* Whether what is found may be asking still. A handler on an alternate stack can be above it too, but not this near: the
+ * hook's own frames below its call need more, down to that stack's end. */
+enum { NEAR = 256 };
 static int asking(const char *at) {
     return t_in_block.level == AT_THE_MASK && (at < t_in_block.at || at - t_in_block.at >= NEAR);
 }

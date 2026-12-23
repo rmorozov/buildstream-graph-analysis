@@ -94,6 +94,11 @@ Under `--bst-patch jobserver`, a large job that has ended no longer keeps the po
 a slot is taken at 4 GiB at most, with room for one job of the largest size seen. A build whose next jobs are larger, or
 several at once, can be killed for memory where it was not before; `--jobserver-slot-memory GIB` raises the 4.
 
+Under `--jobserver`, a recipe that writes `-j${JOBS}` gets its number back (`UX-3060`): an emptied `JOBS` failed GNOME's
+meson elements, waf and bazel. Ninja's `jobserver_pool.py` runs its command on bga's pool, not on one of its own
+(`UX-3061`). `--trace-spine=auto` traces an element that runs bazel, whose actions the hook cannot see (`UX-3062`), and
+the report names the elements where they are missing or where bazel got no `--jobs` (`UX-3063`).
+
 `bga bundle --export --anonymize` writes a capture taken by this version again, with or without the jobserver (`UX-2592`,
 `UX-2230`, `UX-2710`). Before, it refused every one. A private plugin kind becomes a pseudonym (`UX-2712`), times
 shift by whole seconds so the reader's `bga analyze` agrees with yours (`UX-2711`), the raw logs no longer keep the real date (`UX-2714`), and a
@@ -155,6 +160,9 @@ a `buildbox-casd` behind a wrapper of any name is read, and what was missed is s
 A traced step no longer dies of the capture's own writes under `ulimit -f` (`UX-3002`), of a signal handler that opens a file on a
 small stack (`UX-3008`), or hangs when a cancelled thread exits (`UX-3009`); the last two hit traces without `--trace-opens` too.
 Paths that threads open at once are all logged (`UX-3003`), so a dependency only a multi-threaded linker reads is no longer called unused.
+
+On a served page, "What rebuilds if I touch this?" draws 25 elements at a time, nearest first, where an include that
+reaches most of a project drew them all (`UX-2940`).
 
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1

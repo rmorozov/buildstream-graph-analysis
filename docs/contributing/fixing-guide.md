@@ -603,10 +603,14 @@ tools/native_trace/source_subtree.py  an element's compiler CPU keyed by the
                              source directory the compiler read (UX-1573)
 tools/native_trace/recc_cost.py  what recc did per element: its process tree
                              and its statsd file, read per sandbox
+tools/native_trace/bazel_clients.py  the bazel clients that build, whose
+                             actions the hook cannot see
 tools/jobserver/client/wrappers/_common.sh  the jobserver token-holding
                              wrappers' shared logic - `ld.lld`/`lld`/
                              `lld-link`/`ld.gold`/`mold`/`ninja` each source it
                              (UX-846)
+tools/jobserver/client/wrappers/jobserver_pool.py  runs the command of ninja's
+                             pool script on our pool
 ```
 
 A citation is closed or marked (open).

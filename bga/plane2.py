@@ -219,6 +219,12 @@ DESTINATIONS = {
         "metrics counters and the compile CPU the hits avoided (UX-1808). `UX-1813`'s finding reads it; "
         "absent when recc ran nowhere.",
     ),
+    "bazel": (
+        TERMINAL,
+        "",
+        "Per element where a bazel client built: the clients, those the hook alone saw, so their actions are missing, and "
+        "those with no `--jobs` (UX-3063). The capture's own text says what to do; absent when bazel ran nowhere.",
+    ),
     "recc_metrics_unattributed": (
         TERMINAL,
         "",

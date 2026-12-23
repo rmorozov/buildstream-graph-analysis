@@ -96,6 +96,7 @@ A1's first form (drop `in_store`) reddened by `abspath(None)` crashing, not by a
 | C6 | an old `--builders` command refused | 1 |
 | C7 | no capture context offers nothing | 4 |
 | C8 | a decoded `argv=` that is not a list of strings, trusted (Codex pass 3: `argv=42` raised TypeError) | 2 |
+| C9 | floors forwarding the count alone: `--jobserver auto` dropped (Codex pass 4), a changed max-jobs dropped, the same count under auto withheld | 1 / 1 / 1 |
 
 ### Codex pass 2 (PR 489)
 

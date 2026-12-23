@@ -483,6 +483,38 @@ class TestSweepAndFloors:
         assert "capacity 2" in said or "Builders: 2 " in said, said[-900:]
         assert _printed_and_run(capsys, [command, "@last"]) == []
 
+    @pytest.mark.parametrize(
+        "pool, flags, build",
+        [
+            (
+                {"builders": 12, "max_jobs": 4, "jobserver": "auto", "configured": (4, 4, "off")},
+                ["--jobserver", "auto"],
+                ["--builders", "12"],
+            ),
+            (
+                {"builders": 3, "max_jobs": 4, "jobserver": "off", "configured": (4, 8, "off")},
+                [],
+                ["--builders", "3", "--max-jobs", "4"],
+            ),
+            (
+                {"builders": 3, "max_jobs": 4, "jobserver": "off", "configured": (4, None, "off")},
+                [],
+                ["--builders", "3"],
+            ),
+            (
+                {"builders": 2, "max_jobs": 4, "jobserver": "auto", "configured": (2, 4, "off")},
+                ["--jobserver", "auto"],
+                ["--builders", "2"],
+            ),
+        ],
+    )
+    def test_floors_tries_the_whole_proposed_pool(self, tmp_path, pool, flags, build):
+        run = _store(tmp_path)
+        _context(run, resource_capacities={"PROCESS": 2, "DOWNLOAD": 10, "UPLOAD": 4})
+        steps = next_steps.floors_steps(pool, str(run), {"targets": ["all.bst"]})
+        assert steps[0]["argv"] == ["bga", "snapshot", *flags, "--", "bst", *build, "build", "all.bst"], steps
+        assert bga_snapshot.create_parser().parse_args(steps[0]["argv"][2:]).jobserver == (flags or ["", "off"])[1]
+
     def test_with_no_recorded_target_neither_is_offered(self, tmp_path, monkeypatch, capsys):
         run = _store(tmp_path)
         identity = json.loads((run / "run-context.json").read_text(encoding="utf-8"))["run_identity"]

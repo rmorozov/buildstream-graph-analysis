@@ -153,12 +153,10 @@ def correlate_steps(joined: dict, run_dir: str, durations=None) -> list:
     return steps + [step('blast-the-element', reason, ['bga', 'blast', element, run], 'actionable')]
 
 
-def _without_builders(argv: list) -> list:
-    """`argv` without its `--builders` flag and value."""
+def _without_flag(argv: list, flag: str = '--builders') -> list:
+    """`argv` without its `flag` and value."""
     return argv[:1] + [
-        word
-        for before, word in zip(argv, argv[1:])
-        if word != '--builders' and before != '--builders' and not word.startswith('--builders=')
+        word for before, word in zip(argv, argv[1:]) if flag not in (word, before) and not word.startswith(flag + '=')
     ]
 
 
@@ -190,16 +188,16 @@ def _recorded_argv(run_dir: str, targets: list):
         return argv if isinstance(argv, list) and argv and all(isinstance(w, str) for w in argv) else None
     # `command=` is a space join, so only the plain build reads back from it.
     words = recorded.get('command', '').split()
-    return words if _without_builders(words) == plain else None
+    return words if _without_flag(words) == plain else None
 
 
-def _build_at(run_dir: str, builders: int, targets: list):
-    """The recorded `bst` build at `builders`; `None` behind a wrapper, where the flag has no known place."""
+def _build_at(run_dir: str, builders: int, targets: list, max_jobs=None):
+    """The recorded `bst` build at `builders` (and `max_jobs`); `None` behind a wrapper, where the flags have no place."""
     argv = _recorded_argv(run_dir, targets)
     if not argv or not (argv[0] == 'bst' or argv[0].endswith('/bst')):
         return None
-    bst, *rest = _without_builders(argv)
-    return [bst, '--builders', str(builders), *rest]
+    bst, *rest = _without_flag(_without_flag(argv), '--max-jobs') if max_jobs else _without_flag(argv)
+    return [bst, '--builders', str(builders), *(['--max-jobs', str(max_jobs)] if max_jobs else []), *rest]
 
 
 def _builders_used(run_dir: str):
@@ -211,22 +209,25 @@ def _builders_used(run_dir: str):
         return None
 
 
-def _try_builders(builders, why: str, follows: str, run_dir: str, instance: dict) -> list:
-    """Capture at `builders`, then compare with this run; nothing outside a store with recorded targets."""
+def _try_builders(pool: dict, why: str, follows: str, run_dir: str, instance: dict) -> list:
+    """Capture at `pool`'s builders, max-jobs and jobserver, then compare with this run."""
+    builders = pool.get('builders')
     project, in_store = _store(run_dir)
     targets = [t for t in instance.get('targets') or [] if t]
     if not builders or not in_store or not targets:
         return []
     ran = load_run_context(Path(run_dir, 'run-context.json'))
-    build = _build_at(run_dir, builders, targets)
-    # Not the count the run used, and not an incremental run: the cache it started from is gone.
-    if build is None or builders == _builders_used(run_dir) or ran.run_mode == 'incremental':
+    build = _build_at(run_dir, builders, targets, pool.get('max_jobs'))
+    jobserver = [] if pool.get('jobserver') in (None, 'off') else ['--jobserver', pool['jobserver']]
+    same = builders == _builders_used(run_dir) and not jobserver and _build_at(run_dir, builders, targets) == build
+    # Not the pool the run used, and not an incremental run: the cache it started from is gone.
+    if build is None or same or ran.run_mode == 'incremental':
         return []
     reason = (
         f"{why} Capture a build at {builders} to check it, with an empty cache "
         f"(XDG_CACHE_HOME=$(mktemp -d)) — run it in {project}."
     )
-    steps = [step('try-the-builders', reason, ['bga', 'snapshot', '--', *build], follows)]
+    steps = [step('try-the-builders', reason, ['bga', 'snapshot', *jobserver, '--', *build], follows)]
     moved = producer.comparison_movement({'producer': ran.producer}, {'producer': producer.stamp()})
     if not ran.incomplete_reason and not moved:
         reason = f"Then whether it helped, against this run — run it in {project}."
@@ -247,14 +248,18 @@ def sweep_steps(knees: dict, run_dir: str, instance: dict, bindings=None, envelo
     """`UX-2904`: the builders at the sweep's knee; `PROCESS` is the builders resource."""
     knee = _agreed_builders((knees or {}).get('PROCESS'), (bindings or {}).get('PROCESS'), envelope)
     why = "The sweep's knee is where more builders stop paying."
-    return _try_builders(knee, why, 'knee_points', run_dir, instance)
+    return _try_builders({'builders': knee}, why, 'knee_points', run_dir, instance)
 
 
 def floors_steps(recommendation: dict, run_dir: str, instance: dict) -> list:
-    """`UX-2904`: the builders the `Builders:` line proposes."""
-    proposed = None if (recommendation or {}).get('refused') else (recommendation or {}).get('builders')
-    why = "The builders line above proposes this count."
-    return _try_builders(proposed, why, 'builder_pool_recommendation', run_dir, instance)
+    """`UX-2904`: the pool the `Builders:` line proposes: builders, max-jobs and jobserver."""
+    why = "The builders line above proposes this pool."
+    pool = dict(recommendation or {})
+    pool['builders'] = None if pool.get('refused') else pool.get('builders')
+    ran_jobs = (pool.get('configured') or (None, None, None))[1]
+    # Where the run's own max-jobs is unknown, the proposal is bst's default: the recorded command already says it.
+    pool['max_jobs'] = pool.get('max_jobs') if ran_jobs and pool.get('max_jobs') != ran_jobs else None
+    return _try_builders(pool, why, 'builder_pool_recommendation', run_dir, instance)
 
 
 #: How many earlier runs are put to `compare` before no pair is named.

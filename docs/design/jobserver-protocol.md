@@ -134,7 +134,9 @@ headroom). Under the patch a decision row is live while its `pid` has its `start
   jobs do not fit, and the gate takes a resting token as unread. So the controller writes `1`, and bst starts a build
   with every token, as before the floor. Memory binds while `pool + 2` of the largest job a live element has shown do not
   fit; from memory pressure until every element that ran then has ended; and from a memory withdraw until the pool is as
-  wide as before it, or as the capacity. An unread token is taken only once the byte has said `1` for a tick.
+  wide as before it, or two minutes in all went by in which a return wanted only builds: no large job grew, the add's
+  sum fit, and over half of `pool + 1` builds ran (`UX-2658`). An unread token is taken only once the byte has said `1`
+  for a tick.
 - **What lets one more in, under the patch.** No token is added while two of the largest job, running or finished, pass what is free, or the pool one wider is over.
   New width also needs `pool + 3` of that job to fit and no live job above every finished one of its element. A token
   that was taken comes back a minute after the pool last moved though such a job runs, if `pool + 3` fit, none is past 512 MiB, and

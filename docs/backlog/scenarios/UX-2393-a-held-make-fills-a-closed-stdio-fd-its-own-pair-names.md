@@ -127,6 +127,9 @@ cells, no token lost, every rc 0, peak 1 without a `-j4` and 4 with it. Plain ma
    architect; answered by turning the rule round: EBADF at the parse alone, checked against both sources. `t.py` now
    ends as main in all 24 cells, and the 800 are as before.
 
+Pass 5, on that rule (`8ddabc88b`): nothing new. 1,920 cells of jobs, `$(shell)`, includes and sub-makes writing to stderr
+end as on main (`w.py`); every pair naming fd 2 refused; signals and a pause between make's two looks lose no byte.
+
 ## Outcome (round 258, 2026-12-23) — 🟢 Done
 
 **Premise:** held, on 4.2.1, 4.3 and 4.4.1.

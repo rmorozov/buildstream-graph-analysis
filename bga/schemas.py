@@ -5842,9 +5842,9 @@ _ANALYZE_HINTS = {
                     },
                     "unread_us": {
                         QUANTITY: "duration_us",
-                        "description": "What casd reaped from its children beyond the fuse readings, and what runs "
-                        "under it by neither daemon's name: bounds what casd reaped up to its last read; what it "
-                        "reaped later is in no figure. Null where casd was not "
+                        "description": "What casd or a fuse reaped from its children beyond the fuse readings, and what "
+                        "runs under either by neither daemon's name: bounds what they reaped up to their last read; "
+                        "what they reaped later is in no figure. Null where casd was not "
                         "read, or a read failed since.",
                     },
                     "fuse_views": {QUANTITY: "count", "description": "Sandbox views a fuse was seen serving."},

@@ -4,7 +4,8 @@ Run on 2026-12-23 on `claude/project-thread-iswo1e`, base main `25f6d2875`. Roun
 lane T (round 241) was on main, since both edit where `run_traced_build` enters its samplers.
 
 ```text
-closed        UX-2440 (buildbox-fuse's and buildbox-casd's CPU, per element, with what was not read)
+closed        UX-2440 (buildbox-fuse's and buildbox-casd's CPU, per element, with what was not read),
+              UX-2634 (six attach tests that failed when their worker held some twenty files open, found by this PR's CI)
 filed         UX-2633 (an old samples file that cannot be replaced is reported as this build's)
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```

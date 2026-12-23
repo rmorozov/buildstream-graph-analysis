@@ -25,7 +25,7 @@ GiB job, until that element ends; main never shrank there.
 surfaces: `tools/jobserver/memory.py` (`over`, `withhold`)
 guards: a lull beside an ended large job, then all ready; `UX-1134`'s wide phase after one compile still drained
 gap: the gate cannot tell a link that ran once from the first of many compiles
-track: the start check, design first (round 273)
+track: none until a wide host's ledger shows the cost (round 273)
 
 ## Attacks
 
@@ -92,6 +92,22 @@ give the width back and end a kill main has; it adds one, a command first large 
 claims, so it herds. Unmodified make 4.3 and ninja 1.11.1 obeyed a preloaded answer to their own `-l` question (`load-hook/`,
 8 jobs to 5 and 6 where 3 were asked: the claim must be taken in the check). That question does not say which command is next.
 
+**Its design, reviewed** (Codex, asked by the owner; the design and the drivers `codex.py`, `f6.py` are under `design/`). Every size known and
+every job asking, it still kills builds main finishes:
+
+| # | input | main | the design |
+|---|---|---|---|
+| 1 | 24 compiles of 448 MiB start, then 7 links of 16 GiB. 118 GiB / 32 | 6 jobs, 96 GiB | OOM: small jobs' growth is not charged |
+| 2 | 7 links of 16 GiB, each with a 2 GiB child while it keeps its own | 6 trees, 108 GiB | OOM: a child in its parent's claim |
+| 3 | jobs asleep at their peak for 2 s | 8 of 6 GiB on 58 GiB | the idle rule lets a tenth go, 60 GiB |
+| 4 | a job that spins while it waits for a queued one | finishes | waits forever |
+| 5 | the controller dies, 25 links queued | the pool stays narrow | all 25 go at once |
+| 6 | the next jobs take 7 GiB where the largest was 6. 58 GiB / 16 | pool 7, 10.2 GiB free | OOM at 426 s |
+
+Charging every job and every tree ends 1 and 2 (`codex.py`). 6 stays with any size read from the past: a rule that runs more jobs than
+main is killed by jobs larger than it knew. So no width comes back under this row's bar, and the check can only be added inside main's
+width, where a wait may end at any time because main would not have waited. 3 to 5 are reasoned, not run.
+
 **On real ledgers** (`narrow.py`, 40 of round 249's, 4 cores, a pool of 3): nine drained a token on the sum, all of them the
 memory stress projects, and the longest stood narrow for 18 s. None is a host where the case costs builds.
 
@@ -103,10 +119,9 @@ None is known that meets the bar, no kill where main finishes. The limit stays u
 `test_a_lull_after_one_large_job_keeps_no_more_than_every_slot_may_need` holds it: round 261's route passed the 236 tests
 of the gate and the pool, and fails this one.
 
-The route to design next is the check as a job starts, by command, asked where the command is known (the compiler and linker
-wrappers, or the hook as a process begins) and not in make. To settle first: the bar for a command first large after a
-lull; a claim whose holder waits on a child that asks; a token held by a job that waits. A real ledger shows the cost
-(`narrow.py LEDGER`, or `UX-3040`).
+The bar and the width exclude each other (`### Round 273`, case 6), so the next step is the owner's: keep the bar and add the start check
+inside today's width, against the kills main has with no lull, or let a named opt-in run wider and accept a kill where sizes grow.
+First the cost on a real wide host (`observe/observe.py --ledger --trace` on the project drive, or `UX-3040`).
 
 ## Out of Scope
 

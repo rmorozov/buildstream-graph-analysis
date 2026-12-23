@@ -6,7 +6,7 @@ during it, and proposed the fourth route.
 ```text
 closed        none
 filed         UX-3040 (Medium: the report does not say memory kept the pool narrow)
-stays open    UX-2667, with four routes measured and the next one named
+stays open    UX-2667, with four routes measured; the next step is the owner's
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
@@ -23,7 +23,8 @@ a check as a job starts, by         yes, 31 jobs for 5             when a comman
 command (Ruslan's, `make -l`)
 ```
 
-The fourth also survives a kill main has, giants of a known command with no lull before them.
+The fourth also survives a kill main has, giants of a known command with no lull before them. Its design went to Codex and was sent back: a large command that
+grows past its largest is enough to kill it (7 GiB after 6), and no bookkeeping repairs that.
 
 The one change is a test: a lull after one large job leaves the pool no wider than every slot may need. Round 261's
 refuted route passed the gate's 236 tests and fails it in three of four cases. The figures are in `UX-2667`.

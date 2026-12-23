@@ -285,6 +285,7 @@ jobs:
           tests/unit/test_a_lab_run_is_refused_when_its_harness_lagged.py
           tests/unit/test_the_tool_cost_table_reads_only_real_tools.py
           tests/unit/test_a_jobserver_arm_execs_bst_beside_its_show.py
+          tests/unit/test_a_refused_block_is_said_and_marks_nothing.py
         if: matrix.python-version == '3.12'
 
       - name: Keep the junit whatever the suite did

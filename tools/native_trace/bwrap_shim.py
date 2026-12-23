@@ -294,6 +294,7 @@ from ..jobserver.shim_policy import (
     build_root_key,
     compiler_safe_auth,
     jobserver_decision,
+    keep_bare_jobs,
     kind_job_env,
     make_fifo_auth,
     ninja_is_client,
@@ -776,6 +777,7 @@ def _jobserver_injection(opts: list[str], binds: tuple, decision: str, pool: dic
             pairs = [pair for pair in pairs if pair[0] != "JOBS"]
     if policy == "declared_env":
         pairs = _respect_composed(pairs, opts)
+    pairs = keep_bare_jobs(pairs, opts)
     auth_injected = any(var == "MAKEFLAGS" for var, _ in pairs)
     tokens = []
     for var, value in pairs:

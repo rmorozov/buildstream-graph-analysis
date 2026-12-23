@@ -195,6 +195,16 @@ def _declared_width(value: str, prefix: str) -> Optional[int]:
     return int(bare.group(1)) if bare else None
 
 
+def keep_bare_jobs(pairs: list, opts: list[str]) -> list:
+    """UX-3060: a composed `JOBS` that is a bare integer keeps its value: the recipe writes the `-j` itself, and
+    emptied leaves that flag no number. One that carries the flag (`-j4`) is emptied, and the flag goes with it;
+    one BuildStream never composed is not invented (`${JOBS-4}`). A `JOBS` the project declared for the kind stands."""
+    own = _setenv_value(opts, "JOBS")
+    if own is None or _BARE_INT_RE.match(own.strip()):
+        return [pair for pair in pairs if tuple(pair) != ("JOBS", "")]
+    return pairs
+
+
 def _respect_composed(pairs: list, opts: list[str]) -> list:
     """UX-1304: under `declared_env`, a composed `MAKEFLAGS` keeps its contents
     with the auth appended."""

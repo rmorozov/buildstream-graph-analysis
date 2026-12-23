@@ -42,4 +42,8 @@ step, as `_send_home` holds its write and its booking (`_signals_held`, `UX-1650
 The pin's schedule passes, flipped to assert it does, and `UX-1880` leaves `Harness.kept_out`; `python3 -m
 tests.jobserver_harness 0 1000` is 0 red, seed 938 among them. Mutation: the booking after the read again (red).
 
-## Outcome
+## Outcome (round 248, 2026-12-23)
+
+Closed by `UX-2611`: `_drain_into_unsent`'s one caller was `AdmissionBroker.stop`, and both are deleted, so the read and
+its booking it named no longer exist. The pin, its schedule and the walk's keep-out for this row went with them.
+`Broker._drain_proxy`'s twin of it stays open as `UX-1881`.

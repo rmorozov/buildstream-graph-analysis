@@ -30,6 +30,7 @@ from ._io import (
     _acquires_landed,
     _append_row,
     _count_tokens,
+    _cut_short,
     _dead_and_live,
     _log_malformed,
     _put_tokens,
@@ -662,6 +663,7 @@ class PoolController:
         if self.ledger_path:
             _append_row(self.ledger_path, {"event": "surplus", "tokens": surplus, "pool": self.pool, "t": time.time()})
 
+    cut_short = False  # UX-2654: a signal ended the build
     _unwitnessed = 0  # UX-2236: scheduler-key tokens whose refund the vault's count did not see land as reported
     _uncountable = 0  # UX-2236: scheduler-key tokens refunded where a count around the write failed
 
@@ -857,6 +859,8 @@ class PoolController:
             return {"unwitnessed": self._unwitnessed} | ({"balanced": False} if row["balanced"] is not None else {})
         if self._uncountable and row["balanced"] is not None:
             return {"balanced": None, "unknown": _UNCOUNTABLE, "uncountable": self._uncountable}
+        if self.cut_short and not self._latches:
+            return _cut_short(row)
         states = {latch[1] for latch in self._latches}
         unseen = self.pool - row["vault"] - (row["outstanding"] or 0)
         if row["balanced"] is not False or not states - {"drained"} or unseen <= 0 or row["surplus"] or row["debt"]:

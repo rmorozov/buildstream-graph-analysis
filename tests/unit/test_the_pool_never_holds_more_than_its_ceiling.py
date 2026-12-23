@@ -207,7 +207,7 @@ def test_a_failed_read_at_a_sandbox_exit_pays_and_closes_its_holders_on_the_next
     harness.tick("broker")
     harness.tick("broker")
     assert (harness.loss.get(unit), harness.refund.get(unit)) == (2, 2)
-    assert harness.broker._unclosed == set() and harness.broker._holders.outstanding == {}
+    assert harness.broker._unclosed == {} and harness.broker._holders.outstanding == {}
     assert [row["tokens"] for row in _rows(pathlib.Path(harness.ledger), "closed")] == [2]
 
 
@@ -800,7 +800,7 @@ def test_a_sandbox_exits_closed_rows_leave_the_same_holds_open_in_every_reader(t
     with ledger.open("w", encoding="utf-8") as handle:
         for element, tokens in acquires:
             handle.write(json.dumps({"event": "acquire", "tokens": tokens, "element": element} | key) + "\n")
-    broker._unclosed.update(exits)
+    broker._unclosed.update(dict.fromkeys(exits))
     broker._closed_tail()
     left = [element for element, _ in acquires if element not in exits]
     by_element = ledger_mod.summarize_jobserver_holds(ledger_mod.LedgerRows(str(ledger)))["by_element"]
@@ -825,7 +825,7 @@ def test_1721_an_untagged_hold_closes_by_its_fifo_and_never_behind_another_sandb
         for element, tokens in (("b.bst", 2), ("a.bst", 1)):
             fifo = "{0.st_dev}:{0.st_ino}".format(os.fstat(proxies[element]))
             handle.write(json.dumps({"event": "acquire", "tokens": tokens, "element": "", "fifo": fifo} | key) + "\n")
-    broker._unclosed.update(exits)
+    broker._unclosed.update(dict.fromkeys(exits))
     broker._closed_tail()
     summary = ledger_mod.summarize_jobserver_holds(ledger_mod.LedgerRows(str(ledger)))["by_tool"]
     tails = (broker._holders.refresh(), audit_mod._HolderTail(str(ledger)).refresh())
@@ -1473,14 +1473,14 @@ def test_1663_a_give_back_of_unclaimed_tokens_is_no_surplus(tmp_path, early):
     assert [(row.get("cause"), row["tokens"]) for row in _rows(ledger, "repaid")] == [("drain_back", 2)]
 
 
-def test_1663_a_give_back_after_a_tail_restart_is_surplus(tmp_path):
-    """The same give-back, the ledger copied over itself before the park: the tail's counts are not the proxy's, so
-    the 2 bytes take no `unclaimed` credit - surplus, the safe side."""
+def test_1663_a_give_back_after_a_tail_restart_goes_home(tmp_path):
+    """The same give-back, the ledger copied over itself before the park: the tail's counts are not the proxy's, and
+    the 2 bytes are within what the exit owes (UX-2613; surplus before it)."""
     broker, _vault, client, ledger, (holder,) = _twin_exit_after_a_decisions_restart(
         tmp_path, [("3012", 2, 2)], copied=True
     )
     _give_back(tmp_path, broker, client, ledger, holder, False)
-    assert (broker.surplus, broker.debt) == (2, {"a.bst": {"unclaimed": 2}})
+    assert (broker.surplus, broker.debt) == (0, {})
 
 
 def _give_back(tmp_path, broker, client, ledger, holder, early):
@@ -1830,6 +1830,7 @@ _SITES = {
     ("PoolController._say_scarce", "os.pwrite"): (1, "the byte bst's floor hangs on (UX-2670): no token moves at it"),
     ("PoolController._write_gate", "open"): (1, "the gate file a relay reads (UX-1543): no token moves at it"),
     ("PoolController._write_gate", "os.replace"): (1, "the gate file a relay reads (UX-1543): no token moves at it"),
+    ("_HolderTail.mark", "os.stat"): (1, "a size, after a failed read (UX-2730): its own guard fails it"),
     ("Broker.__init__", "os.set_blocking"): (1, _SETUP),
     ("Broker._list_done", "os.listdir"): (1, PAUSED),
 }

@@ -40,6 +40,7 @@ fit what a documented reason lets wait. The default stays off, so no pinned seed
 | the ledger started over: the books are unknown | UX-1642 |
 | the decisions file started over, or the element still runs, and no row names the holder | UX-1656, UX-2083 |
 | the dead holder's pid, or its sandbox's, is another process's now | UX-1451 |
+| the audit closed its untagged row unpaid, its element having exited once: the next exit, or the stop, pays | UX-1832 |
 
 An element none of whose sandboxes is left owes every token, row or no row: its proxy's drain names what is missing.
 
@@ -61,6 +62,13 @@ counts tokens now.
 | `Broker._stale` never looks again | 8 of 250 |
 | `PoolController.audit_leaks` pays nobody (no broker) | 5 of 60 |
 | one excused token lets its unit off whole | the `_pay_dead` cell: 10 of the 16 seeds that red in 0-499 stay red, 102 does not |
+
+**Correction** (lane P, 2026-12-23): the reading above does not hold at the commit that carries it, 7854199ae, where seeds 478,
+636 and 1286 red. No token is lost in them: each was waiting by UX-1832's rule, which the list did not name. With it, 1 of 2,001
+is red at 23abf5194: 1961, `UX-2613`'s double payment, which reds without `--quiet` too. The three seeds are cells now.
+
+| the clause removed | 3 of 11 |
+|---|---|
 
 The suite walks 80 seeds; the 2,001 are a command. **Not covered:** a proxy that is never quiet; a
 loss as small as what an excused holder of the same unit had already had back; and the units whose ledger started over, which

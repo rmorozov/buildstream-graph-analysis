@@ -9,7 +9,8 @@ CHAPTER = REPO / "docs" / "design" / "areas" / "tools-native_trace.md"
 
 #: The function a write sits in, and the words the chapter's sentence must carry for it.
 OCCASIONS = {
-    "record_open": "when the window fills",
+    "record_path": "when the window fills",
+    "count": "after the leaving write",
     "leave_window": "before an exec or an `_exit`",
     "install_window": "a fork child's first open",
 }
@@ -21,7 +22,7 @@ LEAVERS = {
     "daemon": "`daemon`",
 }
 #: Functions that only forward a write: the window's own flush, the owner's writer and the writer under both.
-FORWARDERS = {"flush_open_window", "write_open_record", "write_window"}
+FORWARDERS = {"flush_open_window", "write_open_record", "write_window", "write_lines", "write_alone"}
 #: A function's first line: at column 0, a type before the name, and no `;` closing it as a declaration.
 DEFINITION = re.compile(r"^(?:__attribute__\(\(\w+\)\)\s+)?(?:static\s+)?[a-z_][\w\s*]*?\b(\w+)\s*\([^;]*$")
 
@@ -73,7 +74,7 @@ def test_every_wrapped_exec_is_named():
 def test_an_exec_and_a_full_window_empty_it():
     """Before an exec and on a full window the write goes through `flush_open_window`, which empties the window."""
     source = HOOK.read_text()
-    assert {"record_open", "leave_window"} <= set(_callers(source, "flush_open_window"))
+    assert {"record_path", "leave_window"} <= set(_callers(source, "flush_open_window"))
     assert "leave_window" not in _callers(source, "write_open_record")
     assert {"write_opens_before_exec", "_exit"} <= set(_callers(source, "leave_window"))
     assert "empty the window" in _sentence()

@@ -95,10 +95,11 @@ def _walls(projections: list) -> str:
     return ", ".join(f"{qty.duration(p['wall_us'])} on {p['cores']}" for p in projections)
 
 
-def scaling_sentence(p: dict, starved: Optional[dict] = None) -> Optional[str]:
+def scaling_sentence(p: dict, starved: Optional[dict] = None, waited_us: Optional[int] = None) -> Optional[str]:
     """The correlate row: the figures behind the projection, its label, and the SMT caveat where it applies.
 
     `starved`, the measured starved reading: other work held the cores, so what more would buy is unknown (UX-1571).
+    `waited_us`: the hook's measured wait for a core, which says the same without a sample (UX-2570).
     """
     host = hostinfo.core_denominators(p['host_cores'], p['host_physical_cores'])
     if not p['host_bound']:
@@ -108,6 +109,9 @@ def scaling_sentence(p: dict, starved: Optional[dict] = None) -> Optional[str]:
                 f"{head}, but contended: other work held the cores it lacked for {qty.duration(starved['wall_us'])} "
                 f"of its {qty.duration(starved['span_us'])} — what more cores would buy is unknown"
             )
+        if waited_us:
+            waited = qty.duration(waited_us)
+            return f"{head}, but its processes waited {waited} for a free core — what more cores would buy is unknown"
         return f"{head} — more cores would not shorten it much"
     if 'serial_wall_us' not in p:
         return None  # host-bound, serial stretch unknown: nothing to project from

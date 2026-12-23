@@ -61,5 +61,17 @@ Starved is a wait for a core at least as long as the CPU of the same processes, 
 | a wide element that waited reads "already compute-bound" (Codex on #474) | 2 failed: 2.0 of 2 and of 8 cores |
 | a sampling record without a starved finding hides the measured wait (Codex on #470) | 4 failed: unknown and under the line, alone and beside another element |
 
+One rule, `short_of_cores` (the hook's wait, or CPU samples over their line), decides every line about an element's own
+width or `-j1` pin in `analyze`, `correlate` and the pinned list. `test_a_full_host_outranks_every_width_line.py` runs it
+over 96 mixes of wait, samples, cores busy, width and pin, and 4 of width and binding slot: `100 passed`.
+
+| mutation of that rule | output |
+|---|---|
+| the pin speaks before the measured wait | 6 failed |
+| samples ignored: low cores, `correlate`'s width, `analyze`'s width, the pinned list | 8, 4, 12, 8 failed |
+| "more cores would not shorten it much" beside a measured wait | 24 failed |
+| a chain saving called a build saving where slots set the wall: the step, the note, `analyze`'s width | 2, 2, 1 failed |
+| the elements samples call contended not counted under "waiting" | 8 failed |
+
 A capture from an older hook keeps the old sentence and says under it how many elements had no such wait measured; the
 element's fields are absent rather than 0.

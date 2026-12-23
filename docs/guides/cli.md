@@ -849,20 +849,20 @@ never silently folded into an unestimated blast.
 
 | id | severity | what it says |
 |---|---|---|
-| `pinned-to-one-job` | high | waiting rather than computing, and its native build asked for `-j1` |
+| `pinned-to-one-job` | high | waiting rather than computing, with no wait for a core measured or sampled, and its native build asked for `-j1` |
 | `underachieved-requested-jobs` | high | waiting rather than computing despite asking for more jobs |
-| `starved-for-a-core` | high | few cores busy because its processes waited for a free core at least as long as they ran: the host needs less CPU work or more cores (`UX-2570`) |
+| `starved-for-a-core` | high | its processes waited for a free core at least as long as they ran: the host needs less CPU work or more cores (`UX-2570`) |
 | `waiting-not-computing` | high | waiting rather than computing, cause not named by Plane 2 |
 | `already-compute-bound` | high | a negative result: nothing to gain from its parallelism — only when its CPU was sampled and at most 15% of the uncontended sampled time ran at or under 1.25 cores busy (`UX-1358`) |
 | `serial-stretch` | high | over 15% of that time ran at or under 1.25 cores busy (utime+stime of the sandbox's processes per tick, reaped children included): the seconds, the processes alive in it, and the commands that held it (`UX-1358`) |
 | `serial-share-unknown` | high | the mean says busy but no serial share was measured — no CPU samples, under half the span sampled, or the host had no idle core beside the low windows — so it is not called compute-bound (`UX-1358`) |
-| `below-granted-width` | high | on the chain, worth at least 0.5% of the build, and under half its granted cores busy — both readings named (`UX-1359`) |
+| `below-granted-width` | high | on the chain, worth at least 0.5% of the build, and under half its granted cores busy with no wait for a core measured or sampled — both readings named (`UX-1359`) |
 | `builders-starve-chain` | high | the run used more builders than usable CPUs under a jobserver pool, and this chain element kept under 75% of its declared width busy: the builders, the CPUs, both widths and the builders the sizing rule would use; `bga analyze` prints the same line under its builders block (`UX-2015`) |
 | `cpu-concentration` | high | one binary is most of its measured CPU |
 | `serialization-point` | high | a single process holds a material share of its wall time |
 | `peak-memory` | medium | its largest process's peak RSS, and the memory envelope at the builders — or why there is none: no host memory, fewer measured elements than builders (`UX-1576`) |
 | `host-saturated` | high | an element over half the Plane 1 wall that kept at least 90% of its host's logical cores busy: its wall on 8, 16 and 32 logical cores, a lower bound (`UX-1572`) |
-| `not-host-bound` | info | an element over half the Plane 1 wall under that line: "not host-bound at X of N logical cores busy", no projection (`UX-1572`) |
+| `not-host-bound` | info | an element over half the Plane 1 wall under that line: "not host-bound at X of N logical cores busy", no projection; what more cores would buy is unknown where it waited for one (`UX-1572`) |
 | `memory-in-element` | medium | jobs x that element's largest process against host memory at the current `-j` and each projected core count, not a bound: one process per job (`UX-1576`) |
 | `redundant-operation` | medium | it pays for an operation other elements also run |
 | `declared-not-used` | info | opened no file staged by a declared build dependency — evidence, not a verdict |

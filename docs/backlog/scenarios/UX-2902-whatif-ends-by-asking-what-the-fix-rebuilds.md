@@ -72,6 +72,11 @@ keeps `_whatif_examples`, print no `Next:`.
 | A6 | the `+N more selected` words dropped | 1 failed, 49 passed |
 | A7 | measure-again with no recorded target | 1 failed, 49 passed |
 
+### Codex pass 2 (PR 489)
+
+Measure-again is the recorded `argv=`, not `bst build <targets>`; withheld where it cannot be read back or the run
+used a snapshot flag no step repeats (UX-2900's T5, T6).
+
 ### Deviation from the Required Fix
 
 "Per selected element" has no element for an edge-only selection; the step is the dropped edge's successor. At most 3 elements get a step of their own; the third's sentence counts the rest.

@@ -106,7 +106,9 @@ def _measure_again(run_dir: str, instance: dict) -> list:
     targets = [t for t in instance.get('targets') or [] if t]
     if not in_store or not targets:
         return []
-    build = _wrapper_command(run_dir) or ['bst', 'build', *targets]
+    build = _recorded_argv(run_dir, targets)
+    if not build:
+        return []
     reason = f"Make the change, then capture it the same way — run it in {project}."
     return [step('measure-again', reason, ['bga', 'snapshot', '--', *build], 'run_instance.targets')]
 
@@ -156,15 +158,25 @@ def _without_builders(argv: list) -> list:
     ]
 
 
+def _unrepeated(line: str) -> bool:
+    """Whether `line` of `capture-context.txt` records a `bga snapshot` flag that no step repeats."""
+    if line.startswith('jobserver: '):
+        return line.split()[1:2] != ['off']
+    return line.startswith('bst_patch: ') or (line.startswith('plan: ') and line != 'plan: -')
+
+
 def _recorded_argv(run_dir: str, targets: list):
-    """The build the snapshot ran, word for word; `None` where `capture-context.txt` cannot give it back."""
+    """The build the snapshot ran, word for word; `None` where a capture of it cannot be spelled again."""
     plain = ['bst', 'build', *targets]
     try:
         context = os.path.join(os.path.dirname(os.path.normpath(run_dir)), 'capture-context.txt')
         with open(context, encoding='utf-8') as handle:
-            recorded = dict(line.split('=', 1) for line in handle.read().splitlines() if '=' in line)
+            lines = handle.read().splitlines()
     except OSError:
         return plain
+    if any(_unrepeated(line) for line in lines):
+        return None
+    recorded = dict(line.split('=', 1) for line in lines if '=' in line)
     if 'argv' in recorded:
         try:
             return json.loads(recorded['argv'])

@@ -251,6 +251,41 @@ class TestWhatif:
         commands = _printed_and_run(capsys, ["whatif", "--element", "core.bst", "--element", "lib-a.bst"])
         assert _verbs(commands) == ["blast", "blast", "snapshot"], commands
 
+    @pytest.mark.parametrize(
+        "ran",
+        [
+            ["bst", "-o", "arch", "a b", "--builders", "4", "build", "all.bst"],
+            ["./build.sh", "my groups/all.bst"],
+        ],
+        ids=["options", "wrapper"],
+    )
+    def test_measure_again_runs_the_build_as_recorded(self, tmp_path, monkeypatch, capsys, ran):
+        run = _store(tmp_path)
+        context = bga_snapshot._capture_context(str(run.parents[3]), ran, {})
+        (run.parent / "capture-context.txt").write_text(context, encoding="utf-8")
+        monkeypatch.chdir(run.parents[3])
+        commands = _printed_and_run(capsys, ["whatif", "@last", "--element", "core.bst"])
+        assert _snapshot_of(commands) == ran
+
+    @pytest.mark.parametrize(
+        "context",
+        [
+            "command=bst -o debug true build all.bst\n",
+            "command=./build.sh all.bst\n",
+            'argv=["bst", "build", "all.bst"]\njobserver: auto 4\n',
+            'argv=["bst", "build", "all.bst"]\nplan: plan.json\n',
+            'argv=["bst", "build", "all.bst"]\nbst_patch: jobserver 2.8.2\n',
+        ],
+        ids=["old-options", "old-wrapper", "jobserver", "plan", "bst-patch"],
+    )
+    def test_a_build_that_cannot_be_captured_again_is_not_offered(self, tmp_path, monkeypatch, capsys, context):
+        run = _store(tmp_path)
+        (run.parent / "capture-context.txt").write_text(context, encoding="utf-8")
+        monkeypatch.chdir(run.parents[3])
+        commands = _printed_and_run(capsys, ["whatif", "@last", "--element", "core.bst"])
+        assert _verbs(commands) == ["blast"], commands
+        assert _printed_and_run(capsys, ["sweep", "@last"]) == []
+
     def test_an_element_named_twice_is_asked_about_once(self, capsys):
         argv = ["whatif", str(TIMELINE), "--element", "core.bst", "--element", "core.bst"]
         assert _printed_and_run(capsys, argv) == [["bga", "blast", "core.bst", str(TIMELINE)]]

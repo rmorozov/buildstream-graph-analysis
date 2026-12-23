@@ -186,8 +186,8 @@ REAL_SAVINGS = {
 }
 
 
-def test_where_the_time_is_orders_by_duration_not_by_saving():
-    """The regression `UX-76` was filed for.
+def test_where_the_time_is_picks_by_duration_and_lists_by_saving():
+    """The regression `UX-76` was filed for; `UX-2848` lists the same rows by saving.
 
     `UX-70` re-sorted the helper both blocks shared, so the block whose
     heading asks *where the time is* began answering with a saving
@@ -201,20 +201,21 @@ def test_where_the_time_is_orders_by_duration_not_by_saving():
     assert "94.0% of the" in text
     assert "components/python3.bst" in table
     assert "components/bison.bst" not in table
-    # Ordered by duration: python3 (625.8s) above doxygen (503.6s), even
-    # though doxygen is worth 4.4x more to fix.
-    assert table.index("components/python3.bst") < table.index("components/doxygen.bst")
+    # `UX-2848`: doxygen is worth 4.4x more to fix than python3, which took longer.
+    assert table.index("components/doxygen.bst") < table.index("components/python3.bst")
 
 
 def test_the_fix_order_is_named_when_it_differs_from_the_table_order():
-    text = _key_findings(_result(**_with_savings(REAL_SAVINGS)))
+    """An element worth more than a longer one, but too short for the table."""
+    savings = {**REAL_SAVINGS, "components/doxygen.bst": 90_000_000, "components/bison.bst": 144_150_000}
+    text = _key_findings(_result(**_with_savings(savings)))
 
-    assert "work them in this order" in text
     order = text.split("work them in this order")[1].split("\n")[0]
-    assert order.index("cmake-stage1") < order.index("openssl") < order.index("doxygen")
-    # The point of the line: python3 is third in the table and not in the
-    # fix order at all.
-    assert "python3" not in order
+    assert order.index("cmake-stage1") < order.index("openssl") < order.index("bison")
+
+
+def test_the_fix_order_is_the_table_order_and_is_not_said_twice():
+    assert "work them in this order" not in _key_findings(_result(**_with_savings(REAL_SAVINGS)))
 
 
 def test_each_element_is_named_once_in_the_headline():

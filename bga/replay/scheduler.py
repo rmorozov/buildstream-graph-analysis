@@ -261,6 +261,8 @@ class ReplayScheduler:
             task_key = str(task.task_key)
             for dep in task.dependencies:
                 dep_key = str(dep)
+                if dep_key not in self._task_map:
+                    continue  # UX-2938: normalization dropped it, and a wait for it would never end
                 self._predecessors[task_key].add(dep_key)
                 self._successors[dep_key].add(task_key)
 

@@ -241,6 +241,7 @@ bga/report/            text.py, json.py, ci_comment.py - renderers · _shared.py
 
 ```text
 bga/compare.py         two runs, the noise band, the verdict, the culprits
+bga/shift.py           what of a changed total the machine did: same-key elements as the control group
 bga/blast.py           what rebuilds if one resource changes
 bga/churn.py           each element's key-change rate, replayed from the git log
 bga/project_graph.py   the graph and key files, composed from the .bst files with no bst

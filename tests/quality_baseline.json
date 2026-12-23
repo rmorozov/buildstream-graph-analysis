@@ -87,7 +87,6 @@
     {"file": "bga/compare.py", "line": "def _compare_results(", "nth": 1, "rule": "PLR0915", "tool": "ruff"},
     {"file": "bga/compare.py", "line": "baseline_total or 0,", "nth": 1, "rule": "reportArgumentType", "tool": "pyright"},
     {"file": "bga/compare.py", "line": "candidate_total or 0,", "nth": 1, "rule": "reportArgumentType", "tool": "pyright"},
-    {"file": "bga/compare.py", "line": "verdict_kind = classify_against_band(candidate_total, baseline_band, delta_us=delta_total_us)", "nth": 1, "rule": "reportArgumentType", "tool": "pyright"},
     {"file": "bga/compare.py", "line": "widened['edges_outside_band'] = len(outside)", "nth": 1, "rule": "reportArgumentType", "tool": "pyright"},
     {"file": "bga/compare.py", "line": "in_observed_range = edges[0] is not None and edges[0] <= candidate_us <= edges[1]", "nth": 1, "rule": "reportOperatorIssue", "tool": "pyright"},
     {"file": "bga/contracts.py", "line": "except Exception: # pragma: no cover - a module that cannot", "nth": 1, "rule": "S112", "tool": "ruff"},

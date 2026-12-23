@@ -999,6 +999,14 @@ _CHURN_HINTS = {
                     **_CHURN_COUNT,
                     "description": "Other elements a change of its own re-keys.",
                 },
+                "edited_through": {
+                    "description": "The other file most of those commits changed, an include it reads or a source it "
+                    "stages, with how many of them did. Null where its own file has at least half.",
+                    "properties": {
+                        "path": {"description": "The file, from the project's root."},
+                        "commits": {**_CHURN_COUNT, "description": "Commits that changed it."},
+                    },
+                },
             }
         },
     },
@@ -1620,6 +1628,7 @@ _COMPARE_ALWAYS_WRITTEN = (
     "total_duration_delta_share",
     "findings_diff",
     "edge_diff",
+    "shift_discount",
     "low_confidence_reasons",
 )
 
@@ -1666,6 +1675,7 @@ _COMPARE_OPTIONAL = {
     "findings_diff": "object",
     # `UX-1400`: declared edges removed, added and retyped; `null` without both graphs.
     "edge_diff": "object",
+    "shift_discount": "object",
     # `UX-1403`: which of baseline_confidence, candidate_confidence, cross_host, build_class made `low_confidence` true.
     "low_confidence_reasons": "array",
 }
@@ -1706,6 +1716,10 @@ _BLAST_OPTIONAL = {
     "namesakes": "array",
     # `UX-1578`: the upstream building elements, beside the downstream split.
     "upstream_building_count": "integer",
+    # `UX-2845`: why nothing matched, as one sentence; `null` when something did.
+    "miss": "string",
+    # `UX-2845`: the options and the gaps an include's readers were found under; `null` where there are none.
+    "read_under": "string",
 }
 
 
@@ -4087,7 +4101,8 @@ _RESOURCE_COUNTS = {
     k: {QUANTITY: _BLAST_COUNTS.get(k, {QUANTITY: "count"})[QUANTITY], "description": v}
     for k, v in {
         "direct_count": "Elements that source this resource themselves.",
-        "blast_count": "Everything a change to this resource rebuilds: its elements and all they reach.",
+        "blast_count": "Everything a change to this resource rebuilds: its elements and all they reach. Null, as every "
+        "count of the row but the first, where the keying is unknown and the reach is not estimated.",
         "building_count": "Of those, the ones that do real build work.",
         "assembling_count": "Of those, the ones that only gather what is below them.",
         "measured_us": "Recorded build time across that set, measured elements only, so a lower bound.",
@@ -5586,6 +5601,12 @@ _ANALYZE_HINTS = {
                 "Published rather than left as a "
                 "subtraction for a consumer to perform.",
             },
+            "top_question": {
+                "description": "A build edge worth more than every listed action, asked of the recipe's author.",
+                "properties": {
+                    "removed_us": {QUANTITY: "duration_us", "description": "The replayed build it removes."}
+                },
+            },
             "top_actions": {
                 GROWS: False,
                 "maxItems": 3,
@@ -6190,7 +6211,7 @@ _ANALYZE_HINTS = {
             "max_observed_concurrency": {
                 QUANTITY: "count",
                 "title": "Peak tasks at once",
-                "description": "The most task intervals that overlap at one instant.",
+                "description": "The most tasks holding a builder slot at one instant; fetches, pulls and pushes are not counted.",
             },
             "cores_busy_share": {
                 QUANTITY: "share",
@@ -6647,6 +6668,31 @@ _COMPARE_HINTS = {
         "not comparable states its own reason and no "
         "band arithmetic ran behind it.",
     ),
+    "shift_discount": {
+        "description": "What was taken out of the total as the machine's part before the verdict, or why nothing was.",
+        "properties": {
+            "mode": {"description": "`proven`, `always` or `never`: the switch, `proven` when it was not passed."},
+            "judges_gate": {"description": "True when the switch was passed, so the regression gate follows it."},
+            "basis": {
+                "description": "What the ratio is over: `same-key` elements, `all-elements`, or `other-host` where the "
+                "machines differ. `null` when nothing was taken out."
+            },
+            "ratio": {
+                QUANTITY: "ratio",
+                "description": "Candidate over baseline that the total was read against. `null` when nothing was taken out.",
+            },
+            "withheld": {
+                "description": "Why nothing was taken out: `asked-never`, `few-same-key`, `nothing-rekeyed`, "
+                "`settings-moved`, `settings-unknown`, `machine-still`, `few-timed` or `no-shared-shift`; `null` when something was."
+            },
+            "same_key_ratio": {
+                QUANTITY: "ratio",
+                "description": "The median over timed elements with the same cache key in both runs; `null` under five.",
+            },
+            "same_key_n": {QUANTITY: "count", "description": "How many timed elements kept their cache key."},
+            "timed_n": {QUANTITY: "count", "description": "Elements in both runs with a baseline of 1 s or more."},
+        },
+    },
     # UX-221: which elements the run's verdict is actually about.
     "element_deltas": {
         QUESTION: 'Which elements caused this?',
@@ -6675,6 +6721,13 @@ _COMPARE_HINTS = {
                 "element. `null` under 5 such elements, where a median is one element or a mean.",
             },
             "median_ratio_n": {QUANTITY: "count", "description": "How many elements the median ratio is over."},
+            "even_shift_ratio": {
+                QUANTITY: "ratio",
+                "description": "The same median over the slowest elements that together hold nine tenths of the time, "
+                "where nearly all of them moved one way. `null` where they did not, or where fewer than ten "
+                "elements of 1 s or more are in both runs.",
+            },
+            "even_shift_n": {QUANTITY: "count", "description": "How many elements hold those nine tenths."},
             "counts": {
                 # `UX-404`: five counts, none of them declared.
                 "additionalProperties": {QUANTITY: "count"},

@@ -59,6 +59,7 @@ ANALYSIS_ADDITIONS = {
     "run_instance",
     "memory_envelope",
     "plane2_absence",
+    "plane2_passed",
     "total_duration_us",
     "pipeline_overhead",
     "timestamp_agreement",

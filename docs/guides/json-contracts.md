@@ -183,7 +183,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **743 keys** today, and
+its own nine buckets are not. The surface is **756 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -284,7 +284,8 @@ can look one up.
 | `assessed_dependencies`, `dependency_read_share` | A row of `element_join`: how many of this element's dependencies Plane 2 could judge — the ones it saw opened plus the ones it saw nothing from — and how many of those were read. What `unused_dependencies` is a list *of*. A dependency with no observed opens at all is uncovered and in neither, so the share is absent rather than 1.0; so is one whose opened paths the log cuts short, or could (`UX-1611`), and it has no `unused_dependencies`. |
 | `phase`, `elapsed_us` | A row of `pipeline_overhead`: the named stage of the run, and the wall-clock it spanned. |
 | `finding_id` | In a `headline.top_actions` row, the finding the action's reasoning is in — so the headline's advice can be read back to the evidence that chose it. |
-| `replayed_delta_us` | `UX-1276`: in a `headline.top_actions` row of a capacity-bound run, what that row's own change saves: the builders step at the count it names (`capacity_recommendation.sweep`), an element or the pinned elements with their builds instant (`UX-2920`) — a replay with no contention, not a measured saving. |
+| `top_question` | `UX-2848`: in `headline`, one build edge worth more than every `top_actions` row, as a question for the recipe's author with its `predecessor` and `removed_us`; absent when none is. |
+| `replayed_delta_us` | `UX-1276`: in a `headline.top_actions` row of a capacity-bound run, what that row's own change saves: the builders step at the count it names (`capacity_recommendation.sweep`), an element or the pinned elements with their builds instant (`UX-2920`) — a replay with no contention, not a measured saving. In a `slot-saving-ranking` row (`UX-2841`), the same replay with that element's build instant. |
 | `first` | In a `batch_opportunities.serialized_pairs` row, the element that ran first of a pair that shares a dependency chain; `then` is the other. The pair is why they cannot be batched. |
 | `shared_consumers` | In a `consolidation_candidates` row, the elements that always consume the candidate group together — the reason it is a group. |
 | `utilization_envelope`, `capacity_cores`, `busy_cores`, `busy_share` | Cores busy over the build against the smaller of `builders x max-jobs` and the host's cores (`UX-676`). The capacity is the smaller because a four-core host can never deliver sixteen, and a share against a number nothing can reach is not a verdict. `busy_cores` is the interval's own reading; `busy_share` is it over `capacity_cores`. |
@@ -314,10 +315,11 @@ can look one up.
 | key | what it is |
 |---|---|
 | `baseline_run_id`, `candidate_run_id` | The run id of each side, so a verdict can be traced to the two captures behind it. |
-| `verdict` | One of `improved`, `regressed`, `no significant change`, `within the baseline set's own observed range`, `different work`, `no change beyond host speed` (`UX-1579`: the hosts differ and the total sits where the median element ratio puts it) or a `not comparable (...)` refusal. `different work` (`UX-1323`): the runs built different element sets and no element in both moved past the threshold, so the total moved only through work one run did; a gate switching on the string must handle it. |
+| `verdict` | One of `improved`, `regressed`, `no significant change`, `within the baseline set's own observed range`, `different work`, `no change beyond host speed` (`UX-1579`: the hosts differ and the total sits where the median element ratio puts it; `UX-2850`: on one host class, the elements that kept their cache key moved by that ratio, or `--discount-shift=always` was passed) or a `not comparable (...)` refusal. `different work` (`UX-1323`): the runs built different element sets and no element in both moved past the threshold, so the total moved only through work one run did; a gate switching on the string must handle it. |
 | `deltas` | The run-level signed changes — makespan, contention, serialization and the rest, each `candidate - baseline`. |
 | `attribution_deltas` | The same, per wait category: `baseline_us`, `candidate_us`, `delta_us`, and each as a share of its own run's total — `baseline_share`, `candidate_share`, `delta_share` — since a category can grow in absolute time and shrink there, which is why both are published. |
 | `element_deltas` | Every element in either run with its duration on each side and the signed change, ranked by what moved most. Deliberately **not** banded. |
+| `shift_discount` | What was taken out of the total as the machine's part before the verdict, or why nothing was: see `--discount-shift` in [`cli.md`](cli.md#machine-or-change---discount-shift). |
 | `cache_churn` | How many cache keys moved: `comparable_elements` as the population, then `unchanged_keys` and `changed_keys` out of it. |
 | `baseline_confidence`, `candidate_confidence` | How much of each run the comparison could see — the share of its elements carrying what the verdict is computed from. |
 | `low_confidence` | True when either share is below the floor: the verdict stands, over a partly-read run. |
@@ -329,7 +331,7 @@ can look one up.
 
 | key | what it is |
 |---|---|
-| `resolved_as` | Which reading of the target the command used — `junction`, `url`, `path` or `element`. Published because the order is a heuristic. |
+| `resolved_as` | Which reading of the target the command used — `junction`, `url`, `path`, `include` or `element`. Published because the order is a heuristic. |
 | `junction` | The junction the target is (`name`, `source_kind`, `url`, `checkout`, `behind_count`), or whose local checkout a path is inside (`name`, `checkout`, `identity`, `resolved`); `null` otherwise. |
 | `read_from` | `run`, or `project` when `--no-cost` found no snapshot and read `bst show` instead (`UX-1326`). |
 | `project_targets` | The targets that `bst show` read — `[]` is every element, BuildStream's default; `null` from a run. |
@@ -344,6 +346,8 @@ can look one up.
 | `element_count` | Elements in the project, as the denominator for the reach above. |
 | `has_inventory` | Whether the run carried a source inventory; without one, a url or path target cannot be resolved. |
 | `element_exists` | Whether an element-named target is in the graph at all — so "rebuilds nothing" can be told from "is not there". |
+| `miss` | One sentence saying why nothing matched, where `direct_count` is 0: the target was not found, the run holds no includes to read, or `project.conf` can re-key every element (`UX-2845`). `null` where something matched. |
+| `read_under` | One sentence naming the project options an include's readers were found under, and whether each is the build's own, a default or this machine's, and what could not be read, so that a reader can be missing (`UX-2845`). `null` where there is neither, or the project's files were not asked. |
 | `did_you_mean` | When an element-named target is not in the graph: the junction-qualified elements whose last `:` component is the name given (`UX-1330`); empty otherwise. Permitted rather than required, and written on every answer (`UX-629`). |
 | `namesakes` | When the target is a top-level element: the junction-qualified elements that ship the same name (`UX-2188`); empty otherwise. `whatif/v1` carries the same as an object, each selected top-level element to its namesakes. Permitted rather than required. |
 
@@ -761,7 +765,7 @@ adds:
 |---|---|
 | `window` | `since`, `from` (`default`, `date`, `revision`), `since_commit`, `until`, `days`, `truncated` (a shallow clone) |
 | `commits` | `read`, `merges_skipped`, `not_judged` and `not_judged_reasons`, `replayed`, `outside_project`, `keying_nothing`, `keying`, `touching_gone_paths`, `half`, `rekeying_half`, `rekeyed_builds` |
-| `elements` | per element: `name`, `kind`, `direct_commits` (a file of its own key changed), `rekeyed_commits` (its key changed at all), `reach` (others a change of its own re-keys) |
+| `elements` | per element: `name`, `kind`, `direct_commits` (a file of its own key changed), `rekeyed_commits` (its key changed at all), `reach` (others a change of its own re-keys), `edited_through` (`UX-2852`: the include or other file most of its direct commits changed, `path` and `commits`; `null` where its own file has at least half) |
 | `landings` | per commit that re-keyed something: `commit`, `committed`, `keyed`, `rekeyed`, `widest` (a junction or link only when the files feed nothing else) |
 | `rebuild_cost` | `classes_from` (`default`, `project.conf`), `classes` (`name`, `commits`, `rekeyed_builds`), `not_priced` (why there is no time). With `--run` also `run`, `priced_elements`, `priced_builds`, `build_us`, `causes` (the same per widest element, with its `class`), `unpriced` and `absent`; rows carry `priced_builds`, and `build_us` only where something is measured (`UX-1801`) |
 

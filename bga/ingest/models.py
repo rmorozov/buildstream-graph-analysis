@@ -502,6 +502,8 @@ class Graph:
     # UX-683: the declared foundation tier - uids validated against
     # `elements` at extraction time, never a kind-based guess.
     foundation: frozenset[str] = field(default_factory=frozenset)
+    # The build's `bst` options before the subcommand; None where the run records none (UX-2845).
+    bst_global_options: Optional[list[str]] = None
 
     # Derived metrics (computed during analysis)
     in_degree: dict[str, int] = field(default_factory=dict)
@@ -643,6 +645,8 @@ class AnalysisResult:
     # sentence the terminal, the page and the export all print. `None`
     # when it is not absent.
     plane2_absence: Optional[str] = None
+    #: `UX-2855`: the report `--plane2` named, when it is not the one beside the run.
+    plane2_passed: Optional[str] = None
     # UX-740: the tasks this run's epsilon grid published as zero -
     # raw finish after raw start, but both endpoints on one grid point.
     # `{"epsilon_us", "element_count", "elements", "tasks", "note"}`,

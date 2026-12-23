@@ -271,6 +271,8 @@ def _format_key_findings(result: AnalysisResult, explain: bool = False) -> list[
     # describe one build differently.
     headline = compute_headline(result, findings)
     lines = ["Key Findings:", f"  {headline['sentence']}"]
+    if headline.get('top_question'):
+        lines.append(f"  Worth asking: {headline['top_question']['text']}")
     if not explain:
         return lines + render_findings(findings) + [""]
     # UX-229: the chain, on demand. Read out of the *published*
@@ -545,11 +547,19 @@ def _format_resource_blast(result, full_sections=frozenset()) -> list[str]:
     # eighty lines of table.
     shown = rows if 'sources' in full_sections else rows[:_SHARED_SOURCE_ROWS]
     hidden_rows = len(rows) - len(shown)
-    for row in shown:
-        cost = "unmeasured" if row['measured_us'] is None else f"{row['measured_us'] / US_PER_S:.0f}s"
-        identity = row['identity']
-        share = f"/{total}" if total else ""
-        numbers = f"{row['direct_count']:>7}{str(row['blast_count']) + share:>9}{cost:>11}"
+    for row, identity in zip(shown, sources.shared_labels(rows)):
+        estimated = row['blast_count'] is not None
+        cost = (
+            "-"
+            if not estimated
+            else "unmeasured"
+            if row['measured_us'] is None
+            else f"{row['measured_us'] / US_PER_S:.0f}s"
+        )
+        reach = (
+            f"{row['blast_count']}/{total}" if estimated and total else str(row['blast_count'] if estimated else "-")
+        )
+        numbers = f"{row['direct_count']:>7}{reach:>9}{cost:>11}"
         # UX-192: the identity is the join key - `bga blast <identity>`
         # is the next command a reader types - so it is never elided.
         # An identity too wide for the column takes its own line and the
@@ -572,7 +582,7 @@ def _format_resource_blast(result, full_sections=frozenset()) -> list[str]:
                 f"{sources.format_kind_split(row.get('building_count', row['blast_count']), row.get('assembling_count', 0))}"
                 f": {kinds}"
             )
-        if row['measured_elements'] < row['blast_count']:
+        if estimated and row['measured_elements'] < row['blast_count']:
             lines.append(
                 f"      measured for {row['measured_elements']} of "
                 f"{row['blast_count']} - the rest did not run in this build"
@@ -1802,7 +1812,7 @@ def _format_element_deltas(comparison) -> list[str]:
     )
     if shape:
         lines.append(f"  {shape} (per-element deltas are not noise-banded)")
-    from ..compare import MEDIAN_MIN_N
+    from ..shift import MIN_N
 
     ratio = deltas.get('median_ratio')
     if ratio is not None:
@@ -1815,7 +1825,7 @@ def _format_element_deltas(comparison) -> list[str]:
     elif 'median_ratio_n' in deltas:
         lines.append(
             f"  Ranked by raw change: {plural(deltas['median_ratio_n'], 'element')} of 1 s or more in both runs,"
-            f" under the {MEDIAN_MIN_N} a median ratio needs"
+            f" under the {MIN_N} a median ratio needs"
         )
     for row in rows[:ELEMENT_DELTAS_SHOWN]:
         if row['delta_us'] is None:
@@ -1911,7 +1921,7 @@ def format_compare_text(comparison) -> str:
         from ..compare import host_speed_line
 
         reason = host_speed_line(comparison)
-    from ..compare import host_adjusted_line
+    from ..compare import host_adjusted_line, shift_share_line
 
     reason = host_adjusted_line(comparison) or reason
     if reason:
@@ -1924,6 +1934,8 @@ def format_compare_text(comparison) -> str:
         if measurement:
             verdict_line += f"  ({measurement})"
         lines.append(verdict_line)
+    if share := shift_share_line(comparison):
+        lines.append(f"  {share}")
     # UX-59: a gate that fires must state the band it fired against, or
     # it cannot be argued with.
     band = comparison.baseline_band

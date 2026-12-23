@@ -132,7 +132,7 @@ def whatif_steps(document: dict, run_dir: str, instance: dict) -> list:
     return steps + _measure_again(run_dir, instance)
 
 
-def correlate_steps(joined: dict, run_dir: str) -> list:
+def correlate_steps(joined: dict, run_dir: str, durations=None) -> list:
     """`UX-2903`: price the first ranked element and name what it rebuilds."""
     ranked = joined.get('actionable') or []
     if joined.get('attribution_unreliable') or not ranked:
@@ -140,7 +140,7 @@ def correlate_steps(joined: dict, run_dir: str) -> list:
     element = ranked[0]['element']
     run, where = _spelled(run_dir)
     steps = []
-    if element in _measured(run_dir):
+    if (durations or {}).get(element):
         reason = f"{element} heads the ranked rows: what fixing it would save.{where}"
         steps.append(step('price-the-element', reason, ['bga', 'whatif', run, '--element', element], 'actionable'))
     reason = f"What changing {element} rebuilds.{where}"

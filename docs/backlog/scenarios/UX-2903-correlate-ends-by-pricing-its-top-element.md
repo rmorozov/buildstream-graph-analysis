@@ -67,6 +67,10 @@ first of `actionable`, the list the text ranks. No step where the attribution is
 | A4 | the `Run it in <project>.` sentence removed | 7 failed, 44 passed |
 | A5 | the blast step alone leaves it out | 2 failed, 49 passed |
 
+### Codex pass 2 (PR 489)
+
+The price step is gated on the analyzed durations, not the raw trace (UX-2900's T2).
+
 ### Deviation from the Required Fix
 
 The whatif step is withheld where the element has no measured duration.

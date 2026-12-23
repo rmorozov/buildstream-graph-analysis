@@ -307,6 +307,11 @@ class TestCorrelate:
         joined = {"attribution_unreliable": "uids are wrong", "actionable": [{"element": "core.bst"}]}
         assert next_steps.correlate_steps(joined, str(MACRO)) == []
 
+    def test_a_ranked_element_with_no_analyzed_duration_is_not_priced(self):
+        joined = {"actionable": [{"element": "lib-f.bst"}]}
+        steps = next_steps.correlate_steps(joined, str(MACRO), {"core.bst": 1})
+        assert [step["argv"][1] for step in steps] == ["blast"], steps
+
     def test_the_json_is_the_join_alone(self, capsys):
         code, out, _said = _say(capsys, ["correlate", str(MACRO), str(PLANE2), "--format", "json"])
         assert code == 0 and "Next:" not in out and json.loads(out)["actionable"]

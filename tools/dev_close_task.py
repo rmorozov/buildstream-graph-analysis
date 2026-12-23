@@ -39,9 +39,8 @@ import _close_task_checks as checks
 SCENARIOS = REPO / "docs/backlog/scenarios"
 TESTS_ROOT = REPO / "tests"
 CLOSED = SCENARIOS / "closed.md"
-#: `UX-1120`: the closed rows live in `closed/NNNN.md`, this many each.
-CHUNK_ROWS = 128
-_CHUNK_HEADER = "| ID | Scenario | Priority | Depends on | Status | Task File |\n|---|---|---|---|---|---|\n"
+#: `UX-1120`: the older closed rows live in `closed/NNNN.md`, 128 each; `UX-2471`: a later one in `closed/UX-NNNN.md`.
+_CLOSED_HEADER = "| ID | Scenario | Priority | Depends on | Status | Task File |\n|---|---|---|---|---|---|\n"
 #: A relative link in a chunk is one directory deeper than in the row.
 _REL_LINK = re.compile(r"\]\((?!https?:|#|mailto:)([^)\s]*)")
 #: UX-938: fixed at import, unlike `REPO` - a test that monkeypatches
@@ -256,13 +255,30 @@ def backlog_files():
 
 
 def closed_files(scenarios=None):
-    """The closed chunks, in close order, read at call time."""
+    """The frozen chunks in close order, then one file per later row by id, read at call time."""
     directory = pathlib.Path(scenarios or CLOSED.parent) / "closed"
-    return sorted(directory.glob("[0-9]*.md")) if directory.is_dir() else []
+    return sorted(directory.glob("[0-9]*.md")) + sorted(directory.glob("UX-[0-9]*.md"))
+
+
+def fold_closed() -> int:
+    """`UX-2471`: a cut moves the rows' own files into the next chunk, so a marker counts rows no later close precedes."""
+    own = [path for path in closed_files() if path.name.startswith("UX-")]
+    chunks = [path for path in closed_files() if path not in own]
+    rows = [line for path in own for line in path.read_text(encoding="utf-8").splitlines() if line.startswith("| UX-")]
+    if rows:
+        number = int(chunks[-1].stem) + 1 if chunks else 1
+        chunk = CLOSED.parent / "closed" / f"{number:04d}.md"
+        text = f"# Closed scenarios {number:04d}\n\n{_CLOSED_HEADER}" + "\n".join(rows) + "\n"
+        chunk.write_text(text, encoding="utf-8")
+        for path in own:
+            path.unlink()
+        print(f"{len(rows)} closed row(s) folded into {_shown(chunk)}")
+    print(f"closed-row marker: {len(closed_rows())}")
+    return 0
 
 
 def closed_rows(scenarios=None):
-    """Every closed row, in close order, as written before the split."""
+    """Every closed row, in `closed_files` order, as written before the split."""
     rows = []
     for path in closed_files(scenarios):
         rows += [
@@ -1174,16 +1190,11 @@ def _close_one(uid: str, note: str, path, line: str, topic) -> str:
     said = re.sub(r"(?<!\\)\|", r"\\|", said)
     closed_row = f"| {uid} | {scenario} | {priority} | {serves} | 🟢 Done — {said} | [{uid}]({path.name}) |"
 
-    # Into the last chunk, which opens the next one when it holds CHUNK_ROWS.
-    files = closed_files()
-    last = files[-1] if files else CLOSED.parent / "closed" / "0001.md"
-    text = last.read_text(encoding="utf-8") if files else ("# Closed scenarios 0001\n\n" + _CHUNK_HEADER)
-    if sum(1 for row in text.splitlines() if row.startswith("| UX-")) >= CHUNK_ROWS:
-        last = last.with_name(f"{int(last.stem) + 1:04d}.md")
-        text = f"# Closed scenarios {last.stem}\n\n" + _CHUNK_HEADER
+    # UX-2471: a file of its own; GitHub's merge ignores `merge=union`, so two lanes may share none.
     row = _REL_LINK.sub(lambda m: "](../" + m.group(1), closed_row)
-    last.parent.mkdir(exist_ok=True)
-    last.write_text(text.rstrip("\n") + "\n" + row + "\n", encoding="utf-8")
+    own = CLOSED.parent / "closed" / f"UX-{int(uid[3:]):04d}.md"
+    own.parent.mkdir(exist_ok=True)
+    own.write_text(f"# Closed: {uid}\n\n{_CLOSED_HEADER}{row}\n", encoding="utf-8")
     return ""
 
 
@@ -1423,6 +1434,9 @@ def main(argv=None) -> int:
         help="print the open index without the Lows, ending in the parked count (UX-2414); "
         "with ids, exit 1 naming each Low an open High of its area outranks",
     )
+    parser.add_argument(
+        "--fold", action="store_true", help="at a release cut: move the closed/UX-NNNN.md rows into the next chunk"
+    )
     parser.add_argument("--lows", action="store_true", help="with --open: list the parked Lows")
     parser.add_argument(
         "--over-high", default="", help="with --move: why a Low closes over its area's open High (UX-2414)"
@@ -1481,6 +1495,8 @@ def main(argv=None) -> int:
     if args.index:
         print(render_index())
         return 0
+    if args.fold:
+        return fold_closed()
     if args.open:
         return report_open(leftover_bare, args.lows)
     if args.areas is not None:

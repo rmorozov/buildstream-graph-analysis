@@ -797,7 +797,7 @@ in it hidden, and the class is bounded at both ends:
                  elements   landed   opened    words   controls    nodes
 scale               1,202    5,007   26,584    8,259        787    4,732
 xl                  4,002    4,937   27,230    8,275        812    4,960
-budget, to 4,100 elts          7,600   46,822   14,550      1,220    8,450
+budget, to 4,100 elts          7,600   46,822   14,850      1,220    8,450
 ```
 
 Height does not move at all — a bounded row costs no pixels, which is
@@ -952,7 +952,8 @@ each reading): the small class's words 13,700 -> 14,200 (`macro_micro`
 Their review rework, by the same rule: the small class's controls 874 ->
 908 (`macro_micro` 890) and the 4,100 class's words 14,100 -> 14,550
 and controls 1,195 -> 1,220 (`xl_both` 14,265, 1,197) - the owner-call
-default, reversible.
+default, reversible. `UX-2841`'s slot-saving card and its provenance claim
+take that class's words to 14,850 (`xl_both` 14,692), the same default.
 
 `UX-1152`'s card links read section titles, not ids; alone they took
 `macro_micro` to 38,201 px and 13,441 words. Round 154's merged tree,

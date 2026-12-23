@@ -32,8 +32,9 @@ SCENARIOS = "docs/backlog/scenarios"
 CLOSE_TOOL = REPO / "tools/dev_close_task.py"
 #: Open task files the scratch backlog starts with; lane N closes the pair at its own offset.
 OPEN_IDS = tuple(range(9801, 9807))
-#: Files the scratch repo carries from the real tree; the stand-ins below are what the recipe must leave alone.
-COPIED = ("tools/dev_track_cost.py", ".gitattributes")
+#: Files the scratch repo carries from the real tree; the stand-ins below are what the recipe must leave alone. No
+#: `.gitattributes`: GitHub's merge does not run its union driver (`UX-2471`).
+COPIED = ("tools/dev_track_cost.py",)
 FROZEN_STAND_INS = {
     f"{AUDITS}/agent-runs.md": "# Agent runs\n\nFrozen at round 236.\n",
     f"{AUDITS}/directions-history.md": "# History\n\n| round | found |\n|---|---|\n| [236](round-236.md) | x |\n",
@@ -248,7 +249,7 @@ class TestTwoClosesMergeCleanly:
             [
                 f"{AUDITS}/round-237.md",
                 f"{AUDITS}/runs/round-237.md",
-                f"{SCENARIOS}/closed/0001.md",
+                *(f"{SCENARIOS}/closed/UX-{n}.md" for n in closed),
                 f"{SCENARIOS}/UX-{filed}-a-row-filed-in-round-237.md",
                 *(f"{SCENARIOS}/UX-{n}-a-row.md" for n in closed),
             ]

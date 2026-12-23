@@ -40,20 +40,37 @@ guard; an invented id still refuses.
 
 ## Outcome (round 262, 2026-12-23)
 
-```text
-bundle.export_anonymized on three real snapshots of the 300-element project    main      this change
-cold, 42 overlapping elements                                                  refused   written, 13 members, 4.5 MB
-one element changed, 27 overlapping                                            refused   written, 13 members, 3.2 MB
-nothing built                                                                  written   written
-```
+Three snapshots of the 300-element project (walk round 5's generated build; `plane2.json` sha256 `e9af795e990ec8d7`,
+`f7ee6e5ad007a79d`, `210ec575c15bf407`): cold, one element changed, nothing built. `export.py` calls
+`bundle.export_anonymized(snapshot, key, map, out, approve=lambda screen: True)` on each and is kept in
+`/mnt/project-files/outsider-walk-2026-12-23/scripts/`. The command itself asks a person at a terminal; that was not
+exercised.
 
-The function was called with an approving callback: the command asks a person at a terminal, and that was not exercised.
+```text
+$ python3 export.py $S/20261223T062136Z $S/20261223T062830Z $S/20261223T062757Z      # main, d2772dcd3
+20261223T062136Z refused: 1 value path the disclosure policy does not clear, so nothing was written:
+  plane2.json: per_element_parallelism[].findings[]: value 'overlap_exceeds_granted_width' is not on its allowlist
+20261223T062830Z refused: 1 value path the disclosure policy does not clear, so nothing was written:
+  plane2.json: per_element_parallelism[].findings[]: value 'overlap_exceeds_granted_width' is not on its allowlist
+20261223T062757Z written: 12 members, 46664 bytes
+$ python3 export.py ...                                                             # this change
+20261223T062136Z written: 13 members, 4500096 bytes
+20261223T062830Z written: 13 members, 3245819 bytes
+20261223T062757Z written: 12 members, 46664 bytes
+```
 
 The export's list is `plane2.WIDTH_FINDINGS` and the one id only the capture tool writes. The capture tool writes its two
 ids as literals; the guard reads them from its source and holds both sides equal.
 
-| mutation | reddens |
+```text
+$ python3 -m pytest -q -n0 tests/unit/test_every_parallelism_finding_exports.py
+6 passed in 1.18s
+```
+
+Each mutation edits the `parallelism_finding` line of `bga/disclosure.py`; the same command then prints:
+
+| mutation | output |
 |---|---|
-| the overlap id left off the export's list | the capture that holds it |
-| the capture's own id left off | its export, and the set |
-| any word allowed | the invented id |
+| `overlap_exceeds_granted_width` left out | `FAILED ...exports_and_keeps_it[overlap_exceeds_granted_width]`, `FAILED ...test_the_set_holds_every_id_the_producers_write`; 2 failed, 4 passed |
+| `underachieved_requested_jobs` left out | `FAILED ...exports_and_keeps_it[underachieved_requested_jobs]`, `FAILED ...test_the_set_holds_every_id_the_producers_write`; 2 failed, 4 passed |
+| `falcon_width`, an invented id, added | `FAILED ...test_an_id_no_producer_writes_refuses`, `FAILED ...test_the_set_holds_every_id_the_producers_write`; 2 failed, 4 passed |

@@ -2564,7 +2564,10 @@ def _slot_saving_findings(result: AnalysisResult) -> list[dict]:
         return []
     joint = found['joint']
     top = rows[0]
-    detail = [f"    {i}. {row['element_uid']}: {qty.duration(row['saving_us'])}" for i, row in enumerate(rows, start=1)]
+    # The title holds the first row: a card names an element once.
+    detail = [
+        f"    {i}. {row['element_uid']}: {qty.duration(row['saving_us'])}" for i, row in enumerate(rows[1:], start=2)
+    ]
     if len(rows) > 1:
         detail.append(f"    Together: {qty.duration(joint['saving_us'])}.")
     detail.append(

@@ -187,7 +187,7 @@ The `**Status:**` line in the task file is the open row (`UX-2413`: the
 open table is derived from the headers, `dev_close_task.py --index`); the
 closed row is the other copy, and they drifted in three separate rounds.
 Change both in the same commit with `--move`, which writes the closed row
-to [`closed.md`](../../../docs/backlog/scenarios/closed.md)'s chunks — closed ones verbatim in the numbered files under `closed/`, read through
+to [`closed.md`](../../../docs/backlog/scenarios/closed.md)'s files — closed ones verbatim under `closed/`, read through
 `closed_rows()` in `tools/dev_close_task.py` (`closed.md` links them).
 
 `tests/unit/test_docs_links_and_commands.py::test_the_table_status_matches_the_task_files`

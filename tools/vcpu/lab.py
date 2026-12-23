@@ -433,6 +433,9 @@ def _status(pid: int):
     return threads, cpus, nspid
 
 
+_ASKS = 5  # samples a pid that names no element is asked again: it may have none, and each ask reads its environ
+
+
 def _element(pid: int) -> str:
     with contextlib.suppress(OSError), open(f"/proc/{pid}/environ", "rb") as handle:
         for item in handle.read().split(b"\0"):
@@ -456,6 +459,7 @@ class Sampler(threading.Thread):
         self.halt = threading.Event()
         self.pids: dict = {}
         self.peaks: dict = {}
+        self.unnamed: dict = {}  # pid: asks left; an exec shows its new image before its environ
         self.samples = 0
         self.cpu_s = 0.0
         self.boot_shift: list = []
@@ -484,15 +488,24 @@ class Sampler(threading.Thread):
         for pid, (comm, ppid, utime, stime, start) in live.items():
             row = self.pids.get(pid)
             if row is not None and not os.path.basename(row["exe"]).startswith(comm[:15]):  # an exec since, or mid-exec
+                before = row["exe"]
                 with contextlib.suppress(OSError):
                     row["exe"] = os.readlink(f"/proc/{pid}/exe")
-                row["element"] = _element(pid) or row["element"]  # the exec's environ, not the fork's
+                if row["exe"] != before:  # the exec's environ, not the fork's; `sh` on dash's image never settles
+                    self.unnamed[pid] = _ASKS
+            if row is not None and self.unnamed.get(pid):
+                named = _element(pid)
+                row["element"] = named or row["element"]
+                self.unnamed[pid] = 0 if named else self.unnamed[pid] - 1
             if row is None:
                 exe = ""
                 with contextlib.suppress(OSError):
                     exe = os.readlink(f"/proc/{pid}/exe")
                 parent = self.pids.get(ppid, {})
-                element = _element(pid) or parent.get("element", "")
+                named = _element(pid)
+                if not named:
+                    self.unnamed[pid] = _ASKS
+                element = named or parent.get("element", "")
                 row = self.pids[pid] = {"comm": comm, "exe": exe, "ppid": ppid, "element": element, "first": now}
                 row["start"] = round(start / CLK_TCK + offset, 3)
             with contextlib.suppress(OSError, ValueError):

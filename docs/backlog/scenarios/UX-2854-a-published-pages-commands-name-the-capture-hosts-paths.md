@@ -57,5 +57,5 @@ mutation:
 | a run named by one word is replaced in prose too | 1 failed, 4 passed |
 | the word is not explained | 1 failed, 4 passed |
 
-Deviations: the page's what-if box printed the directory's name, `bga whatif run`, and now prints the same word. The
-export's data budget moved 107,000 -> 108,000: macro_micro measures 107,124 B, 107,542 before this commit.
+Deviation: the page's what-if box printed the directory's name, `bga whatif run`, and now prints the same word. The
+export's data half on macro_micro fell from 107,542 B to 107,124 B.

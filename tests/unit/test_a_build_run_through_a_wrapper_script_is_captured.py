@@ -512,6 +512,11 @@ def test_a_capture_in_a_group_of_its_own_is_told_too(tmp_path, under, wrapped):
         assert cell.ended() == "stopped" and cell.left() == {}
 
 
+def _step(seconds: int) -> str:
+    """A step that says itself that it runs: dash loses the SIGINT that comes as it starts one (UX-2804)."""
+    return f"sh -c ': > $CELL_MARK.step; exec sleep {seconds}'\n"
+
+
 @pytest.mark.parametrize("wrapped, build", [(True, True), (True, False), (False, True)])
 @pytest.mark.parametrize("behind", [False, True], ids=["waited for", "in the background"])
 def test_one_ctrl_c_reaches_a_capture_whose_bst_no_shim_records(tmp_path, wrapped, build, behind):
@@ -520,7 +525,7 @@ def test_one_ctrl_c_reaches_a_capture_whose_bst_no_shim_records(tmp_path, wrappe
         _nested(cell, 1, wrapped, "timeout 600")
         path = f"{cell.where}/bin/bst build core.bst"
         script, outer = cell.where / "level0.sh", cell.project / "wrapper.sh"
-        script.write_text("#!/bin/sh\n" + (f"{path}\n" if build else ": > $CELL_MARK.step\nsleep 500\n"))
+        script.write_text("#!/bin/sh\n" + (f"{path}\n" if build else _step(500)))
         text = outer.read_text().replace("-- bst build core.bst", f"-- {path}")
         outer.write_text(text.rstrip("\n") + (" &\nwait\n" if behind else "\n"))
         cell.start()
@@ -534,7 +539,7 @@ def test_one_ctrl_c_reaches_a_capture_whose_bst_no_shim_records(tmp_path, wrappe
 def test_what_an_inner_script_started_for_itself_is_left(tmp_path, deaf):
     with Cell(tmp_path, wrapper="") as cell:
         _nested(cell, 1, True, "timeout 600")
-        step = "trap '' INT TERM\n" * deaf + "setsid sleep 61 &\n: > $CELL_MARK.step\nsleep 45\n"
+        step = "trap '' INT TERM\n" * deaf + "setsid sleep 61 &\n" + _step(45)
         (cell.where / "level0.sh").write_text("#!/bin/sh\n" + step)
         outer = cell.project / "wrapper.sh"
         outer.write_text(outer.read_text().rstrip("\n") + (" &\nwait\n" if not deaf else "\n"))

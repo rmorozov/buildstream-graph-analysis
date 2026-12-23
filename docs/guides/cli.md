@@ -849,20 +849,20 @@ never silently folded into an unestimated blast.
 
 | id | severity | what it says |
 |---|---|---|
-| `pinned-to-one-job` | high | waiting rather than computing, and its native build asked for `-j1` |
+| `pinned-to-one-job` | high | waiting rather than computing, with no wait for a core measured or sampled, and its native build asked for `-j1` |
 | `underachieved-requested-jobs` | high | waiting rather than computing despite asking for more jobs |
-| `starved-for-a-core` | high | few cores busy because its processes waited for a free core at least as long as they ran: the host needs less CPU work or more cores (`UX-2570`) |
+| `starved-for-a-core` | high | its processes waited for a free core at least as long as they ran: the host needs less CPU work or more cores (`UX-2570`) |
 | `waiting-not-computing` | high | waiting rather than computing, cause not named by Plane 2 |
 | `already-compute-bound` | high | a negative result: nothing to gain from its parallelism — only when its CPU was sampled and at most 15% of the uncontended sampled time ran at or under 1.25 cores busy (`UX-1358`) |
 | `serial-stretch` | high | over 15% of that time ran at or under 1.25 cores busy (utime+stime of the sandbox's processes per tick, reaped children included): the seconds, the processes alive in it, and the commands that held it (`UX-1358`) |
 | `serial-share-unknown` | high | the mean says busy but no serial share was measured — no CPU samples, under half the span sampled, or the host had no idle core beside the low windows — so it is not called compute-bound (`UX-1358`) |
-| `below-granted-width` | high | on the chain, worth at least 0.5% of the build, and under half its granted cores busy — both readings named (`UX-1359`) |
+| `below-granted-width` | high | on the chain, worth at least 0.5% of the build, and under half its granted cores busy with no wait for a core measured or sampled — both readings named (`UX-1359`) |
 | `builders-starve-chain` | high | the run used more builders than usable CPUs under a jobserver pool, and this chain element kept under 75% of its declared width busy: the builders, the CPUs, both widths and the builders the sizing rule would use; `bga analyze` prints the same line under its builders block (`UX-2015`) |
 | `cpu-concentration` | high | one binary is most of its measured CPU |
 | `serialization-point` | high | a single process holds a material share of its wall time |
 | `peak-memory` | medium | its largest process's peak RSS, and the memory envelope at the builders — or why there is none: no host memory, fewer measured elements than builders (`UX-1576`) |
 | `host-saturated` | high | an element over half the Plane 1 wall that kept at least 90% of its host's logical cores busy: its wall on 8, 16 and 32 logical cores, a lower bound (`UX-1572`) |
-| `not-host-bound` | info | an element over half the Plane 1 wall under that line: "not host-bound at X of N logical cores busy", no projection (`UX-1572`) |
+| `not-host-bound` | info | an element over half the Plane 1 wall under that line: "not host-bound at X of N logical cores busy", no projection; what more cores would buy is unknown where it waited for one (`UX-1572`) |
 | `memory-in-element` | medium | jobs x that element's largest process against host memory at the current `-j` and each projected core count, not a bound: one process per job (`UX-1576`) |
 | `redundant-operation` | medium | it pays for an operation other elements also run |
 | `declared-not-used` | info | opened no file staged by a declared build dependency — evidence, not a verdict |
@@ -1566,7 +1566,7 @@ app.bst, lib-a.bst..lib-f.bst (7 elements, 6-9% of the critical path each, 2.0-3
 
 What would the build drop to if I fixed these? See [its contract and worked example](json-contracts.md#choosing-the-fixes-ux-230).
 
-- `--element UID` — an element to treat as fixed (instant); repeatable. One longest-path recompute with every named element zeroed, never a sum of their individual savings. When builder slots set the wall, `projected.at_builders` replays the same selection at the run's own builders and is printed first: a long element off the critical path is worth something there and nothing on the path (`UX-2841`).
+- `--element UID` — an element to treat as fixed (instant); repeatable. One longest-path recompute with every named element zeroed, never a sum of their individual savings. When slots set the wall, `projected.at_builders` replays the same selection at the run's own builders and is printed first: a long element off the critical path is worth something there and nothing on the path (`UX-2841`).
 - `--drop-edge PRED SUCC` — a dependency edge to remove, as two arguments (a junction uid carries `:`, so one `PRED:SUCC` string cannot be split); repeatable, combinable with `--element`. A replay without it, every element only it pulled into the target's closure pruned: makespan, element count and the pruned set (`UX-1357`). A priced question, not a removal verdict.
 
 ## `bga variant-cost`
@@ -2094,7 +2094,7 @@ bga analyze @last --diagnostics --format json | \
 - **Efficiency Score and Dispatch Occupancy** — deliberately two numbers, because one cannot do the job. **Efficiency Score** asks *"did the scheduler pack this graph well?"*, and everything it is built from comes from the graph this run actually had — so a build whose independent elements were accidentally chained scores a perfect 1.00, correctly and uselessly. **Dispatch Occupancy** asks *"how much of the available slot-time did the run actually use?"* and never consults the graph, so serializing work that could have run concurrently pushes it down. Read them together: a high score with low occupancy means the scheduler did fine and the *graph* is the problem. (Real measured pair: three one-line fixes made a build 30.5% faster while Efficiency Score fell 1.00 → 0.83 and Dispatch Occupancy rose 27.8% → 63.0%. See [`UX-27`](../backlog/scenarios/UX-0027-efficiency-score-certifies-the-graph-it-was-given.md).)
 - **Where the time is** — on a build the chain constrains, the headline is one table: each heavy element's duration, its share of the critical path, and what fixing it would actually recover. The rows are ordered by duration because that is what "where is the time" means; the fix order is named separately, because on a dense graph the two disagree.
 - **What to do after that** — the next few fixes projected from the same capture: what the build drops to after each, whether the recommended set's savings *add*, and which heavy elements sit off the critical path worth nothing to fix today. Without it, finding the second thing to fix costs another full build. ([`UX-74`](../backlog/scenarios/UX-0074-one-capture-one-finding.md))
-- **Elements Most Worth Optimizing First** — on a build the *graph* constrains rather than the chain, this ranks by blast radius instead: fixing a slow element near the root helps every downstream element too. Where builder slots set the wall, the elements worth most to shorten are named instead, each by a replay at the run's own builders (`UX-2841`).
+- **Elements Most Worth Optimizing First** — on a build the *graph* constrains rather than the chain, this ranks by blast radius instead: fixing a slow element near the root helps every downstream element too. Where slots set the wall, the elements worth most to shorten are named instead, each by a replay at the run's own builders (`UX-2841`).
 - **Biggest wait category / Attribution Breakdown** — where wall-clock time went, by category: execution, dependency wait, resource wait, scheduler wait, idle, retries, plus **untracked head and tail** (real wall-clock before the first task started and after the last one finished, which belongs to no task at all). All eight sum to exactly the total build time — nothing is hidden or double-counted, and the two untracked categories are why: on the quick-start fixture above, untracked tail is 12.5% of the build and is the *largest* non-execution category.
 - **Critical Path** — the chain that determines total build time, printed in full with each link's duration and share.
 - If a hard gate fails (e.g. `critical_path_coverage`), the violation names the specific missing element(s) and whether each is a structural element (`stack`/`import`/…) that never had a real compute task or a genuine gap worth investigating.

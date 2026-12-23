@@ -4472,7 +4472,7 @@ _ANALYZE_HINTS = {
                 GROWS: "elements pinned to -j1 (subset of elements, no cap)",
                 "items": {"type": "object"},
                 "description": "Elements whose own build pinned itself to "
-                "one core, from Plane 2. Free capacity these "
+                "one core, from Plane 2, and that did not wait for one. Free capacity these "
                 "leave is capacity no builder count can "
                 "use.",
             },
@@ -5778,8 +5778,9 @@ _ANALYZE_HINTS = {
                     },
                     "unread_us": {
                         QUANTITY: "duration_us",
-                        "description": "What casd reaped from its children beyond the fuse readings: bounds what casd "
-                        "reaped up to its last read; what it reaped later is in no figure. Null where casd was not "
+                        "description": "What casd reaped from its children beyond the fuse readings, and what runs "
+                        "under it by neither daemon's name: bounds what casd reaped up to its last read; what it "
+                        "reaped later is in no figure. Null where casd was not "
                         "read, or a read failed since.",
                     },
                     "fuse_views": {QUANTITY: "count", "description": "Sandbox views a fuse was seen serving."},
@@ -7539,6 +7540,9 @@ _CORRELATE_HINTS = {
                 "description": "The saving every tied element shares. When "
                 "the ranking degenerates this is the one "
                 "number it has left.",
+            },
+            "slots_set_the_wall": {
+                "description": "True where every slot was busy, so a saving here shortens the path and not the build.",
             },
         },
         "description": "The metric the ranking used, and whether it "

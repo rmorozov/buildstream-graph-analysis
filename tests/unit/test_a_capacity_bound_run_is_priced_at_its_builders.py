@@ -69,7 +69,7 @@ def test_the_what_if_is_the_replay_at_the_runs_builders(full, tmp_path, uid):
     assert at["makespan_after_us"] == _by_hand(tmp_path, uid)
     assert at["saving_us"] == at["baseline_makespan_us"] - at["makespan_after_us"] > 0
     text = "\n".join(render(document))
-    assert text.index("At this run's 2 builders") < text.index("With unlimited builders")
+    assert text.index("At this run's 2 builders") < text.index("On the chain alone")
     assert document["convention"] == CONVENTION_AT_BUILDERS
 
 
@@ -104,15 +104,32 @@ def _worse_when_shorter():
     return topologies._build(elements, edges, spans, wall_end_us=20 * S, max_jobs=2)
 
 
-def _with_a_cache_job(capacities):
-    """Two builders, 20 builds of 10 s, then `late.bst`: a 9 s pull on CACHE and its 9 s build."""
+def _with_a_cache_job(capacities, resource="CACHE"):
+    """Two builders, 20 builds of 10 s, then `late.bst`: a 9 s pull on `resource` and its 9 s build."""
     spans = [topologies._span(f"b{i}.bst", i // 2 * 10 * S, 10 * S) for i in range(20)]
-    spans.append(topologies._span("late.bst", 91 * S, 9 * S, kind="PULL", phase="PULL", resources=("CACHE",)))
+    spans.append(topologies._span("late.bst", 91 * S, 9 * S, kind="PULL", phase="PULL", resources=(resource,)))
     spans.append(topologies._span("late.bst", 100 * S, 9 * S))
     elements = [
         topologies._element(uid, requested_target=True) for uid in [f"b{i}.bst" for i in range(20)] + ["late.bst"]
     ]
     return topologies._build(elements, [], spans, wall_end_us=109 * S, max_jobs=2, resource_capacities=capacities)
+
+
+def test_a_run_short_of_downloads_is_not_said_to_lack_builders(tmp_path):
+    spans = []
+    for i in range(10):
+        spans.append(
+            topologies._span(f"d{i}.bst", i * 10 * S, 10 * S, kind="FETCH", phase="FETCH", resources=("DOWNLOAD",))
+        )
+        spans.append(topologies._span(f"d{i}.bst", (i + 1) * 10 * S, S))
+    elements = [topologies._element(f"d{i}.bst", requested_target=True) for i in range(10)]
+    capacities = {"PROCESS": 8, "DOWNLOAD": 1}
+    topology = topologies._build(elements, [], spans, wall_end_us=101 * S, max_jobs=8, resource_capacities=capacities)
+    analyzer, result = _analyzed(tmp_path, topology)
+    assert diagnose(result)["diagnosis"] == "capacity_bound"
+    text = "\n".join(render(edge_whatif.answer(analyzer, result, ["d0.bst"], [])))
+    assert "101.000s -> 101.000s" in text and "On the chain alone: 10.000s" in text, text
+    assert "unlimited builders" not in text and "short of builder" not in text, text
 
 
 def test_every_recorded_resource_is_in_the_replay(tmp_path):
@@ -126,6 +143,16 @@ def test_a_replay_that_leaves_a_task_out_is_no_price(tmp_path):
     analyzer, result = _analyzed(tmp_path, _with_a_cache_job({"PROCESS": 2}))
     assert "at_builders" not in edge_whatif.answer(analyzer, result, ["b0.bst"], [])["projected"]
     assert slot_saving.ranking(analyzer.replay_scheduler, {}) == {}
+
+
+@pytest.mark.parametrize("resource", ["DOWNLOAD", "UPLOAD", "CACHE"])
+@pytest.mark.parametrize("slots", [None, 1])
+def test_a_resource_with_no_recorded_slots_is_not_priced_at_a_guess(tmp_path, resource, slots):
+    recorded = {"PROCESS": 2, **({resource: slots} if slots else {})}
+    analyzer, result = _analyzed(tmp_path, _with_a_cache_job(recorded, resource))
+    projected = edge_whatif.answer(analyzer, result, ["late.bst"], [])["projected"]
+    assert ("at_builders" in projected) is bool(slots)
+    assert bool(slot_saving.ranking(analyzer.replay_scheduler, {})) is bool(slots)
 
 
 def test_a_replay_that_ends_later_says_so(tmp_path):
@@ -166,6 +193,8 @@ def test_the_next_command_is_for_the_element_the_replay_names(full):
     steps = compute_next_steps(result)
     assert [s["argv"][2] for s in steps if s["argv"][1] == "blast"] == ["big.bst"]
     assert "worth 9.0 s" in steps[0]["reason"]
+    result.plane2_coverage = {"by_coverage": {"hook-only": 1}}
+    assert "correlate" not in {s["argv"][1] for s in compute_next_steps(result)}, "it has no line for one off the path"
 
 
 def test_the_teams_units_price_the_replayed_savings(full):

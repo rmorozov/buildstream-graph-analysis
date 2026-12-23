@@ -318,8 +318,9 @@ def test_a_bounded_moved_part_carries_no_subtotal(tmp_path, capsys):
 
 
 def test_overlapping_heads_beside_an_unmeasured_one_leave_no_subtotal(tmp_path, capsys):
-    """`h1` and `h2` overlap, so their sum is no subtotal either; `h3` has no CPU."""
-    builds = {**PARALLEL, "x3.bst": (0, 10), "h3.bst": (10, 10)}
+    """`h1` and `h2` overlap, so their sum is no subtotal either; `h3` has no CPU. Each head is the longest ready build."""
+    heads = dict.fromkeys(("h1.bst", "h2.bst", "h3.bst"), (10, 11))
+    builds = {**PARALLEL, "x3.bst": (0, 10), **heads, "t.bst": (21, 1)}
     edges = [*PARALLEL_EDGES, ("x3.bst", "h3.bst"), ("h3.bst", "t.bst"), ("x3.bst", "t.bst")]
     cpu = {uid: dur for uid, (_start, dur) in builds.items() if uid != "h3.bst"}
     run = write_run(tmp_path, builds, edges, cpu, physical=8, logical=8)

@@ -4,7 +4,7 @@ The critical path prices a build with a free slot for every ready task. Where th
 off the chain is worth more than a short one on it, and only the replay sees it.
 """
 
-from .floors.capacity import compute_default_capacities
+from .floors.capacity import compute_default_capacities, compute_resource_work_us
 from .ingest.models import TaskKind
 
 #: How many of the longest builds one analyze replays. Each costs one replay.
@@ -21,26 +21,26 @@ def _builds(scheduler) -> dict[str, list]:
     return keys
 
 
-def records_builders(run_context) -> bool:
-    """Whether the run says how many builders it had; `compute_default_capacities` answers four where it does not."""
-    recorded = getattr(run_context, 'resource_capacities', None) or {}
-    return bool(recorded.get('PROCESS') or getattr(run_context, 'max_jobs', None))
+def slots_recorded(scheduler) -> bool:
+    """Whether the run recorded the slots of every resource its tasks used; `compute_default_capacities` guesses the
+    builders, downloads and uploads it did not."""
+    recorded = dict(getattr(scheduler.run_context, 'resource_capacities', None) or {})
+    recorded.setdefault('PROCESS', getattr(scheduler.run_context, 'max_jobs', None))
+    used = {'PROCESS', *compute_resource_work_us(scheduler.tasks)}
+    return all(recorded.get(resource) for resource in used)
 
 
 def replayed(scheduler, elements) -> dict:
-    """The run replayed at its own builders, and again with the builds of `elements` instant; empty with none recorded
-    or where a replay left a task out, its resource having no recorded capacity.
+    """The run replayed at its own builders, and again with the builds of `elements` instant; empty where a
+    resource it used has no recorded slots.
 
     `saving_us` is signed: the replay starts the longest ready build first, and a shorter build can worsen that order."""
-    if not records_builders(scheduler.run_context):
+    if not slots_recorded(scheduler):
         return {}
     capacities = compute_default_capacities(scheduler.run_context)
     builds = _builds(scheduler)
     instant = {str(task.task_key): 0 for uid in elements for task in builds.get(uid, [])}
-    first = scheduler.replay(capacities)
-    if len(first.scheduled_tasks) < len(scheduler.tasks):
-        return {}
-    before = first.makespan_us
+    before = scheduler.replay(capacities).makespan_us
     after = scheduler.replay(capacities, duration_overrides=instant).makespan_us if instant else before
     return {
         "builders": capacities["PROCESS"],
@@ -54,7 +54,7 @@ def ranking(scheduler, order: dict[str, int], skip=()) -> dict:
     """The elements worth most to shorten, from the `CANDIDATES` longest builds; empty when none saves.
 
     `order` breaks ties: the graph's own, which a pseudonym cannot move."""
-    if scheduler is None or not scheduler.tasks or not records_builders(scheduler.run_context):
+    if scheduler is None or not scheduler.tasks or not slots_recorded(scheduler):
         return {}
     took = {
         uid: sum(task.finish_us - task.start_us for task in tasks)

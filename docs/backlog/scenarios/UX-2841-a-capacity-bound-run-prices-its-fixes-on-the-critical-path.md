@@ -57,13 +57,13 @@ $ bga whatif $R/run --element m051.bst          # before
   Makespan 168.150s -> 168.150s (saves 0.000s)
 $ bga whatif $R/run --element m051.bst          # after
   At this run's 4 builders: 295.250s -> 277.600s (saves 17.650s)
-  With unlimited builders: 168.150s -> 168.150s (saves 0.000s)
+  On the chain alone: 168.150s -> 168.150s (saves 0.000s)
 $ ... --element m117.bst      At this run's 4 builders: 295.250s -> 274.750s (saves 20.500s)
 $ ... --element m021.bst      At this run's 4 builders: 295.250s -> 283.000s (saves 12.250s)
 $ ... --element m014.bst      At this run's 4 builders: 295.250s -> 294.600s (saves 0.650s)
 $ bga analyze $R/run --plane2 $R/plane2.json
 before  Elements most worth optimizing first, by blast radius            (m014.bst first)
-after   20.5 s at most from shortening m117.bst, the largest: builder slots set the wall
+after   20.5 s at most from shortening m117.bst, the largest: slots set the wall
 ```
 
 The three figures the walk replayed by hand (17.65, 20.5 and 12.25 s) are the ones printed.
@@ -71,7 +71,7 @@ The three figures the walk replayed by hand (17.65, 20.5 and 12.25 s) are the on
 `slot-saving-ranking` replays the 24 longest builds one by one (4 ms a replay here) and takes `blast-radius-ranking`'s
 place on a capacity-bound run only. The page asks the server, or prints the command, where it read the chain's plan.
 
-`python3 -m pytest -q -n0 tests/unit/test_a_capacity_bound_run_is_priced_at_its_builders.py` prints `20 passed`; under each mutation:
+`python3 -m pytest -q -n0 tests/unit/test_a_capacity_bound_run_is_priced_at_its_builders.py` prints `27 passed`; under each mutation:
 
 | mutation | output |
 |---|---|
@@ -82,10 +82,17 @@ place on a capacity-bound run only. The page asks the server, or prints the comm
 | a run that records no builders is priced at the default four (Codex on #470) | 1 failed: that run |
 | a replay that ends later is clamped to a saving of 0 (Codex on #470) | 1 failed: 20 s -> 21 s with one build instant |
 | a recorded `CACHE` capacity is dropped from every replay, as on main (Codex on #470) | 1 failed: 109 s -> 100 s read as 100 s |
+| downloads or uploads the run did not record are priced at the default two (Codex on #470) | 2 failed: no recorded slot, no price |
 | a replay that left a task out is a price | 1 failed: the run with no `CACHE` capacity |
 | `joint-saving` and `latent-heavies` still rank the chain beside it (Codex on #470) | 2 failed: the one-first-element test, the team's units |
 | the path table still says what a fix saves the build | 1 failed: the one-first-element test |
 | the first next command is still the chain's longest element (Codex on #474) | 1 failed: the next command |
+| `bga correlate` is offered for that element, which it weighs by the path | 1 failed: the next command |
+| the chain's figure is called "With unlimited builders" (Codex on #470) | 4 failed: the run short of downloads, the three what-if rows |
+
+`test_a_full_slots_run_reads_the_same_under_any_name.py` (38 passed) holds the advice under pseudonyms, a new date, three times
+the scale and another edge order, over generated runs full of equal lengths. The replay's ties break on the order the run
+started its tasks, not on their names (Codex on #470); by name, one of its five places at a time: 15, 1, 19, 30, 5 failed.
 
 Deviation: the ranking covers the 24 longest builds, so a short build that saves more than all of them would be missed.
 Contention stays unmodelled and the convention says so.

@@ -183,7 +183,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **737 keys** today, and
+its own nine buckets are not. The surface is **738 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -550,6 +550,7 @@ three:
 | key | what it is |
 |---|---|
 | `tied_saving_us` | In `ranking`: the saving every tied element shares. When the ranking degenerates into a tie this is the one number it has left. |
+| `slots_set_the_wall` | In `ranking`: true where every slot was busy, so each `potential_saving_us` shortens the path and not the build. |
 | `largest_element_peak_bytes`, `at_observed_builders` | In `memory_envelope`: the heaviest single element measured, which one builder must fit no matter how few run, and the envelope's own `builders`, `envelope_bytes` and `share_of_host` at the builder count this run really used. |
 | `classes` | In `capacity-model/v1`'s and `store-aggregate/v1`'s `refusal`: how many host classes the store holds. More than one is why no fleet-wide or blended figure is published. |
 | `by_reason` | In `excluded`: how many runs were left out for each distinct reason. "We had nine runs" and "we had nine and threw two away" are different claims. |
@@ -676,7 +677,7 @@ and on the golden fixture the two figures already differ.
 
 "Fixed" means the element becomes instant, over this run's measured
 durations, with nothing else assumed to change — an upper bound, not a
-forecast. Where builder slots set the wall, the path is no bound: the
+forecast. Where slots set the wall, the path is no bound: the
 same selection is replayed at the run's own builders beside it
 (`UX-2841`). The convention travels in every answer. A selection with an
 element the run does not know, one with no measured duration, or an

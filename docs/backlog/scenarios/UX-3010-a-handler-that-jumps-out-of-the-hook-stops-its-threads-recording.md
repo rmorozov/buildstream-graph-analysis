@@ -12,6 +12,9 @@ A signal handler that `siglongjmp`s while the hook is at work leaves `g_in_hook`
 `UX-3003` it can keep the window's lock too, which costs a block an open. A 300 us `ITIMER_REAL` whose handler jumps, 15,100 opens,
 4 runs: 52,410 of 60,400 paths gone, 57,448 before `UX-3003`, all with `dropped=0`. `UX-1786` has the same flag with a killed child.
 
+A SIGSYS handler entered from the hook's own `writev`, under a filter that traps it, also runs with every other signal held
+(`UX-3002`): one that execs hands the mask on, `SigBlk fffffffffffbfa27`, and one that jumps keeps it.
+
 ## Decomposition
 
 surfaces: `open`, `record_path` in `tools/native_trace/hook.c`
@@ -20,7 +23,7 @@ gap: a path is lost and nothing says so
 
 ## Required Fix
 
-The thread goes on recording, or the log says it stopped.
+The thread goes on recording, or the log says it stopped, and it keeps its own signal mask.
 
 ## Out of Scope
 

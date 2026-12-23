@@ -1,6 +1,6 @@
 # UX-3002: a file size limit ends a traced step
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-2680`'s design pass, round 271, 2026-12-23, pre-existing | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `UX-2680`'s design pass, round 271, 2026-12-23, pre-existing | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_size_limit_on_the_log_ends_no_step.py`
 
@@ -49,3 +49,42 @@ The program's own writes past its limit.
 
 The command above exits 0 and prints its file, and a program that writes past its own limit still gets its signal. A mutation
 that writes unguarded reddens it.
+
+## Attacks
+
+Breaker design pass, round 274 (opus, 2026-12-23). "A:" is the answer.
+
+1. Medium · signal · new · A SIGALRM handler inside the section that `longjmp`s, or forks and execs, leaves SIGXFSZ blocked for good.
+   A: every signal is held but the six a fault or a filter raises.
+2. Suspect · unrun-mode · A filter answers EPERM to the two signal calls. A: the write goes unguarded, as before this row.
+
+## Outcome (round 274, 2026-12-23) — 🟢 Done
+
+**Premise:** held: `cat dep1` under `ulimit -f` past a 2,000,000-byte log exits 153, and 0 without the hook.
+
+### The gap and the close, measured
+
+```text
+                                              main                     here
+cat, log past the limit                       SIGXFSZ, no output       exit 0, its file, the refusal said
+the table's fallocate past the limit          SIGXFSZ                  exit 0
+the program's own write past its limit        SIGXFSZ                  the same: default, handled, blocked, pending
+20,000 queued signals beside writes           -                        none lost, reordered or left masked
+```
+
+### Mutations verified red and reverted (6)
+
+| mutation | reddened |
+|---|---|
+| the log's write unguarded; the table's | the `cat` cells; the table's cell |
+| the signal not taken back | `test_a_log_past_the_limit_ends_no_step_and_the_refusal_is_said` |
+| the program's own pending one taken | `test_the_programs_own_signal_is_the_programs[pending]` |
+| the mask kept; SIGXFSZ alone held | the exec cells; `test_no_handler_runs_with_the_hooks_mask` |
+| the fault signals held too | `test_every_open_lands_in_the_window_its_memory_installed[pid-only]` |
+
+**Deviation:** the sixth row was this round's own bug: a filter that traps `writev` met a blocked SIGSYS and the program died.
+Only the full run of the hook's files showed it. A filter that kills `rt_sigprocmask` now ends a step; glibc's own
+`pthread_create` and `abort` make that call, and libmagic's filter allows it, so the filter test names `prlimit64` in its place. A
+SIGXFSZ pending for the whole process gains the hook's own beside it, on main too (a Low of the round). A handler of one of the six
+runs with the other signals held if the trap is on the hook's own write, and one that execs or jumps from there keeps that mask
+(`UX-3010`); a handler that emulates the call and returns is right.

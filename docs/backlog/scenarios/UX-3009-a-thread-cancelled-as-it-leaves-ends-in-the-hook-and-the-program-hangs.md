@@ -1,6 +1,6 @@
 # UX-3009: a thread cancelled as it leaves ends in the hook and the program hangs
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 274's breaker, 2026-12-23, pre-existing | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 274's breaker, 2026-12-23, pre-existing | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_threads_that_open_at_once_lose_no_path.py`
 
@@ -37,3 +37,25 @@ Asynchronous cancellation.
 ## Acceptance Test
 
 The three exit 7 and log their path. A mutation back to `open` reddens each.
+
+## Outcome (round 274, 2026-12-23) — 🟢 Done
+
+**Premise:** held, in every cell of the table above. That each site is a cancellation point was read from the code; the mutations show it.
+
+### The gap and the close, measured
+
+```text
+a cancel pending at _exit, exit, an exec      main: hangs or exit 0    here: exit 7, the path logged
+a cancel in a full window's write             the lock kept            given back, under 20 blocks for 500 opens
+```
+
+### Mutations verified red and reverted (4)
+
+| mutation | reddened |
+|---|---|
+| the log's `open` back to libc's | 5 cells of `test_threads_that_open_at_once_lose_no_path.py` |
+| the write back to libc's `writev` | 5 cells |
+| the command line's `open`; its `read` | the two `exit` cells each |
+
+**Deviation:** a thread cancelled asynchronously inside `open`, which POSIX does not allow, can end between the hook's own open and
+close: 2,000 such cancels leave some 1,680 descriptors, 6 to 206 on main, and the lock kept. Residual.

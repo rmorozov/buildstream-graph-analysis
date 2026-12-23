@@ -715,6 +715,10 @@ LARGE = (
 )
 
 MEDIUM = (
+    # `UX-3003`: four hook builds, then programs whose threads open files at once. Alone, -n 0: 7.96s.
+    "tests/unit/test_threads_that_open_at_once_lose_no_path.py",  #    8.0s
+    # `UX-3002`: the hook compiled twice, then short programs under a size limit. Alone, -n 0: 1.85s.
+    "tests/unit/test_a_size_limit_on_the_log_ends_no_step.py",  #    1.9s
     # `UX-2680`: the hook compiled once, then a few `cat`s per cell. Alone, -n 0: 1.26s.
     "tests/unit/test_a_refused_block_is_said_and_marks_nothing.py",  #    1.3s
     # `UX-2753`: one nested pytest run of two tests. Alone, -n 0: 2.27s.

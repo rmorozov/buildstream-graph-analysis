@@ -121,9 +121,13 @@ refuses is one line and a build without it, where the run ended `1` with no buil
 there is not read as this build's (`UX-2633`, `UX-2684`). `bga wrap` exits `2` before the build when nothing runs from the
 temp dir (`UX-2554`), and a refused `bga snapshot` leaves no run directory (`UX-2552`).
 
-With `--trace-opens`, a full capture disk no longer ends a build step that would have passed, btrfs aside (`UX-3000`), and a
+With `--trace-opens`, a full capture disk no longer ends a build step that would have passed (`UX-3000`, `UX-3004`), and a
 block of paths it refuses is counted as cut and its paths logged by the next process that opens them (`UX-2680`). The CPU of
 a `buildbox-casd` behind a wrapper of any name is read, and what was missed is said (`UX-2752`, `UX-2685`).
+
+A traced step no longer dies of the capture's own writes under `ulimit -f` (`UX-3002`), of a signal handler that opens a file on a
+small stack (`UX-3008`), or hangs when a cancelled thread exits (`UX-3009`); the last two hit traces without `--trace-opens` too.
+Paths that threads open at once are all logged (`UX-3003`), so a dependency only a multi-threaded linker reads is no longer called unused.
 
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1

@@ -995,7 +995,8 @@ static void release_signals(struct held_signals *h, long result) {
 static long write_log(int fd, const struct iovec *parts, int n) {
     struct held_signals h;
     hold_signals(&h);
-    long written = syscall(SYS_writev, fd, parts, n);
+    /* a lone buffer by `write`: a filter may allow no `writev` */
+    long written = n == 1 ? syscall(SYS_write, fd, parts[0].iov_base, parts[0].iov_len) : syscall(SYS_writev, fd, parts, n);
     release_signals(&h, written);
     return written;
 }

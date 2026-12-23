@@ -1,6 +1,6 @@
 # UX-3004: a full btrfs under the path table kills the build step
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 271's breaker, 2026-12-23, pre-existing | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 271's breaker, 2026-12-23, pre-existing | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_sandbox_writes_a_path_once.py`
 
@@ -44,3 +44,34 @@ The log's own refused writes (`UX-2680`).
 ## Acceptance Test
 
 The btrfs case above exits 0 in 5 of 5. A mutation back to a mapped file on the capture's disk reddens it.
+
+## Attacks
+
+Breaker design pass, round 274 (opus, 2026-12-23). "A:" is the answer.
+
+1. High · capacity · new · A mount point inside the bind is a directory on the full disk: bwrap refuses 10 of 10 sandboxes. A: it is
+   beside the bind, in the sandbox's own `/tmp`.
+2. Low · capacity · new · The tmpfs is charged to the memory cgroup: at a limit with 128 KiB left, 2 of 4 runs died. A: residual.
+3. Suspect · unrun-mode · A sandbox whose `/tmp` is read-only refuses the mount. A: BuildStream's is a tmpfs.
+
+## Outcome (round 274, 2026-12-23) — 🟢 Done
+
+**Premise:** held: SIGBUS, exit 135, in 5 of 5 on a full 200 MB btrfs.
+
+### The gap and the close, measured
+
+```text
+                                              main                  here
+a full 200 MB btrfs under the bind            exit 135, 5 of 5      exit 0, 5 of 5
+example 06's log, 3 and 2 runs, bytes         1,396,885-1,397,420   1,393,834-1,396,719
+files left in the capture's scratch           a table a sandbox     none
+```
+
+### Mutations verified red and reverted (1)
+
+| mutation | reddened |
+|---|---|
+| the table back in the bind | both cells of `test_a_sandbox_writes_a_path_once.py` that name the tmpfs |
+
+**Deviation:** the guard says where the table lives, in the shim's argv and in a real bwrap sandbox, not that a full btrfs ends
+nothing: that needs a loop mount and `mkfs.btrfs`, and was read by hand, above.

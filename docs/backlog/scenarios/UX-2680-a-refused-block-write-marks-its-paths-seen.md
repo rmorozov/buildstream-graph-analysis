@@ -26,45 +26,74 @@ gap: paths are published as logged before they are
 ## Decision
 
 ```text
+Amended:   (v2, after the design pass: 3 new Highs.) The refusal is a file of its own, not a mode bit; a snapshot's counts.
 Route:     `write_window` writes first and marks after. The owner copies its arena into a private mapping, drops the
            paths already in the sandbox's table (a lookup, nothing stored), counts the lines the copy holds into
            `unique=`, and writes header and copy in one writev. Only a write that landed whole stores its paths in the
            table and its counters in `said`. A crash between the two, or two processes at once, writes a path twice, which
-           the reader unions. With no memory for the copy, the arena goes out whole and nothing is marked.
-           A write refused whole (the log not opened included) sets the owner's execute bit on the table's file, by
-           `fchmodat`: no data block, so a full disk takes it, and it needs no table mapped. Each block write reads that
-           bit; when set, the writev starts with a second header of its own with `unique=1` and no path under it. Today's
-           reader takes that as a block cut short: it marks the element and counts it (`UX-1611`), with no reader change.
-           The bit is cleared only after the write that said it landed whole. A short write needs no bit: the reader sees it.
-           `map_seen_table` allocates with `fallocate` before it maps, by raw calls, and goes without a table when that
-           is refused (UX-3000); the next write of the process asks again.
-           `record_open` publishes a line and its newline in one release store, so a reader of `arena_used` beside a
-           refill sees whole lines only.
-Rejected:  a lost-count word in the table: a full disk is when there is no table; clearing the bit before the write: a kill
-             between loses it; un-marking after a refusal: another process may have skipped its copy meanwhile;
-           keeping the window for a retry: an exit has none; `ftruncate` where `fallocate` is missing: SIGBUS again, and a
-             missing table only repeats paths; a new record name: `UX-2632`'s readers and the tracer (busy, PRs 470, 474)
+           the reader unions. With no table or no memory for the copy, the arena goes out whole and nothing is marked.
+           Any block refused whole, an owner's or a snapshot's, the log not opened included, creates the empty file
+           `<table>.refused`: a name takes no data block, so a full disk holds it. `openat`, which every window's write
+           already calls; `mknodat` only when the process has no descriptor left. The file is never removed.
+           A block written while that file exists starts with a second header of its own, `unique=1` and no path under
+           it. Today's reader takes that as a block cut short: it marks the element and counts it (`UX-1611`), with no
+           reader change. Once it has landed, a slot of the table says so and later blocks leave it out. A short write
+           needs no file: the reader sees it. Its paths are not marked.
+           `map_seen_table` allocates with a raw `fallocate` before it maps, unless the file already has its whole size,
+           and goes without a table when that is refused (UX-3000). The paths are read from the constructor's environment.
+           `record_open` publishes a line and its newline in one release store, so a writer beside one recording
+           thread copies whole lines only.
+Rejected:  a mode bit on the table's file (v1): `fchmodat` is a new call, which a program's seccomp filter may kill, and
+             clearing it could lose another's; a lost-count word in the table: a full disk is when there is no table;
+           un-marking after a refusal: another process may have skipped its copy meanwhile; keeping the window for a
+             retry: an exit has none; `ftruncate` where `fallocate` is missing: SIGBUS again, and a missing table only
+             repeats paths; a new record name: `UX-2632`'s readers and the tracer (busy, PRs 470, 474)
 Files:     tools/native_trace/hook.c, tests/unit/test_a_refused_block_is_said_and_marks_nothing.py,
            docs/design/areas/tools-native_trace.md
-Size:      ~90 lines of C, ~200 of tests
+Size:      ~90 lines of C, ~230 of tests
 Guard:     tests/unit/test_a_refused_block_is_said_and_marks_nothing.py - /dev/full as the first process's log, then a real
-           one; RLIMIT_FSIZE for a short write; a full tmpfs under the table and under the log where mounts are allowed
-Mutation:  mark before the write; drop the bit; clear it before the write, or never; mark after a short write;
-           `ftruncate`; drop the stub; `said` stored on a refusal
+           one; RLIMIT_FSIZE for a short write; no descriptor left; a refused snapshot; a filter that kills on the calls
+           a window's write does not make; a full tmpfs under the table and under the log
+Mutation:  in the Outcome
 Class:     product
 Invariant: a path is in the table only if a whole block holding it is in the log. A refused block is said by the sandbox's
-           next block that lands, or its bit is still set. The hook never raises a signal in the program it watches
+           next block that lands, or its file is there. A full disk under the table ends no program the hook watches
 Proof:     "did this block land?" - writev's own return against the bytes asked; only the caller reads it.
-           "is this path logged?" - its hash in the table, stored only after the line above.
-           "was a block refused here?" - the bit, set by the refused writer, cleared by the writer whose stub landed. One
-             table is one sandbox, so one element: a bit set between another's stub and its clear names the element
-             that stub already marked.
-           "is this page backed?" - fallocate's 0, or a size only a finished fallocate gives the file
-Residual:  no later block in the sandbox, and a START or END refused with opens off: UX-3001. The table's file could not be
-           created at all (no inode): unsaid
-Split:     one track, opus: hook.c is one function family
+           "is this path logged?" - its hash in the table, stored only after the line above, from the caller's own copy.
+           "was a block refused here?" - the file, made by the refused writer and never removed. One table is one
+             sandbox, so one element: a refusal after the said slot is set names an element the log already marks.
+           "is this page backed?" - fallocate's 0, or the whole size, which only a finished fallocate gives (a refused
+             one leaves 0 bytes on tmpfs, some on ext4)
+Residual:  no later block in the sandbox, and a START or END refused with opens off: UX-3001. No name to be had (no
+           inode, a read-only disk), or the writer killed between the refusal and the file: unsaid. `ulimit -f` ends a
+           step: UX-3002. Two threads recording at once lose paths unsaid: UX-3003. A filter that kills on `mknodat` in
+           a program with no descriptor left
+Split:     one track, the session's own: hook.c is one function family
 Question:  none
 ```
+
+## Attacks
+
+Breaker design pass on v1 (opus, 2026-12-23), **new Highs: 3**. "A:" is the answer.
+
+1. High · unrun-mode · new · `fchmodat` under a seccomp filter kills the step, a healthy one clearing the bit included. A:
+   no `chmod`; a refusal is a file made with `openat`.
+2. High · failed-write · new · The bit has no file: the log never opened, no descriptor left, or `env -i` before the first
+   write. A: its own file, `mknodat` at the fd limit, the path kept from the constructor.
+3. High · ordering · new · A snapshot's refusal is not specified, and it may be the only copy. A: any refused block.
+4. High · signal · pre-existing · Past `ulimit -f` the START write or the table's sizing raises SIGXFSZ: exit 153. A: UX-3002.
+5. High · ordering · pre-existing · Threads opening at once lose whole paths with `dropped=0`: 9,090 of 80,000 at 4 x 1,000,
+   1,036 of 6,400 at 8 x 40, 20 of 20 runs. The release store does not mend two writers. A: UX-3003.
+6. Medium · ordering · new · Clearing a bit another process set. A: nothing is cleared.
+7. Medium · capacity · pre-existing · An element name of 209 bytes overflows the header, and its block is never written.
+   A: 1,024 bytes; a longer one leaves the file.
+8. Medium · failed-write · new · A refused `fallocate` leaves 100 KiB on ext4. A: the whole size is the witness.
+9. Low · unrun-mode · new · `chmod` refused. A: gone with it.
+10. Low · signal · new · KILL between the refusal and its mark. A: Residual.
+11. Low · failed-write · new · A line that is no record right after a lone stub hides it. A: accepted; every record starts
+    with its name.
+
+Suspect, not reproduced in 200,000 signalled calls: an interrupted `fallocate` on tmpfs undoing another's untouched pages.
 
 ## Required Fix
 
@@ -78,3 +107,34 @@ The readers (`UX-2632`).
 
 The two `cat dep1` runs on an 8 KiB tmpfs: the second logs the path, or the element's set is marked cut. A mutation that
 marks before the write reddens it.
+
+## Outcome (round 271, 2026-12-23) — 🟢 Done
+
+**Premise:** held: `/dev/full` as the first process's log, then a real one, logs `unique=0 dropped=0` and no path.
+
+### The gap and the close, measured
+
+```text
+two `cat dep1`, the first refused      main  unique=0, element whole      here  dep1 logged, element cut by 1
+the same, log on a full 64 KiB tmpfs   main  the same                     here  the same
+1,500 processes, 200 common paths, 8 at once, 3 runs
+  path lines in the log                main  203                          here  203
+  wall                                 main  2.30 2.41 2.15 s             here  2.38 2.31 2.24 s
+```
+
+### Mutations verified red and reverted (14; UX-3000's 2 are its own)
+
+| mutation | reddened |
+|---|---|
+| mark before the write | `.._is_logged_by_the_next_process_and_the_loss_is_said` and 2 more |
+| mark after a short write | `test_a_short_block_marks_nothing` |
+| no file on a refused write; on a refused open; on a snapshot's; at the fd limit | 5; 2; 1; 1 cells |
+| no second header; one on every block after | 7; 1 cells |
+| counters said on a refusal | `test_counters_a_refused_block_carried_are_said_later` |
+| `chmod` at a refusal; `unlink` once said | `test_a_filter_that_kills_new_calls_kills_no_step` |
+| a 280-byte header | `test_a_long_element_name_keeps_its_block` |
+| no path left out | `test_a_whole_log_says_no_loss_and_writes_each_path_once` |
+| the newline outside the published length | 6 cells |
+
+**Deviation:** "no finished path was lost" in the Motivation does not hold for two recording threads (UX-3003). The arena read
+beside a refill is copied once, so a block's `unique=` and the marks are of the same bytes; the race has no guard of its own.

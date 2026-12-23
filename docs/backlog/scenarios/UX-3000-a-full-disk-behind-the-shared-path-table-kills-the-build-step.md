@@ -35,3 +35,20 @@ Where the tracer puts its scratch.
 ## Acceptance Test
 
 The command above exits 0 and prints its file. A mutation back to `ftruncate` reddens it.
+
+## Outcome (round 271, 2026-12-23) — 🟢 Done
+
+### The gap and the close, measured
+
+```text
+cat dep1, table on a full tmpfs    main  Bus error, exit 135    here  exit 0, its path logged, no table
+```
+
+### Mutations verified red and reverted (2)
+
+| mutation | reddened |
+|---|---|
+| `ftruncate` for `fallocate` | `test_a_full_disk_under_the_table_ends_no_step`, `test_a_partly_sized_table_is_allocated_before_it_is_used` |
+| any size taken for the whole | `test_a_partly_sized_table_is_allocated_before_it_is_used` |
+
+**Deviation:** a file system without `fallocate` gets no table, so its log repeats paths as it did before `UX-1241`.

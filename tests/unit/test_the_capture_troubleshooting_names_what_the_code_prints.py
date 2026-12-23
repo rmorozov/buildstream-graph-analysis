@@ -114,4 +114,4 @@ def test_the_tracer_overwrites_the_real_bwrap_variable_as_the_section_says():
     assert "real_bwrap = install_bwrap_shim(shim_dir)" in source
     assert 'real_bwrap = _bwrap_past_the_shims()' in source
     section = _section(TROUBLE)
-    assert 'sets this variable itself, to the first `bwrap` on `PATH` that is no bga shim' in section
+    assert 'sets this variable itself, to the first `bwrap` on `PATH` that is no shim of its own' in section

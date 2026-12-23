@@ -3918,7 +3918,7 @@ def run_traced_build(
                             # UX-1931: a signal now stops it, and leaves the report its minute
                             owner.building = owner.began = True
                             try:
-                                tell_the_captures_around(proc.pid)
+                                tell_the_captures_around(proc)
                                 returncode = wait_open(proc, owner)
                             except BaseException:
                                 shutdown_build_group(proc, emit=lambda line: print(line, file=sys.stderr))

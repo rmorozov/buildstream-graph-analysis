@@ -731,14 +731,14 @@ def _record_pid(path: str, *pids: int) -> None:
                 handle.write(" ".join(f"{pid} {start}" for pid, start in filter(None, members)) + "\n")
 
 
-def tell_the_captures_around(pid: int) -> None:
-    """Record the session `pid` leads with each capture around this one: that one ends it when this one was killed first,
+def tell_the_captures_around(proc) -> None:
+    """Record the session `proc` leads with each capture around this one: that one ends it when this one was killed first,
     maybe with the session stopped by it (`process_tree.kill`)."""
     at: Optional[int] = os.getpid()
     while at:
         at, records = process_tree.ancestor(at, CAPTURE_ENV)
         if at:
-            _record_pid(os.path.join(records, SESSIONS_NAME), pid, os.getpid())
+            _record_pid(os.path.join(records, SESSIONS_NAME), proc.pid, os.getpid())
 
 
 def _recorded(path: str) -> list[tuple]:
@@ -888,7 +888,7 @@ def run_wrapper_command(
             owner.building = True
             sessions = os.path.join(shim_dir, SESSIONS_NAME)
             owner.inner = lambda: _recorded_sessions(sessions)
-            tell_the_captures_around(proc.pid)
+            tell_the_captures_around(proc)
             try:
                 returncode = wait_open(proc, owner)
             except BaseException as error:
@@ -1104,7 +1104,7 @@ class _SleepLock:
             start_new_session=True,
         )
         os.set_blocking(self.proc.stdout.fileno(), False)
-        tell_the_captures_around(self.proc.pid)
+        tell_the_captures_around(self.proc)
 
     def _hear(self) -> None:
         with contextlib.suppress(BlockingIOError):
@@ -1238,7 +1238,7 @@ def _build(project_dir: str, cmd: list, env, log: _Log, owner, lines: list) -> i
     try:
         if owner.shims:
             _record_pid(owner.shims, proc.pid)
-        tell_the_captures_around(proc.pid)
+        tell_the_captures_around(proc)
         _read_to_eof(proc.stdout, owner, lambda line: emit(line, own=False), begun)
         wait_open(proc, owner)
     except BaseException as error:

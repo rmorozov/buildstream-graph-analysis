@@ -106,6 +106,7 @@ from bga.plural import plural
 
 from . import capture_owner, sandbox_daemons
 from .bst_run_wrapped import (
+    LOGGED_ENV,
     NO_BST_BUILD_EXIT,
     WRAPPER_JOBSERVER_REFUSAL,
     Launched,
@@ -3985,8 +3986,11 @@ def run_traced_build(
                         began = time.monotonic()
                         env.update(show_beside.start(tmp))
                         _HEAD.append(("show", time.monotonic() - began, "beside"))
-                    with head_printed(), sampler, cpu_sampler, daemons, progress.timed_build():
-                        if not is_bst_command(cmd):
+                    direct = is_bst_command(cmd)  # a wrapper's own shim holds the locks for the build it records
+                    # their wait is neither sampled nor the build's time
+                    locks = sleep_held_off(inhibit and direct, owner)
+                    with head_printed(), locks as lines, sampler, cpu_sampler, daemons, progress.timed_build():
+                        if not direct:
                             # UX-1322: a wrapper; its `bst` shim writes the log of the `bst build` it runs.
                             log = wrapped_log_path or os.path.join(tmp, "wrapped.log")
                             try:
@@ -3995,28 +3999,26 @@ def run_traced_build(
                                 )
                             except LogRefused as error:  # UX-2682: the wrapper may have made a success of it
                                 failed.append((log, error))
+                                owner.began = True  # or may have: its log no longer says
                                 returncode = error.returncode
                         elif wrapped_log_path is not None:
-                            returncode = _logged_build(
-                                project_dir, cmd, wrapped_log_path, failed, env=env, inhibit=inhibit
-                            )
+                            returncode = _logged_build(project_dir, cmd, wrapped_log_path, failed, env=env, said=lines)
                         else:
                             # UX-157: same own-group treatment as the wrapped
                             # path, so an interrupt here cannot orphan the build.
                             keeper = getattr(cmd, "keeper", None)  # UX-2220: its kill step is the keeper's
                             cmd = getattr(cmd, "launch", cmd)  # UX-2212: the patched launch, last use of cmd
-                            with sleep_held_off(inhibit, owner) as lines:
-                                print(*lines, sep="\n", end="\n" * bool(lines), file=sys.stderr)
-                                proc = start_build(cmd, keeper, cwd=project_dir, env=env)
-                                # UX-1931: a signal now stops it, and leaves the report its minute
-                                owner.building = True
-                                try:
-                                    returncode = wait_open(proc, owner)
-                                except BaseException:
-                                    shutdown_build_group(proc, emit=lambda line: print(line, file=sys.stderr))
-                                    raise
-                                finally:
-                                    owner.building = False
+                            print(*lines, sep="\n", end="\n" * bool(lines), file=sys.stderr)
+                            proc = start_build(cmd, keeper, cwd=project_dir, env={**env, LOGGED_ENV: str(os.getpid())})
+                            # UX-1931: a signal now stops it, and leaves the report its minute
+                            owner.building = owner.began = True
+                            try:
+                                returncode = wait_open(proc, owner)
+                            except BaseException:
+                                shutdown_build_group(proc, emit=lambda line: print(line, file=sys.stderr))
+                                raise
+                            finally:
+                                owner.building = False
                 except KeyboardInterrupt as stop:
                     # The trace is already on disk; `copy_out` in the `finally`
                     # below is what saves it. Re-raised after it as

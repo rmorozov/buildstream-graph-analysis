@@ -22,7 +22,7 @@ gap: `ls .bga/runs/*` after each, on main
 
 ```text
 Route:     `take_snapshot` removes the directory it made when it is left by an exception that is no interrupt and no build
-           began: no `build.log`, or one that ends before `bst` was started, and nothing read from one. `main` removes it
+           began: no `build.log`, or one that ends before `bst` was started, nothing read, and no `bst` started by this process. `main` removes it
            on any status but 0 and an interrupt's under the same condition, and returns that status with no `--diagnose`
            hint. What the flags alone refuse is refused before the directory is made.
 Files:     tools/bga_snapshot.py

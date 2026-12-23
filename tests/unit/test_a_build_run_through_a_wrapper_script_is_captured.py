@@ -20,8 +20,8 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
 from bga import run_store
-from tests.capture_cells import Cell, until
-from tools import bga_snapshot, bst_run_wrapped
+from tests.capture_cells import FULL_LOG, Cell, until
+from tools import bga_snapshot, bst_run_wrapped, process_tree
 from tools import bst_native_build_tracer as tracer
 
 FIRST_LINE = re.compile(r"^\[wrapper\]\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3}\] INFO: Executing command: (.*)$")
@@ -373,17 +373,49 @@ def test_an_unreadable_auth_override_leaves_no_run_directory(project, monkeypatc
 
 
 def test_a_bst_that_cannot_be_started_leaves_no_run_directory(project, monkeypatch):
-    """Its log is there, and ends before the build."""
+    """Its log is there, and ends at the clock."""
+
+    def refused(*_args, **_more):
+        raise OSError(7, "Argument list too long")
+
+    monkeypatch.setattr(bst_run_wrapped, "start_build", refused)
     for name in ("compile_hook", "compile_token", "compile_jsgate", "probe_bwrap_shim"):
         monkeypatch.setattr(tracer, name, lambda _where: None)
     monkeypatch.setattr(tracer, "install_bwrap_shim", lambda _where: "/usr/bin/bwrap")
     monkeypatch.setattr(tracer, "write_bwrap_shim", lambda where: os.path.join(where, "bwrap"))
-    (project[0].parent / "fakebin" / "bst").write_text("#!/nonexistent/python\n")
     code, kept = _snapshot(project, monkeypatch, None)
     assert code != 0 and kept == [], (code, kept)
 
 
-def _nested(cell, depth: int, wrapped: bool) -> pathlib.Path:
+def test_a_build_whose_log_and_report_were_refused_keeps_its_directory(tmp_path):
+    """The log ends at the clock as one of no build does; `bst` was started."""
+    patch = (
+        FULL_LOG + "def no(*_a, **_k): raise OSError(28, 'No space left on device')\nt._dump_report = no\n"
+    ).replace("self.lines > 4", "self.lines > 2")
+    with Cell(tmp_path, drive="snapshot", patch=patch, CELL_SECONDS="0.2") as cell:
+        cell.start()
+        assert cell.wait() == 1 and cell.mark.exists(), cell.said()
+        [kept] = (cell.project / ".bga" / "runs").glob("*")
+        assert "bga-clocks start" in (kept / "build.log").read_text().splitlines()[-1]
+
+
+def test_a_wrapper_whose_log_was_refused_keeps_its_directory(tmp_path):
+    patch = """
+def gone(_project, _cmd, log, **_more):
+    with open(log, "w") as handle:
+        handle.write("bga-clocks start\\n")
+    raise t.LogRefused(OSError(28, "No space left on device"), 0, stopped=True)
+def no(*_args, **_more):
+    raise OSError(28, "No space left on device")
+t.run_wrapper_command, t._dump_report = gone, no
+"""
+    with Cell(tmp_path, drive="snapshot", wrapper="#!/bin/sh\n", patch=patch) as cell:
+        cell.start()
+        assert cell.wait() == 1, cell.said()
+        assert list((cell.project / ".bga" / "runs").glob("*/build.log"))
+
+
+def _nested(cell, depth: int, wrapped: bool, under: str = "") -> pathlib.Path:
     """`cell`'s script runs a capture of a script, `depth` of them, round one `bst build`; the innermost log."""
     inner = "bst build core.bst"
     for level in range(depth):
@@ -393,7 +425,7 @@ def _nested(cell, depth: int, wrapped: bool) -> pathlib.Path:
         command = str(script) if wrapped or level else inner
         log = f"--wrapped-log {cell.where}/log{level}"
         out = f"{cell.where}/out{level}.json"
-        inner = f"{sys.executable} {cell.where}/driver.py run {log} {cell.project} {out} -- {command}"
+        inner = f"{under} {sys.executable} {cell.where}/driver.py run {log} {cell.project} {out} -- {command}"
     (cell.project / "wrapper.sh").write_text(f"#!/bin/sh\n{inner}\n")
     return cell.where / "log0"
 
@@ -419,11 +451,17 @@ def test_a_capture_inside_a_capture_builds_once_and_both_hold_it(tmp_path, depth
         assert cell.left() == {}
 
 
+#: The stop of each capture tells its recorded builds past the span in which two signals are one Ctrl-C.
+LATE = """
+from tools import bst_run_wrapped as w
+tell = w._Stop.tell
+w._Stop.tell = lambda self: (time.sleep(1.3), tell(self))
+"""
+
+
 def test_one_ctrl_c_reaches_the_bst_of_a_capture_inside_a_capture_once(tmp_path):
     """A second one, to `bst` or to a capture that logs it, asks for the stop at once."""
-    late = "from tools import bst_run_wrapped as w\ntell = w._Stop.tell\n"  # past the span in which two are one Ctrl-C
-    late += "w._Stop.tell = lambda self: (time.sleep(1.3), tell(self))"
-    with Cell(tmp_path, wrapper="", patch=late, CELL_STOP_S="4") as cell:
+    with Cell(tmp_path, wrapper="", patch=LATE, CELL_STOP_S="4") as cell:
         _nested(cell, 1, True)
         bst = cell.where / "bin" / "bst"
         told = "signal.signal(2, lambda *_: (stop.append(1), open(mark + '.told', 'a').write('x')))"
@@ -450,3 +488,75 @@ def test_a_capture_inside_a_capture_finds_the_real_bwrap(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", str(outer))
     with pytest.raises(tracer.TraceError, match="no real bwrap found"):
         tracer.install_bwrap_shim(str(inner))
+
+
+@pytest.mark.parametrize("wrapped", [False, True], ids=["direct", "wrapped"])
+@pytest.mark.parametrize("under", ["timeout 600", "setsid -w"])
+def test_a_capture_in_a_group_of_its_own_is_told_too(tmp_path, under, wrapped):
+    """`timeout` leaves the script's group, so the group's SIGINT passes it by."""
+    with Cell(tmp_path, wrapper="", CELL_SECONDS="50") as cell:
+        _nested(cell, 1, wrapped, under)
+        cell.start()
+        cell.built()
+        cell.kill(2)
+        assert cell.wait() == 130
+        assert cell.ended() == "stopped" and cell.left() == {}
+
+
+def test_a_second_ctrl_c_reaches_a_nested_bst_deaf_to_the_first(tmp_path):
+    with Cell(tmp_path, wrapper="", mode="slow", CELL_SECONDS="50") as cell:
+        _nested(cell, 1, True, "timeout 600")
+        cell.start()
+        cell.built()
+        cell.kill(2, 2, gap=1.5)
+        assert cell.wait() == 130
+        assert cell.ended() == "stopped" and cell.left() == {}
+
+
+def test_a_script_deaf_to_signals_in_a_capture_inside_a_capture_is_ended(tmp_path):
+    """The outer capture kills the inner one, which alone knew that script's session."""
+    with Cell(tmp_path, wrapper="") as cell:
+        _nested(cell, 1, True)
+        (cell.where / "level0.sh").write_text("#!/bin/sh\ntrap '' INT TERM\n: > $CELL_MARK.step\nsleep 40\n")
+        cell.start()
+        cell.built(".step")
+        cell.kill(2, 2, 2, gap=1.2)
+        assert cell.wait() == 130
+        assert cell.left() == {} and "started for itself" not in cell.said()
+
+
+@pytest.mark.parametrize(
+    "wrapped, sessions", [(False, 2), (True, 3)], ids=["its locks", "its script and its shim's locks"]
+)
+def test_each_session_of_an_inner_capture_is_known_to_the_outer_one(tmp_path, wrapped, sessions):
+    with Cell(tmp_path, wrapper="", CELL_SECONDS="1") as cell:
+        _nested(cell, 1, wrapped)
+        text = (cell.project / "wrapper.sh").read_text()
+        (cell.project / "wrapper.sh").write_text(text.replace(" run ", " run --inhibit "))
+        for name in ("systemd-inhibit", "gnome-session-inhibit"):
+            _script(cell.where / "bin" / name, 'while [ "$1" != sh ]; do shift; done\nexec "$@"\n')
+        cell.start()
+        cell.built()
+        found = cell.project.glob(".bga/tmp/*/bst-shim/" + bst_run_wrapped.SESSIONS_NAME)
+        records = max(found, key=lambda path: path.stat().st_size)  # the inner one has its shim's locks too
+        for pid, start in (map(int, row.split()) for row in records.read_text().splitlines()):
+            assert process_tree.alive((pid, start)) and os.getsid(pid) == pid
+            sessions -= 1
+        assert sessions == 0 and cell.wait() == 0, cell.said()
+
+
+def test_one_ctrl_c_reaches_the_bst_of_an_inner_capture_without_a_log_once(tmp_path):
+    """Not the script's first build, so no shim records it."""
+    with Cell(tmp_path, wrapper="", patch=LATE, CELL_STOP_S="4", CELL_SECONDS_first="0.1") as cell:
+        _nested(cell, 1, False)
+        text = (cell.project / "wrapper.sh").read_text().replace(f"--wrapped-log {cell.where}/log0", "")
+        (cell.project / "wrapper.sh").write_text(text.replace("#!/bin/sh\n", "#!/bin/sh\nbst build first.bst\n"))
+        bst = cell.where / "bin" / "bst"
+        told = "signal.signal(2, lambda *_: (stop.append(1), open(mark + '.told', 'a').write('x')))"
+        bst.write_text(bst.read_text().replace("signal.signal(2, lambda *_: stop.append(1))", told, 1))
+        cell.start()
+        cell.built(".core.bst")
+        cell.kill(2)
+        assert cell.wait() == 130
+        assert cell.ended() == "stopped" and cell.left() == {}
+        assert pathlib.Path(f"{cell.mark}.told").read_text() == "x"

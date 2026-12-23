@@ -60,6 +60,11 @@ Breaker design pass (opus, 2026-12-23, main bc803a00b) over the round's seven ro
 5. **Low · unrun-mode** - the launch path without `--wrapped-log` never took a lock. A: it does.
 6. **Low · failed-write** - the holder's `echo` into a closed pipe. A: the pipe is open until the release.
 
+### Pass 2, on the code
+
+7. **Medium · unrun-mode** - the wait for a lock was in `build_wall_us` and the host series, 13.2 s of a 2.4 s build. A:
+   the locks are taken before both. Under a script they are the shim's, and in the script's time.
+
 ## Required Fix
 
 The stop signals and waits for bst itself, not only the process bga started, when a launcher stands between them.

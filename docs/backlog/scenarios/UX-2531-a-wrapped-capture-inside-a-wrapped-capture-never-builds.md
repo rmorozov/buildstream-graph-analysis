@@ -27,13 +27,15 @@ Route:     A shim is told everything in its own file (its directory, log and inh
            shim, so an outer shim does not write over the inner one's.
            The `bwrap` shims meet the same way inside each sandbox (found on BuildStream 2.8.2, where even an inner
            direct capture hung): the inner capture passes over another bga's `bwrap` shim, so Plane 2 is the inner's alone
-           and the outer says it captured none.
+           and the outer says it captured none. A script carries its capture's pid and the directory of its records: an
+           inner capture writes each session it starts there, and the outer asks an inner one to stop wherever it is.
 Rejected:  Passing over every bga `bst` shim: the outer capture would say no `bst build` ran, after the build. Two Plane 2
            recordings of one sandbox: each capture binds its own hook at the same place in it.
 Files:     tools/bst_run_wrapped.py tools/bst_native_build_tracer.py docs/guides/cli.md
-Size:      70
+Size:      130
 Guard:     test_a_build_run_through_a_wrapper_script_is_captured.py
-Mutation:  keep the shim's own directory on PATH; one mark name for every shim; `which` for the real `bwrap`
+Mutation:  keep the shim's own directory on PATH; one mark name for every shim; `which` for the real `bwrap`;
+           an inner capture in a group of its own not told; an inner session not recorded
 Class:     product (R4)
 Invariant: The set of shims on PATH shrinks at each step, so a chain of n captures starts one `bst` after n steps.
 Proof:     "is this directory mine": the path written into the file, which nobody else writes.
@@ -46,9 +48,22 @@ Breaker design pass (opus, 2026-12-23), with UX-2530's; no new High.
 1. **Medium · replay** - the inner capture's own lines, echoed to stderr, land in the outer log as `bst`'s: two builds in
    one log. A: a capture whose output another logs echoes only `bst`'s lines.
 2. **Medium · signal** - both captures find the same `bst` in their shims' records, so one Ctrl-C is two SIGINTs and
-   `bst` quits at once. A: a `bst` whose parent logs it and catches SIGINT hears it from that parent alone. An inner bga
-   put in a session of its own by the script is the accepted edge: it hears none.
+   `bst` quits at once. A: a `bst` whose parent logs it and catches SIGINT hears it from that parent alone.
 3. **Low · identity** - a pid reused between the two reads. A: the start time is part of the identity.
+
+### Pass 2, on the code
+
+Breaker and two verifiers (2026-12-23, head c03fb69f8), **new Highs: 1**.
+
+4. **High · ordering** - two nested captures reach SIGKILL at once: the outer kills the inner one between its freeze and
+   its kill, and the inner's script and locks stay stopped for ever, 5 of 14 runs. A: the outer knows each session an
+   inner capture started; 0 of 18.
+5. **Medium · signal** - `timeout 600 bga capture run ...` in the script leaves its group, so one Ctrl-C reached nobody.
+   A: the outer finds the inner capture above the `bst` and tells it, once.
+6. **Medium · signal** - a script step deaf to signals in the inner capture outlived both; main does the same. A: 4's.
+7. **Low · signal** - an inner capture that keeps no log marked its `bst` with nothing: two SIGINTs. A: it does.
+
+Declined: `kill -9` of a shim or of the inner capture leaves `bst` building, `UX-2683`.
 
 ## Required Fix
 

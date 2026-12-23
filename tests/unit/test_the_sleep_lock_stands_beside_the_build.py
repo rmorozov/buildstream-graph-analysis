@@ -2,6 +2,7 @@
 lock all reach what they are for. The fakes do as gnome-session-inhibit 46.0: the command in a process group of its own,
 0 for one that a signal killed, 1 and no command when the session refuses."""
 
+import json
 import os
 import pathlib
 import signal
@@ -96,6 +97,28 @@ def test_an_inhibitor_that_never_answers_delays_the_build_by_its_deadline_alone(
         assert cell.wait() == 0
         assert "gnome-session-inhibit holds no sleep lock (no answer in 1s). Running anyway." in cell.log.read_text()
         assert cell.ended() == "completed" and cell.left() == {}
+
+
+def test_two_that_never_answer_share_the_deadline(tmp_path):
+    patch = SHORT_WAIT.replace("1.0", "3.0")
+    with _cell(tmp_path, patch=patch, CELL_SECONDS="0.1", CELL_GNOME="hangs", CELL_SYSTEMD="hangs") as cell:
+        cell.start()
+        assert cell.wait() == 0
+        rows = [line for line in cell.log.read_text().splitlines() if "no answer in 3s" in line]
+        assert len(rows) == 2
+        asked = max(_rows(cell, name)["asked"] for name in (GNOME, SYSTEMD))
+        assert pathlib.Path(f"{cell.mark}.core.bst").stat().st_mtime - asked < 5.5
+
+
+def test_the_wait_for_a_lock_is_not_the_builds_time(tmp_path):
+    patch = SHORT_WAIT.replace("1.0", "4.0")
+    with _cell(tmp_path, drive="snapshot", patch=patch, CELL_SECONDS="0.1", CELL_GNOME="hangs") as cell:
+        cell.start()
+        cell.wait()
+        [run] = (cell.project / ".bga" / "runs").glob("*")
+        assert json.loads((run / "tail.json").read_text())["build_wall_us"] < 4e6
+        samples = [json.loads(line) for line in (run / "host-samples.jsonl").read_text().splitlines()]
+        assert _rows(cell, GNOME)["asked"] and len(samples) < 5, samples
 
 
 def test_ctrl_c_while_the_lock_is_asked_for_starts_no_build(tmp_path):

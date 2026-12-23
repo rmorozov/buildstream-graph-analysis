@@ -53,6 +53,7 @@ class Owner:
             None  # the shim's own path, and the mark each `bst` it became carries, before its pid
         )
         self.building = False  # a build runs that a signal has to reach: no write waits for a reader past one
+        self.began = False  # a `bst build` was started, whatever its log says
         self.hurried = False  # a signal came with no build to stop: from then on no write waits long for a reader
         self.streams: Optional[tuple] = None
         self.stalled: dict = {}  # each file whose reader stopped reading: muted until `stops` passes this, or for good

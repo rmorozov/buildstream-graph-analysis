@@ -326,4 +326,6 @@ def test_any_shim_that_does_not_run_is_refused(tmp_path, monkeypatch, shim, why)
     with pytest.raises(bst_run_wrapped.ShimWillNotRun, match=why) as refused:
         bst_run_wrapped.run_wrapper_command(str(tmp_path), argv, str(tmp_path / "log"), shim_root=str(tmp_path))
     assert refused.value.returncode == 2 and str(tmp_path / "bst-shim") in str(refused.value)
-    assert "TMPDIR" not in str(refused.value) and not (tmp_path / "started").exists()
+    with pytest.raises(bst_run_wrapped.ShimWillNotRun, match=why) as in_temp:
+        bst_run_wrapped.run_wrapper_command(str(tmp_path), argv, str(tmp_path / "log"))
+    assert "TMPDIR" not in f"{refused.value}{in_temp.value}" and not (tmp_path / "started").exists()

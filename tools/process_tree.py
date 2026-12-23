@@ -107,15 +107,25 @@ def carries(pid: int, script: str, mark: str) -> bool:
         with open(f"/proc/{pid}/cmdline", "rb") as handle:
             if handle.read().split(b"\0")[1:2] == [os.fsencode(script)]:
                 return True
-        return holds(pid, f"{mark}:{pid}")
+        with open(f"/proc/{pid}/environ", "rb") as handle:
+            return os.fsencode(f"{mark}:{pid}") in handle.read().split(b"\0")
     return False
 
 
-def holds(pid: int, entry: str) -> bool:
-    """Whether `entry` (`NAME=value`) is in the environment `pid` was started with."""
-    with contextlib.suppress(OSError), open(f"/proc/{pid}/environ", "rb") as handle:
-        return os.fsencode(entry) in handle.read().split(b"\0")
-    return False
+def ancestor(pid: int, name: str) -> tuple:
+    """`(process, rest)` of `name=process:rest` in the environment `pid` was started with, while it is above `pid`; else
+    `(None, "")`."""
+    with contextlib.suppress(OSError, ValueError):
+        start = os.fsencode(f"{name}=")
+        with open(f"/proc/{pid}/environ", "rb") as handle:
+            value = next((entry[len(start) :] for entry in handle.read().split(b"\0") if entry.startswith(start)), b"0")
+        named, _, rest = value.partition(b":")
+        above = parent(pid)
+        while above and above != int(named):
+            above = parent(above)
+        if above:
+            return above, os.fsdecode(rest)
+    return None, ""
 
 
 def parent(pid: int) -> Optional[int]:

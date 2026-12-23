@@ -427,9 +427,9 @@ def take_snapshot(
 
 
 def _no_build_began(snapshot: str) -> bool:
-    """UX-2552: refused before a build: no log, or one that ends before `bst` was started, and nothing read from one."""
+    """UX-2552: refused before a build: no log, or one that ends before `bst` was started, and nothing read."""
     read = any(os.path.exists(os.path.join(snapshot, name)) for name in (PLANE2_NAME, RUN_SUBDIR))
-    return not read and build_ever_started(snapshot) is not True
+    return not read and not capture_owner.current().began and build_ever_started(snapshot) is not True
 
 
 def _remove_run_dir(snapshot: str) -> None:

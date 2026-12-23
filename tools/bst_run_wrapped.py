@@ -367,6 +367,7 @@ class _Stop:
         self.waited = _Unreaped(proc) if isinstance(proc, _POPEN) else proc
         self.sig = signal.SIGINT
         self.told: set = set()  # the recorded builds this stage's signal went to
+        self.asked: set = set()  # the captures inside this one it went to
         self.deaf: dict = {}  # each that ignored it, and when it was first seen not to
 
     def running(self) -> list:
@@ -383,7 +384,7 @@ class _Stop:
 
     def signal(self, sig) -> None:
         """A stage's signal to the group and to the recorded builds."""
-        self.sig, self.told = sig, set()
+        self.sig, self.told, self.asked = sig, set(), set()
         self.deaf = {row: None for row in self.running() if process_tree.disposes(row[0], sig, "SigIgn")}
         signal_build_group(self.proc, sig)
         self.tell()
@@ -406,8 +407,13 @@ class _Stop:
                         continue
                 self.told.add(member)
                 reached = group == self.proc.pid and member not in self.deaf
-                passed = sig == signal.SIGINT and self.passed_on(member[0])
-                if reached or passed or process_tree.parent(member[0]) in shims or not process_tree.alive(member):
+                inner = self.inner(member[0]) if sig == signal.SIGINT else None
+                if inner is not None and inner[0] not in {pid for pid, _start in rows}:
+                    if os.getpgid(inner[0]) != self.proc.pid and inner not in self.asked:
+                        process_tree.send(inner, sig)
+                    self.asked.add(inner)
+                    continue
+                if reached or process_tree.parent(member[0]) in shims or not process_tree.alive(member):
                     continue
                 if group == member[0]:
                     os.killpg(group, sig)
@@ -415,12 +421,15 @@ class _Stop:
                     process_tree.send(member, sig)
 
     @staticmethod
-    def passed_on(pid: int) -> bool:
-        """Whether `pid` is another capture's `bst` too (UX-2531): its parent logs it and passes a SIGINT on to it."""
-        above = process_tree.parent(pid)
-        if above is None or not process_tree.holds(pid, f"{LOGGED_ENV}={above}"):
-            return False
-        return process_tree.disposes(above, signal.SIGINT, "SigCgt")
+    def inner(pid: int) -> Optional[tuple]:
+        """The outermost capture inside ours that has `pid` for its `bst` too (UX-2531) and passes a SIGINT on to it."""
+        found, below = None, pid
+        while below:
+            below = process_tree.ancestor(below, LOGGED_ENV)[0] or process_tree.ancestor(below, CAPTURE_ENV)[0]
+            if below == os.getpid():
+                break
+            found = below or found
+        return process_tree.identity(found) if found and process_tree.disposes(found, signal.SIGINT, "SigCgt") else None
 
     def ended(self, deadline: float, begun: bytes = b"", hopeless=lambda: False) -> bool:
         """Whether the build ended before `deadline` or the next counted signal, which this then has acted on."""
@@ -598,6 +607,8 @@ SHIMS_NAME = "shims.txt"  # UX-1931: `pid start` of each `bst` a shim ran, and o
 SHIM_MARK_ENV = "BGA_BST_SHIM_RAN"  # and a number for each shim: see `_mark`
 #: UX-2531: the pid of the process that logs this `bst` and passes a SIGINT on to it: another capture's shim, maybe.
 LOGGED_ENV = "BGA_BST_LOGGED_BY"
+CAPTURE_ENV = "BGA_CAPTURED_BY"  # on a wrapper script: the pid of its capture, and the directory of that one's records
+SESSIONS_NAME = "sessions.txt"  # `pid start` of each session a capture inside this one started
 SHIM_PROBE = "--bga-shim-runs"  # the shim's one argument that starts nothing
 PROBE_S = 30
 STOPPING_NAME = "stopping"  # made before the shims' records are read; a shim records itself, then looks for it
@@ -627,11 +638,14 @@ class ShimWillNotRun(NoBstBuild):
     def __init__(self, shim_dir: str, why: str, temporary: bool):
         self.returncode = NO_BST_BUILD_EXIT
         where = f"the temp dir {tempfile.gettempdir()}" if temporary else shim_dir
-        remedy = "Point TMPDIR at" if temporary else "bga needs"
+        what, remedy = f"bga's own `bst` in {where} does not run ({why})", ""
+        if why == os.strerror(errno.EACCES):
+            what, remedy = f"nothing runs from {where} ({why})", "Point TMPDIR at" if temporary else "bga needs"
+            remedy += " a directory on a mount with exec. "
         Exception.__init__(
             self,
-            f"Error: nothing runs from {where} ({why}), so bga's own `bst` there would be passed over and the build "
-            f"would not be recorded. {remedy} a directory on a mount with exec. No command was started.",
+            f"Error: {what}, so the wrapper would pass it over and the build would not be recorded. {remedy}"
+            "No command was started.",
         )
 
 
@@ -700,6 +714,16 @@ def _record_pid(path: str, pid: int) -> None:
         if member:
             with open(path, "a", encoding="utf-8") as handle:
                 handle.write(f"{member[0]} {member[1]}\n")
+
+
+def _tell_the_captures_around(pid: int) -> None:
+    """Record the session `pid` leads with each capture around this one: that one ends it when this one was killed first,
+    maybe with the session stopped by it (`process_tree.kill`)."""
+    at: Optional[int] = os.getpid()
+    while at:
+        at, records = process_tree.ancestor(at, CAPTURE_ENV)
+        if at:
+            _record_pid(os.path.join(records, SESSIONS_NAME), pid)
 
 
 def _recorded(path: str) -> list[tuple]:
@@ -831,10 +855,12 @@ def run_wrapper_command(
         with contextlib.suppress(FileNotFoundError):
             os.remove(log_path)
         env["PATH"] = shim_dir + os.pathsep + env.get("PATH", "")
+        env[CAPTURE_ENV] = f"{os.getpid()}:{shim_dir}"
         with owner.held():
             proc = process_tree.started(subprocess.Popen, cmd, cwd=project_dir, env=env, start_new_session=True)
             owner.wrapper, owner.shim = proc, (os.path.join(shim_dir, "bst"), _mark(shim_dir))
             owner.building = True
+            _tell_the_captures_around(proc.pid)
             try:
                 returncode = wait_open(proc, owner)
             except BaseException as error:
@@ -847,7 +873,8 @@ def run_wrapper_command(
                 raise
             finally:
                 owner.building = False
-                owner.builds.update(_recorded(shims))  # the scratch that holds them goes before the sweep
+                sessions = _recorded(os.path.join(shim_dir, SESSIONS_NAME))
+                owner.builds.update(_recorded(shims), sessions)  # the scratch that holds them goes before the sweep
         refused = _refusal(shim_dir, returncode)
         try:
             with open(os.path.join(shim_dir, MORE_BUILDS_NAME), encoding="utf-8") as handle:
@@ -1049,6 +1076,7 @@ class _SleepLock:
             start_new_session=True,
         )
         os.set_blocking(self.proc.stdout.fileno(), False)
+        _tell_the_captures_around(self.proc.pid)
 
     def _hear(self) -> None:
         with contextlib.suppress(BlockingIOError):
@@ -1122,8 +1150,10 @@ def sleep_held_off(inhibit: bool, owner):
 
 
 @capture_owner.held_throughout
-def run_wrapped(project_dir: str, cmd: list, out_f, env=None, inhibit: bool = False) -> int:
-    """`env`: UX-24 - when given, replaces the subprocess's own
+def run_wrapped(project_dir: str, cmd: list, out_f, env=None, inhibit: bool = False, said=()) -> int:
+    """`said`: lines for the log, of the sleep locks a caller holds.
+
+    `env`: UX-24 - when given, replaces the subprocess's own
     environment entirely (matching `subprocess.Popen`'s own semantics),
     instead of always inheriting this process's environment unmodified.
     Needed so `tools/bst_native_build_tracer.py` can capture a real
@@ -1136,7 +1166,7 @@ def run_wrapped(project_dir: str, cmd: list, out_f, env=None, inhibit: bool = Fa
         raise ValueError(f"command must start with 'bst', got: {cmd!r}")
     owner = capture_owner.current()
     with sleep_held_off(inhibit, owner) as lines:  # before the log's first line, which is where its run starts
-        return _build(project_dir, cmd, env, _Log(out_f, owner), owner, lines)
+        return _build(project_dir, cmd, env, _Log(out_f, owner), owner, [*said, *lines])
 
 
 def _build(project_dir: str, cmd: list, env, log: _Log, owner, lines: list) -> int:
@@ -1176,7 +1206,7 @@ def _build(project_dir: str, cmd: list, env, log: _Log, owner, lines: list) -> i
     )
 
     begun = bytearray()  # a line whose end has not come
-    owner.building = True
+    owner.building = owner.began = True
     try:
         if owner.shims:
             _record_pid(owner.shims, proc.pid)

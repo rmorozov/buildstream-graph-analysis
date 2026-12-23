@@ -186,7 +186,7 @@ def test_a_process_with_no_descriptor_left_still_leaves_the_file(box):
 
 
 def test_a_snapshot_that_is_refused_says_so(box):
-    """A fork child holds the only copy of what its parent opened; `log` is a link moved off the full disk later."""
+    """A fork child holds the only copy of what its parent opened, and its log is on the full disk."""
     box.actor("orphan", box.dep("dep1"), box.dep("dep2"), log="/dev/full")
     for _ in range(200):
         if box.refused.exists():
@@ -201,9 +201,7 @@ def test_a_filter_that_kills_new_calls_kills_no_step(box, log):
     """A refusal, and the block that says one, make no call a window's write did not."""
     box.run("cat", box.dep("dep0"), log="/dev/full")
     done = box.actor("filtered", box.dep("dep1"), log=log)
-    if done.returncode == 77:
-        pytest.skip("seccomp filters are not permitted here")
-    assert done.returncode == 0, done.returncode
+    assert done.returncode == 0, done.returncode  # 77: the filter itself was refused
 
 
 def test_a_long_element_name_keeps_its_block(box):
@@ -228,13 +226,13 @@ def full_disk(tmp_path):
     where = tmp_path / "small"
     where.mkdir()
     libc = ctypes.CDLL(None, use_errno=True)
-    if libc.mount(b"tmpfs", str(where).encode(), b"tmpfs", 0, b"size=64k") != 0:
-        pytest.skip("mounting a tmpfs needs root")
+    assert libc.mount(b"tmpfs", str(where).encode(), b"tmpfs", 0, b"size=64k") == 0, "mounting a tmpfs needs root"
     (where / "fill").write_bytes(b"x" * 65536)
     yield where
     libc.umount2(str(where).encode(), 2)
 
 
+@pytest.mark.lab_root  # make test deselects it; CI's root step runs it and fails on its skip
 def test_a_full_disk_under_the_table_ends_no_step(box, full_disk):
     dep = box.dep("dep1")
     table = full_disk / "opens-seen-7"
@@ -247,6 +245,7 @@ def test_a_full_disk_under_the_table_ends_no_step(box, full_disk):
     assert box.read()[1] == 1, "a refusal while there was no table went unsaid"
 
 
+@pytest.mark.lab_root  # make test deselects it; CI's root step runs it and fails on its skip
 def test_a_full_disk_under_the_log_is_said_once_it_clears(box, full_disk):
     """The task's own case: the log on the full disk, space freed between two processes."""
     box.log = full_disk / "log"

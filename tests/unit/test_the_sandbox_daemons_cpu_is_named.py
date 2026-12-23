@@ -756,13 +756,13 @@ def test_a_casd_behind_a_wrapper_of_its_name_is_read(trees):
 
 def wrapped(way: str) -> dict:
     """UX-2752: `outer` is called buildbox-casd and is not the daemon; `inner` is, by the name its wrapper gives it."""
-    held = {"name": "inner", "burn": 0.3, "more": 0.3, "kids": [fuse("fuse", 0.4)]}
+    held = {"name": "inner", "burn": 0.3, "more": 0.5, "kids": [fuse("fuse", 0.4)]}
     if way == "another name":  # `buildbox-casd.real`, as the kernel cuts it
-        return actor(CASD, name="outer", kids=[actor("buildbox-casd.r", **held)])
+        return actor(CASD, name="outer", burn=0.2, kids=[actor("buildbox-casd.r", **held)])
     if way == "no name of casd's":
-        return actor(CASD, name="outer", kids=[actor("daemon", **held)])
+        return actor(CASD, name="outer", burn=0.2, kids=[actor("daemon", **held)])
     if way == "timeout":
-        return actor(CASD, name="outer", kids=[actor("timeout", name="between", kids=[actor(CASD, **held)])])
+        return actor(CASD, name="outer", burn=0.2, kids=[actor("timeout", name="between", kids=[actor(CASD, **held)])])
     return actor("buildbox-casd.r", **held)  # the wrapper exec'd: its pid is the daemon's
 
 
@@ -776,6 +776,7 @@ def test_a_wrapped_casd_is_in_a_figure_or_the_bound_once(trees, way, last):
     daemons.tick()
     tree.tell("more")
     casd = tree.read("inner.again")
+    busy = 0 if way == "exec" else tree.burned("outer")[0]
     daemons.tick()
     if last == "gone":
         for name in ("fuse", "inner"):
@@ -789,10 +790,15 @@ def test_a_wrapped_casd_is_in_a_figure_or_the_bound_once(trees, way, last):
         gone(tree.pid("inner"))
     daemons.close()
     block = sd.summary(written)
-    own = block["unread_us"] if way == "no name of casd's" else block["casd_cpu_us"]
     assert near(block["fuse_cpu_us"], fused), (written, fused)
-    assert near(own, casd, high=0.12), (written, casd)  # and the wrappers' own few ticks
-    assert near(block["cpu_us"] + block["unread_us"], casd + fused, 2 * TICKS, 0.15), (written, casd, fused)
+    named = busy if way == "no name of casd's" else busy + casd
+    assert near(block["casd_cpu_us"], named, 2 * TICKS, 0.12), (written, named)
+    assert near(block["cpu_us"] + block["unread_us"], busy + casd + fused, 3 * TICKS, 0.15), (
+        written,
+        busy,
+        casd,
+        fused,
+    )
 
 
 def test_a_fuse_that_starts_later_under_a_wrapped_casd_is_read(monkeypatch):

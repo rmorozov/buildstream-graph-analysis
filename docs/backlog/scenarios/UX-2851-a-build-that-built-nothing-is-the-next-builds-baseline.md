@@ -72,3 +72,6 @@ mutation:
 | `prune` drops the run the next build compares with | 1 failed, 6 passed |
 
 Deviation: a typed `@prev` still means the previous run. The graph a snapshot reuses may still come from a cached run.
+
+After CI (`test_the_two_line_loop_on_a_real_build`): a run that itself built nothing was compared with the last real build
+and refused as another kind of run. It goes against the run before it again (`_baseline_for`).

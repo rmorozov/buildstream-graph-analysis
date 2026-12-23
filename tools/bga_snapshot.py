@@ -1119,7 +1119,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     if not args.no_compare and previous:
         print()
-        baseline, skipped = _healthy_baseline(previous)
+        baseline, skipped = _baseline_for(snapshot, previous)
         if skipped:
             print(_walkback_notice(baseline, skipped))
         if baseline is not None:
@@ -1500,6 +1500,11 @@ def _healthy_baseline(previous, to_compare: bool = True):
             continue
         return candidate, list(reversed(skipped))
     return None, list(reversed(skipped))
+
+
+def _baseline_for(snapshot: str, previous):
+    """The run to compare `snapshot` with: a run that built nothing goes against its neighbour, whatever that built."""
+    return _healthy_baseline(previous, to_compare=not _built_nothing(snapshot))
 
 
 def _walkback_notice(baseline: Optional[str], skipped: list[str]) -> str:

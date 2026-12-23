@@ -573,7 +573,7 @@ def test_the_exec_precedes_the_shows_exit(stamped, project, monkeypatch, tmp_pat
     assert seen["latch"], "bst's env carries no latch"
     assert seen["closes"] == 0 and not seen["ready"], "bst exec'd after the show had landed"
     assert beside.closes == 1 and beside.writes == 1 and beside.proc.returncode == 0
-    assert beside.read[1] and not beside._thread.is_alive()
+    assert beside.read[1] and _thread_ends(beside)
 
 
 def test_an_interrupt_while_the_products_are_read_still_copies_the_books(stamped, project, monkeypatch, tmp_path):  # noqa: F811
@@ -711,7 +711,20 @@ def test_an_interrupt_before_the_spawn_begins_no_show(project, shim_at, outcome)
     assert _walk_one(*project, shim_at, outcome, "spawn", late=True).proc is None
 
 
-def _walk_one(proj, bst, shim_at, outcome, fault, late=False):
+@pytest.mark.parametrize("fault", ("spawn", "wait", "join"))
+def test_a_stop_waits_for_the_threads_work_not_its_last_bytecode(project, fault):
+    """UX-2762: `_done` is the thread's last statement, so a loaded host sees it alive after `stop`; 0.2 s here."""
+    _walk_one(*project, "before", "ok", fault, lingers=0.2)
+
+
+def _thread_ends(beside):
+    """After `stop`: the thread's work was over when it returned, and the thread itself ends."""
+    assert beside._done.is_set(), "stop returned before the thread had finished its work"
+    beside._thread.join(5)
+    return not beside._thread.is_alive()
+
+
+def _walk_one(proj, bst, shim_at, outcome, fault, late=False, lingers=0.0):
     case = (shim_at, outcome, fault)
     _mode(
         bst,
@@ -725,6 +738,9 @@ def _walk_one(proj, bst, shim_at, outcome, fault, late=False):
     if late:
         spawn = beside._run
         beside._run = lambda *args, **kw: (beside._stopping.wait(10), spawn(*args, **kw))[1]
+    if lingers:
+        done = beside._done.set
+        beside._done.set = lambda: (done(), time.sleep(lingers))
     if outcome == "raise":
         read = beside._read
         beside._read = lambda run: (read(run), (_ for _ in ()).throw(RuntimeError("thread raised")))
@@ -751,13 +767,13 @@ def _walk_one(proj, bst, shim_at, outcome, fault, late=False):
     if fault == "join":
         threading.Timer(0.1, _thread.interrupt_main).start()
     landed = beside.stop(interrupted)
+    assert _thread_ends(beside), case
     if shim_at == "after":
         shim.start()
     shim.join(5)
     assert not shim.is_alive(), case
     assert beside.closes == 1 and beside._fd is None, case
-    assert beside.writes == (0 if outcome == "raise" else 1), (case, repr(beside.error), beside._thread.is_alive())
-    assert not beside._thread.is_alive(), case
+    assert beside.writes == (0 if outcome == "raise" else 1), (case, repr(beside.error))
     if beside.proc is not None:  # None: the stop came before the spawn, and none begins after it
         assert beside.proc.returncode is not None and not beside_mod.session_pids(beside.proc.pid), case
     assert landed == (fault == "join"), case  # every show outlives 0.1 s, so the timer lands inside the join

@@ -20,6 +20,7 @@ concurrency:
 jobs:
   timing:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
         with:
@@ -131,6 +132,7 @@ jobs:
   # The timeout is a hang backstop, `SMALL_TIER_BACKSTOP_1P_S` in tests/tiers.py (`UX-421`).
   single-process:
     runs-on: ubuntu-latest
+    timeout-minutes: 80
     strategy:
       fail-fast: false
       matrix:
@@ -150,7 +152,8 @@ jobs:
         run: pip install -e ".[dev]"
 
       - name: Install strace
-        run: sudo apt-get update && sudo apt-get install -y strace
+        timeout-minutes: 15
+        run: tools/ci_apt.sh strace
 
       - name: Read the records branch the tier reads
         run: python tools/dev_records.py fetch || true

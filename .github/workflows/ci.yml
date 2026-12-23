@@ -28,12 +28,14 @@ concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# `UX-2759`: every job states a limit above its slowest recorded time; GitHub's own default is 360 minutes.
 jobs:
   # `UX-956`: `docs_only` is true only for a pull request whose every
   # path is docs (`tools/dev_docs_only.py`, stdlib only, so no install);
   # a push, or any failure, is false - the heavy jobs skip on it alone.
   changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       docs_only: ${{ steps.kind.outputs.docs_only }}
       records: ${{ steps.records.outputs.records }}
@@ -72,6 +74,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.docs_only == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -104,6 +107,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
@@ -130,6 +134,7 @@ jobs:
     needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -149,7 +154,8 @@ jobs:
         run: pip install -e ".[dev]"
 
       - name: Install strace
-        run: sudo apt-get update && sudo apt-get install -y strace
+        timeout-minutes: 15
+        run: tools/ci_apt.sh strace
 
       # No `|| true`: a shard without the record would plan another partition.
       - name: Read the records commit every shard reads
@@ -185,6 +191,7 @@ jobs:
       && needs.changes.outputs.docs_only != 'true'
       && (github.event_name != 'pull_request' || needs.suite.result == 'success')
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     # `UX-943`: one key per cell, because a matrix job's outputs are
     # last-writer-wins and the runner skips an empty one.
     outputs:
@@ -218,7 +225,8 @@ jobs:
 
       # `UX-1927`: the blank-set guard's fork-count cells read `strace`, which ubuntu-latest does not ship.
       - name: Install strace
-        run: sudo apt-get update && sudo apt-get install -y strace
+        timeout-minutes: 15
+        run: tools/ci_apt.sh strace
 
       # `UX-997`: `tests/ci_reference.json`/`touch_map.json`/`flake_ledger.json`
       # and `docs/audits/mutation.md` are gitignored since T2 - every guard in
@@ -666,6 +674,7 @@ jobs:
     needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     # `UX-2693`: three runners for a third of the time each, so the same number of repeats and three hosts.
     strategy:
       fail-fast: false
@@ -687,7 +696,8 @@ jobs:
         run: pip install -e ".[dev]"
 
       - name: Install strace
-        run: sudo apt-get update && sudo apt-get install -y strace
+        timeout-minutes: 15
+        run: tools/ci_apt.sh strace
 
       - name: Read the records branch the suite reads
         run: python tools/dev_records.py fetch || true
@@ -734,6 +744,7 @@ jobs:
   # it to bury, because nothing here can fail an assertion.
   tier-reference:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     needs: test
     # The run this is most wanted on is the one whose drift step went
     # red, and that run's `test` job failed - same reason the upload
@@ -790,6 +801,7 @@ jobs:
   # forward push, the way three jobs sharing `main` never had to.
   tier-reference-adopt:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: test
     # `UX-943`: from a green run only - the drift step's red included.
     if: >-
@@ -847,6 +859,7 @@ jobs:
       && github.ref == format('refs/heads/{0}',
                               github.event.repository.default_branch)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
     concurrency: records
@@ -898,6 +911,7 @@ jobs:
       && github.ref == format('refs/heads/{0}',
                               github.event.repository.default_branch)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
     concurrency: records
@@ -954,6 +968,7 @@ jobs:
       && github.ref == format('refs/heads/{0}',
                               github.event.repository.default_branch)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     concurrency: records
@@ -991,6 +1006,7 @@ jobs:
       && github.ref == format('refs/heads/{0}',
                               github.event.repository.default_branch)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       actions: read
       contents: write
@@ -1016,6 +1032,7 @@ jobs:
     # session cannot download an artifact; runs only under the `jobserver` label.
     if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'jobserver')
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       actions: read
       contents: read
@@ -1050,6 +1067,7 @@ jobs:
     # this job always runs; the list is what it is *for*, and
     # test_it_watches_every_file_that_steers_the_agent holds it.
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -1083,6 +1101,7 @@ jobs:
     # clean venv from an empty directory, which is exactly the path a
     # user takes and the one no other job exercises.
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
@@ -1287,6 +1306,7 @@ jobs:
           - arch: aarch64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
     env:
       ARCH: ${{ matrix.arch }}
     steps:
@@ -1365,6 +1385,7 @@ jobs:
     # zero means bst -> buildbox-run -> PATH shim -> rewritten argv all
     # held, from an installed wheel.
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     needs: packaging
     steps:
       - uses: actions/checkout@v7
@@ -1375,9 +1396,9 @@ jobs:
           python-version: "3.12"
 
       - name: Install host prerequisites
+        timeout-minutes: 15
         run: |
-          sudo apt-get update
-          sudo apt-get install -y bubblewrap build-essential cmake
+          tools/ci_apt.sh bubblewrap build-essential cmake
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Build a wheel and install it into a project venv elsewhere
@@ -1460,6 +1481,7 @@ jobs:
     # projects: if this doesn't work, that job needs a different design.
     # `UX-1109`: nothing here reads `test`'s output, so it starts beside it.
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     needs: [changes]
     if: needs.changes.outputs.docs_only != 'true'
     steps:
@@ -1471,7 +1493,8 @@ jobs:
           python-version: "3.12"
 
       - name: Install bubblewrap
-        run: sudo apt-get update && sudo apt-get install -y bubblewrap busybox-static
+        timeout-minutes: 15
+        run: tools/ci_apt.sh bubblewrap busybox-static
 
       - name: Allow bwrap to configure loopback in its network namespace
         # Confirmed via a real run: bwrap's user+mount namespace setup and
@@ -1512,6 +1535,7 @@ jobs:
     # patch on whatever its console script names, so this job is a 3.10 venv per pip release: the floor
     # (2.8.0) and the pin. `bst_patch.py` is stdlib only, loaded here by path, so bga is not installed.
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     needs: [changes]
     if: needs.changes.outputs.docs_only != 'true'
     steps:
@@ -1561,6 +1585,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, ubuntu-26.04]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
     needs: [changes, bst-smoke]
     if: needs.changes.outputs.docs_only != 'true'
     steps:
@@ -1581,7 +1606,8 @@ jobs:
         # bwrap for the sandbox; gcc for the two tests that compile the
         # Plane 2 LD_PRELOAD hook (`bst/bwrap/cc not all found on PATH`);
         # cmake is not read by the stager (the toolchain comes from the pin).
-        run: sudo apt-get update && sudo apt-get install -y bubblewrap busybox-static build-essential cmake
+        timeout-minutes: 15
+        run: tools/ci_apt.sh bubblewrap busybox-static build-essential cmake
 
       - name: Allow bwrap to configure loopback in its network namespace
         # Same sysctl as bst-smoke - see that job for the full diagnosis.
@@ -1704,6 +1730,7 @@ jobs:
     # names that range beside it. Its exact figures - store paths
     # staged, elements per report - leave as notices from the UX-941 step.
     runs-on: ubuntu-latest
+    timeout-minutes: 75
     needs: [changes, bst-smoke]
     if: needs.changes.outputs.docs_only != 'true'
     steps:
@@ -1715,7 +1742,8 @@ jobs:
           python-version: "3.12"
 
       - name: Install bubblewrap
-        run: sudo apt-get update && sudo apt-get install -y bubblewrap busybox-static build-essential cmake
+        timeout-minutes: 15
+        run: tools/ci_apt.sh bubblewrap busybox-static build-essential cmake
 
       - name: Allow bwrap to configure loopback in its network namespace
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -2470,6 +2498,7 @@ jobs:
       - bst-examples
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Every job above is green, or this lane does not run it
         env:

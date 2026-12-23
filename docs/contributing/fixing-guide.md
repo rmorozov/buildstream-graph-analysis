@@ -430,6 +430,7 @@ tools/jobserver/fdlimit.py   the soft open-file limit raised to what the proxy
                          FIFOs need, or a refusal naming it
 tools/jobserver/model_sensors.py  a modelled capture's sensors read from the meter's files,
                          under a live manifest only
+tools/ci_apt.sh              CI's package install, each try bounded (UX-2759)
 tools/ci_lab_cgroup.sh       CI's delegated cgroup2 subtree the lab's runs are born in
 tools/vcpu/__init__.py       the modelled virtual cores
 tools/vcpu/accountant.py     the meter: N virtual cores by processor sharing, its

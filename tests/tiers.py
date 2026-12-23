@@ -715,6 +715,8 @@ LARGE = (
 )
 
 MEDIUM = (
+    # `UX-2759`: four stalled tries of a stand-in apt-get, 1 s each. Alone, -n 0: 4.0s.
+    "tests/unit/test_a_ci_job_ends_by_a_limit_of_its_own.py",  # 4.0s
     # `UX-2854` and `UX-2848`: one browser boot each. Alone, -n 0: 1.7s and 1.1s.
     "tests/unit/test_a_page_names_the_run_where_its_reader_is.py",  # 1.7s
     "tests/unit/test_the_hero_leads_with_the_largest_saving.py",  # 1.1s

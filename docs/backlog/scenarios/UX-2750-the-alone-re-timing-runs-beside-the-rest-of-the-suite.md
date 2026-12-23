@@ -16,6 +16,8 @@ tests/unit/test_a_batch_of_sandbox_exits_reads_the_ledger_once.py  1.6s  listed 
 
 The floor is 1.0 s. The file is recorded at 0.22 s and took 0.34 to 0.40 s in a container.
 
+Seen again the same day: main's test (3.12) at `bc803a00b`, job 158350291338, the same file at 1.3 s and nothing else red.
+
 ## Decomposition
 
 surfaces: the clause's choice of file, or what its confirmation re-run times

@@ -58,4 +58,4 @@ GitHub does not run the union driver. The walk now carries no `.gitattributes`, 
 | `--move` appends to the last chunk again | 6 of 24: the walk conflicts in `closed/0001.md` |
 
 **Not covered:** a pull request opened before this one that closes a row in `closed/0014.md` still needs its catch-up; the
-union line stays for those. `bookkeeping.md` carries the same attribute and was last written in round 169.
+union line stays for those, and a row it leaves in the chunk is read as before: nothing has to be converted. `bookkeeping.md` carries the same attribute and was last written in round 169.

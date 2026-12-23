@@ -936,7 +936,7 @@ def build_shim_argv(
             table = ["--tmpfs", f"{bind_dst}-seen", "--setenv", "BST_TRACE_OPENS_SEEN", f"{bind_dst}-seen/table"]
             injected += [*table, "--setenv", "BST_TRACE_OPENS_REFUSED", f"{bind_dst}/opens-refused-{invocation_id}"]
     injected += jobserver
-    if jobserver:
+    if any("--jobserver-auth=" in word for word in jobserver):
         # UX-3181: casd runs a local sandbox's nested actions on this host, so recc keeps its job's token; the
         # environment is read after recc.conf, and empty is off.
         injected += ["--setenv", "RECC_USE_JOBSERVER", ""]

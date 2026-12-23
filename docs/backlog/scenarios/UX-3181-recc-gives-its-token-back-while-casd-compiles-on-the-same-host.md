@@ -1,6 +1,6 @@
 # UX-3181: recc gives its token back while casd compiles on the same host
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-2218`'s reading, round 282, 2026-12-23 | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `UX-2218`'s reading, round 282, 2026-12-23 | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_recc_keeps_its_token_while_casd_compiles_here.py`
 
@@ -52,3 +52,44 @@ A farm, where returning the slot is right (`UX-3182`). A sandbox outside the poo
 ## Acceptance Test
 
 The table's second row reads as its first, and the guard reddens on each mutation.
+
+## Attacks
+
+The breaker read `817db286b` against the invariant: 9,000 argv cases and one real build with `use_jobserver=1` in the
+sandbox's recc.conf. No new High. One Low, answered here:
+
+- low · `tools/native_trace/bwrap_shim.py` · identity · a sandbox whose auth was taken away (the override `off`, or a make
+  that cannot parse it) lost the project's own `RECC_USE_JOBSERVER`, because a cargo sandbox keeps an `--unsetenv` and
+  the condition read any injected word · `BST_TRACE_JOBSERVER_AUTH_MAP=off:core.bst`, kind cargo: 420 of 9,000 cases
+
+Tried and not reproduced: a sandbox with an auth and no injection (0 of 9,000), a recc killed mid-`Execute()`,
+`RECC_LINK` with `-flto=auto`. A recipe that sets the variable in its own shell still wins; the shim cannot see it.
+
+## Outcome
+
+**The gap:** the Motivation's table. **The close:** the same container and project, both of the ways a project sets it:
+
+```text
+RECC_USE_JOBSERVER                 compilers at once  recc at once  giant.bst s  pool's books
+1, before                                         13           131         50.5  surplus 1, not balanced
+1, with the fix                                    5             5         47.9  balanced
+1 in recc.conf, before (breaker)                  10            93            -  surplus 1
+1 in recc.conf, with the fix                       4             5            -  balanced
+unset, --bst-patch jobserver                       4             5         45.2  balanced
+```
+
+The one reading of 5 compilers is one sample of 1,040; the rest are 4 or fewer. One build each, so the seconds are not a
+comparison.
+
+**Mutations**, on the guard's 6 cells:
+
+```text
+never set                               3 failed
+always set                              3 failed
+"0" in place of empty                   3 failed
+--unsetenv                              3 failed
+the condition reads any injected word   1 failed
+```
+
+**Deviation:** the condition reads the auth itself and not the injected words, after the breaker's Low. The behaviour change:
+a project that set the variable gets the pool's rule in a sandbox that joined it, and its own setting everywhere else.

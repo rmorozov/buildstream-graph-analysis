@@ -3,7 +3,7 @@ sandbox is this host's CPU; a sandbox that joins the pool gets it off, and one t
 
 import pytest
 
-from tests.unit.test_bwrap_shim import _argv_with_jobs, _build_with_kind
+from tests.unit.test_bwrap_shim import _argv_with_jobs, _argv_without_jobs, _build_with_kind
 
 NAME = "RECC_USE_JOBSERVER"
 
@@ -33,3 +33,12 @@ def test_a_sandbox_outside_the_pool_keeps_the_projects_own(composed):
     argv = _argv(composed, jobs="-j1")  # pinned
     assert not any("--jobserver-auth=" in word for word in argv)
     assert _seen(argv) == composed
+
+
+def test_an_element_whose_auth_is_off_keeps_the_projects_own(monkeypatch):
+    """cargo keeps an `--unsetenv` when its auth is taken away, so the injected words are not empty."""
+    monkeypatch.setenv("BST_TRACE_JOBSERVER_AUTH_MAP", "off:core.bst")
+    argv, _fd = _build_with_kind("cargo", bst_args=["--setenv", NAME, "1", *_argv_without_jobs()])
+    assert not any("--jobserver-auth=" in word for word in argv)
+    assert "CARGO_BUILD_JOBS" in argv, "nothing was injected: the case is the pinned one again"
+    assert _seen(argv) == "1"

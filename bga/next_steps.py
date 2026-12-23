@@ -7,7 +7,7 @@ import json
 import os
 import shlex
 
-from .findings import _store_paths, _wrapper_command, run_token
+from .findings import _pairable_baseline, _store_paths, _wrapper_command, run_token
 from .plural import plural
 
 
@@ -138,3 +138,76 @@ def correlate_steps(joined: dict, run_dir: str) -> list:
         steps.append(step('price-the-element', reason, ['bga', 'whatif', run, '--element', element], 'actionable'))
     reason = f"What changing {element} rebuilds.{where}"
     return steps + [step('blast-the-element', reason, ['bga', 'blast', element, run], 'actionable')]
+
+
+def _recorded_command(run_dir: str) -> list:
+    """The build `capture-context.txt` says the snapshot ran; `[]` where none is recorded."""
+    try:
+        context = os.path.join(os.path.dirname(os.path.normpath(run_dir)), 'capture-context.txt')
+        with open(context, encoding='utf-8') as handle:
+            return next((line[len('command=') :].split() for line in handle if line.startswith('command=')), [])
+    except OSError:
+        return []
+
+
+def _build_at(run_dir: str, builders: int, targets: list):
+    """The recorded `bst` build at `builders`; `None` behind a wrapper, where the flag has no known place."""
+    if _wrapper_command(run_dir):
+        return None
+    bst, *rest = _recorded_command(run_dir) or ['bst', 'build', *targets]
+    kept = [
+        word
+        for before, word in zip([bst, *rest], rest)
+        if word != '--builders' and before != '--builders' and not word.startswith('--builders=')
+    ]
+    return [bst, '--builders', str(builders), *kept]
+
+
+def _builders_used(run_dir: str):
+    """The builders the run itself ran with; `None` where its context records none."""
+    try:
+        with open(os.path.join(run_dir, 'run-context.json'), encoding='utf-8') as handle:
+            return json.load(handle)['resource_capacities']['PROCESS']
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _try_builders(builders, why: str, follows: str, run_dir: str, instance: dict) -> list:
+    """Capture at `builders`, then compare; nothing outside a store with recorded targets."""
+    project, in_store = _store(run_dir)
+    targets = [t for t in instance.get('targets') or [] if t]
+    if not builders or not in_store or not targets:
+        return []
+    build = _build_at(run_dir, builders, targets)
+    # A capture at the count the run used would measure the same run again.
+    if build is None or builders == _builders_used(run_dir):
+        return []
+    reason = f"{why} Capture a build at {builders} to check it — run it in {project}."
+    steps = [step('try-the-builders', reason, ['bga', 'snapshot', '--', *build], follows)]
+    if _pairable_baseline(project) is None:
+        reason = f"Then whether it helped, against the run before — run it in {project}."
+        argv = ['bga', 'compare', '@prev', '@last']
+        steps.append(step('compare-with-the-run-before', reason, argv, 'run_instance.run_dir'))
+    return steps
+
+
+def _agreed_builders(knee, binding, envelope):
+    """The knee, unless the sweep's own memory lines recommend another count or say it does not fit."""
+    if binding and binding.get('builders') != knee:
+        return None
+    at_knee = next((p for p in (envelope or {}).get('projections') or [] if p['builders'] == knee), None)
+    return None if at_knee and not at_knee['fits'] else knee
+
+
+def sweep_steps(knees: dict, run_dir: str, instance: dict, bindings=None, envelope=None) -> list:
+    """`UX-2904`: the builders at the sweep's knee; `PROCESS` is the builders resource."""
+    knee = _agreed_builders((knees or {}).get('PROCESS'), (bindings or {}).get('PROCESS'), envelope)
+    why = "The sweep's knee is where more builders stop paying."
+    return _try_builders(knee, why, 'knee_points', run_dir, instance)
+
+
+def floors_steps(recommendation: dict, run_dir: str, instance: dict) -> list:
+    """`UX-2904`: the builders the `Builders:` line proposes."""
+    proposed = None if (recommendation or {}).get('refused') else (recommendation or {}).get('builders')
+    why = "The builders line above proposes this count."
+    return _try_builders(proposed, why, 'builder_pool_recommendation', run_dir, instance)

@@ -1,8 +1,8 @@
 # UX-2904: `sweep` and `floors` end in the builders value to try
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-2900 | **Found by:** the agent-skills design review, 2026-12-23 (thread "Design agent skills for bga"; audit on `567443f65`) | **Serves:** R5 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-2900 | **Found by:** the agent-skills design review, 2026-12-23 (thread "Design agent skills for bga"; audit on `567443f65`) | **Serves:** R5 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_every_printed_next_step_runs.py`
 
 ## Motivation
 
@@ -36,3 +36,52 @@ Changing the knee or the proposal (round 267).
 ## Acceptance Test
 
 Cases in the UX-2900 guard for each command, in a store fixture and outside one.
+
+## Outcome (round 265, 2026-12-23) — 🟢 Done
+
+**Premise:** held — both ended on a number with no way to try it.
+
+### The gap, measured
+
+`bga sweep tests/fixtures/macro_micro/run` at `448e7245a` ended on `Knee point (PROCESS): capacity 2`, its capacity
+note and the `=====` rule; `bga floors` on the same run ended on its `Pool size:` line.
+
+### After
+
+In a store holding two `macro_micro` snapshots, `bga sweep @last` (floors differs in its first sentence):
+
+```text
+Next:
+  The sweep's knee is where more builders stop paying. Capture a build at 2 to check it — run it in <project>.
+    bga snapshot -- bst --builders 2 build all.bst
+  Then whether it helped, against the run before — run it in <project>.
+    bga compare @prev @last
+```
+
+The build is the recorded `command=` with its `--builders` replaced, so `-o` options survive; behind a wrapper
+script there is no step. `compare` is withheld where `_pairable_baseline` says the pair is refused. A sweep of
+another resource offers nothing.
+
+### Mutations verified red and reverted (10)
+
+| # | mutation | reddened |
+|---|---|---|
+| A1 | the step is printed outside a store | 2 failed, 30 passed (`@prev` has no project, exit 2) |
+| A2 | `compare` offered for a refused pair | 1 failed, 31 passed (exit 6) |
+| A3 | `--builders` put into a wrapper's command | 1 failed, 31 passed |
+| A4 | the recorded command ignored | 1 failed, 31 passed |
+| A5 | the recorded `--builders` kept beside the new one | 1 failed, 31 passed |
+| A6 | the `Recommendation:` line ignored | 1 failed, 56 passed |
+| A7 | `MEMORY BINDS BEFORE THE KNEE` ignored | 1 failed, 56 passed |
+| A8 | the run's own builders captured again | 2 failed, 55 passed |
+| A9 | a step with no recorded target | 1 failed, 56 passed |
+| A10 | `cmd_sweep` passes neither memory reading | 2 failed, 55 passed |
+
+A1's first form (drop `in_store`) reddened by `abspath(None)` crashing, not by a printed step; replaced.
+`bga snapshot` steps are parsed, not run: no `bst` here.
+
+### Deviation from the Required Fix
+
+The step is the knee or nothing: none where the `Recommendation:` line names another count (verifier H1), where the
+envelope says the knee does not fit, or where the run already used that count (M1). Outside a store nothing is printed, so no reason names the number there; the knee and `Builders:` lines already do.
+The step carries `--builders` alone, not the `--max-jobs` or `--jobserver auto` the `Builders:` line may propose.

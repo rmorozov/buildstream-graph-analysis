@@ -252,3 +252,101 @@ class TestCorrelate:
     def test_the_json_is_the_join_alone(self, capsys):
         code, out, _said = _say(capsys, ["correlate", str(MACRO), str(PLANE2), "--format", "json"])
         assert code == 0 and "Next:" not in out and json.loads(out)["actionable"]
+
+
+def _context(run, **fields):
+    path = run / "run-context.json"
+    path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), **fields}), encoding="utf-8")
+
+
+def _snapshot_of(commands):
+    (argv,) = [argv for argv in commands if argv[1] == "snapshot"]
+    return argv[argv.index("--") + 1 :]
+
+
+class TestSweepAndFloors:
+    @pytest.mark.parametrize("command", ["sweep", "floors"])
+    def test_in_a_store_they_end_in_the_builders_to_try(self, tmp_path, monkeypatch, capsys, command):
+        run = _store(tmp_path)
+        monkeypatch.chdir(run.parents[3])
+        commands = _printed_and_run(capsys, [command, "@last"])
+        assert _snapshot_of(commands) == ["bst", "--builders", "2", "build", "all.bst"]
+        assert commands[1] == ["bga", "compare", "@prev", "@last"], commands
+
+    @pytest.mark.parametrize("command", ["sweep", "floors"])
+    def test_outside_a_store_they_print_no_step(self, capsys, command):
+        assert _printed_and_run(capsys, [command, str(MACRO)]) == []
+
+    def test_the_recorded_options_are_kept(self, tmp_path, monkeypatch, capsys):
+        run = _store(tmp_path)
+        context = "command=bst -o arch aarch64 --builders 4 build all.bst\n"
+        (run.parent / "capture-context.txt").write_text(context, encoding="utf-8")
+        monkeypatch.chdir(run.parents[3])
+        commands = _printed_and_run(capsys, ["sweep", "@last"])
+        assert _snapshot_of(commands) == ["bst", "--builders", "2", "-o", "arch", "aarch64", "build", "all.bst"]
+
+    def test_behind_a_wrapper_the_flag_has_no_place(self, tmp_path, monkeypatch, capsys):
+        run = _store(tmp_path)
+        (run.parent / "capture-context.txt").write_text("command=./build.sh all.bst\n", encoding="utf-8")
+        monkeypatch.chdir(run.parents[3])
+        assert _printed_and_run(capsys, ["floors", "@last"]) == []
+
+    def test_a_pair_compare_refuses_is_not_offered(self, tmp_path, monkeypatch, capsys):
+        run = _store(tmp_path)
+        context = run.parents[1] / OLDER / "run" / "run-context.json"
+        document = json.loads(context.read_text(encoding="utf-8"))
+        document["queue_summary"]["build"]["skipped"] = 3
+        context.write_text(json.dumps(document), encoding="utf-8")
+        monkeypatch.chdir(run.parents[3])
+        assert _verbs(_printed_and_run(capsys, ["sweep", "@last"])) == ["snapshot"]
+
+    @pytest.mark.parametrize(
+        "total_kb, line, offered",
+        [
+            (250_000, "Recommendation: memory-bound at 1 builder", False),
+            (16_000_000, "Recommendation: builder-bound at 2 builders", True),
+        ],
+        ids=["memory-binds-first", "builders-bind"],
+    )
+    def test_the_step_is_the_recommended_count_or_none(self, tmp_path, monkeypatch, capsys, total_kb, line, offered):
+        run = _store(tmp_path)
+        header = {"schema": "host-samples/v1", "mem_total_kb": total_kb}
+        (run.parent / "host-samples.jsonl").write_text(json.dumps(header) + "\n", encoding="utf-8")
+        monkeypatch.chdir(run.parents[3])
+        argv = ["sweep", "@last", "--plane2", str(run.parent / "plane2.json")]
+        assert line in _say(capsys, argv)[1]
+        assert bool(_printed_and_run(capsys, argv)) == offered
+
+    def test_a_knee_the_envelope_says_does_not_fit_is_not_offered(self, tmp_path, monkeypatch, capsys):
+        run = _store(tmp_path)
+        _context(run, host_memory_mb=250, host_manifest=None)
+        monkeypatch.chdir(run.parents[3])
+        argv = ["sweep", "@last", "--plane2", str(run.parent / "plane2.json")]
+        assert "MEMORY BINDS BEFORE THE KNEE" in _say(capsys, argv)[1]
+        assert _printed_and_run(capsys, argv) == []
+
+    @pytest.mark.parametrize("command", ["sweep", "floors"])
+    def test_the_count_the_run_used_is_not_captured_again(self, tmp_path, monkeypatch, capsys, command):
+        run = _store(tmp_path)
+        capacities = {"PROCESS": 2, "DOWNLOAD": 10, "UPLOAD": 4}
+        _context(run, resource_capacities=capacities)
+        monkeypatch.chdir(run.parents[3])
+        said = _say(capsys, [command, "@last"])[1]
+        assert "capacity 2" in said or "Builders: 2 " in said, said[-900:]
+        assert _printed_and_run(capsys, [command, "@last"]) == []
+
+    def test_with_no_recorded_target_neither_is_offered(self, tmp_path, monkeypatch, capsys):
+        run = _store(tmp_path)
+        identity = json.loads((run / "run-context.json").read_text(encoding="utf-8"))["run_identity"]
+        _context(run, run_identity={**identity, "targets": []})
+        monkeypatch.chdir(run.parents[3])
+        assert _printed_and_run(capsys, ["sweep", "@last"]) == []
+        assert _printed_and_run(capsys, ["floors", "@last"]) == []
+
+    def test_another_resource_s_knee_is_no_builders_count(self, tmp_path):
+        assert next_steps.sweep_steps({"DOWNLOAD": 3}, str(_store(tmp_path)), {"targets": ["all.bst"]}) == []
+
+    @pytest.mark.parametrize("command", ["sweep", "floors"])
+    def test_the_json_is_the_answer_alone(self, tmp_path, capsys, command):
+        code, out, _said = _say(capsys, [command, str(_store(tmp_path)), "--format", "json"])
+        assert code == 0 and "Next:" not in out and json.loads(out)

@@ -930,7 +930,11 @@ def _produce_analysis_output(args: argparse.Namespace, section: Optional[str]) -
         full_sections=_full_sections(args),
         explain=getattr(args, 'explain', False),
     )
-    return _with_builder_pool_text(text, result)
+    text = _with_builder_pool_text(text, result)
+    if section != 'floors':
+        return text
+    steps = next_steps.floors_steps(result.builder_pool_recommendation, args.directory, result.run_instance)
+    return next_steps.appended(text, steps)
 
 
 def _with_builder_pool_text(text: str, result) -> str:
@@ -1268,7 +1272,12 @@ def _produce_sweep_output(args: argparse.Namespace) -> str:
         plane2_capacity=plane2_capacity,
         memory_envelope=memory_envelope,
     )
-    return text.replace(f"Note: {SWEEP_CAPACITY_MODEL_CAVEAT}", f"Note: {caveat}")
+    text = text.replace(f"Note: {SWEEP_CAPACITY_MODEL_CAVEAT}", f"Note: {caveat}")
+    identity = getattr(analyzer.run_context, 'run_identity', None) or {}
+    steps = next_steps.sweep_steps(
+        sweep_result.knee_points, str(run_dir), identity, sweep_result.binding_constraints, memory_envelope
+    )
+    return next_steps.appended(text, steps)
 
 
 def _memory_envelope_delta(args: argparse.Namespace) -> dict:

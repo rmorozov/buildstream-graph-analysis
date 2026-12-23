@@ -60,6 +60,17 @@ MISSES = {
 }
 
 
+@pytest.mark.parametrize("there", [True, False])
+@pytest.mark.parametrize("shape", ["../{}", "elements/../../{}"])
+def test_a_path_out_of_the_project_is_not_looked_at(run, there, shape, monkeypatch):
+    """The page's reader names the target, so the answer must not tell whether a file outside exists."""
+    monkeypatch.chdir(run.parents[3])
+    if there:
+        (run.parents[4] / "secret.yml").write_text("x\n")
+    target = shape.format("secret.yml")
+    assert blast_answer(str(run), target)["miss"] == f"{target} is outside the project, and no source here stages it."
+
+
 def _on_the_page(answer):
     script = (
         "(await import(process.env.BGA_DOM_SHIM)).installDocument();"

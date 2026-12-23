@@ -602,12 +602,21 @@ def _read_under(project, given: dict, whole: bool) -> Optional[str]:
     )
 
 
+def _exists_inside(root: str, path: str) -> bool:
+    """Whether the project holds `path`; a path that leads out of it is never looked at, as the page's reader names it."""
+    root = os.path.realpath(root)
+    full = os.path.normpath(os.path.join(root, path))
+    if not full.startswith(root + os.sep):
+        return False
+    return os.path.lexists(full)
+
+
 def _in_project(target: str, project_dir: str) -> str:
     """`target` as the project spells it: from the shell's directory when it is a file there, else from the root."""
     root = os.path.realpath(project_dir)
     named = [os.path.relpath(path, root) for path in _absolute_candidates(target, project_dir)]
     inside = [path for path in named if path.split(os.sep)[0] != ".."] or [os.path.normpath(target).strip("/")]
-    return next((path for path in inside if os.path.lexists(os.path.join(root, path))), inside[-1])
+    return next((path for path in inside if _exists_inside(root, path)), inside[-1])
 
 
 def _not_a_file(target, project_dir, used, has_inventory) -> Optional[str]:
@@ -650,7 +659,9 @@ def _project_file(target, project_dir, graph, used, has_inventory) -> tuple[set[
         return set(), f"{path} is {why}: a change to it can re-key every element, and bga does not judge which.", None
     if fed:
         return set(), f"{plural(len(fed), 'element')} of the project read {path}, none of them in this graph.", under
-    if not os.path.lexists(os.path.join(project_dir, path)):
+    if path.split(os.sep)[0] == "..":
+        return set(), f"{target} is outside the project, and no source here stages it.", None
+    if not _exists_inside(project_dir, path):
         return (
             set(),
             f"{target} was not found: no file, element or source here has that name. Check the spelling.",

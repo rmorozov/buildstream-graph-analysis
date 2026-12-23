@@ -919,6 +919,13 @@ def clean_procfd(tmp_path_factory, helper, make44):
     return run
 
 
+def test_a_seed_never_draws_an_occurrence_only_an_offer_adds():
+    """UX-2195: every walk takes each token of the pool once; a clean walk whose offer was retaken counts one more."""
+    sites = [step for step in token_fault.RELAY_STEPS["signal"] for _ in range(len(SEED) + 1)]
+    drawn = {token_fault.relay_walk(seed, sites, len(SEED))[0][1] for seed in range(200)}
+    assert drawn == set(range(len(SEED))), drawn
+
+
 @X86
 @pytest.mark.parametrize(("width", "style"), [(4, "pipe"), (999999, "pipe"), (4, "procfd")])
 @pytest.mark.parametrize("seed", range(12))
@@ -926,7 +933,7 @@ def test_a_seeded_fault_at_a_relay_step_keeps_the_books(
     tmp_path, helper, make44, clean, clean_cap, clean_procfd, seed, width, style
 ):
     sites = {"procfd": clean_procfd, "pipe": clean if width == 4 else clean_cap}[style].sites
-    fault = token_fault.relay_walk(seed, sites)
+    fault = token_fault.relay_walk(seed, sites, len(SEED))
     run, vault, rows = _walk(tmp_path, helper, make44, fault, width, style)
     where = f"{style} width {width}, fault {fault}: vault {vault!r}, rows {rows}, exit {run.returncode}"
     assert run.applied, f"the step never came: {where}"

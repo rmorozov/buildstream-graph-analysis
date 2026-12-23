@@ -2,6 +2,7 @@
 at each named path its own record or none, and reads no other."""
 
 import json
+import os
 import pathlib
 import shutil
 import signal
@@ -116,7 +117,8 @@ def _stopped_in_the_wait(cell) -> None:
     cell.kill(INT)
     assert cell.wait() == 128 + INT and not cell.mark.exists()
     assert "partial build" not in cell.said() and "Traceback" not in cell.said()
-    assert "Interrupted before the build started (SIGINT)" in cell.said() and cell.left() == {}
+    when = "the build started" if "bst" in cell.argv else "bga saw the script build"
+    assert f"Interrupted before {when} (SIGINT)" in cell.said() and cell.left() == {}
 
 
 @pytest.mark.parametrize("log", [True, False], ids=["logged", "no log"])
@@ -157,6 +159,54 @@ def test_a_pool_that_cannot_open_costs_no_earlier_file(tmp_path, seeded):
         assert cell.wait() == 1 and not cell.mark.exists() and "No space left on device" in cell.said()
         _untouched(earlier)
         assert seeded or not list((tmp_path / "old").iterdir()) and not cell.log.exists()
+
+
+def test_a_ctrl_c_and_then_a_refused_pool_is_an_interrupt(tmp_path):
+    patch = POOL_IS_FULL.replace("raise", f"os.kill(os.getpid(), {int(INT)}); time.sleep(0.01); raise")
+    cell, earlier = _cell(tmp_path, patch=patch)
+    with cell:
+        cell.start()
+        assert cell.wait() == 128 + INT and "Interrupted before the build started" in cell.said(), cell.said()
+        _untouched(earlier)
+
+
+def test_a_sandboxs_row_alone_is_a_build_too(tmp_path):
+    """No trace yet: the raw log this made is empty, and the report still reads it."""
+    script = ROW_THEN_BUILD.replace("bst build", "../bin/bst build")
+    raw = tmp_path / "raw"
+    with Cell(tmp_path, wrapper=script, extra=("--raw-log", str(raw)), log=False, CELL_SECONDS="60") as cell:
+        cell.start()
+        cell.built()
+        cell.kill(INT)
+        assert cell.wait() == 128 + INT and cell.out.exists() and raw.exists(), cell.said()
+
+
+def test_a_lost_row_file_leaves_no_read_set_trusted(tmp_path, monkeypatch):
+    asked, inv = [], tmp_path / "inv"
+    inv.write_text(OLD_ROW)
+
+    def build(_project, _cmd, raw, **more):
+        pathlib.Path(raw).write_text("START pid=2 ppid=1 ts=1.0 element=a.bst cmd=/usr/bin/cc\n")
+        more["lost_books"].append((str(inv), OSError(5, "refused")))
+        return 0
+
+    real = tracer.load_and_summarize
+    monkeypatch.setattr(tracer, "run_traced_build", build)
+    monkeypatch.setattr(tracer, "load_and_summarize", lambda *a, **k: asked.append(k) or real(*a, **k))
+    (tmp_path / "project.conf").write_text("name: p\n")
+    argv = [
+        "run",
+        "--invocation-log",
+        str(inv),
+        str(tmp_path),
+        str(tmp_path / "out.json"),
+        "--",
+        "bst",
+        "build",
+        "a.bst",
+    ]
+    tracer.main(argv)
+    assert (asked[0]["invocation_log_path"], asked[0]["trace_short"]) == (None, True)
 
 
 def _runs(cell) -> list:
@@ -269,11 +319,11 @@ def test_a_capture_killed_mid_build_leaves_no_earlier_record_beside_its_own(tmp_
 
 def test_a_device_is_left_where_it_is(tmp_path):
     cell, _earlier = _cell(tmp_path)
-    for flag in ("--invocation-log", "--argv-log"):
-        cell.argv[cell.argv.index(flag) + 1] = "/dev/null"
+    os.mkfifo(tmp_path / "fifo")
+    cell.argv[cell.argv.index("--argv-log") + 1] = str(tmp_path / "fifo")
     with cell:
         cell.start()
-        assert cell.wait() == 0 and pathlib.Path("/dev/null").is_char_device(), cell.said()
+        assert cell.wait() == 0 and (tmp_path / "fifo").is_fifo(), cell.said()
 
 
 def test_a_directory_named_as_a_record_keeps_what_it_holds(tmp_path):

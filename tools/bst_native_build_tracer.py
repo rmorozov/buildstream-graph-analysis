@@ -2249,6 +2249,14 @@ def _copied_or_gone(source: str, target: str) -> None:
         _gone(target)
 
 
+def _ours(lost_books: list, cpu_samples_path: str, invocation_log_path: Optional[str]) -> tuple:
+    """The two, each None when the rows there are another build's (UX-2633, UX-2803), or a samples device without an end."""
+    lost = dict(lost_books)
+    foreign = isinstance(lost.get(cpu_samples_path), NotOurs) or not os.path.isfile(cpu_samples_path)
+    old_rows = invocation_log_path in lost and os.path.exists(str(invocation_log_path))
+    return None if foreign else cpu_samples_path, None if old_rows else invocation_log_path
+
+
 def _copy_invocation_log(bind_dir: str, captured: str, target: Optional[str]) -> None:
     """The shim's invocation rows out of the bind, and recc's statsd sidecar beside them (UX-1808)."""
     if target is None:
@@ -3576,7 +3584,7 @@ def run_traced_build(
     torn, fault = False, None  # torn: the teardown began, so the books were copied; fault: its first refused write
     with (
         _a_cut_after_the_books_is_an_interrupt(lambda: (torn, fault, refused[0])),
-        _Husks(begun) as husks,
+        _Husks(lambda: torn or begun()) as husks,  # its exit comes once the scratch and its traces are gone
         capture_scratch(project_dir, "trace-") as tmp,
     ):
         husks.check(raw_log_path)
@@ -4017,7 +4025,7 @@ def run_traced_build(
                     # `CaptureInterrupted`, carrying whether Plane 2 survived.
                     interrupted = True
                     fault = stop.__cause__ if isinstance(stop.__cause__, OSError) else None  # UX-1931: the log's
-                    if fault is not None and wrapped_log_path is not None and begun():
+                    if fault is not None and wrapped_log_path is not None:
                         failed.append((wrapped_log_path, LogRefused(fault, None, stopped=True)))
                 finally:
                     # UX-845/849: stopped before `copy_out` reads the ledger; `Pool` closes its fds on exit (UX-1511).
@@ -13284,10 +13292,11 @@ def main(argv: Optional[list[str]] = None) -> int:
             # census walk, which on a big project is minutes of silence
             # with only UX-159's one line to show for it. Nothing was
             # built, so there is nothing to salvage and nothing to resume.
-            print(
-                f"\nInterrupted before the build started ({_interrupt_name()}). Nothing was captured and nothing was left behind.",
-                file=sys.stderr,
-            )
+            # a script may run a `bst` by its path, which no shim sees
+            direct = is_bst_command(cmd)
+            when = "Interrupted before the build started" if direct else "Interrupted before bga saw the script build"
+            said = f"{when} ({_interrupt_name()}). Nothing was captured and nothing was left behind."
+            print(f"\n{said}", file=sys.stderr)
             return _interrupt_status()
         except ModelRefusal as e:
             print(f"Error: {e}", file=sys.stderr)
@@ -13299,13 +13308,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(refusal, file=sys.stderr)
             return NO_BST_BUILD_EXIT
         trace_short = _trace_disk_filled(lost_books, args.project_dir)
-        if any(
-            isinstance(error, NotOurs) and target == cpu_samples_path for target, error in lost_books
-        ) or not os.path.isfile(cpu_samples_path):
-            cpu_samples_path = None  # UX-2633: the rows there are another build's, or a device without an end
         rows_lost = invocation_log_path in {target for target, _error in lost_books}
-        if rows_lost and os.path.exists(str(invocation_log_path)):
-            invocation_log_path = None  # UX-2803: likewise
+        cpu_samples_path, invocation_log_path = _ours(lost_books, cpu_samples_path, invocation_log_path)
         wrapped_log_path = _readable_log(wrapped_log_path)
         if not is_bst_command(cmd):
             # UX-1322: every read below wants the `bst` argv, not the wrapper's.

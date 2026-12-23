@@ -260,9 +260,7 @@ def _same_work(baseline: str, candidate: str) -> bool:
         return False
     rows = (pair.element_deltas or {}).get('rows', [])
     return (
-        pair.verdict_kind != 'not_comparable'
-        and not pair.mismatches
-        and all(row['presence'] == 'both' for row in rows)
+        pair.verdict_kind != 'not_comparable' and not pair.mismatches and all(row['presence'] == 'both' for row in rows)
     )
 
 

@@ -456,6 +456,7 @@ class Sampler(threading.Thread):
         self.halt = threading.Event()
         self.pids: dict = {}
         self.peaks: dict = {}
+        self.unnamed: set = set()  # pids whose environ named no element: an exec shows its new image before its environ
         self.samples = 0
         self.cpu_s = 0.0
         self.boot_shift: list = []
@@ -486,13 +487,19 @@ class Sampler(threading.Thread):
             if row is not None and not os.path.basename(row["exe"]).startswith(comm[:15]):  # an exec since, or mid-exec
                 with contextlib.suppress(OSError):
                     row["exe"] = os.readlink(f"/proc/{pid}/exe")
-                row["element"] = _element(pid) or row["element"]  # the exec's environ, not the fork's
+                self.unnamed.add(pid)  # the exec's environ, not the fork's
+            if row is not None and pid in self.unnamed and (named := _element(pid)):
+                row["element"] = named
+                self.unnamed.discard(pid)
             if row is None:
                 exe = ""
                 with contextlib.suppress(OSError):
                     exe = os.readlink(f"/proc/{pid}/exe")
                 parent = self.pids.get(ppid, {})
-                element = _element(pid) or parent.get("element", "")
+                named = _element(pid)
+                if not named:
+                    self.unnamed.add(pid)
+                element = named or parent.get("element", "")
                 row = self.pids[pid] = {"comm": comm, "exe": exe, "ppid": ppid, "element": element, "first": now}
                 row["start"] = round(start / CLK_TCK + offset, 3)
             with contextlib.suppress(OSError, ValueError):

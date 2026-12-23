@@ -18,8 +18,10 @@ runs 10 for 2. No real build was run in this round.
 ## The gates
 
 - **Design and code**: breaker pass 1 on a plain two-minute limit found that it can keep the pool narrow for good, so v2
-  counts only the time in which builds alone were wanting; pass 2 on v2 found no High and the three Residuals.
-- **Mutations**: 13 of 13 red.
+  counts only the time in which builds alone were wanting; pass 2 on v2 found no High and the three Residuals. Pass 3,
+  the merge steward's on the head joined with rounds 253 and 254, found 1 High: a long pressure counted towards the two
+  minutes, and 16 slots ended at a pool of 5 of 15 and 1479 builds; 15 and 2746 with the fix.
+- **Mutations**: 14 of 14 red.
 - **Tests**: every file that names the controller or the gate, 1,721 passed and 4 skipped; one timed cell failed at load and
   passed alone, 254 of 254 in its file.
 

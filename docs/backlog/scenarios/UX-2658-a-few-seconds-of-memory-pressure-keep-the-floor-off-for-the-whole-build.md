@@ -43,7 +43,7 @@ is then taken as unread.
 Route:     the byte falls once the pool is as wide as before the withdraw, or once 120 s in all have gone by in which
              a return wanted only builds (`MemoryGate.lacks_builds`): the add's sum fits, no live job is past both its
              element's finished peak and 512 MiB, and over half of `pool + 1` builds are live. A return, which comes
-             after 60 s, starts the count again. The capacity no longer ends it.
+             after 60 s, starts the count again; a tick that asks the gate nothing counts nothing. The capacity no longer ends it.
 Rejected:  - A plain 120 s since the last token taken or back (v1): a job of 125 s holds the return, the byte falls with
              it, and the pool stayed at 5 of 15 to the end, where the byte would have brought all 15 back.
            - No byte while the pool returns: the wide element takes what comes back (`UX-2670`, pass 3).
@@ -63,6 +63,9 @@ Split:     one track
 Pass 1    on v1: 0 new Highs. 1 Medium, the rejected route above; 1 Low, the byte `0` beside a withdraw held. Both answered
 Pass 2    on this route: 0 new Highs, 2 Mediums and a Low, the Residuals. Held: 52 random draws with no token lost, 16
           whole graphs that read as before the change, 18000 ticks with clock steps, no exception
+Pass 3    the steward's, joined with rounds 253 and 254: 1 new High. No tick over the pressure bound asks the gate, so its
+          last answer stood and the pressure itself counted: the byte fell 40 s after 100 s of it, at pool 0, and the
+          floor kept the pool there. The answer is now cleared at the start of each tick
 ```
 
 ```text
@@ -105,10 +108,19 @@ pool after pressure with a 125 s job holding its return (`b.py 16 16 6 .7 11 125
 9 GiB links at 300 s in that build (`AT=300 LK=9 b.py 32 32 5 .7 10 135 420`)             3 of 3 survive; v1 0 of 3
 ```
 
+Pressure of 100 s and more, a wide element from 400 s (`GATE=1 WIDE=400 tr.py C BUILDERS PRESSURE_S 1500`, pass 3's driver):
+
+```text
+                 with the stale answer       now                         the byte never timed out, 8d9647085
+16 16 100        pool 5 of 15, 1479 builds   15, 2746                    15, 2746
+32 32 100        8 of 31, 2971               23 and rising, 5381         23 and rising, 5381
+32 32 300        8 of 31, 2485               19 and rising, 3987
+```
+
 The filed Low is closed too: `e.py 16 10 60` has no tick with the byte `0` in a memory withdraw. No real build was run: every
 reading is the model's.
 
-### Mutations verified red and reverted (13)
+### Mutations verified red and reverted (14)
 
 | mutation | reddened |
 |---|---|
@@ -119,6 +131,7 @@ reading is the model's.
 | all time counts | a large job grows, few builds run, a withdraw is held |
 | the sum, the large job, or the half dropped | that case alone |
 | the withdraw half left out of the byte | the time a return waits |
+| the answer not cleared each tick (pass 3's High) | the pressure itself |
 
 ### Deviation from the Required Fix
 

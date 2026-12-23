@@ -554,6 +554,9 @@ class PoolController:
         psi_over = psi_some10 is not None and psi_some10 > self.psi_bound
         psi_mem_over = psi_mem10 is not None and psi_mem10 > self.memory_psi_bound
         self._checked = False
+        #: UX-2658: a tick that asks the gate nothing, as one under pressure, counts nothing
+        if self.memory_gate is not None:
+            self.memory_gate.lacks_builds = False
         self._age_quiet(psi_mem_over)
         spent = self._read_back()
         booked = self._spent(spent) if spent is not None else None

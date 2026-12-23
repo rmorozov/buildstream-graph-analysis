@@ -184,6 +184,21 @@ def test_the_time_a_return_waits_for_more_than_builds_does_not_count(joined, why
     assert set(said) == {b"1"}, said.index(b"0")
 
 
+def test_the_pressure_itself_does_not_count(joined):
+    """The breaker's High: 100 s of pressure asked the gate nothing, its last answer counted, and at pool 0 the byte fell
+    40 s later: 5 of 15 tokens and 1473 builds, where main ends 15 and 2758."""
+    both, now = _squeezed(joined)
+    assert both.tick()[1] == b"1" and both.world.gate.lacks_builds
+    said = {}
+    for now[0] in range(10, 350, 10):
+        for i in range(8 if now[0] == 210 else 0):  # those that ran under it end, others start
+            both.exits(200 + 10 * i)
+            both.world.build(f"m{i}.bst", 400 + 10 * i, 40 * MB, 39 * MB)
+        said[now[0]] = both.tick(psi=50.0 if now[0] <= 200 else 0.0)[1]
+        both.world.pc.pool = 13
+    assert [at for at, byte in said.items() if byte == b"0"][0] == 330, said
+
+
 def test_the_byte_is_on_while_memory_takes_from_a_pool_wider_than_the_capacity(joined):
     both = joined(available=10 * GB, unread=1)
     both.world.pc.capacity = 8

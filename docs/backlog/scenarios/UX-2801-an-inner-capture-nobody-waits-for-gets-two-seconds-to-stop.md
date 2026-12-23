@@ -27,6 +27,7 @@ Route:     A stop waits for each capture it has asked as for each recorded build
            behind any number of them. A capture that is stopped (SIGSTOP, SIGTTOU; not by a tracer) hears nothing: it is not waited for, and
            its `bst` is told directly. A SIGTERM within 1 s of the end of a stop's own grace is no second Ctrl-C: the grace of
            the capture around it ran out beside it.
+           An inner capture whose script hears no SIGINT and has nothing to stop is left to the sweep after 1 s.
 Rejected:  Adding inner captures to the recorded builds: a build's whole tree is ended with it, an inner capture's is its own.
            A longer sweep for all: a stray process that ignores SIGTERM would hold up every Ctrl-C.
 Files:     tools/bst_run_wrapped.py
@@ -65,8 +66,8 @@ CI, Ubuntu 26.04, 3 of 3 runners on head b10ef508b:
 
 10. **High · unrun-mode** - under `bga capture run ... &` a script that runs no `bst` inherits SIGINT ignored, so the inner stop's SIGINT
     ended nothing and the outer one now waited out the whole grace. GNU `timeout` gives the signal its default back, and the guard's
-    cells had one in between; 26.04's does not. A: a capture inside another that ignores SIGINT itself ends its
-    script by SIGTERM once nothing in the script's session has heard SIGINT for 1 s and no build or capture in it still stops.
+    cells had one in between; 26.04's does not. A: once the outer script has ended and nothing recorded runs, an inner capture whose
+    script has had nothing that hears SIGINT for 1 s is left to the sweep, as each was on main after 2 s.
 
 Pass 4, on the first answer to 10 (head 3b628f688, SIGINT put back to its default for the script), **new Highs: 0**:
 
@@ -80,7 +81,14 @@ Pass 5, on the second answer (head 19d49a424, that SIGTERM from every capture in
 14. **Medium · signal** - `setsid -w bst build | tee`: the script and `tee` ended under a `bst` that still stopped. A: a recorded build is
     waited for.
 15. **Medium · signal** - `setsid -w /path/bst build` left running after 1.2 s, and **Medium · ordering** - `bst build; sleep 3; next` cut
-    after 1.4 s, both finished on main. A: only for a capture inside another, whose script main swept after 2 s; alone it is main's.
+    after 1.4 s, both finished on main. A: 10's.
+
+Pass 6, on the third answer (head 89e3d9238, the SIGTERM only from a capture inside another), **new Highs: 0**:
+
+16. **Medium · signal**, twice - the same two cuts when the inner capture alone was stopped, or the outer one was in the background too:
+    main sweeps nothing there. A: the outer capture decides, not the inner one, and only where main swept.
+17. **Medium · identity** - an inner capture whose parent shell was gone waited 12.3 s of a 12 s grace. A: the outer one's records say
+    which are inside it, no ancestor does.
 
 Found by its guard: a SIGINT that comes as `sh` forks its next step waits for that step (1 run in 100, one capture or two). The
 2 s sweep hid that for a background capture; now the grace or the next Ctrl-C ends it, as in the foreground.
@@ -146,8 +154,8 @@ Each is one edit of `tools/`, then `python -m pytest -n 2` over the whole guard 
 who is waited for   the asked captures not at all; a stopped one too; a traced one not
 who is told         a stopped capture and not its `bst`; SIGINT to one that ignores it; one in the script's group left out; at SIGINT
                     alone; its `bst` at SIGTERM as well; one that catches SIGTERM alone taken for none; a shim that keeps SIGINT ignored
-whose script ends    a deaf script waited for; one with a `bst`, one recorded out of its session or a capture in it;
-                    one that ignores SIGINT on purpose, in front; one no other capture waits for
+who is given up     no one; one with a `bst` by its path; one past its script; one of two; one with a capture in it; a `bst` whose
+                    shim is gone
 what is a press     the end of a stop's own grace; every SIGTERM; no signal in the second after a grace
 ```
 

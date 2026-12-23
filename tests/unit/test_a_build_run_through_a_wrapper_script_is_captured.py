@@ -545,7 +545,7 @@ def test_one_ctrl_c_reaches_a_capture_whose_bst_no_shim_records(tmp_path, wrappe
 
 @pytest.mark.parametrize("why", ["on purpose", "in the background"])
 def test_a_script_that_ignores_ctrl_c_ends_its_step(tmp_path, why):
-    """In a capture's script that waits for it; or in the background, with no other capture that does."""
+    """In a capture's script that waits for it; or in the background, with no capture around it."""
     trap = "trap '' INT\n" if why == "on purpose" else ""
     step = f"#!/bin/sh\n{trap}sh -c ': > $CELL_MARK.step; sleep 3; : > $CELL_MARK.over'\n"
     with Cell(tmp_path, wrapper=step) as cell:
@@ -557,6 +557,38 @@ def test_a_script_that_ignores_ctrl_c_ends_its_step(tmp_path, why):
         cell.kill(2 if trap else 15)
         cell.wait()
         assert pathlib.Path(f"{cell.mark}.over").exists(), cell.said()
+
+
+def test_a_deaf_script_behind_costs_another_build_nothing(tmp_path):
+    with Cell(tmp_path, wrapper="", CELL_SECONDS="50", CELL_STOP_S="4") as cell:
+        _nested(cell, 1, True)
+        script, outer = cell.where / "level0.sh", cell.project / "wrapper.sh"
+        script.write_text(f"#!/bin/sh\n{cell.where}/bin/bst build core.bst\n")
+        line = outer.read_text().splitlines()[1]
+        deaf = line.replace("level0.sh", "deaf.sh").replace("out0", "out1").replace("log0", "log1")
+        (cell.where / "deaf.sh").write_text("#!/bin/sh\n" + _step(500))
+        (cell.where / "deaf.sh").chmod(0o755)
+        begun = "until [ -e $CELL_MARK.core.bst ]; do sleep 0.1; done"
+        outer.write_text(f"#!/bin/sh\n{line} &\n{begun}\n{deaf} &\nwait\n")
+        cell.start()
+        cell.built(".step")
+        cell.kill(2)
+        assert cell.wait() == 130 and cell.left() == {}
+        assert cell.ended() == "stopped", cell.said()
+
+
+def test_a_capture_behind_that_writes_its_report_is_waited_for(tmp_path):
+    late = "report = t._dump_report\nslow = 5 * any(word.endswith('out0.json') for word in sys.argv)\n"
+    late += "t._dump_report = lambda *args: time.sleep(slow) or report(*args)\n"
+    with Cell(tmp_path, wrapper="", patch=late, CELL_SECONDS="50") as cell:
+        _nested(cell, 1, True)
+        outer = cell.project / "wrapper.sh"
+        outer.write_text(outer.read_text().rstrip("\n") + " &\nwait\n")
+        cell.start()
+        cell.built()
+        cell.kill(2)
+        assert cell.wait() == 130 and cell.ended() == "stopped"
+        assert (cell.where / "out0.json").exists(), cell.said()
 
 
 def test_a_build_out_of_a_background_script_s_session_keeps_the_script(tmp_path):

@@ -32,7 +32,8 @@ waits for a capture the script left in the background as it waits for the build.
   a guard that passed for another reason.
 - **CI**: one new High, on Ubuntu 26.04 alone: a background capture's script that ignores SIGINT held a Ctrl-C for the whole grace. Every
   cell here had GNU `timeout` in between, which resets the signal. The first answer cost `bst ... | tee` its orderly stop (breaker, two
-  Mediums), the second cut steps that main lets finish (three Mediums); the third is for a capture inside another alone.
+  Mediums), the second cut steps that main lets finish (three Mediums), and so did the
+  third (three more). The last leaves the choice to the outer capture, where main itself cut in.
 - **Not run**: a copy-on-write filesystem that refuses a write in place when it is full; the container has none.
 - **Guards**: 38 of 102 cells in the guard file are red on main's code.
 - **Mutations**: 51, each red but one, which is equivalent (`UX-2683`'s Outcome).
@@ -46,7 +47,7 @@ waits for a capture the script left in the background as it waits for the build.
 | verifier | opus-5-6 | high | UX-2683 | four holds, all answered | 110k | 35 | 32.5 m | $1.50 |
 | breaker | opus-5-6 | high | UX-2683 | second and third code passes: two Mediums and four Lows fixed, then nothing new | 281k | 34 | 18.4 m | $2.78 |
 | breaker | opus-5-6 | high | UX-2801 | the first answer to CI's High: two Mediums, answer replaced; one Low filed | 96k | 18 | 9.6 m | $1.06 |
-| breaker | opus-5-6 | high | UX-2801 | the second answer: three Mediums, narrowed to a capture inside another | 87k | 17 | 7.5 m | $1.00 |
+| breaker | opus-5-6 | high | UX-2801 | the second and third answers to CI's High: three Mediums each, the rule moved to the outer capture | 191k | 23 | 25.4 m | $1.75 |
 | session | opus-5-6 | unknown | UX-2683 | two rows shaped, built three times over, falsified and closed; three filed | 538k | 144 | 158.6 m | $11.03 |
 
 ## Breaker Lows

@@ -63,7 +63,9 @@ Model:     opus medium
 Residual:  tokens an element has out at the cut and that no byte brings home, a dead client's with its row in the new
            file too, stay out until the element runs again or the build stops: main pays them, and a live holder's as
            well. A cut the tail cannot see (back to the size it had read, or before its first read) still pays twice,
-           as on main (`unseen_cut.py`). Nothing in bga cuts its own ledger.
+           as on main (`unseen_cut.py`). Nothing in bga cuts its own ledger. The doubt covers every element running at the
+           cut, one with nothing out too, so a token lent after it waits as well. Rows that landed after the tail's last
+           read, in a ledger whose size then cannot be read, are another sandbox's: 5 of 4 (`mark.py`; main 4 of 4).
 ```
 
 ### Reproduce

@@ -148,8 +148,7 @@ class Broker:
         self.element_max_jobs: dict = {}
         self.running: set = set()
         self.granted = dict.fromkeys(self.proxy_fds, 0)
-        self.grants = 0
-        self.drains = 0
+        self.grants = self.drains = 0
         # UX-854: leaks refilled at `note_done` (the proxy's remainder, to the vault) or on `tick()` (a dead wrapper
         # holder's tokens, back to its running element's proxy).
         self.leaks = 0
@@ -466,7 +465,7 @@ class Broker:
                 self._log({"event": "repaid", "cause": cause} | row)
         if element in self.debt and not debt:
             del self.debt[element]
-            if element not in self.running and not self.granted[element]:
+            if element not in self.running and not self.granted.get(element):
                 self._doubted.discard(element)
 
     def _settle(self) -> None:

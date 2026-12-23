@@ -87,4 +87,4 @@ excused; the patched run's rule replaced; the plan's row left out.
 
 ### Deviation from the Required Fix
 
-None. Not covered, as on main: a `bst` killed under a wrapper, and one that catches the signal and exits by itself.
+`docs/guides/jobserver.md` never states the verdict, so only the protocol page changed. Not covered, as on main: a `bst` killed under a wrapper, and one that catches the signal and exits by itself.

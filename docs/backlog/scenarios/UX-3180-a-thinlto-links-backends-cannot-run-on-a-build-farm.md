@@ -17,6 +17,10 @@ inputs: every backend remote; some remote and some local; a farm that refuses or
 gap: the distributor runs local processes only
 track: judgement
 
+## Owner's choice
+
+Ruslan, 2026-12-23: the farm runs single actions (`UX-3182`), so a backend is one action of the link.
+
 ## Required Fix
 
 An architect's Decision, attacked by the breaker before it is built (`UX-1904`), on three choices. Who submits the action:

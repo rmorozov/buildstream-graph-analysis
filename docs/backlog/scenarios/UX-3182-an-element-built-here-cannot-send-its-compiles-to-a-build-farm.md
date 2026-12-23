@@ -30,6 +30,10 @@ inputs: a farm; a farm that refuses; a remote action cache with local execution;
 gap: BuildStream routes the whole element or nothing
 track: judgement
 
+## Owner's choice
+
+Ruslan, 2026-12-23: the farm runs single compiles sent by recc, not whole elements.
+
 ## Required Fix
 
 An architect's Decision, attacked by the breaker before it is built (`UX-1904`). It settles:

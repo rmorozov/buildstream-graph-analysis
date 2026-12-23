@@ -40,6 +40,8 @@ filter must allow. A new relative path costs 0.4 us more, an absolute one 0.1.
 - **The whole suite** before that answer: 24,480 passed, 1 failed, 214 skipped in 37:54; the one reads this document's first commit, so
   it is green only after it (`BGA_SKIP_SELECTOR=1` for that commit alone).
 - **The hook's own tests**: 145 files; the runs found two tests that read the hook's calls (`close(-1)`, one descriptor more).
+- **CI** ran that file 30 times under load and met an old race in its helper, once: `_kill_at` wrote a kill down after the send, so
+  a target's end read 16 us before its kill. Written before it now; with 50 ms put after the send the old order is red, the new green.
 - **Mutations**: 42, all red but one that nothing claims (libc's `snprintf` in END, outside a small stack).
 
 ## Agents

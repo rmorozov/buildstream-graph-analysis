@@ -37,7 +37,7 @@
     "bga/element_scaling.py": {"duplicate_blocks": 0, "file_lines": 127, "longest_function": 37},
     "bga/exceptions.py": {"duplicate_blocks": 0, "file_lines": 57, "longest_function": 0},
     "bga/exposure.py": {"duplicate_blocks": 0, "file_lines": 52, "longest_function": 33},
-    "bga/findings.py": {"duplicate_blocks": 0, "file_lines": 3892, "longest_function": 195},
+    "bga/findings.py": {"duplicate_blocks": 0, "file_lines": 3895, "longest_function": 195},
     "bga/fingerprint.py": {"duplicate_blocks": 0, "file_lines": 137, "longest_function": 29},
     "bga/floors/__init__.py": {"duplicate_blocks": 0, "file_lines": 18, "longest_function": 0},
     "bga/floors/capacity.py": {"duplicate_blocks": 0, "file_lines": 78, "longest_function": 24},

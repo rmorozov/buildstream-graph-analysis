@@ -17,6 +17,7 @@ import pytest
 from bga import disclosure
 from tests.unit import _current_capture as current
 from tools import bst_native_build_tracer as tracer
+from tools.bst_log_to_chrome_trace import WrapperTraceConverter
 from tools.jobserver import audit, controller, ledger, shim_policy
 from tools.native_trace import bwrap_shim, pool_escapes
 
@@ -106,6 +107,26 @@ def test_a_class_b_value_off_its_allowlist_without_fallback_is_named():
     document["dependencies"][0]["dependency_type"] = "acme_private_type"
     gaps = disclosure.gaps("run/graph.json", "graph/v9", [document])
     assert ["acme_private_type" in g.reason for g in gaps] == [True]
+
+
+@pytest.mark.parametrize(
+    ("phase", "gaps"),
+    [
+        ("Checking sources", 0),
+        ("Loading artifacts", 0),
+        ("Querying remotes for cached status", 0),
+        ("Terminating buildbox-casd", 0),
+        ("Removing workspace directory /home/someone/checkout", 1),
+    ],
+)
+def test_a_phase_buildstream_times_is_no_gap_and_one_with_a_path_is(phase, gaps):
+    """Read from the log as a capture reads it, so the name is the converter's (`UX-3085`)."""
+    converter = WrapperTraceConverter()
+    for ts, status in ((1_000_000, "START"), (3_000_000, "SUCCESS")):
+        converter._handle_main_activity(ts, status, phase)
+    run = {**_run_context(), "pipeline_overhead": converter.pipeline_overhead}
+    assert [entry["phase"] for entry in run["pipeline_overhead"]] == [phase]
+    assert len(disclosure.gaps("run/run-context.json", "run-context/v9", [run])) == gaps
 
 
 def test_a_class_b_value_with_a_fallback_is_not_refused():

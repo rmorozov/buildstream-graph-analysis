@@ -90,7 +90,8 @@ keeps its admission waits, and `bga analyze` still subtracts them; it no longer 
 shift by whole seconds so the reader's `bga analyze` agrees with yours (`UX-2711`), the raw logs no longer keep the real date (`UX-2714`), and a
 pseudonym that spells a real name by chance is drawn again instead of refusing the export (`UX-2003`). A
 `CMAKE_*` macro keeps its name only when CMake documents it (`UX-2717`), and a version such as `14.3.0` in a path no longer
-refuses a capture that measured 1430 (`UX-2718`).
+refuses a capture that measured 1430 (`UX-2718`). A capture with a `notparallel` element whose processes overlap exports
+too (`UX-2840`).
 
 **Contract delta:** two contracts added, `cutoff/v1` and `churn/v1`, none bumped, which makes the row
 `extending`, and two commands. `bga cutoff`: which rebuilds came out identical under

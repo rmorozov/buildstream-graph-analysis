@@ -1,9 +1,10 @@
 # Round 262 - the outsider walk's fifth round, on real captures and a 300-element build
 
 Run on 2026-12-23 on `claude/project-thread-wbrf82`. Ruslan asked for the walk to be repeated before the
-full-project runs, with the features landed since the fourth round and the commands no walk had run. Nothing was fixed here.
+full-project runs, with the features landed since the fourth round and the commands no walk had run. UX-2840 was fixed after it.
 
 ```text
+closed        UX-2840 (the anonymized export accepts every parallelism finding)
 filed         UX-2840..UX-2855: 5 High, 7 Medium, 4 Low
 raised        UX-2570 to High, with a reading where the dropped field turns the verdict over
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)

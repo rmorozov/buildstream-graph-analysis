@@ -23,6 +23,7 @@ import re
 from collections.abc import Iterator
 from typing import Any, NamedTuple, Optional
 
+from .plane2 import WIDTH_FINDINGS
 from .sources import KEYING_BY_KIND
 
 KEEP, TRANSFORM, DROP = "keep", "transform", "drop"
@@ -316,9 +317,7 @@ VOCABULARIES = {
     "mem_bound_by": Vocabulary(frozenset({"meminfo", "cgroup"}), None),
     "coverage": Vocabulary(frozenset({"spine+hook", "spine-only", "hook-only"}), None),
     "spine_policy": Vocabulary(frozenset({"off", "auto", "on", "always"}), None),
-    "parallelism_finding": Vocabulary(
-        frozenset({"pinned_to_one_job", "underachieved_requested_jobs", "granted_width_unknown"}), None
-    ),
+    "parallelism_finding": Vocabulary(frozenset({*WIDTH_FINDINGS, "underachieved_requested_jobs"}), None),
     "starved_reference": Vocabulary(frozenset({"sibling_free"}), None),
     "jobserver_auth": Vocabulary(frozenset({"fd", "fifo"}), None),
     "jobserver_mode": Vocabulary(frozenset({"off", "auto", "n"}), None),

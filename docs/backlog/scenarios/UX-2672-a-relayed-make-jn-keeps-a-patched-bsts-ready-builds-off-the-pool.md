@@ -159,4 +159,6 @@ On jobs that compute instead of sleeping (the design's prototype) each build sta
 - The filing left a gated make out of scope; it starved the pool too, and the step is shared.
 - The 2 s of the Acceptance Test is not kept every time: a verifier beside other load read 1.1 to 3.0 s for the fourth build,
   over 2 s in 2 of 15 runs (sleeps and computing jobs). The test allows 20 s, and main never starts it.
+- CI read a wait of 0.32 s where 0.03 s was true: an offer took the token make had returned before a step saw it, and the
+  next `acquire` row kept the older clock. The offer ends that wait now; without the line the refill cell is red.
 - One assertion of the seeded fault walk now allows a refused `release` row to be closed later, by the next offer.

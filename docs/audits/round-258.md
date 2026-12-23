@@ -6,8 +6,9 @@ UX-2672, found while round 250 measured wide elements, and four rows left from r
 ```text
 closed        UX-2672 (a relayed or gated make -jN kept a patched bst's ready builds off the pool),
               UX-2391 (a dead last auth word let a gated make run past its pool), UX-2392 (a fortified openat),
-              UX-2393 (a held make lost the tokens of a pair naming its closed fd 2), UX-2390 (-O and a closed stderr)
-filed         UX-2760 (several relays offer their tokens to one another before bst)
+              UX-2393 (a held make lost the tokens of a pair naming its closed fd 2), UX-2390 (-O and a closed stderr),
+              UX-2761 (the show walk took an interrupt to come after the spawn; filed from this round's CI)
+filed         UX-2760 (several relays offer their tokens to one another before bst), UX-2761
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
@@ -27,6 +28,9 @@ readings are this container's, on sleeping or spinning jobs: no real project has
 - **Verifiers**: the opus one held UX-2393 on the hang the first code pass had also found, and UX-2672 on its 2 s; the
   Acceptance Test's bound is now a reading. The blind one held nothing and named two unguarded branches.
 - **Guard auditor**: 7 of 20 guards weak, 2 on a proxy; the thinning of offers and the held sub-make now have cells.
+- **CI, first push**: 8 `-O` cells ran the host's make in a re-exec (the image has 4.4.1, this container 4.3): their PATH now
+  names the cell's own. The ninth was real: a wait counted from before make returned its token (`UX-2672`'s Deviation).
+  A tenth, in the show's seeded walk, is older than this round: `UX-2761`.
 - **Not run**: a real project; a 16-core host; a make other than the staged 4.2.1, 4.3 and 4.4.1 and an upstream 4.2.1.
 
 ## Agents

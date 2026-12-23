@@ -130,12 +130,13 @@ def test_a_signal_beside_a_refused_log_keeps_the_refusal(project, monkeypatch, c
     def interrupted(_proc, _owner):
         for _ in range(1000):
             marks[:] = [name for name in os.listdir(scratch) if name.startswith(f"log-{cut}-")]
-            if (marks or not cut) and (proj / "build.log").exists():
+            told = cut != "stopped" or (proj / "early").exists()  # the build's own trap has looked for the mark
+            if (marks or not cut) and told and (proj / "build.log").exists():
                 break
             time.sleep(0.01)
         raise KeyboardInterrupt
 
-    early = f'ls "{scratch}" | grep -q "^{bst_run_wrapped.LOG_STOPPED_NAME}" && : > "{proj}/early"; exit 0'
+    early = f'ls "{scratch}" | grep -q "^{bst_run_wrapped.LOG_STOPPED_NAME}" && : > "{proj}/early"; sleep 1; exit 0'
     body, limit = LONG.replace("exit 0", early), 2000
     if cut == "short":
         body, limit = "echo one\n", _whole_log_size(project, "echo one\n") - 10

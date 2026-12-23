@@ -19,6 +19,7 @@ see at all because it counts `report.when == "setup"`.
 """
 
 import pathlib
+import subprocess
 import sys
 
 import pytest
@@ -278,6 +279,28 @@ def test_the_census_cannot_see_an_in_body_skip(pytester=None):
     assert lab_root == {"a marker": 1, "an in-body skip": 1}, (
         f"a `-m lab_root` session's census must count the body skip too (UX-2275 pass 7): {lab_root}"
     )
+
+
+WALK = "sys.monitoring is 3.12+; the 3.12-3.14 cells run the check-point walk"
+
+_COUNT = """
+import sys, pytest
+class Count:
+    def pytest_collection_finish(self, session):
+        marked = [i for i in session.items if any(m.kwargs.get("reason") == sys.argv[1] for m in i.iter_markers("skipif"))]
+        print("COUNTED", len(marked))
+sys.exit(pytest.main(["--collect-only", "-qq", "-p", "no:xdist", "-p", "no:cacheprovider", *sys.argv[2:]], plugins=[Count()]))
+"""
+
+
+def test_the_census_allows_what_only_3_11_skips():
+    """`UX-2755`: a pull request runs one Python, not 3.11, so the walk's cells are counted here, on any."""
+    files = [str(p) for p in sorted((REPO / "tests/unit").glob("test_*.py")) if f'reason="{WALK}"' in p.read_text()]
+    run = subprocess.run([sys.executable, "-c", _COUNT, WALK, *files], cwd=REPO, capture_output=True, text=True)
+    assert run.returncode == 0, run.stdout + run.stderr
+    cells = int(run.stdout.split("COUNTED ")[1].split()[0])
+    assert cells > 0, files
+    assert conftest.census_complaints({WALK: cells}) == []
 
 
 if __name__ == "__main__":  # pragma: no cover

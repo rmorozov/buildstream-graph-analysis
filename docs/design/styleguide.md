@@ -2248,6 +2248,7 @@ the census runs at the largest class.
 | long scalar array | count + folded list | not measured here | `shapes.js` |
 | map (`dl`), one key per element | bounded pairs (`UX-419`) | the rest leave the document (`UX-526`) | §3e |
 | chain and element lists | `PATH_HEAD` + `PATH_TAIL` | "+N more" pages `REVEAL_STEP` names at a time (`UX-1029`) | `views.js`, `structured.js`; `element.js` through `app.js`'s `bounded` (`UX-1037`); a finding's `elements` in `sections.js` (`UX-1053`) |
+| a blast answer's elements, served page only | `BLAST_ROWS` rows, nearest first | "‹ Prev" and "Next ›" replace the page (`UX-2940`) | `views.js` |
 | findings | 40 cards, the rest as fragment targets | "Show all" hydrates once (§3j) | §3j |
 | a list inside a sentence (finding text, a chapter's answer) | the top few by name, the rest as a count | the section or table the sentence cites | the analyzer's sentences |
 | evidence, overview | `EVIDENCE_SHOWN`, `OVERVIEW_SHOWN` | not measured here | `sections.js`, `primitives.js`; the culprits are table rows (`UX-1188`) |

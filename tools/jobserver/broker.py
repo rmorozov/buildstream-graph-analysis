@@ -151,8 +151,7 @@ class Broker:
         self.grants = self.drains = 0
         # UX-854: leaks refilled at `note_done` (the proxy's remainder, to the vault) or on `tick()` (a dead wrapper
         # holder's tokens, back to its running element's proxy).
-        self.leaks = 0
-        self.tokens_refilled = 0
+        self.leaks = self.tokens_refilled = 0
         self.debt: dict[str, dict[str, int]] = {}  # UX-1462 review: exit refunds unpaid, by cause
         self.unsent = 0  # UX-1462 review 3: read from the vault, refused on the way back
         self.ledger_path = ledger_path

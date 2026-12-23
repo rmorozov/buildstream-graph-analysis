@@ -1,0 +1,47 @@
+# Round 261 - the token pool's books after a crash, an outage and a cut
+
+Run on 2026-12-23 on `claude/project-thread-nlv17o`, base main `c8243efc6`. Ruslan asked for the next batch of robustness
+fixes and queued this lane, P, behind lanes W and G (05:54Z). Repros, fuzzers and the refuted route's patch are in
+`/mnt/project-files/lane-p-round-261/`.
+
+```text
+closed        UX-2671 (the patched walk's last count), UX-2730 (a pending close takes its own exit's holds only), UX-2613
+              (after a cut nobody is paid on the ledger's silence), UX-2654 (an interrupted pool accuses nobody)
+left open     UX-2667 (a lull beside an ended large job narrows the pool): its route was built, attacked and refuted
+filed         none
+index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
+```
+
+## The reading
+
+| | main | here |
+|---|---|---|
+| six failed ledger reads over an exit, the holder lives | 5 of 4 | 4 of 4 |
+| the same, the holder dies | 3 of 4 | 4 of 4 |
+| a cut ledger beside live holders | 6 of 3 | 3 of 3 |
+| ledgers cut at a random refresh, 1,500 seeds past the pool | 65 | 2, both red on main |
+| patched walk, seeds 0-1699 | 2 red | 0 |
+| a build a signal ended, one token out | `balanced: false` | `null`, unseen 1 |
+
+`UX-2730` and `UX-2613` were one mistake: the broker read a ledger's silence as evidence. A close now covers only the rows that
+were down at its exit, and after a cut an element with tokens out is paid by bytes alone.
+
+`UX-2667`'s route let a lull widen the pool by what the ended job had used. Past use does not bound the next job's, so four
+of the breaker's runs met the OOM killer where main survives. It needs the plan's peak; the task file has the attacks.
+
+## The gates
+
+- **Breaker**: one pass on the memory gate (4 Highs, withdrawn), three on the books (2, 1, 0 new Highs). No pass after the
+  verifier's answers: they are a `.get` in `_repay` and a helper around the tracer's signal test.
+- **Verifiers**: the sonnet one found one existing test red, lint and sizes; its High was in a clause pass 2 had already removed.
+- **Mutations**: 26 over `broker.py`, `audit.py`, `controller.py`, the tracer and the harness, each red.
+- **Sizes**: six files grew past their cells, `broker.py` by 40 lines, adopted with `--force`.
+
+## Breaker Lows
+
+- low · `tools/jobserver/audit.py` · failed-write · a size that cannot be read misses a row that landed after the tail's last read · `books/mark.py chmod`
+- low · `tools/bst_native_build_tracer.py` · signal · a `bst` that catches the interrupt and exits 255 by itself reads `false`, as on main · `books/tr2.py fullcatch`
+
+## Agents
+
+@@

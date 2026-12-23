@@ -1,0 +1,36 @@
+# UX-2903: `correlate` ends by pricing the element it names first
+
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-2900 | **Found by:** the agent-skills design review, 2026-12-23 (thread "Design agent skills for bga"; audit on `567443f65`) | **Serves:** R1, R2 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
+
+**Guard:** none — open; the Acceptance Test names the guard to write
+
+## Motivation
+
+`bga correlate tests/fixtures/macro_micro/run tests/fixtures/macro_micro/plane2.json` ends with a join note. It
+names `lib-b.bst` running 1.86 of 4 cores but no command prices fixing it.
+
+## Decomposition
+
+surfaces: the `correlate` producer in `bga/next_steps.py`; its call site in `bga/cli.py`
+inputs: the fixture runs named in UX-2900, in a store and outside one
+journey: from the `correlate` answer to the next question
+gap: the answer ends without a command
+
+## Required Fix
+
+`correlate` ends with `bga whatif RUN --element E` for the first element its findings name, and `bga blast E RUN`.
+
+## Decision
+
+Files: bga/next_steps.py (`correlate_steps`), bga/cli.py (`cmd_correlate`), bga/correlate.py (read only), tests/unit/test_every_printed_next_step_runs.py
+Guard: `tests/unit/test_every_printed_next_step_runs.py`
+Mutation: name the last finding's element instead of the first -> the macro_micro case reds
+Model: sonnet, high
+
+## Out of Scope
+
+New correlate findings.
+
+## Acceptance Test
+
+A case in the UX-2900 guard on `macro_micro`; dropping the step reddens it.

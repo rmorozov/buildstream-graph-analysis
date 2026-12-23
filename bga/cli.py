@@ -2453,7 +2453,8 @@ def cmd_correlate(args: argparse.Namespace) -> int:
             # same treatment the other four outputs have had since
             # UX-190, and what makes `bga view` able to serve it.
             return json.dumps(schemas.stamp(joined, schemas.CORRELATE), indent=2)
-        return format_correlation(joined)
+        steps = next_steps.correlate_steps(joined, str(args.directory))
+        return next_steps.appended(format_correlation(joined), steps)
 
     return _execute_and_write(args, produce)
 

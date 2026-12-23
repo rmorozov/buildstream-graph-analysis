@@ -1,8 +1,8 @@
 # UX-2903: `correlate` ends by pricing the element it names first
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-2900 | **Found by:** the agent-skills design review, 2026-12-23 (thread "Design agent skills for bga"; audit on `567443f65`) | **Serves:** R1, R2 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-2900 | **Found by:** the agent-skills design review, 2026-12-23 (thread "Design agent skills for bga"; audit on `567443f65`) | **Serves:** R1, R2 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_every_printed_next_step_runs.py`
 
 ## Motivation
 
@@ -34,3 +34,39 @@ New correlate findings.
 ## Acceptance Test
 
 A case in the UX-2900 guard on `macro_micro`; dropping the step reddens it.
+
+## Outcome (round 265, 2026-12-23) — 🟢 Done
+
+**Premise:** held — `correlate` ended on its join note.
+
+### The gap, measured
+
+`bga correlate tests/fixtures/macro_micro/run tests/fixtures/macro_micro/plane2.json` at `448e7245a` ended on the
+`(Joined on element UID ...)` note and the closing `=====` rule, with no command.
+
+### After
+
+```text
+Next:
+  core.bst heads the ranked rows: what fixing it would save.
+    bga whatif tests/fixtures/macro_micro/run --element core.bst
+  What changing core.bst rebuilds.
+    bga blast core.bst tests/fixtures/macro_micro/run
+```
+
+Each step naming a store alias says where to run it; the guard requires that and runs it there. The element is the
+first of `actionable`, the list the text ranks. No step where the attribution is unreliable.
+
+### Mutations verified red and reverted (5)
+
+| # | mutation | reddened |
+|---|---|---|
+| A1 | the last ranked element instead of the first | 2 failed, 20 passed |
+| A2 | the unreliable-attribution gate dropped | 1 failed, 21 passed |
+| A3 | `cmd_correlate` prints no block | 2 failed, 20 passed |
+| A4 | the `Run it in <project>.` sentence removed | 7 failed, 44 passed |
+| A5 | the blast step alone leaves it out | 2 failed, 49 passed |
+
+### Deviation from the Required Fix
+
+The whatif step is withheld where the element has no measured duration.

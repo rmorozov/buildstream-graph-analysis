@@ -5,7 +5,9 @@ Steps are read from the printed text, on the committed fixtures and on a tempora
 """
 
 import json
+import os
 import pathlib
+import re
 import shlex
 import shutil
 import subprocess
@@ -69,13 +71,27 @@ def _runs(capsys, argv):
     assert "Refused" not in said and "Refusing" not in said, (argv, said[-800:])
 
 
+def _runs_where_it_says(capsys, command, reason, argv):
+    """A store alias resolves only in its project, so the sentence names it; the step runs from there."""
+    named = re.search(r"[Rr]un it in (.+)\.$", reason)
+    # `analyze`'s own steps are `compute_next_steps`', which name the project on some only.
+    if command != "analyze" and (argv[1] == "snapshot" or any(word.startswith("@") for word in argv)):
+        assert named, (reason, argv)
+    here = os.getcwd()
+    os.chdir(named.group(1) if named else here)
+    try:
+        _runs(capsys, argv)
+    finally:
+        os.chdir(here)
+
+
 def _printed_and_run(capsys, argv):
     """What `bga ARGV` prints as next steps, each of them run."""
     code, out, said = _say(capsys, argv)
     assert code == 0, said[-800:]
     steps = _steps(out)
-    for _reason, step_argv in steps:
-        _runs(capsys, step_argv)
+    for reason, step_argv in steps:
+        _runs_where_it_says(capsys, argv[0], reason, step_argv)
     return [step_argv for _reason, step_argv in steps]
 
 
@@ -207,3 +223,32 @@ class TestWhatif:
     def test_the_json_is_the_answer_alone(self, capsys):
         code, out, _said = _say(capsys, ["whatif", str(TIMELINE), "--element", "core.bst", "--format", "json"])
         assert code == 0 and "Next:" not in out and json.loads(out)["selected"] == ["core.bst"]
+
+
+class TestCorrelate:
+    def test_prices_the_first_ranked_element(self, capsys):
+        commands = _printed_and_run(capsys, ["correlate", str(MACRO), str(PLANE2)])
+        assert commands == [
+            ["bga", "whatif", str(MACRO), "--element", "core.bst"],
+            ["bga", "blast", "core.bst", str(MACRO)],
+        ]
+
+    def test_in_a_store_it_spells_the_alias(self, tmp_path, monkeypatch, capsys):
+        run = _store(tmp_path)
+        monkeypatch.chdir(run.parents[3])
+        commands = _printed_and_run(capsys, ["correlate", "@last"])
+        assert commands[0] == ["bga", "whatif", "@" + NEWER, "--element", "core.bst"], commands
+
+    def test_from_outside_the_project_it_says_where_to_run(self, tmp_path, monkeypatch, capsys):
+        run = _store(tmp_path)
+        (tmp_path / "elsewhere").mkdir()
+        monkeypatch.chdir(tmp_path / "elsewhere")
+        assert _verbs(_printed_and_run(capsys, ["correlate", str(run)])) == ["whatif", "blast"]
+
+    def test_an_unreliable_join_prices_nothing(self):
+        joined = {"attribution_unreliable": "uids are wrong", "actionable": [{"element": "core.bst"}]}
+        assert next_steps.correlate_steps(joined, str(MACRO)) == []
+
+    def test_the_json_is_the_join_alone(self, capsys):
+        code, out, _said = _say(capsys, ["correlate", str(MACRO), str(PLANE2), "--format", "json"])
+        assert code == 0 and "Next:" not in out and json.loads(out)["actionable"]

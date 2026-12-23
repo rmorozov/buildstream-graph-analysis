@@ -22,7 +22,8 @@ gap: `ls .bga/runs/*` after each, on main
 
 ```text
 Route:     `take_snapshot` removes the directory it made when it is left by an exception that is no interrupt and no build
-           began: no `build.log`, or one that ends before `bst` was started, nothing read, and no `bst` started by this process. `main` removes it
+           began: no `build.log`, or one that ends before `bst` was started, nothing read, and no `bst`
+           started by this process or behind a script's log. `main` removes it
            on any status but 0 and an interrupt's under the same condition, and returns that status with no `--diagnose`
            hint. What the flags alone refuse is refused before the directory is made.
 Files:     tools/bga_snapshot.py
@@ -59,8 +60,8 @@ here   exit 2, the same message; .bga/runs is empty
 
 ### Mutations verified red and reverted
 
-8: no removal on a raise, removal on an interrupt or on its status, `main` removing for status 2 alone, the flags checked after
-the directory is made, and each sign of a build ignored (`began`, a log read, a script's refused log).
+9: no removal on a raise, removal on an interrupt or on its status, `main` removing for status 2 alone, the flags checked after
+the directory is made, and each sign of a build ignored (`began`, a log read, a script's refused log), or one a shim could not open taken for a build.
 
 ### Deviation from the Required Fix
 

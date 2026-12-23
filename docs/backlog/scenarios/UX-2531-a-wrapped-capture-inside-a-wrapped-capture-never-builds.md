@@ -63,6 +63,17 @@ Breaker and two verifiers (2026-12-23, head c03fb69f8), **new Highs: 1**.
 6. **Medium · signal** - a script step deaf to signals in the inner capture outlived both; main does the same. A: 4's.
 7. **Low · signal** - an inner capture that keeps no log marked its `bst` with nothing: two SIGINTs. A: it does.
 
+### Pass 3, on those answers
+
+Breaker (2026-12-23, head cf0accbc9), **new Highs: 0**.
+
+8. **Medium · signal** - an inner session's whole tree was swept: a service its script put in a session of its own. A: the
+   session alone, as for a script of ours.
+9. **Medium · signal** - that sweep sent SIGTERM to a `bst` the inner capture was still stopping. A: an inner session is
+   the outer's to end once its capture is stopped or gone.
+10. **Medium · signal** - 5's answer read only the shims' records: a Ctrl-C before the `bst build`, or over a `bst` by its
+    path, reached nobody under `timeout`. A: each recorded session names its capture, which is asked.
+
 Declined: `kill -9` of a shim or of the inner capture leaves `bst` building, `UX-2683`.
 
 ## Required Fix
@@ -95,9 +106,10 @@ Ctrl-C, both reach SIGKILL at once   -                     nothing left, 18 of 1
 
 ### Mutations verified red and reverted
 
-11: the shim's directory left on PATH, one mark for every shim, the shim's own lines echoed, `which` for `bwrap`, the inner capture never seen, not
+19: the shim's directory left on PATH, one mark for every shim, the shim's own lines echoed, `which` for `bwrap`, the inner capture never seen, not
 told in a group of its own, or told twice, an inner lock or script not recorded, the records not read, a log-less capture's `bst`
-unmarked. One more stayed green and is equivalent: SIGTERM not passed on, since the inner capture then escalates by itself.
+unmarked; an inner session taken with its tree, before its capture is gone, or not when that is stopped or by the sweep; the captures
+not asked, a direct `bst` unrecorded, a cut record read. One more stayed green and is equivalent: SIGTERM not passed on, since the inner capture then escalates by itself.
 
 ### Deviation from the Required Fix
 

@@ -175,6 +175,18 @@ def of_build(rows: dict, leader: Optional[int], builds: Iterable = ()) -> set:
     return found
 
 
+def unattended(rows: dict, sessions: Iterable) -> set:
+    """The pids of each `(leader, capture)` session, members both, whose capture is gone or stopped, as `kill` does first:
+    until then that capture ends it, and what its script started in a session of its own it spares."""
+    ours, found = below(rows, os.getpid()), set()
+    for (pid, start), (capture, began) in sessions:
+        at, row = rows.get(capture), rows.get(pid)
+        gone = at is None or at.start != began or at.dead or at.state in "Tt"
+        if gone and (row is None or row.start == start):
+            found |= {one for one in rows if rows[one].sid == pid and (row is not None or one in ours)}
+    return found
+
+
 def living(rows: dict, pids: Iterable, known: Iterable = ()) -> set:
     """`pids` as `(pid, start)` members: never this process, a dead one or a `known` one."""
     found = {(pid, rows[pid].start) for pid in pids if pid != os.getpid() and not rows[pid].dead}

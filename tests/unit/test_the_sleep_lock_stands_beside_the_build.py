@@ -124,11 +124,20 @@ def test_the_wait_for_a_lock_is_not_the_builds_time(tmp_path):
 def test_ctrl_c_while_the_lock_is_asked_for_starts_no_build(tmp_path):
     patch = SHORT_WAIT.replace("1.0", "1000.0")
     with _cell(tmp_path, patch=patch, CELL_GNOME="hangs") as cell:
+        cell.log.write_text("[00:00:00] an earlier build's\n")
         cell.start()
         until(lambda: _rows(cell, GNOME))
         cell.kill(INT)
         assert cell.wait() == 128 + INT
         assert not cell.mark.exists() and cell.left() == {} and "Traceback" not in cell.said()
+        assert cell.log.read_text() == "", "no earlier build's log is read as this one's"
+
+
+def test_a_log_that_cannot_be_opened_is_refused_before_any_lock(tmp_path):
+    with _cell(tmp_path) as cell:
+        cell.argv[cell.argv.index("--wrapped-log") + 1] = f"{cell.where}/none/log"
+        cell.start()
+        assert cell.wait() and not cell.mark.exists() and not _rows(cell, GNOME)
 
 
 def test_a_lock_lost_during_the_build_is_told_and_changes_no_status(tmp_path):

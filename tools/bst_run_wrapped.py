@@ -31,6 +31,7 @@ first on its PATH, which records its first `bst build` the same way (UX-1322).
 import argparse
 import contextlib
 import errno
+import functools
 import os
 import re
 import select
@@ -408,10 +409,8 @@ class _Stop:
                 self.told.add(member)
                 reached = group == self.proc.pid and member not in self.deaf
                 inner = self.inner(member[0]) if sig == signal.SIGINT else None
-                if inner is not None and inner[0] not in {pid for pid, _start in rows}:
-                    if os.getpgid(inner[0]) != self.proc.pid and inner not in self.asked:
-                        process_tree.send(inner, sig)
-                    self.asked.add(inner)
+                if inner is not None and inner not in rows:
+                    self.ask(inner)
                     continue
                 if reached or process_tree.parent(member[0]) in shims or not process_tree.alive(member):
                     continue
@@ -419,6 +418,18 @@ class _Stop:
                     os.killpg(group, sig)
                 else:
                     process_tree.send(member, sig)
+        if sig == signal.SIGINT and self.rest is not None:
+            for _session, capture in self.owner.inner():  # before its `bst build` too, or over one no shim records
+                inner = self.inner(capture[0]) or capture
+                if inner not in rows and process_tree.alive(inner):
+                    self.ask(inner)
+
+    def ask(self, inner: tuple) -> None:
+        """This stage's SIGINT once to a capture inside this one, unless the group's reached it."""
+        with contextlib.suppress(OSError):
+            if inner not in self.asked and os.getpgid(inner[0]) != self.proc.pid:
+                process_tree.send(inner, signal.SIGINT)
+        self.asked.add(inner)
 
     @staticmethod
     def inner(pid: int) -> Optional[tuple]:
@@ -608,7 +619,7 @@ SHIM_MARK_ENV = "BGA_BST_SHIM_RAN"  # and a number for each shim: see `_mark`
 #: UX-2531: the pid of the process that logs this `bst` and passes a SIGINT on to it: another capture's shim, maybe.
 LOGGED_ENV = "BGA_BST_LOGGED_BY"
 CAPTURE_ENV = "BGA_CAPTURED_BY"  # on a wrapper script: the pid of its capture, and the directory of that one's records
-SESSIONS_NAME = "sessions.txt"  # `pid start` of each session a capture inside this one started
+SESSIONS_NAME = "sessions.txt"  # `pid start` of each session a capture inside this one started, and that capture's
 SHIM_PROBE = "--bga-shim-runs"  # the shim's one argument that starts nothing
 PROBE_S = 30
 STOPPING_NAME = "stopping"  # made before the shims' records are read; a shim records itself, then looks for it
@@ -708,31 +719,42 @@ def _why_it_will_not_run(shim: str, owner) -> str:
     return f"exit {proc.returncode}" if proc.returncode else ""
 
 
-def _record_pid(path: str, pid: int) -> None:
+def _record_pid(path: str, *pids: int) -> None:
     with contextlib.suppress(OSError):  # a full scratch disk is no reason to run no `bst`
-        member = process_tree.identity(pid)
-        if member:
+        members = [process_tree.identity(pid) for pid in pids]
+        if all(members):
             with open(path, "a", encoding="utf-8") as handle:
-                handle.write(f"{member[0]} {member[1]}\n")
+                handle.write(" ".join(f"{pid} {start}" for pid, start in filter(None, members)) + "\n")
 
 
-def _tell_the_captures_around(pid: int) -> None:
+def tell_the_captures_around(pid: int) -> None:
     """Record the session `pid` leads with each capture around this one: that one ends it when this one was killed first,
     maybe with the session stopped by it (`process_tree.kill`)."""
     at: Optional[int] = os.getpid()
     while at:
         at, records = process_tree.ancestor(at, CAPTURE_ENV)
         if at:
-            _record_pid(os.path.join(records, SESSIONS_NAME), pid)
+            _record_pid(os.path.join(records, SESSIONS_NAME), pid, os.getpid())
 
 
 def _recorded(path: str) -> list[tuple]:
     """Each recorded `(pid, start)`, running or not; a reused pid has another start time."""
+    return [(row[0], row[1]) for row in _record_rows(path, 2)]
+
+
+def _recorded_sessions(path: str) -> list[tuple]:
+    """Each `(session's leader, capture that started it)`, members both."""
+    return [((row[0], row[1]), (row[2], row[3])) for row in _record_rows(path, 4)]
+
+
+def _record_rows(path: str, width: int) -> list[list[int]]:
+    """The whole lines of `width` numbers: one a full disk cut short runs into the next, and costs no other."""
     try:
         with open(path, encoding="utf-8") as handle:
-            return [(int(pid), int(start)) for pid, start in (line.split() for line in handle if line.endswith("\n"))]
+            rows = [line.split() for line in handle if line.endswith("\n")]
     except (OSError, ValueError):
         return []
+    return [[int(word) for word in row] for row in rows if len(row) == width and all(map(str.isdigit, row))]
 
 
 def _stopping(shim_dir: str) -> bool:
@@ -860,7 +882,9 @@ def run_wrapper_command(
             proc = process_tree.started(subprocess.Popen, cmd, cwd=project_dir, env=env, start_new_session=True)
             owner.wrapper, owner.shim = proc, (os.path.join(shim_dir, "bst"), _mark(shim_dir))
             owner.building = True
-            _tell_the_captures_around(proc.pid)
+            sessions = os.path.join(shim_dir, SESSIONS_NAME)
+            owner.inner = lambda: _recorded_sessions(sessions)
+            tell_the_captures_around(proc.pid)
             try:
                 returncode = wait_open(proc, owner)
             except BaseException as error:
@@ -873,8 +897,8 @@ def run_wrapper_command(
                 raise
             finally:
                 owner.building = False
-                sessions = _recorded(os.path.join(shim_dir, SESSIONS_NAME))
-                owner.builds.update(_recorded(shims), sessions)  # the scratch that holds them goes before the sweep
+                owner.builds.update(_recorded(shims))  # the scratch that holds them goes before the sweep
+                owner.inner = functools.partial(list, _recorded_sessions(sessions))
         refused = _refusal(shim_dir, returncode)
         try:
             with open(os.path.join(shim_dir, MORE_BUILDS_NAME), encoding="utf-8") as handle:
@@ -1076,7 +1100,7 @@ class _SleepLock:
             start_new_session=True,
         )
         os.set_blocking(self.proc.stdout.fileno(), False)
-        _tell_the_captures_around(self.proc.pid)
+        tell_the_captures_around(self.proc.pid)
 
     def _hear(self) -> None:
         with contextlib.suppress(BlockingIOError):
@@ -1210,6 +1234,7 @@ def _build(project_dir: str, cmd: list, env, log: _Log, owner, lines: list) -> i
     try:
         if owner.shims:
             _record_pid(owner.shims, proc.pid)
+        tell_the_captures_around(proc.pid)
         _read_to_eof(proc.stdout, owner, lambda line: emit(line, own=False), begun)
         wait_open(proc, owner)
     except BaseException as error:

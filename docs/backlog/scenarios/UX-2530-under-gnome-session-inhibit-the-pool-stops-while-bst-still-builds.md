@@ -65,6 +65,12 @@ Breaker design pass (opus, 2026-12-23, main bc803a00b) over the round's seven ro
 7. **Medium · unrun-mode** - the wait for a lock was in `build_wall_us` and the host series, 13.2 s of a 2.4 s build. A:
    the locks are taken before both. Under a script they are the shim's, and in the script's time.
 
+### Pass 3, on that answer
+
+8. **Medium · ordering** - with the locks before the log, a Ctrl-C in the wait left an earlier build's log at the path, and its
+   run directory was extracted as this one's; main does it for a signal before the pool. A: an earlier log is emptied, or
+   refused, before the pool and the locks.
+
 ## Required Fix
 
 The stop signals and waits for bst itself, not only the process bga started, when a launcher stands between them.
@@ -95,8 +101,8 @@ an inhibitor that never answers   the build never starts               builds af
 
 ### Mutations verified red and reverted
 
-11: bst under the inhibitor again, no deadline, one deadline each, a wait no signal reaches, a lost lock unsaid, the
-holder unknown to the sweep, let go before the build, the shim forgetting `--inhibit`, the lines after the clock, the wait timed as the build's.
+12: bst under the inhibitor again, no deadline, one deadline each, a wait no signal reaches, a lost lock unsaid, the
+holder unknown to the sweep, let go before the build, the shim forgetting `--inhibit`, the lines after the clock, the wait timed as the build's, an earlier log kept.
 The holder's needed a guard of its own: closing the pipe ends it on every healthy path.
 
 ### Deviation from the Required Fix

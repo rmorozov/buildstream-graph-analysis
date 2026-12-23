@@ -399,6 +399,15 @@ def test_a_build_whose_log_and_report_were_refused_keeps_its_directory(tmp_path)
         assert "bga-clocks start" in (kept / "build.log").read_text().splitlines()[-1]
 
 
+def test_a_wrapper_whose_log_was_never_opened_leaves_none(tmp_path):
+    away = '#!/bin/sh\nmv "$PWD/.bga/runs" "$PWD/away"\nbst build core.bst\nmv "$PWD/away" "$PWD/.bga/runs"\n'
+    patch = "def no(*_args, **_more): raise OSError(28, 'No space left on device')\nt._dump_report = no\n"
+    with Cell(tmp_path, drive="snapshot", wrapper=away, patch=patch) as cell:
+        cell.start()
+        assert cell.wait() == 2 and "was not started: its log was refused" in cell.said()
+        assert not cell.mark.exists() and list((cell.project / ".bga" / "runs").iterdir()) == []
+
+
 def test_a_wrapper_whose_log_was_refused_keeps_its_directory(tmp_path):
     patch = """
 def gone(_project, _cmd, log, **_more):
@@ -503,6 +512,47 @@ def test_a_capture_in_a_group_of_its_own_is_told_too(tmp_path, under, wrapped):
         assert cell.ended() == "stopped" and cell.left() == {}
 
 
+@pytest.mark.parametrize("wrapped, build", [(True, True), (True, False), (False, True)])
+@pytest.mark.parametrize("behind", [False, True], ids=["waited for", "in the background"])
+def test_one_ctrl_c_reaches_a_capture_whose_bst_no_shim_records(tmp_path, wrapped, build, behind):
+    """Before its `bst build`, or over a `bst` by its path; in a group of its own."""
+    with Cell(tmp_path, wrapper="", CELL_SECONDS="50") as cell:
+        _nested(cell, 1, wrapped, "timeout 600")
+        path = f"{cell.where}/bin/bst build core.bst"
+        script, outer = cell.where / "level0.sh", cell.project / "wrapper.sh"
+        script.write_text("#!/bin/sh\n" + (f"{path}\n" if build else ": > $CELL_MARK.step\nsleep 500\n"))
+        text = outer.read_text().replace("-- bst build core.bst", f"-- {path}")
+        outer.write_text(text.rstrip("\n") + (" &\nwait\n" if behind else "\n"))
+        cell.start()
+        cell.built(".core.bst" if build else ".step")
+        cell.kill(2)
+        assert cell.wait() == 130 and cell.left() == {}
+        assert cell.ended() == ("stopped" if build else ""), cell.said()
+
+
+@pytest.mark.parametrize("deaf", [False, True])
+def test_what_an_inner_script_started_for_itself_is_left(tmp_path, deaf):
+    with Cell(tmp_path, wrapper="") as cell:
+        _nested(cell, 1, True, "timeout 600")
+        step = "trap '' INT TERM\n" * deaf + "setsid sleep 61 &\n: > $CELL_MARK.step\nsleep 45\n"
+        (cell.where / "level0.sh").write_text("#!/bin/sh\n" + step)
+        outer = cell.project / "wrapper.sh"
+        outer.write_text(outer.read_text().rstrip("\n") + (" &\nwait\n" if not deaf else "\n"))
+        cell.start()
+        cell.built(".step")
+        cell.kill(*[2] * (3 if deaf else 1), gap=1.2)
+        assert cell.wait() == 130
+        assert [command.split() for command in cell.left().values()] == [["sleep", "61"]], cell.said()
+
+
+def test_a_record_cut_short_costs_no_other(tmp_path):
+    path = tmp_path / "records"
+    path.write_text("11 22\n33 4")
+    bst_run_wrapped._record_pid(str(path), os.getpid())
+    bst_run_wrapped._record_pid(str(path), os.getpid())
+    assert bst_run_wrapped._recorded(str(path)) == [(11, 22), process_tree.identity(os.getpid())]
+
+
 def test_a_second_ctrl_c_reaches_a_nested_bst_deaf_to_the_first(tmp_path):
     with Cell(tmp_path, wrapper="", mode="slow", CELL_SECONDS="50") as cell:
         _nested(cell, 1, True, "timeout 600")
@@ -525,9 +575,7 @@ def test_a_script_deaf_to_signals_in_a_capture_inside_a_capture_is_ended(tmp_pat
         assert cell.left() == {} and "started for itself" not in cell.said()
 
 
-@pytest.mark.parametrize(
-    "wrapped, sessions", [(False, 2), (True, 3)], ids=["its locks", "its script and its shim's locks"]
-)
+@pytest.mark.parametrize("wrapped, sessions", [(False, 4), (True, 5)], ids=["direct", "wrapped"])
 def test_each_session_of_an_inner_capture_is_known_to_the_outer_one(tmp_path, wrapped, sessions):
     with Cell(tmp_path, wrapper="", CELL_SECONDS="1") as cell:
         _nested(cell, 1, wrapped)
@@ -539,8 +587,8 @@ def test_each_session_of_an_inner_capture_is_known_to_the_outer_one(tmp_path, wr
         cell.built()
         found = cell.project.glob(".bga/tmp/*/bst-shim/" + bst_run_wrapped.SESSIONS_NAME)
         records = max(found, key=lambda path: path.stat().st_size)  # the inner one has its shim's locks too
-        for pid, start in (map(int, row.split()) for row in records.read_text().splitlines()):
-            assert process_tree.alive((pid, start)) and os.getsid(pid) == pid
+        for leader, capture in bst_run_wrapped._recorded_sessions(records):
+            assert process_tree.alive(leader) and process_tree.alive(capture) and os.getsid(leader[0]) == leader[0]
             sessions -= 1
         assert sessions == 0 and cell.wait() == 0, cell.said()
 

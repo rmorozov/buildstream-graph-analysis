@@ -6,7 +6,7 @@
 its twin (a closing terminal's second SIGHUP, `timeout`'s second SIGTERM): recorded, never raised nor escalated on.
 A signal another thread took reaches the handler when the main thread next runs, so no OPEN wait is unbounded.
 A `process` entry also owns stdout and stderr (`stdio_sink`) and, once interrupted or raised out of, ends the processes
-it left: all of a direct `bst`'s; of a wrapper's, only its session, its recorded builds and our own helpers."""
+it left: all of a direct `bst`'s; of a wrapper's, only its session, its recorded builds, a killed inner capture's and our helpers."""
 
 import _signal
 import atexit
@@ -44,6 +44,9 @@ class Owner:
         self.known: set = set()  # what was already below us
         self.wrapper: Optional[subprocess.Popen] = None  # the command that is not `bst` itself, unreaped while stopping
         self.builds: set = set()  # the `(pid, start)` its shims recorded
+        self.inner: Callable = (
+            tuple  # the `(session, capture)` of each capture inside this one: `process_tree.unattended`
+        )
         self.shims: Optional[str] = None  # in a shim: where it records the `bst` it starts
         self.log_mark: Optional[str] = None  # in a shim: the file it renames when its log is refused
         self.late: set = (
@@ -172,6 +175,7 @@ class Owner:
             late = {(pid, rows[pid].start) for pid in rows if self.shim and process_tree.carries(pid, *self.shim)}
             self.late |= process_tree.living(rows, process_tree.of_build(rows, None, late))
             ours = mine | process_tree.of_build(rows, leader, self.builds)
+            ours |= process_tree.unattended(rows, self.inner())
             ours |= {pid for pid, start in self.late if pid in rows and rows[pid].start == start}
         return process_tree.living(rows, ours, self.known)
 

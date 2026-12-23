@@ -122,6 +122,7 @@ from .bst_run_wrapped import (
     shutdown_build_group,
     sleep_held_off,
     start_build,
+    tell_the_captures_around,
     wait_open,
 )
 from .bst_show_beside import ShowBeside, casd_log_dir, predict_max_jobs, ready_casd_logs, serial_reason
@@ -515,6 +516,11 @@ def _book(target: str, failed: Optional[list]):
         if failed is None:
             raise
         failed.append((target, error))
+
+
+def _special(path: str) -> bool:
+    """Whether `path` is there and is no regular file: a device or a FIFO is opened once, by its writer."""
+    return os.path.exists(path) and not os.path.isfile(path)
 
 
 def _discard(target: str) -> None:
@@ -3856,6 +3862,9 @@ def run_traced_build(
         sensors = contextlib.ExitStack()  # UX-2273: bound before the Pool opens, released after it closes
         owner = capture_owner.current()
         owner.mode = capture_owner.HELD  # UX-1931: from here to the caller, only the named spans raise
+        if wrapped_log_path is not None and is_bst_command(cmd) and not _special(wrapped_log_path):
+            # an interrupt before the build must not leave an earlier one's to be read
+            open(wrapped_log_path, "w").close()
         try:
             sensors.enter_context(_model_sensors(model, bind_dir))
             with Pool(pool_spec) as pool:
@@ -3895,7 +3904,7 @@ def run_traced_build(
                                 )
                             except LogRefused as error:  # UX-2682: the wrapper may have made a success of it
                                 failed.append((log, error))
-                                owner.began = True  # or may have: its log no longer says
+                                owner.began = os.path.exists(log)  # one cut short may not say so
                                 returncode = error.returncode
                         elif wrapped_log_path is not None:
                             returncode = _logged_build(project_dir, cmd, wrapped_log_path, failed, env=env, said=lines)
@@ -3909,6 +3918,7 @@ def run_traced_build(
                             # UX-1931: a signal now stops it, and leaves the report its minute
                             owner.building = owner.began = True
                             try:
+                                tell_the_captures_around(proc.pid)
                                 returncode = wait_open(proc, owner)
                             except BaseException:
                                 shutdown_build_group(proc, emit=lambda line: print(line, file=sys.stderr))

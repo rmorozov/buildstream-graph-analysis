@@ -12,7 +12,7 @@ import pytest
 
 from bga import edge_whatif, findings, slot_saving, sweep_curve
 from bga.findings import MAX_JOBS_ROWS_SHOWN, _max_jobs_advice_detail, compute_findings, diagnose
-from bga.report.text import _SWEEP_FIRST_ROWS, _sweep_rows_shown
+from bga.report.text import _SWEEP_FIRST_ROWS, _priced_fixes, _sweep_rows_shown
 from bga.whatif import CONVENTION, CONVENTION_AT_BUILDERS, render
 from tests.fixtures import topologies
 
@@ -149,6 +149,25 @@ def test_the_ranking_leads_with_the_largest_replayed_saving(full):
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_no_other_finding_prices_or_ranks_the_chain(full):
+    """The report names one element to shorten first, and the path's figures are not the build's."""
+    _, result = full
+    by_id = {f["id"]: f for f in compute_findings(result)}
+    assert by_id["slot-saving-ranking"]["step"]["text"] == "Shorten big.bst first."
+    assert not {"joint-saving", "latent-heavies"} & set(by_id)
+    table = by_id["time-concentration"]
+    assert "why_none" in table["step"]
+    assert "fixing it shortens the path by 2.0 s" in table["detail"][0]
+    assert not any("saves" in line or "no room left" in line for line in table["detail"])
+
+
+def test_the_teams_units_price_the_replayed_savings(full):
+    _, result = full
+    priced = _priced_fixes(result, compute_findings(result))
+    assert priced[0] == ("big.bst", 9 * S)
+    assert priced[-1] == ("the top 3 together", 19 * S)
+
+
 def test_the_page_does_not_answer_a_full_run_from_the_chains_plan():
     plan = {"optimization_horizon": [{"element_uid": "a", "makespan_after_us": 7}]}
     script = f"""import {{ publishedPrefix }} from {json.dumps(ELEMENT_JS.as_uri())};

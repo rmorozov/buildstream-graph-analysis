@@ -20,7 +20,7 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
 from bga import run_store
-from tests.capture_cells import FULL_LOG, Cell, until
+from tests.capture_cells import FULL_LOG, Cell, tagged, until
 from tools import bga_snapshot, bst_run_wrapped, process_tree
 from tools import bst_native_build_tracer as tracer
 
@@ -608,3 +608,80 @@ def test_one_ctrl_c_reaches_the_bst_of_an_inner_capture_without_a_log_once(tmp_p
         assert cell.wait() == 130
         assert cell.ended() == "stopped" and cell.left() == {}
         assert pathlib.Path(f"{cell.mark}.told").read_text() == "x"
+
+
+def _shims(cell) -> list:
+    """Each running shim of `cell`'s captures, the outermost capture's first."""
+    found = [(command, pid) for pid, command in tagged(cell.tag).items() if "/bst-shim/bst" in command]
+    return [pid for _command, pid in sorted(found, key=lambda row: row[1], reverse=True)]
+
+
+GONE = "was gone before the build it recorded had ended"
+
+
+@pytest.mark.parametrize("bst_too", [False, True], ids=["bst runs on", "bst killed too"])
+@pytest.mark.parametrize("then, code", [("exit 0", 1), ("sleep 1\nexit 0", 1), ("exit 3", 3)])
+def test_a_build_whose_shim_was_killed_is_stopped_with_the_wrapper(tmp_path, then, code, bst_too):
+    """UX-2683: the capture ended 0 beside a build still running; `buildbox-casd` outlives its `bst` in a group of its own."""
+    with Cell(tmp_path, wrapper=f"#!/bin/sh\nbst build core.bst\n{then}\n", CELL_SECONDS="50") as cell:
+        cell.start()
+        cell.built()
+        bst = int(until(pathlib.Path(f"{cell.mark}.core.bst").read_text))
+        for pid in [*_shims(cell), *[bst] * bst_too]:
+            os.kill(pid, 9)
+        assert cell.wait() == code and cell.left() == {}, cell.said()
+        assert GONE in cell.said() and cell.ended() == ""
+        assert "Return code:" not in cell.log.read_text()
+
+
+def test_a_ctrl_c_after_the_shim_was_killed_waits_for_nothing(tmp_path):
+    """`bst` 2.8.2 hangs on a SIGINT once nobody reads its output, for the whole grace."""
+    with Cell(tmp_path, mode="slow", wrapper="#!/bin/sh\nbst build core.bst\nsleep 50\n", CELL_SECONDS="50") as cell:
+        cell.start()
+        cell.built()
+        os.kill(*_shims(cell), 9)
+        time.sleep(0.5)
+        cell.kill(2)
+        assert cell.proc.wait(30) == 130 and cell.left() == {}, cell.said()
+
+
+def test_a_build_the_script_left_running_is_not_taken_for_a_dead_shims(tmp_path):
+    with Cell(tmp_path, wrapper="#!/bin/sh\nbst build core.bst &\nsleep 1\n", CELL_SECONDS="4") as cell:
+        cell.start()
+        cell.built()
+        assert cell.wait() == 0 and GONE not in cell.said()
+        until(cell.ended)
+        assert cell.ended() == "completed"
+
+
+@pytest.mark.parametrize("which", [0, 1], ids=["the inner shim", "the outer shim"])
+def test_a_shim_killed_in_a_capture_inside_a_capture_leaves_nothing(tmp_path, which):
+    with Cell(tmp_path, wrapper="", CELL_SECONDS="50") as cell:
+        _nested(cell, 1, True)
+        cell.start()
+        cell.built()
+        os.kill(sorted(_shims(cell))[which], 9)
+        assert cell.wait() != 0 and cell.left() == {}, cell.said()
+        assert GONE in cell.said()
+
+
+@pytest.mark.parametrize("under", ["timeout 600", ""], ids=["timeout", "ignores SIGINT"])
+@pytest.mark.parametrize(
+    "mode, presses, by_path",
+    [("graceful", 1, True), ("graceful", 1, False), ("slow", 2, False)],  # by its path, a second one ends its script
+    ids=["bst by its path", "bst through PATH", "a second Ctrl-C"],
+)
+def test_a_capture_nobody_waits_for_has_the_grace_of_a_build(tmp_path, under, by_path, mode, presses):
+    """UX-2801: one Ctrl-C ends the script, and the sweep gave its background capture 2 s."""
+    with Cell(tmp_path, mode=mode, wrapper="", CELL_SECONDS="50", CELL_STOP_S="4") as cell:
+        log = _nested(cell, 1, True, under)
+        bst = f"{cell.where}/bin/bst" if by_path else "bst"
+        (cell.where / "level0.sh").write_text(f"#!/bin/sh\n{bst} build core.bst\n")
+        outer = cell.project / "wrapper.sh"
+        outer.write_text(outer.read_text().rstrip("\n") + " &\nwait\n")
+        cell.start()
+        cell.built()
+        cell.kill(*[2] * presses, gap=1.5)
+        assert cell.wait() == 130 and cell.left() == {}, cell.said()
+        assert cell.ended() == "stopped" and "ended what the capture had left" not in cell.said()
+        assert by_path or presses > 1 or "Pipeline Summary" in log.read_text()

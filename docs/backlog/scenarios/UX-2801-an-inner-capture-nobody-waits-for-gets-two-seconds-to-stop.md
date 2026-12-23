@@ -18,6 +18,24 @@ surfaces: `_Stop.ended` in `tools/bst_run_wrapped.py`
 inputs: an inner capture in the background and in the foreground, its `bst` by path and through PATH
 gap: `_Stop.running` holds the shims' records and not the captures that `ask` signalled
 
+## Decision
+
+```text
+Route:     A stop waits for each capture it has asked as for each recorded build, in each of its stages, and asks at SIGTERM
+           too. A capture that ignores SIGINT, as one in a script's background does, is asked by SIGTERM: its own stop then
+           begins with a SIGINT to its build. A shim that records a build takes SIGINT back, so the ask reaches a `bst`
+           behind any number of them.
+Rejected:  Adding inner captures to the recorded builds: a build's whole tree is ended with it, an inner capture's is its own.
+           A longer sweep for all: a stray process that ignores SIGTERM would hold up every Ctrl-C.
+Files:     tools/bst_run_wrapped.py
+Size:      15
+Guard:     test_a_build_run_through_a_wrapper_script_is_captured.py
+Mutation:  the asked captures not waited for; SIGINT to one that ignores it; no ask at SIGTERM; a shim that keeps SIGINT ignored
+Class:     product (R4)
+Invariant: One counted Ctrl-C is at most one signal to each `bst`, and a capture that was asked has the grace or the next one.
+Proof:     "does it ignore SIGINT": the kernel's `SigIgn` of that process, read when the signal is sent.
+```
+
 ## Required Fix
 
 The stop waits for each inner capture it has asked, under the same grace as a recorded build.

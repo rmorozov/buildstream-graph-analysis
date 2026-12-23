@@ -408,7 +408,7 @@ class _Stop:
                         continue
                 self.told.add(member)
                 reached = group == self.proc.pid and member not in self.deaf
-                inner = self.inner(member[0]) if sig == signal.SIGINT else None
+                inner = self.inner(member[0])
                 if inner is not None and inner not in rows:
                     self.ask(inner)
                     continue
@@ -418,7 +418,7 @@ class _Stop:
                     os.killpg(group, sig)
                 else:
                     process_tree.send(member, sig)
-        if sig == signal.SIGINT and self.rest is not None:
+        if self.rest is not None:
             self.ask_each(rows)
 
     def ask_each(self, rows: list) -> None:
@@ -429,10 +429,12 @@ class _Stop:
                 self.ask(inner)
 
     def ask(self, inner: tuple) -> None:
-        """This stage's SIGINT once to a capture inside this one, unless the group's reached it."""
+        """This stage's signal once to a capture inside this one, unless the group's reached it: SIGTERM to one that
+        ignores SIGINT, as `bga capture run ... &` in a script does; it stops its build as at a SIGINT."""
         with contextlib.suppress(OSError):
-            if inner not in self.asked and os.getpgid(inner[0]) != self.proc.pid:
-                process_tree.send(inner, signal.SIGINT)
+            deaf = process_tree.disposes(inner[0], self.sig, "SigIgn")
+            if inner not in self.asked and (deaf or os.getpgid(inner[0]) != self.proc.pid):
+                process_tree.send(inner, signal.SIGTERM if deaf else self.sig)
         self.asked.add(inner)
 
     @staticmethod
@@ -444,7 +446,10 @@ class _Stop:
             if below == os.getpid():
                 break
             found = below or found
-        return process_tree.identity(found) if found and process_tree.disposes(found, signal.SIGINT, "SigCgt") else None
+        passes_on = found and any(
+            process_tree.disposes(found, sig, "SigCgt") for sig in (signal.SIGINT, signal.SIGTERM)
+        )
+        return process_tree.identity(found) if passes_on else None
 
     def ended(self, deadline: float, begun: bytes = b"", hopeless=lambda: False) -> bool:
         """Whether the build ended before `deadline` or the next counted signal, which this then has acted on."""
@@ -456,7 +461,8 @@ class _Stop:
             return self.owner.presses > asked or hopeless()
 
         done = drain_until_exit(self.waited, deadline, self.say, cut, begun)
-        while done and self.running():  # the shell is gone, the shim it started is still stopping bst
+        # the shell is gone, the shim it started is still stopping bst, or a capture inside this one its own
+        while done and (self.running() or any(map(process_tree.alive, self.asked))):
             done = not cut() and time.monotonic() < deadline
             time.sleep(0.05)
         self.owner.delivered = self.owner.presses
@@ -618,6 +624,7 @@ def bst_subcommand(cmd: list[str]) -> Optional[str]:
 MORE_BUILDS_NAME = "more-builds.txt"
 LOG_WHOLE_NAME = "log-whole"  # there until the shim's log is refused, then renamed to one of these and its errno
 LOG_STOPPED_NAME, LOG_SHORT_NAME = "log-stopped-", "log-short-"
+RECORDER_NAME = "recorder"  # UX-2683: then `-PID-START`, the shim that records, and `-over` once its build has ended
 SHIMS_NAME = "shims.txt"  # UX-1931: `pid start` of each `bst` a shim ran, and of the recording shim
 SHIM_MARK_ENV = "BGA_BST_SHIM_RAN"  # and a number for each shim: see `_mark`
 #: UX-2531: the pid of the process that logs this `bst` and passes a SIGINT on to it: another capture's shim, maybe.
@@ -796,6 +803,8 @@ def shim_main(argv: list[str], shim_dir: str, log_path: Optional[str] = None, in
                 _to_stderr(f"bga: `bst {' '.join(argv)}` was not started: its log was refused ({error.strerror}).")
             return 1
         else:
+            if signal.getsignal(signal.SIGINT) == signal.SIG_IGN:  # `bst build &` in a script: a stop asks the shim
+                signal.signal(signal.SIGINT, signal.default_int_handler)
             return capture_owner.entry(lambda: _record_build(argv, shim_dir, fd, inhibit), process=True, dies=True)
     os.execv(real, ["bst", *argv])
     return 127
@@ -810,6 +819,45 @@ def _mark_refused(whole: Optional[str], error: OSError, stopped: bool = True) ->
         if not stopped:
             with contextlib.suppress(OSError):
                 os.rename(told, os.path.join(os.path.dirname(whole), f"{LOG_SHORT_NAME}{error.errno}"))
+
+
+def _recorder(shim_dir: str, said: str) -> None:
+    """Say who records the build, or that it is over: by a rename, which a full disk takes."""
+    with contextlib.suppress(OSError, StopIteration):
+        found = next(name for name in os.listdir(shim_dir) if name.startswith(RECORDER_NAME))
+        os.rename(os.path.join(shim_dir, found), os.path.join(shim_dir, f"{RECORDER_NAME}-{said}"))
+
+
+def _unwatched(shim_dir: str, log_path: str) -> Optional[int]:
+    """The pid of the shim that began the log at `log_path` and is gone with no word of its build's end; 0 when it had not
+    named itself, so had started none."""
+    said = ["over"]
+    with contextlib.suppress(OSError, StopIteration):
+        said = next(name.split("-")[1:] for name in os.listdir(shim_dir) if name.startswith(RECORDER_NAME))
+    if not said:
+        return 0 if os.path.exists(log_path) else None
+    return None if said == ["over"] or process_tree.alive((int(said[0]), int(said[1]))) else int(said[0])
+
+
+def _end_unwatched(shim_dir: str, log_path: str, owner) -> bool:
+    """UX-2683: whether the shim that recorded the build is gone and the build is not over: it is ended here. By SIGTERM:
+    nobody reads its output any more, and a SIGINT makes `bst` 2.8.2 print there and hang."""
+    gone = _unwatched(shim_dir, log_path)
+    if gone is None:
+        return False
+    with contextlib.suppress(OSError):
+        _to_stderr("bga: bga's own `bst` was gone before the build it recorded had ended: stopping that build.")
+    mark = f"{_mark(shim_dir)}:{gone}"
+
+    def build(rows: dict) -> set:
+        """What carries the mark that shim gave its `bst`, wherever it was left, and all below."""
+        found = {pid for pid in rows if process_tree.has(pid, mark)}
+        return process_tree.living(rows, found.union(*(process_tree.below(rows, pid) for pid in found)))
+
+    with owner.halting(), contextlib.suppress(OSError):
+        owner.adopt()
+        process_tree.end(build, owner.reap)
+    return True
 
 
 def _refusal(shim_dir: str, returncode: Optional[int]) -> Optional["LogRefused"]:
@@ -840,7 +888,12 @@ def _record_build(argv: list[str], shim_dir: str, log_fd: int, inhibit: bool) ->
     owner.log_mark = os.path.join(shim_dir, LOG_WHOLE_NAME)
     try:
         with closed_after(os.fdopen(log_fd, "w", encoding="utf-8")) as out_f:
-            return run_wrapped(os.getcwd(), ["bst", *argv], out_f, inhibit=inhibit)
+            if me := process_tree.identity(os.getpid()):
+                _recorder(shim_dir, f"{me[0]}-{me[1]}")
+            try:
+                return run_wrapped(os.getcwd(), ["bst", *argv], out_f, inhibit=inhibit)
+            finally:
+                _recorder(shim_dir, "over")
     except LogRefused as refused:
         _mark_refused(owner.log_mark, refused, refused.stopped)
         ended = "was stopped" if refused.stopped else "finished"
@@ -877,7 +930,8 @@ def run_wrapper_command(
         if why:
             raise ShimWillNotRun(shim_dir, why, temporary)
         with contextlib.suppress(OSError):
-            open(os.path.join(shim_dir, LOG_WHOLE_NAME), "w").close()
+            for name in (LOG_WHOLE_NAME, RECORDER_NAME):
+                open(os.path.join(shim_dir, name), "w").close()
         with contextlib.suppress(FileNotFoundError):
             os.remove(log_path)
         env["PATH"] = shim_dir + os.pathsep + env.get("PATH", "")
@@ -891,9 +945,12 @@ def run_wrapper_command(
             tell_the_captures_around(proc)
             try:
                 returncode = wait_open(proc, owner)
+                if _end_unwatched(shim_dir, log_path, owner):
+                    returncode = returncode or 1
             except BaseException as error:
                 with contextlib.suppress(OSError):  # before the first read of the records
                     open(os.path.join(shim_dir, STOPPING_NAME), "w").close()
+                _end_unwatched(shim_dir, log_path, owner)  # first: the SIGINT of the stop would hang it
                 shutdown_build_group(proc, emit=_to_stderr, rest=lambda: _recorded(shims))
                 refused = _refusal(shim_dir, None)
                 if refused is not None:

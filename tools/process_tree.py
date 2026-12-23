@@ -112,6 +112,13 @@ def carries(pid: int, script: str, mark: str) -> bool:
     return False
 
 
+def has(pid: int, entry: str) -> bool:
+    """Whether `entry` (`NAME=value`) is in the environment `pid` was started with."""
+    with contextlib.suppress(OSError), open(f"/proc/{pid}/environ", "rb") as handle:
+        return os.fsencode(entry) in handle.read().split(b"\0")
+    return False
+
+
 def ancestor(pid: int, name: str) -> tuple:
     """`(process, rest)` of `name=process:rest` in the environment `pid` was started with, while it is above `pid`; else
     `(None, "")`."""

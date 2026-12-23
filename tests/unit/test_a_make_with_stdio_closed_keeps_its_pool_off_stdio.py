@@ -14,7 +14,7 @@ pipe, pipe2, dup, open and openat land above 2, a regular file low. Every cell r
 recursing under -O grows until it is killed. Every width cell that runs jobs peaks above 1: a relay that never answers
 is not one. A gated 4.4.1 joining the pool past a dead `/dev/stderr` word (fds 0+1 closed) or nine dead words (fds 0+2)
 keeps it off stdio; one whose backslashed auth word, or relative word after -C, names /dev/stdout, fd 1 closed, runs as
-plain, no spin.
+plain, no spin. UX-2391: a dead `3,4` after the live word peaks at 4 on every route, by path too.
 """
 
 import os
@@ -212,6 +212,66 @@ def test_an_auth_naming_fd_2_keeps_a_closed_fd_2_closed(tmp_path, makes, helper,
         os.close(r)
         os.close(w)
     assert (proc.returncode, back) == (0, b"+++"), (proc.returncode, back)
+
+
+DEAD_LAST = " --jobserver-auth=fifo:{vault} --jobserver-auth=3,4"
+
+
+def _one_make(tmp_path, make_dir, helper, gate, flags, route, width, fds=()):  # noqa: F811
+    """(rc, peak, jobs run, vault bytes back, stderr) of one make on 12 jobs; `route` by path has no wrapper."""
+    make = minted.gate_says_yes(make_dir / "make", helper, gate, tmp_path)
+    minted._jobs(tmp_path / "in.mk", 12, f"LOG := {tmp_path / 'jobs.log'}\n")
+    vault = _pool(tmp_path)
+    env = _env(tmp_path, make_dir, helper, gate, flags)
+    argv = [make if "by path" in route else "make", *width, "-f", "in.mk"]
+    proc = subprocess.run(argv, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60, pass_fds=fds)
+    minted._quiet(tmp_path / "vault")
+    back = sorted(os.read(vault, 64))
+    os.close(vault)
+    peak, ran, _ = minted._peak(tmp_path / "jobs.log")
+    return proc.returncode, peak, ran, back, proc.stderr
+
+
+@pytest.mark.parametrize("route", ["wrapped", "by path"])
+@pytest.mark.parametrize("earlier", ["fifo:{vault}, below -2,-2", "a pair"])
+def test_a_pool_make_refused_or_named_by_fds_is_not_revived(tmp_path, makes, helper, gate, earlier, route):  # noqa: F811
+    """`-2,-2` is a make's own word for no pool; a pair's numbers may since be another pipe's: its bytes are not ours."""
+    r, w = os.pipe()
+    os.write(w, b"+++")
+    rw = os.open(f"/proc/self/fd/{r}", os.O_RDWR)
+    words = (
+        f" --jobserver-auth={rw},{rw} --jobserver-auth=990,991"
+        if earlier == "a pair"
+        else CLEAN + " --jobserver-auth=-2,-2"
+    )
+    try:
+        got = _one_make(tmp_path, makes("4.4.1"), helper, gate, words, route, ["-j8"], (rw,))
+        os.set_blocking(r, False)
+        left = os.read(r, 64)
+    finally:
+        for fd in (r, w, rw):
+            os.close(fd)
+    rc, peak, ran, back, err = got
+    assert (rc, ran, back, left) == (0, 12, sorted(b"+++"), b"+++") and peak > 4, (*got, left)
+
+
+@pytest.mark.parametrize("route", ["wrapped", "by path"])
+@pytest.mark.parametrize("version", ["4.3", "4.4.1"])
+def test_a_make_with_no_width_below_a_dead_word_stays_serial(tmp_path, makes, helper, gate, version, route):  # noqa: F811
+    rc, peak, ran, back, err = _one_make(tmp_path, makes(version), helper, gate, DEAD_LAST, route, [])
+    assert (rc, peak, ran, back) == (0, 1, 12, sorted(b"+++")), (rc, peak, ran, back, err)
+
+
+@pytest.mark.parametrize("route", ["relay", "gated", "gated, by path"])
+@pytest.mark.parametrize("version", VERSIONS)
+def test_a_dead_last_word_leaves_the_live_one_the_pool(tmp_path, makes, helper, gate, version, route):  # noqa: F811
+    """UX-2391: make's own last word names fds it does not hold; its -j8 ran 8 beside the pool of 4."""
+    if route != "gated, by path":
+        preload = gate if route == "gated" else None
+        rc, peak, ran, back, err = _sync_cell(tmp_path, makes(version), helper, preload, DEAD_LAST, (), opts=())
+    else:
+        rc, peak, ran, back, err = _one_make(tmp_path, makes(version), helper, gate, DEAD_LAST, route, ["-j8"])
+    assert (rc, ran, back) == (0, 12, sorted(b"+++")) and 1 < peak <= 4, (rc, peak, ran, back, err)
 
 
 #: A stand-in GNU make by jsgate's image test: each fd its pipe, pipe2, dup, FIFO open, openat and a regular file's

@@ -107,10 +107,11 @@ static void resolve(void)
     r_open_2 = (int (*)(const char *, int))dlsym(RTLD_NEXT, "__open64_2");
 }
 
-/* The value of the last `--jobserver-auth=`/`--jobserver-fds=` word before `--`, as token.c's last_auth reads it. */
-static const char *last_auth(const char *flags, char *out)
+/* The value of the last `--jobserver-auth=`/`--jobserver-fds=` word before `--`, as token.c's last_auth reads it; with
+ * `cut`, the last one that starts before *cut (NULL: any), which then points at it. */
+static const char *last_auth(const char *flags, char *out, const char **cut)
 {
-    const char *found = NULL;
+    const char *found = NULL, *before = cut ? *cut : NULL;
     size_t len = 0;
     while (flags && *flags) {
         while (*flags == ' ' || *flags == '\t' || *flags == '\n')
@@ -118,12 +119,14 @@ static const char *last_auth(const char *flags, char *out)
         const char *word = flags;
         while (*flags && *flags != ' ' && *flags != '\t' && *flags != '\n')
             flags++;
-        if (flags - word == 2 && word[0] == '-' && word[1] == '-')
+        if ((flags - word == 2 && word[0] == '-' && word[1] == '-') || (before && word >= before))
             break;
         size_t skip = !strncmp(word, "--jobserver-auth=", 17) ? 17 : !strncmp(word, "--jobserver-fds=", 16) ? 16 : 0;
         if (skip) {
             found = word + skip;
             len = (size_t)(flags - found);
+            if (cut)
+                *cut = word;
         }
     }
     if (!found || !len || len >= AUTH_MAX)
@@ -603,12 +606,12 @@ static void jsgate_body(int argc, char **argv)
             r_close(null);
         }
     }
-    const char *last = last_auth(getenv("MAKEFLAGS"), auth);
+    const char *last = last_auth(getenv("MAKEFLAGS"), auth, NULL);
     /* only an image that is GNU make 4.2-4.3 by its own strings: anything else may never parse the pair */
     if (last && !strncmp(auth, "fifo:", 5) && (dl_iterate_phdr(image_scan, &image), (image & 7) == 3) &&
         !(width = may_set_width(argc)))
         to_pair(auth);
-    char now[AUTH_MAX], *comma = last_auth(getenv("MAKEFLAGS"), now) ? strchr(now, ',') : NULL;
+    char now[AUTH_MAX], *comma = last_auth(getenv("MAKEFLAGS"), now, NULL) ? strchr(now, ',') : NULL;
     if (comma) {
         g_named[0] = fd_word(now, comma);
         g_named[1] = fd_word(comma + 1, comma + strlen(comma));
@@ -627,7 +630,14 @@ static void jsgate_body(int argc, char **argv)
     if (!token || !*token || (policy && !strcmp(policy, "off")))
         return;
     g_par = from_mark(); /* make re-exec'd itself: its old auth may name the pool it closed */
-    if (g_par < 0 && (!last || (g_par = reopen(auth)) < 0))
+    if (g_par < 0 && last)
+        g_par = reopen(auth);
+    /* UX-2391: a last word that names no live pool leaves the last FIFO that is one, as make's own -jN still mints: not
+     * past `-2,-2`, a make's own refusal, nor to a pair, whose numbers may since be another pipe's */
+    int refused = last && !strcmp(auth, "-2,-2");
+    for (const char *at = NULL; !refused && g_par < 0 && last_auth(getenv("MAKEFLAGS"), auth, &at);)
+        g_par = strncmp(auth, "fifo:", 5) ? -1 : reopen(auth);
+    if (g_par < 0)
         return;
     char abs[PATH_MAX]; /* UX-2018: x86_64's unversioned realpath is the 2.2.5 one, which refuses NULL */
     g_token = strdup(realpath(token, abs) ? abs : token); /* make -C moves the cwd before the seed */

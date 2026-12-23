@@ -41,6 +41,7 @@ of the breaker's runs met the OOM killer where main survives. It needs the plan'
 - **Mutations**: 26 over `broker.py`, `audit.py`, `controller.py`, the tracer and the harness, each red.
 - **Sizes**: six files grew past their cells, `broker.py` by 40 lines, adopted with `--force`.
 - **Codex**: nothing on `1bc6b4bcc`; one P2 on the joined head, a row whose newline lands after the exit, fixed in `UX-2730`.
+  A fourth pass on that fix: 0 Highs, one Low (a glued line read in quadratic time), fixed: 12,000 rows in 0.03 s, from 5.6 s.
 - **The joined head**: with lane W's relay (PR 472) the steward's breaker found no High and no Medium, the harness 0 red of 2,001.
 
 ## Breaker Lows
@@ -60,3 +61,4 @@ of the breaker's runs met the OOM killer where main survives. It needs the plan'
 | guard-auditor | haiku-5-5 | UX-2730 | 28 guards: 27 can fail, 1 proxy kept (a pinned schedule) | 134k | 36 | 8.1 m | $0.21 |
 | verifier | haiku-5-5 | UX-2671 | blind: 4 real holds, all answered | 562k | 136 | 60.7 m | $1.81 |
 | session | opus-5-6 | UX-2730 | one route withdrawn, four rows designed, built, answered three breaker passes and closed | 787k | 190 | 158.5 m | $15.28 |
+| breaker | opus-5-6 | UX-2730 | pass 4, the row's end: 0 Highs, 1 Low, fixed | 79k | 22 | 85.9 m | $0.93 |

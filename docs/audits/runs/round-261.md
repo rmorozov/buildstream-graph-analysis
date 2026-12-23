@@ -8,3 +8,4 @@
 | 261 | guard-auditor | haiku-5-5 | UX-2730 | 134k | 36 | 8.1 m | $0.21 | 28 guards: 27 can fail, 1 proxy kept (a pinned schedule) | UX-2671's guards sit in three files, its Guard line names one |
 | 261 | verifier | haiku-5-5 | UX-2671 | 562k | 136 | 60.7 m | $1.81 | blind: 4 real holds, all answered | the fuzz figures named no options, so one could not be repeated |
 | 261 | session | opus-5-6 | UX-2730 | 787k | 190 | 158.5 m | $15.28 | one route withdrawn, four rows designed, built, answered three breaker passes and closed | a paid-as-it-died clause was built and removed a pass later |
+| 261 | breaker | opus-5-6 | UX-2730 | 79k | 22 | 85.9 m | $0.93 | pass 4, the row's end: 0 Highs, 1 Low, fixed | the broker's own row ends the torn line first, so the walk cannot see this fix |

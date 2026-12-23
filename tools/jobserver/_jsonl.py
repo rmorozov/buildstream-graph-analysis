@@ -29,7 +29,7 @@ def line_rows(line: bytes, ends: Optional[list] = None) -> list:
     `ends` takes the byte each one ends at (UX-2730)."""
     text = line.decode("utf-8", "surrogateescape")
     rows: list = []
-    at, end = 0, len(text)
+    at, end, told = 0, len(text), 0
     while True:
         while at < end and text[at] in " \t\r\n":
             at += 1
@@ -41,7 +41,8 @@ def line_rows(line: bytes, ends: Optional[list] = None) -> list:
             return [*rows, None]
         rows.append(row)
         if ends is not None:
-            ends.append(len(text[:at].encode("utf-8", "surrogateescape")))
+            ends.append((ends[-1] if ends else 0) + len(text[told:at].encode("utf-8", "surrogateescape")))
+            told = at
 
 
 def iter_jsonl_rows(path: Optional[str]) -> Iterator:

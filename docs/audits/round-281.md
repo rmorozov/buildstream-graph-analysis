@@ -1,0 +1,32 @@
+# Round 281 - a traced sandbox starts with the signals BuildStream left it
+
+Run on 2026-12-23 on `claude/project-thread-r6qeqm`. Lane X of the robustness batch Ruslan chose on 2026-12-23: one row, one
+breaker pass, because the fix changes the build's environment.
+
+```text
+closed        UX-2758
+filed         UX-3160 (Low: a command under our jobserver_pool.py keeps signals the real script resets),
+              UX-3161 (Medium: a --diagnose record that cannot be written fails the build step),
+              UX-3162 (Low: a tool ended by a signal under bga-token reads as an exit; second Low of its path and class)
+index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
+```
+
+## What was found
+
+The row asked for both signals back at their default. A real build says otherwise: BuildStream 2.8.2 starts its sandboxes with
+SIGPIPE ignored, so only SIGXFSZ was wrong under a capture, and resetting both would have made a new difference. The shim now
+reads what its parent ignores and puts back only what Python changed. The tracer's spine and the jobserver wrappers had been
+living off the ignored signal; both now survive a refused write of their own.
+
+## Breaker Lows
+
+- low · `tools/native_trace/spine.c` · unrun-mode · with no ptrace, HUP, INT and QUIT ignored at start are reset for the command · `BST_TRACE_SPINE_FAIL_SEIZE=1, a parent ignoring 1, 2 and 3`
+- low · `tools/jobserver/client/token.c` · signal · `run` ends with 128+n where the tool died of signal n · `ninja killed by its own rule under --jobserver 3`
+- low · `tools/native_trace/spine.c` · signal · the re-raise dumps the spine's own core over the command's, and does not unblock the signal first · `ulimit -c unlimited; spine -- sh -c 'kill -11 $$'`
+
+## Agents
+
+| role | model | effort | task | outcome | tokens | tool calls | wall | cost |
+|---|---|---|---|---|---|---|---|---|
+| breaker | opus-5-6 | unknown | UX-2758 design and code | 7 Lows, 4 pre-existing: 2 fixed, 1 accepted | 148k | 35 | 34.2 m | $1.84 |
+| session | opus-5-6 | unknown | UX-2758 | 1 row closed, 3 filed | 287k | 67 | 43.1 m | $5.49 |

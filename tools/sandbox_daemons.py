@@ -208,9 +208,8 @@ class Daemons:
         row = self.live.pop(key)
         daemon = daemon_of(row["comm"])
         if row["casd"]:  # only what a row says is taken from the unread
-            held = row["reaped"]  # its own `unread` says that
-            if daemon in (FUSE, None):  # no `unread` of its own: what it reaped of rows written before it took the name
-                held = min(held, self.gone_us.get(key, 0))
+            said = (row["unread"] or 0) if daemon in (CASD, "") else 0  # a fuse's or a sandbox's row says no unread
+            held = min(row["reaped"], self.gone_us.get(key, 0) + said)
             held += row["own"] if daemon is not None else 0
             self.gone_us[row["casd"]] = self.gone_us.get(row["casd"], 0) + held
         self._put(key, row)

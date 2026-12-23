@@ -835,6 +835,21 @@ def test_a_wrapper_that_reaped_a_helper_and_then_execs_counts_it_once(monkeypatc
     assert sd.summary(written)["unread_us"] == 500_000, written
 
 
+def test_what_a_wrapper_reaped_just_before_it_left_stays_in_the_bound(monkeypatch):
+    """Listed after it reaped a helper, gone before its settle: its row never said the helper, so casd's bound does."""
+    wrap = [sd.Stat("wrap", 1, 0, 0)] * 3 + [sd.Stat("wrap", 1, 0, 300_000), sd.GONE]
+    casd = [sd.Stat(CASD, 1, 0, 0)] * 4 + [sd.Stat(CASD, 1, 0, 300_000)]
+    stats = {1: [sd.Stat("bga", 1, 0, 0)], 2: casd, 3: wrap}
+    told_tree(monkeypatch, stats, {1: [2], 2: [3]})
+    written, write = sink()
+    daemons = sd.Daemons(1, write)
+    for _ in range(3):
+        daemons.safely()
+    daemons.close()
+    assert daemons.faults == 0 and stats[3] == [sd.GONE]
+    assert sd.summary(written)["unread_us"] == 300_000, written
+
+
 def test_a_wrapper_that_leaves_nothing_writes_no_row(monkeypatch):
     stats = {1: [sd.Stat("bga", 1, 0, 0)], 2: [sd.Stat(CASD, 1, 0, 0)], 3: [sd.Stat("sh", 1, 0, 0)]}
     told_tree(monkeypatch, stats, {1: [2], 2: [3]})

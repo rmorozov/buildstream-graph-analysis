@@ -153,7 +153,7 @@ def test_the_first_action_passes_the_floor():
     recommendation = {**_recommendation([100 * S, 40 * S], 2), "binding_constraint": "cpu", "recommended_builders": 2}
     result = SimpleNamespace(capacity_recommendation=recommendation, floors={"lb_cpu_us": 70 * S})
     assert "cannot take it below" in findings._capacity_step(result)[1]
-    assert findings._builders_actions(result, {})[0]["replayed_delta_us"] == 30 * S
+    assert findings._capacity_fixes(result)[0]["replayed_delta_us"] == 30 * S
 
 
 def _advice(count):

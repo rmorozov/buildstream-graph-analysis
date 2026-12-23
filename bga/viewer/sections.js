@@ -437,6 +437,9 @@ export const FIELDS_DRAWN_ELSEWHERE = {
   headline: {
     sentence: "the decision panel's lead sentence (`decision.js`'s "
       + "`renderDecision`), word for word",
+    // `UX-2934`: one ratio, its limit and its base are one row, not three.
+    chain_bound_share: "the diagnosis's own rule (`provenance`), beside the chain share it limits",
+    chain_share_of: "the diagnosis's own rule (`provenance`), which names the span",
   },
   duration_resolution: {
     note: "the section's lead (`SECTION_ANSWERS`), the same claim in the page's units",

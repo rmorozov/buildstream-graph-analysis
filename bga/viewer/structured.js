@@ -52,12 +52,13 @@ import { PATH_HEAD, PATH_TAIL } from "./views.js";
 export function columnSpecs(hint, rows, node) {
   const declared = hint[COLUMNS];
   const present = (key) => rows.some((r) => key in (r ?? {}));
+  const drawable = (c) => present(c.key) || (c.or && present(c.or));
   const itemNode = node?.items;
   const fallback = () => [...new Set(rows.flatMap((r) => Object.keys(r ?? {})))]
     .map((key) => ({ key }));
   const specs = declared && declared.length
     ? declared.map((c) => (typeof c === "string" ? { key: c } : { ...c }))
-              .filter((c) => present(c.key))
+              .filter(drawable)
     : fallback();
   return specs.map((spec) => {
     const child = childNode(itemNode, spec.key);
@@ -621,7 +622,9 @@ export function buildTable(key, rows, hint = {}, node = undefined,
     const tr = el("tr");
     for (const spec of specs) {
       const column = spec.key;
-      const raw = row?.[column];
+      // `UX-2934`: a row with no such key shows the one the schema names in its place.
+      const other = spec.or && row?.[column] === undefined ? spec.or : null;
+      const raw = row?.[other ?? column];
       const numeric = typeof raw === "number";
       // `UX-277`: the leaf every `<td>` in the report goes through.
       //
@@ -669,7 +672,8 @@ export function buildTable(key, rows, hint = {}, node = undefined,
       tr.append(el("td",
         { class: numeric ? "num" : null,
           "data-column": column, "data-label": spec.title,
-          "data-raw": raw === undefined || raw === null ? ""
+          // A step standing in for an element is not a uid: nothing jumps to it.
+          "data-raw": raw === undefined || raw === null || (other && spec.role === "element") ? ""
             : structural ? JSON.stringify(raw) : String(raw) },
         structural
           // `UX-407`: the column too, where it is not already the row.

@@ -40,6 +40,7 @@ schema edit fails a test rather than a consumer.
 # set this round adds. No cycle: `findings` reaches only
 # `ingest.models` and `cache_effectiveness`, neither of which
 # imports this module.
+import re
 from typing import Optional
 
 from .findings import DIAGNOSES, READERS
@@ -5554,8 +5555,15 @@ _ANALYZE_HINTS = {
                 GROWS: False,
                 "maxItems": 3,
                 COLUMNS: [
-                    {"key": "element_uid", "title": "Element", "role": "element", "sortable": True},
-                    {"key": "saving_us", "title": "Worth", "quantity": "duration_us", "sortable": True},
+                    # UX-2934: `or` is the key a row carries where it has no first one.
+                    {"key": "element_uid", "or": "step", "title": "Fix", "role": "element", "sortable": True},
+                    {
+                        "key": "saving_us",
+                        "or": "replayed_delta_us",
+                        "title": "Worth",
+                        "quantity": "duration_us",
+                        "sortable": True,
+                    },
                     {"key": "finding_id", "title": "Reasoning in", "sortable": False},
                 ],
                 "items": {
@@ -5573,14 +5581,14 @@ _ANALYZE_HINTS = {
                             "touching it, beside the gain.",
                         },
                         "step": {
-                            "description": "A capacity-bound run's builders "
-                            "step, leading the list in place of an element.",
+                            "description": "A capacity-bound run's fix that is not one element: "
+                            "the builders step, or the elements pinned to one job.",
                         },
                         "replayed_delta_us": {
                             QUANTITY: "duration_us",
                             "description": "The builders step's replayed wall at this run's builders minus at "
-                            "the count it quotes, capped at the CPU floor; on an element, the run's replayed wall minus the "
-                            "same replay with its build instant. A replay with no contention, not a measured saving.",
+                            "the count it quotes, capped at the CPU floor; on the pinned elements or an element, the run's replayed wall minus the "
+                            "same replay with those builds instant. A replay with no contention, not a measured saving.",
                         },
                     },
                 },
@@ -7894,6 +7902,56 @@ def _descend(node: dict, segment):
     if isinstance(items, dict):
         return _descend(items, segment)
     return None
+
+
+#: UX-2929: evidence keys whose reader name is not the key's own words; the viewer's `TERMS` holds the same.
+EVIDENCE_LABELS = {
+    "t_infinity_us": "Chain floor T∞",
+    "lb_us": "Resource floor LB",
+    "category_us": "Time waiting",
+    "primary": "Confidence",
+    "certified_headroom_us": "Certified headroom",
+    "blocked_share": "Blocked share",
+}
+_UNIT_SUFFIXES = {
+    "duration_us": "_us",
+    "instant_us": "_us",
+    "seconds": "_seconds",
+    "bytes": "_bytes",
+    "megabytes": "_mb",
+    "kilobytes": "_kb",
+    "share": "_share",
+    "percent": "_pct",
+    "rate_per_day": "_per_day",
+}
+#: The published values a finding's evidence holds that are keys, as the page's `READER_LABELS` spells them.
+READER_VALUES = {
+    "untracked_head_us": "Before the first task",
+    "execution_on_chain_us": "Execution on the chain",
+    "dependency_wait_us": "Waiting on dependencies",
+    "resource_wait_us": "Waiting on resources",
+    "scheduler_wait_us": "Waiting on the scheduler",
+    "retry_wait_us": "Retries",
+    "idle_us": "Idle",
+    "untracked_tail_us": "After the last task",
+    "host_cores": "Host cores",
+}
+
+
+def evidence_label(key: str, quantity: Optional[str] = None) -> str:
+    """An evidence key as the card names it: the viewer's `title()`, in Python."""
+    if key in EVIDENCE_LABELS:
+        return EVIDENCE_LABELS[key]
+    words = (key.removesuffix(_UNIT_SUFFIXES.get(quantity or "", "")) or key).replace("_", " ").replace("-", " ")
+    words = words[:1].upper() + words[1:]
+    words = re.sub(r"^Lb ", "LB ", words)
+    words = re.sub(r"\bplane ?([12])\b", r"Plane \1", words, flags=re.IGNORECASE)
+    return re.sub(r"\b(cpu|rss)(?=s?\b)", lambda found: found.group().upper(), words, flags=re.IGNORECASE)
+
+
+def reader_value(value: str) -> str:
+    """A published key as a phrase; any other string as it is."""
+    return READER_VALUES.get(value, value)
 
 
 def names() -> list[str]:

@@ -917,7 +917,11 @@ export function renderCulprits(compare, schema = null) {
  */
 export function renderWhatIf(payload, ask = null, options = {}) {
   const steps = payload?.optimization_horizon ?? [];
-  if (!steps.length) return null;
+  // `UX-2931`: the ranked fixes first, then the chain's plan; the plan's own order is what a prefix is read by.
+  const ranked = (payload?.headline?.top_actions ?? []).map((action) => action?.element_uid).filter(Boolean);
+  const plan = steps.map((step) => step.element_uid);
+  const choices = [...new Set([...ranked, ...plan])];
+  if (!choices.length) return null;
   const run = options.run ?? "RUN";
 
   const section = document.createElement("section");
@@ -937,22 +941,22 @@ export function renderWhatIf(payload, ask = null, options = {}) {
   list.className = "whatif-choices";
   const chosen = new Set();
   const boxes = [];
-  for (const step of steps) {
+  for (const uid of choices) {
     const row = document.createElement("li");
     row.className = "whatif-choice";
-    row.setAttribute("data-element", step.element_uid);
+    row.setAttribute("data-element", uid);
     const box = document.createElement("input");
     box.setAttribute("type", "checkbox");
-    box.setAttribute("data-whatif-element", step.element_uid);
+    box.setAttribute("data-whatif-element", uid);
     const label = document.createElement("label");
-    label.textContent = step.element_uid;
+    label.textContent = uid;
     // UX-334: the label points at its box. It sat *beside* it with no
     // `for`, which is a label that names nothing - the element name is
     // not clickable and the checkbox has no accessible name at all.
-    labelFor(label, box, `whatif-${step.element_uid}`);
+    labelFor(label, box, `whatif-${uid}`);
     row.append(box, label);
     list.append(row);
-    boxes.push([box, step.element_uid]);
+    boxes.push([box, uid]);
   }
   section.append(list);
 
@@ -962,8 +966,7 @@ export function renderWhatIf(payload, ask = null, options = {}) {
   section.append(answer);
 
   const show = () => {
-    const selected = steps.map((step) => step.element_uid)
-                          .filter((uid) => chosen.has(uid));
+    const selected = [...new Set([...plan, ...choices])].filter((uid) => chosen.has(uid));
     if (!selected.length) {
       answer.setAttribute("data-source", "none");
       answer.removeAttribute("data-makespan-us");
@@ -977,7 +980,7 @@ export function renderWhatIf(payload, ask = null, options = {}) {
         `optimization_horizon[${selected.length - 1}].makespan_after_us`);
       answer.setAttribute("data-makespan-us", String(published));
       answer.textContent =
-        `The build drops to ${seconds(published)} — published, the first `
+        `The build drops to ${seconds(published)}${saved(steps[selected.length - 1].cumulative_saving_us)} — published, the first `
         + `${plural(selected.length, "step")} of the plan.`;
       return;
     }
@@ -1003,9 +1006,10 @@ export function renderWhatIf(payload, ask = null, options = {}) {
         }
         answer.setAttribute("data-source", "server");
         // `UX-2841`: where the builders set the wall, the replay at them is the answer.
-        const { baseline_makespan_us: before, makespan_after_us: after } = projected.at_builders ?? projected;
+        const priced = projected.at_builders ?? projected;
+        const { baseline_makespan_us: before, makespan_after_us: after } = priced;
         answer.setAttribute("data-makespan-us", String(after));
-        answer.textContent = `The build ${after > before ? "rises" : "drops"} to ${seconds(after)} — computed by bga for this selection`
+        answer.textContent = `The build ${after > before ? "rises" : "drops"} to ${seconds(after)}${saved(priced.saving_us ?? priced.joint_saving_us)} — computed by bga for this selection`
           + (projected.at_builders ? `, at its ${plural(projected.at_builders.builders, "builder")}.` : ".");
       },
       (error) => {
@@ -1023,6 +1027,12 @@ export function renderWhatIf(payload, ask = null, options = {}) {
   }
   show();
   return section;
+}
+
+/** `UX-2931`: the published saving beside the total it leaves; a replay that ends later says so. */
+function saved(us) {
+  if (typeof us !== "number") return "";
+  return us < 0 ? `, ${seconds(-us)} longer` : `, saving ${seconds(us)}`;
 }
 
 /**

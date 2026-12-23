@@ -318,6 +318,19 @@ def _attach_plane2_capacity(args: argparse.Namespace, analyzer, result) -> None:
     # is gated on Plane 2 being in hand anyway.
     result.capacity_recommendation = _capacity_recommendation(analyzer, result, context, native_report)
     _finish_capacity_recommendation(analyzer, result, native_report)
+    _price_the_pinned(analyzer, result)
+
+
+def _price_the_pinned(analyzer, result) -> None:
+    """UX-2920: what the elements pinned to one job can be worth at most, so their step is ranked by its own figure."""
+    pinned = (result.capacity_recommendation or {}).get('pinned_elements')
+    if pinned and result.slot_savings is not None:
+        from bga import slot_saving
+
+        result.slot_savings = {
+            **result.slot_savings,
+            'pinned': slot_saving.replayed(analyzer.replay_scheduler, pinned),
+        }
 
 
 def _finish_capacity_recommendation(analyzer, result, native_report: dict) -> None:

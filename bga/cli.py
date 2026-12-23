@@ -27,7 +27,7 @@ import sys
 from pathlib import Path
 from typing import NoReturn, Optional
 
-from . import __version__, contracts, hostinfo, run_store, schemas
+from . import __version__, contracts, hostinfo, next_steps, run_store, schemas
 from . import plane2 as plane2_shape
 from . import shift as shift_rule
 from . import shown as qty
@@ -2295,11 +2295,17 @@ def cmd_blast(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
-    return _emit_blast(args, answer, format_blast_json, format_blast_text)
+    return _emit_blast(args, answer, format_blast_json, format_blast_text, (run_dir, project))
 
 
-def _emit_blast(args, answer, format_blast_json, format_blast_text) -> int:
-    output = format_blast_json(answer) if args.format == 'json' else format_blast_text(answer)
+def _emit_blast(args, answer, format_blast_json, format_blast_text, priced=None) -> int:
+    if args.format == 'json':
+        output = format_blast_json(answer)
+    else:
+        output = format_blast_text(answer)
+        if priced:
+            run_dir, project = priced
+            output = next_steps.appended(output, next_steps.blast_steps(answer, run_dir, project, args.project))
     if getattr(args, 'output', None):
         with open(args.output, 'w', encoding='utf-8') as handle:
             handle.write(output + "\n")

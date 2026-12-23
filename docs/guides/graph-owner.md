@@ -89,6 +89,10 @@ Blast radius: core.bst
   Cost: 43.2 s of build work, measured for 9 of 9
 [... elided: a blank line ...]
   Work is the sum of those elements' own durations, not wall clock.
+[... elided: a blank line ...]
+Next:
+  What making core.bst instant would save this build.
+    bga whatif tests/fixtures/macro_micro/run --element core.bst
 ```
 
 Touching `core.bst` rebuilds 9 of 11 elements. `bga whatif` prices the

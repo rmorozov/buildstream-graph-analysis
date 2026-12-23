@@ -4,9 +4,11 @@ Steps are read from the printed text, on the committed fixtures and on a tempora
 `bga snapshot` steps are parsed and not run: they need `bst` and a sandbox.
 """
 
+import json
 import pathlib
 import shlex
 import shutil
+import subprocess
 
 import pytest
 
@@ -97,3 +99,64 @@ class TestAnalyzeAlreadyPrintsOne:
         monkeypatch.chdir(run.parents[3])
         commands = _printed_and_run(capsys, ["analyze", str(run)])
         assert any(argv[1] == "snapshot" for argv in commands), commands
+
+
+@pytest.fixture(autouse=True)
+def _no_inherited_repository(monkeypatch):
+    """A git hook or `rebase --exec` exports `GIT_DIR`, which would turn the fixture's git onto this repository."""
+    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY"):
+        monkeypatch.delenv(name, raising=False)
+
+
+def _checkout(project):
+    """`project` as a git checkout holding `core.bst`, committed."""
+    (project / "elements").mkdir(exist_ok=True)
+    (project / "elements" / "core.bst").write_text("kind: manual\n", encoding="utf-8")
+    conf = project / "project.conf"
+    conf.write_text("name: next\nmin-version: 2.0\nelement-path: elements\n", encoding="utf-8")
+    for args in (["init", "-q"], ["add", "project.conf", "elements"], ["commit", "-qm", "x"]):
+        who = ["-c", "user.name=n", "-c", "user.email=n@example.invalid", "-c", "commit.gpgsign=false"]
+        subprocess.run(["git", "-C", str(project), *who, *args], check=True, capture_output=True)
+
+
+def _verbs(commands):
+    return [argv[1] for argv in commands]
+
+
+class TestBlast:
+    @pytest.mark.parametrize("target", ["core.bst", "files/src/core"], ids=["element", "path"])
+    def test_prices_the_element_it_resolved_to(self, capsys, target):
+        commands = _printed_and_run(capsys, ["blast", target, str(TIMELINE)])
+        assert commands == [["bga", "whatif", str(TIMELINE), "--element", "core.bst"]]
+
+    def test_in_a_checkout_it_asks_how_often_too(self, tmp_path, monkeypatch, capsys):
+        run = _store(tmp_path)
+        project = run.parents[3]
+        _checkout(project)
+        monkeypatch.chdir(project)
+        commands = _printed_and_run(capsys, ["blast", "core.bst"])
+        assert commands == [
+            ["bga", "whatif", "@" + NEWER, "--element", "core.bst"],
+            ["bga", "churn", "--target", "core.bst"],
+        ]
+
+    def test_a_named_project_is_named_to_churn_too(self, tmp_path, capsys):
+        project = tmp_path / "named"
+        project.mkdir()
+        _checkout(project)
+        commands = _printed_and_run(capsys, ["blast", "core.bst", str(TIMELINE), "--project", str(project)])
+        assert commands[1] == ["bga", "churn", str(project), "--target", "core.bst"], commands
+
+    def test_with_no_git_history_it_does_not_ask_how_often(self, tmp_path, capsys):
+        (tmp_path / "elements").mkdir()
+        (tmp_path / "elements" / "core.bst").write_text("kind: manual\n", encoding="utf-8")
+        (tmp_path / "project.conf").write_text("name: x\nelement-path: elements\n", encoding="utf-8")
+        commands = _printed_and_run(capsys, ["blast", "core.bst", str(TIMELINE), "--project", str(tmp_path)])
+        assert _verbs(commands) == ["whatif"], commands
+
+    def test_an_element_with_no_measured_time_is_not_priced(self, capsys):
+        assert _printed_and_run(capsys, ["blast", "toolchain.bst", str(TIMELINE)]) == []
+
+    def test_the_json_is_the_answer_alone(self, capsys):
+        code, out, _said = _say(capsys, ["blast", "core.bst", str(TIMELINE), "--format", "json"])
+        assert code == 0 and "Next:" not in out and json.loads(out)["direct_elements"] == ["core.bst"]

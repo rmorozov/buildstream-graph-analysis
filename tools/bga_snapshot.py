@@ -44,6 +44,7 @@ import shutil
 import sys
 import threading
 import time
+import zlib
 from typing import Optional
 
 from bga import build_rate, progress, run_store
@@ -431,7 +432,7 @@ def _holds_a_byte(path: str, opener) -> bool:
             return bool(handle.read(1))
     except FileNotFoundError:
         return False
-    except (OSError, EOFError):  # there, and not to be read: no reason to remove it
+    except (OSError, EOFError, zlib.error):  # there, and not to be read: no reason to remove it
         return True
 
 

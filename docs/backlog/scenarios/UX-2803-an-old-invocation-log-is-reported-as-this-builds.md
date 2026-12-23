@@ -68,6 +68,25 @@ Breaker design pass (opus, 2026-12-23, main fa46ef014), one new High. "A:" is th
 13. **Low · unrun-mode** - the status files and `--diagnose`'s stderr directory. A: both go at the claim.
 14. **Low · identity** - a file this made is removed only if it is that inode, and empty.
 
+Code passes (opus, 2026-12-23): six new Highs in the build and its answers, each answered with a guard.
+
+15. **High · identity** - a directory named as a record was removed whole. A: a regular file alone goes.
+16. **High · failed-write** - a mark that could not be renamed made a finished build none. A: the log's words are a second witness.
+17. **High · failed-write** - a refused log beside a `bst` no shim saw: the log went, and the report failed on it. A: a sandbox's trace
+    counts as a build, and a report needs no build log. A Ctrl-C there had no report on main either.
+18. **High · identity** - a link a sandbox left in the stderr directory cost what it led to. A: the link itself is unlinked.
+19. **Medium · ordering** - a script that ends before its background build starts lost its log. A: a live shim beside a log counts as a build.
+20. **Medium · unrun-mode** - a script no shim heard of lost its samples and `--diagnose` file. A: both are kept, as on main.
+21. **Medium · identity** - a FIFO or a device at `--wrapped-log` was replaced under a script, on main too. A: refused, exit 2.
+
+22. **High · unrun-mode** - a log the script wrote itself, of a `bst` it ran by its path, was removed. A: a log no shim began is a
+    build's, and once a script has ended nothing removes its log.
+23. **Medium · identity** - a FIFO the script made at that path was opened and waited for. A: it is not opened.
+24. **Medium · failed-write** - a sandbox's link that cannot be unlinked ended the capture. A: it stays, and the build runs.
+
+So "no build began" is said only on all of: the mark still stands, no word of `bst` in a log its shim began, no trace, no live
+shim. Only an interrupt removes such a log, once every shim is stopped.
+
 ## Required Fix
 
 No row of an earlier build's invocation log is read as this one's: a capture whose shim wrote none leaves none at that path.

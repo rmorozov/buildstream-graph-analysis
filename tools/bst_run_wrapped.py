@@ -825,12 +825,17 @@ def _mark_begun(shim_dir: str) -> None:
 
 
 def _holds_a_build(log_path: str) -> bool:
-    """Whether the log goes on after its clock's start, which is the last line before `bst`."""
+    """Whether the log goes on after its clock's start, which is the last line before `bst`; one that no shim began is the
+    script's own, and a build's for all bga knows."""
+    if os.path.exists(log_path) and not os.path.isfile(log_path):  # a FIFO the script made: never waited for
+        return True
     try:
         with open(log_path, encoding="utf-8", errors="replace") as handle:
             head = handle.read(1 << 16)
     except OSError:
         return False
+    if head.strip() and not EXEC_LINE_RE.search(head.partition("\n")[0]):
+        return True
     return bool(head.partition("bga-clocks start")[2].partition("\n")[2].strip())
 
 
@@ -938,6 +943,7 @@ def run_wrapper_command(
             sessions = os.path.join(shim_dir, SESSIONS_NAME)
             owner.inner = lambda: _recorded_sessions(sessions)
             tell_the_captures_around(proc)
+            returncode = None
             try:
                 returncode = wait_open(proc, owner)
             except BaseException as error:
@@ -952,8 +958,8 @@ def run_wrapper_command(
                 owner.building = False
                 began = _may_have_begun(shim_dir, log_path, ran)
                 owner.began = owner.began or began
-                if not began:
-                    with contextlib.suppress(OSError):  # a shim that got no further than its log's head made it
+                if not began and returncode is None:  # stopped, its shims with it: none is left to write one
+                    with contextlib.suppress(OSError):
                         os.remove(log_path)
                 owner.builds.update(_recorded(shims))  # the scratch that holds them goes before the sweep
                 owner.inner = functools.partial(list, _recorded_sessions(sessions))
@@ -963,7 +969,7 @@ def run_wrapper_command(
                 more = [line.strip() for line in handle if line.strip()]
         except OSError:
             more = []
-    if refused is None and not os.path.exists(log_path):
+    if refused is None and not (began and os.path.exists(log_path)):
         raise NoBstBuild(cmd, returncode)
     if more:
         print(

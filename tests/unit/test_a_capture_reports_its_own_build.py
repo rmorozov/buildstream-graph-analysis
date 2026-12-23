@@ -308,7 +308,7 @@ def test_a_shim_killed_before_its_build_is_no_build(tmp_path):
     with cell:
         cell.start()
         assert cell.wait() == 2 and not cell.mark.exists(), cell.said()
-        assert "without running `bst build`" in cell.said() and not cell.log.exists()
+        assert "without running `bst build`" in cell.said() and "fake build" not in cell.log.read_text()
 
 
 def test_a_capture_killed_mid_build_leaves_no_earlier_record_beside_its_own(tmp_path):
@@ -466,3 +466,35 @@ def test_a_snapshot_of_a_script_no_shim_heard_of_is_not_kept(tmp_path, body):
     with Cell(tmp_path, drive="snapshot", wrapper=f"#!/bin/sh\n{body}\n", CELL_SECONDS="0.1") as cell:
         cell.start()
         assert cell.wait() == 2 and not _runs(cell) and "without running" in cell.said(), cell.said()
+
+
+@pytest.mark.parametrize("stopped", [False, True])
+def test_the_log_a_script_wrote_itself_is_kept_and_reported(tmp_path, stopped):
+    script = "#!/bin/sh\n../bin/bst build core.bst > ../log 2>&1\n"
+    with Cell(tmp_path, wrapper=script, CELL_SECONDS="60" if stopped else "0.1") as cell:
+        cell.start()
+        cell.built()
+        if stopped:
+            cell.kill(INT)
+        assert cell.wait() == (128 + INT if stopped else 0), cell.said()
+        assert "fake build started" in cell.log.read_text() and cell.out.exists()
+
+
+def test_a_fifo_a_script_puts_at_the_log_is_not_waited_for(tmp_path):
+    with Cell(tmp_path, wrapper="#!/bin/sh\nmkfifo ../log\n../bin/bst build core.bst\n", CELL_SECONDS="0.1") as cell:
+        cell.start()
+        assert cell.wait() == 0 and cell.out.exists(), cell.said()
+
+
+@needs_mount
+def test_a_link_that_will_not_go_stops_no_build(tmp_path):
+    cell, _earlier = _cell(tmp_path)
+    said = pathlib.Path(f"{cell.out}.diagnostics.jsonl.stderr")
+    said.mkdir()
+    (said / "7.stderr").symlink_to(tmp_path / "precious")
+    cell.argv.insert(cell.argv.index("--jobserver"), "--diagnose")
+    cell.argv = ["unshare", "-Urm", "sh", "-c", READ_ONLY, "sh", str(said), *cell.argv]
+    with cell:
+        cell.start()
+        cell.wait()
+        assert cell.ended() == "completed" and cell.out.exists(), cell.said()

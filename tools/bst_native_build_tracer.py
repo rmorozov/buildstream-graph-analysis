@@ -590,7 +590,8 @@ def _claimed(owner, raw_log_path: str, books: list):
         open(raw_log_path, "w").close()
     for path in filter(None, books):
         if os.path.dirname(path).endswith(".stderr") and os.path.islink(path):
-            os.unlink(path)  # a sandbox made it, and what it leads to is anyone's
+            with contextlib.suppress(OSError):
+                os.unlink(path)  # a sandbox made it, and what it leads to is anyone's
         else:
             _discard(path)  # a file alone: a directory of the user's is no record of ours
     yield

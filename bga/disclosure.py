@@ -63,6 +63,7 @@ _BINARIES = frozenset(
         "gmake",
         "cmake",
         "ctest",
+        "jobserver_pool.py",
         "cpack",
         "ninja",
         "meson",
@@ -231,7 +232,7 @@ _JOBSERVER_WORDS = frozenset(
 )
 _JOBSERVER_TOOLS = frozenset(
     [
-        *("make", "gmake", "make-relay", "ninja", "ctest", "flto", "dtlto", "bst-scheduler"),
+        *("make", "gmake", "make-relay", "ninja", "ctest", "flto", "dtlto", "bst-scheduler", "jobserver_pool.py"),
         *("ld.lld", "lld", "lld-link", "ld.gold", "mold", "cc", "c++", "gcc", "g++"),
     ]
 )

@@ -46,6 +46,7 @@ spends the acquired width:
 | `threads` | `--threads=<width>`, last; COFF (`lld-link`, `lld -flavor link`) `/threads:<width> /opt:lldltojobs=<width>` | `ld.lld`, `lld`, `lld-link`, `ld.gold`, `mold` |
 | `flto` | not a token-holder at all — see below | the `flto/` GCC-driver shims |
 | `isolate` | not a token-holder: a reopened copy of an fd-pair auth | `ctest` |
+| `pool` | not a token-holder: the command after the script's own options, on our pool | `jobserver_pool.py` |
 
 A `ninja` that is itself a jobserver client holds nothing and loses the
 recipe's `-j`, which would turn its client off: 1.13 and later on a
@@ -60,6 +61,16 @@ which lands on the open file description make shares, and make 4.2.1 then
 aborts with `read jobs pipe: Resource temporarily unavailable`. The wrapper
 reopens the read end on fd 9 and rewrites the auth to `9,9`; a `fifo:` auth
 is already opened per process and passes through (`UX-1337`).
+
+`pool` is for ninja's `jobserver_pool.py`, which GNOME's elements put before
+`ninja` and `cmake --build`: it makes a pool and replaces `MAKEFLAGS`. Under an
+auth it can trust the wrapper reads the script's options and runs its command
+in the script's place, so one pool holds; `-j0`, `-j1`, an option it does not
+know or no auth runs the script itself (`UX-3061`). A count below the element's
+`JOBS`, or any count where `JOBS` arrives empty, is the recipe's own cap and runs
+the script too; with no `JOBS` a count is read as a width and not kept, as with
+`ninja -jN`. A sandbox without the script runs the command. The file is sh that Python can also
+read, for a recipe that names an interpreter.
 
 `flto` is a different mechanism: it never holds a token. It strips
 `--jobserver-auth=…` from the `MAKEFLAGS` it hands the real compiler

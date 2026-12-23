@@ -94,6 +94,26 @@ def test_a_run_that_records_no_builders_is_not_priced_at_a_default(tmp_path):
     assert not any(f["id"] == "slot-saving-ranking" for f in compute_findings(result))
 
 
+def _worse_when_shorter():
+    """Two builders, eight builds: with e0 instant the longest-first replay ends at 21 s, not 20 s."""
+    took = [6, 5, 8, 5, 2, 8, 5, 1]
+    starts = [0, 0, 6, 5, 10, 12, 14, 19]
+    spans = [topologies._span(f"e{i}.bst", starts[i] * S, took[i] * S) for i in range(8)]
+    elements = [topologies._element(f"e{i}.bst", requested_target=True) for i in range(8)]
+    edges = [topologies._dependency(f"e{a}.bst", f"e{b}.bst") for a, b in ((0, 2), (1, 5), (6, 7))]
+    return topologies._build(elements, edges, spans, wall_end_us=20 * S, max_jobs=2)
+
+
+def test_a_replay_that_ends_later_says_so(tmp_path):
+    analyzer, result = _analyzed(tmp_path, _worse_when_shorter())
+    assert diagnose(result)["diagnosis"] == "capacity_bound"
+    document = edge_whatif.answer(analyzer, result, ["e0.bst"], [])
+    assert document["projected"]["at_builders"]["saving_us"] == -1 * S
+    assert "20.000s -> 21.000s (1.000s longer" in "\n".join(render(document))
+    others = {f"e{i}.bst" for i in range(2, 8)}
+    assert slot_saving.ranking(analyzer.replay_scheduler, {}, skip=others) == {}, "e0 and e1 both end later"
+
+
 def test_the_ranking_leads_with_the_largest_replayed_saving(full):
     analyzer, result = full
     found = {f["id"]: f for f in compute_findings(result)}

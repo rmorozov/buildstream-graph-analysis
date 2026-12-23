@@ -2569,7 +2569,8 @@ def _slot_saving_findings(result: AnalysisResult) -> list[dict]:
         f"    {i}. {row['element_uid']}: {qty.duration(row['saving_us'])}" for i, row in enumerate(rows[1:], start=2)
     ]
     if len(rows) > 1:
-        detail.append(f"    Together: {qty.duration(joint['saving_us'])}.")
+        together = qty.duration(joint['saving_us']) if joint['saving_us'] > 0 else "nothing, the order gets worse"
+        detail.append(f"    Together: {together}.")
     detail.append(
         f"    Each is the run replayed at its {plural(joint['builders'], 'builder')} with that build instant, over the "
         f"{found['replayed']} longest builds. Recorded lengths are kept: with fewer neighbours the rest would run faster."

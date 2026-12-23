@@ -715,6 +715,8 @@ LARGE = (
 )
 
 MEDIUM = (
+    # `UX-2753`: one nested pytest run of two tests. Alone, -n 0: 2.27s.
+    "tests/unit/test_one_tests_no_progress_silences_no_other.py",  # 2.3s
     # `UX-1953`: three nested pytest runs, one with `-n 2`. Alone, -n 0: 8.43s.
     "tests/unit/test_a_refused_namespace_skip_is_a_census_complaint.py",  # 8.4s
     # `UX-2551`: three noexec tmpfs mounts, three arms scripts stopped at the check. Alone, -n 0: 4.48s.

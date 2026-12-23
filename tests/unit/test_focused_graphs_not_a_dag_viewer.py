@@ -221,8 +221,8 @@ class TestTheChainDrawn:
             for i in range(1202)
         ]
         out = _render("renderCriticalPath", {"critical_path_detail": detail})
-        # `UX-2924`: `folded` is the first stretch's own count; the nine longest stand between the stretches.
-        assert out["hidden_before"] == 1202 - 6 - 3, out["hidden_before"]
+        # `UX-2924`: `folded` is the first stretch's own count; the five longest stand between six stretches, eleven rows.
+        assert out["hidden_before"] == 1202 - 5, out["hidden_before"]
         assert out["folded"] == 39, out["folded"]
         # Clicked: the middle appears between the two ends rather than
         # sending the reader elsewhere.

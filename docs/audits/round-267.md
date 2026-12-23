@@ -32,3 +32,4 @@ arrives. Where the raw Plane 2 log was not kept, the query offered returns no ro
 
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |
 |---|---|---|---|---|---|---|---|---|
+| session | opus-5-6 | unknown | the five rows on the advice | 5 rows closed | 259k | 80 | 34.1 m | $5.52 |

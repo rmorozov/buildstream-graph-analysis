@@ -69,6 +69,33 @@ it.
 | A1 | `render` drops `if not steps: return []` | 1 failed, 4 passed (`test_no_steps_print_no_heading`) |
 | A2 | `analyze`'s printer appends `--no-such-flag` | 3 failed, 2 passed (`the parser rejects ...`) |
 
+### Codex pass 2 (PR 489): every producer against every input class
+
+Fixed cells are named for what went wrong; each has a guard case and a mutation below. `-` is no such step.
+
+| producer | span dropped | options, spaces | wrapper | older run | Plane 2 report | refused selection |
+|---|---|---|---|---|---|---|
+| blast | priced it: fixed | churn ignored `-o`: fixed | - | another store's project unnamed: fixed | - | churn refuses, `--no-cost` priced: fixed |
+| whatif | ok | re-capture dropped them: fixed | split on spaces: fixed | ok | ok | ok |
+| correlate | gate on raw trace: fixed | - | - | ok | refuses itself | ok |
+| sweep, floors | ok | ok | ok (withheld) | `@prev` another run: fixed | - | incremental, failed, contracts, flags: fixed |
+| compare | ok (C1-C10) | - | - | ok | empty, list, unreliable offered: fixed | ok |
+
+| # | mutation (of 97) | reddened |
+|---|---|---|
+| T1 | `blast` gated on raw trace spans | 2 |
+| T2 | `correlate` ungated; given no durations; `blast()` hands none on | 1; 3; 6 |
+| T3 | churn without `--option`; without churn's own refusal | 1; 7 |
+| T4 | churn's project unnamed for another store; for `--project` | 1; 1 |
+| T5 | re-capture rebuilt from targets; a wrapper given `--builders` | 7; 1 |
+| T6 | `jobserver`, `plan`, `bst_patch` not read | 1; 1; 1 |
+| T7 | compare against `@prev` | 4 |
+| T8 | incremental, failed, contracts not judged; no cache sentence | 1; 1; 1; 1 |
+| T9 | an empty, list or unreliable report offered | 1; 1; 1 |
+
+Not reconstructible, so not repeated: `--recc-metrics`, `--inhibit`, `--no-inject`, `--lto-cap`, `--wrapper-dir`
+(unrecorded). `analyze`'s own measure-again (`findings.py`) still splits `command=` and drops `bst` options.
+
 ### Deviation from the Required Fix
 
 `graph`, named in the Motivation, has no producer: none of UX-2901..2905 asks for one. `render` quotes with

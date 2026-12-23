@@ -1,8 +1,8 @@
 # UX-2900: every analysis command ends in a next step that runs
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the agent-skills design review, 2026-12-23 (thread "Design agent skills for bga"; audit on `567443f65`) | **Serves:** R1, R2, R4, R5 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the agent-skills design review, 2026-12-23 (thread "Design agent skills for bga"; audit on `567443f65`) | **Serves:** R1, R2, R4, R5 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_every_printed_next_step_runs.py`
 
 ## Motivation
 
@@ -42,3 +42,34 @@ The analyze steps; the page; per-command choices (UX-2901..2905).
 `tests/unit/test_every_printed_next_step_runs.py` collects every step from every producer on the
 fixtures, parses it with the real parser, runs it, and requires exit 0 and no `Refused` line in its output.
 Mutation: a producer emitting a flag the parser lacks, or a step that refuses, reddens it.
+
+## Outcome (round 265, 2026-12-23) — 🟢 Done
+
+**Premise:** held — only `analyze` printed a `Next:` block.
+
+### The gap, measured
+
+`grep -c '^Next:'` on each command's text output at `448e7245a`, on `macro_micro` (`blast core.bst` and `whatif
+--element core.bst` on `with_timeline`):
+
+```text
+blast 0   whatif 0   correlate 0   sweep 0   floors 0   compare 0   graph 0   analyze 1
+```
+
+### After
+
+`bga/next_steps.py` holds the step shape, `render` (two lines a step, `[]` for none) and `appended`; the per-command
+producers are UX-2901..2905. The guard reads each step from the printed text, parses it with the real parser and runs
+it.
+
+### Mutations verified red and reverted (2)
+
+| # | mutation | reddened |
+|---|---|---|
+| A1 | `render` drops `if not steps: return []` | 1 failed, 4 passed (`test_no_steps_print_no_heading`) |
+| A2 | `analyze`'s printer appends `--no-such-flag` | 3 failed, 2 passed (`the parser rejects ...`) |
+
+### Deviation from the Required Fix
+
+`graph`, named in the Motivation, has no producer: none of UX-2901..2905 asks for one. `render` quotes with
+`shlex.join`, so a run path with a space pastes. UX-2906 (JSON) stays open; JSON output is unchanged.

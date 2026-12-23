@@ -832,7 +832,7 @@ def build_shim_argv(
     lto_cap: Optional[str] = None,
     wrapper_dir_override: Optional[str] = None,
     wrapper_mode: Optional[str] = None,
-    recc_metrics_file: Optional[str] = None,
+    recc_metrics_file: Optional[tuple[str, str]] = None,
 ) -> list[str]:
     """The real, complete argv to exec: BuildStream's own bwrap options
     first (unmodified, including its own root-filesystem bind), then the
@@ -910,7 +910,10 @@ def build_shim_argv(
     if element is not None:
         injected += ["--setenv", "BST_TRACE_ELEMENT", element]
     if recc_metrics_file:
-        injected += ["--setenv", "RECC_METRICS_FILE", recc_metrics_file]  # UX-1808: redirected, never added
+        # UX-1808: redirected, never added. UX-1987: in a directory no other sandbox is given; not a bind of the file
+        # itself, which a build that removes or renames its own could no longer do.
+        source, target = (os.path.dirname(path) for path in recc_metrics_file)
+        injected += ["--bind", source, target, "--setenv", "RECC_METRICS_FILE", recc_metrics_file[1]]
     # UX-56: the element tag above is derived from `--dir`, which is the
     # build root - correct under BuildStream's default per-element layout
     # and useless under a project-wide override like freedesktop-sdk's
@@ -950,12 +953,12 @@ def build_shim_argv(
     return [real_bwrap, *opts, *injected, *cmd]
 
 
-def recc_metrics_plan(opts: list[str], bind_dst: str, invocation_id: int, redirect: bool = False) -> dict:
+def recc_metrics_plan(opts: list[str], bind_dst: str, invocation_id: int, redirect: Optional[str] = None) -> dict:
     """UX-1808: what recc's metrics do in this sandbox, read from the env BuildStream already sets.
 
     `mode`: `file` (RECC_METRICS_FILE set, no UDP server), `udp`, `stderr` (enabled, no file) or `off`. Nothing is
-    changed unless `redirect` (`--recc-metrics redirect`) and the mode is `file`: then the file moves into the bind
-    under a per-sandbox nonce. A default capture never touches RECC_* env.
+    changed unless `redirect` (`--recc-metrics redirect`'s host directory) and the mode is `file`: then `file` is
+    `(host file, its path in the sandbox)`, under a per-sandbox nonce. A default capture never touches RECC_* env.
     """
     env: dict[str, str] = {}
     for i, opt in enumerate(opts):
@@ -976,19 +979,20 @@ def recc_metrics_plan(opts: list[str], bind_dst: str, invocation_id: int, redire
     return {
         "mode": mode,
         "nonce": nonce,
-        "file": f"{bind_dst}/recc-{nonce}.statsd" if nonce else None,
+        "file": (f"{redirect}/{nonce}/recc.statsd", f"{bind_dst}-recc/recc.statsd") if nonce else None,
         "keys": ",".join(keys),
     }
 
 
-def _probe_redirect(recc: dict, bind_src: str) -> tuple:
+def _probe_redirect(recc: dict) -> tuple:
     """UX-1979: the redirected file, created here first; recc exits 100 on a file it cannot open, so a refusal
     leaves the build's own path in place and names the errno on the row."""
     if not recc["file"]:
         return recc, None
     flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC
     try:
-        os.close(os.open(os.path.join(bind_src, os.path.basename(recc["file"])), flags, 0o644))
+        os.mkdir(os.path.dirname(recc["file"][0]))
+        os.close(os.open(recc["file"][0], flags, 0o644))
     except OSError as error:
         return {**recc, "nonce": None, "file": None}, errno.errorcode.get(error.errno or 0, str(error.errno))
     return recc, None
@@ -1002,18 +1006,15 @@ def staging_view(opts: list[str]) -> Optional[str]:
     return None
 
 
-def record_this_invocation(
-    invocation_id: int, element: Optional[str], spine: Optional[str], bind_dst: str, bind_src: str
-):
+def record_this_invocation(invocation_id: int, element: Optional[str], spine: Optional[str], bind_dst: str):
     """UX-56/UX-1808: this sandbox's row in the invocation log; returns where recc's metrics file goes, or None."""
     recc, refused = _probe_redirect(
         recc_metrics_plan(
             split_bwrap_args(sys.argv[1:])[0],
             bind_dst,
             invocation_id,
-            redirect=os.environ.get("BST_TRACE_RECC_METRICS") == "redirect",
-        ),
-        bind_src,
+            redirect=os.environ.get("BST_TRACE_RECC_METRICS"),
+        )
     )
     record_invocation(
         os.environ.get("BST_TRACE_INVOCATION_LOG"),
@@ -1231,6 +1232,8 @@ def record_invocation(
                 {
                     "invocation_id": invocation_id,
                     "started_at": time.time(),
+                    # UX-1973: the hook's clock, which tells two sandboxes of one shim pid apart in the trace.
+                    "started_monotonic": time.monotonic(),
                     "dir_tag": dir_tag,
                     # UX-113: what the spine policy decided for this sandbox.
                     # Recorded rather than inferred from whether spine records
@@ -1858,7 +1861,7 @@ def main() -> int:
         os.environ.get("BST_TRACE_SPINE"),
         bazel=runs_bazel(split_bwrap_args(sys.argv[1:])[1], _element_kind_env(element)),
     )
-    recc_file = record_this_invocation(invocation_id, element, spine, bind_dst, bind_src)
+    recc_file = record_this_invocation(invocation_id, element, spine, bind_dst)
     # UX-146: the bisection a user cannot otherwise perform. With this
     # set the shim is still on `$PATH` and still exec'd by
     # `buildbox-run`, but BuildStream's argv reaches the real `bwrap`

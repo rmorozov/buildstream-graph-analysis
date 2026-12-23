@@ -2,15 +2,28 @@
 
 **Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** brk400c on #400 at 377c0a87, 2026-12-07 (finding 4; /mnt/project-files/steward-breaker-2026-12-04/brk400c/REPORT.md) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_recc_line_moves_its_own_counter.py`
+
+**Invariant:** copy-out work is linear in the bytes a sandbox wrote.
 
 ## Motivation
 
 A 16 MiB bind file of glued counter lines took 29.53 s in teardown on head and 28.53 s on base, measured once each with brk400c's r3.py. Each line was 4075 chars holding 163 counters. 16 MiB of single-counter lines takes 1.5-1.9 s. The bound is per file and the bind holds one file per sandbox, so N hostile sandboxes multiply it; N files was not measured. Only a hostile sandbox writes such lines. This is the per-line cost that UX-1975 names, read at the 16 MiB file bound.
 
+## Decision
+
+```text
+Route:     UX-1975's.
+Proof:     `r3.py`'s glued file in 1.8 s against 29.5 s; four of them in turn are four times that, for no work crosses files.
+```
+
 ## Decomposition
 
 Surfaces: `tools/native_trace/recc_cost.py` (`_parse_line`, `_last_metric`, `write_sidecar`). Input classes: glued lines at `MAX_LINE`; N such files; valid files, which must not move.
+
+## Attacks
+
+None beyond UX-1972's.
 
 ## Required Fix
 

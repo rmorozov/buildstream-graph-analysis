@@ -2,16 +2,33 @@
 
 **Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the breaker's code pass 2 on round 208 (recc lane), 2026-12-06; scratch b2* under the lane session's scratchpad | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_recc_counter_lands_on_its_own_sandbox.py`
+
+**Invariant:** a sidecar beside an invocation log is that capture's own.
 
 ## Motivation
 
 Reusing one `--invocation-log`, with `<inv>.recc-metrics.jsonl.tmp` pointed at `/dev/full`: `write_sidecar` raises, copy-out suppresses it, the previous capture's sidecar survives, and the new capture publishes `recc_metrics_unattributed.hits = 5` from the old run.
 
+## Decision
+
+```text
+Route:     The copy-out removes the old sidecar before it copies the invocation log or parses a file, so an error in
+           either leaves none. `write_sidecar` then writes `.tmp` and renames it. `UX-1808`'s test that a failed write keeps
+           the last whole sidecar asserted the defect and is turned round.
+Rejected:  A capture id inside the sidecar: another key to check at every reader.
+Proof:     one unlink.
+```
+
 ## Decomposition
 
 Surfaces: `tools/native_trace/recc_cost.py` (and its tracer glue). Input classes: the reproduction above; the
 UX-1808 fixtures, which must not move.
+
+## Attacks
+
+- Medium: a directory that lets no name go keeps the old sidecar and ended the copy-out. Fixed: it is emptied instead, and the
+  error costs the metrics half alone.
 
 ## Required Fix
 

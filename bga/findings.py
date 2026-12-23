@@ -3002,6 +3002,7 @@ _RECC_NO_METRICS = {
     'off': "RECC_ENABLE_METRICS is unset: set it",
     'stderr': "recc wrote its metrics to stderr: set RECC_METRICS_FILE",
     'udp': "recc sends its metrics to a UDP server the capture cannot read: use RECC_METRICS_FILE instead",
+    'partial': "recc's metrics file was cut short: free space where the capture is written and run again",
     'unattributed': "a metrics file was written that no element could be attributed to",
 }
 

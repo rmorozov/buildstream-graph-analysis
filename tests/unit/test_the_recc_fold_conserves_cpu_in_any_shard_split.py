@@ -3,8 +3,8 @@
 Tree: for any split into N shards and any record order, with a reused pid, a missing recc exec and `inv=none`'s
 merge putting a recc and its child in different shards, per element `deps + compile + passthrough + recc +
 outside == the family's CPU` and `invocations == m_only + with_compile + neither`; the integers equal the ones
-the generator drew. A shell shim named for no compiler is a run only where its recc folded first (the pairer's
-start order), so a seed with one splits by sandbox and keeps the order.
+the generator drew, a shell shim named for no compiler included (UX-1982). `start_order`, the tracer's, folds
+whole sandboxes in start order to the same answer and keeps no record it will not publish.
 Metrics: for any interleave of whole blocks, a torn last line and a cut block glued to the next, `hits + misses`
 is the whole counter lines and each torn line is one `unparsed_lines`.
 """
@@ -95,6 +95,7 @@ class World:
             pid = self.add(sandbox, element, outer, cmd, recc_cpu, start, start + 1.9)
             entry["recc_cpu_us"] += recc_cpu
             entry["invocations"] += 1
+            entry["blocks_due"] += kind != "empty"
         if kind in ("hit", "local", "cut_deps"):
             deps_kind = "cut" if kind == "cut_deps" else "dep"
             entry["deps_cpu_us"] += self.subtree(sandbox, element, pid, start + 0.1, True, deps_kind, shim)
@@ -137,26 +138,21 @@ def _world(seed):
     return world
 
 
-def _cost(records):
-    cost = recc_cost.ReccCost()
+def _cost(records, start_order=False):
+    cost = recc_cost.ReccCost(start_order)
     for record in records:
         cost.add(dict(record))
     return cost
 
 
 def _split(world, seed):
-    """`N` shards: by sandbox in start order when the world has a shim, else any partition in any order."""
+    """`N` shards: any partition in any order."""
     rng, records = random.Random(seed ^ 0x5EED), list(world.records)
     count = rng.randrange(1, 6)
     shards = [[] for _ in range(count)]
-    if world.odd:
-        records.sort(key=lambda record: record["start_ts"])
-        for record in records:
-            shards[int(record["invocation"][3:]) % count].append(record)
-    else:
-        rng.shuffle(records)
-        for record in records:
-            shards[rng.randrange(count)].append(record)
+    rng.shuffle(records)
+    for record in records:
+        shards[rng.randrange(count)].append(record)
     parts = [_cost(shard) for shard in shards]
     rng.shuffle(parts)
     merged = pickle.loads(pickle.dumps(parts[0]))
@@ -174,7 +170,8 @@ def test_any_shard_split_conserves_cpu_and_classes_every_invocation(seed):
         got = stats[element]
         assert recc_cost.invariant_holds(got), (element, got)
         assert {key: got[key] for key in want} == want, (element, got)
-    assert merged.finish() == _cost(sorted(world.records, key=lambda r: r["start_ts"])).finish()
+    in_order = _cost(sorted(world.records, key=lambda r: r["start_ts"]), start_order=True)
+    assert merged.finish() == in_order.finish() and not in_order.odd
 
 
 @pytest.mark.parametrize("seed", SEEDS)
@@ -184,21 +181,32 @@ def test_a_block_is_published_exactly_where_recc_ran(seed):
     assert set(blocks) == {element for element, entry in world.truth.items() if entry["invocations"]}
 
 
-def _block(rng, writer):
-    tag = f",host=box{writer}" if rng.random() < 0.3 else ""
+#: One sandbox's `RECC_METRICS_TAG_*` are one list, written on each line of each block; UX-1972's name a metric.
+TAGS = (
+    "",
+    "",
+    ",host=box",
+    ",job=recc.action_cache_miss",
+    ",host=recc.execute_ci,srv=cas:8980",
+    ",x=a|b,y=c,d",
+    ",z=x:1|c,a2=q",
+)
+
+
+def _block(rng, tag):
     miss = rng.random() < 0.5
     lines = [
         f"recc.action_cache_{'miss' if miss else 'hit'}{tag}:1|c",
         f"recc.compiler_deps{tag}:{rng.randrange(1, 99)}|ms",
     ]
     if miss:
-        lines.append(f"recc.execute_{rng.choice(('local', 'remote'))}_with_action_result:7|ms")
-    lines += ["recc.download_blobs:1|ms", "digest.buildbox_thread_pool_queue_size:0|g"]
+        lines.append(f"recc.execute_{rng.choice(('local', 'remote'))}_with_action_result{tag}:7|ms")
+    lines += [f"recc.download_blobs{tag}:1|ms", f"digest.buildbox_thread_pool_queue_size{tag}:0|g"]
     return [line + "\n" for line in lines]
 
 
 def _expect(line, want):
-    name, _, rest = line.rstrip("\n").partition(":")
+    name, _, rest = line.rstrip("\n").rpartition(":")
     name = name.split(",")[0]
     key = {
         "recc.action_cache_hit": "hits",
@@ -215,8 +223,9 @@ def _expect(line, want):
 @pytest.mark.parametrize("seed", SEEDS)
 def test_whole_blocks_interleaved_with_a_torn_and_a_cut_block_count_the_whole_lines(seed):
     rng = random.Random(seed)
-    blocks = [_block(rng, n) for n in range(rng.randrange(1, 12))]
-    pieces, torn, was_cut = [], 0, False
+    tag = rng.choice(TAGS)
+    blocks = [_block(rng, tag) for _ in range(rng.randrange(1, 12))]
+    pieces, torn, was_cut, in_tags = [], 0, False, False
     want = dict.fromkeys(("hits", "misses", "execute_local", "execute_remote", "compiler_deps_ms"), 0)
     for number, block in enumerate(blocks):
         text = "".join(block)
@@ -224,10 +233,14 @@ def test_whole_blocks_interleaved_with_a_torn_and_a_cut_block_count_the_whole_li
         cut = rng.randrange(0, len(text)) if (last or rng.random() < 0.25) and not was_cut else None
         was_cut = cut is not None  # two fragments with no `recc.` between them are one line: a lower bound
         taken = 0  # the length of the whole lines the piece holds, a last one without its newline included
+        lost, in_tags = in_tags, False  # a cut past the name's `,` takes the line it is glued to with it (UX-1972)
         for line in block:
             if cut is not None and taken + len(line) - 1 > cut:
+                in_tags = bool(tag) and line.index(",") < cut - taken and text[:cut][-4:] != ":1|c"  # a whole one
                 break
-            _expect(line, want)
+            if not lost:
+                _expect(line, want)
+            lost = False
             taken = taken + len(line) if cut is None else min(taken + len(line), cut)
         pieces.append(text if cut is None else text[:cut])
         torn += cut is not None and cut > taken

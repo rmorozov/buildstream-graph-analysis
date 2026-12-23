@@ -6,7 +6,8 @@ execution after it, and asked for the Medium and Low rows about recc. These elev
 ```text
 closed        UX-1972 (a tag names a metric), UX-1973 (two sandboxes of one shim pid), UX-1974, UX-1980 (a failed sidecar write),
               UX-1975, UX-1993 (hostile files), UX-1976 (a foreign row), UX-1981 (signed counts), UX-1982 (fold order),
-              UX-1987 (one sandbox writes another's file), UX-1988 (a file a full disk cut)
+              UX-1987 (one sandbox writes another's file), UX-1988 (a file a full disk cut),
+              UX-3202 (filed here: a cell of main's hung 1 run in 20, for its own dash drops the signal)
 filed         UX-3200 (Low, open: the rest of the report still reads a reused shim pid as one sandbox)
               UX-3201 (Low, open: a step that removes its recc metrics directory fails under `redirect`, on main too)
 left          UX-2007, UX-2218, UX-2278 are another lane's; UX-1812, UX-1815, UX-1971 need a runner or a decision

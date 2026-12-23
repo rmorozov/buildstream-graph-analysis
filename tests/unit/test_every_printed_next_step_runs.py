@@ -622,7 +622,17 @@ class TestCompare:
         (tmp_path / "report.json").write_text('["by_element"]', encoding="utf-8")
         assert next_steps._correlate_argv(str(TIMELINE), str(TIMELINE), str(tmp_path / "report.json")) is None
 
-    @pytest.mark.parametrize("text", ["", "{}"], ids=["empty", "no-by-element"])
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "",
+            "{}",
+            '{"by_element": {}}',
+            '{"by_element": ["app.bst"]}',
+            '{"by_element": {"app.bst": {}}, "element_attribution": {"reliable": false}}',
+        ],
+        ids=["empty", "no-by-element", "no-elements", "list", "unreliable"],
+    )
     def test_a_report_correlate_cannot_read_is_not_offered(self, tmp_path, monkeypatch, capsys, text):
         run = _variant(_store(tmp_path), slower=20)
         (run.parent / "plane2.json").write_text(text, encoding="utf-8")
@@ -662,14 +672,7 @@ class TestCompare:
     def test_a_run_whose_dropped_span_hides_other_work_is_not_the_pair(self, tmp_path, monkeypatch, capsys):
         run = _store(tmp_path)
         _between(run, 12, drop="lib-f.bst")
-        older = run.parents[1] / OLDER / "run"
-        trace = json.loads((older / "trace.json").read_text(encoding="utf-8"))
-        start = min(span["ts_us"] for span in trace["spans"])
-        # `lib-f.bst` ends before what it waits for does, so the analysis drops it and the trace still has it.
-        for span in trace["spans"]:
-            if span["task_key"].startswith("lib-f.bst|"):
-                span["ts_us"], span["dur_us"] = start, 1_000_000
-        (older / "trace.json").write_text(json.dumps(trace), encoding="utf-8")
+        older = _unplaced(run.parents[1] / OLDER / "run", "lib-f.bst")
         wall = json.loads((older / "run-context.json").read_text(encoding="utf-8"))["wall_clock"]
         _context(older, wall_clock={**wall, "end_us": wall["end_us"] - 4_000_000})
         monkeypatch.chdir(run.parents[3])

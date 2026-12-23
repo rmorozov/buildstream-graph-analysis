@@ -300,13 +300,16 @@ def _same_work_run(project: str, comparison, candidate: str):
 
 
 def _loads_plane2(path) -> bool:
-    """Whether `correlate` reads `path`: a JSON report with `by_element`."""
+    """Whether `correlate` has something to join in `path`: elements under `by_element`, reliably attributed."""
     try:
         with open(path, encoding='utf-8') as handle:
             report = json.load(handle)
     except (OSError, ValueError):
         return False
-    return isinstance(report, dict) and 'by_element' in report
+    if not isinstance(report, dict) or (report.get('element_attribution') or {}).get('reliable') is False:
+        return False
+    rows = report.get('by_element')
+    return isinstance(rows, dict) and bool(rows)
 
 
 def _correlate_argv(candidate: str, run: str, report):

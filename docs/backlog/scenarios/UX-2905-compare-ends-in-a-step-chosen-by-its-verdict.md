@@ -106,6 +106,8 @@ judges each run tried, silently; A12-A16 (that cut's own clauses) are replaced b
 | C9 | a tried run's log records printed | 1 |
 | C10 | a tried run's `Plane 2:` line printed | 1 |
 
+Pass 2: `correlate` is offered only where the report has elements, reliably attributed (UX-2900's T9).
+
 ### Deviation from the Required Fix
 
 No `bga baseline` step for no change beyond noise: it needs a remote that publishes captures, which a printed line

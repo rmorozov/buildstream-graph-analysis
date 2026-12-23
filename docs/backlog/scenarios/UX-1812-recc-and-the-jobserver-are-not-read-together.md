@@ -1,6 +1,6 @@
 # UX-1812: recc beside the jobserver has no reading, so the claim that freed cores are lent elsewhere is unmeasured
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1808`, `UX-1970` | **Found by:** Ruslan's element-splitting thread, 2026-12-05 ([graph-narrowing.md](../../design/graph-narrowing.md); prototype in /mnt/project-files/element-splitting-2026-12-05/) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:a quiet multi-core host with recc and buildbox-casd
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1808`, `UX-1970` | **Found by:** Ruslan's element-splitting thread, 2026-12-05 ([graph-narrowing.md](../../design/graph-narrowing.md); prototype in /mnt/project-files/element-splitting-2026-12-05/) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:a quiet multi-core host with recc and buildbox-casd
 
 **Guard:** tests/unit/test_the_recc_arms_are_one_reading.py (the reader's refusals and pricing, the script's five arms and KEEP); the table is a container rehearsal, not CI
 
@@ -127,3 +127,20 @@ matrix; `inputs` (#377's block) is untouched. (3) `REPEATS` and `GIANT_LINES` en
 `RECC_CAPTURE` is empty until UX-1808's `--recc-metrics redirect` flag lands (one line). (4) Per the coordinator, a warm
 arm's avoided CPU is priced from its own cold pass, because a warm capture has no compile run to price from. (5) The
 last script edit (`RECC_CAPTURE`, empty) came after the rehearsal; `sh -n` and the guard cover it.
+
+### The reading (round 282, 2026-12-23)
+
+bga-bench run 51428157906, x64, 8 usable CPUs, `giant_lines 9800`, 3 repeats, `python3 -m tools.recc_arms`:
+
+```text
+arm        giant pk  neighbour pk  neighbour mean  hits  idle       starved  wall s
+js              7-8           7-8         3.6-4.0     -  0.10-0.14     0.00  24.43-24.83
+recc-cold         8             8             7.2     0  -                -  28.40-28.82
+recc-warm         7             8         7.1-7.2   257  -                -  15.70-15.80
+both-cold         7           7-8         3.0-3.1     0  0.14-0.16     0.00  28.50-28.82
+both-warm       3-4             8             5.6   257  0.21-0.24     0.00  16.79-16.80
+```
+
+The claim, as the Acceptance Test words it, does not hold: `both-warm`'s neighbour peak (8) is inside `js`'s (7-8), and its
+idle share is higher. The lending it stands for shows in the mean: beside a warm giant the neighbour runs 5.6 wide, beside a
+cold one 3.0, and 3.6-4.0 with no recc. `recc-warm` stays 6% ahead of `both-warm` (`UX-3183`).

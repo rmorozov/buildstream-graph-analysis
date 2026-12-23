@@ -90,7 +90,7 @@ VERDICT_SENTENCES = {
     "regressed": "regressed",
     # UX-1323: the total moved only through elements one run built.
     "different_work": "different work",
-    # UX-1579: hosts differ and the total moved only as far as the median element did.
+    # UX-1579, UX-2850: the total moved only as far as the median element did.
     "host_speed": "no change beyond host speed",
 }
 
@@ -587,13 +587,40 @@ def _median_ratio(rows: list[dict]) -> tuple[Optional[float], int]:
 
 def _median_ratio_of(baseline_result: AnalysisResult, candidate_result: AnalysisResult) -> Optional[float]:
     """`_median_ratio` over the two runs' element durations, for the verdict that precedes the rows."""
-    before = _element_durations(baseline_result)
-    after = _element_durations(candidate_result)
-    rows = [
+    return _median_ratio(_common_rows(baseline_result, candidate_result))[0]
+
+
+# `UX-2850`: on one host class a shift is even over the slowest elements that hold this share of the time, when this
+# share of them moved the build's way; short elements are quantized, and fewer common ones than this are no population.
+EVEN_SHIFT_TIME_SHARE = 0.9
+EVEN_SHIFT_MIN_N = 10
+
+
+def _even_shift(rows: list[dict]) -> tuple[Optional[float], int]:
+    """`(median ratio, n)` over the elements that hold the time, when nearly all moved one way; else `(None, n)`."""
+    common = [r for r in rows if r['presence'] == 'both' and r['baseline_us'] >= MEDIAN_MIN_BASELINE_US]
+    common.sort(key=lambda r: -r['baseline_us'])
+    left = EVEN_SHIFT_TIME_SHARE * sum(r['baseline_us'] for r in common)
+    slowest = []
+    for row in common:
+        if left <= 0:
+            break
+        slowest.append(row)
+        left -= row['baseline_us']
+    grew = sum(r['candidate_us'] > r['baseline_us'] for r in slowest)
+    shrank = sum(r['candidate_us'] < r['baseline_us'] for r in slowest)
+    one_way = max(grew, shrank) >= EVEN_SHIFT_TIME_SHARE * len(slowest)
+    if len(common) < EVEN_SHIFT_MIN_N or len(slowest) < MEDIAN_MIN_N or not one_way:
+        return None, len(slowest)
+    return statistics.median(r['candidate_us'] / r['baseline_us'] for r in slowest), len(slowest)
+
+
+def _common_rows(baseline_result: AnalysisResult, candidate_result: AnalysisResult) -> list[dict]:
+    before, after = _element_durations(baseline_result), _element_durations(candidate_result)
+    return [
         {'presence': 'both', 'baseline_us': before[uid], 'candidate_us': after[uid] or 0}
         for uid in set(before) & set(after)
     ]
-    return _median_ratio(rows)[0]
 
 
 def _is_host_speed(
@@ -623,10 +650,43 @@ def host_speed_line(comparison) -> str:
     """The total ratio beside the median element ratio, as one line."""
     baseline_total = comparison.baseline_metrics.get('total_duration_us')
     candidate_total = comparison.candidate_metrics.get('total_duration_us')
-    median = (comparison.element_deltas or {}).get('median_ratio')
+    deltas = comparison.element_deltas or {}
+    total = f"total x{candidate_total / baseline_total:.3f}"
+    if not _hosts_differ(comparison):
+        return (
+            f"every slow element moved alike: {total}, median of the {deltas.get('even_shift_n')} that hold the time "
+            f"x{deltas.get('even_shift_ratio') or 1:.3f} - a slower machine or a busier neighbour does that, and so "
+            f"does a change that reaches every element, a compiler flag for one"
+        )
     return (
-        f"the hosts differ; total x{candidate_total / baseline_total:.3f}, "
-        f"median element x{median:.3f} - the build moved with the host, not beyond it"
+        f"the hosts differ; {total}, "
+        f"median element x{deltas.get('median_ratio'):.3f} - the build moved with the host, not beyond it"
+    )
+
+
+def gate_rule_line(comparison) -> str:
+    """`UX-2850`: a gate that fails under a verdict of no change says which rule it read; empty otherwise."""
+    if comparison.verdict_kind != 'host_speed':
+        return ""
+    return "the gate reads the total alone, not the shift the elements share"
+
+
+def _hosts_differ(comparison) -> bool:
+    return (comparison.host_comparison or {}).get('status') == 'different'
+
+
+def shift_share_line(comparison) -> Optional[str]:
+    """On one host class: how much of an improved or regressed total is the shift the slowest elements share."""
+    ratio = (comparison.element_deltas or {}).get('even_shift_ratio')
+    baseline_total = comparison.baseline_metrics.get('total_duration_us')
+    delta = comparison.deltas.get('total_duration_us')
+    if comparison.verdict_kind not in ('improved', 'regressed') or _hosts_differ(comparison):
+        return None
+    if not (ratio and baseline_total and delta) or abs(ratio - 1) * 100 < _SIGNIFICANCE_PCT:
+        return None
+    return (
+        f"{(ratio - 1) * 100:+.1f}% of the {delta / baseline_total * 100:+.1f}% is a shift the slowest elements share: "
+        f"the machine, or a change that reaches them all"
     )
 
 
@@ -739,6 +799,7 @@ def _element_deltas(
     for row in rows:
         both = row['presence'] == 'both' and median_ratio is not None
         row['residual_us'] = round(row['candidate_us'] - median_ratio * row['baseline_us']) if both else None
+    even_shift_ratio, even_shift_n = _even_shift(rows)
     counts = dict.fromkeys(('grew', 'shrank', 'unchanged', 'appeared', 'disappeared'), 0)
     for row in rows:
         if row['presence'] != 'both':
@@ -756,6 +817,8 @@ def _element_deltas(
         'banded': False,
         'median_ratio': median_ratio,
         'median_ratio_n': median_ratio_n,
+        'even_shift_ratio': even_shift_ratio,
+        'even_shift_n': even_shift_n,
     }
 
 
@@ -1039,6 +1102,12 @@ def _host_adjusted_culprits(kind: str, median: float, document: dict) -> list[di
     return [row for excess, row in sorted(over, key=lambda pair: -pair[0]) if excess > 0]
 
 
+def _shift_seen(document: dict) -> str:
+    if (document.get('host_comparison') or {}).get('status') == 'different':
+        return "the hosts differ and the total sits where the median element ratio puts it"
+    return "the elements that hold the time all moved alike and the total sits where their median ratio puts it"
+
+
 def _verdict_rule(kind: str, document: dict) -> dict:
     """The rule the run verdict actually fired on, read live.
 
@@ -1083,8 +1152,7 @@ def _verdict_rule(kind: str, document: dict) -> dict:
         )
     elif kind == 'host_speed':
         sentence = (
-            f"{against}, which is outside {where} - but the hosts differ and the "
-            f"total sits where the median element ratio puts it: host_speed, and "
+            f"{against}, which is outside {where} - but {_shift_seen(document)}: host_speed, and "
             f"no direction is claimed for the build."
         )
     elif kind == 'within_observed_range':
@@ -1186,6 +1254,9 @@ def verdict_provenance(comparison, document: Optional[dict] = None) -> Optional[
     crossing = _CROSSING_COUNT.get(kind)
     if kind == 'different_work':
         paths += ['element_deltas.counts.appeared', 'element_deltas.counts.disappeared']
+    if kind == 'host_speed':
+        differs = (document.get('host_comparison') or {}).get('status') == 'different'
+        paths.append('element_deltas.median_ratio' if differs else 'element_deltas.even_shift_ratio')
     median = _host_adjusted(kind, document)
     if median is not None:
         paths.append('element_deltas.median_ratio')
@@ -1492,6 +1563,13 @@ def _compare_results(
                 _median_ratio_of(baseline_result, candidate_result),
                 baseline_band,
             )
+        elif verdict_kind in ("improved", "regressed") and _is_host_speed(
+            baseline_total,
+            candidate_total,
+            _even_shift(_common_rows(baseline_result, candidate_result))[0],
+            baseline_band,
+        ):
+            verdict_kind = "host_speed"
         verdict = VERDICT_SENTENCES[verdict_kind]
 
     attribution_deltas = _attribution_deltas(

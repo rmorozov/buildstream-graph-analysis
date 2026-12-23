@@ -6623,6 +6623,13 @@ _COMPARE_HINTS = {
                 "element. `null` under 5 such elements, where a median is one element or a mean.",
             },
             "median_ratio_n": {QUANTITY: "count", "description": "How many elements the median ratio is over."},
+            "even_shift_ratio": {
+                QUANTITY: "ratio",
+                "description": "The same median over the slowest elements that together hold nine tenths of the time, "
+                "where nearly all of them moved one way. `null` where they did not, or where fewer than ten "
+                "elements of 1 s or more are in both runs.",
+            },
+            "even_shift_n": {QUANTITY: "count", "description": "How many elements hold those nine tenths."},
             "counts": {
                 # `UX-404`: five counts, none of them declared.
                 "additionalProperties": {QUANTITY: "count"},

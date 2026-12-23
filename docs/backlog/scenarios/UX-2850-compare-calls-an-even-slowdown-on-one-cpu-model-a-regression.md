@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the outsider walk's round 5, 2026-12-23 (`/mnt/project-files/outsider-walk-2026-12-23/`) | **Serves:** R4, R5 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_an_even_slowdown_on_one_host_is_not_a_regression.py`
 
 ## Motivation
 
@@ -33,3 +33,33 @@ holds the documentation.
 
 An even ×1.05 on one host class does not read REGRESSED; one element ×2 among even ones does. Restoring the host-class
 condition reddens the first.
+
+## Outcome (round 264, 2026-12-23)
+
+On one host class the shift is read over the slowest elements that together hold nine tenths of the time, and counts
+where nine tenths of them moved the build's way, over at least ten common elements. A total that sits where their median
+puts it reads "no change beyond host speed", and the line says that a compiler flag looks the same. A regression beyond
+the shift says how much of it the shift is. The gate's exit status is unchanged; its message now names its rule.
+
+`python3 -m bga.cli compare /root/walk5/F/run /root/walk5/E/run`, two freedesktop-sdk captures on one CPU model:
+
+```text
+before  Verdict: REGRESSED  (total duration +184.87s, +6.0%, 3057.98s -> 3242.85s)
+after   Verdict: NO CHANGE BEYOND HOST SPEED
+          every slow element moved alike: total x1.060, median of the 6 that hold the time x1.054 - a slower machine or
+          a busier neighbour does that, and so does a change that reaches every element, a compiler flag for one
+```
+
+`python3 -m pytest -q -n0 tests/unit/test_an_even_slowdown_on_one_host_is_not_a_regression.py` prints `7 passed`; under
+each mutation:
+
+| mutation | output |
+|---|---|
+| the rule asks for two host classes again | 3 failed, 4 passed |
+| elements that moved both ways count as a shift | 1 failed, 6 passed |
+| fewer than ten common elements are enough | 1 failed, 6 passed |
+| one host class is told "the hosts differ" | 2 failed, 5 passed |
+| the gate does not name its rule | 1 failed, 6 passed |
+
+Deviation: the published `median_ratio` is x1.050 here, one point under the total, because short elements read ×1.000.
+`even_shift_ratio` leaves them out; the rule across two hosts keeps `median_ratio`.

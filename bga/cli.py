@@ -48,6 +48,7 @@ from .compare import (
     efficiency_below_floor,
     efficiency_regression_exceeds_threshold,
     efficiency_signal_status,
+    gate_rule_line,
     regression_gate_failed,
 )
 from .exceptions import (
@@ -1901,9 +1902,10 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
             if args.regression_threshold is not None
             else "the default significance threshold"
         )
+        rule = gate_rule_line(comparison)
         print(
             f"Regression gate FAILED: candidate run's total duration regressed "
-            f"beyond {threshold_desc} (verdict: {comparison.verdict}).",
+            f"beyond {threshold_desc} (verdict: {comparison.verdict}{f'; {rule}' if rule else ''}).",
             file=sys.stderr,
         )
         return EXIT_CODE_REGRESSION

@@ -1,8 +1,8 @@
 # UX-2007: recc beside the jobserver starves the pool on a cold cache, 44% slower than recc alone
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** `UX-1812` | **Found by:** CodSpeed x64 run 47901139210, `recc` leg (2026-12-07) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:CodSpeed x64
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** `UX-1812` | **Found by:** CodSpeed x64 run 47901139210, `recc` leg (2026-12-07) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:CodSpeed x64
 
-**Guard:** none — open, no guard named yet
+**Guard:** none — a reading; the withdraw rule it rests on is held by `UX-2140`'s guards
 
 ## Motivation
 
@@ -58,3 +58,45 @@ Plane 2 tree. Hold a token only across the compile. If the upload or the casd ro
 A rerun of the `recc` leg on x64 reads both-cold within 5% of recc-cold, with starved under 0.10.
 
 ## Outcome
+
+**Premise:** falsified. No phase of a miss is a wait that a token is held across, and the pool no longer starves.
+
+### The gap, measured
+
+Which phase holds the token: 4 vCPU container, cold, `giant_lines 1800`, `--jobserver auto`, 257 misses, wall seconds from
+the raw trace (`phases.py`):
+
+```text
+phase of a miss                 sum s   share   median ms
+recc before the -M               2.49     5%            9
+-M                               3.69     7%           14
+between -M and the compile       3.40     7%           13
+compile                         36.80    75%          139
+after the compile (upload, AC)   2.97     6%           10
+```
+
+recc's own CPU over the same runs is 13.0 s, more than the 8.9 s of wall outside `-M` and the compile (its loader runs before
+the trace's first stamp): that part is work, so a token given back there would add load, not remove a wait.
+
+### The close, measured
+
+bga-bench runs 51428157906 (9800 lines) and 51430104467 (1800), x64, 8 usable CPUs, 3 repeats, main `2595b00fd`:
+
+```text
+                       both-cold starved     recc-cold s     both-cold s     median
+9800, 2026-12-08       0.41-0.42             46.99-47.78     48.42-48.62     +2.4%
+9800, this run         0.00                  28.40-28.82     28.50-28.82     +0.4%
+1800, 2026-12-07       0.51-0.59             13.3            18.4-19.8       +44%
+1800, this run         0.00                   9.73-9.94      10.88-10.96     +11.5%
+```
+
+What changed in between is `UX-2140`: a CPU cause withdraws only while the pool's own jobs exceed the cores. 90-92 ticks of
+each 9800 both-cold build now hold on `outside_load`, where the old rule withdrew. No arm ran the old rule on this day, and
+every arm's wall fell, so the attribution is from the controller's own counts, not from a pair.
+
+Mutation: none - no code changed for this row.
+
+### Deviation from the Required Fix
+
+No release before the upload: the reading above is against it. The Acceptance Test holds at 9800 lines, the size of the
+row's last reading; at 1800 the starved half holds and the wall half does not. That gap has no empty pool in it: `UX-3183`.

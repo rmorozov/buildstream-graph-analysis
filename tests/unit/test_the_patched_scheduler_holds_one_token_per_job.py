@@ -111,7 +111,7 @@ def test_the_walk_kills_bst_at_each_park_site(tmp_path):
     tail's two refreshes, and a bst restarts before the last keeper's D. UX-2236: an orphan takes vault bytes rowless;
     the vault loses and mints a byte of the final scheduler refund."""
     landed, rows = jobserver_harness.collections.Counter(), set()
-    for seed in range(SEEDS):
+    for seed in range(2 * SEEDS):
         with pytest.MonkeyPatch.context() as patch:
             harness = jobserver_harness.walk(tmp_path / str(seed), patch, seed, scheduler=True)
         landed.update(harness.landed)
@@ -119,6 +119,7 @@ def test_the_walk_kills_bst_at_each_park_site(tmp_path):
     sites = {key.rsplit(" at ", 1)[1] for key in landed if key.startswith("bst ") and " at " in key}
     assert sites >= {"read", "append", "open", "call_soon", "wait", "write"}, sites
     assert landed["bst raise in release"] and landed["bst SIGINT"] and landed["bst SIGTSTP"], landed
+    assert landed["bst's floor set or lifted"], landed  # UX-2670
     assert rows == {"acquire", "release", "leaked"}, "the audit refunds a dead bst under its key"
     keeper = {key for key in landed if key.startswith(("keeper", "bst restarted"))}  # UX-2220's faults
     assert keeper >= {

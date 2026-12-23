@@ -1020,8 +1020,13 @@ def _group_header(elements: list[str], entries: list[dict]) -> str:
     return f"{_name_elements(elements)} ({', '.join(parts)}):"
 
 
-def _compute_bound_step(joined: ElementJoin, impact: str) -> list[tuple]:
-    """UX-1358/UX-1397: "already compute-bound" only when neither the serial step nor the starved step has a line."""
+def _core_wait_step(joined: ElementJoin, head: str) -> tuple:
+    waited = core_wait_text(joined.runq_us or 0, joined.runq_cpu_us or 0)
+    return (_EVIDENCE_PARALLELISM, 'starved-for-a-core', f"{head} {waited}")
+
+
+def _compute_bound_step(joined: ElementJoin, impact: str, starved: Optional[bool]) -> list[tuple]:
+    """UX-1358/UX-1397/UX-2570: "already compute-bound" only when no serial, sampled or measured starved step has a line."""
     serial = _serial_step(joined, impact)
     steps = [serial] if serial else []
     for finding_id, body in _starved_summary(joined.starved, joined.siblings):
@@ -1032,6 +1037,8 @@ def _compute_bound_step(joined: ElementJoin, impact: str) -> list[tuple]:
                 f"{impact} — {_STARVED_HEADS[finding_id]}: {body}, so this does not call it compute-bound",
             )
         )
+    if starved and not joined.starved:
+        steps.append(_core_wait_step(joined, f"{impact}, and runs at {joined.cores_busy:.2f} cores busy —"))
     return steps or [
         (
             _EVIDENCE_PARALLELISM,
@@ -1236,7 +1243,7 @@ def _low_cores_step(joined: ElementJoin, impact: str, starved: Optional[bool]) -
             f"`notparallel` / raise its job count before touching its sources",
         )
     elif starved:
-        step = ('starved-for-a-core', f"{low} {core_wait_text(joined.runq_us or 0, joined.runq_cpu_us or 0)}")
+        return _core_wait_step(joined, low)
     elif joined.requested_jobs and joined.requested_jobs > 1:
         step = (
             'underachieved-requested-jobs',
@@ -1298,7 +1305,7 @@ def _recommend(joined: ElementJoin, memory_envelope=None, scaling=None) -> list[
             # Deliberately phrased as a *negative* result. Its value is
             # ruling the micro plane out, so the reader stops looking
             # there - not as a thing to go and do.
-            ranked.extend(_compute_bound_step(joined, _impact()))
+            ranked.extend(_compute_bound_step(joined, _impact(), starved))
 
     ranked.extend(_width_unused_step(unused, ranked, _impact, joined))
 

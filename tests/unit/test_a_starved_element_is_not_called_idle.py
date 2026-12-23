@@ -27,6 +27,9 @@ OLD = {}
 PARTIAL = {**STARVED, "runq_measured": 2, "runq_unmeasured": 100}
 
 
+NO_SERIAL = {"known": True, "share": 0.0, "wall_us": 0}
+
+
 def _analysis():
     return {
         "total_duration_us": 100 * US,
@@ -56,11 +59,12 @@ def test_analyze_tells_the_two_apart(runq, finding, verdict):
     assert ("was not measured" in text) is (runq in (OLD, PARTIAL))
 
 
-def _join(runq):
+def _join(runq, **fields):
     row = correlate._plane2_view(_report(**runq))["e.bst"]
+    known = {k: v for k, v in row.items() if k in correlate.ElementJoin.__dataclass_fields__}
     return correlate.ElementJoin(
         element="e.bst", on_critical_path=True, critical_path_share=0.6, potential_saving_us=30 * US, saving_share=0.3,
-        **{k: v for k, v in row.items() if k in correlate.ElementJoin.__dataclass_fields__},
+        **{**known, **fields},
     )  # fmt: skip
 
 
@@ -71,6 +75,18 @@ def test_correlate_tells_the_two_apart(runq, starved):
     text = " ".join(str(step) for step in correlate._recommend(_join(runq)))
     assert ("for a free core" in text) is starved, text
     assert ("look at how it is built" in text or "not achieving the parallelism" in text) is not starved, text
+
+
+@pytest.mark.parametrize("granted", [2, 8])
+@pytest.mark.parametrize(
+    ("runq", "starved"), [(STARVED, True), (IDLE, False), (OLD, False)], ids=["starved", "idle", "old"]
+)
+def test_a_wide_element_that_waited_is_not_called_compute_bound(runq, starved, granted):
+    text = " ".join(
+        map(str, correlate._recommend(_join(runq, cores_busy=2.0, resolved_jobs=granted, serial_stretch=NO_SERIAL)))
+    )
+    assert ("for a free core" in text) is starved, text
+    assert ("already compute-bound" in text) is (not starved and granted == 2), text
 
 
 def test_the_row_carries_the_wait_and_says_when_it_was_not_measured():

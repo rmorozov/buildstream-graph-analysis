@@ -67,6 +67,7 @@ guard walks 600 per region and cuts the C call at each of the four handlers.
 | the call is not run again after a cut | 32 of 76 |
 | the swap back skipped by a raise as the mask goes on | 2 of 36 |
 | the handlers read before the mask, either file | 2 of 36 each |
+| the guard built before the entry loop (as first pushed; CI) | 2 of 4 of UX-1655's: an interrupt there skipped the block |
 
 The breaker's sender, two signals from another thread within 40 us of the entry, 40,000 blocks each:
 

@@ -99,15 +99,16 @@ def _teardown_signals():
         with owner.held():
             yield owner
         return
-    guard, used, early = _Interrupts(), None, None
+    guard, used, early = None, None, None
     try:
         for _ in range(_TRIES):
             try:
+                guard = guard or _Interrupts()  # UX-1655: built in here, so an interrupt at it still runs the block
                 used = _swapped_in(guard)
                 break
             except BaseException as raised:
                 early = early or raised
-        yield used or guard
+        yield used or guard or _Interrupts()
     except BaseException as raised:  # UX-2287: the entry's own second raise too
         _given_back(guard)
         if early is not None and not isinstance(raised, KeyboardInterrupt):
@@ -118,10 +119,10 @@ def _teardown_signals():
         raise early
 
 
-def _given_back(guard: _Interrupts) -> None:
+def _given_back(guard: Optional[_Interrupts]) -> None:
     """Each handler back in one C call while `_on` still records (UX-2287); then `closed`, so one a cut left in place
     forwards. The mask went back at the swap's end."""
-    if guard.before is None:  # an open outer guard's block, or another thread's: nothing was swapped
+    if guard is None or guard.before is None:  # none built, an outer guard's block, another thread's: nothing swapped
         return
     try:
         _handlers_back(guard.saved)

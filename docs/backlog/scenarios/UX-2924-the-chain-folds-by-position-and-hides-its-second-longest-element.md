@@ -1,8 +1,8 @@
 # UX-2924: the chain folds by position and hides its second-longest element
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the `bga view` design review, round 266, 2026-12-23 (`/mnt/project-files/view-ui-review/round-266/`) | **Serves:** R1 | **Topic:** viewer | **Area:** bga/viewer | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the `bga view` design review, round 266, 2026-12-23 (`/mnt/project-files/view-ui-review/round-266/`) | **Serves:** R1 | **Topic:** viewer | **Area:** bga/viewer | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_size_decides_what_is_shown_first.py`
 
 ## Motivation
 
@@ -32,3 +32,26 @@ The chain's own order.
 
 On a planted chain with four zero-length heads and a long middle element the middle one is drawn at rest and the
 heads are one box; folding by position reddens it.
+
+## Outcome (round 268, 2026-12-23)
+
+Before is `8eaa1ca87`, after is this commit; read in the browser and in `bga analyze`.
+
+```text
+F, 13 elements   before  first six and last three; python3.bst (10.0 min) behind "+4 More"
+                 after   the nine with time drawn; "4 took no time (13 elements in all)"
+D, 22 elements   after   "+3 More", "+2 More" where they stand; gcc.bst, gcc-base.bst, gcc-stage2.bst all drawn
+```
+
+Near-equal elements lie scattered, so nine picked draw their gaps too (18 of 22 rows): fewer are picked until the chain
+fits eleven rows.
+
+The table folds the same rows as the drawing; sorting the table opens every fold.
+
+`python -m pytest -q tests/unit/test_size_decides_what_is_shown_first.py` prints `15 passed`; under each mutation:
+
+| mutation | first red |
+|---|---|
+| nine picked whatever the gaps | `test_a_chain_of_near_equal_elements_folds_too` |
+| fold by position | `test_a_folded_stretch_keeps_the_chains_order` |
+| the box without its reason | `test_the_fold_keeps_the_longest_and_boxes_the_ones_that_took_no_time` |

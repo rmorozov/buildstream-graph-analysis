@@ -40,6 +40,7 @@ schema edit fails a test rather than a consumer.
 # set this round adds. No cycle: `findings` reaches only
 # `ingest.models` and `cache_effectiveness`, neither of which
 # imports this module.
+import re
 from typing import Optional
 
 from .findings import DIAGNOSES, READERS
@@ -71,6 +72,7 @@ from .schema_hints import (
     RUNBOOK,
     SERIES,
     SEVERITY,
+    UNDRAWN,
     VERDICT_KINDS,
     VERDICT_MARKERS,
     _check_hint,
@@ -1408,6 +1410,26 @@ _WHATIF_HINTS = {
                 "description": "What the chain drops to. Published rather than left as a subtraction, for the "
                 "reason the headline's scheduling gap is.",
             },
+            "at_builders": {
+                "description": "On a capacity-bound run, the same selection replayed at the run's own builders. "
+                "Absent on any other: there the critical path is the wall.",
+                "properties": {
+                    "builders": {"description": "The builders the replay had, the run's own."},
+                    "baseline_makespan_us": {
+                        QUANTITY: "duration_us",
+                        "description": "The run replayed at them, nothing changed.",
+                    },
+                    "makespan_after_us": {
+                        QUANTITY: "duration_us",
+                        "description": "The same replay with the selected builds instant.",
+                    },
+                    "saving_us": {
+                        QUANTITY: "duration_us",
+                        "description": "What the selection saves at the run's own builders. Negative where the replay "
+                        "ends later: it starts the longest ready build first, and a shorter one can worsen that order.",
+                    },
+                },
+            },
             "sum_of_individual_us": {
                 QUANTITY: "duration_us",
                 "description": "What each element is worth *alone*, added up — published as the wrong answer, "
@@ -2022,6 +2044,24 @@ _JOIN_ITEM_PROPERTIES = {
         "processes — what reached the device. Zero is a "
         "measurement rather than a gap: a read served "
         "from the page cache never got there.",
+    },
+    "runq_us": {
+        QUANTITY: "duration_us",
+        "description": "Time the element's processes were ready to run with no core free, summed over them. "
+        "Beside the CPU of the same processes it tells an element starved by a full host from one that waits on "
+        "something else. Null when no process was measured, never 0.",
+    },
+    "runq_cpu_us": {
+        QUANTITY: "duration_us",
+        "description": "CPU time of the processes whose wait for a core was measured.",
+    },
+    "runq_measured": {
+        QUANTITY: "count",
+        "description": "How many of the element's processes had their wait for a core measured.",
+    },
+    "runq_unmeasured": {
+        QUANTITY: "count",
+        "description": "How many of the element's processes have no measured wait for a core.",
     },
     "written_bytes": {
         QUANTITY: "bytes",
@@ -2849,8 +2889,8 @@ _STRUCTURAL_TABLES = {
             "serial_chains": {
                 GROWS: False,
                 "maxItems": 40,  # `SERIAL_CHAINS_MAX`
-                "description": "Every maximal non-branching run of elements, ranked by how much of the "
-                "build's duration it accounts for — capped the same as any other table.",
+                "description": "One row per element to split, with the heaviest non-branching run of elements it "
+                "is the longest member of, ranked by how much of the build's duration that run accounts for.",
                 QUESTION: "Which chain should I split first?",
                 COLUMNS: [
                     {"key": "rank", "title": "Rank", "sortable": True},
@@ -4092,7 +4132,22 @@ _ANALYZE_HINTS = {
             },
             "shorter_than_bst": {
                 GROWS: "tasks Plane 2 measured shorter than BuildStream's own span (subset of tasks, no cap)",
-                "items": {"type": "object"},
+                # UX-2935: the unit is the cell's, and the two names say whose clock it is.
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "span_s": {"title": "Plane 2 measured"},
+                        "bst_elapsed_s": {"title": "BuildStream logged"},
+                        "shortfall_s": {"title": "Shorter by"},
+                    },
+                },
+                COLUMNS: [
+                    {"key": "element", "title": "Element", "role": "element"},
+                    {"key": "action", "title": "Task"},
+                    {"key": "span_s", "title": "Plane 2 measured"},
+                    {"key": "bst_elapsed_s", "title": "BuildStream logged"},
+                    {"key": "shortfall_s", "title": "Shorter by"},
+                ],
                 "description": "Those tasks themselves, worst first.",
             },
             "tasks_where_material": {
@@ -4144,6 +4199,23 @@ _ANALYZE_HINTS = {
                 "named rather than folded silently into an unestimated blast.",
             },
             "rows": {
+                # UX-2925: the answer first, the lists that explain it last.
+                COLUMNS: [
+                    "identity",
+                    "blast_count",
+                    "measured_us",
+                    "direct_count",
+                    "building_count",
+                    "assembling_count",
+                    "measured_elements",
+                    "by_element_kind",
+                    "kind",
+                    "keying",
+                    "build_only_reach",
+                    "direct_elements",
+                    "blast_elements",
+                    "staged_at",
+                ],
                 GROWS: "resources shared by two or more elements (real grower, no cap in the payload; "
                 "structured.js's table bound applies on the page)",
                 "items": {
@@ -4434,7 +4506,7 @@ _ANALYZE_HINTS = {
                 GROWS: "elements pinned to -j1 (subset of elements, no cap)",
                 "items": {"type": "object"},
                 "description": "Elements whose own build pinned itself to "
-                "one core, from Plane 2. Free capacity these "
+                "one core, from Plane 2, and that did not wait for one. Free capacity these "
                 "leave is capacity no builder count can "
                 "use.",
             },
@@ -4667,6 +4739,8 @@ _ANALYZE_HINTS = {
         GROWS: "ordering/clamp violations, one per offending dependency edge or resource check (no cap observed), "
         "and at most one verdict_disagreement per bga.consistency.PAIRS row",
         "items": {"type": "object"},
+        # UX-2922: `detail` says a disagreement in the sections' names; its keys stay in the JSON.
+        UNDRAWN: ["pair", "left", "right", "decides"],
     },
     # `UX-344`: every claim's chain, once, beside the claims.
     "provenance": {
@@ -5516,8 +5590,15 @@ _ANALYZE_HINTS = {
                 GROWS: False,
                 "maxItems": 3,
                 COLUMNS: [
-                    {"key": "element_uid", "title": "Element", "role": "element", "sortable": True},
-                    {"key": "saving_us", "title": "Worth", "quantity": "duration_us", "sortable": True},
+                    # UX-2934: `or` is the key a row carries where it has no first one.
+                    {"key": "element_uid", "or": "step", "title": "Fix", "role": "element", "sortable": True},
+                    {
+                        "key": "saving_us",
+                        "or": "replayed_delta_us",
+                        "title": "Worth",
+                        "quantity": "duration_us",
+                        "sortable": True,
+                    },
                     {"key": "finding_id", "title": "Reasoning in", "sortable": False},
                 ],
                 "items": {
@@ -5535,13 +5616,14 @@ _ANALYZE_HINTS = {
                             "touching it, beside the gain.",
                         },
                         "step": {
-                            "description": "A capacity-bound run's builders "
-                            "step, leading the list in place of an element.",
+                            "description": "A capacity-bound run's fix that is not one element: "
+                            "the builders step, or the elements pinned to one job.",
                         },
                         "replayed_delta_us": {
                             QUANTITY: "duration_us",
                             "description": "The builders step's replayed wall at this run's builders minus at "
-                            "the count it quotes: a replay with no contention, not a measured saving.",
+                            "the count it quotes, capped at the CPU floor; on the pinned elements or an element, the run's replayed wall minus the "
+                            "same replay with those builds instant. A replay with no contention, not a measured saving.",
                         },
                     },
                 },
@@ -6022,6 +6104,7 @@ _ANALYZE_HINTS = {
             "effective_cpus": {
                 INLINE: "name",
                 QUANTITY: "count",
+                "title": "Capacity, one slot a core",
                 "description": "The capacity this accounting divides by, in CPUs: measured, a declared CPU budget "
                 "or detected host cores, as the source line says.",
             },
@@ -6034,6 +6117,7 @@ _ANALYZE_HINTS = {
             "wall_clock_us": {QUANTITY: "duration_us", "description": "The span this accounting covers."},
             "capacity_cpu_us": {
                 QUANTITY: "duration_us",
+                "title": "Slot time available",
                 "description": "Slot-time available across that span — "
                 "wall-clock times the capacity. The "
                 "denominator of the percentages below.",
@@ -6108,19 +6192,27 @@ _ANALYZE_HINTS = {
                 "title": "Peak tasks at once",
                 "description": "The most task intervals that overlap at one instant.",
             },
+            "cores_busy_share": {
+                QUANTITY: "share",
+                "title": "Cores busy",
+                "description": "Measured CPU over the host's cores.",
+            },
             "useful_share": {
                 INLINE: "name",
                 QUANTITY: "share",
+                "title": "Slot time used",
                 "description": "Slot-time that did work kept, as a share of capacity. Not a share of wall-clock.",
             },
             "idle_share": {
                 QUANTITY: "share",
+                "title": "Slot time idle",
                 "description": "Slot-time with nothing to run. Bounded "
                 "below by the graph's shape, so it is never "
                 "entirely recoverable.",
             },
             "wasted_share": {
                 QUANTITY: "share",
+                "title": "Slot time wasted",
                 "description": "Slot-time spent on work that was then "
                 "thrown away — retries and rebuilds. This "
                 "is the recoverable share.",
@@ -7502,6 +7594,9 @@ _CORRELATE_HINTS = {
                 "the ranking degenerates this is the one "
                 "number it has left.",
             },
+            "slots_set_the_wall": {
+                "description": "True where every slot was busy, so a saving here shortens the path and not the build.",
+            },
         },
         "description": "The metric the ranking used, and whether it "
         "degenerated into a tie — a ranking everything "
@@ -7856,6 +7951,56 @@ def _descend(node: dict, segment):
     if isinstance(items, dict):
         return _descend(items, segment)
     return None
+
+
+#: UX-2929: evidence keys whose reader name is not the key's own words; the viewer's `TERMS` holds the same.
+EVIDENCE_LABELS = {
+    "t_infinity_us": "Chain floor T∞",
+    "lb_us": "Resource floor LB",
+    "category_us": "Time waiting",
+    "primary": "Confidence",
+    "certified_headroom_us": "Certified headroom",
+    "blocked_share": "Blocked share",
+}
+_UNIT_SUFFIXES = {
+    "duration_us": "_us",
+    "instant_us": "_us",
+    "seconds": "_seconds",
+    "bytes": "_bytes",
+    "megabytes": "_mb",
+    "kilobytes": "_kb",
+    "share": "_share",
+    "percent": "_pct",
+    "rate_per_day": "_per_day",
+}
+#: The published values a finding's evidence holds that are keys, as the page's `READER_LABELS` spells them.
+READER_VALUES = {
+    "untracked_head_us": "Before the first task",
+    "execution_on_chain_us": "Execution on the chain",
+    "dependency_wait_us": "Waiting on dependencies",
+    "resource_wait_us": "Waiting on resources",
+    "scheduler_wait_us": "Waiting on the scheduler",
+    "retry_wait_us": "Retries",
+    "idle_us": "Idle",
+    "untracked_tail_us": "After the last task",
+    "host_cores": "Host cores",
+}
+
+
+def evidence_label(key: str, quantity: Optional[str] = None) -> str:
+    """An evidence key as the card names it: the viewer's `title()`, in Python."""
+    if key in EVIDENCE_LABELS:
+        return EVIDENCE_LABELS[key]
+    words = (key.removesuffix(_UNIT_SUFFIXES.get(quantity or "", "")) or key).replace("_", " ").replace("-", " ")
+    words = words[:1].upper() + words[1:]
+    words = re.sub(r"^Lb ", "LB ", words)
+    words = re.sub(r"\bplane ?([12])\b", r"Plane \1", words, flags=re.IGNORECASE)
+    return re.sub(r"\b(cpu|rss)(?=s?\b)", lambda found: found.group().upper(), words, flags=re.IGNORECASE)
+
+
+def reader_value(value: str) -> str:
+    """A published key as a phrase; any other string as it is."""
+    return READER_VALUES.get(value, value)
 
 
 def names() -> list[str]:

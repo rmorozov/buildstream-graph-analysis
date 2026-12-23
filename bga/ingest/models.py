@@ -714,6 +714,8 @@ class AnalysisResult:
     upstream_exposure: list = field(default_factory=list)
     # UX-1401: the build edges whose removal prunes the closure, priced by work removed; `None` on a section report.
     pruning_edges: Optional[dict] = None
+    # UX-2841: on a capacity-bound run, the elements worth most to shorten, replayed at its own builders.
+    slot_savings: Optional[dict] = None
     # UX-202: Plane 2's own coverage of this build, set by
     # `cli._attach_plane2_capacity` when a Plane 2 report is in hand.
     # `None` without one (UX-697: was set but undeclared).

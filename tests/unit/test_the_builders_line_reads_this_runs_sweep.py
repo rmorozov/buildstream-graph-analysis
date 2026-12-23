@@ -25,10 +25,10 @@ WHAT_IF = (
 def test_the_line_keeps_the_safe_cap_and_names_this_runs_knee_as_a_graph_only_what_if():
     lines = _builder_pool_text_lines(with_own_sweep(compute_builder_pool_recommendation(17, 4, 4), FDSDK_SWEEP))
     assert lines[0].startswith(
-        "Builders: 2 with --jobserver auto - this run's replay puts 2 at 4.1 h against 5.9 h at 1;"
+        "Builders: 2 with --jobserver auto - this run's replay puts 2 at 4 h 4 min against 5 h 56 min at 1;"
     )
     assert "at least two ready chains) is 2, a rule read on another fixture (13-mixed-graph" in lines[0]
-    assert lines[1].startswith(f"{WHAT_IF} 3 builders (3.8 h)")
+    assert lines[1].startswith(f"{WHAT_IF} 3 builders (3 h 47 min)")
 
 
 def test_a_replay_knee_of_32_never_lifts_a_safe_cap_of_8():
@@ -49,7 +49,7 @@ def test_a_safe_cap_above_the_knee_still_cites_this_run():
     walls, knee = FDSDK_SWEEP
     swept = (walls + [walls[-1]] * 12, knee)
     lines = _builder_pool_text_lines(with_own_sweep(compute_builder_pool_recommendation(17, 16, 4), swept))
-    assert lines[0].startswith("Builders: 12 with --jobserver auto - this run's replay puts 12 at 3.7 h")
+    assert lines[0].startswith("Builders: 12 with --jobserver auto - this run's replay puts 12 at 3 h 41 min")
     assert ", its knee at 3;" in lines[0]
     assert not any("what-if" in line for line in lines)
 

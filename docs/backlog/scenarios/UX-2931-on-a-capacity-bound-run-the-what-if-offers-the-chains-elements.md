@@ -1,8 +1,8 @@
 # UX-2931: on a capacity-bound run the what-if offers the chain's elements
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the `bga view` design review, round 266, 2026-12-23 (`/mnt/project-files/view-ui-review/round-266/`) | **Serves:** R1, R5 | **Topic:** viewer | **Area:** bga/viewer | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the `bga view` design review, round 266, 2026-12-23 (`/mnt/project-files/view-ui-review/round-266/`) | **Serves:** R1, R5 | **Topic:** viewer | **Area:** bga/viewer | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_the_advice_follows_the_diagnosis.py`
 
 ## Motivation
 
@@ -33,3 +33,22 @@ Free entry of any element.
 
 On the core-bound page every ranked element is in the list and the answer holds the saving; taking the list from the
 chain reddens it.
+
+## Outcome (round 267, 2026-12-23)
+
+`$N` is the round 266 review's 300-element run at 4 builders x 4 jobs on 4 cores, 330 s; before is `8eaa1ca87`, after is this commit.
+
+```text
+$N, list    before  m068 m089 m021 m117 m128          after  m089 m051 m177 m068 m021 m117 m128
+$N, m089    before  "The build drops to 5.2 min"      after  the same total with ", saving 19.3 s"
+```
+
+The saving is the published `at_builders.saving_us`, `joint_saving_us` or `cumulative_saving_us`; the page adds nothing.
+
+`python -m pytest -q tests/unit/test_the_advice_follows_the_diagnosis.py` prints `15 passed`; under each mutation:
+
+| mutation | first red |
+|---|---|
+| the list from the chain's plan alone | `test_the_what_if_offers_the_ranked_fixes_and_says_the_saving` |
+| no saving in the served answer | the same, replay |
+| no saving in the published answer | the same, published |

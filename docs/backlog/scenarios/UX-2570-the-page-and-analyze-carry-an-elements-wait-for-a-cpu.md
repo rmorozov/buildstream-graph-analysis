@@ -1,8 +1,8 @@
 # UX-2570: the page and analyze carry an element's wait for a CPU
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-2283 | **Found by:** UX-2283's close, 2026-12-22: the wait is printed by `bga capture report` alone | **Serves:** R1, R4 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-2283 | **Found by:** UX-2283's close, 2026-12-22: the wait is printed by `bga capture report` alone | **Serves:** R1, R4 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_starved_element_is_not_called_idle.py`
 
 ## Motivation
 
@@ -36,3 +36,42 @@ its low cores-busy reading says starved or blocked from them. Unmeasured is said
 
 Two captures of one low cores-busy figure, one starved beside spinners and one asleep, read differently on the page
 and in `bga analyze`; a capture from an older hook says the wait was not measured.
+
+## Outcome (round 263, 2026-12-23)
+
+`$R` is `.bga/runs/20261223T062136Z` of the walk's 300-element project (`plane2.json` sha256 `e9af795e990ec8d7`); before is main `d2772dcd3`.
+
+```text
+$ bga analyze $R/run --plane2 $R/plane2.json
+before   88 elements ... median 0.55 cores busy: waiting, not computing
+after    82 elements ... median 0.55 cores busy: waiting for a free core, not idle (36.4 min of wait, 13.1 min of CPU)
+          6 elements ... median 0.68 cores busy: waiting, not computing
+```
+
+Starved is a wait for a core at least as long as the CPU of the same processes, over at least half of them measured.
+`bga correlate`'s advice, the element's fields and the page's card carry the wait.
+
+`python3 -m pytest -q -n0 tests/unit/test_a_starved_element_is_not_called_idle.py` prints `21 passed`; under each mutation:
+
+| mutation | output |
+|---|---|
+| `core_starved` always false | 2 failed: analyze and correlate |
+| the unmeasured count ignored in it | 2 failed: the partly measured element in both |
+| the unmeasured line left out | 2 failed: the older hook and the partly measured capture |
+| a wide element that waited reads "already compute-bound" (Codex on #474) | 2 failed: 2.0 of 2 and of 8 cores |
+| a sampling record without a starved finding hides the measured wait (Codex on #470) | 4 failed: unknown and under the line, alone and beside another element |
+
+One rule, `short_of_cores` (the hook's wait, or CPU samples over their line), decides every line about an element's own
+width or `-j1` pin in `analyze`, `correlate` and the pinned list. `test_a_full_host_outranks_every_width_line.py` runs it
+over 96 mixes of wait, samples, cores busy, width and pin, and 4 of width and binding slot: `100 passed`.
+
+| mutation of that rule | output |
+|---|---|
+| the pin speaks before the measured wait | 6 failed |
+| samples ignored: low cores, `correlate`'s width, `analyze`'s width, the pinned list | 8, 4, 12, 8 failed |
+| "more cores would not shorten it much" beside a measured wait | 24 failed |
+| a chain saving called a build saving where slots set the wall: the step, the note, `analyze`'s width | 2, 2, 1 failed |
+| the elements samples call contended not counted under "waiting" | 8 failed |
+
+A capture from an older hook keeps the old sentence and says under it how many elements had no such wait measured; the
+element's fields are absent rather than 0.

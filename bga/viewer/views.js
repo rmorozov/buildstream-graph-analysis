@@ -27,7 +27,7 @@ import { plural } from "./tables.js";
 // `UX-337`: the primitives the chapters share. Extracted because the
 // chapters were *not* acyclic without them - see `primitives.js`.
 import {
-  ABSENT, SVG, svg, seconds, mib, bar, OVERVIEW_SHOWN, elementAnchor, plainValue, headRow,
+  ABSENT, SVG, svg, duration, mib, bar, OVERVIEW_SHOWN, elementAnchor, plainValue, headRow,
 } from "./primitives.js";
 
 // UX-699: `eqeqeq` disallows `== null`, so a null-or-undefined check is
@@ -136,7 +136,7 @@ export function renderBand(compare) {
   // context. Presentation attributes, so `filter: grayscale` cannot
   // take them away.
   // UX-1204 (§6e.9): every mark says its value on hover.
-  const span = (what, { low, high }) => `${what} ${seconds(low)} → ${seconds(high)}`;
+  const span = (what, { low, high }) => `${what} ${duration(low)} → ${duration(high)}`;
   figure.append(titled(svg("rect", {
     x: geometry.observed.x, width: geometry.observed.width,
     y: 18, height: 26, class: "observed", "data-role": "observed",
@@ -152,13 +152,13 @@ export function renderBand(compare) {
     figure.append(titled(svg("circle", {
       cx: run.x, cy: 31, r: 1.4, class: "baseline-dot", "data-role": "run",
       "data-value": run.value,
-    }), `baseline ${i + 1} ${seconds(run.value)}`));
+    }), `baseline ${i + 1} ${duration(run.value)}`));
   }
   figure.append(titled(svg("line", {
     x1: geometry.candidate.x, x2: geometry.candidate.x, y1: 8, y2: 54,
     class: "candidate", "data-role": "candidate",
     "data-value": geometry.candidate.value,
-  }), `candidate ${seconds(geometry.candidate.value)}`));
+  }), `candidate ${duration(geometry.candidate.value)}`));
 
   const wrapper = document.createElement("section");
   wrapper.setAttribute("data-section", "band");
@@ -344,11 +344,11 @@ export function renderTrend(store, schema = undefined,
       height: Math.max(0, y(shape.median) - y(shape.p95)),
       class: "trend-band", "data-band": "median-p95",
       "data-median": shape.median, "data-p95": shape.p95,
-    }), `median ${seconds(shape.median)} → p95 ${seconds(shape.p95)}`));
+    }), `median ${duration(shape.median)} → p95 ${duration(shape.p95)}`));
     figure.append(titled(svg("line", {
       x1: 0, x2: W, y1: y(shape.median), y2: y(shape.median),
       class: "trend-median", "data-median": shape.median,
-    }), `median ${seconds(shape.median)}`));
+    }), `median ${duration(shape.median)}`));
   }
   figure.append(svg("polyline", {
     points: rows.map((r, i) => `${x(i)},${y(r.total_duration_us ?? 0)}`).join(" "),
@@ -380,7 +380,7 @@ export function renderTrend(store, schema = undefined,
     const tip = svg("title");
     tip.textContent = [
       row.stamp,
-      notNullish(row.total_duration_us) ? seconds(row.total_duration_us) : null,
+      notNullish(row.total_duration_us) ? duration(row.total_duration_us) : null,
       verdict ? verdict.replace(/_/g, " ") : null,
       notNullish(row.cache_hit_rate)
         ? `${(row.cache_hit_rate * 100).toFixed(0)}% cache hits` : null,
@@ -435,7 +435,7 @@ export function renderTrend(store, schema = undefined,
   wrapper.append(exhibitAxis(document, [
     { name: "first", at: 0, label: rows[0].stamp },
     { name: "peak", at: (sizes.indexOf(max) / Math.max(1, rows.length - 1)) * 100,
-      label: seconds(max) },
+      label: duration(max) },
     { name: "last", at: 100, label: rows[rows.length - 1].stamp },
   ]));
   wrapper.append(caption);
@@ -443,7 +443,7 @@ export function renderTrend(store, schema = undefined,
   const tailed = rows.some((row) => notNullish(row.bga_tail_us));
   const twinRows = (list) => list.map((row) => [
     row.stamp,
-    notNullish(row.total_duration_us) ? seconds(row.total_duration_us) : ABSENT,
+    notNullish(row.total_duration_us) ? duration(row.total_duration_us) : ABSENT,
     row.incomplete_reason ? row.incomplete_reason
       : (row.verdict_kind ?? ABSENT).replace(/_/g, " "),
     ...(tailed ? [tailCell(row)] : []),
@@ -530,8 +530,8 @@ export function renderTrend(store, schema = undefined,
 function tailCell(row) {
   if (!notNullish(row.bga_tail_us)) return ABSENT;
   return notNullish(row.build_wall_us)
-    ? `${seconds(row.bga_tail_us)} beside a ${seconds(row.build_wall_us)} build`
-    : seconds(row.bga_tail_us);
+    ? `${duration(row.bga_tail_us)} beside a ${duration(row.build_wall_us)} build`
+    : duration(row.bga_tail_us);
 }
 
 /**
@@ -556,7 +556,7 @@ export function distributionNote(aggregate) {
   if (!aggregate) return null;
   const shape = trendDistribution(aggregate);
   if (shape) {
-    return `Median ${seconds(shape.median)} \u00b7 p95 ${seconds(shape.p95)}`
+    return `Median ${duration(shape.median)} \u00b7 p95 ${duration(shape.p95)}`
       + ` over ${plural(shape.samples, "finished run")}`;
   }
   return aggregate.refusal?.sentence ?? null;
@@ -697,15 +697,15 @@ export function renderBlastAnswer(result) {
     ["Of which build", result.building_count],
     ["…and assemble", result.assembling_count],
     ["Measured", result.measured
-      ? `${seconds(result.measured_us)} `
+      ? `${duration(result.measured_us)} `
         + `over ${plural(result.measured_elements, "element")}`
-      : "not measured (--no-cost, or no run)"],
+      : "not measured here: `bga blast` on this run gives the time"],
   ];
   for (const [name, value] of rows) {
     const dt = document.createElement("dt");
     dt.textContent = name;
     const dd = document.createElement("dd");
-    dd.textContent = plainValue(value);
+    dd.textContent = typeof value === "number" ? tally(value) : plainValue(value);
     dd.setAttribute("data-key", name.toLowerCase().replace(/\W+/g, "_"));
     list.append(dt, dd);
   }
@@ -894,6 +894,13 @@ export function renderEvidence(payload) {
   status.className = "status-line";
   status.setAttribute("data-role", "status");
   status.textContent = statusLine(payload);
+  // `UX-2922`: a disagreement about the diagnosis or its recommendation is read before either is acted on.
+  const deciding = (payload?.violations ?? []).filter((row) => row?.decides);
+  if (deciding.length) {
+    const link = el("a", { href: "#violations", "data-role": "disagreements",
+      title: "With the diagnosis or its advice" }, deciding.length === 1 ? "1 verdict disagrees" : `${deciding.length} verdicts disagree`);
+    status.append(" \u00b7 ", link);
+  }
   section.append(status);
 
   const fold = document.createElement("details");
@@ -988,6 +995,35 @@ export const INCOMPLETE = {
 // and one chain folded at two different places would be two chains.
 export const PATH_HEAD = 6;
 export const PATH_TAIL = 3;
+const PATH_ROWS = PATH_HEAD + PATH_TAIL + 2;
+
+/** `UX-2924`: a chain's runs in chain order - an element drawn at rest, or a stretch folded behind one control.
+ *  The longest are drawn, at most `PATH_HEAD + PATH_TAIL`, in at most `PATH_ROWS` rows with their folds. */
+export function foldPath(detail) {
+  const took = (entry) => Number(entry?.duration_us) || 0;
+  if (detail.length <= PATH_HEAD + PATH_TAIL + 1) return detail.map((_, at) => ({ at }));
+  const byLength = detail.map((entry, at) => [took(entry), at]).filter(([us]) => us > 0)
+    .sort((a, b) => b[0] - a[0] || a[1] - b[1]).map(([, at]) => at);
+  const runsOf = (longest) => {
+    const runs = [];
+    detail.forEach((entry, at) => {
+      if (longest.has(at)) return runs.push({ at });
+      const idle = !took(entry), last = runs[runs.length - 1];
+      if (!last?.folded) return runs.push({ folded: [at], idle });
+      last.idle &&= idle;
+      return last.folded.push(at);
+    });
+    // A control in place of one element saves no room, so a stretch of one is drawn.
+    return runs.map((run) => run.folded?.length === 1 ? { at: run.folded[0] } : run);
+  };
+  // Elements that took alike lie scattered, and the gaps between them would be drawn as well: fewer are picked then.
+  let kept = PATH_HEAD + PATH_TAIL, runs = runsOf(new Set(byLength.slice(0, kept)));
+  while (runs.length > PATH_ROWS && kept > 1) runs = runsOf(new Set(byLength.slice(0, --kept)));
+  return runs;
+}
+
+/** What a fold's control says: how many, and that they took no time where they did not. */
+export const foldedLabel = ({ folded, idle }) => idle ? `${folded.length} took no time` : `+${folded.length} More`;
 
 /**
  * The critical path, drawn: the chain the report already prints as
@@ -1021,25 +1057,15 @@ export function renderCriticalPath(payload) {
   strip.className = "path-strip";
   strip.setAttribute("data-elements", String(detail.length));
 
-  const folded = detail.length > PATH_HEAD + PATH_TAIL + 1;
-  const head = folded ? detail.slice(0, PATH_HEAD) : detail;
-  const tail = folded ? detail.slice(detail.length - PATH_TAIL) : [];
-  const middle = folded ? detail.slice(PATH_HEAD, detail.length - PATH_TAIL) : [];
-
-  for (const entry of head) strip.append(pathBox(entry));
-  if (folded) {
-    const hidden = [];
-    for (const entry of middle) {
-      const box = pathBox(entry);
-      box.hidden = true;
-      hidden.push(box);
-      strip.append(box);
-    }
+  for (const run of foldPath(detail)) {
+    if (!run.folded) { strip.append(pathBox(detail[run.at])); continue; }
+    const hidden = run.folded.map((at) => pathBox(detail[at]));
+    for (const box of hidden) { box.hidden = true; strip.append(box); }
     const more = document.createElement("button");
     more.className = "path-more";
     more.setAttribute("type", "button");
-    more.setAttribute("data-folded", String(middle.length));
-    more.textContent = `+${middle.length} More`;
+    more.setAttribute("data-folded", String(hidden.length));
+    more.textContent = foldedLabel(run);
     // In place: the fold opens between the two ends rather than
     // scrolling the reader somewhere else.
     more.addEventListener("click", () => {
@@ -1048,7 +1074,6 @@ export function renderCriticalPath(payload) {
     });
     strip.append(more);
   }
-  for (const entry of tail) strip.append(pathBox(entry));
   section.append(strip);
   return section;
 }
@@ -1077,7 +1102,7 @@ function pathBox(entry) {
   });
   const time = document.createElement("span");
   time.className = "path-time num";
-  time.textContent = seconds(entry.duration_us ?? 0);
+  time.textContent = duration(entry.duration_us ?? 0);
   box.append(name, time);
 
   // UX-208 item 1: the popover, read from the published entry. Every
@@ -1085,12 +1110,12 @@ function pathBox(entry) {
   // share would pass, which is what the acceptance asks for.
   const detail = [
     entry.element_uid,
-    typeof entry.duration_us === "number" ? seconds(entry.duration_us) : null,
+    typeof entry.duration_us === "number" ? duration(entry.duration_us) : null,
     typeof entry.share_of_path === "number"
       ? `${(entry.share_of_path * 100).toFixed(1)}% of the path` : null,
     entry.element_kind ? `kind: ${entry.element_kind}` : null,
     typeof entry.realizable_saving_us === "number"
-      ? `fixing it saves ${seconds(entry.realizable_saving_us)}` : null,
+      ? `fixing it shortens the path by ${duration(entry.realizable_saving_us)}` : null,
   ].filter(Boolean).join(" \u00b7 ");
   box.setAttribute("title", detail);
   box.setAttribute("data-popover", detail);
@@ -1159,7 +1184,7 @@ export function renderBlastTree(payload) {
       const cost = document.createElement("span");
       cost.className = "blast-cost num";
       cost.setAttribute("data-raw", String(entry.measured_us));
-      cost.textContent = seconds(entry.measured_us);
+      cost.textContent = duration(entry.measured_us);
       row.append(cost);
     }
     list.append(row);

@@ -267,7 +267,7 @@ const all = (n, p, f = []) => { if (!n) return f; if (p(n)) f.push(n);
 const steps = all(node, (n) => n.attrs["data-step"]).map((n) => ({
   id: n.attrs["data-step"], from: n.attrs["data-follows-from"],
   argv: all(n, (c) => c.attrs["data-argv"])[0]?.attrs["data-argv"] }));
-const button = all(node, (n) => n.className === "copy-step")[0];
+const button = all(node, (n) => (n.className ?? "").startsWith("copy-step"))[0];
 if (button) button.listeners.click[0]();
 console.log(JSON.stringify({
   steps, copied, label: button?.textContent ?? null,

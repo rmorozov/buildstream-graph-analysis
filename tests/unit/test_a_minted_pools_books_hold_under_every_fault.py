@@ -189,7 +189,9 @@ def _timed(shape, whom, name):
     if held:
         relay, cont = held
         return [[relay, 0.4, "SIGSTOP"], ["-f mid.mk", 0.45], [relay, cont, "SIGCONT"]]
-    return [[KILLS[shape.startswith("chain")][whom], SUB_KILL_S]] if whom in ("sub", "top", "wrapper") else []
+    # UX-3065: the top make is up long before its sub-make's recipe has run; a SIGCONT is a wait and nothing more.
+    sub = [["in2.mk", SUB_KILL_S, "SIGCONT"]] if whom == "top" and shape in ("nested", "wrap") else []
+    return [*sub, [KILLS[shape.startswith("chain")][whom], SUB_KILL_S]] if whom in ("sub", "top", "wrapper") else []
 
 
 @pytest.fixture(scope="module")

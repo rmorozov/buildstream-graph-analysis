@@ -221,6 +221,34 @@ rows carry the same fact: `forced_style` and `forced_by`
 (`command_line` or `annotation`), absent when nothing forced the
 element or it was pinned.
 
+## Which build systems join
+
+With an auth in the sandbox, measured on 4 cores with a pool of 2:
+
+| build system | under the pool | what bounds it |
+|---|---|---|
+| make, autotools, cmake, meson, ninja, cargo | joins | the pool |
+| libtool | nothing to do: it starts one compiler per call | the make above it |
+| ninja's `jobserver_pool.py` (GNOME's meson and cmake elements) | its command joins our pool (`UX-3061`); a count below the element's width runs the script and its own pool | the pool, or that count |
+| bazel | never: it clears its actions' environment, `MAKEFLAGS` with it | `--jobs`; `auto` tracing records its actions (`UX-3062`) |
+| go, scons, waf, samurai | never: no client in them | their own `-j`; `GOFLAGS=-p=N` for go |
+
+A composed `JOBS` that is a bare number stays as it was, because the recipe
+writes the flag (`-j ${JOBS}`, `--jobs=${JOBS}`); `-jN` is emptied, and the
+flag goes with it (`UX-3060`). To hold bazel to `max-jobs`:
+
+```yaml
+environment:
+  JOBS: "%{max-jobs}"
+environment-nocache:
+- JOBS
+variables:
+  bazel-build-local: "--jobs=${JOBS}"
+```
+
+`--jobs=%{max-jobs}` works too, and costs a rebuild on every host with another
+width: BuildStream keys the command's text.
+
 ## A sub-make's own `-jN`
 
 A recipe's `make -j8` (or `$(MAKE) -j8`) under the pool would otherwise leave it with a pool of its own

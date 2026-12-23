@@ -43,3 +43,12 @@ memory alone and one a scan that a line's bound holds.
 - low · `tools/native_trace/bwrap_shim.py` · unrun-mode · removing the metrics file's directory, a hard link out of it and `test ! -e` on it fail under `redirect` alone, on main too · `bw.sh: rc 1, 0 with it off`
 - low · `tools/native_trace/recc_cost.py` · identity · a sandbox that writes another's nonce on its own row takes its counters, on main too · `forge.py: 6 hits for 3 reccs, reason set`
 - low · `tools/native_trace/recc_cost.py` · identity · a tag value that ends in a counter's `:v|c` just where its line was cut reads as that counter · `459 of 300,000 torn lines; recc.action_cache_hit,z=x:1|c counts a hit`
+
+## Agents
+
+| role | model | effort | task | outcome | tokens | tool calls | wall | cost |
+|---|---|---|---|---|---|---|---|---|
+| breaker | opus-5-6 | unknown | UX-1972..UX-1993 design | 5 Highs, each fixed or accepted | 82k | 15 | 17.8 m | $1.01 |
+| breaker | opus-5-6 | unknown | UX-1972..UX-1993 code, three passes | 1 High, 4 Mediums, all fixed; Lows in the round document | 477k | 57 | 32 m | $5.28 |
+| verifier | sonnet-5-6 | unknown | UX-1972..UX-1993 | HOLD on 2 rows, 3 documents wrong, 7 green mutations: all answered | 747k | 59 | 48.1 m | $3.03 |
+| session | opus-5-6 | unknown | UX-1972..UX-1993, UX-3200, UX-3201 | designed, built, read on a real BuildStream build | 938k | 258 | 181.7 m | $20.64 |

@@ -628,27 +628,22 @@ class TestTheTracerRefusesWhatThePatchCannotServe:
 
         return bst_patch_refusal
 
-    def test_each_of_the_five_names_its_flag(self, refusal, monkeypatch):
-        monkeypatch.delenv("BGA_ADMISSION", raising=False)
+    def test_each_of_the_four_names_its_flag(self, refusal):
         assert refusal(None, "dynamic", None, self.BST).count("\n") == 0
         assert "--jobserver auto|N" in refusal(None, "dynamic", None, self.BST)
         assert "--jobserver-pool fixed" in refusal(4, "fixed", None, self.BST)
         assert "needs `bst` itself" in refusal(4, "dynamic", None, ["make"])
         assert "--plan" in refusal(4, "dynamic", "p.json", self.BST)
-        monkeypatch.setenv("BGA_ADMISSION", "1")
-        assert "BGA_ADMISSION=1" in refusal(4, "dynamic", None, self.BST)
 
     def test_a_proc_not_this_namespaces_refuses(self, refusal, monkeypatch):
         """UX-2220: the keeper finds bst's orphans in `/proc`; one of another pid namespace names none."""
         from tools import bst_native_build_tracer as tracer
 
-        monkeypatch.delenv("BGA_ADMISSION", raising=False)
         assert tracer._own_proc() is True
         monkeypatch.setattr(tracer, "_own_proc", lambda: False)
         assert "needs this pid namespace's /proc" in refusal(4, "dynamic", None, self.BST)
 
-    def test_a_servable_capture_and_an_absent_switch_pass(self, refusal, monkeypatch):
-        monkeypatch.delenv("BGA_ADMISSION", raising=False)
+    def test_a_servable_capture_and_an_absent_switch_pass(self, refusal):
         assert refusal(4, "dynamic", None, self.BST) is None
 
     def test_capture_run_refuses_a_bst_that_is_not_pip_s_before_anything_is_captured(
@@ -658,7 +653,6 @@ class TestTheTracerRefusesWhatThePatchCannotServe:
 
         _script(tmp_path / "bin" / "bst", "#!/bin/bash", "echo stock\n")
         monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
-        monkeypatch.delenv("BGA_ADMISSION", raising=False)
         code = tracer.main(
             [
                 "run",
@@ -767,7 +761,6 @@ class TestTheSnapshotTakesTheSwitchToo:
             return 0
 
         monkeypatch.setattr(tracer, "main", fake)
-        monkeypatch.delenv("BGA_ADMISSION", raising=False)
         return calls
 
     def test_take_snapshot_passes_the_flag_only_when_given(self, tmp_path, recorded):

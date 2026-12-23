@@ -98,11 +98,9 @@ def refusal(facts: dict) -> Optional[str]:
         path = facts.get(flag)
         if path and ".modelled." not in os.path.basename(path):
             return f"--{flag.replace('_', '-')} {path!r} must carry .modelled. (a name that says so)"
-    for flag in ("run_dir", "json", "plan", "admission"):
+    for flag in ("run_dir", "json", "plan"):
         if facts.get(flag):
-            return f"a modelled capture refuses --{flag.replace('_', '-')}" + (
-                " (BGA_ADMISSION=1)" if flag == "admission" else ""
-            )
+            return f"a modelled capture refuses --{flag.replace('_', '-')}"
     if facts.get("no_hook") and facts.get("jobserver") and facts.get("pool") != "fixed":
         return (
             "--model-no-hook is refused where a controller runs (P6-1): without the hook's END lines the "

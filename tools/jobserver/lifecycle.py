@@ -1,7 +1,7 @@
 """UX-1511: the pool from its first open to its last close - the vault, the workers, the proxies, their fds.
 
 `with Pool(spec) as pool:` opens the vault, starts the controller, creates the proxies and starts the
-brokers; a raise part way closes what was opened. `pool.env()` is the sandbox's variables, `None` for
+broker; a raise part way closes what was opened. `pool.env()` is the sandbox's variables, `None` for
 one to unset. `pool.stop()` stops the workers once, in `PoolShutdown`'s order, and returns a frozen
 `PoolStopped`. `__exit__` runs any step no stop began, closes each fd once through `PoolShutdown.close` - a
 worker past its join keeps its own and closes them as it exits - and unlinks the vault FIFO. A close
@@ -15,7 +15,6 @@ import tempfile
 from typing import Optional
 
 from ._io import create_jobserver_proxies, open_jobserver
-from .admission import AdmissionBroker
 from .audit import AUDITED_ENV, wrapper_audit_owned
 from .broker import Broker
 from .controller import PoolController
@@ -38,7 +37,6 @@ class PoolSpec:
     capacity: Optional[int] = None
     ledger_path: Optional[str] = None
     controller_paths: dict = dataclasses.field(default_factory=dict)
-    admission: bool = False
     elements: Optional[dict] = None
     plan: Optional[dict] = None
     broker_scratch: dict = dataclasses.field(default_factory=dict)
@@ -62,7 +60,6 @@ class PoolStopped:
 
     controller_stopped: Optional[bool] = None
     broker: Optional[BrokerCounts] = None
-    admission_grants: int = 0
 
 
 def builds_floor(ceiling: int) -> int:
@@ -76,8 +73,7 @@ class Pool:
         self.fifo: Optional[str] = None
         self._vault: Optional[int] = None
         self._proxies: dict = {}
-        self._admission_proxies: dict = {}
-        self._controller = self._broker = self._admission = None
+        self._controller = self._broker = None
         self._teardown: Optional[PoolShutdown] = None  # one, so a re-entered stop runs only steps never begun
         self._stopped: Optional[PoolStopped] = None
         self._latches: list = []  # UX-2220: keepers' D pipes, closed with the pool's fds
@@ -132,11 +128,6 @@ class Pool:
         scratch = {**spec.broker_scratch, "proxies_dir": self._dir("proxies")}
         self._broker = Broker(self._vault, self._proxies, spec.plan, ledger_path=ledger, scratch=scratch)
         self._broker.start()
-        if spec.admission:
-            _create(spec.elements, self._dir("admission_proxies"), self._admission_proxies)
-            requests = os.path.join(self._dir("admission_proxies"), "requests.jsonl")
-            self._admission = AdmissionBroker(self._vault, self._admission_proxies, spec.plan, requests, ledger)
-            self._admission.start()
 
     def _open_tickets(self) -> int:
         self.tickets_path = os.path.join(tempfile.mkdtemp(prefix="bga-tickets-"), "tickets")  # never in the bind
@@ -146,12 +137,9 @@ class Pool:
         return self._tickets
 
     def env(self) -> dict:
-        admission = self.spec is not None and self.spec.admission
         return {
             "BST_TRACE_JOBSERVER": self.fifo,
-            "BST_TRACE_ADMISSION_POOL": self.fifo if admission else None,
             "BST_TRACE_PROXY_DIR": self._dir("proxies") if self._broker is not None else None,
-            "BST_TRACE_ADMISSION_BROKER_DIR": self._dir("admission_proxies") if self._admission is not None else None,
             AUDITED_ENV: "1" if wrapper_audit_owned(self._controller, self._broker) else None,
             "BGA_BST_PATCH_FLOOR": str(builds_floor(self.spec.width)) if self.spec and self.spec.patched else None,
             "BGA_BST_PATCH_TICKETS": self.tickets_path if self._tickets is not None else None,
@@ -166,7 +154,7 @@ class Pool:
 
     def _shutdown(self) -> PoolShutdown:
         if self._teardown is None:
-            self._teardown = PoolShutdown(self._controller, self._broker, self._admission)
+            self._teardown = PoolShutdown(self._controller, self._broker)
         return self._teardown
 
     def stop(self) -> PoolStopped:
@@ -197,13 +185,12 @@ class Pool:
         return PoolStopped(
             self._controller.stopped if self._controller is not None else None,
             counts,
-            self._admission.grants if self._admission is not None else 0,
         )
 
     def _close_fds(self) -> None:
-        fds = [*self._proxies.values(), *self._admission_proxies.values(), self._vault, *self._latches]
+        fds = [*self._proxies.values(), self._vault, *self._latches]
         fds += [fd for fd in (self._tickets, self._scarce) if fd is not None]
-        self._proxies, self._admission_proxies, self._vault, self._latches = {}, {}, None, []  # forgotten first
+        self._proxies, self._vault, self._latches = {}, None, []  # forgotten first
         self._tickets = self._scarce = None
         self._shutdown().close(*fds)
 

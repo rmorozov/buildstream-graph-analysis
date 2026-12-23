@@ -12,7 +12,7 @@ from tools.jobserver import _io
 
 def _killed_holder_then_stop(tmp_path, monkeypatch, fail):
     """`fail`: None, "EIO" at the stop audit's ledger open, or "ENOENT" - the ledger moved away for that open alone."""
-    harness = Harness(tmp_path, monkeypatch, solo=True, ceiling=10, admission=False)
+    harness = Harness(tmp_path, monkeypatch, solo=True, ceiling=10)
     client = harness.spawn()
     harness.take(client, 1)
     harness.acquire(client)

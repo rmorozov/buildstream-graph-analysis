@@ -125,7 +125,7 @@ def test_the_build_wall_is_timed_around_the_build_alone():
         )
     ]
     called = {getattr(n.func, "id", None) for n in ast.walk(timed) if isinstance(n, ast.Call)}
-    assert "run_wrapped" in called
+    assert "_logged_build" in called
     assert not called & {"compile_hook", "compile_spine", "census_project"}
 
 

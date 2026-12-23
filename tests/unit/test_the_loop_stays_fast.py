@@ -224,7 +224,9 @@ class TestTheSelectorStillSelects:
     # `UX-2551` and `UX-2550` add one file each naming `bga.cli`: max 252 over 1166.
     # Round 253's export guards: max 253 over 1182.
     # Round 255's daemon guard runs `bga analyze`: max 254 over 1185.
-    CEILING = {"median": 48, "p90": 79, "max": 254}
+    # Round 251 adds two files naming `bga.cli`, then `UX-2681`'s one: p90 80, max 255 over 1188.
+    # Both on one tree: max 256 over 1189.
+    CEILING = {"median": 48, "p90": 80, "max": 256}
     POPULATION_FLOOR = 60
     #: `UX-645`: **13 census + 14 of your own**. The census floor is
     #: inside this bound because those files run - the figure is what

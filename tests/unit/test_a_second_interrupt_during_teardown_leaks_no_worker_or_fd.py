@@ -35,7 +35,7 @@ def _fifo_fds() -> set:
 def _spec(tmp_path) -> PoolSpec:
     plan = {element: 10 * i for i, element in enumerate(ELEMENTS)}
     ledger = str(tmp_path / "ledger.jsonl")
-    return PoolSpec(4, str(tmp_path), ledger_path=ledger, elements=ELEMENTS, plan=plan, admission=True)
+    return PoolSpec(4, str(tmp_path), ledger_path=ledger, elements=ELEMENTS, plan=plan)
 
 
 def test_a_second_interrupt_inside_close_leaves_no_fifo_fd_open(tmp_path, monkeypatch):
@@ -108,7 +108,7 @@ def test_a_real_signal_inside_close_waits_for_its_end(tmp_path, monkeypatch, sig
     try:
         with pytest.raises(KeyboardInterrupt), Pool(_spec(tmp_path)):
             jobserver_harness.patch_actors(monkeypatch, "_fd_identity", identity)
-        assert len(calls) == 18, "both passes over the 9 fds ran: the signal waited for close's end"
+        assert len(calls) == 10, "both passes over the 5 fds ran: the signal waited for close's end"
         assert not _fifo_fds() - before
         expected = _as_the_tracer_does if sig == signal.SIGTERM else signal.default_int_handler
         assert signal.getsignal(sig) is expected, "the handler is given back"

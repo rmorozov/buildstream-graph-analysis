@@ -140,6 +140,8 @@ FAKE_CAPTURE = textwrap.dedent(
     argv = sys.argv[1:]
     with open(os.environ["FAKE_ARGV_LOG"], "a") as log:
         log.write(json.dumps(["capture", "run", *argv]) + "\\n")
+    with open(os.environ["FAKE_ARGV_LOG"] + ".admission", "w") as log:
+        log.write(repr(os.environ.get("BGA_ADMISSION")))
     run_dir = argv[argv.index("--run-dir") + 1]
     shutil.copytree(os.environ["FAKE_CAPTURE_SOURCE"], run_dir)
     """
@@ -264,6 +266,20 @@ class TestCapture:
         argv = json.loads(pilot.argv_log.read_text().splitlines()[0])
         assert argv[argv.index("--jobserver") + 1] == "off"
         assert "--trace-opens" not in argv
+
+    @pytest.mark.parametrize("pool", ["auto", "4"])
+    def test_admission_with_a_pool_is_refused_before_any_build(self, pilot, pool):
+        done = pilot.run("capture", PILOT_ADMISSION="on", PILOT_JOBSERVER=pool)
+
+        assert done.returncode == 2 and "BGA_ADMISSION=1 was removed" in done.stderr, done.stderr
+        assert not pilot.argv_log.exists() and not (pilot.kept / "builds.tsv").exists()
+
+    @pytest.mark.parametrize("admission", ["on", "off"])
+    def test_without_a_pool_the_build_runs_and_the_kit_unsets_the_variable(self, pilot, admission):
+        done = pilot.run("capture", PILOT_ADMISSION=admission, PILOT_JOBSERVER="off", BGA_ADMISSION="1")
+
+        assert done.returncode == 0, done.stderr
+        assert Path(f"{pilot.argv_log}.admission").read_text() == "None"
 
     def test_an_unsampled_review_build_runs_without_bga(self, pilot):
         done = pilot.run("capture", PILOT_REVIEW_SAMPLE="0")

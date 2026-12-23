@@ -1,6 +1,6 @@
-"""UX-1462 review 3: a token a broker reads off the vault is booked the moment it is read, so a read
+"""UX-1462 review 3: a token the broker reads off the vault is booked the moment it is read, so a read
 that fails part-way, or anything later in the tick that raises, never loses it: it is handed out,
-or sent home on the next tick or at stop. Real FIFOs; both brokers.
+or sent home on the next tick or at stop. Real FIFOs.
 """
 
 import errno
@@ -8,7 +8,7 @@ import json
 import os
 
 from tests import jobserver_harness
-from tools.jobserver import _io, admission, controller
+from tools.jobserver import _io, controller
 from tools.jobserver import broker as broker_mod
 
 CEILING = 4  # the vault holds CEILING - 1
@@ -77,43 +77,3 @@ def test_a_tick_raising_after_its_read_sends_the_tokens_home(tmp_path, monkeypat
     broker.stop()
     final = _final(ledger)
     assert (final["vault"], final["debt"], final["balanced"]) == (CEILING - 1, 0, True), "sent home at stop"
-
-
-def _admission(tmp_path):
-    _, vault, _ = _io.open_jobserver(CEILING, str(tmp_path))
-    proxies = _io.create_jobserver_proxies(str(tmp_path / "ax"), {"a.bst": "make"})
-    requests = tmp_path / "requests.jsonl"
-    requests.write_text('{"element": "a.bst", "pid": 7, "t": 0}\n', encoding="utf-8")
-    return admission.AdmissionBroker(vault, proxies, {"a.bst": 0}, str(requests)), vault, proxies["a.bst"]
-
-
-def test_an_admission_read_failing_part_way_loses_nothing(tmp_path, monkeypatch):
-    broker, vault, a = _admission(tmp_path)
-    _eio_from_second_read(monkeypatch, vault)
-    assert _step(broker.tick) is None
-    assert (_n(vault), _n(a)) == (CEILING - 2, 1), "the one read admitted a.bst"
-
-
-def test_an_admission_tick_raising_after_its_read_loses_nothing(tmp_path, monkeypatch):
-    broker, vault, a = _admission(tmp_path)
-
-    def unrankable(_element):
-        raise RuntimeError("slack")
-
-    monkeypatch.setattr(broker, "slack_for", unrankable)
-    assert isinstance(_step(broker.tick), RuntimeError)
-    monkeypatch.undo()
-    broker.tick()
-    assert _n(vault) + _n(a) == CEILING - 1, "admitted, or sent home"
-
-
-def test_an_admission_stop_sends_its_unsent_tokens_home(tmp_path, monkeypatch):
-    broker, vault, a = _admission(tmp_path)
-    real = os.write
-    jobserver_harness.patch_actors(monkeypatch, "_PUT_WAIT_S", 0.01)
-    monkeypatch.setattr(_io.os, "write", lambda fd, data: 0 if fd == vault else real(fd, data))
-    broker.tick()
-    assert (_n(vault), _n(a), broker.unsent) == (0, 1, CEILING - 2), "the vault refused the two left over"
-    monkeypatch.undo()
-    broker.stop()
-    assert (_n(vault), _n(a), broker.unsent) == (CEILING - 1, 0, 0), "stop sends them home, and the unread grant"

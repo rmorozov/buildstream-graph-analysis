@@ -392,7 +392,7 @@ class TestTheCaptureAsksForIt:
         ]
         assert len(withs) == 1, "no single `with sampler:` in run_traced_build"
         called = {n.func.id for n in ast.walk(withs[0]) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
-        assert "run_wrapped" in called, (
+        assert "_logged_build" in called, (
             "the sampler does not wrap the build, so its series describes "
             "some other interval than the one being measured"
         )

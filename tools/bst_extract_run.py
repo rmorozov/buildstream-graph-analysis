@@ -910,7 +910,7 @@ def extract_run(
         # time, so its duration is not a measurement. Recorded as its own
         # flag rather than as a fake failed element, because nothing
         # *failed*; the user stopped it.
-        "interrupted": bool(interrupted),
+        "interrupted": bool(interrupted or converter.cut_builds),  # UX-2682: a log with no end is no finished build's
     }
     # UX-185: whether the machine slept while this ran. Read from the
     # wrapper's own clock pair, so a log kept and extracted later still

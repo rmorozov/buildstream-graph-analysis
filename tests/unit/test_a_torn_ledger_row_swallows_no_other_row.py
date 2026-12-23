@@ -268,25 +268,25 @@ def test_a_final_row_that_reads_the_vault_above_the_pool_states_the_surplus(tmp_
 TORN_SHIM_ROW = """import resource, sys
 from tools.native_trace import bwrap_shim
 resource.setrlimit(resource.RLIMIT_FSIZE, (int(sys.argv[2]), int(sys.argv[2])))
-print(bwrap_shim._append_request(sys.argv[1], {"event": "withdraw", "element": "x.bst", "pid": 11, "t": 1.0}))
+print(bwrap_shim._append_framed(sys.argv[1], {"event": "exited", "element": "x.bst", "pid": 11, "t": 1.0}))
 """
 
 
 @pytest.mark.parametrize("short", [1, 2, 30])
-def test_a_shim_request_cut_short_is_read_iff_the_shim_says_it_was_written(tmp_path, short):
-    """The admission shim's `requests.jsonl` (the second review's torn `withdraw`): framed as the ledger is."""
-    requests = tmp_path / "requests.jsonl"
+def test_a_shim_row_cut_short_is_read_iff_the_shim_says_it_was_written(tmp_path, short):
+    """The shim's own append (the second review's torn row): framed as the ledger is."""
+    decisions = tmp_path / "decisions.jsonl"
     first = {"element": "x.bst", "pid": 11, "t": 0.5}
-    assert bwrap_shim._append_request(str(requests), first)
-    size = requests.stat().st_size
-    limit = size + size + len('"event": "withdraw", ') - short  # the withdraw's frame, `sort_keys` and all
-    argv = [sys.executable, "-c", TORN_SHIM_ROW, str(requests), str(limit)]
+    assert bwrap_shim._append_framed(str(decisions), first)
+    size = decisions.stat().st_size
+    limit = size + size + len('"event": "exited", ') - short  # the second row's frame, `sort_keys` and all
+    argv = [sys.executable, "-c", TORN_SHIM_ROW, str(decisions), str(limit)]
     landed = subprocess.run(argv, capture_output=True, text=True, check=True, cwd=REPO).stdout.strip() == "True"
     later = {"element": "y.bst", "pid": 22, "t": 2.0}
-    assert bwrap_shim._append_request(str(requests), later)
-    rows, _offset = _io._complete_rows(str(requests), _io._START)
-    withdraw = [{"element": "x.bst", "event": "withdraw", "pid": 11, "t": 1.0}] if landed else []
-    assert landed is (short == 1) and [row for row in rows if row] == [first, *withdraw, later], requests.read_bytes()
+    assert bwrap_shim._append_framed(str(decisions), later)
+    rows, _offset = _io._complete_rows(str(decisions), _io._START)
+    torn = [{"element": "x.bst", "event": "exited", "pid": 11, "t": 1.0}] if landed else []
+    assert landed is (short == 1) and [row for row in rows if row] == [first, *torn, later], decisions.read_bytes()
 
 
 def test_a_helper_row_torn_inside_a_utf8_character_stops_no_reader(tmp_path, helper):

@@ -16,7 +16,7 @@ keeps it off stdio; one whose backslashed auth word, or relative word after -C, 
 plain, no spin. UX-2391: a dead `3,4` after the live word peaks at 4 on every route, by path too. UX-2390: where jsgate is
 loaded, a held or relayed 4.4.1 with fds 1+2 closed ends `echo x >&2` rc 2 under every -O mode. UX-2393: a held or
 gated make whose pair names a closed fd 2, in any spelling, leaves every token where it was and does not spin, under -O,
-with a makefile remade, and with a `+` sub-make, a 4.4.1 too.
+with a makefile remade, and with a `+` sub-make, a 4.4.1 too; under -O its jobs keep a stderr to write to.
 """
 
 import os
@@ -279,6 +279,35 @@ def test_a_pair_naming_the_filled_fd_2_is_refused_in_every_shape(tmp_path, makes
     ran = (tmp_path / "ran").read_text().count("j")
     assert (proc.returncode, back, ran) == (0, b"+++", 6), (proc.returncode, back, ran)
     assert spent < 0.5, f"{spent:.2f} s of CPU for six sleeps"
+
+
+TELLS = "@echo t >&2 && echo $@ >> ran\n"
+SAYS = {  # jobs that write to stderr, and how many
+    "at once": (f"all: a b c d\na b c d: ; {TELLS}", 4),
+    "in turn": (f"all: b\na: ; {TELLS}b: a ; {TELLS}", 2),
+    "$(shell)": ("X := $(shell echo y >&2 && echo x >> ran)\nall: ; @:\n", 1),
+    "remade include": (
+        "all: ; @:\ninclude i.mk\ni.mk: ; "
+        "@echo t >&2 && echo g >> ran && echo '$$(shell echo y >&2 && echo x >> ran)' > $@\n",
+        2,
+    ),
+}
+
+
+@pytest.mark.parametrize("opts", ["-Otarget", "-Oline", "-Orecurse"])
+@pytest.mark.parametrize("close", [(1, 2), (0, 1, 2)], ids=["fds 1+2", "fds 0+1+2"])
+@pytest.mark.parametrize("shape", SAYS)
+@pytest.mark.parametrize("version", ["4.2.1", "4.3"])
+def test_a_job_under_o_keeps_the_stderr_the_filled_fd_2_gives_it(tmp_path, makes, gate, version, shape, close, opts):  # noqa: F811
+    """make finds fd 2 open for each job, though its output lock is on fd 2 and its temp files may sit on fd 1."""
+    text, jobs = SAYS[shape]
+    jobs -= opts == "-Orecurse" and "shell" in text  # make gives a $(shell) no stderr there, plain make neither
+    (tmp_path / "M").write_text(text)
+    env = {"PATH": os.environ["PATH"], "LD_PRELOAD": gate}
+    argv = [makes(version) / "make", "-f", "M", "-j2", opts]
+    proc = subprocess.run(argv, cwd=tmp_path, env=env, timeout=60, preexec_fn=_closing(close))
+    ran = (tmp_path / "ran").read_text().split() if (tmp_path / "ran").exists() else []
+    assert (proc.returncode, len(ran)) == (0, jobs), (proc.returncode, ran)
 
 
 @pytest.mark.parametrize("version", VERSIONS)

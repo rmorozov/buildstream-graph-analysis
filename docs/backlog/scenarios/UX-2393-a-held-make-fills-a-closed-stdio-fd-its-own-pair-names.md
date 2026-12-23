@@ -1,6 +1,6 @@
 # UX-2393: a held make fills a closed stdio fd its own pair names
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 233 (lane S), Codex on #436 (P2, 68f8e79f1) and two breaker passes on its fixes, 2026-12-19 (`laneS-round-233/attacks-codex.md`, `attacks-codex2.md`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 233 (lane S), Codex on #436 (P2, 68f8e79f1) and two breaker passes on its fixes, 2026-12-19 (`laneS-round-233/attacks-codex.md`, `attacks-codex2.md`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py
 
@@ -49,27 +49,30 @@ crash 4.2/4.3 under -O, whichever auth make actually uses.
 ```text
 Route:     decide at make's own call, where jsgate is loaded; hold only where it is not.
            (1) jsgate fills a closed fd 2 for 4.2-4.3 (fds 1+2 closed) with /dev/null, read-only and always close-on-exec,
-             whatever any word names, and answers make's `fcntl(2, F_GETFD)` with EBADF, the truth, unless the call before
-             was make's F_GETFD of fd 1: STREAM_OK(stdout), then STREAM_OK(stderr). output_init's lone look at fd 1, right
-             after it set fd 2's flags, does not count. `stdio_named` and its word readers go: no spelling is parsed.
+             whatever any word names, and answers make's `fcntl(2, F_GETFD)` with EBADF, the truth, only where make parses
+             a pair: when its previous fcntl was an F_GETFD that succeeded (the pair's first fd), or output_init's lone
+             F_GETFD of fd 1 right after its F_SETFL on fd 2 (fd 2 is the pair's first). Everywhere else fd 2 is open, as
+             on main. `stdio_named` and its word readers go: no spelling is parsed.
            (2) `as --hold` and `relay` ask the probe before `stdio_hold`, only with two or more of fds 0-2 closed:
              jsgate answers `g` (gated), `l` (loaded in a GNU make, no pool) or `n`. On `g` or `l` nothing is filled,
              the lift and (1) serve make. With no answer (static, musl, preload off) the hold stays as it is.
 Rejected:  - UX-2291's two parses, each a new High. - Leave fd 2 closed when unsure: 4.2-4.3 recurse under -O.
            - Built first, two passes with a new High (UX-1905): let the pair pass and send make's `+` on fd 2 back to
-             the FIFO. A child has no such redirect, and with no /proc there is no way back.
+             the FIFO. A child has no such redirect, and with no /proc there is no way back. - Built second: fd 2 open
+             only right after a closed fd 1. make's lock on fd 2, or a temp file on fd 1, comes between (pass 4).
 Files:     tools/jobserver/client/jsgate.c, tools/jobserver/client/token.c, docs/design/jobserver-protocol.md
 Size:      about 60 added, 60 removed
 Guard:     tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py: the filing's cells
-Mutation:  the real answer always; EBADF always; output_init's look counted; the filler inherited; `l` read as no answer
+Mutation:  open always; EBADF always; output_init's look unknown; any call between refuses; the filler inherited
 Class:     product
 Invariant: a 4.2-4.3 with fds 1+2 closed uses a pair only if plain make would; no process but make sees the filler
-Proof:     who asks F_GETFD of fd 2 (4.2.1 and 4.3 sources): STREAM_OK twice, each right after a closed fd 1; the
-           parse of the pair; the pair's own upkeep, unreached once it is refused. libc's own calls pass by.
+Proof:     who asks F_GETFD of fd 2 (4.2.1 and 4.3 sources): STREAM_OK(stderr), right after a failed look at fd 1 or a
+             temp file's F_SETFD, never a success; the parse, by `||` right after a success on `r,2`, right after
+             output_init on `2,w` (no message comes between); the pair's own upkeep, unreached once it is refused.
            is this the filled make: getpid(); a re-exec starts with fd 2 closed and fills again.
            is jsgate in the make about to run: its own answer from that image, as UX-1859.
 Residual:  a make jsgate cannot load in keeps today's hold: such a pair then loses its tokens (the filing), and UX-2390.
-           A distribution that reorders those calls in output.c is not seen.
+           A distribution that reorders those calls is not seen: `2,w` then costs CPU, no token.
 Split:     one track with UX-2390, UX-2391 and UX-2392: one file
 ```
 
@@ -116,6 +119,14 @@ Drivers in `/mnt/project-files/lane-w-round-258/attacks/`; none in the repo.
 The architect's matrix over the new code: 2 versions, 5 pairs, 5 shapes, 4 -O modes, with and without /proc and `-j4`: 800
 cells, no token lost, every rc 0, peak 1 without a `-j4` and 4 with it. Plain make ends rc -11 in 500 of them.
 
+### Pass 4, on the redesign (breaker, `af6acfbd1`)
+
+1. jsgate.c · under -O a job after one that wrote to stderr got no stderr and failed: make's output lock is an fcntl on
+   fd 2 (`t.py`, `chain`). **High.** 2. With fds 0+1+2 closed the second of two such jobs failed: make's temp file sits on
+   fd 1. **High.** 3. A `$(shell)` read while the makefile sits on fd 1 lost its stderr. **Medium.** Back to the
+   architect; answered by turning the rule round: EBADF at the parse alone, checked against both sources. `t.py` now
+   ends as main in all 24 cells, and the 800 are as before.
+
 ## Outcome (round 258, 2026-12-23) — 🟢 Done
 
 **Premise:** held, on 4.2.1, 4.3 and 4.4.1.
@@ -134,14 +145,15 @@ no /proc             rc 2, 0 of 3 back     rc 0, 3        rc 0, 3
 -Orecurse, no -jN    rc 0                  rc 0           plain make: 4.3 crashes, 4.2.1 never ends
 ```
 
-### Mutations verified red and reverted (8)
+### Mutations verified red and reverted (11)
 
 | mutation | reddened |
 |---|---|
 | the hold taken whatever the probe says; `l` read as no answer | the held pair cells |
 | fd 2 always answers for the filler | the pair cells |
-| fd 2 always answers closed | the -O cells and the held sub-make |
-| output_init's look at fd 1 counted | the pairs that read fd 2: a core spun |
+| fd 2 always answers closed; a failed look counted as a success | the -O cells and the held sub-make |
+| output_init's look at fd 1 unknown | the pairs that read fd 2: a core spun |
+| the lock on fd 2 taken for its flags; any call between refuses | a job under -O keeps its stderr |
 | the filler inherited | the client below; a gated make's own fds |
 | fd 2 answers closed though nothing filled it | a live pool on fd 2 |
 | `fcntl64` not exported | its own cell |

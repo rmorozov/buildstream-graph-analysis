@@ -157,7 +157,7 @@ static int fd_word(const char *s, const char *end)
 
 static int g_lift; /* bit k: fd k was closed when a GNU make started */
 static pid_t g_fill; /* the make whose closed fd 2 is our /dev/null */
-static int g_asked; /* its last fcntl: 1 when an F_GETFD of fd 1, 2 when one that sets fd 2's flags */
+static int g_asked; /* its last fcntl: 1 F_SETFL of fd 2, 2 output_init's look at fd 1 after it, 3 an fd found open */
 static int g_sniped; /* UX-2672: this make is a 4.2: a pool read that finds nothing would block, or end it on EAGAIN */
 static int g_named[2] = {-1, -1}; /* the fds MAKEFLAGS' auth names: make may close them, so no gate fd lands there */
 
@@ -961,22 +961,28 @@ static ssize_t swallow(int fd)
     return 1;
 }
 
-/* UX-2393: our fd 2 is there for make's STREAM_OK alone, which asks for it right after a fd 1 it found closed. For the
- * rest it is the closed fd it was: a pair naming it is refused, as plain make refuses it, and no token is read that
- * cannot go back. output_init's own look at fd 1, right after it set fd 2's flags, is followed by no such ask. */
+/* UX-2393: our fd 2 is there for make's STREAM_OK, which asks for it after a fd 1 it found closed, or after other calls.
+ * The parse of a pair asks for it right after the pair's first fd, found open, or, as that first fd, right after
+ * output_init: there it is the closed fd it was, and the pair is refused as plain make refuses it. */
 static int asked(int fd, int cmd, void *arg)
 {
     if (!r_fcntl)
         resolve();
-    if (g_fill && getpid() == g_fill) {
-        int before = g_asked;
-        g_asked = cmd == F_GETFD ? fd == 1 && before != 2 : fd == 2 ? 2 : 0;
-        if (cmd == F_GETFD && fd == 2 && before != 1) {
-            errno = EBADF;
-            return -1;
-        }
-    }
-    return r_fcntl(fd, cmd, arg);
+    if (!g_fill || getpid() != g_fill)
+        return r_fcntl(fd, cmd, arg);
+    int before = g_asked, k = -1;
+    g_asked = 0;
+    if (cmd == F_GETFD && fd == 2 && before >= 2)
+        errno = EBADF;
+    else
+        k = r_fcntl(fd, cmd, arg);
+    if (cmd == F_SETFL && fd == 2)
+        g_asked = 1;
+    else if (cmd == F_GETFD && k >= 0)
+        g_asked = 3;
+    else if (cmd == F_GETFD && fd == 1 && before == 1)
+        g_asked = 2;
+    return k;
 }
 
 #define ASKED(name)                                                                                                    \

@@ -432,6 +432,15 @@ with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
 
+Updated 2026-12-23 (after `UX-3067`), covering two changes to this
+document from two lanes, and this entry itself. The `bga whatif` row
+says slots where it said builder slots (`UX-2822`); the `bga capture` row
+names `tools/native_trace/bazel_clients.py`, the fold that counts per
+element the bazel clients that build (`UX-3063`). No contract moved. The
+figures are re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**31 emitted ids**.
+
 Updated 2026-12-23 (after `UX-3063`), covering two changes to this
 document, the second this entry itself. The `bga capture` row names
 `tools/native_trace/bazel_clients.py`, the fold that counts per element the

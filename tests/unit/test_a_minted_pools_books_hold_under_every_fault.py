@@ -43,6 +43,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import termios
 import threading
 import time
@@ -341,13 +342,21 @@ class Sampler:
         return max((sum(d for t, d in events if t <= at) + free for at, free in self.samples), default=0)
 
 
+def _no_disk():
+    """A tmpfs for what a handshake writes, the ledger and stderr: UX-2697, an append there waited 59 ms on a busy
+    disk, which is no wait on the relay. None where this host has no writable one."""
+    return "/dev/shm" if os.access("/dev/shm", os.W_OK | os.X_OK) else None
+
+
 def run_cell(tmp_path, makes, helper, preload, version, shape, whom, site, kind, mode, name="", direct=None):
     """One seed to quiescence: (driver result, relay log, jobs log, jobs expected, vault bytes, ledger rows, stderr);
     `whom` "R1", audited for leaks too, the vault bytes those once the sandbox is gone."""
     work = tmp_path / "work"
     work.mkdir()
-    vault_path, ledger = tmp_path / "vault", tmp_path / "ledger.jsonl"
+    vault_path = tmp_path / "vault"
     os.mkfifo(vault_path)
+    quick = pathlib.Path(tempfile.mkdtemp(prefix="bga-minted-", dir=_no_disk()))
+    ledger = quick / "ledger.jsonl"
     vault = os.open(vault_path, os.O_RDWR | os.O_NONBLOCK)
     try:
         os.write(vault, SEED)
@@ -415,7 +424,7 @@ def run_cell(tmp_path, makes, helper, preload, version, shape, whom, site, kind,
             "noproc": (direct or {}).get("noproc", False),
             "noexec": (direct or {}).get("noexec"),
             **({"limit": 150} if direct else {}),
-            "stderr": str(tmp_path / "stderr"),
+            "stderr": str(quick / "stderr"),
             "site": site if whom == "make" else None,
             "kind": kind if whom == "make" else None,
             "kills": _timed(shape, whom, name),
@@ -431,8 +440,11 @@ def run_cell(tmp_path, makes, helper, preload, version, shape, whom, site, kind,
         result["worst"] = sampler.worst(log)
     finally:
         os.close(vault)
+        shutil.copytree(quick, tmp_path, dirs_exist_ok=True)  # where the clauses read them
+        shutil.rmtree(quick)
     relay = json.loads(relay_log.read_text()) if relay_log.exists() else None
-    return result, relay, log, jobs, back, _rows(ledger), (tmp_path / "stderr").read_text(errors="replace")
+    rows, err = _rows(tmp_path / "ledger.jsonl"), (tmp_path / "stderr").read_text(errors="replace")
+    return result, relay, log, jobs, back, rows, err
 
 
 def _held_pool(work, vault, rows, pipes=True):
@@ -485,6 +497,14 @@ def _windows(events, relay=None):
             out.append((opened[0], t0 - opened[1], held0 - opened[2], _queued(opened[3], q0, relay)))
             opened = None
     return out
+
+
+def _slow(result, what):
+    """UX-2697: make's own calls over `SLOW_S` from the first `what` window on: a wait none of them holds is the
+    relay's or the host's."""
+    opener = "send ctl ." if what == "stop" else "socketpair"
+    since = next(event[1] for event in result["events"] if event[0] == opener)
+    return [(call, round(t1 - t0, 4)) for call, t0, t1 in result["slow"] if t0 >= since][:12]
 
 
 @pytest.mark.parametrize("seed", range(len(SEEDS)), ids=[f"{s[0]}-{s[3]}-{s[5] or ''}".rstrip("-") for s in SEEDS])
@@ -568,7 +588,8 @@ def test_a_seeded_fault_leaves_the_minted_pools_books_whole(tmp_path, makes, hel
         bound = (ANSWER_S + TICK_S if unanswered else TICK_S) if what == "stop" else EXEC_S
         assert waited - held - queued <= bound, (
             f"{cell}: J4, make waited {waited:.4f} s in the {what}, {held:.4f} s its own stall, "
-            f"{queued:.4f} s its tree on a run queue"
+            f"{queued:.4f} s its tree on a run queue; its calls over 15 ms from there: "
+            f"{_slow(result, what)}"
         )
 
 

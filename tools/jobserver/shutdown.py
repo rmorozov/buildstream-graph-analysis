@@ -17,6 +17,8 @@ from ._io import (
     _append_row,
     _error_text,
     _fd_identity,
+    _handlers_back,
+    _handlers_to,
     capture_owner,
 )
 from ._jsonl import line_rows, regular_file
@@ -65,7 +67,7 @@ class _Interrupts:
 
 def _swapped_in(guard: _Interrupts) -> _Interrupts:
     """UX-1535: the guard the block runs under - an open outer one, or `guard` with its handlers swapped in under
-    the mask. UX-1655: run again after an interrupt, it resumes: the mask read once, a handler swapped once."""
+    the mask, all in one C call or none (UX-2287). UX-1655: run again after an interrupt, the mask is read once."""
     if threading.current_thread() is not threading.main_thread():
         return guard
     if guard.before is None:
@@ -79,12 +81,8 @@ def _swapped_in(guard: _Interrupts) -> _Interrupts:
     before = guard.before
     try:
         _signal.pthread_sigmask(signal.SIG_BLOCK, _DEFERRED)
-        for sig in _DEFERRED:
-            handler = signal.getsignal(sig)
-            if sig not in guard.saved and callable(handler):
-                guard.saved[sig] = handler  # kept before the swap: a resumed swap never loses what it replaced
-            if sig in guard.saved and handler != guard._on:
-                signal.signal(sig, guard._on)
+        guard.saved = guard.saved or {sig: old for sig in _DEFERRED if callable(old := signal.getsignal(sig))}
+        _handlers_to(guard._on, guard.saved)
     finally:
         _signal.pthread_sigmask(signal.SIG_SETMASK, before)  # UX-1649: the C call, no check point before the unblock
     return guard
@@ -102,48 +100,36 @@ def _teardown_signals():
             yield owner
         return
     guard, used, early = None, None, None
-    for _ in range(_TRIES):
-        try:
-            guard = guard or _Interrupts()
-            used = _swapped_in(guard)
-            break
-        except BaseException as raised:
-            early = early or raised
-    used = used or guard or _Interrupts()
-    owner = used is guard and used.before is not None
     try:
-        yield used
-    except BaseException as raised:
-        _given_back(used, owner)
+        for _ in range(_TRIES):
+            try:
+                guard = guard or _Interrupts()  # UX-1655: built in here, so an interrupt at it still runs the block
+                used = _swapped_in(guard)
+                break
+            except BaseException as raised:
+                early = early or raised
+        yield used or guard or _Interrupts()
+    except BaseException as raised:  # UX-2287: the entry's own second raise too
+        _given_back(guard)
         if early is not None and not isinstance(raised, KeyboardInterrupt):
             raise early from raised  # the entry's interrupt is the caller's, whatever the block raised
         raise
-    _given_back(used, owner)
+    _given_back(guard)
     if early is not None:
         raise early
 
 
-def _given_back(guard: _Interrupts, owner: bool) -> None:
-    """Each handler restored while `_on` still records, SIGINT last, a cut restore run again; then `closed`, so one
-    a cut left in place forwards. The mask went back at the swap's end."""
-    if not owner:
+def _given_back(guard: Optional[_Interrupts]) -> None:
+    """Each handler back in one C call while `_on` still records (UX-2287); then `closed`, so one a cut left in place
+    forwards. The mask went back at the swap's end."""
+    if guard is None or guard.before is None:  # none built, an outer guard's block, another thread's: nothing swapped
         return
-    order = sorted(guard.saved, key=lambda sig: sig == signal.SIGINT)  # UX-1700: a pending one runs under `_on`
-    late = None
     try:
-        for _ in range(_TRIES):
-            try:
-                for sig in order:
-                    signal.signal(sig, guard.saved[sig])
-                break
-            except BaseException as raised:
-                late = late or raised
+        _handlers_back(guard.saved)
     finally:
         guard.closed = True
-    if guard.pending:  # one: each later interrupt would cut the caller's own cleanup; a TERM outranks
-        signal.raise_signal(signal.SIGTERM if signal.SIGTERM in guard.pending else guard.pending[0])
-    if late is not None:
-        raise late
+        if guard.pending:  # one: each later interrupt would cut the caller's own cleanup; a TERM outranks
+            signal.raise_signal(signal.SIGTERM if signal.SIGTERM in guard.pending else guard.pending[0])
 
 
 def _completed(step, *args) -> Optional[BaseException]:

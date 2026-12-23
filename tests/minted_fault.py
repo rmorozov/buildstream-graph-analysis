@@ -20,6 +20,7 @@ x86_64 only (token_fault's registers).
 import contextlib
 import ctypes
 import json
+import math
 import os
 import resource
 import signal
@@ -38,6 +39,7 @@ NR = {0: "read", 1: "write", 3: "close", 44: "sendto", 53: "socketpair", 56: "cl
 F_DUPFD_CLOEXEC = 1030
 FD_FLOOR = 900  # jsgate.c: its ctl, done and vault fds
 STALL_S = 1.5
+SLOW_S = 0.015  # UX-2697: past the 10 ms polls: a call the tracee waited in, named by a red window
 QUIET_S = 30.0
 
 
@@ -251,12 +253,13 @@ def trace(pid, labels, site=None, kind=None, keep=(), out=None):
 
     `out["sites"]` the labels; `out["events"]` [label, entry, exit, result, held at entry, held at exit, `queued()`
     at entry, at exit] for `keep`, held the seconds the tracer kept the tracee stopped so far (a stall included);
-    `out["fault"]` its monotonic time. Kinds: SIGKILL, SIGINT, stall, relaystop, fsize (EFBIG from this append on,
+    `out["slow"]` (UX-2697) [label, entry, exit] of each call over `SLOW_S`, `out["fault"]` its monotonic time. Kinds: SIGKILL, SIGINT, stall, relaystop, fsize (EFBIG from this append on,
     then detached). A `keep` entry ending in a space keeps every label it prefixes."""
     out = {} if out is None else out
-    out.update(sites=[], events=[], fault=None, queued=None)
+    out.update(sites=[], events=[], slow=[], fault=None, queued=None)
     _ptrace(token_fault.PTRACE_SETOPTIONS, pid, None, token_fault.PTRACE_O_TRACESYSGOOD | PTRACE_O_TRACEEXEC)
     regs, seen, inject, entry, pending, held = Regs(), {}, 0, True, None, 0.0
+    label, began = None, math.inf
     stopped = time.monotonic()
     while True:
         held += time.monotonic() - stopped
@@ -276,6 +279,9 @@ def trace(pid, labels, site=None, kind=None, keep=(), out=None):
         _ptrace(token_fault.PTRACE_GETREGS, pid, None, ctypes.byref(regs))
         if not entry:
             entry = True
+            if now - began > SLOW_S:
+                out["slow"].append([label, began, now])
+            began = math.inf
             if pending is not None:
                 pending[2:] = [now, ctypes.c_long(regs.rax).value, pending[4], held, pending[6], queued()]
                 pending = None
@@ -285,6 +291,7 @@ def trace(pid, labels, site=None, kind=None, keep=(), out=None):
             continue  # its exit stop follows the exec event in the new image
         label = labels(pid, regs)
         out["sites"].append(label)
+        began = now
         if label in keep or any(k.endswith(" ") and label.startswith(k) for k in keep):
             pending = [label, now, None, None, held, None, queued(), None]
             out["events"].append(pending)

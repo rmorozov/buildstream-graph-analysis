@@ -45,11 +45,14 @@ shipped one. The file it takes now costs 0.00 s of a 1.0 s floor, where the one 
 ## Outcome
 
 ```text
-$ pytest ...::test_the_same_report_confirmed_clears_it, 20 times beside 8 busy processes on 4 cores
-20 of 20 green, 3.5 s each
+$ for i in 1 2 3 4 5 6 7 8; do timeout 300 python3 -c 'while True: pass' & done        (nproc: 4)
+$ for i in $(seq 20); do python3 -m pytest -q -n0 -p no:cacheprovider tests/unit/test_a_slow_file_says_which_file.py \
+    -k test_the_same_report_confirmed_clears_it >/dev/null && ok=$((ok+1)); done; echo "$ok of 20 green"
+20 of 20 green        (78 s in all)
 ```
 
 | mutation | reddened |
 |---|---|
 | `confirm` keeps each row without a re-run | this clause, 1 of 155 |
 | `confirm` drops each row without a re-run | this clause, 1 of 155 |
+| `confirm` takes 0.0 s for every row, no re-run | this clause, 1 of 155 |

@@ -525,7 +525,7 @@ bga: set BST_TRACE_REAL_BWRAP if it lives somewhere else.
 ```
 
 Under `bga snapshot` and `bga capture run` the tracer sets this variable
-itself, to `shutil.which("bwrap")` at capture start (`install_bwrap_shim`,
+itself, to the first `bwrap` on `PATH` that is no shim of its own (`install_bwrap_shim`,
 `tools/bst_native_build_tracer.py`), and refuses to start with `no real
 bwrap found on PATH` when there is none. So there the lever is `PATH`, not
 the variable: put the directory of the `bwrap` you want ahead of the others

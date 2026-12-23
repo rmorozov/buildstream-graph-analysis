@@ -178,3 +178,15 @@ def test_a_class_c_map_key_that_is_not_a_number_is_a_gap():
             "key 'aws-secret-key-abcdef' is not on its allowlist",
         )
     ]
+
+
+def test_the_export_itself_refuses_words_at_a_measured_path(tmp_path):
+    """UX-2715: `rewrite` keeps a class C value verbatim, and a caller may not have asked for its gaps first."""
+    from bga import anonymize
+    from bga.bundle import BundleError, _Anonymizer
+
+    trie = disclosure.compile_policy({"wall_us": "C"})
+    walk = _Anonymizer(b"k" * 32, anonymize.PseudonymMap(str(tmp_path / "m.json")))
+    assert walk.rewrite("run-context/v9", trie, {"wall_us": 12}) == {"wall_us": 12}
+    with pytest.raises(BundleError, match="wall_us: words at a path declared a measurement"):
+        walk.rewrite("run-context/v9", trie, {"wall_us": "/srv/falcon is full"})

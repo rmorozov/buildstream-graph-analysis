@@ -47,7 +47,10 @@ def _commands(report):
     steps = [" ".join(step["argv"]) for step in report["next_steps"]]
     findings = [(finding.get("step") or {}).get("command") for finding in report["findings"]]
     copied = [
-        line for finding in report["findings"] for line in finding["copy_text"].split("\n") if "Next: bga" in line
+        line.strip()
+        for finding in report["findings"]
+        for line in finding["copy_text"].split("\n")
+        if line.strip().removeprefix("Next: ").startswith("bga ")
     ]
     assert steps and any(findings) and copied
     return [line for line in (*steps, *findings, *copied, report["plane2_absence"]) if line]

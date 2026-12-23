@@ -48,3 +48,7 @@ after     22                    22          120 s, the recorded length
 | the slot price ignores the drop | 1 failed: a ranking and a price on the run with one dropped |
 
 Every call of `replay` in `bga/` goes through `ReplayScheduler`, so none needs a check of its own.
+
+The proposed edges read the same replay: `edge_whatif.UNSOUND` no longer names a dependency outside the run, since the
+replay and the longest chain now both pass over it. Over 3,000 random runs with a dropped task or none, the bound listed
+what replaying every candidate lists (3,000 of 3,000), in `test_a_dropped_task_leaves_the_bound_sound`'s two shapes too.

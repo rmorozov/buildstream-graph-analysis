@@ -337,7 +337,9 @@ def named_here(report: dict, run: str, elsewhere: bool = False) -> dict:
             finding["step"] = {**finding["step"], "command": words(finding["step"]["command"])}
         if finding.get("copy_text"):
             lines = finding["copy_text"].split("\n")
-            finding["copy_text"] = "\n".join(words(line) if "Next: bga " in line else line for line in lines)
+            finding["copy_text"] = "\n".join(
+                words(line) if line.strip().removeprefix("Next: ").startswith("bga ") else line for line in lines
+            )
         return finding
 
     out = dict(report)

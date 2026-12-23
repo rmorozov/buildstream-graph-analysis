@@ -503,19 +503,16 @@ def _longest(order, deps, dur, gone=({}, 0, 0)) -> int:
 
 
 #: Why a run is priced edge by edge: the replay and the longest chain do not read the same tasks.
-UNSOUND = (
-    "a dependency outside the run, a cycle or a negative duration, which the replay and the longest chain read apart"
-)
+UNSOUND = "a cycle or a negative duration, which the replay and the longest chain read apart"
 
 
 def _task_order(tasks):
     """`(order, deps, dur, keys_of, sound)`: tasks dependencies first, their dependencies, durations, keys per element.
 
-    `sound` when every dependency is in the set, none cycles and no duration is negative: the replay's own world.
+    `sound` when no dependency cycles and no duration is negative; neither reader waits for a task it does not hold.
     """
     keys = {str(t.task_key): t for t in tasks}
-    every = {k: [str(d) for d in t.dependencies] for k, t in keys.items()}
-    deps = {k: [d for d in ds if d in keys] for k, ds in every.items()}
+    deps = {k: [d for d in map(str, t.dependencies) if d in keys] for k, t in keys.items()}
     waiting = {k: len(v) for k, v in deps.items()}
     after: dict[str, list[str]] = {}
     for k, ds in deps.items():
@@ -534,8 +531,7 @@ def _task_order(tasks):
     for k, t in keys.items():
         keys_of.setdefault(t.task_key.element_uid, set()).add(k)
     dur = {k: t.finish_us - t.start_us for k, t in keys.items()}
-    dangling = any(len(deps[k]) != len(every[k]) for k in keys)
-    sound = not dangling and len(order) == len(keys) and min(dur.values(), default=0) >= 0
+    sound = len(order) == len(keys) and min(dur.values(), default=0) >= 0
     return order, deps, dur, keys_of, sound
 
 

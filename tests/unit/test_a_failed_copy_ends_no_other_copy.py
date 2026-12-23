@@ -692,7 +692,12 @@ def test_a_log_refused_under_a_wrapper_is_the_captures_lost_record(tmp_path, mon
     error = tracer.LogRefused(OSError(errno.ENOSPC, "No space left on device"), 0, stopped=True)
 
     monkeypatch.setattr(tracer, "is_bst_command", lambda _cmd: False)
-    monkeypatch.setattr(tracer, "run_wrapper_command", _raising(error))
+
+    def build(*_args, **_kw):
+        tracer.capture_owner.current().began = True
+        raise error
+
+    monkeypatch.setattr(tracer, "run_wrapper_command", build)
     with pytest.raises(tracer.BookRefused) as raised:
         _capture(tmp_path, monkeypatch, _Shim(), lost_books=failed, wrapped_log_path=log)
     assert raised.value.returncode == 0 and failed == [(log, error)]
@@ -700,6 +705,7 @@ def test_a_log_refused_under_a_wrapper_is_the_captures_lost_record(tmp_path, mon
 
 def test_a_signal_whose_stop_found_the_log_refused_says_the_log_is_short(tmp_path, monkeypatch):
     def stopped(*_args, **_kw):
+        tracer.capture_owner.current().began = True
         raise KeyboardInterrupt from OSError(errno.ENOSPC, "No space left on device")
 
     log, failed = str(tmp_path / "build.log"), []

@@ -2,7 +2,7 @@
 
 **Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 233 (lane S), breaker pass on 35cbdfd93, pre-existing on main b1386cade, 2026-12-19 (`laneS-round-233/attacks-fix.md`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_jsgates_fortified_open_is_glibcs_own.py
 
 ## Motivation
 
@@ -50,3 +50,22 @@ Split:     with UX-2393
 
 `tests/unit/test_jsgates_fortified_open_is_glibcs_own.py`: a fortified openat cell, `fat/make ff 2` with fd 0 closed,
 lands the FIFO at fd at least 3. Mutating the new wrappers back out reddens it.
+
+## Attacks
+
+### Pass 1, on the Decision (breaker design pass, `8751dc170`)
+
+Drivers in `/mnt/project-files/lane-w-round-258/attacks/`; none in the repo.
+
+No finding here; the shared code's are in `UX-2393`.
+
+## Outcome (round 258, 2026-12-23) — 🟢 Done
+
+**Premise:** held. A stand-in make built with `-D_FORTIFY_SOURCE=2` that opens its FIFO by `openat` with runtime flags put
+it on the closed fd (0, 1 or 2); with the two wrappers it lands at 3 or above, for `__open_2` and `__openat_2` alike.
+
+### Mutation verified red and reverted (1)
+
+| mutation | reddened |
+|---|---|
+| the two wrappers renamed away | the three `openat` cells |

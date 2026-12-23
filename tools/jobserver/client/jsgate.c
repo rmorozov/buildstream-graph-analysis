@@ -70,7 +70,7 @@ static int (*r_pipe)(int[2]);
 static int (*r_pipe2)(int[2], int);
 static int (*r_mkfifo)(const char *, mode_t);
 static int (*r_open)(const char *, int, ...), (*r_openat)(int, const char *, int, ...), (*r_dup)(int);
-static int (*r_open_2)(const char *, int);
+static int (*r_open_2)(const char *, int), (*r_openat_2)(int, const char *, int);
 
 static int g_on;             /* identity held and the gate not yet stopped */
 static int g_par = -1;       /* the inherited pool, our own description: the relay's vault */
@@ -105,6 +105,7 @@ static void resolve(void)
     r_openat = (int (*)(int, const char *, int, ...))dlsym(RTLD_NEXT, "openat64");
     r_dup = (int (*)(int))dlsym(RTLD_NEXT, "dup");
     r_open_2 = (int (*)(const char *, int))dlsym(RTLD_NEXT, "__open64_2");
+    r_openat_2 = (int (*)(int, const char *, int))dlsym(RTLD_NEXT, "__openat64_2");
 }
 
 /* The value of the last `--jobserver-auth=`/`--jobserver-fds=` word before `--`, as token.c's last_auth reads it; with
@@ -707,6 +708,13 @@ int __open_2(const char *path, int flags)
     return lift_open(r_open_2 ? r_open_2(path, flags) : r_open(path, flags));
 }
 int __open64_2(const char *path, int flags) __attribute__((alias("__open_2")));
+int __openat_2(int dir, const char *path, int flags)
+{
+    if (!r_openat_2)
+        resolve();
+    return lift_open(r_openat_2 ? r_openat_2(dir, path, flags) : r_openat(dir, path, flags));
+}
+int __openat64_2(int dir, const char *path, int flags) __attribute__((alias("__openat_2")));
 
 int dup(int fd)
 {

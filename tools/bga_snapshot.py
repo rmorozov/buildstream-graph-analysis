@@ -1131,6 +1131,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     # meets the number that mattered.
     if build_exit:
         print(_exit_summary_line(build_exit, os.path.join(snapshot, WRAPPED_LOG_NAME)), file=sys.stderr)
+    elif lost_a_record and _build_was_stopped():
+        print("The build was stopped when its log was refused, so this capture exits 1.", file=sys.stderr)
     elif lost_a_record:
         print("The build succeeded, but this capture lost a record named above, so it exits 1.", file=sys.stderr)
     # The build's own status is the answer, as everywhere else here: a
@@ -1214,6 +1216,12 @@ def _lost_a_record(status: int) -> tuple[bool, int]:
 
     lost = tracer.last_short_build_exit
     return (True, lost) if lost is not None and status == (lost or 1) else (False, status)
+
+
+def _build_was_stopped() -> bool:
+    from . import bst_native_build_tracer as tracer
+
+    return tracer.last_build_stopped
 
 
 def _exit_summary_line(build_exit: int, wrapped_log_path: str) -> str:
@@ -1433,8 +1441,8 @@ def _snapshot_failed(snapshot: str) -> bool:
     try:
         with open(path, encoding="utf-8") as handle:
             outcome = json.load(handle).get("build_outcome") or {}
-    except (OSError, ValueError):
-        return False
+    except (OSError, ValueError, AttributeError):
+        return os.path.isdir(os.path.dirname(path))  # UX-2682: an extraction that never finished
     # UX-157: interrupted counts too. Both mean "elements that never ran
     # contributed no time", which is the only property the baseline
     # choice cares about.

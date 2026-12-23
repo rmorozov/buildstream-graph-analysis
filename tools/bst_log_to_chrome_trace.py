@@ -163,6 +163,7 @@ class WrapperTraceConverter:
         self.current_cmd = None
         self.current_cmd_start_ts = None
         self.is_bst = False
+        self.unreturned = False  # UX-2682: a wrapped log whose last command has no `Return code:`
 
         # BuildStream state. Defaults match BuildStream's own bundled
         # scheduler defaults (see DEFAULT_* above) - overwritten if the log
@@ -650,8 +651,13 @@ class WrapperTraceConverter:
             if native_max_jobs_match:
                 self.bst_native_max_jobs = int(native_max_jobs_match.group(1))
 
-            # UX-2681: `$VENV/bin/bst` is bst too
-            self.is_bst = any(word == "bst" or word.endswith("/bst") for word in self.current_cmd.split())
+            # UX-2681: `$VENV/bin/bst build` is bst too
+            self.is_bst = (
+                " bst " in self.current_cmd
+                or self.current_cmd.split(None, 1)[0] == "bst"
+                or self.current_cmd.split(None, 1)[0].endswith("/bst")
+            )
+            self.unreturned = True
 
             self.trace_events.append(
                 {
@@ -672,6 +678,7 @@ class WrapperTraceConverter:
 
         ret_match = RETURN_CODE_RE.search(msg)
         if ret_match:
+            self.unreturned = False
             self.end_current_command(ts, ret_match.group(1))
             return
 

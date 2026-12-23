@@ -69,6 +69,38 @@ def test_a_second_build_is_named_not_recorded(project, capsys):
     assert "1 more time(s)" in capsys.readouterr().err
 
 
+LONG = "trap 'exit 0' INT\nwhile :; do echo filling; sleep 0.01; done\n"
+
+
+@pytest.mark.parametrize("body, limit, stopped", [(LONG, 2000, True), ("echo one\n", None, False)])
+def test_a_wrapper_deaf_to_its_builds_refused_log_does_not_pass_for_a_finished_one(
+    project, capfd, body, limit, stopped
+):
+    """UX-2682: the kernel refuses the log past `limit` in the shim's process; the wrapper's exit says 0."""
+    proj, env = project
+    _script(proj.parent / "fakebin" / "bst", body)
+    log, refused = proj / "build.log", []
+    if limit is None:  # inside its last line
+        _script(proj / "one.sh", "bst build t.bst\n")
+        bst_run_wrapped.run_wrapper_command(str(proj), ["./one.sh"], str(log), env=env)
+        limit = log.stat().st_size - 10
+    limited = f"import os, resource; resource.setrlimit(resource.RLIMIT_FSIZE, ({limit}, resource.RLIM_INFINITY)); "
+    limited += "os.execvp('bst', ['bst', 'build', 't.bst'])"
+    _script(proj / "deaf.sh", f'{sys.executable} -c "{limited}" 2>&1 | cat >&2\nexit 0\n')
+    code = bst_run_wrapped.run_wrapper_command(str(proj), ["./deaf.sh"], str(log), env=env, refused=refused)
+    [error], said = refused, capfd.readouterr().err
+    assert (code, error.returncode, error.stopped) == (0, 0, stopped)
+    assert ("was stopped" if stopped else "finished") + ": its log was refused" in said and "Traceback" not in said
+    assert log.stat().st_size == limit
+
+
+def test_a_whole_build_under_a_wrapper_is_not_called_stopped(project):
+    proj, env = project
+    refused = []
+    bst_run_wrapped.run_wrapper_command(str(proj), ["./build.sh"], str(proj / "log"), env=env, refused=refused)
+    assert refused == []
+
+
 def test_the_shim_never_finds_itself(tmp_path):
     shim_dir = tmp_path / "shim"
     shim_dir.mkdir()

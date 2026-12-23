@@ -11,6 +11,8 @@ shared table, and only then writes the block; the write's result is dropped. On 
 its paths stay marked, so the next process that opens them logs `unique=0 dropped=0` and the element's set reads whole
 (8 KiB tmpfs, real hook, `cat dep1` twice with space freed between). `UX-2632` withholds the verdicts when a START or
 END was cut as well; a disk that fills and clears between two of them is not seen.
+START and END writes are dropped unsaid the same way: a tmpfs full for 1.2 s lost whole processes from a report that named
+nothing (round 251's fourth pass). `UX-2682` says so only when a record of the capture's own was refused there.
 
 The same function reads `arena_used` while another thread may be refilling the arena: `exitrace s` left a block with its
 full `unique=` and one mangled line in 2 of 2,338 runs. No finished path was lost in either.

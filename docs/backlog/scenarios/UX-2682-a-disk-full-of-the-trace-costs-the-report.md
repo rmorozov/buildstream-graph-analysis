@@ -1,6 +1,6 @@
 # UX-2682: a disk that fills during a real build still costs the whole report
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** `UX-1827` | **Found by:** round 251's real builds, 2026-12-23 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** `UX-1827` | **Found by:** round 251's real builds, 2026-12-23 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_failed_copy_ends_no_other_copy.py`
 
@@ -25,9 +25,26 @@ track: judgement
   same disk, so what it would go on to do is not captured. The log is a prefix; the run extracted from it is marked
   unfinished, so it is no later run's baseline, and its cache keys are not counted.
 - A raw log with no room for its copy is read where it was kept.
+- A log with no `Return code:` says by itself that its build is unfinished; so does `run/` with no readable
+  `run-context.json`. Neither is a baseline, whoever ended the capture.
+- A `bst` under a wrapper has the refusal in the shim's process. The shim removes a file made before the build, which a
+  full disk allows, so the wrapper's exit 0 hides nothing.
+- A record refused for space on the trace's own disk makes the trace a lost record too, and withholds the unused
+  dependencies: the hook drops a refused line unsaid.
 - Rejected: going on with the build and no log. The report would describe hours of build with no record of them.
 
 `Proof:` on a 20 MB and a 30 MB tmpfs, real BuildStream 2.8.2, the capture ends with its report and exits non-zero.
+
+## Attacks
+
+- High: a wrapper deaf to its `bst` made a stopped build a finished one, and the next snapshot compared against it. Fixed.
+- High: a signal after a stopped build said "the build itself completed" and gave an extract command that agreed. Fixed.
+- High: `run/` cut before `run-context.json` counted as healthy. Fixed.
+- Medium: the trace is short as well, and nothing said so. Fixed where a record on its disk was refused; a disk that fills
+  and clears unseen is `UX-2680`.
+- Medium: a `bst` that exits 0 while being stopped read "The build succeeded, but". Fixed.
+- Medium: a signal during the stop, with no room for the copy, gave up the kept trace. Fixed.
+- Accepted: a log refused only at its last lines marks a finished build unfinished.
 
 ## Required Fix
 
@@ -41,3 +58,32 @@ A capture killed by SIGKILL: its trace stays in `.bga/tmp` and `bga capture repo
 
 A log refused by the kernel (`RLIMIT_FSIZE`) mid build and at its last line, and a raw log kept in the scratch: each gives
 a report. Mutation: raise as before (red).
+
+## Outcome (round 251, 2026-12-23) — 🟢 Done
+
+**Premise:** held: the first real build on a full disk ended in a traceback on this branch, as on main.
+
+### The gap and the close, measured
+
+BuildStream 2.8.2, 300 elements, `--jobserver auto --bst-patch jobserver --trace-opens`, 4 CPUs:
+
+```text
+disk that fills                              before                        here
+.bga alone, 20 MB, bga capture run           a traceback, no report        4,143 processes, 4 records named, exit 255
+.bga and the report, 30 MB, capture run      no report, the trace kept     6,347 processes, 6 named, 78 build steps, exit 255
+.bga and its store, 30 MB, bga snapshot      as above                      6,143 processes, the snapshot analyzed, exit 255
+the same, through a script that exits 0      a finished build (breaker)    6,254 processes, unfinished, exit 1
+project, cache, scratch, report, 1,150 MB    bst fails first, 18,196       17,997 processes, 207 steps, 3 failed elements, exit 255
+```
+
+The next snapshot on that project, given room: "No comparison: the 1 previous snapshot records a build that did not finish".
+
+### Mutations verified red and reverted
+
+45 over a green baseline: the refusal raised as before, `stopped` always and never, the closing error raised, the log not
+named, its cache keys read, `kept` or `returncode` dropped, no early return for no trace, the exit left zero, a stopped build extracted as finished, the messages;
+then the shim's marker, `Return code:`, `run-context.json`, the trace's disk, the kept trace and the last lines, each undone.
+
+### Deviation from the Required Fix
+
+Wider: a build `bga` stopped is extracted as an interrupted one, and `lost_records` says "lost or cut short".

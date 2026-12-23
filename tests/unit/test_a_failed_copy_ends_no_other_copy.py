@@ -1,5 +1,6 @@
 """UX-1827/UX-1836/UX-2650: a copy, a reader or a sampler that fails is named and costs only itself; the build's report still lands."""
 
+import contextlib
 import errno
 import json
 import os
@@ -457,7 +458,9 @@ def test_the_report_of_a_build_with_a_refused_log_says_which(tmp_path, monkeypat
     report, told = json.loads(out.read_text()), capsys.readouterr().err
     assert said in told and ("re-run with --diagnose" in told) != stopped, "the cause is known"
     assert extracted == [stopped], "a build bga stopped is an unfinished one, and no later run's baseline"
-    assert report["lost_records"] == ["build.log"] and report["cache_key_set"] is None, "a cut block has fewer keys"
+    assert report["lost_records"] == ["build.log", "trace.log"] and report["cache_key_set"] is None, (
+        "a cut block has fewer keys"
+    )
 
 
 def _stub_run(monkeypatch, tmp_path, returncode, lost=None):
@@ -482,7 +485,7 @@ def test_a_finished_build_that_lost_a_record_still_reports(tmp_path, monkeypatch
     out, exited = _stub_run(monkeypatch, tmp_path, returncode)
     report = json.loads(out.read_text())
     assert exited == status and report["process_count"] == 1
-    assert report["lost_records"] == ["argv.jsonl"] and "argv.jsonl" in tracer._format_text(report)
+    assert report["lost_records"] == ["argv.jsonl", "trace.log"] and "argv.jsonl" in tracer._format_text(report)
     assert report["wrapped_command_exit_code"] == returncode, "the build's own status, not the capture's"
     assert ("The wrapped build failed" in capsys.readouterr().err) == bool(returncode)
     assert bga_snapshot._lost_a_record(exited) == (True, returncode)
@@ -511,13 +514,16 @@ def test_a_no_inject_snapshot_that_lost_its_only_record_says_so_and_exits_1(tmp_
     assert "how often the bwrap shim ran is not known" in said and "ran 0 times" not in said
 
 
-@pytest.mark.parametrize("build, short, exits", [(0, True, 1), (3, True, 3), (0, False, 0)])
+@pytest.mark.parametrize(
+    "build, short, stopped, exits", [(0, True, False, 1), (0, True, True, 1), (3, True, False, 3), (0, False, False, 0)]
+)
 def test_an_analyzed_snapshot_that_lost_a_record_exits_1_over_a_good_build(
-    tmp_path, monkeypatch, capsys, build, short, exits
+    tmp_path, monkeypatch, capsys, build, short, stopped, exits
 ):
     def capture(argv):
         os.makedirs(os.path.join(os.path.dirname(argv[argv.index("--wrapped-log") + 1]), bga_snapshot.RUN_SUBDIR))
         monkeypatch.setattr(tracer, "last_short_build_exit", build if short else None)
+        monkeypatch.setattr(tracer, "last_build_stopped", stopped)
         return build or int(short)
 
     (tmp_path / "project.conf").write_text("name: p\nmin-version: 2.0\n")
@@ -525,13 +531,15 @@ def test_an_analyzed_snapshot_that_lost_a_record_exits_1_over_a_good_build(
     (tmp_path / "bst").chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setattr(tracer, "last_short_build_exit", None)
+    monkeypatch.setattr(tracer, "last_build_stopped", False)
     monkeypatch.setattr(tracer, "main", capture)
     seen = []
     monkeypatch.setattr(bga_snapshot, "_analyze", lambda *_a, **kw: (seen.append(kw["build_exit"]), None))
     assert bga_snapshot.main(["--project", str(tmp_path), "--no-progress", "--", "bst", "build", "t.bst"]) == exits
     said = capsys.readouterr().err
     assert seen == [build]
-    assert ("The build succeeded, but this capture lost a record" in said) == (short and not build)
+    assert ("The build succeeded, but this capture lost a record" in said) == (short and not build and not stopped)
+    assert ("The build was stopped when its log was refused" in said) == stopped, "whatever exit it gave"
     assert ("bst exited 3" in said) == (build == 3)
 
 
@@ -592,3 +600,93 @@ def test_no_trace_kept_is_no_report(tmp_path, monkeypatch):
     monkeypatch.setattr(tracer, "run_traced_build", _raising(tracer.RawLogRefused("a FIFO", None, 0)))
     assert tracer.main(["run", str(tmp_path), str(tmp_path / "out.json"), "--", "bst", "build", "a.bst"]) == 1
     assert not (tmp_path / "out.json").exists()
+
+
+@pytest.mark.parametrize("cut", [False, True])
+def test_an_interrupted_capture_reads_the_trace_its_disk_had_no_room_to_copy(tmp_path, monkeypatch, cut):
+    """UX-2682: a refused copy keeps the trace for the report; one the user cut is analyzed as nothing."""
+    from tests.unit.test_an_interrupted_pool_stop_still_copies_the_books_out import _interrupted_in_broker
+
+    def refused(captured, _published, scratch=None):
+        tracer.keep_scratch_log(captured, scratch, "trace.log")
+        if cut:
+            raise tracer.PublishInterrupted("cut")
+        return "no room"
+
+    monkeypatch.setattr(tracer, "publish_raw_log", refused)
+    _interrupted_in_broker(monkeypatch)
+    caught = _captured(tmp_path, monkeypatch)
+    assert isinstance(caught, tracer.CaptureInterrupted) and caught.raw_log_refused
+    assert (caught.kept is None) == cut and (cut or os.path.exists(caught.kept))
+
+
+def test_the_report_of_an_interrupted_capture_reads_the_kept_trace(tmp_path, monkeypatch, capsys):
+    kept, out = tmp_path / "kept.log", tmp_path / "plane2.json"
+    kept.write_text("START pid=2 ppid=1 ts=1.0 element=a.bst cmd=/usr/bin/cc\n")
+    (tmp_path / "project.conf").write_text("name: p\n")
+    stop = tracer.CaptureInterrupted("stopped", raw_log_refused="no room", kept=str(kept))
+    monkeypatch.setattr(tracer, "run_traced_build", _raising(stop))
+    exited = tracer.main(["run", str(tmp_path), str(out), "--", "bst", "build", "a.bst"])
+    assert (exited, json.loads(out.read_text())["process_count"]) == (130, 1)
+    assert "Error: no room" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("code, short", [(errno.ENOSPC, True), (errno.EDQUOT, True), (errno.EIO, False)])
+def test_a_full_trace_disk_names_the_trace_too(tmp_path, monkeypatch, code, short):
+    """UX-2682: the hook drops a refused line unsaid, so a book refused for space on that disk is its witness."""
+    lost = (str(tmp_path / "argv.jsonl"), OSError(code, "refused"))
+    asked = []
+    real = tracer.load_and_summarize
+    monkeypatch.setattr(tracer, "load_and_summarize", lambda *a, **k: asked.append(k["trace_short"]) or real(*a, **k))
+    out, _exited = _stub_run(monkeypatch, tmp_path, 0, lost)
+    assert asked == [short] and (len(json.loads(out.read_text())["lost_records"]) == 2) == short
+
+
+def test_a_full_disk_the_trace_is_not_on_says_nothing_of_it(tmp_path, monkeypatch):
+    lost = [("/proc/argv.jsonl", OSError(errno.ENOSPC, "refused"))]
+    assert not tracer._trace_disk_filled(lost, str(tmp_path))
+
+
+def test_a_short_trace_gives_no_element_a_read_set(tmp_path, monkeypatch):
+    log, seen = tmp_path / "trace.log", []
+    log.write_text("START pid=2 ppid=1 ts=1.0 element=a.bst cmd=/usr/bin/cc\n")
+    monkeypatch.setattr(tracer.OpensReader, "finish", lambda self, _r: seen.append(self.unnamed_cuts) or {})
+    tracer.load_and_summarize(str(log))
+    tracer.load_and_summarize(str(log), trace_short=True)
+    assert seen == [0, 1]
+
+
+def test_a_signal_after_a_stopped_build_does_not_call_it_completed(tmp_path, monkeypatch, capsys):
+    refused = tracer.LogRefused(OSError(errno.ENOSPC, "No space left on device"), 0, stopped=True)
+    monkeypatch.setattr(tracer, "load_and_summarize", _raising(KeyboardInterrupt()))
+    with contextlib.suppress(FileNotFoundError):
+        _stub_run(monkeypatch, tmp_path, 0, (str(tmp_path / "build.log"), refused))
+    said = capsys.readouterr().err
+    assert "The build did not finish either" in said and "build itself completed" not in said
+
+
+def test_a_log_refused_under_a_wrapper_is_the_captures_lost_record(tmp_path, monkeypatch):
+    log, failed = str(tmp_path / "build.log"), []
+    error = tracer.LogRefused(OSError(errno.ENOSPC, "No space left on device"), 0, stopped=True)
+
+    def deaf(*_args, refused, **_kw):
+        refused.append(error)
+        return 0
+
+    monkeypatch.setattr(tracer, "is_bst_command", lambda _cmd: False)
+    monkeypatch.setattr(tracer, "run_wrapper_command", deaf)
+    with pytest.raises(tracer.BookRefused) as raised:
+        _capture(tmp_path, monkeypatch, _Shim(), lost_books=failed, wrapped_log_path=log)
+    assert raised.value.returncode == 0 and failed == [(log, error)]
+
+
+def test_a_signal_whose_stop_found_the_log_refused_says_the_log_is_short(tmp_path, monkeypatch):
+    def stopped(*_args, **_kw):
+        raise KeyboardInterrupt from OSError(errno.ENOSPC, "No space left on device")
+
+    log, failed = str(tmp_path / "build.log"), []
+    monkeypatch.setattr(tracer, "run_wrapped", stopped)
+    with pytest.raises(tracer.CaptureInterrupted):
+        _capture(tmp_path, monkeypatch, _Shim(), lost_books=failed, wrapped_log_path=log)
+    [(target, error)] = failed
+    assert (target, error.errno, error.stopped) == (log, errno.ENOSPC, True)

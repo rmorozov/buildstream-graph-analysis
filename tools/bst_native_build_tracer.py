@@ -370,8 +370,15 @@ class CaptureInterrupted(TraceError):
     an interrupt got mistaken for a build failure before.
     """
 
-    def __init__(self, message: str, raw_log_refused: Optional[str] = None, fault: Optional[OSError] = None):
+    def __init__(
+        self,
+        message: str,
+        raw_log_refused: Optional[str] = None,
+        fault: Optional[OSError] = None,
+        kept: Optional[str] = None,
+    ):
         super().__init__(message)
+        self.kept = kept  # UX-2682: where the refused raw log still is, unless the user cut its copy
         self.raw_log_refused = raw_log_refused  # set when no Plane 2 trace survived the copy-out
         self.fault = fault  # the first teardown write the OS refused, when one did
 
@@ -385,6 +392,22 @@ class BookRefused(OSError):
         else:
             super().__init__(f"{type(first).__name__}: {first}")
         self.returncode = returncode
+
+
+def _trace_disk_filled(lost_books: list, project_dir: str) -> bool:
+    """UX-2682: a book on the trace's own disk was refused for space, and the hook drops a refused line unsaid."""
+    from bga.run_store import scratch_dir
+
+    root = os.path.abspath(project_dir)
+    scratch = next((path for path in (scratch_dir(root), root) if os.path.isdir(path)), root)
+    for target, error in lost_books:
+        if getattr(error, "errno", None) not in (errno.ENOSPC, errno.EDQUOT):
+            continue
+        with contextlib.suppress(OSError):
+            if os.stat(os.path.dirname(os.path.abspath(target))).st_dev != os.stat(scratch).st_dev:
+                continue
+        return True
+    return False
 
 
 def _books_note(stop: CaptureInterrupted, output: str) -> str:
@@ -414,6 +437,9 @@ last_interrupt_status: Optional[int] = None
 
 #: UX-1827: the build's own exit when this process's last capture finished it and lost a record, so returned 1 for 0.
 last_short_build_exit: Optional[int] = None
+
+#: UX-2682: that build was stopped because its log was refused, whatever exit it (or its wrapper) then gave.
+last_build_stopped = False
 
 
 def _readable_log(path: Optional[str]) -> Optional[str]:
@@ -646,7 +672,7 @@ def move_out(source: str, target: str) -> bool:
 
 
 class PublishInterrupted(Exception):
-    """Ctrl-C while the raw log was being published; `reason` says where the complete trace is kept."""
+    """Ctrl-C while the raw log was being published; `reason` says where the trace is kept."""
 
     def __init__(self, reason: str):
         super().__init__(reason)
@@ -705,7 +731,7 @@ def publish_raw_log(captured_log: str, raw_log_path: str, scratch: Optional[str]
         with contextlib.suppress(OSError):
             os.remove(raw_log_path)  # a partial copy must not be parsed as the whole trace
         kept = keep_scratch_log(captured_log, scratch or os.path.dirname(captured_log), os.path.basename(raw_log_path))
-        where = f"the complete trace is kept at {kept}" if kept else "the trace could not be kept either"
+        where = f"the trace is kept at {kept}" if kept else "the trace could not be kept either"
         if isinstance(error, KeyboardInterrupt):
             raise PublishInterrupted(f"the raw Plane 2 log's copy to {raw_log_path} was interrupted; {where}") from None
         return f"the raw Plane 2 log could not be written to {raw_log_path} ({error.strerror or error}); {where}"
@@ -3487,11 +3513,16 @@ def run_traced_build(
     open(raw_log_path, "w").close()  # truncate/create up front - the hook only ever appends
 
     refused: list[Optional[str]] = [None]
+    user_cut = [False]  # the user stopped the raw log's copy: nothing of it is analyzed
     torn, fault = False, None  # torn: the teardown began, so the books were copied; fault: its first refused write
     with (
         _a_cut_after_the_books_is_an_interrupt(lambda: (torn, fault, refused[0])),
         capture_scratch(project_dir, "trace-") as tmp,
     ):
+
+        def kept_log() -> Optional[str]:
+            return None if user_cut[0] else _KEPT_SCRATCH.get(os.path.abspath(tmp))
+
         # `UX-405`: absolute, and stated rather than inherited. `tmp` is
         # already absolute because `project_dir` is, and these two are
         # the values that leave this process - one on `PATH`, one in
@@ -3823,7 +3854,7 @@ def run_traced_build(
                 refused[0] = interrupts.cut(publish_raw_log, captured_log, raw_log_path, scratch=tmp)
                 published = True
             except PublishInterrupted as stop:
-                refused[0], interrupted = stop.reason, True
+                refused[0], interrupted, user_cut[0] = stop.reason, True, True
             except KeyboardInterrupt:  # UX-1590: cut at the step's edge, outside the publish's own handler
                 interrupted = True
                 # a log signalled ready has a reader: rewriting it would truncate what the gzip is reading
@@ -3913,7 +3944,9 @@ def run_traced_build(
                             # UX-1322: a wrapper; its `bst` shim writes the log of the `bst build` it runs.
                             log = wrapped_log_path or os.path.join(tmp, "wrapped.log")
                             env[SHIM_INHIBIT_ENV] = "1" if inhibit else ""
-                            returncode = run_wrapper_command(project_dir, cmd, log, env=env, shim_root=tmp)
+                            cut: list = []  # UX-2682: the wrapper may have made a success of it
+                            returncode = run_wrapper_command(project_dir, cmd, log, env=env, shim_root=tmp, refused=cut)
+                            failed.extend((log, error) for error in cut)
                         elif wrapped_log_path is not None:
                             returncode = _logged_build(
                                 project_dir, cmd, wrapped_log_path, failed, env=env, inhibit=inhibit
@@ -3938,6 +3971,8 @@ def run_traced_build(
                     # `CaptureInterrupted`, carrying whether Plane 2 survived.
                     interrupted = True
                     fault = stop.__cause__ if isinstance(stop.__cause__, OSError) else None  # UX-1931: the log's
+                    if fault is not None and wrapped_log_path is not None:
+                        failed.append((wrapped_log_path, LogRefused(fault, None, stopped=True)))
                 finally:
                     # UX-845/849/1005: stopped before `copy_out` reads the ledger; `Pool` closes its fds on exit (UX-1511).
                     halted = None
@@ -4004,14 +4039,18 @@ def run_traced_build(
                 raise short from error
             fault = fault or (error if isinstance(error, OSError) else None)
             # UX-1526: a teardown that fails after an interrupt is its cause, never its replacement
-            raise CaptureInterrupted(_CAPTURE_INTERRUPTED, raw_log_refused=refused[0], fault=fault) from error
+            raise CaptureInterrupted(
+                _CAPTURE_INTERRUPTED, raw_log_refused=refused[0], fault=fault, kept=kept_log()
+            ) from error
         finally:
             sensors.close()
         first = failed[0][1] if failed else None
         if interrupted or owner.first is not None:  # a signal no span raised still stopped this capture
-            raise CaptureInterrupted(_CAPTURE_INTERRUPTED, raw_log_refused=refused[0], fault=fault) from first
+            raise CaptureInterrupted(
+                _CAPTURE_INTERRUPTED, raw_log_refused=refused[0], fault=fault, kept=kept_log()
+            ) from first
         if refused[0]:
-            raise RawLogRefused(refused[0], _KEPT_SCRATCH.get(os.path.abspath(tmp)), returncode) from first
+            raise RawLogRefused(refused[0], kept_log(), returncode) from first
         if first is not None:
             raise BookRefused(first, returncode) from first
         return returncode
@@ -10946,6 +10985,7 @@ def load_and_summarize(
     element_projects: Optional[dict[str, str]] = None,
     element_logs_dir: Optional[str] = None,
     jobserver_reads: Optional[JobserverReads] = None,
+    trace_short: bool = False,
 ) -> dict:
     """Parse a raw trace log into a report.
 
@@ -10956,6 +10996,7 @@ def load_and_summarize(
     `element_projects` (UX-1320, `read_element_projects`) keys a junctioned
     sandbox by its full Plane 1 name. `jobserver_reads` (UX-1440), when given, is
     filled by the shards' own pairing, so the jobserver's two readers need no pass.
+    `trace_short` (UX-2682): the log's disk was full, so whole lines may be gone unseen.
     """
     # UX-168: stream it. `stream_trace_events` takes the handle directly,
     # so the file is never held as one string beside the events it
@@ -10999,6 +11040,7 @@ def load_and_summarize(
             cpu_samples_path=cpu_samples_path,
             element_projects=element_projects,
             element_logs_dir=element_logs_dir,
+            trace_short=trace_short,
         )
     finally:
         if pool:
@@ -11018,6 +11060,7 @@ def _summarize_records(
     cpu_samples_path: Optional[str],
     element_projects: Optional[dict[str, str]],
     element_logs_dir: Optional[str],
+    trace_short: bool = False,
 ) -> dict:
     """`load_and_summarize` from its records on: the fold, the opens and the project's reads.
 
@@ -11142,6 +11185,7 @@ def _summarize_records(
         unreadable["opens_blocks"] = reader.cut_blocks
         if unreadable["invocation_rows"] or (invocation_log_path and not os.path.exists(invocation_log_path)):
             reader.unnamed_cuts += 1  # UX-2632: a sandbox with no row keeps its opens under the wrong element's name
+        reader.unnamed_cuts += trace_short
         opens_by_element = reader.finish(resolved)
     if any(unreadable.values()):
         report["unreadable"] = unreadable
@@ -12937,8 +12981,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 0
 
     if args.command == "run":
-        global last_interrupt_status, last_short_build_exit
-        last_short_build_exit = None
+        global last_interrupt_status, last_short_build_exit, last_build_stopped
+        last_short_build_exit, last_build_stopped = None, False
         last_interrupt_status = None
         cmd = args.cmd
         if cmd and cmd[0] == "--":
@@ -13129,7 +13173,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 lost_books=lost_books,
             )
         except CaptureInterrupted as stop:
-            if stop.raw_log_refused:
+            if stop.raw_log_refused and stop.kept is None:
                 print(
                     f"\nInterrupted ({_interrupt_name()}), and no Plane 2 trace can be analyzed: {stop.raw_log_refused}",
                     file=sys.stderr,
@@ -13142,6 +13186,9 @@ def main(argv: Optional[list[str]] = None) -> int:
             # here; what is left is to analyze what there is and say so.
             interrupted = True
             returncode = _interrupt_status()
+            if stop.raw_log_refused:
+                print(f"\nError: {stop.raw_log_refused}", file=sys.stderr)
+                raw_log_path = stop.kept
             # UX-168 item 4: this used to say "analyzed above" while half
             # the report was still below it. It prints before any of the
             # analysis, so "below" is the whole of it.
@@ -13160,7 +13207,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                     return 1
             raw_log_path, returncode, short_book = kept, short.returncode, True  # UX-2682: a full disk holds one copy
             last_short_build_exit = returncode
-            stopped = any(getattr(error, "stopped", False) for _target, error in lost_books)
+            stopped = last_build_stopped = any(getattr(error, "stopped", False) for _target, error in lost_books)
             if stopped:
                 said = f"The build was stopped ({returncode}) when its log was refused; the report covers what had run"
             else:
@@ -13186,6 +13233,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         except NoBstBuild as refusal:
             print(refusal, file=sys.stderr)
             return NO_BST_BUILD_EXIT
+        trace_short = _trace_disk_filled(lost_books, args.project_dir)
         wrapped_log_path = _readable_log(wrapped_log_path)
         if not is_bst_command(cmd):
             # UX-1322: every read below wants the `bst` argv, not the wrapper's.
@@ -13243,6 +13291,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                     element_projects=element_projects,
                     element_logs_dir=_default_element_logs_dir(),
                     jobserver_reads=jobserver_reads,
+                    trace_short=trace_short,
                 )
                 ambiguous = (report.get("junction_names") or {}).get("ambiguous_projects")
                 if ambiguous:
@@ -13253,7 +13302,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                         file=sys.stderr,
                     )
                 report["wrapped_command_exit_code"] = returncode
-                lost = {target for target, _error in lost_books}
+                lost = {target for target, _error in lost_books} | ({raw_log_path} if trace_short else set())
                 if lost:  # UX-1827: no figure below may be read from one of these as if it had been empty
                     report["lost_records"] = sorted(os.path.basename(target) for target in lost)
                 # UX-1082: `{"sha256": ..., "elements": N}` from the build's
@@ -13400,7 +13449,11 @@ def main(argv: Optional[list[str]] = None) -> int:
             capture_owner.current().mode = capture_owner.HELD
             print(
                 format_post_build_interrupt(
-                    args.output, wrapped_log_path, args.run_dir, args.project_dir, build_interrupted=interrupted
+                    args.output,
+                    wrapped_log_path,
+                    args.run_dir,
+                    args.project_dir,
+                    build_interrupted=interrupted or stopped,
                 ),
                 file=sys.stderr,
             )

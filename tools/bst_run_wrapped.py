@@ -586,6 +586,8 @@ SHIM_LOG_ENV = "BGA_BST_SHIM_LOG"
 SHIM_DIR_ENV = "BGA_BST_SHIM_DIR"
 SHIM_INHIBIT_ENV = "BGA_BST_SHIM_INHIBIT"
 MORE_BUILDS_NAME = "more-builds.txt"
+LOG_WHOLE_NAME = "log-whole"  # there until the shim's log is refused, then renamed to one of the next two
+LOG_STOPPED_NAME, LOG_SHORT_NAME = "log-stopped", "log-short"
 SHIMS_NAME = "shims.txt"  # UX-1931: `pid start` of each `bst` a shim ran, and of the recording shim
 SHIM_MARK_ENV = "BGA_BST_SHIM_RAN"  # in the environment of each `bst` a shim starts: that shim's directory and pid
 STOPPING_NAME = "stopping"  # made before the shims' records are read; a shim records itself, then looks for it
@@ -692,15 +694,39 @@ def _record_build(argv: list[str], shim_dir: str, log_fd: int) -> int:
     env = dict(os.environ, PATH=os.pathsep.join(_path_without(shim_dir)))
     inhibit = bool(os.environ.get(SHIM_INHIBIT_ENV))
     capture_owner.current().shims = os.path.join(shim_dir, SHIMS_NAME)
-    with os.fdopen(log_fd, "w", encoding="utf-8") as out_f:
-        return run_wrapped(os.getcwd(), ["bst", *argv], out_f, env=env, inhibit=inhibit)
+    refused = None
+    try:
+        with os.fdopen(log_fd, "w", encoding="utf-8") as out_f:
+            try:
+                return run_wrapped(os.getcwd(), ["bst", *argv], out_f, env=env, inhibit=inhibit)
+            except LogRefused as error:
+                refused = error
+    except OSError as error:
+        if refused is None and error.errno not in (errno.ENOSPC, errno.EDQUOT):
+            raise
+        refused = refused or error
+    stopped = getattr(refused, "stopped", True)
+    with contextlib.suppress(OSError):  # UX-2682: told by a rename, which a full disk takes
+        told = os.path.join(shim_dir, LOG_STOPPED_NAME if stopped else LOG_SHORT_NAME)
+        os.rename(os.path.join(shim_dir, LOG_WHOLE_NAME), told)
+    ended = "was stopped" if stopped else "finished"
+    _to_stderr(f"bga: `bst {' '.join(argv)}` {ended}: its log was refused ({refused.strerror}).")
+    return getattr(refused, "returncode", 1) or int(stopped)
 
 
-def run_wrapper_command(project_dir: str, cmd: list, log_path: str, env=None, shim_root: Optional[str] = None) -> int:
+def run_wrapper_command(
+    project_dir: str,
+    cmd: list,
+    log_path: str,
+    env=None,
+    shim_root: Optional[str] = None,
+    refused: Optional[list] = None,
+) -> int:
     """Run a non-`bst` `cmd` with the `bst` shim first on PATH; its exit code.
 
     `shim_root`: a directory to hold the shim (the capture's scratch), else a temporary one.
     `SHIM_INHIBIT_ENV` in `env` asks the shim for `run_wrapped(inhibit=True)`.
+    `refused` takes a `LogRefused` when the shim's build had its log refused, whatever `cmd` made of that.
     Raises `NoBstBuild` when no `bst build` ran, so `log_path` was never written.
     """
     env = dict(os.environ if env is None else env)
@@ -711,6 +737,8 @@ def run_wrapper_command(project_dir: str, cmd: list, log_path: str, env=None, sh
         shim_dir = os.path.abspath(os.path.join(shim_root, "bst-shim"))
         os.makedirs(shim_dir, exist_ok=True)
         write_bst_shim(shim_dir)
+        with contextlib.suppress(OSError):
+            open(os.path.join(shim_dir, LOG_WHOLE_NAME), "w").close()
         with contextlib.suppress(FileNotFoundError):
             os.remove(log_path)
         env["PATH"] = shim_dir + os.pathsep + env.get("PATH", "")
@@ -731,6 +759,10 @@ def run_wrapper_command(project_dir: str, cmd: list, log_path: str, env=None, sh
             finally:
                 owner.building = False
                 owner.builds.update(_recorded(shims))  # the scratch that holds them goes before the sweep
+        for name, stopped in ((LOG_STOPPED_NAME, True), (LOG_SHORT_NAME, False)):
+            if refused is not None and os.path.exists(os.path.join(shim_dir, name)):
+                error = OSError(errno.ENOSPC, "the log of the build under the wrapper was refused")
+                refused.append(LogRefused(error, returncode, stopped=stopped))
         try:
             with open(os.path.join(shim_dir, MORE_BUILDS_NAME), encoding="utf-8") as handle:
                 more = [line.strip() for line in handle if line.strip()]
@@ -772,7 +804,7 @@ class Launched(list):
 class LogRefused(OSError):
     """The OS refused the wrapped log: `returncode`, the build's own, and whether that `stopped` it. The log is a prefix."""
 
-    def __init__(self, error: OSError, returncode: int, stopped: bool):
+    def __init__(self, error: OSError, returncode: Optional[int], stopped: bool):
         super().__init__(error.errno, error.strerror or str(error), error.filename)
         self.returncode, self.stopped = returncode, stopped
 

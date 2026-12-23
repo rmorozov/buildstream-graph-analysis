@@ -105,11 +105,11 @@ extraction: `build.log` is complete, and the printed notice names the
 An interrupt while the raw Plane 2 log is moved out of the capture's
 scratch analyzes **nothing** (`UX-1434`): a
 partial copy must not be read as the whole trace, so the copy is removed,
-the complete trace stays in the capture's private scratch, owner-only
+the trace stays in the capture's private scratch, owner-only
 (`0600`), and `bga` prints
 
 ```text
-Interrupted (SIGINT), and no Plane 2 trace can be analyzed: the raw Plane 2 log's copy to <path> was interrupted; the complete trace is kept at <kept>
+Interrupted (SIGINT), and no Plane 2 trace can be analyzed: the raw Plane 2 log's copy to <path> was interrupted; the trace is kept at <kept>
 ```
 
 before exiting 130 on a Ctrl-C. Read the kept trace with `bga capture report <kept>`,

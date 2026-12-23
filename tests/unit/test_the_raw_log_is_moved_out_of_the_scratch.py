@@ -290,7 +290,7 @@ class TestAFullDestinationKeepsTheTrace:
 
 
 def _kept_path(message):
-    return message.split("the complete trace is kept at ", 1)[1].split()[0]
+    return message.split("the trace is kept at ", 1)[1].split()[0]
 
 
 def _failed_capture(tmp_path, monkeypatch, body, raw_log=None, fail=_no_space):

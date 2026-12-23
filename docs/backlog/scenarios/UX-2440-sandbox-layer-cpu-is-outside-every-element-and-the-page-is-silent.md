@@ -1,6 +1,6 @@
 # UX-2440: sandbox-layer CPU is outside every element, and the page is silent
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-1860 | **Found by:** UX-2371's reading (bga-bench run 50503098503) and UX-1860's re-read, 2026-12-21 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-1860 | **Found by:** UX-2371's reading (bga-bench run 50503098503) and UX-1860's re-read, 2026-12-21 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** test_the_sandbox_daemons_cpu_is_named.py
 

@@ -145,15 +145,7 @@ class Daemons:
                 self.longest_find, self.found = max(self.longest_find, now - self.found), now
             self.find_at = 0.0 if walk_s < WALK_S else now + SHARE * walk_s
         began = time.thread_time()  # CPU, not wall: a blocked write or a busy host must not space the reads out
-        todo = self._followed()
-        for parent in todo:  # grows: a wrapper's child is listed in the tick that first sees it
-            for pid in self._children(parent[0]):
-                got = self._stat(pid)
-                if got is None or got is GONE or daemon_of(got.comm) is None:
-                    continue
-                if (pid, got.start) not in self.live and got.comm != FUSE:
-                    todo.append((pid, got.start))
-                self._keep(pid, got, parent)
+        self._list_children()
         followed = self._followed()
         for key in [key for key in self.live if key not in followed]:
             self._reread(key)
@@ -167,8 +159,19 @@ class Daemons:
             self.first = self.first if self.reads else now
             self.last, self.reads = now, self.reads + 1
 
+    def _list_children(self) -> None:
+        todo = self._followed()
+        for parent in todo:  # grows: a wrapper's child is listed in the tick that first sees it
+            for pid in self._children(parent[0]):
+                got = self._stat(pid)
+                if got is None or got is GONE or daemon_of(got.comm) is None:
+                    continue
+                if (pid, got.start) not in self.live and got.comm != FUSE:
+                    todo.append((pid, got.start))
+                self._keep(pid, got, parent)
+
     def _followed(self) -> list:
-        """casd and whatever runs under it, a wrapper by any name included; not a fuse, not a sandbox."""
+        """Every casd and whatever runs under it, a wrapper by any name included; not a fuse, not a sandbox."""
         return [key for key, row in self.live.items() if daemon_of(row["comm"]) in (CASD, "")]
 
     def _settle(self, casd) -> None:

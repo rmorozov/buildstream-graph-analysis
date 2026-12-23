@@ -45,10 +45,10 @@ dateline guard reads the first commit, which an uncommitted document cannot have
 
 ## Breaker Lows
 
-- low · `tools/sandbox_daemons.py` · identity · `build-root: /build` without `--wrapped-log` joins every fuse to an element "build", as traced CPU does · a project with that option
-- low · `tools/sandbox_daemons.py` · identity · two sandboxes with one invocation id, a recycled pid, share one fuse figure; traced CPU merges too · an edited invocation log
-- low · `tools/sandbox_daemons.py` · failed-write · a refused row stays in Python's buffer and is written twice; the reader keeps one · RLIMIT_FSIZE mid-build
-- low · `tools/sandbox_daemons.py` · unrun-mode · one unreadable sibling faults every tick, so `daemon_reads` is 0 beside a good figure · hidepid=1 and a setuid sibling
-- low · `tools/sandbox_daemons.py` · capacity · CPU spent inside the last long wait shows only in `longest_gap_us` · 3,000 live fuses, 4.59 of 7.64 s read
-- low · `tools/bst_native_build_tracer.py` · capacity · a samples write that blocks holds the teardown, before this round too · a 4 KiB pipe nobody reads
-- low · `bga/floors/cpu.py` · unrun-mode · nothing traced publishes `lb_cpu_us` 0, before this round too · an all-static sysroot
+- low · `tools/sandbox_daemons.py` · identity · `build-root: /build` without `--wrapped-log` joins every fuse to an element "build", as traced CPU does · `a project with that option`
+- low · `tools/sandbox_daemons.py` · identity · two sandboxes with one invocation id, a recycled pid, share one fuse figure; traced CPU merges too · `an edited invocation log`
+- low · `tools/sandbox_daemons.py` · failed-write · a refused row stays in Python's buffer and is written twice; the reader keeps one · `RLIMIT_FSIZE mid-build`
+- low · `tools/sandbox_daemons.py` · unrun-mode · one unreadable sibling faults every tick, so `daemon_reads` is 0 beside a good figure · `hidepid=1 and a setuid sibling`
+- low · `tools/sandbox_daemons.py` · capacity · CPU spent inside the last long wait shows only in `longest_gap_us` · `3,000 live fuses, 4.59 of 7.64 s read`
+- low · `tools/bst_native_build_tracer.py` · capacity · a samples write that blocks holds the teardown, before this round too · `a 4 KiB pipe nobody reads`
+- low · `bga/floors/cpu.py` · unrun-mode · nothing traced publishes `lb_cpu_us` 0, before this round too · `an all-static sysroot`

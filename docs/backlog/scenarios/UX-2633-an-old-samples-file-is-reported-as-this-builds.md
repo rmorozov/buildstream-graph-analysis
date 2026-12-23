@@ -1,6 +1,6 @@
 # UX-2633: an old samples file that cannot be replaced is reported as this build's
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** UX-2440's breaker pass on the code (failure 4), 2026-12-23 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** UX-2440's breaker pass on the code (failure 4), 2026-12-23 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 

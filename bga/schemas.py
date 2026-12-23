@@ -5560,6 +5560,20 @@ _ANALYZE_HINTS = {
                 "Published rather than left as a "
                 "subtraction for a consumer to perform.",
             },
+            "top_question": {
+                "description": "A build edge worth more than every listed action, said as a question for the recipe's "
+                "author: whether the element needs the dependency is not a fact this run holds. Absent when no edge is "
+                "worth more, or no action has a price.",
+                "properties": {
+                    "element_uid": {"description": "The element that declares the dependency."},
+                    "predecessor": {"description": "The dependency in question."},
+                    "removed_us": {
+                        QUANTITY: "duration_us",
+                        "description": "The replayed build minus the same replay without that edge and what only it pulls in.",
+                    },
+                    "text": {"description": "The question, with its price."},
+                },
+            },
             "top_actions": {
                 GROWS: False,
                 "maxItems": 3,

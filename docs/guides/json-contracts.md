@@ -183,7 +183,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **741 keys** today, and
+its own nine buckets are not. The surface is **742 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -284,6 +284,7 @@ can look one up.
 | `assessed_dependencies`, `dependency_read_share` | A row of `element_join`: how many of this element's dependencies Plane 2 could judge — the ones it saw opened plus the ones it saw nothing from — and how many of those were read. What `unused_dependencies` is a list *of*. A dependency with no observed opens at all is uncovered and in neither, so the share is absent rather than 1.0. |
 | `phase`, `elapsed_us` | A row of `pipeline_overhead`: the named stage of the run, and the wall-clock it spanned. |
 | `finding_id` | In a `headline.top_actions` row, the finding the action's reasoning is in — so the headline's advice can be read back to the evidence that chose it. |
+| `top_question` | `UX-2848`: in `headline`, one build edge worth more than every `top_actions` row, as a question for the recipe's author with its `predecessor` and `removed_us`; absent when none is. |
 | `replayed_delta_us` | `UX-1276`: in the builders row of `headline.top_actions`, the replayed wall at this run's builders minus at the count the step quotes (`capacity_recommendation.sweep`) — a replay with no contention, not a measured saving. |
 | `first` | In a `batch_opportunities.serialized_pairs` row, the element that ran first of a pair that shares a dependency chain; `then` is the other. The pair is why they cannot be batched. |
 | `shared_consumers` | In a `consolidation_candidates` row, the elements that always consume the candidate group together — the reason it is a group. |

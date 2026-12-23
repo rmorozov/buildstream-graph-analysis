@@ -271,6 +271,8 @@ def _format_key_findings(result: AnalysisResult, explain: bool = False) -> list[
     # describe one build differently.
     headline = compute_headline(result, findings)
     lines = ["Key Findings:", f"  {headline['sentence']}"]
+    if headline.get('top_question'):
+        lines.append(f"  Worth asking: {headline['top_question']['text']}")
     if not explain:
         return lines + render_findings(findings) + [""]
     # UX-229: the chain, on demand. Read out of the *published*

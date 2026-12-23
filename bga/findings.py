@@ -403,6 +403,11 @@ def path_elements_by_duration(result) -> list[dict]:
     return sorted(real, key=lambda d: -d['duration_us'])
 
 
+def _by_printed_saving(rows) -> list[dict]:
+    """`UX-2848`: rows in the order of the saving each prints; an unpriced row prints none and goes last."""
+    return sorted(rows, key=lambda row: -(-1 if (saving := row.get('realizable_saving_us')) is None else saving))
+
+
 def _downstream(blast_radius, uid):
     """`UX-1213`: `toolchain.bst (1,201 downstream)` - a count carries its comma."""
     return f"{uid} ({(blast_radius.get(uid) or {}).get('downstream_count') or 0:,} downstream)"
@@ -1019,7 +1024,8 @@ def _time_concentration_findings(
     if path_us <= 0:
         return []
     total = result.total_duration_us or 0
-    top = heavy[:TIME_CONCENTRATION_SHOWN_MAX]
+    # `UX-76` picks the rows by time, `UX-2848` lists them by what a fix is worth.
+    top = _by_printed_saving(heavy[:TIME_CONCENTRATION_SHOWN_MAX])
     share = sum(d['duration_us'] for d in top) / path_us
     verdict = " — chain-bound, not scheduler-bound" if chain_bound else ""
     detail: list[str] = []
@@ -1952,7 +1958,7 @@ def _outlook_findings(result: AnalysisResult) -> list[dict]:
         ]
         reranked = (
             [
-                f"    Not the table above: the table ranks by time on the critical path, this order by what "
+                f"    Not the table above: the table holds the elements with the most time on the critical path, this order what "
                 f"each step saves once the steps before it are done, so {'step' if len(steps) == 1 else 'steps'} {_and([str(n) for n in steps])} {'enters' if len(steps) == 1 else 'enter'} here and not there"
             ]
             if ordered and steps
@@ -3406,6 +3412,23 @@ def _top_actions(result: AnalysisResult, findings: list[dict]) -> list[dict]:
     return (builders + actions)[:TOP_ACTIONS_SHOWN]
 
 
+def _top_question(findings: list[dict], actions: list[dict]) -> Optional[dict]:
+    """`UX-2848`: a build edge worth more than every listed action, as a question for the recipe's author."""
+    edges = ((findings_by_id(findings).get('pruning-edge') or {}).get('evidence') or {}).get('edges') or []
+    priced = [action['saving_us'] for action in actions if action.get('saving_us') is not None]
+    if not edges or not priced or edges[0]['removed_us'] <= max(priced):
+        return None
+    top = edges[0]
+    return {
+        'finding_id': 'pruning-edge',
+        'element_uid': top['successor'],
+        'predecessor': top['predecessor'],
+        'removed_us': top['removed_us'],
+        'text': f"Does {top['successor']} need {top['predecessor']} to build? Without that edge the replayed build "
+        f"is {qty.duration(top['removed_us'])} shorter, more than any single fix listed here.",
+    }
+
+
 def compute_headline(result: AnalysisResult, findings: Optional[list[dict]] = None) -> dict:
     """What to fix first, and what it is worth - as data.
 
@@ -3430,6 +3453,9 @@ def compute_headline(result: AnalysisResult, findings: Optional[list[dict]] = No
     headline['certified_headroom_us'] = floors.get('certified_headroom')
     headline['scheduling_gap_us'] = max(0, total - t_infinity) if total and t_infinity else None
     headline['top_actions'] = _top_actions(result, findings)
+    question = _top_question(findings, headline['top_actions'])
+    if question:
+        headline['top_question'] = question
     # UX-261: what shape this graph has, before a list of elements.
     #
     # A graph where one element reaches everything is a different

@@ -100,6 +100,17 @@ An element with few cores busy whose processes were waiting for a free core is c
 computing" (`UX-2570`). The declared-against-used check reads `build-depends:` too (`UX-2843`). The `max-jobs` lines, the
 unmeasurable elements and `bga sweep`'s rows stop growing with the graph; the JSON holds every row (`UX-2844`).
 
+The first screen lists fixes by the saving they print, and a build edge worth more than all of them is asked beside the
+list (`UX-2848`). `bga compare` takes a slowdown out of the total where elements with an unchanged cache key show
+that the machine did it, says so where it cannot tell, and `--discount-shift` picks the rule for the verdict and the
+gate (`UX-2850`), and a run that built nothing is no baseline (`UX-2851`). `bga blast` on an included or project-level file
+names what it rebuilds, or says why it cannot (`UX-2845`), and `bga churn` names the include most of an element's
+commits changed (`UX-2852`). The page no longer says two of its own verdicts disagree when they answer different
+questions (`UX-2846`), a timeline arrow says why now on a run with a crowded start (`UX-2847`), and a shared
+repository's headline counts its own row (`UX-2849`). A page's commands name the run where its reader is, `RUN` in an
+exported file (`UX-2854`), its fold labels print times (`UX-2853`), and five messages end in a command that works
+(`UX-2855`).
+
 **Contract delta:** two contracts added, `cutoff/v1` and `churn/v1`, none bumped, which makes the row
 `extending`, and two commands. `bga cutoff`: which rebuilds came out identical under
 a new key, and the build time above them (`UX-1807`). `run-context/v9` gains `artifact_outputs` and a `graph/v9` build edge

@@ -1,4 +1,4 @@
-"""`UX-2854`: a page's commands name the run on the reader's machine, and `RUN` in a file that travels.
+"""`UX-2854`, styleguide §4d: a page's commands name the run on the reader's machine, and `RUN` in a file that travels.
 
 A capture is analysed on one machine and moved; the first path then exists nowhere.
 """
@@ -14,6 +14,7 @@ import pytest
 import tools.bga_view as view
 from bga import plane2, run_store
 from bga.cli import main
+from tests import pages
 from tests.browser import NO_BROWSER, Browser, find_chrome
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -27,8 +28,8 @@ needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 def moved(tmp_path_factory):
     """`(first, here)`: the run's directory when it was analysed, and where the reader has it."""
     root = tmp_path_factory.mktemp("ux2854")
-    first, here = root / "first-machine" / "capture", root / "downloads" / "capture"
-    shutil.copytree(FIXTURE, first / "run")
+    here = root / "downloads" / "capture"
+    first = pages.snapshot_copy(FIXTURE, root).parent
     said = io.StringIO()
     with contextlib.redirect_stdout(said):
         assert main(["analyze", str(first / "run"), "-f", "json"]) == 0

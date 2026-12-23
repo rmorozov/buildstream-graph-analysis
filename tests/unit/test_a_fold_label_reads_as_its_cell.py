@@ -1,4 +1,4 @@
-"""`UX-2853`: a fold's label prints its row's start as the cell does, and tall rows open bounded."""
+"""`UX-2853`, styleguide §3k: a fold's label prints its row's start as the cell does, and tall rows open bounded."""
 
 import json
 import pathlib

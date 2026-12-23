@@ -1,4 +1,4 @@
-"""`UX-2848`: the page's fixes never print a larger saving below a smaller one, and a larger edge is asked beside them.
+"""`UX-2848`, styleguide §1c: the page's fixes never print a larger saving below a smaller one, and a larger edge is asked beside them.
 
 `h` is the longest element, and `q` beside it holds its saving to 1 s: time order is h, m, d; saving order m, d, h.
 """

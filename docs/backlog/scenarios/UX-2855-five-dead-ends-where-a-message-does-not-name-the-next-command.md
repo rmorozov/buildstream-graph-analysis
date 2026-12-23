@@ -1,6 +1,6 @@
 # UX-2855: five messages stop the reader without a command that works
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the outsider walk's round 5, 2026-12-23 (`/mnt/project-files/outsider-walk-2026-12-23/`) | **Serves:** R1 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the outsider walk's round 5, 2026-12-23 (`/mnt/project-files/outsider-walk-2026-12-23/`) | **Serves:** R1 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_five_messages_end_in_a_command_that_works.py`
 
@@ -62,5 +62,12 @@ The last two ran BuildStream 2 on a copy of run N's project that declares a pack
 `all.bst` whether it needs `m131.bst`; it now asks nothing.
 
 `python3 -m pytest -q -n0 tests/unit/test_five_messages_end_in_a_command_that_works.py` prints `6 passed`, with the
-printed `whatif` and `correlate` commands run to exit 0; each of the five old behaviours restored gives
-`1 failed, 5 passed`, its own case red.
+printed `whatif` and `correlate` commands run to exit 0. Each mutation restores one old message:
+
+| mutation | output |
+|---|---|
+| the refusal names no command | 1 failed, 5 passed |
+| `correlate` loses the passed report | 1 failed, 5 passed |
+| the doctor's generic remedy | 1 failed, 5 passed |
+| the whole `bst` log | 1 failed, 5 passed |
+| the stack is asked | 1 failed, 5 passed |

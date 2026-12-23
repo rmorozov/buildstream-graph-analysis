@@ -488,9 +488,11 @@ class Sampler(threading.Thread):
         for pid, (comm, ppid, utime, stime, start) in live.items():
             row = self.pids.get(pid)
             if row is not None and not os.path.basename(row["exe"]).startswith(comm[:15]):  # an exec since, or mid-exec
+                before = row["exe"]
                 with contextlib.suppress(OSError):
                     row["exe"] = os.readlink(f"/proc/{pid}/exe")
-                self.unnamed[pid] = _ASKS  # the exec's environ, not the fork's
+                if row["exe"] != before:  # the exec's environ, not the fork's; `sh` on dash's image never settles
+                    self.unnamed[pid] = _ASKS
             if row is not None and self.unnamed.get(pid):
                 named = _element(pid)
                 row["element"] = named or row["element"]

@@ -95,4 +95,4 @@ the real-run cells of both files at -n 4, beside the whole suite at -n 4 on 4 co
 | the pid asked at every sample, 55 ms of CPU for 300 pids against 12 | 1 of 6 |
 | every run refused | the cell, after three |
 
-**Not covered:** no refusal happened in those 33 runs, so the second attempt is proven by its own test, not by a real one.
+**Not covered:** an exec to the same image that brings an element after those five asks; main misses it at any time. No refusal happened in those 33 runs, so the second attempt is proven by its own test, not by a real one.

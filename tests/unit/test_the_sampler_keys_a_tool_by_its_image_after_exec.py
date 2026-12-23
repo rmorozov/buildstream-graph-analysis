@@ -53,7 +53,7 @@ def test_an_exec_whose_environ_is_not_there_yet_is_asked_for_its_element_again(m
 
 def test_a_pid_with_no_element_is_not_asked_for_one_at_every_sample(monkeypatch):
     """300 such pids cost 55 ms of CPU a sample; an exec asks anew."""
-    asked, shell = [], {10: ("sh", 1, "/bin/sh", "")}
+    asked, shell = [], {10: ("sh", 1, "/usr/bin/dash", "")}
     tool = {10: ("affine-tool", 1, "/t/affine-tool")}
     monkeypatch.setattr(lab, "_ASKS", 3)
     frames = [shell] * 20

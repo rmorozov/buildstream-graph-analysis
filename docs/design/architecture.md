@@ -432,6 +432,15 @@ with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
 
+Updated 2026-12-23 (after `UX-2841`), covering two changes to this
+document, the second this entry itself. The `bga whatif` row says that
+where builder slots set the wall the selection is replayed at the run's
+own builders and printed first (`UX-2841`: `bga/slot_saving.py`,
+`bga/edge_whatif.py`); `whatif/v1` gains `projected.at_builders` and no
+contract moved. The figures are re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**31 emitted ids**.
+
 Updated 2026-12-22 (after `UX-2651`), covering three changes to this
 document, the third this entry itself. The command table and the
 contract table each gain a `bga churn` row (`UX-1800`, `UX-1801`; `churn/v1`: `bga/churn.py`,

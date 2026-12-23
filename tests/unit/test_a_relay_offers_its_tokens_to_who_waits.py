@@ -13,11 +13,15 @@ relays share a pool of 8, and three ready builds under the patched scheduler's f
 """
 
 import asyncio
+import fcntl
 import json
 import os
 import signal
+import struct
 import subprocess
 import sys
+import termios
+import threading
 import time
 
 import pytest
@@ -48,13 +52,18 @@ class _Busy(attached._Make):
         except BlockingIOError:
             return b""
 
-    def turn(self, takes=False):
-        """One job ends and the next one looks for its token; `takes`: a waiter reads the vault all the while."""
-        won = b""
+    def turn(self, takes=False, stall=0.0):
+        """One job ends and the next one looks for its token; `takes`: a waiter reads the vault all the while; `stall`:
+        after an offer the host keeps make from its pipe until the token is back, and for `stall` s after the job's end."""
+        won, until, stalls = b"", time.monotonic() + 1, stall and len(self.held) < 3
+        while stalls and not attached._readable(self.r) and time.monotonic() < until:
+            time.sleep(0.001)
+        self.held.extend(self._nonblock(self.r))  # one copy left by a stall and one returned: the relay sends one home
         if self.held:
             os.write(self.w, bytes([self.held.pop()]))
+        time.sleep(stall if stalls else 0)
         start = time.monotonic()
-        while (spent := time.monotonic() - start) < 8 * WINDOW_S:
+        while (spent := time.monotonic() - start) < (2 if stall else 8) * WINDOW_S:
             won += self._nonblock(self.vault) if takes else b""
             self.held.extend(self._nonblock(self.r) if spent > WINDOW_S else b"")
             time.sleep(0.0005)
@@ -89,19 +98,48 @@ def test_a_waiter_wins_every_token_the_later_the_fewer_are_left(busy):
     assert attached._open(attached._rows(make.ledger)) == 0
 
 
-def test_with_nobody_waiting_the_width_is_whole_and_the_offers_thin_out(busy):
+def _stop_in_an_offer(make, stop_s, until):
+    """The host keeps the relay off the CPU for `stop_s` in one offer after the third: it is stopped, and its byte rests."""
+    pid, rests = make.relay.pid, lambda: struct.unpack("i", fcntl.ioctl(make.vault, termios.FIONREAD, b"\0" * 4))[0]
+    while time.time() < until:
+        if len(_times(make, "release")) < 4 or not rests():
+            time.sleep(0.001)
+            continue
+        os.kill(pid, signal.SIGSTOP)
+        try:
+            while open(f"/proc/{pid}/stat").read().rpartition(")")[2].split()[0] != "T":
+                time.sleep(0.001)
+            if rests():  # else it took the byte back before the stop landed: the next offer
+                time.sleep(stop_s)
+                return
+        finally:
+            os.kill(pid, signal.SIGCONT)
+
+
+@pytest.mark.parametrize("stop_s, stall", [(0, 0), (0.27, 0), (0, 0.03)], ids=["runs", "stopped once", "make stalls"])
+def test_with_nobody_waiting_the_width_is_whole_and_the_offers_thin_out(busy, stop_s, stall):
+    """UX-2763: a busy host may hold the relay off the CPU through one offer, so the usual return is what is bound."""
     make, start, short, turns = busy(), time.time(), 0, 0
-    while time.time() - start < 6:
-        make.turn()
+    stopper = threading.Thread(target=_stop_in_an_offer, args=(make, stop_s, start + 20), daemon=True)
+    if stop_s:
+        stopper.start()
+    until = start + 6
+    while time.time() < until:
+        if stopper.is_alive():
+            until = max(until, time.time() + 2)  # the offer after the stopped one ends its reading
+        make.turn(stall=stall)
         turns += 1
         short += len(make.held) < 3
-    gone = [t for t in _times(make, "release") if t > start]
-    assert 4 <= len(gone) <= 10, f"{len(gone)} offers in 6 s"
+    span, gone = until - start, [t for t in _times(make, "release") if t > start]
+    assert 4 <= len(gone) <= 4 + span, f"{len(gone)} offers in {span:.1f} s"
     assert all(b - a >= 0.8 for a, b in zip(gone[-3:], gone[-2:], strict=False)), f"the pause did not grow: {gone}"
     assert gone[1] - gone[0] < 0.5, f"the first pause is the longest: {gone}"
-    assert short <= 2 * len(gone), f"short of a token on {short} of {turns} turns for {len(gone)} offers"
     back = [min(t for t in _times(make, "acquire") if t >= a) - a for a in gone[:-1]]
-    assert max(back) < 0.2 and min(back) >= 0.029, f"back in the relay after {back} s: a tick is 0.01"
+    held_off = max(back) / (8 * WINDOW_S)  # the turns one stall of the host costs
+    assert short <= 2 * len(gone) + held_off, f"short of a token on {short} of {turns} turns for {len(gone)} offers"
+    usual = sorted(back)[len(back) // 2]
+    assert usual < 0.05 and min(back) >= 0.029, f"back in the relay after {back} s: a tick is 0.01"
+    assert not stop_s or max(back) > 0.2, f"the stop missed its offer: {back}"
 
 
 @pytest.mark.parametrize("audited", ["1", "0"])

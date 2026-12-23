@@ -1150,6 +1150,8 @@ function pathBox(entry) {
   return box;
 }
 
+export const BLAST_ROWS = 25;
+
 /**
  * The blast answer as an indented hierarchy: direct consumers, then the
  * closure by depth, each row with its kind badge and measured work.
@@ -1175,7 +1177,7 @@ export function renderBlastTree(payload) {
 
   const list = document.createElement("div");
   list.className = "blast-tree";
-  for (const entry of tree) {
+  const drawn = (entry) => {
     const depth = Number(entry.depth) || 0;
     const row = document.createElement("div");
     row.className = "blast-row";
@@ -1204,7 +1206,33 @@ export function renderBlastTree(payload) {
       cost.textContent = duration(entry.measured_us);
       row.append(cost);
     }
-    list.append(row);
+    return row;
+  };
+  // `UX-2940` (§3k): one page of rows at a time; a page replaces the last.
+  const pager = tree.length > BLAST_ROWS ? document.createElement("p") : null;
+  const position = el("span", { role: "status" });
+  const show = (from) => {
+    const to = Math.min(from + BLAST_ROWS, tree.length);
+    list.replaceChildren(...tree.slice(from, to).map(drawn));
+    if (!pager) return;
+    const step = (text, name, at, off) => {
+      const button = el("button", { type: "button", "aria-label": name, "aria-disabled": off ? "true" : null }, text);
+      button.addEventListener?.("click", () => {
+        if (off) return;
+        show(at);
+        [...pager.children].find((node) => node.getAttribute("aria-label") === name)?.focus?.();
+      });
+      return button;
+    };
+    pager.replaceChildren(
+      step("\u2039 Prev", "previous elements", from - BLAST_ROWS, from === 0),
+      step("Next \u203a", "next elements", to, to === tree.length), position);
+    position.textContent = ` ${tally(from + 1)}-${tally(to)} of ${plural(tree.length, "element")}, nearest first`;
+  };
+  show(0);
+  if (pager) {
+    pager.className = "blast-pager";
+    section.append(pager);
   }
   section.append(list);
   return section;

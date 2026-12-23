@@ -343,7 +343,7 @@ def _snapshot(project, monkeypatch, capture, *flags):
 @pytest.mark.parametrize("started", [False, True], ids=["before a build", "after it"])
 @pytest.mark.parametrize("name", RAISED)
 def test_a_capture_that_raises_keeps_its_directory_only_for_a_build(project, monkeypatch, name, started):
-    """UX-2552: an interrupt keeps it either way."""
+    """UX-2552; UX-2802: an interrupt too."""
 
     def capture(argv):
         if started:
@@ -352,7 +352,7 @@ def test_a_capture_that_raises_keeps_its_directory_only_for_a_build(project, mon
         raise RAISED[name]
 
     _code, kept = _snapshot(project, monkeypatch, capture)
-    assert len(kept) == int(started or name == "KeyboardInterrupt"), kept
+    assert len(kept) == int(started), kept
 
 
 def test_a_hook_that_will_not_compile_leaves_no_run_directory(project, monkeypatch, capsys):

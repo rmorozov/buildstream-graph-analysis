@@ -429,6 +429,9 @@ def take_snapshot(
 def _no_build_began(snapshot: str) -> bool:
     """UX-2552: refused before a build: no log, or one that ends before `bst` was started, and nothing read."""
     read = any(os.path.exists(os.path.join(snapshot, name)) for name in (PLANE2_NAME, RUN_SUBDIR))
+    with contextlib.suppress(OSError):  # a report the disk refused leaves the trace it was made of
+        raw = RawLogCompressor(snapshot)
+        read = read or os.path.exists(raw.target) or os.path.getsize(raw.plain) > 0
     return not read and not capture_owner.current().began and build_ever_started(snapshot) is not True
 
 
@@ -445,9 +448,9 @@ def _run_capture(capture_main, argv: list[str], snapshot: str, keep_raw: bool) -
     try:
         exit_code = capture_main(argv)
         capture_owner.current().mode = capture_owner.HELD
-    except BaseException as error:
+    except BaseException:
         compressor.abandon()
-        if not isinstance(error, KeyboardInterrupt) and _no_build_began(snapshot):
+        if _no_build_began(snapshot):
             _remove_run_dir(snapshot)
         raise
     finally:

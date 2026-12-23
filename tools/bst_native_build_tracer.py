@@ -570,6 +570,15 @@ class _Husks:
         return False
 
 
+def _books_beside(invocation_log_path: Optional[str], diagnostics_path: Optional[str]) -> list:
+    """Those two, and what an earlier capture put beside each: recc's sidecar, and what each sandbox said."""
+    said = f"{diagnostics_path}.stderr" if diagnostics_path else ""
+    names = os.listdir(said) if os.path.isdir(said) else []
+    beside = [recc_cost.sidecar_path(invocation_log_path)] if invocation_log_path else []
+    beside += [os.path.join(said, name) for name in names if name.endswith(".stderr")]
+    return [invocation_log_path, diagnostics_path, *beside]
+
+
 @contextlib.contextmanager
 def _claimed(owner, raw_log_path: str, books: list):
     """The last step before the build: a signal seen by now starts none, and from here no row at a named path is an earlier
@@ -578,10 +587,7 @@ def _claimed(owner, raw_log_path: str, books: list):
     if not _special(raw_log_path):
         open(raw_log_path, "w").close()
     for path in filter(None, books):
-        if os.path.isdir(path) and not os.path.islink(path):
-            shutil.rmtree(path, ignore_errors=True)
-        else:
-            _discard(path)
+        _discard(path)  # a file alone: a directory of the user's is no record of ours
     yield
 
 
@@ -3941,9 +3947,8 @@ def run_traced_build(
         owner.mode = capture_owner.HELD  # UX-1931: from here to the caller, only the named spans raise
         if wrapped_log_path is not None and is_bst_command(cmd) and not _special(wrapped_log_path):
             husks.check(wrapped_log_path)  # refused before any wait
-        books = [argv_log_path, invocation_log_path, jobserver_ledger_path, jobserver_status_path, broker_status_path]
-        books += [diagnostics_path, f"{diagnostics_path}.stderr"] if diagnostics_path else []
-        books += [recc_cost.sidecar_path(invocation_log_path)] if invocation_log_path else []
+        books = [argv_log_path, jobserver_ledger_path, jobserver_status_path, broker_status_path]
+        books += _books_beside(invocation_log_path, diagnostics_path)
         try:
             sensors.enter_context(_model_sensors(model, bind_dir))
             with Pool(pool_spec) as pool:
@@ -3983,7 +3988,7 @@ def run_traced_build(
                                     project_dir, cmd, log, env=env, shim_root=tmp, inhibit=inhibit
                                 )
                             except LogRefused as error:  # UX-2682: the wrapper may have made a success of it
-                                if not owner.began:
+                                if not begun():
                                     raise NoBuildStarted(f"no build was started: {error.strerror}") from error
                                 failed.append((log, error))
                                 returncode = error.returncode

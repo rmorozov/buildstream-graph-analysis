@@ -809,6 +809,16 @@ def _mark_begun(shim_dir: str) -> None:
         os.rename(os.path.join(shim_dir, UNBEGUN_NAME), os.path.join(shim_dir, BEGUN_NAME))
 
 
+def _holds_a_build(log_path: str) -> bool:
+    """Whether the log goes on after its clock's start, which is the last line before `bst`."""
+    try:
+        with open(log_path, encoding="utf-8", errors="replace") as handle:
+            head = handle.read(1 << 16)
+    except OSError:
+        return False
+    return bool(head.partition("bga-clocks start")[2].partition("\n")[2].strip())
+
+
 def _mark_refused(whole: Optional[str], error: OSError, stopped: bool = True) -> None:
     """UX-2682: told at once, so a signal or a kill cannot lose it, and by a rename, which a full disk takes."""
     if whole:
@@ -910,8 +920,8 @@ def run_wrapper_command(
                 raise
             finally:
                 owner.building = False
-                # no mark at all: the disk refused it before the script began, and the build may have run
-                began = not os.path.exists(os.path.join(shim_dir, UNBEGUN_NAME))
+                # only the mark, still there, beside a log without a word of `bst`'s says that none ran
+                began = not os.path.exists(os.path.join(shim_dir, UNBEGUN_NAME)) or _holds_a_build(log_path)
                 owner.began = owner.began or began
                 if not began:
                     with contextlib.suppress(OSError):  # a shim that got no further than its log's head made it
@@ -924,7 +934,7 @@ def run_wrapper_command(
                 more = [line.strip() for line in handle if line.strip()]
         except OSError:
             more = []
-    if refused is None and not (began and os.path.exists(log_path)):
+    if refused is None and not os.path.exists(log_path):
         raise NoBstBuild(cmd, returncode)
     if more:
         print(

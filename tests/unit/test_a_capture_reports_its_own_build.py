@@ -9,7 +9,7 @@ import subprocess
 
 import pytest
 
-from tests.capture_cells import FULL_LOG, WRAPPERS, Cell
+from tests.capture_cells import FULL_LOG, WRAPPERS, Cell, until
 from tools import bst_native_build_tracer as tracer
 
 INT = signal.SIGINT
@@ -163,18 +163,21 @@ def _runs(cell) -> list:
     return list((cell.project / ".bga" / "runs").glob("*"))
 
 
-SHIMS_LOG_REFUSED = """
+#: The shim's own copy of the module, with BODY run in it first.
+IN_THE_SHIM = """
 from tools import bst_run_wrapped as w
 write = w.write_bst_shim
-def refusing(where, *told):
+def patched(where, *told):
     path = write(where, *told)
     text = open(path).read().replace("sys.exit(shim_main", "import errno, tools.bst_run_wrapped as w\\n"
-        "def no(self, line, wait): raise OSError(errno.ENOSPC, 'No space left on device')\\n"
-        "w._Log.write = no\\nsys.exit(shim_main")
+        "BODY\\nsys.exit(shim_main")
     open(path, "w").write(text)
     return path
-w.write_bst_shim = refusing
+w.write_bst_shim = patched
 """
+SHIMS_LOG_REFUSED = IN_THE_SHIM.replace(
+    "BODY", "def no(self, line, wait): raise OSError(errno.ENOSPC, 'No space left on device')\\nw._Log.write = no"
+)
 
 
 @pytest.mark.parametrize("wrapper", [None, WRAPPERS["wrapper"]], ids=["direct", "script"])
@@ -271,3 +274,66 @@ def test_a_device_is_left_where_it_is(tmp_path):
     with cell:
         cell.start()
         assert cell.wait() == 0 and pathlib.Path("/dev/null").is_char_device(), cell.said()
+
+
+def test_a_directory_named_as_a_record_keeps_what_it_holds(tmp_path):
+    cell, _earlier = _cell(tmp_path)
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "precious.c").write_text("int x;\n")
+    cell.argv[cell.argv.index("--argv-log") + 1] = str(tmp_path / "src")
+    with cell:
+        cell.start()
+        cell.wait()
+        assert (tmp_path / "src" / "precious.c").read_text() == "int x;\n"
+
+
+@pytest.mark.parametrize("stopped", [False, True])
+def test_a_shim_that_could_not_leave_its_mark_loses_no_build(tmp_path, stopped):
+    """As in a mount namespace where the scratch is read-only: the log holds what `bst` said."""
+    patch = IN_THE_SHIM.replace("BODY", "w._mark_begun = lambda _where: None")
+    kw = {"wrapper": WRAPPERS["wrapper"], "patch": patch, "CELL_SECONDS": "60" if stopped else "0.1"}
+    with Cell(tmp_path, drive="snapshot", **kw) as cell:
+        cell.start()
+        cell.built()
+        if stopped:
+            until(lambda: "fake build started" in cell.logs()[0].read_text())
+            cell.kill(INT)
+        assert cell.wait() == (128 + INT if stopped else 1), cell.said()
+        assert "without running" not in cell.said() and "before the build started" not in cell.said()
+        assert [path for run in _runs(cell) for path in run.glob("plane2.json")] and cell.logs()
+
+
+def test_a_refused_log_beside_a_build_no_shim_saw_keeps_its_trace(tmp_path):
+    row = 'echo "START pid=2 ppid=1 ts=1.0 element=core.bst cmd=/usr/bin/cc" > "$BST_TRACE_BIND_SRC/trace.log"'
+    script = f"#!/bin/sh\nbst build core.bst || {{ {row}; ../bin/bst build core.bst; }}\n"
+    with Cell(tmp_path, wrapper=script, patch=SHIMS_LOG_REFUSED, CELL_SECONDS="0.1") as cell:
+        cell.start()
+        assert cell.wait() == 1 and json.loads(cell.out.read_text())["process_count"] == 1, cell.said()
+
+
+def test_an_interrupt_before_the_capture_proper_leaves_no_snapshot(tmp_path):
+    with Cell(tmp_path, drive="snapshot", patch=f'hit(t, "_cpu_samples_path", {int(INT)})') as cell:
+        cell.start()
+        assert cell.wait() == 128 + INT and not cell.mark.exists() and not _runs(cell), cell.said()
+
+
+def test_a_trace_whose_report_was_refused_keeps_its_snapshot(tmp_path):
+    script = '#!/bin/sh\necho "START pid=2 ppid=1 ts=1.0 element=core.bst cmd=/usr/bin/cc" > "$BST_TRACE_BIND_SRC/trace.log"\n'
+    patch = "def no(*_a, **_k): raise OSError(28, 'No space left on device')\nt._dump_report = no\n"
+    kw = {"wrapper": f"{script}../bin/bst build core.bst\n", "patch": patch, "CELL_SECONDS": "60"}
+    with Cell(tmp_path, drive="snapshot", **kw) as cell:
+        cell.start()
+        cell.built()
+        cell.kill(INT)
+        assert cell.wait() == 128 + INT and len(_runs(cell)) == 1, cell.said()
+
+
+def test_an_earlier_sandboxs_stderr_is_not_this_ones(tmp_path):
+    cell, _earlier = _cell(tmp_path)
+    said = pathlib.Path(f"{cell.out}.diagnostics.jsonl.stderr")
+    said.mkdir()
+    (said / "7.stderr").write_text("old\n")
+    cell.argv.insert(cell.argv.index("--jobserver"), "--diagnose")
+    with cell:
+        cell.start()
+        assert cell.wait() == 0 and not (said / "7.stderr").exists(), cell.said()

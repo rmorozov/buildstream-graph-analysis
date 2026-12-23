@@ -16,6 +16,14 @@ TICK_US = 1_000_000 // os.sysconf("SC_CLK_TCK")
 READ_S = 0.1
 WALK_S, SHARE = 0.01, 10  # a walk under WALK_S runs on every read, a longer one a tenth of the time
 JOIN_S = 2.0
+_UNSET = type(None)
+SHAPES = {  # the keys and types `summary` reads off each kind of daemon row
+    "daemon_pid": {"daemon_pid": int, "start": int, "daemon": str, "view": str, "cpu_us": int,
+                   "unread_us": (int, _UNSET)},
+    "daemon_reads": {"daemon_reads": int, "mean_gap_us": (int, _UNSET), "longest_gap_us": int,
+                     "longest_find_gap_us": int, "read_faults": int},
+    "daemon_sampler": {"daemon_sampler": str, "why": (str, _UNSET)},
+}  # fmt: skip
 
 
 class Stat(NamedTuple):
@@ -81,9 +89,10 @@ class Daemons:
         self.root, self.write, self.skip = root, write, skip
         self.live: dict = {}
         self.gone_us: dict = {}  # per casd: what its gone fuses were last read at
+        self.pending: list = []  # rows the file has not taken yet
         self.reads = self.faults = 0
-        self.found: Optional[float] = None
-        self.first = self.last = self.find_at = self.longest = self.longest_find = 0.0
+        self.last = self.found = time.monotonic()
+        self.first = self.find_at = self.walk_s = self.longest = self.longest_find = 0.0
 
     def _stat(self, pid):
         got = stat(pid)
@@ -96,7 +105,9 @@ class Daemons:
         return pids
 
     def _keep(self, pid, got, casd) -> None:
-        row = self.live.setdefault((pid, got.start), {"casd": casd, "view": "", "own": 0, "reaped": 0, "unread": None})
+        # `unread` starts at all casd had reaped: no fuse is gone yet, so that bounds it.
+        new = {"casd": casd, "view": "", "own": 0, "reaped": 0, "unread": got.reaped_us}
+        row = self.live.setdefault((pid, got.start), new)
         row["casd"] = row["casd"] or casd
         self._note(pid, row, got)
 
@@ -118,17 +129,14 @@ class Daemons:
                 todo += self._children(pid)
 
     def tick(self) -> None:
-        now = time.monotonic()
-        if not self.reads:
-            self.first = now
-        else:
-            self.longest = max(self.longest, now - self.last)
-        self.last, self.reads = now, self.reads + 1
+        now, before = time.monotonic(), self.faults
+        self.walk_s = 0.0
         if now >= self.find_at:
             self._find()
-            took = time.monotonic() - now
-            self.longest_find = max(self.longest_find, now - (self.found if self.found is not None else now))
-            self.found, self.find_at = now, 0.0 if took < WALK_S else now + SHARE * took
+            self.walk_s = time.monotonic() - now
+            if self.faults == before:
+                self.longest_find, self.found = max(self.longest_find, now - self.found), now
+            self.find_at = 0.0 if self.walk_s < WALK_S else now + SHARE * self.walk_s
         for casd in [key for key, row in self.live.items() if row["comm"] == CASD]:
             for pid in self._children(casd[0]):
                 got = self._stat(pid)
@@ -138,11 +146,19 @@ class Daemons:
             self._reread(key)
         for casd in [key for key, row in self.live.items() if row["comm"] == CASD]:
             self._settle(casd)
+        self._flush()
+        if self.faults == before:  # a gap runs between reads with no fault
+            self.longest = max(self.longest, now - self.last)
+            self.first = self.first if self.reads else now
+            self.last, self.reads = now, self.reads + 1
 
     def _settle(self, casd) -> None:
         """casd, then its fuses again: one gone in between is in casd's reaped CPU, so casd is read once more."""
         for _ in range(3):
-            if self._reread(casd) is not True:
+            read = self._reread(casd)
+            if read is False:
+                return  # gone: its last settled figure stands
+            if read is None:
                 return
             looks = [self._reread(key) for key, row in list(self.live.items()) if row["casd"] == casd]
             if None in looks:
@@ -155,7 +171,11 @@ class Daemons:
     def _reread(self, key):
         """True: read. False: gone, and its row written. None: this read failed, so nothing is known."""
         got = self._stat(key[0])
-        if got is None:
+        if got is None:  # casd may have reaped it unread, so its bound goes until a settle succeeds
+            row = self.live[key]
+            owner = row if row["comm"] == CASD else self.live.get(row["casd"])
+            if owner:
+                owner["unread"] = None
             return None
         if got is GONE or got.start != key[1]:
             self._leave(key)
@@ -171,27 +191,36 @@ class Daemons:
 
     def _put(self, key, row) -> None:
         if row["comm"] in (CASD, FUSE):  # "daemon_pid": the element readers take any "pid" row as theirs
-            self.write(
+            self.pending.append(
                 {"daemon": row["comm"], "daemon_pid": key[0], "start": key[1], "view": row["view"],
-                 "cpu_us": row["own"], "unread_us": row["unread"]}
+                 "cpu_us": row["own"], "unread_us": row["unread"] if row["comm"] == CASD else None}
             )  # fmt: skip
+
+    def _flush(self) -> None:
+        self.pending = [row for row in self.pending if not self.write(row)]
 
     def safely(self) -> None:
         try:
             self.tick()
         except Exception:
             self.faults += 1
+            for row in self.live.values():
+                row["unread"] = None
 
     def close(self) -> None:
-        """The final read and the last rows."""
+        """The final read and the last rows; no closing row while one of them is unwritten."""
         self.safely()
         for key, row in list(self.live.items()):
             self._put(key, row)
-        gaps = self.reads - 1
+        self._flush()
+        if self.pending:
+            return
+        gaps, end = self.reads - 1, time.monotonic()
         self.write(
             {"daemon_reads": self.reads,
              "mean_gap_us": int(1e6 * (self.last - self.first) / gaps) if gaps > 0 else None,
-             "longest_gap_us": int(1e6 * self.longest), "longest_find_gap_us": int(1e6 * self.longest_find),
+             "longest_gap_us": int(1e6 * max(self.longest, end - self.last)),
+             "longest_find_gap_us": int(1e6 * max(self.longest_find, end - self.found)),
              "read_faults": self.faults}
         )  # fmt: skip
 
@@ -242,7 +271,9 @@ class Watch:
         while not self._stop.is_set():
             began = time.monotonic()
             daemons.safely()
-            self._stop.wait(max(READ_S - (time.monotonic() - began), 0.01))
+            took = time.monotonic() - began
+            # A dear re-read is spaced out as a dear walk is; the walk has its own spacing.
+            self._stop.wait(max(READ_S - took, SHARE * (took - daemons.walk_s), 0.01))
         daemons.close()
 
 
@@ -254,11 +285,20 @@ def _parsed(line: str) -> Optional[dict]:
     return row if isinstance(row, dict) else None
 
 
+def _daemon_row(line: str) -> Optional[dict]:
+    """A parsed daemon row of the right types; None for anyone else's, a torn or a malformed one."""
+    row = _parsed(line) or {}
+    for kind, shape in SHAPES.items():
+        if kind in row:
+            return row if all(isinstance(row.get(key), types) for key, types in shape.items()) else None
+    return None
+
+
 def read_rows(path: str) -> Optional[list]:
     """The samples file's daemon rows; None when the file was not read."""
     try:
         with open(path, encoding="utf-8", errors="replace") as handle:
-            found = [_parsed(line) for line in handle if '"daemon' in line]
+            found = [_daemon_row(line) for line in handle if '"daemon' in line]
     except OSError:
         return None
     return [row for row in found if row is not None]
@@ -306,7 +346,7 @@ def _per_element(fuse: list, owners: dict) -> dict:
     }
 
 
-def _missing(casd: list, fuse: list, owners: dict) -> Optional[str]:
+def _missing(casd: list, fuse: list, owners: dict, lost: int) -> Optional[str]:
     """What was not measured or not joined, though something was; None when nothing."""
     missing = [] if casd else ["no buildbox-casd was seen"]
     if casd and not any(row["cpu_us"] for row in casd):
@@ -317,6 +357,8 @@ def _missing(casd: list, fuse: list, owners: dict) -> Optional[str]:
         missing.append("every buildbox-fuse read under one clock tick")
     elif not owners:
         missing.append("no sandbox record names a view, so no fuse joins an element")
+    if lost:
+        missing.append(f"{lost} reads of /proc failed")
     return "; ".join(missing) or None
 
 
@@ -327,28 +369,31 @@ def summary(rows: Optional[list], invocations=(), resolved: Optional[dict] = Non
     procs, states, closing = _sorted_rows(rows)
     if closing is None:
         failed = next((row["why"] for row in states if row.get("why")), None)
-        silent = "final read not taken" if states else "the CPU samples hold no sandbox daemon rows"
+        silent = "the final read was not taken or could not be written"
+        silent = silent if rows else "the CPU samples hold no sandbox daemon rows"
         return {"available": False, "reason": failed or silent}
     casd = [row for row in procs.values() if row["daemon"] == CASD]
     fuse = [row for row in procs.values() if row["daemon"] == FUSE]
     if not casd and not fuse:
         faults = f"; {closing['read_faults']} reads of /proc failed" if closing["read_faults"] else ""
-        return {"available": False, "reason": f"no buildbox-casd was seen under the build command{faults}", **closing}
+        closed = {key: closing[key] for key in SHAPES["daemon_reads"]}
+        return {"available": False, "reason": f"no buildbox-casd was seen under the build command{faults}", **closed}
     owners = _owners(invocations, resolved)
     per = _per_element(fuse, owners)
     casd_us, fuse_us = sum(row["cpu_us"] for row in casd), sum(row["cpu_us"] for row in fuse)
     unread = [row["unread_us"] for row in casd]
+    unread_us = None if not casd or None in unread else sum(unread)
     return {
         "available": True,
-        "reason": _missing(casd, fuse, owners),
+        "reason": _missing(casd, fuse, owners, closing["read_faults"] if unread_us is None else 0),
         "cpu_us": casd_us + fuse_us or None,
         "casd_cpu_us": casd_us or None,
         "fuse_cpu_us": fuse_us or None,
         "unattributed_fuse_cpu_us": fuse_us - sum(e["fuse_cpu_us"] for e in per.values()) if fuse_us else None,
-        "unread_us": None if not casd or None in unread else sum(unread),
+        "unread_us": unread_us,
         "fuse_views": len({row["view"] for row in fuse if row["view"]}),
         "sandboxes": len(owners) or None,
-        **closing,
+        **{key: closing[key] for key in SHAPES["daemon_reads"]},
         "per_element": per,
     }
 

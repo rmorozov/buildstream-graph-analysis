@@ -217,41 +217,48 @@ Real CPU time (getrusage): 12.43s across 18 of 18 traced processes
   storm-1.bst   1.40s CPU over 2.94s wall = 0.48 cores busy       spin-1.bst   4.68s CPU = 1.00 cores busy
 ```
 
-**Close measured** - the same capture:
+**Close measured** - the same project, captured again after the review's fixes:
 
 ```text
-Sandbox daemons: 5.07s CPU outside every element, up to 0.13s more not read
-cpu_us 5070000  casd 90000  fuse 4980000  unattributed 0  unread_us 130000  fuse_views 6  sandboxes 6
-daemon_reads 113  mean_gap_us 99819  longest_gap_us 100255  read_faults 0
-per_element: storm-1 1320000, storm-2 1240000, storm-3 1160000, storm-4 1260000 (spins: under a tick, no row)
-page: "The build cost 12.4 s of CPU, read from 18 processes; none went unmeasured. The sandbox daemons spent
-       5.1 s more, outside every element, and up to 130 ms more was not read."
-card: storm-1.bst  CPU burned 1.4 s  FUSE daemon CPU 1.3 s
+Sandbox daemons: 5.92s CPU outside every element, up to 0.07s more not read
+cpu_us 5920000  casd 100000  fuse 5820000  unattributed 0  unread_us 70000  fuse_views 6  sandboxes 6
+daemon_reads 140  mean_gap_us 99744  longest_gap_us 100294  read_faults 0
+per_element: storm-1 1450000, storm-2 1480000, storm-3 1450000, storm-4 1440000 (spins: under a tick, no row)
+page: "The build cost 16.5 s of CPU, read from 18 processes; none went unmeasured. BuildStream's sandbox daemons
+       (buildbox-fuse serves each sandbox's files, buildbox-casd the cache) spent 5.9 s more, in no element's
+       figure, and up to 70 ms more was not read."
+card: storm-1.bst  CPU burned 1.5 s  buildbox-fuse CPU 1.4 s ("Not part of CPU burned. Grows with ...")
 ```
 
-**Mutation table** - each applied alone to the final code; the count is the run's own, of 27 tests with `bst` on PATH.
+**Mutation table** - each applied alone to the final code; the count is the run's own, of 45 tests with `bst` on PATH.
 
 | mutation | red |
 |---|---|
-| prune dropped; prune by exact comm; show's skip dropped | the tree test, 1 each |
-| re-find instead of re-read | 5, the killed-bst test among them |
-| find every 1 s | 2, six casds in turn among them |
-| any OSError is gone; sum rows, not the maximum | 1 each: failed read; largest reading |
-| unread dropped; every child subtracted | the unread test, 1 each |
-| second look dropped | the leaving-fuse test, 1 |
-| join by order; join on `""` | 2 each: the tree and the reader |
-| `dir_tag` before `resolved` | the tree test, 1 |
-| 0 for no casd; no fuse; no daemon | 1; 2; 1 |
-| teardown read dropped; write lock dropped; join unbounded | 1 each |
-| a tick's exception uncaught; a refused thread raises | 1; 2 |
-| not in the `with` line; no attach in the report | 2 each: the wiring test and the bst cell |
-| no terminal line; shim names no view; join row dropped | 1; 2; 2 |
-| no page sentence; no card row; the lead drops the block's pairs | the node test, 1 each |
-| `analyze` drops the block; keeps `per_element`; a block for an old file | 1 each |
-| the unjoined reason dropped | 1 |
+| prune dropped; by exact comm; under casd; show's skip dropped | 1 each |
+| re-find instead of re-read; find every 1 s | 12; 2 |
+| any OSError is gone; sum rows; rows keyed by pid; start ignored on re-read | 2; 1; 1; 1 |
+| unread dropped; every child subtracted; second look; one settle pass | 2; 2; 2; 1 |
+| a failed re-read keeps the bound; only a fuse's does; a raised tick does | 3; 1; 1 |
+| no bound before the first settle; a gone casd loses it | 1; 3 |
+| casd ownership overwritten; own CPU not monotone; a reaped show skipped | 1 each |
+| non-fuse rows not re-read; a faulted read counts; a faulted find counts | 1; 2; 1 |
+| open read gap, open find gap not counted; mean gap is the longest | 1 each |
+| a refused row dropped; closing row beside it; `_write` says it landed | 1 each |
+| re-read cost unbounded; the walk charged to the reads | 1 each |
+| any "daemon" line is a row; no type check; partial unread sum; no faults reason | 1; 1; 3; 2 |
+| join by order; on `""`; `dir_tag` before `resolved` | 2; 2; 1 |
+| 0 for no casd; no fuse; no daemon; no unjoined reason | 1; 2; 1; 1 |
+| teardown read; write lock; join unbounded | 3; 1; 1 |
+| a tick's exception uncaught; a refused thread raises | 2; 2 |
+| not in the `with` line; no attach; no terminal line; shim names no view | 2; 2; 1; 2 |
+| join row dropped; a block for an old samples file | 2; 2 |
+| disclosure's C keys, reason, per_element lines dropped | 1 each |
+| `analyze` drops the block; keeps `per_element`; drops it or publishes totals with nothing measured | 1 each |
+| page: no sentence; pairs dropped; no static lead; no reason; no card row, help, labels | 1 each |
 
-Built past the Decision's `Files:`: `bga/report/json.py` (without it `analyze` dropped the block and the page said
-"not measured"), the docs that count keys, and ci.yml's bst-tier pin (61 to 62). A fuse joins an element only where
-the invocation record is kept (`--wrapped-log`, `--run-dir`, `--invocation-log`); bare `capture run` publishes it
-all as unattributed and says why.
-
+Built past the Decision's `Files:`: `bga/report/json.py` (`analyze` dropped the block), `bga/viewer/format.js` (the
+daemons' labels), the docs that count keys or map modules, ci.yml's bst-tier pin (61 to 62) and the rail-split pin
+(57/5 to 58/4: the longer CPU sentence). A fuse joins an element only where the invocation record is kept
+(`--wrapped-log`, `--run-dir`, `--invocation-log`); bare `capture run` publishes it all as unattributed and says why.
+Past it too: a long re-read now spaces the reads by ten times its cost (a walk still does not), and three settle
+passes that each saw a fuse leave keep the previous bound.

@@ -15,7 +15,8 @@
  */
 import { identify, labelFor } from "./controls.js";
 import { plural } from "./tables.js";
-import { COLUMNS, READER_LABELS, TERMS, childNode, duration, el, findingLink, hintsOf, title } from "./format.js";
+import { COLUMNS, READER_LABELS, TERMS, attachBlockDoor, childNode, describedTerm, duration, el, findingLink, hintsOf,
+         title } from "./format.js";
 import { buildTable, filterSection } from "./structured.js";
 import { joinHash } from "./viewstate.js";
 import {
@@ -236,7 +237,7 @@ export function elementFacts(payload) {
       const record = facts.has(entry[idKey]) || array !== "element_join"
         ? touch(entry[idKey]) : null;      // the join follows, never leads
       if (!record) continue;
-      for (const [field, label, kind] of fields) {
+      for (const [field, label, kind, help] of fields) {
         const value = entry[field];
         if (value !== null && value !== undefined) {
           // UX-227: and *where it came from*, as a path a reader (or a
@@ -244,7 +245,7 @@ export function elementFacts(payload) {
           // source declaration rather than written per field, so a new
           // entry in SOURCES is still one line.
           record.rows.push({
-            label: label ?? title(field, kind), value, kind, field,
+            label: label ?? title(field, kind), value, kind, field, help,
             path: `${array}[${idKey}=${entry[idKey]}].${field}`,
           });
         }
@@ -512,7 +513,8 @@ const SOURCES = [
     // which it is, because that is the door a reader opens before
     // adding two of them.
     ["cpu_us", "CPU burned", "duration_us"],
-    ["fuse_cpu_us", "FUSE daemon CPU", "duration_us"],
+    ["fuse_cpu_us", null, "duration_us",
+      "Not part of CPU burned. Grows with the files the sandbox opens and writes."],
     ["read_bytes", "Read from disk", "bytes"],
     ["major_faults", "Major faults", "count"],
     ["involuntary_switches", "Preempted", "count"],
@@ -618,11 +620,20 @@ export function renderElementSections(payload, root, options = {}) {
 }
 
 const shown = (row, format) => (typeof row.value === "number" ? format(row.value, row.kind) : plainValue(row.value));
-// An element's rows as one `dl.pairs`; a Plane 2 row carries its `data-path`.
-const pairList = (rows, format) => el("dl", { class: "pairs" }, rows.flatMap((row) => [
-  el("dt", {}, row.label),
-  el("dd", { "data-field": row.field, "data-raw": String(row.value), "data-path": row.path,
-             class: typeof row.value === "number" ? "num" : "" }, shown(row, format))]));
+// An element's rows as one `dl.pairs`; a Plane 2 row carries its `data-path`. A row with `help` is
+// described as any pair is, the block owning the `?` door (`UX-1021`).
+function pairList(rows, format) {
+  const doors = [];
+  const list = el("dl", { class: "pairs" }, rows.flatMap((row) => {
+    const said = row.help ? describedTerm(row.field, row.help) : null;
+    if (said) doors.push(said.describe);
+    return [said?.term ?? el("dt", {}, row.label),
+      el("dd", { "data-field": row.field, "data-raw": String(row.value), "data-path": row.path,
+                 class: typeof row.value === "number" ? "num" : "" }, shown(row, format), said?.describe)];
+  }));
+  const door = attachBlockDoor(list, doors);
+  return door ? [door, list] : [list];
+}
 
 // `bounded(key, items)` (UX-1037): §1's folded list or table past the
 // table bound, else null - injected, so this chapter imports no `structured.js`.
@@ -666,7 +677,7 @@ function elementSection(record, places, investigate, format, bounded = null) {
   }
   section.append(controls);
 
-  if (record.rows.length) section.append(pairList(record.rows, format));
+  if (record.rows.length) section.append(...pairList(record.rows, format));
   if (record.maps?.length) {
     section.append(el("details", { "data-fold": "element-maps", "data-levels": "1", "data-rows": record.maps.length },
       el("summary", {}, `Across the run · 1 level, ${plural(record.maps.length, "row")}`),
@@ -723,7 +734,7 @@ function elementSection(record, places, investigate, format, bounded = null) {
       if (!block.key.split(" ").every((key) => claims.has(CLAIMED_BY[key]))) {
         fold.append(el("p", { class: "muted", "data-evidence": block.key }, block.label));
       }
-      fold.append(pairList(block.rows, format));
+      fold.append(...pairList(block.rows, format));
     }
     section.append(fold);
   }

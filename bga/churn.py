@@ -4,6 +4,7 @@ Today's graph applied to the window: a changed file keys the elements it feeds, 
 union of their trigger sets. An upper bound per file: a comment-only edit counts.
 """
 
+import functools
 import os
 import re
 import subprocess
@@ -249,6 +250,18 @@ def _head_of(project_dir: str, targets: list, options: dict) -> tuple[str, Repla
     return head, replay, document
 
 
+def _edited_through(project: ProjectGraph, direct: Counter, edited: Counter) -> dict:
+    """UX-2852: `{element: its most edited other file}`, where most of its commits left its own file alone."""
+    found: dict[str, dict] = {}
+    for (name, path), commits in sorted(edited.items()):
+        own = os.path.normpath(os.path.join(project.element_path, name))
+        if path == own or edited[name, own] * 2 >= direct[name]:
+            continue
+        if name not in found or commits > found[name]["commits"]:
+            found[name] = {"path": path, "commits": commits}
+    return found
+
+
 def history(
     project_dir: str,
     since: Optional[str] = None,
@@ -271,6 +284,8 @@ def history(
     reasons: Counter = Counter()
     direct: Counter = Counter()
     seen: Counter = Counter()  # distinct re-keyed masks, so each is decoded once
+    edited: Counter = Counter()  # commits per (element, file that feeds it)
+    keyed_by = functools.lru_cache(maxsize=None)(lambda path: replay.keyed([path]))
     landings, masks = [], []
     gone: dict[str, bool] = {}
     half = (len(replay.population) + 1) // 2
@@ -290,6 +305,7 @@ def history(
         counts["touching_gone_paths"] += any(gone[path] for path in files)
         hit = replay.keyed(files)
         direct.update(hit)
+        edited.update((name, path) for path in files for name in keyed_by(path))
         mask = replay.rekeyed(hit)
         if not mask:
             counts["keying_nothing"] += 1
@@ -314,6 +330,7 @@ def history(
     for mask, times in seen.items():
         for name in replay.closure.members(mask):
             rekeyed_commits[name] += times
+    through = _edited_through(replay.project, direct, edited)
     not_judged = sum(reasons.values())
     document["window"] = {
         **resolved,
@@ -342,6 +359,7 @@ def history(
             "direct_commits": direct[name],
             "rekeyed_commits": rekeyed_commits[name],
             "reach": replay.reach(name),
+            "edited_through": through.get(name),
         }
         for name in replay.population
     ]
@@ -552,6 +570,11 @@ def render_text(document: dict) -> str:
         ]
         lines += [
             f"{e['direct_commits']:>14,} {e['reach']:>7,} {e['rekeyed_commits']:>16,}  {printable(e['name'])}"
+            + (
+                f", {through['commits']:,} of them in {printable(through['path'])}"
+                if (through := e["edited_through"])
+                else ""
+            )
             for e in rows
         ]
         lines += ["", "One commit's set: bga churn --diff COMMIT^!"]

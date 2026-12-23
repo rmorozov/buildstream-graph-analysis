@@ -997,6 +997,14 @@ _CHURN_HINTS = {
                     **_CHURN_COUNT,
                     "description": "Other elements a change of its own re-keys.",
                 },
+                "edited_through": {
+                    "description": "The other file most of those commits changed, an include it reads or a source it "
+                    "stages, with how many of them did. Null where its own file has at least half.",
+                    "properties": {
+                        "path": {"description": "The file, from the project's root."},
+                        "commits": {**_CHURN_COUNT, "description": "Commits that changed it."},
+                    },
+                },
             }
         },
     },

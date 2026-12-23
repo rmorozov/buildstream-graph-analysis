@@ -419,10 +419,14 @@ class _Stop:
                 else:
                     process_tree.send(member, sig)
         if sig == signal.SIGINT and self.rest is not None:
-            for _session, capture in self.owner.inner():  # before its `bst build` too, or over one no shim records
-                inner = self.inner(capture[0]) or capture
-                if inner not in rows and process_tree.alive(inner):
-                    self.ask(inner)
+            self.ask_each(rows)
+
+    def ask_each(self, rows: list) -> None:
+        """Each live capture inside this one: before its `bst build` too, or over a `bst` no shim records."""
+        for _session, capture in self.owner.inner():
+            inner = self.inner(capture[0]) or capture
+            if inner not in rows and process_tree.alive(inner):
+                self.ask(inner)
 
     def ask(self, inner: tuple) -> None:
         """This stage's SIGINT once to a capture inside this one, unless the group's reached it."""

@@ -7,6 +7,7 @@ import ctypes
 import io
 import itertools
 import os
+import pathlib
 import pty
 import select
 import signal
@@ -536,6 +537,8 @@ def test_a_press_during_a_stops_log_write_escalates_the_stop(tmp_path, late):
         os.write(filler, b"x" * 65000)
         if late:
             cell.proc.send_signal(signal.SIGSTOP)
+            stat = pathlib.Path(f"/proc/{cell.proc.pid}/stat")  # queued together, the lower number is taken first
+            capture_cells.until(lambda: stat.read_text().rpartition(")")[2].split()[0] == "T")
             threading.Timer(late, cell.proc.send_signal, [signal.SIGCONT]).start()
         cell.kill(INT, INT, gap=1.2)
         capture_cells.until(lambda: "for a reader of the build's log" in cell.said())

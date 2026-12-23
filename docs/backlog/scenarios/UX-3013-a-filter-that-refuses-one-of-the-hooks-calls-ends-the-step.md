@@ -4,7 +4,7 @@
 
 **Low:** `tools/native_trace/hook.c` · unrun-mode
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_the_doctor_names_the_calls_the_hook_makes.py`
 
 **Invariant:** the hook never changes the exit of the program it watches.
 
@@ -14,11 +14,35 @@ The hook makes `openat`, `write`, `writev`, `rt_sigprocmask` and `close` in the 
 one the program itself never makes ends it with 159. Seen: `write` in a musl program, whose `printf` uses `writev`; `fallocate` in the
 constructor, under an inherited filter (round 271); `writev` with `--trace-opens`, at a full window or a contended open.
 
+## Decision
+
+```text
+Route:     State them. `bga doctor` names the calls the hook makes in the program it watches, and which of them only with opens
+           recorded; a guard derives the list from hook.c's own `SYS_` names and
+           the libc names the built hook binds, so it cannot go stale. No call is replaced: which of
+           `write` and `writev` a filter allows is not knowable from inside.
+Rejected:  `writev` for START and END under musl: a glibc program's filter allows `write`, and one binary serves both (UX-2018)
+Files:     tools/bga_doctor.py, tools/native_trace/hook.c, tests/unit/test_the_doctor_names_the_calls_the_hook_makes.py
+Size:      ~30 lines, ~50 of tests
+Guard:     tests/unit/test_the_doctor_names_the_calls_the_hook_makes.py
+Mutation:  in the Outcome
+Class:     product
+Invariant: the hook never changes the exit of the program it watches, or the doctor names the call that may.
+Proof:     "which calls?" - the source's own `SYS_` names.
+Residual:  the step still ends; the reader learns why
+Split:     with UX-3010
+Question:  none
+```
+
 ## Decomposition
 
 surfaces: `write_log`, `allocate` in `tools/native_trace/hook.c`
 inputs: a filter that kills, traps or refuses each call the hook makes
 gap: an instrument ends the build it watches
+
+## Attacks
+
+With `UX-3010`'s pass: its 4 and 12.
 
 ## Required Fix
 

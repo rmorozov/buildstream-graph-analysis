@@ -25,6 +25,10 @@ inputs: truncated, rotated; a holder that lives, dies, gives back; with and with
 gap: after a cut the tail's silence about a holder reads as no holder
 track: judgement
 
+## Decision
+
+`UX-2730`'s, one Decision for both.
+
 ## Required Fix
 
 After a cut, a token the tail cannot account for is neither paid at an exit nor booked as a mint.

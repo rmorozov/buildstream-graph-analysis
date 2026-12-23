@@ -106,6 +106,19 @@ class _HolderTail:
         self.released: dict[tuple, int] = {}  # the tokens its acquire rows took and its holds released
         self.let_go: dict[tuple, dict] = {}  # UX-2083: `released`, per key of this pid namespace: its bytes follow it
         self._let_go_max = _LET_GO_KEEP
+        #: UX-2730: (which file, a size of it) -> the last acquire `seq` whose row ends by it
+        self.marks: dict[tuple[int, int], int] = {}  # a size below 0: unknown, no later row's
+        self._row_end = 0  # the byte the row being applied ends at
+
+    def mark(self) -> tuple[int, int]:
+        """UX-2730: the ledger's size now, for `marks` once a refresh reads that far; -1, unknown, covers the rows read
+        already."""
+        try:
+            at = (self.restarts, os.stat(self.path).st_size)
+        except OSError:
+            at = (self.restarts, -1 - self.acquires)
+        self.marks.setdefault(at, self.acquires)
+        return at
 
     def refresh(self) -> Optional[dict[tuple, tuple[str, int, str]]]:
         self.counted = max(self.counted, _acquires_landed(self.path))
@@ -143,6 +156,7 @@ class _HolderTail:
             budget -= len(chunk)
             self._take(carry, chunk)
         if last := _landed_rows(b"".join(carry)):  # UX-1512 review 2: landed through its `}`
+            self._row_end = self.offset + sum(map(len, carry))
             for row in last:
                 self._apply(row)
             self._advance(b"".join(carry))
@@ -160,6 +174,7 @@ class _HolderTail:
         self._forget()
         self.offset, self.last_line, self.last_end, self.outstanding, self._open = 0, b"", 0, {}, {}
         self.acquires, self.acquire_rows, self._dropping = 0, 0, False
+        self.marks = {}  # UX-2730: sizes of a file that is gone cover none of this one's
         self.acquired, self.released, self.let_go = {}, {}, {}  # UX-1663: counted again from the file read now
 
     @property
@@ -195,7 +210,9 @@ class _HolderTail:
                 carry.append(chunk)
             return
         read = b"".join(carry + [chunk[:complete]])
-        for line in read.splitlines():
+        self._row_end = self.offset
+        for line in read.splitlines(keepends=True):
+            self._row_end += len(line)
             for row in _json_objects(line):
                 self.malformed += row is None  # UX-1536: named at stop; a malformed line is never resynced
                 self._apply(row)
@@ -251,6 +268,7 @@ class _HolderTail:
                 fifo = str(row.get("fifo") or "")  # UX-1721: the FIFO it read, which places an untagged hold
                 hold = (self.acquires + 1, tokens, row["tool"], str(row.get("element") or ""), fifo)
                 self.acquires += 1
+                self.marks |= {at: self.acquires for at in self.marks if self._row_end <= at[1]}
                 self.acquired[hold[3:5]] = self.acquired.get(hold[3:5], 0) + tokens
                 (opened or self._open.setdefault(key, _Open())).add(hold)  # UX-1552: a reused key keeps its earlier
             elif event == "release" and opened:  # a release closes the newest acquire alone

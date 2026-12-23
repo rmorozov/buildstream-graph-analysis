@@ -289,12 +289,12 @@ def test_a_claim_before_a_failed_close_is_redone_closes_no_live_hold(make_rig, m
     real = rig.broker._closed_tail
     monkeypatch.setattr(rig.broker, "_closed_tail", lambda read=True: None)
     _tick(rig)
-    assert _books(rig) == (rig.pool - 1, 0, {"unclaimed": 1}) and rig.broker._unclosed == {"e"}
+    assert _books(rig) == (rig.pool - 1, 0, {"unclaimed": 1}) and set(rig.broker._unclosed) == {"e"}
     monkeypatch.setattr(rig.broker, "_closed_tail", real)
     rig.start(nonce="n2")
     for _ in range(3):
         _tick(rig)
-    assert rig.rows("closed") == [] and rig.broker._unclosed == set()
+    assert rig.rows("closed") == [] and rig.broker._unclosed == {}
     rig.exit()
     for _ in range(4):
         _tick(rig)
@@ -573,7 +573,7 @@ def test_a_close_that_could_not_read_the_ledger_is_done_by_the_next_read(make_ri
     rig.broker.rows_fail = True
     monkeypatch.setattr(rig.broker._holders, "refresh", refresh)
     rig.exit()
-    assert rig.broker._unclosed == {"e"} and rig.rows("closed") == []
+    assert set(rig.broker._unclosed) == {"e"} and rig.rows("closed") == []
     rig.broker.rows_fail = False
     _tick(rig)
     assert _books(rig) == (rig.pool, 0, {})
@@ -581,7 +581,8 @@ def test_a_close_that_could_not_read_the_ledger_is_done_by_the_next_read(make_ri
 
 
 def test_a_ledger_started_over_leaves_a_live_holder_its_token(make_rig):  # noqa: F811
-    """Its acquire row is gone with the old file: the last look still knows it, until it dies."""
+    """Its acquire row is gone with the old file; dead, it may have handed its token on by a row that went (UX-2613), so
+    the exit pays at the stop."""
     rig = make_rig(mode="dec")
     (holder,) = _exited(rig)
     os.truncate(rig.ledger, 0)
@@ -591,6 +592,8 @@ def test_a_ledger_started_over_leaves_a_live_holder_its_token(make_rig):  # noqa
     rig.reap(holder)
     for _ in range(4):
         _tick(rig)
+    assert _books(rig) == (rig.pool - 1, 0, {"unclaimed": 1})
+    rig.broker.stop()
     assert _books(rig) == (rig.pool, 0, {})
 
 

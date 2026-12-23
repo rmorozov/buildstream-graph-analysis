@@ -9,6 +9,7 @@ import contextlib
 import dataclasses
 import fcntl
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -245,8 +246,8 @@ def _count_tokens(fd: int) -> Optional[int]:
     return readable[0]
 
 
-_HELD = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)  # the signals a Python handler turns into raises
-_RESTORE_TRIES = 3  # a restore a raise cut short is run again this many times
+# the signals a Python handler turns into raises; QUIT only has one under UX-2273's model
+_HELD = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
 
 
 def capture_owner():
@@ -254,7 +255,7 @@ def capture_owner():
     Read by attribute: this package imports nothing of `tools`."""
     if threading.current_thread() is not threading.main_thread():
         return None
-    found = [getattr(signal.getsignal(sig), "__self__", None) for sig in (*_HELD, signal.SIGQUIT)]
+    found = [getattr(signal.getsignal(sig), "__self__", None) for sig in _HELD]
     return next((owner for owner in found if getattr(owner, "owns_the_capture", False)), None)
 
 
@@ -274,6 +275,24 @@ class _Held:
         self.held.append(signum)
 
 
+def _handlers_back(saved: dict) -> None:
+    """UX-2287: every handler back in one C call, so no check point finds some back and some not. Only a signal another
+    thread took can cut the call, at a `signal()` inside it: it runs again, twice at most, and the first raise goes on."""
+    try:
+        tuple(map(_signal.signal, saved, saved.values()))
+    except BaseException:
+        try:
+            tuple(map(_signal.signal, saved, saved.values()))
+        finally:
+            tuple(map(_signal.signal, saved, saved.values()))
+        raise
+
+
+def _handlers_to(handler, saved: dict) -> None:
+    """UX-2287: `handler` on each signal of `saved` in one C call; a cut one raises, and its block's end puts all back."""
+    tuple(map(_signal.signal, saved, itertools.repeat(handler)))
+
+
 @contextlib.contextmanager
 def _signals_held():
     """UX-1650 breaker: on the main thread, a signal's handler runs after the block, not at the end of the `os.write`
@@ -291,30 +310,27 @@ def _signals_held():
     try:
         try:
             _signal.pthread_sigmask(signal.SIG_BLOCK, _HELD)
-            for sig in _HELD:
-                handler = signal.getsignal(sig)
-                if callable(handler):
-                    block.saved[sig] = handler  # kept before the swap, so the restore below never loses it
-                    signal.signal(sig, block._on)
+            block.saved = {sig: handler for sig in _HELD if callable(handler := signal.getsignal(sig))}
+            _handlers_to(block._on, block.saved)
         finally:
             _signal.pthread_sigmask(signal.SIG_SETMASK, before)  # UX-1649: a C call, no check point before it
         yield
     finally:
-        late = None
         try:
-            for _ in range(_RESTORE_TRIES):  # UX-1700: SIGINT last, so one pending as the others go back is recorded
+            _signal.pthread_sigmask(signal.SIG_BLOCK, _HELD)
+        finally:  # a second signal another thread took may raise in the call above
+            try:
+                tuple(map(_signal.signal, block.saved, block.saved.values()))
+            except BaseException:
+                _handlers_back(block.saved)
+                raise
+            finally:
+                block.closed = True
                 try:
-                    for sig in sorted(block.saved, key=lambda sig: sig == signal.SIGINT):
-                        signal.signal(sig, block.saved[sig])
-                    break
-                except BaseException as raised:
-                    late = late or raised
-        finally:
-            block.closed = True
-        if block.held:
-            signal.raise_signal(signal.SIGTERM if signal.SIGTERM in block.held else block.held[0])
-        if late is not None:
-            raise late
+                    _signal.pthread_sigmask(signal.SIG_SETMASK, before)  # one pending runs here, on the caller's
+                finally:
+                    if block.held:
+                        signal.raise_signal(signal.SIGTERM if signal.SIGTERM in block.held else block.held[0])
 
 
 def _send_home(owner, carried: Optional[int] = None) -> None:

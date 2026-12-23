@@ -1,4 +1,4 @@
-"""UX-1120: the closed rows live in 128-row chunks and read as one list.
+"""UX-1120: the closed rows live in 128-row chunks, later ones in a file each (`UX-2471`), and read as one list.
 
 `closed_rows()` in `tools/dev_close_task.py` is the only reader; the
 rows it yields are the ones `closed.md` held before the split, in order.
@@ -69,45 +69,45 @@ def test_the_rows_read_back_as_the_pre_split_rows():
     assert hashlib.sha256(head.encode()).hexdigest() == PRE_SPLIT_SHA
 
 
-def test_the_chunks_are_the_backlog():
+def test_the_closed_files_are_the_backlog():
     assert list(close_task.backlog_files()) == close_task.closed_files()
 
 
-def test_no_chunk_holds_more_than_its_size():
-    for path in close_task.closed_files():
-        count = sum(1 for line in path.read_text(encoding="utf-8").splitlines() if line.startswith("| UX-"))
-        assert count <= close_task.CHUNK_ROWS, (path.name, count)
-
-
-def test_a_close_appends_to_the_last_chunk(tmp_path):
+def test_a_close_writes_a_file_of_its_own_and_no_other(tmp_path):
     scenarios = _sandbox(tmp_path)
-    last = close_task.closed_files(scenarios)[-1]
-    lines = last.read_text(encoding="utf-8").splitlines(keepends=True)
-    rows = [i for i, line in enumerate(lines) if line.startswith("| UX-")]
-    if len(rows) >= close_task.CHUNK_ROWS:  # UX-1345: the live chunk can be full; the premise needs room
-        del lines[rows[-1]]
-        last.write_text("".join(lines), encoding="utf-8")
-    before = [p.name for p in close_task.closed_files(scenarios)]
+    before = {p: p.read_bytes() for p in close_task.closed_files(scenarios)}
     done = _move(scenarios)
     assert done.returncode == 0, done.stdout + done.stderr
-    after = [p.name for p in close_task.closed_files(scenarios)]
-    assert after == before, "a close with room in the last chunk opened one"
+    after = {p: p.read_bytes() for p in close_task.closed_files(scenarios)}
+    assert [p.name for p in after if p not in before] == ["UX-9911.md"]
+    assert {p: after[p] for p in before} == before
     assert close_task.closed_rows(scenarios)[-1].startswith("| UX-9911 |")
 
 
-def test_the_129th_row_opens_a_new_chunk(tmp_path):
+def test_a_release_window_keeps_its_rows_when_a_lower_id_closes_after_the_cut(tmp_path, monkeypatch):
+    """`UX-2471`: a marker is a count, so the rows before it must stay the rows before it."""
     scenarios = _sandbox(tmp_path)
-    last = close_task.closed_files(scenarios)[-1]
-    text = last.read_text(encoding="utf-8")
-    room = close_task.CHUNK_ROWS - sum(1 for line in text.splitlines() if line.startswith("| UX-"))
-    filler = "".join(f"| UX-9{n:03d} | filler | Low | — | \U0001f7e2 Done | x |\n" for n in range(room))
-    last.write_text(text + filler, encoding="utf-8")
-    done = _move(scenarios)
-    assert done.returncode == 0, done.stdout + done.stderr
-    files = close_task.closed_files(scenarios)
-    assert files[-1].name == f"{int(last.stem) + 1:04d}.md"
-    assert close_task.closed_rows(scenarios)[-1].startswith("| UX-9911 |")
-    assert "| UX-9911 |" not in last.read_text(encoding="utf-8")
+    monkeypatch.setattr(close_task, "SCENARIOS", scenarios)
+    monkeypatch.setattr(close_task, "CLOSED", scenarios / "closed.md")
+    waiting = [p for p in close_task.closed_files() if p.name.startswith("UX-")]
+    assert _move(scenarios).returncode == 0
+    held = sorted(close_task.closed_rows())
+    assert close_task.main(["--fold", "--scenarios", str(scenarios)]) == 0
+    cut = close_task.closed_rows()
+    assert sorted(cut) == held
+    assert not [p for p in [*waiting, scenarios / "closed/UX-9911.md"] if p.exists()]
+    (scenarios / "closed/UX-0002.md").write_text("| UX-2 | closed after the cut |\n", encoding="utf-8")
+    assert close_task.closed_rows()[: len(cut)] == cut
+    assert len(close_task.closed_rows()) == len(cut) + 1
+
+
+def test_every_release_marker_counts_rows_in_the_chunks():
+    text = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
+    markers = [int(n) for n in re.findall(r"^\| \[\d[^|]*\| [\d-]+ \| (\d+) \|", text, re.M)]
+    chunks = [p for p in close_task.closed_files() if not p.name.startswith("UX-")]
+    held = sum(line.startswith("| UX-") for p in chunks for line in p.read_text(encoding="utf-8").splitlines())
+    assert len(markers) > 10, markers
+    assert max(markers) <= held, "run `dev_close_task.py --fold` at the cut: the newest marker counts unfolded rows"
 
 
 def _opens_closed(tree):
@@ -161,7 +161,7 @@ def test_the_guard_sees_a_function_local_read():
     assert _opens_closed(tree) == [2]
 
 
-def test_an_appended_row_links_from_the_chunks_directory(tmp_path):
+def test_a_closed_row_links_from_the_closed_directory(tmp_path):
     scenarios = _sandbox(tmp_path)
     done = _move(scenarios)
     assert done.returncode == 0, done.stdout + done.stderr

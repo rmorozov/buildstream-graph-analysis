@@ -216,7 +216,9 @@ class Owner:
     def status(self, code: Optional[int]) -> int:
         """The exit status: the first signal's, else `code`; a file or disk that refused stdout makes a 0 a 1."""
         lost = stdio_sink.lost() if self.process else None
-        if lost:
+        if lost == stdio_sink.INTERRUPTED:
+            _say(f"bga: {lost}: standard output may lack part of what was printed there, or hold a part twice.")
+        elif lost:
             _say(f"bga: standard output refused a write ({lost}): what is printed there is cut short.")
         if self.first is not None:
             return 128 + int(self.first)

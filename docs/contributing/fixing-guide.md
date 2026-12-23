@@ -705,7 +705,7 @@ docs/design/architecture.md  all three planes plus the viewer axis and the contr
 docs/design/directions.md    where the tool is going, argued · roles.md  who it answers to
 docs/design/graph-narrowing.md  what a key covers against what an output depends on: Direction 21's evidence
 docs/backlog/scenarios/README.md   backlog prose; the open table is `dev_close_task.py --index`
-docs/backlog/scenarios/closed/     every closed row, verbatim, in chunks; `closed_rows()`
+docs/backlog/scenarios/closed/     every closed row, verbatim: chunks, then a file each; `closed_rows()`
 docs/backlog/progress-tracker.md   closed spec-compliance backlog - archaeology only
 CLAUDE.md                  the day-one page, loaded every session; this guide is the rule
 ```

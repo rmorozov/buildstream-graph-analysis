@@ -819,6 +819,7 @@ never silently folded into an unestimated blast.
 | `chain-graph` | info | most elements have zero slack and all of them are on the critical path — one chain, so a saving on any of them is worth its own duration (`UX-475`) |
 | `blast-radius-reach` | medium | elements a change to which rebuilds something else, named with their downstream count. Published whatever the diagnosis says — a chain-bound build has a blast radius too (`UX-479`) |
 | `blast-radius-ranking` | varies | elements worth fixing first by downstream reach (needs `--diagnostics`) |
+| `slot-saving-ranking` | high | on a capacity-bound run, the elements worth most to shorten: each of the longest builds made instant and the run replayed at its own builders (`UX-2841`). It takes `blast-radius-ranking`'s place |
 | `blast-radius-structural` | info | elements whose reach is the graph's shape rather than a task — a base image, a toolchain, a stack. Reported, not ranked (`UX-258`) |
 | `blast-radius-foundation` | info | a project-declared foundation element with the widest reach — the kind exemption above misses it; the owner's declaration doesn't (`UX-683`) |
 | `foundation-candidates` | info | non-structural elements at or above the top p5 fan-out and not declared foundation — [declare or dismiss](#declaring-a-foundation-tier-ux-683) (`UX-683`) |
@@ -833,6 +834,7 @@ never silently folded into an unestimated blast.
 | `memory-envelope` | varies | what this build's measured per-element peak RSS implies for `--builders` against the host's RAM — `high` when the current builders count does not fit, `medium` when one more would not, `info` otherwise. Needs `--plane2` and a capture that recorded the host's memory (`UX-104`) |
 | `swap-observed` | high | pages were written to swap while the host's CPU was oversampled — the window span and the elements building in it, from `overcommitted_intervals`' own `swapped_out` count (`UX-676`, `UX-860`). Needs a capture with a host CPU series that recorded a rising `pswpout` |
 | `costliest-binary` | info | the binary that spent the most CPU, `by_binary[0]`, when its share of measured CPU clears the 1% opportunity floor (`UX-1255`). Needs `--plane2` with per-element binaries |
+| `jobs-starved` | medium | elements that asked for more than one job, ran under 1.25 cores busy, and whose processes waited for a free core at least as long as they ran: the host was full, not the recipe (`UX-2570`). Needs `--plane2` |
 | `jobs-waiting` | medium | elements that asked for more than one job and ran under 1.25 cores busy, each element's own CPU over its own wall — the line `bga correlate` calls waiting, not computing — counted, with their median (`UX-1255`). Needs `--plane2` |
 | `below-granted-width` | medium | critical-path elements whose whatif saving is at least 0.5% of the build and that kept under half their granted cores busy, each named with both readings — `bga correlate`'s `below-granted-width` line per element (`UX-1359`). Needs `--plane2` |
 | `native-finding-on-every-element` | info | a Plane 2 finding id that every traced element carries (work processes, scored against a graph width), said once and dropped from each `element_join` row; `evidence.finding_ids` names them (`UX-1366`). Needs `--plane2` |
@@ -844,12 +846,13 @@ never silently folded into an unestimated blast.
 | `remote-execution-whatif` | info | what remote execution would buy, priced two ways and never summed (`UX-680`): `bga sweep`'s own unbounded-builder row (BuildStream REAPI moves whole sandboxes, so it removes the builder cap) and Plane 2's compiler/linker CPU on the critical path (compiler-level RE like recc/reclient moves compiles out of the sandbox, so it removes compile seconds from the agent). `evidence.additive` is always `false` - both remove the same critical-path seconds. The compiler-offload half needs `--plane2` and a capture with `binary_cost`; without one, only the builder-cap half publishes |
 | `shared-source-blast` | medium | one repository's ref decides most of this build's rebuilds: any commit to it rebuilds N of M elements, because its direct elements key on its ref rather than on the files they stage (`UX-171`). When every dependent takes the direct elements through build dependencies only, the headline says so and nothing else changes: a static library has build-only dependents too, so it is no tool role (`UX-1366`; row key `resource_blast.rows[].build_only_reach`). Needs a run whose `sources.json` the extraction wrote |
 
-`bga correlate --format json` → `.actionable[].recommendations[].id` (16) and `.restructuring[].id` (1):
+`bga correlate --format json` → `.actionable[].recommendations[].id` (17) and `.restructuring[].id` (1):
 
 | id | severity | what it says |
 |---|---|---|
 | `pinned-to-one-job` | high | waiting rather than computing, and its native build asked for `-j1` |
 | `underachieved-requested-jobs` | high | waiting rather than computing despite asking for more jobs |
+| `starved-for-a-core` | high | few cores busy because its processes waited for a free core at least as long as they ran: the host needs less CPU work or more cores (`UX-2570`) |
 | `waiting-not-computing` | high | waiting rather than computing, cause not named by Plane 2 |
 | `already-compute-bound` | high | a negative result: nothing to gain from its parallelism — only when its CPU was sampled and at most 15% of the uncontended sampled time ran at or under 1.25 cores busy (`UX-1358`) |
 | `serial-stretch` | high | over 15% of that time ran at or under 1.25 cores busy (utime+stime of the sandbox's processes per tick, reaped children included): the seconds, the processes alive in it, and the commands that held it (`UX-1358`) |
@@ -1035,6 +1038,12 @@ daemons' CPU, what was not read and, where something was not measured or not joi
 the invocation record: a `capture run` with no `--wrapped-log`, `--run-dir` or `--invocation-log` leaves all
 `buildbox-fuse` CPU unattributed. A report with no reading says it was not measured, never zero.
 
+#### The wait for a free core (`UX-2283`, `UX-2570`, needs Plane 2)
+
+Each `element_join` row and `bga correlate` element carries `runq_us`, the time its processes were ready to run with no
+core free, beside `runq_cpu_us`, the CPU of the same processes. `runq_measured` and `runq_unmeasured` count the
+processes read and not read. A wait at least as long as the CPU, over at least half of them, reads as a full host.
+
 ## Advanced Commands
 
 ### Version
@@ -1089,6 +1098,8 @@ Replay makespan (T_C) only. One of the section subcommands above.
 Capacity sweep for one resource. One of the section subcommands above.
 
 `sweep` has its own `--resource`/`--min-capacity`/`--max-capacity`/`--step` flags and isn't a slice of `analyze`'s output at all - it runs a series of replay simulations across a capacity range and reports predicted `T_C`, normalized improvement, and the diminishing-returns "knee" point per capacity value. Every replay/task duration in that sweep is fixed to what was actually observed - the model does not account for real CPU contention as concurrent `PROCESS` usage rises (`docs/backlog/scenarios/UX-0009-builders-max-jobs-joint-optimization.md`'s own real evidence: raising `--builders` can make a real build *slower*, not just plateau, once cores are oversubscribed), so `bga sweep`'s own text/JSON output always carries an explicit caveat to this effect (`docs/backlog/scenarios/UX-0014-sweep-replay-blind-to-contention-slowdown.md`) - treat the predicted curve as a shape, not an exact runtime prediction (Part 19).
+
+The text prints the first 16 capacities, then only one that moves the makespan by 1% from the row above, and the last. `--format json` holds every row (`UX-2844`).
 
 ## `bga utilisation`
 
@@ -1554,7 +1565,7 @@ app.bst, lib-a.bst..lib-f.bst (7 elements, 6-9% of the critical path each, 2.0-3
 
 What would the build drop to if I fixed these? See [its contract and worked example](json-contracts.md#choosing-the-fixes-ux-230).
 
-- `--element UID` — an element to treat as fixed (instant); repeatable. One longest-path recompute with every named element zeroed, never a sum of their individual savings.
+- `--element UID` — an element to treat as fixed (instant); repeatable. One longest-path recompute with every named element zeroed, never a sum of their individual savings. When builder slots set the wall, `projected.at_builders` replays the same selection at the run's own builders and is printed first: a long element off the critical path is worth something there and nothing on the path (`UX-2841`).
 - `--drop-edge PRED SUCC` — a dependency edge to remove, as two arguments (a junction uid carries `:`, so one `PRED:SUCC` string cannot be split); repeatable, combinable with `--element`. A replay without it, every element only it pulled into the target's closure pruned: makespan, element count and the pruned set (`UX-1357`). A priced question, not a removal verdict.
 
 ## `bga variant-cost`
@@ -2082,7 +2093,7 @@ bga analyze @last --diagnostics --format json | \
 - **Efficiency Score and Dispatch Occupancy** — deliberately two numbers, because one cannot do the job. **Efficiency Score** asks *"did the scheduler pack this graph well?"*, and everything it is built from comes from the graph this run actually had — so a build whose independent elements were accidentally chained scores a perfect 1.00, correctly and uselessly. **Dispatch Occupancy** asks *"how much of the available slot-time did the run actually use?"* and never consults the graph, so serializing work that could have run concurrently pushes it down. Read them together: a high score with low occupancy means the scheduler did fine and the *graph* is the problem. (Real measured pair: three one-line fixes made a build 30.5% faster while Efficiency Score fell 1.00 → 0.83 and Dispatch Occupancy rose 27.8% → 63.0%. See [`UX-27`](../backlog/scenarios/UX-0027-efficiency-score-certifies-the-graph-it-was-given.md).)
 - **Where the time is** — on a build the chain constrains, the headline is one table: each heavy element's duration, its share of the critical path, and what fixing it would actually recover. The rows are ordered by duration because that is what "where is the time" means; the fix order is named separately, because on a dense graph the two disagree.
 - **What to do after that** — the next few fixes projected from the same capture: what the build drops to after each, whether the recommended set's savings *add*, and which heavy elements sit off the critical path worth nothing to fix today. Without it, finding the second thing to fix costs another full build. ([`UX-74`](../backlog/scenarios/UX-0074-one-capture-one-finding.md))
-- **Elements Most Worth Optimizing First** — on a build the *graph* constrains rather than the chain, this ranks by blast radius instead: fixing a slow element near the root helps every downstream element too.
+- **Elements Most Worth Optimizing First** — on a build the *graph* constrains rather than the chain, this ranks by blast radius instead: fixing a slow element near the root helps every downstream element too. Where builder slots set the wall, the elements worth most to shorten are named instead, each by a replay at the run's own builders (`UX-2841`).
 - **Biggest wait category / Attribution Breakdown** — where wall-clock time went, by category: execution, dependency wait, resource wait, scheduler wait, idle, retries, plus **untracked head and tail** (real wall-clock before the first task started and after the last one finished, which belongs to no task at all). All eight sum to exactly the total build time — nothing is hidden or double-counted, and the two untracked categories are why: on the quick-start fixture above, untracked tail is 12.5% of the build and is the *largest* non-execution category.
 - **Critical Path** — the chain that determines total build time, printed in full with each link's duration and share.
 - If a hard gate fails (e.g. `critical_path_coverage`), the violation names the specific missing element(s) and whether each is a structural element (`stack`/`import`/…) that never had a real compute task or a genuine gap worth investigating.

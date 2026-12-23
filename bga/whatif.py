@@ -35,6 +35,7 @@ forecast, and the payload says so.
 from collections.abc import Sequence
 
 from . import schemas
+from .plural import plural
 from .report import rate
 
 # What `fixed` means here, published with every answer so a figure that
@@ -44,6 +45,14 @@ CONVENTION = (
     "\"fixed\" means the element becomes instant and nothing else about "
     "the build changes. An upper bound on what the selection can be "
     "worth, not a forecast - a re-capture is still the ground truth."
+)
+
+
+#: UX-2841: the capacity-bound run's, where the chain alone is no bound: a full slot is worth more than it says.
+CONVENTION_AT_BUILDERS = (
+    "This build is short of builder slots, so the first figure replays the run at its own builders with the selected "
+    "builds instant. Every other build keeps its recorded length; with fewer neighbours they would run faster. The "
+    "second is the critical path alone, as if every ready element had a slot. A re-capture is still the ground truth."
 )
 
 
@@ -176,8 +185,14 @@ def render(document: dict) -> list[str]:
         lines.append(f"  Refused: {refusal['sentence']}")
     projected = document.get("projected")
     if projected:
+        slots = projected.get("at_builders")
+        if slots:
+            lines.append(
+                f"  At this run's {plural(slots['builders'], 'builder')}: {slots['baseline_makespan_us'] / 1e6:.3f}s -> "
+                f"{slots['makespan_after_us'] / 1e6:.3f}s (saves {slots['saving_us'] / 1e6:.3f}s)"
+            )
         lines.append(
-            f"  Makespan {projected['baseline_makespan_us'] / 1e6:.3f}s -> "
+            f"  {'With unlimited builders: ' if slots else 'Makespan '}{projected['baseline_makespan_us'] / 1e6:.3f}s -> "
             f"{projected['makespan_after_us'] / 1e6:.3f}s "
             f"(saves {projected['joint_saving_us'] / 1e6:.3f}s)"
         )
@@ -212,7 +227,7 @@ def _in_your_units(projected: dict) -> list[str]:
         # Named rather than swallowed: silence here is indistinguishable
         # from having supplied no rate at all.
         return [f"  In your units: not applied: {supplied['error']}"]
-    saving_us = projected["joint_saving_us"]
+    saving_us = (projected.get("at_builders") or {}).get("saving_us", projected["joint_saving_us"])
     return [
         f"  In your units: saves {saving_us / 1e6:.3f}s = {rate.phrase(saving_us, supplied)}",
         f"    {rate.preamble(supplied)}",

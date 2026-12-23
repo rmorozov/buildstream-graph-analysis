@@ -687,12 +687,24 @@ def native_report_beside(run_dir) -> Optional[dict]:
     return report
 
 
+def _price_at_builders(document: dict, result, scheduler) -> None:
+    """UX-2841: on a capacity-bound run, the same selection replayed at the run's own builders."""
+    from .findings import DIAGNOSIS_CAPACITY_BOUND, diagnose
+    from .slot_saving import replayed
+    from .whatif import CONVENTION_AT_BUILDERS
+
+    if document["projected"] and scheduler and diagnose(result)["diagnosis"] == DIAGNOSIS_CAPACITY_BOUND:
+        document["projected"]["at_builders"] = replayed(scheduler, document["selected"])
+        document["convention"] = CONVENTION_AT_BUILDERS
+
+
 def answer(analyzer, result, elements, raw_edges, native_report=None) -> dict:
     """A `whatif/v1` for `elements`, with its `edges` answer when edges are asked; edges alone are a question."""
     from .whatif import project as project_elements
 
     graph = analyzer.graph
     document = project_elements(result, graph, list(elements))
+    _price_at_builders(document, result, getattr(analyzer, "replay_scheduler", None))
     if not raw_edges:
         return document
     edges = [tuple(edge) for edge in raw_edges]

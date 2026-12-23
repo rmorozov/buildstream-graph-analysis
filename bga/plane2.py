@@ -30,6 +30,8 @@ import os
 import sys
 from typing import Optional
 
+from bga.plural import plural
+
 SCHEMA = "plane2/v4"
 
 # `UX-1524`: v4 publishes `jobserver_shares`, `jobserver_admission_wait_by_element` and
@@ -245,11 +247,11 @@ def shortfall(report: dict) -> list:
     """UX-2632: what a capture lost or could not read, a line each; nothing for a whole one."""
     unreadable = report.get("unreadable") or {}
     named = (
-        ("trace_lines", "process record(s)"),
-        ("opens_blocks", "block(s) of opened paths"),
-        ("invocation_rows", "sandbox row(s)"),
+        ("trace_lines", "process record", "process records"),
+        ("opens_blocks", "block of opened paths", "blocks of opened paths"),
+        ("invocation_rows", "sandbox row", "sandbox rows"),
     )
-    parts = [f"{unreadable[key]} {what}" for key, what in named if unreadable.get(key)]
+    parts = [plural(unreadable[key], one, many) for key, one, many in named if unreadable.get(key)]
     lines = [f"Unreadable, left out of this report: {', '.join(parts)} - cut short or malformed."] if parts else []
     if report.get("lost_records"):
         lines.append(f"Lost, their copy failed: {', '.join(report['lost_records'])} - no figure is read from them.")

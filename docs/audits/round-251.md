@@ -23,7 +23,7 @@ kept. `exitrace`, 900 runs: every cut block was told and no partial path kept.
 - **Code**: three breaker passes, 3 new Highs, none in the last. Both Highs of the first and the one of the second were a figure or a verdict
   read from an input known to be short; the rule is now the Decision's last invariant.
 - **Verifiers**: two, blind to each other; the wider one found 15 existing tests red and two cuts in a row read as whole.
-- **Mutations**: 113, each red. The first list of 78 ran beside a guard that was red without them, in a process of its
+- **Mutations**: 114, each red. The first list of 78 ran beside a guard that was red without them, in a process of its
   own; every one was run again over a green baseline.
 - **Speed**: 67 MB of paths, the record pass 0.69 s against 0.50 to 0.63 s on main, the opens pass 0.94 against 0.89.
 

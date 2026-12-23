@@ -102,6 +102,7 @@ from bga import progress
 # shape rather than by the writer - which is how `bga.contracts` finds it.
 from bga.plane2 import SCHEMA as PLANE2_SCHEMA
 from bga.plane2 import shortfall
+from bga.plural import plural
 
 from . import capture_owner
 from .bst_run_wrapped import (
@@ -4488,6 +4489,7 @@ def _parse_event_head(line: str):
     exit_status = None
     jsauth = None
     framing = None
+    garbled = False
     while not remaining.startswith("cmd="):
         next_space = remaining.find(" ")
         if next_space == -1:
@@ -4519,13 +4521,18 @@ def _parse_event_head(line: str):
         try:
             rusage[key] = int(value) if key in _RUSAGE_INT_KEYS else float(value)
         except ValueError:
-            return None  # UX-1682: `cmd=` lies past it, and would read as none
+            if value.lower().lstrip("+-") in _NOT_FINITE:
+                return None  # UX-1682: as a non-finite second is
+            garbled = True
         remaining = candidate
+    if garbled:
+        rusage = {}  # the command ran; what it used is not known
 
     cmd = remaining[4:] if remaining.startswith("cmd=") else ""
     return event, fields, element, invocation, rusage, source, exit_status, cmd, jsauth, framing
 
 
+_NOT_FINITE = frozenset({"nan", "inf", "infinity"})
 #: The head's word-valued keys: the spine's `src`/`exit`, UX-1542's `jsauth`, UX-1554's `argv`, UX-1864's `start`.
 _HEAD_WORDS = frozenset({"src", "exit", "jsauth", "argv", "start"})
 
@@ -8742,7 +8749,7 @@ def compute_declared_vs_used(
         cut, unnamed = (observed or {}).get("cut", 0), (observed or {}).get("unnamed_cuts", 0)
         if cut or unnamed:  # UX-1611
             what = (
-                f"{cut} block(s) of its opened paths were cut short in the log"
+                f"the log cuts short {plural(cut, 'block')} of its opened paths"
                 if cut
                 else "a record of this capture was cut or lost, and any element's opened paths may be lost with it"
             )

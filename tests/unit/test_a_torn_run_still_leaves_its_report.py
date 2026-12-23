@@ -61,7 +61,7 @@ def test_a_torn_invocation_row_costs_that_row(tmp_path, torn, count):
     report = _report(tmp_path, "".join(WHOLE), ROW * 2 + torn)
     assert report["spine_policy"]["sandboxes"] == 2, "every whole row, none of the torn one"
     assert report.get("unreadable", {}).get("invocation_rows", 0) == count
-    assert ("1 sandbox row(s)" in tracer._format_text(report)) == bool(count)
+    assert ("1 sandbox row " in tracer._format_text(report)) == bool(count)
 
 
 def test_a_torn_invocation_row_does_not_stop_the_junction_read(tmp_path):
@@ -99,7 +99,14 @@ def test_a_malformed_line_is_dropped_and_counted_once(tmp_path, monkeypatch, sha
         assert _without(report) == clean, name
     report = _report(tmp_path, "".join([*WHOLE[:3], *BAD_LINES.values(), *WHOLE[3:]]))
     assert report["unreadable"]["trace_lines"] == len(BAD_LINES) and _without(report) == clean
-    assert f"{len(BAD_LINES)} process record(s)" in tracer._format_text(report)
+    assert f"{len(BAD_LINES)} process records" in tracer._format_text(report)
+
+
+def test_a_usage_that_is_no_number_leaves_the_command_and_no_cpu():
+    """What it used is unmeasured, never the part of it that parsed."""
+    text = "".join(WHOLE) + _record("START", 9, 5.0) + _record("END", 9, 6.0, rest="utime=0.5 maxrss_kb=x stime=0.1 ")
+    [end] = [event for event in tracer.parse_trace_log(text) if event["event"] == "END" and event["pid"] == 9]
+    assert end["cmd"] == "/usr/bin/cc x.c" and "cpu_us" not in end
 
 
 def test_the_jobserver_readers_drop_the_same_lines(tmp_path):
@@ -238,7 +245,7 @@ def test_two_cut_blocks_of_one_element_are_two_and_an_export_may_carry_them(tmp_
 def test_analyze_says_what_the_capture_left_out(tmp_path, capsys):
     report = _report(tmp_path, "".join([*WHOLE, *BAD_LINES.values()]))
     lines = plane2.shortfall(report | {"lost_records": ["argv.jsonl"]})
-    assert f"{len(BAD_LINES)} process record(s)" in lines[0] and "argv.jsonl" in lines[1]
+    assert f"{len(BAD_LINES)} process records" in lines[0] and "argv.jsonl" in lines[1]
     assert plane2.shortfall(_report(tmp_path, "".join(WHOLE))) == []
     assert plane2.coverage_additions(report)["unreadable"]["trace_lines"] == len(BAD_LINES)
     (tmp_path / "plane2.json").write_text(json.dumps(report))

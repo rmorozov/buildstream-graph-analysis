@@ -59,7 +59,7 @@ Files:     tools/bst_native_build_tracer.py tools/bga_snapshot.py tools/bga_doct
            bga/public_names.py
 Guard:     test_a_torn_run_still_leaves_its_report.py (rows, lines, blocks); test_a_failed_copy_ends_no_other_copy.py
            (copies, reader start, samplers); test_an_undeclared_element_path_is_the_project_root.py
-Mutation:  113, one per check named above, in the Outcome
+Mutation:  114, one per check named above, in the Outcome
 Class:     product (R1, R4)
 Invariant: Every book the shim wrote is copied unless its own copy failed, and a failure is named. No part of a cut
            record is read as a value, and no cut record goes uncounted. A sampler or a log reader that cannot start
@@ -186,11 +186,11 @@ a lost ledger, in bga analyze        first commit  held -> "offered, not drawn" 
 67 MB of paths, the record pass      main  0.50 to 0.63 s     here  0.69 s
 ```
 
-### Mutations verified red and reverted (113)
+### Mutations verified red and reverted (114)
 
 | checks removed or reversed | count | reddened |
 |---|---|---|
-| a row or a line that does not parse, its range, its count, a record run on from a cut one | 21 | `test_a_torn_run_still_leaves_its_report.py` |
+| a row or a line that does not parse, its range, its count, a record run on from a cut one | 22 | `test_a_torn_run_still_leaves_its_report.py` |
 | a cut block or header: its paths, its mark, a mark for every element, two cuts in a row | 24 | the same |
 | what is published: `unreadable`, `lost_records`, `cut`, `bga analyze`'s line, disclosure | 9 | the same |
 | each copy's guard, its removal, its message, samplers, the exit status, `bga snapshot`'s | 30 | `test_a_failed_copy_ends_no_other_copy.py` |

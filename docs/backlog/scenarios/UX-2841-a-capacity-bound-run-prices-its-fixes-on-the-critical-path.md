@@ -86,6 +86,7 @@ place on a capacity-bound run only. The page asks the server, or prints the comm
 | `joint-saving` and `latent-heavies` still rank the chain beside it (Codex on #470) | 2 failed: the one-first-element test, the team's units |
 | the path table still says what a fix saves the build | 1 failed: the one-first-element test |
 | the first next command is still the chain's longest element (Codex on #474) | 1 failed: the next command |
+| `bga correlate` is offered for that element, which it weighs by the path | 1 failed: the next command |
 
 Deviation: the ranking covers the 24 longest builds, so a short build that saves more than all of them would be missed.
 Contention stays unmodelled and the convention says so.

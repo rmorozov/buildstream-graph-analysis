@@ -3787,7 +3787,9 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
         # The two-plane join answers "compute-bound, or badly built",
         # and only where Plane 2 saw this run - `plane2_coverage` being
         # published is exactly that condition.
-        if getattr(result, 'plane2_coverage', None):
+        # Not where the slots rank: correlate weighs an element by its saving on the path, and has no line for one off it.
+        by_slot = top.get('finding_id') == 'slot-saving-ranking'
+        if not by_slot and getattr(result, 'plane2_coverage', None):
             steps.append(
                 {
                     'id': 'look-inside-the-element',

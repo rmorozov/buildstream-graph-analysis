@@ -63,6 +63,9 @@ from bga import run_store
 chrome = find_chrome()
 needs_browser = pytest.mark.skipif(chrome is None, reason=NO_BROWSER)
 
+# The five pages are built and opened in fixtures: 98 s of CI alone, over the suite's 300 s beside `new-tests`' six burners.
+pytestmark = pytest.mark.timeout(900)
+
 #: Measured on the finished page at 1440x900, round 59, exported with
 #: `pages.export_uri` (`UX-359`), chapters opened and `details` left as
 #: they are found:

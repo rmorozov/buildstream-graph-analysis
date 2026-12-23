@@ -77,7 +77,10 @@ def test_same_host_uniform_drift_reads_improved_as_before(tmp_path):
 
 
 def test_the_band_half_width_decides_where_the_fixed_rule_would_not():
-    from bga.compare import _is_host_speed
+    from bga.compare import _total_kind
+
+    def _is_host_speed(base, total, ratio, band):
+        return _total_kind(base, total, ratio, band) == "no_significant_change"
 
     band = {"low_us": 23_000_000, "high_us": 25_000_000}  # half-width 1 s; the fixed 1% of 24 s is 0.24 s
     predicted = 0.88 * 24_000_000
@@ -91,11 +94,12 @@ def test_the_gate_keeps_the_raw_direction():
 
     class Comparison:
         verdict_kind = "host_speed"
-        baseline_band = {"n": 3}
-        deltas = {"total_duration_us": 5}
+        baseline_band = {"low_us": 98, "high_us": 102}
+        baseline_metrics = {"total_duration_us": 100}
+        candidate_metrics = {"total_duration_us": 105}
 
     assert regression_gate_failed(Comparison(), against_band=True)
-    Comparison.deltas = {"total_duration_us": -5}
+    Comparison.candidate_metrics = {"total_duration_us": 95}
     assert not regression_gate_failed(Comparison(), against_band=True)
 
 
@@ -127,8 +131,8 @@ def test_the_band_gate_keeps_the_raw_direction_under_a_host_adjusted_verdict():
         verdict_kind = "regressed"
         host_comparison = {"status": "different"}
         baseline_band = {"n": 3, "low_us": 23_000_000, "high_us": 25_000_000, "median_us": 24_000_000}
+        baseline_metrics = {"total_duration_us": 24_000_000}
         candidate_metrics = {"total_duration_us": 21_600_000}
-        deltas = {"total_duration_us": -2_400_000}
 
     assert not regression_gate_failed(Comparison(), against_band=True)
 

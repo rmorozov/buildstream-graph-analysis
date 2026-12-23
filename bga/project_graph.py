@@ -249,6 +249,7 @@ class ProjectGraph:
         self._exported: dict = {}
         declared = self._declared_options(conf, "project.conf")
         self.options = resolve_options(declared, overrides or {}) if _under is None else _under
+        self.host_options = {name for name, spec in declared.items() if _mapping(spec).get("type") in ("arch", "os")}
         # What `%{...}` in a junction's `config: options:` can name: the options this project exports.
         self._exported = {
             str(spec["variable"]): self.options[name]

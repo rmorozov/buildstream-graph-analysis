@@ -690,7 +690,8 @@ export function renderBlastAnswer(result) {
     said.setAttribute("data-role", "blast-result");
     said.setAttribute("data-field", "miss");
     const meant = result.did_you_mean ?? [];
-    said.textContent = result.miss + (meant.length ? ` Did you mean ${meant.join(", ")}?` : "");
+    said.textContent = [result.miss, result.read_under, meant.length ? `Did you mean ${meant.join(", ")}?` : ""]
+      .filter(Boolean).join(" ");
     return said;
   }
   const list = document.createElement("dl");
@@ -722,9 +723,16 @@ export function renderBlastAnswer(result) {
   // counts it. The counts say how much; the tree says what, and at what
   // remove.
   const tree = renderBlastTree(result);
-  if (!tree) return list;
+  if (!tree && !result.read_under) return list;
   const wrapper = document.createElement("div");
-  wrapper.append(list, tree);
+  wrapper.append(list);
+  if (result.read_under) {
+    const under = document.createElement("p");
+    under.setAttribute("data-field", "read_under");
+    under.textContent = result.read_under;
+    wrapper.append(under);
+  }
+  if (tree) wrapper.append(tree);
   return wrapper;
 }
 

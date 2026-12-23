@@ -28,6 +28,7 @@ moment the project and the run are both in hand.
 """
 
 import os
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from typing import Optional
 
@@ -542,8 +543,8 @@ def monorepo_headline(rows: list[dict], element_count: int, share: float = MONOR
 
 def shared_labels(rows: list[dict]) -> list[str]:
     """Each row's identity, with its kind where another row has the same identity (`UX-2849`)."""
-    identities = [row["identity"] for row in rows]
-    return [f"{uid} ({row['kind']})" if identities.count(uid) > 1 else uid for uid, row in zip(identities, rows)]
+    held = Counter(row["identity"] for row in rows)
+    return [f"{row['identity']} ({row['kind']})" if held[row["identity"]] > 1 else row["identity"] for row in rows]
 
 
 def load_inventory(path) -> Optional[dict]:

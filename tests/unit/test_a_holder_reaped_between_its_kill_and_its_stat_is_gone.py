@@ -116,6 +116,9 @@ def test_a_zombie_still_there_at_the_second_kill_is_judged_alive_wrongly(tmp_pat
     monkeypatch.setattr(harness, "_proc", lost)
     with pytest.raises(AssertionError, match="judged alive"):
         harness.stop()
+    monkeypatch.setattr(harness, "_proc", real)
+    harness.violations.clear()
+    harness.finish(harness.stopper)  # parked in its teardown guard, it reds a later file's search for one
 
 
 _FOREIGN = textwrap.dedent(

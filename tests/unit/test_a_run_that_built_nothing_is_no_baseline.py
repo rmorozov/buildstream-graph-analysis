@@ -7,7 +7,7 @@ import sys
 import pytest
 
 from bga import plane2, run_store
-from tools.bga_snapshot import _healthy_baseline, _walkback_notice
+from tools.bga_snapshot import _baseline_for, _healthy_baseline, _walkback_notice
 
 UIDS = ("a.bst", "b.bst", "big.bst", "z.bst")
 
@@ -66,6 +66,17 @@ def test_the_third_build_compares_with_the_first(runs):
     assert (baseline, skipped) == (first, [cached])
     notice = _walkback_notice(baseline, skipped)
     assert "20261223T000002Z built nothing, everything was cached" in notice and "did not finish" not in notice
+
+
+def test_a_run_that_built_nothing_is_compared_with_the_run_before_it(runs):
+    """Two warm runs compare; a warm one against the last real build is refused as another kind of run."""
+    first = _snapshot(runs, "20261223T000001Z", {"a.bst": 5})
+    warm, again, changed = (
+        _snapshot(runs, f"20261223T00000{i}Z", built) for i, built in ((2, {}), (3, {}), (4, {"a.bst": 5}))
+    )
+    assert _baseline_for(warm, [first]) == (first, [])
+    assert _baseline_for(again, [first, warm]) == (warm, [])
+    assert _baseline_for(changed, [first, warm, again]) == (first, [warm, again])
 
 
 def test_a_failed_first_element_is_named_as_unfinished(runs):

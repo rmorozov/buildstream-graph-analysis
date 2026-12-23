@@ -72,3 +72,14 @@ All five read "Touching it rebuilds nothing here." before.
 | `project.conf` is treated as any file | 1 failed, 7 passed |
 
 Deviation: the include is read as the project is now, not as it was when the run was captured, and the guide says so.
+
+After review: the include reader took `project.conf`'s defaults whatever the build passed. It now takes the build's own
+`--option` from the graph's record, and `read_under` names every value and whose it is. The file prints `17 passed`
+beside the 19 of `UX-2850`'s; reading with the defaults again: 5 failed; saying nothing of an unrecorded option: 4 failed.
+
+A file the reader could not read (`ProjectGraph.unreadable`) is named in `read_under` too, and no answer then says that
+a change re-keys nothing; without it: 4 failed.
+
+After the fourth review: a file can be a source, an element, an include and a part of `project.conf` at once, and blast
+answered with the first of them. It now adds every reader, asks for a directory's files too, and refuses exactly where
+churn does: 44 tests over 21 targets; source answers alone again: 7 failed; a directory as one name: 4 failed.

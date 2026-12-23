@@ -594,39 +594,46 @@ def _common_rows(
     ]
 
 
-def _settings(run_dir: Path) -> Optional[tuple]:
-    """Builders and max-jobs as the run recorded them, or `None` where its context cannot be read."""
+def _settings(run_dir: Path) -> tuple:
+    """Builders and max-jobs as the run recorded them, each `None` where it did not."""
     from .ingest.loader import load_run_context
 
     path = Path(run_dir) / 'run-context.json'
     try:
         context = load_run_context(path if path.exists() else Path(run_dir) / 'run_context.json')
     except (OSError, ValueError):
-        return None
-    return context.resource_capacities, context.max_jobs, context.native_max_jobs
+        return None, None
+    return (context.resource_capacities or {}).get('PROCESS') or context.max_jobs, context.native_max_jobs
 
 
-def _is_host_speed(
-    baseline_total_us: float, candidate_total_us: float, median_ratio: Optional[float], band: Optional[dict]
-) -> bool:
-    """`UX-1579`: the total sits within the band's half-width (else `_SIGNIFICANCE_PCT`) of the median ratio's prediction."""
-    if median_ratio is None:
-        return False
-    off_us = abs(candidate_total_us - median_ratio * baseline_total_us)
-    if band is not None:
-        return off_us * 2 < band['high_us'] - band['low_us']
-    return off_us * 100 < baseline_total_us * _SIGNIFICANCE_PCT
+def _settings_withhold(baseline_dir: Path, candidate_dir: Path) -> Optional[str]:
+    """Why the runs' settings leave the machine's part unproven: they differ, or a run does not record them."""
+    pairs = list(zip(_settings(baseline_dir), _settings(candidate_dir)))
+    if any(None not in pair and pair[0] != pair[1] for pair in pairs):
+        return 'settings-moved'
+    return 'settings-unknown' if any(None in pair for pair in pairs) else None
 
 
-def _host_adjusted_kind(
-    kind: str, baseline_total_us: float, candidate_total_us: float, median_ratio: Optional[float], band: Optional[dict]
+def _total_kind(
+    baseline_total_us: float, candidate_total_us: float, ratio: Optional[float], band: Optional[dict]
 ) -> str:
-    """`UX-1579`, Codex on #366: across hosts the total is read against the median ratio's prediction, both ways."""
-    if median_ratio is None:
-        return kind
-    if _is_host_speed(baseline_total_us, candidate_total_us, median_ratio, band):
-        return kind if kind == "no_significant_change" else "host_speed"
-    return "improved" if candidate_total_us < median_ratio * baseline_total_us else "regressed"
+    """What the total alone says: against the band or the fixed percentage, with `ratio` taken out of the candidate.
+
+    `UX-59`: enough baseline runs give a measured band, already through `widen_band` (`UX-214`); without one the rule
+    is `_SIGNIFICANCE_PCT`. The enum comes from here and the sentence from it (`UX-201`).
+    """
+    at_baseline_speed = candidate_total_us / (ratio or 1)
+    delta_us = at_baseline_speed - baseline_total_us
+    if band is not None:
+        return classify_against_band(at_baseline_speed, band, delta_us=delta_us)
+    if abs(delta_us) * 100 < baseline_total_us * _SIGNIFICANCE_PCT:
+        return "no_significant_change"
+    return "improved" if delta_us < 0 else "regressed"
+
+
+def _beyond_shift(kind: str, raw: str) -> str:
+    """`UX-1579`: a total that moved, and that the machine's ratio brings back into place, moved with the host."""
+    return "host_speed" if kind == "no_significant_change" and raw != kind else kind
 
 
 def _total_ratio(comparison) -> str:
@@ -644,14 +651,14 @@ def host_speed_line(comparison) -> str:
     return f"{_shift.lead(shift, _total_ratio(comparison))} - {tail}"
 
 
-def gate_rule_line(comparison) -> str:
+def gate_rule_line(comparison, failed: bool = True) -> str:
     """`UX-2850`: which rule a gate read, where the verdict and the total disagree; empty otherwise."""
     shift = getattr(comparison, 'shift_discount', None) or {}
     if shift.get('judges_gate') and shift.get('ratio'):
         return (
             f"the gate reads what is beyond the x{shift['ratio']:.3f} shift, as --discount-shift={shift['mode']} asks"
         )
-    if comparison.verdict_kind != 'host_speed':
+    if not shift.get('ratio') or (comparison.verdict_kind == 'regressed') == failed:
         return ""
     return "the gate reads the total alone unless --discount-shift is passed"
 
@@ -1025,13 +1032,14 @@ def _is_different_work(
     candidate_result: AnalysisResult,
     baseline_total_us: float,
     band: Optional[dict],
+    ratio: Optional[float] = None,
 ) -> bool:
-    """`UX-1323`: the built sets differ and the common elements' summed |delta| stays inside the run's band."""
+    """`UX-1323`: the built sets differ and the common elements' summed |delta|, past `ratio`, stays inside the band."""
     before = _element_durations(baseline_result)
     after = _element_durations(candidate_result)
     if set(before) == set(after):
         return False
-    moved_us = sum(abs((after[uid] or 0) - (before[uid] or 0)) for uid in set(before) & set(after))
+    moved_us = sum(abs((after[uid] or 0) / (ratio or 1) - (before[uid] or 0)) for uid in set(before) & set(after))
     if band is not None:
         return moved_us * 2 < band['high_us'] - band['low_us']
     return moved_us * 100 < baseline_total_us * _SIGNIFICANCE_PCT
@@ -1134,10 +1142,17 @@ def _verdict_rule(kind: str, document: dict) -> dict:
             f"(no baseline set was supplied, so no measured band was "
             f"derived)"
         )
+    ratio = (document.get('shift_discount') or {}).get('ratio')
+    adjusted = (
+        f"{against}, and {document['candidate']['total_duration_us'] / ratio / US_PER_S:.2f}s once the "
+        f"x{ratio:.3f} of {_shift_basis(document)[1]} is taken out"
+        if ratio
+        else against
+    )
     crossed = kind in ('regressed', 'improved', 'within_observed_range', 'different_work', 'host_speed')
     if kind == 'different_work':
         sentence = (
-            f"{against}, which is outside {where} - but no element present "
+            f"{adjusted}, which is outside {where} - but no element present "
             f"in both runs moved by that much between them, so what moved is "
             f"the elements only one run built: different_work, and no "
             f"direction is claimed for the build."
@@ -1150,7 +1165,7 @@ def _verdict_rule(kind: str, document: dict) -> dict:
         )
     elif kind == 'within_observed_range':
         sentence = (
-            f"{against}, which is outside {where} but inside the range "
+            f"{adjusted}, which is outside {where} but inside the range "
             f"the baseline runs themselves reached - so "
             f"within_observed_range, and the duration verdict is "
             f"withheld rather than issued against the set's own spread."
@@ -1305,7 +1320,7 @@ def _compare_results(
     candidate_dependencies: Optional[list] = None,
     baseline_dependencies: Optional[list] = None,
     discount_shift: Optional[str] = None,
-    settings_moved: bool = False,
+    settings: Optional[str] = None,
 ) -> ComparisonResult:
     baseline_metrics = _numeric_metrics(baseline_result)
     candidate_metrics = _numeric_metrics(candidate_result)
@@ -1496,7 +1511,7 @@ def _compare_results(
         discount_shift,
         _common_rows(baseline_result, candidate_result, baseline_elements, candidate_elements),
         hosts_differ=host_comparison['status'] == 'different',
-        settings_moved=settings_moved,
+        settings=settings,
     )
 
     if failed_run_details:
@@ -1508,61 +1523,20 @@ def _compare_results(
         # verdict, because that is the line a user reads.
         verdict = f"not comparable ({_describe_build_failures(failed_run_details)})"
         verdict_kind = "not_comparable"
-    elif baseline_total is None or baseline_total <= 0 or delta_total_us is None:
+    elif not baseline_total or baseline_total <= 0 or candidate_total is None or delta_total_us is None:
         verdict = "not comparable (baseline has no measurable duration)"
         verdict_kind = "not_comparable"
     else:
-        # Integer-only significance check: |delta|/baseline >= 1% <=>
-        # |delta|*100 >= baseline*_SIGNIFICANCE_PCT - no float division
-        # needed for the classification decision itself (Part 3.1's
-        # discipline, applied here even though this isn't itself
-        # timeline-accounting code, since it's driving a real decision).
-        # UX-59: when enough baseline runs were supplied, judge against
-        # their measured noise band instead of the fixed percentage. The
-        # band is widened to the fixed rule when it is narrower - a set
-        # of near-identical baseline runs yields a near-zero MAD, and a
-        # band tighter than quantization noise would fire on everything.
         if baseline_band is not None:
-            # UX-214: one widening, in `widen_band`. This used to be
-            # spelled out here and *not at all* in the store's trend,
-            # which judged against the raw band - the same divergence
-            # the verdict chain had, one step earlier.
-            #
-            # It still carries UX-181's `edges_outside_band` (after
-            # widening only the set's two edges are in hand, so it
-            # counts edges, not runs) and UX-170's
-            # `describes_its_own_set`.
             baseline_band = widen_band(baseline_band, baseline_total)
-            significant = not (baseline_band['low_us'] <= candidate_total <= baseline_band['high_us'])
-        else:
-            significant = abs(delta_total_us) * 100 >= baseline_total * _SIGNIFICANCE_PCT
-        # UX-201: the sentence and the enum come out of the same
-        # branch, deliberately. The viewer used to style its banner by
-        # string-matching the prose, which made a reworded sentence a
-        # silent rendering change; deriving the enum anywhere else would
-        # be a second significance chain to keep in step.
-        # UX-214: the kind comes from `classify_against_band`, the one
-        # function the store's trend also calls. It used to be repeated
-        # here, and the copy in `tools/bga_snapshot.py` had drifted -
-        # no disputed-region branch and a sixth value nothing declared.
-        if baseline_band is not None:
-            verdict_kind = classify_against_band(candidate_total, baseline_band, delta_us=delta_total_us)
-        elif not significant:
-            verdict_kind = "no_significant_change"
-        else:
-            verdict_kind = "improved" if delta_total_us < 0 else "regressed"
+        # A proven or asked-for shift is taken out first, so every verdict below is the one the adjusted total earns.
+        ratio = shift_discount['ratio']
+        verdict_kind = _total_kind(baseline_total, candidate_total, ratio, baseline_band)
         if verdict_kind in ("improved", "regressed") and _is_different_work(
-            baseline_result, candidate_result, baseline_total, baseline_band
+            baseline_result, candidate_result, baseline_total, baseline_band, ratio
         ):
             verdict_kind = "different_work"
-        elif (
-            verdict_kind in ("improved", "regressed", "no_significant_change")
-            and candidate_total is not None
-            and shift_discount['ratio'] is not None
-        ):
-            verdict_kind = _host_adjusted_kind(
-                verdict_kind, baseline_total, candidate_total, shift_discount['ratio'], baseline_band
-            )
+        verdict_kind = _beyond_shift(verdict_kind, _total_kind(baseline_total, candidate_total, None, baseline_band))
         verdict = VERDICT_SENTENCES[verdict_kind]
 
     attribution_deltas = _attribution_deltas(
@@ -1951,7 +1925,7 @@ def compare_runs(
         candidate_dependencies=candidate_dependencies,
         baseline_dependencies=baseline_dependencies,
         discount_shift=options.get('discount_shift'),
-        settings_moved=_settings(baseline_dir) != _settings(candidate_dir),
+        settings=_settings_withhold(baseline_dir, candidate_dir),
     )
     if comparison.verdict_kind != 'not_comparable':
         comparison.findings_diff = findings_diff(baseline_result, candidate_result, baseline_dir, baseline_runs)
@@ -2009,7 +1983,7 @@ def regression_exceeds_threshold(comparison: ComparisonResult, threshold_pct: Op
         return False
     pct = _SIGNIFICANCE_PCT if threshold_pct is None else threshold_pct
     if ratio := _gate_ratio(comparison):
-        delta_total += baseline_total - ratio * baseline_total
+        delta_total = (baseline_total + delta_total) / ratio - baseline_total
     return delta_total > 0 and abs(delta_total) * 100 >= baseline_total * pct
 
 
@@ -2031,17 +2005,13 @@ def regression_gate_failed(
     Without the flag this is `regression_exceeds_threshold`, unchanged.
     """
     if against_band and comparison.baseline_band:
-        if _gate_ratio(comparison) and comparison.verdict_kind != "different_work":
-            return comparison.verdict_kind == "regressed"
-        # `UX-1323`'s different_work replaces a band verdict; the gate keeps its direction.
-        if comparison.verdict_kind in ("different_work", "host_speed"):
-            return (comparison.deltas.get('total_duration_us') or 0) > 0
-        if (getattr(comparison, 'host_comparison', None) or {}).get('status') == 'different':
-            # UX-1579: the shown verdict reads the host-adjusted total; the gate keeps the raw band reading.
-            candidate = comparison.candidate_metrics.get('total_duration_us') or 0
-            delta = comparison.deltas.get('total_duration_us')
-            return classify_against_band(candidate, comparison.baseline_band, delta_us=delta) == "regressed"
-        return comparison.verdict_kind == "regressed"
+        baseline_total = comparison.baseline_metrics.get('total_duration_us')
+        candidate_total = comparison.candidate_metrics.get('total_duration_us')
+        if comparison.verdict_kind == "not_comparable" or not baseline_total or candidate_total is None:
+            return False
+        # The total alone, whatever the shown verdict made of it (UX-1323, UX-1579); the shift only where it was asked.
+        band = comparison.baseline_band
+        return _total_kind(baseline_total, candidate_total, _gate_ratio(comparison), band) == "regressed"
     return regression_exceeds_threshold(comparison, threshold_pct)
 
 

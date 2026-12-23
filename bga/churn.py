@@ -4,7 +4,6 @@ Today's graph applied to the window: a changed file keys the elements it feeds, 
 union of their trigger sets. An upper bound per file: a comment-only edit counts.
 """
 
-import functools
 import os
 import re
 import subprocess
@@ -254,17 +253,18 @@ def _edited_through(replay: Replay, direct: Counter, judged: list) -> dict:
     """UX-2852: `{element: its most edited other file}`, where most of its commits left its own file alone.
 
     `judged` is each replayed commit's files, `direct` the commits that key each element."""
-    project = replay.project
-    keyed_by = functools.lru_cache(maxsize=None)(lambda path: replay.keyed([path]))
-    edited = Counter((name, path) for files in judged for path in files for name in keyed_by(path))
+    root = replay.project.element_path
+    own = {name: os.path.normpath(os.path.join(root, name)) for name in direct}
+    edited = Counter(path for files in judged for path in files)
+    in_its_own: Counter = Counter()
     found: dict[str, dict] = {}
-    for (name, path), commits in sorted(edited.items()):
-        own = os.path.normpath(os.path.join(project.element_path, name))
-        if path == own or edited[name, own] * 2 >= direct[name]:
-            continue
-        if name not in found or commits > found[name]["commits"]:
-            found[name] = {"path": path, "commits": commits}
-    return found
+    for path in sorted(edited):  # one entry per element: a directory's every owner by every file is gigabytes
+        for name in replay.keyed([path]):
+            if path == own.get(name):
+                in_its_own[name] = edited[path]
+            elif name not in found or edited[path] > found[name]["commits"]:
+                found[name] = {"path": path, "commits": edited[path]}
+    return {name: most for name, most in found.items() if in_its_own[name] * 2 < direct[name]}
 
 
 def _element_rows(replay: Replay, direct: Counter, seen: Counter, judged: list) -> list[dict]:

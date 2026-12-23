@@ -76,3 +76,12 @@ beside a median of x1.140 and a total of x1.135.
 Deviation: without a control group an even slowdown on one host class still reads REGRESSED, beside the line; the
 Required Fix asked for no verdict there, and no evidence supports one. No capture at hand has a control group on one
 host class, so that path is held by the fixture alone.
+
+After review: two runs that record no builders or max-jobs compared as equal, so an unrecorded change of settings could be
+called the machine's. `proven` now takes nothing out there and says so (`settings-unknown`); without it: 3 failed.
+
+After the fourth review: a band, its disputed region and `different work` were read before the shift was taken out, so
+93.7 s on a machine proved 10% faster passed a gate that should fail it. `_total_kind` now reads the total at the
+baseline's speed for the verdict and the gate; a gate not told to discount reads the plain total, and the CI comment
+says so where the two disagree. 30 cases (change x machine x band) get the verdict of the baseline's own machine;
+without the ratio in it: 23 failed.

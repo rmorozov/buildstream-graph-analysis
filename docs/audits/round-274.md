@@ -39,6 +39,7 @@ For a user this changes: a build traced with bga ends as it would without it in 
   Mediums that are residuals. The third read that fix alone and found a guard it had left red.
 - **The hook's own tests**: the run of all 127 files that name the hook found what no pass did: a filter that traps the hook's
   write met a blocked SIGSYS, and the program died.
+- **Review 58**: due at this close (27 rows since review 57); two stale statements fixed, no row filed.
 - **Mutations**: 23, in the five Outcomes, all red; one of them not in every run.
 
 ## Agents

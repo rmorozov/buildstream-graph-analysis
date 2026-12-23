@@ -88,6 +88,7 @@
 #include <signal.h>
 #include <stdlib.h>
 #include <sys/mman.h>
+#include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -215,20 +216,32 @@ static void empty_window(struct window *w) { /* by the window's holder, once it 
     w->part++;
 }
 
-static unsigned long path_hash(const char *s) {
+static unsigned long path_hash(const char *path, size_t *len) {
     /* FNV-1a. Never returns 0 - 0 marks an empty slot. */
     unsigned long h = 1469598103934665603UL;
+    const char *s = path;
     for (; *s; s++) {
         h ^= (unsigned char)*s;
         h *= 1099511628211UL;
     }
+    *len = (size_t)(s - path);
     return h > 3 ? h : 4; /* 1 to 3 are the tables' own */
+}
+
+/* Not libc's name, in an open or a block: a program that owns `strlen` and opens a file there would never come back. */
+static size_t length(const char *text) {
+    size_t len = 0;
+    while (text[len] != '\0') {
+        __asm__ volatile("" : : "r"(len)); /* or the compiler writes the call back in */
+        len++;
+    }
+    return len;
 }
 
 /* UX-865: `path` joined to the kernel's cwd in `out`, its `.` and `..` collapsed lexically with no filesystem access,
  * so a symlinked segment is not resolved: that alias gap stays a caveat of declared-vs-used. 0 when it does not fit. */
 static int join_path(char *out, size_t size, const char *path) {
-    size_t used = strlen(out);
+    size_t used = length(out);
     used -= used == 1; /* the root's own slash */
     for (const char *p = path; *p;) {
         size_t len = 0;
@@ -335,12 +348,12 @@ static int take_window(struct window *w) {
 }
 
 static void record_path(struct window *w, const char *path) {
-    size_t len = strlen(path);
+    size_t len;
+    unsigned long h = path_hash(path, &len), *cell = slot_of(w, h);
     if (len + 1 > OPEN_ARENA_BYTES) { /* no window holds it */
         count(w, &w->dropped);
         return;
     }
-    unsigned long h = path_hash(path), *cell = slot_of(w, h);
     unsigned long held = cell != NULL ? __atomic_load_n(cell, __ATOMIC_ACQUIRE) : 0;
     if (held == LANDED(h) || (held == IN_ARENA(h) && !has_left(w))) {
         return; /* in the log, or recorded in this window, and whoever leaves later reads it there */
@@ -526,7 +539,7 @@ __attribute__((format(__printf__, 3, 4))) static int put(char *out, size_t size,
             }
             if (*f == 's') {
                 text = va_arg(ap, const char *);
-                len = strlen(text);
+                len = length(text);
             } else {
                 int64_t v = longs > 1 ? va_arg(ap, int64_t) : longs ? va_arg(ap, long) : va_arg(ap, int);
                 uint64_t left = (uint64_t)v;
@@ -543,7 +556,7 @@ __attribute__((format(__printf__, 3, 4))) static int put(char *out, size_t size,
                     left /= base;
                 } while (left != 0 || len < width);
                 if (minus) {
-                    digits[sizeof(digits) - ++len] = '-';
+                    digits[sizeof(digits) - ++len] = '-'; /* past the width: no caller gives a negative one */
                 }
                 text = digits + sizeof(digits) - len;
             }
@@ -957,7 +970,7 @@ static int frame_argv(char *out, size_t cap, size_t *len) {
                     1ULL << (SIGFPE - 1) | 1ULL << (SIGTRAP - 1))
 struct held_signals {
     uint64_t old;
-    int outer, held, was_pending, saved_errno;
+    int outer, let, held, was_pending, saved_errno;
 };
 
 static void hold_signals(struct held_signals *h) {
@@ -990,44 +1003,97 @@ static void release_signals(const struct held_signals *h) {
  * it decides nothing alone. Volatile: glibc says `syscall` never comes back into this file, and a trap does. */
 static __thread volatile int t_in_block = 0;
 
-/* Whether a call a filter traps could end the program or never end: SIGSYS has a handler, and it is blocked here (inside
- * that handler, or past its jump), or the handler may be entered again (SA_NODEFER) and may be what is running. */
-static int trap_is_deadly(void) {
+enum { IN_BLOCK = 1, ASKING_FOR_A_FILTER };
+
+static void let_sigsys(int how) {
+    uint64_t only = 1ULL << (SIGSYS - 1);
+    syscall(SYS_rt_sigprocmask, how, &only, NULL, sizeof(only));
+}
+
+/* Whether no filter is on this thread: `prctl` answers 0 to that question and -1 to one nobody knows. */
+static int no_filter(void) {
+    return syscall(SYS_prctl, PR_GET_SECCOMP, 0L, 0L, 0L, 0L) == 0 && syscall(SYS_prctl, -1L, 0L, 0L, 0L, 0L) == -1;
+}
+
+/* Before any call a filter may trap; 0 when a trap might end the program or never end, and then nothing is called. The
+ * trap's handler is entered as if it had not blocked SIGSYS, for the kernel ends a program that blocks a trap it has a
+ * handler for. A second time only with proof: a block that finds itself in a block is that handler's, or past a jump
+ * out of one, and with no filter there was no trap. */
+static int enter_block(struct held_signals *h) {
     uint64_t mask = 0;
     long action[8] = {0}; /* the kernel's struct: the handler, then the flags */
+    int in = t_in_block;
+    h->saved_errno = errno;
+    h->outer = in;
     syscall(SYS_rt_sigprocmask, SIG_BLOCK, NULL, &mask, sizeof(mask));
     int blocked = (mask >> (SIGSYS - 1) & 1) != 0;
-    return (blocked || t_in_block) && syscall(SYS_rt_sigaction, SIGSYS, NULL, action, sizeof(mask)) == 0 &&
-           action[0] != (long)SIG_DFL && action[0] != (long)SIG_IGN && (blocked || (action[1] & SA_NODEFER) != 0);
+    int handled = (blocked || in) && syscall(SYS_rt_sigaction, SIGSYS, NULL, action, sizeof(mask)) == 0 &&
+                  action[0] != (long)SIG_DFL && action[0] != (long)SIG_IGN;
+    h->let = blocked && handled;
+    if (in && handled && (blocked || (action[1] & SA_NODEFER) != 0)) {
+        if (in == ASKING_FOR_A_FILTER) {
+            return 0;
+        }
+        t_in_block = ASKING_FOR_A_FILTER;
+        if (h->let) {
+            let_sigsys(SIG_UNBLOCK);
+        }
+        int none = no_filter();
+        if (h->let) {
+            let_sigsys(SIG_BLOCK);
+        }
+        t_in_block = in;
+        if (!none) {
+            return 0;
+        }
+        h->outer = 0;
+    }
+    t_in_block = IN_BLOCK;
+    if (h->let) {
+        let_sigsys(SIG_UNBLOCK);
+    }
+    return 1;
+}
+
+static void leave_block(struct held_signals *h) {
+    t_in_block = h->outer;
+    if (h->let) {
+        let_sigsys(SIG_BLOCK);
+    }
+    errno = h->saved_errno;
 }
 
 static void lost_without_a_call(void);
 #define LOG_FLAGS (O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC)
 
-/* Every block goes between these two, its write by the call `nr`. Each call it makes is asked first in a form that does
- * nothing and fails, so a filter that traps one enters its handler under the program's own mask; one that answers an
- * open or a write is believed in nothing. 0, and the loss said without a call, when the block must not be tried. */
-static int begin_block(struct held_signals *h, long nr) {
-    h->saved_errno = errno;
-    h->outer = t_in_block;
-    if (!trap_is_deadly()) {
-        t_in_block = 1;
-        syscall(SYS_close, -1);
-        if (syscall(SYS_openat, AT_FDCWD, "", LOG_FLAGS, 0644) == -1 && syscall(nr, -1, NULL, 0L) == -1) {
-            hold_signals(h);
-            return 1;
-        }
-        t_in_block = h->outer;
+/* In a block, each call it makes is asked first in a form that does nothing and fails, so a filter that traps one enters
+ * its handler under the program's own mask; one that answers an open or a write is believed in nothing. */
+static int hold_block(struct held_signals *h, long nr) {
+    syscall(SYS_close, -1);
+    if (syscall(SYS_openat, AT_FDCWD, "", LOG_FLAGS, 0644) != -1 || syscall(nr, -1, NULL, 0L) != -1) {
+        return 0;
     }
-    lost_without_a_call();
-    errno = h->saved_errno;
-    return 0;
+    hold_signals(h);
+    return 1;
+}
+
+/* Every block of paths goes between these two, its write by `writev`. 0 when it must not be tried: the caller says so. */
+static int begin_block(struct held_signals *h) {
+    if (!enter_block(h)) {
+        errno = h->saved_errno;
+        return 0;
+    }
+    if (!hold_block(h, SYS_writev)) {
+        leave_block(h);
+        return 0;
+    }
+    return 1;
 }
 
 static void end_block(struct held_signals *h) {
     t_in_block = h->outer; /* before a held signal's handler may jump */
     release_signals(h);
-    errno = h->saved_errno;
+    leave_block(h);
 }
 
 /* Every write the hook makes to the log, in a block. */
@@ -1045,7 +1111,8 @@ static int open_log(void) {
 
 static int g_single = 0; /* write_end: the caller is its group's only thread, so its leader */
 
-static void write_trace_line(const char *event, int with_rusage) {
+/* In a block: `h` is entered, for composing the line makes calls a filter may trap too. */
+static void write_trace_line(struct held_signals *h, const char *event, int with_rusage) {
     if (g_trace_log == NULL) {
         return;
     }
@@ -1128,14 +1195,15 @@ static void write_trace_line(const char *event, int with_rusage) {
             len += sizeof(cut) - 1;
         }
     }
-    struct held_signals h;
-    if (len > 0 && begin_block(&h, SYS_write)) {
+    if (len > 0 && hold_block(h, SYS_write)) {
         int fd = open_log();
         if (fd >= 0) {
-            write_log(&h, fd, &(struct iovec){line, len}, 1);
+            write_log(h, fd, &(struct iovec){line, len}, 1);
             syscall(SYS_close, fd);
         }
-        end_block(&h);
+        release_signals(h);
+    } else {
+        lost_without_a_call();
     }
 }
 
@@ -1229,7 +1297,8 @@ static size_t unseen_lines(char *lines, size_t used, int add) {
         }
         size_t len = (size_t)(end - start) + 1;
         *end = '\0';
-        int held = seen(path_hash(start), add);
+        size_t path_len;
+        int held = seen(path_hash(start, &path_len), add);
         *end = '\n';
         if (!add && !held) {
             memmove(lines + kept, start, len);
@@ -1319,9 +1388,9 @@ static int write_lines(const struct held_signals *h, struct window *w, int snaps
     int n = 0;
     for (int real = !refused; real < 2; real++) {
         parts[n++] = (struct iovec){pid, (size_t)pid_len};
-        parts[n++] = (struct iovec){(char *)element, strlen(element)};
+        parts[n++] = (struct iovec){(char *)element, length(element)};
         parts[n++] = (struct iovec){" inv=", 5};
-        parts[n++] = (struct iovec){(char *)inv, strlen(inv)};
+        parts[n++] = (struct iovec){(char *)inv, length(inv)};
         parts[n++] = real ? (struct iovec){count, (size_t)count_len} : (struct iovec){" unique=1", 9};
         parts[n++] = (struct iovec){rest, (size_t)rest_len};
         for (int i = n - HEAD_PARTS; i < n; i++) {
@@ -1362,9 +1431,14 @@ static int can_write(void) {
 /* A block that stores nothing in the window: a snapshot of its arena, or its counters alone. */
 static void write_block(struct window *w, char *lines, size_t used) {
     struct held_signals h;
-    if (can_write() && begin_block(&h, SYS_writev)) {
+    if (!can_write()) {
+        return;
+    }
+    if (begin_block(&h)) {
         write_lines(&h, w, 1, lines, used, 0);
         end_block(&h);
+    } else {
+        lost_without_a_call();
     }
 }
 
@@ -1377,7 +1451,7 @@ static void write_snapshot(struct window *w) {
 /* Writes the window and empties it, every signal held till its lock is given back; 0 when another thread has it. */
 static int write_out(struct window *w) {
     struct held_signals h;
-    if (!can_write() || !begin_block(&h, SYS_writev)) {
+    if (!can_write() || !begin_block(&h)) {
         return 0;
     }
     int taken = take_window(w);
@@ -1414,12 +1488,14 @@ static void write_alone(struct window *w, unsigned long h, const char *path, siz
     }
     int landed = g_seen != NULL && seen(h, 0);
     struct held_signals held;
-    if (!landed && begin_block(&held, SYS_writev)) {
+    if (!landed && begin_block(&held)) {
         landed = write_lines(&held, w, 1, (char *)path, len, 1);
         if (landed && g_seen != NULL) {
             seen(h, 1);
         }
         end_block(&held);
+    } else if (!landed) {
+        lost_without_a_call();
     }
     if (landed) {
         mark_landed(w, h);
@@ -1543,7 +1619,7 @@ static int owner_gone(struct window *w) {
     if (pidns_of(w) != 1) { /* a pid read in another namespace, or one not known, proves nothing */
         return 0;
     }
-    if (kill(w->pid, 0) != 0 && errno == ESRCH) {
+    if (syscall(SYS_kill, w->pid, 0) != 0 && errno == ESRCH) {
         return 1;
     }
     char state = proc_state(w->pid);
@@ -1666,10 +1742,10 @@ static int g_threaded = 0;
 static __thread int t_exiting = 0;
 
 /* One END per image, by whichever of `_exit` and the destructor exchanges first; a loser never waits. */
-static void write_end(int single) {
+static void write_end(struct held_signals *h, int single) {
     if (!__atomic_exchange_n(&g_end_taken, 1, __ATOMIC_ACQ_REL)) {
         g_single = single;
-        write_trace_line("END", 1);
+        write_trace_line(h, "END", 1);
     }
 }
 
@@ -1710,12 +1786,15 @@ int pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)
 /* A vfork child that leaves without exec hands its window back too; a raw exit_group, since dlsym takes locks the
  * parent's other threads may hold. */
 void _exit(int status) {
-    if (g_trace_log != NULL && is_mine(MARK_PROCESS, g_pid) && !trap_is_deadly() && !t_exiting++) {
+    struct held_signals h;
+    if (g_trace_log != NULL && is_mine(MARK_PROCESS, g_pid) && !t_exiting && enter_block(&h)) {
+        t_exiting = 1;
         if (!__atomic_load_n(&g_threaded, __ATOMIC_ACQUIRE) && alone()) {
-            write_end(1);
+            write_end(&h, 1);
         } else {
             t_exiting = 0; /* a CLONE_VM child shares this TLS: its refusal must not spend its parent's turn */
         }
+        leave_block(&h);
     }
     leave_window();
     for (;;) {
@@ -1890,7 +1969,19 @@ static int pidns_of(const struct window *w) {
     return mine == w->pidns ? 1 : mine == 0 || w->pidns == 0 ? 0 : -1;
 }
 
+/* UX-3012: the libc names a handler's open or leave would be first to call, called here: the loader takes 3 KiB of the
+ * caller's stack to find one. `-z now` finds them too, and refuses a program that exports one as an IFUNC. */
+static void bind_names(void) {
+    char *volatile at = g_sent; /* read again each time, or the compiler does the work itself */
+    volatile size_t one = 1;
+    memcpy(g_sent, at, one);
+    memmove(at, at, one);
+    memset(at, 0, one);
+    one = memchr(at, '\n', one) == NULL && strncmp(at, g_sent, one) == 0;
+}
+
 __attribute__((constructor)) static void bst_trace_start(void) {
+    bind_names();
     g_trace_log = getenv("BST_TRACE_LOG");
     g_element = getenv("BST_TRACE_ELEMENT");
     g_invocation = getenv("BST_TRACE_INVOCATION");
@@ -1934,7 +2025,11 @@ __attribute__((constructor)) static void bst_trace_start(void) {
     if (g_trace_log != NULL) {
         read_start();
     }
-    write_trace_line("START", 0);
+    struct held_signals h;
+    if (g_trace_log != NULL && enter_block(&h)) {
+        write_trace_line(&h, "START", 0);
+        leave_block(&h);
+    }
     if (g_trace_log != NULL) {
         int saved = errno;
         __atomic_store_n(&g_began_ok, take_snap(&g_began, 1), __ATOMIC_RELEASE);
@@ -1943,9 +2038,12 @@ __attribute__((constructor)) static void bst_trace_start(void) {
 }
 
 __attribute__((destructor)) static void bst_trace_end(void) {
-    if (g_trace_log != NULL && is_mine(MARK_PROCESS, g_pid) && !trap_is_deadly() && !t_exiting++) { /* UX-1620: a fork child that exits writes no END */
+    struct held_signals h;
+    if (g_trace_log != NULL && is_mine(MARK_PROCESS, g_pid) && !t_exiting && enter_block(&h)) { /* UX-1620: a fork child that exits writes no END */
+        t_exiting = 1;
         /* not pid 1: a CLONE_VM|CLONE_NEWPID child, pid 1 too, would write its parent's words */
-        write_end(!__atomic_load_n(&g_threaded, __ATOMIC_ACQUIRE) && g_pid != 1 && one_thread());
+        write_end(&h, !__atomic_load_n(&g_threaded, __ATOMIC_ACQUIRE) && g_pid != 1 && one_thread());
+        leave_block(&h);
     }
     leave_window();
 }

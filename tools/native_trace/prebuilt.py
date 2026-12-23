@@ -307,19 +307,7 @@ def source_path(src: str, source_dir=None) -> str:
 
 def hook_argv(cc: list, out: str, source_dir=None) -> list:
     # -ldl for UX-46's dlsym(RTLD_NEXT): needed before glibc 2.34, harmless after.
-    return [
-        *cc,
-        "-shared",
-        "-fPIC",
-        "-O2",
-        "-Wall",
-        "-Wextra",
-        "-Wl,-z,now",
-        "-o",
-        out,
-        source_path("hook.c", source_dir),
-        "-ldl",
-    ]
+    return [*cc, "-shared", "-fPIC", "-O2", "-Wall", "-Wextra", "-o", out, source_path("hook.c", source_dir), "-ldl"]
 
 
 def spine_argv(cc: list, out: str, source_dir=None) -> list:

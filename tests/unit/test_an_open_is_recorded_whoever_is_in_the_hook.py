@@ -16,6 +16,7 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
 from tools.bst_native_build_tracer import read_opens
+from tools.native_trace import prebuilt
 
 HOOK = REPO / "tools" / "native_trace" / "hook.c"
 CC = shutil.which("cc") or shutil.which("gcc")
@@ -74,6 +75,10 @@ static void jumps_back(int sig) {
 static void returns(int sig) { (void)sig; }
 static void sys_jumps(int sig) { siglongjmp(back, sig); }
 static void sys_leaves(int sig) { _exit(sig == SIGSYS ? 161 : 1); }
+static void sys_execs(int sig) { /* bare: the filter is inherited and the handler is not */
+    char *bare[] = {NULL};
+    execle("/bin/grep", "grep", sig == SIGSYS ? "^SigBlk" : "x", "/proc/self/status", NULL, bare);
+}
 static void sys_opens(int sig) {
     char path[64];
     pattern = "/no/";
@@ -127,7 +132,7 @@ int main(int argc, char **argv) {
         static volatile int i;
         char path[64];
         int before = dup(0);
-        if (argc > 4) on(SIGSYS, returns, 0);
+        if (argc > 4) on(SIGSYS, returns, atoi(argv[4]) ? SA_NODEFER : 0);
         on(SIGALRM, jumps_back, 0);
         setitimer(ITIMER_REAL, &(struct itimerval){{0, 300}, {0, 300}}, NULL);
         for (i = 0; i < count; i++) {
@@ -141,6 +146,15 @@ int main(int argc, char **argv) {
         }
         setitimer(ITIMER_REAL, &(struct itimerval){{0, 0}, {0, 0}}, NULL);
         printf("jumps=%d descriptors=%d\n", (int)jumps, dup(0) - before - 1);
+        return 0;
+    }
+    if (!strcmp(how, "plain")) { /* with an argument: SIGSYS has a handler, and is blocked for no trap's sake */
+        sigset_t sys;
+        sigemptyset(&sys);
+        sigaddset(&sys, SIGSYS);
+        if (argc > 4) on(SIGSYS, returns, 0);
+        if (argc > 4) sigprocmask(SIG_BLOCK, &sys, NULL);
+        opens('p', 0);
         return 0;
     }
     if (!strcmp(how, "beside")) { /* no CLONE_SETTLS: one thread-local storage */
@@ -171,6 +185,12 @@ int main(int argc, char **argv) {
         traps(SYS_writev, 0);
         opens('p', 0);
         syscall(SYS_exit_group, 5);
+    }
+    if (!strcmp(how, "trap-execs")) {
+        on(SIGSYS, sys_execs, 0);
+        opens('p', 0);
+        traps(SYS_writev, 0);
+        _exit(9);
     }
     if (!strcmp(how, "trap-jumps") || !strcmp(how, "trap-returns")) {
         int nr = !strcmp(argv[4], "openat") ? SYS_openat : SYS_writev;
@@ -240,10 +260,26 @@ def test_a_handler_that_jumps_out_of_the_hook_loses_no_path(built, tmp_path, pat
     assert "descriptors=0" in said, said
 
 
-def test_a_sigsys_handler_that_is_never_entered_silences_nobody(built, tmp_path):
-    """A jump out of a block leaves the block's flag set: alone it proves nothing."""
-    returned, entry, _, _ = run(built, tmp_path, "timer", 15100, "/no/", "handler")
+@pytest.mark.parametrize("nodefer", [0, 1], ids=["", "SA_NODEFER"])
+def test_a_sigsys_handler_that_is_never_entered_silences_nobody(built, tmp_path, nodefer):
+    """A jump out of a block leaves the block's flag set: with no filter on the thread it proves nothing."""
+    returned, entry, text, said = run(built, tmp_path, "timer", 15100, "/no/", nodefer)
+    assert "jumps=0 " not in said, said
     assert paths("/no/", "p", returned) <= set(entry["paths"])
+    assert "\nEND " in text
+
+
+def test_a_blocked_sigsys_with_a_handler_and_no_filter_silences_nobody(built, tmp_path):
+    """A daemon that blocks every signal and waits, a compiler started by one."""
+    returned, entry, text, _ = run(built, tmp_path, "plain", 50, "/no/", "blocked", hook="small")
+    assert len(returned["p"]) == 50 and paths("/no/", "p", returned) <= set(entry["paths"])
+    assert "\nEND " in text and entry["cut"] == 0 and entry["dropped"] == 0
+
+
+def said_by_the_next(built, at):
+    """What the sandbox's next process says of the blocks lost before it."""
+    (at / "log").unlink(missing_ok=True)
+    return run(built, at, "plain", 1, "/no/n")[1]["cut"]
 
 
 @pytest.mark.parametrize("other_dir", [None, "/usr"], ids=["absolute", "relative"])
@@ -283,7 +319,15 @@ def test_a_handler_of_a_trapped_call_leaves_with_its_own_status(built, tmp_path,
 
 @pytest.mark.parametrize("nodefer", [[], ["nodefer"]], ids=["", "SA_NODEFER"])
 def test_a_handler_of_a_trapped_call_opens_files_and_returns(built, tmp_path, nodefer):
+    """No block of either can land, and the sandbox's next one says so."""
     run(built, tmp_path, "trap-opens", 30, "/no/", *nodefer, hook="small", status=5)
+    assert said_by_the_next(built, tmp_path) == 1
+
+
+def test_a_handler_of_a_trapped_call_execs_with_the_programs_own_mask(built, tmp_path):
+    """SIGSYS, which the kernel blocks in its handler, and nothing the hook held."""
+    _, _, _, said = run(built, tmp_path, "trap-execs", 3, "/no/")
+    assert said.split() == ["SigBlk:", f"{1 << 30:016x}"]
 
 
 @pytest.mark.parametrize("call", ["writev", "openat"])
@@ -293,18 +337,47 @@ def test_a_trapped_block_leaves_the_mask_and_the_descriptors_alone(built, tmp_pa
     _, _, _, said = run(built, tmp_path, how, 3, "/no/", call)
     assert said == "alarm blocked=0 own open=1\n"
     if how == "trap-returns":
-        _, entry, _, _ = run(built, tmp_path, "killed-beside", 1, "/no/")
-        assert entry["cut"] == 1, "the loss is said"
+        assert said_by_the_next(built, tmp_path) == 1
 
 
-def test_a_program_that_opens_a_file_in_its_own_snprintf_lives(built, tmp_path):
-    """The hook formats by hand: a libc name the program owns would come back into `open` without end."""
+OWN = {
+    "snprintf": "int snprintf(char *b, size_t n, const char *f, ...) { return own() + (n && (*b = 0)) + !f; }\n"
+    "int __snprintf_chk(char *b, size_t n, int g, size_t s, const char *f, ...)"
+    " { return own() + (n && (*b = 0)) + !f + g * !s; }\n",
+    "strlen": "size_t strlen(const char *s) { size_t n = 0; for (own(); s[n]; n++) {} return n; }\n",
+}
+
+
+@pytest.mark.parametrize("name", OWN)
+def test_a_program_that_opens_a_file_in_a_libc_name_of_its_own_lives(built, tmp_path, name):
+    """The hook formats and measures by hand: such a name would come back into `open` without end."""
     (tmp_path / "own.c").write_text(
         "#include <fcntl.h>\n#include <stdarg.h>\n#include <stddef.h>\n"
         'int own(void) { return open("/no/debug-log", O_RDONLY) >= 0; }\n'
-        "int snprintf(char *b, size_t n, const char *f, ...) { return own() + (n && (*b = 0)) + !f; }\n"
-        "int __snprintf_chk(char *b, size_t n, int g, size_t s, const char *f, ...) { return own() + (n && (*b = 0)) + !f + g * !s; }\n"
+        f"{OWN[name]}"
         'int main(void) { char at[8] = "/no/a0"; for (; at[5] < \'z\'; at[5]++) open(at, O_RDONLY); return 6; }\n'
+    )
+    flags = ["-O0", "-w", "-fno-builtin", "-U_FORTIFY_SOURCE", "-rdynamic"]
+    subprocess.run([CC, *flags, "-o", tmp_path / "own", tmp_path / "own.c"], check=True)
+    assert "/no/a0" in log_of_own(built / "small.so", tmp_path, 6)
+
+
+def log_of_own(hook, at, status):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("BST_TRACE")}
+    env |= {"LD_PRELOAD": str(hook), "BST_TRACE_LOG": str(at / "log"), "BST_TRACE_OPENS": "1"}
+    assert subprocess.run([at / "own"], env=env, timeout=60).returncode == status
+    return (at / "log").read_text().splitlines()
+
+
+def test_a_program_that_exports_an_ifunc_the_hook_calls_starts(tmp_path):
+    """The hook as a capture links it: bound at load (`-z now`), the loader refuses this program before its main."""
+    subprocess.run(prebuilt.hook_argv([CC], str(tmp_path / "linked.so")), check=True)
+    (tmp_path / "own.c").write_text(
+        "#include <fcntl.h>\n#include <stddef.h>\n"
+        "static void *copy(void *d, const void *s, size_t n) { char *a = d; const char *b = s; while (n--) *a++ = *b++; return d; }\n"
+        "static void *(*pick(void))(void *, const void *, size_t) { return copy; }\n"
+        'void *memcpy(void *, const void *, size_t) __attribute__((ifunc("pick")));\n'
+        'int main(void) { open("/no/a0", O_RDONLY); return 6; }\n'
     )
     argv = [
         CC,
@@ -317,8 +390,6 @@ def test_a_program_that_opens_a_file_in_its_own_snprintf_lives(built, tmp_path):
         tmp_path / "own",
         tmp_path / "own.c",
     ]
-    subprocess.run(argv, check=True)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("BST_TRACE")}
-    env |= {"LD_PRELOAD": str(built / "small.so"), "BST_TRACE_LOG": str(tmp_path / "log"), "BST_TRACE_OPENS": "1"}
-    assert subprocess.run([tmp_path / "own"], env=env, timeout=60).returncode == 6
-    assert "/no/a0" in (tmp_path / "log").read_text().splitlines()
+    if subprocess.run(argv, capture_output=True, check=False).returncode != 0:
+        pytest.skip("this toolchain has no IFUNC")
+    assert "/no/a0" in log_of_own(tmp_path / "linked.so", tmp_path, 6)

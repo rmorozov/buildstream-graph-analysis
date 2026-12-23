@@ -74,7 +74,7 @@ static size_t frame_size(void) { /* what the kernel itself takes of a signal sta
 }
 
 static void opens_relative(int sig) {
-    open("no/../relative", O_RDONLY);
+    for (int i = 0; i < 40; i++) open("no/../relative", O_RDONLY); /* more than the pages it may keep */
     (void)sig;
 }
 
@@ -365,6 +365,7 @@ def test_a_relative_path_and_a_leave_need_no_more_stack_than_an_absolute_path(bu
     log = log_of(built, tmp_path, "linked", built / "actor", "small-stack-relative", 1536, opens=opens)
     assert any(line.endswith("/relative") for line in log.splitlines()) == bool(opens)
     log_of(built, tmp_path, "linked", built / "actor", "small-stack-leave", 2048, opens=opens)
+    log_of(built, tmp_path, "linked", built / "actor", "small-stack-relative", opens=opens)  # 8,192 bytes
 
 
 @pytest.mark.parametrize("hook", ["whole", "page"])

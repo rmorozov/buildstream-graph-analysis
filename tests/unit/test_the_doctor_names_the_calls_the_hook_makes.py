@@ -17,7 +17,7 @@ CC = shutil.which("cc") or shutil.which("gcc")
 needs_cc = pytest.mark.skipif(CC is None, reason="no C compiler on PATH")
 
 #: The libc names the hook binds that make a call of the same name, and those that make none of their own.
-CALLS = {"clock_gettime", "fstat", "getpid", "kill", "madvise", "mmap", "munmap", "readlink", "stat"}
+CALLS = {"clock_gettime", "fstat", "getpid", "madvise", "mmap", "munmap", "readlink", "stat"}
 NO_CALL = re.compile(r"_ITM_\w+|__\w+|_?(mem|str)\w+|dlopen|dlsym|getenv|syscall|sysconf")
 
 ACTOR = r"""

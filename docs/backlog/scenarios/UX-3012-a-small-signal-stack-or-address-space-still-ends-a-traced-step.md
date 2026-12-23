@@ -21,7 +21,8 @@ with no table, writes a block for each open: 100,001 blocks for 5 paths opened 2
 Route:     1. A relative path is joined in one of 16 static pages, each taken by one exchange; with none free, on the stack
               as before, in a function of its own. `getcwd` writes into the same page, and the path is appended there.
            2. The hook formats by hand (`put`), for glibc's `snprintf` takes 1.3 KiB and may be the program's own; it reads `stat` into
-              a smaller buffer; and it is linked `-z now`, for binding a symbol late takes 2.7 KiB where the CPU has AVX-512.
+              a smaller buffer; and the constructor calls each libc name a handler could
+              be first to call (`bind_names`), for binding one late takes 2.7 KiB where the CPU has AVX-512. (v2: v1 linked it `-z now`.)
            3. The writer's copy of the arena is one static buffer for the process, not one a window: taken by one
               exchange; who does not get it writes the arena itself and marks nothing. A fork child's window is 1 MiB less address space.
            4. A kept lock with no table: `UX-3010`'s 6.

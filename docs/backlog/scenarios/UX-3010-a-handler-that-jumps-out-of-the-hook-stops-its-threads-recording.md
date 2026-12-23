@@ -18,7 +18,7 @@ A SIGSYS handler entered from the hook's own `writev`, under a filter that traps
 ## Decision
 
 ```text
-Amended:   (v2, after the design pass: 4 new Highs.) 5 reads the signal mask before the flag; 4 asks with the log's own flags
+Amended:   (v3, after the code pass: 2 new Highs.) 5 asks whether a filter is there. (v2, after the design pass: 4 new Highs.) 5 reads the signal mask before the flag; 4 asks with the log's own flags
            and believes only a refusal; nothing is mapped (`UX-3012`).
 Route:     Three rows, one cause: `g_in_hook` skips an open, unsaid, whenever anybody on this thread-local storage is in the
            hook. It was there so the hook's own opens are not recorded, and they are raw system calls since UX-3009. So:
@@ -34,12 +34,13 @@ Route:     Three rows, one cause: `g_in_hook` skips an open, unsaid, whenever an
               the log's flags, `write(-1, NULL, 0)` or `writev(-1, NULL, 0)`, `close(-1)`. A filter that traps the call enters its handler there, under the
               program's own mask, so one that jumps or execs keeps no signal held. An `openat`
               or a write that answers anything but -1 is the filter's: no block. `close` is asked and its answer ignored.
-           5. No block is tried where a trapped call could end the program: SIGSYS has a handler (`rt_sigaction`) and is blocked
-              in this thread now, so this is that handler or its jump kept the mask; or the handler is SA_NODEFER and `t_in_block`
-              is set. Then nothing is called at all: the loss goes to `dropped` and to a slot of the sandbox's table, which the next
-              block says as it says the refused file. `_exit` and the destructor ask the same before END.
-              `t_in_block` (thread-local, volatile): set before the first asked call, put back to what it was before the signals
-              are released, or when a block is not tried; read only here. Stale after a jump, and nothing without SA_NODEFER.
+           5. Nothing is called where a trapped call could end the program: SIGSYS blocked, for the kernel ends a program that blocks
+              a trap it has a handler for. So where SIGSYS has a handler and is blocked, it is let in for the asked calls. A block that finds
+              `t_in_block` set and a handler that could be running (SIGSYS blocked, or SA_NODEFER) is that handler's, or
+              past a jump out of a block: `prctl(PR_GET_SECCOMP)` tells which, for with no filter there was no trap. With one, no block:
+              the loss goes to `dropped` and to a slot of the sandbox's table, which the next block says as it says the
+              refused file. END's composing is in a block too, for it reads `/proc`.
+              `t_in_block` (thread-local, volatile): set before the first call, put back before the signals are released.
            6. A path written alone is marked in the window's own hashes once its block has landed, so without a table it is
               one block a path, not one an open. A hash's low bit says which: in the log (trusted always), or in the arena
               (trusted while `left` is 0). The mark is a CAS on an empty cell within 64 probes; a refill wipes it.
@@ -52,19 +53,19 @@ Files:     tools/native_trace/hook.c, tests/unit/test_an_open_is_recorded_whoeve
 Size:      ~150 lines of C, ~250 of tests
 Guard:     tests/unit/test_an_open_is_recorded_whoever_is_in_the_hook.py - a 300 us timer whose handler jumps, absolute and relative,
            with and without a table; a CLONE_VM child beside its creator; a filter that traps `writev` with a handler
-           that jumps, execs, opens a file; the mask, the open descriptors and the block count afterwards
+           that jumps, execs, opens a file; a handler with no filter; the mask and the open descriptors afterwards
 Mutation:  in the Outcome
 Class:     product
 Invariant: a path the program opened is in the log, or the log says a block or a path was lost. The hook leaves the program's signal
            mask, descriptors and exit as they would be without it
 Proof:     "is this path recorded?" - its hash, stored by the lock's holder after its line, or by anybody after its block landed.
-           "may a trap end the program here?" - the kernel's own mask and handler for this thread, asked at each block.
+           "may a trap end the program here?" - the kernel's own mask, handler and filter for this thread, asked at each block.
            "is the lock free?" - its one exchange; a kept one costs a block a path and no path.
            "what is the cwd?" - the kernel's answer to this caller, in this call.
 Residual:  a jump in the append keeps the lock for good: one block a path from there. A trapped `rt_sigpending` or
              `rt_sigtimedwait` (only past `ulimit -f` or with SIGXFSZ blocked) still runs its handler with the mask held.
-             A program that jumps out of its SIGSYS handler with SIGSYS still blocked writes no block again: `dropped` and the
-             table say so, if the sandbox writes another. An async `kill -SEGV` whose handler jumps out of a block keeps its mask.
+             A program under a filter that jumps out of a block, by any handler, and has a SIGSYS handler that could be running writes
+             no block again: `dropped` and the table say so, if the sandbox writes another. An async `kill -SEGV` whose handler jumps out of a block keeps its mask.
              `getcwd` is made at every relative open, so a filter set after the first that kills it ends the step (`UX-3013`).
 Split:     one track, the session's own: hook.c is one function family
 Question:  none
@@ -95,6 +96,14 @@ Breaker design pass on v1 of the four Decisions (opus, 2026-12-23), with a proto
 10. Medium · identity · pre-existing · A handler that sets no result makes `openat` "return" 257, and the hook closes the program's 257. A: 4.
 11. Low · failed-write · new · The asked calls leave their `errno`. A: a block puts it back.
 12. Low · unrun-mode · new · A list of `SYS_` names misses the calls made through libc. A: the guard reads the library's own symbols too.
+
+Breaker code pass on `dc682e224` (opus, 2026-12-23), **new Highs: 2**, all answered and each an input of the guard:
+
+13. High · unrun-mode · new · `-z now` makes the loader refuse a program that exports an IFUNC the hook calls: exit 127. A: `UX-3012`'s 2.
+14. High · signal · new · SIGSYS blocked with a handler and no filter: no END, no block, unsaid; a daemon in `sigwait`, a `clang` started
+   with every signal blocked. A: 5 v3.
+15. Medium · signal · new · A timer's jump and an SA_NODEFER handler, no filter: 4 to 616 of 40,000 paths, no END. A: 5 v3.
+16. Medium · unrun-mode · new · A program that owns `strlen` and opens a file in it recurses without end. A: measured by hand.
 
 ## Required Fix
 

@@ -57,13 +57,13 @@ $ bga whatif $R/run --element m051.bst          # before
   Makespan 168.150s -> 168.150s (saves 0.000s)
 $ bga whatif $R/run --element m051.bst          # after
   At this run's 4 builders: 295.250s -> 277.600s (saves 17.650s)
-  With unlimited builders: 168.150s -> 168.150s (saves 0.000s)
+  On the chain alone: 168.150s -> 168.150s (saves 0.000s)
 $ ... --element m117.bst      At this run's 4 builders: 295.250s -> 274.750s (saves 20.500s)
 $ ... --element m021.bst      At this run's 4 builders: 295.250s -> 283.000s (saves 12.250s)
 $ ... --element m014.bst      At this run's 4 builders: 295.250s -> 294.600s (saves 0.650s)
 $ bga analyze $R/run --plane2 $R/plane2.json
 before  Elements most worth optimizing first, by blast radius            (m014.bst first)
-after   20.5 s at most from shortening m117.bst, the largest: builder slots set the wall
+after   20.5 s at most from shortening m117.bst, the largest: slots set the wall
 ```
 
 The three figures the walk replayed by hand (17.65, 20.5 and 12.25 s) are the ones printed.
@@ -71,7 +71,7 @@ The three figures the walk replayed by hand (17.65, 20.5 and 12.25 s) are the on
 `slot-saving-ranking` replays the 24 longest builds one by one (4 ms a replay here) and takes `blast-radius-ranking`'s
 place on a capacity-bound run only. The page asks the server, or prints the command, where it read the chain's plan.
 
-`python3 -m pytest -q -n0 tests/unit/test_a_capacity_bound_run_is_priced_at_its_builders.py` prints `20 passed`; under each mutation:
+`python3 -m pytest -q -n0 tests/unit/test_a_capacity_bound_run_is_priced_at_its_builders.py` prints `21 passed`; under each mutation:
 
 | mutation | output |
 |---|---|
@@ -87,6 +87,7 @@ place on a capacity-bound run only. The page asks the server, or prints the comm
 | the path table still says what a fix saves the build | 1 failed: the one-first-element test |
 | the first next command is still the chain's longest element (Codex on #474) | 1 failed: the next command |
 | `bga correlate` is offered for that element, which it weighs by the path | 1 failed: the next command |
+| the chain's figure is called "With unlimited builders" (Codex on #470) | 4 failed: the run short of downloads, the three what-if rows |
 
 Deviation: the ranking covers the 24 longest builds, so a short build that saves more than all of them would be missed.
 Contention stays unmodelled and the convention says so.

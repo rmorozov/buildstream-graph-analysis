@@ -1084,7 +1084,7 @@ def _time_concentration_findings(
             detail=detail,
             elements=[d['element_uid'] for d in top],
             evidence={'path_us': path_us, 'share_of_path': share, 'chain_bound': chain_bound, 'rows': rows},
-            step=_none("the builder slots set the wall, not this path")
+            step=_none("the slots set the wall, not this path")
             if slots
             else _step("Make these elements faster, or take them off the chain: the critical path is made of them."),
         )
@@ -2593,7 +2593,7 @@ def _slot_saving_findings(result: AnalysisResult) -> list[dict]:
             'slot-saving-ranking',
             SEVERITY_HIGH,
             f"{qty.duration(top['saving_us'])} at most from shortening {top['element_uid']}, the largest: "
-            "builder slots set the wall",
+            "slots set the wall",
             detail=detail,
             elements=[row['element_uid'] for row in rows],
             evidence={'rows': rows, 'joint_saving_us': joint['saving_us'], 'builders': joint['builders']},

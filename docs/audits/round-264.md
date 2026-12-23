@@ -6,7 +6,7 @@ command or the page tells a reader, so the merge waits for Ruslan's yes.
 ```text
 closed        UX-2845 .. UX-2855
 filed         none
-review        none due: 58 is at 1767 closed rows, this round ends at 1778
+review        59 (`architecture-review.md`): five stale statements fixed, none filed
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 

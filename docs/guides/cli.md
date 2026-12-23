@@ -827,8 +827,8 @@ never silently folded into an unestimated blast.
 | `fan-in-foundation` | info | a project-declared foundation element with the widest closure — the fan-in mirror of `blast-radius-foundation` (`UX-683`) |
 | `criticality` | varies | elements most likely to be on the critical path under duration variance (needs `--diagnostics`) |
 | `optimization-horizon` | varies | what the build drops to after each of the next few fixes |
-| `joint-saving` | varies | whether the recommended set's savings add up or overlap |
-| `latent-heavies` | info | heavy elements off the critical path, worth nothing to fix today |
+| `joint-saving` | varies | whether the recommended set's savings add up or overlap; absent beside `slot-saving-ranking` |
+| `latent-heavies` | info | heavy elements off the critical path, worth nothing to fix today; absent beside `slot-saving-ranking` |
 | `capacity-recommendation` | varies | the joint `--builders` × `--max-jobs` answer (`UX-116`): the sweep's scheduling knee, Plane 2's measured cores-busy, the `UX-104` memory ceiling and the host's cores, intersected, with the **binding** constraint named and the others shown beneath it. `high` when the run is configured above what its own measurements support, `medium` when there is room to grow, `info` when it is already at its ceiling. Needs `--plane2` |
 | `memory-envelope` | varies | what this build's measured per-element peak RSS implies for `--builders` against the host's RAM — `high` when the current builders count does not fit, `medium` when one more would not, `info` otherwise. Needs `--plane2` and a capture that recorded the host's memory (`UX-104`) |
 | `swap-observed` | high | pages were written to swap while the host's CPU was oversampled — the window span and the elements building in it, from `overcommitted_intervals`' own `swapped_out` count (`UX-676`, `UX-860`). Needs a capture with a host CPU series that recorded a rising `pswpout` |

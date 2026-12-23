@@ -245,7 +245,7 @@ def test_each_daemon_is_read_once_and_no_one_elses(trees, samples):
         {"invocation_id": 3, "view": "", "dir_tag": "empty.bst"},
     ]
     block = block_of(samples, invocations, {"1": "app.bst"})
-    assert block["available"] and block["reason"] is None
+    assert block["available"] and block["reason"] == "2 of 4 fuse views named by no sandbox record"
     assert set(block["per_element"]) == {"app.bst", "static.bst"}
     assert near(block["per_element"]["app.bst"]["fuse_cpu_us"], truth["one"])
     assert near(block["per_element"]["static.bst"]["fuse_cpu_us"], truth["two"])
@@ -635,7 +635,8 @@ def test_a_fuse_gone_mid_settle_is_settled_in_the_same_tick(trees, monkeypatch):
 
     monkeypatch.setattr(sd, "stat", both_leave)
     daemons.tick()
-    assert not armed and casd_row(daemons)["unread"] >= 400_000 - 2 * TICKS * 1e6, casd_row(daemons)
+    said = casd_row(daemons)["unread"] + sum(row["unread_us"] or 0 for row in written)  # `other` has a row of its own
+    assert not armed and near(said, 0.4, 2 * TICKS, 0.05), (casd_row(daemons), written)
 
 
 def test_a_row_keeps_its_casd_and_its_largest_reading():
@@ -751,6 +752,125 @@ def test_a_casd_behind_a_wrapper_of_its_name_is_read(trees):
     block = sd.summary(written)
     assert near(block["fuse_cpu_us"], fused) and near(block["casd_cpu_us"], casd, high=0.1), (block, casd, fused)
     assert block["unread_us"] <= 100_000, "what the inner casd used and reaped is unread a second time"
+
+
+def wrapped(way: str) -> dict:
+    """UX-2752: `outer` is called buildbox-casd and is not the daemon; `inner` is, by the name its wrapper gives it."""
+    held = {"name": "inner", "burn": 0.3, "more": 0.5, "kids": [fuse("fuse", 0.4)]}
+    if way == "another name":  # `buildbox-casd.real`, as the kernel cuts it
+        return actor(CASD, name="outer", burn=0.2, kids=[actor("buildbox-casd.r", **held)])
+    if way == "no name of casd's":
+        return actor(CASD, name="outer", burn=0.2, kids=[actor("daemon", **held)])
+    if way == "timeout":
+        return actor(CASD, name="outer", burn=0.2, kids=[actor("timeout", name="between", kids=[actor(CASD, **held)])])
+    return actor("buildbox-casd.r", **held)  # the wrapper exec'd: its pid is the daemon's
+
+
+@pytest.mark.parametrize("last", ["alive", "gone", "all killed"])
+@pytest.mark.parametrize("way", ["another name", "no name of casd's", "timeout", "exec"])
+def test_a_wrapped_casd_is_in_a_figure_or_the_bound_once(trees, way, last):
+    tree = trees(actor("bga", kids=[wrapped(way)]))
+    fused = tree.burned("inner", "fuse")[1]
+    written, write = sink()
+    daemons = sd.Daemons(tree.proc.pid, write)
+    daemons.tick()
+    tree.tell("more")
+    casd = tree.read("inner.again")
+    busy = 0 if way == "exec" else tree.burned("outer")[0]
+    daemons.tick()
+    if last == "gone":
+        for name in ("fuse", "inner"):
+            tree.tell(f"release.{name}")
+            gone(tree.pid(name))
+            daemons.tick()  # both within one tick leave the bound too large, never too small (round 257's Low)
+    elif last == "all killed":  # no wrapper is left to say what it reaped
+        for name in ("outer", "between", "inner"):
+            if (tree.where / f"{name}.pid").exists():
+                os.kill(tree.pid(name), signal.SIGKILL)
+        gone(tree.pid("inner"))
+    daemons.close()
+    block = sd.summary(written)
+    assert near(block["fuse_cpu_us"], fused), (written, fused)
+    named = busy if way == "no name of casd's" else busy + casd
+    assert near(block["casd_cpu_us"], named, 2 * TICKS, 0.12), (written, named)
+    assert near(block["cpu_us"] + block["unread_us"], busy + casd + fused, 3 * TICKS, 0.15), (
+        written,
+        busy,
+        casd,
+        fused,
+    )
+
+
+def test_a_fuse_that_starts_later_under_a_wrapped_casd_is_read(monkeypatch):
+    """And what a fuse itself starts is left to the bound: it is reaped into no casd's own figure."""
+    stats = {1: [sd.Stat("bga", 1, 0, 0)], 2: [sd.Stat(CASD, 1, 0, 0)], 3: [sd.Stat("daemon", 1, 0, 0)]}
+    stats |= {4: [sd.Stat(FUSE, 1, 70_000, 0)], 5: [sd.Stat("cp", 1, 90_000, 0)]}
+    kids = {1: [2], 2: [3], 4: [5]}
+    told_tree(monkeypatch, stats, kids)
+    written, write = sink()
+    daemons = sd.Daemons(1, write)
+    daemons.tick()
+    kids[3] = [4]
+    daemons.tick()
+    daemons.close()
+    assert [(row["daemon_pid"], row["cpu_us"]) for row in written if "daemon_pid" in row] == [(2, 0), (4, 70_000)]
+
+
+@pytest.mark.parametrize("name", [FUSE, "buildbox-run"])
+def test_a_wrapper_that_reaped_a_helper_and_then_execs_counts_it_once(monkeypatch, name):
+    """The helper has a row of its own; the wrapper's is by then a fuse's or a sandbox's, which says no unread."""
+    helper = [sd.Stat("prep", 1, 500_000, 0)] * 3 + [sd.GONE]
+    wrap = [sd.Stat("wrap", 1, 0, 0)] * 3 + [sd.Stat("wrap", 1, 0, 500_000), sd.Stat(name, 1, 0, 500_000)] * 1
+    wrap += [sd.Stat(name, 1, 0, 500_000)] * 2 + [sd.GONE]
+    casd = [sd.Stat(CASD, 1, 0, 0)] * 9 + [sd.Stat(CASD, 1, 0, 500_000)]
+    kids = {1: [2], 2: [3], 3: [4]}
+    stats = {1: [sd.Stat("bga", 1, 0, 0)], 2: casd, 3: wrap, 4: helper}
+    told_tree(monkeypatch, stats, kids)
+    written, write = sink()
+    daemons = sd.Daemons(1, write)
+    for _ in range(8):
+        daemons.safely()
+    daemons.close()
+    assert daemons.faults == 0 and stats[3] == [sd.GONE] == stats[4]
+    assert sd.summary(written)["unread_us"] == 500_000, written
+
+
+def test_what_a_wrapper_reaped_just_before_it_left_stays_in_the_bound(monkeypatch):
+    """Listed after it reaped a helper, gone before its settle: its row never said the helper, so casd's bound does."""
+    wrap = [sd.Stat("wrap", 1, 0, 0)] * 3 + [sd.Stat("wrap", 1, 0, 300_000), sd.GONE]
+    casd = [sd.Stat(CASD, 1, 0, 0)] * 4 + [sd.Stat(CASD, 1, 0, 300_000)]
+    stats = {1: [sd.Stat("bga", 1, 0, 0)], 2: casd, 3: wrap}
+    told_tree(monkeypatch, stats, {1: [2], 2: [3]})
+    written, write = sink()
+    daemons = sd.Daemons(1, write)
+    for _ in range(3):
+        daemons.safely()
+    daemons.close()
+    assert daemons.faults == 0 and stats[3] == [sd.GONE]
+    assert sd.summary(written)["unread_us"] == 300_000, written
+
+
+def test_what_a_fuse_had_reaped_when_first_seen_stays_in_the_bound(monkeypatch):
+    stats = {1: [sd.Stat("bga", 1, 0, 0)], 3: [sd.Stat(FUSE, 1, 10_000, 40_000)] * 2 + [sd.GONE]}
+    stats[2] = [sd.Stat(CASD, 1, 0, 0)] * 3 + [sd.Stat(CASD, 1, 0, 50_000)]
+    told_tree(monkeypatch, stats, {1: [2], 2: [3]})
+    written, write = sink()
+    daemons = sd.Daemons(1, write)
+    for _ in range(3):
+        daemons.safely()
+    daemons.close()
+    assert daemons.faults == 0 and stats[3] == [sd.GONE]
+    assert sd.summary(written)["unread_us"] == 40_000, written
+
+
+def test_a_wrapper_that_leaves_nothing_writes_no_row(monkeypatch):
+    stats = {1: [sd.Stat("bga", 1, 0, 0)], 2: [sd.Stat(CASD, 1, 0, 0)], 3: [sd.Stat("sh", 1, 0, 0)]}
+    told_tree(monkeypatch, stats, {1: [2], 2: [3]})
+    written, write = sink()
+    daemons = sd.Daemons(1, write)
+    daemons.tick()
+    daemons.close()
+    assert [row["daemon_pid"] for row in written if "daemon_pid" in row] == [2]
 
 
 def test_a_file_that_refuses_is_asked_once_a_tick():
@@ -887,6 +1007,21 @@ class TestTheReader:
         block = sd.summary(rows((CASD, 1, 20, "", 0), (FUSE, 2, 0, "tiny", None)), self.BOUND)
         assert block["fuse_cpu_us"] is None and block["per_element"] == {}
         assert block["reason"] == "every buildbox-fuse read under one clock tick"
+
+    @pytest.mark.parametrize(
+        "views, reason",
+        [
+            (("a", "tiny"), None),
+            (("a", "cut"), "1 of 2 fuse views named by no sandbox record"),
+            (("a", "", ""), "2 of 3 fuse views named by no sandbox record"),
+            (("a", "both"), "1 of 2 fuse views bound to no single element"),
+            (("a", "a"), None),
+        ],
+    )
+    def test_a_view_no_sandbox_record_names_is_counted_in_the_reason(self, views, reason):
+        """UX-2685: one invocation row of two was cut, and `reason` read as nothing left unjoined."""
+        found = rows((CASD, 1, 20, "", 0), *[(FUSE, 2 + i, 10, view, None) for i, view in enumerate(views)])
+        assert sd.summary(found, self.BOUND)["reason"] == reason
 
     def test_fuses_with_no_sandbox_record_say_why_none_is_joined(self):
         block = sd.summary(rows((CASD, 1, 20, "", 0), (FUSE, 2, 30, "a", None)))

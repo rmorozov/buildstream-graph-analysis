@@ -144,7 +144,7 @@ class TestTheLaneIsThatSetPlusTheCensus:
         dev_docs_lane.main(["--run"], stdin=io.StringIO("\n".join(self.DIFF)))
         assert {str(REPO / name) for name in dev_docs_lane.lane(self.DIFF)} <= set(seen["argv"])
 
-    def test_a_census_file_that_imports_another_test_module_collects(self):
+    def test_a_census_file_that_imports_another_test_module_collects(self, tmp_path):
         """UX-991's real gap: `test_a_behaviour_claim_names_the_bst_it_was
         _read_on.py` (in `tiers.CENSUS`, always in the lane) does `from
         tests.unit.test_the_pinned_bst_is_the_documented_one import
@@ -153,22 +153,21 @@ class TestTheLaneIsThatSetPlusTheCensus:
         `sys.path[0]` is `''` (the process cwd), which this test's
         `cwd=REPO` already satisfies regardless of the fix under test -
         the same "guard whose setup already excludes" gap this repo
-        warns against. A same-directory sibling script run as a plain
-        file, the real script's own shape, has `sys.path[0]` at
-        `tools/` instead, same as `dev_docs_lane.py` itself. Runs
+        warns against. The witness puts `tools/` there itself, same as
+        `dev_docs_lane.py` run as a file, and lives outside the tree:
+        in it another worker's format check read it. Runs
         `run_pytest` for real (a genuine OS subprocess, not mocked, and
         not this test's own nested-pytest recursion risk) under the
         same `-n auto` it always passes, so a worker - not just this
         call's own `sys.path` - has to resolve the import too."""
         target = "tests/unit/test_a_behaviour_claim_names_the_bst_it_was_read_on.py"
-        witness = REPO / "tools" / "_ux991_witness_scratch.py"
+        witness = tmp_path / "witness.py"
         witness.write_text(
-            f"import sys\nimport dev_docs_lane as d\nsys.exit(d.run_pytest([{target!r}], []))\n", encoding="utf-8"
+            f"import sys\nsys.path[0] = {str(REPO / 'tools')!r}\nimport dev_docs_lane as d\n"
+            f"sys.exit(d.run_pytest([{target!r}], []))\n",
+            encoding="utf-8",
         )
-        try:
-            done = subprocess.run([sys.executable, str(witness)], cwd=REPO, capture_output=True, text=True)
-        finally:
-            witness.unlink()
+        done = subprocess.run([sys.executable, str(witness)], cwd=REPO, capture_output=True, text=True)
         assert done.returncode == 0, done.stdout + done.stderr
         assert "ModuleNotFoundError" not in done.stdout + done.stderr
 

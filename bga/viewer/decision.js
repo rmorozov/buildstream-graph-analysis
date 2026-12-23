@@ -802,6 +802,12 @@ export function renderDecision(payload, investigate = null, copy = null,
                                index === 0));
     });
     section.append(list);
+    // UX-2854: a page that travels names the run by this word, and says what it stands for.
+    if (steps.some((step) => step.argv?.includes("RUN"))) {
+      section.append(el("p", { class: "muted", "data-role": "run-word" },
+                        "RUN in a command stands for this capture's run directory on your machine: ",
+                        "the one that holds graph.json and trace.json."));
+    }
   }
   return section;
 }

@@ -811,7 +811,7 @@ async function boot() {
     };
     const chain = contained(document, "critical_path", "report.json", () => {
       const card = renderCriticalPath(payload);
-      const edge = card && renderEdgeWhatIf(payload, served() ? ask("drop_edge") : null, { run: run.name });
+      const edge = card && renderEdgeWhatIf(payload, served() ? ask("drop_edge") : null, { run: run.command_run });
       if (edge) card.append(edge);
       return card;
     });
@@ -831,7 +831,7 @@ async function boot() {
     // section shows the command instead of a control that cannot
     // answer - `UX-199`'s shape for the blast box.
     const whatif = renderWhatIf(payload, served()
-      ? (elements) => ask("elements")(elements.join(",")) : null, { run: run.name ?? "RUN" });
+      ? (elements) => ask("elements")(elements.join(",")) : null, { run: run.command_run });
     if (whatif) root.append(whatif);
 
     const overview = contained(document, "overview", "report.json",

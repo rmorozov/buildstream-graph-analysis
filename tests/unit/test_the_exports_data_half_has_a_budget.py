@@ -71,7 +71,8 @@ needs_node = pytest.mark.skipif(node is None, reason="node is not installed")
 #: 196,138 -> 175,327 without both. 335,000 is the class's 1.25x.
 #: `UX-1578`: 105,000 -> 107,000 - the `upstream-exposure` finding and its provenance claim, macro_micro 106,271 measured.
 DATA_BUDGETS = (
-    (50, 107_000),
+    #: `UX-2854`: 107,000 -> 108,000 - round 263's five verdicts and 264's keys, macro_micro 107,124 measured.
+    (50, 108_000),
     (4_100, 335_000),
 )
 
@@ -224,7 +225,9 @@ class TestTheCompactFormIsASwitch:
         path, _elements = exports[label]
         _page, _schemas, _data, blocks = _halves(path)
         run = path.parent / label
-        assert _document(blocks, "report") == view.payloads(str(run))["report.json"]
+        # `UX-2854`: but for the word the commands name the run by.
+        served = view.payloads(str(run))["report.json"]
+        assert _document(blocks, "report") == view.named_here(served, str(run), elsewhere=True)
 
 
 _PROBE = """

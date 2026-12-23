@@ -305,6 +305,64 @@ def served_analysis(run: str, reanalyse: bool = False) -> Optional[dict]:
     return _refused(stored, refusal) if refusal else stored
 
 
+#: `UX-2854`: what a command names on a page that leaves the machine; `element.js` prints the same word.
+ELSEWHERE = "RUN"
+
+
+def run_named(run: str, elsewhere: bool = False) -> str:
+    """The run as the reader's shell finds it: `@<stamp>` in a store, else its path, or `RUN` in a file that travels."""
+    from bga.findings import run_token
+
+    token = run_token(run)
+    return ELSEWHERE if elsewhere and not token.startswith("@") else token
+
+
+def named_here(report: dict, run: str, elsewhere: bool = False) -> dict:
+    """`report` with its commands naming the run where the reader is, not where the capture recorded it (`UX-2854`).
+
+    `run_instance` keeps the recorded path: it is a fact about the capture.
+    """
+    from bga.findings import run_token
+
+    recorded = ((report.get("run_instance") or {}).get("run_dir") or "").strip() or run
+    token = run_named(run, elsewhere)
+    named = {recorded, run_token(recorded), run}
+
+    def words(line: str) -> str:
+        return " ".join(token if word in named else word for word in line.split(" "))
+
+    def said_here(finding: dict) -> dict:
+        finding = dict(finding)
+        if (finding.get("step") or {}).get("command"):
+            finding["step"] = {**finding["step"], "command": words(finding["step"]["command"])}
+        if finding.get("copy_text"):
+            lines = finding["copy_text"].split("\n")
+            finding["copy_text"] = "\n".join(words(line) if "Next: bga " in line else line for line in lines)
+        return finding
+
+    out = dict(report)
+    if report.get("findings"):
+        out["findings"] = [said_here(finding) for finding in report["findings"]]
+    if report.get("next_steps"):
+        out["next_steps"] = [
+            {**step, "argv": [token if word in named else word for word in step.get("argv") or []]}
+            for step in report["next_steps"]
+        ]
+    if report.get("plane2_absence"):
+        out["plane2_absence"] = _joined_here(report["plane2_absence"], os.path.abspath(run), elsewhere)
+    return out
+
+
+def _joined_here(said: str, run: str, elsewhere: bool) -> str:
+    """`NATIVE_REPORT_NOT_ATTACHED` over the reader's own paths; a report beside the run is `RUN/..`."""
+    joins = re.search(r"`bga correlate (\S+) \S+`", said)
+    if not joins or not os.path.dirname(joins[1]):
+        return said
+    beside = f"{ELSEWHERE}/.." if elsewhere else os.path.dirname(run)
+    said = said.replace(joins[1], ELSEWHERE if elsewhere else run)
+    return said.replace(os.path.dirname(joins[1]) + "/", beside + "/")
+
+
 def _refused(stored: dict, refusal: str) -> dict:
     """`stored` with the size refusal said in `plane2_absence` and in the sizing sentence made before it."""
     from bga import plane2 as plane2_shape
@@ -446,7 +504,7 @@ def payloads(
     # file is read, never written - it is the capture-time analysis the
     # CI comment quotes, and overwriting it would delete that.
     stored = served_analysis(run, reanalyse)
-    documents = {"report.json": stored or _analyze_now(run)}
+    documents = {"report.json": named_here(stored or _analyze_now(run), run)}
     # `UX-203`: the comparison the user already has. `bga snapshot`
     # compares against the previous run automatically, so by the time
     # anyone runs `bga view` the answer usually exists - it was just
@@ -1439,12 +1497,14 @@ def export(run: str, path: str, with_trace: bool = True, reanalyse: bool = False
         name[: -len(".json")] if name.endswith(".json") else name: body
         for name, body in payloads(run, reanalyse=reanalyse, notes=notes).items()
     }
+    documents["report"] = named_here(documents["report"], run, elsewhere=True)
     # `UX-342`: after the payloads and before the manifest - it has to
     # see what is being embedded, and `_offered` has to see it.
     documents["schemas"] = schemas_payload(documents)
     documents["run"] = {
         "run": os.path.abspath(run),
         "name": os.path.basename(os.path.abspath(run)),
+        "command_run": run_named(run, elsewhere=True),
         # `UX-533`: which analysis is inlined above.
         "analysis": analysis_note(run, reanalyse),
         # UX-334: the same manifest the server
@@ -1527,7 +1587,7 @@ def export(run: str, path: str, with_trace: bool = True, reanalyse: bool = False
         # cannot carry - and, since `UX-430`, the two flags that make it
         # smaller in the unit that was actually exceeded.
         documents["run"]["timeline_recipe"] = {
-            "command": f"bga view {os.path.dirname(os.path.abspath(run))} --perfetto",
+            "command": f"bga view {ELSEWHERE} --perfetto",
             "note": "That serves this run and hands the timeline to "
             "Perfetto over a deep link, which streams it from the "
             "server instead of copying it through the page. "
@@ -1668,6 +1728,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                         self.documents.get("run.json") or {},
                         run=os.path.abspath(target),
                         name=os.path.basename(os.path.abspath(target)),
+                        command_run=run_named(target),
                         payloads=_offered(built),
                         # A trace belongs to the snapshot this server was
                         # started on; offering one for a run it is not
@@ -2023,6 +2084,7 @@ def serve(
         {
             "run": os.path.abspath(run),
             "name": os.path.basename(os.path.abspath(run)),
+            "command_run": run_named(run),
             # UX-334: which optional payloads exist, so the page stops
             # asking the network. `compare`, `store` and `store-aggregate`
             # are each absent on a perfectly ordinary run, and the page

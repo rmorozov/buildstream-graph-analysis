@@ -1609,6 +1609,13 @@ def _sweep_rows_shown(sweeps: list) -> list:
     return shown
 
 
+def _sweep_rows_left_out(sweeps: list) -> list[str]:
+    left = len(sweeps) - len(_sweep_rows_shown(sweeps))
+    return [f"{plural(left, 'capacity', 'capacities')} within 1% of the row above left out; --format json has all"] * (
+        left > 0
+    )
+
+
 def format_sweep_text(
     resource: str,
     sweep_result,
@@ -1632,8 +1639,7 @@ def format_sweep_text(
         lines.append(f"{'Capacity':>10} {'T_C (s)':>12} {'Improvement':>14} {'Calibrated':>12}")
     else:
         lines.append(f"{'Capacity':>10} {'T_C (s)':>12} {'Improvement':>14}")
-    shown = _sweep_rows_shown(sweep_result.sweeps)
-    for entry in shown:
+    for entry in _sweep_rows_shown(sweep_result.sweeps):
         cap = entry['capacity'].get(resource, '?')
         makespan_s = entry['makespan_us'] / 1e6
         improvement_pct = entry['normalized_improvement'] * 100
@@ -1646,11 +1652,7 @@ def format_sweep_text(
             suffix = f" ({extrapolated} extrap.)" if extrapolated else ""
             row += f" {f'{calibrated}/{total}':>12}{suffix}"
         lines.append(row)
-    if len(shown) < len(sweep_result.sweeps):
-        left = len(sweep_result.sweeps) - len(shown)
-        lines.append(
-            f"{plural(left, 'capacity', 'capacities')} within 1% of the row above left out; --format json has all"
-        )
+    lines.extend(_sweep_rows_left_out(sweep_result.sweeps))
     if sweep_result.knee_points:
         lines.append("")
         for res, knee in sweep_result.knee_points.items():

@@ -138,3 +138,11 @@ def test_a_missing_plan_still_starts_the_broker(world, monkeypatch):
     assert status["elements_in_plan"] == 0, status
     report = json.loads((world.out / "cap.json").read_text())
     assert (report["jobserver_admission_pool"], report["jobserver_admission_wait_by_element"]) == (None, {})
+
+
+def test_a_real_plans_slack_reaches_the_broker(world):
+    plan = world.root / "plan.json"
+    plan.write_text(json.dumps({"elements": {"slack": {"core.bst": 5, "base.bst": 2}}}))
+    assert world.capture("--jobserver", "4", "--plan", str(plan)) == 0
+    status = json.loads((world.out / "cap.json.jobserver_broker_status.json").read_text())
+    assert status["elements_in_plan"] == 2, status

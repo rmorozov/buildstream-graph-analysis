@@ -147,4 +147,5 @@ def test_the_grant_leg_runs_off_auto_and_patched():
 
 @pytest.mark.parametrize("path", ["examples/11-serial-giant/graviton_arms.sh", ".github/workflows/ci.yml"])
 def test_no_lab_script_asks_for_the_removed_mode(path):
-    assert "BGA_ADMISSION" not in (REPO / path).read_text(encoding="utf-8")
+    asked = re.findall(r"BGA_ADMISSION|PILOT_ADMISSION\W+on", (REPO / path).read_text(encoding="utf-8"))
+    assert asked == []

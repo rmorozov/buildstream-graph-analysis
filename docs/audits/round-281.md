@@ -27,6 +27,8 @@ tokens home and leaves the line out. The first half closes most of `UX-3066`; `U
 - low · `tools/native_trace/spine.c` · unrun-mode · with no ptrace, HUP, INT and QUIT ignored at start are reset for the command · `BST_TRACE_SPINE_FAIL_SEIZE=1, a parent ignoring 1, 2 and 3`
 - low · `tools/jobserver/client/token.c` · signal · `run` ends with 128+n where the tool died of signal n · `ninja killed by its own rule under --jobserver 3`
 - low · `tools/native_trace/spine.c` · signal · the re-raise dumps the spine's own core over the command's, and does not unblock the signal first · `ulimit -c unlimited; spine -- sh -c 'kill -11 $$'`
+- low · `tools/jobserver/client/wrappers/_common.sh` · capacity · the relay beside `make -jN` is one process more: under a process limit that just fits plain make, a job cannot fork and make ends with 2 · `prlimit --nproc=5 make -j4`
+- low · `tools/jobserver/client/wrappers/make` · capacity · the wrapper is a shell script that sources another and needs a 12th descriptor: below that the step ends with 2 where plain make ends with 0 · `ulimit -n 11; make`
 
 ## Agents
 

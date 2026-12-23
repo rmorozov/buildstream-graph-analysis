@@ -88,7 +88,7 @@ Two more passes, on the answer to the steward (`jsgate.c`):
 - High · unrun-mode · new · Five names of the C library outside the list that keeps the musl tag. Added, each read off musl.
 - Medium · unrun-mode · new · Neither answer reached `BST_TRACE_JOBSERVER_SUBPOOL=off`. Fixed.
 - Medium · ordering · new · A second signal between a token's byte and its count sent it home twice (forced). Fixed: held.
-- Low · ordering · older · The same between make's read and its count loses one (forced). Left in `UX-3066`: a 4.2 make can block there.
+- Low · ordering · older · The same between make's read and its count loses one, unforced too (the steward: 2 of 2,374 runs). Left in `UX-3066`: a 4.2 make can block there.
 - Low · ordering · new · Two different signals, each sent twice, ended make by the other one. Fixed: ours holds the rest.
 - Suspect · A make that speaks another language prints its width line in it, and it is not left out. No catalogue here to try.
 
@@ -160,5 +160,5 @@ the next element's `make chat`, 16 jobs of 0.6 s          -            10.3 s   
 | `bga_say` ignoring neither; SIGXFSZ alone; no `\|\| :`; the signals not put back | 8, 4, 16 and 12 wrapper cells |
 | `jsgate.c`: fifteen, one per count, give-back, filter, policy and held signal | 1 to 27 cells of the second guard file each |
 
-**Deviation:** `UX-3066` is done here but for SIGKILL and SIGPIPE. The wrappers are a third surface, found by the breaker. Two guards that read the shim's source name the new
+**Deviation:** `UX-3066` is done here but for signals make does not catch and one short window. The wrappers are a third surface, found by the breaker. Two guards that read the shim's source name the new
 function: the exec's, and the list of files the shim opens. `UX-3160`, `UX-3161` and `UX-3162` filed.

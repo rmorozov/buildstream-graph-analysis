@@ -434,6 +434,16 @@ def test_a_log_refused_at_its_first_line_starts_no_build_and_is_a_lost_record(tm
     assert (returncode, error.stopped, error.errno) == (1, True, errno.EFBIG)
 
 
+def test_an_interrupt_outlives_a_close_the_full_disk_refuses(tmp_path, monkeypatch):
+    def cut(_project, _cmd, out_f, **_how):
+        out_f.write("x" * 100)  # owed, and refused at the close
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(tracer, "run_wrapped", cut)
+    with pytest.raises(KeyboardInterrupt):
+        _logged(tmp_path, monkeypatch, "long.bst", 10)
+
+
 def test_a_log_that_cannot_be_opened_starts_no_build(tmp_path, monkeypatch):
     monkeypatch.setattr(tracer, "run_wrapped", lambda *_a, **_kw: pytest.fail("a build with no log"))
     failed = []

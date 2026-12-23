@@ -113,6 +113,7 @@ from .bst_run_wrapped import (
     LogRefused,
     NoBstBuild,
     _bst_global_options,
+    closed_after,
     is_bst_command,
     open_log,
     recorded_bst_argv,
@@ -3366,15 +3367,14 @@ def _logged_build(project_dir: str, cmd: list, path: str, failed: list, **how) -
     returncode: Optional[int] = None
     lost: Optional[LogRefused] = None
     try:
-        with open_log(path, capture_owner.current()) as out_f:
-            try:
-                returncode = run_wrapped(project_dir, cmd, out_f, **how)
-            except LogRefused as error:
-                lost = error  # said once the log is closed: that writes what is owed, and is refused again
+        with open_log(path, capture_owner.current()) as opened, closed_after(opened) as out_f:
+            returncode = run_wrapped(project_dir, cmd, out_f, **how)
+    except LogRefused as error:
+        lost = error
     except OSError as error:
-        if lost is None and returncode is None:  # no log to open, or no build
+        if returncode is None:  # no log to open, or no build
             raise
-        lost = lost or LogRefused(error, returncode, stopped=False)
+        lost = LogRefused(error, returncode, stopped=False)
     if lost is None:
         return returncode
     failed.append((path, lost))

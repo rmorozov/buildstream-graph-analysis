@@ -48,6 +48,8 @@ track: judgement
   project after a fallback to `TMPDIR`; the log's last command of any kind decided "unfinished"; `bga wrap` exited 0 over a
   stopped build; a wrapper's second `bst build` died of the full disk. Fixed, with its three Lows: a log refused at its
   first line, for another reason than space, or never opened, was a traceback or "no build ran".
+- Medium, the sixth pass, no High: closing the refused log replaced what had stopped the build; a signal after a log refused
+  at its end lost it; the shim's reason was always "no space". Fixed. A shim killed outright is `UX-2683`.
 - Accepted: a log refused only at its last lines marks a finished build unfinished.
 
 ## Required Fix
@@ -84,7 +86,7 @@ The next snapshot on that project, given room: "No comparison: the 1 previous sn
 
 ### Mutations verified red and reverted
 
-56 over a green baseline: the refusal raised as before, `stopped` always and never, the closing error raised, the log not
+59 over a green baseline: the refusal raised as before, `stopped` always and never, the closing error raised, the log not
 named, its cache keys read, `kept` or `returncode` dropped, no early return for no trace, the exit left zero, a stopped build extracted as finished, the messages;
 then the shim's mark, `Return code:`, `run-context.json`, `bga wrap`, the trace's disk, the kept trace and the last lines, each undone.
 

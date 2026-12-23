@@ -328,9 +328,6 @@ def test_a_live_pool_on_fd_2_is_no_filler(tmp_path, makes, gate, spelled, top): 
     assert (proc.returncode, ran) == (0, 8) and 1 < peak <= 4, (proc.returncode, peak, ran)
 
 
-DEAD_LAST = " --jobserver-auth=fifo:{vault} --jobserver-auth=3,4"
-
-
 def _one_make(tmp_path, make_dir, helper, gate, flags, route, width, fds=()):  # noqa: F811
     """(rc, peak, jobs run, vault bytes back, stderr) of one make on 12 jobs; `route` by path has no wrapper."""
     make = minted.gate_says_yes(make_dir / "make", helper, gate, tmp_path)
@@ -346,6 +343,12 @@ def _one_make(tmp_path, make_dir, helper, gate, flags, route, width, fds=()):  #
     return proc.returncode, peak, ran, back, proc.stderr
 
 
+DEAD_LAST = " --jobserver-auth=fifo:{vault} --jobserver-auth=3,4"
+REVIVED = {
+    "the older spelling": DEAD_LAST.replace("auth=fifo", "fds=fifo"),
+    "an empty word between": DEAD_LAST.replace(" --jobserver-auth=3", " --jobserver-auth= --jobserver-auth=3"),
+    "an earlier live one": " --jobserver-auth=fifo:{other}" + DEAD_LAST,
+}
 UNREVIVED = {
     "fifo:{vault}, below -2,-2": CLEAN + " --jobserver-auth=-2,-2",
     "the same, a dead pair last": CLEAN + " --jobserver-auth=-2,-2 --jobserver-auth=990,991",
@@ -374,9 +377,14 @@ def test_a_pool_make_refused_or_named_by_fds_is_not_revived(tmp_path, makes, hel
 
 
 @pytest.mark.parametrize("route", ["wrapped", "by path"])
-def test_a_live_fifo_under_the_older_spelling_is_the_pool_too(tmp_path, makes, helper, gate, route):  # noqa: F811
-    words = DEAD_LAST.replace("auth=fifo", "fds=fifo")
-    rc, peak, ran, back, err = _one_make(tmp_path, makes("4.4.1"), helper, gate, words, route, ["-j8"])
+@pytest.mark.parametrize("words", list(REVIVED))
+def test_the_last_live_fifo_is_the_pool_however_the_words_stand(tmp_path, makes, helper, gate, route, words):  # noqa: F811
+    os.mkfifo(tmp_path / "other")
+    other = os.open(tmp_path / "other", os.O_RDWR)  # live and empty: a make fed from it runs one job
+    version = "4.3" if "empty" in words else "4.4.1"  # 4.4.1 itself ends on an empty one
+    words = REVIVED[words].replace("{other}", str(tmp_path / "other"))
+    rc, peak, ran, back, err = _one_make(tmp_path, makes(version), helper, gate, words, route, ["-j8"])
+    os.close(other)
     assert (rc, ran, back) == (0, 12, sorted(b"+++")) and 1 < peak <= 4, (rc, peak, ran, back, err)
 
 

@@ -121,7 +121,7 @@ re-exec       tokens lost              +++ back, peak 4
 2,3 and 2,2   a core spun in poll      +++ back, peak 1, 0.02 s of CPU
 ```
 
-### Mutations verified red and reverted (5)
+### Mutations verified red and reverted (9)
 
 | mutation | reddened |
 |---|---|
@@ -129,6 +129,9 @@ re-exec       tokens lost              +++ back, peak 4
 | the write to fd 2 not redirected | the pair cells |
 | the inherited filler unknown | the `+` sub-make and the re-exec |
 | no writer kept on the filler | the CPU bound |
+| any read-only pipe, or any with O_APPEND, taken for the filler | a live pool on fd 2 |
+| the filler unmarked | the `+` sub-make and the re-exec |
+| the filler put at 900 or nowhere | the low fd limit |
 
 ### Deviation
 

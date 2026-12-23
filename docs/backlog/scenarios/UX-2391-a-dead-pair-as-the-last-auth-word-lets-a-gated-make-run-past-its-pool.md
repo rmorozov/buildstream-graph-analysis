@@ -93,13 +93,15 @@ the same, gated               peak 8           4
 the same, gated, by path      peak 8           4
 ```
 
-### Mutations verified red and reverted (7)
+### Mutations verified red and reverted (11)
 
 | mutation | reddened |
 |---|---|
 | only the last word read, in the wrapper and in jsgate | a dead last word leaves the live one the pool |
 | `-2,-2` passed over, in each | a pool make refused is not revived |
 | an earlier pair taken, in each | the same, `a pair` |
+| the older `--jobserver-fds=` spelling unread; a dead FIFO taken, in the wrapper | the older spelling; a pool make refused is not revived |
+| an empty word ends jsgate's search; the wrapper takes the first live FIFO | the last live one is the pool |
 | a make with no -jN given the live word | it stays serial |
 
 ### Deviation

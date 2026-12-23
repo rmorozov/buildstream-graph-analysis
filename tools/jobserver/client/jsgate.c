@@ -111,7 +111,7 @@ static void resolve(void)
 }
 
 /* The value of the last `--jobserver-auth=`/`--jobserver-fds=` word before `--`, as token.c's last_auth reads it; with
- * `cut`, the last one that starts before *cut (NULL: any), which then points at it. */
+ * `cut`, the last one that starts before *cut (NULL: any), which then points at it, a value of no use as "". */
 static const char *last_auth(const char *flags, char *out, const char **cut)
 {
     const char *found = NULL, *before = cut ? *cut : NULL;
@@ -132,7 +132,9 @@ static const char *last_auth(const char *flags, char *out, const char **cut)
                 *cut = word;
         }
     }
-    if (!found || !len || len >= AUTH_MAX)
+    if (found && cut && len >= AUTH_MAX)
+        len = 0;
+    if (!found || (!len && !cut) || len >= AUTH_MAX)
         return NULL;
     memcpy(out, found, len);
     out[len] = 0;

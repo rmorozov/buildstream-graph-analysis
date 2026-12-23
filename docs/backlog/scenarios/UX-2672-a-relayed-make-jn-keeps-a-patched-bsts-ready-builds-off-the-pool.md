@@ -120,7 +120,7 @@ Drivers in `/mnt/project-files/lane-w-round-258/attacks/`; none in the repo. Num
 ### The gap and the close, measured
 
 16 slots, `make -j16` over sleeps of 0.3 s, then a patched scheduler of 16 ready builds with a floor of 4, or a second
-`make -j16` (`starve.py`, `e3.py` in `/mnt/project-files/lane-w-round-258/`; one run a cell, 20 to 25 s; host make 4.3):
+`make -j16` (`proto/starve.py`, `attacks/e3.py` in `/mnt/project-files/lane-w-round-258/`; one run a cell, 20 to 25 s; host make 4.3):
 
 ```text
                              main 443a2e8d1                      this commit
@@ -134,7 +134,7 @@ builds, four makes           none                                0, 11.3 s, no m
 
 On jobs that compute instead of sleeping (the design's prototype) each build started within 0.84 s.
 
-### Mutations verified red and reverted (14)
+### Mutations verified red and reverted (16)
 
 | mutation | reddened |
 |---|---|
@@ -142,11 +142,15 @@ On jobs that compute instead of sleeping (the design's prototype) each build sta
 | the offer retaken in the same tick; one tick of rest | the waiter; the 29 ms floor of a rest |
 | no pause after a take; a constant pause; no doubling | the waiter wins every token; the offers thin out |
 | a refused row drops the copy; goes home audited; goes home unaudited | a refused row keeps the token |
-| an offer to a make that may block; an unread flag taken for safe | the blocking read end; the unnamed make |
+| an offer to a make that may block | the blocking read end |
+| the 4.2 read left as it is; its EAGAIN passed on | a 4.2 whose token was taken reaps and goes on |
+| a vault watched on after a refused `acquire` row | the relay looks once a tick |
 | a relay short of a token looks once a tick | a token that rests 3 ms |
 | make's exit waits out the tick | 20 runs of `true` |
 
 ### Deviation
 
 - The filing left a gated make out of scope; it starved the pool too, and the step is shared.
+- The 2 s of the Acceptance Test is not kept every time: a verifier beside other load read 1.1 to 3.0 s for the fourth build,
+  over 2 s in 2 of 15 runs (sleeps and computing jobs). The test allows 20 s, and main never starts it.
 - One assertion of the seeded fault walk now allows a refused `release` row to be closed later, by the next offer.

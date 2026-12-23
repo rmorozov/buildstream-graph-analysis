@@ -122,6 +122,22 @@ def test_a_refused_release_row_keeps_the_token_and_its_copy(busy, audited):
     assert make.settle(2) == 2 and attached._open(attached._rows(make.ledger)) == 0
 
 
+def test_a_relay_whose_acquire_row_is_refused_looks_once_a_tick(busy):
+    """The refused token is back in the vault, which reads ready at once: a watch on it would spin."""
+    make = busy()
+    os.write(make.ctl, b"+" * 32)
+    make.ledger.rename(make.ledger.with_suffix(".was"))
+    os.mkfifo(make.ledger)
+    os.write(make.vault, b"+")
+
+    def spent():
+        return sum(map(int, open(f"/proc/{make.relay.pid}/schedstat").read().split()[:1])) / 1e9
+
+    start = spent()
+    time.sleep(1)
+    assert make._nonblock(make.vault) == b"+" and spent() - start < 0.3, f"{spent() - start:.2f} s of CPU in 1 s"
+
+
 def test_a_relay_short_of_a_token_takes_one_that_rests_three_milliseconds(busy):
     """A plain make's returned token rests far less than the relay's 10 ms tick before its next job reads it."""
     make, took = busy(), 0

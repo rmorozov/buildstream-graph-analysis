@@ -14,16 +14,19 @@ back in the relay after [0.030, 0.030, 0.043, 0.030, 0.030, 0.303, 0.030] s
 
 It bounds the slowest return at 0.2 s. A relay the host keeps off the CPU for 0.27 s inside one offer reads the same.
 
+A second stall reds it too, seen once in some 60 cells under load: a make kept from its pipe leaves two copies there, the
+relay sends one home and takes it back a tick later, and the cell counts that `release` row as an offer back too soon.
+
 ## Decomposition
 
 surfaces: the cell's bound on how long an offer nobody takes stays away
-input classes: a relay that runs; one stopped through one offer; one whose offers rest too long
+input classes: a relay that runs; one stopped through one offer; a make that stalls; a relay whose offers rest too long
 gap: the worst of seven readings is the host's, the usual one is the relay's
 track: mechanical
 
 ## Required Fix
 
-Bound the usual return, tightly, and make the stopped relay a cell.
+Bound the usual return, tightly; a stand-in make that never leaves two copies; each stall is a cell.
 
 ## Out of Scope
 
@@ -31,32 +34,34 @@ The rest of three ticks; what a waiter sees while a relay is off the CPU.
 
 ## Acceptance Test
 
-One stop of 0.27 s passes; the old bound reds on it; offers that rest six ticks red, and only by this bound.
+Both stalls pass, forced and not by chance; the old bound and the old stand-in red on theirs; offers that rest six ticks
+red, and only by the new bound.
 
 ## Outcome
 
-The median is bound at 0.05 s, where the slowest had 0.2 s. Beside 12 busy processes on 4 cores, 48 runs gave 337 returns:
-every run's median was 0.030 s and none was late, so load alone did not reproduce it here, only the stop did.
+The median is bound at 0.05 s, where the slowest had 0.2 s. The stop lands only while the relay is stopped with its byte
+still in the vault (Codex: a late stopper missed the offer). The stand-in empties its pipe before it returns a copy.
+
+```text
+$ F=tests/unit/test_a_relay_offers_its_tokens_to_who_waits.py
+$ python3 -m pytest -q $F -k nobody_waiting          16 runs, 8 at a time beside 12 busy processes on 4 cores
+3 passed, in each of the 16
+```
 
 | mutation | reddened |
 |---|---|
 | the old bound | the stopped cell |
-| an offer rests 6 ticks | 2 of 2 |
+| the stand-in does not empty its pipe first | the stalling make, 3 of 3 |
+| an offer rests 6 ticks | 3 of 3 |
 | the same, without the new bound | none, so the bound is what reds |
 
 ```text
-$ F=tests/unit/test_a_relay_offers_its_tokens_to_who_waits.py
-$ python3 -m pytest -q -n2 $F -k nobody_waiting
-2 passed in 7.58s
-
-$ sed -i 's/assert usual < 0.05 and/assert max(back) < 0.2 and/' $F
-1 failed, 1 passed in 7.69s
-AssertionError: back in the relay after [0.031, 0.030, 0.031, 0.302, 0.040, 0.030, 0.031] s     rounded here
-
+$ sed -i 's/assert usual < 0.05 and/assert max(back) < 0.2 and/' $F                      (readings rounded)
+AssertionError: back in the relay after [0.030, 0.030, 0.030, 0.303, 0.030, 0.030, 0.031] s
+$ sed -i '/one copy left by a stall/d' $F
+AssertionError: 149 offers in 6.0 s
 $ sed -i 's/^#define OFFER_TICKS 3 /#define OFFER_TICKS 6 /' tools/jobserver/client/token.c
-2 failed in 7.69s
-AssertionError: back in the relay after [0.061, 0.061, 0.061, 0.061, 0.071, 0.071, 0.061] s     rounded here
-AssertionError: short of a token on 18 of 186 turns for 8 offers
+AssertionError: back in the relay after [0.061, 0.061, 0.061, 0.061, 0.061, 0.061, 0.061] s
 ```
 
-**Deviation:** the 6-tick run's second cell redded on the width's bound first; without the new bound both passed.
+**Deviation:** none.

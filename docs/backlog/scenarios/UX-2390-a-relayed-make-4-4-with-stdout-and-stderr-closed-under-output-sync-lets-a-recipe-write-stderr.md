@@ -1,6 +1,6 @@
 # UX-2390: a relayed make 4.4 with stdout and stderr closed, under output sync, lets a recipe write stderr
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-2291 | **Found by:** round 233 (lane S), breaker design pass 1 on protoA, 2026-12-19 (`laneS-round-233/attacks.md` #2) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** UX-2291 | **Found by:** round 233 (lane S), breaker design pass 1 on protoA, 2026-12-19 (`laneS-round-233/attacks.md` #2) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py
 

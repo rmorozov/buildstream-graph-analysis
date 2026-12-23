@@ -25,8 +25,8 @@
  * surely sets a width.
  * Trust (UX-2059): an inherited `R,W` is a pool only by pair_trusted (R reads, W writes, R == W only O_RDWR), here,
  * in reopen() and in token_check alike. Lift (UX-2063): a FIFO a GNU make's pipe, open or dup puts on a fd 0-2 closed
- * at start moves above 2; 4.2-4.3 with fds 1+2 closed get fd 2 read-only on /dev/null, which only their
- * STREAM_OK sees (UX-2393).
+ * at start moves above 2; 4.2-4.3 with fds 1+2 closed get fd 2 read-only on /dev/null, closed to
+ * their parse of a pair (UX-2393).
  * The relay and its stop protocol: docs/design/jobserver-protocol.md (`relay --attach`).
  * Name (UX-1856): the relay alone gets BGA_JSGATE_MAKE=pid:start:t[:r,w], this image as the hook's START binds it.
  * Probe (UX-1859): `make --bga-jsgate-probe` under BGA_JSGATE_PROBE=fd:ppid writes `g` (gated GNU make),

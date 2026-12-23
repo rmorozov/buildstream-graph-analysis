@@ -1,6 +1,6 @@
 # UX-2391: a dead pair as the last auth word lets a gated make run past its pool
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 233 (lane S), breaker design pass 1, pre-existing on main b1386cade, 2026-12-19 (`laneS-round-233/attacks.md`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 233 (lane S), breaker design pass 1, pre-existing on main b1386cade, 2026-12-19 (`laneS-round-233/attacks.md`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py
 

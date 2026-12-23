@@ -1,6 +1,6 @@
 # UX-2392: a fortified openat in make is never lifted off a closed stdio fd
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 233 (lane S), breaker pass on 35cbdfd93, pre-existing on main b1386cade, 2026-12-19 (`laneS-round-233/attacks-fix.md`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 233 (lane S), breaker pass on 35cbdfd93, pre-existing on main b1386cade, 2026-12-19 (`laneS-round-233/attacks-fix.md`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** tests/unit/test_jsgates_fortified_open_is_glibcs_own.py
 

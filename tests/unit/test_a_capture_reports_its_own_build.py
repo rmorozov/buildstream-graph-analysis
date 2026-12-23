@@ -594,3 +594,28 @@ def test_an_interrupted_script_no_shim_heard_of_keeps_its_samples(tmp_path):
         cell.kill(INT)
         assert cell.wait() == 128 + INT and host.stat().st_size, cell.said()
         assert "No report was written" in cell.said() and "nothing was left" not in cell.said()
+
+
+def test_a_build_whose_log_the_script_removed_is_reported(tmp_path):
+    with Cell(tmp_path, wrapper="#!/bin/sh\nbst build core.bst\nrm ../log\n", CELL_SECONDS="0.1") as cell:
+        cell.start()
+        assert cell.wait() == 0 and cell.out.exists() and "is not there" in cell.said(), cell.said()
+
+
+@pytest.mark.parametrize("drive", ["capture", "snapshot"])
+@pytest.mark.parametrize("stopped", [False, True])
+def test_a_build_by_its_name_after_a_shim_gave_up_is_kept(tmp_path, drive, stopped):
+    """Its own shim finds the log there and passes it through."""
+    env = {"CELL_SECONDS": "60" if stopped else "0.1"}
+    script = f"#!/bin/sh\n{GIVES_UP}bst build two.bst\n"
+    with Cell(tmp_path, drive=drive, wrapper=script, extra=["--inhibit"], **env) as cell:
+        for name in ("gnome-session-inhibit", "systemd-inhibit"):
+            (cell.where / "bin" / name).write_text(HANGS)
+            (cell.where / "bin" / name).chmod(0o755)
+        cell.start()
+        cell.built(".two.bst")
+        if stopped:
+            cell.kill(INT)
+        cell.wait()
+        assert "without running" not in cell.said() and "before bga saw" not in cell.said(), cell.said()
+        assert cell.out.exists() if drive == "capture" else [*_runs(cell)[0].glob("plane2.json")]

@@ -68,7 +68,7 @@ Breaker design pass (opus, 2026-12-23, main fa46ef014), one new High. "A:" is th
 13. **Low · unrun-mode** - the status files and `--diagnose`'s stderr directory. A: both go at the claim.
 14. **Low · identity** - a file this made is removed only if it is that inode, and empty.
 
-Code passes (opus, 2026-12-23): eleven new Highs in the build and its answers, each answered with a guard.
+Code passes (opus, 2026-12-23): twelve new Highs in the build and its answers, each answered with a guard.
 
 15. **High · identity** - a directory named as a record was removed whole. A: a regular file alone goes.
 16. **High · failed-write** - a mark that could not be renamed made a finished build none. A: the log's words are a second witness.
@@ -92,6 +92,7 @@ Code passes (opus, 2026-12-23): eleven new Highs in the build and its answers, e
 
 31. **High · signal** - where every signal is ignored no owner is kept, so a shim took a finished build's log back. A: see below.
 32. **Medium · ordering** - a writer that had the log open when its shim took it back. A: see below.
+33. **High · ordering** - a `bst build` by its name after a shim gave up: its own shim found no mark to rename. A: it renames that one too.
 
 These, 17 and 22 came of one guess: the capture read the log to tell who wrote it. The guess is gone. The one process that knows, the
 shim, says so when it ends without a `bst` started: it renames its mark to its log's inode, size and time as it leaves them. Any other

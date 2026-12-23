@@ -805,9 +805,11 @@ def shim_main(argv: list[str], shim_dir: str, log_path: Optional[str] = None, in
 
 
 def _mark_begun(shim_dir: str) -> None:
-    """By a rename, which a full disk takes; the log is no witness, as it is there before its build and the script's to remove."""
+    """By a rename, which a full disk takes; of the mark another shim gave up too, whose log this build is not in."""
     with contextlib.suppress(OSError):
-        os.rename(os.path.join(shim_dir, UNBEGUN_NAME), os.path.join(shim_dir, BEGUN_NAME))
+        for name in os.listdir(shim_dir):
+            if name == UNBEGUN_NAME or name.startswith(GIVEN_UP_NAME):
+                os.rename(os.path.join(shim_dir, name), os.path.join(shim_dir, BEGUN_NAME))
 
 
 def _give_up(shim_dir: str, log_fd: int) -> None:

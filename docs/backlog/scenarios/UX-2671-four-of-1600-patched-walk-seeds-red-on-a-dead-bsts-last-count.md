@@ -1,6 +1,6 @@
 # UX-2671: four of 1600 patched walk seeds red on a dead bst's last count
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** UX-2670's sweep (round 250), 2026-12-22 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** UX-2670's sweep (round 250), 2026-12-22 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 
@@ -22,6 +22,41 @@ surfaces: `tools/jobserver/controller.py` (`_unseen`, `_write_final`), `tests/jo
 guards: the walk at the named seeds
 gap: which of the two counts is wrong
 track: one, systems
+
+## Decision
+
+```text
+Route:     The harness is wrong in all four, and in the two seeds red on main today (1089, 1630); the product's counts hold.
+           Three (and both of today's): a ledger cut while bst is alive erases the acquire row of a token it still holds,
+           and it then dies. No row names that token, so it is in `unseen`; the harness counted only the tokens of a bst
+           already dead at the cut. It now counts what the ledger's present rows do not name.
+           Seed 511: bst dies, is reaped between the audit's kill and its stat, and another process, dead too, has its pid
+           by the second kill. The audit says "cannot tell" for one look; the harness called that judged alive. A kill
+           asked again after the stat has gone that meets another process is no longer held against it; one that meets the same zombie still is.
+Rejected:  one more red seed in the committed walk alone: any draw added to the walk moves it.
+Files:     tests/jobserver_harness.py tests/unit/test_a_killed_trees_unseen_loss_reads_null.py
+Guard:     scripted cells for both, and seeds 1089 and 1630 in the walk
+Mutation:  the oracle counts a bst dead at the cut alone; the second kill is counted, or always dropped
+Class:     product (R5)
+Invariant: `unseen` in a `final` row equals the tokens lost with no row, for every death the walk makes.
+Proof:     1. "Which side is wrong?" the token's own history: taken, its row landed, the row cut, bst dead with it held.
+Modes:     the patched walk
+Question:  none
+Model:     sonnet high
+```
+
+### Reproduce
+
+```text
+main 64df99f03, scheduler=True, seeds 0-1599     4 red (372, 425, 446, 511); with this harness 0
+main c8243efc6, the same seeds                   1 red (1089), 1630 past them; with this harness 0 of 0-2799
+```
+
+## Attacks
+
+Round 261. High: the new count took the name of another method, and every broker surplus in the plain walk failed: 170 of
+1600 seeds red without `scheduler`; renamed, 0 of 3000. Low: a second kill dropped the zombie without asking whether the pid
+had changed hands: with a product that never finds a stat, 23 of 200 seeds red against 100; it asks now.
 
 ## Required Fix
 

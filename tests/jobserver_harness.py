@@ -263,6 +263,7 @@ class Actor:
         self.name, self.site, self.where, self.info = name, None, "", {}
         self.fault, self.done, self.started = None, False, False
         self.key, self.parked_at, self.zombie_kills, self.judged = None, 0, [], {}
+        self.zombie_born = {}  # pid -> the start of the process the last kill of it met
         self.zombies_read = set()  # holder keys whose status this scan read as `Z`
         self.frame = None  # where it is parked: `inside` reads its callers
         self.go = threading.Event()
@@ -554,7 +555,6 @@ class Keeper:
 
     def __init__(self, write_end):
         self.w, self.orphans, self.state, self.byte = write_end, 0, "running", b"K"
-        self.cut_unrefunded = False  # a ledger cut while its dead bst's refund waited: for D, then for an audit
 
     def end(self, state):
         os.close(self.w)
@@ -897,7 +897,11 @@ class Harness:
         if sig != 0 or pid not in self._host_pids():
             raise ProcessLookupError(errno.ESRCH, "no such process")
         actor = self._me()
-        if actor is not None and pid in self._zombie_pids():
+        if actor is not None and actor.zombie_born.setdefault(pid, self.starts.get(pid)) != self.starts.get(pid):
+            kills = actor.zombie_kills  # UX-2671: the zombie was reaped, and its pid is another process's now
+            kills[:] = [None if p == pid else p for p in kills]
+            actor.zombie_born[pid] = self.starts.get(pid)
+        elif actor is not None and pid in self._zombie_pids():
             actor.zombie_kills.append(pid)
 
     def _is_gone(self, pid, inv="", pidns="", members=None):
@@ -1170,9 +1174,6 @@ class Harness:
         if kind in ("truncate", "rotate") and os.path.exists(path):
             if path == self.ledger:
                 self._erase(self.gen.get(path, 0), kind)
-                for c in self.clients:  # UX-2220: a dead bst's rows wait for D and an audit; a cut may erase them
-                    if isinstance(c, BstHolder) and not c.alive and self._room(c.unit) > 0:
-                        c.keeper.cut_unrefunded = True
             self.gen[path] = self.gen.get(path, 0) + 1
         if kind == "truncate" and os.path.exists(path):
             os.truncate(path, 0)
@@ -1895,16 +1896,25 @@ class Harness:
         rotate erased (`Client.erased`: `UX-1642`, `UX-1643`)."""
         now, owed = self.gen.get(self.ledger, 0), 0
         for c in self.clients:
-            if isinstance(c, BstHolder) and c.keeper.cut_unrefunded and "UX-1820" in self.kept_out:
-                owed += max(
-                    0, self._room(c.unit)
-                )  # UX-2220: bst's rows are the real writer's; one cut may be unwitnessed
+            if isinstance(c, BstHolder):  # UX-2220: bst's rows are the real writer's; one cut may be unwitnessed
+                if now and not c.alive and "UX-1820" in self.kept_out:
+                    owed += max(0, self._room(c.unit) - self._in_rows(c))
                 continue
             if c.alive or c.unit[0] != "c" or c.acquired != 1 or c.released:
                 continue
             if c.gen < now and c.erased in self.kept_out:
                 owed += max(0, self._room(c.unit))
         return owed
+
+    def _in_rows(self, holder):
+        """UX-2671: the tokens the ledger's present rows still name `holder` with: a cut may have erased the acquire of a
+        token it took alive and held until it died."""
+        named = 0
+        for row in _jsonl.iter_jsonl_rows(self.ledger) if os.path.exists(self.ledger) else ():
+            if isinstance(row, dict) and row.get("pid") == holder.pid and row.get("tool") == _bst_scheduler.TOOL:
+                named += {"acquire": 1, "release": -1, "leaked": -1, "closed": -1}.get(row.get("event"), 0)
+                named = max(0, named)
+        return named
 
     def _judge_dead(self, row):
         """A holder its last audit found dead and could not repay is `debt`, never a live one's `outstanding`."""

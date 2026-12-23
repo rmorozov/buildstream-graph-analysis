@@ -11,7 +11,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 
 ## The reading
 
-Merged: 462 to 468, each at the head its CI and Codex had read; 462 and 465 change what users see and had Ruslan's yes.
+Merged: 462 to 469, each at the head its CI and Codex had read; 462 and 465 change what users see and had Ruslan's yes.
 They went in one at a time, as each lane finished, and a trial merge of the two that overlapped set the order.
 
 Main's full matrix, four Pythons, redded four ways that no pull request showed. None was in the change that had just landed:
@@ -40,4 +40,4 @@ Main's full matrix, four Pythons, redded four ways that no pull request showed. 
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |
 |---|---|---|---|---|---|---|---|---|
 | breaker | opus-5-6 | high | UX-2752 | 464's last fix: 0 High, 1 Medium, 3 Lows | 71k | 11 | 7.9 m | $0.88 |
-| session | opus-5-6 | unknown | UX-2753 | seven pull requests merged one at a time; four rows filed, one closed | 333k | 186 | 303.3 m | $8.49 |
+| session | opus-5-6 | unknown | UX-2753 | eight pull requests merged one at a time; four rows filed, one closed | 333k | 186 | 303.3 m | $8.49 |

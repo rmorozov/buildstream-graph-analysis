@@ -1,8 +1,8 @@
 # UX-2683: a `bst` shim killed outright leaves its build running after the capture
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 251's sixth breaker pass, 2026-12-23, pre-existing | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 251's sixth breaker pass, 2026-12-23, pre-existing | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_build_run_through_a_wrapper_script_is_captured.py`
 
 ## Motivation
 
@@ -103,3 +103,41 @@ A build whose shim is gone is stopped when the wrapper ends, and the capture say
 
 A silent fake `bst` under a wrapper that exits 0, its shim killed: no process of the build is left, and the exit is not 0.
 A mutation that skips the sweep reddens it.
+
+## Outcome (round 269, 2026-12-23) — 🟢 Done
+
+**Premise:** held.
+
+### The gap and the close, measured
+
+BuildStream 2.8.2, `--builders 3`, three sandboxes running, the shim killed with SIGKILL (`rk.py`):
+
+```text
+                                        main                                  here
+script ignores it and exits 0           exit 0, whole build still running     exit 1, nothing left 0.1 s after the script
+`timeout -s KILL 5 bst build || true`   exit 0, build runs on                 exit 1, nothing left
+shim and bst killed 4 ms into a Ctrl-C  6 sandbox processes left              nothing left 0.3 s after the kill
+SIGINT to a bst nobody reads            still there after 12 s                SIGTERM ends it in 0.1 s
+```
+
+The capture says "bga's own `bst` was gone before the build it recorded had ended: stopping that build."
+
+### Mutations verified red and reverted
+
+Each over the whole guard file (`mutations.py`), and each red:
+
+```text
+the look           none at the script's end; one alone; deaf to a signal; none for a shim about to lock; one for no build at all
+the lock           not asked; a "held" said without it; not read again after it; "over" never written, or only after a build
+what is ended      the recorded `bst` alone; nothing below it; what was found once forgotten; a reused pid; one mark for every `bst`
+during a stop      nothing told; told again and again; the 2 s end in place of the grace; every recorded `bst` told; an outer shim
+                   told; nothing swept afterwards
+what is said       nothing; the exit left at 0; a refused stderr that ends the ending; not "over" once ended
+```
+
+One stays green and is equivalent: the first read of the byte, which the read after the lock repeats.
+
+### Deviation from the Required Fix
+
+Wider: a shim killed during the stop of a Ctrl-C too. `buildbox-casd` always outlives a `bst` ended by SIGTERM, so the end is by the
+mark and never by `bst` alone.

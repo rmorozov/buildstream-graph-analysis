@@ -1,10 +1,10 @@
 # UX-2801: an inner capture nobody waits for gets two seconds to stop
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 260's breaker, second sighting of its file and class (`UX-2414`), 2026-12-23 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 260's breaker, second sighting of its file and class (`UX-2414`), 2026-12-23 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Low:** `tools/bst_run_wrapped.py` · signal
 
-**Guard:** none yet - `tests/unit/test_a_build_run_through_a_wrapper_script_is_captured.py` is where it goes
+**Guard:** `tests/unit/test_a_build_run_through_a_wrapper_script_is_captured.py`
 
 ## Motivation
 
@@ -76,3 +76,34 @@ An inner capture killed by `kill -9` (`UX-2683`).
 
 The script above with a fake `bst` that takes 5 s to stop: it ends as stopped, with its summary; a mutation that does not wait for the
 asked capture reddens it (container).
+
+## Outcome (round 269, 2026-12-23) — 🟢 Done
+
+**Premise:** held. Round 260 thought a `bst` found through PATH was waited for; its inner capture was swept all the same.
+
+### The gap and the close, measured
+
+BuildStream 2.8.2, an inner capture in the script's background, one Ctrl-C to the outer (`bg.py`); a fake `bst` that needs 4 s to stop:
+
+```text
+                                       main                                     here
+real bst, `timeout 600`, plain `&`     inner capture swept by the outer one     exit 130 after 0.4 to 0.5 s, nothing swept
+fake bst, 4 s to stop                  killed after 2 s, no summary             "stopped", its summary in the log
+both graces run out at once            bst killed 0.2 s after its SIGTERM       bst has the 30 s of its SIGTERM step
+```
+
+### Mutations verified red and reverted
+
+Each over the whole guard file, and each red:
+
+```text
+who is waited for   the asked captures not at all; a stopped one too; a traced one not
+who is told         a stopped capture and not its `bst`; SIGINT to one that ignores it; one in the script's group left out; at SIGINT
+                    alone; its `bst` at SIGTERM as well; one that catches SIGTERM alone taken for none; a shim that keeps SIGINT ignored
+what is a press     the end of a stop's own grace; every SIGTERM; no signal in the second after a grace
+```
+
+### Deviation from the Required Fix
+
+Wider: a capture that ignores SIGINT is asked by SIGTERM, a shim in a script's background takes SIGINT back, and the end of a stop's own
+grace is no second Ctrl-C. A stopped inner capture is not waited for.

@@ -73,9 +73,8 @@ class Owner:
         self.seen.append(signum)
         if self.counted_at is not None and (now - self.counted_at < PAIR_S or signum == signal.SIGHUP):
             return
-        if (
-            signum == signal.SIGTERM and now - self.lapsed_at < PAIR_S
-        ):  # a capture around this one: its grace ran out too
+        # a capture around this one: its grace ran out too
+        if signum == signal.SIGTERM and now - self.lapsed_at < PAIR_S:
             return
         self.counted_at, self.presses = now, self.presses + 1
         self.hurried = self.hurried or not (self.building or self.stopping)

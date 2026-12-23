@@ -12,6 +12,7 @@ import re
 import stat
 import subprocess
 import sys
+import threading
 import time
 
 import pytest
@@ -688,6 +689,19 @@ def test_who_records_is_asked_of_a_lock_not_of_a_pid(tmp_path, held):
     seen.close()
 
 
+def test_the_look_waits_for_a_shim_that_opened_the_log_and_for_no_other(tmp_path):
+    seen = _recorder(tmp_path)
+    late = threading.Timer(0.3, lambda: os.close(bst_run_wrapped._holds(str(tmp_path))))
+    late.start()
+    assert seen.left(capture_owner.current()), "it had the log, then the lock, and died"
+    late.join()
+    os.pwrite(seen.fd, bst_run_wrapped.NOBODY, 0)
+    (tmp_path / "log").unlink()
+    began = time.monotonic()
+    assert not seen.left(capture_owner.current()) and time.monotonic() - began < 0.5, "no `bst build` ran"
+    seen.close()
+
+
 def test_a_build_that_ends_as_its_lock_is_read_is_over(tmp_path, monkeypatch):
     seen = _recorder(tmp_path)
     os.close(bst_run_wrapped._holds(str(tmp_path)))
@@ -950,18 +964,24 @@ def test_a_capture_nobody_waits_for_has_the_grace_of_a_build(tmp_path, under, by
         (cell.where / "level0.sh").write_text(f"#!/bin/sh\n{bst} build core.bst\n")
         outer = cell.project / "wrapper.sh"
         outer.write_text(outer.read_text().rstrip("\n") + " &\nwait\n")
+        fake, one = cell.where / "bin" / "bst", "signal.signal(2, lambda *_: stop.append(1))\nif"
+        assert one in fake.read_text()
+        told = "signal.signal(2, lambda *_: (stop.append(1), open(mark + '.told', 'a').write('x')))\nif"
+        fake.write_text(fake.read_text().replace(one, told, 1))
         cell.start()
         cell.built()
         cell.kill(*[2] * presses, gap=1.5)
         assert cell.wait() == 130 and cell.left() == {}, cell.said()
         assert cell.ended() == "stopped" and "ended what the capture had left" not in cell.said()
         assert by_path or presses > 1 or "Pipeline Summary" in log.read_text()
+        assert mode == "slow" or pathlib.Path(f"{cell.mark}.told").read_text() == "x", "one Ctrl-C, one SIGINT"
 
 
 @pytest.mark.parametrize("by_path", [True, False], ids=["bst by its path", "bst through PATH"])
-def test_a_second_ctrl_c_is_one_sigterm_to_the_bst_of_a_capture_behind(tmp_path, by_path):
+@pytest.mark.parametrize("under", ["timeout 600", ""], ids=["timeout", "ignores SIGINT"])
+def test_a_second_ctrl_c_is_one_sigterm_to_the_bst_of_a_capture_behind(tmp_path, by_path, under):
     with Cell(tmp_path, mode="slow", wrapper="", CELL_SECONDS="50", CELL_STOP_S="4") as cell:
-        _nested(cell, 1, False, "timeout 600")
+        _nested(cell, 1, False, under)
         outer, bst = cell.project / "wrapper.sh", cell.where / "bin" / "bst"
         path = f"-- {bst} build" if by_path else "-- bst build"
         outer.write_text(outer.read_text().replace("-- bst build", path).rstrip("\n") + " &\nwait\n")

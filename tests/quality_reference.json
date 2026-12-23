@@ -1,5 +1,5 @@
 {
-  "paths": ["bga/blast.py", "bga/cli.py", "tools/bga_snapshot.py"],
+  "paths": [".claude/hooks", "bga", "tools"],
   "files": {
     ".claude/hooks/agent_worktree_limits.py": {"duplicate_blocks": 0, "file_lines": 128, "longest_function": 23},
     ".claude/hooks/codex_before_merge.py": {"duplicate_blocks": 0, "file_lines": 185, "longest_function": 17},
@@ -58,6 +58,7 @@
     "bga/junction_rollup.py": {"duplicate_blocks": 0, "file_lines": 122, "longest_function": 45},
     "bga/log_dates.py": {"duplicate_blocks": 0, "file_lines": 134, "longest_function": 10},
     "bga/logging_config.py": {"duplicate_blocks": 0, "file_lines": 51, "longest_function": 34},
+    "bga/next_steps.py": {"duplicate_blocks": 0, "file_lines": 369, "longest_function": 25},
     "bga/normalize/__init__.py": {"duplicate_blocks": 0, "file_lines": 19, "longest_function": 0},
     "bga/normalize/timestamps.py": {"duplicate_blocks": 0, "file_lines": 576, "longest_function": 155},
     "bga/occupancy/__init__.py": {"duplicate_blocks": 0, "file_lines": 27, "longest_function": 0},
@@ -114,7 +115,7 @@
     "tools/bga_doctor.py": {"duplicate_blocks": 1, "file_lines": 1212, "longest_function": 168},
     "tools/bga_gen_project.py": {"duplicate_blocks": 0, "file_lines": 394, "longest_function": 54},
     "tools/bga_release_notes.py": {"duplicate_blocks": 0, "file_lines": 127, "longest_function": 25},
-    "tools/bga_snapshot.py": {"duplicate_blocks": 0, "file_lines": 2265, "longest_function": 289},
+    "tools/bga_snapshot.py": {"duplicate_blocks": 1, "file_lines": 2265, "longest_function": 289},
     "tools/bga_timeline.py": {"duplicate_blocks": 2, "file_lines": 2208, "longest_function": 333},
     "tools/bga_view.py": {"duplicate_blocks": 0, "file_lines": 2367, "longest_function": 192},
     "tools/bst_baseline_set.py": {"duplicate_blocks": 1, "file_lines": 684, "longest_function": 155},

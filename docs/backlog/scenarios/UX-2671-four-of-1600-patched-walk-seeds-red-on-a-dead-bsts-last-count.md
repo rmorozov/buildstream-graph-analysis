@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** UX-2670's sweep (round 250), 2026-12-22 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_killed_trees_unseen_loss_reads_null.py`
 
 ## Motivation
 
@@ -72,3 +72,28 @@ The scheduler's floor (`UX-2670`): the same seeds red with and without it.
 
 `sweep` over seeds 0-1599 reads 0 red, and the four seeds join the committed walk; mutation: undo the fix and one of
 them reds (container).
+
+## Outcome (round 261, 2026-12-23) — 🟢 Done
+
+**Premise:** held; the harness is wrong in every seed, the product in none.
+
+### The gap and the close, measured
+
+```text
+scheduler walk                                   before                    here
+main 64df99f03, seeds 0-1599                     4 red (372 425 446 511)   0
+main c8243efc6, seeds 0-1699                     2 red (1089 1630)         0; 0 of 0-2999
+plain walk (a broker), seeds 0-2999              0 of 0-799                0
+```
+
+`unseen` was right each time: a cut had taken the acquire row of a token `bst` held while alive. Seed 511 is a reused pid.
+
+### Mutations verified red and reverted
+
+Each red on its scripted cell: only a bst dead at the cut counted; the rows still there not read; the second kill counted;
+the second kill always dropped.
+
+### Deviation from the Required Fix
+
+The four seeds do not join the walk: the harness's draws moved since `64df99f03`, and none is red on today's main. 1089 and
+1630, red there, join it, beside a scripted cell for each cause. Seed 3471 of the wider sweep is `UX-2612`.

@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 254's breaker, pass 4 #4 (`q2.py`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_pending_close_takes_only_its_own_exits_holds.py`
 
 ## Motivation
 
@@ -95,3 +95,32 @@ A row that lands after its token was paid (`UX-2083`'s residual).
 ## Acceptance Test
 
 Both readings above are 4 of 4 with surplus 0. Mutation: the pending close names the element alone again (red).
+
+## Outcome (round 261, 2026-12-23) — 🟢 Done
+
+**Premise:** held, with one more input: a size that cannot be read. `UX-2613` closes with it.
+
+### The gap and the close, measured
+
+```text
+six failed reads (q2.py)                         main                      here
+the holder lives through the second exit         5 of 4, surplus 1         4 of 4, surplus 0
+it dies in the second sandbox                    3 of 4 for 50 polls       4 of 4
+a ledger cut at a random refresh (fuzz7.py, 1500 seeds, a plan)
+seeds past the pool                              65                        2, both red on main
+```
+
+### Mutations verified red and reverted (15, with `UX-2613`'s)
+
+| mutation | reddened |
+|---|---|
+| the pending close names the element alone | 12 |
+| the tagged, or the untagged, holds unfiltered | 7, 7 |
+| the marks kept over a restart; no row moves a mark | 4, 4 |
+| an unread size covers nothing; everything | 1, 4 |
+
+Two guards moved: walk seed 476 no longer meets "the exit pays a live holder", 546 does; seed 187's pinned schedule is new.
+
+### Deviation from the Required Fix
+
+None.

@@ -4,7 +4,7 @@
 
 **Low:** `tools/jobserver/controller.py` · signal
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_an_interrupted_pool_accuses_nobody.py`
 
 ## Motivation
 
@@ -64,3 +64,27 @@ Counting the tokens a killed client held; the patched pool, whose books already 
 
 In the container: an unpatched pool with a token held when the signal lands reads null, the same pool ending by itself
 reads false, and a mutation that drops the interrupt's case reddens the first.
+
+## Outcome (round 261, 2026-12-23) — 🟢 Done
+
+**Premise:** held, on a stand-in build; no real `bst` in this container.
+
+### The gap and the close, measured
+
+```text
+one token out, no plan and under one              main      here
+bga interrupted; bst killed                       false     null, unseen 1
+bst ends by itself, 0 or 1                        false     false
+bst ends, then SIGINT in bga's last wait          false     false
+interrupted, nothing out                          true      true
+interrupted, three too many came back             false     false
+```
+
+### Mutations verified red and reverted (7)
+
+The interrupt not passed; one after the build ended passed; a killed `bst` not passed; a build's own end excused; a surplus
+excused; the patched run's rule replaced; the plan's row left out.
+
+### Deviation from the Required Fix
+
+None. Not covered, as on main: a `bst` killed under a wrapper, and one that catches the signal and exits by itself.

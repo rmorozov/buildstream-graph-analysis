@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 248's seed search (seeds 850, 1961, 2346, 2767), 2026-12-23 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_cut_ledger_pays_no_token_it_cannot_name.py`
 
 ## Motivation
 
@@ -43,3 +43,28 @@ An outage that ends with the ledger whole (`UX-1831`, `UX-2730`).
 
 Both scripts exit 0 with `truncate` and `rotate`, and the four seeds stay green. Mutation: the exit pays on a cut tail
 again (red).
+
+## Outcome (round 261, 2026-12-23) — 🟢 Done
+
+**Premise:** held. One change with `UX-2730`; its file has the Decision, the attacks and the residual.
+
+### The gap and the close, measured
+
+```text
+exit_pays_a_live_host_holder... truncate, rotate   main 6 tokens in a pool of 3      here 3
+surplus_after_two_cut_files truncate, rotate       main surplus 3, none minted       here 0
+fuzz6.py cut, 3000 seeds past the pool             main 63                           here 3, all red on main
+```
+
+What it costs, in a fault nothing in bga makes: a dead client's token that an element had out at the cut waits for the
+element's next sandbox or the stop (`known.py all_running`: 0 of 4 until then, main 4).
+
+### Mutations verified red and reverted
+
+An exit pays on a cut (3 red), every element in doubt for good (2), the doubt noted late (2), kept once all is home (1), the
+byte a mint (7), the proxy not drained again (2).
+
+### Deviation from the Required Fix
+
+`test_1663_a_give_back_after_a_tail_restart_is_surplus` and the last line of
+`test_a_ledger_started_over_leaves_a_live_holder_its_token` asserted the old rule and now assert this one.

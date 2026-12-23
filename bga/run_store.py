@@ -389,6 +389,16 @@ def write_resource_profile(destination: str, native_report: dict) -> dict:
     return profile
 
 
+def built_nothing(run_dir: str) -> bool:
+    """`UX-2851`: the run's trace reads and holds no BUILD task - everything was cached. An unreadable one is no claim."""
+    try:
+        with open(os.path.join(run_dir, "trace.json"), encoding="utf-8") as handle:
+            spans = json.load(handle)["spans"]
+        return not any("|BUILD|" in span["task_key"] for span in spans)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def sibling_plane2(run_dir: str) -> Optional[str]:
     """The Plane 2 report beside a run directory, if there is one.
 

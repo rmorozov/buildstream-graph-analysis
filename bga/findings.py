@@ -309,6 +309,8 @@ DIAGNOSIS_SENTENCES = {
     DIAGNOSIS_INCONCLUSIVE: "Neither the chain nor the scheduler can be named the constraint: "
     "this run did not record the durations the comparison needs.",
 }
+#: `UX-2851`: the same diagnosis where the log says why there are no durations.
+NOTHING_BUILT_SENTENCE = "Everything was cached: this run built nothing, so there is no chain or schedule to judge."
 
 # How many actions the decision names. Three, because the panel is a
 # decision rather than a backlog - the rest of the ranking is a section
@@ -3257,12 +3259,14 @@ def diagnose(result: AnalysisResult) -> dict:
     total = result.total_duration_us or 0
     t_infinity = floors.get('t_infinity_observed') or 0
     if not total or not t_infinity:
+        cache = (getattr(result, 'signals', None) or {}).get('cache') or {}
+        everything_cached = cache.get('built_elements') == 0 and bool(cache.get('cached_elements'))
         return {
             'diagnosis': DIAGNOSIS_INCONCLUSIVE,
             'chain_share': None,
             'chain_bound_share': CHAIN_BOUND_RATIO,
             'chain_share_of': None,
-            'sentence': DIAGNOSIS_SENTENCES[DIAGNOSIS_INCONCLUSIVE],
+            'sentence': NOTHING_BUILT_SENTENCE if everything_cached else DIAGNOSIS_SENTENCES[DIAGNOSIS_INCONCLUSIVE],
         }
     against, source = _diagnosis_denominator(result, total)
     ratio = t_infinity / against

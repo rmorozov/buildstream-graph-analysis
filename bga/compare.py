@@ -786,11 +786,12 @@ def _element_deltas(
     # Ranked by what moved most. A row with no delta cannot be ranked
     # against one that has one, so the appeared/disappeared rows sort
     # after the measurable ones rather than being given a stand-in
-    # magnitude - the same refusal as the verdict above.
+    # magnitude - the same refusal as the verdict above. Among themselves they go by their own time (UX-2851).
     rows.sort(
         key=lambda row: (
             row['delta_us'] is None,
             -abs(row['delta_us'] or 0),
+            -(row['candidate_us'] or row['baseline_us'] or 0) if row['delta_us'] is None else 0,
             row['element_uid'],
         )
     )
@@ -1057,7 +1058,7 @@ def different_work_line(element_deltas: Optional[dict]) -> str:
     rows = (element_deltas or {}).get('rows') or []
 
     def named(presence: str) -> str:
-        uids = sorted(row['element_uid'] for row in rows if row.get('presence') == presence)
+        uids = [row['element_uid'] for row in rows if row.get('presence') == presence]  # by their own time
         if not uids:
             return "nothing"
         more = len(uids) - DIFFERENT_WORK_NAMED

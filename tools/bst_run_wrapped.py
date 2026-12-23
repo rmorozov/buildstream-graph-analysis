@@ -365,6 +365,15 @@ def _to_stderr(line: str) -> None:
     print(line, file=sys.stderr, flush=True)
 
 
+def _hears_sigint(group: int) -> bool:
+    """Whether a process in `group`, which is whom a stop's signal reaches, does not ignore SIGINT."""
+    for pid, row in process_tree.scan().items():
+        with contextlib.suppress(OSError):
+            if not row.dead and os.getpgid(pid) == group and not process_tree.disposes(pid, signal.SIGINT, "SigIgn"):
+                return True
+    return False
+
+
 class _Stop:
     """One stop of `proc`; `rest`, `begun`: `shutdown_build_group`'s."""
 
@@ -430,19 +439,15 @@ class _Stop:
             self.ask_each(rows)
 
     def abandoned(self) -> bool:
-        """Whether, for `HEARD_S`, all that is left has been captures inside this one that wait for a script in which nothing
-        hears SIGINT, as `bga capture run ... &` starts one: left to the sweep. A `bst` hears it, by its path too."""
-        inner = [(session[0], capture) for session, capture in self.owner.inner() if process_tree.answers(capture)]
+        """Whether, for `HEARD_S`, all that is left has been captures inside this one that wait for a script in whose group,
+        which their signal goes to, nothing hears SIGINT, as `bga capture run ... &` starts one: left to the sweep."""
+        inner = [(session, capture) for session, capture in self.owner.inner() if process_tree.answers(capture)]
         left = {capture for _session, capture in inner}
         deaf = self.sig == signal.SIGINT and not self.running()
         deaf = deaf and all(one in left for one in self.asked if process_tree.answers(one))
-        if deaf:
-            rows = process_tree.scan()
-            scripts = [
-                [pid for pid, row in rows.items() if row.sid == leader and not row.dead] for leader, _by in inner
-            ]
-            # an empty one: its capture is past the script, and writes its report
-            deaf = all(scripts) and all(process_tree.disposes(pid, signal.SIGINT, "SigIgn") for pid in sum(scripts, []))
+        # past its script a capture writes its report
+        deaf = deaf and all(process_tree.alive(session) for session, _capture in inner)
+        deaf = deaf and not any(map(_hears_sigint, [session[0] for session, _capture in inner]))
         self.unheard = (self.unheard or time.monotonic()) if deaf else None
         return self.unheard is not None and time.monotonic() - self.unheard >= HEARD_S
 

@@ -559,6 +559,19 @@ def test_a_script_that_ignores_ctrl_c_ends_its_step(tmp_path, why):
         assert pathlib.Path(f"{cell.mark}.over").exists(), cell.said()
 
 
+def test_a_step_no_signal_reaches_holds_no_ctrl_c(tmp_path):
+    """In a group of its own, with a handler, as `timeout 600 make` in a script is."""
+    with Cell(tmp_path, wrapper="") as cell:
+        _nested(cell, 1, True)
+        (cell.where / "level0.sh").write_text("#!/bin/sh\ntimeout 600 " + _step(500))
+        outer = cell.project / "wrapper.sh"
+        outer.write_text(outer.read_text().rstrip("\n") + " &\nwait\n")
+        cell.start()
+        cell.built(".step")
+        cell.kill(2)
+        assert cell.wait() == 130 and cell.left() == {}, cell.said()
+
+
 def test_a_deaf_script_behind_costs_another_build_nothing(tmp_path):
     with Cell(tmp_path, wrapper="", CELL_SECONDS="50", CELL_STOP_S="4") as cell:
         _nested(cell, 1, True)
@@ -577,11 +590,13 @@ def test_a_deaf_script_behind_costs_another_build_nothing(tmp_path):
         assert cell.ended() == "stopped", cell.said()
 
 
-def test_a_capture_behind_that_writes_its_report_is_waited_for(tmp_path):
+@pytest.mark.parametrize("beside", ["", "sleep 77 &\n"], ids=["alone", "a step left"])
+def test_a_capture_behind_that_writes_its_report_is_waited_for(tmp_path, beside):
     late = "report = t._dump_report\nslow = 5 * any(word.endswith('out0.json') for word in sys.argv)\n"
     late += "t._dump_report = lambda *args: time.sleep(slow) or report(*args)\n"
     with Cell(tmp_path, wrapper="", patch=late, CELL_SECONDS="50") as cell:
         _nested(cell, 1, True)
+        (cell.where / "level0.sh").write_text(f"#!/bin/sh\n{beside}bst build core.bst\n")
         outer = cell.project / "wrapper.sh"
         outer.write_text(outer.read_text().rstrip("\n") + " &\nwait\n")
         cell.start()

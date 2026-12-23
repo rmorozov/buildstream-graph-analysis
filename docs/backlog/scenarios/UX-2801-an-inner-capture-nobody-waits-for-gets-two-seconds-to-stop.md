@@ -67,7 +67,7 @@ CI, Ubuntu 26.04, 3 of 3 runners on head b10ef508b:
 10. **High · unrun-mode** - under `bga capture run ... &` a script that runs no `bst` inherits SIGINT ignored, so the inner stop's SIGINT
     ended nothing and the outer one now waited out the whole grace. GNU `timeout` gives the signal its default back, and the guard's
     cells had one in between; 26.04's does not. A: once the outer script has ended and nothing recorded runs, an inner capture whose
-    script has had nothing that hears SIGINT for 1 s is left to the sweep, as each was on main after 2 s.
+    script has had nothing in its group that hears SIGINT for 1 s is left to the sweep, as each was on main after 2 s.
 
 Pass 4, on the first answer to 10 (head 3b628f688, SIGINT put back to its default for the script), **new Highs: 0**:
 
@@ -89,6 +89,15 @@ Pass 6, on the third answer (head 89e3d9238, the SIGTERM only from a capture ins
     main sweeps nothing there. A: the outer capture decides, not the inner one, and only where main swept.
 17. **Medium · identity** - an inner capture whose parent shell was gone waited 12.3 s of a 12 s grace. A: the outer one's records say
     which are inside it, no ancestor does.
+
+Pass 7, on the fourth answer (head b31b5670a, the outer capture reads the script's whole session), **new Highs: 0**:
+
+18. **Medium · signal** - `timeout 60 sleep 25` in the script: `timeout` has a handler and a group no signal of the stop reaches, 10.3 s of
+    a 10 s grace. A: only the script's own group is read.
+19. **Medium · ordering** - a step left in the script's session cost a capture that wrote its report the report. A: past its script's end a
+    capture is waited for.
+20. **Medium · ordering** - real `/path/bst build` hit while it loads: 12.3 s of a 12 s grace, 2.2 s on main with `buildbox-run` left at 2 of
+    3 delays. Not answered: the inner stop's own defect, `UX-2963`.
 
 Found by its guard: a SIGINT that comes as `sh` forks its next step waits for that step (1 run in 100, one capture or two). The
 2 s sweep hid that for a background capture; now the grace or the next Ctrl-C ends it, as in the foreground.
@@ -155,7 +164,7 @@ who is waited for   the asked captures not at all; a stopped one too; a traced o
 who is told         a stopped capture and not its `bst`; SIGINT to one that ignores it; one in the script's group left out; at SIGINT
                     alone; its `bst` at SIGTERM as well; one that catches SIGTERM alone taken for none; a shim that keeps SIGINT ignored
 who is given up     no one; one with a `bst` by its path; one past its script; one of two; one with a capture in it; a `bst` whose
-                    shim is gone
+                    shim is gone; none for a handler out of the script's group
 what is a press     the end of a stop's own grace; every SIGTERM; no signal in the second after a grace
 ```
 

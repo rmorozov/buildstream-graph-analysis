@@ -1484,7 +1484,26 @@ bga_run_make() {
     esac
     if [ -z "$auth" ] || [ "$bga_mode" = off ]; then bga_make_exec "$@"; fi
     # A refused pool is never read: make gets -2,-2 and its own argv, as it would with that pool's fds closed.
-    if ! bga_trusted "$auth"; then bga_auth_word -2,-2; bga_make_exec "$@"; fi
+    # UX-2391: with a -jN make would run beside an earlier `fifo:` word's live pool: that word is its pool then. Never
+    # past -2,-2, a make's own refusal, nor an earlier pair, whose numbers may since be another pipe's.
+    if ! bga_trusted "$auth"; then
+        bga_live=
+        bga_mw=
+        if bga_make_scan "$@"; then
+            case $bga_mw in
+                '' | 1) ;;
+                *) for flag in ${MAKEFLAGS:-}; do
+                    case $flag in
+                        --) break ;;
+                        --jobserver-auth=-2,-2 | --jobserver-fds=-2,-2) bga_live= ;;
+                        --jobserver-auth=fifo:* | --jobserver-fds=fifo:*) ! bga_trusted "${flag#*=}" || bga_live=${flag#*=} ;;
+                    esac
+                done ;;
+            esac
+        fi
+        bga_auth_word "${bga_live:--2,-2}"
+        [ -n "$bga_live" ] || bga_make_exec "$@"
+    fi
     bga_make_scan "$@" || bga_make_exec "$@"
     bga_big=
     case $bga_mw in

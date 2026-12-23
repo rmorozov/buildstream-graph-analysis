@@ -1378,7 +1378,23 @@ def _started(sampler, series: str) -> Optional[threading.Thread]:
     return thread
 
 
-class HostSampler:
+class NotOurs(OSError):
+    """UX-2633: a samples file this capture could not open: what is there, if anything, another build wrote."""
+
+
+class _Samples:
+    """A sampler's file: the first error the OS gave it is kept (UX-2684)."""
+
+    path: str
+    refused: Optional[OSError] = None
+
+    def _refuse(self, error: OSError) -> None:
+        if self.refused is None:
+            error.filename = self.path  # a refused write names none
+            self.refused = error
+
+
+class HostSampler(_Samples):
     """A background thread writing one JSON object per sample.
 
     **The clock is the trace's own.** `hook.c` stamps every record with
@@ -1410,7 +1426,8 @@ class HostSampler:
     def __enter__(self):
         try:
             self._handle = open(self.path, "w", encoding="utf-8")
-        except OSError:
+        except OSError as error:
+            self._refuse(NotOurs(error.errno, error.strerror))
             return self
         first = read_host_sample()
         header = {
@@ -1440,8 +1457,10 @@ class HostSampler:
         if self._thread is not None:
             self._thread.join(timeout=self.interval_s + 1.0)
         if self._handle is not None:
-            with contextlib.suppress(OSError):
+            try:
                 self._handle.close()
+            except OSError as error:
+                self._refuse(error)
         return False
 
     def _write(self, row: dict) -> None:
@@ -1450,7 +1469,9 @@ class HostSampler:
         try:
             self._handle.write(json.dumps(row, separators=(",", ":")) + "\n")
             self._handle.flush()
-        except (OSError, ValueError):
+        except OSError as error:
+            self._refuse(error)
+        except ValueError:  # closed under a thread the join gave up on
             pass
 
     def _run(self) -> None:
@@ -1579,7 +1600,7 @@ def element_cpu_series(rows: list, cap: int = ELEMENT_CPU_SERIES_CAP) -> dict:
     }
 
 
-class ElementCpuSampler:
+class ElementCpuSampler(_Samples):
     """`UX-893`/`UX-1314`: utime+stime of every host process under each sandbox, per tick.
 
     A sandbox's root is the host pid the shim execs `bwrap` with (its
@@ -1616,7 +1637,8 @@ class ElementCpuSampler:
     def __enter__(self):
         try:
             self._handle = open(self.path, "w", encoding="utf-8")
-        except OSError:
+        except OSError as error:
+            self._refuse(NotOurs(error.errno, error.strerror))
             return self
         # No contract id: an intermediate read only by `attach_element_cpu_series`.
         self._write(
@@ -1636,8 +1658,10 @@ class ElementCpuSampler:
         if self._thread is not None:
             self._thread.join(timeout=self.interval_s + 1.0)
         if self._handle is not None:
-            with contextlib.suppress(OSError):
+            try:
                 self._handle.close()
+            except OSError as error:
+                self._refuse(error)
         return False
 
     def _write(self, row: dict) -> bool:
@@ -1647,7 +1671,10 @@ class ElementCpuSampler:
             try:
                 self._handle.write(json.dumps(row, separators=(",", ":")) + "\n")
                 self._handle.flush()
-            except (OSError, ValueError):
+            except OSError as error:
+                self._refuse(error)
+                return False
+            except ValueError:
                 return False
         return True
 
@@ -4008,6 +4035,11 @@ def run_traced_build(
                                     (admission_pool_size, admission_ranking_source, captured_jobserver_ledger),
                                     failed,
                                 )
+                            for path, series in ((host_samples_path, sampler), (cpu_samples_path, cpu_sampler)):
+                                if (error := getattr(series, "refused", None)) is not None:  # UX-2684
+                                    failed.append((path, error))
+                                    if isinstance(error, NotOurs):  # `bga analyze` reads a host series by its place
+                                        _discard(path)
                             for target, error in failed:  # said here: a refused raw log may be what is raised
                                 why = (
                                     error if getattr(error, "errno", 1) or not error.args else error.args[0]
@@ -13244,6 +13276,10 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(refusal, file=sys.stderr)
             return NO_BST_BUILD_EXIT
         trace_short = _trace_disk_filled(lost_books, args.project_dir)
+        if any(
+            isinstance(error, NotOurs) and target == cpu_samples_path for target, error in lost_books
+        ) or not os.path.isfile(cpu_samples_path):
+            cpu_samples_path = None  # UX-2633: the rows there are another build's, or a device without an end
         wrapped_log_path = _readable_log(wrapped_log_path)
         if not is_bst_command(cmd):
             # UX-1322: every read below wants the `bst` argv, not the wrapper's.

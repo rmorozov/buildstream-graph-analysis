@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 251's breaker pass on the head joined with `UX-2440`, 2026-12-23, pre-existing | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_refused_samples_file_is_named.py`
 
 ## Motivation
 
@@ -16,6 +16,10 @@ surfaces: `HostSampler`, `ElementCpuSampler` and `_run_and_report`'s `lost_books
 inputs: refused at the open, at the header, mid build, and once with the space back after it; each sampler alone
 gap: `_write` returns whether a row landed and nobody keeps the answer
 track: judgement
+
+## Decision
+
+Taken with [UX-2633](UX-2633-an-old-samples-file-is-reported-as-this-builds.md)'s, whose Route, Invariant and Attacks hold for both.
 
 ## Required Fix
 

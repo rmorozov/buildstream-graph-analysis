@@ -157,6 +157,7 @@ def _read_usage_s(path: str) -> Optional[float]:
 
 #: UX-2666: how long a due memory withdraw waits in its tick for a token some make returns.
 TOKEN_WAIT_S = 0.1
+NO_RETURN_S = 120.0  # UX-2658: twice the minute a taken token comes back in (`RECENT_S`); then bst's floor is back
 
 
 class PoolController:
@@ -303,6 +304,8 @@ class PoolController:
         self.scarce: Optional[int] = psi_paths.get("scarce")  # UX-2670: the byte bst reads
         self._scarce = False  # what it said last
         self._before_memory = 0  # UX-2670: the pool before memory took from it, until it is that wide again
+        #: UX-2658: the widest it has been since, how long only builds were wanting for more, the last tick's clock
+        self._regrown: Optional[tuple[int, float, float]] = None
         self._ticketed = self.tickets is not None  # UX-2356: a final row's count is None when no ticket FIFO was opened
         if self.tickets is not None:
             os.set_blocking(self.tickets, False)
@@ -463,7 +466,7 @@ class PoolController:
         if self._since_add is not None and self._since_add <= self._quiet:
             self._quiet, self._since_add = min(2 * self._quiet, QUIET_MAX_TICKS), None
         self._since_memory = 0
-        self._before_memory = max(self._before_memory, self.pool + 1)
+        self._before_memory, self._regrown = max(self._before_memory, self.pool + 1), None
 
     def _own_demand(self, psi_mem10: Optional[float]) -> Optional[tuple[str, str, str]]:
         """UX-2140: own < target, an empty vault, 2 ticks in a row, the quiet window past, the gate: one token in."""
@@ -606,11 +609,16 @@ class PoolController:
         return row
 
     def _say_scarce(self, row: dict, psi_mem10: Optional[float]) -> None:
-        """UX-2670: `1` while memory binds the pool, and from a memory withdraw until it is as wide again as before it or
-        as the capacity; else `0`. bst keeps its floor of builds only at `0`: past it a freed token widens a make."""
+        """UX-2670: `1` while memory binds the pool, and from a memory withdraw until it is as wide again as before it, or
+        for `NO_RETURN_S` only builds were wanting for a return (UX-2658: they may never come); else `0`. bst keeps its
+        floor of builds only at `0`: past it a freed token widens a make."""
         if self.scarce is None or self.memory_gate is None:
             return
-        if self.pool >= min(self._before_memory, self.capacity - 1):
+        now = self.memory_gate.clock()
+        widest, waited, at = self._regrown or (self.pool, 0.0, now)
+        waited = 0.0 if self.pool > widest else waited + (now - at) * self.memory_gate.lacks_builds
+        self._regrown = (max(self.pool, widest), waited, now)
+        if self.pool >= self._before_memory or waited > NO_RETURN_S:
             self._before_memory = 0
         binds = self.memory_gate.binds(psi_mem10 is not None and psi_mem10 > self.memory_psi_bound)
         self._scarce = row["scarce"] = binds or self._before_memory > 0

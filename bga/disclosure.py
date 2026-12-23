@@ -308,6 +308,11 @@ VOCABULARIES = {
     "schema": Vocabulary(re.compile(r"[a-z0-9-]+/v\d+"), None),
     "producer": Vocabulary(frozenset({"bga"}), None),
     "version": Vocabulary(re.compile(r"\d+(?:\.\d+)*(?:[.+-][\w.]+)?"), None),
+    "invocation": Vocabulary(re.compile(r"-?\d+|None"), None),  # `str` of a sandbox's number, or of a row without one
+    # as buildstream.conf spells one
+    "cache_size": Vocabulary(
+        re.compile(r"infinity|\d+(?:\.\d+)?\s*[KMGTkmgt]?i?[Bb]?|\d+(?:\.\d+)?\s*%"), "b-", numbers=True
+    ),
     "clock": Vocabulary(frozenset({"CLOCK_MONOTONIC"}), None),
     "mem_bound_by": Vocabulary(frozenset({"meminfo", "cgroup"}), None),
     "coverage": Vocabulary(frozenset({"spine+hook", "spine-only", "hook-only"}), None),
@@ -531,11 +536,11 @@ POLICIES = {
         "cache_capacity.cache_used_source": "B:provenance",
         "cache_capacity.cachedir": "A",
         "cache_capacity.config_path": "A",
-        "cache_capacity.low_watermark_declared": "C",
+        "cache_capacity.low_watermark_declared": "B:cache_size",
         "cache_capacity.quota_bytes": "C",
-        "cache_capacity.quota_declared": "C",
+        "cache_capacity.quota_declared": "B:cache_size",
         "cache_capacity.reserved_bytes": "C",
-        "cache_capacity.reserved_declared": "C",
+        "cache_capacity.reserved_declared": "B:cache_size",
         "cache_capacity.volume_free_bytes": "C",
         "cache_capacity.volume_total_bytes": "C",
         "pipeline_overhead[].phase": "B:phase",
@@ -817,8 +822,8 @@ POLICIES = {
         "element_attribution.unresolved_bucket": "A",
         "element_attribution.recognized_elements[]": "A",
         "element_attribution.note": "F",
-        "invocation_correlation.ambiguous[]": "C",
-        "invocation_correlation.unmatched[]": "C",
+        "invocation_correlation.ambiguous[]": "B:invocation",
+        "invocation_correlation.unmatched[]": "B:invocation",
         "invocation_correlation.certain": "C",
         "invocation_correlation.ruled_out_by_logs": "C",
         "invocation_correlation.by_commands": "C",
@@ -1094,7 +1099,14 @@ def _vocabulary(klass: str) -> Optional[Vocabulary]:
     return VOCABULARIES[klass[2:]] if klass.startswith("B:") else None
 
 
+def measures(value: Any) -> bool:
+    """UX-2715: a class C value is a number or a boolean; words there are not a measurement, whatever the path is called."""
+    return isinstance(value, (int, float))
+
+
 def _refused(klass: str, value: Any) -> bool:
+    if klass == "C":
+        return not measures(value)
     vocab = _vocabulary(klass)
     return vocab is not None and value is not None and vocab.fallback is None and not vocab.admits(value)
 
@@ -1165,7 +1177,8 @@ def walk(node: dict, value: Any, path: str) -> Iterator[Gap]:
     elif "." not in node:
         yield Gap(path, "a value where the policy names none")
     elif _refused(node["."], value):
-        yield Gap(path, f"value {value!r} is not on its allowlist")
+        why = "is words where the policy says a measurement" if node["."] == "C" else "is not on its allowlist"
+        yield Gap(path, f"value {value!r} {why}")
 
 
 def gaps(member: str, contract: Optional[str], documents: list) -> list[Gap]:

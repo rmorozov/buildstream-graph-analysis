@@ -129,7 +129,7 @@ class TestTheWrapperRecordsThePair:
 
 
 class TestTheInhibitors:
-    def test_both_layers_wrap_the_command_when_present(self, monkeypatch):
+    def test_each_installed_inhibitor_is_its_own_command(self, monkeypatch):
         monkeypatch.setattr(
             suspend,
             "available",
@@ -138,10 +138,10 @@ class TestTheInhibitors:
                 "gnome-session-inhibit": "/usr/bin/gnome-session-inhibit",
             },
         )
-        argv = suspend.inhibit_argv(["bst", "build", "all.bst"])
-        assert argv[:4] == ["/usr/bin/systemd-inhibit", "--what=sleep:shutdown", "--why=bga capture", "--who=bga"]
-        assert argv[4:7] == ["/usr/bin/gnome-session-inhibit", "--inhibit", "idle"]
-        assert argv[-3:] == ["bst", "build", "all.bst"]
+        assert suspend.inhibitors() == [
+            ["/usr/bin/systemd-inhibit", "--what=sleep:shutdown", "--why=bga capture", "--who=bga"],
+            ["/usr/bin/gnome-session-inhibit", "--inhibit", "idle"],
+        ]
 
     def test_a_headless_machine_gets_the_half_that_applies(self, monkeypatch):
         monkeypatch.setattr(
@@ -152,13 +152,11 @@ class TestTheInhibitors:
                 "gnome-session-inhibit": None,
             },
         )
-        argv = suspend.inhibit_argv(["bst", "build"])
-        assert "gnome-session-inhibit" not in " ".join(argv)
-        assert argv[0] == "/usr/bin/systemd-inhibit"
+        assert [argv[0] for argv in suspend.inhibitors()] == ["/usr/bin/systemd-inhibit"]
 
     def test_a_machine_with_neither_says_so_and_runs_anyway(self, monkeypatch):
         monkeypatch.setattr(suspend, "available", lambda: {"systemd-inhibit": None, "gnome-session-inhibit": None})
-        assert suspend.inhibit_argv(["bst", "build"]) == ["bst", "build"]
+        assert suspend.inhibitors() == []
         notice = suspend.unavailable_notice()
         assert notice and "Running anyway" in notice
         assert "detected either way" in notice

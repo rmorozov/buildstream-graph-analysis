@@ -115,6 +115,11 @@ A disk that fills during the build leaves the report of what had run, its run ma
 started as `/path/to/bst` has its Plane 1 figures, where `bga analyze` said `Total Duration: 0.0s` (`UX-2681`).
 `BGA_ADMISSION=1` with `--jobserver` now exits `2`, and so does the pilot kit's `PILOT_ADMISSION=on` with
 `PILOT_JOBSERVER` not `off`; unset them.
+`--inhibit` holds the sleep locks beside the build, not around it: Ctrl-C reaches `bst` under GNOME, and a lock the desktop
+refuses is one line and a build without it, where the run ended `1` with no build (`UX-2530`). A `--cpu-samples` or
+`--host-samples` file that cannot be written is named in `lost_records` and the finished build exits `1`; an old one left
+there is not read as this build's (`UX-2633`, `UX-2684`). `bga wrap` exits `2` before the build when nothing runs from the
+temp dir (`UX-2554`), and a refused `bga snapshot` leaves no run directory (`UX-2552`).
 
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1

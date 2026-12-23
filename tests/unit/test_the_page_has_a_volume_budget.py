@@ -404,7 +404,8 @@ BUDGETS = (
     # copy controls: nodes 8,070 -> 8,080, controls 1,192 -> 1,195 (xl_both 8,079, 1,195). The walk's sweep
     # knee and configured-builders dots: nodes 8,080 -> 8,085 (xl_both 8,082).
     # Round 175 (owner card, ~2% over the reading): nodes 8,085 -> 8,450; review rework, same rule: words 14,100 -> 14,550, controls 1,195 -> 1,220 (xl_both 14,265, 1,197).
-    (4_100, 46_822, 14_550, 1_220, 8_450),
+    # `UX-2841` (owner-call default, ~1% over the reading): words 14,550 -> 14,850 - the slot-saving card and its provenance claim on a capacity-bound run (xl_both 14,692).
+    (4_100, 46_822, 14_850, 1_220, 8_450),
 )
 
 

@@ -1409,8 +1409,8 @@ _WHATIF_HINTS = {
                 "reason the headline's scheduling gap is.",
             },
             "at_builders": {
-                "description": "On a capacity-bound run, the same selection replayed at the run's own builders "
-                "(`UX-2841`). Absent on any other: there the critical path is the wall.",
+                "description": "On a capacity-bound run, the same selection replayed at the run's own builders. "
+                "Absent on any other: there the critical path is the wall.",
                 "properties": {
                     "builders": {"description": "The builders the replay had, the run's own."},
                     "baseline_makespan_us": {
@@ -2044,8 +2044,8 @@ _JOIN_ITEM_PROPERTIES = {
     },
     "runq_us": {
         QUANTITY: "duration_us",
-        "description": "Time the element's processes were ready to run with no core free, summed over them "
-        "(`UX-2570`). Beside the CPU of the same processes it tells an element starved by a full host from one that waits on "
+        "description": "Time the element's processes were ready to run with no core free, summed over them. "
+        "Beside the CPU of the same processes it tells an element starved by a full host from one that waits on "
         "something else. Null when no process was measured, never 0.",
     },
     "runq_cpu_us": {

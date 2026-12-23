@@ -35,7 +35,7 @@ import os
 import statistics
 from typing import Optional
 
-from . import hostinfo, junction_rollup, sweep_curve
+from . import hostinfo, junction_rollup, sources, sweep_curve
 from . import shown as qty
 from .cache_effectiveness import (
     HEALTHY_HIT_RATIO,
@@ -1275,8 +1275,9 @@ def _shared_source_findings(result: AnalysisResult) -> list[dict]:
     headline = blast.get('headline')
     if not headline:
         return []
-    top = (blast.get('rows') or [{}])[0]
-    reach, of = top.get('blast_count'), blast.get('element_count')
+    of = blast.get('element_count')
+    top = sources.monorepo_row(blast.get('rows') or [], of) or {}  # UX-2849: the row the headline names
+    reach = top.get('blast_count')
     return [
         _finding(
             'shared-source-blast',

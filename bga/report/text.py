@@ -540,11 +540,19 @@ def _format_resource_blast(result, full_sections=frozenset()) -> list[str]:
     # eighty lines of table.
     shown = rows if 'sources' in full_sections else rows[:_SHARED_SOURCE_ROWS]
     hidden_rows = len(rows) - len(shown)
-    for row in shown:
-        cost = "unmeasured" if row['measured_us'] is None else f"{row['measured_us'] / US_PER_S:.0f}s"
-        identity = row['identity']
-        share = f"/{total}" if total else ""
-        numbers = f"{row['direct_count']:>7}{str(row['blast_count']) + share:>9}{cost:>11}"
+    for row, identity in zip(shown, sources.shared_labels(rows)):
+        estimated = row['blast_count'] is not None
+        cost = (
+            "-"
+            if not estimated
+            else "unmeasured"
+            if row['measured_us'] is None
+            else f"{row['measured_us'] / US_PER_S:.0f}s"
+        )
+        reach = (
+            f"{row['blast_count']}/{total}" if estimated and total else str(row['blast_count'] if estimated else "-")
+        )
+        numbers = f"{row['direct_count']:>7}{reach:>9}{cost:>11}"
         # UX-192: the identity is the join key - `bga blast <identity>`
         # is the next command a reader types - so it is never elided.
         # An identity too wide for the column takes its own line and the
@@ -567,7 +575,7 @@ def _format_resource_blast(result, full_sections=frozenset()) -> list[str]:
                 f"{sources.format_kind_split(row.get('building_count', row['blast_count']), row.get('assembling_count', 0))}"
                 f": {kinds}"
             )
-        if row['measured_elements'] < row['blast_count']:
+        if estimated and row['measured_elements'] < row['blast_count']:
             lines.append(
                 f"      measured for {row['measured_elements']} of "
                 f"{row['blast_count']} - the rest did not run in this build"

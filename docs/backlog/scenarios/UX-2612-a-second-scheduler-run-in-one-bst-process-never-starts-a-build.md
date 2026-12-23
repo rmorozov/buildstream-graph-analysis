@@ -29,6 +29,24 @@ track: judgement
 
 A run that ended leaves nothing of the patch's queued for the next one.
 
+## Decision
+
+```text
+Route:     `_woken` returns when no build runs, as `_looked` does. The last build's release queued the harvest that takes
+             whatever is ready on bst's own slot, so nothing waits for that wake.
+Rejected:  - Clear `_sched_handle` at the run's end: bst's field, on a path the patch does not wrap.
+Files:     tools/jobserver/bst_scheduler.py
+Size:      2 added, tests aside
+Guard:     tests/unit/test_a_second_scheduler_run_starts_its_builds.py
+Mutation:  the wake queues on a stopping loop again
+Class:     product
+Invariant: a ready build with none running is started by bst's own slot, never by a token
+Proof:     is anyone waiting for this wake: with none running `reserve` takes the slot and never refuses, so no reader is
+             armed for that state, and one armed before is stale.
+Residual:  none
+Split:     with UX-2760, the same function
+```
+
 ## Out of Scope
 
 A second run started by a client of bst's Python API.
@@ -37,3 +55,8 @@ A second run started by a client of bst's Python API.
 
 Two runs in one process, the token home in the first one's last iteration: the second starts 3 of 3. Mutation: the wake
 queues on a stopping loop again (red).
+
+## Attacks
+
+Breaker design pass with `UX-2760`'s, `def11b71a`: none. Two runs start 3 and 3 (main 3 and 0, `two_runs.py`); in 10,000 walks no
+ready build that fits sat with none running, another queue's jobs holding slots included.

@@ -314,6 +314,8 @@ class TokenResources:
         loop, self._armed = self._armed, None
         if loop is not None:
             loop.remove_reader(self.fd)
+            if self.running == 0:  # UX-2612: as `_looked`; a `_sched` on a stopping loop leaves the next run its dead handle
+                return
             if self.running >= self.floor:
                 self._look = (loop, loop.call_later(GRACE_S, self._looked, _readable(self.fd)))
                 return

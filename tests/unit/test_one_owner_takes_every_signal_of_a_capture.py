@@ -346,7 +346,7 @@ def test_a_report_that_fails_after_the_signal_keeps_its_status(tmp_path):
         (cell.where / "gone").rename(cell.where / "elsewhere")
         cell.kill(TERM)
         assert cell.wait() == 128 + TERM
-        assert "bga: after SIGTERM: " in cell.said()
+        assert "Interrupted (SIGTERM)" in cell.said() and "the report could not be written to" in cell.said()
         assert cell.left() == {}
 
 

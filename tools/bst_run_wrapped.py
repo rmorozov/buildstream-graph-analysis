@@ -586,6 +586,8 @@ SHIM_LOG_ENV = "BGA_BST_SHIM_LOG"
 SHIM_DIR_ENV = "BGA_BST_SHIM_DIR"
 SHIM_INHIBIT_ENV = "BGA_BST_SHIM_INHIBIT"
 MORE_BUILDS_NAME = "more-builds.txt"
+LOG_WHOLE_NAME = "log-whole"  # there until the shim's log is refused, then renamed to one of these and its errno
+LOG_STOPPED_NAME, LOG_SHORT_NAME = "log-stopped-", "log-short-"
 SHIMS_NAME = "shims.txt"  # UX-1931: `pid start` of each `bst` a shim ran, and of the recording shim
 SHIM_MARK_ENV = "BGA_BST_SHIM_RAN"  # in the environment of each `bst` a shim starts: that shim's directory and pid
 STOPPING_NAME = "stopping"  # made before the shims' records are read; a shim records itself, then looks for it
@@ -679,29 +681,86 @@ def shim_main(argv: list[str]) -> int:
         try:
             fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
         except FileExistsError:
-            with open(os.path.join(shim_dir, MORE_BUILDS_NAME), "a", encoding="utf-8") as handle:
-                handle.write(" ".join(["bst", *argv]) + "\n")
+            try:
+                with open(os.path.join(shim_dir, MORE_BUILDS_NAME), "a", encoding="utf-8") as handle:
+                    handle.write(" ".join(["bst", *argv]) + "\n")
+            except OSError as error:  # a full disk is no reason to run no `bst`
+                with contextlib.suppress(OSError):
+                    _to_stderr(f"bga: `bst {' '.join(argv)}` runs and is not captured ({error.strerror}).")
+        except OSError as error:  # no log to open, and so no build
+            _mark_refused(os.path.join(shim_dir, LOG_WHOLE_NAME), error)
+            with contextlib.suppress(OSError):
+                _to_stderr(f"bga: `bst {' '.join(argv)}` was not started: its log was refused ({error.strerror}).")
+            return 1
         else:
             return capture_owner.entry(lambda: _record_build(argv, shim_dir, fd), process=True, dies=True)
     os.execv(real, ["bst", *argv])
     return 127
 
 
+def _mark_refused(whole: Optional[str], error: OSError, stopped: bool = True) -> None:
+    """UX-2682: told at once, so a signal or a kill cannot lose it, and by a rename, which a full disk takes."""
+    if whole:
+        told = os.path.join(os.path.dirname(whole), f"{LOG_STOPPED_NAME}{error.errno}")
+        with contextlib.suppress(OSError):
+            os.rename(whole, told)
+        if not stopped:
+            with contextlib.suppress(OSError):
+                os.rename(told, os.path.join(os.path.dirname(whole), f"{LOG_SHORT_NAME}{error.errno}"))
+
+
+def _refusal(shim_dir: str, returncode: Optional[int]) -> Optional["LogRefused"]:
+    """What a shim's mark says of its log."""
+    for name in os.listdir(shim_dir):
+        kind, _dash, code = name.rpartition("-")
+        if f"{kind}-" in (LOG_STOPPED_NAME, LOG_SHORT_NAME) and code.isdigit():
+            error = OSError(int(code), f"the log of the build under the wrapper was refused: {os.strerror(int(code))}")
+            return LogRefused(error, returncode, stopped=f"{kind}-" == LOG_STOPPED_NAME)
+    return None
+
+
+@contextlib.contextmanager
+def closed_after(out_f):
+    """`out_f`, closed; a full disk refuses that again, which must not replace what the body raised."""
+    try:
+        yield out_f
+    except BaseException:
+        with contextlib.suppress(OSError):
+            out_f.close()
+        raise
+    out_f.close()
+
+
 def _record_build(argv: list[str], shim_dir: str, log_fd: int) -> int:
     # The recorded argv stays `bst ...`; the launch finds the real one on a PATH without the shim.
     env = dict(os.environ, PATH=os.pathsep.join(_path_without(shim_dir)))
     inhibit = bool(os.environ.get(SHIM_INHIBIT_ENV))
-    capture_owner.current().shims = os.path.join(shim_dir, SHIMS_NAME)
-    with os.fdopen(log_fd, "w", encoding="utf-8") as out_f:
-        return run_wrapped(os.getcwd(), ["bst", *argv], out_f, env=env, inhibit=inhibit)
+    owner = capture_owner.current()
+    owner.shims = os.path.join(shim_dir, SHIMS_NAME)
+    owner.log_mark = os.path.join(shim_dir, LOG_WHOLE_NAME)
+    try:
+        with closed_after(os.fdopen(log_fd, "w", encoding="utf-8")) as out_f:
+            return run_wrapped(os.getcwd(), ["bst", *argv], out_f, env=env, inhibit=inhibit)
+    except LogRefused as refused:
+        _mark_refused(owner.log_mark, refused, refused.stopped)
+        ended = "was stopped" if refused.stopped else "finished"
+        _to_stderr(f"bga: `bst {' '.join(argv)}` {ended}: its log was refused ({refused.strerror}).")
+        return refused.returncode or int(refused.stopped)
 
 
-def run_wrapper_command(project_dir: str, cmd: list, log_path: str, env=None, shim_root: Optional[str] = None) -> int:
+def run_wrapper_command(
+    project_dir: str,
+    cmd: list,
+    log_path: str,
+    env=None,
+    shim_root: Optional[str] = None,
+) -> int:
     """Run a non-`bst` `cmd` with the `bst` shim first on PATH; its exit code.
 
     `shim_root`: a directory to hold the shim (the capture's scratch), else a temporary one.
     `SHIM_INHIBIT_ENV` in `env` asks the shim for `run_wrapped(inhibit=True)`.
-    Raises `NoBstBuild` when no `bst build` ran, so `log_path` was never written.
+    Raises `LogRefused`, with `cmd`'s exit code, when the shim's build had its log refused, whatever `cmd` made of that;
+    `NoBstBuild` when no `bst build` ran, so `log_path` was never written.
     """
     env = dict(os.environ if env is None else env)
     log_path = os.path.abspath(log_path)
@@ -711,6 +770,8 @@ def run_wrapper_command(project_dir: str, cmd: list, log_path: str, env=None, sh
         shim_dir = os.path.abspath(os.path.join(shim_root, "bst-shim"))
         os.makedirs(shim_dir, exist_ok=True)
         write_bst_shim(shim_dir)
+        with contextlib.suppress(OSError):
+            open(os.path.join(shim_dir, LOG_WHOLE_NAME), "w").close()
         with contextlib.suppress(FileNotFoundError):
             os.remove(log_path)
         env["PATH"] = shim_dir + os.pathsep + env.get("PATH", "")
@@ -723,20 +784,24 @@ def run_wrapper_command(project_dir: str, cmd: list, log_path: str, env=None, sh
             owner.building = True
             try:
                 returncode = wait_open(proc, owner)
-            except BaseException:
+            except BaseException as error:
                 with contextlib.suppress(OSError):  # before the first read of the records
                     open(os.path.join(shim_dir, STOPPING_NAME), "w").close()
                 shutdown_build_group(proc, emit=_to_stderr, rest=lambda: _recorded(shims))
+                refused = _refusal(shim_dir, None)
+                if refused is not None:
+                    raise error from refused
                 raise
             finally:
                 owner.building = False
                 owner.builds.update(_recorded(shims))  # the scratch that holds them goes before the sweep
+        refused = _refusal(shim_dir, returncode)
         try:
             with open(os.path.join(shim_dir, MORE_BUILDS_NAME), encoding="utf-8") as handle:
                 more = [line.strip() for line in handle if line.strip()]
         except OSError:
             more = []
-    if not os.path.exists(log_path):
+    if refused is None and not os.path.exists(log_path):
         raise NoBstBuild(cmd, returncode)
     if more:
         print(
@@ -744,6 +809,8 @@ def run_wrapper_command(project_dir: str, cmd: list, log_path: str, env=None, sh
             f"only the first is captured (not captured: {'; '.join(more)}).",
             file=sys.stderr,
         )
+    if refused is not None:
+        raise refused
     return returncode
 
 
@@ -767,6 +834,14 @@ class Launched(list):
         super().__init__(cmd)
         self.launch = list(launch)
         self.keeper: Optional[tuple] = None
+
+
+class LogRefused(OSError):
+    """The OS refused the wrapped log: `returncode`, the build's own, and whether that `stopped` it. The log is a prefix."""
+
+    def __init__(self, error: OSError, returncode: Optional[int], stopped: bool):
+        super().__init__(error.errno, error.strerror or str(error), error.filename)
+        self.returncode, self.stopped = returncode, stopped
 
 
 def _read_to_eof(stream, owner, emit, begun: bytearray) -> None:
@@ -820,6 +895,11 @@ class _Log:
                 self.room.register(self.fd, select.POLLOUT)
                 self.waits = True
 
+    def refused(self, error: BaseException, returncode: Optional[int], stopped: bool) -> None:
+        """`LogRefused` when `error` is this log's own fault in a build that ran; else nothing."""
+        if isinstance(error, OSError) and error is self.fault and returncode is not None:
+            raise LogRefused(error, returncode, stopped=stopped) from error
+
     def write(self, line: str, wait: Optional[Callable]) -> None:
         text = f"[wrapper][{_now_str()}] INFO: {line}\n"
         if not self.waits:
@@ -866,7 +946,11 @@ class _Log:
             self.fault, self.owed = self.fault or error, b""
 
     def emit(self, line: str) -> None:
-        self.write(line, self._waited)
+        try:
+            self.write(line, self._waited)
+        except OSError as error:
+            self.fault = LogRefused(error, None, stopped=True)  # what it stays when no build had started
+            raise self.fault from error
         # Also echo live to this process's own stderr - without this, a
         # real build failure is completely silent to whatever's watching
         # this process (e.g. a CI job log), since every line otherwise
@@ -882,6 +966,7 @@ class _Log:
             self.write(line, None)
         except OSError as error:
             self.fault = self.fault or error
+            _mark_refused(self.owner.log_mark, error)
         with contextlib.suppress(OSError):
             _to_stderr(line)
 
@@ -971,12 +1056,17 @@ def run_wrapped(project_dir: str, cmd: list, out_f, env=None, inhibit: bool = Fa
             log.settle()
         if log.fault is not None and not isinstance(error, OSError):
             raise error from log.fault  # the caller names the log the OS refused
+        log.refused(error, proc.returncode, stopped=True)
         raise
     finally:
         owner.building = False
 
-    emit(_clock_line("end", suspend.clocks()))
-    emit(f"Return code: {proc.returncode}")
+    try:
+        emit(_clock_line("end", suspend.clocks()))
+        emit(f"Return code: {proc.returncode}")
+    except OSError as error:
+        log.refused(error, proc.returncode, stopped=False)
+        raise
     return proc.returncode
 
 
@@ -996,15 +1086,18 @@ def main(argv: Optional[list] = None) -> int:
     if not cmd:
         parser.error("no command given (pass it after --, e.g. -- bst build all.bst)")
 
-    if not is_bst_command(cmd):
-        try:
+    try:
+        if not is_bst_command(cmd):
             return run_wrapper_command(args.project_dir, cmd, args.output_log)
-        except NoBstBuild as refusal:
-            print(refusal, file=sys.stderr)
-            return NO_BST_BUILD_EXIT
-    with open(args.output_log, "w", encoding="utf-8") as out_f:
-        returncode = run_wrapped(args.project_dir, cmd, out_f)
-
+        with closed_after(open(args.output_log, "w", encoding="utf-8")) as out_f:
+            returncode = run_wrapped(args.project_dir, cmd, out_f)
+    except NoBstBuild as refusal:
+        print(refusal, file=sys.stderr)
+        return NO_BST_BUILD_EXIT
+    except LogRefused as short:
+        ended = "was stopped" if short.stopped else "finished"
+        _to_stderr(f"Error: the build {ended} and {args.output_log} is cut short: {short.strerror}")
+        return short.returncode or 1
     return returncode
 
 

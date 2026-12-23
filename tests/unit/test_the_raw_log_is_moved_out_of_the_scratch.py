@@ -290,7 +290,7 @@ class TestAFullDestinationKeepsTheTrace:
 
 
 def _kept_path(message):
-    return message.split("the complete trace is kept at ", 1)[1].split()[0]
+    return message.split("the trace is kept at ", 1)[1].split()[0]
 
 
 def _failed_capture(tmp_path, monkeypatch, body, raw_log=None, fail=_no_space):
@@ -317,6 +317,7 @@ class TestAnUnpublishedTraceKeepsItsScratch:
         refusal, raw_log = _failed_capture(tmp_path, monkeypatch, b"START pid=9\n" * 100)
         kept = _kept_path(str(refusal))
         assert open(kept, "rb").read() == b"START pid=9\n" * 100
+        assert (refusal.kept, refusal.returncode) == (kept, 0), "what the report is read from"
         assert os.stat(kept).st_mode & 0o777 == 0o600
         scratch = os.path.dirname(kept)
         assert os.stat(scratch).st_mode & 0o777 == 0o700

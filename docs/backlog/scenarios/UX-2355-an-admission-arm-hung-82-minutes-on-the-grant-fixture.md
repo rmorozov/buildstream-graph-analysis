@@ -54,3 +54,5 @@ Ten consecutive `auto-adm` builds of examples/21 complete; a wait past its bound
 Closed by `UX-2611`, not by its Acceptance Test: the arm that hung is gone. `BGA_ADMISSION=1` now exits 2 before a build
 starts, so no capture can wait on an admission token. The hang was reproduced (12 of 18 above) and has a cause that fits;
 the cancelled run's own ledger was never read. `graviton_arms.sh grant` runs `off`, `auto` and `patched`.
+
+No mutation of its own: the code is deleted, and `UX-2611` holds the refusal's table.

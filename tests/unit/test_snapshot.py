@@ -79,6 +79,8 @@ def recorded(monkeypatch, a_bst_on_path):
         calls.append(argv)
         run_dir = argv[argv.index("--run-dir") + 1]
         os.makedirs(run_dir, exist_ok=True)
+        with open(os.path.join(run_dir, "run-context.json"), "w") as handle:
+            handle.write("{}")  # as every finished extraction does
         with open(os.path.join(os.path.dirname(run_dir), PLANE2_NAME), "w") as handle:
             handle.write("{}")
         return fake_capture.returncode

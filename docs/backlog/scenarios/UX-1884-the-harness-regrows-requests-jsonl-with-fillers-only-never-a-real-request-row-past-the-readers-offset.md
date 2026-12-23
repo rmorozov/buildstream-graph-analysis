@@ -34,3 +34,5 @@ The reach test's `regrow requests (row)` count is above 0 over the tier's seeds;
 
 Closed by `UX-2611`: `requests.jsonl` had one writer, the admission shim, and one reader, the `AdmissionBroker`. Both are
 deleted and the harness has no such file, so there is no row a regrow could carry.
+
+No mutation of its own: the code is deleted, and `UX-2611` holds the refusal's table.

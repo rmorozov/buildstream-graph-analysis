@@ -5941,6 +5941,20 @@ _ANALYZE_HINTS = {
                     },
                 },
             },
+            "lost_records": {
+                GROWS: False,
+                "maxItems": 12,
+                "items": {"type": "string", "description": "A file of the capture."},
+                "description": "The capture's own files that a refused write lost or cut short.",
+            },
+            "unreadable": {
+                "description": "Rows of the capture's files left out because they were cut short or malformed.",
+                "properties": {
+                    "trace_lines": {QUANTITY: "count", "description": "Process records left out."},
+                    "opens_blocks": {QUANTITY: "count", "description": "Blocks of opened paths cut short."},
+                    "invocation_rows": {QUANTITY: "count", "description": "Sandbox rows left out."},
+                },
+            },
             "open_records_note": {
                 "description": "Why a process may be missing from "
                 "the peak — the caveat that "
@@ -6330,7 +6344,8 @@ _ANALYZE_HINTS["jobserver"] = {
                         "tool that kept its tokens "
                         "instead of reading the pipe, unknown kind is "
                         "neither the shim nor a wrapper "
-                        "named this element."
+                        "named this element; null where the file that "
+                        "says so was lost or unreadable."
                     },
                     "peak_work_concurrency": {
                         QUANTITY: "count",

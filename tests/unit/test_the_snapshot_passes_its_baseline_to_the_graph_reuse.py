@@ -35,6 +35,7 @@ _WRAPPED_LOG = (
     "[wrapper][2026-01-01 00:00:00,002] INFO: Pipeline\n"
     "[wrapper][2026-01-01 00:00:00,002] INFO:    buildable " + "a" * 64 + " app.bst \n"
     "[wrapper][2026-01-01 00:00:00,003] INFO: " + "=" * 79 + "\n"
+    "[wrapper][2026-01-01 00:00:00,004] INFO: Return code: 0\n"
 )
 
 

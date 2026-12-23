@@ -149,6 +149,7 @@ FINDING_READERS = {
     "costliest-binary": "recipe-author",
     "jobs-waiting": "recipe-author",
     "below-granted-width": "recipe-author",
+    "jobs-starved": "capacity-operator",
     "native-finding-on-every-element": "recipe-author",
     "configure-share": "recipe-author",
     # UX-1358: a serial stretch is the recipe's to shorten.
@@ -2546,6 +2547,63 @@ def _plane2_findings(result: AnalysisResult) -> list[dict]:
         reach = plural(top['elements'], 'element', shown=f"{top['elements']:,}")
         # UX-1269: a lever is a share of the run's capacity, not of the CPU Plane 2 measured.
         capacity = (getattr(result, 'utilisation', None) or {}).get('capacity_cpu_us')
+def _slot_saving_findings(result: AnalysisResult) -> list[dict]:
+    """UX-2841: the elements worth most to shorten where the builders set the wall, each replayed at the run's own."""
+    found = getattr(result, 'slot_savings', None) or {}
+    rows = found.get('rows')
+    if not rows:
+        return []
+    joint = found['joint']
+    top = rows[0]
+    detail = [f"    {i}. {row['element_uid']}: {qty.duration(row['saving_us'])}" for i, row in enumerate(rows, start=1)]
+    if len(rows) > 1:
+        detail.append(f"    Together: {qty.duration(joint['saving_us'])}.")
+    detail.append(
+        f"    Each is the run replayed at its {plural(joint['builders'], 'builder')} with that build instant, over the "
+        f"{found['replayed']} longest builds. Recorded lengths are kept: with fewer neighbours the rest would run faster."
+    )
+    return [
+        _finding(
+            'slot-saving-ranking',
+            SEVERITY_HIGH,
+            f"Shortening {top['element_uid']} is worth up to {qty.duration(top['saving_us'])}, the most of any element: "
+            "builder slots set the wall, not the chain",
+            detail=detail,
+            elements=[row['element_uid'] for row in rows],
+            evidence={'rows': rows, 'joint_saving_us': joint['saving_us'], 'builders': joint['builders']},
+            step=_step(f"Shorten {top['element_uid']} first.", _run_command(result, 'blast', top['element_uid'])),
+        )
+    ]
+
+
+def _starved_step(rows: dict) -> str:
+    """The two sums that decide it, and the setting that made it."""
+    waited, ran = (sum(row[name] or 0 for row in rows.values()) for name in ('runq_us', 'runq_cpu_us'))
+    return (
+        f"Look for CPU to remove or cores to add, not at these recipes: their processes waited "
+        f"{qty.duration(waited)} for a core beside {qty.duration(ran)} of CPU."
+    )
+
+
+def _low_cores_finding(finding_id: str, rows: dict, verdict: str, step: str, detail=()) -> list[dict]:
+    """The elements that asked for jobs and kept about one core busy, counted with their median."""
+    if not rows:
+        return []
+    jobs = sorted(row['requested_jobs'] for row in rows.values())
+    asked = f"{jobs[0]}" if jobs[0] == jobs[-1] else f"{jobs[0]}-{jobs[-1]}"
+    median = statistics.median(row['cores_busy'] for row in rows.values())
+    finding = _finding(
+        finding_id,
+        SEVERITY_MEDIUM,
+        f"{plural(len(rows), 'element', shown=f'{len(rows):,}')} asked for {asked} jobs and ran at a median "
+        f"{median:.2f} cores busy: {verdict}",
+        detail=list(detail) or None,
+        evidence={'element_count': len(rows), 'median_cores_busy': round(median, 2), 'requested_jobs': jobs[-1]},
+        step=_step(step),
+    )
+    return [finding | {'section': 'element_join'}]
+
+
         of_capacity = top['cpu_us'] / capacity if capacity else None
         step = _step(f"Start with {top['binary']}: no other binary spent as much CPU.")
         if of_capacity is not None and of_capacity < PLANE2_BINARY_FLOOR_SHARE:
@@ -2587,7 +2645,7 @@ def _plane2_findings(result: AnalysisResult) -> list[dict]:
             | {'section': 'element_join'}
         )
     # Each element's own CPU over its own wall (the join's `cores_busy`), on correlate's compute-bound line.
-    from .correlate import _COMPUTE_BOUND_CORES, _plane2_view
+    from .correlate import _COMPUTE_BOUND_CORES, _plane2_view, core_starved
 
     waiting_by = {
         element: row
@@ -2596,25 +2654,21 @@ def _plane2_findings(result: AnalysisResult) -> list[dict]:
         and row.get('cores_busy') is not None
         and row['cores_busy'] < _COMPUTE_BOUND_CORES
     }
-    waiting = list(waiting_by.values())
-    if waiting:
-        jobs = sorted(row['requested_jobs'] for row in waiting)
-        asked = f"{jobs[0]}" if jobs[0] == jobs[-1] else f"{jobs[0]}-{jobs[-1]}"
-        median = statistics.median(row['cores_busy'] for row in waiting)
-        out.append(
-            _finding(
-                'jobs-waiting',
-                SEVERITY_MEDIUM,
-                f"{len(waiting):,} elements asked for {asked} jobs and ran at a median {median:.2f} cores busy: "
-                "waiting, not computing",
-                evidence={
-                    'element_count': len(waiting),
-                    'median_cores_busy': round(median, 2),
-                    'requested_jobs': jobs[-1],
-                },
-                step=_step(_waiting_step(report, waiting_by)),
-            )
-            | {'section': 'element_join'}
+    # UX-2570: low cores busy beside a longer wait for a core is a full host, not an idle element.
+    starved_by = {element: row for element, row in waiting_by.items() if core_starved(row)}
+    out.extend(
+        _low_cores_finding('jobs-starved', starved_by, "waiting for a free core, not idle", _starved_step(starved_by))
+    )
+    blocked_by = {element: row for element, row in waiting_by.items() if element not in starved_by}
+    unread = sum(1 for row in blocked_by.values() if core_starved(row) is None)
+    said = [f"    {unread:,} of them: the wait for a free core was not measured, so a full host reads the same"]
+    out.extend(
+        _low_cores_finding(
+            'jobs-waiting',
+            blocked_by,
+            "waiting, not computing",
+            _waiting_step(report, blocked_by),
+            said if unread else (),
         )
     # UX-1358: elements over correlate's serial line, which it refuses to call compute-bound.
     from .correlate import _SERIAL_SHARE_LINE
@@ -2944,7 +2998,14 @@ def _recc_compiled_elsewhere_finding(report: dict) -> list[dict]:
 
 def _width_unused_finding(result: AnalysisResult, plane2: dict) -> list[dict]:
     """UX-1359: chain elements worth a share of the build, busy on under half their width; correlate's line each."""
-    from .correlate import _WIDTH_UNUSED_SAVING_SHARE, _WIDTH_UNUSED_SHARE, impact_text, width_unused, width_unused_text
+    from .correlate import (
+        _WIDTH_UNUSED_SAVING_SHARE,
+        _WIDTH_UNUSED_SHARE,
+        core_starved,
+        impact_text,
+        width_unused,
+        width_unused_text,
+    )
 
     total = getattr(result, 'total_duration_us', None) or 0
     rows = []
@@ -2952,7 +3013,7 @@ def _width_unused_finding(result: AnalysisResult, plane2: dict) -> list[dict]:
         uid, saving = d['element_uid'], d.get('realizable_saving_us')
         row = plane2.get(uid) or {}
         worth = saving / total if total and saving is not None else None
-        if width_unused(True, worth, row.get('cores_busy'), row.get('resolved_jobs')):
+        if width_unused(True, worth, row.get('cores_busy'), row.get('resolved_jobs')) and not core_starved(row):
             rows.append((uid, saving, worth, d.get('share_of_path'), row['cores_busy'], row['resolved_jobs']))
     if not rows:
         return []

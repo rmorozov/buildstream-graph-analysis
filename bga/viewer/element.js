@@ -515,6 +515,7 @@ const SOURCES = [
     ["cpu_us", "CPU burned", "duration_us"],
     ["fuse_cpu_us", null, "duration_us",
       "Not part of CPU burned. Grows with the files the sandbox opens and writes."],
+    ["runq_us", "Waited for a free core", "duration_us"],
     ["read_bytes", "Read from disk", "bytes"],
     ["major_faults", "Major faults", "count"],
     ["involuntary_switches", "Preempted", "count"],

@@ -2039,6 +2039,24 @@ _JOIN_ITEM_PROPERTIES = {
     "involuntary_switches": {
         QUANTITY: "count",
         "description": "The run queue preempting a process that still "
+    "runq_us": {
+        QUANTITY: "duration_us",
+        "description": "Time the element's processes were ready to run with no core free, summed over them "
+        "(`UX-2570`). Beside `runq_cpu_us` it tells an element starved by a full host from one that waits on "
+        "something else. Null when no process was measured, never 0.",
+    },
+    "runq_cpu_us": {
+        QUANTITY: "duration_us",
+        "description": "CPU time of the same processes `runq_us` was measured on.",
+    },
+    "runq_measured": {
+        QUANTITY: "count",
+        "description": "How many of the element's processes `runq_us` was measured on.",
+    },
+    "runq_unmeasured": {
+        QUANTITY: "count",
+        "description": "How many of the element's processes have no measured wait for a core.",
+    },
         "had work, summed. It rises with "
         "oversubscription, which is how an element "
         "slowed by its siblings is told from one slowed "

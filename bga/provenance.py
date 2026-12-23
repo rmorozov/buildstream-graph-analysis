@@ -815,6 +815,19 @@ _CLAIMS = {
         (),
     ),
     "serial-stretch": (
+    "jobs-starved": (
+        (),
+        _rule(
+            "_COMPUTE_BOUND_CORES",
+            _correlate._COMPUTE_BOUND_CORES,
+            "<",
+            None,
+            "An element that asked for more than one job ran under this many cores busy, and its processes "
+            "waited for a free core at least as long as they ran.",
+            module="bga/correlate.py",
+        ),
+        (),
+    ),
         (),
         _rule(
             "_SERIAL_SHARE_LINE",

@@ -9,6 +9,7 @@ import json
 import os
 import pathlib
 import re
+import signal
 import stat
 import subprocess
 import sys
@@ -542,20 +543,40 @@ def test_one_ctrl_c_reaches_a_capture_whose_bst_no_shim_records(tmp_path, wrappe
         assert cell.ended() == ("stopped" if build else ""), cell.said()
 
 
-def test_a_script_that_ignores_ctrl_c_on_purpose_ends_its_step(tmp_path):
-    step = "sh -c ': > $CELL_MARK.step; sleep 3; : > $CELL_MARK.over'\n"
-    with Cell(tmp_path, wrapper=f"#!/bin/sh\ntrap '' INT\n{step}") as cell:
-        cell.start()
+@pytest.mark.parametrize("why", ["on purpose", "in the background"])
+def test_a_script_that_ignores_ctrl_c_ends_its_step(tmp_path, why):
+    """In a capture's script that waits for it; or in the background, with no other capture that does."""
+    trap = "trap '' INT\n" if why == "on purpose" else ""
+    step = f"#!/bin/sh\n{trap}sh -c ': > $CELL_MARK.step; sleep 3; : > $CELL_MARK.over'\n"
+    with Cell(tmp_path, wrapper=step) as cell:
+        if trap:
+            _nested(cell, 1, True)
+            (cell.where / "level0.sh").write_text(step)
+        cell.start(preexec_fn=None if trap else lambda: signal.signal(signal.SIGINT, signal.SIG_IGN))
         cell.built(".step")
-        cell.kill(2)
+        cell.kill(2 if trap else 15)
         cell.wait()
         assert pathlib.Path(f"{cell.mark}.over").exists(), cell.said()
 
 
+def test_a_build_out_of_a_background_script_s_session_keeps_the_script(tmp_path):
+    with Cell(tmp_path, wrapper="", CELL_SECONDS="50", CELL_STOP_S="4") as cell:
+        _nested(cell, 1, True)
+        script, outer = cell.where / "level0.sh", cell.project / "wrapper.sh"
+        script.write_text("#!/bin/sh\nsetsid -w bst build core.bst 2>&1 | tee $CELL_MARK.tee\n")
+        outer.write_text(outer.read_text().rstrip("\n") + " &\nwait\n")
+        cell.start()
+        cell.built()
+        cell.kill(2)
+        assert cell.wait() == 130 and cell.ended() == "stopped"
+        assert "Pipeline Summary" in pathlib.Path(f"{cell.mark}.tee").read_text(), cell.said()
+
+
 def test_a_capture_below_one_in_the_background_is_told_once(tmp_path):
-    """It ignores SIGINT as the script it is a step of does, and has a build to stop."""
+    """It ignores SIGINT as the script it is a step of does, and has a build no shim records to stop."""
     with Cell(tmp_path, wrapper="", CELL_SECONDS="50", CELL_STOP_S="4") as cell:
         _nested(cell, 2, True)
+        (cell.where / "level0.sh").write_text(f"#!/bin/sh\n{cell.where}/bin/bst build core.bst\n")
         outer = cell.project / "wrapper.sh"
         outer.write_text(outer.read_text().rstrip("\n") + " &\nwait\n")
         cell.start()

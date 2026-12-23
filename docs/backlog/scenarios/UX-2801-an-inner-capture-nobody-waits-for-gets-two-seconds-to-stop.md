@@ -65,8 +65,8 @@ CI, Ubuntu 26.04, 3 of 3 runners on head b10ef508b:
 
 10. **High · unrun-mode** - under `bga capture run ... &` a script that runs no `bst` inherits SIGINT ignored, so the inner stop's SIGINT
     ended nothing and the outer one now waited out the whole grace. GNU `timeout` gives the signal its default back, and the guard's
-    cells had one in between; 26.04's does not. A: a capture that ignores SIGINT itself ends its script by SIGTERM once nothing in the
-    script's session has heard SIGINT for 1 s and no capture in it still stops.
+    cells had one in between; 26.04's does not. A: a capture inside another that ignores SIGINT itself ends its
+    script by SIGTERM once nothing in the script's session has heard SIGINT for 1 s and no build or capture in it still stops.
 
 Pass 4, on the first answer to 10 (head 3b628f688, SIGINT put back to its default for the script), **new Highs: 0**:
 
@@ -74,6 +74,13 @@ Pass 4, on the first answer to 10 (head 3b628f688, SIGINT put back to its defaul
     main. A: that answer dropped for the one above; 0.3 s with the summary, 2 layouts.
 12. **Medium · signal** - `/path/bst build & wait` lost its `bst` mid-stop. A: the same.
 13. **Low · signal** - a direct `bga capture run ... -- bst build &` hit while `bst` loads waits out the grace, on main too: `UX-2963`.
+
+Pass 5, on the second answer (head 19d49a424, that SIGTERM from every capture in the background), **new Highs: 0**:
+
+14. **Medium · signal** - `setsid -w bst build | tee`: the script and `tee` ended under a `bst` that still stopped. A: a recorded build is
+    waited for.
+15. **Medium · signal** - `setsid -w /path/bst build` left running after 1.2 s, and **Medium · ordering** - `bst build; sleep 3; next` cut
+    after 1.4 s, both finished on main. A: only for a capture inside another, whose script main swept after 2 s; alone it is main's.
 
 Found by its guard: a SIGINT that comes as `sh` forks its next step waits for that step (1 run in 100, one capture or two). The
 2 s sweep hid that for a background capture; now the grace or the next Ctrl-C ends it, as in the foreground.
@@ -139,7 +146,8 @@ Each is one edit of `tools/`, then `python -m pytest -n 2` over the whole guard 
 who is waited for   the asked captures not at all; a stopped one too; a traced one not
 who is told         a stopped capture and not its `bst`; SIGINT to one that ignores it; one in the script's group left out; at SIGINT
                     alone; its `bst` at SIGTERM as well; one that catches SIGTERM alone taken for none; a shim that keeps SIGINT ignored
-whose script ends    a deaf script waited for; one with a `bst` or a capture in it; one that ignores SIGINT on purpose, in front
+whose script ends    a deaf script waited for; one with a `bst`, one recorded out of its session or a capture in it;
+                    one that ignores SIGINT on purpose, in front; one no other capture waits for
 what is a press     the end of a stop's own grace; every SIGTERM; no signal in the second after a grace
 ```
 

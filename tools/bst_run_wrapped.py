@@ -376,8 +376,9 @@ class _Stop:
         self.told: set = set()  # the recorded builds this stage's signal went to
         self.asked: set = set()  # the captures inside this one it went to
         self.deaf: dict = {}  # each that ignored it, and when it was first seen not to
-        # `bga capture run ... &` in a script ignores SIGINT, and so does all it started that sets no handler
+        # `bga capture run ... &` in a capture's script: it ignores SIGINT, and so does all it started that sets no handler
         self.behind = rest is not None and process_tree.disposes(os.getpid(), signal.SIGINT, "SigIgn")
+        self.behind = self.behind and bool(process_tree.ancestor(os.getpid(), CAPTURE_ENV)[0])
         self.unheard: Optional[float] = None  # since when
 
     def running(self) -> list:
@@ -432,13 +433,13 @@ class _Stop:
             self.ask_each(rows)
 
     def tell_deaf(self) -> None:
-        """SIGTERM once to the script of a capture in the background, when for `HEARD_S` nothing in its session has heard
-        SIGINT and no capture in it still stops: a `bst` hears it, by its path too, and one that loads soon will."""
+        """SIGTERM once to the script of a background capture that another one's stop waits for, when for `HEARD_S` nothing
+        in its session has heard SIGINT and no build and no capture in it still stops. A `bst` by its path hears it."""
         if not self.behind or self.sig != signal.SIGINT or self.group is None:
             return
         session = [pid for pid, row in process_tree.scan().items() if row.sid == self.group and not row.dead]
         hears = not all(process_tree.disposes(pid, signal.SIGINT, "SigIgn") for pid in session)
-        if hears or any(map(process_tree.answers, self.asked)):
+        if hears or self.running() or any(map(process_tree.answers, self.asked)):
             self.unheard = None
         elif self.unheard is None:
             self.unheard = time.monotonic()

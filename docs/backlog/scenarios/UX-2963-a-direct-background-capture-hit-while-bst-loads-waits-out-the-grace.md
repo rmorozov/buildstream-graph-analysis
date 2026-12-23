@@ -11,6 +11,7 @@
 `bga capture run ... -- bst build x &` in a script ignores SIGINT, and `bst` starts with it ignored until it sets its own handler. A stop
 0.1 s after `bst` appears sends a SIGINT nobody hears: 12.1 s of a 12 s grace, then SIGTERM; from 0.4 s on it takes 0.3 s with the summary
 (real BuildStream 2.8.2, SIGTERM to the capture; main the same, 2 of 2). The default grace is 300 s.
+A script's `/path/bst build &` hit in the same moment holds for 12.1 to 12.4 s, on main too, and so does a step that is no `bst`.
 
 ## Decomposition
 

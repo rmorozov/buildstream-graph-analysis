@@ -11,7 +11,6 @@ import collections
 import heapq
 import itertools
 import json
-import math
 import os
 import time
 from typing import Callable, Optional, Union
@@ -217,6 +216,8 @@ class MemoryGate:
         self._recent: collections.deque = collections.deque()  # UX-2660: `(at, sizes, bytes besides)` of the short ones
         self._width: tuple[int, float] = (-1, 0.0)  # UX-2664: the pool last asked about, and since when
         self._widest = opened  # UX-2664: the widest it has been, from the width it opened at
+        self._pressed: frozenset = frozenset()  # UX-2670: of the elements live at the last memory pressure, those still
+        self._tight = False  # the pool's jobs, each the largest seen, do not fit
         self._builds = 0  # UX-2664: the most sandboxes live at one tick since it is this wide
 
     def _read_finished(self) -> None:
@@ -323,11 +324,10 @@ class MemoryGate:
         """UX-1339: the tokens already out do not fit - the same sum as `withhold`, without the token being added.
         Patched, that sum is for an "unread" token only, which costs no build; a "held" one goes for a short tick."""
         if self.patched:
-            live, seen, available = self._reading(pool)
-            fits = math.inf
-            if available is not None and live and not self._unsettled:
-                fits = (available + _total(live)) // max(1, *seen.values()) - 1 - MEMORY_RESERVE_JOBS
-            return "held" if self._short(live, available, pool) else "unread" if pool > fits else False
+            live, _seen, available = self._reading(pool)
+            if self._short(live, available, pool):
+                return "held"
+            return "unread" if self._tight and not self._unsettled else False
         measured = self._measure()
         if measured is None or self._unsettled:
             return False
@@ -348,7 +348,17 @@ class MemoryGate:
         if self._width[0] != pool:
             self._width, self._widest, self._builds = (pool, now), max(pool, self._widest), 0
         self._builds = max(self._builds, len(live))
+        jobs = pool + 1 + MEMORY_RESERVE_JOBS
+        self._tight = available is not None and jobs * max(seen.values(), default=0) > available + _total(live)
+        self._pressed &= frozenset(live)
         return live, seen, available
+
+    def binds(self, pressure: bool) -> bool:
+        """UX-2670: memory is what bounds the pool: its sum does not fit, or an element that ran under the last memory
+        `pressure`, which the sum cannot see, still does."""
+        if pressure:
+            self._pressed = frozenset(self._live())
+        return self._tight or bool(self._pressed)
 
     def _short(self, live, available: Optional[int], pool: int) -> bool:
         """UX-2660: a tick of the last minute was short, and with only its `pool + 1` largest jobs it would be so again in

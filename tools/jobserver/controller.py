@@ -300,6 +300,9 @@ class PoolController:
         self.tickets: Optional[int] = psi_paths.get("tickets")  # UX-2221: the withdraw-ticket FIFO, patched only
         self._posted: Optional[tuple[str, str]] = None  # (cause, reason) of the one ticket out
         self.tickets_booked = 0
+        self.scarce: Optional[int] = psi_paths.get("scarce")  # UX-2670: the byte bst reads
+        self._scarce = False  # what it said last
+        self._before_memory = 0  # UX-2670: the pool before memory took from it, until it is that wide again
         self._ticketed = self.tickets is not None  # UX-2356: a final row's count is None when no ticket FIFO was opened
         if self.tickets is not None:
             os.set_blocking(self.tickets, False)
@@ -460,6 +463,7 @@ class PoolController:
         if self._since_add is not None and self._since_add <= self._quiet:
             self._quiet, self._since_add = min(2 * self._quiet, QUIET_MAX_TICKS), None
         self._since_memory = 0
+        self._before_memory = max(self._before_memory, self.pool + 1)
 
     def _own_demand(self, psi_mem10: Optional[float]) -> Optional[tuple[str, str, str]]:
         """UX-2140: own < target, an empty vault, 2 ticks in a row, the quiet window past, the gate: one token in."""
@@ -498,6 +502,8 @@ class PoolController:
         gate = self.memory_gate
         if not (gate and self.pool > 0 and (due := gate.over(self.pool))):
             return None
+        if due == "unread" and self.scarce is not None and not self._scarce:
+            return None  # UX-2670: until bst has read that memory binds, the token may rest for a ready build
         if (_count_tokens(self.fd) or 0) > 0 and self._try_withdraw():
             self.pool -= 1
             return True
@@ -589,6 +595,7 @@ class PoolController:
     def _close_tick(self, row: dict, psi_mem10: Optional[float]) -> dict:
         """The row, the gate, the vault's sample and surplus; own_demand's count resets on a tick that skipped it."""
         self._streak = self._streak if self._checked else 0
+        self._say_scarce(row, psi_mem10)
         for gate in (self.memory_gate, self.gate_memory):
             if gate is not None:
                 gate.tick_table = None
@@ -597,6 +604,18 @@ class PoolController:
         self._sample_vault()
         self._note_surplus()
         return row
+
+    def _say_scarce(self, row: dict, psi_mem10: Optional[float]) -> None:
+        """UX-2670: `1` while memory binds the pool, and from a memory withdraw until it is as wide again as before it or
+        as the capacity; else `0`. bst keeps its floor of builds only at `0`: past it a freed token widens a make."""
+        if self.scarce is None or self.memory_gate is None:
+            return
+        if self.pool >= min(self._before_memory, self.capacity - 1):
+            self._before_memory = 0
+        binds = self.memory_gate.binds(psi_mem10 is not None and psi_mem10 > self.memory_psi_bound)
+        self._scarce = row["scarce"] = binds or self._before_memory > 0
+        with contextlib.suppress(OSError):
+            os.pwrite(self.scarce, b"1" if self._scarce else b"0", 0)
 
     def _write_gate(self, cause: str, psi_mem10: Optional[float]) -> None:
         """UX-1543: `red` when this tick's cause is the gate's, memory PSI is over, or one more job would not fit."""

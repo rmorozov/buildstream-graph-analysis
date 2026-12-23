@@ -73,9 +73,8 @@ class TestTheTwoChainsDisagreed:
         from tools import bga_snapshot
 
         assert "classify_against_band" in inspect.getsource(bga_snapshot._mark_verdicts)
-        assert "classify_against_band(" in inspect.getsource(
-            compare._compare_results if hasattr(compare, "_compare_results") else compare
-        )
+        assert "classify_against_band(" in inspect.getsource(compare._total_kind)
+        assert "_total_kind(" in inspect.getsource(compare._compare_results)
 
 
 class TestTheVocabularyIsClosed:

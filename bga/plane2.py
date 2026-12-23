@@ -487,6 +487,13 @@ CAPTURED_EMPTY = (
 )
 
 
+#: `UX-2851`: the commonest way a report is empty, and no flag or hook is to blame.
+NOTHING_BUILT = (
+    "Everything was cached, so nothing was built in this run and Plane 2 had no process to record. "
+    "It records the next build that builds something."
+)
+
+
 def absence(run_dir: str, declined: bool = False):
     """Which absence this run has, as a sentence, or `None` for none.
 
@@ -514,7 +521,7 @@ def absence(run_dir: str, declined: bool = False):
     # `UX-726`: last, because the three above are about what is *beside*
     # the run and this one is about what is *in* the report.
     if _recorded_nothing(run_store.sibling_plane2(run_dir)):
-        return CAPTURED_EMPTY
+        return NOTHING_BUILT if run_store.built_nothing(run_dir) else CAPTURED_EMPTY
     return None
 
 

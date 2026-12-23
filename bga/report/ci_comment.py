@@ -25,6 +25,7 @@ from ..compare import (
     DEFAULT_MAX_ADDITION_STRETCH,
     efficiency_below_floor,
     efficiency_regression_exceeds_threshold,
+    gate_rule_line,
     regression_gate_failed,
 )
 from ..plural import plural
@@ -187,7 +188,8 @@ def _gate_rows(comparison, args) -> list[dict]:
                 'status': 'FAIL' if failed else 'pass',
                 'why': (f"{_signed_s(delta)}" + (f" ({pct:+.1f}%)" if pct is not None else ""))
                 + (" — outside " if failed else " — within ")
-                + _band_name(comparison),
+                + _band_name(comparison)
+                + (f"; {rule}" if (rule := gate_rule_line(comparison, failed)) else ""),
             }
         )
     return rows
@@ -467,10 +469,10 @@ def render_ci_comment(comparison, args, native_report: Optional[dict] = None) ->
         from ..compare import host_speed_line
 
         lines += [f"{host_speed_line(comparison)}.", ""]
-    from ..compare import host_adjusted_line
+    from ..compare import host_adjusted_line, shift_share_line
 
-    if host_adjusted_line(comparison):
-        lines += [f"{host_adjusted_line(comparison)}.", ""]
+    if said := host_adjusted_line(comparison) or shift_share_line(comparison):
+        lines += [f"{said}.", ""]
 
     if comparison.failed_runs:
         lines += [

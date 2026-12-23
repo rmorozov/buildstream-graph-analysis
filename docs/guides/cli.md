@@ -827,8 +827,8 @@ never silently folded into an unestimated blast.
 | `fan-in-foundation` | info | a project-declared foundation element with the widest closure — the fan-in mirror of `blast-radius-foundation` (`UX-683`) |
 | `criticality` | varies | elements most likely to be on the critical path under duration variance (needs `--diagnostics`) |
 | `optimization-horizon` | varies | what the build drops to after each of the next few fixes |
-| `joint-saving` | varies | whether the recommended set's savings add up or overlap |
-| `latent-heavies` | info | heavy elements off the critical path, worth nothing to fix today |
+| `joint-saving` | varies | whether the recommended set's savings add up or overlap; absent beside `slot-saving-ranking` |
+| `latent-heavies` | info | heavy elements off the critical path, worth nothing to fix today; absent beside `slot-saving-ranking` |
 | `capacity-recommendation` | varies | the joint `--builders` × `--max-jobs` answer (`UX-116`): the sweep's scheduling knee, Plane 2's measured cores-busy, the `UX-104` memory ceiling and the host's cores, intersected, with the **binding** constraint named and the others shown beneath it. `high` when the run is configured above what its own measurements support, `info` when only the graph is the limit there (`UX-2923`), `medium` when there is room to grow, `info` when it is already at its ceiling. Needs `--plane2` |
 | `memory-envelope` | varies | what this build's measured per-element peak RSS implies for `--builders` against the host's RAM — `high` when the current builders count does not fit, `medium` when one more would not, `info` otherwise. Needs `--plane2` and a capture that recorded the host's memory (`UX-104`) |
 | `swap-observed` | high | pages were written to swap while the host's CPU was oversampled — the window span and the elements building in it, from `overcommitted_intervals`' own `swapped_out` count (`UX-676`, `UX-860`). Needs a capture with a host CPU series that recorded a rising `pswpout` |
@@ -1292,6 +1292,18 @@ checkout is read as the identity the inventory stores for it
 A top-level element whose name a junction also ships gets one line
 naming those namesakes (`UX-2188`).
 
+One file can be several of these at once. With the project beside the run, a path, an element or a junction also gets the
+elements whose own files read it, named on their own line, and a file or directory that `project.conf`, a local plugin or
+a plugin junction depends on is refused, as `bga churn` refuses it. Reading the files takes about half a second at 1,200 elements.
+
+A file no source stages is looked up in the project beside the run: an
+**include** answers with the elements that read it, as the project is now,
+and `project.conf` says that it can re-key every element. A run holds neither, so
+without the project the answer names `bga churn --diff`; a path that exists
+nowhere is reported as not found (`UX-2845`).
+Where the project declares options, the answer names the values it read the files under: the build's own `--option` where
+the run records them, else `project.conf`'s defaults, with a line saying that another value can give other readers. A project file that could not be read is named there too.
+
 With `--no-cost` and **no snapshot yet**, the graph and the inventory come
 from the project itself — `bst show` on `--target`, else the project's
 `defaults: targets`, else every element — and the answer says it read the
@@ -1396,9 +1408,34 @@ bga compare /path/to/before-run /path/to/after-run
 bga compare /path/to/before-run /path/to/after-run --format json | jq '.verdict'
 ```
 
-The verdict is one of `improved`/`regressed`/`no significant change`/`within the baseline set's own observed range` (`UX-170` — outside the band, but a duration the baseline runs themselves reached, so not evidence of a change)/`no change beyond host speed` (`UX-1579` — the hosts differ and the total sits where the median element ratio puts it)/`different work` (`UX-1323` — the runs built different element sets and no element present in both moved past the threshold, so the total moved only through work one run did; a line names each side's elements, and the exit code is no-change's; the gates still read the total delta, so `--fail-on-regression` fails a slower different-work pair)/`not comparable (baseline has no measurable duration)` (a >=1% change in total build duration, relative to the baseline, is the significance threshold), always followed by an explicit caveat naming its cause when either run's confidence is below the "high" band, the two runs were measured on different hosts, or they declare different build classes (`UX-1403`; `low_confidence_reasons` in `--format json` names which), and a **refusal** (`UX-78`) when the two runs are not comparable at all — either their graphs share fewer than half their element UIDs (they may not even be the same project) or one is a caches-off run and the other incremental (that refusal adds a `Next:` line: the next snapshot compares like with like, and a fresh cache directory gives the project-wide picture). A refusal prints the failing check to stderr, prints no comparison, and exits **6** — deliberately not 4 or 5, so a CI job keying on the gates cannot read a wrong-artifact-path bug as a regression. `--allow-mismatch` restores the older behaviour: the warning is printed above the comparison and the exit code is the gates' own. Otherwise the exit code is 0 for a successful comparison regardless of verdict — comparing is not itself a failure condition. `--capacity`, if given, applies symmetrically to both runs.
+The verdict is one of `improved`/`regressed`/`no significant change`/`within the baseline set's own observed range` (`UX-170` — outside the band, but a duration the baseline runs themselves reached, so not evidence of a change)/`no change beyond host speed` (`UX-1579` — the hosts differ and the total sits where the median element ratio puts it; on one host class, `UX-2850`, where the elements that kept their cache key moved by the same ratio, or where `--discount-shift=always` asked)/`different work` (`UX-1323` — the runs built different element sets and no element present in both moved past the threshold, so the total moved only through work one run did; a line names each side's elements, and the exit code is no-change's; the gates still read the total delta, so `--fail-on-regression` fails a slower different-work pair)/`not comparable (baseline has no measurable duration)` (a >=1% change in total build duration, relative to the baseline, is the significance threshold), always followed by an explicit caveat naming its cause when either run's confidence is below the "high" band, the two runs were measured on different hosts, or they declare different build classes (`UX-1403`; `low_confidence_reasons` in `--format json` names which), and a **refusal** (`UX-78`) when the two runs are not comparable at all — either their graphs share fewer than half their element UIDs (they may not even be the same project) or one is a caches-off run and the other incremental (that refusal adds a `Next:` line: the next snapshot compares like with like, and a fresh cache directory gives the project-wide picture). A refusal prints the failing check to stderr, prints no comparison, and exits **6** — deliberately not 4 or 5, so a CI job keying on the gates cannot read a wrong-artifact-path bug as a regression. `--allow-mismatch` restores the older behaviour: the warning is printed above the comparison and the exit code is the gates' own. Otherwise the exit code is 0 for a successful comparison regardless of verdict — comparing is not itself a failure condition. `--capacity`, if given, applies symmetrically to both runs.
 
 `--band-k K` sets the noise band's width in scaled-MAD units; `bga baseline --band-k K` passes it through to this compare.
+
+#### Machine or change: `--discount-shift`
+
+A slower machine makes every element slower by the same ratio. So does a compiler flag that reaches everything, and
+durations alone cannot tell the two apart. Cache keys can: an element with the same key in both runs had the same
+inputs, so what it moved the change did not do (`UX-2850`).
+
+| mode | the total is judged after taking out | use it when |
+|---|---|---|
+| `proven` (the default) | what the same-key elements moved, over five or more of them that moved one way | you do not know, or in a script |
+| `always` | the shift the slowest elements share, `element_deltas.even_shift_ratio` | you know the change is local to a few elements |
+| `never` | nothing | you test a flag, a toolchain or a machine, so the shared shift is the answer |
+
+```bash
+bga compare before/run after/run --discount-shift=always
+```
+
+Under `proven` nothing is taken out where fewer than five timed elements kept their key, where all of them did, where the
+runs' builders or max-jobs differ or are not recorded, or where the same-key elements stood still. The verdict is then the total's, and a line
+gives the shared shift and the reason. Runs from two hosts are read against the median element ratio unless `never` is
+passed. **A gate follows the switch only when the switch is passed**: without it `--fail-on-regression` reads the total
+alone. `--format json` carries the decision as `shift_discount`: `mode`, `judges_gate` (the switch was passed), `basis`
+(`same-key`, `all-elements` or `other-host`), `ratio`, `withheld` (why nothing was taken out), and the control group as
+`same_key_ratio` and `same_key_n` of the `timed_n` elements of 1 s or more. `even_shift_n` counts the slowest elements, those
+that together hold nine tenths of the time.
 
 ### CI Regression Gate (`--fail-on-regression`)
 

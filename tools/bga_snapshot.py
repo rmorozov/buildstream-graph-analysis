@@ -303,10 +303,9 @@ def build_ever_started(snapshot: str):
 
 def _set_baseline_run_dir_env(project: str) -> None:
     """UX-1083: `BGA_BASELINE_RUN_DIR` - the most recent *healthy*
-    snapshot's own `run/`, the same one `_healthy_baseline` picks for
-    the compare - or unset, so `extract_run`'s graph reuse never fires
+    snapshot's own `run/`, a cached one too - or unset, so `extract_run`'s graph reuse never fires
     on a first capture."""
-    baseline_snapshot, _skipped = _healthy_baseline(run_store.list_runs(project))
+    baseline_snapshot, _skipped = _healthy_baseline(run_store.list_runs(project), to_compare=False)
     if baseline_snapshot:
         os.environ["BGA_BASELINE_RUN_DIR"] = os.path.join(baseline_snapshot, RUN_SUBDIR)
     else:
@@ -1120,7 +1119,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     if not args.no_compare and previous:
         print()
-        baseline, skipped = _healthy_baseline(previous)
+        baseline, skipped = _baseline_for(snapshot, previous)
         if skipped:
             print(_walkback_notice(baseline, skipped))
         if baseline is not None:
@@ -1461,7 +1460,28 @@ def _snapshot_failed(snapshot: str) -> bool:
     return bool(outcome.get("failed_elements") or outcome.get("interrupted"))
 
 
-def _healthy_baseline(previous):
+def _built_nothing(snapshot: str) -> bool:
+    return run_store.built_nothing(os.path.join(snapshot, RUN_SUBDIR))
+
+
+def _skipped_because(skipped: list[str]) -> str:
+    """Each kind of skipped snapshot, named with what is wrong with it as a baseline."""
+    unfinished = [p for p in skipped if not _built_nothing(p)]
+    cached = [p for p in skipped if _built_nothing(p)]
+
+    def named(paths):
+        return ", ".join(os.path.basename(p.rstrip("/")) for p in paths)
+
+    said = []
+    if unfinished:
+        records = "records a build" if len(unfinished) == 1 else "record builds"
+        said.append(f"{named(unfinished)} {records} that did not finish (UX-156)")
+    if cached:
+        said.append(f"{named(cached)} built nothing, everything was cached (UX-2851)")
+    return "; ".join(said)
+
+
+def _healthy_baseline(previous, to_compare: bool = True):
     """The most recent snapshot whose build finished, and what was passed.
 
     `UX-156` item 3. `@prev` keeps its filed meaning - the previous
@@ -1470,15 +1490,21 @@ def _healthy_baseline(previous):
     baseline *snapshot* picks on its own, where round 16 measured the
     real damage: a failed run became `@prev`, and the next healthy
     snapshot was compared against wreckage at confidence 0.57 with
-    nothing saying so.
+    nothing saying so. `UX-2851`: nor against a run that built nothing, whose graph is still one to
+    reuse (`to_compare=False`).
     """
     skipped = []
     for candidate in reversed(previous):
-        if _snapshot_failed(candidate):
+        if _snapshot_failed(candidate) or (to_compare and _built_nothing(candidate)):
             skipped.append(candidate)
             continue
         return candidate, list(reversed(skipped))
     return None, list(reversed(skipped))
+
+
+def _baseline_for(snapshot: str, previous):
+    """The run to compare `snapshot` with: a run that built nothing goes against its neighbour, whatever that built."""
+    return _healthy_baseline(previous, to_compare=not _built_nothing(snapshot))
 
 
 def _walkback_notice(baseline: Optional[str], skipped: list[str]) -> str:
@@ -1490,22 +1516,14 @@ def _walkback_notice(baseline: Optional[str], skipped: list[str]) -> str:
     both wordings appear in the source - which they do whichever branch
     is reachable.
     """
-    names = ", ".join(os.path.basename(p.rstrip("/")) for p in skipped)
-    one = len(skipped) == 1
     if baseline is None:
         return (
-            f"No comparison: the {len(skipped)} previous "
-            f"snapshot{'' if one else 's'} ({names}) "
-            f"{'records a build' if one else 'all record builds'} that "
-            f"did not finish, and a duration delta against one is not a "
-            f"measurement (UX-156). `bga compare` on an explicit pair "
-            f"still works."
+            f"No comparison: no previous snapshot is a baseline. {_skipped_because(skipped)}. A duration delta against "
+            f"one is not a measurement. `bga compare` on an explicit pair still works."
         )
     return (
         f"Comparing against {os.path.basename(baseline.rstrip('/'))} "
-        f"rather than the previous snapshot: {names} "
-        f"{'records a build' if one else 'record builds'} that did "
-        f"not finish (UX-156)."
+        f"rather than the previous snapshot: {_skipped_because(skipped)}."
     )
 
 
@@ -1982,7 +2000,7 @@ def _protected(project: str) -> set:
     """
     runs = run_store.list_runs(project)
     keep = set(runs[-2:])
-    if all(_snapshot_failed(run) for run in runs[-2:]):
+    if all(_snapshot_failed(run) or _built_nothing(run) for run in runs[-2:]):
         healthy, _skipped = _healthy_baseline(runs)
         if healthy:
             keep.add(healthy)

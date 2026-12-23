@@ -771,6 +771,12 @@ export function renderDecision(payload, investigate = null, copy = null,
           said: new Set(common.map((entry) => entry.finding.id)) }), options.store?.build_rate ?? options.buildRate));
     }
     section.append(list);
+    const question = headline.top_question;
+    if (question) {
+      // UX-2848: an edge worth more than every row is asked beside them, never ranked as a fix.
+      section.append(el("p", { "data-role": "top-question", "data-raw": String(question.removed_us) }, "Worth asking: ",
+                        el("a", { href: `#${findingAnchor(question.finding_id)}` }, question.text)));
+    }
     if (common.length) section.append(renderSaidOnce(common));
     // Below the list it explains, not above it: the reader came for
     // the actions. `UX-1156`: the rule is drawn once, in `#provenance`.
@@ -799,6 +805,12 @@ export function renderDecision(payload, investigate = null, copy = null,
                                index === 0));
     });
     section.append(list);
+    // UX-2854: a page that travels names the run by this word, and says what it stands for.
+    if (steps.some((step) => step.argv?.includes("RUN"))) {
+      section.append(el("p", { class: "muted", "data-role": "run-word" },
+                        "RUN in a command stands for this capture's run directory on your machine: ",
+                        "the one that holds graph.json and trace.json."));
+    }
   }
   return section;
 }

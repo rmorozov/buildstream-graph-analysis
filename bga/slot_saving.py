@@ -21,6 +21,12 @@ def _builds(scheduler) -> dict[str, list]:
     return keys
 
 
+def _whole(scheduler) -> bool:
+    """Whether every task a task waited for is in the replay: normalization drops one its trace contradicts (UX-2938)."""
+    known = {str(task.task_key) for task in scheduler.tasks}
+    return all(str(dep) in known for task in scheduler.tasks for dep in task.dependencies)
+
+
 def slots_recorded(scheduler) -> bool:
     """Whether the run recorded the slots of every resource its tasks used; `compute_default_capacities` guesses the
     builders, downloads and uploads it did not."""
@@ -32,10 +38,10 @@ def slots_recorded(scheduler) -> bool:
 
 def replayed(scheduler, elements) -> dict:
     """The run replayed at its own builders, and again with the builds of `elements` instant; empty where a
-    resource it used has no recorded slots.
+    resource it used has no recorded slots, or a task it waited for is not in the replay.
 
     `saving_us` is signed: the replay starts the longest ready build first, and a shorter build can worsen that order."""
-    if not slots_recorded(scheduler):
+    if not (slots_recorded(scheduler) and _whole(scheduler)):
         return {}
     capacities = compute_default_capacities(scheduler.run_context)
     builds = _builds(scheduler)

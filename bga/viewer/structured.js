@@ -709,14 +709,21 @@ export function buildTable(key, rows, hint = {}, node = undefined,
   for (const tr of body.children) {
     const first = tr.children[0];
     if (!first || first.getAttribute("data-column") === "key") continue;
+    const raw = first.getAttribute("data-raw");
     [...tr.children].forEach((td, at) => {
       const fold = at ? [...td.children].find((node) => node.className === "map") : null;
       const name = [...(fold?.children[0]?.children ?? [])].find((node) => node.className === "map-name");
-      if (name) shared[at].push([name, first.getAttribute("data-raw") || first.textContent]);
+      // `UX-2853`: a measure as its cell prints it; a name from its raw value, which the cell decorates.
+      if (name) shared[at].push([name, specs[0].quantity ? first.textContent : raw || first.textContent, raw]);
     });
   }
-  for (const [name, row] of shared.filter((names) => names.length > 1).flat()) {
-    name.textContent += ` \u00b7 ${specs[0].title} ${row}`;
+  for (const names of shared.filter((held) => held.length > 1)) {
+    const said = names.map(([, row]) => row);
+    for (const [name, row, raw] of names) {
+      // Two rows inside one rounded minute part at a tenth of a second.
+      const twice = specs[0].quantity === "duration_us" && said.indexOf(row) !== said.lastIndexOf(row);
+      name.textContent += ` \u00b7 ${specs[0].title} ${twice ? `${(raw / 1e6).toFixed(1)} s` : row}`;
+    }
   }
   sortable(table);
   // UX-205: the tools. Sorting alone cannot reduce 1,202 rows to the
@@ -1058,7 +1065,7 @@ export function interrogable(table, specs, total, depth = 0, undrawn = []) {
   // `UX-413`: the bound is about *length*, not about rankability -
   // `openingBound` carries why, and a table with nothing to rank by
   // used to get no control and therefore no bound at all.
-  const opening = openingBound(presets, total, TABLE_OPENS_BOUNDED_ABOVE);
+  const opening = openingBound(presets, total, TABLE_OPENS_BOUNDED_ABOVE, foldsInRows(table));
   rank = presets[0] ?? null;
   // UX-673: a preset that cannot shrink the table is apparatus without
   // effect - skip any `n >= total`, and offer no control at all once
@@ -1452,3 +1459,8 @@ export function renderText(name, value, shown = null) {
 export const TABLE_OPENS_BOUNDED_ABOVE = 40;
 // `UX-1152`: at or under this many rows a table's tools carry no badge and no strip.
 const FEW_ROWS = 2;
+
+/** `UX-2853`: whether a row's own cell holds a fold, so the row is three plain rows tall. */
+const foldsInRows = (table) => ownRows(table).some((tr) => [...tr.children].some(
+  (td) => [...td.children].some((node) => node.className === "map")));
+

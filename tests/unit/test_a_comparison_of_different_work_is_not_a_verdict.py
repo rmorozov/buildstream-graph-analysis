@@ -122,10 +122,13 @@ class TestDifferentBuiltSetsAreDifferentWork:
 class TestTheGatesKeepTheirBehaviour:
     def test_the_band_gate_still_fails_a_slower_different_work_pair(self):
         comparison = SimpleNamespace(
-            baseline_band={"low_us": 0, "high_us": 1}, verdict_kind="different_work", deltas={"total_duration_us": 5}
+            baseline_band={"low_us": 98, "high_us": 102},
+            verdict_kind="different_work",
+            baseline_metrics={"total_duration_us": 100},
+            candidate_metrics={"total_duration_us": 105},
         )
         assert regression_gate_failed(comparison, against_band=True)
-        comparison.deltas = {"total_duration_us": -5}
+        comparison.candidate_metrics = {"total_duration_us": 95}
         assert not regression_gate_failed(comparison, against_band=True)
 
     def test_fail_on_regression_still_reads_the_total_on_a_slower_different_work_pair(self, tmp_path):

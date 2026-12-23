@@ -106,7 +106,7 @@ cd /path/to/your/project
 bga doctor .                          # is this machine able to capture at all?
 bga snapshot -- bst build <targets>   # capture + extract + analyze
 bga view @last                        # the same report, in a browser (UX-193)
-bga snapshot -- bst build <targets>   # after your change: compares against the previous run
+bga snapshot -- bst build <targets>   # after your change: compares against the last run that built something
 ```
 
 Run `bga doctor` first — it takes a second or two. Every capture environment this project has stood
@@ -143,7 +143,7 @@ Either way, comparing two runs is one command — `bga snapshot` calls it for yo
 bga compare /tmp/my-run-before /tmp/my-run-after
 ```
 
-It reports a signed delta for every certified floor, both efficiency signals, and each attribution category, plus a verdict (`improved`/`regressed`/`no significant change`/`different work` when the two runs built different elements, `no change beyond host speed` when the hosts differ and the total moved only as far as the median element, or `within the baseline set's own observed range` when a duration your own baselines already reached falls outside their band) — gated on confidence. Two runs that are not comparable are **refused** rather than compared, with an exit code of their own ([`cli.md`](docs/guides/cli.md#exit-codes)).
+It reports a signed delta for every certified floor, both efficiency signals, and each attribution category, plus a verdict (`improved`/`regressed`/`no significant change`/`different work` when the two runs built different elements, `no change beyond host speed` when the total moved only as far as the machine did (`--discount-shift` says how that is told), or `within the baseline set's own observed range` when a duration your own baselines already reached falls outside their band) — gated on confidence. Two runs that are not comparable are **refused** rather than compared, with an exit code of their own ([`cli.md`](docs/guides/cli.md#exit-codes)).
 
 > **One capture is not a baseline.** Five captures of the *same* freedesktop-sdk commit,
 > nothing changed, span **33%** (3614.2s → 2712.4s) against a default significance rule of 1%.

@@ -249,6 +249,7 @@ class ProjectGraph:
         self._exported: dict = {}
         declared = self._declared_options(conf, "project.conf")
         self.options = resolve_options(declared, overrides or {}) if _under is None else _under
+        self.host_options = {name for name, spec in declared.items() if _mapping(spec).get("type") in ("arch", "os")}
         # What `%{...}` in a junction's `config: options:` can name: the options this project exports.
         self._exported = {
             str(spec["variable"]): self.options[name]
@@ -294,6 +295,17 @@ class ProjectGraph:
     def population(self) -> list[str]:
         """Every element that builds or assembles: a junction or a link does neither."""
         return sorted(n for n, kind in self.elements.items() if kind not in _UNBUILT_KINDS)
+
+    def fed_by(self, files) -> set:
+        """The elements a changed file feeds, by the file itself or a directory above it."""
+        hit: set = set()
+        for path in files:
+            while True:
+                hit.update(self.owners.get(path, ()))
+                if not path:
+                    break
+                path = path.rpartition("/")[0]
+        return hit
 
     def _name(self, kind: str, name: str, reason: str) -> None:
         self._problems.add((kind, name, reason))

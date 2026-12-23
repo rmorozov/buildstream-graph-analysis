@@ -32,7 +32,7 @@ A run that ended leaves nothing of the patch's queued for the next one.
 ## Decision
 
 ```text
-Route:     `_woken` returns when no build runs, as `_looked` does. The last build's release queued the harvest that takes
+Route:     `_woken` returns when no build runs, as `_looked` does. The last job's completion queued the harvest that takes
              whatever is ready on bst's own slot, so nothing waits for that wake.
 Rejected:  - Clear `_sched_handle` at the run's end: bst's field, on a path the patch does not wrap.
 Files:     tools/jobserver/bst_scheduler.py

@@ -341,6 +341,25 @@ def scarce_fd(env=None):
         return -1
 
 
+def waits_fd(env=None):
+    """UX-2760: `<gate>.waits`, `0`: the byte that tells a relay a build waits; None with no gate named, or unopened."""
+    gate = (os.environ if env is None else env).get("BST_TRACE_JOBSERVER_GATE", "")
+    try:
+        flags = os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK
+        fd = os.open(gate + ".waits", flags, 0o644) if gate else None
+        if fd is None:
+            return None
+        try:
+            os.pwrite(fd, b"0", 0)  # a FIFO is refused here (ESPIPE)
+        except OSError:
+            os.close(fd)
+            raise
+        return fd
+    except OSError as error:
+        print(f"bga: bst-patch: the relays are not told of a waiting build ({error})", file=sys.stderr)
+        return None
+
+
 def clean_fd(env=None):
     """UX-2220: the keeper's C fd that `BGA_KEEPER_CLEAN` (`fd:dev:ino`) names, popped, non-inheritable, armed `A`."""
     value = (os.environ if env is None else env).pop("BGA_KEEPER_CLEAN", "")
@@ -372,7 +391,7 @@ def main(argv):
     """Check, patch, then run bst's own CLI with `argv`; the exit code on any refusal."""
     clean = clean_fd()
     tickets = tickets_fd()
-    builds = (builds_floor(), scarce_fd())
+    builds = (builds_floor(), scarce_fd(), waits_fd())
     mode = os.environ.get("BGA_BST_PATCH")
     if mode not in ("jobserver", "check", "digests"):
         return _refuse("BGA_BST_PATCH is unset; start this through `bga capture run --bst-patch jobserver`")

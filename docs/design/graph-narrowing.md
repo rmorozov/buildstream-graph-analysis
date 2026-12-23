@@ -259,11 +259,11 @@ Two traps:
 
 - **casd also serves execution.** BuildStream starts it with
   `--buildbox-run --jobs=builders×max-jobs`. A recc without cache-only sends
-  compiles there: a second pool, outside the jobserver and outside the
-  sandbox tree Plane 2 hooks (`UX-1813`).
-- **`RECC_USE_JOBSERVER` reads only `fifo:` auth**, while `--jobserver auto`
-  relays an fd pair, so it is a silent no-op today, and its token writes
-  would bypass the ledger.
+  compiles there, outside the sandbox tree Plane 2 hooks (`UX-1813`); each
+  recc waits on its own token, so the pool still bounds them (`UX-2218`).
+- **`RECC_USE_JOBSERVER` returns the token while casd compiles on the same
+  host**: 13 compilers on 4 slots. The capture turns it off in a sandbox
+  that joins the pool (`UX-3181`).
 
 **lld and DTLTO.** lld 22 already probes its own ThinLTO cache under DTLTO
 and leaves cached backends out of the job list, so the distributor needs no

@@ -174,6 +174,13 @@ def _refusals(graph, durations, selected) -> list[dict]:
     return []
 
 
+def _saved(saving_us: int) -> str:
+    """A replay's signed saving; list scheduling can end later with a shorter build in it."""
+    if saving_us >= 0:
+        return f"saves {saving_us / 1e6:.3f}s"
+    return f"{-saving_us / 1e6:.3f}s longer: the builders then start the other builds in a worse order"
+
+
 def render(document: dict) -> list[str]:
     """The answer as text. One renderer, so `bga whatif` and
     `bga whatif --format json` cannot describe one selection two ways."""
@@ -189,7 +196,7 @@ def render(document: dict) -> list[str]:
         if slots:
             lines.append(
                 f"  At this run's {plural(slots['builders'], 'builder')}: {slots['baseline_makespan_us'] / 1e6:.3f}s -> "
-                f"{slots['makespan_after_us'] / 1e6:.3f}s (saves {slots['saving_us'] / 1e6:.3f}s)"
+                f"{slots['makespan_after_us'] / 1e6:.3f}s ({_saved(slots['saving_us'])})"
             )
         lines.append(
             f"  {'With unlimited builders: ' if slots else 'Makespan '}{projected['baseline_makespan_us'] / 1e6:.3f}s -> "
@@ -228,6 +235,8 @@ def _in_your_units(projected: dict) -> list[str]:
         # from having supplied no rate at all.
         return [f"  In your units: not applied: {supplied['error']}"]
     saving_us = (projected.get("at_builders") or {}).get("saving_us", projected["joint_saving_us"])
+    if saving_us < 0:
+        return ["  In your units: nothing, this selection saves no time."]
     return [
         f"  In your units: saves {saving_us / 1e6:.3f}s = {rate.phrase(saving_us, supplied)}",
         f"    {rate.preamble(supplied)}",

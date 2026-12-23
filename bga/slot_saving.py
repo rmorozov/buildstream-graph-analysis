@@ -28,7 +28,9 @@ def records_builders(run_context) -> bool:
 
 
 def replayed(scheduler, elements) -> dict:
-    """The run replayed at its own builders, and again with the builds of `elements` instant; empty with none recorded."""
+    """The run replayed at its own builders, and again with the builds of `elements` instant; empty with none recorded.
+
+    `saving_us` is signed: the replay starts the longest ready build first, and a shorter build can worsen that order."""
     if not records_builders(scheduler.run_context):
         return {}
     capacities = compute_default_capacities(scheduler.run_context)
@@ -40,7 +42,7 @@ def replayed(scheduler, elements) -> dict:
         "builders": capacities["PROCESS"],
         "baseline_makespan_us": int(before),
         "makespan_after_us": int(after),
-        "saving_us": int(max(0, before - after)),
+        "saving_us": int(before - after),
     }
 
 
@@ -58,7 +60,11 @@ def ranking(scheduler, order: dict[str, int], skip=()) -> dict:
     longest = sorted(took, key=lambda uid: (-took[uid], order.get(uid, 0)))[:CANDIDATES]
     priced = {uid: replayed(scheduler, [uid]) for uid in longest}
     rows = sorted(
-        ({"element_uid": uid, "saving_us": priced[uid]["saving_us"]} for uid in longest if priced[uid]["saving_us"]),
+        (
+            {"element_uid": uid, "saving_us": priced[uid]["saving_us"]}
+            for uid in longest
+            if priced[uid]["saving_us"] > 0
+        ),
         key=lambda row: (-row["saving_us"], order.get(row["element_uid"], 0)),
     )[:SHOWN]
     if not rows:

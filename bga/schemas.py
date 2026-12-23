@@ -1423,7 +1423,8 @@ _WHATIF_HINTS = {
                     },
                     "saving_us": {
                         QUANTITY: "duration_us",
-                        "description": "What the selection saves at the run's own builders.",
+                        "description": "What the selection saves at the run's own builders. Negative where the replay "
+                        "ends later: it starts the longest ready build first, and a shorter one can worsen that order.",
                     },
                 },
             },

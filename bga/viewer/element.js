@@ -1003,9 +1003,9 @@ export function renderWhatIf(payload, ask = null, options = {}) {
         }
         answer.setAttribute("data-source", "server");
         // `UX-2841`: where the builders set the wall, the replay at them is the answer.
-        const after = (projected.at_builders ?? projected).makespan_after_us;
+        const { baseline_makespan_us: before, makespan_after_us: after } = projected.at_builders ?? projected;
         answer.setAttribute("data-makespan-us", String(after));
-        answer.textContent = `The build drops to ${seconds(after)} — computed by bga for this selection`
+        answer.textContent = `The build ${after > before ? "rises" : "drops"} to ${seconds(after)} — computed by bga for this selection`
           + (projected.at_builders ? `, at its ${plural(projected.at_builders.builders, "builder")}.` : ".");
       },
       (error) => {

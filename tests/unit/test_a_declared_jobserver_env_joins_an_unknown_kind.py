@@ -66,8 +66,8 @@ def test_the_decision_log_reads_joined_and_declared_env(tmp_path, monkeypatch):
         assert json.loads(next(filter(str.strip, handle)))["decision"] == "joined"
 
 
-def _shim_argv(tmp_path, monkeypatch, **setenv):
-    _declare(monkeypatch)
+def _shim_argv(tmp_path, monkeypatch, declared=DECLARED, **setenv):
+    _declare(monkeypatch, declared)
     fake = _fake_bwrap_with_make(tmp_path / "real-bwrap", tmp_path / "marker", BIND_DST, "4.4")
     bind_src = str(tmp_path / "host-trace-dir")
     os.makedirs(bind_src, exist_ok=True)
@@ -98,6 +98,13 @@ def test_the_sandbox_argv_carries_each_name_beside_the_auth(tmp_path, monkeypatc
     argv = _shim_argv(tmp_path, monkeypatch)
     assert _setenv_values(argv, "MYJOBS") == ["-j4"]
     assert _setenv_values(argv, "OTHER") == ["--jobs=4"]
+    assert _setenv_values(argv, "MAKEFLAGS") == [FIFO_AUTH]
+
+
+def test_a_declared_jobs_reaches_the_sandbox(tmp_path, monkeypatch):
+    """UX-3060 drops the empty JOBS this tool adds, never the one the project asked for."""
+    argv = _shim_argv(tmp_path, monkeypatch, "JOBS=-j")
+    assert _setenv_values(argv, "JOBS") == ["-j4"]
     assert _setenv_values(argv, "MAKEFLAGS") == [FIFO_AUTH]
 
 

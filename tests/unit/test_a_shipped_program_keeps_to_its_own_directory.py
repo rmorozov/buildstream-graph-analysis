@@ -228,7 +228,7 @@ _FETCHES = "downloads from cache.nixos.org"
 _SANDBOX = "runs inside a sandbox, whose paths are not the host's"
 _LAB = "the scenario lab: bga's developers' instrument, in its own cgroup"
 _INNER = "started by a capture, never by a person; `capture` and `snapshot` run it here"
-WRAPPERS = ("ctest", "ld.gold", "ld.lld", "lld", "lld-link", "make", "mold", "ninja")
+WRAPPERS = ("ctest", "jobserver_pool.py", "ld.gold", "ld.lld", "lld", "lld-link", "make", "mold", "ninja")
 WRAPPERS += ("flto/c++", "flto/cc", "flto/g++", "flto/gcc")
 #: Tracked programs not run here, and why.
 UNRUN = {

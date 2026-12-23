@@ -1,6 +1,6 @@
 # UX-2697: the minted pool's stop bound reds with the delay in neither make nor its tree
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the red runs of 2026-12-20 to 12-22, read in round 252 | **Serves:** a session reading a red run | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the red runs of 2026-12-20 to 12-22, read in round 252 | **Serves:** a session reading a red run | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_minted_pools_books_hold_under_every_fault.py`
 
@@ -37,3 +37,29 @@ The spent pipe pages, which `UX-2435` closed.
 ## Acceptance Test
 
 The cells above in a loop beside load, with the wait attributed for each red, or none red.
+
+## Decision
+
+There is no hidden timer. The second is the gate's own `ANSWER_MS`: in both 1.05 s cells the test holds the relay, so the
+bound is already 1.010 s, and the excess is 20 to 70 ms in all four readings. What make waits on is the disk. Inside the stop
+the relay appends ledger rows and make writes its "did not answer" line, both on the runner's ext4. So the cells keep the
+ledger and stderr in memory (`/dev/shm`) and copy them back to be read. A red also names each of make's calls over 15 ms.
+
+## Outcome
+
+200-byte appends beside one disk writer: ext4 141 of 7,376 over 10 ms, the longest 59.1 ms; tmpfs none, the longest 2.5 ms.
+A scratch ext4 frozen for 60 ms in every 90, the stall cells of the table on it and then off it:
+
+```text
+on it    3 of 6 red: 4.3 held reading its copies back 1.0523 s; 4.4.1 the same 1.0425 s; 4.4.1 after the spawn 0.0838 s
+off it   6 of 6 green, the same disk freezing beside them
+```
+
+Those are CI's figures (1.0623, 1.0488, 0.0806 s) with the same small stall and run queue beside them.
+
+| mutation | reddened |
+|---|---|
+| `_no_disk` answers the slow disk | 3 of 6, above |
+
+**Not covered:** a host with no writable `/dev/shm`, where the files stay in the temp directory. **Deviation:** CI's four
+reds themselves were not traced; the cause is the one mechanism that reproduces their numbers.

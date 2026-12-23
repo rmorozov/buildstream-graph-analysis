@@ -39,6 +39,11 @@ A thread that lingers 0.2 s after `_done` passes, and reds without the join; a `
 
 `_thread_ends` asserts `_done` as `stop` returns, which the old check did not, then joins for at most 5 s.
 
+| mutation | reddened |
+|---|---|
+| no join, as before | 3 of 16 |
+| `stop` does not wait for the thread | 10 of 16 |
+
 ```text
 $ F=tests/unit/test_a_jobserver_arm_execs_bst_beside_its_show.py
 $ python3 -m pytest -q -n4 $F -k "seeded_walk or last_bytecode or before_the_spawn"

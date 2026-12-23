@@ -5,7 +5,8 @@ Run on 2026-12-23 on `claude/project-thread-8bja2g` and the lanes' own branches,
 
 ```text
 closed        UX-3080 (the doctor's gate is written while the doctor starts)
-filed         UX-3080, UX-3081, UX-3082, UX-3083 (a Low, second sighting of its file and class)
+filed         UX-3080, UX-3081, UX-3082, UX-3083 (a Low, second sighting of its file and class),
+              UX-3084
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 

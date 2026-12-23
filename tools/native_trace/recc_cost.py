@@ -336,7 +336,8 @@ class ReccCost:
         if is_recc(words):
             kind = RECC
             start = record.get("exec_ts") or start
-            self.reccs.setdefault((sandbox, record.get("pid")), start)
+            key = (sandbox, record.get("pid"))
+            self.reccs[key] = min(start, self.reccs.get(key, start))
         elif name in _COMPILER_PROPER or (_CLANG.match(name) and len(flat) > 1 and flat[1] == "-cc1"):
             kind = CC
         elif name == "as":

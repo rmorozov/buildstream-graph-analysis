@@ -145,6 +145,18 @@ def _cost(records, start_order=False):
     return cost
 
 
+def test_a_pid_with_two_recc_records_keeps_the_child_of_the_earlier_start():
+    """The spine's record, folded first, starts at the last exec; the hook's, not joined to it, at a script named recc."""
+    base = {"element": "e.bst", "invocation": "7", "end_ts": 9.0, "cpu_us": 100}
+    records = [
+        {**base, "pid": 5, "ppid": 2, "start_ts": 1.0, "exec_ts": 5.0, "cmd": "/usr/bin/recc gcc -c a.c"},
+        {**base, "pid": 5, "ppid": 2, "start_ts": 3.0, "cmd": "/bin/sh /x/recc gcc -c a.c"},
+        {**base, "pid": 6, "ppid": 5, "start_ts": 4.0, "end_ts": 4.1, "cmd": "dirname /x/recc"},
+    ]
+    ordered, sharded = _cost(records, start_order=True).stats(), _cost(records).stats()
+    assert ordered == sharded and ordered["e.bst"]["passthrough"] == 1
+
+
 def _split(world, seed):
     """`N` shards: any partition in any order."""
     rng, records = random.Random(seed ^ 0x5EED), list(world.records)

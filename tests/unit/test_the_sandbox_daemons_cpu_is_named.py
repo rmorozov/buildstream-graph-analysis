@@ -672,6 +672,7 @@ def test_only_a_re_reads_own_cpu_spaces_the_reads(monkeypatch):
     daemons.live[(1, 1)] = {"casd": None, "view": "", "own": 0, "reaped": 0, "unread": 0, "comm": FUSE}
     monkeypatch.setattr(daemons, "_find", lambda: busy(0.05))
     monkeypatch.setattr(daemons, "_reread", lambda key: busy(burn[0]))
+    monkeypatch.setattr(sd, "children", lambda pid: ([], 0))  # pid 1's are the whole host's
     monkeypatch.setattr(daemons, "close", lambda: None)
     watch = sd.Watch(None)
 

@@ -373,8 +373,9 @@ grep -c '"scarce":true' REPORT.json.jobserver_ledger.jsonl
 A build that has started keeps its slot to its end, so an element that becomes wide late waits for others to finish.
 A recipe with its own `make -jN` keeps its tokens in its own pool, so it offers one to whoever waits: up to 15 times a
 second while they are taken, once a second while they are not (`UX-2672`). Beside a `make -j16` on 16 slots three ready
-elements then start within about 1 to 4 s, and two such makes settle near half the slots each. With several such
-makes most offers go to one another, and ready elements wait longer (`UX-2760`).
+elements then start within about 1 to 4 s, and two such makes settle near half the slots each. While an
+element ready under its floor waits, several such makes leave it the next token instead of offering it to one another: with
+four of them, four waiting builds had all started within 0.3 to 3.6 s in ten runs of ten (`UX-2760`).
 
 ### Trying it on your own project
 

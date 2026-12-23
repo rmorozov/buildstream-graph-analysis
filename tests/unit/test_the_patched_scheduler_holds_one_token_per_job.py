@@ -98,7 +98,7 @@ def _reads(monkeypatch):
     return calls
 
 
-@pytest.mark.parametrize("seed", range(SEEDS))
+@pytest.mark.parametrize("seed", [*range(SEEDS), 1089, 1630])  # UX-2671: the two red on a living bst's cut row
 def test_the_walk_with_bst_patched_holds_the_books(tmp_path, monkeypatch, seed):
     harness = jobserver_harness.walk(tmp_path, monkeypatch, seed, steps=300, scheduler=True)
     assert harness.landed["bst exit"] + harness.landed["bst died"] >= 1, "no bst ever ended: the walk read nothing"

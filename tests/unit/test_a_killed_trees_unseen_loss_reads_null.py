@@ -389,3 +389,46 @@ def test_a_vault_count_that_fails_around_the_scheduler_refund_reads_null_uncount
     )
     jobserver_harness.walk(tmp_path, monkeypatch, seed, steps=300, scheduler=True)
     assert any(row.get("unknown") == _io._UNCOUNTABLE and row["balanced"] is None for row in finals), finals
+
+
+def test_a_token_whose_row_a_cut_took_from_a_living_bst_is_unseen(tmp_path, monkeypatch):
+    """UX-2671, seed 372's schedule: bst holds a token, its row is cut, bst dies and is reaped: `unseen` counts it, and
+    so does the walk. Seeds 1089 and 1630 red without it."""
+    rig = jobserver_harness.Harness(tmp_path, monkeypatch, solo=True, scheduler=True)
+    rig.tick(rig.bst_actor)
+    rig._bst_enqueue(2)
+    for _ in range(4):
+        rig.tick(rig.bst_actor)
+    booked = sum(tokens.booked for tokens in rig.bst_client.tokens)
+    assert booked, "bst took no token: this cell shows nothing"
+    rig.file_fault(rig.ledger, "truncate")
+    rig.file_fault(rig.ledger + _io._ACQUIRES, "truncate")
+    client = rig.spawn()  # its row and count read as the first ever: nothing shows the cut
+    rig.take(client, 1)
+    rig.acquire(client)
+    rig.finish_client(client)
+    rig.bst_die("kill -9")
+    rig.reap(rig.bst_client)
+    rig._keeper_d("at a step")
+    rig.stop()
+    rig.close()
+    final = [row for row in rig.attempted if row.get("event") == "final"][-1]
+    assert (final["balanced"], final.get("unseen"), rig.violations) == (None, booked, []), str(final)
+
+
+def test_a_dead_bsts_token_whose_row_is_still_there_is_not_a_cuts(tmp_path, monkeypatch):
+    """UX-2671: of two tokens a bst died holding, the walk owes a cut only the one whose row it took."""
+    rig = jobserver_harness.Harness(tmp_path, monkeypatch, solo=True, scheduler=True)
+    rig.tick(rig.bst_actor)
+    rig._bst_enqueue(2)
+    for _ in range(4):
+        rig.tick(rig.bst_actor)
+    with open(rig.ledger, encoding="utf-8") as ledger:
+        rows = [line for line in ledger if '"acquire"' in line]
+    rig.file_fault(rig.ledger, "truncate")
+    rig.bst_die("kill -9")
+    rig.reap(rig.bst_client)
+    held = rig._replaced()
+    with open(rig.ledger, "a", encoding="utf-8") as ledger:
+        ledger.write(rows[0])
+    assert (held >= 1, rig._replaced()) == (True, held - 1)

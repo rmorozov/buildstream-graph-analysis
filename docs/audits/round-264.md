@@ -6,7 +6,7 @@ command or the page tells a reader; Ruslan approved the merge the same day. A tw
 ```text
 closed        UX-2845 .. UX-2855, UX-2938
 filed         none
-review        60 (`architecture-review.md`): five stale statements fixed, none filed
+review        61 (`architecture-review.md`): five stale statements fixed, none filed
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 

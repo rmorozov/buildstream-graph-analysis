@@ -91,6 +91,10 @@ _UNARMED = "bst never armed the keeper's C pipe: whether its tree ended clean is
 _UNSEEN = "a bst tree that did not end clean held pool tokens no ledger row names: lost unseen"
 
 
+#: UX-2654: a signal ended an unpatched build, whose clients write no row for what they held.
+_CUT_SHORT = "a signal ended the build: tokens its clients still held are named by no ledger row"
+
+
 _UNCOUNTABLE = "the vault could not be counted around a bst-scheduler refund: whether it landed is unknown"
 
 
@@ -353,6 +357,15 @@ def _dead_and_live(holders: dict, dead_unpaid: dict) -> tuple[int, int]:
     return dead, sum(tokens for _tool, tokens, _element in holders.values()) - dead
 
 
+def _cut_short(row: dict) -> dict:
+    """UX-2654: a final row short of tokens after a signal ended the build: null, the loss `unseen`. A surplus, a debt
+    or a token still lent is the pool's own, and stays false."""
+    if row["balanced"] is not False or row["surplus"] or row["debt"] or row["lent"]:
+        return {}
+    unseen = row["pool"] - row["vault"] - row["outstanding"]
+    return {"balanced": None, "unknown": _CUT_SHORT, "unseen": unseen} if unseen > 0 else {}
+
+
 def _shortfall(owed: int, landed: int) -> dict:
     """UX-1457: the tokens a refill could not land, named on its row so none vanishes unrecorded."""
     return {"shortfall": owed - landed} if landed < owed else {}
@@ -369,9 +382,9 @@ def _landed(written: int, framed: int) -> bool:
     return written >= framed - 1
 
 
-def _json_objects(line: bytes) -> list:
+def _json_objects(line: bytes, ends: Optional[list] = None) -> list:
     """`line_rows`, each a JSON object or None; `[]` for a blank line."""
-    return [row if isinstance(row, dict) else None for row in line_rows(line)]
+    return [row if isinstance(row, dict) else None for row in line_rows(line, ends)]
 
 
 def _landed_rows(rest: bytes) -> list:

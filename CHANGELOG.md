@@ -88,7 +88,7 @@ keeps its admission waits, and `bga analyze` still subtracts them; it no longer 
 Under `--jobserver`, a wide `make -jN` no longer keeps the pool to itself (`UX-2672`): when the pool is empty it offers
 the tokens its jobs return, so ready builds under `--bst-patch jobserver` and other makes start beside it. Beside one
 make of 16 on 16 slots three waiting builds started within about 1 to 3 s, where they waited 9 s, 16 s and for ever;
-beside four such makes they still wait longer (`UX-2760`). A make that runs next to others is narrower for it.
+beside four such makes four waiting builds had all started within 0.3 to 3.6 s (`UX-2760`). A make that runs next to others is narrower for it.
 
 `bga bundle --export --anonymize` writes a capture taken by this version again, with or without the jobserver (`UX-2592`,
 `UX-2230`, `UX-2710`). Before, it refused every one. A private plugin kind becomes a pseudonym (`UX-2712`), times
@@ -144,9 +144,13 @@ one saving and one command for it (`UX-2920`, `UX-2921`, `UX-2931`, `UX-2934`). 
 `medium` from 5%, where it was `high` at any size (`UX-2923`): a gate that keys on severity can change. Above 90 minutes a duration
 reads `2 h 17 min` (`UX-2928`). A printed report keeps its first five elements and prints 72 pages, where it was 106 (`UX-2933`).
 
-With `--trace-opens`, a full capture disk no longer ends a build step that would have passed, btrfs aside (`UX-3000`), and a
+With `--trace-opens`, a full capture disk no longer ends a build step that would have passed (`UX-3000`, `UX-3004`), and a
 block of paths it refuses is counted as cut and its paths logged by the next process that opens them (`UX-2680`). The CPU of
 a `buildbox-casd` behind a wrapper of any name is read, and what was missed is said (`UX-2752`, `UX-2685`).
+
+A traced step no longer dies of the capture's own writes under `ulimit -f` (`UX-3002`), of a signal handler that opens a file on a
+small stack (`UX-3008`), or hangs when a cancelled thread exits (`UX-3009`); the last two hit traces without `--trace-opens` too.
+Paths that threads open at once are all logged (`UX-3003`), so a dependency only a multi-threaded linker reads is no longer called unused.
 
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1

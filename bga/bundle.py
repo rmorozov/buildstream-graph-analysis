@@ -40,9 +40,9 @@ import unicodedata
 import zlib
 from collections.abc import Callable
 from datetime import datetime, timezone
-from typing import Optional
+from typing import NamedTuple, Optional
 
-from . import __version__, anonymize, contracts, disclosure, jsonstream, public_names, run_store
+from . import __version__, anonymize, contracts, disclosure, jsonstream, log_dates, public_names, run_store
 from .plural import plural
 
 SCHEMA = "bundle-manifest/v1"
@@ -245,6 +245,11 @@ _COMMAND_PATHS = frozenset(
                 "redundant_operations[].example_cmd",
                 "redundant_operations[].signature",
                 "stream_coverage.cpu_disagreements[].cmd",
+                "jobserver_escapes.{A}[].cmd",
+                "jobserver_escapes.{A}[].parent.cmd",
+                "jobserver_escapes.{A}[].descendants_top[].cmd",
+                "jobserver_escapes.{A}[].candidates[].cmd",
+                "jobserver_gate.bare_j_assigned[].cmd",
             )
         ),
         ("tail/v1", "phases[].calls[].verb"),
@@ -266,7 +271,19 @@ _TIME_AXES = {
     ("host-samples/v1", "wall_at_start"): ("wall", 10**6),
     ("host-samples/v1", "monotonic_at_start"): ("monotonic", 10**6),
     ("host-samples/v1", "t"): ("monotonic", 10**6),
+    **{
+        (shape, path): (clock, 1)
+        for shape in ("plane2/v4", "plane2/v3")
+        for path, clock in (
+            ("jobserver_pool_series[][0]", "wall"),
+            ("jobserver_tokens_by_element.{A}.tokens_held_series[][0]", "wall"),
+            ("cpu_time.per_element_series.{A}[][0]", "monotonic"),
+        )
+    },
 }
+
+#: A sandbox without coreutils stamps 0 for an instant it could not read: kept, and never a clock's origin.
+_ZERO_IS_UNREAD = frozenset({"jobserver_tokens_by_element.{A}.tokens_held_series[][0]"})
 
 #: 6.2: a dictionary token shorter than this is never scanned for.
 RESIDUE_MIN = 4
@@ -274,7 +291,11 @@ RESIDUE_MIN = 4
 #: Bytes of a member the residue scan reads at once.
 RESIDUE_CHUNK = 1 << 20
 
-#: Where each clock's earliest instant lands, in µs: the wall clock at
+#: UX-2711: a shift is whole seconds: the analyzer snaps an instant to a grid (`trace_epsilon_us`, 50 ms), so any
+#: other shift moves spans between bins and changes the builders it recommends.
+SHIFT_GRID_US = 10**6
+
+#: Where each clock's earliest instant lands, in µs, to the second: the wall clock at
 #: 2000-01-01T00:00:00Z, since the analyzer reads a 0 start as no start.
 CANONICAL_ORIGIN_US = {"wall": 946684800 * 10**6, "monotonic": 0}
 
@@ -283,7 +304,8 @@ class _Recording(anonymize.PseudonymMap):
     """`pmap`, noting every original that reaches it: the residue scan's dictionary."""
 
     def __init__(self, pmap: "anonymize.PseudonymMap"):
-        self.path, self.pmap, self.originals = pmap.path, pmap, set()
+        self.path, self.pmap = pmap.path, pmap
+        self.originals: set[str] = set()
 
     def resolve(self, pseudonym: str):
         return self.pmap.resolve(pseudonym)
@@ -293,6 +315,12 @@ class _Recording(anonymize.PseudonymMap):
 
     def save(self) -> None:
         self.pmap.save()
+
+    def holds(self, original: str) -> bool:
+        return self.pmap.holds(original)
+
+    def avoids(self, candidate: str) -> bool:
+        return self.pmap.avoids(candidate)
 
     def add(self, pseudonym: str, original: str) -> None:
         self.originals.add(original.split("\0", 1)[-1])
@@ -327,7 +355,10 @@ def _rewrite(node: dict, value, pattern: str, leaf, rename):
                 out[renamed] = _rewrite(node[placeholder], item, _join(pattern, placeholder), leaf, rename)
         return out
     if isinstance(value, list):
-        return [_rewrite(node["[]"], item, pattern + "[]", leaf, rename) for item in value]
+        found = disclosure.items(node, value)
+        if found is None:
+            raise BundleError(f"{pattern}: an array the policy does not name")
+        return [_rewrite(node[place], item, pattern + place, leaf, rename) for place, item in found]
     return leaf(node["."], pattern, value)
 
 
@@ -345,8 +376,10 @@ class _Anonymizer:
         self.public_junctions = public_junctions
         self.counts: collections.Counter = collections.Counter()
         self.kept: set = set()
+        self.versions: set = set()  # the version numbers in the kept toolchain and host strings
         self.times: dict = {}  # clock -> earliest instant, in µs
         self.origins: dict = {}
+        self.dates = log_dates.WallShift()  # its seconds set with `origins`
         self.policy = ""
 
     def _axis(self, pattern: str) -> tuple[str, int]:
@@ -367,6 +400,8 @@ class _Anonymizer:
             if klass == "H":
                 clock, per_unit = self._axis(pattern)
                 instant = self._instant(pattern, value) * per_unit
+                if not instant and pattern in _ZERO_IS_UNREAD:
+                    return value
                 if clock not in self.times or instant < self.times[clock]:
                     self.times[clock] = instant
             return value
@@ -377,9 +412,11 @@ class _Anonymizer:
     def rewrite(self, policy: str, node: dict, value, pattern: str = ""):
         if not self.origins:
             self.origins = {
-                clock: t.to_integral_value(decimal.ROUND_FLOOR) - CANONICAL_ORIGIN_US.get(clock, 0)
+                clock: t // SHIFT_GRID_US * SHIFT_GRID_US - CANONICAL_ORIGIN_US.get(clock, 0)
                 for clock, t in self.times.items()
             }
+            if "wall" in self.origins:
+                self.dates.seconds = int(self.origins["wall"]) // 10**6
         self.policy = policy
         return _rewrite(node, value, pattern, self._leaf, self._rename)
 
@@ -398,9 +435,7 @@ class _Anonymizer:
             return self._public(klass[2:], value)
         hostname = head == "D" and (self.policy, pattern) in _HOSTNAME_PATHS
         if head == "C" or (head == "D" and not hostname) or (head == "A" and not isinstance(value, str)):
-            if isinstance(value, str):
-                self.kept.add(value)
-            return value
+            return self._verbatim(value, versions=head == "D")
         if head == "A":
             return self._element_name(value, key, pmap)
         command = head == "F" and (self.policy, pattern) in _COMMAND_PATHS
@@ -414,7 +449,19 @@ class _Anonymizer:
             return self._command(value)
         if head in "FG":
             return None
+        return self._shifted(pattern, value)
+
+    def _verbatim(self, value, versions: bool):
+        if isinstance(value, str):
+            self.kept.add(value)
+            if versions:
+                self.versions.update(_VERSION.findall(value))
+        return value
+
+    def _shifted(self, pattern: str, value):
         clock, per_unit = self._axis(pattern)
+        if value == 0 and pattern in _ZERO_IS_UNREAD:
+            return value
         shifted = self._instant(pattern, value) - self.origins[clock] / per_unit
         if isinstance(value, int) and shifted == shifted.to_integral_value():
             return int(shifted)
@@ -455,8 +502,8 @@ class _Anonymizer:
     def line(self, text: str) -> str:
         """One raw-log line tokenized: names through the recording map, the rest through the bare one."""
         self.counts["F tokenized"] += 1
-        return anonymize.tokenize_line(
-            text,
+        line = anonymize.tokenize_line(
+            self.dates.shifted(text),
             self.key,
             self.pmap,
             disclosure.VOCABULARIES["binary"].allowed,
@@ -464,16 +511,17 @@ class _Anonymizer:
             self.pmap.pmap,
             self.counts,
         )
+        return self.dates.undated(line)
 
     def _public(self, vocabulary: str, value):
         vocab = disclosure.VOCABULARIES[vocabulary]
         if vocab.admits(value):
-            self.kept.add(value)
-            return value
+            return self._verbatim(value, versions=True)
         if vocab.fallback is None or not isinstance(value, str):
             raise BundleError(f"{self.policy}: a {vocabulary} value off its allowlist, no fallback")
         self.counts["B"] += 1
         if vocabulary == "toolchain":
+            self.versions.update(_VERSION.findall(value))
             return anonymize.pseudonymize_toolchain(value, self.key, self.pmap)
         cls = next(c for c, p in anonymize.CLASS_PREFIXES.items() if p == vocab.fallback)
         return anonymize.pseudonymize(value, cls, self.key, self.pmap)
@@ -582,8 +630,8 @@ def _public_words() -> frozenset:
         "path",
     }
     for policy in disclosure.POLICIES.values():
-        phrases.update(pattern.replace("[]", "") for pattern in policy)
-        phrases.update(step for pattern in policy for step in pattern.replace("[]", "").split("."))
+        phrases.update(".".join(name for name in disclosure.names(pattern)) for pattern in policy)
+        phrases.update(name for pattern in policy for name in disclosure.names(pattern))
     for vocab in disclosure.VOCABULARIES.values():
         if isinstance(vocab.allowed, frozenset):
             phrases.update(vocab.allowed)
@@ -597,14 +645,28 @@ def _public_words() -> frozenset:
     return frozenset(words)
 
 
-def residue_dictionary(originals) -> set:
-    """6.2: every original of `RESIDUE_MIN` or more characters, less the public words."""
-    public = _public_words()
+_VERSION = re.compile(r"\d+(?:\.\d+)+")
+
+
+@functools.cache
+def _unscanned_words() -> frozenset:
+    return _public_words() | anonymize.kept_words()
+
+
+def residue_dictionary(originals: set, versions: Optional[set] = None) -> set:
+    """6.2: every original of `RESIDUE_MIN` or more characters, less the words an export writes itself and
+    `versions`, the numbers its kept toolchain and host strings hold (`lib/gcc/13.3.0` beside `cc 13.3.0`)."""
+    public = _unscanned_words() | (versions or set())
     return {
         o
         for o in originals
-        if isinstance(o, str) and len(o) >= RESIDUE_MIN and not o.isdigit() and o.lower() not in public
+        if isinstance(o, str) and len(o) >= RESIDUE_MIN and not _NUMBER.fullmatch(o) and o.lower() not in public
     }
+
+
+#: UX-2718: what a measurement spells by chance: a decimal, and a whole number shorter than a compact date.
+_NUMBER = re.compile(r"\d+(?:\.\d+)?")
+_SHORT_NUMBER = re.compile(r"\d{1,7}")
 
 
 #: A residue token or word-boundary span, case-folded, any Unicode script
@@ -624,11 +686,11 @@ def _residue_index(dictionary) -> tuple[dict, dict, int]:
     `-`/`_`/`.` stripped or swapped) to its original; `single` is the subset
     with no separator, matched against one token; the int is the most
     tokens any separator-holding form spans, for the n-gram join below."""
-    variants, public = {}, _public_words()
+    variants, public = {}, _unscanned_words()
     for token in dictionary:
         low = _fold(token)
         for form in {low, re.sub(r"[-_.]", "", low), *(re.sub(r"[-_.]", sep, low) for sep in "-_.")}:
-            if form == low or (len(form) >= RESIDUE_MIN and form not in public):
+            if form == low or not (len(form) < RESIDUE_MIN or form in public or _SHORT_NUMBER.fullmatch(form)):
                 variants.setdefault(form, token)
     single = {f: t for f, t in variants.items() if not re.search(r"[-_.]", f)}
     spans = [len(_WORD.findall(f)) for f in variants if re.search(r"[-_.]", f)]
@@ -699,6 +761,14 @@ def residue(archive: str, dictionary) -> list[str]:
                 text = text[-reach:]
             hits.extend(f"{info.name}: {token}" for token in sorted(found))
     return hits
+
+
+def _spells(dictionary) -> Callable[[str], bool]:
+    """UX-2003: whether a pseudonym spells a residue of `dictionary` - a name's stem too, since its extension is
+    written after the pseudonym."""
+    stems = {token.rpartition(".")[0] for token in dictionary if re.fullmatch(r".+\.[A-Za-z0-9]{1,5}", token)}
+    variants, single, span = _residue_index(dictionary | stems)
+    return lambda candidate: bool(_residue_hits(_fold(f"\n{candidate}\n"), variants, single, span, wait=False))
 
 
 def _pack(manifest: dict, sources: dict, scratch: str) -> str:
@@ -793,10 +863,8 @@ def _anonymized_members(snapshot: str, packed: list, walk: _Anonymizer, scratch:
     return shipped, sources, dropped
 
 
-def _approved(archive: str, walk: _Anonymizer, review: Callable[[set], bool]) -> None:
+def _approved(hits: list, dictionary: set, review: Callable[[set], bool]) -> None:
     """Refuses on a residue hit, then unless `review` of the dictionary approves."""
-    dictionary = residue_dictionary(walk.pmap.originals)
-    hits = residue(archive, dictionary)
     if hits:
         raise BundleError(
             "the residue scan found original names in the decoded "
@@ -804,6 +872,42 @@ def _approved(archive: str, walk: _Anonymizer, review: Callable[[set], bool]) ->
         )
     if not review(dictionary):
         raise BundleError("the owner did not approve the review; nothing was written")
+
+
+class _Built(NamedTuple):
+    archive: str
+    manifest: dict
+    dropped: list
+    walk: _Anonymizer
+    dictionary: set[str]
+    hits: list
+
+
+def _built(snapshot: str, manifest: dict, walk: _Anonymizer, junctions: tuple, scratch: str) -> _Built:
+    """One anonymized archive in `scratch`, and what the residue scan found in it."""
+    shipped, sources, dropped = _anonymized_members(snapshot, manifest["members"], walk, scratch)
+    anon_manifest = anonymized_manifest(dict(manifest, members=shipped), walk.key, walk.pmap, junctions)
+    archive = _pack(anon_manifest, sources, scratch)
+    dictionary = residue_dictionary(walk.pmap.originals | walk.dates.spellings(), walk.versions)
+    return _Built(archive, anon_manifest, dropped, walk, dictionary, residue(archive, dictionary))
+
+
+def _built_clear(
+    snapshot: str, manifest: dict, walker: Callable[[], _Anonymizer], junctions: tuple, scratch: str
+) -> _Built:
+    """UX-2003: an export the scan stops is built once more, no pseudonym or kept `CMAKE_*` name spelling an original.
+    What that does not clear is a name left in, and refuses."""
+    built = _built(snapshot, manifest, walker(), junctions, scratch)
+    if not built.hits:
+        return built
+    os.remove(built.archive)
+    pmap = built.walk.pmap.pmap
+    pmap.rollback()
+    pmap.spells = _spells(built.dictionary)
+    try:
+        return _built(snapshot, manifest, walker(), junctions, scratch)
+    finally:
+        pmap.spells = None
 
 
 def export_anonymized(
@@ -840,27 +944,33 @@ def export_anonymized(
         public, junctions = public_names.public_names(declared) if declared else (frozenset(), [])
     except public_names.PublicNamesError as error:
         raise BundleError(str(error)) from error
-    walk = _Anonymizer(key, pmap, public, frozenset(declared))
     destination = output or anonymized_output()
     # beside the destination, so publishing is one rename on one file system
     scratch = tempfile.mkdtemp(prefix=".bga-bundle-", dir=os.path.dirname(os.path.abspath(destination)))
     try:
-        shipped, sources, dropped = _anonymized_members(snapshot, manifest["members"], walk, scratch)
-        anon_manifest = anonymized_manifest(dict(manifest, members=shipped), key, walk.pmap, tuple(junctions))
-        archive = _pack(anon_manifest, sources, scratch)
+        pmap.mark()
+        built = _built_clear(
+            snapshot,
+            manifest,
+            lambda: _Anonymizer(key, pmap, public, frozenset(declared)),
+            tuple(junctions),
+            scratch,
+        )
         _approved(
-            archive,
-            walk,
-            lambda dictionary: approve(review_screen(destination, anon_manifest, dropped, walk, dictionary)),
+            built.hits,
+            built.dictionary,
+            lambda dictionary: approve(
+                review_screen(destination, built.manifest, built.dropped, built.walk, dictionary)
+            ),
         )
         # UX-1086: the map published atomically before the archive, so a
         # failed map write never leaves an unresolvable bundle behind.
         os.makedirs(os.path.dirname(pmap.path) or ".", exist_ok=True)
         pmap.save()
-        os.replace(archive, destination)
+        os.replace(built.archive, destination)
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
-    return destination, anon_manifest
+    return destination, built.manifest
 
 
 def read_manifest(bundle: str) -> dict:

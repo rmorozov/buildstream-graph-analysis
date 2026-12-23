@@ -129,3 +129,11 @@ def test_digest_input_includes_the_class(tmp_path):
     directory_digest = anon._digest(key, "directory", "gtk3", 0)
     assert element_digest != directory_digest
     assert element_digest == hmac_module.new(key, b"element\0gtk3", "sha256").digest()
+
+
+def test_only_a_task_key_keeps_its_capitals(tmp_path):
+    """UX-2716: `grep -E 'x|ACME_CORP|y'` is no task key."""
+    key, pmap = bytes(32), anon.PseudonymMap.for_project(str(tmp_path))
+    parts = anon.pseudonymize_identifier("x|ACME_CORP|y", key, pmap).split("|")
+    assert len(parts) == 3 and all(part.startswith("f-") for part in parts)
+    assert anon.pseudonymize_identifier("lib/a.bst|BUILD|BUILD|0", key, pmap).endswith(".bst|BUILD|BUILD|0")

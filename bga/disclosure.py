@@ -10,6 +10,7 @@ including map keys that are data and array items:
     {A}         a map key that is data, of that class
     {B:vocab}   a map key checked against a vocabulary
     []          an array item
+    [0]         an array item by its place: the array has exactly the places named
 
 A class B path names a vocabulary: the values it may carry verbatim, and
 the fallback for one it may not (a `b-` pseudonym, or `None`: refuse).
@@ -41,10 +42,11 @@ CLASSES = {
 class Vocabulary(NamedTuple):
     allowed: Any  # a frozenset of values, or a compiled pattern
     fallback: Optional[str]  # "b-" pseudonym prefix, or None: refuse
+    numbers: bool = False  # a number is admitted beside the words
 
     def admits(self, value: Any) -> bool:
         if not isinstance(value, str):
-            return False
+            return self.numbers and isinstance(value, (int, float)) and not isinstance(value, bool)
         if isinstance(self.allowed, re.Pattern):
             return self.allowed.fullmatch(value) is not None
         return value in self.allowed
@@ -204,12 +206,49 @@ _ELEMENT_KINDS = frozenset(
     ]
 )
 
+#: UX-2230: the words `tools/jobserver`, the shim and the escape reader write; one off the list is pseudonymized.
+_JOBSERVER_WORDS = frozenset(
+    [
+        # the pool: its mode, a control row's action and cause, what gave a token back, who ranked admission
+        *("dynamic", "static", "add", "withdraw", "hold", "withdraw_held"),
+        *("no_sample", "in_band", "pool_floor", "streak", "tokens_idle", "rss_unsettled", "rss_over", "vault_full"),
+        *("vault_refused", "underload", "memory_psi", "cpu_psi", "busy_over", "rss_over_width", "outside_load"),
+        *("own_demand", "sandbox_exit", "wrapper_audit", "drain_back", "plan", "structural", "cached-logs"),
+        # a ledger pass not read whole
+        *("another pass", "reductions", "durations", "peaks", "waits"),
+        # a sandbox's decision, and a wrapper's policy
+        *("pinned", "joined", "capped_pending", "show_lost", "max_jobs_mismatch", "command_line", "annotation"),
+        *("make", "cargo", "cmake_meson", "maxjobs_env", "unknown_kind", "jobs_env", "declared_env"),
+        *("ninja_client", "ninja_wrapper", "ninja_static"),
+        *("fd", "fifo", "off", "flto", "absent", "held", "pass-through", "staged", "unrecorded"),
+        "no relay or booked pool for this sandbox (BGA_TOKEN or BST_TRACE_JOBSERVER_POOL not injected)",
+        "jsgate.so is not staged in the bind (BST_TRACE_JSGATE=off)",
+        # an escape: why, how its argv was read, where its width came from
+        *("own pool", "no jobserver client", "sandbox over the ceiling", "observed peak", "argv"),
+        *("whole", "cut", "unread", "unframed", "sandbox"),
+    ]
+)
+_JOBSERVER_TOOLS = frozenset(
+    [
+        *("make", "gmake", "make-relay", "ninja", "ctest", "flto", "dtlto", "bst-scheduler"),
+        *("ld.lld", "lld", "lld-link", "ld.gold", "mold", "cc", "c++", "gcc", "g++"),
+    ]
+)
+#: `--version`'s first line as the public builds print it: a private build's suffix or commit is off the list.
+_JOBSERVER_VERSION = re.compile(
+    r"\d+(?:\.\d+)*|GNU Make \d+(?:\.\d+)*|GNU gold \(GNU Binutils(?: for (?:Ubuntu|Debian))?\) \d+(?:\.\d+)*"
+    r"|GNU gold \(GNU Binutils(?: for (?:Ubuntu|Debian))? \d+(?:\.\d+)*\) \d+(?:\.\d+)*"
+    r"|(?:(?:Ubuntu|Debian) )?LLD \d+(?:\.\d+)*(?: \(compatible with GNU linkers\))?"
+    r"|mold \d+(?:\.\d+)* \(compatible with GNU ld(?: and GNU gold)?\)"
+)
+
 VOCABULARIES = {
     "binary": Vocabulary(_BINARIES, "b-"),
     "tool": Vocabulary(_TOOLS, "b-"),
     "toolchain": Vocabulary(re.compile(rf"(?:(?:{_TOOL})(?: {_DISTRO})? |bubblewrap )?\d[\w.~+-]*"), "b-"),
-    "element_kind": Vocabulary(_ELEMENT_KINDS, None),
-    "source_kind": Vocabulary(frozenset(KEYING_BY_KIND), None),
+    # UX-2712: a private plugin kind is a pseudonym, never a refusal
+    "element_kind": Vocabulary(_ELEMENT_KINDS, "b-"),
+    "source_kind": Vocabulary(frozenset(KEYING_BY_KIND), "b-"),
     # "url" is written by no producer; the `one_source_many_elements` fixture holds it.
     "keying": Vocabulary(frozenset(KEYING_BY_KIND.values()) | {"unknown", "url"}, None),
     "dependency_type": Vocabulary(frozenset({"build", "runtime", "all"}), None),
@@ -282,11 +321,126 @@ VOCABULARIES = {
     # a release number or "unknown"; a dev build's `2.8.2.dev0+gabc` names a commit, so it is pseudonymized
     "bst_version": Vocabulary(re.compile(r"\d+(?:\.\d+)*|unknown"), "b-"),
     "jobserver_seed_bound": Vocabulary(frozenset({"max_jobs", "cores", "typed", "cgroup"}), None),
+    "jobserver_word": Vocabulary(_JOBSERVER_WORDS, "b-"),
+    "jobserver_tool": Vocabulary(_JOBSERVER_TOOLS, "b-"),
+    "jobserver_version": Vocabulary(_JOBSERVER_VERSION, "b-"),
+    # a fifo's word is a path of the build host
+    "jobserver_word_auth": Vocabulary(re.compile(r"-?\d+,-?\d+"), "b-"),
+    "jobserver_width": Vocabulary(frozenset({"unlimited"}), "b-", numbers=True),
     "artifact_weight_source": Vocabulary(frozenset({"cas_walk", "ref_absent", "incomplete", "budget_exceeded"}), None),
     "artifact_output_source": Vocabulary(frozenset({"ref", "ref_absent", "failed", "workspaced", "incomplete"}), None),
 }
 
 _PER_ELEMENT = "{A}"
+
+_HOLD_STATS = ("holds", "p50_s", "p95_s", "max_s", "peak_holders", "untimed", "audited", "audited_lower_bound_s",
+               "open", "open_lower_bound_s")  # fmt: skip
+_WAIT_STATS = ("acquires", "p50_s", "p95_s", "max_s", "short", "short_share")
+_CONSERVATION = ("balanced", "ceiling", "pool", "vault", "lent", "debt", "holders", "outstanding", "surplus")
+_POOL = ("ceiling", "seed", "capacity", "moves", "pool_min", "pool_max", "psi_present", "controller_stopped", "leaks",
+         "tokens_refilled", "tickets_booked")  # fmt: skip
+_BROKER = ("grants", "drains", "elements_in_plan", "elements_median_slack", "memory_withheld", "leaks",
+           "tokens_refilled")  # fmt: skip
+_ESCAPE = ("pid", "descendants", "descendant_cpu_us", "descendant_cpu_measured", "wall_us", "longest_job_us",
+           "useful_width", "idle_tokens", "saving_bound_us", "slots", "total_slots", "ceiling")  # fmt: skip
+
+
+def _counts(prefix: str, names: tuple) -> dict:
+    return {f"{prefix}.{name}": "C" for name in names}
+
+
+#: UX-2230: what a capture with a jobserver adds to `plane2.json` (`ledger.report_block`, the tracer, the escape reader).
+_JOBSERVER = {
+    "jobserver": "C",
+    "jobserver_seed": "C",
+    "jobserver_seed_bound": "B:jobserver_seed_bound",
+    "jobserver_auth": "B:jobserver_auth",
+    "jobserver_kinds_read": "C",
+    "project_max_jobs": "C",
+    "bst_patch": "B:bst_patch",
+    "bst_patch_version": "B:bst_version",
+    "jobserver_pool.mode": "B:jobserver_word",
+    **_counts("jobserver_pool", _POOL),
+    "jobserver_pool.decisions.by_cause[].action": "B:jobserver_word",
+    "jobserver_pool.decisions.by_cause[].cause": "B:jobserver_word",
+    "jobserver_pool.decisions.by_cause[].count": "C",
+    "jobserver_pool.decisions.reversals": "C",
+    "jobserver_pool.decisions.rule": "F",
+    **_counts("jobserver_pool.conservation", _CONSERVATION),
+    "jobserver_pool.conservation.unknown": "F",
+    "jobserver_pool.leaks_by_cause.{B:jobserver_word}": "C",
+    **_counts("jobserver_pool.token_seconds", ("idle_token_s", "vault_empty_s", "sampled_s")),
+    "jobserver_pool.token_seconds.proxy_empty_s.{A}": "C",
+    **_counts("jobserver_pool.memory", ("withheld", "psi_memory_present", "psi_memory_withdraws", "rss_withheld")),
+    "jobserver_pool.broker.plan": "F",
+    **_counts("jobserver_pool.broker", _BROKER),
+    "jobserver_pool.max_jobs.predicted": "C",
+    "jobserver_pool.max_jobs.bst[]": "C",
+    **_counts("jobserver_admission_pool", ("pool_size", "wait_total_us", "ranked_grants")),
+    "jobserver_admission_pool.ranking_source": "B:jobserver_word",
+    "jobserver_admission_wait_by_element.{A}": "C",
+    **_counts("jobserver_shares", ("tokens_idle_share", "tokens_starved_share", "ticks")),
+    "jobserver_shares.unreadable": "B:jobserver_word",
+    "jobserver_pool_series[][0]": "H",
+    "jobserver_pool_series[][1]": "C",
+    **_counts("jobserver_rows_rejected", ("admission_wait", "tick")),
+    "jobserver_tokens_withheld": "C",
+    "jobserver_tokens_unmapped": "C",
+    **_counts(
+        "jobserver_tokens_by_element.{A}",
+        (
+            "tokens_held_p50",
+            "tokens_held_max",
+            "tokens_series_coverage",
+            "tokens_series_truncated",
+            "tokens_series_open",
+        ),
+    ),
+    "jobserver_tokens_by_element.{A}.tokens_held_series[][0]": "H",
+    "jobserver_tokens_by_element.{A}.tokens_held_series[][1]": "C",
+    **_counts("jobserver_holds.by_tool.{B:jobserver_tool}", _HOLD_STATS),
+    **_counts("jobserver_holds.by_element.{A}", _HOLD_STATS),
+    **_counts("jobserver_holds", ("unpaired", "malformed", "out_of_order")),
+    "jobserver_holds.unreadable": "B:jobserver_word",
+    **_counts("jobserver_waits.by_element.{A}.waits", _WAIT_STATS),
+    **_counts("jobserver_waits.by_element.{A}.refill", _WAIT_STATS),
+    **_counts("jobserver_waits", ("unmeasured", "unmapped", "malformed")),
+    "jobserver_waits.unreadable": "B:jobserver_word",
+    **{f"jobserver_decisions[].{name}": "A" for name in ("element", "candidates[]", "dir_tag", "build_root")},
+    **_counts("jobserver_decisions[]", ("max_jobs", "pid", "element_unresolved", "qualified", "kind_mismatch")),
+    **{
+        f"jobserver_decisions[].{name}": "B:jobserver_word"
+        for name in ("decision", "policy", "auth_style", "forced_style", "forced_by", "refused")
+    },
+    "jobserver_decisions[].kind": "B:element_kind",
+    "jobserver_decisions[].sandbox_make": "B:jobserver_version",
+    # a random word nothing exported joins on, and clock ticks since the host booted
+    "jobserver_decisions[].nonce": "F",
+    "jobserver_decisions[].start": "F",
+    "jobserver_wrappers[].tool": "B:jobserver_tool",
+    "jobserver_wrappers[].version": "B:jobserver_version",
+    "jobserver_wrappers[].policy": "B:jobserver_word",
+    **_counts("jobserver_escapes.{A}[]", _ESCAPE),
+    **{f"jobserver_escapes.{{A}}[].{name}": "B:jobserver_word" for name in ("reason", "argv", "width_used_source")},
+    "jobserver_escapes.{A}[].width": "B:jobserver_width",
+    "jobserver_escapes.{A}[].width_used": "B:jobserver_width",
+    "jobserver_escapes.{A}[].pool_auth": "B:jobserver_word_auth",
+    "jobserver_escapes.{A}[].foreign_auths[]": "B:jobserver_word_auth",
+    "jobserver_escapes.{A}[].cmd": "F",
+    "jobserver_escapes.{A}[].parent.pid": "C",
+    "jobserver_escapes.{A}[].parent.cmd": "F",
+    "jobserver_escapes.{A}[].descendants_top[].pid": "C",
+    "jobserver_escapes.{A}[].descendants_top[].cpu_us": "C",
+    "jobserver_escapes.{A}[].descendants_top[].cmd": "F",
+    "jobserver_escapes.{A}[].candidates[].pid": "C",
+    "jobserver_escapes.{A}[].candidates[].cmd": "F",
+    "jobserver_gate.ceiling": "C",
+    "jobserver_gate.gate": "B:jobserver_word",
+    "jobserver_gate.bare_j_assigned[].element": "A",
+    "jobserver_gate.bare_j_assigned[].pid": "C",
+    "jobserver_gate.bare_j_assigned[].cmd": "F",
+    "jobserver_gate.bare_j_count": "C",
+}
 
 POLICIES = {
     "graph/v9": {
@@ -302,6 +456,13 @@ POLICIES = {
         "dependencies[].dependency_type": "B:dependency_type",
         "dependencies[].also_runtime": "C",
         "foundation[]": "A",
+        # UX-1083's whole-graph equivalence test
+        "cache_fingerprint.cache_key_set.sha256": "E",
+        "cache_fingerprint.cache_key_set.elements": "C",
+        "cache_fingerprint.targets[]": "A",
+        "cache_fingerprint.bst_global_options[]": "F",
+        "cache_fingerprint.resolved_max_jobs": "C",
+        "cache_fingerprint.bga_foundation[]": "A",
     },
     "trace/v9": {
         "run_identity_hash": "E",
@@ -437,6 +598,9 @@ POLICIES = {
         "t": "H",
         **dict.fromkeys(
             (
+                "affine_busy_jiffies",
+                "affine_cores",
+                "affine_total_jiffies",
                 "cached_kb",
                 "cores",
                 "cpu_busy_cores",
@@ -469,6 +633,9 @@ POLICIES = {
             ),
             "C",
         ),
+        **_JOBSERVER,
+        "cache_key_set.sha256": "E",
+        "cache_key_set.elements": "C",
         "open_records_note": "F",
         "static_binary_disclaimer": "F",
         "by_binary.{B:binary}": "C",
@@ -591,6 +758,8 @@ POLICIES = {
                 "wall_span_s",
             )
         },
+        f"cpu_time.per_element_series.{_PER_ELEMENT}[][0]": "H",
+        f"cpu_time.per_element_series.{_PER_ELEMENT}[][1]": "C",
         "declared_vs_used.available": "C",
         "declared_vs_used.note": "F",
         **{
@@ -702,7 +871,7 @@ POLICIES = {
         "redundant_operations[].signature": "F",
         **{
             f"redundant_operations[].{key}": "C"
-            for key in ("max_element_duration_s", "occurrence_count", "total_duration_s")
+            for key in ("element_count", "max_element_duration_s", "occurrence_count", "total_duration_s")
         },
         "redundant_operations_coverage.excluded_element_command_blocks": "C",
         "redundant_operations_coverage.excluded_unresolved_only": "C",
@@ -863,16 +1032,32 @@ def policy_key(member: str, contract: Optional[str]) -> str:
     return contract or member
 
 
+_ARRAY_STEP = re.compile(r"\[\d*\]")
+_ARRAY_STEPS = re.compile(r"(?:\[\d*\])+$")
+
+
+def items(node: dict, value: list) -> Optional[list]:
+    """`[(step, item)]` of an array at `node`; `None` where the policy names no array, or one of another length."""
+    if "[]" in node:
+        return [("[]", item) for item in value]
+    places = [f"[{n}]" for n in range(len(value))]
+    named = [k for k in node if k.startswith("[")]
+    return list(zip(places, value)) if named and len(named) == len(value) and set(named) == set(places) else None
+
+
 def _parse(pattern: str) -> list[str]:
     steps = []
     for part in pattern.split("."):
-        # A `{...}` placeholder may itself be followed by `[]`.
-        name, arrays = part, 0
-        while name.endswith("[]"):
-            name, arrays = name[:-2], arrays + 1
+        # A `{...}` placeholder may itself be followed by `[]` or `[0]`.
+        name = _ARRAY_STEPS.sub("", part)
         steps.append(name)
-        steps.extend(["[]"] * arrays)
+        steps.extend(_ARRAY_STEP.findall(part[len(name) :]))
     return steps
+
+
+def names(pattern: str) -> list[str]:
+    """The map steps of `pattern`, its array steps left out."""
+    return [step for step in _parse(pattern) if not step.startswith("[")]
 
 
 def compile_policy(policy: dict) -> dict:
@@ -949,11 +1134,15 @@ def walk(node: dict, value: Any, path: str) -> Iterator[Gap]:
     if isinstance(value, dict):
         yield from _walk_map(node, value, path)
     elif isinstance(value, list):
-        if "[]" not in node:
-            yield Gap(path, "an array where the policy names none")
+        found = items(node, value)
+        if found is None:
+            named = any(k.startswith("[") for k in node)
+            yield Gap(
+                path, f"an array of {len(value)}, not the policy's" if named else "an array where the policy names none"
+            )
             return
-        for item in value:
-            yield from walk(node["[]"], item, path + "[]")
+        for place, item in found:
+            yield from walk(node[place], item, path + place)
     elif "." not in node:
         yield Gap(path, "a value where the policy names none")
     elif _refused(node["."], value):

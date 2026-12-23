@@ -144,18 +144,68 @@ def test_the_byte_holds_until_the_pool_is_as_wide_as_before(joined):
         now[0] = tick / 4
         seen.append((both.world.pc.pool, both.tick(busy=2.0)[1]))
         both.world.drain()
-    assert {byte for pool, byte in seen if pool < 14} == {b"1"} and seen[-1] == (15, b"0"), seen
+    assert {byte for pool, byte in seen if pool < 14} == {b"1"}, seen
+    assert {byte for pool, byte in seen if pool == 15} == {b"0"}, seen
 
 
-def test_a_pool_wider_than_the_capacity_does_not_hold_the_byte_for_ever(joined):
-    """The CPU rule keeps it at the capacity, so the width memory took from never comes back."""
+def _squeezed(joined, builds=8, job=40 * MB):
+    """13 of 15 tokens left by a pressure whose element has ended, 100 GiB free, `builds` of one `job` still growing."""
     both = joined(unread=2)
+    now = _clock(both.world)
+    both.world.build("e1.bst", 100, 10 * MB, 10 * MB)
+    for _ in range(2):
+        assert both.tick(psi=50.0) == ("memory_psi", b"1")
+    both.exits(100)
+    for i in range(builds):
+        both.world.build(f"n{i}.bst", 200 + 10 * i, job, job - MB)  # a job past every finished one holds each add
+    return both, now
+
+
+def test_a_width_that_does_not_come_back_gives_bst_its_floor_again(joined):
+    """UX-2658: a return needs `pool + 1` builds at one tick, which fewer builders, or a ceiling above the capacity,
+    never show. The byte waits `NO_RETURN_S` from the last time the pool was wider than since the pressure."""
+    both, now = _squeezed(joined)
+    said = {}
+    for now[0], both.world.pc.pool in ((1.0, 13), (100.0, 14), (110.0, 13), (219.0, 14), (220.5, 14), (300.0, 13)):
+        said[now[0]] = both.tick()[1]
+    assert said == {1.0: b"1", 100.0: b"1", 110.0: b"1", 219.0: b"1", 220.5: b"0", 300.0: b"0"}
+
+
+@pytest.mark.parametrize("why", ["a large job grows", "few builds run", "a withdraw is held"])
+def test_the_time_a_return_waits_for_more_than_builds_does_not_count(joined, why):
+    """The breaker's Medium: a 125 s job held each return, the byte fell with it, and 5 of 15 tokens were the rest."""
+    both, now = _squeezed(joined, builds=7 if why == "few builds run" else 8, job=GB if "large" in why else 40 * MB)
+    said = []
+    for now[0] in range(20, 400, 20):
+        if why == "a withdraw is held":
+            both.world.gate._recent.append((now[0], [10 * GB] * 16, 0))
+        both.world.pc.pool = 13
+        said.append(both.tick()[1])
+    assert set(said) == {b"1"}, said.index(b"0")
+
+
+def test_the_pressure_itself_does_not_count(joined):
+    """The breaker's High: 100 s of pressure asked the gate nothing, its last answer counted, and at pool 0 the byte fell
+    40 s later: 5 of 15 tokens and 1473 builds, where main ends 15 and 2758."""
+    both, now = _squeezed(joined)
+    assert both.tick()[1] == b"1" and both.world.gate.lacks_builds
+    said = {}
+    for now[0] in range(10, 350, 10):
+        for i in range(8 if now[0] == 210 else 0):  # those that ran under it end, others start
+            both.exits(200 + 10 * i)
+            both.world.build(f"m{i}.bst", 400 + 10 * i, 40 * MB, 39 * MB)
+        said[now[0]] = both.tick(psi=50.0 if now[0] <= 200 else 0.0)[1]
+        both.world.pc.pool = 13
+    assert [at for at, byte in said.items() if byte == b"0"][0] == 330, said
+
+
+def test_the_byte_is_on_while_memory_takes_from_a_pool_wider_than_the_capacity(joined):
+    both = joined(available=10 * GB, unread=1)
     both.world.pc.capacity = 8
     both.world.build("e1.bst", 100, 10 * MB, 10 * MB)
-    assert both.tick(psi=50.0)[1] == b"1"
-    both.exits(100)
-    both.world.pc.pool = 7
-    assert both.tick(busy=7.5)[1] == b"0"
+    both.world.gate._recent.append((0.0, [10 * GB] * 16, 0))
+    _clock(both.world)
+    assert both.tick(busy=7.5) == ("rss_over_width", b"1")
 
 
 @pytest.mark.parametrize("broken", ["empty", "closed"])

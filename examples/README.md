@@ -380,9 +380,9 @@ True`, forcing `make -j1` - the same mechanism `06-macro-micro-
 optimization`'s `core.bst` uses). All 25 are ready at once (none
 depends on the giant), so `bst --builders` decides how many of the
 narrow elements run alongside the giant instead of queuing behind it -
-the shape `11`'s build-order leaves cannot show. Related, open: `UX-1005`
-(bga recommends builders from ready-set width) names this as the case
-it lacks a fixture for; not implemented here. Same staged sysroot as
+the shape `11`'s build-order leaves cannot show. Related: `UX-1005`,
+closed (bga recommends builders from ready-set width), named this as the
+case it lacked a fixture for. Same staged sysroot as
 `05`-`12`; the generator is `10`'s own script, hardlink-cloned in. Full
 detail in that project's own [`README.md`](13-mixed-graph/README.md).
 

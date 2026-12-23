@@ -59,7 +59,7 @@ unit is the **value class**:
 | E. content hashes | `cache_key`, `manifest_hash`, `run_identity_hash`, source refs | re-keyed by HMAC: equal stays equal, unlinkable to the owner's artifact server |
 | F. free text | `plane2.log.gz` `cmd=` lines, `redundant_operations[].example_cmd` and `signature`, `build.log`, `capture-context.txt`, finding prose naming elements | tokenized line by line, raw logs included (`UX-1066`) |
 | G. secrets | userinfo in remote-cache URLs, tokens in env or `-D` values | dropped, never pseudonymized: a pseudonym would copy the secret into the local map |
-| H. time | absolute `ts_us`, wall-clock stamps, the snapshot stamp | shifted to epoch 0, every delta exact; the three raw logs keep `ts=`, `wall=` and the wrapper stamp verbatim (`UX-1066`'s deviation) |
+| H. time | absolute `ts_us`, wall-clock stamps, the snapshot stamp | shifted to 2000-01-01 by whole seconds, every delta exact and every instant at its place on the grid `bga analyze` rounds to (`UX-2711`); the raw logs' own stamps, from a day before the capture to 14 after, shift with them; any other date there reads `2000-01-01`, an epoch within a year of the capture `946684800` and the capture's year or a neighbour `2000` (`UX-2714`). A year further off, a time since boot and a time of day stay |
 
 An allowlist, never a denylist: a denylist fails open on the next field
 anyone adds. The class does **not** live in `bga/schemas.py`: that module
@@ -120,7 +120,8 @@ is refused.
    named tag. An element added inside a fork still gets a pseudonym.
    Declaring nothing passes nothing. What remains visible: that the
    project builds on that junction, and roughly at which version.
-2. **Kinds and binaries** already survive (`element_kind`, `by_binary`).
+2. **Kinds and binaries** already survive (`element_kind`, `by_binary`),
+   when public (6.11).
 3. **Role tags** the owner adds by hand, for one element whose purpose
    the reader needs.
 
@@ -148,6 +149,15 @@ or short identifier the dictionary never held, so a clean scan is never
 described as "no original name or secret"; what closes that gap is the
 policy's allowlist and the owner's review (6.8).
 
+It does not look for a word the export writes from a fixed list (a flag, a
+log word, `null`), nor for a version a kept host or toolchain string holds:
+a build opens files called that, and the scan cannot tell the two apart
+(`UX-2710`). Nor does it look for a name that is only a number, which a
+measurement spells by chance (`UX-2718`). A pseudonym can spell a name by chance (`f-liba` against
+`lib-a`), so an export the scan stops is built once more with every
+such pseudonym drawn again, then scanned again; a hit then refuses
+(`UX-2003`).
+
 **6.3 Short names collide with vocabulary.** `core.bst` must not rewrite
 "core activity" or "cores": replace at word boundaries, outside
 allowlisted phrases, and count substitutions per class in the manifest.
@@ -164,7 +174,8 @@ shape can identify a project with every name replaced. The export says
 so; the only cure removes the structure the reader needs.
 
 **6.6 Command lines.** Keep an allowlisted `argv[0]` basename, flag
-names (`-O2`, `-flto`, `-j`) and public macro names (`CMAKE_*`);
+names (`-O2`, `-flto`, `-j`) and the macro names CMake documents, less any with a
+part the project picks, beside `NDEBUG`, `_GNU_SOURCE` and `_FORTIFY_SOURCE` (`UX-2717`);
 pseudonymize path and identifier values, private macro names and values,
 and private tool names (`b-`).
 
@@ -201,7 +212,8 @@ B says what the field is for, not that every value in it is public:
 B path carries a **value allowlist** and a fallback. A binary basename
 not on the list becomes a `b-` pseudonym; a toolchain string must parse
 as an allowlisted tool plus a version, else the tool name is
-pseudonymized the same way; a class B path with no pseudonym class
+pseudonymized the same way, and so is an element or source kind of the
+project's own (`UX-2712`); a class B path with no pseudonym class
 refuses the export on an unknown value. The same rule holds for every
 other kept string whose contents vary by project.
 

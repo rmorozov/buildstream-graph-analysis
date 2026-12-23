@@ -58,7 +58,7 @@ Next:
     bga compare @prev @last
 ```
 
-The build is the recorded `command=` with its `--builders` replaced, so `-o` options survive; behind a wrapper
+The build is the recorded `argv=` with its `--builders` replaced, so `-o` options survive; behind a wrapper
 script there is no step. `compare` is withheld where `_pairable_baseline` says the pair is refused. A sweep of
 another resource offers nothing.
 
@@ -79,6 +79,22 @@ another resource offers nothing.
 
 A1's first form (drop `in_store`) reddened by `abspath(None)` crashing, not by a printed step; replaced.
 `bga snapshot` steps are parsed, not run: no `bst` here.
+
+### Codex review (PR 489): `command=` split on spaces
+
+`['bst', '--log-file', '/tmp/build logs.txt', 'build', 'all.bst']` came back as two arguments. The capture now writes
+`argv=` (JSON) beside `command=`; a capture without it is offered only where `command=` reads `bst build <targets>`,
+`--builders` aside. Of 75:
+
+| # | mutation | reddened |
+|---|---|---|
+| C1 | `argv=` not written | 1 |
+| C2 | `argv=` not read | 2 |
+| C3 | a truncated `argv=` falls back to the plain build | 1 |
+| C4 | an old `command=` split and trusted | 1 |
+| C5 | a context with no command taken as none | 1 |
+| C6 | an old `--builders` command refused | 1 |
+| C7 | no capture context offers nothing | 4 |
 
 ### Deviation from the Required Fix
 

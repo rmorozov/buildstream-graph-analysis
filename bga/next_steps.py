@@ -146,27 +146,41 @@ def correlate_steps(joined: dict, run_dir: str) -> list:
     return steps + [step('blast-the-element', reason, ['bga', 'blast', element, run], 'actionable')]
 
 
-def _recorded_command(run_dir: str) -> list:
-    """The build `capture-context.txt` says the snapshot ran; `[]` where none is recorded."""
+def _without_builders(argv: list) -> list:
+    """`argv` without its `--builders` flag and value."""
+    return argv[:1] + [
+        word
+        for before, word in zip(argv, argv[1:])
+        if word != '--builders' and before != '--builders' and not word.startswith('--builders=')
+    ]
+
+
+def _recorded_argv(run_dir: str, targets: list):
+    """The build the snapshot ran, word for word; `None` where `capture-context.txt` cannot give it back."""
+    plain = ['bst', 'build', *targets]
     try:
         context = os.path.join(os.path.dirname(os.path.normpath(run_dir)), 'capture-context.txt')
         with open(context, encoding='utf-8') as handle:
-            return next((line[len('command=') :].split() for line in handle if line.startswith('command=')), [])
+            recorded = dict(line.split('=', 1) for line in handle.read().splitlines() if '=' in line)
     except OSError:
-        return []
+        return plain
+    if 'argv' in recorded:
+        try:
+            return json.loads(recorded['argv'])
+        except ValueError:
+            return None
+    # `command=` is a space join, so only the plain build reads back from it.
+    words = recorded.get('command', '').split()
+    return words if _without_builders(words) == plain else None
 
 
 def _build_at(run_dir: str, builders: int, targets: list):
-    """The recorded `bst` build at `builders`; `None` behind a wrapper, where the flag has no known place."""
-    if _wrapper_command(run_dir):
+    """The recorded `bst` build at `builders`; `None` behind a wrapper or where its argv is not known."""
+    argv = None if _wrapper_command(run_dir) else _recorded_argv(run_dir, targets)
+    if not argv:
         return None
-    bst, *rest = _recorded_command(run_dir) or ['bst', 'build', *targets]
-    kept = [
-        word
-        for before, word in zip([bst, *rest], rest)
-        if word != '--builders' and before != '--builders' and not word.startswith('--builders=')
-    ]
-    return [bst, '--builders', str(builders), *kept]
+    bst, *rest = _without_builders(argv)
+    return [bst, '--builders', str(builders), *rest]
 
 
 def _builders_used(run_dir: str):

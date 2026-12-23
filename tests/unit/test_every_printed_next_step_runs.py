@@ -280,11 +280,32 @@ class TestSweepAndFloors:
 
     def test_the_recorded_options_are_kept(self, tmp_path, monkeypatch, capsys):
         run = _store(tmp_path)
-        context = "command=bst -o arch aarch64 --builders 4 build all.bst\n"
+        ran = ["bst", "--log-file", "/tmp/build logs.txt", "--builders", "4", "build", "all.bst"]
+        context = bga_snapshot._capture_context(str(run.parents[3]), ran, {})
         (run.parent / "capture-context.txt").write_text(context, encoding="utf-8")
         monkeypatch.chdir(run.parents[3])
         commands = _printed_and_run(capsys, ["sweep", "@last"])
-        assert _snapshot_of(commands) == ["bst", "--builders", "2", "-o", "arch", "aarch64", "build", "all.bst"]
+        kept = ["--log-file", "/tmp/build logs.txt", "build", "all.bst"]
+        assert _snapshot_of(commands) == ["bst", "--builders", "2", *kept]
+
+    @pytest.mark.parametrize(
+        "context, offered",
+        [
+            ("command=bst --builders 4 build all.bst\n", True),
+            ("command=bst --log-file /tmp/build logs.txt build all.bst\n", False),
+            ('command=bst build all.bst\nargv=["bst", "bui', False),
+            ("project=/p\n", False),
+        ],
+    )
+    def test_a_command_that_cannot_be_read_back_is_not_offered(self, tmp_path, monkeypatch, capsys, context, offered):
+        run = _store(tmp_path)
+        (run.parent / "capture-context.txt").write_text(context, encoding="utf-8")
+        monkeypatch.chdir(run.parents[3])
+        commands = _printed_and_run(capsys, ["floors", "@last"])
+        if offered:
+            assert _snapshot_of(commands) == ["bst", "--builders", "2", "build", "all.bst"]
+        else:
+            assert commands == []
 
     def test_behind_a_wrapper_the_flag_has_no_place(self, tmp_path, monkeypatch, capsys):
         run = _store(tmp_path)

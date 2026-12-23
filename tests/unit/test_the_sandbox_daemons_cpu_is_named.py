@@ -245,7 +245,7 @@ def test_each_daemon_is_read_once_and_no_one_elses(trees, samples):
         {"invocation_id": 3, "view": "", "dir_tag": "empty.bst"},
     ]
     block = block_of(samples, invocations, {"1": "app.bst"})
-    assert block["available"] and block["reason"] is None
+    assert block["available"] and block["reason"] == "2 of 4 fuse views named by no sandbox record"
     assert set(block["per_element"]) == {"app.bst", "static.bst"}
     assert near(block["per_element"]["app.bst"]["fuse_cpu_us"], truth["one"])
     assert near(block["per_element"]["static.bst"]["fuse_cpu_us"], truth["two"])
@@ -954,6 +954,21 @@ class TestTheReader:
         block = sd.summary(rows((CASD, 1, 20, "", 0), (FUSE, 2, 0, "tiny", None)), self.BOUND)
         assert block["fuse_cpu_us"] is None and block["per_element"] == {}
         assert block["reason"] == "every buildbox-fuse read under one clock tick"
+
+    @pytest.mark.parametrize(
+        "views, reason",
+        [
+            (("a", "tiny"), None),
+            (("a", "cut"), "1 of 2 fuse views named by no sandbox record"),
+            (("a", "", ""), "2 of 3 fuse views named by no sandbox record"),
+            (("a", "both"), "1 of 2 fuse views bound to no single element"),
+            (("a", "a"), None),
+        ],
+    )
+    def test_a_view_no_sandbox_record_names_is_counted_in_the_reason(self, views, reason):
+        """UX-2685: one invocation row of two was cut, and `reason` read as nothing left unjoined."""
+        found = rows((CASD, 1, 20, "", 0), *[(FUSE, 2 + i, 10, view, None) for i, view in enumerate(views)])
+        assert sd.summary(found, self.BOUND)["reason"] == reason
 
     def test_fuses_with_no_sandbox_record_say_why_none_is_joined(self):
         block = sd.summary(rows((CASD, 1, 20, "", 0), (FUSE, 2, 30, "a", None)))

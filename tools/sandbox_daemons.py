@@ -380,6 +380,12 @@ def _missing(casd: list, fuse: list, owners: dict, lost: int) -> Optional[str]:
         missing.append("every buildbox-fuse read under one clock tick")
     elif not owners:
         missing.append("no sandbox record names a view, so no fuse joins an element")
+    else:
+        views = {row["view"] or row["daemon_pid"] for row in fuse}  # one with its argv unread is a view all the same
+        unnamed = sum(view not in owners for view in views)
+        shared = sum(view in owners and len(owners[view]) != 1 for view in views)
+        missing += [f"{unnamed} of {len(views)} fuse views named by no sandbox record"] if unnamed else []
+        missing += [f"{shared} of {len(views)} fuse views bound to no single element"] if shared else []
     if lost:
         missing.append(f"{lost} reads of /proc failed, so a daemon may be missing")
     return "; ".join(missing) or None

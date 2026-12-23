@@ -284,6 +284,36 @@ def test_a_4_2_whose_token_was_taken_reaps_and_goes_on(tmp_path, makes, gate):  
         os.close(vault)
 
 
+NO_PSELECT = """#include <unistd.h>
+const char *const volatile MARKS[] = {"GNU Make", "--jobserver-auth"};
+int main(int argc, char **argv)
+{
+    char c;
+    return MARKS[argc - 1] && read(argv[0][0] ? 3 : 0, &c, 1) == 1 ? 0 : 9;
+}
+"""
+
+
+def test_a_4_2_built_without_pselect_waits_in_its_own_read(tmp_path, gate):  # noqa: F811
+    """It has no other wait for a token: a 0 there is fatal to it."""
+    cc, why = prebuilt.compiler()
+    assert cc, why
+    (tmp_path / "make.c").write_text(NO_PSELECT)
+    subprocess.run([*cc, "-o", tmp_path / "make", tmp_path / "make.c"], check=True)
+    env, vault, _ledger = _pool(tmp_path, 0)
+    pair = os.open(tmp_path / "vault", os.O_RDWR)
+    env.update(LD_PRELOAD=gate, BGA_TOKEN="/bin/true", MAKEFLAGS=" -j --jobserver-auth=3,3")
+    line = f'exec 3<>/proc/self/fd/{pair}; exec "$0"'
+    proc = subprocess.Popen(["bash", "-c", line, tmp_path / "make"], env=env, pass_fds=(pair,))
+    time.sleep(0.3)
+    early = proc.poll()
+    os.write(vault, b"+")
+    rc = proc.wait(10)
+    os.close(pair)
+    os.close(vault)
+    assert (early, rc) == (None, 0), "the read came back with no token"
+
+
 def test_a_makes_exit_ends_its_relay_before_the_tick(tmp_path, helper):  # noqa: F811
     env, vault, _ledger = _pool(tmp_path, 3)
     took = []

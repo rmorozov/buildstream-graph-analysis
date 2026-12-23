@@ -48,26 +48,28 @@ crash 4.2/4.3 under -O, whichever auth make actually uses.
 
 ```text
 Route:     decide at make's own call, where jsgate is loaded; hold only where it is not.
-           (1) jsgate fills a closed fd 2 for 4.2-4.3 (fds 1+2 closed), whatever any word names, with the read end of a
-             pipe whose write end it keeps: never readable, never at its end. An inherited filler is known by a mark
-             (O_NOATIME on a pipe) and refilled. While that
-             filler stands, a one-byte read of a FIFO by make is counted, and make's one-byte write of a token to fd 2
-             goes to the FIFO it last read one from, opened for that write. `stdio_named` and its word readers go: no spelling is parsed.
+           (1) jsgate fills a closed fd 2 for 4.2-4.3 (fds 1+2 closed) with /dev/null, read-only and always close-on-exec,
+             whatever any word names, and answers make's `fcntl(2, F_GETFD)` with EBADF, the truth, unless the call before
+             was make's F_GETFD of fd 1: STREAM_OK(stdout), then STREAM_OK(stderr). output_init's lone look at fd 1, right
+             after it set fd 2's flags, does not count. `stdio_named` and its word readers go: no spelling is parsed.
            (2) `as --hold` and `relay` ask the probe before `stdio_hold`, only with two or more of fds 0-2 closed:
              jsgate answers `g` (gated), `l` (loaded in a GNU make, no pool) or `n`. On `g` or `l` nothing is filled,
              the lift and (1) serve make. With no answer (static, musl, preload off) the hold stays as it is.
 Rejected:  - UX-2291's two parses, each a new High. - Leave fd 2 closed when unsure: 4.2-4.3 recurse under -O.
+           - Built first, two passes with a new High (UX-1905): let the pair pass and send make's `+` on fd 2 back to
+             the FIFO. A child has no such redirect, and with no /proc there is no way back.
 Files:     tools/jobserver/client/jsgate.c, tools/jobserver/client/token.c, docs/design/jobserver-protocol.md
 Size:      about 60 added, 60 removed
 Guard:     tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py: the filing's cells
-Mutation:  the write to fd 2 not redirected; `l` read as no answer; the inherited filler unknown; no writer kept
+Mutation:  the real answer always; EBADF always; output_init's look counted; the filler inherited; `l` read as no answer
 Class:     product
-Invariant: tokens make reads == tokens it writes back, whichever fd its pair names
-Proof:     is this byte a token: make's own pid, n == 1, fd 2 still our filler by inode and mode, and a FIFO byte read
-             and not yet returned. make's messages go through stdio, never one byte while a token is out ('\n' alone is
-             the case to attack).
+Invariant: a 4.2-4.3 with fds 1+2 closed uses a pair only if plain make would; no process but make sees the filler
+Proof:     who asks F_GETFD of fd 2 (4.2.1 and 4.3 sources): STREAM_OK twice, each right after a closed fd 1; the
+           parse of the pair; the pair's own upkeep, unreached once it is refused. libc's own calls pass by.
+           is this the filled make: getpid(); a re-exec starts with fd 2 closed and fills again.
            is jsgate in the make about to run: its own answer from that image, as UX-1859.
 Residual:  a make jsgate cannot load in keeps today's hold: such a pair then loses its tokens (the filing), and UX-2390.
+           A distribution that reorders those calls in output.c is not seen.
 Split:     one track with UX-2390, UX-2391 and UX-2392: one file
 ```
 
@@ -104,6 +106,16 @@ Drivers in `/mnt/project-files/lane-w-round-258/attacks/`; none in the repo.
 3. jsgate.c · a live pool on fd 2, named in argv or behind a backslash, was taken for the filler: peak 1, not 4.
    **Medium.** Answered: the filler carries a mark; no word is read.
 
+### Pass 3, on the answers (breaker, `820fa8bb6`), and the redesign
+
+1. jsgate.c · a `+` 4.4.1, or any client that checks its fds, below a filled 4.2.1 or 4.3 took the pair for open and lost
+   the pool's tokens (`nest.py`, `cl.py`). **High**, the second pass with one: back to the architect. Answered by (1) above.
+2. jsgate.c · with no /proc, or a FIFO of another user's, no token came back (`nest6.py`). **Medium.** Answered by the
+   same: make reads none. Attack 2 of pass 1 was wrong that plain make loses them.
+
+The architect's matrix over the new code: 2 versions, 5 pairs, 5 shapes, 4 -O modes, with and without /proc and `-j4`: 800
+cells, no token lost, every rc 0, peak 1 without a `-j4` and 4 with it. Plain make ends rc -11 in 500 of them.
+
 ## Outcome (round 258, 2026-12-23) — 🟢 Done
 
 **Premise:** held, on 4.2.1, 4.3 and 4.4.1.
@@ -112,27 +124,28 @@ Drivers in `/mnt/project-files/lane-w-round-258/attacks/`; none in the repo.
 
 `3,2` with fds 1+2 closed and `+++` on 3, held (`as --hold`) and as is, in MAKEFLAGS, behind a backslash past a dead fifo
 word, as a getopt prefix and in GNUMAKEFLAGS: main drains the pool on the held route in every spelling (rc 2); now rc 0
-and `+++` back in all 24 cells. The breaker's shapes on 4.2.1 and 4.3 (`s1.py`):
+and `+++` untouched in all 24 cells: 4.2.1 and 4.3 refuse the pair, as plain make does. Below them (`nest.py`, `cl.py`):
 
 ```text
-              first version            this commit
-+ sub-make    tokens lost              +++ back, peak 4
-re-exec       tokens lost              +++ back, peak 4
-2,3 and 2,2   a core spun in poll      +++ back, peak 1, 0.02 s of CPU
+                     built first           this commit    main, plain make
+a `+` 4.4.1          rc 2, 0 of 3 back     rc 0, 3        rc 0, 3
+a `+` other client   2 of 3 back           refused, 3     refused, 3
+no /proc             rc 2, 0 of 3 back     rc 0, 3        rc 0, 3
+-Orecurse, no -jN    rc 0                  rc 0           plain make: 4.3 crashes, 4.2.1 never ends
 ```
 
-### Mutations verified red and reverted (9)
+### Mutations verified red and reverted (8)
 
 | mutation | reddened |
 |---|---|
 | the hold taken whatever the probe says; `l` read as no answer | the held pair cells |
-| the write to fd 2 not redirected | the pair cells |
-| the inherited filler unknown | the `+` sub-make and the re-exec |
-| no writer kept on the filler | the CPU bound |
-| any read-only pipe, or any with O_APPEND, taken for the filler | a live pool on fd 2 |
-| the filler unmarked | the `+` sub-make and the re-exec |
-| the filler put at 900 or nowhere | the low fd limit |
+| fd 2 always answers for the filler | the pair cells |
+| fd 2 always answers closed | the -O cells and the held sub-make |
+| output_init's look at fd 1 counted | the pairs that read fd 2: a core spun |
+| the filler inherited | the client below; a gated make's own fds |
+| fd 2 answers closed though nothing filled it | a live pool on fd 2 |
+| `fcntl64` not exported | its own cell |
 
 ### Deviation
 
-The filler is a pipe, not /dev/null (attack 3). A make jsgate cannot load in keeps the old hold and its loss, as decided.
+No part of the first build's redirect is left. A make jsgate cannot load in keeps the old hold and its loss, as decided.

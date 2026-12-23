@@ -113,6 +113,11 @@ Drivers in `/mnt/project-files/lane-w-round-258/attacks/`; none in the repo. Num
 2. token.c · the ledger fills between an offer's `release` and the next `acquire`: the relay cannot take its token back.
    **Low.** Kept: the row must land first.
 
+### Pass 3, on the answers (breaker, `820fa8bb6`)
+
+1. jsgate.c · a 4.2 built without pselect has no other wait than that read, and ends on a 0 (`j.py`). **Medium.** Answered:
+   jsgate reads for a make that names `pselect` alone.
+
 ## Outcome (round 258, 2026-12-23) — 🟢 Done
 
 **Premise:** held, and wider than filed: a make the gate feeds starves the pool the same way.
@@ -134,7 +139,7 @@ builds, four makes           none                                0, 11.3 s, no m
 
 On jobs that compute instead of sleeping (the design's prototype) each build started within 0.84 s.
 
-### Mutations verified red and reverted (16)
+### Mutations verified red and reverted (17)
 
 | mutation | reddened |
 |---|---|
@@ -144,6 +149,7 @@ On jobs that compute instead of sleeping (the design's prototype) each build sta
 | a refused row drops the copy; goes home audited; goes home unaudited | a refused row keeps the token |
 | an offer to a make that may block | the blocking read end |
 | the 4.2 read left as it is; its EAGAIN passed on | a 4.2 whose token was taken reaps and goes on |
+| that read done for a 4.2 built without pselect | it waits in its own read |
 | a vault watched on after a refused `acquire` row | the relay looks once a tick |
 | a relay short of a token looks once a tick | a token that rests 3 ms |
 | make's exit waits out the tick | 20 runs of `true` |

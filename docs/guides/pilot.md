@@ -82,7 +82,7 @@ needed to find or turn off one.
 | `PILOT_BUILD_VARIANT` | (empty) | `name=value,...` | the class's variant (`BGA_BUILD_VARIANT`), e.g. `arch=aarch64` |
 | `PILOT_REVIEW_SAMPLE` | `25` | 0-100 | percent of `review` builds captured; the rest build plain, `plain` in `builds.tsv`, and are your overhead control. Other types are always captured; the workflow sets 100 on push to main |
 | `PILOT_JOBSERVER` | `off` | `off`, `auto`, a token count | `bga capture run --jobserver`. **Off throughout the pilot** — see below |
-| `PILOT_ADMISSION` | `off` | `off`, `on` | `on` sets `BGA_ADMISSION=1`: sandbox admission under the jobserver. Measured slower, so opt-in |
+| `PILOT_ADMISSION` | `off` | `off`, `on` | sandbox admission, removed (`UX-2611`): `on` with `PILOT_JOBSERVER` not `off` exits 2 before any build, and with `off` does nothing |
 | `PILOT_TRACE_OPENS` | `off` | `off`, `on` | `--trace-opens`: the comment's "Declared, never read" column. +8.9% wall against +7.1% |
 | `PILOT_TRACE_SPINE` | `off` | `off`, `on`, `auto` | `--trace-spine`: the ptrace spine. No measured cost over the capture alone |
 | `PILOT_BAND_WINDOW` | `10` | 3-99 | `--band-from-class N`: how many kept runs of the class form the band |
@@ -113,9 +113,10 @@ Graviton, cold cache, medians of 3):
 | independent elements that already fill every core | 22.6s | 23.6s | +1.1s |
 
 It costs host CPU +12% to +15%, peak host memory 448 MB → 1611 MB on
-the `max-jobs: 3` pair, and about 2.3s per build. Sandbox admission
-(`PILOT_ADMISSION=on`) read 202/217/203s against about 182s without it
-on `13-mixed-graph`. The full case is
+the `max-jobs: 3` pair, and about 2.3s per build. On `13-mixed-graph`, 16
+cores, off read 143.6s, auto at 32 builders 182s and auto at the safe cap
+(8 builders) 118.3s. Sandbox admission was removed (`UX-2611`);
+`--bst-patch jobserver` gives one pool over builders and recipe jobs. The full case is
 [`serial-giant-jobserver.md`](../cases/serial-giant-jobserver.md).
 
 With it on, one element can still be kept out or given another style.

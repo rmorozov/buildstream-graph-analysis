@@ -10,13 +10,13 @@ class TestTheRawLogCompressesAtLevelSix:
         from tools.bga_snapshot import _compress_raw_log
 
         seen = {}
-        real_open = gzip.open
+        real = gzip.GzipFile  # what `gzip.open` makes, too
 
         def spy(*args, **kwargs):
             seen["compresslevel"] = kwargs.get("compresslevel")
-            return real_open(*args, **kwargs)
+            return real(*args, **kwargs)
 
-        monkeypatch.setattr(gzip, "open", spy)
+        monkeypatch.setattr(gzip, "GzipFile", spy)
 
         snapshot = tmp_path / "snap"
         snapshot.mkdir()

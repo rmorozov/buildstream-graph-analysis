@@ -32,7 +32,6 @@ HOST = {
     "cpus": 8,
     "host_cpus": 8,
     "nofile_soft": 1 << 20,
-    "fit_sets": 0,
     "nofile_hard": 1 << 20,
     "memory": 64 << 30,
     "bound_by": "meminfo",
@@ -266,8 +265,9 @@ def test_the_show_reads_the_captures_own_global_options_and_targets():
 def test_an_unlimited_hard_limit_is_silent_and_a_short_one_is_named():
     unlimited = dict(HOST, nofile_hard=resource.RLIM_INFINITY)
     assert not [c for c in run([element([])] * 5000, unlimited) if c["id"] == "jobserver-fds"]
-    short = [c for c in run([element([])] * 5000, dict(HOST, nofile_hard=6000)) if c["id"] == "jobserver-fds"]
-    assert [c["status"] for c in short] == ["warn"] and "lower bound" in short[0]["summary"]
+    assert not [c for c in run([element([])] * 5000, dict(HOST, nofile_hard=6000)) if c["id"] == "jobserver-fds"]
+    short = [c for c in run([element([])] * 5000, dict(HOST, nofile_hard=5100)) if c["id"] == "jobserver-fds"]
+    assert [c["status"] for c in short] == ["fail"] and "lower bound" in short[0]["summary"]
     tiny = [c for c in run([element([])] * 5000, dict(HOST, nofile_hard=100)) if c["id"] == "jobserver-fds"]
     assert [c["status"] for c in tiny] == ["fail"]
 
@@ -276,8 +276,8 @@ def test_a_soft_limit_at_or_under_the_sub_pools_fd_is_named_as_token_c_defines_i
     """UX-1942: the soft limit the fit leaves, against token.c's SUBPOOL_FD; `ulimit -Hn` when the hard one binds."""
     monkeypatch.setattr(fdlimit, "open_fd_count", lambda limit=65536: 4)  # a fresh process's, not this worker's
 
-    def fds(count, soft, hard, sets=0):
-        host = dict(HOST, nofile_soft=soft, nofile_hard=hard, fit_sets=sets)
+    def fds(count, soft, hard):
+        host = dict(HOST, nofile_soft=soft, nofile_hard=hard)
         return [c for c in run([element([])] * count, host) if c["id"] == "jobserver-fds"]
 
     hard = fds(1, 700, 700)
@@ -286,14 +286,8 @@ def test_a_soft_limit_at_or_under_the_sub_pools_fd_is_named_as_token_c_defines_i
     assert [c["status"] for c in soft] == ["warn"] and "`ulimit -n`" in soft[0]["remedy"], soft
     assert "fd 700" in soft[0]["summary"], soft
     assert fds(1, 701, 20000) == []
-    # the tracer's fit raises the soft limit only under a plan (one set) or BGA_ADMISSION=1 (two)
-    assert [c["status"] for c in fds(1000, 512, 20000)] == ["warn"], "no plan, no admission: no raise"
-    assert fds(1000, 512, 20000, sets=1) == [] and fds(1000, 512, resource.RLIM_INFINITY, sets=2) == []
-    assert [c["status"] for c in fds(400, 512, 20000, sets=1)] == ["warn"] and fds(400, 512, 20000, sets=2) == []
-    monkeypatch.setenv("BGA_ADMISSION", "1")
-    assert pre.read_host()["fit_sets"] == 2
-    monkeypatch.delenv("BGA_ADMISSION")
-    assert pre.read_host()["fit_sets"] == 0
+    # the tracer's fit raises the soft limit only under a plan, which the doctor is not given
+    assert [c["status"] for c in fds(1000, 512, 20000)] == ["warn"], "no plan: no raise"
     real = pre.subpool_fd
     for define, verdict in (
         ("", "skip"),

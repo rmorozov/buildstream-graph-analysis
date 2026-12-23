@@ -299,22 +299,20 @@ def test_a_take_waits_for_a_byte_the_pool_has_not_got_yet(tmp_path):
 
 @pytest.mark.timeout(60)
 @pytest.mark.parametrize(
-    ("admission", "kinds", "plan"),
-    [("", True, False), ("1", True, False), ("", False, True), ("", True, True)],
-    ids=["", "1", "plan-no-kinds", "plan-missing-with-kinds"],
+    ("kinds", "plan"),
+    [(True, False), (False, True), (True, True)],
+    ids=["", "plan-no-kinds", "plan-missing-with-kinds"],
 )
-def test_the_capture_audits_the_dead_holder_with_or_without_a_broker(tmp_path, monkeypatch, admission, kinds, plan):
+def test_the_capture_audits_the_dead_holder_with_or_without_a_broker(tmp_path, monkeypatch, kinds, plan):
     """The CI step's capture (the example's graph, `--jobserver 4`) leaves a ledger `check_leak` accepts; `plan` is a missing `--plan`."""
     from tools import bst_native_build_tracer as tracer
 
     gone = subprocess.Popen(["true"])
     gone.wait()
     monkeypatch.setattr(_Sandbox, "gone", str(gone.pid))
-    monkeypatch.setenv("BGA_ADMISSION", admission)
     for name in ("compile_hook", "compile_token", "compile_jsgate", "probe_bwrap_shim"):
         monkeypatch.setattr(tracer, name, lambda _path: None)
     monkeypatch.setattr(tracer, "install_bwrap_shim", lambda _dir: "/usr/bin/bwrap")
-    monkeypatch.setattr(tracer, "read_cached_build_log", lambda argv, project_dir: None)
     monkeypatch.setattr(tracer.subprocess, "Popen", _Sandbox)
     jobserver_harness.patch_actors(monkeypatch, "_PSI_CPU_PATH", str(tmp_path / "no-psi"))
     jobserver_harness.patch_actors(monkeypatch, "_PSI_MEMORY_PATH", str(tmp_path / "no-mem"))
@@ -325,7 +323,7 @@ def test_the_capture_audits_the_dead_holder_with_or_without_a_broker(tmp_path, m
     graph = {"jobserver": 4, "element_kinds": graph_kinds if kinds else {}, "element_deps": deps}
     if plan:
         graph["plan_path"] = str(tmp_path / "missing-analyze.json")
-    brokered = bool(admission) or (plan and kinds)
+    brokered = plan and kinds
     assert tracer.run_traced_build(*build, **graph, jobserver_ledger_path=str(ledger)) == 0
     rows = [json.loads(line) for line in ledger.read_text().splitlines() if line.strip()]
     finals = {row["source"]: row for row in rows if row.get("event") == "final"}

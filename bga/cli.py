@@ -244,6 +244,8 @@ def _attach_plane2_capacity(args: argparse.Namespace, analyzer, result) -> None:
     except (OSError, json.JSONDecodeError) as exc:
         print(f"Warning: --plane2 {path} could not be read ({exc}); continuing without it", file=sys.stderr)
         return
+    for line in plane2_shape.shortfall(native_report):
+        print(f"Plane 2: {line}", file=sys.stderr)
     context = getattr(analyzer, 'run_context', None)
     host_cpu_count = getattr(context, 'host_cpu_count', None) or getattr(context, 'cpu_budget', None)
     # `UX-894`: score each element against the width BuildStream
@@ -394,7 +396,7 @@ def _max_jobs_advice(analyzer, native_report: dict) -> dict:
     second, thinly-evidenced row per element and does not count as
     "building" for `_building`'s overlap check.
     """
-    from bga.correlate import compute_max_jobs_advice
+    from bga.correlate import compute_max_jobs_advice, jobserver_decisions_lost
     from bga.ingest.models import TaskKind
 
     host_samples = analyzer.read_host_samples()
@@ -417,13 +419,20 @@ def _max_jobs_advice(analyzer, native_report: dict) -> dict:
         for name in [row.get("element"), *(row.get("candidates") or [])]  # UX-2187: a shared root pins each owner
         if name
     }
-    return compute_max_jobs_advice(
+    advice = compute_max_jobs_advice(
         host_samples,
         tasks,
         max_jobs,
         memory=(peak_rss_bytes, host_memory_bytes),
         pinned_elements=pinned_elements,
     )
+    if jobserver_decisions_lost(native_report):  # UX-1827: any of them may be pinned
+        for row in advice.get("elements") or []:
+            row["refusal"] = row.get("refusal") or "the capture lost the record of which elements the project pins"
+            row["recommended_max_jobs"] = None
+            if "max_jobs_change" in row:
+                row["max_jobs_change"] = None
+    return advice
 
 
 def _capacity_recommendation(analyzer, result, context, native_report: Optional[dict] = None) -> dict:
@@ -959,8 +968,8 @@ def _builder_pool_text_lines(recommendation: dict) -> list[str]:
         lines = [
             f"Builders: {builders} with --jobserver auto - {reading}"
             f"{'' if what_if else f', its knee at {knee}'}; {rule}",
-            f"  Ready-set width: {wide} - wider than the safe cap only with "
-            "admission (BGA_ADMISSION=1), not yet measured faster",
+            f"  Ready-set width: {wide}; the safe cap rests on 13-mixed-graph, 16 cores: auto read "
+            "182 s at 32 builders, 118.3 s at the cap of 8",
         ]
         if what_if:
             # UX-1363 review 2: the replay holds durations fixed, so its knee is no evidence auto can widen.
@@ -968,7 +977,7 @@ def _builder_pool_text_lines(recommendation: dict) -> list[str]:
                 1,
                 f"  Graph-only what-if (not a recommendation): the replay, which does not model contention, "
                 f"keeps shortening to {what_if} builders ({qty.duration(walls[what_if - 1])}); "
-                "above the safe cap needs admission or a contention-aware measurement",
+                "above the safe cap needs a contention-aware measurement",
             )
     if recommendation.get('approaches'):
         lines += _approach_lines(recommendation)
@@ -1088,12 +1097,6 @@ def _approach_lines(recommendation: dict) -> list[str]:
     lines = [f"  Approaches sized for {host} cores (replay wall, {_durations_held(recommendation)}):"]
     for approach in recommendation['approaches']:
         name, count, jobs = approach['name'], approach['builders'], approach['max_jobs']
-        if name == 'admission':
-            lines.append(
-                "    admission (BGA_ADMISSION=1): not proposed - slower than auto alone on 13-mixed-graph, "
-                "16 cores (202-217 s against 182 s)"
-            )
-            continue
         mode = approach['jobserver']
         if not count:
             lines.append(f"    {name}: none - {recommendation.get('refused')}")

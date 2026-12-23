@@ -30,6 +30,8 @@ import os
 import sys
 from typing import Optional
 
+from bga.plural import plural
+
 SCHEMA = "plane2/v4"
 
 # `UX-1524`: v4 publishes `jobserver_shares`, `jobserver_admission_wait_by_element` and
@@ -172,6 +174,8 @@ DESTINATIONS = {
         "reader needs; the per-element breakdown is for diagnosing a "
         "capture, which is `bga doctor`'s job.",
     ),
+    "lost_records": (PAYLOAD, "plane2_coverage.lost_records", ""),
+    "unreadable": (PAYLOAD, "plane2_coverage.unreadable", ""),
     "junction_names": (
         TERMINAL,
         "",
@@ -237,6 +241,22 @@ COVERAGE_ADDITIONS = tuple(
     for block, (kind, where, _why) in DESTINATIONS.items()
     if kind == PAYLOAD and where.startswith("plane2_coverage.")
 )
+
+
+def shortfall(report: dict) -> list:
+    """UX-2632: what a capture lost or could not read, a line each; nothing for a whole one."""
+    unreadable = report.get("unreadable") or {}
+    named = (
+        ("trace_lines", "process record", "process records"),
+        ("opens_blocks", "block of opened paths", "blocks of opened paths"),
+        ("invocation_rows", "sandbox row", "sandbox rows"),
+    )
+    parts = [plural(unreadable[key], one, many) for key, one, many in named if unreadable.get(key)]
+    lines = [f"Unreadable, left out of this report: {', '.join(parts)} - cut short or malformed."] if parts else []
+    if report.get("lost_records"):
+        lost = ", ".join(report["lost_records"])
+        lines.append(f"Lost or cut short, a write was refused: {lost} - no figure is given for what they lack.")
+    return lines
 
 
 def coverage_additions(report: Optional[dict]) -> dict:

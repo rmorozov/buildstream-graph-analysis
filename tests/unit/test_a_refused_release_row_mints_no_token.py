@@ -185,8 +185,8 @@ KINDS = {"element_kinds": {"a.bst": "make"}, "element_deps": {"a.bst": []}}
     [
         ({"jobserver": CEILING, "jobserver_pool": "fixed"}, None),
         ({"jobserver": CEILING}, "1"),
-        ({"jobserver": CEILING, **KINDS}, "1"),
-        ({"jobserver": CEILING, "jobserver_pool": "fixed", **KINDS}, "1"),
+        ({"jobserver": CEILING, **KINDS, "plan_path": "{}"}, "1"),
+        ({"jobserver": CEILING, "jobserver_pool": "fixed", **KINDS, "plan_path": "{}"}, "1"),
         ({}, None),
     ],
     ids=["fixed, no broker", "controller audits", "broker", "fixed, broker", "jobserver off"],
@@ -195,11 +195,9 @@ def test_the_tracers_env_names_an_auditor_only_when_one_runs(tmp_path, monkeypat
     """UX-1460 review 2, UX-1511: the env `run_traced_build` hands the build, from the pool it starts;
     an inherited `1` is popped wherever no audit runs."""
     monkeypatch.setenv(AUDITED_ENV, "1")
-    monkeypatch.setenv("BGA_ADMISSION", "1")
     for name in ("compile_hook", "compile_token", "compile_jsgate", "probe_bwrap_shim"):
         monkeypatch.setattr(tracer, name, lambda _path: None)
     monkeypatch.setattr(tracer, "install_bwrap_shim", lambda _dir: "/usr/bin/bwrap")
-    monkeypatch.setattr(tracer, "read_cached_build_log", lambda argv, project_dir: None)
     seen = {}
 
     def popen(cmd, cwd=None, env=None, **_kw):
@@ -208,5 +206,8 @@ def test_the_tracers_env_names_an_auditor_only_when_one_runs(tmp_path, monkeypat
 
     monkeypatch.setattr(tracer.subprocess, "Popen", popen)
     (tmp_path / "proj").mkdir()
+    if "plan_path" in config:
+        (tmp_path / "plan.json").write_text(config["plan_path"], encoding="utf-8")
+        config = config | {"plan_path": str(tmp_path / "plan.json")}
     tracer.run_traced_build(str(tmp_path / "proj"), ["bst", "build", "a.bst"], str(tmp_path / "trace.log"), **config)
     assert seen["env"].get(AUDITED_ENV) == expected

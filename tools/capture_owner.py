@@ -45,6 +45,7 @@ class Owner:
         self.wrapper: Optional[subprocess.Popen] = None  # the command that is not `bst` itself, unreaped while stopping
         self.builds: set = set()  # the `(pid, start)` its shims recorded
         self.shims: Optional[str] = None  # in a shim: where it records the `bst` it starts
+        self.log_mark: Optional[str] = None  # in a shim: the file it renames when its log is refused
         self.late: set = (
             set()
         )  # the members of a build found by its mark: what it leaves has neither mark nor its session

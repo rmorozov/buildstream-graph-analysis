@@ -1,8 +1,8 @@
 # UX-1682: a non-finite hook timestamp aborts the native report
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 192 breaker / verifiers, 2026-12-04 | **Serves:** — | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 192 breaker / verifiers, 2026-12-04 | **Serves:** — | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_torn_run_still_leaves_its_report.py`
 
 ## Motivation
 
@@ -11,6 +11,10 @@
 ## Decomposition
 
 Surfaces: `stream_trace_events` (`utime`, `stime`, `cutime`, `cstime`, ~3786 and ~3803); `_ns` (~5227). Input classes: finite values; `utime` nan; `utime` inf; a timestamp nan; a timestamp inf.
+
+## Decision
+
+In [`UX-2632`](UX-2632-a-torn-invocation-row-kills-the-whole-report.md): one Decision for round 251.
 
 ## Required Fix
 
@@ -23,3 +27,21 @@ The hook's own emission of the values. The spine's record format.
 ## Acceptance Test
 
 A fixture trace with one line whose `utime` is nan, one whose `utime` is inf, and one whose timestamp is nan: `bga analyze` on it exits 0 and reports three dropped lines, and its report equals the one for the same fixture without those lines. A mutation that removes the finite check reddens the guard the implementer names here.
+
+## Outcome (round 251, 2026-12-23) — 🟢 Done
+
+**Premise:** held: one `utime=nan` or `inf`, or a `ts=nan`, ended the report with a ValueError or an OverflowError.
+
+### The gap and the close, measured
+
+```text
+three bad lines    main  ValueError    here  exit 0, "3 process record(s)", the rest equal to the trace without them
+```
+
+### Mutations verified red and reverted
+
+The range check removed, for finite values, integers and escapes, and the count removed: each reddens `test_a_torn_run_still_leaves_its_report.py`. The whole list is in `UX-2632`'s Outcome.
+
+### Deviation from the Required Fix
+
+Wider: a number past 64 bits once scaled is dropped too, and `bga analyze` says the count on stderr and in `plane2_coverage.unreadable`.

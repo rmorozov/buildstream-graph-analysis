@@ -88,8 +88,8 @@ out at one builder. On a **serial chain** (`max-jobs` 1) auto has no
 width to give. In both, `bga analyze` proposes `--jobserver off`,
 `max-jobs` at most the cores, and the builders its capacity
 recommendation reads off this run's replay. It prints every approach
-beside the proposed one: off, auto at the cap, BuildStream's defaults,
-the configured pair and admission (`UX-1368`). On the freedesktop-sdk
+beside the proposed one: off, auto at the cap, BuildStream's defaults
+and the configured pair (`UX-1368`). On the freedesktop-sdk
 cold capture (4 cores, chain at 4, run 41226762092):
 
 ```text
@@ -110,7 +110,7 @@ Builders: 3 with --jobserver off, max-jobs 4 - a small host: 4 cores, no more th
   nothing bst reads can move `max-jobs` past bga's prediction: argv's last
   `--max-jobs`, else the one config file bst reads, else `min(cores, 8)`.
   An option exporting `max-jobs`, an `(@)` include, a junction target, a
-  bare `bst build`, `--plan`, admission or `--bst-patch` keep it first. A
+  bare `bst build`, `--plan` or `--bst-patch` keep it first. A
   show that reads another `max-jobs` prints a warning, and no sandbox
   joins. Each capture prints one line naming every step it paid first.
 
@@ -119,14 +119,14 @@ Builders: 3 with --jobserver off, max-jobs 4 - a small host: 4 cores, no more th
 **Do not raise `--builders` alone.** On `13-mixed-graph`, 8 builders read
 the same 143.6s as 4, and 32 read about 206s (+44%): the 25 single-job
 elements start at once and crowd the giant off the cores. Auto at 32
-builders recovers part of it (about 182s) and sandbox admission
-(`BGA_ADMISSION=1`) made it worse (202/217/203s), which is why admission
-is opt-in.
+builders recovers part of it (182s); auto at the safe cap, 8 builders,
+reads 118.3s. Sandbox admission (`BGA_ADMISSION=1`) was removed
+(`UX-2611`), and `1` with a pool exits 2; `--bst-patch jobserver` gives
+one pool over builders and recipe jobs.
 
 **Do not pass `--jobserver 0` for off.** `0` and negative widths exit 2
-(`UX-1465`); say `off`. And a large project captured with `--plan`, or under
-`BGA_ADMISSION=1` with or without one, needs one open file per element (two
-with admission): when the tracer cannot raise
+(`UX-1465`); say `off`. And a large project captured with `--plan`
+needs one open file per element: when the tracer cannot raise
 the limit it refuses up front, naming both numbers and `ulimit -n`
 (`UX-1464`, [`cli.md`](cli.md)).
 
@@ -287,7 +287,7 @@ recc has no recc rows and nothing else moves.
 
 A `--jobserver` capture writes them into `plane2.json` (`plane2/v4`, not
 printable: `--schema` lists none). `bga` reads some of them (the per-element
-token table, the admission waits, the shares, the decisions and the
+token table, an older capture's admission waits, the shares, the decisions and the
 `pool-escape` finding); `jobserver_holds` and `jobserver_waits` have no
 reader yet and are a file read. The ledger keys are absent with the mode off, and
 `null` (or `{}`), with `unreadable` saying which pass, when the ledger could
@@ -300,14 +300,14 @@ not be read whole (`UX-1641`).
 | `jobserver_seed_bound` | what bounded the seed: `max_jobs`, `cores`, `typed` or `cgroup` | `null`: the mode was not `auto` |
 | `jobserver_auth` | the `--jobserver-auth` style handed to `make` | `null`: the mode was off |
 | `jobserver_pool` | the controller's block: mode, ceiling, seed, moves, `decisions`, `conservation`, `leaks_by_cause`, `token_seconds` ([cli.md](cli.md)) | `null`: the mode was off |
-| `jobserver_admission_pool` | the admission pool's size and its total wait | `null`: admission never ran |
+| `jobserver_admission_pool` | the admission pool's size and its total wait | `null`: admission never ran; always so in a new capture, the mode being removed (`UX-2611`) |
 | `jobserver_kinds_read` | whether the per-kind table was read before the build | `null`: the mode was off |
 | `jobserver_decisions` | per element, `{element, max_jobs, decision}` from the shim; keyed by build directory to its full name, with the shim's own spelling in `dir_tag`, and `element` null plus the owners in `candidates` when several share one (`UX-2187`) | `[]`: no decisions file |
 | `jobserver_wrappers` | per wrapped tool, `{tool, version, policy}` from a host-side probe | `null`: the mode was off |
 | `jobserver_shares` | the share of controller ticks with a core idle and tokens still in the pool (`tokens_idle_share`), and with a core idle and the pool empty (`tokens_starved_share`); `ticks` | `0.0` with no tick or no capacity |
-| `jobserver_admission_wait_by_element` | per element, admission wait in microseconds | `{}`: no admission wait row |
+| `jobserver_admission_wait_by_element` | per element, admission wait in microseconds | `{}`: no admission wait row; always so in a new capture, the mode being removed (`UX-2611`) |
 | `jobserver_pool_series` | `[t_us, pool]` at each tick where the pool changed, plus the first and last | `[]`: no tick |
-| `jobserver_rows_rejected` | counts of `admission_wait` and tick rows refused as malformed | both 0 |
+| `jobserver_rows_rejected` | counts of `admission_wait` and tick rows refused as malformed | both 0; the `admission_wait` count is 0 in a new capture, the mode being removed (`UX-2611`) |
 | `jobserver_tokens_by_element` | per element, tokens the wrapped tools held and their width series | `{}`: no wrapped acquire |
 | `jobserver_tokens_unmapped` | acquires no element owns; under `--bst-patch` each `bst-scheduler` acquire is one (`UX-2222`) | 0 |
 | `jobserver_tokens_withheld` | wrapped-tool names whose held tokens no one element could be credited with: carried by two invocations, by none with a decision row, or onto an element another name already claims (`UX-2187`) | absent: no invocation map |
@@ -337,7 +337,7 @@ compile jobs (up to `N x max-jobs`); patched, one pool caps them all at the ceil
 | Ran | run-context `jobserver.bst_patch` (`jobserver`) and `jobserver.bst_patch_version` (the version the check read, `unknown` if its line named none), absent on a stock capture; `capture-context.txt` carries `bst_patch: jobserver <version>` (`UX-2223`) |
 | Live | one stderr line: `bga: bst-patch: jobserver live on BuildStream <version>; ...; 29 hooked sources matched` |
 | `bst` it refuses | a shell or nix wrapper, an ELF, a shebang with arguments, a script without `from buildstream._frontend import cli`: name the venv's `bin/bst` after `--` |
-| Also refused | `--jobserver` off, `--jobserver-pool fixed`, `--plan`, `BGA_ADMISSION=1`, a wrapper command, a `/proc` that is not this pid namespace's |
+| Also refused | `--jobserver` off, `--jobserver-pool fixed`, `--plan`, a wrapper command, a `/proc` that is not this pid namespace's |
 | A dead `bst` | `UX-2220`: `bst` runs under a keeper (`tools/jobserver/keeper.py`, a child subreaper); a `kill -9`, crash or OOM of `bst` has its sandboxes TERMed (casd last, KILL at 15 s) and its tokens refunded only once they are gone; a clean exit ends nothing. A keeper killed, or one giving up after 45 s, leaves `balanced: null`. `UX-2236`: tokens a plain make held when a tree that did not end clean died read `balanced: null` with `unseen: n`, never false |
 
 `UX-2213`: each BuildQueue's builder past the one in flight holds a vault token (`tool` `bst-scheduler` rows in the

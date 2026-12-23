@@ -834,11 +834,13 @@ POLICIES = {
         "invocation_correlation.relabelled_processes": "C",
         "invocation_correlation.resolved.{C}": "A",
         "junction_names.projects": "C",
+        "lost_records[]": "F",
+        **{f"unreadable.{key}": "C" for key in ("trace_lines", "opens_blocks", "invocation_rows")},
         "junction_names.relabelled_sandboxes": "C",
         "junction_names.ambiguous_projects[]": "A",
         **{
             f"opens_captured.{_PER_ELEMENT}.{key}": "C"
-            for key in ("dropped", "paths", "processes", "windows", "relative", "dirfd")
+            for key in ("dropped", "paths", "processes", "windows", "relative", "dirfd", "cut")
         },
         "peak_memory.available": "C",
         "peak_memory.note": "F",

@@ -16,7 +16,7 @@ import types
 import pytest
 
 from tests import jobserver_harness
-from tools.jobserver import _io, admission, controller
+from tools.jobserver import _io, controller
 from tools.jobserver import broker as broker_mod
 
 CEILING = 4  # the vault holds CEILING - 1
@@ -202,36 +202,6 @@ def broker_home(tmp_path, monkeypatch):
     assert errors == [None, None]
 
 
-def _admission(tmp_path, *elements):
-    _, vault, _ = _io.open_jobserver(CEILING, str(tmp_path))
-    proxies = _io.create_jobserver_proxies(str(tmp_path / "ax"), {"a.bst": "make", "b.bst": "make"})
-    requests = tmp_path / "requests.jsonl"
-    rows = [{"element": element, "pid": 7 + i, "t": i} for i, element in enumerate(elements)]
-    requests.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
-    broker = admission.AdmissionBroker(vault, proxies, {"a.bst": 0, "b.bst": 1}, str(requests))
-    return broker, vault, proxies["a.bst"], proxies["b.bst"]
-
-
-def admission_grant(tmp_path, monkeypatch):
-    broker, vault, a, b = _admission(tmp_path, "a.bst", "b.bst")
-    _one_then_eio(monkeypatch)  # a's token lands, b's write is refused
-    errors = [_step(broker.tick)]
-    assert (_n(vault), _n(a), _n(b)) == (CEILING - 2, 1, 0), "b's token went home, b still waits"
-    errors.append(_step(broker.tick))
-    assert (_n(vault), _n(a), _n(b)) == (CEILING - 3, 1, 1)
-    assert errors == [None, None]
-
-
-def admission_home(tmp_path, monkeypatch):
-    broker, vault, a, _b = _admission(tmp_path, "a.bst")
-    _one_then_eio(monkeypatch, vault)
-    errors = [_step(broker.tick)]
-    assert (_n(vault), _n(a)) == (1, 1)
-    errors.append(_step(broker.tick))
-    assert (_n(vault), _n(a)) == (CEILING - 2, 1), "the one the vault refused goes home next tick"
-    assert errors == [None, None]
-
-
 #: One row per `_put_tokens` call in the actor modules: (the function holding it, its fd argument) -> its scenarios.
 SITES = [
     (("open_jobserver", "fd"), [seed]),
@@ -242,8 +212,7 @@ SITES = [
     (("Broker._audit_wrapper_leaks", "self.proxy_fds[element]"), [broker_audit_running]),
     (("Broker._audit_wrapper_leaks", "self.global_fd"), [broker_audit_global]),
     (("Broker.tick", "self.proxy_fds[element]"), [broker_grant]),
-    (("_send_home", "owner.global_fd"), [broker_home, admission_home]),
-    (("AdmissionBroker.tick", "fd"), [admission_grant]),
+    (("_send_home", "owner.global_fd"), [broker_home]),
 ]
 
 

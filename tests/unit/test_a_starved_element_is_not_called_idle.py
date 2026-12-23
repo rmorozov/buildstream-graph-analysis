@@ -89,6 +89,25 @@ def test_a_wide_element_that_waited_is_not_called_compute_bound(runq, starved, g
     assert ("already compute-bound" in text) is (not starved and granted == 2), text
 
 
+UNKNOWN = {"known": False, "reason": "too little free-core time"}
+UNDER = {"known": True, "span_us": 100 * US, "wall_us": 0, "lost_us": 0}
+OVER = {"known": True, "span_us": 100 * US, "wall_us": 90 * US, "lost_us": 40 * US}
+BESIDE = {"span_us": 100 * US, "overlap_us": 90 * US, "elements": [{"element": "s.bst"}]}
+
+
+@pytest.mark.parametrize("siblings", [None, BESIDE], ids=["alone", "beside"])
+@pytest.mark.parametrize(
+    ("sampled", "reading"),
+    [(UNKNOWN, "starved-for-a-core"), (UNDER, "starved-for-a-core"), (OVER, "starved-cause-not-attributed")],
+    ids=["unknown", "under-the-line", "over-the-line"],
+)
+def test_a_sampling_gap_does_not_hide_the_measured_wait(sampled, reading, siblings):
+    joined = _join(
+        STARVED, cores_busy=2.0, resolved_jobs=2, serial_stretch=NO_SERIAL, starved=sampled, siblings=siblings
+    )
+    assert [step[1] for step in correlate._compute_bound_step(joined, "", True)] == [reading]
+
+
 def test_the_row_carries_the_wait_and_says_when_it_was_not_measured():
     assert _join(STARVED).runq_us == 190 * US and _join(STARVED).runq_measured == 194
     assert _join(OLD).runq_us is None

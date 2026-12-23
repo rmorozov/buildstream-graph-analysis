@@ -4485,7 +4485,7 @@ _ANALYZE_HINTS = {
                 GROWS: "elements pinned to -j1 (subset of elements, no cap)",
                 "items": {"type": "object"},
                 "description": "Elements whose own build pinned itself to "
-                "one core, from Plane 2. Free capacity these "
+                "one core, from Plane 2, and that did not wait for one. Free capacity these "
                 "leave is capacity no builder count can "
                 "use.",
             },
@@ -7590,6 +7590,9 @@ _CORRELATE_HINTS = {
                 "description": "The saving every tied element shares. When "
                 "the ranking degenerates this is the one "
                 "number it has left.",
+            },
+            "slots_set_the_wall": {
+                "description": "True where every slot was busy, so a saving here shortens the path and not the build.",
             },
         },
         "description": "The metric the ranking used, and whether it "

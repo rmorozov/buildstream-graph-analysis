@@ -2686,7 +2686,7 @@ def _plane2_findings(result: AnalysisResult) -> list[dict]:
             | {'section': 'element_join'}
         )
     # Each element's own CPU over its own wall (the join's `cores_busy`), on correlate's compute-bound line.
-    from .correlate import _COMPUTE_BOUND_CORES, _plane2_view, core_starved
+    from .correlate import _COMPUTE_BOUND_CORES, _plane2_view, core_starved, sampled_starved
 
     waiting_by = {
         element: row
@@ -2702,14 +2702,18 @@ def _plane2_findings(result: AnalysisResult) -> list[dict]:
     )
     blocked_by = {element: row for element, row in waiting_by.items() if element not in starved_by}
     unread = sum(1 for row in blocked_by.values() if core_starved(row) is None)
+    contended = sum(1 for row in blocked_by.values() if sampled_starved(row))
     said = [f"    {unread:,} of them: the wait for a free core was not measured, so a full host reads the same"]
+    said = (said if unread else []) + (
+        [f"    {contended:,} of them: other work held the cores they lacked, by CPU samples"] if contended else []
+    )
     out.extend(
         _low_cores_finding(
             'jobs-waiting',
             blocked_by,
             "waiting, not computing",
             _waiting_step(report, blocked_by),
-            said if unread else (),
+            said,
         )
     )
     # UX-1358: elements over correlate's serial line, which it refuses to call compute-bound.
@@ -3043,19 +3047,21 @@ def _width_unused_finding(result: AnalysisResult, plane2: dict) -> list[dict]:
     from .correlate import (
         _WIDTH_UNUSED_SAVING_SHARE,
         _WIDTH_UNUSED_SHARE,
-        core_starved,
         impact_text,
+        short_of_cores,
         width_unused,
         width_unused_text,
     )
 
+    if _slots_rank(result):  # the price below is the chain's
+        return []
     total = getattr(result, 'total_duration_us', None) or 0
     rows = []
     for d in (getattr(result, 'signals', None) or {}).get('critical_path_detail') or []:
         uid, saving = d['element_uid'], d.get('realizable_saving_us')
         row = plane2.get(uid) or {}
         worth = saving / total if total and saving is not None else None
-        if width_unused(True, worth, row.get('cores_busy'), row.get('resolved_jobs')) and not core_starved(row):
+        if width_unused(True, worth, row.get('cores_busy'), row.get('resolved_jobs')) and not short_of_cores(row):
             rows.append((uid, saving, worth, d.get('share_of_path'), row['cores_busy'], row['resolved_jobs']))
     if not rows:
         return []

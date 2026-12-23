@@ -5805,6 +5805,8 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
                 # on it, and every consumer that reports coverage needs
                 # to know which stream a process came from.
                 "src": start_ev.get("src", "hook"),
+                # UX-1988: when the last image began, where it was not the first.
+                **({"exec_ts": final_ev["ts"]} if exec_chain > 1 else {}),
                 **({"argv_cut": True} if final_ev.get("argv_cut") else {}),
                 **({"argv_words": final_ev["argv_words"]} if final_ev.get("argv_words") else {}),
             }
@@ -5865,6 +5867,7 @@ def _open_record(
         "exec_chain": exec_chain,
         # The instant the pid's next holder started: the old process was gone by then.
         **({"end_bound_ts": bound_ts} if bound_ts is not None else {}),
+        **({"exec_ts": final_ev["ts"]} if exec_chain > 1 else {}),
         **({"argv_cut": True} if final_ev.get("argv_cut") else {}),
         **({"argv_words": final_ev["argv_words"]} if final_ev.get("argv_words") else {}),
     }
@@ -5998,6 +6001,8 @@ def _join_entry(entry: dict, partner: Optional[dict], plan_partner: int) -> dict
             entry["cpu_source"] = "spine"
     else:
         entry["coverage"] = COVERAGE_BOTH
+        if "exec_ts" in partner:
+            entry.setdefault("exec_ts", partner["exec_ts"])
         # What the hook alone can measure. Never its lifecycle and
         # never a second copy of a quantity the spine already
         # carries, which is the whole defect this function exists to

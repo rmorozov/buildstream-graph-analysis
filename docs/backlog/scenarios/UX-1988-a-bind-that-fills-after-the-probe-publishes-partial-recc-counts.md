@@ -36,8 +36,9 @@ Surfaces: `tools/native_trace/recc_cost.py` (`_block`, the reason); the sidecar 
 - Medium: an element whose reccs only link had no row, so it read `missing`. Fixed: a block line keeps the row.
 - Residual: where the trace lies on the disk that filled, it loses the reccs with their blocks, and the capture's own cut-trace
   notice is the signal.
-- Medium (code): `bash -c 'mkdir -p o; recc nosuchcc'` execs the recc, so `mkdir` is its child and a block was due that recc never
-  writes. Fixed: due when a compiler ran under it, or a child of its command's own name.
+- Medium (code): `bash -c 'mkdir -p o; recc nosuchcc'` execs the recc, so `mkdir` was its child and a block was due that recc never
+  writes; with six hits behind such a shell `m_only` read 0 and `compile_runs` 6. Fixed: a recc starts at its own exec, which the
+  trace always held (`exec_ts`), and what ran before it is outside CPU. A first fix by the command's name hid lost blocks.
 - Medium (code): a file over the 16 MiB read bound was called cut by a full disk. Fixed: it reads its counts and the disagreement.
 - Low (code): a recc that writes neither line reads `partial` for one compile alone. Accepted: 1.4.7 writes one each time.
 

@@ -316,23 +316,36 @@ def test_a_recc_a_signal_ended_owes_no_block(status, due):
     assert cost.stats()[EL]["blocks_due"] == due
 
 
-@pytest.mark.parametrize(
-    ("recc", "child", "due"),
-    (
-        ("recc --version", "gcc --version", 0),
-        ("recc nosuchcc -c a.c", "mkdir -p o", 0),
-        ("recc mycc -c a.c", "/opt/mycc -c a.c", 1),
-        ("recc gcc -c a.c", "/opt/bin/toolchain_params gcc -c a.c", 1),
-    ),
-)
-def test_what_a_shell_ran_before_it_execd_the_recc_is_not_the_reccs_command(recc, child, due):
-    """`bash -c 'mkdir -p o; recc nosuchcc'` execs the recc: its record starts at the shell's start, mkdir under it."""
-    cost, base = recc_cost.ReccCost(), {"element": EL, "invocation": "7", "end_ts": 2.0}
-    cost.add({**base, "pid": 5, "ppid": 2, "start_ts": 1.0, "cmd": recc})
-    cost.add({**base, "pid": 6, "ppid": 5, "start_ts": 1.1, "cmd": child})
-    if "toolchain" in child:
-        cost.add({**base, "pid": 7, "ppid": 6, "start_ts": 1.2, "cmd": "/usr/bin/gcc -c a.c"})
-    assert cost.stats()[EL]["blocks_due"] == due
+@pytest.mark.parametrize("before", ("mkdir -p o", "gcc --version", "/usr/bin/recc gcc -c b.c"))
+@pytest.mark.parametrize("src", ("hook", "spine", "both"))
+def test_what_a_shell_ran_before_it_execd_the_recc_is_no_run_of_it(tmp_path, before, src):
+    """`bash -c 'mkdir -p o; recc ./gen.sh'`: bash execs its last command, so mkdir is a child of the recc's pid."""
+    lines = []
+    for by in ("hook", "spine") if src == "both" else (src,):
+        for ts, event, pid, ppid, cmd in (
+            (1.0, "START", 5, 2, "/bin/bash -c x"),
+            (1.1, "START", 6, 5, before),
+            (1.2, "END", 6, 5, before),
+            (1.3, "START", 5, 2, "/usr/bin/recc ./gen.sh"),
+            (1.4, "START", 7, 5, "/bin/sh ./gen.sh"),
+            (1.5, "END", 7, 5, "/bin/sh ./gen.sh"),
+            (1.6, "END", 5, 2, "/usr/bin/recc ./gen.sh"),
+        ):
+            used = " utime=0.01 stime=0.0" if event == "END" else ""
+            head = f"{event} pid={pid} ppid={ppid} ts={ts} element={EL} inv=7 src={by} argv=whole"
+            lines.append(f"{head}{used} cmd={cmd}\n")
+    log = tmp_path / "trace.log"
+    log.write_text("".join(lines))
+    whole, by_shard = recc_cost.ReccCost(start_order=True), recc_cost.ReccCost()
+    records = tracer.load_records(str(log))
+    for record in records:
+        whole.add(record)
+    for record in reversed(records):
+        by_shard.add(record)
+    entry = whole.stats()[EL]
+    assert entry == by_shard.stats()[EL] and recc_cost.invariant_holds(entry)
+    recc_before = before.startswith("/usr/bin/recc")
+    assert (entry["passthrough"], entry["blocks_due"], entry["invocations"]) == (1, 1, 1 + recc_before)
 
 
 def test_a_file_read_to_its_bound_is_not_judged_short(tmp_path, monkeypatch):

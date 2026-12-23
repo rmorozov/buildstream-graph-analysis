@@ -22,11 +22,10 @@ import contextlib
 import json
 import os
 import re
-import sys
 from typing import Optional
 
 RECC, CC, AS, OTHER = "recc", "cc", "as", "other"
-_E, _M, _CUT, _TAIL, _BLOCK, _COMPILER = 1, 2, 4, 8, 16, 32
+_E, _M, _CUT, _TAIL, _BLOCK = 1, 2, 4, 8, 16
 _COMPILER_PROPER = frozenset(("cc1", "cc1plus"))
 _CLANG = re.compile(r"^(?:[\w.+]+-)*clang(?:\+\+)?(?:-[\d.]+)?$")
 _FAMILY = re.compile(
@@ -310,12 +309,12 @@ def _blank() -> dict:
 
 
 class ReccCost:
-    """The fold's accumulator: compact tuples `(sandbox, pid, ppid, start, end, element, kind, cpu, flags, name)`,
-    `name` the program's, or for a recc its command's."""
+    """The fold's accumulator: compact tuples `(sandbox, pid, ppid, start, end, element, kind, cpu, flags)`; a
+    recc's start is its own exec's, for what a shell ran before it exec'd the recc is none of its runs."""
 
     def __init__(self, start_order: bool = False):
         self.procs: list = []
-        self.reccs: set = set()  # (sandbox, pid) of each recc seen: an odd-named child is kept when its parent is one
+        self.reccs: dict = {}  # (sandbox, pid) of each recc seen, and its first start: an odd-named child is kept when its parent is one
         self.start_order = start_order  # UX-1982: whole sandboxes in start order, where a parent comes first
         self.odd: list = []  # else the records whose parent is no recc seen yet, for `finish` to decide
         self.sandboxes: list = []
@@ -333,15 +332,16 @@ class ReccCost:
         sandbox = record.get("invocation") or element
         flat = unwrap(words)
         name = os.path.basename(flat[0]) if flat else ""
-        into = self.procs
+        into, start = self.procs, record["start_ts"]
         if is_recc(words):
             kind = RECC
-            self.reccs.add((sandbox, record.get("pid")))
+            start = record.get("exec_ts") or start
+            self.reccs.setdefault((sandbox, record.get("pid")), start)
         elif name in _COMPILER_PROPER or (_CLANG.match(name) and len(flat) > 1 and flat[1] == "-cc1"):
             kind = CC
         elif name == "as":
             kind = AS
-        elif _FAMILY.match(name) or (self.start_order and (sandbox, record.get("ppid")) in self.reccs):
+        elif _FAMILY.match(name) or (self.start_order and self.reccs.get((sandbox, record.get("ppid")), _INF) <= start):
             kind = OTHER
         elif self.start_order:
             return
@@ -350,14 +350,13 @@ class ReccCost:
         end = record.get("end_ts")
         end = record.get("end_bound_ts") if end is None else end
         into.append(
-            (sandbox, record.get("pid"), record.get("ppid"), record["start_ts"], end, element, kind,
-             record.get("cpu_us") or 0, _flags(flat, record) | (_COMPILER if kind != OTHER or _FAMILY.match(name) else 0),
-             sys.intern(os.path.basename(flat[1]) if kind == RECC and len(flat) > 1 else name))
+            (sandbox, record.get("pid"), record.get("ppid"), start, end, element, kind,
+             record.get("cpu_us") or 0, _flags(flat, record))
         )  # fmt: skip
 
     def absorb(self, other: "ReccCost") -> None:
         self.procs.extend(other.procs)
-        self.reccs |= other.reccs
+        self.reccs.update(other.reccs)
         self.odd.extend(other.odd)
 
     def attach(
@@ -435,10 +434,6 @@ class ReccCost:
         parent = self._links()
         roots, out = self._roots(parent), {}
         wrappers = {up for i, up in parent.items() if up is not None and self.procs[i][6] == self.procs[up][6] == RECC}
-        # The reccs whose command ran: a compiler under it, a recc, or a child of the command's own name. What a shell ran
-        # before it exec'd the recc is none of them.
-        ran = {recc for index, (recc, _root) in roots.items() if self.procs[index][8] & _COMPILER} | wrappers
-        ran |= {up for i, up in parent.items() if up is not None and self.procs[i][9] == self.procs[up][9]}
         runs: dict = {}  # (recc, root) -> [cpu, deps]
         for index, proc in enumerate(self.procs):
             element, kind, cpu = proc[5], proc[6], proc[7]
@@ -457,6 +452,10 @@ class ReccCost:
                 run[1] = run[1] or proper or bool(flags & _TAIL)
             else:
                 entry["outside_cpu_us"] += cpu
+        self._class_reccs(out, runs, wrappers)
+        return out
+
+    def _class_reccs(self, out: dict, runs: dict, wrappers: set) -> None:
         by_recc: dict = {}
         for (recc, _root), run in runs.items():
             by_recc.setdefault(recc, []).append(run)
@@ -465,12 +464,14 @@ class ReccCost:
                 continue
             if index not in wrappers:
                 _classify(out[proc[5]], by_recc.get(index, []))
-            if proc[8] & _BLOCK and index in ran:  # one that ran nothing writes none
+            if proc[8] & _BLOCK and (index in wrappers or by_recc.get(index)):  # one that ran nothing writes none
                 out[proc[5]]["blocks_due"] += 1
-                sandbox = proc[0] if isinstance(proc[0], tuple) else str(proc[0])
-                due = self.due.setdefault(proc[5], {})
-                due[sandbox] = due.get(sandbox, 0) + 1
-        return out
+                self._owe(proc)
+
+    def _owe(self, proc: tuple) -> None:
+        due = self.due.setdefault(proc[5], {})
+        sandbox = proc[0] if isinstance(proc[0], tuple) else str(proc[0])
+        due[sandbox] = due.get(sandbox, 0) + 1
 
     def finish(self) -> dict:
         """`{element: block}` and the metrics no sandbox row claims, as `{"blocks", "unattributed"}`."""

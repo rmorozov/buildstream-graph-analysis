@@ -661,6 +661,8 @@ def bst_subcommand(cmd: list[str]) -> Optional[str]:
 MORE_BUILDS_NAME = "more-builds.txt"
 LOG_WHOLE_NAME = "log-whole"  # there until the shim's log is refused, then renamed to one of these and its errno
 LOG_STOPPED_NAME, LOG_SHORT_NAME = "log-stopped-", "log-short-"
+#: UX-2803: the first is renamed by the shim that starts a build, or passes a second one through, or gives up.
+UNBEGUN_NAME, BEGUN_NAME, GIVEN_UP_NAME = "no-build-yet", "build-begun", "given-up-"
 RECORDER_NAME = "recorder"  # UX-2683: one byte, and the lock of the shim that records
 NOBODY, HOLDS, OVER = b"-", b"h", b"o"  # that byte, written over in place: a full disk does not refuse it
 RECORDED_ENV = "BGA_BST_RECORDED"  # as SHIM_MARK_ENV, without a pid: on the one `bst` that shim starts
@@ -839,6 +841,7 @@ def shim_main(argv: list[str], shim_dir: str, log_path: Optional[str] = None, in
         try:
             fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
         except FileExistsError:
+            _mark_begun(shim_dir)
             try:
                 with open(os.path.join(shim_dir, MORE_BUILDS_NAME), "a", encoding="utf-8") as handle:
                     handle.write(" ".join(["bst", *argv]) + "\n")
@@ -860,6 +863,42 @@ def shim_main(argv: list[str], shim_dir: str, log_path: Optional[str] = None, in
             return capture_owner.entry(lambda: _record_build(argv, shim_dir, fd, inhibit), process=True, dies=True)
     os.execv(real, ["bst", *argv])
     return 127
+
+
+def _mark_begun(shim_dir: str) -> None:
+    """By a rename, which a full disk takes; of the mark another shim gave up too, whose log this build is not in."""
+    with contextlib.suppress(OSError):
+        for name in os.listdir(shim_dir):
+            if name == UNBEGUN_NAME or name.startswith(GIVEN_UP_NAME):
+                os.rename(os.path.join(shim_dir, name), os.path.join(shim_dir, BEGUN_NAME))
+
+
+def _give_up(shim_dir: str, log_fd: int) -> None:
+    """UX-2803: no `bst` was started, and the shim alone knows: the mark names its log as it leaves it, if none wrote in it."""
+    with contextlib.suppress(OSError):
+        if os.fstat(log_fd).st_size == os.lseek(log_fd, 0, os.SEEK_CUR):
+            left = os.path.join(shim_dir, GIVEN_UP_NAME + _as_left(os.fstat(log_fd)))
+            os.rename(os.path.join(shim_dir, UNBEGUN_NAME), left)
+
+
+def _as_left(row: os.stat_result) -> str:
+    return f"{row.st_dev}-{row.st_ino}-{row.st_size}-{row.st_mtime_ns}"
+
+
+def _may_have_begun(shim_dir: str, log_path: str) -> bool:
+    """Any log is a build's, whoever wrote it, but the one a shim gave up, if it is still as that shim left it."""
+    try:
+        given_up = os.path.exists(os.path.join(shim_dir, GIVEN_UP_NAME + _as_left(os.lstat(log_path))))
+    except OSError:
+        given_up = True  # there is none
+    return os.path.exists(os.path.join(shim_dir, BEGUN_NAME)) or not given_up
+
+
+def _clear_given_up(shim_dir: str, log_path: str) -> None:
+    """After an interrupt nothing is left behind."""
+    if not _may_have_begun(shim_dir, log_path):
+        with contextlib.suppress(OSError):
+            os.remove(log_path)
 
 
 def _mark_refused(whole: Optional[str], error: OSError, stopped: bool = True) -> None:
@@ -996,6 +1035,7 @@ def _record_build(argv: list[str], shim_dir: str, log_fd: int, inhibit: bool) ->
     owner = capture_owner.current()
     owner.shims = os.path.join(shim_dir, SHIMS_NAME)
     owner.log_mark = os.path.join(shim_dir, LOG_WHOLE_NAME)
+    kept = os.dup(log_fd)  # the same file and place in it, after the log is closed
     held = None
     try:
         with owner.held():  # no signal raises between the lock and the name of its descriptor
@@ -1008,6 +1048,9 @@ def _record_build(argv: list[str], shim_dir: str, log_fd: int, inhibit: bool) ->
         _to_stderr(f"bga: `bst {' '.join(argv)}` {ended}: its log was refused ({refused.strerror}).")
         return refused.returncode or int(refused.stopped)
     finally:
+        if owner.live and not owner.began:  # where every signal is ignored no owner is kept to say so
+            _give_up(shim_dir, kept)
+        os.close(kept)
         if held is not None:
             with contextlib.suppress(OSError):
                 os.pwrite(held, OVER, 0)
@@ -1043,6 +1086,7 @@ def run_wrapper_command(
             raise ShimWillNotRun(shim_dir, why, temporary)
         with contextlib.suppress(OSError):
             open(os.path.join(shim_dir, LOG_WHOLE_NAME), "w").close()
+            open(os.path.join(shim_dir, UNBEGUN_NAME), "w").close()
         recorder = _Recorder(shim_dir, log_path)
         stack.callback(recorder.close)
         with contextlib.suppress(FileNotFoundError):
@@ -1064,12 +1108,15 @@ def run_wrapper_command(
                 shutdown_build_group(proc, emit=_to_stderr, rest=lambda: recorder.hasten(_recorded(shims)))
                 if recorder.gone():
                     recorder.end_build(owner)
+                _clear_given_up(shim_dir, log_path)
                 refused = _refusal(shim_dir, None)
                 if refused is not None:
                     raise error from refused
                 raise
             finally:
                 owner.building = False
+                began = _may_have_begun(shim_dir, log_path)
+                owner.began = owner.began or began
                 owner.builds.update(_recorded(shims))  # the scratch that holds them goes before the sweep
                 owner.inner = functools.partial(list, _recorded_sessions(sessions))
         refused = _refusal(shim_dir, returncode)
@@ -1078,7 +1125,7 @@ def run_wrapper_command(
                 more = [line.strip() for line in handle if line.strip()]
         except OSError:
             more = []
-    if refused is None and not os.path.exists(log_path):
+    if refused is None and not began:
         raise NoBstBuild(cmd, returncode)
     if more:
         print(
@@ -1406,6 +1453,7 @@ def _build(project_dir: str, cmd: list, env, log: _Log, owner, lines: list) -> i
     owner.building = owner.began = True
     try:
         if owner.shims:
+            _mark_begun(os.path.dirname(owner.shims))
             _record_pid(owner.shims, proc.pid)
         tell_the_captures_around(proc)
         _read_to_eof(proc.stdout, owner, lambda line: emit(line, own=False), begun)

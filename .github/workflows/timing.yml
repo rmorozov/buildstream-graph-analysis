@@ -20,6 +20,7 @@ concurrency:
 jobs:
   timing:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
         with:
@@ -127,10 +128,16 @@ jobs:
           echo "red at a timing gate on two consecutive scheduled runs (UX-1121)"
           exit 1
 
+      # `UX-2757`: here and not on a pull request, whose diff rarely is what grew the tier.
+      - name: The small tier ends in under half its hang bound
+        if: always()
+        run: python tools/dev_small_tier.py
+
   # `UX-336`: the suite runs `-n auto` everywhere else, so an ordering assumption xdist hides would ship.
   # The timeout is a hang backstop, `SMALL_TIER_BACKSTOP_1P_S` in tests/tiers.py (`UX-421`).
   single-process:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -150,7 +157,8 @@ jobs:
         run: pip install -e ".[dev]"
 
       - name: Install strace
-        run: sudo apt-get update && sudo apt-get install -y strace
+        timeout-minutes: 15
+        run: tools/ci_apt.sh strace
 
       - name: Read the records branch the tier reads
         run: python tools/dev_records.py fetch || true
@@ -159,4 +167,4 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Test (small tier, single process)
-        run: tools/ci_lab_cgroup.sh env PYTEST_XDIST= timeout 3600 make test-small
+        run: tools/ci_lab_cgroup.sh env PYTEST_XDIST= timeout 2400 make test-small

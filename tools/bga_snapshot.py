@@ -44,6 +44,7 @@ import shutil
 import sys
 import threading
 import time
+import zlib
 from typing import Optional
 
 from bga import build_rate, progress, run_store
@@ -116,6 +117,7 @@ def _capture_context(
             [
                 f"project={project}",
                 f"command={' '.join(command)}",
+                f"argv={json.dumps(command)}",
                 f"trace_opens={'true' if config.get('trace_opens', True) else 'false'}",
                 f"trace_spine={config.get('trace_spine', 'auto')}",
                 f"runner_os={platform.platform()}",
@@ -425,9 +427,21 @@ def take_snapshot(
     return snapshot, exit_code
 
 
+def _holds_a_byte(path: str, opener) -> bool:
+    try:
+        with opener(path, "rb") as handle:
+            return bool(handle.read(1))
+    except FileNotFoundError:
+        return False
+    except (OSError, EOFError, zlib.error):  # there, and not to be read: no reason to remove it
+        return True
+
+
 def _no_build_began(snapshot: str) -> bool:
     """UX-2552: refused before a build: no log, or one that ends before `bst` was started, and nothing read."""
     read = any(os.path.exists(os.path.join(snapshot, name)) for name in (PLANE2_NAME, RUN_SUBDIR))
+    raw = RawLogCompressor(snapshot)  # a report the disk refused leaves the trace it was made of
+    read = read or _holds_a_byte(raw.target, gzip.open) or _holds_a_byte(raw.plain, open)
     return not read and not capture_owner.current().began and build_ever_started(snapshot) is not True
 
 
@@ -444,9 +458,9 @@ def _run_capture(capture_main, argv: list[str], snapshot: str, keep_raw: bool) -
     try:
         exit_code = capture_main(argv)
         capture_owner.current().mode = capture_owner.HELD
-    except BaseException as error:
+    except BaseException:
         compressor.abandon()
-        if not isinstance(error, KeyboardInterrupt) and _no_build_began(snapshot):
+        if _no_build_began(snapshot):
             _remove_run_dir(snapshot)
         raise
     finally:
@@ -1044,8 +1058,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     wrapper = not bst_run_wrapped.is_bst_command(command)
     from . import bst_native_build_tracer as tracer
 
-    refused = wrapper or build_exit not in (0, *tracer.INTERRUPT_EXIT_STATUSES)
-    if refused and _no_build_began(snapshot):  # the tracer already said why
+    if (wrapper or build_exit) and _no_build_began(snapshot):  # the tracer already said why
         _remove_run_dir(snapshot)
         if wrapper:  # UX-2231: a `bst` command's refusal stays the last line
             print(f"Nothing was kept: {snapshot} was removed.", file=sys.stderr)

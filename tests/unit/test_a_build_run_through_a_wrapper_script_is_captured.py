@@ -519,11 +519,15 @@ def _step(seconds: int) -> str:
 
 
 @pytest.mark.parametrize("wrapped, build", [(True, True), (True, False), (False, True)])
-@pytest.mark.parametrize("behind", [False, True], ids=["waited for", "in the background"])
-def test_one_ctrl_c_reaches_a_capture_whose_bst_no_shim_records(tmp_path, wrapped, build, behind):
+@pytest.mark.parametrize(
+    "behind, under",
+    [(False, "timeout 600"), (True, "timeout 600"), (True, "")],  # GNU `timeout` gives SIGINT its default back
+    ids=["waited for", "in the background", "in the background, SIGINT ignored"],
+)
+def test_one_ctrl_c_reaches_a_capture_whose_bst_no_shim_records(tmp_path, wrapped, build, behind, under):
     """Before its `bst build`, or over a `bst` by its path; in a group of its own."""
     with Cell(tmp_path, wrapper="", CELL_SECONDS="50") as cell:
-        _nested(cell, 1, wrapped, "timeout 600")
+        _nested(cell, 1, wrapped, under)
         path = f"{cell.where}/bin/bst build core.bst"
         script, outer = cell.where / "level0.sh", cell.project / "wrapper.sh"
         script.write_text("#!/bin/sh\n" + (f"{path}\n" if build else _step(500)))

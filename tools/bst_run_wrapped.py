@@ -41,6 +41,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import weakref
 import zlib
@@ -975,6 +976,22 @@ def _record_build(argv: list[str], shim_dir: str, log_fd: int, inhibit: bool) ->
                 os.pwrite(held, OVER, 0)
 
 
+@contextlib.contextmanager
+def _hearing_sigint():
+    """What starts in here has SIGINT at its default, also under `bga capture run ... &` in a script, which ignores it: in
+    a session of its own only a stop sends it one, and a script that ignored that would hold the stop for its grace."""
+    ignored = (
+        threading.current_thread() is threading.main_thread() and signal.getsignal(signal.SIGINT) == signal.SIG_IGN
+    )
+    if ignored:
+        signal.signal(signal.SIGINT, lambda *_: None)  # an exec sets a handled one back, not an ignored one
+    try:
+        yield
+    finally:
+        if ignored:
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
+
+
 def run_wrapper_command(
     project_dir: str,
     cmd: list,
@@ -1012,7 +1029,8 @@ def run_wrapper_command(
         env["PATH"] = shim_dir + os.pathsep + env.get("PATH", "")
         env[CAPTURE_ENV] = f"{os.getpid()}:{shim_dir}"
         with owner.held():
-            proc = process_tree.started(subprocess.Popen, cmd, cwd=project_dir, env=env, start_new_session=True)
+            with _hearing_sigint():
+                proc = process_tree.started(subprocess.Popen, cmd, cwd=project_dir, env=env, start_new_session=True)
             owner.wrapper, owner.shim = proc, (os.path.join(shim_dir, "bst"), _mark(shim_dir))
             owner.building = True
             sessions = os.path.join(shim_dir, SESSIONS_NAME)

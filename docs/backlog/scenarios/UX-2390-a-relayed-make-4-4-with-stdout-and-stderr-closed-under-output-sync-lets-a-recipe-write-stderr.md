@@ -2,7 +2,7 @@
 
 **Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-2291 | **Found by:** round 233 (lane S), breaker design pass 1 on protoA, 2026-12-19 (`laneS-round-233/attacks.md` #2) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py
 
 ## Motivation
 
@@ -60,3 +60,32 @@ Split:     with UX-2393
 
 `test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py`: the relayed and no -jN stderr recipe cells under each
 `-O` mode end rc 2, the talk cells still peak at most 4.
+
+## Attacks
+
+### Pass 1, on the Decision (breaker design pass, `8751dc170`)
+
+Drivers in `/mnt/project-files/lane-w-round-258/attacks/`; none in the repo.
+
+No finding here; the shared code's are in `UX-2393`.
+
+## Outcome (round 258, 2026-12-23) — 🟢 Done
+
+**Premise:** held. 4.4.1 with fds 1+2 closed, `echo x >&2` in a recipe, `-Oline`, `-Otarget` and `-Orecurse`:
+
+```text
+                                  main 443a2e8d1   this commit
+held, jsgate loaded (no -jN)      rc 0             rc 2, as plain make
+relayed, jsgate loaded            rc 0             rc 2
+held or relayed, no preload       rc 0             rc 0 (the Residual; `_whole()` pins it)
+```
+
+### Mutation verified red and reverted (1)
+
+| mutation | reddened |
+|---|---|
+| the hold taken whatever the probe says | the six cells |
+
+### Deviation
+
+The code is `UX-2393`'s: this commit is its guard. The Required Fix's cell with no preload stays, as the Decision says.

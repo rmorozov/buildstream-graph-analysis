@@ -324,6 +324,24 @@ def test_a_dead_last_word_leaves_the_live_one_the_pool(tmp_path, makes, helper, 
     assert (rc, ran, back) == (0, 12, sorted(b"+++")) and 1 < peak <= 4, (rc, peak, ran, back, err)
 
 
+@pytest.mark.parametrize("opts", ["-Otarget", "-Oline", "-Orecurse"])
+@pytest.mark.parametrize("width", [[], ["-j1000000"]], ids=["held, no -jN", "relayed past the gate's width"])
+def test_a_4_4_jsgate_is_loaded_in_reads_both_streams_closed(tmp_path, makes, helper, gate, width, opts):  # noqa: F811
+    """UX-2390: nothing fills fd 2 there, so -O runs off and a recipe's write to it fails as in plain make."""
+    (tmp_path / "M").write_text("all: ; @echo x >&2\n")
+    vault = _pool(tmp_path)
+    try:
+        proc = subprocess.run(
+            ["make", "-f", "M", *width, opts], cwd=tmp_path, capture_output=True, text=True,
+            env=_env(tmp_path, makes("4.4.1"), helper, gate, CLEAN), timeout=60, preexec_fn=_closing((1, 2)),
+        )  # fmt: skip
+        minted._quiet(tmp_path / "vault")
+        back = os.read(vault, 64)
+    finally:
+        os.close(vault)
+    assert (proc.returncode, len(back)) == (2, 3), (proc.returncode, back, proc.stderr)
+
+
 #: A stand-in GNU make by jsgate's image test: each fd its pipe, pipe2, dup, FIFO open, openat and a regular file's
 #: open return, then F_GETFD of the pipe's and pipe2's read ends.
 STANDIN = r"""#define _GNU_SOURCE

@@ -379,7 +379,8 @@ def _pool(tmp_path, tokens):
 def _real(tmp_path, helper, env, width, gated=None):  # noqa: F811
     """The host's make at `-jN` over jobs of 0.1-0.4 s that never end, relayed, or fed by `gated`'s jsgate.so."""
     names = " ".join(f"t{i}" for i in range(4000))
-    (tmp_path / "M").write_text(f"all: {names}\nt%:\n\t@sleep 0.$$(( ($* * 7) % 4 + 1 ))$*\n")
+    if not (tmp_path / "M").exists():  # never under an earlier make still reading it: it would find no targets
+        (tmp_path / "M").write_text(f"all: {names}\nt%:\n\t@sleep 0.$$(( ($* * 7) % 4 + 1 ))$*\n")
     argv = ["make", "-s", "-f", "M"]
     if gated:
         env = dict(env, LD_PRELOAD=gated, BGA_TOKEN=helper)

@@ -2,7 +2,7 @@
 // fetch, and nothing else - that is the argument for driving a browser
 // directly rather than adding Playwright.
 //
-//   node cdp.mjs <port> <url> <width> <height> [--observe] [--coarse] [--media=print] [--scheme=dark] [--ax]  < expression
+//   node cdp.mjs <port> <url> <width> <height> [--observe] [--coarse] [--media=print] [--scheme=dark] [--ax] [--pdf]  < expression
 //
 // Every drive starts on a fresh history and empty localStorage (`UX-1203`,
 // `UX-1215`, `UX-1217`): `Page.resetNavigationHistory` before the load, and
@@ -55,6 +55,8 @@ const observing = process.argv.includes("--observe");
 const journeying = process.argv.includes("--journey");
 const coarse = process.argv.includes("--coarse");
 const axing = process.argv.includes("--ax");
+// `UX-2933`: after the expression, print the page to A4 and answer `{value, pages}`.
+const printing = process.argv.includes("--pdf");
 const mediaArg = process.argv.find((a) => a.startsWith("--media="));
 const media = mediaArg ? mediaArg.slice("--media=".length) : null;
 const schemeArg = process.argv.find((a) => a.startsWith("--scheme="));
@@ -317,6 +319,11 @@ if (journeying) {
       const details = node.properties?.find((p) => p.name === "details")?.value?.relatedNodes?.length ?? 0;
       out.push({ role, name: node.name?.value ?? "", attrs, details });
     }
+  }
+  if (printing) {
+    const { data } = await send("Page.printToPDF", { paperWidth: 8.27, paperHeight: 11.69 });
+    const pages = Buffer.from(data, "base64").toString("latin1").match(/\/Type\s*\/Page\b/g)?.length ?? 0;
+    out = { value, pages };
   }
   if (observing) {
     const violations = await send("Runtime.evaluate", {

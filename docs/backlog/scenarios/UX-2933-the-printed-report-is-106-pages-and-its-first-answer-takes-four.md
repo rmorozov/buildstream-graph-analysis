@@ -1,8 +1,8 @@
 # UX-2933: the printed report is 106 pages and its first answer takes four
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the `bga view` design review, round 266, 2026-12-23 (`/mnt/project-files/view-ui-review/round-266/`) | **Serves:** R4 | **Topic:** viewer | **Area:** bga/viewer | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the `bga view` design review, round 266, 2026-12-23 (`/mnt/project-files/view-ui-review/round-266/`) | **Serves:** R4 | **Topic:** viewer | **Area:** bga/viewer | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_the_page_says_it_in_the_readers_words.py`
 
 ## Motivation
 
@@ -33,3 +33,26 @@ The export file.
 
 Printed to A4 on the two-plane page, the runbook's heading is on page 2 or earlier and the page count is under a
 declared bound; restoring the break rule reddens it.
+
+## Outcome (round 268, 2026-12-23)
+
+Before is `8eaa1ca87`, after is this commit; read in the browser and in `bga analyze`.
+
+```text
+A4 pages                 before   after
+F                        106      72
+F, the runbook starts    page 5   page 2
+S / D                    -        61 / 75
+guard page, 114 elements 70 and 75 with either half undone, 67 with both
+```
+
+The rest is every other fold, which `UX-1154` opens on paper by decision. The bound is 68 on the guard's page.
+
+`python -m pytest -q tests/unit/test_the_page_says_it_in_the_readers_words.py` prints `14 passed`; under each mutation:
+
+| mutation | first red |
+|---|---|
+| folds kept whole again | `test_the_decision_and_its_runbook_fit_two_pages_and_the_print_is_bounded` |
+| pairs stacked | the same |
+| every card printed | the same |
+| the paper's note on screen | the same |

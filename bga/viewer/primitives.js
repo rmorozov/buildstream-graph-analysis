@@ -35,18 +35,19 @@ export function svg(tag, attrs = {}) {
   return node;
 }
 
-// Small local formatters, kept separate from `format.js`'s `duration`
-// and `bytes` on purpose rather than by accident. The cycle that used
-// to justify the duplication is gone - `format.js` sits directly above
-// this module and importing from it would be legal - but the two
-// families do not print the same thing: `duration` says `400 ms` and
-// `4.2 h` where `seconds` says `0.4 s` and `252.0 min`, so unifying
-// them is a rendering change to every axis label and bar, not a
-// deletion. `UX-201` folds formatting into one schema-driven place,
-// which is where this duplication goes to die.
-export function seconds(microseconds) {
+/** `UX-2928`: one rule for a duration, wherever the page prints it. */
+export function duration(microseconds) {
+  if (microseconds === null || microseconds === undefined) return ABSENT;
+  // `UX-1201`: a negative that rounds to nothing prints as nothing, never "-0 ms".
+  if (microseconds < 0) return (shown => (/^0 /.test(shown) ? shown : `-${shown}`))(duration(-microseconds));
   const s = microseconds / 1e6;
-  return s < 90 ? `${s.toFixed(1)} s` : `${(s / 60).toFixed(1)} min`;
+  if (s < 1) return `${Math.round(microseconds / 1000)} ms`;
+  if (s < 90) return `${s.toFixed(1)} s`;
+  const m = s / 60;
+  if (m < 90) return `${m.toFixed(1)} min`;
+  // `UX-2928`: above 90 minutes the minutes stay, so two near figures do not print alike.
+  const whole = Math.floor(m + 0.5);
+  return whole % 60 ? `${Math.floor(whole / 60)} h ${whole % 60} min` : `${whole / 60} h`;
 }
 
 export function mib(value) {
@@ -121,7 +122,7 @@ export function bar(label, value, total, extra = {}) {
   const amount = document.createElement("span");
   amount.className = "wf-value num";
   amount.setAttribute("data-raw", String(value));
-  amount.textContent = seconds(value);
+  amount.textContent = duration(value);
   row.append(name, track, amount);
   return row;
 }

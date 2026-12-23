@@ -50,7 +50,7 @@ from .findings import SEVERITY_HIGH, SEVERITY_INFO, SEVERITY_MEDIUM
 from .floors.capacity import compute_default_capacities
 from .floors.cpu import BST_MAX_JOBS_CEILING
 from .plural import plural as _count
-from .units import GIB, MIB, US_PER_S, kb_to_bytes, mb_to_bytes, s_to_us
+from .units import GIB, US_PER_S, kb_to_bytes, mb_to_bytes, s_to_us
 
 # An element is "not compute-bound" below this many cores busy. One core
 # means a build that never overlapped any work with anything - the
@@ -842,7 +842,7 @@ def _grouped_serial_stretch(finding_id: str, entries: list[dict], text: str) -> 
         return None
     each = ", ".join(
         f"{element} {qty.duration(s['wall_us'])} ({qty.share(s.get('share') or 0.0)})"
-        + (f" most in `{s['owners'][0]['signature'][:60]}`" if s.get('owners') else "")
+        + (f" most in `{qty.command(s['owners'][0]['signature'])}`" if s.get('owners') else "")
         for element, s in stretches
     )
     return (
@@ -1139,7 +1139,8 @@ def _serial_step(joined: ElementJoin, impact: str) -> Optional[tuple]:
     if not (over_share or wall_us >= _SERIAL_MINUTES_LINE):
         return None
     owners = ", ".join(
-        f"`{owner['signature'][:60]}` ({qty.duration(owner['wall_us'])})" for owner in stretch.get("owners") or []
+        f"`{qty.command(owner['signature'])}` ({qty.duration(owner['wall_us'])})"
+        for owner in stretch.get("owners") or []
     )
     alive = stretch.get("observed_process_concurrency")
     decided_us = stretch['sampled_us'] - stretch.get('contended_us', 0)
@@ -1210,6 +1211,12 @@ def _name_host_cores(steps: list, host_cores: str) -> None:
             step['text'] = step['text'].replace(" cores busy", f" cores busy{host_cores}", 1)
 
 
+#: UX-2930: the steps that say a measurement is absent, whatever the evidence they stand in for ranks.
+_UNMEASURED_STEPS = frozenset({'contention-not-measured', 'serial-share-unknown'})
+
+_ENVELOPE_ABOVE = " — see the memory envelope above for what that means for `builders`"
+
+
 def _envelope_tail(envelope: Optional[dict]) -> str:
     """What the peak-memory row says of the memory envelope, and why when there is none (UX-104, UX-1576)."""
     if not envelope:
@@ -1218,7 +1225,7 @@ def _envelope_tail(envelope: Optional[dict]) -> str:
             "(the capture recorded no host memory, so this cannot do it for you)"
         )
     if envelope.get('at_observed_builders'):
-        return " — see the memory envelope above for what that means for `builders`"
+        return _ENVELOPE_ABOVE
     measured, builders = envelope.get('elements_measured'), envelope.get('builders')
     if not builders:
         return " — the capture recorded no builders count, so there is no envelope at it to compare"
@@ -1371,7 +1378,7 @@ def _recommend(joined: ElementJoin, memory_envelope=None, scaling=None, slots_ra
                     _EVIDENCE_MEMORY,
                     'peak-memory',
                     f"its largest single process peaked at "
-                    f"{joined.peak_rss_bytes / MIB:.0f} MiB resident" + _envelope_tail(memory_envelope),
+                    f"{qty.bytes_(joined.peak_rss_bytes)} resident" + _envelope_tail(memory_envelope),
                 )
             )
 
@@ -1393,7 +1400,7 @@ def _recommend(joined: ElementJoin, memory_envelope=None, scaling=None, slots_ra
                     f"{_count(others, 'other element')} also run"
                     f"{'s' if others == 1 else ''} "
                     f"({redundancy['occurrence_count']}x in total): "
-                    f"{redundancy.get('signature', '').strip()[:60]}",
+                    f"{qty.command(redundancy.get('signature', ''))}",
                 )
             )
 
@@ -1419,9 +1426,21 @@ def _recommend(joined: ElementJoin, memory_envelope=None, scaling=None, slots_ra
         )
 
     return [
-        {'id': id, 'severity': _EVIDENCE_SEVERITY[rank], 'text': text}
+        {
+            'id': id,
+            'severity': SEVERITY_INFO if id in _UNMEASURED_STEPS else _EVIDENCE_SEVERITY[rank],
+            'text': text,
+            **_card_note(text, _impact()),
+        }
         for rank, id, text in sorted(ranked, key=lambda item: item[0])
     ]
+
+
+def _card_note(text: str, impact: str) -> dict:
+    """UX-2930: `note`, where the element's own card says less than `text`: the card holds the worth and no envelope."""
+    note = text[len(impact) :].lstrip(" ,—").removeprefix("but ") if text.startswith(impact) else text
+    note = note.replace(_ENVELOPE_ABOVE, "")
+    return {} if note == text else {'note': note[:1].upper() + note[1:]}
 
 
 # UX-83: at or above this share of the host's cores, the run was already

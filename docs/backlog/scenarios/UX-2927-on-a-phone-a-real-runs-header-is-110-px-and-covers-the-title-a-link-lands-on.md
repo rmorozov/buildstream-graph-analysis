@@ -1,8 +1,8 @@
 # UX-2927: on a phone a real run's header is 110 px and covers the title a link lands on
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the `bga view` design review, round 266, 2026-12-23 (`/mnt/project-files/view-ui-review/round-266/`) | **Serves:** R1 | **Topic:** viewer | **Area:** bga/viewer | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the `bga view` design review, round 266, 2026-12-23 (`/mnt/project-files/view-ui-review/round-266/`) | **Serves:** R1 | **Topic:** viewer | **Area:** bga/viewer | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_the_layout_yields_to_what_it_holds.py`
 
 ## Motivation
 
@@ -33,3 +33,25 @@ The wide layout, 46 px there.
 
 At 390 on a run with a start time, with and without a reader, the title of a followed link starts below the header and
 the header is at most 72 px; removing the date from the fixture must not be what makes it pass.
+
+## Outcome (round 268, 2026-12-23)
+
+Before is `8eaa1ca87`, after is this commit; read in the browser and in `bga analyze`.
+
+```text
+header at 390, touch   before              after
+F, L                   110 px, 130 picked  70, 70 picked
+N, D                   -                   70
+S                      90                  70
+```
+
+`--head` is the header's own height, read by a ResizeObserver. The reader's question is the picker's title on a phone.
+
+`python -m pytest -q tests/unit/test_the_layout_yields_to_what_it_holds.py` prints `7 passed`; under each mutation:
+
+| mutation | first red |
+|---|---|
+| a constant offset | `test_the_offset_is_the_headers_own_height` |
+| the old stacked header | `test_the_phone_header_keeps_its_budget_and_a_link_lands_clear_of_it` |
+| the question back in the header | the same |
+| the question dropped from the picker | the same |

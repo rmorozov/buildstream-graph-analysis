@@ -15,7 +15,9 @@ def plural(count, noun: str, plural_noun: Optional[str] = None, shown: Optional[
     (kept as an alias there) and named for `bga/viewer/tables.js`'s
     `plural`, the same idiom already in the codebase."""
     word = noun if count == 1 else (plural_noun or f"{noun}s")
-    return f"{count if shown is None else shown} {word}"
+    if shown is None:
+        shown = f"{count:,}" if isinstance(count, int) else count
+    return f"{shown} {word}"
 
 
 def named_some(names, most: int) -> str:

@@ -163,7 +163,8 @@ class WrapperTraceConverter:
         self.current_cmd = None
         self.current_cmd_start_ts = None
         self.is_bst = False
-        self.unreturned = False  # UX-2682: a wrapped log whose last command has no `Return code:`
+        self.cut_builds = 0  # UX-2682: each `bst build` of a wrapped log that no `Return code:` ends
+        self.building = False
 
         # BuildStream state. Defaults match BuildStream's own bundled
         # scheduler defaults (see DEFAULT_* above) - overwritten if the log
@@ -657,7 +658,8 @@ class WrapperTraceConverter:
                 or self.current_cmd.split(None, 1)[0] == "bst"
                 or self.current_cmd.split(None, 1)[0].endswith("/bst")
             )
-            self.unreturned = True
+            self.building = self.is_bst and "build" in self.current_cmd.split()
+            self.cut_builds += self.building
 
             self.trace_events.append(
                 {
@@ -678,7 +680,8 @@ class WrapperTraceConverter:
 
         ret_match = RETURN_CODE_RE.search(msg)
         if ret_match:
-            self.unreturned = False
+            self.cut_builds -= self.building
+            self.building = False
             self.end_current_command(ts, ret_match.group(1))
             return
 

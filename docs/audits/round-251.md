@@ -32,10 +32,10 @@ Those builds found `UX-2681`, on main too, and `UX-2682`, which no stubbed test 
 ## The gates
 
 - **Design**: one breaker pass, 18 findings, answered in the Decision before the build.
-- **Code**: three breaker passes, 3 new Highs, none in the last. Both Highs of the first and the one of the second were a figure or a verdict
-  read from an input known to be short; the rule is now the Decision's last invariant.
+- **Code**: five breaker passes, 6 new Highs, none in the third or the last. The first three were a figure or a verdict
+  read from an input known to be short, the three of the fourth a stopped build read as a finished one.
 - **Verifiers**: two, blind to each other; the wider one found 15 existing tests red and two cuts in a row read as whole.
-- **Mutations**: 162, each red. The first list of 78 ran beside a guard that was red without them, in a process of its
+- **Mutations**: 173, each red. The first list of 78 ran beside a guard that was red without them, in a process of its
   own; every one was run again over a green baseline.
 - **Speed**: 67 MB of paths, the record pass 0.69 s against 0.50 to 0.63 s on main, the opens pass 0.94 against 0.89.
 

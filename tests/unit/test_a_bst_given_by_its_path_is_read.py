@@ -44,13 +44,27 @@ def test_a_log_of_anything_else_is_not(command):
     assert _spans(command) == []
 
 
-@pytest.mark.parametrize("lines, unfinished", [(4, False), (3, True), (2, True)])
+BUILD = LOG.format(command="bst build m000.bst").splitlines(True)
+SHOW = [line for line in LOG.format(command="bst show m000.bst").splitlines(True) if "build:" not in line]
+
+
+@pytest.mark.parametrize(
+    "lines, unfinished",
+    [
+        (BUILD, False),
+        (BUILD[:3], True),
+        (BUILD[:2], True),
+        (BUILD + SHOW[:1], False),
+        (BUILD[:2] + SHOW, True),
+        (BUILD[:2] + BUILD, True),
+    ],
+    ids=["whole", "no end", "mid element", "whole, a cut show", "cut, a whole show", "cut, a whole build"],
+)
 def test_a_log_with_no_end_is_an_unfinished_builds(tmp_path, monkeypatch, lines, unfinished):
     """UX-2682: a wrapped log a full disk cut says so itself, however its capture ended."""
     monkeypatch.setattr(bst_extract_run, "extract_graph", lambda *_a, **_k: {"elements": [], "dependencies": []})
     log = tmp_path / "build.log"
-    log.write_text("".join(LOG.format(command="bst build m000.bst").splitlines(True)[:lines]) + TARGETS)
-    out = tmp_path / "run"
-    bst_extract_run.extract_run(str(tmp_path), str(log), str(out), log_format="wrapped")
+    log.write_text("".join(lines) + TARGETS)
+    bst_extract_run.extract_run(str(tmp_path), str(log), str(tmp_path / "run"), log_format="wrapped")
     context = json.loads((tmp_path / "run" / "run-context.json").read_text())
     assert context["build_outcome"]["interrupted"] == unfinished

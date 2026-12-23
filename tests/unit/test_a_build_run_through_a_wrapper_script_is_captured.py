@@ -4,12 +4,14 @@ A fake `bst` on PATH stands in for BuildStream: the wrapper reaches it through b
 which records the first `bst build` as `run_wrapped` records a direct one.
 """
 
+import errno
 import json
 import os
 import pathlib
 import re
 import stat
 import sys
+import time
 
 import pytest
 
@@ -72,33 +74,94 @@ def test_a_second_build_is_named_not_recorded(project, capsys):
 LONG = "trap 'exit 0' INT\nwhile :; do echo filling; sleep 0.01; done\n"
 
 
-@pytest.mark.parametrize("body, limit, stopped", [(LONG, 2000, True), ("echo one\n", None, False)])
-def test_a_wrapper_deaf_to_its_builds_refused_log_does_not_pass_for_a_finished_one(
-    project, capfd, body, limit, stopped
-):
-    """UX-2682: the kernel refuses the log past `limit` in the shim's process; the wrapper's exit says 0."""
-    proj, env = project
+def _deaf(project, body, limit, then="exit 0"):
+    """A wrapper that ends in `then` whatever its build did, whose shim's log the kernel refuses past `limit` bytes."""
+    proj, _env = project
     _script(proj.parent / "fakebin" / "bst", body)
-    log, refused = proj / "build.log", []
-    if limit is None:  # inside its last line
-        _script(proj / "one.sh", "bst build t.bst\n")
-        bst_run_wrapped.run_wrapper_command(str(proj), ["./one.sh"], str(log), env=env)
-        limit = log.stat().st_size - 10
     limited = f"import os, resource; resource.setrlimit(resource.RLIMIT_FSIZE, ({limit}, resource.RLIM_INFINITY)); "
     limited += "os.execvp('bst', ['bst', 'build', 't.bst'])"
-    _script(proj / "deaf.sh", f'{sys.executable} -c "{limited}" 2>&1 | cat >&2\nexit 0\n')
-    code = bst_run_wrapped.run_wrapper_command(str(proj), ["./deaf.sh"], str(log), env=env, refused=refused)
-    [error], said = refused, capfd.readouterr().err
-    assert (code, error.returncode, error.stopped) == (0, 0, stopped)
+    _script(proj / "deaf.sh", f'{sys.executable} -c "{limited}" 2>&1 | cat >&2\n{then}\n')
+    return [str(proj / "deaf.sh")]
+
+
+@pytest.mark.parametrize("body, stopped", [(LONG, True), ("echo one\n", False)])
+def test_a_wrapper_deaf_to_its_builds_refused_log_does_not_pass_for_a_finished_one(project, capfd, body, stopped):
+    """UX-2682: the refusal is in the shim's process; the wrapper's exit says 0."""
+    proj, env = project
+    log, limit = proj / "build.log", 2000
+    if not stopped:  # inside its last line
+        _script(proj / "one.sh", "bst build t.bst\n")
+        _script(proj.parent / "fakebin" / "bst", body)
+        bst_run_wrapped.run_wrapper_command(str(proj), ["./one.sh"], str(log), env=env)
+        limit = log.stat().st_size - 10
+    with pytest.raises(bst_run_wrapped.LogRefused) as raised:
+        bst_run_wrapped.run_wrapper_command(str(proj), _deaf(project, body, limit), str(log), env=env)
+    said = capfd.readouterr().err
+    assert (raised.value.returncode, raised.value.stopped) == (0, stopped)
     assert ("was stopped" if stopped else "finished") + ": its log was refused" in said and "Traceback" not in said
     assert log.stat().st_size == limit
 
 
-def test_a_whole_build_under_a_wrapper_is_not_called_stopped(project):
+@pytest.mark.parametrize("cannot", ["write", "open"])
+def test_a_log_that_never_began_is_not_no_build_at_all(project, capfd, cannot):
+    """Refused at its first line, for no lack of space, or not to be opened: neither build starts, and both are said."""
     proj, env = project
-    refused = []
-    bst_run_wrapped.run_wrapper_command(str(proj), ["./build.sh"], str(proj / "log"), env=env, refused=refused)
-    assert refused == []
+    log = proj / "gone" / "build.log" if cannot == "open" else proj / "build.log"
+    with pytest.raises(bst_run_wrapped.LogRefused) as raised:
+        bst_run_wrapped.run_wrapper_command(str(proj), _deaf(project, "echo ran\n", 5), str(log), env=env)
+    said = capfd.readouterr().err
+    assert raised.value.stopped and "its log was refused" in said and "Traceback" not in said and "ran\n" not in said
+
+
+@pytest.mark.parametrize("cut", [False, True])
+def test_a_signal_while_the_shim_stops_a_refused_build_keeps_the_refusal(project, monkeypatch, cut):
+    """The parent is interrupted once the shim has met the refusal, and before the shim says so by its exit."""
+    proj, env = project
+    marks = []
+
+    def interrupted(proc, _owner):
+        shim_dir = proj / "scratch" / "bst-shim"
+        for _ in range(1000):
+            marks[:] = [name for name in os.listdir(shim_dir) if name == bst_run_wrapped.LOG_STOPPED_NAME]
+            if (marks or not cut) and (proj / "build.log").exists():
+                break
+            time.sleep(0.01)
+        raise KeyboardInterrupt
+
+    mark = proj / "scratch" / "bst-shim" / bst_run_wrapped.LOG_STOPPED_NAME
+    seen = LONG.replace("exit 0", f'[ -e "{mark}" ] && : > "{proj}/early"; exit 0')
+    cmd = _deaf(project, seen, 2000 if cut else "resource.RLIM_INFINITY")
+    monkeypatch.setattr(bst_run_wrapped, "wait_open", interrupted)
+    with pytest.raises(KeyboardInterrupt) as raised:
+        bst_run_wrapped.run_wrapper_command(
+            str(proj), cmd, str(proj / "build.log"), env=env, shim_root=str(proj / "scratch")
+        )
+    assert getattr(raised.value.__cause__, "errno", None) == (errno.ENOSPC if cut else None)
+    assert bool(marks) == (proj / "early").exists() == cut, "made at the refusal, before the build is even told to stop"
+
+
+@pytest.mark.parametrize("then, direct, code", [("exit 0", False, 1), ("exit 7", False, 7), ("", True, 1)])
+def test_bga_wrap_does_not_exit_0_over_a_log_cut_short(project, monkeypatch, capfd, then, direct, code):
+    proj, env = project
+    cmd = _deaf(project, LONG, 2000, then)
+    monkeypatch.setenv("PATH", env["PATH"])
+    if direct:
+        cmd = ["bst", "build", "t.bst"]
+        short = bst_run_wrapped.LogRefused(OSError(errno.ENOSPC, "full"), 0, stopped=True)
+        monkeypatch.setattr(bst_run_wrapped, "run_wrapped", lambda *_a: (_ for _ in ()).throw(short))
+    assert bst_run_wrapped.main([str(proj), str(proj / "build.log"), "--", *cmd]) == code
+    assert "build.log is cut short" in capfd.readouterr().err
+
+
+def test_a_second_build_no_record_can_name_still_runs(project, monkeypatch, capfd):
+    proj, env = project
+    _script(
+        proj / "full.sh",
+        f'bst build a.bst\nmkdir "$(dirname "$(command -v bst)")/{bst_run_wrapped.MORE_BUILDS_NAME}"\nbst build b.bst\n',
+    )
+    assert bst_run_wrapped.run_wrapper_command(str(proj), ["./full.sh"], str(proj / "build.log"), env=env) == 0
+    said = capfd.readouterr()
+    assert "fake-bst build b.bst" in said.out and "`bst build b.bst` runs and is not captured" in said.err
 
 
 def test_the_shim_never_finds_itself(tmp_path):

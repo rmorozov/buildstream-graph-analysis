@@ -428,6 +428,12 @@ def test_a_log_refused_at_its_last_line_leaves_the_build_finished(tmp_path, monk
     assert (returncode, error.stopped, error.errno) == (0, False, errno.EFBIG)
 
 
+def test_a_log_refused_at_its_first_line_starts_no_build_and_is_a_lost_record(tmp_path, monkeypatch):
+    monkeypatch.setattr("tools.bst_run_wrapped.start_build", lambda *_a, **_kw: pytest.fail("a build with no log"))
+    returncode, _log, [(_target, error)] = _logged(tmp_path, monkeypatch, "long.bst", 5)
+    assert (returncode, error.stopped, error.errno) == (1, True, errno.EFBIG)
+
+
 def test_a_log_that_cannot_be_opened_starts_no_build(tmp_path, monkeypatch):
     monkeypatch.setattr(tracer, "run_wrapped", lambda *_a, **_kw: pytest.fail("a build with no log"))
     failed = []
@@ -643,8 +649,14 @@ def test_a_full_trace_disk_names_the_trace_too(tmp_path, monkeypatch, code, shor
 
 
 def test_a_full_disk_the_trace_is_not_on_says_nothing_of_it(tmp_path, monkeypatch):
-    lost = [("/proc/argv.jsonl", OSError(errno.ENOSPC, "refused"))]
-    assert not tracer._trace_disk_filled(lost, str(tmp_path))
+    """The trace's disk is the one its scratch was made on, `TMPDIR`'s when the project refused it."""
+    lost = [(str(tmp_path / "argv.jsonl"), OSError(errno.ENOSPC, "refused"))]
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    monkeypatch.setattr(tracer.tempfile, "tempdir", None)
+    with tracer.capture_scratch("/proc", "trace-") as scratch:
+        assert scratch.startswith(str(tmp_path))
+    assert tracer._trace_disk_filled(lost, "/proc")
+    assert not tracer._trace_disk_filled([("/proc/argv.jsonl", lost[0][1])], "/proc")
 
 
 def test_a_short_trace_gives_no_element_a_read_set(tmp_path, monkeypatch):
@@ -669,12 +681,8 @@ def test_a_log_refused_under_a_wrapper_is_the_captures_lost_record(tmp_path, mon
     log, failed = str(tmp_path / "build.log"), []
     error = tracer.LogRefused(OSError(errno.ENOSPC, "No space left on device"), 0, stopped=True)
 
-    def deaf(*_args, refused, **_kw):
-        refused.append(error)
-        return 0
-
     monkeypatch.setattr(tracer, "is_bst_command", lambda _cmd: False)
-    monkeypatch.setattr(tracer, "run_wrapper_command", deaf)
+    monkeypatch.setattr(tracer, "run_wrapper_command", _raising(error))
     with pytest.raises(tracer.BookRefused) as raised:
         _capture(tmp_path, monkeypatch, _Shim(), lost_books=failed, wrapped_log_path=log)
     assert raised.value.returncode == 0 and failed == [(log, error)]

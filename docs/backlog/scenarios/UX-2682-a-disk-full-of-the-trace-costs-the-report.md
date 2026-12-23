@@ -25,10 +25,10 @@ track: judgement
   same disk, so what it would go on to do is not captured. The log is a prefix; the run extracted from it is marked
   unfinished, so it is no later run's baseline, and its cache keys are not counted.
 - A raw log with no room for its copy is read where it was kept.
-- A log with no `Return code:` says by itself that its build is unfinished; so does `run/` with no readable
+- A `bst build` in the log with no `Return code:` says by itself that its build is unfinished; so does `run/` with no readable
   `run-context.json`. Neither is a baseline, whoever ended the capture.
-- A `bst` under a wrapper has the refusal in the shim's process. The shim removes a file made before the build, which a
-  full disk allows, so the wrapper's exit 0 hides nothing.
+- A `bst` under a wrapper has the refusal in the shim's process. The shim renames a file made before the build as soon as
+  the refusal comes, which a full disk allows, so the wrapper's exit 0 hides nothing.
 - A record refused for space on the trace's own disk makes the trace a lost record too, and withholds the unused
   dependencies: the hook drops a refused line unsaid.
 - Rejected: going on with the build and no log. The report would describe hours of build with no record of them.
@@ -44,6 +44,10 @@ track: judgement
   and clears unseen is `UX-2680`.
 - Medium: a `bst` that exits 0 while being stopped read "The build succeeded, but". Fixed.
 - Medium: a signal during the stop, with no room for the copy, gave up the kept trace. Fixed.
+- Medium, the fifth pass, no High: a signal while the shim stops lost the refusal; the trace's disk was looked for in the
+  project after a fallback to `TMPDIR`; the log's last command of any kind decided "unfinished"; `bga wrap` exited 0 over a
+  stopped build; a wrapper's second `bst build` died of the full disk. Fixed, with its three Lows: a log refused at its
+  first line, for another reason than space, or never opened, was a traceback or "no build ran".
 - Accepted: a log refused only at its last lines marks a finished build unfinished.
 
 ## Required Fix
@@ -80,9 +84,9 @@ The next snapshot on that project, given room: "No comparison: the 1 previous sn
 
 ### Mutations verified red and reverted
 
-45 over a green baseline: the refusal raised as before, `stopped` always and never, the closing error raised, the log not
+56 over a green baseline: the refusal raised as before, `stopped` always and never, the closing error raised, the log not
 named, its cache keys read, `kept` or `returncode` dropped, no early return for no trace, the exit left zero, a stopped build extracted as finished, the messages;
-then the shim's marker, `Return code:`, `run-context.json`, the trace's disk, the kept trace and the last lines, each undone.
+then the shim's mark, `Return code:`, `run-context.json`, `bga wrap`, the trace's disk, the kept trace and the last lines, each undone.
 
 ### Deviation from the Required Fix
 

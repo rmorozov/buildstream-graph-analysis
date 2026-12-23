@@ -50,7 +50,7 @@ one cut log of 300 elements          the path 0 spans, the same log with `bst` 1
 
 ### Mutations verified red and reverted
 
-Three over a green baseline: the old test, `"bst" in word`, the bare word dropped. Each reddens
+Three over a green baseline: the old test, any word that ends in `/bst`, the bare word dropped. Each reddens
 `test_a_bst_given_by_its_path_is_read.py`.
 
 ### Deviation from the Required Fix

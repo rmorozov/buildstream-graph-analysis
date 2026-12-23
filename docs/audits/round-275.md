@@ -7,8 +7,9 @@ under the jobserver, and chose to fix what breaks and to trace bazel, not to giv
 closed        UX-3060 (a bare JOBS keeps its number), UX-3061 (jobserver_pool.py on our pool), UX-3062 (auto traces bazel),
               UX-3063 (the report names bazel's missing actions and its unset --jobs)
               UX-3065 (a minted cell waits for the recipe it reads; CI on this PR),
-              UX-3067 (one architecture log entry for the join with main)
-filed         UX-3060..UX-3067: 3 High, 3 Medium, 2 Low; UX-3064 open (a pyproject element's ninja or cargo gets no pool),
+              UX-3067 (one architecture log entry for the join with main),
+              UX-3068 (a minted cell read one job too many; main's CI after the merge)
+filed         UX-3060..UX-3068: 3 High, 4 Medium, 2 Low; UX-3064 open (a pyproject element's ninja or cargo gets no pool),
               UX-3066 open (an interrupted plain make keeps its tokens)
 not taken     slots for go, scons, waf and samurai; a pool client for bazel
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)

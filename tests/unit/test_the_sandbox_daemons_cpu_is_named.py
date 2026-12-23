@@ -283,7 +283,7 @@ def test_a_daemon_is_still_read_after_its_bst_is_killed(trees, samples):
 
 def test_what_was_not_read_is_what_casd_reaped_beyond_its_fuses(trees, samples):
     """A renamed fuse lives long enough to be seen and is in no figure; twenty 30 ms ones mostly fall between reads."""
-    serial = [actor(".buildbox-fuse-wrapped", burn=0.4, life=0.9)]
+    serial = [actor("fuse-renamed", burn=0.4, life=0.9)]
     serial += [fuse(None, 0.03, life=0) for _ in range(20)]
     tree = trees(actor("bga", kids=[actor(CASD, name="casd", wait="go", serial=serial)]))
     tree.burned("casd")
@@ -505,6 +505,7 @@ def test_a_pid_reused_by_another_start_is_another_process(monkeypatch):
     daemons = sd.Daemons(os.getpid(), write)
     daemons._keep(1, sd.Stat(FUSE, 7, 300_000, 0), None)
     monkeypatch.setattr(sd, "stat", lambda pid: sd.Stat(FUSE, 9, 10_000, 0))
+    monkeypatch.setattr(sd, "children", lambda pid: ([], 0))
     assert daemons._reread((1, 7)) is False, "the other process was read as the one that left"
     daemons._keep(1, sd.stat(1), None)
     daemons.close()
@@ -671,6 +672,7 @@ def test_only_a_re_reads_own_cpu_spaces_the_reads(monkeypatch):
     daemons.live[(1, 1)] = {"casd": None, "view": "", "own": 0, "reaped": 0, "unread": 0, "comm": FUSE}
     monkeypatch.setattr(daemons, "_find", lambda: busy(0.05))
     monkeypatch.setattr(daemons, "_reread", lambda key: busy(burn[0]))
+    monkeypatch.setattr(sd, "children", lambda pid: ([], 0))  # pid 1's are the whole host's
     monkeypatch.setattr(daemons, "close", lambda: None)
     watch = sd.Watch(None)
 
@@ -802,7 +804,7 @@ def test_a_wrapped_casd_is_in_a_figure_or_the_bound_once(trees, way, last):
 
 
 def test_a_fuse_that_starts_later_under_a_wrapped_casd_is_read(monkeypatch):
-    """And what a fuse itself starts is left to the bound: it is reaped into no casd's own figure."""
+    """And what a fuse itself starts is in the bound, in no figure (`UX-3005`)."""
     stats = {1: [sd.Stat("bga", 1, 0, 0)], 2: [sd.Stat(CASD, 1, 0, 0)], 3: [sd.Stat("daemon", 1, 0, 0)]}
     stats |= {4: [sd.Stat(FUSE, 1, 70_000, 0)], 5: [sd.Stat("cp", 1, 90_000, 0)]}
     kids = {1: [2], 2: [3], 4: [5]}
@@ -813,7 +815,12 @@ def test_a_fuse_that_starts_later_under_a_wrapped_casd_is_read(monkeypatch):
     kids[3] = [4]
     daemons.tick()
     daemons.close()
-    assert [(row["daemon_pid"], row["cpu_us"]) for row in written if "daemon_pid" in row] == [(2, 0), (4, 70_000)]
+    assert [(row["daemon_pid"], row["cpu_us"]) for row in written if "daemon_pid" in row] == [
+        (2, 0),
+        (4, 70_000),
+        (5, 0),
+    ]
+    assert sd.summary(written)["unread_us"] == 90_000
 
 
 @pytest.mark.parametrize("name", [FUSE, "buildbox-run"])

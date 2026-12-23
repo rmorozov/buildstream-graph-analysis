@@ -544,6 +544,40 @@ SMALL_TIER_BACKSTOP_1P_S = 3600.0  # the single-process step's timeout
 # divides the runner out before it looks at any file.
 
 LARGE = (
+    # `UX-2757`: 33 files the small tier had taken by default. Seconds are CI's own record, `-n auto`.
+    "tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py",  # 717.5s
+    "tests/unit/test_a_make_that_mints_its_own_pool_is_fed_from_ours.py",  # 533.6s
+    "tests/unit/test_a_makes_own_width_is_a_ceiling_inside_the_pool.py",  # 458.7s
+    "tests/unit/test_a_minted_pools_books_hold_under_every_fault.py",  # 378.8s
+    "tests/unit/test_a_descriptor_the_trust_rule_refuses_is_never_a_pool.py",  # 359.0s
+    "tests/unit/test_a_make_before_4_4_joins_a_fifo_pool_on_every_path.py",  # 147.0s
+    "tests/unit/test_the_escape_reader_folds_finished_subtrees.py",  # 109.1s
+    "tests/unit/test_the_selector_carries_the_census.py",  # 76.4s
+    "tests/unit/test_a_relay_offers_its_tokens_to_who_waits.py",  # 61.8s
+    "tests/unit/test_a_relayed_make_is_no_escape_whatever_its_argv_holds.py",  # 52.7s
+    "tests/unit/test_a_killed_trees_unseen_loss_reads_null.py",  # 49.7s
+    "tests/unit/test_a_slow_file_says_which_file.py",  # 47.1s
+    "tests/unit/test_reading_the_books_streams_the_ledger.py",  # 44.3s
+    "tests/unit/test_a_prebuilt_preload_links_no_libc.py",  # 42.6s
+    "tests/unit/test_the_sleep_lock_stands_beside_the_build.py",  # 42.3s
+    "tests/unit/test_a_waiting_build_gets_the_relays_offers.py",  # 38.8s
+    "tests/unit/test_a_dead_bsts_refund_waits_for_its_sandboxes.py",  # 37.7s
+    "tests/unit/test_the_make_scan_is_linear_in_a_words_length_and_the_argument_count.py",  # 37.5s
+    "tests/unit/test_nothing_the_lab_starts_outlives_it.py",  # 37.4s
+    "tests/unit/test_the_loop_stays_fast.py",  # 32.0s
+    "tests/unit/test_a_refused_samples_file_is_named.py",  # 31.9s
+    "tests/unit/test_a_width_past_the_relays_cap_relays_at_the_cap.py",  # 30.6s
+    "tests/unit/test_a_pending_withdraw_takes_the_schedulers_next_release.py",  # 29.5s
+    "tests/unit/test_a_lab_run_is_refused_when_its_harness_lagged.py",  # 28.3s
+    "tests/unit/test_a_fallback_that_cannot_relay_keeps_make_inside_the_pool.py",  # 28.0s
+    "tests/unit/test_a_long_ledger_reports_in_bounded_memory.py",  # 25.7s
+    "tests/unit/test_a_shift_is_the_machines_where_same_key_elements_prove_it.py",  # 25.5s
+    "tests/unit/test_a_relayed_makes_plain_line_gets_the_relays_fifo.py",  # 23.9s
+    "tests/unit/test_the_accountant_never_runs_more_than_n_virtual_cores.py",  # 22.7s
+    "tests/unit/test_the_giants_time_is_its_compile.py",  # 21.8s
+    "tests/unit/test_a_wrappers_json_and_response_file_reads_are_linear.py",  # 16.9s
+    "tests/unit/test_the_lld_wrapper_opts_a_thinlto_link_into_dtlto_when_it_can.py",  # 15.3s
+    "tests/unit/test_a_linkers_width_is_its_last_word.py",  # 15.3s
     # `UX-670`, tiered on landing. **61 fresh page loads**, one per
     # folded rail link: the first click renders a chapter and a
     # rendered chapter has a real height, so a second link driven on
@@ -715,6 +749,11 @@ LARGE = (
 )
 
 MEDIUM = (
+    # `UX-2757`: past the large floor on CI's record, under it alone, -n 0.
+    "tests/unit/test_every_payload_sequence_is_declared.py",  # 11.0s
+    "tests/unit/test_the_baseline_only_shrinks.py",  # 13.5s
+    "tests/unit/test_a_wrapped_ninja_runs_where_bare_ninja_runs_at_the_exec_limit.py",  # 13.4s
+    "tests/unit/test_a_docs_only_diff_runs_its_guards.py",  # 13.7s
     # `UX-2759`: four stalled tries of a stand-in apt-get, 1 s each. Alone, -n 0: 4.0s.
     "tests/unit/test_a_ci_job_ends_by_a_limit_of_its_own.py",  # 4.0s
     # `UX-2854` and `UX-2848`: one browser boot each. Alone, -n 0: 1.7s and 1.1s.

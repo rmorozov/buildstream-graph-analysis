@@ -128,6 +128,11 @@ jobs:
           echo "red at a timing gate on two consecutive scheduled runs (UX-1121)"
           exit 1
 
+      # `UX-2757`: here and not on a pull request, whose diff rarely is what grew the tier.
+      - name: The small tier ends in under half its hang bound
+        if: always()
+        run: python tools/dev_small_tier.py
+
   # `UX-336`: the suite runs `-n auto` everywhere else, so an ordering assumption xdist hides would ship.
   # The timeout is a hang backstop, `SMALL_TIER_BACKSTOP_1P_S` in tests/tiers.py (`UX-421`).
   single-process:

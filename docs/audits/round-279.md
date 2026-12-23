@@ -4,7 +4,7 @@ Run on 2026-12-23 on `claude/project-thread-zp0fuj`, base main `18af04dee`: lane
 stops a CI job that no longer moves.
 
 ```text
-closed        UX-2759, UX-2756
+closed        UX-2759, UX-2757, UX-2756
 filed         UX-3140 (Medium, open)
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
@@ -21,10 +21,11 @@ The weekly mutation run already ends at GitHub's six hours and publishes nothing
 
 ## What went wrong
 
-The first single-process run of the new tier was red on every Python for this document, which did not exist yet.
+The first single-process run of the new tier was red on every Python for this document, which did not exist yet. The second was
+green on all four, 545 to 719 s.
 
 ## Agents
 
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |
 |---|---|---|---|---|---|---|---|---|
-| session | opus-5-6 | unknown | UX-2759, UX-2757, UX-2756: time limits, the small tier, the browser sweep | 2 rows closed, 1 filed; UX-2757 waits for a green daily run | 276k | 67 | 50.1 m | $4.72 |
+| session | opus-5-6 | unknown | UX-2759, UX-2757, UX-2756: time limits, the small tier, the browser sweep | 3 rows closed, 1 filed | 276k | 67 | 50.1 m | $4.72 |

@@ -508,7 +508,7 @@ tools/dev_rendered_strings.py  every label the page renders, and whether it is
 tools/dev_process_bands.py  what the process did to itself, from the committed Outcomes
 tools/dev_round_register.py  which rounds happened, derived from the
                              committed union, never git log (UX-744, UX-782)
-tools/dev_small_tier.py      whether the small tier still fits its daily run's bound - UX-2757 (open)
+tools/dev_small_tier.py      whether the small tier still fits its daily run's bound - UX-2757
 tools/dev_tier_drift.py      which files outgrew their tier, from the
                              suite's own junit report (UX-418)
 tools/dev_bst_examples_spread.py  bst-examples' wall clock as a spread from the

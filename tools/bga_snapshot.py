@@ -935,24 +935,23 @@ def main(argv: Optional[list[str]] = None) -> int:
         print("Error: nothing to run. Usage: bga snapshot -- bst build TARGET", file=sys.stderr)
         return 2
 
-    # UX-1080: the ledger starts here, not in `take_snapshot` below - the
-    # doctor's `bst --version` inside `why_the_build_cannot_start` runs
-    # before any snapshot directory exists to write `tail.json` into, so
-    # its `timed_call` row would otherwise land in a ledger nothing reads.
-    # `set_on_row` in `take_snapshot` attaches the writer without
-    # discarding it.
+    from .bst_native_build_tracer import admission_refusal
+
+    removed = admission_refusal(args.jobserver != "off")  # UX-2611: before bst runs and before any write
+    if removed:
+        print(removed, file=sys.stderr)
+        return 2
+
+    # UX-1080: the ledger starts here, before the doctor's `bst --version` is timed into it;
+    # `set_on_row` in `take_snapshot` attaches the writer without discarding it.
     progress.reset_ledger()
 
     # UX-324: before the sticky config, before the snapshot directory,
     # before the store's .gitignore - all three are writes, and this
     # path is the one that must leave nothing.
     #
-    # UX-1080: its own named phase, timed like every other one - not
-    # left to `timed_call`'s drain-on-close fallback, which would credit
-    # the doctor's `bst --version` to whichever real phase happened to
-    # close next (`Plane 2 report`, on a real capture). That fallback
-    # still exists for a call genuinely made with no phase open at all;
-    # this one now always has one.
+    # UX-1080: its own named phase, so `timed_call`'s drain-on-close fallback never credits
+    # the doctor's `bst --version` to whichever real phase closes next.
     with progress.timed("before the build", say="Checking bst is ready...", before_build=True):
         # UX-2201: a patched build's named path is judged by the preflight below, not by PATH
         refusal = None if args.bst_patch and os.sep in command[0] else why_the_build_cannot_start(command)

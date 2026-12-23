@@ -1811,7 +1811,7 @@ def with_own_sweep(recommendation: dict, sweep: Optional[tuple]) -> dict:
     """UX-1363: builders from the safe cap beside this run's `(walls from 1 builder up, knee)`.
 
     The safe cap never stands alone (no sweep, no builders figure), and the replay holds durations
-    fixed, so a knee above the cap is a graph-only what-if, never the recommendation without admission.
+    fixed, so a knee above the cap is a graph-only what-if, never the recommendation.
     """
     walls, knee = sweep or (None, None)
     safe_cap = recommendation.get('safe_builder_cap')
@@ -1915,9 +1915,8 @@ def size_by_regime(
             'jobserver': 'auto',
         },
         {'name': 'defaults', 'builders': BST_DEFAULT_BUILDERS, 'max_jobs': default_jobs, 'jobserver': 'off'},
-        {'name': 'admission', 'builders': None, 'max_jobs': None, 'jobserver': 'auto'},
     ]
-    seen = {(a['builders'], a['max_jobs'], a['jobserver']) for a in approaches[:3]}
+    seen = {(a['builders'], a['max_jobs'], a['jobserver']) for a in approaches}
     if builders and max_jobs and (builders, max_jobs, mode) not in seen:
         approaches.insert(2, {'name': 'configured', 'builders': builders, 'max_jobs': max_jobs, 'jobserver': mode})
     proposed = None if fits == 0 else ('auto' if regime == 'fat' else 'off')
@@ -1961,9 +1960,8 @@ def compute_builder_pool_recommendation(
     """UX-1005 track A: a builder count and a pool size, each with the
     reading it came from.
 
-    **Builders.** The ready-set width is the naive answer and is only
-    right once admission exists (tracks B/C: a token per shim, granted
-    least-slack-first) - until then it can starve the critical path, as
+    **Builders.** The ready-set width is the naive answer and can
+    starve the critical path, as
     measured on a Graviton `13-mixed-graph` (giant.bst 8 wide, 24 single-
     core siblings, 3 repeats, cold cache): 4 builders wall ~143s/host CPU
     1160s; 32 builders wall ~208s/host CPU 1180s (giant's own "Running
@@ -2021,9 +2019,9 @@ def compute_builder_pool_recommendation(
         'pool_size': pool_size,
         'pool_reading': pool_reading,
         'caveat': (
-            "Wide builders pay off only with admission in place; "
-            "until then, the safe cap is the cores the "
-            "critical-path element's own max-jobs leaves free."
+            "Builders past the safe cap read slower (13-mixed-graph, "
+            "16 cores: auto 182 s at 32, 118.3 s at 8); the cap is the "
+            "cores the critical-path element's own max-jobs leaves free."
         ),
     }
 

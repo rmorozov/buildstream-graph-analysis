@@ -1,7 +1,7 @@
 """UX-2354: the jobserver's `bst show` beside `bst build`, when the pool's seed is provably bst's own max-jobs.
 
 `serial_reason` names why a capture keeps today's show-first order, `None` when the show may run beside;
-a plan, admission and the patch read the show before the pool opens, so the tracer keeps them first itself.
+a plan and the patch read the show before the pool opens, so the tracer keeps them first itself.
 `predict_max_jobs` is bst 2.8's rule (_context.py 529): argv's last `--max-jobs`, else `build.max-jobs` from
 the one config file bst reads, then `v or min(affinity, 8)`. `ShowBeside.start` makes a 0700 directory with
 a latch FIFO whose one write end it holds, and a thread that runs the show in its own session, then writes

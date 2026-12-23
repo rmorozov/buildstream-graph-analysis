@@ -1,5 +1,5 @@
 """UX-1656: once the decisions reader starts over on a truncate or a replace, a live sandbox's row may be lost,
-so `_expire_unclaimed` refunds nothing before stop; seeds 4808 and 4809 of the harness walk, and the reader's count."""
+so `_expire_unclaimed` refunds nothing before stop; seeds 2701 and 3042 of the harness walk, and the reader's count."""
 
 import os
 
@@ -9,8 +9,8 @@ from tests import jobserver_harness
 from tools.jobserver import _io
 
 
-@pytest.mark.parametrize("seed", [4808, 4809])
-def test_the_walk_that_found_it_is_green(tmp_path, monkeypatch, seed):
+@pytest.mark.parametrize("seed", [2701, 3042])
+def test_the_walk_that_reds_without_it_is_green(tmp_path, monkeypatch, seed):
     jobserver_harness.walk(tmp_path, monkeypatch, seed)
 
 

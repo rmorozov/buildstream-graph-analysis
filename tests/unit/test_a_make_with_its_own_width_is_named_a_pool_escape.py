@@ -840,7 +840,7 @@ def _main_report(tmp_path, monkeypatch, state):
             pathlib.Path(seen["path"]).write_text(state)
         return 0
 
-    monkeypatch.setattr(tracer, "read_jobserver_metadata_for_build", lambda *a: (8, None, None, {}, {}, {}))
+    monkeypatch.setattr(tracer, "read_jobserver_metadata_for_build", lambda *a: (8, None, None, {}, {}))
     monkeypatch.setattr(tracer, "run_traced_build", fake_build)
     raw = tmp_path / "raw.log"
     raw.write_text(

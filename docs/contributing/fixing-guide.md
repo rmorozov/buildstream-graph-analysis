@@ -404,7 +404,6 @@ tools/jobserver/_io.py       the FIFO, token reads and writes, ledger rows,
                          the plan/PSI readers the actors share
 tools/jobserver/controller.py  `PoolController`, the pool size and its gate
 tools/jobserver/broker.py    `Broker`, tokens to the least-slack proxy
-tools/jobserver/admission.py  `AdmissionBroker`, one start token per sandbox
 tools/jobserver/audit.py     the wrapper-holder audit: the ledger tail, `/proc`
 tools/jobserver/shutdown.py  `PoolShutdown`, the one stop order and fd close
 tools/jobserver/bst_patch.py  `--bst-patch`'s launcher, run by bst's own python: 29
@@ -423,8 +422,6 @@ tools/jobserver/shim_policy.py  the bwrap shim's jobserver policy, spliced
                          into the written shim whole
 tools/jobserver/fdlimit.py   the soft open-file limit raised to what the proxy
                          FIFOs need, or a refusal naming it
-tools/jobserver/cached_logs.py  admission's `cached-logs` ranking, read from
-                         `bst artifact log`
 tools/jobserver/model_sensors.py  a modelled capture's sensors read from the meter's files,
                          under a live manifest only
 tools/ci_lab_cgroup.sh       CI's delegated cgroup2 subtree the lab's runs are born in

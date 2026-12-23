@@ -4,7 +4,6 @@ and one the raw log's pid map joins read alike, through the tracer's readers and
 from tools import bst_native_build_tracer as tracer
 from tools.jobserver.ledger import (
     LedgerRows,
-    admission_wait_by_element,
     ledger_reductions,
     summarize_jobserver_holds,
     summarize_jobserver_tokens_by_element,
@@ -41,10 +40,10 @@ def test_one_raw_byte_name_is_one_key(tmp_path):
         by_element, unmapped = summarize_jobserver_tokens_by_element(rows, pid_to_element, tool_pids, ends)
         holds = summarize_jobserver_holds(rows, pid_to_element)
         waits = summarize_jobserver_waits(rows, pid_to_element)
-        admission = admission_wait_by_element(rows), ledger_reductions(rows, 4)["jobserver_admission_wait_by_element"]
+        admission = ledger_reductions(rows, 4)["jobserver_admission_wait_by_element"]
     assert len(pid_to_element) == 1 and unmapped == 0, (pid_to_element, unmapped)
     assert list(by_element) == list(pid_to_element.values()), by_element
     assert list(holds["by_element"]) == list(pid_to_element.values()), holds
     assert holds["by_element"][pid_to_element[5]]["holds"] == 2, holds
     assert list(waits["by_element"]) == list(pid_to_element.values()), waits
-    assert admission == ({pid_to_element[5]: 7},) * 2, admission
+    assert admission == {pid_to_element[5]: 7}, admission

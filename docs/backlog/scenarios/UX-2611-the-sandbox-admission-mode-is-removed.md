@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-2211`, `UX-1931` | **Found by:** the owner's choice on `UX-2211`'s question (2026-12-22): retire it, keep `--bst-patch jobserver` | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_the_admission_mode_is_refused.py, tests/unit/test_cli_resolves_admission_wait_for_normalize.py
 
 ## Motivation
 

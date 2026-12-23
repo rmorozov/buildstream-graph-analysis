@@ -1,8 +1,7 @@
 """UX-1828: the walk draws the host's clients `spawn(element=None)` never put on a sandbox's proxy - a host pid on a
 running element's proxy FIFO, a second hold of one process, a reused host pid on another FIFO, a stale pid map, a
-make's own FIFO, a live holder at a solo stop - every draw from a second stream, so a walk with them off is the old
-one but for one fault: the stop's vouch is a paused site now, and `RARE_P` faults it at 0.5 where the old walk, which
-parked there too, drew against `FAULT_P`.
+make's own FIFO, a live holder at a solo stop - every draw from a second stream, so a walk with them off is the one
+without them.
 """
 
 import hashlib
@@ -31,43 +30,20 @@ ACTORS = (
     "an audit met a dead untagged host holder of a deferred exit",
 )
 
-#: Walk seeds a test names, each trace's digest at 7cf0426a0, before any host draw: `_digest` below.
+#: Walk seeds a test walks by number, each trace's digest since `UX-2611` took admission out of the walk: `_digest`.
+#: A seed only a docstring names was read before that, and is a script there.
 PINNED = {
-    3: "78f598d210b6139d",
-    5: "d55ac06d5eee688f",
-    94: "6dd64d5f0dd0ba78",
-    110: "b2c61579c7a84c56",
-    259: "97a3d143c5f0aaca",
-    271: "3a7a1a384ff26f1d",
-    294: "db574d89054fc672",
-    390: "154ffda17895834d",
-    415: "d46d99d4b594d3a9",
-    575: "7f46e90e713f8d29",
-    837: "e4beb4f9b256b6d4",
-    974: "846b8964d01049af",
-    1009: "89933a68730ac96c",
-    1133: "73a7a8717a2d1e84",
-    1271: "9715855cac74e57e",
-    1613: "da5505bd65a5b6ae",
-    1717: "27d08ea184457904",
-    1773: "218a39cb7f982363",
-    2211: "e270c820e1fa4b68",
-    2264: "8f7495bb204719a8",
-    2356: "88d75073c02449f1",
-    2357: "1d620597bd4eaf6c",
-    2411: "d524032547444006",
-    2573: "1a6c12db43f76fe3",
-    4235: "88910d0a5ba58685",
-    4516: "38c7b1d1661ecadb",
-    4808: "b5c29dd11a00268d",
-    4809: "f9203ed3538321a5",
-    5191: "3faaeb9c090dec02",
-    7362: "df5efba1dce2e655",
-    10808: "006679b8e63290fa",
-    12444: "91d880b96c2f1fe8",
+    3: "ec0e35fb41aa1ad3",
+    226: "9188a21e4ee7cfee",
+    2701: "baea8d3ae85b5527",
+    2811: "ee76e5ab84ef0d33",
+    3042: "2b4e4da07cb7539c",
+    4766: "a5ad1e39a326c509",
+    5099: "17e992abacc3cf4f",
+    10311: "0e763258f4c05a9c",
 }
-#: 4924 is red at 7cf0426a0 (UX-1833's open row): its host draws are off all the same.
-OFF = [*PINNED, 4924]
+#: 301 reds only with `UX-1881` released; the four after it are the scheduler tier's.
+OFF = [*PINNED, 301, 14, 24, 36, 147]
 
 
 def _digest(harness, tmp_path, read=str):
@@ -95,12 +71,14 @@ def test_a_pinned_walk_keeps_its_schedule(tmp_path, monkeypatch, seed):
     assert (harness.hosts, _digest(harness, tmp_path)) == (False, PINNED[seed])
 
 
-def test_a_hosts_off_walk_is_the_old_one_but_for_the_vouchs_fault(tmp_path, monkeypatch):
-    """Seed 399 reaches the stop's `_vouched` open: 7cf0426a0 draws no fault there, the head's `RARE_P` does."""
+def test_the_vouchs_rare_rate_changes_its_own_fault_alone(tmp_path, monkeypatch):
+    """Seed 444, hosts off, reaches the stop's `_vouched` open: at `FAULT_P` it draws no fault there, at `RARE_P` one."""
     monkeypatch.setattr(jobserver_harness, "HOSTS_P", 0)
-    harness = jobserver_harness.walk(tmp_path, monkeypatch, 399)
-    assert any(re.fullmatch(r"\('shutdown', 'open', '_vouched:\d+', 'EIO'\)", str(step)) for step in harness.trace)
-    assert _the_old_walk(harness, tmp_path) == "d5dc8939ae31a930"  # 7cf0426a0's digest of seed 399
+    rare = jobserver_harness.walk(tmp_path / "rare", monkeypatch, 444)
+    assert any(re.fullmatch(r"\('shutdown', 'open', '_vouched:\d+', 'EIO'\)", str(step)) for step in rare.trace)
+    monkeypatch.delitem(jobserver_harness.RARE_P, ("_vouched", "open"))
+    plain = jobserver_harness.walk(tmp_path / "plain", monkeypatch, 444)
+    assert _the_old_walk(rare, tmp_path / "rare") == _digest(plain, tmp_path / "plain")
 
 
 def test_the_vouch_is_faulted_at_the_rare_rate():
@@ -152,39 +130,39 @@ def _mutated(monkeypatch, method, old, new):
 _ELEMENT = 'element = src if kind != "vault" and src in self.running and src in self.proxy_fds else None'
 _PAID = 'paid = kind == "proxy" and not (src in self.running and (own or src not in self._exited))'
 _FIFO = "if fifo:\n        if fifo in self._fifo_of:"
-#: A fix of the lane, reverted: (method, text, replacement, the first seed of 0-2000 it reds, whether it reds there
-#: only with host draws on). UX-1832's `_exited` rule (`(own or src not in self._exited)` read as True) reds no seed of
+#: A fix of the lane, reverted: (method, text, replacement, a seed it reds, whether it reds there only with
+#: host draws on). UX-1832's `_exited` rule (`(own or src not in self._exited)` read as True) reds no seed of
 #: 0-2000: its straddle cell stays its guard.
 REVERTED = {
-    "UX-1832 a running proxy's hold goes to the vault": ("_audit_wrapper_leaks", _ELEMENT, "element = None", 27, True),
+    "UX-1832 a running proxy's hold goes to the vault": ("_audit_wrapper_leaks", _ELEMENT, "element = None", 22, True),
     "UX-1832 a foreign run is refunded": (
         "_audit_wrapper_leaks",
         'if kind == "foreign" or paid or',
         "if paid or",
-        2,
+        22,
         True,
     ),
-    "UX-1834 one run per scope": ("_runs", "if runs and runs[-1][0] == source:", "if runs:", 612, True),
+    "UX-1834 one run per scope": ("_runs", "if runs and runs[-1][0] == source:", "if runs:", 96, True),
     "UX-1835 the pid map before the fifo": (
         "_source",
         _FIFO,
         "if fifo and not (key is not None and (self.pid_to_element if pid_map is None else pid_map).get(key[0])):\n"
         "        if fifo in self._fifo_of:",
-        25,
+        57,
         True,
     ),
     "UX-1835 a foreign fifo read as the vault": (
         "_source",
         '("vault", None) if self._vault_id in (None, fifo) else ("foreign", None)',
         '("vault", None)',
-        2,
+        22,
         True,
     ),
     "round 202 an untagged holder of an exited proxy is refunded": (
         "_audit_wrapper_leaks",
         _PAID,
         'paid = kind == "proxy" and bool(own) and not (src in self.running and (own or src not in self._exited))',
-        56,
+        0,
         True,
     ),
 }
@@ -205,21 +183,21 @@ def test_a_seed_reds_for_each_fix_of_the_lane_reverted(tmp_path, monkeypatch, fi
             jobserver_harness.walk(tmp_path / "off", patch, seed)
 
 
-def test_defer_doubles_schedule_is_reached_by_seed_56(tmp_path, monkeypatch):
+def test_defer_doubles_schedule_is_reached_by_seed_0(tmp_path, monkeypatch):
     """An untagged host holder of a proxy dies while its element's exit is deferred: the audit meets it there."""
-    harness = jobserver_harness.walk(tmp_path, monkeypatch, 56)
+    harness = jobserver_harness.walk(tmp_path, monkeypatch, 0)
     assert harness.drawn["an audit met a dead untagged host holder of a deferred exit"] > 0
 
 
 def test_the_ux_2083_signature_is_what_keeps_the_walk_green(tmp_path, monkeypatch):
-    """Released, seed 25 reds: a paid holder's honest give-back lands as a token past the pool."""
+    """Released, seed 133 reds: a paid holder's honest give-back lands as a token past the pool."""
     monkeypatch.setattr(Harness, "kept_out", Harness.kept_out - {"UX-2083"})
-    with pytest.raises(Violation, match=r"_repay refunded 1 for \('E', 'n.bst'\), which lost 0"):
-        jobserver_harness.walk(tmp_path, monkeypatch, 25)
+    with pytest.raises(Violation, match=r"V \+ P \+ H = 9 > pool 8 \+ 0 minted"):
+        jobserver_harness.walk(tmp_path, monkeypatch, 133)
 
 
 def _solo_stop_with_a_live_holder(tmp_path, monkeypatch, fault=lambda actor: None):
-    harness = Harness(tmp_path, monkeypatch, solo=True, ceiling=10, admission=False)
+    harness = Harness(tmp_path, monkeypatch, solo=True, ceiling=10)
     holder = harness.spawn()
     harness.take(holder, 2)
     harness.acquire(holder)
@@ -242,9 +220,9 @@ def test_a_live_holder_the_final_read_cannot_vouch_for_is_no_verdict(tmp_path, m
 
 def test_a_holder_its_elements_exit_paid_reads_closed_to_the_holds_report(tmp_path, monkeypatch):
     """The exit closed the live holder's acquire with its refund: `report_check` names no live holder over it."""
-    harness = Harness(tmp_path, monkeypatch, elements=("a.bst",), ceiling=4, admission=False)
+    harness = Harness(tmp_path, monkeypatch, elements=("a.bst",), ceiling=4)
     harness.start_sandbox("a.bst")
-    harness.admit("a.bst", via=None)
+    harness.run_sandbox("a.bst")
     harness.tick("broker")
     holder = harness.spawn(None, tagged=False, via="a.bst")
     harness.take(holder, 1)
@@ -259,9 +237,9 @@ def test_a_holder_its_elements_exit_paid_reads_closed_to_the_holds_report(tmp_pa
 
 def test_a_make_fifos_tokens_are_no_pool_tokens_to_the_final_rows_ceiling(tmp_path, monkeypatch):
     """A live holder of three tokens from its own FIFO is outstanding in the final row: vault 3 + 3 > ceiling 4."""
-    harness = Harness(tmp_path, monkeypatch, elements=("a.bst",), ceiling=4, admission=False)
+    harness = Harness(tmp_path, monkeypatch, elements=("a.bst",), ceiling=4)
     harness.start_sandbox("a.bst")
-    harness.admit("a.bst", via=None)
+    harness.run_sandbox("a.bst")
     harness.tick("broker")
     holder = harness.spawn(None, tagged=False, foreign=True)
     harness.take(holder, 3)

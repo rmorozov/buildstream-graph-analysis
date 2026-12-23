@@ -1,6 +1,6 @@
 # The jobserver protocol
 
-**Version:** 8
+**Version:** 9
 
 The pool's contract: who moves tokens, what each actor writes to the one
 ledger, how a client finds the pool, and what must hold when it stops.
@@ -15,6 +15,8 @@ tables below to the writers in both directions.
 The version is one integer for the page, not a field on a row. It is
 bumped when a row kind, an action, an auth style or the invariant is added,
 removed or changes meaning; a field added to an existing row does not bump it.
+`UX-2611` (version 9): `BGA_ADMISSION=1` is refused, and its broker, its rows and its files are gone. An older
+capture's `admission_wait` rows are still reduced to `jobserver_admission_wait_by_element`.
 
 ## The pool
 
@@ -37,10 +39,8 @@ from the vault, so a sandbox's top client runs on the token its build holds.
 | keeper | `keeper.py`, bga's interpreter (`-I`), the patched launch's outermost argv | `UX-2220`: bst's argv rides in `BGA_KEEPER_ARGV` (chunked, popped). Refuses (exit 2) unless `/proc` is its own pid namespace's; `PR_SET_CHILD_SUBREAPER`, then bst in a session of its own. A bst that never execs gets `D` and exit 127 (`UX-2232`). While bst is unreaped INT and TERM go to bst's group, USR1 (bga's kill step) SIGKILLs it, and any other signal that would end the keeper reaches the group as TERM (`UX-2234`). At bst's reap: exited by code with `AC` read and no signal forwarded -> `D` at once, nothing ended; else every other child gets TERM then CONT once (group and pid, never the keeper's group), `buildbox-casd` once no other is left, KILL to all from +15 s; when `waitpid` answers ECHILD, `K` (C read anything: armed, the tree did not end clean) or `N` (C read nothing: never armed, `UX-2236`), exit without a byte at +45 s. `D` goes on a pipe whose read end only the `PoolController` holds; it exits as bst did. Writes no ledger row |
 | `PoolController` | `controller.py` | Owns the pool size. Every 0.25 s writes one control row and moves the pool by at most one token (`add`, `withdraw`). `UX-2221`, patched: a due withdraw (memory PSI, the memory gate's `rss_over_width`, or a CPU cause with own above target) whose vault read is empty writes one byte to the ticket FIFO, at most one out and only with the pool at 1 or more; `UX-2666`: a memory one then waits up to 0.1 s of its tick for a token a make returns; each tick first reads it back - a byte, unspent; `EAGAIN`, the scheduler spent it, and the tick's one move is `withdraw` with `from: ticket`, the posting cause and its reason; a read error turns tickets off. `UX-2670`, patched: each tick ends by writing the byte bst's floor hangs on, `1` while memory binds ([the memory gate's sums](#the-memory-gates-sums)), and its row carries it as `scarce`. `stop` reads back the same way once the tick thread is joined; every 1 s audits leaks unless a `Broker` exists. `UX-2220`: `hold_scheduler(fd)` adds a keeper's latch before bst starts; a latch reads pending, `D` (drained), `K` (killed), `N` (unarmed) or EOF (never), terminal once read; a `bst-scheduler` key is refunded only when every latch is drained, killed or unarmed, read after the tail's second refresh, and the `final` row books a withheld key alive and unvouched (`balanced: null`). `UX-2236`: that refund runs only in `stop`'s audit after both joins, between two `FIONREAD` counts; a delta != `landed` adds the key's tokens to `unwitnessed`, and the `final` row reads `balanced: false` with `unwitnessed: n`. A count that cannot be read adds them to `uncountable` instead: `balanced: null`, `_UNCOUNTABLE`. A verdict that would read false under a latch not drained, with `unseen` (pool - vault - outstanding) above 0 and no surplus, debt or unwitnessed, reads `balanced: null` with `unseen` and the reason `_UNSEEN` (`_UNARMED` when a latch is unarmed and none killed) |
 | `Broker` | `broker.py` | Needs `--plan`. Every 0.1 s moves what the vault holds into the proxy FIFO of the running element with the least slack, drains a proxy when its sandbox exits, and is then the sole auditor of wrapper holders |
-| `AdmissionBroker` | `admission.py` | Ranks the sandbox starts waiting on an admission token (`bwrap_shim.py`) by slack and grants one token per request through the element's own admission FIFO; on a withdrawn request drains that FIFO's surplus back |
-| admission client | `bwrap_shim.py` | Takes one token before `bwrap` starts, via the `AdmissionBroker` or, after a 5 s timeout, one empty read and its `withdraw` row, the raw vault; writes `admission_wait`; returns the token, or names its refusal |
 | leak audit | `PoolController.audit_leaks`, `Broker._audit_wrapper_leaks` | Finds an `acquire` row with no `release`, `leaked` or `closed` row whose holder is gone, and writes the tokens back |
-| `PoolShutdown` | `shutdown.py` | The one stop order: admission, then controller, then broker, so every writer of the vault has stopped before the last `final` row counts it |
+| `PoolShutdown` | `shutdown.py` | The one stop order: controller, then broker, so every writer of the vault has stopped before the last `final` row counts it |
 
 A holder is keyed `(pid, inv, pidns, start)`: a pid is unique only inside its
 sandbox's pid namespace, so `inv` (the invocation) and `pidns` travel with
@@ -67,7 +67,7 @@ as an erasure (`UX-1643`).
 
 ### Framing
 
-Every writer of the ledger, the decisions file and `requests.jsonl` (`token.c`, `_common.sh`,
+Every writer of the ledger and the decisions file (`token.c`, `_common.sh`,
 `tools/jobserver/`, `bwrap_shim.py`) writes a row as `\n{...}\n` in one `write`, and reads nothing first. A
 row is written iff that write got through its closing `}` (`n - 1` of its `n` bytes or more); a
 shorter one is refused. A refused row is a strict prefix of one JSON object, which never parses, and
@@ -180,11 +180,6 @@ a `leaked` or `closed` row from `tools/jobserver/` carries each only when non-em
 | `release` | wrapper client, patched scheduler | `token.c`, `bst_scheduler.py` | the `acquire` fields; `tokens` is what the helper holds at exit (the scheduler's: 1, closing its newest hold). Written before the bytes go back; closes the holder |
 | `unavailable` | wrapper client, relay, DTLTO distributor | `token.c`, `_common.sh` | the `acquire` fields; the auth was not a pool the helper trusts, or the wrapper found no `$BGA_TOKEN`: the tool runs on its implicit token; a relayed make's `-jN` is dropped instead, the auth kept, so it joins the pool uncapped (`UX-1560`) |
 | `attached` | `attach` relay | `token.c` | the `acquire` fields less `start` and `fifo`, `tokens` 0, `subpool` and the final `width`, and `make` (`pid:start:t[:r,w]`, `BGA_JSGATE_MAKE`); written only when a vault fed the pool. Moves no token; `pool_escapes` reads the pool as inside below that make image alone (`UX-1856`) |
-| `admission_wait` | admission client | `bwrap_shim.py` | `element`, `pid`, `wait_us`, `t` |
-| `admission_release_refused` | admission client | `bwrap_shim.py` | `element`, `pid`, `tokens` (always 1), `error`, `t` |
-| `admission_grant` | `AdmissionBroker` | `admission.py` | `element`, `pid`, `t` |
-| `withdraw` | admission client | `bwrap_shim.py` | `element`, `pid`, `t`: a `requests.jsonl` row, never the ledger's (below) |
-| `admission_withdrawn` | `AdmissionBroker` | `admission.py` | `element`, `pid`, `tokens`, `t`: a `withdraw` applied; `tokens` drained from the element's admission FIFO (its surplus), held and sent home |
 | `grant` | `Broker` | `broker.py` | `element`, `tokens`, `t`: tokens landed in the element's proxy |
 | `memory_withheld` | `Broker` | `broker.py` | `element`, `tokens`, `mem_available`, `peak_rss`, `reserved`, `t`: a grant refused for memory |
 | `drain` | `Broker` | `broker.py` | `element`, `tokens`, `t`, `shortfall`: the first refill of a proxy's unspent tokens to the vault |
@@ -192,11 +187,11 @@ a `leaked` or `closed` row from `tools/jobserver/` carries each only when non-em
 | `closed` | `Broker` | `broker.py` | `element`, `tool`, `pid`, `tokens`, `cause` (`sandbox_exit`; `foreign_fifo` from the audit, one row per leading run of one source on a key: a zero-token hold rides the run after it, `UX-1834`), `t`, `inv`, `pidns`, `start`, `seq`, `of`: closes a holder the exit refund already paid, or one that drew from no pool of ours (`foreign_fifo`, never refunded): the pool its `fifo` names decides (`UX-1721`, `UX-1835`), a row without one its own `element`, else its pid in the trace's map (a host pid); on one key an untagged hold closes only behind older untagged ones of the same sandbox, as every reader closes them oldest first. After a decisions restart, or while the exit's missing tokens are `unclaimed`, it waits for that refund to commit (`UX-1663`) |
 | `leaked` | leak audit, `Broker` | `controller.py`, `broker.py` | `pid`, `tokens`, `t`, `inv`, `pidns`, `start`, `seq`, `of`, `shortfall`, and by writer: controller audit `tool`, no `element`; broker audit of a running element's holder `element`, no `tool`; broker audit of any other holder `tool`, `element: null`; sandbox exit `element`, `pid: null`, no `tool`. Refilled tokens of a holder that never closed; a proxy's run goes back into it only while its element runs and has never exited, else an exit pays it and the run is `closed` (`UX-1832`) |
 | `surplus` | `PoolController`, `Broker` | `controller.py`, `broker.py` | controller: `tokens`, `pool`, `t`, once per growth; broker: `element`, `tokens`, `t`. Tokens that exist beyond what was lent: minted by a client, never absorbed |
-| `shortfall` | `Broker`, `AdmissionBroker` | `broker.py`, `admission.py` | `tokens`, `t`: tokens read off the vault that it refused back, held and sent again |
+| `shortfall` | `Broker` | `broker.py` | `tokens`, `t`: tokens read off the vault that it refused back, held and sent again |
 | `claimed` | `Broker` | `broker.py` | `element`, `tokens`, `t`: tokens a drain found missing from the proxy, lent again to a sandbox of the element whose row was read after it; unclaimed after one more decisions read with none live, they are a gone holder's `leaked` |
 | `decisions_unread` | `Broker` | `broker.py` | `polls`, `markers`, `t`: the decisions file unreadable for `polls` polls in a row; the `markers` listed are applied without their rows from then on |
-| `malformed_rows` | `Broker`, `AdmissionBroker`, `PoolController` | `broker.py`, `admission.py`, `controller.py` | `file` (`decisions` or `requests`), `rows`, `t`: complete lines of that shim file that are no JSON object - a short write's remnant joined to the next row, both lost; `file: ledger` (`UX-1536`), once at stop by the verdict's owner: ledger lines the holder tail lost, a newline-free run past 1 MiB among them |
-| `error` | every worker loop, `PoolShutdown` | `_io.py`, `shutdown.py` | `loop` (`pool`, `audit`, `broker`, `admission`, or `<loop>-stop`), `error` (cut at 200 characters), `t`, `repeats` when the same error recurred |
+| `malformed_rows` | `Broker`, `PoolController` | `broker.py`, `controller.py` | `file` (`decisions`), `rows`, `t`: complete lines of that shim file that are no JSON object - a short write's remnant joined to the next row, both lost; `file: ledger` (`UX-1536`), once at stop by the verdict's owner: ledger lines the holder tail lost, a newline-free run past 1 MiB among them |
+| `error` | every worker loop, `PoolShutdown` | `_io.py`, `shutdown.py` | `loop` (`pool`, `audit`, `broker`, or `<loop>-stop`), `error` (cut at 200 characters), `t`, `repeats` when the same error recurred |
 | `final` | `PoolController`, `Broker` | `controller.py`, `broker.py` | the books at stop, below |
 
 `UX-1517`: an `acquire` from `token.c` carries its wait. `want` is the tokens it asked for (`--cap`; a relay's 1),
@@ -229,7 +224,7 @@ its newest hold's `element` alone, so a reused key never sums one sandbox's hold
 
 ## The shim files
 
-Beside the ledger, a shim writes three things the brokers read; each JSONL file is framed as the ledger
+Beside the ledger, a shim writes two things the `Broker` reads; its JSONL file is framed as the ledger
 is and read in written rows only, from where the last read stopped, so a row still being written waits for
 the next poll; a complete line that is no JSON object is skipped and counted in a `malformed_rows` row.
 `UX-1545`, `UX-1645`: a reader keeps the file's `(st_dev, st_ino)`, its offset and the last 64 bytes it read,
@@ -242,18 +237,7 @@ restart, so only rows the earlier read never took are new (an identical line wri
 |---|---|---|---|
 | decisions | `BST_TRACE_JOBSERVER_DECISIONS` | `bwrap_shim.py`, before `bwrap` runs | one row per sandbox: `element`, `max_jobs`, `decision`, `kind`, `policy`, `pid` (the shim's), `nonce` (16 hex digits, the sandbox's own), `start` (the shim's own `/proc/self/stat` starttime: a later holder of its pid is another process; `UX-2140`: a row that does not land touches `<decisions>.unrecorded`), `build_root` (`UX-2187`: its first `--dir` as `build_root_key`, the non-empty segments joined by `/`, `null` with none); the `Broker` notes the element running unless `decision` is `pinned`. `element` is the shim's own spelling, read from `--dir`, and the live file keeps it; the copy the report reads (`jobserver_decisions`) is re-keyed by the host from the pre-build `bst show` over every target, whose `%{vars}` give each element's work directory (`cwd` when it has one, else `build-root`, under `command-subdir`) - `{key: [full names]}`: `dir_tag` is the shim's spelling; `element` is the full name a root one element owns, else `null` with `candidates` the owners (a shared root) or `[]` (a root the show did not list, or no `build_root`); `kind_mismatch` is `true` when the row's kind is not the show's for its element; a show that produced no roots leaves the rows as written with `qualified: false` |
 | `<element>.<nonce>.done` | `BST_TRACE_PROXY_DIR` | `bwrap_shim.py`, after `waitpid` | empty; `<element>` with `%` and `/` written `%25` and `%2F`, `nonce` its decision row's; the `Broker` drains the element's proxy once no sandbox of it is live - a marker, or a dead `pid`, ends one |
-| `requests.jsonl` | `BST_TRACE_ADMISSION_BROKER_DIR` | admission client | a request `{element, pid, t}`, then, if no grant came in 5 s and one more read found none, `{event: withdraw, element, pid, t}` |
-| `<element>.fifo` | `BST_TRACE_ADMISSION_BROKER_DIR` | `AdmissionBroker` | the element's admission FIFO, shared by every shim of that element: one token per granted request |
 | `jobserver_memory_gate` | `BST_TRACE_JOBSERVER_GATE`, named only when a `PoolController` runs | `PoolController`, every tick | `green` or `red` (a memory cause this tick, memory PSI over, or one more job would not fit; on a `--plan` build the gate's RSS reading takes the plan's peaks as finished ones); read by an `adaptive` relay, which borrows only on a fresh `green` - an absent or older file reads red |
-
-A shim whose request the disk refused does not wait: a token in its FIFO is another request's. A shim
-that times out reads its FIFO once without blocking (a byte admits it, and it writes no `withdraw`), else
-appends `withdraw`, closes the FIFO and blocks on the vault: a `withdraw` row is a request that reads no
-more. Tokens are one per element, not per shim, so the `AdmissionBroker` keeps, per element, the tokens
-it put in the FIFO and has not drained at most its requests no `withdraw` closed. A `withdraw` closes that
-request if still pending, else a pending one of its element (a sibling read its grant), else drains the
-one token now surplus, before the tick's grants. A `withdraw` the disk refused leaves at most one token in
-that FIFO until stop drains every admission FIFO.
 
 ## Auth styles
 
@@ -334,8 +318,7 @@ element and not yet refunded, `O` owed for dead holders. After every step:
 V + sum(P) + H  <=  pool  <=  ceiling - 1
 ```
 
-At quiescence the sum is equal, `V + sum(P) + H + U + D + O == pool`, and an admission FIFO holds at most one
-token per request of its element no `withdraw` has closed and no token has admitted. An
+At quiescence the sum is equal, `V + sum(P) + H + U + D + O == pool`. An
 `acquire` the ledger refused opens no holder: the helper writes its bytes back
 itself, so no term counts them. No token is minted (`surplus` names one that was) and none is lost without a
 row. A relay keeps its own books after every step: bytes read from the parent == bytes given back + the
@@ -371,7 +354,7 @@ and the rest, and `pool: null`.
 |---|---|
 | a worker thread outlived stop()'s join and may still move tokens | a thread was still running at the join timeout |
 | a pool worker's stop() raised: what it moved after its last row is unread | `PoolShutdown` caught an exception in a step |
-| a pool FIFO could not be read at stop: the tokens in it are uncounted | the vault (`self.fd` for the controller, `global_fd` for the broker) failed one `FIONREAD` count, with no retry (`_READ_TRIES` bounds only reads of tokens); no admission proxy is counted at stop |
+| a pool FIFO could not be read at stop: the tokens in it are uncounted | the vault (`self.fd` for the controller, `global_fd` for the broker) failed one `FIONREAD` count, with no retry (`_READ_TRIES` bounds only reads of tokens) |
 | the ledger could not be read at stop: its holders are uncounted | the writer's read of the ledger's wrapper holders failed, and the row is its verdict's; a failed read is never the tail read last (`UX-1528`); or the controller's last audit in `stop` read no ledger, so no holder its row would book was judged (`UX-1723`) |
 | a broker owns the audit: its final row carries the verdict | the controller's row when a `Broker` ran; its counts are real and its `balanced` is `null`, the broker's row decides; a failed read of the ledger there nulls only its `holders`, `debt` and `outstanding`, the broker reads for itself |
 | no controller final row: no pool to read the vault against | the broker's row with no controller row before it |
@@ -391,7 +374,7 @@ about it; `BST_TRACE_LTO_CAP` is typed N. The control socket must answer `ok <id
 
 Every file it leaves says modelled: the output must end `.modelled.json` (each derived file inherits the name), the
 output and the resource profile are wrapped as `{"schema": "bga-modelled-capture/1", "modelled", "capture"}`,
-and `--run-dir`, `--json`, `--plan` and `BGA_ADMISSION=1` exit 2. The bind's `jobserver_ledger.jsonl` is copied in
+and `--run-dir`, `--json` and `--plan` exit 2. The bind's `jobserver_ledger.jsonl` is copied in
 every pool mode, with the vault's `FIONREAD` at the pool's close in the stamp (`vault_close`).
 `--model-no-hook` drops only the hook from `LD_PRELOAD` and is refused where a controller runs (`--jobserver` on and
 `--jobserver-pool` not `fixed`; `--jobserver off` passes): without the hook's END lines the memory gate holds a

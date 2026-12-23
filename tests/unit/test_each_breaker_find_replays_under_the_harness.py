@@ -22,7 +22,7 @@ A, AB = ("a.bst",), ("a.bst", "b.bst")
 
 def _harness(tmp_path, monkeypatch, row, elements=A, **kwargs):
     """A harness with `row`'s keep-out released: its pin judges what the walk excuses."""
-    harness = Harness(tmp_path, monkeypatch, elements=elements, **{"ceiling": 4, "admission": False} | kwargs)
+    harness = Harness(tmp_path, monkeypatch, elements=elements, **{"ceiling": 4} | kwargs)
     harness.kept_out -= {row}
     return harness
 
@@ -69,9 +69,9 @@ def test_1558_a_sigint_inside_broker_stop_leaves_a_final_row_naming_itself(tmp_p
 
 
 def test_1535_a_second_interrupt_inside_close_still_closes_every_fd(tmp_path, monkeypatch):
-    harness = _harness(tmp_path, monkeypatch, "UX-1535", AB, admission=True)
+    harness = _harness(tmp_path, monkeypatch, "UX-1535", AB)
     harness.stop()
-    harness.close(interrupts=(0, 5))  # its identity pass's first `_fd_identity`, then the first of its five closes
+    harness.close(interrupts=(0, 3))  # its identity pass's first `_fd_identity`, then the first of its three closes
     assert [where for _name, where in harness.interrupts] == [
         ("PoolShutdown._close", "_fd_identity"),
         ("PoolShutdown._close", "os.close"),
@@ -96,14 +96,14 @@ def test_1535_a_second_interrupt_in_stops_handler_still_stops_the_worker(tmp_pat
 def test_1545_a_decisions_file_truncated_then_regrown_past_the_offset_keeps_its_rows(tmp_path, monkeypatch, where):
     harness = _harness(tmp_path, monkeypatch, "UX-1545", AB, ceiling=5)
     harness.start_sandbox("a.bst")
-    harness.admit("a.bst", via=None)
+    harness.run_sandbox("a.bst")
     harness.tick("broker")  # a.bst's row read: the offset past it
     if where == "at the read":
         harness.run_to("broker", "open", "_read_rows", fault="truncate")  # length 0, the same inode
     else:
         harness.file_fault(harness.decisions, "truncate")  # no read sees it shorter than its offset
     harness.start_sandbox("b.bst")
-    harness.admit("b.bst", via=None)  # its row at byte 0
+    harness.run_sandbox("b.bst")  # its row at byte 0
     if where == "at the read":
         harness.run_to("broker", "open", "_read_rows", fault="regrow")
     else:
@@ -128,7 +128,7 @@ def test_1552_a_reused_pid_in_one_sandbox_reads_alike_in_the_tail_and_the_summar
     """Fixed: both readers close the oldest holds a closing row's tokens cover, so they agree per key."""
     harness = _harness(tmp_path, monkeypatch, "UX-1552", ceiling=5, stamped=False)  # start-less: the key reused whole
     harness.start_sandbox("a.bst")
-    harness.admit("a.bst", via=None)
+    harness.run_sandbox("a.bst")
     harness.tick("broker")  # granted 3
     dead = _holder(harness, "a.bst")
     harness.kill(dead)
@@ -226,42 +226,28 @@ def _interrupted_after_the_drain_read(harness, drain):
         harness.closed |= harness.pool_fds
 
 
-def test_1880_a_sigint_after_admissions_stop_drain_read_loses_the_grant(tmp_path, monkeypatch):
-    harness = _harness(tmp_path, monkeypatch, "UX-1880", admission=True)
-    harness.start_sandbox("a.bst")
-    harness.tick("admission")  # one grant in a.bst's admission proxy
-    harness.end_build()  # its shim gone with its request open
-    with _open_defect("UX-1880", r"books \{.*\} sum to 2, pool 3"):
-        _interrupted_after_the_drain_read(harness, "_drain_into_unsent")
-
-
 def test_1881_a_sigint_after_the_brokers_stop_drain_read_loses_the_proxys_tokens(tmp_path, monkeypatch):
     harness = _harness(tmp_path, monkeypatch, "UX-1881")
     harness.start_sandbox("a.bst")
-    harness.admit("a.bst", via=None)
+    harness.run_sandbox("a.bst")
     harness.tick("broker")  # a.bst's proxy lent 3
     harness.end_build()
     with _open_defect("UX-1881", r"books \{.*\} sum to 0, pool 3"):
         _interrupted_after_the_drain_read(harness, "Broker._drain_proxy")
 
 
-def test_1723_walk_seed_12444_a_stop_audit_that_could_not_read_the_ledger_books_no_dead_holder(tmp_path, monkeypatch):
-    """Walk seed 12444: the stop audit's ledger open fails after a holder died; its final row read it live."""
-    jobserver_harness.walk(tmp_path, monkeypatch, 12444)
-
-
-def test_1820_walk_seed_974_a_count_cut_before_any_tail_read_it_leaves_an_erasure_unnamed(tmp_path, monkeypatch):
-    """Walk seed 974: the ledger truncated and its count cut before any tail read either; later acquires regrow it."""
+def test_1820_walk_seed_5099_a_count_cut_before_any_tail_read_it_leaves_an_erasure_unnamed(tmp_path, monkeypatch):
+    """Walk seed 5099: the ledger truncated and its count cut before any tail read either; later acquires regrow it."""
     monkeypatch.setattr(Harness, "kept_out", Harness.kept_out - {"UX-1820"})
-    with _open_defect("UX-1820", "a controller final row names 0 of a 2 shortfall"):
-        jobserver_harness.walk(tmp_path, monkeypatch, 974)
+    with _open_defect("UX-1820", "a controller final row names 0 of a 5 shortfall"):
+        jobserver_harness.walk(tmp_path, monkeypatch, 5099)
 
 
 def test_2083_a_host_holder_giving_back_after_its_elements_exit_reads_as_a_mint(tmp_path, monkeypatch):
     """The exit refunded the live holder's token; its honest give-back lands in the proxy as a second one."""
     harness = _harness(tmp_path, monkeypatch, "UX-2083")
     harness.start_sandbox("a.bst")
-    harness.admit("a.bst", via=None)
+    harness.run_sandbox("a.bst")
     harness.tick("broker")  # a.bst's proxy lent 3
     holder = harness.spawn(None, tagged=False, via="a.bst")
     harness.take(holder, 1)

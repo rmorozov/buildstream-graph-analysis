@@ -372,12 +372,12 @@ def test_an_unwitnessed_count_rides_another_nulls_row(tmp_path, monkeypatch):
 
 
 def test_the_walk_catches_a_wrapper_mint_netted_inside_a_killed_trees_loss(tmp_path, monkeypatch):
-    """The residual: under K, a wrapper's refund mints 1 beside rowless loss 4; the product nets it, X + W does not."""
-    with pytest.raises(AssertionError, match=r"reads unseen 3, its rowless loss X \+ W is 4"):
-        jobserver_harness.walk(tmp_path, monkeypatch, 21, scheduler=True, wrap_mint=True)
+    """The residual: under K, a wrapper's refund mints 1 beside rowless loss 7; the product nets it, X + W does not."""
+    with pytest.raises(AssertionError, match=r"reads unseen 6, its rowless loss X \+ W is 7"):
+        jobserver_harness.walk(tmp_path, monkeypatch, 24, scheduler=True, wrap_mint=True)
 
 
-@pytest.mark.parametrize("seed", [178, 202, 458])
+@pytest.mark.parametrize("seed", [14, 36, 147])
 def test_a_vault_count_that_fails_around_the_scheduler_refund_reads_null_uncountable(tmp_path, monkeypatch, seed):
     """FIONREAD's EIO beside the final scheduler refund: unknown, not unwitnessed; the walk's checks hold."""
     finals = []

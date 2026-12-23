@@ -22,8 +22,8 @@ PKG = REPO / "tools" / "jobserver"
 CLIENT = PKG / "client"
 #: what a process running the package alone may not import
 REFUSED = ("bga", "tools.bst_native_build_tracer", "tools.native_trace")
-#: 0-5: seeds 3 and 5 reach the broker's leaked-refund branch to the global pipe
-SEEDS = 6
+#: 0-6: seed 6 reaches the broker's leaked-refund branch to the global pipe
+SEEDS = 7
 
 
 def _own(name: str) -> bool:
@@ -220,7 +220,7 @@ def test_the_harness_patches_every_module_a_worker_runs_in():
 
     patched = {module.__name__ for module in jobserver_harness.ACTORS}
     assert all(_siblings(helper) <= HELPERS for helper in HELPERS), {h: _siblings(h) for h in HELPERS}
-    assert len(_worker_modules()) >= 6, _worker_modules()
+    assert len(_worker_modules()) >= 5, _worker_modules()
     assert _worker_modules() <= patched, f"the harness never patches {sorted(_worker_modules() - patched)}"
 
 

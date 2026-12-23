@@ -28,7 +28,7 @@ def _whole(cell):
     assert cell.left() == {}
     assert cell.ended() == "stopped", "bst was not let stop by itself"
     assert cell.bst_ended_before_the_pool()
-    assert set(cell.books()) == {"jobserver_status.json", "admission_status.json"}
+    assert set(cell.books()) == {"jobserver_status.json", "jobserver_broker_status.json"}
     assert "Pipeline Summary" in cell.log.read_text(), "bst's closing summary was lost"
     assert cell.scratch() == []
 
@@ -173,7 +173,7 @@ from tools.bst_show_beside import ShowBeside
 t.show_beside_for = lambda project, cmd, *_: ShowBeside(
     project, 4, functools.partial(t.read_jobserver_bst_show, project, cmd), lambda *_: {})
 """
-    with Cell(tmp_path, mode="slowshow", patch=patch, CELL_SECONDS="0.1", BGA_ADMISSION="0") as cell:
+    with Cell(tmp_path, mode="slowshow", patch=patch, plan=False, CELL_SECONDS="0.1") as cell:
         cell.start()
         cell.built(".ended.core.bst")
         capture_cells.time.sleep(0.5)

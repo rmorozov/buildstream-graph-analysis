@@ -183,7 +183,6 @@ class PoolController:
     clock = staticmethod(time.monotonic)  # UX-1463: a guard scripts it
     idle_token_s = vault_empty_s = sampled_s = 0.0  # UX-1463: estimated from the vault's readable count
     _vault_at = None  # UX-1463: (clock, readable) at the last sample
-    _peer_unknown: Optional[str] = None  # UX-1462 review 4: set by `stop`
     _unaudited = False  # UX-1723: `stop`'s audit read no ledger, so no holder in it was judged
     _budget = None  # UX-1937: `cpu_budget`, re-read when the affinity moves; `None` keeps the capacity given
     _budget_ids: Optional[tuple] = None  # the affinity the capacity was last resolved for
@@ -747,9 +746,7 @@ class PoolController:
     def _log(self, row: dict) -> None:
         _append_row(self.ledger_path, row)
 
-    def stop(self, peer_unknown: Optional[str] = None) -> None:
-        """`peer_unknown` (UX-1462 review 4): why another vault writer may still move tokens - no audit, no count."""
-        self._peer_unknown = peer_unknown
+    def stop(self) -> None:
         if not self._stop.is_set():  # UX-1701: set before the step; `set` takes the lock an interrupt strands
             self._stop.set()
         if self._thread is not None:
@@ -773,7 +770,7 @@ class PoolController:
             spent = self._read_back()
             if spent is not None:
                 _append_row(self.ledger_path, self._spent(spent))
-        if self.stopped and not peer_unknown:  # UX-1462 review 3: a worker still running owns the tokens
+        if self.stopped:  # UX-1462 review 3: a worker still running owns the tokens
             self.audit_leaks(
                 final=True
             )  # UX-1462: a holder killed after the last audit is refilled before the books close
@@ -785,7 +782,7 @@ class PoolController:
         self._sample_vault()
         if not self.ledger_path or self._holders is None:
             return
-        vault = _count_tokens(self.fd) if self.stopped and not self._peer_unknown else None
+        vault = _count_tokens(self.fd) if self.stopped else None
         landed = _acquires_landed(self.ledger_path)  # UX-1643: before the tail, so every byte counted is a row it reads
         holders = None if vault is None else self._holders.refresh()  # a refill whose row was refused stays closed
         if not self.broker_owns_audit:  # UX-1536: the verdict's owner names the ledger lines it lost
@@ -793,7 +790,7 @@ class PoolController:
         if vault is None or ((holders is None or self._unaudited) and not self.broker_owns_audit):
             row = {"event": "final", "source": "controller", "ceiling": self.ceiling} | _UNREAD
             row["tickets_booked"] = self.tickets_booked if self._ticketed else None
-            unknown = (self._peer_unknown or _UNCOUNTED) if self.stopped else _OUTLIVED
+            unknown = _UNCOUNTED if self.stopped else _OUTLIVED
             unknown = _UNTAILED if vault is not None else unknown
             row |= {"balanced": None, "unknown": unknown, "t": time.time()}
             _append_row(self.ledger_path, row | ({"unwitnessed": self._unwitnessed} if self._unwitnessed else {}))

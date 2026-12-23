@@ -2928,6 +2928,8 @@ def _reused_shim_pids(rows: list, spans: list, logs, element_projects) -> tuple[
     pid's duration is both sandboxes'."""
     count = Counter(str(row.get("invocation_id")) for row in rows)
     shared = [row for row in rows if count[str(row.get("invocation_id"))] > 1]
+    if not shared:
+        return {}, {}
     alone = [{**row, "invocation_id": str(at)} for at, row in enumerate(shared)]  # each row an id of its own
     found: dict = {}
     if logs is not None:

@@ -24,16 +24,16 @@ Route:     The shim that records the build takes a lock on a file made before th
            place once it has it, and again when its build is over. The kernel gives the lock back when the shim dies,
            whatever ended it. A lock that was held, is free, and has no "over" is a build nobody watches; a lock that was
            refused says nothing, and then nothing is ended. It is looked for when the script ends, for
-           up to 1 s while a shim holds it, since a killed one takes a moment to die, and once as a stop begins. The capture
-           says so, sends SIGTERM to all that carries the mark this shim alone gives its `bst`, SIGKILL 2 s later, and exits
-           1 where the script exits 0. A shim that dies during the stop (`timeout -k 1`) costs its `bst` no grace: `bst` gets
-           one SIGTERM, which frees one hung on its SIGINT, and the stop goes on.
+           up to 1 s while a shim holds it, since a killed one takes a moment to die. The capture says so, sends SIGTERM to all that carries the mark this shim alone gives its `bst`, SIGKILL 2 s later, and exits
+           1 where the script exits 0. In the stop of a Ctrl-C a `bst` whose shim is gone keeps its grace: it gets one SIGTERM,
+           which frees one hung on its SIGINT, and what carries the mark once the stop is over is ended then.
 Rejected:  The shim's pid and start time as its name, the first design: 1 ms after a `kill -9` it reads as alive, and in a pid
-           namespace of its own as dead (Attacks 1 and 2). Two renames for the byte, the second design (Attack 8). SIGINT and the grace, as at a Ctrl-C: BuildStream 2.8.2 prints at a
+           namespace of its own as dead (Attacks 1 and 2). Two renames for the byte, the second design (Attack 8). SIGINT and the
+           grace, as at a Ctrl-C: BuildStream 2.8.2 prints at a
            SIGINT, and with the reader of its output gone it hangs, still there after 12 s; SIGTERM ends it in 0.1 s.
            PR_SET_PDEATHSIG on `bst`: `buildbox-casd` outlives every one of its deaths. The records in `shims.txt` as the
            list to end: they name `bst`, not what it leaves. The log's `Return code:`: a build bga stopped has none either.
-Files:     tools/bst_run_wrapped.py tools/process_tree.py docs/guides/cli.md
+Files:     tools/bst_run_wrapped.py tools/process_tree.py tools/capture_owner.py docs/guides/cli.md
 Size:      90
 Guard:     test_a_build_run_through_a_wrapper_script_is_captured.py
 Mutation:  no look when the script ends, or one look alone; none during a stop; the exit left at 0; `bst` alone ended; the
@@ -78,7 +78,17 @@ Breaker (opus, 2026-12-23, head 8419c4806), **new Highs: 1**.
     `test_the_kill_step_leaves_no_process_of_the_build.py`. A: one SIGTERM and the same grace. On real bst 2.8.2 with its reader
     gone, SIGINT and 2 s later SIGTERM: gone 0.1 s after the SIGTERM.
 
-Declined: a shim killed between its log's open and its lock (20 microseconds, no build begun) ends as on main; a killed shim that
+### Pass 3, on the code
+
+Breaker (opus, 2026-12-23, head 947319a0a), **new Highs: 0**.
+
+12. **Medium · ordering** - a shim killed in a stop left what its `bst` had in a session of its own (real bst, both killed 4 ms after
+    the Ctrl-C: 6 sandbox processes; main's too). A: the mark is looked for once more after the stop.
+13. **Medium · ordering** - under a capture inside a capture the marked `bst` is the outer capture's shim, which counted the SIGTERM
+    as a second Ctrl-C. A: a shim is not told; it reads its own `bst`.
+14. **Low · signal** - a shim interrupted between its lock and its build was called dead. A: "over" is written on every way out.
+
+Declined: a filesystem that refuses a write in place when it is full (btrfs), a suspect with none here to try; a shim killed between its log's open and its lock (20 microseconds, no build begun) ends as on main; a killed shim that
 takes over 1 s to die, as under a slow core dump.
 
 ## Required Fix

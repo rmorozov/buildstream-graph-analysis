@@ -92,12 +92,12 @@ def alive(member: tuple) -> bool:
 
 
 def answers(member: tuple) -> bool:
-    """Whether `member` runs and is not stopped: one that is hears nothing but a SIGCONT."""
+    """Whether `member` runs and is not stopped: one that is hears nothing but a SIGCONT. A tracer's stop (`t`) is a moment."""
     try:
         row = _row(f"/proc/{member[0]}/stat")
     except OSError:
         return True
-    return row is not None and not row.dead and row.start == member[1] and row.state not in "Tt"
+    return row is not None and not row.dead and row.start == member[1] and row.state != "T"
 
 
 def disposes(pid: int, sig: int, how: str) -> bool:
@@ -118,6 +118,13 @@ def carries(pid: int, script: str, mark: str) -> bool:
                 return True
         with open(f"/proc/{pid}/environ", "rb") as handle:
             return os.fsencode(f"{mark}:{pid}") in handle.read().split(b"\0")
+    return False
+
+
+def runs(pid: int, script: str) -> bool:
+    """Whether `pid` is an interpreter running a file whose path ends in `script`."""
+    with contextlib.suppress(OSError), open(f"/proc/{pid}/cmdline", "rb") as handle:
+        return any(word.endswith(os.fsencode(script)) for word in handle.read().split(b"\0")[1:2])
     return False
 
 

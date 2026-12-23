@@ -24,7 +24,7 @@ gap: `_Stop.running` holds the shims' records and not the captures that `ask` si
 Route:     A stop waits for each capture it has asked as for each recorded build, in each of its stages, and asks at SIGTERM
            too. A capture that ignores SIGINT, as one in a script's background does, is asked by SIGTERM: its own stop then
            begins with a SIGINT to its build. A shim that records a build takes SIGINT back, so the ask reaches a `bst`
-           behind any number of them. A capture that is stopped (SIGSTOP, SIGTTOU) hears nothing: it is not waited for, and
+           behind any number of them. A capture that is stopped (SIGSTOP, SIGTTOU; not by a tracer) hears nothing: it is not waited for, and
            its `bst` is told directly. A SIGTERM within 1 s of the end of a stop's own grace is no second Ctrl-C: the grace of
            the capture around it ran out beside it.
 Rejected:  Adding inner captures to the recorded builds: a build's whole tree is ended with it, an inner capture's is its own.
@@ -53,6 +53,13 @@ Pass 2, on the code (head 8419c4806), **new Highs: 0** here:
    at once, and `bst` was killed 0.2 s after it. A: the Route's last sentence. One capture and its shim did the same on main.
 5. **Medium · signal** - a shim that is itself stopped passes nothing on, and holds a Ctrl-C for the grace: main's too, `UX-2961`.
 6. **Low · signal** - an inner capture stopped at the press and continued after it tells its `bst` a second time. Accepted.
+
+Pass 3 (head 947319a0a), **new Highs: 0**, all three answered:
+
+7. **Low · ordering** - the user's own Ctrl-C within 1 s of the grace's end was swallowed with the outer capture's SIGTERM. A: only a
+   SIGTERM is.
+8. **Low · signal** - a SIGHUP after the grace of a stop no signal began never counted. A: the same.
+9. **Low · unrun-mode** - an inner capture under `strace -f` read as stopped, and was not waited for. A: a tracer's stop is a moment.
 
 Found by its guard: a SIGINT that comes as `sh` forks its next step waits for that step (1 run in 100, one capture or two). The
 2 s sweep hid that for a background capture; now the grace or the next Ctrl-C ends it, as in the foreground.

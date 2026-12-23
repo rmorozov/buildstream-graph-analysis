@@ -717,6 +717,12 @@ def test_only_a_running_process_answers(tmp_path):
     assert not process_tree.answers(member)
 
 
+def test_a_traced_process_answers(monkeypatch):
+    """`strace -f bga capture run ...` stops it at each call, for a moment."""
+    monkeypatch.setattr(process_tree, "_row", lambda _path: process_tree.Row(1, 1, "t", 1, 5, "python"))
+    assert process_tree.answers((9, 5))
+
+
 def test_a_dead_shims_build_is_ended_once_with_stderr_refused(tmp_path, monkeypatch):
     """And a process that took the number of one already ended is not of that build."""
     seen, asked = _recorder(tmp_path), []
@@ -736,7 +742,7 @@ def test_a_dead_shims_build_is_ended_once_with_stderr_refused(tmp_path, monkeypa
     monkeypatch.setattr(process_tree, "end", end)
     monkeypatch.setattr(process_tree, "has", lambda pid, _mark: pid == 7 and not asked)
     assert seen.gone()
-    seen.end_build(capture_owner.current())
+    assert seen.settled(capture_owner.current(), 0) == 1
     assert [set(found) for found in asked] == [{(7, 100), (8, 101)}, {(8, 101)}] and not seen.gone()
     seen.close()
 
@@ -806,6 +812,76 @@ def test_a_bst_whose_shim_is_killed_during_its_stop_keeps_its_grace(tmp_path):
         cell.kill(2)
         assert cell.proc.wait(30) == 130 and cell.left() == {}, cell.said()
         assert cell.ended() == "stopped" and cell.said().count(GONE) == 1, cell.said()
+
+
+@pytest.mark.parametrize("bst_too", [False, True], ids=["shim", "shim and bst"])
+def test_what_a_dead_shims_bst_leaves_goes_after_the_stop(tmp_path, bst_too):
+    """A sandbox in a session of its own, which the stop's signals do not reach."""
+    with Cell(tmp_path, wrapper="#!/bin/sh\nbst build core.bst\n", CELL_SECONDS="50", CELL_STOP_S="2") as cell:
+        bst = cell.where / "bin" / "bst"
+        job = "server = casd()\nsubprocess.Popen(['sleep', '77'], stdout=subprocess.DEVNULL, start_new_session=True)\n"
+        bst.write_text(bst.read_text().replace("server = casd()\n", job, 1))
+        cell.start()
+        cell.built()
+        bst = int(until(pathlib.Path(f"{cell.mark}.core.bst").read_text))
+        shims = _shims(cell)
+        cell.kill(2)
+        time.sleep(0.5)
+        for pid in [*shims, *[bst] * bst_too]:
+            os.kill(pid, 9)
+        assert cell.proc.wait(30) == 130 and cell.left() == {}, cell.said()
+
+
+def test_a_shim_killed_in_a_stop_costs_another_build_nothing(tmp_path):
+    script = "bst build core.bst &\nuntil [ -e $CELL_MARK.core.bst ]; do sleep 0.1; done\nbst build two.bst\n"
+    with Cell(tmp_path, wrapper="#!/bin/sh\n" + script, CELL_SECONDS="50", CELL_STOP_S="3") as cell:
+        cell.start()
+        cell.built(".two.bst")
+        shims = _shims(cell)
+        cell.kill(2)
+        time.sleep(1)
+        os.kill(*shims, 9)
+        assert cell.proc.wait(30) == 130 and cell.left() == {}, cell.said()
+        assert cell.ended("two.bst") == "stopped", cell.said()
+
+
+def test_an_inner_shim_killed_in_a_stop_is_no_second_ctrl_c_for_the_outer_one(tmp_path):
+    """The `bst` the inner shim ran is the outer capture's shim, which would count the SIGTERM."""
+    with Cell(tmp_path, wrapper="", CELL_SECONDS="50", CELL_STOP_S="5") as cell:
+        _nested(cell, 1, True)
+        cell.start()
+        cell.built()
+        shims = _shims(cell)
+        above = {pid: int(pathlib.Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[1]) for pid in shims}
+        cell.kill(2)
+        time.sleep(1.5)
+        os.kill(*[pid for pid in shims if above[pid] not in shims], 9)
+        assert cell.proc.wait(30) == 130 and cell.left() == {}, cell.said()
+        assert cell.ended() == "stopped", cell.said()
+
+
+def test_only_a_sigterm_as_a_grace_runs_out_is_the_outer_captures():
+    owner = capture_owner.Owner(False)
+    owner.lapsed_at = time.monotonic()
+    owner._on(15, None)
+    assert owner.presses == 0
+    owner._on(1, None)
+    assert owner.presses == 1, "a hangup is the user's"
+    owner.counted_at = None
+    owner._on(2, None)
+    assert owner.presses == 2, "so is a Ctrl-C"
+
+
+def test_a_shim_interrupted_before_its_build_says_it_is_over(tmp_path, monkeypatch):
+    def interrupted(*_args, **_more):
+        raise KeyboardInterrupt
+
+    seen = _recorder(tmp_path)
+    monkeypatch.setattr(bst_run_wrapped, "run_wrapped", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        bst_run_wrapped._record_build(["build"], str(tmp_path), os.open(tmp_path / "log", os.O_WRONLY), False)
+    assert seen.says() == bst_run_wrapped.OVER
+    seen.close()
 
 
 def test_a_stopped_inner_capture_is_not_waited_for(tmp_path):

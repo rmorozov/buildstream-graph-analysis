@@ -503,7 +503,7 @@ class _Stop:
             return True
         took = time.monotonic() - began
         if took >= grace:  # so did that of a capture around this one: its SIGTERM is no second Ctrl-C
-            self.owner.counted_at = time.monotonic()
+            self.owner.lapsed_at = time.monotonic()
         why = f"the build did not stop within {grace:g}s of SIGINT"
         self.say(
             f"{why if took >= grace else f'interrupted again after {took:.0f}s'} - sending "
@@ -636,6 +636,7 @@ RECORDER_NAME = "recorder"  # UX-2683: one byte, and the lock of the shim that r
 NOBODY, HOLDS, OVER = b"-", b"h", b"o"  # that byte, written over in place: a full disk does not refuse it
 RECORDED_ENV = "BGA_BST_RECORDED"  # as SHIM_MARK_ENV, without a pid: on the one `bst` that shim starts
 DYING_S = 1.0  # how long after the script's end a killed shim may still look alive: 1 ms on an idle host
+SHIM_SCRIPT = "/bst-shim/bst"
 SHIMS_NAME = "shims.txt"  # UX-1931: `pid start` of each `bst` a shim ran, and of the recording shim
 SHIM_MARK_ENV = "BGA_BST_SHIM_RAN"  # and a number for each shim: see `_mark`
 #: UX-2531: the pid of the process that logs this `bst` and passes a SIGINT on to it: another capture's shim, maybe.
@@ -814,14 +815,11 @@ def shim_main(argv: list[str], shim_dir: str, log_path: Optional[str] = None, in
                 _to_stderr(f"bga: `bst {' '.join(argv)}` was not started: its log was refused ({error.strerror}).")
             return 1
         else:
-            held = _holds(shim_dir)
             name, _, value = _mark(shim_dir, RECORDED_ENV).partition("=")
             os.environ[name] = value
             if signal.getsignal(signal.SIGINT) == signal.SIG_IGN:  # `bst build &` in a script: a stop asks the shim
                 signal.signal(signal.SIGINT, signal.default_int_handler)
-            return capture_owner.entry(
-                lambda: _record_build(argv, shim_dir, fd, inhibit, held), process=True, dies=True
-            )
+            return capture_owner.entry(lambda: _record_build(argv, shim_dir, fd, inhibit), process=True, dies=True)
     os.execv(real, ["bst", *argv])
     return 127
 
@@ -895,7 +893,7 @@ class _Recorder:
             _to_stderr("bga: bga's own `bst` was gone before the build it recorded had ended: stopping that build.")
 
     def end_build(self, owner) -> None:
-        """End the build nobody watches, by SIGTERM as `hasten` does."""
+        """End whatever is left of the build nobody watches; `process_tree.end` names it."""
         seen: set = set()
 
         def build(rows: dict) -> set:
@@ -906,27 +904,31 @@ class _Recorder:
             seen.update(found)
             return found
 
-        with owner.halting():
-            self.said()
         with owner.halting(), contextlib.suppress(OSError):
             owner.adopt()
             process_tree.end(build, owner.reap)
         with contextlib.suppress(OSError):
             os.pwrite(self.fd, OVER, 0)
 
-    def look(self, owner) -> None:
-        if self.gone():
-            self.end_build(owner)
+    def settled(self, owner, returncode: int) -> int:
+        """The script's status, once a build that lost its shim is ended."""
+        if not self.left(owner):
+            return returncode
+        with owner.halting():
+            self.said()
+        self.end_build(owner)
+        return returncode or 1
 
     def hasten(self, recorded: list) -> list:
         """`recorded`, read all through a stop. One SIGTERM to the `bst` whose shim is gone, which keeps its grace: it may be
-        hung on the SIGINT it got, at which `bst` 2.8.2 prints, and nobody reads that any more."""
+        hung on the SIGINT it got, at which `bst` 2.8.2 prints, and nobody reads that any more. Not to the shim of a capture
+        around this one, which reads its own and would count a second Ctrl-C."""
         if not self.hastened and self.gone():
-            self.hastened = True
-            self.said()
-            for member in recorded:
-                if process_tree.has(member[0], self.mark):
-                    process_tree.send(member, signal.SIGTERM)
+            ours = [row for row in recorded if process_tree.has(row[0], self.mark)]
+            for member in [row for row in ours if not process_tree.runs(row[0], SHIM_SCRIPT)]:
+                self.hastened = process_tree.send(member, signal.SIGTERM) or self.hastened
+            if self.hastened:
+                self.said()
         return recorded
 
 
@@ -952,23 +954,25 @@ def closed_after(out_f):
     out_f.close()
 
 
-def _record_build(argv: list[str], shim_dir: str, log_fd: int, inhibit: bool, held: Optional[int]) -> int:
+def _record_build(argv: list[str], shim_dir: str, log_fd: int, inhibit: bool) -> int:
     owner = capture_owner.current()
     owner.shims = os.path.join(shim_dir, SHIMS_NAME)
     owner.log_mark = os.path.join(shim_dir, LOG_WHOLE_NAME)
+    held = None
     try:
+        with owner.held():  # no signal raises between the lock and the name of its descriptor
+            held = _holds(shim_dir)
         with closed_after(os.fdopen(log_fd, "w", encoding="utf-8")) as out_f:
-            try:
-                return run_wrapped(os.getcwd(), ["bst", *argv], out_f, inhibit=inhibit)
-            finally:
-                if held is not None:
-                    with contextlib.suppress(OSError):
-                        os.pwrite(held, OVER, 0)
+            return run_wrapped(os.getcwd(), ["bst", *argv], out_f, inhibit=inhibit)
     except LogRefused as refused:
         _mark_refused(owner.log_mark, refused, refused.stopped)
         ended = "was stopped" if refused.stopped else "finished"
         _to_stderr(f"bga: `bst {' '.join(argv)}` {ended}: its log was refused ({refused.strerror}).")
         return refused.returncode or int(refused.stopped)
+    finally:
+        if held is not None:
+            with contextlib.suppress(OSError):
+                os.pwrite(held, OVER, 0)
 
 
 def run_wrapper_command(
@@ -1015,15 +1019,13 @@ def run_wrapper_command(
             owner.inner = lambda: _recorded_sessions(sessions)
             tell_the_captures_around(proc)
             try:
-                returncode = wait_open(proc, owner)
-                if recorder.left(owner):
-                    recorder.end_build(owner)
-                    returncode = returncode or 1
+                returncode = recorder.settled(owner, wait_open(proc, owner))
             except BaseException as error:
                 with contextlib.suppress(OSError):  # before the first read of the records
                     open(os.path.join(shim_dir, STOPPING_NAME), "w").close()
-                recorder.look(owner)  # before its SIGINT
                 shutdown_build_group(proc, emit=_to_stderr, rest=lambda: recorder.hasten(_recorded(shims)))
+                if recorder.gone():
+                    recorder.end_build(owner)
                 refused = _refusal(shim_dir, None)
                 if refused is not None:
                     raise error from refused

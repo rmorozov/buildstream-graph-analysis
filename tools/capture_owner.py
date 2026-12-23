@@ -38,6 +38,7 @@ class Owner:
         self.saved: dict = {}
         self.presses = self.delivered = 0  # counted signals; how many of them were raised or acted on
         self.counted_at: Optional[float] = None
+        self.lapsed_at = -PAIR_S  # when a stop's own grace ran out
         self.stopping, self.stops = False, 0  # being stopped or swept: no write waits long for a reader; stops ended
         self.adopts: Optional[bool] = None  # whether this process was a subreaper before it adopted; None until then
         self.reaped_at = 0.0
@@ -71,6 +72,10 @@ class Owner:
         self.adopt()
         self.seen.append(signum)
         if self.counted_at is not None and (now - self.counted_at < PAIR_S or signum == signal.SIGHUP):
+            return
+        if (
+            signum == signal.SIGTERM and now - self.lapsed_at < PAIR_S
+        ):  # a capture around this one: its grace ran out too
             return
         self.counted_at, self.presses = now, self.presses + 1
         self.hurried = self.hurried or not (self.building or self.stopping)

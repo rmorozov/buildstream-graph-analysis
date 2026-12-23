@@ -48,7 +48,9 @@ import zlib
 from typing import Optional
 
 from bga import build_rate, progress, run_store
+from bga import shown as qty
 from bga.plural import plural
+from bga.units import KIB, mb_to_bytes
 
 from . import bst_run_wrapped, capture_owner
 from ._run_context_common import cpu_topology_counts
@@ -265,6 +267,85 @@ def _resolve_plan(project: str, token: str) -> tuple[Optional[str], Optional[str
     return candidate, None
 
 
+#: UX-3042: the fewest of a command's captures the pool's sizes are read from; older ones too, back to the last full one.
+FIT_CAPTURES = 20
+#: ... and no further back than this.
+FIT_LOOKBACK = 100
+
+
+def _sizes_of(snapshot: str, command: str) -> Optional[tuple]:
+    """UX-3042: `(job sizes, unsized binaries, whether it built everything, declared budget)` of a capture of `command`.
+    None: another command's, or a file of it is not as bga writes it: no snapshot stops the next build."""
+    names = (CONTEXT_NAME, run_store.RESOURCE_NAME, os.path.join(RUN_SUBDIR, "run-context.json"))
+    if any(
+        os.path.exists(path) and not os.path.isfile(path) for path in (os.path.join(snapshot, one) for one in names)
+    ):
+        return None  # a FIFO there would hold the build
+    try:
+        with open(os.path.join(snapshot, CONTEXT_NAME), encoding="utf-8") as handle:
+            if f"command={command}\n" not in handle:
+                return None
+        known = run_store.read_job_sizes(snapshot)
+        if known is None:
+            return None
+        sizes, unsized, whole = known
+        stamp = os.path.basename(snapshot)  # a name several elements share is another's in the next capture: both count
+        sizes = {name if name.endswith(".bst") else f"{name} of {stamp}": rows for name, rows in sizes.items()}
+        context = run_store.run_context(os.path.join(snapshot, RUN_SUBDIR))
+        queue = (context.get("queue_summary") or {}).get("build") or {}
+        full = whole and queue.get("skipped") == 0 and bool(queue.get("processed")) and not _snapshot_failed(snapshot)
+        return sizes, unsized, full, mb_to_bytes(context.get("memory_budget_mb"))
+    except (OSError, ValueError, TypeError, AttributeError, ArithmeticError, RecursionError):
+        return None
+
+
+def fit_from_history(
+    project: str, command: list[str], slots: int, memory_bytes: Optional[int]
+) -> tuple[Optional[int], str]:
+    """UX-3042: how many jobs of this command's captures fit in memory, whichever meet, and the sentence that says so.
+    None leaves the pool as it was typed. The number is only ever a ceiling: no history makes a pool wider.
+
+    One capture must have built everything and know every size: a job no capture ran is in none. The others can only add.
+    """
+    from bga import slot_memory
+
+    recent, base, unsized = [], None, []
+    for snapshot in reversed(run_store.list_snapshots(project)):
+        if len(recent) >= (FIT_CAPTURES if base else FIT_LOOKBACK):
+            break
+        known = _sizes_of(snapshot, " ".join(command))
+        if known is None:
+            continue
+        recent.append(known)
+        if known[2] and base is None and not known[1]:
+            base, budget = os.path.basename(snapshot), known[3]
+        elif known[2] and base is None:
+            unsized = unsized or known[1]
+    if base is None:
+        why = (
+            f"the last full one has no memory size of {', '.join(unsized[:3])}"
+            if unsized
+            else "none is of a full build"
+        )
+        return None, f"no pool size from history: of {plural(len(recent), 'capture')} of this command, {why}."
+    budget = budget if budget and budget > 0 else None
+    memory = min((n for n in (memory_bytes, budget) if n is not None), default=None)  # 0 free is a reading
+    if memory is None:
+        return None, "no pool size from history: the free memory could not be read."
+    jobs = slot_memory.remembered((known[0] for known in recent), slots)
+    fit, past = slot_memory.ceiling(jobs, memory, slots)
+    aside = f"; a later full one has no memory size of {', '.join(unsized[:3])}" if unsized else ""
+    if past:
+        aside += f"; {past[0][1]}'s job of {qty.bytes_(past[0][0])} fits in no pool and is left out"
+    held = [(sizes[0] * KIB, name) for name, sizes in jobs.items() if sizes and (sizes[0] * KIB, name) not in past]
+    if held and fit < slots:
+        aside += f"; the largest job counted, {qty.bytes_(max(held)[0])}, is {max(held)[1]}'s"
+    return fit, (
+        f"{fit} of {slots} jobs fit in the {qty.bytes_(memory)} free, whichever meet, by "
+        f"{plural(len(recent), 'capture')} of this command, {base} the last full one{aside}."
+    )
+
+
 def build_ever_started(snapshot: str):
     """Did the build this snapshot was taken for ever launch? Or unknown.
 
@@ -314,6 +395,14 @@ def _set_baseline_run_dir_env(project: str) -> None:
         os.environ.pop("BGA_BASELINE_RUN_DIR", None)
 
 
+def _fitted(ceiling: Optional[int], seed: Optional[int], fit: Optional[int]) -> tuple[Optional[int], Optional[int]]:
+    """UX-3042: the pool under `fit` jobs, never wider than it was."""
+    if not fit or ceiling is None or seed is None:
+        return ceiling, seed
+    ceiling = min(ceiling, fit)
+    return ceiling, min(seed, ceiling - 1)
+
+
 def take_snapshot(
     project: str,
     command: list[str],
@@ -331,6 +420,7 @@ def take_snapshot(
     capture_env_flags: tuple = (),
     bst_patch: Optional[str] = None,
     bst_patch_version: Optional[str] = None,
+    fit: Optional[int] = None,
 ) -> tuple[str, int]:
     """Capture into a new snapshot directory. Returns it and the build's
     own exit code - which is the build's answer, not the capture's.
@@ -355,6 +445,8 @@ def take_snapshot(
     `bst_patch_version` (UX-2223): the BuildStream `main`'s one preflight read, for capture-context and, as
     `--bst-patch-version`, the tracer, which refuses a capture whose own check names another.
 
+    `fit` (UX-3042): `fit_from_history`'s number of jobs, the pool's ceiling where that is less.
+
     `BGA_BASELINE_RUN_DIR` (UX-1083): set by `_set_baseline_run_dir_env`,
     the same `BGA_JOBSERVER_MODE` shape (UX-856) - the tracer's `run`
     reads it straight from the environment, no CLI flag, so `--help`
@@ -371,6 +463,7 @@ def take_snapshot(
     stamp = _producer_stamp()
     progress.set_on_row(lambda: _write_tail(snapshot, stamp))
     mode, ceiling, seed = resolve_jobserver_ceiling(jobserver, command, cpu_count=cpu_count, patched=bool(bst_patch))
+    ceiling, seed = _fitted(ceiling, seed, fit)
     set_jobserver_mode_env(mode)
     _set_baseline_run_dir_env(project)
     with open(os.path.join(snapshot, CONTEXT_NAME), "w", encoding="utf-8") as handle:
@@ -853,6 +946,11 @@ def create_parser() -> argparse.ArgumentParser:
         default=None,
         help=argparse.SUPPRESS,  # UX-2212: `snapshot --help` is at its cap; docs/guides/jobserver.md has it
     )
+    parser.add_argument(
+        "--jobserver-fit",
+        action="store_true",
+        help=argparse.SUPPRESS,  # UX-3042: at its cap too; docs/guides/cli.md has it
+    )
     parser.add_argument("cmd", nargs=argparse.REMAINDER, help="The build to run, e.g. -- bst build all.bst.")
     return parser
 
@@ -1011,6 +1109,9 @@ def main(argv: Optional[list[str]] = None) -> int:
             file=sys.stderr,
         )
         return 2
+    if args.jobserver_fit and not args.bst_patch:
+        print("Error: --jobserver-fit needs --bst-patch jobserver. Nothing was captured.", file=sys.stderr)
+        return 2
     patch_version = None
     if args.bst_patch:
         from .bst_native_build_tracer import BstPatchRefused, bst_patch_preflight, bst_patch_refusal
@@ -1030,6 +1131,19 @@ def main(argv: Optional[list[str]] = None) -> int:
         if plan_refusal is not None:
             print(f"Error: {plan_refusal}", file=sys.stderr)
             return 2
+
+    fit = None
+    if args.jobserver_fit:
+        from bga.cli import resolve_jobserver_ceiling
+
+        from .bst_native_build_tracer import read_build_memory
+
+        slots = resolve_jobserver_ceiling(args.jobserver, command, patched=True)[1]
+        if slots:
+            fit, said = fit_from_history(
+                project, command, slots, read_build_memory(active=True)[0]
+            )  # as the pool's gate reads it
+            print(f"--jobserver-fit: {said}", file=sys.stderr)
 
     config = _sticky_config(project, args)
     # `list_runs`, not `list_snapshots`: a capture whose build died
@@ -1052,6 +1166,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         capture_env_flags=capture_env_tokens(args),
         bst_patch=args.bst_patch,
         bst_patch_version=patch_version,
+        fit=fit,
     )
     capture_owner.current().mode = capture_owner.CUTTABLE
     lost_a_record, build_exit = _lost_a_record(build_exit)
@@ -1465,12 +1580,13 @@ def _snapshot_failed(snapshot: str) -> bool:
     try:
         with open(path, encoding="utf-8") as handle:
             outcome = json.load(handle).get("build_outcome") or {}
-    except (OSError, ValueError, AttributeError):
+            unfinished = outcome.get("failed_elements") or outcome.get("interrupted")
+    except (OSError, ValueError, AttributeError, RecursionError):
         return os.path.isdir(os.path.dirname(path))  # UX-2682: an extraction that never finished
     # UX-157: interrupted counts too. Both mean "elements that never ran
     # contributed no time", which is the only property the baseline
     # choice cares about.
-    return bool(outcome.get("failed_elements") or outcome.get("interrupted"))
+    return bool(unfinished)
 
 
 def _built_nothing(snapshot: str) -> bool:

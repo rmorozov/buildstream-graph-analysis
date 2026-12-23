@@ -312,6 +312,45 @@ bga_run_isolated() {
     exec "$real" "$@"
 }
 
+# UX-3061: ninja's jobserver_pool.py makes a pool and puts its auth over ours; its command, run in its place, joins
+# ours. Returns for the script itself to run: no command, -j0 and -j1 (its pool off, a serial pin), a count below the
+# element's JOBS (the recipe's own cap), a word unread here.
+bga_run_pool() {
+    bga_jobs=0
+    for bga_word in ${JOBS-}; do bga_jobs=$bga_word; done
+    # Set but empty is a `-jN` the shim emptied: the element's width is unknown, so any count is the recipe's cap.
+    [ -n "${JOBS-x}" ] || bga_jobs=999999999
+    case $bga_jobs in *[!0-9]* | ??????????*) bga_jobs=0 ;; esac
+    bga_count=$bga_jobs
+    while [ $# -gt 0 ]; do
+        bga_val=999999999
+        case $1 in
+            --jobs=*) bga_val=${1#*=} ;;
+            --fifo=*) ;;
+            -j | --jobs | --fifo)
+                [ $# -gt 1 ] || return 1
+                case $1 in --fifo) ;; *) bga_val=$2 ;; esac
+                shift ;;
+            -j*) bga_val=${1#-j} ;;
+            --pipe | --no-check) ;;
+            '' | -*) return 1 ;;
+            *)
+                # A make stopped by a signal keeps the tokens it holds: with a width its wrapper relays them.
+                if [ "$1" = make ] && [ "$bga_count" -gt 1 ] && [ "$bga_count" -lt 999999999 ]; then
+                    shift
+                    set -- make "-j$bga_count" "$@"
+                fi
+                unset BGA_WRAPPER_TOOL # the same pid may run this script again: `script a script b ninja`
+                exec "$@" ;;
+        esac
+        case $bga_val in '' | *[!0-9]* | 0* | 1 | ??????????*) return 1 ;; esac
+        [ "$bga_val" -ge "$bga_jobs" ] || return 1
+        [ "$bga_val" -eq 999999999 ] || bga_count=$bga_val
+        shift
+    done
+    return 1
+}
+
 # UX-1487: under make with no auth the build is serial (make -j1 sets none; 4.4 leaves MAKEFLAGS
 # empty with no -j), so a tool that would take every core is pinned to width 1; outside make, untouched.
 bga_is_serial() {
@@ -967,7 +1006,8 @@ bga_run_wrapped() {
     fi
     export BGA_WRAPPER_DEPTH=$((${BGA_WRAPPER_DEPTH:-0} + 1))
 
-    real=$(bga_find_real) || {
+    # A joined pool never needs the script, so a sandbox without one is no failure until it does.
+    real=$(bga_find_real) || [ "$flag_style" = "pool" ] || {
         echo "bga: $bga_tool: no real tool found on PATH past $bga_self_dir" >&2
         exit 127
     }
@@ -987,6 +1027,15 @@ bga_run_wrapped() {
             --jobserver-fds=*) auth=${flag#--jobserver-fds=} ;;
         esac
     done
+
+    if [ "$flag_style" = "pool" ]; then
+        if [ -n "$auth" ] && bga_trusted "$auth"; then bga_run_pool "$@" || :; fi
+        [ -n "$real" ] || {
+            echo "bga: $bga_tool: no real tool found on PATH past $bga_self_dir" >&2
+            exit 127
+        }
+        exec "$real" "$@"
+    fi
 
     if [ -z "$auth" ]; then
         if bga_is_serial "$@"; then bga_launch exec 1 "$@"; fi

@@ -91,6 +91,15 @@ def alive(member: tuple) -> bool:
         return True
 
 
+def answers(member: tuple) -> bool:
+    """Whether `member` runs and is not stopped: one that is hears nothing but a SIGCONT. A tracer's stop (`t`) is a moment."""
+    try:
+        row = _row(f"/proc/{member[0]}/stat")
+    except OSError:
+        return True
+    return row is not None and not row.dead and row.start == member[1] and row.state != "T"
+
+
 def disposes(pid: int, sig: int, how: str) -> bool:
     """Whether `sig` is in `pid`'s `how` mask: `SigCgt`, it has a handler, or `SigIgn`; one that is gone has neither."""
     with contextlib.suppress(OSError):
@@ -109,6 +118,20 @@ def carries(pid: int, script: str, mark: str) -> bool:
                 return True
         with open(f"/proc/{pid}/environ", "rb") as handle:
             return os.fsencode(f"{mark}:{pid}") in handle.read().split(b"\0")
+    return False
+
+
+def runs(pid: int, script: str) -> bool:
+    """Whether `pid` is an interpreter running a file whose path ends in `script`."""
+    with contextlib.suppress(OSError), open(f"/proc/{pid}/cmdline", "rb") as handle:
+        return any(word.endswith(os.fsencode(script)) for word in handle.read().split(b"\0")[1:2])
+    return False
+
+
+def has(pid: int, entry: str) -> bool:
+    """Whether `entry` (`NAME=value`) is in the environment `pid` was started with."""
+    with contextlib.suppress(OSError), open(f"/proc/{pid}/environ", "rb") as handle:
+        return os.fsencode(entry) in handle.read().split(b"\0")
     return False
 
 

@@ -277,14 +277,14 @@ def test_a_build_a_script_put_in_the_background_is_told_to_stop(tmp_path, shell)
         assert cell.left() == {}
 
 
-#: The report comes once a late shim has woken.
-LATE_REPORT = "report = t._dump_report\nt._dump_report = lambda *args: time.sleep(1.5) or report(*args)\n"
+#: The capture's last word comes once a late shim has woken.
+LATE_END = "name = t._interrupt_name\nt._interrupt_name = lambda: time.sleep(1.5) or name()\n"
 
 
 @pytest.mark.parametrize("wrapper", ["bst build core.bst &", "setsid bst build core.bst &"])
 def test_a_shim_still_starting_at_the_stop_starts_no_bst(tmp_path, wrapper):
     """The shell is gone and nothing was recorded yet: the shim finds the stop's mark, or the sweep finds the shim."""
-    patch = capture_cells.slow_shim(before=30 if "setsid" in wrapper else 0.5) + LATE_REPORT
+    patch = capture_cells.slow_shim(before=30 if "setsid" in wrapper else 0.5) + LATE_END
     with Cell(tmp_path, wrapper=f'#!/bin/bash\n{wrapper}\n: > "$CELL_MARK.w"\nwait\n', patch=patch) as cell:
         cell.start()
         cell.built(".w")
@@ -296,10 +296,11 @@ def test_a_shim_still_starting_at_the_stop_starts_no_bst(tmp_path, wrapper):
         assert ("was not started." in cell.said()) == ("setsid" not in wrapper)
 
 
-def test_a_build_its_shim_starts_after_the_signal_is_told_to_stop(tmp_path):
+@pytest.mark.parametrize("late", ["0.7", "0.85"])  # the second: 1 s after its shim could hear, `bst` just does
+def test_a_build_its_shim_starts_after_the_signal_is_told_to_stop(tmp_path, late):
     """Recorded and past the mark at the signal, and `bst` hears no SIGINT until it has loaded, nor just after."""
     wrapper = '#!/bin/bash\nbst build core.bst &\n: > "$CELL_MARK.w"\nwait\n'
-    with Cell(tmp_path, wrapper=wrapper, patch=capture_cells.slow_shim(after=0.7), CELL_LATE_S="0.7") as cell:
+    with Cell(tmp_path, wrapper=wrapper, patch=capture_cells.slow_shim(after=0.7), CELL_LATE_S=late) as cell:
         cell.start()
         cell.built(".past")
         assert not cell.mark.exists()
@@ -565,3 +566,19 @@ def test_a_storm_of_signals_leaves_nothing_behind(tmp_path):
     """Seeded: 1-3 of the three at random times over direct, wrapped and snapshot captures, one with its status write
     refused, one on a terminal that closes; `capture_cells._wrong_status` says what it accepts. `python3 -m tests.capture_cells 300 4` is the long one."""
     assert capture_cells.storm(tmp_path, 12, workers=3) == []
+
+
+@pytest.mark.parametrize(
+    "ref", ["<function KeyedRef.remove at 0x7f>", "<function _get_module_lock.<locals>.cb at 0x7f>"]
+)
+def test_the_storm_counts_no_signal_an_import_swallowed(tmp_path, ref):
+    """Python runs on from a SIGINT there: the first the capture heard is the next, and of a SIGINT and a SIGHUP 0.5 ms apart either."""
+    said = f'Exception ignored in: {ref}\nTraceback (most recent call last):\n  File "<frozen importlib._bootstrap>", line 198, in cb\n'
+    said += "KeyboardInterrupt: \nCompiling the trace hook...\n"
+    with Cell(tmp_path, wrapper="") as cell:
+
+        def wrong(status, said):
+            return capture_cells._wrong_status(cell, "wrapper", [INT, INT, HUP], [0.34, 1.1, 0.0005], status, said, 0.0)
+
+        assert not wrong(129, said) and not wrong(130, said)
+        assert wrong(143, said) and wrong(129, "Compiling the trace hook...\n")

@@ -679,8 +679,8 @@ def _readers(project, path: str) -> tuple[set[str], Optional[str]]:
     files = [path, *(name for name in owned if name.startswith(below))]
     # Before the readers: a file that project.conf reads too re-keys more than they are.
     if why := why_not_judged(files, project):
-        named = f"{path} is" if why_not_judged([path], project) else f"{path} holds"
-        return set(), f"{named} {why}: a change to it can re-key every element, and bga does not judge which."
+        named = path if why == path else f"{path} {'is' if why_not_judged([path], project) else 'holds'} {why}"
+        return set(), f"{named}: a change to it can re-key every element, and bga does not judge which."
     return project.fed_by(files), None
 
 

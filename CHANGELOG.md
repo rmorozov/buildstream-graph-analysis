@@ -90,6 +90,11 @@ the tokens its jobs return, so ready builds under `--bst-patch jobserver` and ot
 make of 16 on 16 slots three waiting builds started within about 1 to 3 s, where they waited 9 s, 16 s and for ever;
 beside four such makes four waiting builds had all started within 0.3 to 3.6 s (`UX-2760`). A make that runs next to others is narrower for it.
 
+Under `--jobserver`, a recipe that writes `-j${JOBS}` gets its number back (`UX-3060`): an emptied `JOBS` failed GNOME's
+meson elements, waf and bazel. Ninja's `jobserver_pool.py` runs its command on bga's pool, not on one of its own
+(`UX-3061`). `--trace-spine=auto` traces an element that runs bazel, whose actions the hook cannot see (`UX-3062`), and
+the report names the elements where they are missing or where bazel got no `--jobs` (`UX-3063`).
+
 `bga bundle --export --anonymize` writes a capture taken by this version again, with or without the jobserver (`UX-2592`,
 `UX-2230`, `UX-2710`). Before, it refused every one. A private plugin kind becomes a pseudonym (`UX-2712`), times
 shift by whole seconds so the reader's `bga analyze` agrees with yours (`UX-2711`), the raw logs no longer keep the real date (`UX-2714`), and a
@@ -151,6 +156,9 @@ a `buildbox-casd` behind a wrapper of any name is read, and what was missed is s
 A traced step no longer dies of the capture's own writes under `ulimit -f` (`UX-3002`), of a signal handler that opens a file on a
 small stack (`UX-3008`), or hangs when a cancelled thread exits (`UX-3009`); the last two hit traces without `--trace-opens` too.
 Paths that threads open at once are all logged (`UX-3003`), so a dependency only a multi-threaded linker reads is no longer called unused.
+
+On a served page, "What rebuilds if I touch this?" draws 25 elements at a time, nearest first, where an include that
+reaches most of a project drew them all (`UX-2940`).
 
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1

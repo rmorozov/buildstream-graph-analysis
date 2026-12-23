@@ -576,6 +576,26 @@ POLICIES = {
         "cpu_time.note": "F",
         "cpu_time.runq_note": "F",
         **{
+            f"cpu_time.sandbox_daemons.{key}": "C"
+            for key in (
+                "available",
+                "casd_cpu_us",
+                "cpu_us",
+                "daemon_reads",
+                "fuse_cpu_us",
+                "fuse_views",
+                "longest_find_gap_us",
+                "longest_gap_us",
+                "mean_gap_us",
+                "read_faults",
+                "sandboxes",
+                "unattributed_fuse_cpu_us",
+                "unread_us",
+            )
+        },
+        "cpu_time.sandbox_daemons.reason": "F",
+        **{f"cpu_time.sandbox_daemons.per_element.{_PER_ELEMENT}.{key}": "C" for key in ("fuse_cpu_us", "views")},
+        **{
             f"cpu_time.per_element.{_PER_ELEMENT}.{key}": "C"
             for key in (
                 "children_cpu_us",

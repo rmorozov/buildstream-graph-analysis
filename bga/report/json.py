@@ -109,6 +109,8 @@ def _run_level(block, keys):
     if not isinstance(block, dict) or not block.get("available"):
         return None
     out = {key: block[key] for key in keys if key in block}
+    if isinstance(out.get("sandbox_daemons"), dict):  # UX-2440: its per-element half is on the join rows
+        out["sandbox_daemons"] = {k: v for k, v in out["sandbox_daemons"].items() if k != "per_element"}
     if block.get("note"):
         out["note"] = block["note"]
     return out or None
@@ -578,8 +580,9 @@ def _add_plane2_join(data, result, section, by_kind):
     # `resource_pressure` is sums that may be; both notes say so,
     # and `UX-346`'s door is what puts a sentence in front of a
     # reader about to add two numbers that cannot be added.
+    cpu_keys = ('total_cpu_us', 'measured_processes', 'unmeasured_processes', 'spine_sourced_processes')
     for key, keep in (
-        ('cpu_time', ('total_cpu_us', 'measured_processes', 'unmeasured_processes', 'spine_sourced_processes')),
+        ('cpu_time', (*cpu_keys, 'sandbox_daemons')),
         ('peak_memory', ()),
         ('resource_pressure', ('measured', 'unmeasured')),
     ):

@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-1860 | **Found by:** UX-2371's reading (bga-bench run 50503098503) and UX-1860's re-read, 2026-12-21 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** test_the_sandbox_daemons_cpu_is_named.py
 
 ## Motivation
 
@@ -205,3 +205,53 @@ builders: `sh` 4.62 -> 5.11 s, fuse 5.20 -> 4.95 s for 4 elements).
 
 A capture whose element makes a write storm through the FUSE view reports the daemon's CPU, or says it was not
 measured.
+
+## Outcome
+
+**Gap measured** - this container, 4 cores, BuildStream 2.8.1; a toy project of four 60,000-line write storms and two
+spins, `bga capture run --raw-log --wrapped-log --run-dir ... -- bst --builders 2 build all.bst`. The traced half is
+all the report held at `7fcf16725`:
+
+```text
+Real CPU time (getrusage): 12.43s across 18 of 18 traced processes
+  storm-1.bst   1.40s CPU over 2.94s wall = 0.48 cores busy       spin-1.bst   4.68s CPU = 1.00 cores busy
+```
+
+**Close measured** - the same capture:
+
+```text
+Sandbox daemons: 5.07s CPU outside every element, up to 0.13s more not read
+cpu_us 5070000  casd 90000  fuse 4980000  unattributed 0  unread_us 130000  fuse_views 6  sandboxes 6
+daemon_reads 113  mean_gap_us 99819  longest_gap_us 100255  read_faults 0
+per_element: storm-1 1320000, storm-2 1240000, storm-3 1160000, storm-4 1260000 (spins: under a tick, no row)
+page: "The build cost 12.4 s of CPU, read from 18 processes; none went unmeasured. The sandbox daemons spent
+       5.1 s more, outside every element, and up to 130 ms more was not read."
+card: storm-1.bst  CPU burned 1.4 s  FUSE daemon CPU 1.3 s
+```
+
+**Mutation table** - each applied alone to the final code; the count is the run's own, of 27 tests with `bst` on PATH.
+
+| mutation | red |
+|---|---|
+| prune dropped; prune by exact comm; show's skip dropped | the tree test, 1 each |
+| re-find instead of re-read | 5, the killed-bst test among them |
+| find every 1 s | 2, six casds in turn among them |
+| any OSError is gone; sum rows, not the maximum | 1 each: failed read; largest reading |
+| unread dropped; every child subtracted | the unread test, 1 each |
+| second look dropped | the leaving-fuse test, 1 |
+| join by order; join on `""` | 2 each: the tree and the reader |
+| `dir_tag` before `resolved` | the tree test, 1 |
+| 0 for no casd; no fuse; no daemon | 1; 2; 1 |
+| teardown read dropped; write lock dropped; join unbounded | 1 each |
+| a tick's exception uncaught; a refused thread raises | 1; 2 |
+| not in the `with` line; no attach in the report | 2 each: the wiring test and the bst cell |
+| no terminal line; shim names no view; join row dropped | 1; 2; 2 |
+| no page sentence; no card row; the lead drops the block's pairs | the node test, 1 each |
+| `analyze` drops the block; keeps `per_element`; a block for an old file | 1 each |
+| the unjoined reason dropped | 1 |
+
+Built past the Decision's `Files:`: `bga/report/json.py` (without it `analyze` dropped the block and the page said
+"not measured"), the docs that count keys, and ci.yml's bst-tier pin (61 to 62). A fuse joins an element only where
+the invocation record is kept (`--wrapped-log`, `--run-dir`, `--invocation-log`); bare `capture run` publishes it
+all as unattributed and says why.
+

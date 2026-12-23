@@ -847,6 +847,19 @@ export function renderSummary(payload, hints) {
 const many = (n, noun, plural = `${noun}s`) =>
   `${n.toLocaleString("en-US")} ${n === 1 ? noun : plural}`;
 
+// `UX-2440`: casd and fuse burn CPU outside every element's tree; unread is said as a bound, unmeasured as such.
+function sandboxDaemonsSentence(daemons) {
+  const spent = daemons?.cpu_us, unread = daemons?.unread_us;
+  const more = typeof unread === "number" && unread > 0 ? quantity(unread, "duration_us") : null;
+  if (typeof spent !== "number") {
+    return " The sandbox daemons' CPU was not measured" + (more ? `; up to ${more} of it went unread.` : ".");
+  }
+  const fuse = typeof daemons.fuse_cpu_us === "number" ? "" : "; no buildbox-fuse CPU was read";
+  return ` The sandbox daemons spent ${quantity(spent, "duration_us")} more, outside every element${fuse}`
+    + (typeof unread !== "number" ? "; what else they spent is not known."
+      : more ? `, and up to ${more} more was not read.` : ".");
+}
+
 /**
  * `UX-1151`: each Plane 2 section's answer, one sentence read off
  * published fields - a sum or a max over a published column at most.
@@ -877,7 +890,7 @@ export const SECTION_ANSWERS = {
     return `${many(count, "element")} ran for less than half${grid}, `
       + "so their durations publish as zero: unmeasurable, not instantaneous.";
   },
-  cpu_time(value) {
+  cpu_time(value, payload) {
     const total = value?.total_cpu_us;
     const measured = value?.measured_processes;
     if (typeof total !== "number" || typeof measured !== "number") return null;
@@ -885,7 +898,9 @@ export const SECTION_ANSWERS = {
     return `The build cost ${quantity(total, "duration_us")} of CPU, read from `
       + `${many(measured, "process", "processes")}`
       + (typeof lost === "number"
-        ? (lost === 0 ? "; none went unmeasured." : `; ${lost} could not be read.`) : ".");
+        ? (lost === 0 ? "; none went unmeasured." : `; ${lost} could not be read.`) : ".")
+      // Off the payload, not `value`: a member the lead reads is a pair it drops, and the block's details stay drawn.
+      + sandboxDaemonsSentence(payload?.cpu_time?.sandbox_daemons);
   },
   binary_cost(rows, payload) {
     // UX-1247: the answer is by_binary's first row, the analyzer's own ranking.

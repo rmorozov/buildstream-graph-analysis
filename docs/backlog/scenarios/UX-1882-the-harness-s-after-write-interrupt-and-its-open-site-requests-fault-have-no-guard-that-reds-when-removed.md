@@ -20,17 +20,19 @@ mutation: the open-site requests fault `< FILE_P` -> `< 0`     175 passed (survi
 Forced at every non-`_send_home` stop-thread write over seeds 0-599, 48 after-writes landed and all were green, so no
 defect hides there today; nothing would say if the placement stopped landing.
 
+`UX-2611` removed `requests.jsonl` with the admission broker, so the second mutation has nothing left to survive in; the
+after-write placement is what remains.
+
 ## Decomposition
 
 surfaces: `tests/jobserver_harness.py`, `tests/unit/test_the_pool_never_holds_more_than_its_ceiling.py`
 guards: the reach test counts each placement by its own key
-gap: one landed-count key covers two placements each
+gap: one landed-count key covers two placements
 track: bounded
 
 ## Required Fix
 
-Count `stop interrupt after` per call (`read`, `write`) and `<kind> requests` per route (`world`, `open`), and have
-the reach test assert each lands over the tier's seeds; raise the write odds if the tier lands none.
+Count `stop interrupt after` per call (`read`, `write`), and have the reach test assert each lands over the tier's seeds; raise the write odds if the tier lands none.
 
 ## Out of Scope
 
@@ -38,4 +40,4 @@ What a landed after-write finds (file it as its own row).
 
 ## Acceptance Test
 
-Each of the two survivor mutations above reds the reach test.
+The first survivor mutation above reds the reach test.

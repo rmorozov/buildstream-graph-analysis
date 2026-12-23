@@ -1,5 +1,5 @@
 """UX-1511: each pool fd is closed once - never under a live pool thread that may use it, never twice,
-never left open. A walk of the real `run_traced_build`, one fault per case, 23 distinct: EMFILE at the
+never left open. A walk of the real `run_traced_build`, one fault per case, 18 distinct: EMFILE at the
 k-th proxy, a worker's step held past its join, ENOSPC on each status dump, the FIFO unlink raising, an
 interrupt in the build, one in a report step after `copy_out`, one from `PoolController.start` inside
 `Pool.__enter__` (the tracer's `except KeyboardInterrupt` catches only the build's); UX-1526: one from
@@ -22,18 +22,16 @@ import pytest
 from tests import jobserver_harness
 from tools import bst_native_build_tracer as tracer
 from tools.jobserver import _io, broker, controller
-from tools.jobserver import admission as admission_mod
 from tools.jobserver import shutdown as shutdown_mod
 
 ELEMENTS = {"leaf-a.bst": "cmake", "giant.bst": "cmake"}
-PROXIES = 2 * len(ELEMENTS)  # a build proxy and an admission proxy each
-STATUS = ("jobserver_status_path", "broker_status_path", "admission_status_path")
+PROXIES = len(ELEMENTS)
+STATUS = ("jobserver_status_path", "broker_status_path")
 HELD = {
     "controller": (controller.PoolController, "tick"),
     "broker": (broker.Broker, "poll"),
-    "admission": (admission_mod.AdmissionBroker, "tick"),
 }
-STEPS = {"admission": admission_mod.AdmissionBroker, "pool": controller.PoolController, "broker": broker.Broker}
+STEPS = {"pool": controller.PoolController, "broker": broker.Broker}
 FAULTS = {
     "emfile": range(1, PROXIES + 1),
     "held": sorted(HELD),
@@ -45,12 +43,12 @@ FAULTS = {
     "stop_interrupt": sorted(STEPS),
     "begin_interrupt": [None],
     "interrupt_unlink": [None],
-    "close_interrupt": [("before", 1), ("before", 3), ("after", 2), ("after", 4)],
+    "close_interrupt": [("before", 1), ("before", 3), ("after", 2), ("after", 3)],
 }
 INTERRUPTED = ("report_interrupt", "start_interrupt", "stop_interrupt", "begin_interrupt", "close_interrupt")
 
 
-CASES = [(kind, arg) for kind in sorted(FAULTS) for arg in FAULTS[kind]]  # 19, each once
+CASES = [(kind, arg) for kind in sorted(FAULTS) for arg in FAULTS[kind]]  # each once
 
 
 def fault(seed: int) -> tuple:
@@ -147,13 +145,13 @@ class Books:
 
 
 def _capture(tmp_path, monkeypatch, popen, **kwargs):
-    monkeypatch.setenv("BGA_ADMISSION", "1")
     for name in ("compile_hook", "compile_token", "compile_jsgate", "probe_bwrap_shim"):
         monkeypatch.setattr(tracer, name, lambda _path: None)
     monkeypatch.setattr(tracer, "install_bwrap_shim", lambda _dir: "/usr/bin/bwrap")
-    monkeypatch.setattr(tracer, "read_cached_build_log", lambda argv, project_dir: None)
     monkeypatch.setattr(tracer.subprocess, "Popen", popen)
     (tmp_path / "proj").mkdir(exist_ok=True)
+    (tmp_path / "plan.json").write_text("{}", encoding="utf-8")
+    kwargs["plan_path"] = str(tmp_path / "plan.json")  # a plan starts the Broker
     deps = dict.fromkeys(ELEMENTS, [])
     trace = str(tmp_path / "trace.log")
     project = str(tmp_path / "proj")
@@ -315,7 +313,7 @@ def test_the_tracer_stops_the_pool_once_and_copies_its_ledger_out_after(tmp_path
     monkeypatch.setattr(shutdown_mod.PoolShutdown, "_step", step)
     ledger = tmp_path / "ledger.jsonl"
     assert _capture(tmp_path, monkeypatch, _Build(), jobserver_ledger_path=str(ledger)) == 0
-    assert steps == ["admission", "pool", "broker"], "each step once, in PoolShutdown's one order"
+    assert steps == ["pool", "broker"], "each step once, in PoolShutdown's one order"
     finals = [
         row["source"]
         for row in map(json.loads, filter(str.strip, ledger.read_text().splitlines()))

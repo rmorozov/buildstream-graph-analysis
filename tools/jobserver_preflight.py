@@ -18,8 +18,7 @@ from .bst_native_build_tracer import (
     _cmd_targets,
     _declared_jobserver_env,
     _public_auth_style,
-    admission_enabled,
-    fit_target,
+    admission_refusal,
     kind_job_env,
     read_build_memory,
     read_host_samples,
@@ -324,7 +323,6 @@ def read_host() -> dict:
         "cpus": usable_cpus(),
         "host_cpus": os.cpu_count() or 1,
         "nofile_soft": resource.getrlimit(resource.RLIMIT_NOFILE)[0],
-        "fit_sets": 2 if admission_enabled() else 0,  # the tracer's fit runs only under a plan or admission
         "nofile_hard": resource.getrlimit(resource.RLIMIT_NOFILE)[1],
         "memory": memory,
         "bound_by": bound_by,
@@ -371,31 +369,26 @@ def host_checks(count: int, max_jobs: int, host: dict, baseline: Optional[str]) 
             _check("jobserver-cpus", WARN, said, "--jobserver-capacity N, N at most the usable CPUs", row="UX-1662")
         )
     hard = host["nofile_hard"]
-    plan, admission = count + SPARE_FDS, 2 * count + SPARE_FDS
-    if hard != resource.RLIM_INFINITY and admission > hard:
+    plan = count + SPARE_FDS
+    if hard != resource.RLIM_INFINITY and plan > hard:
         said = (
-            f"{count} elements need at least {plan} open files under --plan and {admission} under admission "
+            f"{count} elements need at least {plan} open files under --plan "
             f"(a lower bound, the doctor's own descriptors uncounted); the hard limit is {hard}"
         )
         remedy = "raise the hard limit (`ulimit -Hn`) or capture fewer elements"
-        checks.append(_check("jobserver-fds", FAIL if plan > hard else WARN, said, remedy, row="UX-1464"))
-    return [*checks, *_subpool_check(count, host), _memory_check(host, baseline)]
+        checks.append(_check("jobserver-fds", FAIL, said, remedy, row="UX-1464"))
+    return [*checks, *_subpool_check(host), _memory_check(host, baseline)]
 
 
-def _subpool_check(count: int, host: dict) -> list:
-    """UX-1942: a relay's `fifo:` sub-pool needs fd SUBPOOL_FD under the soft limit the capture's fit leaves."""
+def _subpool_check(host: dict) -> list:
+    """UX-1942: a relay's `fifo:` sub-pool needs fd SUBPOOL_FD under the soft limit."""
     fd, why = subpool_fd()
     if fd is None:
         return [_check("jobserver-fds", SKIP, f"the sub-pool's fd is unread: {why}", row="UX-1942")]
     inf = resource.RLIM_INFINITY
     hard = host["nofile_hard"]
     soft = host["nofile_soft"]
-    if soft == inf:
-        return []
-    if host["fit_sets"]:
-        target = fit_target(count, host["fit_sets"])
-        soft = max(soft, target if hard == inf else min(hard, target))
-    if soft > fd:
+    if soft == inf or soft > fd:
         return []
     binds = hard != inf and hard <= fd
     said = (
@@ -441,14 +434,16 @@ def _element_checks(elements: list, unread: dict, declared: Optional[str] = None
 def preflight(
     project_dir: str, cmd: Optional[list] = None, baseline: Optional[str] = None, show=None, host=None
 ) -> list:
+    removed = admission_refusal("auto")
+    refused = [_check("jobserver-admission", FAIL, removed, "unset BGA_ADMISSION", row="UX-2611")] if removed else []
     elements, error = (show or read_show)(project_dir, cmd)
     if elements is None:
         said = f"the project did not load: {error}"
-        return [_check("jobserver-show", FAIL, said, "fix the project first: `bga doctor PROJECT`")]
+        return [*refused, _check("jobserver-show", FAIL, said, "fix the project first: `bga doctor PROJECT`")]
     reading, given, unread = (host or read_host)(), _max_jobs(cmd), {}
     max_jobs = given or reading["host_cpus"]
     declared = _declared_jobserver_env(project_dir) if max_jobs > 1 else None
-    checks = _element_checks(elements, unread, declared)
+    checks = refused + _element_checks(elements, unread, declared)
     unreadable = project_conf_variables(project_dir)[1] if max_jobs > 1 else None
     if unreadable:  # UX-2014: the declaration reads as absent, and the reader is told why
         said = f"could not read project.conf, so no `bga-jobserver-env` is declared: {unreadable}"

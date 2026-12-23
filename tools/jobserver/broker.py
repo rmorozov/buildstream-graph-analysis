@@ -118,7 +118,6 @@ class Broker:
 
     surplus = 0  # UX-1454: tokens clients returned beyond their grant, kept out of the vault
     _peer_unknown: Optional[str] = None  # UX-1462 review 4: set by `stop`
-    _peer_unsent = 0
     clock = staticmethod(time.monotonic)  # UX-1517: a guard scripts it
 
     def __init__(
@@ -863,9 +862,8 @@ class Broker:
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
-    def stop(self, peer_unknown: Optional[str] = None, peer_unsent: int = 0) -> None:
-        """UX-1462 review 4: `peer_unknown` why another vault writer may still move tokens; `peer_unsent`
-        the admission broker's tokens the vault refused back - owed in this row, the last."""
+    def stop(self, peer_unknown: Optional[str] = None) -> None:
+        """UX-1462 review 4: `peer_unknown` why another vault writer may still move tokens."""
         if not self._stop.is_set():  # UX-1701: set before the step; `set` takes the lock an interrupt strands
             self._stop.set()
         if self._thread is not None:
@@ -873,7 +871,7 @@ class Broker:
             if self._thread.is_alive():
                 self._thread.join(timeout=2 * _STOP_GRACE_S)
             self.stopped = not self._thread.is_alive()
-        self._peer_unknown, self._peer_unsent = peer_unknown, peer_unsent
+        self._peer_unknown = peer_unknown
         if not self.stopped or peer_unknown:  # UX-1462 review 3: a writer may be mid-move - touch nothing
             self._write_final()
             return
@@ -918,7 +916,7 @@ class Broker:
             return
         lent, pool = sum(self.granted.values()), controller.get("pool")
         dead, outstanding = _dead_and_live(holders, self._dead_unpaid)
-        debt = sum(sum(owed.values()) for owed in self.debt.values()) + self.unsent + dead + self._peer_unsent
+        debt = sum(sum(owed.values()) for owed in self.debt.values()) + self.unsent + dead
         surplus = controller.get("surplus", 0) + self.surplus  # UX-1462 review 3: a minted token never balances
         surplus = surplus if pool is None else max(surplus, vault - pool)  # UX-1512 review: what it read
         forgotten = _forgotten_fields(self._holders)  # UX-1642: a restart's forgotten holders leave the books unread

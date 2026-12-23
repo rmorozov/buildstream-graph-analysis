@@ -4,10 +4,10 @@ outside the table with no composed width sets each declared `NAME`."""
 import json
 import os
 
+from tests.unit.test_a_junctioned_decision_keeps_its_project import _stub_shim
 from tests.unit.test_a_nameless_make_sandbox_joins_through_its_makeflags import AUTH, _argv
 from tests.unit.test_bwrap_shim import _decide_through_the_real_gate, _fake_bwrap_with_make
 from tests.unit.test_the_lto_link_survives_the_jobserver import BIND_DST, _setenv_values
-from tests.unit.test_the_tracer_creates_the_admission_pool import _stub_shim
 from tools import bst_native_build_tracer as tracer
 from tools.bst_native_build_tracer import _declared_jobserver_env
 from tools.native_trace.bwrap_shim import (

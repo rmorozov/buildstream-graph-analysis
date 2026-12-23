@@ -182,7 +182,7 @@ def test_every_controller_action_is_in_the_protocol_and_the_reverse():
 
 def test_the_derivation_reads_each_kind_of_writer():
     kinds = written_kinds()
-    assert {"acquire", "admission_wait", "final"} <= kinds, kinds  # the helper, the shim, the pool
+    assert {"acquire", "grant", "final"} <= kinds, kinds  # the helper, the broker, the pool
     assert {"acquire", "release", "unavailable"} <= written_kinds([REPO / C_WRITERS[0]])
     assert "unavailable" in written_kinds([REPO / SHELL_WRITER_DIRS[0] / "_common.sh"])
     assert {"hold", "add", "withdraw", "withdraw_held"} <= written_actions()

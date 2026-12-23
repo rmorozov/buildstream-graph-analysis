@@ -16,7 +16,6 @@ import yaml
 from bga import cli
 from bga.correlate import compute_jobserver_per_element
 from tests.unit.test_bwrap_shim import REAL_BWRAP_ARGV
-from tests.unit.test_the_tracer_creates_the_admission_pool import _stub_shim
 from tools import bst_native_build_tracer as tracer
 from tools.bst_native_build_tracer import (
     FIELD_SEP,
@@ -120,7 +119,7 @@ def test_the_show_parse_keys_each_work_directory():
         _record("rooted.bst", "/buildstream/p/rooted.bst", cwd="/"),
         _record("twin1.bst", "/buildstream/p/twin.bst"),
         _record("twin2.bst", "/buildstream/p/twin.bst"),
-    )[5]
+    )[4]
     assert roots["buildstream/p/a.bst"] == ["a.bst", "script.bst"]  # a script's cwd is its own claim
     assert roots["buildstream/q/a.bst"] == ["j.bst:a.bst"]
     assert roots["buildstream/a b/quoted.bst"] == ["quoted.bst"]
@@ -185,6 +184,13 @@ def test_the_flat_map_stands_with_no_by_root_table(tmp_path):
     shim = _Shim(tmp_path)
     shim.run(_argv("buildstream/b/zlib.bst"), BST_TRACE_ELEMENT_AUTH_MAP=_table(tmp_path, {"zlib.bst": "fd"}, "f.json"))
     assert shim.rows()[0]["forced_by"] == "annotation"
+
+
+def _stub_shim(monkeypatch):
+    for name in ("compile_hook", "compile_token", "compile_jsgate", "probe_bwrap_shim"):
+        monkeypatch.setattr(tracer, name, lambda _path: None)
+    monkeypatch.setattr(tracer, "install_bwrap_shim", lambda _dir: "/usr/bin/bwrap")
+    monkeypatch.setattr(tracer, "write_bwrap_shim", lambda d: os.path.join(d, "bwrap"))
 
 
 def _composed_env(tmp_path, monkeypatch, roots, auth_map, jobserver=4, stale=False, deps=None, **extra):
@@ -460,7 +466,7 @@ def _walk(tmp_path, seed):
     show = _show(
         *(_record(e["full"], e["root"], e["subdir"], public=public[e["style"]]) for e in elements if not e["omitted"])
     )
-    roots, flat = show[5], show[2]
+    roots, flat = show[4], show[2]
     shim = _Shim(tmp_path)
     by_root = _table(tmp_path, auth_by_root(roots, flat))
     kinds = _table(tmp_path, {e["rel"] + ("/sub/d" if e["subdir"] else ""): "cmake" for e in elements}, "k.json")
@@ -487,7 +493,7 @@ def _spelling(element):
 @pytest.mark.parametrize("seed", range(8))
 def test_a_seeded_walk_keys_every_row_to_the_uid_that_alone_owns_its_root(tmp_path, seed):
     elements, runs, show, shim = _walk(tmp_path, seed)
-    roots, flat, owners = show[5], show[2], _owners(elements)
+    roots, flat, owners = show[4], show[2], _owners(elements)
     live = shim.log.read_bytes() if shim.log.exists() else b""
     out = tmp_path / "copy.jsonl"
     fifo = str(tmp_path / "jobserver.fifo")
@@ -583,7 +589,7 @@ def test_an_annotation_read_through_the_show_warns_for_neither_spelling():
 
 
 def _warnings(show, rows, glob=None):
-    _, _, auth, deps, _, roots = show
+    _, _, auth, deps, roots = show
     lines = forced_auth_summary(rows, glob, tracer.annotations_by_name(auth, deps), roots, False)
     return [line for line in lines if line.startswith("Warning")]
 

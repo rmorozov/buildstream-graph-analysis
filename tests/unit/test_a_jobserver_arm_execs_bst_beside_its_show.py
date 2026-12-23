@@ -305,14 +305,12 @@ class TestTheGateKeepsTheShowFirst:
         cmd = ["bst", "-C", "sub", "build", "x.bst"]
         assert beside_mod.serial_reason(str(tmp_path), cmd, ["x.bst"]) == "option"
 
-    @pytest.mark.parametrize("which", ["plan", "admission", "patch"])
-    def test_a_plan_admission_or_patch_keeps_the_show_first(self, project, monkeypatch, which):
+    @pytest.mark.parametrize("which", ["plan", "patch"])
+    def test_a_plan_or_patch_keeps_the_show_first(self, project, which):
         proj, bst = project
-        monkeypatch.setenv("BGA_ADMISSION", "1" if which == "admission" else "0")
         cmd = [str(bst), "build", "all.bst"]
         cmd = tracer.Launched(cmd, cmd) if which == "patch" else cmd
         assert tracer.show_beside_for(str(proj), cmd, 8, "plan.json" if which == "plan" else None) is None
-        monkeypatch.setenv("BGA_ADMISSION", "0")
         assert tracer.show_beside_for(str(proj), [str(bst), "build", "all.bst"], 8, None) is not None
 
     @pytest.mark.parametrize("conf", ["", OPTION], ids=["beside", "option"])
@@ -321,7 +319,7 @@ class TestTheGateKeepsTheShowFirst:
         (proj / "project.conf").write_text("name: p\n" + conf)
         calls, seen = [], {}
         monkeypatch.setattr(
-            tracer, "read_jobserver_metadata_for_build", lambda *a: calls.append(a) or (4, None, None, {}, {}, {})
+            tracer, "read_jobserver_metadata_for_build", lambda *a: calls.append(a) or (4, None, None, {}, {})
         )
         monkeypatch.setattr(tracer, "run_traced_build", lambda *a, **kw: seen.update(kw) or 0)
         raw_log = proj / "raw.log"

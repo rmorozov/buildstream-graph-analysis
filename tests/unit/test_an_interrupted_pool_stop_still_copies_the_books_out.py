@@ -343,7 +343,7 @@ def test_an_interrupt_in_the_scratch_removal_of_an_uninterrupted_capture_is_stil
 
 
 def _stopped():
-    return types.SimpleNamespace(controller_stopped=True, broker=None, admission_grants=0)
+    return types.SimpleNamespace(controller_stopped=True, broker=None)
 
 
 def test_a_status_path_that_is_a_fifo_is_written_never_replaced(tmp_path):
@@ -351,7 +351,7 @@ def test_a_status_path_that_is_a_fifo_is_written_never_replaced(tmp_path):
     os.mkfifo(path)
     reader = os.open(path, os.O_RDONLY | os.O_NONBLOCK)  # the writer's open needs one
     try:
-        tracer._write_pool_status(_stopped(), (str(path), None, None), (None, None, None))
+        tracer._write_pool_status(_stopped(), str(path), None)
         assert stat.S_ISFIFO(os.stat(path).st_mode), "a FIFO the user named is still one"
         assert json.loads(os.read(reader, 4096)) == {"controller_stopped": True}
     finally:
@@ -362,14 +362,14 @@ def test_a_status_path_that_is_a_symlink_keeps_its_link_and_updates_what_it_name
     real, link = tmp_path / "real.json", tmp_path / "status.json"
     real.write_text("{}", encoding="utf-8")
     link.symlink_to(real)
-    tracer._write_pool_status(_stopped(), (str(link), None, None), (None, None, None))
+    tracer._write_pool_status(_stopped(), str(link), None)
     assert link.is_symlink(), "the link is not replaced by a file"
     assert json.loads(real.read_text(encoding="utf-8")) == {"controller_stopped": True}
     assert not list(tmp_path.glob("*.tmp"))
 
 
 def _dumped(path):
-    tracer._write_pool_status(_stopped(), (str(path), None, None), (None, None, None))
+    tracer._write_pool_status(_stopped(), str(path), None)
 
 
 def test_a_stale_temp_file_of_the_same_pid_neither_blocks_the_dump_nor_is_removed(tmp_path):
@@ -421,8 +421,8 @@ import sys
 sys.path.insert(0, {repo!r})
 import types
 from tools import bst_native_build_tracer as tracer
-stopped = types.SimpleNamespace(controller_stopped=True, broker=None, admission_grants=0)
-tracer._write_pool_status(stopped, ({path!r}, None, None), (None, None, None))
+stopped = types.SimpleNamespace(controller_stopped=True, broker=None)
+tracer._write_pool_status(stopped, {path!r}, None)
 """
 
 
@@ -473,16 +473,13 @@ def test_a_status_file_of_another_user_in_a_sticky_directory_is_still_written(wo
 
 
 def test_a_failed_dump_leaves_no_file_the_ledger_could_read_as_this_runs(tmp_path, monkeypatch):
-    from tools.jobserver import ledger
-
-    path = tmp_path / "admission_status.json"
-    path.write_text(json.dumps({"pool_size": 8, "wait_total_us": 1, "ranked_grants": 2, "ranking_source": "x"}))
+    path = tmp_path / "status.json"
+    path.write_text(json.dumps({"controller_stopped": False}))
     refuse_a_dump(monkeypatch, str(path))
     with pytest.raises(OSError) as raised:
         _dumped(path)
     assert raised.value.errno == errno.ENOSPC and raised.value.filename == str(path), "a kernel ENOSPC names nothing"
     assert not path.exists(), "the previous run's file is not left to read as this run's"
-    assert ledger._admission_pool_block(str(path)) is None
 
 
 def test_a_root_capture_leaves_a_users_status_file_the_users(world_dir):

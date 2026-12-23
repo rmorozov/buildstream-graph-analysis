@@ -38,8 +38,9 @@ bga bundle --export @last --anonymize -o share.bga-bundle.tar.gz
 Every element name, path, URL, ref and the hostname becomes a keyed
 pseudonym, equal names staying equal; content hashes are re-keyed,
 credentials dropped, and times shifted to 2000-01-01 with every delta
-exact, in the raw logs too. A time of day a build prints and the
-host's time since boot stay. Durations, counts, the host's shape
+exact, the capture's own stamps in the raw logs too. Any other date in
+a log reads 2000-01-01 and keeps no delta. A time of day a build prints
+and the host's time since boot stay. Durations, counts, the host's shape
 and public tool names are kept, so the joins, the critical path and the
 findings built on them still compute. The graph's shape alone can
 still identify a project.

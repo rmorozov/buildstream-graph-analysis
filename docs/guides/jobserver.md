@@ -359,8 +359,8 @@ cores less the wide element's `max-jobs`) is for runs without the patch.
 
 **This order is off while memory is the limit.** A free slot then starts the next ready element and does not widen one
 that is building, because that one may be the element whose jobs do not fit. It is the limit when the largest job any
-running element has shown, times the slots plus two, is more than the memory there is: on 124 GB and 32 slots, one job
-above about 3.6 GB. One large link is enough, and it lasts until that element ends. Memory pressure sets it too, until every element that ran
+running element has shown, times the slots plus one, is more than the memory there is: on 124 GB and 32 slots, one job
+above about 3.75 GB. One large link is enough, and it lasts until that element ends. Memory pressure sets it too, until every element that ran
 at the time has ended and the pool has its slots back; a build with fewer builders than slots may stay so to its end
 (`UX-2658`). In a model of a 316-element build with its large links last it was on for 1 to 8% of the time; of
 one whose widest element links early, 75%, with that element and the other wide one as narrow as before `UX-2670` (4.5 jobs

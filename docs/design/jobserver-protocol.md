@@ -52,7 +52,7 @@ clock, so the writer and the auditor each subtract their own `/proc/self/timens_
 boottime offset: every `start` is on the initial namespace's clock (an offset of part of
 a tick: no `start`, and the auditor cannot tell). A row without `start` (no `/proc`) keys
 `(pid, inv, pidns)`. A holder is gone when `kill(pid, 0)`
-finds no process (or finds a zombie, state `Z`, which holds no token), or a host
+finds no process (or finds a zombie, state `Z`, which holds no token; for a `make-relay` row that is not enough, `UX-2043`), or a host
 holder's pid answers with another `start`, or its
 sandbox invocation is gone, or its fully inventoried namespace no longer lists
 it; any other answer is "cannot tell" and nothing is refunded.
@@ -96,7 +96,7 @@ A control row has no `event`: `t_us`, `busy_cores`, `psi_some10`, `psi_mem10`,
 `PoolController.tick`; `cause` is one of the closed set below and `reason` is its free text (it embeds numbers).
 
 `UX-2140`: `own` and `target` are read at the tick's start (after a ticket's booking), `null` when unknown; a
-booked ticket's row also carries `from: ticket` (`UX-2221`). Under `--bst-patch jobserver`
+booked ticket's row also carries `from: ticket` (`UX-2221`), a patched pool's `scarce` (`UX-2670`). Under `--bst-patch jobserver`
 `own` is `pool + 1` (every job the pool's clients run is a token or bst's floating slot) and `target` is
 `capacity`. Otherwise `own` is `pool` plus the live unpinned sandboxes and `target` is `min(capacity, the sum of
 their max_jobs)`, from the decisions file: a row is live when its `pid`'s starttime, less this process's boottime
@@ -132,7 +132,7 @@ headroom). Under the patch a decision row is live while its `pid` has its `start
 - **Who gets a freed token while memory binds** (`UX-2670`). Past bst's floor a freed token rests in the vault for up to
   two graces, then usually widens a running make. That is wrong twice while memory binds: the make may be the giant whose
   jobs do not fit, and the gate takes a resting token as unread. So the controller writes `1`, and bst starts a build
-  with every token, as before the floor. Memory binds while `pool + 3` of the largest job a live element has shown do not
+  with every token, as before the floor. Memory binds while `pool + 2` of the largest job a live element has shown do not
   fit; from memory pressure until every element that ran then has ended; and from a memory withdraw until the pool is as
   wide as before it, or as the capacity. An unread token is taken only once the byte has said `1` for a tick.
 - **What lets one more in, under the patch.** No token is added while two of the largest job, running or finished, pass what is free, or the pool one wider is over.
@@ -189,11 +189,11 @@ a `leaked` or `closed` row from `tools/jobserver/` carries each only when non-em
 | `memory_withheld` | `Broker` | `broker.py` | `element`, `tokens`, `mem_available`, `peak_rss`, `reserved`, `t`: a grant refused for memory |
 | `drain` | `Broker` | `broker.py` | `element`, `tokens`, `t`, `shortfall`: the first refill of a proxy's unspent tokens to the vault |
 | `repaid` | `Broker` | `broker.py` | `element`, `tokens`, `t`, `cause`: a later landing of a refill whose first attempt fell short |
-| `closed` | `Broker` | `broker.py` | `element`, `tool`, `pid`, `tokens`, `cause` (`sandbox_exit`; `foreign_fifo` from the audit, one row per leading run of one source on a key: a zero-token hold rides the run after it, `UX-1834`), `t`, `inv`, `pidns`, `start`, `seq`, `of`: closes a holder the exit refund already paid, or one that drew from no pool of ours (`foreign_fifo`, never refunded): the pool its `fifo` names decides (`UX-1721`, `UX-1835`), a row without one its own `element`, else its pid in the trace's map (a host pid); on one key an untagged hold closes only behind older untagged ones of the same sandbox, as every reader closes them oldest first. After a decisions restart, or while the exit's missing tokens are `unclaimed`, it waits for that refund to commit (`UX-1663`); a live holder's hold stays open until the stop pays it (`UX-2083`) |
+| `closed` | `Broker` | `broker.py` | `element`, `tool`, `pid`, `tokens`, `cause` (`sandbox_exit`; `foreign_fifo` from the audit, one row per leading run of one source on a key: a zero-token hold rides the run after it, `UX-1834`), `t`, `inv`, `pidns`, `start`, `seq`, `of`: closes a holder the exit refund already paid, or one that drew from no pool of ours (`foreign_fifo`, never refunded): the pool its `fifo` names decides (`UX-1721`, `UX-1835`), a row without one its own `element`, else its pid in the trace's map (a host pid); on one key an untagged hold closes only behind older untagged ones of the same sandbox, as every reader closes them oldest first. After a decisions restart, or while the exit's missing tokens are `unclaimed`, it waits for that refund to commit (`UX-1663`); a live holder's hold stays open until its release, its death or the stop (`UX-2083`) |
 | `leaked` | leak audit, `Broker` | `controller.py`, `broker.py` | `pid`, `tokens`, `t`, `inv`, `pidns`, `start`, `seq`, `of`, `shortfall`, and by writer: controller audit `tool`, no `element`; broker audit of a running element's holder `element`, no `tool`; broker audit of any other holder `tool`, `element: null`; sandbox exit `element`, `pid: null`, no `tool`. Refilled tokens of a holder that never closed; a proxy's run goes back into it only while its element runs and has never exited, or was lent that token by a claim (`UX-2083`), else an exit pays it and the run is `closed` (`UX-1832`) |
 | `surplus` | `PoolController`, `Broker` | `controller.py`, `broker.py` | controller: `tokens`, `pool`, `t`, once per growth; broker: `element`, `tokens`, `t`. Tokens that exist beyond what was lent: minted by a client, never absorbed |
 | `shortfall` | `Broker`, `AdmissionBroker` | `broker.py`, `admission.py` | `tokens`, `t`: tokens read off the vault that it refused back, held and sent again |
-| `claimed` | `Broker` | `broker.py` | `element`, `tokens`, `t`: tokens a drain found missing from the proxy, lent again to a sandbox of the element whose row was read after it; unclaimed after one more decisions read with none live, they are a gone holder's `leaked` |
+| `claimed` | `Broker` | `broker.py` | `element`, `tokens`, `t`: tokens a drain found missing from the proxy, lent again to a sandbox of the element whose row was read after it; unclaimed after one more decisions read with none live, they are a gone holder's `leaked`, less what a live holder of the proxy has (`UX-2083`) |
 | `decisions_unread` | `Broker` | `broker.py` | `polls`, `markers`, `t`: the decisions file unreadable for `polls` polls in a row; the `markers` listed are applied without their rows from then on |
 | `malformed_rows` | `Broker`, `AdmissionBroker`, `PoolController` | `broker.py`, `admission.py`, `controller.py` | `file` (`decisions` or `requests`), `rows`, `t`: complete lines of that shim file that are no JSON object - a short write's remnant joined to the next row, both lost; `file: ledger` (`UX-1536`), once at stop by the verdict's owner: ledger lines the holder tail lost, a newline-free run past 1 MiB among them |
 | `error` | every worker loop, `PoolShutdown` | `_io.py`, `shutdown.py` | `loop` (`pool`, `audit`, `broker`, `admission`, or `<loop>-stop`), `error` (cut at 200 characters), `t`, `repeats` when the same error recurred |

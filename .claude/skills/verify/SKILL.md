@@ -123,8 +123,8 @@ beats scrolling a log for the first `FAILED`.
 python3 tools/dev_junit_tail.py <junit.xml from the red run>
 ```
 
-`UX-589` is open on it reading a junit an earlier run wrote, so
-check the file's mtime against the run before trusting the names.
+Its last line says whose junit it read, with its totals and age
+(`UX-589`): match them to the suite's summary before trusting the names.
 
 ### When CI's drift step is red and the file really did get slower
 

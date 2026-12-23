@@ -1536,15 +1536,16 @@ class ElementCpuSampler:
                 self._handle.close()
         return False
 
-    def _write(self, row: dict) -> None:
+    def _write(self, row: dict) -> bool:
         if self._handle is None:
-            return
+            return False
         with self._lock:
             try:
                 self._handle.write(json.dumps(row, separators=(",", ":")) + "\n")
                 self._handle.flush()
             except (OSError, ValueError):
-                pass
+                return False
+        return True
 
     def _follow(self) -> None:
         roots, self._offset = follow_sandbox_roots(self.decisions_path, self._offset)

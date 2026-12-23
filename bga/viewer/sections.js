@@ -848,16 +848,18 @@ const many = (n, noun, plural = `${noun}s`) =>
   `${n.toLocaleString("en-US")} ${n === 1 ? noun : plural}`;
 
 // `UX-2440`: casd and fuse burn CPU outside every element's tree; unread is said as a bound, unmeasured as such.
-function sandboxDaemonsSentence(daemons) {
+function sandboxDaemonsSentence(daemons, more = " more") {
+  const who = "BuildStream's sandbox daemons (buildbox-fuse serves each sandbox's files, buildbox-casd the cache)";
   const spent = daemons?.cpu_us, unread = daemons?.unread_us;
-  const more = typeof unread === "number" && unread > 0 ? quantity(unread, "duration_us") : null;
+  const left = typeof unread === "number" && unread > 0 ? quantity(unread, "duration_us") : null;
   if (typeof spent !== "number") {
-    return " The sandbox daemons' CPU was not measured" + (more ? `; up to ${more} of it went unread.` : ".");
+    return ` ${who}: CPU not measured, ${daemons?.reason ?? "this report holds no reading of them"}`
+      + (left ? `; up to ${left} of it went unread.` : ".");
   }
   const fuse = typeof daemons.fuse_cpu_us === "number" ? "" : "; no buildbox-fuse CPU was read";
-  return ` The sandbox daemons spent ${quantity(spent, "duration_us")} more, outside every element${fuse}`
+  return ` ${who} spent ${quantity(spent, "duration_us")}${more}, in no element's figure${fuse}`
     + (typeof unread !== "number" ? "; what else they spent is not known."
-      : more ? `, and up to ${more} more was not read.` : ".");
+      : left ? `, and up to ${left} more was not read.` : ".");
 }
 
 /**
@@ -893,14 +895,17 @@ export const SECTION_ANSWERS = {
   cpu_time(value, payload) {
     const total = value?.total_cpu_us;
     const measured = value?.measured_processes;
-    if (typeof total !== "number" || typeof measured !== "number") return null;
+    const daemons = payload?.cpu_time?.sandbox_daemons;
+    if (typeof total !== "number" || typeof measured !== "number") {
+      return value?.available === false ? `No process's CPU was measured.${sandboxDaemonsSentence(daemons, "")}` : null;
+    }
     const lost = value.unmeasured_processes;
     return `The build cost ${quantity(total, "duration_us")} of CPU, read from `
       + `${many(measured, "process", "processes")}`
       + (typeof lost === "number"
         ? (lost === 0 ? "; none went unmeasured." : `; ${lost} could not be read.`) : ".")
       // Off the payload, not `value`: a member the lead reads is a pair it drops, and the block's details stay drawn.
-      + sandboxDaemonsSentence(payload?.cpu_time?.sandbox_daemons);
+      + sandboxDaemonsSentence(daemons);
   },
   binary_cost(rows, payload) {
     // UX-1247: the answer is by_binary's first row, the analyzer's own ranking.

@@ -11,7 +11,7 @@ import pytest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from test_one_click_from_investigation import _node, needs_node
 
-from bga import sources
+from bga import churn, sources
 from bga.blast import format_blast_text
 from tools.bga_view import blast_answer
 
@@ -95,6 +95,15 @@ def test_each_miss_has_its_own_answer_in_both_places(run, target):
     for text in (format_blast_text(answer), _on_the_page(answer)):
         assert MISSES[target] in text, text
         assert "rebuilds nothing" not in text and "Rebuilds0" not in text.replace(" ", ""), text
+
+
+def test_a_file_project_conf_reads_too_is_not_only_its_elements(run):
+    """`project.conf` puts it under every element, so the two that name it are no whole answer."""
+    conf = run.parents[3] / "project.conf"
+    conf.write_text(conf.read_text() + "(@): elements/include/linux.yml\n")
+    answer = blast_answer(str(run), "elements/include/linux.yml")
+    assert answer["direct_elements"] == [] and "an include of project.conf" in answer["miss"], answer["miss"]
+    assert "can re-key every element" in format_blast_text(answer)
 
 
 def test_without_the_project_the_run_says_it_cannot_tell(run, tmp_path):
@@ -183,3 +192,131 @@ def test_an_option_the_project_no_longer_declares_is_a_refusal(run):
 
 def test_a_project_without_options_says_nothing_of_them(run):
     assert blast_answer(str(run), "elements/include/linux.yml")["read_under"] is None
+
+
+#: One file can be a source, an element, an include and a part of `project.conf` at once.
+SHARED_FILES = {
+    "project.conf": (
+        "name: small\nmin-version: 2.0\nelement-path: elements\n(@): [include/all.yml, files/conf/flags.yml]\n"
+        "plugins:\n- origin: local\n  path: plugins\n  elements: [mine]\n"
+        "- origin: junction\n  junction: tools.bst\n  elements: [cmake]\n"
+    ),
+    "include/all.yml": "variables:\n  a: '1'\n(@): include/deep.yml\n",
+    "include/deep.yml": "variables:\n  b: '1'\n",
+    "include/outer.yml": "variables:\n  c: '1'\n(@): include/inner.yml\n",
+    "include/inner.yml": "variables:\n  d: '1'\n",
+    "shared/one.yml": "variables:\n  e: '1'\n",
+    "shared/more/two.yml": "variables:\n  f: '1'\n",
+    "files/gen/opts.yml": "variables:\n  g: '1'\n",
+    "files/gen/main.c": "int main;\n",
+    "files/conf/flags.yml": "variables:\n  h: '1'\n",
+    "plugins/mine.py": "x = 1\n",
+    "elements/stage.bst": "kind: import\nsources:\n- kind: local\n  path: files/gen\n",
+    "elements/flags.bst": "kind: import\nsources:\n- kind: local\n  path: files/conf\n",
+    "elements/ship.bst": "kind: import\nsources:\n- kind: local\n  path: plugins\n",
+    "elements/both.bst": "kind: manual\n(@): [files/gen/opts.yml, include/all.yml, shared/one.yml]\n",
+    "elements/nest.bst": "kind: manual\n(@): [include/outer.yml, shared/more/two.yml]\n",
+    "elements/base.bst": "kind: manual\nvariables:\n  i: '1'\n",
+    "elements/like.bst": "kind: manual\n(@): elements/base.bst\n",
+    "elements/top.bst": "kind: manual\nbuild-depends:\n- stage.bst\n",
+    "elements/tools.bst": "kind: junction\nsources:\n- kind: local\n  path: subprojects/tools\n",
+    "subprojects/tools/project.conf": "name: tools\nmin-version: 2.0\n",
+    "subprojects/tools/gcc.bst": "kind: manual\n",
+    "elements/lib.bst": "kind: junction\nsources:\n- kind: local\n  path: subprojects/lib\n",
+    "elements/via.bst": "kind: manual\n(@): lib.bst:flags.yml\nbuild-depends:\n- lib.bst:z.bst\n",
+    "subprojects/lib/project.conf": "name: lib\nmin-version: 2.0\n",
+    "subprojects/lib/flags.yml": "variables:\n  j: '1'\n",
+    "subprojects/lib/z.bst": "kind: import\nsources:\n- kind: local\n  path: files/z\n",
+    "subprojects/lib/files/z/z.c": "int z;\n",
+}
+SHARED_KINDS = {
+    **{f"{name}.bst": "import" for name in ("stage", "flags", "ship")},
+    **{
+        f"{name}.bst": "manual" for name in ("both", "nest", "base", "like", "top", "via", "tools.bst:gcc", "lib.bst:z")
+    },
+}
+
+#: The content source each import stages, as the run's inventory holds it.
+STAGED = {uid: [] for uid in SHARED_KINDS} | {
+    uid: [{"kind": "local", "keying": "content", "identity": path}]
+    for uid, path in {
+        "stage.bst": "files/gen",
+        "flags.bst": "files/conf",
+        "ship.bst": "plugins",
+        "lib.bst:z.bst": "lib.bst:files/z",
+    }.items()
+}
+
+#: A target, and its readers here or the words of the refusal.
+READERS = {
+    "files/gen/main.c": {"stage.bst"},
+    "files/gen/opts.yml": {"stage.bst", "both.bst"},
+    "files/gen": {"stage.bst", "both.bst"},
+    "include/inner.yml": {"nest.bst"},
+    "shared/one.yml": {"both.bst"},
+    "shared": {"both.bst", "nest.bst"},
+    "elements/base.bst": {"base.bst", "like.bst"},
+    "base.bst": {"base.bst", "like.bst"},
+    "top.bst": {"top.bst"},
+    "subprojects/lib/files/z/z.c": {"lib.bst:z.bst"},
+    "subprojects/lib/flags.yml": {"via.bst"},
+    "lib.bst": {"lib.bst:z.bst"},
+    "include/all.yml": "is an include of project.conf",
+    "include/deep.yml": "is an include of project.conf",
+    "include": "holds an include of project.conf",
+    "files/conf/flags.yml": "is an include of project.conf",
+    "files/conf": "holds an include of project.conf",
+    "plugins/mine.py": "is a local plugin",
+    "tools.bst": "is a plugin junction",
+    "subprojects/tools/gcc.bst": "is a plugin junction",
+    "project.conf": "is project.conf",
+}
+
+
+@pytest.fixture(scope="module")
+def shared(tmp_path_factory):
+    project = tmp_path_factory.mktemp("project")
+    for name, text in SHARED_FILES.items():
+        (project / name).parent.mkdir(parents=True, exist_ok=True)
+        (project / name).write_text(text)
+    run_dir = project / ".bga" / "runs" / "20261223T000000Z" / "run"
+    run_dir.mkdir(parents=True)
+    graph = {
+        "elements": [{"uid": uid, "element_kind": kind} for uid, kind in SHARED_KINDS.items()],
+        "dependencies": [
+            {"predecessor": before, "successor": after, "dependency_type": "build"}
+            for before, after in (("stage.bst", "top.bst"), ("lib.bst:z.bst", "via.bst"))
+        ],
+    }
+    (run_dir / "graph.json").write_text(json.dumps(graph))
+    (run_dir / "trace.json").write_text(json.dumps({"spans": [], "phases": []}))
+    (run_dir / "run-context.json").write_text(json.dumps({"wall_clock": {"start_us": 0, "end_us": 1}}))
+    (run_dir / "sources.json").write_text(json.dumps(sources.build_inventory(STAGED)))
+    return project, run_dir
+
+
+@pytest.mark.parametrize("target", sorted(READERS))
+def test_every_reader_of_a_file_is_in_its_answer(shared, target):
+    project, run_dir = shared
+    want, answer = READERS[target], blast_answer(str(run_dir), target)
+    text = format_blast_text(answer)
+    if isinstance(want, str):
+        assert answer["direct_elements"] == [] and want in answer["miss"], answer["miss"]
+        assert "can re-key every element" in text and "Rebuilds" not in text
+    else:
+        assert set(answer["direct_elements"]) == want and answer["miss"] is None
+        assert all(uid in text for uid in want)
+
+
+#: Inside a junction churn knows the consumers only, and the run knows the elements.
+@pytest.mark.parametrize(
+    "target", sorted(name for name in SHARED_FILES if not name.endswith("lib.bst") and "/lib/" not in name)
+)
+def test_blast_refuses_a_file_exactly_where_churn_does(shared, target):
+    project, run_dir = shared
+    graph = churn.ProjectGraph(str(project), {})
+    answer, why = blast_answer(str(run_dir), str(project / target)), churn.why_not_judged([target], graph)
+    if why:
+        assert answer["direct_elements"] == [] and f"is {why}" in answer["miss"], answer["miss"]
+    else:
+        assert set(answer["direct_elements"]) == graph.fed_by([target]) & set(SHARED_KINDS)

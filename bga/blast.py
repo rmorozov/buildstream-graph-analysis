@@ -464,18 +464,8 @@ def _elements_staging(inventory: dict, key: tuple) -> set[str]:
     }
 
 
-def answer(graph, inventory: dict, target: str, project_dir: Optional[str], durations: Optional[dict]) -> dict:
-    """The answer over a loaded graph and inventory; `durations=None` is `--no-cost`."""
-    measure = durations is not None
-    durations = durations or {}
-    downstream = compute_reachability(graph)[0]
-    # UX-206: `downstream` is the transitive closure - every element a
-    # change reaches, at any distance. The tree needs the *immediate*
-    # consumers, or every level collapses to depth 1.
-    _predecessors, successors = build_element_graph(graph)
-    kinds = {e.uid: (e.element_kind or "unknown") for e in graph.elements}
-    known = set(kinds)
-
+def _resolve(inventory: dict, target: str, project_dir: Optional[str], known: set, name: str) -> tuple:
+    """`(direct, used, keying, kind, junction, shapes)`: what the run's graph and inventory make of a target."""
     # UX-178: what the report printed, looked up as what the report
     # printed. Before any heuristic, because a heuristic that disagrees
     # with the tool's own output is the bug this closes.
@@ -499,7 +489,6 @@ def answer(graph, inventory: dict, target: str, project_dir: Optional[str], dura
         # the answer, it does not hide that the name was ambiguous.
         if used not in shapes:
             shapes = [used] + shapes
-    name = _as_element_name(target, project_dir, known)
     junction = None if direct else _as_junction(name, project_dir, known)
     if junction is not None:
         direct, used, keying, kind = set(junction.pop("elements")), "junction", None, None
@@ -507,12 +496,36 @@ def answer(graph, inventory: dict, target: str, project_dir: Optional[str], dura
     if not direct and junction is None:
         direct, used, keying, kind, junction = _by_heuristic(inventory, target, project_dir, known, shapes)
     used = used or (shapes[0] if shapes else "element")
+    return direct, used, keying, kind, junction, shapes
+
+
+def answer(graph, inventory: dict, target: str, project_dir: Optional[str], durations: Optional[dict]) -> dict:
+    """The answer over a loaded graph and inventory; `durations=None` is `--no-cost`."""
+    measure = durations is not None
+    durations = durations or {}
+    downstream = compute_reachability(graph)[0]
+    # UX-206: `downstream` is the transitive closure - every element a
+    # change reaches, at any distance. The tree needs the *immediate*
+    # consumers, or every level collapses to depth 1.
+    _predecessors, successors = build_element_graph(graph)
+    kinds = {e.uid: (e.element_kind or "unknown") for e in graph.elements}
+    known = set(kinds)
+
+    name = _as_element_name(target, project_dir, known)
+    direct, used, keying, kind, junction, shapes = _resolve(inventory, target, project_dir, known, name)
     miss, read_under = None, None
-    if not direct:
-        by_junction = junction and (set(), _junction_miss(junction, used), None)
-        fed, miss, read_under = by_junction or _project_file(target, project_dir, graph, used, bool(inventory))
+    if not direct and junction is None:
+        fed, miss, read_under = _project_file(target, project_dir, graph, used, bool(inventory))
         if fed:
             direct, used, shapes = fed, "include", ["include"] + shapes
+    else:
+        path = _file_of(target, name, used, project_dir)
+        file = os.path.abspath(os.path.join(project_dir, path)) if path and project_dir else target
+        unstaged = known - _elements_for_path(inventory, file, project_dir)
+        # A junction's closure has what stands on an element behind it; the inventory speaks for the sources.
+        others = known.difference(*(downstream.get(uid) or () for uid in direct)) if used == "junction" else unstaged
+        direct, miss, read_under = _with_project_readers(direct, path, others, graph, project_dir)
+        miss = miss or (None if direct or junction is None else _junction_miss(junction, used))
 
     reachable: set[str] = set(direct)
     for uid in direct:
@@ -645,29 +658,83 @@ def _not_a_file(target, project_dir, used, has_inventory) -> Optional[str]:
     return None
 
 
+def _open_project(project_dir: str, graph):
+    """`(project, build options given, whether those are all)`; raises `ProjectError`."""
+    from .project_graph import ProjectGraph
+
+    given, whole = _build_options(graph.bst_global_options)
+    return ProjectGraph(project_dir, given), given, whole
+
+
+def _readers(project, path: str) -> tuple[set[str], Optional[str]]:
+    """`(elements that read `path`, or a file below it, why their list cannot be the whole answer)`, as churn maps it."""
+    from .churn import why_not_judged
+
+    below = "" if path == "." else path + "/"
+    owned = [*project.owners, *project.conf_files, *project.plugin_paths]
+    files = [path, *(name for name in owned if name.startswith(below))]
+    # Before the readers: a file that project.conf reads too re-keys more than they are.
+    if why := why_not_judged(files, project):
+        named = f"{path} is" if why_not_judged([path], project) else f"{path} holds"
+        return set(), f"{named} {why}: a change to it can re-key every element, and bga does not judge which."
+    return project.fed_by(files), None
+
+
+def _file_of(target: str, name: str, used: Optional[str], project_dir: Optional[str]) -> Optional[str]:
+    """The project's file an answered target is, relative to the root; `None` where no project here holds one."""
+    if used == "url" or not project_dir or not os.path.isfile(os.path.join(project_dir, "project.conf")):
+        return None
+    path = _in_project(target, project_dir)
+    if used != "path":
+        path = os.path.normpath(os.path.join(_element_path_of(project_dir) or ".", name))
+    return path if _exists_inside(project_dir, path) else None
+
+
+def _with_project_readers(direct: set, path: Optional[str], others: set, graph, project_dir) -> tuple:
+    """`(direct, miss, read_under)`: a run's own answer, with those of `others` that read the same file.
+
+    A source, an element and an include can be one file, and the inventory holds the sources alone.
+    """
+    from .project_graph import ProjectError
+
+    if path is None:
+        return direct, None, None
+    try:
+        project, given, whole = _open_project(project_dir, graph)
+    except ProjectError as error:
+        return direct, None, f"The project's files could not be read ({error}), so what else reads it is unknown."
+    fed, why = _readers(project, path)
+    if why:
+        return set(), why, None
+    more = (fed & others) - direct
+    under, sure = _read_under(project, given, whole)
+    said = [f"Also read, as a file of the project, by {', '.join(sorted(more))}."] if more else []
+    if under and (more or (not sure and path.endswith((".yml", ".yaml")))):
+        said.append(under)
+    return direct | more, None, " ".join(said) or None
+
+
 def _project_file(target, project_dir, graph, used, has_inventory) -> tuple[set[str], Optional[str], Optional[str]]:
     """UX-2845: what the project's own files say of a target no source stages: `(elements, why none, options read)`.
 
     Churn's reader answers: an include feeds the elements that read it, and no source inventory names one.
     """
-    from .churn import why_not_judged
-    from .project_graph import ProjectError, ProjectGraph
+    from .project_graph import ProjectError
 
     if why := _not_a_file(target, project_dir, used, has_inventory):
         return set(), why, None
     path = _in_project(target, project_dir)
-    given, whole = _build_options(graph.bst_global_options)
     known = {element.uid for element in graph.elements}
     try:
-        project = ProjectGraph(project_dir, given)
+        project, given, whole = _open_project(project_dir, graph)
     except ProjectError as error:
         return set(), f"The project's files could not be read ({error}), so what {target} re-keys is unknown.", None
     under, sure = _read_under(project, given, whole)
-    fed = project.fed_by([path])
+    fed, why = _readers(project, path)
+    if why:
+        return set(), why, None
     if fed & known:
         return fed & known, None, under
-    if why := why_not_judged([path], project):
-        return set(), f"{path} is {why}: a change to it can re-key every element, and bga does not judge which.", None
     if fed:
         return set(), f"{plural(len(fed), 'element')} of the project read {path}, none of them in this graph.", under
     if path.split(os.sep)[0] == "..":

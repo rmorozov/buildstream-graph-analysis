@@ -79,3 +79,7 @@ beside the 19 of `UX-2850`'s; reading with the defaults again: 5 failed; saying 
 
 A file the reader could not read (`ProjectGraph.unreadable`) is named in `read_under` too, and no answer then says that
 a change re-keys nothing; without it: 4 failed.
+
+After the fourth review: a file can be a source, an element, an include and a part of `project.conf` at once, and blast
+answered with the first of them. It now adds every reader, asks for a directory's files too, and refuses exactly where
+churn does: 44 tests over 21 targets; source answers alone again: 7 failed; a directory as one name: 4 failed.

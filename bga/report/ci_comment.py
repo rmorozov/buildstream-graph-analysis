@@ -176,7 +176,6 @@ def _gate_rows(comparison, args) -> list[dict]:
         failed = regression_gate_failed(
             comparison, threshold, against_band=bool(getattr(args, 'band_from_class', None))
         )
-        discounted = (getattr(comparison, 'shift_discount', None) or {}).get('judges_gate')
         baseline_total = (comparison.baseline_metrics or {}).get('total_duration_us')
         delta = (comparison.deltas or {}).get('total_duration_us')
         pct = (delta / baseline_total * 100) if (baseline_total and delta is not None) else None
@@ -190,7 +189,7 @@ def _gate_rows(comparison, args) -> list[dict]:
                 'why': (f"{_signed_s(delta)}" + (f" ({pct:+.1f}%)" if pct is not None else ""))
                 + (" — outside " if failed else " — within ")
                 + _band_name(comparison)
-                + (f"; {rule}" if (failed or discounted) and (rule := gate_rule_line(comparison)) else ""),
+                + (f"; {rule}" if (rule := gate_rule_line(comparison, failed)) else ""),
             }
         )
     return rows

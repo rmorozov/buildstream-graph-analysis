@@ -66,6 +66,8 @@
 #define TICK_NS 10000000L
 #define OFFER_NS INT64_C(1000000000) /* UX-2672: the longest pause between a relay's offers */
 #define OFFER_TICKS 3 /* an offer's rest: past a busy scheduler's loop, inside the patch's 0.05 s grace */
+#define YIELD_NS (5 * TICK_NS) /* UX-2760: how long a token is left to a waiting build */
+#define HEED_NS (10 * OFFER_NS) /* UX-2760: how long a relay that gets no token heeds that build at all */
 #ifndef SYS_close_range
 #define SYS_close_range 436
 #endif
@@ -671,6 +673,7 @@ struct relay {
     long width, held, kept, cap, floor;
     int64_t want_since; /* the first step that found demand unmet, or 0 */
     int64_t offer_at, offer_gap; /* UX-2672: no offer before the first; the pause the last one earned */
+    int64_t rests_since, heeds_since, deaf_until; /* UX-2760: relay_yields' clocks */
     int offered, refused; /* ticks an offered token may still rest in the vault; the last acquire row was refused */
     char reads[48];       /* fdinfo of the fd a make jsgate may not be in reads its pool from; "" when it cannot block */
     char *bytes;
@@ -713,6 +716,49 @@ static int gate_green(const char *path)
     int64_t age = 0;
     int state = gate_state(path, &age);
     return state == GATE_NONE || state == GATE_GREEN;
+}
+
+/* UX-2760: `<gate>.waits` reads `1` while a patched bst's ready build under its floor waits for a token. Only on the
+ * pool the ledger books (a nested relay's parent is a pipe bst never reads). `lower` writes `0` instead. */
+static int build_waits(const struct relay *r, int lower)
+{
+    char path[PATH_MAX], c = 0;
+    struct stat st;
+    if (!g_ledger || !r->gate || !*r->gate || snprintf(path, sizeof path, "%s.waits", r->gate) >= (int)sizeof path)
+        return 0;
+    int fd = open(path, (lower ? O_WRONLY : O_RDONLY) | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+    int said = fd >= 0 && fstat(fd, &st) == 0 && S_ISREG(st.st_mode) &&
+               (lower ? pwrite(fd, "0", 1, 0) == 1 : read(fd, &c, 1) == 1 && c == '1');
+    if (fd >= 0)
+        close(fd);
+    return said;
+}
+
+/* UX-2760: 1 while the relay leaves the vault to that build. A token nobody took for YIELD_NS ends it: the byte is stale
+ * or bst busy, and is lowered for every relay (a live bst says it again at its next refusal). HEED_NS with no token for
+ * this relay ends it here alone. Either way it is not heard here for OFFER_NS, so no byte starves a make. */
+static int relay_yields(struct relay *r)
+{
+    int64_t now = mono_ns();
+    if (now < r->deaf_until || !build_waits(r, 0)) {
+        r->rests_since = r->heeds_since = 0;
+        return 0;
+    }
+    if (!r->heeds_since)
+        r->heeds_since = now;
+    if (readable(r->vault) == 0)
+        r->rests_since = 0;
+    else if (!r->rests_since)
+        r->rests_since = now;
+    int stale = r->rests_since && now - r->rests_since >= YIELD_NS;
+    if (stale || now - r->heeds_since >= HEED_NS) {
+        if (stale)
+            build_waits(r, 1);
+        r->deaf_until = now + OFFER_NS;
+        r->rests_since = r->heeds_since = 0;
+        return 0;
+    }
+    return 1;
 }
 
 /* Past N only while the parent has an idle token and the gate is green (adaptive). After the relay sent a
@@ -796,6 +842,7 @@ static void relay_offer(struct relay *r)
     r->held--;
     r->want_since = 0; /* a token came back into the pipe, as relay_step would have seen */
     r->offered = OFFER_TICKS;
+    r->rests_since = 0; /* what rests next is this offer */
     if (give_back(r->vault, &c, 1) != 0) {
         say("bga: %s: 1 token could not be written back\n", g_tool);
         r->kept++;
@@ -812,7 +859,7 @@ static int relay_tick(struct relay *r, int other)
         r->offer_at = mono_ns() + OFFER_NS / 16;
         due = 0;
     }
-    int short_of = !r->offered && r->want_since && !r->refused;
+    int short_of = !r->offered && r->want_since && !r->refused && !relay_yields(r);
     struct pollfd p[3] = {{other, POLLIN, 0}, {due ? r->own : -1, POLLIN, 0}, {short_of ? r->vault : -1, POLLIN, 0}};
     int ready = poll(p, 3, (int)(TICK_NS / 1000000));
     if (r->offered) {
@@ -835,7 +882,7 @@ static void relay_step(struct relay *r)
     long idle = readable(r->own);
     if (r->held <= r->width - 1)
         r->quiet = 0;
-    int borrow = r->held >= r->width - 1 && relay_borrows(r), returned = 0;
+    int asks = r->held >= r->width - 1 && relay_borrows(r), borrow = asks && !relay_yields(r), returned = 0;
     char sink;
     while (idle > (r->held <= r->width - 1 || borrow ? 1 : 0) && r->held > 0 && read(r->own, &sink, 1) == 1) {
         returned |= !borrow && r->held > r->width - 1 && idle == 1;
@@ -846,10 +893,18 @@ static void relay_step(struct relay *r)
         r->quiet = 1;
         r->floor = readable(r->vault);
     }
-    if (idle == 0 && (r->held < r->width - 1 || borrow))
-        relay_take(r);
-    else
+    if (idle == 0 && (r->held < r->width - 1 || borrow)) {
+        asks = 1;
+        if (borrow || !relay_yields(r))
+            relay_take(r);
+        else if (!r->want_since)
+            r->want_since = mono_ns();
+    } else
         r->want_since = 0; /* demand met: the next wait starts when the pipe next runs dry */
+    if (!asks) /* a step's own reading, never a gap in time: a throttled relay's gaps are not its rest */
+        r->rests_since = 0;
+    if (idle > 0) /* make has a copy left: nothing is wanted */
+        r->heeds_since = 0;
 }
 
 /* UX-1910: one parent token home, behind its `release` row, or by a plain write when `rows` is 0 (an acquire the
@@ -1242,7 +1297,8 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
     }
     snprintf(g_subpool, sizeof g_subpool, "%" PRIu64 ":%" PRIu64, (uint64_t)ps.st_dev, (uint64_t)ps.st_ino);
     g_width = r.width;
-    relay_take(&r); /* the lookahead: make's first extra job finds it */
+    if (!relay_yields(&r))
+        relay_take(&r); /* the lookahead: make's first extra job finds it */
 
     int sig = pending(catch), status = 0;
     pid_t child = sig ? -1 : fork();

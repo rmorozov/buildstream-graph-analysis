@@ -68,7 +68,7 @@ Breaker design pass (opus, 2026-12-23, main fa46ef014), one new High. "A:" is th
 13. **Low · unrun-mode** - the status files and `--diagnose`'s stderr directory. A: both go at the claim.
 14. **Low · identity** - a file this made is removed only if it is that inode, and empty.
 
-Code passes (opus, 2026-12-23): eight new Highs in the build and its answers, each answered with a guard.
+Code passes (opus, 2026-12-23): ten new Highs in the build and its answers, each answered with a guard.
 
 15. **High · identity** - a directory named as a record was removed whole. A: a regular file alone goes.
 16. **High · failed-write** - a mark that could not be renamed made a finished build none. A: the log's words are a second witness.
@@ -79,8 +79,7 @@ Code passes (opus, 2026-12-23): eight new Highs in the build and its answers, ea
 20. **Medium · unrun-mode** - a script no shim heard of lost its samples and `--diagnose` file. A: both are kept, as on main.
 21. **Medium · identity** - a FIFO or a device at `--wrapped-log` was replaced under a script, on main too. A: refused, exit 2.
 
-22. **High · unrun-mode** - a log the script wrote itself, of a `bst` it ran by its path, was removed. A: a log no shim began is a
-    build's, and once a script has ended nothing removes its log.
+22. **High · unrun-mode** - a log the script wrote itself, of a `bst` it ran by its path, was removed. A: see below 30.
 23. **Medium · identity** - a FIFO the script made at that path was opened and waited for. A: it is not opened.
 24. **Medium · failed-write** - a sandbox's link that cannot be unlinked ended the capture. A: it stays, and the build runs.
 
@@ -88,10 +87,13 @@ Code passes (opus, 2026-12-23): eight new Highs in the build and its answers, ea
 26. **High · unrun-mode** - a script's own log that begins as a shim's does was taken for a head without a build. A: see below.
 27. **Medium · identity, scale** - so was one bga may not read, and one whose first line passes 64 KiB. A: see below.
 28. **Medium · signal** - a shim killed in its lock wait, then a `bst` by its path, lost its report and snapshot. A: see below.
+29. **High · signal** - 25 and 26 again, after a shim that gave up its wait. A: see below.
+30. **High · failed-write** - a log refused in its head, then a retry that appends to it, was no build. A: see below.
 
-Four passes found Highs in one place, a guess from the log's content at who made it, so that guess is gone. The shim now makes the
-mark itself, just before its log. At a script's end any log is a build's, as on main. Only after an interrupt or a refused log is
-"did it begin" asked, and "no" takes the mark, no trace, and a log that ends at its shim's own head; only such a log is removed.
+These, 17 and 22 came of one guess: the capture read the log to tell who wrote it. The guess is gone. The one process that knows, the
+shim, takes its log back when it ends without a `bst` started, if the file is still its own and nobody else wrote in it. The capture
+removes no log and reads none for this: a log that is there, or the mark, is a build. A shim killed outright takes nothing back, and its
+capture is reported as on main.
 
 ## Required Fix
 

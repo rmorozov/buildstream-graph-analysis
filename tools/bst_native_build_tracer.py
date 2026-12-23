@@ -4008,7 +4008,6 @@ def run_traced_build(
                                     env=env,
                                     shim_root=tmp,
                                     inhibit=inhibit,
-                                    ran=lambda: any(map(os.path.lexists, traces)),
                                 )
                             except NoBstBuild as none:
                                 ended = not isinstance(none, ShimWillNotRun)

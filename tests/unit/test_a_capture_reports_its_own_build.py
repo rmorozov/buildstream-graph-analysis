@@ -7,6 +7,7 @@ import pathlib
 import shutil
 import signal
 import subprocess
+import time
 
 import pytest
 
@@ -528,3 +529,57 @@ def test_what_a_script_writes_over_a_killed_shims_log_is_kept(tmp_path):
         until(lambda: "fake build" in cell.log.read_text())
         cell.kill(INT)
         assert cell.wait() == 128 + INT and "fake build" in cell.log.read_text(), cell.said()
+
+
+BY_FIFO = "mkfifo ../log; ../bin/bst build two.bst"
+GIVES_UP = "timeout 3 bst build core.bst\n"  # SIGTERM in the wait for a lock: that shim ends with no build
+
+
+@pytest.mark.parametrize("body", ["../bin/bst build two.bst > ../log 2>&1", HEADED.replace("core", "two"), BY_FIFO])
+def test_an_interrupt_after_a_shim_gave_up_keeps_what_the_script_wrote(tmp_path, body):
+    cell, _earlier = _cell(tmp_path, inhibit=True, wrapper=f"#!/bin/sh\n{GIVES_UP}{body}\n", CELL_SECONDS="60")
+    with cell:
+        cell.start()
+        cell.built(".two.bst")
+        time.sleep(0.2)
+        cell.kill(INT)
+        assert cell.wait() == 128 + INT and cell.log.exists() and "partial build" in cell.said(), cell.said()
+
+
+def test_an_interrupt_takes_no_log_from_a_build_that_still_loads_after_it(tmp_path):
+    loads = "setsid nohup ../bin/bst build two.bst > ../log 2>&1 &\nsleep 60\n"
+    cell, _earlier = _cell(tmp_path, inhibit=True, wrapper=f"#!/bin/sh\n{GIVES_UP}{loads}", CELL_LATE_S="3")
+    with cell:
+        cell.start()
+        cell.built(".loading.two.bst")
+        cell.kill(INT)
+        assert cell.wait() == 128 + INT and cell.log.exists(), cell.said()
+
+
+def test_a_shim_that_gave_up_takes_back_its_own_log_alone(tmp_path):
+    """No build: none is left. One the script appended to is the script's."""
+    for name, body, kept in (("alone", "exit 0", False), ("shared", "exit 0", True)):
+        where = tmp_path / name
+        where.mkdir()
+        adds = "(until [ -e $CELL_MARK.asked ]; do sleep 0.05; done; echo mine >> ../log) &\n" if kept else ""
+        cell, _earlier = _cell(where, inhibit=True, wrapper=f"#!/bin/sh\n{adds}{GIVES_UP}{body}\n")
+        with cell:
+            cell.start()
+            assert cell.wait() == (0 if kept else 2) and cell.log.exists() == kept, cell.said()
+
+
+def test_a_second_build_outlives_the_log_a_shim_took_back(tmp_path):
+    script = "#!/bin/sh\ntimeout 3 bst build core.bst &\nuntil [ -e $CELL_MARK.asked ]; do sleep 0.05; done\n"
+    cell, _earlier = _cell(
+        tmp_path, inhibit=True, wrapper=f"{script}{A_SANDBOX_RAN}\nbst build two.bst\nwait\nexit 0\n"
+    )
+    with cell:
+        cell.start()
+        assert cell.wait() == 0 and json.loads(cell.out.read_text())["process_count"] == 1, cell.said()
+
+
+def test_a_retry_after_a_refused_log_is_a_build(tmp_path):
+    script = "#!/bin/sh\nbst build core.bst || ../bin/bst build core.bst 2>&1 | tee -a ../log\n"
+    with Cell(tmp_path, wrapper=script, patch=SHIMS_LOG_REFUSED, CELL_SECONDS="0.1") as cell:
+        cell.start()
+        assert cell.wait() == 1 and cell.out.exists() and "Pipeline Summary" in cell.log.read_text(), cell.said()

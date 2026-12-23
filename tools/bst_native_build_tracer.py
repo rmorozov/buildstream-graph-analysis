@@ -106,8 +106,8 @@ from bga.plural import plural
 
 from . import capture_owner, sandbox_daemons
 from .bst_run_wrapped import (
+    LOGGED_ENV,
     NO_BST_BUILD_EXIT,
-    SHIM_INHIBIT_ENV,
     WRAPPER_JOBSERVER_REFUSAL,
     Launched,
     LogRefused,
@@ -120,7 +120,9 @@ from .bst_run_wrapped import (
     run_wrapped,
     run_wrapper_command,
     shutdown_build_group,
+    sleep_held_off,
     start_build,
+    tell_the_captures_around,
     wait_open,
 )
 from .bst_show_beside import ShowBeside, casd_log_dir, predict_max_jobs, ready_casd_logs, serial_reason
@@ -284,6 +286,20 @@ def compile_jsgate(build_dir: str) -> str:
     return _stage(build_dir, "jsgate.so", "jobserver gate", native_prebuilt.jsgate_argv)
 
 
+def _bwrap_past_the_shims() -> Optional[str]:
+    """The first `bwrap` on PATH that is no bga shim. The shim of a capture around this one reads the environment this one
+    sets, where the real `bwrap` would be itself: it ran itself for ever (UX-2531)."""
+    for entry in os.environ.get("PATH", os.defpath).split(os.pathsep):
+        found = shutil.which("bwrap", path=entry or os.curdir)
+        if found is None:
+            continue
+        with contextlib.suppress(OSError), open(found, "rb") as handle:
+            if handle.read(2) == b"#!" and b"BST_TRACE_REAL_BWRAP" in handle.read():
+                continue
+        return os.path.abspath(found)
+    return None
+
+
 def install_bwrap_shim(shim_dir: str) -> str:
     """Copy the checked-in shim script into shim_dir as a file literally
     named `bwrap`, executable - PATH lookup only cares about the
@@ -296,7 +312,7 @@ def install_bwrap_shim(shim_dir: str) -> str:
     reports only `returncode 1`. `sys.executable` is the interpreter
     already running this capture, so there is no lookup left to fail.
     """
-    real_bwrap = shutil.which("bwrap")
+    real_bwrap = _bwrap_past_the_shims()
     if real_bwrap is None:
         raise TraceError("no real bwrap found on PATH - required for the shim to fall back to")
     write_bwrap_shim(shim_dir)
@@ -500,6 +516,11 @@ def _book(target: str, failed: Optional[list]):
         if failed is None:
             raise
         failed.append((target, error))
+
+
+def _special(path: str) -> bool:
+    """Whether `path` is there and is no regular file: a device or a FIFO is opened once, by its writer."""
+    return os.path.exists(path) and not os.path.isfile(path)
 
 
 def _discard(target: str) -> None:
@@ -1368,7 +1389,33 @@ def _started(sampler, series: str) -> Optional[threading.Thread]:
     return thread
 
 
-class HostSampler:
+class NotOurs(OSError):
+    """UX-2633: a samples file this capture could not open: what is there, if anything, another build wrote."""
+
+
+class _Samples:
+    """A sampler's file: the first error the OS gave it is kept (UX-2684)."""
+
+    path: str
+    refused: Optional[OSError] = None
+    _handle = None
+
+    def claim(self) -> bool:
+        """Open the file, once: from here no row in it is an earlier build's."""
+        if self._handle is None and self.refused is None:
+            try:
+                self._handle = open(self.path, "w", encoding="utf-8")
+            except OSError as error:
+                self._refuse(NotOurs(error.errno, error.strerror))
+        return self._handle is not None
+
+    def _refuse(self, error: OSError) -> None:
+        if self.refused is None:
+            error.filename = self.path  # a refused write names none
+            self.refused = error
+
+
+class HostSampler(_Samples):
     """A background thread writing one JSON object per sample.
 
     **The clock is the trace's own.** `hook.c` stamps every record with
@@ -1398,9 +1445,7 @@ class HostSampler:
         self._cpu = None
 
     def __enter__(self):
-        try:
-            self._handle = open(self.path, "w", encoding="utf-8")
-        except OSError:
+        if not self.claim():
             return self
         first = read_host_sample()
         header = {
@@ -1430,8 +1475,10 @@ class HostSampler:
         if self._thread is not None:
             self._thread.join(timeout=self.interval_s + 1.0)
         if self._handle is not None:
-            with contextlib.suppress(OSError):
+            try:
                 self._handle.close()
+            except OSError as error:
+                self._refuse(error)
         return False
 
     def _write(self, row: dict) -> None:
@@ -1440,7 +1487,9 @@ class HostSampler:
         try:
             self._handle.write(json.dumps(row, separators=(",", ":")) + "\n")
             self._handle.flush()
-        except (OSError, ValueError):
+        except OSError as error:
+            self._refuse(error)
+        except ValueError:  # closed under a thread the join gave up on
             pass
 
     def _run(self) -> None:
@@ -1569,7 +1618,7 @@ def element_cpu_series(rows: list, cap: int = ELEMENT_CPU_SERIES_CAP) -> dict:
     }
 
 
-class ElementCpuSampler:
+class ElementCpuSampler(_Samples):
     """`UX-893`/`UX-1314`: utime+stime of every host process under each sandbox, per tick.
 
     A sandbox's root is the host pid the shim execs `bwrap` with (its
@@ -1604,9 +1653,7 @@ class ElementCpuSampler:
         self.samples = 0
 
     def __enter__(self):
-        try:
-            self._handle = open(self.path, "w", encoding="utf-8")
-        except OSError:
+        if not self.claim():
             return self
         # No contract id: an intermediate read only by `attach_element_cpu_series`.
         self._write(
@@ -1626,8 +1673,10 @@ class ElementCpuSampler:
         if self._thread is not None:
             self._thread.join(timeout=self.interval_s + 1.0)
         if self._handle is not None:
-            with contextlib.suppress(OSError):
+            try:
                 self._handle.close()
+            except OSError as error:
+                self._refuse(error)
         return False
 
     def _write(self, row: dict) -> bool:
@@ -1637,7 +1686,10 @@ class ElementCpuSampler:
             try:
                 self._handle.write(json.dumps(row, separators=(",", ":")) + "\n")
                 self._handle.flush()
-            except (OSError, ValueError):
+            except OSError as error:
+                self._refuse(error)
+                return False
+            except ValueError:
                 return False
         return True
 
@@ -3814,6 +3866,12 @@ def run_traced_build(
         sensors = contextlib.ExitStack()  # UX-2273: bound before the Pool opens, released after it closes
         owner = capture_owner.current()
         owner.mode = capture_owner.HELD  # UX-1931: from here to the caller, only the named spans raise
+        if wrapped_log_path is not None and is_bst_command(cmd) and not _special(wrapped_log_path):
+            # an interrupt before the build must not leave an earlier one's to be read
+            open(wrapped_log_path, "w").close()
+        for series in (sampler, cpu_sampler):
+            if isinstance(series, _Samples):
+                series.claim()  # for the same reason
         try:
             sensors.enter_context(_model_sensors(model, bind_dir))
             with Pool(pool_spec) as pool:
@@ -3840,28 +3898,34 @@ def run_traced_build(
                         began = time.monotonic()
                         env.update(show_beside.start(tmp))
                         _HEAD.append(("show", time.monotonic() - began, "beside"))
-                    with head_printed(), sampler, cpu_sampler, daemons, progress.timed_build():
-                        if not is_bst_command(cmd):
+                    direct = is_bst_command(cmd)  # a wrapper's own shim holds the locks for the build it records
+                    # their wait is neither sampled nor the build's time
+                    locks = sleep_held_off(inhibit and direct, owner)
+                    with head_printed(), locks as lines, sampler, cpu_sampler, daemons, progress.timed_build():
+                        if not direct:
                             # UX-1322: a wrapper; its `bst` shim writes the log of the `bst build` it runs.
                             log = wrapped_log_path or os.path.join(tmp, "wrapped.log")
-                            env[SHIM_INHIBIT_ENV] = "1" if inhibit else ""
                             try:
-                                returncode = run_wrapper_command(project_dir, cmd, log, env=env, shim_root=tmp)
+                                returncode = run_wrapper_command(
+                                    project_dir, cmd, log, env=env, shim_root=tmp, inhibit=inhibit
+                                )
                             except LogRefused as error:  # UX-2682: the wrapper may have made a success of it
                                 failed.append((log, error))
+                                owner.began = os.path.exists(log)  # one cut short may not say so
                                 returncode = error.returncode
                         elif wrapped_log_path is not None:
-                            returncode = _logged_build(
-                                project_dir, cmd, wrapped_log_path, failed, env=env, inhibit=inhibit
-                            )
+                            returncode = _logged_build(project_dir, cmd, wrapped_log_path, failed, env=env, said=lines)
                         else:
                             # UX-157: same own-group treatment as the wrapped
                             # path, so an interrupt here cannot orphan the build.
                             keeper = getattr(cmd, "keeper", None)  # UX-2220: its kill step is the keeper's
                             cmd = getattr(cmd, "launch", cmd)  # UX-2212: the patched launch, last use of cmd
-                            proc = start_build(cmd, keeper, cwd=project_dir, env=env)
-                            owner.building = True  # UX-1931: a signal now stops it, and leaves the report its minute
+                            print(*lines, sep="\n", end="\n" * bool(lines), file=sys.stderr)
+                            proc = start_build(cmd, keeper, cwd=project_dir, env={**env, LOGGED_ENV: str(os.getpid())})
+                            # UX-1931: a signal now stops it, and leaves the report its minute
+                            owner.building = owner.began = True
                             try:
+                                tell_the_captures_around(proc)
                                 returncode = wait_open(proc, owner)
                             except BaseException:
                                 shutdown_build_group(proc, emit=lambda line: print(line, file=sys.stderr))
@@ -3899,6 +3963,11 @@ def run_traced_build(
                         finally:
                             if pool.stopped is not None:
                                 _write_pool_status(pool.stopped, jobserver_status_path, broker_status_path, failed)
+                            for path, series in ((host_samples_path, sampler), (cpu_samples_path, cpu_sampler)):
+                                if (error := getattr(series, "refused", None)) is not None:  # UX-2684
+                                    failed.append((path, error))
+                                    if isinstance(error, NotOurs):  # `bga analyze` reads a host series by its place
+                                        _discard(str(path))
                             for target, error in failed:  # said here: a refused raw log may be what is raised
                                 why = (
                                     error if getattr(error, "errno", 1) or not error.args else error.args[0]
@@ -13138,6 +13207,10 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(refusal, file=sys.stderr)
             return NO_BST_BUILD_EXIT
         trace_short = _trace_disk_filled(lost_books, args.project_dir)
+        if any(
+            isinstance(error, NotOurs) and target == cpu_samples_path for target, error in lost_books
+        ) or not os.path.isfile(cpu_samples_path):
+            cpu_samples_path = None  # UX-2633: the rows there are another build's, or a device without an end
         wrapped_log_path = _readable_log(wrapped_log_path)
         if not is_bst_command(cmd):
             # UX-1322: every read below wants the `bst` argv, not the wrapper's.

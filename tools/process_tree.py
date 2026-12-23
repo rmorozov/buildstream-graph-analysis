@@ -112,6 +112,22 @@ def carries(pid: int, script: str, mark: str) -> bool:
     return False
 
 
+def ancestor(pid: int, name: str) -> tuple:
+    """`(process, rest)` of `name=process:rest` in the environment `pid` was started with, while it is above `pid`; else
+    `(None, "")`."""
+    with contextlib.suppress(OSError, ValueError):
+        start = os.fsencode(f"{name}=")
+        with open(f"/proc/{pid}/environ", "rb") as handle:
+            value = next((entry[len(start) :] for entry in handle.read().split(b"\0") if entry.startswith(start)), b"0")
+        named, _, rest = value.partition(b":")
+        above = parent(pid)
+        while above and above != int(named):
+            above = parent(above)
+        if above:
+            return above, os.fsdecode(rest)
+    return None, ""
+
+
 def parent(pid: int) -> Optional[int]:
     row = _row(f"/proc/{pid}/stat")
     return None if row is None else row.ppid
@@ -156,6 +172,18 @@ def of_build(rows: dict, leader: Optional[int], builds: Iterable = ()) -> set:
             found |= {one for one in ours if rows[one].sid == pid}
         elif rows[pid].start == start:
             found |= {pid} | below(rows, pid) | {one for one, row in rows.items() if row.sid == pid}
+    return found
+
+
+def unattended(rows: dict, sessions: Iterable) -> set:
+    """The pids of each `(leader, capture)` session, members both, whose capture is gone or stopped, as `kill` does first:
+    until then that capture ends it, and what its script started in a session of its own it spares."""
+    ours, found = below(rows, os.getpid()), set()
+    for (pid, start), (capture, began) in sessions:
+        at, row = rows.get(capture), rows.get(pid)
+        gone = at is None or at.start != began or at.dead or at.state in "Tt"
+        if gone and (row is None or row.start == start):
+            found |= {one for one in rows if rows[one].sid == pid and (row is not None or one in ours)}
     return found
 
 

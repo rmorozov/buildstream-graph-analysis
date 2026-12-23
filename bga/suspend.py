@@ -92,23 +92,21 @@ def available() -> dict:
     }
 
 
-def inhibit_argv(command: list[str]) -> list[str]:
-    """`command`, wrapped in whatever inhibitors are installed.
+def inhibitors() -> list[list[str]]:
+    """The argv of each installed inhibitor, up to the command it holds its lock over.
 
-    The field's own incantation:
-    `systemd-inhibit --what=sleep:shutdown gnome-session-inhibit
-    --inhibit idle <command>`. Each layer is added only if present, so a
-    headless runner with `systemd-inhibit` and no GNOME gets the half
-    that applies, and a machine with neither gets its command back
-    unchanged - the caller says so in one line and runs it anyway.
+    The field's own incantation nests them: `systemd-inhibit
+    --what=sleep:shutdown gnome-session-inhibit --inhibit idle
+    <command>`. Each is its own here (`UX-2530`): on a headless runner,
+    or over ssh, one is absent or refused and the other still applies.
     """
     found = available()
-    argv = list(command)
-    if found["gnome-session-inhibit"]:
-        argv = [found["gnome-session-inhibit"], "--inhibit", "idle"] + argv
+    argvs = []
     if found["systemd-inhibit"]:
-        argv = [found["systemd-inhibit"], "--what=sleep:shutdown", f"--why={_WHY}", f"--who={_WHO}"] + argv
-    return argv
+        argvs.append([found["systemd-inhibit"], "--what=sleep:shutdown", f"--why={_WHY}", f"--who={_WHO}"])
+    if found["gnome-session-inhibit"]:
+        argvs.append([found["gnome-session-inhibit"], "--inhibit", "idle"])
+    return argvs
 
 
 def unavailable_notice() -> Optional[str]:

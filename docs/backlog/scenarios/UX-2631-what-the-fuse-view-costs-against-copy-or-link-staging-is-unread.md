@@ -11,6 +11,11 @@
 and 1.16 and 1.09 s without it (2 builders, this container). That toy stages a few dozen files; staging a full
 sysroot by copy or link may cost more than the view saves, and nobody has read it.
 
+A second case, on the owner's 16-core Ryzen 5950X: the giant example's generator, 2.5 million lines at one write each,
+took 13.1 s at 98% of a core outside the sandbox and about 54 s at 0.42 of a core inside, with 5.2 million voluntary
+switches, two per line. No daemon was read there, so laying it on `buildbox-fuse` is inferred from UX-2440's toy.
+`UX-2501` has since made that generator write in blocks: this case needs the generator from before it.
+
 ## Decomposition
 
 surfaces: a reading on `examples/13-mixed-graph`, `docs/guides/`; no product code until the reading says so

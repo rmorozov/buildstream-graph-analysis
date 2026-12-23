@@ -386,6 +386,7 @@ tools/bst_show_beside.py     the jobserver's `bst show` beside bst, when its max
 tools/capture_owner.py       one owner of SIGHUP, SIGINT and SIGTERM per process, entry to exit
 tools/stdio_sink.py          stdout and stderr that go quiet instead of raising
 tools/process_tree.py        which processes are the capture's, and their end
+tools/sandbox_daemons.py     the CPU of buildbox-casd and buildbox-fuse, outside every element (UX-2440)
 tools/bst_cache_logs.py      Plane 3: BuildStream's own kept logs
 tools/bga_snapshot.py        the local loop: capture, analyze, compare
 tools/bga_doctor.py          can this machine capture at all

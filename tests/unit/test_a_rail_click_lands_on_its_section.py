@@ -262,12 +262,11 @@ class TestARailClickLandsUnderTheHeader:
         `UX-1151`'s `cpu_time` lead (+39 px) lands it too: 57/4, 31px left.
         Round 155: `UX-1156`'s dropped repeats shorten the foot; `cpu_time`
         lands at 89 again, 56/5 (3 runs alike). `UX-1254`'s `agent_sizing` adds
-        one link that lands under the header: 62, 57/5."""
+        one link that lands under the header: 62, 57/5. `UX-2440`'s longer `cpu_time` lead lands it: 58/4."""
         under = [row for row in landings if row["fromEnd"] != 0]
         at_end = [row for row in landings if row["fromEnd"] == 0]
-        assert (len(landings), len(under), len(at_end)) == (62, 57, 5)
+        assert (len(landings), len(under), len(at_end)) == (62, 58, 4)
         assert sorted(row["id"] for row in at_end) == [
-            "cpu_time",
             "document_shape",
             "peak_memory",
             "producer",

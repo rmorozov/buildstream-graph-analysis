@@ -84,10 +84,10 @@ class _Reader:
         self.repeats: dict = {}
 
     def _repeats(self, node: dict) -> bool:
-        """Whether the policy repeats anywhere under `node`: then it is walked, not decoded."""
+        """Whether the policy repeats anywhere under `node`: then it is walked, not decoded. `[0]` does not repeat."""
         found = self.repeats.get(id(node))
         if found is None:
-            found = any(k.startswith(("{", "[")) or (k != "." and self._repeats(v)) for k, v in node.items())
+            found = any(k.startswith(("{", "[]")) or (k != "." and self._repeats(v)) for k, v in node.items())
             self.repeats[id(node)] = found
         return found
 

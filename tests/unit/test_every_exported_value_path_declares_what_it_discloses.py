@@ -3,15 +3,22 @@
 Walks every member of every fixture under `tests/fixtures/` against
 `bga.disclosure`'s policy for its contract; an unnamed path, a class B
 value off an allowlist with no fallback, or a contract with no policy
-is a red naming it.
+is a red naming it. A fixture predates the keys added after it, so the
+same holds over documents today's producers write (UX-2592, UX-2230).
 """
 
+import ast
 import json
 import pathlib
+import re
 
 import pytest
 
 from bga import disclosure
+from tests.unit import _current_capture as current
+from tools import bst_native_build_tracer as tracer
+from tools.jobserver import audit, controller, ledger, shim_policy
+from tools.native_trace import bwrap_shim, pool_escapes
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 FIXTURES = REPO / "tests" / "fixtures"
@@ -96,9 +103,9 @@ def test_an_added_key_is_named_by_its_path():
 
 def test_a_class_b_value_off_its_allowlist_without_fallback_is_named():
     document = _documents(FIXTURES / "host_cpu" / "run" / "graph.json")[0]
-    document["elements"][0]["element_kind"] = "acme_private_kind"
+    document["dependencies"][0]["dependency_type"] = "acme_private_type"
     gaps = disclosure.gaps("run/graph.json", "graph/v9", [document])
-    assert ["acme_private_kind" in g.reason for g in gaps] == [True]
+    assert ["acme_private_type" in g.reason for g in gaps] == [True]
 
 
 def test_a_class_b_value_with_a_fallback_is_not_refused():
@@ -127,3 +134,144 @@ def test_a_fallback_vocabulary_keeps_public_values_and_only_those(vocab, value, 
 def test_an_unknown_contract_version_reports_the_whole_member():
     gaps = disclosure.gaps("run/run-context.json", "run-context/v10", [_run_context()])
     assert [g.path for g in gaps] == [""]
+
+
+def test_a_jobserver_capture_written_today_has_no_gap(tmp_path):
+    """UX-2230: `report_block` over a real ledger, the tracer's keys beside it, every escape row's shape."""
+    block = current.jobserver_block(tmp_path)
+    reasons = {row["reason"] for rows in block["jobserver_escapes"].values() for row in rows}
+    assert reasons >= {pool_escapes.OWN_POOL, pool_escapes.SANDBOX}, reasons
+    for contract in ("plane2/v3", "plane2/v4"):
+        assert disclosure.gaps("plane2.json", contract, [block]) == []
+    off = dict.fromkeys(block) | {"jobserver_decisions": []}
+    assert disclosure.gaps("plane2.json", "plane2/v4", [off]) == []
+
+
+@pytest.mark.parametrize("why", ["another pass", "reductions", "durations", "peaks", "waits"])
+def test_a_ledger_not_read_whole_has_no_gap_and_keeps_its_reason(why):
+    unread = {
+        **ledger._unread_reductions(why),
+        "jobserver_holds": ledger._unread_holds(why),
+        "jobserver_waits": ledger._unread_waits(why),
+    }
+    assert disclosure.gaps("plane2.json", "plane2/v4", [unread]) == []
+    assert disclosure.VOCABULARIES["jobserver_word"].admits(why)
+
+
+def test_the_other_documents_written_today_have_no_gap(tmp_path):
+    graph = {"cache_fingerprint": current.fingerprint()}
+    assert disclosure.gaps("run/graph.json", "graph/v9", [graph]) == []
+    samples = current.host_samples(tmp_path)
+    assert any("affine_cores" in row for row in samples), samples
+    assert disclosure.gaps("host-samples.jsonl", "host-samples/v1", samples) == []
+    series = current.cpu_series()
+    assert series
+    report = {"cpu_time": {"per_element_series": series}, "redundant_operations": [{"element_count": 2}]}
+    assert disclosure.gaps("plane2.json", "plane2/v4", [report]) == []
+
+
+@pytest.mark.parametrize("key", ["jobserver_falcon", "jobserver_pool", "jobserver_holds", "jobserver_decisions"])
+def test_a_key_a_producer_gains_is_a_gap_by_its_path(key, tmp_path):
+    block = current.jobserver_block(tmp_path)
+    if key in block:
+        inner = block[key][0] if isinstance(block[key], list) else block[key]
+        inner["falcon"] = 1
+        key += "[].falcon" if isinstance(block[key], list) else ".falcon"
+    else:
+        block[key] = 1
+    assert [g.path for g in disclosure.gaps("plane2.json", "plane2/v4", [block])] == [key]
+
+
+def _policies(monkeypatch) -> set:
+    """Every policy `kind_job_env` names, over each kind, promise and ninja probe."""
+    monkeypatch.setenv("BST_TRACE_JOBSERVER_ENV", "FALCON=-j")
+    monkeypatch.setattr(shim_policy, "_project_max_jobs_env", lambda: 4)
+    client, plain = {"available": True, "jobserver_client": True}, {"available": True}
+    return {
+        shim_policy.kind_job_env(kind, "auth", probe, wrappers, promise)[2]
+        for kind in ("make", "cargo", "cmake", "falcon")
+        for promise in (None, "MAKEFLAGS", "MAXJOBS", "DECLARED", "JOBS")
+        for probe, wrappers in ((None, None), (client, None), (plain, "/w"), (plain, None))
+    }
+
+
+def test_the_words_the_jobserver_writes_are_on_its_vocabulary(monkeypatch, tmp_path):
+    """A word off the list still exports, as a pseudonym nobody can read."""
+    causes, _final = audit._refills_by_cause("/nonexistent")
+    policies = _policies(monkeypatch)
+    assert len(policies) >= 10, policies
+    injected = ["--setenv", "BGA_TOKEN", "x", "--setenv", "BST_TRACE_JOBSERVER_POOL", "x"]
+    gates = {bwrap_shim.gate_reason(words, str(tmp_path)) for words in ([], injected)}
+    words = {*controller.CONTROLLER_CAUSES, *causes, *policies, *gates, *shim_policy._AUTH_OVERRIDE_STYLES}
+    words |= {pool_escapes.OWN_POOL, pool_escapes.NO_CLIENT, pool_escapes.SANDBOX, *pool_escapes.FRAMED}
+    words |= {shim_policy.JOBSERVER_PINNED, shim_policy.JOBSERVER_JOINED, shim_policy.JOBSERVER_CAPPED_PENDING}
+    vocab = disclosure.VOCABULARIES["jobserver_word"]
+    assert sorted(word for word in words if not vocab.admits(word)) == []
+    tools = {*tracer.JOBSERVER_WRAPPED_TOOLS, ledger.SCHEDULER_TOOL}
+    assert sorted(tool for tool in tools if not disclosure.VOCABULARIES["jobserver_tool"].admits(tool)) == []
+
+
+@pytest.mark.parametrize(
+    "vocab,value,admitted",
+    [
+        ("jobserver_version", "GNU Make 4.4.1", True),
+        ("jobserver_version", "GNU gold (GNU Binutils for Ubuntu 2.42) 1.16", True),
+        ("jobserver_version", "Ubuntu LLD 18.1.3 (compatible with GNU linkers)", True),
+        ("jobserver_version", "mold 2.30.0 (compatible with GNU ld)", True),
+        ("jobserver_version", "1.11.1", True),
+        ("jobserver_version", "GNU Make 4.4.1-falcon", False),
+        ("jobserver_version", "mold 2.30.0 (deadbeef; compatible with GNU ld)", False),
+        ("jobserver_width", 8, True),
+        ("jobserver_width", "unlimited", True),
+        ("jobserver_width", True, False),
+        ("jobserver_width", "falcon", False),
+        ("jobserver_word_auth", "3,4", True),
+        ("jobserver_word_auth", "fifo:/tmp/falcon/pool", False),
+    ],
+)
+def test_a_jobserver_value_travels_only_when_it_is_public(vocab, value, admitted):
+    assert disclosure.VOCABULARIES[vocab].admits(value) is admitted
+
+
+@pytest.mark.parametrize("pair", [[5], [5, 1, "falcon"], []])
+def test_a_pair_of_another_length_is_a_gap(pair):
+    """`[0]` and `[1]` name the whole array: a third place would travel unnamed."""
+    gaps = disclosure.gaps("plane2.json", "plane2/v4", [{"jobserver_pool_series": [[5, 1], pair]}])
+    assert [g.path for g in gaps] == ["jobserver_pool_series[]"]
+
+
+def test_the_jobservers_free_text_and_host_ties_are_dropped():
+    """UX-2230: words, paths and ids no analysis reads."""
+    policy = disclosure.POLICIES["plane2/v4"]
+    dropped = (
+        "pool.decisions.rule",
+        "pool.conservation.unknown",
+        "pool.broker.plan",
+        "decisions[].nonce",
+        "decisions[].start",
+    )
+    assert {policy[f"jobserver_{path}"] for path in dropped} == {"F"}
+
+
+def test_a_private_plugin_kind_is_no_gap():
+    """UX-2712: the export pseudonymizes it (`test_a_jobserver_capture_exports_anonymized.py`)."""
+    document = _documents(FIXTURES / "host_cpu" / "run" / "graph.json")[0]
+    document["elements"][0]["element_kind"] = "acme_private_kind"
+    assert disclosure.gaps("run/graph.json", "graph/v9", [document]) == []
+    assert disclosure.VOCABULARIES["source_kind"].fallback == "b-"
+
+
+def test_every_key_the_tracer_sets_on_its_report_is_named():
+    """UX-2592: read from the source, since only a real build runs the whole assembly."""
+    source = (REPO / "tools" / "bst_native_build_tracer.py").read_text(encoding="utf-8")
+    targets = [t for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Assign) for t in n.targets]
+    targets = [e for t in targets for e in (t.elts if isinstance(t, ast.Tuple) else [t])]
+    keys = {
+        t.slice.value
+        for t in targets
+        if isinstance(t, ast.Subscript) and isinstance(t.value, ast.Name) and t.value.id == "report"
+        if isinstance(t.slice, ast.Constant)
+    }
+    assert {"cache_key_set", "bst_patch_version", "jobserver_escapes"} <= keys
+    named = {re.split(r"[.\[]", pattern)[0] for pattern in disclosure.POLICIES["plane2/v4"]}
+    assert not keys - named

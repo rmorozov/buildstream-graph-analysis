@@ -87,16 +87,19 @@ def _a_small_file():
     empty set. Hard-coding a real one is worse: the first candidate
     tried here was already in `MEDIUM`, which turned three clauses into
     assertions about the wrong transition.
+    `UX-2750`: the cheapest of them, so a re-run beside a busy suite has the whole floor to spare.
     """
     listed = set(tiers.LARGE) | set(tiers.MEDIUM)
     # UX-709: "unlisted" read as "small" until a new 1 s file was first
     # in the alphabet; CI's own record of the file decides instead.
     on_ci = json.loads(dev_records.load("tests/ci_reference.json"))["files"]
-    for path in sorted((REPO / "tests/unit").glob("test_*.py")):
-        name = str(path.relative_to(REPO))
+    for name in sorted(on_ci, key=lambda name: (on_ci[name], name)):
+        path = REPO / name
+        if name in listed or path.parent != REPO / "tests/unit" or not path.is_file():
+            continue
         # A bst-gated file is small on CI's record only because `test` has no bst; bst-tests runs it.
         gated = 'which("bst")' in path.read_text(encoding="utf-8")
-        if name not in listed and not gated and on_ci.get(name, 99.0) < tiers.MEDIUM_FLOOR_S / 2:
+        if not gated and on_ci[name] < tiers.MEDIUM_FLOOR_S / 2:
             return name
     raise AssertionError("no unit file is both unlisted and small on CI's record")
 

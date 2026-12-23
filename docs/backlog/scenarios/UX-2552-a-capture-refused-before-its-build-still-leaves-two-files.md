@@ -1,6 +1,6 @@
 # UX-2552: a capture refused before its build still leaves two files
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-2231 | **Found by:** round 242's `UX-2231` track, read on its fixed head | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** UX-2231 | **Found by:** round 242's `UX-2231` track, read on its fixed head | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_a_build_run_through_a_wrapper_script_is_captured.py`
 

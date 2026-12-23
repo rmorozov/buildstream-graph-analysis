@@ -1,6 +1,6 @@
 # UX-2531: a wrapped capture inside a wrapped capture never builds
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 241's breaker on UX-1931, 2026-12-22 (`nest.py TREE wrap none`, `lp.py`; `8708e2a9f` does the same) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 241's breaker on UX-1931, 2026-12-22 (`nest.py TREE wrap none`, `lp.py`; `8708e2a9f` does the same) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_a_build_run_through_a_wrapper_script_is_captured.py`
 

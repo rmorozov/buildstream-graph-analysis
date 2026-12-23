@@ -1,6 +1,6 @@
 # UX-2684: a CPU or host samples file refused by a full disk is never named, and the capture exits 0
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 251's breaker pass on the head joined with `UX-2440`, 2026-12-23, pre-existing | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 251's breaker pass on the head joined with `UX-2440`, 2026-12-23, pre-existing | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_refused_samples_file_is_named.py`
 

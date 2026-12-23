@@ -1,6 +1,6 @@
 # UX-2554: a wrapped script on a noexec /tmp builds, and bga says it did not
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-2551 | **Found by:** round 242's guard audit, then a real run | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-2551 | **Found by:** round 242's guard audit, then a real run | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_a_host_that_cannot_run_it_is_told_before_the_run.py`
 

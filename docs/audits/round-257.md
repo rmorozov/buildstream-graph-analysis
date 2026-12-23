@@ -6,16 +6,17 @@ Run on 2026-12-23 on `claude/project-thread-48wqbg` and the lanes' own branches,
 ```text
 closed        UX-2753 (a test's --no-progress no longer silences the tests after it), UX-2754 (a cell waits for the tokens to move),
               UX-2755 (what 3.11 alone skips is counted on every Python)
-filed         UX-2750, UX-2751, UX-2752, UX-2753, UX-2754, UX-2755
+filed         UX-2750, UX-2751, UX-2752, UX-2753, UX-2754, UX-2755, UX-2756, UX-2757, UX-2758, UX-2759
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
 ## The reading
 
-Merged: 462 to 469 and 471, each at the head its CI and Codex had read; 462 and 465 change what users see and had Ruslan's yes.
-They went in one at a time, as each lane finished, and a trial merge of the two that overlapped set the order.
+Merged: 462 to 483, 486 and 487, each at the head its CI and Codex had read. Those that change what users see had Ruslan's yes.
+483 went in inside 474, so one gate and one CI run covered both. 482 was green while 470 was not: the join of the two was tested here
+(1,274 passed), and 482 went in a minute after 470 with no further push.
 
-Main's full matrix, four Pythons, redded six ways that no pull request showed. None was in the change that had just landed:
+Main's full matrix, four Pythons and real BuildStream, redded in ways that no pull request showed:
 
 | job | cause | row |
 |---|---|---|
@@ -25,10 +26,18 @@ Main's full matrix, four Pythons, redded six ways that no pull request showed. N
 | 158376184088, 158387309963 | a snapshot test left `BGA_NO_PROGRESS` set for its worker | `UX-2753` |
 | 158400265322 | a cell read a climb of tokens at a fixed time | `UX-2754` |
 | 158449840315 | 469's 92 new walk cells skip on 3.11, over the census's bound | `UX-2755` |
+| 158473078943 | a swept browser profile was still there | `UX-2756`, one sighting |
+| 158519418832 | the show walk read a thread's last bytecode as work | `UX-2762`, lane W |
+| 158519418757 | a Ctrl-C as a script starts a step | `UX-2804`, the lane's fix |
+| 158552475115 | the daily single-process tier meets its hour | `UX-2757` |
+| 158626448260 | eight relay-fault cells name a step the faulted walk never takes | `UX-2195`, lane W |
+| 158717476376 | two hours in one `apt-get`, no job has a limit | `UX-2759` |
 
 ## The gates
 
-- **Breaker**: one pass on 464's last fix, which no earlier pass had read: 0 High, 1 Medium, `UX-2752`.
+- **Breaker**: one pass on 464's last fix, which no earlier pass had read: 0 High, 1 Medium, `UX-2752`. Three on joined heads, before the
+  second of each pair went in: 472 with 474, 474 with 481, 483 with 485. No join broke anything; the last found a Medium in 485 alone
+  (fixed there) and `UX-2758`, on main before it.
 - **Mutations**: 4 of 4 red (`UX-2753`, `UX-2754`, `UX-2755`).
 - **CI on this pull request**: one red, this document missing.
 
@@ -43,4 +52,7 @@ Main's full matrix, four Pythons, redded six ways that no pull request showed. N
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |
 |---|---|---|---|---|---|---|---|---|
 | breaker | opus-5-6 | high | UX-2752 | 464's last fix: 0 High, 1 Medium, 3 Lows | 71k | 11 | 7.9 m | $0.88 |
-| session | opus-5-6 | unknown | UX-2753 | nine pull requests merged one at a time; six rows filed, three closed | 333k | 186 | 303.3 m | $8.49 |
+| breaker | opus-5-6 | high | UX-2758 | 472 with 474 joined: one Low, older | 177k | 32 | 16.5 m | $1.97 |
+| breaker | opus-5-6 | high | UX-2758 | 474 with 481 joined: nothing | 126k | 26 | 14.8 m | $1.40 |
+| breaker | opus-5-6 | high | UX-2758 | 483 with 485 joined: one Medium in 485, one older | 500k | 54 | 36.9 m | $5.00 |
+| session | opus-5-6 | unknown | UX-2753 | 24 pull requests merged; ten rows filed, three closed | 873k | 639 | 869.2 m | $25.81 |

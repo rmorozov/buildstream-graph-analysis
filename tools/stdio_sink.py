@@ -5,6 +5,7 @@ before, but no write raises: EIO, EPIPE, ENOSPC and any other refusal make the s
 Once a signal came, a reader that stopped reading is waited for: `STALL_S` while the build is being stopped, whose file
 is then muted until that stop is over, else `REPORT_S`, muted for good. A counted signal ends such a wait at once, but
 the first of all, with no build left for it to stop, leaves the reader `STALL_S` more, and every later write.
+UX-2751: a write an interrupt left is remembered: its buffer may drop what it held, or send a part twice.
 `lost()` names what cut stdout short, never a reader that left (EPIPE, a hung-up terminal)."""
 
 import errno
@@ -55,6 +56,9 @@ def own_description(fd: int) -> int:
     return fd
 
 
+INTERRUPTED = "an interrupt came in a write"  # some of it may be missing, or there twice
+
+
 class Quiet(io.FileIO):
     def __init__(self, fd: int, owner: Any = _NOBODY):
         super().__init__(fd, "wb", closefd=False)
@@ -64,6 +68,7 @@ class Quiet(io.FileIO):
         info = os.fstat(fd)
         self.file = info.st_dev, info.st_ino
         self.given_up = False
+        self.interrupted = False  # an interrupt left a write
         self.kept = False  # the stream replaced holds bytes its descriptor refused
 
     def isatty(self) -> bool:
@@ -78,12 +83,16 @@ class Quiet(io.FileIO):
         return self.given_up or self.owner.stalled.get(self.file) in (FOR_GOOD, self.owner.stops)
 
     def write(self, data) -> int:
-        view = memoryview(data).cast("B")
-        if self.refused is None and self._muted():
-            self.cut = True
-        elif self.refused is None:
-            self._write(view)
-        return len(view)
+        try:
+            view = memoryview(data).cast("B")
+            if self.refused is None and self._muted():
+                self.cut = True
+            elif self.refused is None:
+                self._write(view)
+            return len(view)
+        except (KeyboardInterrupt, SystemExit):
+            self.interrupted = True
+            raise
 
     def _write(self, view) -> None:
         owner = self.owner
@@ -182,5 +191,7 @@ def lost() -> Optional[str]:
     if quiet.terminal or quiet.refused == errno.EPIPE:
         return None
     if quiet.refused is None:
-        return "its reader stopped reading" if quiet.cut else None
+        if quiet.cut:
+            return "its reader stopped reading"
+        return INTERRUPTED if quiet.interrupted else None
     return os.strerror(quiet.refused)

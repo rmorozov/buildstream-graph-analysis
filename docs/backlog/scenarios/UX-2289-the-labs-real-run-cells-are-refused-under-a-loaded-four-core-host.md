@@ -1,8 +1,8 @@
 # UX-2289: the lab's real-run cells are refused under a loaded four-core host
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 226 push-check on 07e7d6275, 2026-12-19 | **Serves:** a session whose push gate runs the lab cells beside the whole suite | **Topic:** guards | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 226 push-check on 07e7d6275, 2026-12-19 | **Serves:** a session whose push gate runs the lab cells beside the whole suite | **Topic:** guards | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the cells assert `passed` on a harness built to refuse a lagged run
+**Guard:** `tests/unit/test_a_lab_run_is_refused_when_its_harness_lagged.py`, `tests/unit/test_the_sampler_keys_a_tool_by_its_image_after_exec.py`
 
 ## Motivation
 
@@ -66,3 +66,35 @@ is still to take.
 
 Seen again 2026-12-23, main's test (3.14) at `7fcf16725` (run 51202639846): C5a flagged nothing, the affine tool read
 children 0 with procs 2 at c = 2, `gap_max_s` 0.052. So the re-read above does not cover every order of fork and exec.
+
+## Decision
+
+Neither a skip nor a serial step. A refused run judges nothing, so the cell makes it again, warns with what was refused, and
+reds when three in a row are refused. A skip would have lost the cell on the hosts that need it, and left the mutation to a
+census that only CI reads; this way a harness that refuses every run reds the cell on any host.
+
+## Outcome
+
+The empty C5a table was a defect of the sampler. An exec shows its new image in `/proc/<pid>/exe` before its `environ` is set
+up, so a pid read in between had the tool's name and no element, matched its `comm` ever after, and was never asked again:
+
+```text
+a tight loop over 1,500 execs: 8,167 of 51,069 reads name the new image and not yet the element
+```
+
+`Sampler` now asks a pid again at its next five samples, and at five more after each exec. The cell that found the build "never started" waited 30 s; it
+waits 120 s, or until the lab has exited, and says which.
+
+```text
+the real-run cells of both files at -n 4, beside the whole suite at -n 4 on 4 cores: 33 of 33 runs green
+```
+
+| mutation | reddened |
+|---|---|
+| the element asked once (main's sampler) | 1 of 5 |
+| the pid asked at every sample, 55 ms of CPU for 300 pids against 12 | 1 of 6 |
+| every run refused | the cell, after three |
+
+**Not covered:** an exec to the same image that brings another element, once the first is known or the five asks are spent.
+Main named it where the comm is not the image's name (`sh` on dash), by asking at every sample; the shim sets the element
+before `bwrap`, which execs another image. No refusal happened in those 33 runs, so the second attempt is proven by its own test, not by a real one.

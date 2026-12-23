@@ -66,5 +66,7 @@ byte a mint (8), the proxy not drained again (2).
 
 ### Deviation from the Required Fix
 
+None. `UX-2731`'s quiet walk, merged meanwhile, excuses an exited element the broker holds in doubt: what it still asks for falls
+from over a third of the dead holders' tokens to 21% at least, and its bound from 1/3 to 1/6. Its four broken refunds still red.
 `test_1663_a_give_back_after_a_tail_restart_is_surplus` and the last line of
 `test_a_ledger_started_over_leaves_a_live_holder_its_token` asserted the old rule and now assert this one.

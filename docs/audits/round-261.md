@@ -8,7 +8,7 @@ fixes and queued this lane, P, behind lanes W and G (05:54Z). Repros, fuzzers an
 closed        UX-2671 (the patched walk's last count), UX-2730 (a pending close takes its own exit's holds only), UX-2613
               (after a cut nobody is paid on the ledger's silence), UX-2654 (an interrupted pool accuses nobody)
 left open     UX-2667 (a lull beside an ended large job narrows the pool): its route was built, attacked and refuted
-filed         none
+filed         UX-2820 (a bst that catches the signal and exits by itself reads unbalanced, as on main)
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
@@ -44,7 +44,7 @@ of the breaker's runs met the OOM killer where main survives. It needs the plan'
 
 - low · `tools/jobserver/audit.py` · failed-write · a size that cannot be read misses a row that landed after the tail's last read · `books/mark.py chmod`
 - low · `tools/bst_native_build_tracer.py` · signal · a `bst` that catches the interrupt and exits 255 by itself reads `false`, as on main · `books/tr2.py fullcatch`
-- low · `tools/jobserver/audit.py` · scale · 1,000 exits left open by one outage make 50,000 rows take 6.2 s to read, 0.44 s with none · `marks_scale.py`, the blind verifier's
+- low · `tools/jobserver/audit.py` · scale · 1,000 exits left open by one outage make 50,000 rows take 6.2 s to read, 0.44 s with none · `books/marks_scale.py`
 
 ## Agents
 

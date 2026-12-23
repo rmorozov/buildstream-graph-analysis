@@ -45,7 +45,7 @@ waits for a capture the script left in the background as it waits for the build.
 | breaker | opus-5-6 | high | UX-2683 | first code pass: one new High, two Mediums; answered or filed | 148k | 35 | 18.7 m | $2.01 |
 | verifier | opus-5-6 | high | UX-2683 | four holds, all answered | 110k | 35 | 32.5 m | $1.50 |
 | breaker | opus-5-6 | high | UX-2683 | second and third code passes: two Mediums and four Lows fixed, then nothing new | 281k | 34 | 18.4 m | $2.78 |
-| breaker | opus-5-6 | high | UX-2801 | the first answer to CI's High: two Mediums, answer replaced; one Low filed | 98k | 17 | 9.6 m | $0.98 |
+| breaker | opus-5-6 | high | UX-2801 | the first answer to CI's High: two Mediums, answer replaced; one Low filed | 96k | 18 | 9.6 m | $1.06 |
 | session | opus-5-6 | unknown | UX-2683 | two rows shaped, built three times over, falsified and closed; three filed | 538k | 144 | 158.6 m | $11.03 |
 
 ## Breaker Lows

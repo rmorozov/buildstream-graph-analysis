@@ -297,7 +297,7 @@ def test_a_write_an_interrupt_left_is_said_whatever_its_buffer_kept(monkeypatch,
 def test_only_a_write_an_interrupt_left_is_said(monkeypatch, printed):
     """Not a finished one, one refused for its argument, or one another thread is in; the interrupt is beside the send."""
     monkeypatch.setattr(sys, "stdout", printed)
-    print("whole")
+    print("whole", flush=True)
     with pytest.raises(TypeError):
         printed.buffer.raw.write("text")
     sending, over = threading.Event(), threading.Event()

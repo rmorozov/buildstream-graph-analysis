@@ -75,5 +75,6 @@ _teardown_signals    main 120 blocks end with a handler that swallows, now 0
 _signals_held        0 that swallow; 2 end with a handler that forwards to the caller's
 ```
 
-**Not covered:** two such signals inside the swap back itself leave handlers that forward. A signal held beside another is
+**Not covered:** a caller's handler that changes its own disposition as the swap runs is put back as it was: 1,283 to 1,639 of
+20,000 on `_signals_held`, main 786 to 823. Two such signals inside the swap back itself leave handlers that forward. A signal held beside another is
 dropped when two were held: one is replayed, a TERM first, as before.

@@ -1020,6 +1020,15 @@ number rests on are printed under it in the text report, as
 `bga/floors/cpu.py` declares them. See section 4c of
 `in-step-parallelism.md` for why it stays beside `LB`.
 
+#### The sandbox daemons' CPU (`UX-2440`, needs Plane 2)
+
+`buildbox-casd` and `buildbox-fuse` serve the sandboxes from outside every element's process tree, so their CPU is in
+no element's figure. The capture reads it while the build runs and publishes `cpu_time.sandbox_daemons`: the two
+daemons' CPU, what was not read (`unread_us`, an upper bound) and, where nothing was measured, why. Each
+`element_join` row carries `fuse_cpu_us`, the CPU of the fuse serving that element's sandbox. A fuse is joined to its
+element through the invocation record (`--invocation-log`, which `--wrapped-log` and `--run-dir` imply). A report with
+no reading says it was not measured, never zero.
+
 ## Advanced Commands
 
 ### Version

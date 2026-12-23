@@ -512,6 +512,7 @@ const SOURCES = [
     // which it is, because that is the door a reader opens before
     // adding two of them.
     ["cpu_us", "CPU burned", "duration_us"],
+    ["fuse_cpu_us", "FUSE daemon CPU", "duration_us"],
     ["read_bytes", "Read from disk", "bytes"],
     ["major_faults", "Major faults", "count"],
     ["involuntary_switches", "Preempted", "count"],

@@ -1,0 +1,697 @@
+"""UX-2440: the CPU of buildbox-casd and buildbox-fuse is counted once, joined to its element, and never invented.
+
+The daemons are real processes renamed with `prctl`, each burning a known CPU; the last class runs a real build.
+"""
+
+import builtins
+import contextlib
+import errno
+import json
+import os
+import pathlib
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import types
+
+import pytest
+
+REPO = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO))
+
+from bga.correlate import _plane2_view
+from tools import bst_native_build_tracer as tracer
+from tools import sandbox_daemons as sd
+from tools.native_trace import bwrap_shim
+
+CASD, FUSE = sd.CASD, sd.FUSE
+TICKS = 0.03  # utime and stime are each cut to a 10 ms tick, so a reading is at most 20 ms short
+
+#: One actor: take a comm, start its children, burn to a CPU total, then linger until told to leave.
+ACTOR = r"""
+import ctypes, json, os, subprocess, sys, time
+spec, where = json.loads(sys.argv[1]), os.environ["ACTORS"]
+ctypes.CDLL(None).prctl(15, spec.get("comm", "python3").encode(), 0, 0, 0)
+
+def path(name):
+    return os.path.join(where, name)
+
+def say(suffix, value=""):
+    if "name" in spec:
+        marker = path(spec["name"] + "." + suffix)
+        with open(marker + ".tmp", "w") as handle:
+            handle.write(str(value))
+        os.replace(marker + ".tmp", marker)
+
+def burn(total):
+    while time.process_time() < total:
+        pass
+
+def start(kid):
+    return subprocess.Popen([sys.executable, "-S", "-I", __file__, json.dumps(kid), kid.get("view", "")])
+
+def told(name):
+    return os.path.exists(path(name)) or os.path.exists(path(name + "." + spec.get("name", "")))
+
+born = time.monotonic()
+say("pid", os.getpid())
+kids = [start(kid) for kid in spec.get("kids", [])]
+burn(spec.get("burn", 0))
+say("burned", time.process_time())
+if "serial" in spec:
+    while "wait" in spec and not told(spec["wait"]):
+        time.sleep(0.02)
+    reaped = 0.0
+    for kid in spec["serial"]:
+        _, _, usage = os.wait4(start(kid).pid, 0)
+        reaped += usage.ru_utime + usage.ru_stime
+    say("reaped", reaped)
+more = "more" in spec
+while "life" not in spec and not told("release"):
+    with __import__("contextlib").suppress(ChildProcessError):
+        while os.waitpid(-1, os.WNOHANG)[0]:
+            pass
+    if more and told("more"):
+        burn(spec["more"])
+        say("again", time.process_time())
+        more = False
+    time.sleep(0.02)
+if "life" in spec:
+    time.sleep(max(0, spec["life"] - (time.monotonic() - born)))
+"""
+
+
+def actor(comm, **spec):
+    return dict(spec, comm=comm)
+
+
+def fuse(name=None, burn=0.2, view="v", **spec):
+    return actor(FUSE, burn=burn, view=view, **({"name": name} if name else {}), **spec)
+
+
+class Tree:
+    """A process tree in its own group, so what outlives its parent is still ours to kill."""
+
+    def __init__(self, where: pathlib.Path, spec: dict):
+        where.mkdir(parents=True, exist_ok=True)
+        self.where = where
+        script = where / "actor.py"
+        script.write_text(ACTOR)
+        self.proc = subprocess.Popen(
+            [sys.executable, "-S", "-I", str(script), json.dumps(spec), ""],
+            env=dict(os.environ, ACTORS=str(where)),
+            start_new_session=True,
+        )
+
+    def read(self, name: str) -> float:
+        path, deadline = self.where / name, time.monotonic() + 60
+        while not path.exists():
+            assert time.monotonic() < deadline, f"{name} never came"
+            time.sleep(0.01)
+        return float(path.read_text())
+
+    def pid(self, name: str) -> int:
+        return int(self.read(f"{name}.pid"))
+
+    def burned(self, *names: str) -> list:
+        return [self.read(f"{name}.burned") for name in names]
+
+    def tell(self, name: str) -> None:
+        (self.where / name).write_text("")
+
+    def close(self) -> None:
+        with contextlib.suppress(OSError):
+            os.killpg(self.proc.pid, signal.SIGKILL)
+        self.proc.wait(10)
+
+
+@pytest.fixture
+def trees(tmp_path):
+    made = []
+
+    def plant(spec, name="tree"):
+        made.append(Tree(tmp_path / name, spec))
+        return made[-1]
+
+    yield plant
+    for tree in made:
+        tree.close()
+
+
+@pytest.fixture
+def samples(tmp_path):
+    """The real element sampler, whose `_write` and file the daemons' thread shares."""
+    sampler = tracer.ElementCpuSampler(str(tmp_path / "cpu.jsonl"), str(tmp_path / "no-decisions"))
+    with sampler:
+        yield sampler
+
+
+def until(true, what: str, within: float = 60) -> None:
+    deadline = time.monotonic() + within
+    while not true():
+        assert time.monotonic() < deadline, what
+        time.sleep(0.01)
+
+
+def settled(daemons) -> None:
+    """Two more reads: one that began after this call has ended."""
+    seen = daemons.reads
+    until(lambda: daemons.reads >= seen + 2, "the sampler stopped reading")
+
+
+def gone(pid: int) -> None:
+    until(lambda: not os.path.exists(f"/proc/{pid}"), f"{pid} never left")
+
+
+def rows_of(sampler) -> list:
+    return sd.read_rows(sampler.path)
+
+
+def daemon_rows(sampler) -> dict:
+    """`{pid: [row]}`: every row written, not only the one the reader keeps."""
+    out: dict = {}
+    for row in rows_of(sampler):
+        if "daemon_pid" in row:
+            out.setdefault(row["daemon_pid"], []).append(row)
+    return out
+
+
+def block_of(sampler, invocations=(), resolved=None) -> dict:
+    report: dict = {"cpu_time": {"total_cpu_us": 7}}
+    sd.attach(report, sampler.path, invocations, resolved)
+    assert report["cpu_time"]["total_cpu_us"] == 7, "a daemon's CPU went into the traced total"
+    return report["cpu_time"]["sandbox_daemons"]
+
+
+def near(read_us: int, truth_s: float, low: float = TICKS, high: float = 0.05) -> bool:
+    return truth_s - low <= read_us / 1e6 <= truth_s + high
+
+
+def test_each_daemon_is_read_once_and_no_one_elses(trees, samples):
+    def sandboxed(comm):
+        nest = actor(CASD, burn=0.1, name=f"casd-{comm}", kids=[fuse(f"fuse-{comm}", 0.1)])
+        return actor(comm, kids=[nest])
+
+    casd = actor(
+        CASD,
+        name="casd",
+        burn=0.3,
+        kids=[
+            fuse("one", 0.5, "v-one"),
+            fuse("two", 0.3, "v-two"),
+            fuse("nobody", 0.2, "v-nobody"),
+            fuse("empty", 0.2, ""),
+        ],
+    )
+    show = actor("python3", name="show", kids=[actor(CASD, name="casd-show", burn=0.1)])
+    bst = actor("bst", kids=[casd, sandboxed("bwrap"), sandboxed("buildbox-run-bubblewrap")])
+    tree = trees(actor("bga", kids=[bst, show]))
+    beside = trees(actor(CASD, name="casd-beside", burn=0.1, kids=[fuse("fuse-beside", 0.1)]), "beside")
+    names = ("casd", "one", "two", "nobody", "empty")
+    truth = dict(zip(names, tree.burned(*names)))
+    tree.burned("casd-bwrap", "fuse-bwrap", "casd-buildbox-run-bubblewrap", "fuse-buildbox-run-bubblewrap")
+    tree.burned("casd-show")
+    beside.burned("casd-beside", "fuse-beside")
+    proc = types.SimpleNamespace(pid=tree.pid("show"), returncode=None)
+
+    with sd.Watch(samples, types.SimpleNamespace(proc=proc), root=tree.proc.pid) as watch:
+        settled(watch.daemons)
+
+    written = daemon_rows(samples)
+    assert set(written) == {tree.pid(name) for name in names}
+    assert [len(rows) for rows in written.values()] == [1] * len(names)
+    pids = {name: tree.pid(name) for name in names}
+    for name in names:
+        assert near(written[pids[name]][0]["cpu_us"], truth[name]), name
+    assert not tracer.read_element_cpu_samples(samples.path), "the element readers took a daemon's row"
+
+    # The invocation order is not the fuses' order, and `resolved` outranks the row's own name.
+    invocations = [
+        {"invocation_id": 2, "view": "v-two", "dir_tag": "static.bst"},
+        {"invocation_id": 1, "view": "v-one", "dir_tag": "buildstream-build"},
+        {"invocation_id": 3, "view": "", "dir_tag": "empty.bst"},
+    ]
+    block = block_of(samples, invocations, {"1": "app.bst"})
+    assert block["available"] and block["reason"] is None
+    assert set(block["per_element"]) == {"app.bst", "static.bst"}
+    assert near(block["per_element"]["app.bst"]["fuse_cpu_us"], truth["one"])
+    assert near(block["per_element"]["static.bst"]["fuse_cpu_us"], truth["two"])
+    assert block["per_element"]["app.bst"]["views"] == 1
+    assert (block["fuse_views"], block["sandboxes"]) == (3, 2)
+    attributed = sum(entry["fuse_cpu_us"] for entry in block["per_element"].values())
+    assert block["fuse_cpu_us"] == attributed + block["unattributed_fuse_cpu_us"]
+    assert near(block["unattributed_fuse_cpu_us"], truth["nobody"] + truth["empty"], 2 * TICKS, 0.1)
+    assert block["cpu_us"] == block["casd_cpu_us"] + block["fuse_cpu_us"]
+
+    # An element no traced process ran in still reaches its join row.
+    report = {"cpu_time": {"per_element": {"app.bst": {"cpu_us": 5}}, "sandbox_daemons": block}}
+    view = _plane2_view(report)
+    assert view["static.bst"]["fuse_cpu_us"] == block["per_element"]["static.bst"]["fuse_cpu_us"]
+    assert view["app.bst"]["cpu_us"] == 5 and view["app.bst"]["fuse_cpu_us"] > 0
+
+
+def test_a_daemon_is_still_read_after_its_bst_is_killed(trees, samples):
+    casd = actor(CASD, name="casd", burn=0.3, more=0.7, kids=[fuse("fuse", 0.3, more=0.7)])
+    tree = trees(actor("bga", kids=[actor("bst", name="bst", kids=[casd])]))
+    tree.burned("casd", "fuse")
+
+    with sd.Watch(samples, root=tree.proc.pid) as watch:
+        settled(watch.daemons)
+        os.kill(tree.pid("bst"), signal.SIGKILL)
+        gone(tree.pid("bst"))
+        settled(watch.daemons)
+        tree.tell("more")
+        truth = tree.read("casd.again"), tree.read("fuse.again")
+        settled(watch.daemons)
+
+    block = block_of(samples)
+    assert near(block["casd_cpu_us"], truth[0]) and near(block["fuse_cpu_us"], truth[1])
+
+
+def test_what_was_not_read_is_what_casd_reaped_beyond_its_fuses(trees, samples):
+    """A renamed fuse lives long enough to be seen and is in no figure; twenty 30 ms ones mostly fall between reads."""
+    serial = [actor(".buildbox-fuse-wrapped", burn=0.4, life=0.9)]
+    serial += [fuse(None, 0.03, life=0) for _ in range(20)]
+    tree = trees(actor("bga", kids=[actor(CASD, name="casd", wait="go", serial=serial)]))
+    tree.burned("casd")
+
+    with sd.Watch(samples, root=tree.proc.pid) as watch:
+        settled(watch.daemons)
+        tree.tell("go")
+        truth = tree.read("casd.reaped")
+        settled(watch.daemons)
+
+    block = block_of(samples)
+    fuses = block["fuse_cpu_us"] or 0
+    assert near(fuses + block["unread_us"], truth, 0.06, 0.06), (fuses, block["unread_us"], truth)
+    assert block["unread_us"] / 1e6 >= 0.4 - TICKS
+
+
+def test_a_failed_read_is_not_a_process_gone(trees, samples, monkeypatch):
+    tree = trees(actor("bga", kids=[actor(CASD, name="casd", burn=0.1, kids=[fuse("fuse", 0.4)])]))
+    truth = tree.burned("casd", "fuse")[1]
+    broken = threading.Event()
+
+    def out_of_files(path, *args, **kwargs):
+        if broken.is_set() and str(path).startswith("/proc/"):
+            raise OSError(errno.EMFILE, "Too many open files")
+        return builtins.open(path, *args, **kwargs)
+
+    monkeypatch.setattr(sd, "open", out_of_files, raising=False)
+    with sd.Watch(samples, root=tree.proc.pid) as watch:
+        settled(watch.daemons)
+        broken.set()
+        until(lambda: watch.daemons.faults >= 8, "no read failed")
+        broken.clear()
+        settled(watch.daemons)
+
+    assert [len(rows) for rows in daemon_rows(samples).values()] == [1, 1]
+    block = block_of(samples)
+    assert near(block["fuse_cpu_us"], truth) and block["read_faults"] >= 8
+
+
+def test_a_tick_that_raises_is_counted_and_the_thread_reads_on(trees, samples, monkeypatch):
+    tree = trees(actor("bga", kids=[actor(CASD, name="casd", burn=0.1, kids=[fuse("fuse", 0.3)])]))
+    truth = tree.burned("casd", "fuse")[1]
+    real, raised = sd.view_of, []
+
+    def raises_twice(pid):
+        if len(raised) < 2:
+            raised.append(pid)
+            raise RuntimeError("a fault of our own")
+        return real(pid)
+
+    monkeypatch.setattr(sd, "view_of", raises_twice)
+    with sd.Watch(samples, root=tree.proc.pid) as watch:
+        settled(watch.daemons)
+        settled(watch.daemons)
+
+    block = block_of(samples)
+    assert near(block["fuse_cpu_us"], truth) and block["read_faults"] == 2
+
+
+def test_the_last_read_is_taken_at_teardown(trees):
+    casd = actor(CASD, name="casd", burn=0.1, more=0.5, kids=[fuse("fuse", 0.1, more=0.5)])
+    tree = trees(actor("bga", kids=[casd]))
+    tree.burned("casd", "fuse")
+    written: list = []
+    daemons = sd.Daemons(tree.proc.pid, written.append)
+    daemons.tick()
+    daemons.tick()
+    tree.tell("more")
+    truth = {"casd": tree.read("casd.again"), "fuse": tree.read("fuse.again")}
+    daemons.close()
+
+    block = sd.summary(written)
+    assert near(block["casd_cpu_us"], truth["casd"]) and near(block["fuse_cpu_us"], truth["fuse"])
+
+
+def test_a_fuse_leaving_between_its_read_and_casds_is_counted_once(trees, monkeypatch):
+    tree = trees(actor("bga", kids=[actor(CASD, name="casd", burn=0.05, kids=[fuse("fuse", 0.5)])]))
+    truth = tree.burned("casd", "fuse")[1]
+    casd, leaver = tree.pid("casd"), tree.pid("fuse")
+    written: list = []
+    daemons = sd.Daemons(tree.proc.pid, written.append)
+    daemons.tick()
+    daemons.tick()
+    real, armed, read_first = sd.stat, [True], []
+
+    def the_fuse_leaves(pid):
+        if pid == leaver:
+            read_first.append(pid)
+        elif pid == casd and read_first and armed:
+            armed.clear()
+            tree.tell("release.fuse")
+            gone(leaver)
+        return real(pid)
+
+    monkeypatch.setattr(sd, "stat", the_fuse_leaves)
+    daemons.tick()
+    assert not armed, "the fuse never left"
+    os.kill(casd, signal.SIGKILL)  # casd goes before another read could mend the figure
+    gone(casd)
+    daemons.close()
+
+    block = sd.summary(written)
+    assert near(block["fuse_cpu_us"] + block["unread_us"], truth, 0.05, 0.08), (block, truth)
+
+
+def test_six_casds_in_turn_are_all_seen(trees, samples):
+    serial = [actor(CASD, burn=0.05, life=0.6) for _ in range(6)]
+    tree = trees(actor("bga", kids=[actor("bst", name="bst", wait="go", serial=serial)]))
+    tree.burned("bst")
+
+    with sd.Watch(samples, root=tree.proc.pid) as watch:
+        settled(watch.daemons)
+        tree.tell("go")
+        tree.read("bst.reaped")
+
+    assert len(daemon_rows(samples)) == 6
+
+
+def test_a_read_that_hangs_does_not_hold_the_teardown(trees, samples, monkeypatch):
+    tree = trees(actor("bga", kids=[actor(CASD, name="casd", burn=0.1, kids=[fuse("fuse", 0.1)])]))
+    tree.burned("casd", "fuse")
+    stuck, release = threading.Event(), threading.Event()
+    hung = f"/proc/{tree.pid('fuse')}/stat"
+    armed = threading.Event()
+
+    def hangs(path, *args, **kwargs):
+        if armed.is_set() and str(path) == hung:
+            stuck.set()
+            release.wait(20)
+        return builtins.open(path, *args, **kwargs)
+
+    monkeypatch.setattr(sd, "open", hangs, raising=False)
+    watch = sd.Watch(samples, root=tree.proc.pid)
+    watch.__enter__()
+    try:
+        settled(watch.daemons)
+        armed.set()
+        assert stuck.wait(30)
+        began = time.monotonic()
+        watch.__exit__(None, None, None)
+        took = time.monotonic() - began
+        assert took < sd.JOIN_S + 2, took
+        assert block_of(samples) == {"available": False, "reason": "final read not taken"}
+    finally:
+        release.set()
+        watch._thread.join(30)
+
+
+class TestWhatWasNotMeasuredSaysWhy:
+    def _watch(self, trees, samples, kids):
+        tree = trees(actor("bga", name="root", kids=kids))
+        tree.burned("root", *[kid["name"] for kid in kids])
+        with sd.Watch(samples, root=tree.proc.pid) as watch:
+            settled(watch.daemons)
+        return block_of(samples)
+
+    def test_no_casd(self, trees, samples):
+        block = self._watch(trees, samples, [actor("bst", name="bst")])
+        assert not block["available"] and "no buildbox-casd was seen" in block["reason"]
+        assert not {"cpu_us", "casd_cpu_us", "fuse_cpu_us", "unread_us"} & set(block)
+        assert "not measured" in sd.text_line({"sandbox_daemons": block})
+
+    def test_no_fuse(self, trees, samples):
+        block = self._watch(trees, samples, [actor(CASD, name="casd", burn=0.2)])
+        assert block["fuse_cpu_us"] is None and block["unattributed_fuse_cpu_us"] is None
+        assert block["cpu_us"] == block["casd_cpu_us"] and block["per_element"] == {}
+        assert "no buildbox-fuse was seen" in block["reason"]
+
+    def test_no_samples_file(self, tmp_path):
+        sampler = tracer.ElementCpuSampler(str(tmp_path / "no" / "dir" / "cpu"), str(tmp_path / "none"))
+        with sampler, sd.Watch(sampler):
+            ran = True
+        block = block_of(sampler)
+        assert ran and block == {"available": False, "reason": "no CPU samples file was written"}
+
+    def test_a_thread_that_cannot_start(self, samples, monkeypatch):
+        class Refused(threading.Thread):
+            def start(self):
+                raise RuntimeError("can't start new thread")
+
+        monkeypatch.setattr(sd, "threading", types.SimpleNamespace(Thread=Refused, Event=threading.Event))
+        with sd.Watch(samples):
+            ran = True
+        block = block_of(samples)
+        assert ran and not block["available"] and "can't start new thread" in block["reason"]
+
+    def test_an_unreadable_proc(self, samples, monkeypatch):
+        def refused(path, *args, **kwargs):
+            if str(path).startswith("/proc/"):
+                raise PermissionError(errno.EACCES, "Permission denied", str(path))
+            return builtins.open(path, *args, **kwargs)
+
+        monkeypatch.setattr(sd, "open", refused, raising=False)
+        with sd.Watch(samples):
+            ran = True
+        block = block_of(samples)
+        assert ran and not block["available"] and "Permission denied" in block["reason"]
+
+    def test_a_report_from_before_the_rows(self, tmp_path):
+        old = tmp_path / "cpu.jsonl"
+        old.write_text('{"kind": "element cpu samples"}\n{"t": 1.0, "pid": 4, "cpu_us": 5}\n')
+        for path in (str(old), None):
+            report: dict = {}
+            sd.attach(report, path)
+            assert report == {} and "not measured" in sd.text_line(report)
+        assert list(tracer.read_element_cpu_samples(str(old))) == [{"t": 1.0, "pid": 4, "cpu_us": 5}]
+
+
+def rows(*daemons, faults=0):
+    """Written rows, as `(comm, pid, cpu_us, view, unread_us)`."""
+    out = [{"daemon_sampler": "started"}]
+    for comm, pid, cpu, view, unread in daemons:
+        out.append({"daemon": comm, "daemon_pid": pid, "start": 1, "view": view, "cpu_us": cpu, "unread_us": unread})
+    return out + [{"daemon_reads": 3, "read_faults": faults}]
+
+
+class TestTheReader:
+    BOUND = [
+        {"invocation_id": 1, "view": "a", "dir_tag": "a.bst"},
+        {"invocation_id": 2, "view": "both", "dir_tag": "a.bst"},
+        {"invocation_id": 3, "view": "both", "dir_tag": "b.bst"},
+        {"invocation_id": 4, "view": "", "dir_tag": "empty.bst"},
+        {"invocation_id": 5, "view": "tiny", "dir_tag": "tiny.bst"},
+    ]
+
+    def test_one_reading_per_process_the_largest(self):
+        block = sd.summary(rows((FUSE, 2, 30, "a", None), (FUSE, 2, 50, "a", None)), self.BOUND)
+        assert block["fuse_cpu_us"] == 50 and block["per_element"] == {"a.bst": {"fuse_cpu_us": 50, "views": 1}}
+
+    def test_a_view_of_two_elements_an_empty_one_and_an_unknown_one_join_none(self):
+        found = rows(*[(FUSE, i, 10, view, None) for i, view in enumerate(("both", "", "never-bound"))])
+        block = sd.summary(found, self.BOUND)
+        assert block["per_element"] == {} and block["unattributed_fuse_cpu_us"] == 30
+
+    def test_a_fuse_alone_leaves_casd_unmeasured(self):
+        block = sd.summary(rows((FUSE, 2, 30, "a", None)), self.BOUND)
+        assert (block["casd_cpu_us"], block["unread_us"]) == (None, None)
+        assert block["reason"] == "no buildbox-casd was seen"
+
+    def test_a_fuse_under_a_clock_tick_is_not_a_zero(self):
+        block = sd.summary(rows((CASD, 1, 20, "", 0), (FUSE, 2, 0, "tiny", None)), self.BOUND)
+        assert block["fuse_cpu_us"] is None and block["per_element"] == {}
+        assert block["reason"] == "every buildbox-fuse read under one clock tick"
+
+    def test_fuses_with_no_sandbox_record_say_why_none_is_joined(self):
+        block = sd.summary(rows((CASD, 1, 20, "", 0), (FUSE, 2, 30, "a", None)))
+        assert block["sandboxes"] is None and block["unattributed_fuse_cpu_us"] == 30
+        assert block["reason"] == "no sandbox record names a view, so no fuse joins an element"
+
+
+def test_the_terminal_says_it_beside_the_traced_cpu():
+    cpu_time = tracer.compute_cpu_time([{"element": "a.bst", "cpu_us": 5, "start_ts": 0.0, "end_ts": 1.0}])
+    old = tracer._format_cpu_time(cpu_time)[-1]
+    assert old == "Sandbox daemons' CPU: not measured - this report holds no reading of them"
+    cpu_time["sandbox_daemons"] = sd.summary(rows((CASD, 1, 500_000, "", 250_000), (FUSE, 2, 900_000, "a", None)))
+    said = tracer._format_cpu_time(cpu_time)[-1]
+    assert said.startswith("Sandbox daemons: 1.40s CPU outside every element, up to 0.25s more not read"), said
+
+
+def test_two_writers_of_the_samples_file_lose_no_row(samples):
+    """A handle that writes each row in two halves: only the lock keeps the other thread out of the middle."""
+    handle = samples._handle
+
+    def halves(text):
+        handle.write(text[: len(text) // 2])
+        time.sleep(0.001)
+        handle.write(text[len(text) // 2 :])
+
+    samples._handle = types.SimpleNamespace(write=halves, flush=handle.flush, close=handle.close)
+
+    def writer(tag):
+        for n in range(40):
+            samples._write({"daemon_pid": n, "by": tag})
+
+    threads = [threading.Thread(target=writer, args=(tag,)) for tag in "ab"]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(30)
+    assert len(rows_of(samples)) == 80
+
+
+def test_the_shim_names_the_directory_bound_at_root(tmp_path, monkeypatch):
+    log = tmp_path / "invocations.jsonl"
+    argv = ["bwrap", "--ro-bind", "/usr", "/usr", "--bind", "/cas/tmp/view-9xk/", "/"]
+    argv += ["--dir", "buildstream/p/a.bst", "sh", "-c", "true"]
+    monkeypatch.setattr(sys, "argv", argv)
+    monkeypatch.setenv("BST_TRACE_INVOCATION_LOG", str(log))
+    bwrap_shim.record_this_invocation(1, "a.bst", None, str(tmp_path), str(tmp_path))
+    assert json.loads(log.read_text())["view"] == "view-9xk"
+    assert bwrap_shim.staging_view(["--ro-bind", "/cas/tmp/w", "/", "--bind", "/x", "/y"]) == "w"
+    assert bwrap_shim.staging_view(["--bind", "/x", "/y"]) is None
+
+
+@pytest.mark.skipif(shutil.which("cc") is None and shutil.which("gcc") is None, reason="no C compiler on PATH")
+def test_a_capture_samples_the_daemons_under_its_own_command(tmp_path, monkeypatch):
+    """The wiring in `run_traced_build` and the report: a script named `bst` stands where bst would."""
+    script = tmp_path / "actor.py"
+    script.write_text(ACTOR)
+    monkeypatch.setenv("ACTORS", str(tmp_path))
+    spec = actor("bst", serial=[actor(CASD, burn=0.3, life=0.9)], life=0)
+    bst = tmp_path / "bst"
+    words = [sys.executable, "-S", "-I", str(script), json.dumps(spec)]
+    bst.write_text(f"#!/bin/sh\nexec {shlex.join(words)}\n")
+    bst.chmod(0o755)
+    cpu, raw = str(tmp_path / "cpu.jsonl"), str(tmp_path / "raw.log")
+
+    assert tracer.run_traced_build(str(tmp_path), [str(bst), "build", "x.bst"], raw, cpu_samples_path=cpu) == 0
+    report = tracer.load_and_summarize(raw, cpu_samples_path=cpu)
+
+    block = report["cpu_time"]["sandbox_daemons"]
+    assert block["available"] and near(block["casd_cpu_us"], 0.3, 0.1, 0.2), block
+    assert "outside every element" in "\n".join(tracer._format_cpu_time(report["cpu_time"]))
+
+
+def test_analyze_carries_the_block_and_its_elements_go_on_the_join(tmp_path):
+    native = json.loads((REPO / "tests/fixtures/macro_micro/plane2.json").read_text())
+    element = sorted(native["cpu_time"]["per_element"])[0]
+    found = rows((CASD, 1, 500_000, "", 250_000), (FUSE, 2, 900_000, "a", None))
+    native["cpu_time"]["sandbox_daemons"] = sd.summary(found, [{"view": "a", "dir_tag": element}])
+    (tmp_path / "plane2.json").write_text(json.dumps(native))
+    done = subprocess.run(
+        [sys.executable, "-m", "bga.cli", "analyze", "tests/fixtures/macro_micro/run", "-f", "json",
+         "--plane2", str(tmp_path / "plane2.json")],
+        cwd=REPO, capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=str(REPO)), timeout=120,
+    )  # fmt: skip
+    assert done.returncode == 0, done.stderr[-2000:]
+    report = json.loads(done.stdout)
+
+    block = report["cpu_time"]["sandbox_daemons"]
+    assert (block["cpu_us"], block["unread_us"]) == (1_400_000, 250_000) and "per_element" not in block
+    assert [row["element"] for row in report["element_join"] if row.get("fuse_cpu_us") == 900_000] == [element]
+
+
+_SENTENCE = r"""
+const { installDocument } = await import(process.env.BGA_DOM_SHIM);
+installDocument();
+const { SECTION_ANSWERS } = await import(process.env.BGA_REPO + "/bga/viewer/sections.js");
+const { elementFactsFor } = await import(process.env.BGA_REPO + "/bga/viewer/element.js");
+const read = new Set();
+const out = JSON.parse(process.env.BLOCKS).map((block) => {
+  const value = { total_cpu_us: 1e6, measured_processes: 2, unmeasured_processes: 0, sandbox_daemons: block ?? undefined };
+  // What the lead reads off `value` is dropped from the pairs under it.
+  return SECTION_ANSWERS.cpu_time(new Proxy(value, { get: (o, n) => (read.add(n), o[n]) }), { cpu_time: value });
+});
+const card = elementFactsFor({ critical_path_detail: [{ element_uid: "a.bst", duration_us: 1 }],
+  element_join: [{ element: "a.bst", cpu_us: 9, fuse_cpu_us: 4 }] }, "a.bst");
+process.stdout.write(JSON.stringify([out, card.rows.map((row) => [row.field, row.label]), [...read]]));
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_the_page_says_it_and_says_what_it_did_not_read():
+    read = {"available": True, "cpu_us": 7_400_000, "fuse_cpu_us": 7_000_000, "unread_us": 100_000}
+    blocks = [read, None, {"available": False}, dict(read, fuse_cpu_us=None, unread_us=0)]
+    blocks += [dict(read, unread_us=None), dict(read, cpu_us=None)]
+    env = dict(os.environ, BGA_REPO=str(REPO), BLOCKS=json.dumps(blocks), BGA_DOM_SHIM=str(REPO / "tests/dom_shim.mjs"))
+    done = subprocess.run(
+        ["node", "--input-type=module", "-e", _SENTENCE], capture_output=True, text=True, env=env, timeout=60
+    )
+    assert done.returncode == 0, done.stderr
+    said, card, read = json.loads(done.stdout)
+    assert "sandbox_daemons" not in read, "the lead's read drops the block's own pairs from the section"
+    lead = "The build cost 1.0 s of CPU, read from 2 processes; none went unmeasured. "
+    assert [line.removeprefix(lead) for line in said] == [
+        "The sandbox daemons spent 7.4 s more, outside every element, and up to 100 ms more was not read.",
+        "The sandbox daemons' CPU was not measured.",
+        "The sandbox daemons' CPU was not measured.",
+        "The sandbox daemons spent 7.4 s more, outside every element; no buildbox-fuse CPU was read.",
+        "The sandbox daemons spent 7.4 s more, outside every element; what else they spent is not known.",
+        "The sandbox daemons' CPU was not measured; up to 100 ms of it went unread.",
+    ]
+    assert ["fuse_cpu_us", "FUSE daemon CPU"] in card
+
+
+STORM = "i=0; while [ $i -lt 30000 ]; do printf 'line %s\\n' $i; i=$((i+1)); done > out.txt"
+
+
+def _write_project(root: pathlib.Path) -> None:
+    """A sandbox of this host's `/bin/sh` and its libraries, and one element that writes a line at a time."""
+    sysroot = root / "files" / "root"
+    shell = os.path.realpath("/bin/sh")
+    linked = subprocess.run(["ldd", shell], capture_output=True, text=True, check=True).stdout
+    for word in [shell, *[w for w in linked.split() if w.startswith("/")]]:
+        target = sysroot / ("bin/sh" if word == shell else word.lstrip("/"))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(word, target)
+    (root / "elements").mkdir()
+    (root / "project.conf").write_text("name: sd\nmin-version: 2.0\nelement-path: elements\n")
+    (root / "elements" / "base.bst").write_text("kind: import\nsources:\n- kind: local\n  path: files/root\n")
+    (root / "elements" / "storm.bst").write_text(
+        f"kind: manual\nbuild-depends: [base.bst]\nconfig:\n  build-commands:\n  - |\n    {STORM}\n"
+    )
+
+
+@pytest.mark.bst
+@pytest.mark.skipif(shutil.which("bst") is None, reason="bst not found on PATH")
+@pytest.mark.skipif(shutil.which("bwrap") is None, reason="bwrap not on PATH")
+def test_a_write_storm_is_charged_to_its_elements_fuse(tmp_path):
+    from tests.unit._bst_env import isolated_bst_env
+
+    project = tmp_path / "project"
+    _write_project(project)
+    report_path = tmp_path / "report.json"
+    with tempfile.TemporaryDirectory(prefix="sd-") as cache:  # casd's socket path has a length limit
+        env = isolated_bst_env(tmp_path / "home", XDG_CACHE_HOME=cache)
+        env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(REPO), env.get("PYTHONPATH")]))  # this tree's bga
+        done = subprocess.run(
+            [sys.executable, "-m", "bga.cli", "capture", "run", "--invocation-log", str(tmp_path / "inv.jsonl"),
+             str(project), str(report_path), "--",
+             "bst", "--no-interactive", "build", "storm.bst"],
+            cwd=str(REPO), capture_output=True, text=True, env=env, timeout=600,
+        )  # fmt: skip
+    assert done.returncode == 0, done.stderr[-3000:]
+
+    block = json.loads(report_path.read_text())["cpu_time"]["sandbox_daemons"]
+    assert block["available"], block
+    assert block["per_element"]["storm.bst"]["fuse_cpu_us"] >= 100_000, block
+    assert block["cpu_us"] == (block["casd_cpu_us"] or 0) + block["fuse_cpu_us"], block  # casd may be under a tick

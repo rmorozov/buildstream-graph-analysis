@@ -44,12 +44,13 @@ host's cores.
 **Invariant:** when an interrupt leaves standard output short, the capture says so, whichever came first, it or the reader.
 
 A report cut with its reader back is as short as one cut with the reader gone, so it is said too, with its own reason: "an
-interrupt came in a write". `Quiet` remembers that a write began and did not return, and nothing about its bytes.
+interrupt came in a write". `Quiet` remembers that an interrupt left a write, and nothing about its bytes.
 
 ```text
 Proof: a buffered stream whose raw write raises keeps its older bytes and drops those in hand, so neither what it sends
        next nor its success tells what is missing: any write an interrupt left is said, for good.
-Proof: the mark goes on before the first check and off after the last, so a raise beside the send is remembered too.
+Proof: the whole of `write()` is inside the `try` that remembers, so a raise beside the send is remembered too, and a write
+       another thread is in, or one refused for its argument, is not.
 Proof: a kept buffer is sent again from its first byte, so the line says a part may be there twice.
 ```
 
@@ -69,9 +70,10 @@ pytest -k cut, 20 times beside 8 busy processes on 4 cores  20 of 20 green
 
 | mutation | reddened |
 |---|---|
-| the mark goes when the write raises | 5 of 8 |
-| the mark only around the send | 1 of 8 |
+| the interrupt not remembered | 6 of 8 |
+| only the send inside the `try` | 1 of 8 |
+| a write said while it is under way | 1 of 8 |
 | the loss is not said | 6 of 8 |
 
-**Not covered:** the first bytecodes of `write()`, before the mark is on, and the last two after it is off: an interrupt
-there loses an unbuffered print, or repeats a buffered one, unsaid: 5 of 71 check points, and 47 of 65 on main.
+**Not covered:** the first bytecodes of `write()` before its `try`: an interrupt
+there loses an unbuffered print, or repeats a buffered one, unsaid: 2 of 65 check points, and 47 of 65 on main.

@@ -68,7 +68,7 @@ class Quiet(io.FileIO):
         info = os.fstat(fd)
         self.file = info.st_dev, info.st_ino
         self.given_up = False
-        self.begun: set = set()  # a write that has not returned; one an interrupt left stays
+        self.interrupted = False  # an interrupt left a write
         self.kept = False  # the stream replaced holds bytes its descriptor refused
 
     def isatty(self) -> bool:
@@ -83,15 +83,16 @@ class Quiet(io.FileIO):
         return self.given_up or self.owner.stalled.get(self.file) in (FOR_GOOD, self.owner.stops)
 
     def write(self, data) -> int:
-        mark = object()
-        self.begun.add(mark)
-        view = memoryview(data).cast("B")
-        if self.refused is None and self._muted():
-            self.cut = True
-        elif self.refused is None:
-            self._write(view)
-        self.begun.discard(mark)
-        return len(view)
+        try:
+            view = memoryview(data).cast("B")
+            if self.refused is None and self._muted():
+                self.cut = True
+            elif self.refused is None:
+                self._write(view)
+            return len(view)
+        except (KeyboardInterrupt, SystemExit):
+            self.interrupted = True
+            raise
 
     def _write(self, view) -> None:
         owner = self.owner
@@ -192,5 +193,5 @@ def lost() -> Optional[str]:
     if quiet.refused is None:
         if quiet.cut:
             return "its reader stopped reading"
-        return INTERRUPTED if quiet.begun else None
+        return INTERRUPTED if quiet.interrupted else None
     return os.strerror(quiet.refused)

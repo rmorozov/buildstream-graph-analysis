@@ -294,11 +294,21 @@ def test_a_write_an_interrupt_left_is_said_whatever_its_buffer_kept(monkeypatch,
     assert stdio_sink.lost() == stdio_sink.INTERRUPTED, len(b"".join(sent))
 
 
-def test_an_interrupt_beside_the_send_is_remembered_and_a_finished_write_is_not(monkeypatch, printed):
-    """The interrupt lands in the sink's own Python, before any byte is sent."""
+def test_only_a_write_an_interrupt_left_is_said(monkeypatch, printed):
+    """Not a finished one, one refused for its argument, or one another thread is in; the interrupt is beside the send."""
     monkeypatch.setattr(sys, "stdout", printed)
     print("whole")
-    assert stdio_sink.lost() is None
+    with pytest.raises(TypeError):
+        printed.buffer.raw.write("text")
+    sending, over = threading.Event(), threading.Event()
+    with monkeypatch.context() as patch:
+        patch.setattr(stdio_sink.Quiet, "_write", lambda self, view: (sending.set(), over.wait(60)))
+        thread = threading.Thread(target=printed.buffer.raw.write, args=(b"x",))
+        thread.start()
+        sending.wait(60)
+        assert stdio_sink.lost() is None
+        over.set()
+        thread.join()
     with monkeypatch.context() as patch:
         patch.setattr(stdio_sink.Quiet, "_muted", lambda self: signal.raise_signal(signal.SIGINT))
         with pytest.raises(KeyboardInterrupt):

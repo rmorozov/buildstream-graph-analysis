@@ -2011,6 +2011,11 @@ _JOIN_ITEM_PROPERTIES = {
         "cheap, or idle and enormous, and a reader "
         "chasing one is not chasing the other.",
     },
+    "fuse_cpu_us": {
+        QUANTITY: "duration_us",
+        "description": "CPU of the buildbox-fuse serving this element's sandbox files. It is not part of CPU burned "
+        "or cores busy, and grows with the files the sandbox opens and writes. Absent where none was read.",
+    },
     "read_bytes": {
         QUANTITY: "bytes",
         "description": "Block-layer reads summed over this element's "
@@ -5671,6 +5676,9 @@ _ANALYZE_HINTS = {
         "and the sentence that says what a CPU figure "
         "here is and is not.",
         "properties": {
+            "available": {
+                "description": "Published only when false: no process's CPU was measured, so there are no totals."
+            },
             "total_cpu_us": {QUANTITY: "duration_us", "description": "CPU across every measured process in the build."},
             "measured_processes": {QUANTITY: "count", "description": "How many processes that CPU was read from."},
             "unmeasured_processes": {
@@ -5702,6 +5710,58 @@ _ANALYZE_HINTS = {
                 "so every traced capture samples it."
             },
             "note": {"description": "What a CPU figure here means, in a sentence."},
+            # `UX-2440`: its own map - an element with only static processes has no `per_element` entry.
+            "sandbox_daemons": {
+                "description": "CPU of buildbox-casd and buildbox-fuse, which serve the sandboxes from outside "
+                "every element's process tree. In none of the CPU totals beside it, nor in cores busy.",
+                "properties": {
+                    "available": {"description": "False where neither daemon was measured; `reason` says why."},
+                    "reason": {
+                        "description": "What was not measured or not joined, and why; null where nothing was. Both "
+                        "daemons can be read and no fuse join an element, as on a capture with no invocation record."
+                    },
+                    "cpu_us": {
+                        QUANTITY: "duration_us",
+                        "description": "casd's and fuse's own CPU together, a lower bound. Null, never zero, "
+                        "where none was read.",
+                    },
+                    "casd_cpu_us": {
+                        QUANTITY: "duration_us",
+                        "description": "buildbox-casd's own CPU. One casd serves the session, so no element has it.",
+                    },
+                    "fuse_cpu_us": {
+                        QUANTITY: "duration_us",
+                        "description": "CPU the buildbox-fuse processes were last read at, summed.",
+                    },
+                    "unattributed_fuse_cpu_us": {
+                        QUANTITY: "duration_us",
+                        "description": "Of the fuse CPU, what no one element's sandbox view accounts for.",
+                    },
+                    "unread_us": {
+                        QUANTITY: "duration_us",
+                        "description": "What casd reaped from its children beyond the fuse readings: bounds what casd "
+                        "reaped up to its last read; what it reaped later is in no figure. Null where casd was not "
+                        "read, or a read failed since.",
+                    },
+                    "fuse_views": {QUANTITY: "count", "description": "Sandbox views a fuse was seen serving."},
+                    "sandboxes": {
+                        QUANTITY: "count",
+                        "description": "Sandbox views the shim recorded; any beyond the fuse views had no fuse seen.",
+                    },
+                    "daemon_reads": {QUANTITY: "count", "description": "Reads of the daemons with no fault."},
+                    "mean_gap_us": {QUANTITY: "duration_us", "description": "Mean wall-clock between two such reads."},
+                    "longest_gap_us": {
+                        QUANTITY: "duration_us",
+                        "description": "Longest wall-clock with no such read; CPU a daemon spent at its end is unseen.",
+                    },
+                    "longest_find_gap_us": {
+                        QUANTITY: "duration_us",
+                        "description": "Longest wall-clock between two searches for new daemons; a casd that lived "
+                        "inside one is unseen.",
+                    },
+                    "read_faults": {QUANTITY: "count", "description": "Reads of /proc that failed."},
+                },
+            },
         },
     },
     "peak_memory": {

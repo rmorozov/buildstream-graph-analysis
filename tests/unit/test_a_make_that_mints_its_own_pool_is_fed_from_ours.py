@@ -1391,11 +1391,11 @@ def _attach(tmp_path, helper, closed, life_fd, ctl_fd=6, done_fd=8):
     env = _bare_env(f" -j4 --jobserver-auth=fifo:{tmp_path / 'vault'}")
 
     def pre():
-        for src, dst in ((pr, 40), (cr, 41), (dw, 42), (lr, 43)):
+        # UX-2634: copies on whatever fds are free, since a worker's pipes may be on any number.
+        spare = [fcntl.fcntl(fd, fcntl.F_DUPFD, 40) for fd in (pr, cr, dw, lr)]
+        for src, dst in zip(spare, (4, ctl_fd, done_fd, life_fd)):
             os.dup2(src, dst)
-        for src, dst in ((40, 4), (41, ctl_fd), (42, done_fd), (43, life_fd)):
-            os.dup2(src, dst)
-        for fd in {pr, pw, cr, cw, dr, dw, lr, lw, 40, 41, 42, 43} - {4, ctl_fd, done_fd, life_fd}:
+        for fd in {pr, pw, cr, cw, dr, dw, lr, lw, *spare} - {4, ctl_fd, done_fd, life_fd}:
             os.close(fd)
         for fd in closed:
             os.close(fd)
@@ -1471,6 +1471,20 @@ def test_an_attach_relay_holds_no_pool_ctl_done_or_l_on_stdio(tmp_path, helper, 
     and its copies' tokens come home past the stop."""
     low, rc, back = _attach(tmp_path, helper, closed, life, ctl, done)
     assert _owns_no_stdio(low, (*closed, *(fd for fd in (life, ctl, done) if fd < 3))), low
+    assert (rc, back) == (0, b"+++"), (rc, back)
+
+
+@pytest.mark.parametrize("first", [35, 37])
+def test_an_attach_starts_whatever_fds_its_worker_has_open(tmp_path, helper, first):
+    """UX-2634: with some 20 files open in the worker, the pipes sat on the fds the child was moved through."""
+    held = [os.open("/dev/null", os.O_RDONLY)]
+    try:
+        while held[-1] < first - 1:
+            held.append(os.open("/dev/null", os.O_RDONLY))
+        _, rc, back = _attach(tmp_path, helper, (0, 1), 11)
+    finally:
+        for fd in held:
+            os.close(fd)
     assert (rc, back) == (0, b"+++"), (rc, back)
 
 

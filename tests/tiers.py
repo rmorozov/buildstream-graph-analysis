@@ -710,6 +710,8 @@ LARGE = (
     "tests/unit/test_a_shipped_program_keeps_to_its_own_directory.py",  #  181.0s
     # `UX-2500`, then `UX-2551`'s check before each of its cold arms. Alone, -n 0: 17.60s.
     "tests/unit/test_an_experiment_never_wipes_the_callers_cache.py",  #   17.6s
+    # `UX-2440`: real renamed processes burn known CPU under the daemons' thread; one process, no `bst` cell.
+    "tests/unit/test_the_sandbox_daemons_cpu_is_named.py",  #   24.2s
 )
 
 MEDIUM = (

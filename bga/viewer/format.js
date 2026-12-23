@@ -315,6 +315,9 @@ export const TERMS = {
   probability: "On the path", element_durations: "Element duration",
   // `UX-1275`: trimmed, it collides with `blocked_us`'s "Blocked" on a one-row by_binary card.
   blocked_share: "Blocked share",
+  // `UX-2440`: the two sandbox daemons by the names they run under.
+  casd_cpu_us: "buildbox-casd CPU", fuse_cpu_us: "buildbox-fuse CPU", fuse_views: "buildbox-fuse views",
+  unattributed_fuse_cpu_us: "Unattributed buildbox-fuse CPU",
 };
 
 /**

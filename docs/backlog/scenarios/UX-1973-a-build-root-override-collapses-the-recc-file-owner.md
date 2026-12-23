@@ -38,6 +38,12 @@ UX-1808 fixtures, which must not move.
 - High: the last row's element named every process of the shared pid before the fold saw them. Fixed: dropped before it.
 - Residual, filed as `UX-3200`: the rest of the Plane 2 report still reads a shared pid as one sandbox, now under its own tag
   and not under the other element's name.
+- Low (code): two rows that name one element lost its name in a capture older than `started_monotonic`. Fixed: a pid whose rows
+  all name one element keeps it.
+- Low (code): 8,000 rows of one pid took 5.4 s. Fixed: 10,000 take 0.6 s.
+- Low (code): two reused sandboxes that send metrics by UDP read `not-collected`. Fixed: a row is found by itself, not its nonce.
+- Low (code): a sandbox that writes a row with another's pid makes that one's name the build root's. Accepted: it could always
+  write another name there.
 
 ## Required Fix
 

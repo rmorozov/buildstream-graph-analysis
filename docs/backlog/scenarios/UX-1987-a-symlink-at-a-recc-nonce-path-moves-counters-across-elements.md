@@ -30,6 +30,10 @@ Surfaces: `tools/native_trace/bwrap_shim.py` (where the redirected file lives); 
 
 - High: the single-file bind of the first design failed `rm -f "$RECC_METRICS_FILE"` under `set -e`, so the capture broke a build
   that passes without it. Fixed: the directory.
+- Low (code): `rm -rf` of the file's whole directory and a hard link out of it fail under `redirect` (EBUSY, EXDEV). Accepted: the
+  old bind failed them the same way, and `redirect` is opt-in.
+- Low (code): a sandbox that writes another's nonce on its own row takes that file. Accepted, as before; the reason says the tree
+  disagrees.
 
 ## Required Fix
 

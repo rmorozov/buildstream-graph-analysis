@@ -22,10 +22,11 @@ import contextlib
 import json
 import os
 import re
+import sys
 from typing import Optional
 
 RECC, CC, AS, OTHER = "recc", "cc", "as", "other"
-_E, _M, _CUT, _TAIL, _BLOCK = 1, 2, 4, 8, 16
+_E, _M, _CUT, _TAIL, _BLOCK, _COMPILER = 1, 2, 4, 8, 16, 32
 _COMPILER_PROPER = frozenset(("cc1", "cc1plus"))
 _CLANG = re.compile(r"^(?:[\w.+]+-)*clang(?:\+\+)?(?:-[\d.]+)?$")
 _FAMILY = re.compile(
@@ -123,12 +124,11 @@ def _parse_line(line: str, out: dict) -> None:
             else:
                 end = len(line) if line[end : end + 1] == "|" else end  # a sample rate or a dogstatsd tail
                 whole = end == len(line) or _NAME.match(line, end)
-            if whole and value is None:  # two metrics, one cut: which the value belongs to is not said
-                out["unparsed_lines"] += 1
-                at = end
-                continue
             if whole:
-                _count(found[1], value, kind, out)
+                if value is None:  # two metrics, one cut: which the value belongs to is not said
+                    out["unparsed_lines"] += 1
+                else:
+                    _count(found[1], value, kind, out)
                 at = end
                 continue
         if cut is None:
@@ -282,9 +282,9 @@ def read_sidecar(invocation_log_path: Optional[str]) -> list:
 
 
 def _writes_a_block(words: list, record: dict) -> bool:
-    """UX-1988: a recc that ran to its own end writes its block then; the shell one is a wrapper, and writes none."""
+    """UX-1988: a recc given a command writes its block at its own end; the shell one is a wrapper, and writes none."""
     ended = record.get("end_ts") is not None and not str(record.get("exit_status") or "").startswith("signal")
-    return ended and bool(words) and os.path.basename(words[0]) == "recc"
+    return ended and len(words) > 1 and os.path.basename(words[0]) == "recc" and not words[1].startswith("-")
 
 
 def _flags(words: list, record: dict) -> int:
@@ -310,7 +310,8 @@ def _blank() -> dict:
 
 
 class ReccCost:
-    """The fold's accumulator: compact tuples `(sandbox, pid, ppid, start, end, element, kind, cpu, flags)`."""
+    """The fold's accumulator: compact tuples `(sandbox, pid, ppid, start, end, element, kind, cpu, flags, name)`,
+    `name` the program's, or for a recc its command's."""
 
     def __init__(self, start_order: bool = False):
         self.procs: list = []
@@ -321,6 +322,7 @@ class ReccCost:
         self.files: list = []
         self.resolved: dict = {}
         self.reused: dict = {}
+        self.window_of: dict = {}  # id(row) -> its sandbox's key
         self.elements: set = set()
 
     def add(self, record: dict, binary: str = "") -> None:
@@ -349,7 +351,8 @@ class ReccCost:
         end = record.get("end_bound_ts") if end is None else end
         into.append(
             (sandbox, record.get("pid"), record.get("ppid"), record["start_ts"], end, element, kind,
-             record.get("cpu_us") or 0, _flags(flat, record))
+             record.get("cpu_us") or 0, _flags(flat, record) | (_COMPILER if kind != OTHER or _FAMILY.match(name) else 0),
+             sys.intern(os.path.basename(flat[1]) if kind == RECC and len(flat) > 1 else name))
         )  # fmt: skip
 
     def absorb(self, other: "ReccCost") -> None:
@@ -367,7 +370,11 @@ class ReccCost:
         self.sandboxes = sandboxes or []
         self.files, self.resolved, self.elements = files or [], resolved or {}, set(elements)
         self.reused = {
-            key: [(since, row.get("recc_nonce"), el) for since, row, el in rows] for key, rows in (reused or {}).items()
+            key: ([since for since, _row, _el in rows], [el for _since, _row, el in rows])
+            for key, rows in (reused or {}).items()
+        }
+        self.window_of = {
+            id(row): (key, at) for key, rows in (reused or {}).items() for at, (_since, row, _el) in enumerate(rows)
         }
 
     def _settle(self) -> None:
@@ -382,8 +389,8 @@ class ReccCost:
         for index, proc in enumerate(self.procs):
             windows = self.reused.get(proc[0] if isinstance(proc[0], str) else str(proc[0]))
             if windows:
-                at = max(0, bisect.bisect_right([since for since, _nonce, _element in windows], proc[3]) - 1)
-                self.procs[index] = ((str(proc[0]), at), *proc[1:5], windows[at][2] or proc[5], *proc[6:])
+                at = max(0, bisect.bisect_right(windows[0], proc[3]) - 1)
+                self.procs[index] = ((str(proc[0]), at), *proc[1:5], windows[1][at] or proc[5], *proc[6:])
 
     def _parents(self) -> dict:
         by_pid: dict = {}
@@ -428,6 +435,10 @@ class ReccCost:
         parent = self._links()
         roots, out = self._roots(parent), {}
         wrappers = {up for i, up in parent.items() if up is not None and self.procs[i][6] == self.procs[up][6] == RECC}
+        # The reccs whose command ran: a compiler under it, a recc, or a child of the command's own name. What a shell ran
+        # before it exec'd the recc is none of them.
+        ran = {recc for index, (recc, _root) in roots.items() if self.procs[index][8] & _COMPILER} | wrappers
+        ran |= {up for i, up in parent.items() if up is not None and self.procs[i][9] == self.procs[up][9]}
         runs: dict = {}  # (recc, root) -> [cpu, deps]
         for index, proc in enumerate(self.procs):
             element, kind, cpu = proc[5], proc[6], proc[7]
@@ -454,7 +465,7 @@ class ReccCost:
                 continue
             if index not in wrappers:
                 _classify(out[proc[5]], by_recc.get(index, []))
-            if proc[8] & _BLOCK and (index in wrappers or by_recc.get(index)):  # one that ran nothing writes none
+            if proc[8] & _BLOCK and index in ran:  # one that ran nothing writes none
                 out[proc[5]]["blocks_due"] += 1
                 sandbox = proc[0] if isinstance(proc[0], tuple) else str(proc[0])
                 due = self.due.setdefault(proc[5], {})
@@ -477,19 +488,21 @@ class ReccCost:
         for file in self.files:
             row = by_nonce.get(file.get("nonce"))
             element = owner(row) if row else None
-            if element is None:
+            if row is None or element is None:
                 unattributed = _sum_counters(unattributed or {}, file)
             else:
                 metrics[element] = _sum_counters(metrics.get(element, {}), file)
-                wrote[self._sandbox_of(row)] = _blocks(file)
-        blocks = {}
+                box, blocks = self._sandbox_of(row), _blocks(file)
+                before = wrote.get(box, 0)  # rows of one pid with no window share the key
+                wrote[box] = None if blocks is None or before is None else before + blocks
+        out = {}
         ran = {element for element, entry in stats.items() if entry["invocations"]}
         for element in sorted(ran | set(metrics)):  # absent, not zero, where recc did not run
             due = {box: n for box, n in self.due.get(element, {}).items() if wrote.get(box, 0) is not None}
             short = any(wrote.get(box, 0) < n for box, n in due.items())
             entry = stats.get(element) or _blank()
-            blocks[element] = _block(entry, metrics.get(element), modes.get(element, []), short)
-        return {"blocks": blocks, "unattributed": unattributed and _published(unattributed)}
+            out[element] = _block(entry, metrics.get(element), modes.get(element, []), short)
+        return {"blocks": out, "unattributed": unattributed and _published(unattributed)}
 
     def report_keys(self) -> dict:
         """`recc` `{element: block}` and `recc_metrics_unattributed` (counters), each only where recc left one."""
@@ -499,15 +512,11 @@ class ReccCost:
 
     def _sandbox_of(self, row: dict):
         """The key `procs` hold a row's sandbox under."""
-        key = str(row.get("invocation_id"))
-        for at, (_since, nonce, _element) in enumerate(self.reused.get(key, ())):
-            if nonce and nonce == row.get("recc_nonce"):
-                return key, at
-        return key
+        return self.window_of.get(id(row)) or str(row.get("invocation_id"))
 
     def _row_owner(self):
-        """`row -> element`: `resolved`, else the fold's own records. Where rows share a shim pid, each answers by its own
-        window: the element its commands or project name, else its `dir_tag`, which its records carry too, when that is
+        """`row -> element`: `resolved`, else the fold's own records. Where rows of several elements share a shim pid, each
+        answers by its own window: the element its commands or project name, else its `dir_tag`, which its records carry too, when that is
         an element of the run, else none (UX-1973)."""
         owners = {str(proc[0]): proc[5] for proc in self.procs if not isinstance(proc[0], tuple)}
         ids = collections.Counter(str(row.get("invocation_id")) for row in self.sandboxes)
@@ -515,10 +524,10 @@ class ReccCost:
 
         def owner(row: dict) -> Optional[str]:
             key, sandbox = str(row.get("invocation_id")), self._sandbox_of(row)
-            if ids[key] == 1:
+            if ids[key] == 1 or key in self.resolved:
                 return self.resolved.get(key) or owners.get(key)
-            if sandbox != key and self.reused[key][sandbox[1]][2]:
-                return self.reused[key][sandbox[1]][2]
+            if sandbox != key and self.reused[key][1][sandbox[1]]:
+                return self.reused[key][1][sandbox[1]]
             return row.get("dir_tag") if row.get("dir_tag") in known else None
 
         return owner
@@ -560,9 +569,9 @@ def _sum_counters(into: dict, file: dict) -> dict:
 
 
 def _blocks(file: dict) -> Optional[int]:
-    """The blocks a file holds, None when it cannot say: a sidecar older than UX-1988, or a recc that writes neither
-    name. A block's hit or miss comes before its size, so one cut there alone leaves a counter and no block."""
-    blocks = file.get("blocks")
+    """The blocks a file holds, None when it cannot say: one read to its bound, a sidecar older than UX-1988, or a recc
+    that writes neither name. A block's hit or miss comes before its size, so one cut there alone leaves a counter and no block."""
+    blocks = None if file.get("read_cut") else file.get("blocks")
     return None if not blocks and (blocks is None or file["hits"] + file["misses"] > 1) else blocks
 
 

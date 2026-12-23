@@ -36,6 +36,8 @@ UX-1808 fixtures, which must not move.
   Fixed: a proven cut counts neither metric; the blocks lost read the element `partial` (`UX-1988`).
 - Low: two reccs of one sandbox with different tag lists, one cut in its tags by a full disk: no key repeats, so the next
   line's value can go to the cut name when both have one type. Accepted: recc takes its tags from the sandbox's env.
+- Low (code): a tag value that holds a whole `:1|c<metric>` still moves that metric. Accepted: only the sandbox's own env can
+  write one, and it moves that sandbox's own counts.
 
 ## Required Fix
 

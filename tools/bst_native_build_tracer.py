@@ -2922,32 +2922,36 @@ def needs_element_projects(invocation_log_path: Optional[str], project_dir: Opti
     return bool(projects - {None, top})
 
 
-def _reused_shim_pids(rows: list, spans: list, logs, element_projects) -> dict:
-    """UX-1973: `{shim pid: [(since, row, element or None)]}` for each pid several sandboxes had. A row is named by
-    its own commands or its project; by timing never, for the pid's duration is both sandboxes'."""
-    out = {}
-    for key, windows in recc_cost.reused_windows(rows).items():
-        out[key] = []
-        for since, row in windows:
-            found: dict = {}
-            if logs is not None:
-                match = correlate_invocations([row], spans, command_digests=logs.digests, settled=logs.settled)
-                found = {} if match["by_timing"] else match["resolved"]
-            named = resolve_junction_names([row], element_projects, found)[0] or {}
-            out[key].append((since, row, named.get(key)))
-    return out
+def _reused_shim_pids(rows: list, spans: list, logs, element_projects) -> tuple[dict, dict]:
+    """UX-1973: `({shim pid: [(since, row, element or None)]}, {shim pid: the one element all its rows name, or None})`
+    for the pids several sandboxes had. A row is named by its own commands or its project; by timing never, for the
+    pid's duration is both sandboxes'."""
+    count = Counter(str(row.get("invocation_id")) for row in rows)
+    shared = [row for row in rows if count[str(row.get("invocation_id"))] > 1]
+    alone = [{**row, "invocation_id": str(at)} for at, row in enumerate(shared)]  # each row an id of its own
+    found: dict = {}
+    if logs is not None:
+        said = [row for row in alone if logs.digests.get(row.get("commands_digest") or "")]
+        found = correlate_invocations(said, spans, command_digests=logs.digests, settled=logs.settled)["resolved"]
+    named = resolve_junction_names(alone, element_projects, found)[0] or {}
+    element = {id(row): named.get(str(at)) for at, row in enumerate(shared)}
+    names: dict = {}
+    for row in shared:
+        names.setdefault(str(row.get("invocation_id")), set()).add(element[id(row)])
+    windows = recc_cost.reused_windows(shared)
+    return (
+        {key: [(since, row, element[id(row)]) for since, row in pairs] for key, pairs in windows.items()},
+        {key: next(iter(found)) if len(found) == 1 else None for key, found in names.items()},
+    )
 
 
-def _without_the_shared(resolved: Optional[dict], rows: list, reused: dict) -> Optional[dict]:
+def _without_the_shared(resolved: Optional[dict], shared: dict) -> Optional[dict]:
     """`resolved` less each shim pid several sandboxes had, unless its rows all name one element: the last row's
     would relabel every process of the others (UX-1973), and their own tag is at worst the build root's."""
-    shared = {key for key, n in Counter(str(row.get("invocation_id")) for row in rows).items() if n > 1}
-    one = {
-        key
-        for key, windows in reused.items()
-        if {named for _since, _row, named in windows} == {(resolved or {}).get(key)}
+    return resolved and {
+        **{k: el for k, el in resolved.items() if k not in shared},
+        **{k: el for k, el in shared.items() if el},
     }
-    return {key: element for key, element in resolved.items() if key not in shared - one} if resolved else resolved
 
 
 def resolve_junction_names(
@@ -11190,8 +11194,8 @@ def _summarize_records(
     # UX-1320: a junctioned sandbox's recorded project names its full Plane 1 name.
     resolved, junction_names = resolve_junction_names(sandboxes, element_projects, (correlation or {}).get("resolved"))
 
-    reused = _reused_shim_pids(sandboxes, spans, logs, element_projects)
-    resolved = _without_the_shared(resolved, sandboxes, reused)
+    reused, shared = _reused_shim_pids(sandboxes, spans, logs, element_projects)
+    resolved = _without_the_shared(resolved, shared)
 
     # UX-297: fold the records into the aggregates and drop each one as
     # it is folded, rather than holding the whole list through ten

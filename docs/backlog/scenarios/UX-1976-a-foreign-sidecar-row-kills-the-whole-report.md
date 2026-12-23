@@ -31,6 +31,8 @@ UX-1808 fixtures, which must not move.
 - High: `started_at` as text, or `commands_digest` as a list, ended the report before the recc half saw the row. Fixed: one door.
 - High: a line of 100,000 `[` was a RecursionError there. Fixed: one unreadable row.
 - Low: a FIFO or directory at the sidecar's name. Fixed: a regular file or no rows.
+- High (code): the live CPU sampler reads the same log by a reader of its own, so a list as `dir_tag` still ended the report, and a
+  deep line ended the sampler. Fixed: a name is text, and that line is skipped.
 
 ## Required Fix
 

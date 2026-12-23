@@ -15,6 +15,7 @@ from tests.unit import test_overlapping_sandboxes_resolve_by_their_commands as o
 from tests.unit.test_recc_hits_and_misses_are_read_per_element import BLOCK_HIT, BLOCK_MISS, EL, _hit, _invocation, _log
 from tools import bst_native_build_tracer as tracer
 from tools import recc_arms
+from tools.jobserver.memory import follow_sandbox_roots
 from tools.native_trace import bwrap_shim, recc_cost
 
 SIZE = "recc.input_size_bytes:531|c\n"
@@ -104,6 +105,29 @@ def test_a_shared_pid_whose_rows_lack_the_hooks_clock_answers_by_no_window(tmp_p
     report = tracer.load_and_summarize(trace, **named)
     assert {el: block["metrics"] for el, block in report["recc"].items()} == {ROOT: None}
     assert report["recc_metrics_unattributed"]["hits"] == 9
+
+
+def test_an_old_captures_shared_pid_of_one_element_keeps_its_name_and_its_sum(tmp_path):
+    """No `started_monotonic`, and both rows' commands name a.bst: nothing to tell apart."""
+    trace, named = _collision(tmp_path)
+    [first, second] = [json.loads(line) for line in open(named["invocation_log_path"])]
+    second["commands_digest"], second["started_at"] = first["commands_digest"], first["started_at"] + 1
+    with open(named["invocation_log_path"], "w") as out:
+        for row in (first, second):
+            out.write(json.dumps({k: v for k, v in row.items() if k != "started_monotonic"}) + "\n")
+    report = tracer.load_and_summarize(trace, **named)
+    assert {el: (b["metrics"]["hits"], b["metrics_reason"]) for el, b in report["recc"].items()} == {"a.bst": (9, None)}
+    assert report["by_element"] == {"a.bst": 29}
+
+
+def test_a_reused_pid_with_no_file_says_what_its_own_sandbox_sent_the_metrics_to(tmp_path):
+    trace, named = _collision(tmp_path)
+    rows = [json.loads(line) for line in open(named["invocation_log_path"])]
+    with open(named["invocation_log_path"], "w") as out:
+        for row in rows:
+            out.write(json.dumps({**row, "recc_metrics": "udp", "recc_nonce": ""}) + "\n")
+    recc = tracer.load_and_summarize(trace, **named)["recc"]
+    assert {el: block["metrics_reason"] for el, block in recc.items()} == {"a.bst": "udp", "b.bst": "udp"}
 
 
 def test_a_reused_pid_without_plane_1_answers_by_the_elements_its_own_records_carry(tmp_path):
@@ -196,6 +220,14 @@ def test_a_sandbox_that_writes_its_own_invocation_rows_ends_no_report(tmp_path, 
     assert tracer.needs_element_projects(str(inv), str(tmp_path)) in (True, False)
 
 
+@pytest.mark.parametrize("line", ('{"invocation_id": 1, "dir_tag": ["x"]}', "[" * 100_000))
+def test_a_row_a_sandbox_wrote_names_no_root_for_the_live_cpu_sampler(tmp_path, line):
+    log = tmp_path / "rows.jsonl"
+    log.write_text(line + "\n" + json.dumps({"invocation_id": 7, "dir_tag": EL}) + "\n")
+    roots, _offset = follow_sandbox_roots(str(log), 0, "invocation_id", "dir_tag", unnamed="unknown")
+    assert roots == {7: EL}
+
+
 # UX-1987
 
 BASE = ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp"]
@@ -282,6 +314,31 @@ def test_a_recc_a_signal_ended_owes_no_block(status, due):
     cost.add({**base, "pid": 5, "ppid": 2, "start_ts": 1.0, "cmd": "recc gcc -c a.c", "exit_status": status})
     cost.add({**base, "pid": 6, "ppid": 5, "start_ts": 1.1, "cmd": "gcc -c a.c"})
     assert cost.stats()[EL]["blocks_due"] == due
+
+
+@pytest.mark.parametrize(
+    ("recc", "child", "due"),
+    (
+        ("recc --version", "gcc --version", 0),
+        ("recc nosuchcc -c a.c", "mkdir -p o", 0),
+        ("recc mycc -c a.c", "/opt/mycc -c a.c", 1),
+        ("recc gcc -c a.c", "/opt/bin/toolchain_params gcc -c a.c", 1),
+    ),
+)
+def test_what_a_shell_ran_before_it_execd_the_recc_is_not_the_reccs_command(recc, child, due):
+    """`bash -c 'mkdir -p o; recc nosuchcc'` execs the recc: its record starts at the shell's start, mkdir under it."""
+    cost, base = recc_cost.ReccCost(), {"element": EL, "invocation": "7", "end_ts": 2.0}
+    cost.add({**base, "pid": 5, "ppid": 2, "start_ts": 1.0, "cmd": recc})
+    cost.add({**base, "pid": 6, "ppid": 5, "start_ts": 1.1, "cmd": child})
+    if "toolchain" in child:
+        cost.add({**base, "pid": 7, "ppid": 6, "start_ts": 1.2, "cmd": "/usr/bin/gcc -c a.c"})
+    assert cost.stats()[EL]["blocks_due"] == due
+
+
+def test_a_file_read_to_its_bound_is_not_judged_short(tmp_path, monkeypatch):
+    monkeypatch.setattr(recc_cost, "MAX_STATSD_CHARS", 21 * len(HIT))
+    block = _thirty(tmp_path, HIT * 30)["recc"][EL]
+    assert block["metrics"]["hits"] == 21 and "disagree" in block["metrics_reason"]
 
 
 def test_a_recc_that_writes_neither_block_metric_is_not_judged_short(tmp_path):

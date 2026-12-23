@@ -2107,7 +2107,11 @@ def cmd_whatif(args: argparse.Namespace) -> int:
     lines = render(document)
     if not args.element and not args.drop_edge:
         lines += _whatif_examples(args.run, analyzer.graph, result)
-    output = json.dumps(document, indent=2, default=str) if args.format == 'json' else "\n".join(lines)
+    if args.format == 'json':
+        output = json.dumps(document, indent=2, default=str)
+    else:
+        steps = next_steps.whatif_steps(document, run_dir, result.run_instance)
+        output = next_steps.appended("\n".join(lines), steps)
     if getattr(args, 'output', None):
         with open(args.output, 'w', encoding='utf-8') as handle:
             handle.write(output + "\n")

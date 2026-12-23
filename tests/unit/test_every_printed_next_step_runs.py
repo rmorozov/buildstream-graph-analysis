@@ -160,3 +160,50 @@ class TestBlast:
     def test_the_json_is_the_answer_alone(self, capsys):
         code, out, _said = _say(capsys, ["blast", "core.bst", str(TIMELINE), "--format", "json"])
         assert code == 0 and "Next:" not in out and json.loads(out)["direct_elements"] == ["core.bst"]
+
+
+class TestWhatif:
+    def test_an_element_asks_what_it_rebuilds(self, capsys):
+        commands = _printed_and_run(capsys, ["whatif", str(TIMELINE), "--element", "core.bst"])
+        assert commands == [["bga", "blast", "core.bst", str(TIMELINE)]]
+
+    def test_an_edge_asks_about_the_element_that_is_edited(self, capsys):
+        commands = _printed_and_run(capsys, ["whatif", str(MACRO), "--drop-edge", "core.bst", "lib-a.bst"])
+        assert commands == [["bga", "blast", "lib-a.bst", str(MACRO)]]
+
+    def test_in_a_store_it_says_to_measure_again(self, tmp_path, monkeypatch, capsys):
+        run = _store(tmp_path)
+        monkeypatch.chdir(run.parents[3])
+        commands = _printed_and_run(capsys, ["whatif", "--element", "core.bst", "--element", "lib-a.bst"])
+        assert _verbs(commands) == ["blast", "blast", "snapshot"], commands
+
+    def test_an_element_named_twice_is_asked_about_once(self, capsys):
+        argv = ["whatif", str(TIMELINE), "--element", "core.bst", "--element", "core.bst"]
+        assert _printed_and_run(capsys, argv) == [["bga", "blast", "core.bst", str(TIMELINE)]]
+
+    def test_a_long_selection_is_capped_and_says_so(self, capsys):
+        names = ["core.bst", "lib-a.bst", "lib-b.bst", "lib-c.bst"]
+        argv = ["whatif", str(TIMELINE), *(word for name in names for word in ("--element", name))]
+        assert [step[2] for step in _printed_and_run(capsys, argv)] == names[:3]
+        assert "What changing lib-b.bst rebuilds (+1 more selected)." in _say(capsys, argv)[1]
+
+    def test_with_no_recorded_target_there_is_nothing_to_capture(self, tmp_path, monkeypatch, capsys):
+        run = _store(tmp_path)
+        context = json.loads((run / "run-context.json").read_text(encoding="utf-8"))
+        del context["run_identity"]["targets"]
+        (run / "run-context.json").write_text(json.dumps(context), encoding="utf-8")
+        monkeypatch.chdir(run.parents[3])
+        assert _verbs(_printed_and_run(capsys, ["whatif", "--element", "core.bst"])) == ["blast"]
+
+    @pytest.mark.parametrize(
+        "asked",
+        [["--element", "toolchain.bst"], ["--element", "nope.bst"], ["--drop-edge", "lib-a.bst", "core.bst"], []],
+        ids=["unmeasured", "unknown", "no-such-edge", "nothing"],
+    )
+    def test_a_refusal_suggests_nothing(self, capsys, asked):
+        code, out, _said = _say(capsys, ["whatif", str(MACRO), *asked])
+        assert code == 0 and "Next:" not in out, out[-600:]
+
+    def test_the_json_is_the_answer_alone(self, capsys):
+        code, out, _said = _say(capsys, ["whatif", str(TIMELINE), "--element", "core.bst", "--format", "json"])
+        assert code == 0 and "Next:" not in out and json.loads(out)["selected"] == ["core.bst"]

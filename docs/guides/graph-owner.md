@@ -105,6 +105,12 @@ What if these were fixed: core.bst, codegen.bst
   Makespan 43.200s -> 24.150s (saves 19.050s)
   Their individual savings add up to 12.050s, which is not what they are worth together (19.050s) - what one fix is worth depends on the others.
   A structural projection over this run's measured durations: "fixed" means the element becomes instant and nothing else about the build changes. An upper bound on what the selection can be worth, not a forecast - a re-capture is still the ground truth.
+[... elided: a blank line ...]
+Next:
+  What changing core.bst rebuilds.
+    bga blast core.bst tests/fixtures/macro_micro/run
+  What changing codegen.bst rebuilds.
+    bga blast codegen.bst tests/fixtures/macro_micro/run
 ```
 
 `core.bst` alone saves 12.05 s because `codegen.bst` (7.0 s, beside the

@@ -22,7 +22,7 @@ PKG = REPO / "tools" / "jobserver"
 CLIENT = PKG / "client"
 #: what a process running the package alone may not import
 REFUSED = ("bga", "tools.bst_native_build_tracer", "tools.native_trace")
-#: 0-6: seed 6 reaches the broker's leaked-refund branch to the global pipe
+#: 0-6: seeds 0 and 6 reach the broker's leaked-refund branch to the global pipe
 SEEDS = 7
 
 

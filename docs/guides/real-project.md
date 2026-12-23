@@ -472,7 +472,8 @@ section reads what that prints.
 - `cannot be executed (<strerror>)` is the filesystem the shim sits on,
   typically a `noexec` mount or an AppArmor rule. The shim lives under the
   project's `.bga/tmp`, so mount the project (or `--run-dir`) with exec
-  permitted. Setting `TMPDIR` does not help.
+  permitted. Setting `TMPDIR` does not help: `bga doctor`'s `tmpdir-executable`
+  warning is about `bga jobserver doctor` and `bga wrap` over a script (`UX-2551`).
 - `could not be run: <strerror>` is a missing shim or interpreter, a bga
   bug: report it.
 - `ran but did not answer its own probe (exit N)` carries the shim's

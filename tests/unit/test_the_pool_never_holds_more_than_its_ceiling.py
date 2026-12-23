@@ -191,8 +191,8 @@ def test_a_failed_re_read_after_the_liveness_test_refunds_nothing(tmp_path, monk
     assert harness.controller._holders.outstanding == {}
 
 
-def test_a_failed_read_at_a_sandbox_exit_closes_its_holders_on_the_next_read(tmp_path, monkeypatch):
-    """UX-1528: the exit refund paid the holder; the failed read leaves it unclosed, the next good read closes it."""
+def test_a_failed_read_at_a_sandbox_exit_pays_and_closes_its_holders_on_the_next_read(tmp_path, monkeypatch):
+    """UX-1528, UX-1831: the exit's payment meets a failed read: nothing is paid or closed until the next good one."""
     harness = _one(tmp_path, monkeypatch, ceiling=5)
     harness.start_sandbox("a.bst")
     harness.run_sandbox("a.bst")
@@ -201,12 +201,11 @@ def test_a_failed_read_at_a_sandbox_exit_closes_its_holders_on_the_next_read(tmp
     harness.take(holder, 2)
     harness.acquire(holder)
     harness.exit_sandbox("a.bst")
-    harness.tick("broker")  # UX-1663: 2 tokens unclaimed - the close waits for their refund, one read on
-    harness.run_to("broker", "open", "refresh", fault="EIO")  # `_close_holders_of` reads nothing
-    assert harness.broker._unclosed == {"a.bst"}
-    harness.tick("broker")
-    harness.tick("broker")  # the next audit's good read closes it before judging anyone
+    harness.run_to("broker", "open", "refresh", fault="EIO")  # the exit's count reads nothing
     unit = ("E", "a.bst")
+    assert unit not in harness.refund and _rows(pathlib.Path(harness.ledger), "closed") == []
+    harness.tick("broker")
+    harness.tick("broker")
     assert (harness.loss.get(unit), harness.refund.get(unit)) == (2, 2)
     assert harness.broker._unclosed == set() and harness.broker._holders.outstanding == {}
     assert [row["tokens"] for row in _rows(pathlib.Path(harness.ledger), "closed")] == [2]
@@ -1383,7 +1382,9 @@ def _jsonl(path, row):
         handle.write(json.dumps(row) + "\n")
 
 
-def _twin_exit_after_a_decisions_restart(tmp_path, takes, released=(), given=0, copied=False, untagged=False):
+def _twin_exit_after_a_decisions_restart(
+    tmp_path, takes, released=(), given=0, copied=False, untagged=False, pidns=None
+):
     """UX-1663 (`twin.py`): a.bst#2 is granted the vault's 3; a truncate erases a.bst's row unread; a.bst's live
     holders each take `took` of them and acquire `tokens`, those `released` names write their release row and
     `given` bytes come back; a.bst#2 exits. Every shim and holder is this process; `untagged` rows name no element,
@@ -1410,8 +1411,8 @@ def _twin_exit_after_a_decisions_restart(tmp_path, takes, released=(), given=0, 
     holders = []
     for inv, took, tokens in takes:
         assert not took or len(os.read(client, took)) == took
-        pidns = os.readlink("/proc/self/ns/pid")
-        holders.append({"tool": "make", "pid": os.getpid(), "inv": inv, "pidns": pidns} | tag)
+        ns = pidns or os.readlink("/proc/self/ns/pid")
+        holders.append({"tool": "make", "pid": os.getpid(), "inv": inv, "pidns": ns} | tag)
         _jsonl(ledger, {"event": "acquire", "tokens": tokens, "t": 1.0} | holders[-1])
     broker.poll()
     assert broker._decisions_at.restarts == 1
@@ -1446,6 +1447,15 @@ def test_1663_a_twin_exit_after_a_decisions_restart_closes_no_live_holder(tmp_pa
     final = _rows(ledger, "final")[-1]
     assert (final["surplus"], final["debt"], final["outstanding"], _io._readable_tokens(vault)) == (0, 0, 0, 3)
     assert _closes(ledger, holder) == []
+
+
+def test_1663_a_twin_exit_after_a_decisions_restart_closes_no_holder_it_cannot_see(tmp_path):
+    """The live holder is in its own pid namespace, so no look vouches for it: only the restart keeps its hold open."""
+    broker, _vault, _client, ledger, (holder,) = _twin_exit_after_a_decisions_restart(
+        tmp_path, [(str(os.getpid()), 0, 2)], pidns="pid:[1]"
+    )
+    assert _closes(ledger, holder) == []
+    broker.stop()
 
 
 RELEASE_ROW = pytest.mark.parametrize("early", [False, True], ids=["row-after-the-park", "row-before-the-park"])
@@ -1627,7 +1637,7 @@ def test_1663_a_ledger_copied_over_itself_counts_each_row_once(tmp_path):
 def test_1721_an_audit_skips_a_deferred_hold_it_attributes_by_its_fifo(tmp_path, shape):
     """The breaker's `defer_double.py`: a host holder no pid map names takes 1 of e's 2 and its row names only e's
     proxy FIFO; e's exit parks the token `unclaimed` and defers e; the holder dies. The audit must skip it as e's -
-    stop's `sandbox_exit` pays that token once. `tagged` (its row names e) and `nodec` (no deferral) are controls."""
+    stop's `sandbox_exit` pays that token once. `tagged` (its row names e) is a control; `nodec` has no decisions."""
     vault_path, proxy_path = tmp_path / "global", tmp_path / "proxy"
     os.mkfifo(vault_path)
     os.mkfifo(proxy_path)
@@ -1652,7 +1662,7 @@ def test_1721_an_audit_skips_a_deferred_hold_it_attributes_by_its_fifo(tmp_path,
         row = {"event": "acquire", "pid": holder.pid, "tool": "make", "tokens": 1, "t": 1.0}
         _jsonl(ledger, row | {"element": "e" if shape == "tagged" else "", "fifo": f"{st.st_dev}:{st.st_ino}"})
         broker.note_done("e")
-        assert broker.debt == ({} if shape == "nodec" else {"e": {"unclaimed": 1}})
+        assert broker.debt == {"e": {"unclaimed": 1}}  # UX-2083: the holder lives, a decisions file or none
     finally:
         holder.kill()
         holder.wait()
@@ -1683,9 +1693,9 @@ def test_1663_an_interrupt_inside_an_exit_refund_keeps_the_rest_owed(tmp_path, m
     assert (_io._readable_tokens(vault), broker.debt) == (1, {"a.bst": {"sandbox_exit": 2, "unclaimed": 1}})
 
 
-#: each reds with one part of UX-1663 reverted: 226 `_drain_proxy`'s `finally`, 2811 a cause owed until its write lands,
-#: 4766 the `unclaimed` credit, 10311 the close a decisions restart defers
-@pytest.mark.parametrize("seed", [226, 2811, 4766, 10311])
+#: each reds with one part of UX-1663 reverted: 187 `_drain_proxy`'s `finally`, 4766 the `unclaimed` credit; the cells
+#: above red for the rest
+@pytest.mark.parametrize("seed", [187, 4766])
 def test_1663_the_walks_that_red_without_it_are_green(tmp_path, monkeypatch, seed):
     jobserver_harness.walk(tmp_path, monkeypatch, seed)
 

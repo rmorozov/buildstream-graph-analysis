@@ -267,6 +267,7 @@ class ElementJoin:
     cpu_coverage: Optional[float] = None
     # `UX-383`: the CPU an element actually burned, beside the ratio.
     cpu_us: Optional[int] = None
+    fuse_cpu_us: Optional[int] = None  # UX-2440: its view's buildbox-fuse, outside its process tree
     # `UX-383`: `UX-379`'s pressure counters, summed per element - the
     # opposite of `peak_rss_bytes` below, which is a maximum.
     read_bytes: Optional[int] = None
@@ -501,6 +502,24 @@ def _plane1_siblings(tasks, wanted: set) -> dict[str, dict]:
     return out
 
 
+def _add_cpu_view(view: dict[str, dict], cpu_time: dict) -> None:
+    """Each element's CPU from `cpu_time`, its own processes' and its sandbox view's fuse."""
+    for element, entry in (cpu_time.get("per_element") or {}).items():
+        record = view.setdefault(element, {})
+        # A ratio over a span shorter than the page's 1 ms resolution is not a measurement.
+        span = entry.get("wall_span_s")
+        record["cores_busy"] = entry.get("cpu_per_wall_second") if span is None or span >= _MIN_RATIO_SPAN_S else None
+        record.update(cpu_coverage=entry.get("coverage"), wall_span_us=s_to_us(span))
+        # `UX-383`: the ratio reached the join and the quantity did not,
+        # so "this element was CPU-bound" was answerable on the page and
+        # "and it burned four minutes doing it" was not.
+        if entry.get("cpu_us") is not None:
+            record["cpu_us"] = entry["cpu_us"]
+    # UX-2440: its own map - an element with only static processes has no `per_element` entry above.
+    for element, entry in ((cpu_time.get("sandbox_daemons") or {}).get("per_element") or {}).items():
+        view.setdefault(element, {})["fuse_cpu_us"] = entry.get("fuse_cpu_us")
+
+
 def _plane2_view(native_report: dict) -> dict[str, dict]:
     """Per-element Plane 2 facts, keyed by the same element UID."""
     view: dict[str, dict] = {}
@@ -526,18 +545,7 @@ def _plane2_view(native_report: dict) -> dict[str, dict]:
         if "starved_wall_s" in entry:
             view[element]["starved"] = _starved_view(entry)
 
-    cpu_time = native_report.get("cpu_time") or {}
-    for element, entry in (cpu_time.get("per_element") or {}).items():
-        record = view.setdefault(element, {})
-        # A ratio over a span shorter than the page's 1 ms resolution is not a measurement.
-        span = entry.get("wall_span_s")
-        record["cores_busy"] = entry.get("cpu_per_wall_second") if span is None or span >= _MIN_RATIO_SPAN_S else None
-        record.update(cpu_coverage=entry.get("coverage"), wall_span_us=s_to_us(span))
-        # `UX-383`: the ratio reached the join and the quantity did not,
-        # so "this element was CPU-bound" was answerable on the page and
-        # "and it burned four minutes doing it" was not.
-        if entry.get("cpu_us") is not None:
-            record["cpu_us"] = entry["cpu_us"]
+    _add_cpu_view(view, native_report.get("cpu_time") or {})
 
     # `UX-383`: `UX-379` measured what each element did to the disk, to
     # memory and to the run queue, and none of it reached a reader in a
@@ -3300,6 +3308,7 @@ def correlate(
             cores_busy=p2.get("cores_busy"),
             cpu_coverage=p2.get("cpu_coverage"),
             cpu_us=p2.get("cpu_us"),
+            fuse_cpu_us=p2.get("fuse_cpu_us"),
             read_bytes=p2.get("read_bytes"),
             written_bytes=p2.get("written_bytes"),
             major_faults=p2.get("major_faults"),

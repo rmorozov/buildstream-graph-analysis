@@ -102,7 +102,7 @@ from bga import progress
 # shape rather than by the writer - which is how `bga.contracts` finds it.
 from bga.plane2 import SCHEMA as PLANE2_SCHEMA
 
-from . import capture_owner
+from . import capture_owner, sandbox_daemons
 from .bst_run_wrapped import (
     NO_BST_BUILD_EXIT,
     SHIM_INHIBIT_ENV,
@@ -1492,6 +1492,7 @@ class ElementCpuSampler:
         self._stop = threading.Event()
         self._thread = None
         self._handle = None
+        self._lock = threading.Lock()  # UX-2440: the sandbox daemons' thread writes this file too
         self._offset = 0
         self._invocations_offset = 0
         self._live: dict = {}
@@ -1525,14 +1526,16 @@ class ElementCpuSampler:
                 self._handle.close()
         return False
 
-    def _write(self, row: dict) -> None:
+    def _write(self, row: dict) -> bool:
         if self._handle is None:
-            return
-        try:
-            self._handle.write(json.dumps(row, separators=(",", ":")) + "\n")
-            self._handle.flush()
-        except (OSError, ValueError):
-            pass
+            return False
+        with self._lock:
+            try:
+                self._handle.write(json.dumps(row, separators=(",", ":")) + "\n")
+                self._handle.flush()
+            except (OSError, ValueError):
+                return False
+        return True
 
     def _follow(self) -> None:
         roots, self._offset = follow_sandbox_roots(self.decisions_path, self._offset)
@@ -3631,6 +3634,7 @@ def run_traced_build(
             if cpu_samples_path
             else contextlib.nullcontext()
         )
+        daemons = sandbox_daemons.Watch(cpu_sampler, show_beside)  # UX-2440: casd and fuse, outside every element
         sensors = contextlib.ExitStack()  # UX-2273: bound before the Pool opens, released after it closes
         owner = capture_owner.current()
         owner.mode = capture_owner.HELD  # UX-1931: from here to the caller, only the named spans raise
@@ -3660,7 +3664,7 @@ def run_traced_build(
                         began = time.monotonic()
                         env.update(show_beside.start(tmp))
                         _HEAD.append(("show", time.monotonic() - began, "beside"))
-                    with head_printed(), sampler, cpu_sampler, progress.timed_build():
+                    with head_printed(), sampler, cpu_sampler, daemons, progress.timed_build():
                         if not is_bst_command(cmd):
                             # UX-1322: a wrapper; its `bst` shim writes the log of the `bst build` it runs.
                             log = wrapped_log_path or os.path.join(tmp, "wrapped.log")
@@ -10752,6 +10756,7 @@ def _summarize_records(
             "each dependency's artifact contents - pass --project-dir.",
         }
     attach_element_cpu_series(report, cpu_samples_path)
+    sandbox_daemons.attach(report, cpu_samples_path, sandboxes, resolved)
     report["opens_captured"] = {
         element: {
             "paths": len(entry["paths"]),
@@ -10800,7 +10805,7 @@ def _format_cpu_time(cpu_time: dict) -> list[str]:
     if not cpu_time:
         return []
     if not cpu_time.get("available"):
-        return [f"CPU time: unavailable - {cpu_time.get('note', '')}"]
+        return [f"CPU time: unavailable - {cpu_time.get('note', '')}", sandbox_daemons.text_line(cpu_time)]
 
     measured = cpu_time["measured_processes"]
     unmeasured = cpu_time["unmeasured_processes"]
@@ -10830,6 +10835,7 @@ def _format_cpu_time(cpu_time: dict) -> list[str]:
         lines.extend(_format_element_runq(entry, cpu_time))
     lines.append(f"  ({cpu_time['note']})")
     lines.extend(_format_runq(cpu_time))
+    lines.append(sandbox_daemons.text_line(cpu_time))
     return lines
 
 

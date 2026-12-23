@@ -1,0 +1,36 @@
+# UX-2750: the "alone" re-timing of a slow file runs beside the rest of the suite
+
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward, main's CI at `25f6d2875`, test (3.14), 2026-12-23 | **Serves:** a session reading a red main | **Topic:** guards | **Area:** tests | **Shape:** judgement | **Reading:** container
+
+**Guard:** `tests/unit/test_a_slow_file_says_which_file.py`
+
+## Motivation
+
+`test_the_same_report_confirmed_clears_it` writes a false 51.0 s for a real small file and expects the shipped re-run to
+clear it. That re-run is one process, but inside `make test` the other xdist workers still run beside it. Job
+158207919829 redded on it, and the same commit passed on a re-run:
+
+```text
+tests/unit/test_a_batch_of_sandbox_exits_reads_the_ledger_once.py  1.6s  listed small, measured medium (alone, single process)
+```
+
+The floor is 1.0 s. The file is recorded at 0.22 s and took 0.34 to 0.40 s in a container.
+
+## Decomposition
+
+surfaces: the clause's choice of file, or what its confirmation re-run times
+input classes: a quiet host; a host with every core busy; a file that is really slow
+gap: a clause that never re-runs a file would pass with the confirmation broken
+track: judgement
+
+## Required Fix
+
+The clause's verdict does not depend on what else the host runs, and it still exercises the shipped re-run.
+
+## Out of Scope
+
+The tier gate's own re-run in CI, which starts after the suite has ended.
+
+## Acceptance Test
+
+The clause passes 20 times out of 20 beside a load of twice the host's cores, and reds when the confirmation re-run is skipped.

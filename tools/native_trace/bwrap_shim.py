@@ -988,6 +988,14 @@ def _probe_redirect(recc: dict, bind_src: str) -> tuple:
     return recc, None
 
 
+def staging_view(opts: list[str]) -> Optional[str]:
+    """UX-2440: the name of the directory bound at `/`, which is its buildbox-fuse's own last argument."""
+    for i, opt in enumerate(opts):
+        if opt in ("--bind", "--ro-bind") and i + 2 < len(opts) and opts[i + 2] == "/":
+            return os.path.basename(opts[i + 1].rstrip("/")) or None
+    return None
+
+
 def record_this_invocation(
     invocation_id: int, element: Optional[str], spine: Optional[str], bind_dst: str, bind_src: str
 ):
@@ -1012,6 +1020,7 @@ def record_this_invocation(
         recc_nonce=recc["nonce"],
         recc_keys=recc["keys"],
         recc_redirect_refused=refused,
+        view=staging_view(split_bwrap_args(sys.argv[1:])[0]),
     )
     return recc["file"]
 

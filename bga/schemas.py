@@ -1718,7 +1718,7 @@ _BLAST_OPTIONAL = {
     "upstream_building_count": "integer",
     # `UX-2845`: why nothing matched, as one sentence; `null` when something did.
     "miss": "string",
-    # `UX-2845`: the project options an include's readers were found under; `null` where none is declared or asked.
+    # `UX-2845`: the options and the gaps an include's readers were found under; `null` where there are none.
     "read_under": "string",
 }
 

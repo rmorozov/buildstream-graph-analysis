@@ -156,7 +156,25 @@ def test_an_include_is_read_under_the_builds_options_or_says_whose(run, tokens, 
 def test_an_include_that_only_another_option_reads_is_no_unqualified_zero(run):
     (run.parents[3] / "elements/tool.bst").write_text("kind: manual\n")
     answer = _optional(run, ["-o", "feature", "true"])
-    assert "No element file reads" in answer["miss"] and "own feature=True" in format_blast_text(answer)
+    assert "No element file that could be read uses" in answer["miss"] and "re-keys no element" not in answer["miss"]
+    assert "own feature=True" in format_blast_text(answer)
+
+
+@needs_node
+@pytest.mark.parametrize("options", ["", CONDITIONAL.split("element-path: elements\n")[1]], ids=["none", "declared"])
+@pytest.mark.parametrize("target", ["elements/include/i35.yml", "elements/include/linux.yml"])
+def test_a_file_that_could_not_be_read_leaves_no_whole_answer(run, target, options):
+    """`later.bst` leads 36 includes deep, past what is read: a zero is no zero, and a match can lack a reader."""
+    project = run.parents[3]
+    (project / "project.conf").write_text((project / "project.conf").read_text() + options)
+    for i in range(36):
+        text = f"(@): elements/include/i{i + 1}.yml\n" if i < 35 else "variables: {}\n"
+        (project / f"elements/include/i{i}.yml").write_text(text)
+    (project / "elements/later.bst").write_text("kind: manual\n(@): elements/include/i0.yml\n")
+    answer = blast_answer(str(run), target)
+    for text in (format_blast_text(answer), _on_the_page(answer)):
+        assert "Not every file could be read" in text and "over 32 deep" in text, text
+        assert "re-keys no element" not in text, text
 
 
 def test_an_option_the_project_no_longer_declares_is_a_refusal(run):

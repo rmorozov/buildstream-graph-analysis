@@ -1298,7 +1298,7 @@ and `project.conf` says that it can re-key every element. A run holds neither, s
 without the project the answer names `bga churn --diff`; a path that exists
 nowhere is reported as not found (`UX-2845`).
 Where the project declares options, the answer names the values it read the files under: the build's own `--option` where
-the run records them, else `project.conf`'s defaults, with a line saying that another value can give other readers.
+the run records them, else `project.conf`'s defaults, with a line saying that another value can give other readers. A project file that could not be read is named there too.
 
 With `--no-cost` and **no snapshot yet**, the graph and the inventory come
 from the project itself — `bst show` on `--target`, else the project's

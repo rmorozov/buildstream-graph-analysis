@@ -347,7 +347,7 @@ can look one up.
 | `has_inventory` | Whether the run carried a source inventory; without one, a url or path target cannot be resolved. |
 | `element_exists` | Whether an element-named target is in the graph at all — so "rebuilds nothing" can be told from "is not there". |
 | `miss` | One sentence saying why nothing matched, where `direct_count` is 0: the target was not found, the run holds no includes to read, or `project.conf` can re-key every element (`UX-2845`). `null` where something matched. |
-| `read_under` | One sentence naming the project options an include's readers were found under, and whether each is the build's own, a default or this machine's (`UX-2845`). `null` where the project declares none, or its files were not asked. |
+| `read_under` | One sentence naming the project options an include's readers were found under, and whether each is the build's own, a default or this machine's, and what could not be read, so that a reader can be missing (`UX-2845`). `null` where there is neither, or the project's files were not asked. |
 | `did_you_mean` | When an element-named target is not in the graph: the junction-qualified elements whose last `:` component is the name given (`UX-1330`); empty otherwise. Permitted rather than required, and written on every answer (`UX-629`). |
 | `namesakes` | When the target is a top-level element: the junction-qualified elements that ship the same name (`UX-2188`); empty otherwise. `whatif/v1` carries the same as an object, each selected top-level element to its namesakes. Permitted rather than required. |
 

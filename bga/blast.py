@@ -579,27 +579,38 @@ def _build_options(recorded: Optional[list]) -> tuple[dict, bool]:
     return {tokens[i + 1]: tokens[i + 2] for i in at}, not configured
 
 
-def _read_under(project, given: dict, whole: bool) -> Optional[str]:
-    """Which project options the include reader used, and whose: another value can give an include other readers."""
+def _options_read(project, given: dict, whole: bool) -> tuple[list[str], bool]:
+    """`(sentences, sure)`: the project options the include reader used, and whose; not `sure` where one is a guess."""
 
     def said(names) -> str:
         values = {name: project.options[name] for name in names}
         return ", ".join(f"{n}={','.join(map(str, v)) if isinstance(v, list) else v}" for n, v in values.items())
 
     if not project.options:
-        return None
+        return [], True
     rest = [name for name in project.options if name not in given]
     parts = [
         ("the build's own", [name for name in project.options if name in given]),
         ("project.conf's default", [name for name in rest if name not in project.host_options]),
         ("this machine's", [name for name in rest if name in project.host_options]),
     ]
-    read = "Read under " + "; ".join(f"{whose} {said(names)}" for whose, names in parts if names) + "."
+    read = ["Read under " + "; ".join(f"{whose} {said(names)}" for whose, names in parts if names) + "."]
     if whole and not project.host_options.intersection(rest):
-        return read
-    return (
-        f"{read} The run does not record every option of the build, and under another value other elements can read it."
-    )
+        return read, True
+    doubt = "The run does not record every option of the build, and under another value other elements can read it."
+    return [*read, doubt], False
+
+
+def _read_under(project, given: dict, whole: bool) -> tuple[Optional[str], bool]:
+    """`(what the include reader could not settle or had to choose, whether its answer is the whole one)`."""
+    said, sure = _options_read(project, given, whole)
+    # The run's graph has the dependencies, so one the files leave open is no gap here.
+    gaps = [entry for entry in project.unreadable if entry["kind"] != "dependency"]
+    if gaps:
+        first = f"{gaps[0]['kind']} {gaps[0]['name']}: {gaps[0]['reason']}"
+        more = f", and {len(gaps) - 1} more" if len(gaps) > 1 else ""
+        said.append(f"Not every file could be read, so a reader can be missing or extra ({first}{more}).")
+    return " ".join(said) or None, sure and not gaps
 
 
 def _exists_inside(root: str, path: str) -> bool:
@@ -651,7 +662,7 @@ def _project_file(target, project_dir, graph, used, has_inventory) -> tuple[set[
         project = ProjectGraph(project_dir, given)
     except ProjectError as error:
         return set(), f"The project's files could not be read ({error}), so what {target} re-keys is unknown.", None
-    under = _read_under(project, given, whole)
+    under, sure = _read_under(project, given, whole)
     fed = project.fed_by([path])
     if fed & known:
         return fed & known, None, under
@@ -667,6 +678,8 @@ def _project_file(target, project_dir, graph, used, has_inventory) -> tuple[set[
             f"{target} was not found: no file, element or source here has that name. Check the spelling.",
             None,
         )
+    if not sure:
+        return set(), f"No element file that could be read uses {path}, and no source stages it.", under
     return (
         set(),
         f"No element file reads {path} and no source stages it, so a change to it re-keys no element here.",

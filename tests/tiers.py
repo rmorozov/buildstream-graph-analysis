@@ -481,8 +481,10 @@ def recorded():
 # 3.11 262s, 3.12 317s; run 36555941231 (`b8072cd7`, 488) sat inside them.
 # `UX-1752` re-read them off run 47488717630 (`3ca511e71`, 691 small files; 3.9 and 3.10 left the matrix):
 # 3.11 919s, 3.12 897s, 3.13 1017s, 3.14 1036s - 86% of the 1200s backstop.
-SMALL_TIER_CI_SLOW_1P_S = 1036.0  # single process, slowest seen (3.14)
-SMALL_TIER_CI_FAST_1P_S = 897.0  # single process, fastest seen (3.12)
+# `UX-2757` re-read them off run 51424837608 (`44d1f1808`, 826 small files, the slow ones moved out):
+# 3.11 612s, 3.12 764s, 3.13 783s, 3.14 565s.
+SMALL_TIER_CI_SLOW_1P_S = 783.0  # single process, slowest seen (3.13)
+SMALL_TIER_CI_FAST_1P_S = 565.0  # single process, fastest seen (3.14)
 
 # `UX-743`: the population the four figures above were measured on,
 # counted in files rather than tests. Files are free to count from the
@@ -495,7 +497,7 @@ SMALL_TIER_CI_FAST_1P_S = 897.0  # single process, fastest seen (3.12)
 # grown past 1.5x this. It is a staleness tripwire, not a budget: what
 # it asks for is two numbers re-read off a CI run, which is the work
 # nothing did for thirty-five rounds while the suite doubled.
-SMALL_TIER_POPULATION_FILES = 691  # small-tier files at `3ca511e71`
+SMALL_TIER_POPULATION_FILES = 826  # small-tier files at `44d1f1808`
 
 # `UX-421`. **These are backstops, not budgets.** The distinction is
 # the whole item: a budget claims to bound the tier, and a wall-clock
@@ -523,7 +525,8 @@ SMALL_TIER_POPULATION_FILES = 691  # small-tier files at `3ca511e71`
 # shift divided out, so a slow runner is not read as a slow file - and
 # it names the file, which a timeout never could.
 # Round 152: 900 -> 1200, 3.6x the 333s slowest seen. `UX-1752`: 1200 -> 3600, 3.5x the 1036s.
-SMALL_TIER_BACKSTOP_1P_S = 3600.0  # the single-process step's timeout
+# `UX-2757`: 3600 -> 2400, 3.1x the 783s; `tools/dev_small_tier.py` reds daily past half of it.
+SMALL_TIER_BACKSTOP_1P_S = 2400.0  # the single-process step's timeout
 
 # The sizing this replaced, kept because it is the argument `UX-421`
 # had to answer rather than a number to restore. The old budget was
@@ -544,6 +547,40 @@ SMALL_TIER_BACKSTOP_1P_S = 3600.0  # the single-process step's timeout
 # divides the runner out before it looks at any file.
 
 LARGE = (
+    # `UX-2757`: 33 files the small tier had taken by default. Seconds are CI's own record, `-n auto`.
+    "tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py",  # 717.5s
+    "tests/unit/test_a_make_that_mints_its_own_pool_is_fed_from_ours.py",  # 533.6s
+    "tests/unit/test_a_makes_own_width_is_a_ceiling_inside_the_pool.py",  # 458.7s
+    "tests/unit/test_a_minted_pools_books_hold_under_every_fault.py",  # 378.8s
+    "tests/unit/test_a_descriptor_the_trust_rule_refuses_is_never_a_pool.py",  # 359.0s
+    "tests/unit/test_a_make_before_4_4_joins_a_fifo_pool_on_every_path.py",  # 147.0s
+    "tests/unit/test_the_escape_reader_folds_finished_subtrees.py",  # 109.1s
+    "tests/unit/test_the_selector_carries_the_census.py",  # 76.4s
+    "tests/unit/test_a_relay_offers_its_tokens_to_who_waits.py",  # 61.8s
+    "tests/unit/test_a_relayed_make_is_no_escape_whatever_its_argv_holds.py",  # 52.7s
+    "tests/unit/test_a_killed_trees_unseen_loss_reads_null.py",  # 49.7s
+    "tests/unit/test_a_slow_file_says_which_file.py",  # 47.1s
+    "tests/unit/test_reading_the_books_streams_the_ledger.py",  # 44.3s
+    "tests/unit/test_a_prebuilt_preload_links_no_libc.py",  # 42.6s
+    "tests/unit/test_the_sleep_lock_stands_beside_the_build.py",  # 42.3s
+    "tests/unit/test_a_waiting_build_gets_the_relays_offers.py",  # 38.8s
+    "tests/unit/test_a_dead_bsts_refund_waits_for_its_sandboxes.py",  # 37.7s
+    "tests/unit/test_the_make_scan_is_linear_in_a_words_length_and_the_argument_count.py",  # 37.5s
+    "tests/unit/test_nothing_the_lab_starts_outlives_it.py",  # 37.4s
+    "tests/unit/test_the_loop_stays_fast.py",  # 32.0s
+    "tests/unit/test_a_refused_samples_file_is_named.py",  # 31.9s
+    "tests/unit/test_a_width_past_the_relays_cap_relays_at_the_cap.py",  # 30.6s
+    "tests/unit/test_a_pending_withdraw_takes_the_schedulers_next_release.py",  # 29.5s
+    "tests/unit/test_a_lab_run_is_refused_when_its_harness_lagged.py",  # 28.3s
+    "tests/unit/test_a_fallback_that_cannot_relay_keeps_make_inside_the_pool.py",  # 28.0s
+    "tests/unit/test_a_long_ledger_reports_in_bounded_memory.py",  # 25.7s
+    "tests/unit/test_a_shift_is_the_machines_where_same_key_elements_prove_it.py",  # 25.5s
+    "tests/unit/test_a_relayed_makes_plain_line_gets_the_relays_fifo.py",  # 23.9s
+    "tests/unit/test_the_accountant_never_runs_more_than_n_virtual_cores.py",  # 22.7s
+    "tests/unit/test_the_giants_time_is_its_compile.py",  # 21.8s
+    "tests/unit/test_a_wrappers_json_and_response_file_reads_are_linear.py",  # 16.9s
+    "tests/unit/test_the_lld_wrapper_opts_a_thinlto_link_into_dtlto_when_it_can.py",  # 15.3s
+    "tests/unit/test_a_linkers_width_is_its_last_word.py",  # 15.3s
     # `UX-670`, tiered on landing. **61 fresh page loads**, one per
     # folded rail link: the first click renders a chapter and a
     # rendered chapter has a real height, so a second link driven on
@@ -715,6 +752,13 @@ LARGE = (
 )
 
 MEDIUM = (
+    # `UX-2757`: past the large floor on CI's record, under it alone, -n 0.
+    "tests/unit/test_every_payload_sequence_is_declared.py",  # 11.0s
+    "tests/unit/test_the_baseline_only_shrinks.py",  # 13.5s
+    "tests/unit/test_a_wrapped_ninja_runs_where_bare_ninja_runs_at_the_exec_limit.py",  # 13.4s
+    "tests/unit/test_a_docs_only_diff_runs_its_guards.py",  # 13.7s
+    # `UX-2759`: four stalled tries of a stand-in apt-get, 1 s each. Alone, -n 0: 4.0s.
+    "tests/unit/test_a_ci_job_ends_by_a_limit_of_its_own.py",  # 4.0s
     # `UX-3005`..`UX-3007`: real renamed processes, and 2,400 seeds of a process table. Alone, -n 0: 12.6s.
     "tests/unit/test_a_daemons_bound_follows_who_reaped_whom.py",  # 12.6s
     # `UX-2854` and `UX-2848`: one browser boot each. Alone, -n 0: 1.7s and 1.1s.

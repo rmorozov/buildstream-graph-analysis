@@ -34,6 +34,7 @@ import socket
 import subprocess
 import tempfile
 import time
+import warnings
 
 # In the order a machine is likely to have one. `BGA_CHROME` wins, so a
 # runner with a browser in an unusual place can say where.
@@ -115,17 +116,51 @@ def _pids_under(profile):
     return found
 
 
-def _kill_orphan(profile):
+def _alive_in(groups):
+    """Every pid of these process groups that can still write: not a zombie, not already dead."""
+    found = []
+    for entry in glob.glob("/proc/[0-9]*"):
+        try:
+            state, _ppid, group = pathlib.Path(entry, "stat").read_text().rpartition(")")[2].split()[:3]
+        except (OSError, ValueError):
+            continue
+        if int(group) in groups and state not in "ZX":
+            found.append(int(os.path.basename(entry)))
+    return found
+
+
+def _kill_orphan(profile, deadline):
     """SIGKILL every process (as its own process group, see `_launch`'s
     `start_new_session`) whose command line names `profile` as its
     `--user-data-dir` - the Chrome a killed owner left running,
-    reparented to pid 1 rather than reaped - and wait for them to go."""
+    reparented to pid 1 rather than reaped - and wait for the whole of
+    each group to go: a helper need not name the profile (`UX-2756`).
+    Returns what `deadline` left alive."""
+    groups = set()
     for pid in _pids_under(profile):
         with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(os.getpgid(pid), signal.SIGKILL)
-    deadline = time.time() + REAP_TIMEOUT_S
-    while _pids_under(profile) and time.time() < deadline:
+            group = os.getpgid(pid)
+            groups.add(group)
+            os.killpg(group, signal.SIGKILL)
+    while (left := sorted({*_pids_under(profile), *_alive_in(groups)})) and time.time() < deadline:
         time.sleep(0.01)
+    return left
+
+
+def _remove_profile(profile, left, deadline):
+    """Remove `profile`, again while something still writes into it, and say what stopped it (`UX-2756`)."""
+    while True:
+        stopped = None
+        try:
+            shutil.rmtree(profile)
+        except OSError as exc:
+            stopped = exc
+        if not os.path.lexists(profile):
+            return
+        if time.time() >= deadline:
+            break
+        time.sleep(0.01)
+    warnings.warn(f"{profile} is still there: {stopped}; still alive: {left or 'nothing'}", stacklevel=2)
 
 
 def _sweep_stale():
@@ -136,8 +171,8 @@ def _sweep_stale():
     root = tempfile.gettempdir()
     for path in glob.glob(os.path.join(root, "bga-geometry-*")):
         if _owner_gone(path):
-            _kill_orphan(path)
-            shutil.rmtree(path, ignore_errors=True)
+            deadline = time.time() + REAP_TIMEOUT_S
+            _remove_profile(path, _kill_orphan(path, deadline), deadline)
 
 
 def find_chrome():

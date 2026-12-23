@@ -246,6 +246,7 @@ UNRUN = {
     "tools/jobserver/client/wrappers/_common.sh": _SANDBOX,
     **{f"tools/jobserver/client/wrappers/{name}": _SANDBOX for name in WRAPPERS},
     "examples/own_cache.sh": "sourced by both arms scripts, run here",
+    "tools/ci_apt.sh": "a CI job's package install: root's apt-get, on the runner",
     "tools/ci_lab_cgroup.sh": _LAB,
     **{f"tools/vcpu/{name}.py": _LAB for name in ("accountant", "costs", "lab", "runcg", "smoke")},
     "tools/jobserver/bst_patch.py": _INNER,

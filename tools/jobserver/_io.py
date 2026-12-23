@@ -306,11 +306,11 @@ def _signals_held():
             yield
         return
     block = _Held()
-    block.saved = {sig: handler for sig in _HELD if callable(handler := signal.getsignal(sig))}
     before = signal.pthread_sigmask(signal.SIG_BLOCK, [])
     try:
         try:
             _signal.pthread_sigmask(signal.SIG_BLOCK, _HELD)
+            block.saved = {sig: handler for sig in _HELD if callable(handler := signal.getsignal(sig))}
             _handlers_to(block._on, block.saved)
         finally:
             _signal.pthread_sigmask(signal.SIG_SETMASK, before)  # UX-1649: a C call, no check point before it
@@ -318,14 +318,19 @@ def _signals_held():
     finally:
         try:
             _signal.pthread_sigmask(signal.SIG_BLOCK, _HELD)
-            _handlers_back(block.saved)
-        finally:
-            block.closed = True
+        finally:  # a second signal another thread took may raise in the call above
             try:
-                _signal.pthread_sigmask(signal.SIG_SETMASK, before)  # one pending runs here, on the caller's handler
+                tuple(map(_signal.signal, block.saved, block.saved.values()))
+            except BaseException:
+                _handlers_back(block.saved)
+                raise
             finally:
-                if block.held:
-                    signal.raise_signal(signal.SIGTERM if signal.SIGTERM in block.held else block.held[0])
+                block.closed = True
+                try:
+                    _signal.pthread_sigmask(signal.SIG_SETMASK, before)  # one pending runs here, on the caller's
+                finally:
+                    if block.held:
+                        signal.raise_signal(signal.SIGTERM if signal.SIGTERM in block.held else block.held[0])
 
 
 def _send_home(owner, carried: Optional[int] = None) -> None:

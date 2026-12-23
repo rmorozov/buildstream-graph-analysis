@@ -79,9 +79,9 @@ def _swapped_in(guard: _Interrupts) -> _Interrupts:
             return found
         guard.before = signal.pthread_sigmask(signal.SIG_BLOCK, [])
     before = guard.before
-    guard.saved = guard.saved or {sig: old for sig in _DEFERRED if callable(old := signal.getsignal(sig))}
     try:
         _signal.pthread_sigmask(signal.SIG_BLOCK, _DEFERRED)
+        guard.saved = guard.saved or {sig: old for sig in _DEFERRED if callable(old := signal.getsignal(sig))}
         _handlers_to(guard._on, guard.saved)
     finally:
         _signal.pthread_sigmask(signal.SIG_SETMASK, before)  # UX-1649: the C call, no check point before the unblock
@@ -99,32 +99,29 @@ def _teardown_signals():
         with owner.held():
             yield owner
         return
-    guard, used, early = None, None, None
-    for _ in range(_TRIES):
-        try:
-            guard = guard or _Interrupts()
-            used = _swapped_in(guard)
-            break
-        except BaseException as raised:
-            early = early or raised
-    used = used or guard or _Interrupts()
-    owner = used is guard and used.before is not None
+    guard, used, early = _Interrupts(), None, None
     try:
-        yield used
-    except BaseException as raised:
-        _given_back(used, owner)
+        for _ in range(_TRIES):
+            try:
+                used = _swapped_in(guard)
+                break
+            except BaseException as raised:
+                early = early or raised
+        yield used or guard
+    except BaseException as raised:  # UX-2287: the entry's own second raise too
+        _given_back(guard)
         if early is not None and not isinstance(raised, KeyboardInterrupt):
             raise early from raised  # the entry's interrupt is the caller's, whatever the block raised
         raise
-    _given_back(used, owner)
+    _given_back(guard)
     if early is not None:
         raise early
 
 
-def _given_back(guard: _Interrupts, owner: bool) -> None:
+def _given_back(guard: _Interrupts) -> None:
     """Each handler back in one C call while `_on` still records (UX-2287); then `closed`, so one a cut left in place
     forwards. The mask went back at the swap's end."""
-    if not owner:
+    if guard.before is None:  # an open outer guard's block, or another thread's: nothing was swapped
         return
     try:
         _handlers_back(guard.saved)

@@ -41,6 +41,9 @@ Proof: who may run Python between two handlers? CPython calls handlers at check 
 Proof: who may still cut the call? signal() itself checks for a pending signal after its swap, and the mask holds only what
        this thread would take: one another thread took raises there. The call runs again, twice at most, and the first
        raise goes on. A cut swap in raises too, and the end of its block puts every handler back.
+Proof: two signals another thread took may raise in two calls. The swap back runs in the `finally` of the call before it, and
+       `_teardown_signals`' entry is inside the `try` whose end gives the handlers back.
+Proof: the caller's handlers are read under the mask, so one that a last handler changed is the one put back.
 Proof: a signal pending as the handlers go back runs at the unmask, on the caller's handler; those held are replayed
        after it, a TERM before the rest, as before.
 ```
@@ -62,5 +65,15 @@ guard walks 600 per region and cuts the C call at each of the four handlers.
 | both files' old loops | 54 of 76 |
 | the teardown's old loops alone | 26 of 76 |
 | the call is not run again after a cut | 32 of 76 |
+| the swap back skipped by a raise as the mask goes on | 2 of 36 |
+| the handlers read before the mask, either file | 2 of 36 each |
 
-**Not covered:** a third thread-taken signal inside the third run of the same C call.
+The breaker's sender, two signals from another thread within 40 us of the entry, 40,000 blocks each:
+
+```text
+_teardown_signals    main 120 blocks end with a handler that swallows, now 0
+_signals_held        0 that swallow; 2 end with a handler that forwards to the caller's
+```
+
+**Not covered:** two such signals inside the swap back itself leave handlers that forward. A signal held beside another is
+dropped when two were held: one is replayed, a TERM first, as before.

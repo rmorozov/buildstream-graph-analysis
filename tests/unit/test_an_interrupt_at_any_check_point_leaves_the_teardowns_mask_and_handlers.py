@@ -125,6 +125,53 @@ def test_a_swap_cut_inside_its_c_call_leaves_the_callers_handlers(caller, region
     assert [left[sig] for sig in _DEFERRED] == [_callers] * 4
 
 
+@pytest.mark.parametrize("region", [_teardown, _held], ids=["teardown_signals", "signals_held"])
+@pytest.mark.parametrize("second", range(1, 9))
+def test_a_cut_swap_in_and_one_raise_more_leave_the_callers_handlers(caller, region, second, monkeypatch):
+    """Two signals another thread took: one inside the swap in, one at any later C call of the module's."""
+    real, calls = _io._signal, []
+
+    def cutting(name):
+        def call(*args):
+            back = getattr(real, name)(*args)
+            swapped = name == "signal" and args[1] is not _callers
+            if calls or swapped:
+                calls.append(name)
+            if len(calls) in (2, 2 + second):
+                raise KeyboardInterrupt(name)
+            return back
+
+        return call
+
+    cut = types.SimpleNamespace(signal=cutting("signal"), pthread_sigmask=cutting("pthread_sigmask"))
+    monkeypatch.setattr(_io, "_signal", cut)
+    monkeypatch.setattr(shutdown, "_signal", cut)
+    with pytest.raises(KeyboardInterrupt):
+        region()
+    left = _left(caller)
+    assert left["mask"] == caller
+    assert [left[sig] for sig in _DEFERRED] == [_callers] * 4
+
+
+@pytest.mark.parametrize("region", [_teardown, _held], ids=["teardown_signals", "signals_held"])
+def test_a_handler_the_caller_changes_as_the_block_opens_is_the_one_put_back(caller, region, monkeypatch):
+    """A caller's handler that ran just before the mask went on had its own change undone by the block's end."""
+    real, blocked = _io._signal, []
+
+    def mask(how, sigs):
+        if not blocked:
+            signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        blocked.append(how)
+        return real.pthread_sigmask(how, sigs)
+
+    cut = types.SimpleNamespace(signal=real.signal, pthread_sigmask=mask)
+    monkeypatch.setattr(_io, "_signal", cut)
+    monkeypatch.setattr(shutdown, "_signal", cut)
+    region()
+    assert signal.getsignal(signal.SIGHUP) is signal.SIG_IGN
+    assert signal.getsignal(signal.SIGTERM) is _callers
+
+
 def _swallows(sig, handler) -> bool:
     """A handler a cut restore left in place, sent `sig`: does it fail to reach the caller's own?"""
     if handler is _callers:

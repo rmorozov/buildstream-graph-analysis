@@ -10,7 +10,8 @@
 
 Since `UX-2530` an earlier `--wrapped-log` is emptied before the pool opens. With ENOSPC as the pool opens, that log is left at 0 of 123 lines
 and no build ran; main keeps it. Beside it, on main too: `bga snapshot` keeps a run directory when the shim's log opens and its first line is
-refused (`.bga/runs` filled to its last block), though no build began.
+refused (`.bga/runs` filled to its last block), though no build began. The `--cpu-samples` and `--host-samples` files are emptied at the
+same place, and one that refuses to open goes unsaid when the pool then fails.
 
 ## Decomposition
 

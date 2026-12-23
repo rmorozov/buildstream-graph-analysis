@@ -133,6 +133,21 @@ def test_ctrl_c_while_the_lock_is_asked_for_starts_no_build(tmp_path):
         assert cell.log.read_text() == "", "no earlier build's log is read as this one's"
 
 
+@pytest.mark.parametrize("flag", ["--cpu-samples", "--host-samples"])
+def test_ctrl_c_in_that_wait_leaves_no_earlier_builds_samples(tmp_path, flag):
+    """UX-2633: the wait stands before the samplers start, and the report still reads their files."""
+    old = tmp_path / "old.jsonl"
+    old.write_text("".join(json.dumps({"pid": 7, "element": "old.bst", "t": n, "cpu_us": n}) + "\n" for n in range(3)))
+    patch = SHORT_WAIT.replace("1.0", "1000.0")
+    with _cell(tmp_path, patch=patch, extra=(flag, str(old)), CELL_GNOME="hangs") as cell:
+        cell.start()
+        until(lambda: _rows(cell, GNOME))
+        cell.kill(INT)
+        assert cell.wait() == 128 + INT and not cell.mark.exists()
+        assert old.read_text() == ""
+        assert not cell.out.exists() or "old.bst" not in cell.out.read_text()
+
+
 def test_a_log_that_cannot_be_opened_is_refused_before_any_lock(tmp_path):
     with _cell(tmp_path) as cell:
         cell.argv[cell.argv.index("--wrapped-log") + 1] = f"{cell.where}/none/log"

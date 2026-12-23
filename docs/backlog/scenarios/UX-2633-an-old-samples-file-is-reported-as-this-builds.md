@@ -46,6 +46,8 @@ Breaker design pass (opus, 2026-12-23), with UX-2530's; no new High. It covers `
    under a thread is not.
 5. **Low · identity** - a refused write names no file. A: the sampler sets it.
 6. **Low · ordering** - two captures at once on one path. Declined; see Rejected.
+7. **Medium · ordering** (Codex, on the code) - Ctrl-C while a sleep lock is waited for leaves before either sampler opens
+   its file, and no refusal says so. A: both files are opened before any wait, as the build log is.
 
 ## Required Fix
 
@@ -75,7 +77,8 @@ here   both blocks null with a reason, the file in `lost_records` and on stderr,
 
 ### Mutations verified red and reverted
 
-4: the path read anyway for the series, for the daemons, or for a device, and the old file kept.
+5: the path read anyway for the series, for the daemons, or for a device, the old file kept, and the files opened only when
+the samplers start (both kinds of file).
 
 ### Deviation from the Required Fix
 

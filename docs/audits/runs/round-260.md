@@ -8,3 +8,4 @@
 | 260 | breaker | opus-5-6 | UX-2531 | 259k | 76 | 45.8 m | $4.51 | first code pass: one new High, three Mediums; all answered but UX-2683's | nested cases have no fixture and were built by hand |
 | 260 | breaker | opus-5-6 | UX-2531 | 344k | 43 | 52 m | $3.38 | second and third code passes: no new High, four Mediums answered, three rows filed | nested cases and signal counts have no fixture |
 | 260 | session | opus-5-6 | UX-2531 | 888k | 210 | 157.1 m | $17.35 | seven rows shaped, built, falsified and closed; three filed | sweeping an inner capture's processes for it undid its own orderly stop |
+| 260 | breaker | opus-5-6 | UX-2633 | 107k | 21 | 4.8 m | $1.08 | the answer to Codex: no new High, two Lows, one older Medium filed (UX-2803) | no cell seeds every named output with old rows |

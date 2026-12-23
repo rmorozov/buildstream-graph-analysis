@@ -112,11 +112,13 @@ from .bst_run_wrapped import (
     Launched,
     LogRefused,
     NoBstBuild,
+    ShimWillNotRun,
     _bst_global_options,
     closed_after,
     is_bst_command,
     open_log,
     recorded_bst_argv,
+    refuse_no_file,
     run_wrapped,
     run_wrapper_command,
     shutdown_build_group,
@@ -448,7 +450,7 @@ last_build_stopped = False
 
 def _readable_log(path: Optional[str]) -> Optional[str]:
     """UX-1931: `path`, or None for a FIFO or a terminal: its bytes went to whoever read it, and opening it would wait."""
-    if path is None:
+    if path is None or not os.path.lexists(path):  # none was made for a `bst` that no shim saw
         return None
     with contextlib.suppress(OSError):
         mode = os.stat(path).st_mode
@@ -587,7 +589,10 @@ def _claimed(owner, raw_log_path: str, books: list):
     if not _special(raw_log_path):
         open(raw_log_path, "w").close()
     for path in filter(None, books):
-        _discard(path)  # a file alone: a directory of the user's is no record of ours
+        if os.path.dirname(path).endswith(".stderr") and os.path.islink(path):
+            os.unlink(path)  # a sandbox made it, and what it leads to is anyone's
+        else:
+            _discard(path)  # a file alone: a directory of the user's is no record of ours
     yield
 
 
@@ -3581,6 +3586,7 @@ def run_traced_build(
 
     refused: list[Optional[str]] = [None]
     user_cut = [False]  # the user stopped the raw log's copy: nothing of it is analyzed
+    ended = False  # a script ran to its end and no shim of ours saw a build: one it ran by its path may have been
     torn, fault = False, None  # torn: the teardown began, so the books were copied; fault: its first refused write
     with (
         _a_cut_after_the_books_is_an_interrupt(lambda: (torn, fault, refused[0])),
@@ -3953,7 +3959,9 @@ def run_traced_build(
         daemons = sandbox_daemons.Watch(cpu_sampler, show_beside)  # UX-2440: casd and fuse, outside every element
         sensors = contextlib.ExitStack()  # UX-2273: bound before the Pool opens, released after it closes
         owner.mode = capture_owner.HELD  # UX-1931: from here to the caller, only the named spans raise
-        if wrapped_log_path is not None and is_bst_command(cmd) and not _special(wrapped_log_path):
+        if wrapped_log_path is not None and not is_bst_command(cmd):
+            refuse_no_file(wrapped_log_path)
+        elif wrapped_log_path is not None and not _special(wrapped_log_path):
             husks.check(wrapped_log_path)  # refused before any wait
         books = [argv_log_path, jobserver_ledger_path, jobserver_status_path, broker_status_path]
         books += _books_beside(invocation_log_path, diagnostics_path)
@@ -3993,11 +4001,20 @@ def run_traced_build(
                             log = wrapped_log_path or os.path.join(tmp, "wrapped.log")
                             try:
                                 returncode = run_wrapper_command(
-                                    project_dir, cmd, log, env=env, shim_root=tmp, inhibit=inhibit
+                                    project_dir,
+                                    cmd,
+                                    log,
+                                    env=env,
+                                    shim_root=tmp,
+                                    inhibit=inhibit,
+                                    ran=lambda: any(map(os.path.lexists, traces)),
                                 )
+                            except NoBstBuild as none:
+                                ended = not isinstance(none, ShimWillNotRun)
+                                raise
                             except LogRefused as error:  # UX-2682: the wrapper may have made a success of it
                                 if not begun():
-                                    raise NoBuildStarted(f"no build was started: {error.strerror}") from error
+                                    raise NoBuildStarted(f"bga saw no build start: {error.strerror}") from error
                                 failed.append((log, error))
                                 returncode = error.returncode
                         elif wrapped_log_path is not None:
@@ -4033,7 +4050,7 @@ def run_traced_build(
                     if show_beside is not None:  # UX-2354: joined, killed and reaped before any reader of its products
                         interrupted = show_beside.stop(interrupted, lambda: owner.first is not None) or interrupted
                     with teardown_signals() as interrupts:  # UX-1590: a signal waits for the books; the pool's nests
-                        torn = begun()  # else nothing is copied out over an earlier build's (UX-2802)
+                        torn = ended or begun()  # else nothing is copied out over an earlier build's (UX-2802)
                         # under the held signals: an interrupt here still copies the books
                         if torn and show_beside is not None:
                             build_roots, element_kinds, element_auth_map, element_deps = beside_products(

@@ -665,6 +665,21 @@ class ShimWillNotRun(NoBstBuild):
         )
 
 
+class LogIsNoFile(NoBstBuild):
+    """UX-2803: the shim makes its log anew, so what stands there is removed: a device or a FIFO is not ours to remove."""
+
+    def __init__(self, path: str):
+        self.returncode = NO_BST_BUILD_EXIT
+        Exception.__init__(
+            self, f"Error: {path} is no regular file: a script's build needs one. No command was started."
+        )
+
+
+def refuse_no_file(log_path: str) -> None:
+    if os.path.exists(log_path) and not os.path.isfile(log_path):
+        raise LogIsNoFile(log_path)
+
+
 def _mark(shim_dir: str) -> str:
     """`NAME=directory`, in the environment of each `bst` a shim starts, before that shim's pid. A name for each shim: the
     `bst` of a capture inside a capture carries both (UX-2531)."""
@@ -819,6 +834,19 @@ def _holds_a_build(log_path: str) -> bool:
     return bool(head.partition("bga-clocks start")[2].partition("\n")[2].strip())
 
 
+def _may_have_begun(shim_dir: str, log_path: str, ran: Callable[[], bool]) -> bool:
+    """False only where the mark still stands, the log has no word of `bst`'s, no sandbox ran and no shim that made that log
+    is left to start one, as a script that ends before its background build leaves it."""
+
+    def waits() -> bool:
+        shims = _recorded(os.path.join(shim_dir, SHIMS_NAME))
+        return os.path.exists(log_path) and any(map(process_tree.alive, shims))
+
+    if waits():
+        time.sleep(0.05)  # one killed as the script ended is not dead yet
+    return waits() or not os.path.exists(os.path.join(shim_dir, UNBEGUN_NAME)) or _holds_a_build(log_path) or ran()
+
+
 def _mark_refused(whole: Optional[str], error: OSError, stopped: bool = True) -> None:
     """UX-2682: told at once, so a signal or a kill cannot lose it, and by a rename, which a full disk takes."""
     if whole:
@@ -873,16 +901,18 @@ def run_wrapper_command(
     env=None,
     shim_root: Optional[str] = None,
     inhibit: bool = False,
+    ran: Callable[[], bool] = lambda: False,
 ) -> int:
     """Run a non-`bst` `cmd` with the `bst` shim first on PATH; its exit code.
 
     `shim_root`: a directory to hold the shim (the capture's scratch), else a temporary one.
-    `inhibit`: the shim's `run_wrapped`'s.
+    `inhibit`: the shim's `run_wrapped`'s. `ran`: whether a sandbox ran, as under a `bst` no shim saw.
     Raises `LogRefused`, with `cmd`'s exit code, when the shim's build had its log refused, whatever `cmd` made of that;
     `NoBstBuild` when no `bst build` ran, so `log_path` was never written; `ShimWillNotRun` before anything is started.
     """
     env = dict(os.environ if env is None else env)
     log_path = os.path.abspath(log_path)
+    refuse_no_file(log_path)
     with contextlib.ExitStack() as stack:
         temporary = shim_root is None
         if shim_root is None:
@@ -920,8 +950,7 @@ def run_wrapper_command(
                 raise
             finally:
                 owner.building = False
-                # only the mark, still there, beside a log without a word of `bst`'s says that none ran
-                began = not os.path.exists(os.path.join(shim_dir, UNBEGUN_NAME)) or _holds_a_build(log_path)
+                began = _may_have_begun(shim_dir, log_path, ran)
                 owner.began = owner.began or began
                 if not began:
                     with contextlib.suppress(OSError):  # a shim that got no further than its log's head made it

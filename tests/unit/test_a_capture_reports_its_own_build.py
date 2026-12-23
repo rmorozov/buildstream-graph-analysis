@@ -32,6 +32,11 @@ lifecycle.Pool.__enter__ = full
 """
 READ_ONLY = 'mount --bind "$1" "$1" && mount -o remount,ro,bind "$1" && shift && exec "$@"'
 ROW_THEN_BUILD = f"#!/bin/sh\necho '{NEW_ROW.strip()}' >> \"$BST_TRACE_INVOCATION_LOG\"\nbst build core.bst\n"
+#: What the hook and the `bwrap` shim leave of one sandbox, under a `bst` the script starts by its path.
+A_SANDBOX_RAN = (
+    'echo "START pid=2 ppid=1 ts=1.0 element=core.bst cmd=/usr/bin/cc" > "$BST_TRACE_BIND_SRC/trace.log"; '
+    f"echo '{NEW_ROW.strip()}' >> \"$BST_TRACE_INVOCATION_LOG\""
+)
 BSTS_FIRST_LINE_REFUSED = FULL_LOG.replace("self.lines > 4", "self.lines > 2")
 FIRST_LINE_REFUSED = FULL_LOG.replace("self.lines > 4", "self.lines > 0")
 
@@ -275,7 +280,7 @@ def test_a_missing_row_is_lost_only_beside_a_trace(tmp_path, monkeypatch, trace,
 
 def test_a_build_no_shim_saw_is_not_called_unstarted(tmp_path):
     """`bst` by its path, under the capture's `bwrap`: its sandboxes left a trace, and that is what was captured."""
-    script = '#!/bin/sh\necho "START pid=2 ppid=1 ts=1.0 element=core.bst cmd=/usr/bin/cc" > "$BST_TRACE_BIND_SRC/trace.log"\n'
+    script = f"#!/bin/sh\n{A_SANDBOX_RAN}\n"
     cell, _earlier = _cell(tmp_path, wrapper=f"{script}../bin/bst build core.bst\n", CELL_SECONDS="60")
     with cell:
         cell.start()
@@ -354,8 +359,7 @@ def test_a_shim_that_could_not_leave_its_mark_loses_no_build(tmp_path, stopped):
 
 
 def test_a_refused_log_beside_a_build_no_shim_saw_keeps_its_trace(tmp_path):
-    row = 'echo "START pid=2 ppid=1 ts=1.0 element=core.bst cmd=/usr/bin/cc" > "$BST_TRACE_BIND_SRC/trace.log"'
-    script = f"#!/bin/sh\nbst build core.bst || {{ {row}; ../bin/bst build core.bst; }}\n"
+    script = f"#!/bin/sh\nbst build core.bst || {{ {A_SANDBOX_RAN}; ../bin/bst build core.bst; }}\n"
     with Cell(tmp_path, wrapper=script, patch=SHIMS_LOG_REFUSED, CELL_SECONDS="0.1") as cell:
         cell.start()
         assert cell.wait() == 1 and json.loads(cell.out.read_text())["process_count"] == 1, cell.said()
@@ -368,7 +372,7 @@ def test_an_interrupt_before_the_capture_proper_leaves_no_snapshot(tmp_path):
 
 
 def test_a_trace_whose_report_was_refused_keeps_its_snapshot(tmp_path):
-    script = '#!/bin/sh\necho "START pid=2 ppid=1 ts=1.0 element=core.bst cmd=/usr/bin/cc" > "$BST_TRACE_BIND_SRC/trace.log"\n'
+    script = f"#!/bin/sh\n{A_SANDBOX_RAN}\n"
     patch = "def no(*_a, **_k): raise OSError(28, 'No space left on device')\nt._dump_report = no\n"
     kw = {"wrapper": f"{script}../bin/bst build core.bst\n", "patch": patch, "CELL_SECONDS": "60"}
     with Cell(tmp_path, drive="snapshot", **kw) as cell:
@@ -387,3 +391,78 @@ def test_an_earlier_sandboxs_stderr_is_not_this_ones(tmp_path):
     with cell:
         cell.start()
         assert cell.wait() == 0 and not (said / "7.stderr").exists(), cell.said()
+
+
+def test_a_refused_log_beside_a_refused_disk_and_ctrl_c_still_has_its_report(tmp_path):
+    script = f"#!/bin/sh\nbst build core.bst || {{ {A_SANDBOX_RAN}; ../bin/bst build core.bst; }}\n"
+    with Cell(tmp_path, wrapper=script, patch=SHIMS_LOG_REFUSED, CELL_SECONDS="60") as cell:
+        cell.start()
+        cell.built()
+        cell.kill(INT)
+        assert cell.wait() == 128 + INT and json.loads(cell.out.read_text())["process_count"] == 1, cell.said()
+
+
+@pytest.mark.parametrize("drive", ["capture", "snapshot"])
+def test_a_script_that_ends_before_its_background_build_starts_keeps_the_log(tmp_path, drive):
+    script = "#!/bin/sh\nbst build core.bst &\nuntil [ -e $CELL_MARK.asked ]; do sleep 0.05; done\nexit 0\n"
+    extra = ["--inhibit"]
+    with Cell(tmp_path, drive=drive, wrapper=script, extra=extra, CELL_SECONDS="0.1") as cell:
+        for name in ("gnome-session-inhibit", "systemd-inhibit"):
+            (cell.where / "bin" / name).write_text(HANGS)
+            (cell.where / "bin" / name).chmod(0o755)
+        cell.start()
+        cell.wait()
+        assert "without running" not in cell.said() and cell.logs(), cell.said()
+
+
+def test_a_finished_build_no_shim_saw_beside_one_that_waits_is_reported(tmp_path):
+    script = "#!/bin/sh\nbst build core.bst &\nuntil [ -e $CELL_MARK.asked ]; do sleep 0.05; done\n"
+    script += f"{A_SANDBOX_RAN}\n../bin/bst build two.bst\nkill -KILL $!\nexit 0\n"
+    cell, _earlier = _cell(tmp_path, inhibit=True, wrapper=script)
+    with cell:
+        cell.start()
+        assert cell.wait() == 0 and json.loads(cell.out.read_text())["process_count"] == 1, cell.said()
+
+
+def test_a_script_no_shim_heard_of_keeps_what_was_sampled(tmp_path):
+    """Its `bst`, run by its path, may have built nothing: `--diagnose` was asked for to tell."""
+    cell, earlier = _cell(tmp_path, wrapper="#!/bin/sh\n../bin/bst build core.bst\n", CELL_SECONDS="1.5")
+    cell.argv.insert(cell.argv.index("--wrapped-log"), "--diagnose")
+    with cell:
+        cell.start()
+        host = next(path for path in earlier if path.name == "host")
+        assert cell.wait() == 2 and host.stat().st_size and "old.bst" not in host.read_text(), cell.said()
+        assert pathlib.Path(f"{cell.out}.diagnostics.jsonl").exists()
+
+
+def test_what_a_sandbox_left_a_link_to_is_kept(tmp_path):
+    cell, _earlier = _cell(tmp_path)
+    said, precious = pathlib.Path(f"{cell.out}.diagnostics.jsonl.stderr"), tmp_path / "precious"
+    precious.write_text("mine\n")
+    said.mkdir()
+    (said / "7.stderr").symlink_to(precious)
+    cell.argv.insert(cell.argv.index("--jobserver"), "--diagnose")
+    with cell:
+        cell.start()
+        assert cell.wait() == 0 and precious.read_text() == "mine\n", cell.said()
+        assert not os.path.lexists(said / "7.stderr")
+
+
+@pytest.mark.parametrize("make", [os.mkfifo, os.mkdir])
+def test_a_script_is_not_started_over_a_log_that_is_no_file(tmp_path, make):
+    cell, earlier = _cell(tmp_path, wrapper=WRAPPERS["wrapper"])
+    cell.log.unlink()
+    earlier.pop(cell.log)
+    make(cell.log)
+    with cell:
+        cell.start()
+        assert cell.wait() == 2 and "is no regular file" in cell.said() and not cell.mark.exists(), cell.said()
+        assert cell.log.exists() and not cell.log.is_file()
+        _untouched(earlier)
+
+
+@pytest.mark.parametrize("body", ["true", "../bin/bst build core.bst"])
+def test_a_snapshot_of_a_script_no_shim_heard_of_is_not_kept(tmp_path, body):
+    with Cell(tmp_path, drive="snapshot", wrapper=f"#!/bin/sh\n{body}\n", CELL_SECONDS="0.1") as cell:
+        cell.start()
+        assert cell.wait() == 2 and not _runs(cell) and "without running" in cell.said(), cell.said()

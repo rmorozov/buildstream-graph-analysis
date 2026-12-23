@@ -81,6 +81,10 @@ With `--run` (`UX-1801`) each commit's re-keyed union is priced in that run's bu
 element and by cause class (`bga-cause-classes`); the first line says how many of the re-keyed builds were measured.
 `patch_queue` sources are now keyed by content, so `bga blast` on a patch directory names the elements that stage it.
 
+Sandbox admission (`BGA_ADMISSION=1`) is removed (`UX-2611`): it could hang and was slower than `--jobserver auto`
+alone. Without `--plan`, `--bst-patch jobserver` gives one pool over builders and recipe jobs. A capture taken before
+keeps its admission waits, and `bga analyze` still subtracts them; it no longer lists an `admission` approach.
+
 `bga bundle --export --anonymize` writes a capture taken by this version again, with or without the jobserver (`UX-2592`,
 `UX-2230`, `UX-2710`). Before, it refused every one. A private plugin kind becomes a pseudonym (`UX-2712`), times
 shift by whole seconds so the reader's `bga analyze` agrees with yours (`UX-2711`), the raw logs no longer keep the real date (`UX-2714`), and a
@@ -111,6 +115,8 @@ make false are withheld (`UX-1611`, `UX-1682`, `UX-2632`). `bga analyze` says bo
 element whose pool reading was in a lost file has a null `joined` and `verdict`.
 A disk that fills during the build leaves the report of what had run, its run marked unfinished (`UX-2682`). A build
 started as `/path/to/bst` has its Plane 1 figures, where `bga analyze` said `Total Duration: 0.0s` (`UX-2681`).
+`BGA_ADMISSION=1` with `--jobserver` now exits `2`, and so does the pilot kit's `PILOT_ADMISSION=on` with
+`PILOT_JOBSERVER` not `off`; unset them.
 
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1

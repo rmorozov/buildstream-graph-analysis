@@ -32,7 +32,7 @@ def started(name):
     scratch = os.path.join(base, name)
     os.makedirs(scratch)
     ledger = os.path.join(scratch, "ledger.jsonl")
-    pool = Pool(PoolSpec(4, scratch, ledger_path=ledger, elements=elements, plan={e: i for i, e in enumerate(elements)}, admission=True))
+    pool = Pool(PoolSpec(4, scratch, ledger_path=ledger, elements=elements, plan={e: i for i, e in enumerate(elements)}))
     pool.__enter__()
     return pool, ledger
 

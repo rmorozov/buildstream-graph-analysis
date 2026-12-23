@@ -230,7 +230,6 @@ class Capture:
         monkeypatch.setenv("FAKE_ENV_OUT", str(self.env_out))
         monkeypatch.setenv("FAKE_LEDGER", "1")
         monkeypatch.setenv("BST_TRACE_LTO_CAP", "2")
-        monkeypatch.delenv("BGA_ADMISSION", raising=False)
         monkeypatch.setenv("BGA_JOBSERVER_MODE", "n")
         for name in ("compile_hook", "compile_token", "compile_jsgate", "probe_bwrap_shim"):
             monkeypatch.setattr(tracer, name, lambda *a, **k: None)

@@ -1,7 +1,11 @@
-"""UX-1005 track B: `admission_wait_by_element` reads the shim's own
-`admission_wait` ledger rows, keyed by element directly (no pid map)."""
+"""UX-1005 track B: `ledger_reductions` sums the `admission_wait` rows a capture made before `UX-2611`
+left, keyed by element directly (no pid map)."""
 
-from tools.jobserver.ledger import admission_wait_by_element
+from tools.jobserver.ledger import ledger_reductions
+
+
+def admission_wait_by_element(rows):
+    return ledger_reductions(rows, 4)["jobserver_admission_wait_by_element"]
 
 
 def test_two_waits_for_the_same_element_sum():

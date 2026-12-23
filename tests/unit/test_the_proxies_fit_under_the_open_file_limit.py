@@ -1,8 +1,7 @@
 """UX-1464: a capture of many elements fits its proxy FIFOs under the fd limit.
-`create_jobserver_proxies` holds one fd per element (two sets under
-admission), so a 1024 soft limit met EMFILE at ~500 elements with FIFOs
-half made. `fit_proxies_under_fd_limit` raises the soft limit to what the
-sets need, or refuses naming the count and the limit before any FIFO exists.
+`create_jobserver_proxies` holds one fd per element, so a 1024 soft limit
+met EMFILE at ~1000 elements with FIFOs half made.
+`fit_proxies_under_fd_limit` raises the soft limit to what they need, or refuses naming the count and the limit before any FIFO exists.
 Each case runs in a subprocess so `setrlimit` stays out of the test run.
 """
 
@@ -21,7 +20,7 @@ CHILD = textwrap.dedent(
     import json, os, resource, sys
     sys.path.insert(0, {repo!r})
     from tools.jobserver import create_jobserver_proxies
-    soft, hard, fit, sets = {soft}, {hard}, {fit}, {sets}
+    soft, hard, fit = {soft}, {hard}, {fit}
     if hard is None:
         hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
     resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
@@ -31,7 +30,7 @@ CHILD = textwrap.dedent(
     try:
         if fit:
             from tools.jobserver import fit_proxies_under_fd_limit
-            fit_proxies_under_fd_limit({n}, sets)
+            fit_proxies_under_fd_limit({n})
         fds = create_jobserver_proxies({proxies!r}, elements)
         out["made"] = len(fds)
     except Exception as error:
@@ -45,10 +44,8 @@ CHILD = textwrap.dedent(
 )
 
 
-def _run(tmp_path, soft=256, hard=None, fit=True, sets=1, extra=0, n=ELEMENTS):
-    code = CHILD.format(
-        repo=str(REPO), soft=soft, hard=hard, fit=fit, sets=sets, n=n, extra=extra, proxies=str(tmp_path / "px")
-    )
+def _run(tmp_path, soft=256, hard=None, fit=True, extra=0, n=ELEMENTS):
+    code = CHILD.format(repo=str(REPO), soft=soft, hard=hard, fit=fit, n=n, extra=extra, proxies=str(tmp_path / "px"))
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
     out = json.loads(done.stdout.strip().splitlines()[-1])
@@ -67,11 +64,6 @@ def test_the_soft_limit_is_raised_to_fit_every_proxy(tmp_path):
     assert out.get("made") == ELEMENTS, out
     assert out["fifos"] == ELEMENTS
     assert out["soft"] >= ELEMENTS
-
-
-def test_admission_doubles_the_need(tmp_path):
-    out = _run(tmp_path, sets=2)
-    assert out["soft"] >= 2 * ELEMENTS
 
 
 def test_a_hard_limit_too_low_is_refused_naming_count_and_limit_with_no_fifo(tmp_path):
@@ -113,7 +105,7 @@ TRACER_CHILD = textwrap.dedent(
     resource.setrlimit(resource.RLIMIT_NOFILE, (256, {hard}))
     out = {{"open": len(os.listdir("/proc/self/fd"))}}
     try:
-        tracer._fit_proxy_fds({n}, {admission})
+        tracer._fit_proxy_fds({n})
     except tracer.TraceError as error:
         out["error"] = str(error)
     out["soft"] = resource.getrlimit(resource.RLIMIT_NOFILE)[0]
@@ -122,29 +114,25 @@ TRACER_CHILD = textwrap.dedent(
 )
 
 
-def _tracer(admission, hard):
-    code = TRACER_CHILD.format(repo=str(REPO), hard=hard, n=ELEMENTS, admission=admission)
+def _tracer(hard):
+    code = TRACER_CHILD.format(repo=str(REPO), hard=hard, n=ELEMENTS)
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout.strip().splitlines()[-1])
 
 
-def test_the_tracer_helper_sizes_one_set_or_two_by_admission():
-    one, two = (
-        _tracer(False, "resource.getrlimit(resource.RLIMIT_NOFILE)[1]"),
-        _tracer(True, "resource.getrlimit(resource.RLIMIT_NOFILE)[1]"),
-    )
-    assert one["soft"] == ELEMENTS + SPARE + one["open"]
-    assert two["soft"] == 2 * ELEMENTS + SPARE + two["open"]
+def test_the_tracer_helper_sizes_one_proxy_an_element():
+    out = _tracer("resource.getrlimit(resource.RLIMIT_NOFILE)[1]")
+    assert out["soft"] == ELEMENTS + SPARE + out["open"]
 
 
 def test_the_tracer_helper_turns_a_refusal_into_a_trace_error_naming_the_count():
-    out = _tracer(True, 300)
+    out = _tracer(300)
     assert str(ELEMENTS) in out["error"] and "300" in out["error"], out
 
 
-def test_the_tracer_passes_admission_and_fits_before_any_creation():
+def test_the_tracer_fits_before_any_creation():
     """The call site's own argument is read as text: the capture run is not cheap to drive."""
     source = (REPO / "tools" / "bst_native_build_tracer.py").read_text(encoding="utf-8")
-    fit = source.index("_fit_proxy_fds(len(element_kinds), admission_pool_size is not None)")
-    assert fit < source.index("with Pool(pool_spec) as pool:"), "UX-1511: `Pool` creates both proxy sets on entry"
+    fit = source.index("_fit_proxy_fds(len(element_kinds))")
+    assert fit < source.index("with Pool(pool_spec) as pool:"), "UX-1511: `Pool` creates the proxies on entry"

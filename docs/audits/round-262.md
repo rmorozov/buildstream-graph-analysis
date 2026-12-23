@@ -1,6 +1,6 @@
 # Round 262 - the outsider walk's fifth round, on real captures and a 300-element build
 
-Run on 2026-12-23 on `claude/project-thread-wbrf82`, base main `bc803a00b`. Ruslan asked for the walk to be repeated before the
+Run on 2026-12-23 on `claude/project-thread-wbrf82`. Ruslan asked for the walk to be repeated before the
 full-project runs, with the features landed since the fourth round and the commands no walk had run. UX-2840 was fixed after it.
 
 ```text
@@ -12,6 +12,8 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 
 ## The walk
 
+Base `bc803a00b`, 2026-12-23.
+
 ```text
 seed         none drawn: Ruslan named the subject, and the captures are real projects
 capture      5 freedesktop-sdk captures (cold and incremental, one with LLVM) and 5 local builds of a generated 300-element
@@ -21,7 +23,7 @@ per plane    1: the regime is named right, the prices under it are the chain's (
              2: `build-depends:` unread (UX-2843); the wait for a core read as idleness (UX-2570)
 page         no script error and no overflow at 1440 and 390; the largest saving is an info row (UX-2848)
 perfetto     not opened; the exported trace was read: 839 of 1,140 dependency arrows missing (UX-2847)
-findings     UX-2840..UX-2855, each with its command and figures
+findings     → UX-2840..UX-2855, each with its command and figures
 rows added   0 to the seeded journey's key; each filing names its guard
 friction     the report's 394 lines, 168 of them one advice (UX-2844)
 ```

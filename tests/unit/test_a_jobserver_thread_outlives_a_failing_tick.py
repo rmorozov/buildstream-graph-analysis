@@ -1,5 +1,5 @@
 """UX-1458: a tick that raises costs that tick, not the thread - each of
-the four jobserver loops writes an `error` row and runs on; a ledger the
+the three jobserver loops writes an `error` row and runs on; a ledger the
 disk refuses (ENOSPC) loses rows, never tokens or the thread. Real FIFOs.
 """
 
@@ -14,7 +14,6 @@ import pytest
 
 from tests import jobserver_harness
 from tools.jobserver import _io
-from tools.jobserver import admission as admission_mod
 from tools.jobserver import broker as broker_mod
 from tools.jobserver import controller as controller_mod
 
@@ -78,16 +77,6 @@ def _broker(tmp_path):
     return broker, vault, proxies
 
 
-def _admission(tmp_path):
-    path, vault, _ = _io.open_jobserver(4, str(tmp_path))
-    proxies = _io.create_jobserver_proxies(str(tmp_path / "ax"), {"a.bst": "make"})
-    requests = tmp_path / "requests.jsonl"
-    requests.write_text('{"element":"a.bst","pid":7,"t":1}\n', encoding="utf-8")
-    broker = admission_mod.AdmissionBroker(vault, proxies, {"a.bst": 1}, str(requests), str(tmp_path / "ledger.jsonl"))
-    broker.interval_s = _FAST
-    return broker, vault, proxies
-
-
 def test_the_pool_loop_survives_a_failing_tick(tmp_path, monkeypatch):
     controller = _controller(tmp_path, broker_owns_audit=True)
     calls = _fail_first(monkeypatch, controller, "tick")
@@ -114,16 +103,7 @@ def test_the_broker_loop_survives_a_failing_poll(tmp_path, monkeypatch):
     assert [row["loop"] for row in _rows(broker.ledger_path) if row.get("event") == "error"] == ["broker"]
 
 
-def test_the_admission_loop_survives_a_failing_tick(tmp_path, monkeypatch):
-    broker, vault, proxies = _admission(tmp_path)
-    calls = _fail_first(monkeypatch, broker, "tick")
-    assert _run_for(broker), "the admission thread died on one failing tick"
-    assert broker.grants == 1, "the request was granted after the failure"
-    assert len(calls) > 2
-    assert [row["loop"] for row in _rows(broker.ledger_path) if row.get("event") == "error"] == ["admission"]
-
-
-@pytest.mark.parametrize("loop", ["pool", "audit", "broker", "admission"])
+@pytest.mark.parametrize("loop", ["pool", "audit", "broker"])
 def test_a_full_disk_kills_no_loop(tmp_path, monkeypatch, loop):
     """The error row itself cannot land either: the thread still lives."""
     jobserver_harness.patch_actors(monkeypatch, "JOBSERVER_AUDIT_INTERVAL_S", _FAST)
@@ -133,12 +113,9 @@ def test_a_full_disk_kills_no_loop(tmp_path, monkeypatch, loop):
             _fail_first(monkeypatch, owner, "tick", times=3)
         else:
             _fail_first(monkeypatch, owner, "audit_leaks", times=3)
-    elif loop == "broker":
+    else:
         owner, _, _ = _broker(tmp_path)
         _fail_first(monkeypatch, owner, "poll", times=3)
-    else:
-        owner, _, _ = _admission(tmp_path)
-        _fail_first(monkeypatch, owner, "tick", times=3)
     _no_space(monkeypatch, owner.ledger_path)
     assert _run_for(owner, "_audit_thread" if loop == "audit" else "_thread"), f"ENOSPC killed the {loop} loop"
 
@@ -159,14 +136,6 @@ def test_a_full_disk_loses_no_broker_token(tmp_path, monkeypatch):
     broker.tick()
     assert broker.granted["a.bst"] == 1
     assert _io._readable_tokens(vault) == 2, "the grant's remainder went back to the vault"
-
-
-def test_a_full_disk_admits_a_request_once(tmp_path, monkeypatch):
-    broker, vault, proxies = _admission(tmp_path)
-    _no_space(monkeypatch, broker.ledger_path)
-    broker.tick()
-    broker.tick()
-    assert (broker.grants, _io._readable_tokens(proxies["a.bst"]), _io._readable_tokens(vault)) == (1, 1, 2)
 
 
 class _Ticks:

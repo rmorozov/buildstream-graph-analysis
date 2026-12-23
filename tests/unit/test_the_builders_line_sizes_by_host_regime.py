@@ -66,7 +66,8 @@ def test_fdsdk_sizes_auto_and_the_defaults_without_proposing_them():
         line.startswith("    defaults: --builders 4 --max-jobs 4 - 3.0 h;") and "16 jobs on 4 cores" in line
         for line in lines
     )
-    assert any(line.startswith("    admission (BGA_ADMISSION=1): not proposed") for line in lines)
+    assert [a["name"] for a in sized["approaches"]] == ["off", "auto", "defaults"]
+    assert not any("admission" in line.lower() for line in lines)
 
 
 def test_a_small_host_takes_the_capacity_recommendation_over_the_knee():

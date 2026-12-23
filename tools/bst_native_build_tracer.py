@@ -133,15 +133,12 @@ from .jobserver import (
     Pool,
     PoolSpec,
     PoolStopped,
-    admission_wait_by_element,
     bind_cpu_sampler,
     bind_pid_to_element_reader,
     bst_patch_describe,
     bst_patch_preflight,
-    cached_log_ranking,
     capped_width,
     fit_proxies_under_fd_limit,
-    fit_target,
     follow_sandbox_roots,
     iter_jsonl_rows,
     jobserver_auth_style,
@@ -150,13 +147,9 @@ from .jobserver import (
     load_model_sensors,
     opening_seed,
     opening_share,
-    parse_cached_build_seconds,
-    rank_admission,
     read_build_memory,
-    read_cached_build_log,
     read_cgroup_limit_bytes,
     read_jobserver_decisions,
-    read_jobserver_ledger,
     read_plan_peak_rss,
     read_plan_slack,
     regular_file,
@@ -171,14 +164,11 @@ from .jobserver import (
 )
 
 #: UX-901: re-exported so the tracer stays the boundary's one importer: tests resolve `tracer.<name>`,
-#: and `tools/jobserver_preflight.py` reads `SPARE_FDS`, `fit_target`, `kind_job_env` and `subpool_fd` here.
+#: and `tools/jobserver_preflight.py` reads `SPARE_FDS`, `kind_job_env` and `subpool_fd` here.
 __all__ = [
     "JOBSERVER_SERIES_CAP",
     "SPARE_FDS",
-    "cached_log_ranking",
-    "fit_target",
     "kind_job_env",
-    "parse_cached_build_seconds",
     "summarize_jobserver_ledger",
     "subpool_fd",
     "summarize_jobserver_tokens_by_element",
@@ -354,10 +344,10 @@ def write_bwrap_shim(shim_dir: str) -> str:
     return shim_path
 
 
-def _fit_proxy_fds(elements: int, admission: bool) -> None:
-    """UX-1464: refuse before any FIFO exists, not EMFILE mid-creation; the admission set doubles the need."""
+def _fit_proxy_fds(elements: int) -> None:
+    """UX-1464: refuse before any FIFO exists, not EMFILE mid-creation."""
     try:
-        fit_proxies_under_fd_limit(elements, 2 if admission else 1)
+        fit_proxies_under_fd_limit(elements)
     except ValueError as error:
         raise TraceError(str(error)) from error
 
@@ -2444,9 +2434,14 @@ JOBSERVER_WRAPPED_TOOLS = ("ld.lld", "lld", "lld-link", "ld.gold", "mold", "ninj
 JOBSERVER_WRAPPERS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jobserver", "client", "wrappers")
 
 
-def admission_enabled() -> bool:
-    """UX-1005: sandbox admission is opt-in via `BGA_ADMISSION=1`."""
-    return os.environ.get("BGA_ADMISSION") == "1"
+def admission_refusal(jobserver) -> Optional[str]:
+    """UX-2611: the line refusing a pool asked for with the removed `BGA_ADMISSION=1` set, else `None`."""
+    if not jobserver or os.environ.get("BGA_ADMISSION") != "1":
+        return None
+    return (
+        "bga: BGA_ADMISSION=1 was removed (UX-2611): it could hang and was slower than --jobserver auto alone; unset "
+        "it (without --plan, --bst-patch jobserver gives one pool over builders and recipes); nothing was captured"
+    )
 
 
 def missing_positionals(project_dir, output, cmd) -> Optional[str]:
@@ -2477,8 +2472,6 @@ def bst_patch_refusal(jobserver, pool, plan, cmd, cwd=None) -> Optional[str]:
         why = f"needs `bst` itself after --, not a wrapper command ({what}); name the venv's bin/bst after --"
     elif plan:
         why = "does not run with --plan: its Broker moves the vault into proxies every 0.1 s"
-    elif admission_enabled():
-        why = "does not run with BGA_ADMISSION=1"
     elif not _own_proc():
         why = "needs this pid namespace's /proc: bst's keeper finds its orphans there (UX-2220)"
     return f"bga: --bst-patch: {why}; nothing was captured" if why else None
@@ -3009,26 +3002,24 @@ def auth_by_root(build_roots: dict, element_auth_map: Optional[dict]) -> dict:
     return table
 
 
-def _parse_jobserver_show_records(stdout: str) -> tuple[str, str, dict, dict, dict, dict]:
-    """UX-1011/UX-1005 track C: `read_jobserver_bst_show`'s stdout
+def _parse_jobserver_show_records(stdout: str) -> tuple[str, str, dict, dict, dict]:
+    """UX-1011: `read_jobserver_bst_show`'s stdout
     parse, split out to keep that function's own branching under the
     mccabe baseline - one `%{name}<US>%{kind}<US>%{vars}<US>%{public}
     <US>%{build-deps}<US>%{runtime-deps}<RS>` record per element.
     Returns `(kinds_text, vars_text, auth_map, element_deps,
-    element_notparallel)`: `kinds_text` is the `"name kind"`-per-line
+    build_roots)`: `kinds_text` is the `"name kind"`-per-line
     text `_parse_element_kinds` already parses, `vars_text` the same
     concatenation of `%{vars}` blocks the old single-field `%{vars}`
     call produced, `auth_map` `_public_auth_style` resolved per
     element, `element_deps` each element's own direct dependencies
-    (build+runtime, deduplicated) for the structural ranking fallback,
-    `element_notparallel` each element's own `variables: notparallel:`
-    (absent when unset); UX-2187: a sixth, `{work-directory key: [full names]}`."""
+    (build+runtime, deduplicated), and UX-2187's
+    `{work-directory key: [full names]}`."""
     kinds_lines = []
     build_roots: dict[str, list[str]] = {}
     vars_blocks = []
     auth_map = {}
     element_deps = {}
-    element_notparallel = {}
     for record in stdout.split(RECORD_SEP):
         if not record.strip():
             continue
@@ -3046,30 +3037,21 @@ def _parse_jobserver_show_records(stdout: str) -> tuple[str, str, dict, dict, di
         if name:
             deps = list(dict.fromkeys(_parse_dep_list(build_deps_raw) + _parse_dep_list(runtime_deps_raw)))
             element_deps[name] = deps
-            variables = _show_variables(vars_raw)
-            notparallel = variables.get("notparallel")
-            key = _work_dir_key(variables)
+            key = _work_dir_key(_show_variables(vars_raw))
             if key is not None and name not in build_roots.setdefault(key, []):
                 build_roots[key].append(name)
-            if notparallel is not None:
-                element_notparallel[name] = (
-                    bool(notparallel)
-                    if isinstance(notparallel, bool)
-                    else str(notparallel).strip().lower() not in ("", "false", "no", "0")
-                )
     return (
         "\n".join(kinds_lines),
         "".join(vars_blocks),
         _with_short_names(auth_map, list(element_deps)),
         element_deps,
-        element_notparallel,
         build_roots,
     )
 
 
 def read_jobserver_bst_show(
     project_dir: str, cmd: list[str], run=None
-) -> tuple[Optional[int], Optional[dict], dict, dict, dict, dict]:
+) -> tuple[Optional[int], Optional[dict], dict, dict, dict]:
     """UX-1011: one `bst show` call in place of the three separate ones
     (`read_project_max_jobs`/`read_element_kinds_for_jobserver`/
     `read_element_auth_map_for_jobserver` above) `main`'s `--jobserver`
@@ -3083,18 +3065,16 @@ def read_jobserver_bst_show(
     any importer, but this is what `main` calls now.
 
     Returns `(project_max_jobs, element_kinds, kinds_read_diagnostic,
-    element_auth_map, element_deps, element_notparallel)` - the same
+    element_auth_map, element_deps)` - the same
     shapes and the same failure modes the three separate calls gave:
     `kinds_read_diagnostic["reason"]` one of `no-target`/`timeout`/
     `oserror`/`exit`/`no-lines`, `element_auth_map` `{}` (never `None`)
     on any failure, `project_max_jobs` `None` on any failure or when
-    `cmd` names no target. `element_deps`/`element_notparallel`
-    (UX-1005 track C): `{}` on any failure too - the structural ranking
-    fallback they feed is a nicety, never a build requirement.
+    `cmd` names no target. `element_deps`: `{}` on any failure too.
     """
     global_opts, has_subcommand = _bst_global_options(cmd)
     if not has_subcommand:
-        return None, None, {"argv": None, "returncode": None, "stderr_tail": "", "reason": "no-target"}, {}, {}, {}
+        return None, None, {"argv": None, "returncode": None, "stderr_tail": "", "reason": "no-target"}, {}, {}
     targets = _cmd_targets(cmd)  # UX-2187: every target, so a root a later one names is in the table
     fmt = (
         FIELD_SEP.join(["%{name}", "%{kind}", "%{vars}", "%{public}", "%{build-deps}", "%{runtime-deps}"]) + RECORD_SEP
@@ -3110,13 +3090,12 @@ def read_jobserver_bst_show(
             timeout=120,
         )
     except subprocess.TimeoutExpired:
-        return None, None, {"argv": argv, "returncode": None, "stderr_tail": "", "reason": "timeout"}, {}, {}, {}
+        return None, None, {"argv": argv, "returncode": None, "stderr_tail": "", "reason": "timeout"}, {}, {}
     except OSError as exc:
         return (
             None,
             None,
             {"argv": argv, "returncode": None, "stderr_tail": str(exc)[-2000:], "reason": "oserror"},
-            {},
             {},
             {},
         )
@@ -3127,11 +3106,8 @@ def read_jobserver_bst_show(
             {"argv": argv, "returncode": proc.returncode, "stderr_tail": proc.stderr[-2000:], "reason": "exit"},
             {},
             {},
-            {},
         )
-    kinds_text, vars_text, auth_map, element_deps, element_notparallel, build_roots = _parse_jobserver_show_records(
-        proc.stdout
-    )
+    kinds_text, vars_text, auth_map, element_deps, build_roots = _parse_jobserver_show_records(proc.stdout)
     kinds = _parse_element_kinds(kinds_text)
     if not kinds:
         return (
@@ -3140,22 +3116,21 @@ def read_jobserver_bst_show(
             {"argv": argv, "returncode": proc.returncode, "stderr_tail": proc.stderr[-2000:], "reason": "no-lines"},
             {},
             {},
-            {},
         )
     kinds.build_roots = build_roots
     project_max_jobs = _parse_max_jobs_from_vars(vars_text) if targets else None
     diagnostic = {"argv": argv, "count": len(kinds), "junctions": kinds.junctions, "collisions": kinds.collisions}
-    return (project_max_jobs, kinds, diagnostic, auth_map, element_deps, element_notparallel)
+    return (project_max_jobs, kinds, diagnostic, auth_map, element_deps)
 
 
 def read_jobserver_metadata_for_build(
     project_dir: str, cmd: list[str], jobserver: Optional[int]
-) -> tuple[Optional[int], Optional[dict], Optional[dict], dict, dict, dict]:
-    """UX-1011: `main`'s one `read_jobserver_bst_show` before the build; `(None, None, None, {}, {}, {})`
+) -> tuple[Optional[int], Optional[dict], Optional[dict], dict, dict]:
+    """UX-1011: `main`'s one `read_jobserver_bst_show` before the build; `(None, None, None, {}, {})`
     with no jobserver."""
     _HEAD.clear()  # UX-2354: a capture's head starts here
     if not jobserver:
-        return None, None, None, {}, {}, {}
+        return None, None, None, {}, {}
     began = time.monotonic()
     read = read_jobserver_bst_show(project_dir, cmd)
     _HEAD.append(("show", time.monotonic() - began, "before"))
@@ -3165,7 +3140,7 @@ def read_jobserver_metadata_for_build(
 def beside_products(beside: ShowBeside, jobserver: Optional[int]) -> tuple:
     """UX-2354: the joined show's `(build_roots, kinds, auth map, deps)`, with its warnings; `kinds_read.json` goes
     beside its products, outside the bind a sandbox has had the run of."""
-    _, kinds, diagnostic, auth_map, deps, _ = beside.read or (None, None, None, {}, {}, {})
+    _, kinds, diagnostic, auth_map, deps = beside.read or (None, None, None, {}, {})
     lines = []
     with contextlib.suppress(OSError):  # a diagnostic, in the teardown: never the reason the books are not copied
         lines.append(_write_kinds_read(beside.directory, jobserver, kinds, diagnostic) if diagnostic else None)
@@ -3184,9 +3159,9 @@ def beside_products(beside: ShowBeside, jobserver: Optional[int]) -> tuple:
 
 def show_beside_for(project_dir: str, cmd, jobserver: Optional[int], plan: Optional[str]) -> Optional[ShowBeside]:
     """UX-2354: the show beside bst when nothing bst reads can move max-jobs past the prediction, else `None`;
-    a plan, admission and the patch read the show before the pool opens."""
+    a plan and the patch read the show before the pool opens."""
     _HEAD.clear()  # a capture's head starts here
-    if not jobserver or plan or admission_enabled() or isinstance(cmd, Launched):
+    if not jobserver or plan or isinstance(cmd, Launched):
         return None
     predicted = None if serial_reason(project_dir, cmd, _cmd_targets(cmd)) else predict_max_jobs(project_dir, cmd)
     logs = casd_log_dir(project_dir, cmd) if predicted else None
@@ -3196,51 +3171,6 @@ def show_beside_for(project_dir: str, cmd, jobserver: Optional[int], plan: Optio
     return ShowBeside(
         project_dir, predicted, read, lambda shown, directory: _show_env((directory,) * 2, shown[1], shown[3])
     )
-
-
-def structural_ranking(element_kinds: dict, element_deps: dict, element_notparallel: dict) -> dict[str, float]:
-    """UX-1005 track C (Ruslan's follow-up): the admission/recipe
-    ranking `AdmissionBroker`/`Broker` fall back to when no `--plan`
-    was given - a synthetic slack, least-first, from graph structure
-    `bst show` already returned instead of a real capture's measured
-    numbers.
-
-    Priority = the element's level from the bottom: the longest chain
-    of *dependents* between it and a target, in hops (a leaf everything
-    else waits on ranks highest; a target itself is 0). Elements never
-    named a dependency of anything here (a target or an orphan) are 0.
-    Ties at the same level are broken by declared width: an element
-    marked `notparallel` can only ever hold its one implicit slot, so
-    it yields to a wider sibling that can put a freed token to work
-    immediately (`13-mixed-graph`'s giant vs. its 24 narrow siblings,
-    all four levels apart from nothing - deps alone never separates
-    them).
-
-    Returned as `{element: synthetic_slack}`, the same shape
-    `read_plan_slack` gives a real plan - lower sorts first, so
-    `-level` (deeper = more negative = first), plus 0.5 for a
-    `notparallel` element to yield within its own level.
-    """
-    dependents: dict[str, list[str]] = {}
-    for element, deps in element_deps.items():
-        for dep in deps:
-            dependents.setdefault(dep, []).append(element)
-    memo: dict[str, int] = {}
-
-    def level(element: str, path: frozenset) -> int:
-        if element in memo:
-            return memo[element]
-        if element in path:
-            return 0  # a dependency cycle bst itself would reject; never trust it
-        ups = dependents.get(element, [])
-        result = 1 + max((level(up, path | {element}) for up in ups), default=-1)
-        memo[element] = result
-        return result
-
-    return {
-        name: -float(level(name, frozenset())) + (0.5 if element_notparallel.get(name) else 0.0)
-        for name in element_kinds
-    }
 
 
 def _declared_jobserver_env(project_dir: str) -> Optional[str]:
@@ -3347,22 +3277,19 @@ def _dump_status(path: str, row: dict) -> None:
     _dump_whole(path, lambda handle: json.dump(row, handle))
 
 
-def _write_pool_status(stopped: PoolStopped, paths: tuple, admission: tuple, failed: Optional[list] = None) -> None:
-    """UX-845/849/1005 track C: the controller, broker and admission status files, from the pool's stop."""
-    jobserver_status_path, broker_status_path, admission_status_path = paths
-    pool_size, ranking_source, ledger = admission
-
+def _write_pool_status(
+    stopped: PoolStopped,
+    jobserver_status_path: Optional[str],
+    broker_status_path: Optional[str],
+    failed: Optional[list] = None,
+) -> None:
+    """UX-845/849: the controller and broker status files, from the pool's stop."""
     if stopped.controller_stopped is not None and jobserver_status_path is not None:
         with _book(jobserver_status_path, failed):
             _dump_status(jobserver_status_path, {"controller_stopped": stopped.controller_stopped})
     if stopped.broker is not None and broker_status_path is not None:
         with _book(broker_status_path, failed):
             _dump_status(broker_status_path, dataclasses.asdict(stopped.broker))
-    if admission_status_path is not None and pool_size is not None:
-        with _book(admission_status_path, failed):
-            wait_total_us = sum(admission_wait_by_element(read_jobserver_ledger(ledger)).values())
-            row = {"pool_size": pool_size, "wait_total_us": wait_total_us, "ranked_grants": stopped.admission_grants}
-            _dump_status(admission_status_path, row | {"ranking_source": ranking_source})
 
 
 def _logged_build(project_dir: str, cmd: list, path: str, failed: list, **how) -> Optional[int]:
@@ -3415,9 +3342,7 @@ def run_traced_build(
     element_auth_map: Optional[dict] = None,
     plan_path: Optional[str] = None,
     element_deps: Optional[dict] = None,
-    element_notparallel: Optional[dict] = None,
     broker_status_path: Optional[str] = None,
-    admission_status_path: Optional[str] = None,
     model=None,
     show_beside: Optional[ShowBeside] = None,
     lost_books: Optional[list] = None,
@@ -3666,13 +3591,6 @@ def run_traced_build(
         # UX-1511: the pool - vault, workers, proxies and their fds - is `Pool`'s from open to last close.
         jobserver_fifo: Optional[str] = None
         pool_spec: Optional[PoolSpec] = None
-        # UX-1005 track C, verifier fix: admission has no pool of its
-        # own - it draws from the *same* recipe jobserver FIFO, so
-        # an admitted sandbox's own token and its recipe's extra `-jK`
-        # draws share the one real supply the machine's cores bound.
-        # Only the ranking fan-out (the admission proxies and broker) is admission's own.
-        admission_pool_size = None
-        admission_ranking_source = None
         captured_jobserver_ledger = os.path.join(bind_dir, "jobserver_ledger.jsonl")
         build_roots = getattr(element_kinds, "build_roots", None) or {}  # UX-2187: `{}` when the show gave none
         # UX-842: one JSON line per sandbox - `{element, max_jobs,
@@ -3681,18 +3599,6 @@ def run_traced_build(
         captured_decisions = os.path.join(bind_dir, "jobserver_decisions.jsonl")
         if jobserver:
             env["BST_TRACE_JOBSERVER_AUTH"] = jobserver_auth or "fd"
-            # UX-1005 track C, verifier fix: admission draws its one
-            # token from *this* FIFO, not a second pool of its own - the
-            # Decision's "the admission token is its implicit slot" only
-            # holds when it is the same currency a recipe's own extra
-            # `-jK` draws spend, so the two can never together exceed
-            # this one pool's `jobserver` ceiling. Always engaged under
-            # `--jobserver`, since admission in the shim (not
-            # `--builders`) is what bounds concurrent sandboxes now.
-            # Opt-in: the first Graviton reading (run 36153575373) had
-            # admission slower than none on 13-mixed-graph (UX-1005).
-            if admission_enabled():
-                admission_pool_size = jobserver
             # UX-879: `bga`'s own `--jobserver-auth-override` already
             # resolved to this one var in `bga/cli.py`'s process env - no
             # decision here, just carried into the sandbox the same way
@@ -3766,23 +3672,12 @@ def run_traced_build(
                 kinds_warning = _write_kinds_read(bind_dir, jobserver, element_kinds, kinds_read_diagnostic)
                 if kinds_warning:
                     print(kinds_warning, file=sys.stderr)
-            # UX-1005/UX-1013: a `--plan`, else the cached build logs, else graph structure.
-            slack_plan, ranking_source = rank_admission(
-                read_plan_slack(plan_path) if plan_path else None,
-                structural_ranking(element_kinds, element_deps, element_notparallel or {})
-                if admission_enabled() and element_kinds and element_deps
-                else None,
-                lambda chunk: read_cached_build_log(
-                    [cmd[0], *_bst_global_options(cmd)[0], "artifact", "log", *chunk], project_dir
-                ),
-            )
+            slack_plan = read_plan_slack(plan_path) if plan_path else None  # `{}` when unreadable: still a broker
             proxied = False
             if element_kinds and slack_plan is not None:
-                _fit_proxy_fds(len(element_kinds), admission_pool_size is not None)
+                _fit_proxy_fds(len(element_kinds))
                 proxied = True
-                if admission_pool_size is not None:
-                    admission_ranking_source = ranking_source
-            # UX-845: the pool moves with the machine (`dynamic`); UX-849: a broker per plan; UX-1005: admission.
+            # UX-845: the pool moves with the machine (`dynamic`); UX-849: a broker per plan.
             pool_spec = PoolSpec(
                 jobserver,
                 bind_dir,
@@ -3807,7 +3702,6 @@ def run_traced_build(
                         else {"trace_log": os.path.join(bind_dir, "trace.log"), "decisions": captured_decisions}
                     ),
                 },
-                admission=admission_pool_size is not None,
                 patched=isinstance(cmd, Launched),  # UX-2221: the withdraw-ticket FIFO
                 elements=element_kinds if proxied else None,
                 plan=slack_plan,
@@ -3924,6 +3818,8 @@ def run_traced_build(
             sensors.enter_context(_model_sensors(model, bind_dir))
             with Pool(pool_spec) as pool:
                 env.pop("BGA_BST_PATCH_TICKETS", None)  # UX-2221: the pool's own, or none
+                for name in ("BST_TRACE_ADMISSION_POOL", "BST_TRACE_ADMISSION_BROKER_DIR"):
+                    env.pop(name, None)  # UX-2611: no process reads them now; an inherited one stops here
                 for name, value in pool.env().items():
                     if value is None:
                         env.pop(name, None)
@@ -3981,7 +3877,7 @@ def run_traced_build(
                     if fault is not None and wrapped_log_path is not None:
                         failed.append((wrapped_log_path, LogRefused(fault, None, stopped=True)))
                 finally:
-                    # UX-845/849/1005: stopped before `copy_out` reads the ledger; `Pool` closes its fds on exit (UX-1511).
+                    # UX-845/849: stopped before `copy_out` reads the ledger; `Pool` closes its fds on exit (UX-1511).
                     halted = None
                     if show_beside is not None:  # UX-2354: joined, killed and reaped before any reader of its products
                         interrupted = show_beside.stop(interrupted, lambda: owner.first is not None) or interrupted
@@ -4002,12 +3898,7 @@ def run_traced_build(
                             copy_out(interrupts)
                         finally:
                             if pool.stopped is not None:
-                                _write_pool_status(
-                                    pool.stopped,
-                                    (jobserver_status_path, broker_status_path, admission_status_path),
-                                    (admission_pool_size, admission_ranking_source, captured_jobserver_ledger),
-                                    failed,
-                                )
+                                _write_pool_status(pool.stopped, jobserver_status_path, broker_status_path, failed)
                             for target, error in failed:  # said here: a refused raw log may be what is raised
                                 why = (
                                     error if getattr(error, "errno", 1) or not error.args else error.args[0]
@@ -5339,7 +5230,6 @@ def _model_begin(args):
         "run_dir": args.run_dir,
         "json": args.json,
         "plan": args.plan,
-        "admission": admission_enabled(),
         "no_hook": args.model_no_hook,
         "pool": args.jobserver_pool,
         "jobserver": args.jobserver,
@@ -13020,6 +12910,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         missing = missing_positionals(args.project_dir, args.output, cmd)
         if missing:
             parser.error(missing)
+        removed = admission_refusal(args.jobserver)
+        if removed:
+            print(removed, file=sys.stderr)
+            return 2
         model, model_refusal = _model_begin(args)
         if model_refusal:
             print(f"Error: {model_refusal}", file=sys.stderr)
@@ -13102,11 +12996,10 @@ def main(argv: Optional[list[str]] = None) -> int:
             kinds_read_diagnostic,
             element_auth_map,
             element_deps,
-            element_notparallel,
         ) = (
             read_jobserver_metadata_for_build(args.project_dir, cmd, args.jobserver)
             if beside is None
-            else (beside.predicted, None, None, {}, {}, {})  # UX-2354: the rest lands beside bst
+            else (beside.predicted, None, None, {}, {})  # UX-2354: the rest lands beside bst
         )
         # UX-1283: under `auto` with no plan, open at bst's own max-jobs, not the cores-sized seed.
         cli_seed = jobserver_seed
@@ -13142,11 +13035,6 @@ def main(argv: Optional[list[str]] = None) -> int:
         # other way, the same shape `jobserver_status_path` already uses
         # for `PoolController.stopped`.
         broker_status_path = f"{args.output}.jobserver_broker_status.json" if (args.jobserver and args.plan) else None
-        # UX-1005 track C: the admission pool's own size and wait total,
-        # read back the same way - always under `--jobserver`, since the
-        # pool itself is created regardless of `--plan` (only the ranked
-        # broker needs one).
-        admission_status_path = f"{args.output}.admission_status.json" if args.jobserver else None
         # UX-1082: no separate pre-build `bst show` - the key set is
         # read after the build, from its own Plane 1 log's `Pipeline`
         # block, so it reflects the options this build ran with.
@@ -13182,9 +13070,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 element_auth_map=element_auth_map,
                 plan_path=args.plan,
                 element_deps=element_deps,
-                element_notparallel=element_notparallel,
                 broker_status_path=broker_status_path,
-                admission_status_path=admission_status_path,
                 model=model,
                 show_beside=beside,
                 lost_books=lost_books,
@@ -13350,7 +13236,6 @@ def main(argv: Optional[list[str]] = None) -> int:
                             "jobserver_status_path": jobserver_status_path,
                             "plan_path": args.plan,
                             "broker_status_path": broker_status_path,
-                            "admission_status_path": admission_status_path,
                             "element_kinds_present": element_kinds is not None,
                             "jobserver_decisions_path": jobserver_decisions_path,
                             # UX-846: the pass-through table, probed once - `None`

@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the round-191 breaker on bfe589739 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** `tests/unit/test_the_admission_broker_reads_a_truncated_requests_file.py`
+**Guard:** `tests/unit/test_a_truncated_shim_file_is_read_again_from_its_start.py`
 
 ## Motivation
 

@@ -1,6 +1,6 @@
 # UX-1880: a SIGINT after admission's stop drain read returned loses the tokens it read
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1644` | **Found by:** the round-205 `UX-1644` track's walk, interrupt after a read | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1644` | **Found by:** the round-205 `UX-1644` track's walk, interrupt after a read | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_each_breaker_find_replays_under_the_harness.py` — the pin, flipped when this lands
 
@@ -42,4 +42,10 @@ step, as `_send_home` holds its write and its booking (`_signals_held`, `UX-1650
 The pin's schedule passes, flipped to assert it does, and `UX-1880` leaves `Harness.kept_out`; `python3 -m
 tests.jobserver_harness 0 1000` is 0 red, seed 938 among them. Mutation: the booking after the read again (red).
 
-## Outcome
+## Outcome (round 248, 2026-12-23)
+
+Closed by `UX-2611`: `_drain_into_unsent`'s one caller was `AdmissionBroker.stop`, and both are deleted, so the read and
+its booking it named no longer exist. The pin, its schedule and the walk's keep-out for this row went with them.
+`Broker._drain_proxy`'s twin of it stays open as `UX-1881`.
+
+No mutation of its own: the code is deleted, and `UX-2611` holds the refusal's table.

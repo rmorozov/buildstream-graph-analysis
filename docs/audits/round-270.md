@@ -23,6 +23,8 @@ and real makes over sleeps: no BuildStream ran.
 - **Verifiers**: the opus one held on the same High, the blind one on the launcher's wiring, which had no guard. Both answered.
 - **Guard auditor**: 1 of 18 guards a proxy, the case with four real relays; `UX-2760`'s Deviation says what it shows.
 - **Mutations**: 30, each red.
+- **CI's first run**: one case red twice, the borrower's ten seconds: its stand-in make read the pool every 40 ms, and the relay takes an unread copy
+  back after one tick (33 takes for one kept). It waits on the pool now, as a make does: 4 takes in each of 36 cells under load.
 - **Not run**: a real bst; a 16-core host; a make 4.2 under the gate.
 
 ## Agents

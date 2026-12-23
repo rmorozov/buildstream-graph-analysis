@@ -7,6 +7,7 @@ next refusal says it again. A relay with no token for 10 s competes for 1 s, the
 
 import asyncio
 import os
+import select
 import signal
 import subprocess
 import sys
@@ -304,10 +305,9 @@ def test_a_relay_that_gets_none_for_ten_seconds_competes_again(tmp_path, make, m
     while len(one.held) == had and time.monotonic() - start < 20:
         (tmp_path / "gate").write_text("green\n")
         os.write(one.vault, b"x")
-        time.sleep(0.015)
+        _copy_within(one, 0.015)
         one.vault_bytes()
-        time.sleep(0.025)  # two of the relay's looks: it sees the vault empty between two tokens
-        one.held.extend(_copy(one))
+        _copy_within(one, 0.025)  # two of the relay's looks: it sees the vault empty between two tokens
     spent = time.monotonic() - start
     assert 9 < spent < 18, f"its next token after {spent:.1f} s"
     assert (tmp_path / "gate.waits").read_text() == "1", "a byte that may be true was lowered for the others"
@@ -324,6 +324,14 @@ def test_a_throttled_relay_still_finds_the_byte_stale(tmp_path, make):
         one.relay.send_signal(signal.SIGCONT)
         time.sleep(0.04)
     assert attached._readable(one.vault) == 0, "10 s with a token in the vault"
+
+
+def _copy_within(one, seconds):
+    """All of `seconds`, a copy read as it comes: a borrowed one left idle for a tick goes home."""
+    end = time.monotonic() + seconds
+    while (left := end - time.monotonic()) > 0:
+        if select.select([one.r], [], [], left)[0]:
+            one.held.extend(_copy(one))
 
 
 def _copy(one):

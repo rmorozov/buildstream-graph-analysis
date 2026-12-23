@@ -54,4 +54,4 @@ The guard removed from either sampler reddens `test_a_failed_copy_ends_no_other_
 
 ### Deviation from the Required Fix
 
-`HostSampler` had the same start and has the same guard. The pool's own threads are `UX-2681`.
+`HostSampler` had the same start and has the same guard. The pool's own threads are a line in `docs/audits/round-251.md`.

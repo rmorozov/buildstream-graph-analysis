@@ -74,7 +74,7 @@ Question:  none
 Model:     opus medium
 Residual:  a block never written at all, on a disk that filled and cleared with no START or END cut, is not seen: the
            hook marks its paths seen first (UX-2680). A newline in a path, without the hook's shared seen table, loses
-           the block's last path. The pool's own threads still start unguarded (UX-2681). Two cuts on one line are
+           the block's last path. The pool's own threads still start unguarded (round 251's Lows). Two cuts on one line are
            counted once.
 ```
 
@@ -105,7 +105,7 @@ On main 7fcf16725's readers and hook, before the build. Each answer is what was 
 
 Lows, answered in the build: a newline in a path is no cut; the head test wants `pid=`; a header needs its newline; a
 row that is no object is counted; the thread is cleared on RuntimeError only; no `project.conf` is no project. The
-eighteenth, the pool's own unguarded threads, is `UX-2681`.
+eighteenth, the pool's own unguarded threads, is a line in `docs/audits/round-251.md`.
 
 Suspects read afterwards: a snapshot cut between a path and its newline (the block's own paths and the next record are
 whole); an exit flush that races a refill (`UX-2680`). A gzipped log cut short still raises EOFError; `bga snapshot` publishes

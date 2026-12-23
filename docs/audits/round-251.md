@@ -7,7 +7,7 @@ robustness batch, before a long patched build of a project of thousands of eleme
 closed        UX-2632 (a torn sandbox row), UX-1836 (a log reader that cannot start), UX-1827 (one failed copy ended the
               rest), UX-1682 (a bad number), UX-1611 (a cut block's half path), UX-1610 (a record run on from a cut one),
               UX-1796 (a flush cut at exit), UX-2650 (a refused sampler thread), UX-2510 (the default element-path)
-filed         UX-2680 (the hook marks a refused write's paths seen), UX-2681 (the pool's unguarded threads), both open
+filed         UX-2680 (the hook marks a refused write's paths seen), open
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
@@ -38,5 +38,6 @@ kept. `exitrace`, 900 runs: every cut block was told and no partial path kept.
 
 ## Breaker Lows
 
-- low · `tools/bst_native_build_tracer.py` · identity · a hard link to the report keeps the old bytes · `ln p.json q.json`, then a capture into `p.json`
-- low · `tools/bst_native_build_tracer.py` · failed-write · a START cut just after a space in `cmd=` takes the next record as its argv; the read sets are withheld, that process is unsaid · 4 of 104 cut points
+- low · `tools/bst_native_build_tracer.py` · identity · a hard link to the report keeps the old bytes · `ln p.json q.json; bga capture run . p.json`
+- low · `tools/bst_native_build_tracer.py` · failed-write · a START cut just after a space in `cmd=` takes the next record as its argv; the read sets are withheld, that process is unsaid · `START .. cmd=cc START .. cmd=true`
+- low · `tools/jobserver/controller.py` · capacity · a pool thread refused its start ends the capture with a traceback before the build; the broker's and the admission queue's too · `RuntimeError at Thread.start under --jobserver`

@@ -33,6 +33,7 @@ import errno
 import hashlib
 import json
 import os
+import re
 import select
 import shlex
 import signal
@@ -1100,7 +1101,11 @@ def record_argv(log_path: str, argv: list[str], limit: int) -> bool:
 
 
 def spine_for_element(
-    policy: Optional[str], census_path: Optional[str], element: Optional[str], spine: Optional[str]
+    policy: Optional[str],
+    census_path: Optional[str],
+    element: Optional[str],
+    spine: Optional[str],
+    bazel: bool = False,
 ) -> Optional[str]:
     """UX-113: whether *this* element's sandbox gets the ptrace spine.
 
@@ -1123,8 +1128,10 @@ def spine_for_element(
       under a build-root override (`UX-56`) is *every* element, so a
       project that collapses its names gets `on` rather than a silently
       empty policy.
+
+    UX-3062: a `bazel` sandbox is traced whatever the census says.
     """
-    if not spine or policy != "auto":
+    if not spine or policy != "auto" or bazel:
         return spine
     if element is None or census_path is None:
         return spine  # name unrecoverable, or no census to consult - trace it
@@ -1136,6 +1143,19 @@ def spine_for_element(
     if element not in verdicts:
         return spine  # unassessed - trace it
     return spine if verdicts[element] else None
+
+
+#: UX-3062: bazel as a program's name, bare, by its path, a release's (`bazel-9.0.0`) or a recipe's `$BAZEL` - never
+#: `bazel-out` or `x.bazel`. `bazel_clients._CLIENT` reads the same names off a process.
+_BAZEL_WORD_RE = re.compile(
+    r"(?:^|[\s/;&|(`\"'=!]|:-)bazel(?:isk[\w-]*|-real|w|\.sh|-\d[\w.-]*)?(?=$|[\s;&|)}`\"'<>\\])|\$\{?BAZEL\b"
+)
+
+
+def runs_bazel(command: list[str], kind: Optional[str] = None) -> bool:
+    """UX-3062: whether this sandbox's own command runs bazel, which starts its actions with no `LD_PRELOAD`: the hook
+    sees the client and none of them. A word too many costs one element the spine; one too few hides its build."""
+    return kind == "bazel_build" or any(_BAZEL_WORD_RE.search(word) for word in command)
 
 
 def digest_command_lines(lines) -> Optional[str]:
@@ -1833,6 +1853,7 @@ def main() -> int:
         os.environ.get("BST_TRACE_SPINE_CENSUS"),
         element,
         os.environ.get("BST_TRACE_SPINE"),
+        bazel=runs_bazel(split_bwrap_args(sys.argv[1:])[1], _element_kind_env(element)),
     )
     recc_file = record_this_invocation(invocation_id, element, spine, bind_dst, bind_src)
     # UX-146: the bisection a user cannot otherwise perform. With this

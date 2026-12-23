@@ -8038,7 +8038,8 @@ def format_census_coverage(project_dir: str, verdicts: dict[str, bool], unassess
         # when the census saw the whole project: every declared element
         # assessed, none deferred to what the build produces, none
         # skipped. That is the reader's all-clear and it is true there.
-        if not produced and not unassessed:
+        # UX-3062: under bazel it is, whatever is staged.
+        if not produced and not unassessed and "bazel_build" not in read_element_kinds(project_dir).values():
             line += " (the spine is not needed)"
     else:
         line = f"Census: 0 of {len(declared)} element(s) could be assessed"
@@ -11526,7 +11527,8 @@ def _format_stream_coverage(report: dict) -> list[str]:
     if counts.get(COVERAGE_SPINE_ONLY):
         lines.append(
             f"  {counts[COVERAGE_SPINE_ONLY]} were seen only by the ptrace spine - "
-            f"statically-linked, so fully measured except for opened paths, which "
+            f"statically-linked, or started without LD_PRELOAD as bazel starts its actions - "
+            f"so fully measured except for opened paths, which "
             f"need the in-process hook. Opens coverage: "
             f"{coverage['opens_coverage'] * 100:.0f}% of processes."
         )
@@ -11565,7 +11567,8 @@ def _format_stream_coverage(report: dict) -> list[str]:
         lines.append(
             f"  The ptrace spine ran for {policy['spine_traced']} of "
             f"{policy['sandboxes']} sandbox(es) - the ones the pre-build census "
-            f"says the LD_PRELOAD hook is blind for, plus any it could not assess. "
+            f"says the LD_PRELOAD hook is blind for, those whose command runs bazel, "
+            f"plus any it could not assess. "
             f"The rest ran hook-only, at hook-only cost (UX-113)."
         )
     collapsed = coverage.get("exec_chains_collapsed") or 0

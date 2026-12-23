@@ -190,7 +190,7 @@ def test_a_failed_sidecar_write_leaves_neither_the_last_captures_counters_nor_a_
     recc_cost.write_sidecar(old, inv, tracer.regular_file)
     assert os.path.exists(side)
     os.symlink("/dev/full", side + ".tmp")
-    tracer._copy_invocation_log(old, "/nonexistent", inv)
+    tracer._copy_invocation_log(old, shutil.copy(inv, tmp_path / "bound.jsonl"), inv)
     assert not os.path.exists(side) and not os.path.lexists(side + ".tmp")
     block = _report(tmp_path, _hit(100, 1), inv)["recc"][EL]
     assert (block["metrics"], block["metrics_reason"]) == (None, "missing")

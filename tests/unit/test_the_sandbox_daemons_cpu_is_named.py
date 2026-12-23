@@ -816,6 +816,25 @@ def test_a_fuse_that_starts_later_under_a_wrapped_casd_is_read(monkeypatch):
     assert [(row["daemon_pid"], row["cpu_us"]) for row in written if "daemon_pid" in row] == [(2, 0), (4, 70_000)]
 
 
+@pytest.mark.parametrize("name", [FUSE, "buildbox-run"])
+def test_a_wrapper_that_reaped_a_helper_and_then_execs_counts_it_once(monkeypatch, name):
+    """The helper has a row of its own; the wrapper's is by then a fuse's or a sandbox's, which says no unread."""
+    helper = [sd.Stat("prep", 1, 500_000, 0)] * 3 + [sd.GONE]
+    wrap = [sd.Stat("wrap", 1, 0, 0)] * 3 + [sd.Stat("wrap", 1, 0, 500_000), sd.Stat(name, 1, 0, 500_000)] * 1
+    wrap += [sd.Stat(name, 1, 0, 500_000)] * 2 + [sd.GONE]
+    casd = [sd.Stat(CASD, 1, 0, 0)] * 9 + [sd.Stat(CASD, 1, 0, 500_000)]
+    kids = {1: [2], 2: [3], 3: [4]}
+    stats = {1: [sd.Stat("bga", 1, 0, 0)], 2: casd, 3: wrap, 4: helper}
+    told_tree(monkeypatch, stats, kids)
+    written, write = sink()
+    daemons = sd.Daemons(1, write)
+    for _ in range(8):
+        daemons.safely()
+    daemons.close()
+    assert daemons.faults == 0 and stats[3] == [sd.GONE] == stats[4]
+    assert sd.summary(written)["unread_us"] == 500_000, written
+
+
 def test_a_wrapper_that_leaves_nothing_writes_no_row(monkeypatch):
     stats = {1: [sd.Stat("bga", 1, 0, 0)], 2: [sd.Stat(CASD, 1, 0, 0)], 3: [sd.Stat("sh", 1, 0, 0)]}
     told_tree(monkeypatch, stats, {1: [2], 2: [3]})

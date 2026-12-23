@@ -30,9 +30,11 @@ ACTOR = r"""
 #include <fcntl.h>
 #include <linux/filter.h>
 #include <linux/seccomp.h>
+#include <signal.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/syscall.h>
@@ -50,12 +52,26 @@ static void deny(int nr) { /* a filter that kills on one call */
     if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) || prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &prog)) _exit(77);
 }
 
+static void leaves(int sig) {
+    _exit(sig == SIGUSR1 ? 0 : 1);
+}
+
 int main(int argc, char **argv) {
     close(open(argv[2], O_RDONLY));
     if (!strcmp(argv[1], "filtered")) {
-        deny(SYS_mknodat);
-        deny(SYS_fchmodat);
-        deny(SYS_unlinkat);
+        int calls[] = {SYS_mknodat, SYS_fchmodat, SYS_unlinkat, SYS_mmap,     SYS_munmap,
+                       SYS_fstat,   SYS_ftruncate, SYS_fallocate, SYS_pwrite64, SYS_rt_sigprocmask};
+        for (unsigned i = 0; i < sizeof(calls) / sizeof(*calls); i++) deny(calls[i]);
+        _exit(0);
+    } else if (!strcmp(argv[1], "small-stack")) { /* a handler that leaves on 8 KiB: `SIGSTKSZ`, as programs have it */
+        long page = sysconf(_SC_PAGESIZE);
+        char *low = mmap(NULL, 3 * page, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        mprotect(low + page, 2 * page, PROT_READ | PROT_WRITE);
+        stack_t small = {.ss_sp = low + page, .ss_size = 2 * page};
+        struct sigaction leave = {.sa_handler = leaves, .sa_flags = SA_ONSTACK};
+        sigaltstack(&small, NULL);
+        sigaction(SIGUSR1, &leave, NULL);
+        raise(SIGUSR1);
     } else if (!strcmp(argv[1], "no-fds")) {
         struct rlimit none = {3, 3};
         setrlimit(RLIMIT_NOFILE, &none);
@@ -197,15 +213,21 @@ def test_a_snapshot_that_is_refused_says_so(box):
 
 
 @pytest.mark.parametrize("log", [None, "/dev/full"], ids=["lands", "refused"])
+def test_a_handler_on_a_small_stack_still_leaves(box, log):
+    box.run("cat", box.dep("dep0"), log="/dev/full")
+    assert box.actor("small-stack", box.dep("dep1"), log=log).returncode == 0
+
+
+@pytest.mark.parametrize("log", [None, "/dev/full"], ids=["lands", "refused"])
 def test_a_filter_that_kills_new_calls_kills_no_step(box, log):
-    """A refusal, and the block that says one, make no call a window's write did not."""
+    """A refusal, and the block that says one, call only `openat`, `writev` and `close`, past the fd limit apart."""
     box.run("cat", box.dep("dep0"), log="/dev/full")
     done = box.actor("filtered", box.dep("dep1"), log=log)
     assert done.returncode == 0, done.returncode  # 77: the filter itself was refused
 
 
 def test_a_long_element_name_keeps_its_block(box):
-    name = "n" * 700 + ".bst"
+    name = "n" * 4000 + ".bst"
     dep = box.dep("dep1")
     box.run("cat", dep, element=name)
     assert dep in box.read(name)[0]

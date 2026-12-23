@@ -26,12 +26,15 @@ gap: paths are published as logged before they are
 ## Decision
 
 ```text
-Amended:   (v2, after the design pass: 3 new Highs.) The refusal is a file of its own, not a mode bit; a snapshot's counts.
-Route:     `write_window` writes first and marks after. The owner copies its arena into a private mapping, drops the
+Amended:   (v3, after the code pass: 1 new High.) The copy lives in the window, the headers go out in pieces, and the
+           table is mapped by the constructor, so a write adds no stack and no call.
+           (v2, after the design pass: 3 new Highs.) The refusal is a file of its own, not a mode bit; a snapshot's counts.
+Route:     `write_window` writes first and marks after. The owner copies its arena into the window's own second buffer, drops the
            paths already in the sandbox's table (a lookup, nothing stored), counts the lines the copy holds into
            `unique=`, and writes header and copy in one writev. Only a write that landed whole stores its paths in the
            table and its counters in `said`. A crash between the two, or two processes at once, writes a path twice, which
-           the reader unions. With no table or no memory for the copy, the arena goes out whole and nothing is marked.
+           the reader unions. With no table, or the
+           buffer in use by another thread, the arena goes out whole and nothing is marked.
            Any block refused whole, an owner's or a snapshot's, the log not opened included, creates the empty file
            `<table>.refused`: a name takes no data block, so a full disk holds it. `openat`, which every window's write
            already calls; `mknodat` only when the process has no descriptor left. The file is never removed.
@@ -40,7 +43,8 @@ Route:     `write_window` writes first and marks after. The owner copies its are
            reader change. Once it has landed, a slot of the table says so and later blocks leave it out. A short write
            needs no file: the reader sees it. Its paths are not marked.
            `map_seen_table` allocates with a raw `fallocate` before it maps, unless the file already has its whole size,
-           and goes without a table when that is refused (UX-3000). The paths are read from the constructor's environment.
+           and goes without a table when that is refused (UX-3000). Only the constructor calls it: later the program may
+           have a filter, no descriptor or no environment.
            `record_open` publishes a line and its newline in one release store, so a writer beside one recording
            thread copies whole lines only.
 Rejected:  a mode bit on the table's file (v1): `fchmodat` is a new call, which a program's seccomp filter may kill, and
@@ -64,7 +68,8 @@ Proof:     "did this block land?" - writev's own return against the bytes asked;
              sandbox, so one element: a refusal after the said slot is set names an element the log already marks.
            "is this page backed?" - fallocate's 0, or the whole size, which only a finished fallocate gives (a refused
              one leaves 0 bytes on tmpfs, some on ext4)
-Residual:  no later block in the sandbox, and a START or END refused with opens off: UX-3001. No name to be had (no
+Residual:  a copy-on-write file system, where a page written back needs a new block: UX-3004. A fork child whose write of its
+           parent's window is refused is said, though the parent may write it later: a whole set read as cut. No later block in the sandbox, and a START or END refused with opens off: UX-3001. No name to be had (no
            inode, a read-only disk), or the writer killed between the refusal and the file: unsaid. `ulimit -f` ends a
            step: UX-3002. Two threads recording at once lose paths unsaid: UX-3003. A filter that kills on `mknodat` in
            a program with no descriptor left
@@ -86,12 +91,24 @@ Breaker design pass on v1 (opus, 2026-12-23), **new Highs: 3**. "A:" is the answ
    1,036 of 6,400 at 8 x 40, 20 of 20 runs. The release store does not mend two writers. A: UX-3003.
 6. Medium · ordering · new · Clearing a bit another process set. A: nothing is cleared.
 7. Medium · capacity · pre-existing · An element name of 209 bytes overflows the header, and its block is never written.
-   A: 1,024 bytes; a longer one leaves the file.
+   A: the names go out from where they are, at any length.
 8. Medium · failed-write · new · A refused `fallocate` leaves 100 KiB on ext4. A: the whole size is the witness.
 9. Low · unrun-mode · new · `chmod` refused. A: gone with it.
 10. Low · signal · new · KILL between the refusal and its mark. A: Residual.
 11. Low · failed-write · new · A line that is no record right after a lone stub hides it. A: accepted; every record starts
     with its name.
+
+### Code pass 1 (breaker, opus, 2026-12-23, on dfa977afa): new Highs: 1
+
+1. High · capacity · new · `write_window`'s frame grew from 608 to 2,336 bytes, and a handler that leaves on an 8,192-byte
+   signal stack died. A: 624 bytes; `test_a_handler_on_a_small_stack_still_leaves`.
+2. High · failed-write · pre-existing · On btrfs a full disk under the table still ends every step: SIGBUS in 5 of 5. A: UX-3004.
+3. Medium · unrun-mode · new · `munmap` and the first writer's `fallocate` die under a filter that kills on them. A: neither
+   is called after the constructor; the guard's filter kills on ten calls.
+4. Medium · ordering · new · A fork child out of descriptors for a moment says its parent's window was lost. A: Residual.
+5. Medium · ordering · new · `UX-2752`: a wrapper that reaps a helper, then execs into a fuse or a sandbox, counts the helper
+   twice in the bound. A: fixed there.
+6. Medium · unrun-mode · pre-existing · A fuse behind a wrapper named `buildbox-fuse` is not read or said. A: UX-3005.
 
 Suspect, not reproduced in 200,000 signalled calls: an interrupted `fallocate` on tmpfs undoing another's untouched pages.
 
@@ -118,11 +135,11 @@ marks before the write reddens it.
 two `cat dep1`, the first refused      main  unique=0, element whole      here  dep1 logged, element cut by 1
 the same, log on a full 64 KiB tmpfs   main  the same                     here  the same
 1,500 processes, 200 common paths, 8 at once, 3 runs
-  path lines in the log                main  203                          here  203
-  wall                                 main  2.30 2.41 2.15 s             here  2.38 2.31 2.24 s
+  path lines in the log                main  203 203 203                  here  203 404 203
+  wall                                 main  2.50 2.39 2.38 s             here  2.49 2.45 2.48 s
 ```
 
-### Mutations verified red and reverted (14; UX-3000's 2 are its own)
+### Mutations verified red and reverted (15; UX-3000's 2 are its own)
 
 | mutation | reddened |
 |---|---|
@@ -132,9 +149,12 @@ the same, log on a full 64 KiB tmpfs   main  the same                     here  
 | no second header; one on every block after | 7; 1 cells |
 | counters said on a refusal | `test_counters_a_refused_block_carried_are_said_later` |
 | `chmod` at a refusal; `unlink` once said | `test_a_filter_that_kills_new_calls_kills_no_step` |
-| a 280-byte header | `test_a_long_element_name_keeps_its_block` |
+| `munmap` after a write | the same |
+| 2 KiB more of stack | `test_a_handler_on_a_small_stack_still_leaves` |
 | no path left out | `test_a_whole_log_says_no_loss_and_writes_each_path_once` |
 | the newline outside the published length | 6 cells |
 
-**Deviation:** "no finished path was lost" in the Motivation does not hold for two recording threads (UX-3003). The arena read
-beside a refill is copied once, so a block's `unique=` and the marks are of the same bytes; the race has no guard of its own.
+**Deviation:** "no finished path was lost" in the Motivation does not hold for two recording threads (UX-3003). Two processes that write their first blocks at once both
+log the paths (404). The arena read
+beside a refill is copied once, so a block's `unique=` and the marks are of the same bytes; the race has no guard of its own, nor has the
+flag on that copy: left set, a process only repeats paths.

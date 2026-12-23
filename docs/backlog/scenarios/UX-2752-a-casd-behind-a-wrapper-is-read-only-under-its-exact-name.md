@@ -57,7 +57,7 @@ casdd (no name of casd's)          -     -     0              -      890000  800
 Everything under a casd is followed, at any depth, but a sandbox and a fuse. A name that holds `buildbox-casd` goes to
 casd's figure; any other's own CPU goes to `unread_us`, through a row of its own, and one that used nothing writes none.
 
-### Mutations verified red and reverted (8)
+### Mutations verified red and reverted (9)
 
 | mutation | reddened |
 |---|---|
@@ -67,6 +67,7 @@ casd's figure; any other's own CPU goes to `unread_us`, through a row of its own
 | an unnamed process's own CPU dropped, or put in casd's figure | `no name of casd's`; `test_a_fuse_gone_mid_settle_..` |
 | what an unnamed row holds not taken from its parent's unread | the same |
 | a row for a wrapper that used nothing | `test_a_wrapper_that_leaves_nothing_writes_no_row` |
+| what a wrapper reaped before it execs into a fuse or a sandbox not credited | `test_a_wrapper_that_reaped_a_helper_and_then_execs_counts_it_once` |
 | a fuse's children followed | `test_a_fuse_that_starts_later_under_a_wrapped_casd_is_read` |
 
 **Deviation:** a fuse and its wrapped casd gone within one tick still leave the bound too large (round 257's Low): the bound

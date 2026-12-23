@@ -171,6 +171,8 @@ struct window {
     pid_t pid;
     uint64_t img;
     unsigned long pidns; /* the namespace `pid` is a number in: a pid read in another one names nobody */
+    char sent[OPEN_ARENA_BYTES]; /* the owner's copy of the arena while it writes: no mapping, no stack */
+    int sending;         /* `sent` is in use; a holder that never came back only costs repeats */
     int left;            /* the owner is not running in this memory: it left past its last write, or this is a copy */
 };
 static struct window g_first;                /* the constructor's */
@@ -1055,8 +1057,7 @@ static void write_trace_line(const char *event, double ts, int with_rusage) {
 #define SEEN_MAX_PROBE 64
 #define REFUSED_SAID 1UL  /* the slot that says a refused block of this sandbox is in the log */
 static _Atomic unsigned long *g_seen = NULL;
-static const char *g_seen_path = NULL;
-static char g_refused_path[PATH_MAX]; /* not on a small thread's stack */
+static char g_refused_path[PATH_MAX];
 
 /* UX-3000: every page is allocated before one is touched: a hole on a full disk is a SIGBUS in the program we watch. */
 static int allocate(int fd, size_t bytes) {
@@ -1074,11 +1075,15 @@ static int allocate(int fd, size_t bytes) {
 #endif
 }
 
-static void map_seen_table(void) {
-    if (g_seen_path == NULL || g_seen != NULL) {
+/* From the constructor alone: a program may later lose its descriptors, its environment or the right to call these. */
+static void map_seen_table(const char *path) {
+    if (path == NULL || path[0] == '\0') {
         return;
     }
-    int fd = (int)syscall(SYS_openat, AT_FDCWD, g_seen_path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (strlen(path) + sizeof(".refused") <= sizeof(g_refused_path)) {
+        snprintf(g_refused_path, sizeof(g_refused_path), "%s.refused", path);
+    }
+    int fd = (int)syscall(SYS_openat, AT_FDCWD, path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
     if (fd < 0) {
         return;
     }
@@ -1164,20 +1169,7 @@ static int opens_pending(struct window *w) {
     return w->arena_used != 0 || w->said[0] != w->dropped || w->said[1] != w->relative || w->said[2] != w->dirfd;
 }
 
-/* UX-57: `part` distinguishes several windows written by one process
- * (see flush_open_window) from several processes. Appended rather
- * than inserted so a reader of older logs, where it is absent, keeps
- * working. UX-865: `relative`/`dirfd` appended the same way, for the
- * same reason. Returns the length, 0 for a name no header holds. */
-static size_t opens_header(char *out, size_t size, const struct window *w, unsigned unique, const unsigned *said) {
-    int n = snprintf(out, size,
-                     "OPENS pid=%d element=%s inv=%s unique=%u dropped=%u"
-                     " part=%u relative=%u dirfd=%u img=%016" PRIx64 "\n",
-                     (int)w->pid, g_element ? g_element : "unknown",
-                     g_invocation ? g_invocation : "none",
-                     unique, said[0], w->part, said[1], said[2], w->img);
-    return n > 0 && (size_t)n < size ? (size_t)n : 0;
-}
+enum { HEAD_PARTS = 6 };
 
 /* The owner's write (snapshot 0) leaves out what its sandbox has logged and says its counters; any other process's
  * (snapshot 1) stores nothing in the window or the table, so a second write of one window under its one key folds away
@@ -1202,14 +1194,9 @@ static void write_window(struct window *w, int snapshot) {
     }
     size_t used = __atomic_load_n(&w->arena_used, __ATOMIC_ACQUIRE);
     char *lines = w->arena, *copy = NULL;
-    if (!snapshot && used > 0) {
-        map_seen_table();
-        /* A copy: another thread may fill or empty the window meanwhile, and what is marked must be what was written. */
-        void *page = g_seen == NULL ? MAP_FAILED
-                                    : mmap(NULL, used, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-        if (page != MAP_FAILED) {
-            lines = copy = memcpy(page, w->arena, used);
-        }
+    /* A copy: another thread may fill or empty the window meanwhile, and what is marked must be what was written. */
+    if (!snapshot && g_seen != NULL && !__atomic_exchange_n(&w->sending, 1, __ATOMIC_ACQUIRE)) {
+        lines = copy = memcpy(w->sent, w->arena, used);
     }
     size_t left = copy != NULL ? unseen_lines(copy, used, 0) : used;
     unsigned unique = 0;
@@ -1220,20 +1207,42 @@ static void write_window(struct window *w, int snapshot) {
     unsigned said[3] = {w->dropped, w->relative, w->dirfd};
     /* The first header promises a path that never comes: the reader counts one block of this element cut short. */
     int refused = (g_seen == NULL || !seen(REFUSED_SAID, 0)) && refused_file(0);
-    char lost[1024], header[1024];
-    size_t head = opens_header(header, sizeof(header), w, unique, said);
-    size_t before = refused ? opens_header(lost, sizeof(lost), w, 1, said) : 0;
+    const char *element = g_element ? g_element : "unknown", *inv = g_invocation ? g_invocation : "none";
+    char pid[40], count[24], rest[112]; /* small, for a small signal stack; the names go out from where they are */
+    int pid_len = snprintf(pid, sizeof(pid), "OPENS pid=%d element=", (int)w->pid);
+    int count_len = snprintf(count, sizeof(count), " unique=%u", unique);
+    /* UX-57: `part` distinguishes several windows written by one process
+     * (see flush_open_window) from several processes. Appended rather
+     * than inserted so a reader of older logs, where it is absent, keeps
+     * working. UX-865: `relative`/`dirfd` appended the same way, for the
+     * same reason. */
+    int rest_len = snprintf(rest, sizeof(rest), " dropped=%u part=%u relative=%u dirfd=%u img=%016" PRIx64 "\n",
+                            said[0], w->part, said[1], said[2], w->img);
+    struct iovec parts[2 * HEAD_PARTS + 1];
+    size_t bytes = left;
+    int n = 0;
+    for (int real = !refused; real < 2; real++) {
+        parts[n++] = (struct iovec){pid, (size_t)pid_len};
+        parts[n++] = (struct iovec){(char *)element, strlen(element)};
+        parts[n++] = (struct iovec){" inv=", 5};
+        parts[n++] = (struct iovec){(char *)inv, strlen(inv)};
+        parts[n++] = real ? (struct iovec){count, (size_t)count_len} : (struct iovec){" unique=1", 9};
+        parts[n++] = (struct iovec){rest, (size_t)rest_len};
+        for (int i = n - HEAD_PARTS; i < n; i++) {
+            bytes += parts[i].iov_len;
+        }
+    }
     /* The arena is already newline-separated, so the paths go out
      * as one contiguous block. Each is prefixed by nothing: the
      * parser reads `unique` lines following the header. One writev,
      * so another process's append cannot land between them. */
-    struct iovec parts[3] = {{lost, before}, {header, head}, {lines, left}};
-    ssize_t written = head > 0 ? syscall(SYS_writev, fd, parts, 3) : -1;
-    if (written == (ssize_t)(before + head + left)) {
+    parts[n++] = (struct iovec){lines, left};
+    ssize_t written = syscall(SYS_writev, fd, parts, n);
+    if (written == (ssize_t)bytes) {
         if (copy != NULL) {
             unseen_lines(copy, left, 1);
         }
-        if (before > 0 && g_seen != NULL) {
+        if (refused && g_seen != NULL) {
             seen(REFUSED_SAID, 1);
         }
         for (int i = 0; i < 3 && !snapshot; i++) {
@@ -1243,7 +1252,7 @@ static void write_window(struct window *w, int snapshot) {
         refused_file(1);
     }
     if (copy != NULL) {
-        munmap(copy, used);
+        __atomic_store_n(&w->sending, 0, __ATOMIC_RELEASE);
     }
     syscall(SYS_close, fd);
     g_in_hook = outer;
@@ -1715,15 +1724,15 @@ __attribute__((constructor)) static void bst_trace_start(void) {
     g_trace_log = getenv("BST_TRACE_LOG");
     g_element = getenv("BST_TRACE_ELEMENT");
     g_invocation = getenv("BST_TRACE_INVOCATION");
-    const char *seen_path = getenv("BST_TRACE_OPENS_SEEN");
-    g_seen_path = seen_path != NULL && seen_path[0] != '\0' ? seen_path : NULL;
-    if (g_seen_path != NULL && strlen(g_seen_path) + sizeof(".refused") <= sizeof(g_refused_path)) {
-        snprintf(g_refused_path, sizeof(g_refused_path), "%s.refused", g_seen_path);
-    }
     /* Non-empty, not merely set: `BST_TRACE_OPENS=` in an env block is
      * how a caller turns a feature *off*, and getenv returns "" for it. */
     const char *opens = getenv("BST_TRACE_OPENS");
     g_record_opens = (opens != NULL && opens[0] != '\0');
+    if (g_record_opens && g_trace_log != NULL) {
+        int saved = errno;
+        map_seen_table(getenv("BST_TRACE_OPENS_SEEN"));
+        errno = saved;
+    }
     g_pid = getpid();
     g_first.pid = g_pid;
     g_first.img = fresh_img();

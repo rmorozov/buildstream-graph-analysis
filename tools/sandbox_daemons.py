@@ -97,6 +97,7 @@ class Daemons:
         self.root, self.write, self.skip = root, write, skip
         self.live: dict = {}
         self.gone_us: dict = {}  # per casd: what its gone fuses were last read at
+        self.under: dict = {}  # per process: the rows it started, listed once a tick
         self.pending: list = []  # rows the file has not taken yet
         self.reads = self.faults = 0
         self.last = self.found = time.monotonic()
@@ -146,7 +147,9 @@ class Daemons:
             self.find_at = 0.0 if walk_s < WALK_S else now + SHARE * walk_s
         began = time.thread_time()  # CPU, not wall: a blocked write or a busy host must not space the reads out
         self._list_children()
-        followed = self._followed()
+        followed, self.under = self._followed(), {}
+        for key, row in self.live.items():
+            self.under.setdefault(row["casd"], []).append(key)
         for key in [key for key in self.live if key not in followed]:
             self._reread(key)
         for key in followed:
@@ -182,7 +185,7 @@ class Daemons:
                 return  # gone: its last bound stands
             row = self.live[casd]  # a bound already; a fuse that left since its last look makes it too large
             row["unread"] = max(0, row["reaped"] - self.gone_us.get(casd, 0))
-            looks = [self._reread(key) for key, row in list(self.live.items()) if row["casd"] == casd]
+            looks = [self._reread(key) for key in self.under.get(casd, ()) if key in self.live]
             if None in looks or False not in looks:
                 return
 
@@ -204,8 +207,11 @@ class Daemons:
     def _leave(self, key) -> None:
         row = self.live.pop(key)
         daemon = daemon_of(row["comm"])
-        if row["casd"] and daemon is not None:  # only what a row of its own says is taken from the unread
-            held = row["own"] + (0 if daemon == FUSE else row["reaped"])  # its own `unread` says the reaped
+        if row["casd"]:  # only what a row says is taken from the unread
+            held = row["reaped"]  # its own `unread` says that
+            if daemon in (FUSE, None):  # no `unread` of its own: what it reaped of rows written before it took the name
+                held = min(held, self.gone_us.get(key, 0))
+            held += row["own"] if daemon is not None else 0
             self.gone_us[row["casd"]] = self.gone_us.get(row["casd"], 0) + held
         self._put(key, row)
 

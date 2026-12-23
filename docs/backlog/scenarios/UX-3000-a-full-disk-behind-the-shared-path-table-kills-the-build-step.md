@@ -30,7 +30,7 @@ The table's blocks are allocated before it is mapped; with none to give, the pro
 
 ## Out of Scope
 
-Where the tracer puts its scratch.
+A copy-on-write file system (`UX-3004`). Where the tracer puts its scratch.
 
 ## Acceptance Test
 

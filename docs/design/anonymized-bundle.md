@@ -54,7 +54,7 @@ unit is the **value class**:
 |---|---|---|
 | A. project identifiers | element uids (`graph.json`, every `per_element` key of `plane2.json`, `trace.json` `task_key`), junction and project names, `sources.json` `identity` and `declared`, opened-file paths, URLs, refs | pseudonym: keyed, structure-preserving |
 | B. public vocabulary | binary basenames (`cmake`, `cc1plus`, `ld`), `element_kind`, task names, resource names, schema keys, `bga`'s own sentence templates, toolchain versions | kept only when the **value** is on the path's allowlist (6.11) |
-| C. measurements | `cpu_us`, `dur_us`, counts, `max_concurrency`, `peak_memory`, `max_jobs` | kept |
+| C. measurements | `cpu_us`, `dur_us`, counts, `max_concurrency`, `peak_memory`, `max_jobs` | kept when a number, a boolean or null; a string there is refused (`UX-2715`) |
 | D. host facts | `run-context.json` `host`; the `host/v2` manifest's `cpu_model`, `cpu_count`, `memory_bytes`, `kernel_release`, `distro_id`, toolchain | hostname pseudonymized; the rest kept |
 | E. content hashes | `cache_key`, `manifest_hash`, `run_identity_hash`, source refs | re-keyed by HMAC: equal stays equal, unlinkable to the owner's artifact server |
 | F. free text | `plane2.log.gz` `cmd=` lines, `redundant_operations[].example_cmd` and `signature`, `build.log`, `capture-context.txt`, finding prose naming elements | tokenized line by line, raw logs included (`UX-1066`) |

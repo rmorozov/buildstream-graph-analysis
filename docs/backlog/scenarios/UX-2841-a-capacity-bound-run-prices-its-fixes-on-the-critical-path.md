@@ -90,5 +90,9 @@ place on a capacity-bound run only. The page asks the server, or prints the comm
 | `bga correlate` is offered for that element, which it weighs by the path | 1 failed: the next command |
 | the chain's figure is called "With unlimited builders" (Codex on #470) | 4 failed: the run short of downloads, the three what-if rows |
 
+`test_a_full_slots_run_reads_the_same_under_any_name.py` (38 passed) holds the advice under pseudonyms, a new date, three times
+the scale and another edge order, over generated runs full of equal lengths. The replay's ties break on the order the run
+started its tasks, not on their names (Codex on #470); by name, one of its five places at a time: 15, 1, 19, 30, 5 failed.
+
 Deviation: the ranking covers the 24 longest builds, so a short build that saves more than all of them would be missed.
 Contention stays unmodelled and the convention says so.

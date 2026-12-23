@@ -52,15 +52,15 @@ In a store holding two `macro_micro` snapshots, `bga sweep @last` (floors differ
 
 ```text
 Next:
-  The sweep's knee is where more builders stop paying. Capture a build at 2 to check it — run it in <project>.
+  The sweep's knee is where more builders stop paying. Capture a build at 2 to check it, with an empty cache (XDG_CACHE_HOME=$(mktemp -d)) — run it in <project>.
     bga snapshot -- bst --builders 2 build all.bst
-  Then whether it helped, against the run before — run it in <project>.
-    bga compare @prev @last
+  Then whether it helped, against this run — run it in <project>.
+    bga compare @<stamp> @last
 ```
 
 The build is the recorded `argv=` with its `--builders` replaced, so `-o` options survive; behind a wrapper
-script there is no step. `compare` is withheld where `_pairable_baseline` says the pair is refused. A sweep of
-another resource offers nothing.
+script there is no step. `compare` names the analyzed run and is withheld where that run failed or its contracts
+moved; an incremental run gets neither step. A sweep of another resource offers nothing.
 
 ### Mutations verified red and reverted (10)
 
@@ -95,6 +95,11 @@ A1's first form (drop `in_store`) reddened by `abspath(None)` crashing, not by a
 | C5 | a context with no command taken as none | 1 |
 | C6 | an old `--builders` command refused | 1 |
 | C7 | no capture context offers nothing | 4 |
+
+### Codex pass 2 (PR 489)
+
+Compare names the analyzed run (`@<stamp> @last`) and is judged against it; an incremental run gets no capture (its
+cache is gone), a full one is told to start from an empty cache (UX-2900's T7, T8).
 
 ### Deviation from the Required Fix
 

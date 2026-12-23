@@ -369,7 +369,7 @@ class TestSweepAndFloors:
         monkeypatch.chdir(run.parents[3])
         commands = _printed_and_run(capsys, [command, "@last"])
         assert _snapshot_of(commands) == ["bst", "--builders", "2", "build", "all.bst"]
-        assert commands[1] == ["bga", "compare", "@prev", "@last"], commands
+        assert commands[1] == ["bga", "compare", "@" + NEWER, "@last"], commands
 
     @pytest.mark.parametrize("command", ["sweep", "floors"])
     def test_outside_a_store_they_print_no_step(self, capsys, command):
@@ -406,18 +406,44 @@ class TestSweepAndFloors:
 
     def test_behind_a_wrapper_the_flag_has_no_place(self, tmp_path, monkeypatch, capsys):
         run = _store(tmp_path)
-        (run.parent / "capture-context.txt").write_text("command=./build.sh all.bst\n", encoding="utf-8")
+        context = bga_snapshot._capture_context(str(run.parents[3]), ["./build.sh", "all.bst"], {})
+        (run.parent / "capture-context.txt").write_text(context, encoding="utf-8")
         monkeypatch.chdir(run.parents[3])
         assert _printed_and_run(capsys, ["floors", "@last"]) == []
 
-    def test_a_pair_compare_refuses_is_not_offered(self, tmp_path, monkeypatch, capsys):
+    @pytest.mark.parametrize("command", ["sweep", "floors"])
+    def test_an_older_run_is_compared_with_itself(self, tmp_path, monkeypatch, capsys, command):
         run = _store(tmp_path)
-        context = run.parents[1] / OLDER / "run" / "run-context.json"
-        document = json.loads(context.read_text(encoding="utf-8"))
-        document["queue_summary"]["build"]["skipped"] = 3
-        context.write_text(json.dumps(document), encoding="utf-8")
         monkeypatch.chdir(run.parents[3])
-        assert _verbs(_printed_and_run(capsys, ["sweep", "@last"])) == ["snapshot"]
+        commands = _printed_and_run(capsys, [command, "@" + OLDER])
+        assert commands[1] == ["bga", "compare", "@" + OLDER, "@last"], commands
+
+    @pytest.mark.parametrize(
+        "where, what, verbs",
+        [
+            (NEWER, "incremental", []),
+            (NEWER, "failed", ["snapshot"]),
+            (NEWER, "contracts", ["snapshot"]),
+            (OLDER, "incremental", ["snapshot", "compare"]),
+        ],
+        ids=["incremental", "failed", "contracts", "another-run-incremental"],
+    )
+    def test_the_compare_is_judged_against_the_run_analyzed(self, tmp_path, monkeypatch, capsys, where, what, verbs):
+        run = _store(tmp_path)
+        fields = {
+            "incremental": {"queue_summary": {"build": {"processed": 8, "skipped": 3, "failed": 0}}},
+            "failed": {"build_outcome": {"failed_elements": ["app.bst"], "failed_count": 1}},
+            "contracts": {"producer": {"tool": "bga", "version": "0", "contracts": ["analyze/v1"]}},
+        }[what]
+        _context(run.parents[1] / where / "run", **fields)
+        monkeypatch.chdir(run.parents[3])
+        assert _verbs(_printed_and_run(capsys, ["sweep", "@last"])) == verbs
+
+    def test_the_capture_says_to_start_from_an_empty_cache(self, tmp_path, monkeypatch, capsys):
+        run = _store(tmp_path)
+        monkeypatch.chdir(run.parents[3])
+        _code, out, _said = _say(capsys, ["sweep", "@last"])
+        assert "XDG_CACHE_HOME=$(mktemp -d)" in _steps(out)[0][0], out[-600:]
 
     @pytest.mark.parametrize(
         "total_kb, line, offered",

@@ -188,9 +188,9 @@ def _recorded_argv(run_dir: str, targets: list):
 
 
 def _build_at(run_dir: str, builders: int, targets: list):
-    """The recorded `bst` build at `builders`; `None` behind a wrapper or where its argv is not known."""
-    argv = None if _wrapper_command(run_dir) else _recorded_argv(run_dir, targets)
-    if not argv:
+    """The recorded `bst` build at `builders`; `None` behind a wrapper, where the flag has no known place."""
+    argv = _recorded_argv(run_dir, targets)
+    if not argv or not (argv[0] == 'bst' or argv[0].endswith('/bst')):
         return None
     bst, *rest = _without_builders(argv)
     return [bst, '--builders', str(builders), *rest]
@@ -206,21 +206,26 @@ def _builders_used(run_dir: str):
 
 
 def _try_builders(builders, why: str, follows: str, run_dir: str, instance: dict) -> list:
-    """Capture at `builders`, then compare; nothing outside a store with recorded targets."""
+    """Capture at `builders`, then compare with this run; nothing outside a store with recorded targets."""
     project, in_store = _store(run_dir)
     targets = [t for t in instance.get('targets') or [] if t]
     if not builders or not in_store or not targets:
         return []
+    ran = load_run_context(Path(run_dir, 'run-context.json'))
     build = _build_at(run_dir, builders, targets)
-    # A capture at the count the run used would measure the same run again.
-    if build is None or builders == _builders_used(run_dir):
+    # Not the count the run used, and not an incremental run: the cache it started from is gone.
+    if build is None or builders == _builders_used(run_dir) or ran.run_mode == 'incremental':
         return []
-    reason = f"{why} Capture a build at {builders} to check it — run it in {project}."
+    reason = (
+        f"{why} Capture a build at {builders} to check it, with an empty cache "
+        f"(XDG_CACHE_HOME=$(mktemp -d)) — run it in {project}."
+    )
     steps = [step('try-the-builders', reason, ['bga', 'snapshot', '--', *build], follows)]
-    if _pairable_baseline(project) is None:
-        reason = f"Then whether it helped, against the run before — run it in {project}."
-        argv = ['bga', 'compare', '@prev', '@last']
-        steps.append(step('compare-with-the-run-before', reason, argv, 'run_instance.run_dir'))
+    moved = producer.comparison_movement({'producer': ran.producer}, {'producer': producer.stamp()})
+    if not ran.incomplete_reason and not moved:
+        reason = f"Then whether it helped, against this run — run it in {project}."
+        argv = ['bga', 'compare', run_token(run_dir), '@last']
+        steps.append(step('compare-with-this-run', reason, argv, 'run_instance.run_dir'))
     return steps
 
 

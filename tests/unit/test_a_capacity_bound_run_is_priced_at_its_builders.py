@@ -104,10 +104,10 @@ def _worse_when_shorter():
     return topologies._build(elements, edges, spans, wall_end_us=20 * S, max_jobs=2)
 
 
-def _with_a_cache_job(capacities):
-    """Two builders, 20 builds of 10 s, then `late.bst`: a 9 s pull on CACHE and its 9 s build."""
+def _with_a_cache_job(capacities, resource="CACHE"):
+    """Two builders, 20 builds of 10 s, then `late.bst`: a 9 s pull on `resource` and its 9 s build."""
     spans = [topologies._span(f"b{i}.bst", i // 2 * 10 * S, 10 * S) for i in range(20)]
-    spans.append(topologies._span("late.bst", 91 * S, 9 * S, kind="PULL", phase="PULL", resources=("CACHE",)))
+    spans.append(topologies._span("late.bst", 91 * S, 9 * S, kind="PULL", phase="PULL", resources=(resource,)))
     spans.append(topologies._span("late.bst", 100 * S, 9 * S))
     elements = [
         topologies._element(uid, requested_target=True) for uid in [f"b{i}.bst" for i in range(20)] + ["late.bst"]
@@ -143,6 +143,16 @@ def test_a_replay_that_leaves_a_task_out_is_no_price(tmp_path):
     analyzer, result = _analyzed(tmp_path, _with_a_cache_job({"PROCESS": 2}))
     assert "at_builders" not in edge_whatif.answer(analyzer, result, ["b0.bst"], [])["projected"]
     assert slot_saving.ranking(analyzer.replay_scheduler, {}) == {}
+
+
+@pytest.mark.parametrize("resource", ["DOWNLOAD", "UPLOAD", "CACHE"])
+@pytest.mark.parametrize("slots", [None, 1])
+def test_a_resource_with_no_recorded_slots_is_not_priced_at_a_guess(tmp_path, resource, slots):
+    recorded = {"PROCESS": 2, **({resource: slots} if slots else {})}
+    analyzer, result = _analyzed(tmp_path, _with_a_cache_job(recorded, resource))
+    projected = edge_whatif.answer(analyzer, result, ["late.bst"], [])["projected"]
+    assert ("at_builders" in projected) is bool(slots)
+    assert bool(slot_saving.ranking(analyzer.replay_scheduler, {})) is bool(slots)
 
 
 def test_a_replay_that_ends_later_says_so(tmp_path):

@@ -710,14 +710,16 @@ LARGE = (
     "tests/unit/test_a_shipped_program_keeps_to_its_own_directory.py",  #  181.0s
     # `UX-2500`, then `UX-2551`'s check before each of its cold arms. Alone, -n 0: 17.60s.
     "tests/unit/test_an_experiment_never_wipes_the_callers_cache.py",  #   17.6s
-    # `UX-2440`: real renamed processes burn known CPU under the daemons' thread; one process, no `bst` cell.
-    "tests/unit/test_the_sandbox_daemons_cpu_is_named.py",  #   24.2s
+    # `UX-2440`: real renamed processes burn known CPU under the daemons' thread; one process, no `bst` cell. `UX-2752`: 75 cells, alone.
+    "tests/unit/test_the_sandbox_daemons_cpu_is_named.py",  #   38.7s
 )
 
 MEDIUM = (
     # `UX-2854` and `UX-2848`: one browser boot each. Alone, -n 0: 1.7s and 1.1s.
     "tests/unit/test_a_page_names_the_run_where_its_reader_is.py",  # 1.7s
     "tests/unit/test_the_hero_leads_with_the_largest_saving.py",  # 1.1s
+    # `UX-2680`: the hook compiled once, then a few `cat`s per cell. Alone, -n 0: 1.26s.
+    "tests/unit/test_a_refused_block_is_said_and_marks_nothing.py",  #    1.3s
     # `UX-2753`: one nested pytest run of two tests. Alone, -n 0: 2.27s.
     "tests/unit/test_one_tests_no_progress_silences_no_other.py",  # 2.3s
     # `UX-1953`: three nested pytest runs, one with `-n 2`. Alone, -n 0: 8.43s.

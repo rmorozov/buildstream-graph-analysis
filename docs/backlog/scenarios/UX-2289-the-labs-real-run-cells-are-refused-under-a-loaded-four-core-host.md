@@ -82,7 +82,7 @@ up, so a pid read in between had the tool's name and no element, matched its `co
 a tight loop over 1,500 execs: 8,167 of 51,069 reads name the new image and not yet the element
 ```
 
-`Sampler` now asks a pid again until its environ names one. The cell that found the build "never started" waited 30 s; it
+`Sampler` now asks a pid again at its next five samples, and at five more after each exec. The cell that found the build "never started" waited 30 s; it
 waits 120 s, or until the lab has exited, and says which.
 
 ```text
@@ -92,6 +92,7 @@ the real-run cells of both files at -n 4, beside the whole suite at -n 4 on 4 co
 | mutation | reddened |
 |---|---|
 | the element asked once (main's sampler) | 1 of 5 |
+| the pid asked at every sample, 55 ms of CPU for 300 pids against 12 | 1 of 6 |
 | every run refused | the cell, after three |
 
 **Not covered:** no refusal happened in those 33 runs, so the second attempt is proven by its own test, not by a real one.

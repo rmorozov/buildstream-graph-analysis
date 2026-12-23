@@ -434,7 +434,7 @@ class UtilizationAnalyzer:
             )
             self.intervals.append(cpu_interval)
 
-        self.max_observed_concurrency = peak_concurrency(task_intervals)
+        self.max_observed_concurrency = peak_concurrency([i for i in task_intervals if i.get('holds_cpu', True)])
 
     def _compute_bucket_totals(self) -> None:
         """Compute total CPU-microseconds per bucket."""

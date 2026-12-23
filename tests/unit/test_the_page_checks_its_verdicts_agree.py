@@ -10,10 +10,13 @@ from pathlib import Path
 
 import pytest
 
-from bga.consistency import PAIRS, VIOLATION_TYPE, disagreements
+from bga.consistency import PAIRS, VIOLATION_TYPE, disagreements, verdict_violations
+from bga.findings import compute_headline
 from tests.browser import NO_BROWSER, Browser, find_chrome
+from tests.fixtures import topologies
 
 REPO = Path(__file__).resolve().parents[2]
+S = 1_000_000
 
 #: Every verdict agreeing: the shape of a capacity-bound run read consistently.
 AGREEING = {
@@ -21,7 +24,6 @@ AGREEING = {
     'lb_us': 100,
     't_infinity_us': 100,
     'lb_share_of_wall': 0.99,
-    'lb_cpu_binds': False,
     'binding_constraint': 'graph',
     'potential_oversubscription': False,
     'capacity_checks_ran': True,
@@ -33,11 +35,10 @@ AGREEING = {
 #: A capacity verdict that agrees with a capacity-bound diagnosis.
 OVER = {'capacity_oversubscribed': True}
 
-#: One contradiction per pair, the 2,402-element page's readings.
+#: One contradiction per pair.
 DISAGREEING = {
     'diagnosis_vs_floors': {'diagnosis': 'scheduler_bound', 'lb_us': 2_817_875_000, 't_infinity_us': 277_500_000},
     'oversubscription_vs_capacity_verdict': {'potential_oversubscription': True},
-    'binding_constraint_vs_cpu_floor': {'binding_constraint': 'CPU'},
     'capacity_bound_vs_recommendation': {'diagnosis': 'capacity_bound', **OVER},
     'capacity_bound_vs_capacity_verdict': {'diagnosis': 'capacity_bound', 'builders_change': 2},
 }
@@ -57,6 +58,9 @@ SILENT = {
         **OVER,
     },
     # UX-1268: undersubscribed is UX-1259's host-core call, not this pair's.
+    # UX-2846: the cores or the memory cap the builders, and capacity matched demand.
+    'capacity_bound_on_the_cores': {'diagnosis': 'capacity_bound', 'binding_constraint': 'CPU'},
+    'capacity_bound_on_the_memory': {'diagnosis': 'capacity_bound', 'binding_constraint': 'memory'},
     'capacity_bound_beside_an_undersubscribed_verdict': {
         'diagnosis': 'capacity_bound',
         'builders_change': 2,
@@ -132,12 +136,34 @@ def test_the_json_and_text_reports_publish_a_disagreement():
     assert 'verdicts disagree: utilisation.potential_oversubscription reads oversubscribed' in format_text(result)
 
 
-#: `UX-1268`: the 2,402-element two-plane page, capacity-bound with a matched capacity verdict.
+def _full_slots_with_fetches(tmp_path):
+    """Two builders full for 40 s while two sources download beside the first builds."""
+    uids = [f"built{i}.bst" for i in range(4)]
+    spans = [topologies._span(uid, i // 2 * 20 * S, 20 * S) for i, uid in enumerate(uids)]
+    spans += [topologies._span(uid, 0, 10 * S, "FETCH", "FETCH", resources=("DOWNLOAD",)) for uid in uids[2:]]
+    topology = topologies._build(
+        [topologies._element(uid, requested_target=True) for uid in uids], [], spans, 40 * S, max_jobs=2
+    )
+    return topologies.build_analyzer(tmp_path, topology).analyze()
+
+
+def test_a_full_run_with_fetches_beside_its_builds_reports_none(tmp_path):
+    result = _full_slots_with_fetches(tmp_path)
+    headline = compute_headline(result)
+    assert headline['diagnosis'] == 'capacity_bound'
+    result.capacity_verdict = {'checks_ran': True, 'oversubscribed': False, 'undersubscribed': False}
+    assert result.utilisation['max_observed_concurrency'] == 2, 'a fetch counted as a CPU task'
+    assert verdict_violations(result, headline) == []
+    result.capacity_recommendation = {'binding_constraint': 'graph', 'builders_change': 0}
+    assert [v['pair'] for v in verdict_violations(result, headline)] == ['capacity_bound_vs_recommendation']
+
+
+#: The 2,402-element two-plane page: capacity-bound, its builders capped by the host's cores (`UX-1268`, `UX-2846`).
 PAGE_SHAPE = ('--layers', '40', '--width', '60', '--workload', 'binaries')
 _VIOLATIONS_TEXT = "document.getElementById('violations')?.textContent ?? ''"
 
 
-def test_a_capacity_bound_page_names_the_matched_verdict(tmp_path):
+def test_a_page_capped_by_its_cores_names_no_disagreement():
     sys.path.insert(0, str(REPO))
     from tests import pages
 
@@ -145,6 +171,9 @@ def test_a_capacity_bound_page_names_the_matched_verdict(tmp_path):
     if chrome is None:
         pytest.skip(NO_BROWSER)
     with Browser(chrome) as opened:
-        text = opened.measure(pages.two_plane_uri(PAGE_SHAPE, runs=2), _VIOLATIONS_TEXT)
-    assert 'capacity_bound_vs_capacity_verdict' in text, text
-    assert 'headline.diagnosis reads capacity_bound; capacity_verdict reads capacity matched demand' in text, text
+        text = opened.measure(
+            pages.two_plane_uri(PAGE_SHAPE, runs=2),
+            f'[{_VIOLATIONS_TEXT}, document.getElementById("capacity_recommendation").textContent]',
+        )
+    assert "the host's 4 cores cap it" in text[1], text
+    assert 'verdict_disagreement' not in text[0], text

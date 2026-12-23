@@ -29,7 +29,6 @@ def read_verdicts(result, headline: Optional[dict]) -> dict:
         'lb_us': lb,
         't_infinity_us': floors.get('t_infinity_observed'),
         'lb_share_of_wall': lb / wall if lb is not None and wall else None,
-        'lb_cpu_binds': floors.get('lb_cpu_binds'),
         'binding_constraint': recommendation.get('binding_constraint'),
         'builders_change': recommendation.get('builders_change'),
         'potential_oversubscription': utilisation.get('potential_oversubscription'),
@@ -75,22 +74,15 @@ PAIRS = (
         lambda v: ('oversubscribed', 'not oversubscribed, checks ran'),
     ),
     Pair(
-        'binding_constraint_vs_cpu_floor',
-        'capacity_recommendation.binding_constraint',
-        'floors.lb_cpu_binds',
-        lambda v: v['binding_constraint'] == 'CPU' and v['lb_cpu_binds'] is False,
-        lambda v: ('CPU binds', 'the CPU floor does not bind'),
-    ),
-    Pair(
         'capacity_bound_vs_recommendation',
         'headline.diagnosis',
         'capacity_recommendation.builders_change',
         lambda v: (
             v['diagnosis'] == DIAGNOSIS_CAPACITY_BOUND
             and v['builders_change'] == 0
-            and v['binding_constraint'] not in (None, 'host_cores')
+            and v['binding_constraint'] == 'graph'
         ),
-        lambda v: (DIAGNOSIS_CAPACITY_BOUND, f"keep builders, {v['binding_constraint']} binds and is not a cap"),
+        lambda v: (DIAGNOSIS_CAPACITY_BOUND, 'keep builders, the graph allows no more'),
     ),
     Pair(
         'capacity_bound_vs_capacity_verdict',
@@ -98,11 +90,15 @@ PAIRS = (
         'capacity_verdict',
         lambda v: (
             v['diagnosis'] == DIAGNOSIS_CAPACITY_BOUND
+            and (v['builders_change'] or 0) > 0
             and v['capacity_checks_ran'] is True
             and v['capacity_oversubscribed'] is False
             and v['capacity_undersubscribed'] is False
         ),
-        lambda v: (DIAGNOSIS_CAPACITY_BOUND, 'capacity matched demand, checks ran'),
+        lambda v: (
+            f"{DIAGNOSIS_CAPACITY_BOUND}, {v['builders_change']} more builders advised",
+            'capacity matched demand, checks ran',
+        ),
     ),
 )
 

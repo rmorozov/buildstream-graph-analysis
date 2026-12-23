@@ -4084,7 +4084,8 @@ _RESOURCE_COUNTS = {
     k: {QUANTITY: _BLAST_COUNTS.get(k, {QUANTITY: "count"})[QUANTITY], "description": v}
     for k, v in {
         "direct_count": "Elements that source this resource themselves.",
-        "blast_count": "Everything a change to this resource rebuilds: its elements and all they reach.",
+        "blast_count": "Everything a change to this resource rebuilds: its elements and all they reach. Null, as every "
+        "count of the row but the first, where the keying is unknown and the reach is not estimated.",
         "building_count": "Of those, the ones that do real build work.",
         "assembling_count": "Of those, the ones that only gather what is below them.",
         "measured_us": "Recorded build time across that set, measured elements only, so a lower bound.",
@@ -6143,7 +6144,7 @@ _ANALYZE_HINTS = {
             "max_observed_concurrency": {
                 QUANTITY: "count",
                 "title": "Peak tasks at once",
-                "description": "The most task intervals that overlap at one instant.",
+                "description": "The most tasks holding a builder slot at one instant; fetches, pulls and pushes are not counted.",
             },
             "useful_share": {
                 INLINE: "name",

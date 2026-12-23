@@ -51,13 +51,14 @@ after    82 elements ... median 0.55 cores busy: waiting for a free core, not id
 Starved is a wait for a core at least as long as the CPU of the same processes, over at least half of them measured.
 `bga correlate`'s advice, the element's fields and the page's card carry the wait.
 
-`python3 -m pytest -q -n0 tests/unit/test_a_starved_element_is_not_called_idle.py` prints `9 passed`; under each mutation:
+`python3 -m pytest -q -n0 tests/unit/test_a_starved_element_is_not_called_idle.py` prints `15 passed`; under each mutation:
 
 | mutation | output |
 |---|---|
 | `core_starved` always false | 2 failed: analyze and correlate |
 | the unmeasured count ignored in it | 2 failed: the partly measured element in both |
 | the unmeasured line left out | 2 failed: the older hook and the partly measured capture |
+| a wide element that waited reads "already compute-bound" (Codex on #474) | 2 failed: 2.0 of 2 and of 8 cores |
 
 A capture from an older hook keeps the old sentence and says under it how many elements had no such wait measured; the
 element's fields are absent rather than 0.

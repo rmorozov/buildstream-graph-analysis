@@ -19,6 +19,7 @@ Merged: 488, 491, 485 and 484, each at the head its CI and Codex had read; 484, 
 
 - **Breaker**: one pass on 484 and 485 joined, before 484 went in: 0 High. Two Mediums, both on main before: `UX-3081`, `UX-3082`.
 - **Mutations**: 1 of 1 red (`UX-3080`).
+- **CI on this pull request**: one red, the session's own ledger row missing.
 
 ## Breaker Lows
 
@@ -29,3 +30,4 @@ Merged: 488, 491, 485 and 484, each at the head its CI and Codex had read; 484, 
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |
 |---|---|---|---|---|---|---|---|---|
 | breaker | opus-5-6 | high | UX-3081 | 484 with 485 joined: two Mediums and a Low, all older or shared | 202k | 46 | 24.6 m | $2.66 |
+| session | opus-5-6 | unknown | UX-3080 | four pull requests merged, four rows filed, one closed; read at 20:28Z | 240k | 148 | 104.0 m | $6.00 |

@@ -1,6 +1,6 @@
 # UX-2654: an interrupted unpatched pool can say it is unbalanced
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 241's breaker, seen beside round 245's on the same file and class (`UX-2414`), 2026-12-22 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 241's breaker, seen beside round 245's on the same file and class (`UX-2414`), 2026-12-22 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Low:** `tools/jobserver/controller.py` · signal
 

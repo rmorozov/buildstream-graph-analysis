@@ -1,6 +1,6 @@
 # UX-2730: a close left pending by an outage takes the next sandbox's live hold
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 254's breaker, pass 4 #4 (`q2.py`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 254's breaker, pass 4 #4 (`q2.py`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_a_pending_close_takes_only_its_own_exits_holds.py`
 

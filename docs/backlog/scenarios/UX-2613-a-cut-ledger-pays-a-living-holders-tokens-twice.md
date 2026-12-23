@@ -1,6 +1,6 @@
 # UX-2613: a cut ledger pays a living holder's tokens twice
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 248's seed search (seeds 850, 1961, 2346, 2767), 2026-12-23 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 248's seed search (seeds 850, 1961, 2346, 2767), 2026-12-23 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_cut_ledger_pays_no_token_it_cannot_name.py`
 

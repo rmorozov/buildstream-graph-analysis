@@ -390,6 +390,12 @@ class _Stop:
     def running(self) -> list:
         return [] if self.rest is None else [row for row in self.rest() if process_tree.alive(row)]
 
+    def told_late(self) -> list:
+        """Whom `tell` looks after: the recorded builds, or the direct one, which may still load as they may."""
+        if self.rest is not None or self.group is None or not isinstance(self.proc, _POPEN):
+            return self.running()
+        return [row for row in [process_tree.identity(self.group)] if row is not None]
+
     def unanswerable(self) -> bool:
         """A `bst` on a terminal of ours answers SIGINT with a question, its jobs stopped: only a Ctrl-C has someone there
         to answer it. It asks when stdout and stderr are terminals, whatever stdin is, and not under --no-interactive."""
@@ -403,7 +409,7 @@ class _Stop:
         """A stage's signal to the group and to the recorded builds."""
         self.sig, self.told, self.asked = sig, set(), set()
         self.group = self.proc.pid if getattr(self.proc, "returncode", None) is None else None  # whom that reaches
-        self.deaf = {row: None for row in self.running() if process_tree.disposes(row[0], sig, "SigIgn")}
+        self.deaf = {row: None for row in self.told_late() if process_tree.disposes(row[0], sig, "SigIgn")}
         signal_build_group(self.proc, sig)
         self.tell()
 
@@ -411,7 +417,7 @@ class _Stop:
         """The stage's signal once to each recorded build, a late one too, to its whole group when it leads one. Not while
         it ignores it, as `bst build &` in a script does until it sets its handler, nor for `HEARD_S` more; not to one the
         group's signal reached, nor at SIGINT to one whose own shim passes it on: two would cost `bst` its summary."""
-        rows, sig = self.running(), self.sig
+        rows, sig = self.told_late(), self.sig
         shims = {pid for pid, _start in rows if sig == signal.SIGINT and process_tree.disposes(pid, sig, "SigCgt")}
         for member in [row for row in rows if row not in self.told]:
             with contextlib.suppress(OSError):
@@ -840,7 +846,9 @@ def shim_main(argv: list[str], shim_dir: str, log_path: Optional[str] = None, in
         else:
             name, _, value = _mark(shim_dir, RECORDED_ENV).partition("=")
             os.environ[name] = value
-            if signal.getsignal(signal.SIGINT) == signal.SIG_IGN:  # `bst build &` in a script: a stop asks the shim
+            behind = signal.getsignal(signal.SIGINT) == signal.SIG_IGN
+            # the `bst` of a capture in a script's background, which asks it; behind a script our capture tells `bst`
+            if behind and process_tree.ancestor(os.getpid(), LOGGED_ENV)[0]:
                 signal.signal(signal.SIGINT, signal.default_int_handler)
             return capture_owner.entry(lambda: _record_build(argv, shim_dir, fd, inhibit), process=True, dies=True)
     os.execv(real, ["bst", *argv])

@@ -34,9 +34,10 @@ waits for a capture the script left in the background as it waits for the build.
   cell here had GNU `timeout` in between, which resets the signal. The first answer cost `bst ... | tee` its orderly stop (breaker, two
   Mediums), the second cut steps that main lets finish (three Mediums), and so did the
   third (three more). The last leaves the choice to the outer capture, where main itself cut in; one Medium is `UX-2963`.
+  A second red, a race of 1 in 100: a background shim passed the stop to a `bst` that had only just begun to hear; now it is told as on main.
 - **Not run**: a copy-on-write filesystem that refuses a write in place when it is full; the container has none.
 - **Guards**: 38 of 102 cells in the guard file are red on main's code.
-- **Mutations**: 52, each red but one, which is equivalent (`UX-2683`'s Outcome).
+- **Mutations**: 54, each red but one, which is equivalent (`UX-2683`'s Outcome).
 
 ## Agents
 
@@ -47,11 +48,10 @@ waits for a capture the script left in the background as it waits for the build.
 | verifier | opus-5-6 | high | UX-2683 | four holds, all answered | 110k | 35 | 32.5 m | $1.50 |
 | breaker | opus-5-6 | high | UX-2683 | second and third code passes: two Mediums and four Lows fixed, then nothing new | 281k | 34 | 18.4 m | $2.78 |
 | breaker | opus-5-6 | high | UX-2801 | the first answer to CI's High: two Mediums, answer replaced; one Low filed | 96k | 18 | 9.6 m | $1.06 |
-| breaker | opus-5-6 | high | UX-2801 | the second and third answers to CI's High: three Mediums each; the fourth: three, one filed | 329k | 30 | 43.2 m | $2.78 |
+| breaker | opus-5-6 | high | UX-2801 | the second and third answers to CI's High: three Mediums each; the fourth: three, one filed | 475k | 34 | 52.7 m | $3.67 |
 | session | opus-5-6 | unknown | UX-2683 | two rows shaped, built three times over, falsified and closed; three filed | 538k | 144 | 158.6 m | $11.03 |
 
 ## Breaker Lows
 
 - low · `tools/bst_run_wrapped.py` · ordering · a shim killed after its `bst` ended and before it says so gives exit 1 · `kill -9 of the shim within 1 ms of the build's end`
-- low · `tools/bst_run_wrapped.py` · ordering · a background `bst` hit by a Ctrl-C while it loads prints no summary, as in the foreground · `SIGINT 0.2 s into bst build &`
 - low · `tools/bst_run_wrapped.py` · signal · an inner capture stopped at the press and continued after it tells its `bst` twice · `kill -STOP, Ctrl-C, kill -CONT`

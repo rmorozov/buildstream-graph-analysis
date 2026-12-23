@@ -559,6 +559,17 @@ def test_a_script_that_ignores_ctrl_c_ends_its_step(tmp_path, why):
         assert pathlib.Path(f"{cell.mark}.over").exists(), cell.said()
 
 
+@pytest.mark.parametrize("wrapper", [None, "#!/bin/bash\nbst build core.bst &\nwait\n"], ids=["direct", "in a script"])
+def test_a_bst_hit_while_it_loads_is_told_once_it_hears(tmp_path, wrapper):
+    """Its own shim passes the stop on at once; a capture in the background starts `bst` itself with SIGINT ignored."""
+    with Cell(tmp_path, wrapper=wrapper, CELL_LATE_S="1", CELL_SECONDS="50") as cell:
+        cell.start(preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_IGN))
+        cell.built(".loading.core.bst")
+        cell.kill(15)
+        assert cell.wait() == 143 and cell.left() == {}
+        assert cell.ended() == "stopped", cell.said()
+
+
 def test_a_step_no_signal_reaches_holds_no_ctrl_c(tmp_path):
     """In a group of its own, with a handler, as `timeout 600 make` in a script is."""
     with Cell(tmp_path, wrapper="") as cell:

@@ -296,10 +296,11 @@ def test_a_shim_still_starting_at_the_stop_starts_no_bst(tmp_path, wrapper):
         assert ("was not started." in cell.said()) == ("setsid" not in wrapper)
 
 
-def test_a_build_its_shim_starts_after_the_signal_is_told_to_stop(tmp_path):
+@pytest.mark.parametrize("late", ["0.7", "0.85"])  # the second: 1 s after its shim could hear, `bst` just does
+def test_a_build_its_shim_starts_after_the_signal_is_told_to_stop(tmp_path, late):
     """Recorded and past the mark at the signal, and `bst` hears no SIGINT until it has loaded, nor just after."""
     wrapper = '#!/bin/bash\nbst build core.bst &\n: > "$CELL_MARK.w"\nwait\n'
-    with Cell(tmp_path, wrapper=wrapper, patch=capture_cells.slow_shim(after=0.7), CELL_LATE_S="0.7") as cell:
+    with Cell(tmp_path, wrapper=wrapper, patch=capture_cells.slow_shim(after=0.7), CELL_LATE_S=late) as cell:
         cell.start()
         cell.built(".past")
         assert not cell.mark.exists()

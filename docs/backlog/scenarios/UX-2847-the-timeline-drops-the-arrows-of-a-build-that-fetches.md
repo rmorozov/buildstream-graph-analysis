@@ -1,8 +1,8 @@
 # UX-2847: the timeline drops most dependency arrows of a build that fetches
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the outsider walk's round 5, 2026-12-23 (`/mnt/project-files/outsider-walk-2026-12-23/`) | **Serves:** R1 | **Topic:** analysis | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the outsider walk's round 5, 2026-12-23 (`/mnt/project-files/outsider-walk-2026-12-23/`) | **Serves:** R1 | **Topic:** analysis | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_the_arrows_say_why_now.py`
 
 ## Motivation
 
@@ -29,3 +29,25 @@ Arrows between fetches.
 ## Acceptance Test
 
 On a build whose fetches start first every in-order build edge has its arrow; taking the first slice again reddens it.
+
+## Outcome (round 264, 2026-12-23)
+
+An arrow leaves the last build slice of the dependency and ends on the first build slice of its consumer. An element with
+no build slice gives any slice it has, as before.
+
+`flow_accounting` on run N, 300 generated C++ elements built cold with 4 builders:
+
+```text
+before  {'edges': 1140, 'drawn': 301, 'no_task': 0, 'out_of_order': 839}
+after   {'edges': 1140, 'drawn': 1135, 'no_task': 0, 'out_of_order': 5}
+```
+
+The 5 left are builds that overlap out of the dependency's order.
+
+`python3 -m pytest -q -n0 tests/unit/test_the_arrows_say_why_now.py` prints `28 passed, 1 skipped`; under each mutation:
+
+| mutation | output |
+|---|---|
+| the consumer's first slice, its fetch, is the end again | 2 failed, 26 passed, 1 skipped |
+| the dependency's last slice, its push, is the start again | 1 failed, 27 passed, 1 skipped |
+| an element with no build gives no slice | 1 failed, 27 passed, 1 skipped |

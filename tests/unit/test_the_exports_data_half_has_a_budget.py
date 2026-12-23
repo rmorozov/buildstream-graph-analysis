@@ -226,7 +226,9 @@ class TestTheCompactFormIsASwitch:
         path, _elements = exports[label]
         _page, _schemas, _data, blocks = _halves(path)
         run = path.parent / label
-        assert _document(blocks, "report") == view.payloads(str(run))["report.json"]
+        # `UX-2854`: but for the word the commands name the run by.
+        served = view.payloads(str(run))["report.json"]
+        assert _document(blocks, "report") == view.named_here(served, str(run), elsewhere=True)
 
 
 _PROBE = """

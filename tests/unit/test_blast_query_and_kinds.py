@@ -122,7 +122,7 @@ class TestTheThreeShapesOfTheQuestion:
         )
         answer = blast(_run_with(tmp_path, inventory), "https://host/org/absent.git")
         assert answer["direct_count"] == 0
-        assert "rebuilds nothing here" in format_blast_text(answer)
+        assert "No source in this graph is https://host/org/absent.git" in format_blast_text(answer)
 
     def test_a_run_without_an_inventory_says_why_it_cannot_answer(self, tmp_path):
         """Not "nothing sources it" - that would be a false negative."""

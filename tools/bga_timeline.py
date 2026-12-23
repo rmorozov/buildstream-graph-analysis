@@ -1019,14 +1019,19 @@ def dependency_edges(snapshot: str):
     return edges
 
 
+def _builds(spans):
+    """The build slices, or every slice of an element that has none: a dependency orders builds, not fetches."""
+    return [pair for pair in spans or () if (pair[0].get("args") or {}).get("action") == "build"] or spans
+
+
 def _last_to_end(spans):
-    """The begin event of the slice that ended last, or `None`."""
-    return max(spans, key=lambda pair: pair[1])[0] if spans else None
+    """The begin event of the build slice that ended last, or `None`."""
+    return max(_builds(spans), key=lambda pair: pair[1])[0] if spans else None
 
 
 def _first_to_begin(spans):
-    """The begin event of the slice that started first, or `None`."""
-    return min(spans, key=lambda pair: pair[0]["ts"])[0] if spans else None
+    """The begin event of the build slice that started first, or `None`."""
+    return min(_builds(spans), key=lambda pair: pair[0]["ts"])[0] if spans else None
 
 
 def flow_accounting(snapshot: str):
@@ -1094,13 +1099,10 @@ def _plane1_flows(plane1_events, edges, first_flow_id):
     hold is the whole point of naming them: **emitted plus every reason
     equals the edge count.**
 
-    An element's **last-ending** slice
-    is the source of its outgoing edges and its **first-beginning**
-    slice is the sink of its incoming ones - the dependency is satisfied
-    when the predecessor has finished, and it constrains when the
-    dependent may start. On a `bst build` these are the same slice,
-    because an element gets one builder task; the rule is written for
-    the capture that also has a fetch or a pull in the lane.
+    An element's **last-ending** build slice is the source of its
+    outgoing edges and its **first-beginning** one the sink of its
+    incoming ones; an element with no build gives any slice (`UX-2847`:
+    a cold build's fetch begins before the dependency does).
     """
     # B paired to E per track, as `_plane1_outcomes` does - keeping the
     # begin *object*, because that is what carries the flow ids.

@@ -35,7 +35,7 @@ import os
 import statistics
 from typing import Optional
 
-from . import hostinfo, junction_rollup, sweep_curve
+from . import hostinfo, junction_rollup, sources, sweep_curve
 from . import shown as qty
 from .cache_effectiveness import (
     HEALTHY_HIT_RATIO,
@@ -313,6 +313,8 @@ DIAGNOSIS_SENTENCES = {
     DIAGNOSIS_INCONCLUSIVE: "Neither the chain nor the scheduler can be named the constraint: "
     "this run did not record the durations the comparison needs.",
 }
+#: `UX-2851`: the same diagnosis where the log says why there are no durations.
+NOTHING_BUILT_SENTENCE = "Everything was cached: this run built nothing, so there is no chain or schedule to judge."
 
 # How many actions the decision names. Three, because the panel is a
 # decision rather than a backlog - the rest of the ranking is a section
@@ -403,6 +405,11 @@ def path_elements_by_duration(result) -> list[dict]:
     detail = (result.signals or {}).get('critical_path_detail') or []
     real = [d for d in detail if d.get('duration_us') and not d.get('is_structural_kind')]
     return sorted(real, key=lambda d: -d['duration_us'])
+
+
+def _by_printed_saving(rows) -> list[dict]:
+    """`UX-2848`: rows in the order of the saving each prints; an unpriced row prints none and goes last."""
+    return sorted(rows, key=lambda row: -(-1 if (saving := row.get('realizable_saving_us')) is None else saving))
 
 
 def _downstream(blast_radius, uid):
@@ -1026,7 +1033,8 @@ def _time_concentration_findings(
     if path_us <= 0:
         return []
     total = result.total_duration_us or 0
-    top = heavy[:TIME_CONCENTRATION_SHOWN_MAX]
+    # `UX-76` picks the rows by time, `UX-2848` lists them by what a fix is worth.
+    top = _by_printed_saving(heavy[:TIME_CONCENTRATION_SHOWN_MAX])
     share = sum(d['duration_us'] for d in top) / path_us
     verdict = " — chain-bound, not scheduler-bound" if chain_bound else ""
     slots = _slots_rank(result)
@@ -1291,8 +1299,9 @@ def _shared_source_findings(result: AnalysisResult) -> list[dict]:
     headline = blast.get('headline')
     if not headline:
         return []
-    top = (blast.get('rows') or [{}])[0]
-    reach, of = top.get('blast_count'), blast.get('element_count')
+    of = blast.get('element_count')
+    top = sources.monorepo_row(blast.get('rows') or [], of or 0) or {}  # UX-2849: the row the headline names
+    reach = top.get('blast_count')
     return [
         _finding(
             'shared-source-blast',
@@ -1981,7 +1990,7 @@ def _outlook_findings(result: AnalysisResult) -> list[dict]:
         ]
         reranked = (
             [
-                f"    Not the table above: the table ranks by time on the critical path, this order by what "
+                f"    Not the table above: the table holds the elements with the most time on the critical path, this order what "
                 f"each step saves once the steps before it are done, so {'step' if len(steps) == 1 else 'steps'} {_and([str(n) for n in steps])} {'enters' if len(steps) == 1 else 'enter'} here and not there"
             ]
             if ordered and steps
@@ -3300,12 +3309,14 @@ def diagnose(result: AnalysisResult) -> dict:
     total = result.total_duration_us or 0
     t_infinity = floors.get('t_infinity_observed') or 0
     if not total or not t_infinity:
+        cache = (getattr(result, 'signals', None) or {}).get('cache') or {}
+        everything_cached = cache.get('built_elements') == 0 and bool(cache.get('cached_elements'))
         return {
             'diagnosis': DIAGNOSIS_INCONCLUSIVE,
             'chain_share': None,
             'chain_bound_share': CHAIN_BOUND_RATIO,
             'chain_share_of': None,
-            'sentence': DIAGNOSIS_SENTENCES[DIAGNOSIS_INCONCLUSIVE],
+            'sentence': NOTHING_BUILT_SENTENCE if everything_cached else DIAGNOSIS_SENTENCES[DIAGNOSIS_INCONCLUSIVE],
         }
     against, source = _diagnosis_denominator(result, total)
     ratio = t_infinity / against
@@ -3495,6 +3506,23 @@ def _top_actions(result: AnalysisResult, findings: list[dict]) -> list[dict]:
     return (leading + ranked + actions)[:TOP_ACTIONS_SHOWN]
 
 
+def _top_question(findings: list[dict], actions: list[dict]) -> Optional[dict]:
+    """`UX-2848`: a build edge worth more than every listed action, as a question for the recipe's author."""
+    edges = ((findings_by_id(findings).get('pruning-edge') or {}).get('evidence') or {}).get('edges') or []
+    priced = [action['saving_us'] for action in actions if action.get('saving_us') is not None]
+    if not edges or not priced or edges[0]['removed_us'] <= max(priced):
+        return None
+    top = edges[0]
+    return {
+        'finding_id': 'pruning-edge',
+        'element_uid': top['successor'],
+        'predecessor': top['predecessor'],
+        'removed_us': top['removed_us'],
+        'text': f"Does {top['successor']} need {top['predecessor']} to build? Without that edge the replayed build "
+        f"is {qty.duration(top['removed_us'])} shorter, more than any single fix listed here.",
+    }
+
+
 def compute_headline(result: AnalysisResult, findings: Optional[list[dict]] = None) -> dict:
     """What to fix first, and what it is worth - as data.
 
@@ -3519,6 +3547,9 @@ def compute_headline(result: AnalysisResult, findings: Optional[list[dict]] = No
     headline['certified_headroom_us'] = floors.get('certified_headroom')
     headline['scheduling_gap_us'] = max(0, total - t_infinity) if total and t_infinity else None
     headline['top_actions'] = _top_actions(result, findings)
+    question = _top_question(findings, headline['top_actions'])
+    if question:
+        headline['top_question'] = question
     # UX-261: what shape this graph has, before a list of elements.
     #
     # A graph where one element reaches everything is a different
@@ -3744,6 +3775,8 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
     # UX-2935: a relative run path names the reader's own directory as `.` or `..`.
     project = os.path.abspath(project) if project else project
     run = run_token(run_dir)
+    # UX-2855: `correlate` finds only the report beside the run, so one that was passed is passed again.
+    passed = [result.plane2_passed] if getattr(result, 'plane2_passed', None) else []
     actions = headline.get('top_actions') or []
     longest, top = _first_elements(result, actions)
     steps: list[dict] = []
@@ -3802,7 +3835,7 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
                         f"Plane 2 measured this run, so the join can say "
                         f"whether {uid} is compute-bound or under-parallelized."
                     ),
-                    'argv': ['bga', 'correlate', run],
+                    'argv': ['bga', 'correlate', run, *passed],
                     'follows_from': 'plane2_coverage',
                 }
             )
@@ -3816,7 +3849,7 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
             {
                 'id': 'build-it-wider',
                 'reason': unused[0]['detail'][0].strip(),
-                'argv': ['bga', 'correlate', run],
+                'argv': ['bga', 'correlate', run, *passed],
                 'follows_from': 'below-granted-width',
             }
         )

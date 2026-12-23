@@ -37,7 +37,7 @@ from .graph.edg import (
     price_joint_saving,
 )
 from .ingest.loader import load_all
-from .ingest.models import STRUCTURAL_ELEMENT_KINDS, AnalysisResult, Graph, RunContext, TaskKind, Trace
+from .ingest.models import STRUCTURAL_ELEMENT_KINDS, AnalysisResult, Graph, Resource, RunContext, TaskKind, Trace
 from .junction_rollup import compute_by_junction
 from .junction_rollup import project_name as junction_project_name
 from .normalize.timestamps import normalize_trace, spans_below_resolution
@@ -644,8 +644,6 @@ class BuildEfficiencyAnalyzer:
         # break analysis of the resources it does recognize.
         resource_capacity = {}
         if self.run_context and self.run_context.resource_capacities:
-            from .ingest.models import Resource
-
             for name, capacity in self.run_context.resource_capacities.items():
                 try:
                     resource_capacity[Resource(name)] = capacity
@@ -2222,6 +2220,8 @@ class BuildEfficiencyAnalyzer:
                 # bga/normalize/timestamps.py, so no new capture or
                 # graph plumbing is needed for the split.
                 'ready_us': task.ready_us,
+                # UX-2846: a fetch overlaps the builds without taking one of their CPUs.
+                'holds_cpu': Resource.PROCESS in task.resources,
             }
             task_intervals.append(interval)
 

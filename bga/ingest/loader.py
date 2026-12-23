@@ -339,6 +339,7 @@ def load_graph(path: Path) -> Graph:
         elements=elements,
         dependencies=dependencies,
         foundation=frozenset(data.get('foundation') or []),
+        bst_global_options=(data.get('cache_fingerprint') or {}).get('bst_global_options'),
         run_identity_hash=data.get('run_identity_hash'),
     )
 

@@ -1398,6 +1398,16 @@ class _Samples:
 
     path: str
     refused: Optional[OSError] = None
+    _handle = None
+
+    def claim(self) -> bool:
+        """Open the file, once: from here no row in it is an earlier build's."""
+        if self._handle is None and self.refused is None:
+            try:
+                self._handle = open(self.path, "w", encoding="utf-8")
+            except OSError as error:
+                self._refuse(NotOurs(error.errno, error.strerror))
+        return self._handle is not None
 
     def _refuse(self, error: OSError) -> None:
         if self.refused is None:
@@ -1435,10 +1445,7 @@ class HostSampler(_Samples):
         self._cpu = None
 
     def __enter__(self):
-        try:
-            self._handle = open(self.path, "w", encoding="utf-8")
-        except OSError as error:
-            self._refuse(NotOurs(error.errno, error.strerror))
+        if not self.claim():
             return self
         first = read_host_sample()
         header = {
@@ -1646,10 +1653,7 @@ class ElementCpuSampler(_Samples):
         self.samples = 0
 
     def __enter__(self):
-        try:
-            self._handle = open(self.path, "w", encoding="utf-8")
-        except OSError as error:
-            self._refuse(NotOurs(error.errno, error.strerror))
+        if not self.claim():
             return self
         # No contract id: an intermediate read only by `attach_element_cpu_series`.
         self._write(
@@ -3865,6 +3869,9 @@ def run_traced_build(
         if wrapped_log_path is not None and is_bst_command(cmd) and not _special(wrapped_log_path):
             # an interrupt before the build must not leave an earlier one's to be read
             open(wrapped_log_path, "w").close()
+        for series in (sampler, cpu_sampler):
+            if isinstance(series, _Samples):
+                series.claim()  # for the same reason
         try:
             sensors.enter_context(_model_sensors(model, bind_dir))
             with Pool(pool_spec) as pool:

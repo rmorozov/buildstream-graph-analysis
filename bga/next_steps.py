@@ -62,9 +62,13 @@ def _spans(run_dir: str) -> list:
 
 def _churn_argv(project: str, element: str, run_dir: str, named):
     """`bga churn` on `element` under the build's recorded options; `None` where churn would refuse it."""
-    from .blast import _build_options
+    from .blast import _build_options, _element_path_of
     from .churn import _head_of
 
+    element_path = _element_path_of(project)
+    # Before `git` is run at all: it walks up out of a project that is no checkout.
+    if element_path is None or not os.path.isfile(os.path.join(project, element_path, element)):
+        return None
     try:
         options = _build_options(load_graph(Path(run_dir, 'graph.json')).bst_global_options)[0]
         _head_of(project, [element], options)

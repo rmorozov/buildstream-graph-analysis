@@ -8,7 +8,8 @@ closed        UX-2632 (a torn sandbox row), UX-1836 (a log reader that cannot st
               rest), UX-1682 (a bad number), UX-1611 (a cut block's half path), UX-1610 (a record run on from a cut one),
               UX-1796 (a flush cut at exit), UX-2650 (a refused sampler thread), UX-2510 (the default element-path),
               UX-2681 (`bst` given by its path), UX-2682 (a disk that fills during the build)
-filed         UX-2680 (the hook marks a refused write's paths seen), UX-2683 (a killed shim leaves its build running), open
+filed         UX-2680 (the hook marks a refused write's paths seen), UX-2683 (a killed shim leaves its build running), UX-2684 (a refused
+              samples file is never named), UX-2685 (a cut row's fuse CPU, unexplained), open
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
@@ -34,7 +35,8 @@ Those builds found `UX-2681`, on main too, and `UX-2682`, which no stubbed test 
 - **Design**: one breaker pass, 18 findings, answered in the Decision before the build.
 - **Code**: six breaker passes, 6 new Highs, none in the third, the fifth or the sixth. The first three were a figure or a verdict
   read from an input known to be short, the three of the fourth a stopped build read as a finished one.
-- **Codex**: one finding on `d6768fc18`, a refused second write of the report behind exit 0; fixed in `UX-1827`.
+- **Codex**: one finding on `d6768fc18`, a refused second write of the report behind exit 0; fixed in `UX-1827`, clean on
+  `f4023c25b`. A seventh pass on that fix and an eighth on the head joined with `UX-2440`: no new High.
 - **Verifiers**: two, blind to each other; the wider one found 15 existing tests red and two cuts in a row read as whole.
 - **Mutations**: 179, each red. The first list of 78 ran beside a guard that was red without them, in a process of its
   own; every one was run again over a green baseline.
@@ -49,6 +51,7 @@ Those builds found `UX-2681`, on main too, and `UX-2682`, which no stubbed test 
 | verifier | opus-5-6 | high | UX-2632 | 15 existing tests red, two Highs; every one answered | 553k | 64 | 36.1 m | $4.48 |
 | breaker | opus-5-6 | high | UX-2632 | three code passes: 3 new Highs, all answered; the last pass found none | 784k | 68 | 63.9 m | $6.76 |
 | breaker | opus-5-6 | high | UX-2682 | after the real builds, three passes: 3 new Highs in the first, none after; all answered | 428k | 95 | 23.7 m | $5.05 |
+| breaker | opus-5-6 | high | UX-1827 | the Codex fix, then the head joined with main: no new High; two rows filed | 201k | 33 | 9.9 m | $1.85 |
 | session | opus-5-6 | unknown | UX-2632 | eleven rows shaped, built, falsified and closed; two filed | 1586k | 477 | 225.8 m | $36.69 |
 
 ## Breaker Lows
@@ -57,3 +60,4 @@ Those builds found `UX-2681`, on main too, and `UX-2682`, which no stubbed test 
 - low · `tools/bst_native_build_tracer.py` · failed-write · a START cut just after a space in `cmd=` takes the next record as its argv; the read sets are withheld, that process is unsaid · `START .. cmd=cc START .. cmd=true`
 - low · `tools/jobserver/controller.py` · capacity · a pool thread refused its start ends the capture with a traceback before the build; the broker's and the admission queue's too · `RuntimeError at Thread.start under --jobserver`
 - low · `tools/bst_log_to_chrome_trace.py` · identity · a later command with the word `build` in it and no return line marks a hand-kept log of a finished build unfinished · `bst artifact checkout a.bst --directory build`
+- low · `tools/sandbox_daemons.py` · failed-write · a cut sandbox row leaves its fuse CPU unattributed with no reason given; the report counts the cut row elsewhere · `load_and_summarize, the first of two invocation rows cut`

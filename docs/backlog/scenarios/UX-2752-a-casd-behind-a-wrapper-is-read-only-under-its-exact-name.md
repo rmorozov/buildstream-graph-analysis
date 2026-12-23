@@ -38,3 +38,37 @@ The three ordering Lows of the same pass, in round 257's record.
 ## Acceptance Test
 
 With each wrapper above, the daemon's CPU is in its figure or in the bound, and no figure counts it twice.
+
+## Outcome (round 271, 2026-12-23) — 🟢 Done
+
+**Premise:** held, on a real build too: a wrapped daemon read as nothing.
+
+### The gap and the close, measured
+
+`bga capture run -- bst build storm.bst`, BuildStream 2.8.1, `buildbox-casd` replaced by a shell wrapper; us of CPU:
+
+```text
+wrapper runs                       main: casd fuse unread     here: casd   fuse    unread
+timeout 600 buildbox-casd          -     -     0              30000  890000  30000
+buildbox-casd.real                 -     -     0              30000  890000  40000
+casdd (no name of casd's)          -     -     0              -      890000  80000
+```
+
+Everything under a casd is followed, at any depth, but a sandbox and a fuse. A name that holds `buildbox-casd` goes to
+casd's figure; any other's own CPU goes to `unread_us`, through a row of its own, and one that used nothing writes none.
+
+### Mutations verified red and reverted (8)
+
+| mutation | reddened |
+|---|---|
+| casd by its exact name | 6 cells, `another name` and `exec` |
+| only casd-named processes followed | `test_a_fuse_that_starts_later_under_a_wrapped_casd_is_read` |
+| a new child not listed in its first tick | `timeout`, gone and killed |
+| an unnamed process's own CPU dropped, or put in casd's figure | `no name of casd's`; `test_a_fuse_gone_mid_settle_..` |
+| what an unnamed row holds not taken from its parent's unread | the same |
+| a row for a wrapper that used nothing | `test_a_wrapper_that_leaves_nothing_writes_no_row` |
+| a fuse's children followed | `test_a_fuse_that_starts_later_under_a_wrapped_casd_is_read` |
+
+**Deviation:** a fuse and its wrapped casd gone within one tick still leave the bound too large (round 257's Low): the bound
+errs up. `test_a_fuse_gone_mid_settle_..` now sums every row's bound, since the other process has a row of its own.
+A wrapper that execs a daemon under no name of casd's is not seen, and the reason says no buildbox-casd was.

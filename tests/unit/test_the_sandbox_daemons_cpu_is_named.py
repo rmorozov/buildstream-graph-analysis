@@ -635,7 +635,8 @@ def test_a_fuse_gone_mid_settle_is_settled_in_the_same_tick(trees, monkeypatch):
 
     monkeypatch.setattr(sd, "stat", both_leave)
     daemons.tick()
-    assert not armed and casd_row(daemons)["unread"] >= 400_000 - 2 * TICKS * 1e6, casd_row(daemons)
+    said = casd_row(daemons)["unread"] + sum(row["unread_us"] or 0 for row in written)  # `other` has a row of its own
+    assert not armed and near(said, 0.4, 2 * TICKS, 0.05), (casd_row(daemons), written)
 
 
 def test_a_row_keeps_its_casd_and_its_largest_reading():
@@ -751,6 +752,72 @@ def test_a_casd_behind_a_wrapper_of_its_name_is_read(trees):
     block = sd.summary(written)
     assert near(block["fuse_cpu_us"], fused) and near(block["casd_cpu_us"], casd, high=0.1), (block, casd, fused)
     assert block["unread_us"] <= 100_000, "what the inner casd used and reaped is unread a second time"
+
+
+def wrapped(way: str) -> dict:
+    """UX-2752: `outer` is called buildbox-casd and is not the daemon; `inner` is, by the name its wrapper gives it."""
+    held = {"name": "inner", "burn": 0.3, "more": 0.3, "kids": [fuse("fuse", 0.4)]}
+    if way == "another name":  # `buildbox-casd.real`, as the kernel cuts it
+        return actor(CASD, name="outer", kids=[actor("buildbox-casd.r", **held)])
+    if way == "no name of casd's":
+        return actor(CASD, name="outer", kids=[actor("daemon", **held)])
+    if way == "timeout":
+        return actor(CASD, name="outer", kids=[actor("timeout", name="between", kids=[actor(CASD, **held)])])
+    return actor("buildbox-casd.r", **held)  # the wrapper exec'd: its pid is the daemon's
+
+
+@pytest.mark.parametrize("last", ["alive", "gone", "all killed"])
+@pytest.mark.parametrize("way", ["another name", "no name of casd's", "timeout", "exec"])
+def test_a_wrapped_casd_is_in_a_figure_or_the_bound_once(trees, way, last):
+    tree = trees(actor("bga", kids=[wrapped(way)]))
+    fused = tree.burned("inner", "fuse")[1]
+    written, write = sink()
+    daemons = sd.Daemons(tree.proc.pid, write)
+    daemons.tick()
+    tree.tell("more")
+    casd = tree.read("inner.again")
+    daemons.tick()
+    if last == "gone":
+        for name in ("fuse", "inner"):
+            tree.tell(f"release.{name}")
+            gone(tree.pid(name))
+            daemons.tick()  # both within one tick leave the bound too large, never too small (round 257's Low)
+    elif last == "all killed":  # no wrapper is left to say what it reaped
+        for name in ("outer", "between", "inner"):
+            if (tree.where / f"{name}.pid").exists():
+                os.kill(tree.pid(name), signal.SIGKILL)
+        gone(tree.pid("inner"))
+    daemons.close()
+    block = sd.summary(written)
+    own = block["unread_us"] if way == "no name of casd's" else block["casd_cpu_us"]
+    assert near(block["fuse_cpu_us"], fused), (written, fused)
+    assert near(own, casd, high=0.12), (written, casd)  # and the wrappers' own few ticks
+    assert near(block["cpu_us"] + block["unread_us"], casd + fused, 2 * TICKS, 0.15), (written, casd, fused)
+
+
+def test_a_fuse_that_starts_later_under_a_wrapped_casd_is_read(monkeypatch):
+    """And what a fuse itself starts is left to the bound: it is reaped into no casd's own figure."""
+    stats = {1: [sd.Stat("bga", 1, 0, 0)], 2: [sd.Stat(CASD, 1, 0, 0)], 3: [sd.Stat("daemon", 1, 0, 0)]}
+    stats |= {4: [sd.Stat(FUSE, 1, 70_000, 0)], 5: [sd.Stat("cp", 1, 90_000, 0)]}
+    kids = {1: [2], 2: [3], 4: [5]}
+    told_tree(monkeypatch, stats, kids)
+    written, write = sink()
+    daemons = sd.Daemons(1, write)
+    daemons.tick()
+    kids[3] = [4]
+    daemons.tick()
+    daemons.close()
+    assert [(row["daemon_pid"], row["cpu_us"]) for row in written if "daemon_pid" in row] == [(2, 0), (4, 70_000)]
+
+
+def test_a_wrapper_that_leaves_nothing_writes_no_row(monkeypatch):
+    stats = {1: [sd.Stat("bga", 1, 0, 0)], 2: [sd.Stat(CASD, 1, 0, 0)], 3: [sd.Stat("sh", 1, 0, 0)]}
+    told_tree(monkeypatch, stats, {1: [2], 2: [3]})
+    written, write = sink()
+    daemons = sd.Daemons(1, write)
+    daemons.tick()
+    daemons.close()
+    assert [row["daemon_pid"] for row in written if "daemon_pid" in row] == [2]
 
 
 def test_a_file_that_refuses_is_asked_once_a_tick():

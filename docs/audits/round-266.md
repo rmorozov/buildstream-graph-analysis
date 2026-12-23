@@ -11,7 +11,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 
 ## The review
 
-Page code: pull request 470 at `8eaa1ca87`, so that the outsider walk's fixes are not filed again. Its later commits change
+Page code: pull request 470 as it stood that morning, so that the outsider walk's fixes are not filed again. Its later commits change
 `bga/slot_saving.py` and `bga/edge_whatif.py` for a run with no recorded builders, which none of these pages is.
 
 ```text

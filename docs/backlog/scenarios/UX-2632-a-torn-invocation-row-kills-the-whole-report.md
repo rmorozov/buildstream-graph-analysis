@@ -26,33 +26,40 @@ Route:     Copy-out: each small copy and each status file is written in its own 
            keeps it and lets the next run (a KeyboardInterrupt still passes). Each is printed before anything is
            raised. Then `run_traced_build` raises `CaptureInterrupted`, else `RawLogRefused`, else `BookRefused` with
            the build's status; `main` then writes the report, keeps the build's own status in it, and returns 1 where
-           the build returned 0. A copy cut part way removes its file (never a device). An fd limit is a failed copy.
+           the build returned 0. A failed book leaves no file, neither its half nor an earlier run's (never a device). An
+           fd limit is a failed copy. The report names each in `lost_records`, and no figure is read from one: a lost
+           ledger's are null or `unreadable`, as an unread one's are.
+           Report: written beside its name and renamed whole; refused, it is said, the text still prints, exit 1. The
+           `.gz` a snapshot makes after the report takes its name the same way.
            Reader start: `publish_raw_log` reports a callback that raises and returns; the log is published.
            `RawLogCompressor.start` keeps no unstarted thread, so the pass after the report compresses the log.
            Samplers: a refused `Thread.start` prints one line and leaves the sampler's file open with no thread.
            Invocation log: one reader, `read_json_rows(path) -> (rows, unreadable)`, read once for the report.
            Trace lines: a START/END whose number is not finite or is past 64 bits once scaled, which does not parse,
            or which lacks its newline is dropped and counted. A line is read from its last record head, so an append
-           that ran on from a cut record is whole. `read_jobserver_escapes` drops the same lines.
+           that ran on from a cut record is whole; a head is what the writers print (nine decimals, then `element=`), and one
+           that starts a word of `cmd=` is argv. `read_jobserver_escapes` drops the same lines.
            OPENS: a block is whole when `unique=` ended lines follow, none carrying another record's head. Else its
-           whole paths are kept and its element is marked `cut`. A header cut after its element marks that element.
-           A cut that names no element, and any cut START or END (one short write, so the disk was full and a block
-           written then may have left nothing), marks every element. A mark withholds declared-vs-used.
+           whole paths are kept and its element is marked `cut`. A header cut after its `inv=` marks that element.
+           Every element is marked by: a cut that names none; a cut START or END (one short write, so the disk was
+           full and a block written then may have left nothing); a cut the log ends in (the same, still full); a torn
+           invocation row or a lost invocation log (its sandbox's opens keep a raw label); a record head in `cmd=`
+           (argv, or a cut that fell on a space). A mark withholds declared-vs-used.
            The report carries `unreadable` {trace_lines, opens_blocks, invocation_rows} when any is not 0, in one line.
            element-path: absent is `.`; the walk there skips dot directories and nested projects; no `project.conf`
            is no project. `bga blast` and `public_names` read a root path with no prefix.
 Rejected:  Raising after all copies as a plain error (the row's words): a finished build still lost its report.
            Folding cut paths into `dropped`: its reason names the hook's budget. Dropping a cut block's whole paths:
            they were read. Marking only the element a cut names: the false verdict fell on its neighbour (attack 1).
-Files:     tools/bst_native_build_tracer.py tools/bga_snapshot.py tools/bga_doctor.py bga/blast.py bga/plane2.py
-           bga/disclosure.py bga/public_names.py
+Files:     tools/bst_native_build_tracer.py tools/bga_snapshot.py tools/bga_doctor.py tools/jobserver/ledger.py
+           bga/blast.py bga/plane2.py bga/disclosure.py bga/public_names.py
 Guard:     test_a_torn_run_still_leaves_its_report.py (rows, lines, blocks); test_a_failed_copy_ends_no_other_copy.py
            (copies, reader start, samplers); test_an_undeclared_element_path_is_the_project_root.py
-Mutation:  55, one per check named above, in the Outcome
+Mutation:  78, one per check named above, in the Outcome
 Class:     product (R1, R4)
 Invariant: Every book the shim wrote is copied unless its own copy failed, and a failure is named. No part of a cut
            record is read as a value, and no cut record goes uncounted. A sampler or a log reader that cannot start
-           never changes whether the build runs.
+           never changes whether the build runs. No figure or verdict is read from an input known to be short.
 Proof:     1. "Did this copy fail?" its own exception, kept in order. 2. "Did the build finish?" `returncode` is bound
            only by its wait. 3. "Is this block whole?" the header's `unique=` against ended lines; the hook writes both
            in one writev, a kernel cut leaves a prefix, and the next O_APPEND write starts with START, END or OPENS.
@@ -97,8 +104,32 @@ row that is no object is counted; the thread is cleared on RuntimeError only; no
 eighteenth, the pool's own unguarded threads, is `UX-2681`.
 
 Suspects read afterwards: a snapshot cut between a path and its newline (the block's own paths and the next record are
-whole); an exit flush that races a refill (`UX-2680`). A gzipped log cut short still raises EOFError, and `bga snapshot`
-publishes that file by rename only when it is whole.
+whole); an exit flush that races a refill (`UX-2680`). A gzipped log cut short still raises EOFError; `bga snapshot` publishes
+one by rename (code pass, 10).
+
+### Code pass (breaker, opus, 2026-12-23): new Highs: 2
+
+On the merged head 434a0172c, a fake `bst` on real 8 to 64 KiB tmpfs, the real hook and spine. Answers as built after it.
+
+1. High · failed-write · new · A torn row, or a lost invocation log, leaves a sandbox's opens under a raw label, and an
+   element is given a false unused verdict. Answer: every element is withheld.
+2. High · failed-write · new · A lost ledger is reported as measured zeros and a false pool escape. Answer: null or
+   `unreadable: lost`, and no escapes.
+3. High · failed-write · pre-existing · The disk fills in an OPENS block and stays full: the next element's block is
+   refused whole and it reads as unused. Answer: a cut the log ends in withholds every element.
+4. High · identity · pre-existing · A header cut inside `inv=` marks `x.bst`, not `j.bst:x.bst`. Answer: it names none.
+5. Medium · failed-write · pre-existing · The report itself is torn on a full disk, and nothing prints. Answer: renamed
+   whole, or said and printed.
+6. Medium · identity · new · `grep 'END pid=77 ..'` is split into a record of its own. Answer: the writers' full head,
+   and a head that starts a word of `cmd=` is argv.
+7. Medium · failed-write · new · Half a decisions file is kept. Answer: `_book` removes it.
+8. Medium · failed-write · partly pre-existing · An earlier run's file is read in place of the failed copy. Answer: as 7.
+9. Medium · failed-write · new · The saved report never names what was lost. Answer: `lost_records`.
+10. Medium · signal · pre-existing · A kill in `_compress_raw_log` leaves half a `.gz`, which readers prefer. Answer:
+    renamed when whole.
+
+Lows: the half book behind a link and `--no-inject`'s exit status are fixed; the record pass costs 0.69 s against 0.50 s
+to 0.63 s for 67 MB of paths; the doctor says "could not start" of a probe whose record was lost, left as it is.
 
 ## Required Fix
 

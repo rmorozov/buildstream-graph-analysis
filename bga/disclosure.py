@@ -645,6 +645,7 @@ POLICIES = {
         "invocation_correlation.relabelled_processes": "C",
         "invocation_correlation.resolved.{C}": "A",
         "junction_names.projects": "C",
+        "lost_records[]": "F",
         **{f"unreadable.{key}": "C" for key in ("trace_lines", "opens_blocks", "invocation_rows")},
         "junction_names.relabelled_sandboxes": "C",
         "junction_names.ambiguous_projects[]": "A",

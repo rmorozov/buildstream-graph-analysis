@@ -11,6 +11,7 @@ DEP = {f"/usr/lib/dep{i}.txt" for i in range(8)}
 
 
 def _record(event, pid, ts, element="a.bst", rest=""):
+    ts = ts if isinstance(ts, str) else f"{ts:.9f}"  # as both writers print it
     return f"{event} pid={pid} ppid=1 ts={ts} element={element} inv=s{pid} {rest}cmd=/usr/bin/cc x.c\n"
 
 
@@ -78,6 +79,7 @@ BAD_LINES = {
     "a pid past 64 bits": _record("START", 10**25, 1.0),
     "a counter past 64 bits": _record("END", 9, 2.0, rest=f"inblock={10**25} "),
     "no fields": "START pid=\n",
+    "a counter that is no number": _record("END", 9, 2.0, rest="utime=0.5 maxrss_kb=nan "),
     "a stamp that is no number": _record("START", 9, "1.2.3"),
 }
 
@@ -101,7 +103,7 @@ def test_a_malformed_line_is_dropped_and_counted_once(tmp_path, monkeypatch, sha
 def test_the_jobserver_readers_drop_the_same_lines(tmp_path):
     """UX-1859's own pass over the log runs before the report is written, so a line it raises on loses the report."""
     log = tmp_path / "trace.log"
-    escape = "START pid={} ppid=1 ts=1.0 element=a.bst inv=s1 jsauth=8,9 argv=whole cmd=make -j4\n"
+    escape = "START pid={} ppid=1 ts=1.000000000 element=a.bst inv=s1 jsauth=8,9 argv=whole cmd=make -j4\n"
     log.write_text(escape.format(20))
     clean = tracer.read_jobserver_escapes(str(log))
     assert clean is not None, "an auth was read"
@@ -145,6 +147,47 @@ def _read(log):
     return cuts, reader.finish()
 
 
+def test_a_command_that_names_a_record_is_that_command(tmp_path):
+    """A grep over bga's own log is one process, whichever writer said so."""
+    for words in ("/bin/echo ", "grep '", 'sh -c "echo ', "echo x\\\\ "):
+        for source in ("argv=whole ", "src=spine "):
+            line = _record("START", 4, 1.0, "e.bst", source).replace(
+                "/usr/bin/cc x.c\n", words + _record("END", 7, 3.0)
+            )
+            events = list(tracer.stream_trace_events(iter([line])))
+            assert [(e["pid"], e["element"]) for e in events] == [(4, "e.bst")], line
+            assert _used(_read(line + "".join(WHOLE))[1])[0] == set(), "and no set beside it is trusted"
+
+
+def test_a_sandbox_with_no_row_withholds_every_set(tmp_path):
+    """Its opens keep the raw label, which may be another element's name."""
+    whole = json.dumps({"invocation_id": "s2", "element": "a.bst"}) + "\n"
+    said = []
+    real = tracer.OpensReader.finish
+
+    def finish(reader, *args):
+        said.append(reader.unnamed_cuts)
+        return real(reader, *args)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(tracer.OpensReader, "finish", finish)
+        _report(tmp_path, "".join(WHOLE), whole)
+        _report(tmp_path, "".join(WHOLE), whole + whole[:20])
+        (tmp_path / "invocations.jsonl").unlink()
+        tracer.load_and_summarize(str(tmp_path / "trace.log"), invocation_log_path=str(tmp_path / "invocations.jsonl"))
+        tracer.load_and_summarize(str(tmp_path / "trace.log"))
+    assert said == [0, 1, 1, 0], "whole, torn, asked for and lost, never asked for"
+
+
+def test_a_block_the_log_ends_inside_withholds_every_set():
+    """A disk that stays full refuses every later block whole, so the cut one is all that shows."""
+    block = _opens(["/a3", "/a4"])
+    for at in (block.index("unique"), len(block) - 2, len(block) - 4, block.index("/a3")):
+        assert _used(_read("".join(WHOLE) + block[:at])[1]) == (set(), {"a.bst", "b.bst"}), block[:at]
+    after = _record("START", 7, 5.0, "c.bst")
+    assert _used(_read("".join(WHOLE) + block[:-2] + after)[1]) == ({"b.bst"}, {"a.bst"}), "a kill cut that one alone"
+
+
 def test_a_whole_log_withholds_nothing():
     cuts, opens = _read("".join(WHOLE))
     assert cuts == 0 and _used(opens) == ({"a.bst", "b.bst"}, set())
@@ -170,6 +213,8 @@ def test_no_cut_of_a_block_yields_a_partial_path_or_a_whole_set():
 
 def test_a_cut_header_marks_the_element_it_names_or_every_one():
     head = _opens([], "b.bst", 3, unique=2)
+    _, opens = _read("".join(WHOLE) + head[: head.index("inv=") + 5] + _record("START", 7, 5.0))
+    assert _used(opens) == (set(), {"a.bst", "b.bst"}), "without its sandbox a junctioned element has another name"
     named, opens = _read("".join(WHOLE) + head[: head.index("unique")] + _record("START", 7, 5.0))
     assert named == 1 and _used(opens) == ({"a.bst"}, {"b.bst"})
     _, opens = _read("".join(WHOLE) + head[: head.index("bst") + 1] + _record("START", 7, 5.0))
@@ -195,6 +240,11 @@ def test_a_record_run_on_from_a_cut_one_is_read_as_its_own(tmp_path):
         (tmp_path / "t.log").write_text(cut[:at] + after, encoding="utf-8")
         with open(tmp_path / "t.log", encoding="utf-8") as handle:
             events = list(tracer.stream_trace_events(handle))
+        if cut[:at].endswith("cc "):  # as argv reads: kept, and no set is trusted beside it
+            assert [e["pid"] for e in events] == [4] and _read(cut[:at] + after + "".join(WHOLE))[1]["a.bst"][
+                "unnamed_cuts"
+            ]
+            continue
         assert [(e["pid"], e["element"], e["cmd"]) for e in events] == [(5, "f.bst", "/usr/bin/cc x.c")], cut[:at]
         store, _, counts, parsed = tracer.shard_records(str(tmp_path / "t.log"))
         assert parsed == 1 and counts["unreadable"] == 1, cut[:at]

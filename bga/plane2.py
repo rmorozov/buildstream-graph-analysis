@@ -172,6 +172,12 @@ DESTINATIONS = {
         "reader needs; the per-element breakdown is for diagnosing a "
         "capture, which is `bga doctor`'s job.",
     ),
+    "lost_records": (
+        TERMINAL,
+        "",
+        "The files of this capture whose copy failed, by name; the "
+        "figures read from one are null or withheld. Absent when none did.",
+    ),
     "unreadable": (
         TERMINAL,
         "",

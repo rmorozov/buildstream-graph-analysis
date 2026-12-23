@@ -38,6 +38,7 @@ def _plane2_report(tmp_path):
     hook = compile_hook(str(build))
     project = tmp_path / "project"
     (project / "elements").mkdir(parents=True)
+    (project / "project.conf").write_text("name: probe\nelement-path: elements\n")
     (project / "elements" / "probe.bst").write_text(
         "kind: manual\nconfig:\n  build-commands:\n    - never-run-binary --flag\n"
     )

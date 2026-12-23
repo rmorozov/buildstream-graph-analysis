@@ -18,7 +18,7 @@ from tools.native_trace.bwrap_shim import element_from_build_root, extract_eleme
 
 
 def _project(tmp_path, names, element_path=None):
-    (tmp_path / "project.conf").write_text("name: x\n" + (f"element-path: {element_path}\n" if element_path else ""))
+    (tmp_path / "project.conf").write_text(f"name: x\nelement-path: {element_path or 'elements'}\n")
     root = tmp_path / (element_path or "elements")
     for name in names:
         path = root / name

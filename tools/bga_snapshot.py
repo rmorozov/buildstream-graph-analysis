@@ -593,20 +593,26 @@ def _compress_raw_log(snapshot: str) -> None:
     says so, rather than raising.
     """
     plain, packed = os.path.join(snapshot, RAW_LOG_NAME[:-3]), os.path.join(snapshot, RAW_LOG_NAME)
+    partial = packed + ".partial"
     if not os.path.exists(plain):
         return
     try:
         try:
             with (
                 open(plain, "rb") as source,
-                gzip.open(packed, "wb", compresslevel=RAW_LOG_COMPRESSLEVEL) as target,
+                open(partial, "wb") as raw,
+                # A reader picks the `.gz` over the plain log, so it has its name only once whole.
+                gzip.GzipFile(
+                    filename=os.path.basename(plain), mode="wb", fileobj=raw, compresslevel=RAW_LOG_COMPRESSLEVEL
+                ) as target,
             ):
                 shutil.copyfileobj(source, target, length=1024 * 1024)
+            os.replace(partial, packed)
             os.remove(plain)
         except BaseException:
-            if os.path.exists(plain):  # the archive is a part of it, or its twin
+            for path in (partial, *([packed] if os.path.exists(plain) else [])):  # a part of the log, or its twin
                 with contextlib.suppress(OSError):
-                    os.remove(packed)
+                    os.remove(path)
             raise
     except OSError as error:
         print(
@@ -1046,7 +1052,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             file=sys.stderr,
         )
         _close_tail(snapshot)
-        return build_exit
+        return build_exit or int(lost_a_record)
 
     run_dir = os.path.join(snapshot, RUN_SUBDIR)
     from . import bst_native_build_tracer as tracer

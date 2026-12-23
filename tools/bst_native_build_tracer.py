@@ -472,14 +472,24 @@ def _naming(target: str):
 
 @contextlib.contextmanager
 def _book(target: str, failed: Optional[list]):
-    """UX-1827: one write of the teardown; its error is named and kept in `failed` (None raises it), ending no other."""
+    """UX-1827: one write of the teardown; `(target, error)` is kept in `failed` (None raises it), ending no other.
+
+    A failed one leaves no file: neither half of this run's book nor an earlier run's may be read as the whole."""
     try:
         with _naming(target):
             yield
     except Exception as error:
+        _discard(target)
         if failed is None:
             raise
-        failed.append(error)
+        failed.append((target, error))
+
+
+def _discard(target: str) -> None:
+    """Remove a regular file, through a link; never a device."""
+    with contextlib.suppress(OSError):
+        if stat.S_ISREG(os.stat(target).st_mode):
+            os.remove(os.path.realpath(target))
 
 
 @contextlib.contextmanager
@@ -2087,9 +2097,7 @@ def _copy_regular(source: str, target: str) -> bool:
             shutil.copyfileobj(handle, out)
             out.flush()
         except OSError:
-            if stat.S_ISREG(os.fstat(out.fileno()).st_mode):  # UX-1827: half a book must not be read as the whole
-                with contextlib.suppress(OSError):
-                    os.remove(target)
+            _discard(target)  # UX-1827: one of a directory's files, which `_book` does not name
             raise
     return True
 
@@ -3348,6 +3356,7 @@ def run_traced_build(
     admission_status_path: Optional[str] = None,
     model=None,
     show_beside: Optional[ShowBeside] = None,
+    lost_books: Optional[list] = None,
 ) -> int:
     """Run cmd (a real `bst` invocation) with the bwrap shim + LD_PRELOAD
     hook active, writing raw START/END lines to raw_log_path. Returns
@@ -3363,6 +3372,8 @@ def run_traced_build(
     `tools/native_trace_to_chrome_trace.py`'s combined mode. `None` (the
     default) reproduces this function's own prior plain-`subprocess.run`
     behavior exactly, unchanged.
+
+    `lost_books` (UX-1827), when given, takes `(target, error)` per teardown write that failed.
 
     `jobserver` (UX-679): a GNU jobserver's token count (its ceiling,
     the pool's capacity), or `None` for off. When given, a FIFO is
@@ -3756,7 +3767,8 @@ def run_traced_build(
             env.pop("BST_TRACE_WRAPPER_MODE", None)
 
         interrupted = False
-        failed: list[Exception] = []  # UX-1827: each teardown write that failed, in order
+        returncode: Optional[int] = None
+        failed = [] if lost_books is None else lost_books  # UX-1827: each teardown write that failed, in order
 
         def copy_out(interrupts):
             """Move everything the shim wrote out of the scratch.
@@ -3919,9 +3931,9 @@ def run_traced_build(
                                     (admission_pool_size, admission_ranking_source, captured_jobserver_ledger),
                                     failed,
                                 )
-                            for error in failed:  # said here: a refused raw log or a failed stop may be what is raised
-                                print(f"Warning: a record of this capture was lost: {error}", file=sys.stderr)
-                            fault = fault or next((error for error in failed if isinstance(error, OSError)), None)
+                            for target, error in failed:  # said here: a refused raw log may be what is raised
+                                print(f"Warning: a record of this capture was lost: {target}: {error}", file=sys.stderr)
+                            fault = fault or next((error for _, error in failed if isinstance(error, OSError)), None)
                     if halted is not None:
                         raise halted
                     # UX-883: the elements UX-878's compiler-safe scrub silently
@@ -3944,13 +3956,17 @@ def run_traced_build(
                             print(line, file=sys.stderr)
         except BaseException as error:
             if not interrupted and owner.first is None:  # a bare interrupt after `torn` is converted by the `with`
-                raise
+                if not failed or returncode is None or refused[0] or not isinstance(error, Exception):
+                    raise
+                short = BookRefused(failed[0][1], returncode)  # the earlier failure, and the build's report with it
+                getattr(short, "add_note", len)(f"and the teardown failed: {error}")
+                raise short from error
             fault = fault or (error if isinstance(error, OSError) else None)
             # UX-1526: a teardown that fails after an interrupt is its cause, never its replacement
             raise CaptureInterrupted(_CAPTURE_INTERRUPTED, raw_log_refused=refused[0], fault=fault) from error
         finally:
             sensors.close()
-        first = failed[0] if failed else None
+        first = failed[0][1] if failed else None
         if interrupted or owner.first is not None:  # a signal no span raised still stopped this capture
             raise CaptureInterrupted(_CAPTURE_INTERRUPTED, raw_log_refused=refused[0], fault=fault) from first
         if refused[0]:
@@ -4013,7 +4029,10 @@ def _sched_fields(rusage: dict) -> dict:
 # so one parser reads both. UX-865: `relative=`/`dirfd=` appended the
 # same way, for the same reason.
 #: UX-1611/UX-1610: a record's head inside a line: the append after a cut record runs on from it.
-_RECORD_HEAD_RE = re.compile(r"(?:START|END) pid=\d+ ppid=-?\d+ ts=[\d.]+ |OPENS pid=\d+ element=\S+ (?:inv=|unique=)")
+_RECORD_HEAD_RE = re.compile(
+    r"(?:START|END) pid=\d+ ppid=-?\d+ ts=\d+\.\d{9} element=\S+ |OPENS pid=\d+ element=\S+ (?:inv=|unique=)"
+)
+_WORD_STARTS = " \t'\"\\"
 
 
 def _spliced_at(line: str) -> int:
@@ -4023,12 +4042,16 @@ def _spliced_at(line: str) -> int:
         at = line.find(" pid=", at + 1)  # past the line's own head
     if at < 0:
         return -1
-    found = _RECORD_HEAD_RE.search(line, 1)
-    return found.start() if found else -1
+    cmd = line.find(" cmd=")
+    for found in _RECORD_HEAD_RE.finditer(line, 1):
+        at = found.start()
+        if not 0 <= cmd < at or line[at - 1] not in _WORD_STARTS:  # a head that starts a word of `cmd=` is argv
+            return at
+    return -1
 
 
-#: UX-1611: what a header cut after its element still names.
-_CUT_OPENS_HEADER_RE = re.compile(r"^OPENS pid=\d+ element=(\S+) (?:inv=(\S+) )?")
+#: UX-1611: what a header cut after its element and sandbox still names: a junctioned element's name needs both.
+_CUT_OPENS_HEADER_RE = re.compile(r"^OPENS pid=\d+ element=(\S+) (?:inv=(\S+) |(?=unique=))")
 
 _OPENS_HEADER_RE = re.compile(
     r"^OPENS pid=(\d+) element=(\S+)(?: inv=(\S+))? unique=(\d+) dropped=(\d+)"
@@ -4159,8 +4182,8 @@ class OpensReader:
         self._keys: dict[tuple[str, Optional[str]], dict] = {}
         self._entry: dict = {}
         self.cut_blocks = 0  # UX-1611: blocks whose paths are not all there
-        # Cuts that may have cost any element a block: a header cut before its element, and a START or END,
-        # too short for a kill to cut, so the disk was full and a block written then left nothing at all.
+        # Cuts that may have cost any element a block: a header cut before its element; a START or END, too short
+        # for a kill to cut, so the disk was full and a block written then left nothing; and the log's last block.
         self.unnamed_cuts = 0
         self._ended = False
 
@@ -4192,6 +4215,8 @@ class OpensReader:
                 self.unnamed_cuts += 1
                 continue
             if raw.startswith(("START ", "END ")):
+                if raw.find(" pid=", 6) > 0 and _RECORD_HEAD_RE.search(raw, 6):
+                    self.unnamed_cuts += 1  # argv, or a cut that fell on a space: read as argv, trusted for no set
                 yield raw
                 continue
             remaining = self._header(raw)
@@ -4232,6 +4257,7 @@ class OpensReader:
             self._add(paths)
             if len(paths) + held < remaining:
                 self._cut(self._entry)
+                self.unnamed_cuts += not pending  # the log ends here: on a full disk every later block is lost whole
 
     def _cut(self, entry: dict) -> None:
         """UX-1611: a block short of its `unique=`: its element's read set is not whole."""
@@ -4283,6 +4309,7 @@ class OpensReader:
         if match is None or (self._ended and not raw.endswith("\n")):
             if raw.startswith("OPENS ") or (self._ended and not raw.endswith("\n") and _is_a_stub(raw, "OPENS ")):
                 self._cut_header(raw)
+                self.unnamed_cuts += not raw.endswith("\n")  # the log ends here, as inside a block
             return 0
         pid, element, invocation, unique, dropped, _part, relative, dirfd, img = match.groups()
         self._entry = entry = self._block_of(element, invocation)
@@ -4470,7 +4497,7 @@ def _parse_event_head(line: str):
         try:
             rusage[key] = int(value) if key in _RUSAGE_INT_KEYS else float(value)
         except ValueError:
-            break
+            return None  # UX-1682: `cmd=` lies past it, and would read as none
         remaining = candidate
 
     cmd = remaining[4:] if remaining.startswith("cmd=") else ""
@@ -4542,11 +4569,16 @@ def _is_a_stub(line: str, *heads: str) -> bool:
     return bool(line) and any(line.startswith(head) or head.startswith(line) for head in heads)
 
 
+_HEADS = ("START ", "END ", "OPENS ")
+
+
 def _last_record(line: str) -> tuple[str, int]:
     """UX-1610: the record a line ends in, and how many cut START/ENDs it ran on from.
 
     A path's or an OPENS header's cut is `OpensReader`'s to count."""
     cut = 0
+    if line.startswith(_HEADS) and line.find(" pid=", 6) < 0:
+        return line, cut
     while (at := _spliced_at(line)) >= 0:
         cut += line[:1] != "/" and not _is_a_stub(line[:at], "OPENS ")
         line = line[at:]
@@ -5278,6 +5310,22 @@ def _dump_report(path, report, model):
         return wrap.write(path, report, model.final_stamp())
     with open(path, "w", encoding="utf-8") as f:
         json.dump(report, f, indent=2)
+
+
+def _report_kept(path: str, report: dict, model) -> bool:
+    """UX-1827: the report under its own name whole or not at all; a refused one is said, and the text still prints."""
+    whole = os.path.realpath(path)
+    beside = whole + ".partial" if os.path.isfile(whole) or not os.path.exists(whole) else whole  # a device: as is
+    try:
+        _dump_report(beside, report, model)
+        if beside != whole:
+            os.replace(beside, whole)
+    except OSError as error:
+        if beside != whole:
+            _discard(beside)
+        print(f"Warning: the report could not be written to {path} ({error}).", file=sys.stderr)
+        return False
+    return True
 
 
 def _dump_resource(output, report, model):
@@ -8723,7 +8771,7 @@ def compute_declared_vs_used(
             what = (
                 f"{cut} block(s) of its opened paths were cut short in the log"
                 if cut
-                else f"{unnamed} record(s) were cut in the log, and any element's block of opened paths may be lost there"
+                else "a record of this capture was cut or lost, and any element's opened paths may be lost with it"
             )
             uncovered.append(
                 {
@@ -11038,6 +11086,8 @@ def _summarize_records(
             with _open_maybe_gzipped(raw_log_path) as handle:
                 reader = read_opens(handle)
         unreadable["opens_blocks"] = reader.cut_blocks
+        if unreadable["invocation_rows"] or (invocation_log_path and not os.path.exists(invocation_log_path)):
+            reader.unnamed_cuts += 1  # UX-2632: a sandbox with no row keeps its opens under the wrong element's name
         opens_by_element = reader.finish(resolved)
     if any(unreadable.values()):
         report["unreadable"] = unreadable
@@ -11723,6 +11773,8 @@ def _format_text(report: dict) -> str:
     if report.get("open_records_note"):
         lines.append(f"  ({report['open_records_note']})")
     lines.extend(_format_unreadable(report.get("unreadable") or {}))
+    if report.get("lost_records"):
+        lines.append(f"Lost, their copy failed: {', '.join(report['lost_records'])} - no figure is read from them.")
     if report["wall_span_s"] is not None:
         lines.append(f"Wall span: {report['wall_span_s']:.3f}s")
     lines.append("By binary:")
@@ -12915,6 +12967,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         # `UX-893`: an intermediate in scratch, never in the snapshot.
         cpu_samples_path = _cpu_samples_path(args)
         interrupted = short_book = False
+        lost_books: list = []
         # UX-841: resolved once, here - `run_traced_build` and the report
         # both need the same answer, and `auto` shells out only once.
         jobserver_auth = jobserver_auth_style(args.jobserver_auth) if args.jobserver else None
@@ -13028,6 +13081,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 admission_status_path=admission_status_path,
                 model=model,
                 show_beside=beside,
+                lost_books=lost_books,
             )
         except CaptureInterrupted as stop:
             if stop.raw_log_refused:
@@ -13143,6 +13197,9 @@ def main(argv: Optional[list[str]] = None) -> int:
                         file=sys.stderr,
                     )
                 report["wrapped_command_exit_code"] = returncode
+                lost = {target for target, _error in lost_books}
+                if lost:  # UX-1827: no figure below may be read from one of these as if it had been empty
+                    report["lost_records"] = sorted(os.path.basename(target) for target in lost)
                 # UX-1082: `{"sha256": ..., "elements": N}` from the build's
                 # own `Pipeline` block, or `None` ("unread") - comparable
                 # against another capture's own field. Not a `jobserver*`
@@ -13183,6 +13240,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                             "element_ends": element_ends,
                             "held_invocations": held_invocations,
                             "psi_withdraw_counter": count_memory_psi_withdraws,
+                            "lost": lost,
                         }
                     )
                 )
@@ -13196,8 +13254,10 @@ def main(argv: Optional[list[str]] = None) -> int:
                 report["jobserver_seed_bound"] = jobserver_seed_bound
                 if isinstance(cmd, Launched):
                     report["bst_patch"], report["bst_patch_version"] = args.bst_patch, bst_patch_version
-                report_escapes(report, args.jobserver, raw_log_path, jobserver_ledger_path, jsgate_state_path)
-                _dump_report(args.output, report, model)
+                read_ledger = args.jobserver if jobserver_ledger_path not in lost else None
+                report_escapes(report, read_ledger, raw_log_path, jobserver_ledger_path, jsgate_state_path)
+                if not _report_kept(args.output, report, model):
+                    last_short_build_exit, short_book = returncode, True
                 # UX-296: and the two capacity scalars the store's aggregate
                 # needs, beside it. Written here because here is the one
                 # moment the report is already in memory - every reader that
@@ -13244,7 +13304,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                         from bga.plane2 import apply_resolved_widths, resolved_widths
 
                         if apply_resolved_widths(report, resolved_widths(os.path.join(args.run_dir, "graph.json"))):
-                            _dump_report(args.output, report, model)
+                            _report_kept(args.output, report, model)
             if args.json:
                 print(json.dumps(report, indent=2))
             else:

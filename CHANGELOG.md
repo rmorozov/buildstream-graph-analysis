@@ -90,8 +90,8 @@ a new key, and the build time above them (`UX-1807`). `run-context/v9` gains `ar
 stdout a full disk refuses exits `1` where it exited `0`, and one whose terminal closes exits `129` with its status
 files written (`UX-1931`). A `project.conf` with no `element-path` is read as BuildStream reads it, from the project's
 own directory, so its elements are named `elements/x.bst` where they were `x.bst` (`UX-2510`). A capture whose build
-finished but which lost one of its records to a full disk now writes its report, names the record and exits `1`
-(`UX-1827`); a log cut short is read, `unreadable` counts what was left out, and unused-dependency verdicts it could
+finished but which lost one of its records to a full disk now writes its report, names the record in `lost_records`,
+reads no figure from it and exits `1` (`UX-1827`); a log cut short is read, `unreadable` counts what was left out, and unused-dependency verdicts it could
 make false are withheld (`UX-1611`, `UX-1682`, `UX-2632`).
 
 ```text state

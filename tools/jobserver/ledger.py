@@ -249,14 +249,14 @@ def _unread_waits(why: str) -> dict:
     return {"by_element": {}, "unmeasured": None, "unmapped": None, "malformed": None, "unreadable": why}
 
 
-def _blank_unread(block: dict) -> None:
+def _blank_unread(block: dict, why: str = "another pass") -> None:
     """Every ledger figure in `block` withheld, each keeping the reason its own pass gave (UX-1641 breaker)."""
     if "unreadable" not in block["jobserver_shares"]:
-        block.update(_unread_reductions("another pass"))
+        block.update(_unread_reductions(why))
     block["jobserver_tokens_by_element"] = block["jobserver_tokens_unmapped"] = None
     for key, unread in (("jobserver_holds", _unread_holds), ("jobserver_waits", _unread_waits)):
         if "unreadable" not in block[key]:
-            block[key] = unread("another pass")
+            block[key] = unread(why)
 
 
 def _width_series(events: list, end_us: Optional[int] = None, relays: Optional["_RelayPeaks"] = None) -> tuple:
@@ -1163,6 +1163,14 @@ def _jobserver_pool_block(capture: dict) -> Optional[dict]:
         "decisions": decisions,
         **summarize_jobserver_books(jobserver_ledger_path if capture["jobserver_pool_mode"] == "dynamic" else None),
     }
+    lost = capture.get("lost") or frozenset()
+    if jobserver_ledger_path in lost:
+        pool.update(dict.fromkeys(("moves", "pool_min", "pool_max", "leaks", "tokens_refilled")))
+        rss_withheld = psi_memory_withdraws = None
+    if jobserver_status_path in lost:
+        pool["controller_stopped"] = None
+    if broker_status_path in lost:
+        memory_withheld = None
     if plan_path and broker_status_path and os.path.exists(broker_status_path):
         with open(broker_status_path, encoding="utf-8") as handle:
             broker_status = json.load(handle)
@@ -1206,12 +1214,15 @@ def report_block(capture: dict) -> dict:
     `broker_status_path`, `element_kinds_present`,
     `jobserver_decisions_path`, `jobserver_wrappers`, `pid_to_element`,
     `tool_pids`, `element_ends`, `psi_withdraw_counter`,
-    `admission_status_path` - the last five optional; UX-2187: `held_invocations`, also optional. Everything this
+    `admission_status_path` - the last five optional; UX-2187: `held_invocations`, and UX-1827's
+    `lost` (the paths whose copy failed), also optional. Everything this
     module cannot read itself (the wrapper probe, the raw log's pid/tool
     maps, the memory-PSI withdraw count) is passed in already read,
     since this module never reaches the tracer or `bga` for them."""
     jobserver = capture["jobserver"]
     jobserver_ledger_path = capture["jobserver_ledger_path"]
+    lost = capture.get("lost") or frozenset()  # UX-1827: a book whose copy failed is no empty one
+    decisions = read_jobserver_decisions(capture["jobserver_decisions_path"])
     block = {
         "jobserver": jobserver,
         "jobserver_seed": capture["jobserver_seed"],
@@ -1219,10 +1230,13 @@ def report_block(capture: dict) -> dict:
         "jobserver_pool": _jobserver_pool_block(capture),
         "jobserver_admission_pool": _admission_pool_block(capture.get("admission_status_path")),
         "jobserver_kinds_read": (capture["element_kinds_present"] if jobserver else None),
-        "jobserver_decisions": read_jobserver_decisions(capture["jobserver_decisions_path"]),
+        "jobserver_decisions": None if capture["jobserver_decisions_path"] in lost else decisions,
         "jobserver_wrappers": capture["jobserver_wrappers"],
     }
-    if jobserver and jobserver_ledger_path:
+    if jobserver and jobserver_ledger_path in lost:
+        block.update(jobserver_shares={}, jobserver_holds={}, jobserver_waits={})
+        _blank_unread(block, "lost")
+    elif jobserver and jobserver_ledger_path:
         # UX-1524: each reduction streams the file; the raw rows stay in the ledger, never in plane2.json.
         with LedgerRows(jobserver_ledger_path) as rows:
             block.update(ledger_reductions(rows, capture["capacity"]))
@@ -1233,9 +1247,7 @@ def report_block(capture: dict) -> dict:
                 capture.get("element_ends"),
             )
             if by_element is not None and capture.get("held_invocations") is not None:
-                by_element, withheld = _credit_held(
-                    by_element, capture["held_invocations"], block["jobserver_decisions"]
-                )
+                by_element, withheld = _credit_held(by_element, capture["held_invocations"], decisions)
                 block["jobserver_tokens_withheld"] = withheld
             block["jobserver_tokens_by_element"] = by_element
             block["jobserver_tokens_unmapped"] = unmapped

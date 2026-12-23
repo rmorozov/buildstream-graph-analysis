@@ -34,7 +34,7 @@ GOLDEN = "tests/fixtures/golden/mixed_task_kinds"
 
 def _project(tmp_path, snapshots=("20260101T000000Z", "20260102T000000Z")):
     """A project with a `.bga` store holding `snapshots`."""
-    (tmp_path / "project.conf").write_text("name: completions\nmin-version: 2.0\n")
+    (tmp_path / "project.conf").write_text("name: completions\nmin-version: 2.0\nelement-path: elements\n")
     for stamp in snapshots:
         run = tmp_path / ".bga" / "runs" / stamp / "run"
         run.parent.mkdir(parents=True)

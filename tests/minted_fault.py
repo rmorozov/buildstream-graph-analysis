@@ -376,13 +376,36 @@ def _start(pid):
         return 0
 
 
+SETTLED_S = 0.15  # every target of a cell's kills is up by then with cores free: 0.145 s at most measured
+
+
+def _target(pattern):
+    """(N, name) of an `N:name` pattern, ("", name) of a plain one."""
+    nth, _, name = pattern.partition(":") if pattern[:1].isdigit() else ("", "", pattern)
+    return nth, name
+
+
+def _late(kills, t0):
+    """Seconds past SETTLED_S until every target of `kills` had started: under load a clock from t0 outruns them."""
+    waiting = {pattern for pattern, *_ in kills}
+    while waiting:
+        up = [_cmdline(pid) for pid in _descendants(os.getpid())]
+        for nth, name, pattern in [(*_target(pattern), pattern) for pattern in waiting]:
+            if sum(_named(name, argv) for argv in up) > int(nth or 0):
+                waiting.discard(pattern)
+        time.sleep(0.01 if waiting else 0)
+    return max(0.0, time.monotonic() - t0 - SETTLED_S)
+
+
 def _kill_at(kills, t0, out):
-    """Each (pattern, seconds[, signal]): SIGKILL (or the signal) every descendant `_named` by it, at t0 + seconds.
-    `N:pattern` is the Nth match by start (then pid: a tick is 10 ms), the same pid at each later use of it."""
+    """Each (pattern, seconds[, signal]): SIGKILL (or the signal) every descendant `_named` by it, at t0 + `_late` +
+    seconds. `N:pattern` is the Nth match by start (then pid: a tick is 10 ms), the same pid at each later use of it."""
+    out["late"] = _late(kills, t0)
+    t0 += out["late"]
     chosen = {}
     for pattern, at, *sig in sorted(kills, key=lambda kill: kill[1]):
         time.sleep(max(0.0, t0 + at - time.monotonic()))
-        nth, _, name = pattern.partition(":") if pattern[:1].isdigit() else ("", "", pattern)
+        nth, name = _target(pattern)
         found = chosen.get(pattern) or [p for p in _descendants(os.getpid()) if _named(name, _cmdline(p))]
         if nth and pattern not in chosen:
             found = chosen[pattern] = sorted(found, key=lambda p: (_start(p), p))[int(nth) : int(nth) + 1]
@@ -508,7 +531,7 @@ def drive_main(spec):
             status = trace(pid, labels, site, spec.get("kind"), keep, out)
     finally:
         watchdog.cancel()
-    out["elapsed"], out["ended"] = time.monotonic() - began, time.monotonic() - t0
+    out["elapsed"], out["ended"] = time.monotonic() - began, time.monotonic() - t0 - out.get("late", 0.0)
     out["rc"] = status if direct else _code(status)
     if spec.get("hand") and "holders" not in out:  # relay_main gone: its holder is its argv in another pid
         argv = "\0".join(spec["argv"]).encode() + b"\0"
@@ -530,7 +553,7 @@ def reap_main(spec):
         out["rc"] = proc.wait(timeout=QUIET_S)
     except subprocess.TimeoutExpired:  # still running: named by `ended`, then killed with the rest
         out["rc"] = None
-    out["ended"] = time.monotonic() - t0
+    out["ended"] = time.monotonic() - t0 - out.get("late", 0.0)
     time.sleep(max(0.0, t0 + spec.get("linger", 0) - time.monotonic()))
     peek = [p for p in _descendants(os.getpid()) if spec.get("peek") and spec["peek"] in _cmdline(p)]
     out["peeked"] = {str(p): sorted(map(int, os.listdir(f"/proc/{p}/fd"))) for p in peek}

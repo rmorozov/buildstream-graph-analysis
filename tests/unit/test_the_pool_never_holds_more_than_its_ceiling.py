@@ -1946,6 +1946,7 @@ _SITES = {
     ("PoolController._try_withdraw", "os.read"): (1, PAUSED),
     ("PoolController._init_rule", "os.set_blocking"): (1, _SETUP),
     ("PoolController._post", "os.write"): (1, "the withdraw ticket (UX-2221): the rule walk's scheduler arm faults it"),
+    ("PoolController._await_token", "select.poll"): (1, "waits for a readable vault (UX-2666): the read is paused"),
     ("PoolController._read_back", "os.read"): (
         1,
         "the withdraw ticket (UX-2221): the rule walk's scheduler arm faults it",
@@ -1955,6 +1956,7 @@ _SITES = {
         1,
         "a keeper's D (UX-2220): no token moves at it; the scheduler walk reads it",
     ),
+    ("PoolController._say_scarce", "os.pwrite"): (1, "the byte bst's floor hangs on (UX-2670): no token moves at it"),
     ("PoolController._write_gate", "open"): (1, "the gate file a relay reads (UX-1543): no token moves at it"),
     ("PoolController._write_gate", "os.replace"): (1, "the gate file a relay reads (UX-1543): no token moves at it"),
     ("Broker.__init__", "os.set_blocking"): (1, _SETUP),

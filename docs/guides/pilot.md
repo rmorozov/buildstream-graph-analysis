@@ -99,12 +99,9 @@ runs.
 ## The jobserver stays off
 
 Turn it on with `PILOT_JOBSERVER=auto`; off is `PILOT_JOBSERVER=off`.
-The pilot keeps it **off** because it changes the build being measured,
-and because its memory gate reads the host's `/proc/meminfo`, not a
-container's cgroup limit: on a container agent with `memory.max` below
-the host's RAM the gate can admit work the cgroup's OOM killer then
-kills (`UX-1282`, inferred from the code, not measured on a capped
-agent). Until `UX-1282` closes, container agents keep it off.
+The pilot keeps it **off** because it changes the build being measured.
+On a container agent its memory gate reads the tightest cgroup limit
+where that is below the host's `MemAvailable` (`UX-1282`).
 
 What it does when it is on, from [`jobserver.md`](jobserver.md) (16-core
 Graviton, cold cache, medians of 3):

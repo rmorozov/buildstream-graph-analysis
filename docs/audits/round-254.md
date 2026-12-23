@@ -8,8 +8,7 @@ fixes and chose lanes E and J to start (19:11Z); this is lane J. Every repro and
 closed        UX-1831 (a failed ledger read decides no byte), UX-2083 (an exit pays no live holder's token), UX-2043 (a
               dead relay's tokens wait for its sandbox)
 filed         UX-2730 (a close left pending by an outage takes the next sandbox's live hold, pre-existing), UX-2731 (the
-              seeded walk never asks whether a dead holder's token came home), UX-2732 (a test cell stops a relay at a fixed
-              time, seen red once in this push gate)
+              seeded walk never asks whether a dead holder's token came home)
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
@@ -32,6 +31,8 @@ process table, so an uncertain token is out for a while where it used to be paid
 - **Verifiers**: sonnet 5 holds, the blind one fewer, on weakened tests; all answered.
 - **Guard-auditor**: 30 of 34 guards can fail; two kept as proxies on purpose, one echo fixed, one tally left.
 - **Mutations**: 42 over `broker.py` and `audit.py`, each red.
+- **Push gate**: one red once, `4.2.1-nested, 0,1 closed, the sub relay held`: its SIGSTOP at 0.4 s found no relay yet. Round
+  242's timed kill, which waits for its target, is the fix, so nothing is filed.
 - **Sizes**: `broker.py` and `audit.py` grew past their cells, adopted with `--force`.
 
 ## Breaker Lows

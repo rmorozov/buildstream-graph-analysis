@@ -46,7 +46,7 @@ def _setup(tmp_path, helper, make_dir, style="fifo"):  # noqa: F811
     env = ceiling._env(tmp_path, helper, make_dir, auth, "ceiling")
     tmp = tmp_path / "t m$p"
     tmp.mkdir()
-    env.update(TMPDIR=str(tmp), BGA_WRAPPER_ACQUIRE_MS="50")
+    env.update(TMPDIR=str(tmp), MAKE_TMPDIR=str(tmp), BGA_WRAPPER_ACQUIRE_MS="50")  # make reads MAKE_TMPDIR first
     return work, fd, env, fds, tmp
 
 

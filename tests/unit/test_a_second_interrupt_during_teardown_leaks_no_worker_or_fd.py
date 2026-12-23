@@ -89,7 +89,7 @@ def test_a_second_interrupt_in_stops_handler_still_stops_the_worker(tmp_path):
 
 
 def _as_the_tracer_does(_signum, _frame):
-    raise KeyboardInterrupt  # `_sigterm_is_an_interrupt`'s `on_term`
+    raise KeyboardInterrupt  # a caller's own handler, with no `capture_owner`
 
 
 @pytest.mark.parametrize("sig", [signal.SIGINT, signal.SIGTERM])

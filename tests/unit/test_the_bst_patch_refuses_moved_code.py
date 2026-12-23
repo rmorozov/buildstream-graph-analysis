@@ -12,11 +12,18 @@ import fcntl
 import importlib.metadata
 import json
 import os
+import pathlib
 import py_compile
 import re
+import shutil
+import signal
 import stat
 import subprocess
 import sys
+import tempfile
+import threading
+import time
+import types
 
 import pytest
 
@@ -87,7 +94,7 @@ def selftest():
     _mark("selftest")
 
 
-def install(vault_fd, ledger, audited, tickets=None):
+def install(vault_fd, ledger, audited, tickets=None, builds=None):
     if os.environ.get("FAIL_INSTALL"):
         raise RuntimeError("boom")
     from buildstream._scheduler.queues.buildqueue import BuildQueue
@@ -465,10 +472,129 @@ class TestThePreflightRunsCheckModeFirst:
         with pytest.raises(bst_patch.Refused, match=r"did not finish in 0\.3 s"):
             run()
 
+    def test_an_interrupt_in_the_child_before_its_exec_is_refused_in_one_line(self, tmp_path, monkeypatch):
+        """The child still has CPython's INT handler there, so `subprocess` raises for it."""
+        run, seen = self._preflight(tmp_path, "exit 0\n")
+        child = tmp_path / "child"
+
+        def paused(*_):
+            (tmp_path / "part").write_text(str(os.getpid()))
+            os.rename(tmp_path / "part", child)
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                time.sleep(0.01)
+
+        def interrupt():
+            deadline = time.monotonic() + 30
+            while not child.exists() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            os.kill(int(child.read_text()), signal.SIGINT)
+
+        monkeypatch.setattr(bst_patch.ctypes, "CDLL", lambda _: types.SimpleNamespace(prctl=paused))
+        sender = threading.Thread(target=interrupt)
+        before = signal.signal(signal.SIGINT, signal.default_int_handler)
+        try:
+            sender.start()
+            with pytest.raises(bst_patch.Refused) as refused:
+                run()
+        finally:
+            signal.signal(signal.SIGINT, before)
+            sender.join()
+        assert str(refused.value) == "bga: --bst-patch: the check run did not start: Exception occurred in preexec_fn."
+        assert not seen.exists()
+
     def test_an_interpreter_that_cannot_start_is_refused(self, tmp_path):
         run, _ = self._preflight(tmp_path, "exit 0\n", shebang="#!/nonexistent/interpreter")
         with pytest.raises(bst_patch.Refused, match="the check run did not start"):
             run()
+
+
+NO_SETID = "no setid exec changes an id here: no second group, a nosuid tmp, or no_new_privs"
+
+
+def _setid_works(where):
+    """Whether an exec of a setid file under `where` changes this process's ids at all."""
+    with open("/proc/self/status", encoding="utf-8") as handle:
+        return "NoNewPrivs:\t0\n" in handle.read() and not os.statvfs(where).f_flag & os.ST_NOSUID
+
+
+class TestThePreflightRefusesAnInterpreterTheDeathSignalNeverReaches:
+    """UX-2233: read from the kernel, for no mode bit or id says it: a killed keeper would leave such a bst running."""
+
+    REASON = (
+        "bga: bst-patch: refused: the keeper's death signal did not reach {} (setuid, setgid, file capabilities, or a "
+        "wrapper that forks), so bst would outlive a killed keeper"
+    )
+
+    @pytest.fixture
+    def check(self, tmp_path, launcher, monkeypatch):
+        """`check(mode, uid, gid, script_mode)`: a pip `bst` over a copy of this Python, and its preflight. All of it
+        sits where another uid may read it, so a setuid interpreter gets as far as the check."""
+        table = f"DIGESTS = json.loads({_digests(launcher, _stub(tmp_path / 'ok')).read_text()!r})\n"
+        source = launcher.read_text()
+        assert source.count('\nif __name__ == "__main__":') == 1
+        launcher.write_text(source.replace('\nif __name__ == "__main__":', f'\n{table}\nif __name__ == "__main__":'))
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            root.chmod(0o755)
+            shutil.copytree(launcher.parent, root / "jobserver")
+            shutil.copytree(tmp_path / "ok", root / "ok")
+            monkeypatch.setattr(bst_patch, "__file__", str(root / "jobserver" / "bst_patch.py"))
+            env = {**os.environ, "PYTHONHOME": sys.base_prefix, "PYTHONPATH": str(root / "ok"), "MARK": os.devnull}
+
+            def run(mode=0o755, uid=-1, gid=-1, script_mode=0o755, wrapper=None):
+                python = shutil.copy(os.path.realpath(sys.executable), str(root / "python3.12"))
+                shebang = python
+                if wrapper is not None:
+                    shebang = str(root / "wrap" / "python3")
+                    _script(root / "wrap" / "python3", "#!/bin/sh", body=wrapper.format(python))
+                script = _script(root / "venv" / "bst", f"#!{shebang}")
+                for path, bits in ((python, mode), (script, script_mode)):
+                    os.chown(path, uid, gid)
+                    os.chmod(path, bits)
+                return python, lambda: bst_patch.preflight([str(script), "build", "x.bst"], env, str(root))
+
+            yield run
+
+    def test_an_interpreter_setgid_to_another_group_is_refused_in_one_line(self, tmp_path, check):
+        group = 65534 if os.geteuid() == 0 else next((gid for gid in os.getgroups() if gid != os.getegid()), None)
+        if group is None or not _setid_works(tempfile.gettempdir()):
+            pytest.skip(NO_SETID)
+        python, preflight = check(0o2755, gid=group)
+
+        with pytest.raises(bst_patch.Refused) as refused:
+            preflight()
+        assert str(refused.value) == self.REASON.format(python)
+
+    def test_an_interpreter_setuid_to_another_user_is_refused_in_one_line(self, check):
+        """In a tmp that user cannot enter, or a Python it cannot read, the one line is the interpreter's own."""
+        if os.geteuid() != 0:
+            pytest.skip("needs root")
+        if not _setid_works(tempfile.gettempdir()):
+            pytest.skip(NO_SETID)
+        _, preflight = check(0o4755, uid=65534)
+
+        with pytest.raises(bst_patch.Refused) as refused:
+            preflight()
+        assert len(str(refused.value).splitlines()) == 1
+
+    def test_an_interpreter_behind_a_wrapper_that_forks_is_refused_with_the_same_line(self, check):
+        python, preflight = check(wrapper='"{}" "$@"\nexit $?\n')
+
+        with pytest.raises(bst_patch.Refused) as refused:
+            preflight()
+        assert str(refused.value) == self.REASON.format(python)
+
+    @pytest.mark.parametrize(
+        "kept",
+        [{"mode": 0o2755}, {"script_mode": 0o2755}, {"wrapper": 'exec "{}" "$@"\n'}],
+        ids=["setgid to our own group", "a setgid script", "a wrapper that execs"],
+    )
+    def test_one_that_keeps_the_signal_passes(self, check, kept):
+        _, preflight = check(gid=os.getegid(), **kept)
+
+        _, version = preflight()
+        assert version == "2.8.2"
 
 
 class TestTheSwitchAbsentRunsStock:

@@ -1,8 +1,8 @@
 # UX-2715: a string at a path the policy calls a measurement travels unread
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** lane E's real exports, round 253, 2026-12-22 | **Serves:** R5 | **Topic:** capture | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** lane E's real exports, round 253, 2026-12-22 | **Serves:** R5 | **Topic:** capture | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_every_exported_value_path_declares_what_it_discloses.py`
 
 ## Motivation
 
@@ -17,6 +17,20 @@ surfaces: `bga/disclosure.py`'s class C, its paths that hold words
 input classes: a number, a boolean, null, a string
 journey: `capture` -> `bundle --anonymize`
 guards: a string at a class C path is a gap
+
+## Decision
+
+```text
+Route:     `_refused` admits only a number, a boolean or null at class C, and the export's `_leaf` refuses a string there
+           too. Two kinds of path did hold words: `cache_capacity.*_declared` (`50%`, `infinity`) and the invocation ids (`4121`,
+           `None`), each now a class B vocabulary.
+Files:     bga/disclosure.py bga/bundle.py
+Size:      35
+Guard:     test_every_exported_value_path_declares_what_it_discloses.py
+Mutation:  admit a string at class C, in either place
+Class:     product (R5)
+Invariant: none
+```
 
 ## Required Fix
 

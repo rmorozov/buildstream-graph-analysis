@@ -1,5 +1,5 @@
 """UX-2063 (breaker build pass): jsgate's `__open_2` forwards to glibc's own, so a fortified open keeps its abort
-and the hook ahead of jsgate records only what it recorded without jsgate."""
+and the hook ahead of jsgate records only what it recorded without jsgate. UX-2392: a GNU make's fortified openat of a FIFO is lifted off a closed stdio fd as its open is."""
 
 import os
 import subprocess
@@ -48,3 +48,34 @@ def test_the_hook_records_the_same_opens_with_jsgate_behind_it(built, preload, t
     done = _run(built, paths, str(built / "fort.c"), "0", **env)
     assert done.returncode == 0, done.stderr
     assert "unique=1 " in log.read_text(), log.read_text()
+
+
+MAKE = """#define _GNU_SOURCE
+#include <fcntl.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+const char *marks[] = {"GNU Make", "jobserver-auth"};
+int main(int c, char **v) {
+    mkfifo(v[1], 0600);
+    int flags = atoi(v[2]), at = strcmp(v[3], "openat") ? open(v[1], flags) : openat(AT_FDCWD, v[1], flags);
+    return at < 0 || marks[0][0] != 'G' ? 99 : at;
+}
+"""
+
+
+@pytest.mark.parametrize("call", ["open", "openat"])
+@pytest.mark.parametrize("fd", [0, 1, 2])
+def test_a_makes_fortified_open_of_a_fifo_lands_above_stdio(built, tmp_path, call, fd):
+    cc, _ = prebuilt.compiler()
+    (tmp_path / "make.c").write_text(MAKE)
+    argv = [*cc, "-O2", "-D_FORTIFY_SOURCE=2", "-o", str(tmp_path / "make"), str(tmp_path / "make.c")]
+    done = subprocess.run(argv, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert b"__openat_2" in (tmp_path / "make").read_bytes(), "this compiler did not fortify openat()"
+    env = dict(os.environ, LD_PRELOAD=str(built / "jsgate.so"))
+    flags = str(os.O_RDWR | os.O_NONBLOCK)
+    done = subprocess.run(
+        [str(tmp_path / "make"), "ff", flags, call], cwd=tmp_path, env=env, preexec_fn=lambda: os.close(fd)
+    )
+    assert 3 <= done.returncode < 99, f"the FIFO landed on fd {done.returncode}"

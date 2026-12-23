@@ -433,6 +433,8 @@ class _Anonymizer:
         head, key, pmap = klass[0], self.key, self.pmap
         if head == "B":
             return self._public(klass[2:], value)
+        if head == "C" and not disclosure.measures(value):
+            raise BundleError(f"{self.policy} {pattern}: words at a path declared a measurement")
         hostname = head == "D" and (self.policy, pattern) in _HOSTNAME_PATHS
         if head == "C" or (head == "D" and not hostname) or (head == "A" and not isinstance(value, str)):
             return self._verbatim(value, versions=head == "D")

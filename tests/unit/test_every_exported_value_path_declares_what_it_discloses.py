@@ -275,3 +275,44 @@ def test_every_key_the_tracer_sets_on_its_report_is_named():
     assert {"cache_key_set", "bst_patch_version", "jobserver_escapes"} <= keys
     named = {re.split(r"[.\[]", pattern)[0] for pattern in disclosure.POLICIES["plane2/v4"]}
     assert not keys - named
+
+
+def _measured(node: dict, path: str = ""):
+    """Each class C leaf of a compiled policy, and its path."""
+    for step, child in node.items():
+        if step != ".":
+            yield from _measured(child, f"{path}.{step}")
+        elif child == "C":
+            yield path, node
+
+
+@pytest.mark.parametrize("policy", sorted(disclosure.POLICIES))
+def test_words_at_a_measured_path_are_a_gap(policy):
+    """UX-2715: a producer that starts to write text beside a count would send it verbatim."""
+    for path, node in _measured(disclosure.compile_policy(disclosure.POLICIES[policy])):
+        for words in ("no such device: /srv/falcon", "12", ""):
+            assert len(list(disclosure.walk(node, words, path))) == 1, (path, words)
+        for measure in (12, 0.5, False, None):
+            assert list(disclosure.walk(node, measure, path)) == [], (path, measure)
+
+
+def test_the_policies_hold_measured_paths():
+    assert sum(len(list(_measured(disclosure.compile_policy(p)))) for p in disclosure.POLICIES.values()) > 300
+
+
+@pytest.mark.parametrize(
+    "vocab,value,admitted",
+    [
+        ("invocation", "4121", True),
+        ("invocation", "None", True),
+        ("invocation", "falcon", False),
+        ("cache_size", "50%", True),
+        ("cache_size", "50G", True),
+        ("cache_size", "1.5T", True),
+        ("cache_size", "infinity", True),
+        ("cache_size", 5 * 10**9, True),
+        ("cache_size", "50G on /srv/falcon", False),
+    ],
+)
+def test_the_words_two_measured_paths_did_hold(vocab, value, admitted):
+    assert disclosure.VOCABULARIES[vocab].admits(value) is admitted

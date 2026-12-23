@@ -14,10 +14,11 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 TRACER = (REPO / "tools/bst_native_build_tracer.py").read_text(encoding="utf-8")
 
 
-def _export(tmp_path, finding):
-    def plant(report):
-        report["per_element_parallelism"][0]["findings"] = [finding]
+def _finding(finding):
+    return lambda report: report["per_element_parallelism"][0].update(findings=[finding])
 
+
+def _export(tmp_path, plant):
     snapshot = _snapshot(tmp_path / "project", "macro_micro", {"plane2.json": plant})
     pmap = anonymize.PseudonymMap(str(tmp_path / "anon" / "map.json"))
     path, _ = bundle.export_anonymized(
@@ -31,13 +32,24 @@ def _export(tmp_path, finding):
     ["overlap_exceeds_granted_width", "pinned_to_one_job", "granted_width_unknown", "underachieved_requested_jobs"],
 )
 def test_a_capture_with_the_finding_exports_and_keeps_it(finding, tmp_path):
-    rows = _export(tmp_path, finding)["per_element_parallelism"]
+    rows = _export(tmp_path, _finding(finding))["per_element_parallelism"]
     assert [finding] in [row["findings"] for row in rows]
 
 
 def test_an_id_no_producer_writes_refuses(tmp_path):
     with pytest.raises(bundle.BundleError, match="not on its allowlist"):
-        _export(tmp_path, "falcon_width")
+        _export(tmp_path, _finding("falcon_width"))
+
+
+def test_an_element_scored_against_its_granted_width_exports(tmp_path):
+    """UX-2715: `jobs_denominator` holds a word once a capture's graph grants an element a width."""
+
+    def scored(report):
+        names = [row["element"] for row in report["per_element_parallelism"]]
+        assert plane2.apply_resolved_widths(report, dict.fromkeys(names, 4)) == len(names) > 0
+
+    rows = _export(tmp_path, scored)["per_element_parallelism"]
+    assert {row["jobs_denominator"] for row in rows} == {plane2.GRAPH_DENOMINATOR}
 
 
 def test_the_set_holds_every_id_the_producers_write():

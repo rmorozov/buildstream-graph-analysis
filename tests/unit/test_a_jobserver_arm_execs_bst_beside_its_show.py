@@ -704,7 +704,14 @@ def test_a_seeded_walk_holds_the_invariant(project, monkeypatch, seed):
         signal.signal(signal.SIGINT, previous)
 
 
-def _walk_one(proj, bst, shim_at, outcome, fault):
+@pytest.mark.parametrize("shim_at", ("before", "after"))
+@pytest.mark.parametrize("outcome", OUTCOMES)
+def test_an_interrupt_before_the_spawn_begins_no_show(project, shim_at, outcome):
+    """UX-2761: the walk's checks on the order a loaded runner took: the stop first, then the thread's spawn."""
+    assert _walk_one(*project, shim_at, outcome, "spawn", late=True).proc is None
+
+
+def _walk_one(proj, bst, shim_at, outcome, fault, late=False):
     case = (shim_at, outcome, fault)
     _mode(
         bst,
@@ -715,6 +722,9 @@ def _walk_one(proj, bst, shim_at, outcome, fault):
     beside = _beside(proj, bst)
     if outcome == "timeout":
         beside.timeout = 0.3
+    if late:
+        spawn = beside._run
+        beside._run = lambda *args, **kw: (beside._stopping.wait(10), spawn(*args, **kw))[1]
     if outcome == "raise":
         read = beside._read
         beside._read = lambda run: (read(run), (_ for _ in ()).throw(RuntimeError("thread raised")))
@@ -747,8 +757,9 @@ def _walk_one(proj, bst, shim_at, outcome, fault):
     assert not shim.is_alive(), case
     assert beside.closes == 1 and beside._fd is None, case
     assert beside.writes == (0 if outcome == "raise" else 1), (case, repr(beside.error), beside._thread.is_alive())
-    assert not beside._thread.is_alive() and beside.proc.returncode is not None, case
-    assert not beside_mod.session_pids(beside.proc.pid), case
+    assert not beside._thread.is_alive(), case
+    if beside.proc is not None:  # None: the stop came before the spawn, and none begins after it
+        assert beside.proc.returncode is not None and not beside_mod.session_pids(beside.proc.pid), case
     assert landed == (fault == "join"), case  # every show outlives 0.1 s, so the timer lands inside the join
     if shim_at == "before":
         assert out["at"] >= out["closing"], case
@@ -759,6 +770,7 @@ def _walk_one(proj, bst, shim_at, outcome, fault):
         assert refused == "max_jobs_mismatch" and "BST_TRACE_JOBSERVER" not in environ, case
     else:
         assert refused is None and environ["BST_TRACE_JOBSERVER"] == "/fifo", case
+    return beside
 
 
 def test_the_arms_script_counts_joins_and_fails_an_auto_arm_with_none(tmp_path):

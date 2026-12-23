@@ -4,7 +4,7 @@
 
 **Low:** `tools/native_trace/hook.c` · capacity
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_threads_that_open_at_once_lose_no_path.py`
 
 **Invariant:** the hook never changes the exit of the program it watches.
 
@@ -15,11 +15,41 @@ window (`ulimit -v 5000` worked before, 6,250 is needed). Since `UX-3008` an abs
 one still needs its `PATH_MAX` buffer: exit 139 on 8,192 bytes, 0 from 10,000. A window whose lock is never given back, in a sandbox
 with no table, writes a block for each open: 100,001 blocks for 5 paths opened 20,000 times.
 
+## Decision
+
+```text
+Route:     1. A relative path is joined in one of 16 static pages, each taken by one exchange; with none free, on the stack
+              as before, in a function of its own. `getcwd` writes into the same page, and the path is appended there.
+           2. The hook formats by hand (`put`), for glibc's `snprintf` takes 1.3 KiB and may be the program's own; it reads `stat` into
+              a smaller buffer; and it is linked `-z now`, for binding a symbol late takes 2.7 KiB where the CPU has AVX-512.
+           3. The writer's copy of the arena is one static buffer for the process, not one a window: taken by one
+              exchange; who does not get it writes the arena itself and marks nothing. A fork child's window is 1 MiB less address space.
+           4. A kept lock with no table: `UX-3010`'s 6.
+Rejected:  joining straight into the arena: an opener without the lock has no arena; a page per thread (4 KiB of
+             thread-local storage each, shared by a CLONE_VM child)
+Files:     tools/native_trace/hook.c, tests/unit/test_threads_that_open_at_once_lose_no_path.py
+Size:      ~60 lines of C, ~60 of tests
+Guard:     tests/unit/test_threads_that_open_at_once_lose_no_path.py - a handler that opens a relative path, and one that leaves, on
+           the smallest stack an absolute open lives on; more openers than pages
+Mutation:  in the Outcome
+Class:     product
+Invariant: the hook never changes the exit of the program it watches.
+Proof:     "is this page mine?" - the exchange that took it; a taker that never gives it back costs that page, and after 16 of
+           them a relative open needs the stack it needed before.
+Residual:  a window is still 1.3 MiB of address space, and `sent` one more for the process
+Split:     with UX-3010
+Question:  none
+```
+
 ## Decomposition
 
 surfaces: `record_relative`, `leave_window`, `install_window` in `tools/native_trace/hook.c`
 inputs: a relative path; a leave; a tight `ulimit -v`; a kept lock with no table
 gap: an instrument ends the build it watches
+
+## Attacks
+
+With `UX-3010`'s pass: its 6 and 9 are this row's. A suspect, two windows live in one memory sharing one copy, is answered by the exchange.
 
 ## Required Fix
 

@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 274's breaker, 2026-12-23, pre-existing | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_an_open_is_recorded_whoever_is_in_the_hook.py`
 
 **Invariant:** a path the program opened is in the log, or the log says a block or a path was lost.
 
@@ -12,11 +12,32 @@ A raw `clone(CLONE_VM | SIGCHLD)` from the main thread shares its thread-local s
 other is in the hook is skipped. Both sides opening files, 5 runs of 4,000 opens: 3,372 of 20,000 paths gone, 9,531 before `UX-3003`, unsaid.
 With TLS of its own (`CLONE_SETTLS`) such a child loses none.
 
+## Decision
+
+```text
+Route:     `UX-3010`'s 1 and 2: no flag and no cached cwd on the shared storage. The window's lock already serializes the two.
+Files:     tools/native_trace/hook.c, tests/unit/test_an_open_is_recorded_whoever_is_in_the_hook.py
+Size:      in UX-3010
+Guard:     tests/unit/test_an_open_is_recorded_whoever_is_in_the_hook.py - both sides opening absolute paths, and relative ones from
+           two directories; `UX-1786`'s child killed in the hook, then an open of its creator's
+Mutation:  in the Outcome
+Class:     product
+Invariant: a path the program opened is in the log, or the log says a block or a path was lost.
+Proof:     "is somebody else in the hook?" - not asked any more. "whose directory?" - the kernel's answer to the caller.
+Residual:  `errno` and stdio on a shared storage are the program's own problem.
+Split:     with UX-3010
+Question:  none
+```
+
 ## Decomposition
 
 surfaces: `open`, `openat` in `tools/native_trace/hook.c`
 inputs: a CLONE_VM child without CLONE_SETTLS, beside its creator
 gap: a path is lost and nothing says so
+
+## Attacks
+
+With `UX-3010`'s pass, which found nothing in the dropped `chdir` and `fchdir` wrappers: a CLONE_FS sharer and a raw `chdir` are now right.
 
 ## Required Fix
 

@@ -18,6 +18,7 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
 from tools.bst_native_build_tracer import read_opens
+from tools.native_trace import prebuilt
 
 HOOK = REPO / "tools" / "native_trace" / "hook.c"
 CC = shutil.which("cc") or shutil.which("gcc")
@@ -54,6 +55,40 @@ static void *opens(void *arg) {
 
 static void opens_then_leaves(int sig) {
     _exit(open("/no/handler", O_RDONLY) >= 0 || sig != SIGUSR1);
+}
+
+static char wide[65536];
+static size_t frame;
+static void measures(int sig) {
+    char here;
+    frame = (size_t)(wide + sizeof(wide) - &here) + (size_t)(sig != SIGUSR1);
+}
+
+static size_t frame_size(void) { /* what the kernel itself takes of a signal stack: AT_MINSIGSTKSZ may be thrice that */
+    stack_t on = {.ss_sp = wide, .ss_size = sizeof(wide)};
+    struct sigaction act = {.sa_handler = measures, .sa_flags = SA_ONSTACK};
+    sigaltstack(&on, NULL);
+    sigaction(SIGUSR1, &act, NULL);
+    raise(SIGUSR1);
+    return frame;
+}
+
+static void opens_relative(int sig) {
+    open("no/../relative", O_RDONLY);
+    (void)sig;
+}
+
+static void leaves_at_once(int sig) { _exit(sig == SIGUSR1 ? 0 : 1); }
+
+static void *relative(void *arg) {
+    char path[64];
+    pthread_barrier_wait(&start);
+    for (int i = 0; i < files; i++) {
+        snprintf(path, sizeof(path), "no/../t%ld/f%d", (long)arg, i);
+        open(path, O_RDONLY);
+        if (i % 2 == 0) open(path, O_RDONLY);
+    }
+    return NULL;
 }
 
 static void *fails(void *arg) { /* its exec fails while another thread's is about to succeed */
@@ -113,15 +148,29 @@ int main(int argc, char **argv) {
         for (int i = 0; i < 300; i++) open("/no/again", O_RDONLY);
         return 0;
     }
-    if (!strcmp(argv[1], "small-stack")) { /* 8 KiB, a page nobody may touch below it */
+    if (!strncmp(argv[1], "small-stack", 11)) { /* 8 KiB, or argv[2] past the kernel's own frame; a page nobody may touch below it */
+        size_t size = argc > 2 ? frame_size() + (size_t)atoi(argv[2]) : 8192;
+        close(open("/dev/null", O_RDONLY)); /* the first open resolves its symbol */
         long page = sysconf(_SC_PAGESIZE);
-        char *low = mmap(NULL, 3 * page, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-        mprotect(low + page, 2 * page, PROT_READ | PROT_WRITE);
-        stack_t small = {.ss_sp = low + page, .ss_size = 2 * page};
-        struct sigaction leave = {.sa_handler = opens_then_leaves, .sa_flags = SA_ONSTACK};
-        sigaltstack(&small, NULL);
-        sigaction(SIGUSR1, &leave, NULL);
+        char *low = mmap(NULL, 9 * page, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        mprotect(low + page, 8 * page, PROT_READ | PROT_WRITE);
+        stack_t small = {.ss_sp = low + page, .ss_size = size};
+        struct sigaction act = {.sa_handler = opens_then_leaves, .sa_flags = SA_ONSTACK};
+        if (!strcmp(argv[1], "small-stack-relative")) act.sa_handler = opens_relative;
+        if (!strcmp(argv[1], "small-stack-leave")) act.sa_handler = leaves_at_once;
+        if (sigaltstack(&small, NULL)) return 3;
+        sigaction(SIGUSR1, &act, NULL);
         raise(SIGUSR1);
+        return 0;
+    }
+    if (!strcmp(argv[1], "relative")) {
+        pthread_t at[64];
+        int threads = atoi(argv[2]);
+        files = atoi(argv[3]);
+        pthread_barrier_init(&start, NULL, (unsigned)threads);
+        for (long i = 0; i < threads; i++) pthread_create(&at[i], NULL, relative, (void *)i);
+        for (int i = 0; i < threads; i++) pthread_join(at[i], NULL);
+        return 0;
     }
     if (!strcmp(argv[1], "two-leave") || !strcmp(argv[1], "same-path")) {
         pthread_t one, two;
@@ -153,20 +202,27 @@ int main(int argc, char **argv) {
 """
 
 
+BUILDS = {"whole": [], "small": ["-DOPEN_ARENA_BYTES=4096"], "few": ["-DOPEN_SLOTS=64"], "page": ["-DPATH_PAGES=1"]}
+
+
 @pytest.fixture(scope="module")
 def built(tmp_path_factory):
     where = tmp_path_factory.mktemp("threads")
-    for name, defines in {"whole": [], "small": ["-DOPEN_ARENA_BYTES=4096"], "few": ["-DOPEN_SLOTS=64"]}.items():
+    for name, defines in BUILDS.items():
         subprocess.run([CC, "-shared", "-fPIC", "-O2", *defines, "-o", where / f"{name}.so", HOOK, "-ldl"], check=True)
     (where / "actor.c").write_text(ACTOR)
-    subprocess.run([CC, "-O2", "-pthread", "-o", where / "actor", where / "actor.c"], check=True)
+    subprocess.run([CC, "-O2", "-pthread", "-Wl,-z,now", "-o", where / "actor", where / "actor.c"], check=True)
     return where
 
 
-def log_of(built, at, hook, *argv, preload="", opens="1", status=0):
+def log_of(built, at, hook, *argv, preload="", opens="1", status=0, table=True):
     env = {k: v for k, v in os.environ.items() if not k.startswith("BST_TRACE")}
     env |= {"LD_PRELOAD": f"{built / hook}.so{preload}", "BST_TRACE_LOG": str(at / "log"), "BST_TRACE_OPENS": opens}
-    env |= {"BST_TRACE_ELEMENT": "e.bst", "BST_TRACE_INVOCATION": "7", "BST_TRACE_OPENS_SEEN": str(at / "table")}
+    env |= {
+        "BST_TRACE_ELEMENT": "e.bst",
+        "BST_TRACE_INVOCATION": "7",
+        "BST_TRACE_OPENS_SEEN": str(at / "table") if table else "",
+    }
     done = subprocess.run([str(arg) for arg in argv], env=env, timeout=60)
     assert done.returncode == status, done.returncode
     return (at / "log").read_text()
@@ -300,3 +356,32 @@ def test_a_cancelled_thread_gives_the_window_back(built, tmp_path):
     lines = log_of(built, tmp_path, "few", built / "actor", "cancelled-opens").splitlines()
     assert {f"/no/c{i}" for i in range(200)} | {"/no/again"} <= set(lines)
     assert sum(line.startswith("OPENS ") for line in lines) < 20
+
+
+@pytest.mark.parametrize("opens", ["1", ""], ids=["opens on", "opens off"])
+def test_a_relative_path_and_a_leave_need_no_more_stack_than_an_absolute_path(built, tmp_path, opens):
+    """UX-3012: linked as a capture links it, with a little room past the kernel's own signal frame."""
+    subprocess.run(prebuilt.hook_argv([CC], str(built / "linked.so")), check=True)
+    log = log_of(built, tmp_path, "linked", built / "actor", "small-stack-relative", 1536, opens=opens)
+    assert any(line.endswith("/relative") for line in log.splitlines()) == bool(opens)
+    log_of(built, tmp_path, "linked", built / "actor", "small-stack-leave", 2048, opens=opens)
+
+
+@pytest.mark.parametrize("hook", ["whole", "page"])
+def test_more_openers_than_pages_lose_no_relative_path(built, tmp_path, hook):
+    log = log_of(built, tmp_path, hook, built / "actor", "relative", 24, 200)
+    here = str(pathlib.Path.cwd())
+    assert {f"{here}/t{t}/f{i}" for t in range(24) for i in range(200)} <= set(log.splitlines())
+    assert not re.search(r" dropped=[1-9]", log)
+
+
+def test_a_kept_lock_costs_a_block_a_path_and_not_one_an_open(built, tmp_path):
+    """With no table of the sandbox's: the window's own says which paths are in the log."""
+    source = tmp_path / "held.c"
+    source.write_text(
+        HOOK.read_text().replace("g_first.pidns = my_pidns();", "g_first.pidns = my_pidns(); g_first.busy = 1;", 1)
+    )
+    subprocess.run([CC, "-shared", "-fPIC", "-O2", "-o", tmp_path / "held.so", source, "-ldl"], check=True)
+    log = log_of(tmp_path, tmp_path, "held", built / "actor", "relative", 1, 100, table=False)
+    blocks = sum(line.startswith("OPENS ") for line in log.splitlines())
+    assert 100 <= blocks < 120, "each path is opened up to twice"

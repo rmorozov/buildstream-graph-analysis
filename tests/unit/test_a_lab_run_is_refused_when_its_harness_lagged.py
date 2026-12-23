@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 import types
+import warnings
 
 import pytest
 
@@ -854,6 +855,40 @@ def test_under_a_read_only_cgroup2_the_lab_root_step_exits_nonzero_with_or_witho
 # --- a real run through the lab ----------------------------------------------------------------------------
 
 
+def judged(make, want=()):
+    """UX-2289: the first of three `make(attempt)` whose runs the harness refused for nothing but `want`. A busy host
+    may have a run refused, which judges nothing, so it is made again, and said; a harness that refuses each one reds."""
+    said = []
+    for attempt in range(3):
+        made = make(attempt)
+        runs = made if isinstance(made, list) else [made]
+        refused = {
+            r["id"]: {k: r["harness"].get(k) for k in r["refused"]} for r in runs if set(r["refused"]) - set(want)
+        }
+        if not refused:
+            return made
+        said.append(refused)
+        warnings.warn(f"lab attempt {attempt} refused: {refused}", stacklevel=2)
+    raise AssertionError(f"the harness refused every attempt: {said}")
+
+
+@pytest.mark.parametrize("refusals, tried", [(0, 1), (2, 3)])
+def test_a_refused_run_is_made_again(refusals, tried):
+    runs = [{"id": "r", "refused": ["exit"], "harness": {"exit": {"value": 1}}}] * refusals
+    runs += [{"id": "r", "refused": [], "harness": {}}]
+    made = []
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        assert judged(lambda n: made.append(n) or runs[n])["refused"] == []
+    assert len(made) == tried and len(caught) == refusals
+
+
+@pytest.mark.filterwarnings("ignore:lab attempt")
+def test_a_harness_that_refuses_every_run_reds():
+    with pytest.raises(AssertionError, match="refused every attempt.*records_window"):
+        judged(lambda _: [{"id": "r", "refused": ["records_window"], "harness": {}}])
+
+
 @NEEDS
 @pytest.mark.usefixtures("idle_host_not_needed")
 class TestARealRunThroughTheLab:
@@ -880,7 +915,7 @@ class TestARealRunThroughTheLab:
         pid = first["checks"]["C6"]["outlived"][0]["pid"]
         assert not alive(pid)
         rig.steps()
-        second = lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, "b"))
+        second = judged(lambda n: lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, f"b{n}")))
         assert (
             second["reap_count"] == 0 and second["checks"]["C6"]["verdict"] == "pass" and second["verdict"] == "passed"
         )
@@ -889,14 +924,11 @@ class TestARealRunThroughTheLab:
         rig.steps()
         lb = rig.make(env={"STUB_EXIT": "3"})
         meter = self._meter(lb, rig)
-        failed = lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, "a"))
+        failed = judged(lambda n: lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, f"a{n}")), ["exit"])
         assert failed["refused"] == ["exit"] and "costs" not in failed
         lb.env["STUB_EXIT"] = "0"
-        passed = lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, "b"))
-        assert passed["verdict"] == "passed" and "costs" in passed, (
-            passed["refused"],
-            {k: v for k, v in passed["harness"].items() if k in passed["refused"]},
-        )
+        passed = judged(lambda n: lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, f"b{n}")))
+        assert passed["verdict"] == "passed" and "costs" in passed
 
     def test_lab_json_is_stamped_modelled_and_carries_no_wall_delta_or_order(self, rig):
         rig.steps(gcc_step(rig.tools, rig.topo_dir))
@@ -942,25 +974,28 @@ class TestARealRunThroughTheLab:
         rig.steps()
         lb = rig.make()
         meter = self._meter(lb, rig)
-        normal = lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, "a"))
+        normal = judged(lambda n: lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, f"a{n}")))
         assert "hook.so" in json.loads(rig.env.read_text())["BST_TRACE_PRELOAD_SO"]
-        off = lb.run_one(spec(kind="hookoff", no_hook=True), meter=meter, run_dir=self._dir(rig, "b"))
+        hookoff = spec(kind="hookoff", no_hook=True)
+        off = judged(lambda n: lb.run_one(hookoff, meter=meter, run_dir=self._dir(rig, f"b{n}")))
         assert "hook.so" not in json.loads(rig.env.read_text())["BST_TRACE_PRELOAD_SO"]
         ran = (rig.capture.parent / "capture.py.ran").read_text().splitlines()
-        assert ["--model-no-hook" in line.split() for line in ran] == [False, True]
+        flagged = ["--model-no-hook" in line.split() for line in ran]
+        assert flagged[0] is False and flagged[-1] is True and flagged == sorted(flagged)
         assert normal["verdict"] == off["verdict"] == "passed" and off["no_hook"] is True
 
     def test_a_hook_off_runs_expected_exit_1_is_not_a_failure_and_judges_no_check(self, rig):
         rig.steps({"element": "e.bst", "argv": [sys.executable, "-c", ORPHAN]})
         lb = rig.make(env={"STUB_CAPTURE_EXIT": "1"})
         meter = self._meter(lb, rig)
-        off = lb.run_one(spec(kind="hookoff", no_hook=True), meter=meter, run_dir=self._dir(rig, "a"))
+        hookoff = spec(kind="hookoff", no_hook=True)
+        off = judged(lambda n: lb.run_one(hookoff, meter=meter, run_dir=self._dir(rig, f"a{n}")))
         assert off["verdict"] == "passed" and off["refused"] == [] and "costs" in off
         assert off["harness"]["exit"]["verdict"] == "pass" and "expected" in off["harness"]["exit"]["label"]
         assert list(off["checks"]) == ["judged"] and off["harness"]["free_runs"]["verdict"] == "n/a"
         assert off["reap_count"] >= 1  # the orphan is still reaped, only not judged
         rig.steps()
-        normal = lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, "b"))
+        normal = judged(lambda n: lb.run_one(spec(), meter=meter, run_dir=self._dir(rig, f"b{n}")), ["exit"])
         assert normal["refused"] == ["exit"] and "C6" in normal["checks"], "exit 1 is a failure off a hook-off run"
 
     def test_a_stalled_run_names_what_outlived_it(self, rig, monkeypatch):
@@ -1007,10 +1042,10 @@ class TestARealRunThroughTheLab:
         proc = subprocess.Popen([sys.executable, str(script), str(rig.tmp / "args.json")], start_new_session=True)
         started = []
         try:
-            deadline = time.monotonic() + 30
-            while not marker.exists() and time.monotonic() < deadline:
+            deadline = time.monotonic() + 120  # UX-2289: 30 s ran out beside a whole suite
+            while not marker.exists() and proc.poll() is None and time.monotonic() < deadline:
                 time.sleep(0.05)
-            assert marker.exists(), "the build never started"
+            assert marker.exists(), f"the build never started; the lab's exit: {proc.poll()}"
             time.sleep(0.2)
             pids = json.loads(marker.read_text())
             meters = list((rig.tmp / "out").rglob("manifest.json"))
@@ -1045,10 +1080,17 @@ class TestC5aOnRealRuns:
             {"element": "planted.bst", "argv": [rig.tools.affine], "wait": False},
             {"element": "planted.bst", "argv": [rig.tools.online], "wait": False},
         )
-        lb = rig.make()
-        specs = lab.expand(lb.topo, [], ["off"], [1], 1, c5=True, c0=C0)
-        lb.execute(specs)
-        return lb, specs
+        made = []
+
+        def points(_):
+            for lb, _specs in made[-1:]:
+                lb.close()
+            lb = rig.make()
+            made.append((lb, lab.expand(lb.topo, [], ["off"], [1], 1, c5=True, c0=C0)))
+            return lb.execute(made[-1][1])
+
+        judged(points)
+        return made[-1]
 
     def test_the_affinity_tool_reads_4_2_3_and_is_flagged_the_online_tool_is_only_a_suspect(self, rig, monkeypatch):
         lb, specs = self.run_points(rig, monkeypatch)

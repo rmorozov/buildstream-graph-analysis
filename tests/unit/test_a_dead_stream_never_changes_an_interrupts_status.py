@@ -4,6 +4,7 @@
 
 import contextlib
 import ctypes
+import io
 import itertools
 import os
 import pty
@@ -186,20 +187,133 @@ def test_the_first_signal_after_the_build_leaves_the_reader_two_seconds(tmp_path
         assert (b"bga: standard output refused a write (its reader stopped reading)" in said) == (back == 3)
 
 
+#: A report past stdout's buffer; `mark`.cut is there once an interrupt raised in the write and the sink decided on it.
+CUT_REPORT = """
+from tools import stdio_sink
+write_, slow_ = stdio_sink.Quiet._write, t._dump_report
+def told(self, view):
+    try:
+        return write_(self, view)
+    except KeyboardInterrupt:
+        open(mark + ".cut", "w").close()
+        raise
+stdio_sink.Quiet._write = told
+t._dump_report = lambda *args: (slow_(*args), print("r" * 300_000))
+"""
+
+#: The interrupt comes with room in the pipe: after the poll that found it, at the report's third chunk.
+CTRL_C_WITH_ROOM = """
+import signal, types
+chunks = []
+def write(fd, data):
+    if bytes(data[:2]) == b"rr":
+        chunks.append(fd)
+        if len(chunks) == 3:
+            signal.raise_signal(signal.SIGINT)
+    return os.write(fd, data)
+stdio_sink.os = types.SimpleNamespace(**{**vars(os), "write": write})
+"""
+
+
+def _read_out(reader) -> bytes:
+    got = b""
+    while data := os.read(reader, 65536):
+        got += data
+    os.close(reader)
+    return got
+
+
 def test_a_ctrl_c_that_cuts_a_stuck_report_still_says_so(tmp_path):
     """A report past stdout's buffer is written as it is made, where a Ctrl-C raises: stderr is not muted with it."""
-    patch = capture_cells.SLOW_REPORT + "slow_ = t._dump_report\n"
-    patch += "t._dump_report = lambda *args: (slow_(*args), print('r' * 300_000))\n"
-    with Cell(tmp_path, patch=patch, CELL_SECONDS="0.1") as cell:
+    with Cell(tmp_path, patch=capture_cells.SLOW_REPORT + CUT_REPORT, CELL_SECONDS="0.1") as cell:
         reader = _paused_in_the_report(cell)
         cell.kill(INT)
-        time.sleep(1)
-        got = b""
-        while data := os.read(reader, 65536):
-            got += data
-        os.close(reader)
+        cell.built(".cut")
+        got = _read_out(reader)
         assert cell.wait() == 128 + INT
         assert b"refused a write (its reader stopped reading)" in got
+
+
+def test_a_ctrl_c_that_cuts_a_report_being_read_says_so(tmp_path):
+    """UX-2751: the reader is back before the interrupt lands, and the rest of the report is as lost."""
+    with Cell(tmp_path, patch=CUT_REPORT + CTRL_C_WITH_ROOM, CELL_SECONDS="0.1") as cell:
+        reader, writer = os.pipe()
+        cell.start(stdout=writer, stderr=writer)
+        os.close(writer)
+        got = _read_out(reader)
+        assert cell.wait() == 128 + INT
+        assert got.count(b"r" * 4096) == 2, "cut at its third chunk"
+        assert b"an interrupt came in a write: standard output may lack part" in got
+
+
+def _cut_at(monkeypatch, nth: int) -> list:
+    """`stdio_sink`'s `nth` write raises before it sends anything; what the others sent."""
+    sent, calls = [], []
+
+    def write(_fd, data):
+        calls.append(data)
+        if len(calls) == nth:
+            raise KeyboardInterrupt
+        sent.append(bytes(data))
+        return len(data)
+
+    monkeypatch.setattr(stdio_sink, "os", types.SimpleNamespace(**{**vars(os), "write": write}))
+    return sent
+
+
+@pytest.fixture
+def printed():
+    """A buffered stream over a `Quiet`; pytest sets its own stdout after a fixture, so the test puts this one there."""
+    reader, writer = os.pipe()
+    quiet = stdio_sink.Quiet(writer)
+    stream = io.TextIOWrapper(io.BufferedWriter(quiet, 8192), encoding="utf-8")
+    yield stream
+    stream.flush()
+    quiet.release()
+    os.close(writer)
+    os.close(reader)
+
+
+@pytest.mark.parametrize(
+    "parts",
+    [["one line\n", "r" * 20_000], ["r" * 20_000, "r" * 20_000], ["short\n"], ["r" * 20_000]],
+    ids=["a line kept, a report", "the same start again", "kept whole", "a report"],
+)
+def test_a_write_an_interrupt_left_is_said_whatever_its_buffer_kept(monkeypatch, printed, parts):
+    """UX-2751: a buffer keeps its older bytes and drops those in hand, so no later write tells what was lost."""
+    monkeypatch.setattr(sys, "stdout", printed)
+    sent = _cut_at(monkeypatch, 1)
+    raised = 0
+    for part in parts:
+        try:
+            printed.write(part)
+            printed.flush()
+        except KeyboardInterrupt:
+            raised += 1
+    assert raised == 1
+    assert stdio_sink.lost() == stdio_sink.INTERRUPTED, len(b"".join(sent))
+
+
+def test_only_a_write_an_interrupt_left_is_said(monkeypatch, printed):
+    """Not a finished one, one refused for its argument, or one another thread is in; the interrupt is beside the send."""
+    monkeypatch.setattr(sys, "stdout", printed)
+    print("whole", flush=True)
+    with pytest.raises(TypeError):
+        printed.buffer.raw.write("text")
+    sending, over = threading.Event(), threading.Event()
+    with monkeypatch.context() as patch:
+        patch.setattr(stdio_sink.Quiet, "_write", lambda self, view: (sending.set(), over.wait(60)))
+        thread = threading.Thread(target=printed.buffer.raw.write, args=(b"x",))
+        thread.start()
+        sending.wait(60)
+        assert stdio_sink.lost() is None
+        over.set()
+        thread.join()
+    with monkeypatch.context() as patch:
+        patch.setattr(stdio_sink.Quiet, "_muted", lambda self: signal.raise_signal(signal.SIGINT))
+        with pytest.raises(KeyboardInterrupt):
+            print("r" * 20_000)
+    assert stdio_sink.lost() == stdio_sink.INTERRUPTED
 
 
 @pytest.mark.parametrize("log", [True, False], ids=["wrapper", "no log"])

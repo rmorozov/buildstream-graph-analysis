@@ -254,14 +254,18 @@ class TestItFailsNamingTheFile:
         assert "51.0s" in said, said
         assert "listed small, measured large" in said, said
 
-    def test_the_same_report_confirmed_clears_it(self, tmp_path, capsys):
+    def test_the_same_report_confirmed_clears_it(self, tmp_path, capsys, monkeypatch):
         """And the other half, so `--no-confirm` is not a way past the
         gate that nothing notices. The same fabricated 51.0s, run
         through the shipped path, comes back cleared and *said so* -
         exit 0, with the file named on stderr as over a floor in the
-        parallel report and under it alone."""
+        parallel report and under it alone. `UX-2750`: and pytest did
+        run it, which 0.0 s printed for it does not tell."""
+        ran, real = [], drift.alone_seconds
+        monkeypatch.setattr(drift, "alone_seconds", lambda *args: ran.append((args[0], real(*args))) or ran[-1][1])
         report = _report(tmp_path, {**tiers.recorded(), small_file(): 51.0})
         assert drift.main([str(report)]) == 0
+        assert [name for name, _ in ran] == [small_file()] and ran[0][1] is not None
         said = capsys.readouterr().err
         assert small_file() in said, said
         assert "51.0s under -n auto" in said, said

@@ -332,6 +332,27 @@ def test_unread_tokens_go_before_the_wide_phase(tmp_path):
         assert (world.pc.pool, _io._count_tokens(world.tickets)) == (pool, 0)
 
 
+@pytest.mark.parametrize(("total", "slots", "giant"), [(58, 16, 6), (28, 16, 3.2), (118, 32, 6), (118, 32, 16)])
+def test_a_lull_after_one_large_job_keeps_no_more_than_every_slot_may_need(tmp_path, total, slots, giant):
+    """UX-2667: one large job ended, two minutes of busy slots follow, then the tokens stand unread. The next jobs may all
+    be its size and nothing in this build's past says they are not, so the pool left fits that, at most one job under."""
+    world = World(tmp_path, slots, slots - 1, total * GB)
+    now = _clock(world)
+    world.build("e0.bst", 100, giant * GB)
+    world.free((total - giant) * GB)
+    world.pc.tick(busy_cores=1.0, psi_some10=0.0)
+    world.process(101, 100, 50 * MB)
+    world.end("e0.bst", giant * GB)
+    world.free(total * GB - 50 * MB)
+    for i in range(1000):
+        now[0] = 1 + i / 4
+        if i == 480:
+            assert world.pc.pool == slots - 1
+            os.write(world.fd, b"+" * (slots - 2))
+        world.pc.tick(busy_cores=slots - 0.5, psi_some10=0.0)
+    assert (world.pc.pool + 1) * giant <= total < (world.pc.pool + 3) * giant, world.pc.pool
+
+
 def test_no_add_is_one_the_next_tick_withdraws(tmp_path):
     """UX-2660: pool 14 fits what ran in the last minute and 15 does not: the add is held while it is remembered."""
     world = World(tmp_path, 32, 15, 2 * GB)

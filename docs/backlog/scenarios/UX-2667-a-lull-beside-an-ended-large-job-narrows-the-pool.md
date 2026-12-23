@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-2610`'s breaker pass 6 (round 249) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** none — open; the limit as it stands is held by tests/unit/test_the_patched_pool_fits_the_memory.py
 
 ## Motivation
 
@@ -25,7 +25,7 @@ GiB job, until that element ends; main never shrank there.
 surfaces: `tools/jobserver/memory.py` (`over`, `withhold`)
 guards: a lull beside an ended large job, then all ready; `UX-1134`'s wide phase after one compile still drained
 gap: the gate cannot tell a link that ran once from the first of many compiles
-track: after round 249
+track: parked in round 273 until a real ledger shows it
 
 ## Attacks
 
@@ -46,11 +46,46 @@ that joined later, runs next, and an unread token is one its make can take at on
 from three other sides. A next route needs a signal of what is about to run (the plan's peak per element, `UX-850`), not another
 reading of what ran. The patch, its guard and the breaker's drivers: `/mnt/project-files/lane-p-round-261/memory-gate/`.
 
+### Round 273, no rule on this build's past
+
+One element ran one giant and a lull drained the pool. How much wider than main may it stay, if the next jobs are all giants
+(real `PoolController`, scripted `/proc`; `m1_margin.py`, `m4_newcomers.py`)?
+
+```text
+memory / slots / giant       main's pool   killed from: one element goes wide   each newcomer runs one
+58 GiB / 16 / 6 GiB          7             10                                   9
+28 GiB / 16 / 3.2 GiB        6             9                                    not run
+118 GiB / 32 / 6 GiB         17            20                                   19
+118 GiB / 32 / 16 GiB        5             8                                    7
+```
+
+The gate reads the same in that future and in the harmless one, so any rule on the past alone may keep one token more than main.
+Main is killed by the same future when no lull came first (`k3_builds.py`: 16 giants, 58 GiB, OOM at 211 s): its safety
+here is the lull's side effect, not a promise.
+
+**The plan's peaks.** An earlier capture's job sizes, the drain waived while the pool + 2 largest of them fit (`m2_plan.py`,
+`m3_builds.py`). A right plan ends the Motivation's case at 16 builds outside lulls, 1043 elements against 471, and no kill.
+A stale one, one giant recorded and many run, is killed at 409 s where main lives. An incremental build runs only what
+changed, so its plan is stale; only a cold rebuild of one commit has a right one. Today's plan holds one peak per element and
+no count, which reads as main, and `--plan` is refused beside the patch.
+
+**Suspending the growth** (the advisor's, model only: `wf.py`, `f1.py`, `f2.py`). No drain; `SIGSTOP` the large jobs whose
+remaining growth does not fit, largest first to run. 58/16/6 GiB: pool 15 and 80 giants in 10 min, main 7 and 63. It is killed
+where a job outgrows the tick: 16 GiB in 1 s, where main lives, or 6 GiB in 2 s read 1 s late. Not tried on real sandboxes.
+
+**On real ledgers** (`narrow.py`, 40 of round 249's, 4 cores, a pool of 3): nine drained a token on the sum, all of them the
+memory stress projects, and the longest stood narrow for 18 s. None is a host where the case costs builds.
+
+Drivers: `/mnt/project-files/memory-gate-round-273/`.
+
 ## Required Fix
 
-Decide what tells the two apart: how many jobs of that size an element has shown, or the return of a drained token while
-builds wait. Passes 5 to 8 of `UX-2610` are the cases it must not reopen:
-a count of what was taken, and the number of builds that run, both failed.
+None is known that meets the bar, no kill where main finishes. The limit stays, and
+`test_a_lull_after_one_large_job_keeps_no_more_than_every_slot_may_need` holds it: round 261's route passed the 236 tests
+of the gate and the pool, and fails this one.
+
+Reopen when a real ledger shows a pool under its builders for minutes after a lull (`narrow.py LEDGER`, or `UX-3040`). Then design
+the suspend route first, with the growth rate of real links measured; the plan route serves only a repeat of one commit.
 
 ## Out of Scope
 
@@ -58,4 +93,5 @@ Held tokens, which already go only when memory is short.
 
 ## Acceptance Test
 
-The case above ends at 16 builds, and `UX-2610`'s case G still drains to 8 (container).
+The case above ends at 16 builds, `UX-2610`'s case G still drains to 8, and the futures under `### Round 273` end as on main
+(container).

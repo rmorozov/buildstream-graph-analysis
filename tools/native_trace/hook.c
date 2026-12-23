@@ -151,6 +151,7 @@ static const char *g_invocation = NULL;
 #define PATH_MAX 4096  /* not guaranteed by POSIX; glibc's <limits.h> value */
 #endif
 /* UX-3003: how often an opener looks again for a window another holds: an append is over sooner, a write is not waited for. */
+#define KEPT_AFTER 64 /* ... and how many in a row make it a lock whose holder jumped away */
 #ifndef OPEN_TRIES
 #define OPEN_TRIES 200
 #endif
@@ -169,6 +170,7 @@ struct window {
     pid_t pid;
     uint64_t img;
     unsigned long pidns; /* the namespace `pid` is a number in: a pid read in another one names nobody */
+    unsigned failed;     /* openers in a row that found it held: a holder gives it back sooner than so many come */
     int busy;            /* UX-3003: held to append, or to write and empty; whoever finds it held writes its own path */
     int left;            /* the owner's threads that are leaving or have left this memory past their last write */
 };
@@ -191,10 +193,14 @@ static open_fn g_real_open64 = NULL;
 static openat_fn g_real_openat = NULL;
 static openat_fn g_real_openat64 = NULL;
 
-static int write_out(struct window *w, int last);
-static void write_block(struct window *w, char *lines, size_t used, int last);
-static void write_alone(struct window *w, unsigned long h, const char *path, size_t len);
-static void place_window(void);
+/* `at` is the stack where the program called the hook, the same for every name it calls from there; NULL for the last
+ * chance of what a block writes, which is always tried. */
+#define CALLED_AT ((char *)__builtin_dwarf_cfa())
+static int write_out(struct window *w, char *at);
+static void write_block(struct window *w, char *lines, size_t used, char *at);
+static void write_alone(struct window *w, unsigned long h, const char *path, size_t len, char *at);
+static void place_window(char *at);
+static void lost_without_a_call(void);
 
 /* UX-57: flush what has been recorded so far and start a new window.
  * The measured alternative was compression: front-coding the arena
@@ -210,7 +216,9 @@ static void place_window(void);
  * the parser unions them per element, so the final read set is exact
  * either way. */
 static void empty_window(struct window *w) { /* by the window's holder, once it is written */
-    memset(w->hashes, 0, sizeof(w->hashes));
+    for (size_t i = 0; i < OPEN_SLOTS; i++) {
+        __atomic_store_n(&w->hashes[i], 0, __ATOMIC_RELAXED);
+    }
     __atomic_store_n(&w->arena_used, 0, __ATOMIC_SEQ_CST); /* before the holder reads `left` again */
     w->part++;
 }
@@ -237,6 +245,20 @@ static size_t length(const char *text) {
     return len;
 }
 
+static int same_text(const char *a, const char *b) {
+    for (; *a != '\0' && *a == *b; a++, b++) {
+    }
+    return *a == *b;
+}
+
+/* The same for libc's copies: `to` is no higher than `from` where they overlap. */
+static void copy(char *to, const char *from, size_t len) {
+    for (size_t i = 0; i < len; i++) {
+        to[i] = from[i];
+        __asm__ volatile("" : : : "memory");
+    }
+}
+
 /* UX-865: `path` joined to the kernel's cwd in `out`, its `.` and `..` collapsed lexically with no filesystem access,
  * so a symlinked segment is not resolved: that alias gap stays a caveat of declared-vs-used. 0 when it does not fit. */
 static int join_path(char *out, size_t size, const char *path) {
@@ -255,7 +277,7 @@ static int join_path(char *out, size_t size, const char *path) {
                 return 0;
             }
             out[used++] = '/';
-            memcpy(out + used, p, len);
+            copy(out + used, p, len);
             used += len;
         }
         p += len + (p[len] == '/');
@@ -329,89 +351,116 @@ static int has_left(struct window *w) {
 }
 
 /* An open that is counted and not named; once the owner has left, no later block would say it. */
-static void count(struct window *w, unsigned *counter) {
+static void count(struct window *w, unsigned *counter, char *at) {
     __atomic_fetch_add(counter, 1u, __ATOMIC_SEQ_CST);
     if (has_left(w) && g_trace_log != NULL) {
-        write_block(w, w->arena, 0, 0);
+        write_block(w, w->arena, 0, at);
     }
+}
+
+struct in_block {
+    char *at;
+    int level;
+};
+/* UX-3010: the block this storage is in, by its frame, or was in when a handler jumped. Volatile: glibc says
+ * `syscall` never comes back into this file, and a trap does. */
+static __thread volatile struct in_block t_in_block;
+enum { AT_THE_MASK = 9 }; /* the level while the mask is asked for, and after no answer: a handler there asks nothing */
+
+static void set_block(const struct in_block *b) {
+    t_in_block.level = b->level;
+    t_in_block.at = b->at;
 }
 
 /* Whoever finds it held looks again for a moment, then goes without. */
 static int take_window(struct window *w) {
     for (int tries = 0; tries < OPEN_TRIES; tries++) {
         if (!__atomic_load_n(&w->busy, __ATOMIC_RELAXED) && !__atomic_exchange_n(&w->busy, 1, __ATOMIC_SEQ_CST)) {
+            __atomic_store_n(&w->failed, 0, __ATOMIC_RELAXED);
             return 1;
         }
     }
+    COUNT(w->failed);
     return 0;
 }
 
-static void record_path(struct window *w, const char *path) {
+static void record_path(struct window *w, const char *path, char *at) {
     size_t len;
     unsigned long h = path_hash(path, &len), *cell = slot_of(w, h);
     if (len + 1 > OPEN_ARENA_BYTES) { /* no window holds it */
-        count(w, &w->dropped);
+        count(w, &w->dropped, at);
         return;
     }
     unsigned long held = cell != NULL ? __atomic_load_n(cell, __ATOMIC_ACQUIRE) : 0;
     if (held == LANDED(h) || (held == IN_ARENA(h) && !has_left(w))) {
         return; /* in the log, or recorded in this window, and whoever leaves later reads it there */
     }
-    int kept = 0, full = 1;
+    int kept = 0, full = 1, first = t_in_block.at == NULL;
     /* Arena or table full. UX-57: a real freedesktop-sdk build
      * dropped 149,053 opens against 65,101 recorded here - a 70%
      * loss, and UX-46 refuses to draw any conclusion from a
      * truncated read set, so every heavy element was excluded from
      * declared-vs-used analysis. Write the window out and continue
      * instead of dropping. */
-    for (int pass = 0; pass < 2 && full && take_window(w); pass++) {
-        kept = !has_left(w) && keep_line(w, h, path, len);
-        full = !kept && !has_left(w);
-        __atomic_store_n(&w->busy, 0, __ATOMIC_RELEASE);
-        full = full && pass == 0 && write_out(w, 0);
+    for (int pass = 0; pass < 2 && full; pass++) {
+        if (first) { /* a jump out of the append leaves the lock taken: the word says so to later blocks */
+            set_block(&(struct in_block){at, 1});
+        }
+        int taken = take_window(w);
+        if (taken) {
+            kept = !has_left(w) && keep_line(w, h, path, len);
+            __atomic_store_n(&w->busy, 0, __ATOMIC_RELEASE);
+        }
+        if (first) {
+            set_block(&(struct in_block){NULL, 0});
+        }
+        full = taken && !kept && !has_left(w) && pass == 0 && write_out(w, at);
     }
     if (!kept || has_left(w)) {
-        write_alone(w, h, path, len);
+        write_alone(w, h, path, len, at);
     }
 }
 
 /* UX-865: joined against the opener's own cwd rather than dropped - a compiler handed `-I../staged/include` opens
  * exactly this. A join that fails is counted in `dropped`, and declared-vs-used trusts no truncated read set.
  * UX-3011: the kernel is asked each time: a cache would be one for two processes on one thread-local storage. */
-static void record_joined(struct window *w, const char *path, char *room) {
+static void record_joined(struct window *w, const char *path, char *room, char *at) {
     int saved = errno;
     if (syscall(SYS_getcwd, room, PATH_MAX) > 0 && room[0] == '/' && join_path(room, PATH_MAX, path)) {
         COUNT(w->relative);
-        record_path(w, room);
+        record_path(w, room, at);
     } else { /* a cwd outside the root reads `(unreachable)/..` */
-        count(w, &w->dropped);
+        count(w, &w->dropped, at);
     }
     errno = saved;
 }
 
-__attribute__((noinline)) static void record_on_the_stack(struct window *w, const char *path) {
+__attribute__((noinline)) static void record_on_the_stack(struct window *w, const char *path, char *at) {
     char room[PATH_MAX];
-    record_joined(w, path, room);
+    record_joined(w, path, room, at);
 }
 
-static void record_relative(struct window *w, const char *path) {
+static void record_relative(struct window *w, const char *path, char *at) {
     char *page = take_page();
     if (page != NULL) {
-        record_joined(w, path, page);
+        record_joined(w, path, page, at);
         give_page(page);
     } else {
-        record_on_the_stack(w, path);
+        record_on_the_stack(w, path, at);
     }
 }
 
-static void record_open(const char *path) {
+static void record_open(const char *path, char *at) {
     if (!g_record_opens || path == NULL || path[0] == '\0') {
         return;
     }
-    if (path[0] == '/') {
-        record_path(window(), path);
+    struct window *w = window();
+    if (w == NULL) { /* place_window had none to give */
+        lost_without_a_call();
+    } else if (path[0] == '/') {
+        record_path(w, path, at);
     } else {
-        record_relative(window(), path);
+        record_relative(w, path, at);
     }
 }
 
@@ -420,16 +469,20 @@ static void record_open(const char *path) {
  * to path lookup (`/proc/self/fd/N`), out of scope by the task's own
  * word, so it is counted and not joined against the process cwd,
  * which would be wrong. */
-static void record_openat(int dirfd, const char *path) {
+static void record_openat(int dirfd, const char *path, char *at) {
     if (path != NULL && path[0] != '/' && dirfd != AT_FDCWD) {
         if (!g_record_opens) {
             return;
         }
         struct window *w = window();
-        count(w, &w->dirfd);
+        if (w != NULL) {
+            count(w, &w->dirfd, at);
+        } else {
+            lost_without_a_call();
+        }
         return;
     }
-    record_open(path);
+    record_open(path, at);
 }
 
 /* Resolved lazily rather than in the constructor: the constructor may
@@ -455,8 +508,8 @@ int open(const char *path, int flags, ...) {
             return -1;
         }
     }
-    place_window();
-    record_open(path);
+    place_window(CALLED_AT);
+    record_open(path, CALLED_AT);
     return g_real_open(path, flags, mode);
 }
 
@@ -474,8 +527,8 @@ int open64(const char *path, int flags, ...) {
             return open(path, flags, mode);
         }
     }
-    place_window();
-    record_open(path);
+    place_window(CALLED_AT);
+    record_open(path, CALLED_AT);
     return g_real_open64(path, flags, mode);
 }
 
@@ -494,8 +547,8 @@ int openat(int dirfd, const char *path, int flags, ...) {
             return -1;
         }
     }
-    place_window();
-    record_openat(dirfd, path);
+    place_window(CALLED_AT);
+    record_openat(dirfd, path, CALLED_AT);
     return g_real_openat(dirfd, path, flags, mode);
 }
 
@@ -513,8 +566,8 @@ int openat64(int dirfd, const char *path, int flags, ...) {
             return openat(dirfd, path, flags, mode);
         }
     }
-    place_window();
-    record_openat(dirfd, path);
+    place_window(CALLED_AT);
+    record_openat(dirfd, path, CALLED_AT);
     return g_real_openat64(dirfd, path, flags, mode);
 }
 
@@ -810,7 +863,7 @@ static void format_sched(char *buf, size_t size) {
     int ok = __atomic_load_n(&g_began_ok, __ATOMIC_ACQUIRE) && take_snap(&now, 0);
     errno = saved;
     if (!ok || now.run < g_began.run || now.runq < g_began.runq || now.at < g_began.at ||
-        now.tns_len != g_began.tns_len || strncmp(now.tns, g_began.tns, sizeof(now.tns)) != 0 ||
+        now.tns_len != g_began.tns_len || !same_text(now.tns, g_began.tns) ||
         now.cpu_us * 1000 > (int64_t)now.run + SCHED_SLACK_NS) {
         return;
     }
@@ -967,10 +1020,6 @@ static int frame_argv(char *out, size_t cap, size_t *len) {
 #define XFSZ_BIT (1ULL << (SIGXFSZ - 1))
 #define FAULT_BITS (1ULL << (SIGSYS - 1) | 1ULL << (SIGSEGV - 1) | 1ULL << (SIGBUS - 1) | 1ULL << (SIGILL - 1) | \
                     1ULL << (SIGFPE - 1) | 1ULL << (SIGTRAP - 1))
-struct in_block {
-    char *at;
-    int level;
-};
 struct held_signals {
     uint64_t old;
     int held, was_pending, saved_errno;
@@ -1003,47 +1052,45 @@ static void release_signals(const struct held_signals *h) {
     }
 }
 
-/* UX-3010: the block this storage is in, by its frame, or was in when a handler jumped. Volatile: glibc says
- * `syscall` never comes back into this file, and a trap does. */
-static __thread volatile struct in_block t_in_block;
-enum { AT_THE_MASK = 9 }; /* the level while the mask is asked for or held: a trap there is asked nothing more */
-#ifndef SIGNAL_FRAME
-#define SIGNAL_FRAME 512 /* a handler's frame is further down than this: the kernel saves the registers between */
-#endif
-
-static void set_block(const struct in_block *b) {
-    t_in_block.level = b->level;
-    t_in_block.at = b->at;
-}
-
-/* Whether a block may be tried from the frame `h`, which it is then in. One that finds another is a handler that
- * interrupted it, perhaps for a trap; or past a jump, from a frame no lower; or another process on this storage. A
- * trap's handler has SIGSYS blocked, and one more trap would end the program; with SA_NODEFER it goes one deeper.
- * `last`: the process leaves the window behind, and a block refused now would lose it whole. */
-static int enter_block(struct held_signals *h, int last) {
-    struct in_block here = {.at = (char *)h, .level = 1}, was = {t_in_block.at, t_in_block.level};
-    uint64_t mask = 0;
+/* Whether a block may be tried from `at`, or from the frame `h`, which it is then in; `kept` when the lock seems to be. One
+ * that finds another is a handler that interrupted it, perhaps for a trap; or past a jump, from a frame no lower; or another
+ * process on this storage. A trap's handler has SIGSYS blocked, and one more trap would end the program; with SA_NODEFER it
+ * goes one deeper. */
+static int enter_block(struct held_signals *h, char *at, int kept) {
+    struct in_block here = {.at = at != NULL ? at : (char *)h, .level = 1}, was = {t_in_block.at, t_in_block.level};
+    uint64_t mask = ~(uint64_t)0; /* the kernel's own never has SIGKILL's bit: a handler that says 0 filled in nothing */
+    int above = here.at >= was.at, found = was.at != NULL;
+    int judged = at != NULL && (found || kept);
     h->outer = was;
-    if (was.at != NULL && !last) {
-        int above = here.at + SIGNAL_FRAME > was.at;
-        here.level = above ? 1 : was.level + 1;
-        if (here.level > 2) {
-            return 0;
-        }
-        set_block(&(struct in_block){here.at, AT_THE_MASK});
-        if (syscall(SYS_rt_sigprocmask, SIG_BLOCK, NULL, &mask, sizeof(mask)) != 0 || (mask >> (SIGSYS - 1) & 1) != 0) {
-            set_block(&was);
-            return 0;
-        }
-        if (above) {
-            h->outer.at = NULL;
-        }
+    if (judged && !above && (here.level = was.level + 1) > 2) {
+        return 0;
     }
-    set_block(&here);
+    set_block(&(struct in_block){here.at, AT_THE_MASK}); /* before any call a filter may trap */
+    int answered = syscall(SYS_rt_sigprocmask, SIG_BLOCK, NULL, &mask, sizeof(mask)) == 0 && (mask >> (SIGKILL - 1) & 1) == 0;
+    if (judged && (!answered || (mask >> (SIGSYS - 1) & 1) != 0)) {
+        set_block(&was);
+        return 0;
+    }
+    if (found && above) { /* past a jump, or on an alternate stack over a block that goes on */
+        h->outer.level = 1;
+    }
+    if (answered) { /* else a handler in this block asks nothing: it would be the second trap */
+        set_block(&here);
+    }
     return 1;
 }
 
-static void lost_without_a_call(void);
+/* In the handler of a block's trapped call: a call the program's filter traps would end it here. A fork child's first
+ * open asks, for its window takes a dozen. */
+static int in_a_trap(const char *at) {
+    uint64_t mask = ~(uint64_t)0;
+    if (t_in_block.at == NULL || at >= t_in_block.at) {
+        return 0;
+    }
+    return t_in_block.level == AT_THE_MASK || syscall(SYS_rt_sigprocmask, SIG_BLOCK, NULL, &mask, sizeof(mask)) != 0 ||
+           (mask >> (SIGSYS - 1) & 1) != 0;
+}
+
 #define LOG_FLAGS (O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC)
 
 /* Each call a block makes is asked first in a form that does nothing and fails, so a filter that traps one enters its
@@ -1053,17 +1100,14 @@ static int hold_block(struct held_signals *h, long nr) {
     if (syscall(SYS_openat, AT_FDCWD, "", LOG_FLAGS, 0644) != -1 || syscall(nr, -1, NULL, 0L) != -1) {
         return 0;
     }
-    int level = t_in_block.level;
-    t_in_block.level = AT_THE_MASK;
     hold_signals(h);
-    t_in_block.level = level;
     return 1;
 }
 
 /* Every block of paths goes between these two. 0 when it must not be tried: the caller says so. */
-static int begin_block(struct held_signals *h, int last) {
+static int begin_block(struct held_signals *h, char *at, int kept) {
     h->saved_errno = errno;
-    if (enter_block(h, last)) {
+    if (enter_block(h, at, kept)) {
         if (hold_block(h, SYS_writev)) {
             return 1;
         }
@@ -1074,8 +1118,8 @@ static int begin_block(struct held_signals *h, int last) {
 }
 
 static void end_block(struct held_signals *h) {
-    set_block(&h->outer); /* before a held signal's handler may jump */
-    release_signals(h);
+    release_signals(h); /* in the block still: this call may be trapped too */
+    set_block(&h->outer);
     errno = h->saved_errno;
 }
 
@@ -1179,7 +1223,7 @@ static void write_trace_line(const char *event, int with_rusage) {
     }
     struct held_signals h;
     int saved = errno;
-    enter_block(&h, 1);
+    enter_block(&h, NULL, 0);
     int held = len > 0 && hold_block(&h, SYS_write);
     if (held) {
         int fd = open_log();
@@ -1187,11 +1231,9 @@ static void write_trace_line(const char *event, int with_rusage) {
             write_log(&h, fd, &(struct iovec){line, len}, 1);
             syscall(SYS_close, fd);
         }
-    }
-    set_block(&h.outer);
-    if (held) {
         release_signals(&h);
     }
+    set_block(&h.outer);
     errno = saved;
 }
 
@@ -1265,11 +1307,11 @@ static int seen(unsigned long h, int add) {
     return 0;
 }
 
+static unsigned g_unplaced = 0; /* opens a fork child lost before it had a window */
+
 static void lost_without_a_call(void) {
     struct window *w = window();
-    if (w != NULL) {
-        COUNT(w->dropped);
-    }
+    COUNT(*(w != NULL ? &w->dropped : &g_unplaced));
     if (g_seen != NULL) {
         seen(REFUSED_UNSAID, 1);
     }
@@ -1279,8 +1321,11 @@ static void lost_without_a_call(void) {
 static size_t unseen_lines(char *lines, size_t used, int add) {
     size_t kept = 0;
     for (size_t read = 0; read < used;) {
-        char *start = lines + read, *end = memchr(start, '\n', used - read);
-        if (end == NULL) {
+        char *start = lines + read, *end = start;
+        while (end < lines + used && *end != '\n') {
+            end++;
+        }
+        if (end == lines + used) {
             break;
         }
         size_t len = (size_t)(end - start) + 1;
@@ -1289,7 +1334,7 @@ static size_t unseen_lines(char *lines, size_t used, int add) {
         int held = seen(path_hash(start, &path_len), add);
         *end = '\n';
         if (!add && !held) {
-            memmove(lines + kept, start, len);
+            copy(lines + kept, start, len);
             kept += len;
         }
         read += len;
@@ -1417,12 +1462,12 @@ static int can_write(void) {
 }
 
 /* A block that stores nothing in the window: a snapshot of its arena, or its counters alone. */
-static void write_block(struct window *w, char *lines, size_t used, int last) {
+static void write_block(struct window *w, char *lines, size_t used, char *at) {
     struct held_signals h;
     if (!can_write()) {
         return;
     }
-    if (begin_block(&h, last)) {
+    if (begin_block(&h, at, 0)) {
         write_lines(&h, w, 1, lines, used, 0);
         end_block(&h);
     } else {
@@ -1432,14 +1477,14 @@ static void write_block(struct window *w, char *lines, size_t used, int last) {
 
 static void write_snapshot(struct window *w) {
     if (w != NULL && opens_pending(w)) {
-        write_block(w, w->arena, __atomic_load_n(&w->arena_used, __ATOMIC_SEQ_CST), 1);
+        write_block(w, w->arena, __atomic_load_n(&w->arena_used, __ATOMIC_SEQ_CST), NULL);
     }
 }
 
 /* Writes the window and empties it, every signal held till its lock is given back; 0 when another thread has it. */
-static int write_out(struct window *w, int last) {
+static int write_out(struct window *w, char *at) {
     struct held_signals h;
-    if (!can_write() || !begin_block(&h, last)) {
+    if (!can_write() || !begin_block(&h, at, 0)) {
         return 0;
     }
     int taken = take_window(w);
@@ -1470,13 +1515,13 @@ static void mark_landed(struct window *w, unsigned long h) {
 }
 
 /* UX-3003: one path as a block of its own, under the window's identity: from an opener that did not get the window. */
-static void write_alone(struct window *w, unsigned long h, const char *path, size_t len) {
+static void write_alone(struct window *w, unsigned long h, const char *path, size_t len, char *at) {
     if (!can_write()) {
         return;
     }
     int landed = g_seen != NULL && seen(h, 0);
     struct held_signals held;
-    if (!landed && begin_block(&held, 0)) {
+    if (!landed && begin_block(&held, at, __atomic_load_n(&w->failed, __ATOMIC_RELAXED) > KEPT_AFTER)) {
         landed = write_lines(&held, w, 1, (char *)path, len, 1);
         if (landed && g_seen != NULL) {
             seen(h, 1);
@@ -1639,6 +1684,7 @@ static void install_window(struct window **where, struct window *expected) {
         fresh->pid = fresh_identity();
         fresh->img = fresh_img();
         fresh->pidns = my_pidns();
+        fresh->dropped = __atomic_exchange_n(&g_unplaced, 0, __ATOMIC_RELAXED);
     } else {
         __atomic_store_n(&g_settled, (pid_t)syscall(SYS_getpid), __ATOMIC_RELAXED);
     }
@@ -1654,20 +1700,20 @@ static void install_window(struct window **where, struct window *expected) {
 
 /* Before an open records: the page's build reads one word, and installs once per memory at a fork child's first
  * open; without the page, a process that is neither the window's owner nor known to share its memory installs. */
-static void place_window(void) {
+static void place_window(char *at) {
     if (!g_record_opens) {
         return;
     }
     int saved = errno;
     if (g_slot != NULL) {
-        if (__atomic_load_n(g_slot, __ATOMIC_ACQUIRE) == NULL) {
+        if (__atomic_load_n(g_slot, __ATOMIC_ACQUIRE) == NULL && !in_a_trap(at)) {
             install_window(g_slot, NULL);
         }
     } else {
         struct window *w = __atomic_load_n(&g_window, __ATOMIC_ACQUIRE);
         pid_t self = (pid_t)syscall(SYS_getpid);
         if (self != w->pid && self != __atomic_load_n(&g_settled, __ATOMIC_RELAXED)) {
-            if (self != g_forked && owner_memory(self, w->pid) != 1) {
+            if (in_a_trap(at) || (self != g_forked && owner_memory(self, w->pid) != 1)) {
                 __atomic_store_n(&g_settled, self, __ATOMIC_RELAXED); /* sharing, or no answer: main's fold */
             } else {
                 install_window(&g_window, w);
@@ -1698,7 +1744,7 @@ static void leave_window(void) {
             __atomic_fetch_add(&w->left, 1, __ATOMIC_SEQ_CST); /* before the write: who opens later writes it itself */
             int out = !opens_pending(w);
             if (!out) {
-                out = write_out(w, 1);
+                out = write_out(w, NULL);
             }
             if (!out) {
                 write_snapshot(w); /* another thread's, and it may die with the process before it writes */
@@ -1954,19 +2000,9 @@ static int pidns_of(const struct window *w) {
     return mine == w->pidns ? 1 : mine == 0 || w->pidns == 0 ? 0 : -1;
 }
 
-/* UX-3012: the libc names a handler's open or leave would be first to call, called here: the loader takes 3 KiB of the
- * caller's stack to find one. `-z now` finds them too, and refuses a program that exports one as an IFUNC. */
-static void bind_names(void) {
-    char *volatile at = g_sent; /* read again each time, or the compiler does the work itself */
-    volatile size_t one = 1;
-    memcpy(g_sent, at, one);
-    memmove(at, at, one);
-    memset(at, 0, one);
-    one = memchr(at, '\n', one) == NULL && strncmp(at, g_sent, one) == 0;
-}
-
 __attribute__((constructor)) static void bst_trace_start(void) {
-    bind_names();
+    volatile size_t none = 0;
+    memcpy(g_sent, g_sent + 1, none); /* UX-3012: bound here, for the loader takes 3 KiB of the first caller's stack */
     g_trace_log = getenv("BST_TRACE_LOG");
     g_element = getenv("BST_TRACE_ELEMENT");
     g_invocation = getenv("BST_TRACE_INVOCATION");
@@ -2000,7 +2036,7 @@ __attribute__((constructor)) static void bst_trace_start(void) {
         ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
         if (n > 0) {
             exe[n] = '\0';
-            record_open(exe);
+            record_open(exe, CALLED_AT);
         }
     }
     /* No rusage on START: a process that has just been exec'd has

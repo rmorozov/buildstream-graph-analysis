@@ -18,7 +18,8 @@ A SIGSYS handler entered from the hook's own `writev`, under a filter that traps
 ## Decision
 
 ```text
-Amended:   v4, after two code passes with new Highs (`UX-1905`): 5 asked the kernel for SIGSYS's handler, then for a filter, and let
+Amended:   v5, after a third pass (24 to 30): the word stays till the mask is back, an append sets it too, and a leave is judged by nothing.
+           v4, after two code passes with new Highs (`UX-1905`): 5 asked the kernel for SIGSYS's handler, then for a filter, and let
            SIGSYS in; each question ended a program that main does not. v2, after the design pass: 4 asks with the log's own
            flags and believes only a refusal; nothing is mapped (`UX-3012`).
 Route:     Three rows, one cause: `g_in_hook` skips an open, unsaid, whenever anybody on this thread-local storage is in the
@@ -35,13 +36,16 @@ Route:     Three rows, one cause: `g_in_hook` skips an open, unsaid, whenever an
               the log's flags, `write(-1, NULL, 0)` or `writev(-1, NULL, 0)`, `close(-1)`. A filter that traps the call enters its handler there, under the
               program's own mask, so one that jumps or execs keeps no signal held. An `openat`
               or a write that answers anything but -1 is the filter's: no block. `close` is asked and its answer ignored.
-           5. A block knows the one it finds itself in by that one's frame (`t_in_block`, thread-local, volatile, set before the first call).
-              A new frame no lower than the old one is past a jump: the old block is over. A lower one is a handler that interrupted
-              it, or another process on this storage: it goes one deeper and no further. In both, a thread that has SIGSYS
-              blocked may be a trap's handler or past its jump, and the kernel would end the program at one more trap: no block. Nor
-              where the block found was asking for or changing the mask. The loss goes to `dropped` and to a slot of the
-              sandbox's table, which the next block says as it says the refused file. A process that leaves is
-              refused nothing, as before this row. No call is made that the hook did not make already, and no mask is changed to ask.
+           5. A block knows the one it finds itself in by where on the stack the program called the hook (`t_in_block`, thread-local, volatile, set before the
+              first call and until the mask is back; an append sets it too, for a jump out of one leaves the lock taken).
+              A new frame no lower than the old one is past a jump, or on an alternate stack: it counts as one. A lower one is
+              a handler that interrupted it, or another process on this storage: it goes one deeper and no further. In both, a
+              thread that has SIGSYS blocked may be a trap's handler or past its jump, and the kernel would end the program at one
+              more trap: no block. Nor where the block found was asking for the mask, or got an answer no kernel gives (a handler
+              that says 0 fills nothing in). A lock found taken 64 times running is another thread's jump: judged the same. The
+              loss goes to `dropped` and to a slot of the sandbox's table, which the next block says as it says the refused file. A
+              fork child whose first open is in such a handler gets no window there. A process that leaves is refused nothing,
+              as before this row. No call is made that the hook did not make already, and no mask is changed to ask.
            6. A path written alone is marked in the window's own hashes once its block has landed, so without a table it is
               one block a path, not one an open. A hash's low bit says which: in the log (trusted always), or in the arena
               (trusted while `left` is 0). The mark is a CAS on an empty cell within 64 probes; a refill wipes it.
@@ -60,13 +64,14 @@ Class:     product
 Invariant: a path the program opened is in the log, or the log says a block or a path was lost. The hook leaves the program's signal
            mask, descriptors and exit as they would be without it
 Proof:     "is this path recorded?" - its hash, stored by the lock's holder after its line, or by anybody after its block landed.
-           "is the block I find over, or beneath me?" - the two frames' order on the stack, then the kernel's mask for this thread.
+           "is the block I find over, or beneath me?" - the order on the stack of the two calls into the hook, then the kernel's mask for this thread.
            "is the lock free?" - its one exchange; a kept one costs a block a path and no path.
            "what is the cwd?" - the kernel's answer to this caller, in this call.
 Residual:  a jump in the append keeps the lock for good: one block a path from there. A trapped `rt_sigpending` or
              `rt_sigtimedwait` (only past `ulimit -f` or with SIGXFSZ blocked) still runs its handler with the mask held.
-             A program that jumps out of a block and has SIGSYS blocked, or that opens only from deeper frames after two such jumps,
-             writes no block until it leaves; more than two processes on one storage may refuse each other's: `dropped` says each.
+             A program that jumps out of a block or an append and has SIGSYS blocked, or that jumped out of the question about the
+             mask and opens only from deeper frames, writes no block until it leaves; processes on one storage may refuse
+             each other's (4 of 12,000 opens): `dropped` says each.
              A trap in a call of the hook's as it leaves, met in the handler of another, ends the program as on main (`UX-3100`). An async `kill -SEGV` whose handler jumps out of a block keeps its mask.
              `getcwd` is made at every relative open, so a filter set after the first that kills it ends the step (`UX-3013`).
 Split:     one track, the session's own: hook.c is one function family
@@ -116,7 +121,18 @@ are the measure of 5 since. A: 5 v4, for all but 23:
 20. High · unrun-mode · new · `rt_sigaction`, which main never calls, under a filter that kills it: exit 159 for 0.
 21. Medium · signal · new · A plain `longjmp` out of a block leaves SIGSYS let in.
 22. Medium · unrun-mode · new · A handler that leaves from END's trapped call: every path lost, unsaid.
-23. Medium · identity · new · Two processes on one storage refuse each other's blocks under any filter. A: 5 v4; more than two, a residual.
+23. Medium · identity · new · Two processes on one storage refuse each other's blocks under any filter. A: 5 v4; what is left, a residual.
+
+Third code pass, on `f2ecbcdbc` (a fresh reader, opus), **new Highs: 4**. A: 5 v5:
+
+24. High · unrun-mode · new · A handler answers 0 for the `rt_sigprocmask` that gives the mask back, and opens a file: the word was gone.
+25. High · signal · new · A lock kept by a jump makes each open a block, also in the handler of the program's own trapped `writev`: exit 159.
+26. High · unrun-mode · new · A handler that forks: the child's first open asks for a window under the parent's filter: killed.
+27. High · signal · new · A handler on an alternate stack above the block counted as past a jump, and the block's word was dropped.
+28. Medium · unrun-mode · new · A program that owns `memcpy` and opens a relative file in it recurses. A: joined by hand.
+29. Medium · ordering · new · The constructor calls the program's own `memset` before that one is ready. A: `memcpy` alone, as on main.
+30. High · signal · new · Found by the guard itself on a loaded machine: a jump at the question about the mask, and no block from a deeper
+   frame of the hook's own again: 9,891 of 15,044 relative paths gone, said by `dropped`. A: the frame is where the program called.
 
 ## Required Fix
 
@@ -143,25 +159,32 @@ The timer case loses no path that the log does not count.
 absolute, with a table / without               44,230 / 57,726 lost          0 / 0
 relative, with a table / without               58,746 / 50,151 lost          0 / 0
                                                of some 60,000, dropped=0     dropped=0, no descriptor left open
-a trapped `writev` whose handler jumps         exit -31, SIGALRM blocked     exit 0, not blocked
-a SIGSYS handler that opens, or a filter       no cell of 1,136 (16 calls, 7 handlers, 3 masks) ends worse than on main
-example 06, cmake, from a cold cache           2,067 lines, 1,086 blocks     the same, 27 random names aside; 43.4 s, 47.3 s
+a trapped `writev` whose handler jumps         SIGALRM blocked after it      not blocked (its END: `UX-3100`)
+a SIGSYS handler that opens, or a filter       no cell of 1,280 (16 calls, 9 handlers, 3 masks) ends worse than on main
+example 06, cmake, from a cold cache           2,067 lines; 43.4 and 39.2 s  the same, 27 random names aside; 47.3 and 29.8 s
 ```
 
 A jump in the append itself keeps the lock: such a run writes up to 14,900 blocks of a line where another writes one.
 
 ### Mutations verified red and reverted
 
+| the flag back; signals not held | `test_a_handler_that_jumps_out_of_the_hook_loses_no_path`, 2 to 4 cells and more |
 | mutation | reddened |
 |---|---|
-| the flag back; signals not held | `test_a_handler_that_jumps_out_of_the_hook_loses_no_path`, 2 to 4 cells and more |
-| nothing asked first; asked without the log's flags; any answer believed | `test_a_trapped_block_leaves_the_mask_..`, 2 to 4 cells; the first `.._execs_with_the_programs_own_mask` too |
-| SIGSYS not let in; END composed outside a block; never a filter | `test_a_handler_of_a_trapped_call_leaves_with_its_own_status`, 5 to 9 cells |
-| SA_NODEFER not read; a lost block unsaid | `test_a_handler_of_a_trapped_call_opens_files_and_returns` |
-| a filter taken for granted; the word kept past the proof | `test_a_sigsys_handler_that_is_never_entered_silences_nobody[SA_NODEFER]` |
+| the flag back; signals not held; a found block never over | `test_a_handler_that_jumps_out_of_the_hook_loses_no_path`, 2 to 4 cells and more |
+| the cwd cached (`UX-3011`) | `test_two_processes_on_one_storage_are_both_recorded[relative]` |
+| nothing asked first; asked without the log's flags; any answer believed | `test_a_trapped_block_leaves_the_mask_..`, 2 to 4 cells |
+| a found block not looked at; the mask not read; no answer or the question itself unsaid; as deep as it goes; END in no block | `test_a_filter_ends_no_program_it_did_not_end_before`, `test_a_filter_on_the_mask_after_a_jump_ends_no_program`, 2 to 7 cells |
+| the word gone before the mask is back; a handler's 0 believed | `test_a_handler_that_says_the_mask_was_set_ends_no_program` |
+| the block below forgotten | `test_a_handler_on_a_stack_above_the_block_ends_no_program` |
+| a trapped handler's child given a window | `test_a_handler_that_forks_ends_no_child` |
+| no word in an append; a kept lock not counted; the block's own frame | `test_a_lock_left_by_a_jump_ends_no_program`, one cell each |
+| the leaver refused | `test_a_jump_with_sigsys_blocked_loses_no_path_unsaid` |
+| a lost block unsaid | `test_a_handler_of_a_trapped_call_opens_files_and_returns`, 4 cells in all |
 | no mark in the window | `test_a_kept_lock_costs_a_block_a_path_and_not_one_an_open` |
 | any filled cell trusted | `test_every_path_is_in_the_log`, in 5 of 8 runs |
 
-**Deviation:** an open costs more: PERF
-**Deviation:** one mutation races and is red in most runs, not each. The Residual is in the Decision: a program under a
-filter that jumps out of a block and has a SIGSYS handler that could be running writes no block again.
+**Deviation:** an open costs more, for its block holds signals and asks first, and each relative one asks for the cwd. Median of 7
+runs, ns an open of a missing file, bare / main / here: new absolute paths 451 / 949 / 1,087, new relative ones 505 / 1,092 / 1,462, 50 relative
+paths over and over 663 / 604 / 866; four threads 609 / 885 / 902. A build does not show it (example 06, above).
+**Deviation:** one mutation races and is red in most runs, not each. What is left is the Decision's Residual.

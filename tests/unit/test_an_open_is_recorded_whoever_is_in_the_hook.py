@@ -59,7 +59,7 @@ static void name(char *at, char side, int i) { /* no stdio: two processes may be
 }
 
 static void opens(char side, int from) {
-    char path[64];
+    char path[256];
     for (int i = 0; i < count; i++) {
         name(path, side, i);
         open(path, O_RDONLY);
@@ -75,21 +75,33 @@ static void jumps_back(int sig) {
     }
 }
 static void returns(int sig) { (void)sig; }
+static long answer = -EPERM;
 static void sys_jumps(int sig) { siglongjmp(back, sig); }
 static void sys_refuses(int sig, siginfo_t *info, void *context) {
-    char path[64];
+    char path[256];
     (void)info;
-    name(path, sig == SIGSYS ? 'h' : 'x', 0);
+    static int fresh; /* a new path at each answer asks for a block where the window has no room, or is leaving */
+    name(path, sig == SIGSYS ? 'h' : 'x', answer == 0 ? fresh++ : 0);
     open(path, O_RDONLY);
-    long minus = -EPERM;
+    long minus = answer;
 #if defined(__x86_64__)
     ((ucontext_t *)context)->uc_mcontext.gregs[REG_RAX] = minus;
 #elif defined(__aarch64__)
     ((ucontext_t *)context)->uc_mcontext.regs[0] = (unsigned long)minus;
 #endif
 }
+static int forked_badly;
+static void sys_forks(int sig) { /* the child's first open wants a window of its own */
+    int status = 0, child = fork();
+    if (child == 0) {
+        open(sig == SIGSYS ? "/no/f" : "/no/x", O_RDONLY);
+        _exit(0);
+    }
+    waitpid(child, &status, 0);
+    forked_badly |= status;
+}
 static void sys_opens(int sig) {
-    char path[64];
+    char path[256];
     pattern = "/no/";
     for (int i = 0; i < 30; i++) {
         name(path, sig == SIGSYS ? 'h' : 'x', i);
@@ -103,12 +115,12 @@ static void on(int sig, void (*handler)(int), int flags) {
 }
 
 static unsigned verdict = SECCOMP_RET_TRAP;
-static void traps(int nr, int writable_only) { /* `openat` alone may be asked for its flags */
+static void traps(int nr, int arg, int bits) { /* with `bits`, only where that argument has one of them */
     struct sock_filter f[] = {
         BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, nr, 0, 3),
-        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[2])),
-        BPF_JUMP(BPF_JMP | BPF_JSET | BPF_K, writable_only ? O_WRONLY | O_CREAT : 0, 0, writable_only ? 1 : 0),
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[arg])),
+        BPF_JUMP(BPF_JMP | BPF_JSET | BPF_K, bits, 0, bits ? 1 : 0),
         BPF_STMT(BPF_RET | BPF_K, verdict),
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
     };
@@ -140,9 +152,15 @@ int main(int argc, char **argv) {
     close(shared);
     if (!strcmp(how, "timer")) {
         static volatile int i;
-        char path[64];
+        char path[256];
         int before = dup(0);
-        if (argc > 4) on(SIGSYS, returns, atoi(argv[4]) ? SA_NODEFER : 0);
+        if (argc > 4) on(SIGSYS, returns, strcmp(argv[4], "nodefer") ? 0 : SA_NODEFER);
+        if (argc > 4 && !strcmp(argv[4], "blocked")) {
+            sigset_t sys;
+            sigemptyset(&sys);
+            sigaddset(&sys, SIGSYS);
+            sigprocmask(SIG_BLOCK, &sys, NULL);
+        }
         on(SIGALRM, jumps_back, 0);
         setitimer(ITIMER_REAL, &(struct itimerval){{0, 300}, {0, 300}}, NULL);
         for (i = 0; i < count; i++) {
@@ -190,15 +208,41 @@ int main(int argc, char **argv) {
         struct sigaction act = {.sa_sigaction = sys_refuses, .sa_flags = SA_SIGINFO};
         verdict = strcmp(argv[5], "traps") ? SECCOMP_RET_KILL_PROCESS : SECCOMP_RET_TRAP;
         sigaction(SIGSYS, &act, NULL);
-        traps(atoi(argv[4]), 0);
+        traps(atoi(argv[4]), 0, 0);
         opens('p', 0);
         return 0;
     }
+    if (!strcmp(how, "trap-answers")) { /* 0 for a mask it did not touch, and a file opened there */
+        struct sigaction act = {.sa_sigaction = sys_refuses, .sa_flags = SA_SIGINFO};
+        answer = 0;
+        sigaction(SIGSYS, &act, NULL);
+        opens('p', 0);
+        traps(SYS_rt_sigprocmask, 0, atoi(argv[4]));
+        opens('q', 0);
+        return 0;
+    }
+    if (!strcmp(how, "trap-forks")) {
+        on(SIGSYS, sys_forks, 0);
+        opens('p', 0);
+        traps(SYS_close, 0, 0);
+        execl("/no/such", "such", NULL);
+        return forked_badly;
+    }
     if (!strcmp(how, "trap-opens")) { /* the handler fills the window again, and returns */
         on(SIGSYS, sys_opens, argc > 4 ? SA_NODEFER : 0);
-        traps(SYS_writev, 0);
+        traps(SYS_writev, 0, 0);
         opens('p', 0);
         syscall(SYS_exit_group, 5);
+    }
+    if (!strcmp(how, "trap-twice")) { /* a jump out of a block, then a filter on the mask itself */
+        struct sigaction act = {.sa_sigaction = sys_refuses, .sa_flags = SA_SIGINFO};
+        on(SIGSYS, sys_jumps, 0);
+        traps(SYS_writev, 0, 0);
+        if (sigsetjmp(back, 1) == 0) opens('p', 0);
+        sigaction(SIGSYS, &act, NULL);
+        traps(SYS_rt_sigprocmask, 0, 0);
+        opens('p', 0);
+        return 0;
     }
     if (!strcmp(how, "trap-jumps") || !strcmp(how, "trap-returns")) {
         int nr = !strcmp(argv[4], "openat") ? SYS_openat : SYS_writev;
@@ -206,7 +250,7 @@ int main(int argc, char **argv) {
         int own = dup2(open("/dev/null", O_WRONLY), nr); /* what a handler that sets no result "returns" */
         on(SIGSYS, !strcmp(how, "trap-jumps") ? sys_jumps : returns, 0);
         opens('p', 0);
-        traps(nr, nr == SYS_openat);
+        traps(nr, 2, nr == SYS_openat ? O_WRONLY | O_CREAT : 0);
         if (sigsetjmp(back, 0) == 0) execl("/no/such", "such", NULL);
         sigprocmask(SIG_BLOCK, NULL, &mask);
         printf("alarm blocked=%d own open=%d\n", sigismember(&mask, SIGALRM), fcntl(own, F_GETFD) >= 0);
@@ -268,13 +312,20 @@ def test_a_handler_that_jumps_out_of_the_hook_loses_no_path(built, tmp_path, pat
     assert "descriptors=0" in said, said
 
 
-@pytest.mark.parametrize("nodefer", [0, 1], ids=["", "SA_NODEFER"])
+@pytest.mark.parametrize("nodefer", ["defers", "nodefer"])
 def test_a_sigsys_handler_that_is_never_entered_silences_nobody(built, tmp_path, nodefer):
     """A jump out of a block leaves the block's flag set: it proves nothing."""
     returned, entry, text, said = run(built, tmp_path, "timer", 15100, "/no/", nodefer)
     assert "jumps=0 " not in said, said
     assert paths("/no/", "p", returned) <= set(entry["paths"])
     assert "\nEND " in text
+
+
+def test_a_jump_with_sigsys_blocked_loses_no_path_unsaid(built, tmp_path):
+    """No block is tried after it until the process leaves, whose block says how many were lost."""
+    returned, entry, _, said = run(built, tmp_path, "timer", 15100, "/no/", "blocked", hook="small", table=False)
+    lost = paths("/no/", "p", returned) - set(entry["paths"])
+    assert "jumps=0 " not in said and len(lost) <= entry["dropped"], (len(lost), entry["dropped"])
 
 
 def test_a_blocked_sigsys_with_a_handler_and_no_filter_silences_nobody(built, tmp_path):
@@ -333,6 +384,177 @@ def test_a_filter_ends_no_program_it_did_not_end_before(built, tmp_path, call):
     assert "\nEND " in text or name == "getpid"
 
 
+def test_a_filter_on_the_mask_after_a_jump_ends_no_program(built, tmp_path):
+    run(built, tmp_path, "trap-twice", 30, "/no/", hook="small")
+
+
+@pytest.mark.parametrize("how", [0, 2], ids=["every call", "the setting one"])
+def test_a_handler_that_says_the_mask_was_set_ends_no_program(built, tmp_path, how):
+    """It opens a file while the block that asked is still open, at an open or at exit."""
+    _, _, text, _ = run(built, tmp_path, "trap-answers", 5, "/no/", how, hook="small")
+    assert "\nEND " in text
+
+
+def test_a_handler_that_forks_ends_no_child(built, tmp_path):
+    run(built, tmp_path, "trap-forks", 5, "/no/")
+
+
+KEPT = r"""
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
+#include <pthread.h>
+#include <setjmp.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stddef.h>
+#include <stdlib.h>
+#include <sys/prctl.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+static jmp_buf back;
+static volatile int armed;
+void *memcpy(void *to, const void *from, size_t len) { /* the hook's append, the lock taken */
+    char *a = to;
+    const char *b = from;
+    if (armed == 1) armed = 0, longjmp(back, 1);
+    while (len--) *a++ = *b++;
+    return to;
+}
+long syscall(long nr, ...) { /* ... and its question about the mask */
+    static long (*real)(long, ...);
+    long a[6];
+    va_list all;
+    va_start(all, nr);
+    for (int i = 0; i < 6; i++) a[i] = va_arg(all, long);
+    va_end(all);
+    if (armed == 2 && nr == SYS_rt_sigprocmask) armed = 0, longjmp(back, 1);
+    if (real == NULL) real = (long (*)(long, ...))dlsym(RTLD_NEXT, "syscall");
+    return real(nr, a[0], a[1], a[2], a[3], a[4], a[5]);
+}
+static void opens(int sig) { open(sig == SIGSYS ? "/no/sys" : "/no/x", O_RDONLY); }
+static void *calls_writev(void *many) {
+    char absolute[] = "/no/b00", *path = absolute;
+    int relative = many != NULL && *(char *)many == 'r';
+    for (int i = 0; many != NULL && i < 100; i++) {
+        path[4] = 'b' + relative, path[5] = '0' + i / 10, path[6] = '0' + i % 10;
+        open(path + relative, O_RDONLY);
+    }
+    syscall(SYS_writev, 1, NULL, 0);
+    return NULL;
+}
+int main(void) {
+    struct sock_filter f[] = {
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_writev, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_TRAP),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+    };
+    struct sock_fprog all = {4, f};
+    pthread_t other;
+    if (setjmp(back) == 0) armed = 1, open("/no/a", O_RDONLY);
+    if (atoi(getenv("AT")) == 2 && setjmp(back) == 0) armed = 2, calls_writev("many"); /* both jumps, and no filter */
+    if (atoi(getenv("AT")) == 2) return chdir("/") || calls_writev("relative") != NULL ? 98 : 6; /* deeper in the hook */
+    if (armed) return 97;
+    signal(SIGSYS, opens);
+    prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
+    if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &all)) return 99;
+    if (!atoi(getenv("AT"))) return calls_writev(NULL) != NULL ? 98 : 6;
+    pthread_create(&other, NULL, calls_writev, "many");
+    pthread_join(other, NULL);
+    return 6;
+}
+"""
+
+
+@pytest.mark.parametrize("thread", ["0", "1", "2"], ids=["the same thread", "another", "no filter"])
+def test_a_lock_left_by_a_jump_ends_no_program(built, tmp_path, thread, monkeypatch):
+    """Every path is then a block of its own: also one opened in the handler of the program's own trapped call.
+
+    With no filter none is lost, though a second jump left the word where nothing may be asked."""
+    (tmp_path / "own.c").write_text(KEPT)
+    argv = [CC, "-O1", "-w", "-fno-builtin", "-U_FORTIFY_SOURCE", "-rdynamic", "-pthread"]
+    subprocess.run([*argv, "-o", tmp_path / "own", tmp_path / "own.c", "-ldl"], check=True)
+    monkeypatch.setenv("AT", thread)
+    logged = log_of_own(built / "whole.so", tmp_path, 6)
+    assert thread != "2" or {f"/no/c{i:02d}" for i in range(100)} <= set(logged)
+
+
+ABOVE = r"""
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/prctl.h>
+#include <sys/syscall.h>
+static long (*real)(long, ...);
+static volatile int calls = -1, at, fired;
+static char *room;
+long syscall(long nr, ...) { /* a signal just before the hook's `at`th call */
+    va_list all;
+    long a[6];
+    va_start(all, nr);
+    for (int i = 0; i < 6; i++) a[i] = va_arg(all, long);
+    va_end(all);
+    if (real == NULL) real = (long (*)(long, ...))dlsym(RTLD_NEXT, "syscall");
+    if (calls >= 0 && calls++ == at) fired = 1, raise(SIGUSR1);
+    return real(nr, a[0], a[1], a[2], a[3], a[4], a[5]);
+}
+static void opens(int sig) { open(sig == SIGSYS ? "/no/sys" : "/no/usr", O_RDONLY); }
+static void *thread(void *arg) {
+    char path[] = "/no/a0";
+    stack_t above = {.ss_sp = room + (3 << 18), .ss_size = 1 << 18};
+    sigaltstack(&above, NULL);
+    for (calls = 0; path[5] < 'z'; path[5]++) open(path, O_RDONLY);
+    calls = -1;
+    return arg;
+}
+int main(int argc, char **argv) {
+    struct sigaction act = {.sa_handler = opens, .sa_flags = SA_ONSTACK};
+    struct sock_filter f[] = {
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_writev, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_TRAP),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+    };
+    struct sock_fprog all = {4, f};
+    pthread_attr_t attr;
+    pthread_t made;
+    at = atoi(getenv("AT"));
+    sigaction(SIGUSR1, &act, NULL);
+    sigaction(SIGSYS, &act, NULL);
+    prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
+    if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &all)) return 99;
+    room = mmap(NULL, 1 << 20, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    pthread_attr_init(&attr);
+    pthread_attr_setstack(&attr, room, 1 << 18);
+    pthread_create(&made, &attr, thread, NULL);
+    pthread_join(made, NULL);
+    return fired ? 6 : 98;
+}
+"""
+
+
+def test_a_handler_on_a_stack_above_the_block_ends_no_program(built, tmp_path, monkeypatch):
+    """Its frame is higher than the block it interrupted, as one past a jump is; the block goes on."""
+    (tmp_path / "own.c").write_text(ABOVE)
+    argv = [CC, "-O1", "-w", "-rdynamic", "-pthread", "-o", tmp_path / "own", tmp_path / "own.c", "-ldl"]
+    subprocess.run(argv, check=True)
+    for at in range(8):
+        monkeypatch.setenv("AT", str(at))
+        log_of_own(built / "small.so", tmp_path, 6)
+
+
 @pytest.mark.parametrize("nodefer", [[], ["nodefer"]], ids=["", "SA_NODEFER"])
 def test_a_handler_of_a_trapped_call_opens_files_and_returns(built, tmp_path, nodefer):
     """No block of either can land, and the sandbox's next one says so."""
@@ -355,12 +577,20 @@ OWN = {
     "int __snprintf_chk(char *b, size_t n, int g, size_t s, const char *f, ...)"
     " { return own() + (n && (*b = 0)) + !f + g * !s; }\n",
     "strlen": "size_t strlen(const char *s) { size_t n = 0; for (own(); s[n]; n++) {} return n; }\n",
+    "memcpy": "void *memcpy(void *d, const void *s, size_t n) { char *a = d; const char *b = s;"
+    ' for (open("debug-log", O_RDONLY); n--;) *a++ = *b++; return d; }\n',
+    "memset": "static void *(*set)(void *, int, size_t);\n"
+    "static void *mine(void *d, int c, size_t n) { for (char *a = d; n--;) *a++ = c; return d; }\n"
+    "__attribute__((constructor)) static void ready(void) { set = mine; }\n"
+    "void *memset(void *d, int c, size_t n) { return set(d, c, n); }\n"
+    "void *__memset_chk(void *d, int c, size_t n, size_t all) { return set(d, c, n); }\n",
 }
 
 
 @pytest.mark.parametrize("name", OWN)
 def test_a_program_that_opens_a_file_in_a_libc_name_of_its_own_lives(built, tmp_path, name):
-    """The hook formats and measures by hand: such a name would come back into `open` without end."""
+    """The hook formats, measures and joins by hand: such a name would come back into `open` without end, or is not
+    ready before the program's own constructor."""
     (tmp_path / "own.c").write_text(
         "#include <fcntl.h>\n#include <stdarg.h>\n#include <stddef.h>\n"
         'int own(void) { return open("/no/debug-log", O_RDONLY) >= 0; }\n'

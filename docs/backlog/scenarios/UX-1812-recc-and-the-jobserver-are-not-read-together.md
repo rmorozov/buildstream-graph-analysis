@@ -84,21 +84,6 @@ both-warm    1         2/271         2/528   257     0  1.00  0.11    0.64      
 257 hits warm, 257 misses cold, as UX-1970 read. `both-warm`'s neighbour peak (2) equals `js`'s (2) here: no lending
 shows on 4 vCPUs at one repeat, and one repeat has no spread to compare against.
 
-The `KEEP` skip, read off a real build (the script's wipe made unconditional, same fixture):
-
-```text
-$ python3 -m tools.recc_arms $S/arms-nokeep                                # rc=1
-recc-warm    1         4/785         4/528     0   257  0.00     -       -      49    14.1      0.0
-both-warm    1         3/785         3/528     0   257  0.00  0.57    0.02      49    15.0      0.0
-NOT AN ARM: recc-warm: warm arm with 0 hits (repeat 1)
-NOT AN ARM: both-warm: warm arm with 0 hits (repeat 1)
-```
-
-```text
-$ python3 -m pytest -q tests/unit/test_the_recc_arms_are_one_reading.py
-13 passed
-```
-
 ### Mutations verified red and reverted
 
 | # | mutation | reddened |
@@ -144,3 +129,20 @@ both-warm       3-4             8             5.6   257  0.21-0.24     0.00  16.
 The claim, as the Acceptance Test words it, does not hold: `both-warm`'s neighbour peak (8) is inside `js`'s (7-8), and its
 idle share is higher. The lending it stands for shows in the mean: beside a warm giant the neighbour runs 5.6 wide, beside a
 cold one 3.0, and 3.6-4.0 with no recc. `recc-warm` stays 6% ahead of `both-warm` (`UX-3183`).
+
+## Notes
+
+The `KEEP` skip, read off a real build (the script's wipe made unconditional, same fixture):
+
+```text
+$ python3 -m tools.recc_arms $S/arms-nokeep                                # rc=1
+recc-warm    1         4/785         4/528     0   257  0.00     -       -      49    14.1      0.0
+both-warm    1         3/785         3/528     0   257  0.00  0.57    0.02      49    15.0      0.0
+NOT AN ARM: recc-warm: warm arm with 0 hits (repeat 1)
+NOT AN ARM: both-warm: warm arm with 0 hits (repeat 1)
+```
+
+```text
+$ python3 -m pytest -q tests/unit/test_the_recc_arms_are_one_reading.py
+13 passed
+```

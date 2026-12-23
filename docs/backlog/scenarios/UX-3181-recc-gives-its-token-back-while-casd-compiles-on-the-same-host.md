@@ -65,6 +65,8 @@ sandbox's recc.conf. No new High. One Low, answered here:
 Tried and not reproduced: a sandbox with an auth and no injection (0 of 9,000), a recc killed mid-`Execute()`,
 `RECC_LINK` with `-flto=auto`. A recipe that sets the variable in its own shell still wins; the shim cannot see it.
 
+The second pass, on `5416af84a`: no new High, the condition holds, and one older Low, filed as `UX-3184`.
+
 ## Outcome
 
 **The gap:** the Motivation's table. **The close:** the same container and project, both of the ways a project sets it:

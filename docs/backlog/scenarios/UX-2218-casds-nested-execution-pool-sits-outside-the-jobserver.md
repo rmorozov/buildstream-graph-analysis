@@ -59,6 +59,10 @@ casd's `--jobs` stays as BuildStream sets it, and no line is printed: under the 
 `recc-compiled-elsewhere` finding said "outside the jobserver"; it now says outside the sandbox Plane 2 hooks. Actions
 that leave the host are `UX-3182`.
 
+### Mutations
+
+The guard is `UX-3181`'s; its Outcome holds the five mutations that redden it.
+
 ### Deviation from the Required Fix
 
 None of its two routes: the count held once recc kept its token.

@@ -60,7 +60,7 @@ def _open(rows):
 class _Make:
     """The vault, the minted pipe, ctl and done; `relay` attached to the pipe; `held` the copies taken."""
 
-    def __init__(self, tmp_path, helper, mode, ctl_writer=None, vault=True):
+    def __init__(self, tmp_path, helper, mode, ctl_writer=None, vault=True, **extra):
         os.mkfifo(tmp_path / "vault")
         self.vault = os.open(tmp_path / "vault", os.O_RDWR | os.O_NONBLOCK)
         os.write(self.vault, SEED)
@@ -79,6 +79,7 @@ class _Make:
             BST_TRACE_JOBSERVER_AUDITED="1",
             BST_TRACE_JOBSERVER_SUBPOOL=mode,
         )
+        env.update({k: v.format(r=self.r, w=self.w) for k, v in extra.items()})
         self.writer = None
         if ctl_writer is not None:  # ctl's only write end lives in a process the test can SIGKILL
             code = f"import os, time; os.write({self.ctl}, {ctl_writer!r}); time.sleep(300)"

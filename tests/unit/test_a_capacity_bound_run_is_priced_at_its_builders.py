@@ -12,7 +12,7 @@ import pytest
 
 from bga import edge_whatif, findings, slot_saving, sweep_curve
 from bga.findings import MAX_JOBS_ROWS_SHOWN, _max_jobs_advice_detail, compute_findings, diagnose
-from bga.report.text import _SWEEP_FIRST_ROWS, _sweep_rows_shown
+from bga.report.text import _SWEEP_FIRST_ROWS, _priced_fixes, _sweep_rows_shown
 from bga.whatif import CONVENTION, CONVENTION_AT_BUILDERS, render
 from tests.fixtures import topologies
 
@@ -104,6 +104,30 @@ def _worse_when_shorter():
     return topologies._build(elements, edges, spans, wall_end_us=20 * S, max_jobs=2)
 
 
+def _with_a_cache_job(capacities):
+    """Two builders, 20 builds of 10 s, then `late.bst`: a 9 s pull on CACHE and its 9 s build."""
+    spans = [topologies._span(f"b{i}.bst", i // 2 * 10 * S, 10 * S) for i in range(20)]
+    spans.append(topologies._span("late.bst", 91 * S, 9 * S, kind="PULL", phase="PULL", resources=("CACHE",)))
+    spans.append(topologies._span("late.bst", 100 * S, 9 * S))
+    elements = [
+        topologies._element(uid, requested_target=True) for uid in [f"b{i}.bst" for i in range(20)] + ["late.bst"]
+    ]
+    return topologies._build(elements, [], spans, wall_end_us=109 * S, max_jobs=2, resource_capacities=capacities)
+
+
+def test_every_recorded_resource_is_in_the_replay(tmp_path):
+    analyzer, result = _analyzed(tmp_path, _with_a_cache_job({"PROCESS": 2, "CACHE": 1}))
+    assert diagnose(result)["diagnosis"] == "capacity_bound"
+    priced = edge_whatif.answer(analyzer, result, ["late.bst"], [])["projected"]["at_builders"]
+    assert (priced["baseline_makespan_us"], priced["saving_us"]) == (109 * S, 9 * S)
+
+
+def test_a_replay_that_leaves_a_task_out_is_no_price(tmp_path):
+    analyzer, result = _analyzed(tmp_path, _with_a_cache_job({"PROCESS": 2}))
+    assert "at_builders" not in edge_whatif.answer(analyzer, result, ["b0.bst"], [])["projected"]
+    assert slot_saving.ranking(analyzer.replay_scheduler, {}) == {}
+
+
 def test_a_replay_that_ends_later_says_so(tmp_path):
     analyzer, result = _analyzed(tmp_path, _worse_when_shorter())
     assert diagnose(result)["diagnosis"] == "capacity_bound"
@@ -125,6 +149,25 @@ def test_the_ranking_leads_with_the_largest_replayed_saving(full):
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_no_other_finding_prices_or_ranks_the_chain(full):
+    """The report names one element to shorten first, and the path's figures are not the build's."""
+    _, result = full
+    by_id = {f["id"]: f for f in compute_findings(result)}
+    assert by_id["slot-saving-ranking"]["step"]["text"] == "Shorten big.bst first."
+    assert not {"joint-saving", "latent-heavies"} & set(by_id)
+    table = by_id["time-concentration"]
+    assert "why_none" in table["step"]
+    assert "fixing it shortens the path by 2.0 s" in table["detail"][0]
+    assert not any("saves" in line or "no room left" in line for line in table["detail"])
+
+
+def test_the_teams_units_price_the_replayed_savings(full):
+    _, result = full
+    priced = _priced_fixes(result, compute_findings(result))
+    assert priced[0] == ("big.bst", 9 * S)
+    assert priced[-1] == ("the top 3 together", 19 * S)
+
+
 def test_the_page_does_not_answer_a_full_run_from_the_chains_plan():
     plan = {"optimization_horizon": [{"element_uid": "a", "makespan_after_us": 7}]}
     script = f"""import {{ publishedPrefix }} from {json.dumps(ELEMENT_JS.as_uri())};

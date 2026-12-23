@@ -1,8 +1,8 @@
 # UX-2390: a relayed make 4.4 with stdout and stderr closed, under output sync, lets a recipe write stderr
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-2291 | **Found by:** round 233 (lane S), breaker design pass 1 on protoA, 2026-12-19 (`laneS-round-233/attacks.md` #2) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** UX-2291 | **Found by:** round 233 (lane S), breaker design pass 1 on protoA, 2026-12-19 (`laneS-round-233/attacks.md` #2) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py
 
 ## Motivation
 
@@ -33,6 +33,25 @@ A 4.4.1 with fds 1+2 closed under `-O`, relayed or through `as --hold` (no -jN, 
 `echo x >&2` rc 2, with its pool's write end still above fd 2. The walk's `_whole()` cell (relayed plain line,
 -Otarget, fds 1+2, expected `(0, 12)`) pins this defect and turns red with the fix.
 
+## Decision
+
+```text
+Route:     UX-2393's (2): where jsgate is loaded `as --hold` and `relay` fill nothing, so make 4.4 sees both streams
+             closed as plain make does, and the lift keeps its pool above 2.
+Rejected:  - Fill fd 1 instead: rc 2 for every make that prints. - Fill nothing with no preload: the pool's write end is
+             fd 2 again (UX-2291). - The pair for a relayed 4.4: its plain lines then get no pool (-2,-2).
+Files:     tools/jobserver/client/token.c, tools/jobserver/client/jsgate.c
+Size:      in UX-2393's
+Guard:     tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py: stderr recipe, preloaded, `as --hold`
+             and relayed (-j past 999999), each -O mode, rc 2
+Mutation:  the hold taken whatever the probe says
+Class:     product
+Invariant: no pool end on fds 0-2
+Proof:     as UX-2393's
+Residual:  with no preload the relayed cell stays rc 0; `_whole()` keeps pinning it.
+Split:     with UX-2393
+```
+
 ## Out of Scope
 
 - 4.2.1 and 4.3: plain `-jN -O` gives rc 0 there too.
@@ -41,3 +60,32 @@ A 4.4.1 with fds 1+2 closed under `-O`, relayed or through `as --hold` (no -jN, 
 
 `test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py`: the relayed and no -jN stderr recipe cells under each
 `-O` mode end rc 2, the talk cells still peak at most 4.
+
+## Attacks
+
+### Pass 1, on the Decision (breaker design pass, `8751dc170`)
+
+Drivers in `/mnt/project-files/lane-w-round-258/attacks/`; none in the repo.
+
+No finding here; the shared code's are in `UX-2393`.
+
+## Outcome (round 258, 2026-12-23) — 🟢 Done
+
+**Premise:** held. 4.4.1 with fds 1+2 closed, `echo x >&2` in a recipe, `-Oline`, `-Otarget` and `-Orecurse`:
+
+```text
+                                  main 443a2e8d1   this commit
+held, jsgate loaded (no -jN)      rc 0             rc 2, as plain make
+relayed, jsgate loaded            rc 0             rc 2
+held or relayed, no preload       rc 0             rc 0 (the Residual; `_whole()` pins it)
+```
+
+### Mutation verified red and reverted (1)
+
+| mutation | reddened |
+|---|---|
+| the hold taken whatever the probe says | the six cells |
+
+### Deviation
+
+The code is `UX-2393`'s: this commit is its guard. The Required Fix's cell with no preload stays, as the Decision says.

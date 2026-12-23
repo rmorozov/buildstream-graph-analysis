@@ -1000,6 +1000,11 @@ def _run_context_findings(result: AnalysisResult) -> list[dict]:
     return findings
 
 
+def _slots_rank(result: AnalysisResult) -> list[dict]:
+    """UX-2841: the replayed rows that rank instead of the path's figures; empty where the chain ranks."""
+    return (getattr(result, 'slot_savings', None) or {}).get('rows') or []
+
+
 def _time_concentration_findings(
     result: AnalysisResult,
     execution_bound: bool,
@@ -1020,6 +1025,7 @@ def _time_concentration_findings(
     top = heavy[:TIME_CONCENTRATION_SHOWN_MAX]
     share = sum(d['duration_us'] for d in top) / path_us
     verdict = " — chain-bound, not scheduler-bound" if chain_bound else ""
+    slots = _slots_rank(result)
     detail: list[str] = []
     width = max(len(d['element_uid']) for d in top)
     rows = []
@@ -1027,7 +1033,11 @@ def _time_concentration_findings(
         saving = d.get('realizable_saving_us')
         worth = ""
         if saving is not None and total:
-            worth = f"  -> fixing it saves {qty.duration(saving)} ({qty.share(saving / total)} of the build)"
+            worth = (
+                f"  -> fixing it shortens the path by {qty.duration(saving)}"
+                if slots
+                else f"  -> fixing it saves {qty.duration(saving)} ({qty.share(saving / total)} of the build)"
+            )
         detail.append(
             f"    {d['element_uid']:<{width}}  {qty.duration(d['duration_us']):>8} "
             f"({qty.share(d['duration_us'] / path_us):>6} of path){worth}"
@@ -1040,7 +1050,7 @@ def _time_concentration_findings(
                 'realizable_saving_us': saving,
             }
         )
-    if execution_bound:
+    if execution_bound and not slots:
         detail.append(
             "    -> these elements must get faster, or come off the chain; the scheduler has no room left to give"
         )
@@ -1066,7 +1076,9 @@ def _time_concentration_findings(
             detail=detail,
             elements=[d['element_uid'] for d in top],
             evidence={'path_us': path_us, 'share_of_path': share, 'chain_bound': chain_bound, 'rows': rows},
-            step=_step("Make these elements faster, or take them off the chain: the critical path is made of them."),
+            step=_none("the builder slots set the wall, not this path")
+            if slots
+            else _step("Make these elements faster, or take them off the chain: the critical path is made of them."),
         )
     ]
 
@@ -1909,7 +1921,9 @@ def _and(names: list[str]) -> str:
 
 def _outlook_findings(result: AnalysisResult) -> list[dict]:
     """UX-74: what to do after the first fix, what the set is worth
-    together, and what is waiting off the path."""
+    together, and what is waiting off the path. All three price the chain, so none is said where the slots rank."""
+    if _slots_rank(result):
+        return []
     signals = result.signals or {}
     total = result.total_duration_us or 0
     findings: list[dict] = []
@@ -2101,8 +2115,7 @@ def _ranking_findings(result: AnalysisResult, chain_bound: bool) -> list[dict]:
 
     findings = []
     # UX-2841: where the slots set the wall the replayed saving ranks, not the reach.
-    slots_rank = (getattr(result, 'slot_savings', None) or {}).get('rows')
-    shown = [] if chain_bound or slots_rank else reaching[:BLAST_RADIUS_SHOWN]
+    shown = [] if chain_bound or _slots_rank(result) else reaching[:BLAST_RADIUS_SHOWN]
     if shown:
         detail = []
         for i, elem_uid in enumerate(shown, start=1):

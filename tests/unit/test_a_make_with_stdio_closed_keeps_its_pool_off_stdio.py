@@ -8,18 +8,21 @@ back; gated, 4.4.1's plain line under -Otarget with fds 1+2 closed ends rc 2, no
 prints its own lines with two of fds 0-2 closed keeps the same width; a relayed `make -Orecurse` with no -jN (the `as
 --hold` route) on 4.2.1 and 4.3 with fds 1+2 closed ends rc 0. A recipe's shell `echo x` with stdout closed ends make rc
 2 under -O none, target, line and recurse, gated or relayed, on 4.2.1, 4.3 and 4.4.1; gated, `echo x >&2` ends as plain
-make with stderr closed under every -O mode. `3,2` with fds 1+2 closed on 4.3 leaves fd 2 closed: make runs -j1, tokens
-kept. A gated make with fds 1+2 closed holds neither but fd 2 read-only (4.2.1, 4.3); a stand-in GNU make's FIFOs from
+make with stderr closed under every -O mode. A gated make with fds 1+2 closed holds neither but fd 2 read-only (4.2.1, 4.3); a stand-in GNU make's FIFOs from
 pipe, pipe2, dup, open and openat land above 2, a regular file low. Every cell runs under RLIMIT_AS 2 GiB: a 4.2.1
 recursing under -O grows until it is killed. Every width cell that runs jobs peaks above 1: a relay that never answers
 is not one. A gated 4.4.1 joining the pool past a dead `/dev/stderr` word (fds 0+1 closed) or nine dead words (fds 0+2)
 keeps it off stdio; one whose backslashed auth word, or relative word after -C, names /dev/stdout, fd 1 closed, runs as
-plain, no spin.
+plain, no spin. UX-2391: a dead `3,4` after the live word peaks at 4 on every route, by path too. UX-2390: where jsgate is
+loaded, a held or relayed 4.4.1 with fds 1+2 closed ends `echo x >&2` rc 2 under every -O mode. UX-2393: a held or
+gated make whose pair names a closed fd 2, in any spelling, leaves every token where it was and does not spin, under -O,
+with a makefile remade, and with a `+` sub-make, a 4.4.1 too; under -O its jobs keep a stderr to write to.
 """
 
 import os
 import resource
 import subprocess
+import sys
 import time
 
 import pytest
@@ -107,7 +110,7 @@ def _ids(cells):
 
 def _whole(route, version, line, opts, close):
     """(rc, jobs run): gated, 4.4.1's plain line under -Otarget with fds 1+2 closed runs nothing, rc 2, as plain make;
-    relayed, stdio_hold's read-only fd 2 runs it whole (UX-2390's class)."""
+    relayed with no jsgate loaded, stdio_hold's read-only fd 2 runs it whole (UX-2390's residual)."""
     stops = version == "4.4.1" and not line and opts == ("-Otarget",) and {1, 2} <= set(close)
     return (2, 0) if stops and route != "relay" else (0, 12)
 
@@ -192,18 +195,32 @@ def test_a_recipe_writing_to_a_closed_stderr_ends_as_plain(tmp_path, makes, help
     assert proc.returncode == plain, (proc.returncode, proc.stderr)
 
 
-def test_an_auth_naming_fd_2_keeps_a_closed_fd_2_closed(tmp_path, makes, helper, gate):  # noqa: F811
-    """`3,2` with fds 1+2 closed on 4.3: jsgate opens nothing on fd 2, so make's FD_OK fails and it runs -j1, the pipe
-    on 3 keeping its three tokens (a read-only fd 2 there: make writes them back to it and loses them)."""
-    make = minted.gate_says_yes(makes("4.3") / "make", helper, gate, tmp_path)
+PAIRS = {
+    "MAKEFLAGS": {"MAKEFLAGS": " -j --jobserver-auth=3,2"},
+    "backslashed, past a dead fifo word": {
+        "MAKEFLAGS": " -j --jobserver-auth=fifo:/nonexistent/x --jobserver\\-auth=3,2"
+    },
+    "a getopt prefix": {"MAKEFLAGS": " -j --jobserver-a=3,2"},
+    "GNUMAKEFLAGS": {"GNUMAKEFLAGS": "-j --jobserver-auth=3,2"},
+}
+
+
+@pytest.mark.parametrize("route", ["held", "as is"])
+@pytest.mark.parametrize("spelling", PAIRS)
+@pytest.mark.parametrize("version", VERSIONS)
+def test_a_pair_naming_a_closed_fd_2_loses_no_token(tmp_path, makes, helper, gate, version, spelling, route):  # noqa: F811
+    """UX-2393: `3,2`, fds 1+2 closed, the pool on 3: make is not told of jsgate's read-only fd 2 (4.2.1, 4.3), and
+    `as --hold` fills nothing in a make jsgate is loaded in."""
+    make = minted.gate_says_yes(makes(version) / "make", helper, gate, tmp_path)
     (tmp_path / "M").write_text("J := a b c d\nall: $(J)\n$(J): ; @sleep 0.2\n")
-    env = minted._env(tmp_path, helper, gate, " -j --jobserver-auth=3,2")
+    env = dict(minted._env(tmp_path, helper, gate), **PAIRS[spelling])
     env.pop("BGA_TOKEN")
+    argv = [helper, "as", "make", "--hold", "--", make] if route == "held" else [make]
     r, w = os.pipe()
     os.write(w, b"+++")
     try:
         proc = subprocess.run(
-            ["bash", "-c", f'exec 3<&{r} {r}<&- 1>&- 2>&-; exec "$@"', "sh", make, "-s", "-f", "M"],
+            ["bash", "-c", f'exec 3<>/proc/self/fd/{r} {r}<&- 1>&- 2>&-; exec "$@"', "sh", *argv, "-s", "-f", "M"],
             cwd=tmp_path, env=env, pass_fds=(r,), capture_output=True, text=True, timeout=60,
         )  # fmt: skip
         os.set_blocking(r, False)
@@ -212,6 +229,218 @@ def test_an_auth_naming_fd_2_keeps_a_closed_fd_2_closed(tmp_path, makes, helper,
         os.close(r)
         os.close(w)
     assert (proc.returncode, back) == (0, b"+++"), (proc.returncode, back)
+
+
+JOBS = "J := a b c d e f\nall: $(J)\n$(J): ; @sleep 0.2; echo j >> ran\n"
+REMADE = "-include gen.mk\ngen.mk: q1 q2\n\t@echo X:=1 > $@\nq1 q2: ; @sleep 0.1; touch $@\n"
+
+
+@pytest.mark.parametrize(
+    ("pair", "shape"),
+    [
+        ("3,2", "plus"),
+        ("3,2", "4.4.1 below"),
+        ("3,2", "a client below"),
+        ("3,2", "remake"),
+        ("3,2", "-Otarget"),
+        ("2,3", "flat"),
+        ("2,2", "flat"),
+    ],
+)
+@pytest.mark.parametrize("version", ["4.2.1", "4.3"])
+def test_a_pair_naming_the_filled_fd_2_is_refused_in_every_shape(tmp_path, makes, gate, version, pair, shape):  # noqa: F811
+    """UX-2393: taken for open, a 4.4.1 below loses the pool's tokens, and a pair that reads fd 2 polls /dev/null's end
+    of file for as long as a job runs."""
+    (tmp_path / "in").write_text(JOBS)
+    below = f"{makes('4.4.1')}/make" if shape == "4.4.1 below" else "make"
+    sub = f"all: ; +@{below} -s -f in\n"
+    client = "import os; os.fstat(2); os.read(3, 1)"
+    seen = f"all: ; +@{sys.executable} -c '{client}' || for k in a b c d e f; do echo j >> ran; done\n"
+    (tmp_path / "M").write_text(
+        {"plus": sub, "4.4.1 below": sub, "a client below": seen, "remake": JOBS + REMADE}.get(shape, JOBS)
+    )
+    opts = ["-Otarget"] if shape == "-Otarget" else []
+    env = {"PATH": f"{makes(version)}:{os.environ['PATH']}", "MAKEFLAGS": f" -j --jobserver-auth={pair}"}
+    r, w = os.pipe()
+    os.write(w, b"+++")
+    before = resource.getrusage(resource.RUSAGE_CHILDREN)
+    try:
+        proc = subprocess.run(
+            ["bash", "-c", f'exec 3<>/proc/self/fd/{r} {r}<&- 1>&- 2>&-; exec "$@"', "sh", "make", "-s", "-f", "M", *opts],
+            cwd=tmp_path, env=dict(env, LD_PRELOAD=gate), pass_fds=(r,), timeout=60,
+        )  # fmt: skip
+        os.set_blocking(r, False)
+        back = os.read(r, 64)
+    finally:
+        os.close(r)
+        os.close(w)
+    after = resource.getrusage(resource.RUSAGE_CHILDREN)
+    spent = after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime
+    ran = (tmp_path / "ran").read_text().count("j")
+    assert (proc.returncode, back, ran) == (0, b"+++", 6), (proc.returncode, back, ran)
+    assert spent < 0.5, f"{spent:.2f} s of CPU for six sleeps"
+
+
+TELLS = "@echo t >&2 && echo $@ >> ran\n"
+SAYS = {  # jobs that write to stderr, and how many
+    "at once": (f"all: a b c d\na b c d: ; {TELLS}", 4),
+    "in turn": (f"all: b\na: ; {TELLS}b: a ; {TELLS}", 2),
+    "$(shell)": ("X := $(shell echo y >&2 && echo x >> ran)\nall: ; @:\n", 1),
+    "remade include": (
+        "all: ; @:\ninclude i.mk\ni.mk: ; "
+        "@echo t >&2 && echo g >> ran && echo '$$(shell echo y >&2 && echo x >> ran)' > $@\n",
+        2,
+    ),
+}
+
+
+@pytest.mark.parametrize("opts", ["-Otarget", "-Oline", "-Orecurse"])
+@pytest.mark.parametrize("close", [(1, 2), (0, 1, 2)], ids=["fds 1+2", "fds 0+1+2"])
+@pytest.mark.parametrize("shape", SAYS)
+@pytest.mark.parametrize("version", ["4.2.1", "4.3"])
+def test_a_job_under_o_keeps_the_stderr_the_filled_fd_2_gives_it(tmp_path, makes, gate, version, shape, close, opts):  # noqa: F811
+    """make finds fd 2 open for each job, though its output lock is on fd 2 and its temp files may sit on fd 1."""
+    text, jobs = SAYS[shape]
+    jobs -= opts == "-Orecurse" and "shell" in text  # make gives a $(shell) no stderr there, plain make neither
+    (tmp_path / "M").write_text(text)
+    env = {"PATH": f"{makes(version)}:{os.environ['PATH']}", "LD_PRELOAD": gate}  # a remade make re-execs `make`
+    argv = [makes(version) / "make", "-f", "M", "-j2", opts]
+    proc = subprocess.run(argv, cwd=tmp_path, env=env, timeout=60, preexec_fn=_closing(close))
+    ran = (tmp_path / "ran").read_text().split() if (tmp_path / "ran").exists() else []
+    assert (proc.returncode, len(ran)) == (0, jobs), (proc.returncode, ran)
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_a_held_sub_make_below_an_unwrapped_top_keeps_its_width(tmp_path, makes, helper, gate, version):  # noqa: F811
+    """UX-2393: the top, by path with fds 1+2 closed, mints its own pool of 4; its `+` sub-make -Orecurse is held."""
+    make = minted.gate_says_yes(makes(version) / "make", helper, gate, tmp_path)
+    minted._jobs(tmp_path / "in.mk", 12, f"LOG := {tmp_path / 'jobs.log'}\n")
+    (tmp_path / "M").write_text("all: ; +@make -f in.mk -Orecurse\n")
+    env = dict(_env(tmp_path, makes(version), helper, gate, ""), MAKEFLAGS="")
+    proc = subprocess.run(
+        [make, "-j4", "-f", "M"], cwd=tmp_path, env=env, capture_output=True, timeout=60, preexec_fn=_closing((1, 2))
+    )
+    peak, ran, _ = minted._peak(tmp_path / "jobs.log")
+    assert (proc.returncode, ran) == (0, 12) and 1 < peak <= 4, (proc.returncode, peak, ran)
+
+
+@pytest.mark.parametrize("spelled", [["--jobserver-auth=2,3"], []], ids=["argv", "backslashed"])
+def test_a_live_pool_on_fd_2_is_still_makes(tmp_path, makes, gate, spelled):  # noqa: F811
+    """A pool whose read end is fd 2, open, named where no reader of MAKEFLAGS' words sees it: still make's pool."""
+    minted._jobs(tmp_path / "in.mk", 8, f"LOG := {tmp_path / 'jobs.log'}\n")
+    env = {
+        "PATH": f"{makes('4.3')}:{os.environ['PATH']}",
+        "MAKEFLAGS": " -j" if spelled else " -j --jobserver\\-auth=2,3",
+        "LD_PRELOAD": gate,
+    }
+    r, w = os.pipe()
+    os.write(w, b"+++")
+    line = f'exec 3>&{w} 2<&{r}; exec "$@"'
+    argv = ["bash", "-c", line, "sh", str(makes("4.3") / "make"), "-s", "-f", "in.mk", *spelled]
+    try:
+        proc = subprocess.run(argv, cwd=tmp_path, env=env, pass_fds=(r, w), timeout=60)
+    finally:
+        os.close(r)
+        os.close(w)
+    peak, ran, _ = minted._peak(tmp_path / "jobs.log")
+    assert (proc.returncode, ran) == (0, 8) and 1 < peak <= 4, (proc.returncode, peak, ran)
+
+
+def _one_make(tmp_path, make_dir, helper, gate, flags, route, width, fds=()):  # noqa: F811
+    """(rc, peak, jobs run, vault bytes back, stderr) of one make on 12 jobs; `route` by path has no wrapper."""
+    make = minted.gate_says_yes(make_dir / "make", helper, gate, tmp_path)
+    minted._jobs(tmp_path / "in.mk", 12, f"LOG := {tmp_path / 'jobs.log'}\n")
+    vault = _pool(tmp_path)
+    env = _env(tmp_path, make_dir, helper, gate, flags)
+    argv = [make if "by path" in route else "make", *width, "-f", "in.mk"]
+    proc = subprocess.run(argv, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60, pass_fds=fds)
+    minted._quiet(tmp_path / "vault")
+    back = sorted(os.read(vault, 64))
+    os.close(vault)
+    peak, ran, _ = minted._peak(tmp_path / "jobs.log")
+    return proc.returncode, peak, ran, back, proc.stderr
+
+
+DEAD_LAST = " --jobserver-auth=fifo:{vault} --jobserver-auth=3,4"
+REVIVED = {
+    "the older spelling": DEAD_LAST.replace("auth=fifo", "fds=fifo"),
+    "an empty word between": DEAD_LAST.replace(" --jobserver-auth=3", " --jobserver-auth= --jobserver-auth=3"),
+    "an earlier live one": " --jobserver-auth=fifo:{other}" + DEAD_LAST,
+}
+UNREVIVED = {
+    "fifo:{vault}, below -2,-2": CLEAN + " --jobserver-auth=-2,-2",
+    "the same, a dead pair last": CLEAN + " --jobserver-auth=-2,-2 --jobserver-auth=990,991",
+    "a pair": " --jobserver-auth={rw},{rw} --jobserver-auth=990,991",
+    "no FIFO there": " --jobserver-auth=fifo:/nonexistent/x --jobserver-auth=990,991",
+}
+
+
+@pytest.mark.parametrize("route", ["wrapped", "by path"])
+@pytest.mark.parametrize("earlier", list(UNREVIVED))
+def test_a_pool_make_refused_or_named_by_fds_is_not_revived(tmp_path, makes, helper, gate, earlier, route):  # noqa: F811
+    """`-2,-2` is a make's own word for no pool; a pair's numbers may since be another pipe's: its bytes are not ours."""
+    r, w = os.pipe()
+    os.write(w, b"+++")
+    rw = os.open(f"/proc/self/fd/{r}", os.O_RDWR)
+    words = UNREVIVED[earlier].replace("{rw}", str(rw))
+    try:
+        got = _one_make(tmp_path, makes("4.4.1"), helper, gate, words, route, ["-j8"], (rw,))
+        os.set_blocking(r, False)
+        left = os.read(r, 64)
+    finally:
+        for fd in (r, w, rw):
+            os.close(fd)
+    rc, peak, ran, back, err = got
+    assert (rc, ran, back, left) == (0, 12, sorted(b"+++"), b"+++") and peak > 4, (*got, left)
+
+
+@pytest.mark.parametrize("route", ["wrapped", "by path"])
+@pytest.mark.parametrize("words", list(REVIVED))
+def test_the_last_live_fifo_is_the_pool_however_the_words_stand(tmp_path, makes, helper, gate, route, words):  # noqa: F811
+    os.mkfifo(tmp_path / "other")
+    other = os.open(tmp_path / "other", os.O_RDWR)  # live and empty: a make fed from it runs one job
+    version = "4.3" if "empty" in words else "4.4.1"  # 4.4.1 itself ends on an empty one
+    words = REVIVED[words].replace("{other}", str(tmp_path / "other"))
+    rc, peak, ran, back, err = _one_make(tmp_path, makes(version), helper, gate, words, route, ["-j8"])
+    os.close(other)
+    assert (rc, ran, back) == (0, 12, sorted(b"+++")) and 1 < peak <= 4, (rc, peak, ran, back, err)
+
+
+@pytest.mark.parametrize("route", ["wrapped", "by path"])
+@pytest.mark.parametrize("version", ["4.3", "4.4.1"])
+def test_a_make_with_no_width_below_a_dead_word_stays_serial(tmp_path, makes, helper, gate, version, route):  # noqa: F811
+    rc, peak, ran, back, err = _one_make(tmp_path, makes(version), helper, gate, DEAD_LAST, route, [])
+    assert (rc, peak, ran, back) == (0, 1, 12, sorted(b"+++")), (rc, peak, ran, back, err)
+
+
+@pytest.mark.parametrize("route", ["relay", "gated", "gated, by path"])
+@pytest.mark.parametrize("version", VERSIONS)
+def test_a_dead_last_word_leaves_the_live_one_the_pool(tmp_path, makes, helper, gate, version, route):  # noqa: F811
+    """UX-2391: make's own last word names fds it does not hold; its -j8 ran 8 beside the pool of 4."""
+    if route != "gated, by path":
+        preload = gate if route == "gated" else None
+        rc, peak, ran, back, err = _sync_cell(tmp_path, makes(version), helper, preload, DEAD_LAST, (), opts=())
+    else:
+        rc, peak, ran, back, err = _one_make(tmp_path, makes(version), helper, gate, DEAD_LAST, route, ["-j8"])
+    assert (rc, ran, back) == (0, 12, sorted(b"+++")) and 1 < peak <= 4, (rc, peak, ran, back, err)
+
+
+@pytest.mark.parametrize("opts", ["-Otarget", "-Oline", "-Orecurse"])
+@pytest.mark.parametrize("width", [[], ["-j1000000"]], ids=["held, no -jN", "relayed past the gate's width"])
+def test_a_4_4_jsgate_is_loaded_in_reads_both_streams_closed(tmp_path, makes, helper, gate, width, opts):  # noqa: F811
+    """UX-2390: nothing fills fd 2 there, so -O runs off and a recipe's write to it fails as in plain make."""
+    (tmp_path / "M").write_text("all: ; @echo x >&2\n")
+    vault = _pool(tmp_path)
+    try:
+        proc = subprocess.run(
+            ["make", "-f", "M", *width, opts], cwd=tmp_path, capture_output=True, text=True,
+            env=_env(tmp_path, makes("4.4.1"), helper, gate, CLEAN), timeout=60, preexec_fn=_closing((1, 2)),
+        )  # fmt: skip
+        minted._quiet(tmp_path / "vault")
+        back = os.read(vault, 64)
+    finally:
+        os.close(vault)
+    assert (proc.returncode, len(back)) == (2, 3), (proc.returncode, back, proc.stderr)
 
 
 #: A stand-in GNU make by jsgate's image test: each fd its pipe, pipe2, dup, FIFO open, openat and a regular file's
@@ -356,3 +585,9 @@ def test_a_relative_auth_word_naming_stdout_after_make_s_chdir_runs_as_plain(tmp
         tmp_path, makes("4.4.1"), helper, gate, " --jobserver-auth=fifo:js", (1,), True
     )
     assert (rc, ran, cpu < 0.5) == (0, 8, True) and "cannot open jobserver" in err, (rc, ran, f"{cpu:.2f} s", err)
+
+
+def test_jsgate_answers_a_large_file_makes_fcntl_too(gate):  # noqa: F811
+    """A make built with 64-bit file offsets on glibc 2.28 or later calls `fcntl64`; none staged here does."""
+    with open(gate, "rb") as f:
+        assert b"\0fcntl64\0" in f.read(), "not an exported name"

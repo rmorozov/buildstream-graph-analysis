@@ -1090,7 +1090,7 @@ function pathBox(entry) {
       ? `${(entry.share_of_path * 100).toFixed(1)}% of the path` : null,
     entry.element_kind ? `kind: ${entry.element_kind}` : null,
     typeof entry.realizable_saving_us === "number"
-      ? `fixing it saves ${seconds(entry.realizable_saving_us)}` : null,
+      ? `fixing it shortens the path by ${seconds(entry.realizable_saving_us)}` : null,
   ].filter(Boolean).join(" \u00b7 ");
   box.setAttribute("title", detail);
   box.setAttribute("data-popover", detail);

@@ -293,6 +293,11 @@ def _format_key_findings(result: AnalysisResult, explain: bool = False) -> list[
     return lines + [""]
 
 
+def _action_saving(action: dict) -> Optional[int]:
+    """What one element's fix saves: on the path, or replayed at the run's builders (`UX-2841`)."""
+    return action.get("replayed_delta_us" if action.get("finding_id") == "slot-saving-ranking" else "saving_us")
+
+
 def _priced_fixes(result: AnalysisResult, findings) -> list[tuple]:
     """`(what, saving_us)` for every fix this report already prices.
 
@@ -302,13 +307,13 @@ def _priced_fixes(result: AnalysisResult, findings) -> list[tuple]:
     """
     headline = compute_headline(result, findings)
     rows = [
-        (action["element_uid"], action["saving_us"])
+        (action["element_uid"], saving)
         for action in headline.get("top_actions") or []
-        if action.get("saving_us") is not None
+        if (saving := _action_saving(action)) is not None
     ]
-    joint = next((f for f in findings if f.get("id") == "joint-saving"), None)
+    joint = next((f for f in findings if f.get("id") in ("joint-saving", "slot-saving-ranking")), None)
     together = ((joint or {}).get("evidence") or {}).get("joint_saving_us")
-    if together:
+    if together and together > 0:
         rows.append((f"the top {len((joint or {}).get('elements') or [])} together", together))
     return rows
 

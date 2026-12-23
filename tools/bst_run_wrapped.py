@@ -31,6 +31,7 @@ first on its PATH, which records its first `bst build` the same way (UX-1322).
 import argparse
 import contextlib
 import errno
+import functools
 import os
 import re
 import select
@@ -41,6 +42,7 @@ import sys
 import tempfile
 import time
 import weakref
+import zlib
 from datetime import datetime, timezone
 from typing import Callable, Optional
 
@@ -366,6 +368,7 @@ class _Stop:
         self.waited = _Unreaped(proc) if isinstance(proc, _POPEN) else proc
         self.sig = signal.SIGINT
         self.told: set = set()  # the recorded builds this stage's signal went to
+        self.asked: set = set()  # the captures inside this one it went to
         self.deaf: dict = {}  # each that ignored it, and when it was first seen not to
 
     def running(self) -> list:
@@ -382,7 +385,7 @@ class _Stop:
 
     def signal(self, sig) -> None:
         """A stage's signal to the group and to the recorded builds."""
-        self.sig, self.told = sig, set()
+        self.sig, self.told, self.asked = sig, set(), set()
         self.deaf = {row: None for row in self.running() if process_tree.disposes(row[0], sig, "SigIgn")}
         signal_build_group(self.proc, sig)
         self.tell()
@@ -405,12 +408,43 @@ class _Stop:
                         continue
                 self.told.add(member)
                 reached = group == self.proc.pid and member not in self.deaf
+                inner = self.inner(member[0]) if sig == signal.SIGINT else None
+                if inner is not None and inner not in rows:
+                    self.ask(inner)
+                    continue
                 if reached or process_tree.parent(member[0]) in shims or not process_tree.alive(member):
                     continue
                 if group == member[0]:
                     os.killpg(group, sig)
                 else:
                     process_tree.send(member, sig)
+        if sig == signal.SIGINT and self.rest is not None:
+            self.ask_each(rows)
+
+    def ask_each(self, rows: list) -> None:
+        """Each live capture inside this one: before its `bst build` too, or over a `bst` no shim records."""
+        for _session, capture in self.owner.inner():
+            inner = self.inner(capture[0]) or capture
+            if inner not in rows and process_tree.alive(inner):
+                self.ask(inner)
+
+    def ask(self, inner: tuple) -> None:
+        """This stage's SIGINT once to a capture inside this one, unless the group's reached it."""
+        with contextlib.suppress(OSError):
+            if inner not in self.asked and os.getpgid(inner[0]) != self.proc.pid:
+                process_tree.send(inner, signal.SIGINT)
+        self.asked.add(inner)
+
+    @staticmethod
+    def inner(pid: int) -> Optional[tuple]:
+        """The outermost capture inside ours that has `pid` for its `bst` too (UX-2531) and passes a SIGINT on to it."""
+        found, below = None, pid
+        while below:
+            below = process_tree.ancestor(below, LOGGED_ENV)[0] or process_tree.ancestor(below, CAPTURE_ENV)[0]
+            if below == os.getpid():
+                break
+            found = below or found
+        return process_tree.identity(found) if found and process_tree.disposes(found, signal.SIGINT, "SigCgt") else None
 
     def ended(self, deadline: float, begun: bytes = b"", hopeless=lambda: False) -> bool:
         """Whether the build ended before `deadline` or the next counted signal, which this then has acted on."""
@@ -581,15 +615,17 @@ def bst_subcommand(cmd: list[str]) -> Optional[str]:
     return cmd[1 + len(opts)] if found else None
 
 
-# UX-1322: the wrapper sits between bga and the shim, so the channel is the environment.
-SHIM_LOG_ENV = "BGA_BST_SHIM_LOG"
-SHIM_DIR_ENV = "BGA_BST_SHIM_DIR"
-SHIM_INHIBIT_ENV = "BGA_BST_SHIM_INHIBIT"
 MORE_BUILDS_NAME = "more-builds.txt"
 LOG_WHOLE_NAME = "log-whole"  # there until the shim's log is refused, then renamed to one of these and its errno
 LOG_STOPPED_NAME, LOG_SHORT_NAME = "log-stopped-", "log-short-"
 SHIMS_NAME = "shims.txt"  # UX-1931: `pid start` of each `bst` a shim ran, and of the recording shim
-SHIM_MARK_ENV = "BGA_BST_SHIM_RAN"  # in the environment of each `bst` a shim starts: that shim's directory and pid
+SHIM_MARK_ENV = "BGA_BST_SHIM_RAN"  # and a number for each shim: see `_mark`
+#: UX-2531: the pid of the process that logs this `bst` and passes a SIGINT on to it: another capture's shim, maybe.
+LOGGED_ENV = "BGA_BST_LOGGED_BY"
+CAPTURE_ENV = "BGA_CAPTURED_BY"  # on a wrapper script: the pid of its capture, and the directory of that one's records
+SESSIONS_NAME = "sessions.txt"  # `pid start` of each session a capture inside this one started, and that capture's
+SHIM_PROBE = "--bga-shim-runs"  # the shim's one argument that starts nothing
+PROBE_S = 30
 STOPPING_NAME = "stopping"  # made before the shims' records are read; a shim records itself, then looks for it
 NO_BST_BUILD_EXIT = 2
 WRAPPER_JOBSERVER_REFUSAL = (
@@ -611,6 +647,29 @@ class NoBstBuild(Exception):
         )
 
 
+class ShimWillNotRun(NoBstBuild):
+    """The OS refuses to run the shim, so the wrapper would find the real `bst` past it, unrecorded (UX-2554)."""
+
+    def __init__(self, shim_dir: str, why: str, temporary: bool):
+        self.returncode = NO_BST_BUILD_EXIT
+        where = f"the temp dir {tempfile.gettempdir()}" if temporary else shim_dir
+        what, remedy = f"bga's own `bst` in {where} does not run ({why})", ""
+        if why == os.strerror(errno.EACCES):
+            what, remedy = f"nothing runs from {where} ({why})", "Point TMPDIR at" if temporary else "bga needs"
+            remedy += " a directory on a mount with exec. "
+        Exception.__init__(
+            self,
+            f"Error: {what}, so the wrapper would pass it over and the build would not be recorded. {remedy}"
+            "No command was started.",
+        )
+
+
+def _mark(shim_dir: str) -> str:
+    """`NAME=directory`, in the environment of each `bst` a shim starts, before that shim's pid. A name for each shim: the
+    `bst` of a capture inside a capture carries both (UX-2531)."""
+    return f"{SHIM_MARK_ENV}_{zlib.crc32(os.fsencode(shim_dir)):08x}={shim_dir}"
+
+
 def _path_without(shim_dir: str, path: Optional[str] = None) -> list[str]:
     shim = os.path.realpath(shim_dir)
     entries = (os.environ.get("PATH", "") if path is None else path).split(os.pathsep)
@@ -626,8 +685,9 @@ def find_real_bst(shim_dir: str, path: Optional[str] = None) -> Optional[str]:
     return None
 
 
-def write_bst_shim(shim_dir: str) -> str:
-    """`<shim_dir>/bst`: this interpreter, importing this copy of this module."""
+def write_bst_shim(shim_dir: str, log_path: Optional[str] = None, inhibit: bool = False) -> str:
+    """`<shim_dir>/bst`: this interpreter, importing this copy of this module. What it does is written in it: another
+    capture's shim may be on the same PATH, and an environment would tell both the same (UX-2531)."""
     package = __package__ or "tools"
     top = sys.modules.get(package.split(".")[0])
     anchor = getattr(top, "__file__", None) or os.path.join(os.path.dirname(os.path.abspath(__file__)), "x")
@@ -635,28 +695,70 @@ def write_bst_shim(shim_dir: str) -> str:
     path = os.path.join(shim_dir, "bst")
     with open(path, "w", encoding="utf-8") as handle:
         handle.write(
-            f"#!{sys.executable}\nimport sys\nsys.path.insert(0, {root!r})\n"
-            f"from {package}.bst_run_wrapped import shim_main\nsys.exit(shim_main(sys.argv[1:]))\n"
+            f"#!{sys.executable}\nimport sys\nif sys.argv[1:] == [{SHIM_PROBE!r}]:\n    sys.exit(0)\n"
+            f"sys.path.insert(0, {root!r})\nfrom {package}.bst_run_wrapped import shim_main\n"
+            f"sys.exit(shim_main(sys.argv[1:], {shim_dir!r}, {log_path!r}, {inhibit!r}))\n"
         )
     os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
     return path
 
 
-def _record_pid(path: str, pid: int) -> None:
+def _why_it_will_not_run(shim: str, owner) -> str:
+    """'' when the shim runs, else the reason: a shell passes over one it may not run, and finds the real `bst`."""
+    quiet = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    try:
+        proc = process_tree.started(subprocess.Popen, [shim, SHIM_PROBE], start_new_session=True, **quiet)
+    except OSError as error:
+        return error.strerror or str(error)
+    deadline = time.monotonic() + PROBE_S
+    try:
+        while proc.poll() is None and time.monotonic() < deadline:
+            owner.opened(time.sleep, 0.01)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+    if proc.returncode == -signal.SIGKILL:
+        return f"it did not answer in {PROBE_S}s"
+    return f"exit {proc.returncode}" if proc.returncode else ""
+
+
+def _record_pid(path: str, *pids: int) -> None:
     with contextlib.suppress(OSError):  # a full scratch disk is no reason to run no `bst`
-        member = process_tree.identity(pid)
-        if member:
+        members = [process_tree.identity(pid) for pid in pids]
+        if all(members):
             with open(path, "a", encoding="utf-8") as handle:
-                handle.write(f"{member[0]} {member[1]}\n")
+                handle.write(" ".join(f"{pid} {start}" for pid, start in filter(None, members)) + "\n")
+
+
+def tell_the_captures_around(proc) -> None:
+    """Record the session `proc` leads with each capture around this one: that one ends it when this one was killed first,
+    maybe with the session stopped by it (`process_tree.kill`)."""
+    at: Optional[int] = os.getpid()
+    while at:
+        at, records = process_tree.ancestor(at, CAPTURE_ENV)
+        if at:
+            _record_pid(os.path.join(records, SESSIONS_NAME), proc.pid, os.getpid())
 
 
 def _recorded(path: str) -> list[tuple]:
     """Each recorded `(pid, start)`, running or not; a reused pid has another start time."""
+    return [(row[0], row[1]) for row in _record_rows(path, 2)]
+
+
+def _recorded_sessions(path: str) -> list[tuple]:
+    """Each `(session's leader, capture that started it)`, members both."""
+    return [((row[0], row[1]), (row[2], row[3])) for row in _record_rows(path, 4)]
+
+
+def _record_rows(path: str, width: int) -> list[list[int]]:
+    """The whole lines of `width` numbers: one a full disk cut short runs into the next, and costs no other."""
     try:
         with open(path, encoding="utf-8") as handle:
-            return [(int(pid), int(start)) for pid, start in (line.split() for line in handle if line.endswith("\n"))]
+            rows = [line.split() for line in handle if line.endswith("\n")]
     except (OSError, ValueError):
         return []
+    return [[int(word) for word in row] for row in rows if len(row) == width and all(map(str.isdigit, row))]
 
 
 def _stopping(shim_dir: str) -> bool:
@@ -664,19 +766,20 @@ def _stopping(shim_dir: str) -> bool:
     return os.path.exists(os.path.join(shim_dir, STOPPING_NAME)) or not os.path.isdir(shim_dir)
 
 
-def shim_main(argv: list[str]) -> int:
-    """The `bst` a wrapper finds: records its first `build`, passes the rest through."""
-    shim_dir = os.environ.get(SHIM_DIR_ENV) or os.path.dirname(os.path.abspath(sys.argv[0]))
+def shim_main(argv: list[str], shim_dir: str, log_path: Optional[str] = None, inhibit: bool = False) -> int:
+    """The `bst` a wrapper finds: records its first `build`, passes the rest through. The next `bst` on PATH may be the
+    shim of a capture around this one: this shim's directory leaves PATH first, so none is met twice (UX-2531)."""
     real = find_real_bst(shim_dir)
     if real is None:
         print("bga: no real `bst` on PATH behind bga's own `bst` shim.", file=sys.stderr)
         return 127
-    log_path = os.environ.get(SHIM_LOG_ENV)
+    os.environ["PATH"] = os.pathsep.join(_path_without(shim_dir))
     _record_pid(os.path.join(shim_dir, SHIMS_NAME), os.getpid())  # the pid and its start time survive the execv
     if _stopping(shim_dir):  # after the record: the stop sees that, or this sees the stop
         print(f"bga: the capture is stopping, so `bst {' '.join(argv)}` was not started.", file=sys.stderr)
         return 128 + signal.SIGINT
-    os.environ[SHIM_MARK_ENV] = f"{shim_dir}:{os.getpid()}"  # an execv keeps the pid
+    name, _, value = _mark(shim_dir).partition("=")
+    os.environ[name] = f"{value}:{os.getpid()}"  # an execv keeps the pid
     if log_path and bst_subcommand(["bst", *argv]) == "build":
         try:
             fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
@@ -693,7 +796,7 @@ def shim_main(argv: list[str]) -> int:
                 _to_stderr(f"bga: `bst {' '.join(argv)}` was not started: its log was refused ({error.strerror}).")
             return 1
         else:
-            return capture_owner.entry(lambda: _record_build(argv, shim_dir, fd), process=True, dies=True)
+            return capture_owner.entry(lambda: _record_build(argv, shim_dir, fd, inhibit), process=True, dies=True)
     os.execv(real, ["bst", *argv])
     return 127
 
@@ -731,16 +834,13 @@ def closed_after(out_f):
     out_f.close()
 
 
-def _record_build(argv: list[str], shim_dir: str, log_fd: int) -> int:
-    # The recorded argv stays `bst ...`; the launch finds the real one on a PATH without the shim.
-    env = dict(os.environ, PATH=os.pathsep.join(_path_without(shim_dir)))
-    inhibit = bool(os.environ.get(SHIM_INHIBIT_ENV))
+def _record_build(argv: list[str], shim_dir: str, log_fd: int, inhibit: bool) -> int:
     owner = capture_owner.current()
     owner.shims = os.path.join(shim_dir, SHIMS_NAME)
     owner.log_mark = os.path.join(shim_dir, LOG_WHOLE_NAME)
     try:
         with closed_after(os.fdopen(log_fd, "w", encoding="utf-8")) as out_f:
-            return run_wrapped(os.getcwd(), ["bst", *argv], out_f, env=env, inhibit=inhibit)
+            return run_wrapped(os.getcwd(), ["bst", *argv], out_f, inhibit=inhibit)
     except LogRefused as refused:
         _mark_refused(owner.log_mark, refused, refused.stopped)
         ended = "was stopped" if refused.stopped else "finished"
@@ -754,34 +854,41 @@ def run_wrapper_command(
     log_path: str,
     env=None,
     shim_root: Optional[str] = None,
+    inhibit: bool = False,
 ) -> int:
     """Run a non-`bst` `cmd` with the `bst` shim first on PATH; its exit code.
 
     `shim_root`: a directory to hold the shim (the capture's scratch), else a temporary one.
-    `SHIM_INHIBIT_ENV` in `env` asks the shim for `run_wrapped(inhibit=True)`.
+    `inhibit`: the shim's `run_wrapped`'s.
     Raises `LogRefused`, with `cmd`'s exit code, when the shim's build had its log refused, whatever `cmd` made of that;
-    `NoBstBuild` when no `bst build` ran, so `log_path` was never written.
+    `NoBstBuild` when no `bst build` ran, so `log_path` was never written; `ShimWillNotRun` before anything is started.
     """
     env = dict(os.environ if env is None else env)
     log_path = os.path.abspath(log_path)
     with contextlib.ExitStack() as stack:
+        temporary = shim_root is None
         if shim_root is None:
             shim_root = stack.enter_context(tempfile.TemporaryDirectory(prefix="bga-bst-shim-"))
         shim_dir = os.path.abspath(os.path.join(shim_root, "bst-shim"))
         os.makedirs(shim_dir, exist_ok=True)
-        write_bst_shim(shim_dir)
+        owner, shims = capture_owner.current(), os.path.join(shim_dir, SHIMS_NAME)
+        with owner.held():
+            why = _why_it_will_not_run(write_bst_shim(shim_dir, log_path, inhibit), owner)
+        if why:
+            raise ShimWillNotRun(shim_dir, why, temporary)
         with contextlib.suppress(OSError):
             open(os.path.join(shim_dir, LOG_WHOLE_NAME), "w").close()
         with contextlib.suppress(FileNotFoundError):
             os.remove(log_path)
         env["PATH"] = shim_dir + os.pathsep + env.get("PATH", "")
-        env[SHIM_DIR_ENV] = shim_dir
-        env[SHIM_LOG_ENV] = log_path
-        owner, shims = capture_owner.current(), os.path.join(shim_dir, SHIMS_NAME)
+        env[CAPTURE_ENV] = f"{os.getpid()}:{shim_dir}"
         with owner.held():
             proc = process_tree.started(subprocess.Popen, cmd, cwd=project_dir, env=env, start_new_session=True)
-            owner.wrapper, owner.shim = proc, (os.path.join(shim_dir, "bst"), f"{SHIM_MARK_ENV}={shim_dir}")
+            owner.wrapper, owner.shim = proc, (os.path.join(shim_dir, "bst"), _mark(shim_dir))
             owner.building = True
+            sessions = os.path.join(shim_dir, SESSIONS_NAME)
+            owner.inner = lambda: _recorded_sessions(sessions)
+            tell_the_captures_around(proc)
             try:
                 returncode = wait_open(proc, owner)
             except BaseException as error:
@@ -795,6 +902,7 @@ def run_wrapper_command(
             finally:
                 owner.building = False
                 owner.builds.update(_recorded(shims))  # the scratch that holds them goes before the sweep
+                owner.inner = functools.partial(list, _recorded_sessions(sessions))
         refused = _refusal(shim_dir, returncode)
         try:
             with open(os.path.join(shim_dir, MORE_BUILDS_NAME), encoding="utf-8") as handle:
@@ -884,6 +992,7 @@ class _Log:
     def __init__(self, out_f, owner):
         self.out_f, self.owner, self.fault = out_f, owner, None
         self.owed, self.room, self.waits = b"", select.poll(), False
+        self.nested = LOGGED_ENV in os.environ  # what is echoed is another log's `bst` output: none of our own lines
         self.stuck = False  # the last write found no room where the poll had
         with contextlib.suppress(AttributeError, OSError, ValueError):
             self.fd = out_f.fileno()
@@ -945,7 +1054,7 @@ class _Log:
         except OSError as error:
             self.fault, self.owed = self.fault or error, b""
 
-    def emit(self, line: str) -> None:
+    def emit(self, line: str, own: bool = True) -> None:
         try:
             self.write(line, self._waited)
         except OSError as error:
@@ -958,7 +1067,8 @@ class _Log:
         # failure that showed nothing but a bare "exit code 255", making
         # the actual underlying bst error impossible to diagnose from the
         # CI log alone.
-        _to_stderr(line)
+        if not (own and self.nested):
+            _to_stderr(line)
 
     def told(self, line: str) -> None:
         """`emit` while the build stops: a full disk under the log is kept as the fault and never cuts the stop."""
@@ -971,9 +1081,107 @@ class _Log:
             _to_stderr(line)
 
 
+#: UX-2530: how long a build waits for its sleep locks; a session manager that hangs holds nothing up for longer.
+LOCK_WAIT_S = 10.0
+
+
+class _SleepLock:
+    """UX-2530: one inhibitor over a command of ours that says `held`, then waits for the end of its stdin, which this
+    process alone can write. The build is never under it: gnome-session-inhibit gives its command a process group no
+    signal of ours reaches, exits 0 over one that a signal killed, and runs none when it is refused."""
+
+    HOLD = ("sh", "-c", "echo held; exec cat >/dev/null")
+
+    def __init__(self, inhibitor: list):
+        self.name = os.path.basename(inhibitor[0])
+        self.said, self.held = b"", False
+        self.proc = process_tree.started(
+            subprocess.Popen,
+            [*inhibitor, *self.HOLD],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        os.set_blocking(self.proc.stdout.fileno(), False)
+        tell_the_captures_around(self.proc)
+
+    def _hear(self) -> None:
+        with contextlib.suppress(BlockingIOError):
+            self.said += os.read(self.proc.stdout.fileno(), 4096)
+        self.held = b"held" in self.said.splitlines()
+
+    def _look(self, poller) -> None:
+        if poller.poll(50):
+            self._hear()
+            time.sleep(0.01)  # an output closed by one that still runs polls ready for ever
+
+    def take(self, owner, deadline: float) -> None:
+        """Until it is held, its inhibitor has ended, whoever still holds its output, or `deadline`."""
+        poller = select.poll()
+        poller.register(self.proc.stdout.fileno(), select.POLLIN)
+        while not self.held and self.proc.poll() is None and time.monotonic() < deadline:
+            owner.opened(self._look, poller)
+        self._hear()
+
+    def outcome(self) -> str:
+        if self.held:
+            return f"Inhibiting sleep for this build: {self.name}"
+        words = [line.strip() for line in self.said.decode("utf-8", "replace").splitlines() if line.strip()]
+        why = words[-1] if words else f"exit {self.proc.returncode}"
+        if self.proc.returncode is None:
+            why = f"no answer in {LOCK_WAIT_S:g}s"
+        return f"{self.name} holds no sleep lock ({why}). Running anyway."
+
+    def release(self) -> None:
+        """Let go of; one that ended before the build is told, as nobody else would say the machine could sleep."""
+        if self.held and self.proc.poll() is not None:
+            with contextlib.suppress(OSError):
+                _to_stderr(f"bga: {self.name} ended before the build did: the machine may have slept since.")
+        for pipe in (self.proc.stdin, self.proc.stdout):
+            pipe.close()
+        for sig in (None, signal.SIGTERM, signal.SIGKILL):
+            if sig is not None:
+                with contextlib.suppress(OSError):
+                    os.killpg(self.proc.pid, sig)
+            if _wait_until(self.proc, time.monotonic() + 1):
+                return
+
+
+@contextlib.contextmanager
+def sleep_held_off(inhibit: bool, owner):
+    """The machine's sleep held off as far as its inhibitors allow; yields the lines that say how far."""
+    locks: list = []
+    lines: list = []
+    notice = suspend.unavailable_notice() if inhibit else None
+    if notice:
+        lines.append(notice)
+    try:
+        for inhibitor in suspend.inhibitors() if inhibit else ():
+            try:
+                locks.append(_SleepLock(inhibitor))
+            except OSError as error:
+                lines.append(
+                    f"{os.path.basename(inhibitor[0])} could not be started ({error.strerror}). Running anyway."
+                )
+                continue
+            member = process_tree.identity(locks[-1].proc.pid)
+            owner.known |= {member} if member else set()  # no part of the build: neither its stop nor the sweep ends it
+        deadline = time.monotonic() + LOCK_WAIT_S
+        for lock in locks:
+            lock.take(owner, deadline)
+            lines.append(lock.outcome())
+        yield lines
+    finally:
+        for lock in locks:
+            lock.release()
+
+
 @capture_owner.held_throughout
-def run_wrapped(project_dir: str, cmd: list, out_f, env=None, inhibit: bool = False) -> int:
-    """`env`: UX-24 - when given, replaces the subprocess's own
+def run_wrapped(project_dir: str, cmd: list, out_f, env=None, inhibit: bool = False, said=()) -> int:
+    """`said`: lines for the log, of the sleep locks a caller holds.
+
+    `env`: UX-24 - when given, replaces the subprocess's own
     environment entirely (matching `subprocess.Popen`'s own semantics),
     instead of always inheriting this process's environment unmodified.
     Needed so `tools/bst_native_build_tracer.py` can capture a real
@@ -985,9 +1193,17 @@ def run_wrapped(project_dir: str, cmd: list, out_f, env=None, inhibit: bool = Fa
     if not is_bst_command(cmd):
         raise ValueError(f"command must start with 'bst', got: {cmd!r}")
     owner = capture_owner.current()
-    log = _Log(out_f, owner)
+    with sleep_held_off(inhibit, owner) as lines:  # before the log's first line, which is where its run starts
+        return _build(project_dir, cmd, env, _Log(out_f, owner), owner, [*said, *lines])
+
+
+def _build(project_dir: str, cmd: list, env, log: _Log, owner, lines: list) -> int:
+    """`run_wrapped`'s build. `lines`: what to say of it before its clock starts: a log that ends there is of a build
+    that never started (`bga_snapshot.build_ever_started`)."""
     emit = log.emit
     emit(f"Executing command: {' '.join(cmd)}")
+    for line in lines:
+        emit(line)
     # UX-185: both clocks, at both ends. The hook and the spine stamp
     # CLOCK_MONOTONIC, which does not advance while the machine is
     # suspended, and this wrapper stamps wall clock - so the difference
@@ -998,21 +1214,8 @@ def run_wrapped(project_dir: str, cmd: list, out_f, env=None, inhibit: bool = Fa
     started = suspend.clocks()
     emit(_clock_line("start", started))
 
-    # UX-185: the inhibitors wrap what is *launched*, not what is
-    # recorded. `Executing command:` above stays the real `bst`
-    # invocation, because `UX-29` recovers `--max-jobs` from it and a
-    # line reading `systemd-inhibit ... bst build` would break that.
-    launch = getattr(cmd, "launch", cmd)  # UX-2212: a `Launched` cmd starts as its own argv
-    if inhibit:
-        notice = suspend.unavailable_notice()
-        if notice:
-            emit(notice)
-        else:
-            launch = suspend.inhibit_argv(launch)
-            emit(f"Inhibiting sleep for this build: {' '.join(launch[:4])} ...")
-
     proc = start_build(
-        launch,
+        getattr(cmd, "launch", cmd),  # UX-2212: a `Launched` cmd starts as its own argv
         getattr(cmd, "keeper", None),  # UX-2220
         cwd=project_dir,
         stdout=subprocess.PIPE,
@@ -1025,17 +1228,18 @@ def run_wrapped(project_dir: str, cmd: list, out_f, env=None, inhibit: bool = Fa
         # default: `readline` still returns as soon as a newline is in
         # the buffer, and unbuffered would read the whole build a byte
         # at a time.
-        env=env,
+        env={**(os.environ if env is None else env), LOGGED_ENV: str(os.getpid())},
         # UX-157: start_build gives it its own session, hence its own
         # process group, so a `bga` gone never leaves it building unaddressed.
     )
 
     begun = bytearray()  # a line whose end has not come
-    owner.building = True
+    owner.building = owner.began = True
     try:
         if owner.shims:
             _record_pid(owner.shims, proc.pid)
-        _read_to_eof(proc.stdout, owner, emit, begun)
+        tell_the_captures_around(proc)
+        _read_to_eof(proc.stdout, owner, lambda line: emit(line, own=False), begun)
         wait_open(proc, owner)
     except BaseException as error:
         # `BaseException`, not `Exception`: `KeyboardInterrupt` is the

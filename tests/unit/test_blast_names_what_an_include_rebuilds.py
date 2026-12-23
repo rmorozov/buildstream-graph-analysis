@@ -269,7 +269,7 @@ READERS = {
     "plugins/mine.py": "is a local plugin",
     "tools.bst": "is a plugin junction",
     "subprojects/tools/gcc.bst": "is a plugin junction",
-    "project.conf": "is project.conf",
+    "project.conf": "project.conf: a change to it can",
 }
 
 
@@ -302,6 +302,7 @@ def test_every_reader_of_a_file_is_in_its_answer(shared, target):
     text = format_blast_text(answer)
     if isinstance(want, str):
         assert answer["direct_elements"] == [] and want in answer["miss"], answer["miss"]
+        assert f"{target} is {target}" not in answer["miss"]
         assert "can re-key every element" in text and "Rebuilds" not in text
     else:
         assert set(answer["direct_elements"]) == want and answer["miss"] is None
@@ -317,6 +318,6 @@ def test_blast_refuses_a_file_exactly_where_churn_does(shared, target):
     graph = churn.ProjectGraph(str(project), {})
     answer, why = blast_answer(str(run_dir), str(project / target)), churn.why_not_judged([target], graph)
     if why:
-        assert answer["direct_elements"] == [] and f"is {why}" in answer["miss"], answer["miss"]
+        assert answer["direct_elements"] == [] and why in answer["miss"], answer["miss"]
     else:
         assert set(answer["direct_elements"]) == graph.fed_by([target]) & set(SHARED_KINDS)

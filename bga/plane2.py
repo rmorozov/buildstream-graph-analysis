@@ -586,7 +586,7 @@ OVERLAP_FINDING = "overlap_exceeds_granted_width"
 PINNED_FINDING = "pinned_to_one_job"
 #: An argv `-j1` on a row no graph element answers for: the width is unknown, so it is not called pinned.
 WIDTH_UNKNOWN_FINDING = "granted_width_unknown"
-_WIDTH_FINDINGS = (OVERLAP_FINDING, PINNED_FINDING, WIDTH_UNKNOWN_FINDING)
+WIDTH_FINDINGS = (OVERLAP_FINDING, PINNED_FINDING, WIDTH_UNKNOWN_FINDING)
 _ARGV_PINS = (PINNED_FINDING, WIDTH_UNKNOWN_FINDING)
 
 
@@ -678,7 +678,7 @@ def apply_resolved_widths(native_report: dict, widths: dict[str, int]) -> int:
         width = lookup(entry.get("element"))
         entry["resolved_jobs"] = width
         was = entry.get("findings") or []
-        findings = [f for f in was if f not in _WIDTH_FINDINGS]
+        findings = [f for f in was if f not in WIDTH_FINDINGS]
         if width is None:
             entry["jobs_denominator"] = None
             entry["achieved_vs_requested"] = None

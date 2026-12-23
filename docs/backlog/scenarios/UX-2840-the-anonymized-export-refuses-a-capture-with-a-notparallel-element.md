@@ -1,8 +1,8 @@
 # UX-2840: the anonymized export refuses a capture that holds a `notparallel` element
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the outsider walk's round 5, 2026-12-23 (`/mnt/project-files/outsider-walk-2026-12-23/`) | **Serves:** R4, R5 | **Topic:** capture | **Area:** bga | **Shape:** bounded | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the outsider walk's round 5, 2026-12-23 (`/mnt/project-files/outsider-walk-2026-12-23/`) | **Serves:** R4, R5 | **Topic:** capture | **Area:** bga | **Shape:** bounded | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_every_parallelism_finding_exports.py`
 
 ## Motivation
 
@@ -37,3 +37,23 @@ The other vocabularies' completeness beyond the ones a reader-visible id feeds.
 
 A capture with an overlapping `notparallel` element exports. Removing one id from the export's side reddens the set
 guard; an invented id still refuses.
+
+## Outcome (round 262, 2026-12-23)
+
+```text
+bundle.export_anonymized on three real snapshots of the 300-element project    main      this change
+cold, 42 overlapping elements                                                  refused   written, 13 members, 4.5 MB
+one element changed, 27 overlapping                                            refused   written, 13 members, 3.2 MB
+nothing built                                                                  written   written
+```
+
+The function was called with an approving callback: the command asks a person at a terminal, and that was not exercised.
+
+The export's list is `plane2.WIDTH_FINDINGS` and the one id only the capture tool writes. The capture tool writes its two
+ids as literals; the guard reads them from its source and holds both sides equal.
+
+| mutation | reddens |
+|---|---|
+| the overlap id left off the export's list | the capture that holds it |
+| the capture's own id left off | its export, and the set |
+| any word allowed | the invented id |

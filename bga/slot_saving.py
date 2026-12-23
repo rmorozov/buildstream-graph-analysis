@@ -28,7 +28,8 @@ def records_builders(run_context) -> bool:
 
 
 def replayed(scheduler, elements) -> dict:
-    """The run replayed at its own builders, and again with the builds of `elements` instant; empty with none recorded.
+    """The run replayed at its own builders, and again with the builds of `elements` instant; empty with none recorded
+    or where a replay left a task out, its resource having no recorded capacity.
 
     `saving_us` is signed: the replay starts the longest ready build first, and a shorter build can worsen that order."""
     if not records_builders(scheduler.run_context):
@@ -36,7 +37,10 @@ def replayed(scheduler, elements) -> dict:
     capacities = compute_default_capacities(scheduler.run_context)
     builds = _builds(scheduler)
     instant = {str(task.task_key): 0 for uid in elements for task in builds.get(uid, [])}
-    before = scheduler.replay(capacities).makespan_us
+    first = scheduler.replay(capacities)
+    if len(first.scheduled_tasks) < len(scheduler.tasks):
+        return {}
+    before = first.makespan_us
     after = scheduler.replay(capacities, duration_overrides=instant).makespan_us if instant else before
     return {
         "builders": capacities["PROCESS"],
@@ -63,7 +67,7 @@ def ranking(scheduler, order: dict[str, int], skip=()) -> dict:
         (
             {"element_uid": uid, "saving_us": priced[uid]["saving_us"]}
             for uid in longest
-            if priced[uid]["saving_us"] > 0
+            if priced[uid].get("saving_us", 0) > 0
         ),
         key=lambda row: (-row["saving_us"], order.get(row["element_uid"], 0)),
     )[:SHOWN]

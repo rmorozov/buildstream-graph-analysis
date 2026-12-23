@@ -85,7 +85,7 @@
     "bga/shift.py": {"duplicate_blocks": 0, "file_lines": 135, "longest_function": 26},
     "bga/shown.py": {"duplicate_blocks": 0, "file_lines": 53, "longest_function": 16},
     "bga/slot_saving.py": {"duplicate_blocks": 0, "file_lines": 83, "longest_function": 25},
-    "bga/sources.py": {"duplicate_blocks": 0, "file_lines": 569, "longest_function": 84},
+    "bga/sources.py": {"duplicate_blocks": 0, "file_lines": 570, "longest_function": 84},
     "bga/store_aggregate.py": {"duplicate_blocks": 0, "file_lines": 699, "longest_function": 140},
     "bga/structural/__init__.py": {"duplicate_blocks": 0, "file_lines": 27, "longest_function": 0},
     "bga/structural/analyzer.py": {"duplicate_blocks": 0, "file_lines": 973, "longest_function": 110},

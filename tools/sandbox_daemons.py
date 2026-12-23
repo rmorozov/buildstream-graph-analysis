@@ -71,6 +71,14 @@ def children(pid) -> tuple:
     return pids, failed
 
 
+def daemon_of(comm: str) -> Optional[str]:
+    """The figure a process under casd goes to: casd's own by any name holding it, fuse's, "" for neither, None for a
+    sandbox's. The kernel cuts `buildbox-casd.real` to 15 bytes and leaves casd's name whole."""
+    if comm.startswith(SANDBOX):
+        return None
+    return CASD if CASD in comm else FUSE if comm == FUSE else ""
+
+
 def view_of(pid) -> str:
     """The staging directory's name, buildbox-fuse's last argument; "" when unread."""
     try:
@@ -89,6 +97,7 @@ class Daemons:
         self.root, self.write, self.skip = root, write, skip
         self.live: dict = {}
         self.gone_us: dict = {}  # per casd: what its gone fuses were last read at
+        self.under: dict = {}  # per process: the rows it started, listed once a tick
         self.pending: list = []  # rows the file has not taken yet
         self.reads = self.faults = 0
         self.last = self.found = time.monotonic()
@@ -123,7 +132,7 @@ class Daemons:
             got = self._stat(pid)
             if got is None or got is GONE or (pid, got.start) in skip or got.comm.startswith(SANDBOX):
                 continue
-            if got.comm == CASD:
+            if daemon_of(got.comm) == CASD:
                 self._keep(pid, got, None)
             else:
                 todo += self._children(pid)
@@ -137,22 +146,36 @@ class Daemons:
                 self.longest_find, self.found = max(self.longest_find, now - self.found), now
             self.find_at = 0.0 if walk_s < WALK_S else now + SHARE * walk_s
         began = time.thread_time()  # CPU, not wall: a blocked write or a busy host must not space the reads out
-        for casd in [key for key, row in self.live.items() if row["comm"] == CASD]:
-            for pid in self._children(casd[0]):
-                got = self._stat(pid)
-                if got is not None and got is not GONE and not got.comm.startswith(SANDBOX):
-                    self._keep(pid, got, casd)
-        for key in [key for key, row in self.live.items() if row["comm"] != CASD]:
+        self._list_children()
+        followed, self.under = self._followed(), {}
+        for key, row in self.live.items():
+            self.under.setdefault(row["casd"], []).append(key)
+        for key in [key for key in self.live if key not in followed]:
             self._reread(key)
-        for casd in [key for key, row in self.live.items() if row["comm"] == CASD]:
-            if casd in self.live:  # a casd under a casd, behind a wrapper or not yet exec'd, may have left just now
-                self._settle(casd)
+        for key in followed:
+            if key in self.live:  # one behind a wrapper, or not yet exec'd, may have left just now
+                self._settle(key)
         self.read_cpu_s = time.thread_time() - began
         self._flush()
         if self.faults == before:  # a gap runs between reads with no fault
             self.longest = max(self.longest, now - self.last)
             self.first = self.first if self.reads else now
             self.last, self.reads = now, self.reads + 1
+
+    def _list_children(self) -> None:
+        todo = self._followed()
+        for parent in todo:  # grows: a wrapper's child is listed in the tick that first sees it
+            for pid in self._children(parent[0]):
+                got = self._stat(pid)
+                if got is None or got is GONE or daemon_of(got.comm) is None:
+                    continue
+                if (pid, got.start) not in self.live and got.comm != FUSE:
+                    todo.append((pid, got.start))
+                self._keep(pid, got, parent)
+
+    def _followed(self) -> list:
+        """Every casd and whatever runs under it, a wrapper by any name included; not a fuse, not a sandbox."""
+        return [key for key, row in self.live.items() if daemon_of(row["comm"]) in (CASD, "")]
 
     def _settle(self, casd) -> None:
         """casd, then its fuses again: one gone in between is in casd's reaped CPU, so casd is read once more."""
@@ -162,7 +185,7 @@ class Daemons:
                 return  # gone: its last bound stands
             row = self.live[casd]  # a bound already; a fuse that left since its last look makes it too large
             row["unread"] = max(0, row["reaped"] - self.gone_us.get(casd, 0))
-            looks = [self._reread(key) for key, row in list(self.live.items()) if row["casd"] == casd]
+            looks = [self._reread(key) for key in self.under.get(casd, ()) if key in self.live]
             if None in looks or False not in looks:
                 return
 
@@ -171,7 +194,7 @@ class Daemons:
         got = self._stat(key[0])
         if got is None:  # casd may have reaped it unread, so its bound goes until a settle succeeds
             row = self.live[key]
-            owner = row if row["comm"] == CASD else self.live.get(row["casd"])
+            owner = row if daemon_of(row["comm"]) in (CASD, "") else self.live.get(row["casd"])
             if owner:
                 owner["unread"] = None
             return None
@@ -183,16 +206,25 @@ class Daemons:
 
     def _leave(self, key) -> None:
         row = self.live.pop(key)
-        if row["casd"] and row["comm"] in (CASD, FUSE):  # only what a figure holds is taken from the unread
-            held = row["own"] + (row["reaped"] if row["comm"] == CASD else 0)  # its own `unread` says the reaped
+        daemon = daemon_of(row["comm"])
+        if row["casd"]:  # only what a row says is taken from the unread
+            said = (row["unread"] or 0) if daemon in (CASD, "") else 0  # a fuse's or a sandbox's row says no unread
+            held = min(row["reaped"], self.gone_us.get(key, 0) + said)
+            held += row["own"] if daemon is not None else 0
             self.gone_us[row["casd"]] = self.gone_us.get(row["casd"], 0) + held
         self._put(key, row)
 
     def _put(self, key, row) -> None:
-        if row["comm"] in (CASD, FUSE):  # "daemon_pid": the element readers take any "pid" row as theirs
+        daemon, cpu, unread = daemon_of(row["comm"]), row["own"], row["unread"]
+        if daemon == FUSE:
+            unread = None
+        elif not daemon:  # neither daemon by name: what it used is casd's unread, never its figure
+            cpu, unread = 0, None if unread is None else unread + cpu
+        if daemon or (daemon is not None and unread != 0):
+            # "daemon_pid": the element readers take any "pid" row as theirs
             self.pending.append(
-                {"daemon": row["comm"], "daemon_pid": key[0], "start": key[1], "view": row["view"],
-                 "cpu_us": row["own"], "unread_us": row["unread"] if row["comm"] == CASD else None}
+                {"daemon": daemon or CASD, "daemon_pid": key[0], "start": key[1], "view": row["view"],
+                 "cpu_us": cpu, "unread_us": unread}
             )  # fmt: skip
 
     def _flush(self) -> None:
@@ -356,6 +388,12 @@ def _missing(casd: list, fuse: list, owners: dict, lost: int) -> Optional[str]:
         missing.append("every buildbox-fuse read under one clock tick")
     elif not owners:
         missing.append("no sandbox record names a view, so no fuse joins an element")
+    else:
+        views = {row["view"] or row["daemon_pid"] for row in fuse}  # one with its argv unread is a view all the same
+        unnamed = sum(view not in owners for view in views)
+        shared = sum(view in owners and len(owners[view]) != 1 for view in views)
+        missing += [f"{unnamed} of {len(views)} fuse views named by no sandbox record"] if unnamed else []
+        missing += [f"{shared} of {len(views)} fuse views bound to no single element"] if shared else []
     if lost:
         missing.append(f"{lost} reads of /proc failed, so a daemon may be missing")
     return "; ".join(missing) or None

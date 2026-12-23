@@ -69,7 +69,7 @@ def test_the_what_if_is_the_replay_at_the_runs_builders(full, tmp_path, uid):
     assert at["makespan_after_us"] == _by_hand(tmp_path, uid)
     assert at["saving_us"] == at["baseline_makespan_us"] - at["makespan_after_us"] > 0
     text = "\n".join(render(document))
-    assert text.index("At this run's 2 builders") < text.index("With unlimited builders")
+    assert text.index("At this run's 2 builders") < text.index("On the chain alone")
     assert document["convention"] == CONVENTION_AT_BUILDERS
 
 
@@ -113,6 +113,23 @@ def _with_a_cache_job(capacities):
         topologies._element(uid, requested_target=True) for uid in [f"b{i}.bst" for i in range(20)] + ["late.bst"]
     ]
     return topologies._build(elements, [], spans, wall_end_us=109 * S, max_jobs=2, resource_capacities=capacities)
+
+
+def test_a_run_short_of_downloads_is_not_said_to_lack_builders(tmp_path):
+    spans = []
+    for i in range(10):
+        spans.append(
+            topologies._span(f"d{i}.bst", i * 10 * S, 10 * S, kind="FETCH", phase="FETCH", resources=("DOWNLOAD",))
+        )
+        spans.append(topologies._span(f"d{i}.bst", (i + 1) * 10 * S, S))
+    elements = [topologies._element(f"d{i}.bst", requested_target=True) for i in range(10)]
+    capacities = {"PROCESS": 8, "DOWNLOAD": 1}
+    topology = topologies._build(elements, [], spans, wall_end_us=101 * S, max_jobs=8, resource_capacities=capacities)
+    analyzer, result = _analyzed(tmp_path, topology)
+    assert diagnose(result)["diagnosis"] == "capacity_bound"
+    text = "\n".join(render(edge_whatif.answer(analyzer, result, ["d0.bst"], [])))
+    assert "101.000s -> 101.000s" in text and "On the chain alone: 10.000s" in text, text
+    assert "unlimited builders" not in text and "short of builder" not in text, text
 
 
 def test_every_recorded_resource_is_in_the_replay(tmp_path):

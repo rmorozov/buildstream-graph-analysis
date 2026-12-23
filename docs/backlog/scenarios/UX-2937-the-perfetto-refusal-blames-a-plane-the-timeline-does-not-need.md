@@ -1,6 +1,6 @@
 # UX-2937: the Perfetto refusal blames a plane the timeline does not need
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** review 59, 2026-12-23 | **Serves:** R1, R2 | **Topic:** viewer | **Area:** bga-viewer | **Shape:** mechanical
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** review 59, 2026-12-23 | **Serves:** R1, R2 | **Topic:** viewer | **Area:** bga-viewer | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_the_page_says_it_in_the_readers_words.py`
 
@@ -16,7 +16,7 @@ not cure a missing build log.
 surfaces: the refusal in `tools/bga_view.py`
 input classes: no `build.log`; `build.log` without the raw Plane 2 log
 gap: the text names the second class for the first
-track: mechanical
+track: judgement
 
 ## Required Fix
 

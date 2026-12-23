@@ -229,6 +229,7 @@ TRACE_QUERIES = {
     # Dependencies: the finding is about shape, not speed.
     "criticality": ("dependency-wait",),
     "blast-radius-ranking": ("dependency-wait",),
+    "slot-saving-ranking": ("element-commands",),
     "blast-radius-reach": ("dependency-wait",),
     "blast-radius-structural": ("dependency-wait",),
     "fan-in-ranking": ("dependency-wait",),
@@ -814,7 +815,6 @@ _CLAIMS = {
         ),
         (),
     ),
-    "serial-stretch": (
     "jobs-starved": (
         (),
         _rule(
@@ -828,6 +828,7 @@ _CLAIMS = {
         ),
         (),
     ),
+    "serial-stretch": (
         (),
         _rule(
             "_SERIAL_SHARE_LINE",
@@ -960,6 +961,18 @@ _CLAIMS = {
             "Who-depends-on-me is ranked only on a build the chain does "
             "not already constrain; above the threshold the ranking that "
             "matters is how long each element takes.",
+        ),
+        (),
+    ),
+    "slot-saving-ranking": (
+        ("floors.lb",),
+        _rule(
+            "CAPACITY_BOUND_SHARE",
+            _findings.CAPACITY_BOUND_SHARE,
+            ">=",
+            None,
+            "Where the resource floor is the wall, each of the longest builds is made instant in turn and the run "
+            "replayed at its own builders; the three that shorten it most are ranked.",
         ),
         (),
     ),

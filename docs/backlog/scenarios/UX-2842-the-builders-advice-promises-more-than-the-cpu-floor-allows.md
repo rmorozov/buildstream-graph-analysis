@@ -1,8 +1,8 @@
 # UX-2842: the first action promises a saving below the run's own CPU floor
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the outsider walk's round 5, 2026-12-23 (`/mnt/project-files/outsider-walk-2026-12-23/`) | **Serves:** R4 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the outsider walk's round 5, 2026-12-23 (`/mnt/project-files/outsider-walk-2026-12-23/`) | **Serves:** R4 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_capacity_bound_run_is_priced_at_its_builders.py`
 
 ## Motivation
 
@@ -31,3 +31,21 @@ Modelling how much a task slows when cores are shared.
 
 On a planted run on its CPU floor no printed saving takes the build below LB_cpu, and removing the cap reddens it. A
 run with idle cores prints what it does today.
+
+## Outcome (round 263, 2026-12-23)
+
+On the same build LB_cpu is 4.1 of the replay's 4.9 min.
+
+```text
+replayed_delta_us of the first action   before 93350000 (1.6 min)   after 50530281 (51 s)
+its clause                              names the floor when the floor is what stops it
+```
+
+| mutation | reddens |
+|---|---|
+| the clause's cap removed | the row on the floor |
+| the saving's cap removed | the row on the floor |
+| either caller stops passing the floor | the first action |
+
+Deviation: with no CPU measured the figure and its "(replayed, no contention)" stay as they were; the report's coverage
+lines already say that Plane 2 was not read, so no second sentence was added.

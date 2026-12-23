@@ -1002,11 +1002,11 @@ export function renderWhatIf(payload, ask = null, options = {}) {
           return;
         }
         answer.setAttribute("data-source", "server");
-        answer.setAttribute("data-makespan-us",
-                            String(projected.makespan_after_us));
-        answer.textContent =
-          `The build drops to ${seconds(projected.makespan_after_us)} — `
-          + `computed by bga for this selection.`;
+        // `UX-2841`: where the builders set the wall, the replay at them is the answer.
+        const after = (projected.at_builders ?? projected).makespan_after_us;
+        answer.setAttribute("data-makespan-us", String(after));
+        answer.textContent = `The build drops to ${seconds(after)} — computed by bga for this selection`
+          + (projected.at_builders ? `, at its ${plural(projected.at_builders.builders, "builder")}.` : ".");
       },
       (error) => {
         answer.setAttribute("data-source", "error");
@@ -1037,6 +1037,8 @@ export function renderWhatIf(payload, ask = null, options = {}) {
 export function publishedPrefix(payload, selected) {
   const steps = payload?.optimization_horizon ?? [];
   if (!selected.length || selected.length > steps.length) return null;
+  // `UX-2841`: the horizon prices the chain, and a capacity-bound wall is not the chain.
+  if (payload.headline?.diagnosis === "capacity_bound") return null;
   for (let i = 0; i < selected.length; i += 1) {
     if (steps[i].element_uid !== selected[i]) return null;
   }

@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from . import hostinfo, progress
+from . import hostinfo, progress, slot_saving
 from . import shown as qty
 from .attribution.blame_chain import BlameChainAnalyzer
 from .cache_effectiveness import built_elements, compute_cache_accounting
@@ -1828,6 +1828,13 @@ class BuildEfficiencyAnalyzer:
             result.pruning_edges = proposals(
                 self.graph, self.replay_scheduler, "the trace has ordering violations" if ordering else None
             )
+
+            from .findings import DIAGNOSIS_CAPACITY_BOUND, diagnose
+
+            if diagnose(result)['diagnosis'] == DIAGNOSIS_CAPACITY_BOUND:
+                blast = (result.signals or {}).get('blast_radius') or {}
+                fixed = {u for u, b in blast.items() if b.get('is_foundation') or b.get('is_structural_kind')}
+                result.slot_savings = slot_saving.ranking(self.replay_scheduler, fixed)
 
         self.analysis_result = result
         return result

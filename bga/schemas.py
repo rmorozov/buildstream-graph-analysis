@@ -1408,6 +1408,22 @@ _WHATIF_HINTS = {
                 "description": "What the chain drops to. Published rather than left as a subtraction, for the "
                 "reason the headline's scheduling gap is.",
             },
+            "at_builders": {
+                "description": "On a capacity-bound run, the same selection replayed at the run's own builders "
+                "(`UX-2841`). Absent on any other: there the critical path is the wall.",
+                "properties": {
+                    "builders": {"description": "The builders the replay had, the run's own."},
+                    "baseline_makespan_us": {
+                        QUANTITY: "duration_us",
+                        "description": "The run replayed at them, nothing changed.",
+                    },
+                    "makespan_after_us": {
+                        QUANTITY: "duration_us",
+                        "description": "The same replay with the selected builds instant.",
+                    },
+                    "saving_us": {QUANTITY: "duration_us", "description": "The difference."},
+                },
+            },
             "sum_of_individual_us": {
                 QUANTITY: "duration_us",
                 "description": "What each element is worth *alone*, added up — published as the wrong answer, "
@@ -2023,22 +2039,6 @@ _JOIN_ITEM_PROPERTIES = {
         "measurement rather than a gap: a read served "
         "from the page cache never got there.",
     },
-    "written_bytes": {
-        QUANTITY: "bytes",
-        "description": "Block-layer writes summed the same way, which "
-        "is what separates an element that was slow "
-        "writing from one that was slow computing.",
-    },
-    "major_faults": {
-        QUANTITY: "count",
-        "description": "Faults that went to disk, summed — the page "
-        "pressure a memory-starved host produces, and "
-        "the signal that a build is swapping rather "
-        "than working.",
-    },
-    "involuntary_switches": {
-        QUANTITY: "count",
-        "description": "The run queue preempting a process that still "
     "runq_us": {
         QUANTITY: "duration_us",
         "description": "Time the element's processes were ready to run with no core free, summed over them "
@@ -2057,6 +2057,22 @@ _JOIN_ITEM_PROPERTIES = {
         QUANTITY: "count",
         "description": "How many of the element's processes have no measured wait for a core.",
     },
+    "written_bytes": {
+        QUANTITY: "bytes",
+        "description": "Block-layer writes summed the same way, which "
+        "is what separates an element that was slow "
+        "writing from one that was slow computing.",
+    },
+    "major_faults": {
+        QUANTITY: "count",
+        "description": "Faults that went to disk, summed — the page "
+        "pressure a memory-starved host produces, and "
+        "the signal that a build is swapping rather "
+        "than working.",
+    },
+    "involuntary_switches": {
+        QUANTITY: "count",
+        "description": "The run queue preempting a process that still "
         "had work, summed. It rises with "
         "oversubscription, which is how an element "
         "slowed by its siblings is told from one slowed "
@@ -5559,7 +5575,8 @@ _ANALYZE_HINTS = {
                         "replayed_delta_us": {
                             QUANTITY: "duration_us",
                             "description": "The builders step's replayed wall at this run's builders minus at "
-                            "the count it quotes: a replay with no contention, not a measured saving.",
+                            "the count it quotes, capped at the CPU floor; on an element, the run's replayed wall minus the "
+                            "same replay with its build instant. A replay with no contention, not a measured saving.",
                         },
                     },
                 },

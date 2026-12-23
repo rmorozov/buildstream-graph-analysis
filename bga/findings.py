@@ -44,7 +44,7 @@ from .cache_effectiveness import (
 )
 from .edge_whatif import PROPOSALS_SHOWN
 from .ingest.models import AnalysisResult
-from .plural import plural
+from .plural import named_some, plural
 from .replayed_failure import replayed_failure_sentence
 from .units import GIB, human_bytes
 
@@ -95,6 +95,7 @@ FINDING_READERS = {
     "time-concentration": "local-optimizer",
     "joint-saving": "local-optimizer",
     "blast-radius-ranking": "local-optimizer",
+    "slot-saving-ranking": "local-optimizer",
     "certified-headroom": "local-optimizer",
     "wait-category": "local-optimizer",
     "execution-bound": "local-optimizer",
@@ -148,8 +149,8 @@ FINDING_READERS = {
     # UX-1255: Plane 2's binary, job and configure findings - each a recipe's to change.
     "costliest-binary": "recipe-author",
     "jobs-waiting": "recipe-author",
-    "below-granted-width": "recipe-author",
     "jobs-starved": "capacity-operator",
+    "below-granted-width": "recipe-author",
     "native-finding-on-every-element": "recipe-author",
     "configure-share": "recipe-author",
     # UX-1358: a serial stretch is the recipe's to shorten.
@@ -1356,6 +1357,10 @@ def _memory_finding(result: AnalysisResult) -> list[dict]:
     ]
 
 
+#: How many `max_jobs_advice` rows the text names before it counts the rest.
+MAX_JOBS_ROWS_SHOWN = 5
+
+
 def _max_jobs_advice_detail(advice: Optional[dict]) -> list[str]:
     """UX-739: the per-element price beside each `max_jobs_advice` row
     that actually changes something, plus the joint line once - the
@@ -1365,11 +1370,12 @@ def _max_jobs_advice_detail(advice: Optional[dict]) -> list[str]:
     """
     if not advice:
         return []
+    priced_rows = [r for r in advice.get('elements') or [] if r.get('priced') and r.get('max_jobs_change')]
+    # UX-2844: the costliest changes named, the rest counted; the JSON holds every row.
+    priced_rows.sort(key=lambda r: (-r['priced']['cost_us'], r['element']))
     lines = []
-    for row in advice.get('elements') or []:
-        priced = row.get('priced')
-        if not priced or not row.get('max_jobs_change'):
-            continue
+    for row in priced_rows[:MAX_JOBS_ROWS_SHOWN]:
+        priced = row['priced']
         lines.append(
             f"    {row['element']}: max-jobs {row['current_max_jobs']} -> "
             f"{row['recommended_max_jobs']}: build "
@@ -1379,13 +1385,20 @@ def _max_jobs_advice_detail(advice: Optional[dict]) -> list[str]:
         )
         if row.get('price_refusal'):
             lines.append(f"      Unpriced: {row['price_refusal']}")
-    for row in advice.get('elements') or []:
-        if row.get('price_refusal') and not row.get('priced'):
-            lines.append(f"    {row['element']}: unpriced — {row['price_refusal']}")
+    left = priced_rows[MAX_JOBS_ROWS_SHOWN:]
+    if left:
+        lines.append(
+            f"    and {plural(len(left), 'more element')}, each +{qty.duration(left[0]['priced']['cost_us'])} or less"
+        )
+    refused = [r for r in advice.get('elements') or [] if r.get('price_refusal') and not r.get('priced')]
+    for row in refused[:MAX_JOBS_ROWS_SHOWN]:
+        lines.append(f"    {row['element']}: unpriced — {row['price_refusal']}")
+    if len(refused) > MAX_JOBS_ROWS_SHOWN:
+        lines.append(f"    and {plural(len(refused) - MAX_JOBS_ROWS_SHOWN, 'more element')} unpriced")
     joint = advice.get('priced_jointly')
     if joint:
         lines.append(
-            f"    Together ({', '.join(joint['elements'])}): build "
+            f"    Together ({named_some(joint['elements'], MAX_JOBS_ROWS_SHOWN)}): build "
             f"{qty.duration(joint['replayed_baseline_us'])} -> at least "
             f"{qty.duration(joint['projected_us'])} (floor, +"
             f"{qty.duration(joint['cost_us'])})"
@@ -2079,7 +2092,9 @@ def _ranking_findings(result: AnalysisResult, chain_bound: bool) -> list[dict]:
     reaching = [u for u in actionable if ((blast_radius.get(u) or {}).get('downstream_count') or 0) > 0]
 
     findings = []
-    shown = [] if chain_bound else reaching[:BLAST_RADIUS_SHOWN]
+    # UX-2841: where the slots set the wall the replayed saving ranks, not the reach.
+    slots_rank = (getattr(result, 'slot_savings', None) or {}).get('rows')
+    shown = [] if chain_bound or slots_rank else reaching[:BLAST_RADIUS_SHOWN]
     if shown:
         detail = []
         for i, elem_uid in enumerate(shown, start=1):
@@ -2532,21 +2547,6 @@ def _waiting_step(report: dict, elements) -> str:
     )
 
 
-def _plane2_findings(result: AnalysisResult) -> list[dict]:
-    """UX-1255: the costliest binary, elements waiting on their jobs, and configure - only where Plane 2 ran."""
-    report = getattr(result, 'plane2_report', None) or {}
-    if not report:
-        return []
-    from .plane2 import binary_totals
-
-    out = []
-    rows = [row for row in binary_totals(report) if row.get('cpu_us') is not None]
-    measured = sum(row['cpu_us'] for row in rows)
-    if rows and measured and rows[0]['cpu_us'] / measured >= PLANE2_BINARY_FLOOR_SHARE:
-        top = rows[0]
-        reach = plural(top['elements'], 'element', shown=f"{top['elements']:,}")
-        # UX-1269: a lever is a share of the run's capacity, not of the CPU Plane 2 measured.
-        capacity = (getattr(result, 'utilisation', None) or {}).get('capacity_cpu_us')
 def _slot_saving_findings(result: AnalysisResult) -> list[dict]:
     """UX-2841: the elements worth most to shorten where the builders set the wall, each replayed at the run's own."""
     found = getattr(result, 'slot_savings', None) or {}
@@ -2604,6 +2604,21 @@ def _low_cores_finding(finding_id: str, rows: dict, verdict: str, step: str, det
     return [finding | {'section': 'element_join'}]
 
 
+def _plane2_findings(result: AnalysisResult) -> list[dict]:
+    """UX-1255: the costliest binary, elements waiting on their jobs, and configure - only where Plane 2 ran."""
+    report = getattr(result, 'plane2_report', None) or {}
+    if not report:
+        return []
+    from .plane2 import binary_totals
+
+    out = []
+    rows = [row for row in binary_totals(report) if row.get('cpu_us') is not None]
+    measured = sum(row['cpu_us'] for row in rows)
+    if rows and measured and rows[0]['cpu_us'] / measured >= PLANE2_BINARY_FLOOR_SHARE:
+        top = rows[0]
+        reach = plural(top['elements'], 'element', shown=f"{top['elements']:,}")
+        # UX-1269: a lever is a share of the run's capacity, not of the CPU Plane 2 measured.
+        capacity = (getattr(result, 'utilisation', None) or {}).get('capacity_cpu_us')
         of_capacity = top['cpu_us'] / capacity if capacity else None
         step = _step(f"Start with {top['binary']}: no other binary spent as much CPU.")
         if of_capacity is not None and of_capacity < PLANE2_BINARY_FLOOR_SHARE:
@@ -2670,6 +2685,7 @@ def _low_cores_finding(finding_id: str, rows: dict, verdict: str, step: str, det
             _waiting_step(report, blocked_by),
             said if unread else (),
         )
+    )
     # UX-1358: elements over correlate's serial line, which it refuses to call compute-bound.
     from .correlate import _SERIAL_SHARE_LINE
 
@@ -3149,6 +3165,7 @@ def compute_findings(result: AnalysisResult) -> list[dict]:
     # the reader has met the configuration before meeting what it cost.
     findings.extend(_swap_observed_finding(result))
     # UX-1255: Plane 2's own measurements, beside the fleet findings that read it.
+    findings.extend(_slot_saving_findings(result))
     findings.extend(_plane2_findings(result))
     # `UX-680`: beside the capacity/sweep findings it reads alongside -
     # `ci-gatekeeper`, not `capacity-operator`, because half (a) fires
@@ -3278,7 +3295,7 @@ def _capacity_step(result: AnalysisResult) -> tuple[str, str]:
     binding = recommendation.get('binding_constraint')
     row = next((c for c in recommendation.get('constraints') or [] if c.get('name') == binding), {})
     # UX-1274: the replayed wall at the knee, said once: on the step, not the sentence above it.
-    replayed = sweep_curve.replayed_clause(recommendation)
+    replayed = sweep_curve.replayed_clause(recommendation, (result.floors or {}).get('lb_cpu_us'))
     tail = f"; {replayed}" if replayed else ""
     if binding == 'host_cores':
         cores = recommendation.get('host_cpu_count')
@@ -3311,7 +3328,9 @@ def _builders_actions(result: AnalysisResult, by_id: dict) -> list[dict]:
     said = ((by_id.get('capacity-recommendation') or {}).get('step') or {}).get('text')
     action = {'step': said.rstrip('.') if said else _capacity_step(result)[1]}
     # UX-1276: the replayed wall the step's clause gains, priced per day where a rate is declared.
-    delta = sweep_curve.replayed_delta_us(getattr(result, 'capacity_recommendation', None) or {})
+    delta = sweep_curve.replayed_delta_us(
+        getattr(result, 'capacity_recommendation', None) or {}, (result.floors or {}).get('lb_cpu_us')
+    )
     if delta:
         action['replayed_delta_us'] = delta
     if finding:
@@ -3339,6 +3358,18 @@ def _top_actions(result: AnalysisResult, findings: list[dict]) -> list[dict]:
         if saving is not None:
             action['saving_us'] = saving
         actions.append(action)
+
+    slot_rows = (by_id.get('slot-saving-ranking') or {}).get('evidence') or {}
+    if slot_rows:
+        actions = [
+            {
+                'finding_id': 'slot-saving-ranking',
+                'element_uid': row['element_uid'],
+                'replayed_delta_us': row['saving_us'],
+            }
+            for row in slot_rows['rows']
+        ]
+        return (builders + actions)[:TOP_ACTIONS_SHOWN]
 
     # A scheduler-bound build has no chain to shorten, so the ranking
     # that matters is who-depends-on-me. Same shape, different source.

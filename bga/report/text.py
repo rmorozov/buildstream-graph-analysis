@@ -9,7 +9,7 @@ from ..consistency import verdict_violations
 from ..findings import compute_findings, compute_headline, compute_next_steps, render_findings
 from ..floors.cpu import ASSUMPTIONS as cpu_floor_assumptions
 from ..ingest.models import AnalysisResult
-from ..plural import plural
+from ..plural import named_some, plural
 from ..replayed_failure import replayed_failure_sentence
 from ..units import GIB, US_PER_S
 from . import rate
@@ -823,7 +823,7 @@ def _render_floors_section(result: AnalysisResult, section, by_kind, full_sectio
         resolution = getattr(result, 'duration_resolution', None) or {}
         if resolution.get('note'):
             lines.append("  " + resolution['note'])
-            lines.append(f"  Unmeasurable at this epsilon: {', '.join(resolution.get('elements', []))}")
+            lines.append(f"  Unmeasurable at this epsilon: {named_some(resolution.get('elements', []), 8)}")
         lines.append("")
     return lines
 
@@ -1595,6 +1595,20 @@ def _plane2_knee_caveat(plane2_capacity: Optional[dict], knee) -> list[str]:
     return lines
 
 
+#: `UX-2844`: the sweep's first rows are all printed; past them only a row that moved the wall by this share.
+_SWEEP_FIRST_ROWS, _SWEEP_ROW_MOVES = 16, 0.01
+
+
+def _sweep_rows_shown(sweeps: list) -> list:
+    """The first rows, each later one 1% from the last printed, and the last."""
+    shown = sweeps[:_SWEEP_FIRST_ROWS]
+    for entry in sweeps[_SWEEP_FIRST_ROWS:]:
+        last = shown[-1]['makespan_us']
+        if entry is sweeps[-1] or abs(last - entry['makespan_us']) >= last * _SWEEP_ROW_MOVES:
+            shown.append(entry)
+    return shown
+
+
 def format_sweep_text(
     resource: str,
     sweep_result,
@@ -1618,7 +1632,8 @@ def format_sweep_text(
         lines.append(f"{'Capacity':>10} {'T_C (s)':>12} {'Improvement':>14} {'Calibrated':>12}")
     else:
         lines.append(f"{'Capacity':>10} {'T_C (s)':>12} {'Improvement':>14}")
-    for entry in sweep_result.sweeps:
+    shown = _sweep_rows_shown(sweep_result.sweeps)
+    for entry in shown:
         cap = entry['capacity'].get(resource, '?')
         makespan_s = entry['makespan_us'] / 1e6
         improvement_pct = entry['normalized_improvement'] * 100
@@ -1631,6 +1646,11 @@ def format_sweep_text(
             suffix = f" ({extrapolated} extrap.)" if extrapolated else ""
             row += f" {f'{calibrated}/{total}':>12}{suffix}"
         lines.append(row)
+    if len(shown) < len(sweep_result.sweeps):
+        left = len(sweep_result.sweeps) - len(shown)
+        lines.append(
+            f"{plural(left, 'capacity', 'capacities')} within 1% of the row above left out; --format json has all"
+        )
     if sweep_result.knee_points:
         lines.append("")
         for res, knee in sweep_result.knee_points.items():

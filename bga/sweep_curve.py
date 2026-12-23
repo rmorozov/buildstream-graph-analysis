@@ -39,22 +39,30 @@ def knee_reason(knee: int, top: Optional[int]) -> str:
     return f"the sweep's knee is at {plural(knee, 'builder')}"
 
 
-def replayed_clause(recommendation: dict) -> str:
-    """`the replay puts K builders at W (replayed, no contention)`, at the knee or the range's top; '' with no curve."""
+def replayed_clause(recommendation: dict, cpu_floor_us: Optional[int] = None) -> str:
+    """`the replay puts K builders at W (replayed, no contention)`, at the knee or the range's top; '' with no curve.
+
+    UX-2842: a wall under the measured CPU over the cores cannot be reached, so the floor is the figure given."""
     walls = recommendation.get('sweep') or []
     graph = next((c for c in recommendation.get('constraints') or [] if c.get('name') == 'graph'), None)
     if not walls or not graph:
         return ''
     count = min(graph['allows'], len(walls))
+    if cpu_floor_us and walls[count - 1] < cpu_floor_us:
+        return (
+            f"{plural(count, 'builder')} cannot take it below {qty.duration(cpu_floor_us)}, "
+            "the CPU this build used over the cores it had"
+        )
     return f"the replay puts {plural(count, 'builder')} at {qty.duration(walls[count - 1])} (replayed, no contention)"
 
 
-def replayed_delta_us(recommendation: dict) -> Optional[int]:
-    """The replayed wall at this run's builders minus at the clause's count; `None` without both points or a gain."""
+def replayed_delta_us(recommendation: dict, cpu_floor_us: Optional[int] = None) -> Optional[int]:
+    """The replayed wall at this run's builders minus at the clause's count, never past the CPU floor (`UX-2842`);
+    `None` without both points or a gain."""
     walls = recommendation.get('sweep') or []
     graph = next((c for c in recommendation.get('constraints') or [] if c.get('name') == 'graph'), None)
     builders = recommendation.get('builders')
     if not graph or not builders or builders > len(walls):
         return None
-    delta = walls[builders - 1] - walls[min(graph['allows'], len(walls)) - 1]
+    delta = walls[builders - 1] - max(walls[min(graph['allows'], len(walls)) - 1], cpu_floor_us or 0)
     return delta if delta > 0 else None

@@ -1290,6 +1290,12 @@ checkout is read as the identity the inventory stores for it
 A top-level element whose name a junction also ships gets one line
 naming those namesakes (`UX-2188`).
 
+A file no source stages is looked up in the project beside the run: an
+**include** answers with the elements that read it, as the project is now,
+and `project.conf` says that it can re-key every element. A run holds neither, so
+without the project the answer names `bga churn --diff`; a path that exists
+nowhere is reported as not found (`UX-2845`).
+
 With `--no-cost` and **no snapshot yet**, the graph and the inventory come
 from the project itself — `bst show` on `--target`, else the project's
 `defaults: targets`, else every element — and the answer says it read the

@@ -295,6 +295,17 @@ class ProjectGraph:
         """Every element that builds or assembles: a junction or a link does neither."""
         return sorted(n for n, kind in self.elements.items() if kind not in _UNBUILT_KINDS)
 
+    def fed_by(self, files) -> set:
+        """The elements a changed file feeds, by the file itself or a directory above it."""
+        hit: set = set()
+        for path in files:
+            while True:
+                hit.update(self.owners.get(path, ()))
+                if not path:
+                    break
+                path = path.rpartition("/")[0]
+        return hit
+
     def _name(self, kind: str, name: str, reason: str) -> None:
         self._problems.add((kind, name, reason))
 

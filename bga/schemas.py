@@ -1703,6 +1703,8 @@ _BLAST_OPTIONAL = {
     "namesakes": "array",
     # `UX-1578`: the upstream building elements, beside the downstream split.
     "upstream_building_count": "integer",
+    # `UX-2845`: why nothing matched, as one sentence; `null` when something did.
+    "miss": "string",
 }
 
 

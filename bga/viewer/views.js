@@ -684,6 +684,15 @@ export function blastChips(payload, onPick, make) {
 }
 
 export function renderBlastAnswer(result) {
+  // `UX-2845`: a target nothing matched says why; "Rebuilds 0" beside it read as a measured zero.
+  if (result.miss) {
+    const said = document.createElement("p");
+    said.setAttribute("data-role", "blast-result");
+    said.setAttribute("data-field", "miss");
+    const meant = result.did_you_mean ?? [];
+    said.textContent = result.miss + (meant.length ? ` Did you mean ${meant.join(", ")}?` : "");
+    return said;
+  }
   const list = document.createElement("dl");
   list.className = "pairs";
   list.setAttribute("data-role", "blast-result");

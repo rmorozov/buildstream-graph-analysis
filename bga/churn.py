@@ -156,7 +156,7 @@ def _shallow_boundary(project: str) -> set:
         return set(handle.read().split())
 
 
-def _not_judged(files: list, project: ProjectGraph) -> Optional[str]:
+def why_not_judged(files: list, project: ProjectGraph) -> Optional[str]:
     """Why a change set cannot be mapped to elements: it moves keys the files do not name."""
     if "project.conf" in files:
         return "project.conf"
@@ -216,16 +216,7 @@ class Replay:
         return sorted(targets), population
 
     def keyed(self, files: list) -> set:
-        """The elements a changed file feeds, by the file itself or a directory above it."""
-        hit: set = set()
-        owners = self.project.owners
-        for path in files:
-            while True:
-                hit.update(owners.get(path, ()))
-                if not path:
-                    break
-                path = path.rpartition("/")[0]
-        return hit
+        return self.project.fed_by(files)
 
     def reach(self, name: str) -> int:
         return _popcount(self.closure.bits(name) & self.mask)
@@ -284,7 +275,7 @@ def history(
     gone: dict[str, bool] = {}
     half = (len(replay.population) + 1) // 2
     for commit, stamp, files in commits:
-        reason = _not_judged(files, replay.project)
+        reason = why_not_judged(files, replay.project)
         if reason is None and len(files) > MAX_FILES:
             reason = f"over {MAX_FILES} files"
         if reason:
@@ -465,7 +456,7 @@ def diff(project_dir: str, spec: str, stdin_text: str = "", targets=(), options:
         end = _range_end(spec)
         commit = _commit(project_dir, end) if end else None
         ends_at = commit if commit and commit != head else None
-    reason = _not_judged(files, replay.project)
+    reason = why_not_judged(files, replay.project)
     mask = replay.mask if reason else replay.rekeyed(replay.keyed(files))
     document["diff"] = {
         "range": spec,

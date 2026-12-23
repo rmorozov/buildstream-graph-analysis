@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the outsider walk's round 5, 2026-12-23 (`/mnt/project-files/outsider-walk-2026-12-23/`) | **Serves:** R2, R3 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_blast_names_what_an_include_rebuilds.py`
 
 ## Motivation
 
@@ -40,3 +40,35 @@ Rewriting blast on churn's graph.
 
 Each of the four inputs above gets its own answer on a small project, on the command line and on the served page, and
 none contains "rebuilds nothing". Restoring the shared sentence reddens it.
+
+## Outcome (round 264, 2026-12-23)
+
+Where no source stages the target, blast reads the project's own files with churn's reader (`ProjectGraph.fed_by`). An
+include answers as `include` with the elements that read it. Every other miss publishes one sentence, `miss`, which the
+command prints and the served page shows in place of its rows of zeros. `blast/v2` gains that one key.
+
+`python3 -m bga.cli blast TARGET /root/walk5/F/run --no-cost` in the clone beside the capture, a 126-element run:
+
+```text
+elements/include/git.yml    Read by 1 element: components/_private/git-minimal.bst
+                            Rebuilds 4 elements of 126 in this build
+elements/include/linux.yml  4 elements of the project read elements/include/linux.yml, none of them in this graph.
+project.conf                A change to project.conf can re-key every element, and bga does not judge which ones.
+nosuch/typo.yml             nosuch/typo.yml was not found: no file, element or source here has that name. Check the spelling.
+elements/nosuch.bst         elements/nosuch.bst was not found: ...
+outside the project         A run holds no include and no project.conf, so it cannot say what elements/include/git.yml
+                            re-keys. In the project's checkout, `echo elements/include/git.yml | bga churn --diff -` answers it.
+```
+
+All five read "Touching it rebuilds nothing here." before.
+
+`python3 -m pytest -q -n0 tests/unit/test_blast_names_what_an_include_rebuilds.py` prints `8 passed`; under each mutation:
+
+| mutation | output |
+|---|---|
+| the shared sentence is restored | 7 failed, 1 passed |
+| the page draws its rows of zeros | 6 failed, 2 passed |
+| an include is not read | 1 failed, 7 passed |
+| `project.conf` is treated as any file | 1 failed, 7 passed |
+
+Deviation: the include is read as the project is now, not as it was when the run was captured, and the guide says so.

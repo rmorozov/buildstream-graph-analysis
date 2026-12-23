@@ -19,6 +19,7 @@ of two hundred. A gate belongs in `bga compare`, where the refusal grammar alrea
 import contextlib
 import json
 import os
+import shlex
 from pathlib import Path
 from typing import Optional
 
@@ -503,6 +504,13 @@ def answer(graph, inventory: dict, target: str, project_dir: Optional[str], dura
         direct, used, keying, kind, junction = _by_heuristic(inventory, target, project_dir, known, shapes)
     if used is None:
         used = shapes[0] if shapes else "element"
+    miss = None
+    if not direct and junction is None:
+        fed, miss = _project_file(target, project_dir, known, used, bool(inventory))
+        if fed:
+            direct, used, shapes = fed, "include", ["include"] + shapes
+    elif not direct:
+        miss = _junction_miss(junction, used)
 
     reachable: set[str] = set(direct)
     for uid in direct:
@@ -553,7 +561,62 @@ def answer(graph, inventory: dict, target: str, project_dir: Optional[str], dura
         # UX-182: "not measured because you asked for the cheap answer"
         # is a different fact from "this run measured nothing".
         "measured": measure,
+        # UX-2845: why nothing matched; a reach of 0 beside it is not a measured zero.
+        "miss": miss,
     }
+
+
+def _in_project(target: str, project_dir: str) -> str:
+    """`target` as the project spells it: from the shell's directory when it is a file there, else from the root."""
+    root = os.path.realpath(project_dir)
+    named = [os.path.relpath(path, root) for path in _absolute_candidates(target, project_dir)]
+    inside = [path for path in named if path.split(os.sep)[0] != ".."] or [os.path.normpath(target).strip("/")]
+    return next((path for path in inside if os.path.lexists(os.path.join(root, path))), inside[-1])
+
+
+def _project_file(target, project_dir, known, used, has_inventory) -> tuple[set[str], Optional[str]]:
+    """UX-2845: what the project's own files say of a target no source stages: `(elements, why none)`.
+
+    Churn's reader answers: an include feeds the elements that read it, and no source inventory names one.
+    """
+    from .project_graph import ProjectError, ProjectGraph
+
+    if used == "url" and ("://" in target or target.startswith("git@")):
+        if not has_inventory:
+            return (
+                set(),
+                "This run carries no source inventory (`bga extract` writes one), so no url can be looked up in it.",
+            )
+        return set(), f"No source in this graph is {target}, so a commit to it re-keys no element here."
+    if used == "element":
+        return (
+            set(),
+            "No element of that name is in this graph. Check the spelling, or pass a path or a repository url.",
+        )
+    ask = f"In the project's checkout, `echo {shlex.quote(target)} | bga churn --diff -` answers it."
+    unread = "" if has_inventory else " and no source inventory (`bga extract` writes one)"
+    if not project_dir or not os.path.isfile(os.path.join(project_dir, "project.conf")):
+        return (
+            set(),
+            f"A run holds no include and no project.conf{unread}, so it cannot say what {target} re-keys. {ask}",
+        )
+    path = _in_project(target, project_dir)
+    try:
+        project = ProjectGraph(project_dir)
+    except ProjectError as error:
+        return set(), f"The project's files could not be read ({error}), so what {target} re-keys is unknown."
+    from .churn import why_not_judged
+
+    fed = project.fed_by([path])
+    if fed & known:
+        return fed & known, None
+    if why := why_not_judged([path], project):
+        return set(), f"{path} is {why}: a change to it can re-key every element, and bga does not judge which."
+    if fed:
+        return set(), f"{plural(len(fed), 'element')} of the project read {path}, none of them in this graph."
+    if not os.path.lexists(os.path.join(project_dir, path)):
+        return set(), f"{target} was not found: no file, element or source here has that name. Check the spelling."
+    return set(), f"No element file reads {path} and no source stages it, so a change to it re-keys no element here."
 
 
 def _by_depth(direct, reachable, successors, kinds, durations) -> list[dict]:
@@ -618,7 +681,13 @@ def _tasks_of(run_dir: Path):
 
 # UX-178: the article follows pronunciation, not spelling - "an url" is
 # how a vowel check reads it and not how anybody says it.
-_ARTICLES = {"url": "a url", "path": "a path", "element": "an element", "junction": "a junction"}
+_ARTICLES = {
+    "url": "a url",
+    "path": "a path",
+    "element": "an element",
+    "junction": "a junction",
+    "include": "an include",
+}
 
 
 def _article(shape: str) -> str:
@@ -655,14 +724,14 @@ def _junction_lines(junction: dict, resolved_as: str) -> list[str]:
 def _junction_miss(junction: dict, resolved_as: str) -> str:
     """UX-1321: never "rebuilds nothing" about a junction or a path inside one."""
     if resolved_as == "junction":
-        return f"  Read as a junction, and no element behind `{junction['name']}:` is in this graph."
+        return f"Read as a junction, and no element behind `{junction['name']}:` is in this graph."
     if not junction.get('resolved'):
         return (
-            f"  It is inside another project ({junction['checkout']}/project.conf) that no junction in this "
+            f"It is inside another project ({junction['checkout']}/project.conf) that no junction in this "
             "graph checks out here, so it could not be resolved."
         )
     return (
-        f"  It is inside the checkout of junction {junction['name']}, read as {junction['identity']}, and no "
+        f"It is inside the checkout of junction {junction['name']}, read as {junction['identity']}, and no "
         f"source stages it. If it is that project's configuration, `bga blast {junction['name']}` prices it."
     )
 
@@ -677,27 +746,12 @@ def _read_from(answer: dict) -> list[str]:
     return [f"  Read from the project, not a run - no snapshot here yet; `bst show` on {targets}"]
 
 
-def _miss_lines(answer: dict, junction: Optional[dict]) -> list[str]:
-    """The answer when nothing matched - which is not always "rebuilds nothing"."""
-    if junction is not None:
-        return [_junction_miss(junction, answer['resolved_as'])]
-    lines = _miss_reason(answer)
+def _miss_lines(answer: dict) -> list[str]:
+    """The answer when nothing matched: why, and never that the target rebuilds nothing (UX-2845)."""
+    lines = [f"  {answer['miss']}"]
     if answer.get('did_you_mean'):
         lines.append(f"  Did you mean {', '.join(answer['did_you_mean'])}?")
     return lines
-
-
-def _miss_reason(answer: dict) -> list[str]:
-    here = "the project's graph" if answer.get('read_from') == "project" else "this run"
-    if answer['resolved_as'] == 'element' and not answer['element_exists']:
-        # UX-178: the sentence `classify_target`'s comment promised and no code printed.
-        return [f"  No element of that name is in {here}. Check the spelling, or pass a path or a repository url."]
-    if answer['resolved_as'] != 'element' and not answer['has_inventory'] and answer.get('read_from') != "project":
-        return [
-            "  Nothing matched, and this run carries no source inventory - it was captured before `bga extract` wrote",
-            "  one, so a url or a path cannot be resolved against it.",
-        ]
-    return [f"  Nothing in {here} sources it. Touching it rebuilds nothing here."]
 
 
 def format_blast_text(answer: dict) -> str:
@@ -715,7 +769,7 @@ def format_blast_text(answer: dict) -> str:
         lines.append(f"  This is the top project's; junctions ship the same name too: {', '.join(found)}")
     junction = answer.get('junction')
     if not answer['direct_count']:
-        return "\n".join([*lines, "", *_miss_lines(answer, junction)])
+        return "\n".join([*lines, "", *_miss_lines(answer)])
 
     if junction is not None:
         lines += ["", *_junction_lines(junction, answer['resolved_as'])]
@@ -723,7 +777,8 @@ def format_blast_text(answer: dict) -> str:
     more = "" if len(answer['direct_elements']) <= 6 else f" (+{len(answer['direct_elements']) - 6} more)"
     lines += [
         "",
-        f"  Sourced directly by {plural(answer['direct_count'], 'element')}: {named}{more}",
+        f"  {'Read' if answer['resolved_as'] == 'include' else 'Sourced directly'} by "
+        f"{plural(answer['direct_count'], 'element')}: {named}{more}",
         f"  Rebuilds {sources_mod.format_kind_split(answer['building_count'], answer['assembling_count'])}"
         f" of {answer['element_count']} in {'the project' if answer.get('read_from') == 'project' else 'this build'}",
     ]

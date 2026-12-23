@@ -166,7 +166,7 @@ class TestTheAdjacentEdges:
         run = _run_with(tmp_path)
         answer = blast(run, "typo.bst", project_dir=str(tmp_path))
         text = format_blast_text(answer)
-        assert "No element of that name is in this run" in text
+        assert "No element of that name is in this graph" in text
         assert "rebuilds nothing here" not in text
 
     def test_an_element_that_really_rebuilds_nothing_says_that_instead(self, tmp_path):

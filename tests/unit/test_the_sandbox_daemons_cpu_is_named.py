@@ -850,6 +850,19 @@ def test_what_a_wrapper_reaped_just_before_it_left_stays_in_the_bound(monkeypatc
     assert sd.summary(written)["unread_us"] == 300_000, written
 
 
+def test_what_a_fuse_had_reaped_when_first_seen_stays_in_the_bound(monkeypatch):
+    stats = {1: [sd.Stat("bga", 1, 0, 0)], 3: [sd.Stat(FUSE, 1, 10_000, 40_000)] * 2 + [sd.GONE]}
+    stats[2] = [sd.Stat(CASD, 1, 0, 0)] * 3 + [sd.Stat(CASD, 1, 0, 50_000)]
+    told_tree(monkeypatch, stats, {1: [2], 2: [3]})
+    written, write = sink()
+    daemons = sd.Daemons(1, write)
+    for _ in range(3):
+        daemons.safely()
+    daemons.close()
+    assert daemons.faults == 0 and stats[3] == [sd.GONE]
+    assert sd.summary(written)["unread_us"] == 40_000, written
+
+
 def test_a_wrapper_that_leaves_nothing_writes_no_row(monkeypatch):
     stats = {1: [sd.Stat("bga", 1, 0, 0)], 2: [sd.Stat(CASD, 1, 0, 0)], 3: [sd.Stat("sh", 1, 0, 0)]}
     told_tree(monkeypatch, stats, {1: [2], 2: [3]})

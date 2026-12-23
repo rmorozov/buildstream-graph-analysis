@@ -1807,7 +1807,7 @@ def _format_element_deltas(comparison) -> list[str]:
     )
     if shape:
         lines.append(f"  {shape} (per-element deltas are not noise-banded)")
-    from ..compare import MEDIAN_MIN_N
+    from ..shift import MIN_N
 
     ratio = deltas.get('median_ratio')
     if ratio is not None:
@@ -1820,7 +1820,7 @@ def _format_element_deltas(comparison) -> list[str]:
     elif 'median_ratio_n' in deltas:
         lines.append(
             f"  Ranked by raw change: {plural(deltas['median_ratio_n'], 'element')} of 1 s or more in both runs,"
-            f" under the {MEDIAN_MIN_N} a median ratio needs"
+            f" under the {MIN_N} a median ratio needs"
         )
     for row in rows[:ELEMENT_DELTAS_SHOWN]:
         if row['delta_us'] is None:

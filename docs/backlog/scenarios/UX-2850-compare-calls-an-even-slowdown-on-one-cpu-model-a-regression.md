@@ -1,8 +1,8 @@
 # UX-2850: `bga compare` calls an even slowdown on one CPU model a regression
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the outsider walk's round 5, 2026-12-23 (`/mnt/project-files/outsider-walk-2026-12-23/`) | **Serves:** R4, R5 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the outsider walk's round 5, 2026-12-23 (`/mnt/project-files/outsider-walk-2026-12-23/`) | **Serves:** R4, R5 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Guard:** `tests/unit/test_an_even_slowdown_on_one_host_is_not_a_regression.py`
+**Guard:** `tests/unit/test_a_shift_is_the_machines_where_same_key_elements_prove_it.py`
 
 ## Motivation
 
@@ -36,30 +36,43 @@ condition reddens the first.
 
 ## Outcome (round 264, 2026-12-23)
 
-On one host class the shift is read over the slowest elements that together hold nine tenths of the time, and counts
-where nine tenths of them moved the build's way, over at least ten common elements. A total that sits where their median
-puts it reads "no change beyond host speed", and the line says that a compiler flag looks the same. A regression beyond
-the shift says how much of it the shift is. The gate's exit status is unchanged; its message now names its rule.
+The first close called an even shift "no change beyond host speed" by its shape alone. Asked by Ruslan for a switch, it
+was read again: 0 of the 23 timed elements of the pair below kept their cache key, because the project's revision moved,
+so nothing there shows that the machine did it. The rule is now a control group and a switch.
+
+- `--discount-shift=proven`, the default: the total is read against what elements with the same cache key in both runs
+  moved. Under five of them, with every element's key unchanged, with other builders or max-jobs, or with the same-key
+  elements standing still, nothing is taken out; the total's verdict stays and a line gives the shared shift and why.
+- `always` reads it against the shift the slowest elements share, `never` against nothing.
+- The gate follows the switch where it is passed, and reads the total alone where it is not, as before.
 
 `python3 -m bga.cli compare /root/walk5/F/run /root/walk5/E/run`, two freedesktop-sdk captures on one CPU model:
 
 ```text
-before  Verdict: REGRESSED  (total duration +184.87s, +6.0%, 3057.98s -> 3242.85s)
-after   Verdict: NO CHANGE BEYOND HOST SPEED
-          every slow element moved alike: total x1.060, median of the 6 that hold the time x1.054 - a slower machine or
-          a busier neighbour does that, and so does a change that reaches every element, a compiler flag for one
+before   REGRESSED  (total duration +184.87s, +6.0%, 3057.98s -> 3242.85s)
+proven   REGRESSED  the slowest elements share a +5.4% shift of the total's +6.0%: the machine, or a change that
+                    reaches them all (0 of the 23 timed elements kept their cache key, too few to tell which; ...)
+always   NO CHANGE BEYOND HOST SPEED   total x1.060, the shift the slowest elements share x1.054
+never    REGRESSED
 ```
 
-`python3 -m pytest -q -n0 tests/unit/test_an_even_slowdown_on_one_host_is_not_a_regression.py` prints `7 passed`; under
-each mutation:
+Two hosts keep `UX-1579`'s rule. On D and C, the pair with a control group (30 of 109 timed elements), it ran x1.155
+beside a median of x1.140 and a total of x1.135.
+
+`python3 -m pytest -q -n4 tests/unit/test_a_shift_is_the_machines_where_same_key_elements_prove_it.py` prints
+`14 passed`; under each mutation:
 
 | mutation | output |
 |---|---|
-| the rule asks for two host classes again | 3 failed, 4 passed |
-| elements that moved both ways count as a shift | 1 failed, 6 passed |
-| fewer than ten common elements are enough | 1 failed, 6 passed |
-| one host class is told "the hosts differ" | 2 failed, 5 passed |
-| the gate does not name its rule | 1 failed, 6 passed |
+| every timed element is the control group | 6 failed, 8 passed |
+| a few same-key elements are enough | 1 failed, 13 passed |
+| differing builders are the machine's | 1 failed, 13 passed |
+| a run with nothing re-keyed is discounted | 1 failed, 13 passed |
+| `never` is ignored | 2 failed, 12 passed |
+| elements that moved both ways share a shift | 1 failed, 13 passed |
+| the gate follows a switch that was not passed | 1 failed, 13 passed |
+| the gate ignores a switch that was passed | 2 failed, 12 passed |
 
-Deviation: the published `median_ratio` is x1.050 here, one point under the total, because short elements read ×1.000.
-`even_shift_ratio` leaves them out; the rule across two hosts keeps `median_ratio`.
+Deviation: without a control group an even slowdown on one host class still reads REGRESSED, beside the line; the
+Required Fix asked for no verdict there, and no evidence supports one. No capture at hand has a control group on one
+host class, so that path is held by the fixture alone.

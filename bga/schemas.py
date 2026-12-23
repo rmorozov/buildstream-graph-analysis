@@ -1625,6 +1625,7 @@ _COMPARE_ALWAYS_WRITTEN = (
     "total_duration_delta_share",
     "findings_diff",
     "edge_diff",
+    "shift_discount",
     "low_confidence_reasons",
 )
 
@@ -1671,6 +1672,7 @@ _COMPARE_OPTIONAL = {
     "findings_diff": "object",
     # `UX-1400`: declared edges removed, added and retyped; `null` without both graphs.
     "edge_diff": "object",
+    "shift_discount": "object",
     # `UX-1403`: which of baseline_confidence, candidate_confidence, cross_host, build_class made `low_confidence` true.
     "low_confidence_reasons": "array",
 }
@@ -6609,6 +6611,31 @@ _COMPARE_HINTS = {
         "not comparable states its own reason and no "
         "band arithmetic ran behind it.",
     ),
+    "shift_discount": {
+        "description": "What was taken out of the total as the machine's part before the verdict, or why nothing was.",
+        "properties": {
+            "mode": {"description": "`proven`, `always` or `never`: the switch, `proven` when it was not passed."},
+            "judges_gate": {"description": "True when the switch was passed, so the regression gate follows it."},
+            "basis": {
+                "description": "What the ratio is over: `same-key` elements, `all-elements`, or `other-host` where the "
+                "machines differ. `null` when nothing was taken out."
+            },
+            "ratio": {
+                QUANTITY: "ratio",
+                "description": "Candidate over baseline that the total was read against. `null` when nothing was taken out.",
+            },
+            "withheld": {
+                "description": "Why nothing was taken out: `asked-never`, `few-same-key`, `nothing-rekeyed`, "
+                "`settings-moved`, `machine-still`, `few-timed` or `no-shared-shift`; `null` when something was."
+            },
+            "same_key_ratio": {
+                QUANTITY: "ratio",
+                "description": "The median over timed elements with the same cache key in both runs; `null` under five.",
+            },
+            "same_key_n": {QUANTITY: "count", "description": "How many timed elements kept their cache key."},
+            "timed_n": {QUANTITY: "count", "description": "Elements in both runs with a baseline of 1 s or more."},
+        },
+    },
     # UX-221: which elements the run's verdict is actually about.
     "element_deltas": {
         QUESTION: 'Which elements caused this?',

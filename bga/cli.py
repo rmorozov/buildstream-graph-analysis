@@ -29,6 +29,7 @@ from typing import NoReturn, Optional
 
 from . import __version__, contracts, hostinfo, run_store, schemas
 from . import plane2 as plane2_shape
+from . import shift as shift_rule
 from . import shown as qty
 from .analyzer import (
     MODELLED_AXIS_CLAUSE,
@@ -1332,6 +1333,7 @@ def _produce_compare_output(args: argparse.Namespace):
         baseline_plane2=getattr(args, 'baseline_plane2', None),
         candidate_plane2=getattr(args, 'candidate_plane2', None),
         reanalyse=getattr(args, 'reanalyse', False),
+        discount_shift=getattr(args, 'discount_shift', None),
         capacity=args.capacity,
         verbose=args.verbose,
     )
@@ -3449,6 +3451,14 @@ def _add_compare_subcommand(subparsers) -> None:
         action='store_true',
         help='UX-186: let the CI gates pass on runs measured on different '
         'machines. For a farm of uniform runners, opted into once.',
+    )
+    compare_parser.add_argument(
+        '--discount-shift',
+        choices=shift_rule.MODES,
+        help='UX-2850: what to take out of the total before judging it. proven (the default): what '
+        'elements with the same cache key in both runs moved, which the change did not reach. always: the '
+        'shift the slowest elements share, for a change that you know is local. never: nothing, for a '
+        'flag or a toolchain. When it is passed, the regression gate follows it too.',
     )
     compare_parser.add_argument(
         '--blend',

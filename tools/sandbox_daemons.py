@@ -31,6 +31,7 @@ class Stat(NamedTuple):
     start: int
     own_us: int
     reaped_us: int
+    zombie: bool = False
 
 
 GONE = Stat("", -1, 0, 0)  # told apart by identity
@@ -44,7 +45,7 @@ def stat(pid) -> Optional[Stat]:
         word = tail.split()
         own, reaped = int(word[11]) + int(word[12]), int(word[13]) + int(word[14])
         comm = head.partition(b"(")[2].decode("utf-8", "replace")
-        return Stat(comm, int(word[19]), own * TICK_US, reaped * TICK_US)
+        return Stat(comm, int(word[19]), own * TICK_US, reaped * TICK_US, word[0] in (b"Z", b"X"))
     except (FileNotFoundError, ProcessLookupError):
         return GONE
     except (OSError, ValueError, IndexError):
@@ -72,11 +73,11 @@ def children(pid) -> tuple:
 
 
 def daemon_of(comm: str) -> Optional[str]:
-    """The figure a process under casd goes to: casd's own by any name holding it, fuse's, "" for neither, None for a
-    sandbox's. The kernel cuts `buildbox-casd.real` to 15 bytes and leaves casd's name whole."""
+    """The figure a process under casd goes to, by any name holding a daemon's; "" for neither, None for a sandbox's.
+    The kernel cuts `buildbox-casd.real` to 15 bytes and leaves the daemon's name whole."""
     if comm.startswith(SANDBOX):
         return None
-    return CASD if CASD in comm else FUSE if comm == FUSE else ""
+    return CASD if CASD in comm else FUSE if FUSE in comm else ""
 
 
 def view_of(pid) -> str:
@@ -96,7 +97,8 @@ class Daemons:
     def __init__(self, root: int, write, skip=lambda: ()):
         self.root, self.write, self.skip = root, write, skip
         self.live: dict = {}
-        self.gone_us: dict = {}  # per casd: what its gone fuses were last read at
+        self.gone_us: dict = {}  # per process: what the children it reaped were last read at
+        self.left: dict = {}  # per process: the same of children seen gone since it was last read
         self.under: dict = {}  # per process: the rows it started, listed once a tick
         self.pending: list = []  # rows the file has not taken yet
         self.reads = self.faults = 0
@@ -114,7 +116,7 @@ class Daemons:
         return pids
 
     def _keep(self, pid, got, casd) -> None:
-        # `unread` starts at all casd had reaped: no fuse is gone yet, so that bounds it.
+        # `unread` starts at all it had reaped: none of its children is gone yet, so that bounds it.
         new = {"casd": casd, "view": "", "own": 0, "reaped": 0, "unread": got.reaped_us}
         row = self.live.setdefault((pid, got.start), new)
         row["casd"] = row["casd"] or casd
@@ -122,7 +124,10 @@ class Daemons:
 
     def _note(self, pid, row, got) -> None:
         row.update(comm=got.comm, own=max(got.own_us, row["own"]), reaped=max(got.reaped_us, row["reaped"]))
-        if got.comm == FUSE and not row["view"]:
+        left = self.left.pop((pid, got.start), 0)
+        if left and not got.zombie:  # init may have reaped a zombie's children, and then they are not in what it reaped
+            self.gone_us[(pid, got.start)] = self.gone_us.get((pid, got.start), 0) + left
+        if daemon_of(got.comm) == FUSE and not row["view"]:
             row["view"] = view_of(pid)
 
     def _find(self) -> None:
@@ -164,39 +169,46 @@ class Daemons:
 
     def _list_children(self) -> None:
         todo = self._followed()
+        seen = set(todo)
         for parent in todo:  # grows: a wrapper's child is listed in the tick that first sees it
+            if daemon_of(self.live[parent]["comm"]) is None:
+                continue  # a sandbox by the name its own parent's listing just read
             for pid in self._children(parent[0]):
                 got = self._stat(pid)
-                if got is None or got is GONE or daemon_of(got.comm) is None:
+                if got is None or got is GONE:
                     continue
-                if (pid, got.start) not in self.live and got.comm != FUSE:
-                    todo.append((pid, got.start))
+                key, sandbox = (pid, got.start), daemon_of(got.comm) is None
+                if sandbox and key not in self.live:
+                    continue
                 self._keep(pid, got, parent)
+                if not sandbox and key not in seen:  # by its name now, whatever it was called before
+                    seen.add(key)
+                    todo.append(key)
 
     def _followed(self) -> list:
-        """Every casd and whatever runs under it, a wrapper by any name included; not a fuse, not a sandbox."""
-        return [key for key, row in self.live.items() if daemon_of(row["comm"]) in (CASD, "")]
+        """Every casd and whatever runs under it, a fuse's own children included; not a sandbox."""
+        return [key for key, row in self.live.items() if daemon_of(row["comm"]) is not None]
 
-    def _settle(self, casd) -> None:
-        """casd, then its fuses again: one gone in between is in casd's reaped CPU, so casd is read once more."""
+    def _settle(self, parent) -> None:
+        """It, then its children again: one gone in between is in what it reaped, so it is read once more."""
         for _ in range(3):
-            read = self._reread(casd)
+            read = self._reread(parent)
             if read is not True:
                 return  # gone: its last bound stands
-            row = self.live[casd]  # a bound already; a fuse that left since its last look makes it too large
-            row["unread"] = max(0, row["reaped"] - self.gone_us.get(casd, 0))
-            looks = [self._reread(key) for key in self.under.get(casd, ()) if key in self.live]
+            row = self.live[parent]  # a bound already; a child that left since its last look makes it too large
+            row["unread"] = max(0, row["reaped"] - self.gone_us.get(parent, 0))
+            looks = [self._reread(key) for key in self.under.get(parent, ()) if key in self.live]
             if None in looks or False not in looks:
                 return
 
     def _reread(self, key):
         """True: read. False: gone, and its row written. None: this read failed, so nothing is known."""
         got = self._stat(key[0])
-        if got is None:  # casd may have reaped it unread, so its bound goes until a settle succeeds
+        if got is None:  # its parent may have reaped it unread, so the bounds go until a settle succeeds
             row = self.live[key]
-            owner = row if daemon_of(row["comm"]) in (CASD, "") else self.live.get(row["casd"])
-            if owner:
-                owner["unread"] = None
+            row["unread"] = None
+            if daemon_of(row["comm"]) in (FUSE, None) and row["casd"] in self.live:
+                self.live[row["casd"]]["unread"] = None
             return None
         if got is GONE or got.start != key[1]:
             self._leave(key)
@@ -205,27 +217,33 @@ class Daemons:
         return True
 
     def _leave(self, key) -> None:
-        row = self.live.pop(key)
+        row, gone = self.live.pop(key), self.gone_us.pop(key, 0)
+        self.left.pop(key, None)
         daemon = daemon_of(row["comm"])
-        if row["casd"]:  # only what a row says is taken from the unread
-            said = (row["unread"] or 0) if daemon in (CASD, "") else 0  # a fuse's or a sandbox's row says no unread
-            held = min(row["reaped"], self.gone_us.get(key, 0) + said)
+        if row["casd"] in self.live:  # only what a row says is taken from the unread
+            said = (row["unread"] or 0) if daemon is not None else 0  # a sandbox has no row
+            held = min(row["reaped"], gone + said)
             held += row["own"] if daemon is not None else 0
-            self.gone_us[row["casd"]] = self.gone_us.get(row["casd"], 0) + held
+            self.left[row["casd"]] = self.left.get(row["casd"], 0) + held  # its next read says whether it reaped this
         self._put(key, row)
 
     def _put(self, key, row) -> None:
         daemon, cpu, unread = daemon_of(row["comm"]), row["own"], row["unread"]
+        if daemon is None:
+            return
         if daemon == FUSE:
-            unread = None
+            self._row(key, row, FUSE, cpu, None)
         elif not daemon:  # neither daemon by name: what it used is casd's unread, never its figure
-            cpu, unread = 0, None if unread is None else unread + cpu
-        if daemon or (daemon is not None and unread != 0):
-            # "daemon_pid": the element readers take any "pid" row as theirs
-            self.pending.append(
-                {"daemon": daemon or CASD, "daemon_pid": key[0], "start": key[1], "view": row["view"],
-                 "cpu_us": cpu, "unread_us": unread}
-            )  # fmt: skip
+            unread = None if unread is None else unread + cpu
+        if daemon == CASD or unread != 0:  # a bound is casd's to say, whoever it is of
+            self._row(key, row, CASD, cpu if daemon == CASD else 0, unread)
+
+    def _row(self, key, row, daemon, cpu, unread) -> None:
+        # "daemon_pid": the element readers take any "pid" row as theirs
+        self.pending.append(
+            {"daemon": daemon, "daemon_pid": key[0], "start": key[1], "view": row["view"],
+             "cpu_us": cpu, "unread_us": unread}
+        )  # fmt: skip
 
     def _flush(self) -> None:
         while self.pending and self.write(self.pending[0]):  # a file that refuses one is not asked for the rest
@@ -349,7 +367,8 @@ def _owners(invocations, resolved) -> dict:
 
 
 def _sorted_rows(rows: list) -> tuple:
-    """`({(pid, start): row}, the sampler's state rows, the closing row)`; a process's largest reading is kept."""
+    """`({(daemon, pid, start): row}, state rows, the closing row)`; a process's largest reading is kept, and a fuse's
+    bound is a row of casd's beside its own."""
     procs, states, closing = {}, [], None
     for row in rows:
         if "daemon_sampler" in row:
@@ -357,7 +376,7 @@ def _sorted_rows(rows: list) -> tuple:
         elif "daemon_reads" in row:
             closing = row
         elif "daemon_pid" in row:
-            key = (row["daemon_pid"], row["start"])
+            key = (row["daemon"], row["daemon_pid"], row["start"])
             if key not in procs or row["cpu_us"] >= procs[key]["cpu_us"]:
                 procs[key] = row
     return procs, states, closing

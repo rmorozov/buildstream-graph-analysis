@@ -1032,8 +1032,8 @@ number rests on are printed under it in the text report, as
 `buildbox-casd` and `buildbox-fuse` serve the sandboxes from outside every element's process tree, so their CPU is in
 no element's figure. The capture reads it while the build runs and publishes `cpu_time.sandbox_daemons`: the two
 daemons' CPU, what was not read and, where something was not measured or not joined, why. `unread_us` bounds what
-`buildbox-casd` reaped up to its last read, with what runs under it by neither daemon's name (`UX-2685`); what it reaped
-later is in no figure. Each `element_join` row carries
+`buildbox-casd` or a `buildbox-fuse` reaped up to its last read, with what runs under them by neither daemon's name
+(`UX-2685`, `UX-3005`); what they reaped later is in no figure. Each `element_join` row carries
 `fuse_cpu_us`, the CPU of the `buildbox-fuse` serving that element's sandbox. A fuse is joined to its element through
 the invocation record: a `capture run` with no `--wrapped-log`, `--run-dir` or `--invocation-log` leaves all
 `buildbox-fuse` CPU unattributed. A report with no reading says it was not measured, never zero.

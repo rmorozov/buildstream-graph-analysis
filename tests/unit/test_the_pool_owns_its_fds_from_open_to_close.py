@@ -21,6 +21,7 @@ import pytest
 
 from tests import jobserver_harness
 from tools import bst_native_build_tracer as tracer
+from tools import capture_owner
 from tools.jobserver import _io, broker, controller
 from tools.jobserver import shutdown as shutdown_mod
 
@@ -167,6 +168,7 @@ class _Build:
     def __call__(self, cmd, cwd=None, env=None, **_kw):
         self.ran = True
         if self.raises is not None:
+            capture_owner.current().began = True  # its wait is what raises
             raise self.raises
         if self.entered is not None:
             assert self.entered.wait(5), "the held worker never reached its step"

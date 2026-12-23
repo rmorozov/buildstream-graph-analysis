@@ -30,8 +30,10 @@ and 4.3 with fds {0,1} or {0,1,2} closed, the sub relay SIGSTOPped across the to
 """
 
 import array
+import bisect
 import contextlib
 import fcntl
+import itertools
 import json
 import os
 import pathlib
@@ -73,6 +75,9 @@ LATE_S = 0.75  # the 8 jobs (0.25 s) and make's start, over the deadline: 0.5 s 
 END = 'echo "$$(date +%s.%N) -1" >> $(LOG)'  # UX-1910: a job a signal ends logs its end, so it never reads as running
 FDS = "ls -l /proc/$$$$/fd > fds.$$$$ 2>/dev/null"  # UX-2054: every fd a plain job holds, by target
 JOB = f'{FDS}; trap \'{END}; exit 1\' TERM INT HUP; echo "$$(date +%s.%N) +1" >> $(LOG); sleep 0.25 & wait $$!; {END}'
+#: UX-3068: the top job ends first. A dead `+` line's orphans run on its slot, which the top make has back: one job over,
+#: plain make's own, while a top job runs too
+T0_FIRST = "sub: | t0\n"
 SUB_KILL_S = 0.5  # a sub-make SIGKILLed with its 1 s jobs running
 HELD_S = 3.0  # UX-2040: a stopped relay held past 2 * ANSWER_S while a recipe's orphan moves the pool
 #: the orphan: a byte out of make's pool for 50 ms in each 100 for MOVE_S, past make's exit and the relay's hold
@@ -315,8 +320,9 @@ def _makefiles(work, shape, killed=False, fifo=False):
 
 
 class Sampler:
-    """UX-1910: the vault's FIONREAD every 5 ms, each stamped after its read (so a token freed by then has logged its
-    job's end); `worst(log)` is max(running + free) over the samples."""
+    """UX-1910: the vault's FIONREAD every 5 ms, stamped before and after; `worst(log)` is max(running + free) over
+    the samples, running the fewest jobs at any instant of the read: one that starts or ends inside it may hold the
+    token the read saw (UX-3068)."""
 
     def __init__(self, fd):
         self.fd, self.samples, self.stop = fd, [], threading.Event()
@@ -324,8 +330,8 @@ class Sampler:
 
     def run(self):
         while not self.stop.is_set():
-            free = _readable(self.fd)
-            self.samples.append((time.time(), free))
+            before, free = time.time(), _readable(self.fd)
+            self.samples.append((before, time.time(), free))
             time.sleep(0.005)
 
     def __enter__(self):
@@ -341,7 +347,14 @@ class Sampler:
             (float(a), int(b))
             for a, b in (line.split() for line in (log.read_text().splitlines() if log.exists() else []))
         )
-        return max((sum(d for t, d in events if t <= at) + free for at, free in self.samples), default=0)
+        times, running = [t for t, _ in events], [0, *itertools.accumulate(d for _, d in events)]
+        return max(
+            (
+                min(running[bisect.bisect_right(times, before) : bisect.bisect_right(times, after) + 1]) + free
+                for before, after, free in self.samples
+            ),
+            default=0,
+        )
 
 
 def _no_disk():
@@ -367,6 +380,9 @@ def run_cell(tmp_path, makes, helper, preload, version, shape, whom, site, kind,
             log, jobs = _chain(work, work / "jobs.log", makes, shape == "chain-wrap")
         else:
             log, jobs = _makefiles(work, shape, whom in ("sub", "top"), "761" in name)
+        if whom in ("sub", "wrapper") and kind == "SIGKILL":
+            with (work / "in.mk").open("a") as makefile:
+                makefile.write(T0_FIRST)
         relay_log = tmp_path / "relay.json"
         env = jobserver_peak.clean_env((direct or {}).get("path") or [makes[version]])
         for var in [n for n in env if n.startswith(("BST_TRACE_", "BGA_")) or n == "LD_PRELOAD"]:
@@ -544,6 +560,9 @@ def test_a_seeded_fault_leaves_the_minted_pools_books_whole(tmp_path, makes, hel
         f"{cell}: J1, the jobs peaked at {peak} under a pool of {POOL}\n{err}"
     )
     assert not closed or err.count("runs on its own slot") == 1, f"{cell}: the gate said {err}"
+    if whom in ("sub", "wrapper") and kind == "SIGKILL":
+        first = [line.split()[1] for line in log.read_text().splitlines()[:2]]
+        assert first == ["+1", "-1"], f"{cell}: the top job ran on beside its sub-make"
     assert result["worst"] <= POOL, f"{cell}: J1, running + free reached {result['worst']} under {POOL}\n{err}"
     lost = int(whom == "relay" and kind == "SIGKILL" and site[0] == "write ledger acquire")  # read, no row yet
     assert vault + open_rows == len(SEED) - lost, f"{cell}: J2, vault {vault} + open rows {open_rows}\n{err}"
@@ -722,7 +741,7 @@ def relay_main_cell(tmp_path, helper, make, recipe="", mode="drive", extra_env=N
         end = audit.after
     finally:
         os.close(vault)
-    return result, sampler.worst(log), max(free for _, free in sampler.samples), end, _rows(ledger)
+    return result, sampler.worst(log), max(free for *_, free in sampler.samples), end, _rows(ledger)
 
 
 def test_a_timed_kill_waits_for_a_target_a_loaded_host_starts_late(tmp_path):
@@ -735,6 +754,29 @@ def test_a_timed_kill_waits_for_a_target_a_loaded_host_starts_late(tmp_path):
     assert result["late"] >= 1 - minted_fault.SETTLED_S, result
     assert all(at >= kill[1] for (_, at, _), kill in zip(result["killed"], kills, strict=True)), result
     assert 0 <= result["ended"] - result["killed"][-1][1] < result["late"], result
+
+
+@pytest.mark.parametrize(
+    "lines, worst",
+    [
+        ("1.01 +1", POOL),
+        ("0.99 +1", POOL + 1),
+        ("1.01 -1", POOL - 1),
+        ("0.99 +1\n1.01 +1\n1.02 -1", POOL + 1),
+    ],
+    ids=[
+        "a job started inside the read took the byte",
+        "one started before it did not",
+        "one ended inside it gave it",
+        "one started and ended inside it hides no job beside it",
+    ],
+)
+def test_a_job_that_moves_a_token_inside_a_read_is_counted_once(tmp_path, lines, worst):
+    """UX-3068: a sampler preempted between its read and its stamp paired an old count with a new job."""
+    (tmp_path / "log").write_text("0.5 +1\n" * (POOL - 1) + lines + "\n")
+    sampler = Sampler(None)
+    sampler.samples = [(1.0, 1.03, 1)]
+    assert sampler.worst(tmp_path / "log") == worst
 
 
 #: (window, relay_main's site, kind): breaker pass 4's table. A kill before the release, or of the holder after its

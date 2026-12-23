@@ -1,7 +1,9 @@
-"""UX-2759: every CI job states a time limit, and a stalled mirror costs one try of the package install.
+"""UX-2759: a stalled mirror costs one try of the package install, inside its step's limit and its job's.
 
 One `apt-get` held a runner for two hours: no job stated
-`timeout-minutes`, so GitHub's 360 minutes applied.
+`timeout-minutes`, so GitHub's 360 minutes applied. That every job now
+states one is `test_a_job_that_runs_the_suite_lets_it_unshare.py`'s,
+which reads every workflow already.
 """
 
 import os
@@ -19,42 +21,33 @@ sys.path.insert(0, str(REPO / "tests"))
 
 import tiers
 
-WORKFLOWS = sorted((REPO / ".github/workflows").glob("*.y*ml"))
 #: The two that run for every merge or every day; a third already bounds its own steps.
 BOUNDED_INSTALLS = ("ci.yml", "timing.yml")
 INSTALL = REPO / "tools/ci_apt.sh"
-GITHUB_DEFAULT_MIN = 360
 
 
 def _jobs(path):
     return yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]
 
 
-ALL_JOBS = [(path.name, name, job) for path in WORKFLOWS for name, job in _jobs(path).items()]
+ALL_JOBS = [
+    (file, name, job) for file in BOUNDED_INSTALLS for name, job in _jobs(REPO / ".github/workflows" / file).items()
+]
 
 
 def _installs():
     return [
         (name, job, step)
-        for workflow, name, job in ALL_JOBS
-        if workflow in BOUNDED_INSTALLS
+        for _workflow, name, job in ALL_JOBS
         for step in job["steps"]
         if "ci_apt.sh" in str(step.get("run", ""))
     ]
-
-
-@pytest.mark.parametrize("workflow,name,job", ALL_JOBS, ids=[f"{w}:{n}" for w, n, _ in ALL_JOBS])
-def test_every_job_states_its_limit(workflow, name, job):
-    limit = job.get("timeout-minutes")
-    assert isinstance(limit, int), f"{workflow}: {name} states no timeout-minutes, so it may hold a runner for 6 hours"
-    assert 0 < limit <= GITHUB_DEFAULT_MIN, f"{workflow}: {name} may run {limit} minutes"
 
 
 def test_a_package_install_goes_through_the_bounded_one():
     raw = [
         f"{workflow}: {name}"
         for workflow, name, job in ALL_JOBS
-        if workflow in BOUNDED_INSTALLS
         for step in job["steps"]
         if re.search(r"\bapt(-get)?\s", str(step.get("run", "")))
     ]

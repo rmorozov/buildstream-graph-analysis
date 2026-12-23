@@ -66,3 +66,9 @@ bound between the two. A profile still there at the end is a warning with the er
 ### Deviation from the Required Fix
 
 None. The late writer is played by the test, since no real Chrome was caught doing it.
+
+### Codex review
+
+One finding on `5964846bf`, right and fixed: `test_the_removal_waits_for_the_whole_group` could read its child before the child's
+exec, while it still carried the shell's command line. It now waits for the leader alone to name the profile, inside the cleanup's
+`try`: 25 runs of 25 pass beside 8 busy loops on 4 cores.

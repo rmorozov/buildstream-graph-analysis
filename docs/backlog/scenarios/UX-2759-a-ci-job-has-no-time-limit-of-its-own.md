@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the steward, main's CI at `a3c2c979e`, 2026-12-23 | **Serves:** a session waiting for a runner | **Topic:** guards | **Area:** tests | **Shape:** judgement | **Reading:** container
 
-**Guard:** `tests/unit/test_a_ci_job_ends_by_a_limit_of_its_own.py`
+**Guard:** `tests/unit/test_a_ci_job_ends_by_a_limit_of_its_own.py`, `tests/unit/test_a_job_that_runs_the_suite_lets_it_unshare.py`
 
 ## Motivation
 
@@ -60,8 +60,8 @@ Every job in every workflow states `timeout-minutes`. The seven installs in `ci.
 three tries of 240 s, each killed with all it started, in a step limited to 15 minutes. The two-hour stall costs one try.
 
 ```text
-$ python -m pytest -q -n0 tests/unit/test_a_ci_job_ends_by_a_limit_of_its_own.py
-38 passed in 4.39s
+$ python -m pytest -q -n0 tests/unit/test_a_ci_job_ends_by_a_limit_of_its_own.py tests/unit/test_a_job_that_runs_the_suite_lets_it_unshare.py
+9 passed
 ```
 
 ### Mutations verified red and reverted (8)

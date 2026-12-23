@@ -77,7 +77,7 @@ def test_the_removal_waits_for_the_whole_group(orphan, monkeypatch):
         text=True,
         start_new_session=True,
     )
-    child = int(leader.stdout.readline())
+    child = None
     alive_at_removal, real_rmtree, real_killpg = [], shutil.rmtree, os.killpg
 
     def late(group, _signal):
@@ -89,19 +89,21 @@ def test_the_removal_waits_for_the_whole_group(orphan, monkeypatch):
         alive_at_removal.append(browser._alive_in({leader.pid}))
         real_rmtree(path, *args, **kwargs)
 
-    deadline = time.time() + 10
-    while leader.pid not in browser._pids_under(str(orphan)) and time.time() < deadline:
-        time.sleep(0.01)
-    assert child not in browser._pids_under(str(orphan)), "the child names the profile, so the old wait saw it"
-    monkeypatch.setattr(browser.os, "killpg", late)
-    monkeypatch.setattr(browser.shutil, "rmtree", watched)
     try:
+        child = int(leader.stdout.readline())
+        deadline = time.time() + 10
+        # Until its exec the forked child still carries the shell's command line, profile and all.
+        while (named := browser._pids_under(str(orphan))) != [leader.pid] and time.time() < deadline:
+            time.sleep(0.01)
+        assert named == [leader.pid], f"{named} name the profile, not the leader {leader.pid} alone"
+        assert child in browser._alive_in({leader.pid})
+        monkeypatch.setattr(browser.os, "killpg", late)
+        monkeypatch.setattr(browser.shutil, "rmtree", watched)
         browser._sweep_stale()
     finally:
         monkeypatch.undo()
-        for pid in (leader.pid, child):
-            with contextlib.suppress(ProcessLookupError):
-                os.kill(pid, signal.SIGKILL)
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(leader.pid, signal.SIGKILL)
         leader.wait()
         leader.stdout.close()
     assert alive_at_removal == [[]], f"removed while {alive_at_removal} could still write"

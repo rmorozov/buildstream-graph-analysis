@@ -74,7 +74,45 @@ static void *second(void *arg) {
     return arg;
 }
 
+static pthread_barrier_t cancelled;
+
+static void *leaves(void *arg) { /* bare, none of the three ends a thread */
+    open("/no/before-the-cancel", O_RDONLY);
+    pthread_barrier_wait(&cancelled);
+    pthread_barrier_wait(&cancelled);
+    if (!strcmp(arg, "exit")) exit(7);
+    if (!strcmp(arg, "exec")) execl("/bin/sh", "sh", "-c", "exit 7", NULL);
+    _exit(7);
+}
+
+static void *one_open(void *arg) {
+    char path[64];
+    snprintf(path, sizeof(path), "/no/c%ld", (long)arg);
+    pthread_cancel(pthread_self());
+    open(path, O_RDONLY);
+    return arg;
+}
+
 int main(int argc, char **argv) {
+    if (!strcmp(argv[1], "cancelled-leave")) {
+        pthread_t one;
+        pthread_barrier_init(&cancelled, NULL, 2);
+        pthread_create(&one, NULL, leaves, argv[2]);
+        pthread_barrier_wait(&cancelled);
+        pthread_cancel(one);
+        pthread_barrier_wait(&cancelled);
+        pthread_join(one, NULL);
+        return 1;
+    }
+    if (!strcmp(argv[1], "cancelled-opens")) { /* one of these finds the window full */
+        for (long i = 0; i < 200; i++) {
+            pthread_t one;
+            pthread_create(&one, NULL, one_open, (void *)i);
+            pthread_join(one, NULL);
+        }
+        for (int i = 0; i < 300; i++) open("/no/again", O_RDONLY);
+        return 0;
+    }
     if (!strcmp(argv[1], "small-stack")) { /* 8 KiB, a page nobody may touch below it */
         long page = sysconf(_SC_PAGESIZE);
         char *low = mmap(NULL, 3 * page, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -125,12 +163,12 @@ def built(tmp_path_factory):
     return where
 
 
-def log_of(built, at, hook, *argv, preload="", opens="1"):
+def log_of(built, at, hook, *argv, preload="", opens="1", status=0):
     env = {k: v for k, v in os.environ.items() if not k.startswith("BST_TRACE")}
     env |= {"LD_PRELOAD": f"{built / hook}.so{preload}", "BST_TRACE_LOG": str(at / "log"), "BST_TRACE_OPENS": opens}
     env |= {"BST_TRACE_ELEMENT": "e.bst", "BST_TRACE_INVOCATION": "7", "BST_TRACE_OPENS_SEEN": str(at / "table")}
     done = subprocess.run([str(arg) for arg in argv], env=env, timeout=60)
-    assert done.returncode == 0, done.returncode
+    assert done.returncode == status, done.returncode
     return (at / "log").read_text()
 
 
@@ -246,3 +284,17 @@ def test_a_handler_that_opens_a_file_on_a_small_stack_lives(built, tmp_path, ope
     """UX-3008: `open` needs no buffer of its own on the program's stack."""
     log = log_of(built, tmp_path, "whole", built / "actor", "small-stack", opens=opens)
     assert ("/no/handler" in log.splitlines()) == bool(opens)
+
+
+@pytest.mark.parametrize("opens", ["1", ""], ids=["opens on", "opens off"])
+@pytest.mark.parametrize("how", ["_exit", "exec", "exit"])
+def test_a_thread_leaves_with_a_cancel_pending(built, tmp_path, how, opens):
+    """The hook adds no place where a cancel takes effect: the process keeps its status and its path."""
+    log = log_of(built, tmp_path, "whole", built / "actor", "cancelled-leave", how, opens=opens, status=7)
+    assert ("/no/before-the-cancel" in log.splitlines()) == bool(opens)
+
+
+def test_a_cancelled_thread_gives_the_window_back(built, tmp_path):
+    lines = log_of(built, tmp_path, "few", built / "actor", "cancelled-opens").splitlines()
+    assert {f"/no/c{i}" for i in range(200)} | {"/no/again"} <= set(lines)
+    assert sum(line.startswith("OPENS ") for line in lines) < 20

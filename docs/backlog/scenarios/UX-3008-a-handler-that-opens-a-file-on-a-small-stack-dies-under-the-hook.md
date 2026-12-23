@@ -1,6 +1,6 @@
 # UX-3008: a handler that opens a file on a small stack dies under the hook
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 274's design pass, 2026-12-23, pre-existing since `UX-0865` | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
+**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 274's design pass, 2026-12-23, pre-existing since `UX-0865` | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_threads_that_open_at_once_lose_no_path.py`
 

@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-2680`'s design pass, round 271, 2026-12-23, pre-existing | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_threads_that_open_at_once_lose_no_path.py`
 
 **Invariant:** a path the program opened is in the log, or the log says a block or a path was lost.
 
@@ -25,10 +25,11 @@ another thread added since the block was copied.
 Amended:   (v2, after the design pass.) `left` counts the threads that are leaving, a hash is trusted only while it is
            zero, a counter moved past the leaving write is said by a block of its own, and an opener looks 200 times before
            it goes without the window.
+           (v3, after the code pass.) The hook's own calls are raw: libc's are where a cancelled thread ends (`UX-3009`).
 Route:     One try-lock a window. Whoever holds it appends, or writes a full window and empties it. Whoever does not get it in
            200 looks (an append is over sooner) writes its own path as a block of one line under the window's identity, as a snapshot does: the reader takes
            the largest counters and the union of paths. Nobody waits; a holder that never comes back (a vfork child
-           killed there) costs one short write per new path and no path. A path already in the window's hashes or the
+           killed there) costs one short write per new path, per open without a table, and no path. A path already in the window's hashes or the
            sandbox's table is not written again; a hash is stored after its line.
            Leaving (exec, `_exit`, the destructor): `left` is set first, then the window is written, under the lock if it is
            free and as a snapshot if not. An appender reads `left` after it published its line, and with it set writes the

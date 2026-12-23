@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-2680`'s design pass, round 271, 2026-12-23, pre-existing | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_size_limit_on_the_log_ends_no_step.py`
 
 **Invariant:** no write of the hook's changes what the program it watches is sent, or its exit.
 
@@ -17,6 +17,8 @@ without the hook. Sizing the shared path table past the limit does the same.
 ```text
 Amended:   (v2, after the design pass.) Every signal is blocked, not SIGXFSZ alone: a handler inside the section could
            `longjmp` or exec with the mask.
+           (v3, after the hook's own walk.) Not SIGSYS, SIGSEGV, SIGBUS, SIGILL, SIGFPE and SIGTRAP: the kernel ends a
+           program that blocks one a seccomp trap or a fault raises, and a filter may trap `writev`.
 Route:     Every write of the hook's to the log, and the table's `fallocate`, runs with signals blocked in its thread. The kernel
            sends that signal to the writing thread alone, so on EFBIG it is taken back with a zero `rt_sigtimedwait`, then
            the thread's mask is put back. One that was pending before, in a program that blocks it, is left: it is looked

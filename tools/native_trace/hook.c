@@ -274,7 +274,10 @@ static int join_path(const char *cwd, const char *path, char *out, size_t size) 
     size_t used = 0;
     for (int part = 0; part < 2; part++) {
         for (const char *p = part ? path : cwd; *p;) {
-            size_t len = strcspn(p, "/");
+            size_t len = 0;
+            while (p[len] != '\0' && p[len] != '/') {
+                len++;
+            }
             if (len == 2 && p[0] == '.' && p[1] == '.') {
                 while (used > 0 && out[--used] != '/') {
                 }
@@ -902,12 +905,12 @@ static int frame_argv(char *out, size_t cap, size_t *len) {
     size_t at = 0;
     int sep = 0, state = ARGV_WHOLE;
     *len = 0;
-    int cfd = open("/proc/self/cmdline", O_RDONLY);
+    long cfd = syscall(SYS_openat, AT_FDCWD, "/proc/self/cmdline", O_RDONLY | O_CLOEXEC);
     if (cfd < 0) {
         return ARGV_UNREAD;
     }
     for (;;) {
-        ssize_t got = read(cfd, chunk, sizeof(chunk));
+        long got = syscall(SYS_read, (int)cfd, chunk, sizeof(chunk));
         if (got <= 0) {
             state = got < 0 ? ARGV_CUT : state;
             break;
@@ -947,22 +950,25 @@ static int frame_argv(char *out, size_t cap, size_t *len) {
             break;
         }
     }
-    close(cfd);
+    syscall(SYS_close, (int)cfd);
     *len = at;
     return state;
 }
 
 /* UX-3002: past `ulimit -f` the kernel sends SIGXFSZ to the thread that writes, and the program would die of the hook's
- * write. Every signal is held back in this thread meanwhile, so no handler leaves or execs with the mask; on EFBIG that
- * one is taken back, unless it was pending before: then it is the program's. */
+ * write. Signals are held back in this thread meanwhile, so no handler leaves or execs with the mask; on EFBIG that one
+ * is taken back, unless it was pending before: then it is the program's. Not held: what a fault or a seccomp trap
+ * raises, for the kernel ends a program that blocks one. */
 #define XFSZ_BIT (1ULL << (SIGXFSZ - 1))
+#define FAULT_BITS (1ULL << (SIGSYS - 1) | 1ULL << (SIGSEGV - 1) | 1ULL << (SIGBUS - 1) | 1ULL << (SIGILL - 1) | \
+                    1ULL << (SIGFPE - 1) | 1ULL << (SIGTRAP - 1))
 struct held_signals {
     uint64_t old;
     int held, was_pending;
 };
 
 static void hold_signals(struct held_signals *h) {
-    uint64_t all = ~0ULL, pending = 0;
+    uint64_t all = ~FAULT_BITS, pending = 0;
     h->old = 0;
     h->held = syscall(SYS_rt_sigprocmask, SIG_BLOCK, &all, &h->old, sizeof(all)) == 0;
     if (h->old & XFSZ_BIT) {
@@ -994,20 +1000,21 @@ static long write_log(int fd, const struct iovec *parts, int n) {
     return written;
 }
 
+/* Raw, as every call the hook makes itself: libc's `open`, `read` and `close` end a thread with a cancel pending there. */
+static int open_log(void) {
+    return (int)syscall(SYS_openat, AT_FDCWD, g_trace_log, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0644);
+}
+
 static int g_single = 0; /* write_end: the caller is its group's only thread, so its leader */
 
 static void write_trace_line(const char *event, double ts, int with_rusage) {
     if (g_trace_log == NULL) {
         return;
     }
-    /* UX-46: this function opens the trace log and /proc/self/cmdline
-     * through our own interposed open(). Without the guard the hook
-     * records its own bookkeeping as though the traced process had read
-     * those files, which would then be matched against artifact
-     * contents like any other read. */
+    /* UX-46: an open libc makes under this function is the hook's, not a read of the program's. */
     int outer = g_in_hook;
     g_in_hook = 1;
-    int fd = open(g_trace_log, O_WRONLY | O_APPEND | O_CREAT, 0644);
+    int fd = open_log();
     if (fd < 0) {
         g_in_hook = outer;
         return;
@@ -1092,7 +1099,7 @@ static void write_trace_line(const char *event, double ts, int with_rusage) {
     if (len > 0) {
         write_log(fd, &(struct iovec){line, len}, 1);
     }
-    close(fd);
+    syscall(SYS_close, fd);
     g_in_hook = outer;
 }
 
@@ -1230,13 +1237,12 @@ enum { HEAD_PARTS = 6 };
  * a refused one, anyone's, leaves the refused file, and the next to land says so. */
 static int write_lines(struct window *w, int snapshot, char *lines, size_t used, int alone) {
     /* Held to the end: a signal handler's open meanwhile must not record into a window mid-write. A snapshot may
-     * run in a child sharing its creator's TLS, so it opens raw and leaves the guard alone (I4). */
+     * run in a child sharing its creator's TLS, so it leaves the guard alone (I4). */
     int outer = g_in_hook;
     if (!snapshot) {
         g_in_hook = 1;
     }
-    int fd = snapshot ? (int)syscall(SYS_openat, AT_FDCWD, g_trace_log, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0644)
-                      : open(g_trace_log, O_WRONLY | O_APPEND | O_CREAT, 0644);
+    int fd = open_log();
     if (fd < 0) {
         refused_file(1);
         g_in_hook = outer;

@@ -71,10 +71,10 @@ Size:      ~260 product lines (sampler and reader ~160, tracer and shim ~50, sch
 Guard:     tests/unit/test_the_sandbox_daemons_cpu_is_named.py - real processes named buildbox-casd and buildbox-fuse
            under a fake bst, each burning a known CPU. Read: both, to a period plus a tick; both again after the fake
            bst is SIGKILLed. Not read: a fuse beside the tree, one under `bwrap` or `buildbox-run-bubblewrap`, the
-           show's. Twenty 0.03 s fuses: read plus unread covers the truth. EMFILE for 0.2 s: one row counted. Two
+           show's. Twenty 0.03 s fuses: read plus unread covers the truth. EMFILE for eight failed reads: one row counted. Two
            views reach two elements, one of them with no traced process; an unknown and an empty view join none. No
            casd, no samples file and a thread that cannot start each say why, never 0. Two writers: every row lands. Six
-           0.5 s casds in turn: six seen. A `/proc` read stuck for 5 s: teardown returns within its bound.
+           0.6 s casds in turn: six seen. A `/proc` read stuck for 5 s: teardown returns within its bound.
            A bst-lane cell runs the write storm for real
 Mutation:  each reddens its clause: drop the prune, or make it an exact comm; drop the show's skip; re-find instead of
            re-read (the killed bst); find every 1 s (six short casds in turn); treat any OSError as gone; sum rows instead of the maximum; drop `unread_us`, or
@@ -230,7 +230,8 @@ page: "The build cost 16.5 s of CPU, read from 18 processes; none went unmeasure
 card: storm-1.bst  CPU burned 1.5 s  buildbox-fuse CPU 1.4 s ("Not part of CPU burned. Grows with ...")
 ```
 
-**Mutation table** - each applied alone to the final code; the count is the run's own, of 45 tests with `bst` on PATH.
+**Mutation table** - each applied alone to the final code; the count is the run's own, of 45 tests with `bst` on PATH;
+the last two rows are the second pass's, of 49 without it.
 
 | mutation | red |
 |---|---|
@@ -255,10 +256,15 @@ card: storm-1.bst  CPU burned 1.5 s  buildbox-fuse CPU 1.4 s ("Not part of CPU b
 | disclosure's C keys, reason, per_element lines dropped | 1 each |
 | `analyze` drops the block; keeps `per_element`; drops it or publishes totals with nothing measured | 1 each |
 | page: no sentence; pairs dropped; no static lead; no reason; no card row, help, labels | 1 each |
+| bound set only by a settled pass; a pre-exec child kept as a casd; faults said only with no bound | 1 each |
+| the write or the walk charged to the re-read; re-read cost, walk spacing unbounded; page silent on faults | 1 each |
 
 Built past the Decision's `Files:`: `bga/report/json.py` (`analyze` dropped the block), `bga/viewer/format.js` (the
-daemons' labels), the docs that count keys or map modules, ci.yml's bst-tier pin (61 to 62) and the rail-split pin
+daemons' labels), the docs that count keys or map modules, ci.yml's bst-tier pin (one more) and the rail-split pin
 (57/5 to 58/4: the longer CPU sentence). A fuse joins an element only where the invocation record is kept
 (`--wrapped-log`, `--run-dir`, `--invocation-log`); bare `capture run` publishes it all as unattributed and says why.
-Past it too: a long re-read now spaces the reads by ten times its cost (a walk still does not), and three settle
-passes that each saw a fuse leave keep the previous bound.
+Past it too: a re-read's own CPU, times ten, spaces the reads (a walk has its own spacing and a blocked write none).
+
+**Reviewed** - two breaker passes on the code, 0 Highs: the first found 4 Mediums (a stale bound after failed reads, a
+lost row, a block `analyze` dropped, an old samples file, now UX-2633), the second 2 in the answers (a total that looked
+whole after a missed casd; a 1 s stalled write that blinded the sampler for 10 s, 9 of 60 fuses read, now 56).

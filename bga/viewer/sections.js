@@ -856,7 +856,8 @@ function sandboxDaemonsSentence(daemons, more = " more") {
     return ` ${who}: CPU not measured, ${daemons?.reason ?? "this report holds no reading of them"}`
       + (left ? `; up to ${left} of it went unread.` : ".");
   }
-  const fuse = typeof daemons.fuse_cpu_us === "number" ? "" : "; no buildbox-fuse CPU was read";
+  const fuse = (typeof daemons.fuse_cpu_us === "number" ? "" : "; no buildbox-fuse CPU was read")
+    + (daemons.read_faults > 0 ? "; some reads failed, so it may be more" : "");
   return ` ${who} spent ${quantity(spent, "duration_us")}${more}, in no element's figure${fuse}`
     + (typeof unread !== "number" ? "; what else they spent is not known."
       : left ? `, and up to ${left} more was not read.` : ".");

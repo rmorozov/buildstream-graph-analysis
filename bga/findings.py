@@ -3646,6 +3646,8 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
         return []
     project, in_store = _store_paths(run_dir)
     run = run_token(run_dir)
+    # UX-2855: `correlate` finds only the report beside the run, so one that was passed is passed again.
+    passed = [result.plane2_passed] if getattr(result, 'plane2_passed', None) else []
     actions = headline.get('top_actions') or []
     top = actions[0] if actions else None
     steps: list[dict] = []
@@ -3710,7 +3712,7 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
                         f"Plane 2 measured this run, so the join can say "
                         f"whether {uid} is compute-bound or under-parallelized."
                     ),
-                    'argv': ['bga', 'correlate', run],
+                    'argv': ['bga', 'correlate', run, *passed],
                     'follows_from': 'plane2_coverage',
                 }
             )
@@ -3724,7 +3726,7 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
             {
                 'id': 'build-it-wider',
                 'reason': unused[0]['detail'][0].strip(),
-                'argv': ['bga', 'correlate', run],
+                'argv': ['bga', 'correlate', run, *passed],
                 'follows_from': 'below-granted-width',
             }
         )

@@ -28,6 +28,7 @@ project loads. Each failure carries the remedy that actually fixes it.
 import argparse
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -601,6 +602,10 @@ def check_project_loads(project_dir: str) -> list[dict]:
             "kinds it uses (origin: pip, package-name: buildstream-plugins). "
             "See examples/06-macro-micro-optimization/project.conf"
         )
+    missing = re.search(r"No package metadata was found for (\S+)", message)
+    if missing:
+        # UX-2855: the project declares the package, and this interpreter has none by that name.
+        remedy = f"pip install {missing[1].rstrip('.')}"
     probed = ", ".join(targets[:_PROBE_LIMIT])
     return [
         _check(

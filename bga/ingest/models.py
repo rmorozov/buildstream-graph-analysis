@@ -643,6 +643,8 @@ class AnalysisResult:
     # sentence the terminal, the page and the export all print. `None`
     # when it is not absent.
     plane2_absence: Optional[str] = None
+    #: `UX-2855`: the report `--plane2` named, when it is not the one beside the run.
+    plane2_passed: Optional[str] = None
     # UX-740: the tasks this run's epsilon grid published as zero -
     # raw finish after raw start, but both endpoints on one grid point.
     # `{"epsilon_us", "element_count", "elements", "tasks", "note"}`,

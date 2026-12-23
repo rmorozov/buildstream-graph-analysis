@@ -460,6 +460,8 @@ def _pruning(graph):
             feeding[s] = feeding.get(s, 0) + 1
     # a target's only dependency is the build itself: dropping it is no recipe question
     alone = {s for s, n in feeding.items() if n == 1}
+    # UX-2855: a stack exists to list its members, so whether it needs one is no question
+    alone |= {e.uid for e in graph.elements if getattr(e, "element_kind", None) == "stack"}
     found = {
         p: (p, s) for p, s in sorted(build) if p in idom and p not in roots and s not in alone and consumers[p] == {s}
     }

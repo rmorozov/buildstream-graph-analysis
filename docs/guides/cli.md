@@ -190,10 +190,8 @@ deserves an answer:
 | `BGA_JSGATE_PROBE` | `fd:pid`, set only in the probe `bga-token gate` forks (`make --bga-jsgate-probe`): jsgate.so's constructor writes `g` or `n` on that fd when the probe's parent is that pid, then exits; a make image unsets it and `as` strips it (`UX-1859`); plumbing, not a switch | `tools/jobserver/client/jsgate.c`, `tools/jobserver/client/token.c` |
 | `BGA_TOKEN_RELAY` | `N@dev:ino`, set by a relay (`bga-token relay N`) on the make it runs: its width and the pipe it hands make, so `bga jobserver doctor` inside a relayed recipe names the relay (`UX-1543`) | `tools/jobserver/client/token.c`, `bga/cli.py` |
 | `BGA_VCPU_SOCK` | the unix socket path `tools/vcpu/payload.c` sends its `charge` line to; default `model/vcpu.sock` in `BST_TRACE_LOG`'s directory, the modelled capture's listener (`UX-2272`) | `tools/vcpu/payload.c` |
-| `BGA_BST_SHIM_DIR` | the directory holding the `bst` shim, set by `tools/bst_run_wrapped.py` into the wrapped `bst` so the shim and the wrapper agree on one place (`UX-1322`); plumbing between wrapper and shim, not a switch | `tools/bst_run_wrapped.py` |
-| `BGA_BST_SHIM_INHIBIT` | read by the shim to run `run_wrapped(inhibit=True)`, set when the wrapper asks for it (`UX-1322`); plumbing between wrapper and shim, not a switch | `tools/bst_run_wrapped.py` |
-| `BGA_BST_SHIM_RAN` | the shim's directory and pid, set by the shim on the `bst` it starts, so that the stop of an interrupted capture knows that `bst` from the wrapper's own services (`UX-1931`); plumbing, not a switch | `tools/bst_run_wrapped.py` |
-| `BGA_BST_SHIM_LOG` | the log path the shim writes and the wrapper reads back after the build (`UX-1322`); plumbing between wrapper and shim, not a switch | `tools/bst_run_wrapped.py` |
+| `BGA_BST_SHIM_RAN_<number>` | a shim's directory and pid, set by the shim on the `bst` it starts, one name for each shim, so that the stop of an interrupted capture knows that `bst` from the wrapper's own services (`UX-1931`, `UX-2531`); plumbing, not a switch | `tools/bst_run_wrapped.py` |
+| `BGA_BST_LOGGED_BY` | the pid of the capture process that logs a `bst` and passes a Ctrl-C on to it, set on that `bst`: a capture around another one neither interrupts it twice nor logs its own lines into the inner log (`UX-2531`); plumbing, not a switch | `tools/bst_run_wrapped.py` |
 
 The capture path's own namespace, `BST_TRACE_*` — how `bga snapshot`
 drives the `bwrap` shim, the `LD_PRELOAD` hook and the ptrace spine,
@@ -236,7 +234,7 @@ Captures go to `.bga/runs/<UTC-stamp>/` under the project, holding
 same layout the published capture refs use, so nothing downstream learns
 a second shape. `.bga/` gitignores itself.
 
-The command after `--` need not start with `bst` (`UX-1322`): `bga snapshot -- ./build.sh` runs it with a `bst` shim first on `PATH` that execs the real `bst` and records the log of its `build` invocation. A command that ran no `bst build` is refused by name after it exits, leaving no snapshot claiming the build produced no elements; any refusal before the build comes before the hook compile.
+The command after `--` need not start with `bst` (`UX-1322`): `bga snapshot -- ./build.sh` runs it with a `bst` shim first on `PATH` that execs the real `bst` and records the log of its `build` invocation. A command that ran no `bst build` is refused by name after it exits, leaving no snapshot claiming the build produced no elements. A shim the system will not run (a temp dir mounted `noexec`, under `bga wrap`) is refused before the command starts, since the build would otherwise run unrecorded (`UX-2554`). A capture may run inside another: both hold the build's log, and Plane 2 is the inner one's alone (`UX-2531`).
 
 ### Naming runs: `@last`, `@prev`, `@<stamp-prefix>`
 
@@ -1185,16 +1183,17 @@ while it ran. ... Re-run with `--inhibit`, or on mains power with the
 lid open.
 ```
 
-**Prevention is.** `--inhibit` wraps the build in `systemd-inhibit
---what=sleep:shutdown` (and `gnome-session-inhibit --inhibit idle` when
-present), which is not the default because taking a lock on your power
-management uninvited is not `bga`'s call:
+**Prevention is.** `--inhibit` holds a `systemd-inhibit
+--what=sleep:shutdown` lock (and a `gnome-session-inhibit --inhibit idle`
+one when present) beside the build, which is not the default because
+taking a lock on your power management uninvited is not `bga`'s call:
 
 ```bash
 bga snapshot --inhibit -- bst build all.bst
 ```
 
-With neither inhibitor installed it says so in one line and runs anyway.
+With neither inhibitor installed, or one that is refused (no session
+bus over ssh, say), it says so in one line and runs anyway.
 `bga doctor` warns when the machine has a sleep policy that could fire.
 
 The spans are **not** corrected — which processes were mid-flight at the

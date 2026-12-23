@@ -1,8 +1,8 @@
 # UX-2531: a wrapped capture inside a wrapped capture never builds
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 241's breaker on UX-1931, 2026-12-22 (`nest.py TREE wrap none`, `lp.py`; `8708e2a9f` does the same) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 241's breaker on UX-1931, 2026-12-22 (`nest.py TREE wrap none`, `lp.py`; `8708e2a9f` does the same) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_build_run_through_a_wrapper_script_is_captured.py`
 
 ## Motivation
 
@@ -16,6 +16,39 @@ within 60 s, and one pid had recorded itself 56 times after 8 s. An inner direct
 surfaces: `tools/bst_run_wrapped.py` (`find_real_bst`, `shim_main`, the shim's environment)
 input classes: wrapped in wrapped; direct in wrapped; three deep; two shims' directories in either PATH order
 guards: a wrapped capture in a wrapped one builds once, and each log says what it captured
+
+## Decision
+
+```text
+Route:     A shim is told everything in its own file (its directory, log and inhibit flag), never by an environment another
+           capture may have written. Before it starts or becomes a `bst` it takes its own directory off PATH, so each shim
+           is met at most once and the chain ends at the real one. The inner shim therefore meets the outer one, which
+           records the same build: one build, and both logs hold it. The mark a started `bst` carries is a variable per
+           shim, so an outer shim does not write over the inner one's.
+           The `bwrap` shims meet the same way inside each sandbox (found on BuildStream 2.8.2, where even an inner
+           direct capture hung): the inner capture passes over another bga's `bwrap` shim, so Plane 2 is the inner's alone
+           and the outer says it captured none.
+Rejected:  Passing over every bga `bst` shim: the outer capture would say no `bst build` ran, after the build. Two Plane 2
+           recordings of one sandbox: each capture binds its own hook at the same place in it.
+Files:     tools/bst_run_wrapped.py tools/bst_native_build_tracer.py docs/guides/cli.md
+Size:      70
+Guard:     test_a_build_run_through_a_wrapper_script_is_captured.py
+Mutation:  keep the shim's own directory on PATH; one mark name for every shim; `which` for the real `bwrap`
+Class:     product (R4)
+Invariant: The set of shims on PATH shrinks at each step, so a chain of n captures starts one `bst` after n steps.
+Proof:     "is this directory mine": the path written into the file, which nobody else writes.
+```
+
+## Attacks
+
+Breaker design pass (opus, 2026-12-23), with UX-2530's; no new High.
+
+1. **Medium · replay** - the inner capture's own lines, echoed to stderr, land in the outer log as `bst`'s: two builds in
+   one log. A: a capture whose output another logs echoes only `bst`'s lines.
+2. **Medium · signal** - both captures find the same `bst` in their shims' records, so one Ctrl-C is two SIGINTs and
+   `bst` quits at once. A: a `bst` whose parent logs it and catches SIGINT hears it from that parent alone. An inner bga
+   put in a session of its own by the script is the accepted edge: it hears none.
+3. **Low · identity** - a pid reused between the two reads. A: the start time is part of the identity.
 
 ## Required Fix
 

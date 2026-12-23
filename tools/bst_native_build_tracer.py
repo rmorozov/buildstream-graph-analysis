@@ -107,7 +107,6 @@ from bga.plural import plural
 from . import capture_owner, sandbox_daemons
 from .bst_run_wrapped import (
     NO_BST_BUILD_EXIT,
-    SHIM_INHIBIT_ENV,
     WRAPPER_JOBSERVER_REFUSAL,
     Launched,
     LogRefused,
@@ -120,6 +119,7 @@ from .bst_run_wrapped import (
     run_wrapped,
     run_wrapper_command,
     shutdown_build_group,
+    sleep_held_off,
     start_build,
     wait_open,
 )
@@ -294,6 +294,20 @@ def compile_jsgate(build_dir: str) -> str:
     return _stage(build_dir, "jsgate.so", "jobserver gate", native_prebuilt.jsgate_argv)
 
 
+def _bwrap_past_the_shims() -> Optional[str]:
+    """The first `bwrap` on PATH that is no bga shim. The shim of a capture around this one reads the environment this one
+    sets, where the real `bwrap` would be itself: it ran itself for ever (UX-2531)."""
+    for entry in os.environ.get("PATH", os.defpath).split(os.pathsep):
+        found = shutil.which("bwrap", path=entry or os.curdir)
+        if found is None:
+            continue
+        with contextlib.suppress(OSError), open(found, "rb") as handle:
+            if handle.read(2) == b"#!" and b"BST_TRACE_REAL_BWRAP" in handle.read():
+                continue
+        return os.path.abspath(found)
+    return None
+
+
 def install_bwrap_shim(shim_dir: str) -> str:
     """Copy the checked-in shim script into shim_dir as a file literally
     named `bwrap`, executable - PATH lookup only cares about the
@@ -306,7 +320,7 @@ def install_bwrap_shim(shim_dir: str) -> str:
     reports only `returncode 1`. `sys.executable` is the interpreter
     already running this capture, so there is no lookup left to fail.
     """
-    real_bwrap = shutil.which("bwrap")
+    real_bwrap = _bwrap_past_the_shims()
     if real_bwrap is None:
         raise TraceError("no real bwrap found on PATH - required for the shim to fall back to")
     write_bwrap_shim(shim_dir)
@@ -3975,9 +3989,10 @@ def run_traced_build(
                         if not is_bst_command(cmd):
                             # UX-1322: a wrapper; its `bst` shim writes the log of the `bst build` it runs.
                             log = wrapped_log_path or os.path.join(tmp, "wrapped.log")
-                            env[SHIM_INHIBIT_ENV] = "1" if inhibit else ""
                             try:
-                                returncode = run_wrapper_command(project_dir, cmd, log, env=env, shim_root=tmp)
+                                returncode = run_wrapper_command(
+                                    project_dir, cmd, log, env=env, shim_root=tmp, inhibit=inhibit
+                                )
                             except LogRefused as error:  # UX-2682: the wrapper may have made a success of it
                                 failed.append((log, error))
                                 returncode = error.returncode
@@ -3990,15 +4005,18 @@ def run_traced_build(
                             # path, so an interrupt here cannot orphan the build.
                             keeper = getattr(cmd, "keeper", None)  # UX-2220: its kill step is the keeper's
                             cmd = getattr(cmd, "launch", cmd)  # UX-2212: the patched launch, last use of cmd
-                            proc = start_build(cmd, keeper, cwd=project_dir, env=env)
-                            owner.building = True  # UX-1931: a signal now stops it, and leaves the report its minute
-                            try:
-                                returncode = wait_open(proc, owner)
-                            except BaseException:
-                                shutdown_build_group(proc, emit=lambda line: print(line, file=sys.stderr))
-                                raise
-                            finally:
-                                owner.building = False
+                            with sleep_held_off(inhibit, owner) as lines:
+                                print(*lines, sep="\n", end="\n" * bool(lines), file=sys.stderr)
+                                proc = start_build(cmd, keeper, cwd=project_dir, env=env)
+                                # UX-1931: a signal now stops it, and leaves the report its minute
+                                owner.building = True
+                                try:
+                                    returncode = wait_open(proc, owner)
+                                except BaseException:
+                                    shutdown_build_group(proc, emit=lambda line: print(line, file=sys.stderr))
+                                    raise
+                                finally:
+                                    owner.building = False
                 except KeyboardInterrupt as stop:
                     # The trace is already on disk; `copy_out` in the `finally`
                     # below is what saves it. Re-raised after it as

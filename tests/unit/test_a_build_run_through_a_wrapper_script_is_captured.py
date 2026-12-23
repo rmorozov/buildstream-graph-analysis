@@ -20,6 +20,7 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
 from bga import run_store
+from tests.capture_cells import Cell, until
 from tools import bga_snapshot, bst_run_wrapped
 from tools import bst_native_build_tracer as tracer
 
@@ -317,3 +318,135 @@ def test_the_closing_hint_repeats_the_wrapper(tmp_path):
     (snapshot / "capture-context.txt").write_text("command=bst --on-error continue build groups/all.bst\n")
     step = next(s for s in compute_next_steps(result) if s["id"] == "measure-again")
     assert step["argv"] == ["bga", "snapshot", "--", "bst", "build", "groups/all.bst"]
+
+
+RAISED = {
+    "SystemExit": SystemExit(2),
+    "OSError": OSError(28, "No space left on device"),
+    "KeyboardInterrupt": KeyboardInterrupt(),
+}
+
+
+def _snapshot(project, monkeypatch, capture, *flags):
+    proj, env = project
+    monkeypatch.setenv("PATH", env["PATH"])
+    monkeypatch.setenv("BGA_NO_PROGRESS", "1")
+    if capture is not None:
+        monkeypatch.setattr(tracer, "main", capture)
+    try:
+        code = bga_snapshot.main(["--project", str(proj), "--no-progress", *flags, "--", "bst", "build", "t.bst"])
+    except (SystemExit, OSError, KeyboardInterrupt) as error:
+        code = error
+    return code, list((proj / ".bga" / "runs").glob("*")) if (proj / ".bga" / "runs").exists() else []
+
+
+@pytest.mark.parametrize("started", [False, True], ids=["before a build", "after it"])
+@pytest.mark.parametrize("name", RAISED)
+def test_a_capture_that_raises_keeps_its_directory_only_for_a_build(project, monkeypatch, name, started):
+    """UX-2552: an interrupt keeps it either way."""
+
+    def capture(argv):
+        if started:
+            log = pathlib.Path(argv[argv.index("--wrapped-log") + 1])
+            log.write_text("[wrapper][2026-10-03 14:48:15,759] INFO: Executing command: bst build t.bst\nbuilding\n")
+        raise RAISED[name]
+
+    _code, kept = _snapshot(project, monkeypatch, capture)
+    assert len(kept) == int(started or name == "KeyboardInterrupt"), kept
+
+
+def test_a_hook_that_will_not_compile_leaves_no_run_directory(project, monkeypatch, capsys):
+    def compile_hook(_where):
+        raise tracer.TraceError("cc: no such compiler")
+
+    monkeypatch.setattr(tracer, "compile_hook", compile_hook)
+    code, kept = _snapshot(project, monkeypatch, None)
+    said = capsys.readouterr().err
+    assert (code, kept) == (1, []) and "no such compiler" in said and "--diagnose" not in said
+
+
+def test_an_unreadable_auth_override_leaves_no_run_directory(project, monkeypatch, capsys):
+    override = ("--jobserver", "2", "--jobserver-auth-override", "@/nonexistent")
+    code, kept = _snapshot(project, monkeypatch, None, *override)
+    assert getattr(code, "code", code) == 2 and kept == [], (code, kept)
+    assert "/nonexistent" in capsys.readouterr().err
+
+
+def test_a_bst_that_cannot_be_started_leaves_no_run_directory(project, monkeypatch):
+    """Its log is there, and ends before the build."""
+    for name in ("compile_hook", "compile_token", "compile_jsgate", "probe_bwrap_shim"):
+        monkeypatch.setattr(tracer, name, lambda _where: None)
+    monkeypatch.setattr(tracer, "install_bwrap_shim", lambda _where: "/usr/bin/bwrap")
+    monkeypatch.setattr(tracer, "write_bwrap_shim", lambda where: os.path.join(where, "bwrap"))
+    (project[0].parent / "fakebin" / "bst").write_text("#!/nonexistent/python\n")
+    code, kept = _snapshot(project, monkeypatch, None)
+    assert code != 0 and kept == [], (code, kept)
+
+
+def _nested(cell, depth: int, wrapped: bool) -> pathlib.Path:
+    """`cell`'s script runs a capture of a script, `depth` of them, round one `bst build`; the innermost log."""
+    inner = "bst build core.bst"
+    for level in range(depth):
+        script = cell.where / f"level{level}.sh"
+        script.write_text(f"#!/bin/sh\n{inner}\n")
+        script.chmod(0o755)
+        command = str(script) if wrapped or level else inner
+        log = f"--wrapped-log {cell.where}/log{level}"
+        out = f"{cell.where}/out{level}.json"
+        inner = f"{sys.executable} {cell.where}/driver.py run {log} {cell.project} {out} -- {command}"
+    (cell.project / "wrapper.sh").write_text(f"#!/bin/sh\n{inner}\n")
+    return cell.where / "log0"
+
+
+@pytest.mark.parametrize("depth, wrapped", [(1, False), (1, True), (3, True)], ids=["direct", "wrapped", "three deep"])
+def test_a_capture_inside_a_capture_builds_once_and_both_hold_it(tmp_path, depth, wrapped):
+    """UX-2531: each shim took the other for the real `bst`, for ever."""
+    with Cell(tmp_path, wrapper="", CELL_SECONDS="0.5") as cell:
+        _nested(cell, depth, wrapped)
+        cell.start()
+        cell.built()
+        bst = pathlib.Path(f"/proc/{until(pathlib.Path(f'{cell.mark}.core.bst').read_text)}/environ").read_bytes()
+        shims = depth + 1 if wrapped else 1
+        assert bst.count(bst_run_wrapped.SHIM_MARK_ENV.encode()) == shims, (
+            "a capture's stop knows its `bst` by its mark"
+        )
+        assert cell.wait() == 0, cell.said()[-3000:]
+        logs = [cell.log, *(cell.where / f"log{level}" for level in range(depth))]
+        for log in logs:
+            text = log.read_text()
+            assert text.count("fake build started") == 1 == text.count("Executing command: bst build core.bst"), log
+            assert text.count("Return code: ") == 1 == text.count("bga-clocks start"), (log, text)
+        assert cell.left() == {}
+
+
+def test_one_ctrl_c_reaches_the_bst_of_a_capture_inside_a_capture_once(tmp_path):
+    """A second one, to `bst` or to a capture that logs it, asks for the stop at once."""
+    late = "from tools import bst_run_wrapped as w\ntell = w._Stop.tell\n"  # past the span in which two are one Ctrl-C
+    late += "w._Stop.tell = lambda self: (time.sleep(1.3), tell(self))"
+    with Cell(tmp_path, wrapper="", patch=late, CELL_STOP_S="4") as cell:
+        _nested(cell, 1, True)
+        bst = cell.where / "bin" / "bst"
+        told = "signal.signal(2, lambda *_: (stop.append(1), open(mark + '.told', 'a').write('x')))"
+        text = bst.read_text().replace("signal.signal(2, lambda *_: stop.append(1))", told, 1)
+        bst.write_text(text)
+        assert told in text
+        cell.start()
+        cell.built()
+        cell.kill(2)
+        assert cell.wait() == 130
+        assert cell.ended() == "stopped" and cell.left() == {} and "interrupted again" not in cell.said()
+        assert pathlib.Path(f"{cell.mark}.told").read_text() == "x"
+
+
+def test_a_capture_inside_a_capture_finds_the_real_bwrap(tmp_path, monkeypatch):
+    """The outer shim run by the inner one read the inner one's environment and ran itself, once a sandbox, for ever."""
+    outer, inner, real = (tmp_path / name for name in ("outer", "inner", "real"))
+    for where in (outer, inner, real):
+        where.mkdir()
+    _script(real / "bwrap", "echo real\n")
+    tracer.write_bwrap_shim(str(outer))
+    monkeypatch.setenv("PATH", f"{outer}{os.pathsep}{real}")
+    assert tracer.install_bwrap_shim(str(inner)) == str(real / "bwrap")
+    monkeypatch.setenv("PATH", str(outer))
+    with pytest.raises(tracer.TraceError, match="no real bwrap found"):
+        tracer.install_bwrap_shim(str(inner))

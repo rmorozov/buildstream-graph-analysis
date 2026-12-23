@@ -107,8 +107,14 @@ def carries(pid: int, script: str, mark: str) -> bool:
         with open(f"/proc/{pid}/cmdline", "rb") as handle:
             if handle.read().split(b"\0")[1:2] == [os.fsencode(script)]:
                 return True
-        with open(f"/proc/{pid}/environ", "rb") as handle:
-            return os.fsencode(f"{mark}:{pid}") in handle.read().split(b"\0")
+        return holds(pid, f"{mark}:{pid}")
+    return False
+
+
+def holds(pid: int, entry: str) -> bool:
+    """Whether `entry` (`NAME=value`) is in the environment `pid` was started with."""
+    with contextlib.suppress(OSError), open(f"/proc/{pid}/environ", "rb") as handle:
+        return os.fsencode(entry) in handle.read().split(b"\0")
     return False
 
 

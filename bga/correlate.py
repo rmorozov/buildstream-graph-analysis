@@ -224,12 +224,14 @@ def width_unused(on_critical_path, saving_share, cores_busy, granted) -> bool:
     )
 
 
-def impact_text(share, saving_us, saving_share) -> str:
-    """What an element is on the chain and what fixing it is worth, as `_recommend` says it."""
+def impact_text(share, saving_us, saving_share, slots_rank=False) -> str:
+    """What an element is on the chain and what fixing it is worth; where slots set the wall, what the path loses."""
     parts = []
     if share is not None:
         parts.append(f"holds {qty.share(share)} of the critical path")
-    if saving_share is not None and saving_us:
+    if slots_rank and saving_us:
+        parts.append(f"fixing it shortens the path by {qty.duration(saving_us)}")
+    elif saving_share is not None and saving_us:
         parts.append(f"fixing it is worth {qty.duration(saving_us)} ({qty.share(saving_share)} of the build)")
     return " and ".join(parts) if parts else "on the critical path"
 
@@ -268,6 +270,10 @@ class ElementJoin:
     # `UX-383`: the CPU an element actually burned, beside the ratio.
     cpu_us: Optional[int] = None
     fuse_cpu_us: Optional[int] = None  # UX-2440: its view's buildbox-fuse, outside its process tree
+    runq_us: Optional[int] = None  # UX-2570: ready to run with no core free
+    runq_cpu_us: Optional[int] = None
+    runq_measured: Optional[int] = None
+    runq_unmeasured: Optional[int] = None
     # `UX-383`: `UX-379`'s pressure counters, summed per element - the
     # opposite of `peak_rss_bytes` below, which is a maximum.
     read_bytes: Optional[int] = None
@@ -502,6 +508,36 @@ def _plane1_siblings(tasks, wanted: set) -> dict[str, dict]:
     return out
 
 
+#: UX-2570: an element's wait for a core, the CPU of the same processes, and how many of its processes were measured.
+_RUNQ_FIELDS = ("runq_us", "runq_cpu_us", "runq_measured", "runq_unmeasured")
+
+
+def core_starved(row: dict) -> Optional[bool]:
+    """Whether its measured processes waited for a core at least as long as they ran; `None` when most were unmeasured."""
+    measured, waited = row.get("runq_measured") or 0, row.get("runq_us")
+    if waited is None or measured < (row.get("runq_unmeasured") or 0):
+        return None
+    return waited > 0 and waited >= (row.get("runq_cpu_us") or 0)
+
+
+def sampled_starved(row: dict) -> bool:
+    """UX-1397's sampled reading over its line: other work held the cores this element lacked."""
+    return bool(_starved_summary(row.get("starved"), None))
+
+
+def short_of_cores(row: dict) -> bool:
+    """Either reading of a full host; every line about an element's own width or pin yields to it."""
+    return bool(core_starved(row)) or sampled_starved(row)
+
+
+def core_wait_text(runq_us: int, runq_cpu_us: int) -> str:
+    """What a starved element waited, and what to change instead of its recipe."""
+    return (
+        f"its processes waited {qty.duration(runq_us)} for a free core beside {qty.duration(runq_cpu_us)} of CPU, "
+        "so the host was full: it needs less CPU work or more cores, not another recipe"
+    )
+
+
 def _add_cpu_view(view: dict[str, dict], cpu_time: dict) -> None:
     """Each element's CPU from `cpu_time`, its own processes' and its sandbox view's fuse."""
     for element, entry in (cpu_time.get("per_element") or {}).items():
@@ -515,6 +551,8 @@ def _add_cpu_view(view: dict[str, dict], cpu_time: dict) -> None:
         # "and it burned four minutes doing it" was not.
         if entry.get("cpu_us") is not None:
             record["cpu_us"] = entry["cpu_us"]
+        if entry.get("runq_measured"):
+            record.update({name: entry.get(name) for name in _RUNQ_FIELDS})
     # UX-2440: its own map - an element with only static processes has no `per_element` entry above.
     for element, entry in ((cpu_time.get("sandbox_daemons") or {}).get("per_element") or {}).items():
         view.setdefault(element, {})["fuse_cpu_us"] = entry.get("fuse_cpu_us")
@@ -814,6 +852,14 @@ def _grouped_serial_stretch(finding_id: str, entries: list[dict], text: str) -> 
     )
 
 
+def _grouped_core_wait(finding_id: str, entries: list[dict], text: str) -> str:
+    each = ", ".join(f"{e['element']} {qty.duration(e['runq_us'])}" for e in entries)
+    return (
+        f"waited for a free core at least as long as they ran ({each}) — the host was full, "
+        "so look for CPU to remove or cores to add"
+    )
+
+
 def _grouped_line(finding_id: str, entries: list[dict], text: str) -> Optional[str]:
     """`_grouped_shared_line`, or a finding's own grouped line where one is registered."""
     return _GROUPED_LINES.get(finding_id, _grouped_shared_line)(finding_id, entries, text)
@@ -922,6 +968,7 @@ def _grouped_starved(finding_id: str, entries: list[dict], text: str) -> Optiona
 
 _GROUPED_LINES = {
     'serial-stretch': _grouped_serial_stretch,
+    'starved-for-a-core': _grouped_core_wait,
     **dict.fromkeys(
         ('starved-by-siblings', 'starved-by-outside-load', 'starved-cause-not-attributed', 'contention-not-measured'),
         _grouped_starved,
@@ -985,18 +1032,21 @@ def _group_header(elements: list[str], entries: list[dict]) -> str:
     return f"{_name_elements(elements)} ({', '.join(parts)}):"
 
 
-def _compute_bound_step(joined: ElementJoin, impact: str) -> list[tuple]:
-    """UX-1358/UX-1397: "already compute-bound" only when neither the serial step nor the starved step has a line."""
+def _core_wait_step(joined: ElementJoin, head: str) -> tuple:
+    waited = core_wait_text(joined.runq_us or 0, joined.runq_cpu_us or 0)
+    return (_EVIDENCE_PARALLELISM, 'starved-for-a-core', f"{head} {waited}")
+
+
+def _compute_bound_step(joined: ElementJoin, impact: str, starved: Optional[bool]) -> list[tuple]:
+    """UX-1358/UX-1397/UX-2570: "already compute-bound" only when no serial, sampled or measured starved step has a line."""
     serial = _serial_step(joined, impact)
     steps = [serial] if serial else []
-    for finding_id, body in _starved_summary(joined.starved, joined.siblings):
-        steps.append(
-            (
-                _EVIDENCE_PARALLELISM,
-                finding_id,
-                f"{impact} — {_STARVED_HEADS[finding_id]}: {body}, so this does not call it compute-bound",
-            )
-        )
+    sampled = _starved_summary(joined.starved, joined.siblings)
+    if starved and not sampled_starved(vars(joined)):
+        # The hook measured the wait, so a sampling gap neither hides it nor calls it unmeasured.
+        sampled = []
+        steps.append(_core_wait_step(joined, f"{impact}, and runs at {joined.cores_busy:.2f} cores busy —"))
+    steps.extend(_sampled_steps(sampled, impact, ", so this does not call it compute-bound"))
     return steps or [
         (
             _EVIDENCE_PARALLELISM,
@@ -1124,6 +1174,11 @@ def _serial_cause(under_jobs_one: bool) -> str:
     return ": the sampling shows low parallelism here, and cannot tell a dependency chain from a narrow job setting"
 
 
+def _width_is_unused(joined: ElementJoin, worth) -> bool:
+    width = (joined.on_critical_path, worth, joined.cores_busy, joined.resolved_jobs)
+    return width_unused(*width) and not short_of_cores(vars(joined))
+
+
 def _width_unused_step(unused: bool, ranked: list, impact, joined: ElementJoin) -> list[tuple]:
     """UX-1359's line, unless a parallelism line already speaks for the element."""
     if not unused or any(rank == _EVIDENCE_PARALLELISM for rank, _id, _text in ranked):
@@ -1142,6 +1197,7 @@ _CORES_BUSY_STEPS = (
     'waiting-not-computing',
     'pinned-to-one-job',
     'underachieved-requested-jobs',
+    'starved-for-a-core',
     'already-compute-bound',
     'serial-share-unknown',
     'below-granted-width',
@@ -1182,14 +1238,52 @@ def _scaling_steps(scaling: Optional[dict], joined: ElementJoin) -> list[tuple]:
         else (_EVIDENCE_NOT_HOST_BOUND, 'not-host-bound')
     )
     # Codex on #366: measured starvation over the line means the host did limit it.
-    measured = any(reading != 'contention-not-measured' for reading, _ in _starved_summary(joined.starved, None))
-    text = element_scaling.scaling_sentence(scaling, joined.starved if measured else None)
+    waited_us = joined.runq_us if core_starved(vars(joined)) else None
+    sampled = joined.starved if sampled_starved(vars(joined)) else None
+    text = element_scaling.scaling_sentence(scaling, sampled, waited_us)
     steps = [(rank, step_id, text)] if text else []
     memory = element_scaling.memory_sentence(scaling.get('memory'))
     return steps + ([(_EVIDENCE_MEMORY, 'memory-in-element', memory)] if memory else [])
 
 
-def _recommend(joined: ElementJoin, memory_envelope=None, scaling=None) -> list[str]:
+def _sampled_steps(sampled: list, impact: str, tail: str = "") -> list[tuple]:
+    return [(_EVIDENCE_PARALLELISM, i, f"{impact} — {_STARVED_HEADS[i]}: {body}{tail}") for i, body in sampled]
+
+
+def _low_cores_step(joined: ElementJoin, impact: str, starved: Optional[bool]) -> list[tuple]:
+    """The step a low cores-busy element gets: starved, pinned, short of its jobs, or waiting."""
+    low = f"{impact}, but runs at only {joined.cores_busy:.2f} cores busy —"
+    detail = f"{low} it is waiting, not computing"
+    if starved:  # before the pin: a wider -j on a full host only waits more
+        return [_core_wait_step(joined, low)]
+    sampled = _starved_summary(joined.starved, None)
+    if sampled:
+        return _sampled_steps(sampled, low.removesuffix(" —"))
+    if "pinned_to_one_job" in joined.native_findings:
+        step = (
+            'pinned-to-one-job',
+            f"{detail}, and its native build asked for -j1: remove "
+            f"`notparallel` / raise its job count before touching its sources",
+        )
+    elif joined.requested_jobs and joined.requested_jobs > 1:
+        step = (
+            'underachieved-requested-jobs',
+            f"{detail}, despite asking for -j{joined.requested_jobs}: its "
+            f"native build is not achieving the parallelism it requested",
+        )
+    else:
+        step = ('waiting-not-computing', f"{detail}: look at how it is built before what it builds")
+    return [(_EVIDENCE_PARALLELISM, *step)]
+
+
+def _cores_busy_steps(joined: ElementJoin, impact: str, starved: Optional[bool], unused: bool) -> list[tuple]:
+    """What its cores busy says; at or over the compute-bound line a negative result, so the reader stops looking."""
+    if (joined.cores_busy or 0.0) < _COMPUTE_BOUND_CORES:
+        return _low_cores_step(joined, impact, starved)
+    return [] if unused else _compute_bound_step(joined, impact, starved)
+
+
+def _recommend(joined: ElementJoin, memory_envelope=None, scaling=None, slots_rank=False) -> list[str]:
     """Turn one element's two-plane picture into directed next steps.
 
     Only fires where the join actually adds something. A Plane 2 finding
@@ -1227,44 +1321,13 @@ def _recommend(joined: ElementJoin, memory_envelope=None, scaling=None) -> list[
     )
 
     def _impact() -> str:
-        return impact_text(share, joined.potential_saving_us, worth)
+        return impact_text(share, joined.potential_saving_us, worth, slots_rank)
 
-    unused = width_unused(joined.on_critical_path, worth, joined.cores_busy, joined.resolved_jobs)
+    starved = core_starved(vars(joined))
+    unused = _width_is_unused(joined, worth)
 
     if (matters or cheap_win) and joined.cores_busy is not None:
-        if joined.cores_busy < _COMPUTE_BOUND_CORES:
-            detail = f"{_impact()}, but runs at only {joined.cores_busy:.2f} cores busy — it is waiting, not computing"
-            if "pinned_to_one_job" in joined.native_findings:
-                ranked.append(
-                    (
-                        _EVIDENCE_PARALLELISM,
-                        'pinned-to-one-job',
-                        f"{detail}, and its native build asked for -j1: remove "
-                        f"`notparallel` / raise its job count before touching its sources",
-                    )
-                )
-            elif joined.requested_jobs and joined.requested_jobs > 1:
-                ranked.append(
-                    (
-                        _EVIDENCE_PARALLELISM,
-                        'underachieved-requested-jobs',
-                        f"{detail}, despite asking for -j{joined.requested_jobs}: its "
-                        f"native build is not achieving the parallelism it requested",
-                    )
-                )
-            else:
-                ranked.append(
-                    (
-                        _EVIDENCE_PARALLELISM,
-                        'waiting-not-computing',
-                        f"{detail}: look at how it is built before what it builds",
-                    )
-                )
-        elif not unused:
-            # Deliberately phrased as a *negative* result. Its value is
-            # ruling the micro plane out, so the reader stops looking
-            # there - not as a thing to go and do.
-            ranked.extend(_compute_bound_step(joined, _impact()))
+        ranked.extend(_cores_busy_steps(joined, _impact(), starved, unused))
 
     ranked.extend(_width_unused_step(unused, ranked, _impact, joined))
 
@@ -1500,7 +1563,10 @@ def summarize_plane2_capacity(
             native_report.get("per_element_parallelism") or [],
             key=lambda entry: (-(entry.get("work_span_s") or 0), entry.get("element") or ""),
         )
-        if "pinned_to_one_job" in (entry.get("findings") or []) and entry.get("element")
+        if "pinned_to_one_job" in (entry.get("findings") or [])
+        and entry.get("element")
+        # UX-2570: one that waited for a core leaves none free, so its pin is no spare capacity.
+        and not short_of_cores({**(per_element.get(entry["element"]) or {}), "starved": _starved_view(entry)})
     ]
     saturated = cores_busy is not None and host_cpu_count and cores_busy >= _SATURATION_SHARE * host_cpu_count
     summary = {
@@ -1875,9 +1941,9 @@ def builders_starve_chain(run_context, element: str, cores_busy, declared) -> Op
     )
 
 
-def _starved_steps(entry: ElementJoin, run_context, memory_envelope, scaling) -> list:
+def _starved_steps(entry: ElementJoin, run_context, memory_envelope, scaling, slots_rank=False) -> list:
     """`_recommend`'s steps for a declared element, then UX-2015's line when its chain is starved by builders."""
-    steps = _recommend(entry, memory_envelope, scaling) if entry.declared else []
+    steps = _recommend(entry, memory_envelope, scaling, slots_rank) if entry.declared else []
     starved = entry.on_critical_path and builders_starve_chain(
         run_context, entry.element, entry.cores_busy, entry.resolved_jobs
     )
@@ -3285,6 +3351,8 @@ def correlate(
     keeps the two planes independently replaceable.
     """
     plane1, ranking_metric = _plane1_view(analysis)
+    # UX-2841: where slots set the wall, a chain saving shortens the path and not the build.
+    slots_rank = any(finding.get("id") == "slot-saving-ranking" for finding in analysis.get("findings") or [])
     plane2 = _plane2_view(native_report)
     declared = _declared_elements(analysis)
 
@@ -3326,6 +3394,10 @@ def correlate(
             cpu_coverage=p2.get("cpu_coverage"),
             cpu_us=p2.get("cpu_us"),
             fuse_cpu_us=p2.get("fuse_cpu_us"),
+            runq_us=p2.get("runq_us"),
+            runq_cpu_us=p2.get("runq_cpu_us"),
+            runq_measured=p2.get("runq_measured"),
+            runq_unmeasured=p2.get("runq_unmeasured"),
             read_bytes=p2.get("read_bytes"),
             written_bytes=p2.get("written_bytes"),
             major_faults=p2.get("major_faults"),
@@ -3358,7 +3430,7 @@ def correlate(
             host_physical,
             host_memory_bytes,
         )
-        entry.recommendations = _starved_steps(entry, run_context, memory_envelope, scaling)
+        entry.recommendations = _starved_steps(entry, run_context, memory_envelope, scaling, slots_rank)
         _name_host_cores(entry.recommendations, host_cores)
         joined.append(entry)
 
@@ -3471,6 +3543,7 @@ def correlate(
         "ranking": {
             "metric": ranking_metric,
             "degenerate": ranking_degenerate,
+            "slots_set_the_wall": slots_rank,
             "tied_saving_us": (next(iter(ranked_savings)) if ranking_degenerate else None),
         },
         "coverage": {
@@ -3661,6 +3734,11 @@ def format_correlation(result: dict) -> str:
         # UX-71: said before the rows, because it tells the reader
         # whether the order below means anything.
         ranking = result.get("ranking") or {}
+        if ranking.get("slots_set_the_wall"):
+            lines.append(
+                "  NOTE: slots set this run's wall, so the savings below shorten the path, not the build; "
+                "take what to shorten first from `bga analyze`"
+            )
         if ranking.get("degenerate"):
             tied = ranking.get("tied_saving_us")
             tied_text = f" ({qty.duration(tied)})" if tied else ""

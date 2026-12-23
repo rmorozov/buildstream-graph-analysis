@@ -1,8 +1,8 @@
 # UX-2843: the declared-against-used check never reads `build-depends:`
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the outsider walk's round 5, 2026-12-23 (`/mnt/project-files/outsider-walk-2026-12-23/`) | **Serves:** R2, R3 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the outsider walk's round 5, 2026-12-23 (`/mnt/project-files/outsider-walk-2026-12-23/`) | **Serves:** R2, R3 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_build_depends_reaches_the_declared_check.py`
 
 ## Motivation
 
@@ -42,3 +42,18 @@ Deciding whether an executed tool could be dropped.
 The three-element fixture reads its dependency under both build keys and not under the runtime one; example 07
 rewritten with `build-depends:` gives the same verdict. Reading `depends:` alone reddens both, and the five buckets
 plus the uncounted line sum to the declared edges.
+
+## Outcome (round 263, 2026-12-23)
+
+`read_declared_build_deps` reads both build keys, a list of filenames and a junction edge, and leaves out `type: runtime`
+and `runtime-depends:`. Against the recorded graph of the incremental freedesktop-sdk capture it reads 653 of 699 build
+edges; the rest come from an include or an option, and the verdict's note says those are not compared.
+
+`python3 -m pytest -q -n0 tests/unit/test_build_depends_reaches_the_declared_check.py` prints `8 passed`; under the mutation:
+
+| mutation | output |
+|---|---|
+| `build-depends` left off the two keys read | 4 failed, 4 passed |
+
+Deviation: the edges an include adds are named in the note, not counted. The tracer has the element files and not the
+recorded graph, so the count would need a second reader.

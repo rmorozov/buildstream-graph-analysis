@@ -167,6 +167,7 @@ class TestTheCensusCanBeToldAboutARunOutsideTheTree:
             "costliest-binary",
             "configure-share",
             "jobs-waiting",
+            "jobs-starved",
             "serial-stretch",
             "host-saturated",
             "native-finding-on-every-element",

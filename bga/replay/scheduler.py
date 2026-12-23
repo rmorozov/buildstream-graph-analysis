@@ -249,6 +249,9 @@ class ReplayScheduler:
 
         # Build task lookup
         self._task_map: dict[str, NormalizedTask] = {str(t.task_key): t for t in tasks}
+        # UX-2841: every tie breaks on the order the run started in, which a pseudonym cannot move (UX-1063).
+        started = sorted(self._task_map, key=lambda key: self._task_map[key].start_us)
+        self._position: dict[str, int] = {key: index for index, key in enumerate(started)}
 
         # Build dependency graph (successors for each task)
         self._predecessors: dict[str, set[str]] = defaultdict(set)
@@ -340,7 +343,7 @@ class ReplayScheduler:
             priority_rule: Task selection rule when multiple ready:
                 - 'lpt': Longest Processing Time first
                 - 'spt': Shortest Processing Time first
-                - 'fifo': First In First Out (by task key)
+                - 'fifo': First In First Out (in the order the run started them)
                 - 'depth': Greatest dependency depth first
             duration_overrides: {task_key: duration_us} - use this
                 duration instead of the task's own observed `dur_us`
@@ -379,15 +382,15 @@ class ReplayScheduler:
         finish_times: dict[str, int] = {}
 
         # Ready queue: tasks with all predecessors done
-        # Heap: (-priority, task_key) for max-heap behavior
-        ready_queue: list[tuple[int, str]] = []
+        # Heap: (-priority, position, task_key) for max-heap behavior
+        ready_queue: list[tuple[int, int, str]] = []
 
         # Initialize with tasks that have no predecessors
         for task in self.tasks:
             task_key = str(task.task_key)
             if remaining_preds[task_key] == 0:
                 priority = self._compute_priority(task, priority_rule, duration_overrides)
-                heapq.heappush(ready_queue, (priority, task_key))
+                heapq.heappush(ready_queue, (priority, self._position[task_key], task_key))
 
         # Current time and active tasks
         current_time = 0
@@ -395,8 +398,8 @@ class ReplayScheduler:
         scheduled_tasks: list[ScheduledTask] = []
         timeline: list[tuple[int, str, str]] = []
 
-        # Event queue: (finish_time, task_key)
-        event_queue: list[tuple[int, str]] = []
+        # Event queue: (finish_time, position, task_key)
+        event_queue: list[tuple[int, int, str]] = []
 
         # Available capacity
         available_capacity = capacities.copy()
@@ -405,7 +408,7 @@ class ReplayScheduler:
             # Try to schedule ready tasks
             while ready_queue:
                 # Peek at highest priority task
-                _, task_key = ready_queue[0]
+                task_key = ready_queue[0][-1]
                 task = self._task_map[task_key]
                 resources = self._get_task_resources(task_key)
 
@@ -453,7 +456,7 @@ class ReplayScheduler:
                 timeline.append((finish_time, 'FINISH', task_key))
 
                 # Add to event queue
-                heapq.heappush(event_queue, (finish_time, task_key))
+                heapq.heappush(event_queue, (finish_time, self._position[task_key], task_key))
 
             # If nothing can be scheduled, advance time
             if not active_tasks:
@@ -462,13 +465,13 @@ class ReplayScheduler:
                     break
                 if event_queue:
                     # Jump to next event
-                    current_time, completed_key = heapq.heappop(event_queue)
+                    current_time, _, completed_key = heapq.heappop(event_queue)
                 else:
                     break
             else:
                 # Wait for next event
                 if event_queue:
-                    current_time, completed_key = heapq.heappop(event_queue)
+                    current_time, _, completed_key = heapq.heappop(event_queue)
                 else:
                     break
 
@@ -487,7 +490,7 @@ class ReplayScheduler:
                     if remaining_preds[succ_key] == 0:
                         succ_task = self._task_map[succ_key]
                         priority = self._compute_priority(succ_task, priority_rule, duration_overrides)
-                        heapq.heappush(ready_queue, (priority, succ_key))
+                        heapq.heappush(ready_queue, (priority, self._position[succ_key], succ_key))
 
         # Sort timeline by time
         timeline.sort(key=lambda x: (x[0], x[1] == 'START'))
@@ -517,20 +520,13 @@ class ReplayScheduler:
 
         Lower values = higher priority (for min-heap). We negate for
         rules where we want max-first behavior. Every ready_queue entry
-        is a (priority, task_key) tuple (Part 35/I11's determinism
-        contract) - heapq compares tuples element-wise, so any tie in
-        the returned priority is *already* broken deterministically by
-        task_key's own lexicographic order, not heap-implementation-
-        dependent insertion order. `fifo` relies on this directly: a
-        constant priority for every task means the tuple comparison
-        falls through entirely to task_key - genuine lexicographic
-        order, not a hash-based proxy for it (P1-34: `hash()` is
-        per-process-randomized in Python by default, so a hash-derived
-        priority could silently reorder tasks - and therefore change
-        the replay makespan T_C - across separate runs of the same
-        input, a real determinism-contract violation. Confirmed
-        empirically: `hash('abc')` differs across separate `python3`
-        invocations in this environment).
+        is a (priority, position, task_key) tuple (Part 35/I11's
+        determinism contract), so a tie in the returned priority breaks on
+        the task's place in the order the run started them - never on
+        heap insertion order, a hash (P1-34: per-process-randomized in
+        Python) or a name (UX-2841: an anonymized capture must replay the
+        same). `fifo` relies on this directly: a constant priority falls
+        through entirely to that order.
         """
         # Use property instead of attribute, unless a duration_override
         # applies to this task_key (UX-20).
@@ -543,8 +539,7 @@ class ReplayScheduler:
             # Shortest Processing Time first
             return duration
         elif rule == 'fifo':
-            # Constant priority - tuple comparison falls through to
-            # task_key, i.e. real lexicographic order (see docstring).
+            # Constant priority - the tuple falls through to the start order (see docstring).
             return 0
         elif rule == 'depth':
             # Greatest dependency depth first (negate for max-heap) -

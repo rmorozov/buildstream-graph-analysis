@@ -46,6 +46,8 @@ def compute_default_capacities(run_context: Optional[RunContext]) -> dict[str, i
         run_context.max_jobs if run_context and run_context.max_jobs else 4,
     )
     return {
+        # A replay never starts a task whose resource has no capacity here, so every recorded one stays.
+        **capacities,
         'PROCESS': process_capacity,
         'DOWNLOAD': capacities.get('DOWNLOAD', 2),
         'UPLOAD': capacities.get('UPLOAD', 2),

@@ -16,3 +16,10 @@ def plural(count, noun: str, plural_noun: Optional[str] = None, shown: Optional[
     `plural`, the same idiom already in the codebase."""
     word = noun if count == 1 else (plural_noun or f"{noun}s")
     return f"{count if shown is None else shown} {word}"
+
+
+def named_some(names, most: int) -> str:
+    """The first `most` names, then how many are left."""
+    names = list(names)
+    left = len(names) - most
+    return ", ".join(names[:most]) + (f" and {left:,} more" if left > 0 else "")

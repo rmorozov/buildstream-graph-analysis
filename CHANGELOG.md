@@ -98,6 +98,13 @@ pseudonym that spells a real name by chance is drawn again instead of refusing t
 refuses a capture that measured 1430 (`UX-2718`). A capture with a `notparallel` element whose processes overlap exports
 too (`UX-2840`).
 
+On a build whose slots set the wall, savings are replayed at its own builders: `bga analyze` names the elements
+worth most to shorten that way instead of by blast radius, and `bga whatif` and the page print that figure first
+(`UX-2841`). The first action no longer promises a wall below the CPU this build used over its cores (`UX-2842`).
+An element with few cores busy whose processes were waiting for a free core is called that, not "waiting, not
+computing" (`UX-2570`). The declared-against-used check reads `build-depends:` too (`UX-2843`). The `max-jobs` lines, the
+unmeasurable elements and `bga sweep`'s rows stop growing with the graph; the JSON holds every row (`UX-2844`).
+
 **Contract delta:** two contracts added, `cutoff/v1` and `churn/v1`, none bumped, which makes the row
 `extending`, and two commands. `bga cutoff`: which rebuilds came out identical under
 a new key, and the build time above them (`UX-1807`). `run-context/v9` gains `artifact_outputs` and a `graph/v9` build edge

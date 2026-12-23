@@ -2,7 +2,8 @@
 
 **Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the steward's joint attack on PRs 483 and 485, 2026-12-23 | **Serves:** R4 | **Topic:** capture | **Area:** tools/native_trace | **Shape:** judgement | **Reading:** container
 
-**Guard:** `tests/unit/test_a_traced_sandbox_keeps_the_signals_it_was_started_with.py`
+**Guard:** `tests/unit/test_a_traced_sandbox_keeps_the_signals_it_was_started_with.py`,
+`tests/unit/test_a_wrapped_make_ends_as_it_does_with_no_pool.py`
 
 **Invariant:** every signal's disposition in the sandboxed command is the one it has with no capture.
 
@@ -40,7 +41,8 @@ Proof:     `buildbox-run` and the shim it starts read the same `SigIgn` in a rea
            parent that sets the two to default between its fork and its exec (Python's `subprocess`) reads as ignoring
            them, and the sandbox is then as on main; one that starts ignoring them there (`trap '' XFSZ; exec bwrap`) reads
            as not, and they are reset; a parent that dies first is replaced by the reaper, and its build is over.
-Files:     `tools/native_trace/bwrap_shim.py`, `tools/native_trace/spine.c`, `tools/jobserver/client/wrappers/_common.sh`
+Files:     `tools/native_trace/bwrap_shim.py`, `tools/native_trace/spine.c`, `tools/jobserver/client/wrappers/_common.sh`,
+           `tools/jobserver/client/jsgate.c` (added on review: make's end, and make's line, in make itself)
 ```
 
 ## Decomposition
@@ -69,12 +71,26 @@ Breaker on the design and the code in one pass, round 281 (opus, 2026-12-23): no
 - Low · failed-write · new · A jobserver wrapper's own line on stderr, refused past the step's `ulimit -f`, now ended the wrapper by
   SIGXFSZ and the step's make with it (0 with no capture and on main). Fixed: `bga_say` ignores both signals for that line.
 - Low · failed-write · new · The same by SIGPIPE, under a parent that leaves it at its default. Fixed with it.
-- Low · failed-write · new · GNU make's own warning under our auth ("-j4 forced in submake"), refused the same way, ends make. Accepted:
-  the line is make's, and the step has its stderr in a file already at its limit.
+- Low · failed-write · new · GNU make's own warning under our auth ("-j4 forced in submake"), refused the same way, ends make. First
+  accepted, then fixed: the steward's attack showed it on nearly every `-jN` make whose log is past the limit (0 with no capture).
+- Medium · token-loss · new · The steward: a plain make that SIGXFSZ now ends keeps its pool tokens for the rest of the capture (on
+  main it ended with 1 and gave them back). Fixed in `jsgate.c`, for every signal make catches.
 - Low · identity · new · A child that starts ignoring what its parent does not is reset. Accepted, and said in the Decision, which
   named one direction only.
-- Suspect · failed-write · `say` in `jsgate.c` writes to stderr the same way, for a gate that could not start. Not reproduced.
+- Low · failed-write · new · `say` in `jsgate.c` writes to stderr the same way, for a gate that could not start. Reproduced on
+  review and fixed: it holds back and takes the signal of its own refused write.
 - Four older Lows, the same on main, are three lines in the round document.
+
+Two more passes, on the answer to the steward (`jsgate.c`):
+
+- High · signal · older · A second TERM while make's handler waits for its jobs ended it with its tokens; a TERM to a nested make's
+  group is enough (9 of 12 on 4.4.1). Fixed: our handler stands where make puts the default.
+- High · unrun-mode · new · Five names of the C library outside the list that keeps the musl tag. Added, each read off musl.
+- Medium · unrun-mode · new · Neither answer reached `BST_TRACE_JOBSERVER_SUBPOOL=off`. Fixed.
+- Medium · ordering · new · A second signal between a token's byte and its count sent it home twice (forced). Fixed: held.
+- Low · ordering · older · The same between make's read and its count loses one (forced). Left in `UX-3066`: a 4.2 make can block there.
+- Low · ordering · new · Two different signals, each sent twice, ended make by the other one. Fixed: ours holds the rest.
+- Suspect · A make that speaks another language prints its width line in it, and it is not left out. No catalogue here to try.
 
 ## Outcome (round 281, 2026-12-23) — 🟢 Done
 
@@ -118,10 +134,20 @@ main, off/on/auto    SigIgn: 0000000001001000 yes=1 xfsz=1       (2595b00fd, thr
 here, off/on/auto    SigIgn: 0000000000001000 yes=1 xfsz=153     (three runs alike)
 ```
 
-The guard file, 51 cells, and 82 files that name the wrappers, 3,558 cells, pass. Both recipes, spine off and on, give the same status with the shim and without it under each of four parents: neither signal
+The guard files, 51 and 54 cells, 82 files that name the wrappers, 3,558 cells, and 33 that name `jsgate`, 2,200, pass. Both recipes, spine off and on, give the same status with the shim and without it under each of four parents: neither signal
 ignored, either one, both. A step under a spine whose log is past the limit ends with its own 7, traced and untraceable.
 
-### Mutations verified red and reverted (15)
+A make on the pool, in the same BuildStream (GNU make 4.4.1, pool of 4, `--jobserver auto --jobserver-auth fifo`), two elements:
+
+```text
+                                                          no capture   main     7ffbe9ca4   here
+(ulimit -f 1; exec make -j4 all >/dev/null), three times  0            0        153         0
+(ulimit -f 1; exec make -f big.mk chat > mlog)            153          1        153         153
+timeout 1 make -f big.mk chat; the vault at the end      -            0 of 3   0 of 3      3 of 3
+the next element's `make chat`, 16 jobs of 0.6 s          -            10.3 s   10.3 s      3.1 s
+```
+
+### Mutations verified red and reverted (30)
 
 | mutation | reddened |
 |---|---|
@@ -132,6 +158,7 @@ ignored, either one, both. A step under a spine whose log is past the limit ends
 | the spine without its guard; with it before the fork; kept over its own exec | 6, 11 and 3 cells of the spine's tests |
 | the re-raise without the default | `test_a_step_ended_by_the_signal_is_reported_ended_by_it` |
 | `bga_say` ignoring neither; SIGXFSZ alone; no `\|\| :`; the signals not put back | 8, 4, 16 and 12 wrapper cells |
+| `jsgate.c`: fifteen, one per count, give-back, filter, policy and held signal | 1 to 27 cells of the second guard file each |
 
-**Deviation:** the wrappers are a third surface, found by the breaker. Two guards that read the shim's source name the new
+**Deviation:** `UX-3066` is done here but for SIGKILL and SIGPIPE. The wrappers are a third surface, found by the breaker. Two guards that read the shim's source name the new
 function: the exec's, and the list of files the shim opens. `UX-3160`, `UX-3161` and `UX-3162` filed.

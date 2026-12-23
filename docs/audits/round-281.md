@@ -18,6 +18,10 @@ SIGPIPE ignored, so only SIGXFSZ was wrong under a capture, and resetting both w
 reads what its parent ignores and puts back only what Python changed. The tracer's spine and the jobserver wrappers had been
 living off the ignored signal; both now survive a refused write of their own.
 
+The steward's joint attack then found two more things that had lived off it, both in GNU make: a make ended by the signal kept its
+pool tokens, and make's own width line on a full stderr ended the step. `jsgate.so`, already inside every make, now sends the
+tokens home and leaves the line out. The first half closes most of `UX-3066`; `UX-2064` has a new reading.
+
 ## Breaker Lows
 
 - low · `tools/native_trace/spine.c` · unrun-mode · with no ptrace, HUP, INT and QUIT ignored at start are reset for the command · `BST_TRACE_SPINE_FAIL_SEIZE=1, a parent ignoring 1, 2 and 3`
@@ -28,5 +32,6 @@ living off the ignored signal; both now survive a refused write of their own.
 
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |
 |---|---|---|---|---|---|---|---|---|
-| breaker | opus-5-6 | unknown | UX-2758 design and code | 7 Lows, 4 pre-existing: 2 fixed, 1 accepted | 148k | 35 | 34.2 m | $1.84 |
-| session | opus-5-6 | unknown | UX-2758 | 1 row closed, 3 filed | 287k | 67 | 43.1 m | $5.49 |
+| breaker | opus | unknown | UX-2758 design and code | 7 Lows, 4 pre-existing: 2 fixed, 1 accepted | 148k | 35 | 34.2 m | $1.84 |
+| breaker | opus | medium | UX-2758 jsgate, two passes | 2 High (1 older), 2 Medium, 5 Lows: 6 fixed, 3 left | 550k | 25 | 57 m | $3.64 |
+| session | opus | unknown | UX-2758 | 1 row closed, 3 filed, the steward's 2 findings answered | 647k | 201 | 182.7 m | $15.51 |

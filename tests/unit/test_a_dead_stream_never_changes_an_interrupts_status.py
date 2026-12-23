@@ -243,7 +243,7 @@ def test_a_ctrl_c_that_cuts_a_report_being_read_says_so(tmp_path):
         got = _read_out(reader)
         assert cell.wait() == 128 + INT
         assert got.count(b"r" * 4096) == 2, "cut at its third chunk"
-        assert b"refused a write (an interrupt came before its reader took it)" in got
+        assert b"an interrupt came in a write: standard output may lack part" in got
 
 
 def _cut_at(monkeypatch, nth: int) -> list:
@@ -261,27 +261,49 @@ def _cut_at(monkeypatch, nth: int) -> list:
     return sent
 
 
-@pytest.mark.parametrize("again", [True, False], ids=["sent again", "never"])
-def test_a_flush_an_interrupt_cut_goes_on_where_it_stopped(monkeypatch, again):
-    """Its buffer keeps the bytes: nothing is lost or sent twice once it is flushed again, and short until then."""
+@pytest.fixture
+def printed():
+    """A buffered stream over a `Quiet`; pytest sets its own stdout after a fixture, so the test puts this one there."""
     reader, writer = os.pipe()
-    sent = _cut_at(monkeypatch, 2)
     quiet = stdio_sink.Quiet(writer)
     stream = io.TextIOWrapper(io.BufferedWriter(quiet, 8192), encoding="utf-8")
-    monkeypatch.setattr(sys, "stdout", stream)
-    text = "".join(f"{line:07}\n" for line in range(1000))
-    stream.write(text)
-    with pytest.raises(KeyboardInterrupt):
-        stream.flush()
-    if again:
-        assert stdio_sink.lost() is None and b"".join(sent) == text.encode()
-    else:
-        quiet.write(b"another")
-        assert stdio_sink.lost() == "an interrupt came before its reader took it"
-    monkeypatch.undo()
+    yield stream
+    stream.flush()
     quiet.release()
     os.close(writer)
     os.close(reader)
+
+
+@pytest.mark.parametrize(
+    "parts",
+    [["one line\n", "r" * 20_000], ["r" * 20_000, "r" * 20_000], ["short\n"], ["r" * 20_000]],
+    ids=["a line kept, a report", "the same start again", "kept whole", "a report"],
+)
+def test_a_write_an_interrupt_left_is_said_whatever_its_buffer_kept(monkeypatch, printed, parts):
+    """UX-2751: a buffer keeps its older bytes and drops those in hand, so no later write tells what was lost."""
+    monkeypatch.setattr(sys, "stdout", printed)
+    sent = _cut_at(monkeypatch, 1)
+    raised = 0
+    for part in parts:
+        try:
+            printed.write(part)
+            printed.flush()
+        except KeyboardInterrupt:
+            raised += 1
+    assert raised == 1
+    assert stdio_sink.lost() == stdio_sink.INTERRUPTED, len(b"".join(sent))
+
+
+def test_an_interrupt_beside_the_send_is_remembered_and_a_finished_write_is_not(monkeypatch, printed):
+    """The interrupt lands in the sink's own Python, before any byte is sent."""
+    monkeypatch.setattr(sys, "stdout", printed)
+    print("whole")
+    assert stdio_sink.lost() is None
+    with monkeypatch.context() as patch:
+        patch.setattr(stdio_sink.Quiet, "_muted", lambda self: signal.raise_signal(signal.SIGINT))
+        with pytest.raises(KeyboardInterrupt):
+            print("r" * 20_000)
+    assert stdio_sink.lost() == stdio_sink.INTERRUPTED
 
 
 @pytest.mark.parametrize("log", [True, False], ids=["wrapper", "no log"])

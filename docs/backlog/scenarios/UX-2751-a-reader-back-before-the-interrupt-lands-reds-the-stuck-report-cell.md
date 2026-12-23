@@ -44,13 +44,17 @@ host's cores.
 **Invariant:** when an interrupt leaves standard output short, the capture says so, whichever came first, it or the reader.
 
 A report cut with its reader back is as short as one cut with the reader gone, so it is said too, with its own reason: "an
-interrupt came before its reader took it". `Quiet` remembers the write the interrupt raised in and how much of it went out.
+interrupt came in a write". `Quiet` remembers that a write began and did not return, and nothing about its bytes.
 
 ```text
-Proof: a buffered stream keeps what a raising write() did not take and sends the same bytes again at the next flush: the
-       write goes on from where it stopped, so nothing is printed twice and nothing is missing.
-Proof: bytes that never come again, or others in their place, are the stream's loss: said.
+Proof: a buffered stream whose raw write raises keeps its older bytes and drops those in hand, so neither what it sends
+       next nor its success tells what is missing: any write an interrupt left is said, for good.
+Proof: the mark goes on before the first check and off after the last, so a raise beside the send is remembered too.
+Proof: a kept buffer is sent again from its first byte, so the line says a part may be there twice.
 ```
+
+The first version kept the cut bytes and went on from where they stopped. The breaker lost a report behind a kept line, and
+bytes of another print that began the same way.
 
 ## Outcome
 
@@ -58,14 +62,16 @@ The cells wait for a marker the program writes when the interrupt has landed. No
 
 ```text
 the reader back after the interrupt     "its reader stopped reading"                    as before
-the reader back before it               nothing said, 300,000 bytes missing             now said
+the reader back before it               nothing said, 300,000 bytes missing             now said, once
+a line kept in the buffer, then a cut report (breaker)      silent, the report missing      now said
 pytest -k cut, 20 times beside 8 busy processes on 4 cores  20 of 20 green
 ```
 
 | mutation | reddened |
 |---|---|
-| the cut write is not kept | 3 of 4 |
-| a flush sent again starts from its first byte | 1 of 4 |
-| the loss is not said | 2 of 4 |
+| the mark goes when the write raises | 5 of 8 |
+| the mark only around the send | 1 of 8 |
+| the loss is not said | 6 of 8 |
 
-**Not covered:** text mode's own buffer, which drops nothing here: Python flushes it into the same one.
+**Not covered:** the first bytecodes of `write()`, before the mark is on, and the last two after it is off: an interrupt
+there loses an unbuffered print, or repeats a buffered one, unsaid: 5 of 71 check points, and 47 of 65 on main.

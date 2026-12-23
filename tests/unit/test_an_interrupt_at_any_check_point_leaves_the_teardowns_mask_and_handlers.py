@@ -1,6 +1,6 @@
 """UX-1649: a signal at any check point of `_teardown_signals` or `_signals_held` - one there, a storm from there,
 seeded 2-4 - on the main thread or taken by another, leaves the caller's own mask as it was. UX-1700: under SIGINT
-each deferred signal ends on the caller's own handler, and under 1-4 mixed hits; under a storm of all three - on
+each deferred signal ends on the caller's own handler, and under 1-4 mixed hits; under a storm of them all - on
 the main thread for `_teardown_signals`, either for `_signals_held` - a handler left in place reaches the caller's."""
 
 import gc
@@ -8,6 +8,7 @@ import inspect
 import signal
 import sys
 import threading
+import types
 
 import pytest
 
@@ -18,7 +19,8 @@ pytestmark = pytest.mark.skipif(
     sys.version_info < (3, 12), reason="sys.monitoring is 3.12+; the 3.12-3.14 cells run the check-point walk"
 )
 
-_DEFERRED = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+_DEFERRED = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)  # UX-2287: QUIT is held too
+_SEEDS = 600  # UX-2287: the teardown's old loops red in these, and in none of the walk's own 20
 
 
 def _callers(signum, _frame):
@@ -82,8 +84,45 @@ def test_each_deferred_signal_ends_on_the_callers_handler(caller, region, sigs, 
         wrong = [sig.name for sig in _DEFERRED if left[sig] is not _callers]
         return f"not the caller's: {wrong}" if wrong else None
 
-    wrong = checkpoint_walk.walk(region, judge, sigs, storms)  # a storm of all three: UX-1700's Outcome
+    wrong = checkpoint_walk.walk(region, judge, sigs, storms)  # a storm of them all: UX-1700's Outcome
     assert not wrong, f"{len(wrong)} runs: {wrong[:5]}"
+
+
+@pytest.mark.parametrize("region", [_teardown, _held], ids=["teardown_signals", "signals_held"])
+def test_no_two_to_four_signals_leave_one_handler_unrestored(caller, region):
+    """UX-2287: the handlers go back in one step, so no check point finds some back and some not."""
+    total, wrong = checkpoint_walk.points(region), []
+    for name, hits in checkpoint_walk.seeded(total, _DEFERRED, _SEEDS):
+        checkpoint_walk.run(region, hits, "thread")
+        left = _left(caller)
+        wrong += [(name, sig.name) for sig in _DEFERRED if left[sig] is not _callers]
+    assert not wrong, f"{len(wrong)} handlers: {wrong[:5]}"
+
+
+@pytest.mark.parametrize(
+    "back, cuts", [(True, 1), (True, 2), (False, 1)], ids=["back once", "back twice", "swapped in"]
+)
+@pytest.mark.parametrize("nth", range(4))
+@pytest.mark.parametrize("region", [_teardown, _held], ids=["teardown_signals", "signals_held"])
+def test_a_swap_cut_inside_its_c_call_leaves_the_callers_handlers(caller, region, nth, back, cuts, monkeypatch):
+    """A signal another thread took is raised by `signal()` itself, between two handlers."""
+    real, seen, raised = _io._signal, [], []
+
+    def cut(sig, handler):
+        if (handler is _callers) is back:
+            seen.append(sig)
+            if len(seen) % 4 == nth and len(raised) < cuts:
+                raised.append(sig)
+                raise KeyboardInterrupt(sig)
+        return real.signal(sig, handler)
+
+    monkeypatch.setattr(_io, "_signal", types.SimpleNamespace(signal=cut, pthread_sigmask=real.pthread_sigmask))
+    with pytest.raises(KeyboardInterrupt):
+        region()
+    left = _left(caller)
+    assert len(raised) == cuts
+    assert left["mask"] == caller
+    assert [left[sig] for sig in _DEFERRED] == [_callers] * 4
 
 
 def _swallows(sig, handler) -> bool:
@@ -102,7 +141,7 @@ def _swallows(sig, handler) -> bool:
     [(_teardown, ("main",)), (_held, checkpoint_walk.MODES)],
     ids=["teardown_signals", "signals_held"],
 )
-def test_a_storm_of_all_three_leaves_no_handler_that_swallows_a_signal(caller, region, modes):
+def test_a_storm_of_them_all_leaves_no_handler_that_swallows_a_signal(caller, region, modes):
     def judge(_mode, _plan, _raised):
         left = _left(caller)
         wrong = [sig.name for sig in _DEFERRED if _swallows(sig, left[sig])]

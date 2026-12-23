@@ -4065,9 +4065,6 @@ def run_traced_build(
                             interrupted = interrupted or isinstance(raised, KeyboardInterrupt)
                         if model is not None:
                             model.note_close(jobserver_fifo)  # UX-2273: the vault's FIONREAD at the Pool's close
-                        for path, series in ((host_samples_path, sampler), (cpu_samples_path, cpu_sampler)):
-                            if direct and not torn and getattr(series, "_handle", None) is not None:
-                                _discard(str(path))  # no build; what ran under a script nobody can say
                         try:
                             if torn:
                                 copy_out(interrupts)

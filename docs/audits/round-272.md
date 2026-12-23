@@ -35,7 +35,7 @@ For a user this changes: a Ctrl-C before the build leaves the earlier report and
   started no `bst`, names its log as it leaves it, and any other log is a build's. The seventh pass, limited to that, found
   one more (a second build by its name after a shim gave up); its answer only widens what is a build, and was read back on that pass's own cases.
 - **Advisor**: asked for by the owner after the fifth pass. No redesign, two fixes, a cut (`UX-3022`) and a stopping rule, in `UX-2803`.
-- **Mutations**: 44 on the way, two of them green: one condition was redundant and went, one is a second look that stays. Then 11 on the last
+- **Mutations**: 44 on the way, two of them green: one condition was redundant and went, one is a second look that stays. Then 10 on the last
   form of the rule, all red, one of them after a cell was added.
 
 ## Agents

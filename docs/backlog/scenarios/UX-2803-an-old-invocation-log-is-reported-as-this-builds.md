@@ -100,7 +100,7 @@ log is a build's, and so is that one once anybody wrote in it. Only an interrupt
 
 ### The advisor's review (2026-12-23, asked for by the owner)
 
-No redesign. Taken: samples under a script are kept whatever is known of a build, the words claim no more than bga saw, and the refusal of
+No redesign. Taken: samples are kept whatever is known of a build, the words claim no more than bga saw, and the refusal of
 a FIFO, a device or a directory at `--wrapped-log` (21) is out, as a change to what main does: `UX-3022`. Not taken: the stderr links and
 the status files (13, 18, 24) stay, since they are built, guarded and quiet for two passes. The rule from here: a fix may widen what
 counts as a build or drop an inference, never add one; a High that needs one means the books are replaced at the teardown alone.
@@ -138,9 +138,9 @@ here   `spine_policy` None, as on a first run; the old `--invocation-log` and `-
 
 44 over the three rows as they were built, 42 red: among them the old book kept at the claim and at the teardown, `began` ignored, the
 note without a trace, a sandbox's link followed. Two were green: a condition that was redundant and is out, and the compressed trace
-not looked at, a second look before a directory is removed, which stays. Then 11 on the last form of the rule, all red: no log ever
+not looked at, a second look before a directory is removed, which stays. Then 10 on the last form of the rule, all red: no log ever
 given up, given up without an owner, after a build or with another's words in it, the name without its place, the mark or the log no
-witness, the log left after an interrupt, a missing log read, a script's samples dropped, a direct build's kept.
+witness, the log left after an interrupt, a missing log read, the samples dropped.
 
 ### Deviation from the Required Fix
 

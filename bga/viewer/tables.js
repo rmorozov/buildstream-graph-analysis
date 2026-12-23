@@ -423,8 +423,12 @@ export const ALL_ROWS_CEILING = 200;
 // `UX-1185` (D1): two pages or fewer open whole.
 export const UNROLL_AT = 80;
 
-export function openingBound(presets, total, bound) {
-  if (total <= Math.max(bound, UNROLL_AT)) return null;
+// `UX-2853`: a row holding a fold measures 87-110 px against a plain row's 30.
+export const FOLD_ROW_WEIGHT = 3;
+
+export function openingBound(presets, total, bound, folds = false) {
+  const whole = folds ? Math.floor(UNROLL_AT / FOLD_ROW_WEIGHT) : Math.max(bound, UNROLL_AT);
+  if (total <= whole) return null;
   const [column] = presets;
   return column
     ? { value: `25:${column}`, top: { n: 25, column } }
@@ -604,7 +608,8 @@ export function copy(value, deps = {}) {
 /** The quantity columns a Top-N preset can sort by, declared not
  *  sampled - `UX-201`'s rule, reused. */
 export function presetColumns(specs = []) {
-  return specs.filter((spec) => spec.quantity).map((spec) => spec.key);
+  // `UX-2853`: an offset is a place in time, not an amount to rank by.
+  return specs.filter((spec) => spec.quantity && !spec.key?.endsWith("_offset_us")).map((spec) => spec.key);
 }
 
 // ---------------------------------------------------------------- UX-289

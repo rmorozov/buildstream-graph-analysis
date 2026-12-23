@@ -154,7 +154,8 @@ reads `2 h 17 min` (`UX-2928`). A printed report keeps its first five elements a
 
 With `--trace-opens`, a full capture disk no longer ends a build step that would have passed (`UX-3000`, `UX-3004`), and a
 block of paths it refuses is counted as cut and its paths logged by the next process that opens them (`UX-2680`). The CPU of
-a `buildbox-casd` behind a wrapper of any name is read, and what was missed is said (`UX-2752`, `UX-2685`).
+a `buildbox-casd` or `buildbox-fuse` behind a wrapper is read, and what was missed is said (`UX-2752`, `UX-2685`, `UX-3005`);
+`unread_us` no longer shrinks when a daemon dies before the ones it started, and is null after a failed read (`UX-3006`, `UX-3120`).
 
 A traced step no longer dies of the capture's own writes under `ulimit -f` (`UX-3002`), of a signal handler that opens a file on a
 small stack (`UX-3008`), or hangs when a cancelled thread exits (`UX-3009`); the last two hit traces without `--trace-opens` too.

@@ -368,10 +368,10 @@ class TestCiIsReadAgainstItsOwnRecord:
         the silence this whole item is about one level along."""
         reference = self._ref(dict(tiers.recorded()))
         times = dict(tiers.recorded())
-        times["tests/unit/test_a_slow_file_says_which_file.py"] = 30.0
+        times[small_file()] = 30.0
         verdict, _shift, rows = drift.against(times, reference)
         assert verdict == "drift", verdict
-        assert [(row[0], row[2]) for row in rows] == [("tests/unit/test_a_slow_file_says_which_file.py", None)], rows
+        assert [(row[0], row[2]) for row in rows] == [(small_file(), None)], rows
 
     def test_a_new_fast_file_needs_no_entry(self):
         """The proportionate half of rot 1: every PR adding a test would
@@ -1497,7 +1497,7 @@ class TestTheReferenceAdoptsWhatItDoesNotCarry:
         what it now costs, and that is UX-447's human decision - this
         step only adds names nothing has ever recorded."""
         victim = tiers.LARGE[0]
-        reference, candidate = self._pair(extra={victim: 300.0, self.NEW: 40.0})
+        reference, candidate = self._pair(extra={victim: 3 * tiers.recorded()[victim], self.NEW: 40.0})
         document, added = drift.adopt(reference, candidate)
         assert set(added) == {self.NEW}, added
         assert document["files"][victim] == reference["files"][victim], (

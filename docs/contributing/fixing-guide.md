@@ -430,6 +430,7 @@ tools/jobserver/fdlimit.py   the soft open-file limit raised to what the proxy
                          FIFOs need, or a refusal naming it
 tools/jobserver/model_sensors.py  a modelled capture's sensors read from the meter's files,
                          under a live manifest only
+tools/ci_apt.sh              CI's package install, each try bounded (UX-2759)
 tools/ci_lab_cgroup.sh       CI's delegated cgroup2 subtree the lab's runs are born in
 tools/vcpu/__init__.py       the modelled virtual cores
 tools/vcpu/accountant.py     the meter: N virtual cores by processor sharing, its
@@ -507,6 +508,7 @@ tools/dev_rendered_strings.py  every label the page renders, and whether it is
 tools/dev_process_bands.py  what the process did to itself, from the committed Outcomes
 tools/dev_round_register.py  which rounds happened, derived from the
                              committed union, never git log (UX-744, UX-782)
+tools/dev_small_tier.py      whether the small tier still fits its daily run's bound - UX-2757
 tools/dev_tier_drift.py      which files outgrew their tier, from the
                              suite's own junit report (UX-418)
 tools/dev_bst_examples_spread.py  bst-examples' wall clock as a spread from the

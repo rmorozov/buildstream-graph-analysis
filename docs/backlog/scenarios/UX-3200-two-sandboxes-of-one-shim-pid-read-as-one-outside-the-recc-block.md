@@ -2,6 +2,8 @@
 
 **Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the breaker's design pass on round 283, 2026-12-23 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
+**Low:** `tools/bst_native_build_tracer.py` · identity
+
 **Guard:** none — open; the Acceptance Test names the guard to write
 
 ## Motivation

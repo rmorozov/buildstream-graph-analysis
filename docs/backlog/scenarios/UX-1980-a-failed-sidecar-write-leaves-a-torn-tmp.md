@@ -44,11 +44,12 @@ With `open` patched to fail after N bytes, no `.tmp` remains, and a mutation dro
 
 No `.tmp` is left by a failed write.
 
-### Mutations verified red and reverted (1)
+### Mutations verified red and reverted (2)
 
 | # | mutation | reddened |
 |---|---|---|
 | M1 | tmp kept | `test_a_failed_sidecar_write_leaves_neither_the_last_captures_counters_nor_a_tmp` and 1 more |
+| M2 | an interrupt keeps the tmp | `test_an_interrupt_in_the_sidecars_rename_leaves_no_tmp` |
 
 ### Deviation from the Required Fix
 

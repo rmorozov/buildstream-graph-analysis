@@ -55,7 +55,7 @@ The three rows leave the report whole with the foreign rows counted; a mutation 
 Each of the eight foreign sidecar rows is one unparsed line of `recc_metrics_unattributed`. An invocation row with any field of
 another type, or nested 100,000 deep, leaves the report whole, and the live sampler alive.
 
-### Mutations verified red and reverted (6)
+### Mutations verified red and reverted (7)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -65,6 +65,7 @@ another type, or nested 100,000 deep, leaves the report whole, and the live samp
 | M4 | deep invocation line | `test_a_sandbox_that_writes_its_own_invocation_rows_ends_no_report` |
 | M5 | live sampler takes any name | `test_a_row_a_sandbox_wrote_names_no_root_for_the_live_cpu_sampler` |
 | M6 | live sampler deep line | `test_a_row_a_sandbox_wrote_names_no_root_for_the_live_cpu_sampler` |
+| M7 | a directory or a FIFO opened | `test_what_is_no_file_in_the_sidecars_place_is_no_row` |
 
 ### Deviation from the Required Fix
 

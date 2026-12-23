@@ -66,7 +66,7 @@ The collide fixture under a `build-root` override reads e1 and e2 with their own
 The collision reads a.bst 3 reccs and 3 hits, b.bst 6 and 6, no unattributed file, with the wall clock moved 1.5 s back and 30 s
 forward between them. A row nothing names leaves its file unattributed.
 
-### Mutations verified red and reverted (6)
+### Mutations verified red and reverted (8)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -76,6 +76,8 @@ forward between them. A row nothing names leaves its file unattributed.
 | M4 | windows on the wall clock | `test_a_reused_pid_with_no_file_says_what_its_own_sandbox_sent_the_metrics_to` and 4 more |
 | M5 | one element's rows dropped too | `test_an_old_captures_shared_pid_of_one_element_keeps_its_name_and_its_sum` |
 | M6 | owner by nonce no window | `test_a_reused_pid_with_no_file_says_what_its_own_sandbox_sent_the_metrics_to` and 2 more |
+| M7 | rows named by timing | `test_a_reused_pid_is_never_named_by_its_timing` |
+| M8 | project not read | `test_a_reused_pid_is_named_by_its_rows_project_where_its_commands_are_not_known` |
 
 ### Deviation from the Required Fix
 

@@ -50,12 +50,13 @@ The /dev/full case reads no inherited counter; a mutation keeping the old sideca
 
 Neither a failed write nor a failed copy leaves the last capture's counts; the block reads `missing`.
 
-### Mutations verified red and reverted (2)
+### Mutations verified red and reverted (3)
 
 | # | mutation | reddened |
 |---|---|---|
 | M1 | old sidecar kept | `test_a_stale_sidecar_is_removed_when_a_capture_wrote_no_statsd` and 1 more |
 | M2 | not before the copy | `test_a_copy_that_raises_leaves_no_sidecar_of_the_last_capture` |
+| M3 | not emptied where unlink is refused | `test_a_sidecar_the_directory_will_not_let_go_is_emptied` |
 
 ### Deviation from the Required Fix
 

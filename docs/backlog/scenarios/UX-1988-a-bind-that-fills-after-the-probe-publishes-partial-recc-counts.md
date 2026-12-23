@@ -64,7 +64,7 @@ Thirty tree invocations against 21 counted blocks read `partial` with no hit rat
 above `UX-1972` holds 257 blocks for 257 reccs. With real recc under `SHELL=/bin/bash`, six hits read `m_only` 6 and no compile
 (before: 0 and 6).
 
-### Mutations verified red and reverted (9)
+### Mutations verified red and reverted (11)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -77,6 +77,8 @@ above `UX-1972` holds 257 blocks for 257 reccs. With real recc under `SHELL=/bin
 | M7 | one window's file alone | `test_an_old_captures_shared_pid_of_one_element_keeps_its_name_and_its_sum` |
 | M8 | per element not sandbox | `test_a_sandbox_cut_short_is_not_made_whole_by_the_other_one_of_its_element` |
 | M9 | finding text | `test_a_file_a_full_disk_cut_reads_partial_with_no_hit_rate_and_its_blocks_beside_it` |
+| M10 | a file of links alone dropped | `test_a_sandbox_that_only_linked_reads_zeros_not_missing` |
+| M11 | an older sidecar judged | `test_a_sidecar_older_than_its_blocks_is_not_judged_short` |
 
 ### Deviation from the Required Fix
 

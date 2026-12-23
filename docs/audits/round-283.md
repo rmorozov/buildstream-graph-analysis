@@ -8,6 +8,7 @@ closed        UX-1972 (a tag names a metric), UX-1973 (two sandboxes of one shim
               UX-1975, UX-1993 (hostile files), UX-1976 (a foreign row), UX-1981 (signed counts), UX-1982 (fold order),
               UX-1987 (one sandbox writes another's file), UX-1988 (a file a full disk cut)
 filed         UX-3200 (Low, open: the rest of the report still reads a reused shim pid as one sandbox)
+              UX-3201 (Low, open: a step that removes its recc metrics directory fails under `redirect`, on main too)
 left          UX-2007, UX-2218, UX-2278 are another lane's; UX-1812, UX-1815, UX-1971 need a runner or a decision
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
@@ -29,12 +30,15 @@ warm    257    257     257   0       0         none
 
 The design pass found five Highs and changed the route of three rows: a directory per sandbox in place of a bound file, the hook's
 own clock on the shim's row in place of an offset between two clocks, one typed door to the invocation log. Three code passes found
-one High (the live CPU sampler read the same log by a door of its own) and four Mediums, all fixed; the third found two Lows. 37
-mutations, all red.
+one High (the live CPU sampler read the same log by a door of its own) and four Mediums, all fixed; the third found two Lows. 46
+mutations, all red. The verifier held two rows: report time went with the square of the rows of one pid (20,000 rows 13.1 s, 0.17 s
+now), and three sentences in the documents were wrong. Eleven of its mutations had stayed green: nine have a guard now, one costs
+memory alone and one a scan that a line's bound holds.
 
 ## Breaker Lows
 
-- low · `tools/bst_native_build_tracer.py` · identity · under spine+hook a static shell that runs over 1 s before it execs recc makes one recc read as two, on main too · `two.py`: invocations 2 for 1
-- low · `tools/native_trace/recc_cost.py` · identity · a shell script named recc that runs another command before it execs the real recc loses that command's CPU from the classes, on main too · `wrap.py`: 17,000 us, classes sum to 10,000
-- low · `tools/native_trace/bwrap_shim.py` · unrun-mode · `rm -rf` of the metrics file's directory, a hard link out of it and `test ! -e` on it fail under `redirect` alone, on main too · `bw.sh`: rc 1, 0 with it off
-- low · `tools/native_trace/recc_cost.py` · identity · a sandbox that writes another's nonce on its own row takes its counters, on main too · `forge.py`: 6 hits for 3 reccs, reason set
+- low · `tools/bst_native_build_tracer.py` · identity · under spine and hook, a static shell that runs over 1 s before it execs recc makes one recc read as two · `two.py, 2.5 s: invocations 2 for 1`
+- low · `tools/native_trace/recc_cost.py` · identity · a shell script named recc that runs another command before it runs the real recc loses that command's CPU from the classes · `wrap.py: family 17,000 us, classes 10,000`
+- low · `tools/native_trace/bwrap_shim.py` · unrun-mode · removing the metrics file's directory, a hard link out of it and `test ! -e` on it fail under `redirect` alone, on main too · `bw.sh: rc 1, 0 with it off`
+- low · `tools/native_trace/recc_cost.py` · identity · a sandbox that writes another's nonce on its own row takes its counters, on main too · `forge.py: 6 hits for 3 reccs, reason set`
+- low · `tools/native_trace/recc_cost.py` · identity · a tag value that ends in a counter's `:v|c` just where its line was cut reads as that counter · `459 of 300,000 torn lines; recc.action_cache_hit,z=x:1|c counts a hit`

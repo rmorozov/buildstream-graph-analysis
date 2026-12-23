@@ -56,12 +56,14 @@ A sandbox that swaps a link at another sandbox's nonce path cannot move that san
 Under real bwrap a sandbox sees no other's directory, its link at the other's file moves nothing, and `mv`, `sed -i` and `rm` on its
 own file pass.
 
-### Mutations verified red and reverted (2)
+### Mutations verified red and reverted (4)
 
 | # | mutation | reddened |
 |---|---|---|
 | M1 | one directory for all | `test_an_opted_in_capture_binds_the_sandboxs_own_file_under_the_rows_nonce` and 2 more |
 | M2 | the file itself bound | `test_an_opted_in_capture_binds_the_sandboxs_own_file_under_the_rows_nonce` and 2 more |
+| M3 | copied out of the bind | `test_the_capture_reads_the_directory_it_told_the_shim_and_that_is_outside_the_bind` |
+| M4 | made in the bind | `test_the_capture_reads_the_directory_it_told_the_shim_and_that_is_outside_the_bind` |
 
 ### Deviation from the Required Fix
 

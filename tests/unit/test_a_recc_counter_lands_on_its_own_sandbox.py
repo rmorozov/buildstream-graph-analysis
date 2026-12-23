@@ -5,6 +5,7 @@ that fails, a foreign row, a sandbox that swaps its metrics file, and a file a f
 
 import json
 import os
+import re
 import shutil
 import subprocess
 
@@ -136,7 +137,51 @@ def test_a_reused_pid_without_plane_1_answers_by_the_elements_its_own_records_ca
     assert {el: block["metrics"]["hits"] for el, block in report["recc"].items()} == {"a.bst": 3, "b.bst": 6}
 
 
+def _rewritten(named, *changes):
+    rows = [json.loads(line) for line in open(named["invocation_log_path"])]
+    with open(named["invocation_log_path"], "w") as out:
+        out.writelines(json.dumps({**row, **change}) + "\n" for row, change in zip(rows, changes, strict=True))
+
+
+def test_a_reused_pid_is_named_by_its_rows_project_where_its_commands_are_not_known(tmp_path):
+    trace, named = _collision(tmp_path, tags=("a.bst", "b.bst"))
+    own = {"commands_digest": None}
+    _rewritten(named, {**own, "project": "sub"}, {**own, "project": "top"})
+    report = tracer.load_and_summarize(trace, **named, element_projects={"j.bst:a.bst": "sub", "b.bst": "top"})
+    assert {el: (b["metrics"] or {}).get("hits") for el, b in report["recc"].items()} == {"j.bst:a.bst": 3, "b.bst": 6}
+
+
+def test_a_reused_pid_is_never_named_by_its_timing(tmp_path):
+    """Here the first row starts inside a.bst's span alone, and names nothing: the pid's duration is both sandboxes'."""
+    trace, named = _collision(tmp_path)
+    _rewritten(named, {"commands_digest": None}, {"commands_digest": None})
+    log = named["plane1_log_path"]
+    lines = open(log).read().splitlines(True)
+    with open(log, "w") as out:
+        out.writelines(re.sub("10:00:0.", "10:00:19", line) if "[build:b.bst]" in line else line for line in lines)
+    first = json.loads(open(named["invocation_log_path"]).readline())
+    assert tracer.correlate_invocations([first], tracer.build_spans_from_wrapped_log(log))["resolved"] == {"7": "a.bst"}
+    report = tracer.load_and_summarize(trace, **named)
+    assert report["recc_metrics_unattributed"]["hits"] == 9 and set(report["recc"]) == {ROOT}
+
+
 # UX-1974, UX-1980
+
+
+def test_a_sidecar_the_directory_will_not_let_go_is_emptied(tmp_path, monkeypatch):
+    inv = _invocation(tmp_path, recc_metrics="file", recc_nonce="7-1")
+    recc_cost.write_sidecar(_files(tmp_path, n7_1=HIT * 5), inv, tracer.regular_file)
+    monkeypatch.setattr(recc_cost.os, "unlink", lambda path: (_ for _ in ()).throw(PermissionError(path)))
+    recc_cost.forget_sidecar(inv)
+    assert recc_cost.read_sidecar(inv) == []
+
+
+def test_an_interrupt_in_the_sidecars_rename_leaves_no_tmp(tmp_path, monkeypatch):
+    inv, made = _invocation(tmp_path), _files(tmp_path, n7_1=HIT)
+    monkeypatch.setattr(recc_cost.os, "replace", lambda *_: (_ for _ in ()).throw(KeyboardInterrupt))
+    with pytest.raises(KeyboardInterrupt):
+        recc_cost.write_sidecar(made, inv, tracer.regular_file)
+    assert not os.path.exists(recc_cost.sidecar_path(inv) + ".tmp")
 
 
 def test_a_failed_sidecar_write_leaves_neither_the_last_captures_counters_nor_a_tmp(tmp_path):
@@ -187,6 +232,12 @@ def test_a_foreign_sidecar_row_is_counted_and_the_report_stays_whole(tmp_path, l
     report = _report(tmp_path, _hit(100, 1), inv)
     assert report["recc"][EL]["metrics"]["hits"] == 1
     assert report["recc_metrics_unattributed"] == {**whole, "hits": 0, "unparsed_lines": 1}
+
+
+@pytest.mark.parametrize("make", (os.mkdir, os.mkfifo))
+def test_what_is_no_file_in_the_sidecars_place_is_no_row(tmp_path, make):
+    make(recc_cost.sidecar_path(str(tmp_path / "inv.jsonl")))
+    assert recc_cost.read_sidecar(str(tmp_path / "inv.jsonl")) == []
 
 
 def test_the_shims_own_row_is_read_whole(tmp_path):
@@ -269,6 +320,29 @@ def test_no_sandbox_reaches_anothers_metrics_file_and_a_build_may_remove_its_own
     recc_cost.write_sidecar(str(made), inv, tracer.regular_file)
     rows = {row["nonce"]: (row["hits"], row["misses"]) for row in recc_cost.read_sidecar(inv)}
     assert rows == {other: (0, 1)}
+
+
+def test_the_capture_reads_the_directory_it_told_the_shim_and_that_is_outside_the_bind(tmp_path, monkeypatch):
+    told, read, spawn = {}, [], subprocess.Popen
+
+    def bst(cmd, cwd=None, env=None, **kwargs):
+        if not kwargs.get("start_new_session"):
+            return spawn(cmd, cwd=cwd, env=env, **kwargs)
+        told.update(env)
+        return type("P", (), {"wait": lambda self: 0})()
+
+    (tmp_path / "proj").mkdir()
+    monkeypatch.setattr(tracer, "install_bwrap_shim", lambda _dir: "/usr/bin/bwrap")
+    monkeypatch.setattr(tracer, "write_bwrap_shim", lambda into: os.path.join(into, "bwrap"))
+    monkeypatch.setattr(tracer, "probe_bwrap_shim", lambda _path: None)
+    monkeypatch.setattr(tracer.subprocess, "Popen", bst)
+    monkeypatch.setattr(tracer, "_copy_invocation_log", lambda made, *_: read.append(made))
+    tracer.run_traced_build(
+        str(tmp_path / "proj"), ["bst", "build", "a.bst"], str(tmp_path / "raw.log"),
+        invocation_log_path=str(tmp_path / "inv.jsonl"), recc_metrics="redirect",
+    )  # fmt: skip
+    assert read == [told["BST_TRACE_RECC_METRICS"]]
+    assert os.path.relpath(read[0], told["BST_TRACE_BIND_SRC"]).startswith("..")
 
 
 # UX-1988
@@ -356,6 +430,25 @@ def test_a_file_read_to_its_bound_is_not_judged_short(tmp_path, monkeypatch):
 
 def test_a_recc_that_writes_neither_block_metric_is_not_judged_short(tmp_path):
     assert _thirty(tmp_path, HIT.replace(SIZE, "") * 21)["recc"][EL]["metrics"]["hits"] == 21
+
+
+def test_a_sidecar_older_than_its_blocks_is_not_judged_short(tmp_path):
+    inv = _invocation(tmp_path, recc_metrics="file", recc_nonce="7-1")
+    recc_cost.write_sidecar(_files(tmp_path, n7_1=HIT), inv, tracer.regular_file)
+    [row] = recc_cost.read_sidecar(inv)
+    del row["blocks"]
+    with open(recc_cost.sidecar_path(inv), "w") as side:
+        side.write(json.dumps(row))
+    report = _report(tmp_path, [*_hit(100, 1), *_hit(110, 2)], inv)
+    assert report["recc"][EL]["metrics"]["hits"] == 1
+
+
+def test_a_sandbox_that_only_linked_reads_zeros_not_missing(tmp_path):
+    inv = _invocation(tmp_path, recc_metrics="file", recc_nonce="7-1")
+    recc_cost.write_sidecar(_files(tmp_path, n7_1=LINK), inv, tracer.regular_file)
+    link = [(900, 2, 1.0, 1.5, "/usr/bin/recc gcc a.o -o a", 0.01), (901, 900, 1.1, 1.4, "/usr/bin/gcc a.o -o a", 0.01)]
+    block = _report(tmp_path, link, inv)["recc"][EL]
+    assert (block["metrics"]["hits"], block["metrics_reason"]) == (0, None)
 
 
 def test_a_file_cut_in_its_first_block_is_partial_though_it_holds_no_block(tmp_path):

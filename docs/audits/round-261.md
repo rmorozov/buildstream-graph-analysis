@@ -6,7 +6,7 @@ fixes and queued this lane, P, behind lanes W and G (05:54Z). Repros, fuzzers an
 
 ```text
 closed        UX-2671 (the patched walk's last count), UX-2730 (a pending close takes its own exit's holds only), UX-2613
-              (after a cut nobody is paid on the ledger's silence), UX-2654 (an interrupted pool accuses nobody)
+              (after a cut nobody is paid on the ledger's silence), UX-2654 (an interrupted pool accuses nobody), UX-2822 (review 60: any slot can set the wall)
 left open     UX-2667 (a lull beside an ended large job narrows the pool): its route was built, attacked and refuted
 filed         UX-2820 (a bst that catches the signal and exits by itself reads unbalanced, as on main), UX-2821 (a take between
               the final's two reads counts twice, as on main)

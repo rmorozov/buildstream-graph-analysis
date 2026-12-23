@@ -432,9 +432,17 @@ with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
 
+Updated 2026-12-23 (after `UX-2822`), covering two changes to this
+document, the second this entry itself. The `bga whatif` row says slots
+where it said builder slots: a download slot can set the wall too, and
+the replay prices every recorded resource (`bga/slot_saving.py`,
+`UX-2841`). No contract moved. The figures are re-grounded in
+`bga analyze --schema` (`analyze/v7`: **66 top-level properties**) and
+`bga.contracts.ids()`: **31 emitted ids**.
+
 Updated 2026-12-23 (after `UX-2841`), covering two changes to this
 document, the second this entry itself. The `bga whatif` row says that
-where slots set the wall the selection is replayed at the run's
+where builder slots set the wall the selection is replayed at the run's
 own builders and printed first (`UX-2841`: `bga/slot_saving.py`,
 `bga/edge_whatif.py`); `whatif/v1` gains `projected.at_builders` and no
 contract moved. The figures are re-grounded in `bga analyze --schema`

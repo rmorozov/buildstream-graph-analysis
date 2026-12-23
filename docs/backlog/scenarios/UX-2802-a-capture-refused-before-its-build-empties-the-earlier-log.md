@@ -55,4 +55,4 @@ The raw log emptied early, a new empty file kept, a refusal told as a partial bu
 
 ### Deviation from the Required Fix
 
-A script whose log is refused before `bst` exits 1; it was 2.
+None.

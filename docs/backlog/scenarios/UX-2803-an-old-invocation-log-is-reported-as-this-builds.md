@@ -136,10 +136,11 @@ here   `spine_policy` None, as on a first run; the old `--invocation-log` and `-
 
 ### Mutations verified red and reverted
 
-44, over the three rows. Red: 42, among them the old book kept at the claim and at the teardown, `began` ignored, no mark from the shim, the
-trace, the log or a live shim no witness, the note without a trace, a sandbox's link followed, the log removed at a script's end.
-Two were green: the log asked for beside the mark, redundant and taken out; the compressed trace not looked at, which `Owner.began`
-covers and which stays as a second look before a directory is removed.
+44 over the three rows as they were built, 42 red: among them the old book kept at the claim and at the teardown, `began` ignored, the
+note without a trace, a sandbox's link followed. Two were green: a condition that was redundant and is out, and the compressed trace
+not looked at, a second look before a directory is removed, which stays. Then 11 on the last form of the rule, all red: no log ever
+given up, given up without an owner, after a build or with another's words in it, the name without its place, the mark or the log no
+witness, the log left after an interrupt, a missing log read, a script's samples dropped, a direct build's kept.
 
 ### Deviation from the Required Fix
 

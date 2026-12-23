@@ -12,3 +12,5 @@
 | 272 | breaker | opus-5-6 | UX-2803 | 96k | 11 | 5.2 m | $0.90 | fifth code pass: three new Highs, one Medium; the guess they share was taken out | a shared case file no longer parsed |
 | 272 | breaker | opus-5-6 | UX-2803 | 110k | 16 | 6 m | $1.02 | sixth code pass: one new High, one Medium, answered | a snapshot takes no samples path, so one case did not run |
 | 272 | advisor | fable-5-2 | UX-2803 | 104k | 13 | 2.7 m | $1.68 | no redesign: two fixes, a cut and a stopping rule | none told |
+| 272 | breaker | opus-5-6 | UX-2803 | 81k | 14 | 11.9 m | $0.71 | seventh code pass, one diff: one new High, answered and read back | the drivers fell back to bst by its path, never by its name |
+| 272 | session | opus-5-6 | UX-2803 | 642k | 152 | 150.3 m | $12.52 | three rows built, falsified and closed; three filed | each answer guessed at who wrote a log, until the shim said so |

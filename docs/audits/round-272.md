@@ -32,13 +32,28 @@ For a user this changes: a Ctrl-C before the build leaves the earlier report and
 - **Verifiers**: two, blind to each other; one held on a lost partial build and on words that are not true under a script. Answered.
 - **Code**: passes one to six found eleven new Highs, most of them builds that lost their records in the answer to the pass before.
   Eight came of one guess, the capture reading a log to tell who wrote it. It went for a fact: the shim, which alone knows that it
-  started no `bst`, names its log as it leaves it, and any other log is a build's. SEVENTH
+  started no `bst`, names its log as it leaves it, and any other log is a build's. The seventh pass, limited to that, found
+  one more (a second build by its name after a shim gave up); its answer only widens what is a build, and was read back on that pass's own cases.
 - **Advisor**: asked for by the owner after the fifth pass. No redesign, two fixes, a cut (`UX-3022`) and a stopping rule, in `UX-2803`.
-- **Mutations**: MUTS
+- **Mutations**: 44 on the way, two of them green: one condition was redundant and went, one is a second look that stays. Then 11 on the last
+  form of the rule, all red, one of them after a cell was added.
 
 ## Agents
 
-AGENTS
+| role | model | effort | task | outcome | tokens | tool calls | wall | cost |
+|---|---|---|---|---|---|---|---|---|
+| breaker | opus-5-6 | high | UX-2803 | design pass: one new High, 14 attacks, answered before the build | 120k | 20 | 381.8 m | $1.08 |
+| breaker | opus-5-6 | high | UX-2803 | first code pass: two new Highs, answered | 157k | 23 | 407.1 m | $1.55 |
+| verifier | haiku-5-5 | high | UX-2803 | blind: the rows hold, sizes red | 135k | 22 | 423.9 m | $0.04 |
+| verifier | opus-5-6 | high | UX-2803 | hold: a lost partial build, words not true under a script; answered | 340k | 25 | 430.4 m | $2.27 |
+| breaker | opus-5-6 | high | UX-2803 | second code pass: two new Highs, three Mediums, answered | 180k | 25 | 13.9 m | $2.00 |
+| breaker | opus-5-6 | high | UX-2803 | third code pass: one new High, two Mediums, answered | 127k | 25 | 8 m | $1.32 |
+| breaker | opus-5-6 | high | UX-2803 | fourth code pass: two new Highs, three Mediums, answered | 99k | 17 | 5.7 m | $1.07 |
+| breaker | opus-5-6 | high | UX-2803 | fifth code pass: three new Highs, one Medium; the guess they share was taken out | 96k | 11 | 5.2 m | $0.90 |
+| breaker | opus-5-6 | high | UX-2803 | sixth code pass: one new High, one Medium, answered | 110k | 16 | 6 m | $1.02 |
+| advisor | fable-5-2 | unknown | UX-2803 | no redesign: two fixes, a cut and a stopping rule | 104k | 13 | 2.7 m | $1.68 |
+| breaker | opus-5-6 | high | UX-2803 | seventh code pass, one diff: one new High, answered and read back | 81k | 14 | 11.9 m | $0.71 |
+| session | opus-5-6 | unknown | UX-2803 | three rows built, falsified and closed; three filed | 642k | 152 | 150.3 m | $12.52 |
 
 ## Breaker Lows
 

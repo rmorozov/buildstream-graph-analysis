@@ -95,4 +95,6 @@ the real-run cells of both files at -n 4, beside the whole suite at -n 4 on 4 co
 | the pid asked at every sample, 55 ms of CPU for 300 pids against 12 | 1 of 6 |
 | every run refused | the cell, after three |
 
-**Not covered:** an exec to the same image that brings an element after those five asks; main misses it at any time. No refusal happened in those 33 runs, so the second attempt is proven by its own test, not by a real one.
+**Not covered:** an exec to the same image that brings another element, once the first is known or the five asks are spent.
+Main named it where the comm is not the image's name (`sh` on dash), by asking at every sample; the shim sets the element
+before `bwrap`, which execs another image. No refusal happened in those 33 runs, so the second attempt is proven by its own test, not by a real one.

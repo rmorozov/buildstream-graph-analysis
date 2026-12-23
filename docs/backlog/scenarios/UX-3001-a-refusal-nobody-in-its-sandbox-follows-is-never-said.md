@@ -1,6 +1,6 @@
 # UX-3001: a refused record that no later process of its sandbox follows is never said
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-2680 | **Found by:** `UX-2680`'s design, round 271, 2026-12-23 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-2680 | **Found by:** `UX-2680`'s design, round 271, 2026-12-23 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 

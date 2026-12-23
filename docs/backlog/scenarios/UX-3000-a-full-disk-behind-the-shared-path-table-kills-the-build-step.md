@@ -1,6 +1,6 @@
 # UX-3000: a full disk behind the shared path table kills the build step
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 271's reproduction of `UX-2680`, 2026-12-23, pre-existing since `UX-1241` | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 271's reproduction of `UX-2680`, 2026-12-23, pre-existing since `UX-1241` | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** bounded | **Reading:** container
 
 **Guard:** `tests/unit/test_a_refused_block_is_said_and_marks_nothing.py`
 

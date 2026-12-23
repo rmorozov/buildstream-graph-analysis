@@ -1,6 +1,6 @@
 # UX-2752: a buildbox-casd behind a wrapper is read only under its exact name
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-2440 | **Found by:** breaker, round 257, on PR 464 at `e69d4b2af`, 2026-12-23 | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-2440 | **Found by:** breaker, round 257, on PR 464 at `e69d4b2af`, 2026-12-23 | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_the_sandbox_daemons_cpu_is_named.py`
 
@@ -57,7 +57,7 @@ casdd (no name of casd's)          -     -     0              -      890000  800
 Everything under a casd is followed, at any depth, but a sandbox and a fuse. A name that holds `buildbox-casd` goes to
 casd's figure; any other's own CPU goes to `unread_us`, through a row of its own, and one that used nothing writes none.
 
-### Mutations verified red and reverted (9)
+### Mutations verified red and reverted (11)
 
 | mutation | reddened |
 |---|---|
@@ -68,8 +68,11 @@ casd's figure; any other's own CPU goes to `unread_us`, through a row of its own
 | what an unnamed row holds not taken from its parent's unread | the same |
 | a row for a wrapper that used nothing | `test_a_wrapper_that_leaves_nothing_writes_no_row` |
 | what a wrapper reaped before it execs into a fuse or a sandbox not credited | `test_a_wrapper_that_reaped_a_helper_and_then_execs_counts_it_once` |
+| all a leaving wrapper reaped credited, said by its row or not | `test_what_a_wrapper_reaped_just_before_it_left_stays_in_the_bound` |
+| what a fuse had reaped when first seen credited | `test_what_a_fuse_had_reaped_when_first_seen_stays_in_the_bound` |
 | a fuse's children followed | `test_a_fuse_that_starts_later_under_a_wrapped_casd_is_read` |
 
 **Deviation:** a fuse and its wrapped casd gone within one tick still leave the bound too large (round 257's Low): the bound
-errs up. `test_a_fuse_gone_mid_settle_..` now sums every row's bound, since the other process has a row of its own.
-A wrapper that execs a daemon under no name of casd's is not seen, and the reason says no buildbox-casd was.
+errs up. So do a fuse and a wrapper of its own: ten in turn, 0.3 s each, read 2.38 s in fuse's figure and 3.03 s unread. Who
+reaped the fuse is not known by then, and crediting it would hide the CPU of one nobody reaped. `test_a_fuse_gone_mid_settle_..` now
+sums every row's bound, since the other process has a row of its own. A wrapper that execs a daemon under no name of casd's is not seen, and the reason says no buildbox-casd was.

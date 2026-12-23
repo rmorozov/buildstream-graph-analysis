@@ -1,10 +1,10 @@
 # UX-2685: a cut sandbox row leaves its fuse CPU unattributed, and no reason is given
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 251's breaker on the head joined with `UX-2440`, beside round 255's on the same file and class (`UX-2414`), 2026-12-23 | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 251's breaker on the head joined with `UX-2440`, beside round 255's on the same file and class (`UX-2414`), 2026-12-23 | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Low:** `tools/sandbox_daemons.py` · failed-write
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_the_sandbox_daemons_cpu_is_named.py`
 
 ## Motivation
 

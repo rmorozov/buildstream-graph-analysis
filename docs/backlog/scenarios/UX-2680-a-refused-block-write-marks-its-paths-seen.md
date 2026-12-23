@@ -1,6 +1,6 @@
 # UX-2680: a refused block write marks its paths seen, so a later read of them is never logged
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 251's breaker (attack 3) and its `exitrace` runs, 2026-12-22, pre-existing | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 251's breaker (attack 3) and its `exitrace` runs, 2026-12-22, pre-existing | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_refused_block_is_said_and_marks_nothing.py`
 
@@ -112,6 +112,15 @@ Breaker design pass on v1 (opus, 2026-12-23), **new Highs: 3**. "A:" is the answ
 
 Suspect, not reproduced in 200,000 signalled calls: an interrupted `fallocate` on tmpfs undoing another's untouched pages.
 
+### Code pass 2 (breaker, opus, 2026-12-23, on 1362a3a84): new Highs: 0
+
+7. Medium · ordering · new · `UX-2752`: a wrapper that reaped a helper and left between its listing and its settle took the
+   helper's CPU out of the bound; 18 of 60,000 random trees. A: only what its row says is credited; 0 of 60,000.
+8. Medium · ordering · new · `UX-2752`: a wrapper gone in the tick its fuse left counts the fuse twice. A: errs up; its Deviation.
+
+Its five Lows are round 271's. **Code pass 3**, on 72787d025 alone: new Highs: 0; in 100,000 random trees the bound is never lower than
+before. It filed UX-3006 (pre-existing) and one Low.
+
 ## Required Fix
 
 A path whose block did not reach the log is logged by the next process that opens it, or the log says a block was lost.
@@ -154,7 +163,7 @@ the same, log on a full 64 KiB tmpfs   main  the same                     here  
 | no path left out | `test_a_whole_log_says_no_loss_and_writes_each_path_once` |
 | the newline outside the published length | 6 cells |
 
-**Deviation:** "no finished path was lost" in the Motivation does not hold for two recording threads (UX-3003). Two processes that write their first blocks at once both
-log the paths (404). The arena read
-beside a refill is copied once, so a block's `unique=` and the marks are of the same bytes; the race has no guard of its own, nor has the
-flag on that copy: left set, a process only repeats paths.
+**Deviation:** "no finished path was lost" in the Motivation does not hold for two recording threads (UX-3003). Two
+processes that write their first blocks at once both log the paths (404). The arena read beside a refill is copied once,
+so a block's `unique=` and the marks are of the same bytes; the race has no guard of its own, nor has the flag on that
+copy: left set, a process only repeats paths.

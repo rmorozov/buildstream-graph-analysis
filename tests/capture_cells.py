@@ -464,6 +464,7 @@ def _storm_run(where, seed: int) -> list:
             return [
                 f"seed {seed} {kind} {mode} {[s.name for s in sent]} {[round(g, 4) for g in gaps]} -> {status}",
                 *wrong,
+                said[:1500],
             ]
         shutil.rmtree(cell.where, ignore_errors=True)
         return []
@@ -473,7 +474,10 @@ def _wrong_status(cell, kind, sent, gaps, status, said, began) -> list:
     """128 + the first signal, or of those a millisecond apart, which have no order as the handler is entered. The plain
     exit only for no signal, or for a build that had completed and a first signal sent as `main` returned or later: the
     owner may have left. Then, and before `entry`, a signal has its default action, and one while Python starts can end
-    it with a 1."""
+    it with a 1. A SIGINT `SWALLOWED` is not among them: the first is the next one."""
+    if SWALLOWED.search(said) and signal.SIGINT in sent:
+        at = sent.index(signal.SIGINT)
+        sent, gaps = sent[:at] + sent[at + 1 :], gaps[:at] + gaps[at + 1 :]
     first = sent[: next((at for at, gap in enumerate(gaps[1:], 1) if gap > 0.1), len(gaps))]
     wanted = {128 + int(sig) for sig in first} if sent else {PLAIN[kind]}
     owned = cell.mark.exists() or "Compiling the trace hook" in said
@@ -490,7 +494,7 @@ def _wrong_status(cell, kind, sent, gaps, status, said, began) -> list:
 
 #: A SIGINT inside an import's weakref callback, before `entry`: Python prints it and runs on, as if none had come.
 SWALLOWED = re.compile(
-    r"Exception ignored in: .*KeyedRef.*\nTraceback \(most recent call last\):\n"
+    r"Exception ignored in: .*(?:KeyedRef|_get_module_lock).*\nTraceback \(most recent call last\):\n"
     r'  File "<frozen importlib\._bootstrap>", .*\nKeyboardInterrupt: ?\n'
 )
 

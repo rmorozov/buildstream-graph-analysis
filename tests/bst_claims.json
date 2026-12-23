@@ -132,6 +132,16 @@
       "read": "measured, bst alone, one SIGINT after SigCgt first shows it: 4 of 4 hung at 0 s, 0 of 4 at 0.2 s; the handler is buildstream/_scheduler/scheduler.py:508 (_connect_signals), the jobs' end :517 (_terminate_jobs_real)"
     },
     {
+      "id": "a-sigint-hangs-a-bst-nobody-reads",
+      "claim": "`bst build` hangs on a SIGINT once the pipe its output goes to has no reader; a SIGTERM ends it, also after that SIGINT",
+      "sites": [
+        {"path": "tools/bst_run_wrapped.py", "anchor": "hung on the SIGINT it got, at which `bst` 2.8.2 prints"}
+      ],
+      "confirmed_on": "2.8.2",
+      "confirmed_by": "UX-2683",
+      "read": "measured, bst alone, pipe closed: SIGINT, still there after 12 s; SIGTERM, gone in 0.1 s; SIGINT and 2 s later SIGTERM, gone 0.1 s after the SIGTERM"
+    },
+    {
       "id": "no-buildbox-run-bubblewrap-binary",
       "claim": "no `buildbox-run-bubblewrap` binary ships with BuildStream; only the single-layer `buildbox-run` does",
       "sites": [

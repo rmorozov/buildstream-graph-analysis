@@ -191,6 +191,7 @@ deserves an answer:
 | `BGA_TOKEN_RELAY` | `N@dev:ino`, set by a relay (`bga-token relay N`) on the make it runs: its width and the pipe it hands make, so `bga jobserver doctor` inside a relayed recipe names the relay (`UX-1543`) | `tools/jobserver/client/token.c`, `bga/cli.py` |
 | `BGA_VCPU_SOCK` | the unix socket path `tools/vcpu/payload.c` sends its `charge` line to; default `model/vcpu.sock` in `BST_TRACE_LOG`'s directory, the modelled capture's listener (`UX-2272`) | `tools/vcpu/payload.c` |
 | `BGA_BST_SHIM_RAN` | a shim's directory and pid, set by the shim on the `bst` it starts, under this name and a number for each shim, so that the stop of an interrupted capture knows that `bst` from the wrapper's own services (`UX-1931`, `UX-2531`); plumbing, not a switch | `tools/bst_run_wrapped.py` |
+| `BGA_BST_RECORDED` | a shim's directory, set as above on the one `bst` whose log that shim writes, so that this build is ended when its shim was killed (`UX-2683`); plumbing, not a switch | `tools/bst_run_wrapped.py` |
 | `BGA_CAPTURED_BY` | the pid of the capture a wrapper script runs under and the directory of its records, set on that script: a capture around this one asks it to stop, wherever the script put it, and one inside it records its sessions there (`UX-2531`); plumbing, not a switch | `tools/bst_run_wrapped.py` |
 | `BGA_BST_LOGGED_BY` | the pid of the capture process that logs a `bst` and passes a Ctrl-C on to it, set on that `bst`: a capture around another one neither interrupts it twice nor logs its own lines into the inner log (`UX-2531`); plumbing, not a switch | `tools/bst_run_wrapped.py` |
 
@@ -2209,7 +2210,11 @@ by `tests/unit/test_the_exit_table_derives_from_the_codes.py`.
   in a session of its own (`setsid service &`) is left running and named on
   stderr (`UX-1931`). A process whose parent had left before the first signal
   is neither ended nor named, a `bst` excepted. A `bst` the wrapper comes to
-  after the signal is not started. Under `--bst-patch jobserver` the third Ctrl-C
+  after the signal is not started. A capture that script started has the same
+  time to stop as a `bst` (`UX-2801`). When bga's own `bst`, which records the
+  build under a wrapper, was itself killed (`kill -9`, the kernel's OOM
+  killer), that build is stopped when the wrapper ends or at a Ctrl-C, and the
+  capture exits `1` if the wrapper exited `0` (`UX-2683`). Under `--bst-patch jobserver` the third Ctrl-C
   waits for `bst`'s keeper, which drains the build's tree first (15 s
   measured). A `bst` that writes to your terminal itself (no `--wrapped-log`
   or `--run-dir`) asks what to do at a Ctrl-C, and gets `SIGTERM` instead when

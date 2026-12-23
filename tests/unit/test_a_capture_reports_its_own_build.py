@@ -292,12 +292,13 @@ def test_a_build_no_shim_saw_is_not_called_unstarted(tmp_path):
 
 
 def test_a_second_build_beside_one_that_never_started_is_a_build(tmp_path):
+    """Exit 1: a killed shim fails its capture (UX-2683)."""
     script = "#!/bin/sh\nbst build core.bst &\nuntil [ -e $CELL_MARK.asked ]; do sleep 0.05; done\n"
     script += "bst build two.bst\nkill -KILL $!\nexit 0\n"
     cell, _earlier = _cell(tmp_path, inhibit=True, wrapper=script)
     with cell:
         cell.start()
-        assert cell.wait() == 0 and cell.ended("two.bst") == "completed", cell.said()
+        assert cell.wait() == 1 and cell.ended("two.bst") == "completed", cell.said()
         assert "without running `bst build`" not in cell.said() and "not captured: bst build two.bst" in cell.said()
 
 
@@ -420,12 +421,13 @@ def test_a_script_that_ends_before_its_background_build_starts_keeps_the_log(tmp
 
 
 def test_a_finished_build_no_shim_saw_beside_one_that_waits_is_reported(tmp_path):
+    """Exit 1: a killed shim fails its capture (UX-2683)."""
     script = "#!/bin/sh\nbst build core.bst &\nuntil [ -e $CELL_MARK.asked ]; do sleep 0.05; done\n"
     script += f"{A_SANDBOX_RAN}\n../bin/bst build two.bst\nkill -KILL $!\nexit 0\n"
     cell, _earlier = _cell(tmp_path, inhibit=True, wrapper=script)
     with cell:
         cell.start()
-        assert cell.wait() == 0 and json.loads(cell.out.read_text())["process_count"] == 1, cell.said()
+        assert cell.wait() == 1 and json.loads(cell.out.read_text())["process_count"] == 1, cell.said()
 
 
 def test_a_script_no_shim_heard_of_keeps_what_was_sampled(tmp_path):

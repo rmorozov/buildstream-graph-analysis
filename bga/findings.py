@@ -3761,7 +3761,7 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
     longest = None if capacity_bound else longest
     where = _where_it_stands(longest) if longest else ""
     # UX-2935: where the longest is also the first to fix, one command gets one sentence.
-    both = bool(longest and top) and longest['element_uid'] == top.get('element_uid')
+    both = longest is not None and top is not None and longest['element_uid'] == top.get('element_uid')
     if longest and not both:
         steps.append(
             {

@@ -5,7 +5,7 @@ fourth robustness batch.
 
 ```text
 closed        UX-2683 (a killed shim leaves its build running), UX-2801 (an inner capture gets 2 s to stop)
-filed         UX-2960, UX-2961 (Low, on main too), UX-2962 (Low)
+filed         UX-2960, UX-2961 (Low, on main too), UX-2962 (Low), UX-2963 (Low, on main too)
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
@@ -30,9 +30,12 @@ waits for a capture the script left in the background as it waits for the build.
   Mediums and four Lows in the answers, all fixed; the third found nothing new.
 - **Verifier**: one, on opus. Four holds: a grace cut from 300 s to 2 s when `timeout -k` killed the shim, red lint and record gates, and
   a guard that passed for another reason.
+- **CI**: one new High, on Ubuntu 26.04 alone: a background capture's script that ignores SIGINT held a Ctrl-C for the whole grace. Every
+  cell here had GNU `timeout` in between, which resets the signal. The first answer cost `bst ... | tee` its orderly stop (breaker, two
+  Mediums) and was replaced.
 - **Not run**: a copy-on-write filesystem that refuses a write in place when it is full; the container has none.
 - **Guards**: 38 of 102 cells in the guard file are red on main's code.
-- **Mutations**: 45, each red but one, which is equivalent (`UX-2683`'s Outcome).
+- **Mutations**: 49, each red but one, which is equivalent (`UX-2683`'s Outcome).
 
 ## Agents
 
@@ -42,6 +45,7 @@ waits for a capture the script left in the background as it waits for the build.
 | breaker | opus-5-6 | high | UX-2683 | first code pass: one new High, two Mediums; answered or filed | 148k | 35 | 18.7 m | $2.01 |
 | verifier | opus-5-6 | high | UX-2683 | four holds, all answered | 110k | 35 | 32.5 m | $1.50 |
 | breaker | opus-5-6 | high | UX-2683 | second and third code passes: two Mediums and four Lows fixed, then nothing new | 281k | 34 | 18.4 m | $2.78 |
+| breaker | opus-5-6 | high | UX-2801 | the first answer to CI's High: two Mediums, answer replaced; one Low filed | 98k | 17 | 9.6 m | $0.98 |
 | session | opus-5-6 | unknown | UX-2683 | two rows shaped, built three times over, falsified and closed; three filed | 538k | 144 | 158.6 m | $11.03 |
 
 ## Breaker Lows

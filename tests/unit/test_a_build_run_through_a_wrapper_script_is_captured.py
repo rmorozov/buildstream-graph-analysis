@@ -542,6 +542,29 @@ def test_one_ctrl_c_reaches_a_capture_whose_bst_no_shim_records(tmp_path, wrappe
         assert cell.ended() == ("stopped" if build else ""), cell.said()
 
 
+def test_a_script_that_ignores_ctrl_c_on_purpose_ends_its_step(tmp_path):
+    step = "sh -c ': > $CELL_MARK.step; sleep 3; : > $CELL_MARK.over'\n"
+    with Cell(tmp_path, wrapper=f"#!/bin/sh\ntrap '' INT\n{step}") as cell:
+        cell.start()
+        cell.built(".step")
+        cell.kill(2)
+        cell.wait()
+        assert pathlib.Path(f"{cell.mark}.over").exists(), cell.said()
+
+
+def test_a_capture_below_one_in_the_background_is_told_once(tmp_path):
+    """It ignores SIGINT as the script it is a step of does, and has a build to stop."""
+    with Cell(tmp_path, wrapper="", CELL_SECONDS="50", CELL_STOP_S="4") as cell:
+        _nested(cell, 2, True)
+        outer = cell.project / "wrapper.sh"
+        outer.write_text(outer.read_text().rstrip("\n") + " &\nwait\n")
+        cell.start()
+        cell.built()
+        cell.kill(2)
+        assert cell.wait() == 130 and cell.left() == {}
+        assert cell.ended() == "stopped" and "interrupted again" not in cell.said(), cell.said()
+
+
 @pytest.mark.parametrize("deaf", [False, True])
 def test_what_an_inner_script_started_for_itself_is_left(tmp_path, deaf):
     with Cell(tmp_path, wrapper="") as cell:

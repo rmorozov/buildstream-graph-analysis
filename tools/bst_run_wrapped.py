@@ -41,7 +41,6 @@ import stat
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import weakref
 import zlib
@@ -377,6 +376,9 @@ class _Stop:
         self.told: set = set()  # the recorded builds this stage's signal went to
         self.asked: set = set()  # the captures inside this one it went to
         self.deaf: dict = {}  # each that ignored it, and when it was first seen not to
+        # `bga capture run ... &` in a script ignores SIGINT, and so does all it started that sets no handler
+        self.behind = rest is not None and process_tree.disposes(os.getpid(), signal.SIGINT, "SigIgn")
+        self.unheard: Optional[float] = None  # since when
 
     def running(self) -> list:
         return [] if self.rest is None else [row for row in self.rest() if process_tree.alive(row)]
@@ -429,6 +431,21 @@ class _Stop:
         if self.rest is not None:
             self.ask_each(rows)
 
+    def tell_deaf(self) -> None:
+        """SIGTERM once to the script of a capture in the background, when for `HEARD_S` nothing in its session has heard
+        SIGINT and no capture in it still stops: a `bst` hears it, by its path too, and one that loads soon will."""
+        if not self.behind or self.sig != signal.SIGINT or self.group is None:
+            return
+        session = [pid for pid, row in process_tree.scan().items() if row.sid == self.group and not row.dead]
+        hears = not all(process_tree.disposes(pid, signal.SIGINT, "SigIgn") for pid in session)
+        if hears or any(map(process_tree.answers, self.asked)):
+            self.unheard = None
+        elif self.unheard is None:
+            self.unheard = time.monotonic()
+        elif time.monotonic() - self.unheard >= HEARD_S:
+            self.behind = False
+            signal_build_group(self.proc, signal.SIGTERM)
+
     def ask_each(self, rows: list) -> None:
         """Each live capture inside this one: before its `bst build` too, or over a `bst` no shim records."""
         for _session, capture in self.owner.inner():
@@ -465,6 +482,7 @@ class _Stop:
         def cut() -> bool:
             self.owner.reap()
             self.tell()
+            self.tell_deaf()
             return self.owner.presses > asked or hopeless()
 
         done = drain_until_exit(self.waited, deadline, self.say, cut, begun)
@@ -976,22 +994,6 @@ def _record_build(argv: list[str], shim_dir: str, log_fd: int, inhibit: bool) ->
                 os.pwrite(held, OVER, 0)
 
 
-@contextlib.contextmanager
-def _hearing_sigint():
-    """What starts in here has SIGINT at its default, also under `bga capture run ... &` in a script, which ignores it: in
-    a session of its own only a stop sends it one, and a script that ignored that would hold the stop for its grace."""
-    ignored = (
-        threading.current_thread() is threading.main_thread() and signal.getsignal(signal.SIGINT) == signal.SIG_IGN
-    )
-    if ignored:
-        signal.signal(signal.SIGINT, lambda *_: None)  # an exec sets a handled one back, not an ignored one
-    try:
-        yield
-    finally:
-        if ignored:
-            signal.signal(signal.SIGINT, signal.SIG_IGN)
-
-
 def run_wrapper_command(
     project_dir: str,
     cmd: list,
@@ -1029,8 +1031,7 @@ def run_wrapper_command(
         env["PATH"] = shim_dir + os.pathsep + env.get("PATH", "")
         env[CAPTURE_ENV] = f"{os.getpid()}:{shim_dir}"
         with owner.held():
-            with _hearing_sigint():
-                proc = process_tree.started(subprocess.Popen, cmd, cwd=project_dir, env=env, start_new_session=True)
+            proc = process_tree.started(subprocess.Popen, cmd, cwd=project_dir, env=env, start_new_session=True)
             owner.wrapper, owner.shim = proc, (os.path.join(shim_dir, "bst"), _mark(shim_dir))
             owner.building = True
             sessions = os.path.join(shim_dir, SESSIONS_NAME)

@@ -61,6 +61,20 @@ Pass 3 (head 947319a0a), **new Highs: 0**, all three answered:
 8. **Low · signal** - a SIGHUP after the grace of a stop no signal began never counted. A: the same.
 9. **Low · unrun-mode** - an inner capture under `strace -f` read as stopped, and was not waited for. A: a tracer's stop is a moment.
 
+CI, Ubuntu 26.04, 3 of 3 runners on head b10ef508b:
+
+10. **High · unrun-mode** - under `bga capture run ... &` a script that runs no `bst` inherits SIGINT ignored, so the inner stop's SIGINT
+    ended nothing and the outer one now waited out the whole grace. GNU `timeout` gives the signal its default back, and the guard's
+    cells had one in between; 26.04's does not. A: a capture that ignores SIGINT itself ends its script by SIGTERM once nothing in the
+    script's session has heard SIGINT for 1 s and no capture in it still stops.
+
+Pass 4, on the first answer to 10 (head 3b628f688, SIGINT put back to its default for the script), **new Highs: 0**:
+
+11. **Medium · signal** - the script's `tee` died of the SIGINT too: real `/path/bst build | tee` held 12.1 s of a 12 s grace, 0.3 s on
+    main. A: that answer dropped for the one above; 0.3 s with the summary, 2 layouts.
+12. **Medium · signal** - `/path/bst build & wait` lost its `bst` mid-stop. A: the same.
+13. **Low · signal** - a direct `bga capture run ... -- bst build &` hit while `bst` loads waits out the grace, on main too: `UX-2963`.
+
 Found by its guard: a SIGINT that comes as `sh` forks its next step waits for that step (1 run in 100, one capture or two). The
 2 s sweep hid that for a background capture; now the grace or the next Ctrl-C ends it, as in the foreground.
 
@@ -125,6 +139,7 @@ Each is one edit of `tools/`, then `python -m pytest -n 2` over the whole guard 
 who is waited for   the asked captures not at all; a stopped one too; a traced one not
 who is told         a stopped capture and not its `bst`; SIGINT to one that ignores it; one in the script's group left out; at SIGINT
                     alone; its `bst` at SIGTERM as well; one that catches SIGTERM alone taken for none; a shim that keeps SIGINT ignored
+whose script ends    a deaf script waited for; one with a `bst` or a capture in it; one that ignores SIGINT on purpose, in front
 what is a press     the end of a stop's own grace; every SIGTERM; no signal in the second after a grace
 ```
 

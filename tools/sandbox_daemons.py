@@ -45,7 +45,8 @@ def stat(pid) -> Optional[Stat]:
         word = tail.split()
         own, reaped = int(word[11]) + int(word[12]), int(word[13]) + int(word[14])
         comm = head.partition(b"(")[2].decode("utf-8", "replace")
-        return Stat(comm, int(word[19]), own * TICK_US, reaped * TICK_US, word[0] in (b"Z", b"X"))
+        dead = word[0] in (b"Z", b"X") and int(word[17]) <= 1  # a leader that left its threads running reads Z too
+        return Stat(comm, int(word[19]), own * TICK_US, reaped * TICK_US, dead)
     except (FileNotFoundError, ProcessLookupError):
         return GONE
     except (OSError, ValueError, IndexError):
@@ -100,6 +101,7 @@ class Daemons:
         self.gone_us: dict = {}  # per process: what the children it reaped were last read at
         self.left: dict = {}  # per process: the same of children seen gone since it was last read
         self.under: dict = {}  # per process: the rows it started, listed once a tick
+        self.blind: set = set()  # parents whose children were not all listed this tick
         self.pending: list = []  # rows the file has not taken yet
         self.reads = self.faults = 0
         self.last = self.found = time.monotonic()
@@ -110,10 +112,16 @@ class Daemons:
         self.faults += got is None
         return got
 
-    def _children(self, pid) -> list:
+    def _children(self, pid, parent=None) -> list:
         pids, failed = children(pid)
         self.faults += failed
+        if failed and parent:
+            self._blind(parent)
         return pids
+
+    def _blind(self, parent) -> None:
+        self.blind.add(parent)
+        self.live[parent]["unread"] = None
 
     def _keep(self, pid, got, casd) -> None:
         # `unread` starts at all it had reaped: none of its children is gone yet, so that bounds it.
@@ -127,8 +135,14 @@ class Daemons:
         left = self.left.pop((pid, got.start), 0)
         if left and not got.zombie:  # init may have reaped a zombie's children, and then they are not in what it reaped
             self.gone_us[(pid, got.start)] = self.gone_us.get((pid, got.start), 0) + left
+        if row["unread"] is not None:
+            row["unread"] = self._bound((pid, got.start), row)
         if daemon_of(got.comm) == FUSE and not row["view"]:
             row["view"] = view_of(pid)
+
+    def _bound(self, key, row) -> int:
+        """Too large when a child left since its last look."""
+        return max(0, row["reaped"] - self.gone_us.get(key, 0))
 
     def _find(self) -> None:
         skip, todo = self.skip(), [self.root]  # (pid, start) pairs, never a bare pid
@@ -169,12 +183,14 @@ class Daemons:
 
     def _list_children(self) -> None:
         todo = self._followed()
-        seen = set(todo)
+        seen, self.blind = set(todo), set()
         for parent in todo:  # grows: a wrapper's child is listed in the tick that first sees it
             if daemon_of(self.live[parent]["comm"]) is None:
                 continue  # a sandbox by the name its own parent's listing just read
-            for pid in self._children(parent[0]):
+            for pid in self._children(parent[0], parent):
                 got = self._stat(pid)
+                if got is None:
+                    self._blind(parent)
                 if got is None or got is GONE:
                     continue
                 key, sandbox = (pid, got.start), daemon_of(got.comm) is None
@@ -195,8 +211,8 @@ class Daemons:
             read = self._reread(parent)
             if read is not True:
                 return  # gone: its last bound stands
-            row = self.live[parent]  # a bound already; a child that left since its last look makes it too large
-            row["unread"] = max(0, row["reaped"] - self.gone_us.get(parent, 0))
+            row = self.live[parent]
+            row["unread"] = None if parent in self.blind else self._bound(parent, row)
             looks = [self._reread(key) for key in self.under.get(parent, ()) if key in self.live]
             if None in looks or False not in looks:
                 return

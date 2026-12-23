@@ -26,7 +26,15 @@ ACTOR = r"""
 #include <stddef.h>
 #include <sys/prctl.h>
 #include <sys/syscall.h>
-int main(void) { /* kills on what the doctor says is made only with opens recorded */
+#include <sys/wait.h>
+#include <unistd.h>
+int main(int argc, char **argv) { /* kills on what the doctor says is made only with opens recorded, here and past an exec */
+    int status = 1;
+    if (argc > 1) { /* a program that starts under the filter, and its child */
+        if (fork() == 0) _exit(0);
+        wait(&status);
+        return status;
+    }
     static const int refused[] = {REFUSED};
     enum { N = sizeof(refused) / sizeof(refused[0]) };
     struct sock_filter f[2 * N + 2];
@@ -39,7 +47,8 @@ int main(void) { /* kills on what the doctor says is made only with opens record
     f[at++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
     struct sock_fprog all = {(unsigned short)at, f};
     prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
-    return prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &all) ? 3 : 0;
+    if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &all)) return 3;
+    return execl(argv[0], argv[0], "started", (char *)0);
 }
 """
 
@@ -70,9 +79,11 @@ def test_a_step_that_records_no_opens_makes_none_of_the_others(tmp_path):
     (tmp_path / "actor.c").write_text(ACTOR.replace("REFUSED}", f"{refused}}}"))
     subprocess.run([CC, "-o", tmp_path / "actor", tmp_path / "actor.c"], check=True)
     env = {k: v for k, v in os.environ.items() if not k.startswith("BST_TRACE")}
+    assert subprocess.run([tmp_path / "actor"], env=env).returncode == 0, "the filter ends it with no hook at all"
     env |= {"LD_PRELOAD": str(tmp_path / "hook.so"), "BST_TRACE_LOG": str(tmp_path / "log")}
     assert subprocess.run([tmp_path / "actor"], env=env).returncode == 0
-    assert "\nEND " in (tmp_path / "log").read_text()
+    log = (tmp_path / "log").read_text()
+    assert log.count("START ") == 2 and "\nEND " in log
 
 
 def test_the_doctor_prints_them():

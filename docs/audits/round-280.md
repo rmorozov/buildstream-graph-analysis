@@ -34,7 +34,8 @@ filter must allow. A new relative path costs 0.4 us more, an absolute one 0.1.
   of its own that traps, and a handler that opens files or forks; two Mediums of the third did not (a program that owns `memcpy`
   or `memset`). The last answer, one constant, was read by its guard and the pass's own reproducers, not by a sixth pass.
 - **Codex**: one Medium, met by no pass: the constructor ran the program's own `memcpy` before it was ready, with opens off too
-  (`UX-3010`'s 37). The hook calls none now; a breaker on that diff found no new High.
+  (`UX-3010`'s 37). The hook calls none now; a breaker on that diff found no new High. Its second
+  read found `newfstatat` under the wrong heading in the doctor's list (`UX-3013`): the guard's program met its filter after the hook's start.
 - **Guards**: the auditor questioned three of eighteen; all three were tightened. One test met a new loss by itself, on a
   loaded machine (`UX-3010`'s 30).
 - **The whole suite** before that answer: 24,480 passed, 1 failed, 214 skipped in 37:54; the one reads this document's first commit, so
@@ -42,7 +43,7 @@ filter must allow. A new relative path costs 0.4 us more, an absolute one 0.1.
 - **The hook's own tests**: 145 files; the runs found two tests that read the hook's calls (`close(-1)`, one descriptor more).
 - **CI** ran that file 30 times under load and met an old race in its helper, once: `_kill_at` wrote a kill down after the send, so
   a target's end read 16 us before its kill. Written before it now; with 50 ms put after the send the old order is red, the new green.
-- **Mutations**: 42, all red but one that nothing claims (libc's `snprintf` in END, outside a small stack).
+- **Mutations**: 43, all red but one that nothing claims (libc's `snprintf` in END, outside a small stack).
 
 ## Agents
 

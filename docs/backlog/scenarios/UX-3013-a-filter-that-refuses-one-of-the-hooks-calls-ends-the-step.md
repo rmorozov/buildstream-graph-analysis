@@ -72,5 +72,6 @@ that kills on the second list.
 |---|---|
 | the list forgets `getcwd`; a call moved to the wrong line | `test_every_raw_call_in_the_source_is_named` |
 | the list forgets `kill` | the same |
+| `newfstatat` under opens alone (Codex, on `ded82ce6d`: exit 159 at start under an inherited filter) | `test_a_step_that_records_no_opens_makes_none_of_the_others`, once its program starts under the filter |
 
 **Deviation:** the musl case still ends with 159, as the Acceptance Test's second half allows.

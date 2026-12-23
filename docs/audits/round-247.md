@@ -1,6 +1,6 @@
 # Round 247 - one steward merges the 2026-12-22 batch
 
-Committed on 2026-12-23, started on 2026-12-22, on the lanes' own branches, from main `400aa292e`. Ruslan gave one thread the order, the
+Run on 2026-12-23, started on 2026-12-22, on the lanes' own branches, from main `400aa292e`. Ruslan gave one thread the order, the
 catch-ups and the merges of every lane's pull request, once CI and review are clean.
 
 ```text

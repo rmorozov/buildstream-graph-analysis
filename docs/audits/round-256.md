@@ -1,6 +1,6 @@
 # Round 256 - the byte that says memory binds falls again (UX-2658)
 
-Committed on 2026-12-23, started on 2026-12-22, on `claude/project-thread-4agggf`, base main `8d9647085`. The merge steward's pass over rounds 249
+Run on 2026-12-23, started on 2026-12-22, on `claude/project-thread-4agggf`, base main `8d9647085`. The merge steward's pass over rounds 249
 and 250 together filed the row; it is what is left of the memory pair before Ruslan's full-project build.
 
 ```text

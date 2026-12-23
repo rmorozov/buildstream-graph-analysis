@@ -49,9 +49,11 @@ plus the uncounted line sum to the declared edges.
 and `runtime-depends:`. Against the recorded graph of the incremental freedesktop-sdk capture it reads 653 of 699 build
 edges; the rest come from an include or an option, and the verdict's note says those are not compared.
 
-| mutation | reddens |
+`python3 -m pytest -q -n0 tests/unit/test_build_depends_reaches_the_declared_check.py` prints `8 passed`; under the mutation:
+
+| mutation | output |
 |---|---|
-| `depends:` alone read | 4 of the file's 8 tests |
+| `build-depends` left off the two keys read | 4 failed, 4 passed |
 
 Deviation: the edges an include adds are named in the note, not counted. The tracer has the element files and not the
 recorded graph, so the count would need a second reader.

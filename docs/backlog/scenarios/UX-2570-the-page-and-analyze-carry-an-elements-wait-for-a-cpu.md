@@ -39,9 +39,10 @@ and in `bga analyze`; a capture from an older hook says the wait was not measure
 
 ## Outcome (round 263, 2026-12-23)
 
-The 300-element build, cold:
+`$R` is `.bga/runs/20261223T062136Z` of the walk's 300-element project (`plane2.json` sha256 `e9af795e990ec8d7`); before is main `d2772dcd3`.
 
 ```text
+$ bga analyze $R/run --plane2 $R/plane2.json
 before   88 elements ... median 0.55 cores busy: waiting, not computing
 after    82 elements ... median 0.55 cores busy: waiting for a free core, not idle (36.4 min of wait, 13.1 min of CPU)
           6 elements ... median 0.68 cores busy: waiting, not computing
@@ -50,11 +51,13 @@ after    82 elements ... median 0.55 cores busy: waiting for a free core, not id
 Starved is a wait for a core at least as long as the CPU of the same processes, over at least half of them measured.
 `bga correlate`'s advice, the element's fields and the page's card carry the wait.
 
-| mutation | reddens |
+`python3 -m pytest -q -n0 tests/unit/test_a_starved_element_is_not_called_idle.py` prints `9 passed`; under each mutation:
+
+| mutation | output |
 |---|---|
-| nothing is ever starved | analyze and correlate |
-| a few measured processes are enough | the partly measured element |
-| the unmeasured count left out | the older hook's capture |
+| `core_starved` always false | 2 failed: analyze and correlate |
+| the unmeasured count ignored in it | 2 failed: the partly measured element in both |
+| the unmeasured line left out | 2 failed: the older hook and the partly measured capture |
 
 A capture from an older hook keeps the old sentence and says under it how many elements had no such wait measured; the
 element's fields are absent rather than 0.

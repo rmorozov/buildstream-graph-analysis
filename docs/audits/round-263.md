@@ -19,7 +19,7 @@ first element to shorten      m014 (replays 0.65 s)              m117 (replays 2
 bga whatif --element m051     saves 0.000s                       saves 17.650s at its 4 builders
 first action's saving         1.6 min                            51 s, stopped at the CPU floor
 88 elements, half a core      waiting, not computing             82 waiting for a free core, 6 waiting
-analyze, lines                392                                231
+analyze, lines                392                                230
 bga sweep, lines              613                                27
 declared-against-used         `depends:` only                    653 of 699 recorded build edges (freedesktop-sdk)
 ```

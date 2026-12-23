@@ -50,26 +50,35 @@ byte-identical.
 
 ## Outcome (round 263, 2026-12-23)
 
-The 300-element build at 4 builders x 4 jobs on 4 cores (T_C 295.25 s, T∞ 168.15 s), against the hand replays above:
+`$R` is `.bga/runs/20261223T062136Z` of the walk's 300-element project (`plane2.json` sha256 `e9af795e990ec8d7`); before is main `d2772dcd3`.
 
 ```text
-                      before                         after
-whatif m051           saves 0.000s                   17.650s at its 4 builders; unlimited 0.000s
-whatif m117           5.600s                         20.500s; unlimited 5.600s
-whatif m021           5.600s                         12.250s; unlimited 5.600s
-whatif m014           0.000s                         0.650s; unlimited 0.000s
-first to shorten      m014.bst, by blast radius      m117.bst 20.5 s, m051.bst 17.6 s, m177.bst 17.2 s; together 50.3 s
+$ bga whatif $R/run --element m051.bst          # before
+  Makespan 168.150s -> 168.150s (saves 0.000s)
+$ bga whatif $R/run --element m051.bst          # after
+  At this run's 4 builders: 295.250s -> 277.600s (saves 17.650s)
+  With unlimited builders: 168.150s -> 168.150s (saves 0.000s)
+$ ... --element m117.bst      At this run's 4 builders: 295.250s -> 274.750s (saves 20.500s)
+$ ... --element m021.bst      At this run's 4 builders: 295.250s -> 283.000s (saves 12.250s)
+$ ... --element m014.bst      At this run's 4 builders: 295.250s -> 294.600s (saves 0.650s)
+$ bga analyze $R/run --plane2 $R/plane2.json
+before  Elements most worth optimizing first, by blast radius            (m014.bst first)
+after   20.5 s at most from shortening m117.bst, the largest: builder slots set the wall
 ```
+
+The three figures the walk replayed by hand (17.65, 20.5 and 12.25 s) are the ones printed.
 
 `slot-saving-ranking` replays the 24 longest builds one by one (4 ms a replay here) and takes `blast-radius-ranking`'s
 place on a capacity-bound run only. The page asks the server, or prints the command, where it read the chain's plan.
 
-| mutation | reddens |
+`python3 -m pytest -q -n0 tests/unit/test_a_capacity_bound_run_is_priced_at_its_builders.py` prints `13 passed`; under each mutation:
+
+| mutation | output |
 |---|---|
-| the instant replay given free builders | the what-if's three rows, the ranking |
-| the ranking reversed | the ranking |
-| `at_builders` left off the answer | the what-if's three rows |
-| the page answers a full run from the plan | the page's prefix |
+| `slot_saving.replayed`'s instant run given a million builders | 4 failed: the three what-if rows, the ranking |
+| the ranking sorted smallest first | 1 failed: the ranking |
+| `_price_at_builders` not called | 3 failed: the three what-if rows |
+| `publishedPrefix` answers a capacity-bound page | 1 failed: the page's prefix |
 
 Deviation: the ranking covers the 24 longest builds, so a short build that saves more than all of them would be missed.
 Contention stays unmodelled and the convention says so.

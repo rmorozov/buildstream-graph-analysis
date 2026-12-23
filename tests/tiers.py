@@ -715,6 +715,9 @@ LARGE = (
 )
 
 MEDIUM = (
+    # `UX-2854` and `UX-2848`: one browser boot each. Alone, -n 0: 1.7s and 1.1s.
+    "tests/unit/test_a_page_names_the_run_where_its_reader_is.py",  # 1.7s
+    "tests/unit/test_the_hero_leads_with_the_largest_saving.py",  # 1.1s
     # `UX-2753`: one nested pytest run of two tests. Alone, -n 0: 2.27s.
     "tests/unit/test_one_tests_no_progress_silences_no_other.py",  # 2.3s
     # `UX-1953`: three nested pytest runs, one with `-n 2`. Alone, -n 0: 8.43s.

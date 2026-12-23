@@ -18,6 +18,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 import pytest
@@ -89,19 +90,40 @@ def test_a_waiter_wins_every_token_the_later_the_fewer_are_left(busy):
     assert attached._open(attached._rows(make.ledger)) == 0
 
 
-def test_with_nobody_waiting_the_width_is_whole_and_the_offers_thin_out(busy):
+def _stop_in_an_offer(make, stop_s):
+    """The host keeps the relay off the CPU for `stop_s` while its fourth offer rests in the vault."""
+    seen = len(_times(make, "release"))
+    while len(_times(make, "release")) < seen + 4:
+        time.sleep(0.001)
+    try:
+        os.kill(make.relay.pid, signal.SIGSTOP)
+        time.sleep(stop_s)
+    finally:
+        os.kill(make.relay.pid, signal.SIGCONT)
+
+
+@pytest.mark.parametrize("stop_s", [0, 0.27], ids=["runs", "stopped once"])
+def test_with_nobody_waiting_the_width_is_whole_and_the_offers_thin_out(busy, stop_s):
+    """UX-2763: a busy host may hold the relay off the CPU through one offer, so the usual return is what is bound."""
     make, start, short, turns = busy(), time.time(), 0, 0
+    stopper = threading.Thread(target=_stop_in_an_offer, args=(make, stop_s), daemon=True)
+    if stop_s:
+        stopper.start()
     while time.time() - start < 6:
         make.turn()
         turns += 1
         short += len(make.held) < 3
+    if stop_s:
+        stopper.join(5)
     gone = [t for t in _times(make, "release") if t > start]
     assert 4 <= len(gone) <= 10, f"{len(gone)} offers in 6 s"
     assert all(b - a >= 0.8 for a, b in zip(gone[-3:], gone[-2:], strict=False)), f"the pause did not grow: {gone}"
     assert gone[1] - gone[0] < 0.5, f"the first pause is the longest: {gone}"
     assert short <= 2 * len(gone), f"short of a token on {short} of {turns} turns for {len(gone)} offers"
     back = [min(t for t in _times(make, "acquire") if t >= a) - a for a in gone[:-1]]
-    assert max(back) < 0.2 and min(back) >= 0.029, f"back in the relay after {back} s: a tick is 0.01"
+    usual = sorted(back)[len(back) // 2]
+    assert usual < 0.05 and min(back) >= 0.029, f"back in the relay after {back} s: a tick is 0.01"
+    assert not stop_s or max(back) > 0.2, f"the stop missed its offer: {back}"
 
 
 @pytest.mark.parametrize("audited", ["1", "0"])

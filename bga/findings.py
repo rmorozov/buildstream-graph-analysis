@@ -3610,6 +3610,14 @@ def _longest_on_the_path(result) -> Optional[dict]:
     return max(entries, key=lambda e: e['duration_us'])
 
 
+def _first_elements(result: AnalysisResult, actions: list[dict]) -> tuple[Optional[dict], Optional[dict]]:
+    """`(the chain's longest, the top action)` for the first commands; UX-2841: the replay's element alone where slots rank."""
+    by_slot = next((a for a in actions if a.get('finding_id') == 'slot-saving-ranking'), None)
+    if by_slot:
+        return None, {**by_slot, 'saving_us': by_slot['replayed_delta_us']}
+    return _longest_on_the_path(result), actions[0] if actions else None
+
+
 def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) -> list[dict]:
     """The next commands, chosen by what this run measured.
 
@@ -3633,7 +3641,7 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
     project, in_store = _store_paths(run_dir)
     run = run_token(run_dir)
     actions = headline.get('top_actions') or []
-    top = actions[0] if actions else None
+    longest, top = _first_elements(result, actions)
     steps: list[dict] = []
 
     # UX-261: what the build is *waiting for*, before what is big.
@@ -3643,7 +3651,6 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
     # because that is the one whose duration the wall-clock is made of.
     # It was already computed and already published, and it sat below a
     # list of blast counts.
-    longest = _longest_on_the_path(result)
     if longest:
         share = longest.get('share_of_path')
         steps.append(

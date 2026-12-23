@@ -104,6 +104,30 @@ def _worse_when_shorter():
     return topologies._build(elements, edges, spans, wall_end_us=20 * S, max_jobs=2)
 
 
+def _with_a_cache_job(capacities):
+    """Two builders, 20 builds of 10 s, then `late.bst`: a 9 s pull on CACHE and its 9 s build."""
+    spans = [topologies._span(f"b{i}.bst", i // 2 * 10 * S, 10 * S) for i in range(20)]
+    spans.append(topologies._span("late.bst", 91 * S, 9 * S, kind="PULL", phase="PULL", resources=("CACHE",)))
+    spans.append(topologies._span("late.bst", 100 * S, 9 * S))
+    elements = [
+        topologies._element(uid, requested_target=True) for uid in [f"b{i}.bst" for i in range(20)] + ["late.bst"]
+    ]
+    return topologies._build(elements, [], spans, wall_end_us=109 * S, max_jobs=2, resource_capacities=capacities)
+
+
+def test_every_recorded_resource_is_in_the_replay(tmp_path):
+    analyzer, result = _analyzed(tmp_path, _with_a_cache_job({"PROCESS": 2, "CACHE": 1}))
+    assert diagnose(result)["diagnosis"] == "capacity_bound"
+    priced = edge_whatif.answer(analyzer, result, ["late.bst"], [])["projected"]["at_builders"]
+    assert (priced["baseline_makespan_us"], priced["saving_us"]) == (109 * S, 9 * S)
+
+
+def test_a_replay_that_leaves_a_task_out_is_no_price(tmp_path):
+    analyzer, result = _analyzed(tmp_path, _with_a_cache_job({"PROCESS": 2}))
+    assert "at_builders" not in edge_whatif.answer(analyzer, result, ["b0.bst"], [])["projected"]
+    assert slot_saving.ranking(analyzer.replay_scheduler, {}) == {}
+
+
 def test_a_replay_that_ends_later_says_so(tmp_path):
     analyzer, result = _analyzed(tmp_path, _worse_when_shorter())
     assert diagnose(result)["diagnosis"] == "capacity_bound"

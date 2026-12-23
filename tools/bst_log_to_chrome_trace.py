@@ -650,7 +650,8 @@ class WrapperTraceConverter:
             if native_max_jobs_match:
                 self.bst_native_max_jobs = int(native_max_jobs_match.group(1))
 
-            self.is_bst = " bst " in self.current_cmd or self.current_cmd.startswith("bst ")
+            # UX-2681: `$VENV/bin/bst` is bst too
+            self.is_bst = any(word == "bst" or word.endswith("/bst") for word in self.current_cmd.split())
 
             self.trace_events.append(
                 {

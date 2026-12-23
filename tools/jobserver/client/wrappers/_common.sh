@@ -321,6 +321,7 @@ bga_run_pool() {
     # Set but empty is a `-jN` the shim emptied: the element's width is unknown, so any count is the recipe's cap.
     [ -n "${JOBS-x}" ] || bga_jobs=999999999
     case $bga_jobs in *[!0-9]* | ??????????*) bga_jobs=0 ;; esac
+    bga_count=$bga_jobs
     while [ $# -gt 0 ]; do
         bga_val=999999999
         case $1 in
@@ -334,11 +335,17 @@ bga_run_pool() {
             --pipe | --no-check) ;;
             '' | -*) return 1 ;;
             *)
+                # A make stopped by a signal keeps the tokens it holds: with a width its wrapper relays them.
+                if [ "$1" = make ] && [ "$bga_count" -gt 1 ] && [ "$bga_count" -lt 999999999 ]; then
+                    shift
+                    set -- make "-j$bga_count" "$@"
+                fi
                 unset BGA_WRAPPER_TOOL # the same pid may run this script again: `script a script b ninja`
                 exec "$@" ;;
         esac
         case $bga_val in '' | *[!0-9]* | 0* | 1 | ??????????*) return 1 ;; esac
         [ "$bga_val" -ge "$bga_jobs" ] || return 1
+        [ "$bga_val" -eq 999999999 ] || bga_count=$bga_val
         shift
     done
     return 1

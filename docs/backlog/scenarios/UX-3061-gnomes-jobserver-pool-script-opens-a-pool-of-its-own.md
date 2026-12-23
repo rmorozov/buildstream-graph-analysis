@@ -37,7 +37,7 @@ only a `fifo:` auth would survive. Rewriting the project's variables: they enter
 `Guard:` the peak of twelve jobs under the script, with a pool of 2; the argv the command and the real script receive, per input
 `Mutation:` exec the real script always; take `-j1` as a width; drop the trust check
 `Class:` product
-`Invariant:` tokens in the pool after the command equal tokens before; the command's argv, stdin and exit code are what the
+`Invariant:` tokens in the pool after the command equal tokens before; the command's argv (a `make` gains its `-jN`), stdin and exit code are what the
 script would have given it
 `Proof:` the BuildStream build of UX-3060 reads one pool: peak within it, no `own pool` escape for the element.
 
@@ -49,6 +49,9 @@ script would have given it
   count is a cap. A `JOBS` with a blank or a newline around it is read as its number.
 - Medium (code): `command -v jobserver_pool.py` finds the wrapper where no script exists, then rc 127. Fixed under an auth we
   trust: the command needs no script. Without one it is `mold`'s case too, and stays.
+- Medium (joint, steward): a make under the script that a signal ends kept our tokens, 0 of 3 left, where the script had lost its
+  own. Fixed: `make` gets the call's count, or `JOBS`, as its `-jN`, so its wrapper relays. With neither it is a plain `make`,
+  which loses them on main too: `UX-3066`.
 - Low (code): `--pipe --fifo=x`, which the script refuses, runs the command. Accepted.
 - Medium: the script under itself in one pid read as a re-entry, rc 127. Fixed: the marker goes before the command.
 - Medium: under an fd pair, a command that closes fds, or an absolute ninja 1.13, loses the pool the script's FIFO gave it.
@@ -80,7 +83,7 @@ Under the wrapper, `jobserver_pool.py -j8 ninja` on a pool of 2 peaks at 2 and r
 (`test_one_pool_holds_and_every_token_returns`). In the BuildStream build of `UX-3060` the five elements share one pool: 7 cc1
 at once against 16 with the jobserver off, rc 0.
 
-### Mutations verified red and reverted (8)
+### Mutations verified red and reverted (9)
 
 | # | mutation | reddened |
 |---|---|---|
@@ -92,6 +95,7 @@ at once against 16 with the jobserver off, rc 0.
 | M6 | an emptied `JOBS` read as no width | `test_a_count_below_the_elements_jobs_is_the_recipes_cap` |
 | M7 | a blank beside `JOBS` not read past | `test_a_count_below_the_elements_jobs_is_the_recipes_cap` |
 | M8 | a missing script is always 127 | `test_a_sandbox_without_the_script_runs_the_command` |
+| M9 | `make` gets no width | `test_an_interrupted_make_leaves_the_pool_whole` |
 
 ### Deviation from the Required Fix
 

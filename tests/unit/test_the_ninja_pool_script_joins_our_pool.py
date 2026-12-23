@@ -1,13 +1,16 @@
 """UX-3061: ninja's `jobserver_pool.py` runs its command on our pool, and every call it cannot stand in for itself."""
 
+import fcntl
 import json
 import os
 import subprocess
 import sys
+import termios
+import time
 
 import pytest
 
-from tests import jobserver_peak
+from tests import jobserver_peak, token_fault
 
 WRAPPER = jobserver_peak.WRAPPERS / "jobserver_pool.py"
 #: Prints who ran, its argv and its MAKEFLAGS, and exits 3.
@@ -134,3 +137,52 @@ def test_one_pool_holds_and_every_token_returns(tmp_path, style):
     env.pop("BGA_TOKEN", None)
     top, _widths, left = jobserver_peak.under_make(tmp_path, "jobserver_pool.py -j8 ninja -C .", 2, env, log, style)
     assert (top, left) == ({"fifo": 2, "pipe": 1}[style], 0)
+
+
+@pytest.mark.parametrize("options,jobs", [(["-j3"], None), ([], "3"), ([], None)], ids=["count", "JOBS", "neither"])
+def test_a_make_gets_the_width_its_own_wrapper_relays(stage, monkeypatch, options, jobs):
+    if jobs:
+        monkeypatch.setenv("JOBS", jobs)
+    (stage / "bin" / "make").write_text((stage / "bin" / "tool").read_text())
+    (stage / "bin" / "make").chmod(0o755)
+    monkeypatch.setenv("BST_TRACE_JOBSERVER_SUBPOOL", "off")  # the make wrapper then execs the argv as it came
+    width = ["-j3"] if options or jobs else []
+    assert _run(stage, [*options, "make", "-k", "all"], _pool(stage))[:2] == ["command", [*width, "-k", "all"]]
+
+
+def test_an_interrupted_make_leaves_the_pool_whole(tmp_path):
+    """The recipe carries on: the tokens a stopped make held are the relay's to give back, as the script's own pool
+    was its own to lose."""
+    helper = token_fault.build_helper()
+    if helper is None:
+        pytest.skip("no compiler for the token helper")
+    os.mkfifo(tmp_path / "pool")
+    pool = os.open(tmp_path / "pool", os.O_RDWR | os.O_NONBLOCK)
+    try:
+        os.write(pool, b"+++")
+        names = " ".join(f"t{i}" for i in range(8))
+        (tmp_path / "Makefile").write_text(f"all: {names}\n{names}: ; @echo $@ >> began; sleep 2\n")
+        make_dir = jobserver_peak.client("make").rpartition("/")[0]
+        env = jobserver_peak.clean_env([jobserver_peak.WRAPPERS, make_dir])
+        env |= {"BGA_TOKEN": helper, "MAKEFLAGS": _pool(tmp_path)}
+        with subprocess.Popen([str(WRAPPER), "-j4", "make"], cwd=tmp_path, env=env, start_new_session=True) as proc:
+            began = tmp_path / "began"
+            _until(lambda: began.exists() and len(began.read_text().split()) == 4)
+            proc.terminate()
+            proc.wait(20)
+        _until(lambda: _free(pool) == 3)
+    finally:
+        os.close(pool)
+
+
+def _free(fd):
+    size = bytearray(4)
+    fcntl.ioctl(fd, termios.FIONREAD, size)
+    return int.from_bytes(size, sys.byteorder)
+
+
+def _until(holds, seconds=20):
+    deadline = time.monotonic() + seconds
+    while not holds():
+        assert time.monotonic() < deadline, "never held"
+        time.sleep(0.02)

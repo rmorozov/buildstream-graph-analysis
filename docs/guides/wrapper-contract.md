@@ -69,7 +69,8 @@ in the script's place, so one pool holds; `-j0`, `-j1`, an option it does not
 know or no auth runs the script itself (`UX-3061`). A count below the element's
 `JOBS`, or any count where `JOBS` arrives empty, is the recipe's own cap and runs
 the script too; with no `JOBS` a count is read as a width and not kept, as with
-`ninja -jN`. A sandbox without the script runs the command. The file is sh that Python can also
+`ninja -jN`. A `make` is given that count, or `JOBS`, as its own `-jN`, so that its
+wrapper relays it and an interrupted one leaves no token behind. A sandbox without the script runs the command. The file is sh that Python can also
 read, for a recipe that names an interpreter.
 
 `flto` is a different mechanism: it never holds a token. It strips

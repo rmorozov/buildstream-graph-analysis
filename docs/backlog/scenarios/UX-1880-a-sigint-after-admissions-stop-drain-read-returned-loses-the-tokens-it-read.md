@@ -1,6 +1,6 @@
 # UX-1880: a SIGINT after admission's stop drain read returned loses the tokens it read
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1644` | **Found by:** the round-205 `UX-1644` track's walk, interrupt after a read | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1644` | **Found by:** the round-205 `UX-1644` track's walk, interrupt after a read | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_each_breaker_find_replays_under_the_harness.py` — the pin, flipped when this lands
 

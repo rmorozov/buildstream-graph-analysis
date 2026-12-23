@@ -1,6 +1,6 @@
 # UX-2355: an admission arm hung for 82 minutes on the grant fixture
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-2211` | **Found by:** lane Q's reading, bga-bench run 50519651313, job `probe (grant)` cancelled at the 90 min timeout (CodSpeed x64, 2026-12-19) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:CodSpeed x64
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-2211` | **Found by:** lane Q's reading, bga-bench run 50519651313, job `probe (grant)` cancelled at the 90 min timeout (CodSpeed x64, 2026-12-19) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:CodSpeed x64
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 

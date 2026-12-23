@@ -151,7 +151,6 @@ static const char *g_invocation = NULL;
 #define PATH_MAX 4096  /* not guaranteed by POSIX; glibc's <limits.h> value */
 #endif
 /* UX-3003: how often an opener looks again for a window another holds: an append is over sooner, a write is not waited for. */
-#define KEPT_AFTER 64 /* ... and how many in a row make it a lock whose holder jumped away */
 #ifndef OPEN_TRIES
 #define OPEN_TRIES 200
 #endif
@@ -170,7 +169,6 @@ struct window {
     pid_t pid;
     uint64_t img;
     unsigned long pidns; /* the namespace `pid` is a number in: a pid read in another one names nobody */
-    unsigned failed;     /* openers in a row that found it held: a holder gives it back sooner than so many come */
     int busy;            /* UX-3003: held to append, or to write and empty; whoever finds it held writes its own path */
     int left;            /* the owner's threads that are leaving or have left this memory past their last write */
 };
@@ -372,15 +370,28 @@ static void set_block(const struct in_block *b) {
     t_in_block.at = b->at;
 }
 
+/* Whether what is found may be asking still. A handler on an alternate stack can be above it too, but not this near: its
+ * own frame and the signal's lie between. */
+enum { NEAR = 4096 };
+static int asking(const char *at) {
+    return t_in_block.level == AT_THE_MASK && (at < t_in_block.at || at - t_in_block.at >= NEAR);
+}
+
+/* In the handler of a trapped call of the hook's, for all it can tell: one more trap would end the program here. */
+static int in_a_trap(const char *at) {
+    uint64_t mask = ~(uint64_t)0;
+    return t_in_block.at != NULL &&
+           (asking(at) || (t_in_block.level != AT_THE_MASK &&
+                           (syscall(SYS_rt_sigprocmask, SIG_BLOCK, NULL, &mask, sizeof(mask)) != 0 || (mask >> (SIGSYS - 1) & 1) != 0)));
+}
+
 /* Whoever finds it held looks again for a moment, then goes without. */
 static int take_window(struct window *w) {
     for (int tries = 0; tries < OPEN_TRIES; tries++) {
         if (!__atomic_load_n(&w->busy, __ATOMIC_RELAXED) && !__atomic_exchange_n(&w->busy, 1, __ATOMIC_SEQ_CST)) {
-            __atomic_store_n(&w->failed, 0, __ATOMIC_RELAXED);
             return 1;
         }
     }
-    COUNT(w->failed);
     return 0;
 }
 
@@ -424,12 +435,34 @@ static void record_path(struct window *w, const char *path, char *at) {
 /* UX-865: joined against the opener's own cwd rather than dropped - a compiler handed `-I../staged/include` opens
  * exactly this. A join that fails is counted in `dropped`, and declared-vs-used trusts no truncated read set.
  * UX-3011: the kernel is asked each time: a cache would be one for two processes on one thread-local storage. */
+/* A filter may trap it, and the handler open a relative path: the word of this call alone, for two processes on one
+ * storage make it most of the time. One that finds it goes on where SIGSYS is let in, one deeper. */
+static int read_cwd(char *room, char *at) {
+    static __thread volatile struct in_block t_in_cwd;
+    struct in_block was = {t_in_cwd.at, t_in_cwd.level};
+    uint64_t mask = ~(uint64_t)0;
+    int level = at < was.at ? was.level + 1 : 1;
+    if (was.at != NULL && at >= was.at && at - was.at < NEAR) { /* past a jump */
+        was = (struct in_block){NULL, 0};
+    }
+    if (was.at != NULL && (level > 2 || syscall(SYS_rt_sigprocmask, SIG_BLOCK, NULL, &mask, sizeof(mask)) != 0 ||
+                           (mask >> (SIGSYS - 1) & 1) != 0)) {
+        return 0;
+    }
+    t_in_cwd.level = level;
+    t_in_cwd.at = at;
+    long got = syscall(SYS_getcwd, room, PATH_MAX);
+    t_in_cwd.level = was.level;
+    t_in_cwd.at = was.at;
+    return got > 0 && room[0] == '/'; /* a cwd outside the root reads `(unreachable)/..` */
+}
+
 static void record_joined(struct window *w, const char *path, char *room, char *at) {
     int saved = errno;
-    if (syscall(SYS_getcwd, room, PATH_MAX) > 0 && room[0] == '/' && join_path(room, PATH_MAX, path)) {
+    if (read_cwd(room, at) && join_path(room, PATH_MAX, path)) {
         COUNT(w->relative);
         record_path(w, room, at);
-    } else { /* a cwd outside the root reads `(unreachable)/..` */
+    } else {
         count(w, &w->dropped, at);
     }
     errno = saved;
@@ -707,12 +740,19 @@ static char g_start[32];
 
 /* A small /proc file into `buf`, NUL-ended: raw calls, so a refusal sets no errno a program sees; -1 unread. */
 static long read_proc(const char *path, char *buf, size_t cap) {
-    long fd = syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
+    struct in_block was = {t_in_block.at, t_in_block.level};
+    if (was.at == NULL) { /* a filter may trap these too, and the handler's open ask for a block */
+        set_block(&(struct in_block){(char *)&was, 1});
+    }
+    long n = -1, fd = syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) {
+        n = syscall(SYS_read, (int)fd, buf, cap - 1);
+        syscall(SYS_close, (int)fd);
+    }
+    set_block(&was);
     if (fd < 0) {
         return -1;
     }
-    long n = syscall(SYS_read, (int)fd, buf, cap - 1);
-    syscall(SYS_close, (int)fd);
     buf[n > 0 ? n : 0] = '\0';
     return n;
 }
@@ -1052,17 +1092,17 @@ static void release_signals(const struct held_signals *h) {
     }
 }
 
-/* Whether a block may be tried from `at`, or from the frame `h`, which it is then in; `kept` when the lock seems to be. One
+/* Whether a block may be tried from `at`, or from the frame `h`, which it is then in. One
  * that finds another is a handler that interrupted it, perhaps for a trap; or past a jump, from a frame no lower; or another
  * process on this storage. A trap's handler has SIGSYS blocked, and one more trap would end the program; with SA_NODEFER it
  * goes one deeper. */
-static int enter_block(struct held_signals *h, char *at, int kept) {
+static int enter_block(struct held_signals *h, char *at) {
     struct in_block here = {.at = at != NULL ? at : (char *)h, .level = 1}, was = {t_in_block.at, t_in_block.level};
     uint64_t mask = ~(uint64_t)0; /* the kernel's own never has SIGKILL's bit: a handler that says 0 filled in nothing */
     int above = here.at >= was.at, found = was.at != NULL;
-    int judged = at != NULL && (found || kept);
+    int judged = at != NULL && found;
     h->outer = was;
-    if (judged && !above && (here.level = was.level + 1) > 2) {
+    if (judged && (asking(at) || (!above && (here.level = was.level + 1) > 2))) {
         return 0;
     }
     set_block(&(struct in_block){here.at, AT_THE_MASK}); /* before any call a filter may trap */
@@ -1080,17 +1120,6 @@ static int enter_block(struct held_signals *h, char *at, int kept) {
     return 1;
 }
 
-/* In the handler of a block's trapped call: a call the program's filter traps would end it here. A fork child's first
- * open asks, for its window takes a dozen. */
-static int in_a_trap(const char *at) {
-    uint64_t mask = ~(uint64_t)0;
-    if (t_in_block.at == NULL || at >= t_in_block.at) {
-        return 0;
-    }
-    return t_in_block.level == AT_THE_MASK || syscall(SYS_rt_sigprocmask, SIG_BLOCK, NULL, &mask, sizeof(mask)) != 0 ||
-           (mask >> (SIGSYS - 1) & 1) != 0;
-}
-
 #define LOG_FLAGS (O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC)
 
 /* Each call a block makes is asked first in a form that does nothing and fails, so a filter that traps one enters its
@@ -1105,9 +1134,9 @@ static int hold_block(struct held_signals *h, long nr) {
 }
 
 /* Every block of paths goes between these two. 0 when it must not be tried: the caller says so. */
-static int begin_block(struct held_signals *h, char *at, int kept) {
+static int begin_block(struct held_signals *h, char *at) {
     h->saved_errno = errno;
-    if (enter_block(h, at, kept)) {
+    if (enter_block(h, at)) {
         if (hold_block(h, SYS_writev)) {
             return 1;
         }
@@ -1142,6 +1171,9 @@ static void write_trace_line(const char *event, int with_rusage) {
     if (g_trace_log == NULL) {
         return;
     }
+    struct held_signals h;
+    int saved = errno;
+    enter_block(&h, NULL); /* before the calls that fill the line */
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
     /* UX-379: 160 fitted the six fields `UX-45`/`UX-63` wrote with
@@ -1221,9 +1253,6 @@ static void write_trace_line(const char *event, int with_rusage) {
             len += sizeof(cut) - 1;
         }
     }
-    struct held_signals h;
-    int saved = errno;
-    enter_block(&h, NULL, 0);
     int held = len > 0 && hold_block(&h, SYS_write);
     if (held) {
         int fd = open_log();
@@ -1467,7 +1496,7 @@ static void write_block(struct window *w, char *lines, size_t used, char *at) {
     if (!can_write()) {
         return;
     }
-    if (begin_block(&h, at, 0)) {
+    if (begin_block(&h, at)) {
         write_lines(&h, w, 1, lines, used, 0);
         end_block(&h);
     } else {
@@ -1484,7 +1513,7 @@ static void write_snapshot(struct window *w) {
 /* Writes the window and empties it, every signal held till its lock is given back; 0 when another thread has it. */
 static int write_out(struct window *w, char *at) {
     struct held_signals h;
-    if (!can_write() || !begin_block(&h, at, 0)) {
+    if (!can_write() || !begin_block(&h, at)) {
         return 0;
     }
     int taken = take_window(w);
@@ -1521,7 +1550,7 @@ static void write_alone(struct window *w, unsigned long h, const char *path, siz
     }
     int landed = g_seen != NULL && seen(h, 0);
     struct held_signals held;
-    if (!landed && begin_block(&held, at, __atomic_load_n(&w->failed, __ATOMIC_RELAXED) > KEPT_AFTER)) {
+    if (!landed && begin_block(&held, at)) {
         landed = write_lines(&held, w, 1, (char *)path, len, 1);
         if (landed && g_seen != NULL) {
             seen(h, 1);
@@ -1736,6 +1765,9 @@ static void leave_window(void) {
         return;
     }
     int saved = errno;
+    if (window() == NULL && __atomic_load_n(&g_unplaced, __ATOMIC_RELAXED) != 0) { /* its count is all this child has */
+        place_window((char *)&saved);
+    }
     struct window *w = window();
     if (w != NULL) {
         pid_t self = (pid_t)syscall(SYS_getpid);

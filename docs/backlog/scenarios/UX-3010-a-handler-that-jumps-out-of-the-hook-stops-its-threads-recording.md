@@ -18,7 +18,8 @@ A SIGSYS handler entered from the hook's own `writev`, under a filter that traps
 ## Decision
 
 ```text
-Amended:   v5, after a third pass (24 to 30): the word stays till the mask is back, an append sets it too, and a leave is judged by nothing.
+Amended:   v6, after a fourth pass (31 to 35): END is made inside its block, `getcwd` has a word of its own, no lock is counted as kept.
+           v5, after a third pass (24 to 30): the word stays till the mask is back, an append sets it too, and a leave is judged by nothing.
            v4, after two code passes with new Highs (`UX-1905`): 5 asked the kernel for SIGSYS's handler, then for a filter, and let
            SIGSYS in; each question ended a program that main does not. v2, after the design pass: 4 asks with the log's own
            flags and believes only a refusal; nothing is mapped (`UX-3012`).
@@ -42,7 +43,8 @@ Route:     Three rows, one cause: `g_in_hook` skips an open, unsaid, whenever an
               a handler that interrupted it, or another process on this storage: it goes one deeper and no further. In both, a
               thread that has SIGSYS blocked may be a trap's handler or past its jump, and the kernel would end the program at one
               more trap: no block. Nor where the block found was asking for the mask, or got an answer no kernel gives (a handler
-              that says 0 fills nothing in). A lock found taken 64 times running is another thread's jump: judged the same. The
+              that says 0 fills nothing in), unless this one is within 4 KiB above it, too near for a signal's frame. The hook's own
+              reads of /proc and the making of END are inside the word too; `getcwd` has one of its own, judged the same. The
               loss goes to `dropped` and to a slot of the sandbox's table, which the next block says as it says the refused file. A
               fork child whose first open is in such a handler gets no window there. A process that leaves is refused nothing,
               as before this row. No call is made that the hook did not make already, and no mask is changed to ask.
@@ -70,8 +72,10 @@ Proof:     "is this path recorded?" - its hash, stored by the lock's holder afte
 Residual:  a jump in the append keeps the lock for good: one block a path from there. A trapped `rt_sigpending` or
              `rt_sigtimedwait` (only past `ulimit -f` or with SIGXFSZ blocked) still runs its handler with the mask held.
              A program that jumps out of a block or an append and has SIGSYS blocked, or that jumped out of the question about the
-             mask and opens only from deeper frames, writes no block until it leaves; processes on one storage may refuse
-             each other's (4 of 12,000 opens): `dropped` says each.
+             mask or of two blocks and opens only from deeper frames (or, for the question, 4 KiB above), writes no block until it
+             leaves; processes on one storage may refuse each other's (two: 4 of 12,000 opens; three: up to 25 of 6,000): `dropped`
+             says each. A fork child that opens only in such a handler and exits there is said by the table alone. A filter that
+             traps both `getcwd` and `rt_sigprocmask`, with a handler that opens a relative path, ends the program.
              A trap in a call of the hook's as it leaves, met in the handler of another, ends the program as on main (`UX-3100`). An async `kill -SEGV` whose handler jumps out of a block keeps its mask.
              `getcwd` is made at every relative open, so a filter set after the first that kills it ends the step (`UX-3013`).
 Split:     one track, the session's own: hook.c is one function family
@@ -134,6 +138,16 @@ Third code pass, on `f2ecbcdbc` (a fresh reader, opus), **new Highs: 4**. A: 5 v
 30. High · signal · new · Found by the guard itself on a loaded machine: a jump at the question about the mask, and no block from a deeper
    frame of the hook's own again: 9,891 of 15,044 relative paths gone, said by `dropped`. A: the frame is where the program called.
 
+Fourth code pass, on `d7e36d622` (a fresh reader, opus), **new Highs: 4**. A: 5 v6:
+
+31. High · unrun-mode · new · A handler of a trapped `getcwd` that opens a relative path: exit 159, or no end with SA_NODEFER.
+32. High · unrun-mode · new · END was composed before its block: a handler's open there asked for a block. A: also around the hook's /proc
+   reads, where main dies too.
+33. High · signal · new · A handler of the trapped question on a stack above the block asked again, for above meant past a jump.
+34. High · identity · new · 26 again, from a stack above the block.
+35. Medium · scale · new · 64 openers in a row find the lock taken wherever its holder is preempted, so threads with every signal blocked
+   lost up to 88,286 of 96,000 paths, said. A: nothing is counted; the program it saved, a lock kept by another thread's jump, dies on main.
+
 ## Required Fix
 
 The thread goes on recording, or the log says it stopped, and it keeps its own signal mask.
@@ -168,7 +182,6 @@ A jump in the append itself keeps the lock: such a run writes up to 14,900 block
 
 ### Mutations verified red and reverted
 
-| the flag back; signals not held | `test_a_handler_that_jumps_out_of_the_hook_loses_no_path`, 2 to 4 cells and more |
 | mutation | reddened |
 |---|---|
 | the flag back; signals not held; a found block never over | `test_a_handler_that_jumps_out_of_the_hook_loses_no_path`, 2 to 4 cells and more |
@@ -176,9 +189,11 @@ A jump in the append itself keeps the lock: such a run writes up to 14,900 block
 | nothing asked first; asked without the log's flags; any answer believed | `test_a_trapped_block_leaves_the_mask_..`, 2 to 4 cells |
 | a found block not looked at; the mask not read; no answer or the question itself unsaid; as deep as it goes; END in no block | `test_a_filter_ends_no_program_it_did_not_end_before`, `test_a_filter_on_the_mask_after_a_jump_ends_no_program`, 2 to 7 cells |
 | the word gone before the mask is back; a handler's 0 believed | `test_a_handler_that_says_the_mask_was_set_ends_no_program` |
-| the block below forgotten | `test_a_handler_on_a_stack_above_the_block_ends_no_program` |
+| the block below forgotten; above is past a jump, asking or not; no trap above | `test_a_handler_on_a_stack_above_the_block_ends_no_program` |
 | a trapped handler's child given a window | `test_a_handler_that_forks_ends_no_child` |
-| no word in an append; a kept lock not counted; the block's own frame | `test_a_lock_left_by_a_jump_ends_no_program`, one cell each |
+| no word in an append; the block's own frame | `test_a_lock_left_by_a_jump_ends_no_program`, one cell each |
+| the word of `getcwd` not looked at; its mask not read | `test_a_relative_open_in_the_handler_of_a_trapped_getcwd_ends_no_program` |
+| END composed before its block | `test_a_handler_that_opens_files_while_the_end_line_is_made_ends_no_program` |
 | the leaver refused | `test_a_jump_with_sigsys_blocked_loses_no_path_unsaid` |
 | a lost block unsaid | `test_a_handler_of_a_trapped_call_opens_files_and_returns`, 4 cells in all |
 | no mark in the window | `test_a_kept_lock_costs_a_block_a_path_and_not_one_an_open` |

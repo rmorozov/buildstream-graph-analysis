@@ -102,7 +102,7 @@ static void sys_forks(int sig) { /* the child's first open wants a window of its
 }
 static void sys_opens(int sig) {
     char path[256];
-    pattern = "/no/";
+    if (strcmp(pattern, "no/")) pattern = "/no/";
     for (int i = 0; i < 30; i++) {
         name(path, sig == SIGSYS ? 'h' : 'x', i);
         open(path, O_RDONLY);
@@ -218,6 +218,13 @@ int main(int argc, char **argv) {
         sigaction(SIGSYS, &act, NULL);
         opens('p', 0);
         traps(SYS_rt_sigprocmask, 0, atoi(argv[4]));
+        opens('q', 0);
+        return 0;
+    }
+    if (!strcmp(how, "trap-any")) { /* and leaves by `return`: the hook's END meets it too */
+        on(SIGSYS, sys_opens, argc > 5 ? SA_NODEFER : 0);
+        opens('p', 0);
+        traps(atoi(argv[4]), 0, 0);
         opens('q', 0);
         return 0;
     }
@@ -395,6 +402,18 @@ def test_a_handler_that_says_the_mask_was_set_ends_no_program(built, tmp_path, h
     assert "\nEND " in text
 
 
+@pytest.mark.parametrize("nodefer", [[], ["nodefer"]], ids=["", "SA_NODEFER"])
+def test_a_relative_open_in_the_handler_of_a_trapped_getcwd_ends_no_program(built, tmp_path, nodefer):
+    _, entry, text, _ = run(built, tmp_path, "trap-any", 5, "no/", number_of("getcwd"), *nodefer)
+    assert "\nEND " in text and entry["dropped"] > 0
+
+
+def test_a_handler_that_opens_files_while_the_end_line_is_made_ends_no_program(built, tmp_path):
+    """`close` is trapped at each of its /proc files, and the window has no room."""
+    _, _, text, _ = run(built, tmp_path, "trap-any", 5, "/no/", number_of("close"), hook="small")
+    assert "\nEND " in text
+
+
 def test_a_handler_that_forks_ends_no_child(built, tmp_path):
     run(built, tmp_path, "trap-forks", 5, "/no/")
 
@@ -405,7 +424,6 @@ KEPT = r"""
 #include <fcntl.h>
 #include <linux/filter.h>
 #include <linux/seccomp.h>
-#include <pthread.h>
 #include <setjmp.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -453,7 +471,6 @@ int main(void) {
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
     };
     struct sock_fprog all = {4, f};
-    pthread_t other;
     if (setjmp(back) == 0) armed = 1, open("/no/a", O_RDONLY);
     if (atoi(getenv("AT")) == 2 && setjmp(back) == 0) armed = 2, calls_writev("many"); /* both jumps, and no filter */
     if (atoi(getenv("AT")) == 2) return chdir("/") || calls_writev("relative") != NULL ? 98 : 6; /* deeper in the hook */
@@ -462,24 +479,22 @@ int main(void) {
     prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
     if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &all)) return 99;
     if (!atoi(getenv("AT"))) return calls_writev(NULL) != NULL ? 98 : 6;
-    pthread_create(&other, NULL, calls_writev, "many");
-    pthread_join(other, NULL);
-    return 6;
+    return 96;
 }
 """
 
 
-@pytest.mark.parametrize("thread", ["0", "1", "2"], ids=["the same thread", "another", "no filter"])
-def test_a_lock_left_by_a_jump_ends_no_program(built, tmp_path, thread, monkeypatch):
+@pytest.mark.parametrize("how", ["0", "2"], ids=["the program's own trap", "no filter"])
+def test_a_lock_left_by_a_jump_ends_no_program(built, tmp_path, how, monkeypatch):
     """Every path is then a block of its own: also one opened in the handler of the program's own trapped call.
 
     With no filter none is lost, though a second jump left the word where nothing may be asked."""
     (tmp_path / "own.c").write_text(KEPT)
-    argv = [CC, "-O1", "-w", "-fno-builtin", "-U_FORTIFY_SOURCE", "-rdynamic", "-pthread"]
+    argv = [CC, "-O1", "-w", "-fno-builtin", "-U_FORTIFY_SOURCE", "-rdynamic"]
     subprocess.run([*argv, "-o", tmp_path / "own", tmp_path / "own.c", "-ldl"], check=True)
-    monkeypatch.setenv("AT", thread)
+    monkeypatch.setenv("AT", how)
     logged = log_of_own(built / "whole.so", tmp_path, 6)
-    assert thread != "2" or {f"/no/c{i:02d}" for i in range(100)} <= set(logged)
+    assert how != "2" or {f"/no/c{i:02d}" for i in range(100)} <= set(logged)
 
 
 ABOVE = r"""
@@ -497,6 +512,8 @@ ABOVE = r"""
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/syscall.h>
+#include <sys/wait.h>
+#include <unistd.h>
 static long (*real)(long, ...);
 static volatile int calls = -1, at, fired;
 static char *room;
@@ -510,20 +527,30 @@ long syscall(long nr, ...) { /* a signal just before the hook's `at`th call */
     if (calls >= 0 && calls++ == at) fired = 1, raise(SIGUSR1);
     return real(nr, a[0], a[1], a[2], a[3], a[4], a[5]);
 }
-static void opens(int sig) { open(sig == SIGSYS ? "/no/sys" : "/no/usr", O_RDONLY); }
+static int fresh, bad;
+static void opens(int sig) {
+    char path[] = "/no/sys00";
+    int status = 0, child = getenv("FORKS") ? fork() : -1;
+    path[7] = '0' + fresh / 10 % 10, path[8] = '0' + fresh++ % 10;
+    if (child <= 0) open(sig == SIGSYS ? path : "/no/usr", O_RDONLY);
+    if (child == 0) _exit(0);
+    if (child > 0) waitpid(child, &status, 0);
+    bad |= status;
+}
 static void *thread(void *arg) {
     char path[] = "/no/a0";
     stack_t above = {.ss_sp = room + (3 << 18), .ss_size = 1 << 18};
     sigaltstack(&above, NULL);
     for (calls = 0; path[5] < 'z'; path[5]++) open(path, O_RDONLY);
     calls = -1;
+    fired |= at < 0;
     return arg;
 }
 int main(int argc, char **argv) {
     struct sigaction act = {.sa_handler = opens, .sa_flags = SA_ONSTACK};
     struct sock_filter f[] = {
         BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
-        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_writev, 0, 1),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, atoi(getenv("NR")), 0, 1),
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_TRAP),
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
     };
@@ -540,17 +567,21 @@ int main(int argc, char **argv) {
     pthread_attr_setstack(&attr, room, 1 << 18);
     pthread_create(&made, &attr, thread, NULL);
     pthread_join(made, NULL);
-    return fired ? 6 : 98;
+    return bad ? 97 : fired ? 6 : 98;
 }
 """
 
 
-def test_a_handler_on_a_stack_above_the_block_ends_no_program(built, tmp_path, monkeypatch):
+@pytest.mark.parametrize("call, forks", [("writev", ""), ("rt_sigprocmask", ""), ("writev", "1"), ("close", "1")])
+def test_a_handler_on_a_stack_above_the_block_ends_no_program(built, tmp_path, monkeypatch, call, forks):
     """Its frame is higher than the block it interrupted, as one past a jump is; the block goes on."""
     (tmp_path / "own.c").write_text(ABOVE)
     argv = [CC, "-O1", "-w", "-rdynamic", "-pthread", "-o", tmp_path / "own", tmp_path / "own.c", "-ldl"]
     subprocess.run(argv, check=True)
-    for at in range(8):
+    monkeypatch.setenv("NR", number_of(call))
+    if forks:
+        monkeypatch.setenv("FORKS", forks)
+    for at in range(8) if (call, forks) == ("writev", "") else [-2]:
         monkeypatch.setenv("AT", str(at))
         log_of_own(built / "small.so", tmp_path, 6)
 

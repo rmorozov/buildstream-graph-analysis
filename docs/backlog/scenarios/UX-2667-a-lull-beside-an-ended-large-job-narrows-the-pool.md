@@ -112,6 +112,7 @@ width, where a wait may end at any time because main would not have waited. 3 to
 memory stress projects, and the longest stood narrow for 18 s. None is a host where the case costs builds.
 
 Drivers: `/mnt/project-files/memory-gate-round-273/`.
+The commands, their arguments and their output: [round 273's runs](../../audits/round-273.md#runs).
 
 ## Required Fix
 

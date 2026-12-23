@@ -83,6 +83,36 @@ unset, --bst-patch jobserver                       4             5         45.2 
 The one reading of 5 compilers is one sample of 1,040; the rest are 4 or fewer. One build each, so the seconds are not a
 comparison.
 
+### How it was read
+
+A copy of `examples/19-recc-cache-only` whose `giant.bst` drops `RECC_CACHE_ONLY` and `RECC_CACHE_UPLOAD_LOCAL_BUILD` and gains
+`config: digest-environment: RECC_REMOTE_PLATFORM_chrootRootDigest` on its `toolchain.bst` dependency, so recc calls
+`Execute()`; the row's `RECC_USE_JOBSERVER` goes beside `RECC_SERVER`. An empty cache each time; `off` in place of `auto`, or
+`--bst-patch jobserver`, for those rows:
+
+```text
+$ python3 watch.py watch.txt &
+$ bga capture run --jobserver auto --recc-metrics redirect --raw-log x.raw --run-dir run . x.json -- bst --option recc on build all.bst
+$ kill %1; python3 -c 'import json; print(json.load(open("x.json"))["jobserver_pool"]["conservation"])'
+{'balanced': True, 'unknown': None, 'ceiling': 4, 'pool': 0, 'vault': 0, 'lent': 0, 'debt': 0, 'holders': 0, 'outstanding': 0, 'surplus': 0}
+```
+
+`watch.py`, less two columns no table here uses, reads the whole of `/proc` every 50 ms; a compiler is a process whose name in `/proc/PID/stat` starts with `cc1`,
+a recc one whose name holds `recc`, and each column is the largest count in one sample:
+
+```text
+import os, sys, time
+out = open(sys.argv[1], "w")
+while True:
+    names = []
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try: stat = open(f"/proc/{pid}/stat").read()
+        except OSError: continue
+        names.append(stat[stat.index("(") + 1 : stat.rindex(")")])
+    print(sum(n.startswith("cc1") for n in names), sum("recc" in n for n in names), file=out, flush=True)
+    time.sleep(0.05)
+```
+
 **Mutations**, on the guard's 6 cells:
 
 ```text

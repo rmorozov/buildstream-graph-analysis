@@ -109,6 +109,17 @@ def make_tmpdir(tmp_path_factory):
         yield
 
 
+@pytest.fixture(autouse=True)
+def progress_switch():
+    """`UX-2753`: `--no-progress` writes `os.environ`, so an in-process `main` would silence every later test here."""
+    before = os.environ.get("BGA_NO_PROGRESS")
+    yield
+    if before is None:
+        os.environ.pop("BGA_NO_PROGRESS", None)
+    else:
+        os.environ["BGA_NO_PROGRESS"] = before
+
+
 # UX-264: where the one DOM shim lives, as an absolute file URL.
 #
 # The viewer harnesses run `node -e` in a subprocess, and several of

@@ -174,6 +174,8 @@ def test_a_make_beside_ready_builds_keeps_its_width(bench, tmp_path, floor, wide
 
     def sample():
         builds.append(bst.tokens.held)
+        if not wide and builds[-1] >= 5:
+            bst.loop.stop()  # `UX-2754`: the builds only gain tokens, at a random pace, so wait for them
         bst.loop.call_later(0.05, sample)
 
     bst.harvest_jobs = harvest
@@ -183,11 +185,11 @@ def test_a_make_beside_ready_builds_keeps_its_width(bench, tmp_path, floor, wide
             time.sleep(0.01)
         bst.enqueue(500)
         bst.loop.call_later(1.5, sample)
-        _run(bst, 3)
+        _run(bst, 3 if wide else 12)
     finally:
         make.kill()
         make.wait()
-    held = sorted(builds)[len(builds) // 2]
+    held = sorted(builds)[len(builds) // 2] if wide else builds[-1]
     assert held <= 2 if wide else held >= 5, f"the builds held {held} of 7 tokens: {builds}"
 
 

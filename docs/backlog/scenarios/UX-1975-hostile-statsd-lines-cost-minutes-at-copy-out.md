@@ -43,15 +43,37 @@ The 16 MiB hostile file reads within 2x a valid one; a mutation removing the bou
 
 ## Outcome (session, 2026-12-23)
 
-**Premise:** held, 37 s for 16 MiB at the base.
+**Premise:** held, up to 32 s for 16 MiB at the base.
 
 ### After
 
-CPU for one 16 MiB file, this container:
+CPU seconds of `parse_statsd` for one 16 MiB file of each shape in `HOSTILE`,
+`tests/unit/test_a_recc_line_moves_its_own_counter.py`, one line repeated; `valid` is its `RECC_LINES`. Base is main `9e0bfe06b` with
+that test file copied in. Python 3.13, 4-core container:
 
 ```text
-valid 1.14 s   tagged 1.17   glued 1.79   open tags 0.37   cuts 0.56   torn 0.81   far value 0.42   names 0.24   no end 0.86
+$ PYTHONPATH=. python3 - <<'PY'
+import time
+from tests.unit import test_a_recc_line_moves_its_own_counter as t
+for name, line in {"valid": t.RECC_LINES.format(t=""), **t.HOSTILE}.items():
+    lines = (line + "\n").splitlines(True) * ((16 << 20) // (len(line) + 1))
+    start = time.process_time()
+    t.recc_cost.parse_statsd(lines)
+    print(f"{name:14} {time.process_time() - start:6.2f} s", flush=True)
+PY
+                  here     base
+valid            1.08 s   1.14 s
+glued            1.13 s  24.34 s
+glued_tags       1.13 s  19.06 s
+open_tags        0.30 s  26.39 s
+torn             0.58 s   0.66 s
+cuts             0.32 s  30.74 s
+one_far_value    0.34 s  32.20 s
+values_no_end    0.47 s   0.15 s
+names            0.18 s   0.22 s
 ```
+
+The slowest is 1.05x the valid file, under the 2x asked.
 
 ### Mutations verified red and reverted (1)
 
@@ -61,5 +83,5 @@ valid 1.14 s   tagged 1.17   glued 1.79   open tags 0.37   cuts 0.56   torn 0.81
 
 ### Deviation from the Required Fix
 
-The guard reads CPU time against a valid file (under 6x, 1.6x here), not a counter of steps: the counter stayed green under a scan
+The guard reads CPU time against a valid file (under 6x, for a shared runner's noise), not a counter of steps: the counter stayed green under a scan
 repeated inside a step.

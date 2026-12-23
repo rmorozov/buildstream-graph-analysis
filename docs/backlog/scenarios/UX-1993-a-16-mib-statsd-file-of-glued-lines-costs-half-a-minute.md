@@ -39,11 +39,11 @@ The r3.py glued file reads in under 3 s, N such files in under a stated total, a
 
 ## Outcome (session, 2026-12-23)
 
-**Premise:** held, 29.5 s at the base.
+**Premise:** held, 24.34 s at the base.
 
 ### After
 
-The glued 16 MiB file takes 1.79 s of CPU against 1.14 s for a valid one (`UX-1975`'s table).
+The glued 16 MiB file takes 1.13 s of CPU against 1.08 s for a valid one; `UX-1975`'s Outcome has the command and the table.
 
 ### Mutations verified red and reverted (2)
 

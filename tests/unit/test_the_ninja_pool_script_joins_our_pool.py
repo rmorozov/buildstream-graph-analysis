@@ -155,7 +155,7 @@ def test_an_interrupted_make_leaves_the_pool_whole(tmp_path):
     was its own to lose."""
     helper = token_fault.build_helper()
     if helper is None:
-        pytest.skip("no compiler for the token helper")
+        pytest.skip("no C compiler on PATH")
     os.mkfifo(tmp_path / "pool")
     pool = os.open(tmp_path / "pool", os.O_RDWR | os.O_NONBLOCK)
     try:

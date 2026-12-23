@@ -11,3 +11,4 @@
 | 258 | architect | opus-5-6 | UX-2393 | 408k | 33 | 42 m | $3.18 | redesigned after two passes with a High (UX-1905), and its rule turned round after the third | its 800-cell matrix held no job that writes to stderr |
 | 258 | breaker | opus-5-6 | UX-2393 | 252k | 46 | 25.9 m | $2.60 | code pass 3: 2 Highs, 1 Medium in the redesign; pass 4: none | main crashes on the filing's cells, so a refused pair is compared with no auth word |
 | 258 | session | opus-5-6 | UX-2672, UX-2390..2393 | 929k | 237 | 170.4 m | $20.33 | designed, built, answered every finding, closed | a rig's unknown arm name ran with no preload and read as a pass |
+| 258 | breaker | opus-5-6 | UX-2672 | 84k | 16 | 6.1 m | $0.92 | code pass 5, the wait reset: no High, 2 Lows | the protocol dates a wait from a dry pipe, the comment from make's demand |

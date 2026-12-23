@@ -3689,11 +3689,19 @@ def _capacity_opening(result: AnalysisResult, top: dict, run: str) -> list[dict]
     return [
         {
             'id': 'sweep-the-capacity' if fix['argv'] == ('sweep',) else 'build-it-wider',
-            'reason': f"This build is capacity-bound. {fix['step']}.",
+            'reason': f"This build is capacity-bound: {fix['step']}.",
             'argv': ['bga', *fix['argv'], run],
             'follows_from': top.get('finding_id') or 'headline.top_actions',
         }
     ]
+
+
+def _first_elements(result: AnalysisResult, actions: list[dict]) -> tuple[Optional[dict], Optional[dict]]:
+    """`(the chain's longest, the top action)` for the first commands; UX-2841: the replay's element alone where slots rank."""
+    by_slot = next((a for a in actions if a.get('finding_id') == 'slot-saving-ranking'), None)
+    if by_slot:
+        return None, actions[0] if actions[0].get('element_uid') else by_slot
+    return _longest_on_the_path(result), actions[0] if actions else None
 
 
 def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) -> list[dict]:
@@ -3721,7 +3729,7 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
     project = os.path.abspath(project) if project else project
     run = run_token(run_dir)
     actions = headline.get('top_actions') or []
-    top = actions[0] if actions else None
+    longest, top = _first_elements(result, actions)
     steps: list[dict] = []
 
     # UX-261: what the build is *waiting for*, before what is big.
@@ -3732,9 +3740,9 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
     # It was already computed and already published, and it sat below a
     # list of blast counts.
     capacity_bound = headline.get('diagnosis') == DIAGNOSIS_CAPACITY_BOUND
-    opening = _capacity_opening(result, top or {}, run) if capacity_bound else []
+    opening = _capacity_opening(result, actions[0] if actions else {}, run) if capacity_bound else []
     steps.extend(opening)
-    longest = None if capacity_bound else _longest_on_the_path(result)
+    longest = None if capacity_bound else longest
     if longest:
         share = longest.get('share_of_path')
         steps.append(

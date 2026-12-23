@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from bga import edge_whatif, findings, slot_saving, sweep_curve
-from bga.findings import MAX_JOBS_ROWS_SHOWN, _max_jobs_advice_detail, compute_findings, diagnose
+from bga.findings import MAX_JOBS_ROWS_SHOWN, _max_jobs_advice_detail, compute_findings, compute_next_steps, diagnose
 from bga.report.text import _SWEEP_FIRST_ROWS, _priced_fixes, _sweep_rows_shown
 from bga.whatif import CONVENTION, CONVENTION_AT_BUILDERS, render
 from tests.fixtures import topologies
@@ -159,6 +159,15 @@ def test_no_other_finding_prices_or_ranks_the_chain(full):
     assert "why_none" in table["step"]
     assert "fixing it shortens the path by 2.0 s" in table["detail"][0]
     assert not any("saves" in line or "no room left" in line for line in table["detail"])
+
+
+def test_the_next_command_is_for_the_element_the_replay_names(full):
+    _, result = full
+    steps = compute_next_steps(result)
+    assert [s["argv"][2] for s in steps if s["argv"][1] == "blast"] == ["big.bst"]
+    # UX-2921: no recommendation was measured, so the first action is the sweep, and it opens the commands too.
+    assert [s["argv"][1] for s in steps[:2]] == ["sweep", "blast"]
+    assert "worth 9.0 s" in steps[1]["reason"]
 
 
 def test_the_teams_units_price_the_replayed_savings(full):

@@ -24,7 +24,8 @@ gap: `_Stop.running` holds the shims' records and not the captures that `ask` si
 Route:     A stop waits for each capture it has asked as for each recorded build, in each of its stages, and asks at SIGTERM
            too. A capture that ignores SIGINT, as one in a script's background does, is asked by SIGTERM: its own stop then
            begins with a SIGINT to its build. A shim that records a build takes SIGINT back, so the ask reaches a `bst`
-           behind any number of them.
+           behind any number of them. A capture that is stopped (SIGSTOP, SIGTTOU) hears nothing: it is not waited for, and
+           its `bst` is told directly.
 Rejected:  Adding inner captures to the recorded builds: a build's whole tree is ended with it, an inner capture's is its own.
            A longer sweep for all: a stray process that ignores SIGTERM would hold up every Ctrl-C.
 Files:     tools/bst_run_wrapped.py
@@ -35,6 +36,18 @@ Class:     product (R4)
 Invariant: One counted Ctrl-C is at most one signal to each `bst`, and a capture that was asked has the grace or the next one.
 Proof:     "does it ignore SIGINT": the kernel's `SigIgn` of that process, read when the signal is sent.
 ```
+
+## Attacks
+
+Breaker, on the design and its prototype (opus, 2026-12-23), **new Highs: 0** here (`UX-2683` holds the pass).
+
+1. **Medium · signal** - a stopped inner capture in the background held a Ctrl-C for the whole grace, its `bst` told nothing. A: the
+   Route's last sentence.
+2. **Low · ordering** - a background `bst` hit while it loads prints no summary, as one in the foreground. Accepted.
+3. No `bst` got two signals for one press in 19 layouts: `nohup`, `setsid`, `timeout`, traps, three deep.
+
+Found by its guard: a SIGINT that comes as `sh` forks its next step waits for that step (1 run in 100, one capture or two). The
+2 s sweep hid that for a background capture; now the grace or the next Ctrl-C ends it, as in the foreground.
 
 ## Required Fix
 

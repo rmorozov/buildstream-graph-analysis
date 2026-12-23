@@ -525,6 +525,8 @@ def test_one_ctrl_c_reaches_a_capture_whose_bst_no_shim_records(tmp_path, wrappe
         outer.write_text(text.rstrip("\n") + (" &\nwait\n" if behind else "\n"))
         cell.start()
         cell.built(".core.bst" if build else ".step")
+        # a SIGINT as `sh` forks its step waits for that step, one capture or two
+        until(lambda: build or any(line.startswith("sleep 500") for line in tagged(cell.tag).values()))
         cell.kill(2)
         assert cell.wait() == 130 and cell.left() == {}
         assert cell.ended() == ("stopped" if build else ""), cell.said()
@@ -634,6 +636,105 @@ def test_a_build_whose_shim_was_killed_is_stopped_with_the_wrapper(tmp_path, the
         assert "Return code:" not in cell.log.read_text()
 
 
+def test_what_a_dead_shims_bst_started_with_no_environment_goes_too(tmp_path):
+    """A set-uid `bwrap`'s cannot be read, so the mark is looked for above a process as well."""
+    with Cell(tmp_path, wrapper="#!/bin/sh\nbst build core.bst\n", CELL_SECONDS="50") as cell:
+        bst = cell.where / "bin" / "bst"
+        bare = "bare = subprocess.Popen(['sh', '-c', 'trap \"\" TERM; sleep 45; :'], env={})\nopen(mark + '.bare', 'w').write(str(bare.pid))\n"
+        bst.write_text(bst.read_text().replace("server = casd()\n", "server = casd()\n" + bare, 1))
+        cell.start()
+        cell.built()
+        os.kill(*_shims(cell), 9)
+        assert cell.wait() == 137
+        assert process_tree.identity(int(pathlib.Path(f"{cell.mark}.bare").read_text())) is None
+
+
+NAMELESS = """
+from tools import bst_run_wrapped
+write_shim = bst_run_wrapped.write_bst_shim
+def dying(where, *told):
+    path = write_shim(where, *told)
+    with open(path) as handle:
+        text = handle.read()
+    die = "import os, tools.bst_run_wrapped as w\\nw._holds = lambda *_: os.kill(os.getpid(), 9)\\nsys.exit(shim_main("
+    with open(path, "w") as handle:
+        handle.write(text.replace("sys.exit(shim_main(", die, 1))
+    return path
+bst_run_wrapped.write_bst_shim = dying
+"""
+
+
+def test_a_shim_killed_before_it_named_itself_is_no_finished_build(tmp_path):
+    with Cell(tmp_path, wrapper="#!/bin/sh\nbst build core.bst\nexit 0\n", patch=NAMELESS) as cell:
+        cell.start()
+        assert cell.wait() == 1 and not cell.mark.exists()
+        assert GONE in cell.said()
+
+
+@pytest.mark.parametrize(
+    "script",
+    ["timeout -s KILL 1 bst build core.bst || true", "bst build core.bst & sleep 1; kill -9 $!; exit 0"],
+    ids=["timeout", "in the background"],
+)
+def test_a_shim_killed_as_the_script_ends_is_seen(tmp_path, script):
+    """`timeout` kills itself with its command: the shim is still dying when the script is over."""
+    with Cell(tmp_path, wrapper=f"#!/bin/sh\n{script}\n", CELL_SECONDS="50") as cell:
+        cell.start()
+        assert cell.wait() == 1 and cell.left() == {}, cell.said()
+        assert GONE in cell.said()
+
+
+@pytest.mark.parametrize("held", [True, False], ids=["one that lives", "one that is gone"])
+def test_who_records_is_asked_of_a_lock_not_of_a_pid(tmp_path, held):
+    """A shim in a pid namespace of its own is another process under its number here."""
+    log = tmp_path / "log"
+    log.touch()
+    seen = bst_run_wrapped._Recorder(str(tmp_path), str(log))
+    fd = bst_run_wrapped._holds(str(tmp_path))
+    if not held:
+        os.close(fd)
+    assert seen.gone() is not held and seen.left() is not held
+    for path in tmp_path.glob("recorder-*"):
+        path.rename(tmp_path / "recorder-over")
+    assert not seen.gone() and not seen.left(), "its build is over"
+    seen.close()
+
+
+def test_a_build_the_script_leaves_as_its_log_opens_is_a_live_one(tmp_path):
+    script = "bst build core.bst &\nwhile ! [ -e ../log ]; do :; done\nexit 0\n"
+    with Cell(tmp_path, wrapper="#!/bin/sh\n" + script, CELL_SECONDS="2") as cell:
+        cell.start()
+        assert cell.wait() == 0 and GONE not in cell.said()
+        until(cell.ended)
+
+
+def test_a_shim_killed_while_its_bst_stops_costs_no_grace(tmp_path):
+    with Cell(tmp_path, mode="slow", wrapper="#!/bin/sh\nbst build core.bst\nsleep 50\n", CELL_SECONDS="50") as cell:
+        cell.start()
+        cell.built()
+        shim = _shims(cell)
+        cell.kill(2)
+        time.sleep(1)
+        os.kill(*shim, 9)
+        assert cell.proc.wait(30) == 130 and cell.left() == {}, cell.said()
+        assert GONE in cell.said()
+
+
+def test_a_stopped_inner_capture_is_not_waited_for(tmp_path):
+    """It hears nothing, so its `bst` is told by the outer one."""
+    with Cell(tmp_path, wrapper="", CELL_SECONDS="50") as cell:
+        _nested(cell, 1, True, "timeout 600")
+        outer = cell.project / "wrapper.sh"
+        outer.write_text(outer.read_text().rstrip("\n") + " &\nwait\n")
+        cell.start()
+        cell.built()
+        inner = [pid for pid, command in tagged(cell.tag).items() if "/log0 " in command and "timeout" not in command]
+        os.kill(*inner, 19)
+        cell.kill(2)
+        assert cell.proc.wait(30) == 130 and cell.left() == {}, cell.said()
+        assert cell.ended() == "stopped"
+
+
 def test_a_ctrl_c_after_the_shim_was_killed_waits_for_nothing(tmp_path):
     """`bst` 2.8.2 hangs on a SIGINT once nobody reads its output, for the whole grace."""
     with Cell(tmp_path, mode="slow", wrapper="#!/bin/sh\nbst build core.bst\nsleep 50\n", CELL_SECONDS="50") as cell:
@@ -685,3 +786,21 @@ def test_a_capture_nobody_waits_for_has_the_grace_of_a_build(tmp_path, under, by
         assert cell.wait() == 130 and cell.left() == {}, cell.said()
         assert cell.ended() == "stopped" and "ended what the capture had left" not in cell.said()
         assert by_path or presses > 1 or "Pipeline Summary" in log.read_text()
+
+
+@pytest.mark.parametrize("by_path", [True, False], ids=["bst by its path", "bst through PATH"])
+def test_a_second_ctrl_c_is_one_sigterm_to_the_bst_of_a_capture_behind(tmp_path, by_path):
+    with Cell(tmp_path, mode="slow", wrapper="", CELL_SECONDS="50", CELL_STOP_S="4") as cell:
+        _nested(cell, 1, False, "timeout 600")
+        outer, bst = cell.project / "wrapper.sh", cell.where / "bin" / "bst"
+        path = f"-- {bst} build" if by_path else "-- bst build"
+        outer.write_text(outer.read_text().replace("-- bst build", path).rstrip("\n") + " &\nwait\n")
+        told = "signal.signal(15, lambda *_: (stop.append(1), open(mark + '.told', 'a').write('x')))"
+        text = bst.read_text().replace("signal.signal(15, lambda *_: stop.append(1))", told, 1)
+        bst.write_text(text)
+        assert told in text
+        cell.start()
+        cell.built()
+        cell.kill(2, 2, gap=1.5)
+        assert cell.wait() == 130 and cell.left() == {}, cell.said()
+        assert cell.ended() == "stopped" and pathlib.Path(f"{cell.mark}.told").read_text() == "x"

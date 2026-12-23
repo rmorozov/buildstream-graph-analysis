@@ -91,6 +91,15 @@ def alive(member: tuple) -> bool:
         return True
 
 
+def answers(member: tuple) -> bool:
+    """Whether `member` runs and is not stopped: one that is hears nothing but a SIGCONT."""
+    try:
+        row = _row(f"/proc/{member[0]}/stat")
+    except OSError:
+        return True
+    return row is not None and not row.dead and row.start == member[1] and row.state not in "Tt"
+
+
 def disposes(pid: int, sig: int, how: str) -> bool:
     """Whether `sig` is in `pid`'s `how` mask: `SigCgt`, it has a handler, or `SigIgn`; one that is gone has neither."""
     with contextlib.suppress(OSError):

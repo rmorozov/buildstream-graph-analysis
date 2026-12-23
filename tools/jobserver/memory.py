@@ -218,6 +218,7 @@ class MemoryGate:
         self._widest = opened  # UX-2664: the widest it has been, from the width it opened at
         self._pressed: frozenset = frozenset()  # UX-2670: of the elements live at the last memory pressure, those still
         self._tight = False  # the pool's jobs, each the largest seen, do not fit
+        self.lacks_builds = False  # UX-2658: `_may_return` waits for `pool + 1` builds alone, and over half of them run
         self._builds = 0  # UX-2664: the most sandboxes live at one tick since it is this wide
 
     def _read_finished(self) -> None:
@@ -351,6 +352,8 @@ class MemoryGate:
         jobs = pool + 1 + MEMORY_RESERVE_JOBS
         self._tight = available is not None and jobs * max(seen.values(), default=0) > available + _total(live)
         self._pressed &= frozenset(live)
+        fits = available is not None and self._no_room(live, seen, available, pool) is None
+        self.lacks_builds = fits and self._all_small(live) and 2 * len(live) > pool + 1
         return live, seen, available
 
     def binds(self, pressure: bool) -> bool:
@@ -371,6 +374,14 @@ class MemoryGate:
         live, seen, available = self._reading(pool)
         if available is None:
             return None
+        return self._no_room(live, seen, available, pool) or (
+            ("rss_unsettled", self._unsettled)
+            if live and self._unsettled and not self._may_return(live, pool)
+            else None
+        )
+
+    def _no_room(self, live, seen, available: int, pool: int) -> Optional[tuple[str, str]]:
+        """The add's sum: `(cause, reason)` when one more token's job does not fit, else `None`."""
         per_job, jobs, held = max(seen.values(), default=0), pool + 2 + MEMORY_RESERVE_JOBS, _total(live)
         if per_job * (1 + MEMORY_RESERVE_JOBS) > available:
             return "rss_over", f"rss {per_job}x{1 + MEMORY_RESERVE_JOBS}>{available}"
@@ -378,17 +389,16 @@ class MemoryGate:
             return "rss_over", f"rss short in the last {RECENT_S:.0f} s at {pool + 2} jobs"
         if per_job * jobs > available + held:
             return "rss_over", f"rss {per_job}x{jobs}>{available}+{held}"
-        return (
-            ("rss_unsettled", self._unsettled)
-            if live and self._unsettled and not self._may_return(live, pool)
-            else None
-        )
+        return None
 
     def _may_return(self, live, pool: int) -> bool:
         """UX-2664: beside a small job still growing a token taken comes back, within the add's sum, one a minute, if since
         the pool moved `pool + 1` builds ran at once: a giant still configuring beside a few is given none."""
         if not pool < min(self._widest, self._builds) or self.clock() - self._width[1] < RECENT_S:
             return False
+        return self._all_small(live)
+
+    def _all_small(self, live) -> bool:
         return all(rss[0] <= max(self.finished_peak.get(e, 0), LARGE_JOB_BYTES) for e, rss in live.items())
 
 

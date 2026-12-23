@@ -1,8 +1,8 @@
 # UX-2230: a jobserver capture's plane2.json is refused by the export policy
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** implementer on UX-2223, breaker attack 2, 2026-12-18 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** implementer on UX-2223, breaker attack 2, 2026-12-18 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_jobserver_capture_exports_anonymized.py`, `tests/unit/test_every_exported_value_path_declares_what_it_discloses.py`
 
 ## Motivation
 
@@ -36,3 +36,35 @@ jobserver capture is written, not refused.
 
 `gaps("plane2.json", "plane2/v4", [report])` over a real jobserver report is `[]`, and `bga bundle` of a jobserver
 capture writes (container).
+
+## Decision
+
+The refusal was right for three kinds of value, so naming the block is not enough to clear it:
+
+- **Dropped (F)**: the ledger's nonces and start, the broker's plan, `bst_global_options`, the ids of unknown holders, and a
+  decision's rule text. They are free text or tie the export to the owner's host, and no analysis reads them.
+- **Pseudonym (A)**: every element, directory tag, build root and candidate. A command line is rebuilt by 6.2's grammar.
+- **By value (B)**: an auth word, a tool, a version and a width are kept only when they are the jobserver's own words;
+  anything else becomes a `b-` pseudonym.
+
+A series is a list of `[instant, count]` pairs, so the policy language learned `[0]` and `[1]`: the instant is shifted, the
+count kept, and a pair of another length is a gap. A held series' instant of 0 means "not read" and stays 0.
+
+Proof: `test_a_jobserver_capture_exports_anonymized.py` over a report from `report_block`, and four real jobserver captures.
+
+## Outcome (round 253, 2026-12-22)
+
+`plane2/v3` and `plane2/v4` share one `_JOBSERVER` block. The vocabulary guard reads the producers' own word lists, so a
+word added to one and not to the policy reddens; a word written outside those lists exports as a pseudonym. Four real jobserver captures export (table in `UX-2592`), and a grep of the
+decoded bundles finds no project, element or path name.
+
+| mutation | reddens |
+|---|---|
+| a decision's `element` left out of the names | policy guard |
+| `build_root` kept as a measurement | jobserver export |
+| a foreign auth kept verbatim | jobserver export |
+| the nonce kept | jobserver export |
+| an escape's command not rebuilt | jobserver export |
+| the pool series not shifted | jobserver export |
+| an unread 0 taken as the clock's origin | jobserver export |
+| a vocabulary word gone | policy guard |

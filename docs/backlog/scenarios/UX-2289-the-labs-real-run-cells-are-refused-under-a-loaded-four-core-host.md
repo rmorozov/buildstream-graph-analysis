@@ -63,3 +63,6 @@ now re-reads exe and element whenever the image does not match comm; `lab.json`'
 Left: the harness legitimately refusing a run on a busy host (records window, a C5a point) and one accountant
 charge row read without its invocation. The Required Fix's decision (skip with the refusal named, or run serially)
 is still to take.
+
+Seen again 2026-12-23, main's test (3.14) at `7fcf16725` (run 51202639846): C5a flagged nothing, the affine tool read
+children 0 with procs 2 at c = 2, `gap_max_s` 0.052. So the re-read above does not cover every order of fork and exec.

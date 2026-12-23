@@ -5,7 +5,7 @@ This is the mandatory entry point for any agent (human or LLM) picking up a task
 **Start at [`rules.md`](rules.md)** — every rule below as one line with
 its guard, an order of magnitude smaller than this file (`UX-505`). Come
 here for the paragraph behind the rule you are about to break: this file
-is ~70 KB because each one carries the incident that produced it, and
+is ~80 KB because each one carries the incident that produced it, and
 that is why it is trusted, not padding.
 
 **If you have limited context budget: read the card, then only the one task file you selected. Do not read `docs/spec/specification.md` end-to-end. Do not read the whole codebase. Every task file tells you exactly which line ranges to open.**
@@ -270,6 +270,9 @@ bga/disclosure.py      what each bundle member's value paths disclose,
 bga/jsonstream.py      a JSON member read record by record under its
                        disclosure trie, in bounded memory
 bga/anonymize.py       keyed, shape-keeping pseudonyms and the local map
+bga/cmake_names.py     the `CMAKE_*` variables CMake documents, the only
+                       ones an export names (UX-2717)
+bga/log_dates.py       a raw log's dates, shifted with the export (UX-2714)
 bga/public_names.py    a declared public junction's name list, from
                        `git ls-tree` at its tag, never the working tree
 bga/sources.py         the source inventory and resource identity

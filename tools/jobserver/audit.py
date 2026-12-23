@@ -67,6 +67,9 @@ class _Open:
         return list(self.oldest())
 
 
+_LET_GO_KEEP = 256
+
+
 class _HolderTail:
     """UX-852: `outstanding` is `{(pid, inv, pidns[, start]): (tool, tokens, element)}`
     for every wrapper `acquire` row not yet closed by a `release`, `leaked`
@@ -101,6 +104,8 @@ class _HolderTail:
         self.counted = 0  # UX-1665: the most `<ledger>.acquires` ever read, each read before the ledger's
         self.acquired: dict[tuple, int] = {}  # UX-1663: per acquire `(element, fifo)` (UX-1721), since the last start,
         self.released: dict[tuple, int] = {}  # the tokens its acquire rows took and its holds released
+        self.let_go: dict[tuple, dict] = {}  # UX-2083: `released`, per key of this pid namespace: its bytes follow it
+        self._let_go_max = _LET_GO_KEEP
 
     def refresh(self) -> Optional[dict[tuple, tuple[str, int, str]]]:
         self.counted = max(self.counted, _acquires_landed(self.path))
@@ -144,11 +149,18 @@ class _HolderTail:
         self.torn = any(carry) and not last
         return left
 
+    def _gave_back(self, key: tuple) -> dict:
+        """`let_go[key]`; the dead are dropped each time the living double, so a long ledger is not kept whole."""
+        if key not in self.let_go and len(self.let_go) >= self._let_go_max:
+            self.let_go = {k: gave for k, gave in self.let_go.items() if not _holder_is_gone(*k[:3])}
+            self._let_go_max = max(_LET_GO_KEEP, 2 * len(self.let_go))
+        return self.let_go.setdefault(key, {})
+
     def _restart(self) -> None:
         self._forget()
         self.offset, self.last_line, self.last_end, self.outstanding, self._open = 0, b"", 0, {}, {}
         self.acquires, self.acquire_rows, self._dropping = 0, 0, False
-        self.acquired, self.released = {}, {}  # UX-1663: counted again from the rows of the file read now
+        self.acquired, self.released, self.let_go = {}, {}, {}  # UX-1663: counted again from the file read now
 
     @property
     def holds(self) -> dict[tuple, list[tuple[int, int, str, str]]]:
@@ -246,8 +258,10 @@ class _HolderTail:
                 taken = _less_newest(opened, tokens) if relay else [(newest, newest[1])]  # UX-1543: one token each
                 if not relay:
                     opened.drop(newest)
+                gone = {} if _namespace_unsure(key) else self._gave_back(key)
                 for hold, held in taken:  # UX-1663: what each element's holds gave back, by the FIFO read (UX-1721)
-                    self.released[hold[3:5]] = self.released.get(hold[3:5], 0) + held
+                    for counts in (self.released, gone):
+                        counts[hold[3:5]] = counts.get(hold[3:5], 0) + held
             elif event in ("leaked", "closed") and opened:
                 if not _closing(opened, row, event):
                     return
@@ -701,6 +715,22 @@ def _shim_is_gone(pid: int, start: Optional[int]) -> bool:
     return _holder_is_gone(pid) or start is not None and _start_time(pid) not in (start, None)
 
 
+_RELAY = "make-relay"  # token.c's `g_tool` for a relay, attached or not, and its hand-off's holder
+
+
+def _tokens_are_free(key: tuple, tool: str, members: Callable[[], tuple]) -> bool:
+    """Whether a holder's tokens are nobody's: its process gone. UX-2043: a relay's tokens run on as copies in the pool
+    it fed, past its own death, so they are free only once its sandbox invocation is gone; with none recorded, as any."""
+    if tool == _RELAY and key[1].isdecimal():
+        return _holder_is_gone(int(key[1])) and not _holder_lives(key)
+    return _holder_is_gone(key[0], key[1], key[2], members) or _restarted(key)
+
+
+def _holder_lives(key: tuple) -> bool:
+    """UX-2083: a holder judged by a pid of this namespace, and not gone: one that may outlive a sandbox's exit."""
+    return not (_namespace_unsure(key) or _holder_is_gone(*key[:3]) or _restarted(key))
+
+
 def _gone_holders(holders: _HolderTail) -> list[tuple[tuple, str, int, str]]:
     """UX-1451: the outstanding holders judged gone, as `(key, tool, tokens,
     element)`, with at most one /proc scan shared by every namespaced
@@ -715,7 +745,7 @@ def _gone_holders(holders: _HolderTail) -> list[tuple[tuple, str, int, str]]:
 
     judged, tail = [], holders.refresh()
     for key, held in list((tail or {}).items()):
-        if _holder_is_gone(key[0], key[1], key[2], members) or _restarted(key):
+        if _tokens_are_free(key, held[0], members):
             judged.append((key, held))
     if not judged or holders.refresh() is None:  # a dead process wrote its last row before it died
         return []
@@ -748,7 +778,7 @@ def _judged_at_read(outstanding: dict, withheld: frozenset = frozenset()) -> tup
     for key, (tool, tokens, _element) in outstanding.items():
         if tool in withheld:
             unsure = True
-        elif _holder_is_gone(key[0], key[1], key[2], members) or _restarted(key):
+        elif _tokens_are_free(key, tool, members):
             gone[key] = tokens
         else:
             unsure = unsure or not _vouched(key, members)

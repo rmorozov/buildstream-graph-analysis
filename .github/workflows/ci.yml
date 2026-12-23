@@ -1665,12 +1665,12 @@ jobs:
           # - grep 43, echo 45 - for two commits, because
           # `test_the_bst_tier_pin_matches_what_collects` read the echo
           # and nothing read the grep. It now reads both (`UX-480`).
-          grep -qE "(^|[[:space:]=])62 passed([[:space:],]|$)" /tmp/bst-tier.txt || {
-            echo "Expected exactly 62 bst-gated tests to run. Got:" >&2
+          grep -qE "(^|[[:space:]=])64 passed([[:space:],]|$)" /tmp/bst-tier.txt || {
+            echo "Expected exactly 64 bst-gated tests to run. Got:" >&2
             tail -3 /tmp/bst-tier.txt >&2
             exit 1
           }
-          echo "61 bst-gated tests ran, none skipped."
+          echo "63 bst-gated tests ran, none skipped."
 
       - name: What skips without bst, with bst present
         # UX-2412: a pull request runs the tests whose skip this job satisfies (`bst_job`), not the suite a second time.

@@ -21,7 +21,7 @@ UX-1910: a vault sampler (FIONREAD every 5 ms) holds running + free <= POOL at e
 the new ones: the relay sent TERM, INT or HUP mid-feed or at the stop byte (jobs log their end on a signal); the
 nested shape's top or sub-make SIGKILLed; `wrap`, `relay 4 --` between the top make and its sub-make, clean, top or
 sub-make SIGKILLed, and at a hard limit of 761 where the gate's L lands on fd 700 (UX-1942). relay_main's hand-off
-to a detached holder under a simulated leak audit, killed in each window (breaker pass 4): the vault never past its
+to a detached holder under the capture's leak audit, killed in each window (breaker pass 4): the vault never past its
 seed; a daemon holding L never holds the outer recipe, `| cat` included; the holder holds fds 0-5 alone.
 UX-1911: `chain` (4.4.1 top > 4.3 mid > 4.4.1 inner) and `chain-wrap` (`relay 8 --` above mid), clean, with mid,
 top or the wrapper SIGKILLed, and the race: R2 or R1 SIGSTOPped across mid's SIGKILL, continued before R1's stop or
@@ -30,6 +30,7 @@ and 4.3 with fds {0,1} or {0,1,2} closed, the sub relay SIGSTOPped across the to
 """
 
 import array
+import contextlib
 import fcntl
 import json
 import os
@@ -53,6 +54,7 @@ import token_fault
 from tests import jobserver_peak
 from tools import bst_native_build_tracer as tracer
 from tools import compat_clients, nix_store_fetch
+from tools.jobserver import controller
 from tools.native_trace import prebuilt
 
 pytestmark = [
@@ -180,6 +182,8 @@ def _timed(shape, whom, name):
     """The driver's timed kills: a STOPPED cell's stop, mid's SIGKILL and the continue, or one SIGKILL."""
     if name.endswith(HELD_SUB):
         return [["1:relay --attach", 0.4, "SIGSTOP"], ["1:relay --attach", 4.0, "SIGCONT"]]
+    if whom == "R1":
+        return [["0:relay --attach", SUB_KILL_S]]
     held = next((STOPPED[h] for h in STOPPED if name.endswith(h)), None)
     if held:
         relay, cont = held
@@ -338,7 +342,8 @@ class Sampler:
 
 
 def run_cell(tmp_path, makes, helper, preload, version, shape, whom, site, kind, mode, name="", direct=None):
-    """One seed to quiescence: (driver result, relay log, jobs log, jobs expected, vault bytes, ledger rows, stderr)."""
+    """One seed to quiescence: (driver result, relay log, jobs log, jobs expected, vault bytes, ledger rows, stderr);
+    `whom` "R1", audited for leaks too, the vault bytes those once the sandbox is gone."""
     work = tmp_path / "work"
     work.mkdir()
     vault_path, ledger = tmp_path / "vault", tmp_path / "ledger.jsonl"
@@ -416,9 +421,13 @@ def run_cell(tmp_path, makes, helper, preload, version, shape, whom, site, kind,
             "kills": _timed(shape, whom, name),
             "nofile": 761 if "761" in name else (direct or {}).get("nofile"),
         }
-        with Sampler(vault) as sampler:
+        with contextlib.ExitStack() as stack:
+            if whom == "R1":
+                audit = stack.enter_context(Audit(ledger, vault, tmp_path / "no-psi"))
+                env["BST_TRACE_INVOCATION"] = str(audit.sandbox.pid)
+            sampler = stack.enter_context(Sampler(vault))
             result = minted_fault.drive(spec)
-        back = _readable(vault)
+        back = audit.after if whom == "R1" else _readable(vault)
         result["worst"] = sampler.worst(log)
     finally:
         os.close(vault)
@@ -563,6 +572,22 @@ def test_a_seeded_fault_leaves_the_minted_pools_books_whole(tmp_path, makes, hel
         )
 
 
+@pytest.mark.parametrize("shape", ["chain", "chain-wrap"])
+def test_a_dead_relays_tokens_wait_for_its_sandbox(tmp_path, makes, helper, gate, shape):
+    """UX-2043: the top's relay SIGKILLed with the inner make's jobs on its copies: the audit pays it, whole, once the
+    sandbox is gone, never beside them."""
+    result, _, log, _, vault, rows, err = run_cell(
+        tmp_path, makes, helper, gate, "4.4.1", shape, "R1", None, "SIGKILL", "ceiling", f"{shape}, R1 SIGKILLed"
+    )
+    assert not (result["hung"] or result["watchdog"]) and result["killed"][0][2] == 1, f"{shape}: {result}\n{err}"
+    assert result["worst"] <= POOL, f"{shape}: J1, running + free reached {result['worst']} under {POOL}\n{err}"
+    leaked = [r["tokens"] for r in rows if r["event"] == "leaked"]
+    assert sum(leaked) == _open_rows(rows) > 0, f"{shape}: the relay died holding nothing, or was not paid: {rows}"
+    assert vault == len(SEED), f"{shape}: the vault holds {vault} once the sandbox is gone\n{err}"
+    ended = max(float(line.split()[0]) for line in log.read_text().splitlines() if line.endswith("-1"))
+    assert min(r["t"] for r in rows if r["event"] == "leaked") > ended, f"{shape}: paid while a job ran: {rows}"
+
+
 # UX-2040: make's exit count is its seed past the pipe's 65536, and a make whose relay never attached runs its own
 WIDTHS = [(f"-j{w}", "plain", {"width": w}) for w in (65537, 65538, 70000, 4194304)]
 UNGATED = [
@@ -611,50 +636,38 @@ def test_a_pool_past_the_pipes_capacity_or_never_attached_counts_its_seed(
 
 
 class Audit:
-    """The leak audit every 20 ms, as `_audit_wrapper_leaks` pays: a gone pid's open rows refunded into the vault
-    once, with a `leaked` row."""
+    """The capture's own leak audit (`PoolController.audit_leaks`) every 20 ms; `sandbox` is the pid its relays name
+    as their invocation, ended with every client of the cell; `after` is what the vault holds once it is gone."""
 
-    def __init__(self, ledger, vault):
-        self.ledger, self.vault, self.paid, self.stop = ledger, vault, {}, threading.Event()
+    def __init__(self, ledger, vault, psi):
+        paths = {"cpu": str(psi), "memory": str(psi), "seed": len(SEED)}
+        self.pool = controller.PoolController(vault, POOL, POOL, str(ledger), paths)
+        self.vault, self.after, self.stop = vault, None, threading.Event()
         self.thread = threading.Thread(target=self.run)
-
-    def owed(self):
-        owed = {}
-        for row in _rows(self.ledger):
-            sign = {"acquire": 1, "release": -1, "leaked": -1}.get(row["event"], 0)
-            owed[row["pid"]] = owed.get(row["pid"], 0) + sign * row["tokens"]
-        return owed
 
     def run(self):
         while not self.stop.wait(0.02):
-            gone = {pid for pid, n in self.owed().items() if n > 0 and pid not in self.paid and not _alive(pid)}
-            for pid, n in self.owed().items():  # UX-2310: re-read after the liveness test, as `_gone_holders` does
-                if pid in gone and n > 0:
-                    os.write(self.vault, b"+" * n)
-                    self.paid[pid] = n
-                    with open(self.ledger, "a") as out:
-                        out.write(json.dumps({"event": "leaked", "tool": "make-relay", "pid": pid, "tokens": n}) + "\n")
+            self.pool.audit_leaks()
 
     def __enter__(self):
+        self.sandbox = subprocess.Popen(["sleep", "600"])
         self.thread.start()
         return self
 
     def __exit__(self, *exc):
         self.stop.set()
         self.thread.join()
-
-
-def _alive(pid):
-    try:
-        return pathlib.Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
-    except OSError:
-        return False
+        self.pool.audit_leaks()  # one pass more with the sandbox up: it pays no relay
+        self.sandbox.kill()
+        self.sandbox.wait()
+        self.pool.audit_leaks()
+        self.after = _readable(self.vault)
 
 
 def relay_main_cell(tmp_path, helper, make, recipe="", mode="drive", extra_env=None, **spec):
     """`relay 4 -- make` (4.4.1, 8 jobs of 1.2 s and `recipe` beside them) on a vault of 3, audited and audited for
-    leaks, make SIGKILLed at 0.4 s unless `spec` says: (driver result, max(running + free), max vault, vault at
-    the end, ledger rows)."""
+    leaks, make SIGKILLed at 0.4 s unless `spec` says: (driver result, max(running + free), max vault, vault once
+    the sandbox is gone, ledger rows)."""
     work, vault_path, ledger = tmp_path / "work", tmp_path / "vault", tmp_path / "ledger.jsonl"
     work.mkdir()
     log = work / "jobs.log"
@@ -680,10 +693,10 @@ def relay_main_cell(tmp_path, helper, make, recipe="", mode="drive", extra_env=N
     base = {"argv": argv, "env": env, "cwd": str(work), "vault": str(vault_path), "stderr": str(tmp_path / "stderr")}
     base.update(hand=True, ledger=str(ledger), kills=[["in.mk", 0.4]])
     try:
-        with Audit(ledger, vault), Sampler(vault) as sampler:
+        with Audit(ledger, vault, tmp_path / "no-psi") as audit, Sampler(vault) as sampler:
+            env["BST_TRACE_INVOCATION"] = str(audit.sandbox.pid)
             result = minted_fault.drive({**base, **spec}, mode=mode)
-            time.sleep(0.1)  # the audit's last pass
-        end = _readable(vault)
+        end = audit.after
     finally:
         os.close(vault)
     return result, sampler.worst(log), max(free for _, free in sampler.samples), end, _rows(ledger)
@@ -701,18 +714,18 @@ def test_a_timed_kill_waits_for_a_target_a_loaded_host_starts_late(tmp_path):
     assert 0 <= result["ended"] - result["killed"][-1][1] < result["late"], result
 
 
-#: (window, relay_main's site, kind, J1 held): breaker pass 4's table. A kill before the release, or of the holder
-#: after its acquire, has the audit pay while the orphans run: UX-2043's class.
+#: (window, relay_main's site, kind): breaker pass 4's table. A kill before the release, or of the holder after its
+#: acquire, leaves rows open while the orphans run: the audit pays them once the sandbox is gone (UX-2043).
 HAND_CELLS = [
-    ("no kill", None, None, True),
-    ("before its release", ("hand write ledger release", 0), "SIGKILL", False),
-    ("before its release, both", ("hand write ledger release", 0), "both SIGKILL", False),
-    ("release to g", ("hand write g", 0), "SIGKILL", True),
-    ("release to g, both", ("hand write g", 0), "both SIGKILL", True),
-    ("g to acquire", ("hand write g", 0), "holder later", True),
-    ("the holder dead before g", ("hand write g", 0), "holder SIGKILL", True),
-    ("after the acquire", ("hand write g", 0), "holder acquired", False),
-    ("EFBIG on the holder's acquire", ("hand write g", 0), "holder fsize", True),
+    ("no kill", None, None),
+    ("before its release", ("hand write ledger release", 0), "SIGKILL"),
+    ("before its release, both", ("hand write ledger release", 0), "both SIGKILL"),
+    ("release to g", ("hand write g", 0), "SIGKILL"),
+    ("release to g, both", ("hand write g", 0), "both SIGKILL"),
+    ("g to acquire", ("hand write g", 0), "holder later"),
+    ("the holder dead before g", ("hand write g", 0), "holder SIGKILL"),
+    ("after the acquire", ("hand write g", 0), "holder acquired"),
+    ("EFBIG on the holder's acquire", ("hand write g", 0), "holder fsize"),
 ]
 
 
@@ -721,18 +734,19 @@ def test_relay_mains_hand_off_never_mints(tmp_path, makes, helper, cell):
     """UX-1910: relay_main's held tokens move to a detached holder in the lose-not-mint order: its release, `g`,
     then the holder's acquire under its own start. The vault never reads past its seed; a kill loses at most
     `held` (until the sandbox_exit refund); relay_main ends with make's status."""
-    name, site, kind, j1 = cell
+    name, site, kind = cell
     result, worst, top, end, rows = relay_main_cell(tmp_path, helper, makes["4.4.1"] / "make", site=site, kind=kind)
     err = (tmp_path / "stderr").read_text()
     assert result["killed"][0][2] == 1 and (site is None or result["fault"]), f"{name}: {result.get('sites')}"
     opened = _open_rows(rows) - sum(r["tokens"] for r in rows if r["event"] == "leaked")
     assert top <= len(SEED) and end + opened <= len(SEED), f"{name}: a mint: vault {top} at most, {end} + {opened}"
-    if j1:
-        assert worst <= POOL, f"{name}: J1, running + free reached {worst} under {POOL}\n{err}"
+    assert worst <= POOL, f"{name}: J1, running + free reached {worst} under {POOL}\n{err}"
     if kind not in ("SIGKILL", "both SIGKILL"):
         assert result["rc"] == 128 + signal.SIGKILL, f"{name}: relay_main's status is make's: {result['rc']}\n{err}"
         assert result["ended"] < 1.0, f"{name}: relay_main ended {result['ended']:.2f} s after its start"
     mine = [r for r in rows if r["pid"] in result.get("holders", ()) and r["event"] != "leaked"]
+    if name.startswith(("before its release", "after the acquire")):  # the rows a kill left open, paid whole
+        assert end == len(SEED) and opened == 0, f"{name}: vault {end}, {opened} open once the sandbox is gone"
     if kind is None:
         assert end == len(SEED) and opened == 0 and not any(r["event"] == "leaked" for r in rows), (end, rows)
     if kind == "holder SIGKILL":  # `g` met EPIPE, and SIGPIPE stayed the write's

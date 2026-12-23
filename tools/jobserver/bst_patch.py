@@ -325,6 +325,22 @@ def tickets_fd(env=None):
         return None
 
 
+def builds_floor(env=None):
+    """UX-2670: the builds `BGA_BST_PATCH_FLOOR` guarantees, popped; None unset or not a positive number."""
+    value = (os.environ if env is None else env).pop("BGA_BST_PATCH_FLOOR", "")
+    return int(value) if value.isascii() and value.isdigit() and int(value) > 0 else None
+
+
+def scarce_fd(env=None):
+    """UX-2670: the file `BGA_BST_PATCH_SCARCE` names, popped; None unset, -1 unopened (it then reads as scarce)."""
+    path = (os.environ if env is None else env).pop("BGA_BST_PATCH_SCARCE", "")
+    try:
+        return os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK) if path else None
+    except OSError as error:
+        print(f"bga: bst-patch: memory reads as scarce ({error}); every token starts a build", file=sys.stderr)
+        return -1
+
+
 def clean_fd(env=None):
     """UX-2220: the keeper's C fd that `BGA_KEEPER_CLEAN` (`fd:dev:ino`) names, popped, non-inheritable, armed `A`."""
     value = (os.environ if env is None else env).pop("BGA_KEEPER_CLEAN", "")
@@ -356,6 +372,7 @@ def main(argv):
     """Check, patch, then run bst's own CLI with `argv`; the exit code on any refusal."""
     clean = clean_fd()
     tickets = tickets_fd()
+    builds = (builds_floor(), scarce_fd())
     mode = os.environ.get("BGA_BST_PATCH")
     if mode not in ("jobserver", "check", "digests"):
         return _refuse("BGA_BST_PATCH is unset; start this through `bga capture run --bst-patch jobserver`")
@@ -391,6 +408,7 @@ def main(argv):
             os.environ.get("BGA_BST_PATCH_LEDGER"),
             os.environ.get("BST_TRACE_JOBSERVER_AUDITED") == "1",
             tickets,
+            builds,
         )
     except Exception as error:  # any failure to load or install is a refusal, never a stock run
         return _refuse(f"the scheduler patch did not load: {type(error).__name__}: {error}")

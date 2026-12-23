@@ -81,6 +81,13 @@ With `--run` (`UX-1801`) each commit's re-keyed union is priced in that run's bu
 element and by cause class (`bga-cause-classes`); the first line says how many of the re-keyed builds were measured.
 `patch_queue` sources are now keyed by content, so `bga blast` on a patch directory names the elements that stage it.
 
+`bga bundle --export --anonymize` writes a capture taken by this version again, with or without the jobserver (`UX-2592`,
+`UX-2230`, `UX-2710`). Before, it refused every one. A private plugin kind becomes a pseudonym (`UX-2712`), times
+shift by whole seconds so the reader's `bga analyze` agrees with yours (`UX-2711`), the raw logs no longer keep the real date (`UX-2714`), and a
+pseudonym that spells a real name by chance is drawn again instead of refusing the export (`UX-2003`). A
+`CMAKE_*` macro keeps its name only when CMake documents it (`UX-2717`), and a version such as `14.3.0` in a path no longer
+refuses a capture that measured 1430 (`UX-2718`).
+
 **Contract delta:** two contracts added, `cutoff/v1` and `churn/v1`, none bumped, which makes the row
 `extending`, and two commands. `bga cutoff`: which rebuilds came out identical under
 a new key, and the build time above them (`UX-1807`). `run-context/v9` gains `artifact_outputs` and a `graph/v9` build edge

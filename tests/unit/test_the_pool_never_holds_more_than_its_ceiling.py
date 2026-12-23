@@ -193,8 +193,8 @@ def test_a_failed_re_read_after_the_liveness_test_refunds_nothing(tmp_path, monk
     assert harness.controller._holders.outstanding == {}
 
 
-def test_a_failed_read_at_a_sandbox_exit_closes_its_holders_on_the_next_read(tmp_path, monkeypatch):
-    """UX-1528: the exit refund paid the holder; the failed read leaves it unclosed, the next good read closes it."""
+def test_a_failed_read_at_a_sandbox_exit_pays_and_closes_its_holders_on_the_next_read(tmp_path, monkeypatch):
+    """UX-1528, UX-1831: the exit's payment meets a failed read: nothing is paid or closed until the next good one."""
     harness = _one(tmp_path, monkeypatch, ceiling=5)
     harness.start_sandbox("a.bst")
     harness.admit("a.bst", via=None)
@@ -203,12 +203,11 @@ def test_a_failed_read_at_a_sandbox_exit_closes_its_holders_on_the_next_read(tmp
     harness.take(holder, 2)
     harness.acquire(holder)
     harness.exit_sandbox("a.bst")
-    harness.tick("broker")  # UX-1663: 2 tokens unclaimed - the close waits for their refund, one read on
-    harness.run_to("broker", "open", "refresh", fault="EIO")  # `_close_holders_of` reads nothing
-    assert harness.broker._unclosed == {"a.bst"}
-    harness.tick("broker")
-    harness.tick("broker")  # the next audit's good read closes it before judging anyone
+    harness.run_to("broker", "open", "refresh", fault="EIO")  # the exit's count reads nothing
     unit = ("E", "a.bst")
+    assert unit not in harness.refund and _rows(pathlib.Path(harness.ledger), "closed") == []
+    harness.tick("broker")
+    harness.tick("broker")
     assert (harness.loss.get(unit), harness.refund.get(unit)) == (2, 2)
     assert harness.broker._unclosed == set() and harness.broker._holders.outstanding == {}
     assert [row["tokens"] for row in _rows(pathlib.Path(harness.ledger), "closed")] == [2]
@@ -1629,7 +1628,7 @@ def test_1663_a_ledger_copied_over_itself_counts_each_row_once(tmp_path):
 def test_1721_an_audit_skips_a_deferred_hold_it_attributes_by_its_fifo(tmp_path, shape):
     """The breaker's `defer_double.py`: a host holder no pid map names takes 1 of e's 2 and its row names only e's
     proxy FIFO; e's exit parks the token `unclaimed` and defers e; the holder dies. The audit must skip it as e's -
-    stop's `sandbox_exit` pays that token once. `tagged` (its row names e) and `nodec` (no deferral) are controls."""
+    stop's `sandbox_exit` pays that token once. `tagged` (its row names e) is a control; `nodec` has no decisions."""
     vault_path, proxy_path = tmp_path / "global", tmp_path / "proxy"
     os.mkfifo(vault_path)
     os.mkfifo(proxy_path)
@@ -1654,7 +1653,7 @@ def test_1721_an_audit_skips_a_deferred_hold_it_attributes_by_its_fifo(tmp_path,
         row = {"event": "acquire", "pid": holder.pid, "tool": "make", "tokens": 1, "t": 1.0}
         _jsonl(ledger, row | {"element": "e" if shape == "tagged" else "", "fifo": f"{st.st_dev}:{st.st_ino}"})
         broker.note_done("e")
-        assert broker.debt == ({} if shape == "nodec" else {"e": {"unclaimed": 1}})
+        assert broker.debt == {"e": {"unclaimed": 1}}  # UX-2083: the holder lives, a decisions file or none
     finally:
         holder.kill()
         holder.wait()
@@ -1957,6 +1956,7 @@ _SITES = {
         1,
         "a keeper's D (UX-2220): no token moves at it; the scheduler walk reads it",
     ),
+    ("PoolController._say_scarce", "os.pwrite"): (1, "the byte bst's floor hangs on (UX-2670): no token moves at it"),
     ("PoolController._write_gate", "open"): (1, "the gate file a relay reads (UX-1543): no token moves at it"),
     ("PoolController._write_gate", "os.replace"): (1, "the gate file a relay reads (UX-1543): no token moves at it"),
     ("Broker.__init__", "os.set_blocking"): (1, _SETUP),

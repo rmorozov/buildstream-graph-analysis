@@ -136,7 +136,7 @@ def test_a_reap_end_beside_the_childs_own_end_is_dropped_and_never_unmatched(tmp
     (record,) = load_records(str(tmp_path / "log"))
     assert (record["end_ts"], record.get("cpu_us"), "end_source" in record) == (2.0, 100000, False)
     assert count_unmatched_ends(parse_trace_log(text)) == {"fork_only": 0, "unmatched": 0}
-    assert shard_records(str(tmp_path / "log"))[2] == {"fork_only": 0, "unmatched": 0}
+    assert shard_records(str(tmp_path / "log"))[2] == {"fork_only": 0, "unmatched": 0, "unreadable": 0}
 
 
 def test_a_reap_end_closes_an_open_record_with_its_status(tmp_path):

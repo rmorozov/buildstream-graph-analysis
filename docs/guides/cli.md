@@ -395,6 +395,9 @@ pool among them): use `bga capture run` to set one.
 failed build is not a successful snapshot; equally, a comparison verdict
 does not change the exit code — the CI gates live on `bga compare`
 (`--fail-on-regression` and friends), which is what CI should call.
+A build that succeeded while the capture lost one of its records, to a
+full disk for example, exits `1`; stderr names the record and says the
+build itself succeeded, and the report is written without it (`UX-1827`).
 
 The one thing it will not do is start. If the build command's executable
 is not runnable — no `bst` on `PATH` being the case that matters —
@@ -2116,7 +2119,8 @@ by `tests/unit/test_the_exit_table_derives_from_the_codes.py`.
 - `0`: Success.
 - `1`: General error (e.g., invalid arguments, missing files); a capture,
   `bga snapshot` or `bga doctor` that would have exited `0` but whose stdout
-  a file or a full disk refused, which stderr names (`UX-1931`); and
+  a file or a full disk refused, which stderr names (`UX-1931`), or whose
+  own record a full disk refused (`UX-1827`); and
   argparse's own usage errors (unrecognized flag, invalid choice, missing
   positional), which `UX-574` moved here from argparse's default `2` so a CI
   job reading `2` can trust it means the run could not be read.

@@ -82,8 +82,8 @@ print(json.dumps({{"peak_mb": peak, "digest": digest,
 _PRE_UX169 = """
 _real_stream = tracer.stream_trace_events
 _kept = []
-def stream_trace_events(lines, total_lines=None):
-    events = list(_real_stream(lines, total_lines))
+def stream_trace_events(lines, total_lines=None, counts=None):
+    events = list(_real_stream(lines, total_lines, counts))
     _kept.append(events)
     return iter(events)
 tracer.stream_trace_events = stream_trace_events
@@ -206,6 +206,7 @@ class TestTheOpensPassStreamsToo:
                 "/usr/include/stdlib.h",
                 "/usr/lib/libc.so",
                 "END pid=2 ppid=1 ts=2.0 element=a.bst cmd=/usr/bin/cc",
+                "",
             ]
         )
         streamed = tracer.parse_open_lines(iter(text.split("\n")))

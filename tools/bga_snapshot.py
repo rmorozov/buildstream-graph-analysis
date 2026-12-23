@@ -519,7 +519,11 @@ class RawLogCompressor:
     def start(self) -> None:
         if self.thread is None and not self.cancel.is_set() and os.path.exists(self.plain):
             self.thread = threading.Thread(target=self._compress, name="raw-log-gzip", daemon=True)
-            self.thread.start()
+            try:
+                self.thread.start()
+            except RuntimeError:  # UX-1836: no thread to wait for, so `_compress_raw_log` does it after the report
+                self.thread = None
+                raise
 
     def _compress(self) -> None:
         try:
@@ -589,20 +593,26 @@ def _compress_raw_log(snapshot: str) -> None:
     says so, rather than raising.
     """
     plain, packed = os.path.join(snapshot, RAW_LOG_NAME[:-3]), os.path.join(snapshot, RAW_LOG_NAME)
+    partial = packed + ".partial"
     if not os.path.exists(plain):
         return
     try:
         try:
             with (
                 open(plain, "rb") as source,
-                gzip.open(packed, "wb", compresslevel=RAW_LOG_COMPRESSLEVEL) as target,
+                open(partial, "wb") as raw,
+                # A reader picks the `.gz` over the plain log, so it has its name only once whole.
+                gzip.GzipFile(
+                    filename=os.path.basename(plain), mode="wb", fileobj=raw, compresslevel=RAW_LOG_COMPRESSLEVEL
+                ) as target,
             ):
                 shutil.copyfileobj(source, target, length=1024 * 1024)
+            os.replace(partial, packed)
             os.remove(plain)
         except BaseException:
-            if os.path.exists(plain):  # the archive is a part of it, or its twin
+            for path in (partial, *([packed] if os.path.exists(plain) else [])):  # a part of the log, or its twin
                 with contextlib.suppress(OSError):
-                    os.remove(packed)
+                    os.remove(path)
             raise
     except OSError as error:
         print(
@@ -1018,6 +1028,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         bst_patch_version=patch_version,
     )
     capture_owner.current().mode = capture_owner.CUTTABLE
+    lost_a_record, build_exit = _lost_a_record(build_exit)
     wrapper = not bst_run_wrapped.is_bst_command(command)
     refused = wrapper or build_exit == bst_run_wrapped.NO_BST_BUILD_EXIT
     if refused and not os.path.exists(os.path.join(snapshot, WRAPPED_LOG_NAME)):
@@ -1041,7 +1052,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             file=sys.stderr,
         )
         _close_tail(snapshot)
-        return build_exit
+        return build_exit or int(lost_a_record)
 
     run_dir = os.path.join(snapshot, RUN_SUBDIR)
     from . import bst_native_build_tracer as tracer
@@ -1120,9 +1131,13 @@ def main(argv: Optional[list[str]] = None) -> int:
     # meets the number that mattered.
     if build_exit:
         print(_exit_summary_line(build_exit, os.path.join(snapshot, WRAPPED_LOG_NAME)), file=sys.stderr)
+    elif lost_a_record and _build_was_stopped():
+        print("The build was stopped when its log was refused, so this capture exits 1.", file=sys.stderr)
+    elif lost_a_record:
+        print("The build succeeded, but this capture lost a record named above, so it exits 1.", file=sys.stderr)
     # The build's own status is the answer, as everywhere else here: a
     # failed build must not look like a successful snapshot.
-    return build_exit
+    return build_exit or int(lost_a_record)
 
 
 def _sticky_config(project: str, args: argparse.Namespace) -> dict:
@@ -1193,6 +1208,20 @@ def _write_failure_path(wrapped_log_path: str) -> Optional[str]:
     for match in _WRITE_FAILURE_RE.finditer(tail):
         path = match.group(1)
     return path
+
+
+def _lost_a_record(status: int) -> tuple[bool, int]:
+    """UX-1827: whether the tracer finished the build and lost one of its records, and the build's own exit."""
+    from . import bst_native_build_tracer as tracer
+
+    lost = tracer.last_short_build_exit
+    return (True, lost) if lost is not None and status == (lost or 1) else (False, status)
+
+
+def _build_was_stopped() -> bool:
+    from . import bst_native_build_tracer as tracer
+
+    return tracer.last_build_stopped
 
 
 def _exit_summary_line(build_exit: int, wrapped_log_path: str) -> str:
@@ -1412,8 +1441,8 @@ def _snapshot_failed(snapshot: str) -> bool:
     try:
         with open(path, encoding="utf-8") as handle:
             outcome = json.load(handle).get("build_outcome") or {}
-    except (OSError, ValueError):
-        return False
+    except (OSError, ValueError, AttributeError):
+        return os.path.isdir(os.path.dirname(path))  # UX-2682: an extraction that never finished
     # UX-157: interrupted counts too. Both mean "elements that never ran
     # contributed no time", which is the only property the baseline
     # choice cares about.

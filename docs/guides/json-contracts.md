@@ -183,7 +183,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **731 keys** today, and
+its own nine buckets are not. The surface is **732 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -514,6 +514,7 @@ and `parallelism`:
 | `by_coverage` | How many processes each coverage class accounts for, keyed by the class. |
 | `wall_span_us` | The window the hook was actually watching. Shorter than the build means part of it ran uninstrumented. |
 | `spine_policy`, `static_census` | Whether the ptrace spine ran and over how many sandboxes — with `policy: off` every CPU figure is the hook's alone, which is a floor — and which elements could be hiding a statically-linked binary the hook can never see, read from the project's own sources before anything runs. |
+| `lost_records`, `unreadable` | In `plane2_coverage`: the capture's own files that a refused write lost or cut short, and how many rows of the rest were cut short or malformed. No figure is given for what they lack (`UX-2632`). |
 | `open_records_note`, `static_binary_disclaimer` | Why a process may be missing from `max_concurrency`, and what `LD_PRELOAD` cannot see in the capture's own words. The census above bounds it; this says what is being bounded. |
 | `configure_cpu_us`, `configure_share` | In `configure_phase`: CPU spent in configure work across the run, summed over processes so it exceeds wall-clock where they ran in parallel, and that as a share of all CPU Plane 2 saw. A floor, for the reason its `note` gives. |
 | `unmeasured_processes`, `spine_sourced_processes` | In `cpu_time`: processes no CPU could be read from — a signal death or an exec replacement leaves no rusage behind — and how many of the measured came from the spine rather than the hook. |

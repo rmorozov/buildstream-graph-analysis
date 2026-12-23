@@ -707,6 +707,7 @@ POLICIES = {
             )
         },  # fmt: skip
         f"recc.{_PER_ELEMENT}.metrics_reason": "F",
+        **{f"bazel.{_PER_ELEMENT}.{name}": "C" for name in ("clients", "hook_only", "without_jobs")},
         **{
             f"recc_metrics_unattributed.{name}": "C"
             for name in ("hits", "misses", "execute_local", "execute_remote", "compiler_deps_ms", "unparsed_lines")

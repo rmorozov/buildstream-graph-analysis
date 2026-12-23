@@ -176,7 +176,7 @@ __all__ = [
     "summarize_jobserver_tokens_by_element",
     "tokens_by_element",
 ]
-from .native_trace import pool_escapes, recc_cost, source_subtree
+from .native_trace import bazel_clients, pool_escapes, recc_cost, source_subtree
 from .native_trace import prebuilt as native_prebuilt
 from .native_trace.bwrap_shim import (
     _AUTH_OVERRIDE_STYLES,
@@ -10643,6 +10643,7 @@ class Plane2Fold:
         self.binary_cost = _BinaryCost(clock)
         self.subtrees = source_subtree.SubtreeCost()
         self.recc = recc_cost.ReccCost()
+        self.bazel = bazel_clients.BazelClients()
         self.blocked: Any = _BlockedTime(self.configure)  # a `_BlockedTotals` once `partial` ran
         self.parallelism = _PerElementParallelism(cpu_windows, clock, self.configure)
         self.redundancy = _RedundantOperations(clock)
@@ -10685,6 +10686,7 @@ class Plane2Fold:
         self.binary_cost.add(record, facts)
         self.subtrees.add(record, facts.cost_binary)
         self.recc.add(record)
+        self.bazel.add(record, name, record.get("coverage", COVERAGE_HOOK_ONLY) == COVERAGE_HOOK_ONLY)
         self.blocked.add(record, facts)
         self.parallelism.add(record, facts)
         self.redundancy.add(record, facts)
@@ -10695,7 +10697,7 @@ class Plane2Fold:
     #: UX-1439: the accumulators that note a record index beside each key they meet first; all but `coverage`
     #: publish in that order, and it breaks a tie with it. The rest merge by sums and extremes alone.
     _KEYED = ("cpu_time", "configure", "outcomes", "binary_cost", "parallelism", "redundancy", "opens_coverage")
-    _SUMMED = ("coverage", "concurrency", "peak_memory", "pressure", "blocked", "subtrees", "recc")
+    _SUMMED = ("coverage", "concurrency", "peak_memory", "pressure", "blocked", "subtrees", "recc", "bazel")
 
     def partial(self, key_of: Optional[Callable[[int], int]] = None) -> "Plane2Fold":
         """UX-1439: this fold as a sandbox shard hands it back.
@@ -10829,6 +10831,7 @@ def _summarize_folded(
         "compile_cost_by_subtree": fold.subtrees.finish(),
         # UX-1808: what recc did per element, from the tree and from its own statsd file.
         **fold.recc.report_keys(),
+        **fold.bazel.report_keys(),  # UX-3063
         # UX-32: per-element achieved parallelism - the question this
         # plane exists to answer. See compute_per_element_parallelism.
         "per_element_parallelism": fold.parallelism.finish(),
@@ -11630,12 +11633,16 @@ def _format_static_census(report: dict) -> list[str]:
     # moment it was.
     spine_ran = bool(counts.get(COVERAGE_BOTH, 0) or counts.get(COVERAGE_SPINE_ONLY, 0))
     spine_seen = counts.get(COVERAGE_SPINE_ONLY, 0)
+    # UX-3063: the Bazel block names what LD_PRELOAD did miss, so no line here may say that nothing was.
+    bazel_hid = any(client["hook_only"] for client in (report.get("bazel") or {}).values())
     if census is None:
         if not spine_ran:
             # No project directory and one mechanism, so nothing was
             # measured. The old footnote is exactly right here and stays
             # word for word.
             return ["", f"NOTE: {report['static_binary_disclaimer']}"]
+        if bazel_hid:
+            return []
         return [
             "",
             f"NOTE: the ptrace spine recorded every process regardless of its "
@@ -11647,6 +11654,8 @@ def _format_static_census(report: dict) -> list[str]:
         ]
     at_risk = census.get("elements_at_risk") or []
     if not at_risk:
+        if bazel_hid:
+            return []
         if spine_ran:
             # UX-108: the census's own stated blind spot - binaries it
             # cannot see because they arrive from a cache or are produced
@@ -11992,6 +12001,7 @@ def _format_text(report: dict) -> str:
         )
     lines.append("")
     lines.extend(_format_stream_coverage(report))
+    lines.extend(bazel_clients.format_text(report.get("bazel") or {}))
     lines.extend(_format_static_census(report))
     # Closed the way every other report in this tool closes, so a reader
     # can tell a truncated paste from a complete one.

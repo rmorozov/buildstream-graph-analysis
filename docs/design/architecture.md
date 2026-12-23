@@ -97,7 +97,7 @@ report/       -> text/JSON rendering (presentation only, since UX-75)
 
 - `bga wrap` -> `tools/bst_run_wrapped.py` — Plane 1's capture
 - `bga extract` -> `tools/bst_extract_run.py` — a log plus a project becomes a run directory
-- `bga capture` -> `tools/bst_native_build_tracer.py` — Plane 2's tracer, over `tools/native_trace/bwrap_shim.py` (the shim ahead of the real `bwrap`), `tools/native_trace/hook.c` (the `LD_PRELOAD` hook), `tools/native_trace/spine.c` (the ptrace spine, for static binaries), `tools/jobserver/client/token.c` (`UX-1512`: `bga-token`, the static helper a token-holding wrapper execs), `tools/jobserver/client/jsgate.c` (`UX-1854`: the preload that feeds a make's own pool from the inherited one; built, loaded from `UX-1856`), `tools/native_trace/trackevent.py` (Perfetto's own TrackEvent writer), `tools/native_trace/pool_escapes.py` (`UX-1542`: the processes that left their sandbox's jobserver pool, read off the hook's `jsauth=`), `tools/jobserver/client/wrappers/` (UX-846's jobserver token-holding wrappers), `tools/native_trace/prebuilt.py` (`UX-1373`: the hook and spine a `BGA_HOOK=prebuilt` wheel ships, used while their stamp matches) `tools/native_trace/source_subtree.py` (`UX-1573`: each element's compiler-proper CPU keyed by the source directory it read), `tools/native_trace/recc_cost.py` (`UX-1808`: what recc did per element, from its process tree and its statsd file) and `tools/jobserver/` (`UX-901`: the token pool and its ledger, behind an import boundary — the tracer is its only caller; detail in `docs/design/areas/tools-native_trace.md`)
+- `bga capture` -> `tools/bst_native_build_tracer.py` — Plane 2's tracer, over `tools/native_trace/bwrap_shim.py` (the shim ahead of the real `bwrap`), `tools/native_trace/hook.c` (the `LD_PRELOAD` hook), `tools/native_trace/spine.c` (the ptrace spine, for static binaries), `tools/jobserver/client/token.c` (`UX-1512`: `bga-token`, the static helper a token-holding wrapper execs), `tools/jobserver/client/jsgate.c` (`UX-1854`: the preload that feeds a make's own pool from the inherited one; built, loaded from `UX-1856`), `tools/native_trace/trackevent.py` (Perfetto's own TrackEvent writer), `tools/native_trace/pool_escapes.py` (`UX-1542`: the processes that left their sandbox's jobserver pool, read off the hook's `jsauth=`), `tools/jobserver/client/wrappers/` (UX-846's jobserver token-holding wrappers), `tools/native_trace/prebuilt.py` (`UX-1373`: the hook and spine a `BGA_HOOK=prebuilt` wheel ships, used while their stamp matches) `tools/native_trace/source_subtree.py` (`UX-1573`: each element's compiler-proper CPU keyed by the source directory it read), `tools/native_trace/recc_cost.py` (`UX-1808`: what recc did per element, from its process tree and its statsd file), `tools/native_trace/bazel_clients.py` (`UX-3063`: the bazel clients that build, whose actions the hook cannot see) and `tools/jobserver/` (`UX-901`: the token pool and its ledger, behind an import boundary — the tracer is its only caller; detail in `docs/design/areas/tools-native_trace.md`)
 - `bga cache-logs` -> `tools/bst_cache_logs.py` — Plane 3's reader
 - `bga snapshot` -> `tools/bga_snapshot.py` — the local loop as one command
 - `bga timeline` -> `tools/bga_timeline.py` — both planes on one clock
@@ -431,6 +431,14 @@ and is superseded now is what the record says, and sweeping it forward
 with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
+
+Updated 2026-12-23 (after `UX-3063`), covering two changes to this
+document, the second this entry itself. The `bga capture` row names
+`tools/native_trace/bazel_clients.py`, the fold that counts per element the
+bazel clients that build, those no spine saw and those with no `--jobs`;
+the Plane 2 report gains a `bazel` key and no contract moved. The figures are re-grounded in
+`bga analyze --schema` (`analyze/v7`: **66 top-level properties**) and
+`bga.contracts.ids()`: **31 emitted ids**.
 
 Updated 2026-12-22 (after `UX-2651`), covering three changes to this
 document, the third this entry itself. The command table and the

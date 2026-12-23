@@ -3,12 +3,17 @@
 import errno
 import json
 import os
+import platform
+import resource
+import shutil
 import subprocess
 import threading
+from types import SimpleNamespace
 
 import pytest
 
-from bga import progress
+from bga import cli, progress
+from bga.correlate import compute_jobserver_block, jobserver_decisions_lost
 from tests.unit.test_an_interrupted_pool_stop_still_copies_the_books_out import (
     WRITES,
     _assert_the_books_are_out,
@@ -22,6 +27,7 @@ from tools import bst_native_build_tracer as tracer
 from tools.jobserver.ledger import report_block
 
 NO_THREAD = "can't start new thread"
+platform.platform()  # the capture's fingerprint asks `uname` once a process, and a stand-in for the build answers no other command
 
 
 @pytest.fixture
@@ -40,6 +46,13 @@ def device(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "remove", lambda target, **_kw: guarded(remove, target))
     monkeypatch.setattr(os, "replace", lambda source, target, **_kw: guarded(replace, target, source))
     return path, taken
+
+
+def _raising(error):
+    def refused(*_args, **_kw):
+        raise error
+
+    return refused
 
 
 def _refuse_threads(monkeypatch, *targets):
@@ -106,6 +119,24 @@ def test_the_books_the_sweep_does_not_write_are_guarded_too(tmp_path, monkeypatc
     assert [target for target, _ in failed] == [str(tmp_path / lost)]
     assert not (tmp_path / lost).exists(), "nor an earlier run's in its place"
     assert (tmp_path / "inv").stat().st_size and all((tmp_path / name).exists() for name in set(SIDE.values()) - {lost})
+
+
+@pytest.mark.parametrize("stopped", [RuntimeError("POOL LOST 2 TOKENS"), tracer.ModelRefusal("no model")])
+def test_a_pool_that_fails_to_stop_beside_a_refused_book_is_said(tmp_path, monkeypatch, capsys, stopped):
+    _refuse(tmp_path, monkeypatch, WRITES[0])
+    real = tracer.Pool.stop
+
+    def stop(self):
+        real(self)
+        raise stopped
+
+    monkeypatch.setattr(tracer.Pool, "stop", stop)
+    caught = _captured(tmp_path, monkeypatch)
+    if isinstance(stopped, tracer.ModelRefusal):
+        assert caught is stopped, "a refused model is no capture that lost a record"
+    else:
+        assert isinstance(caught, tracer.BookRefused)
+        assert "teardown failed: RuntimeError: POOL LOST 2 TOKENS" in capsys.readouterr().err
 
 
 def test_an_error_that_is_no_os_error_ends_no_other_copy(tmp_path, monkeypatch):
@@ -224,6 +255,80 @@ def test_no_figure_is_read_from_a_lost_ledger(tmp_path):
     assert whole["jobserver_shares"]["ticks"] == 0 and whole["jobserver_decisions"] == [], "none written is no loss"
 
 
+def test_a_refused_stderr_tree_ends_no_other_copy_and_says_why(tmp_path, monkeypatch, capsys):
+    """`shutil.Error` carries a list and no errno."""
+    monkeypatch.setattr(tracer.shutil, "copytree", _raising(shutil.Error([("a", "b", "No space left on device")])))
+
+    class Build(_Shim):
+        def __call__(self, cmd, cwd=None, env=None, **kw):
+            os.mkdir(os.path.join(os.path.dirname(env["BST_TRACE_INVOCATION_LOG"]), "capture-diagnostics.jsonl.stderr"))
+            return super().__call__(cmd, cwd=cwd, env=env)
+
+    out = {"invocation_log_path": str(tmp_path / "inv"), "diagnostics_path": str(tmp_path / "diag")}
+    with pytest.raises(tracer.BookRefused):
+        _capture(tmp_path, monkeypatch, Build(), **out)
+    assert (tmp_path / "inv").stat().st_size and (tmp_path / "diag").exists()
+    said = capsys.readouterr().err
+    assert "No space left on device" in said and "None" not in said.split("lost: ")[1].splitlines()[0]
+
+
+def test_a_short_file_the_disk_refuses_at_its_flush_leaves_no_empty_one(tmp_path):
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.write_text("a row shorter than the write buffer")
+    soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (0, hard))
+    try:
+        with pytest.raises(OSError):
+            tracer._copy_regular(str(source), str(target))
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+    assert not target.exists()
+
+
+def _analyzed(decisions, holds, **lost):
+    """`analyze`'s jobserver block over four elements: a holder, one that drew, one the pool was offered to, a pin."""
+    report = {"jobserver": 4, "jobserver_pool": {}, "project_max_jobs": 4, "jobserver_decisions": decisions}
+    report |= {"jobserver_admission_wait_by_element": {}, "jobserver_pool_series": [], "jobserver_rows_rejected": {}}
+    report["jobserver_shares"] = {"tokens_idle_share": 0.0, "tokens_starved_share": 0.0, "ticks": 1}
+    peaks = {"held.bst": 2, "drew.bst": 7, "idle.bst": 2, "pin.bst": 1}
+    report["per_element_parallelism"] = [{"element": uid, "peak_work_concurrency": n} for uid, n in peaks.items()]
+    report |= lost
+    return report, compute_jobserver_block(report, list(peaks), tokens_by_element=holds)["per_element"]
+
+
+def test_a_lost_file_changes_no_verdict_but_to_none():
+    joined = {"kind": "make", "max_jobs": 4, "decision": "joined"}
+    decisions = [joined | {"element": uid} for uid in ("held.bst", "drew.bst", "idle.bst")]
+    decisions.append(joined | {"element": "pin.bst", "decision": "pinned", "max_jobs": 1})
+    holds = {"held.bst": {"tokens_held_max": 3}}
+    shares = {"tokens_idle_share": None, "tokens_starved_share": None, "ticks": None, "unreadable": "lost"}
+    _, whole = _analyzed(decisions, holds)
+    assert [whole[uid]["verdict"] for uid in sorted(whole)] == ["drew", "held", "offered, not drawn", "pinned"]
+    report, no_decisions = _analyzed(None, holds)
+    _, no_ledger = _analyzed(decisions, None, jobserver_shares=shares)
+    for uid, row in whole.items():
+        assert [no_decisions[uid][key] for key in ("joined", "verdict", "max_jobs")] == [None] * 3, uid
+        kept = (row["joined"], row["verdict"]) if uid == "pin.bst" else (None, None)
+        assert (no_ledger[uid]["joined"], no_ledger[uid]["verdict"]) == kept, uid
+        assert no_ledger[uid]["max_jobs"] == row["max_jobs"]
+    assert jobserver_decisions_lost(report)
+    assert not jobserver_decisions_lost({"jobserver": 4}) and not jobserver_decisions_lost(
+        {"jobserver_decisions": None}
+    )
+
+
+@pytest.mark.parametrize("decisions, refused", [(None, True), ([], False)])
+def test_no_width_is_advised_when_the_pins_were_lost(monkeypatch, decisions, refused):
+    row = {"element": "a.bst", "recommended_max_jobs": 8, "max_jobs_change": 4, "refusal": None}
+    monkeypatch.setattr("bga.correlate.compute_max_jobs_advice", lambda *_a, **_kw: {"elements": [dict(row)]})
+    analyzer = SimpleNamespace(
+        read_host_samples=lambda: {"samples": [1]}, graph=SimpleNamespace(elements=[]), normalized_tasks=[]
+    )
+    [said] = cli._max_jobs_advice(analyzer, {"jobserver": 4, "jobserver_decisions": decisions})["elements"]
+    assert (said["recommended_max_jobs"], said["max_jobs_change"]) == ((None, None) if refused else (8, 4))
+    assert bool(said["refusal"]) == refused
+
+
 def test_a_refused_report_is_said_and_no_half_of_it_is_kept(tmp_path, capsys, monkeypatch, device):
     out = tmp_path / "plane2.json"
     out.write_text('{"earlier": 1}')
@@ -234,11 +339,34 @@ def test_a_refused_report_is_said_and_no_half_of_it_is_kept(tmp_path, capsys, mo
 
     with monkeypatch.context() as patch:
         patch.setattr(tracer.json, "dump", half)
+        assert tracer._report_kept(str(out), {}, None, again=True) is False
+        assert "could not be written" in capsys.readouterr().err
+        assert out.read_text() == '{"earlier": 1}', "this run's first report, when only the rewrite is refused"
         assert tracer._report_kept(str(out), {}, None) is False
-    assert "could not be written" in capsys.readouterr().err
-    assert out.read_text() == '{"earlier": 1}' and sorted(os.listdir(tmp_path)) == ["device", "plane2.json"]
+    assert os.listdir(tmp_path) == ["device"], "an earlier run's report is not this one's"
     assert tracer._report_kept(str(device[0]), {"a": 1}, None) and device[1] == [], "a device is written in place"
     assert tracer._report_kept(str(out), {"a": 1}, None) and json.loads(out.read_text()) == {"a": 1}
+
+
+def test_a_report_keeps_the_mode_the_link_and_the_long_name_it_was_given(tmp_path):
+    real, link, long = tmp_path / "real.json", tmp_path / "p.json", tmp_path / ("n" * 246 + ".json")
+    real.write_text("{}")
+    real.chmod(0o600)
+    link.symlink_to(real)
+    assert tracer._report_kept(str(link), {"a": 1}, None) and tracer._report_kept(str(long), {"a": 1}, None)
+    assert link.is_symlink() and json.loads(real.read_text()) == {"a": 1} == json.loads(long.read_text())
+    assert real.stat().st_mode & 0o777 == 0o600
+
+
+def test_a_report_reaches_a_pipe_named_by_its_descriptor():
+    """`>(cmd)`'s shape: `/dev/fd/N`, whose real path names no file."""
+    reader, writer = os.pipe()
+    try:
+        assert tracer._report_kept(f"/dev/fd/{writer}", {"a": 1}, None)
+        assert json.loads(os.read(reader, 100)) == {"a": 1}
+    finally:
+        os.close(reader)
+        os.close(writer)
 
 
 def test_the_archive_has_its_name_only_once_whole(tmp_path, monkeypatch):
@@ -276,6 +404,52 @@ def test_a_finished_build_that_lost_a_record_still_reports(tmp_path, monkeypatch
     assert ("The wrapped build failed" in capsys.readouterr().err) == bool(returncode)
     assert bga_snapshot._lost_a_record(exited) == (True, returncode)
     assert bga_snapshot._lost_a_record(77) == (False, 77)
+
+
+_REFUSED = """
+def refused(source, target, real=t._copy_regular):
+    if target.endswith("diagnostics.jsonl"):
+        raise OSError(28, "No space left on device")
+    return real(source, target)
+t._copy_regular = refused
+from tools import bga_snapshot
+"""
+
+
+def test_a_no_inject_snapshot_that_lost_its_only_record_says_so_and_exits_1(tmp_path, monkeypatch):
+    from tests.unit import test_a_sigterm_snapshot_reads_as_an_interrupt as snapshots
+
+    driver = snapshots._DRIVER.replace("from tools import bga_snapshot\n", _REFUSED.replace("{", "{{"))
+    monkeypatch.setattr(snapshots, "_DRIVER", driver.replace("main(sys", "main(['--no-inject'] + sys"))
+    proc, *_rest = snapshots._start(tmp_path, FAKE_BST_EXIT="0")
+    assert proc.wait(60) == 1
+    said = (tmp_path / "err").read_text()
+    assert "a record of this capture was lost" in said and "The build exited 0" in " ".join(said.split())
+    assert "how often the bwrap shim ran is not known" in said and "ran 0 times" not in said
+
+
+@pytest.mark.parametrize("build, short, exits", [(0, True, 1), (3, True, 3), (0, False, 0)])
+def test_an_analyzed_snapshot_that_lost_a_record_exits_1_over_a_good_build(
+    tmp_path, monkeypatch, capsys, build, short, exits
+):
+    def capture(argv):
+        os.makedirs(os.path.join(os.path.dirname(argv[argv.index("--wrapped-log") + 1]), bga_snapshot.RUN_SUBDIR))
+        monkeypatch.setattr(tracer, "last_short_build_exit", build if short else None)
+        return build or int(short)
+
+    (tmp_path / "project.conf").write_text("name: p\nmin-version: 2.0\n")
+    (tmp_path / "bst").write_text("#!/bin/sh\n")
+    (tmp_path / "bst").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setattr(tracer, "last_short_build_exit", None)
+    monkeypatch.setattr(tracer, "main", capture)
+    seen = []
+    monkeypatch.setattr(bga_snapshot, "_analyze", lambda *_a, **kw: (seen.append(kw["build_exit"]), None))
+    assert bga_snapshot.main(["--project", str(tmp_path), "--no-progress", "--", "bst", "build", "t.bst"]) == exits
+    said = capsys.readouterr().err
+    assert seen == [build]
+    assert ("The build succeeded, but this capture lost a record" in said) == (short and not build)
+    assert ("bst exited 3" in said) == (build == 3)
 
 
 def test_the_next_capture_does_not_inherit_the_loss(tmp_path, monkeypatch):

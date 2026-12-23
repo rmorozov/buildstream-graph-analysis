@@ -2,6 +2,8 @@
 
 **Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 251's breaker (attack 18), 2026-12-22, by reading | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
+**Low:** `tools/jobserver/controller.py` · capacity
+
 **Guard:** none — open; the Acceptance Test names the guard to write
 
 ## Motivation

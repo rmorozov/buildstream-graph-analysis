@@ -1,6 +1,6 @@
 # UX-1611: the opens reader keeps a cut final OPENS block
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1564` | **Found by:** the round 188 breaker on da2526ea2, 2026-12-04 (F3) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-1564` | **Found by:** the round 188 breaker on da2526ea2, 2026-12-04 (F3) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_torn_run_still_leaves_its_report.py`
 
@@ -36,4 +36,20 @@ The splice onto a following record (`UX-1610`).
 `enospc_opens.sh` at fills 7300 and 7400 yields no partial path and no complete-set claim. Mutation: the newline check
 removed (red).
 
-## Outcome
+## Outcome (round 251, 2026-12-23) — 🟢 Done
+
+**Premise:** held: `/usr/include/errn` and `/usr` were read as paths, under a header that says `dropped=0`.
+
+### The gap and the close, measured
+
+```text
+enospc_opens.sh, fills 7300 and 7400    main  a partial path, no cut    here  no partial path, 1 cut, every element withheld
+```
+
+### Mutations verified red and reverted
+
+The newline check, the count against `unique=` and each mark removed redden `test_a_torn_run_still_leaves_its_report.py`. The whole list is in `UX-2632`'s Outcome.
+
+### Deviation from the Required Fix
+
+Wider: a cut withholds the unused-dependency verdict of its element, or of every element when the cut may have hidden another's block.

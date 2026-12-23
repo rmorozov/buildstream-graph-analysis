@@ -1,6 +1,6 @@
 # UX-1610: a short-written record is spliced onto the next process's record and read as one
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1564` | **Found by:** the round 188 `UX-1564` track, 2026-12-04 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** `UX-1564` | **Found by:** the round 188 `UX-1564` track, 2026-12-04 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_torn_run_still_leaves_its_report.py`
 
@@ -46,4 +46,20 @@ The short write itself (`UX-1564`); retrying the write.
 The splice above reads as no START for `e.bst` with that command, taken from `parse_trace_log` and
 `stream_trace_events` over the file. Mutation: the new check removed (red).
 
-## Outcome
+## Outcome (round 251, 2026-12-23) — 🟢 Done
+
+**Premise:** held: `e.bst` read as `/bin/sh -c : maSTART pid=4752 ...`, and the second record was lost.
+
+### The gap and the close, measured
+
+```text
+splice.sh    main  e.bst runs b.bst's record, b.bst has no START    here  the START is b.bst's /bin/true, 1 record counted out
+```
+
+### Mutations verified red and reverted
+
+The splice check removed, one splice only, and argv read as a splice: each reddens `test_a_torn_run_still_leaves_its_report.py`. The whole list is in `UX-2632`'s Outcome.
+
+### Deviation from the Required Fix
+
+None. A START cut just after a space in `cmd=` still takes the next record as its argv; every read set is then withheld.

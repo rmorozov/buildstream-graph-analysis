@@ -2304,6 +2304,22 @@ def compute_jobserver_per_element(
     return per_element
 
 
+def jobserver_decisions_lost(native_report: Optional[dict]) -> bool:
+    """UX-1827: a pool ran and its decisions are null, their copy lost; absent is a report older than the key."""
+    report = native_report or {}
+    return bool(report.get("jobserver")) and report.get("jobserver_decisions", []) is None
+
+
+def _withhold_unread(per_element: dict, decisions_lost: bool, ledger_unread: bool) -> None:
+    """UX-1827: null what a lost file decides: every reading for the decisions; for the ledger, whether an element
+    held tokens, which only a pin outranks."""
+    for row in per_element.values():
+        if decisions_lost:
+            row.update(joined=None, verdict=None, max_jobs=None)
+        elif ledger_unread and row["joined"] != "pinned":
+            row.update(joined=None, verdict=None)
+
+
 def compute_jobserver_block(
     native_report: dict,
     elements: list,
@@ -2336,6 +2352,7 @@ def compute_jobserver_block(
         admission_wait_by_element=reductions["jobserver_admission_wait_by_element"],
         project_max_jobs=native_report.get("project_max_jobs"),
     )
+    _withhold_unread(per_element, jobserver_decisions_lost(native_report), "unreadable" in shares)
     return {
         "mode": pool.get("mode"),
         "pool_ceiling": pool.get("ceiling"),

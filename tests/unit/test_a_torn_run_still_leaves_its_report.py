@@ -5,8 +5,10 @@ import random
 
 import pytest
 
+from bga import cli, disclosure, plane2
 from tools import bst_native_build_tracer as tracer
 
+GOLDEN = "tests/fixtures/golden/mixed_task_kinds"
 DEP = {f"/usr/lib/dep{i}.txt" for i in range(8)}
 
 
@@ -91,12 +93,12 @@ def test_a_malformed_line_is_dropped_and_counted_once(tmp_path, monkeypatch, sha
         monkeypatch.setattr(tracer, "parse_workers", lambda *_a, **_k: shards, raising=False)
     clean = _report(tmp_path, "".join(WHOLE))
     assert "unreadable" not in clean, "a whole log says nothing"
-    for name, bad in BAD_LINES.items():
+    for name, bad in BAD_LINES.items() if shards == 1 else ():
         report = _report(tmp_path, "".join([*WHOLE[:3], bad, *WHOLE[3:]]))
         assert report["unreadable"]["trace_lines"] == 1, name
         assert _without(report) == clean, name
     report = _report(tmp_path, "".join([*WHOLE[:3], *BAD_LINES.values(), *WHOLE[3:]]))
-    assert report["unreadable"]["trace_lines"] == len(BAD_LINES)
+    assert report["unreadable"]["trace_lines"] == len(BAD_LINES) and _without(report) == clean
     assert f"{len(BAD_LINES)} process record(s)" in tracer._format_text(report)
 
 
@@ -211,6 +213,40 @@ def test_no_cut_of_a_block_yields_a_partial_path_or_a_whole_set():
                 assert set(opens["c.bst"]["paths"]) == {"/c1", "/c2"}, where
 
 
+def test_two_cuts_in_a_row_leave_no_set_read_as_whole():
+    """Every cut of `a.bst`'s last block, then every cut of `b.bst`'s, then a whole record or the log's end."""
+    before, first, second = "".join(WHOLE), _opens(["/a3", "/a4"]), _opens(["/b3", "/b4"], "b.bst", 3)
+    for at in range(len("OPENS "), len(first)):
+        for then in range(len("OPENS "), len(second)):
+            for after in ("", _record("START", 7, 5.0, "c.bst")):
+                _, opens = _read(before + first[:at] + second[:then] + after)
+                where = (first[:at][-20:], second[:then][-20:], after[:5])
+                assert _used(opens) == (set(), {"a.bst", "b.bst"}), where
+                assert set(opens["a.bst"]["paths"]) <= {"/a1", "/a2", "/a3", "/a4"}, where
+                assert set(opens["b.bst"]["paths"]) <= {"/b1", "/b2", "/b3", "/b4"}, where
+
+
+def test_two_cut_blocks_of_one_element_are_two_and_an_export_may_carry_them(tmp_path):
+    cut = _opens(["/a3", "/a4"])[:-2] + _opens(["/a5", "/a6"], pid=3)[:-2]
+    report = _report(tmp_path, "".join(WHOLE) + cut)
+    assert report["opens_captured"]["a.bst"]["cut"] == 2 and "cut" not in report["opens_captured"]["b.bst"]
+    report["lost_records"] = ["argv.jsonl"]
+    said = [str(gap) for gap in disclosure.gaps("plane2.json", "plane2/v3", [report])]
+    assert not [gap for gap in said if "lost" in gap or "unreadable" in gap or "cut" in gap], said
+
+
+def test_analyze_says_what_the_capture_left_out(tmp_path, capsys):
+    report = _report(tmp_path, "".join([*WHOLE, *BAD_LINES.values()]))
+    lines = plane2.shortfall(report | {"lost_records": ["argv.jsonl"]})
+    assert f"{len(BAD_LINES)} process record(s)" in lines[0] and "argv.jsonl" in lines[1]
+    assert plane2.shortfall(_report(tmp_path, "".join(WHOLE))) == []
+    assert plane2.coverage_additions(report)["unreadable"]["trace_lines"] == len(BAD_LINES)
+    (tmp_path / "plane2.json").write_text(json.dumps(report))
+    assert cli.main(["analyze", GOLDEN, "--plane2", str(tmp_path / "plane2.json"), "--format", "json"]) == 0
+    out, err = capsys.readouterr()
+    assert lines[0] in err and json.loads(out)["plane2_coverage"]["unreadable"]["trace_lines"] == len(BAD_LINES)
+
+
 def test_a_cut_header_marks_the_element_it_names_or_every_one():
     head = _opens([], "b.bst", 3, unique=2)
     _, opens = _read("".join(WHOLE) + head[: head.index("inv=") + 5] + _record("START", 7, 5.0))
@@ -250,6 +286,9 @@ def test_a_record_run_on_from_a_cut_one_is_read_as_its_own(tmp_path):
         assert parsed == 1 and counts["unreadable"] == 1, cut[:at]
     (tmp_path / "t.log").write_text("/usr/inc" + after, encoding="utf-8")
     assert tracer.shard_records(str(tmp_path / "t.log"))[3] == 1, "a record run on from a cut path"
+    (tmp_path / "t.log").write_text(cut[:-3] + _record("END", 6, 1.5, "g.bst")[:-3] * 2 + after, encoding="utf-8")
+    _, _, counts, parsed = tracer.shard_records(str(tmp_path / "t.log"))
+    assert (parsed, counts["unreadable"]) == (1, 3), "three cut in a row, and the whole one after them"
 
 
 def test_a_random_tear_never_raises_and_never_passes_unsaid(tmp_path):

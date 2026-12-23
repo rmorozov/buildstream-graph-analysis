@@ -101,6 +101,7 @@ from bga import progress
 # `UX-297`: the report's contract, owned by the module that describes the
 # shape rather than by the writer - which is how `bga.contracts` finds it.
 from bga.plane2 import SCHEMA as PLANE2_SCHEMA
+from bga.plane2 import shortfall
 
 from . import capture_owner
 from .bst_run_wrapped import (
@@ -3245,21 +3246,21 @@ def _write_kinds_read(
     return jobserver_kinds_warning(jobserver, element_kinds, diagnostic, path)
 
 
-def _write_in_place(path: str, row: dict) -> None:
+def _write_in_place(path: str, dump) -> None:
     with open(path, "w", encoding="utf-8") as handle:
-        json.dump(row, handle)
+        dump(handle)
 
 
-def _replace_status(path: str, row: dict, before: Optional[os.stat_result]) -> None:
+def _replace_whole(path: str, dump, before: Optional[os.stat_result]) -> None:
     if before is not None and before.st_uid == os.geteuid() and not os.access(path, os.W_OK):
-        return _write_in_place(path, row)  # ours and read-only on purpose: refused as the old write was
+        return _write_in_place(path, dump)  # ours and read-only on purpose: refused as the old write was
     umask = os.umask(0)
     os.umask(umask)
     mode = before.st_mode & 0o7777 if before is not None else 0o666 & ~umask
     try:
-        fd, temp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".tmp", dir=os.path.dirname(path))
+        fd, temp = tempfile.mkstemp(prefix=os.path.basename(path)[:50] + ".", suffix=".tmp", dir=os.path.dirname(path))
     except PermissionError:
-        return _write_in_place(path, row)  # a directory we may not create in; the file may still be ours to write
+        return _write_in_place(path, dump)  # a directory we may not create in; the file may still be ours to write
     refused = False
     try:
         try:
@@ -3272,7 +3273,7 @@ def _replace_status(path: str, row: dict, before: Optional[os.stat_result]) -> N
                 with contextlib.suppress(OSError):
                     os.fchown(handle.fileno(), before.st_uid, before.st_gid)  # a root capture keeps the user's file
             os.fchmod(handle.fileno(), mode)
-            json.dump(row, handle)  # whole JSON or absent: a refused write never leaves half a file
+            dump(handle)  # whole JSON or absent: a refused write never leaves half a file
         os.replace(temp, path)
     except PermissionError:
         refused = True  # a sticky directory over another user's file
@@ -3280,26 +3281,31 @@ def _replace_status(path: str, row: dict, before: Optional[os.stat_result]) -> N
         with contextlib.suppress(OSError):
             os.unlink(temp)  # ours alone: mkstemp's name is unique
     if refused:
-        _write_in_place(path, row)
+        _write_in_place(path, dump)
 
 
-def _dump_status(path: str, row: dict) -> None:
-    path = os.path.realpath(path)  # a link is written through, never replaced
+def _dump_whole(path: str, dump, keep: bool = False) -> None:
+    """`dump(handle)` under `path`, whole or not at all; `keep`: a refused write leaves the file already there."""
     try:
-        before = os.stat(path)
+        before = os.stat(path)  # before `realpath`: `/dev/fd/3` over a pipe names nothing that exists
     except FileNotFoundError:
         before = None
     if before is not None and not stat.S_ISREG(before.st_mode):
-        return _write_in_place(path, row)  # a device or FIFO the user named: written, never replaced
+        return _write_in_place(path, dump)  # a device or FIFO the user named: written, never replaced
+    path = os.path.realpath(path)  # a link is written through, never replaced
     try:
-        _replace_status(path, row, before)
+        _replace_whole(path, dump, before)
     except BaseException as error:
-        if not isinstance(error, PermissionError):
+        if not keep and not isinstance(error, PermissionError):
             with contextlib.suppress(OSError):
                 os.unlink(path)  # a failed dump leaves no file that could pass for this run's
         if isinstance(error, OSError) and error.filename is None:
             error.filename = path  # a kernel ENOSPC names nothing
         raise
+
+
+def _dump_status(path: str, row: dict) -> None:
+    _dump_whole(path, lambda handle: json.dump(row, handle))
 
 
 def _write_pool_status(stopped: PoolStopped, paths: tuple, admission: tuple, failed: Optional[list] = None) -> None:
@@ -3932,7 +3938,8 @@ def run_traced_build(
                                     failed,
                                 )
                             for target, error in failed:  # said here: a refused raw log may be what is raised
-                                print(f"Warning: a record of this capture was lost: {target}: {error}", file=sys.stderr)
+                                why = error if getattr(error, "errno", 1) else error.args[0]  # shutil.Error has none
+                                print(f"Warning: a record of this capture was lost: {target}: {why}", file=sys.stderr)
                             fault = fault or next((error for _, error in failed if isinstance(error, OSError)), None)
                     if halted is not None:
                         raise halted
@@ -3956,8 +3963,11 @@ def run_traced_build(
                             print(line, file=sys.stderr)
         except BaseException as error:
             if not interrupted and owner.first is None:  # a bare interrupt after `torn` is converted by the `with`
-                if not failed or returncode is None or refused[0] or not isinstance(error, Exception):
+                if not failed or returncode is None or refused[0] or isinstance(error, ModelRefusal):
                     raise
+                if not isinstance(error, Exception):
+                    raise
+                print(f"Warning: the capture's teardown failed: {type(error).__name__}: {error}", file=sys.stderr)
                 short = BookRefused(failed[0][1], returncode)  # the earlier failure, and the build's report with it
                 getattr(short, "add_note", len)(f"and the teardown failed: {error}")
                 raise short from error
@@ -4206,6 +4216,7 @@ class OpensReader:
             spliced = _spliced_at(raw)
             if spliced >= 0:
                 pending.insert(0, raw[spliced:])  # the record that ran on from this cut one
+                self.unnamed_cuts += _hides_a_cut(raw[:spliced])
                 if _is_a_stub(raw[:spliced], "OPENS "):
                     self._cut_header(raw[:spliced])
                 elif raw[:1] != "/":
@@ -4245,10 +4256,14 @@ class OpensReader:
                     pending[:0] = block[index:]
                     break
                 if line[:1] != "/":
+                    if _spliced_at(line) >= 0 or (self._ended and not line.endswith("\n")):
+                        pending[:0] = block[index:]  # another cut record, right after a cut that fell between two paths
+                        break
                     held += 1  # a path's own newline makes a second line, counted in `unique=`
                     continue
                 spliced = _spliced_at(line)
                 if spliced >= 0:  # the next append ran on from a path cut short
+                    self.unnamed_cuts += _hides_a_cut(line[:spliced])
                     pending[:0] = [line[spliced:], *block[index + 1 :]]
                     break
                 if self._ended and not line.endswith("\n"):
@@ -4570,6 +4585,12 @@ def _is_a_stub(line: str, *heads: str) -> bool:
 
 
 _HEADS = ("START ", "END ", "OPENS ")
+_STUB_RE = re.compile("(?:START|END|OPENS) ")
+
+
+def _hides_a_cut(prefix: str) -> bool:
+    """Whether a cut line holds a second one, too short to be named: `/aOPENS pid=3 ele`, before a whole append."""
+    return _STUB_RE.search(prefix, 1) is not None
 
 
 def _last_record(line: str) -> tuple[str, int]:
@@ -5302,27 +5323,21 @@ def _opening_share(model):
     return opening_share(model.psi_paths["meminfo"], model.psi_paths["cgroup_root"], model.psi_paths["self_cgroup"])
 
 
-def _dump_report(path, report, model):
+def _dump_report(path, report, model, keep=False):
     """UX-2273: the report as it always was, or wrapped as a modelled capture."""
     if model is not None:
         from .vcpu import wrap
 
-        return wrap.write(path, report, model.final_stamp())
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(report, f, indent=2)
+        report = wrap.document(path, report, model.final_stamp())
+    _dump_whole(path, lambda handle: json.dump(report, handle, indent=2), keep)
 
 
-def _report_kept(path: str, report: dict, model) -> bool:
-    """UX-1827: the report under its own name whole or not at all; a refused one is said, and the text still prints."""
-    whole = os.path.realpath(path)
-    beside = whole + ".partial" if os.path.isfile(whole) or not os.path.exists(whole) else whole  # a device: as is
+def _report_kept(path: str, report: dict, model, again: bool = False) -> bool:
+    """UX-1827: the report under its own name whole or not at all; a refused one is said, and the text still prints.
+    `again`: the name holds this run's report already, so a refused rewrite leaves it."""
     try:
-        _dump_report(beside, report, model)
-        if beside != whole:
-            os.replace(beside, whole)
+        _dump_report(path, report, model, again)
     except OSError as error:
-        if beside != whole:
-            _discard(beside)
         print(f"Warning: the report could not be written to {path} ({error}).", file=sys.stderr)
         return False
     return True
@@ -8717,6 +8732,21 @@ def compute_declared_vs_used(
     for element, deps in sorted(declared_deps.items()):
         observed = opens_by_element.get(element)
         measured = (opens_coverage or {}).get(element)
+        cut, unnamed = (observed or {}).get("cut", 0), (observed or {}).get("unnamed_cuts", 0)
+        if cut or unnamed:  # UX-1611
+            what = (
+                f"{cut} block(s) of its opened paths were cut short in the log"
+                if cut
+                else "a record of this capture was cut or lost, and any element's opened paths may be lost with it"
+            )
+            uncovered.append(
+                {
+                    "element": element,
+                    "reason": f"{what}, so this element's read set may be incomplete and a dependency could look "
+                    f"unused when it is not",
+                }
+            )
+            continue
         if not observed or not observed["paths"]:
             # UX-107: the same conclusion, but said as a measurement
             # wherever one exists. "It may be built entirely by static
@@ -8762,22 +8792,6 @@ def compute_declared_vs_used(
                     f"per-process budget, so this element's read set is "
                     f"incomplete and a dependency could look unused when "
                     f"it is not",
-                }
-            )
-            continue
-
-        cut, unnamed = observed.get("cut", 0), observed.get("unnamed_cuts", 0)
-        if cut or unnamed:  # UX-1611
-            what = (
-                f"{cut} block(s) of its opened paths were cut short in the log"
-                if cut
-                else "a record of this capture was cut or lost, and any element's opened paths may be lost with it"
-            )
-            uncovered.append(
-                {
-                    "element": element,
-                    "reason": f"{what}, so this element's read set may be incomplete and a dependency could look "
-                    f"unused when it is not",
                 }
             )
             continue
@@ -11728,17 +11742,6 @@ def _format_sandbox_attribution(correlation: dict) -> list[str]:
     ]
 
 
-def _format_unreadable(unreadable: dict) -> list[str]:
-    """UX-2632/UX-1682/UX-1611: what the capture's files held that could not be read, in one line; nothing when all was."""
-    named = (
-        ("trace_lines", "process record(s)"),
-        ("opens_blocks", "block(s) of opened paths"),
-        ("invocation_rows", "sandbox row(s)"),
-    )
-    parts = [f"{unreadable[key]} {what}" for key, what in named if unreadable.get(key)]
-    return [f"Unreadable, left out of this report: {', '.join(parts)} - cut short or malformed."] if parts else []
-
-
 def _format_text(report: dict) -> str:
     # Every other report this tool prints opens with a banner naming
     # what it is; this one opened straight into a process count, so a
@@ -11772,9 +11775,7 @@ def _format_text(report: dict) -> str:
     ]
     if report.get("open_records_note"):
         lines.append(f"  ({report['open_records_note']})")
-    lines.extend(_format_unreadable(report.get("unreadable") or {}))
-    if report.get("lost_records"):
-        lines.append(f"Lost, their copy failed: {', '.join(report['lost_records'])} - no figure is read from them.")
+    lines.extend(shortfall(report))
     if report["wall_span_s"] is not None:
         lines.append(f"Wall span: {report['wall_span_s']:.3f}s")
     lines.append("By binary:")
@@ -12485,7 +12486,9 @@ def format_post_build_interrupt(
     return "\n".join(lines)
 
 
-def format_capture_diagnostics(path: str, no_inject: bool = False, sandbox_tasks: Optional[int] = None) -> str:
+def format_capture_diagnostics(
+    path: str, no_inject: bool = False, sandbox_tasks: Optional[int] = None, lost: bool = False
+) -> str:
     """UX-146: the count first, because zero is the answer that matters.
 
     `sandbox_tasks` is how many element tasks the build actually ran, from
@@ -12501,6 +12504,8 @@ def format_capture_diagnostics(path: str, no_inject: bool = False, sandbox_tasks
     """
     records = read_capture_diagnostics(path)
     lines = ["", "=" * 60, "Capture diagnostics (UX-146)", "=" * 60]
+    if lost:  # UX-1827: an empty reading of a lost record is no count
+        return "\n".join([*lines, f"  The copy of {path} failed, so how often the bwrap shim ran is not known."])
     if not records:
         # UX-147: zero has three causes and this asserted the benign one.
         # The probe at capture start (`probe_bwrap_shim`) has already
@@ -13150,7 +13155,10 @@ def main(argv: Optional[list[str]] = None) -> int:
             # log this same capture wrote.
             print(
                 format_capture_diagnostics(
-                    diagnostics_path, no_inject=args.no_inject, sandbox_tasks=count_build_tasks(wrapped_log_path)
+                    diagnostics_path,
+                    no_inject=args.no_inject,
+                    sandbox_tasks=count_build_tasks(wrapped_log_path),
+                    lost=diagnostics_path in {target for target, _error in lost_books},
                 ),
                 file=sys.stderr,
             )
@@ -13304,7 +13312,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                         from bga.plane2 import apply_resolved_widths, resolved_widths
 
                         if apply_resolved_widths(report, resolved_widths(os.path.join(args.run_dir, "graph.json"))):
-                            _report_kept(args.output, report, model)
+                            _report_kept(args.output, report, model, again=True)
             if args.json:
                 print(json.dumps(report, indent=2))
             else:

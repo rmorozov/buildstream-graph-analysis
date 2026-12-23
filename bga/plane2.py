@@ -172,20 +172,8 @@ DESTINATIONS = {
         "reader needs; the per-element breakdown is for diagnosing a "
         "capture, which is `bga doctor`'s job.",
     ),
-    "lost_records": (
-        TERMINAL,
-        "",
-        "The files of this capture whose copy failed, by name; the "
-        "figures read from one are null or withheld. Absent when none did.",
-    ),
-    "unreadable": (
-        TERMINAL,
-        "",
-        "How many rows of the capture's own files were cut short or "
-        "malformed, by file. Absent when none was. The report prints it "
-        "in one line; the read sets it touches are withheld where they "
-        "are used.",
-    ),
+    "lost_records": (PAYLOAD, "plane2_coverage.lost_records", ""),
+    "unreadable": (PAYLOAD, "plane2_coverage.unreadable", ""),
     "junction_names": (
         TERMINAL,
         "",
@@ -251,6 +239,21 @@ COVERAGE_ADDITIONS = tuple(
     for block, (kind, where, _why) in DESTINATIONS.items()
     if kind == PAYLOAD and where.startswith("plane2_coverage.")
 )
+
+
+def shortfall(report: dict) -> list:
+    """UX-2632: what a capture lost or could not read, a line each; nothing for a whole one."""
+    unreadable = report.get("unreadable") or {}
+    named = (
+        ("trace_lines", "process record(s)"),
+        ("opens_blocks", "block(s) of opened paths"),
+        ("invocation_rows", "sandbox row(s)"),
+    )
+    parts = [f"{unreadable[key]} {what}" for key, what in named if unreadable.get(key)]
+    lines = [f"Unreadable, left out of this report: {', '.join(parts)} - cut short or malformed."] if parts else []
+    if report.get("lost_records"):
+        lines.append(f"Lost, their copy failed: {', '.join(report['lost_records'])} - no figure is read from them.")
+    return lines
 
 
 def coverage_additions(report: Optional[dict]) -> dict:

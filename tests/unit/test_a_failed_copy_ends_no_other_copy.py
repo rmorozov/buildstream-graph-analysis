@@ -3,7 +3,6 @@
 import errno
 import json
 import os
-import platform
 import resource
 import shutil
 import subprocess
@@ -27,7 +26,12 @@ from tools import bst_native_build_tracer as tracer
 from tools.jobserver.ledger import report_block
 
 NO_THREAD = "can't start new thread"
-platform.platform()  # the capture's fingerprint asks `uname` once a process, and a stand-in for the build answers no other command
+
+
+@pytest.fixture(autouse=True)
+def _no_fingerprint(monkeypatch):
+    """The fingerprint runs `uname`, `bwrap` and `bst`, which a stand-in for the build cannot answer."""
+    monkeypatch.setattr(tracer, "capture_fingerprint", lambda: {"record": "fingerprint"})
 
 
 @pytest.fixture

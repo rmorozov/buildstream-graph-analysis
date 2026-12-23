@@ -33,7 +33,7 @@ A gated make whose last auth word is a dead pair stays inside the pool: peak at 
 ```text
 Route:     for a make with its own -jN past 1 the pool is the last `fifo:` word that names a live one. The make
              wrapper, when it refuses the last word, tries the earlier `fifo:` ones and rewrites MAKEFLAGS to the last it
-             trusts (`bga_auth_word`), else `-2,-2` as today; also when the last word is `-2,-2` itself. jsgate, for a make reached by path, reopens its vault the same way and leaves MAKEFLAGS
+             trusts (`bga_auth_word`), else `-2,-2` as today; also from any `-2,-2` back. jsgate, for a make reached by path, reopens its vault the same way and leaves MAKEFLAGS
              alone: a make with its own -jN mints a pool and is fed; one without reads its dead word and runs -j1.
 Rejected:  - An earlier pair word: its numbers may by now be another pipe's (attack 1).
            - relay_main and jsgate alone: the wrapper has dropped the live word before either runs.
@@ -72,6 +72,12 @@ Drivers in `/mnt/project-files/lane-w-round-258/attacks/`; none in the repo.
 3. `_common.sh` · an abandoned `GMfifo` that still exists is taken as live: the make runs at peak 1. **Low.** Kept: it
    stays inside its pool.
 
+### Pass 2, on the built code (breaker, `dfcd7ff5a`)
+
+1. `_common.sh` · an earlier `--jobserver-fds=fifo:` was passed over, jsgate took it. **Low.** Both take it now.
+2. `_common.sh`, jsgate.c · `-2,-2` followed by a dead pair revived the word ahead of it. **Low.** The search now ends at
+   any `-2,-2`.
+
 ## Outcome (round 258, 2026-12-23) — 🟢 Done
 
 **Premise:** held; the relayed route ran past the pool the same way, and so did a make reached by path.
@@ -98,4 +104,4 @@ the same, gated, by path      peak 8           4
 
 ### Deviation
 
-The live word is taken for a make with a `-jN` past 1, from a `fifo:` word alone, and never past `-2,-2` (attacks 1, 2).
+The live word is taken for a make with a `-jN` past 1, from a `fifo:` word alone, and never past `-2,-2`, wherever it stands.

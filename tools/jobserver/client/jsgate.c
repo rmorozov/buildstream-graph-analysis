@@ -153,8 +153,11 @@ static int fd_word(const char *s, const char *end)
 
 static int g_lift; /* bit k: fd k was closed when a GNU make started */
 static pid_t g_fill; /* UX-2393: the make whose closed fd 2 is our read-only pipe */
-static int g_back = -1; /* the FIFO it reads its tokens from, and how many it has out */
+static int g_from = -1; /* the fd it reads its tokens from, that FIFO, and how many it has out */
+static dev_t g_fdev;
+static ino_t g_fino;
 static long g_out;
+static int g_sniped; /* UX-2672: this make is a 4.2: a pool read that finds nothing would block, or end it on EAGAIN */
 static int g_named[2] = {-1, -1}; /* the fds MAKEFLAGS' auth names: make may close them, so no gate fd lands there */
 
 static dev_t g_adev; /* the inherited auth's FIFO, known before g_par is */
@@ -216,12 +219,18 @@ static int dup_from(int fd, int from)
     return hi;
 }
 
-static int high(int fd)
+static int dup_high(int fd)
 {
     struct rlimit rl;
     int hi = fd >= 0 ? dup_from(fd, FD_FLOOR) : -1;
     if (fd >= 0 && hi < 0 && getrlimit(RLIMIT_NOFILE, &rl) == 0 && rl.rlim_cur <= INT_MAX)
         hi = dup_from(fd, rl.rlim_cur > 74 ? (int)rl.rlim_cur - 64 : 10);
+    return hi;
+}
+
+static int high(int fd)
+{
+    int hi = dup_high(fd);
     if (fd >= 0 && hi < 0)
         ungated();
     if (fd >= 0)
@@ -277,6 +286,7 @@ static int from_mark(void)
     if (ino < 0 || fd > INT_MAX || fstat((int)fd, &st) != 0 || !S_ISFIFO(st.st_mode) ||
         (long long)st.st_dev != dev || (long long)st.st_ino != ino)
         return -1;
+    g_adev = st.st_dev, g_aino = st.st_ino, g_aset = 1;
     return high((int)fd);
 }
 
@@ -520,17 +530,13 @@ __attribute__((constructor)) static void jsgate_init(int argc, char **argv, char
         probe(argc, argv, mine);
 }
 
-/* UX-2393: fd 2 is what fill() left in a make above, or in this one before it re-exec'd: the read end of a pipe, and of
- * none of the pools the pair names (then the pair's other fd is its write end). */
+/* UX-2393: fd 2 is what fill() left in a make above, or in this one before it re-exec'd: a pipe's read end
+ * marked O_NOATIME, which means nothing there and nobody sets (make itself puts O_APPEND on its fd 2). */
 static int inherited_fill(void)
 {
-    char auth[AUTH_MAX];
     struct stat e;
-    if (fstat(2, &e) != 0 || !S_ISFIFO(e.st_mode) || (fcntl(2, F_GETFL) & O_ACCMODE) != O_RDONLY)
-        return 0;
-    const char *comma = last_auth(getenv("MAKEFLAGS"), auth, NULL) ? strchr(auth, ',') : NULL;
-    int w = comma ? fd_word(comma + 1, comma + strlen(comma)) : -1;
-    return w == 2 || !is_at(&e, w);
+    int fl = fcntl(2, F_GETFL);
+    return fl >= 0 && (fl & O_ACCMODE) == O_RDONLY && (fl & O_NOATIME) && fstat(2, &e) == 0 && S_ISFIFO(e.st_mode);
 }
 
 /* 4.2-4.3 with fds 1 and 2 closed recurse on any message under -O: a read-only fd 2 answers F_GETFD, writes EBADF. A
@@ -540,7 +546,8 @@ static void fill(void)
     int p[2];
     if (syscall(SYS_pipe2, p, O_CLOEXEC) != 0)
         return;
-    dup_from(p[1], FD_FLOOR); /* none free there: no writer, an EOF as /dev/null's */
+    fcntl(p[0], F_SETFL, O_NOATIME);
+    dup_high(p[1]);
     g_fill = p[0] == 2 || syscall(SYS_dup3, p[0], 2, O_CLOEXEC) == 2 ? getpid() : 0;
     for (int i = 0; i < 2; i++)
         if (p[i] != 2)
@@ -594,14 +601,16 @@ static void jsgate_body(int argc)
         g_par = reopen(auth);
     /* UX-2391: a last word that names no live pool leaves the last FIFO that is one, as make's own -jN still mints: not
      * past `-2,-2`, a make's own refusal, nor to a pair, whose numbers may since be another pipe's */
-    int refused = last && !strcmp(auth, "-2,-2");
-    for (const char *at = NULL; !refused && g_par < 0 && last_auth(getenv("MAKEFLAGS"), auth, &at);)
+    for (const char *at = NULL; g_par < 0 && last_auth(getenv("MAKEFLAGS"), auth, &at) && strcmp(auth, "-2,-2");)
         g_par = strncmp(auth, "fifo:", 5) ? -1 : reopen(auth);
     if (g_par < 0)
         return;
     char abs[PATH_MAX]; /* UX-2018: x86_64's unversioned realpath is the 2.2.5 one, which refuses NULL */
     g_token = strdup(realpath(token, abs) ? abs : token); /* make -C moves the cwd before the seed */
     g_pid = getpid();
+    if (image < 0)
+        dl_iterate_phdr(image_scan, &image);
+    g_sniped = (image & 15) == 3;
     g_on = g_token != NULL;
     if (g_on)
         stamp();
@@ -950,32 +959,41 @@ static void flush_owed(int ctl, int pool)
 }
 
 /* UX-2393: a make whose pair names the fd 2 we filled reads a token and cannot write it back there: its reads are
- * noted here, and its `+` to fd 2 goes to the FIFO they came from. */
+ * noted here, and its `+` to fd 2 goes to the FIFO they came from, opened for that write alone: a writer kept here
+ * would hold off the end of file make drains its own pool to. */
 static void took(int fd, ssize_t k, size_t n)
 {
     struct stat st;
-    char path[32];
     if (!g_fill || n != 1 || k != 1 || getpid() != g_fill || fstat(fd, &st) != 0 || !S_ISFIFO(st.st_mode))
         return;
-    if (!is_at(&st, g_back)) {
-        int e = errno;
-        snprintf(path, sizeof path, "/proc/self/fd/%d", fd);
-        int own = (int)syscall(SYS_openat, AT_FDCWD, path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
-        if (g_back >= 0)
-            r_close(g_back);
-        g_back = own >= 0 ? dup_from(own, FD_FLOOR) : -1;
+    if (g_from < 0 || st.st_dev != g_fdev || st.st_ino != g_fino)
         g_out = 0;
-        if (own >= 0)
-            r_close(own);
-        errno = e;
-    }
-    g_out += g_back >= 0;
+    g_from = fd;
+    g_fdev = st.st_dev;
+    g_fino = st.st_ino;
+    g_out++;
 }
 
-static int returns(int fd, const void *buf, size_t n)
+static int reopened(int fd, int flags)
 {
-    return g_fill && fd == 2 && n == 1 && g_out > 0 && *(const char *)buf == '+' && getpid() == g_fill &&
-           (fcntl(2, F_GETFL) & O_ACCMODE) == O_RDONLY;
+    char path[32];
+    snprintf(path, sizeof path, "/proc/self/fd/%d", fd);
+    return (int)syscall(SYS_openat, AT_FDCWD, path, flags | O_NONBLOCK | O_CLOEXEC);
+}
+
+/* 1 when the byte went to that FIFO; else the write goes on to fd 2, which refuses it. */
+static int returned(int fd, const void *buf, size_t n)
+{
+    struct stat st;
+    if (!g_fill || fd != 2 || n != 1 || g_out <= 0 || *(const char *)buf != '+' || getpid() != g_fill ||
+        (fcntl(2, F_GETFL) & O_ACCMODE) != O_RDONLY || fstat(g_from, &st) != 0 || st.st_dev != g_fdev ||
+        st.st_ino != g_fino)
+        return 0;
+    int own = reopened(g_from, O_WRONLY), sent = own >= 0 && r_write(own, buf, 1) == 1;
+    if (own >= 0)
+        r_close(own);
+    g_out -= sent;
+    return sent;
 }
 
 static ssize_t swallow(int fd)
@@ -999,11 +1017,8 @@ ssize_t write(int fd, const void *buf, size_t n)
 {
     if (!r_write)
         resolve();
-    if (returns(fd, buf, n)) {
-        ssize_t k = r_write(g_back, buf, n);
-        g_out -= k == 1;
-        return k;
-    }
+    if (returned(fd, buf, n))
+        return 1;
     if (g_on && g_cand && n == 1 && (fd == g_w || (fd != g_r && same(fd) && (g_w = fd) >= 0))) {
         if (g_held > 0 && g_dead && getpid() == g_pid) { /* a dead relay's copy goes nowhere */
             g_held--;
@@ -1062,6 +1077,25 @@ static int counted(int fd, void *buf, size_t n)
     return 1;
 }
 
+/* UX-2672: *k is 0 when a 4.2's one-byte read of a pool finds the byte its pselect saw gone: that make takes 0
+ * as no token and goes back to reap. Upstream's own read blocks, its ended children's tokens held, and on a description
+ * a newer make left O_NONBLOCK its EAGAIN is fatal. Returns 0 for any other read, or with no /proc to look through. */
+static int sniped(int fd, void *buf, size_t n, ssize_t *k)
+{
+    struct stat st;
+    if (!g_sniped || n != 1 || getpid() != g_pid || fstat(fd, &st) != 0 ||
+        !(pool_read(fd) || (st.st_dev == g_adev && st.st_ino == g_aino)))
+        return 0;
+    int own = reopened(fd, O_RDONLY);
+    if (own < 0)
+        return 0;
+    *k = r_read(own, buf, 1);
+    if (*k < 0 && errno == EAGAIN)
+        *k = 0;
+    r_close(own);
+    return 1;
+}
+
 ssize_t read(int fd, void *buf, size_t n)
 {
     if (!r_read)
@@ -1070,7 +1104,9 @@ ssize_t read(int fd, void *buf, size_t n)
     if (home >= 0)
         return home;
     check(fd);
-    ssize_t k = r_read(fd, buf, n);
+    ssize_t k;
+    if (!sniped(fd, buf, n, &k))
+        k = r_read(fd, buf, n);
     count(fd, k);
     took(fd, k, n);
     return k;
@@ -1084,7 +1120,9 @@ ssize_t __read_chk(int fd, void *buf, size_t n, size_t room)
     if (home >= 0)
         return home;
     check(fd);
-    ssize_t k = r_read_chk(fd, buf, n, room);
+    ssize_t k;
+    if (!sniped(fd, buf, n, &k))
+        k = r_read_chk(fd, buf, n, room);
     count(fd, k);
     took(fd, k, n);
     return k;

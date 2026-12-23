@@ -264,6 +264,70 @@ def test_the_filled_fd_2_is_known_below_and_never_read_to_an_end(tmp_path, makes
     assert spent < 0.5, f"{spent:.2f} s of CPU for six sleeps"
 
 
+@pytest.mark.parametrize("version", VERSIONS)
+def test_a_held_sub_make_below_an_unwrapped_top_keeps_its_width(tmp_path, makes, helper, gate, version):  # noqa: F811
+    """UX-2393: the top, by path with fds 1+2 closed, mints its own pool of 4; its `+` sub-make -Orecurse is held."""
+    make = minted.gate_says_yes(makes(version) / "make", helper, gate, tmp_path)
+    minted._jobs(tmp_path / "in.mk", 12, f"LOG := {tmp_path / 'jobs.log'}\n")
+    (tmp_path / "M").write_text("all: ; +@make -f in.mk -Orecurse\n")
+    env = dict(_env(tmp_path, makes(version), helper, gate, ""), MAKEFLAGS="")
+    proc = subprocess.run(
+        [make, "-j4", "-f", "M"], cwd=tmp_path, env=env, capture_output=True, timeout=60, preexec_fn=_closing((1, 2))
+    )
+    peak, ran, _ = minted._peak(tmp_path / "jobs.log")
+    assert (proc.returncode, ran) == (0, 12) and 1 < peak <= 4, (proc.returncode, peak, ran)
+
+
+@pytest.mark.parametrize("pair", ["3,2", "2,3"])
+@pytest.mark.parametrize("version", ["4.2.1", "4.3"])
+def test_a_low_fd_limit_loses_no_token_and_spins_no_make(tmp_path, makes, gate, version, pair):  # noqa: F811
+    """No fd is free at 900 or above: what jsgate keeps goes below the limit."""
+    (tmp_path / "M").write_text(JOBS)
+    env = {
+        "PATH": f"{makes(version)}:{os.environ['PATH']}",
+        "MAKEFLAGS": f" -j --jobserver-auth={pair}",
+        "LD_PRELOAD": gate,
+    }
+    r, w = os.pipe()
+    os.write(w, b"+++")
+    line = f'ulimit -n 512; exec 3<>/proc/self/fd/{r} {r}<&- 1>&- 2>&-; exec make -s -f M'
+    before = resource.getrusage(resource.RUSAGE_CHILDREN)
+    try:
+        proc = subprocess.run(["bash", "-c", line], cwd=tmp_path, env=env, pass_fds=(r,), timeout=60)
+        os.set_blocking(r, False)
+        back = os.read(r, 64)
+    finally:
+        os.close(r)
+        os.close(w)
+    after = resource.getrusage(resource.RUSAGE_CHILDREN)
+    assert (proc.returncode, back) == (0, b"+++"), (proc.returncode, back)
+    assert after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime < 0.5
+
+
+@pytest.mark.parametrize("top", ["in.mk", "sub.mk"])
+@pytest.mark.parametrize("spelled", [["--jobserver-auth=2,3"], []], ids=["argv", "backslashed"])
+def test_a_live_pool_on_fd_2_is_no_filler(tmp_path, makes, gate, spelled, top):  # noqa: F811
+    """A pool whose read end is fd 2, open, named where no reader of MAKEFLAGS' words sees it: still make's pool."""
+    minted._jobs(tmp_path / "in.mk", 8, f"LOG := {tmp_path / 'jobs.log'}\n")
+    (tmp_path / "sub.mk").write_text("all: ; +@make -s -f in.mk\n")
+    env = {
+        "PATH": f"{makes('4.3')}:{os.environ['PATH']}",
+        "MAKEFLAGS": " -j" if spelled else " -j --jobserver\\-auth=2,3",
+        "LD_PRELOAD": gate,
+    }
+    r, w = os.pipe()
+    os.write(w, b"+++")
+    line = f'exec 3>&{w} 2<&{r}; exec "$@"'
+    argv = ["bash", "-c", line, "sh", str(makes("4.3") / "make"), "-s", "-f", top, *spelled]
+    try:
+        proc = subprocess.run(argv, cwd=tmp_path, env=env, pass_fds=(r, w), timeout=60)
+    finally:
+        os.close(r)
+        os.close(w)
+    peak, ran, _ = minted._peak(tmp_path / "jobs.log")
+    assert (proc.returncode, ran) == (0, 8) and 1 < peak <= 4, (proc.returncode, peak, ran)
+
+
 DEAD_LAST = " --jobserver-auth=fifo:{vault} --jobserver-auth=3,4"
 
 
@@ -282,18 +346,22 @@ def _one_make(tmp_path, make_dir, helper, gate, flags, route, width, fds=()):  #
     return proc.returncode, peak, ran, back, proc.stderr
 
 
+UNREVIVED = {
+    "fifo:{vault}, below -2,-2": CLEAN + " --jobserver-auth=-2,-2",
+    "the same, a dead pair last": CLEAN + " --jobserver-auth=-2,-2 --jobserver-auth=990,991",
+    "a pair": " --jobserver-auth={rw},{rw} --jobserver-auth=990,991",
+    "no FIFO there": " --jobserver-auth=fifo:/nonexistent/x --jobserver-auth=990,991",
+}
+
+
 @pytest.mark.parametrize("route", ["wrapped", "by path"])
-@pytest.mark.parametrize("earlier", ["fifo:{vault}, below -2,-2", "a pair"])
+@pytest.mark.parametrize("earlier", list(UNREVIVED))
 def test_a_pool_make_refused_or_named_by_fds_is_not_revived(tmp_path, makes, helper, gate, earlier, route):  # noqa: F811
     """`-2,-2` is a make's own word for no pool; a pair's numbers may since be another pipe's: its bytes are not ours."""
     r, w = os.pipe()
     os.write(w, b"+++")
     rw = os.open(f"/proc/self/fd/{r}", os.O_RDWR)
-    words = (
-        f" --jobserver-auth={rw},{rw} --jobserver-auth=990,991"
-        if earlier == "a pair"
-        else CLEAN + " --jobserver-auth=-2,-2"
-    )
+    words = UNREVIVED[earlier].replace("{rw}", str(rw))
     try:
         got = _one_make(tmp_path, makes("4.4.1"), helper, gate, words, route, ["-j8"], (rw,))
         os.set_blocking(r, False)
@@ -303,6 +371,13 @@ def test_a_pool_make_refused_or_named_by_fds_is_not_revived(tmp_path, makes, hel
             os.close(fd)
     rc, peak, ran, back, err = got
     assert (rc, ran, back, left) == (0, 12, sorted(b"+++"), b"+++") and peak > 4, (*got, left)
+
+
+@pytest.mark.parametrize("route", ["wrapped", "by path"])
+def test_a_live_fifo_under_the_older_spelling_is_the_pool_too(tmp_path, makes, helper, gate, route):  # noqa: F811
+    words = DEAD_LAST.replace("auth=fifo", "fds=fifo")
+    rc, peak, ran, back, err = _one_make(tmp_path, makes("4.4.1"), helper, gate, words, route, ["-j8"])
+    assert (rc, ran, back) == (0, 12, sorted(b"+++")) and 1 < peak <= 4, (rc, peak, ran, back, err)
 
 
 @pytest.mark.parametrize("route", ["wrapped", "by path"])

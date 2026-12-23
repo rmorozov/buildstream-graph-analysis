@@ -374,8 +374,7 @@ A build that has started keeps its slot to its end, so an element that becomes w
 A recipe with its own `make -jN` keeps its tokens in its own pool, so it offers one to whoever waits: up to 15 times a
 second while they are taken, once a second while they are not (`UX-2672`). Beside a `make -j16` on 16 slots three ready
 elements then start within about 1 to 4 s, and two such makes settle near half the slots each. With several such
-makes most offers go to one another, and ready elements wait longer (`UX-2760`). A `make` 4.2 built without its
-distribution's non-blocking read patch gets no offers taken from it.
+makes most offers go to one another, and ready elements wait longer (`UX-2760`).
 
 ### Trying it on your own project
 

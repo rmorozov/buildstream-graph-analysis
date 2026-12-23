@@ -6,7 +6,8 @@ the relay waits on that pipe as a client would and offers what it wins: home, up
 here (`--attach`, and a child of `relay N`) returns a copy and waits 4 ms before it reads one again, so an offer is won
 on its first try. A waiter gets every token in turn, each later than the last as the relay holds fewer; with nobody
 waiting the token is back after three, the pause doubles to 1 s and the width is whole; a refused `release` row, audited
-or not, keeps the token and its copy. A make whose read end would block, or that no word names, gets no offers. A fault
+or not, keeps the token and its copy. A child of `relay N` whose read end would block gets no offers; a make 4.2 jsgate is
+in takes a token gone between its pselect and its read as none, and ends its jobs. A fault
 at each step of an offer keeps the books, and a make's exit still ends the relay before its tick. A relay short of a token takes one that rests 3 ms in the vault. Real makes (the host's): two
 relays share a pool of 8, and three ready builds under the patched scheduler's floor start beside a `make -j16`.
 """
@@ -14,7 +15,6 @@ relays share a pool of 8, and three ready builds under the patched scheduler's f
 import asyncio
 import json
 import os
-import shutil
 import signal
 import subprocess
 import sys
@@ -25,8 +25,9 @@ import pytest
 from tests.jobserver_harness import MiniBst
 from tests.unit import test_a_makes_own_width_is_a_ceiling_inside_the_pool as ceiling
 from tests.unit import test_an_attached_relay_feeds_a_pool_it_did_not_make as attached
-from tests.unit.test_a_make_that_mints_its_own_pool_is_fed_from_ours import gate  # noqa: F401
+from tests.unit.test_a_make_that_mints_its_own_pool_is_fed_from_ours import gate, makes  # noqa: F401
 from tests.unit.test_an_attached_relay_feeds_a_pool_it_did_not_make import helper  # noqa: F401
+from tools.native_trace import prebuilt
 
 pytestmark = pytest.mark.timeout(60)
 WINDOW_S = 0.004  # what the stand-in leaves its returned copy in the pipe before its next job looks for one
@@ -35,10 +36,8 @@ WINDOW_S = 0.004  # what the stand-in leaves its returned copy in the pipe befor
 class _Busy(attached._Make):
     """A make that never runs out of jobs: at width 8 it holds every copy, and one job ends each turn."""
 
-    def __init__(self, tmp_path, helper, seed=3, reads="{r}", **extra):  # noqa: F811
-        """`reads`: the read end jsgate's word gives the relay in this process, None a FIFO pool's word, which has none."""
-        named = f"{os.getpid()}:1:1" + (f":{reads},{{w}}" if reads else "")
-        super().__init__(tmp_path, helper, "ceiling", **{"BGA_JSGATE_MAKE": named, **extra})
+    def __init__(self, tmp_path, helper, seed=3, **extra):  # noqa: F811
+        super().__init__(tmp_path, helper, "ceiling", **extra)
         os.write(self.vault, b"+" * (seed - 3))
         os.write(self.ctl, b"+" * 7)
         assert self.take_until(seed) == seed
@@ -99,31 +98,10 @@ def test_with_nobody_waiting_the_width_is_whole_and_the_offers_thin_out(busy):
     gone = [t for t in _times(make, "release") if t > start]
     assert 4 <= len(gone) <= 10, f"{len(gone)} offers in 6 s"
     assert all(b - a >= 0.8 for a, b in zip(gone[-3:], gone[-2:], strict=False)), f"the pause did not grow: {gone}"
+    assert gone[1] - gone[0] < 0.5, f"the first pause is the longest: {gone}"
     assert short <= 2 * len(gone), f"short of a token on {short} of {turns} turns for {len(gone)} offers"
     back = [min(t for t in _times(make, "acquire") if t >= a) - a for a in gone[:-1]]
     assert max(back) < 0.2 and min(back) >= 0.029, f"back in the relay after {back} s: a tick is 0.01"
-
-
-def test_a_make_that_would_block_in_its_read_gets_no_offer(busy):
-    """The word names a pipe of the test's own, blocking as upstream make 4.2 leaves its pool, then not."""
-    r, w = os.pipe()
-    try:
-        make = busy(reads=str(r))
-        assert b"".join(make.turn(takes=True) for _ in range(60)) == b"", "a token won from a make that may block"
-        os.set_blocking(r, False)
-        until, won = time.monotonic() + 5, b""
-        while not won and time.monotonic() < until:
-            won = make.turn(takes=True)
-        assert won, "no offer once its reads do not block"
-    finally:
-        os.close(r)
-        os.close(w)
-
-
-@pytest.mark.parametrize(("extra", "offers"), [({"reads": None}, True), ({"BGA_JSGATE_MAKE": ""}, False)])
-def test_a_fifo_pool_is_offered_from_and_an_unnamed_make_is_not(busy, extra, offers):
-    make = busy(**extra)
-    assert bool(b"".join(make.turn(takes=True) for _ in range(40))) == offers
 
 
 @pytest.mark.parametrize("audited", ["1", "0"])
@@ -232,6 +210,64 @@ def test_a_fault_at_a_step_of_an_offer_keeps_the_books(tmp_path, helper, step, k
         assert ceiling._open(rows) == 0 and run.returncode == (-signal.SIGTERM if kind == "SIGTERM" else 0), rows
 
 
+#: Upstream 4.2: O_NONBLOCK never set, a one-byte read's EAGAIN fatal; the first byte pselect reports is gone by then.
+THIEF = """#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdarg.h>
+#include <sys/select.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+int fcntl(int fd, int cmd, ...)
+{
+    va_list a;
+    va_start(a, cmd);
+    long v = va_arg(a, long);
+    va_end(a);
+    return ((int (*)(int, int, long))dlsym(RTLD_NEXT, "fcntl"))(fd, cmd, cmd == F_SETFL ? v & ~O_NONBLOCK : v);
+}
+ssize_t read(int fd, void *buf, size_t n)
+{
+    ssize_t k = ((ssize_t (*)(int, void *, size_t))dlsym(RTLD_NEXT, "read"))(fd, buf, n);
+    if (k < 0 && n == 1 && errno == EAGAIN)
+        _exit(9);
+    return k;
+}
+typedef int wait(int, fd_set *, fd_set *, fd_set *, const struct timespec *, const sigset_t *);
+int pselect(int n, fd_set *r, fd_set *w, fd_set *e, const struct timespec *t, const sigset_t *s)
+{
+    static int took;
+    int k = ((wait *)dlsym(RTLD_NEXT, "pselect"))(n, r, w, e, t, s);
+    char c[8];
+    if (k > 0 && !took++)
+        syscall(SYS_read, n - 1, c, sizeof c);
+    return k;
+}
+"""
+
+
+def test_a_4_2_whose_token_was_taken_reaps_and_goes_on(tmp_path, makes, gate):  # noqa: F811
+    """Its own read would wait on the empty pool for good, the first job unreaped."""
+    cc, why = prebuilt.compiler()
+    assert cc, why
+    (tmp_path / "thief.c").write_text(THIEF)
+    subprocess.run([*cc, "-shared", "-fPIC", "-o", tmp_path / "thief.so", tmp_path / "thief.c", "-ldl"], check=True)
+    env, vault, _ledger = _pool(tmp_path, 2)
+    (tmp_path / "M").write_text("all: a b c d\na b c d: ; @sleep 0.1; echo x >> ran\n")
+    pair = os.open(tmp_path / "vault", os.O_RDWR)
+    env.update(LD_PRELOAD=f"{tmp_path / 'thief.so'} {gate}", BGA_TOKEN="/bin/true")
+    env["MAKEFLAGS"] = f" -j --jobserver-auth={pair},{pair}"
+    argv = [makes("4.2.1") / "make", "-f", "M"]
+    try:
+        proc = subprocess.run(argv, cwd=tmp_path, env=env, pass_fds=(pair,), timeout=20)
+        assert (proc.returncode, (tmp_path / "ran").read_text()) == (0, "x\n" * 4)
+        assert ceiling._readable(vault) == 0, "the thief took no token"
+    finally:
+        os.close(pair)
+        os.close(vault)
+
+
 def test_a_makes_exit_ends_its_relay_before_the_tick(tmp_path, helper):  # noqa: F811
     env, vault, _ledger = _pool(tmp_path, 3)
     took = []
@@ -276,7 +312,6 @@ def _held(ledger):
     return held
 
 
-@pytest.mark.skipif(shutil.which("make") is None, reason="no make on PATH")
 def test_a_second_relayed_make_gets_a_share_of_the_pool(tmp_path, helper):  # noqa: F811
     env, vault, ledger = _pool(tmp_path, 7)
     procs = [_real(tmp_path, helper, env, 8)]
@@ -298,7 +333,6 @@ def test_a_second_relayed_make_gets_a_share_of_the_pool(tmp_path, helper):  # no
     assert max(share) >= 3, f"the second make held {share[::10]} of 7 tokens"
 
 
-@pytest.mark.skipif(shutil.which("make") is None, reason="no make on PATH")
 @pytest.mark.parametrize("route", ["relayed", "gated"])
 def test_the_builds_under_the_floor_start_beside_a_wide_make(tmp_path, helper, gate, route):  # noqa: F811
     env, vault, ledger = _pool(tmp_path, 15)

@@ -49,10 +49,10 @@ crash 4.2/4.3 under -O, whichever auth make actually uses.
 ```text
 Route:     decide at make's own call, where jsgate is loaded; hold only where it is not.
            (1) jsgate fills a closed fd 2 for 4.2-4.3 (fds 1+2 closed), whatever any word names, with the read end of a
-             pipe whose write end it keeps: never readable, never at its end. An inherited filler is known by its
-             type and refilled. While that
+             pipe whose write end it keeps: never readable, never at its end. An inherited filler is known by a mark
+             (O_NOATIME on a pipe) and refilled. While that
              filler stands, a one-byte read of a FIFO by make is counted, and make's one-byte write of a token to fd 2
-             goes to the FIFO it last read one from. `stdio_named` and its word readers go: no spelling is parsed.
+             goes to the FIFO it last read one from, opened for that write. `stdio_named` and its word readers go: no spelling is parsed.
            (2) `as --hold` and `relay` ask the probe before `stdio_hold`, only with two or more of fds 0-2 closed:
              jsgate answers `g` (gated), `l` (loaded in a GNU make, no pool) or `n`. On `g` or `l` nothing is filled,
              the lift and (1) serve make. With no answer (static, musl, preload off) the hold stays as it is.
@@ -88,11 +88,21 @@ Drivers in `/mnt/project-files/lane-w-round-258/attacks/`; none in the repo.
 
 1. jsgate.c · the filler is inherited by 4.3's `+` sub-make and by a make that re-execs itself after remaking a makefile;
    fd 2 is then open, nothing is redirected and the tokens are lost (`s1.py`, `plus` and `remake`). **High.** Answered: an
-   open read-only pipe on fd 2 that is none of the pair's own is the filler, refilled; `+++` back in all shapes.
+   open read-only pipe on fd 2 with the filler's mark is refilled; `+++` back in all shapes.
 2. jsgate.c · fd 3 opened read-only by the shell takes no byte back. **High.** Answered in the build: the FIFO is reopened
    O_RDWR through /proc; with no /proc it stays plain make's loss.
 3. jsgate.c · a pair that reads fd 2 (`2,3`, `2,2`) polls /dev/null's end of file and spins. **Medium.** Answered: a pipe
    with its writer kept; 0.02 s of CPU.
+
+### Pass 2, on the built code (breaker, `dfcd7ff5a`)
+
+1. jsgate.c · the FIFO kept open for returns was also make's own pool: at its end an ungated 4.2.1 or 4.3 `-j4` with fds 1+2
+   closed read to an end of file that never came (`hang.py`). **High.** Answered: no fd is kept, only the number and
+   inode; the return opens it for one write.
+2. jsgate.c · under a soft fd limit of 900 or less nothing could be kept, and the tokens were lost (`vaultrun.py`,
+   `NOFILE=512`). **High.** Answered by the same, and the filler's writer goes below the limit as every gate fd does.
+3. jsgate.c · a live pool on fd 2, named in argv or behind a backslash, was taken for the filler: peak 1, not 4.
+   **Medium.** Answered: the filler carries a mark; no word is read.
 
 ## Outcome (round 258, 2026-12-23) — 🟢 Done
 

@@ -38,7 +38,6 @@
 #include <sys/ioctl.h>
 #include <sys/prctl.h>
 #include <sys/signalfd.h>
-#include <sys/signalfd.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/types.h>
@@ -673,7 +672,7 @@ struct relay {
     int64_t want_since; /* the first step that found demand unmet, or 0 */
     int64_t offer_at, offer_gap; /* UX-2672: no offer before the first; the pause the last one earned */
     int offered, refused; /* ticks an offered token may still rest in the vault; the last acquire row was refused */
-    char reads[48];       /* fdinfo of the fd make reads its pool from; "" a make 4.4 on a fifo, never blocking there */
+    char reads[48];       /* fdinfo of the fd a make jsgate may not be in reads its pool from; "" when it cannot block */
     char *bytes;
     const char *gate;
 };
@@ -768,7 +767,8 @@ static void relay_take(struct relay *r)
 }
 
 /* UX-2672: a make that would block in read() of its pool reaps nothing while it waits, its children's tokens held: an
- * offer takes the byte its pselect saw. Upstream 4.2 reads so; a flag /proc does not show is taken for one. */
+ * offer takes the byte its pselect saw. Upstream 4.2 reads so where no jsgate reads for it. A flag /proc does not show
+ * is taken for one that blocks. */
 static int make_blocks(const char *fdinfo)
 {
     char buf[256];
@@ -1409,11 +1409,6 @@ static int attach_main(int argc, char **argv, const sigset_t *catch)
     if (done >= 0 && write((int)done, "r", 1) != 1)
         return 2; /* the gate gave up on us: it sends no `+`, so nothing is held */
 
-    const char *made = getenv("BGA_JSGATE_MAKE"); /* `pid:start:t[:r,w]`: no r is a make 4.4's fifo */
-    long pid = 0, rfd = -1;
-    int named = made ? sscanf(made, "%ld:%*[0-9]:%*[0-9]:%ld", &pid, &rfd) : 0;
-    if (named != 1)
-        snprintf(r.reads, sizeof r.reads, "/proc/%ld/fdinfo/%ld", pid, rfd);
     int stop = 0, sig = 0;
     while (!stop) {
         char buf[256];
@@ -1440,7 +1435,7 @@ static int attach_main(int argc, char **argv, const sigset_t *catch)
             relay_step(&r);
     }
     long back = relay_readback(&r); /* our copies make returned, never a byte of its own seed */
-    /* a `+` read: the gate took our `r`, and a vault fed its make */
+    const char *made = getenv("BGA_JSGATE_MAKE"); /* a `+` read: the gate took our `r`, and a vault fed its make */
     if (fed && r.vault >= 0 && made && *made && strlen(made) < 64 && strspn(made, "0123456789:,") == strlen(made)) {
         const char *rows = g_ledger;
         g_make = made;

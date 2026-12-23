@@ -1489,13 +1489,14 @@ bga_run_make() {
     if ! bga_trusted "$auth"; then
         bga_live=
         bga_mw=
-        if [ "$auth" != -2,-2 ] && bga_make_scan "$@"; then
+        if bga_make_scan "$@"; then
             case $bga_mw in
                 '' | 1) ;;
                 *) for flag in ${MAKEFLAGS:-}; do
                     case $flag in
                         --) break ;;
-                        --jobserver-auth=fifo:*) ! bga_trusted "${flag#*=}" || bga_live=${flag#*=} ;;
+                        --jobserver-auth=-2,-2 | --jobserver-fds=-2,-2) bga_live= ;;
+                        --jobserver-auth=fifo:* | --jobserver-fds=fifo:*) ! bga_trusted "${flag#*=}" || bga_live=${flag#*=} ;;
                     esac
                 done ;;
             esac

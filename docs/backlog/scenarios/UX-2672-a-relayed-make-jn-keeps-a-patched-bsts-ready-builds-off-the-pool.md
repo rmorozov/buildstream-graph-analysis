@@ -41,8 +41,9 @@ Route:     the relay offers. With the vault empty it waits in its tick on make's
              more often. Still there, nobody waits: the pause doubles, to 1 s at most. After a take no offer for two
              ticks, so make gets the token first. A relay short of a token waits on the vault in the same poll, not on a
              10 ms look, so it wins one back as a make does. A refused `release` row puts the copy back in make's pool,
-             the token still held and its row open, and the next offer waits 1 s. No offer while make's read end is not
-             O_NONBLOCK or its flags cannot be read (`/proc/PID/fdinfo/R`; attack 1): a make 4.4 on a FIFO never blocks.
+             the token still held and its row open, and the next offer waits 1 s. A 4.2 whose pool byte is gone
+             between its pselect and its read gets 0 from jsgate, which it takes as no token (upstream blocks there:
+             attack 1). `relay N` offers nothing while its child's read end is not O_NONBLOCK or cannot be read.
              `relay N` and `relay --attach` share the step, so both offer: a make the gate feeds starves the pool the
              same way (measured below), and the filing's Out of Scope was wrong about it.
 Rejected:  - Offer only when somebody says it waits. bst could say so; a second make, ninja or gcc cannot.
@@ -51,11 +52,11 @@ Rejected:  - Offer only when somebody says it waits. bst could say so; a second 
            - Pin the relay to make's CPU while it offers. On sleeping jobs the race is won sooner (each build in 0.8 s
              against 1.7 s at most), on jobs that compute there is no difference; an affinity to undo is not worth it.
            - Two pipes, so that returned tokens pass through the relay. make 4.4's `fifo:` is one path for both.
-Files:     tools/jobserver/client/token.c, docs/design/jobserver-protocol.md
+Files:     tools/jobserver/client/token.c, tools/jobserver/client/jsgate.c, docs/design/jobserver-protocol.md
 Size:      about 100 added, 10 removed, tests aside
 Guard:     tests/unit/test_a_relay_offers_its_tokens_to_who_waits.py, its faults at an offer's steps by token_fault's sites
 Mutation:  no offer; the offer retaken in the same tick; no pause after a take; a constant pause; a refused row that
-             still drops the copy; the attach loop without offers; an offer to a make that may block. Each must redden one named case
+             still drops the copy; the attach loop without offers; an offer to a make that may block; the 4.2 read left as it is. Each must redden one named case
 Class:     product
 Invariant: UX-1910's: copies in make's pool <= tokens held by open `acquire` rows, after every step
 Proof:     whose is the copy won from make's pool: the relay's, by the pipe's read; make's children cannot hold it too.
@@ -65,7 +66,7 @@ Proof:     whose is the copy won from make's pool: the relay's, by the pipe's re
            can the relay spin: poll wakes on a byte another client then reads, at most once per token moved; after a
              refused `acquire` it stops watching the vault for a tick.
            can it end with nothing: held 0 leaves make its own slot, and it waits on the vault as any make does.
-Residual:  upstream 4.2 (a blocking read of its pool) keeps today's relay. With several relays most offers go to one
+Residual:  an upstream 4.2 sub-make with no jsgate loaded, below a newer make on a FIFO, can still block. With several relays most offers go to one
              another (`UX-2760`).
 Split:     one track, before UX-2391's jsgate.c edits
 ```
@@ -87,7 +88,8 @@ Drivers in `/mnt/project-files/lane-w-round-258/attacks/`; none in the repo. Num
 
 1. token.c · the offer takes the byte between make's `pselect` and a blocking `read`: upstream 4.2 and 4.2.1 (the staged
    4.2.1, 4.3 and 4.4.1 read non-blocking) sit in `read()` with dead children's tokens held (`e1.py`, `BLK=1`). **High.**
-   Answered: no offer unless make's read end is O_NONBLOCK; `BLK=1` after: 0 of 3377 samples blocked, relay keeps 7.
+   Answered first by no offer to a blocking read end, then, after the
+   next pass, at the read itself.
 2. token.c · with two or more relays an offer goes to another relay as often as to bst: three builds under the floor
    start at 5-10.7 s beside 2 relays, 8-12 s or not at all beside 4 (`e3.py`; main: none). **Medium.** Better than main
    everywhere; the rest is filed as `UX-2760`.
@@ -101,6 +103,15 @@ Drivers in `/mnt/project-files/lane-w-round-258/attacks/`; none in the repo. Num
    20 runs of `relay 4 -- true` stays under 10 ms.
 7. rows · an idle-handed relay writes about one row pair a second (264-459 B/s), and `refill` p50 then measures offers.
    **Low.** Kept.
+
+### Pass 2, on the built code (breaker, `dfcd7ff5a`)
+
+1. token.c · the flag read sees only the top make: a 4.2 sub-make below a 4.4 on its own blocking description still sat
+   in `read()`, up to 10.7 s with six dead children (`subblk.py`). **High.** Answered in jsgate, at the sub-make's own
+   read. Checked on make 4.2.1 built from its unpatched source: a byte stolen after `pselect` hangs it without jsgate,
+   and is fatal (`read jobs pipe`) on a non-blocking pair; with it both end rc 0, every job run.
+2. token.c · the ledger fills between an offer's `release` and the next `acquire`: the relay cannot take its token back.
+   **Low.** Kept: the row must land first.
 
 ## Outcome (round 258, 2026-12-23) — 🟢 Done
 

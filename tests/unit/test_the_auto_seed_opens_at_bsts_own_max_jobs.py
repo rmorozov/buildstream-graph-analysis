@@ -89,7 +89,7 @@ def _run_main(tmp_path, monkeypatch, seed_typed, share=1.0):
     seen = {}
 
     def fake_metadata(project_dir, cmd, jobserver):
-        return 8, None, None, {}, {}, {}
+        return 8, None, None, {}, {}
 
     def fake_run_traced_build(project_dir, cmd, raw_log_path, wrapped_log_path=None, **kwargs):
         seen["seed"] = kwargs["jobserver_seed"]

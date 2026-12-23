@@ -9,12 +9,12 @@ import time
 
 import pytest
 
-from tools.jobserver import admission, broker, controller, shutdown
+from tools.jobserver import broker, controller, shutdown
 from tools.jobserver.ledger import summarize_jobserver_books
 from tools.jobserver.lifecycle import Pool, PoolSpec
 
 ELEMENTS = {f"e{i}.bst": "cmake" for i in range(3)}
-ACTORS = {"admission": admission.AdmissionBroker, "pool": controller.PoolController, "broker": broker.Broker}
+ACTORS = {"pool": controller.PoolController, "broker": broker.Broker}
 
 
 def _interrupt(how):
@@ -43,13 +43,13 @@ def test_an_interrupted_stop_leaves_a_verdict_naming_a_row_that_exists(tmp_path,
     monkeypatch.setattr(ACTORS[loop], "stop", stop)
     ledger = str(tmp_path / "ledger.jsonl")
     plan = {element: 10 * i for i, element in enumerate(ELEMENTS)}
-    spec = PoolSpec(4, str(tmp_path), ledger_path=ledger, elements=ELEMENTS, plan=plan, admission=True)
+    spec = PoolSpec(4, str(tmp_path), ledger_path=ledger, elements=ELEMENTS, plan=plan)
     with pytest.raises(KeyboardInterrupt), Pool(spec):
         pass
     rows = _rows(ledger)
     assert [row["loop"] for row in rows if row.get("event") == "error"] == [f"{loop}-stop"], "the actor's own row"
     finals = [(at, row) for at, row in enumerate(rows) if row.get("event") == "final"]
-    later = {"admission": ["controller", "broker"], "pool": ["broker"], "broker": []}[loop]
+    later = {"pool": ["broker"], "broker": []}[loop]
     assert all(row["unknown"] == shutdown._STOP_RAISED for _, row in finals if row["source"] in later), (
         "every row after an interrupted stop is unknown"
     )
@@ -60,11 +60,11 @@ def test_an_interrupted_stop_leaves_a_verdict_naming_a_row_that_exists(tmp_path,
             continue
         if row["unknown"] == shutdown._STOP_RAISED:
             errors = {r["loop"] for r in rows if r.get("event") == "error"}
-            assert errors & {"admission-stop", "pool-stop", "broker-stop"}, f"{row['source']}'s reason names no row"
+            assert errors & {"pool-stop", "broker-stop"}, f"{row['source']}'s reason names no row"
         if row["unknown"] == controller._BROKERS_VERDICT:
             later = [r for r in rows[at:] if r.get("event") == "final" and r.get("source") == "broker"]
             assert later, "the controller defers to a broker final row that never came"
-    if when == "after" and loop != "admission":
+    if when == "after":
         source = {"pool": "controller", "broker": "broker"}[loop]
         assert [row["source"] for _, row in finals].count(source) == 1, "a final row written is not stood in for"
 

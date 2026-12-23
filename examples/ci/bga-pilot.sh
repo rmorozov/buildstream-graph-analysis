@@ -46,6 +46,7 @@ check_switches() {
     on_off PILOT_ENFORCE "$PILOT_ENFORCE"
     case "$PILOT_TRACE_SPINE" in off | on | auto) ;; *) say "PILOT_TRACE_SPINE=$PILOT_TRACE_SPINE: expected off, on or auto"; exit 2 ;; esac
     case "$PILOT_JOBSERVER" in off | auto | [1-9] | [1-9][0-9] | [1-9][0-9][0-9]) ;; *) say "PILOT_JOBSERVER=$PILOT_JOBSERVER: expected off, auto or a token count"; exit 2 ;; esac
+    if [ "$PILOT_ADMISSION" = on ] && [ "$PILOT_JOBSERVER" != off ]; then say "PILOT_ADMISSION=on: BGA_ADMISSION=1 was removed (UX-2611); set PILOT_ADMISSION=off"; exit 2; fi
     case "$PILOT_REVIEW_SAMPLE" in [0-9] | [1-9][0-9] | 100) ;; *) say "PILOT_REVIEW_SAMPLE=$PILOT_REVIEW_SAMPLE: expected a percentage, 0-100"; exit 2 ;; esac
     case "$PILOT_BAND_WINDOW" in [3-9] | [1-9][0-9]) ;; *) say "PILOT_BAND_WINDOW=$PILOT_BAND_WINDOW: expected 3-99 runs"; exit 2 ;; esac
     case "$PILOT_KEEP_LAST" in [1-9] | [1-9][0-9] | [1-9][0-9][0-9]) ;; *) say "PILOT_KEEP_LAST=$PILOT_KEEP_LAST: expected a count of bundles"; exit 2 ;; esac
@@ -117,7 +118,7 @@ cmd_capture() {
     mkdir -p "$snapshot"
     export BGA_BUILD_TYPE="$PILOT_BUILD_TYPE"
     export BGA_BUILD_VARIANT="$PILOT_BUILD_VARIANT"
-    if [ "$PILOT_ADMISSION" = on ]; then export BGA_ADMISSION=1; else unset BGA_ADMISSION; fi
+    unset BGA_ADMISSION
 
     local -a capture=(--run-dir "$snapshot/run" --host-samples "$snapshot/host-samples.jsonl"
         --jobserver "$PILOT_JOBSERVER" --trace-spine "$PILOT_TRACE_SPINE")

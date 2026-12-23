@@ -11,7 +11,7 @@ from tests import jobserver_harness
 def _reused_whole(harness, reuser, held):
     """a.bst binds the vault; its holder of `held` dies with it, and `reuser` gets its host pid and namespace."""
     harness.start_sandbox("a.bst")
-    harness.admit("a.bst", via=None)
+    harness.run_sandbox("a.bst")
     dead = harness.spawn("a.bst")
     harness.take(dead, held)
     harness.acquire(dead)
@@ -23,7 +23,7 @@ def _reused_whole(harness, reuser, held):
 
 
 def _reuse_and_release(harness, dead, reuser, granter=None):
-    harness.admit(reuser, via=None)
+    harness.run_sandbox(reuser)
     if granter:
         harness.tick(granter)  # the decision read: the reuser's proxy granted
     holder = harness.spawn(reuser)
@@ -56,7 +56,7 @@ def test_a_proxied_reuser_granted_on_a_blind_scan_leaves_the_dead_holder_owed(tm
     """Seed 1717's shape: the broker audits, and grants the reuser its proxy's token on a scan that reads its
     pid 1 non-dumpable - `*`, so the dead holder is not judged before its key is taken."""
     harness = jobserver_harness.Harness(
-        tmp_path, monkeypatch, elements=("a.bst", "b.bst"), ceiling=6, admission=False, unproxied=("a.bst",)
+        tmp_path, monkeypatch, elements=("a.bst", "b.bst"), ceiling=6, unproxied=("a.bst",)
     )
     dead = _reused_whole(harness, "b.bst", 2)
     harness.tick("broker")

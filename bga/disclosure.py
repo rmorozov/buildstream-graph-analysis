@@ -23,7 +23,7 @@ import re
 from collections.abc import Iterator
 from typing import Any, NamedTuple, Optional
 
-from .plane2 import WIDTH_FINDINGS
+from .plane2 import GRAPH_DENOMINATOR, WIDTH_FINDINGS
 from .sources import KEYING_BY_KIND
 
 KEEP, TRANSFORM, DROP = "keep", "transform", "drop"
@@ -318,6 +318,7 @@ VOCABULARIES = {
     "coverage": Vocabulary(frozenset({"spine+hook", "spine-only", "hook-only"}), None),
     "spine_policy": Vocabulary(frozenset({"off", "auto", "on", "always"}), None),
     "parallelism_finding": Vocabulary(frozenset({*WIDTH_FINDINGS, "underachieved_requested_jobs"}), None),
+    "jobs_denominator": Vocabulary(frozenset({GRAPH_DENOMINATOR}), None),
     "starved_reference": Vocabulary(frozenset({"sibling_free"}), None),
     "jobserver_auth": Vocabulary(frozenset({"fd", "fifo"}), None),
     "jobserver_mode": Vocabulary(frozenset({"off", "auto", "n"}), None),
@@ -851,6 +852,7 @@ POLICIES = {
         **{f"peak_memory.per_element.{_PER_ELEMENT}.{key}": "C" for key in ("measured", "peak_rss_kb", "unmeasured")},
         "per_element_parallelism[].element": "A",
         "per_element_parallelism[].findings[]": "B:parallelism_finding",
+        "per_element_parallelism[].jobs_denominator": "B:jobs_denominator",
         "per_element_parallelism[].unclassified_binaries.{B:binary}": "C",
         **{
             f"per_element_parallelism[].{key}": "C"
@@ -860,7 +862,6 @@ POLICIES = {
                 "peak_work_concurrency",
                 "requested_jobs",
                 "resolved_jobs",
-                "jobs_denominator",
                 "work_process_count",
                 "work_process_lifetime_s",
                 "work_span_s",

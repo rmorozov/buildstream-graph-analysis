@@ -97,13 +97,11 @@ def _escapes() -> tuple:
 
 def jobserver_block(scratch, t: float = WALL_S) -> dict:
     """What a `--jobserver N --plan --bst-patch jobserver` capture adds to `plane2.json`."""
-    paths = {n: scratch / n for n in ("ledger.jsonl", "status.json", "broker.json", "admission.json")}
+    paths = {n: scratch / n for n in ("ledger.jsonl", "status.json", "broker.json")}
     paths["ledger.jsonl"].write_text("".join(json.dumps(r) + "\n" for r in _rows(t)), encoding="utf-8")
     paths["status.json"].write_text('{"controller_stopped": true}', encoding="utf-8")
     counts = BrokerCounts(*(1 for _ in dataclasses.fields(BrokerCounts)))
     paths["broker.json"].write_text(json.dumps(dataclasses.asdict(counts)), encoding="utf-8")
-    admission = {"pool_size": 4, "wait_total_us": 1200, "ranked_grants": 1, "ranking_source": "structural"}
-    paths["admission.json"].write_text(json.dumps(admission), encoding="utf-8")
     decisions = _decisions(scratch)
     block = report_block(
         {
@@ -123,7 +121,6 @@ def jobserver_block(scratch, t: float = WALL_S) -> dict:
             "tool_pids": {ELEMENT: {11, 12}},
             "element_ends": {},
             "psi_withdraw_counter": lambda _path: 0,
-            "admission_status_path": str(paths["admission.json"]),
             "held_invocations": {},
         }
     )

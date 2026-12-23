@@ -52,6 +52,8 @@ Builders: 13 with --jobserver auto - the host's cores less the critical path's o
 Pool size: 16, from host_cpu_count (16) — no calibrated knee supplied via $BGA_CALIBRATED_CORES, so this is uncalibrated
 ```
 
+The admission mode that output names has since been removed (`UX-2611`).
+
 **Change:** `--jobserver off` to `--jobserver auto`, nothing else; the
 builder count stayed at `bst`'s default, so this measures the
 jobserver half of the advice only. The giant's `peak_work_concurrency`

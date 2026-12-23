@@ -1,6 +1,6 @@
 # UX-2751: a reader back before the interrupt lands reds the stuck-report cell
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward, main's CI at `d2ddebae6`, test (3.12), 2026-12-23 | **Serves:** a session reading a red main | **Topic:** guards | **Area:** tests | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the steward, main's CI at `d2ddebae6`, test (3.12), 2026-12-23 | **Serves:** a session reading a red main | **Topic:** guards | **Area:** tests | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_dead_stream_never_changes_an_interrupts_status.py`
 
@@ -38,3 +38,34 @@ The two-second allowance a stalled reader gets.
 
 Both orders are cells of their own and neither depends on a sleep; green 20 times out of 20 beside a load of twice the
 host's cores.
+
+## Decision
+
+**Invariant:** when an interrupt leaves standard output short, the capture says so, whichever came first, it or the reader.
+
+A report cut with its reader back is as short as one cut with the reader gone, so it is said too, with its own reason: "an
+interrupt came before its reader took it". `Quiet` remembers the write the interrupt raised in and how much of it went out.
+
+```text
+Proof: a buffered stream keeps what a raising write() did not take and sends the same bytes again at the next flush: the
+       write goes on from where it stopped, so nothing is printed twice and nothing is missing.
+Proof: bytes that never come again, or others in their place, are the stream's loss: said.
+```
+
+## Outcome
+
+The cells wait for a marker the program writes when the interrupt has landed. No cell sleeps.
+
+```text
+the reader back after the interrupt     "its reader stopped reading"                    as before
+the reader back before it               nothing said, 300,000 bytes missing             now said
+pytest -k cut, 20 times beside 8 busy processes on 4 cores  20 of 20 green
+```
+
+| mutation | reddened |
+|---|---|
+| the cut write is not kept | 3 of 4 |
+| a flush sent again starts from its first byte | 1 of 4 |
+| the loss is not said | 2 of 4 |
+
+**Not covered:** text mode's own buffer, which drops nothing here: Python flushes it into the same one.

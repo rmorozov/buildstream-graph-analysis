@@ -5,6 +5,7 @@ before, but no write raises: EIO, EPIPE, ENOSPC and any other refusal make the s
 Once a signal came, a reader that stopped reading is waited for: `STALL_S` while the build is being stopped, whose file
 is then muted until that stop is over, else `REPORT_S`, muted for good. A counted signal ends such a wait at once, but
 the first of all, with no build left for it to stop, leaves the reader `STALL_S` more, and every later write.
+UX-2751: a write an interrupt raised in goes on if its buffer sends it again, else stdout is short, its reader back or not.
 `lost()` names what cut stdout short, never a reader that left (EPIPE, a hung-up terminal)."""
 
 import errno
@@ -64,6 +65,8 @@ class Quiet(io.FileIO):
         info = os.fstat(fd)
         self.file = info.st_dev, info.st_ino
         self.given_up = False
+        self.owed: Optional[tuple] = None  # the write an interrupt raised in, and how much of it was sent
+        self.dropped = False  # such a write never came again
         self.kept = False  # the stream replaced holds bytes its descriptor refused
 
     def isatty(self) -> bool:
@@ -85,9 +88,19 @@ class Quiet(io.FileIO):
             self._write(view)
         return len(view)
 
+    def _sent_before(self, view) -> int:
+        """How much of `view` went out before an interrupt cut it: a flush keeps its bytes and sends them again."""
+        if self.owed is None:
+            return 0
+        (cut, sent), self.owed = self.owed, None
+        if view[: len(cut)] == cut:
+            return sent
+        self.dropped = True
+        return 0
+
     def _write(self, view) -> None:
-        owner = self.owner
-        done, before, unsignalled, stuck, asked = 0, owner.presses, owner.first is None, None, None
+        owner, done = self.owner, self._sent_before(view)
+        before, unsignalled, stuck, asked = owner.presses, owner.first is None, None, None
         poll = select.poll()  # one per write: two threads may not share a poll
         poll.register(self.out, select.POLLOUT)
         while done < len(view):
@@ -101,6 +114,7 @@ class Quiet(io.FileIO):
                 self.refused = error.errno or errno.EIO
                 return
             except KeyboardInterrupt:
+                self.owed = bytes(view), done
                 if not poll.poll(0):
                     self._stalled(FOR_GOOD, unsignalled)
                 raise
@@ -182,5 +196,7 @@ def lost() -> Optional[str]:
     if quiet.terminal or quiet.refused == errno.EPIPE:
         return None
     if quiet.refused is None:
-        return "its reader stopped reading" if quiet.cut else None
+        if quiet.cut:
+            return "its reader stopped reading"
+        return "an interrupt came before its reader took it" if quiet.dropped or quiet.owed else None
     return os.strerror(quiet.refused)

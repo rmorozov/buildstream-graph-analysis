@@ -32,6 +32,6 @@ tokens home and leaves the line out. The first half closes most of `UX-3066`; `U
 
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |
 |---|---|---|---|---|---|---|---|---|
-| breaker | opus | unknown | UX-2758 design and code | 7 Lows, 4 pre-existing: 2 fixed, 1 accepted | 148k | 35 | 34.2 m | $1.84 |
-| breaker | opus | medium | UX-2758 jsgate, two passes | 2 High (1 older), 2 Medium, 5 Lows: 6 fixed, 3 left | 550k | 25 | 57 m | $3.64 |
-| session | opus | unknown | UX-2758 | 1 row closed, 3 filed, the steward's 2 findings answered | 647k | 201 | 182.7 m | $15.51 |
+| breaker | opus-5-6 | unknown | UX-2758 design and code | 7 Lows, 4 pre-existing: 2 fixed, 1 accepted | 148k | 35 | 34.2 m | $1.84 |
+| breaker | opus-5-6 | medium | UX-2758 jsgate, two passes | 2 High (1 older), 2 Medium, 5 Lows: 6 fixed, 3 left | 550k | 25 | 57 m | $3.64 |
+| session | opus-5-6 | unknown | UX-2758 | 1 row closed, 3 filed, the steward's 2 findings answered | 647k | 201 | 182.7 m | $15.51 |

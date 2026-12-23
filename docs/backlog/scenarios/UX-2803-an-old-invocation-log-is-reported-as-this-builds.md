@@ -1,6 +1,6 @@
 # UX-2803: an old invocation log is reported as this build's
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 260's breaker, on the answer to Codex, 2026-12-23 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 260's breaker, on the answer to Codex, 2026-12-23 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_capture_reports_its_own_build.py`
 
@@ -68,14 +68,14 @@ Breaker design pass (opus, 2026-12-23, main fa46ef014), one new High. "A:" is th
 13. **Low · unrun-mode** - the status files and `--diagnose`'s stderr directory. A: both go at the claim.
 14. **Low · identity** - a file this made is removed only if it is that inode, and empty.
 
-Code passes (opus, 2026-12-23): six new Highs in the build and its answers, each answered with a guard.
+Code passes (opus, 2026-12-23): eight new Highs in the build and its answers, each answered with a guard.
 
 15. **High · identity** - a directory named as a record was removed whole. A: a regular file alone goes.
 16. **High · failed-write** - a mark that could not be renamed made a finished build none. A: the log's words are a second witness.
 17. **High · failed-write** - a refused log beside a `bst` no shim saw: the log went, and the report failed on it. A: a sandbox's trace
     counts as a build, and a report needs no build log. A Ctrl-C there had no report on main either.
 18. **High · identity** - a link a sandbox left in the stderr directory cost what it led to. A: the link itself is unlinked.
-19. **Medium · ordering** - a script that ends before its background build starts lost its log. A: a live shim beside a log counts as a build.
+19. **Medium · ordering** - a script that ends before its background build starts lost its log. A: at a script's end any log is a build's.
 20. **Medium · unrun-mode** - a script no shim heard of lost its samples and `--diagnose` file. A: both are kept, as on main.
 21. **Medium · identity** - a FIFO or a device at `--wrapped-log` was replaced under a script, on main too. A: refused, exit 2.
 
@@ -84,8 +84,14 @@ Code passes (opus, 2026-12-23): six new Highs in the build and its answers, each
 23. **Medium · identity** - a FIFO the script made at that path was opened and waited for. A: it is not opened.
 24. **Medium · failed-write** - a sandbox's link that cannot be unlinked ended the capture. A: it stays, and the build runs.
 
-So "no build began" is said only on all of: the mark still stands, no word of `bst` in a log its shim began, no trace, no live
-shim. Only an interrupt removes such a log, once every shim is stopped.
+25. **High · signal** - an interrupt removed the empty log of a by-path `bst` that loaded in its own session. A: see below.
+26. **High · unrun-mode** - a script's own log that begins as a shim's does was taken for a head without a build. A: see below.
+27. **Medium · identity, scale** - so was one bga may not read, and one whose first line passes 64 KiB. A: see below.
+28. **Medium · signal** - a shim killed in its lock wait, then a `bst` by its path, lost its report and snapshot. A: see below.
+
+Four passes found Highs in one place, a guess from the log's content at who made it, so that guess is gone. The shim now makes the
+mark itself, just before its log. At a script's end any log is a build's, as on main. Only after an interrupt or a refused log is
+"did it begin" asked, and "no" takes the mark, no trace, and a log that ends at its shim's own head; only such a log is removed.
 
 ## Required Fix
 
@@ -100,3 +106,30 @@ The samples files (`UX-2633`) and the build log.
 
 A capture that runs no sandbox beside an old `--invocation-log`: `spine_policy` is what a first run gives; a mutation that keeps the old
 file reddens it (container).
+
+## Outcome (round 272, 2026-12-23) — 🟢 Done
+
+**Premise:** held.
+
+### The gap and the close, measured
+
+A capture with every named output seeded with three old rows, a build that runs no sandbox (`tests/capture_cells.py`, fake `bst`):
+
+```text
+main   `spine_policy` {'sandboxes': 3, 'spine_traced': 3, 'policy': 'on'}, exit 0, no `lost_records`
+here   `spine_policy` None, as on a first run; the old `--invocation-log` and `--argv-log` are gone
+```
+
+14 of the first 24 cells of `test_a_capture_reports_its_own_build.py` were red on main's code.
+
+### Mutations verified red and reverted
+
+44, over the three rows. Red: 42, among them the old book kept at the claim and at the teardown, `began` ignored, no mark from the shim, the
+trace, the log or a live shim no witness, the note without a trace, a sandbox's link followed, the log removed at a script's end.
+Two were green: the log asked for beside the mark, redundant and taken out; the compressed trace not looked at, which `Owner.began`
+covers and which stays as a second look before a directory is removed.
+
+### Deviation from the Required Fix
+
+Wider: every output a capture names, not the invocation log alone. A script over a `--wrapped-log` that is a FIFO, a device or a
+directory is refused with exit 2; main replaced the first two by a file.

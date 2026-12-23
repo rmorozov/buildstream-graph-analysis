@@ -618,7 +618,8 @@ def bst_subcommand(cmd: list[str]) -> Optional[str]:
 MORE_BUILDS_NAME = "more-builds.txt"
 LOG_WHOLE_NAME = "log-whole"  # there until the shim's log is refused, then renamed to one of these and its errno
 LOG_STOPPED_NAME, LOG_SHORT_NAME = "log-stopped-", "log-short-"
-UNBEGUN_NAME, BEGUN_NAME = "no-build-yet", "build-begun"  # UX-2803: the first renamed by the shim that starts a build
+#: UX-2803: a shim makes the first before its log, and renames it once `bst` runs.
+UNBEGUN_NAME, BEGUN_NAME = "no-build-yet", "build-begun"
 SHIMS_NAME = "shims.txt"  # UX-1931: `pid start` of each `bst` a shim ran, and of the recording shim
 SHIM_MARK_ENV = "BGA_BST_SHIM_RAN"  # and a number for each shim: see `_mark`
 #: UX-2531: the pid of the process that logs this `bst` and passes a SIGINT on to it: another capture's shim, maybe.
@@ -797,6 +798,8 @@ def shim_main(argv: list[str], shim_dir: str, log_path: Optional[str] = None, in
     name, _, value = _mark(shim_dir).partition("=")
     os.environ[name] = f"{value}:{os.getpid()}"  # an execv keeps the pid
     if log_path and bst_subcommand(["bst", *argv]) == "build":
+        with contextlib.suppress(OSError):
+            open(os.path.join(shim_dir, UNBEGUN_NAME), "w").close()
         try:
             fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
         except FileExistsError:
@@ -824,32 +827,24 @@ def _mark_begun(shim_dir: str) -> None:
         os.rename(os.path.join(shim_dir, UNBEGUN_NAME), os.path.join(shim_dir, BEGUN_NAME))
 
 
-def _holds_a_build(log_path: str) -> bool:
-    """Whether the log goes on after its clock's start, which is the last line before `bst`; one that no shim began is the
-    script's own, and a build's for all bga knows."""
-    if os.path.exists(log_path) and not os.path.isfile(log_path):  # a FIFO the script made: never waited for
-        return True
-    try:
-        with open(log_path, encoding="utf-8", errors="replace") as handle:
-            head = handle.read(1 << 16)
-    except OSError:
-        return False
-    if head.strip() and not EXEC_LINE_RE.search(head.partition("\n")[0]):
-        return True
-    return bool(head.partition("bga-clocks start")[2].partition("\n")[2].strip())
+def _goes_on(log_path: str) -> bool:
+    """Whether a shim's log goes on after its clock's start, which is the last line before `bst`."""
+    with contextlib.suppress(OSError), open(log_path, encoding="utf-8", errors="replace") as handle:
+        lines = iter(handle)
+        first = next(lines, "")
+        if first.strip() and not EXEC_LINE_RE.search(first):
+            return True  # the script wrote over it
+        return any("bga-clocks start" in line for line in lines) and any(map(str.strip, lines))
+    return os.path.exists(log_path)  # there, and not to be read
 
 
-def _may_have_begun(shim_dir: str, log_path: str, ran: Callable[[], bool]) -> bool:
-    """False only where the mark still stands, the log has no word of `bst`'s, no sandbox ran and no shim that made that log
-    is left to start one, as a script that ends before its background build leaves it."""
-
-    def waits() -> bool:
-        shims = _recorded(os.path.join(shim_dir, SHIMS_NAME))
-        return os.path.exists(log_path) and any(map(process_tree.alive, shims))
-
-    if waits():
-        time.sleep(0.05)  # one killed as the script ended is not dead yet
-    return waits() or not os.path.exists(os.path.join(shim_dir, UNBEGUN_NAME)) or _holds_a_build(log_path) or ran()
+def _may_have_begun(shim_dir: str, log_path: str, asked: bool, ran: Callable[[], bool]) -> bool:
+    """Whether a build may have begun: any log says so, but, where it is `asked`, one a shim of ours made and wrote no word
+    of `bst`'s in, with no sandbox seen."""
+    waited, began = (os.path.exists(os.path.join(shim_dir, name)) for name in (UNBEGUN_NAME, BEGUN_NAME))
+    if asked and waited and not began:
+        return ran() or _goes_on(log_path)
+    return began or os.path.exists(log_path) or ran()
 
 
 def _mark_refused(whole: Optional[str], error: OSError, stopped: bool = True) -> None:
@@ -931,7 +926,6 @@ def run_wrapper_command(
             raise ShimWillNotRun(shim_dir, why, temporary)
         with contextlib.suppress(OSError):
             open(os.path.join(shim_dir, LOG_WHOLE_NAME), "w").close()
-            open(os.path.join(shim_dir, UNBEGUN_NAME), "w").close()
         with contextlib.suppress(FileNotFoundError):
             os.remove(log_path)
         env["PATH"] = shim_dir + os.pathsep + env.get("PATH", "")
@@ -956,9 +950,10 @@ def run_wrapper_command(
                 raise
             finally:
                 owner.building = False
-                began = _may_have_begun(shim_dir, log_path, ran)
+                refused = _refusal(shim_dir, returncode)
+                began = _may_have_begun(shim_dir, log_path, returncode is None or refused is not None, ran)
                 owner.began = owner.began or began
-                if not began and returncode is None:  # stopped, its shims with it: none is left to write one
+                if not began and refused is None:  # stopped, and the shim that made it with it
                     with contextlib.suppress(OSError):
                         os.remove(log_path)
                 owner.builds.update(_recorded(shims))  # the scratch that holds them goes before the sweep
@@ -969,7 +964,7 @@ def run_wrapper_command(
                 more = [line.strip() for line in handle if line.strip()]
         except OSError:
             more = []
-    if refused is None and not (began and os.path.exists(log_path)):
+    if refused is None and not os.path.exists(log_path):
         raise NoBstBuild(cmd, returncode)
     if more:
         print(

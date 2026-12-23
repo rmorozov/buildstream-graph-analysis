@@ -300,15 +300,18 @@ def test_a_second_build_beside_one_that_never_started_is_a_build(tmp_path):
         assert "without running `bst build`" not in cell.said() and "not captured: bst build two.bst" in cell.said()
 
 
-def test_a_shim_killed_before_its_build_is_no_build(tmp_path):
-    script = (
-        "#!/bin/sh\nbst build core.bst &\nuntil [ -e $CELL_MARK.asked ]; do sleep 0.05; done\nkill -KILL $!\nexit 0\n"
-    )
-    cell, _earlier = _cell(tmp_path, inhibit=True, wrapper=script)
-    with cell:
+@pytest.mark.parametrize("drive", ["capture", "snapshot"])
+def test_a_build_no_shim_saw_after_a_shim_was_killed_is_kept(tmp_path, drive):
+    script = "#!/bin/sh\nbst build core.bst &\nuntil [ -e $CELL_MARK.asked ]; do sleep 0.05; done\nkill -KILL $!\n"
+    with Cell(tmp_path, drive=drive, wrapper=script + "../bin/bst build two.bst\n", extra=["--inhibit"]) as cell:
+        for name in ("gnome-session-inhibit", "systemd-inhibit"):
+            (cell.where / "bin" / name).write_text(HANGS)
+            (cell.where / "bin" / name).chmod(0o755)
+        cell.env["CELL_SECONDS"] = "0.1"
         cell.start()
-        assert cell.wait() == 2 and not cell.mark.exists(), cell.said()
-        assert "without running `bst build`" in cell.said() and "fake build" not in cell.log.read_text()
+        cell.wait()
+        assert cell.ended("two.bst") == "completed" and "without running" not in cell.said(), cell.said()
+        assert cell.logs() and (cell.out.exists() or _runs(cell))
 
 
 def test_a_capture_killed_mid_build_leaves_no_earlier_record_beside_its_own(tmp_path):
@@ -468,9 +471,13 @@ def test_a_snapshot_of_a_script_no_shim_heard_of_is_not_kept(tmp_path, body):
         assert cell.wait() == 2 and not _runs(cell) and "without running" in cell.said(), cell.said()
 
 
+HEADED = "echo 'INFO: Executing command: bst build core.bst' > ../log; ../bin/bst build core.bst >> ../log 2>&1"
+
+
 @pytest.mark.parametrize("stopped", [False, True])
-def test_the_log_a_script_wrote_itself_is_kept_and_reported(tmp_path, stopped):
-    script = "#!/bin/sh\n../bin/bst build core.bst > ../log 2>&1\n"
+@pytest.mark.parametrize("body", ["../bin/bst build core.bst > ../log 2>&1", HEADED], ids=["plain", "headed"])
+def test_the_log_a_script_wrote_itself_is_kept_and_reported(tmp_path, body, stopped):
+    script = f"#!/bin/sh\n{body}\n"
     with Cell(tmp_path, wrapper=script, CELL_SECONDS="60" if stopped else "0.1") as cell:
         cell.start()
         cell.built()
@@ -498,3 +505,26 @@ def test_a_link_that_will_not_go_stops_no_build(tmp_path):
         cell.start()
         cell.wait()
         assert cell.ended() == "completed" and cell.out.exists(), cell.said()
+
+
+def test_an_interrupt_takes_no_log_from_a_build_that_goes_on(tmp_path):
+    """In its own session and still loading, it has written nothing yet."""
+    script = "#!/bin/sh\nsetsid nohup ../bin/bst build core.bst > ../log 2>&1 &\nuntil [ -e ../mark.loading.core.bst ]; do sleep 0.05; done\nsleep 60\n"
+    with Cell(tmp_path, wrapper=script, CELL_SECONDS="0.1", CELL_LATE_S="4") as cell:
+        cell.start()
+        cell.built(".loading.core.bst")
+        cell.kill(INT)
+        assert cell.wait() == 128 + INT and cell.log.exists(), cell.said()
+        assert "nothing was left behind" not in cell.said()
+
+
+def test_what_a_script_writes_over_a_killed_shims_log_is_kept(tmp_path):
+    script = "#!/bin/sh\nbst build core.bst &\nuntil [ -e $CELL_MARK.asked ]; do sleep 0.05; done\nkill -KILL $!\n"
+    script += "../bin/bst build two.bst > ../log 2>&1\n"
+    cell, _earlier = _cell(tmp_path, inhibit=True, wrapper=script, CELL_SECONDS="60")
+    with cell:
+        cell.start()
+        cell.built(".two.bst")
+        until(lambda: "fake build" in cell.log.read_text())
+        cell.kill(INT)
+        assert cell.wait() == 128 + INT and "fake build" in cell.log.read_text(), cell.said()

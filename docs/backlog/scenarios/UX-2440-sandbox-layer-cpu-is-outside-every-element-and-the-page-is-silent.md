@@ -268,5 +268,6 @@ Past it too: a re-read's own CPU, times ten, spaces the reads (a walk has its ow
 
 **Reviewed** - three breaker passes on the code, 0 Highs: the first found 4 Mediums (a stale bound after failed reads, a
 lost row, a block `analyze` dropped, an old samples file, now UX-2633), the second 2 in the answers (a total that looked
-whole after a missed casd; a 1 s stalled write that blinded the sampler for 10 s, 9 of 60 fuses read, now 56), the third 1 in those (a casd behind a wrapper of its name, unread). No
-pass has read that last answer; its guard runs the shape on real processes.
+whole after a missed casd; a 1 s stalled write that blinded the sampler for 10 s, 9 of 60 fuses read, now 56), the third
+1 in those (a casd behind a wrapper of its name, unread). No pass has read that last answer; its guard runs the shape on
+real processes.

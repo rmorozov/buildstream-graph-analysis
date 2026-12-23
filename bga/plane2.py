@@ -172,6 +172,14 @@ DESTINATIONS = {
         "reader needs; the per-element breakdown is for diagnosing a "
         "capture, which is `bga doctor`'s job.",
     ),
+    "unreadable": (
+        TERMINAL,
+        "",
+        "How many rows of the capture's own files were cut short or "
+        "malformed, by file. Absent when none was. The report prints it "
+        "in one line; the read sets it touches are withheld where they "
+        "are used.",
+    ),
     "junction_names": (
         TERMINAL,
         "",

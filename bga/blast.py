@@ -223,12 +223,19 @@ def _as_element_name(target: str, project_dir: Optional[str], known: set[str]) -
     if os.path.isabs(head) or _cwd_is_inside(project_dir):
         with contextlib.suppress(ValueError):
             candidates.insert(0, os.path.relpath(os.path.abspath(head), project_dir))
-    prefix = os.path.normpath(element_path).strip("/") + "/"
+    prefix = _below(element_path)
     for candidate in candidates:
         normalised = os.path.normpath(candidate).strip("/")
-        if normalised.startswith(prefix):
-            return normalised[len(prefix) :] + colon + rest
+        named = normalised[len(prefix) :] + colon + rest
+        if normalised.startswith(prefix) and (prefix or named in known):  # UX-2510: at the root every path starts so
+            return named
     return target
+
+
+def _below(element_path: str) -> str:
+    """What an element file's project-relative path starts with; nothing at the project root (UX-2510)."""
+    normalised = os.path.normpath(element_path).strip("/")
+    return "" if normalised == "." else normalised + "/"
 
 
 def _junction_checkout(project_dir: Optional[str], prefix: str) -> Optional[str]:
@@ -341,7 +348,7 @@ def _staging(inventory: dict, prefix: str, within: str) -> set[str]:
 
 
 def _element_file(prefix: str, within: str, checkout: str, known: set[str]) -> set[str]:
-    element_path = os.path.normpath(_element_path_of(checkout) or "elements").strip("/") + "/"
+    element_path = _below(_element_path_of(checkout) or ".")
     if not within.startswith(element_path) or not within.endswith(".bst"):
         return set()
     return {f"{prefix}:{within[len(element_path) :]}"} & known

@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1564` | **Found by:** the round 188 breaker on da2526ea2, 2026-12-04 (F3) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_torn_run_still_leaves_its_report.py`
 
 ## Motivation
 
@@ -18,6 +18,10 @@ surfaces: `OpensReader` in `tools/bst_native_build_tracer.py`
 guards: a cut final OPENS block is dropped, or read as incomplete, never as a whole set
 gap: no test for a short OPENS writev
 track: judgement (drop the block, or keep its whole paths and mark the set incomplete)
+
+## Decision
+
+In [`UX-2632`](UX-2632-a-torn-invocation-row-kills-the-whole-report.md): one Decision for round 251.
 
 ## Required Fix
 

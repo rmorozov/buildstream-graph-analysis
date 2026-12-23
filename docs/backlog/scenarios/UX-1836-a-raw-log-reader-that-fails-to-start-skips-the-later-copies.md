@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-1590` | **Found by:** round 202's breaker on the UX-1590 review fix (pre-existing on its parent) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_failed_copy_ends_no_other_copy.py`
 
 ## Motivation
 
@@ -20,6 +20,10 @@ surfaces: `publish_raw_log` and `copy_out` in `tools/bst_native_build_tracer.py`
 guards: a reader that raises at start, interrupted and clean; the copies after it all land
 gap: a failed reader start is not a failed publish, but it ends the teardown
 track: judgement
+
+## Decision
+
+In [`UX-2632`](UX-2632-a-torn-invocation-row-kills-the-whole-report.md): one Decision for round 251.
 
 ## Required Fix
 

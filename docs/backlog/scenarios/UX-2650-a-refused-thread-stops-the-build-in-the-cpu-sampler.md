@@ -4,7 +4,7 @@
 
 **Low:** `tools/bst_native_build_tracer.py` · capacity
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_failed_copy_ends_no_other_copy.py`
 
 ## Motivation
 
@@ -20,6 +20,10 @@ below the Decision's formula); it belongs to `UX-2211`.
 surfaces: `ElementCpuSampler.__enter__` and `HostSampler.__enter__` in `tools/bst_native_build_tracer.py`
 inputs: `Thread.start` raises, `Thread.start` succeeds
 gap: a best-effort sampler whose start is not best-effort
+
+## Decision
+
+In [`UX-2632`](UX-2632-a-torn-invocation-row-kills-the-whole-report.md): one Decision for round 251.
 
 ## Required Fix
 

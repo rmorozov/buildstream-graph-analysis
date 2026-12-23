@@ -2,7 +2,7 @@
 
 **Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** `UX-1564` | **Found by:** the round 188 `UX-1564` track, 2026-12-04 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_torn_run_still_leaves_its_report.py`
 
 ## Motivation
 
@@ -27,6 +27,10 @@ surfaces: the hook's record write (`tools/native_trace/hook.c` `write_trace_line
 guards: none
 gap: a framed `cmd=` holding a second record head, or a path, is read as argv
 track: judgement (refuse the line, split it at a second head, or make the hook's records self-delimiting)
+
+## Decision
+
+In [`UX-2632`](UX-2632-a-torn-invocation-row-kills-the-whole-report.md): one Decision for round 251.
 
 ## Required Fix
 

@@ -373,13 +373,25 @@ class CaptureInterrupted(TraceError):
         self.fault = fault  # the first teardown write the OS refused, when one did
 
 
+class BookRefused(OSError):
+    """UX-1827: the build finished with `returncode` and a teardown write failed; the raw log is out, so a report can follow."""
+
+    def __init__(self, first: Exception, returncode: int):
+        if isinstance(first, OSError):
+            super().__init__(first.errno, first.strerror or str(first), first.filename)
+        else:
+            super().__init__(f"{type(first).__name__}: {first}")
+        self.returncode = returncode
+
+
 def _books_note(stop: CaptureInterrupted, output: str) -> str:
     """Where the interrupted capture's books are, and the teardown write the OS refused, when one was."""
     note = f"The books the capture copied out are beside {output}."
     fault = stop.fault
     if fault is not None:
+        code = f" (errno {fault.errno})" if fault.errno else ""  # a wrapped non-OSError carries none
         note += (
-            f" The OS refused {fault.filename or 'a teardown write'}: {fault.strerror or fault} (errno {fault.errno});"
+            f" The OS refused {fault.filename or 'a teardown write'}: {fault.strerror or fault}{code};"
             " that book is short or absent."
         )
     return note
@@ -396,6 +408,9 @@ INTERRUPT_EXIT_STATUSES = frozenset(
 
 #: The status this process's last capture returned for its own interrupt; a `bst` exiting 143 by itself never sets it.
 last_interrupt_status: Optional[int] = None
+
+#: UX-1827: the build's own exit when this process's last capture finished it and lost a record, so returned 1 for 0.
+last_short_build_exit: Optional[int] = None
 
 
 def _readable_log(path: Optional[str]) -> Optional[str]:
@@ -453,6 +468,18 @@ def _naming(target: str):
     except Exception as error:  # UX-1978: any other teardown error names its file too
         getattr(error, "add_note", len)(f"while writing {target}")  # 3.11+ always has it; pyright reads 3.9
         raise
+
+
+@contextlib.contextmanager
+def _book(target: str, failed: Optional[list]):
+    """UX-1827: one write of the teardown; its error is named and kept in `failed` (None raises it), ending no other."""
+    try:
+        with _naming(target):
+            yield
+    except Exception as error:
+        if failed is None:
+            raise
+        failed.append(error)
 
 
 @contextlib.contextmanager
@@ -662,7 +689,13 @@ def publish_raw_log(captured_log: str, raw_log_path: str, scratch: Optional[str]
             raise PublishInterrupted(f"the raw Plane 2 log's copy to {raw_log_path} was interrupted; {where}") from None
         return f"the raw Plane 2 log could not be written to {raw_log_path} ({error.strerror or error}); {where}"
     if moved:
-        progress.raw_log_ready()  # UX-1430's gzip may read it from here on, not before
+        try:
+            progress.raw_log_ready()  # UX-1430's gzip may read it from here on, not before
+        except Exception as error:  # UX-1836: the log is out; only its reader is missing
+            print(
+                f"Warning: a reader of {raw_log_path} could not start ({error}); the log itself is whole.",
+                file=sys.stderr,
+            )
         return None
     with contextlib.suppress(OSError):
         os.remove(raw_log_path)  # the up-front placeholder must not read as a capture of nothing
@@ -862,9 +895,23 @@ def element_path(project_dir: str) -> str:
 
     Read straight out of `project.conf` rather than through BuildStream,
     for the same reason `read_declared_build_deps` is: this has to work
-    on a project whose plugins are not installed.
+    on a project whose plugins are not installed. UX-2510: absent, it is
+    the project's own directory, as BuildStream reads it.
     """
-    return read_scalar_key(os.path.join(project_dir, "project.conf"), "element-path") or "elements"
+    return os.path.normpath(read_scalar_key(os.path.join(project_dir, "project.conf"), "element-path") or ".")
+
+
+def walk_elements(project_dir: str):
+    """UX-2510: `os.walk` over the element path; at the project root, no dot directory and no project nested in it."""
+    at_root = element_path(project_dir) == "."
+    for directory, below, files in os.walk(elements_dir_for(project_dir)):
+        if at_root:
+            below[:] = [
+                name
+                for name in below
+                if not name.startswith(".") and not os.path.isfile(os.path.join(directory, name, "project.conf"))
+            ]
+        yield directory, below, files
 
 
 CASD_NAME = "buildbox-casd"
@@ -1025,10 +1072,10 @@ def discover_element_names(project_dir: str) -> list[str]:
     and left *how it is walked* alone.
     """
     root = elements_dir_for(project_dir)
-    if not os.path.isdir(root):
+    if not os.path.isfile(os.path.join(project_dir, "project.conf")) or not os.path.isdir(root):
         return []
     names = []
-    for dirpath, dirnames, filenames in os.walk(root):
+    for dirpath, dirnames, filenames in walk_elements(project_dir):
         dirnames.sort()
         for filename in filenames:
             if filename.endswith(".bst"):
@@ -1037,7 +1084,7 @@ def discover_element_names(project_dir: str) -> list[str]:
 
 
 def elements_dir_for(project_dir: str) -> str:
-    return os.path.join(project_dir, element_path(project_dir))
+    return os.path.normpath(os.path.join(project_dir, element_path(project_dir)))
 
 
 #: How often the host is sampled while the build runs. One sample costs
@@ -1272,6 +1319,17 @@ def read_host_memory_bound() -> dict:
     return {"mem_limit_kb": None if limit is None else limit // 1024, "mem_bound_by": read_build_memory()[1]}
 
 
+def _started(sampler, series: str) -> Optional[threading.Thread]:
+    """UX-2650: the sampler's thread, or None and one line said: a host at its thread limit still runs the build."""
+    thread = threading.Thread(target=sampler._run, daemon=True)
+    try:
+        thread.start()
+    except RuntimeError as error:
+        print(f"Warning: no {series} for this capture: its sampler could not start ({error}).", file=sys.stderr)
+        return None
+    return thread
+
+
 class HostSampler:
     """A background thread writing one JSON object per sample.
 
@@ -1326,8 +1384,7 @@ class HostSampler:
         self._cpu = (first.get("cpu_busy_jiffies"), first.get("cpu_total_jiffies"), header["monotonic_at_start"])
         self._write(header)
         if first:
-            self._thread = threading.Thread(target=self._run, daemon=True)
-            self._thread.start()
+            self._thread = _started(self, "host CPU and memory series")
         return self
 
     def __exit__(self, *exc):
@@ -1522,8 +1579,7 @@ class ElementCpuSampler:
                 "monotonic_at_start": time.monotonic(),
             }
         )
-        self._thread = threading.Thread(target=self._run, daemon=True)
-        self._thread.start()
+        self._thread = _started(self, "per-element CPU series")
         return self
 
     def __exit__(self, *exc):
@@ -2014,14 +2070,27 @@ def _open_regular_log(path: str, errors: str = "ignore"):
             yield text
 
 
+#: What `regular_file` raises for a link, a directory, a FIFO, a socket or no file at all.
+_NOT_REGULAR = frozenset({errno.EINVAL, errno.ELOOP, errno.EISDIR, errno.ENXIO, errno.ENOENT})
+
+
 def _copy_regular(source: str, target: str) -> bool:
     """`shutil.copyfile` for a file in the sandbox's rw bind: False, nothing written, unless it is a regular file."""
     try:
         fd = regular_file(source, os.O_RDONLY)
-    except OSError:
-        return False
+    except OSError as error:
+        if error.errno in _NOT_REGULAR:
+            return False
+        raise  # UX-1827: an fd limit is a failed copy, never a file the sandbox did not write
     with open(fd, "rb") as handle, open(target, "wb") as out:
-        shutil.copyfileobj(handle, out)
+        try:
+            shutil.copyfileobj(handle, out)
+            out.flush()
+        except OSError:
+            if stat.S_ISREG(os.fstat(out.fileno()).st_mode):  # UX-1827: half a book must not be read as the whole
+                with contextlib.suppress(OSError):
+                    os.remove(target)
+            raise
     return True
 
 
@@ -2136,6 +2205,9 @@ def read_jobserver_escapes(
     try:
         with _open_maybe_gzipped(raw_log_path) as handle:
             for line in handle:
+                if line[:1] == "/" and " pid=" not in line:
+                    continue  # an opened path
+                line, _cut = _last_record(line)  # UX-1610: `stream_trace_events` counts it
                 if not line.startswith(("START ", "END ")) or line[-1:] != "\n":
                     continue  # UX-1564: a record without its newline was cut short
                 if line[0] == "E" and not fold.authed:
@@ -2152,6 +2224,8 @@ def read_jobserver_escapes(
                     pid, ppid, ts = int(fields["pid"]), int(fields["ppid"]), float(fields["ts"])
                 except (KeyError, ValueError):
                     continue
+                if not _in_range({"pid": pid, "ppid": ppid, "ts": ts}, rusage):
+                    continue  # UX-1682
                 if event == "START":
                     start = _start_word(fields).get("start")
                     fold.start(sandbox, (element, pid, ppid, ts, cmd, jsauth, framing, start), inv=invocation)
@@ -2703,13 +2777,30 @@ def junction_name_map(element_projects: dict[str, str]) -> tuple[dict[tuple[str,
     return names, ambiguous
 
 
+def read_json_rows(path: str) -> tuple[list[dict], int]:
+    """UX-2632: a row-per-line JSON log's rows, and how many lines hold none: a killed writer or a full disk tears one."""
+    rows, unreadable = [], 0
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except ValueError:
+                row = None
+            if isinstance(row, dict):
+                rows.append(row)
+            else:
+                unreadable += 1
+    return rows, unreadable
+
+
 def needs_element_projects(invocation_log_path: Optional[str], project_dir: Optional[str]) -> bool:
     """UX-1320: whether any sandbox ran in a project other than the top one - the only case `bst show` is paid for."""
     if not invocation_log_path or not project_dir or not os.path.exists(invocation_log_path):
         return False
     top = read_scalar_key(os.path.join(project_dir, "project.conf"), "name")
-    with open(invocation_log_path, errors="replace") as handle:
-        projects = {json.loads(line).get("project") for line in handle if line.strip()}
+    projects = {row.get("project") for row in read_json_rows(invocation_log_path)[0]}
     return bool(projects - {None, top})
 
 
@@ -3203,19 +3294,22 @@ def _dump_status(path: str, row: dict) -> None:
         raise
 
 
-def _write_pool_status(stopped: PoolStopped, paths: tuple, admission: tuple) -> None:
+def _write_pool_status(stopped: PoolStopped, paths: tuple, admission: tuple, failed: Optional[list] = None) -> None:
     """UX-845/849/1005 track C: the controller, broker and admission status files, from the pool's stop."""
     jobserver_status_path, broker_status_path, admission_status_path = paths
     pool_size, ranking_source, ledger = admission
 
     if stopped.controller_stopped is not None and jobserver_status_path is not None:
-        _dump_status(jobserver_status_path, {"controller_stopped": stopped.controller_stopped})
+        with _book(jobserver_status_path, failed):
+            _dump_status(jobserver_status_path, {"controller_stopped": stopped.controller_stopped})
     if stopped.broker is not None and broker_status_path is not None:
-        _dump_status(broker_status_path, dataclasses.asdict(stopped.broker))
+        with _book(broker_status_path, failed):
+            _dump_status(broker_status_path, dataclasses.asdict(stopped.broker))
     if admission_status_path is not None and pool_size is not None:
-        wait_total_us = sum(admission_wait_by_element(read_jobserver_ledger(ledger)).values())
-        row = {"pool_size": pool_size, "wait_total_us": wait_total_us, "ranked_grants": stopped.admission_grants}
-        _dump_status(admission_status_path, row | {"ranking_source": ranking_source})
+        with _book(admission_status_path, failed):
+            wait_total_us = sum(admission_wait_by_element(read_jobserver_ledger(ledger)).values())
+            row = {"pool_size": pool_size, "wait_total_us": wait_total_us, "ranked_grants": stopped.admission_grants}
+            _dump_status(admission_status_path, row | {"ranking_source": ranking_source})
 
 
 @_owned
@@ -3662,6 +3756,7 @@ def run_traced_build(
             env.pop("BST_TRACE_WRAPPER_MODE", None)
 
         interrupted = False
+        failed: list[Exception] = []  # UX-1827: each teardown write that failed, in order
 
         def copy_out(interrupts):
             """Move everything the shim wrote out of the scratch.
@@ -3689,13 +3784,13 @@ def run_traced_build(
                 again = not published and progress.raw_log_signals() == signals
                 refused[0] = publish_raw_log(captured_log, raw_log_path, scratch=tmp) if again else refused[0]
             if argv_log_path is not None and os.path.exists(captured_argv):
-                with _naming(argv_log_path):
+                with _book(argv_log_path, failed):
                     _copy_regular(captured_argv, argv_log_path)
             if diagnostics_path is not None:
                 # Created empty when the shim never ran, deliberately:
                 # zero invocations is this file's most important reading,
                 # and an absent file reads as "the flag did not work".
-                with _naming(diagnostics_path):
+                with _book(diagnostics_path, failed):
                     if not (
                         os.path.exists(captured_diagnostics) and _copy_regular(captured_diagnostics, diagnostics_path)
                     ):
@@ -3708,22 +3803,23 @@ def run_traced_build(
                 captured_stderr = captured_diagnostics + ".stderr"
                 if os.path.isdir(captured_stderr):
                     target = diagnostics_path + ".stderr"  # a link is copied as a link, never followed
-                    with _naming(target):
+                    with _book(target, failed):
                         shutil.copytree(
                             captured_stderr, target, symlinks=True, copy_function=_copy_regular, dirs_exist_ok=True
                         )
                         _mark_modelled(target, model)
             if invocation_log_path is not None:
-                with _naming(invocation_log_path):
+                with _book(invocation_log_path, failed):
                     _copy_invocation_log(bind_dir, captured_invocations, invocation_log_path)
             if jobserver_ledger_path is not None and os.path.exists(captured_jobserver_ledger):
-                with _naming(jobserver_ledger_path):
+                with _book(jobserver_ledger_path, failed):
                     _copy_regular(captured_jobserver_ledger, jobserver_ledger_path)
-            _copy_gate_state(os.path.join(bind_dir, "jsgate_state"), jsgate_state_path)
+            with _book(jsgate_state_path or "", failed):
+                _copy_gate_state(os.path.join(bind_dir, "jsgate_state"), jsgate_state_path)
             if jobserver_decisions_path is not None and os.path.exists(captured_decisions):
                 # UX-916: enriched on the way out, not copied - the probe
                 # cache this reads dies with the FIFO.
-                with _naming(jobserver_decisions_path):
+                with _book(jobserver_decisions_path, failed):
                     write_decisions_with_sandbox_make(
                         captured_decisions, jobserver_decisions_path, jobserver_fifo, build_roots, element_kinds
                     )
@@ -3814,22 +3910,18 @@ def run_traced_build(
                         if model is not None:
                             model.note_close(jobserver_fifo)  # UX-2273: the vault's FIONREAD at the Pool's close
                         try:
-                            try:
-                                copy_out(interrupts)
-                            except OSError as refused_write:
-                                fault = fault or refused_write
-                                raise
+                            copy_out(interrupts)
                         finally:
                             if pool.stopped is not None:
-                                try:
-                                    _write_pool_status(
-                                        pool.stopped,
-                                        (jobserver_status_path, broker_status_path, admission_status_path),
-                                        (admission_pool_size, admission_ranking_source, captured_jobserver_ledger),
-                                    )
-                                except OSError as refused_write:
-                                    fault = fault or refused_write
-                                    raise
+                                _write_pool_status(
+                                    pool.stopped,
+                                    (jobserver_status_path, broker_status_path, admission_status_path),
+                                    (admission_pool_size, admission_ranking_source, captured_jobserver_ledger),
+                                    failed,
+                                )
+                            for error in failed:  # said here: a refused raw log or a failed stop may be what is raised
+                                print(f"Warning: a record of this capture was lost: {error}", file=sys.stderr)
+                            fault = fault or next((error for error in failed if isinstance(error, OSError)), None)
                     if halted is not None:
                         raise halted
                     # UX-883: the elements UX-878's compiler-safe scrub silently
@@ -3858,10 +3950,13 @@ def run_traced_build(
             raise CaptureInterrupted(_CAPTURE_INTERRUPTED, raw_log_refused=refused[0], fault=fault) from error
         finally:
             sensors.close()
+        first = failed[0] if failed else None
         if interrupted or owner.first is not None:  # a signal no span raised still stopped this capture
-            raise CaptureInterrupted(_CAPTURE_INTERRUPTED, raw_log_refused=refused[0], fault=fault)
+            raise CaptureInterrupted(_CAPTURE_INTERRUPTED, raw_log_refused=refused[0], fault=fault) from first
         if refused[0]:
-            raise RawLogRefused(refused[0])
+            raise RawLogRefused(refused[0]) from first
+        if first is not None:
+            raise BookRefused(first, returncode) from first
         return returncode
 
 
@@ -3917,6 +4012,24 @@ def _sched_fields(rusage: dict) -> dict:
 # per process, and absent in logs written before that existed - optional
 # so one parser reads both. UX-865: `relative=`/`dirfd=` appended the
 # same way, for the same reason.
+#: UX-1611/UX-1610: a record's head inside a line: the append after a cut record runs on from it.
+_RECORD_HEAD_RE = re.compile(r"(?:START|END) pid=\d+ ppid=-?\d+ ts=[\d.]+ |OPENS pid=\d+ element=\S+ (?:inv=|unique=)")
+
+
+def _spliced_at(line: str) -> int:
+    """Where another record's head starts inside `line`, or -1."""
+    at = line.find(" pid=")
+    if at in (3, 5) and line[:at] in ("START", "END", "OPENS"):
+        at = line.find(" pid=", at + 1)  # past the line's own head
+    if at < 0:
+        return -1
+    found = _RECORD_HEAD_RE.search(line, 1)
+    return found.start() if found else -1
+
+
+#: UX-1611: what a header cut after its element still names.
+_CUT_OPENS_HEADER_RE = re.compile(r"^OPENS pid=\d+ element=(\S+) (?:inv=(\S+) )?")
+
 _OPENS_HEADER_RE = re.compile(
     r"^OPENS pid=(\d+) element=(\S+)(?: inv=(\S+))? unique=(\d+) dropped=(\d+)"
     r"(?: part=(\d+))?(?: relative=(\d+))?(?: dirfd=(\d+))?(?: img=([0-9a-f]+))?$"
@@ -3929,7 +4042,7 @@ def parse_open_records(text: str, open_element_overrides: Optional[dict[str, str
     Kept because callers outside the analysis path have a string in hand
     already; the analysis path itself hands over the file (`UX-169`).
     """
-    return parse_open_lines(text.splitlines(), open_element_overrides)
+    return parse_open_lines(io.StringIO(text), open_element_overrides)
 
 
 def parse_open_lines(lines, open_element_overrides: Optional[dict[str, str]] = None) -> dict[str, dict]:
@@ -3950,10 +4063,15 @@ def parse_open_lines(lines, open_element_overrides: Optional[dict[str, str]] = N
     UX-865: `relative`/`dirfd` are carried the same way - running
     per-process totals the hook re-reports in every window.
     """
+    return read_opens(lines).finish(open_element_overrides)
+
+
+def read_opens(lines) -> "OpensReader":
+    """An `OpensReader` that has read every one of `lines`."""
     reader = OpensReader()
     for _ in reader.divert(lines):
         pass
-    return reader.finish(open_element_overrides)
+    return reader
 
 
 class OpenedPaths:
@@ -4040,6 +4158,11 @@ class OpensReader:
         self.table = _PathTable()
         self._keys: dict[tuple[str, Optional[str]], dict] = {}
         self._entry: dict = {}
+        self.cut_blocks = 0  # UX-1611: blocks whose paths are not all there
+        # Cuts that may have cost any element a block: a header cut before its element, and a START or END,
+        # too short for a kill to cut, so the disk was full and a block written then left nothing at all.
+        self.unnamed_cuts = 0
+        self._ended = False
 
     def divert(self, lines):
         """Yield the START/END lines of `lines`, reading every other one.
@@ -4056,6 +4179,18 @@ class OpensReader:
                 raw = next(lines, None)
                 if raw is None:
                     return
+            self._ended |= raw.endswith("\n")  # a file's lines carry their newline; split lines do not
+            spliced = _spliced_at(raw)
+            if spliced >= 0:
+                pending.insert(0, raw[spliced:])  # the record that ran on from this cut one
+                if _is_a_stub(raw[:spliced], "OPENS "):
+                    self._cut_header(raw[:spliced])
+                elif raw[:1] != "/":
+                    self.unnamed_cuts += 1
+                continue
+            if self._ended and not raw.endswith("\n") and _is_a_stub(raw, "START ", "END "):
+                self.unnamed_cuts += 1
+                continue
             if raw.startswith(("START ", "END ")):
                 yield raw
                 continue
@@ -4067,24 +4202,48 @@ class OpensReader:
             block += itertools.islice(lines, remaining - len(block))
             text = "".join(block)
             if (
-                text[:1] == "/"
+                len(block) == remaining
+                and text[:1] == "/"
+                and " pid=" not in text
                 and "\r" not in text
                 and text.count("\n/") == len(block) - 1
-                and text.count("\n") >= len(block) - 1
+                and text.count("\n") == len(block)
             ):
-                self._add(text.split("\n", len(block) - 1) if text[-1:] != "\n" else text[:-1].split("\n"))
+                self._add(text[:-1].split("\n"))
                 continue
             # The slow walk: UX-169's per-line rules, unchanged.
-            paths = []
+            paths, held = [], 0
             for index, line in enumerate(block):
                 if line.startswith(("START ", "END ")) or _OPENS_HEADER_RE.match(line.rstrip("\r\n")):
                     # Cut short - the process was killed mid-write, or a
                     # header arrived mid-block; the rest is ordinary input.
                     pending[:0] = block[index:]
                     break
-                if line[:1] == "/":
-                    paths.append(line.rstrip("\r\n"))
+                if line[:1] != "/":
+                    held += 1  # a path's own newline makes a second line, counted in `unique=`
+                    continue
+                spliced = _spliced_at(line)
+                if spliced >= 0:  # the next append ran on from a path cut short
+                    pending[:0] = [line[spliced:], *block[index + 1 :]]
+                    break
+                if self._ended and not line.endswith("\n"):
+                    break  # the log ends inside this path
+                paths.append(line.rstrip("\r\n"))
             self._add(paths)
+            if len(paths) + held < remaining:
+                self._cut(self._entry)
+
+    def _cut(self, entry: dict) -> None:
+        """UX-1611: a block short of its `unique=`: its element's read set is not whole."""
+        self.cut_blocks += 1
+        entry["cut"] += 1
+
+    def _cut_header(self, raw: str) -> None:
+        """A header cut short marks the element it names in full, else it may be any element's."""
+        named = _CUT_OPENS_HEADER_RE.match(raw)
+        if named is None:
+            self.unnamed_cuts += 1
+        self._cut(self._block_of(*named.groups()) if named else {"cut": 0})
 
     def _add(self, paths: list[str]) -> None:
         ids = self.table.ids
@@ -4101,25 +4260,32 @@ class OpensReader:
         entry["ids"] = block = array.array("I", sorted(set(entry["ids"])))
         entry["compact_at"] = max(2 * len(block), _OPENS_COMPACT_FLOOR)
 
-    def _header(self, raw: str) -> int:
-        """Open a block for an `OPENS` header and return its path count;
-        any other line is skipped and returns 0."""
-        # UX-177 item 5: the `\r` too - iterating a handle keeps it.
-        match = _OPENS_HEADER_RE.match(raw.rstrip("\r\n"))
-        if match is None:
-            return 0
-        pid, element, invocation, unique, dropped, _part, relative, dirfd, img = match.groups()
+    def _block_of(self, element: str, invocation: Optional[str]) -> dict:
+        """The accumulator of one element in one sandbox."""
         entry = self._keys.get((element, invocation))
         if entry is None:
             entry = self._keys[(element, invocation)] = {
                 "ids": array.array("I"),
                 "compact_at": _OPENS_COMPACT_FLOOR,
                 "windows": 0,
+                "cut": 0,
                 "dropped_by_pid": {},
                 "relative_by_pid": {},
                 "dirfd_by_pid": {},
             }
-        self._entry = entry
+        return entry
+
+    def _header(self, raw: str) -> int:
+        """Open a block for an `OPENS` header and return its path count;
+        any other line is skipped and returns 0."""
+        # UX-177 item 5: the `\r` too - iterating a handle keeps it.
+        match = _OPENS_HEADER_RE.match(raw.rstrip("\r\n"))
+        if match is None or (self._ended and not raw.endswith("\n")):
+            if raw.startswith("OPENS ") or (self._ended and not raw.endswith("\n") and _is_a_stub(raw, "OPENS ")):
+                self._cut_header(raw)
+            return 0
+        pid, element, invocation, unique, dropped, _part, relative, dirfd, img = match.groups()
+        self._entry = entry = self._block_of(element, invocation)
         # UX-57: one process may write several windows, so counting
         # blocks would overstate the process count.
         entry["windows"] += 1
@@ -4148,12 +4314,13 @@ class OpensReader:
                 element = open_element_overrides.get(invocation, element)
             entry = merged.get(element)
             if entry is None:
-                merged[element] = entry = {"ids": part["ids"], "windows": 0}
+                merged[element] = entry = {"ids": part["ids"], "windows": 0, "cut": 0}
                 for pid_key in ("dropped_by_pid", "relative_by_pid", "dirfd_by_pid"):
                     entry[pid_key] = {}
             else:
                 entry["ids"] = entry["ids"] + part["ids"]
             entry["windows"] += part["windows"]
+            entry["cut"] += part["cut"]
             for pid_key in ("dropped_by_pid", "relative_by_pid", "dirfd_by_pid"):
                 by_pid = entry[pid_key]
                 for pid, value in part[pid_key].items():
@@ -4168,6 +4335,8 @@ class OpensReader:
                 "processes": len(entry["dropped_by_pid"]),
                 "dropped_by_pid": entry["dropped_by_pid"],
                 "windows": entry["windows"],
+                "cut": entry["cut"],
+                "unnamed_cuts": self.unnamed_cuts,
                 "relative": sum(entry["relative_by_pid"].values()),
                 "dirfd": sum(entry["dirfd_by_pid"].values()),
                 "relative_by_pid": entry["relative_by_pid"],
@@ -4368,7 +4537,37 @@ def _spaced_words(cmd: str, framing) -> Optional[list]:
     return decoded if any(len(word.split()) != 1 for word in decoded) else None
 
 
-def stream_trace_events(lines, total_lines: Optional[int] = None):
+def _is_a_stub(line: str, *heads: str) -> bool:
+    """What is left of a `heads` record cut anywhere, its first word included."""
+    return bool(line) and any(line.startswith(head) or head.startswith(line) for head in heads)
+
+
+def _last_record(line: str) -> tuple[str, int]:
+    """UX-1610: the record a line ends in, and how many cut START/ENDs it ran on from.
+
+    A path's or an OPENS header's cut is `OpensReader`'s to count."""
+    cut = 0
+    while (at := _spliced_at(line)) >= 0:
+        cut += line[:1] != "/" and not _is_a_stub(line[:at], "OPENS ")
+        line = line[at:]
+    return line, cut
+
+
+#: UX-1682: a second past this is no 64-bit nanosecond count, and `round(x * 1e9)` of inf or nan raises.
+_SECONDS_MAX = 2**63 / 1e9
+#: UX-1682: an integer field past this leaves 64 bits once scaled to bytes.
+_INT_MAX = 2**63 // _IO_BLOCK_BYTES
+
+
+def _in_range(record: dict, rusage: dict) -> bool:
+    """UX-1682: whether every number of one line can be summed; `nan` fails every comparison."""
+    seconds = [record["ts"], *(rusage[key] for key in _RUSAGE_KEYS if key in rusage)]
+    whole = [record["pid"], record["ppid"], record.get("start", 0)]
+    whole += [rusage[key] for key in _RUSAGE_INT_KEYS if key in rusage]
+    return all(abs(value) < _SECONDS_MAX / 2 for value in seconds) and all(abs(value) < _INT_MAX for value in whole)
+
+
+def stream_trace_events(lines, total_lines: Optional[int] = None, counts: Optional[dict] = None):
     """Each trace event as it is parsed, holding none of them.
 
     `UX-297`'s open half. The measured floor of an extraction was the
@@ -4379,6 +4578,7 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
     needed *order*, which is the next function's problem and not this
     one's.
     """
+    unreadable = 0  # UX-1682: START/END lines dropped, `counts["unreadable"]` at the end
     # UX-183: a 200k-process trace holds `Analyzing the captured trace...`
     # for minutes. The line count is not known in advance without a
     # second pass over the file, so this counts up rather than toward a
@@ -4388,18 +4588,22 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
     for index, line in enumerate(lines):
         if not index % 5000:
             tick.step(index)
-        if line[:1] == "/":
+        if line[:1] == "/" and " pid=" not in line:
             continue  # an opened path: most of a large log's lines
+        line, cut = _last_record(line)
+        unreadable += cut
         stripped = line.rstrip("\r\n")
         if len(stripped) != len(line):
             ended = True
         elif ended:
+            unreadable += _is_a_stub(line, "START ", "END ")
             continue  # the hook ends every record with one newline: a record without one was cut short
         line = stripped
         if not line or not (line.startswith("START ") or line.startswith("END ")):
             continue
         head = _parse_event_head_fast(line) or _parse_event_head(line)
         if head is None:
+            unreadable += 1
             continue
         event, fields, element, invocation, rusage, source, exit_status, cmd, _jsauth, framing = head
         argv_words = _spaced_words(cmd, framing)
@@ -4432,6 +4636,10 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
                 **_sched_fields(rusage),
             }
         except (KeyError, ValueError):
+            unreadable += 1
+            continue
+        if not _in_range(record, rusage):
+            unreadable += 1
             continue
         # Only attach when every field of a pair is present: a partial
         # set would be reported as if complete.
@@ -4473,6 +4681,8 @@ def stream_trace_events(lines, total_lines: Optional[int] = None):
             if key in rusage:
                 record[field] = rusage[key]
         yield record
+    if counts is not None:
+        counts["unreadable"] = counts.get("unreadable", 0) + unreadable
     tick.done()
 
 
@@ -4691,7 +4901,7 @@ def shard_records(raw_log_path: str, shard: int = 0, shards: int = 1, join: bool
     nothing correlates, `(PackedRecords, None, counts, events)`.
     `reads` (UX-1440) appends a fifth, the shard's `JobserverReads`, taken from the unjoined records.
     """
-    counts = {"fork_only": 0, "unmatched": 0}
+    counts = {"fork_only": 0, "unmatched": 0, "unreadable": 0}
     positions = array.array("Q")
     at = [0]
     parsed = [0]
@@ -4701,8 +4911,15 @@ def shard_records(raw_log_path: str, shard: int = 0, shards: int = 1, join: bool
 
     def routed(handle):
         for index, line in enumerate(handle):
-            if line[:1] == "/" or not line.startswith(("START ", "END ")) or line[-1:] != "\n":
+            if line[:1] == "/" and " pid=" not in line:
+                continue  # an opened path: most of a large log's lines
+            line, cut = _last_record(line)
+            counts["unreadable"] += cut if shard == 0 else 0  # every shard reads this line
+            if line[-1:] != "\n":
+                counts["unreadable"] += shard == 0 and _is_a_stub(line, "START ", "END ")
                 continue  # UX-1564: a record without its newline was cut short
+            if not line.startswith(("START ", "END ")):
+                continue
             line = taken.name(line) if reads else line
             if shards > 1 and _route(line, shards) != shard:
                 continue
@@ -4718,7 +4935,7 @@ def shard_records(raw_log_path: str, shard: int = 0, shards: int = 1, join: bool
             yield event
 
     with _open_maybe_gzipped(raw_log_path, "surrogateescape" if reads else "ignore") as handle:
-        records = stream_records(tagged(stream_trace_events(routed(handle))), counts, positions)
+        records = stream_records(tagged(stream_trace_events(routed(handle), counts=counts)), counts, positions)
         packed = PackedRecords.of(_ranked(records, positions, born, taken) if reads else records, positions)
     extra = (taken,) if reads else ()
     if not join:  # one shard and no correlation: `merged()` streams the plan, no second store
@@ -4775,10 +4992,8 @@ def _shard_main() -> None:
 
     job, path, shard, shards, out = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5]
     if job == "opens":
-        result = OpensReader()
         with _open_maybe_gzipped(path) as handle:
-            for _ in result.divert(handle):
-                pass
+            result = read_opens(handle)
     else:
         work = _FoldShard(path, shard, shards, reads=job == "reads")
         with open(out + ".a", "wb") as handle:
@@ -5214,7 +5429,13 @@ def parse_records(
         progress.part_note(workers=1)  # one in-process pass is what ran
         return _one_shard(raw_log_path, correlating, reads)
     tick = progress.ticker("parsing trace shards", total=workers)
-    shards, durations, counts, parsed, sizes = [], _SandboxDurations(), {"fork_only": 0, "unmatched": 0}, 0, []
+    shards, durations, counts, parsed, sizes = (
+        [],
+        _SandboxDurations(),
+        {"fork_only": 0, "unmatched": 0, "unreadable": 0},
+        0,
+        [],
+    )
     extras, ran = [], 0
     for done, (shard, job) in enumerate(zip(range(workers), started), 1):
         result, local = pool.parsed(job), None
@@ -7901,7 +8122,7 @@ def read_element_kinds(project_dir: str) -> dict[str, str]:
     elements_dir = elements_dir_for(project_dir)
     if not os.path.isdir(elements_dir):
         return kinds
-    for root, _dirs, files in os.walk(elements_dir):
+    for root, _dirs, files in walk_elements(project_dir):
         for name in files:
             if not name.endswith(".bst"):
                 continue
@@ -8493,6 +8714,22 @@ def compute_declared_vs_used(
                     f"per-process budget, so this element's read set is "
                     f"incomplete and a dependency could look unused when "
                     f"it is not",
+                }
+            )
+            continue
+
+        cut, unnamed = observed.get("cut", 0), observed.get("unnamed_cuts", 0)
+        if cut or unnamed:  # UX-1611
+            what = (
+                f"{cut} block(s) of its opened paths were cut short in the log"
+                if cut
+                else f"{unnamed} record(s) were cut in the log, and any element's block of opened paths may be lost there"
+            )
+            uncovered.append(
+                {
+                    "element": element,
+                    "reason": f"{what}, so this element's read set may be incomplete and a dependency could look "
+                    f"unused when it is not",
                 }
             )
             continue
@@ -10686,7 +10923,7 @@ def _summarize_records(
     """
     records, unmatched, parsed = parsed_records
     parsed_records.clear()
-    if not parsed and os.path.getsize(raw_log_path) > 0:
+    if not parsed and not unmatched.get("unreadable") and os.path.getsize(raw_log_path) > 0:
         # UX-38: non-empty file, nothing parseable in it. Almost
         # always the wrong file (this tool's own JSON report is the
         # usual culprit); never something to report as "0 processes
@@ -10731,9 +10968,9 @@ def _summarize_records(
     # facts, and the trace alone cannot tell them apart.
     spine_policy = None
     sandboxes: list[dict] = []
+    unreadable = {"trace_lines": unmatched.get("unreadable", 0), "opens_blocks": 0, "invocation_rows": 0}
     if invocation_log_path and os.path.exists(invocation_log_path):
-        with open(invocation_log_path, errors="replace") as handle:
-            sandboxes = [json.loads(line) for line in handle if line.strip()]
+        sandboxes, unreadable["invocation_rows"] = read_json_rows(invocation_log_path)
         if sandboxes and any("spine_traced" in entry for entry in sandboxes):
             traced = sum(1 for entry in sandboxes if entry.get("spine_traced"))
             spine_policy = {
@@ -10749,8 +10986,7 @@ def _summarize_records(
     with progress.part("correlation"):
         # `_correlates`, spelled out so the type checker narrows both paths.
         if invocation_log_path and os.path.exists(invocation_log_path) and plane1_log_path:
-            with open(invocation_log_path, errors="replace") as handle:
-                invocations = [json.loads(line) for line in handle if line.strip()]
+            invocations = [dict(row) for row in sandboxes]
             spans = build_spans_from_wrapped_log(plane1_log_path)
             # UX-64: give the correlation real intervals rather than start
             # instants. Under `--builders 4` an instant sits inside four
@@ -10798,11 +11034,13 @@ def _summarize_records(
     # declared dependency edges.
     with progress.part("opens wait"):
         reader = pool.result(opens_job) if pool else None
-        if reader is not None:
-            opens_by_element = reader.finish(resolved)
-        else:
+        if reader is None:
             with _open_maybe_gzipped(raw_log_path) as handle:
-                opens_by_element = parse_open_lines(handle, open_element_overrides=resolved)
+                reader = read_opens(handle)
+        unreadable["opens_blocks"] = reader.cut_blocks
+        opens_by_element = reader.finish(resolved)
+    if any(unreadable.values()):
+        report["unreadable"] = unreadable
     # UX-107: the elements this analysis must speak about are not only the
     # ones with opens. An element built entirely by static processes has
     # none at all, and dropping it here is what made the analysis silent
@@ -10872,6 +11110,8 @@ def _summarize_records(
             # flushed rather than dropping. Zero on any build small
             # enough never to fill one, which is most of them.
             "windows": entry["windows"],
+            # UX-1611: blocks short of their paths; absent when none was.
+            **({"cut": entry["cut"]} if entry["cut"] else {}),
             # UX-865: relative opens joined against a cwd, and
             # opens under a non-cwd dirfd counted but not resolved.
             "relative": entry["relative"],
@@ -11438,6 +11678,17 @@ def _format_sandbox_attribution(correlation: dict) -> list[str]:
     ]
 
 
+def _format_unreadable(unreadable: dict) -> list[str]:
+    """UX-2632/UX-1682/UX-1611: what the capture's files held that could not be read, in one line; nothing when all was."""
+    named = (
+        ("trace_lines", "process record(s)"),
+        ("opens_blocks", "block(s) of opened paths"),
+        ("invocation_rows", "sandbox row(s)"),
+    )
+    parts = [f"{unreadable[key]} {what}" for key, what in named if unreadable.get(key)]
+    return [f"Unreadable, left out of this report: {', '.join(parts)} - cut short or malformed."] if parts else []
+
+
 def _format_text(report: dict) -> str:
     # Every other report this tool prints opens with a banner naming
     # what it is; this one opened straight into a process count, so a
@@ -11471,6 +11722,7 @@ def _format_text(report: dict) -> str:
     ]
     if report.get("open_records_note"):
         lines.append(f"  ({report['open_records_note']})")
+    lines.extend(_format_unreadable(report.get("unreadable") or {}))
     if report["wall_span_s"] is not None:
         lines.append(f"Wall span: {report['wall_span_s']:.3f}s")
     lines.append("By binary:")
@@ -12568,6 +12820,9 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     if args.command == "census":
         elements_dir = elements_dir_for(args.project_dir)
+        if not os.path.isfile(os.path.join(args.project_dir, "project.conf")):
+            print(f"Error: no project.conf under {args.project_dir}", file=sys.stderr)
+            return 1
         if not os.path.isdir(elements_dir):
             print(
                 f"Error: no {element_path(args.project_dir)}/ directory "
@@ -12585,7 +12840,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 0
 
     if args.command == "run":
-        global last_interrupt_status
+        global last_interrupt_status, last_short_build_exit
+        last_short_build_exit = None
         last_interrupt_status = None
         cmd = args.cmd
         if cmd and cmd[0] == "--":
@@ -12658,7 +12914,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         invocation_log_path = resolve_invocation_log_path(args)
         # `UX-893`: an intermediate in scratch, never in the snapshot.
         cpu_samples_path = _cpu_samples_path(args)
-        interrupted = False
+        interrupted = short_book = False
         # UX-841: resolved once, here - `run_traced_build` and the report
         # both need the same answer, and `auto` shells out only once.
         jobserver_auth = jobserver_auth_style(args.jobserver_auth) if args.jobserver else None
@@ -12797,6 +13053,13 @@ def main(argv: Optional[list[str]] = None) -> int:
                 file=sys.stderr,
             )
             print(_books_note(stop, args.output), file=sys.stderr)
+        except BookRefused as short:  # UX-1827: the build finished and its trace is out, so its report is written
+            returncode, short_book = short.returncode, True
+            last_short_build_exit = returncode
+            print(
+                f"\nThe build finished ({returncode}); its report follows without the record(s) named above.",
+                file=sys.stderr,
+            )
         except KeyboardInterrupt:
             capture_owner.current().mode = capture_owner.HELD
             # UX-163: the *pre*-build window - compiling the hook, and the
@@ -13009,7 +13272,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                     "separates the three things that produce this.",
                     file=sys.stderr,
                 )
-            return returncode
+            return returncode or int(short_book)
         except EmptyTraceError as empty:
             if model is None:
                 raise

@@ -2,7 +2,7 @@
 
 **Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** UX-1800's verifier, 2026-12-22, against BuildStream 2.8.2 | **Serves:** R1, R3 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_an_undeclared_element_path_is_the_project_root.py`
 
 ## Motivation
 
@@ -17,6 +17,10 @@ surfaces: `tools/bst_native_build_tracer.py` (`element_path`), its callers in `b
 inputs: no `element-path` with elements at the root, with elements under `elements/`; `element-path: .`; declared
 journey: the capture journey's census; extends `UX-142`
 gap: the default was assumed, never read from BuildStream
+
+## Decision
+
+In [`UX-2632`](UX-2632-a-torn-invocation-row-kills-the-whole-report.md): one Decision for round 251.
 
 ## Required Fix
 

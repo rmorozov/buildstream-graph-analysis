@@ -88,7 +88,11 @@ a new key, and the build time above them (`UX-1807`). `run-context/v9` gains `ar
 
 **Upgrade note:** a capture without the new fields is read as before. A capture, `bga snapshot` or `bga doctor` whose
 stdout a full disk refuses exits `1` where it exited `0`, and one whose terminal closes exits `129` with its status
-files written (`UX-1931`).
+files written (`UX-1931`). A `project.conf` with no `element-path` is read as BuildStream reads it, from the project's
+own directory, so its elements are named `elements/x.bst` where they were `x.bst` (`UX-2510`). A capture whose build
+finished but which lost one of its records to a full disk now writes its report, names the record and exits `1`
+(`UX-1827`); a log cut short is read, `unreadable` counts what was left out, and unused-dependency verdicts it could
+make false are withheld (`UX-1611`, `UX-1682`, `UX-2632`).
 
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1

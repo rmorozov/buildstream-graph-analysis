@@ -6,6 +6,7 @@ Run on 2026-12-23 on `claude/project-thread-wbrf82`, base main `c8243efc6`, afte
 ```text
 closed        UX-2570, UX-2841, UX-2842, UX-2843, UX-2844
 filed         none
+review        57 (`architecture-review.md`): five stale statements fixed, none filed
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 

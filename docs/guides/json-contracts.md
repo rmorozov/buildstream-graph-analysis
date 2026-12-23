@@ -676,14 +676,16 @@ and on the golden fixture the two figures already differ.
 
 "Fixed" means the element becomes instant, over this run's measured
 durations, with nothing else assumed to change — an upper bound, not a
-forecast. The convention travels in every answer. A selection with an
+forecast. Where builder slots set the wall, the path is no bound: the
+same selection is replayed at the run's own builders beside it
+(`UX-2841`). The convention travels in every answer. A selection with an
 element the run does not know, one with no measured duration, or an
 empty one is **refused by name** rather than projected, and a refusal
 still exits 0: it is the answer, not a failure.
 
 The page has the same thing with checkboxes. A prefix of the published
-plan is read straight from `optimization_horizon`; any other
-subset is asked of the server, which runs this same projection. In an
+plan is read straight from `optimization_horizon` unless builder
+slots set the wall; any other subset is asked of the server, which runs this same projection. In an
 export there is no server, so the section shows the command instead of
 a control that cannot answer.
 
@@ -697,7 +699,7 @@ shape as its first key, and a consumer holding one reads:
 | `total_duration_us` | the run's own wall-clock, for scale |
 | `convention` | the sentence every figure here depends on, carried in the payload rather than left to the reader (`UX-244`) |
 | `refusals` | why no projection was made, when one was not — a list of `{check, elements, sentence}` |
-| `projected` | the projection, or `null` when `refusals` is non-empty |
+| `projected` | the projection, or `null` when `refusals` is non-empty. On a capacity-bound run `at_builders` holds the replay: `builders`, `baseline_makespan_us`, `makespan_after_us`, `saving_us` |
 
 and inside `projected`:
 

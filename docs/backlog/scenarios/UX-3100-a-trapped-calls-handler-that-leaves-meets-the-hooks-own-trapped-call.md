@@ -14,6 +14,12 @@ a trap it has a handler for: exit 159 for 161, with `--trace-opens` off too. `UX
 question about the handler, one about the filter and an unblocked SIGSYS each ended a program that main does not
 (its Attacks 14 and 17 to 20).
 
+## Decomposition
+
+surfaces: `write_trace_line`, `leave_window`, `hold_block` in `tools/native_trace/hook.c`
+inputs: a trapped call whose handler leaves, for each of the five calls, opens on and off; the same with a jump that keeps SIGSYS blocked
+gap: an instrument ends the build it watches
+
 ## Required Fix
 
 Such a program keeps its exit, by no call the hook does not make today and with no change to the program's mask.

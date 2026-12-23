@@ -81,6 +81,19 @@ def test_a_chain_bound_run_reads_as_before(tmp_path):
     assert not any(f["id"] == "slot-saving-ranking" for f in compute_findings(result))
 
 
+def test_a_run_that_records_no_builders_is_not_priced_at_a_default(tmp_path):
+    names = [f"e{i:02}.bst" for i in range(16)]
+    spans = [topologies._span(uid, i // 4 * 10 * S, 10 * S) for i, uid in enumerate(names)]
+    elements = [topologies._element(uid, requested_target=True) for uid in names]
+    run_context, graph, trace = topologies._build(elements, [], spans, wall_end_us=40 * S)
+    run_context = {k: v for k, v in run_context.items() if k not in ("max_jobs", "resource_capacities")}
+    analyzer, result = _analyzed(tmp_path, (run_context, graph, trace))
+    assert diagnose(result)["diagnosis"] == "capacity_bound"
+    document = edge_whatif.answer(analyzer, result, ["e00.bst"], [])
+    assert "at_builders" not in document["projected"] and document["convention"] == CONVENTION
+    assert not any(f["id"] == "slot-saving-ranking" for f in compute_findings(result))
+
+
 def test_the_ranking_leads_with_the_largest_replayed_saving(full):
     analyzer, result = full
     found = {f["id"]: f for f in compute_findings(result)}

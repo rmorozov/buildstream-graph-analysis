@@ -71,7 +71,7 @@ The three figures the walk replayed by hand (17.65, 20.5 and 12.25 s) are the on
 `slot-saving-ranking` replays the 24 longest builds one by one (4 ms a replay here) and takes `blast-radius-ranking`'s
 place on a capacity-bound run only. The page asks the server, or prints the command, where it read the chain's plan.
 
-`python3 -m pytest -q -n0 tests/unit/test_a_capacity_bound_run_is_priced_at_its_builders.py` prints `13 passed`; under each mutation:
+`python3 -m pytest -q -n0 tests/unit/test_a_capacity_bound_run_is_priced_at_its_builders.py` prints `14 passed`; under each mutation:
 
 | mutation | output |
 |---|---|
@@ -79,6 +79,7 @@ place on a capacity-bound run only. The page asks the server, or prints the comm
 | the ranking sorted smallest first | 1 failed: the ranking |
 | `_price_at_builders` not called | 3 failed: the three what-if rows |
 | `publishedPrefix` answers a capacity-bound page | 1 failed: the page's prefix |
+| a run that records no builders is priced at the default four (Codex on #470) | 1 failed: that run |
 
 Deviation: the ranking covers the 24 longest builds, so a short build that saves more than all of them would be missed.
 Contention stays unmodelled and the convention says so.

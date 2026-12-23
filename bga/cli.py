@@ -2298,8 +2298,10 @@ def cmd_blast(args: argparse.Namespace) -> int:
     if not Path(run_dir).is_dir():
         print(f"Error: not a run directory: {run_dir}", file=sys.stderr)
         return 2
+    durations: dict = {}
+    measure = not getattr(args, 'no_cost', False)
     try:
-        answer = blast(run_dir, args.target, project_dir=project, measure=not getattr(args, 'no_cost', False))
+        answer = blast(run_dir, args.target, project_dir=project, measure=measure, priced=durations)
     except (FileNotFoundError, ValueError) as error:
         # UX-178: an existing directory that is not a run - the likeliest
         # slip is `<snapshot>/` where `<snapshot>/run` was meant - used to
@@ -2310,7 +2312,7 @@ def cmd_blast(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
-    return _emit_blast(args, answer, format_blast_json, format_blast_text, (run_dir, project))
+    return _emit_blast(args, answer, format_blast_json, format_blast_text, (run_dir, project, durations))
 
 
 def _emit_blast(args, answer, format_blast_json, format_blast_text, priced=None) -> int:
@@ -2319,8 +2321,9 @@ def _emit_blast(args, answer, format_blast_json, format_blast_text, priced=None)
     else:
         output = format_blast_text(answer)
         if priced:
-            run_dir, project = priced
-            output = next_steps.appended(output, next_steps.blast_steps(answer, run_dir, project, args.project))
+            run_dir, project, durations = priced
+            steps = next_steps.blast_steps(answer, run_dir, project, args.project, durations)
+            output = next_steps.appended(output, steps)
     if getattr(args, 'output', None):
         with open(args.output, 'w', encoding='utf-8') as handle:
             handle.write(output + "\n")

@@ -391,7 +391,9 @@ def _kind_of(inventory: dict, direct: set[str], keying: Optional[str]) -> Option
     return kinds.pop() if len(kinds) == 1 else None
 
 
-def blast(run_dir, target: str, project_dir: Optional[str] = None, measure: bool = True) -> dict:
+def blast(
+    run_dir, target: str, project_dir: Optional[str] = None, measure: bool = True, priced: Optional[dict] = None
+) -> dict:
     """The answer, as data. `bga/report` decides how to say it.
 
     `measure=False` (`UX-182`) answers the direct/closure/kind half from
@@ -408,6 +410,8 @@ def blast(run_dir, target: str, project_dir: Optional[str] = None, measure: bool
     inventory = sources_mod.load_inventory(run_dir / "sources.json") or {}
     # UX-341: integer microseconds, kept exact.
     durations = compute_element_durations(_tasks_of(run_dir)) if measure else None
+    if priced is not None:
+        priced.update(durations or {})  # UX-2901: the next step is gated on these, without a second analysis
     return {
         **answer(graph, inventory, target, project_dir, durations),
         "read_from": "run",

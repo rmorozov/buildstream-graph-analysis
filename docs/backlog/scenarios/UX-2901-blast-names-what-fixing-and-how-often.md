@@ -79,6 +79,11 @@ or junction target names the first element it resolved to. No step for `--no-cos
 A6 was found the hard way: under `rebase --exec` the fixture's `git init` and `commit` acted on the real repository
 and set `core.bare = true` in the shared config, which was restored by hand. The guard now drops `GIT_DIR` and kin.
 
+### Codex pass 2 (PR 489)
+
+`whatif` is gated on the analyzed durations `blast()` hands back (none under `--no-cost`); churn gets the build's
+`-o` options and is offered only where churn's own loader accepts them (UX-2900's T1-T4).
+
 ### Deviation from the Required Fix
 
 The whatif step is withheld where the element has no measured duration. The churn step also needs the element's own

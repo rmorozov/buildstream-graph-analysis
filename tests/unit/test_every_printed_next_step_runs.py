@@ -1,7 +1,7 @@
 """UX-2900..2905: every step a `Next:` block prints parses with the real parser and runs.
 
 Steps are read from the printed text, on the committed fixtures and on a temporary store of two snapshots.
-`bga snapshot` steps are parsed and not run: they need `bst` and a sandbox.
+`bga snapshot` steps need `bst` and a sandbox: parsed, then stood in for by a copy of the newest snapshot.
 """
 
 import json
@@ -61,7 +61,7 @@ def _runs(capsys, argv):
     assert argv[0] == "bga", argv
     if argv[1] == "snapshot":
         parsed = bga_snapshot.create_parser().parse_args(argv[2:])
-        assert [token for token in parsed.cmd if token != "--"][0] == "bst", argv
+        assert [token for token in parsed.cmd if token != "--"] == argv[argv.index("--") + 1 :], argv
         return
     try:
         cli.create_parser().parse_args(argv[1:])
@@ -70,6 +70,13 @@ def _runs(capsys, argv):
     code, _out, said = _say(capsys, argv[1:])
     assert code == 0, (argv, said[-800:])
     assert "Refused" not in said and "Refusing" not in said, (argv, said[-800:])
+
+
+def _as_if_captured(project):
+    """What a `bga snapshot` step leaves: a newer snapshot, here a copy of the newest, for the next step to read."""
+    runs = pathlib.Path(project, ".bga", "runs")
+    newest = sorted(runs.iterdir())[-1]
+    shutil.copytree(newest, runs / f"{int(newest.name[:8]) + 1}T000000Z")
 
 
 def _runs_where_it_says(capsys, command, reason, argv):
@@ -82,6 +89,8 @@ def _runs_where_it_says(capsys, command, reason, argv):
     os.chdir(named.group(1) if named else here)
     try:
         _runs(capsys, argv)
+        if argv[1] == "snapshot":
+            _as_if_captured(os.getcwd())
     finally:
         os.chdir(here)
 
@@ -136,6 +145,18 @@ def _checkout(project):
         subprocess.run(["git", "-C", str(project), *who, *args], check=True, capture_output=True)
 
 
+def _unplaced(run, uid):
+    """`uid`'s span ends before what it waits for does: the analysis drops it and the trace still has it."""
+    path = run / "trace.json"
+    trace = json.loads(path.read_text(encoding="utf-8"))
+    start = min(span["ts_us"] for span in trace["spans"])
+    for span in trace["spans"]:
+        if span["task_key"].startswith(uid + "|"):
+            span["ts_us"], span["dur_us"] = start, 1_000_000
+    path.write_text(json.dumps(trace), encoding="utf-8")
+    return run
+
+
 def _verbs(commands):
     return [argv[1] for argv in commands]
 
@@ -173,6 +194,42 @@ class TestBlast:
 
     def test_an_element_with_no_measured_time_is_not_priced(self, capsys):
         assert _printed_and_run(capsys, ["blast", "toolchain.bst", str(TIMELINE)]) == []
+
+    def test_an_element_the_analysis_drops_is_not_priced(self, tmp_path, capsys):
+        run = _unplaced(pathlib.Path(_copy(tmp_path, "run")), "lib-f.bst")
+        assert _printed_and_run(capsys, ["blast", "lib-f.bst", str(run)]) == []
+
+    def test_a_cheap_answer_prices_nothing(self, capsys):
+        assert _printed_and_run(capsys, ["blast", "core.bst", str(TIMELINE), "--no-cost"]) == []
+
+    @pytest.mark.parametrize(
+        "recorded, asked",
+        [(["-o", "debug", "True"], ["--option", "debug", "True"]), (["-o", "ghost", "1"], None)],
+        ids=["declared", "churn-refuses"],
+    )
+    def test_how_often_is_asked_under_the_builds_own_options(self, tmp_path, monkeypatch, capsys, recorded, asked):
+        run = _store(tmp_path)
+        project = run.parents[3]
+        _checkout(project)
+        options = "options:\n  debug:\n    type: bool\n    default: False\n    description: d\n"
+        with open(project / "project.conf", "a", encoding="utf-8") as handle:
+            handle.write(options)
+        graph = json.loads((run / "graph.json").read_text(encoding="utf-8"))
+        graph["cache_fingerprint"] = {**graph.get("cache_fingerprint", {}), "bst_global_options": recorded}
+        (run / "graph.json").write_text(json.dumps(graph), encoding="utf-8")
+        monkeypatch.chdir(project)
+        commands = _printed_and_run(capsys, ["blast", "core.bst"])
+        churn = [argv[2:] for argv in commands if argv[1] == "churn"]
+        assert churn == ([["--target", "core.bst", *asked]] if asked else []), commands
+
+    def test_a_run_of_another_store_names_the_project_churn_reads(self, tmp_path, monkeypatch, capsys):
+        run = _store(tmp_path)
+        other = tmp_path / "other"
+        other.mkdir()
+        _checkout(other)
+        monkeypatch.chdir(other)
+        commands = _printed_and_run(capsys, ["blast", "core.bst", str(run)])
+        assert commands[1] == ["bga", "churn", str(other), "--target", "core.bst"], commands
 
     def test_the_json_is_the_answer_alone(self, capsys):
         code, out, _said = _say(capsys, ["blast", "core.bst", str(TIMELINE), "--format", "json"])

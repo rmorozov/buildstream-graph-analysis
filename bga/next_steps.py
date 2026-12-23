@@ -12,7 +12,9 @@ import os
 import shlex
 from pathlib import Path
 
-from .findings import _pairable_baseline, _store_paths, _wrapper_command, run_token
+from . import producer
+from .findings import _store_paths, run_token
+from .ingest.loader import load_graph, load_run_context
 from .plural import plural
 from .run_store import sibling_plane2
 
@@ -58,28 +60,28 @@ def _spans(run_dir: str) -> list:
         return []
 
 
-def _measured(run_dir: str) -> set:
-    """The elements `whatif` can zero: it refuses one with no measured duration."""
-    return {uid for uid, duration in _spans(run_dir) if duration}
+def _churn_argv(project: str, element: str, run_dir: str, named):
+    """`bga churn` on `element` under the build's recorded options; `None` where churn would refuse it."""
+    from .blast import _build_options
+    from .churn import _head_of
 
-
-def _churn_reads(project: str, element: str) -> bool:
-    """Whether `bga churn --target ELEMENT` reads `project`: a git checkout holding the element's own file."""
-    from .blast import _element_path_of
-    from .churn import _checkout
-
-    element_path = _element_path_of(project)
-    if element_path is None or ':' in element or not os.path.isfile(os.path.join(project, element_path, element)):
-        return False
     try:
-        _checkout(project)
-    except RuntimeError:
-        return False
-    return True
+        options = _build_options(load_graph(Path(run_dir, 'graph.json')).bst_global_options)[0]
+        _head_of(project, [element], options)
+    except (RuntimeError, OSError, ValueError, KeyError):
+        return None
+    here, home = os.path.abspath(project), _store(run_dir)[0]
+    # The block's other steps may be run in the store's project, so another one is named absolutely.
+    where = [here] if named or (home and here != home) else []
+    given = [word for name, value in options.items() for word in ('--option', name, value)]
+    return ['bga', 'churn', *where, '--target', element, *given]
 
 
-def blast_steps(answer: dict, run_dir: str, project: str, named=None) -> list:
-    """`UX-2901`: what fixing the element is worth, and how often it changes; `named` is `--project`."""
+def blast_steps(answer: dict, run_dir: str, project: str, named=None, durations=None) -> list:
+    """`UX-2901`: what fixing the element is worth, and how often it changes; `named` is `--project`.
+
+    `durations` is the analysis's own per element, which `whatif` prices from; none under `--no-cost`.
+    """
     direct = answer.get('direct_elements') or []
     if answer.get('read_from') != 'run' or not direct:
         return []
@@ -89,11 +91,10 @@ def blast_steps(answer: dict, run_dir: str, project: str, named=None) -> list:
     if answer['resolved_as'] != 'element':
         which = f"{element} is the first of {plural(len(direct), 'element')} `{answer['target']}` resolved to. "
     steps = []
-    if element in _measured(run_dir):
+    if (durations or {}).get(element):
         reason = f"{which}What making {element} instant would save this build.{where}"
         steps.append(step('price-the-element', reason, ['bga', 'whatif', run, '--element', element], 'direct_elements'))
-    if _churn_reads(project, element):
-        argv = ['bga', 'churn', *([named] if named else []), '--target', element]
+    if argv := _churn_argv(project, element, run_dir, named):
         reason = f"{which if not steps else ''}How often {element} changes, from the git log."
         steps.append(step('how-often-it-changes', reason, argv, 'direct_elements'))
     return steps

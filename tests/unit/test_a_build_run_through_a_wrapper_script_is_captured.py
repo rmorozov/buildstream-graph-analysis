@@ -651,7 +651,10 @@ def test_what_a_dead_shims_bst_started_with_no_environment_goes_too(tmp_path):
 
 @pytest.mark.parametrize(
     "script",
-    ["timeout -s KILL 1 bst build core.bst || true", "bst build core.bst & sleep 1; kill -9 $!; exit 0"],
+    [
+        "timeout -s KILL 2 bst build core.bst || true",
+        "bst build core.bst & until [ -e $CELL_MARK ]; do sleep 0.1; done; kill -9 $!; exit 0",
+    ],
     ids=["timeout", "in the background"],
 )
 def test_a_shim_killed_as_the_script_ends_is_seen(tmp_path, script):
@@ -677,6 +680,64 @@ def test_who_records_is_asked_of_a_lock_not_of_a_pid(tmp_path, held):
     assert seen.gone() is not held and seen.left(capture_owner.current()) is not held
     os.pwrite(seen.fd, bst_run_wrapped.OVER, 0)
     assert not seen.gone() and not seen.left(capture_owner.current()), "its build is over"
+    seen.close()
+
+
+def test_a_build_that_ends_as_its_lock_is_read_is_over(tmp_path, monkeypatch):
+    seen = _recorder(tmp_path)
+    os.close(bst_run_wrapped._holds(str(tmp_path)))
+    taken = bst_run_wrapped.fcntl.flock
+
+    def last_word(fd, how):
+        os.pwrite(seen.fd, bst_run_wrapped.OVER, 0)
+        return taken(fd, how)
+
+    monkeypatch.setattr(bst_run_wrapped.fcntl, "flock", last_word)
+    assert not seen.gone()
+    seen.close()
+
+
+def test_only_a_running_process_answers(tmp_path):
+    """One that is stopped, dead, gone or another under its number is not waited for; a mark is a whole entry."""
+    child = subprocess.Popen(["sleep", "60"], env={**os.environ, "BGA_CELL": "/a/bc"})
+    try:
+        member = until(lambda: process_tree.identity(child.pid))
+        assert process_tree.answers(member) and not process_tree.answers((child.pid, member[1] + 1))
+        until(lambda: process_tree.has(child.pid, "BGA_CELL=/a/bc"))
+        assert not process_tree.has(child.pid, "BGA_CELL=/a/b")
+        os.kill(child.pid, 19)
+        until(lambda: not process_tree.answers(member))
+        os.kill(child.pid, 18)
+        until(lambda: process_tree.answers(member))
+        child.kill()
+        until(lambda: not process_tree.answers(member))
+    finally:
+        child.kill()
+        child.wait()
+    assert not process_tree.answers(member)
+
+
+def test_a_dead_shims_build_is_ended_once_with_stderr_refused(tmp_path, monkeypatch):
+    """And a process that took the number of one already ended is not of that build."""
+    seen, asked = _recorder(tmp_path), []
+    os.close(bst_run_wrapped._holds(str(tmp_path)))
+
+    def refused(_line):
+        raise OSError(errno.EPIPE, "refused")
+
+    def end(build, _reap):
+        def row(parent, start):
+            return process_tree.Row(parent, 1, "S", 1, start, "bst")
+
+        asked.append(build({7: row(1, 100), 8: row(7, 101), 9: row(1, 5)}))
+        asked.append(build({7: row(1, 999), 8: row(1, 101), 9: row(1, 5)}))
+
+    monkeypatch.setattr(bst_run_wrapped, "_to_stderr", refused)
+    monkeypatch.setattr(process_tree, "end", end)
+    monkeypatch.setattr(process_tree, "has", lambda pid, _mark: pid == 7 and not asked)
+    assert seen.gone()
+    seen.end_build(capture_owner.current())
+    assert [set(found) for found in asked] == [{(7, 100), (8, 101)}, {(8, 101)}] and not seen.gone()
     seen.close()
 
 
@@ -736,15 +797,26 @@ def test_a_shim_killed_while_its_bst_stops_costs_no_grace(tmp_path):
         assert GONE in cell.said()
 
 
+def test_a_bst_whose_shim_is_killed_during_its_stop_keeps_its_grace(tmp_path):
+    """`timeout -k 1` kills the shim a second after the Ctrl-C it passed on: `bst` is told once more, and waited for."""
+    script = "#!/bin/sh\nexec timeout -k 1 600 bst build core.bst\n"
+    with Cell(tmp_path, mode="slow", wrapper=script, CELL_SECONDS="50", CELL_STOP_S="4") as cell:
+        cell.start()
+        cell.built()
+        cell.kill(2)
+        assert cell.proc.wait(30) == 130 and cell.left() == {}, cell.said()
+        assert cell.ended() == "stopped" and cell.said().count(GONE) == 1, cell.said()
+
+
 def test_a_stopped_inner_capture_is_not_waited_for(tmp_path):
-    """It hears nothing, so its `bst` is told by the outer one."""
+    """It hears nothing, so its `bst` is told by the outer one. In the script's group: the kernel wakes one of its own."""
     with Cell(tmp_path, wrapper="", CELL_SECONDS="50") as cell:
-        _nested(cell, 1, True, "timeout 600")
+        _nested(cell, 1, True)
         outer = cell.project / "wrapper.sh"
         outer.write_text(outer.read_text().rstrip("\n") + " &\nwait\n")
         cell.start()
         cell.built()
-        inner = [pid for pid, command in tagged(cell.tag).items() if "/log0 " in command and "timeout" not in command]
+        inner = [pid for pid, command in tagged(cell.tag).items() if "/log0 " in command]
         os.kill(*inner, 19)
         cell.kill(2)
         assert cell.proc.wait(30) == 130 and cell.left() == {}, cell.said()
@@ -763,7 +835,8 @@ def test_a_ctrl_c_after_the_shim_was_killed_waits_for_nothing(tmp_path):
 
 
 def test_a_build_the_script_left_running_is_not_taken_for_a_dead_shims(tmp_path):
-    with Cell(tmp_path, wrapper="#!/bin/sh\nbst build core.bst &\nsleep 1\n", CELL_SECONDS="4") as cell:
+    script = "bst build core.bst &\nuntil [ -e $CELL_MARK ]; do sleep 0.1; done\n"
+    with Cell(tmp_path, wrapper="#!/bin/sh\n" + script, CELL_SECONDS="4") as cell:
         cell.start()
         cell.built()
         assert cell.wait() == 0 and GONE not in cell.said()

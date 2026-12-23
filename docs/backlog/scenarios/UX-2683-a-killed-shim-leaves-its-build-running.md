@@ -1,6 +1,6 @@
 # UX-2683: a `bst` shim killed outright leaves its build running after the capture
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 251's sixth breaker pass, 2026-12-23, pre-existing | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 251's sixth breaker pass, 2026-12-23, pre-existing | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 
@@ -24,9 +24,10 @@ Route:     The shim that records the build takes a lock on a file made before th
            place once it has it, and again when its build is over. The kernel gives the lock back when the shim dies,
            whatever ended it. A lock that was held, is free, and has no "over" is a build nobody watches; a lock that was
            refused says nothing, and then nothing is ended. It is looked for when the script ends, for
-           up to 1 s while a shim holds it, since a killed one takes a moment to die, and all through the stop of a Ctrl-C.
-           The capture says so, sends SIGTERM to all that carries the mark this shim alone gives its `bst`, SIGKILL 2 s
-           later, and exits 1 where the script exits 0.
+           up to 1 s while a shim holds it, since a killed one takes a moment to die, and once as a stop begins. The capture
+           says so, sends SIGTERM to all that carries the mark this shim alone gives its `bst`, SIGKILL 2 s later, and exits
+           1 where the script exits 0. A shim that dies during the stop (`timeout -k 1`) costs its `bst` no grace: `bst` gets
+           one SIGTERM, which frees one hung on its SIGINT, and the stop goes on.
 Rejected:  The shim's pid and start time as its name, the first design: 1 ms after a `kill -9` it reads as alive, and in a pid
            namespace of its own as dead (Attacks 1 and 2). Two renames for the byte, the second design (Attack 8). SIGINT and the grace, as at a Ctrl-C: BuildStream 2.8.2 prints at a
            SIGINT, and with the reader of its output gone it hangs, still there after 12 s; SIGTERM ends it in 0.1 s.
@@ -70,6 +71,12 @@ Breaker (opus, 2026-12-23, head 8419c4806), **new Highs: 1**.
    is open already. The lock is asked for writing, which NFS wants, and never waited for.
 9. **Low · ordering** - a Ctrl-C in the 1 s look gave a healthy build the 2 s sweep. A: a signal raises there, and the stop follows.
 10. **Low** - a script that takes the log away and builds again: its second shim held no lock. A: it takes the first one's.
+
+### Verifier, on the code
+
+11. **A `timeout -k 1` that killed the shim in a stop** cut the 300 s grace of its `bst` to 2 s, and reddened
+    `test_the_kill_step_leaves_no_process_of_the_build.py`. A: one SIGTERM and the same grace. On real bst 2.8.2 with its reader
+    gone, SIGINT and 2 s later SIGTERM: gone 0.1 s after the SIGTERM.
 
 Declined: a shim killed between its log's open and its lock (20 microseconds, no build begun) ends as on main; a killed shim that
 takes over 1 s to die, as under a slow core dump.

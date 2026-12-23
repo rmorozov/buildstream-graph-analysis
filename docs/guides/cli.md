@@ -2164,8 +2164,8 @@ by `tests/unit/test_the_exit_table_derives_from_the_codes.py`.
   after the signal is not started. A capture that script started has the same
   time to stop as a `bst` (`UX-2801`). When bga's own `bst`, which records the
   build under a wrapper, was itself killed (`kill -9`, the kernel's OOM
-  killer), that build is stopped when the wrapper ends, and the capture exits
-  `1` if the wrapper exited `0` (`UX-2683`). Under `--bst-patch jobserver` the third Ctrl-C
+  killer), that build is stopped when the wrapper ends or at a Ctrl-C, and the
+  capture exits `1` if the wrapper exited `0` (`UX-2683`). Under `--bst-patch jobserver` the third Ctrl-C
   waits for `bst`'s keeper, which drains the build's tree first (15 s
   measured). A `bst` that writes to your terminal itself (no `--wrapped-log`
   or `--run-dir`) asks what to do at a Ctrl-C, and gets `SIGTERM` instead when

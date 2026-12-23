@@ -209,11 +209,7 @@ class TokenResources:
             return self.running == 0 or self.held > self._need() or (may_read and _readable(self.fd) > 0)
         if not self._on_loop("reserve"):
             return True
-        if self.running == 0:  # bst's own implicit slot
-            self.running = 1
-            self._wait(False)
-            return True
-        if self.held > self._need():  # a token a release kept for this harvest
+        if self.running == 0 or self.held > self._need():  # bst's own implicit slot, or a token a release kept
             self.running += 1
             self._wait(False)
             return True

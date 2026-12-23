@@ -1,8 +1,8 @@
 # UX-2612: a second scheduler run in one bst process never starts a build under the patch
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 248's seed search (seed 3471, `scheduler`), 2026-12-23 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 248's seed search (seed 3471, `scheduler`), 2026-12-23 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — not started; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_a_second_scheduler_run_starts_its_builds.py
 
 ## Motivation
 
@@ -60,3 +60,18 @@ queues on a stopping loop again (red).
 
 Breaker design pass with `UX-2760`'s, `def11b71a`: none. Two runs start 3 and 3 (main 3 and 0, `two_runs.py`); in 10,000 walks no
 ready build that fits sat with none running, another queue's jobs holding slots included.
+
+## Outcome (round 270, 2026-12-23) — 🟢 Done
+
+**Premise:** held. `python3 /mnt/project-files/admission-removal-round-248/stale_sched_handle.py` from the checkout's root:
+
+```text
+main cdebc236c    run 2 ended: False | started 0 of 3
+this commit       run 2 ended: True  | started 3 of 3
+```
+
+| mutation | reddened |
+|---|---|
+| the wake queues on a stopping loop again | the token home in the last iteration (`[in]`); before and after it are controls |
+
+**Deviation:** none.

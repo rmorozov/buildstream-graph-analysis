@@ -1,8 +1,8 @@
 # UX-2760: several relays offer their tokens to one another before a ready build gets one
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-2672 | **Found by:** UX-2672's breaker design pass (round 258), 2026-12-23 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-2672 | **Found by:** UX-2672's breaker design pass (round 258), 2026-12-23 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_a_waiting_build_gets_the_relays_offers.py
 
 ## Motivation
 
@@ -42,7 +42,8 @@ Route:     bst says when a build waits. The patch opens `<gate>.waits` beside th
            A relay short of a token, or about to borrow, reads that byte at most every tick. At `1` it neither waits on the
              vault nor takes from it; offers go on. Once it sees a token rest 50 ms (bst dead, stopped or busy) it writes `0`, so
              every relay hears the same, competes, and does not hear the byte for 1 s. A live bst says `1` again at its next
-             refusal. After 10 s with no token a relay competes for 1 s too, alone: the byte may be true. A step that wants no token starts both clocks again.
+             refusal. After 10 s with no token a relay competes for 1 s too, alone: the byte may be true. A step that would take none starts the first clock again, one
+             that finds a copy left in make's pool the second.
            Only a relay whose rows are booked hears it: a nested relay's parent is a pipe bst never reads.
            The gate's path names the file, so no sandbox variable, shim or tracer change.
 Rejected:  - A lock bst holds while a build waits, let go by the kernel at its death. Exact on death, blind to a bst that is
@@ -94,3 +95,60 @@ Drivers in `/mnt/project-files/lane-f-round-270/attacks/`; none in the repo. No 
    `terminate` it stays up until a token rests. Kept.
 6. bst_patch.py · a FIFO at `<gate>.waits` leaked its fd. **Low.** Answered: a regular file or none.
 7. token.c · a relay that waits spends 60 ms of CPU in 8 s, not 30. **Low.** Kept.
+
+### Pass 2, on the built code (breaker, verifiers, `ebdea1e54`)
+
+1. token.c · the clocks started again after any 30 ms gap, and a relay under a CPU quota has one in every period: beside a stale
+   byte it got no token in 12 s with 7 in the vault (`stale_starved_cpu.py`, also found by the verifier). **High.** Answered: only what a
+   step reads starts them again.
+2. token.c · 2 s with no token lowered the byte though it was true: with a token every 2.5 s a live bst won 0 of 10 (`lost_say.py`).
+   **Medium.** Answered: 10 s, for this relay alone, the byte left up. Now 10 of 10 beside 2 and beside 4 relays.
+3. controller.py · memory binding and bst's loop busy 100 ms at a time: the controller withdraws a token left for the build,
+   0 to 2 in 14 to 45 s, main 0. **Low.** Kept.
+4. bst_patch.py · a refused first write leaked the fd. **Low.** Answered.
+
+### Pass 3, on those answers (breaker, `02ca3f001`)
+
+1. token.c · a borrower (N-1 held, more wanted) saw the vault empty and started its 10 s again each time: 0 of 1,329 tokens in 55 s beside a
+   stale byte (`flick.py`). **Medium.** Answered: only a copy left in make's pool starts them again.
+2. token.c · a token seen, taken, and the relay's own offer after it could count as one rest. **Low**, by reading. Answered.
+
+## Outcome (round 270, 2026-12-23) — 🟢 Done
+
+**Premise:** held.
+
+### The gap and the close, measured
+
+16 slots, `make -j16` over jobs of 0.15 to 0.45 s, then 16 ready builds with a floor of 4
+(`JOB="jit s 0.3" fair.py HELPER SCHED 4 15` in `/mnt/project-files/lane-f-round-270/`; host make 4.3, 4 CPUs, two runs at a time):
+
+```text
+four relays                  main cdebc236c                         this commit
+all four builds started      2 of 6 runs in 12 s                    10 of 10
+the third, when it did       4.42 and 6.89 s                        0.15 to 3.24 s
+the fourth                   7.44 and 10.65 s                       0.30 to 3.57 s
+```
+
+Two relays, no build waiting, mean tokens over 5 to 7 s: 7.8/7.2, 8.3/6.7, 7.3/7.7, 7.0/8.0, 8.1/6.9 and once 3.9/11.2 (jobs 312 and 295).
+A byte left at `1`, four relays, three runs on the head before pass 2: the lowest relay's mean 2.4 to 3.1 of 15 tokens.
+No BuildStream ran: `MiniBst` over the real scheduler patch, real relays, real makes.
+
+### Mutations verified red and reverted (30)
+
+| mutation | reddened |
+|---|---|
+| the byte never told; told at once; said, or told, on a change only | the byte up while a build waits; said again after a relay lowered it |
+| left up at the last end, by a wake, by a kept token, by a token read first, with no slot | one case each |
+| the floor of a bound memory instead of the named one | while memory binds |
+| the byte not reset at the start; a symlink followed; the fd leaked | the patch starts the byte at zero |
+| `main` or `install` drops the byte | the launcher hands it to every queue |
+| no 50 ms bound; no 1 s after it; never lowered | left to the build, then taken, then not heard |
+| no 10 s bound; a doubt lowers the byte too; an empty vault starts the 10 s again, a copy left does not | none for ten seconds, short and borrowing |
+| clocks never started again; started again by a gap | the borrow after a lull; the throttled relay |
+| the borrow, a short relay or a first take heeds nothing; a nested relay hears | one case each |
+
+### Deviation
+
+- The case with four real relays allows 12 s, not 4, and main passes it 11 times in 14 (a verifier's count): it shows the parts
+  joined. The cases with one relay and a stand-in make hold the rule.
+- With bst's loop busy 100 ms at a time the fourth build may still not start in 12 s, as on main.

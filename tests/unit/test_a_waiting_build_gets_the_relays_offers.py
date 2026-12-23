@@ -287,11 +287,22 @@ def test_a_borrow_after_a_token_that_went_counts_its_own_rest(tmp_path, make):
     assert YIELD_S * 0.9 <= _rest(one) < 0.7
 
 
-def test_a_relay_that_gets_none_for_ten_seconds_competes_again(tmp_path, make):
+@pytest.mark.parametrize("mode, more", [("ceiling", b"+" * 32), ("adaptive", b"")], ids=["short", "borrowing"])
+def test_a_relay_that_gets_none_for_ten_seconds_competes_again(tmp_path, make, mode, more):
     """Tokens that others take within 15 ms never rest long enough to say the byte is stale."""
-    one, start, had = make(), time.monotonic(), 3
+    one, had = make(mode, more), 3
     _waits(tmp_path, "1")
+    time.sleep(3)
+    os.write(one.vault, b"x")  # with a token in the vault the relay offers no copy of its own
+    time.sleep(0.015)
+    os.write(one.w, bytes([one.held.pop()]))  # a job ends with none ready: the ten seconds start after it
+    time.sleep(0.03)
+    one.held.extend(_copy(one))
+    one.vault_bytes()
+    assert len(one.held) == had
+    start = time.monotonic()
     while len(one.held) == had and time.monotonic() - start < 20:
+        (tmp_path / "gate").write_text("green\n")
         os.write(one.vault, b"x")
         time.sleep(0.015)
         one.vault_bytes()

@@ -842,6 +842,7 @@ static void relay_offer(struct relay *r)
     r->held--;
     r->want_since = 0; /* a token came back into the pipe, as relay_step would have seen */
     r->offered = OFFER_TICKS;
+    r->rests_since = 0; /* what rests next is this offer */
     if (give_back(r->vault, &c, 1) != 0) {
         say("bga: %s: 1 token could not be written back\n", g_tool);
         r->kept++;
@@ -900,8 +901,10 @@ static void relay_step(struct relay *r)
             r->want_since = mono_ns();
     } else
         r->want_since = 0; /* demand met: the next wait starts when the pipe next runs dry */
-    if (!asks) /* a step that wants nothing, never a gap in time: a throttled relay's gaps are not its rest */
-        r->rests_since = r->heeds_since = 0;
+    if (!asks) /* a step's own reading, never a gap in time: a throttled relay's gaps are not its rest */
+        r->rests_since = 0;
+    if (idle > 0) /* make has a copy left: nothing is wanted */
+        r->heeds_since = 0;
 }
 
 /* UX-1910: one parent token home, behind its `release` row, or by a plain write when `rows` is 0 (an acquire the

@@ -1,6 +1,6 @@
 # UX-1975: a hostile recc statsd file in the bind costs half a minute of copy-out per file
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the breaker's code pass 2 on round 208 (recc lane), 2026-12-06; scratch b2* under the lane session's scratchpad | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the breaker's code pass 2 on round 208 (recc lane), 2026-12-06; scratch b2* under the lane session's scratchpad | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_recc_line_moves_its_own_counter.py`
 
@@ -40,3 +40,26 @@ Anything outside the recc fold and its sidecar.
 ## Acceptance Test
 
 The 16 MiB hostile file reads within 2x a valid one; a mutation removing the bound reddens a timing-free work counter.
+
+## Outcome (session, 2026-12-23)
+
+**Premise:** held, 37 s for 16 MiB at the base.
+
+### After
+
+CPU for one 16 MiB file, this container:
+
+```text
+valid 1.14 s   tagged 1.17   glued 1.79   open tags 0.37   cuts 0.56   torn 0.81   far value 0.42   names 0.24   no end 0.86
+```
+
+### Mutations verified red and reverted (1)
+
+| # | mutation | reddened |
+|---|---|---|
+| M1 | names searched each step | `test_a_hostile_file_costs_about_what_a_valid_one_does` |
+
+### Deviation from the Required Fix
+
+The guard reads CPU time against a valid file (under 6x, 1.6x here), not a counter of steps: the counter stayed green under a scan
+repeated inside a step.

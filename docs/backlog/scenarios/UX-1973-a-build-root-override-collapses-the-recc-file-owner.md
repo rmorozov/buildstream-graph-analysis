@@ -1,6 +1,6 @@
 # UX-1973: a `build-root` override collapses every recc file onto one phantom element
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the breaker's code pass 2 on round 208 (recc lane), 2026-12-06; scratch b2* under the lane session's scratchpad; Codex on #400 (comment 4821880604, with UX-1971), 2026-12-07 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the breaker's code pass 2 on round 208 (recc lane), 2026-12-06; scratch b2* under the lane session's scratchpad; Codex on #400 (comment 4821880604, with UX-1971), 2026-12-07 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_recc_counter_lands_on_its_own_sandbox.py`
 
@@ -56,3 +56,28 @@ Anything outside the recc fold and its sidecar.
 ## Acceptance Test
 
 The collide fixture under a `build-root` override reads e1 and e2 with their own counters and no phantom block; a mutation preferring `dir_tag` reddens it.
+
+## Outcome (session, 2026-12-23)
+
+**Premise:** held: two sandboxes of shim pid 7 under one `build-root` published a phantom `buildstream-build` block.
+
+### After
+
+The collision reads a.bst 3 reccs and 3 hits, b.bst 6 and 6, no unattributed file, with the wall clock moved 1.5 s back and 30 s
+forward between them. A row nothing names leaves its file unattributed.
+
+### Mutations verified red and reverted (6)
+
+| # | mutation | reddened |
+|---|---|---|
+| M1 | dir_tag of no element | `test_a_reused_pid_its_commands_do_not_name_is_unattributed_never_the_build_root` and 1 more |
+| M2 | tree not split | `test_a_reused_pid_with_no_file_says_what_its_own_sandbox_sent_the_metrics_to` and 2 more |
+| M3 | the last row names the pid | `test_a_reused_pid_with_no_file_says_what_its_own_sandbox_sent_the_metrics_to` and 2 more |
+| M4 | windows on the wall clock | `test_a_reused_pid_with_no_file_says_what_its_own_sandbox_sent_the_metrics_to` and 4 more |
+| M5 | one element's rows dropped too | `test_an_old_captures_shared_pid_of_one_element_keeps_its_name_and_its_sum` |
+| M6 | owner by nonce no window | `test_a_reused_pid_with_no_file_says_what_its_own_sandbox_sent_the_metrics_to` and 2 more |
+
+### Deviation from the Required Fix
+
+The shim's row carries a new field, `started_monotonic`; the row asked for the nonce alone, which names the file and not the
+processes. `UX-3200` holds the rest of the report.

@@ -1,6 +1,6 @@
 # UX-1974: a failed recc sidecar write publishes the previous capture's counters
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the breaker's code pass 2 on round 208 (recc lane), 2026-12-06; scratch b2* under the lane session's scratchpad | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the breaker's code pass 2 on round 208 (recc lane), 2026-12-06; scratch b2* under the lane session's scratchpad | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_recc_counter_lands_on_its_own_sandbox.py`
 
@@ -41,3 +41,22 @@ Anything outside the recc fold and its sidecar.
 ## Acceptance Test
 
 The /dev/full case reads no inherited counter; a mutation keeping the old sidecar reddens it.
+
+## Outcome (session, 2026-12-23)
+
+**Premise:** held: `UX-1808`'s own test kept the old sidecar through a failed write.
+
+### After
+
+Neither a failed write nor a failed copy leaves the last capture's counts; the block reads `missing`.
+
+### Mutations verified red and reverted (2)
+
+| # | mutation | reddened |
+|---|---|---|
+| M1 | old sidecar kept | `test_a_stale_sidecar_is_removed_when_a_capture_wrote_no_statsd` and 1 more |
+| M2 | not before the copy | `test_a_copy_that_raises_leaves_no_sidecar_of_the_last_capture` |
+
+### Deviation from the Required Fix
+
+None.

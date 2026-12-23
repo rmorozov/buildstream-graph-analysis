@@ -1,6 +1,6 @@
 # UX-1972: a tag value that names a recc metric moves its counters
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the breaker's code pass 2 on round 208 (recc lane), 2026-12-06; scratch b2* under the lane session's scratchpad; Codex on #400 (comment 4821880597), 2026-12-07 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the breaker's code pass 2 on round 208 (recc lane), 2026-12-06; scratch b2* under the lane session's scratchpad; Codex on #400 (comment 4821880597), 2026-12-07 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_recc_line_moves_its_own_counter.py`, `tests/unit/test_the_recc_fold_conserves_cpu_in_any_shard_split.py`
 
@@ -50,3 +50,31 @@ Anything outside the recc fold and its sidecar.
 ## Acceptance Test
 
 Real recc output with the three tags reads hits, misses and execute_local as without tags; a mutation resyncing on any `recc.` reddens it.
+
+## Outcome (session, 2026-12-23)
+
+**Premise:** held: real recc 1.4.7 with `job=recc.action_cache_miss` read 628 misses, 0 deps and 11 unparsed.
+
+### After
+
+The five tag shapes read as the lines without tags, 0 unparsed (`test_a_tag_that_names_a_metric_leaves_every_counter_as_without_tags`,
+the lines pasted from real recc). A real BuildStream 2.8.1 build of `examples/19-recc-cache-only`, 257 C units, `--recc-metrics
+redirect`:
+
+```text
+        reccs  blocks  hits  misses  unparsed  reason
+cold    257    257     0     257     0         none
+warm    257    257     257   0       0         none
+```
+
+### Mutations verified red and reverted (3)
+
+| # | mutation | reddened |
+|---|---|---|
+| M1 | any known name in a tag cuts | `test_a_block_cut_anywhere_never_gives_its_name_the_next_ones_value` and 2 more |
+| M2 | a proven cut still counts | `test_a_tag_that_looks_like_a_cut_costs_the_count_and_never_moves_another` and 1 more |
+| M3 | type not checked | `test_a_cut_name_with_the_other_tag_list_is_unparsed_never_the_wrong_counter` and 1 more |
+
+### Deviation from the Required Fix
+
+A line proved cut in its tags counts neither metric, where the row asked for the text after the last `:`.

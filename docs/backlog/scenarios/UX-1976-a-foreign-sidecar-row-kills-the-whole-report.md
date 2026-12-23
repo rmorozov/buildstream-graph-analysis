@@ -1,6 +1,6 @@
 # UX-1976: a foreign row in the recc sidecar loses the whole Plane 2 report
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the breaker's code pass 2 on round 208 (recc lane), 2026-12-06; scratch b2* under the lane session's scratchpad | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the breaker's code pass 2 on round 208 (recc lane), 2026-12-06; scratch b2* under the lane session's scratchpad | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_recc_counter_lands_on_its_own_sandbox.py`
 
@@ -45,3 +45,27 @@ Anything outside the recc fold and its sidecar.
 ## Acceptance Test
 
 The three rows leave the report whole with the foreign rows counted; a mutation skipping the validation reddens it.
+
+## Outcome (session, 2026-12-23)
+
+**Premise:** held; the invocation log had the same hole, and the live CPU sampler a second reader of it.
+
+### After
+
+Each of the eight foreign sidecar rows is one unparsed line of `recc_metrics_unattributed`. An invocation row with any field of
+another type, or nested 100,000 deep, leaves the report whole, and the live sampler alive.
+
+### Mutations verified red and reverted (6)
+
+| # | mutation | reddened |
+|---|---|---|
+| M1 | row types unchecked | `test_a_foreign_sidecar_row_is_counted_and_the_report_stays_whole` |
+| M2 | deep line | `test_a_foreign_sidecar_row_is_counted_and_the_report_stays_whole` |
+| M3 | invocation rows unchecked | `test_a_sandbox_that_writes_its_own_invocation_rows_ends_no_report` |
+| M4 | deep invocation line | `test_a_sandbox_that_writes_its_own_invocation_rows_ends_no_report` |
+| M5 | live sampler takes any name | `test_a_row_a_sandbox_wrote_names_no_root_for_the_live_cpu_sampler` |
+| M6 | live sampler deep line | `test_a_row_a_sandbox_wrote_names_no_root_for_the_live_cpu_sampler` |
+
+### Deviation from the Required Fix
+
+Wider than the sidecar: the invocation log's readers too.

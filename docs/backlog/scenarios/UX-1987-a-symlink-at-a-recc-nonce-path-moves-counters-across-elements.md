@@ -1,6 +1,6 @@
 # UX-1987: a symlink at one sandbox's recc nonce path moves its counters into another element's row
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** brk400b on #400 at 0b57f2dd, 2026-12-07 (/mnt/project-files/steward-breaker-2026-12-04/brk400b/REPORT.md) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** brk400b on #400 at 0b57f2dd, 2026-12-07 (/mnt/project-files/steward-breaker-2026-12-04/brk400b/REPORT.md) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_recc_counter_lands_on_its_own_sandbox.py`
 
@@ -46,3 +46,23 @@ Anything outside the recc redirect and its sidecar.
 ## Acceptance Test
 
 A sandbox that swaps a link at another sandbox's nonce path cannot move that sandbox's counts, read against real recc as in q3.py, and a mutation back to the shared bind reddens it.
+
+## Outcome (session, 2026-12-23)
+
+**Premise:** held.
+
+### After
+
+Under real bwrap a sandbox sees no other's directory, its link at the other's file moves nothing, and `mv`, `sed -i` and `rm` on its
+own file pass.
+
+### Mutations verified red and reverted (2)
+
+| # | mutation | reddened |
+|---|---|---|
+| M1 | one directory for all | `test_an_opted_in_capture_binds_the_sandboxs_own_file_under_the_rows_nonce` and 2 more |
+| M2 | the file itself bound | `test_an_opted_in_capture_binds_the_sandboxs_own_file_under_the_rows_nonce` and 2 more |
+
+### Deviation from the Required Fix
+
+None.

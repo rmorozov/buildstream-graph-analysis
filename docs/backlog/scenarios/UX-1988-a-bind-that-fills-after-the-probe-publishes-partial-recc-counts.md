@@ -1,6 +1,6 @@
 # UX-1988: a bind that fills after the redirect probe publishes partial recc counts as counts
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** brk400b on #400 at 0b57f2dd, 2026-12-07 (/mnt/project-files/steward-breaker-2026-12-04/brk400b/REPORT.md) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** brk400b on #400 at 0b57f2dd, 2026-12-07 (/mnt/project-files/steward-breaker-2026-12-04/brk400b/REPORT.md) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_recc_counter_lands_on_its_own_sandbox.py`
 
@@ -53,3 +53,31 @@ Anything outside the recc redirect and its sidecar.
 ## Acceptance Test
 
 Thirty tree invocations against 21 counted blocks read `partial` with no hit rate, and a mutation publishing the counts reddens it.
+
+## Outcome (session, 2026-12-23)
+
+**Premise:** held.
+
+### After
+
+21 blocks of 30 read `metrics: null`, `partial`, with 21 and 30 beside it, and the finding says the file was cut short. The real build
+above `UX-1972` holds 257 blocks for 257 reccs. With real recc under `SHELL=/bin/bash`, six hits read `m_only` 6 and no compile
+(before: 0 and 6).
+
+### Mutations verified red and reverted (9)
+
+| # | mutation | reddened |
+|---|---|---|
+| M1 | short is not read | `test_a_file_a_full_disk_cut_reads_partial_with_no_hit_rate_and_its_blocks_beside_it` and 4 more |
+| M2 | killed reccs owe a block | `test_a_recc_a_signal_ended_owes_no_block` |
+| M3 | childless reccs owe | `test_any_shard_split_conserves_cpu_and_classes_every_invocation` and 1 more |
+| M4 | the shell start | `test_what_a_shell_ran_before_it_execd_the_recc_is_no_run_of_it` |
+| M5 | no exec_ts from pairing | `test_what_a_shell_ran_before_it_execd_the_recc_is_no_run_of_it` |
+| M6 | a bound read is judged | `test_a_file_read_to_its_bound_is_not_judged_short` |
+| M7 | one window's file alone | `test_an_old_captures_shared_pid_of_one_element_keeps_its_name_and_its_sum` |
+| M8 | per element not sandbox | `test_a_sandbox_cut_short_is_not_made_whole_by_the_other_one_of_its_element` |
+| M9 | finding text | `test_a_file_a_full_disk_cut_reads_partial_with_no_hit_rate_and_its_blocks_beside_it` |
+
+### Deviation from the Required Fix
+
+A recc now starts at its own exec: a record whose pid exec'd carries `exec_ts`, which no published key reads.

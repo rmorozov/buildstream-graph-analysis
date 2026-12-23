@@ -1,6 +1,6 @@
 # UX-1993: one 16 MiB statsd file of glued counter lines costs about 30 s of teardown
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** brk400c on #400 at 377c0a87, 2026-12-07 (finding 4; /mnt/project-files/steward-breaker-2026-12-04/brk400c/REPORT.md) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** brk400c on #400 at 377c0a87, 2026-12-07 (finding 4; /mnt/project-files/steward-breaker-2026-12-04/brk400c/REPORT.md) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_recc_line_moves_its_own_counter.py`
 
@@ -36,3 +36,22 @@ Anything outside the recc fold and its sidecar.
 ## Acceptance Test
 
 The r3.py glued file reads in under 3 s, N such files in under a stated total, and valid files read their counters unchanged. A mutation restoring the per-line scan reddens the timing guard.
+
+## Outcome (session, 2026-12-23)
+
+**Premise:** held, 29.5 s at the base.
+
+### After
+
+The glued 16 MiB file takes 1.79 s of CPU against 1.14 s for a valid one (`UX-1975`'s table).
+
+### Mutations verified red and reverted (2)
+
+| # | mutation | reddened |
+|---|---|---|
+| M1 | rightmost end searched each step | `test_a_hostile_file_costs_about_what_a_valid_one_does` |
+| M2 | the line cut from its start | `test_a_hostile_file_costs_about_what_a_valid_one_does` |
+
+### Deviation from the Required Fix
+
+A timing guard against a valid file, as the row asks; no total for N files, for no work crosses files.

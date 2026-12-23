@@ -1,6 +1,6 @@
 # UX-1980: a failed recc sidecar write leaves a torn `.tmp` in the run dir
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** brk400 on #400's caught-up head 8766f8d6, 2026-12-07 (/mnt/project-files/steward-breaker-2026-12-04/brk400/REPORT.md) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** brk400 on #400's caught-up head 8766f8d6, 2026-12-07 (/mnt/project-files/steward-breaker-2026-12-04/brk400/REPORT.md) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_recc_counter_lands_on_its_own_sandbox.py`
 
@@ -35,3 +35,21 @@ Anything outside the recc fold and its sidecar.
 ## Acceptance Test
 
 With `open` patched to fail after N bytes, no `.tmp` remains, and a mutation dropping the unlink reddens it.
+
+## Outcome (session, 2026-12-23)
+
+**Premise:** held.
+
+### After
+
+No `.tmp` is left by a failed write.
+
+### Mutations verified red and reverted (1)
+
+| # | mutation | reddened |
+|---|---|---|
+| M1 | tmp kept | `test_a_failed_sidecar_write_leaves_neither_the_last_captures_counters_nor_a_tmp` and 1 more |
+
+### Deviation from the Required Fix
+
+None.

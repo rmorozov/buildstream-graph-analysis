@@ -6,9 +6,11 @@ A producer that cannot spell a command exactly returns no step.
 import json
 import os
 import shlex
+from pathlib import Path
 
 from .findings import _pairable_baseline, _store_paths, _wrapper_command, run_token
 from .plural import plural
+from .run_store import sibling_plane2
 
 
 def step(step_id: str, reason: str, argv: list, follows_from: str) -> dict:
@@ -211,3 +213,91 @@ def floors_steps(recommendation: dict, run_dir: str, instance: dict) -> list:
     proposed = None if (recommendation or {}).get('refused') else (recommendation or {}).get('builders')
     why = "The builders line above proposes this count."
     return _try_builders(proposed, why, 'builder_pool_recommendation', run_dir, instance)
+
+
+def _same_work_run(project: str, baseline: str, candidate: str):
+    """The newest run before `candidate`, but `baseline`, that compare accepts and that built the same elements."""
+    from . import producer, run_store
+    from .ingest.loader import load_run_context
+
+    wanted = {uid for uid, _ in _spans(candidate)}
+    newest = os.path.basename(os.path.dirname(os.path.abspath(candidate)))
+    try:
+        mine = load_run_context(Path(candidate, 'run-context.json'))
+        snapshots = run_store.list_runs(project)
+    except (OSError, ValueError, KeyError):
+        return None
+    for snapshot in reversed(snapshots):
+        run = os.path.join(snapshot, 'run')
+        if os.path.basename(snapshot) >= newest or os.path.realpath(run) == os.path.realpath(baseline):
+            continue
+        try:
+            theirs = load_run_context(Path(run, 'run-context.json'))
+        except (OSError, ValueError, KeyError):
+            continue
+        modes = {mine.run_mode, theirs.run_mode}
+        if (
+            (len(modes) > 1 and 'unknown' not in modes)
+            or theirs.incomplete_reason
+            or producer.comparison_movement({'producer': theirs.producer}, {'producer': mine.producer})
+            or {uid for uid, _ in _spans(run)} != wanted
+        ):
+            continue
+        return run
+    return None
+
+
+def _loads_plane2(path) -> bool:
+    """Whether `correlate` reads `path`: a JSON report with `by_element`."""
+    try:
+        with open(path, encoding='utf-8') as handle:
+            report = json.load(handle)
+    except (OSError, ValueError):
+        return False
+    return isinstance(report, dict) and 'by_element' in report
+
+
+def _correlate_argv(candidate: str, run: str, report):
+    """`correlate` on the candidate's passed report, else the one beside it; `None` where neither loads."""
+    sibling = sibling_plane2(candidate)
+    if report and _loads_plane2(report):
+        beside = sibling and os.path.realpath(report) == os.path.realpath(sibling)
+        # Absolute: the step may be run from the store's project, not from here.
+        return ['bga', 'correlate', run, *([] if beside else [os.path.abspath(report)])]
+    return ['bga', 'correlate', run] if sibling and _loads_plane2(sibling) else None
+
+
+def _why_it_regressed(comparison, candidate: str, report) -> list:
+    """The element furthest above what compare ranks by, then what Plane 2 measured."""
+    run, where = _spelled(candidate)
+    deltas = comparison.element_deltas or {}
+    ratio = deltas.get('median_ratio')
+    moved = 'delta_us' if ratio is None else 'residual_us'
+    grew = [row for row in deltas.get('rows', []) if row.get('presence') == 'both' and (row.get(moved) or 0) > 0]
+    steps = []
+    if grew:
+        uid = max(grew, key=lambda row: row[moved])['element_uid']
+        most = "grew the most" if ratio is None else f"grew the most beyond the median ratio x{ratio:.3f}"
+        reason = f"{uid} {most}: what changing it rebuilds.{where}"
+        steps.append(step('blast-the-largest-grower', reason, ['bga', 'blast', uid, run], 'element_deltas'))
+    argv = _correlate_argv(candidate, run, report)
+    if argv:
+        reason = f"Plane 2 of the candidate; it ranks elements by their impact on this run, not by what changed.{where}"
+        steps.append(step('look-inside-the-candidate', reason, argv, 'verdict_kind'))
+    return steps
+
+
+def compare_steps(comparison, baseline: str, candidate: str, report=None) -> list:
+    """`UX-2905`: by verdict - why it regressed, or a pair that does the same work. Else nothing."""
+    if comparison.verdict_kind == 'regressed':
+        return _why_it_regressed(comparison, candidate, report)
+    project, in_store = _store(candidate)
+    if comparison.verdict_kind != 'different_work' or not in_store:
+        return []
+    older = _same_work_run(project, baseline, candidate)
+    if older is None:
+        return []
+    run, where = _spelled(candidate)
+    argv = ['bga', 'compare', run_token(older), run]
+    reason = f"An earlier run built the same elements as the candidate, so the two compare.{where}"
+    return [step('compare-with-a-run-that-pairs', reason, argv, 'element_deltas')]

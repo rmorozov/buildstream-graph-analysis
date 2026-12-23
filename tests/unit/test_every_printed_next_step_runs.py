@@ -350,3 +350,205 @@ class TestSweepAndFloors:
     def test_the_json_is_the_answer_alone(self, tmp_path, capsys, command):
         code, out, _said = _say(capsys, [command, str(_store(tmp_path)), "--format", "json"])
         assert code == 0 and "Next:" not in out and json.loads(out)
+
+
+def _variant(run, slower=0, drop=None):
+    """`run` with `app.bst`, last on the chain, `slower` seconds longer, or with `drop` never built."""
+    trace = run / "trace.json"
+    document = json.loads(trace.read_text(encoding="utf-8"))
+    spans = {span["task_key"].split("|")[0]: span for span in document["spans"]}
+    spans["app.bst"]["dur_us"] += slower * 1_000_000
+    # A second, smaller grower off the chain: `codegen.bst` ends long before `core.bst`.
+    spans["codegen.bst"]["dur_us"] += 2_000_000 if slower > 0 else 0
+    if drop:
+        gone = spans[drop]
+        document["spans"].remove(gone)
+        spans["app.bst"]["ts_us"] -= gone["dur_us"]
+        slower = -gone["dur_us"] / 1_000_000
+    spans["all.bst"]["ts_us"] = spans["app.bst"]["ts_us"] + spans["app.bst"]["dur_us"]
+    trace.write_text(json.dumps(document), encoding="utf-8")
+    path = run / "run-context.json"
+    context = json.loads(path.read_text(encoding="utf-8"))
+    context["wall_clock"]["end_us"] += int(slower * 1_000_000)
+    path.write_text(json.dumps(context), encoding="utf-8")
+    return run
+
+
+def _copy(tmp_path, name, **change):
+    shutil.copytree(MACRO, tmp_path / name)
+    return str(_variant(tmp_path / name, **change))
+
+
+def _scaled(run, times, extra):
+    """`run` on a machine `times` slower, with `lib-a.bst` `extra` seconds longer still."""
+    trace = run / "trace.json"
+    document = json.loads(trace.read_text(encoding="utf-8"))
+    start = min(span["ts_us"] for span in document["spans"])
+    lib = next(span for span in document["spans"] if span["task_key"].startswith("lib-a.bst|"))
+    after = lib["ts_us"] + lib["dur_us"]
+    for span in document["spans"]:
+        late = span["ts_us"] >= after
+        span["ts_us"] = start + int((span["ts_us"] - start) * times) + (extra * 1_000_000 if late else 0)
+        span["dur_us"] = int(span["dur_us"] * times)
+    lib["dur_us"] += extra * 1_000_000
+    trace.write_text(json.dumps(document), encoding="utf-8")
+    context = json.loads((run / "run-context.json").read_text(encoding="utf-8"))
+    wall = context["wall_clock"]
+    wall["end_us"] = wall["start_us"] + int((wall["end_us"] - wall["start_us"]) * times) + extra * 1_000_000
+    _context(run, wall_clock=wall)
+    return run
+
+
+def _three(tmp_path, monkeypatch, slower=0):
+    """A store of three runs, the middle one `slower`; the older and the newest did the same work."""
+    run = _store(tmp_path)
+    middle = run.parents[1] / "20260101T120000Z"
+    shutil.copytree(run.parent, middle)
+    if slower:
+        _variant(middle / "run", slower=slower)
+    monkeypatch.chdir(run.parents[3])
+    return run
+
+
+def _compared(capsys, argv, verdict):
+    _code, out, _said = _say(capsys, argv)
+    assert f"Verdict: {verdict}" in out, out[:900]
+    return _printed_and_run(capsys, argv)
+
+
+class TestCompare:
+    def test_a_regression_blasts_the_largest_grower(self, tmp_path, capsys):
+        base, slow = _copy(tmp_path, "base"), _copy(tmp_path, "slow", slower=20)
+        assert _compared(capsys, ["compare", base, slow], "REGRESSED") == [["bga", "blast", "app.bst", slow]]
+
+    def test_a_regression_with_plane_2_passed_looks_inside(self, tmp_path, capsys):
+        base, slow = _copy(tmp_path, "base"), _copy(tmp_path, "slow", slower=20)
+        argv = ["compare", base, slow, "--candidate-plane2", str(PLANE2)]
+        assert _compared(capsys, argv, "REGRESSED") == [
+            ["bga", "blast", "app.bst", slow],
+            ["bga", "correlate", slow, str(PLANE2)],
+        ]
+
+    def test_a_regression_in_a_store_looks_inside(self, tmp_path, monkeypatch, capsys):
+        run = _variant(_store(tmp_path), slower=20)
+        monkeypatch.chdir(run.parents[3])
+        assert _compared(capsys, ["compare", "@prev", "@last"], "REGRESSED") == [
+            ["bga", "blast", "app.bst", "@" + NEWER],
+            ["bga", "correlate", "@" + NEWER],
+        ]
+
+    def test_the_grower_is_the_one_above_the_median_not_the_biggest(self, tmp_path, capsys):
+        base = _copy(tmp_path, "base")
+        shutil.copytree(MACRO, tmp_path / "slow")
+        slow = str(_scaled(tmp_path / "slow", 1.3, 4))
+        argv = ["compare", base, slow, "--discount-shift", "never"]
+        assert "core.bst: +5." in _say(capsys, argv)[1]
+        assert _compared(capsys, argv, "REGRESSED") == [["bga", "blast", "lib-a.bst", slow]]
+
+    def test_a_total_that_grew_with_no_element_names_none(self, tmp_path, capsys):
+        base, late = _copy(tmp_path, "base"), _copy(tmp_path, "late")
+        wall = json.loads((tmp_path / "late" / "run-context.json").read_text(encoding="utf-8"))["wall_clock"]
+        _context(tmp_path / "late", wall_clock={**wall, "end_us": wall["end_us"] + 20_000_000})
+        assert _compared(capsys, ["compare", base, late], "REGRESSED") == []
+
+    def test_a_relative_report_runs_from_where_the_step_says(self, tmp_path, monkeypatch, capsys):
+        run = _variant(_store(tmp_path), slower=20)
+        (tmp_path / "elsewhere").mkdir()
+        shutil.copy(PLANE2, tmp_path / "elsewhere" / "report.json")
+        monkeypatch.chdir(tmp_path / "elsewhere")
+        older = str(run.parents[1] / OLDER / "run")
+        commands = _compared(capsys, ["compare", older, str(run), "--candidate-plane2", "report.json"], "REGRESSED")
+        assert commands[1] == ["bga", "correlate", "@" + NEWER, str(tmp_path / "elsewhere" / "report.json")]
+
+    def test_the_report_beside_the_candidate_needs_no_path(self, tmp_path, monkeypatch, capsys):
+        run = _variant(_store(tmp_path), slower=20)
+        monkeypatch.chdir(run.parents[3])
+        argv = ["compare", "@prev", "@last", "--candidate-plane2", str(run.parent / "plane2.json")]
+        assert _compared(capsys, argv, "REGRESSED")[1] == ["bga", "correlate", "@" + NEWER]
+
+    def test_a_list_is_no_report_whatever_it_holds(self, tmp_path):
+        (tmp_path / "report.json").write_text('["by_element"]', encoding="utf-8")
+        assert next_steps._correlate_argv(str(TIMELINE), str(TIMELINE), str(tmp_path / "report.json")) is None
+
+    @pytest.mark.parametrize("text", ["", "{}"], ids=["empty", "no-by-element"])
+    def test_a_report_correlate_cannot_read_is_not_offered(self, tmp_path, monkeypatch, capsys, text):
+        run = _variant(_store(tmp_path), slower=20)
+        (run.parent / "plane2.json").write_text(text, encoding="utf-8")
+        monkeypatch.chdir(run.parents[3])
+        assert _verbs(_compared(capsys, ["compare", "@prev", "@last"], "REGRESSED")) == ["blast"]
+
+    # Both pass Plane 2, so a verdict mapped to the regressed step would have one to print.
+    def test_an_improvement_asks_for_nothing(self, tmp_path, capsys):
+        base, slow = _copy(tmp_path, "base"), _copy(tmp_path, "slow", slower=20)
+        argv = ["compare", slow, base, "--candidate-plane2", str(PLANE2)]
+        assert _compared(capsys, argv, "IMPROVED") == []
+
+    def test_no_change_beyond_noise_asks_for_nothing(self, tmp_path, capsys):
+        one, two = _copy(tmp_path, "one"), _copy(tmp_path, "two")
+        argv = ["compare", one, two, "--candidate-plane2", str(PLANE2)]
+        assert _compared(capsys, argv, "NO SIGNIFICANT CHANGE") == []
+
+    def test_different_work_names_a_run_that_did_the_same(self, tmp_path, monkeypatch, capsys):
+        run = _store(tmp_path)
+        project = run.parents[3]
+        middle = project / ".bga" / "runs" / "20260101T120000Z"
+        shutil.copytree(run.parent, middle)
+        _variant(middle / "run", drop="lib-f.bst")
+        monkeypatch.chdir(project)
+        commands = _compared(capsys, ["compare", "@prev", "@last"], "DIFFERENT WORK")
+        assert commands == [["bga", "compare", "@" + OLDER, "@" + NEWER]]
+
+    # An older run did the same work, so only the verdict keeps these from naming it.
+    def test_no_change_in_a_store_names_no_pair(self, tmp_path, monkeypatch, capsys):
+        _three(tmp_path, monkeypatch)
+        assert _compared(capsys, ["compare", "@prev", "@last"], "NO SIGNIFICANT CHANGE") == []
+
+    def test_an_improvement_in_a_store_names_no_pair(self, tmp_path, monkeypatch, capsys):
+        _three(tmp_path, monkeypatch, slower=20)
+        assert _compared(capsys, ["compare", "@prev", "@last"], "IMPROVED") == []
+
+    def test_the_baseline_itself_is_not_named_as_the_pair(self, tmp_path, monkeypatch, capsys):
+        run = _store(tmp_path)
+        older = run.parents[1] / OLDER / "run"
+        trace = json.loads((older / "trace.json").read_text(encoding="utf-8"))
+        start = min(span["ts_us"] for span in trace["spans"])
+        # `lib-f.bst` ends before what it waits for does, so the analysis drops it and the trace still has it.
+        for span in trace["spans"]:
+            if span["task_key"].startswith("lib-f.bst|"):
+                span["ts_us"], span["dur_us"] = start, 1_000_000
+        (older / "trace.json").write_text(json.dumps(trace), encoding="utf-8")
+        wall = json.loads((older / "run-context.json").read_text(encoding="utf-8"))["wall_clock"]
+        _context(older, wall_clock={**wall, "end_us": wall["end_us"] - 4_000_000})
+        monkeypatch.chdir(run.parents[3])
+        assert _compared(capsys, ["compare", "@prev", "@last"], "DIFFERENT WORK") == []
+
+    @pytest.mark.parametrize("why", ["other elements", "other mode", "failed", "other contracts"])
+    def test_different_work_passes_over_a_run_that_would_not_pair(self, tmp_path, monkeypatch, capsys, why):
+        run = _store(tmp_path)
+        project = run.parents[3]
+        older = run.parents[1] / OLDER / "run"
+        middle = project / ".bga" / "runs" / "20260101T120000Z"
+        shutil.copytree(run.parent, middle)
+        _variant(middle / "run", drop="lib-f.bst")
+        for each in (older, middle / "run", run):
+            _context(each, producer={"tool": "bga", "version": "1", "contracts": ["analyze/v2"]})
+        if why == "other elements":
+            _variant(older, drop="lib-e.bst")
+        elif why == "other mode":
+            _context(older, queue_summary={"build": {"processed": 8, "skipped": 3, "failed": 0}})
+        elif why == "failed":
+            _context(older, build_outcome={"failed_elements": ["app.bst"], "failed_count": 1})
+        else:
+            _context(older, producer={"tool": "bga", "version": "0", "contracts": ["analyze/v1"]})
+        monkeypatch.chdir(project)
+        assert _compared(capsys, ["compare", "@prev", "@last"], "DIFFERENT WORK") == []
+
+    def test_different_work_outside_a_store_names_none(self, tmp_path, capsys):
+        base, more = _copy(tmp_path, "base", drop="lib-f.bst"), _copy(tmp_path, "more")
+        assert _compared(capsys, ["compare", base, more], "DIFFERENT WORK") == []
+
+    @pytest.mark.parametrize("form", ["json", "ci-comment"])
+    def test_the_other_formats_carry_no_block(self, tmp_path, capsys, form):
+        base, slow = _copy(tmp_path, "base"), _copy(tmp_path, "slow", slower=20)
+        code, out, _said = _say(capsys, ["compare", base, slow, "--format", form])
+        assert code == 0 and "Next:" not in out and "bga blast" not in out

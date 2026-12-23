@@ -2619,7 +2619,7 @@ class Harness:
             if client in reused:
                 waits["UX-1451: its pid is another process's"] += client.lost
             elif client.erased or client.released or client.acquired != 1:
-                waits["UX-2083: no row names it"] += client.lost
+                waits["UX-2083, UX-1643: no row names it, or none any more"] += client.lost
         return +waits
 
     def end_build(self):

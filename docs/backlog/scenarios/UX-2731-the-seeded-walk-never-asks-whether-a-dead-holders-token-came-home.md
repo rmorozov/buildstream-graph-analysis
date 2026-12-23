@@ -60,5 +60,8 @@ counts tokens now.
 | `Broker._expire` pays nothing | 15 of 40 |
 | `Broker._stale` never looks again | 8 of 250 |
 | `PoolController.audit_leaks` pays nobody (no broker) | 5 of 60 |
+| one excused token lets its unit off whole | the `_pay_dead` cell: 10 of the 16 seeds that red in 0-499 stay red, 102 does not |
 
-The suite walks 80 seeds; the 2,001 are a command. **Not covered:** a proxy that is never quiet.
+The suite walks 80 seeds; the 2,001 are a command. **Not covered:** a proxy that is never quiet; a
+loss as small as what an excused holder of the same unit had already had back; and the units whose ledger started over, which
+are excused whole.

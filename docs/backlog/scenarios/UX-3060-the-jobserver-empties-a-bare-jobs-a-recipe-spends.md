@@ -72,14 +72,20 @@ Emptying the bare value reddens it.
 ## Outcome (session, 2026-12-23)
 
 **Premise:** held. BuildStream 2.8.2, 4 cores, `--max-jobs 4 --builders 4`, five elements of GNOME's meson, cmake and bare
-ninja shapes, eight gcc compiles each, traced with `python3 -m tools.bst_native_build_tracer run`:
+ninja shapes, eight gcc compiles each:
 
 ```text
+$ python3 -m tools.bst_native_build_tracer run --jobserver 4 --raw-log trace.log proj report.json \
+    -- bst --no-interactive --max-jobs 4 --builders 4 build pools.bst
 tree       jobserver   rc    cc1 at once   what failed
 f49a4c261  4           255   -             m0, m1, m2: jobserver_pool.py: error: argument -j/--jobs: invalid int value: 'ninja'
 branch     4           0     7             -       the pool of 4 and each builder's own implicit slot
 branch     off         0     16            -       four builders of four
 ```
+
+`pools.bst` stacks m0, m1, m2 (`jobserver_pool.py -j${JOBS} ninja -v -C b`), c0 (`JOBS: "-j4"`, `jobserver_pool.py ${JOBS}
+ninja -v -C b`) and n0 (`ninja -v -j ${JOBS} -C b`), `manual` over the host's `/usr`, ninja 1.13.0 and make 4.4.1; `b/build.ninja`
+has eight `gcc -c` of one `u.c`. At once: the overlap of the `cc1` START and END stamps in `trace.log`.
 
 ### After
 

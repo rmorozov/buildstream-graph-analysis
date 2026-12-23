@@ -15,7 +15,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 
 BuildStream 2.8.2 on 4 cores, `--max-jobs 4 --builders 4`, five elements of GNOME's shapes, eight gcc compiles each. With
 `--jobserver 4` the base fails three of five (rc 255); the branch builds all five with 7 cc1 at once, and 16 with the
-jobserver off. Bazel 9.0.0 in one element, `--trace-spine=auto`: 0 of the build's compiles in the base's report, 14 in the
+jobserver off. Bazel 9.0.0 in one element, `--trace-spine=auto`: 0 of the build's compiles in the base's report, all 25 in the
 branch's; the wall is 17 s and 18 s, the cache key the same.
 
 ## Checks

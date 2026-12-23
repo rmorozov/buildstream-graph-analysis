@@ -65,13 +65,29 @@ not. Each mutation reddens it.
 
 ## Outcome (session, 2026-12-23)
 
-**Premise:** held. BuildStream 2.8.2 building one element that runs bazel 9.0.0, `--trace-spine=auto`:
+**Premise:** held. BuildStream 2.8.2, bazel 9.0.0, gcc 13, 4 cores, one capture per tree in a cache of its own:
 
 ```text
-tree       gcc processes in the report   of the build's own sources   wall
-f49a4c261  25                            0                            17 s
-branch     77                            14                           18 s
+$ python3 -m tools.bst_native_build_tracer run --trace-spine=auto --raw-log trace.log proj report.json \
+    -- bst --no-interactive --max-jobs 4 --builders 1 build bz.bst
+$ python3 gccs.py trace.log
+tree       gcc processes   compiling the build's own sources   distinct sources   wall
+f49a4c261  25              0                                   0                  17 s
+branch     52              25                                  14                 18 s
 ```
+
+`bz.bst` is `manual`, over an import of the host's `/usr`, bazel and python:
+`bazel --output_user_root=/tmp/bz build --repository_cache=$PWD/repo_cache --repo_contents_cache= //:all_o //c:app`.
+
+```text
+BUILD    [genrule(name="o%d"%i, outs=["o%d.o"%i], srcs=["a.c"], cmd="gcc -O2 -c -o $@ $(location a.c); sleep 1") for i in range(12)]
+         genrule(name="all_o", srcs=[":o%d"%i for i in range(12)], outs=["all.o"], cmd="gcc -r -nostdlib -o $@ $(SRCS)")
+c/BUILD  [cc_library(name="l%d"%i, srcs=["l%d.c"%i], linkstatic=1) for i in range(12)]
+         cc_binary(name="app", srcs=["main.c"], deps=[":l%d"%i for i in range(12)])
+gccs.py  one process per pid and start of `START .* cmd=(\S*/)?gcc `, both tracers' lines as one; own: a word `a.c` or `c/*.c`
+```
+
+The genrules also echo their environment to stderr. 12 genrules, 12 libraries and `main.c` are 25 compiles of 14 sources: all of them.
 
 The element's cache key is 80096ae4 on both.
 

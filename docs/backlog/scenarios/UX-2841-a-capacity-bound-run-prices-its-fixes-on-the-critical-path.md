@@ -71,7 +71,7 @@ The three figures the walk replayed by hand (17.65, 20.5 and 12.25 s) are the on
 `slot-saving-ranking` replays the 24 longest builds one by one (4 ms a replay here) and takes `blast-radius-ranking`'s
 place on a capacity-bound run only. The page asks the server, or prints the command, where it read the chain's plan.
 
-`python3 -m pytest -q -n0 tests/unit/test_a_capacity_bound_run_is_priced_at_its_builders.py` prints `21 passed`; under each mutation:
+`python3 -m pytest -q -n0 tests/unit/test_a_capacity_bound_run_is_priced_at_its_builders.py` prints `27 passed`; under each mutation:
 
 | mutation | output |
 |---|---|
@@ -82,6 +82,7 @@ place on a capacity-bound run only. The page asks the server, or prints the comm
 | a run that records no builders is priced at the default four (Codex on #470) | 1 failed: that run |
 | a replay that ends later is clamped to a saving of 0 (Codex on #470) | 1 failed: 20 s -> 21 s with one build instant |
 | a recorded `CACHE` capacity is dropped from every replay, as on main (Codex on #470) | 1 failed: 109 s -> 100 s read as 100 s |
+| downloads or uploads the run did not record are priced at the default two (Codex on #470) | 2 failed: no recorded slot, no price |
 | a replay that left a task out is a price | 1 failed: the run with no `CACHE` capacity |
 | `joint-saving` and `latent-heavies` still rank the chain beside it (Codex on #470) | 2 failed: the one-first-element test, the team's units |
 | the path table still says what a fix saves the build | 1 failed: the one-first-element test |

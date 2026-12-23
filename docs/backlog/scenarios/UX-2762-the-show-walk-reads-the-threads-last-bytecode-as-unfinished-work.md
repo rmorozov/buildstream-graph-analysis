@@ -39,9 +39,18 @@ A thread that lingers 0.2 s after `_done` passes, and reds without the join; a `
 
 `_thread_ends` asserts `_done` as `stop` returns, which the old check did not, then joins for at most 5 s.
 
-| mutation | reddened |
-|---|---|
-| no join, as before | 3 of 3, one with main's own `('before', 'ok', 'join')` |
-| `stop` does not wait for the thread | 11 of 16 |
+```text
+$ F=tests/unit/test_a_jobserver_arm_execs_bst_beside_its_show.py
+$ python3 -m pytest -q -n4 $F -k "seeded_walk or last_bytecode or before_the_spawn"
+16 passed in 3.08s
+
+$ sed -i 's/^    beside._thread.join(5)$/    pass/' $F                                         # no join, as before
+3 failed, 13 passed in 3.14s
+AssertionError: ('before', 'ok', 'join')        main's own message; and the same for 'spawn' and 'wait'
+
+$ sed -i 's/^            self._wait_done(GRACE_S \* 2)$/            pass/' tools/bst_show_beside.py    # stop does not wait
+10 failed, 6 passed in 6.86s                    11 failed in an earlier run: some cells win the race
+AssertionError: stop returned before the thread had finished its work
+```
 
 **Deviation:** none.

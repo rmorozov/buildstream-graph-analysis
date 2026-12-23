@@ -523,8 +523,10 @@ def test_a_pty_master_is_written_as_it_is():
     os.close(master)
 
 
-def test_a_press_during_a_stops_log_write_escalates_the_stop(tmp_path):
-    """The log is full, `bst` ignores SIGINT: the second Ctrl-C still brings the SIGTERM."""
+@pytest.mark.parametrize("late", [0, 0.6])
+def test_a_press_during_a_stops_log_write_escalates_the_stop(tmp_path, late):
+    """The log is full, `bst` ignores SIGINT: the second Ctrl-C still brings the SIGTERM. Also when the host runs the
+    capture `late` s after the first."""
     with Cell(tmp_path, mode="slow", CELL_STOP_LINES="400") as cell:
         fifo = _fifo(cell)
         filler = os.open(cell.log, os.O_WRONLY | os.O_NONBLOCK)
@@ -532,9 +534,12 @@ def test_a_press_during_a_stops_log_write_escalates_the_stop(tmp_path):
         cell.built()
         time.sleep(0.5)  # its first line is in the log
         os.write(filler, b"x" * 65000)
+        if late:
+            cell.proc.send_signal(signal.SIGSTOP)
+            threading.Timer(late, cell.proc.send_signal, [signal.SIGCONT]).start()
         cell.kill(INT, INT, gap=1.2)
         capture_cells.until(lambda: "for a reader of the build's log" in cell.said())
-        assert cell.ended() == "stopped"
+        assert cell.ended() == "stopped", cell.said()
         assert _pressed(cell, INT) == 128 + INT
         os.close(fifo)
         os.close(filler)

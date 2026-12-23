@@ -25,7 +25,7 @@ from ._jsonl import line_rows, regular_file
 
 _STOP_RAISED = "a pool worker's stop() raised: what it moved after its last row is unread"
 
-_FINAL_SOURCE = {"admission": None, "pool": "controller", "broker": "broker"}  # the final row each loop writes
+_FINAL_SOURCE = {"pool": "controller", "broker": "broker"}  # the final row each loop writes
 
 # UX-1535: the signals a Python handler turns into raises; QUIT only has one under UX-2273's model
 _DEFERRED = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
@@ -167,13 +167,12 @@ def _ledger_size(path: Optional[str]) -> int:
 
 class PoolShutdown:
     """UX-1462 review 4: the one shutdown order `run_traced_build` uses. Every writer of the shared vault
-    stops before the last final row is read: admission first (its stop sends `unsent` home), then the
-    controller (its tick grows and withdraws), then the broker, whose row is the definitive one. A thread
-    past its join makes every later row unknown; admission's unpaid tokens are owed in the broker's.
+    stops before the last final row is read: the controller first (its tick grows and withdraws), then the
+    broker, whose row is the definitive one. A thread past its join makes the broker's row unknown.
     `close` is the teardown: an fd a live thread may still use is closed by that thread, not under it."""
 
-    def __init__(self, controller, broker, admission):
-        self.controller, self.broker, self.admission = controller, broker, admission
+    def __init__(self, controller, broker):
+        self.controller, self.broker = controller, broker
         self._begun: dict = {}  # UX-1526: loop -> its step's outcome, written once worker.stop is entered
         self._unrecorded: dict = {}  # UX-1655: loop -> (ledger offset, error) of a raised stop whose rows may be unwritten
 
@@ -185,14 +184,12 @@ class PoolShutdown:
 
     def _stop_each(self, interrupts: _Interrupts) -> None:
         unknown, first = None, None
-        for loop, worker in (("admission", self.admission), ("pool", self.controller), ("broker", self.broker)):
+        for loop, worker in (("pool", self.controller), ("broker", self.broker)):
             if worker is None:
                 continue
             try:
                 if loop not in self._begun:
-                    peers = {} if loop == "admission" else {"peer_unknown": unknown}
-                    if loop == "broker":
-                        peers["peer_unsent"] = self.admission.unsent if self.admission is not None else 0
+                    peers = {"peer_unknown": unknown} if loop == "broker" else {}
                     self._step(worker, loop, interrupts, **peers)
                 elif loop in self._unrecorded:  # UX-1655: a raise cut its rows short; a later stop writes them
                     late = _completed(self._record, worker, loop)
@@ -230,7 +227,7 @@ class PoolShutdown:
         path, source = worker.ledger_path, _FINAL_SOURCE[loop]
         if path and not _written_since(path, since, {"event": "error", "loop": f"{loop}-stop"}):
             _append_row(path, {"event": "error", "loop": f"{loop}-stop", "error": error, "t": time.time()})
-        if source is not None and path and not _written_since(path, since, {"event": "final", "source": source}):
+        if path and not _written_since(path, since, {"event": "final", "source": source}):
             row = {"event": "final", "source": source} | _UNREAD | {"balanced": None, "unknown": _STOP_RAISED}
             _append_row(path, row | {"t": time.time()})
         del self._unrecorded[loop]
@@ -242,7 +239,7 @@ class PoolShutdown:
             self._close(fds)
 
     def _close(self, fds: tuple) -> None:
-        workers = (self.admission, self.controller, self.broker)
+        workers = (self.controller, self.broker)
         threads = [getattr(worker, name, None) for worker in workers for name in ("_thread", "_audit_thread")]
         with _HANDOFF_LOCK:
             live = {thread for thread in threads if thread is not None and thread.is_alive() and thread not in _EXITED}

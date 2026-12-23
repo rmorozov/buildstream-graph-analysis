@@ -236,13 +236,6 @@ def _drain_vault(owner) -> int:
     return moved
 
 
-def _drain_into_unsent(owner, fd: int) -> None:
-    """UX-1462 review 4: read `fd` dry, each byte `owner.unsent` the moment it is read; a read failing
-    past its tries raises (review 5) - what was read is already booked."""
-    while read := len(_read_tokens(fd, 65536)):
-        owner.unsent += read
-
-
 def _count_tokens(fd: int) -> Optional[int]:
     """UX-1462 review 5: `FIONREAD` for a final row - `None` when the FIFO cannot be counted, never 0."""
     readable = array.array("i", [0])

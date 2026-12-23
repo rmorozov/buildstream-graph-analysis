@@ -8,7 +8,6 @@ HOST = {
     "cpus": 4,
     "host_cpus": 4,
     "nofile_soft": 1 << 20,
-    "fit_sets": 0,
     "nofile_hard": 1 << 20,
     "memory": 64 << 30,
     "bound_by": "meminfo",

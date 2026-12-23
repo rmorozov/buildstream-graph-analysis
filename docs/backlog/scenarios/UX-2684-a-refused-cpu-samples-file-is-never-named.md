@@ -1,0 +1,31 @@
+# UX-2684: a CPU or host samples file refused by a full disk is never named, and the capture exits 0
+
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 251's breaker pass on the head joined with `UX-2440`, 2026-12-23, pre-existing | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+
+**Guard:** none — open; the Acceptance Test names the guard to write
+
+## Motivation
+
+`--cpu-samples` on a 64 KB tmpfs filled 4 s into the build: exit 0, no `lost_records`, the second element's series
+missing. Main does the same. `UX-1827` names every other record a refused write cuts; both samplers' `_write` drops the
+error. The sandbox daemons' block alone says its final read could not be written.
+
+## Decomposition
+
+surfaces: `HostSampler`, `ElementCpuSampler` and `_run_and_report`'s `lost_books` in `tools/bst_native_build_tracer.py`
+inputs: refused at the open, at the header, mid build, and once with the space back after it; each sampler alone
+gap: `_write` returns whether a row landed and nobody keeps the answer
+track: judgement
+
+## Required Fix
+
+A samples file with a refused write is in `lost_records`, is told on stderr, and the finished build exits 1.
+
+## Out of Scope
+
+A sampler whose thread could not start (`UX-2650`); a host with no `/proc/meminfo`.
+
+## Acceptance Test
+
+A capture whose samples file sits on a full tmpfs names it in `lost_records` and exits 1; on a healthy disk it exits 0.
+A mutation that drops the kept refusal reddens it.

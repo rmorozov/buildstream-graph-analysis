@@ -640,15 +640,9 @@ def discover_elements(project_dir: str) -> list[str]:
     architecture-specific leaf, and stable order keeps the check's own
     output reproducible.
     """
-    root = os.path.join(project_dir, element_path(project_dir))
-    if not os.path.isdir(root):
-        return []
-    found = []
-    for base, _dirs, files in os.walk(root):
-        for name in files:
-            if name.endswith(".bst"):
-                found.append(os.path.relpath(os.path.join(base, name), root))
-    return sorted(found, key=lambda name: (name.count(os.sep), name))
+    from .bst_native_build_tracer import discover_element_names
+
+    return sorted(discover_element_names(project_dir), key=lambda name: (name.count(os.sep), name))
 
 
 def _plugins_package_installed() -> bool:

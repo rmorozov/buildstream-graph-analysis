@@ -11,7 +11,7 @@ import subprocess
 
 import pytest
 
-from tools.jobserver import _io, admission
+from tools.jobserver import _io
 from tools.jobserver import broker as broker_mod
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -48,16 +48,14 @@ def _counted(calls, fd, act):
 
 
 @pytest.mark.parametrize("tokens", DRAINS)
-@pytest.mark.parametrize("cls", ["Broker", "AdmissionBroker"])
-def test_a_global_drain_reads_a_bounded_number_of_times(tmp_path, reads, cls, tokens):
+def test_a_global_drain_reads_a_bounded_number_of_times(tmp_path, reads, tokens):
     vault, proxies = _pool(tmp_path)
-    args = (vault, proxies, {"a.bst": 1}) + ((str(tmp_path / "req"),) if cls == "AdmissionBroker" else ())
-    broker = (broker_mod.Broker if cls == "Broker" else admission.AdmissionBroker)(*args)
+    broker = broker_mod.Broker(vault, proxies, {"a.bst": 1})
     os.write(vault, b"+" * tokens)
     got = []
     count = _counted(reads, vault, lambda: got.append(_io._drain_vault(broker)))
     assert got == [tokens], "the drain still takes every token"
-    assert count <= MAX_READS, f"{cls} vault drain read {count} times for {tokens} tokens"
+    assert count <= MAX_READS, f"vault drain read {count} times for {tokens} tokens"
 
 
 @pytest.mark.parametrize("tokens", DRAINS)

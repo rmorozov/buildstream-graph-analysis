@@ -31,7 +31,7 @@ def _raw_row(row: dict) -> bytes:
 def test_a_sandbox_exit_closes_a_raw_byte_holder_once(tmp_path, monkeypatch, element):
     """The verifier's hold: the broker's tail must key the helper's raw row as the plan keys the element, or the
     exit never closes the holder and the audit refunds its 2 tokens a second time."""
-    harness = Harness(tmp_path, monkeypatch, elements=(element,), ceiling=5, admission=False)
+    harness = Harness(tmp_path, monkeypatch, elements=(element,), ceiling=5)
     real = harness._append
 
     def token_c(path, row, torn=False, by=None):
@@ -46,7 +46,7 @@ def test_a_sandbox_exit_closes_a_raw_byte_holder_once(tmp_path, monkeypatch, ele
 
     harness._append = token_c
     harness.start_sandbox(element)
-    harness.admit(element, via=None)
+    harness.run_sandbox(element)
     harness.tick("broker")
     holder = harness.spawn(element)
     harness.take(holder, 2)

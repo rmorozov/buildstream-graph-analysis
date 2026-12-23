@@ -11,10 +11,10 @@ from tests import jobserver_longrun
 from tools.jobserver import _io, memory
 
 ROWS, ELEMENTS, TICKS = 40_000, 1_000, 200
-UNCUT = 693  # the first seed whose ledger the harness never truncates
+UNCUT = 1151  # the first seed whose ledger the harness never truncates
 
 
-@pytest.fixture(scope="module", params=[0, 1, 2, 693], ids=lambda seed: f"seed{seed}")
+@pytest.fixture(scope="module", params=[0, 1, 2, UNCUT], ids=lambda seed: f"seed{seed}")
 def longrun(request, tmp_path_factory):
     root = tmp_path_factory.mktemp(f"longrun{request.param}")
     return jobserver_longrun.run(str(root), ROWS, ELEMENTS, TICKS, seed=request.param, check_roots=True)

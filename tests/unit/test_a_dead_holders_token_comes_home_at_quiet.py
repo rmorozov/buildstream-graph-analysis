@@ -30,7 +30,7 @@ def test_every_dead_holders_token_is_home_or_waits_for_a_named_reason(part, tmp_
 @pytest.mark.parametrize(
     "owner, name, broken, seed",
     [
-        (broker.Broker, "_pay_dead", lambda *_: False, 13),
+        (broker.Broker, "_pay_dead", lambda *_: False, 102),
         (broker.Broker, "_expire", lambda *_: None, 6),
         (broker.Broker, "_stale", lambda *_: False, 180),
         (controller.PoolController, "audit_leaks", lambda *_, **__: [], 4),

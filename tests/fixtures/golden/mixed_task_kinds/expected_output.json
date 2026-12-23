@@ -342,7 +342,7 @@
     "next_steps": [
         {
             "id": "blast-the-top-element",
-            "reason": "base.bst is the longest thing on the critical path, 42.9% of it \u2014 the build cannot finish sooner than this chain. base.bst is the first thing to fix \u2014 this is what changing it rebuilds.",
+            "reason": "base.bst is the first thing to fix: the longest thing on the critical path, 42.9% of it.",
             "argv": [
                 "bga",
                 "blast",

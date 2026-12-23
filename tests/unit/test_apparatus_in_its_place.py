@@ -487,7 +487,8 @@ class TestTheRoomRuleHoldsAtBothViewports:
     // The value's own text box, not the `<dd>`'s: the sentence lives
     // inside it, so the `<dd>` grew to hold both.
     below: s.top >= v.top + 1,
-    right: s.left > v.left + 1,
+    // Its first line: a sentence that wraps starts beside the value, and its box spans the block.
+    right: sentence.getClientRects()[0].left > v.left + 1,
     hidden: sentence.hidden,
   };
 })()

@@ -323,7 +323,7 @@ how a thin viewer stops being one.
 
 - **The chain, drawn** — the critical path as a sequence of boxes whose
   widths are the published `share_of_path`. A long chain keeps its
-  longest elements, in chain order, in at most twelve rows; the rest
+  longest elements, in chain order, in at most eleven rows; the rest
   fold where they stand and open in place (`UX-2924`).
 - **The blast tree** — a blast answer as an indented hierarchy, direct
   consumers first, then the closure by depth, each row with its kind

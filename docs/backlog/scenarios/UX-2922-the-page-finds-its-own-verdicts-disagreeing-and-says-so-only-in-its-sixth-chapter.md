@@ -40,8 +40,8 @@ key; dropping the count reddens it.
 Before is `8eaa1ca87`, after is this commit; read in the browser and in `bga analyze`.
 
 ```text
-N, evidence line   before  "high confidence"    after  also "3 verdicts disagree with the diagnosis or its advice", a link
-S                                               after  "1 verdict disagrees with the diagnosis or its advice"
+N, evidence line   before  "high confidence"    after  also "3 verdicts disagree", a link
+S                                               after  "1 verdict disagrees"
 F, L, D                                         after  no line; the check found none
 N, one detail      before  "headline.diagnosis reads capacity_bound; capacity_verdict reads ..."
                    after   "The diagnosis: capacity-bound. Whether the capacity was right: capacity matched demand, checks ran."

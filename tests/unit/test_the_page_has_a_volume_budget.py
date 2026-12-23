@@ -409,8 +409,8 @@ BUDGETS = (
     # Round 175 (owner card, ~2% over the reading): nodes 8,085 -> 8,450; review rework, same rule: words 14,100 -> 14,550, controls 1,195 -> 1,220 (xl_both 14,265, 1,197).
     # `UX-2841` (owner-call default, ~1% over the reading): words 14,550 -> 14,850 - the slot-saving card and its provenance claim on a capacity-bound run (xl_both 14,692).
     # Round 268 (owner-call default, ~1% over the reading): words 14,850 -> 15,050 - the disagreement link, the cores' share and
-    # the chain's second fold (xl_both 14,899).
-    (4_100, 46_822, 15_050, 1_220, 8_450),
+    # the chain's second fold (xl_both 14,899); controls 1,220 -> 1,235, that link and the chain's folds (1,222).
+    (4_100, 46_822, 15_050, 1_235, 8_450),
 )
 
 

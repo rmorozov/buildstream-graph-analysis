@@ -82,7 +82,7 @@ console.log(JSON.stringify([read(given.found), read([one]), read([{ ...one, deci
 """,
         found=found,
     )
-    assert out[0] == [f"{deciding} verdicts disagree with the diagnosis or its advice", "#violations"]
+    assert out[0] == [f"{deciding} verdicts disagree", "#violations"]
     assert out[1][0].startswith("1 verdict disagrees")
     assert out[2] is None and out[3] is None
 
@@ -247,6 +247,25 @@ console.log(JSON.stringify({ reads: reads.map((q) => q.id), one: said(["1"]), bo
     )
     assert out["reads"] and out["one"] == out["reads"]
     assert out["both"] == [] and out["unsaid"] == []
+
+
+@needs_node
+def test_one_list_says_it_once_and_every_button_keeps_the_sentence():
+    # Three rows of it took the phone's first decision past its wheel budget.
+    out = _node(
+        _ASK
+        + """
+const { renderFindings } = await import("./bga/viewer/sections.js");
+document.body.setAttribute("data-trace-planes", "1");
+const rows = [1, 2, 3].map((n) => ({ id: "time-concentration", trace_query: reads[0].id, severity: "high", title: `t${n}`, detail: [], elements: [`e${n}.bst`] }));
+const section = renderFindings(rows, () => {});
+const all = (sel) => [...section.querySelectorAll(sel)];
+console.log(JSON.stringify({ notes: all(".query-needs").length,
+  titles: all(".investigate").map((w) => w.children[0].getAttribute("title")) }));
+"""
+    )
+    assert out["notes"] == 1, out
+    assert len(out["titles"]) == 3 and all(t and "raw Plane 2 log" in t for t in out["titles"]), out
 
 
 def _served_run(run):

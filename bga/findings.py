@@ -3704,6 +3704,16 @@ def _first_elements(result: AnalysisResult, actions: list[dict]) -> tuple[Option
     return _longest_on_the_path(result), actions[0] if actions else None
 
 
+def _where_it_stands(entry: dict) -> str:
+    """The chain's longest element, with the figures that say something: the golden run's is 6 ms and prints none."""
+    took, share = entry.get('duration_us') or 0, entry.get('share_of_path')
+    return (
+        "the longest thing on the critical path"
+        + (f" at {qty.duration(took)}" if took >= 100_000 else "")
+        + (f", {qty.share(share)} of it" if share else "")
+    )
+
+
 def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) -> list[dict]:
     """The next commands, chosen by what this run measured.
 
@@ -3743,25 +3753,14 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
     opening = _capacity_opening(result, actions[0] if actions else {}, run) if capacity_bound else []
     steps.extend(opening)
     longest = None if capacity_bound else longest
-    if longest:
-        share = longest.get('share_of_path')
+    where = _where_it_stands(longest) if longest else ""
+    # UX-2935: where the longest is also the first to fix, one command gets one sentence.
+    both = bool(longest and top) and longest['element_uid'] == top.get('element_uid')
+    if longest and not both:
         steps.append(
             {
                 'id': 'shorten-what-the-build-waits-for',
-                'reason': (
-                    f"{longest['element_uid']} is the longest thing on the "
-                    f"critical path"
-                    # Same rule the two steps below use: a figure that
-                    # rounds to "0.0s" argues against the sentence carrying
-                    # it. The golden run's longest element is 6ms.
-                    + (
-                        f" at {qty.duration(longest['duration_us'])}"
-                        if (longest.get('duration_us') or 0) >= 100_000
-                        else ""
-                    )
-                    + (f", {qty.share(share)} of it" if share else "")
-                    + " — the build cannot finish sooner than this chain."
-                ),
+                'reason': f"{longest['element_uid']} is {where} — the build cannot finish sooner than this chain.",
                 'argv': ['bga', 'blast', longest['element_uid'], run],
                 'follows_from': 'critical_path_detail',
             }
@@ -3778,7 +3777,7 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
                     # Same rule as the gap below: a figure that rounds to
                     # "0.0s" argues against the sentence carrying it.
                     + (f", worth {qty.duration(worth)}" if worth and worth >= 100_000 else "")
-                    + " — this is what changing it rebuilds."
+                    + (f": {where}." if both else " — this is what changing it rebuilds.")
                 ),
                 'argv': ['bga', 'blast', uid, run],
                 'follows_from': top.get('finding_id') or 'headline.top_actions',

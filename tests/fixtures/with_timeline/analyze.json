@@ -472,7 +472,7 @@
     "next_steps": [
         {
             "id": "blast-the-top-element",
-            "reason": "core.bst is the longest thing on the critical path at 19.1 s, 44.1% of it \u2014 the build cannot finish sooner than this chain. core.bst is the first thing to fix, worth 12.1 s \u2014 this is what changing it rebuilds.",
+            "reason": "core.bst is the first thing to fix, worth 12.1 s: the longest thing on the critical path at 19.1 s, 44.1% of it.",
             "argv": [
                 "bga",
                 "blast",

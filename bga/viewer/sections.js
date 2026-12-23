@@ -170,6 +170,7 @@ export function renderFindings(findings, investigate = null, node = undefined,
     el("h2", {}, `Findings (${findings.length})`));
   const evidenceNode = childNode(node?.items, "evidence");
   const bound = TABLE_OPENS_BOUNDED_ABOVE;
+  const said = new Set();
   let ranked = null;
   // `UX-1156`: a detail line `attribution` draws as its bucket's advice is said there.
   const advised = Object.values(payload?.attribution_hints ?? {});
@@ -238,7 +239,7 @@ export function renderFindings(findings, investigate = null, node = undefined,
         // record. `views.js` draws it, so the decision panel and every
         // finding show one shape.
         renderProvenance(finding.provenance),
-        investigate ? investigateButton(finding, investigate) : null,
+        investigate ? investigateButton(finding, investigate, said) : null,
         // UX-224: the finding as something you can paste. The text is
         // `findings[].copy_text`, rendered in the pipeline - this button
         // copies a published string and does not word anything, which
@@ -275,7 +276,7 @@ export function renderFindings(findings, investigate = null, node = undefined,
  * button reveals it whether the handoff succeeds or not, because a
  * blocked pop-up is exactly when the reader needs the SQL most.
  */
-export function investigateButton(finding, investigate) {
+export function investigateButton(finding, investigate, said = new Set()) {
   const contexts = investigationsFor(finding);
   const context = contexts[0];
   if (!context) return null;
@@ -325,8 +326,12 @@ export function investigateButton(finding, investigate) {
   // `UX-2936`: said before the click, which leaves the page.
   const planes = document.body?.getAttribute?.("data-trace-planes")?.split(" ");
   const empty = contexts.filter((entry) => lacksProcesses(byId(entry.queryId), planes));
-  const warning = empty.length ? el("span", { class: "muted query-needs", "data-needs": "processes", title: NO_PROCESSES },
-    (contexts.length > empty.length ? `${byId(empty[0].queryId)?.title}: ` : "") + NO_PROCESS_ROWS) : null;
+  if (empty.length) button.setAttribute("title", NO_PROCESSES);
+  // One list says it once (`said`); every button keeps the whole sentence as its title.
+  const needs = (empty.length && contexts.length > empty.length ? `${byId(empty[0].queryId)?.title}: ` : "") + NO_PROCESS_ROWS;
+  const warning = empty.length && !said.has(needs)
+    ? el("span", { class: "muted query-needs", "data-needs": "processes", title: NO_PROCESSES }, needs) : null;
+  if (warning) said.add(needs);
   wrapper.append(button, ...(warning ? [warning] : []), status, ...pastes);
   return wrapper;
 }
@@ -1064,12 +1069,12 @@ export function investigate(context) {
  * finding it references rather than invented here - the same linkage
  * `UX-204` asserts in both directions.
  */
-export function decisionInvestigation(action, payload) {
+export function decisionInvestigation(action, payload, said) {
   const finding = (payload?.findings ?? []).find(
     (f) => f.id === action.finding_id);
   if (!finding) return null;
   return investigateButton(
-    { ...finding, elements: [action.element_uid] }, investigate);
+    { ...finding, elements: [action.element_uid] }, investigate, said);
 }
 
 export function traceUrl() {

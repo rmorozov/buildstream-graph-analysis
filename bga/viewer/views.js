@@ -897,9 +897,8 @@ export function renderEvidence(payload) {
   // `UX-2922`: a disagreement about the diagnosis or its recommendation is read before either is acted on.
   const deciding = (payload?.violations ?? []).filter((row) => row?.decides);
   if (deciding.length) {
-    const link = el("a", { href: "#violations", "data-role": "disagreements" },
-      deciding.length === 1 ? "1 verdict disagrees with the diagnosis or its advice"
-        : `${deciding.length} verdicts disagree with the diagnosis or its advice`);
+    const link = el("a", { href: "#violations", "data-role": "disagreements",
+      title: "With the diagnosis or its advice" }, deciding.length === 1 ? "1 verdict disagrees" : `${deciding.length} verdicts disagree`);
     status.append(" \u00b7 ", link);
   }
   section.append(status);
@@ -996,7 +995,7 @@ export const INCOMPLETE = {
 // and one chain folded at two different places would be two chains.
 export const PATH_HEAD = 6;
 export const PATH_TAIL = 3;
-const PATH_ROWS = PATH_HEAD + PATH_TAIL + 3;
+const PATH_ROWS = PATH_HEAD + PATH_TAIL + 2;
 
 /** `UX-2924`: a chain's runs in chain order - an element drawn at rest, or a stretch folded behind one control.
  *  The longest are drawn, at most `PATH_HEAD + PATH_TAIL`, in at most `PATH_ROWS` rows with their folds. */

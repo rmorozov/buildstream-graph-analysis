@@ -882,9 +882,10 @@ async function boot() {
     // per snapshot and one row per host class are different shapes,
     // and a page with no aggregate simply draws no band.
     const aggregate = await optional(run, "store-aggregate");
+    const said = new Set();
     const decision = contained(document, "decision", "report.json", () =>
       renderDecision(payload,
-      run.has_timeline ? (action) => decisionInvestigation(action, payload) : null,
+      run.has_timeline ? (action) => decisionInvestigation(action, payload, said) : null,
       // UX-218: the clipboard helper, passed in so `views.js` keeps
       // having no dependency on `tables.js`.
       copy,

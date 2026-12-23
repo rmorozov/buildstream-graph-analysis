@@ -111,7 +111,10 @@ def test_a_command_is_offered_once_with_both_reasons(tmp_path):
     steps = compute_next_steps(result)
     twice = [argv for argv, count in Counter(tuple(s["argv"]) for s in steps).items() if count > 1]
     assert not twice, twice
-    assert "cannot finish sooner" in steps[0]["reason"] and "first thing to fix" in steps[0]["reason"], steps[0]
+    said = steps[0]["reason"]
+    assert "longest thing on the critical path" in said and "first thing to fix" in said, steps[0]
+    # Two sentences of it took the phone past its wheel budget on CI's fonts.
+    assert said.count(steps[0]["argv"][2]) == 1 and len(said) <= 130, said
 
 
 def test_a_copied_finding_holds_the_cards_step_and_no_key(tmp_path):

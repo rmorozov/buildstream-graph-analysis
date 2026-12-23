@@ -44,7 +44,7 @@ D, 22 elements   after   "+3 More", "+2 More" where they stand; gcc.bst, gcc-bas
 ```
 
 Near-equal elements lie scattered, so nine picked draw their gaps too (18 of 22 rows): fewer are picked until the chain
-fits twelve rows.
+fits eleven rows.
 
 The table folds the same rows as the drawing; sorting the table opens every fold.
 

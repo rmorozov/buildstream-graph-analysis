@@ -125,7 +125,7 @@ def test_a_folded_stretch_keeps_the_chains_order():
 def test_a_chain_of_near_equal_elements_folds_too():
     # Every other element is a little longer: picking nine draws the gaps between them, 18 of 22 rows.
     out = _chain([10 + (i % 2) for i in range(22)])
-    assert len(out["runs"]) <= 12 and len(out["drawn"]) <= 12, out["drawn"]
+    assert len(out["runs"]) <= 11 and len(out["drawn"]) <= 11, out["drawn"]
 
 
 @needs_node

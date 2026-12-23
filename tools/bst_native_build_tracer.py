@@ -5982,6 +5982,8 @@ def _merge_plan(count, start_of, is_spine, key_of):
 
 def _join_argv(entry: dict, hook: dict) -> None:
     """UX-1573: spine.c cuts a cmdline at 4095 bytes unmarked; the hook's whole argv keys the input, its cut flag rides."""
+    if "exec_ts" in hook:  # UX-1988: where the last image began, if only the hook saw it
+        entry.setdefault("exec_ts", hook["exec_ts"])
     if hook.get("argv_cut"):
         entry["argv_cut"] = True
         return
@@ -6003,8 +6005,6 @@ def _join_entry(entry: dict, partner: Optional[dict], plan_partner: int) -> dict
             entry["cpu_source"] = "spine"
     else:
         entry["coverage"] = COVERAGE_BOTH
-        if "exec_ts" in partner:
-            entry.setdefault("exec_ts", partner["exec_ts"])
         # What the hook alone can measure. Never its lifecycle and
         # never a second copy of a quantity the spine already
         # carries, which is the whole defect this function exists to

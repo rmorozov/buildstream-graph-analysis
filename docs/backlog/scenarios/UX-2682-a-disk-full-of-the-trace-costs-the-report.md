@@ -50,6 +50,8 @@ track: judgement
   first line, for another reason than space, or never opened, was a traceback or "no build ran".
 - Medium, the sixth pass, no High: closing the refused log replaced what had stopped the build; a signal after a log refused
   at its end lost it; the shim's reason was always "no space". Fixed. A shim killed outright is `UX-2683`.
+- Accepted, after the Codex fix (`UX-1827`), both on main: a run with only `sources.json` refused stays a baseline, its times
+  whole; `capture run` warns and exits 0 when `bst show` itself meets the full disk, which reaches us as its text alone.
 - Accepted: a log refused only at its last lines marks a finished build unfinished.
 
 ## Required Fix

@@ -124,8 +124,8 @@ def test_a_log_under_the_limit_is_written(built, tmp_path):
 def test_no_handler_runs_with_the_hooks_mask(built, tmp_path):
     """One that lands beside the write and longjmps or execs would keep SIGXFSZ blocked for good."""
     source = HOOK.read_text().replace(
-        "    long written = syscall(SYS_writev",
-        '    if (getenv("NUDGE") && g_end_taken == 0 && n > 1) raise(SIGUSR1);\n    long written = syscall(SYS_writev',
+        "    long written = n == 1",
+        '    if (getenv("NUDGE") && g_end_taken == 0 && n > 1) raise(SIGUSR1);\n    long written = n == 1',
         1,
     )
     source = source.replace("static pid_t g_pid = 0;", "static pid_t g_pid = 0;\nstatic int g_end_taken;", 1)

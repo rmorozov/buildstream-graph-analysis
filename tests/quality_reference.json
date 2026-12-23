@@ -202,7 +202,7 @@
     "tools/jobserver_arms.py": {"duplicate_blocks": 0, "file_lines": 91, "longest_function": 32},
     "tools/jobserver_preflight.py": {"duplicate_blocks": 0, "file_lines": 460, "longest_function": 27},
     "tools/native_trace/__init__.py": {"duplicate_blocks": 0, "file_lines": 0, "longest_function": 0},
-    "tools/native_trace/bwrap_shim.py": {"duplicate_blocks": 0, "file_lines": 1992, "longest_function": 172},
+    "tools/native_trace/bwrap_shim.py": {"duplicate_blocks": 0, "file_lines": 1995, "longest_function": 172},
     "tools/native_trace/pool_escapes.py": {"duplicate_blocks": 0, "file_lines": 1322, "longest_function": 46},
     "tools/native_trace/prebuilt.py": {"duplicate_blocks": 0, "file_lines": 416, "longest_function": 30},
     "tools/native_trace/recc_cost.py": {"duplicate_blocks": 0, "file_lines": 453, "longest_function": 30},

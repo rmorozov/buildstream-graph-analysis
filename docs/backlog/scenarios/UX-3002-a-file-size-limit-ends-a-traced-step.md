@@ -72,17 +72,18 @@ the program's own write past its limit        SIGXFSZ                  the same:
 20,000 queued signals beside writes           -                        none lost, reordered or left masked
 ```
 
-### Mutations verified red and reverted (6)
+### Mutations verified red and reverted (8)
 
 | mutation | reddened |
 |---|---|
 | the log's write unguarded; the table's | the `cat` cells; the table's cell |
 | the signal not taken back | `test_a_log_past_the_limit_ends_no_step_and_the_refusal_is_said` |
 | the program's own pending one taken | `test_the_programs_own_signal_is_the_programs[pending]` |
-| the mask kept; SIGXFSZ alone held | the exec cells; `test_no_handler_runs_with_the_hooks_mask` |
+| the mask kept; SIGXFSZ alone held | 4 cells; `test_no_handler_runs_with_the_hooks_mask` |
+| `START` and `END` by `writev` | `test_a_filter_on_writev_ends_no_step_that_records_no_opens` |
 | the fault signals held too | `test_every_open_lands_in_the_window_its_memory_installed[pid-only]` |
 
-**Deviation:** the sixth row was this round's own bug: a filter that traps `writev` met a blocked SIGSYS and the program died.
+**Deviation:** the last row was this round's own bug: a filter that traps `writev` met a blocked SIGSYS and the program died.
 Only the full run of the hook's files showed it. A filter that kills `rt_sigprocmask` now ends a step; glibc's own
 `pthread_create` and `abort` make that call, and libmagic's filter allows it, so the filter test names `prlimit64` in its place. A
 SIGXFSZ pending for the whole process gains the hook's own beside it, on main too (a Low of the round). A handler of one of the six

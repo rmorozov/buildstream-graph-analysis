@@ -188,7 +188,9 @@ def run(built, at, how, threads, files, hook, table=True):
     with open(log, encoding="utf-8") as handle:
         entry = read_opens(handle).finish()["e.bst"]
     assert entry["dropped"] == 0
-    if how == "join":  # the kernel ends a dying thread's long write early: said as a cut, the paths in the leaver's copy
+    if (
+        how == "join"
+    ):  # the kernel ends a dying thread's long write early: said as a cut, the paths in the leaver's copy
         assert entry["cut"] == 0, "a block was torn"
     return {f"/no/t{t}/f{i}" for t in range(threads) for i in range(each[t])}, set(entry["paths"]), log
 

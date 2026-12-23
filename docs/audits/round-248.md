@@ -1,7 +1,7 @@
 # Round 248 - the sandbox admission mode is removed (UX-2611)
 
-Run on 2026-12-22 and 23 on `claude/project-thread-uan5xj`, main `25f6d2875` and then `443a2e8d1` merged in. Ruslan chose
-on `UX-2211`'s question to retire `BGA_ADMISSION=1` and keep `--bst-patch jobserver` as the one pool.
+Run on 2026-12-23, begun the evening before, on `claude/project-thread-uan5xj`, main `bc803a00b` merged in. Ruslan chose on
+`UX-2211`'s question to retire `BGA_ADMISSION=1` and keep `--bst-patch jobserver` as the one pool.
 
 ```text
 closed        UX-2611 (the mode is refused and its code is gone), UX-2211 (its unpatched half), UX-2355 (the hang),

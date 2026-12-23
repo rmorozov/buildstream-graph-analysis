@@ -1,6 +1,6 @@
 # UX-2800: a Ctrl-C while a sleep lock is awaited is told as a partial build
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 260's breaker, second sighting of its file and class (`UX-2414`), 2026-12-23 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 260's breaker, second sighting of its file and class (`UX-2414`), 2026-12-23 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Low:** `tools/bst_native_build_tracer.py` · signal
 
@@ -34,3 +34,24 @@ The lock wait's length.
 
 A fake inhibitor that hangs and one SIGINT: the message names no partial build and no report is written; a mutation that ignores
 `began` reddens it (container).
+
+## Outcome (round 272, 2026-12-23) — 🟢 Done
+
+**Premise:** held.
+
+### The gap and the close, measured
+
+`--inhibit` with an inhibitor that never answers, one SIGINT in the wait:
+
+```text
+main   "Interrupted (SIGINT). Analyzing what was captured before the interrupt - this is a partial build", a report of 0 processes
+here   "Interrupted before the build started (SIGINT). Nothing was captured and nothing was left behind.", exit 130, no report
+```
+
+### Mutations verified red and reverted
+
+`began` ignored, no look at a pending signal before the build, no mark from the shim: in `UX-2803`'s list.
+
+### Deviation from the Required Fix
+
+Under a script the words are "before bga saw the script build": a `bst` it runs by its path is seen by its first sandbox alone.

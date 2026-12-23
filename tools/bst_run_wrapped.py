@@ -618,8 +618,8 @@ def bst_subcommand(cmd: list[str]) -> Optional[str]:
 MORE_BUILDS_NAME = "more-builds.txt"
 LOG_WHOLE_NAME = "log-whole"  # there until the shim's log is refused, then renamed to one of these and its errno
 LOG_STOPPED_NAME, LOG_SHORT_NAME = "log-stopped-", "log-short-"
-#: UX-2803: the first is renamed by the shim that starts a build, or passes a second one through.
-UNBEGUN_NAME, BEGUN_NAME = "no-build-yet", "build-begun"
+#: UX-2803: the first is renamed by the shim that starts a build, or passes a second one through, or gives up.
+UNBEGUN_NAME, BEGUN_NAME, GIVEN_UP_NAME = "no-build-yet", "build-begun", "given-up-"
 SHIMS_NAME = "shims.txt"  # UX-1931: `pid start` of each `bst` a shim ran, and of the recording shim
 SHIM_MARK_ENV = "BGA_BST_SHIM_RAN"  # and a number for each shim: see `_mark`
 #: UX-2531: the pid of the process that logs this `bst` and passes a SIGINT on to it: another capture's shim, maybe.
@@ -664,21 +664,6 @@ class ShimWillNotRun(NoBstBuild):
             f"Error: {what}, so the wrapper would pass it over and the build would not be recorded. {remedy}"
             "No command was started.",
         )
-
-
-class LogIsNoFile(NoBstBuild):
-    """UX-2803: the shim makes its log anew, so what stands there is removed: a device or a FIFO is not ours to remove."""
-
-    def __init__(self, path: str):
-        self.returncode = NO_BST_BUILD_EXIT
-        Exception.__init__(
-            self, f"Error: {path} is no regular file: a script's build needs one. No command was started."
-        )
-
-
-def refuse_no_file(log_path: str) -> None:
-    if os.path.exists(log_path) and not os.path.isfile(log_path):
-        raise LogIsNoFile(log_path)
 
 
 def _mark(shim_dir: str) -> str:
@@ -814,9 +799,7 @@ def shim_main(argv: list[str], shim_dir: str, log_path: Optional[str] = None, in
                 _to_stderr(f"bga: `bst {' '.join(argv)}` was not started: its log was refused ({error.strerror}).")
             return 1
         else:
-            return capture_owner.entry(
-                lambda: _record_build(argv, shim_dir, fd, inhibit, log_path), process=True, dies=True
-            )
+            return capture_owner.entry(lambda: _record_build(argv, shim_dir, fd, inhibit), process=True, dies=True)
     os.execv(real, ["bst", *argv])
     return 127
 
@@ -827,14 +810,32 @@ def _mark_begun(shim_dir: str) -> None:
         os.rename(os.path.join(shim_dir, UNBEGUN_NAME), os.path.join(shim_dir, BEGUN_NAME))
 
 
-def _take_back(out_f, log_path: str) -> None:
-    """UX-2803: no `bst` was started, and the shim alone knows: its log goes, unless it is another's or another wrote in it."""
-    with contextlib.suppress(OSError, ValueError):
+def _give_up(shim_dir: str, log_fd: int) -> None:
+    """UX-2803: no `bst` was started, and the shim alone knows: the mark names its log as it leaves it, if none wrote in it."""
+    with contextlib.suppress(OSError):
+        if os.fstat(log_fd).st_size == os.lseek(log_fd, 0, os.SEEK_CUR):
+            left = os.path.join(shim_dir, GIVEN_UP_NAME + _as_left(os.fstat(log_fd)))
+            os.rename(os.path.join(shim_dir, UNBEGUN_NAME), left)
+
+
+def _as_left(row: os.stat_result) -> str:
+    return f"{row.st_dev}-{row.st_ino}-{row.st_size}-{row.st_mtime_ns}"
+
+
+def _may_have_begun(shim_dir: str, log_path: str) -> bool:
+    """Any log is a build's, whoever wrote it, but the one a shim gave up, if it is still as that shim left it."""
+    try:
+        given_up = os.path.exists(os.path.join(shim_dir, GIVEN_UP_NAME + _as_left(os.lstat(log_path))))
+    except OSError:
+        given_up = True  # there is none
+    return os.path.exists(os.path.join(shim_dir, BEGUN_NAME)) or not given_up
+
+
+def _clear_given_up(shim_dir: str, log_path: str) -> None:
+    """After an interrupt nothing is left behind."""
+    if not _may_have_begun(shim_dir, log_path):
         with contextlib.suppress(OSError):
-            out_f.flush()
-        ours, there = os.fstat(out_f.fileno()), os.lstat(log_path)
-        if os.path.samestat(ours, there) and ours.st_size == os.lseek(out_f.fileno(), 0, os.SEEK_CUR):
-            os.unlink(log_path)
+            os.remove(log_path)
 
 
 def _mark_refused(whole: Optional[str], error: OSError, stopped: bool = True) -> None:
@@ -870,22 +871,23 @@ def closed_after(out_f):
     out_f.close()
 
 
-def _record_build(argv: list[str], shim_dir: str, log_fd: int, inhibit: bool, log_path: str) -> int:
+def _record_build(argv: list[str], shim_dir: str, log_fd: int, inhibit: bool) -> int:
     owner = capture_owner.current()
     owner.shims = os.path.join(shim_dir, SHIMS_NAME)
     owner.log_mark = os.path.join(shim_dir, LOG_WHOLE_NAME)
+    kept = os.dup(log_fd)  # the same file and place in it, after the log is closed
     try:
         with closed_after(os.fdopen(log_fd, "w", encoding="utf-8")) as out_f:
-            try:
-                return run_wrapped(os.getcwd(), ["bst", *argv], out_f, inhibit=inhibit)
-            finally:
-                if not owner.began:
-                    _take_back(out_f, log_path)
+            return run_wrapped(os.getcwd(), ["bst", *argv], out_f, inhibit=inhibit)
     except LogRefused as refused:
         _mark_refused(owner.log_mark, refused, refused.stopped)
         ended = "was stopped" if refused.stopped else "finished"
         _to_stderr(f"bga: `bst {' '.join(argv)}` {ended}: its log was refused ({refused.strerror}).")
         return refused.returncode or int(refused.stopped)
+    finally:
+        if owner.live and not owner.began:  # where every signal is ignored no owner is kept to say so
+            _give_up(shim_dir, kept)
+        os.close(kept)
 
 
 def run_wrapper_command(
@@ -905,7 +907,6 @@ def run_wrapper_command(
     """
     env = dict(os.environ if env is None else env)
     log_path = os.path.abspath(log_path)
-    refuse_no_file(log_path)
     with contextlib.ExitStack() as stack:
         temporary = shim_root is None
         if shim_root is None:
@@ -937,14 +938,14 @@ def run_wrapper_command(
                 with contextlib.suppress(OSError):  # before the first read of the records
                     open(os.path.join(shim_dir, STOPPING_NAME), "w").close()
                 shutdown_build_group(proc, emit=_to_stderr, rest=lambda: _recorded(shims))
+                _clear_given_up(shim_dir, log_path)
                 refused = _refusal(shim_dir, None)
                 if refused is not None:
                     raise error from refused
                 raise
             finally:
                 owner.building = False
-                # a shim that started none took its log back; any other log is a build's, whoever wrote it
-                began = os.path.exists(os.path.join(shim_dir, BEGUN_NAME)) or os.path.exists(log_path)
+                began = _may_have_begun(shim_dir, log_path)
                 owner.began = owner.began or began
                 owner.builds.update(_recorded(shims))  # the scratch that holds them goes before the sweep
                 owner.inner = functools.partial(list, _recorded_sessions(sessions))
@@ -956,8 +957,6 @@ def run_wrapper_command(
             more = []
     if refused is None and not began:
         raise NoBstBuild(cmd, returncode)
-    if refused is None and not os.path.exists(log_path):
-        print(f"Note: the build's log is gone from {log_path}.", file=sys.stderr)
     if more:
         print(
             f"Note: `{' '.join(cmd)}` ran `bst build` {len(more)} more time(s) after the first; "

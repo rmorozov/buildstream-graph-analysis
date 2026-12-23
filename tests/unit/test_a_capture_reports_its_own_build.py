@@ -144,7 +144,7 @@ def test_nor_is_one_while_a_script_waits_for_it(tmp_path):
     with cell:
         _stopped_in_the_wait(cell)
         assert not cell.out.exists() and not cell.log.exists()
-        assert not list((tmp_path / "old").iterdir()), "nothing was left behind"
+        assert {path.name for path in (tmp_path / "old").iterdir()} <= {"cpu", "host"}
 
 
 @pytest.mark.parametrize("after", [False, True], ids=["before the pool opens", "once it is open"])
@@ -439,30 +439,18 @@ def test_a_script_no_shim_heard_of_keeps_what_was_sampled(tmp_path):
         assert pathlib.Path(f"{cell.out}.diagnostics.jsonl").exists()
 
 
-def test_what_a_sandbox_left_a_link_to_is_kept(tmp_path):
+@pytest.mark.parametrize("name", ["7.stderr", "x.txt"])
+def test_what_a_sandbox_left_a_link_to_is_kept(tmp_path, name):
     cell, _earlier = _cell(tmp_path)
     said, precious = pathlib.Path(f"{cell.out}.diagnostics.jsonl.stderr"), tmp_path / "precious"
     precious.write_text("mine\n")
     said.mkdir()
-    (said / "7.stderr").symlink_to(precious)
+    (said / name).symlink_to(precious)
     cell.argv.insert(cell.argv.index("--jobserver"), "--diagnose")
     with cell:
         cell.start()
         assert cell.wait() == 0 and precious.read_text() == "mine\n", cell.said()
-        assert not os.path.lexists(said / "7.stderr")
-
-
-@pytest.mark.parametrize("make", [os.mkfifo, os.mkdir])
-def test_a_script_is_not_started_over_a_log_that_is_no_file(tmp_path, make):
-    cell, earlier = _cell(tmp_path, wrapper=WRAPPERS["wrapper"])
-    cell.log.unlink()
-    earlier.pop(cell.log)
-    make(cell.log)
-    with cell:
-        cell.start()
-        assert cell.wait() == 2 and "is no regular file" in cell.said() and not cell.mark.exists(), cell.said()
-        assert cell.log.exists() and not cell.log.is_file()
-        _untouched(earlier)
+        assert not os.path.lexists(said / name)
 
 
 @pytest.mark.parametrize("body", ["true", "../bin/bst build core.bst"])
@@ -531,7 +519,7 @@ def test_what_a_script_writes_over_a_killed_shims_log_is_kept(tmp_path):
         assert cell.wait() == 128 + INT and "fake build" in cell.log.read_text(), cell.said()
 
 
-BY_FIFO = "mkfifo ../log; ../bin/bst build two.bst"
+BY_FIFO = "rm -f ../log; mkfifo ../log; ../bin/bst build two.bst"
 GIVES_UP = "timeout 3 bst build core.bst\n"  # SIGTERM in the wait for a lock: that shim ends with no build
 
 
@@ -556,19 +544,29 @@ def test_an_interrupt_takes_no_log_from_a_build_that_still_loads_after_it(tmp_pa
         assert cell.wait() == 128 + INT and cell.log.exists(), cell.said()
 
 
-def test_a_shim_that_gave_up_takes_back_its_own_log_alone(tmp_path):
-    """No build: none is left. One the script appended to is the script's."""
-    for name, body, kept in (("alone", "exit 0", False), ("shared", "exit 0", True)):
-        where = tmp_path / name
-        where.mkdir()
-        adds = "(until [ -e $CELL_MARK.asked ]; do sleep 0.05; done; echo mine >> ../log) &\n" if kept else ""
-        cell, _earlier = _cell(where, inhibit=True, wrapper=f"#!/bin/sh\n{adds}{GIVES_UP}{body}\n")
-        with cell:
-            cell.start()
-            assert cell.wait() == (0 if kept else 2) and cell.log.exists() == kept, cell.said()
+@pytest.mark.parametrize(
+    "does", ["", "echo mine >> ../log", "cat ../log > ../new; mv ../new ../log"], ids=["none", "adds", "anew"]
+)
+@pytest.mark.parametrize("later", ["", "sleep 4; "], ids=["", "later"])
+def test_a_log_is_no_build_only_as_its_shim_left_it(tmp_path, does, later):
+    adds = f"(until [ -e $CELL_MARK.asked ]; do sleep 0.05; done; {later}{does}) &\n" if does else ""
+    cell, _earlier = _cell(tmp_path, inhibit=True, wrapper=f"#!/bin/sh\n{adds}{GIVES_UP}wait\nexit 0\n")
+    with cell:
+        cell.start()
+        assert cell.wait() == (0 if does else 2), cell.said()
 
 
-def test_a_second_build_outlives_the_log_a_shim_took_back(tmp_path):
+@pytest.mark.parametrize("drive", ["capture", "snapshot"])
+def test_a_build_under_ignored_signals_is_kept(tmp_path, drive):
+    script = "#!/bin/sh\ntrap '' HUP INT TERM\nbst build core.bst\n"
+    with Cell(tmp_path, drive=drive, wrapper=script, CELL_SECONDS="0.1") as cell:
+        cell.start()
+        cell.wait()
+        assert cell.ended() == "completed" and "without running" not in cell.said(), cell.said()
+        assert cell.logs() and (cell.out.exists() or _runs(cell))
+
+
+def test_a_second_build_beside_a_shim_that_gave_up_is_one(tmp_path):
     script = "#!/bin/sh\ntimeout 3 bst build core.bst &\nuntil [ -e $CELL_MARK.asked ]; do sleep 0.05; done\n"
     cell, _earlier = _cell(
         tmp_path, inhibit=True, wrapper=f"{script}{A_SANDBOX_RAN}\nbst build two.bst\nwait\nexit 0\n"
@@ -583,3 +581,16 @@ def test_a_retry_after_a_refused_log_is_a_build(tmp_path):
     with Cell(tmp_path, wrapper=script, patch=SHIMS_LOG_REFUSED, CELL_SECONDS="0.1") as cell:
         cell.start()
         assert cell.wait() == 1 and cell.out.exists() and "Pipeline Summary" in cell.log.read_text(), cell.said()
+
+
+def test_an_interrupted_script_no_shim_heard_of_keeps_its_samples(tmp_path):
+    script = "#!/bin/sh\n../bin/bst build core.bst > ../mine.log\n"
+    cell, earlier = _cell(tmp_path, wrapper=script, CELL_SECONDS="60")
+    host = next(path for path in earlier if path.name == "host")
+    with cell:
+        cell.start()
+        cell.built()
+        until(lambda: host.stat().st_size and "old.bst" not in host.read_text())
+        cell.kill(INT)
+        assert cell.wait() == 128 + INT and host.stat().st_size, cell.said()
+        assert "No report was written" in cell.said() and "nothing was left" not in cell.said()

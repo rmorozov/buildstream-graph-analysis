@@ -68,7 +68,7 @@ Breaker design pass (opus, 2026-12-23, main fa46ef014), one new High. "A:" is th
 13. **Low · unrun-mode** - the status files and `--diagnose`'s stderr directory. A: both go at the claim.
 14. **Low · identity** - a file this made is removed only if it is that inode, and empty.
 
-Code passes (opus, 2026-12-23): ten new Highs in the build and its answers, each answered with a guard.
+Code passes (opus, 2026-12-23): eleven new Highs in the build and its answers, each answered with a guard.
 
 15. **High · identity** - a directory named as a record was removed whole. A: a regular file alone goes.
 16. **High · failed-write** - a mark that could not be renamed made a finished build none. A: the log's words are a second witness.
@@ -77,7 +77,7 @@ Code passes (opus, 2026-12-23): ten new Highs in the build and its answers, each
 18. **High · identity** - a link a sandbox left in the stderr directory cost what it led to. A: the link itself is unlinked.
 19. **Medium · ordering** - a script that ends before its background build starts lost its log. A: at a script's end any log is a build's.
 20. **Medium · unrun-mode** - a script no shim heard of lost its samples and `--diagnose` file. A: both are kept, as on main.
-21. **Medium · identity** - a FIFO or a device at `--wrapped-log` was replaced under a script, on main too. A: refused, exit 2.
+21. **Medium · identity** - a FIFO or a device at `--wrapped-log` was replaced under a script, on main too. A: `UX-3022`.
 
 22. **High · unrun-mode** - a log the script wrote itself, of a `bst` it ran by its path, was removed. A: see below 30.
 23. **Medium · identity** - a FIFO the script made at that path was opened and waited for. A: it is not opened.
@@ -90,10 +90,19 @@ Code passes (opus, 2026-12-23): ten new Highs in the build and its answers, each
 29. **High · signal** - 25 and 26 again, after a shim that gave up its wait. A: see below.
 30. **High · failed-write** - a log refused in its head, then a retry that appends to it, was no build. A: see below.
 
+31. **High · signal** - where every signal is ignored no owner is kept, so a shim took a finished build's log back. A: see below.
+32. **Medium · ordering** - a writer that had the log open when its shim took it back. A: see below.
+
 These, 17 and 22 came of one guess: the capture read the log to tell who wrote it. The guess is gone. The one process that knows, the
-shim, takes its log back when it ends without a `bst` started, if the file is still its own and nobody else wrote in it. The capture
-removes no log and reads none for this: a log that is there, or the mark, is a build. A shim killed outright takes nothing back, and its
-capture is reported as on main.
+shim, says so when it ends without a `bst` started: it renames its mark to its log's inode, size and time as it leaves them. Any other
+log is a build's, and so is that one once anybody wrote in it. Only an interrupt removes a log still as its shim left it.
+
+### The advisor's review (2026-12-23, asked for by the owner)
+
+No redesign. Taken: samples under a script are kept whatever is known of a build, the words claim no more than bga saw, and the refusal of
+a FIFO, a device or a directory at `--wrapped-log` (21) is out, as a change to what main does: `UX-3022`. Not taken: the stderr links and
+the status files (13, 18, 24) stay, since they are built, guarded and quiet for two passes. The rule from here: a fix may widen what
+counts as a build or drop an inference, never add one; a High that needs one means the books are replaced at the teardown alone.
 
 ## Required Fix
 
@@ -133,5 +142,4 @@ covers and which stays as a second look before a directory is removed.
 
 ### Deviation from the Required Fix
 
-Wider: every output a capture names, not the invocation log alone. A script over a `--wrapped-log` that is a FIFO, a device or a
-directory is refused with exit 2; main replaced the first two by a file.
+Wider: every output a capture names, not the invocation log alone.

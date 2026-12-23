@@ -1,6 +1,6 @@
 # UX-2802: a capture refused before its build empties the earlier log
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 260's breaker, second sighting of its file and class (`UX-2414`), 2026-12-23 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 260's breaker, second sighting of its file and class (`UX-2414`), 2026-12-23 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Low:** `tools/bst_native_build_tracer.py` · failed-write
 
@@ -34,3 +34,25 @@ A log refused once `bst` runs (`UX-2682`).
 ## Acceptance Test
 
 A pool made to raise ENOSPC beside an earlier log: the log is unchanged; a mutation that empties it first reddens it (container).
+
+## Outcome (round 272, 2026-12-23) — 🟢 Done
+
+**Premise:** held.
+
+### The gap and the close, measured
+
+ENOSPC as the pool opens, beside an earlier file at each named path; then a snapshot whose log is refused at its first line:
+
+```text
+        the earlier log, samples and rows            the snapshot
+main    log and samples left at 0 bytes              its directory kept, though no build began
+here    each as it was                               no directory; "no build was started", exit 1
+```
+
+### Mutations verified red and reverted
+
+The raw log emptied early, a new empty file kept, a refusal told as a partial build, the snapshot not asking: in `UX-2803`'s list.
+
+### Deviation from the Required Fix
+
+A script whose log is refused before `bst` exits 1; it was 2.

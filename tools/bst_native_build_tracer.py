@@ -118,7 +118,6 @@ from .bst_run_wrapped import (
     is_bst_command,
     open_log,
     recorded_bst_argv,
-    refuse_no_file,
     run_wrapped,
     run_wrapper_command,
     shutdown_build_group,
@@ -450,7 +449,10 @@ last_build_stopped = False
 
 def _readable_log(path: Optional[str]) -> Optional[str]:
     """UX-1931: `path`, or None for a FIFO or a terminal: its bytes went to whoever read it, and opening it would wait."""
-    if path is None or not os.path.lexists(path):  # none was made for a `bst` that no shim saw
+    if path is None:
+        return None
+    if not os.path.lexists(path):  # none was made for a `bst` that no shim saw, or the script removed it
+        print(f"{path} is not there, so nothing is read back from the build's log.", file=sys.stderr)
         return None
     with contextlib.suppress(OSError):
         mode = os.stat(path).st_mode
@@ -577,7 +579,7 @@ def _books_beside(invocation_log_path: Optional[str], diagnostics_path: Optional
     said = f"{diagnostics_path}.stderr" if diagnostics_path else ""
     names = os.listdir(said) if os.path.isdir(said) else []
     beside = [recc_cost.sidecar_path(invocation_log_path)] if invocation_log_path else []
-    beside += [os.path.join(said, name) for name in names if name.endswith(".stderr")]
+    beside += [path for name in names if (path := os.path.join(said, name)).endswith(".stderr") or os.path.islink(path)]
     return [invocation_log_path, diagnostics_path, *beside]
 
 
@@ -3960,9 +3962,8 @@ def run_traced_build(
         daemons = sandbox_daemons.Watch(cpu_sampler, show_beside)  # UX-2440: casd and fuse, outside every element
         sensors = contextlib.ExitStack()  # UX-2273: bound before the Pool opens, released after it closes
         owner.mode = capture_owner.HELD  # UX-1931: from here to the caller, only the named spans raise
-        if wrapped_log_path is not None and not is_bst_command(cmd):
-            refuse_no_file(wrapped_log_path)
-        elif wrapped_log_path is not None and not _special(wrapped_log_path):
+        direct = is_bst_command(cmd)
+        if wrapped_log_path is not None and direct and not _special(wrapped_log_path):
             husks.check(wrapped_log_path)  # refused before any wait
         books = [argv_log_path, jobserver_ledger_path, jobserver_status_path, broker_status_path]
         books += _books_beside(invocation_log_path, diagnostics_path)
@@ -3992,8 +3993,7 @@ def run_traced_build(
                         began = time.monotonic()
                         env.update(show_beside.start(tmp))
                         _HEAD.append(("show", time.monotonic() - began, "beside"))
-                    direct = is_bst_command(cmd)  # a wrapper's own shim holds the locks for the build it records
-                    # their wait is neither sampled nor the build's time
+                    # a wrapper's own shim holds the locks for the build it records; their wait is neither sampled nor timed
                     locks = sleep_held_off(inhibit and direct, owner)
                     claimed = _claimed(owner, raw_log_path, books)
                     with head_printed(), locks as lines, claimed, sampler, cpu_sampler, daemons, progress.timed_build():
@@ -4066,8 +4066,8 @@ def run_traced_build(
                         if model is not None:
                             model.note_close(jobserver_fifo)  # UX-2273: the vault's FIONREAD at the Pool's close
                         for path, series in ((host_samples_path, sampler), (cpu_samples_path, cpu_sampler)):
-                            if not torn and getattr(series, "_handle", None) is not None:
-                                _discard(str(path))  # what it sampled was no build
+                            if direct and not torn and getattr(series, "_handle", None) is not None:
+                                _discard(str(path))  # no build; what ran under a script nobody can say
                         try:
                             if torn:
                                 copy_out(interrupts)
@@ -13311,8 +13311,11 @@ def main(argv: Optional[list[str]] = None) -> int:
             # built, so there is nothing to salvage and nothing to resume.
             # a script may run a `bst` by its path, which no shim sees
             direct = is_bst_command(cmd)
-            when = "Interrupted before the build started" if direct else "Interrupted before bga saw the script build"
-            said = f"{when} ({_interrupt_name()}). Nothing was captured and nothing was left behind."
+            if direct:
+                said = f"Interrupted before the build started ({_interrupt_name()})."
+                said += " Nothing was captured and nothing was left behind."
+            else:
+                said = f"Interrupted before bga saw the script build ({_interrupt_name()}). No report was written."
             print(f"\n{said}", file=sys.stderr)
             return _interrupt_status()
         except ModelRefusal as e:

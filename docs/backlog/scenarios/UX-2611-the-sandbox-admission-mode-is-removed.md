@@ -120,3 +120,55 @@ The breaker's design pass (round 248, on 7fcf16725): no new High. Each line is a
 - low · failed-write · `--plan missing.json` · a truthiness test drops its Broker
 - low · identity · a `.admission_status.json` left by an earlier run is published as this run's
 - low · ordering · the code merged without the advice · `bga analyze` names a refused variable
+
+## Outcome (round 248, 2026-12-23) — 🟢 Done
+
+**Premise:** held.
+
+### The gap, measured
+
+```text
+BGA_ADMISSION=1, main 400aa292e, 4 vCPU, bst 2.8.2     12 of 18 harness runs hang (UX-2355's Outcome)
+examples/21 | 13, median of 3                          auto 51 | 51 s, admission 67 | 113 s
+```
+
+### After
+
+```text
+$ BGA_ADMISSION=1 bga capture run --jobserver auto . out.json -- bst build all.bst      (bst 2.8.2, examples/21)
+bga: BGA_ADMISSION=1 was removed (UX-2611): it could hang and was slower than --jobserver auto alone; unset it (...)
+rc 2, no file written          off, auto, --plan, --bst-patch jobserver: rc 0
+$ git diff --shortstat origin/main HEAD -- tools bga
+20 files changed, 126 insertions(+), 796 deletions(-)
+```
+
+`analyze`, `correlate` and `capture report` give the same JSON on main and here for three real admission captures, a fresh
+one and hand-made v3 and v4 reports. The breaker on the merged code: no new find; 900 walk seeds and 120 signal storms green.
+
+### Mutations verified red and reverted
+
+| mutation | reddened |
+|---|---|
+| the capture's refusal dropped; the snapshot's; the doctor's row | 3; 1; 2 |
+| the refusal ignores whether a pool was asked for | 2 |
+| the inherited `BST_TRACE_ADMISSION_*` names kept | 4 |
+| a missing `--plan` read as no plan | 1 |
+| `--plan`'s slack never reaches the Broker | 1 |
+| the v3 and v4 waits read as none | 2; 2 |
+
+### Deviation from the Required Fix
+
+- The tier on 0-3999 is not green: 14 red over its four tiers, none from this change. Each class reds on main `25f6d2875`,
+  by a script or by its message at another seed:
+
+| class | seeds | row |
+|---|---|---|
+| `unseen` too high at a dead bst's last count | 1089, 1630, 375, 1448, 3261, 3975 | `UX-2671` |
+| a cut ledger forgets a holder | 850, 1961, 2346, 2767 | `UX-2613`, filed |
+| a second `Scheduler.run` starts nothing | 1362, 3471 | `UX-2612`, filed |
+| the harness judges a zombie alive for one pass | 1224, 3441 | `UX-2082`, open: the harness's own check |
+
+- The seeds draw another schedule, so eight seed tests lost their red. Each has a scripted cell that reds on the same mutant;
+  two of those cells are new.
+- An old capture's admission block stays in the export fixture, set by hand (the opus verifier's find).
+- The doctor's `fit_sets` is gone, not 0.

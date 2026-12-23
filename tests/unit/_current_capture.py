@@ -125,9 +125,12 @@ def jobserver_block(scratch, t: float = WALL_S) -> dict:
         }
     )
     block["jobserver_pool"]["max_jobs"] = {"predicted": 4, "bst": [4]}
+    # UX-2611: no new capture writes it; an old one still exports it
+    admission = {"pool_size": 4, "wait_total_us": 1200, "ranked_grants": 1, "ranking_source": "structural"}
     escapes, notes = _escapes()
     return {
         **block,
+        "jobserver_admission_pool": admission,
         "jobserver_escapes": escapes,
         "jobserver_gate": notes,
         "jobserver_seed_bound": "cgroup",

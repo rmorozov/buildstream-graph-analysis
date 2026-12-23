@@ -33,12 +33,14 @@ filter must allow. A new relative path costs 0.4 us more, an absolute one 0.1.
 - **Code**: five breaker passes, 2, 4, 4, 4 and 1 new Highs, none left open. From the third on each needs a step with a seccomp filter
   of its own that traps, and a handler that opens files or forks; two Mediums of the third did not (a program that owns `memcpy`
   or `memset`). The last answer, one constant, was read by its guard and the pass's own reproducers, not by a sixth pass.
+- **Codex**: one Medium, met by no pass: the constructor ran the program's own `memcpy` before it was ready, with opens off too
+  (`UX-3010`'s 37). The hook calls none now; a breaker on that diff found no new High.
 - **Guards**: the auditor questioned three of eighteen; all three were tightened. One test met a new loss by itself, on a
   loaded machine (`UX-3010`'s 30).
-- **The whole suite** on the last code: 24,480 passed, 1 failed, 214 skipped in 37:54; the one reads this document's first commit, so
+- **The whole suite** before that answer: 24,480 passed, 1 failed, 214 skipped in 37:54; the one reads this document's first commit, so
   it is green only after it (`BGA_SKIP_SELECTOR=1` for that commit alone).
 - **The hook's own tests**: 145 files; the runs found two tests that read the hook's calls (`close(-1)`, one descriptor more).
-- **Mutations**: 41, all red but one that nothing claims (libc's `snprintf` in END, outside a small stack).
+- **Mutations**: 42, all red but one that nothing claims (libc's `snprintf` in END, outside a small stack).
 
 ## Agents
 
@@ -50,6 +52,7 @@ filter must allow. A new relative path costs 0.4 us more, an absolute one 0.1.
 | breaker | opus-5-6 | high | UX-3010 | code pass 3: four new Highs, two Mediums, all fixed | 126k | 23 | 8.2 m | $1.57 |
 | breaker | opus-5-6 | high | UX-3010 | code passes 4 and 5: four and one new Highs, two Mediums; all fixed but one residual; UX-3101 filed | 354k | 50 | 33.3 m | $3.76 |
 | session | opus-5-6 | unknown | UX-3010 | five rows built, falsified and closed; five filed | 998k | 268 | 144 m | $23.13 |
+| breaker | opus-5-6 | high | UX-3010 | review fix: no new High; two Lows, on main too | 69k | 18 | 80.3 m | $0.75 |
 
 ## Breaker Lows
 
@@ -58,3 +61,4 @@ filter must allow. A new relative path costs 0.4 us more, an absolute one 0.1.
 - low · `tools/native_trace/hook.c` · scale · an SA_NODEFER handler on a stack above its thread's that opens K files at each trap does K^3 of them · `K=30: 1,419,390 opens, main 390`
 - low · `tools/native_trace/hook.c` · identity · three processes on one storage refuse each other's blocks and relative opens, said by `dropped` · `61 to 161 of 6,000 paths, main 1,361 to 2,948 unsaid`
 - low · `tools/native_trace/hook.c` · unrun-mode · a fork child's first open under a filter that traps `kcmp` or `mmap`, with a handler that opens a file, is killed, on main too · `trap 312 abs 0 fork: exit 159`
+- low · `tools/native_trace/hook.c` · unrun-mode · a program that owns `strstr`, `getenv` or another libc name the hook's constructor calls, and readies it in a constructor of its own, dies at start, on main too · `tramp.py: exit 132 for 9 names, main 132`

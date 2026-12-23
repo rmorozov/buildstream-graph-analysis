@@ -268,7 +268,7 @@ int main(int argc, char **argv) {
 }
 """
 
-BUILDS = {"whole": [], "small": ["-DOPEN_SLOTS=8"]}
+BUILDS = {"whole": [], "small": ["-DOPEN_SLOTS=8"], "append": ["-DAPPEND_COPY=memcpy"]}
 
 
 @pytest.fixture(scope="module")
@@ -493,7 +493,7 @@ def test_a_lock_left_by_a_jump_ends_no_program(built, tmp_path, how, monkeypatch
     argv = [CC, "-O1", "-w", "-fno-builtin", "-U_FORTIFY_SOURCE", "-rdynamic"]
     subprocess.run([*argv, "-o", tmp_path / "own", tmp_path / "own.c", "-ldl"], check=True)
     monkeypatch.setenv("AT", how)
-    logged = log_of_own(built / "whole.so", tmp_path, 6)
+    logged = log_of_own(built / "append.so", tmp_path, 6)
     assert how != "2" or {f"/no/c{i:02d}" for i in range(100)} <= set(logged)
 
 
@@ -621,6 +621,12 @@ OWN = {
     "strlen": "size_t strlen(const char *s) { size_t n = 0; for (own(); s[n]; n++) {} return n; }\n",
     "memcpy": "void *memcpy(void *d, const void *s, size_t n) { char *a = d; const char *b = s;"
     ' for (open("debug-log", O_RDONLY); n--;) *a++ = *b++; return d; }\n',
+    "memcpy readied": "static void *(*copies)(void *, const void *, size_t);\n"
+    "static void *mine(void *d, const void *s, size_t n) { char *a = d; const char *b = s; while (n--) *a++ = *b++; return d; }\n"
+    "__attribute__((constructor)) static void ready(void) { copies = mine; }\n"
+    "void *memcpy(void *d, const void *s, size_t n) { return copies(d, s, n); }\n"
+    "void *memmove(void *d, const void *s, size_t n) { return copies(d, s, n); }\n"
+    "void *__memcpy_chk(void *d, const void *s, size_t n, size_t all) { return copies(d, s, n); }\n",
     "memset": "static void *(*set)(void *, int, size_t);\n"
     "static void *mine(void *d, int c, size_t n) { for (char *a = d; n--;) *a++ = c; return d; }\n"
     "__attribute__((constructor)) static void ready(void) { set = mine; }\n"
@@ -637,16 +643,18 @@ def test_a_program_that_opens_a_file_in_a_libc_name_of_its_own_lives(built, tmp_
         "#include <fcntl.h>\n#include <stdarg.h>\n#include <stddef.h>\n"
         'int own(void) { return open("/no/debug-log", O_RDONLY) >= 0; }\n'
         f"{OWN[name]}"
-        'int main(void) { char at[8] = "/no/a0"; for (; at[5] < \'z\'; at[5]++) open(at, O_RDONLY); return 6; }\n'
+        'int main(void) { char at[8] = "/no/a0"; for (open("b", O_RDONLY); at[5] < \'z\'; at[5]++) open(at, O_RDONLY); return 6; }\n'
     )
     flags = ["-O0", "-w", "-fno-builtin", "-U_FORTIFY_SOURCE", "-rdynamic"]
     subprocess.run([CC, *flags, "-o", tmp_path / "own", tmp_path / "own.c"], check=True)
     assert "/no/a0" in log_of_own(built / "small.so", tmp_path, 6)
+    assert "/no/a0" not in log_of_own(built / "small.so", tmp_path, 6, opens="")
 
 
-def log_of_own(hook, at, status):
+def log_of_own(hook, at, status, opens="1"):
     env = {k: v for k, v in os.environ.items() if not k.startswith("BST_TRACE")}
-    env |= {"LD_PRELOAD": str(hook), "BST_TRACE_LOG": str(at / "log"), "BST_TRACE_OPENS": "1"}
+    env |= {"LD_PRELOAD": str(hook), "BST_TRACE_LOG": str(at / "log"), "BST_TRACE_OPENS": opens}
+    (at / "log").unlink(missing_ok=True)
     assert subprocess.run([at / "own"], env=env, timeout=60).returncode == status
     return (at / "log").read_text().splitlines()
 
@@ -656,9 +664,9 @@ def test_a_program_that_exports_an_ifunc_the_hook_calls_starts(tmp_path):
     subprocess.run(prebuilt.hook_argv([CC], str(tmp_path / "linked.so")), check=True)
     (tmp_path / "own.c").write_text(
         "#include <fcntl.h>\n#include <stddef.h>\n"
-        "static void *copy(void *d, const void *s, size_t n) { char *a = d; const char *b = s; while (n--) *a++ = *b++; return d; }\n"
-        "static void *(*pick(void))(void *, const void *, size_t) { return copy; }\n"
-        'void *memcpy(void *, const void *, size_t) __attribute__((ifunc("pick")));\n'
+        "static size_t measure(const char *s) { size_t n = 0; while (s[n]) n++; return n; }\n"
+        "static size_t (*pick(void))(const char *) { return measure; }\n"
+        'size_t strlen(const char *) __attribute__((ifunc("pick")));\n'
         'int main(void) { open("/no/a0", O_RDONLY); return 6; }\n'
     )
     argv = [

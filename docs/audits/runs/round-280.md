@@ -8,3 +8,4 @@
 | 280 | breaker | opus-5-6 | UX-3010 | 126k | 23 | 8.2 m | $1.57 | code pass 3: four new Highs, two Mediums, all fixed | a handler that forks was in no cell |
 | 280 | breaker | opus-5-6 | UX-3010 | 354k | 50 | 33.3 m | $3.76 | code passes 4 and 5: four and one new Highs, two Mediums; all fixed but one residual; UX-3101 filed | a handler's stack above, a relative path and END's own calls were each one flag away |
 | 280 | session | opus-5-6 | UX-3010 | 998k | 268 | 144 m | $23.13 | five rows built, falsified and closed; five filed | a guard on a loaded machine found the loss no pass had |
+| 280 | breaker | opus-5-6 | UX-3010 | 69k | 18 | 80.3 m | $0.75 | review fix: no new High; two Lows, on main too | CC flags reach the build and nothing checks its imports under them |

@@ -21,9 +21,9 @@ with no table, writes a block for each open: 100,001 blocks for 5 paths opened 2
 Route:     1. A relative path is joined in one of 16 static pages, each taken by one exchange; with none free, on the stack
               as before, in a function of its own. `getcwd` writes into the same page, and the path is appended there.
            2. The hook formats by hand (`put`), for glibc's `snprintf` takes 1.3 KiB and may be the program's own; it reads `stat` into
-              a smaller buffer; and the constructor calls `memcpy` for nothing, for binding the first name late takes 2.7 KiB
-              where the CPU has AVX-512. The other libc names an open or a block used are loops of its own: a program may own
-              them. (v1 linked it `-z now`; v2 called them all in the constructor: `UX-3010`'s 13 and 29.)
+              a smaller buffer. The libc names an open or a block used are loops of its own, `memcpy` too: binding one late takes
+              2.7 KiB where the CPU has AVX-512, and a program may own it, unready before its constructors. (v1 linked it
+              `-z now`; later ones called all, then `memcpy` alone, in the constructor: `UX-3010`'s 13, 29 and 37.)
            3. The writer's copy of the arena is one static buffer for the process, not one a window: taken by one
               exchange; who does not get it writes the arena itself and marks nothing. A fork child's window is 1 MiB less address space.
            4. A kept lock with no table: `UX-3010`'s 6.
@@ -87,8 +87,8 @@ a leave                   4,160 / 3,712    1,280 / 1,280
 |---|---|
 | always the stack; a page kept; the names bound late | `test_a_relative_path_and_a_leave_need_no_more_stack_than_an_absolute_path` |
 | no page, no path | `test_more_openers_than_pages_lose_no_relative_path[page]` |
-| libc's `snprintf`, `strlen` or `memcpy`; `memset` called at load | `test_a_program_that_opens_a_file_in_a_libc_name_of_its_own_lives` |
+| libc's `snprintf`, `strlen` or `memcpy`; `memcpy` called at load | `test_a_program_that_opens_a_file_in_a_libc_name_of_its_own_lives` |
 | linked `-z now` | `test_a_program_that_exports_an_ifunc_the_hook_calls_starts` |
 
 **Deviation:** v1 linked the hook `-z now`; the code pass found that it ends a program that exports an IFUNC (exit 127), so the
-constructor binds `memcpy` alone instead.
+hook calls no copy of libc's instead (`UX-3010`'s 37).

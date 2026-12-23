@@ -154,6 +154,11 @@ Fifth code pass, on `d70f2153b` (the same reader, the diff alone), **new Highs: 
 36. High · signal · new · An alternate stack of 4 to 7 KiB that starts where the block's own stack ends is within 4 KiB of it: 33 again. A: 256
    bytes. Its Medium, the full-mask handler in `getcwd`, is a residual: said, and nothing tells it from a trap's without a call.
 
+Codex, on `f9283f88c`:
+
+37. Medium · ordering · new · The constructor's empty `memcpy` ran the program's own before its constructor had readied it, also with
+   opens off: exit 139, 6 on main. A: the hook calls no `memcpy`; with opens on main died of it too, and here it lives.
+
 ## Required Fix
 
 The thread goes on recording, or the log says it stopped, and it keeps its own signal mask.

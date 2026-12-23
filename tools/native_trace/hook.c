@@ -249,7 +249,8 @@ static int same_text(const char *a, const char *b) {
     return *a == *b;
 }
 
-/* The same for libc's copies: `to` is no higher than `from` where they overlap. */
+/* The same for libc's copies, which a program may own and ready in a constructor after this one's: `to` is no higher
+ * than `from` where they overlap. */
 static void copy(char *to, const char *from, size_t len) {
     for (size_t i = 0; i < len; i++) {
         to[i] = from[i];
@@ -324,6 +325,10 @@ static unsigned long *slot_of(struct window *w, unsigned long h) {
     return NULL;
 }
 
+#ifndef APPEND_COPY /* a test stops the program inside an append */
+#define APPEND_COPY copy
+#endif
+
 /* By the window's holder. A writer reads whole lines, and a hash never comes before its line. */
 static int keep_line(struct window *w, unsigned long h, const char *path, size_t len) {
     unsigned long *cell = slot_of(w, h);
@@ -335,7 +340,7 @@ static int keep_line(struct window *w, unsigned long h, const char *path, size_t
     if (cell == NULL || at + len + 1 > OPEN_ARENA_BYTES) {
         return 0;
     }
-    memcpy(w->arena + at, path, len);
+    APPEND_COPY(w->arena + at, path, len);
     w->arena[at + len] = '\n';
     __atomic_store_n(&w->arena_used, at + len + 1, __ATOMIC_SEQ_CST);
     __atomic_store_n(cell, IN_ARENA(h), __ATOMIC_RELEASE);
@@ -967,7 +972,7 @@ static void read_jobserver_auth(void) {
         return;
     }
     char value[512];
-    memcpy(value, word, len);
+    copy(value, word, len);
     value[len] = '\0';
     struct stat st;
     int have_ino = 0;
@@ -1213,11 +1218,11 @@ static void write_trace_line(const char *event, int with_rusage) {
         int state = frame_argv(line + head, sizeof(line) - 1 - (size_t)head, &framed);
         char *mark = line + head - strlen("whole cmd=");
         if (state == ARGV_CUT) { /* `cut` is two bytes shorter than `whole` */
-            memcpy(mark, "cut cmd=", 8);
-            memmove(mark + 8, line + head, framed);
+            copy(mark, "cut cmd=", 8);
+            copy(mark + 8, line + head, framed);
             len = (size_t)head - 2 + framed;
         } else if (state == ARGV_UNREAD) {
-            memcpy(mark, "unread cmd=", 11);
+            copy(mark, "unread cmd=", 11);
             len = (size_t)(mark - line) + 11;
         } else {
             len = (size_t)head + framed;
@@ -1239,17 +1244,17 @@ static void write_trace_line(const char *event, int with_rusage) {
             size_t inv_kept = strnlen(inv, room);
             size_t kept = strnlen(element, room - inv_kept);
             len = (size_t)fixed;
-            memcpy(line + len, element, kept);
+            copy(line + len, element, kept);
             len += kept;
-            memcpy(line + len, inv_key, sizeof(inv_key) - 1);
+            copy(line + len, inv_key, sizeof(inv_key) - 1);
             len += sizeof(inv_key) - 1;
-            memcpy(line + len, inv, inv_kept);
+            copy(line + len, inv, inv_kept);
             len += inv_kept;
-            memcpy(line + len, words, words_len);
+            copy(line + len, words, words_len);
             len += words_len;
-            memcpy(line + len, g_start, start_len);
+            copy(line + len, g_start, start_len);
             len += start_len;
-            memcpy(line + len, cut, sizeof(cut) - 1);
+            copy(line + len, cut, sizeof(cut) - 1);
             len += sizeof(cut) - 1;
         }
     }
@@ -1423,7 +1428,8 @@ static int write_lines(const struct held_signals *h, struct window *w, int snaps
     size_t left = used;
     int copied = !snapshot && g_seen != NULL && !__atomic_exchange_n(&g_sent_taken, 1, __ATOMIC_ACQUIRE);
     if (copied) { /* a copy: a process sharing this memory may be reading the arena */
-        lines = memcpy(g_sent, lines, used);
+        copy(g_sent, lines, used);
+        lines = g_sent;
         left = unseen_lines(lines, used, 0);
     }
     unsigned unique = (unsigned)alone;
@@ -2033,8 +2039,6 @@ static int pidns_of(const struct window *w) {
 }
 
 __attribute__((constructor)) static void bst_trace_start(void) {
-    volatile size_t none = 0;
-    memcpy(g_sent, g_sent + 1, none); /* UX-3012: bound here, for the loader takes 3 KiB of the first caller's stack */
     g_trace_log = getenv("BST_TRACE_LOG");
     g_element = getenv("BST_TRACE_ELEMENT");
     g_invocation = getenv("BST_TRACE_INVOCATION");

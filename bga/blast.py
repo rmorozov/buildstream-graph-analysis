@@ -409,7 +409,7 @@ def blast(run_dir, target: str, project_dir: Optional[str] = None, measure: bool
     # UX-341: integer microseconds, kept exact.
     durations = compute_element_durations(_tasks_of(run_dir)) if measure else None
     return {
-        **answer(graph, inventory, target, project_dir, durations),
+        **answer(graph, inventory, target, project_dir, durations, run_dir),
         "read_from": "run",
         "project_targets": None,
     }
@@ -464,7 +464,9 @@ def _elements_staging(inventory: dict, key: tuple) -> set[str]:
     }
 
 
-def answer(graph, inventory: dict, target: str, project_dir: Optional[str], durations: Optional[dict]) -> dict:
+def answer(
+    graph, inventory: dict, target: str, project_dir: Optional[str], durations: Optional[dict], run_dir=None
+) -> dict:
     """The answer over a loaded graph and inventory; `durations=None` is `--no-cost`."""
     measure = durations is not None
     durations = durations or {}
@@ -507,10 +509,10 @@ def answer(graph, inventory: dict, target: str, project_dir: Optional[str], dura
     if not direct and junction is None:
         direct, used, keying, kind, junction = _by_heuristic(inventory, target, project_dir, known, shapes)
     used = used or (shapes[0] if shapes else "element")
-    miss = None
+    miss, read_under = None, None
     if not direct:
-        by_junction = junction and (set(), _junction_miss(junction, used))
-        fed, miss = by_junction or _project_file(target, project_dir, known, used, bool(inventory))
+        by_junction = junction and (set(), _junction_miss(junction, used), None)
+        fed, miss, read_under = by_junction or _project_file(target, project_dir, known, used, bool(inventory), run_dir)
         if fed:
             direct, used, shapes = fed, "include", ["include"] + shapes
 
@@ -565,7 +567,43 @@ def answer(graph, inventory: dict, target: str, project_dir: Optional[str], dura
         "measured": measure,
         # UX-2845: why nothing matched; a reach of 0 beside it is not a measured zero.
         "miss": miss,
+        "read_under": read_under,
     }
+
+
+def _build_options(run_dir) -> tuple[dict, bool]:
+    """`({name: value}, whole)` of the build's own `--option`; not `whole` where the run cannot say what else was set."""
+    try:
+        recorded = json.loads((Path(run_dir) / "graph.json").read_text(encoding="utf-8")).get("cache_fingerprint")
+        tokens = [str(token) for token in recorded["bst_global_options"]]
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return {}, False
+    at = [i for i, token in enumerate(tokens) if token in ("-o", "--option") and i + 2 < len(tokens)]
+    configured = any(token in ("-c", "--config") or token.startswith("--config=") for token in tokens)
+    return {tokens[i + 1]: tokens[i + 2] for i in at}, not configured
+
+
+def _read_under(project, given: dict, whole: bool) -> Optional[str]:
+    """Which project options the include reader used, and whose: another value can give an include other readers."""
+
+    def said(names) -> str:
+        values = {name: project.options[name] for name in names}
+        return ", ".join(f"{n}={','.join(map(str, v)) if isinstance(v, list) else v}" for n, v in values.items())
+
+    if not project.options:
+        return None
+    rest = [name for name in project.options if name not in given]
+    parts = [
+        ("the build's own", [name for name in project.options if name in given]),
+        ("project.conf's default", [name for name in rest if name not in project.host_options]),
+        ("this machine's", [name for name in rest if name in project.host_options]),
+    ]
+    read = "Read under " + "; ".join(f"{whose} {said(names)}" for whose, names in parts if names) + "."
+    if whole and not project.host_options.intersection(rest):
+        return read
+    return (
+        f"{read} The run does not record every option of the build, and under another value other elements can read it."
+    )
 
 
 def _in_project(target: str, project_dir: str) -> str:
@@ -576,49 +614,58 @@ def _in_project(target: str, project_dir: str) -> str:
     return next((path for path in inside if os.path.lexists(os.path.join(root, path))), inside[-1])
 
 
-def _project_file(target, project_dir, known, used, has_inventory) -> tuple[set[str], Optional[str]]:
-    """UX-2845: what the project's own files say of a target no source stages: `(elements, why none)`.
-
-    Churn's reader answers: an include feeds the elements that read it, and no source inventory names one.
-    """
-    from .project_graph import ProjectError, ProjectGraph
-
+def _not_a_file(target, project_dir, used, has_inventory) -> Optional[str]:
+    """Why the project's files are not asked about this target; `None` when they are."""
     if used == "url" and ("://" in target or target.startswith("git@")):
         if not has_inventory:
-            return (
-                set(),
-                "This run carries no source inventory (`bga extract` writes one), so no url can be looked up in it.",
-            )
-        return set(), f"No source in this graph is {target}, so a commit to it re-keys no element here."
+            return "This run carries no source inventory (`bga extract` writes one), so no url can be looked up in it."
+        return f"No source in this graph is {target}, so a commit to it re-keys no element here."
     if used == "element":
-        return (
-            set(),
-            "No element of that name is in this graph. Check the spelling, or pass a path or a repository url.",
-        )
+        return "No element of that name is in this graph. Check the spelling, or pass a path or a repository url."
     ask = f"In the project's checkout, `echo {shlex.quote(target)} | bga churn --diff -` answers it."
     unread = "" if has_inventory else " and no source inventory (`bga extract` writes one)"
     if not project_dir or not os.path.isfile(os.path.join(project_dir, "project.conf")):
-        return (
-            set(),
-            f"A run holds no include and no project.conf{unread}, so it cannot say what {target} re-keys. {ask}",
-        )
-    path = _in_project(target, project_dir)
-    try:
-        project = ProjectGraph(project_dir)
-    except ProjectError as error:
-        return set(), f"The project's files could not be read ({error}), so what {target} re-keys is unknown."
-    from .churn import why_not_judged
+        return f"A run holds no include and no project.conf{unread}, so it cannot say what {target} re-keys. {ask}"
+    return None
 
+
+def _project_file(
+    target, project_dir, known, used, has_inventory, run_dir
+) -> tuple[set[str], Optional[str], Optional[str]]:
+    """UX-2845: what the project's own files say of a target no source stages: `(elements, why none, options read)`.
+
+    Churn's reader answers: an include feeds the elements that read it, and no source inventory names one.
+    """
+    from .churn import why_not_judged
+    from .project_graph import ProjectError, ProjectGraph
+
+    if why := _not_a_file(target, project_dir, used, has_inventory):
+        return set(), why, None
+    path = _in_project(target, project_dir)
+    given, whole = _build_options(run_dir)
+    try:
+        project = ProjectGraph(project_dir, given)
+    except ProjectError as error:
+        return set(), f"The project's files could not be read ({error}), so what {target} re-keys is unknown.", None
+    under = _read_under(project, given, whole)
     fed = project.fed_by([path])
     if fed & known:
-        return fed & known, None
+        return fed & known, None, under
     if why := why_not_judged([path], project):
-        return set(), f"{path} is {why}: a change to it can re-key every element, and bga does not judge which."
+        return set(), f"{path} is {why}: a change to it can re-key every element, and bga does not judge which.", None
     if fed:
-        return set(), f"{plural(len(fed), 'element')} of the project read {path}, none of them in this graph."
+        return set(), f"{plural(len(fed), 'element')} of the project read {path}, none of them in this graph.", under
     if not os.path.lexists(os.path.join(project_dir, path)):
-        return set(), f"{target} was not found: no file, element or source here has that name. Check the spelling."
-    return set(), f"No element file reads {path} and no source stages it, so a change to it re-keys no element here."
+        return (
+            set(),
+            f"{target} was not found: no file, element or source here has that name. Check the spelling.",
+            None,
+        )
+    return (
+        set(),
+        f"No element file reads {path} and no source stages it, so a change to it re-keys no element here.",
+        under,
+    )
 
 
 def _by_depth(direct, reachable, successors, kinds, durations) -> list[dict]:
@@ -750,7 +797,7 @@ def _read_from(answer: dict) -> list[str]:
 
 def _miss_lines(answer: dict) -> list[str]:
     """The answer when nothing matched: why, and never that the target rebuilds nothing (UX-2845)."""
-    lines = [f"  {answer['miss']}"]
+    lines = [f"  {said}" for said in (answer['miss'], answer.get('read_under')) if said]
     if answer.get('did_you_mean'):
         lines.append(f"  Did you mean {', '.join(answer['did_you_mean'])}?")
     return lines
@@ -784,6 +831,8 @@ def format_blast_text(answer: dict) -> str:
         f"  Rebuilds {sources_mod.format_kind_split(answer['building_count'], answer['assembling_count'])}"
         f" of {answer['element_count']} in {'the project' if answer.get('read_from') == 'project' else 'this build'}",
     ]
+    if answer.get('read_under'):
+        lines.append(f"  {answer['read_under']}")
     if answer.get('upstream_building_count'):
         lines.append(
             f"  Built on {plural(answer['upstream_building_count'], 'upstream element')} that build, "

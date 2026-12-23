@@ -58,10 +58,10 @@ def even_shift(rows: list[dict]) -> tuple[Optional[float], int]:
     return _ratio(slowest), len(slowest)
 
 
-def _control(kept: list[dict], timed: list[dict], settings_moved: bool) -> tuple[Optional[float], Optional[str]]:
+def _control(kept: list[dict], timed: list[dict], settings: Optional[str]) -> tuple[Optional[float], Optional[str]]:
     """`(ratio, None)` where same-key elements measured the machine, else `(None, why not)`."""
-    if settings_moved:
-        return None, 'settings-moved'
+    if settings:
+        return None, settings
     if timed and len(kept) == len(timed):
         return None, 'nothing-rekeyed'
     if len(kept) < MIN_N:
@@ -72,7 +72,7 @@ def _control(kept: list[dict], timed: list[dict], settings_moved: bool) -> tuple
     return (ratio, None) if _one_way(kept) else (None, 'no-shared-shift')
 
 
-def decide(mode: Optional[str], rows: list[dict], hosts_differ: bool, settings_moved: bool) -> dict:
+def decide(mode: Optional[str], rows: list[dict], hosts_differ: bool, settings: Optional[str]) -> dict:
     """What the verdict reads the total against. `mode` is the switch, `None` when it was not passed."""
     timed = _timed(rows)
     kept = [r for r in timed if r.get('same_key')]
@@ -87,7 +87,7 @@ def decide(mode: Optional[str], rows: list[dict], hosts_differ: bool, settings_m
         withheld = None if ratio is not None else 'no-shared-shift'
     else:
         basis = 'same-key'
-        ratio, withheld = _control(kept, timed, settings_moved)
+        ratio, withheld = _control(kept, timed, settings)
     return {
         'mode': mode or 'proven',
         'judges_gate': mode is not None,
@@ -130,4 +130,6 @@ def undecided(shift: dict) -> str:
         return "every timed element kept its cache key, so it is the machine or a setting, not the project"
     if shift['withheld'] == 'settings-moved':
         return f"the runs' builders or max-jobs differ, so the machine cannot be told apart; {switch}"
+    if shift['withheld'] == 'settings-unknown':
+        return f"a run does not record its builders and max-jobs, so a setting may be the cause; {switch}"
     return f"{kept} of the {timed} timed elements kept their cache key, too few to tell which; {switch}"

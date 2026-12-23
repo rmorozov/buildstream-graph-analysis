@@ -76,3 +76,6 @@ beside a median of x1.140 and a total of x1.135.
 Deviation: without a control group an even slowdown on one host class still reads REGRESSED, beside the line; the
 Required Fix asked for no verdict there, and no evidence supports one. No capture at hand has a control group on one
 host class, so that path is held by the fixture alone.
+
+After review: two runs that record no builders or max-jobs compared as equal, so an unrecorded change of settings could be
+called the machine's. `proven` now takes nothing out there and says so (`settings-unknown`); without it: 3 failed.

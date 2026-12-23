@@ -72,3 +72,7 @@ All five read "Touching it rebuilds nothing here." before.
 | `project.conf` is treated as any file | 1 failed, 7 passed |
 
 Deviation: the include is read as the project is now, not as it was when the run was captured, and the guide says so.
+
+After review: the include reader took `project.conf`'s defaults whatever the build passed. It now takes the build's own
+`--option` from the graph's record, and `read_under` names every value and whose it is. The file prints `17 passed`
+beside the 19 of `UX-2850`'s; reading with the defaults again: 5 failed; saying nothing of an unrecorded option: 4 failed.

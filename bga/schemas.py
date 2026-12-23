@@ -1718,6 +1718,8 @@ _BLAST_OPTIONAL = {
     "upstream_building_count": "integer",
     # `UX-2845`: why nothing matched, as one sentence; `null` when something did.
     "miss": "string",
+    # `UX-2845`: the project options an include's readers were found under; `null` where none is declared or asked.
+    "read_under": "string",
 }
 
 
@@ -6681,7 +6683,7 @@ _COMPARE_HINTS = {
             },
             "withheld": {
                 "description": "Why nothing was taken out: `asked-never`, `few-same-key`, `nothing-rekeyed`, "
-                "`settings-moved`, `machine-still`, `few-timed` or `no-shared-shift`; `null` when something was."
+                "`settings-moved`, `settings-unknown`, `machine-still`, `few-timed` or `no-shared-shift`; `null` when something was."
             },
             "same_key_ratio": {
                 QUANTITY: "ratio",

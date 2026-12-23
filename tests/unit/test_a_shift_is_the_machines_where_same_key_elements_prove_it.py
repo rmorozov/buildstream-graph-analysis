@@ -18,8 +18,10 @@ def _scaled(factor, **overrides):
     return {uid: round(dur * overrides.get(uid.split(".")[0], factor)) for uid, dur in BASE.items()}
 
 
-def _pair(tmp_path, candidate, host=HOST_A, base=BASE, kept=(), builders=2):
-    """Two runs of one project; `kept` elements have the same cache key in both, the others were re-keyed."""
+def _pair(tmp_path, candidate, host=HOST_A, base=BASE, kept=(), settings=((2, 2), (4, 4))):
+    """Two runs of one project; `kept` elements have the same cache key in both, the others were re-keyed.
+
+    `settings` is each side's builders, then each side's max-jobs; `None` is not recorded."""
     runs = _run(tmp_path, "base", base, HOST_A), _run(tmp_path, "cand", candidate, host)
     for side, run in enumerate(runs):
         path = pathlib.Path(run) / "graph.json"
@@ -27,8 +29,10 @@ def _pair(tmp_path, candidate, host=HOST_A, base=BASE, kept=(), builders=2):
         for element in graph["elements"]:
             element["cache_key"] = element["uid"] if element["uid"] in kept else f"{element['uid']}-{side}"
         path.write_text(json.dumps(graph))
-    context = pathlib.Path(runs[1]) / "run-context.json"
-    context.write_text(json.dumps(json.loads(context.read_text()) | {"resource_capacities": {"PROCESS": builders}}))
+    for run, builders, jobs in zip(runs, *settings):
+        path = pathlib.Path(run) / "run-context.json"
+        context = json.loads(path.read_text()) | {"max_jobs": builders, "native_max_jobs": jobs}
+        path.write_text(json.dumps(context | {"resource_capacities": {"PROCESS": builders} if builders else {}}))
     return runs
 
 
@@ -79,7 +83,12 @@ def test_a_change_beyond_the_machines_shift_is_still_judged(tmp_path):
     [
         ({"kept": KEPT[:4]}, "few-same-key", "4 of the 12 timed elements kept their cache key, too few to tell which"),
         ({"kept": list(BASE)}, "nothing-rekeyed", "it is the machine or a setting, not the project"),
-        ({"kept": KEPT, "builders": 3}, "settings-moved", "builders or max-jobs differ"),
+        ({"kept": KEPT, "settings": ((2, 3), (4, 4))}, "settings-moved", "builders or max-jobs differ"),
+        ({"kept": KEPT, "settings": ((2, 2), (4, 8))}, "settings-moved", "builders or max-jobs differ"),
+        ({"kept": KEPT, "settings": ((None, None), (4, 4))}, "settings-unknown", "does not record its builders"),
+        ({"kept": KEPT, "settings": ((2, 2), (None, None))}, "settings-unknown", "does not record its builders"),
+        ({"kept": KEPT, "settings": ((2, 2), (4, None))}, "settings-unknown", "does not record its builders"),
+        ({"kept": KEPT, "settings": ((2, 3), (4, None))}, "settings-moved", "builders or max-jobs differ"),
     ],
 )
 def test_an_even_shift_nothing_explains_keeps_the_totals_verdict(tmp_path, options, withheld, said):

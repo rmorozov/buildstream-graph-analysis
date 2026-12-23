@@ -594,16 +594,24 @@ def _common_rows(
     ]
 
 
-def _settings(run_dir: Path) -> Optional[tuple]:
-    """Builders and max-jobs as the run recorded them, or `None` where its context cannot be read."""
+def _settings(run_dir: Path) -> tuple:
+    """Builders and max-jobs as the run recorded them, each `None` where it did not."""
     from .ingest.loader import load_run_context
 
     path = Path(run_dir) / 'run-context.json'
     try:
         context = load_run_context(path if path.exists() else Path(run_dir) / 'run_context.json')
     except (OSError, ValueError):
-        return None
-    return context.resource_capacities, context.max_jobs, context.native_max_jobs
+        return None, None
+    return (context.resource_capacities or {}).get('PROCESS') or context.max_jobs, context.native_max_jobs
+
+
+def _settings_withhold(baseline_dir: Path, candidate_dir: Path) -> Optional[str]:
+    """Why the runs' settings leave the machine's part unproven: they differ, or a run does not record them."""
+    pairs = list(zip(_settings(baseline_dir), _settings(candidate_dir)))
+    if any(None not in pair and pair[0] != pair[1] for pair in pairs):
+        return 'settings-moved'
+    return 'settings-unknown' if any(None in pair for pair in pairs) else None
 
 
 def _is_host_speed(
@@ -1305,7 +1313,7 @@ def _compare_results(
     candidate_dependencies: Optional[list] = None,
     baseline_dependencies: Optional[list] = None,
     discount_shift: Optional[str] = None,
-    settings_moved: bool = False,
+    settings: Optional[str] = None,
 ) -> ComparisonResult:
     baseline_metrics = _numeric_metrics(baseline_result)
     candidate_metrics = _numeric_metrics(candidate_result)
@@ -1496,7 +1504,7 @@ def _compare_results(
         discount_shift,
         _common_rows(baseline_result, candidate_result, baseline_elements, candidate_elements),
         hosts_differ=host_comparison['status'] == 'different',
-        settings_moved=settings_moved,
+        settings=settings,
     )
 
     if failed_run_details:
@@ -1951,7 +1959,7 @@ def compare_runs(
         candidate_dependencies=candidate_dependencies,
         baseline_dependencies=baseline_dependencies,
         discount_shift=options.get('discount_shift'),
-        settings_moved=_settings(baseline_dir) != _settings(candidate_dir),
+        settings=_settings_withhold(baseline_dir, candidate_dir),
     )
     if comparison.verdict_kind != 'not_comparable':
         comparison.findings_diff = findings_diff(baseline_result, candidate_result, baseline_dir, baseline_runs)

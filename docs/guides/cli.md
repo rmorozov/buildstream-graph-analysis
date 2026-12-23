@@ -1297,6 +1297,8 @@ A file no source stages is looked up in the project beside the run: an
 and `project.conf` says that it can re-key every element. A run holds neither, so
 without the project the answer names `bga churn --diff`; a path that exists
 nowhere is reported as not found (`UX-2845`).
+Where the project declares options, the answer names the values it read the files under: the build's own `--option` where
+the run records them, else `project.conf`'s defaults, with a line saying that another value can give other readers.
 
 With `--no-cost` and **no snapshot yet**, the graph and the inventory come
 from the project itself — `bst show` on `--target`, else the project's
@@ -1423,7 +1425,7 @@ bga compare before/run after/run --discount-shift=always
 ```
 
 Under `proven` nothing is taken out where fewer than five timed elements kept their key, where all of them did, where the
-runs' builders or max-jobs differ, or where the same-key elements stood still. The verdict is then the total's, and a line
+runs' builders or max-jobs differ or are not recorded, or where the same-key elements stood still. The verdict is then the total's, and a line
 gives the shared shift and the reason. Runs from two hosts are read against the median element ratio unless `never` is
 passed. **A gate follows the switch only when the switch is passed**: without it `--fail-on-regression` reads the total
 alone. `--format json` carries the decision as `shift_discount`: `mode`, `judges_gate` (the switch was passed), `basis`

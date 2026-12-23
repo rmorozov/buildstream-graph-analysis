@@ -92,3 +92,65 @@ def test_without_the_project_the_run_says_it_cannot_tell(run, tmp_path):
     for target in ("elements/include/linux.yml", "project.conf"):
         text = format_blast_text(blast_answer(str(alone), target))
         assert "it cannot say" in text and f"echo {target} | bga churn --diff -" in text, text
+
+
+CONDITIONAL = """name: small
+min-version: 2.0
+element-path: elements
+options:
+  feature: {type: bool, default: false, description: d}
+  target: {type: arch, values: [x86_64, aarch64, riscv64], description: d}
+"""
+UNRECORDED = "The run does not record every option of the build"
+
+
+def _optional(run, tokens):
+    """`kernel.bst` reads the include only without `feature`; the graph records `tokens`, or nothing for `None`."""
+    project = run.parents[3]
+    (project / "project.conf").write_text(CONDITIONAL)
+    (project / "elements/kernel.bst").write_text(
+        "kind: manual\n(?):\n- not feature:\n    (@): elements/include/linux.yml\n"
+    )
+    if tokens is not None:
+        graph = json.loads((run / "graph.json").read_text())
+        graph["cache_fingerprint"] = {"bst_global_options": tokens}
+        (run / "graph.json").write_text(json.dumps(graph))
+    return blast_answer(str(run), "elements/include/linux.yml")
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("tokens", "readers", "said", "whole"),
+    [
+        (None, ["kernel.bst", "tool.bst"], "project.conf's default feature=False", False),
+        ([], ["kernel.bst", "tool.bst"], "project.conf's default feature=False", False),
+        (["-o", "feature", "true"], ["tool.bst"], "the build's own feature=True", False),
+        (
+            ["--option", "feature", "true", "-o", "target", "riscv64"],
+            ["tool.bst"],
+            "feature=True, target=riscv64",
+            True,
+        ),
+        (["-o", "target", "riscv64"], ["kernel.bst", "tool.bst"], "project.conf's default feature=False", True),
+        (["-c", "u.conf", "-o", "target", "riscv64"], ["kernel.bst", "tool.bst"], "own target=riscv64", False),
+    ],
+)
+def test_an_include_is_read_under_the_builds_options_or_says_whose(run, tokens, readers, said, whole):
+    answer = _optional(run, tokens)
+    assert answer["direct_elements"] == readers
+    for text in (format_blast_text(answer), _on_the_page(answer)):
+        assert said in text and (UNRECORDED in text) is not whole, text
+
+
+def test_an_include_that_only_another_option_reads_is_no_unqualified_zero(run):
+    (run.parents[3] / "elements/tool.bst").write_text("kind: manual\n")
+    answer = _optional(run, ["-o", "feature", "true"])
+    assert "No element file reads" in answer["miss"] and "own feature=True" in format_blast_text(answer)
+
+
+def test_an_option_the_project_no_longer_declares_is_a_refusal(run):
+    assert "declares no such option" in _optional(run, ["-o", "gone", "true"])["miss"]
+
+
+def test_a_project_without_options_says_nothing_of_them(run):
+    assert blast_answer(str(run), "elements/include/linux.yml")["read_under"] is None

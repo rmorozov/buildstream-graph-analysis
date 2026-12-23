@@ -352,6 +352,7 @@ class Client:
         self.hosted = False  # UX-1828: the second stream moves it, never `_next_move`'s draws
         self.pooled = True  # False: a make's own FIFO, no token of the pool's
         self.paid = 0  # tokens its element's exit refunded while it held them
+        self.lost = 0  # UX-2731: tokens it died with
         self.unrowed = False  # that exit's broker had read no row naming it
         self.family = [self]  # the holds of one process: it dies with all of them
         self.booked = 0  # tokens its acquire row names
@@ -657,6 +658,7 @@ class Harness:
         self.closing, self.close_sites, self.close_interrupts = False, 0, set()
         self.report, self.snapshots, self.reported = None, [], False  # snapshots: (bytes or None, generation)
         self.gen, self.row_gen, self.interrupted_loops = {}, {}, set()  # path -> truncates and rotates; row -> its gen
+        self.quiet = collections.Counter()  # UX-2731: units with a dead holder's loss, by the residual that excuses it
         self.stops, self.landed, self.shutdown, self.stopper = {}, collections.Counter(), None, None
         self._patch(monkeypatch)
         self._build(admission and not solo)
@@ -2155,6 +2157,7 @@ class Harness:
             else:
                 self.x_lost += owed
         client.zombie = client.zombie or client.alive  # a sandbox's until its parent reaps it, or the sandbox ends
+        client.lost += owed if client.pooled else 0
         client.held, client.paid, client.state = 0, 0, "dead"
         for other in client.family:
             if other.alive:
@@ -2645,6 +2648,56 @@ class Harness:
         if client.alive:
             self.give_back(client, mint=mint)
 
+    def quiet_check(self, rounds=15):
+        """UX-2731: nothing failing and nobody moving, each dead holder's token comes home but by a named residual."""
+        self._complete_torn()
+        for path in (self.ledger, self.decisions, getattr(self, "requests", None)):
+            if self.gen.get(path) and not os.path.exists(path):
+                self.file_fault(path, "create")  # the writer's next open
+        for client in self.clients:
+            if client.zombie and not client.alive:
+                self.reap(client)
+        for key, box in self.sandboxes.items():
+            if box.state == "zombie":
+                self.reap_sandbox(key)
+        for _ in range(rounds):
+            self.clock += 1.5  # past every worker's interval and the pid map's refresh
+            for name in sorted(self.actors):
+                if not self.actors[name].done and name != "report":
+                    self.tick(name)
+        for unit, lost in self.loss.items():
+            unpaid = lost - self.refund.get(unit, 0)
+            if unit[0] == "E":  # a minted byte in its proxy stood in for a lost one
+                unpaid -= max(0, self.minted_in.get(unit[1], 0) - self.surplus_in[unit[1]])
+            waits = self._residuals(unit)
+            self.quiet.update(waits or {"owed": lost})
+            if unpaid > sum(waits.values()):
+                raise Violation(
+                    f"at quiet {unpaid} of {lost} tokens {unit}'s dead held never came home; {waits} may wait"
+                )
+
+    def _residuals(self, unit):
+        """`{why: tokens}` of a unit's dead holders that may wait for the stop, each a documented reason."""
+        clients, host = [c for c in self.clients if c.unit == unit], {str(pid) for pid in self._host_pids()}
+        boxes = [b for b in self.sandboxes.values() if unit == ("E", b.element)]
+        reused = [c for c in clients if {c.inv, "" if c.start or c.pidns != HOST_NS else str(c.pid)} & host]
+        waits = collections.Counter()
+        if (
+            boxes
+            and not any(c.hosted for c in reused)
+            and not self.broker._decisions_at.restarts  # UX-1656: a live sandbox's row may be lost
+            and not any(b.state in ("running", "fallback") for b in boxes)
+        ):
+            return waits  # every process of it is gone: its proxy's drain names what is missing, row or no row
+        if (self.broker or self.controller)._holders.restarts:
+            return {"UX-1642: the ledger started over": self.loss[unit]}
+        for client in clients:
+            if client in reused:
+                waits["UX-1451: its pid is another process's"] += client.lost
+            elif client.erased or client.released or client.acquired != 1:
+                waits["UX-2083: no row names it"] += client.lost
+        return +waits
+
     def end_build(self):
         """bst exits: every sandbox exits and is reaped, a host wrapper finishes or dies (a zombie stays one)."""
         self._complete_torn()  # the write in flight returns first
@@ -2817,7 +2870,7 @@ def _summary_open(holds, ids):
     return named
 
 
-def walk(tmp_path, monkeypatch, seed, steps=300, scheduler=False, rule=False, wrap_mint=False):
+def walk(tmp_path, monkeypatch, seed, steps=300, scheduler=False, rule=False, wrap_mint=False, quiet=False):
     """One seed: `steps` seeded steps, the build's end, stop under faults, close; checked throughout. UX-2213:
     `scheduler`, bst patched beside them - solo, as `--bst-patch` refuses `--plan` and admission. UX-2140: `rule`.
     UX-2236: `wrap_mint`, a wrapper's refund at the final audit mints one byte."""
@@ -2841,6 +2894,8 @@ def walk(tmp_path, monkeypatch, seed, steps=300, scheduler=False, rule=False, wr
             if step == report_at:
                 harness.start_report()
             harness.step()
+        if quiet:  # UX-2731: before the build's end, which pays every dead holder
+            harness.quiet_check()
         harness.end_build()
         for _ in range(harness.rng.randint(0, 20)):
             harness.step(world=False)
@@ -2873,13 +2928,13 @@ def walk(tmp_path, monkeypatch, seed, steps=300, scheduler=False, rule=False, wr
     return harness
 
 
-def sweep(first, last, landed=None):
+def sweep(first, last, landed=None, **how):
     """`walk` over seeds `first` to `last - 1`: `(seed, the error)` for each one red; each fault landed, counted."""
     red, landed = [], collections.Counter() if landed is None else landed
     for seed in range(first, last):
         with tempfile.TemporaryDirectory() as tmp, pytest.MonkeyPatch.context() as patch:
             try:
-                landed.update(walk(pathlib.Path(tmp), patch, seed).landed)
+                landed.update(walk(pathlib.Path(tmp), patch, seed, **how).landed)
             except AssertionError as exc:
                 landed.update(getattr(getattr(exc, "harness", None), "landed", {}))
                 red.append((seed, f"{type(exc).__name__}: {str(exc).split('; last')[0]}"))
@@ -2887,13 +2942,13 @@ def sweep(first, last, landed=None):
 
 
 def main(argv):
-    """`FIRST LAST [--release UX-NNNN]... [--landed]`: the red seeds, and the rows kept out by name; 1 on any red."""
+    """`FIRST LAST [--release UX-NNNN]... [--landed] [--quiet]`: the red seeds, and the rows kept out by name; 1 on any red."""
     first, last, *flags = argv
     for i, flag in enumerate(flags):
         if flag == "--release":
             Harness.kept_out = Harness.kept_out - {flags[i + 1]}
     counts = collections.Counter()
-    found = sweep(int(first), int(last), counts)
+    found = sweep(int(first), int(last), counts, **({"quiet": True} if "--quiet" in flags else {}))
     print(f"{len(found)} red of {int(last) - int(first)}")
     for seed, error in found:
         print(seed, error)
@@ -2903,5 +2958,5 @@ def main(argv):
     return 1 if found else 0
 
 
-if __name__ == "__main__":  # python3 -m tests.jobserver_harness FIRST LAST [--release UX-NNNN]... [--landed]
+if __name__ == "__main__":  # python3 -m tests.jobserver_harness FIRST LAST [--release UX-NNNN]... [--landed] [--quiet]
     sys.exit(main(sys.argv[1:]))

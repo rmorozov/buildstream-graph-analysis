@@ -4,7 +4,7 @@
 
 **Low:** `tools/bst_native_build_tracer.py` · signal
 
-**Guard:** none yet - `tests/unit/test_the_sleep_lock_stands_beside_the_build.py` is where it goes
+**Guard:** `tests/unit/test_a_capture_reports_its_own_build.py`
 
 ## Motivation
 
@@ -17,6 +17,10 @@ under the same path and class is a different defect.
 surfaces: `run_traced_build`'s interrupted path in `tools/bst_native_build_tracer.py`
 inputs: SIGINT in the lock wait, SIGINT as the pool opens, SIGINT during the build
 gap: `Owner.began` knows that no build was started and the message does not ask it
+
+## Decision
+
+Designed with [UX-2803](UX-2803-an-old-invocation-log-is-reported-as-this-builds.md), whose Decision and Attacks cover this row.
 
 ## Required Fix
 

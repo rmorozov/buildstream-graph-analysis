@@ -1,0 +1,273 @@
+"""UX-2803, UX-2800, UX-2802: a capture that started no `bst` changes no file an earlier one left, and one that did leaves
+at each named path its own record or none, and reads no other."""
+
+import json
+import pathlib
+import shutil
+import signal
+import subprocess
+
+import pytest
+
+from tests.capture_cells import FULL_LOG, WRAPPERS, Cell
+from tools import bst_native_build_tracer as tracer
+
+INT = signal.SIGINT
+OLD_ROW = json.dumps({"invocation_id": "s1", "element": "old.bst", "spine_traced": True}) + "\n"
+NEW_ROW = OLD_ROW.replace("old.bst", "new.bst")
+NAMED = {
+    "--invocation-log": "inv",
+    "--argv-log": "argv",
+    "--raw-log": "raw",
+    "--cpu-samples": "cpu",
+    "--host-samples": "host",
+}
+#: An inhibitor that never answers: the wait before the build starts.
+HANGS = '#!/bin/sh\ntrap "" TERM\n: > "$CELL_MARK.asked"\nexec sleep 100\n'
+LONG_WAIT = "from tools import bst_run_wrapped\nbst_run_wrapped.LOCK_WAIT_S = 1000.0\n"
+POOL_IS_FULL = """
+def full(self): raise OSError(errno.ENOSPC, "No space left on device")
+lifecycle.Pool.__enter__ = full
+"""
+READ_ONLY = 'mount --bind "$1" "$1" && mount -o remount,ro,bind "$1" && shift && exec "$@"'
+ROW_THEN_BUILD = f"#!/bin/sh\necho '{NEW_ROW.strip()}' >> \"$BST_TRACE_INVOCATION_LOG\"\nbst build core.bst\n"
+BSTS_FIRST_LINE_REFUSED = FULL_LOG.replace("self.lines > 4", "self.lines > 2")
+FIRST_LINE_REFUSED = FULL_LOG.replace("self.lines > 4", "self.lines > 0")
+
+
+def _may_mount() -> bool:
+    argv = ["unshare", "-Urm", "sh", "-c", "mount -t tmpfs none /mnt"]
+    return bool(shutil.which("unshare")) and subprocess.run(argv, capture_output=True).returncode == 0
+
+
+needs_mount = pytest.mark.skipif(
+    not _may_mount(), reason="this host refuses an unprivileged user namespace (unshare -Urm)"
+)
+
+
+def _cell(tmp_path, seeded=True, inhibit=False, **kw) -> tuple:
+    """A capture whose every named output is there already, with an earlier build's rows; `(cell, {path: its text})`."""
+    old = tmp_path / "old"
+    old.mkdir()
+    extra = [word for flag, name in NAMED.items() for word in (flag, str(old / name))]
+    cell = Cell(tmp_path, extra=(*extra, *(["--inhibit"] if inhibit else [])), **{"CELL_SECONDS": "0.1", **kw})
+    if inhibit:
+        for name in ("gnome-session-inhibit", "systemd-inhibit"):
+            (cell.where / "bin" / name).write_text(HANGS)
+            (cell.where / "bin" / name).chmod(0o755)
+    paths = [*(old / name for name in NAMED.values()), old / "inv.recc.jsonl", cell.log, cell.out]
+    paths[len(NAMED)] = pathlib.Path(tracer.recc_cost.sidecar_path(str(old / "inv")))
+    paths += [
+        pathlib.Path(f"{cell.out}.jobserver_{name}") for name in ("ledger.jsonl", "status.json", "broker_status.json")
+    ]
+    for path in paths if seeded else ():
+        path.write_text(OLD_ROW * 3)
+    return cell, {path: path.read_text() for path in paths if seeded}
+
+
+def _untouched(earlier: dict) -> None:
+    assert {path.name: path.read_text() if path.exists() else None for path in earlier} == {
+        path.name: text for path, text in earlier.items()
+    }
+
+
+@pytest.mark.parametrize("wrapper", [None, WRAPPERS["wrapper"]], ids=["direct", "script"])
+def test_a_build_with_no_sandbox_reads_no_earlier_row(tmp_path, wrapper):
+    cell, earlier = _cell(tmp_path, wrapper=wrapper)
+    with cell:
+        cell.start()
+        assert cell.wait() == 0, cell.said()
+        report = json.loads(cell.out.read_text())
+        assert report.get("spine_policy") is None and "old.bst" not in json.dumps(report)
+        assert not report.get("lost_records")
+        assert not (tmp_path / "old" / "inv").exists() and not (tmp_path / "old" / "argv").exists()
+        ours = [path for path in earlier if wrapper is None or "jobserver" not in path.name]
+        assert not [path for path in ours if path.exists() and "old.bst" in path.read_text()]
+
+
+def test_its_own_rows_replace_them(tmp_path):
+    cell, _earlier = _cell(tmp_path, wrapper=ROW_THEN_BUILD)
+    with cell:
+        cell.start()
+        assert cell.wait() == 0, cell.said()
+        assert (tmp_path / "old" / "inv").read_text() == NEW_ROW
+        assert json.loads(cell.out.read_text())["spine_policy"]["sandboxes"] == 1
+
+
+@needs_mount
+@pytest.mark.parametrize("wrapper", [None, ROW_THEN_BUILD], ids=["no row", "a row"])
+def test_an_earlier_log_that_will_not_go_is_named_and_not_read(tmp_path, wrapper):
+    cell, _earlier = _cell(tmp_path, wrapper=wrapper)
+    for flag in ("--raw-log", "--cpu-samples", "--host-samples"):
+        cell.argv[cell.argv.index(flag) + 1] = str(cell.where / flag.strip("-"))
+    cell.argv = ["unshare", "-Urm", "sh", "-c", READ_ONLY, "sh", str(tmp_path / "old"), *cell.argv]
+    with cell:
+        cell.start()
+        assert cell.wait() == 1, cell.said()
+        report = json.loads(cell.out.read_text())
+        assert report.get("spine_policy") is None and "old.bst" not in json.dumps(report)
+        assert report["lost_records"] == ["argv", "inv"]
+        assert f"lost: {tmp_path / 'old' / 'inv'}: Read-only" in cell.said().replace("[Errno 30] ", "")
+
+
+def _stopped_in_the_wait(cell) -> None:
+    cell.start()
+    cell.built(".asked")
+    cell.kill(INT)
+    assert cell.wait() == 128 + INT and not cell.mark.exists()
+    assert "partial build" not in cell.said() and "Traceback" not in cell.said()
+    assert "Interrupted before the build started (SIGINT)" in cell.said() and cell.left() == {}
+
+
+@pytest.mark.parametrize("log", [True, False], ids=["logged", "no log"])
+def test_a_ctrl_c_in_the_wait_for_a_lock_is_no_partial_build(tmp_path, log):
+    cell, earlier = _cell(tmp_path, inhibit=True, patch=LONG_WAIT, log=log)
+    with cell:
+        _stopped_in_the_wait(cell)
+        _untouched(earlier)
+
+
+def test_nor_is_one_while_a_script_waits_for_it(tmp_path):
+    """The lock is its shim's there, and the log that shim made says nothing of a build."""
+    patch = "from tools import bst_run_wrapped as w\nwrite = w.write_bst_shim\ndef longer(where, *told):\n    path = write(where, *told)\n"
+    patch += "    text = open(path).read().replace('sys.exit(shim_main', 'import tools.bst_run_wrapped as w\\nw.LOCK_WAIT_S = 1000.0\\nsys.exit(shim_main')\n"
+    patch += "    open(path, 'w').write(text)\n    return path\nw.write_bst_shim = longer\n"
+    cell, _earlier = _cell(tmp_path, inhibit=True, patch=patch, wrapper=WRAPPERS["wrapper"], seeded=False)
+    with cell:
+        _stopped_in_the_wait(cell)
+        assert not cell.out.exists() and not cell.log.exists()
+        assert not list((tmp_path / "old").iterdir()), "nothing was left behind"
+
+
+@pytest.mark.parametrize("after", [False, True], ids=["before the pool opens", "once it is open"])
+def test_a_ctrl_c_as_the_pool_opens_starts_no_build(tmp_path, after):
+    cell, earlier = _cell(tmp_path, patch=f'hit(lifecycle.Pool, "__enter__", {int(INT)}, after={after})')
+    with cell:
+        cell.start()
+        assert cell.wait() == 128 + INT and not cell.mark.exists(), cell.said()
+        assert "partial build" not in cell.said() and "Interrupted before the build started" in cell.said()
+        _untouched(earlier)
+
+
+@pytest.mark.parametrize("seeded", [True, False])
+def test_a_pool_that_cannot_open_costs_no_earlier_file(tmp_path, seeded):
+    cell, earlier = _cell(tmp_path, seeded=seeded, patch=POOL_IS_FULL)
+    with cell:
+        cell.start()
+        assert cell.wait() == 1 and not cell.mark.exists() and "No space left on device" in cell.said()
+        _untouched(earlier)
+        assert seeded or not list((tmp_path / "old").iterdir()) and not cell.log.exists()
+
+
+def _runs(cell) -> list:
+    return list((cell.project / ".bga" / "runs").glob("*"))
+
+
+SHIMS_LOG_REFUSED = """
+from tools import bst_run_wrapped as w
+write = w.write_bst_shim
+def refusing(where, *told):
+    path = write(where, *told)
+    text = open(path).read().replace("sys.exit(shim_main", "import errno, tools.bst_run_wrapped as w\\n"
+        "def no(self, line, wait): raise OSError(errno.ENOSPC, 'No space left on device')\\n"
+        "w._Log.write = no\\nsys.exit(shim_main")
+    open(path, "w").write(text)
+    return path
+w.write_bst_shim = refusing
+"""
+
+
+@pytest.mark.parametrize("wrapper", [None, WRAPPERS["wrapper"]], ids=["direct", "script"])
+def test_a_log_refused_at_its_first_line_leaves_no_snapshot(tmp_path, wrapper):
+    patch = SHIMS_LOG_REFUSED if wrapper else FIRST_LINE_REFUSED
+    with Cell(tmp_path, drive="snapshot", wrapper=wrapper, patch=patch) as cell:
+        cell.start()
+        assert cell.wait() == 1 and not cell.mark.exists(), cell.said()
+        assert not _runs(cell) and "No space left on device" in cell.said(), cell.said()
+        assert "report covers what had run" not in cell.said()
+
+
+def test_a_log_refused_once_bst_runs_keeps_its_snapshot(tmp_path):
+    with Cell(tmp_path, drive="snapshot", patch=BSTS_FIRST_LINE_REFUSED) as cell:
+        cell.start()
+        assert cell.wait() and len(_runs(cell)) == 1, cell.said()
+
+
+def test_an_interrupt_before_the_build_leaves_no_snapshot(tmp_path):
+    with Cell(tmp_path, drive="snapshot", patch=f'hit(lifecycle.Pool, "__enter__", {int(INT)})') as cell:
+        cell.start()
+        assert cell.wait() == 128 + INT and not cell.mark.exists()
+        assert not _runs(cell) and "The capture was kept" not in cell.said(), cell.said()
+
+
+def test_an_interrupted_build_is_still_a_partial_one(tmp_path):
+    cell, _earlier = _cell(tmp_path, CELL_SECONDS="60")
+    with cell:
+        cell.start()
+        cell.built()
+        cell.kill(INT)
+        assert cell.wait() == 128 + INT and "partial build" in cell.said()
+        assert "old.bst" not in cell.out.read_text()
+
+
+@pytest.mark.parametrize("trace, cuts", [("", 0), ("START pid=2 ppid=1 ts=1.0 element=a.bst cmd=/usr/bin/cc\n", 1)])
+def test_a_missing_row_is_lost_only_beside_a_trace(tmp_path, monkeypatch, trace, cuts):
+    """An all-cached build ran no sandbox, so none has lost its row."""
+    seen = []
+    monkeypatch.setattr(tracer.OpensReader, "finish", lambda self, _r: seen.append(self.unnamed_cuts) or {})
+    (tmp_path / "trace.log").write_text(trace)
+    tracer.load_and_summarize(str(tmp_path / "trace.log"), invocation_log_path=str(tmp_path / "none"))
+    assert seen == [cuts]
+
+
+def test_a_build_no_shim_saw_is_not_called_unstarted(tmp_path):
+    """`bst` by its path, under the capture's `bwrap`: its sandboxes left a trace, and that is what was captured."""
+    script = '#!/bin/sh\necho "START pid=2 ppid=1 ts=1.0 element=core.bst cmd=/usr/bin/cc" > "$BST_TRACE_BIND_SRC/trace.log"\n'
+    cell, _earlier = _cell(tmp_path, wrapper=f"{script}../bin/bst build core.bst\n", CELL_SECONDS="60")
+    with cell:
+        cell.start()
+        cell.built()
+        cell.kill(INT)
+        assert cell.wait() == 128 + INT and "partial build" in cell.said()
+        assert json.loads(cell.out.read_text())["process_count"] == 1
+
+
+def test_a_second_build_beside_one_that_never_started_is_a_build(tmp_path):
+    script = "#!/bin/sh\nbst build core.bst &\nuntil [ -e $CELL_MARK.asked ]; do sleep 0.05; done\n"
+    script += "bst build two.bst\nkill -KILL $!\nexit 0\n"
+    cell, _earlier = _cell(tmp_path, inhibit=True, wrapper=script)
+    with cell:
+        cell.start()
+        assert cell.wait() == 0 and cell.ended("two.bst") == "completed", cell.said()
+        assert "without running `bst build`" not in cell.said() and "not captured: bst build two.bst" in cell.said()
+
+
+def test_a_shim_killed_before_its_build_is_no_build(tmp_path):
+    script = (
+        "#!/bin/sh\nbst build core.bst &\nuntil [ -e $CELL_MARK.asked ]; do sleep 0.05; done\nkill -KILL $!\nexit 0\n"
+    )
+    cell, _earlier = _cell(tmp_path, inhibit=True, wrapper=script)
+    with cell:
+        cell.start()
+        assert cell.wait() == 2 and not cell.mark.exists(), cell.said()
+        assert "without running `bst build`" in cell.said() and not cell.log.exists()
+
+
+def test_a_capture_killed_mid_build_leaves_no_earlier_record_beside_its_own(tmp_path):
+    cell, earlier = _cell(tmp_path, CELL_SECONDS="60")
+    with cell:
+        cell.start()
+        cell.built()
+        cell.kill(signal.SIGKILL)
+        cell.wait()
+        left = {path.name for path in earlier if path.exists() and "old.bst" in path.read_text()}
+        assert left == {cell.out.name}, "the earlier report stays until this one's is written"
+
+
+def test_a_device_is_left_where_it_is(tmp_path):
+    cell, _earlier = _cell(tmp_path)
+    for flag in ("--invocation-log", "--argv-log"):
+        cell.argv[cell.argv.index(flag) + 1] = "/dev/null"
+    with cell:
+        cell.start()
+        assert cell.wait() == 0 and pathlib.Path("/dev/null").is_char_device(), cell.said()

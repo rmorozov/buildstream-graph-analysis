@@ -618,6 +618,7 @@ def bst_subcommand(cmd: list[str]) -> Optional[str]:
 MORE_BUILDS_NAME = "more-builds.txt"
 LOG_WHOLE_NAME = "log-whole"  # there until the shim's log is refused, then renamed to one of these and its errno
 LOG_STOPPED_NAME, LOG_SHORT_NAME = "log-stopped-", "log-short-"
+UNBEGUN_NAME, BEGUN_NAME = "no-build-yet", "build-begun"  # UX-2803: the first renamed by the shim that starts a build
 SHIMS_NAME = "shims.txt"  # UX-1931: `pid start` of each `bst` a shim ran, and of the recording shim
 SHIM_MARK_ENV = "BGA_BST_SHIM_RAN"  # and a number for each shim: see `_mark`
 #: UX-2531: the pid of the process that logs this `bst` and passes a SIGINT on to it: another capture's shim, maybe.
@@ -784,6 +785,7 @@ def shim_main(argv: list[str], shim_dir: str, log_path: Optional[str] = None, in
         try:
             fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
         except FileExistsError:
+            _mark_begun(shim_dir)
             try:
                 with open(os.path.join(shim_dir, MORE_BUILDS_NAME), "a", encoding="utf-8") as handle:
                     handle.write(" ".join(["bst", *argv]) + "\n")
@@ -799,6 +801,12 @@ def shim_main(argv: list[str], shim_dir: str, log_path: Optional[str] = None, in
             return capture_owner.entry(lambda: _record_build(argv, shim_dir, fd, inhibit), process=True, dies=True)
     os.execv(real, ["bst", *argv])
     return 127
+
+
+def _mark_begun(shim_dir: str) -> None:
+    """By a rename, which a full disk takes; the log is no witness, as it is there before its build and the script's to remove."""
+    with contextlib.suppress(OSError):
+        os.rename(os.path.join(shim_dir, UNBEGUN_NAME), os.path.join(shim_dir, BEGUN_NAME))
 
 
 def _mark_refused(whole: Optional[str], error: OSError, stopped: bool = True) -> None:
@@ -878,6 +886,7 @@ def run_wrapper_command(
             raise ShimWillNotRun(shim_dir, why, temporary)
         with contextlib.suppress(OSError):
             open(os.path.join(shim_dir, LOG_WHOLE_NAME), "w").close()
+            open(os.path.join(shim_dir, UNBEGUN_NAME), "w").close()
         with contextlib.suppress(FileNotFoundError):
             os.remove(log_path)
         env["PATH"] = shim_dir + os.pathsep + env.get("PATH", "")
@@ -901,6 +910,12 @@ def run_wrapper_command(
                 raise
             finally:
                 owner.building = False
+                # no mark at all: the disk refused it before the script began, and the build may have run
+                began = not os.path.exists(os.path.join(shim_dir, UNBEGUN_NAME))
+                owner.began = owner.began or began
+                if not began:
+                    with contextlib.suppress(OSError):  # a shim that got no further than its log's head made it
+                        os.remove(log_path)
                 owner.builds.update(_recorded(shims))  # the scratch that holds them goes before the sweep
                 owner.inner = functools.partial(list, _recorded_sessions(sessions))
         refused = _refusal(shim_dir, returncode)
@@ -909,7 +924,7 @@ def run_wrapper_command(
                 more = [line.strip() for line in handle if line.strip()]
         except OSError:
             more = []
-    if refused is None and not os.path.exists(log_path):
+    if refused is None and not (began and os.path.exists(log_path)):
         raise NoBstBuild(cmd, returncode)
     if more:
         print(
@@ -1237,6 +1252,7 @@ def _build(project_dir: str, cmd: list, env, log: _Log, owner, lines: list) -> i
     owner.building = owner.began = True
     try:
         if owner.shims:
+            _mark_begun(os.path.dirname(owner.shims))
             _record_pid(owner.shims, proc.pid)
         tell_the_captures_around(proc)
         _read_to_eof(proc.stdout, owner, lambda line: emit(line, own=False), begun)

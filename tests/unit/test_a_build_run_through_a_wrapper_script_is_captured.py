@@ -243,7 +243,7 @@ def test_a_refused_patch_version_leaves_no_run_directory(project, capsys, monkey
 
 @pytest.mark.parametrize(
     "writes_log, status, kept",
-    [(False, 2, False), (True, 2, True), (False, 130, True)],
+    [(False, 2, False), (True, 2, True), (False, 130, False)],
     ids=["refused-before-any-build", "bst-exited-2", "interrupted-before-the-build"],
 )
 def test_a_bst_command_keeps_its_directory_unless_refused(project, capsys, monkeypatch, writes_log, status, kept):
@@ -404,7 +404,7 @@ def test_a_wrapper_whose_log_was_never_opened_leaves_none(tmp_path):
     patch = "def no(*_args, **_more): raise OSError(28, 'No space left on device')\nt._dump_report = no\n"
     with Cell(tmp_path, drive="snapshot", wrapper=away, patch=patch) as cell:
         cell.start()
-        assert cell.wait() == 2 and "was not started: its log was refused" in cell.said()
+        assert cell.wait() == 1 and "was not started: its log was refused" in cell.said()
         assert not cell.mark.exists() and list((cell.project / ".bga" / "runs").iterdir()) == []
 
 
@@ -413,6 +413,7 @@ def test_a_wrapper_whose_log_was_refused_keeps_its_directory(tmp_path):
 def gone(_project, _cmd, log, **_more):
     with open(log, "w") as handle:
         handle.write("bga-clocks start\\n")
+    t.capture_owner.current().began = True
     raise t.LogRefused(OSError(28, "No space left on device"), 0, stopped=True)
 def no(*_args, **_more):
     raise OSError(28, "No space left on device")

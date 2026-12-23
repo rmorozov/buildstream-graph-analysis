@@ -1045,8 +1045,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     wrapper = not bst_run_wrapped.is_bst_command(command)
     from . import bst_native_build_tracer as tracer
 
-    refused = wrapper or build_exit not in (0, *tracer.INTERRUPT_EXIT_STATUSES)
-    if refused and _no_build_began(snapshot):  # the tracer already said why
+    if (wrapper or build_exit) and _no_build_began(snapshot):  # the tracer already said why
         _remove_run_dir(snapshot)
         if wrapper:  # UX-2231: a `bst` command's refusal stays the last line
             print(f"Nothing was kept: {snapshot} was removed.", file=sys.stderr)

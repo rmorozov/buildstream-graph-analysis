@@ -4,7 +4,7 @@
 
 **Low:** `tools/bst_native_build_tracer.py` · failed-write
 
-**Guard:** none yet - `tests/unit/test_the_sleep_lock_stands_beside_the_build.py` is where it goes
+**Guard:** `tests/unit/test_a_capture_reports_its_own_build.py`
 
 ## Motivation
 
@@ -18,6 +18,10 @@ same place, and one that refuses to open goes unsaid when the pool then fails.
 surfaces: `run_traced_build` in `tools/bst_native_build_tracer.py`, `_no_build_began` in `tools/bga_snapshot.py`
 inputs: a pool that cannot open, a log whose first line is refused, a log refused later
 gap: the log is emptied before the last thing that can refuse, and an empty log is not told from one cut short
+
+## Decision
+
+Designed with [UX-2803](UX-2803-an-old-invocation-log-is-reported-as-this-builds.md), whose Decision and Attacks cover this row.
 
 ## Required Fix
 

@@ -429,9 +429,9 @@ can conclude:
   [in the design doc](../design/architecture.md#plane-2-knows-the-size-of-its-own-blind-spot).
   Invisible on a compile-bound build, dominant on a process-dense one.
 - **So prefer `--trace-spine=auto`** (`UX-113`): it pays that cost only
-  for the elements the pre-build census says the hook is blind for, plus
-  any it could not assess. On an all-dynamic project that is no elements
-  at all; on a busybox one it is all of them. It is what `bga snapshot`
+  for the elements the pre-build census says the hook is blind for, those
+  whose command runs bazel (`UX-3062`), and any it could not assess. On an
+  all-dynamic project without bazel that is no elements at all; on a busybox one it is all of them. It is what `bga snapshot`
   uses by default.
 - **Plane 2 costs real overhead.** `--trace-opens` in particular runs on
   a hot path. Capture it deliberately, not by default. Measured on

@@ -100,7 +100,7 @@ class TestTheInventoryCoversTheReport:
         `resource_pressure` is the deliberate exception - `UX-379` added
         it to the hook and this fixture predates the rusage fields, so
         it is declared and absent here. `junction_names` (UX-1320) and
-        `compile_cost_by_subtree` (UX-1573) likewise postdate the fixture;
+        `compile_cost_by_subtree` (UX-1573) likewise postdate the fixture; `bazel` (UX-3063) needs a bazel client;
         `unreadable` and `lost_records` (UX-2632) are absent from a whole capture.
         """
         stale = sorted(
@@ -111,6 +111,7 @@ class TestTheInventoryCoversTheReport:
                 "junction_names",
                 "compile_cost_by_subtree",
                 "recc",
+                "bazel",
                 "recc_metrics_unattributed",
                 "unreadable",
                 "lost_records",

@@ -85,6 +85,13 @@ def pinned_make(store_path):
         compat_clients.PINS["make"] = saved
 
 
+def ninja_jobs(cwd, log, count=8, sleep=0.3):
+    """A `build.ninja` of `count` independent jobs, each logged to `log` as `fake_tool` logs."""
+    job = f"echo $$(date +%s.%N) +1 >> {log}; sleep {sleep}; echo $$(date +%s.%N) -1 >> {log}"
+    builds = "".join(f"build o{n}: r\n" for n in range(count))
+    (pathlib.Path(cwd) / "build.ninja").write_text(f"rule r\n  command = {job}\n{builds}")
+
+
 def clean_env(path_dirs):
     """The environment a guard's top-level make starts in: no inherited jobserver, wrappers first."""
     env = {**os.environ, "PATH": os.pathsep.join([*map(str, path_dirs), os.environ["PATH"]])}

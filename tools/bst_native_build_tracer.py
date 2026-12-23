@@ -176,7 +176,7 @@ __all__ = [
     "summarize_jobserver_tokens_by_element",
     "tokens_by_element",
 ]
-from .native_trace import pool_escapes, recc_cost, source_subtree
+from .native_trace import bazel_clients, pool_escapes, recc_cost, source_subtree
 from .native_trace import prebuilt as native_prebuilt
 from .native_trace.bwrap_shim import (
     _AUTH_OVERRIDE_STYLES,
@@ -8045,7 +8045,8 @@ def format_census_coverage(project_dir: str, verdicts: dict[str, bool], unassess
         # when the census saw the whole project: every declared element
         # assessed, none deferred to what the build produces, none
         # skipped. That is the reader's all-clear and it is true there.
-        if not produced and not unassessed:
+        # UX-3062: under bazel it is, whatever is staged.
+        if not produced and not unassessed and "bazel_build" not in read_element_kinds(project_dir).values():
             line += " (the spine is not needed)"
     else:
         line = f"Census: 0 of {len(declared)} element(s) could be assessed"
@@ -10657,6 +10658,7 @@ class Plane2Fold:
         self.binary_cost = _BinaryCost(clock)
         self.subtrees = source_subtree.SubtreeCost()
         self.recc = recc_cost.ReccCost()
+        self.bazel = bazel_clients.BazelClients()
         self.blocked: Any = _BlockedTime(self.configure)  # a `_BlockedTotals` once `partial` ran
         self.parallelism = _PerElementParallelism(cpu_windows, clock, self.configure)
         self.redundancy = _RedundantOperations(clock)
@@ -10699,6 +10701,7 @@ class Plane2Fold:
         self.binary_cost.add(record, facts)
         self.subtrees.add(record, facts.cost_binary)
         self.recc.add(record)
+        self.bazel.add(record, name, record.get("coverage", COVERAGE_HOOK_ONLY) == COVERAGE_HOOK_ONLY)
         self.blocked.add(record, facts)
         self.parallelism.add(record, facts)
         self.redundancy.add(record, facts)
@@ -10709,7 +10712,7 @@ class Plane2Fold:
     #: UX-1439: the accumulators that note a record index beside each key they meet first; all but `coverage`
     #: publish in that order, and it breaks a tie with it. The rest merge by sums and extremes alone.
     _KEYED = ("cpu_time", "configure", "outcomes", "binary_cost", "parallelism", "redundancy", "opens_coverage")
-    _SUMMED = ("coverage", "concurrency", "peak_memory", "pressure", "blocked", "subtrees", "recc")
+    _SUMMED = ("coverage", "concurrency", "peak_memory", "pressure", "blocked", "subtrees", "recc", "bazel")
 
     def partial(self, key_of: Optional[Callable[[int], int]] = None) -> "Plane2Fold":
         """UX-1439: this fold as a sandbox shard hands it back.
@@ -10843,6 +10846,7 @@ def _summarize_folded(
         "compile_cost_by_subtree": fold.subtrees.finish(),
         # UX-1808: what recc did per element, from the tree and from its own statsd file.
         **fold.recc.report_keys(),
+        **fold.bazel.report_keys(),  # UX-3063
         # UX-32: per-element achieved parallelism - the question this
         # plane exists to answer. See compute_per_element_parallelism.
         "per_element_parallelism": fold.parallelism.finish(),
@@ -11541,7 +11545,8 @@ def _format_stream_coverage(report: dict) -> list[str]:
     if counts.get(COVERAGE_SPINE_ONLY):
         lines.append(
             f"  {counts[COVERAGE_SPINE_ONLY]} were seen only by the ptrace spine - "
-            f"statically-linked, so fully measured except for opened paths, which "
+            f"statically-linked, or started without LD_PRELOAD as bazel starts its actions - "
+            f"so fully measured except for opened paths, which "
             f"need the in-process hook. Opens coverage: "
             f"{coverage['opens_coverage'] * 100:.0f}% of processes."
         )
@@ -11580,7 +11585,8 @@ def _format_stream_coverage(report: dict) -> list[str]:
         lines.append(
             f"  The ptrace spine ran for {policy['spine_traced']} of "
             f"{policy['sandboxes']} sandbox(es) - the ones the pre-build census "
-            f"says the LD_PRELOAD hook is blind for, plus any it could not assess. "
+            f"says the LD_PRELOAD hook is blind for, those whose command runs bazel, "
+            f"plus any it could not assess. "
             f"The rest ran hook-only, at hook-only cost (UX-113)."
         )
     collapsed = coverage.get("exec_chains_collapsed") or 0
@@ -11642,12 +11648,16 @@ def _format_static_census(report: dict) -> list[str]:
     # moment it was.
     spine_ran = bool(counts.get(COVERAGE_BOTH, 0) or counts.get(COVERAGE_SPINE_ONLY, 0))
     spine_seen = counts.get(COVERAGE_SPINE_ONLY, 0)
+    # UX-3063: the Bazel block names what LD_PRELOAD did miss, so no line here may say that nothing was.
+    bazel_hid = any(client["hook_only"] for client in (report.get("bazel") or {}).values())
     if census is None:
         if not spine_ran:
             # No project directory and one mechanism, so nothing was
             # measured. The old footnote is exactly right here and stays
             # word for word.
             return ["", f"NOTE: {report['static_binary_disclaimer']}"]
+        if bazel_hid:
+            return []
         return [
             "",
             f"NOTE: the ptrace spine recorded every process regardless of its "
@@ -11659,6 +11669,8 @@ def _format_static_census(report: dict) -> list[str]:
         ]
     at_risk = census.get("elements_at_risk") or []
     if not at_risk:
+        if bazel_hid:
+            return []
         if spine_ran:
             # UX-108: the census's own stated blind spot - binaries it
             # cannot see because they arrive from a cache or are produced
@@ -12004,6 +12016,7 @@ def _format_text(report: dict) -> str:
         )
     lines.append("")
     lines.extend(_format_stream_coverage(report))
+    lines.extend(bazel_clients.format_text(report.get("bazel") or {}))
     lines.extend(_format_static_census(report))
     # Closed the way every other report in this tool closes, so a reader
     # can tell a truncated paste from a complete one.

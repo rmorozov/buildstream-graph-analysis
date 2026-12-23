@@ -160,7 +160,8 @@ def _shipped():
     for mode, _, _, name in map(str.split, listed.stdout.splitlines()):
         path = Path(name)
         runs = path.suffix == ".sh" or (path.suffix == ".py" and "__main__" in (ROOT / path).read_text())
-        runs = runs or (mode == "100755" and path.suffix != ".py")
+        shell = path.suffix != ".py" or (ROOT / path).read_text().startswith("#!/bin/sh")
+        runs = runs or (mode == "100755" and shell)
         if runs and not path.name.startswith("dev_"):  # those edit this repository, by its developers' hand
             yield name
 

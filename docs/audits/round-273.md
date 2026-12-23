@@ -4,9 +4,9 @@ Run on 2026-12-23 on `claude/project-thread-tv3xdf`, base main `fa46ef014`. Rusl
 during it, and proposed the fourth route.
 
 ```text
-closed        none
-filed         UX-3040 (Medium: the report does not say memory kept the pool narrow)
-stays open    UX-2667, with four routes measured; the next step is the owner's
+closed        UX-2667, on the owner's fifth route, a constant for a slot (after PR 488, which only measured)
+filed         UX-3040 (Medium: the report does not say memory kept the pool narrow), UX-3041 (Medium: advice on a slot's memory),
+              UX-3042 (Low: a profile that loads by itself)
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
@@ -28,6 +28,9 @@ grows past its largest is enough to kill it (7 GiB after 6), and no bookkeeping 
 
 The one change is a test: a lull after one large job leaves the pool no wider than every slot may need. Round 261's
 refuted route passed the gate's 236 tests and fails it in three of four cases. The figures are in `UX-2667`.
+
+Then the owner proposed a constant memory size for a slot, and all three layers: that constant, advice from recorded builds, a profile
+by itself. The first is built. Two breaker passes and one of the architect's: `UX-2667`'s "the slot cap".
 
 ## Runs
 
@@ -133,3 +136,5 @@ Round 261's patch, 3 of 4 cases red; an unread token never drained, 4; each larg
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |
 |---|---|---|---|---|---|---|---|---|
 | advisor | fable-5-2 | unknown | UX-2667 | leave it and document; named a third route, suspending growth, and what kills it | 104k | 10 | 6.6 m | $1.94 |
+| breaker | opus-5-6 | high | UX-2667 | two passes: four new Highs, two Mediums, a Low; three fixed, the rest are the bar the owner moved | 289k | 40 | 80.4 m | $2.78 |
+| architect | opus-5-6 | high | UX-2667 | keep the cap, its limit written; three more kills of the known kind and the narrowest invariant | 172k | 16 | 14.3 m | $1.37 |

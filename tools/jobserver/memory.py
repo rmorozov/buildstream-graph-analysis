@@ -33,6 +33,9 @@ ORDINARY_JOB_BYTES = 3 << 30
 #: UX-2664: a job growing past this is a large one, whose end is not known.
 LARGE_JOB_BYTES = 512 << 20
 
+#: UX-2667: the most a patched slot is taken to need for a job seen before; a running job past it counts at its own size.
+SLOT_BYTES = 4 << 30
+
 #: UX-2660: how long what ran at a tick short of memory counts.
 RECENT_S = 60.0
 
@@ -197,8 +200,10 @@ class MemoryGate:
         proc_root: str = "/proc",
         patched: bool = False,
         opened: int = 0,
+        slot_bytes: int = SLOT_BYTES,
     ):
         self.patched = patched
+        self.slot_bytes = slot_bytes
         self.trace_log = trace_log
         self.decisions = decisions
         self.mem_available = mem_available
@@ -218,6 +223,7 @@ class MemoryGate:
         self._widest = opened  # UX-2664: the widest it has been, from the width it opened at
         self._pressed: frozenset = frozenset()  # UX-2670: of the elements live at the last memory pressure, those still
         self._tight = False  # the pool's jobs, each the largest seen, do not fit
+        self._wide = False  # UX-2667: nor at `slot_bytes` at most
         self.lacks_builds = False  # UX-2658: `_may_return` waits for `pool + 1` builds alone, and over half of them run
         self._builds = 0  # UX-2664: the most sandboxes live at one tick since it is this wide
 
@@ -328,7 +334,7 @@ class MemoryGate:
             live, _seen, available = self._reading(pool)
             if self._short(live, available, pool):
                 return "held"
-            return "unread" if self._tight and not self._unsettled else False
+            return "unread" if self._wide and not self._unsettled else False
         measured = self._measure()
         if measured is None or self._unsettled:
             return False
@@ -350,7 +356,9 @@ class MemoryGate:
             self._width, self._widest, self._builds = (pool, now), max(pool, self._widest), 0
         self._builds = max(self._builds, len(live))
         jobs = pool + 1 + MEMORY_RESERVE_JOBS
-        self._tight = available is not None and jobs * max(seen.values(), default=0) > available + _total(live)
+        held = _total(live)
+        self._tight = available is not None and jobs * max(seen.values(), default=0) > available + held
+        self._wide = available is not None and self._need(live, seen, jobs) > available + held
         self._pressed &= frozenset(live)
         fits = available is not None and self._no_room(live, seen, available, pool) is None
         self.lacks_builds = fits and self._all_small(live) and 2 * len(live) > pool + 1
@@ -362,6 +370,14 @@ class MemoryGate:
         if pressure:
             self._pressed = frozenset(self._live())
         return self._tight or bool(self._pressed)
+
+    def _need(self, live, seen, jobs: int) -> int:
+        """UX-2667: what `jobs` slots may come to: `slot_bytes` at most for each, the largest seen for one of them, and what
+        every other running job holds past its slot. Never more than every slot at the largest."""
+        largest = max(seen.values(), default=0)
+        slot = min(largest, self.slot_bytes)
+        past = sorted(rss - slot for rss in itertools.chain.from_iterable(live.values()) if rss > slot)
+        return min(slot * jobs + (largest - slot) + sum(past[:-1]), largest * jobs)
 
     def _short(self, live, available: Optional[int], pool: int) -> bool:
         """UX-2660: a tick of the last minute was short, and with only its `pool + 1` largest jobs it would be so again in
@@ -382,13 +398,15 @@ class MemoryGate:
 
     def _no_room(self, live, seen, available: int, pool: int) -> Optional[tuple[str, str]]:
         """The add's sum: `(cause, reason)` when one more token's job does not fit, else `None`."""
-        per_job, jobs, held = max(seen.values(), default=0), pool + 2 + MEMORY_RESERVE_JOBS, _total(live)
-        if per_job * (1 + MEMORY_RESERVE_JOBS) > available:
-            return "rss_over", f"rss {per_job}x{1 + MEMORY_RESERVE_JOBS}>{available}"
+        jobs, held = pool + 2 + MEMORY_RESERVE_JOBS, _total(live)
+        largest = max(seen.values(), default=0)
+        next_job = max(min(largest, self.slot_bytes), max((rss[0] for rss in live.values()), default=0))
+        if next_job * (1 + MEMORY_RESERVE_JOBS) > available:
+            return "rss_over", f"rss {next_job}x{1 + MEMORY_RESERVE_JOBS}>{available}"
         if self._short(live, available, pool + 1):
             return "rss_over", f"rss short in the last {RECENT_S:.0f} s at {pool + 2} jobs"
-        if per_job * jobs > available + held:
-            return "rss_over", f"rss {per_job}x{jobs}>{available}+{held}"
+        if (need := self._need(live, seen, jobs)) > available + held:
+            return "rss_over", f"rss {-(-need // jobs)}x{jobs}>{available}+{held}"
         return None
 
     def _may_return(self, live, pool: int) -> bool:

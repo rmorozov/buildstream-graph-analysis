@@ -90,6 +90,10 @@ the tokens its jobs return, so ready builds under `--bst-patch jobserver` and ot
 make of 16 on 16 slots three waiting builds started within about 1 to 3 s, where they waited 9 s, 16 s and for ever;
 beside four such makes four waiting builds had all started within 0.3 to 3.6 s (`UX-2760`). A make that runs next to others is narrower for it.
 
+Under `--bst-patch jobserver`, a large job that has ended no longer keeps the pool narrow after a quiet spell (`UX-2667`):
+a slot is taken at 4 GiB at most, with room for one job of the largest size seen. A build whose next jobs are larger, or
+several at once, can be killed for memory where it was not before; `--jobserver-slot-memory GIB` raises the 4.
+
 `bga bundle --export --anonymize` writes a capture taken by this version again, with or without the jobserver (`UX-2592`,
 `UX-2230`, `UX-2710`). Before, it refused every one. A private plugin kind becomes a pseudonym (`UX-2712`), times
 shift by whole seconds so the reader's `bga analyze` agrees with yours (`UX-2711`), the raw logs no longer keep the real date (`UX-2714`), and a

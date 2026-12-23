@@ -13,6 +13,9 @@ it sets its own handler. A stop in its first 0.3 s sends a SIGINT nobody hears, 
 BuildStream 2.8.2, `&` in the script, 0 to 0.2 s after `bst` appears; main the same). The default grace is 300 s; a second Ctrl-C ends it.
 Inside another capture the outer one waits as long (3 of 3 delays); before `UX-2801` it cut that in 2.2 s and left `buildbox-run` at 2 of 3.
 
+A direct `bst` under its keeper (`--jobserver`) is not told again either: 23.2 to 23.6 s of an 8 s grace, in front and behind, main the
+same (fake `bst`, real keeper): behind, the keeper ignores SIGINT for good; in front it passes the one it got on at once.
+
 ## Decomposition
 
 surfaces: `_Stop.told_late`, `_Stop.tell` in `tools/bst_run_wrapped.py`
@@ -21,7 +24,7 @@ gap: `tell` looks after recorded builds and a direct one; which process of a scr
 
 ## Required Fix
 
-A `bst` by its path in a script that ignored the stop's SIGINT is told once it hears it, as a recorded one is.
+A `bst` by its path in a script that ignored the stop's SIGINT, or one under a keeper, is told once it hears it, as a recorded one is.
 
 ## Out of Scope
 

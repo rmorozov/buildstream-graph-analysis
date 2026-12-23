@@ -48,10 +48,11 @@ waits for a capture the script left in the background as it waits for the build.
 | verifier | opus-5-6 | high | UX-2683 | four holds, all answered | 110k | 35 | 32.5 m | $1.50 |
 | breaker | opus-5-6 | high | UX-2683 | second and third code passes: two Mediums and four Lows fixed, then nothing new | 281k | 34 | 18.4 m | $2.78 |
 | breaker | opus-5-6 | high | UX-2801 | the first answer to CI's High: two Mediums, answer replaced; one Low filed | 96k | 18 | 9.6 m | $1.06 |
-| breaker | opus-5-6 | high | UX-2801 | the second and third answers to CI's High: three Mediums each; the fourth: three, one filed | 475k | 34 | 52.7 m | $3.67 |
+| breaker | opus-5-6 | high | UX-2801 | the second and third answers to CI's High: three Mediums each; the fourth: three, one filed | 651k | 44 | 80.6 m | $4.95 |
 | session | opus-5-6 | unknown | UX-2683 | two rows shaped, built three times over, falsified and closed; three filed | 538k | 144 | 158.6 m | $11.03 |
 
 ## Breaker Lows
 
 - low · `tools/bst_run_wrapped.py` · ordering · a shim killed after its `bst` ended and before it says so gives exit 1 · `kill -9 of the shim within 1 ms of the build's end`
+- low · `tools/bst_run_wrapped.py` · ordering · a direct `bst` whose handler comes up between the read of its mask and the signal is told twice · `a 1 s pause forced between the two`
 - low · `tools/bst_run_wrapped.py` · signal · an inner capture stopped at the press and continued after it tells its `bst` twice · `kill -STOP, Ctrl-C, kill -CONT`

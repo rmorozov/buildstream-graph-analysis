@@ -5885,7 +5885,7 @@ _ANALYZE_HINTS = {
                 GROWS: False,
                 "maxItems": 12,
                 "items": {"type": "string", "description": "A file of the capture."},
-                "description": "The capture's own files whose copy failed; no figure is read from one.",
+                "description": "The capture's own files that a refused write lost or cut short.",
             },
             "unreadable": {
                 "description": "Rows of the capture's files left out because they were cut short or malformed.",

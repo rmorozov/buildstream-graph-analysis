@@ -769,6 +769,14 @@ class Launched(list):
         self.keeper: Optional[tuple] = None
 
 
+class LogRefused(OSError):
+    """The OS refused the wrapped log: `returncode`, the build's own, and whether that `stopped` it. The log is a prefix."""
+
+    def __init__(self, error: OSError, returncode: int, stopped: bool):
+        super().__init__(error.errno, error.strerror or str(error), error.filename)
+        self.returncode, self.stopped = returncode, stopped
+
+
 def _read_to_eof(stream, owner, emit, begun: bytearray) -> None:
     """`emit` every line as it comes, to EOF, whoever holds the pipe; `begun`: the start of one whose end has not come.
     Under an owner nothing raises but the polls, so no line is lost."""
@@ -866,7 +874,11 @@ class _Log:
             self.fault, self.owed = self.fault or error, b""
 
     def emit(self, line: str) -> None:
-        self.write(line, self._waited)
+        try:
+            self.write(line, self._waited)
+        except OSError as error:
+            self.fault = error
+            raise
         # Also echo live to this process's own stderr - without this, a
         # real build failure is completely silent to whatever's watching
         # this process (e.g. a CI job log), since every line otherwise
@@ -971,12 +983,19 @@ def run_wrapped(project_dir: str, cmd: list, out_f, env=None, inhibit: bool = Fa
             log.settle()
         if log.fault is not None and not isinstance(error, OSError):
             raise error from log.fault  # the caller names the log the OS refused
+        if error is log.fault and proc.returncode is not None:
+            raise LogRefused(error, proc.returncode, stopped=True) from error
         raise
     finally:
         owner.building = False
 
-    emit(_clock_line("end", suspend.clocks()))
-    emit(f"Return code: {proc.returncode}")
+    try:
+        emit(_clock_line("end", suspend.clocks()))
+        emit(f"Return code: {proc.returncode}")
+    except OSError as error:
+        if error is not log.fault:
+            raise
+        raise LogRefused(error, proc.returncode, stopped=False) from error
     return proc.returncode
 
 

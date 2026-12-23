@@ -101,6 +101,8 @@ finished but which lost one of its records to a full disk now writes its report,
 reads no figure from it and exits `1` (`UX-1827`); a log cut short is read, `unreadable` counts what was left out, and unused-dependency verdicts it could
 make false are withheld (`UX-1611`, `UX-1682`, `UX-2632`). `bga analyze` says both on stderr and in `plane2_coverage`; an
 element whose pool reading was in a lost file has a null `joined` and `verdict`.
+A disk that fills during the build leaves the report of what had run, its run marked unfinished (`UX-2682`). A build
+started as `/path/to/bst` has its Plane 1 figures, where `bga analyze` said `Total Duration: 0.0s` (`UX-2681`).
 
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1

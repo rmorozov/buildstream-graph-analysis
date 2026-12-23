@@ -103,7 +103,7 @@ extraction: `build.log` is complete, and the printed notice names the
 `bga extract` line that re-runs just the step that was cut off.
 
 An interrupt while the raw Plane 2 log is moved out of the capture's
-scratch (or a write that fails there) analyzes **nothing** (`UX-1434`): a
+scratch analyzes **nothing** (`UX-1434`): a
 partial copy must not be read as the whole trace, so the copy is removed,
 the complete trace stays in the capture's private scratch, owner-only
 (`0600`), and `bga` prints
@@ -116,6 +116,13 @@ before exiting 130 on a Ctrl-C. Read the kept trace with `bga capture report <ke
 or `bga capture report --json <kept> > plane2.json` for `bga analyze
 --plane2` (checked on a hand-written owner-only trace: both exit 0, the
 second writing a `plane2/v4` report).
+
+A disk that fills during the build does not cost the report (`UX-2682`):
+`bga` stops the build when the disk refuses its log, reads the trace from the
+scratch when there is no room for a second copy, names what was lost in
+`lost_records`, marks the run unfinished and exits non-zero. A `kill -9` of
+`bga` itself leaves no report; its trace is
+`<project>/.bga/tmp/trace-*/bind/trace.log`, and `bga capture report` reads it.
 
 The build gets a grace period to stop on its own before `bga`
 escalates, because a big build's `queue_summary` — which the whole

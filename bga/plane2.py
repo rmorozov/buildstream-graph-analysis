@@ -254,7 +254,8 @@ def shortfall(report: dict) -> list:
     parts = [plural(unreadable[key], one, many) for key, one, many in named if unreadable.get(key)]
     lines = [f"Unreadable, left out of this report: {', '.join(parts)} - cut short or malformed."] if parts else []
     if report.get("lost_records"):
-        lines.append(f"Lost, their copy failed: {', '.join(report['lost_records'])} - no figure is read from them.")
+        lost = ", ".join(report["lost_records"])
+        lines.append(f"Lost or cut short, a write was refused: {lost} - no figure is given for what they lack.")
     return lines
 
 

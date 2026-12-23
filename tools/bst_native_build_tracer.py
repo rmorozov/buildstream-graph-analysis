@@ -110,6 +110,7 @@ from .bst_run_wrapped import (
     SHIM_INHIBIT_ENV,
     WRAPPER_JOBSERVER_REFUSAL,
     Launched,
+    LogRefused,
     NoBstBuild,
     _bst_global_options,
     is_bst_command,
@@ -585,7 +586,12 @@ def capture_scratch(project_dir: str, prefix: str):
 
 
 class RawLogRefused(TraceError):
-    """No Plane 2 trace was published: the scratch's log was refused, or could not be written out."""
+    """No Plane 2 trace was published: the scratch's log was refused, or could not be written out; then `kept` is where the
+    whole trace still is, and `returncode` the build's, so a report can follow."""
+
+    def __init__(self, reason: str, kept: Optional[str] = None, returncode: Optional[int] = None):
+        super().__init__(reason)
+        self.kept, self.returncode = kept, returncode
 
 
 # Errors that say the kernel copy is unsupported here, so chunks can succeed; ENOSPC or EIO would fail again.
@@ -3329,6 +3335,25 @@ def _write_pool_status(stopped: PoolStopped, paths: tuple, admission: tuple, fai
             _dump_status(admission_status_path, row | {"ranking_source": ranking_source})
 
 
+def _logged_build(project_dir: str, cmd: list, path: str, failed: list, **how) -> int:
+    """The build under its wrapped log. A refused log is one more record lost (UX-1827): what the build ran is in the trace."""
+    returncode = lost = None
+    try:
+        with open_log(path, capture_owner.current()) as out_f:
+            try:
+                returncode = run_wrapped(project_dir, cmd, out_f, **how)
+            except LogRefused as error:
+                lost = error  # said once the log is closed: that writes what is owed, and is refused again
+    except OSError as error:
+        if lost is None and returncode is None:  # no log to open, or no build
+            raise
+        lost = lost or LogRefused(error, returncode, stopped=False)
+    if lost is None:
+        return returncode
+    failed.append((path, lost))
+    return lost.returncode
+
+
 @_owned
 def run_traced_build(
     project_dir: str,
@@ -3890,8 +3915,9 @@ def run_traced_build(
                             env[SHIM_INHIBIT_ENV] = "1" if inhibit else ""
                             returncode = run_wrapper_command(project_dir, cmd, log, env=env, shim_root=tmp)
                         elif wrapped_log_path is not None:
-                            with open_log(wrapped_log_path, owner) as out_f:
-                                returncode = run_wrapped(project_dir, cmd, out_f, env=env, inhibit=inhibit)
+                            returncode = _logged_build(
+                                project_dir, cmd, wrapped_log_path, failed, env=env, inhibit=inhibit
+                            )
                         else:
                             # UX-157: same own-group treatment as the wrapped
                             # path, so an interrupt here cannot orphan the build.
@@ -3985,7 +4011,7 @@ def run_traced_build(
         if interrupted or owner.first is not None:  # a signal no span raised still stopped this capture
             raise CaptureInterrupted(_CAPTURE_INTERRUPTED, raw_log_refused=refused[0], fault=fault) from first
         if refused[0]:
-            raise RawLogRefused(refused[0]) from first
+            raise RawLogRefused(refused[0], _KEPT_SCRATCH.get(os.path.abspath(tmp)), returncode) from first
         if first is not None:
             raise BookRefused(first, returncode) from first
         return returncode
@@ -12985,7 +13011,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         invocation_log_path = resolve_invocation_log_path(args)
         # `UX-893`: an intermediate in scratch, never in the snapshot.
         cpu_samples_path = _cpu_samples_path(args)
-        interrupted = short_book = False
+        interrupted = short_book = stopped = False
         lost_books: list = []
         # UX-841: resolved once, here - `run_traced_build` and the report
         # both need the same answer, and `auto` shells out only once.
@@ -13126,13 +13152,20 @@ def main(argv: Optional[list[str]] = None) -> int:
                 file=sys.stderr,
             )
             print(_books_note(stop, args.output), file=sys.stderr)
-        except BookRefused as short:  # UX-1827: the build finished and its trace is out, so its report is written
-            returncode, short_book = short.returncode, True
+        except (BookRefused, RawLogRefused) as short:  # UX-1827: the trace is whole, so the build's report is written
+            kept = getattr(short, "kept", raw_log_path)
+            if isinstance(short, RawLogRefused):
+                print(f"Error: {short}", file=sys.stderr)
+                if kept is None or short.returncode is None:
+                    return 1
+            raw_log_path, returncode, short_book = kept, short.returncode, True  # UX-2682: a full disk holds one copy
             last_short_build_exit = returncode
-            print(
-                f"\nThe build finished ({returncode}); its report follows without the record(s) named above.",
-                file=sys.stderr,
-            )
+            stopped = any(getattr(error, "stopped", False) for _target, error in lost_books)
+            if stopped:
+                said = f"The build was stopped ({returncode}) when its log was refused; the report covers what had run"
+            else:
+                said = f"The build finished ({returncode}); its report follows"
+            print(f"\n{said}{', without the record(s) named above' if lost_books else ''}.", file=sys.stderr)
         except KeyboardInterrupt:
             capture_owner.current().mode = capture_owner.HELD
             # UX-163: the *pre*-build window - compiling the hook, and the
@@ -13160,7 +13193,8 @@ def main(argv: Optional[list[str]] = None) -> int:
 
         # UX-1082: the build's own `Pipeline` block, not a second
         # `bst show` - reflects the options this run actually used.
-        cache_key_set = read_cache_key_set_from_plane1_log(wrapped_log_path)
+        if wrapped_log_path not in {target for target, _error in lost_books}:  # a cut `Pipeline` block has fewer keys
+            cache_key_set = read_cache_key_set_from_plane1_log(wrapped_log_path)
         element_kinds = beside.read[1] if beside is not None and beside.read else element_kinds  # UX-2354
 
         if diagnostics_path:
@@ -13307,7 +13341,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                             wrapped_log_path,
                             args.run_dir,
                             log_format="wrapped",
-                            interrupted=interrupted,
+                            interrupted=interrupted or stopped,
                             jobserver=_jobserver_block(report),
                             cache_key_set=cache_key_set,
                             bst_global_options=_bst_global_options(cmd)[0],
@@ -13346,7 +13380,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             # UX-147 item 5: the failing user is told what would answer the
             # question. Only when it was not already asked for, and only on a
             # failure - a working capture does not need advice.
-            if returncode != 0 and not diagnostics_path and not interrupted:
+            if returncode != 0 and not diagnostics_path and not interrupted and not stopped:
                 print(
                     "\nThe wrapped build failed. If it succeeds under plain `bst` and "
                     "only fails here, re-run with --diagnose: it records what the "

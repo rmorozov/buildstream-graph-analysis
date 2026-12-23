@@ -25,7 +25,7 @@ GiB job, until that element ends; main never shrank there.
 surfaces: `tools/jobserver/memory.py` (`over`, `withhold`)
 guards: a lull beside an ended large job, then all ready; `UX-1134`'s wide phase after one compile still drained
 gap: the gate cannot tell a link that ran once from the first of many compiles
-track: parked in round 273 until a real ledger shows it
+track: the start check, design first (round 273)
 
 ## Attacks
 
@@ -73,6 +73,25 @@ no count, which reads as main, and `--plan` is refused beside the patch.
 remaining growth does not fit, largest first to run. 58/16/6 GiB: pool 15 and 80 giants in 10 min, main 7 and 63. It is killed
 where a job outgrows the tick: 16 GiB in 1 s, where main lives, or 6 GiB in 2 s read 1 s late. Not tried on real sandboxes.
 
+**A check as a job starts** (Ruslan's: `make -l`'s place, memory for load; model only: `ws.py`, `s1.py`). The pool never drains; a
+job starts if free memory, less what each running job may still grow to, holds one more of its size and one in reserve. By
+command, a job's size is the largest that command has shown. 118 GiB / 32 / 16 GiB, giants over 60 s; mean jobs, or the kill:
+
+```text
+the past, then the next 10 min            main    free memory alone   less claims   less claims, by command
+lull, small jobs                          5       31                  7             31
+lull, giants of the same command          5       OOM                 7             7
+lull, giants of one never seen large      5       OOM                 7             OOM
+no lull, small jobs                       31      31                  7             31
+no lull, giants of the same command       OOM     OOM                 7             7
+no lull, giants of one never seen large   OOM     OOM                 7             OOM
+```
+
+58/16/6 GiB and giants grown in 1 s end the same, bar the claims column's small jobs (9 to 12). By command it is the first route to
+give the width back and end a kill main has; it adds one, a command first large after a lull, side by side. Plain `-l` reads no
+claims, so it herds. Unmodified make 4.3 and ninja 1.11.1 obeyed a preloaded answer to their own `-l` question (`load-hook/`,
+8 jobs to 5 and 6 where 3 were asked: the claim must be taken in the check). That question does not say which command is next.
+
 **On real ledgers** (`narrow.py`, 40 of round 249's, 4 cores, a pool of 3): nine drained a token on the sum, all of them the
 memory stress projects, and the longest stood narrow for 18 s. None is a host where the case costs builds.
 
@@ -80,12 +99,14 @@ Drivers: `/mnt/project-files/memory-gate-round-273/`.
 
 ## Required Fix
 
-None is known that meets the bar, no kill where main finishes. The limit stays, and
+None is known that meets the bar, no kill where main finishes. The limit stays until one is, and
 `test_a_lull_after_one_large_job_keeps_no_more_than_every_slot_may_need` holds it: round 261's route passed the 236 tests
 of the gate and the pool, and fails this one.
 
-Reopen when a real ledger shows a pool under its builders for minutes after a lull (`narrow.py LEDGER`, or `UX-3040`). Then design
-the suspend route first, with the growth rate of real links measured; the plan route serves only a repeat of one commit.
+The route to design next is the check as a job starts, by command, asked where the command is known (the compiler and linker
+wrappers, or the hook as a process begins) and not in make. To settle first: the bar for a command first large after a
+lull; a claim whose holder waits on a child that asks; a token held by a job that waits. A real ledger shows the cost
+(`narrow.py LEDGER`, or `UX-3040`).
 
 ## Out of Scope
 

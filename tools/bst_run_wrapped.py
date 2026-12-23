@@ -373,6 +373,7 @@ class _Stop:
         self.proc, self.say, self.owner, self.rest, self.watch = proc, say, owner, rest, watch
         self.waited = _Unreaped(proc) if isinstance(proc, _POPEN) else proc
         self.sig = signal.SIGINT
+        self.group: Optional[int] = None
         self.told: set = set()  # the recorded builds this stage's signal went to
         self.asked: set = set()  # the captures inside this one it went to
         self.deaf: dict = {}  # each that ignored it, and when it was first seen not to
@@ -392,6 +393,7 @@ class _Stop:
     def signal(self, sig) -> None:
         """A stage's signal to the group and to the recorded builds."""
         self.sig, self.told, self.asked = sig, set(), set()
+        self.group = self.proc.pid if getattr(self.proc, "returncode", None) is None else None  # whom that reaches
         self.deaf = {row: None for row in self.running() if process_tree.disposes(row[0], sig, "SigIgn")}
         signal_build_group(self.proc, sig)
         self.tell()
@@ -413,7 +415,7 @@ class _Stop:
                     if time.monotonic() - self.deaf[member] < HEARD_S:
                         continue
                 self.told.add(member)
-                reached = group == self.proc.pid and member not in self.deaf
+                reached = group == self.group and member not in self.deaf
                 inner = self.inner(member[0])
                 if inner is not None and inner not in rows:
                     self.ask(inner)
@@ -439,7 +441,7 @@ class _Stop:
         ignores SIGINT, as `bga capture run ... &` in a script does; it stops its build as at a SIGINT."""
         with contextlib.suppress(OSError):
             deaf = process_tree.disposes(inner[0], self.sig, "SigIgn")
-            if inner not in self.asked and (deaf or os.getpgid(inner[0]) != self.proc.pid):
+            if inner not in self.asked and (deaf or os.getpgid(inner[0]) != self.group):
                 process_tree.send(inner, signal.SIGTERM if deaf else self.sig)
         self.asked.add(inner)
 
@@ -502,6 +504,8 @@ class _Stop:
         if self.ended(began + grace, begun, self.unanswerable):
             return True
         took = time.monotonic() - began
+        if took >= grace:  # so did that of a capture around this one: its SIGTERM is no second Ctrl-C
+            self.owner.counted_at = time.monotonic()
         why = f"the build did not stop within {grace:g}s of SIGINT"
         self.say(
             f"{why if took >= grace else f'interrupted again after {took:.0f}s'} - sending "
@@ -630,7 +634,12 @@ def bst_subcommand(cmd: list[str]) -> Optional[str]:
 MORE_BUILDS_NAME = "more-builds.txt"
 LOG_WHOLE_NAME = "log-whole"  # there until the shim's log is refused, then renamed to one of these and its errno
 LOG_STOPPED_NAME, LOG_SHORT_NAME = "log-stopped-", "log-short-"
-RECORDER_NAME = "recorder"  # UX-2683: then `-held`, and locked by the shim that records, and `-over` with its build
+RECORDER_NAME = "recorder"  # UX-2683: one byte, and the lock of the shim that records
+NOBODY, HOLDS, OVER = (
+    b"-",
+    b"h",
+    b"o",
+)  # that byte: written over in place, which neither a full disk nor a script refuses
 RECORDED_ENV = "BGA_BST_RECORDED"  # as SHIM_MARK_ENV, without a pid: on the one `bst` that shim starts
 DYING_S = 1.0  # how long after the script's end a killed shim may still look alive: 1 ms on an idle host
 SHIMS_NAME = "shims.txt"  # UX-1931: `pid start` of each `bst` a shim ran, and of the recording shim
@@ -811,11 +820,13 @@ def shim_main(argv: list[str], shim_dir: str, log_path: Optional[str] = None, in
                 _to_stderr(f"bga: `bst {' '.join(argv)}` was not started: its log was refused ({error.strerror}).")
             return 1
         else:
-            _holds(shim_dir)
+            held = _holds(shim_dir)
             os.environ.update([_mark(shim_dir, RECORDED_ENV).split("=", 1)])
             if signal.getsignal(signal.SIGINT) == signal.SIG_IGN:  # `bst build &` in a script: a stop asks the shim
                 signal.signal(signal.SIGINT, signal.default_int_handler)
-            return capture_owner.entry(lambda: _record_build(argv, shim_dir, fd, inhibit), process=True, dies=True)
+            return capture_owner.entry(
+                lambda: _record_build(argv, shim_dir, fd, inhibit, held), process=True, dies=True
+            )
     os.execv(real, ["bst", *argv])
     return 127
 
@@ -833,52 +844,55 @@ def _mark_refused(whole: Optional[str], error: OSError, stopped: bool = True) ->
 
 def _holds(shim_dir: str) -> Optional[int]:
     """This shim records the build: a lock says so for as long as it lives, whatever ends it and whichever pid namespace it
-    is in. Its descriptor."""
-    path = os.path.join(shim_dir, RECORDER_NAME)
+    is in. Its descriptor; None where either is refused, and then nobody takes this shim for a dead one."""
     with contextlib.suppress(OSError):
-        fd = os.open(path, os.O_RDONLY)
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        os.rename(path, f"{path}-held")
+        fd = os.open(os.path.join(shim_dir, RECORDER_NAME), os.O_RDWR)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        os.pwrite(fd, HOLDS, 0)
         return fd
     return None
 
 
 class _Recorder:
-    """The capture's view of the shim that records its build. Its one descriptor is opened before any is short."""
+    """The capture's view of the shim that records its build, by one descriptor that is opened before any is short."""
 
     def __init__(self, shim_dir: str, log_path: str):
-        self.path, self.log_path = os.path.join(shim_dir, RECORDER_NAME), log_path
-        self.mark, self.fd = _mark(shim_dir, RECORDED_ENV), -1
+        self.mark, self.log_path, self.fd = _mark(shim_dir, RECORDED_ENV), log_path, -1
         with contextlib.suppress(OSError):
-            self.fd = os.open(self.path, os.O_CREAT | os.O_RDONLY, 0o644)
+            self.fd = os.open(os.path.join(shim_dir, RECORDER_NAME), os.O_CREAT | os.O_RDWR, 0o600)
+            os.pwrite(self.fd, NOBODY, 0)
 
     def close(self) -> None:
         if self.fd >= 0:
             os.close(self.fd)
 
+    def says(self) -> bytes:
+        with contextlib.suppress(OSError, ValueError):
+            return os.pread(self.fd, 1, 0)
+        return b""
+
     def gone(self) -> bool:
-        """Whether it is, and its build not over: read once the lock is free, so nothing changes it any more."""
-        if not os.path.exists(f"{self.path}-held"):
+        """Whether it held the lock and is dead, its build not over: read again once the lock is free, so nothing changes
+        it any more."""
+        if self.says() != HOLDS:
             return False
         try:
             fcntl.flock(self.fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
             fcntl.flock(self.fd, fcntl.LOCK_UN)
-        except (OSError, ValueError):
+        except OSError:
             return False
-        return os.path.exists(f"{self.path}-held")
+        return self.says() == HOLDS
 
-    def left(self) -> bool:
-        """`gone`, asked at the script's end: one killed as the script ended is not dead yet, and one that has the log and
-        no lock is about to take it, or was killed before it started a build."""
+    def left(self, owner) -> bool:
+        """`gone`, asked at the script's end: one killed as the script ended is not dead yet, and one that opened the log may
+        be about to take the lock. A signal raises."""
         deadline = time.monotonic() + DYING_S
-        while not self.gone():
-            begins = os.path.exists(self.path) and os.path.exists(self.log_path)
-            if not begins and not os.path.exists(f"{self.path}-held"):
-                return False
-            if time.monotonic() > deadline:
-                return begins
-            time.sleep(0.02)
-        return True
+        while not (gone := self.gone()) and time.monotonic() < deadline:
+            said = self.says()
+            if said != HOLDS and not (said == NOBODY and os.path.exists(self.log_path)):
+                break
+            owner.opened(time.sleep, 0.02)
+        return gone
 
     def end_build(self, owner) -> None:
         """End the build nobody watches. By SIGTERM: a SIGINT makes `bst` 2.8.2 print, which hangs it without a reader."""
@@ -898,7 +912,7 @@ class _Recorder:
             owner.adopt()
             process_tree.end(build, owner.reap)
         with contextlib.suppress(OSError):
-            os.rename(f"{self.path}-held", f"{self.path}-over")
+            os.pwrite(self.fd, OVER, 0)
 
     def look(self, owner) -> None:
         """While a stop waits: a `bst` whose shim is gone would hang on the SIGINT it got."""
@@ -928,7 +942,7 @@ def closed_after(out_f):
     out_f.close()
 
 
-def _record_build(argv: list[str], shim_dir: str, log_fd: int, inhibit: bool) -> int:
+def _record_build(argv: list[str], shim_dir: str, log_fd: int, inhibit: bool, held: Optional[int]) -> int:
     owner = capture_owner.current()
     owner.shims = os.path.join(shim_dir, SHIMS_NAME)
     owner.log_mark = os.path.join(shim_dir, LOG_WHOLE_NAME)
@@ -937,9 +951,9 @@ def _record_build(argv: list[str], shim_dir: str, log_fd: int, inhibit: bool) ->
             try:
                 return run_wrapped(os.getcwd(), ["bst", *argv], out_f, inhibit=inhibit)
             finally:
-                recorder = os.path.join(shim_dir, RECORDER_NAME)
-                with contextlib.suppress(OSError):
-                    os.rename(f"{recorder}-held", f"{recorder}-over")
+                if held is not None:
+                    with contextlib.suppress(OSError):
+                        os.pwrite(held, OVER, 0)
     except LogRefused as refused:
         _mark_refused(owner.log_mark, refused, refused.stopped)
         ended = "was stopped" if refused.stopped else "finished"
@@ -992,7 +1006,7 @@ def run_wrapper_command(
             tell_the_captures_around(proc)
             try:
                 returncode = wait_open(proc, owner)
-                if recorder.left():
+                if recorder.left(owner):
                     recorder.end_build(owner)
                     returncode = returncode or 1
             except BaseException as error:

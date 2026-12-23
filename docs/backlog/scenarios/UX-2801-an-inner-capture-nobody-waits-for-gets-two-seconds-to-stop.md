@@ -25,7 +25,8 @@ Route:     A stop waits for each capture it has asked as for each recorded build
            too. A capture that ignores SIGINT, as one in a script's background does, is asked by SIGTERM: its own stop then
            begins with a SIGINT to its build. A shim that records a build takes SIGINT back, so the ask reaches a `bst`
            behind any number of them. A capture that is stopped (SIGSTOP, SIGTTOU) hears nothing: it is not waited for, and
-           its `bst` is told directly.
+           its `bst` is told directly. A SIGTERM within 1 s of the end of a stop's own grace is no second Ctrl-C: the grace of
+           the capture around it ran out beside it.
 Rejected:  Adding inner captures to the recorded builds: a build's whole tree is ended with it, an inner capture's is its own.
            A longer sweep for all: a stray process that ignores SIGTERM would hold up every Ctrl-C.
 Files:     tools/bst_run_wrapped.py
@@ -45,6 +46,13 @@ Breaker, on the design and its prototype (opus, 2026-12-23), **new Highs: 0** he
    Route's last sentence.
 2. **Low · ordering** - a background `bst` hit while it loads prints no summary, as one in the foreground. Accepted.
 3. No `bst` got two signals for one press in 19 layouts: `nohup`, `setsid`, `timeout`, traps, three deep.
+
+Pass 2, on the code (head 8419c4806), **new Highs: 0** here:
+
+4. **Medium · ordering** - at the end of the grace the outer capture's SIGTERM ended the 30 s of the inner one's own SIGTERM step
+   at once, and `bst` was killed 0.2 s after it. A: the Route's last sentence. One capture and its shim did the same on main.
+5. **Medium · signal** - a shim that is itself stopped passes nothing on, and holds a Ctrl-C for the grace: main's too, `UX-2961`.
+6. **Low · signal** - an inner capture stopped at the press and continued after it tells its `bst` a second time. Accepted.
 
 Found by its guard: a SIGINT that comes as `sh` forks its next step waits for that step (1 run in 100, one capture or two). The
 2 s sweep hid that for a background capture; now the grace or the next Ctrl-C ends it, as in the foreground.

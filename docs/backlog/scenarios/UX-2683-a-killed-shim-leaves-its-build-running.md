@@ -20,14 +20,15 @@ track: judgement
 ## Decision
 
 ```text
-Route:     The shim that records the build takes a lock on a file made before the script starts, and renames that file once it
-           has it and again when its build is over. The kernel gives the lock back when the shim dies, whatever ended it. A
-           lock that is free over a build that is not over is a build nobody watches: looked for when the script ends, for
+Route:     The shim that records the build takes a lock on a file made before the script starts, writes one byte over in
+           place once it has it, and again when its build is over. The kernel gives the lock back when the shim dies,
+           whatever ended it. A lock that was held, is free, and has no "over" is a build nobody watches; a lock that was
+           refused says nothing, and then nothing is ended. It is looked for when the script ends, for
            up to 1 s while a shim holds it, since a killed one takes a moment to die, and all through the stop of a Ctrl-C.
            The capture says so, sends SIGTERM to all that carries the mark this shim alone gives its `bst`, SIGKILL 2 s
            later, and exits 1 where the script exits 0.
 Rejected:  The shim's pid and start time as its name, the first design: 1 ms after a `kill -9` it reads as alive, and in a pid
-           namespace of its own as dead (Attacks 1 and 2). SIGINT and the grace, as at a Ctrl-C: BuildStream 2.8.2 prints at a
+           namespace of its own as dead (Attacks 1 and 2). Two renames for the byte, the second design (Attack 8). SIGINT and the grace, as at a Ctrl-C: BuildStream 2.8.2 prints at a
            SIGINT, and with the reader of its output gone it hangs, still there after 12 s; SIGTERM ends it in 0.1 s.
            PR_SET_PDEATHSIG on `bst`: `buildbox-casd` outlives every one of its deaths. The records in `shims.txt` as the
            list to end: they name `bst`, not what it leaves. The log's `Return code:`: a build bga stopped has none either.
@@ -39,7 +40,7 @@ Mutation:  no look when the script ends, or one look alone; none during a stop; 
 Class:     product (R1, R4)
 Invariant: When a capture of a script ends, no process carries the mark of a recording shim that is gone.
 Proof:     "is its shim gone": the lock, which that shim alone takes and the kernel alone gives back. "is the build over":
-           the second rename, made by that shim, read once the lock is free, so nothing changes it any more. "is this
+           the byte, written by that shim, read once the lock is free, so nothing changes it any more. "is this
            process of that build": the shim's directory in the environment the kernel keeps from its exec, under a name set
            for this one `bst`, or a parent that had it.
 ```
@@ -58,7 +59,20 @@ Breaker, on the design and its prototype (opus, 2026-12-23), **new Highs: 2**. T
    was once found stays found. One that lost its parent before the look is not (real `bwrap` carries the mark).
 6. **Medium · signal** - UX-2801's.
 7. **Low** - no free descriptor read as "over". A: the lock's is opened before the build. A build whose shim is killed between its
-   end and the second rename still exits 1.
+   end and its "over" still exits 1.
+
+### Pass 2, on the code
+
+Breaker (opus, 2026-12-23, head 8419c4806), **new Highs: 1**.
+
+8. **High · failed-write** - a refused lock or rename (NFS, a script's `chmod -R a-w .bga`) read as a dead shim: a healthy build
+   ended or a finished one given exit 1. A: only a lock that was seen held says anything, and the byte goes through a file that
+   is open already. The lock is asked for writing, which NFS wants, and never waited for.
+9. **Low · ordering** - a Ctrl-C in the 1 s look gave a healthy build the 2 s sweep. A: a signal raises there, and the stop follows.
+10. **Low** - a script that takes the log away and builds again: its second shim held no lock. A: it takes the first one's.
+
+Declined: a shim killed between its log's open and its lock (20 microseconds, no build begun) ends as on main; a killed shim that
+takes over 1 s to die, as under a slow core dump.
 
 ## Required Fix
 

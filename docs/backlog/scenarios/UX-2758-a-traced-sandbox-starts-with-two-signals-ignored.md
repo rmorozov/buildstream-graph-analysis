@@ -92,6 +92,32 @@ a write past `ulimit -f`, its exit     153             1               153
 `yes | head -1`, the status of `yes`   1               1               1
 ```
 
+The fixture is a project of two elements. `base.bst` is a `kind: import` of a directory `files` with static busybox (1.36.1)
+copied to `bin/{sh,cat,grep,yes,head,echo,mkdir}`; bubblewrap is 0.9.0. `t.bst` is:
+
+```text
+kind: manual
+build-depends: [base.bst]
+config:
+  build-commands:
+  - grep SigIgn /proc/self/status
+  - |
+    { yes || echo "yes=$?" >&2; } | head -1 >/dev/null
+  - |
+    sh -c "ulimit -f 1; cat /dev/zero > /tmp/f" || echo "xfsz=$?"
+```
+
+Built with an empty `XDG_CACHE_HOME` each time, `S` one of off, on and auto, then its log read:
+
+```text
+$ bst --no-interactive --no-colors build t.bst                                                              # no capture
+$ python3 -m tools.bst_native_build_tracer run --trace-spine=$S . out.json -- bst --no-interactive --no-colors build t.bst
+$ grep -hE "^ *(SigIgn|yes=[0-9]|xfsz=[0-9])" "$XDG_CACHE_HOME"/buildstream/logs/sig/t/*-build.*.log
+no capture           SigIgn: 0000000000001000 yes=1 xfsz=153
+main, off/on/auto    SigIgn: 0000000001001000 yes=1 xfsz=1       (2595b00fd, three runs alike)
+here, off/on/auto    SigIgn: 0000000000001000 yes=1 xfsz=153     (three runs alike)
+```
+
 The guard file, 51 cells, and 82 files that name the wrappers, 3,558 cells, pass. Both recipes, spine off and on, give the same status with the shim and without it under each of four parents: neither signal
 ignored, either one, both. A step under a spine whose log is past the limit ends with its own 7, traced and untraceable.
 

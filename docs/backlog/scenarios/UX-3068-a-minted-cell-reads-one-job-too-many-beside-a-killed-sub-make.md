@@ -39,7 +39,7 @@ the top job t0 lasting 1.5 s                 2 failed   5 under 4, in 22 and 23 
 
 ### After
 
-A sample is stamped before and after, and a job counts only if it ran through the read. In the cells that kill the sub-make or its
+A sample is stamped before and after, and counts the fewest jobs that ran at any instant between. In the cells that kill the sub-make or its
 wrapper the sub-make starts once the top job has ended (`sub: | t0`); the clean cells still run both at once.
 
 ```text
@@ -47,13 +47,18 @@ wrapper the sub-make starts once the top job has ended (`sub: | t0`); the clean 
 the two "R2 held past R1's exit" cells, six at a time on 4 cores       36 of 36 runs passed
 ```
 
-### Mutations verified red and reverted (3)
+Codex's finding on f28ccb9f1: the first form counted starts up to the first stamp and ends up to the second, so a job that did both
+inside the read was taken off the others. Real; the fourth case holds it.
+
+### Mutations verified red and reverted (5)
 
 | # | mutation | reddened |
 |---|---|---|
 | M1 | the sub-make not ordered after the top job | all 13 such cells, on the log's first two lines |
-| M2 | a start counted up to the stamp after the read | "a job started inside the read took the byte" |
-| M3 | an end counted up to the stamp before it | "one ended inside it gave it" |
+| M2 | the jobs at the stamp after the read alone | "a job started inside the read took the byte" |
+| M3 | the jobs at the stamp before it alone | "one ended inside it gave it" |
+| M4 | starts up to the first stamp less ends up to the second | "one started and ended inside it hides no job beside it" |
+| M5 | the most jobs, not the fewest | three of the four cases |
 
 ### Deviation from the Required Fix
 

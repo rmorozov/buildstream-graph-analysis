@@ -30,8 +30,10 @@ and 4.3 with fds {0,1} or {0,1,2} closed, the sub relay SIGSTOPped across the to
 """
 
 import array
+import bisect
 import contextlib
 import fcntl
+import itertools
 import json
 import os
 import pathlib
@@ -319,7 +321,7 @@ def _makefiles(work, shape, killed=False, fifo=False):
 
 class Sampler:
     """UX-1910: the vault's FIONREAD every 5 ms, stamped before and after; `worst(log)` is max(running + free) over
-    the samples, running the jobs that ran through the whole read: one that starts or ends inside it may hold the
+    the samples, running the fewest jobs at any instant of the read: one that starts or ends inside it may hold the
     token the read saw (UX-3068)."""
 
     def __init__(self, fd):
@@ -345,8 +347,13 @@ class Sampler:
             (float(a), int(b))
             for a, b in (line.split() for line in (log.read_text().splitlines() if log.exists() else []))
         )
+        times, running = [t for t, _ in events], [0, *itertools.accumulate(d for _, d in events)]
         return max(
-            (sum(d for t, d in events if t <= (a if d > 0 else b)) + free for a, b, free in self.samples), default=0
+            (
+                min(running[bisect.bisect_right(times, before) : bisect.bisect_right(times, after) + 1]) + free
+                for before, after, free in self.samples
+            ),
+            default=0,
         )
 
 
@@ -750,15 +757,25 @@ def test_a_timed_kill_waits_for_a_target_a_loaded_host_starts_late(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "line, worst",
-    [("1.01 +1", POOL), ("0.99 +1", POOL + 1), ("1.01 -1", POOL - 1)],
-    ids=["a job started inside the read took the byte", "one started before it did not", "one ended inside it gave it"],
+    "lines, worst",
+    [
+        ("1.01 +1", POOL),
+        ("0.99 +1", POOL + 1),
+        ("1.01 -1", POOL - 1),
+        ("0.99 +1\n1.01 +1\n1.02 -1", POOL + 1),
+    ],
+    ids=[
+        "a job started inside the read took the byte",
+        "one started before it did not",
+        "one ended inside it gave it",
+        "one started and ended inside it hides no job beside it",
+    ],
 )
-def test_a_job_that_moves_a_token_inside_a_read_is_counted_once(tmp_path, line, worst):
+def test_a_job_that_moves_a_token_inside_a_read_is_counted_once(tmp_path, lines, worst):
     """UX-3068: a sampler preempted between its read and its stamp paired an old count with a new job."""
-    (tmp_path / "log").write_text("0.5 +1\n" * (POOL - 1) + line + "\n")
+    (tmp_path / "log").write_text("0.5 +1\n" * (POOL - 1) + lines + "\n")
     sampler = Sampler(None)
-    sampler.samples = [(1.0, 1.02, 1)]
+    sampler.samples = [(1.0, 1.03, 1)]
     assert sampler.worst(tmp_path / "log") == worst
 
 

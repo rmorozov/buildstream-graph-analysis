@@ -174,10 +174,10 @@ def slow_shim(before: float = 0.0, after: float = 0.0) -> str:
     return f"""
 from tools import bst_run_wrapped
 write_shim = bst_run_wrapped.write_bst_shim
-def slow(where):
-    path = write_shim(where)
+def slow(where, *told):
+    path = write_shim(where, *told)
     with open(path) as handle:
-        text = handle.read().replace("import sys\\n", {first!r}, 1).replace("sys.exit(", {last if after else "sys.exit("!r}, 1)
+        text = handle.read().replace("sys.path.insert(", {first + "sys.path.insert("!r}, 1).replace("sys.exit(shim_main(", {(last if after else "sys.exit(") + "shim_main("!r}, 1)
     with open(path, "w") as handle:
         handle.write(text)
     return path

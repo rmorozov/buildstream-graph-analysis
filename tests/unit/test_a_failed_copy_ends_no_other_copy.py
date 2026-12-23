@@ -708,3 +708,37 @@ def test_a_signal_whose_stop_found_the_log_refused_says_the_log_is_short(tmp_pat
         _capture(tmp_path, monkeypatch, _Shim(), lost_books=failed, wrapped_log_path=log)
     [(target, error)] = failed
     assert (target, error.errno, error.stopped) == (log, errno.ENOSPC, True)
+
+
+@pytest.mark.parametrize("refused, status", [("rewrite", 1), ("extraction", 1), ("no bst", 0), (None, 0)])
+def test_a_disk_that_fills_after_the_first_report_is_in_the_exit_status(tmp_path, monkeypatch, capsys, refused, status):
+    """Codex on PR 462: the resolved widths' rewrite, or the run directory, refused after a good build and a good report."""
+
+    def build(_project, _cmd, raw_log_path, **_kw):
+        with open(raw_log_path, "w", encoding="utf-8") as handle:
+            handle.write("START pid=2 ppid=1 ts=1.0 element=a.bst cmd=/usr/bin/cc\n")
+        return 0
+
+    def dump(*args):
+        writes.append(args)
+        if refused == "rewrite" and len(writes) == 2:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        real(*args)
+
+    def extract(*_args, **_kw):
+        if refused in ("extraction", "no bst"):
+            raise OSError(errno.ENOSPC if refused == "extraction" else errno.ENOENT, "refused")
+
+    writes, real = [], tracer._dump_report
+    monkeypatch.setattr(tracer, "run_traced_build", build)
+    monkeypatch.setattr(tracer, "_dump_report", dump)
+    monkeypatch.setattr("tools.bst_extract_run.extract_run", extract)
+    monkeypatch.setattr("bga.plane2.resolved_widths", lambda _path: {"a.bst": 2})
+    monkeypatch.setattr("bga.plane2.apply_resolved_widths", lambda *_a: True)
+    (tmp_path / "project.conf").write_text("name: p\n")
+    (tmp_path / "build.log").write_text("")
+    out = tmp_path / "plane2.json"
+    log, run = str(tmp_path / "build.log"), str(tmp_path / "run")
+    argv = ["run", "--wrapped-log", log, "--run-dir", run, str(tmp_path), str(out), "--", "bst", "build", "a.bst"]
+    assert tracer.main(argv) == status and json.loads(out.read_text())["process_count"] == 1
+    assert bga_snapshot._lost_a_record(status) == (bool(status), 0)

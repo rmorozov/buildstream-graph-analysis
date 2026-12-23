@@ -50,3 +50,5 @@ First error raised, `OSError` only, the failure unsaid, the half file kept: each
 ### Deviation from the Required Fix
 
 Wider: the pool's three status files and the report itself are guarded too, a refused one leaves no file, `lost_records` names it, and `bga analyze` reads no figure from it.
+Codex on PR 462: the report's second write, with the resolved widths, was refused with exit 0. It exits 1 now, and so does a
+run directory refused for space; three mutations, each red.

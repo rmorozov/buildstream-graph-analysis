@@ -13403,6 +13403,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                         )
                     except Exception as exc:
                         print(f"Warning: could not extract a run directory into {args.run_dir}: {exc}", file=sys.stderr)
+                        if getattr(exc, "errno", None) in (errno.ENOSPC, errno.EDQUOT):
+                            last_short_build_exit, short_book = returncode, True
                     else:
                         print(f"Run directory: {args.run_dir}", file=sys.stderr)
                         # `UX-894`: `graph.json` exists only now, and it
@@ -13412,8 +13414,10 @@ def main(argv: Optional[list[str]] = None) -> int:
                         # hand on the machine that produced them.
                         from bga.plane2 import apply_resolved_widths, resolved_widths
 
-                        if apply_resolved_widths(report, resolved_widths(os.path.join(args.run_dir, "graph.json"))):
-                            _report_kept(args.output, report, model, again=True)
+                        widths = resolved_widths(os.path.join(args.run_dir, "graph.json"))
+                        rewrite = apply_resolved_widths(report, widths)
+                        if rewrite and not _report_kept(args.output, report, model, again=True):
+                            last_short_build_exit, short_book = returncode, True
             if args.json:
                 print(json.dumps(report, indent=2))
             else:

@@ -34,8 +34,9 @@ Those builds found `UX-2681`, on main too, and `UX-2682`, which no stubbed test 
 - **Design**: one breaker pass, 18 findings, answered in the Decision before the build.
 - **Code**: six breaker passes, 6 new Highs, none in the third, the fifth or the sixth. The first three were a figure or a verdict
   read from an input known to be short, the three of the fourth a stopped build read as a finished one.
+- **Codex**: one finding on `d6768fc18`, a refused second write of the report behind exit 0; fixed in `UX-1827`.
 - **Verifiers**: two, blind to each other; the wider one found 15 existing tests red and two cuts in a row read as whole.
-- **Mutations**: 176, each red. The first list of 78 ran beside a guard that was red without them, in a process of its
+- **Mutations**: 179, each red. The first list of 78 ran beside a guard that was red without them, in a process of its
   own; every one was run again over a green baseline.
 - **Speed**: 67 MB of paths, the record pass 0.69 s against 0.50 to 0.63 s on main, the opens pass 0.94 against 0.89.
 

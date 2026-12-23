@@ -391,6 +391,9 @@ class TestSweepAndFloors:
             ("command=bst --builders 4 build all.bst\n", True),
             ("command=bst --log-file /tmp/build logs.txt build all.bst\n", False),
             ('command=bst build all.bst\nargv=["bst", "bui', False),
+            ("command=bst build all.bst\nargv=42\n", False),
+            ('command=bst build all.bst\nargv=["bst", 4, "build"]\n', False),
+            ("command=bst build all.bst\nargv=[]\n", False),
             ("project=/p\n", False),
         ],
     )

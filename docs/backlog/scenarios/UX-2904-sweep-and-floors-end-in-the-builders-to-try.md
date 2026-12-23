@@ -95,6 +95,7 @@ A1's first form (drop `in_store`) reddened by `abspath(None)` crashing, not by a
 | C5 | a context with no command taken as none | 1 |
 | C6 | an old `--builders` command refused | 1 |
 | C7 | no capture context offers nothing | 4 |
+| C8 | a decoded `argv=` that is not a list of strings, trusted (Codex pass 3: `argv=42` raised TypeError) | 2 |
 
 ### Codex pass 2 (PR 489)
 

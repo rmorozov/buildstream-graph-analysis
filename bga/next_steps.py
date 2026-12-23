@@ -183,9 +183,11 @@ def _recorded_argv(run_dir: str, targets: list):
     recorded = dict(line.split('=', 1) for line in lines if '=' in line)
     if 'argv' in recorded:
         try:
-            return json.loads(recorded['argv'])
+            argv = json.loads(recorded['argv'])
         except ValueError:
             return None
+        # A damaged or imported capture can hold JSON that is not a command.
+        return argv if isinstance(argv, list) and argv and all(isinstance(w, str) for w in argv) else None
     # `command=` is a space join, so only the plain build reads back from it.
     words = recorded.get('command', '').split()
     return words if _without_builders(words) == plain else None

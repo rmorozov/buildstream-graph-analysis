@@ -696,7 +696,10 @@ def _price_at_builders(document: dict, result, scheduler) -> None:
     from .whatif import CONVENTION_AT_BUILDERS
 
     if document["projected"] and scheduler and diagnose(result)["diagnosis"] == DIAGNOSIS_CAPACITY_BOUND:
-        document["projected"]["at_builders"] = replayed(scheduler, document["selected"])
+        at_builders = replayed(scheduler, document["selected"])
+        if not at_builders:
+            return
+        document["projected"]["at_builders"] = at_builders
         document["convention"] = CONVENTION_AT_BUILDERS
 
 

@@ -21,8 +21,16 @@ def _builds(scheduler) -> dict[str, list]:
     return keys
 
 
+def records_builders(run_context) -> bool:
+    """Whether the run says how many builders it had; `compute_default_capacities` answers four where it does not."""
+    recorded = getattr(run_context, 'resource_capacities', None) or {}
+    return bool(recorded.get('PROCESS') or getattr(run_context, 'max_jobs', None))
+
+
 def replayed(scheduler, elements) -> dict:
-    """The run replayed at its own builders, and again with the builds of `elements` instant."""
+    """The run replayed at its own builders, and again with the builds of `elements` instant; empty with none recorded."""
+    if not records_builders(scheduler.run_context):
+        return {}
     capacities = compute_default_capacities(scheduler.run_context)
     builds = _builds(scheduler)
     instant = {str(task.task_key): 0 for uid in elements for task in builds.get(uid, [])}
@@ -40,7 +48,7 @@ def ranking(scheduler, order: dict[str, int], skip=()) -> dict:
     """The elements worth most to shorten, from the `CANDIDATES` longest builds; empty when none saves.
 
     `order` breaks ties: the graph's own, which a pseudonym cannot move."""
-    if scheduler is None or not scheduler.tasks:
+    if scheduler is None or not scheduler.tasks or not records_builders(scheduler.run_context):
         return {}
     took = {
         uid: sum(task.finish_us - task.start_us for task in tasks)

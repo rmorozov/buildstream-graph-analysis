@@ -44,3 +44,24 @@ def test_an_element_edited_in_its_own_file_names_no_other(document):
     assert next(e for e in document["elements"] if e["name"] == "own.bst")["edited_through"] is None
     line = next(each for each in render_text(document).splitlines() if "  own.bst" in each)
     assert line.endswith("own.bst"), line
+
+
+def test_many_owners_of_many_files_cost_one_entry_each():
+    """1,000 elements stage `src/`, 1,000 files of it changed: a row per element and file held 215 MB."""
+    import tracemalloc
+    from collections import Counter
+    from types import SimpleNamespace
+
+    from bga.churn import _edited_through
+
+    names = {f"e{i:04}.bst" for i in range(1_000)}
+    replay = SimpleNamespace(project=SimpleNamespace(element_path="elements"), keyed=lambda paths: names)
+    judged = [[f"src/{commit}-{i}.c" for i in range(100)] for commit in range(10)] + [["src/3-7.c"]]
+    tracemalloc.start()
+    try:
+        through = _edited_through(replay, Counter(dict.fromkeys(names, 11)), judged)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert through == dict.fromkeys(names, {"path": "src/3-7.c", "commits": 2})
+    assert peak < 5_000_000, peak

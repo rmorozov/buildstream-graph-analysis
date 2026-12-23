@@ -54,3 +54,6 @@ mutation:
 | an element edited in its own file names another | 1 failed, 1 passed |
 
 Deviation: 48 and not the Motivation's 49; that count read git's log over the include alone, tree-wide commits too.
+
+After review: the count held an entry per element and file. 1,000 elements over 1,000 files of one directory peaked at
+166 MB and now stay under 5 MB (`test_many_owners_of_many_files_cost_one_entry_each`); 3,000 random histories agree.

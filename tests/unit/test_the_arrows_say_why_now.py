@@ -68,11 +68,14 @@ from tools.bga_timeline import (
     DEFAULT_OUTPUT,
     FLOW_LOSS_REASONS,
     FORMAT_TRACKEVENT,
+    _plane1_flows,
     dependency_edges,
     describe,
     element_structure,
+    flow_accounting,
     render,
 )
+from tools.bst_log_to_chrome_trace import main as plane1_main
 from tools.native_trace import trackevent
 
 GOLDEN = REPO / "tests/fixtures/golden/mixed_task_kinds"
@@ -290,6 +293,49 @@ class TestThePlane1ArrowsAreTheGraphsEdges:
         pairs = _pairs(decode(out))
         assert not any(source and "[" in source for source, _ in pairs.values())
         assert result["flow_losses"] == {"edges": 0, "drawn": 0, "no_task": 0, "out_of_order": 0}
+
+
+#: A cold build: every fetch begins before the first dependency builds, `mid.bst`'s build is retried, `src.bst` only fetches.
+_COLD_LOG = """[wrapper][2026-08-21 12:00:00,000] INFO: Executing command: bst build all.bst
+[wrapper][2026-08-21 12:00:00,100] INFO: [00:00:00][11111111][   fetch:leaf.bst] START Fetching
+[wrapper][2026-08-21 12:00:00,100] INFO: [00:00:00][22222222][   fetch:mid.bst] START Fetching
+[wrapper][2026-08-21 12:00:00,300] INFO: [00:00:00][22222222][   fetch:mid.bst] SUCCESS Fetching
+[wrapper][2026-08-21 12:00:00,400] INFO: [00:00:00][11111111][   fetch:leaf.bst] SUCCESS Fetching
+[wrapper][2026-08-21 12:00:01,100] INFO: [00:00:00][aaaaaaaa][   build:top.bst] START Building
+[wrapper][2026-08-21 12:00:02,100] INFO: [00:00:01][aaaaaaaa][   build:top.bst] SUCCESS Building
+[wrapper][2026-08-21 12:00:02,200] INFO: [00:00:00][bbbbbbbb][   build:mid.bst] START Building
+[wrapper][2026-08-21 12:00:02,300] INFO: [00:00:00][bbbbbbbb][   build:mid.bst] FAILURE Building
+[wrapper][2026-08-21 12:00:02,400] INFO: [00:00:00][bbbbbbbb][   build:mid.bst] START Building
+[wrapper][2026-08-21 12:00:03,100] INFO: [00:00:01][bbbbbbbb][   build:mid.bst] SUCCESS Building
+[wrapper][2026-08-21 12:00:03,100] INFO: [00:00:00][dddddddd][    push:mid.bst] START Pushing
+[wrapper][2026-08-21 12:00:03,200] INFO: [00:00:00][cccccccc][   build:leaf.bst] START Building
+[wrapper][2026-08-21 12:00:03,300] INFO: [00:00:00][33333333][   fetch:src.bst] START Fetching
+[wrapper][2026-08-21 12:00:03,400] INFO: [00:00:00][33333333][   fetch:src.bst] SUCCESS Fetching
+[wrapper][2026-08-21 12:00:04,100] INFO: [00:00:01][dddddddd][    push:mid.bst] SUCCESS Pushing
+[wrapper][2026-08-21 12:00:06,100] INFO: [00:00:03][cccccccc][   build:leaf.bst] SUCCESS Building
+[wrapper][2026-08-21 12:00:06,200] INFO: Return code: 0
+"""
+
+
+class TestAColdBuildKeepsItsArrows:
+    """`UX-2847`: 839 of 1,140 arrows were dropped where the consumer's fetch began before its dependency's build."""
+
+    def test_every_in_order_build_edge_is_drawn(self, tmp_path):
+        edges = [("top.bst", "mid.bst"), ("mid.bst", "leaf.bst"), ("top.bst", "src.bst")]
+        graph = {**_GRAPH, "dependencies": [dict(zip(("predecessor", "successor"), edge)) for edge in edges]}
+        snapshot = _snapshot(tmp_path, graph=graph)
+        (snapshot / "build.log").write_text(_COLD_LOG, encoding="utf-8")
+        losses = flow_accounting(str(snapshot))
+        assert losses == {"edges": 3, "drawn": 3, "no_task": 0, "out_of_order": 0}
+
+    def test_the_arrow_ends_on_the_build_and_leaves_from_it(self, tmp_path):
+        log, events = tmp_path / "build.log", tmp_path / "plane1.json"
+        log.write_text(_COLD_LOG, encoding="utf-8")
+        assert not plane1_main([str(log), str(events)], quiet=True)
+        plane1 = json.loads(events.read_text(encoding="utf-8"))
+        flows, _losses, _next = _plane1_flows(plane1, [("mid.bst", "leaf.bst")], 1)
+        ends = {e["name"].split(" ")[0]: e["args"]["action"] for e in plane1 if id(e) in flows}
+        assert ends == {"mid.bst": "build", "leaf.bst": "build"}
 
 
 class TestThePlane2ArrowsAreTheExecChain:

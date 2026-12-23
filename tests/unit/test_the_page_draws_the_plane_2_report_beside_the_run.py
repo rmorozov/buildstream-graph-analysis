@@ -58,7 +58,7 @@ def test_a_stored_analysis_that_joined_an_explicit_report_is_kept(tmp_path):
     shutil.copytree(FIXTURE / "run", snap / "run")
     run = str(snap / "run")
     stored = view._capture(["analyze", run, "--format", "json", "--plane2", str(outside / "report.json")])
-    assert stored.get("plane2_coverage") and stored.get("plane2_absence") == plane2.NOT_CAPTURED
+    assert stored.get("plane2_coverage") and "plane2_absence" not in stored
     (snap / "analyze.json").write_text(json.dumps(stored), encoding="utf-8")
     (snap / "plane2.json").write_text(json.dumps({"schema": plane2.SCHEMA, "process_count": 0}), encoding="utf-8")
     assert plane2.attachable(run)[0]
@@ -90,7 +90,7 @@ def test_a_stored_analysis_that_joined_a_report_without_coverage_is_kept(tmp_pat
     run = str(snap / "run")
     stored = view._capture(["analyze", run, "--format", "json", "--plane2", str(tmp_path / "elsewhere/report.json")])
     assert stored.get("capacity_recommendation") and not stored.get("plane2_coverage")
-    assert stored.get("plane2_absence") == plane2.NOT_CAPTURED
+    assert "plane2_absence" not in stored
     (snap / "analyze.json").write_text(json.dumps(stored), encoding="utf-8")
     (snap / "plane2.json").write_text(json.dumps({"schema": plane2.SCHEMA, "process_count": 0}), encoding="utf-8")
     assert plane2.attachable(run)[0]

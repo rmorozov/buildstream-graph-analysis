@@ -28,6 +28,7 @@ moment the project and the run are both in hand.
 """
 
 import os
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from typing import Optional
 
@@ -375,6 +376,14 @@ def elements_by_resource(inventory: dict) -> dict[tuple[str, str], list[str]]:
     return {key: sorted(set(uids)) for key, uids in grouped.items()}
 
 
+#: `UX-2849`: a row whose keying is unknown says so and carries no count to quote.
+_NOT_ESTIMATED = {
+    **dict.fromkeys(("blast_count", "building_count", "assembling_count", "measured_us", "measured_elements")),
+    "blast_elements": [],
+    "by_element_kind": {},
+}
+
+
 def resource_blast(
     inventory: dict,
     downstream: Mapping[str, set],
@@ -438,7 +447,9 @@ def resource_blast(
                 "staged_at": staged,
             }
         )
-    rows.sort(key=lambda row: (-(row["measured_us"] or 0), -row["blast_count"], row["identity"]))
+        if rows[-1]["keying"] == "unknown":
+            rows[-1].update(_NOT_ESTIMATED)
+    rows.sort(key=lambda row: (-(row["measured_us"] or 0), -(row["blast_count"] or 0), row["identity"], row["kind"]))
     return rows
 
 
@@ -505,28 +516,35 @@ def format_work(seconds: float) -> str:
     return qty.seconds(seconds)
 
 
-def monorepo_headline(rows: list[dict], element_count: int, share: float = MONOREPO_SHARE) -> Optional[str]:
-    """One sentence, when one repository dominates the graph's rebuilds."""
+def monorepo_row(rows: list[dict], element_count: int, share: float = MONOREPO_SHARE) -> Optional[dict]:
+    """The first ref-keyed row reaching `share` of the graph: the one the headline and its finding both name."""
     if not element_count:
         return None
-    for row in rows:
-        if row["keying"] != "ref":
-            continue
-        covered = row["blast_count"] / element_count
-        if covered < share:
-            continue
-        cost = ""
-        if row["measured_us"]:
-            cost = f", {format_work(row['measured_us'] / US_PER_S)} of measured build work"
-        note = f" {BUILD_ONLY_NOTE[0].upper()}{BUILD_ONLY_NOTE[1:]}." if row.get("build_only_reach") else ""
-        return (
-            f"One repository decides most of this build: any commit to "
-            f"{row['identity']} rebuilds {row['blast_count']:,} of "
-            f"{element_count:,} elements ({covered:.0%}{cost}), because its "
-            f"{row['direct_count']:,} direct elements key on its ref rather "
-            f"than on the files they stage.{note}"
-        )
-    return None
+    return next((row for row in rows if row["keying"] == "ref" and row["blast_count"] / element_count >= share), None)
+
+
+def monorepo_headline(rows: list[dict], element_count: int, share: float = MONOREPO_SHARE) -> Optional[str]:
+    """One sentence, when one repository dominates the graph's rebuilds."""
+    row = monorepo_row(rows, element_count, share)
+    if row is None:
+        return None
+    cost = ""
+    if row["measured_us"]:
+        cost = f", {format_work(row['measured_us'] / US_PER_S)} of measured build work"
+    note = f" {BUILD_ONLY_NOTE[0].upper()}{BUILD_ONLY_NOTE[1:]}." if row.get("build_only_reach") else ""
+    return (
+        f"One repository decides most of this build: any commit to "
+        f"{row['identity']} rebuilds {row['blast_count']:,} of "
+        f"{element_count:,} elements ({row['blast_count'] / element_count:.0%}{cost}), because its "
+        f"{row['direct_count']:,} direct elements key on its ref rather "
+        f"than on the files they stage.{note}"
+    )
+
+
+def shared_labels(rows: list[dict]) -> list[str]:
+    """Each row's identity, with its kind where another row has the same identity (`UX-2849`)."""
+    held = Counter(row["identity"] for row in rows)
+    return [f"{row['identity']} ({row['kind']})" if held[row["identity"]] > 1 else row["identity"] for row in rows]
 
 
 def load_inventory(path) -> Optional[dict]:

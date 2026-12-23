@@ -145,7 +145,7 @@ def test_a_path_in_a_project_no_junction_checks_out_says_it_could_not_resolve(ru
     assert "rebuilds nothing" not in text and "could not be resolved" in text
 
 
-def test_a_path_under_no_junction_and_sourced_by_nothing_keeps_todays_answer(run):
+def test_a_path_under_no_junction_that_exists_nowhere_is_not_found(run):
     answer, text = _ask(run, "docs/readme.md")
     assert answer["junction"] is None
-    assert "Touching it rebuilds nothing here." in text
+    assert "docs/readme.md was not found" in text and "rebuilds nothing" not in text

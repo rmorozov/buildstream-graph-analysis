@@ -3344,6 +3344,11 @@ def _write_pool_status(
             _dump_status(broker_status_path, dataclasses.asdict(stopped.broker))
 
 
+def _signal_ended(interrupted, returncode) -> bool:
+    """UX-2654: whether a signal ended the build: bga raised out of its wait, or `bst`'s status is a signal's."""
+    return bool(interrupted) if returncode is None else isinstance(returncode, int) and returncode < 0
+
+
 def _logged_build(project_dir: str, cmd: list, path: str, failed: list, **how) -> Optional[int]:
     """The build under its wrapped log. A refused log is one more record lost (UX-1827): what the build ran is in the trace."""
     returncode: Optional[int] = None
@@ -3952,6 +3957,8 @@ def run_traced_build(
                                 show_beside, jobserver
                             )
                         try:
+                            if _signal_ended(interrupted, returncode):
+                                pool.cut_short()
                             pool.stop()
                         except BaseException as raised:  # UX-1537: the status and the copy land first, then this
                             halted = raised

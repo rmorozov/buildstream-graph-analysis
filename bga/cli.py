@@ -29,6 +29,7 @@ from typing import NoReturn, Optional
 
 from . import __version__, contracts, hostinfo, run_store, schemas
 from . import plane2 as plane2_shape
+from . import shift as shift_rule
 from . import shown as qty
 from .analyzer import (
     MODELLED_AXIS_CLAUSE,
@@ -48,6 +49,7 @@ from .compare import (
     efficiency_below_floor,
     efficiency_regression_exceeds_threshold,
     efficiency_signal_status,
+    gate_rule_line,
     regression_gate_failed,
 )
 from .exceptions import (
@@ -199,6 +201,15 @@ def _reread_oversubscription(analyzer, result) -> None:
         util['cores_busy_share'] = capacity['cores_busy'] / capacity['host_cpu_count']
 
 
+def _note_plane2(result, directory, path, native_report) -> None:
+    """What the report lacks, on stderr, and that it was passed where no command would find it."""
+    for line in plane2_shape.shortfall(native_report):
+        print(f"Plane 2: {line}", file=sys.stderr)
+    if directory and sibling_plane2(str(directory)) is None:
+        # UX-2855: passed, so neither absent here nor found by the next command.
+        result.plane2_absence, result.plane2_passed = None, path
+
+
 def _attach_plane2_capacity(args: argparse.Namespace, analyzer, result) -> None:
     """UX-83: let Plane 1's capacity advice consult Plane 2, when Plane 2
     is in hand for the same run.
@@ -247,8 +258,7 @@ def _attach_plane2_capacity(args: argparse.Namespace, analyzer, result) -> None:
     except (OSError, json.JSONDecodeError) as exc:
         print(f"Warning: --plane2 {path} could not be read ({exc}); continuing without it", file=sys.stderr)
         return
-    for line in plane2_shape.shortfall(native_report):
-        print(f"Plane 2: {line}", file=sys.stderr)
+    _note_plane2(result, directory, path, native_report)
     context = getattr(analyzer, 'run_context', None)
     host_cpu_count = getattr(context, 'host_cpu_count', None) or getattr(context, 'cpu_budget', None)
     # `UX-894`: score each element against the width BuildStream
@@ -1344,6 +1354,7 @@ def _produce_compare_output(args: argparse.Namespace):
         baseline_plane2=getattr(args, 'baseline_plane2', None),
         candidate_plane2=getattr(args, 'candidate_plane2', None),
         reanalyse=getattr(args, 'reanalyse', False),
+        discount_shift=getattr(args, 'discount_shift', None),
         capacity=args.capacity,
         verbose=args.verbose,
     )
@@ -1919,7 +1930,7 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
         )
         print(
             f"Regression gate FAILED: candidate run's total duration regressed "
-            f"beyond {threshold_desc} (verdict: {comparison.verdict}).",
+            f"beyond {threshold_desc} (verdict: {'; '.join(filter(None, (comparison.verdict, gate_rule_line(comparison))))}).",
             file=sys.stderr,
         )
         return EXIT_CODE_REGRESSION
@@ -2059,6 +2070,20 @@ def cmd_compare(args: argparse.Namespace) -> int:
         shutil.rmtree(args.band_store, ignore_errors=True)
 
 
+def _whatif_examples(run: str, graph, result) -> list[str]:
+    """UX-2855: the two questions `whatif` answers, on the run's own longest path element and an edge out of it."""
+    from bga.findings import heaviest_on_path
+
+    named = next((row['element_uid'] for row in heaviest_on_path(result)), None)
+    if not named:
+        return ["  Name one with --element ELEMENT, or a dependency with --drop-edge DEPENDENCY ELEMENT."]
+    lines = [f"  Name an element made instant: bga whatif {run} --element {named}"]
+    edge = next((d for d in graph.dependencies if d.dependency_type != 'runtime' and d.predecessor == named), None)
+    if edge:
+        lines.append(f"  Or a dependency dropped: bga whatif {run} --drop-edge {named} {edge.successor}")
+    return lines
+
+
 def cmd_whatif(args: argparse.Namespace) -> int:
     """Execute `bga whatif RUN --element A --drop-edge PRED SUCC` (UX-230, UX-1357): exits 0 on a refusal too.
 
@@ -2077,10 +2102,12 @@ def cmd_whatif(args: argparse.Namespace) -> int:
     analyzer = BuildEfficiencyAnalyzer(verbose=getattr(args, 'verbose', False))
     analyzer.load(Path(run_dir))
     native_report = native_report_beside(run_dir) if args.drop_edge else None
-    document = answer(
-        analyzer, analyzer.analyze(Path(run_dir)), args.element or [], args.drop_edge or [], native_report
-    )
-    output = json.dumps(document, indent=2, default=str) if args.format == 'json' else "\n".join(render(document))
+    result = analyzer.analyze(Path(run_dir))
+    document = answer(analyzer, result, args.element or [], args.drop_edge or [], native_report)
+    lines = render(document)
+    if not args.element and not args.drop_edge:
+        lines += _whatif_examples(args.run, analyzer.graph, result)
+    output = json.dumps(document, indent=2, default=str) if args.format == 'json' else "\n".join(lines)
     if getattr(args, 'output', None):
         with open(args.output, 'w', encoding='utf-8') as handle:
             handle.write(output + "\n")
@@ -2212,6 +2239,16 @@ def cmd_cutoff(args: argparse.Namespace) -> int:
     return 2 if any(r["check"] == "same_run" for r in document["refusals"]) else 0
 
 
+#: `[00:00:01][3f2a…][ main:core activity ] SUCCESS …`: the progress lines of a `bst` log.
+_BST_PROGRESS = re.compile(r"\[[-\d:]+\]\[")
+
+
+def _bst_reason(said: str, shown: int = 3) -> list[str]:
+    """UX-2855: what a failed `bst show` gave as its reason: the last lines that are no progress line, never the log."""
+    lines = [line.strip() for line in said.splitlines() if line.strip()]
+    return [line for line in lines if not _BST_PROGRESS.search(line)][-shown:] or lines[-shown:]
+
+
 def cmd_blast(args: argparse.Namespace) -> int:
     """Execute `bga blast TARGET` (UX-172) - what rebuilds if I touch this.
 
@@ -2229,9 +2266,13 @@ def cmd_blast(args: argparse.Namespace) -> int:
         try:
             answer = blast_from_project(project, args.target, targets=args.bst_target or ())
         except (RuntimeError, OSError) as error:
-            print(f"Error: no snapshot here, and `bst show` could not read the project: {error}", file=sys.stderr)
+            print("Error: no snapshot here, and `bst show` could not read the project:", file=sys.stderr)
+            for line in _bst_reason(str(error)):
+                print(f"  {line}", file=sys.stderr)
             if not args.bst_target:
-                print("Pass --target ELEMENT to read the graph from one element instead.", file=sys.stderr)
+                named = args.target if args.target.endswith('.bst') else 'ELEMENT'
+                again = f"bga blast {args.target} --no-cost --target {named}"
+                print(f"To read the graph from one element instead: {again}", file=sys.stderr)
             return 2
         return _emit_blast(args, answer, format_blast_json, format_blast_text)
     try:
@@ -3430,6 +3471,14 @@ def _add_compare_subcommand(subparsers) -> None:
         action='store_true',
         help='UX-186: let the CI gates pass on runs measured on different '
         'machines. For a farm of uniform runners, opted into once.',
+    )
+    compare_parser.add_argument(
+        '--discount-shift',
+        choices=shift_rule.MODES,
+        help='UX-2850: what to take out of the total before judging it. proven (the default): what '
+        'elements with the same cache key in both runs moved, which the change did not reach. always: the '
+        'shift the slowest elements share, for a change that you know is local. never: nothing, for a '
+        'flag or a toolchain. When it is passed, the regression gate follows it too.',
     )
     compare_parser.add_argument(
         '--blend',

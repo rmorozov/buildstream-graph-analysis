@@ -156,7 +156,7 @@ def _shallow_boundary(project: str) -> set:
         return set(handle.read().split())
 
 
-def _not_judged(files: list, project: ProjectGraph) -> Optional[str]:
+def why_not_judged(files: list, project: ProjectGraph) -> Optional[str]:
     """Why a change set cannot be mapped to elements: it moves keys the files do not name."""
     if "project.conf" in files:
         return "project.conf"
@@ -216,16 +216,7 @@ class Replay:
         return sorted(targets), population
 
     def keyed(self, files: list) -> set:
-        """The elements a changed file feeds, by the file itself or a directory above it."""
-        hit: set = set()
-        owners = self.project.owners
-        for path in files:
-            while True:
-                hit.update(owners.get(path, ()))
-                if not path:
-                    break
-                path = path.rpartition("/")[0]
-        return hit
+        return self.project.fed_by(files)
 
     def reach(self, name: str) -> int:
         return _popcount(self.closure.bits(name) & self.mask)
@@ -258,6 +249,44 @@ def _head_of(project_dir: str, targets: list, options: dict) -> tuple[str, Repla
     return head, replay, document
 
 
+def _edited_through(replay: Replay, direct: Counter, judged: list) -> dict:
+    """UX-2852: `{element: its most edited other file}`, where most of its commits left its own file alone.
+
+    `judged` is each replayed commit's files, `direct` the commits that key each element."""
+    root = replay.project.element_path
+    own = {name: os.path.normpath(os.path.join(root, name)) for name in direct}
+    edited = Counter(path for files in judged for path in files)
+    in_its_own: Counter = Counter()
+    found: dict[str, dict] = {}
+    for path in sorted(edited):  # one entry per element: a directory's every owner by every file is gigabytes
+        for name in replay.keyed([path]):
+            if path == own.get(name):
+                in_its_own[name] = edited[path]
+            elif name not in found or edited[path] > found[name]["commits"]:
+                found[name] = {"path": path, "commits": edited[path]}
+    return {name: most for name, most in found.items() if in_its_own[name] * 2 < direct[name]}
+
+
+def _element_rows(replay: Replay, direct: Counter, seen: Counter, judged: list) -> list[dict]:
+    """One row per element of the population; `seen` counts each distinct re-keyed mask."""
+    rekeyed_commits: Counter = Counter()
+    for mask, times in seen.items():
+        for name in replay.closure.members(mask):
+            rekeyed_commits[name] += times
+    through = _edited_through(replay, direct, judged)
+    return [
+        {
+            "name": name,
+            "kind": replay.project.elements[name],
+            "direct_commits": direct[name],
+            "rekeyed_commits": rekeyed_commits[name],
+            "reach": replay.reach(name),
+            "edited_through": through.get(name),
+        }
+        for name in replay.population
+    ]
+
+
 def history(
     project_dir: str,
     since: Optional[str] = None,
@@ -280,11 +309,11 @@ def history(
     reasons: Counter = Counter()
     direct: Counter = Counter()
     seen: Counter = Counter()  # distinct re-keyed masks, so each is decoded once
-    landings, masks = [], []
+    landings, masks, judged = [], [], []
     gone: dict[str, bool] = {}
     half = (len(replay.population) + 1) // 2
     for commit, stamp, files in commits:
-        reason = _not_judged(files, replay.project)
+        reason = why_not_judged(files, replay.project)
         if reason is None and len(files) > MAX_FILES:
             reason = f"over {MAX_FILES} files"
         if reason:
@@ -299,6 +328,7 @@ def history(
         counts["touching_gone_paths"] += any(gone[path] for path in files)
         hit = replay.keyed(files)
         direct.update(hit)
+        judged.append(files)
         mask = replay.rekeyed(hit)
         if not mask:
             counts["keying_nothing"] += 1
@@ -319,10 +349,6 @@ def history(
         counts["rekeying_half"] += rekeyed >= half
         counts["rekeyed_builds"] += rekeyed
 
-    rekeyed_commits: Counter = Counter()
-    for mask, times in seen.items():
-        for name in replay.closure.members(mask):
-            rekeyed_commits[name] += times
     not_judged = sum(reasons.values())
     document["window"] = {
         **resolved,
@@ -344,16 +370,7 @@ def history(
         "rekeying_half": counts["rekeying_half"],
         "rekeyed_builds": counts["rekeyed_builds"],
     }
-    document["elements"] = [
-        {
-            "name": name,
-            "kind": replay.project.elements[name],
-            "direct_commits": direct[name],
-            "rekeyed_commits": rekeyed_commits[name],
-            "reach": replay.reach(name),
-        }
-        for name in replay.population
-    ]
+    document["elements"] = _element_rows(replay, direct, seen, judged)
     document["landings"] = landings
     document["rebuild_cost"] = rebuild_cost(document, masks, replay.closure, replay.project.variables, run_dir)
     return Churn(document, masks, replay.closure)
@@ -465,7 +482,7 @@ def diff(project_dir: str, spec: str, stdin_text: str = "", targets=(), options:
         end = _range_end(spec)
         commit = _commit(project_dir, end) if end else None
         ends_at = commit if commit and commit != head else None
-    reason = _not_judged(files, replay.project)
+    reason = why_not_judged(files, replay.project)
     mask = replay.mask if reason else replay.rekeyed(replay.keyed(files))
     document["diff"] = {
         "range": spec,
@@ -561,6 +578,11 @@ def render_text(document: dict) -> str:
         ]
         lines += [
             f"{e['direct_commits']:>14,} {e['reach']:>7,} {e['rekeyed_commits']:>16,}  {printable(e['name'])}"
+            + (
+                f", {through['commits']:,} of them in {printable(through['path'])}"
+                if (through := e["edited_through"])
+                else ""
+            )
             for e in rows
         ]
         lines += ["", "One commit's set: bga churn --diff COMMIT^!"]

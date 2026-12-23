@@ -715,6 +715,13 @@ LARGE = (
 )
 
 MEDIUM = (
+    # `UX-2854` and `UX-2848`: one browser boot each. Alone, -n 0: 1.7s and 1.1s.
+    "tests/unit/test_a_page_names_the_run_where_its_reader_is.py",  # 1.7s
+    "tests/unit/test_the_hero_leads_with_the_largest_saving.py",  # 1.1s
+    # `UX-3003`: four hook builds, then programs whose threads open files at once. Alone, -n 0: 7.96s.
+    "tests/unit/test_threads_that_open_at_once_lose_no_path.py",  #    8.0s
+    # `UX-3002`: the hook compiled twice, then short programs under a size limit. Alone, -n 0: 1.85s.
+    "tests/unit/test_a_size_limit_on_the_log_ends_no_step.py",  #    1.9s
     # `UX-2680`: the hook compiled once, then a few `cat`s per cell. Alone, -n 0: 1.26s.
     "tests/unit/test_a_refused_block_is_said_and_marks_nothing.py",  #    1.3s
     # `UX-2753`: one nested pytest run of two tests. Alone, -n 0: 2.27s.
@@ -844,6 +851,7 @@ MEDIUM = (
     "tests/unit/test_size_decides_what_is_shown_first.py",  #  4.2s
     "tests/unit/test_a_reader_never_sees_the_register.py",  #  3.6s
     "tests/unit/test_the_max_jobs_advice_is_one_level.py",  #  1.3s
+    "tests/unit/test_a_fold_label_reads_as_its_cell.py",  #  3s
     "tests/unit/test_the_serial_chains_are_ranked.py",  #  5.4s
     # `UX-433`, tiered on landing. One `gen-synthetic` run and one
     # render of a 1,202-element two-plane snapshot, then the pivot

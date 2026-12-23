@@ -1,8 +1,8 @@
 # UX-2934: the headline table calls the first action "none" and drops every saving
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the `bga view` design review, round 266, 2026-12-23 (`/mnt/project-files/view-ui-review/round-266/`) | **Serves:** R1 | **Topic:** viewer | **Area:** bga/viewer | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the `bga view` design review, round 266, 2026-12-23 (`/mnt/project-files/view-ui-review/round-266/`) | **Serves:** R1 | **Topic:** viewer | **Area:** bga/viewer | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_the_advice_follows_the_diagnosis.py`
 
 ## Motivation
 
@@ -33,3 +33,24 @@ The hero.
 
 On the capacity-bound page no cell in the table reads "none" and each row with a price shows it; dropping the step
 column reddens it.
+
+## Outcome (round 267, 2026-12-23)
+
+`$N` is the round 266 review's 300-element run at 4 builders x 4 jobs on 4 cores, 330 s; before is `8eaa1ca87`, after is this commit.
+
+```text
+headline table on $N
+before  Element: none / m089.bst / m051.bst      no Worth column
+after   Fix: m089.bst / m051.bst / m177.bst      Worth: 19.3 s / 14.0 s / 13.3 s
+```
+
+A declared column can name, as `or`, the key a row carries in its place: `step` for an element, `replayed_delta_us` for a saving.
+The chain ratio is one row; its limit and its base are in the diagnosis's own rule.
+
+`python -m pytest -q tests/unit/test_the_advice_follows_the_diagnosis.py` prints `15 passed`; under each mutation:
+
+| mutation | first red |
+|---|---|
+| no `or` for the step | `test_the_headline_table_names_each_fix_and_its_worth` |
+| no `or` for the worth | the same |
+| the step kept as an element id | the same |

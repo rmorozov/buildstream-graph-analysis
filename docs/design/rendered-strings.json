@@ -457,12 +457,12 @@
   {
     "exception": null,
     "role": "button",
-    "text": "?"
+    "text": "Copy finding"
   },
   {
     "exception": null,
     "role": "button",
-    "text": "Copy finding"
+    "text": "?"
   },
   {
     "exception": null,
@@ -622,11 +622,6 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "Wait category \u00b7 # level, # rows"
-  },
-  {
-    "exception": null,
-    "role": "summary",
     "text": "Time concentration \u00b7 # level, # rows"
   },
   {
@@ -638,6 +633,11 @@
     "exception": null,
     "role": "summary",
     "text": "Joint saving \u00b7 # level, # rows"
+  },
+  {
+    "exception": null,
+    "role": "summary",
+    "text": "Wait category \u00b7 # level, # rows"
   },
   {
     "exception": null,
@@ -947,7 +947,7 @@
   {
     "exception": null,
     "role": "th",
-    "text": "Element"
+    "text": "Fix"
   },
   {
     "exception": null,
@@ -968,6 +968,11 @@
     "exception": null,
     "role": "th",
     "text": "Value"
+  },
+  {
+    "exception": null,
+    "role": "th",
+    "text": "Element"
   },
   {
     "exception": null,
@@ -1401,33 +1406,8 @@
   },
   {
     "exception": null,
-    "role": "button",
-    "text": "Rank"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "Split this first"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "Total"
-  },
-  {
-    "exception": null,
-    "role": "button",
-    "text": "Of longest path"
-  },
-  {
-    "exception": null,
     "role": "summary",
     "text": "Evidence \u00b7 # level, # rows"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "Half of this graph's # elements reach # others or fewer; the top tenth reach # others or more, up to #. Reach is spread across many elements \u2014 there is no\u2026 moreless"
   },
   {
     "exception": null,
@@ -1447,17 +1427,7 @@
   {
     "exception": null,
     "role": "summary",
-    "text": "Derived from this run's shape: the sweep replays observed durations and does not model contention, and cores-busy is an average over the whole run rather than\u2026 moreless"
-  },
-  {
-    "exception": null,
-    "role": "summary",
     "text": "Pinned elements \u00b7 # levels, # row"
-  },
-  {
-    "exception": "product name",
-    "role": "summary",
-    "text": "core.bst runs its own build system at # job because its variables set notparallel, while the rest of this build runs at # and it is the longest kind of task\u2026 moreless"
   },
   {
     "exception": null,
@@ -1468,11 +1438,6 @@
     "exception": null,
     "role": "summary",
     "text": "Binaries \u00b7 # level, # rows"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "Capacity recommendation \u00b7 # level, # rows"
   },
   {
     "exception": null,
@@ -1507,17 +1472,12 @@
   {
     "exception": null,
     "role": "summary",
+    "text": "Capacity recommendation \u00b7 # level, # rows"
+  },
+  {
+    "exception": null,
+    "role": "summary",
     "text": "Static census \u00b7 # levels, # rows"
-  },
-  {
-    "exception": "acronym",
-    "role": "summary",
-    "text": "Read from the project's own local sources before anything runs: an ELF executable with no PT_INTERP never invokes the dynamic linker, so LD_PRELOAD never\u2026 moreless"
-  },
-  {
-    "exception": "acronym",
-    "role": "summary",
-    "text": "LD_PRELOAD only affects dynamically-linked executables. Any statically-linked process invoked inside the sandbox (e.g. a musl-based toolchain, busybox, some\u2026 moreless"
   },
   {
     "exception": null,
@@ -1922,6 +1882,31 @@
   {
     "exception": null,
     "role": "button",
+    "text": "Rank"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "Split this first"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "Total"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "Length"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "Of longest path"
+  },
+  {
+    "exception": null,
+    "role": "button",
     "text": "Level"
   },
   {
@@ -1953,11 +1938,6 @@
     "exception": null,
     "role": "summary",
     "text": "What they share \u00b7 # level, # row"
-  },
-  {
-    "exception": null,
-    "role": "summary",
-    "text": "Half of this graph's # elements reach # others or fewer; the top tenth reach # others or more, up to #. Reach is spread across many elements \u2014 there\u2026 moreless"
   },
   {
     "exception": null,

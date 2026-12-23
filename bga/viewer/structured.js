@@ -15,7 +15,7 @@
  */
 import { plainValue, served } from "./primitives.js";
 import { COPY_FORMAT_MIRROR, readCopyFormat } from "./viewstate.js";
-import { BARE_KEY, COMMAND, QUANTITY, COLUMNS, SERIES, DISTRIBUTION, KEYED_BY,
+import { BARE_KEY, COMMAND, QUANTITY, COLUMNS, SERIES, UNDRAWN, DISTRIBUTION, KEYED_BY,
          KEYED_BY_BINARY, KEYED_BY_ELEMENTS, KEYED_BY_TASK_UID, bytes,
          childNode, cssId, dataKeyed, el, elementColumn, guessQuantity, heading,
          hintsOf, itemsAsShown, keyAsShown, quantity, quantityFor, readerLabel,
@@ -38,7 +38,7 @@ import { parseQuery, applyFilters, badgeText, rowJson, jsonNames, cellText,
          copy, presetColumns, openingBound, plural, sortable, ownRows,
          ownBody, showAlso, columnCells, rowsMarkdown, showSort, labelSorts, ownHeads, STATED, ALL_ROWS_CEILING, reorder }
   from "./tables.js";
-import { PATH_HEAD, PATH_TAIL } from "./views.js";
+import { PATH_HEAD, PATH_TAIL, foldPath, foldedLabel } from "./views.js";
 
 /**
  * `bga:columns` v2: an entry is a name, or an object saying what the
@@ -52,12 +52,14 @@ import { PATH_HEAD, PATH_TAIL } from "./views.js";
 export function columnSpecs(hint, rows, node) {
   const declared = hint[COLUMNS];
   const present = (key) => rows.some((r) => key in (r ?? {}));
+  const drawable = (c) => present(c.key) || (c.or && present(c.or));
   const itemNode = node?.items;
   const fallback = () => [...new Set(rows.flatMap((r) => Object.keys(r ?? {})))]
+    .filter((key) => !hint[UNDRAWN]?.includes(key))
     .map((key) => ({ key }));
   const specs = declared && declared.length
     ? declared.map((c) => (typeof c === "string" ? { key: c } : { ...c }))
-              .filter((c) => present(c.key))
+              .filter(drawable)
     : fallback();
   return specs.map((spec) => {
     const child = childNode(itemNode, spec.key);
@@ -564,6 +566,10 @@ export function oneRecord(rows, hint, node) {
     && !elementColumn(columnSpecs(hint, rows, node));
 }
 
+/** `UX-2922`: that record without the keys its hint leaves to the JSON. */
+export const drawnRecord = (row, hint) =>
+  Object.fromEntries(Object.entries(row).filter(([key]) => !hint[UNDRAWN]?.includes(key)));
+
 /**
  * The table and its controls, with **no section around them**.
  *
@@ -621,7 +627,9 @@ export function buildTable(key, rows, hint = {}, node = undefined,
     const tr = el("tr");
     for (const spec of specs) {
       const column = spec.key;
-      const raw = row?.[column];
+      // `UX-2934`: a row with no such key shows the one the schema names in its place.
+      const other = spec.or && row?.[column] === undefined ? spec.or : null;
+      const raw = row?.[other ?? column];
       const numeric = typeof raw === "number";
       // `UX-277`: the leaf every `<td>` in the report goes through.
       //
@@ -669,7 +677,8 @@ export function buildTable(key, rows, hint = {}, node = undefined,
       tr.append(el("td",
         { class: numeric ? "num" : null,
           "data-column": column, "data-label": spec.title,
-          "data-raw": raw === undefined || raw === null ? ""
+          // A step standing in for an element is not a uid: nothing jumps to it.
+          "data-raw": raw === undefined || raw === null || (other && spec.role === "element") ? ""
             : structural ? JSON.stringify(raw) : String(raw) },
         structural
           // `UX-407`: the column too, where it is not already the row.
@@ -850,45 +859,46 @@ function statedOnce(table, specs, total) {
 }
 
 /**
- * Hide a table's middle rows behind one control that says how many.
+ * Hide a table's folded stretches (`foldPath`), each behind one control that says how many.
  *
  * `UX-526`: the middle used to stay in the document, hidden. It does
  * not any more on a table the row bound also reaches - `applyFilters`
  * holds what it does not show out of the DOM - so the control puts them
  * back through `showAlso` rather than flipping `hidden`.
  */
-function foldTheMiddle(table, total, { head, tail, noun = "rows" }) {
-  if (total <= head + tail + 1) return null;
+function foldTheMiddle(table, total, { runs, noun = "rows" }) {
   const body = ownBody(table);
   const all = ownRows(table);
-  const middle = all.slice(head, all.length - tail);
-  if (!middle.length) return null;
-  // `UX-1196`: marked, so print shows them, Copy takes them and a landing opens the fold.
-  for (const row of middle) { row.hidden = true; row.setAttribute("data-fold-middle", ""); }
   const cells = all[0]?.children?.length ?? 1;
-  const more = el("button", {
-    type: "button", class: "fold-more", "data-folded": String(middle.length),
-    // §3a.1: the count is visible before the click, and it names what
-    // is behind it rather than promising "more".
-    title: `Show the ${middle.length} ${noun} between the first ${head} `
-           + `and the last ${tail}`,
-  }, `+${tally(middle.length)} More ${noun} (${tally(total)} in all)`);
-  const row = el("tr", { class: "fold-row", "data-fold-rows": String(middle.length) },
-                 el("td", { colspan: String(cells) }, more));
-  more.addEventListener?.("click", () => {
-    // `UX-526`: through `showAlso`, because on a table long enough to
-    // also open bounded the middle rows are held out of the document
-    // rather than merely hidden, and un-hiding a detached row draws
-    // nothing.
-    showAlso(body, middle);
-    row.hidden = true;
-  });
-  // Where the middle *begins*, not where it ends: the hidden rows
-  // collapse to nothing, so this is what a reader sees between the two
-  // ends - and DOM order is the order a screen reader and a `Tab` key
-  // follow (`UX-254`'s lesson about the rail, one element down).
-  body?.insertBefore?.(row, all[head] ?? null);
-  return row;
+  for (const run of runs) {
+    if (!run.folded) continue;
+    const held = run.folded.map((at) => all[at]).filter(Boolean);
+    if (!held.length) continue;
+    // `UX-1196`: marked, so print shows them, Copy takes them and a landing opens the fold.
+    for (const row of held) { row.hidden = true; row.setAttribute("data-fold-middle", ""); }
+    const more = el("button", {
+      type: "button", class: "fold-more", "data-folded": String(held.length),
+      // §3a.1: the count is visible before the click, and it names what
+      // is behind it rather than promising "more".
+      title: `Show ${held.length} ${noun} that ${run.idle ? "took no time" : "took less than the ones shown"}`,
+    }, run.idle ? `${foldedLabel(run)} (${tally(total)} ${noun} in all)`
+      : `${foldedLabel(run)} ${noun} (${tally(total)} in all)`);
+    const row = el("tr", { class: "fold-row", "data-fold-rows": String(held.length) },
+                   el("td", { colspan: String(cells) }, more));
+    more.addEventListener?.("click", () => {
+      // `UX-526`: through `showAlso`, because on a table long enough to
+      // also open bounded the middle rows are held out of the document
+      // rather than merely hidden, and un-hiding a detached row draws
+      // nothing.
+      showAlso(body, held);
+      row.hidden = true;
+    });
+    // Where the stretch *begins*, not where it ends: the hidden rows
+    // collapse to nothing, so this is what a reader sees between its
+    // neighbours - and DOM order is the order a screen reader and a
+    // `Tab` key follow (`UX-254`'s lesson about the rail).
+    body?.insertBefore?.(row, held[0]);
+  }
 }
 
 /** `UX-1177`: narrow section `id`'s table to `query`, as a reader typing it would. */
@@ -1355,12 +1365,10 @@ export function liftedCriticalPath(document, node) {
   const rows = document?.[LIFTED_SECTION];
   if (!Array.isArray(rows) || !rows.length) return null;
   const child = childNode(node, LIFTED_SECTION);
-  // `UX-319`: the chain's listing, folded by the chain's own numbers -
-  // the same `PATH_HEAD`/`PATH_TAIL` the drawing uses, so the two
-  // surfaces show the same chain rather than two elisions of it.
+  // `UX-319`: the chain's listing, folded where the drawing folds
+  // (`foldPath`), so the two surfaces show the same chain.
   const section = renderTable(LIFTED_SECTION, rows, hintsOf(child), child,
-                              { fold: { head: PATH_HEAD, tail: PATH_TAIL,
-                                        noun: "elements" } });
+                              { fold: { runs: foldPath(rows), noun: "elements" } });
   // `UX-1196`: the listing's order is a claim, so its header sorts at any length.
   const table = section.querySelector?.("table");
   if (table) {

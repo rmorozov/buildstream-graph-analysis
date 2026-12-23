@@ -164,7 +164,9 @@ html { font-family: var(--font-sans); }
   }
   /* The rail is navigation; paper has none (the jump box is an `input`, hidden below). */
   nav.toc, .jump-hits { display: none; }
-  details { break-inside: avoid; }
+  /* `UX-2933`: a fold flows on; only its label stays with what follows. */
+  summary { break-after: avoid; }
+  .investigate { display: none; }
 }
 * { box-sizing: border-box; }
 body {
@@ -178,6 +180,7 @@ body {
    the left margin. `p, li > p, dd` rather than `main` or `body`: a
    table cell or a runbook command is not prose and is not narrowed. */
 p, li > p, dd { max-width: 72ch; }
+/* `UX-2925`: a `dd` holding a table is not a sentence. */
 
 /* `UX-436` (styleguide §6d): **every control has a resting
    appearance, and this file states it.**
@@ -728,7 +731,14 @@ button.chapter-open:hover, button.chapter-open[aria-expanded="true"] {
   tr.fold-row { display: none !important; }
   /* `UX-1210`: the chain's folded boxes print; its More button does not. */
   .path-box[hidden] { display: flex !important; }
+  /* `UX-2933`: a card's short pairs stand two abreast on a sheet. */
+  @media (min-width: 40rem) {
+    #decision dl.pairs, section[data-element] dl.pairs { grid-template-columns: repeat(2, minmax(0, 11rem) minmax(0, 1fr)); }
+    #decision dd + dt, section[data-element] dd + dt { margin-top: 0; }
+  }
+  section[data-print="held"] { display: none !important; }
 }
+@media screen { .print-only { display: none; } }
 
 /* Collapsed sections keep their heading; everything below it goes.
    Scoped to a section that names itself, so a chapter - which is also a
@@ -908,6 +918,7 @@ h3.category { letter-spacing: .04em;
    button. */
 .next-steps { margin: 0; padding-left: var(--space-5); }
 .next-step { margin: var(--space-1) 0; }
+.next-step > .copy-step { margin-left: var(--space-2); }
 .next-step .why { margin: 0 0 var(--space-1); font-size: var(--font-small); }
 .next-step .from { display: block; font-size: var(--font-small); margin-top: 0; }
 /* UX-372: the reader says who they are, and gets their own lever.
@@ -947,6 +958,13 @@ section[data-promoted] { border-left: 3px solid var(--accent); }
 .inspect:hover { opacity: 1; }
 /* On screen a name and its Inspect link are one line: the column widens, the row does not double. */
 @media screen { td:has(> a.inspect) { white-space: nowrap; } }
+/* `UX-2925`: a `dd` holding a table is not a sentence - it takes the section, its names wrap between words and its
+   numbers do not. */
+dd:has(table) { max-width: none; }
+.pairs dd table { overflow-wrap: break-word; }
+dd .sparkline { max-width: 72ch; }
+dd td.num { white-space: nowrap; }
+@media screen { dd td:has(> a.inspect) { white-space: normal; } }
 .copy-sql { margin-top: var(--space-1); }
 /* UX-369: the query builder's one substitution. Inline with its label
    so it reads as a sentence the reader completes, not as a form. The
@@ -1223,6 +1241,17 @@ body[data-has-toc] > header { display: block; }
    path and the version line gone. */
 @media (max-width: 60rem) {
   body[data-has-toc] { --head: 4.5rem; }
+  /* `UX-2927`: two rows whatever they hold - the name, then the instant and the reader. */
+  body[data-has-toc] > header { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-2); padding: 0; line-height: 1.2; }
+  #run-identity { display: contents; }
+  #wordmark { margin: 0; }
+  #run-name { flex: 1 0 calc(100% - 3rem); max-width: calc(100% - 3rem); margin: 0; }
+  #run-instant { white-space: nowrap; }
+  #run-producer { flex: 1 1 8rem; min-width: 0; }
+  .reader-picker { display: flex; align-items: center; gap: var(--space-1); margin: 0; }
+  .reader-picker label { white-space: nowrap; }
+  .reader-picker select { flex: 1 1 0; min-width: 0; }
+  .reader-picker [data-role="reader-question"], .reader-picker [data-role="reader-sep"] { display: none; }
 }
 
 /* UX-281: the way home, on every satellite page. Small and quiet - it
@@ -1530,8 +1559,8 @@ p.run-advice {
 .run-picker select { width: 100%; margin-top: var(--space-1); }
 .run-picker button { margin-top: var(--space-1); margin-right: var(--space-1); }
 
-/* `UX-1252`: "· save trace" is one line. */
-#actions-fallback, #actions-download { white-space: nowrap; }
+/* `UX-1252`: "save trace" is one line; `UX-2935`: a gap parts it from its neighbour, which a wrap cannot strand. */
+#actions-fallback, #actions-download { white-space: nowrap; margin-right: var(--space-2); }
 #actions-fallback > a, #actions-download > a { display: inline; }
 dl.pairs > dt[data-none] + dd > .description { display: block; margin: var(--space-1) 0 0; }
 dl.pairs > dt[data-none] + dd > .description::before { content: attr(data-label) ": "; }

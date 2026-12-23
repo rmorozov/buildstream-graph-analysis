@@ -2,8 +2,8 @@
  * UX-337: the vocabulary every renderer speaks, in one module below them.
  *
  * `app.js`'s own first seam was called `format`, and this is that
- * chapter lifted out whole: the 21 `bga:` hint keys this module
- * declares (of the 24 `bga/schemas.py` emits), the readers that pull
+ * chapter lifted out whole: the 22 `bga:` hint keys this module
+ * declares (of the 25 `bga/schemas.py` emits), the readers that pull
  * them off a schema node (`hintsOf`, `childNode`, `quantityFor`), the
  * formatters that turn a number into a printed value under them, and
  * `el` - the one node constructor everything above builds with.
@@ -20,7 +20,7 @@
  * in exactly that order (`UX-199`, where a cycle shipped a report that
  * threw `ReferenceError` in `boot()` and rendered empty).
  */
-import { ABSENT, elementAnchor, findingAnchor, headRow } from "./primitives.js";
+import { ABSENT, duration, elementAnchor, findingAnchor, headRow } from "./primitives.js";
 
 export const QUANTITY = "bga:quantity";
 
@@ -178,23 +178,14 @@ const ROLE = "bga:role";
 
 const INSTANT = "bga:instant";
 
+// `UX-2922`: the row keys a table leaves to "View as JSON".
+export const UNDRAWN = "bga:undrawn";
+
 // ---------------------------------------------------------------- format
 
 /** `UX-1213`: the one way a count reads - `1,202`, never `1202`. */
 export const tally = (value) => Number.isInteger(value) ? value.toLocaleString("en-US")
   : String(Math.round(value * 100) / 100);
-
-export function duration(microseconds) {
-  if (microseconds === null || microseconds === undefined) return ABSENT;
-  // `UX-1201`: a negative that rounds to nothing prints as nothing, never "-0 ms".
-  if (microseconds < 0) return (shown => (/^0 /.test(shown) ? shown : `-${shown}`))(duration(-microseconds));
-  const s = microseconds / 1e6;
-  if (s < 1) return `${Math.round(microseconds / 1000)} ms`;
-  if (s < 90) return `${s.toFixed(1)} s`;
-  const m = s / 60;
-  if (m < 90) return `${m.toFixed(1)} min`;
-  return `${(m / 60).toFixed(1)} h`;
-}
 
 /** `bga:instant`: epoch microseconds as a UTC date; an offset from a run's zero stays a duration. */
 export function instant(microseconds) {
@@ -259,7 +250,7 @@ export function guessQuantity(key) {
   if (/_us$/.test(key)) return "duration_us";
   if (/_bytes$/.test(key) || /_mb$/.test(key)) return "bytes";
   if (/(share|ratio_pct|_pct)$/.test(key)) return "share";
-  if (/_seconds$/.test(key)) return "seconds";
+  if (/_(seconds|s)$/.test(key)) return "seconds";
   if (/_count$/.test(key)) return "count";
   return null;
 }
@@ -721,7 +712,7 @@ export function hintsOf(node) {
                       RAIL, READERS_SERVED, PRESETS, SERIES, DISTRIBUTION,
                       RUNBOOK,
                       INLINE, LEAD, DECOMPOSITION, INTERVAL, KEYED_BY,
-                      EXPLAINED_BY, COMMAND, KEY_PATH, INSTANT]) {
+                      EXPLAINED_BY, COMMAND, KEY_PATH, INSTANT, UNDRAWN]) {
     if (name in node) hint[name] = node[name];
   }
   if (node.description) hint.description = node.description;

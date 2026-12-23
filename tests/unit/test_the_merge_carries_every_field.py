@@ -200,7 +200,7 @@ class TestEveryPublishedFieldReachesAReader:
                 spelled = str(value)
                 if len(spelled) < 2:
                     continue
-                if spelled in reachable or spelled in text:
+                if spelled in reachable or _typeset(spelled) in _typeset(text):
                     continue
                 withheld.setdefault(field, 0)
                 withheld[field] += 1
@@ -230,7 +230,7 @@ class TestThePublishedSentenceIsPrinted:
         """§1b's second clause, on the field it was filed for."""
         out = browser.measure(page, _LOOK, 1440, 900)
         written = [
-            advice["text"]
+            advice.get("note") or advice["text"][0].upper() + advice["text"][1:]
             for entry in _payload()["element_join"]
             for advice in (entry.get("recommendations") or [])
             if advice.get("text")

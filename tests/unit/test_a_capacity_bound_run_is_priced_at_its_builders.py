@@ -192,7 +192,9 @@ def test_the_next_command_is_for_the_element_the_replay_names(full):
     _, result = full
     steps = compute_next_steps(result)
     assert [s["argv"][2] for s in steps if s["argv"][1] == "blast"] == ["big.bst"]
-    assert "worth 9.0 s" in steps[0]["reason"]
+    # UX-2921: no recommendation was measured, so the first action is the sweep, and it opens the commands too.
+    assert [s["argv"][1] for s in steps[:2]] == ["sweep", "blast"]
+    assert "worth 9.0 s" in steps[1]["reason"]
     result.plane2_coverage = {"by_coverage": {"hook-only": 1}}
     assert "correlate" not in {s["argv"][1] for s in compute_next_steps(result)}, "it has no line for one off the path"
 
@@ -232,7 +234,7 @@ def test_the_first_action_passes_the_floor():
     recommendation = {**_recommendation([100 * S, 40 * S], 2), "binding_constraint": "cpu", "recommended_builders": 2}
     result = SimpleNamespace(capacity_recommendation=recommendation, floors={"lb_cpu_us": 70 * S})
     assert "cannot take it below" in findings._capacity_step(result)[1]
-    assert findings._builders_actions(result, {})[0]["replayed_delta_us"] == 30 * S
+    assert findings._capacity_fixes(result)[0]["replayed_delta_us"] == 30 * S
 
 
 def _advice(count):
@@ -253,7 +255,7 @@ def test_the_max_jobs_lines_do_not_grow_with_the_graph():
     small, large = (_max_jobs_advice_detail(_advice(n)) for n in (300, 2400))
     assert len(small) == len(large) == MAX_JOBS_ROWS_SHOWN + 2
     assert large[0].strip().startswith("e2399.bst")
-    assert "and 2395 more elements" in large[-2] and max(map(len, large)) < 250
+    assert "and 2,395 more elements" in large[-2] and max(map(len, large)) < 250
 
 
 @pytest.mark.parametrize("tasks", [300, 2400])

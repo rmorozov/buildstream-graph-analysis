@@ -39,9 +39,8 @@ import _close_task_checks as checks
 SCENARIOS = REPO / "docs/backlog/scenarios"
 TESTS_ROOT = REPO / "tests"
 CLOSED = SCENARIOS / "closed.md"
-#: `UX-1120`: the closed rows live in `closed/NNNN.md`, this many each.
-CHUNK_ROWS = 128
-_CHUNK_HEADER = "| ID | Scenario | Priority | Depends on | Status | Task File |\n|---|---|---|---|---|---|\n"
+#: `UX-1120`: the older closed rows live in `closed/NNNN.md`, 128 each; `UX-2471`: a later one in `closed/UX-NNNN.md`.
+_CLOSED_HEADER = "| ID | Scenario | Priority | Depends on | Status | Task File |\n|---|---|---|---|---|---|\n"
 #: A relative link in a chunk is one directory deeper than in the row.
 _REL_LINK = re.compile(r"\]\((?!https?:|#|mailto:)([^)\s]*)")
 #: UX-938: fixed at import, unlike `REPO` - a test that monkeypatches
@@ -256,13 +255,13 @@ def backlog_files():
 
 
 def closed_files(scenarios=None):
-    """The closed chunks, in close order, read at call time."""
+    """The frozen chunks in close order, then one file per later row by id, read at call time."""
     directory = pathlib.Path(scenarios or CLOSED.parent) / "closed"
-    return sorted(directory.glob("[0-9]*.md")) if directory.is_dir() else []
+    return sorted(directory.glob("[0-9]*.md")) + sorted(directory.glob("UX-[0-9]*.md"))
 
 
 def closed_rows(scenarios=None):
-    """Every closed row, in close order, as written before the split."""
+    """Every closed row, in `closed_files` order, as written before the split."""
     rows = []
     for path in closed_files(scenarios):
         rows += [
@@ -1174,16 +1173,11 @@ def _close_one(uid: str, note: str, path, line: str, topic) -> str:
     said = re.sub(r"(?<!\\)\|", r"\\|", said)
     closed_row = f"| {uid} | {scenario} | {priority} | {serves} | 🟢 Done — {said} | [{uid}]({path.name}) |"
 
-    # Into the last chunk, which opens the next one when it holds CHUNK_ROWS.
-    files = closed_files()
-    last = files[-1] if files else CLOSED.parent / "closed" / "0001.md"
-    text = last.read_text(encoding="utf-8") if files else ("# Closed scenarios 0001\n\n" + _CHUNK_HEADER)
-    if sum(1 for row in text.splitlines() if row.startswith("| UX-")) >= CHUNK_ROWS:
-        last = last.with_name(f"{int(last.stem) + 1:04d}.md")
-        text = f"# Closed scenarios {last.stem}\n\n" + _CHUNK_HEADER
+    # UX-2471: a file of its own; GitHub's merge ignores `merge=union`, so two lanes may share none.
     row = _REL_LINK.sub(lambda m: "](../" + m.group(1), closed_row)
-    last.parent.mkdir(exist_ok=True)
-    last.write_text(text.rstrip("\n") + "\n" + row + "\n", encoding="utf-8")
+    own = CLOSED.parent / "closed" / f"UX-{int(uid[3:]):04d}.md"
+    own.parent.mkdir(exist_ok=True)
+    own.write_text(f"# Closed: {uid}\n\n{_CLOSED_HEADER}{row}\n", encoding="utf-8")
     return ""
 
 

@@ -40,7 +40,7 @@ after the merge. Editing one is how two tracks collide on a line
 neither of them meant to change:
 
 ```text
-docs/backlog/scenarios/closed.md      the closed row (in closed/NNNN.md; `closed_rows()` reads them)
+docs/backlog/scenarios/closed.md      the closed row (its own closed/UX-NNNN.md; `closed_rows()` reads them)
 tests/tiers.py                        a new file's tier
 tests/ci_reference.json               a new file's CI seconds
 ```

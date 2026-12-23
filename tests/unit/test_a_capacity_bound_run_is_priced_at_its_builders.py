@@ -166,6 +166,8 @@ def test_the_next_command_is_for_the_element_the_replay_names(full):
     steps = compute_next_steps(result)
     assert [s["argv"][2] for s in steps if s["argv"][1] == "blast"] == ["big.bst"]
     assert "worth 9.0 s" in steps[0]["reason"]
+    result.plane2_coverage = {"by_coverage": {"hook-only": 1}}
+    assert "correlate" not in {s["argv"][1] for s in compute_next_steps(result)}, "it has no line for one off the path"
 
 
 def test_the_teams_units_price_the_replayed_savings(full):

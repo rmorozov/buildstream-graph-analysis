@@ -324,7 +324,7 @@ def _attach_plane2_capacity(args: argparse.Namespace, analyzer, result) -> None:
 def _price_the_pinned(analyzer, result) -> None:
     """UX-2920: what the elements pinned to one job can be worth at most, so their step is ranked by its own figure."""
     pinned = (result.capacity_recommendation or {}).get('pinned_elements')
-    if pinned and result.slot_savings is not None:
+    if pinned and getattr(result, 'slot_savings', None) is not None:
         from bga import slot_saving
 
         result.slot_savings = {

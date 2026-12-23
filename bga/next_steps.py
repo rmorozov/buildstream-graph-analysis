@@ -3,7 +3,11 @@
 A producer that cannot spell a command exactly returns no step.
 """
 
+import contextlib
+import io
+import itertools
 import json
+import logging
 import os
 import shlex
 from pathlib import Path
@@ -215,36 +219,54 @@ def floors_steps(recommendation: dict, run_dir: str, instance: dict) -> list:
     return _try_builders(proposed, why, 'builder_pool_recommendation', run_dir, instance)
 
 
-def _same_work_run(project: str, baseline: str, candidate: str):
-    """The newest run before `candidate`, but `baseline`, that compare accepts and that built the same elements."""
-    from . import producer, run_store
-    from .ingest.loader import load_run_context
+#: How many earlier runs are put to `compare` before no pair is named.
+PAIRS_TRIED = 5
 
-    wanted = {uid for uid, _ in _spans(candidate)}
+
+@contextlib.contextmanager
+def _unheard():
+    """Nothing logged or printed: a run tried is not one the reader asked about."""
+    before = logging.root.manager.disable
+    logging.disable(logging.CRITICAL)
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):
+            yield
+    finally:
+        logging.disable(before)
+
+
+def _same_work(baseline: str, candidate: str) -> bool:
+    """Whether `bga compare BASELINE CANDIDATE` accepts the pair and builds the same elements in both."""
+    from .compare import compare_runs
+
+    try:
+        with _unheard():
+            pair = compare_runs(Path(baseline), Path(candidate))
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    rows = (pair.element_deltas or {}).get('rows', [])
+    return (
+        pair.verdict_kind != 'not_comparable'
+        and not pair.mismatches
+        and all(row['presence'] == 'both' for row in rows)
+    )
+
+
+def _same_work_run(project: str, comparison, candidate: str):
+    """The newest run before `candidate` that did the same work, by `compare`'s own reading."""
+    from . import run_store
+
+    rows = (comparison.element_deltas or {}).get('rows', [])
+    built = {row['element_uid'] for row in rows if row['presence'] != 'disappeared'}
     newest = os.path.basename(os.path.dirname(os.path.abspath(candidate)))
     try:
-        mine = load_run_context(Path(candidate, 'run-context.json'))
         snapshots = run_store.list_runs(project)
     except (OSError, ValueError, KeyError):
         return None
-    for snapshot in reversed(snapshots):
-        run = os.path.join(snapshot, 'run')
-        if os.path.basename(snapshot) >= newest or os.path.realpath(run) == os.path.realpath(baseline):
-            continue
-        try:
-            theirs = load_run_context(Path(run, 'run-context.json'))
-        except (OSError, ValueError, KeyError):
-            continue
-        modes = {mine.run_mode, theirs.run_mode}
-        if (
-            (len(modes) > 1 and 'unknown' not in modes)
-            or theirs.incomplete_reason
-            or producer.comparison_movement({'producer': theirs.producer}, {'producer': mine.producer})
-            or {uid for uid, _ in _spans(run)} != wanted
-        ):
-            continue
-        return run
-    return None
+    runs = (os.path.join(s, 'run') for s in reversed(snapshots) if os.path.basename(s) < newest)
+    # A trace lacking an element the candidate built cannot pair, and is not analyzed to find that out.
+    possible = (run for run in runs if built <= {uid for uid, _ in _spans(run)})
+    return next((run for run in itertools.islice(possible, PAIRS_TRIED) if _same_work(run, candidate)), None)
 
 
 def _loads_plane2(path) -> bool:
@@ -287,14 +309,14 @@ def _why_it_regressed(comparison, candidate: str, report) -> list:
     return steps
 
 
-def compare_steps(comparison, baseline: str, candidate: str, report=None) -> list:
+def compare_steps(comparison, candidate: str, report=None) -> list:
     """`UX-2905`: by verdict - why it regressed, or a pair that does the same work. Else nothing."""
     if comparison.verdict_kind == 'regressed':
         return _why_it_regressed(comparison, candidate, report)
     project, in_store = _store(candidate)
     if comparison.verdict_kind != 'different_work' or not in_store:
         return []
-    older = _same_work_run(project, baseline, candidate)
+    older = _same_work_run(project, comparison, candidate)
     if older is None:
         return []
     run, where = _spelled(candidate)

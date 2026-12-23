@@ -1399,7 +1399,7 @@ def _produce_compare_output(args: argparse.Namespace):
         )
     else:
         report = getattr(args, 'candidate_plane2', None) or getattr(args, 'native_report', None)
-        steps = next_steps.compare_steps(comparison, args.baseline, args.candidate, report)
+        steps = next_steps.compare_steps(comparison, args.candidate, report)
         output = next_steps.appended(format_compare_text(comparison), steps)
     return output, comparison
 

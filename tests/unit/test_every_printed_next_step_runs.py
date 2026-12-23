@@ -11,6 +11,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -410,6 +411,13 @@ def _three(tmp_path, monkeypatch, slower=0):
     return run
 
 
+def _between(run, hour, **change):
+    """A copy of the newest snapshot, dated between the two."""
+    snapshot = run.parents[1] / f"20260101T{hour:02d}0000Z"
+    shutil.copytree(run.parent, snapshot)
+    return _variant(snapshot / "run", **change) if change else snapshot / "run"
+
+
 def _compared(capsys, argv, verdict):
     _code, out, _said = _say(capsys, argv)
     assert f"Verdict: {verdict}" in out, out[:900]
@@ -507,8 +515,9 @@ class TestCompare:
         _three(tmp_path, monkeypatch, slower=20)
         assert _compared(capsys, ["compare", "@prev", "@last"], "IMPROVED") == []
 
-    def test_the_baseline_itself_is_not_named_as_the_pair(self, tmp_path, monkeypatch, capsys):
+    def test_a_run_whose_dropped_span_hides_other_work_is_not_the_pair(self, tmp_path, monkeypatch, capsys):
         run = _store(tmp_path)
+        _between(run, 12, drop="lib-f.bst")
         older = run.parents[1] / OLDER / "run"
         trace = json.loads((older / "trace.json").read_text(encoding="utf-8"))
         start = min(span["ts_us"] for span in trace["spans"])
@@ -521,8 +530,30 @@ class TestCompare:
         _context(older, wall_clock={**wall, "end_us": wall["end_us"] - 4_000_000})
         monkeypatch.chdir(run.parents[3])
         assert _compared(capsys, ["compare", "@prev", "@last"], "DIFFERENT WORK") == []
+        argv = [sys.executable, "-m", "bga.cli", "compare", "@prev", "@last"]
+        env = {**os.environ, "PYTHONPATH": str(REPO)}
+        said = subprocess.run(argv, env=env, capture_output=True, text=True, check=True).stderr
+        assert "20260102T000000Z/plane2.json" in said and OLDER not in said and "Excluding" not in said, said
 
-    @pytest.mark.parametrize("why", ["other elements", "other mode", "failed", "other contracts"])
+    def test_runs_that_lack_an_element_are_not_counted_as_tried(self, tmp_path, monkeypatch, capsys):
+        run = _store(tmp_path)
+        for hour in range(1, 1 + next_steps.PAIRS_TRIED):
+            _between(run, hour, drop="lib-f.bst")
+        monkeypatch.chdir(run.parents[3])
+        commands = _compared(capsys, ["compare", "@prev", "@last"], "DIFFERENT WORK")
+        assert commands == [["bga", "compare", "@" + OLDER, "@" + NEWER]]
+
+    @pytest.mark.parametrize("failed, offered", [(4, True), (5, False)])
+    def test_only_so_many_runs_are_put_to_compare(self, tmp_path, monkeypatch, capsys, failed, offered):
+        run = _store(tmp_path)
+        for hour in range(1, 1 + failed):
+            _context(_between(run, hour), build_outcome={"failed_elements": ["app.bst"], "failed_count": 1})
+        _between(run, 12, drop="lib-f.bst")
+        monkeypatch.chdir(run.parents[3])
+        commands = _compared(capsys, ["compare", "@prev", "@last"], "DIFFERENT WORK")
+        assert commands == ([["bga", "compare", "@" + OLDER, "@" + NEWER]] if offered else [])
+
+    @pytest.mark.parametrize("why", ["other elements", "more elements", "other mode", "failed", "other contracts"])
     def test_different_work_passes_over_a_run_that_would_not_pair(self, tmp_path, monkeypatch, capsys, why):
         run = _store(tmp_path)
         project = run.parents[3]
@@ -534,6 +565,9 @@ class TestCompare:
             _context(each, producer={"tool": "bga", "version": "1", "contracts": ["analyze/v2"]})
         if why == "other elements":
             _variant(older, drop="lib-e.bst")
+        elif why == "more elements":
+            _variant(run, drop="lib-d.bst")
+            _variant(middle / "run", drop="lib-d.bst")
         elif why == "other mode":
             _context(older, queue_summary={"build": {"processed": 8, "skipped": 3, "failed": 0}})
         elif why == "failed":

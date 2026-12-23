@@ -60,8 +60,8 @@ Next:
 `blast` leads: the element furthest above what the element table ranks by (the residual beyond the median ratio, the
 raw delta under 3 timed elements). `correlate` follows only where the passed or sibling report loads with
 `by_element`, the passed one spelled absolute. `different_work` in a store names `bga compare @<older> @<candidate>`:
-the newest run that built the same elements, in the same run mode, not failed, under the same compared contracts.
-Every other verdict prints nothing, as do json and ci-comment.
+the newest of at most five runs put to `compare_runs` that it neither refuses nor declines and that builds the same
+normalized elements. Every other verdict prints nothing, as do json and ci-comment.
 
 Verifier holds on the first cut, each with a case now: the largest raw delta named `core.bst` where everything ran
 x1.3 and `lib-a.bst` 4 s more (H2); `correlate` led with "compute-bound or badly built" (M2); a relative report path
@@ -82,20 +82,33 @@ failed from the directory the step names (H3); an empty sibling report was offer
 | A9 | a list holding `by_element` taken for a report | 1 |
 | A10 | a sibling report ignored | 1 |
 | A11 | the `different_work` gate dropped | 2 |
-| A12 | the baseline not excluded from the pair | 1 |
-| A13 | the same-elements clause dropped | 1 |
-| A14 | the run-mode clause dropped | 1 (exit 6) |
-| A15 | the failed-build clause dropped | 1 |
-| A16 | the contracts clause dropped | 1 (exit 6) |
 | A17 | improved and no-change take the regressed branch | 4 |
 | A18 | a regression gets no step | 8 |
 
 `improved` and `no change` first passed whatever branch they took: nothing grew, and outside a store the pair branch
 was already excluded. They now pass Plane 2, and have twins in a three-run store.
 
+### Codex review (PR 489): the pair was chosen by raw trace UIDs
+
+A trace keeps a span the analysis drops, so the named pair could itself read `DIFFERENT WORK`. `compare_runs` now
+judges each run tried, silently; A12-A16 (that cut's own clauses) are replaced by these, of 71:
+
+| # | mutation | reddened |
+|---|---|---|
+| C1 | the pair chosen by raw UID sets again | 6 |
+| C2 | the same-elements check dropped | 2 (Codex's repro among them) |
+| C3 | only missing elements looked for, not extra | 1 |
+| C4 | `mismatches` not read | 2 (exit 6) |
+| C5 | a `not_comparable` pair accepted | 3 |
+| C6 | a trace lacking an element analyzed anyway | 2 |
+| C7 | no limit on the runs tried | 1 |
+| C8 | the limit at 4 | 1 |
+| C9 | a tried run's log records printed | 1 |
+| C10 | a tried run's `Plane 2:` line printed | 1 |
+
 ### Deviation from the Required Fix
 
 No `bga baseline` step for no change beyond noise: it needs a remote that publishes captures, which a printed line
 cannot know. `correlate` is offered second, not first, on a regression. `_pairable_baseline` judges run modes only, so
 the different-work pair is selected here instead. `host_speed` and `not_comparable` print nothing. `bga snapshot`'s
-own compare now ends in this block.
+own compare now ends in this block. A pair older than five failing candidates is not looked for.

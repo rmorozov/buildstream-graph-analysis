@@ -1,8 +1,8 @@
 # UX-2841: a capacity-bound run prices and ranks its fixes on the critical path
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the outsider walk's round 5, 2026-12-23 (`/mnt/project-files/outsider-walk-2026-12-23/`) | **Serves:** R1, R3 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the outsider walk's round 5, 2026-12-23 (`/mnt/project-files/outsider-walk-2026-12-23/`) | **Serves:** R1, R3 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_capacity_bound_run_is_priced_at_its_builders.py`
 
 ## Motivation
 
@@ -47,3 +47,44 @@ Contention: a replay keeps each task's recorded length, and fewer siblings would
 On a planted capacity-bound graph the what-if equals a hand replay at the recorded builders and the ranking's first
 row is the element with the largest replayed saving; pricing on T∞ again reddens both. A chain-bound golden is
 byte-identical.
+
+## Outcome (round 263, 2026-12-23)
+
+`$R` is `.bga/runs/20261223T062136Z` of the walk's 300-element project (`plane2.json` sha256 `e9af795e990ec8d7`); before is main `d2772dcd3`.
+
+```text
+$ bga whatif $R/run --element m051.bst          # before
+  Makespan 168.150s -> 168.150s (saves 0.000s)
+$ bga whatif $R/run --element m051.bst          # after
+  At this run's 4 builders: 295.250s -> 277.600s (saves 17.650s)
+  With unlimited builders: 168.150s -> 168.150s (saves 0.000s)
+$ ... --element m117.bst      At this run's 4 builders: 295.250s -> 274.750s (saves 20.500s)
+$ ... --element m021.bst      At this run's 4 builders: 295.250s -> 283.000s (saves 12.250s)
+$ ... --element m014.bst      At this run's 4 builders: 295.250s -> 294.600s (saves 0.650s)
+$ bga analyze $R/run --plane2 $R/plane2.json
+before  Elements most worth optimizing first, by blast radius            (m014.bst first)
+after   20.5 s at most from shortening m117.bst, the largest: builder slots set the wall
+```
+
+The three figures the walk replayed by hand (17.65, 20.5 and 12.25 s) are the ones printed.
+
+`slot-saving-ranking` replays the 24 longest builds one by one (4 ms a replay here) and takes `blast-radius-ranking`'s
+place on a capacity-bound run only. The page asks the server, or prints the command, where it read the chain's plan.
+
+`python3 -m pytest -q -n0 tests/unit/test_a_capacity_bound_run_is_priced_at_its_builders.py` prints `19 passed`; under each mutation:
+
+| mutation | output |
+|---|---|
+| `slot_saving.replayed`'s instant run given a million builders | 4 failed: the three what-if rows, the ranking |
+| the ranking sorted smallest first | 1 failed: the ranking |
+| `_price_at_builders` not called | 3 failed: the three what-if rows |
+| `publishedPrefix` answers a capacity-bound page | 1 failed: the page's prefix |
+| a run that records no builders is priced at the default four (Codex on #470) | 1 failed: that run |
+| a replay that ends later is clamped to a saving of 0 (Codex on #470) | 1 failed: 20 s -> 21 s with one build instant |
+| a recorded `CACHE` capacity is dropped from every replay, as on main (Codex on #470) | 1 failed: 109 s -> 100 s read as 100 s |
+| a replay that left a task out is a price | 1 failed: the run with no `CACHE` capacity |
+| `joint-saving` and `latent-heavies` still rank the chain beside it (Codex on #470) | 2 failed: the one-first-element test, the team's units |
+| the path table still says what a fix saves the build | 1 failed: the one-first-element test |
+
+Deviation: the ranking covers the 24 longest builds, so a short build that saves more than all of them would be missed.
+Contention stays unmodelled and the convention says so.

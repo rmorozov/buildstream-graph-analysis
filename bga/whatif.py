@@ -35,6 +35,7 @@ forecast, and the payload says so.
 from collections.abc import Sequence
 
 from . import schemas
+from .plural import plural
 from .report import rate
 
 # What `fixed` means here, published with every answer so a figure that
@@ -44,6 +45,14 @@ CONVENTION = (
     "\"fixed\" means the element becomes instant and nothing else about "
     "the build changes. An upper bound on what the selection can be "
     "worth, not a forecast - a re-capture is still the ground truth."
+)
+
+
+#: UX-2841: the capacity-bound run's, where the chain alone is no bound: a full slot is worth more than it says.
+CONVENTION_AT_BUILDERS = (
+    "This build is short of builder slots, so the first figure replays the run at its own builders with the selected "
+    "builds instant. Every other build keeps its recorded length; with fewer neighbours they would run faster. The "
+    "second is the critical path alone, as if every ready element had a slot. A re-capture is still the ground truth."
 )
 
 
@@ -165,6 +174,13 @@ def _refusals(graph, durations, selected) -> list[dict]:
     return []
 
 
+def _saved(saving_us: int) -> str:
+    """A replay's signed saving; list scheduling can end later with a shorter build in it."""
+    if saving_us >= 0:
+        return f"saves {saving_us / 1e6:.3f}s"
+    return f"{-saving_us / 1e6:.3f}s longer: the builders then start the other builds in a worse order"
+
+
 def render(document: dict) -> list[str]:
     """The answer as text. One renderer, so `bga whatif` and
     `bga whatif --format json` cannot describe one selection two ways."""
@@ -176,8 +192,14 @@ def render(document: dict) -> list[str]:
         lines.append(f"  Refused: {refusal['sentence']}")
     projected = document.get("projected")
     if projected:
+        slots = projected.get("at_builders")
+        if slots:
+            lines.append(
+                f"  At this run's {plural(slots['builders'], 'builder')}: {slots['baseline_makespan_us'] / 1e6:.3f}s -> "
+                f"{slots['makespan_after_us'] / 1e6:.3f}s ({_saved(slots['saving_us'])})"
+            )
         lines.append(
-            f"  Makespan {projected['baseline_makespan_us'] / 1e6:.3f}s -> "
+            f"  {'With unlimited builders: ' if slots else 'Makespan '}{projected['baseline_makespan_us'] / 1e6:.3f}s -> "
             f"{projected['makespan_after_us'] / 1e6:.3f}s "
             f"(saves {projected['joint_saving_us'] / 1e6:.3f}s)"
         )
@@ -212,7 +234,9 @@ def _in_your_units(projected: dict) -> list[str]:
         # Named rather than swallowed: silence here is indistinguishable
         # from having supplied no rate at all.
         return [f"  In your units: not applied: {supplied['error']}"]
-    saving_us = projected["joint_saving_us"]
+    saving_us = (projected.get("at_builders") or {}).get("saving_us", projected["joint_saving_us"])
+    if saving_us < 0:
+        return ["  In your units: nothing, this selection saves no time."]
     return [
         f"  In your units: saves {saving_us / 1e6:.3f}s = {rate.phrase(saving_us, supplied)}",
         f"    {rate.preamble(supplied)}",

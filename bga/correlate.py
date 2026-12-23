@@ -268,6 +268,10 @@ class ElementJoin:
     # `UX-383`: the CPU an element actually burned, beside the ratio.
     cpu_us: Optional[int] = None
     fuse_cpu_us: Optional[int] = None  # UX-2440: its view's buildbox-fuse, outside its process tree
+    runq_us: Optional[int] = None  # UX-2570: ready to run with no core free
+    runq_cpu_us: Optional[int] = None
+    runq_measured: Optional[int] = None
+    runq_unmeasured: Optional[int] = None
     # `UX-383`: `UX-379`'s pressure counters, summed per element - the
     # opposite of `peak_rss_bytes` below, which is a maximum.
     read_bytes: Optional[int] = None
@@ -502,6 +506,26 @@ def _plane1_siblings(tasks, wanted: set) -> dict[str, dict]:
     return out
 
 
+#: UX-2570: an element's wait for a core, the CPU of the same processes, and how many of its processes were measured.
+_RUNQ_FIELDS = ("runq_us", "runq_cpu_us", "runq_measured", "runq_unmeasured")
+
+
+def core_starved(row: dict) -> Optional[bool]:
+    """Whether its measured processes waited for a core at least as long as they ran; `None` when most were unmeasured."""
+    measured, waited = row.get("runq_measured") or 0, row.get("runq_us")
+    if waited is None or measured < (row.get("runq_unmeasured") or 0):
+        return None
+    return waited > 0 and waited >= (row.get("runq_cpu_us") or 0)
+
+
+def core_wait_text(runq_us: int, runq_cpu_us: int) -> str:
+    """What a starved element waited, and what to change instead of its recipe."""
+    return (
+        f"its processes waited {qty.duration(runq_us)} for a free core beside {qty.duration(runq_cpu_us)} of CPU, "
+        "so the host was full: it needs less CPU work or more cores, not another recipe"
+    )
+
+
 def _add_cpu_view(view: dict[str, dict], cpu_time: dict) -> None:
     """Each element's CPU from `cpu_time`, its own processes' and its sandbox view's fuse."""
     for element, entry in (cpu_time.get("per_element") or {}).items():
@@ -515,6 +539,8 @@ def _add_cpu_view(view: dict[str, dict], cpu_time: dict) -> None:
         # "and it burned four minutes doing it" was not.
         if entry.get("cpu_us") is not None:
             record["cpu_us"] = entry["cpu_us"]
+        if entry.get("runq_measured"):
+            record.update({name: entry.get(name) for name in _RUNQ_FIELDS})
     # UX-2440: its own map - an element with only static processes has no `per_element` entry above.
     for element, entry in ((cpu_time.get("sandbox_daemons") or {}).get("per_element") or {}).items():
         view.setdefault(element, {})["fuse_cpu_us"] = entry.get("fuse_cpu_us")
@@ -814,6 +840,14 @@ def _grouped_serial_stretch(finding_id: str, entries: list[dict], text: str) -> 
     )
 
 
+def _grouped_core_wait(finding_id: str, entries: list[dict], text: str) -> str:
+    each = ", ".join(f"{e['element']} {qty.duration(e['runq_us'])}" for e in entries)
+    return (
+        f"waited for a free core at least as long as they ran ({each}) — the host was full, "
+        "so look for CPU to remove or cores to add"
+    )
+
+
 def _grouped_line(finding_id: str, entries: list[dict], text: str) -> Optional[str]:
     """`_grouped_shared_line`, or a finding's own grouped line where one is registered."""
     return _GROUPED_LINES.get(finding_id, _grouped_shared_line)(finding_id, entries, text)
@@ -922,6 +956,7 @@ def _grouped_starved(finding_id: str, entries: list[dict], text: str) -> Optiona
 
 _GROUPED_LINES = {
     'serial-stretch': _grouped_serial_stretch,
+    'starved-for-a-core': _grouped_core_wait,
     **dict.fromkeys(
         ('starved-by-siblings', 'starved-by-outside-load', 'starved-cause-not-attributed', 'contention-not-measured'),
         _grouped_starved,
@@ -1142,6 +1177,7 @@ _CORES_BUSY_STEPS = (
     'waiting-not-computing',
     'pinned-to-one-job',
     'underachieved-requested-jobs',
+    'starved-for-a-core',
     'already-compute-bound',
     'serial-share-unknown',
     'below-granted-width',
@@ -1189,6 +1225,29 @@ def _scaling_steps(scaling: Optional[dict], joined: ElementJoin) -> list[tuple]:
     return steps + ([(_EVIDENCE_MEMORY, 'memory-in-element', memory)] if memory else [])
 
 
+def _low_cores_step(joined: ElementJoin, impact: str, starved: Optional[bool]) -> tuple:
+    """The one step a low cores-busy element gets: pinned, starved, short of its jobs, or waiting."""
+    low = f"{impact}, but runs at only {joined.cores_busy:.2f} cores busy —"
+    detail = f"{low} it is waiting, not computing"
+    if "pinned_to_one_job" in joined.native_findings:
+        step = (
+            'pinned-to-one-job',
+            f"{detail}, and its native build asked for -j1: remove "
+            f"`notparallel` / raise its job count before touching its sources",
+        )
+    elif starved:
+        step = ('starved-for-a-core', f"{low} {core_wait_text(joined.runq_us or 0, joined.runq_cpu_us or 0)}")
+    elif joined.requested_jobs and joined.requested_jobs > 1:
+        step = (
+            'underachieved-requested-jobs',
+            f"{detail}, despite asking for -j{joined.requested_jobs}: its "
+            f"native build is not achieving the parallelism it requested",
+        )
+    else:
+        step = ('waiting-not-computing', f"{detail}: look at how it is built before what it builds")
+    return (_EVIDENCE_PARALLELISM, *step)
+
+
 def _recommend(joined: ElementJoin, memory_envelope=None, scaling=None) -> list[str]:
     """Turn one element's two-plane picture into directed next steps.
 
@@ -1229,37 +1288,12 @@ def _recommend(joined: ElementJoin, memory_envelope=None, scaling=None) -> list[
     def _impact() -> str:
         return impact_text(share, joined.potential_saving_us, worth)
 
-    unused = width_unused(joined.on_critical_path, worth, joined.cores_busy, joined.resolved_jobs)
+    starved = core_starved(vars(joined))
+    unused = not starved and width_unused(joined.on_critical_path, worth, joined.cores_busy, joined.resolved_jobs)
 
     if (matters or cheap_win) and joined.cores_busy is not None:
         if joined.cores_busy < _COMPUTE_BOUND_CORES:
-            detail = f"{_impact()}, but runs at only {joined.cores_busy:.2f} cores busy — it is waiting, not computing"
-            if "pinned_to_one_job" in joined.native_findings:
-                ranked.append(
-                    (
-                        _EVIDENCE_PARALLELISM,
-                        'pinned-to-one-job',
-                        f"{detail}, and its native build asked for -j1: remove "
-                        f"`notparallel` / raise its job count before touching its sources",
-                    )
-                )
-            elif joined.requested_jobs and joined.requested_jobs > 1:
-                ranked.append(
-                    (
-                        _EVIDENCE_PARALLELISM,
-                        'underachieved-requested-jobs',
-                        f"{detail}, despite asking for -j{joined.requested_jobs}: its "
-                        f"native build is not achieving the parallelism it requested",
-                    )
-                )
-            else:
-                ranked.append(
-                    (
-                        _EVIDENCE_PARALLELISM,
-                        'waiting-not-computing',
-                        f"{detail}: look at how it is built before what it builds",
-                    )
-                )
+            ranked.append(_low_cores_step(joined, _impact(), starved))
         elif not unused:
             # Deliberately phrased as a *negative* result. Its value is
             # ruling the micro plane out, so the reader stops looking
@@ -3326,6 +3360,10 @@ def correlate(
             cpu_coverage=p2.get("cpu_coverage"),
             cpu_us=p2.get("cpu_us"),
             fuse_cpu_us=p2.get("fuse_cpu_us"),
+            runq_us=p2.get("runq_us"),
+            runq_cpu_us=p2.get("runq_cpu_us"),
+            runq_measured=p2.get("runq_measured"),
+            runq_unmeasured=p2.get("runq_unmeasured"),
             read_bytes=p2.get("read_bytes"),
             written_bytes=p2.get("written_bytes"),
             major_faults=p2.get("major_faults"),

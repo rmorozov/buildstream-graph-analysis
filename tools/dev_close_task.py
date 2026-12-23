@@ -260,6 +260,23 @@ def closed_files(scenarios=None):
     return sorted(directory.glob("[0-9]*.md")) + sorted(directory.glob("UX-[0-9]*.md"))
 
 
+def fold_closed() -> int:
+    """`UX-2471`: a cut moves the rows' own files into the next chunk, so a marker counts rows no later close precedes."""
+    own = [path for path in closed_files() if path.name.startswith("UX-")]
+    chunks = [path for path in closed_files() if path not in own]
+    rows = [line for path in own for line in path.read_text(encoding="utf-8").splitlines() if line.startswith("| UX-")]
+    if rows:
+        number = int(chunks[-1].stem) + 1 if chunks else 1
+        chunk = CLOSED.parent / "closed" / f"{number:04d}.md"
+        text = f"# Closed scenarios {number:04d}\n\n{_CLOSED_HEADER}" + "\n".join(rows) + "\n"
+        chunk.write_text(text, encoding="utf-8")
+        for path in own:
+            path.unlink()
+        print(f"{len(rows)} closed row(s) folded into {_shown(chunk)}")
+    print(f"closed-row marker: {len(closed_rows())}")
+    return 0
+
+
 def closed_rows(scenarios=None):
     """Every closed row, in `closed_files` order, as written before the split."""
     rows = []
@@ -1417,6 +1434,9 @@ def main(argv=None) -> int:
         help="print the open index without the Lows, ending in the parked count (UX-2414); "
         "with ids, exit 1 naming each Low an open High of its area outranks",
     )
+    parser.add_argument(
+        "--fold", action="store_true", help="at a release cut: move the closed/UX-NNNN.md rows into the next chunk"
+    )
     parser.add_argument("--lows", action="store_true", help="with --open: list the parked Lows")
     parser.add_argument(
         "--over-high", default="", help="with --move: why a Low closes over its area's open High (UX-2414)"
@@ -1475,6 +1495,8 @@ def main(argv=None) -> int:
     if args.index:
         print(render_index())
         return 0
+    if args.fold:
+        return fold_closed()
     if args.open:
         return report_open(leftover_bare, args.lows)
     if args.areas is not None:

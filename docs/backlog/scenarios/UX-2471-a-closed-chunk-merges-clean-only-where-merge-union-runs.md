@@ -40,6 +40,8 @@ walk gains a step that reds on a shared closed chunk with the union line removed
 
 One file per closed row, `closed/UX-NNNN.md`, not one per round: `--move` knows the id and not the round, and a file that
 names one row can be neither shared by two lanes nor split between two chunks. The fourteen chunks stay as they are.
+A release cut folds the files into the next chunk (`--fold`): its marker is a count, and files sort by id, so a lower id
+closed after the cut would move the count onto other rows (Codex on PR 469).
 
 ## Outcome
 
@@ -56,6 +58,8 @@ GitHub does not run the union driver. The walk now carries no `.gitattributes`, 
 | mutation | reddened |
 |---|---|
 | `--move` appends to the last chunk again | 6 of 24: the walk conflicts in `closed/0001.md` |
+| `--fold` leaves the rows in their files | 1 of 9: the row stays in its file |
+| the newest marker counts one row more than the chunks hold | 1 of 9: 1756 against 1755 |
 
 **Not covered:** a pull request opened before this one that closes a row in `closed/0014.md` still needs its catch-up; the
 union line stays for those, and a row it leaves in the chunk is read as before: nothing has to be converted. `bookkeeping.md` carries the same attribute and was last written in round 169.

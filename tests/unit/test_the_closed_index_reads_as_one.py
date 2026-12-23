@@ -84,6 +84,32 @@ def test_a_close_writes_a_file_of_its_own_and_no_other(tmp_path):
     assert close_task.closed_rows(scenarios)[-1].startswith("| UX-9911 |")
 
 
+def test_a_release_window_keeps_its_rows_when_a_lower_id_closes_after_the_cut(tmp_path, monkeypatch):
+    """`UX-2471`: a marker is a count, so the rows before it must stay the rows before it."""
+    scenarios = _sandbox(tmp_path)
+    monkeypatch.setattr(close_task, "SCENARIOS", scenarios)
+    monkeypatch.setattr(close_task, "CLOSED", scenarios / "closed.md")
+    waiting = [p for p in close_task.closed_files() if p.name.startswith("UX-")]
+    assert _move(scenarios).returncode == 0
+    held = sorted(close_task.closed_rows())
+    assert close_task.main(["--fold", "--scenarios", str(scenarios)]) == 0
+    cut = close_task.closed_rows()
+    assert sorted(cut) == held
+    assert not [p for p in [*waiting, scenarios / "closed/UX-9911.md"] if p.exists()]
+    (scenarios / "closed/UX-0002.md").write_text("| UX-2 | closed after the cut |\n", encoding="utf-8")
+    assert close_task.closed_rows()[: len(cut)] == cut
+    assert len(close_task.closed_rows()) == len(cut) + 1
+
+
+def test_every_release_marker_counts_rows_in_the_chunks():
+    text = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
+    markers = [int(n) for n in re.findall(r"^\| \[\d[^|]*\| [\d-]+ \| (\d+) \|", text, re.M)]
+    chunks = [p for p in close_task.closed_files() if not p.name.startswith("UX-")]
+    held = sum(line.startswith("| UX-") for p in chunks for line in p.read_text(encoding="utf-8").splitlines())
+    assert len(markers) > 10, markers
+    assert max(markers) <= held, "run `dev_close_task.py --fold` at the cut: the newest marker counts unfolded rows"
+
+
 def _opens_closed(tree):
     """A read call, or a module-level binding, that names a closed path."""
 

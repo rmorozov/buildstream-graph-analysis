@@ -1,6 +1,6 @@
 # UX-2390: a relayed make 4.4 with stdout and stderr closed, under output sync, lets a recipe write stderr
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-2291 | **Found by:** round 233 (lane S), breaker design pass 1 on protoA, 2026-12-19 (`laneS-round-233/attacks.md` #2) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-2291 | **Found by:** round 233 (lane S), breaker design pass 1 on protoA, 2026-12-19 (`laneS-round-233/attacks.md` #2) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 
@@ -32,6 +32,25 @@ track: judgement - an ungated make cannot be lifted; the hold on fd 1 instead co
 A 4.4.1 with fds 1+2 closed under `-O`, relayed or through `as --hold` (no -jN, gated or not), ends a recipe's
 `echo x >&2` rc 2, with its pool's write end still above fd 2. The walk's `_whole()` cell (relayed plain line,
 -Otarget, fds 1+2, expected `(0, 12)`) pins this defect and turns red with the fix.
+
+## Decision
+
+```text
+Route:     UX-2393's (2): where jsgate is loaded `as --hold` and `relay` fill nothing, so make 4.4 sees both streams
+             closed as plain make does, and the lift keeps its pool above 2.
+Rejected:  - Fill fd 1 instead: rc 2 for every make that prints. - Fill nothing with no preload: the pool's write end is
+             fd 2 again (UX-2291). - The pair for a relayed 4.4: its plain lines then get no pool (-2,-2).
+Files:     tools/jobserver/client/token.c, tools/jobserver/client/jsgate.c
+Size:      in UX-2393's
+Guard:     tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py: stderr recipe, preloaded, `as --hold`
+             and relayed (-j past 999999), each -O mode, rc 2
+Mutation:  the hold taken whatever the probe says
+Class:     product
+Invariant: no pool end on fds 0-2
+Proof:     as UX-2393's
+Residual:  with no preload the relayed cell stays rc 0; `_whole()` keeps pinning it.
+Split:     with UX-2393
+```
 
 ## Out of Scope
 

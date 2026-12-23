@@ -1,6 +1,6 @@
 # UX-2393: a held make fills a closed stdio fd its own pair names
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 233 (lane S), Codex on #436 (P2, 68f8e79f1) and two breaker passes on its fixes, 2026-12-19 (`laneS-round-233/attacks-codex.md`, `attacks-codex2.md`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 233 (lane S), Codex on #436 (P2, 68f8e79f1) and two breaker passes on its fixes, 2026-12-19 (`laneS-round-233/attacks-codex.md`, `attacks-codex2.md`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 
@@ -43,6 +43,31 @@ track: judgement - decide at make's own call (as jsgate's lift does), not by rea
 
 A held make with stdio closed returns every token it takes, keeps a 4.4 `fifo:` write end above fd 2, and does not
 crash 4.2/4.3 under -O, whichever auth make actually uses.
+
+## Decision
+
+```text
+Route:     decide at make's own call, where jsgate is loaded; hold only where it is not.
+           (1) jsgate fills a closed fd 2 for 4.2-4.3 as now (fds 1+2 closed), whatever any word names. While that
+             filler stands, a one-byte read of a FIFO by make is counted, and make's one-byte write of a token to fd 2
+             goes to the FIFO it last read one from. `stdio_named` and its word readers go: no spelling is parsed.
+           (2) `as --hold` and `relay` ask the probe before `stdio_hold`, only with two or more of fds 0-2 closed:
+             jsgate answers `g` (gated), `l` (loaded in a GNU make, no pool) or `n`. On `g` or `l` nothing is filled,
+             the lift and (1) serve make. With no answer (static, musl, preload off) the hold stays as it is.
+Rejected:  - UX-2291's two parses, each a new High. - Leave fd 2 closed when unsure: 4.2-4.3 recurse under -O.
+Files:     tools/jobserver/client/jsgate.c, tools/jobserver/client/token.c, docs/design/jobserver-protocol.md
+Size:      about 60 added, 60 removed
+Guard:     tests/unit/test_a_make_with_stdio_closed_keeps_its_pool_off_stdio.py: the filing's cells
+Mutation:  the write to fd 2 not redirected; `l` read as no answer
+Class:     product
+Invariant: tokens make reads == tokens it writes back, whichever fd its pair names
+Proof:     is this byte a token: make's own pid, n == 1, fd 2 still our filler by inode and mode, and a FIFO byte read
+             and not yet returned. make's messages go through stdio, never one byte while a token is out ('\n' alone is
+             the case to attack).
+           is jsgate in the make about to run: its own answer from that image, as UX-1859.
+Residual:  a make jsgate cannot load in keeps today's hold: such a pair then loses its tokens (the filing), and UX-2390.
+Split:     one track with UX-2390, UX-2391 and UX-2392: one file
+```
 
 ## Out of Scope
 

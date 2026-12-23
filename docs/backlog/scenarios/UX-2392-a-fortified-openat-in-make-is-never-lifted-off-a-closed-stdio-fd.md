@@ -1,6 +1,6 @@
 # UX-2392: a fortified openat in make is never lifted off a closed stdio fd
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 233 (lane S), breaker pass on 35cbdfd93, pre-existing on main b1386cade, 2026-12-19 (`laneS-round-233/attacks-fix.md`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 233 (lane S), breaker pass on 35cbdfd93, pre-existing on main b1386cade, 2026-12-19 (`laneS-round-233/attacks-fix.md`) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 
@@ -26,6 +26,21 @@ track: judgement - the wrapper forwards to glibc's own symbol, the same shape as
 
 Wrap `__openat_2` and `__openat64_2`, forwarding to glibc's own via `dlsym(RTLD_NEXT)`, then lift the result off a
 closed stdio fd, as `__open_2` does.
+
+## Decision
+
+```text
+Route:     `__openat_2` and `__openat64_2` as `__open_2`: glibc's own through RTLD_NEXT, the result lifted.
+Rejected:  none
+Files:     tools/jobserver/client/jsgate.c
+Size:      about 10
+Guard:     tests/unit/test_jsgates_fortified_open_is_glibcs_own.py: a stand-in make's fortified openat, fds 0, 1, 2
+Mutation:  the two wrappers removed
+Class:     product
+Invariant: no pool end on fds 0-2
+Proof:     a missing symbol (musl) falls back to openat, as `__open_2` falls back to open.
+Split:     with UX-2393
+```
 
 ## Out of Scope
 

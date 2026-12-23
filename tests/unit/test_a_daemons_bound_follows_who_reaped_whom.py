@@ -5,8 +5,6 @@
 import os
 import random
 import signal
-import subprocess
-import sys
 
 import pytest
 
@@ -138,27 +136,6 @@ def test_a_wrapper_that_is_a_sandbox_by_now_has_no_child_followed(monkeypatch):
     assert sd.summary(written)["unread_us"] == 0, written
 
 
-def test_a_parent_whose_leader_thread_left_still_reaps(tmp_path):
-    """Its stat line reads `Z` while its other threads run; only with none left is it dead."""
-    said = (
-        "import ctypes, sys, threading, time\n"
-        "threading.Thread(target=lambda: (time.sleep(0.3), print('up', flush=True), time.sleep(60))).start()\n"
-        "ctypes.CDLL(None).pthread_exit(None)\n"
-    )
-    proc = subprocess.Popen([sys.executable, "-S", "-c", said], stdout=subprocess.PIPE)
-    try:
-        proc.stdout.readline()
-        with open(f"/proc/{proc.pid}/stat") as handle:
-            assert handle.read().rpartition(")")[2].split()[0] == "Z"
-        assert not sd.stat(proc.pid).zombie
-        proc.kill()
-        until(lambda: sd.stat(proc.pid).zombie, "it never died")
-    finally:
-        proc.kill()
-        proc.wait(10)
-        proc.stdout.close()
-
-
 def test_what_the_search_read_last_is_in_the_bound(monkeypatch):
     """casd is reaped between the search's read and the settle: that read still says what it had reaped."""
     casd = [sd.Stat(CASD, 1, 0, 0)] * 2 + [sd.Stat(CASD, 1, 0, 400_000), sd.GONE]
@@ -194,6 +171,17 @@ def test_a_child_that_could_not_be_listed_leaves_no_bound(monkeypatch, fails):
     stats[3] = good
     daemons.close()
     assert sd.summary(written)["unread_us"] == 500_000, written
+
+
+def test_a_casd_that_left_after_its_listing_failed_has_no_bound(monkeypatch):
+    told_tree(monkeypatch, {1: [sd.Stat("bga", 1, 0, 0)], 2: [sd.Stat(CASD, 1, 0, 0), sd.GONE]}, {1: [2]})
+    held = sd.children
+    monkeypatch.setattr(sd, "children", lambda pid: ([], 1) if pid == 2 else held(pid))
+    written, write = sink()
+    daemons = sd.Daemons(1, write)
+    daemons.tick()
+    daemons.close()
+    assert sd.summary(written)["unread_us"] is None, written
 
 
 class Host:

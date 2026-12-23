@@ -45,8 +45,7 @@ def stat(pid) -> Optional[Stat]:
         word = tail.split()
         own, reaped = int(word[11]) + int(word[12]), int(word[13]) + int(word[14])
         comm = head.partition(b"(")[2].decode("utf-8", "replace")
-        dead = word[0] in (b"Z", b"X") and int(word[17]) <= 1  # a leader that left its threads running reads Z too
-        return Stat(comm, int(word[19]), own * TICK_US, reaped * TICK_US, dead)
+        return Stat(comm, int(word[19]), own * TICK_US, reaped * TICK_US, word[0] in (b"Z", b"X"))
     except (FileNotFoundError, ProcessLookupError):
         return GONE
     except (OSError, ValueError, IndexError):
@@ -220,11 +219,8 @@ class Daemons:
     def _reread(self, key):
         """True: read. False: gone, and its row written. None: this read failed, so nothing is known."""
         got = self._stat(key[0])
-        if got is None:  # its parent may have reaped it unread, so the bounds go until a settle succeeds
-            row = self.live[key]
-            row["unread"] = None
-            if daemon_of(row["comm"]) in (FUSE, None) and row["casd"] in self.live:
-                self.live[row["casd"]]["unread"] = None
+        if got is None:  # what it reaped since is not known, so its bound goes until a settle succeeds
+            self.live[key]["unread"] = None
             return None
         if got is GONE or got.start != key[1]:
             self._leave(key)

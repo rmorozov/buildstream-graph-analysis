@@ -84,6 +84,7 @@ Round 261, two passes, both rows. Drivers: `/mnt/project-files/lane-p-round-261/
 | 3 Medium | a size that cannot be read covers no row, even one read before: 6 of 4 (`mark.py`) | it covers what was read |
 | 2.1 High | a holder known before the cut, paid as it died, had handed its token on: 5 of 4 (`known.py handover`) | the clause is gone: in doubt, nothing is paid before the stop |
 | 2.2, 2.3 Medium | an element running at the cut loses its dead clients' tokens (`all_running`: 0 of 4; main 4) | residual: lost until it runs again or the stop, never twice |
+| Codex P2 | a row down through its `}` at the exit, its newline a later write's, is left to the next sandbox: 4 of 3 | a row ends at its `}`, each of a glued line its own |
 | 6 Medium | a cut the tail cannot see pays twice, on main too (`unseen_cut.py`) | residual, above |
 
 ## Required Fix
@@ -112,7 +113,7 @@ a ledger cut at a random refresh (fuzz7.py 0 1500 cut mid)
 seeds past the pool                              65                        2, both red on main
 ```
 
-### Mutations verified red and reverted (15, with `UX-2613`'s)
+### Mutations verified red and reverted (17, with `UX-2613`'s)
 
 | mutation | reddened |
 |---|---|
@@ -120,6 +121,7 @@ seeds past the pool                              65                        2, bo
 | the tagged, or the untagged, holds unfiltered | 7, 7 |
 | the marks kept over a restart; no row moves a mark | 4, 4 |
 | an unread size covers nothing; everything | 1, 4 |
+| a row ends at its line's end; at the line's last `}` | 4, 2 |
 
 Two guards moved: walk seed 476 no longer meets "the exit pays a live holder", 546 does; seed 187's schedule is pinned again.
 

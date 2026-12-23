@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-from tools.jobserver import _io
+from tools.jobserver import _io, _jsonl
 from tools.jobserver import audit as audit_mod
 from tools.jobserver import broker as broker_mod
 
@@ -66,8 +66,7 @@ class Rig:
         holder.wait()
 
     def closed(self):
-        lines = filter(None, self.ledger.read_text().splitlines())
-        return [row for row in map(json.loads, lines) if row["event"] == "closed"]
+        return [row for row in _jsonl.iter_jsonl_rows(str(self.ledger)) if row["event"] == "closed"]
 
     def free(self):
         return _io._readable_tokens(self.vault) + _io._readable_tokens(self.proxy)
@@ -128,6 +127,30 @@ def test_a_hold_from_before_the_exit_is_closed_by_the_first_good_read(rig):
     rig.out = False
     rig.broker.poll()
     assert len(rig.closed()) == 1 and rig.closed()[0]["pid"] == holder.pid, rig.closed()
+    rig.kill(holder)
+    rig.broker.tick()
+    assert rig.free() == POOL - 1
+
+
+@pytest.mark.parametrize("glued", [False, True], ids=["newline", "glued"])
+def test_a_hold_whose_newline_landed_after_the_exit_is_the_exits(rig, monkeypatch, glued):
+    """Codex on #474: down through its `}` at the exit; the next writer's newline, or its row, ends the line later."""
+    rig.start()
+    holder = rig.take()
+    os.write(rig.proxy, b"+")
+    os.truncate(rig.ledger, rig.ledger.stat().st_size - 1)
+    rig.out = True
+    monkeypatch.setattr(rig.broker, "_log", lambda _row: False)  # refused too: no row of its own ends the line first
+    rig.exit()
+    if not glued:
+        with open(rig.ledger, "a") as out:
+            out.write("\n")
+    rig.start()
+    rig.take()
+    rig.out = False
+    monkeypatch.undo()
+    rig.broker.poll()
+    assert [row["pid"] for row in rig.closed()] == [holder.pid], rig.closed()
     rig.kill(holder)
     rig.broker.tick()
     assert rig.free() == POOL - 1

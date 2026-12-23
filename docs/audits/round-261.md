@@ -40,6 +40,7 @@ of the breaker's runs met the OOM killer where main survives. It needs the plan'
   draws move.
 - **Mutations**: 26 over `broker.py`, `audit.py`, `controller.py`, the tracer and the harness, each red.
 - **Sizes**: six files grew past their cells, `broker.py` by 40 lines, adopted with `--force`.
+- **Codex**: nothing on `1bc6b4bcc`; one P2 on the joined head, a row whose newline lands after the exit, fixed in `UX-2730`.
 - **The joined head**: with lane W's relay (PR 472) the steward's breaker found no High and no Medium, the harness 0 red of 2,001.
 
 ## Breaker Lows

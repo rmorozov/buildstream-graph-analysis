@@ -382,9 +382,9 @@ def _landed(written: int, framed: int) -> bool:
     return written >= framed - 1
 
 
-def _json_objects(line: bytes) -> list:
+def _json_objects(line: bytes, ends: Optional[list] = None) -> list:
     """`line_rows`, each a JSON object or None; `[]` for a blank line."""
-    return [row if isinstance(row, dict) else None for row in line_rows(line)]
+    return [row if isinstance(row, dict) else None for row in line_rows(line, ends)]
 
 
 def _landed_rows(rest: bytes) -> list:

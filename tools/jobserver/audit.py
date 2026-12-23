@@ -156,9 +156,7 @@ class _HolderTail:
             budget -= len(chunk)
             self._take(carry, chunk)
         if last := _landed_rows(b"".join(carry)):  # UX-1512 review 2: landed through its `}`
-            self._row_end = self.offset + sum(map(len, carry))
-            for row in last:
-                self._apply(row)
+            self._apply_line(b"".join(carry), self.offset)
             self._advance(b"".join(carry))
         self.torn = any(carry) and not last
         return left
@@ -210,14 +208,21 @@ class _HolderTail:
                 carry.append(chunk)
             return
         read = b"".join(carry + [chunk[:complete]])
-        self._row_end = self.offset
+        start = self.offset
         for line in read.splitlines(keepends=True):
-            self._row_end += len(line)
-            for row in _json_objects(line):
-                self.malformed += row is None  # UX-1536: named at stop; a malformed line is never resynced
-                self._apply(row)
+            self._apply_line(line, start)
+            start += len(line)
         self._advance(read)
         carry[:] = [chunk[complete:]] if complete < len(chunk) else []
+
+    def _apply_line(self, line: bytes, start: int) -> None:
+        """Each row of a line that starts at `start`; one is down once its `}` is, its newline may be a later write's."""
+        ends: Optional[list] = [] if self.marks else None
+        for at, row in enumerate(_json_objects(line, ends)):
+            self.malformed += row is None  # UX-1536: named at stop; a malformed line is never resynced
+            if ends and row is not None:
+                self._row_end = start + ends[at]
+            self._apply(row)
 
     @property
     def lost(self) -> int:

@@ -414,3 +414,21 @@ def test_a_token_whose_row_a_cut_took_from_a_living_bst_is_unseen(tmp_path, monk
     rig.close()
     final = [row for row in rig.attempted if row.get("event") == "final"][-1]
     assert (final["balanced"], final.get("unseen"), rig.violations) == (None, booked, []), str(final)
+
+
+def test_a_dead_bsts_token_whose_row_is_still_there_is_not_a_cuts(tmp_path, monkeypatch):
+    """UX-2671: of two tokens a bst died holding, the walk owes a cut only the one whose row it took."""
+    rig = jobserver_harness.Harness(tmp_path, monkeypatch, solo=True, scheduler=True)
+    rig.tick(rig.bst_actor)
+    rig._bst_enqueue(2)
+    for _ in range(4):
+        rig.tick(rig.bst_actor)
+    with open(rig.ledger, encoding="utf-8") as ledger:
+        rows = [line for line in ledger if '"acquire"' in line]
+    rig.file_fault(rig.ledger, "truncate")
+    rig.bst_die("kill -9")
+    rig.reap(rig.bst_client)
+    held = rig._replaced()
+    with open(rig.ledger, "a", encoding="utf-8") as ledger:
+        ledger.write(rows[0])
+    assert (held >= 1, rig._replaced()) == (True, held - 1)

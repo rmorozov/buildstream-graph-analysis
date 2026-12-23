@@ -53,7 +53,7 @@ again (red).
 ```text
 exit_pays_a_live_host_holder... truncate, rotate   main 6 tokens in a pool of 3      here 3
 surplus_after_two_cut_files truncate, rotate       main surplus 3, none minted       here 0
-fuzz6.py cut, 3000 seeds past the pool             main 63                           here 3, all red on main
+fuzz6.py 0 3000 cut, seeds past the pool           main 75                           here 3, all red on main
 ```
 
 What it costs, in a fault nothing in bga makes: a dead client's token that an element had out at the cut waits for the
@@ -61,8 +61,8 @@ element's next sandbox or the stop (`known.py all_running`: 0 of 4 until then, m
 
 ### Mutations verified red and reverted
 
-An exit pays on a cut (3 red), every element in doubt for good (2), the doubt noted late (2), kept once all is home (1), the
-byte a mint (7), the proxy not drained again (2).
+No doubt at all (4 red), every element in doubt for good (2), the doubt noted late (2), kept once all is home (1), the
+byte a mint (8), the proxy not drained again (2).
 
 ### Deviation from the Required Fix
 

@@ -34,6 +34,9 @@ of the breaker's runs met the OOM killer where main survives. It needs the plan'
 - **Breaker**: one pass on the memory gate (4 Highs, withdrawn), three on the books (2, 1, 0 new Highs). No pass after the
   verifier's answers: they are a `.get` in `_repay` and a helper around the tracer's signal test.
 - **Verifiers**: the sonnet one found one existing test red, lint and sizes; its High was in a clause pass 2 had already removed.
+  The blind one found an untested term in the walk's oracle, two misstated figures and an unnamed case, all answered.
+- **Guard-auditor**: 27 of 28 guards can fail; the pinned walk schedule is a proxy, kept on purpose: it says when the harness's
+  draws move.
 - **Mutations**: 26 over `broker.py`, `audit.py`, `controller.py`, the tracer and the harness, each red.
 - **Sizes**: six files grew past their cells, `broker.py` by 40 lines, adopted with `--force`.
 
@@ -41,7 +44,15 @@ of the breaker's runs met the OOM killer where main survives. It needs the plan'
 
 - low · `tools/jobserver/audit.py` · failed-write · a size that cannot be read misses a row that landed after the tail's last read · `books/mark.py chmod`
 - low · `tools/bst_native_build_tracer.py` · signal · a `bst` that catches the interrupt and exits 255 by itself reads `false`, as on main · `books/tr2.py fullcatch`
+- low · `tools/jobserver/audit.py` · scale · 1,000 exits left open by one outage make 50,000 rows take 6.2 s to read, 0.44 s with none · `marks_scale.py`, the blind verifier's
 
 ## Agents
 
-@@
+| role | model | task | outcome | tokens | tool calls | wall | cost |
+|---|---|---|---|---|---|---|---|
+| breaker | opus-5-6 | UX-2667 | design: 4 High, 3 Medium, 2 Low; the route is withdrawn | 114k | 19 | 100 m | $1.27 |
+| breaker | opus-5-6 | UX-2730 | three passes, UX-2613 too: 2, 1, 0 new Highs | 518k | 76 | 137.9 m | $6.20 |
+| verifier | sonnet-5-6 | UX-2730 | all four rows: 1 real red, lint and sizes, 1 High already gone, 2 residuals named | 416k | 53 | 36.3 m | $2.02 |
+| guard-auditor | haiku-5-5 | UX-2730 | 28 guards: 27 can fail, 1 proxy kept (a pinned schedule) | 134k | 36 | 8.1 m | $0.21 |
+| verifier | haiku-5-5 | UX-2671 | blind: 4 real holds, all answered | 562k | 136 | 60.7 m | $1.81 |
+| session | opus-5-6 | UX-2730 | one route withdrawn, four rows designed, built, answered three breaker passes and closed | 787k | 190 | 158.5 m | $15.28 |

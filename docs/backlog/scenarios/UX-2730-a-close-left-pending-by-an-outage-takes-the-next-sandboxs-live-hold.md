@@ -108,7 +108,7 @@ Both readings above are 4 of 4 with surplus 0. Mutation: the pending close names
 six failed reads (q2.py)                         main                      here
 the holder lives through the second exit         5 of 4, surplus 1         4 of 4, surplus 0
 it dies in the second sandbox                    3 of 4 for 50 polls       4 of 4
-a ledger cut at a random refresh (fuzz7.py, 1500 seeds, a plan)
+a ledger cut at a random refresh (fuzz7.py 0 1500 cut mid)
 seeds past the pool                              65                        2, both red on main
 ```
 
@@ -121,7 +121,7 @@ seeds past the pool                              65                        2, bo
 | the marks kept over a restart; no row moves a mark | 4, 4 |
 | an unread size covers nothing; everything | 1, 4 |
 
-Two guards moved: walk seed 476 no longer meets "the exit pays a live holder", 546 does; seed 187's pinned schedule is new.
+Two guards moved: walk seed 476 no longer meets "the exit pays a live holder", 546 does; seed 187's schedule is pinned again.
 
 ### Deviation from the Required Fix
 

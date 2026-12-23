@@ -90,7 +90,7 @@ plain walk (a broker), seeds 0-2999              0 of 0-799                0
 
 ### Mutations verified red and reverted
 
-Each red on its scripted cell: only a bst dead at the cut counted; the rows still there not read; the second kill counted;
+Each red on its scripted cell: only a bst dead at the cut counted; the rows still there not subtracted; the second kill counted;
 the second kill always dropped.
 
 ### Deviation from the Required Fix

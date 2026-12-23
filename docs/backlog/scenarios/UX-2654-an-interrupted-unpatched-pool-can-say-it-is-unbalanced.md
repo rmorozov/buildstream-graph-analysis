@@ -76,6 +76,7 @@ one token out, no plan and under one              main      here
 bga interrupted; bst killed                       false     null, unseen 1
 bst ends by itself, 0 or 1                        false     false
 bst ends, then SIGINT in bga's last wait          false     false
+bga stops bst itself, its log's disk full         false     null, unseen 1
 interrupted, nothing out                          true      true
 interrupted, three too many came back             false     false
 ```

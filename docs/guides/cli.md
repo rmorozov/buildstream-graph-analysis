@@ -1038,6 +1038,12 @@ daemons' CPU, what was not read and, where something was not measured or not joi
 the invocation record: a `capture run` with no `--wrapped-log`, `--run-dir` or `--invocation-log` leaves all
 `buildbox-fuse` CPU unattributed. A report with no reading says it was not measured, never zero.
 
+#### The wait for a free core (`UX-2283`, `UX-2570`, needs Plane 2)
+
+Each `element_join` row and `bga correlate` element carries `runq_us`, the time its processes were ready to run with no
+core free, beside `runq_cpu_us`, the CPU of the same processes. `runq_measured` and `runq_unmeasured` count the
+processes read and not read. A wait at least as long as the CPU, over at least half of them, reads as a full host.
+
 ## Advanced Commands
 
 ### Version

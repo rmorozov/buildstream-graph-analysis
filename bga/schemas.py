@@ -1421,7 +1421,10 @@ _WHATIF_HINTS = {
                         QUANTITY: "duration_us",
                         "description": "The same replay with the selected builds instant.",
                     },
-                    "saving_us": {QUANTITY: "duration_us", "description": "The difference."},
+                    "saving_us": {
+                        QUANTITY: "duration_us",
+                        "description": "What the selection saves at the run's own builders.",
+                    },
                 },
             },
             "sum_of_individual_us": {
@@ -2042,16 +2045,16 @@ _JOIN_ITEM_PROPERTIES = {
     "runq_us": {
         QUANTITY: "duration_us",
         "description": "Time the element's processes were ready to run with no core free, summed over them "
-        "(`UX-2570`). Beside `runq_cpu_us` it tells an element starved by a full host from one that waits on "
+        "(`UX-2570`). Beside the CPU of the same processes it tells an element starved by a full host from one that waits on "
         "something else. Null when no process was measured, never 0.",
     },
     "runq_cpu_us": {
         QUANTITY: "duration_us",
-        "description": "CPU time of the same processes `runq_us` was measured on.",
+        "description": "CPU time of the processes whose wait for a core was measured.",
     },
     "runq_measured": {
         QUANTITY: "count",
-        "description": "How many of the element's processes `runq_us` was measured on.",
+        "description": "How many of the element's processes had their wait for a core measured.",
     },
     "runq_unmeasured": {
         QUANTITY: "count",

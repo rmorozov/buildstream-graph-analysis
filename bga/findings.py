@@ -2566,8 +2566,8 @@ def _slot_saving_findings(result: AnalysisResult) -> list[dict]:
         _finding(
             'slot-saving-ranking',
             SEVERITY_HIGH,
-            f"Shortening {top['element_uid']} is worth up to {qty.duration(top['saving_us'])}, the most of any element: "
-            "builder slots set the wall, not the chain",
+            f"{qty.duration(top['saving_us'])} at most from shortening {top['element_uid']}, the largest: "
+            "builder slots set the wall",
             detail=detail,
             elements=[row['element_uid'] for row in rows],
             evidence={'rows': rows, 'joint_saving_us': joint['saving_us'], 'builders': joint['builders']},
@@ -3289,13 +3289,17 @@ def _capacity_is_the_wall(floors: dict, total: int, t_infinity: int) -> bool:
     return lb / total >= CAPACITY_BOUND_SHARE and lb > t_infinity
 
 
+def _cpu_floor_us(result: AnalysisResult) -> Optional[int]:
+    return (getattr(result, 'floors', None) or {}).get('lb_cpu_us')
+
+
 def _capacity_step(result: AnalysisResult) -> tuple[str, str]:
     """`(sentence, action)` for the builders step: the recommendation's, else the RESOURCE WAIT hint."""
     recommendation = getattr(result, 'capacity_recommendation', None) or {}
     binding = recommendation.get('binding_constraint')
     row = next((c for c in recommendation.get('constraints') or [] if c.get('name') == binding), {})
     # UX-1274: the replayed wall at the knee, said once: on the step, not the sentence above it.
-    replayed = sweep_curve.replayed_clause(recommendation, (result.floors or {}).get('lb_cpu_us'))
+    replayed = sweep_curve.replayed_clause(recommendation, _cpu_floor_us(result))
     tail = f"; {replayed}" if replayed else ""
     if binding == 'host_cores':
         cores = recommendation.get('host_cpu_count')
@@ -3328,9 +3332,7 @@ def _builders_actions(result: AnalysisResult, by_id: dict) -> list[dict]:
     said = ((by_id.get('capacity-recommendation') or {}).get('step') or {}).get('text')
     action = {'step': said.rstrip('.') if said else _capacity_step(result)[1]}
     # UX-1276: the replayed wall the step's clause gains, priced per day where a rate is declared.
-    delta = sweep_curve.replayed_delta_us(
-        getattr(result, 'capacity_recommendation', None) or {}, (result.floors or {}).get('lb_cpu_us')
-    )
+    delta = sweep_curve.replayed_delta_us(getattr(result, 'capacity_recommendation', None) or {}, _cpu_floor_us(result))
     if delta:
         action['replayed_delta_us'] = delta
     if finding:

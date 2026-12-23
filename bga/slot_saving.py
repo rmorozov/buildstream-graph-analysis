@@ -36,8 +36,10 @@ def replayed(scheduler, elements) -> dict:
     }
 
 
-def ranking(scheduler, skip=()) -> dict:
-    """The elements worth most to shorten, from the `CANDIDATES` longest builds; empty when none saves."""
+def ranking(scheduler, order: dict[str, int], skip=()) -> dict:
+    """The elements worth most to shorten, from the `CANDIDATES` longest builds; empty when none saves.
+
+    `order` breaks ties: the graph's own, which a pseudonym cannot move."""
     if scheduler is None or not scheduler.tasks:
         return {}
     took = {
@@ -45,11 +47,11 @@ def ranking(scheduler, skip=()) -> dict:
         for uid, tasks in _builds(scheduler).items()
         if uid not in skip
     }
-    longest = sorted(took, key=lambda uid: (-took[uid], uid))[:CANDIDATES]
+    longest = sorted(took, key=lambda uid: (-took[uid], order.get(uid, 0)))[:CANDIDATES]
     priced = {uid: replayed(scheduler, [uid]) for uid in longest}
     rows = sorted(
         ({"element_uid": uid, "saving_us": priced[uid]["saving_us"]} for uid in longest if priced[uid]["saving_us"]),
-        key=lambda row: (-row["saving_us"], row["element_uid"]),
+        key=lambda row: (-row["saving_us"], order.get(row["element_uid"], 0)),
     )[:SHOWN]
     if not rows:
         return {}

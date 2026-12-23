@@ -704,7 +704,7 @@ export const NEEDS_TRACKEVENT = {
 export const lacksProcesses = (question, planes) =>
   Array.isArray(planes) && !planes.includes("2") && String(question?.sql ?? "").includes(PLANE_2);
 
-export const NO_PROCESS_ROWS = "no process rows: the raw Plane 2 log was not kept";
+export const NO_PROCESS_ROWS = "no process rows: raw Plane 2 log not kept";
 
 export const NO_PROCESSES = "This timeline holds no processes, so this query returns no rows: they are drawn from the raw "
   + "Plane 2 log, and it is not beside this run. `bga snapshot` keeps it as plane2.log.gz.";

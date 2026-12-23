@@ -368,8 +368,8 @@ class TestPrintAndFindReachTheContent:
 
     def test_the_chain_draws_no_more_once_every_box_is_drawn(self, seen):
         chain = seen["fold"]["sort"]["chain"]
-        # `UX-2924`: the nine longest, and four that stand alone between two of them.
-        assert chain == {"rest": 13, "more": True, "opened": 22, "after": False, "total": 22}, chain
+        # `UX-2924`: eight elements and four folds, the most that twelve rows hold of this even chain.
+        assert chain == {"rest": 8, "more": True, "opened": 22, "after": False, "total": 22}, chain
 
     @pytest.mark.parametrize("label", ["golden", "macro_micro", "two_plane", "big", "heavy"])
     def test_no_hidden_node_is_drawn(self, seen, label):

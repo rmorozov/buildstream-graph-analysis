@@ -327,7 +327,7 @@ export function investigateButton(finding, investigate) {
   const empty = contexts.filter((entry) => lacksProcesses(byId(entry.queryId), planes));
   const warning = empty.length ? el("span", { class: "muted query-needs", "data-needs": "processes", title: NO_PROCESSES },
     (contexts.length > empty.length ? `${byId(empty[0].queryId)?.title}: ` : "") + NO_PROCESS_ROWS) : null;
-  wrapper.append(button, status, ...(warning ? [warning] : []), ...pastes);
+  wrapper.append(button, ...(warning ? [warning] : []), status, ...pastes);
   return wrapper;
 }
 

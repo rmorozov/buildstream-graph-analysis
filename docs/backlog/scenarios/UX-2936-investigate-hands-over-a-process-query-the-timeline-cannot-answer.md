@@ -43,7 +43,7 @@ raw log none does. Dropping the check reddens it.
 Before is `8eaa1ca87`, after is this commit; read in the browser and in `bga analyze`.
 
 ```text
-F, plane2.json alone      before  "paste the query below"   after  "no process rows: the raw Plane 2 log was not kept", 8 places
+F, plane2.json alone      before  "paste the query below"   after  "no process rows: raw Plane 2 log not kept", 8 places
 S, plane2.log.gz kept     before and after the same: none
 ```
 

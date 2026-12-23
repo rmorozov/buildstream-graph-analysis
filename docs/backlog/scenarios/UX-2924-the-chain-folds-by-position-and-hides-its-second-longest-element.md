@@ -43,11 +43,15 @@ F, 13 elements   before  first six and last three; python3.bst (10.0 min) behind
 D, 22 elements   after   "+3 More", "+2 More" where they stand; gcc.bst, gcc-base.bst, gcc-stage2.bst all drawn
 ```
 
+Near-equal elements lie scattered, so nine picked draw their gaps too (18 of 22 rows): fewer are picked until the chain
+fits twelve rows.
+
 The table folds the same rows as the drawing; sorting the table opens every fold.
 
-`python -m pytest -q tests/unit/test_size_decides_what_is_shown_first.py` prints `14 passed`; under each mutation:
+`python -m pytest -q tests/unit/test_size_decides_what_is_shown_first.py` prints `15 passed`; under each mutation:
 
 | mutation | first red |
 |---|---|
+| nine picked whatever the gaps | `test_a_chain_of_near_equal_elements_folds_too` |
 | fold by position | `test_a_folded_stretch_keeps_the_chains_order` |
 | the box without its reason | `test_the_fold_keeps_the_longest_and_boxes_the_ones_that_took_no_time` |

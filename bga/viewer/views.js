@@ -996,24 +996,31 @@ export const INCOMPLETE = {
 // and one chain folded at two different places would be two chains.
 export const PATH_HEAD = 6;
 export const PATH_TAIL = 3;
+const PATH_ROWS = PATH_HEAD + PATH_TAIL + 3;
 
 /** `UX-2924`: a chain's runs in chain order - an element drawn at rest, or a stretch folded behind one control.
- *  The longest `PATH_HEAD + PATH_TAIL` are drawn. */
+ *  The longest are drawn, at most `PATH_HEAD + PATH_TAIL`, in at most `PATH_ROWS` rows with their folds. */
 export function foldPath(detail) {
   const took = (entry) => Number(entry?.duration_us) || 0;
   if (detail.length <= PATH_HEAD + PATH_TAIL + 1) return detail.map((_, at) => ({ at }));
-  const longest = new Set(detail.map((entry, at) => [took(entry), at]).filter(([us]) => us > 0)
-    .sort((a, b) => b[0] - a[0] || a[1] - b[1]).slice(0, PATH_HEAD + PATH_TAIL).map(([, at]) => at));
-  const runs = [];
-  detail.forEach((entry, at) => {
-    if (longest.has(at)) return runs.push({ at });
-    const idle = !took(entry), last = runs[runs.length - 1];
-    if (!last?.folded) return runs.push({ folded: [at], idle });
-    last.idle &&= idle;
-    return last.folded.push(at);
-  });
-  // A control in place of one element saves no room, so a stretch of one is drawn.
-  return runs.map((run) => run.folded?.length === 1 ? { at: run.folded[0] } : run);
+  const byLength = detail.map((entry, at) => [took(entry), at]).filter(([us]) => us > 0)
+    .sort((a, b) => b[0] - a[0] || a[1] - b[1]).map(([, at]) => at);
+  const runsOf = (longest) => {
+    const runs = [];
+    detail.forEach((entry, at) => {
+      if (longest.has(at)) return runs.push({ at });
+      const idle = !took(entry), last = runs[runs.length - 1];
+      if (!last?.folded) return runs.push({ folded: [at], idle });
+      last.idle &&= idle;
+      return last.folded.push(at);
+    });
+    // A control in place of one element saves no room, so a stretch of one is drawn.
+    return runs.map((run) => run.folded?.length === 1 ? { at: run.folded[0] } : run);
+  };
+  // Elements that took alike lie scattered, and the gaps between them would be drawn as well: fewer are picked then.
+  let kept = PATH_HEAD + PATH_TAIL, runs = runsOf(new Set(byLength.slice(0, kept)));
+  while (runs.length > PATH_ROWS && kept > 1) runs = runsOf(new Set(byLength.slice(0, --kept)));
+  return runs;
 }
 
 /** What a fold's control says: how many, and that they took no time where they did not. */

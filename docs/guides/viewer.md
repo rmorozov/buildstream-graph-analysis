@@ -322,8 +322,9 @@ how a thin viewer stops being one.
 ### Two drawings, and no DAG viewer (`UX-206`)
 
 - **The chain, drawn** — the critical path as a sequence of boxes whose
-  widths are the published `share_of_path`. Long chains fold in the
-  middle (`UX-187`'s fold) and open in place.
+  widths are the published `share_of_path`. A long chain keeps its
+  longest elements, in chain order, in at most twelve rows; the rest
+  fold where they stand and open in place (`UX-2924`).
 - **The blast tree** — a blast answer as an indented hierarchy, direct
   consumers first, then the closure by depth, each row with its kind
   and measured work. The depth is published in `blast/v2` as
@@ -490,7 +491,7 @@ real capture of `examples/06` (871 events, both planes merged):
 
 `--perfetto` needs the server alive while the tab fetches the trace, so
 it does not exit the moment the browser launches — Ctrl-C once Perfetto
-has it. A run with no raw Plane 2 log has no timeline to hand over and
+has it. A run with no build log has no timeline to hand over and
 exits **7** rather than opening a page that would 404.
 
 The handoff page also carries a list of **questions worth asking in

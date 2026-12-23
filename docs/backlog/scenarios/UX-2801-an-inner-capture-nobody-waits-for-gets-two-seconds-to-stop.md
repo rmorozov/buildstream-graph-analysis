@@ -83,7 +83,7 @@ asked capture reddens it (container).
 
 ### The gap and the close, measured
 
-BuildStream 2.8.2, an inner capture in the script's background, one Ctrl-C to the outer (`bg.py`); a fake `bst` that needs 4 s to stop:
+BuildStream 2.8.2, an inner capture in the script's background, one Ctrl-C to the outer; a fake `bst` that needs 4 s to stop:
 
 ```text
                                        main                                     here
@@ -92,9 +92,34 @@ fake bst, 4 s to stop                  killed after 2 s, no summary             
 both graces run out at once            bst killed 0.2 s after its SIGTERM       bst has the 30 s of its SIGTERM step
 ```
 
+The plain `&` of the first row, in the project of `UX-2683`'s script:
+
+```sh
+# in the same project: a script that leaves a capture in its background, one Ctrl-C to the outer capture
+printf '#!/bin/sh\nbst --builders 3 --option secs 20 build all.bst\n' > a.sh
+printf '#!/bin/sh\npython -m bga.cli capture run --wrapped-log ../i.log . ../i.json -- ./a.sh > ../iout 2>&1 &\nwait\n' > w.sh
+chmod +x a.sh w.sh; export PYTHONPATH=$TREE
+setsid python -c 'import os, signal, sys; signal.signal(2, signal.default_int_handler); os.execvp(sys.argv[1], sys.argv[1:])' \
+  python -m bga.cli capture run --wrapped-log ../log . ../o.json -- ./w.sh > ../out 2> ../err &
+until [ "$(grep -c 'START   Running commands' ../i.log 2>/dev/null)" = 3 ]; do sleep 0.2; done
+kill -INT $!; wait $!; echo "exit $?"; grep -h "left running" ../err || echo "nothing swept"
+```
+
+```text
+main c1e836e6a   exit 130; bga: ended what the capture had left running: python (10838)
+here             exit 130; nothing swept
+```
+
+The Acceptance Test, `python -m pytest -n 4 tests/unit/test_a_build_run_through_a_wrapper_script_is_captured.py -k nobody_waits_for`:
+
+```text
+main's tools     6 failed
+here             6 passed
+```
+
 ### Mutations verified red and reverted
 
-Each over the whole guard file, and each red:
+Each is one edit of `tools/`, then `python -m pytest -n 2` over the whole guard file; each red (not waited for: 7 failed):
 
 ```text
 who is waited for   the asked captures not at all; a stopped one too; a traced one not

@@ -110,7 +110,7 @@ A mutation that skips the sweep reddens it.
 
 ### The gap and the close, measured
 
-BuildStream 2.8.2, `--builders 3`, three sandboxes running, the shim killed with SIGKILL (`rk.py`):
+BuildStream 2.8.2, `--builders 3`, three sandboxes running, the shim killed with SIGKILL:
 
 ```text
                                         main                                  here
@@ -120,11 +120,33 @@ shim and bst killed 4 ms into a Ctrl-C  6 sandbox processes left              no
 SIGINT to a bst nobody reads            still there after 12 s                SIGTERM ends it in 0.1 s
 ```
 
-The capture says "bga's own `bst` was gone before the build it recorded had ended: stopping that build."
+The first row, as a script; three `manual` elements that sleep over a busybox runtime:
+
+```sh
+# in a copy of a BuildStream 2.8.2 project whose elements run for 20 s; $TREE is the bga checkout
+printf '#!/bin/sh\nbst --builders 3 --option secs 20 build all.bst\nexit 0\n' > w.sh; chmod +x w.sh
+PYTHONPATH=$TREE python -m bga.cli capture run --wrapped-log ../log . ../o.json -- ./w.sh > ../out 2> ../err &
+until [ "$(grep -c 'START   Running commands' ../log 2>/dev/null)" = 3 ]; do sleep 0.2; done
+pkill -KILL -f bst-shim/bst; wait $!; echo "exit $?, left: $(ps -eo stat=,comm= | grep -v ^Z | grep -cE ' (bst|buildbox|bwrap)')"
+grep -h "gone before" ../err
+```
+
+```text
+main c1e836e6a   exit 0, left: 14
+here             exit 1, left: 0
+                 bga: bga's own `bst` was gone before the build it recorded had ended: stopping that build.
+```
+
+The Acceptance Test, `python -m pytest -n 4 tests/unit/test_a_build_run_through_a_wrapper_script_is_captured.py -k stopped_with_the_wrapper`:
+
+```text
+main's tools     6 failed
+here             6 passed
+```
 
 ### Mutations verified red and reverted
 
-Each over the whole guard file (`mutations.py`), and each red:
+Each is one edit of `tools/`, then `python -m pytest -n 2` over the whole guard file; each red (none at the script's end: 13 failed):
 
 ```text
 the look           none at the script's end; one alone; deaf to a signal; none for a shim about to lock; one for no build at all

@@ -2626,11 +2626,16 @@ class Harness:
             return waits  # every process of it is gone: its proxy's drain names what is missing, row or no row
         if (self.broker or self.controller)._holders.restarts:
             return {"UX-1642: the ledger started over": self.loss[unit]}
+        lines = pathlib.Path(self.ledger).read_bytes().splitlines()
+        rows = [row for line in lines for row in _jsonl.line_rows(line) if isinstance(row, dict)]
+        closed = {row.get("seq") for row in rows if row.get("cause") == "sandbox_exit" and row.get("of") == ""}
         for client in clients:
             if client in reused:
                 waits["UX-1451: its pid is another process's"] += client.lost
             elif client.erased or client.released or client.acquired != 1:
                 waits["UX-2083, UX-1643: no row names it, or none any more"] += client.lost
+            elif client.row_no in closed:
+                waits["UX-1832: closed for its element's next exit to pay"] += client.lost
         return +waits
 
     def end_build(self):

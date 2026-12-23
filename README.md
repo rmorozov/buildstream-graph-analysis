@@ -39,11 +39,14 @@ not:
 ```text
 Key Findings:
   This build is chain-bound, not scheduler-bound: the critical path is 100.0% of the time tasks were running, at or above the 90.0% chain-bound line, so the way to a shorter build is a shorter chain.
-  12.5% of wall-clock time is untracked tail (2 ms) — the biggest wait category
-    -> real time after the last tracked task finished — outside per-task tracking, not a scheduling issue
   100.0% of the 14 ms critical path is 3 elements — chain-bound, not scheduler-bound
 
-[... elided: the step, the three ranked elements, the chain note, the joint saving and its order, the latent heavies, the fan-in ranking, the pruning edges and the graph width ...]
+[... elided: the step, the three ranked elements, the chain note, the joint saving and its order ...]
+
+  12.5% of wall-clock time is untracked tail (2 ms) — the biggest wait category
+    -> real time after the last tracked task finished — outside per-task tracking, not a scheduling issue
+
+[... elided: the latent heavies, the fan-in ranking, the pruning edges and the graph width ...]
 
   87.5% confidence (high)
 
@@ -59,7 +62,7 @@ Critical Path Length: 3 elements
 [... elided: CPU Utilisation, Advanced Diagnostics ...]
 ```
 
-The first two lines repay a second read, because they name **two
+The first line and the wait line repay a second read, because they name **two
 different denominators on purpose**. The critical path is 100% of *the
 time tasks were running*; 12.5% of wall-clock is untracked tail, which
 is time no task was running and no scheduler could have compressed.
@@ -326,7 +329,8 @@ rather than a reading dated to one afternoon.
      elision marker sits where the two used to touch, three lines to declare the cut rather
      than silently reordering the paste, plus this note. `UX-902` takes it to 343 lines: one
      entry-point row to the first case with both captures, and this sentence. `UX-1289`'s one link
-     to the index and `UX-1288`'s pilot link after the CI page take it to 339 lines. The budget is a
+     to the index and `UX-1288`'s pilot link after the CI page take it to 339 lines. `UX-2923` takes it to 343 lines: the wait line stands below the
+     chain, so one elision became two. The budget is a
      measured target, not a law - but exceeding it silently is what turned 420 into "430" once
      before, so the number is here rather than in a commit message. -->
 

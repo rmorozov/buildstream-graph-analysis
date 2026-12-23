@@ -217,7 +217,7 @@ def test_the_max_jobs_lines_do_not_grow_with_the_graph():
     small, large = (_max_jobs_advice_detail(_advice(n)) for n in (300, 2400))
     assert len(small) == len(large) == MAX_JOBS_ROWS_SHOWN + 2
     assert large[0].strip().startswith("e2399.bst")
-    assert "and 2395 more elements" in large[-2] and max(map(len, large)) < 250
+    assert "and 2,395 more elements" in large[-2] and max(map(len, large)) < 250
 
 
 @pytest.mark.parametrize("tasks", [300, 2400])

@@ -153,7 +153,7 @@ per-section "view as JSON" toggle's `data-raw-json`;
 
 ## 1a. The hint vocabulary
 
-Twenty-four hints, and this table is the one place they are all written
+Twenty-five hints, and this table is the one place they are all written
 down (`UX-306`). Each names what a schema *declares* about a value;
 §1 above is what the page does with it — except the last row, which
 declares something about the *contract* and is read by a consumer
@@ -182,6 +182,7 @@ sets equal in both directions.
 | `bga:interval` | that a set of published values compare on one axis, each named by its path | the interval and its sentence (§2d) |
 | `bga:keyed_by` | what a map's own **keys** are, where they are not names — `task_uid` today | the row's label (the element) and its `data-key` (the composite), `UX-391` |
 | `bga:explained_by` | the payload key holding this map's **per-key advice for this run** — computed, so not a `description` | the advice on the row of the key it explains, and no second section over the same names, `UX-390` |
+| `bga:undrawn` | the row keys a list leaves to "View as JSON", because a drawn column already says them in reader words | no column and no pair for those keys, `UX-2922` |
 | `bga:readers` | which of `findings.READERS` a section serves, by their `R1`-`R5` ids — silent means no role, which is a map that is incomplete rather than a section that serves nobody (`UX-643`) | the reader picker, which promotes and expands a served section and folds the rest |
 | `bga:command` | that a scalar array is one command line rather than a list of values — the shell it is spelled for | `classify`, which returns §1's command control for it (`UX-429`) |
 | `bga:key_path` | that a string is a key path into this document, `[]` for a list step | `renderPairs`, which prints each named step's label joined by `›` and keeps the path on `data-raw` (`UX-1166`) |
@@ -797,7 +798,7 @@ in it hidden, and the class is bounded at both ends:
                  elements   landed   opened    words   controls    nodes
 scale               1,202    5,007   26,584    8,259        787    4,732
 xl                  4,002    4,937   27,230    8,275        812    4,960
-budget, to 4,100 elts          7,600   46,822   14,850      1,220    8,450
+budget, to 4,100 elts          7,600   46,822   15,050      1,220    8,450
 ```
 
 Height does not move at all — a bounded row costs no pixels, which is
@@ -953,7 +954,7 @@ Their review rework, by the same rule: the small class's controls 874 ->
 908 (`macro_micro` 890) and the 4,100 class's words 14,100 -> 14,550
 and controls 1,195 -> 1,220 (`xl_both` 14,265, 1,197) - the owner-call
 default, reversible. `UX-2841`'s slot-saving card and its provenance claim
-take that class's words to 14,850 (`xl_both` 14,692), the same default.
+take that class's words to 14,850 (`xl_both` 14,692), the same default; round 268 to 15,050 (14,899).
 
 `UX-1152`'s card links read section titles, not ids; alone they took
 `macro_micro` to 38,201 px and 13,441 words. Round 154's merged tree,
@@ -2497,18 +2498,18 @@ shrink-only `UNCITED` set in the guard above. A guard that reads no page
 | §3f | `test_the_handoff_box_is_measured_served.py`, `test_the_page_has_a_volume_budget.py`, `test_a_press_at_390_opens_no_keyboard.py`, `test_the_narrow_page_keeps_its_place.py` | `UX-1050`: the 4,100 class with both planes |
 | §3g | `test_the_ceilings_reach_a_reader.py`, `test_a_page_half_is_read_once.py`, `test_the_ceilings_table_states_each_bound.py` |  |
 | §3h | `test_the_rail_is_a_source_list.py`, `test_jump_finds_what_the_rail_lists.py`, `test_the_narrow_rail_jump_box_keeps_the_place_read.py`, `test_the_rail_mark_follows_the_reading_line.py`, `test_the_rail_mark_is_drawn_where_it_is_seen.py` | |
-| §3i | `test_the_header_keeps_its_budget.py` | |
+| §3i | `test_the_header_keeps_its_budget.py`, `test_the_layout_yields_to_what_it_holds.py` | |
 | §3j | `test_a_fold_bounds_its_interactive_descendants.py` | `UX-921` |
 | §3k | `test_a_findings_element_list_is_bounded.py`, `test_every_step_past_a_bound_is_bounded.py`, `test_a_pager_continues_the_view.py`, `test_a_population_key_is_declared.py` | `UX-1032`'s census, at the 4,002-element run; `UX-1028`/`UX-1029`/`UX-1030` closed the three violations it found |
 | §3l | `test_a_chapter_fold_has_one_place_and_one_label.py`, `test_a_sections_controls_sit_together.py`, `test_pointer_travel_is_a_budget.py`, `test_the_rail_tools_and_the_pager_read_as_one_set.py` | `UX-1042`: placement per class and travel per journey; `UX-1055` places copy-rows and top-n, and closes the placement-census gap |
 | §4 | `test_emphasis_is_a_budget.py`, `test_the_palette_is_validated.py`, `test_a_drawing_is_graded.py`, `test_apparatus_in_its_place.py`, `test_the_browser_is_the_library.py` | named |
 | §4a | | named; `UX-346`'s `test_a_sentence_lives_on_its_door.py` holds it and cites no section |
-| §4b | `test_a_runbook_is_not_a_table.py` | `UX-351`'s `test_the_label_is_for_the_reader.py` holds it and cites no section; `UX-669`'s clause holds the half that says a citation is a question, never a key |
+| §4b | `test_a_runbook_is_not_a_table.py`, `test_the_page_says_it_in_the_readers_words.py` | `UX-351`'s `test_the_label_is_for_the_reader.py` holds it and cites no section; `UX-669`'s clause holds the half that says a citation is a question, never a key |
 | §4c | `test_a_new_control_class_lands_declared.py`, `test_a_command_renders_as_a_command.py`, `test_a_control_acts_on_what_it_names.py`, `test_copy_takes_the_matched_population.py`, `test_a_sort_button_names_its_next_press.py`, `test_all_rows_after_top_10_keeps_the_chain_order.py`, `test_an_accessible_name_says_what_it_acts_on.py`, `test_back_after_collapse_all_reopens_what_it_folded.py`, `test_copy_follows_the_order_on_screen.py`, `test_filter_and_back_state_is_kept_and_told.py`, `test_focus_is_one_step_back.py`, `test_escape_folds_the_narrow_sections_list.py`, `test_forward_returns_to_the_offset_it_left.py` | |
 | §4d | `test_a_new_control_class_lands_declared.py` | `UX-665`'s registry names the § each class belongs to, which is how this one first acquired a guard; `UX-368` and `UX-369` are still the filed items |
 | §4e | `test_the_ceilings_reach_a_reader.py`, `test_the_served_handoff_counts_its_edges.py` | |
 | §4f | `test_the_type_scale_is_four_steps.py` | |
-| §4g | `test_the_json_toggle_carries_the_key.py`, `test_a_reader_never_sees_the_register.py`, `test_a_reader_sees_labels_not_keys.py`, `test_the_provenance_names_its_rule.py`, `test_a_key_path_stays_where_it_is_copied.py`, `test_a_finding_title_leads_with_its_number.py`, `test_a_quantity_is_formatted_where_it_is_shown.py`, `test_a_value_is_what_it_names.py`, `test_reader_text_has_no_backtick_or_ascii_arrow.py`, `test_the_ready_queue_asks_what_it_counts.py` | item 2; items 1-4 in the second file (`UX-824`); item 2 as values, gate ids and the rule's constant in the third and fourth (`UX-1141`); item 2 as key paths in the fifth (`UX-1159`); item 5 is `UX-823`'s, item 6 is §1c/§4c's; item 9 in the sixth (`UX-1248`) |
+| §4g | `test_the_json_toggle_carries_the_key.py`, `test_a_reader_never_sees_the_register.py`, `test_a_reader_sees_labels_not_keys.py`, `test_the_provenance_names_its_rule.py`, `test_a_key_path_stays_where_it_is_copied.py`, `test_a_finding_title_leads_with_its_number.py`, `test_a_quantity_is_formatted_where_it_is_shown.py`, `test_a_value_is_what_it_names.py`, `test_reader_text_has_no_backtick_or_ascii_arrow.py`, `test_the_ready_queue_asks_what_it_counts.py`, `test_the_page_says_it_in_the_readers_words.py` | item 2; items 1-4 in the second file (`UX-824`); item 2 as values, gate ids and the rule's constant in the third and fourth (`UX-1141`); item 2 as key paths in the fifth (`UX-1159`); item 5 is `UX-823`'s, item 6 is §1c/§4c's; item 9 in the sixth (`UX-1248`) |
 | §5 | | named; `test_the_palette_is_validated.py`, named in §5's own prose, cites §4.3 and §4.5 only |
 | §5a | `test_the_decision_is_said_once.py`, `test_each_sentence_is_drawn_once.py`, `test_findings_say_each_thing_once.py`, `test_repeats_are_not_drawn_twice.py`, `test_the_page_ids_are_unique.py` | `test_the_page_has_a_volume_budget.py`'s `REPEATED_SHARE_MAX` holds it by blocks, the measurement below asks for |
 | §5b | `test_the_readers_are_drawn_once.py`, `test_the_page_has_a_reader.py` |  |

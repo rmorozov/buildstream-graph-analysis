@@ -8,7 +8,7 @@ from typing import Optional
 
 from . import hostinfo
 from . import shown as qty
-from .units import GIB, MIB
+from .units import GIB
 
 PROJECTED_CORES = (8, 16, 32)
 # An element is host-bound at this share of the host's logical cores or more.
@@ -83,7 +83,7 @@ def memory_sentence(memory: Optional[dict]) -> Optional[str]:
     host = memory.get('host_memory_bytes')
     first, *rest = memory['at']
     jobs, size = first['jobs'], first['bytes'] / GIB
-    text = f"if each of {jobs} jobs held one process at its largest peak ({memory['peak_rss_bytes'] / MIB:.0f} MiB): "
+    text = f"if each of {jobs} jobs held one process at its largest peak ({qty.bytes_(memory['peak_rss_bytes'])}): "
     text += f"{size:.1f} GiB of {host / GIB:.1f} GiB host memory at -j{jobs}" if host else f"{size:.1f} GiB at -j{jobs}"
     text += "" if host else " (the capture recorded no host memory)"
     if rest:

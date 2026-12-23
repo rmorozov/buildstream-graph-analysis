@@ -30,7 +30,8 @@ ROLES = {
     # than a label this inventory normalises.
     "heading": "h1:not(#run-name),h2,h3,h4,h5,h6",
     "button": "button",
-    "summary": "summary",
+    # A long value's cut head is data too.
+    "summary": "summary:not(.long-text > summary)",
     "rail-chapter": ".toc-rail, .toc-chapter-open",
     "rail-entry": "a[data-toc]",
     "th": "th",

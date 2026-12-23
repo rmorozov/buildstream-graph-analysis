@@ -263,7 +263,8 @@ const blocksDescribed = new Set(
   sentences.filter((n) => !n.attrs?.["data-inline"]).map(blockOf));
 // The marker's own claim, before and after a click, and back.
 const first = markers[0] ?? null;
-const shown = sentences[0] ?? null;
+// An inline sentence has no door.
+const shown = sentences.find((n) => !n.attrs?.["data-inline"]) ?? null;
 const trip = [];
 for (let i = 0; i < 3; i++) {
   trip.push([first?.attrs["aria-expanded"] ?? null, shown ? shown.hidden : null]);

@@ -6,7 +6,7 @@ title and the pair drawn beside it read one string for one value.
 
 
 def duration(microseconds) -> str:
-    """`471 ms`, `78.3 s`, `1.2 min`, `2.0 h` - the viewer's `duration`."""
+    """`471 ms`, `78.3 s`, `1.2 min`, `2 h 17 min` - the viewer's `duration`."""
     if microseconds is None:
         return "none"
     if microseconds < 0:
@@ -19,7 +19,8 @@ def duration(microseconds) -> str:
     m = s / 60
     if m < 90:
         return f"{m:.1f} min"
-    return f"{m / 60:.1f} h"
+    hours, minutes = divmod(int(m + 0.5), 60)
+    return f"{hours} h {minutes} min" if minutes else f"{hours} h"
 
 
 def seconds(value) -> str:
@@ -30,3 +31,23 @@ def seconds(value) -> str:
 def share(fraction) -> str:
     """`42.4%` for a 0..1 fraction - the viewer's `share`."""
     return "none" if fraction is None else f"{fraction * 100:.1f}%"
+
+
+def bytes_(value) -> str:
+    """`1.9 GiB` for a byte count - the viewer's `bytes`."""
+    if value is None:
+        return "none"
+    units = ("B", "KiB", "MiB", "GiB", "TiB")
+    at = 0
+    while value >= 1024 and at < len(units) - 1:
+        value, at = value / 1024, at + 1
+    return f"{value} B" if at == 0 else f"{value:.1f} {units[at]}"
+
+
+def command(text, limit: int = 60) -> str:
+    """A command's first `limit` characters, cut between words and marked as cut."""
+    text = (text or "").strip()
+    if len(text) <= limit:
+        return text
+    kept = text[: limit + 1].rsplit(" ", 1)[0]
+    return (kept if limit // 2 < len(kept) <= limit else text[:limit]).rstrip() + " …"

@@ -72,6 +72,7 @@ from .schema_hints import (
     RUNBOOK,
     SERIES,
     SEVERITY,
+    UNDRAWN,
     VERDICT_KINDS,
     VERDICT_MARKERS,
     _check_hint,
@@ -2888,8 +2889,8 @@ _STRUCTURAL_TABLES = {
             "serial_chains": {
                 GROWS: False,
                 "maxItems": 40,  # `SERIAL_CHAINS_MAX`
-                "description": "Every maximal non-branching run of elements, ranked by how much of the "
-                "build's duration it accounts for — capped the same as any other table.",
+                "description": "One row per element to split, with the heaviest non-branching run of elements it "
+                "is the longest member of, ranked by how much of the build's duration that run accounts for.",
                 QUESTION: "Which chain should I split first?",
                 COLUMNS: [
                     {"key": "rank", "title": "Rank", "sortable": True},
@@ -4131,7 +4132,22 @@ _ANALYZE_HINTS = {
             },
             "shorter_than_bst": {
                 GROWS: "tasks Plane 2 measured shorter than BuildStream's own span (subset of tasks, no cap)",
-                "items": {"type": "object"},
+                # UX-2935: the unit is the cell's, and the two names say whose clock it is.
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "span_s": {"title": "Plane 2 measured"},
+                        "bst_elapsed_s": {"title": "BuildStream logged"},
+                        "shortfall_s": {"title": "Shorter by"},
+                    },
+                },
+                COLUMNS: [
+                    {"key": "element", "title": "Element", "role": "element"},
+                    {"key": "action", "title": "Task"},
+                    {"key": "span_s", "title": "Plane 2 measured"},
+                    {"key": "bst_elapsed_s", "title": "BuildStream logged"},
+                    {"key": "shortfall_s", "title": "Shorter by"},
+                ],
                 "description": "Those tasks themselves, worst first.",
             },
             "tasks_where_material": {
@@ -4183,6 +4199,23 @@ _ANALYZE_HINTS = {
                 "named rather than folded silently into an unestimated blast.",
             },
             "rows": {
+                # UX-2925: the answer first, the lists that explain it last.
+                COLUMNS: [
+                    "identity",
+                    "blast_count",
+                    "measured_us",
+                    "direct_count",
+                    "building_count",
+                    "assembling_count",
+                    "measured_elements",
+                    "by_element_kind",
+                    "kind",
+                    "keying",
+                    "build_only_reach",
+                    "direct_elements",
+                    "blast_elements",
+                    "staged_at",
+                ],
                 GROWS: "resources shared by two or more elements (real grower, no cap in the payload; "
                 "structured.js's table bound applies on the page)",
                 "items": {
@@ -4706,6 +4739,8 @@ _ANALYZE_HINTS = {
         GROWS: "ordering/clamp violations, one per offending dependency edge or resource check (no cap observed), "
         "and at most one verdict_disagreement per bga.consistency.PAIRS row",
         "items": {"type": "object"},
+        # UX-2922: `detail` says a disagreement in the sections' names; its keys stay in the JSON.
+        UNDRAWN: ["pair", "left", "right", "decides"],
     },
     # `UX-344`: every claim's chain, once, beside the claims.
     "provenance": {
@@ -6068,6 +6103,7 @@ _ANALYZE_HINTS = {
             "effective_cpus": {
                 INLINE: "name",
                 QUANTITY: "count",
+                "title": "Capacity, one slot a core",
                 "description": "The capacity this accounting divides by, in CPUs: measured, a declared CPU budget "
                 "or detected host cores, as the source line says.",
             },
@@ -6080,6 +6116,7 @@ _ANALYZE_HINTS = {
             "wall_clock_us": {QUANTITY: "duration_us", "description": "The span this accounting covers."},
             "capacity_cpu_us": {
                 QUANTITY: "duration_us",
+                "title": "Slot time available",
                 "description": "Slot-time available across that span — "
                 "wall-clock times the capacity. The "
                 "denominator of the percentages below.",
@@ -6154,19 +6191,27 @@ _ANALYZE_HINTS = {
                 "title": "Peak tasks at once",
                 "description": "The most task intervals that overlap at one instant.",
             },
+            "cores_busy_share": {
+                QUANTITY: "share",
+                "title": "Cores busy",
+                "description": "Measured CPU over the host's cores.",
+            },
             "useful_share": {
                 INLINE: "name",
                 QUANTITY: "share",
+                "title": "Slot time used",
                 "description": "Slot-time that did work kept, as a share of capacity. Not a share of wall-clock.",
             },
             "idle_share": {
                 QUANTITY: "share",
+                "title": "Slot time idle",
                 "description": "Slot-time with nothing to run. Bounded "
                 "below by the graph's shape, so it is never "
                 "entirely recoverable.",
             },
             "wasted_share": {
                 QUANTITY: "share",
+                "title": "Slot time wasted",
                 "description": "Slot-time spent on work that was then "
                 "thrown away — retries and rebuilds. This "
                 "is the recoverable share.",

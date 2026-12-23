@@ -1,8 +1,8 @@
 # UX-2928: one duration reads in minutes in one place and hours in another
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the `bga view` design review, round 266, 2026-12-23 (`/mnt/project-files/view-ui-review/round-266/`) | **Serves:** R1, R4 | **Topic:** viewer | **Area:** bga/viewer | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the `bga view` design review, round 266, 2026-12-23 (`/mnt/project-files/view-ui-review/round-266/`) | **Serves:** R1, R4 | **Topic:** viewer | **Area:** bga/viewer | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_size_decides_what_is_shown_first.py`
 
 ## Motivation
 
@@ -33,3 +33,21 @@ Axis ticks, where a shorter form may stay.
 
 On a planted run over 90 minutes the hero, the bars and the findings print one string for the build's length;
 restoring `seconds()` in the hero reddens it.
+
+## Outcome (round 268, 2026-12-23)
+
+Before is `8eaa1ca87`, after is this commit; read in the browser and in `bga analyze`.
+
+```text
+L, first action   before  "saves 136.5 min" and "worth 2.3 h"   after  "2 h 17 min" in both
+D, the wall       before  "215.2 min" and "3.5 h"              after  "3 h 35 min" in both
+```
+
+`primitives.js` holds the page's one `duration`; `bga/shown.py` states the same rule, and the guard compares the two.
+
+`python -m pytest -q tests/unit/test_size_decides_what_is_shown_first.py` prints `14 passed`; under each mutation:
+
+| mutation | first red |
+|---|---|
+| decimal hours on the page | `test_a_duration_prints_one_way_in_the_text_and_on_the_page` |
+| decimal hours in the text | the same |

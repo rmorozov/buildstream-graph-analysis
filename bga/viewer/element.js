@@ -15,12 +15,12 @@
  */
 import { identify, labelFor } from "./controls.js";
 import { plural } from "./tables.js";
-import { COLUMNS, READER_LABELS, TERMS, attachBlockDoor, childNode, describedTerm, duration, el, findingLink, hintsOf,
+import { COLUMNS, READER_LABELS, TERMS, attachBlockDoor, childNode, describedTerm, el, findingLink, hintsOf,
          title } from "./format.js";
 import { buildTable, filterSection } from "./structured.js";
 import { joinHash } from "./viewstate.js";
 import {
-  SVG, svg, seconds, mib, bar, OVERVIEW_SHOWN, elementAnchor, plainValue,
+  SVG, svg, duration, mib, bar, OVERVIEW_SHOWN, elementAnchor, plainValue,
 } from "./primitives.js";
 import {
   SCALE, GRADE_ANNOTATION, GRADE_EXHIBIT, exhibitAxis, exhibitTwin,
@@ -59,6 +59,8 @@ import { sectionLabel } from "./nav.js";
 // 4,000-element report can still produce a long path, and UX-187's rule
 // is that an elision names its own count.
 export const ELEMENTS_SHOWN = 24;
+/** `UX-2933`: how many of those cards paper takes. */
+export const ELEMENTS_PRINTED = 5;
 
 
 /**
@@ -178,7 +180,7 @@ function joinDetail(record, entry) {
     record.advice.push({
       id: advice.id ?? "",
       severity: String(advice.severity ?? "info").toLowerCase(),
-      text: advice.text,
+      text: advice.note ?? advice.text[0].toUpperCase() + advice.text.slice(1),
       path: `element_join[element=${entry.element}].recommendations`,
     });
   }
@@ -605,6 +607,13 @@ export function renderElementSections(payload, root, options = {}) {
                                  places.get(record.element),
                                  investigate, format, bounded));
   }
+  // `UX-2933`: paper takes the first cards and says how many the page holds besides.
+  const held = sections.slice(ELEMENTS_PRINTED);
+  for (const section of held) section.setAttribute("data-print", "held");
+  if (held.length) {
+    sections[ELEMENTS_PRINTED - 1].append(el("p", { class: "muted print-only", "data-print-held": String(held.length) },
+      `${plural(held.length, "more element card")} on the page, not printed.`));
+  }
   if (all.length > ELEMENTS_SHOWN) {
     // UX-187: an elision names its count and never pretends to be the
     // whole list.
@@ -980,7 +989,7 @@ export function renderWhatIf(payload, ask = null, options = {}) {
         `optimization_horizon[${selected.length - 1}].makespan_after_us`);
       answer.setAttribute("data-makespan-us", String(published));
       answer.textContent =
-        `The build drops to ${seconds(published)}${saved(steps[selected.length - 1].cumulative_saving_us)} — published, the first `
+        `The build drops to ${duration(published)}${saved(steps[selected.length - 1].cumulative_saving_us)} — published, the first `
         + `${plural(selected.length, "step")} of the plan.`;
       return;
     }
@@ -1009,7 +1018,7 @@ export function renderWhatIf(payload, ask = null, options = {}) {
         const priced = projected.at_builders ?? projected;
         const { baseline_makespan_us: before, makespan_after_us: after } = priced;
         answer.setAttribute("data-makespan-us", String(after));
-        answer.textContent = `The build ${after > before ? "rises" : "drops"} to ${seconds(after)}${saved(priced.saving_us ?? priced.joint_saving_us)} — computed by bga for this selection`
+        answer.textContent = `The build ${after > before ? "rises" : "drops"} to ${duration(after)}${saved(priced.saving_us ?? priced.joint_saving_us)} — computed by bga for this selection`
           + (projected.at_builders ? `, at its ${plural(projected.at_builders.builders, "builder")}.` : ".");
       },
       (error) => {
@@ -1032,7 +1041,7 @@ export function renderWhatIf(payload, ask = null, options = {}) {
 /** `UX-2931`: the published saving beside the total it leaves; a replay that ends later says so. */
 function saved(us) {
   if (typeof us !== "number") return "";
-  return us < 0 ? `, ${seconds(-us)} longer` : `, saving ${seconds(us)}`;
+  return us < 0 ? `, ${duration(-us)} longer` : `, saving ${duration(us)}`;
 }
 
 /**
@@ -1152,7 +1161,7 @@ export function renderHorizon(payload, bounded = null) {
     const share = (cumulative / total) * 100;
     summary.textContent =
       `${steps.length} ${steps.length === 1 ? "fix" : "fixes"}`
-      + ` → ${share.toFixed(0)}% faster (${seconds(cumulative)} off ${seconds(total)})`;
+      + ` → ${share.toFixed(0)}% faster (${duration(cumulative)} off ${duration(total)})`;
     section.append(summary);
   }
   return section;
@@ -1194,7 +1203,7 @@ function horizonRow({ label, makespanUs, total, element, saving, entering },
 
   const value = document.createElement("span");
   value.className = "horizon-value";
-  value.textContent = seconds(makespanUs);
+  value.textContent = duration(makespanUs);
 
   row.append(name, bar, value);
 
@@ -1344,7 +1353,7 @@ export function renderElementHistory(store, uid, schema = null) {
         "data-stamp": point.stamp,
         "data-value": String(point.duration_us),
         "data-on-path": String(point.on_critical_path),
-      }), `${point.stamp} ${seconds(point.duration_us)}`));
+      }), `${point.stamp} ${duration(point.duration_us)}`));
     });
     block.append(line);
   }
@@ -1357,10 +1366,10 @@ export function renderElementHistory(store, uid, schema = null) {
   const first = series[0];
   const last = series[series.length - 1];
   if (series.length === 1) {
-    sentence.textContent = `${seconds(last.duration_us)} in one recorded run.`;
+    sentence.textContent = `${duration(last.duration_us)} in one recorded run.`;
   } else {
     sentence.textContent =
-      `${seconds(first.duration_us)} → ${seconds(last.duration_us)}`
+      `${duration(first.duration_us)} → ${duration(last.duration_us)}`
       + ` over ${series.length} runs.`;
   }
   // The run it left the chain, when it did: that is usually the answer
@@ -1379,7 +1388,7 @@ export function renderElementHistory(store, uid, schema = null) {
   if (line) {
     const route = valueRoute(document,
       series.filter((point) => typeof point.duration_us === "number")
-        .map((point) => [point.stamp, point.duration_us]), { format: seconds });
+        .map((point) => [point.stamp, point.duration_us]), { format: duration });
     block.append(route);
     nameDrawing(line, sentence.textContent, route);
   }

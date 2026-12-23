@@ -30,10 +30,10 @@ import { COLUMNS, DECOMPOSITION, DISTRIBUTION, INLINE, INTERVAL, KEYED_BY, KEYED
 import { matches } from "./nav.js";
 import { handOff } from "./perfetto.js";
 import { findingAnchor, plainValue, served } from "./primitives.js";
-import { byId, copyButton } from "./questions.js";
+import { NO_PROCESSES, NO_PROCESS_ROWS, byId, copyButton, lacksProcesses } from "./questions.js";
 import { recordSource } from "./rawjson.js";
 import { CONTROLS, classify } from "./shapes.js";
-import { ARRAY_INLINE_ITEMS, CELL_NEST_LIMIT, LIFTED_SECTION, OBJECT_INLINE_FIELDS, TABLE_OPENS_BOUNDED_ABOVE, filterSection, foldedList, liftedCriticalPath, mapTable, oneRecord, renderStructured, renderTable } from "./structured.js";
+import { ARRAY_INLINE_ITEMS, CELL_NEST_LIMIT, LIFTED_SECTION, OBJECT_INLINE_FIELDS, TABLE_OPENS_BOUNDED_ABOVE, drawnRecord, filterSection, foldedList, liftedCriticalPath, mapTable, oneRecord, renderStructured, renderTable } from "./structured.js";
 import { renderPairs, taskSignalTable } from "./pairs.js";
 import { boundCards, columnCells, copy, plural } from "./tables.js";
 import { investigationsFor } from "./trace_context.js";
@@ -322,7 +322,12 @@ export function investigateButton(finding, investigate) {
       },
       (error) => { status.textContent = String(error.message ?? error); });
   });
-  wrapper.append(button, status, ...pastes);
+  // `UX-2936`: said before the click, which leaves the page.
+  const planes = document.body?.getAttribute?.("data-trace-planes")?.split(" ");
+  const empty = contexts.filter((entry) => lacksProcesses(byId(entry.queryId), planes));
+  const warning = empty.length ? el("span", { class: "muted query-needs", "data-needs": "processes", title: NO_PROCESSES },
+    (contexts.length > empty.length ? `${byId(empty[0].queryId)?.title}: ` : "") + NO_PROCESS_ROWS) : null;
+  wrapper.append(button, status, ...(warning ? [warning] : []), ...pastes);
   return wrapper;
 }
 
@@ -704,7 +709,7 @@ export function renderSection(key, value, hint = {}, node = undefined,
     if (control === CONTROLS.TABLE
         && value.every((item) => item && typeof item === "object"
                                  && !Array.isArray(item))) {
-      if (oneRecord(value, hint, node)) return renderPairs(key, value[0], hint, node);
+      if (oneRecord(value, hint, node)) return renderPairs(key, drawnRecord(value[0], hint), hint, node);
       const drawn = renderTable(key, value, hint, node);
       // `UX-1247`: by_binary's rows link to binary_cost, as its map keys did.
       const table = hint[KEYED_BY] === KEYED_BY_BINARY ? drawn.querySelector?.("table") : null;
@@ -884,7 +889,7 @@ export const SECTION_ANSWERS = {
       + (typeof span === "number" ? ` over ${quantity(span, "duration_us")}` : "")
       + (opened === 0 ? "; the files they opened were not recorded."
         : typeof opened === "number"
-          ? `; the files they opened were recorded for ${opened} of them.` : ".")
+          ? `; the files they opened were recorded for ${opened === seen ? "all" : tally(opened)} of them.` : ".")
       + (typeof traced === "number" && traced !== seen
         ? ` The capture traced ${many(traced, "process", "processes")} in all.` : "");
   },
@@ -907,7 +912,7 @@ export const SECTION_ANSWERS = {
     return `The build cost ${quantity(total, "duration_us")} of CPU, read from `
       + `${many(measured, "process", "processes")}`
       + (typeof lost === "number"
-        ? (lost === 0 ? "; none went unmeasured." : `; ${lost} could not be read.`) : ".")
+        ? (lost === 0 ? "; none went unmeasured." : `; ${tally(lost)} could not be read.`) : ".")
       // Off the payload, not `value`: a member the lead reads is a pair it drops, and the block's details stay drawn.
       + sandboxDaemonsSentence(daemons);
   },

@@ -254,6 +254,10 @@ _EFFICIENCY_MEDIUM = 0.7
 # 94% of the critical path further down.
 OPPORTUNITY_FLOOR_PCT = 1.0
 
+#: UX-2923: a wait is High from this share of the wall clock, Medium from the next one, and a note below it.
+WAIT_HIGH_PCT = 15.0
+WAIT_MEDIUM_PCT = 5.0
+
 # When the critical path is this share of total duration, the *chain* is
 # the constraint, not the scheduler. Blast radius answers "who depends on
 # me", which matters when the graph is the problem; here what matters is
@@ -537,7 +541,7 @@ def _pruning_edge_findings(result: AnalysisResult) -> list[dict]:
         _finding(
             'pruning-edge',
             SEVERITY_INFO,  # a priced question, not a verdict: it must not outrank the graph-owner lead
-            f"-{qty.share(top['share'])} of the replayed build is pulled in by one edge: {predecessor} → {successor}",
+            f"{qty.share(top['share'])} of the replayed build is pulled in by one edge: {predecessor} → {successor}",
             detail=detail,
             elements=[successor, predecessor],
             evidence={
@@ -1040,7 +1044,7 @@ def _time_concentration_findings(
             )
         detail.append(
             f"    {d['element_uid']:<{width}}  {qty.duration(d['duration_us']):>8} "
-            f"({qty.share(d['duration_us'] / path_us):>6} of path){worth}"
+            f"({qty.share(d['duration_us'] / path_us)} of path){worth}"
         )
         rows.append(
             {
@@ -1487,13 +1491,12 @@ def _capacity_recommendation_finding(result: AnalysisResult) -> list[dict]:
         short = "time it before keeping it"
         severity = SEVERITY_MEDIUM
     elif recommended < builders:
-        verdict = (
-            f"{cap or f'{binding} binds'} at {recommended}{clamp_note}, below the "
-            f"{builders} configured — more builders contend rather than "
-            f"overlap here"
-        )
+        idle = binding == 'graph'
+        rest = "the graph keeps no more busy" if idle else "more builders contend rather than overlap here"
+        verdict = f"{cap or f'{binding} binds'} at {recommended}{clamp_note}, below the {builders} configured — {rest}"
         short = f"below the {builders} configured"
-        severity = SEVERITY_HIGH
+        # UX-2923: fewer builders than the graph can feed frees slots and saves no time.
+        severity = SEVERITY_INFO if idle else SEVERITY_HIGH
     else:
         verdict = (
             f"{cap or f'{binding} binds'} at exactly {recommended}{clamp_note} — this "
@@ -1811,6 +1814,13 @@ def _plane2_hint_after_proposal(result: AnalysisResult, category: str) -> Option
     return f"{covered}; {hint}" if hint and covered else hint
 
 
+def _wait_severity(pct: float) -> str:
+    """UX-2923: what a wait is worth on this run, not the kind of finding it is."""
+    if pct >= WAIT_HIGH_PCT:
+        return SEVERITY_HIGH
+    return SEVERITY_MEDIUM if pct >= WAIT_MEDIUM_PCT else SEVERITY_INFO
+
+
 def _opportunity_findings(result: AnalysisResult, chain_bound: bool) -> list[dict]:
     attribution = result.attribution or {}
     total = result.total_duration_us
@@ -1832,7 +1842,7 @@ def _opportunity_findings(result: AnalysisResult, chain_bound: bool) -> list[dic
         return [
             _finding(
                 'execution-bound',
-                SEVERITY_HIGH,
+                SEVERITY_INFO,
                 f"{pct:.1f}% of wall-clock time is the biggest wait category, under "
                 f"{OPPORTUNITY_FLOOR_PCT:.0f}% — this build is execution-bound",
                 detail=["    No wait category is large enough to leave a scheduling gap to close"],
@@ -1867,7 +1877,7 @@ def _opportunity_findings(result: AnalysisResult, chain_bound: bool) -> list[dic
     return [
         _finding(
             'wait-category',
-            SEVERITY_HIGH,
+            _wait_severity(pct),
             # `UX-365`: **which** biggest. This is the largest of the
             # non-execution wait categories - a real superlative over a real
             # population - and it used to read "Biggest Opportunity", which
@@ -2563,7 +2573,7 @@ def _waiting_step(report: dict, elements) -> str:
     listed = named[0] if len(named) == 1 else ", ".join(named[:-1]) + " and " + named[-1]
     # The figures are summed over the waiting elements, not by_binary's whole run; say so.
     return (
-        f"Start with what {listed} wait on: across these {plural(len(elements), 'waiting element')}, "
+        f"Start with what {listed} wait on: across {'this' if len(elements) == 1 else 'these'} {plural(len(elements), 'waiting element')}, "
         "the most time spent alive, off CPU and with no child running."
     )
 
@@ -2741,7 +2751,7 @@ def _plane2_findings(result: AnalysisResult) -> list[dict]:
                 },
                 step=_step(
                     f"Shorten what {element} runs one at a time"
-                    + (f", starting with `{owner[:60]}`." if owner else ".")
+                    + (f", starting with `{qty.command(owner)}`." if owner else ".")
                 ),
             )
         )
@@ -2827,7 +2837,10 @@ def _host_saturated_finding(result: AnalysisResult, plane2: dict) -> list[dict]:
 def _sandbox_line(element: str, row: dict) -> str:
     """UX-1859: an element-scope row: the sandbox's job slots against the ceiling, the makes alive then, none blamed."""
     slots, ceiling = row['slots'], row['ceiling']
-    who = ", ".join(f"`{c['cmd'][:40]}` (pid {c['pid']})" for c in row.get('candidates') or []) or "none recorded"
+    who = (
+        ", ".join(f"`{qty.command(c['cmd'], 40)}` (pid {c['pid']})" for c in row.get('candidates') or [])
+        or "none recorded"
+    )
     total = row.get('total_slots') or slots
     ran = f"{slots}" if total == slots else f"{total} job slots, {slots} in no named make"
     ran += " job slots" if total == slots else ""
@@ -2846,7 +2859,7 @@ def _escape_line(element: str, row: dict) -> str:
     )
     parent = (row.get('parent') or {}).get('cmd') or 'no traced parent'
     pool = 'width' if _escape_kind(row) == 'driver' else 'pool'
-    who = f"`{row['cmd'][:80]}` ({width})"
+    who = f"`{qty.command(row['cmd'], 80)}` ({width})"
     if _escape_kind(row) == 'driver':
         who += ", a build driver with no jobserver client running its own width"
     if _escape_kind(row) == 'other':
@@ -2856,7 +2869,7 @@ def _escape_line(element: str, row: dict) -> str:
     cpu = row.get('descendant_cpu_us')
     spent = f"{cpu / 1e6:.2f} CPU seconds" if cpu is not None else "CPU unmeasured"
     top = (row.get('descendants_top') or [{}])[0]
-    heaviest = f", the heaviest `{top['cmd'][:40]}` {top['cpu_us'] / 1e6:.2f} s" if top else ""
+    heaviest = f", the heaviest `{qty.command(top['cmd'], 40)}` {top['cpu_us'] / 1e6:.2f} s" if top else ""
     bound, useful = row.get('saving_bound_us'), row.get('useful_width')
     gain = (
         f"; useful width at least {useful:.2f} (CPU over wall) against {row['width_used']} ({row['width_used_source']})"
@@ -2870,7 +2883,7 @@ def _escape_line(element: str, row: dict) -> str:
         else "; saving bound unknown"
     )
     return (
-        f"    {element}: {who}, parent `{parent[:60]}`; "
+        f"    {element}: {who}, parent `{qty.command(parent)}`; "
         f"{plural(row['descendants'], 'descendant')} under its own {pool}, {spent}{heaviest}{gain}"
     )
 
@@ -2941,11 +2954,11 @@ def _pool_escape_finding(report: dict) -> list[dict]:
     elif _escape_kind(row) == 'driver':
         step = (
             f"Build {first} with a driver that reads the jobserver (ninja 1.13 or later) in place of "
-            f"`{row['cmd'][:40]}`, or pin its -j to the pool's width: it cannot read the pool it was handed."
+            f"`{qty.command(row['cmd'], 40)}`, or pin its -j to the pool's width: it cannot read the pool it was handed."
         )
     elif _escape_kind(row) == 'other':
         step = (
-            f"Make `{row['cmd'][:40]}` in {first} read the pool it was handed (its jobserver client), or set its job "
+            f"Make `{qty.command(row['cmd'], 40)}` in {first} read the pool it was handed (its jobserver client), or set its job "
             "count to the pool's width: it started a pool of its own."
         )
     else:
@@ -3704,6 +3717,8 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
         # spelled approximately is worse than no step.
         return []
     project, in_store = _store_paths(run_dir)
+    # UX-2935: a relative run path names the reader's own directory as `.` or `..`.
+    project = os.path.abspath(project) if project else project
     run = run_token(run_dir)
     actions = headline.get('top_actions') or []
     top = actions[0] if actions else None

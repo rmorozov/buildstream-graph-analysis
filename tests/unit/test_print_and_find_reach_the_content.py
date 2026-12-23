@@ -194,11 +194,11 @@ _FOLD_SORT = r"""
   const all = await read();
   const strip = [...document.querySelectorAll(".path-box")].map((box) => box.parentNode).find(Boolean);
   const boxes = () => [...strip.querySelectorAll(".path-box")].filter(drawn).length;
-  const more = strip.querySelector("button.path-more");
-  const chain = { rest: boxes(), more: drawn(more) };
-  more.click();
+  const more = [...strip.querySelectorAll("button.path-more")];
+  const chain = { rest: boxes(), more: more.length > 1 && more.every(drawn) };
+  for (const one of more) one.click();
   await turn();
-  Object.assign(chain, { opened: boxes(), after: drawn(more), total: strip.querySelectorAll(".path-box").length });
+  Object.assign(chain, { opened: boxes(), after: more.some(drawn), total: strip.querySelectorAll(".path-box").length });
   return { bound, top, all, chain };
 })()
 """
@@ -368,7 +368,8 @@ class TestPrintAndFindReachTheContent:
 
     def test_the_chain_draws_no_more_once_every_box_is_drawn(self, seen):
         chain = seen["fold"]["sort"]["chain"]
-        assert chain == {"rest": 9, "more": True, "opened": 22, "after": False, "total": 22}, chain
+        # `UX-2924`: the nine longest, and four that stand alone between two of them.
+        assert chain == {"rest": 13, "more": True, "opened": 22, "after": False, "total": 22}, chain
 
     @pytest.mark.parametrize("label", ["golden", "macro_micro", "two_plane", "big", "heavy"])
     def test_no_hidden_node_is_drawn(self, seen, label):

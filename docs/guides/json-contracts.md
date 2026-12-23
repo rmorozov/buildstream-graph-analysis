@@ -183,7 +183,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **737 keys** today, and
+its own nine buckets are not. The surface is **742 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -470,6 +470,7 @@ and `parallelism`:
 | `wall_clock_us`, `capacity_cpu_us` | The span this accounting covers, and the slot-time available across it: wall-clock times the capacity, the denominator of the shares. |
 | `total_accounted_us`, `unaccounted_us`, `reconciliation_error_share` | The buckets summed, the slot-time no bucket claimed, and that gap as a share of capacity. The honesty check on the whole block: near zero means the buckets really do cover it. |
 | `potential_oversubscription`, `oversubscription_evidence` | Whether this accounting hints the run asked for more than it could get, and what the hint rests on — including the case where there was not enough to say. A hint, not the capacity verdict. |
+| `cores_busy_share` | Plane 2's measured CPU over the host's cores, beside the slot-time shares: a slot that is held and waits is used there and an idle core here. Absent without Plane 2. |
 | `max_observed_concurrency` | The most tasks seen running together in this accounting's own view of the run. |
 | `idle_share`, `wasted_share` | Slot-time with nothing to run — bounded below by the graph's shape, so never entirely recoverable — and slot-time spent on work then thrown away. The second is the recoverable share. |
 
@@ -505,6 +506,7 @@ and `parallelism`:
 | `resolution_us`, `shortest_task_us` | In `timestamp_agreement`: the finest interval the two planes' clocks can tell apart, and the shortest task measured — the case that resolution matters most for. |
 | `worst_excess_us`, `worst_shortfall_us` | The largest amounts by which one plane's duration exceeded and fell short of the other's. |
 | `material_share`, `tasks_where_material` | The share of tasks, and the count, where the disagreement is large enough to change a reading. |
+| `span_s`, `bst_elapsed_s`, `shortfall_s` | In a `shorter_than_bst` row: the task's span as Plane 2 measured it, as BuildStream logged it, and the difference, in seconds. |
 | `tasks_compared`, `tasks_measured`, `tasks_shorter_than_bst` | Tasks both planes recorded, tasks with a duration in both, and tasks the sandbox measured as shorter than BuildStream did. |
 | `plane1_elements`, `plane2_elements`, `aggregating_dependency_pairs` | In `element_join_coverage` (and `correlate/v2`'s `coverage`): elements the scheduling record knows, elements the process capture saw inside — fewer whenever a capture was partial — and dependency pairs where one element's measurement includes another's. |
 | `cpu_reconciled_processes`, `cpu_from_spine_only`, `cpu_disagreement_count` | In `plane2_coverage`: processes both planes agree the CPU of, processes only the ptrace spine saw, and processes the hook and the spine costed differently. Each disagreement is a place the two record streams differ, not an error. |

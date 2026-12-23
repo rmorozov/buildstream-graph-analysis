@@ -1,6 +1,6 @@
 # UX-2552: a capture refused before its build still leaves two files
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-2231 | **Found by:** round 242's `UX-2231` track, read on its fixed head | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-2231 | **Found by:** round 242's `UX-2231` track, read on its fixed head | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_a_build_run_through_a_wrapper_script_is_captured.py`
 
@@ -17,6 +17,21 @@ surfaces: `tools/bga_snapshot.py`
 input classes: `SystemExit(2)` from the tracer; a `TraceError` with no build log; an interrupt before the build, which keeps its directory
 guards: both leave no run directory; the interrupt still does
 gap: `ls .bga/runs/*` after each, on main
+
+## Decision
+
+```text
+Route:     `take_snapshot` removes the directory it made when it is left by an exception that is no interrupt and no build
+           began: no `build.log`, or one that ends before `bst` was started, and nothing read from one. `main` removes it
+           on any status but 0 and an interrupt's under the same condition, and returns that status with no `--diagnose`
+           hint. What the flags alone refuse is refused before the directory is made.
+Files:     tools/bga_snapshot.py
+Size:      15
+Guard:     test_a_build_run_through_a_wrapper_script_is_captured.py
+Mutation:  drop either removal; remove on an interrupt too
+Class:     product (R4)
+Invariant: none
+```
 
 ## Required Fix
 

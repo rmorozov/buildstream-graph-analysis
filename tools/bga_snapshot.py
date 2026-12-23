@@ -363,6 +363,7 @@ def take_snapshot(
 
     from .bst_native_build_tracer import main as capture_main
 
+    apply_capture_env_flags(list(capture_env_flags))  # UX-2552: what these refuse has made no directory yet
     snapshot = snapshot or run_store.new_snapshot_dir(project)
     with open(os.path.join(snapshot, CAPTURE_PID_NAME), "w", encoding="utf-8") as handle:
         handle.write(str(os.getpid()))
@@ -420,10 +421,21 @@ def take_snapshot(
     argv += ["--bst-patch", bst_patch, "--bst-patch-version", _patch_version(bst_patch_version)] if bst_patch else []
     argv += [project, os.path.join(snapshot, PLANE2_NAME), "--"] + list(command)
 
-    apply_capture_env_flags(list(capture_env_flags))
     print(f"Capturing into {snapshot}", file=sys.stderr)
     exit_code = _run_capture(capture_main, argv, snapshot, keep_raw)
     return snapshot, exit_code
+
+
+def _no_build_began(snapshot: str) -> bool:
+    """UX-2552: refused before a build: no log, or one that ends before `bst` was started, and nothing read from one."""
+    read = any(os.path.exists(os.path.join(snapshot, name)) for name in (PLANE2_NAME, RUN_SUBDIR))
+    return not read and build_ever_started(snapshot) is not True
+
+
+def _remove_run_dir(snapshot: str) -> None:
+    """A kept directory would list as a build (UX-1322, UX-2231)."""
+    progress.reset_ledger()
+    shutil.rmtree(snapshot, ignore_errors=True)
 
 
 def _run_capture(capture_main, argv: list[str], snapshot: str, keep_raw: bool) -> int:
@@ -433,8 +445,10 @@ def _run_capture(capture_main, argv: list[str], snapshot: str, keep_raw: bool) -
     try:
         exit_code = capture_main(argv)
         capture_owner.current().mode = capture_owner.HELD
-    except BaseException:
+    except BaseException as error:
         compressor.abandon()
+        if not isinstance(error, KeyboardInterrupt) and _no_build_began(snapshot):
+            _remove_run_dir(snapshot)
         raise
     finally:
         progress.set_on_raw_log_ready(None)
@@ -1030,11 +1044,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     capture_owner.current().mode = capture_owner.CUTTABLE
     lost_a_record, build_exit = _lost_a_record(build_exit)
     wrapper = not bst_run_wrapped.is_bst_command(command)
-    refused = wrapper or build_exit == bst_run_wrapped.NO_BST_BUILD_EXIT
-    if refused and not os.path.exists(os.path.join(snapshot, WRAPPED_LOG_NAME)):
-        # UX-1322, UX-2231: the tracer already said no `bst build` ran; a kept directory would list as a build.
-        progress.reset_ledger()
-        shutil.rmtree(snapshot, ignore_errors=True)
+    from . import bst_native_build_tracer as tracer
+
+    refused = wrapper or build_exit not in (0, *tracer.INTERRUPT_EXIT_STATUSES)
+    if refused and _no_build_began(snapshot):  # the tracer already said why
+        _remove_run_dir(snapshot)
         if wrapper:  # UX-2231: a `bst` command's refusal stays the last line
             print(f"Nothing was kept: {snapshot} was removed.", file=sys.stderr)
         return build_exit or 2
@@ -1055,7 +1069,6 @@ def main(argv: Optional[list[str]] = None) -> int:
         return build_exit or int(lost_a_record)
 
     run_dir = os.path.join(snapshot, RUN_SUBDIR)
-    from . import bst_native_build_tracer as tracer
 
     # UX-1496: the status alone cannot tell this capture's interrupt from a `bst` that exited 143 itself.
     if build_exit in tracer.INTERRUPT_EXIT_STATUSES and build_exit == tracer.last_interrupt_status:

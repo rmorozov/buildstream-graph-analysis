@@ -794,6 +794,7 @@ static void relay_offer(struct relay *r)
         return;
     }
     r->held--;
+    r->want_since = 0; /* make had returned it: its demand was met */
     r->offered = OFFER_TICKS;
     if (give_back(r->vault, &c, 1) != 0) {
         say("bga: %s: 1 token could not be written back\n", g_tool);

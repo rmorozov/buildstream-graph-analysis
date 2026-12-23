@@ -303,7 +303,7 @@ def test_a_job_under_o_keeps_the_stderr_the_filled_fd_2_gives_it(tmp_path, makes
     text, jobs = SAYS[shape]
     jobs -= opts == "-Orecurse" and "shell" in text  # make gives a $(shell) no stderr there, plain make neither
     (tmp_path / "M").write_text(text)
-    env = {"PATH": os.environ["PATH"], "LD_PRELOAD": gate}
+    env = {"PATH": f"{makes(version)}:{os.environ['PATH']}", "LD_PRELOAD": gate}  # a remade make re-execs `make`
     argv = [makes(version) / "make", "-f", "M", "-j2", opts]
     proc = subprocess.run(argv, cwd=tmp_path, env=env, timeout=60, preexec_fn=_closing(close))
     ran = (tmp_path / "ran").read_text().split() if (tmp_path / "ran").exists() else []

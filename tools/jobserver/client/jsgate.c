@@ -25,10 +25,12 @@
  * surely sets a width.
  * Trust (UX-2059): an inherited `R,W` is a pool only by pair_trusted (R reads, W writes, R == W only O_RDWR), here,
  * in reopen() and in token_check alike. Lift (UX-2063): a FIFO a GNU make's pipe, open or dup puts on a fd 0-2 closed
- * at start moves above 2; 4.2-4.3 with fds 1+2 closed and no pair word naming 2 get fd 2 read-only on /dev/null.
+ * at start moves above 2; 4.2-4.3 with fds 1+2 closed get fd 2 as a read-only pipe, and a token such a make
+ * returns to fd 2 goes to the FIFO it last read one from (UX-2393).
  * The relay and its stop protocol: docs/design/jobserver-protocol.md (`relay --attach`).
  * Name (UX-1856): the relay alone gets BGA_JSGATE_MAKE=pid:start:t[:r,w], this image as the hook's START binds it.
- * Probe (UX-1859): `make --bga-jsgate-probe` under BGA_JSGATE_PROBE=fd:ppid writes `g` (gated GNU make) or `n`, exits. */
+ * Probe (UX-1859): `make --bga-jsgate-probe` under BGA_JSGATE_PROBE=fd:ppid writes `g` (gated GNU make),
+ * `l` (loaded in one, no pool) or `n`, exits. */
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
@@ -149,79 +151,11 @@ static int fd_word(const char *s, const char *end)
     return (int)v;
 }
 
-/* An auth half exactly as "%d" reads it cleanly: [blanks][+-]digits, in int range, nothing after; 0 when unsure. */
-static int clean_half(const char *s, const char *end, long *v)
-{
-    while (s < end && (*s == ' ' || (*s >= '\t' && *s <= '\r')))
-        s++;
-    int neg = s < end && *s == '-';
-    s += s < end && (*s == '+' || *s == '-');
-    const char *digits = s;
-    for (*v = 0; s < end && *s >= '0' && *s <= '9' && *v <= INT_MAX; s++)
-        *v = *v * 10 + (*s - '0');
-    *v = neg ? -*v : *v;
-    return s > digits && s == end && *v <= INT_MAX && *v >= INT_MIN;
-}
-
-/* One pair value `R,W` read cleanly, the stdio fds it names into *named; anything else is unsure. */
-static int clean_auth(const char *s, const char *end, int *named)
-{
-    long v[2];
-    const char *comma = memchr(s, ',', (size_t)(end - s));
-    if (!comma || !clean_half(s, comma, &v[0]) || !clean_half(comma + 1, end, &v[1]))
-        return 0;
-    for (int i = 0; i < 2; i++)
-        *named |= v[i] >= 0 && v[i] <= 2 ? 1 << v[i] : 0;
-    return 1;
-}
-
-/* 1 when [w, end) names an auth by any getopt prefix of either name past `--jobs` (any version's, an ambiguous one
- * too); *value is past its `=`, or NULL when the value is the next word. */
-static int auth_word(const char *w, const char *end, const char **value)
-{
-    const char *eq = memchr(w, '=', (size_t)(end - w));
-    size_t n = (size_t)((eq ? eq : end) - w);
-    *value = eq ? eq + 1 : NULL;
-    return n >= 7 && ((n <= 16 && !strncmp(w, "--jobserver-auth", n)) || (n <= 15 && !strncmp(w, "--jobserver-fds", n)));
-}
-
 static int g_lift; /* bit k: fd k was closed when a GNU make started */
+static pid_t g_fill; /* UX-2393: the make whose closed fd 2 is our read-only pipe */
+static int g_back = -1; /* the FIFO it reads its tokens from, and how many it has out */
+static long g_out;
 static int g_named[2] = {-1, -1}; /* the fds MAKEFLAGS' auth names: make may close them, so no gate fd lands there */
-
-/* One pair value read into *named; a `fifo:` word names none (4.2-4.3 never open it), anything else is unsure. */
-static int pair_value(const char *w, const char *end, int *named)
-{
-    return (size_t)(end - w) >= 5 && !strncmp(w, "fifo:", 5) ? 1 : clean_auth(w, end, named);
-}
-
-/* The stdio fds a pair word of MAKEFLAGS, GNUMAKEFLAGS or argv may name; 7 when one is unsure. */
-static int stdio_named(char **argv)
-{
-    static const char *const VARS[] = {"MAKEFLAGS", "GNUMAKEFLAGS"};
-    int named = 0, pending = 0;
-    const char *value;
-    for (int i = 0; i < 3; i++) {
-        const char *flags = i < 2 ? getenv(VARS[i]) : NULL;
-        for (int a = 1; i == 2 ? argv && argv[a] : flags && *flags; a++) {
-            const char *word = i == 2 ? argv[a] : flags;
-            if (i < 2) {
-                while (*flags == ' ' || *flags == '\t' || *flags == '\n')
-                    word = ++flags;
-                while (*flags && *flags != ' ' && *flags != '\t' && *flags != '\n')
-                    flags++;
-            }
-            const char *end = i == 2 ? word + strlen(word) : flags;
-            if (word == end)
-                continue;
-            if (pending ? (pending = 0, !pair_value(word, end, &named))
-                        : auth_word(word, end, &value) && (!(pending = !value)) && !pair_value(value, end, &named))
-                return 7;
-        }
-        if (pending && i < 2)
-            return 7;
-    }
-    return pending ? 7 : named;
-}
 
 static dev_t g_adev; /* the inherited auth's FIFO, known before g_par is */
 static ino_t g_aino;
@@ -553,9 +487,10 @@ static void stamp(void)
     errno = saved;
 }
 
-static void jsgate_body(int argc, char **argv);
+static void jsgate_body(int argc);
 
-/* UX-1859: the prober's own child, by ppid, argv and a write-only FIFO, gets `g` when this image is a gated GNU make. */
+/* UX-1859: the prober's own child, by ppid, argv and a write-only FIFO, gets `g` when this image is a gated GNU make, `l`
+ * (UX-2393) when it is one with no pool to gate: jsgate still lifts and fills there. */
 static void probe(int argc, char **argv, const char *var)
 {
     long long fd = number(&var, ':'), pid = fd < 0 ? -1 : number(&var, 0); /* strtol is 2.38's __isoc23 here */
@@ -565,7 +500,7 @@ static void probe(int argc, char **argv, const char *var)
         fstat((int)fd, &st) || !S_ISFIFO(st.st_mode) || (fcntl((int)fd, F_GETFL) & O_ACCMODE) != O_WRONLY)
         return;
     dl_iterate_phdr(image_scan, &image);
-    char c = g_on && (image & 3) == 3 ? 'g' : 'n';
+    char c = (image & 3) != 3 ? 'n' : g_on ? 'g' : 'l';
     r_write((int)fd, &c, 1);
     exit(0);
 }
@@ -580,12 +515,39 @@ __attribute__((constructor)) static void jsgate_init(int argc, char **argv, char
         snprintf(mine, sizeof mine, "%s", var);
         unsetenv("BGA_JSGATE_PROBE");
     }
-    jsgate_body(argc, argv);
+    jsgate_body(argc);
     if (*mine)
         probe(argc, argv, mine);
 }
 
-static void jsgate_body(int argc, char **argv)
+/* UX-2393: fd 2 is what fill() left in a make above, or in this one before it re-exec'd: the read end of a pipe, and of
+ * none of the pools the pair names (then the pair's other fd is its write end). */
+static int inherited_fill(void)
+{
+    char auth[AUTH_MAX];
+    struct stat e;
+    if (fstat(2, &e) != 0 || !S_ISFIFO(e.st_mode) || (fcntl(2, F_GETFL) & O_ACCMODE) != O_RDONLY)
+        return 0;
+    const char *comma = last_auth(getenv("MAKEFLAGS"), auth, NULL) ? strchr(auth, ',') : NULL;
+    int w = comma ? fd_word(comma + 1, comma + strlen(comma)) : -1;
+    return w == 2 || !is_at(&e, w);
+}
+
+/* 4.2-4.3 with fds 1 and 2 closed recurse on any message under -O: a read-only fd 2 answers F_GETFD, writes EBADF. A
+ * pipe whose write end this make keeps: a pair that reads fd 2 waits there, where /dev/null's EOF would spin it. */
+static void fill(void)
+{
+    int p[2];
+    if (syscall(SYS_pipe2, p, O_CLOEXEC) != 0)
+        return;
+    dup_from(p[1], FD_FLOOR); /* none free there: no writer, an EOF as /dev/null's */
+    g_fill = p[0] == 2 || syscall(SYS_dup3, p[0], 2, O_CLOEXEC) == 2 ? getpid() : 0;
+    for (int i = 0; i < 2; i++)
+        if (p[i] != 2)
+            r_close(p[i]);
+}
+
+static void jsgate_body(int argc)
 {
     char auth[AUTH_MAX];
     const char *name = program_invocation_short_name, *token = getenv("BGA_TOKEN");
@@ -599,14 +561,11 @@ static void jsgate_body(int argc, char **argv)
         g_lift |= fcntl(k, F_GETFD) < 0 ? 1 << k : 0;
     if (g_lift && (dl_iterate_phdr(image_scan, &image), (image & 3) != 3))
         g_lift = 0;
-    /* 4.2-4.3 with fds 1 and 2 closed recurse on any message under -O: read-only fd 2 answers F_GETFD, writes EBADF */
-    if ((g_lift & 6) == 6 && (image & 7) == 3 && !(stdio_named(argv) & 4)) {
-        int null = (int)syscall(SYS_openat, AT_FDCWD, "/dev/null", O_RDONLY | O_CLOEXEC);
-        if (null >= 0 && null != 2) {
-            syscall(SYS_dup3, null, 2, O_CLOEXEC);
-            r_close(null);
-        }
-    }
+    int left = !(g_lift & 4) && inherited_fill();
+    if (left && image < 0)
+        dl_iterate_phdr(image_scan, &image);
+    if (((g_lift & 6) == 6 || left) && (image & 7) == 3)
+        fill();
     const char *last = last_auth(getenv("MAKEFLAGS"), auth, NULL);
     /* only an image that is GNU make 4.2-4.3 by its own strings: anything else may never parse the pair */
     if (last && !strncmp(auth, "fifo:", 5) && (dl_iterate_phdr(image_scan, &image), (image & 7) == 3) &&
@@ -990,6 +949,35 @@ static void flush_owed(int ctl, int pool)
     }
 }
 
+/* UX-2393: a make whose pair names the fd 2 we filled reads a token and cannot write it back there: its reads are
+ * noted here, and its `+` to fd 2 goes to the FIFO they came from. */
+static void took(int fd, ssize_t k, size_t n)
+{
+    struct stat st;
+    char path[32];
+    if (!g_fill || n != 1 || k != 1 || getpid() != g_fill || fstat(fd, &st) != 0 || !S_ISFIFO(st.st_mode))
+        return;
+    if (!is_at(&st, g_back)) {
+        int e = errno;
+        snprintf(path, sizeof path, "/proc/self/fd/%d", fd);
+        int own = (int)syscall(SYS_openat, AT_FDCWD, path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+        if (g_back >= 0)
+            r_close(g_back);
+        g_back = own >= 0 ? dup_from(own, FD_FLOOR) : -1;
+        g_out = 0;
+        if (own >= 0)
+            r_close(own);
+        errno = e;
+    }
+    g_out += g_back >= 0;
+}
+
+static int returns(int fd, const void *buf, size_t n)
+{
+    return g_fill && fd == 2 && n == 1 && g_out > 0 && *(const char *)buf == '+' && getpid() == g_fill &&
+           (fcntl(2, F_GETFL) & O_ACCMODE) == O_RDONLY;
+}
+
 static ssize_t swallow(int fd)
 {
     if (!g_frozen) {
@@ -1011,6 +999,11 @@ ssize_t write(int fd, const void *buf, size_t n)
 {
     if (!r_write)
         resolve();
+    if (returns(fd, buf, n)) {
+        ssize_t k = r_write(g_back, buf, n);
+        g_out -= k == 1;
+        return k;
+    }
     if (g_on && g_cand && n == 1 && (fd == g_w || (fd != g_r && same(fd) && (g_w = fd) >= 0))) {
         if (g_held > 0 && g_dead && getpid() == g_pid) { /* a dead relay's copy goes nowhere */
             g_held--;
@@ -1079,6 +1072,7 @@ ssize_t read(int fd, void *buf, size_t n)
     check(fd);
     ssize_t k = r_read(fd, buf, n);
     count(fd, k);
+    took(fd, k, n);
     return k;
 }
 
@@ -1092,6 +1086,7 @@ ssize_t __read_chk(int fd, void *buf, size_t n, size_t room)
     check(fd);
     ssize_t k = r_read_chk(fd, buf, n, room);
     count(fd, k);
+    took(fd, k, n);
     return k;
 }
 

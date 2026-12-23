@@ -1036,6 +1036,79 @@ static void restore(const sigset_t *old, const struct sigaction *chld)
     sigprocmask(SIG_SETMASK, old, NULL);
 }
 
+#define PROBE_MS 1000
+
+/* UX-1859: the probe's write end at 900 or above, else 64 below the soft limit (jsgate.c's high()); inheritable. */
+static int probe_fd(int fd)
+{
+    long soft = sysconf(_SC_OPEN_MAX); /* the soft RLIMIT_NOFILE */
+    int hi = fcntl(fd, F_DUPFD, 900);
+    if (hi < 0 && soft > 0 && soft <= INT_MAX)
+        hi = fcntl(fd, F_DUPFD, soft > 74 ? (int)soft - 64 : 10);
+    return hi;
+}
+
+/* UX-1859: PATH as NAME with `--bga-jsgate-probe`, BGA_JSGATE_PROBE=fd:pid: the byte jsgate.so writes within PROBE_MS
+ * from its constructor in this process's own child (`g`, `l`, `n`), or 0. */
+static char probe_says(const char *name, const char *path, const sigset_t *old, const struct sigaction *chld)
+{
+    const char *pre = getenv("LD_PRELOAD"), *sw = getenv("BST_TRACE_JSGATE");
+    int named = 0, p[2], status;
+    char byte = 0;
+    for (const char *at = pre; at && *at; at += strcspn(at, " :"), at += *at != 0) {
+        size_t len = strcspn(at, " :");
+        named |= len >= 10 && !strncmp(at + len - 10, "/jsgate.so", 10);
+    }
+    if (!named || (sw && !strcmp(sw, "off")) || pipe2(p, O_CLOEXEC))
+        return 0;
+    pid_t me = getpid(), probe = fork();
+    if (probe == 0) {
+        char var[64], *av[] = {(char *)name, "--bga-jsgate-probe", NULL};
+        restore(old, chld);
+        prctl(PR_SET_PDEATHSIG, SIGKILL);
+        int null = open("/dev/null", O_RDWR), fd = probe_fd(p[1]);
+        if (getppid() != me || null < 0 || fd < 0 || dup2(null, 0) < 0 || dup2(null, 1) < 0 || dup2(null, 2) < 0)
+            _exit(127);
+        snprintf(var, sizeof var, "%d:%ld", fd, (long)me);
+        setenv("BGA_JSGATE_PROBE", var, 1);
+        execv(path, av);
+        _exit(127);
+    }
+    close(p[1]);
+    int64_t until = mono_ms() + PROBE_MS;
+    if (probe > 0) {
+        struct pollfd pf = {p[0], POLLIN, 0};
+        int64_t left;
+        while ((left = until - mono_ms()) > 0 && poll(&pf, 1, (int)left) < 0 && errno == EINTR)
+            ;
+        if (pf.revents && read(p[0], &byte, 1) != 1)
+            byte = 0;
+        while (waitpid(probe, &status, WNOHANG) == 0) { /* its own exit within the deadline keeps its END */
+            if (mono_ms() >= until) {
+                kill(probe, SIGKILL);
+                waitpid(probe, &status, 0);
+                break;
+            }
+            struct timespec tick = {0, 1000000L};
+            nanosleep(&tick, NULL);
+        }
+    }
+    close(p[0]);
+    return byte;
+}
+
+/* UX-2393: stdio_hold for a make jsgate is not loaded in; where it is, jsgate lifts and fills at make's own calls. */
+static int must_hold(const char *name, const char *path, const sigset_t *old, const struct sigaction *chld)
+{
+    int closed = 0;
+    for (int k = 0; k < 3; k++)
+        closed += fcntl(k, F_GETFD) < 0;
+    if (closed < 2)
+        return 0;
+    char says = probe_says(name, path, old, chld);
+    return says != 'g' && says != 'l';
+}
+
 /* No sub-pool the relay can build: the command as given, its -jN already dropped, MAKEFLAGS' auth kept (UX-1560). */
 static int relay_uncapped(char **cmd, const char *path, const sigset_t *old, const struct sigaction *chld)
 {
@@ -1071,6 +1144,8 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
     const char *path = cmd[0];
     if (argv0)
         cmd[0] = (char *)argv0;
+    const char *base = strrchr(cmd[0], '/');
+    int hold = must_hold(base ? base + 1 : cmd[0], path, old, chld); /* before any fd of the relay's opens */
     g_tool = "make-relay";
     g_ledger = getenv("BST_TRACE_JOBSERVER_LEDGER");
     const char *audited = getenv("BST_TRACE_JOBSERVER_AUDITED");
@@ -1177,7 +1252,8 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
         setenv("BGA_TOKEN_RELAY", relay, 1); /* `N@dev:ino`: the doctor names the relay its pipe belongs to */
         unsetenv("BST_TRACE_JOBSERVER_LEDGER"); /* the subtree's tokens are the relay's: its rows alone count them */
         unsetenv("BST_TRACE_JOBSERVER_AUDITED");
-        stdio_hold();
+        if (hold)
+            stdio_hold();
         if (sub >= 0)
             fcntl(sub, F_SETFD, 0); /* the child alone: make never learns fd N, so every descendant keeps it */
         if (life[1] >= 0)
@@ -1400,7 +1476,7 @@ static int as_main(int argc, char **argv, const sigset_t *old, const struct siga
     const char *path = argv[4];
     argv[4] = argv[2];
     unsetenv("BGA_JSGATE_PROBE"); /* UX-1859: the prober's alone; a caller's never reaches make */
-    if (hold)
+    if (hold && must_hold(argv[2], path, old, chld))
         stdio_hold();
     restore(old, chld);
     execvp(path, argv + 4);
@@ -1408,70 +1484,16 @@ static int as_main(int argc, char **argv, const sigset_t *old, const struct siga
     return 127;
 }
 
-#define PROBE_MS 1000
-
-/* UX-1859: the probe's write end at 900 or above, else 64 below the soft limit (jsgate.c's high()); inheritable. */
-static int probe_fd(int fd)
-{
-    long soft = sysconf(_SC_OPEN_MAX); /* the soft RLIMIT_NOFILE */
-    int hi = fcntl(fd, F_DUPFD, 900);
-    if (hi < 0 && soft > 0 && soft <= INT_MAX)
-        hi = fcntl(fd, F_DUPFD, soft > 74 ? (int)soft - 64 : 10);
-    return hi;
-}
-
-/* UX-1859: `gate NAME -- PATH`: PATH as NAME with `--bga-jsgate-probe`, BGA_JSGATE_PROBE=fd:pid; 0 only on its `g`
- * within PROBE_MS. jsgate.so writes it from its constructor in this process's own child, in a gated make image. */
+/* UX-1859: `gate NAME -- PATH`: 0 only when jsgate will feed the pool PATH mints. */
 static int gate_main(int argc, char **argv, const sigset_t *catch, const sigset_t *old, const struct sigaction *chld)
 {
     if (argc != 5 || strcmp(argv[3], "--") != 0)
         return usage();
-    const char *pre = getenv("LD_PRELOAD"), *sw = getenv("BST_TRACE_JSGATE");
-    int named = 0, p[2], verdict = 1, status;
-    for (const char *at = pre; at && *at; at += strcspn(at, " :"), at += *at != 0) {
-        size_t len = strcspn(at, " :");
-        named |= len >= 10 && !strncmp(at + len - 10, "/jsgate.so", 10);
-    }
-    if (!named || (sw && !strcmp(sw, "off")) || pipe2(p, O_CLOEXEC))
-        return 1;
-    pid_t me = getpid(), probe = fork();
-    if (probe == 0) {
-        char var[64], *av[] = {argv[2], "--bga-jsgate-probe", NULL};
-        restore(old, chld);
-        prctl(PR_SET_PDEATHSIG, SIGKILL);
-        int null = open("/dev/null", O_RDWR), fd = probe_fd(p[1]);
-        if (getppid() != me || null < 0 || fd < 0 || dup2(null, 0) < 0 || dup2(null, 1) < 0 || dup2(null, 2) < 0)
-            _exit(127);
-        snprintf(var, sizeof var, "%d:%ld", fd, (long)me);
-        setenv("BGA_JSGATE_PROBE", var, 1);
-        execv(argv[4], av);
-        _exit(127);
-    }
-    close(p[1]);
-    int64_t until = mono_ms() + PROBE_MS;
-    if (probe > 0) {
-        struct pollfd pf = {p[0], POLLIN, 0};
-        char byte = 0;
-        int64_t left;
-        while ((left = until - mono_ms()) > 0 && poll(&pf, 1, (int)left) < 0 && errno == EINTR)
-            ;
-        if (pf.revents && read(p[0], &byte, 1) == 1 && byte == 'g')
-            verdict = 0;
-        while (waitpid(probe, &status, WNOHANG) == 0) { /* its own exit within the deadline keeps its END */
-            if (mono_ms() >= until) {
-                kill(probe, SIGKILL);
-                waitpid(probe, &status, 0);
-                break;
-            }
-            struct timespec tick = {0, 1000000L};
-            nanosleep(&tick, NULL);
-        }
-    }
-    close(p[0]);
+    char says = probe_says(argv[2], argv[4], old, chld);
     int sig = pending(catch);
     if (sig)
         reraise(sig);
-    return verdict;
+    return says != 'g';
 }
 
 /* A value `check` echoes, its control bytes and `\` as `\xHH`: one value never reads as two lines or fields. */

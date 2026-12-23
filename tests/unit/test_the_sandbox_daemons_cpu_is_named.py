@@ -716,20 +716,49 @@ def test_a_casd_that_leaves_unsettled_keeps_the_bound_of_its_last_read(monkeypat
     assert row["unread_us"] >= 400_000, written
 
 
-def test_a_child_that_has_yet_to_exec_is_not_a_casd(monkeypatch):
-    stats = {1: [sd.Stat("bga", 1, 0, 0)], 2: [sd.Stat(CASD, 1, 20_000, 0)]}
-    stats[3] = [sd.Stat(CASD, 1, 10_000, 0), sd.Stat(FUSE, 1, 30_000, 0), sd.Stat(FUSE, 1, 30_000, 0), sd.GONE]
+@pytest.mark.parametrize("then, cpu", [(FUSE, (20_000, 30_000)), (None, (30_000, None))], ids=["execs", "leaves"])
+def test_a_casds_child_still_named_casd_is_counted_once(monkeypatch, then, cpu):
+    """A fork reads as buildbox-casd until it execs; what casd reaps of it is not also unread."""
+    after = [sd.Stat(then, 1, 30_000, 0)] * 2 if then else []
+    left = 30_000 if then else 10_000
+    casd = [sd.Stat(CASD, 1, 20_000, 0)] * (4 if then else 2) + [sd.Stat(CASD, 1, 20_000, left)]
+    stats = {1: [sd.Stat("bga", 1, 0, 0)], 2: casd, 3: [sd.Stat(CASD, 1, 10_000, 0), *after, sd.GONE]}
     told_tree(monkeypatch, stats, {1: [2], 2: [3]})
     written, write = sink()
     daemons = sd.Daemons(1, write)
-    daemons.tick()
-    assert list(daemons.live) == [(2, 1)]
-    for _ in range(3):
+    for _ in range(4):
         daemons.safely()
     daemons.close()
-    assert daemons.faults == 0
     block = sd.summary(written)
-    assert (block["casd_cpu_us"], block["fuse_cpu_us"]) == (20_000, 30_000)
+    assert daemons.faults == 0
+    assert (block["casd_cpu_us"], block["fuse_cpu_us"], block["unread_us"]) == (*cpu, 0)
+
+
+def test_a_casd_behind_a_wrapper_of_its_name_is_read(trees):
+    inner = actor(CASD, name="inner", burn=0.3, kids=[fuse("fuse", 0.4)])
+    tree = trees(actor("bga", kids=[actor(CASD, name="outer", kids=[inner])]))
+    casd, fused = tree.burned("inner", "fuse")
+    written, write = sink()
+    daemons = sd.Daemons(tree.proc.pid, write)
+    daemons.tick()
+    daemons.tick()
+    tree.tell("release.fuse")
+    gone(tree.pid("fuse"))
+    daemons.tick()
+    tree.tell("release.inner")
+    gone(tree.pid("inner"))
+    daemons.close()
+    block = sd.summary(written)
+    assert near(block["fuse_cpu_us"], fused) and near(block["casd_cpu_us"], casd, high=0.1), (block, casd, fused)
+    assert block["unread_us"] <= 100_000, "what the inner casd used and reaped is unread a second time"
+
+
+def test_a_file_that_refuses_is_asked_once_a_tick():
+    asked: list = []
+    daemons = sd.Daemons(os.getpid(), asked.append)
+    daemons.pending = [{"row": number} for number in range(50)]
+    daemons._flush()
+    assert asked == [{"row": 0}] and len(daemons.pending) == 50
 
 
 class TestWhatWasNotMeasuredSaysWhy:

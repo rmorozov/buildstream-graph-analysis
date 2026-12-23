@@ -231,7 +231,7 @@ card: storm-1.bst  CPU burned 1.5 s  buildbox-fuse CPU 1.4 s ("Not part of CPU b
 ```
 
 **Mutation table** - each applied alone to the final code; the count is the run's own, of 45 tests with `bst` on PATH;
-the last two rows are the second pass's, of 49 without it.
+the last three rows are the later passes', of 51 without it.
 
 | mutation | red |
 |---|---|
@@ -256,7 +256,8 @@ the last two rows are the second pass's, of 49 without it.
 | disclosure's C keys, reason, per_element lines dropped | 1 each |
 | `analyze` drops the block; keeps `per_element`; drops it or publishes totals with nothing measured | 1 each |
 | page: no sentence; pairs dropped; no static lead; no reason; no card row, help, labels | 1 each |
-| bound set only by a settled pass; a pre-exec child kept as a casd; faults said only with no bound | 1 each |
+| bound set only by a settled pass; faults said only with no bound; every refused row asked again | 1 each |
+| a casd under a casd skipped; settled once gone; not taken from its parent's unread; nor its reaped | 2; 2; 2; 1 |
 | the write or the walk charged to the re-read; re-read cost, walk spacing unbounded; page silent on faults | 1 each |
 
 Built past the Decision's `Files:`: `bga/report/json.py` (`analyze` dropped the block), `bga/viewer/format.js` (the
@@ -265,6 +266,7 @@ daemons' labels), the docs that count keys or map modules, ci.yml's bst-tier pin
 (`--wrapped-log`, `--run-dir`, `--invocation-log`); bare `capture run` publishes it all as unattributed and says why.
 Past it too: a re-read's own CPU, times ten, spaces the reads (a walk has its own spacing and a blocked write none).
 
-**Reviewed** - two breaker passes on the code, 0 Highs: the first found 4 Mediums (a stale bound after failed reads, a
+**Reviewed** - three breaker passes on the code, 0 Highs: the first found 4 Mediums (a stale bound after failed reads, a
 lost row, a block `analyze` dropped, an old samples file, now UX-2633), the second 2 in the answers (a total that looked
-whole after a missed casd; a 1 s stalled write that blinded the sampler for 10 s, 9 of 60 fuses read, now 56).
+whole after a missed casd; a 1 s stalled write that blinded the sampler for 10 s, 9 of 60 fuses read, now 56), the third 1 in those (a casd behind a wrapper of its name, unread). No
+pass has read that last answer; its guard runs the shape on real processes.

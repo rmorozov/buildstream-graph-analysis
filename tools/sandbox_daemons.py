@@ -140,13 +140,13 @@ class Daemons:
         for casd in [key for key, row in self.live.items() if row["comm"] == CASD]:
             for pid in self._children(casd[0]):
                 got = self._stat(pid)
-                # A casd under a casd is a child that has yet to exec: its CPU so far is casd's to reap.
-                if got is not None and got is not GONE and not got.comm.startswith((*SANDBOX, CASD)):
+                if got is not None and got is not GONE and not got.comm.startswith(SANDBOX):
                     self._keep(pid, got, casd)
         for key in [key for key, row in self.live.items() if row["comm"] != CASD]:
             self._reread(key)
         for casd in [key for key, row in self.live.items() if row["comm"] == CASD]:
-            self._settle(casd)
+            if casd in self.live:  # a casd under a casd, behind a wrapper or not yet exec'd, may have left just now
+                self._settle(casd)
         self.read_cpu_s = time.thread_time() - began
         self._flush()
         if self.faults == before:  # a gap runs between reads with no fault
@@ -183,8 +183,9 @@ class Daemons:
 
     def _leave(self, key) -> None:
         row = self.live.pop(key)
-        if row["casd"] and row["comm"] == FUSE:  # only what `fuse_cpu_us` holds is taken from the unread
-            self.gone_us[row["casd"]] = self.gone_us.get(row["casd"], 0) + row["own"]
+        if row["casd"] and row["comm"] in (CASD, FUSE):  # only what a figure holds is taken from the unread
+            held = row["own"] + (row["reaped"] if row["comm"] == CASD else 0)  # its own `unread` says the reaped
+            self.gone_us[row["casd"]] = self.gone_us.get(row["casd"], 0) + held
         self._put(key, row)
 
     def _put(self, key, row) -> None:
@@ -195,7 +196,8 @@ class Daemons:
             )  # fmt: skip
 
     def _flush(self) -> None:
-        self.pending = [row for row in self.pending if not self.write(row)]
+        while self.pending and self.write(self.pending[0]):  # a file that refuses one is not asked for the rest
+            self.pending.pop(0)
 
     def safely(self) -> None:
         try:

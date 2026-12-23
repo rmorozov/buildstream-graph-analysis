@@ -8,7 +8,7 @@ the two asks (2 x min(cpus, 8)) exceed the pool, so a released token goes to one
 ```bash
 ../stage_cpp_toolchain.sh
 bst --builders 32 build all.bst
-../11-serial-giant/graviton_arms.sh grant      # off / auto / auto-adm / patched x 3, interleaved
+../11-serial-giant/graviton_arms.sh grant      # off / auto / patched x 3, interleaved
 ```
 
 `grant` prints one line per build (`mixed`'s format): `wall`, `cpu`, `giant-peak`, and per element

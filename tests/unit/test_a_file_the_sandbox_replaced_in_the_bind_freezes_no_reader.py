@@ -24,7 +24,7 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 REGULAR = {"regular_file", "_regular_file"}
 OPENS = {"open", "os.open", "gzip.open", "io.open"}
 HELD = ["tools/jobserver/_jsonl.py", "tools/jobserver/ledger.py", "tools/jobserver/memory.py"]
-HELD += [f"tools/jobserver/{name}.py" for name in ("_io", "audit", "controller", "broker", "admission", "shutdown")]
+HELD += [f"tools/jobserver/{name}.py" for name in ("_io", "audit", "controller", "broker", "shutdown")]
 HELD += ["tools/native_trace/bwrap_shim.py"]
 KERNEL = "a kernel file under /proc or the cgroup mount"
 BEFORE = "writes the bind before any sandbox runs"
@@ -35,7 +35,6 @@ STAT = "a stat, never an open"
 #: every open in `HELD` that takes no regular-file opener, and why its path is no file a sandbox swapped
 NOT_THE_BIND = {
     ("tools/jobserver/_jsonl.py", "regular_file", "path"): "the opener itself",
-    ("tools/jobserver/ledger.py", "_admission_pool_block", "admission_status_path"): "the host's own status file",
     ("tools/jobserver/ledger.py", "_jobserver_pool_block", "broker_status_path"): "the host's own status file",
     ("tools/jobserver/ledger.py", "_jobserver_pool_block", "jobserver_status_path"): "the host's own status file",
     ("tools/jobserver/memory.py", "_read_int", "path"): KERNEL,
@@ -62,7 +61,6 @@ NOT_THE_BIND = {
     ("tools/jobserver/controller.py", "__init__", "ledger_path + _ACQUIRES"): "its row count (UX-1643), as the ledger: "
     + BEFORE,
     ("tools/native_trace/bwrap_shim.py", "_regular_file", "path"): "the opener itself",
-    ("tools/native_trace/bwrap_shim.py", "run_admitted", "pool_path"): FIFO,
     ("tools/native_trace/bwrap_shim.py", "_probe_redirect", "os.path.join(bind_src, os.path.basename(recc['file']))"): (
         "UX-1979: O_CREAT|O_EXCL - any entry a sandbox placed there fails the create, never opened"
     ),
@@ -70,7 +68,6 @@ NOT_THE_BIND = {
         "UX-1859: O_CREAT|O_EXCL, written once - any entry a sandbox placed there fails the create, never opened"
     ),
     ("tools/native_trace/bwrap_shim.py", "_open_inheritable_rdwr", "path"): FIFO,
-    ("tools/native_trace/bwrap_shim.py", "_admitted_via_broker", "proxy_path"): FIFO,
     ("tools/native_trace/bwrap_shim.py", "record_argv", "f'/proc/{pid}/cmdline'"): KERNEL,
     ("tools/native_trace/bwrap_shim.py", "record_argv", "f'/proc/{pid}/stat'"): KERNEL,
     ("tools/native_trace/bwrap_shim.py", "_own_start_time", "'/proc/self/stat'"): KERNEL,
@@ -82,7 +79,6 @@ CONSUMERS = {
     "PoolSpec": ("_open_regular_log",),  # and the pool package, held whole
     "ElementCpuSampler": (),  # `follow_sandbox_roots`, in the pool package
     "_copy_invocation_log": (),  # its sidecar opens each `recc-*.statsd` through `regular_file`, a link or FIFO skipped
-    "_write_pool_status": (),  # `read_jobserver_ledger`, in the pool package
     "read_jobserver_decisions": (),
     "write_decisions_with_sandbox_make": ("_read_make_probe",),
     "lto_preflight_warnings": ("_read_make_probe",),

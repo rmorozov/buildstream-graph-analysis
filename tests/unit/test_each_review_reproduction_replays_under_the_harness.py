@@ -10,13 +10,13 @@ A, AB = ("a.bst",), ("a.bst", "b.bst")
 
 
 def _harness(tmp_path, monkeypatch, elements=A, **kwargs):
-    return Harness(tmp_path, monkeypatch, elements=elements, **{"ceiling": 4, "admission": False} | kwargs)
+    return Harness(tmp_path, monkeypatch, elements=elements, **{"ceiling": 4} | kwargs)
 
 
 def _run(harness, element, max_jobs=4):
     """`element`'s sandbox starts and the broker's next poll grants it up to `max_jobs - 1`."""
     harness.start_sandbox(element)
-    harness.admit(element, via=None, max_jobs=max_jobs)
+    harness.run_sandbox(element, max_jobs=max_jobs)
     harness.tick("broker")
 
 
@@ -98,7 +98,7 @@ def test_359_873_an_invocation_with_no_namespace_tag_credits_no_other_proxy(tmp_
     harness = _harness(tmp_path, monkeypatch, AB, unproxied=A)  # a's sandbox binds the vault itself
     _run(harness, "b.bst", max_jobs=2)
     harness.start_sandbox("a.bst")
-    harness.admit("a.bst", via=None)
+    harness.run_sandbox("a.bst")
     holder = harness.spawn("a.bst", tagged=False, nspid=False)
     harness.take(holder, 1)
     harness.acquire(holder)
@@ -118,7 +118,7 @@ def test_359_873_an_invocation_with_no_namespace_tag_credits_no_other_proxy(tmp_
 def test_359_398_a_namespace_seen_in_part_does_not_prove_its_holder_dead(tmp_path, monkeypatch):
     harness = _harness(tmp_path, monkeypatch, solo=True)
     harness.start_sandbox("a.bst")
-    harness.admit("a.bst", via=None)
+    harness.run_sandbox("a.bst")
     holder = harness.spawn("a.bst")
     harness.take(holder, 2)
     harness.acquire(holder)
@@ -151,14 +151,14 @@ def test_362_1496_a_marker_written_after_the_last_poll_drains_before_the_final_r
     harness.close()
 
 
-def test_362_1704_an_admission_token_owed_at_stop_goes_home_before_the_final_row(tmp_path, monkeypatch):
-    harness = _harness(tmp_path, monkeypatch, admission=True)
+def test_362_1704_a_token_owed_at_stop_goes_home_before_the_final_row(tmp_path, monkeypatch):
+    harness = _harness(tmp_path, monkeypatch)
     harness.start_sandbox("a.bst")
-    harness.run_to("admission", "write")  # the grant into a's admission proxy
-    harness.run_to("admission", "write", fault="EIO")  # the rest going home is refused
-    assert harness.admission.unsent == 2
-    harness.admit("a.bst")
-    harness.exit_sandbox("a.bst")  # the shim's own token is home
+    harness.run_sandbox("a.bst", max_jobs=2)
+    harness.run_to("broker", "write")  # the one token a's `-j2` takes, into its proxy
+    harness.run_to("broker", "write", fault="EIO")  # the rest going home is refused
+    assert harness.broker.unsent == 2
+    harness.exit_sandbox("a.bst")
     final = _final(harness)
     assert final["source"] == "broker" and final["balanced"] is True and final["vault"] == 3
     harness.close()
@@ -237,7 +237,7 @@ def test_362_1212_a_partial_leak_refund_into_a_running_proxy_retries_only_the_re
 def test_362_1267_a_grant_that_lands_part_way_books_what_landed_and_sends_the_rest_home(tmp_path, monkeypatch):
     harness = _harness(tmp_path, monkeypatch)
     harness.start_sandbox("a.bst")
-    harness.admit("a.bst", via=None)
+    harness.run_sandbox("a.bst")
     harness.run_to("broker", "write", fault="short")  # the grant: one of three lands...
     harness.resume("broker", "EIO")  # ...then EIO
     harness.tick("broker")
@@ -261,7 +261,7 @@ def test_362_1049_a_refund_refused_through_stop_never_reads_balanced_without_a_b
 def test_362_1049_a_refund_refused_through_stop_is_debt_with_a_broker_too(tmp_path, monkeypatch):
     harness = _harness(tmp_path, monkeypatch, unproxied=A)  # a binds the vault: its dead holder is the audit's
     harness.start_sandbox("a.bst")
-    harness.admit("a.bst", via=None)
+    harness.run_sandbox("a.bst")
     holder = harness.spawn("a.bst")
     harness.take(holder, 3)
     harness.acquire(holder)
@@ -271,15 +271,14 @@ def test_362_1049_a_refund_refused_through_stop_is_debt_with_a_broker_too(tmp_pa
     harness.close()
 
 
-def test_362_202_an_admission_proxy_that_cannot_be_read_at_stop_withholds_the_counts(tmp_path, monkeypatch):
-    harness = _harness(tmp_path, monkeypatch, admission=True)
-    harness.start_sandbox("a.bst")
-    harness.tick("admission")  # one token granted into a's admission proxy, never read
+def test_362_202_a_proxy_that_cannot_be_read_at_stop_owes_its_grant(tmp_path, monkeypatch):
+    harness = _harness(tmp_path, monkeypatch)
+    _run(harness, "a.bst")  # three lent, none read
     harness.end_build()
 
     def its_read_fails(actor):
         return "EIO" if actor.site == "read" and actor.where.startswith("_read_tokens") else None
 
     final = _final(harness, fault=its_read_fails)
-    assert final["source"] == "broker" and final["balanced"] is None and final["unknown"]
+    assert final["source"] == "broker" and final["balanced"] is False and final["debt"] == 3
     harness.close()

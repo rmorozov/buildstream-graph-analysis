@@ -968,8 +968,8 @@ def _builder_pool_text_lines(recommendation: dict) -> list[str]:
         lines = [
             f"Builders: {builders} with --jobserver auto - {reading}"
             f"{'' if what_if else f', its knee at {knee}'}; {rule}",
-            f"  Ready-set width: {wide} - wider than the safe cap only with "
-            "admission (BGA_ADMISSION=1), not yet measured faster",
+            f"  Ready-set width: {wide}; the safe cap rests on 13-mixed-graph, 16 cores: auto read "
+            "182 s at 32 builders, 118.3 s at the cap of 8",
         ]
         if what_if:
             # UX-1363 review 2: the replay holds durations fixed, so its knee is no evidence auto can widen.
@@ -977,7 +977,7 @@ def _builder_pool_text_lines(recommendation: dict) -> list[str]:
                 1,
                 f"  Graph-only what-if (not a recommendation): the replay, which does not model contention, "
                 f"keeps shortening to {what_if} builders ({qty.duration(walls[what_if - 1])}); "
-                "above the safe cap needs admission or a contention-aware measurement",
+                "above the safe cap needs a contention-aware measurement",
             )
     if recommendation.get('approaches'):
         lines += _approach_lines(recommendation)
@@ -1097,12 +1097,6 @@ def _approach_lines(recommendation: dict) -> list[str]:
     lines = [f"  Approaches sized for {host} cores (replay wall, {_durations_held(recommendation)}):"]
     for approach in recommendation['approaches']:
         name, count, jobs = approach['name'], approach['builders'], approach['max_jobs']
-        if name == 'admission':
-            lines.append(
-                "    admission (BGA_ADMISSION=1): not proposed - slower than auto alone on 13-mixed-graph, "
-                "16 cores (202-217 s against 182 s)"
-            )
-            continue
         mode = approach['jobserver']
         if not count:
             lines.append(f"    {name}: none - {recommendation.get('refused')}")

@@ -30,8 +30,8 @@
 # beside `tools/patched_cpu.py sample`, so `tools/patched_cpu.py read "$OUT"` splits host CPU by element and process.
 # UX-1858: `gate` execs examples/20's arms.sh, off,on x REPEATS at pool capacity nproc/2; the host is read against itself.
 # UX-2141: `grant` runs examples/21 (a giant on the critical path beside a wide sibling, both token clients) at
-# GRANT_BUILDERS (default 32) builders, four arms x3: `off`, `auto`, `auto-adm` (BGA_ADMISSION=1) and `patched`
-# (`--bst-patch jobserver`, which refuses admission); each prints the giant's span/peak/mean width like `mixed`.
+# GRANT_BUILDERS (default 32) builders, three arms x3: `off`, `auto` and `patched`
+# (`--bst-patch jobserver`); each prints the giant's span/peak/mean width like `mixed`.
 # UX-2009: `mixed` also runs `patched32`, auto at 32 builders under the patch - reported, not gating.
 # UX-2501: `heavy` is `pairs` with the giant's 256 units in C++ at -O2, so compiling is most of the wall.
 # UX-2502: `width` is `heavy` on a fixed pool of a quarter, half, three quarters and all of nproc, beside `plain`:
@@ -121,9 +121,7 @@ if not r.get("jobserver"): print("jobserver -"); sys.exit()
 sh = (jobserver_reductions(r)["jobserver_shares"] if "jobserver_shares" in r or "jobserver_ledger" in r else None) or {}
 i, s = [("%.2f" % v) if isinstance(v, (int, float)) and not isinstance(v, bool) else "-"
         for v in (sh.get("tokens_idle_share"), sh.get("tokens_starved_share"))]
-adm = r.get("jobserver_admission_pool") or {}
-print("pool %s idle %s starved %s admit %s wait %.1fs rank %s psiw %s" % (pool.get("mode"), i, s,
-      adm.get("pool_size"), (adm.get("wait_total_us") or 0) / 1e6, adm.get("ranking_source"),
+print("pool %s idle %s starved %s psiw %s" % (pool.get("mode"), i, s,
       (pool.get("memory") or {}).get("psi_memory_withdraws")) + " rssw %s" % (pool.get("memory") or {}).get("rss_withheld")
       + "".join(" %s %d" % (c, sum(b["count"] for b in (pool.get("decisions") or {}).get("by_cause") or [] if b["cause"] == c))
                 for c in ("cpu_psi", "outside_load", "own_demand", "rss_unsettled"))
@@ -253,14 +251,12 @@ for i in 1 2 3; do
             --jobserver auto . "$OUT/auto32-$i.json" -- bst --builders 32 build all.bst
         build patched32 "$i" "$OUT/patched32-$i.json" -- bga capture run --run-dir "$OUT/run-patched32-$i" \
             --jobserver auto --bst-patch jobserver . "$OUT/patched32-$i.json" -- "$(command -v bst)" --builders 32 build all.bst ;;  # UX-2009: the patch needs the venv's console script
-    grant)  # UX-2141: four arms, interleaved; the patch refuses admission, so `patched` and `auto-adm` are separate
+    grant)  # UX-2141: three arms, interleaved
         BST=$(command -v bst); GB=${GRANT_BUILDERS:-32}
         build off "$i" "$OUT/off-$i.json" -- bga capture run --run-dir "$OUT/run-off-$i" \
             --jobserver off . "$OUT/off-$i.json" -- bst $OPTS --builders "$GB" build all.bst
         build auto "$i" "$OUT/auto-$i.json" -- bga capture run --run-dir "$OUT/run-auto-$i" \
             --jobserver auto . "$OUT/auto-$i.json" -- bst $OPTS --builders "$GB" build all.bst
-        build auto-adm "$i" "$OUT/auto-adm-$i.json" -- env BGA_ADMISSION=1 bga capture run --run-dir "$OUT/run-auto-adm-$i" \
-            --jobserver auto . "$OUT/auto-adm-$i.json" -- bst $OPTS --builders "$GB" build all.bst
         build patched "$i" "$OUT/patched-$i.json" -- bga capture run --run-dir "$OUT/run-patched-$i" \
             --jobserver auto --bst-patch jobserver . "$OUT/patched-$i.json" -- "$BST" $OPTS --builders "$GB" build all.bst ;;
     mixed8)  # bga's safe cap: 16 cores less the giant's 8

@@ -1,6 +1,6 @@
 # UX-2355: an admission arm hung for 82 minutes on the grant fixture
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-2211` | **Found by:** lane Q's reading, bga-bench run 50519651313, job `probe (grant)` cancelled at the 90 min timeout (CodSpeed x64, 2026-12-19) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:CodSpeed x64
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-2211` | **Found by:** lane Q's reading, bga-bench run 50519651313, job `probe (grant)` cancelled at the 90 min timeout (CodSpeed x64, 2026-12-19) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** owner:CodSpeed x64
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 
@@ -48,3 +48,11 @@ The admission arm's 33% loss on the same fixture (a reading, `UX-2141`'s Outcome
 ## Acceptance Test
 
 Ten consecutive `auto-adm` builds of examples/21 complete; a wait past its bound ends the run with a named cause.
+
+## Outcome (round 248, 2026-12-23)
+
+Closed by `UX-2611`, not by its Acceptance Test: the arm that hung is gone. `BGA_ADMISSION=1` now exits 2 before a build
+starts, so no capture can wait on an admission token. The hang was reproduced (12 of 18 above) and has a cause that fits;
+the cancelled run's own ledger was never read. `graviton_arms.sh grant` runs `off`, `auto` and `patched`.
+
+No mutation of its own: the code is deleted, and `UX-2611` holds the refusal's table.

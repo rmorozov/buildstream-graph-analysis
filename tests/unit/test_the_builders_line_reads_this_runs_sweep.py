@@ -2,7 +2,7 @@
 
 fdsdk printed "Builders: 1 ... (13-mixed-graph, 16 cores: 143.6s -> 118.3s)" while its own sweep read
 21330 s at 1 builder against 13607 s at the knee, 3. The replay holds durations fixed, so its knee is no
-evidence that --jobserver auto without admission can widen past the cap (review 2).
+evidence that --jobserver auto can widen past the cap (review 2).
 """
 
 import re
@@ -31,7 +31,7 @@ def test_the_line_keeps_the_safe_cap_and_names_this_runs_knee_as_a_graph_only_wh
     assert lines[1].startswith(f"{WHAT_IF} 3 builders (3.8 h)")
 
 
-def test_a_replay_knee_of_32_never_lifts_a_safe_cap_of_8_without_admission():
+def test_a_replay_knee_of_32_never_lifts_a_safe_cap_of_8():
     walls = [400_000_000 - i * 10_000_000 for i in range(32)] + [80_000_000] * 4
     recommendation = with_own_sweep(compute_builder_pool_recommendation(40, 16, 8), (walls, 32))
     lines = _builder_pool_text_lines(recommendation)
@@ -40,6 +40,7 @@ def test_a_replay_knee_of_32_never_lifts_a_safe_cap_of_8_without_admission():
         "Builders: 8 with --jobserver auto - this run's replay puts 8 at 5.5 min against 6.7 min at 1;"
     )
     assert lines[1].startswith(f"{WHAT_IF} 32 builders")
+    assert lines[1].endswith("above the safe cap needs a contention-aware measurement")
     assert not any(line.startswith("Builders: 32") for line in lines)
 
 

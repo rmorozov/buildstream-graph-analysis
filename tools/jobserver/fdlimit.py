@@ -1,4 +1,4 @@
-"""The proxy FIFOs hold one fd per element per set, open for the whole build."""
+"""The proxy FIFOs hold one fd per element, open for the whole build."""
 
 import os
 import re
@@ -44,17 +44,12 @@ def open_fd_count(limit: int = 65536) -> int:
     return count
 
 
-def fit_target(elements: int, sets: int = 1) -> int:
-    """The soft limit the fit raises to: `sets` proxy sets of `elements` fds, the spare and what is open now."""
-    return elements * sets + SPARE_FDS + open_fd_count()
-
-
-def fit_proxies_under_fd_limit(elements: int, sets: int = 1) -> None:
+def fit_proxies_under_fd_limit(elements: int) -> None:
     """Raise the soft `RLIMIT_NOFILE` just far enough for the descriptors
-    already open plus `sets` proxy sets of `elements` fds (never past the hard
+    already open plus one proxy per element (never past the hard
     limit) and raise `ValueError` naming both numbers when even that cannot
     fit - before any FIFO exists."""
-    need = fit_target(elements, sets)
+    need = elements + SPARE_FDS + open_fd_count()
     soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
     if soft == resource.RLIM_INFINITY or soft >= need:
         return

@@ -1,12 +1,12 @@
 # UX-2211: admission draws the element's implicit slot from the one vault
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** UX-2210, UX-1931 | **Found by:** Ruslan, 2026-12-15 (the BuildStream integration analysis) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** UX-2210, UX-1931 | **Found by:** Ruslan, 2026-12-15 (the BuildStream integration analysis) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** tests/unit/test_the_patched_pool_seeds_its_full_width.py
 
-The guard covers the MVP slice; the full row's Acceptance Test file is still to write.
+The guard covers the MVP slice, all of this row that landed.
 
-**Partial:** the patched slice landed (`d6e50eb8f`: the patched seed is `max(0, capped_width-1)`); the unpatched half, admission drawing from the vault, remains open.
+**Partial:** the patched slice landed (`d6e50eb8f`: the patched seed is `max(0, capped_width-1)`); the unpatched half was retired by `UX-2611`.
 
 ## Motivation
 
@@ -279,3 +279,9 @@ An abbreviated `--bst-p jobserver` is refused (exit 2) by `allow_abbrev=False` o
 
 `opening_seed` takes no `patched` parameter: `main` passes `args.jobserver` where it passed `project_max_jobs`, so
 `_io.py` is untouched. `seed_bound` reads "cores" (not a new value) when the share does not clamp, "cgroup" when it does.
+
+## Outcome (round 248, 2026-12-23)
+
+The unpatched half closes by removal. On the Decision's `Question:` the owner chose to retire `BGA_ADMISSION=1` and keep
+`--bst-patch jobserver` as the one pool over builders and recipes (2026-12-22); `UX-2611` removed the mode. The Route above
+was prototyped and never landed; its patches are in `docs/audits/data/round-245-one-pool/`. The patched slice stands.

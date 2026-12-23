@@ -111,7 +111,7 @@ def _read(path) -> dict:
     return {
         "holds": (holds["by_tool"].get("ninja"), holds["by_element"].get("e.bst"), holds["unpaired"]),
         "tokens": by_element.get("e.bst"),
-        "admission": L.admission_wait_by_element(rows).get("e.bst"),
+        "admission": L.ledger_reductions(rows, 4)["jobserver_admission_wait_by_element"].get("e.bst"),
         "ledger": L.summarize_jobserver_ledger(str(path), 6),
         "decisions": (
             [c for c in decisions["by_cause"] if c["cause"] in ("idle", "no_sample")],

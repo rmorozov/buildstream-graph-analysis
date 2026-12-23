@@ -238,7 +238,8 @@ def free_of(tag: str) -> dict:
 
 class Cell:
     """One capture. `drive`: `capture` or `snapshot`; `wrapper`: a script's text in place of `bst build core.bst`; `log`:
-    whether `bst` writes to a pipe of the capture's, for `--wrapped-log`, or to its stdout; `flags`: `bst`'s own."""
+    whether `bst` writes to a pipe of the capture's, for `--wrapped-log`, or to its stdout; `flags`: `bst`'s own;
+    `plan`: a `--plan` beside the jobserver, so a Broker runs too."""
 
     def __init__(
         self,
@@ -251,6 +252,7 @@ class Cell:
         extra=(),
         log=True,
         flags=(),
+        plan=True,
         **env,
     ):
         self.where = where = pathlib.Path(tempfile.mkdtemp(prefix="cell-", dir=where))
@@ -268,21 +270,25 @@ class Cell:
             script.write_text(wrapper)
             script.chmod(0o755)
             cmd = ["./wrapper.sh"]
+        slack = where / "plan.json"
+        slack.write_text('{"elements": {"slack": {"core.bst": 0}}}')
+        plans = ["--plan", str(slack)] if plan and wrapper is None else []
         main = "t.main" if drive == "capture" else "bga_snapshot.main"
         driver = where / "driver.py"
         driver.write_text(DRIVER.format(repo=str(REPO), patch=patch, before=before, main=main))
+        pool = [] if wrapper is not None else ["--jobserver", "4"]
         if drive == "capture":
-            pool = [] if wrapper is not None else ["--jobserver", "4"]
             argv = [
                 "run",
                 *(["--wrapped-log", str(self.log)] if log else []),
                 *pool,
+                *plans,
                 *extra,
                 str(self.project),
                 str(self.out),
             ]
         else:
-            argv = ["--project", str(self.project), "--no-compare", *extra]
+            argv = ["--project", str(self.project), "--no-compare", *pool, *plans, *extra]
         self.argv = [sys.executable, str(driver), *argv, "--", *cmd]
         self.tag = "CELL_TAG=" + uuid.uuid4().hex
         self.env = {
@@ -291,7 +297,6 @@ class Cell:
             "HOME": str(where),
             "XDG_CACHE_HOME": str(where / "cache"),
             "BGA_NO_PROGRESS": "1",
-            "BGA_ADMISSION": "1",
             "CELL_TAG": self.tag.partition("=")[2],
             "CELL_MARK": str(self.mark),
             "CELL_MODE": mode,
@@ -382,7 +387,7 @@ class Cell:
 
     def books(self) -> dict:
         """Each status file the capture published, parsed: a torn one raises here."""
-        names = ("jobserver_status.json", "admission_status.json")
+        names = ("jobserver_status.json", "jobserver_broker_status.json")
         paths = [pathlib.Path(f"{self.out}.{name}") for name in names]
         return {path.name[len(self.out.name) + 1 :]: json.loads(path.read_text()) for path in paths if path.exists()}
 
@@ -516,7 +521,9 @@ def _wrong_left(cell, kind, said) -> list:
         except ValueError as torn:
             wrong.append(f"torn {path.name}: {torn}")
     if ran and kind in ("direct", "terminal", "snapshot"):  # a wrapper has no jobserver, so no status file
-        wrong += [f"no {name}" for name in ("jobserver_status.json", "admission_status.json") if name not in names]
+        wrong += [
+            f"no {name}" for name in ("jobserver_status.json", "jobserver_broker_status.json") if name not in names
+        ]
     return wrong
 
 

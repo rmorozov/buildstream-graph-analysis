@@ -62,7 +62,7 @@ def test_a_proc_that_is_not_this_processs_vouches_nothing(monkeypatch):
 
 def test_a_zombie_holder_reaped_during_its_stat_open_is_judged_gone(tmp_path, monkeypatch):
     """Seed 1009's schedule, scripted: the stat open parks, the holder is reaped there, the open finds nothing."""
-    harness = Harness(tmp_path, monkeypatch, solo=True, ceiling=10, admission=False)
+    harness = Harness(tmp_path, monkeypatch, solo=True, ceiling=10)
     holder = harness.spawn()
     harness.take(holder, 1)
     harness.acquire(holder)

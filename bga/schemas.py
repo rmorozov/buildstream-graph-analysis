@@ -6377,12 +6377,11 @@ _ANALYZE_HINTS["jobserver"] = {
                     "admission_wait_us": {
                         QUANTITY: "duration_us",
                         DIRECTION: "lower_is_better",
-                        "description": "Time the shim blocked this "
-                        "element on an admission token "
-                        "before its sandbox started; the admission token "
-                        "is the element's own slot, not a "
-                        "draw. Null when no wait was "
-                        "recorded.",
+                        "description": "Time the shim blocked this element on an admission "
+                        "token before its sandbox started; the admission "
+                        "token is the element's own slot, not a draw. Null "
+                        "when no wait was recorded; only a capture from "
+                        "before the mode was removed has one.",
                     },
                     "tokens_held_p50": {
                         QUANTITY: "count",

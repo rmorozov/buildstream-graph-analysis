@@ -27,8 +27,8 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 TOKEN_C = REPO / "tools/jobserver/client/token.c"
 DEADLINE_MS, REFILL_S, CAP = 300, 0.2, 3
 POLL_S = 0.05  # one wrapper poll budget: the slack a loaded host adds to a wake-up
-#: The syscall a held-off helper sleeps in (`run`: poll; a relay between steps: rt_sigtimedwait), by arch.
-SLEEPS = {"x86_64": {"run": {"7", "271"}, "relay": {"128"}}, "aarch64": {"run": {"73"}, "relay": {"137"}}}
+#: The syscall a held-off helper sleeps in (`run`: poll; a relay between steps: poll since UX-2672), by arch.
+SLEEPS = {"x86_64": {"run": {"7", "271"}, "relay": {"7", "271"}}, "aarch64": {"run": {"73"}, "relay": {"73"}}}
 #: Each wall-clock read an hour past the last: a clock stepped between any two reads.
 STEPPED = """#define _GNU_SOURCE
 #include <time.h>

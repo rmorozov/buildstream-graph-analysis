@@ -38,6 +38,7 @@
 #include <sys/ioctl.h>
 #include <sys/prctl.h>
 #include <sys/signalfd.h>
+#include <sys/signalfd.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/types.h>
@@ -64,6 +65,8 @@
 #define BORROW_MAX 4096L /* the most tokens an adaptive relay holds at once */
 #define SUBPOOL_FD 700 /* UX-1797: the lowest fd a `fifo:/proc/self/fd/N` sub-pool takes, below jsgate's 900 */
 #define TICK_NS 10000000L
+#define OFFER_NS INT64_C(1000000000) /* UX-2672: the longest pause between a relay's offers */
+#define OFFER_TICKS 3 /* an offer's rest: past a busy scheduler's loop, inside the patch's 0.05 s grace */
 #ifndef SYS_close_range
 #define SYS_close_range 436
 #endif
@@ -668,6 +671,9 @@ struct relay {
     int vault, own, audited, adaptive, quiet;
     long width, held, kept, cap, floor;
     int64_t want_since; /* the first step that found demand unmet, or 0 */
+    int64_t offer_at, offer_gap; /* UX-2672: no offer before the first; the pause the last one earned */
+    int offered, refused; /* ticks an offered token may still rest in the vault; the last acquire row was refused */
+    char reads[48];       /* fdinfo of the fd make reads its pool from; "" a make 4.4 on a fifo, never blocking there */
     char *bytes;
     const char *gate;
 };
@@ -747,7 +753,8 @@ static void relay_take(struct relay *r)
         return;
     g_want = 1;
     g_wait_ns = mono_ns() - r->want_since;
-    if (ledger_row("acquire", 1) != 0) { /* the token went home: the demand is still unmet, its wait runs on */
+    r->refused = ledger_row("acquire", 1) != 0;
+    if (r->refused) { /* the token went home: the demand is still unmet, its wait runs on */
         if (give_back(r->vault, &c, 1) != 0)
             say("bga: %s: 1 token could not be written back\n", g_tool);
         return;
@@ -756,6 +763,69 @@ static void relay_take(struct relay *r)
     r->bytes[r->held++] = c;
     if (give_back(r->own, &c, 1) != 0)
         relay_give(r);
+    int64_t first = mono_ns() + 2 * TICK_NS; /* make reads this copy before an offer may */
+    r->offer_at = r->offer_at > first ? r->offer_at : first;
+}
+
+/* UX-2672: a make that would block in read() of its pool reaps nothing while it waits, its children's tokens held: an
+ * offer takes the byte its pselect saw. Upstream 4.2 reads so; a flag /proc does not show is taken for one. */
+static int make_blocks(const char *fdinfo)
+{
+    char buf[256];
+    if (!*fdinfo)
+        return 0;
+    int fd = open(fdinfo, O_RDONLY | O_CLOEXEC);
+    ssize_t n = fd >= 0 ? read(fd, buf, sizeof buf - 1) : -1;
+    close(fd);
+    buf[n > 0 ? n : 0] = 0;
+    const char *flags = strstr(buf, "flags:");
+    return !flags || !(strtol(flags + 6, NULL, 8) & O_NONBLOCK);
+}
+
+/* UX-2672: a copy won from make goes home for another waiter. A refused row puts it back: the token is still held. */
+static void relay_offer(struct relay *r)
+{
+    char copy, c = r->bytes[r->held - 1];
+    if (read(r->own, &copy, 1) != 1)
+        return; /* make took it first */
+    if (ledger_row("release", 1) != 0) {
+        give_back(r->own, &copy, 1);
+        r->offer_at = mono_ns() + OFFER_NS;
+        return;
+    }
+    r->held--;
+    r->offered = OFFER_TICKS;
+    if (give_back(r->vault, &c, 1) != 0) {
+        say("bga: %s: 1 token could not be written back\n", g_tool);
+        r->kept++;
+    }
+}
+
+/* One tick, cut short by `other`: 1 when it is readable. make's returned tokens never pass the vault, so with that
+ * empty the relay waits on make's pool too, as a client would, and offers what it wins; the offer rests there for up to
+ * OFFER_TICKS. Taken: the next one the sooner the more this relay holds. Left: nobody waits, and the pause doubles. */
+static int relay_tick(struct relay *r, int other)
+{
+    int due = !r->offered && r->held > 0 && mono_ns() >= r->offer_at && readable(r->vault) == 0;
+    if (due && make_blocks(r->reads)) { /* at its start a make has not set the flag yet */
+        r->offer_at = mono_ns() + OFFER_NS / 16;
+        due = 0;
+    }
+    int short_of = !r->offered && r->want_since && !r->refused;
+    struct pollfd p[3] = {{other, POLLIN, 0}, {due ? r->own : -1, POLLIN, 0}, {short_of ? r->vault : -1, POLLIN, 0}};
+    int ready = poll(p, 3, (int)(TICK_NS / 1000000));
+    if (r->offered) {
+        int64_t twice = r->offer_gap * 2;
+        int taken = readable(r->vault) == 0;
+        if (!taken && --r->offered > 0)
+            return ready > 0 && p[0].revents != 0;
+        r->offer_gap = taken ? OFFER_NS / (r->held + 1) : twice < OFFER_NS ? twice : OFFER_NS;
+        r->offer_at = mono_ns() + r->offer_gap;
+        r->offered = 0;
+    } else if (ready > 0 && p[1].revents & POLLIN) {
+        relay_offer(r);
+    }
+    return ready > 0 && p[0].revents != 0;
 }
 
 /* Demand is the child pipe emptied: at most one idle token there, at most N-1 held unless borrowing. */
@@ -978,7 +1048,7 @@ static int relay_uncapped(char **cmd, const char *path, const sigset_t *old, con
 /* `relay N`: a sub-pool of N-1 slots backed by the parent pool, one ledger row per parent token. */
 static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset_t *old, const struct sigaction *chld)
 {
-    struct relay r = {-1, -1, 0, 1, 0, 0, 0, 0, 0, 0, 0, NULL, NULL};
+    struct relay r = {.vault = -1, .own = -1, .adaptive = 1, .offer_gap = OFFER_NS / 16};
     const char *argv0 = NULL;
     int i = 3, fifo = 0, sub = -1;
     if (argc < 3 || parse_int(argv[2], argv[2] + strlen(argv[2]), CAP_MAX, &r.width) || r.width < 2)
@@ -1125,17 +1195,23 @@ static int relay_main(int argc, char **argv, const sigset_t *catch, const sigset
         close(life[1]);
     if (child < 0 && !sig)
         say("bga: %s: cannot fork: %s\n", g_tool, strerror(errno));
+    if (sub < 0)
+        snprintf(r.reads, sizeof r.reads, "/proc/%ld/fdinfo/%d", (long)child, p[0]);
+    int woken = above_stdio(signalfd(-1, catch, SFD_CLOEXEC | SFD_NONBLOCK)); /* -1: a signal waits out its tick */
     while (child > 0) {
-        struct timespec tick = {0, TICK_NS};
-        int s = sigtimedwait(catch, NULL, &tick);
+        struct timespec now = {0, 0};
+        relay_tick(&r, woken);
+        int s = sigtimedwait(catch, NULL, &now);
         if (s > 0 && s != SIGCHLD) {
             sig = sig ? sig : s;
             kill(child, s);
         }
         if (reap(child, WNOHANG, &status) == child)
             break;
-        relay_step(&r);
+        if (!r.offered)
+            relay_step(&r);
     }
+    close(woken);
     int late = relay_handoff(&r, life[0], catch);
     sig = sig ? sig : late ? late : pending(catch);
     if (sig)
@@ -1183,7 +1259,7 @@ static int fd_arg(const char *s, long *out)
  * copies read back, the `attached` row, done closed on the stop byte (else at exit), then relay_tail. */
 static int attach_main(int argc, char **argv, const sigset_t *catch)
 {
-    struct relay r = {.vault = -1, .own = -1, .width = 1};
+    struct relay r = {.vault = -1, .own = -1, .width = 1, .offer_gap = OFFER_NS / 16};
     const char *spec = NULL, *mode = getenv("BST_TRACE_JOBSERVER_SUBPOOL");
     long ctl = -1, done = -1, life = -1;
     int ar = -1, aw = -1, fed = 0;
@@ -1257,11 +1333,15 @@ static int attach_main(int argc, char **argv, const sigset_t *catch)
     if (done >= 0 && write((int)done, "r", 1) != 1)
         return 2; /* the gate gave up on us: it sends no `+`, so nothing is held */
 
+    const char *made = getenv("BGA_JSGATE_MAKE"); /* `pid:start:t[:r,w]`: no r is a make 4.4's fifo */
+    long pid = 0, rfd = -1;
+    int named = made ? sscanf(made, "%ld:%*[0-9]:%*[0-9]:%ld", &pid, &rfd) : 0;
+    if (named != 1)
+        snprintf(r.reads, sizeof r.reads, "/proc/%ld/fdinfo/%ld", pid, rfd);
     int stop = 0, sig = 0;
     while (!stop) {
-        struct pollfd p = {(int)ctl, POLLIN, 0};
         char buf[256];
-        if (poll(&p, 1, TICK_NS / 1000000) > 0) {
+        if (relay_tick(&r, (int)ctl)) {
             ssize_t k = read((int)ctl, buf, sizeof buf);
             long plus = 0;
             if (k == 0 || (k < 0 && errno != EINTR && errno != EAGAIN))
@@ -1280,11 +1360,11 @@ static int attach_main(int argc, char **argv, const sigset_t *catch)
         }
         if (!stop && (sig = pending(catch)) != 0)
             stop = -1;
-        if (!stop && r.vault >= 0 && r.width >= 2)
+        if (!stop && !r.offered && r.vault >= 0 && r.width >= 2)
             relay_step(&r);
     }
     long back = relay_readback(&r); /* our copies make returned, never a byte of its own seed */
-    const char *made = getenv("BGA_JSGATE_MAKE"); /* a `+` read: the gate took our `r`, and a vault fed its make */
+    /* a `+` read: the gate took our `r`, and a vault fed its make */
     if (fed && r.vault >= 0 && made && *made && strlen(made) < 64 && strspn(made, "0123456789:,") == strlen(made)) {
         const char *rows = g_ledger;
         g_make = made;

@@ -821,7 +821,7 @@ def _holder_gone(path, deadline=10.0):
         time.sleep(0.02)
 
 
-def _walk(tmp_path, helper, make44, fault=None, width=4, style="pipe"):
+def _walk(tmp_path, helper, make44, fault=None, width=4, style="pipe", cmd=None):
     """UX-1797: `procfd` hands make `fifo:/proc/self/fd/N`; its sites start at the dup. Each run leaves its private
     TMPDIR empty, and a late make 4.4 on the MAKEFLAGS a recipe saw ends inside 10 s."""
     os.mkfifo(tmp_path / "vault")
@@ -839,7 +839,18 @@ def _walk(tmp_path, helper, make44, fault=None, width=4, style="pipe"):
     }
     names = {os.path.realpath(tmp_path / "vault"): "vault", os.path.realpath(ledger): "ledger"}
     styled = ["--style", "fifo"] if style == "procfd" else []
-    argv = [helper, "relay", str(width), "--mode", "ceiling", *styled, "--argv0", "make", "--", str(make44 / "make")]
+    argv = [
+        helper,
+        "relay",
+        str(width),
+        "--mode",
+        "ceiling",
+        *styled,
+        "--argv0",
+        "make",
+        "--",
+        *(cmd or [str(make44 / "make")]),
+    ]
     begin = " subpool" if style == "procfd" else " vault"
     run = token_fault.trace([*argv, "-s"], env, names, fault, cwd=tmp_path, begin=begin)
     _holder_gone(tmp_path / "vault")  # UX-2059: a detached holder's tokens and rows land after the relay's exit
@@ -926,7 +937,7 @@ def test_a_seeded_fault_at_a_relay_step_keeps_the_books(
         return
     assert len(vault) + _open(rows) == len(SEED), f"read != given back + open rows: {where}"
     refused = fault[1] in ("ENOSPC", "short") and fault[0][0] == "write ledger release"
-    assert _open(rows) == (1 if refused else 0), where
+    assert _open(rows) <= (1 if refused else 0), where  # UX-2672: an offer's refused row is closed by a later one
     if fault[1] in token_fault.CATCHABLE:
         assert run.returncode == -token_fault.signum(fault[1]), f"the held signal is not its death: {where}"
 

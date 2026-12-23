@@ -50,3 +50,25 @@ A vfork child: its creator is stopped.
 ## Acceptance Test
 
 The clone case loses no path that the log does not count.
+
+## Outcome (round 280, 2026-12-23) — 🟢 Done
+
+**Premise:** held; and the sharer's directory was joined to its creator's relative paths, which the row did not know.
+
+### The gap and the close, measured
+
+```text
+5 runs of 2 x 2,000 opens, one storage          main                               here
+absolute                                        1,031 of 20,000 lost               0
+relative, from two directories                  11,736 lost, 8,714 nobody opened   0, 0
+100 sharers killed in the hook, then an open    logged in 63 of 100 runs           100 of 100 (`UX-1786`)
+```
+
+### Mutations verified red and reverted
+
+| mutation | reddened |
+|---|---|
+| the flag back | `test_two_processes_on_one_storage_are_both_recorded` |
+| the cwd cached | the same, `[relative]` |
+
+**Deviation:** `chdir` and `fchdir` are interposed no more: the kernel is asked at each relative open.

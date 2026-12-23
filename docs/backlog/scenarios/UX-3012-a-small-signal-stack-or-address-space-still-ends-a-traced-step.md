@@ -63,3 +63,31 @@ A stack the program itself overflows.
 ## Acceptance Test
 
 A handler that opens a relative path on 8,192 bytes exits 0.
+
+## Outcome (round 280, 2026-12-23) — 🟢 Done
+
+**Premise:** held.
+
+### The gap and the close, measured
+
+Bytes of signal stack past the kernel's own frame (some 3.4 KiB here, AVX-512), in steps of 64, `--trace-opens` on and off:
+
+```text
+                          main             here
+a relative open           7,488 / 192      384 / 192
+a leave                   4,160 / 3,712    1,280 / 1,280
+```
+
+`put` against `snprintf`: 0 differences in 3,000,000 random calls of the formats the hook uses.
+
+### Mutations verified red and reverted
+
+| mutation | reddened |
+|---|---|
+| always the stack; a page kept; the names bound late | `test_a_relative_path_and_a_leave_need_no_more_stack_than_an_absolute_path` |
+| no page, no path | `test_more_openers_than_pages_lose_no_relative_path[page]` |
+| libc's `snprintf`; libc's `strlen` | `test_a_program_that_opens_a_file_in_a_libc_name_of_its_own_lives` |
+| linked `-z now` | `test_a_program_that_exports_an_ifunc_the_hook_calls_starts` |
+
+**Deviation:** v1 linked the hook `-z now`; the code pass found that it ends a program that exports an IFUNC (exit 127), so the
+constructor calls the names instead.

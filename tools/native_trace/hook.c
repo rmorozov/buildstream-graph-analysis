@@ -88,7 +88,6 @@
 #include <signal.h>
 #include <stdlib.h>
 #include <sys/mman.h>
-#include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -192,8 +191,8 @@ static open_fn g_real_open64 = NULL;
 static openat_fn g_real_openat = NULL;
 static openat_fn g_real_openat64 = NULL;
 
-static int write_out(struct window *w);
-static void write_block(struct window *w, char *lines, size_t used);
+static int write_out(struct window *w, int last);
+static void write_block(struct window *w, char *lines, size_t used, int last);
 static void write_alone(struct window *w, unsigned long h, const char *path, size_t len);
 static void place_window(void);
 
@@ -333,7 +332,7 @@ static int has_left(struct window *w) {
 static void count(struct window *w, unsigned *counter) {
     __atomic_fetch_add(counter, 1u, __ATOMIC_SEQ_CST);
     if (has_left(w) && g_trace_log != NULL) {
-        write_block(w, w->arena, 0);
+        write_block(w, w->arena, 0, 0);
     }
 }
 
@@ -369,7 +368,7 @@ static void record_path(struct window *w, const char *path) {
         kept = !has_left(w) && keep_line(w, h, path, len);
         full = !kept && !has_left(w);
         __atomic_store_n(&w->busy, 0, __ATOMIC_RELEASE);
-        full = full && pass == 0 && write_out(w);
+        full = full && pass == 0 && write_out(w, 0);
     }
     if (!kept || has_left(w)) {
         write_alone(w, h, path, len);
@@ -968,9 +967,14 @@ static int frame_argv(char *out, size_t cap, size_t *len) {
 #define XFSZ_BIT (1ULL << (SIGXFSZ - 1))
 #define FAULT_BITS (1ULL << (SIGSYS - 1) | 1ULL << (SIGSEGV - 1) | 1ULL << (SIGBUS - 1) | 1ULL << (SIGILL - 1) | \
                     1ULL << (SIGFPE - 1) | 1ULL << (SIGTRAP - 1))
+struct in_block {
+    char *at;
+    int level;
+};
 struct held_signals {
     uint64_t old;
-    int outer, let, held, was_pending, saved_errno;
+    int held, was_pending, saved_errno;
+    struct in_block outer;
 };
 
 static void hold_signals(struct held_signals *h) {
@@ -999,101 +1003,80 @@ static void release_signals(const struct held_signals *h) {
     }
 }
 
-/* UX-3010: this storage is in a block, asking for its calls or making them. A handler that jumped leaves it set, so
- * it decides nothing alone. Volatile: glibc says `syscall` never comes back into this file, and a trap does. */
-static __thread volatile int t_in_block = 0;
+/* UX-3010: the block this storage is in, by its frame, or was in when a handler jumped. Volatile: glibc says
+ * `syscall` never comes back into this file, and a trap does. */
+static __thread volatile struct in_block t_in_block;
+enum { AT_THE_MASK = 9 }; /* the level while the mask is asked for or held: a trap there is asked nothing more */
+#ifndef SIGNAL_FRAME
+#define SIGNAL_FRAME 512 /* a handler's frame is further down than this: the kernel saves the registers between */
+#endif
 
-enum { IN_BLOCK = 1, ASKING_FOR_A_FILTER };
-
-static void let_sigsys(int how) {
-    uint64_t only = 1ULL << (SIGSYS - 1);
-    syscall(SYS_rt_sigprocmask, how, &only, NULL, sizeof(only));
+static void set_block(const struct in_block *b) {
+    t_in_block.level = b->level;
+    t_in_block.at = b->at;
 }
 
-/* Whether no filter is on this thread: `prctl` answers 0 to that question and -1 to one nobody knows. */
-static int no_filter(void) {
-    return syscall(SYS_prctl, PR_GET_SECCOMP, 0L, 0L, 0L, 0L) == 0 && syscall(SYS_prctl, -1L, 0L, 0L, 0L, 0L) == -1;
-}
-
-/* Before any call a filter may trap; 0 when a trap might end the program or never end, and then nothing is called. The
- * trap's handler is entered as if it had not blocked SIGSYS, for the kernel ends a program that blocks a trap it has a
- * handler for. A second time only with proof: a block that finds itself in a block is that handler's, or past a jump
- * out of one, and with no filter there was no trap. */
-static int enter_block(struct held_signals *h) {
+/* Whether a block may be tried from the frame `h`, which it is then in. One that finds another is a handler that
+ * interrupted it, perhaps for a trap; or past a jump, from a frame no lower; or another process on this storage. A
+ * trap's handler has SIGSYS blocked, and one more trap would end the program; with SA_NODEFER it goes one deeper.
+ * `last`: the process leaves the window behind, and a block refused now would lose it whole. */
+static int enter_block(struct held_signals *h, int last) {
+    struct in_block here = {.at = (char *)h, .level = 1}, was = {t_in_block.at, t_in_block.level};
     uint64_t mask = 0;
-    long action[8] = {0}; /* the kernel's struct: the handler, then the flags */
-    int in = t_in_block;
-    h->saved_errno = errno;
-    h->outer = in;
-    syscall(SYS_rt_sigprocmask, SIG_BLOCK, NULL, &mask, sizeof(mask));
-    int blocked = (mask >> (SIGSYS - 1) & 1) != 0;
-    int handled = (blocked || in) && syscall(SYS_rt_sigaction, SIGSYS, NULL, action, sizeof(mask)) == 0 &&
-                  action[0] != (long)SIG_DFL && action[0] != (long)SIG_IGN;
-    h->let = blocked && handled;
-    if (in && handled && (blocked || (action[1] & SA_NODEFER) != 0)) {
-        if (in == ASKING_FOR_A_FILTER) {
+    h->outer = was;
+    if (was.at != NULL && !last) {
+        int above = here.at + SIGNAL_FRAME > was.at;
+        here.level = above ? 1 : was.level + 1;
+        if (here.level > 2) {
             return 0;
         }
-        t_in_block = ASKING_FOR_A_FILTER;
-        if (h->let) {
-            let_sigsys(SIG_UNBLOCK);
-        }
-        int none = no_filter();
-        if (h->let) {
-            let_sigsys(SIG_BLOCK);
-        }
-        t_in_block = in;
-        if (!none) {
+        set_block(&(struct in_block){here.at, AT_THE_MASK});
+        if (syscall(SYS_rt_sigprocmask, SIG_BLOCK, NULL, &mask, sizeof(mask)) != 0 || (mask >> (SIGSYS - 1) & 1) != 0) {
+            set_block(&was);
             return 0;
         }
-        h->outer = 0;
+        if (above) {
+            h->outer.at = NULL;
+        }
     }
-    t_in_block = IN_BLOCK;
-    if (h->let) {
-        let_sigsys(SIG_UNBLOCK);
-    }
+    set_block(&here);
     return 1;
-}
-
-static void leave_block(struct held_signals *h) {
-    t_in_block = h->outer;
-    if (h->let) {
-        let_sigsys(SIG_BLOCK);
-    }
-    errno = h->saved_errno;
 }
 
 static void lost_without_a_call(void);
 #define LOG_FLAGS (O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC)
 
-/* In a block, each call it makes is asked first in a form that does nothing and fails, so a filter that traps one enters
- * its handler under the program's own mask; one that answers an open or a write is believed in nothing. */
+/* Each call a block makes is asked first in a form that does nothing and fails, so a filter that traps one enters its
+ * handler under the program's own mask; one that answers an open or a write is believed in nothing. */
 static int hold_block(struct held_signals *h, long nr) {
     syscall(SYS_close, -1);
     if (syscall(SYS_openat, AT_FDCWD, "", LOG_FLAGS, 0644) != -1 || syscall(nr, -1, NULL, 0L) != -1) {
         return 0;
     }
+    int level = t_in_block.level;
+    t_in_block.level = AT_THE_MASK;
     hold_signals(h);
+    t_in_block.level = level;
     return 1;
 }
 
-/* Every block of paths goes between these two, its write by `writev`. 0 when it must not be tried: the caller says so. */
-static int begin_block(struct held_signals *h) {
-    if (!enter_block(h)) {
-        errno = h->saved_errno;
-        return 0;
+/* Every block of paths goes between these two. 0 when it must not be tried: the caller says so. */
+static int begin_block(struct held_signals *h, int last) {
+    h->saved_errno = errno;
+    if (enter_block(h, last)) {
+        if (hold_block(h, SYS_writev)) {
+            return 1;
+        }
+        set_block(&h->outer);
     }
-    if (!hold_block(h, SYS_writev)) {
-        leave_block(h);
-        return 0;
-    }
-    return 1;
+    errno = h->saved_errno;
+    return 0;
 }
 
 static void end_block(struct held_signals *h) {
-    t_in_block = h->outer; /* before a held signal's handler may jump */
+    set_block(&h->outer); /* before a held signal's handler may jump */
     release_signals(h);
-    leave_block(h);
+    errno = h->saved_errno;
 }
 
 /* Every write the hook makes to the log, in a block. */
@@ -1111,8 +1094,7 @@ static int open_log(void) {
 
 static int g_single = 0; /* write_end: the caller is its group's only thread, so its leader */
 
-/* In a block: `h` is entered, for composing the line makes calls a filter may trap too. */
-static void write_trace_line(struct held_signals *h, const char *event, int with_rusage) {
+static void write_trace_line(const char *event, int with_rusage) {
     if (g_trace_log == NULL) {
         return;
     }
@@ -1195,16 +1177,22 @@ static void write_trace_line(struct held_signals *h, const char *event, int with
             len += sizeof(cut) - 1;
         }
     }
-    if (len > 0 && hold_block(h, SYS_write)) {
+    struct held_signals h;
+    int saved = errno;
+    enter_block(&h, 1);
+    int held = len > 0 && hold_block(&h, SYS_write);
+    if (held) {
         int fd = open_log();
         if (fd >= 0) {
-            write_log(h, fd, &(struct iovec){line, len}, 1);
+            write_log(&h, fd, &(struct iovec){line, len}, 1);
             syscall(SYS_close, fd);
         }
-        release_signals(h);
-    } else {
-        lost_without_a_call();
     }
+    set_block(&h.outer);
+    if (held) {
+        release_signals(&h);
+    }
+    errno = saved;
 }
 
 /* UX-1241: a path another process of this sandbox already wrote is not
@@ -1429,12 +1417,12 @@ static int can_write(void) {
 }
 
 /* A block that stores nothing in the window: a snapshot of its arena, or its counters alone. */
-static void write_block(struct window *w, char *lines, size_t used) {
+static void write_block(struct window *w, char *lines, size_t used, int last) {
     struct held_signals h;
     if (!can_write()) {
         return;
     }
-    if (begin_block(&h)) {
+    if (begin_block(&h, last)) {
         write_lines(&h, w, 1, lines, used, 0);
         end_block(&h);
     } else {
@@ -1444,14 +1432,14 @@ static void write_block(struct window *w, char *lines, size_t used) {
 
 static void write_snapshot(struct window *w) {
     if (w != NULL && opens_pending(w)) {
-        write_block(w, w->arena, __atomic_load_n(&w->arena_used, __ATOMIC_SEQ_CST));
+        write_block(w, w->arena, __atomic_load_n(&w->arena_used, __ATOMIC_SEQ_CST), 1);
     }
 }
 
 /* Writes the window and empties it, every signal held till its lock is given back; 0 when another thread has it. */
-static int write_out(struct window *w) {
+static int write_out(struct window *w, int last) {
     struct held_signals h;
-    if (!can_write() || !begin_block(&h)) {
+    if (!can_write() || !begin_block(&h, last)) {
         return 0;
     }
     int taken = take_window(w);
@@ -1488,7 +1476,7 @@ static void write_alone(struct window *w, unsigned long h, const char *path, siz
     }
     int landed = g_seen != NULL && seen(h, 0);
     struct held_signals held;
-    if (!landed && begin_block(&held)) {
+    if (!landed && begin_block(&held, 0)) {
         landed = write_lines(&held, w, 1, (char *)path, len, 1);
         if (landed && g_seen != NULL) {
             seen(h, 1);
@@ -1710,7 +1698,7 @@ static void leave_window(void) {
             __atomic_fetch_add(&w->left, 1, __ATOMIC_SEQ_CST); /* before the write: who opens later writes it itself */
             int out = !opens_pending(w);
             if (!out) {
-                out = write_out(w);
+                out = write_out(w, 1);
             }
             if (!out) {
                 write_snapshot(w); /* another thread's, and it may die with the process before it writes */
@@ -1742,10 +1730,10 @@ static int g_threaded = 0;
 static __thread int t_exiting = 0;
 
 /* One END per image, by whichever of `_exit` and the destructor exchanges first; a loser never waits. */
-static void write_end(struct held_signals *h, int single) {
+static void write_end(int single) {
     if (!__atomic_exchange_n(&g_end_taken, 1, __ATOMIC_ACQ_REL)) {
         g_single = single;
-        write_trace_line(h, "END", 1);
+        write_trace_line("END", 1);
     }
 }
 
@@ -1786,15 +1774,12 @@ int pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)
 /* A vfork child that leaves without exec hands its window back too; a raw exit_group, since dlsym takes locks the
  * parent's other threads may hold. */
 void _exit(int status) {
-    struct held_signals h;
-    if (g_trace_log != NULL && is_mine(MARK_PROCESS, g_pid) && !t_exiting && enter_block(&h)) {
-        t_exiting = 1;
+    if (g_trace_log != NULL && is_mine(MARK_PROCESS, g_pid) && !t_exiting++) {
         if (!__atomic_load_n(&g_threaded, __ATOMIC_ACQUIRE) && alone()) {
-            write_end(&h, 1);
+            write_end(1);
         } else {
             t_exiting = 0; /* a CLONE_VM child shares this TLS: its refusal must not spend its parent's turn */
         }
-        leave_block(&h);
     }
     leave_window();
     for (;;) {
@@ -2025,11 +2010,7 @@ __attribute__((constructor)) static void bst_trace_start(void) {
     if (g_trace_log != NULL) {
         read_start();
     }
-    struct held_signals h;
-    if (g_trace_log != NULL && enter_block(&h)) {
-        write_trace_line(&h, "START", 0);
-        leave_block(&h);
-    }
+    write_trace_line("START", 0);
     if (g_trace_log != NULL) {
         int saved = errno;
         __atomic_store_n(&g_began_ok, take_snap(&g_began, 1), __ATOMIC_RELEASE);
@@ -2038,12 +2019,9 @@ __attribute__((constructor)) static void bst_trace_start(void) {
 }
 
 __attribute__((destructor)) static void bst_trace_end(void) {
-    struct held_signals h;
-    if (g_trace_log != NULL && is_mine(MARK_PROCESS, g_pid) && !t_exiting && enter_block(&h)) { /* UX-1620: a fork child that exits writes no END */
-        t_exiting = 1;
+    if (g_trace_log != NULL && is_mine(MARK_PROCESS, g_pid) && !t_exiting++) { /* UX-1620: a fork child that exits writes no END */
         /* not pid 1: a CLONE_VM|CLONE_NEWPID child, pid 1 too, would write its parent's words */
-        write_end(&h, !__atomic_load_n(&g_threaded, __ATOMIC_ACQUIRE) && g_pid != 1 && one_thread());
-        leave_block(&h);
+        write_end(!__atomic_load_n(&g_threaded, __ATOMIC_ACQUIRE) && g_pid != 1 && one_thread());
     }
     leave_window();
 }

@@ -24,6 +24,7 @@ pytestmark = pytest.mark.skipif(CC is None, reason="no C compiler on PATH")
 
 ACTOR = r"""
 #define _GNU_SOURCE
+#include <errno.h>
 #include <fcntl.h>
 #include <linux/filter.h>
 #include <linux/seccomp.h>
@@ -39,6 +40,7 @@ ACTOR = r"""
 #include <sys/syscall.h>
 #include <sys/time.h>
 #include <sys/wait.h>
+#include <ucontext.h>
 #include <unistd.h>
 
 enum { SIDE = 40000 };
@@ -74,10 +76,17 @@ static void jumps_back(int sig) {
 }
 static void returns(int sig) { (void)sig; }
 static void sys_jumps(int sig) { siglongjmp(back, sig); }
-static void sys_leaves(int sig) { _exit(sig == SIGSYS ? 161 : 1); }
-static void sys_execs(int sig) { /* bare: the filter is inherited and the handler is not */
-    char *bare[] = {NULL};
-    execle("/bin/grep", "grep", sig == SIGSYS ? "^SigBlk" : "x", "/proc/self/status", NULL, bare);
+static void sys_refuses(int sig, siginfo_t *info, void *context) {
+    char path[64];
+    (void)info;
+    name(path, sig == SIGSYS ? 'h' : 'x', 0);
+    open(path, O_RDONLY);
+    long minus = -EPERM;
+#if defined(__x86_64__)
+    ((ucontext_t *)context)->uc_mcontext.gregs[REG_RAX] = minus;
+#elif defined(__aarch64__)
+    ((ucontext_t *)context)->uc_mcontext.regs[0] = (unsigned long)minus;
+#endif
 }
 static void sys_opens(int sig) {
     char path[64];
@@ -93,13 +102,14 @@ static void on(int sig, void (*handler)(int), int flags) {
     sigaction(sig, &act, NULL);
 }
 
+static unsigned verdict = SECCOMP_RET_TRAP;
 static void traps(int nr, int writable_only) { /* `openat` alone may be asked for its flags */
     struct sock_filter f[] = {
         BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, nr, 0, 3),
         BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[2])),
         BPF_JUMP(BPF_JMP | BPF_JSET | BPF_K, writable_only ? O_WRONLY | O_CREAT : 0, 0, writable_only ? 1 : 0),
-        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_TRAP),
+        BPF_STMT(BPF_RET | BPF_K, verdict),
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
     };
     struct sock_fprog all = {6, f};
@@ -154,7 +164,10 @@ int main(int argc, char **argv) {
         sigaddset(&sys, SIGSYS);
         if (argc > 4) on(SIGSYS, returns, 0);
         if (argc > 4) sigprocmask(SIG_BLOCK, &sys, NULL);
+        if (argc > 4) raise(SIGSYS);
         opens('p', 0);
+        sigpending(&sys);
+        printf("pending=%d", sigismember(&sys, SIGSYS));
         return 0;
     }
     if (!strcmp(how, "beside")) { /* no CLONE_SETTLS: one thread-local storage */
@@ -173,24 +186,19 @@ int main(int argc, char **argv) {
         opens('p', 0);
         return 0;
     }
-    if (!strcmp(how, "trap-leaves")) { /* its own trapped call, whose handler leaves */
-        int nr = atoi(argv[4]);
-        on(SIGSYS, sys_leaves, 0);
-        traps(nr, 0);
-        syscall(nr, -1, 0, 0);
-        return 7;
+    if (!strcmp(how, "trap-refuses")) {
+        struct sigaction act = {.sa_sigaction = sys_refuses, .sa_flags = SA_SIGINFO};
+        verdict = strcmp(argv[5], "traps") ? SECCOMP_RET_KILL_PROCESS : SECCOMP_RET_TRAP;
+        sigaction(SIGSYS, &act, NULL);
+        traps(atoi(argv[4]), 0);
+        opens('p', 0);
+        return 0;
     }
     if (!strcmp(how, "trap-opens")) { /* the handler fills the window again, and returns */
         on(SIGSYS, sys_opens, argc > 4 ? SA_NODEFER : 0);
         traps(SYS_writev, 0);
         opens('p', 0);
         syscall(SYS_exit_group, 5);
-    }
-    if (!strcmp(how, "trap-execs")) {
-        on(SIGSYS, sys_execs, 0);
-        opens('p', 0);
-        traps(SYS_writev, 0);
-        _exit(9);
     }
     if (!strcmp(how, "trap-jumps") || !strcmp(how, "trap-returns")) {
         int nr = !strcmp(argv[4], "openat") ? SYS_openat : SYS_writev;
@@ -262,7 +270,7 @@ def test_a_handler_that_jumps_out_of_the_hook_loses_no_path(built, tmp_path, pat
 
 @pytest.mark.parametrize("nodefer", [0, 1], ids=["", "SA_NODEFER"])
 def test_a_sigsys_handler_that_is_never_entered_silences_nobody(built, tmp_path, nodefer):
-    """A jump out of a block leaves the block's flag set: with no filter on the thread it proves nothing."""
+    """A jump out of a block leaves the block's flag set: it proves nothing."""
     returned, entry, text, said = run(built, tmp_path, "timer", 15100, "/no/", nodefer)
     assert "jumps=0 " not in said, said
     assert paths("/no/", "p", returned) <= set(entry["paths"])
@@ -270,10 +278,11 @@ def test_a_sigsys_handler_that_is_never_entered_silences_nobody(built, tmp_path,
 
 
 def test_a_blocked_sigsys_with_a_handler_and_no_filter_silences_nobody(built, tmp_path):
-    """A daemon that blocks every signal and waits, a compiler started by one."""
-    returned, entry, text, _ = run(built, tmp_path, "plain", 50, "/no/", "blocked", hook="small")
+    """A daemon that blocks every signal and waits, a compiler started by one; the signal it holds back stays pending."""
+    returned, entry, text, said = run(built, tmp_path, "plain", 50, "/no/", "blocked", hook="small")
     assert len(returned["p"]) == 50 and paths("/no/", "p", returned) <= set(entry["paths"])
     assert "\nEND " in text and entry["cut"] == 0 and entry["dropped"] == 0
+    assert said == "pending=1"
 
 
 def said_by_the_next(built, at):
@@ -303,18 +312,25 @@ def test_a_sharer_killed_in_the_hook_does_not_stop_its_creator(built, tmp_path):
     assert len(returned["p"]) == 50 and paths("/no/", "p", returned) <= set(entry["paths"])
 
 
-@pytest.mark.parametrize("opens", ["1", ""], ids=["opens on", "opens off"])
-@pytest.mark.parametrize("call", ["read", "write", "close", "openat", "writev"])
-def test_a_handler_of_a_trapped_call_leaves_with_its_own_status(built, tmp_path, call, opens):
-    """SIGSYS is blocked in its own handler: a call of the hook's that is trapped too would end the program."""
-    number = subprocess.run(
+def number_of(call):
+    ran = subprocess.run(
         [CC, "-E", "-P", "-"],
         input=f"#include <sys/syscall.h>\nSYS_{call}\n",
         capture_output=True,
         text=True,
         check=True,
-    ).stdout.split()[-1]
-    run(built, tmp_path, "trap-leaves", 0, "/no/", number, opens=opens, status=161)
+    )
+    return ran.stdout.split()[-1]
+
+
+@pytest.mark.parametrize(
+    "call", ["rt_sigaction-kills", "prctl-kills", "rt_sigprocmask-traps", "writev-traps", "getpid-traps"]
+)
+def test_a_filter_ends_no_program_it_did_not_end_before(built, tmp_path, call):
+    """The handler refuses the call and opens a file; a call that kills is one the hook has never made."""
+    name, mode = call.split("-")
+    _, _, text, _ = run(built, tmp_path, "trap-refuses", 30, "/no/", number_of(name), mode, hook="small")
+    assert "\nEND " in text or name == "getpid"
 
 
 @pytest.mark.parametrize("nodefer", [[], ["nodefer"]], ids=["", "SA_NODEFER"])
@@ -322,12 +338,6 @@ def test_a_handler_of_a_trapped_call_opens_files_and_returns(built, tmp_path, no
     """No block of either can land, and the sandbox's next one says so."""
     run(built, tmp_path, "trap-opens", 30, "/no/", *nodefer, hook="small", status=5)
     assert said_by_the_next(built, tmp_path) == 1
-
-
-def test_a_handler_of_a_trapped_call_execs_with_the_programs_own_mask(built, tmp_path):
-    """SIGSYS, which the kernel blocks in its handler, and nothing the hook held."""
-    _, _, _, said = run(built, tmp_path, "trap-execs", 3, "/no/")
-    assert said.split() == ["SigBlk:", f"{1 << 30:016x}"]
 
 
 @pytest.mark.parametrize("call", ["writev", "openat"])

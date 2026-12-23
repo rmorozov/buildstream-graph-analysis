@@ -275,7 +275,7 @@ def check_root_spanning_sources(project_dir: Optional[str] = None) -> dict:
 #: UX-3013: every system call `tools/native_trace/hook.c` may make in the program it watches. Its guard reads the source.
 HOOK_CALLS = (
     ("a traced program", "clock_gettime close exit_group fstat getpid getppid getrandom getrusage madvise mmap munmap "
-     "openat prctl read rt_sigaction rt_sigpending rt_sigprocmask rt_sigtimedwait stat write"),
+     "openat read rt_sigpending rt_sigprocmask rt_sigtimedwait stat write"),
     ("with opens recorded, also", "fallocate getcwd getdents64 kcmp kill mknodat newfstatat readlink readlinkat writev"),
 )  # fmt: skip
 

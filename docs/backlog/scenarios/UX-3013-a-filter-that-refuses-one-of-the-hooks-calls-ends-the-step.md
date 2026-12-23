@@ -55,3 +55,22 @@ A filter that kills on `openat`.
 ## Acceptance Test
 
 The musl case keeps its exit, or `bga doctor` names the calls.
+
+## Outcome (round 280, 2026-12-23) — 🟢 Done
+
+**Premise:** held; the row asked for either half, and the hook cannot do its work without the calls, so they are said.
+
+### The gap and the close, measured
+
+`bga doctor` has a line `hook-calls` with the calls of any traced step and those `--trace-opens` adds; main has none. The guard
+holds the list to the hook's `SYS_` names and to the libc names its library binds, and a step without opens lives under a filter
+that kills on the second list.
+
+### Mutations verified red and reverted
+
+| mutation | reddened |
+|---|---|
+| the list forgets `getcwd`; a call moved to the wrong line | `test_every_raw_call_in_the_source_is_named` |
+| the list forgets `kill` | the same |
+
+**Deviation:** the musl case still ends with 159, as the Acceptance Test's second half allows.

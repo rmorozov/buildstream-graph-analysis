@@ -122,6 +122,7 @@ class Vault:
 
     floor = None  # UX-2670: the builds that take a token without waiting for the makes; None, all of them
     scarce = None  # UX-2670: the fd of the controller's one byte: `0`, the floor holds; else memory binds, no floor
+    waits = None  # UX-2760: the fd of the byte the relays read: `1` while a ready build under the floor has no token
 
     def __init__(self, fd, ledger=None, audited=False, identity=None, tickets=None):
         self.fd, self.ledger, self.audited, self.tickets = fd, ledger, audited, tickets
@@ -138,6 +139,7 @@ class TokenResources:
         self.tickets = getattr(vault, "tickets", None)  # UX-2221
         self.floor = self._kept = getattr(vault, "floor", None) or sys.maxsize
         self.scarce = getattr(vault, "scarce", None)
+        self.waits, self._waiting, self._said, self._telling = getattr(vault, "waits", None), False, False, False
         self.ledger, self.audited, self.pid, self.start, self.fifo = (
             vault.ledger,
             vault.audited,
@@ -166,6 +168,21 @@ class TokenResources:
             if os.pread(self.scarce, 1, 0) == b"0":
                 self.floor = self._kept
 
+    def _wait(self, waiting):
+        """UX-2760: told behind the harvest that is running, so a build it refuses keeps the byte up. Never raises."""
+        self._waiting = waiting
+        if self.waits is not None and (waiting or self._said) and not self._telling:
+            with contextlib.suppress(Exception):
+                self._scheduler.loop.call_soon(self._tell)
+                self._telling = True
+
+    def _tell(self):
+        self._telling = False
+        if self.waits is not None and (self._waiting or self._said):  # each refusal: a relay may have lowered it
+            with contextlib.suppress(OSError):  # the next one says it again; a relay bounds a stale byte
+                os.pwrite(self.waits, b"1" if self._waiting else b"0", 0)
+                self._said = self._waiting
+
     def _need(self):
         return max(self.running - 1, 0)
 
@@ -183,6 +200,8 @@ class TokenResources:
 
     def reserve(self, resources, exclusive=None, *, peek=False):
         if not self._stock.reserve(resources, exclusive, peek=peek):
+            if not peek:
+                self._wait(False)  # another queue's job has the slot: no token would start this build
             return False
         self._read_floor()
         if peek:
@@ -190,11 +209,9 @@ class TokenResources:
             return self.running == 0 or self.held > self._need() or (may_read and _readable(self.fd) > 0)
         if not self._on_loop("reserve"):
             return True
-        if self.running == 0:  # bst's own implicit slot
-            self.running = 1
-            return True
-        if self.held > self._need():  # a token a release kept for this harvest
+        if self.running == 0 or self.held > self._need():  # bst's own implicit slot, or a token a release kept
             self.running += 1
+            self._wait(False)
             return True
         try:
             data = None if self._makes_first() else os.read(self.fd, 1)
@@ -207,12 +224,14 @@ class TokenResources:
         if not data:
             self._stock.release(resources)
             self._arm()
+            self._wait(self.running < self._kept)
             return False
         self.held += 1
         if self._row({"event": "acquire"}):
             self.booked += 1
             _count_acquire(self.ledger)
         self.running += 1
+        self._wait(False)
         return True
 
     def _makes_first(self):
@@ -237,6 +256,8 @@ class TokenResources:
             self.running = max(self.running - 1, 0)
             if self.running == 0:
                 self.settle()
+                self._waiting = False
+                self._tell()  # now: the loop may be stopping
                 return
             # UX-2221: a pending withdraw before the harvest; UX-2670: past the floor, the makes before it
             if self.held > self._need() and (self.running >= self.floor or self._ticket_waiting()):
@@ -314,10 +335,13 @@ class TokenResources:
         loop, self._armed = self._armed, None
         if loop is not None:
             loop.remove_reader(self.fd)
+            if self.running == 0:  # UX-2612: the loop may be stopping; bst's next run would keep the dead handle
+                return
             if self.running >= self.floor:
                 self._look = (loop, loop.call_later(GRACE_S, self._looked, _readable(self.fd)))
                 return
         self._scheduler._sched()
+        self._wait(False)
 
     def _looked(self, seen):
         """UX-2670: the grace is over; each token there at both ends starts one build in the harvest queued now, none
@@ -378,13 +402,14 @@ def wrap(build_queue, base, vault):
     build_queue.__init__ = __init__
 
 
-def install(vault_fd, ledger, audited, tickets=None, builds=(None, None)):
+def install(vault_fd, ledger, audited, tickets=None, builds=(None, None, None)):
     """Wrap BuildStream's own BuildQueue over the vault `vault_fd`; `tickets` the withdraw-ticket FIFO or None;
-    `builds` the number that keep today's hand-over (None: all of them) and the fd of the byte that suspends it."""
+    `builds` the number that keep today's hand-over (None: all of them), the fd of the byte that suspends it, and the
+    fd of the byte that tells the relays a build under that number waits."""
     build = importlib.import_module("buildstream._scheduler.queues.buildqueue")  # bst's own, loaded already
     base = importlib.import_module("buildstream._scheduler.queues.queue")
     vault = Vault(vault_fd, ledger, audited, tickets=tickets)
-    vault.floor, vault.scarce = builds
+    vault.floor, vault.scarce, vault.waits = builds
     wrap(build.BuildQueue, base.Queue, vault)
     wrap_ended(importlib.import_module("buildstream._scheduler.jobs.job").Job, "terminate")
     wrap_ended(importlib.import_module("buildstream.utils"), "_kill_process_tree", live_pid=True)

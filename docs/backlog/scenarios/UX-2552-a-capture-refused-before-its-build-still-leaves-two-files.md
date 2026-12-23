@@ -44,3 +44,24 @@ An interrupt, and any run whose `bst` was launched.
 ## Acceptance Test
 
 `bga snapshot --jobserver 2 --jobserver-auth-override @/nonexistent -- bst build x.bst` leaves `.bga/runs` empty.
+
+## Outcome (round 260, 2026-12-23) — 🟢 Done
+
+**Premise:** held (`acc.py`, a fake `bst`).
+
+### The gap and the close, measured
+
+```text
+bga snapshot --jobserver 2 --jobserver-auth-override @/nonexistent -- bst build x.bst
+main   exit 2; left .bga/runs/20261223T075729Z with capture-context.txt and capture.pid
+here   exit 2, the same message; .bga/runs is empty
+```
+
+### Mutations verified red and reverted
+
+8: no removal on a raise, removal on an interrupt or on its status, `main` removing for status 2 alone, the flags checked after
+the directory is made, and each sign of a build ignored (`began`, a log read, a script's refused log).
+
+### Deviation from the Required Fix
+
+None.

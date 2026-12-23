@@ -51,3 +51,25 @@ A shim that cannot run is a refusal before the build, naming `TMPDIR`, never an 
 ## Acceptance Test
 
 The command above on a noexec `/tmp`: exit 2, the temp dir named, and no `bst build` started.
+
+## Outcome (round 260, 2026-12-23) — 🟢 Done
+
+**Premise:** held.
+
+### The gap and the close, measured
+
+`TMPDIR` a noexec tmpfs, `bga wrap . b.log -- sh -c 'bst build a.bst'` (`acc.py`):
+
+```text
+main   built; Error: `sh -c bst build a.bst` exited 0 without running `bst build`, so there was no build to capture. exit 2
+here   Error: nothing runs from the temp dir NX (Permission denied), so the wrapper would pass it over and the build would
+       not be recorded. Point TMPDIR at a directory on a mount with exec. No command was started. exit 2, no build
+```
+
+### Mutations verified red and reverted
+
+3: no probe, a probe with no deadline, the TMPDIR remedy given for a shim that fails for another reason.
+
+### Deviation from the Required Fix
+
+Wider: every caller of the wrapper probes. A script that never runs `bst build` is refused there too; it ended in exit 2 before.

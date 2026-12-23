@@ -77,3 +77,28 @@ What the two captures' numbers mean beside each other.
 
 A wrapped capture of a script that runs a wrapped capture of a fake `bst` ends 0 with one build, within 20 s. Leaving
 out only the shim's own directory reddens it (container).
+
+## Outcome (round 260, 2026-12-23) — 🟢 Done
+
+**Premise:** held, and wider: on BuildStream 2.8.2 an inner direct capture hung too, in the two `bwrap` shims.
+
+### The gap and the close, measured
+
+BuildStream 2.8.2, a capture of a script that captures (`in.sh`, `ind.sh`), and two nested captures ended by Ctrl-C (`st.py`):
+
+```text
+                                     main                  here
+inner capture of a script            no build in 60 s      exit 0 in 5 s, both logs hold the one build
+inner capture of `bst build`         no build in 60 s      exit 0 in 5 s, Plane 2 is the inner's, the outer says it has none
+Ctrl-C, both reach SIGKILL at once   -                     nothing left, 18 of 18; 5 of 14 left stopped processes before pass 2
+```
+
+### Mutations verified red and reverted
+
+11: the shim's directory left on PATH, one mark for every shim, the shim's own lines echoed, `which` for `bwrap`, the inner capture never seen, not
+told in a group of its own, or told twice, an inner lock or script not recorded, the records not read, a log-less capture's `bst`
+unmarked. One more stayed green and is equivalent: SIGTERM not passed on, since the inner capture then escalates by itself.
+
+### Deviation from the Required Fix
+
+Wider: the `bwrap` shims, and the end of an interrupted inner capture. `kill -9` of the inner one stays `UX-2683`.

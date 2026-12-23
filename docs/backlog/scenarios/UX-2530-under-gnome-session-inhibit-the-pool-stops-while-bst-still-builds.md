@@ -77,3 +77,28 @@ Which inhibitor is chosen.
 
 A fake inhibitor that starts its child with setpgid, one SIGINT: the fake bst prints its summary and has exited before
 the pool's first stop row. Dropping the wait for bst reddens it (container).
+
+## Outcome (round 260, 2026-12-23) — 🟢 Done
+
+**Premise:** held, and wider: refused by the session bus, an inhibitor starts no build at all.
+
+### The gap and the close, measured
+
+BuildStream 2.8.2, gnome-session-inhibit 46.0 and systemd-inhibit on a mock bus, one Ctrl-C mid build (`run.sh`):
+
+```text
+                                  main                                 here
+Ctrl-C                            no Pipeline Summary, bst swept       bst's own summary, 0.5 s, nothing left
+the bus refuses the lock          exit 1, no build                     exit 0, the build whole, one line says which lock
+an inhibitor that never answers   the build never starts               builds after 10 s, none of it in `build_wall_us`
+```
+
+### Mutations verified red and reverted
+
+11: bst under the inhibitor again, no deadline, one deadline each, a wait no signal reaches, a lost lock unsaid, the
+holder unknown to the sweep, let go before the build, the shim forgetting `--inhibit`, the lines after the clock, the wait timed as the build's.
+The holder's needed a guard of its own: closing the pipe ends it on every healthy path.
+
+### Deviation from the Required Fix
+
+No launcher stands between bga and bst, so there is no second process to signal. A refused lock no longer ends the run.

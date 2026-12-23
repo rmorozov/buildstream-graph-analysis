@@ -59,3 +59,24 @@ When the sampler could not open its file, the capture says so in one line and it
 
 In the container: a capture whose `--cpu-samples` is an old, unwritable file publishes neither block and prints the
 line; a mutation that reads the path anyway reddens it.
+
+## Outcome (round 260, 2026-12-23) — 🟢 Done
+
+**Premise:** held.
+
+### The gap and the close, measured
+
+An old samples file on a read-only mount, one-element build:
+
+```text
+main   the earlier build's rows in `cpu_time.sandbox_daemons` and `per_element_series`, `reason: null`, exit 0
+here   both blocks null with a reason, the file in `lost_records` and on stderr, the old file gone where it may be, exit 1
+```
+
+### Mutations verified red and reverted
+
+4: the path read anyway for the series, for the daemons, or for a device, and the old file kept.
+
+### Deviation from the Required Fix
+
+Wider: a finished build exits 1, as for every other lost record (`UX-1827`).

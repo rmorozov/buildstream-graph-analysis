@@ -33,3 +33,24 @@ A sampler whose thread could not start (`UX-2650`); a host with no `/proc/meminf
 
 A capture whose samples file sits on a full tmpfs names it in `lost_records` and exits 1; on a healthy disk it exits 0.
 A mutation that drops the kept refusal reddens it.
+
+## Outcome (round 260, 2026-12-23) — 🟢 Done
+
+**Premise:** held.
+
+### The gap and the close, measured
+
+`--cpu-samples` and `--host-samples` on a file refused mid build:
+
+```text
+main   exit 0, no `lost_records`, the later element's series missing with no reason
+here   exit 1, the file named on stderr and in `lost_records`, the rows it did take read
+```
+
+### Mutations verified red and reverted
+
+3: the kept refusal dropped, kept for the CPU sampler alone, kept for the host sampler alone.
+
+### Deviation from the Required Fix
+
+None.

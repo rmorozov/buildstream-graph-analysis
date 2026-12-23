@@ -3950,7 +3950,7 @@ def run_traced_build(
                                 if (error := getattr(series, "refused", None)) is not None:  # UX-2684
                                     failed.append((path, error))
                                     if isinstance(error, NotOurs):  # `bga analyze` reads a host series by its place
-                                        _discard(path)
+                                        _discard(str(path))
                             for target, error in failed:  # said here: a refused raw log may be what is raised
                                 why = (
                                     error if getattr(error, "errno", 1) or not error.args else error.args[0]

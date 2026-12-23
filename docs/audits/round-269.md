@@ -35,9 +35,10 @@ waits for a capture the script left in the background as it waits for the build.
   Mediums), the second cut steps that main lets finish (three Mediums), and so did the
   third (three more). The last leaves the choice to the outer capture, where main itself cut in; one Medium is `UX-2963`.
   A second red, a race of 1 in 100: a background shim passed the stop to a `bst` that had only just begun to hear; now it is told as on main.
+  A third, on 26.04: a nested shim that stayed deaf counted a grace's end as a second Ctrl-C.
 - **Not run**: a copy-on-write filesystem that refuses a write in place when it is full; the container has none.
 - **Guards**: 38 of 102 cells in the guard file are red on main's code.
-- **Mutations**: 54, each red but one, which is equivalent (`UX-2683`'s Outcome).
+- **Mutations**: 55, each red but one, which is equivalent (`UX-2683`'s Outcome).
 
 ## Agents
 

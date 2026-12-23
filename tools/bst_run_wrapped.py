@@ -814,6 +814,13 @@ def _stopping(shim_dir: str) -> bool:
     return os.path.exists(os.path.join(shim_dir, STOPPING_NAME)) or not os.path.isdir(shim_dir)
 
 
+def _in_two_captures() -> bool:
+    """Whether this shim is the `bst` of a capture in a script, or its own capture runs inside another."""
+    ours = process_tree.ancestor(os.getpid(), CAPTURE_ENV)[0]
+    around = process_tree.ancestor(ours, CAPTURE_ENV)[0] if ours else None
+    return bool(around or process_tree.ancestor(os.getpid(), LOGGED_ENV)[0])
+
+
 def shim_main(argv: list[str], shim_dir: str, log_path: Optional[str] = None, inhibit: bool = False) -> int:
     """The `bst` a wrapper finds: records its first `build`, passes the rest through. The next `bst` on PATH may be the
     shim of a capture around this one: this shim's directory leaves PATH first, so none is met twice (UX-2531)."""
@@ -847,8 +854,8 @@ def shim_main(argv: list[str], shim_dir: str, log_path: Optional[str] = None, in
             name, _, value = _mark(shim_dir, RECORDED_ENV).partition("=")
             os.environ[name] = value
             behind = signal.getsignal(signal.SIGINT) == signal.SIG_IGN
-            # the `bst` of a capture in a script's background, which asks it; behind a script our capture tells `bst`
-            if behind and process_tree.ancestor(os.getpid(), LOGGED_ENV)[0]:
+            # inside two captures each stop asks the next; under one, that tells `bst` itself, once it has heard for a while
+            if behind and _in_two_captures():
                 signal.signal(signal.SIGINT, signal.default_int_handler)
             return capture_owner.entry(lambda: _record_build(argv, shim_dir, fd, inhibit), process=True, dies=True)
     os.execv(real, ["bst", *argv])

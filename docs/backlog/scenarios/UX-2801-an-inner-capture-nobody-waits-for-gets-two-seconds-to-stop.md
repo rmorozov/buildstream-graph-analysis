@@ -23,7 +23,7 @@ gap: `_Stop.running` holds the shims' records and not the captures that `ask` si
 ```text
 Route:     A stop waits for each capture it has asked as for each recorded build, in each of its stages, and asks at SIGTERM
            too. A capture that ignores SIGINT, as one in a script's background does, is asked by SIGTERM: its own stop then
-           begins with a SIGINT to its build. A shim that is the `bst` of such a capture takes SIGINT back, so the ask reaches a `bst`
+           begins with a SIGINT to its build. A shim inside two captures takes SIGINT back, so the ask reaches a `bst`
            behind any number of them. A capture that is stopped (SIGSTOP, SIGTTOU; not by a tracer) hears nothing: it is not waited for, and
            its `bst` is told directly. A SIGTERM within 1 s of the end of a stop's own grace is no second Ctrl-C: the grace of
            the capture around it ran out beside it.
@@ -102,9 +102,15 @@ Pass 7, on the fourth answer (head b31b5670a, the outer capture reads the script
 Pass 8 (head 2665db3e4): nothing new; 18 and 19 gone. CI's `suite (3)` on 89e3d9238, about 1 run in 100 here, 0 in 51 on main:
 
 21. **Medium · ordering** - each shim in the background took SIGINT back, so a stop went on to a `bst` that had only just begun to hear,
-    and that hangs on one then; main tells it 1 s after it can. A: only a shim that is an inner capture's `bst` takes it back, and
+    and that hangs on one then; main tells it 1 s after it can. A: only a shim inside two captures takes it back, and
     a direct `bst` is told late too, as a recorded one. 2's lost summary is back: real `bst &` hit at 0 to 0.35 s, 4 of 4.
     `bga capture run ... -- bst build &`, hit at 0 to 0.2 s: 1.4 to 1.9 s with the summary; main 12.1 s of a 12 s grace.
+
+CI, Ubuntu 26.04, on f64971886, where only a shim that was an inner capture's `bst` took SIGINT back:
+
+22. **Medium · ordering** - the inner capture's own shim heard the stop only at SIGTERM, and its SIGINT to the outer capture's shim, whose
+    grace had run out, was a second Ctrl-C: `bst` killed in its 3 s stop. A: each shim inside two captures takes SIGINT back. The guard
+    file passes under a `timeout` that keeps SIGINT ignored, as 26.04's does, too (119 passed).
 
 Found by its guard: a SIGINT that comes as `sh` forks its next step waits for that step (1 run in 100, one capture or two). The
 2 s sweep hid that for a background capture; now the grace or the next Ctrl-C ends it, as in the foreground.
@@ -172,7 +178,8 @@ who is told         a stopped capture and not its `bst`; SIGINT to one that igno
                     alone; its `bst` at SIGTERM as well; one that catches SIGTERM alone taken for none; a shim that keeps SIGINT ignored
 who is given up     no one; one with a `bst` by its path; one past its script; one of two; one with a capture in it; a `bst` whose
                     shim is gone; none for a handler out of the script's group
-who is told late    a direct `bst` not at all; none, each shim taking SIGINT back
+who is told late    a direct `bst` not at all; none, each shim taking SIGINT back;
+                    a shim whose capture is in another's script
 what is a press     the end of a stop's own grace; every SIGTERM; no signal in the second after a grace
 ```
 

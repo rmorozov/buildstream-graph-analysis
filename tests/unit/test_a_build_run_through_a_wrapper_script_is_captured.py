@@ -1102,14 +1102,14 @@ def test_a_second_ctrl_c_is_one_sigterm_to_the_bst_of_a_capture_behind(tmp_path,
         assert cell.ended() == "stopped" and pathlib.Path(f"{cell.mark}.told").read_text() == "x"
 
 
-@pytest.mark.parametrize("nested", [False, True], ids=["one capture", "two"])
+@pytest.mark.parametrize("nested", [None, "timeout 600", ""], ids=["one capture", "two", "two, SIGINT ignored"])
 def test_a_grace_that_runs_out_in_two_stops_is_no_second_ctrl_c(tmp_path, nested):
     """A capture's SIGTERM came as its shim, or an inner capture, began a SIGTERM step of its own, and ended that."""
-    script = "" if nested else "#!/bin/sh\nbst build core.bst\n"
+    script = "" if nested is not None else "#!/bin/sh\nbst build core.bst\n"
     env = {"CELL_SECONDS": "50", "CELL_STOP_S": "3", "BGA_INTERRUPT_GRACE_SECONDS": "2"}
     with Cell(tmp_path, mode="slow", wrapper=script, **env) as cell:
-        if nested:
-            _nested(cell, 1, True, "timeout 600")
+        if nested is not None:
+            _nested(cell, 1, True, nested)
             outer = cell.project / "wrapper.sh"
             outer.write_text(outer.read_text().rstrip("\n") + " &\nwait\n")
         cell.start()

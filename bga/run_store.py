@@ -908,7 +908,7 @@ CAPTURE_LAYOUT = (
         f"{STORE_DIRNAME}/{RUNS_DIRNAME}/<stamp>/capture-context.txt",
         CONDITIONAL,
         None,
-        "what the capture did and why, in prose - the diagnostics `UX-146` writes; only its `command=` line is read, for the closing hint (`UX-1322`).",
+        "what the capture did and why, in prose - the diagnostics `UX-146` writes; its `command=` and `argv=` lines are read, for the next steps (`UX-1322`, `UX-2904`).",
     ),
     (
         f"{STORE_DIRNAME}/{RUNS_DIRNAME}/<stamp>/{SIZE_CACHE_NAME}",

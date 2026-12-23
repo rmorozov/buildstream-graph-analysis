@@ -27,7 +27,7 @@ import sys
 from pathlib import Path
 from typing import NoReturn, Optional
 
-from . import __version__, contracts, hostinfo, run_store, schemas
+from . import __version__, contracts, hostinfo, next_steps, run_store, schemas
 from . import plane2 as plane2_shape
 from . import shift as shift_rule
 from . import shown as qty
@@ -930,7 +930,11 @@ def _produce_analysis_output(args: argparse.Namespace, section: Optional[str]) -
         full_sections=_full_sections(args),
         explain=getattr(args, 'explain', False),
     )
-    return _with_builder_pool_text(text, result)
+    text = _with_builder_pool_text(text, result)
+    if section != 'floors':
+        return text
+    steps = next_steps.floors_steps(result.builder_pool_recommendation, args.directory, result.run_instance)
+    return next_steps.appended(text, steps)
 
 
 def _with_builder_pool_text(text: str, result) -> str:
@@ -1268,7 +1272,12 @@ def _produce_sweep_output(args: argparse.Namespace) -> str:
         plane2_capacity=plane2_capacity,
         memory_envelope=memory_envelope,
     )
-    return text.replace(f"Note: {SWEEP_CAPACITY_MODEL_CAVEAT}", f"Note: {caveat}")
+    text = text.replace(f"Note: {SWEEP_CAPACITY_MODEL_CAVEAT}", f"Note: {caveat}")
+    identity = getattr(analyzer.run_context, 'run_identity', None) or {}
+    steps = next_steps.sweep_steps(
+        sweep_result.knee_points, str(run_dir), identity, sweep_result.binding_constraints, memory_envelope
+    )
+    return next_steps.appended(text, steps)
 
 
 def _memory_envelope_delta(args: argparse.Namespace) -> dict:
@@ -1389,7 +1398,9 @@ def _produce_compare_output(args: argparse.Namespace):
             native_report=_load_native_report(getattr(args, 'native_report', None)),
         )
     else:
-        output = format_compare_text(comparison)
+        report = getattr(args, 'candidate_plane2', None) or getattr(args, 'native_report', None)
+        steps = next_steps.compare_steps(comparison, args.candidate, report)
+        output = next_steps.appended(format_compare_text(comparison), steps)
     return output, comparison
 
 
@@ -2107,7 +2118,11 @@ def cmd_whatif(args: argparse.Namespace) -> int:
     lines = render(document)
     if not args.element and not args.drop_edge:
         lines += _whatif_examples(args.run, analyzer.graph, result)
-    output = json.dumps(document, indent=2, default=str) if args.format == 'json' else "\n".join(lines)
+    if args.format == 'json':
+        output = json.dumps(document, indent=2, default=str)
+    else:
+        steps = next_steps.whatif_steps(document, run_dir, result.run_instance)
+        output = next_steps.appended("\n".join(lines), steps)
     if getattr(args, 'output', None):
         with open(args.output, 'w', encoding='utf-8') as handle:
             handle.write(output + "\n")
@@ -2283,8 +2298,10 @@ def cmd_blast(args: argparse.Namespace) -> int:
     if not Path(run_dir).is_dir():
         print(f"Error: not a run directory: {run_dir}", file=sys.stderr)
         return 2
+    durations: dict = {}
+    measure = not getattr(args, 'no_cost', False)
     try:
-        answer = blast(run_dir, args.target, project_dir=project, measure=not getattr(args, 'no_cost', False))
+        answer = blast(run_dir, args.target, project_dir=project, measure=measure, priced=durations)
     except (FileNotFoundError, ValueError) as error:
         # UX-178: an existing directory that is not a run - the likeliest
         # slip is `<snapshot>/` where `<snapshot>/run` was meant - used to
@@ -2295,11 +2312,18 @@ def cmd_blast(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
-    return _emit_blast(args, answer, format_blast_json, format_blast_text)
+    return _emit_blast(args, answer, format_blast_json, format_blast_text, (run_dir, project, durations))
 
 
-def _emit_blast(args, answer, format_blast_json, format_blast_text) -> int:
-    output = format_blast_json(answer) if args.format == 'json' else format_blast_text(answer)
+def _emit_blast(args, answer, format_blast_json, format_blast_text, priced=None) -> int:
+    if args.format == 'json':
+        output = format_blast_json(answer)
+    else:
+        output = format_blast_text(answer)
+        if priced:
+            run_dir, project, durations = priced
+            steps = next_steps.blast_steps(answer, run_dir, project, args.project, durations)
+            output = next_steps.appended(output, steps)
     if getattr(args, 'output', None):
         with open(args.output, 'w', encoding='utf-8') as handle:
             handle.write(output + "\n")
@@ -2443,7 +2467,11 @@ def cmd_correlate(args: argparse.Namespace) -> int:
             # same treatment the other four outputs have had since
             # UX-190, and what makes `bga view` able to serve it.
             return json.dumps(schemas.stamp(joined, schemas.CORRELATE), indent=2)
-        return format_correlation(joined)
+        from bga.graph.edg import compute_element_durations
+
+        durations = compute_element_durations(getattr(analyzer, 'normalized_tasks', None) or [])
+        steps = next_steps.correlate_steps(joined, str(args.directory), durations)
+        return next_steps.appended(format_correlation(joined), steps)
 
     return _execute_and_write(args, produce)
 

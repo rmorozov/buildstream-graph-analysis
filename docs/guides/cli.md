@@ -2126,6 +2126,19 @@ bga analyze @last --diagnostics --format json | \
   jq '.elements.criticality_probability | to_entries | sort_by(.value.probability) | reverse | .[0:10]'
 ```
 
+## The `Next:` block (`UX-2900`)
+
+The text output of these commands ends in up to a few commands to run next; `--format json` carries none. A step the
+tool cannot spell exactly is left out, so a command may end in no block at all.
+
+| command | steps |
+|---|---|
+| `blast`, on an element, path or repository read from a run | `whatif` on the first element rebuilt directly, where it has a measured duration; `churn` on it, where `churn` would accept it |
+| `whatif` with a selection | `blast` on each of the first three elements changed, a dropped edge's successor among them; in a store, the capture to run after the change |
+| `correlate` | `whatif` (where it has a measured duration) and `blast` on the element its ranking names first |
+| `sweep`, `floors` | in a store, on a cold run, a capture at the knee or of the proposed pool (`floors` carries its max-jobs and jobserver), then `compare` |
+| `compare` | regressed: `blast` on the largest grower (beyond the median ratio where the hosts' speeds differ) and `correlate` on the candidate; different work: a `compare` with an earlier run that pairs |
+
 ## Reading the report
 
 - **Confidence** — how much to trust the numbers below (data completeness/quality of this specific trace). Below "high"? Fix the underlying trace before acting on anything else. A build that *failed* is called out even louder, before any efficiency figure.
@@ -2198,7 +2211,8 @@ by `tests/unit/test_the_exit_table_derives_from_the_codes.py`.
   the first signal sets the code (`UX-1931`). A comparison
   against that snapshot obeys the same incompleteness rules as any
   unfinished build. Interrupting *before* the build starts leaves
-  nothing behind and says so — and so does a machine that cannot start
+  nothing behind and says so (under a wrapper script it says only that no report was written, since a `bst` run by its
+  path is seen by its first sandbox alone, `UX-2800`) — and so does a machine that cannot start
   the build at all, which refuses with `2` before creating a snapshot
   (`UX-324`).
 

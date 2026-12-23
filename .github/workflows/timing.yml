@@ -137,7 +137,7 @@ jobs:
   # The timeout is a hang backstop, `SMALL_TIER_BACKSTOP_1P_S` in tests/tiers.py (`UX-421`).
   single-process:
     runs-on: ubuntu-latest
-    timeout-minutes: 80
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -167,4 +167,4 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Test (small tier, single process)
-        run: tools/ci_lab_cgroup.sh env PYTEST_XDIST= timeout 3600 make test-small
+        run: tools/ci_lab_cgroup.sh env PYTEST_XDIST= timeout 2400 make test-small

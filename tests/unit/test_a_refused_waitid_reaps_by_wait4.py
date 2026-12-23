@@ -85,3 +85,4 @@ def test_a_refused_waitid_returns_the_childs_status(built, tmp_path, err, traced
     if traced:
         reaps = [ev for ev in parse_trace_log((tmp_path / "t.log").read_text()) if ev.get("src") == "reap"]
         assert len(reaps) == 1 and reaps[0]["exit_status"] == "7" and "start" not in reaps[0], reaps
+        assert reaps[0]["max_rss_kb"] > 500, reaps  # UX-3044

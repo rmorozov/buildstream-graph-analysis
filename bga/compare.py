@@ -2009,7 +2009,7 @@ def regression_exceeds_threshold(comparison: ComparisonResult, threshold_pct: Op
         return False
     pct = _SIGNIFICANCE_PCT if threshold_pct is None else threshold_pct
     if ratio := _gate_ratio(comparison):
-        delta_total = comparison.candidate_metrics['total_duration_us'] - ratio * baseline_total
+        delta_total += baseline_total - ratio * baseline_total
     return delta_total > 0 and abs(delta_total) * 100 >= baseline_total * pct
 
 

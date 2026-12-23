@@ -1284,7 +1284,7 @@ def _shared_source_findings(result: AnalysisResult) -> list[dict]:
     if not headline:
         return []
     of = blast.get('element_count')
-    top = sources.monorepo_row(blast.get('rows') or [], of) or {}  # UX-2849: the row the headline names
+    top = sources.monorepo_row(blast.get('rows') or [], of or 0) or {}  # UX-2849: the row the headline names
     reach = top.get('blast_count')
     return [
         _finding(

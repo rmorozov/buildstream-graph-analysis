@@ -250,8 +250,13 @@ def _head_of(project_dir: str, targets: list, options: dict) -> tuple[str, Repla
     return head, replay, document
 
 
-def _edited_through(project: ProjectGraph, direct: Counter, edited: Counter) -> dict:
-    """UX-2852: `{element: its most edited other file}`, where most of its commits left its own file alone."""
+def _edited_through(replay: Replay, direct: Counter, judged: list) -> dict:
+    """UX-2852: `{element: its most edited other file}`, where most of its commits left its own file alone.
+
+    `judged` is each replayed commit's files, `direct` the commits that key each element."""
+    project = replay.project
+    keyed_by = functools.lru_cache(maxsize=None)(lambda path: replay.keyed([path]))
+    edited = Counter((name, path) for files in judged for path in files for name in keyed_by(path))
     found: dict[str, dict] = {}
     for (name, path), commits in sorted(edited.items()):
         own = os.path.normpath(os.path.join(project.element_path, name))
@@ -260,6 +265,26 @@ def _edited_through(project: ProjectGraph, direct: Counter, edited: Counter) -> 
         if name not in found or commits > found[name]["commits"]:
             found[name] = {"path": path, "commits": commits}
     return found
+
+
+def _element_rows(replay: Replay, direct: Counter, seen: Counter, judged: list) -> list[dict]:
+    """One row per element of the population; `seen` counts each distinct re-keyed mask."""
+    rekeyed_commits: Counter = Counter()
+    for mask, times in seen.items():
+        for name in replay.closure.members(mask):
+            rekeyed_commits[name] += times
+    through = _edited_through(replay, direct, judged)
+    return [
+        {
+            "name": name,
+            "kind": replay.project.elements[name],
+            "direct_commits": direct[name],
+            "rekeyed_commits": rekeyed_commits[name],
+            "reach": replay.reach(name),
+            "edited_through": through.get(name),
+        }
+        for name in replay.population
+    ]
 
 
 def history(
@@ -284,9 +309,7 @@ def history(
     reasons: Counter = Counter()
     direct: Counter = Counter()
     seen: Counter = Counter()  # distinct re-keyed masks, so each is decoded once
-    edited: Counter = Counter()  # commits per (element, file that feeds it)
-    keyed_by = functools.lru_cache(maxsize=None)(lambda path: replay.keyed([path]))
-    landings, masks = [], []
+    landings, masks, judged = [], [], []
     gone: dict[str, bool] = {}
     half = (len(replay.population) + 1) // 2
     for commit, stamp, files in commits:
@@ -305,7 +328,7 @@ def history(
         counts["touching_gone_paths"] += any(gone[path] for path in files)
         hit = replay.keyed(files)
         direct.update(hit)
-        edited.update((name, path) for path in files for name in keyed_by(path))
+        judged.append(files)
         mask = replay.rekeyed(hit)
         if not mask:
             counts["keying_nothing"] += 1
@@ -326,11 +349,6 @@ def history(
         counts["rekeying_half"] += rekeyed >= half
         counts["rekeyed_builds"] += rekeyed
 
-    rekeyed_commits: Counter = Counter()
-    for mask, times in seen.items():
-        for name in replay.closure.members(mask):
-            rekeyed_commits[name] += times
-    through = _edited_through(replay.project, direct, edited)
     not_judged = sum(reasons.values())
     document["window"] = {
         **resolved,
@@ -352,17 +370,7 @@ def history(
         "rekeying_half": counts["rekeying_half"],
         "rekeyed_builds": counts["rekeyed_builds"],
     }
-    document["elements"] = [
-        {
-            "name": name,
-            "kind": replay.project.elements[name],
-            "direct_commits": direct[name],
-            "rekeyed_commits": rekeyed_commits[name],
-            "reach": replay.reach(name),
-            "edited_through": through.get(name),
-        }
-        for name in replay.population
-    ]
+    document["elements"] = _element_rows(replay, direct, seen, judged)
     document["landings"] = landings
     document["rebuild_cost"] = rebuild_cost(document, masks, replay.closure, replay.project.variables, run_dir)
     return Churn(document, masks, replay.closure)

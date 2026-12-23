@@ -198,6 +198,15 @@ def _reread_oversubscription(analyzer, result) -> None:
     )
 
 
+def _note_plane2(result, directory, path, native_report) -> None:
+    """What the report lacks, on stderr, and that it was passed where no command would find it."""
+    for line in plane2_shape.shortfall(native_report):
+        print(f"Plane 2: {line}", file=sys.stderr)
+    if directory and sibling_plane2(str(directory)) is None:
+        # UX-2855: passed, so neither absent here nor found by the next command.
+        result.plane2_absence, result.plane2_passed = None, path
+
+
 def _attach_plane2_capacity(args: argparse.Namespace, analyzer, result) -> None:
     """UX-83: let Plane 1's capacity advice consult Plane 2, when Plane 2
     is in hand for the same run.
@@ -246,11 +255,7 @@ def _attach_plane2_capacity(args: argparse.Namespace, analyzer, result) -> None:
     except (OSError, json.JSONDecodeError) as exc:
         print(f"Warning: --plane2 {path} could not be read ({exc}); continuing without it", file=sys.stderr)
         return
-    for line in plane2_shape.shortfall(native_report):
-        print(f"Plane 2: {line}", file=sys.stderr)
-    if directory and sibling_plane2(str(directory)) is None:
-        # UX-2855: passed, so neither absent here nor found by the next command.
-        result.plane2_absence, result.plane2_passed = None, path
+    _note_plane2(result, directory, path, native_report)
     context = getattr(analyzer, 'run_context', None)
     host_cpu_count = getattr(context, 'host_cpu_count', None) or getattr(context, 'cpu_budget', None)
     # `UX-894`: score each element against the width BuildStream
@@ -1907,10 +1912,9 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
             if args.regression_threshold is not None
             else "the default significance threshold"
         )
-        rule = gate_rule_line(comparison)
         print(
             f"Regression gate FAILED: candidate run's total duration regressed "
-            f"beyond {threshold_desc} (verdict: {comparison.verdict}{f'; {rule}' if rule else ''}).",
+            f"beyond {threshold_desc} (verdict: {'; '.join(filter(None, (comparison.verdict, gate_rule_line(comparison))))}).",
             file=sys.stderr,
         )
         return EXIT_CODE_REGRESSION

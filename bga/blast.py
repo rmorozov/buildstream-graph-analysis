@@ -456,6 +456,14 @@ def blast_from_project(project_dir: str, target: str, targets=(), bst_bin: str =
     }
 
 
+def _elements_staging(inventory: dict, key: tuple) -> set[str]:
+    return {
+        uid
+        for uid, resources in (inventory.get("elements") or {}).items()
+        if any(sources_mod.resource_key(r) == key for r in resources or [])
+    }
+
+
 def answer(graph, inventory: dict, target: str, project_dir: Optional[str], durations: Optional[dict]) -> dict:
     """The answer over a loaded graph and inventory; `durations=None` is `--no-cost`."""
     measure = durations is not None
@@ -486,11 +494,7 @@ def answer(graph, inventory: dict, target: str, project_dir: Optional[str], dura
         # share a spelling here while the table showed them apart, so the
         # two surfaces disagreed about the same run.
         key = (kind, matched.get("identity"))
-        direct = {
-            uid
-            for uid, resources in (inventory.get("elements") or {}).items()
-            if any(sources_mod.resource_key(r) == key for r in resources or [])
-        }
+        direct = _elements_staging(inventory, key)
         # The other readings are still reported: an exact match decides
         # the answer, it does not hide that the name was ambiguous.
         if used not in shapes:
@@ -502,15 +506,13 @@ def answer(graph, inventory: dict, target: str, project_dir: Optional[str], dura
         shapes = ["junction"] + shapes
     if not direct and junction is None:
         direct, used, keying, kind, junction = _by_heuristic(inventory, target, project_dir, known, shapes)
-    if used is None:
-        used = shapes[0] if shapes else "element"
+    used = used or (shapes[0] if shapes else "element")
     miss = None
-    if not direct and junction is None:
-        fed, miss = _project_file(target, project_dir, known, used, bool(inventory))
+    if not direct:
+        by_junction = junction and (set(), _junction_miss(junction, used))
+        fed, miss = by_junction or _project_file(target, project_dir, known, used, bool(inventory))
         if fed:
             direct, used, shapes = fed, "include", ["include"] + shapes
-    elif not direct:
-        miss = _junction_miss(junction, used)
 
     reachable: set[str] = set(direct)
     for uid in direct:

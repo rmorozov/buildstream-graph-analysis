@@ -56,16 +56,35 @@ Breaker design pass, round 274 (opus, 2026-12-23). "A:" is the answer.
 
 ## Outcome (round 274, 2026-12-23) — 🟢 Done
 
-**Premise:** held: SIGBUS, exit 135, in 5 of 5 on a full 200 MB btrfs.
+**Premise:** held, in a narrower case than the Motivation's: the disk must still take the log's next block and not the table's pages.
+With 0 bytes free the block is refused, and since `UX-2680` a refused block stores nothing in the table.
 
 ### The gap and the close, measured
 
 ```text
                                               main                  here
-a full 200 MB btrfs under the bind            exit 135, 5 of 5      exit 0, 5 of 5
 example 06's log, 3 and 2 runs, bytes         1,396,885-1,397,420   1,393,834-1,396,719
 files left in the capture's scratch           a table a sandbox     none
 ```
+
+One real bwrap sandbox by the shim, its bind a 200 MB btrfs on a loop device (`truncate`, `mkfs.btrfs`, `mount -o loop`): a first
+`cat` puts 3,000 paths in the table, the disk is synced and filled to 64 KiB free, a second `cat` opens 400 new paths. The paths do
+not exist, so `cat` alone exits 1. As root, five runs each, `cfd1b1e12` being main without this row:
+
+```text
+$ python3 docs/audits/data/round-274-full-btrfs/full_btrfs.py <checkout of cfd1b1e12> <new directory>
+64 KiB free
+the step's second cat: exit 135
+table on btrfs
+sandbox exit 0
+$ python3 docs/audits/data/round-274-full-btrfs/full_btrfs.py . <new directory>
+64 KiB free
+the step's second cat: exit 1
+table on tmpfs
+sandbox exit 0
+```
+
+All five of each printed the same.
 
 ### Mutations verified red and reverted (1)
 
@@ -74,4 +93,4 @@ files left in the capture's scratch           a table a sandbox     none
 | the table back in the bind | both cells of `test_a_sandbox_writes_a_path_once.py` that name the tmpfs |
 
 **Deviation:** the guard says where the table lives, in the shim's argv and in a real bwrap sandbox, not that a full btrfs ends
-nothing: that needs a loop mount and `mkfs.btrfs`, and was read by hand, above.
+nothing: that needs root, a loop mount and `mkfs.btrfs`, and was run by hand, by the script above.

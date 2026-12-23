@@ -18,7 +18,7 @@ BuildStream 2.8.1, 4 CPUs; example 06 is the cmake one, built with `--trace-open
                                                main                         here
 `cat` under `ulimit -f`, log past it           SIGXFSZ, exit 153            exit 0, the refusal said
 4 threads x 40,000 files, paths logged         122,000-129,000 of 160,000   160,000
-a full btrfs under the capture                 SIGBUS, exit 135             exit 0
+a btrfs with 64 KiB left under the capture     SIGBUS, exit 135             the step's own exit
 a handler opening a file on 8,192 bytes        SIGSEGV, exit 139            exit 0
 a cancelled thread that calls `_exit(7)`       hangs, or exit 0             exit 7
 example 06, wall, 3 and 2 runs                 42.3 36.6 38.6 s             42.0 39.2 s
@@ -39,6 +39,8 @@ For a user this changes: a build traced with bga ends as it would without it in 
   Mediums that are residuals. The third read that fix alone and found a guard it had left red.
 - **The hook's own tests**: the run of all 127 files that name the hook found what no pass did: a filter that traps the hook's
   write met a blocked SIGSYS, and the program died.
+- **Codex**: one finding on PR 483, that the btrfs reading had no command or output. It was right: run again end to end, main
+  faults only while the disk still takes the log's block (`UX-3004`, with the script and its output).
 - **Review 58**: due at this close (27 rows since review 57); two stale statements fixed, no row filed.
 - **Mutations**: 23, in the five Outcomes, all red; one of them not in every run.
 

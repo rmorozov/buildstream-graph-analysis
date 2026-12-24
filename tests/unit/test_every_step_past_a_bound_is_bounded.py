@@ -497,6 +497,7 @@ def grown(browser, tmp_path_factory):
         cwd=REPO,
     )
     snapshot = sorted((into / "s/.bga/runs").iterdir())[-1]
+    (snapshot / "plane2.json").unlink()  # the graft below is the Plane 2 half: the store's own has no static census
     payload = _analyze(snapshot / "run")
     two_plane = _analyze(pages.FIXTURES["macro_micro"])
     for key in _GRAFTED:

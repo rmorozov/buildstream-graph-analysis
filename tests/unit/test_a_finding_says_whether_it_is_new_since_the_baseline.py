@@ -77,6 +77,8 @@ def mixed(tmp_path_factory):
     into = tmp_path_factory.mktemp("u1277-mixed")
     newest = pages.two_plane_run(into, SHAPE, runs=3)
     oldest, prev, _ = run_store.list_runs(str(into / "both"))
+    for earlier in (oldest, prev):
+        (pathlib.Path(earlier) / run_store.PLANE2_NAME).unlink()
     documents = {"oldest": _analyze(pathlib.Path(oldest) / "run"), "prev": _analyze(pathlib.Path(prev) / "run")}
     documents["last"] = _analyze(newest)
     _publish(oldest, documents["oldest"])

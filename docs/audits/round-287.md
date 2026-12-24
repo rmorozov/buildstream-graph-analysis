@@ -31,8 +31,6 @@ The second pass found two more: one killed make then stopped every other element
 in the third design, and a prototype of it ends where the second hung. That third design has not been attacked whole; `UX-3182` says that its
 lane starts there.
 
-This document's own commit used `BGA_SKIP_SELECTOR=1`: the dateline guard reads the commit that adds it.
-
 ## Agents
 
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |

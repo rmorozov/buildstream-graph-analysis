@@ -927,15 +927,28 @@ def _together_line(projected: dict) -> list[str]:
     ]
 
 
-def _kept_line(projected: dict) -> list[str]:
-    """What the same edges are worth when nothing they pull in leaves the build (UX-3222)."""
+def _moved_to(before: int, after: int) -> str:
+    """`a -> b (-1.0%)`, and by how much where it ends later."""
+    delta = before - after
+    share = _share(delta, before) or (" (0.0%)" if before else "")
+    return f"{qty.duration(before)} -> {qty.duration(after)}{share}" + (f", {_change(delta)}" if delta < 0 else "")
+
+
+def _headline_lines(projected: dict, fixed: list, wall: Optional[int]) -> list[str]:
+    """The figure first: where the drop prunes and the edges can move to runtime, that one (UX-3422)."""
+    before, after = projected["baseline_makespan_us"], projected["makespan_after_us"]
+    with_fixes = " with the fixes above" if fixed else ""
+    observed = f"; observed wall {qty.duration(wall)}" if wall else ""
     kept = projected.get("kept_elements_us")
     if kept is None:
-        return []
-    count = len(projected["pruned"])
-    those = "that element" if count == 1 else f"those {count} elements"
+        return [f"  Replayed makespan{with_fixes}: {_moved_to(before, after)}{observed}"]
+    gone = len(projected["pruned"])
+    later = f", {_change(before - after)}" if after > before else ""
     return [
-        f"  If {those} must still be built (each edge moved to runtime-depends, not deleted): {qty.duration(kept)}."
+        f"  As runtime edges{with_fixes}: {_moved_to(before, kept)}; "
+        f"all {projected['elements_before']} elements still built{observed}",
+        f"  Deleted outright: {qty.duration(before)} -> {qty.duration(after)}{later}, "
+        f"and {plural(gone, 'element')} {'is' if gone == 1 else 'are'} no longer built",
     ]
 
 
@@ -1000,17 +1013,8 @@ def render(document: dict) -> list[str]:
     lines.extend(f"  Refused: {r['sentence']}" for r in refused)
     projected = edges["projected"]
     if projected:
-        before, after = projected["baseline_makespan_us"], projected["makespan_after_us"]
-        delta = before - after
-        share = _share(delta, before) or (" (0.0%)" if before else "")
-        share += f", {_change(delta)}" if delta < 0 else ""
-        wall = document.get("total_duration_us")
-        lines.append(
-            f"  Replayed makespan{' with the fixes above' if document['selected'] else ''}: "
-            f"{qty.duration(before)} -> {qty.duration(after)}{share}"
-            + (f"; observed wall {qty.duration(wall)}" if wall else "")
-        )
-        lines.extend(_kept_line(projected))
+        before = projected["baseline_makespan_us"]
+        lines.extend(_headline_lines(projected, document["selected"], document.get("total_duration_us")))
         lines.extend(_split_lines(projected, before))
         pruned = projected["pruned"]
         lines.append(

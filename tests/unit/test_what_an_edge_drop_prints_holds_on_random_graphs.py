@@ -19,6 +19,12 @@ from bga.replay.scheduler import ReplayScheduler
 
 S = 1_000_000
 SEEDS = 400
+_TO = r"(.+?) -> (.+?)(?: \(([+-]?[\d.]+)%\))?(?:, (.+?) longer)?;"
+REPLAYED = re.compile(r"Replayed makespan.*?: " + _TO)
+MOVED = re.compile(r"As runtime edges.*?: " + _TO + r" all (\d+) elements still built")
+DELETED = re.compile(
+    r"Deleted outright: (.+?) -> (.+?)(?:, (.+?) longer)?, and (\d+) elements? (?:is|are) no longer built"
+)
 
 
 def _gate(edges, uid):
@@ -137,14 +143,26 @@ def _whatif_faults(direct, path, text, drop, fixed):
     f = qty.duration
     before, after, pruned = direct.before(fixed), direct.after(drop, fixed), direct.pruned(drop)
     removed = max(0, before - direct.removed(drop, fixed))
-    head = re.search(r"Replayed makespan.*?: (.+?) -> (.+?)(?: \(([+-]?[\d.]+)%\))?(?:, (.+?) longer)?;", text)
-    if (head[1], head[2], head[4]) != (f(before), f(after), f(after - before) if after > before else None):
+    moved = MOVED.search(text)
+    if moved:
+        head, deleted = moved, DELETED.search(text)
+        if not (pruned and _kept(direct, drop, fixed, moved[2])) or moved[1] != f(before):
+            yield "kept line"
+        kept_us = direct.moved_to_runtime(drop, fixed)
+        if moved[4] != (f(kept_us - before) if kept_us > before else None):
+            yield "kept line longer"
+        if float(moved[3] or 0) and (float(moved[3]) > 0) != (kept_us > before):
+            yield "kept line sign"
+        if (int(moved[5]), int(deleted[4])) != (len(direct.tasks), len(pruned)):
+            yield "kept line counts"
+        said = (deleted[1], deleted[2], deleted[3])
+    else:
+        head = REPLAYED.search(text)
+        said = (head[1], head[2], head[4])
+        if float(head[3] or 0) and (float(head[3]) > 0) != (after > before):
+            yield "headline sign"
+    if said != (f(before), f(after), f(after - before) if after > before else None):
         yield "headline"
-    if float(head[3] or 0) and (float(head[3]) > 0) != (after > before):
-        yield "headline sign"
-    kept = re.search(r"must still be built .*?: (.+)\.$", text, re.M)
-    if kept and not (pruned and _kept(direct, drop, fixed, kept[1])):
-        yield "kept line"
     lost = re.search(r"the replay ends (.+?) later than with (only those|the edges)", text)
     if f"Work removed (pruned elements): {f(removed)}" not in text:
         yield "work removed"
@@ -228,9 +246,8 @@ def _correlate_faults(direct, analyzer, run, edges, result):
     argv = steps[0]["argv"]
     dropped = [tuple(argv[i + 1 : i + 3]) for i, word in enumerate(argv) if word == "--drop-edge"]
     text = "\n".join(edge_whatif.render(edge_whatif.answer(analyzer, result, [], dropped)))
-    head = re.search(r"Replayed makespan: (.+?) -> (\S+ \S+)", text)
-    kept = re.search(r"must still be built .*?: (.+)\.$", text, re.M)
-    if (dropped, head[1], kept[1] if kept else head[2]) != (edges, f(before), f(after)):
+    first = MOVED.search(text) or REPLAYED.search(text)
+    if (dropped, first[1], first[2]) != (edges, f(before), f(after)):
         yield "step"
 
 

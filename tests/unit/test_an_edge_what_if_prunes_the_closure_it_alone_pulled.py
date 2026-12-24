@@ -125,7 +125,7 @@ def test_an_edge_not_in_the_graph_is_refused_with_the_nearest_names(run):
 
 def test_the_text_says_it_is_a_priced_question(run):
     text = _whatif(run, "--drop-edge", *DOC_EDGE)
-    assert "Replayed makespan: 41.0 s -> 5.0 s" in text
+    assert "Deleted outright: 41.0 s -> 5.0 s, and 5 elements are no longer built" in text
     assert "8 -> 3; pruned 5: doc.bst, h1.bst, h2.bst, h3.bst, rt.bst" in text
     assert "not a removal verdict" in text
 

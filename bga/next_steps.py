@@ -13,7 +13,6 @@ import shlex
 from pathlib import Path
 
 from . import producer
-from . import shown as qty
 from .findings import _store_paths, measure_again_step, recorded_capture, run_token
 from .ingest.loader import load_graph, load_run_context
 from .plural import plural
@@ -186,13 +185,9 @@ def _price_the_restructuring(joined: dict, run: str, where: str, graph, schedule
     edges = [tuple(edge) for edge in found[0]['edges']]
     if len(edges) > RESTRUCTURING_EDGES_ON_A_COMMAND:
         return None
-    line = figure_line(graph, scheduler, edges, projection['projected_us'], projection['replayed_baseline_us'])
-    if not line:
+    if not figure_line(graph, scheduler, edges, projection['projected_us'], projection['replayed_baseline_us']):
         return None
     named = "That edge priced on its own" if len(edges) == 1 else f"Those {len(edges)} edges priced together"
-    if line == 'kept':
-        figure = qty.duration(projection['projected_us'])
-        named += f': read the "must still be built" line, {figure}, the figure above'
     argv = ['bga', 'whatif', run, *(word for edge in edges for word in ('--drop-edge', *edge))]
     return step(PRICE_THE_RESTRUCTURING, f"{named}.{where}", argv, 'restructuring')
 

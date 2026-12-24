@@ -346,13 +346,11 @@ class TestCorrelate:
         reason, step_argv = _steps(block)[0]
         dropped = [step_argv[i + 1 : i + 3] for i, word in enumerate(step_argv) if word == "--drop-edge"]
         assert step_argv[:3] == ["bga", "whatif", str(MACRO)] and dropped == found["edges"]
-        assert (
-            reason == 'Those 18 edges priced together: read the "must still be built" line, 19.1 s, the figure above.'
-        )
+        assert reason == "Those 18 edges priced together."
         assert "finishes in 19.1 s against 43.2 s: 24.1 s less" in block and "in --format json, under" not in block
         code, answer, _said = _say(capsys, step_argv[1:])
-        (line,) = [line for line in answer.splitlines() if "must still be built" in line]
-        assert code == 0 and line.endswith(": 19.1 s.")
+        (line,) = [line for line in answer.splitlines() if line.startswith("  As runtime edges: ")]
+        assert code == 0 and "43.2 s -> 19.1 s " in line
 
     def test_a_restructuring_that_prunes_nothing_reads_the_replayed_line(self, capsys):
         graph, scheduler = _macro_replay()

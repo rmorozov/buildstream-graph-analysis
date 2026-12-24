@@ -108,7 +108,10 @@ def _two_builders(root):
 def test_a_drop_that_ends_later_is_said_to_and_is_not_called_nothing(tmp_path, capsys):
     projected, said = _say(capsys, [("e2.bst", "e3.bst")], run=_two_builders(tmp_path))
     assert "unlocked_by" not in projected and "saves nothing" not in said
-    assert "  Replayed makespan: 21.0 s -> 23.0 s (+9.5%), 2.0 s longer; observed wall 24.0 s\n" in said
+    assert (
+        "  As runtime edges: 21.0 s -> 23.0 s (+9.5%), 2.0 s longer; all 5 elements still built; observed wall 24.0 s\n"
+        "  Deleted outright: 21.0 s -> 23.0 s, 2.0 s longer, and 1 element is no longer built\n"
+    ) in said
     assert "work moved alongside: none saved, the replay ends 2.0 s later than with the edges kept\n" in said
 
 

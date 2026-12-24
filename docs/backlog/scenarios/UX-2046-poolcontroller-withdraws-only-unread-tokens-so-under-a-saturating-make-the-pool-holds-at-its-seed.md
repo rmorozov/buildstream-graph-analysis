@@ -9,6 +9,9 @@
 Found by UX-1858's instrument. `sim.py 4 2 3` (ceiling 4, capacity 2, seed 3): peak 4, pool `[3,3,...]`, busy_over
 58/59. Capacity is not enforced under saturation: the opening seed `min(ncpu-1, max_jobs-1)` exceeds capacity.
 
+Perhaps the same mechanism, not checked: on `02ddb4cde` a memory withdraw that was due stayed held for 24 ticks in a row while no build
+ended (a 900 MB hog in a 1.5 GB cgroup, 4 builders, `--jobserver 6`, 1 s jobs; round 277's breaker). There was no OOM kill.
+
 ## Decomposition
 
 surfaces: PoolController (tools/jobserver), sim.py

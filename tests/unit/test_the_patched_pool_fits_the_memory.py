@@ -3,6 +3,7 @@ Real `PoolController`, real FIFOs, scripted `/proc`, meminfo, decision rows and 
 real `TokenResources` on an asyncio loop.
 """
 
+import argparse
 import json
 import os
 import re
@@ -12,7 +13,7 @@ import time
 import pytest
 
 from tests.unit.test_a_pending_withdraw_takes_the_schedulers_next_release import Rig
-from tools import jobserver
+from tools import bst_native_build_tracer, jobserver
 from tools.jobserver import _io
 from tools.jobserver.memory import RECENT_S, MemoryGate, read_build_memory
 
@@ -23,7 +24,7 @@ PAGE = os.sysconf("SC_PAGE_SIZE")
 class World:
     """A pool of `pool` tokens under `ceiling`, `available` bytes free, every token held unless `unread`."""
 
-    def __init__(self, tmp_path, ceiling, pool, available, patched=True, unread=0, cgroup=None):
+    def __init__(self, tmp_path, ceiling, pool, available, patched=True, unread=0, cgroup=None, slot_bytes=None):
         self.proc, self.decisions, self.log = tmp_path / "proc", tmp_path / "decisions.jsonl", tmp_path / "trace.log"
         self.proc.mkdir()
         self.decisions.touch()
@@ -37,6 +38,7 @@ class World:
         self.gate_file = tmp_path / "gate"
         paths = {"seed": pool, "trace_log": str(self.log), "decisions": str(self.decisions), "patched": patched}
         paths |= {"meminfo": str(tmp_path / "meminfo"), "proc_root": str(self.proc), "gate": str(self.gate_file)}
+        paths["slot_bytes"] = slot_bytes
         paths |= {"memory": str(tmp_path / "no-psi"), "self_cgroup": str(tmp_path / "no-cgroup")}
         if cgroup:
             paths |= {"cgroup_root": str(cgroup / "cg"), "self_cgroup": str(cgroup / "member")}
@@ -111,11 +113,11 @@ def test_a_patched_builds_token_is_its_own_slot(tmp_path, patched, holds):
 
 
 def test_an_add_sizes_every_job_at_the_largest(tmp_path):
-    """UX-2610: a 6 GiB link beside fifteen 1 GiB elements, 118 GiB: 6 x (16 + 1 + 1 + 1) = 114 fits, one more does not."""
+    """UX-2610: a 3.9 GiB link beside fifteen 1 GiB elements, 118 GiB: 3.9 x (27 + 1 + 1 + 1) = 117 fits, one more does not."""
     world = World(tmp_path, 32, 31, 102 * GB)
     _sixteen(world)
-    world.end("e0.bst", 6 * GB)
-    assert world.gate.withhold(16) is None and world.gate.withhold(17)[0] == "rss_over"
+    world.end("e0.bst", 3.9 * GB)
+    assert world.gate.withhold(27) is None and world.gate.withhold(28)[0] == "rss_over"
 
 
 @pytest.mark.parametrize("giant", [None, 2.8], ids=["compiling", "compiled"])
@@ -278,7 +280,7 @@ def test_workers_that_share_memory_are_no_shortage(tmp_path):
 
 @pytest.mark.parametrize(
     ("free", "finished", "live", "comes"),
-    [(100, 7, 0.3, (True, True)), (100, 8, 0.3, (False, False)), (100, 0.1, 0.4, (False, True))]
+    [(100, 7, 0.3, (True, True)), (50, 8, 0.3, (False, False)), (100, 0.1, 0.4, (False, True))]
     + [(100, 0.1, 0.6, (False, False))],
     ids=["the-sum-fits", "it-does-not", "a-small-one-grows", "a-large-one-grows"],
 )
@@ -333,9 +335,10 @@ def test_unread_tokens_go_before_the_wide_phase(tmp_path):
 
 
 @pytest.mark.parametrize(("total", "slots", "giant"), [(58, 16, 6), (28, 16, 3.2), (118, 32, 6), (118, 32, 16)])
-def test_a_lull_after_one_large_job_keeps_no_more_than_every_slot_may_need(tmp_path, total, slots, giant):
-    """UX-2667: one large job ended, two minutes of busy slots follow, then the tokens stand unread. The next jobs may all
-    be its size and nothing in this build's past says they are not, so the pool left fits that, at most one job under."""
+def test_a_lull_after_one_large_job_keeps_what_a_slot_may_need(tmp_path, total, slots, giant):
+    """UX-2667: one large job ended, two minutes of busy slots follow, then the tokens stand unread. A slot is taken at
+    that job's size, at most 4 GiB (the owner's bar), beside one more job of that size: the pool left fits that, at most one job under."""
+    slot, more = min(giant, 4), giant - min(giant, 4)
     world = World(tmp_path, slots, slots - 1, total * GB)
     now = _clock(world)
     world.build("e0.bst", 100, giant * GB)
@@ -350,7 +353,67 @@ def test_a_lull_after_one_large_job_keeps_no_more_than_every_slot_may_need(tmp_p
             assert world.pc.pool == slots - 1
             os.write(world.fd, b"+" * (slots - 2))
         world.pc.tick(busy_cores=slots - 0.5, psi_some10=0.0)
-    assert (world.pc.pool + 1) * giant <= total < (world.pc.pool + 3) * giant, world.pc.pool
+    assert (world.pc.pool + 1) * slot + more <= total < (world.pc.pool + 3) * slot + more, world.pc.pool
+
+
+def test_every_running_large_job_is_taken_at_its_own_size(tmp_path):
+    """UX-2667: on 118 GiB, 4 GiB a slot and 26 more for each running 30 GiB job: 14 + 2 slots beside two, 21 + 2 beside
+    one, and 21 + 2 with both ended, since one more of that size may come. The breaker's one 40 GiB job beside 3.5 GiB ones."""
+    world = World(tmp_path, 32, 31, 58 * GB)
+    world.build("e0.bst", 100, 30 * GB, 30 * GB)
+    world.process(102, 100, 30 * GB)
+    assert [world.gate.over(pool) for pool in (14, 15)] == [False, "unread"]
+    world.process(102, 100, PAGE)
+    world.free(88 * GB)
+    assert [world.gate.over(pool) for pool in (21, 22)] == [False, "unread"]
+    world.process(101, 100, PAGE)
+    world.free(118 * GB)
+    assert [world.gate.over(pool) for pool in (21, 22)] == [False, "unread"]
+
+
+def test_the_cap_takes_no_token_the_largest_job_would_leave(tmp_path):
+    """UX-2667: forty processes of 5 GiB hold 200 GiB; twelve jobs of the largest are 60, and that is all twelve are taken at."""
+    world = World(tmp_path, 32, 31, 1 * GB)
+    world.build("e0.bst", 100, 5 * GB, 5 * GB)
+    for k in range(1, 40):
+        world.process(1000 + k, 100, 5 * GB)
+    assert world.gate._need(*world.gate._measure()[:2], 12) == 60 * GB
+
+
+@pytest.mark.parametrize(("typed", "kept"), [(None, 18), ("2", 31), ("8.5", 8)])
+def test_the_cap_is_the_captures_to_set(tmp_path, typed, kept):
+    """UX-2667: a 40 GiB job ended on 118 GiB; the widest pool whose unread tokens stay, by `--jobserver-slot-memory`."""
+    size = typed and bst_native_build_tracer._slot_bytes(typed)
+    world = World(tmp_path, 32, 31, 118 * GB, slot_bytes=size)
+    world.build("e0.bst", 100, PAGE, 40 * GB)
+    assert max(pool for pool in range(32) if not world.gate.over(pool)) == kept
+
+
+def test_an_ended_giant_lets_the_pool_widen_but_not_take_a_freed_build_token(tmp_path):
+    """UX-2667: 118 GiB, a 40 GiB job ended, 70 GiB free: 11 slots of 4 GiB and one such job fit, so a token may be added
+    though two such jobs would not. UX-2670's reading stays on every slot at 40 GiB: a token a build frees is no make's."""
+    world = World(tmp_path, 32, 10, 70 * GB)
+    world.build("e0.bst", 100, 4 * GB, 40 * GB)
+    for pid in range(102, 113):
+        world.process(pid, 100, 4 * GB)
+    assert world.gate._no_room(*world.gate._reading(10), 10) is None
+    assert world.gate.binds(False)
+
+
+def test_a_job_just_past_its_slot_moves_no_pool(tmp_path):
+    """UX-2667: a 40 GiB job was seen; three jobs growing from 3.9 to 4.1 GiB are 0.2 more, not three of 40."""
+    world = World(tmp_path, 32, 18, 106 * GB)
+    world.build("e0.bst", 100, 3.9 * GB, 40 * GB)
+    for size in (3.9, 4.1):
+        for pid in (101, 102, 103):
+            world.process(pid, 100, size * GB)
+        assert not world.gate.over(18), size
+
+
+@pytest.mark.parametrize("size", ["0", "-1", "nan", "inf", "1e300", "1e-300"])
+def test_a_cap_that_is_no_size_is_refused(size):
+    with pytest.raises(argparse.ArgumentTypeError):
+        bst_native_build_tracer._slot_bytes(size)
 
 
 def test_no_add_is_one_the_next_tick_withdraws(tmp_path):
@@ -404,11 +467,11 @@ def test_an_ended_sandboxs_reused_pid_counts_for_nothing(tmp_path):
     world = World(tmp_path, 32, 31, 118 * GB)
     world.build("now.bst", 300, GB, GB)
     world.build("ended.bst", 100, GB, 40 * GB)
-    assert world.gate.withhold(5)[0] == "rss_over"
+    assert world.gate.withhold(28)[0] == "rss_over"
     world.process(100, 1, PAGE, start=999)
-    assert world.gate.withhold(5) is None
+    assert world.gate.withhold(28) is None
     world.build("old-shim.bst", 500, GB, 40 * GB, start=None)
-    assert world.gate.withhold(5)[0] == "rss_over"
+    assert world.gate.withhold(28)[0] == "rss_over"
 
 
 def test_an_over_memory_pool_posts_one_ticket(tmp_path):

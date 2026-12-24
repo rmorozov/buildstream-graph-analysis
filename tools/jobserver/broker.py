@@ -33,6 +33,7 @@ from ._io import (
     _fd_identity,
     _log_malformed,
     _put_tokens,
+    _quiet_start,
     _read_rows,
     _read_tokens,
     _run_guarded,
@@ -898,7 +899,7 @@ class Broker:
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._run, daemon=True)
-        self._thread.start()
+        _quiet_start(self._thread)
 
     def stop(self, peer_unknown: Optional[str] = None) -> None:
         """UX-1462 review 4: `peer_unknown` why another vault writer may still move tokens."""

@@ -2,8 +2,8 @@
 
 Each cell is a whole capture over `tests/capture_cells.py`'s fake `bst`, whose casd ignores all three."""
 
+import ast
 import contextlib
-import ctypes
 import json
 import os
 import signal
@@ -11,13 +11,15 @@ import subprocess
 import sys
 import textwrap
 import threading
+import types
 
 import pytest
 
 from tests import capture_cells, checkpoint_walk
 from tests.capture_cells import Cell
 from tools import bst_native_build_tracer as tracer
-from tools import capture_owner
+from tools import capture_owner, process_tree
+from tools.jobserver import _io
 
 HUP, INT, TERM = signal.SIGHUP, signal.SIGINT, signal.SIGTERM
 OWNED = (HUP, INT, TERM)
@@ -80,12 +82,10 @@ def test_the_second_sigterm_of_a_pair_does_not_escalate(tmp_path):
 @pytest.mark.parametrize("wrapper", [None, "#!/bin/sh\nbst build core.bst\n"], ids=["direct", "wrapper"])
 def test_a_signal_another_thread_took_stops_a_silent_build(tmp_path, wrapper):
     """Attack 1: a stopped capture's SIGHUP goes to any thread; the main one is asleep over a `bst` that prints nothing."""
-    with Cell(tmp_path, wrapper=wrapper) as cell:
+    with Cell(tmp_path, wrapper=wrapper, patch=capture_cells.OPEN_THREAD) as cell:
         cell.start()
         cell.built()
-        threads = f"/proc/{cell.proc.pid}/task"
-        other = capture_cells.until(lambda: [int(tid) for tid in os.listdir(threads) if int(tid) != cell.proc.pid])[0]
-        assert ctypes.CDLL(None).tgkill(cell.proc.pid, other, int(HUP)) == 0
+        cell.kill_another_thread(HUP)
         assert cell.wait() == 128 + HUP
         assert cell.ended() == "stopped", "the whole build ran on before the signal was seen"
         assert cell.left() == {}
@@ -652,3 +652,100 @@ def test_the_storm_counts_no_signal_an_import_swallowed(tmp_path, ref):
         said = "Compiling the trace hook...\n" + said.replace("Compiling the trace hook...\n", "")  # its shim's
         assert not wrong(130, said) and wrong(129, said)
         assert not capture_cells._wrong_status(cell, "wrapper", [INT], [0.34, 1.1, 0.0005], 130, said, 0.0)
+
+
+#: UX-2964: the owner only notes when its handler ran, so one capture hears many.
+NOTES = """
+from tools import capture_owner
+def note(self, _signum, _frame):
+    with open(mark + ".heard", "a") as handle:
+        handle.write(f"{time.monotonic()}\\n")
+capture_owner.Owner._on = note
+"""
+
+
+def _threads(pid) -> dict:
+    """`{thread: those of the three it blocks}` of `pid`, the main thread under its pid."""
+    held = {}
+    for task in os.listdir(f"/proc/{pid}/task"):
+        with (
+            contextlib.suppress(FileNotFoundError, ProcessLookupError),
+            open(f"/proc/{pid}/task/{task}/status") as rows,
+        ):
+            mask = next(int(row.split()[1], 16) for row in rows if row.startswith("SigBlk"))
+            held[int(task)] = {sig for sig in OWNED if mask >> (sig - 1) & 1}
+    return held
+
+
+@pytest.mark.parametrize("plan", [True, False], ids=["a broker", "a show beside"])
+def test_a_stopped_captures_signal_is_handled_as_it_continues(tmp_path, plan):
+    """UX-2964: the first thread that runs after a SIGCONT takes a signal, unless it blocks it."""
+    extra = ("--cpu-samples", str(tmp_path / "cpu"), "--host-samples", str(tmp_path / "host"))
+    with Cell(tmp_path, patch=NOTES, plan=plan, extra=extra) as cell:
+        cell.start()
+        cell.built()
+        pid, late = cell.proc.pid, []
+        heard = cell.where / "mark.heard"
+        for turn in range(50):
+            cell.kill(signal.SIGSTOP)
+            capture_cells.until(lambda: open(f"/proc/{pid}/stat").read().rpartition(")")[2].split()[0] == "T")
+            cell.kill(INT)
+            began = capture_cells.time.monotonic()
+            cell.kill(signal.SIGCONT)
+            capture_cells.until(lambda turn=turn: heard.exists() and heard.read_text().count("\n") > turn)
+            late.append(float(heard.read_text().splitlines()[-1]) - began)
+        assert [gap for gap in late if gap > 0.1] == [], late
+        threads = _threads(pid)
+        assert threads.pop(pid) == set() and len(threads) >= 5, threads
+        assert all(blocked == set(OWNED) for blocked in threads.values()), threads
+
+
+def test_the_shows_child_blocks_none_of_them(tmp_path):
+    with Cell(tmp_path, mode="slowshow", plan=False) as cell:
+        cell.start()
+        cell.built()
+        shows = [pid for pid, line in capture_cells.tagged(cell.tag).items() if " show " in line and "bst" in line]
+        assert shows and all(blocked == set() for pid in shows for blocked in _threads(pid).values()), shows
+
+
+def test_a_child_of_such_a_thread_is_as_one_of_the_main_threads():
+    look = ["grep", "-E", "Sig(Blk|Ign)|PPid", "/proc/self/status"]  # no shell: dash clears its mask
+    got = {}
+
+    def ask():
+        got["plain"] = subprocess.run(look, capture_output=True, text=True)
+        got["ours"] = subprocess.run(process_tree.unblocked(look), capture_output=True, text=True)
+
+    thread, before = threading.Thread(target=ask), signal.pthread_sigmask(signal.SIG_BLOCK, [])
+    process_tree.quiet_start(thread)
+    thread.join()
+    assert signal.pthread_sigmask(signal.SIG_BLOCK, []) == before, "the starter has its own mask back"
+    main = subprocess.run(look, capture_output=True, text=True)
+    assert got["ours"].stdout == main.stdout and got["ours"].returncode == 0
+    assert got["plain"].stdout != main.stdout, "the control: the block is inherited"
+
+
+@pytest.mark.parametrize("start", [process_tree.quiet_start, _io._quiet_start])
+def test_a_start_that_fails_gives_the_mask_back(start):
+    def refused():
+        raise RuntimeError("can't start new thread")
+
+    before = signal.pthread_sigmask(signal.SIG_BLOCK, [])
+    with pytest.raises(RuntimeError):
+        start(types.SimpleNamespace(start=refused))
+    assert signal.pthread_sigmask(signal.SIG_BLOCK, []) == before
+
+
+def test_every_thread_a_capture_can_start_is_started_so():
+    """`bga view`'s, the lab's and the developer tools' own are no capture's."""
+    plain, made = [], 0
+    for path in sorted((capture_cells.REPO / "tools").rglob("*.py")):
+        if path.name.startswith("dev_") or path.name in ("bga_view.py", "lab.py"):
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                said = ast.unparse(node.func)
+                made += said == "threading.Thread"
+                if node.func.attr == "start" and "thread" in said.lower():
+                    plain.append(f"{path.name}: {said}")
+    assert made >= 9 and plain == ["process_tree.py: thread.start", "_io.py: thread.start"][::-1], (made, plain)

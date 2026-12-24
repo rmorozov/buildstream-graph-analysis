@@ -105,7 +105,7 @@ from bga.plane2 import SCHEMA as PLANE2_SCHEMA
 from bga.plane2 import shortfall
 from bga.plural import plural
 
-from . import cache_servers, capture_owner, sandbox_daemons
+from . import cache_servers, capture_owner, process_tree, sandbox_daemons
 from .bst_run_wrapped import (
     LOGGED_ENV,
     NO_BST_BUILD_EXIT,
@@ -1481,7 +1481,7 @@ def _started(sampler, series: str) -> Optional[threading.Thread]:
     """UX-2650: the sampler's thread, or None and one line said: a host at its thread limit still runs the build."""
     thread = threading.Thread(target=sampler._run, daemon=True)
     try:
-        thread.start()
+        process_tree.quiet_start(thread)
     except RuntimeError as error:
         print(f"Warning: no {series} for this capture: its sampler could not start ({error}).", file=sys.stderr)
         return None

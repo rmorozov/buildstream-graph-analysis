@@ -10,6 +10,8 @@ import threading
 import time
 from typing import NamedTuple, Optional
 
+from .process_tree import quiet_start
+
 CASD, FUSE = "buildbox-casd", "buildbox-fuse"
 SANDBOX = ("buildbox-run", "bwrap")  # by prefix: what runs under these is an element's, or a nested action's
 TICK_US = 1_000_000 // os.sysconf("SC_CLK_TCK")
@@ -317,9 +319,10 @@ class Watch:
             self.daemons = Daemons(root, write, self._show_pairs)
             write({"daemon_sampler": "started"})
             thread = threading.Thread(target=self._run, args=(self.daemons,), name="bga-sandbox-daemons", daemon=True)
-            thread.start()
             self._thread = thread
+            quiet_start(thread)
         except Exception as error:
+            self._thread = None
             write({"daemon_sampler": "failed", "why": f"the sandbox daemon sampler could not start: {error}"})
         return self
 

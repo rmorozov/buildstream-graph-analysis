@@ -85,7 +85,7 @@ needs no project beside it.
 | `bga` alone | `bga gen-synthetic --store /tmp/bga-demo` plants two made-up captures; the block below walks them |
 | one capture | `bga analyze CAPTURE`, and `view`, `timeline`, `blast`, `whatif`, `sweep`; `correlate` where it holds a Plane 2 report |
 | two or more captures | `bga compare BEFORE AFTER`, `cutoff`, `cache-trend`, `variant-cost` |
-| a project in git, no `bst` | `bga churn`: how often each element's key changes; `bga moves`: which change to the graph would spare most rebuilds; `bga blast TARGET --no-cost`: what a change rebuilds, as an upper bound |
+| a project in git, no `bst` | `bga churn`: how often each element's key changes; `bga moves`: which change to the graph would spare most rebuilds |
 | a project built here before | `bga cache-logs`: what BuildStream's own logs say of past builds |
 | a project, `bst` and `bubblewrap` | `bga doctor .`, then `bga snapshot -- bst build TARGET` |
 

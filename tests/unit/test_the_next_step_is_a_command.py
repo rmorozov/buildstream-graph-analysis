@@ -144,7 +144,7 @@ class TestNoStepIsOfferedThatCannotBeRun:
 
         `UX-577` added one read below this: whether the store's last two
         runs share a run_mode is a fact only the store has, so
-        `_pairable_baseline` reads one `run-context.json` per snapshot.
+        `_store_runs` reads one `run-context.json` per snapshot.
         `_store_paths` itself still touches no disk."""
         from bga.findings import _store_paths
 

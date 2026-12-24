@@ -169,19 +169,13 @@ laptop-shaped answer is replaced by published refs (`UX-96`).
 
 ## What you get, and what it costs
 
-| step | what it answers | needs a live `bst`? |
-|---|---|---|
-| 0. `bga doctor` | Can this machine capture this project at all | yes, and that is the point |
-| 0a. `bga cache-logs` | What has this project been spending time on already | no — **and no capture either** |
-| 1–2. Capture and extract | — | **yes** |
-| 3. `bga analyze` | Where is the time, what is worth fixing, and what after that | no |
-| 4. Floors and the two efficiency signals | Is this a scheduler problem, a graph problem, or a work problem | no |
-| 5. `bga capture report` | Inside one element, what was it actually doing | no (the capture needed one) |
-| 6. `bga correlate` | Which of those inside-facts matter, ranked by whole-build impact | no |
-| 7. `bga compare` | Did my change actually help | no |
-
-Steps 3–7 read finished artifacts. You can capture on a build machine
-and analyse anywhere, including from a tarball someone hands you.
+The capture (steps 1 and 2) needs a live `bst`. Everything after it reads
+finished artifacts, so you can capture on a build machine and analyse
+anywhere: a snapshot folder, or a
+[bundle](sharing-a-capture.md#6-open-it-anywhere-no-project) someone hands
+you, opens with no project beside it. The README says
+[what you can do with what you have](../../README.md#what-you-can-do-with-what-you-have);
+[`cli.md`](cli.md#what-each-command-needs) has it command by command.
 
 Step 0a is different from all of them: it reads logs BuildStream already
 wrote, for builds that already happened. If you have ever built this
@@ -569,7 +563,7 @@ There are two CI scenarios and they answer different questions:
 
 | scenario | what it measures | how to capture |
 |---|---|---|
-| **nightly, caches off** | the project's *real* critical path | drop the cache dir / use a fresh cache before building |
+| **nightly, caches off** | the project's *real* critical path | drop the cache dir / use a fresh cache before building (`bga snapshot --fresh-cache` does it for one capture) |
 | **pre-commit, caches on** | the handful of elements your change rebuilt | build normally on a warm cache |
 
 The capture below is the second kind, and `bga` says so before any
@@ -970,8 +964,8 @@ and the explicitly hedged one last. That ordering is a field in the JSON
 **A restructuring finding, when the edges form a chain.** Individually
 hedged "never read this dependency" rows are hard to act on; when a
 *group* of them chains elements along the critical path, the join says so
-as one finding and replays the run without those edges to attach a
-number. That is the difference between reporting five bricks and naming
+as one finding and replays the run with those edges moved to
+runtime-depends to attach a number. That is the difference between reporting five bricks and naming
 the wall.
 
 **Negative results are load-bearing.** "Already compute-bound at 3.41

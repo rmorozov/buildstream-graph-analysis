@@ -44,6 +44,7 @@ from .normalize.timestamps import normalize_trace, spans_below_resolution
 from .occupancy.sweep import compute_occupancy_stats, compute_task_horizon
 from .plural import plural
 from .replay.scheduler import ReplayScheduler
+from .run_store import as_typed
 from .structural import StructuralAnalyzer
 from .structural.models import deferral_risk_for
 from .units import s_to_us as _s_to_us
@@ -139,7 +140,7 @@ def _run_instance(run_context, loaded_from) -> dict:
             tz=timezone.utc,
         ).strftime('%Y-%m-%d %H:%M:%S UTC')
     if loaded_from:
-        instance['run_dir'] = loaded_from
+        instance['run_dir'] = as_typed(str(loaded_from))
     # UX-186: which machine measured it. Part of *which run this is*, so
     # it rides with the rest of the instance facts rather than becoming
     # a second channel `bga compare` would have to load separately.
@@ -1534,7 +1535,7 @@ class BuildEfficiencyAnalyzer:
         # which is exactly the situation the UX-81 baseline history now
         # creates every week.
         result.run_instance = _run_instance(self.run_context, self.loaded_from)
-        # `UX-407`: the two the restructuring projection needs. The
+        # `UX-407`: what the restructuring projection needs. The
         # join in `bga/report/json.py` already runs `correlate()`; it
         # could not compute the *replay* without the normalized tasks
         # and the run context, so the finding reached the document with
@@ -1546,6 +1547,7 @@ class BuildEfficiencyAnalyzer:
         # analysis document, which does not exist at this point.
         result.normalized_tasks = self.normalized_tasks
         result.run_context = self.run_context
+        vars(result)['dependencies'] = self.graph.dependencies if self.graph else None
 
         # Compute horizon for total duration
         occupancy_stats = compute_occupancy_stats(self.normalized_tasks)

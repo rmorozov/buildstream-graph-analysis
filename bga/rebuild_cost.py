@@ -17,6 +17,7 @@ from .cache_effectiveness import built_elements
 from .graph.edg import _popcount, compute_element_durations
 from .plural import plural
 from .project_graph import ProjectError, printable
+from .run_store import as_typed
 
 CLASSES_KEY = "bga-cause-classes"
 #: The prototype's name rules in its order: the first that matches names the class.
@@ -187,7 +188,7 @@ def rebuild_cost(document: dict, masks: list, closure, variables: dict, run_dir:
         return block
 
     rekeyed = {element["name"]: element["rekeyed_commits"] for element in document["elements"]}
-    block["run"] = str(run_dir)
+    block["run"] = as_typed(str(run_dir))
     block["priced_elements"] = len(priced)
     block["priced_builds"] = total["priced_builds"]
     if total["priced_builds"]:

@@ -267,6 +267,8 @@ bga/build_rate.py      the builds a day `.bga/config` declares, for agent-hours
 bga/capacity_model.py  Allen-Cunneen M/G/c over that distribution, each
                        assumption recorded where the arithmetic uses it (UX-595)
 bga/run_store.py       .bga/runs, the @last/@prev aliases, prune
+bga/needs.py           what each command needs: the one table the
+                       help and cli.md print (UX-3311)
 bga/bundle.py          a capture packed to carry, and what the far
                        side refuses to half-read (UX-520)
 bga/disclosure.py      what each bundle member's value paths disclose,
@@ -716,7 +718,7 @@ tests/test_synthetic_multi_subproject.py  the multi-project ingestion path
 tests/support/             shared helpers · tests/fixtures/  committed run dirs
 docs/spec/specification.md v9 spec, ground truth - use line ranges, never read whole file
 docs/design/architecture.md  all three planes plus the viewer axis and the contracts
-docs/design/directions.md    where the tool is going, argued · roles.md  who it answers to
+docs/design/directions.md    where the tool is going, decided · roles.md  who it answers to
 docs/design/graph-narrowing.md  what a key covers against what an output depends on: Direction 21's evidence
 docs/design/recc-cache-and-farm.md  a shared recc cache, then a farm of single compiles: servers, figures, order
 docs/backlog/scenarios/README.md   backlog prose; the open table is `dev_close_task.py --index`

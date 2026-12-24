@@ -19,6 +19,7 @@ from collections.abc import Callable, Iterable
 from typing import NamedTuple, Optional
 
 PR_SET_CHILD_SUBREAPER, PR_GET_CHILD_SUBREAPER = 36, 37
+INTERPRETER = re.compile(rb"(^|/)((platform-)?python[^/]*|pypy[^/]*|[a-z]*sh)$")
 MNT_DETACH, UMOUNT_NOFOLLOW = 2, 8
 CONNECTION = re.compile(rb"^fuse_connection:\s*(\d+)", re.M)  # in the fdinfo of `/dev/fuse`, on a new kernel
 ROUNDS_S = 5.0
@@ -141,7 +142,9 @@ def words(pid: int) -> list:
 
 def runs(pid: int, script: str) -> bool:
     """Whether `pid` is an interpreter running a file whose path ends in `script`; a `#!` line may give it one option."""
-    given = words(pid)[1:3]
+    by, *given = words(pid)[:3] or [b""]
+    if not INTERPRETER.search(by):
+        return False
     if given and given[0].startswith(b"-") and not given[0].endswith(b"c"):  # what follows a `-c` is a program
         del given[0]
     return any(word.endswith(os.fsencode(script)) for word in given[:1])

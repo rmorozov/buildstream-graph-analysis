@@ -602,6 +602,7 @@ def _counted(cell) -> None:
         ("trap '' INT TERM HUP\n../bin/bst build core.bst\n", ""),
         (None, KEEPER),
         ("timeout 600 ../bin/wrapped/bst build core.bst\n", ""),
+        ("trap : INT\nset -m\n../bin/wrapped/bst build core.bst &\nwhile kill -0 $!; do wait; done\n", ""),
     ],
     ids=[
         "by its path",
@@ -611,11 +612,12 @@ def _counted(cell) -> None:
         "deaf, by its path",
         "keeper",
         "its own script",
+        "its own script, in a group of its own",
     ],
 )
 def test_one_ctrl_c_is_one_sigint_to_the_bst_whatever_its_script_ignores(tmp_path, script, patch):
     """UX-3082: a shim started with all three ignored recorded no `bst`, so the stop had nobody to tell."""
-    wrapper = script and "#!/bin/sh\n" + script
+    wrapper = script and "#!/bin/bash\n" + script  # `dash` has no `set -m` off a terminal
     with Cell(tmp_path, wrapper=wrapper, patch=patch + LATE, CELL_SECONDS="50", CELL_STOP_S="4") as cell:
         _counted(cell)
         (cell.where / "bin" / "wrapped").mkdir()
@@ -637,6 +639,21 @@ def test_a_step_that_takes_the_place_of_its_deaf_shell_is_not_told(tmp_path, scr
         time.sleep(0.5)
         cell.kill(2)
         assert cell.wait() == 130 and cell.ended() == "completed", cell.said()
+
+
+def test_what_reads_a_bst_in_its_group_is_not_told(tmp_path):
+    """`bst | tee` under `set -m`: BuildStream hangs on a SIGINT once nobody reads its output."""
+    reader = "import signal, sys; signal.signal(2, lambda *_: open(sys.argv[1], 'w').close()); sys.stdin.read()"
+    script = f"trap : INT\nset -m\n../bin/bst build core.bst | python3 -c \"{reader}\" $CELL_MARK.reader &\n"
+    with Cell(
+        tmp_path, wrapper="#!/bin/bash\n" + script + "while kill -0 $!; do wait; done\n", CELL_SECONDS="50"
+    ) as cell:
+        cell.start()
+        cell.built()
+        time.sleep(0.5)
+        cell.kill(2)
+        assert cell.wait() == 130 and cell.ended() == "stopped", cell.said()
+        assert not pathlib.Path(f"{cell.mark}.reader").exists()
 
 
 @pytest.mark.parametrize("trap, step", [(": go on", "sleep 40"), ("", "sleep 4")], ids=["goes on", "ignores"])
@@ -680,7 +697,17 @@ def test_a_shell_that_ignored_the_signal_and_is_a_bst_by_the_next_look_is_told(m
 
 
 @pytest.mark.parametrize(
-    "line, is_one", [("python3 /a/bst b", 1), ("python3 -sP /a/bst b", 1), ("sh -c /a/bst", 0), ("vi x /a/bst", 0)]
+    "line, is_one",
+    [
+        ("python3 /a/bst b", 1),
+        ("python3 -sP /a/bst b", 1),
+        ("sh -c /a/bst", 0),
+        ("vi x /a/bst", 0),
+        ("gzip -k /a/bst", 0),
+        ("make -C /a/bst", 0),
+        ("/bin/bash /a/bst b", 1),
+        ("/usr/bin/python3.13t /a/bst b", 1),
+    ],
 )
 def test_a_bst_is_known_by_the_file_its_interpreter_runs(monkeypatch, line, is_one):
     """A distribution writes `#!/usr/bin/python3 -sP`."""
@@ -1078,7 +1105,8 @@ def test_the_wait_for_a_left_build_ends(tmp_path, what, code):
 
 
 @pytest.mark.parametrize("job", [False, True], ids=["alone", "a job keeps its output"])
-def test_the_status_of_a_left_build_is_named(tmp_path, job):
+@pytest.mark.parametrize("ends, status", [("sys.exit(77)", 77), ("os.kill(os.getpid(), 9)", -9)])
+def test_the_status_of_a_left_build_is_named(tmp_path, job, ends, status):
     """The capture's exit is the script's, as after `bst build || true`, so nothing else says that the build failed."""
     script = "bst build core.bst &\nuntil [ -e $CELL_MARK ]; do sleep 0.1; done\n"
     with Cell(tmp_path, wrapper="#!/bin/sh\n" + script, CELL_SECONDS="3") as cell:
@@ -1088,14 +1116,25 @@ def test_the_status_of_a_left_build_is_named(tmp_path, job):
             if job
             else "server = casd()\n"
         )
-        bst.write_text(
-            bst.read_text().replace("sys.exit(1 if stop else 0)", "sys.exit(77)").replace("server = casd()\n", job, 1)
-        )
+        bst.write_text(bst.read_text().replace("sys.exit(1 if stop else 0)", ends).replace("server = casd()\n", job, 1))
         cell.start()
         assert cell.wait() == 0
-        assert cell.said().count("the `bst build` that the script left running has ended with exit status 77.") == 1, (
-            cell.said()
-        )
+        assert (
+            cell.said().count(f"the `bst build` that the script left running has ended with exit status {status}.") == 1
+        ), cell.said()
+
+
+def test_a_build_whose_shim_is_about_to_take_its_lock_is_named_too(tmp_path, monkeypatch, capsys):
+    """The script ended in between: what it left is known only once the capture looks again."""
+    seen = _recorder(tmp_path)
+    monkeypatch.setattr(bst_run_wrapped, "DYING_S", 0.0)
+    says = iter([bst_run_wrapped.NOBODY] + [bst_run_wrapped.HOLDS] * 3)
+    monkeypatch.setattr(seen, "says", lambda: next(says, bst_run_wrapped.OVER))
+    monkeypatch.setattr(seen, "gone", lambda: False)
+    assert seen.settled(capture_owner.current(), 0) == 0
+    said = capsys.readouterr().err
+    assert WAITS in said and "has ended with exit status" in said
+    seen.close()
 
 
 #: A shim that is refused its lock, as on some NFS.

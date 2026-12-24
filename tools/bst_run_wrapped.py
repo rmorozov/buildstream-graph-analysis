@@ -387,10 +387,9 @@ class _Stop:
         self.asked: set = set()  # the captures inside this one it went to
         self.deaf: dict = {}  # each that ignored it, and when it was first seen not to
         self.unheard: Optional[float] = None  # since when `abandoned` found nothing that hears
-        self.unreached: dict = {}  # who was there at this stage's signal and did not hear it, and whether a `bst` then: `look`
+        self.unreached: dict = {}  # who did not hear this stage's signal, and whether a `bst` then: `look`
         self.looked = 0.0
         self.by_path: set = set()  # each `bst` among them that no shim records
-        self.woken: set = set()  # the stopped shims this stage continued
 
     def running(self) -> list:
         return [] if self.rest is None else [row for row in self.rest() if process_tree.alive(row)]
@@ -445,7 +444,7 @@ class _Stop:
 
     def signal(self, sig) -> None:
         """A stage's signal to the group and to the recorded builds."""
-        self.sig, self.told, self.asked, self.woken = sig, set(), set(), set()
+        self.sig, self.told, self.asked = sig, set(), set()
         self.group = self.proc.pid if getattr(self.proc, "returncode", None) is None else None  # whom that reaches
         self.deaf = {}
         self.look()
@@ -454,9 +453,10 @@ class _Stop:
         self.tell()
 
     def tell(self) -> None:
-        """The stage's signal once to each recorded build, a late one too, to its whole group when it leads one. Not while
-        it ignores it, as `bst build &` in a script does until it sets its handler, nor for `HEARD_S` more; not to one the
-        group's signal reached, nor at SIGINT to one whose own shim passes it on: two would cost `bst` its summary."""
+        """The stage's signal once to each recorded build, a late one too, to its whole group when it leads one; to a `bst`
+        by its path alone, for a script's other steps may share its group. Not while it ignores it, as `bst build &` in a
+        script does until it sets its handler, nor for `HEARD_S` more; not to one the group's signal reached, nor at SIGINT
+        to one whose own shim passes it on: two would cost `bst` its summary."""
         rows, sig = self.told_late(), self.sig
         self.wake(rows)
         caught = [
@@ -481,7 +481,7 @@ class _Stop:
                     continue
                 if reached or process_tree.parent(member[0]) in shims or not process_tree.alive(member):
                     continue
-                if group == member[0]:
+                if group == member[0] and member not in self.by_path:
                     os.killpg(group, sig)
                 else:
                     process_tree.send(member, sig)
@@ -489,11 +489,9 @@ class _Stop:
             self.ask_each(rows)
 
     def wake(self, rows: list) -> None:
-        """A stopped shim is continued, once a stage: it alone reads its `bst`, which hangs on a SIGINT when nobody does."""
+        """A stopped shim is continued: it alone reads its `bst`, which hangs on a SIGINT when nobody does."""
         for member in rows if self.rest is not None else ():
-            stopped = member not in self.woken and process_tree.state(member) == "T"
-            if stopped and process_tree.runs(member[0], SHIM_SCRIPT):
-                self.woken.add(member)
+            if process_tree.state(member) == "T" and process_tree.runs(member[0], SHIM_SCRIPT):
                 process_tree.send(member, signal.SIGCONT)
 
     def abandoned(self) -> bool:
@@ -1060,7 +1058,7 @@ class _Recorder:
         while not gone and self.says() == HOLDS:
             if not waited:
                 self.tell("the script has ended and its `bst build` still runs: waiting for it; interrupt to stop it.")
-            waited = True
+            waited = left = True
             owner.opened(time.sleep, 0.1)
             gone = self.gone()
         if waited and not gone:  # its closing lines; a job that keeps its output keeps nobody here
@@ -1268,12 +1266,18 @@ class LogRefused(OSError):
 
 
 def _once_ended(proc, owner) -> Callable:
-    """Asked every `POLL_S`: tells the owner once that `proc` has ended, though a job of it may hold its output for longer."""
+    """Looks every `POLL_S`, however often asked, and tells the owner once that `proc` has ended, though a job of it may
+    hold its output for longer."""
     unreaped = _Unreaped(proc) if isinstance(proc, _POPEN) else None
     told: list = []
+    asked = 0.0
 
     def lull() -> None:
-        if unreaped is not None and not told and (code := unreaped.poll()) is not None:
+        nonlocal asked
+        if told or time.monotonic() - asked < POLL_S:
+            return
+        asked = time.monotonic()
+        if unreaped is not None and (code := unreaped.poll()) is not None:
             told.append(owner.ended(code))
 
     return lull
@@ -1292,13 +1296,10 @@ def _read_to_eof(stream, owner, emit, begun: bytearray, lull: Callable = lambda:
         return
     poller = select.poll()
     poller.register(stream.fileno(), select.POLLIN)
-    asked = 0.0
     while True:
-        ready = owner.opened(poller.poll, POLL_S * 1000)
-        if time.monotonic() - asked >= POLL_S:  # between two lines too: a job left behind may print without a pause
-            lull()
-            asked = time.monotonic()
-        if not ready:
+        waiting = owner.opened(poller.poll, POLL_S * 1000)
+        lull()  # between two lines too: a job left behind may print without a pause
+        if not waiting:
             continue
         ready = stream.peek(1)  # the whole buffer, filled by one read when empty: a raise with no owner costs a line
         if not ready:

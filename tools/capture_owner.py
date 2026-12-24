@@ -245,14 +245,15 @@ def _say(line: str) -> None:
 def _too_late(saved) -> Callable:
     """The status is decided: nothing, for `LATE_S`, which an exit does not take. A program that goes on after its entry
     then has `saved` back. No SIG_IGN: its children would inherit that, and its next entry find itself deaf."""
-    until = time.monotonic() + LATE_S
+    if isinstance(saved, functools.partial) and saved.func is _late:  # of an entry before this one
+        saved = saved.args[0]
+    return functools.partial(_late, saved, time.monotonic() + LATE_S)
 
-    def handler(signum, _frame) -> None:
-        if time.monotonic() >= until:
-            signal.signal(signum, saved)
-            os.kill(os.getpid(), signum)
 
-    return handler
+def _late(saved, until: float, signum: int, _frame) -> None:
+    if time.monotonic() >= until:
+        signal.signal(signum, saved)
+        os.kill(os.getpid(), signum)
 
 
 def _settled() -> None:

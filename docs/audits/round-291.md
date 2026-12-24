@@ -16,7 +16,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 
 ## What a reader sees
 
-`bga churn` ends its tables with the ties that carry a change too far. On freedesktop-sdk `cc867253`:
+`bga churn` ends its tables with the ties that carry a change too far. On freedesktop-sdk at commit cc867253:
 
 ```text
 $ bga churn . --since 2025-12-05T08:00Z

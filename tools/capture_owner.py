@@ -9,6 +9,7 @@ A `process` entry also owns stdout and stderr (`stdio_sink`) and, once interrupt
 it left: all of a direct `bst`'s; of a wrapper's, only its session, its recorded builds, a killed inner capture's and our helpers."""
 
 import _signal
+import _thread
 import atexit
 import contextlib
 import functools
@@ -52,6 +53,11 @@ class Owner:
         )
         self.shims: Optional[str] = None  # in a shim: where it records the `bst` it starts
         self.log_mark: Optional[str] = None  # in a shim: the file it renames when its log is refused
+        self.all_read: Callable = lambda: None  # in a shim: tells its capture that `bst` ended and its log is whole
+        self.ending: Callable = lambda: False  # in a shim: whether its capture stops, which it may have no signal of
+        self.unraised: Optional[int] = None  # the signal whose raise Python dropped
+        self.again = False  # it is sent again now: one before that is a twin
+        self.hook: Optional[Callable] = None  # `sys.unraisablehook` before ours
         self.late: set = (
             set()
         )  # the members of a build found by its mark: what it leaves has neither mark nor its session
@@ -62,6 +68,7 @@ class Owner:
         self.began = False  # a `bst build` was started, whatever its log says
         self.hurried = False  # a signal came with no build to stop: from then on no write waits long for a reader
         self.streams: Optional[tuple] = None
+        self.owed: tuple = ()  # the file of stdout, whose reader is owed the report
         self.stalled: dict = {}  # each file whose reader stopped reading: muted until `stops` passes this, or for good
         self.spares: list = []  # held so that a stop has descriptors to look with
 
@@ -72,6 +79,11 @@ class Owner:
     def _on(self, signum, _frame):
         now = time.monotonic()
         self.adopt()
+        if self.unraised == signum and self.again:  # that one again, and no other
+            self.unraised, self.again = None, False
+            if self.presses > self.delivered:
+                self._raise(signum)
+            return
         self.seen.append(signum)
         if self.counted_at is not None and (now - self.counted_at < PAIR_S or signum == signal.SIGHUP):
             return
@@ -80,9 +92,34 @@ class Owner:
             return
         self.counted_at, self.presses = now, self.presses + 1
         self.hurried = self.hurried or not (self.building or self.stopping)
+        self._raise(signum)
+
+    def _raise(self, signum) -> None:
+        """Where the span allows it."""
         if self.mode is OPEN or (self.mode is CUTTABLE and signum != signal.SIGHUP):
             self.delivered = self.presses
-            raise KeyboardInterrupt
+            raised = KeyboardInterrupt()
+            raised.__dict__["by"] = self, signum
+            raise raised
+
+    def _dropped(self, unraisable) -> None:
+        """`sys.unraisablehook`: a raise of ours in a weakref callback or a finalizer, which Python drops, is no delivery. The
+        same signal comes again from a thread, past the callback, and cuts a call the span may be in by then."""
+        by, signum = getattr(unraisable.exc_value, "by", (None, 0))
+        if by is not self or self.unraised is not None:
+            return (self.hook or sys.__unraisablehook__)(unraisable)
+        self.delivered, self.unraised = self.presses - 1, signum
+        try:
+            _thread.start_new_thread(_again, (self, threading.main_thread().ident or 0, signum))
+        except RuntimeError:  # no thread to be had: the next span raises it
+            self.unraised = None
+
+    def _unhook(self) -> None:
+        if self.hook is not None and sys.unraisablehook == self._dropped:
+            sys.unraisablehook = self.hook
+        until = time.monotonic() + 1
+        while self.unraised is not None and time.monotonic() < until:
+            time.sleep(0.001)  # its signal is on its way, and is no one's after this
 
     def adopt(self) -> None:
         """From the first signal or the build's stop, never before: a build's orphans are not ours to reap for hours."""
@@ -157,6 +194,7 @@ class Owner:
 
     def install(self) -> None:
         self.live = True
+        self.hook, sys.unraisablehook = sys.unraisablehook, self._dropped
         before = signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
         try:
             for sig in SIGNALS:
@@ -213,6 +251,7 @@ class Owner:
             atexit.register(_settled)  # now, so that it runs before every callback the body registered
         if self.adopts is not None:
             process_tree.adopt_orphans(self.adopts)
+        self._unhook()
         before = signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
         try:
             over = self.process and self.first is not None  # the status is that signal's: another must not replace it
@@ -234,6 +273,13 @@ class Owner:
         if self.first is not None:
             return 128 + int(self.first)
         return int(code or 0) or (1 if lost else 0)
+
+
+def _again(owner: Owner, thread: int, signum: int) -> None:
+    signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
+    time.sleep(0.002)
+    owner.again = True
+    signal.pthread_kill(thread, signum)
 
 
 def _say(line: str) -> None:

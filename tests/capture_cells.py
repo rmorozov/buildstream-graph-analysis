@@ -58,13 +58,24 @@ if verb is None:
 name = sys.argv[-1]
 stop = []
 server = casd()
+# a job, in a session of its own as bst's are; one that asks its question stops it, and only an answer continues it
+job = subprocess.Popen(["sleep", "120"], start_new_session=True) if env("CELL_JOB") else None
+
+def asked(*_, before=[]):
+    if before:  # as BuildStream's prompt reads a second one: terminate
+        stop.append(1)
+    elif mode == "asks":
+        before.append(1)
+        signal.pthread_sigmask(signal.SIG_BLOCK, [15])
+        job and os.kill(job.pid, signal.SIGSTOP)
+
 if mode == "stubborn":
     signal.signal(2, signal.SIG_IGN)
     signal.signal(15, signal.SIG_IGN)
 else:
     signal.signal(2, lambda *_: stop.append(1))
-if mode in ("slow", "asks"):  # to SIGINT, and stops at SIGTERM; one that asks hears nothing more until answered
-    signal.signal(2, lambda *_: mode == "asks" and signal.pthread_sigmask(signal.SIG_BLOCK, [15]))
+if mode in ("slow", "asks"):  # to SIGINT, and stops at SIGTERM; one that asks hears only one more SIGINT
+    signal.signal(2, asked)
     signal.signal(15, lambda *_: stop.append(1))
 if env("CELL_LATE_S"):  # as bst 2.8.2: loads first, its SIGINT as inherited, and hangs on one just after its handler is up
     signal.signal(2, first := signal.getsignal(2) if signal.getsignal(2) == signal.SIG_IGN else signal.SIG_IGN)
@@ -72,7 +83,11 @@ if env("CELL_LATE_S"):  # as bst 2.8.2: loads first, its SIGINT as inherited, an
     time.sleep(float(env("CELL_LATE_S")))
     up = time.time()
     signal.signal(2, lambda *_: stop.append(1) if time.time() - up > 0.3 else signal.signal(2, first))
+if env("CELL_LEAVES"):  # it holds bst's output for as long
+    subprocess.Popen(["sleep", env("CELL_LEAVES")], start_new_session=True)
 print("fake build started", flush=True)
+for _ in range(int(env("CELL_LINES", "0"))):
+    print("z" * 399, flush=True)
 with open(mark + "." + name, "w") as handle:
     handle.write(str(os.getpid()))
 open(mark, "w").close()
@@ -87,6 +102,7 @@ if stop:
     time.sleep(float(env("CELL_STOP_S_" + name.split(".")[0], env("CELL_STOP_S", "0.3"))))
 server.kill()
 server.wait()
+job and job.kill()
 try:
     print("Pipeline Summary", flush=True)
 except OSError:  # its terminal is gone

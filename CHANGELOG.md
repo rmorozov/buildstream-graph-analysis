@@ -139,8 +139,15 @@ counted, not a traceback with no report (`UX-3087`). A script's build whose wrap
 A second build into one `--run-dir` no longer leaves the last build's files as its own (`UX-3020`): they go once a build has
 begun, the new ones are renamed into place when all are written, and nothing is written through a link there. A Ctrl-C that a helper
 thread would have taken is acted on at once (`UX-2964`), and the out-of-memory note asks for a signal 9 (`UX-3083`).
-One Ctrl-C on a capture inside a capture no longer kills, in a rare case, a `bst` that is still ending (`UX-3433`).
+One Ctrl-C on a capture inside a capture no longer kills, in a rare case, a `bst` that is still ending (`UX-3433`, `UX-3434`).
 Where a project sets its own `build-root`, a sandbox whose element's START line `bst` printed a second late keeps its element (`UX-3426`).
+
+A capture of a script that runs `bst` by its full path stops cleanly. With its output in a file or a pipe, under `timeout` or `set -m`
+that `bst` now hears it and prints its summary, where it was killed after the whole grace, 300 s by default (`UX-3231`). On a terminal a
+Ctrl-C is BuildStream's own question, as before. No job stays frozen after it, and a `SIGTERM` ends the build at once with its summary,
+that question answered by bga (`UX-3232`). A stderr that nobody reads holds a stop for seconds, not for ever (`UX-3230`). A build that had
+finished keeps exit 0 when its recorder is killed just after (`UX-2962`), and a Ctrl-C that Python drops, in a rare moment, is raised
+again (`UX-3432`).
 
 Sandboxes that shared a process id, as on a host whose pids come round again, are reported as the elements they were
 (`UX-3200`); one that cannot be told apart is counted as unmapped in the token table and listed as uncovered in declared against used (`UX-3088`).

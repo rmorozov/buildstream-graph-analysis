@@ -1989,6 +1989,16 @@ def _and(names: list[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
+def _joint_terms(elements: list, alone_us: Optional[list], ordered: bool) -> str:
+    """UX-3420: ` (9.0 s + 0 ms + 3.0 s ...)`, what the printed sum of the alone savings adds.
+
+    Unnamed, since a card names an element once (UX-1266): the order line below names them in this order."""
+    if not alone_us or len(alone_us) != len(elements):
+        return ""
+    below = ", in the order below" if ordered else ""
+    return f" ({' + '.join(qty.duration(us) for us in alone_us)}{below})"
+
+
 def _outlook_findings(result: AnalysisResult) -> list[dict]:
     """UX-74: what to do after the first fix, what the set is worth
     together, and what is waiting off the path. All three price the chain, so none is said where the slots rank."""
@@ -2006,6 +2016,7 @@ def _outlook_findings(result: AnalysisResult) -> list[dict]:
         joint_us = joint['joint_saving_us']
         sum_us = joint.get('sum_of_individual_us') or 0
         kind = joint.get('relation') or ('add' if joint.get('savings_add') else 'overlap')
+        terms = _joint_terms(joint['elements'], getattr(result, 'joint_alone_us', None), ordered)
         if kind == 'add':
             relation = (
                 "exactly the sum of their individual savings, so they are separate pieces of work that do not overlap"
@@ -2013,7 +2024,7 @@ def _outlook_findings(result: AnalysisResult) -> list[dict]:
         elif kind == 'overlap':
             relation = (
                 f"less than the {qty.duration(sum_us)} their individual savings add up "
-                f"to — fixing one makes the others worth less"
+                f"to{terms} — fixing one makes the others worth less"
             )
         else:
             elements = list(joint['elements'])
@@ -2022,10 +2033,10 @@ def _outlook_findings(result: AnalysisResult) -> list[dict]:
             earlier = elements[: elements.index(later[0])] or elements[:1]
             relation = (
                 # UX-1266: the order line names each element; a card names one once.
-                f"more than the {qty.duration(sum_us)} alone: "
+                f"more than the {qty.duration(sum_us)} alone{terms}: "
                 + ("a later step pays off only once the earlier ones are done" if marked else "together they compound")
                 if ordered
-                else f"more than the {qty.duration(sum_us)} alone: {_and(later)} "
+                else f"more than the {qty.duration(sum_us)} alone{terms}: {_and(later)} "
                 f"{'pays' if len(later) == 1 else 'pay'} off after {_and(earlier)}"
             )
         order = " -> ".join(
@@ -2051,8 +2062,10 @@ def _outlook_findings(result: AnalysisResult) -> list[dict]:
             _finding(
                 'joint-saving',
                 SEVERITY_HIGH,
-                f"{qty.duration(joint_us)} ({qty.share(joint_us / total)} of the build) is what the top "
-                f"{len(joint['elements'])} are worth together",
+                f"{qty.duration(joint_us)} ({qty.share(joint_us / total)} of the build) is what "
+                # UX-3420: "the top N" only where they are the table's first N.
+                + ("these " if shown and set(shown[: len(joint['elements'])]) != set(joint['elements']) else "the top ")
+                + f"{len(joint['elements'])} are worth together",
                 detail=[f"    That is {relation}"] + ([f"    In this order: {order}"] if ordered else []) + reranked,
                 elements=list(joint['elements']),
                 evidence={

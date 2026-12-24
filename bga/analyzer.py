@@ -30,6 +30,7 @@ from .graph.edg import (
     analyze_graph,
     compute_element_durations,
     compute_element_stage_durations,
+    compute_joint_saving,
     compute_latent_heavies,
     compute_optimization_horizon,
     compute_realizable_savings,
@@ -1705,6 +1706,7 @@ class BuildEfficiencyAnalyzer:
                     result.signals['critical_path_detail'],
                 )
             )
+            vars(result)['joint_alone_us'] = getattr(self, '_joint_alone_us', None)
 
         # UX-92: what the cache did. Outside the graph-analysis block
         # above because it needs neither a critical path nor
@@ -2026,6 +2028,8 @@ class BuildEfficiencyAnalyzer:
             )
         ]
         recommended = [step['element_uid'] for step in horizon[:JOINT_SAVING_SET_SIZE]]
+        # UX-3420: the terms of `sum_of_individual_us`, for the finding that prints the sum; not published.
+        self._joint_alone_us = [compute_joint_saving(self.graph, dict(durations), [uid]) for uid in recommended]
         return {
             'optimization_horizon': horizon,
             'joint_saving': price_joint_saving(self.graph, dict(durations), horizon[:JOINT_SAVING_SET_SIZE])

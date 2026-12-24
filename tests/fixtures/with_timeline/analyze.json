@@ -79,9 +79,9 @@
         {
             "id": "joint-saving",
             "severity": "high",
-            "title": "23.1 s (50.0% of the build) is what the top 3 are worth together",
+            "title": "23.1 s (50.0% of the build) is what these 3 are worth together",
             "detail": [
-                "    That is more than the 16.1 s alone: a later step pays off only once the earlier ones are done",
+                "    That is more than the 16.1 s alone (12.1 s + 0 ms + 4.0 s, in the order below): a later step pays off only once the earlier ones are done",
                 "    In this order: core.bst (build 31.1 s after it) -> codegen.bst (build 24.1 s after it, pays off after the step before) -> lib-b.bst (build 20.1 s after it)",
                 "    Not the table above: the table holds the elements with the most time on the critical path, this order what each step saves once the steps before it are done, so step 2 enters here and not there",
                 "    (structural projections over this run's measured durations, where \"fixed\" means the element becomes instant \u2014 a re-capture is still the ground truth)"
@@ -102,7 +102,7 @@
                 "command": "bga blast core.bst <fixture>/run"
             },
             "reader": "local-optimizer",
-            "copy_text": "BGA finding: 23.1 s (50.0% of the build) is what the top 3 are worth together\n      That is more than the 16.1 s alone: a later step pays off only once the earlier ones are done\n      In this order: core.bst (build 31.1 s after it) -> codegen.bst (build 24.1 s after it, pays off after the step before) -> lib-b.bst (build 20.1 s after it)\n      Not the table above: the table holds the elements with the most time on the critical path, this order what each step saves once the steps before it are done, so step 2 enters here and not there\n      (structural projections over this run's measured durations, where \"fixed\" means the element becomes instant \u2014 a re-capture is still the ground truth)\n  Joint saving 23.1 s\n  Sum of individual 16.1 s\n  Savings add False\n  Relation compound\n  Elements: core.bst, codegen.bst, lib-b.bst\n  Next: Start with core.bst, then the rest.\n    bga blast core.bst <fixture>/run\n  Run: 054a6c451c526eae4c3d22bc7eac00aba96b45a1eb3bcb42d653aba83f6f1aec\n  Captured: 2026-08-21 17:01:28 UTC",
+            "copy_text": "BGA finding: 23.1 s (50.0% of the build) is what these 3 are worth together\n      That is more than the 16.1 s alone (12.1 s + 0 ms + 4.0 s, in the order below): a later step pays off only once the earlier ones are done\n      In this order: core.bst (build 31.1 s after it) -> codegen.bst (build 24.1 s after it, pays off after the step before) -> lib-b.bst (build 20.1 s after it)\n      Not the table above: the table holds the elements with the most time on the critical path, this order what each step saves once the steps before it are done, so step 2 enters here and not there\n      (structural projections over this run's measured durations, where \"fixed\" means the element becomes instant \u2014 a re-capture is still the ground truth)\n  Joint saving 23.1 s\n  Sum of individual 16.1 s\n  Savings add False\n  Relation compound\n  Elements: core.bst, codegen.bst, lib-b.bst\n  Next: Start with core.bst, then the rest.\n    bga blast core.bst <fixture>/run\n  Run: 054a6c451c526eae4c3d22bc7eac00aba96b45a1eb3bcb42d653aba83f6f1aec\n  Captured: 2026-08-21 17:01:28 UTC",
             "trace_query": "waited-on-flow",
             "trace_queries": [
                 "waited-on-flow",

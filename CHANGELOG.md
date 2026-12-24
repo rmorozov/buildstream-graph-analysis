@@ -114,6 +114,12 @@ pseudonym that spells a real name by chance is drawn again instead of refusing t
 refuses a capture that measured 1430 (`UX-2718`). A capture with a `notparallel` element whose processes overlap exports
 too (`UX-2840`).
 
+A capture opens where it is: every command that reads one takes a snapshot folder, its `run/` or a bundle file, with
+no project beside it, and `bga timeline` takes the `run/` folder too (`UX-3310`). `bga --help` lists the commands by
+what they need (`UX-3311`), each command's `--help` opens with a `Needs:` line, and `bga snapshot --help` groups its
+switches into those that record, those that change the build and those that run none (`UX-3312`). The README says what
+you can run with what you have (`UX-3313`).
+
 On a build whose slots set the wall, savings are replayed at its own builders: `bga analyze` names the elements
 worth most to shorten that way instead of by blast radius, and `bga whatif` and the page print that figure first
 (`UX-2841`). The first action no longer promises a wall below the CPU this build used over its cores (`UX-2842`).

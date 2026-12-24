@@ -9,6 +9,7 @@ import shutil
 import pytest
 
 from bga import cli, findings, producer, run_store
+from bga.ingest import loader
 from tools import bga_timeline
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -186,6 +187,13 @@ class TestOnlyAPairThatIsAVerdictIsAdvised:
             f" — run it in {project}."
         )
         assert findings.newest_run_of_mode(str(project), "full", THREE) is None
+
+    def test_the_trace_of_a_run_that_cannot_pair_is_not_read(self, tmp_path, monkeypatch):
+        project = _store(tmp_path, monkeypatch, ("full", "full+elsewhere", "incremental", "full"))
+        read, load = [], loader.load_trace
+        monkeypatch.setattr(loader, "load_trace", lambda path: read.append(path.parts[-3]) or load(path))
+        assert findings.newest_run_of_mode(str(project), "full", FOUR) == ONE
+        assert read == [ONE]
 
     def test_an_unreadable_context_is_not_none_stored(self, tmp_path, monkeypatch, capsys):
         _store(tmp_path, monkeypatch, ("full+context-array", "incremental", "full"))

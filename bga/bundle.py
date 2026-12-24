@@ -985,7 +985,7 @@ def read_manifest(bundle: str) -> dict:
                     f"{bundle} has no {MANIFEST_NAME}, so it is not a bga bundle. `bga bundle --export` writes one."
                 )
             manifest = json.loads(handle.read().decode("utf-8"))
-    except (tarfile.TarError, EOFError, zlib.error) as error:
+    except (tarfile.TarError, gzip.BadGzipFile, EOFError, zlib.error) as error:
         raise BundleError(f"{bundle} is not a readable archive: {error}") from error
     except KeyError:
         raise BundleError(
@@ -1088,8 +1088,12 @@ def _stamp_of(manifest: dict) -> str:
 def _members_of(bundle: str, archive: tarfile.TarFile, manifest: dict) -> list[tarfile.TarInfo]:
     """`_safe_members`, with a truncated archive refused by its file name."""
     try:
-        return _safe_members(archive, manifest)
-    except (tarfile.TarError, EOFError, zlib.error) as error:
+        members = _safe_members(archive, manifest)
+        # Past tar's own end, so gzip checks the sum of everything read before any of it is written.
+        while archive.fileobj is not None and archive.fileobj.read(1 << 20):
+            pass
+        return members
+    except (tarfile.TarError, gzip.BadGzipFile, EOFError, zlib.error) as error:
         raise BundleError(f"{bundle} is truncated or corrupt ({error}); refusing to half-load it") from error
 
 
@@ -1123,14 +1127,42 @@ def load(bundle: str, project: str) -> tuple[str, dict]:
         _refuse_a_different_capture(project, stamp, target, archive, infos)
         os.makedirs(run_store.runs_dir(project), exist_ok=True)
         run_store.ensure_store_ignored(project)
-        for info in infos:
-            relative = info.name[len(MEMBER_PREFIX) :]
-            destination = os.path.join(target, relative)
-            os.makedirs(os.path.dirname(destination), exist_ok=True)
-            handle = archive.extractfile(info)
-            with open(destination, "wb") as out:
-                out.write(handle.read())
+        _write_members(archive, infos, target)
     return target, manifest
+
+
+def is_bundle(path: str) -> bool:
+    """Is this file a bundle, whatever it is called? One named like a bundle is, so a cut one says so."""
+    if not os.path.isfile(path):
+        return False
+    if path.endswith(TREE_SUFFIX):
+        return True
+    try:
+        with tarfile.open(path, mode="r|gz") as archive:
+            first = archive.next()
+    except (tarfile.TarError, OSError, EOFError, zlib.error):
+        return False
+    return first is not None and first.name == MANIFEST_NAME
+
+
+def _write_members(archive: tarfile.TarFile, infos: list[tarfile.TarInfo], target: str) -> None:
+    for info in infos:
+        destination = os.path.join(target, info.name[len(MEMBER_PREFIX) :])
+        os.makedirs(os.path.dirname(destination), exist_ok=True)
+        handle = archive.extractfile(info)
+        with open(destination, "wb") as out:
+            if handle is not None:
+                shutil.copyfileobj(handle, out)
+
+
+def unpack(bundle: str, root: str) -> str:
+    """`UX-3310`: the snapshot directory `root/<stamp>`, for a reader with no project to load it into."""
+    manifest = read_manifest(bundle)
+    check_readable(manifest)
+    target = os.path.join(root, _stamp_of(manifest))
+    with tarfile.open(bundle, mode="r:gz") as archive:
+        _write_members(archive, _members_of(bundle, archive, manifest), target)
+    return target
 
 
 def bundles_under(root: str) -> list[str]:

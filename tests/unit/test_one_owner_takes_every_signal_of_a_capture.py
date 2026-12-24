@@ -3,6 +3,7 @@
 Each cell is a whole capture over `tests/capture_cells.py`'s fake `bst`, whose casd ignores all three."""
 
 import ast
+import collections
 import contextlib
 import json
 import os
@@ -738,14 +739,17 @@ def test_a_start_that_fails_gives_the_mask_back(start):
 
 def test_every_thread_a_capture_can_start_is_started_so():
     """`bga view`'s, the lab's and the developer tools' own are no capture's."""
-    plain, made = [], 0
+    plain, made, quiet = [], collections.Counter(), collections.Counter()
     for path in sorted((capture_cells.REPO / "tools").rglob("*.py")):
         if path.name.startswith("dev_") or path.name in ("bga_view.py", "lab.py"):
             continue
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            if isinstance(node, ast.Call):
                 said = ast.unparse(node.func)
-                made += said == "threading.Thread"
-                if node.func.attr == "start" and "thread" in said.lower():
+                name = said.rpartition(".")[2]
+                made[path.name] += name in ("Thread", "Timer", "ThreadPoolExecutor")
+                quiet[path.name] += name.endswith("quiet_start")
+                if name == "start" and "thread" in said.lower():
                     plain.append(f"{path.name}: {said}")
-    assert made >= 9 and plain == ["process_tree.py: thread.start", "_io.py: thread.start"][::-1], (made, plain)
+    assert made == quiet, "a thread is made that no `quiet_start` starts"
+    assert made.total() >= 9 and plain == ["process_tree.py: thread.start", "_io.py: thread.start"][::-1], (made, plain)

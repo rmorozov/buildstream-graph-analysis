@@ -59,6 +59,17 @@ def test_an_extraction_that_fails_leaves_no_file_of_one(tmp_path, patch):
         assert cell.out.exists() and _held(run) == {"mine.txt": '{"old": "build"}'}, cell.said()
 
 
+def test_a_directory_of_the_users_at_one_of_the_names_stays(tmp_path):
+    run = _old(tmp_path)
+    (run / FILES[-1]).unlink()
+    (run / FILES[-1]).mkdir()
+    (run / FILES[-1] / "mine").write_text("x")
+    with _cell(tmp_path, run, patch=EXTRACTS.format(n=2, last=REFUSED)) as cell:
+        cell.start()
+        cell.wait()
+        assert (run / FILES[-1] / "mine").read_text() == "x" and not (run / FILES[0]).exists(), cell.said()
+
+
 def test_one_with_fewer_files_leaves_no_older_one_beside_them(tmp_path):
     run = _old(tmp_path)
     with _cell(tmp_path, run, patch=EXTRACTS.format(n=3, last="return {}")) as cell:

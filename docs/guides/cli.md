@@ -476,10 +476,14 @@ was read and what it gave.
 
 A second capture on the same cache is incremental, and `bga compare`
 refuses to pair it with a full one. `--fresh-cache` sets
-`XDG_CACHE_HOME` to a new directory under `TMPDIR` for this capture
-alone, restores it afterwards, and prints `Fresh cache: PATH. It is
-kept; delete it when you are done.` — after a failed or interrupted
-build too. A capture that kept no snapshot removes the directory. Every
+`XDG_CACHE_HOME` to a new directory for this capture alone and prints its
+path and the space free there before the build. The directory is under
+`TMPDIR` where you set it (or `TEMP` or `TMP`). Otherwise it is under `/tmp`, or, where `/tmp` is
+kept in memory (a tmpfs), beside your own cache (`XDG_CACHE_HOME`,
+`~/.cache`) or under `/var/tmp`; with none of them on a disk the capture is
+refused before the build (`UX-3412`). Afterwards the variable is restored and
+`Fresh cache: PATH. It is kept; delete it when you are done.` printed, after a
+failed or interrupted build too. A capture that kept no snapshot removes the directory. Every
 source is fetched again. A remote artifact cache still serves the build,
 and a `cachedir` set in your `buildstream.conf`, or a wrapper script that
 clears its environment, wins over the flag. The `Next:` blocks of

@@ -220,7 +220,7 @@ _JOBSERVER_WORDS = frozenset(
         *("another pass", "reductions", "durations", "peaks", "waits"),
         # a sandbox's decision, and a wrapper's policy
         *("pinned", "joined", "capped_pending", "show_lost", "max_jobs_mismatch", "command_line", "annotation"),
-        *("make", "cargo", "cmake_meson", "maxjobs_env", "unknown_kind", "jobs_env", "declared_env"),
+        *("make", "cargo", "cmake_meson", "maxjobs_env", "unknown_kind", "jobs_env", "declared_env", "pyproject"),
         *("ninja_client", "ninja_wrapper", "ninja_static"),
         *("fd", "fifo", "off", "flto", "absent", "held", "pass-through", "staged", "unrecorded"),
         "no relay or booked pool for this sandbox (BGA_TOKEN or BST_TRACE_JOBSERVER_POOL not injected)",

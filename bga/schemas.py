@@ -1458,6 +1458,12 @@ _WHATIF_HINTS = {
                         "description": "With `--element` only: the same replay with nothing fixed and no edge "
                         "dropped. Set against the replay with both, it is what the fixes and the drop save together.",
                     },
+                    "kept_elements_us": {
+                        QUANTITY: "duration_us",
+                        "description": "When something is pruned: the replay with the edges gone and every element "
+                        "still built, `correlate`'s restructuring figure for the same edges. Absent where moving "
+                        "each edge to runtime-depends would replay to another figure.",
+                    },
                 }
             }
         },

@@ -3725,17 +3725,19 @@ def format_correlation(result: dict) -> str:
         )
         lines.append("    " + " -> ".join(_chain_order(finding)))
         projection = finding.get("projection")
+        without = "without that edge" if len(finding['edges']) == 1 else "without those edges"
         if projection and projection.get("saving_us"):
             lines.append(
-                f"    Replaying this run with those edges removed — same durations, "
+                f"    Replaying this run {without}, every element still built — same durations, "
                 f"same capacity — finishes in "
                 f"{qty.duration(projection['projected_us'])} against "
                 f"{qty.duration(projection['replayed_baseline_us'])}: "
-                f"{qty.duration(projection['saving_us'])}"
+                f"{qty.duration(projection['saving_us'])} less"
             )
         elif projection:
             lines.append(
-                "    Replaying this run with those edges removed changes nothing — the chain is not what binds here"
+                f"    Replaying this run {without}, every element still built, changes nothing — "
+                f"the chain is not what binds here"
             )
         lines.append(
             "    Worth checking whether those edges are needed at build time: each "

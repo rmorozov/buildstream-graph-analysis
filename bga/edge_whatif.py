@@ -138,6 +138,29 @@ def removed_only(tasks, run_context, pruned, capacities=None):
     return ReplayScheduler(without_edges(tasks, (), pruned), run_context).replay(capacities)
 
 
+def kept_elements_us(graph, tasks, run_context, edges, fixed=()) -> Optional[int]:
+    """UX-3222: the makespan with `edges` gone and every element still built - `correlate`'s own replay of them.
+
+    `None` where this replay's gating, each edge moved to runtime-depends, would show another figure.
+    """
+    from .correlate import project_without_edges, without_edges
+    from .floors.capacity import compute_default_capacities
+    from .replay.scheduler import ReplayScheduler
+
+    kept = project_without_edges(_gated(tasks, set(), set(fixed)), run_context, edges)
+    if kept is None:
+        return None
+    removed = set(edges)
+    moved = [
+        replace(d, dependency_type="runtime") if (d.predecessor, d.successor) in removed else d
+        for d in graph.dependencies
+    ]
+    pairs = gating_pairs(moved)
+    runtime = without_edges(_gated(tasks, pairs, set(fixed)), sorted(removed - pairs))
+    at_runtime = ReplayScheduler(runtime, run_context).replay(compute_default_capacities(run_context)).makespan_us
+    return int(kept["projected_us"]) if qty.duration(at_runtime) == qty.duration(kept["projected_us"]) else None
+
+
 def _number(value) -> bool:
     """A finite number, `bool` excluded, that is not negative."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -387,6 +410,9 @@ def project(graph, scheduler, edges, fixed=(), native_report=None) -> Optional[d
     if fixed:
         walls = _gated(scheduler.tasks, before_pairs, set())
         joint["unfixed_makespan_us"] = int(ReplayScheduler(walls, run_context).replay(capacities).makespan_us)
+    kept_us = kept_elements_us(graph, scheduler.tasks, run_context, edges, fixed) if pruned else None
+    if kept_us is not None:
+        joint["kept_elements_us"] = kept_us
     saving = max(0, before - after.makespan_us)
     removed_us = max(0, before - kept.makespan_us)
     moved_us = max(0, saving - removed_us)
@@ -777,6 +803,18 @@ def _together_line(projected: dict) -> list[str]:
     return [f"  Together: {_hours(base)} -> {_hours(after)}{_share(saved, base)}, {change}."]
 
 
+def _kept_line(projected: dict) -> list[str]:
+    """What the same edges are worth when nothing they pull in leaves the build (UX-3222)."""
+    kept = projected.get("kept_elements_us")
+    if kept is None:
+        return []
+    count = len(projected["pruned"])
+    those = "that element" if count == 1 else f"those {count} elements"
+    return [
+        f"  If {those} must still be built (each edge moved to runtime-depends, not deleted): {qty.duration(kept)}."
+    ]
+
+
 def _split_lines(projected: dict, before: int) -> list[str]:
     """Work removed beside work moved, and what bounds the moved part."""
     from .floors.cpu import HEADROOM_ASSUMPTIONS
@@ -842,6 +880,7 @@ def render(document: dict) -> list[str]:
             f"  Replayed makespan{' with the fixes above' if document['selected'] else ''}: "
             f"{_hours(before)} -> {_hours(after)}{share}" + (f"; observed wall {_hours(wall)}" if wall else "")
         )
+        lines.extend(_kept_line(projected))
         lines.extend(_split_lines(projected, before))
         pruned = projected["pruned"]
         lines.append(

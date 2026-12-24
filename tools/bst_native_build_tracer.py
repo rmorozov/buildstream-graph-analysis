@@ -104,7 +104,7 @@ from bga.plane2 import SCHEMA as PLANE2_SCHEMA
 from bga.plane2 import shortfall
 from bga.plural import plural
 
-from . import capture_owner, sandbox_daemons
+from . import cache_servers, capture_owner, sandbox_daemons
 from .bst_run_wrapped import (
     LOGGED_ENV,
     NO_BST_BUILD_EXIT,
@@ -13221,7 +13221,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             # UX-1322: the jobserver reads the target before the build, and a wrapper's is not known yet.
             print(WRAPPER_JOBSERVER_REFUSAL, file=sys.stderr)
             return NO_BST_BUILD_EXIT
-
+        cache_servers.say(args.project_dir, cmd)  # UX-3271
         raw_log_path = args.raw_log or os.path.join(scratch_mkdtemp(args.project_dir, "trace-log-"), "trace.log")
         # UX-146: `--no-inject` without the record would answer "did it
         # work?" and nothing else, and the record is the artifact the

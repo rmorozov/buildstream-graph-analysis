@@ -134,7 +134,9 @@ def test_no_wrapped_name_is_asked_of_the_loader(built, tmp_path, opens):
 
 def test_a_program_the_loader_is_handed_is_found_too(built, tmp_path):
     """The kernel's own `/proc/self/auxv` names the loader there, as it names the unmapped stub of a packed program."""
-    loader = re.search(rb"/[^\0]*/ld[-a-z0-9_.]*\.so[.0-9]*\0", (built / "names").read_bytes()).group()[:-1].decode()
+    loader = (
+        re.search(rb"(?<=\0)/[-\w./]*/ld[-\w.]*\.so[.0-9]*\0", (built / "names").read_bytes()).group()[:-1].decode()
+    )
     done = _run(built, tmp_path, loader, built / "names")
     assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
 

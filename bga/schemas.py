@@ -1413,6 +1413,92 @@ _EDGE_BOUND = {
         "bucket's rate, its CPU over their wall."
     },
 }
+_REBUILT = {
+    "today_us": "What one change to the element builds again today: its own build and every one it re-keys.",
+    "implementation_only_us": "After the split, a change that leaves the interface alone.",
+    "interface_too_us": "After the split, a change that touches the interface too.",
+    "expected_us": "After the split, per change, at the assumed share of changes that touch the interface.",
+}
+_SPLIT_PATHS = {
+    "critical_path_before_us": "The critical path of what this run built, as its graph gates it.",
+    "critical_path_after_us": "The same over the split graph.",
+    "makespan_before_us": "What this run built, replayed at its own capacities.",
+    "makespan_after_us": "The same over the split graph.",
+}
+_SPLIT_HINTS = {
+    "description": "With `--split`: one element as two, the consumers that read only its headers and .pc files "
+    "depending on the new one.",
+    "properties": {
+        "element": {"description": "The element the question splits in two."},
+        "interface": {"description": "The name given here to the new element."},
+        "convention": {"description": "What the question takes for granted, published with every answer."},
+        "assumed": {
+            "description": "What the capture does not say, as given or by default.",
+            "properties": {
+                "interface_duration_us": {
+                    QUANTITY: "duration_us",
+                    "description": "How long the interface element builds. It is taken to wait for its run-time "
+                    "dependencies alone.",
+                },
+                "interface_rate": {
+                    QUANTITY: "share",
+                    "description": "The share of the element's changes that touch its interface too.",
+                },
+                "interface_runtime_deps": {"description": "What the interface needs at run time."},
+                "defaults": {"description": "Which of the two figures above nobody gave."},
+                "element_runtime_deps": {
+                    "description": "What the element itself needs at run time and the interface is taken not to."
+                },
+            },
+        },
+        "refusals": {"description": "Why there is no price, when there is none: as the document's own `refusals`."},
+        "moved": {"description": "The consumers that move: their whole build read only headers and .pc files."},
+        "kept": {
+            "description": "The consumers that stay, each with why.",
+            "items": {
+                "properties": {
+                    "element": {"description": "The consumer."},
+                    "why": {"description": "What it read, or what the capture could not say."},
+                }
+            },
+        },
+        "projected": {
+            QUESTION: "What would a split of this element save?",
+            "description": "The prices. `null` when anything was refused or nothing moves.",
+            "properties": {
+                "rebuild": {
+                    "description": "Build time one change to the element costs, summed over what it builds again.",
+                    "properties": {
+                        **{k: {QUANTITY: "duration_us", "description": d} for k, d in _REBUILT.items()},
+                        "break_even_rate": {
+                            QUANTITY: "share",
+                            "description": "The interface rate under which the split saves. Absent where both kinds "
+                            "of change cost the same.",
+                        },
+                        "rebuilt_today": {QUANTITY: "count", "description": "Elements one change builds again."},
+                        "rebuilt_implementation_only": {
+                            QUANTITY: "count",
+                            "description": "The same after the split, for a change that leaves the interface alone.",
+                        },
+                        "unpriced": {
+                            "description": "Of today's, those this run did not build: in no figure, never 0 s."
+                        },
+                    },
+                },
+                "still_rekeyed": {
+                    "description": "Moved consumers any change to the element still builds again, through another "
+                    "build dependency."
+                },
+                "runtime_half_assumed": {
+                    "description": "Moved consumers whose edge does not record whether it is a run-time one too; it "
+                    "is taken to be."
+                },
+                **{k: {QUANTITY: "duration_us", "description": d} for k, d in _SPLIT_PATHS.items()},
+            },
+        },
+    },
+}
+
 _WHATIF_HINTS = {
     "run_id": {"description": "The run this projection is over."},
     "selected": {"description": "The elements the caller chose, in the order they were given."},
@@ -1483,6 +1569,7 @@ _WHATIF_HINTS = {
             },
         },
     },
+    "split": _SPLIT_HINTS,
     "edges": {
         "description": "With `--drop-edge`: one replay without the edges, pruning what only they pulled in.",
         "properties": {
@@ -7990,7 +8077,7 @@ _SCHEMAS = {
         "What the build would drop to if a chosen set of elements were fixed together — one longest-path "
         "recompute with each of them zeroed, never a sum of their individual savings — or, with `--drop-edge`, "
         "a replay without those edges. Refused, with the reason, for an empty question or one it cannot project.",
-        optional={"edges": "object", "namesakes": "object"},
+        optional={"edges": "object", "namesakes": "object", "split": "object"},
         hints=_WHATIF_HINTS,
     ),
 }

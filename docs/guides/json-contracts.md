@@ -183,7 +183,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **764 keys** today, and
+its own nine buckets are not. The surface is **770 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -750,6 +750,19 @@ closure. On the freedesktop-sdk cold capture,
 126 -> 99 elements. A priced question for the recipe author, never a
 removal verdict: the tool cannot know why an edge exists. The page's chain
 card asks the same question for any edge of the chain.
+
+**Splitting an element** (`UX-1803`). `--split UID` adds a `split` object:
+`interface` (the name given to the new element), `assumed` (its build time, the
+share of changes that touch it, its run-time dependencies, and which of them
+nobody gave, and `element_runtime_deps`, what the element needs at run time and
+the interface is taken not to), `moved` and `kept` (each with `why`), `refusals`, and
+`projected`: `rebuild`, the build time one change costs today, after the split
+where it spares the interface, where it does not, and at the assumed share,
+with `break_even_rate`, the share under which it pays, and `unpriced`, what this
+run did not build; `runtime_half_assumed`, the moved consumers whose edge does
+not say whether it is a run-time one too;
+`still_rekeyed`, the moved consumers any change still builds again; and the
+critical path and the replayed makespan before and after.
 
 `bga whatif --schema` prints the whole shape without needing a run.
 

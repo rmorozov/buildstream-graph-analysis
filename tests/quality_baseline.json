@@ -542,6 +542,7 @@
     {"file": "tools/dev_junit_tail.py", "line": "for suite in root.iter(\"testsuite\"):", "nth": 1, "rule": "reportOptionalMemberAccess", "tool": "pyright"},
     {"file": "tools/dev_lint_docs.py", "line": "done = subprocess.run([GIT, *args], capture_output=True, text=True, check=False)", "nth": 1, "rule": "S603", "tool": "ruff"},
     {"file": "tools/dev_lock_check.py", "line": "subprocess.run([*argv, \"-o\", str(copy)], cwd=REPO, check=True)", "nth": 1, "rule": "S603", "tool": "ruff"},
+    {"file": "tools/dev_mutation.py", "line": "proc = subprocess.Popen(argv, cwd=REPO, stdout=said, stderr=subprocess.STDOUT, start_new_session=True)", "nth": 1, "rule": "S603", "tool": "ruff"},
     {"file": "tools/dev_mutation.py", "line": "return subprocess.run(argv, cwd=REPO, text=True, capture_output=True, **kw)", "nth": 1, "rule": "S603", "tool": "ruff"},
     {"file": "tools/dev_mutation.py", "line": "parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])", "nth": 1, "rule": "reportOptionalMemberAccess", "tool": "pyright"},
     {"file": "tools/dev_new_tests.py", "line": "return subprocess.run(", "nth": 1, "rule": "S603", "tool": "ruff"},

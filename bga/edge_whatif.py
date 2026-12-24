@@ -145,6 +145,28 @@ def _same(one_us, another_us) -> bool:
     return qty.duration(one_us) == qty.duration(another_us)
 
 
+def gated_between(tasks, before, after, fixed=(), added=()) -> tuple[list, list]:
+    """The run's tasks as the dependencies `before` gate them, and as `after` do, there with the tasks `added`."""
+    from .correlate import without_edges
+
+    held, pairs = gating_pairs(before), gating_pairs(after)
+    lost = (held | {(d.predecessor, d.successor) for d in before}) - pairs
+    return _gated(tasks, held, set(fixed)), without_edges(_gated([*tasks, *added], pairs, set(fixed)), sorted(lost))
+
+
+def longest_chain(tasks) -> int:
+    """The critical path of `tasks` as they wait on each other."""
+    order, deps, dur, _keys_of, _sound = _task_order(tasks)
+    return _longest(order, deps, dur)
+
+
+def build_durations(tasks) -> dict[str, int]:
+    """Each built element's longest BUILD task, the duration every path reads (UX-53)."""
+    from .graph.edg import compute_element_durations
+
+    return compute_element_durations([t for t in tasks if t.task_key.task_kind == TaskKind.BUILD])
+
+
 def gated_before_and_after(tasks, dependencies, edges, fixed=()) -> tuple[list, list]:
     """The run's tasks as its gates hold them, and with each of `edges` moved to runtime-depends."""
     from .correlate import without_edges

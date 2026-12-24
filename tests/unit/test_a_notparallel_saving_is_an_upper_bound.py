@@ -17,7 +17,7 @@ CPU_US = json.loads((FIXTURE / "plane2.json").read_text(encoding="utf-8"))["cpu_
 BOUND = ". That worth is an upper bound, core.bst taking no time"
 
 
-def _steps(tmp_path, capsys, context=None, cpu_us=CPU_US):
+def _steps(tmp_path, capsys, context=None, cpu_us=CPU_US, total_cpu_us=None):
     """`correlate`'s recommendations by element, over the fixture with `context` and core's CPU replaced."""
     run = tmp_path / "run"
     shutil.copytree(FIXTURE / "run", run)
@@ -25,6 +25,7 @@ def _steps(tmp_path, capsys, context=None, cpu_us=CPU_US):
     path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), **(context or {})}), encoding="utf-8")
     report = json.loads((FIXTURE / "plane2.json").read_text(encoding="utf-8"))
     report["cpu_time"]["per_element"]["core.bst"]["cpu_us"] = cpu_us
+    report["cpu_time"]["total_cpu_us"] = total_cpu_us or report["cpu_time"]["total_cpu_us"]
     (tmp_path / "plane2.json").write_text(json.dumps(report), encoding="utf-8")
     assert cli.main(["correlate", str(run), str(tmp_path / "plane2.json"), "--format", "json"]) == 0
     found = json.loads(capsys.readouterr().out)["actionable"]
@@ -48,7 +49,8 @@ def test_the_line_says_upper_bound_and_gives_cpu_over_the_cores(tmp_path, capsys
 
 
 def test_on_one_core_the_floor_is_the_cpu_itself(tmp_path, capsys):
-    text = _pinned(tmp_path, capsys, context={"host_cpu_count": 1})["text"]
+    # the run's CPU held to core's, or one core's floor fills the build (UX-3418)
+    text = _pinned(tmp_path, capsys, context={"host_cpu_count": 1}, total_cpu_us=CPU_US)["text"]
     assert text.endswith("at least 16.4 s (16.4 s of measured CPU over the host's 1 core), against 19.1 s now")
 
 

@@ -317,7 +317,11 @@ def _priced_fixes(result: AnalysisResult, findings) -> list[tuple]:
     joint = next((f for f in findings if f.get("id") in ("joint-saving", "slot-saving-ranking")), None)
     together = ((joint or {}).get("evidence") or {}).get("joint_saving_us")
     if together and together > 0:
-        rows.append((f"the top {len((joint or {}).get('elements') or [])} together", together))
+        card = joint or {}
+        elements = card.get('elements') or []
+        # UX-3420: "the top N" only where each row above is one of them, and the card says so too.
+        top = {uid for uid, _ in rows} <= set(elements) and " these " not in card.get('title', '')
+        rows.append((f"{'the top' if top else 'these'} {len(elements)} together", together))
     return rows
 
 
@@ -1617,8 +1621,12 @@ def _plane2_knee_caveat(plane2_capacity: Optional[dict], knee) -> list[str]:
     pinned = plane2.get('pinned_elements') or []
     if pinned:
         more = f" and {plural(len(pinned) - 3, 'more element')}" if len(pinned) > 3 else ""
+        names = ", ".join(pinned[:3]) + more
         lines.append(
-            "  Free capacity you already have: " + ", ".join(pinned[:3]) + more + " asked its native build for -j1."
+            f"  {names} asked its native build for -j1; the other elements already use the cores, so a wider build "
+            "shares them."
+            if plane2.get('saturated')
+            else f"  Free capacity you already have: {names} asked its native build for -j1."
         )
     return lines
 

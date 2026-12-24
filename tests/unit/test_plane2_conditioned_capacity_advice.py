@@ -130,7 +130,7 @@ def test_a_pinned_element_is_named_before_anything_about_capacity():
         )
     )
 
-    assert hint.index('core.bst') < hint.index('capacity you already have')
+    assert hint.index('core.bst') < hint.index('asked its native build for -j1')
     assert 'remove `notparallel`' in hint
 
 

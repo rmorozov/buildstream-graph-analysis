@@ -58,7 +58,7 @@ class TestTheRestructuringLeads:
         assert f"{projection['saving_us'] / 1e6:.1f} s:" in reason
         assert argv == ["bga", "correlate", str(MACRO)]
         assert "the join can say whether" not in reason, "the look-inside sentence repeats the command's own"
-        assert second.startswith("core.bst is the first element to fix, worth 12.1 s"), second
+        assert second.startswith("After those edges, core.bst is the first element to fix: worth 12.1 s"), second
         assert [a for _, a in rest if a == argv] == [], "one command, one step"
         assert "24.1 s" in _said(capsys, argv[1:]), "the command it names shows the saving"
 

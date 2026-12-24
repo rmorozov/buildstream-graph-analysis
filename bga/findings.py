@@ -1578,6 +1578,7 @@ def _capacity_recommendation_finding(result: AnalysisResult) -> list[dict]:
         for constraint in recommendation['constraints']
     ]
     pinned = recommendation.get('pinned_elements') or []
+    filled = _floor_fills(result)
     if pinned:
         # Named whichever constraint binds, and the reason is the same in
         # both directions: an element pinned to `-j1` holds a builder slot
@@ -1586,12 +1587,13 @@ def _capacity_recommendation_finding(result: AnalysisResult) -> list[dict]:
         # and it is usually on the path. Either way it is capacity already
         # paid for and declined, and it beats raising anything.
         more = f" and {plural(len(pinned) - 3, 'more element')}" if len(pinned) > 3 else ""
+        names = ", ".join(pinned[:3]) + more
+        held = _pin_held_back(result)
         detail.append(
-            "    Free capacity you already have: "
-            + ", ".join(pinned[:3])
-            + more
-            + " asked its native build for -j1 — a builder slot drawing one core. "
-            "Fix that before raising anything, then re-measure."
+            f"    {names} asked its native build for -j1; {held}."
+            if held
+            else f"    Free capacity you already have: {names} asked its native build for -j1 — a builder slot drawing "
+            "one core. Fix that before raising anything, then re-measure."
         )
     if recommended > builders:
         detail.append(
@@ -1635,7 +1637,7 @@ def _capacity_recommendation_finding(result: AnalysisResult) -> list[dict]:
             },
             step=(
                 _step(f"Remove `notparallel` from {pinned[0]} or raise its job count before raising anything.")
-                if pinned
+                if pinned and not filled
                 # UX-1244: a host-core cap's step is measuring past the cap, the decision panel's builders step.
                 else _step(f"{_capacity_step(result)[1]}.", _run_command(result, 'sweep'))
                 if binding == 'host_cores'
@@ -1821,6 +1823,35 @@ def _remote_execution_findings(result: AnalysisResult) -> list[dict]:
     ]
 
 
+def _above_floor_us(result: AnalysisResult) -> Optional[int]:
+    """UX-3418: the most a change of width can take off this build; None with no CPU floor."""
+    from .correlate import above_floor_us, enforced_floor
+
+    lb_cpu_us, _ = enforced_floor(
+        getattr(result, 'floors', None) or {},
+        getattr(result, 'plane2_report', None),
+        getattr(result, 'run_context', None),
+        (getattr(result, 'plane2_capacity', None) or {}).get('cores_busy'),
+    )
+    return above_floor_us(getattr(result, 'total_duration_us', None), lb_cpu_us)
+
+
+def _floor_fills(result: AnalysisResult) -> bool:
+    """The measured CPU over the cores is the whole build."""
+    return _above_floor_us(result) == 0
+
+
+def _pin_held_back(result: AnalysisResult) -> Optional[str]:
+    """Why a `-j1` pin is not free capacity on this run: the CPU fills the build, or the host is full."""
+    from .correlate import FLOOR_FILLS
+
+    if _floor_fills(result):
+        return FLOOR_FILLS
+    if (getattr(result, 'plane2_capacity', None) or {}).get('saturated'):
+        return "the other elements already use the cores, so a wider build shares them"
+    return None
+
+
 def _plane2_capacity_hint(result: AnalysisResult, category: str) -> Optional[str]:
     """Replace the RESOURCE WAIT next step when Plane 2 contradicts it.
 
@@ -1851,11 +1882,19 @@ def _plane2_capacity_hint(result: AnalysisResult, category: str) -> Optional[str
         # `--builders` is not, and it costs nothing to reclaim.
         names = ", ".join(pinned[:3])
         lead = f"do NOT raise capacity — {measured}. " if plane2.get('saturated') and measured else ""
+        asked = f"{lead}{names} asked its native build for -j1"
+        if _floor_fills(result):
+            return f"{asked}, but {_pin_held_back(result)}."
+        # UX-3418: on a full host the wider build takes cores the other elements are using.
+        held = _pin_held_back(result)
+        price = (
+            f"; {held}."
+            if held
+            else ". That is capacity you already have, and unlike `--builders` it cannot contend with itself."
+        )
         return (
-            f"{lead}{names} asked its native build for -j1 while the rest of this "
-            f"build asked for more: remove `notparallel` or raise that element's "
-            f"job count first. That is capacity you already have, and unlike "
-            f"`--builders` it cannot contend with itself."
+            f"{asked} while the rest of this build asked for more: remove `notparallel` or raise that element's "
+            f"job count first{price}"
         )
     if plane2.get('saturated') and measured:
         return (
@@ -1991,6 +2030,23 @@ def _and(names: list[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
+def _joint_sum(sum_us: int, elements: list, alone_us: Optional[list], ordered: bool) -> tuple[str, str]:
+    """UX-3420: the alone savings' printed sum, and ` (9.0 s + 0 ms + 3.0 s ...)`, what it adds.
+
+    Where the rounded terms miss the rounded sum, both take more decimals. Unnamed, since a card names an element
+    once (UX-1266): the order line below names them in this order."""
+    if not alone_us or len(alone_us) != len(elements):
+        return qty.duration(sum_us), ""
+    figures = (sum_us, *alone_us)
+    said = [qty.duration(us) for us in figures]
+    for places in range(2, 7):
+        if qty.as_us(said[0]) == sum(map(qty.as_us, said[1:])):
+            break
+        said = [f"{us / 1e6:.{places}f} s" for us in figures]
+    below = ", in the order below" if ordered else ""
+    return said[0], f" ({' + '.join(said[1:])}{below})"
+
+
 def _outlook_findings(result: AnalysisResult) -> list[dict]:
     """UX-74: what to do after the first fix, what the set is worth
     together, and what is waiting off the path. All three price the chain, so none is said where the slots rank."""
@@ -2008,14 +2064,15 @@ def _outlook_findings(result: AnalysisResult) -> list[dict]:
         joint_us = joint['joint_saving_us']
         sum_us = joint.get('sum_of_individual_us') or 0
         kind = joint.get('relation') or ('add' if joint.get('savings_add') else 'overlap')
+        added, terms = _joint_sum(sum_us, joint['elements'], getattr(result, 'joint_alone_us', None), ordered)
         if kind == 'add':
             relation = (
                 "exactly the sum of their individual savings, so they are separate pieces of work that do not overlap"
             )
         elif kind == 'overlap':
             relation = (
-                f"less than the {qty.duration(sum_us)} their individual savings add up "
-                f"to — fixing one makes the others worth less"
+                f"less than the {added} their individual savings add up "
+                f"to{terms} — fixing one makes the others worth less"
             )
         else:
             elements = list(joint['elements'])
@@ -2024,10 +2081,10 @@ def _outlook_findings(result: AnalysisResult) -> list[dict]:
             earlier = elements[: elements.index(later[0])] or elements[:1]
             relation = (
                 # UX-1266: the order line names each element; a card names one once.
-                f"more than the {qty.duration(sum_us)} alone: "
+                f"more than the {added} alone{terms}: "
                 + ("a later step pays off only once the earlier ones are done" if marked else "together they compound")
                 if ordered
-                else f"more than the {qty.duration(sum_us)} alone: {_and(later)} "
+                else f"more than the {added} alone{terms}: {_and(later)} "
                 f"{'pays' if len(later) == 1 else 'pay'} off after {_and(earlier)}"
             )
         order = " -> ".join(
@@ -2053,8 +2110,10 @@ def _outlook_findings(result: AnalysisResult) -> list[dict]:
             _finding(
                 'joint-saving',
                 SEVERITY_HIGH,
-                f"{qty.duration(joint_us)} ({qty.share(joint_us / total)} of the build) is what the top "
-                f"{len(joint['elements'])} are worth together",
+                f"{qty.duration(joint_us)} ({qty.share(joint_us / total)} of the build) is what "
+                # UX-3420: "the top N" only where they are the table's first N.
+                + ("these " if shown and set(shown[: len(joint['elements'])]) != set(joint['elements']) else "the top ")
+                + f"{len(joint['elements'])} are worth together",
                 detail=[f"    That is {relation}"] + ([f"    In this order: {order}"] if ordered else []) + reranked,
                 elements=list(joint['elements']),
                 evidence={
@@ -3231,7 +3290,20 @@ def compute_findings(result: AnalysisResult) -> list[dict]:
     # exactly what gets published.
     for finding in findings:
         finding['reader'] = FINDING_READERS.get(finding['id'])
+    _start_after_the_edges(result, findings)
     return findings
+
+
+def _start_after_the_edges(result: AnalysisResult, findings: list[dict]) -> None:
+    """UX-3421: where `Next:` opens on a larger edges step, the joint order's "start with" comes after it."""
+    joint = next((f for f in findings if f['id'] == 'joint-saving'), None)
+    found = getattr(result, 'restructuring', None)
+    if not joint or not found:
+        return
+    steps = compute_next_steps(result, compute_headline(result, findings))
+    if steps and steps[0]['id'] == 'check-the-never-read-edges':
+        them = 'that edge' if sum(len(group['edges']) for group in found) == 1 else 'those edges'
+        joint['step']['text'] = f"After {them}, start with {joint['elements'][0]}, then the rest."
 
 
 def _diagnosis_denominator(result, total):
@@ -3409,6 +3481,10 @@ def _capacity_fixes(result: AnalysisResult) -> list[dict]:
         )
     pinned = recommendation.get('pinned_elements') or []
     worth = ((getattr(result, 'slot_savings', None) or {}).get('pinned') or {}).get('saving_us') or 0
+    if pinned:
+        # UX-3418: no change of width takes the build under its CPU floor.
+        most = _above_floor_us(result)
+        worth = worth if most is None else min(worth, most)
     if pinned and worth > 0:
         rest = f" and {plural(len(pinned) - 1, 'more element')}" if len(pinned) > 1 else ""
         theirs = "their job counts" if rest else "its job count"
@@ -3932,6 +4008,19 @@ def _larger_restructuring(
     }
 
 
+def _first_fix_reason(uid: str, worth: Optional[int], where: str, edges_first: Optional[list]) -> str:
+    """The element step's sentence; under a larger edges step it says it comes after (UX-3421)."""
+    # A figure that rounds to "0.0s" argues against the sentence carrying it.
+    figure = qty.duration(worth) if worth and worth >= 100_000 else ""
+    tail = f"{where}." if where else "this is what changing it rebuilds."
+    if edges_first is None:
+        said = f"{uid} is the first thing to fix" + (f", worth {figure}" if figure else "")
+        return said + (f": {tail}" if where else f" — {tail}")
+    one = sum(len(group['edges']) for group in edges_first) == 1
+    said = f"After {'that edge' if one else 'those edges'}, {uid} is the first element to fix"
+    return f"{said}: worth {figure} on the graph as built — {tail}" if figure else f"{said}: {tail}"
+
+
 def _leading(lead: Optional[dict], steps: list[dict]) -> list[dict]:
     """`lead` first; a later step of the same command goes, its finding being printed above."""
     return [lead, *(step for step in steps if step['argv'] != lead['argv'])] if lead else steps
@@ -4005,12 +4094,8 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
         steps.append(
             {
                 'id': 'blast-the-top-element',
-                'reason': (
-                    f"{uid} is the first {'element' if lead else 'thing'} to fix"
-                    # Same rule as the gap below: a figure that rounds to
-                    # "0.0s" argues against the sentence carrying it.
-                    + (f", worth {qty.duration(worth)}" if worth and worth >= 100_000 else "")
-                    + (f": {where}." if both else " — this is what changing it rebuilds.")
+                'reason': _first_fix_reason(
+                    uid, worth, where if both else "", getattr(result, 'restructuring', None) if lead else None
                 ),
                 'argv': ['bga', 'blast', uid, run],
                 'follows_from': top.get('finding_id') or 'headline.top_actions',

@@ -38,3 +38,62 @@ Modelling contention. The ranking order.
 ## Acceptance Test
 
 On the walk's run the step names at most 4.8 s and the busy cores; on an idle host the text is unchanged; dropping the cap reddens it.
+
+## Outcome
+
+Fixture: the walk's run `20261224T092944Z` (after the edge fix), 17.2 s on 4 cores; `bga correlate <run>`.
+
+**The gap measured** (engine.bst's step, before):
+
+```text
+holds 100.0% of the critical path and fixing it is worth 7.0 s (40.8% of the build), but runs at only 0.84 cores
+busy — ... remove `notparallel` / raise its job count before touching its sources. That worth is an upper bound,
+engine.bst taking no time: engine.bst would still take at least 2.7 s (10.9 s of measured CPU over the host's 4
+cores), against 14.0 s now
+```
+
+**The close measured** (after):
+
+```text
+holds 100.0% of the critical path and fixing it is worth at most 4.8 s (28.0% of the build), but runs at only 0.84
+cores busy — ... before touching its sources. No wider build saves more than 4.8 s: the build took 17.2 s and its
+measured CPU alone holds 4 cores for 12.4 s; engine.bst taking no time would save 7.0 s. The other elements
+already use the cores, 3.38 of 4 busy over this run, so a wider build shares them
+```
+
+The cap is the printed build less the printed floor, so the three figures subtract. A floor that fills the build
+(`-j1` step, the RESOURCE WAIT hint, the capacity card's step and pin fix):
+
+```text
+holds 100.0% of the critical path, but runs at only 0.84 cores busy — it is waiting, not computing, and its
+native build asked for -j1. But the measured CPU already fills the cores, so a wider build is not expected to
+shorten this build
+```
+
+A `cpu_budget` under the cores the run used (3.38 over 3) was not enforced: the host's cores govern the cap. On a
+full host the finding detail, the page and `sweep` no longer call the pin free:
+
+```text
+engine.bst asked its native build for -j1; the other elements already use the cores, so a wider build shares them.
+```
+
+Run `20261224T092707Z` (idle host): the step is byte-identical. `analyze` and `whatif --element engine.bst` still
+say 7.0 s, the element taking no time.
+
+**Mutations** (guard: 15 tests):
+
+| mutation | red |
+|---|---|
+| cap dropped in `correlate._label_upper_bound` | 2 failed |
+| busy-host clause dropped | 1 failed |
+| cap dropped in `findings._capacity_fixes` | 1 failed |
+| the at-floor branch dropped / its `notparallel` text kept | 3 failed each |
+| an unenforced budget kept | 1 failed |
+| the cap not rounded as printed | 1 failed |
+| the pin called free in the card's detail | 2 failed |
+| the card steps to `notparallel` at the floor | 1 failed |
+| the hint's floor branch dropped | 1 failed |
+| the pin called free in `sweep` | 1 failed |
+| a step that prices the path given the build's sentence | 1 failed |
+
+**Residual:** `analyze`'s `LB_cpu` line still divides by an unenforced budget (published, not changed here).

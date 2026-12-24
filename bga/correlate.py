@@ -48,7 +48,7 @@ from . import plane2 as plane2_shape
 from . import shown as qty
 from .findings import SEVERITY_HIGH, SEVERITY_INFO, SEVERITY_MEDIUM
 from .floors.capacity import compute_default_capacities
-from .floors.cpu import BST_MAX_JOBS_CEILING
+from .floors.cpu import BST_MAX_JOBS_CEILING, compute_cpu_floor
 from .plural import plural as _count
 from .units import GIB, US_PER_S, kb_to_bytes, mb_to_bytes, s_to_us
 
@@ -1273,13 +1273,99 @@ def _upper_bound(joined: ElementJoin, cores, wall_us) -> str:
     )
 
 
-def _label_upper_bound(steps: list, joined: ElementJoin, cores, wall_us) -> None:
+def _printed_us(us) -> int:
+    """`us` as `qty.duration` prints it, so that printed figures subtract."""
+    return qty.as_us(qty.duration(us))
+
+
+def _said_us(us) -> str:
+    """`qty.duration`, in a finer unit where its own would round the figure."""
+    if _printed_us(us) == us:
+        return qty.duration(us)
+    if us % 6_000_000 == 0:
+        return f"{us / 60e6:.1f} min"
+    return f"{us / 1e6:.1f} s" if us % 100_000 == 0 else f"{us // 1000} ms"
+
+
+def enforced_floor(cpu_floor: dict, native_report, run_context, cores_busy) -> tuple:
+    """`(lb_cpu_us, cores)`: a `cpu_budget` the run went past was not enforced, so the host's cores govern."""
+    budget = getattr(run_context, 'cpu_budget', None)
+    if budget is None or not cores_busy or cores_busy <= budget:
+        return cpu_floor.get('lb_cpu_us'), cpu_floor.get('lb_cpu_governing_cores')
+    host = getattr(run_context, 'host_cpu_count', None)
+    total = ((native_report or {}).get('cpu_time') or {}).get('total_cpu_us')
+    return (int(total) // host, host) if host and total is not None else (None, None)
+
+
+def above_floor_us(total_us, lb_cpu_us) -> Optional[int]:
+    """UX-3418: the printed build less the printed floor, 0 where the floor fills it; None with no floor."""
+    if not total_us or lb_cpu_us is None:
+        return None
+    return max(_printed_us(total_us) - _printed_us(lb_cpu_us), 0)
+
+
+def _capped_worth(text: str, joined: ElementJoin, total_us, lb_cpu_us, cores) -> Optional[tuple]:
+    """`(text, sentence)` with the build's figure held at the CPU floor; None where the floor allows the worth."""
+    most = above_floor_us(total_us, lb_cpu_us)
+    share = joined.saving_share
+    if most is None or share is None or _printed_us(joined.potential_saving_us) <= most:
+        return None
+    said = f"fixing it is worth {qty.duration(joined.potential_saving_us)} ({qty.share(share)} of the build)"
+    if said not in text:  # a slot-ranked run prices the path, not the build
+        return None
+    capped = f"fixing it is worth at most {_said_us(most)} ({qty.share(most / total_us)} of the build)"
+    why = (
+        f". No wider build saves more than {_said_us(most)}: the build took {qty.duration(total_us)} and its "
+        f"measured CPU alone holds {_count(cores, 'core')} for {qty.duration(lb_cpu_us)}; {joined.element} taking "
+        f"no time would save {qty.duration(joined.potential_saving_us)}"
+    )
+    return text.replace(said, capped, 1), why
+
+
+def _busy_host(capacity: dict) -> str:
+    """UX-3418: on a host `do NOT raise capacity` names as full, the cores a wider build would share."""
+    if not (capacity.get('saturated') and capacity.get('cores_busy') is not None):
+        return ""
+    cores = hostinfo.core_denominators(capacity['host_cpu_count'], capacity.get('host_physical_cores'))
+    return (
+        f". The other elements already use the cores, {capacity['cores_busy']:.2f} of {cores} busy over this run, "
+        "so a wider build shares them"
+    )
+
+
+#: UX-3418: the pinned step's action, and what replaces it where the CPU floor fills the build.
+_WIDEN_THE_PIN = ": remove `notparallel` / raise its job count before touching its sources"
+FLOOR_FILLS = "the measured CPU already fills the cores, so a wider build is not expected to shorten this build"
+_WORTH_CLAUSE = re.compile(
+    r"(?: and )?fixing it (?:is worth [^,]*? of the build\)|shortens the path by [\d.]+ \w+(?: \d+ min)?)"
+)
+
+
+def _hold_at_floor(step: dict) -> None:
+    """No seconds, and `notparallel` is not the first move."""
+    text = _WORTH_CLAUSE.sub("", step['text'], count=1)
+    step['text'] = f"on the critical path{text}" if text.startswith(",") else text
+    for key in ('text', 'note'):
+        if key in step:
+            step[key] = step[key].replace(_WIDEN_THE_PIN, f". But {FLOOR_FILLS}")
+
+
+def _label_upper_bound(steps: list, joined: ElementJoin, cores, wall_us, floor: tuple) -> None:
+    """`floor` is `(build_us, lb_cpu_us, governing_cores, busy_host_sentence)`."""
+    *measured, busy = floor
     for step in steps:
         if step['id'] == 'pinned-to-one-job':
-            bound = _upper_bound(joined, cores, wall_us)
-            step['text'] += bound
-            if 'note' in step:
-                step['note'] += bound
+            if above_floor_us(*measured[:2]) == 0:
+                _hold_at_floor(step)
+                continue
+            capped = _capped_worth(step['text'], joined, *measured)
+            if capped:
+                step['text'], tail = capped[0], capped[1] + busy
+            else:
+                tail = busy + _upper_bound(joined, cores, wall_us)
+            step['text'] += tail
+            if 'note' in step:  # the card's copy drops the impact, so the sentence names its own figure
+                step['note'] += tail
 
 
 def _low_cores_step(joined: ElementJoin, impact: str, starved: Optional[bool]) -> list[tuple]:
@@ -1294,8 +1380,7 @@ def _low_cores_step(joined: ElementJoin, impact: str, starved: Optional[bool]) -
     if "pinned_to_one_job" in joined.native_findings:
         step = (
             'pinned-to-one-job',
-            f"{detail}, and its native build asked for -j1: remove "
-            f"`notparallel` / raise its job count before touching its sources",
+            f"{detail}, and its native build asked for -j1{_WIDEN_THE_PIN}",
         )
     elif joined.requested_jobs and joined.requested_jobs > 1:
         step = (
@@ -3432,6 +3517,11 @@ def correlate(
     if host_logical and host_physical and host_physical != host_logical:
         host_cores = f" of {hostinfo.core_denominators(host_logical, host_physical)}"
 
+    # UX-3418: the floor `bga analyze` publishes as LB_cpu, and the share that prints `do NOT raise capacity`.
+    capacity = summarize_plane2_capacity(native_report, host_logical, host_physical)
+    cpu_floor = compute_cpu_floor(native_report, run_context)
+    enforced = enforced_floor(cpu_floor, native_report, run_context, capacity.get('cores_busy'))
+    floor = (analysis.get("total_duration_us"), *enforced, _busy_host(capacity))
     siblings = _plane1_siblings(tasks, set(plane2))
     walls = _build_walls([t for t in tasks or () if getattr(t, 'start_us', None) is not None])  # not raw spans
     joined: list[ElementJoin] = []
@@ -3490,7 +3580,7 @@ def correlate(
         )
         entry.recommendations = _starved_steps(entry, run_context, memory_envelope, scaling, slots_rank)
         _name_host_cores(entry.recommendations, host_cores)
-        _label_upper_bound(entry.recommendations, entry, host_logical, walls.get(element))
+        _label_upper_bound(entry.recommendations, entry, host_logical, walls.get(element), floor)
         joined.append(entry)
 
     # Ranked by what Plane 1 says is worth fixing, since that is the

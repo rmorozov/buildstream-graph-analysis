@@ -27,6 +27,7 @@ def full(self): raise OSError(errno.ENOSPC, "No space left on device")
 lifecycle.Pool.__enter__ = full
 """
 REFUSED = "raise OSError(errno.ENOSPC, 'No space left on device')"
+EITHER = pytest.mark.parametrize("wrapper", [None, "#!/bin/sh\nbst build core.bst\n"], ids=["direct", "script"])
 CUT = "open(mark + '.extracting', 'w').close(); time.sleep(60)"
 
 
@@ -51,9 +52,10 @@ def _held(run) -> dict:
     ["", EXTRACTS.format(n=2, last=REFUSED), EXTRACTS.format(n=4, last="raise SystemExit(3)")],
     ids=["a log with no targets", "refused half way", "ended after its last file"],
 )
-def test_an_extraction_that_fails_leaves_no_file_of_one(tmp_path, patch):
+@EITHER
+def test_an_extraction_that_fails_leaves_no_file_of_one(tmp_path, patch, wrapper):
     run = _old(tmp_path)
-    with _cell(tmp_path, run, patch=patch) as cell:
+    with _cell(tmp_path, run, patch=patch, wrapper=wrapper) as cell:
         cell.start()
         cell.wait()
         assert cell.out.exists() and _held(run) == {"mine.txt": '{"old": "build"}'}, cell.said()
@@ -70,9 +72,10 @@ def test_a_directory_of_the_users_at_one_of_the_names_stays(tmp_path):
         assert (run / FILES[-1] / "mine").read_text() == "x" and not (run / FILES[0]).exists(), cell.said()
 
 
-def test_one_with_fewer_files_leaves_no_older_one_beside_them(tmp_path):
+@EITHER
+def test_one_with_fewer_files_leaves_no_older_one_beside_them(tmp_path, wrapper):
     run = _old(tmp_path)
-    with _cell(tmp_path, run, patch=EXTRACTS.format(n=3, last="return {}")) as cell:
+    with _cell(tmp_path, run, patch=EXTRACTS.format(n=3, last="return {}"), wrapper=wrapper) as cell:
         cell.start()
         assert cell.wait() == 0, cell.said()
         assert sorted(_held(run)) == sorted([*FILES[:3], "mine.txt"]) and '"this"' in _held(run)["graph.json"]
@@ -100,17 +103,37 @@ def test_it_is_complete_when_every_file_is_there(tmp_path, n, whole):
     assert ("The run directory is complete" in said) == whole and ("was not extracted" in said) != whole
 
 
-@pytest.mark.parametrize("where", ["its log's path", "its pool"])
+@pytest.mark.parametrize("where", ["its log's path", "its pool", "its script"])
 def test_a_capture_that_starts_no_build_changes_nothing_there(tmp_path, where):
     run = _old(tmp_path)
     held = _held(run)
     script = {"wrapper": "#!/bin/sh\nbst build core.bst\n"} if where == "its log's path" else {"patch": POOL_IS_FULL}
+    script = {"wrapper": "#!/bin/sh\nexit 0\n"} if where == "its script" else script
     with _cell(tmp_path, run, **script) as cell:
         if where == "its log's path":
             cell.log.mkdir()
         cell.start()
         assert cell.wait() and not cell.mark.exists(), cell.said()
         assert _held(run) == held
+
+
+@EITHER
+def test_a_stopped_build_leaves_no_older_ones(tmp_path, wrapper):
+    run = _old(tmp_path)
+    with _cell(tmp_path, run, wrapper=wrapper, CELL_SECONDS="30") as cell:
+        cell.start()
+        cell.built()
+        cell.kill(signal.SIGINT)
+        assert cell.wait() == 128 + signal.SIGINT, cell.said()
+        assert _held(run) == {"mine.txt": '{"old": "build"}'}
+
+
+def test_a_file_emptied_for_want_of_the_right_to_remove_it_is_no_complete_run(tmp_path):
+    run = _old(tmp_path)
+    (run / FILES[0]).write_text("")
+    (tmp_path / "log").write_text("")
+    said = tracer.format_post_build_interrupt(None, str(tmp_path / "log"), str(run), str(tmp_path))
+    assert "was not extracted" in said
 
 
 def test_the_names_are_the_ones_it_writes():

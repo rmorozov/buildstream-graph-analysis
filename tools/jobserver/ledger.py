@@ -1168,9 +1168,10 @@ def _jobserver_pool_block(capture: dict) -> Optional[dict]:
     return pool
 
 
-def _rows_by_sandbox(decisions: list, sandboxes_of: dict) -> dict:
+def _rows_by_sandbox(decisions: list, sandboxes_of: dict, traced: set) -> dict:
     """`{sandbox: its decision row's element, or None}`. UX-3088: the n-th row of a pid that `sandboxes_of` counts is
-    sandbox `PID.n`'s, when it has a row each: a shim writes its row before the pid can come round again."""
+    sandbox `PID.n`'s, when it has a row each: a shim writes its row before the pid can come round again. One that left
+    no record, so is not in `traced`, may have held any name's tokens: then none of its pid is credited."""
     rows: dict = {}
     for row in decisions:
         if isinstance(row, dict):
@@ -1178,7 +1179,8 @@ def _rows_by_sandbox(decisions: list, sandboxes_of: dict) -> dict:
     keyed: dict = {}
     for pid, elements in rows.items():
         if pid in sandboxes_of:
-            each = elements if len(elements) == sandboxes_of[pid] else []
+            ids = {f"{pid}.{at}" for at in range(1, sandboxes_of[pid] + 1)}
+            each = elements if len(elements) == sandboxes_of[pid] and ids <= traced else []
             keyed.update({f"{pid}.{at}": element for at, element in enumerate(each, 1)})
         else:
             keyed[pid] = elements[0] if len(elements) == 1 else None  # a reused pid names no one
@@ -1190,7 +1192,7 @@ def _credit_held(
 ) -> tuple[dict, int]:
     """UX-2187: `by_element` re-keyed to the element its name's one invocation's decision row names. Withheld,
     and counted: a name two invocations carry, or one whose single invocation has no row or a null one, or that shares its element."""
-    keyed = _rows_by_sandbox(decisions, sandboxes_of or {})
+    keyed = _rows_by_sandbox(decisions, sandboxes_of or {}, set().union(*invocations.values()))
     targets = {}
     for name in by_element:
         ids = invocations.get(name) or []

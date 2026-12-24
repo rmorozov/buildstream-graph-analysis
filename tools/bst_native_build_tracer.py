@@ -2170,7 +2170,8 @@ def _forced_lines(rows: list) -> list[str]:
         if row.get("forced_by") and label not in seen:
             seen.add(label)
             how = "--jobserver-auth-override" if row["forced_by"] == "command_line" else "its public: annotation"
-            lines.append(f"Jobserver auth: {label} forced to {row['forced_style']} by {how}")
+            style = row.get("forced_style") or "a style its row does not say"
+            lines.append(f"Jobserver auth: {label} forced to {style} by {how}")
     return lines
 
 
@@ -3124,16 +3125,39 @@ def _never_by_timing(rows: list, windows: dict, digests: dict) -> list:
     return out
 
 
-def _left_out_for_a_shared_pid(built: set, named: set, nameless: list) -> list[dict]:
-    """UX-3088: `uncovered_elements` rows for the elements Plane 1 built that no sandbox was named for, when `nameless`,
+def _could_be(row: dict, spans: list, logs) -> set:
+    """UX-3088: the elements a sandbox that nothing names may belong to: those building when it started, less one whose
+    whole logs hold other commands."""
+    at, digest = row.get("started_at"), row.get("commands_digest")
+    building = {
+        span["element"]
+        for span in spans
+        if at is None or span["start"] - DIGEST_SPAN_TOLERANCE_S <= at <= span["end"] + DIGEST_SPAN_TOLERANCE_S
+    }
+    if not digest:
+        return building
+    return {el for el in building if el not in logs.settled or el in logs.digests.get(digest, ())}
+
+
+def _doubt_the_opens(opens_by_element: dict, nameless: list, spans: list, logs) -> None:
+    """UX-3088: an element that may own a sandbox no name was found for has reads that stand under none."""
+    for element in set().union(*(_could_be(row, spans, logs) for row in nameless)) & set(opens_by_element):
+        opens_by_element[element]["nameless"] = True
+
+
+def _left_out_for_a_shared_pid(left_out: set, nameless: list) -> list[dict]:
+    """UX-3088: `uncovered_elements` rows for `left_out`, the built elements no opened path stands under, when `nameless`,
     the sandboxes of a reused pid that nothing names, may have been theirs."""
     if not nameless:
         return []
+    count = plural(len(nameless), "sandbox", "sandboxes")
     reason = (
-        f"no sandbox was named for this element, and {len(nameless)} of this capture's could not be: another sandbox had "
-        "the same process id. What it read may stand under another name, so none of its dependencies was judged"
+        f"no opened path is on record under this name, and {count} {_HAD_ANOTHERS_PID}: it may have been this element's"
     )
-    return [{"element": element, "reason": reason} for element in sorted(built - named)]
+    return [{"element": element, "reason": reason} for element in sorted(left_out)]
+
+
+_HAD_ANOTHERS_PID = "of this capture had the same process id as another and could not be named"
 
 
 def _without_the_shared(resolved: Optional[dict], shared: dict) -> Optional[dict]:
@@ -4142,7 +4166,7 @@ def run_traced_build(
         if wrapped_log_path is not None and direct and not _special(wrapped_log_path):
             husks.check(wrapped_log_path)  # refused before any wait
         books = [argv_log_path, jobserver_ledger_path, jobserver_status_path, broker_status_path]
-        books += _books_beside(invocation_log_path, diagnostics_path) + _run_files(run_dir)
+        books += _books_beside(invocation_log_path, diagnostics_path) + (_run_files(run_dir) if direct else [])
         try:
             sensors.enter_context(_model_sensors(model, bind_dir))
             with Pool(pool_spec) as pool:
@@ -4231,6 +4255,8 @@ def run_traced_build(
                         interrupted = show_beside.stop(interrupted, lambda: owner.first is not None) or interrupted
                     with teardown_signals() as interrupts:  # UX-1590: a signal waits for the books; the pool's nests
                         torn = ended or begun()  # else nothing is copied out over an earlier build's (UX-2802)
+                        for path in _run_files(run_dir) if not direct and begun() else ():
+                            _discard(path)  # UX-3020: a script may start no build, and then the last one's stay
                         # under the held signals: an interrupt here still copies the books
                         if torn and show_beside is not None:
                             build_roots, element_kinds, element_auth_map, element_deps = beside_products(
@@ -5527,6 +5553,7 @@ class _Workers:
 
     def __init__(self, raw_log_path: str, windows: Optional[dict] = None):
         self.path, self.windows = raw_log_path, windows
+        self._told: Optional[str] = None  # `windows`' pickle, once a worker needs it
         try:  # beside the log, not in a /tmp that may be memory
             self._scratch = tempfile.TemporaryDirectory(
                 prefix=".bga-shards-", dir=os.path.dirname(os.path.abspath(raw_log_path))
@@ -5544,7 +5571,9 @@ class _Workers:
         argv = [sys.executable, "-P", "-c", code, job, self.path, str(shard), str(shards), out]
         pipes = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE, "text": True} if job != "opens" else {}
         try:
-            argv += [self.share(self.windows, "windows")] if self.windows else []
+            if self.windows and self._told is None:
+                self._told = self.share(self.windows, "windows")  # once: an earlier worker may be reading it
+            argv += [self._told] if self._told else []
             proc = subprocess.Popen(argv, env=self._env, **pipes)
         except OSError:  # EAGAIN at a process limit, or no room for the windows: the caller does this share itself
             return None
@@ -9322,11 +9351,13 @@ def compute_declared_vs_used(
         observed = opens_by_element.get(element)
         measured = (opens_coverage or {}).get(element)
         cut, unnamed = (observed or {}).get("cut", 0), (observed or {}).get("unnamed_cuts", 0)
-        if cut or unnamed:  # UX-1611
+        if cut or unnamed or (observed or {}).get("nameless"):  # UX-1611, UX-3088
             what = (
                 f"the log cuts short {plural(cut, 'block')} of its opened paths"
                 if cut
                 else "a record of this capture was cut or lost, and any element's opened paths may be lost with it"
+                if unnamed
+                else f"a sandbox {_HAD_ANOTHERS_PID} and may have been this element's"
             )
             uncovered.append(
                 {
@@ -11694,7 +11725,8 @@ def _summarize_records(
     resolved = _without_the_shared(resolved, shared)
     resolved, reused = _name_the_split(rows, windows, resolved, elements)
     nameless = [row for found in reused.values() for _since, row, element in found if not element]
-    nameless += [row for row in rows if shared.get(str(row.get("invocation_id")), "") is None]
+    clockless = [row for row in rows if shared.get(str(row.get("invocation_id")), "") is None]
+    nameless += [row for row in clockless if row.get("dir_tag") not in elements]  # else its records carry the name
 
     # UX-297: fold the records into the aggregates and drop each one as
     # it is folded, rather than holding the whole list through ten
@@ -11761,6 +11793,7 @@ def _summarize_records(
             declared.update({e: build_deps[e] for e in analysed if e not in declared and e in build_deps})
             needed = {dep for deps in declared.values() for dep in deps}
             contents = read_artifact_contents(project_dir, sorted(needed))
+            _doubt_the_opens(opens_by_element, nameless, spans, logs)
             report["declared_vs_used"] = compute_declared_vs_used(
                 opens_by_element,
                 declared,
@@ -11772,7 +11805,7 @@ def _summarize_records(
                 opens_coverage=element_coverage,
             )
             built = {span["element"] for span in spans} - (logs.no_sandbox if logs else set())
-            left_out = _left_out_for_a_shared_pid(built, {*analysed, *(resolved or {}).values()}, nameless)
+            left_out = _left_out_for_a_shared_pid(built - set(analysed), nameless)
             report["declared_vs_used"]["uncovered_elements"] += left_out
 
     # UX-105: what the hook *could not* have seen, measured from the
@@ -13115,7 +13148,7 @@ def format_post_build_interrupt(
         lines.append("")
         lines.append("  Already on disk:")
         lines.extend(f"    {name}: {path}" for name, path in kept)
-    whole = all(map(os.path.isfile, _run_files(run_dir)))
+    whole = all(os.path.isfile(path) and os.path.getsize(path) for path in _run_files(run_dir))
     if run_dir and not whole and wrapped_log_path and os.path.exists(wrapped_log_path) and project_dir:
         lines += [
             "",

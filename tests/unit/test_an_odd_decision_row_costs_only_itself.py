@@ -25,6 +25,8 @@ GOOD = {
     "build_root": "/buildstream/p/good.bst",
     "start": 5,
 }
+#: The rest of what a row may hold, for a reader that takes two fields together.
+MORE = {"forced_style": "fd", "forced_by": "command_line", "refused": "why", "sandbox_make": "GNU Make 4.3"}
 #: No row at all: each is left out and counted.
 ODD = {
     "a number in a list": "[1]",
@@ -94,7 +96,7 @@ def test_a_line_that_is_no_row_is_left_out_and_counted(tmp_path, monkeypatch, li
 
 @pytest.mark.parametrize("field", ODD_FIELDS)
 def test_a_field_no_shim_writes_is_absent_from_its_row(tmp_path, monkeypatch, field):
-    odd = {**GOOD, "element": "odd.bst", "pid": 12, field: ODD_FIELDS[field]}
+    odd = {**GOOD, **MORE, "element": "odd.bst", "pid": 12, field: ODD_FIELDS[field]}
     rows, left_out = _through(tmp_path, monkeypatch, _log(tmp_path, json.dumps(odd)), None)
     assert [row["element"] for row in rows] == ["odd.bst", "good.bst"] and left_out == 0
     assert field not in rows[0] or rows[0][field] != ODD_FIELDS[field]

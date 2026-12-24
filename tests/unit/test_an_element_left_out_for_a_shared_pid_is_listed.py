@@ -3,9 +3,11 @@ every element built is in declared against used or listed there as uncovered.
 """
 
 import json
+import re
 
 import pytest
 
+from tests.unit import test_overlapping_sandboxes_resolve_by_their_commands as overlap
 from tests.unit.test_two_sandboxes_of_one_pid_are_two_everywhere import ELEMENTS, ROOT, _capture, _nameless
 from tools import bst_native_build_tracer as tracer
 from tools.jobserver.ledger import report_block
@@ -20,6 +22,10 @@ def _clockless(n, row):
 def _verdict(tmp_path, monkeypatch, count=3, shared=True, **kwargs):
     """`(the elements analysed, {uncovered element: reason})`, over a project whose every element needs `dep.bst`."""
     trace, named = _capture(tmp_path / "x", count, shared, **kwargs)
+    with open(trace) as handle:
+        text = re.sub(r" dropped=\d+", " dropped=0", handle.read())  # a dropped path alone withholds an element
+    with open(trace, "w") as out:
+        out.write(text)
     monkeypatch.setattr(tracer, "read_declared_build_deps", lambda _dir, names: {name: ["dep.bst"] for name in names})
     monkeypatch.setattr(tracer, "read_artifact_contents", lambda _dir, deps: {dep: {"/usr/none"} for dep in deps})
     monkeypatch.setattr(tracer, "read_element_kinds", lambda _dir: {})
@@ -28,20 +34,49 @@ def _verdict(tmp_path, monkeypatch, count=3, shared=True, **kwargs):
     assert "UNCOVERED" in "\n".join(tracer._format_declared_vs_used(verdict)) or not verdict["uncovered_elements"]
     uncovered = {row["element"]: row["reason"] for row in verdict["uncovered_elements"]}
     judged = ("unused_candidates", "used", "aggregating_dependencies", "skipped")
-    return {row["element"] for key in judged for row in verdict[key]}, uncovered
+    return {row["element"] for key in judged for row in verdict[key]} - {ROOT}, uncovered
 
 
 def test_two_sandboxes_no_clock_tells_apart_leave_their_elements_listed(tmp_path, monkeypatch):
     judged, uncovered = _verdict(tmp_path, monkeypatch, 2, change=_clockless)
-    assert judged - {ROOT} == set() and set(uncovered) - {ROOT} == {"a.bst", "b.bst"}
+    assert judged == set() and set(uncovered) - {ROOT} == {"a.bst", "b.bst"}
     assert "the same process id" in uncovered["a.bst"]
 
 
+def _second(digest):
+    """The second sandbox says `digest` of its commands, which no log records."""
+    return lambda n, row: {**row, "commands_digest": digest} if n == 1 else row
+
+
 def test_only_the_element_whose_sandbox_nothing_names_is_listed(tmp_path, monkeypatch):
-    change = lambda n, row: _nameless(n, row) if n == 1 else row
-    judged, uncovered = _verdict(tmp_path, monkeypatch, change=change)
-    assert {"a.bst", "c.bst"} <= judged | set(uncovered)
-    assert [element for element, reason in uncovered.items() if "the same process id" in reason] == ["b.bst"]
+    """The others' logs are whole and hold no such command, so it is not theirs."""
+    judged, uncovered = _verdict(tmp_path, monkeypatch, change=_second("0" * 64))
+    assert judged == {"a.bst", "c.bst"} and set(uncovered) - {ROOT} == {"b.bst"}
+    assert "the same process id" in uncovered["b.bst"]
+
+
+@pytest.mark.parametrize("digest, cut", ((None, ()), ("0" * 64, ("a.bst",))), ids=("no commands", "a log cut short"))
+def test_an_element_that_may_own_it_is_not_judged(tmp_path, monkeypatch, digest, cut):
+    """What a sandbox no one can name read must not come out as "never read" by the element it was."""
+    whole = overlap._element_log
+    monkeypatch.setattr(overlap, "_element_log", lambda el, cmds: whole(el, cmds)[: -40 if el in cut else None])
+    judged, uncovered = _verdict(tmp_path, monkeypatch, change=_second(digest))
+    assert judged == set()  # a log cut short may hold any other one's commands too
+    assert "may have been this element's" in uncovered["a.bst"] and "b.bst" in uncovered
+
+
+def test_a_named_element_whose_opens_are_lost_is_listed(tmp_path, monkeypatch):
+    read = tracer.read_opens
+
+    def less_a(lines, windows=None):
+        reader = read(lines, windows)
+        for key in [key for key in reader._keys if key[1] == "7.1"]:
+            del reader._keys[key]
+        return reader
+
+    monkeypatch.setattr(tracer, "read_opens", less_a)
+    judged, uncovered = _verdict(tmp_path, monkeypatch, change=_second("0" * 64))
+    assert judged == {"c.bst"} and {"a.bst", "b.bst"} <= set(uncovered)
 
 
 @pytest.mark.parametrize("change", (_clockless, lambda n, row: row), ids=("no clock", "a clock"))
@@ -56,10 +91,20 @@ def test_an_unnamed_sandbox_of_its_own_pid_is_no_shared_pids_loss(tmp_path, monk
     assert not any("the same process id" in reason for reason in uncovered.values())
 
 
-def _tokens(tmp_path, count=3, decisions=None, acquires=(2, 3, 4), **kwargs):
+def _stamp(line) -> float:
+    found = re.match(r"(?:START|END) .* ts=([\d.]+)", line)
+    return float(found[1]) if found else 0.0
+
+
+def _tokens(tmp_path, count=3, decisions=None, acquires=(2, 3, 4), traced=3, **kwargs):
     """The report's token table over a pool's ledger: `acquires[n]` acquires of `n + 1` tokens by the n-th sandbox's `make`."""
     tags = kwargs.get("tags") or {}
     trace, named = _capture(tmp_path / "x", count, True, **kwargs)
+    if traced < 3:  # the later sandboxes left no record
+        rows = [json.loads(line) for line in open(named["invocation_log_path"])]
+        kept = [line for line in open(trace) if _stamp(line) < rows[traced]["started_monotonic"]]
+        with open(trace, "w") as out:
+            out.writelines(kept)
     reads = tracer.JobserverReads()
     tracer.load_and_summarize(trace, **named, jobserver_reads=reads)
     tool_pids, ends, pid_to_element = reads.finish()
@@ -106,3 +151,7 @@ def test_a_name_every_sandbox_has_is_counted_as_unmapped(tmp_path):
 def test_a_pid_that_lacks_a_decision_row_credits_no_sandbox(tmp_path):
     two = [{"pid": 7, "element": element, "decision": "joined"} for element in ELEMENTS[:2]]
     assert _tokens(tmp_path, decisions=two, tags=OWN) == ({}, 9, 3)
+
+
+def test_a_sandbox_that_left_no_record_may_hold_any_names_tokens(tmp_path):
+    assert _tokens(tmp_path, 2, traced=1) == ({}, 5, 1)

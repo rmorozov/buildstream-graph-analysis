@@ -9,6 +9,8 @@ arms: fault   the farm fails every action: a compile under bga's wrapper (auth),
               full path (no wrapper), kind manual, `command-subdir`, a build root of its own; then the farm up
       shared  two elements on one build root at once: the farm fails shA's compile, shB has a syntax error of its own
       own     elements at fault themselves, the farm up: a syntax error, no such directory, a compile with no recc, no source
+      cached  the same elements without the flag, then with it: a failure that is in the cache is read
+      tolerant  an element whose plugin runs `exit 1` and goes on, without the flag and with it
       noflag  `own` with no --jobserver-farm: whole elements, on a farm that works
       TERM    the farm's casd is sent TERM in the middle of a compile
       KILL    its casd and what runs under it are KILLed there
@@ -24,6 +26,36 @@ import time
 
 import farm as F
 
+PROBE = """from buildstream import Element
+
+
+class Probe(Element):
+    BST_MIN_VERSION = "2.0"
+
+    def configure(self, node):
+        pass
+
+    def preflight(self):
+        pass
+
+    def get_unique_key(self):
+        return 1
+
+    def configure_sandbox(self, sandbox):
+        sandbox.set_environment(self.get_environment())
+
+    def stage(self, sandbox):
+        self.stage_dependency_artifacts(sandbox)
+
+    def assemble(self, sandbox):
+        self.info(f"the command ended with {sandbox.run(['sh', '-c', 'exit 1'])}")
+        sandbox.get_virtual_directory().open_directory("out", create=True)
+        return "/out"
+
+
+def setup():
+    return Probe
+"""
 LEND = ["--bst-patch", "jobserver", "--jobserver-farm", "8"]
 HEAD = """kind: {kind}
 depends:
@@ -89,9 +121,26 @@ def project(out, commands):
     return where
 
 
-def build(out, where, commands, flags, during=None):
+def tolerant(where):
+    """Its own plugin: it stages as `kind: manual` and reads its command's exit code itself."""
+    os.makedirs(f"{where}/plugins")
+    for path, text in ((f"{where}/plugins/probe.py", PROBE), (f"{where}/plugins/__init__.py", "")):
+        with open(path, "w") as handle:
+            handle.write(text)
+    with open(f"{where}/project.conf") as handle:
+        text = handle.read()
+    os.unlink(f"{where}/project.conf")  # a link to the example's
+    with open(f"{where}/project.conf", "w") as handle:
+        handle.write(text + "- origin: local\n  path: plugins\n  elements:\n  - probe\n")
+    text = HEAD.format(kind="probe", first="", variables="").split("config:\n  strip")[0]
+    text = text.replace("  config:\n    digest-environment: RECC_REMOTE_PLATFORM_chrootRootDigest\n", "")
+    with open(f"{where}/elements/probe.bst", "w") as handle:
+        handle.write(text)
+
+
+def build(out, where, commands, flags, during=None, name="run"):
     conf = F.BUILD + F.FARM.format(port=F.FARMS[-1].port, execution=F.EXECUTION.format(port=F.FARMS[-1].port))
-    d = F.capture(out, "run", where, conf, "all.bst", flags, during)
+    d = F.capture(out, name, where, conf, "all.bst", flags, during)
     log = max(glob.glob(f"{d}/build-*.log"), key=os.path.getmtime)
     env = {**os.environ, "XDG_CONFIG_HOME": f"{d}/xdg", "XDG_CACHE_HOME": f"{d}/cache", "XDG_DATA_HOME": f"{d}/data"}
     names = [f"{name}.bst" for name in commands]
@@ -101,8 +150,16 @@ def build(out, where, commands, flags, during=None):
     with open(log, errors="replace") as handle:
         text = handle.read().splitlines()
     for name in names:
-        said = [line for line in text if name in line and ("FAILURE" in line or "SUCCESS" in line)]
-        last = [line.split("SUCCESS")[-1].split("FAILURE")[-1].strip() for line in said if "Command failed" in line]
+        said = [
+            line
+            for line in text
+            if name in line and ("FAILURE" in line or "SUCCESS" in line or "the command ended" in line)
+        ]
+        last = [
+            line.split("SUCCESS")[-1].split("FAILURE")[-1].strip()
+            for line in said
+            if "Command failed" in line or "the command ended" in line
+        ]
         built = "FAILURE" if any("FAILURE" in line for line in said) else "SUCCESS" if said else "not run"
         print(f"  {name:16} {built:8} then {state.get(name)}", *last[-1:], sep="  ", flush=True)
 
@@ -129,21 +186,33 @@ def main():
     for arm in sys.argv[2:]:
         here = f"{out}/{arm}"
         os.makedirs(here)
-        commands = {"fault": FAULTS, "shared": SHARED, "own": OWN, "noflag": OWN}.get(arm, {"auth": FAULTS["auth"]})
+        commands = {
+            "fault": FAULTS,
+            "shared": SHARED,
+            "own": OWN,
+            "noflag": OWN,
+            "cached": OWN,
+            "tolerant": {"probe": []},
+        }.get(arm, {"auth": FAULTS["auth"]})
         where = project(here, commands)
+        if arm == "tolerant":
+            tolerant(where)
         fails, ends = arm in ("fault", "shared"), arm in ("TERM", "KILL")
         F.FARMS.append(F.Farm(here, os.path.realpath(box), 0 if fails else None, "30" if ends else "0"))
-        flags = LEND[:2] if arm == "noflag" else LEND
+        flags = LEND[:2] if arm in ("noflag", "cached", "tolerant") else LEND
         try:
             print(f"== {arm}", flush=True)
             build(here, where, commands, flags, ender(getattr(signal, f"SIG{arm}")) if ends else None)
+            if arm in ("cached", "tolerant"):
+                print("== then, the flag given", flush=True)
+                build(here, where, commands, LEND, name="run" if arm == "cached" else "other")
             if arm == "fault":
                 F.FARMS[-1].fail_after(None)
                 print("== then, the farm up", flush=True)
                 build(here, where, commands, flags)
         finally:
             F.FARMS[-1].stop()
-            for name in ("farm/store", "run/cache"):
+            for name in ("farm/store", "run/cache", "other/cache"):
                 shutil.rmtree(f"{here}/{name}", ignore_errors=True)
 
 

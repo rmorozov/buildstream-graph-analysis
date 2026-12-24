@@ -1,12 +1,12 @@
 """UX-3182: under `--jobserver-farm`, bst builds each element here and its nested compiles go to the farm.
 
-`install(consent, vault, ledger)` wraps three methods. `Context.initialize_remotes`, after which bst's farm is settled: with
+`install(consent, vault, ledger)` wraps four methods. `Context.initialize_remotes`, after which bst's farm is settled: with
 both an execution-service and an action-cache-service one byte goes to bga's lender, and nothing below acts otherwise.
 `Element.__sandbox`: `allow_remote=False` for an element the local sandbox can build; one it cannot goes whole, as in stock
 bst. `SandboxBuildBoxRun._execute_action`: before an element with a `remote-apis-socket` runs, each tree a compile will
 name as its root is walked against the farm, and casd uploads what the farm lacks as it answers (stock bst sends it
-only for a whole element). Whatever fails such an element is raised as `SandboxError`, which bst never caches: a sandbox's
-own word is not enough to tell the farm's fault from the element's.
+only for a whole element). `Element.__set_build_result`: a failure of such an element is raised there as `SandboxError`,
+just before bst would cache it: a sandbox's own word is not enough to tell the farm's fault from the element's.
 
 bst's own interpreter loads this file by path (`bst_patch.py`), stdlib only, Python 3.10, with the flag alone: a moved
 source here refuses no build without a farm. The module body is imports and definitions.
@@ -21,9 +21,10 @@ import re
 import sys
 import time
 
-#: label -> buildstream submodule:qualname, what the three hooks replace or read, beside `bst_patch.OBJECTS`.
+#: label -> buildstream submodule:qualname, what the four hooks replace or read, beside `bst_patch.OBJECTS`.
 OBJECTS = {
     "Element.__sandbox": "element:Element._Element__sandbox",
+    "Element.__set_build_result": "element:Element._Element__set_build_result",
     "Element._assemble": "element:Element._assemble",
     "Context.initialize_remotes": "_context:Context.initialize_remotes",
     "RemoteExecutionSpec": "_remotespec:RemoteExecutionSpec",
@@ -40,6 +41,7 @@ OBJECTS = {
 #: label -> sha256 of inspect.getsource, as `bst_patch.DIGESTS`.
 DIGESTS = {
     "Element.__sandbox": ("0de802eb7e582ee562f43d0ef4e69b3f0be744ada54b28e52e9b03e19242b318",),
+    "Element.__set_build_result": ("b8faa3b6db09c3f2bf809cc5ac721dc1dd6f4274e2e2587fbc8cce96f6fcdd97",),
     "Element._assemble": ("659db29901365f828ea1887660b534a633fe2d4f5b9efbfa6e40b942611017dd",),
     "Context.initialize_remotes": ("885e124d11519a689536052ce14a0a2b1567a568ac6148c452c92af64d876a12",),
     "RemoteExecutionSpec": ("b46bc9d54dd210e7612ec265aa1cb211fd4692cacffd7b6ac5cf303e5575a9e5",),
@@ -123,6 +125,7 @@ class Farm:
         self.consent, self.socket, self.ledger = consent, os.path.join(os.path.dirname(vault), SOCKET), ledger
         self.asked = False
         self.said: set = set()
+        self.ran: dict = {}  # element -> (the ledger's size before its first command that may use the farm, the directories)
 
     @staticmethod
     def of(context):
@@ -160,11 +163,12 @@ class Farm:
             self.said.add((element, root))
             _append_row(self.ledger, {"event": "farm_here", "element": element, "root": root, "t": time.time()})
 
-    def failed(self, since, directory):
-        """What bst says of a failed element: stock's own words, then why nothing is kept of it."""
-        if faulted(self.ledger, since, element_of(directory)):
-            return f"Command failed; a compile sent to the farm failed under build root /{directory.strip('/')}"
-        return "Command failed; not kept in the cache, because this build's compiles go to a farm"
+    def failed(self, since, directories):
+        """Why nothing is kept of a failed element."""
+        for directory in directories:
+            if faulted(self.ledger, since, element_of(directory)):
+                return f"a compile sent to the farm failed under build root /{directory.strip('/')}"
+        return "not kept in the cache, because this build's compiles go to a farm"
 
 
 def _refused(context, config, runner, unavailable):
@@ -197,10 +201,9 @@ def install(consent, vault, ledger):
     context_type = importlib.import_module("buildstream._context").Context
     runner = importlib.import_module("buildstream.sandbox._sandboxbuildboxrun").SandboxBuildBoxRun
     errors = importlib.import_module("buildstream._exceptions")
-    interactive = importlib.import_module("buildstream.sandbox.sandbox")._SandboxFlags.INTERACTIVE
     messages = importlib.import_module("buildstream._protos.build.bazel.remote.execution.v2.remote_execution_pb2")
     stock_remotes, stock_sandbox = context_type.initialize_remotes, element._Element__sandbox
-    stock_execute = runner._execute_action
+    stock_execute, stock_result = runner._execute_action, element._Element__set_build_result
 
     @functools.wraps(stock_remotes)
     def initialize_remotes(self, *args, **kwargs):
@@ -210,6 +213,7 @@ def install(consent, vault, ledger):
     @functools.wraps(stock_sandbox)
     def sandbox(self, stdout=None, stderr=None, config=None, allow_remote=True):
         context = self._get_context()
+        farm.ran.pop(self._get_full_name(), None)  # a retry's own commands alone
         if allow_remote and farm.of(context):
             why = _refused(context, config, runner, errors.SandboxUnavailableError)
             allow_remote = why is not None
@@ -231,12 +235,17 @@ def install(consent, vault, ledger):
         named = trees((variable.name, variable.value) for variable in command.environment_variables)
         digests = [messages.Digest(hash=hashed, size_bytes=size) for hashed, size in named]
         send_trees(cas, self.re_remote, digests, errors.SandboxError)
-        since = _size(ledger)
-        result = stock_execute(self, action, flags)
-        if result.exit_code and not flags & interactive:
-            raise errors.SandboxError(farm.failed(since, command.working_directory))
-        return result
+        farm.ran.setdefault(self._get_element_name(), (_size(ledger), []))[1].append(command.working_directory)
+        return stock_execute(self, action, flags)
+
+    @functools.wraps(stock_result)
+    def set_build_result(self, success, description, detail=None):
+        ran = None if success else farm.ran.get(self._get_full_name())
+        if ran is not None:
+            raise errors.SandboxError(f"{description}; {farm.failed(*ran)}", detail=detail)
+        return stock_result(self, success, description, detail)
 
     context_type.initialize_remotes = initialize_remotes
     element._Element__sandbox = sandbox
+    element._Element__set_build_result = set_build_result
     runner._execute_action = execute

@@ -47,14 +47,7 @@ def late(s):
 
 muts = [
     ("the row after the byte", L, late),
-    (
-        "no debt on a closed connection",
-        L,
-        sub(
-            "                self._left(loan)\n",
-            "                self._by_fd.pop(fd, None)\n                del self._out[loan.number]\n                self._back = [w for w in self._back if w is not loan]\n",
-        ),
-    ),
+    ("no debt on a closed connection", L, sub("loan.fd, self.gone = None, self.gone + 1", "loan.fd = None")),
     (
         "an answer before the token",
         L,
@@ -77,28 +70,80 @@ muts = [
         sub("            if self._back and self._idle >=", "            if False and self._idle >="),
     ),
     ("extra never taken back", L, sub("if self.extra and unread and", "if False and unread and")),
-    ("a loan left out of the surplus", L, sub("return len(self._out) + self.extra", "return self.extra")),
-    ("extra left out of the surplus", L, sub("return len(self._out) + self.extra", "return len(self._out)")),
+    (
+        "a loan left out of the surplus",
+        L,
+        sub("return len(self._out) + self.extra + self.gone", "return self.extra + self.gone"),
+    ),
+    (
+        "extra left out of the surplus",
+        L,
+        sub("return len(self._out) + self.extra + self.gone", "return len(self._out) + self.gone"),
+    ),
+    (
+        "gone left out of the surplus",
+        L,
+        sub("return len(self._out) + self.extra + self.gone", "return len(self._out) + self.extra"),
+    ),
+    ("gone left out of the books", L, sub(', "gone": self.gone}', "}")),
+    (
+        "gone collected from a survivor",
+        L,
+        sub(
+            "        if self.gone and over > 0:\n            self.gone -= len(_read_tokens(self.vault, min(over, self.gone)))\n",
+            "        if self.gone:\n            self.gone -= len(_read_tokens(self.vault, self.gone))\n",
+        ),
+    ),
+    ("gone collected beside loans out", L, sub("- pool - len(self._out) - self.extra", "- pool - self.extra")),
+    ("gone never collected", L, sub("            self._collect(pool)\n")),
+    (
+        "the stop takes more than the surplus",
+        L,
+        sub("over = max((_count_tokens(self.vault) or 0) - pool, 0)", "over = _count_tokens(self.vault) or 0"),
+    ),
+    (
+        "a client that left waits on",
+        L,
+        sub('        self._finish(loan, {"event": "owed"})\n', "        self._back.append(loan)\n"),
+    ),
+    ("memory that binds forbids", L, sub("(self._idle >= SCARCE_TICKS or not scarce())", "not scarce()")),
+    (
+        "scarce ticks do not count",
+        L,
+        sub("unread == 0 and idle else 0", "unread == 0 and idle and not scarce() else 0"),
+    ),
     ("consent assumed", L, sub("return bool(os.read(self.consent, 1))", "return True")),
     (
         "consent assumed by the hook",
         F,
         sub("        if not self.of(context):\n            say(", "        if False:\n            say("),
     ),
+    ("a failure recorded as the element's", F, sub("        if ran is not None:\n", "        if False:\n")),
+    ("bst's record not wrapped", F, sub("    element._Element__set_build_result = set_build_result\n")),
+    ("a success raised too", F, sub("ran = None if success else farm.ran.get", "ran = farm.ran.get")),
     (
-        "a farm error raised as the element's",
+        "a retry blamed for the last try",
+        F,
+        sub("        farm.ran.pop(self._get_full_name(), None)  # a retry's own commands alone\n"),
+    ),
+    (
+        "the exit code raised where it is read",
         F,
         sub(
-            "            raise errors.SandboxError(farm.failed",
-            "            return result\n            raise errors.SandboxError(farm.failed",
+            "        return stock_execute(self, action, flags)\n\n    @functools.wraps(stock_result)",
+            "        result = stock_execute(self, action, flags)\n        if result.exit_code:\n            raise errors.SandboxError(\"Command failed\")\n        return result\n\n    @functools.wraps(stock_result)",
+        ),
+    ),
+    (
+        "a cached failure that raises as it is read",
+        F,
+        sub(
+            "    element._Element__set_build_result = set_build_result\n",
+            "    element._Element__set_build_result = set_build_result\n    element._get_build_result = lambda self: set_build_result(self, *self._Element__build_result)\n",
         ),
     ),
     ("a missing tree raised as nothing", F, sub("        if missing:", "        if False:")),
-    (
-        "forgiven on a busy host",
-        L,
-        sub("unread == 0 and idle and not scarce() else 0", "unread == 0 and not scarce() else 0"),
-    ),
+    ("forgiven on a busy host", L, sub("unread == 0 and idle else 0", "unread == 0 else 0")),
     (
         "a farm token kept until the payment",
         L,
@@ -124,37 +169,12 @@ muts = [
         L,
         sub("self._finish(self._back[0], paid_by", "self._finish(self._back[-1], paid_by"),
     ),
-    (
-        "the owed paid before those who wait",
-        L,
-        sub(
-            "[*(waits for waits in self._back if waits is not loan), loan]",
-            "[loan, *(waits for waits in self._back if waits is not loan)]",
-        ),
-    ),
     ("forgiven after one tick", L, sub("IDLE_TICKS = 2", "IDLE_TICKS = 1")),
-    (
-        "the idle ticks kept past a forgiveness",
-        L,
-        sub("self._idle, self.let_go = 0, self.let_go + 1", "self.let_go += 1"),
-    ),
+    ("the idle ticks kept past a forgiveness", L, sub("self._idle, self.extra = 0, self.extra + 1", "self.extra += 1")),
     ("each let go as soon as the first", L, sub("IDLE_LONGER = (1, 8, 64)", "IDLE_LONGER = (1, 1, 1)")),
-    ("what the dead owe not forgiven", L, sub("            if self._idle >= IDLE_TICKS:\n", "            if False:\n")),
+    ("pressure lengthens nothing", C, sub("lambda: psi_mem_over or self._no_memory()", "lambda: self._no_memory()")),
     (
-        "what the dead owe counted as let go",
-        L,
-        sub(
-            "        self.extra += forgiven\n",
-            "        self.extra += forgiven\n        self.let_go += forgiven and loan.fd is None\n",
-        ),
-    ),
-    (
-        "forgiven under memory pressure",
-        C,
-        sub("lambda: psi_mem_over or self._no_memory()", "lambda: self._no_memory()"),
-    ),
-    (
-        "forgiven with no memory for one more",
+        "no memory for one more lengthens nothing",
         C,
         sub("lambda: psi_mem_over or self._no_memory()", "lambda: psi_mem_over"),
     ),
@@ -174,7 +194,9 @@ muts = [
     (
         "nothing settled at the stop",
         C,
-        sub("            self._lending(\"settle\")  # after the audit: a dead relay's refund can be a lent token\n"),
+        sub(
+            "            self._lending(\"settle\", self.pool)  # after the audit: a dead relay's refund can be a lent token\n"
+        ),
     ),
     (
         "a stop that does not wait for the lender",
@@ -187,9 +209,9 @@ muts = [
         sub('"_audit_thread", "_lend_thread")', '"_audit_thread")'),
     ),
     (
-        "loans left out of _cut_short",
+        "the lender's tokens left out of _cut_short",
         "tools/jobserver/_io.py",
-        sub('row["pool"] + row.get("loans", 0) + row.get("extra", 0) -', 'row["pool"] -'),
+        sub('row["pool"] + row.get("loans", 0) + row.get("extra", 0) + row.get("gone", 0) -', 'row["pool"] -'),
     ),
     (
         "loans left out of _unseen",
@@ -204,7 +226,6 @@ muts = [
     ("a failed lender may balance", C, sub("if self.lender is not None and self.lender.unread:", "if False:")),
     ("the hook without a remote", F, sub("if not (farm.of(context) and self.re_remote):", "if not farm.of(context):")),
     ("no wait for the socket", F, sub("while not os.path.exists(self.socket) and time", "while False and time")),
-    ("a shell's exit raised", F, sub("if result.exit_code and not flags & interactive:", "if result.exit_code:")),
     (
         "the build root not said",
         F,

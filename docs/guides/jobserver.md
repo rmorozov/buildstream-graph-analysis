@@ -341,7 +341,7 @@ What it needs, all of it:
   element fails.
 
 An element with a `remote-apis-socket` that fails is **never kept in the cache as failed**, whoever is at fault: nothing a sandbox says is
-proof that it was not the farm. The message begins with BuildStream's own "Command failed" and adds "a compile sent to the farm failed under
+proof that it was not the farm. The message begins with the element's own, "Command failed" most often, and adds "a compile sent to the farm failed under
 build root ..." where bga's wrapper heard of one, else "not kept in the cache, because this build's compiles go to a farm". The price: an
 element with an error of its own is built again by the next `bst build`, and there is no failed build tree to open with
 `bst shell --build --use-buildtree`. Build it once without the flag to get one.
@@ -354,11 +354,11 @@ element with an error of its own is built again by the next `bst build`, and the
 | `RECC_CACHE_ONLY`, `RECC_RUNNER_COMMAND`, `RECC_VERIFY` | that compile runs here, so it lends nothing |
 | A recipe's own `make -jN` | lends too, through the relay |
 | ninja before 1.13 | fixes its width at the tokens it had, so it gains none; other elements use what it lends |
-| A killed compile or `bst` | the loan is bga's, so it is closed and its token comes back |
-| A killed make | its loans are closed, but the tokens the make itself held are lost, as without a farm; the books say so |
-| Jobs that only sleep | can pass the pool's width: with the pool empty and the host idle, a waiting compile is let go after 0.5 s, the next after 4 s, then one each 32 s, and none while memory has no room (5 at once of 4 in a model where the farm stops) |
+| A killed compile | its loan is closed at once. The token it lent stays with the job that has it until the pool is over-full, so other jobs can run past the width for that long (17 here on a pool of 4 after 12 of one make's compiles were killed; 5 before) |
+| A killed make | its loans are closed, but the pool's tokens the make itself held are lost, as without a farm; the books say so |
+| Jobs that only sleep | can pass the pool's width: with the pool empty and the host idle, a waiting compile is let go after 0.5 s, the next after 4 s, then one each 32 s; the first waits 4 s too while memory has no room (5 at once of 4 in a model where the farm stops) |
 
-The report's `jobserver_pool.farm` counts them: `lent`, `returned`, `forgiven`, `faults`, `most_out`, `waited_s` (what finished compiles waited
+The report's `jobserver_pool.farm` counts them: `lent`, `returned`, `forgiven`, `owed`, `faults`, `most_out`, `waited_s` (what finished compiles waited
 for a token), and stderr says the same in one line. The rows are in [the protocol](../design/jobserver-protocol.md#event-rows).
 What it was measured on, and what is not known yet about a real farm:
 [recc-cache-and-farm.md](../design/recc-cache-and-farm.md#5-the-farm-single-compiles).

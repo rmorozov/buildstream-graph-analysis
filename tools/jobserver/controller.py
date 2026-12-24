@@ -561,9 +561,8 @@ class PoolController:
         if self.memory_gate is not None:
             self.memory_gate.lacks_builds = False
         self._age_quiet(psi_mem_over)
-        self._lending(
-            "tick", busy_cores, self.capacity, lambda: psi_mem_over or self._no_memory()
-        )  # before the pool's own move
+        # before the pool's own move
+        self._lending("tick", busy_cores, (self.capacity, self.pool), lambda: psi_mem_over or self._no_memory())
         spent = self._read_back()
         booked = self._spent(spent) if spent is not None else None
         self.own, self.target = self._own()  # after the booking
@@ -823,7 +822,7 @@ class PoolController:
                 final=True
             )  # UX-1462: a holder killed after the last audit is refilled before the books close
             self._unaudited = self._holders is not None and not self.broker_owns_audit and self._holders.unread
-            self._lending("settle")  # after the audit: a dead relay's refund can be a lent token
+            self._lending("settle", self.pool)  # after the audit: a dead relay's refund can be a lent token
         self._write_final()
 
     def _write_final(self) -> None:
@@ -893,7 +892,7 @@ class PoolController:
         _append_row(self.ledger_path, row)
 
     def _lent_out(self) -> dict:
-        """UX-3182: `loans` and `extra` for a final row; nothing where no farm was used."""
+        """UX-3182: `loans`, `extra` and `gone` for a final row; nothing where no farm was used."""
         if self.lender is None or not self.lender.live:
             return {}
         with self.lender.lock:

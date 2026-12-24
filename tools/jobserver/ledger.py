@@ -1104,7 +1104,7 @@ def summarize_jobserver_books(path: Optional[str]) -> dict:
 
 def summarize_farm(path: Optional[str]) -> Optional[dict]:
     """UX-3182: the lender's and the farm hooks' rows; `None` where `--jobserver-farm` was off or bst had no farm."""
-    counts = dict.fromkeys(("lent", "returned", "forgiven", "farm_fault"), 0)
+    counts = dict.fromkeys(("lent", "returned", "forgiven", "owed", "farm_fault"), 0)
     most, waited, final, whole = 0, 0.0, None, {}
     here: dict = {}
     lent: set = set()
@@ -1126,12 +1126,13 @@ def summarize_farm(path: Optional[str]) -> Optional[dict]:
     if final is None and not here and not whole and not any(counts.values()):
         return None
     return {
-        **{key: counts[key] for key in ("lent", "returned", "forgiven")},
+        **{key: counts[key] for key in ("lent", "returned", "forgiven", "owed")},
         "faults": counts["farm_fault"],
         "most_out": most,
         "waited_s": round(waited, 3),
         "loans_left": final and final["loans"],
         "extra_left": final and final.get("extra"),
+        "gone_left": final and final.get("gone"),
         "whole": [{"element": element, "why": why} for element, why in sorted(whole.items())],
         "lent_nothing": sorted(element for element, roots in here.items() if not roots & lent),
     }
@@ -1143,6 +1144,8 @@ def farm_line(pool: Optional[dict]) -> Optional[str]:
     if not farm:
         return None
     line = f"bga: farm: {farm['lent']} compiles lent their token, {farm['most_out']} at most at once; {farm['forgiven']} loan(s) forgiven"
+    if farm["owed"]:
+        line += f", {farm['owed']} owed by clients that were ended"
     if farm["faults"]:
         line += f", {farm['faults']} failed by the farm"
     if farm["whole"]:

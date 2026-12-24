@@ -150,8 +150,9 @@ def rig(tmp_path, token, monkeypatch):
 
 
 def balanced(final):
-    got = {key: final.get(key) for key in ("balanced", "pool", "vault", "loans", "extra", "surplus")}
-    assert got == {"balanced": True, "pool": 3, "vault": 3, "loans": 0, "extra": 0, "surplus": 0}, final
+    got = {key: final.get(key) for key in ("balanced", "pool", "vault", "loans", "extra", "gone", "surplus")}
+    want = {"balanced": True, "pool": 3, "vault": 3, "loans": 0, "extra": 0, "gone": 0, "surplus": 0}
+    assert got == want, final
     return True
 
 
@@ -183,7 +184,7 @@ def test_a_ledger_that_refuses_the_row_lends_nothing(rig, monkeypatch):
     r, append = rig(), lender._append_row
     monkeypatch.setattr(lender, "_append_row", lambda path, row: row.get("event") != "lent" and append(path, row))
     assert r.start().wait(5) == 0
-    assert (r.unread(), r.lender.counts()) == (3, {"loans": 0, "extra": 0})
+    assert (r.unread(), r.lender.counts()) == (3, {"loans": 0, "extra": 0, "gone": 0})
 
 
 def test_a_finished_compile_starts_nothing_until_the_token_is_back(rig):
@@ -223,11 +224,11 @@ def test_a_client_that_is_ended_owes_its_token(rig, step, sig):
     assert time.monotonic() - began < 1, "a signalled client waits for nothing"
     assert until(lambda: _gone(recc)), "recc outlives its client"
     if step == "waiting":
-        assert until(lambda: r.lender._out[1].fd is None)
+        assert until(lambda: r.lender.gone)
         r.give(4)
     if step != "queued":
-        assert until(lambda: r.rows("returned")), "the lender collects what a dead client owes"
-        assert r.rows("returned")[0]["owed"] is True
+        assert until(lambda: r.rows("owed")) and not r.rows("returned")
+        assert until(lambda: not r.lender.gone), "the vault holds one too many: it is taken"
     assert balanced(r.stop())
 
 
@@ -243,12 +244,14 @@ def _gone(pid):
 def test_a_signal_reaches_recc_and_the_client_ends_as_recc_does(rig, sig):
     """recc's own handler cancels its call on the farm and exits 130."""
     r = rig()
+    before = signal.signal(sig, signal.SIG_DFL)  # a shell's background job ignores INT, and so would the client
     client = r.start(FARM_S="60", ON_TERM="130")
+    signal.signal(sig, before)
     r.lent()
     client.send_signal(sig)
     assert client.wait(5) == (130 if sig == signal.SIGTERM else -sig)
     assert bool(r.said("told")) is (sig == signal.SIGTERM)
-    assert until(lambda: r.rows("returned"))
+    assert until(lambda: r.rows("owed"))
     assert balanced(r.stop())
 
 
@@ -293,7 +296,7 @@ def test_a_killed_makes_loans_do_not_stop_the_other_make(rig, sig):
         os.close(fd)
     final = r.stop()
     assert not final["surplus"], final
-    lost = final["pool"] + final["loans"] + final["extra"] - final["vault"]
+    lost = final["pool"] + final["loans"] + final["extra"] + final["gone"] - final["vault"]
     assert 0 <= lost <= 12, "what the dead make held, and no more"
 
 
@@ -351,68 +354,87 @@ def _paid(tmp_path):
     return [row["loan"] for row in _rows(tmp_path / "ledger") if row["event"] == "returned"]
 
 
-def test_who_waits_first_is_paid_first_and_the_owed_last(tmp_path):
+def test_who_waits_first_is_paid_first(tmp_path):
     one = _bench(tmp_path)
-    first, dead, last = (_loan(one, number, -number) for number in (1, 2, 3))
-    kept = [_hand_back(one, first)]
-    one._left(dead)
-    kept.append(_hand_back(one, last))
+    kept = [_hand_back(one, _loan(one, number, -number)) for number in (1, 2, 3)]
     one._want = [(-9, {}, 0.0)]
     one._grant()  # a loan that starts pays the oldest
     os.write(one.vault, b"++")
     one._pay()
-    assert _paid(tmp_path) == [1, 3, 2], [there.recv(1) for there in kept]
+    assert _paid(tmp_path) == [1, 2, 3], [there.recv(1) for there in kept]
 
 
-def test_a_dead_client_is_owed_after_one_that_waits(tmp_path):
+@pytest.mark.parametrize("handed", [True, False])
+def test_a_client_that_left_waits_for_nothing(tmp_path, handed):
     one = _bench(tmp_path)
-    kept = _hand_back(one, _loan(one, 1, -1))
-    one._left(_loan(one, 2, -2))
+    dead = _loan(one, 1, -1)
+    if handed:
+        _hand_back(one, dead)
+    one._left(dead)
+    kept = _hand_back(one, _loan(one, 2, -2))
+    assert (one._back[0].number, one.counts()) == (2, {"loans": 1, "extra": 0, "gone": 1})
     os.write(one.vault, b"+")
     one._pay()
-    assert _paid(tmp_path) == [1] and kept.recv(1) == b"r"
+    assert _paid(tmp_path) == [2] and kept.recv(1) == b"r"
+    assert [row["event"] for row in _rows(tmp_path / "ledger")] == ["owed", "returned"]
 
 
-def test_each_client_let_go_takes_longer_idleness_and_never_for_ever(tmp_path):
-    one, scarce = _bench(tmp_path), []
-    kept = [_hand_back(one, _loan(one, number, -number)) for number in (1, 2, 3, 4)]
-    ticks = []
-    for tick in range(1, 300):
-        one.tick(0.0, 4, lambda: False)
-        if one.extra > len(ticks):
-            ticks.append(tick)
-    assert ticks == [2, 2 + 16, 2 + 16 + 128, 2 + 16 + 128 + 128]
-    kept.append(_hand_back(one, _loan(one, 5, -5)))
-    for _ in range(150):
-        one.tick(0.0, 4, lambda: scarce.append(1) or True)
-    assert one.extra == 4 and scarce, "forgiven with no memory for one more job"
-
-
-def test_what_the_dead_owe_is_forgiven_at_once_and_keeps_nobody_waiting_longer(tmp_path):
-    """A killed make's: the first job that lends would pay one of them, and nobody that lives gets a token."""
+@pytest.mark.parametrize(("scarce", "waits"), [(False, [2, 16, 128, 128]), (True, [16, 16, 128, 128])])
+def test_each_client_let_go_takes_longer_idleness_and_never_for_ever(tmp_path, scarce, waits):
+    """Scarce memory lengthens the wait and never forbids it: what it would forbid is the end of a stuck build."""
     one = _bench(tmp_path)
-    for number in range(1, 9):
-        one._left(_loan(one, number, -number))
-    kept = _hand_back(one, _loan(one, 9, -9))
-    one.tick(0.0, 4, lambda: False)
-    assert one.extra == 0
-    one.tick(0.0, 4, lambda: False)
-    assert (one.extra, one.let_go, one._back) == (9, 1, []) and kept.recv(1) == b"r"
-    os.write(one.vault, b"+")
-    one.tick(0.0, 4, lambda: False)
-    assert (one.extra, one.let_go) == (8, 0)
+    kept = [_hand_back(one, _loan(one, number, -number)) for number in (1, 2, 3, 4)]
+    one.gone, ticks = 12, []  # what the dead took with them lengthens nothing
+    for tick in range(1, 400):
+        one.tick(0.0, (4, 3), lambda: scarce)
+        if one.extra > len(ticks):
+            ticks.append(tick - sum(ticks))
+    assert ticks == waits and len(kept) == 4
+
+
+def test_a_loan_that_waited_through_scarcity_goes_on_from_there(tmp_path):
+    one, scarce = _bench(tmp_path), [True]
+    kept = _hand_back(one, _loan(one, 1, -1))
+    for _ in range(9):
+        one.tick(0.0, (4, 3), lambda: scarce[0])
+    assert not one.extra
+    scarce[0] = False
+    one.tick(0.0, (4, 3), lambda: scarce[0])
+    assert one.extra == 1 and kept.recv(1) == b"r"
+
+
+@pytest.mark.parametrize(
+    ("unread", "out", "extra", "left"),
+    [(1, 0, 0, 1), (3, 0, 0, 3), (4, 1, 0, 4), (5, 0, 0, 3), (6, 1, 0, 4), (12, 0, 0, 7)],
+)
+def test_the_tokens_of_the_gone_are_taken_from_a_surplus_alone(tmp_path, unread, out, extra, left):
+    """A token taken from a vault that has not shown one too many is a survivor's."""
+    one = _bench(tmp_path, tokens=unread)
+    one.gone = 5
+    for number in range(out):
+        _loan(one, number + 1, -number - 1)
+    one.tick(0.0, (4, 3), lambda: False)
+    assert (_io._count_tokens(one.vault), one.gone) == (left, 5 - unread + left)
+
+
+def test_the_stop_takes_no_more_than_the_surplus(tmp_path):
+    one = _bench(tmp_path, tokens=6)
+    _loan(one, 1, -1)
+    one.extra, one.gone = 1, 3
+    one.settle(3)
+    assert (_io._count_tokens(one.vault), one.counts()) == (3, {"loans": 0, "extra": 0, "gone": 2})
 
 
 def test_a_token_too_many_is_not_taken_from_one_who_waits(tmp_path):
     one = _bench(tmp_path, tokens=1)
     one.extra = 1
     kept = _hand_back(one, _loan(one, 1, -1))
-    one.tick(0.0, 4, lambda: False)
+    one.tick(0.0, (4, 3), lambda: False)
     assert one.extra == 1
     one._pay()
     assert kept.recv(1) == b"r"
     os.write(one.vault, b"+")
-    one.tick(0.0, 4, lambda: False)
+    one.tick(0.0, (4, 3), lambda: False)
     assert one.extra == 0
 
 
@@ -508,8 +530,8 @@ def test_a_loan_out_at_the_stop_is_paid_from_the_vault(rig):
     r = rig()
     client = r.start(FARM_S="60")
     r.lent()
-    r.lender.extra += 1
-    r.give(1)
+    r.lender.extra, r.lender.gone = 1, 1
+    r.give(2)
     r.pool.stop()
     [final] = r.rows("final")
     assert balanced(final) and client.poll() is None
@@ -541,12 +563,12 @@ def test_what_the_lender_put_in_is_part_of_what_is_unseen(rig, cut_short):
     r = rig()
     with r.lender.lock:
         r.lender._out[99] = lender.Loan(99, -1, {})
-        r.lender.extra = 1
+        r.lender.extra = r.lender.gone = 1
         r.controller.cut_short = cut_short
         r.controller._latches = [] if cut_short else [[-1, "killed"]]
         row = {"balanced": False, "pool": 3, "vault": 1, "outstanding": 0, "surplus": 0, "debt": 0, "lent": 0}
-        assert r.controller._unseen(row | r.lender.counts())["unseen"] == 3 + 1 + 1 - 1
-        r.lender._out, r.lender.extra, r.controller._latches = {}, 0, []
+        assert r.controller._unseen(row | r.lender.counts())["unseen"] == 3 + 1 + 1 + 1 - 1
+        r.lender._out, r.lender.extra, r.lender.gone, r.controller._latches = {}, 0, 0, []
 
 
 def test_a_loan_whose_last_row_is_refused_is_not_balanced(rig, monkeypatch):
@@ -585,7 +607,7 @@ def test_clients_that_hold_what_they_wait_for_are_let_go(rig):
 
 
 @pytest.mark.parametrize("why", ["pressure", "room"])
-def test_nothing_is_forgiven_while_memory_binds(rig, monkeypatch, why):
+def test_memory_that_binds_makes_a_client_wait_longer(rig, monkeypatch, why):
     r = rig(busy=0.0)
     psi = r.tmp / "psi"
     psi.write_text("some avg10=90.00 avg60=0.00 avg300=0.00 total=1\n")
@@ -599,15 +621,45 @@ def test_nothing_is_forgiven_while_memory_binds(rig, monkeypatch, why):
     r.lent()
     r.take(4)
     assert until(lambda: r.lender._back)
-    time.sleep(0.4)  # eight ticks
+    time.sleep(0.3)  # six ticks: two let it go with memory to spare
     assert client.poll() is None and not r.rows("forgiven")
-    psi.write_text("some avg10=0.00 avg60=0.00 avg300=0.00 total=1\n")
-    if why == "room":
-        monkeypatch.setattr(full, "withhold", lambda _pool: ("rss_unsettled", ""))
-    assert client.wait(5) == 0 and r.rows("forgiven"), "it ends once there is room"
+    assert client.wait(5) == 0 and r.rows("forgiven"), "it ends all the same"
     r.give(4)
     assert until(lambda: r.lender.extra == 0)
-    assert balanced(r.stop())
+    assert r.stop()["balanced"] is True  # the pool itself is narrower under pressure
+
+
+KEEPER = """
+import os, subprocess, sys
+fd, left, run = os.open(sys.argv[1], os.O_RDWR | os.O_NONBLOCK), int(sys.argv[2]), []
+try:
+    held = os.read(fd, 1)
+except BlockingIOError:
+    held = b""
+while left or run:
+    while left and len(run) <= len(held):
+        run, left = [*run, subprocess.Popen(sys.argv[3:])], left - 1
+    run.pop(0).wait()
+os.write(fd, held)
+"""
+
+
+@pytest.mark.parametrize("pressure", [False, True])
+@pytest.mark.parametrize("killed", [False, True])
+def test_tools_that_keep_their_tokens_until_they_exit_all_end(rig, monkeypatch, pressure, killed):
+    """As ninja before 1.13: its last compiles wait for tokens that it and its like hold, and a make's death took more."""
+    r = rig(busy=0.0)
+    (r.tmp / "psi").write_text("some avg10=90.00 avg60=0.00 avg300=0.00 total=1\n")
+    (r.tmp / "keeper").write_text(KEEPER)
+    argv = [sys.executable, "-SE", str(r.tmp / "keeper"), r.pool.fifo, "4", r.token, "lend", "--"]
+    argv += [f"{r.tmp}/bin/recc", f"{r.tmp}/bin/cc", "-c", "x.c"]
+    keepers = [r.start(*argv, FARM_S="0.3") for _ in range(4)]
+    r.lent(2)
+    if killed:
+        os.killpg(keepers.pop().pid, signal.SIGKILL)
+    monkeypatch.setattr(r.controller, "psi_memory_path", str(r.tmp / "psi"))
+    monkeypatch.setattr(r.controller, "psi_memory_present", pressure)
+    assert [keeper.wait(30) for keeper in keepers] == [0] * len(keepers)
 
 
 @pytest.mark.parametrize("busy", [None, 3.5])
@@ -624,12 +676,12 @@ def test_nothing_is_forgiven_on_a_host_at_work(rig, busy):
     assert balanced(r.stop())
 
 
-@pytest.mark.parametrize("beyond", ["loan", "extra"])
+@pytest.mark.parametrize("beyond", ["loan", "extra", "gone"])
 def test_the_surplus_counts_what_the_lender_put_in(rig, beyond):
     r = rig()
     with r.lender.lock:
-        if beyond == "extra":
-            r.lender.extra += 1
+        if beyond != "loan":
+            setattr(r.lender, beyond, 1)
         else:
             r.lender._out[99] = lender.Loan(99, -1, {})
         r.give(1)
@@ -646,7 +698,7 @@ def test_nothing_is_opened_until_the_farm_is_consented_to(rig):
     assert not os.path.exists(r.socket) and r.lender.thread is None
     assert r.start().wait(5) == 0
     final = r.stop()
-    assert not r.rows("lent") and not {"loans", "extra"} & set(final)
+    assert not r.rows("lent") and not {"loans", "extra", "gone"} & set(final)
     assert not any("loans" in row for row in _rows(r.ledger))
 
 

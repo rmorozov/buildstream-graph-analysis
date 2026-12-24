@@ -20,7 +20,9 @@ TREE, LINK = "a" * 64, "b" * 64
 
 
 class SandboxError(Exception):
-    pass
+    def __init__(self, message, detail=None):
+        super().__init__(message)
+        self.detail = detail
 
 
 class SandboxUnavailableError(Exception):
@@ -62,7 +64,22 @@ class Bst:
             name, BST_RUN_COMMANDS = "a.bst", True
 
             def __init__(self, context):
-                self.context = context
+                self.context, self.__build_result = context, None
+
+            def __set_build_result(self, success, description, detail=None):
+                self.__build_result = (success, description, detail)
+
+            def _get_build_result(self):
+                return self.__build_result
+
+            def fail(self, description, detail=None):
+                self.__set_build_result(success=False, description=description, detail=detail)
+
+            def succeed(self):
+                self.__set_build_result(success=True, description="succeeded")
+
+            def load(self, result):  # as bst reads a cached one
+                self.__build_result = result
 
             def _get_context(self):
                 return self.context
@@ -117,7 +134,6 @@ class Bst:
             "element": {"Element": Element},
             "_context": {"Context": Context},
             "sandbox._sandboxbuildboxrun": {"SandboxBuildBoxRun": SandboxBuildBoxRun},
-            "sandbox.sandbox": {"_SandboxFlags": types.SimpleNamespace(INTERACTIVE=4)},
             "_exceptions": {"SandboxError": SandboxError, "SandboxUnavailableError": SandboxUnavailableError},
             "_protos.build.bazel.remote.execution.v2.remote_execution_pb2": {"Command": Command, "Digest": Digest},
         }
@@ -146,8 +162,8 @@ class Bst:
             raise self.error
         yield from self.lacks
 
-    def execute(self, flags=0):
-        return self.sandbox._execute_action(types.SimpleNamespace(command_digest="command-digest"), flags)
+    def execute(self):
+        return self.sandbox._execute_action(types.SimpleNamespace(command_digest="command-digest"), 0)
 
     def consented(self):
         try:
@@ -288,12 +304,37 @@ def test_no_failure_of_an_element_that_may_use_the_farm_is_kept(tmp_path, monkey
             handle.write(fault if said else "")
 
     bst.during = during
+    assert bst.execute().exit_code == 2, "the plugin reads its exit code as under stock bst"
+    bst.environ(cwd="elsewhere")
+    bst.during = lambda: None
+    bst.execute()
     with pytest.raises(SandboxError) as raised:
-        bst.execute()
+        bst.element.fail("Command failed", detail="the element's own")
     assert str(raised.value) == f"Command failed; {words}", "stock's own words first"
-    assert bst.execute(flags=4).exit_code == 2, "a shell's exit is its user's"
-    bst.exit = 0
-    assert bst.execute().exit_code == 0
+    assert raised.value.detail == "the element's own" and bst.element._get_build_result() is None
+
+
+@pytest.mark.parametrize("why", ["success", "read", "no command", "a retry", "no socket", "whole"])
+def test_what_is_not_such_a_failure_is_recorded_as_stock_does(tmp_path, monkeypatch, why):
+    bst = Bst(tmp_path, monkeypatch, dummy="no bubblewrap" if why == "whole" else None)
+    bst.exit = 1
+    if why == "no socket":
+        bst.sandbox.socket = None
+    if why == "whole":
+        bst.element.assemble(config())
+    elif why != "no command":
+        assert bst.execute().exit_code == 1
+    if why == "a retry":  # its next sandbox has run nothing yet
+        bst.element.assemble(config())
+    if why == "read":
+        bst.element.load((False, "Command failed", None))
+    elif why == "success":  # a plugin that goes on after a command that failed
+        bst.element.succeed()
+    else:
+        bst.element.fail("Command failed")
+    assert bst.element._get_build_result() == (
+        (True, "succeeded", None) if why == "success" else (False, "Command failed", None)
+    )
 
 
 # The digest table
@@ -492,18 +533,25 @@ def test_the_report_names_what_went_whole_and_what_lent_nothing(tmp_path):
         {"event": "returned", "loan": 1, "out": 1, "waited_s": 0.5},
         {"event": "farm_fault", "element": "a.bst"},
         {"event": "forgiven", "loan": 2, "out": 0, "waited_s": 1.25},
-        {"event": "final", "loans": 0, "extra": 1},
+        {"event": "owed", "loan": 3, "out": 0},
+        {"event": "final", "loans": 0, "extra": 1, "gone": 1},
     ]
     ledger.write_text("\n".join(map(json.dumps, rows)) + "\n")
     farm = summarize_farm(str(ledger))
     counts = {
-        key: farm[key] for key in ("lent", "returned", "forgiven", "faults", "most_out", "waited_s", "extra_left")
+        key: farm[key]
+        for key in ("lent", "returned", "forgiven", "owed", "faults", "most_out", "waited_s", "extra_left", "gone_left")
     }
-    assert list(counts.values()) == [2, 1, 1, 1, 2, 1.75, 1]
+    assert list(counts.values()) == [2, 1, 1, 1, 1, 2, 1.75, 1, 1]
     assert farm["whole"] == [{"element": "arm.bst", "why": "aarch64 is not a compatible ISA"}]
     assert farm["lent_nothing"] == ["plain.bst"]
     line = farm_line({"farm": farm})
-    assert "arm.bst (aarch64" in line and "lent nothing: plain.bst" in line and "1 failed by the farm" in line
+    assert (
+        "arm.bst (aarch64" in line
+        and "lent nothing: plain.bst" in line
+        and "1 failed by the farm" in line
+        and "1 owed" in line
+    )
 
 
 def test_a_ledger_of_a_build_without_a_farm_adds_no_key(tmp_path):

@@ -19,7 +19,7 @@ UX-3182's Proof, round 297, 2026-12-24. BuildStream 2.8.2, recc 1.4.7, a contain
 
 3. What bst keeps of a failed element, and a farm's casd ended in the middle of a compile -> faults.txt
 
-  python3 docs/audits/data/round-297-recc/farm/faults.py OUT fault shared own noflag TERM KILL
+  python3 docs/audits/data/round-297-recc/farm/faults.py OUT fault shared own noflag cached tolerant TERM KILL
 
    an element's line: how it ended, its state in `bst show` after the build, what bst said of it. `failed` is a failure the cache keeps
    link            its RECC_LINK=1 did not go to the farm, so it did not fail
@@ -29,6 +29,14 @@ UX-3182's Proof, round 297, 2026-12-24. BuildStream 2.8.2, recc 1.4.7, a contain
 
   for a in "24 0.5 60 1" "24 0.5 60 1 psi" "8 2 60 3"; do python3 docs/audits/data/round-297-recc/farm/forgive.py $a; done
 
-5. The mutations, in a copy of the tree -> mutations.txt
+5. What a killed make leaves, and tools that keep their tokens under memory pressure -> stuck.txt, this tree and 0eada47f8 (TREE: a `git archive` of it)
+
+  python3 docs/audits/data/round-297-recc/farm/stuck.py makes makes-off clients hold hold-off make-psi ninja1 ninja2; then makes makes-off clients, more runs
+  TREE=BASE python3 docs/audits/data/round-297-recc/farm/stuck.py ...
+
+   s null          not ended in 600 s
+   vault, pool     what is left of the pool once all have ended; ninja's vault holds what `extra` is about to take back
+
+6. The mutations, in a copy of the tree -> mutations.txt
 
   mkdir COPY; git ls-files | grep -v '^examples/' | tar cf - -T - | tar xf - -C COPY; M=COPY python3 docs/audits/data/round-297-recc/farm/mutate.py

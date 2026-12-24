@@ -437,6 +437,15 @@ with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
 
+Updated 2026-12-24 (after `UX-3423`), covering three changes to this
+document from two lanes, and this entry itself. The `bga blast` row says an
+element name is priced as the elements whose cache key it moves (`UX-3414`);
+the command and contract tables name `bga moves` and `bga interface-churn`
+(`UX-1815`, `UX-1804`). No contract moved since. The figures are
+re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**33 emitted ids**.
+
 Updated 2026-12-24 (after `UX-3414`), covering two changes to this
 document, the second this entry itself. The `bga blast` row says an element
 name is priced as the elements whose cache key it moves (`UX-3414`), not its

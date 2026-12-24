@@ -72,6 +72,7 @@ _BASELINE = ("--maxfail=0", "--continue-on-collection-errors", "--bga-baseline")
 #: The share of a module's time its guards get before the first mutant, and the longest one test may take there.
 GUARDS_SHARE = 1 / 3
 TEST_S = 60
+_ENDED = "out of its"
 #: How long `mutmut` has to stop its workers once its time is up.
 GRACE_S = 30
 #: A module is started with this much left or not at all: its guards all run once before the first mutant.
@@ -171,7 +172,7 @@ def _mutate(argv, seconds):
         try:
             proc.wait(timeout=seconds)
         except subprocess.TimeoutExpired:
-            ended = f"\nout of its {seconds / 60:.0f} min\n"
+            ended = f"\n{_ENDED} {seconds / 60:.0f} min\n"
             proc.send_signal(signal.SIGINT)  # `mutmut` stops its own workers on it
             with contextlib.suppress(subprocess.TimeoutExpired):
                 proc.wait(timeout=GRACE_S)
@@ -183,15 +184,22 @@ def _mutate(argv, seconds):
         return said.read() + ended
 
 
-def _measured(said, results):
-    """What `mutmut run` said and `mutmut results` lists, as `run_module`'s counts."""
+def _measured(said, results, late):
+    """What `mutmut run` said and `mutmut results` lists, as `run_module`'s counts.
+
+    With tests in `late`, "no guard calls this" is not known, so such a mutant is unread.
+    """
     status = dict(sorted(_verdict_lines(results)))
     if _NO_GUARD_REACHES in said:
         status = dict.fromkeys(status, "no tests")
+    if late:
+        status = {m: "not checked" if verdict == "no tests" else verdict for m, verdict in status.items()}
     counts = classify("\n".join(f"{mutant}: {verdict}" for mutant, verdict in status.items()))
     why = ""
     if counts["unread"] or not status:
         why = next((line.strip() for line in reversed(said.splitlines()) if line.strip()), "mutmut said nothing")
+        if late and not why.startswith(_ENDED):
+            why = f"{len(late)} of its tests not reached"
     return {
         "total": len(status),
         "read": len(status) - counts["unread"],
@@ -240,7 +248,7 @@ def run_module(module, max_children, seconds=None):
         PYPROJECT.write_text(original, encoding="utf-8")
         _clean()
 
-    return {**run, **_measured(said, results)}
+    return {**run, **_measured(said, results, run["late"])}
 
 
 _FUNC_RE = re.compile(r"^(.*)__mutmut_\d+$")

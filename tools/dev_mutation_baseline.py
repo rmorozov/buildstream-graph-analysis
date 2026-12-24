@@ -7,8 +7,6 @@ them out.
 
 import time
 
-import pytest
-
 #: In the copy's own root, which every pytest `mutmut` starts has as its rootdir.
 RED = "red-in-the-copy.txt"
 #: The tests the run before the mutants had no time for: they reach no function, so no mutant is read with them.
@@ -46,11 +44,12 @@ class _Recorder:
 
 
 class _Clock:
+    """Registered last, so its hook is asked before pytest's own."""
+
     def __init__(self, root, seconds):
         self.late = root / LATE
         self.end = time.monotonic() + seconds
 
-    @pytest.hookimpl(tryfirst=True)
     def pytest_runtest_protocol(self, item):
         if time.monotonic() < self.end:
             return None

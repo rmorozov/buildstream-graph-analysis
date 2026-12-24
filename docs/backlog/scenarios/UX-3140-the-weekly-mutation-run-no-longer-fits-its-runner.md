@@ -54,7 +54,7 @@ python tools/dev_mutation.py --budget 1 --module tools/dev_finding_coverage.py -
 Left for the next run: `tools/jobserver/__init__.py`, `tools/dev_track_cost.py` (2 module(s), out of time).
 ```
 
-`python3 -m pytest tests/unit/test_a_mutation_run_out_of_time_names_what_it_left.py`: 10 passed.
+`python3 -m pytest tests/unit/test_a_mutation_run_out_of_time_names_what_it_left.py`: 11 passed.
 
 Mutations, each red: no stop at the budget; the first module given all of it; a slice past the end; what was left not taken up again; an old
 section's unrun mutants counted as read; every shard given every module; a shard's plan not kept before its first module; the merge naming the
@@ -63,3 +63,7 @@ killed: the guard hangs, no verdict.
 
 This week is 126 modules. 4 runners of 300 min give each 9.5 min, less than the 20 min floor, so a week like this one leaves some. They come first
 the next Sunday.
+
+Trials on this branch, run 51556062792 and 51562380451, 25 min a shard: every runner ended by itself after 14 to 26 min and uploaded. The first
+run's last job wrote the section to its page. The second's failed on `import pytest`, which it does not install; the plugin no longer imports it
+(mutation: the import back, red).

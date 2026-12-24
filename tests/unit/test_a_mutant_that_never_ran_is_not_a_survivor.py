@@ -112,11 +112,12 @@ def module_run(monkeypatch, tmp_path):
     monkeypatch.setattr(dev_mutation, "guards_for", lambda module: ["tests/unit/test_a.py"])
     dev_mutation.PYPROJECT.write_text("[project]\n")
 
-    def go(said, results, red=()):
+    def go(said, results, red=(), late=()):
         def mutate(argv, *_):
-            if red:
-                (tmp_path / "mutants").mkdir()
-                (tmp_path / "mutants" / dev_mutation_baseline.RED).write_text("".join(f"{r}\n" for r in red))
+            (tmp_path / "mutants").mkdir(exist_ok=True)
+            for name, tests in ((dev_mutation_baseline.RED, red), (dev_mutation_baseline.LATE, late)):
+                if tests:
+                    (tmp_path / "mutants" / name).write_text("".join(f"{test}\n" for test in tests))
             return said
 
         monkeypatch.setattr(dev_mutation, "_mutate", mutate)
@@ -151,6 +152,16 @@ def test_a_module_no_guard_calls_is_still_all_survivors(module_run):
     said = f"Stopping early, because we {dev_mutation._NO_GUARD_REACHES}. It seems\n"
     got = module_run(said, "    tools.a.x_f__mutmut_1: not checked\n")
     assert got["survivors"] == [("tools.a.x_f__mutmut_1", "no tests")]
+
+
+def test_no_guard_calls_it_is_not_said_with_guards_not_reached(module_run):
+    """`bga/cli.py` read 8,466 of 8,466 with none killed: 4,489 of its tests had not started."""
+    said = f"Stopping early, because we {dev_mutation._NO_GUARD_REACHES}. It seems\n"
+    got = module_run(said, "    tools.a.x_f__mutmut_1: not checked\n", late=["t::a", "t::b"])
+    assert (got["survivors"], got["read"], got["why"]) == ([], 0, "2 of its tests not reached")
+    results = "    tools.a.x_f__mutmut_1: no tests\n    tools.a.x_g__mutmut_1: killed\n"
+    got = module_run("13.24 mutations/second\n", results, late=["t::a"])
+    assert (got["survivors"], got["read"]) == ([], 1)
 
 
 def test_a_row_names_a_few_guards_and_counts_the_rest():

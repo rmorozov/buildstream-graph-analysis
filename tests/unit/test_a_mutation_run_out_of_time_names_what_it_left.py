@@ -3,6 +3,7 @@
 import json
 import pathlib
 import re
+import subprocess
 import sys
 import time
 
@@ -104,6 +105,15 @@ def test_a_shard_that_dies_in_its_first_module_has_kept_its_plan(clock, tmp_path
     with pytest.raises(KeyboardInterrupt):
         dev_mutation.main(["--since", "x", "--out", str(tmp_path / "1.json")])
     assert dev_mutation.merge([tmp_path / "1.json"]) == ([], MODULES)
+
+
+def test_the_job_that_merges_needs_no_pytest(tmp_path):
+    """It installs nothing, and the plugin's names came with `import pytest`."""
+    (tmp_path / "1.json").write_text(json.dumps({"planned": MODULES, "runs": [_run_of(MODULES[0])]}))
+    script = f"import sys; sys.modules['pytest'] = None; sys.argv[1:] = ['--merge', {str(tmp_path / '1.json')!r}]"
+    script += f"; import runpy; runpy.run_path({str(REPO / 'tools' / 'dev_mutation.py')!r}, run_name='__main__')"
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0 and "Left for the next run: `tools/m1.py`" in done.stdout, done.stderr
 
 
 def test_a_run_past_its_time_is_stopped_and_what_it_said_is_kept(monkeypatch):

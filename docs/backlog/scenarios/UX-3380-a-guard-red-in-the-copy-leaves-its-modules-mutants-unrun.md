@@ -59,7 +59,7 @@ whole command                                                                20 
 bga/correlate.py, 51 guard files: its run before the mutants, now whole    aborted      4 min 37 s, 11 left out
 ```
 
-`python3 -m pytest tests/unit/test_a_mutant_that_never_ran_is_not_a_survivor.py`: 13 passed.
+`python3 -m pytest tests/unit/test_a_mutant_that_never_ran_is_not_a_survivor.py`: 14 passed.
 
 Mutations, each red: stop at the first red; stop at a file that does not import; the first run exiting red; a red test not left out; a second
 record forgetting the first; `not checked` counted a survivor; "no guard calls the module" ignored; every guard name spelled out.
@@ -70,6 +70,17 @@ run, which only collects, met a guard file that reads the `Makefile` as it is im
 does not import, and the guards get a third of a module's time, quickest first, 60 s a test at most; the row says how many were not reached.
 Mutations, each red: the second run stopped by that file; no clock; a late test run after all; a clock that never ends; the guards in name order;
 no `Makefile` in the copy.
+
+The second trial (run 51562380451, 25 min a shard):
+
+```text
+bga/blast.py        1,817 of 1,817    bga/bundle.py     1,274 of 1,916    bga/analyzer.py    188 of 2,885
+bga/artifact_weight.py  491 of 491    bga/cmake_names.py      13 of 13    bga/findings.py      0 of 7,620
+bga/cli.py: "8,466 of 8,466, 0 killed", with 4,489 of its tests not started
+```
+
+The last one was the old defect again: "no guard calls it" is not known while tests were not reached, so such a mutant is now unread (mutation:
+that rule off, red). The largest modules still read nothing, for a reason of their own: `UX-3381`.
 
 `no tests` means that no guard calls the function in its own process; a function reached only through a command a guard starts reads so too.
 A row now spells five guards and counts the rest. `test_classify_names_every_verdict_mutmut_3_7_can_print` moved with the claim: it held that a

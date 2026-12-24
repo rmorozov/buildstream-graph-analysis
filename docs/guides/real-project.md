@@ -569,7 +569,7 @@ There are two CI scenarios and they answer different questions:
 
 | scenario | what it measures | how to capture |
 |---|---|---|
-| **nightly, caches off** | the project's *real* critical path | drop the cache dir / use a fresh cache before building |
+| **nightly, caches off** | the project's *real* critical path | drop the cache dir / use a fresh cache before building (`bga snapshot --fresh-cache` does it for one capture) |
 | **pre-commit, caches on** | the handful of elements your change rebuilt | build normally on a warm cache |
 
 The capture below is the second kind, and `bga` says so before any
@@ -970,8 +970,8 @@ and the explicitly hedged one last. That ordering is a field in the JSON
 **A restructuring finding, when the edges form a chain.** Individually
 hedged "never read this dependency" rows are hard to act on; when a
 *group* of them chains elements along the critical path, the join says so
-as one finding and replays the run without those edges to attach a
-number. That is the difference between reporting five bricks and naming
+as one finding and replays the run with those edges moved to
+runtime-depends to attach a number. That is the difference between reporting five bricks and naming
 the wall.
 
 **Negative results are load-bearing.** "Already compute-bound at 3.41

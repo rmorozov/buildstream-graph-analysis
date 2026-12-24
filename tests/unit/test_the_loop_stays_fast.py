@@ -233,7 +233,8 @@ class TestTheSelectorStillSelects:
     # `UX-3041` adds one more: max 265 over 1234.
     # `UX-3042` adds one more: max 266 over 1235.
     # Round 291 adds two guards over the tracer: max 268 over 1238.
-    CEILING = {"median": 48, "p90": 80, "max": 268}
+    # Round 284 adds eight guards that run the CLI: max 274 over 1244.
+    CEILING = {"median": 48, "p90": 80, "max": 274}
     POPULATION_FLOOR = 60
     #: `UX-645`: **13 census + 14 of your own**. The census floor is
     #: inside this bound because those files run - the figure is what

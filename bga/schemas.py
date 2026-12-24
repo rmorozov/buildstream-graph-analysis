@@ -1487,7 +1487,47 @@ _WHATIF_HINTS = {
         "description": "With `--drop-edge`: one replay without the edges, pruning what only they pulled in.",
         "properties": {
             "projected": {
-                "properties": {**{k: {QUANTITY: "duration_us", "description": d} for k, d in _EU}, **_EDGE_BOUND}
+                "properties": {
+                    **{k: {QUANTITY: "duration_us", "description": d} for k, d in _EU},
+                    **_EDGE_BOUND,
+                    "unfixed_makespan_us": {
+                        QUANTITY: "duration_us",
+                        "description": "With `--element` only: the same replay with nothing fixed and no edge "
+                        "dropped. Set against the replay with both, it is what the fixes and the drop save together.",
+                    },
+                    "kept_elements_us": {
+                        QUANTITY: "duration_us",
+                        "description": "When something is pruned: the replay with the edges gone and every element "
+                        "still built, `correlate`'s restructuring figure for the same edges. Absent for a runtime "
+                        "edge, and where moving each edge to runtime-depends would replay to another baseline or "
+                        "figure than that one.",
+                    },
+                    "unlocked_by": {
+                        "description": "Only where the drop leaves the makespan unchanged: one probe, the same drop "
+                        "with the longest critical-path element not already selected made instant as well.",
+                        "properties": {
+                            "element": {"description": "The element the probe made instant."},
+                            "element_us": {QUANTITY: "duration_us", "description": "How long it took in this run."},
+                            "standing": {
+                                "description": "How that duration stands on the critical path: `longest`, "
+                                "`longest-not-selected`, `tied` or `on-path`."
+                            },
+                            "kept_us": {
+                                QUANTITY: "duration_us",
+                                "description": "Where the drop prunes: the same with the pruned elements still built. "
+                                "Absent on the terms of the kept figure above.",
+                            },
+                            "before_us": {
+                                QUANTITY: "duration_us",
+                                "description": "The replay with it and the selection fixed, the edges kept.",
+                            },
+                            "after_us": {
+                                QUANTITY: "duration_us",
+                                "description": "The same without the edges; no shorter than with them when it unlocks nothing.",
+                            },
+                        },
+                    },
+                }
             }
         },
     },
@@ -3927,7 +3967,7 @@ _RESTRUCTURING_ITEM_PROPERTIES = {
             },
             "projected_us": {
                 QUANTITY: "duration_us",
-                "description": "The same replay with those edges removed — same durations, same capacity.",
+                "description": "The same replay with those edges moved to runtime-depends — same durations, same capacity.",
             },
             "saving_us": {
                 QUANTITY: "duration_us",

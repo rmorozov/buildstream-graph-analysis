@@ -40,6 +40,8 @@ def load_run_context(path: Path) -> RunContext:
             data = json.load(f)
     except json.JSONDecodeError as e:
         raise IngestionError(f"Malformed JSON in run context file {path}: {e}") from e
+    if not isinstance(data, dict):
+        raise IngestionError(f"Run context file {path} is not a JSON object")
 
     wall_clock = data.get('wall_clock', {})
 

@@ -42,6 +42,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import threading
 import time
 import zlib
@@ -76,6 +77,8 @@ HOST_SAMPLES_NAME = run_store.HOST_SAMPLES_NAME
 CONTEXT_NAME = "capture-context.txt"
 # UX-1309: the writer's pid while its capture runs; `_prune` spares a live one.
 CAPTURE_PID_NAME = "capture.pid"
+# UX-3225: what a new project captures with; the help, the config and the context all read it.
+STICKY_DEFAULTS = {"trace_opens": True, "trace_spine": "auto"}
 
 
 def cpu_topology(sysfs: str = "/sys/devices/system/cpu", cpuinfo: str = "/proc/cpuinfo") -> str:
@@ -120,8 +123,8 @@ def _capture_context(
                 f"project={project}",
                 f"command={' '.join(command)}",
                 f"argv={json.dumps(command)}",
-                f"trace_opens={'true' if config.get('trace_opens', True) else 'false'}",
-                f"trace_spine={config.get('trace_spine', 'auto')}",
+                f"trace_opens={'true' if config.get('trace_opens', STICKY_DEFAULTS['trace_opens']) else 'false'}",
+                f"trace_spine={config.get('trace_spine', STICKY_DEFAULTS['trace_spine'])}",
                 f"runner_os={platform.platform()}",
                 f"nproc={os.cpu_count()}",
                 cpu_topology(),
@@ -251,6 +254,7 @@ def _resolve_plan(project: str, token: str) -> tuple[Optional[str], Optional[str
     `publish_to=...ANALYSIS_NAME`), not its run directory. A path is
     passed through untouched, same as every other alias in this store.
     """
+    token = run_store.as_alias(token, project)
     if not run_store.is_alias(token):
         return token, None
     try:
@@ -420,7 +424,9 @@ def take_snapshot(
     capture_env_flags: tuple = (),
     bst_patch: Optional[str] = None,
     bst_patch_version: Optional[str] = None,
+    fresh_cache: bool = False,
     fit: Optional[int] = None,
+    jobserver_fit: bool = False,
 ) -> tuple[str, int]:
     """Capture into a new snapshot directory. Returns it and the build's
     own exit code - which is the build's answer, not the capture's.
@@ -470,6 +476,8 @@ def take_snapshot(
         handle.write(
             _capture_context(project, command, config, jobserver=(mode or "off", ceiling, seed), plan=plan)
             + (f"bst_patch: {bst_patch} {_patch_version(bst_patch_version)}\n" if bst_patch else "")
+            + ("fresh_cache: yes\n" if fresh_cache else "")  # UX-3223: the step that repeats this capture reads it
+            + ("jobserver_fit: yes\n" if jobserver_fit else "")
         )
 
     argv = [
@@ -488,12 +496,12 @@ def take_snapshot(
     # and the question it answers - was the host out of memory when the
     # build slowed down - has no other source in a capture.
     argv += ["--host-samples", os.path.join(snapshot, HOST_SAMPLES_NAME)]
-    if config.get("trace_opens", True):
+    if config.get("trace_opens", STICKY_DEFAULTS["trace_opens"]):
         argv.append("--trace-opens")
     # `=` rather than a separate token: `--trace-spine` takes an optional
     # value, so `--trace-spine auto PROJECT` would be ambiguous with the
     # positional that follows it (UX-113's own capture command hit this).
-    argv.append(f"--trace-spine={config.get('trace_spine', 'auto')}")
+    argv.append(f"--trace-spine={config.get('trace_spine', STICKY_DEFAULTS['trace_spine'])}")
     # UX-146: deliberately not sticky. These are for one debugging
     # session, and a remembered `--no-inject` would silently stop
     # capturing anything.
@@ -784,8 +792,13 @@ def create_parser() -> argparse.ArgumentParser:
         allow_abbrev=False,  # UX-2211: `--bst-patch` is read as a token in `bga.cli`
     )
     parser.add_argument("--project", default=None, help='The project to snapshot.')
+    on = "On" if STICKY_DEFAULTS["trace_opens"] else "Off"
     parser.add_argument(
-        "--trace-opens", dest="trace_opens", action="store_true", default=None, help='Record opened paths (UX-46).'
+        "--trace-opens",
+        dest="trace_opens",
+        action="store_true",
+        default=None,
+        help=f"Record opened paths. {on} by default; the last choice is remembered.",
     )
     parser.add_argument(
         "--no-trace-opens",
@@ -794,12 +807,15 @@ def create_parser() -> argparse.ArgumentParser:
         help="Turn opened-path recording off, and remember that.",
     )
     parser.add_argument(
-        "--trace-spine", choices=["off", "on", "auto"], default=None, help='The ptrace spine\'s policy (UX-113).'
+        "--trace-spine",
+        choices=["off", "on", "auto"],
+        default=None,
+        help=f"The ptrace spine's policy. Default {STICKY_DEFAULTS['trace_spine']}; the last choice is remembered.",
     )
     parser.add_argument(
         "--no-compare",
         action="store_true",
-        help='Take the snapshot and report on it, but do not compare against the previous one.',
+        help='Report on the snapshot; skip the comparison.',
     )
     parser.add_argument(
         "--list",
@@ -827,7 +843,7 @@ def create_parser() -> argparse.ArgumentParser:
         "--capacity",
         metavar="N,RATE",
         default=None,
-        help="Model N builders at RATE builds/day: the wait, and what it assumes.",
+        help="Model N builders at RATE builds/day: the wait and its basis.",
     )
     parser.add_argument(
         "--format",
@@ -874,13 +890,11 @@ def create_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="With --prune: say what would go, delete nothing.",
     )
-    parser.add_argument(
-        "--diagnose", action="store_true", help='Record what the bwrap shim received and exec\'d, and summarise it.'
-    )
+    parser.add_argument("--diagnose", action="store_true", help='Record and summarise what the bwrap shim got.')
     parser.add_argument(
         "--no-inject",
         action="store_true",
-        help='Install the shim but inject nothing - is the argv rewrite the problem?',
+        help='Install the shim, inject nothing: tests the argv rewrite.',
     )
     parser.add_argument(
         "--recc-metrics",
@@ -947,6 +961,11 @@ def create_parser() -> argparse.ArgumentParser:
         help=argparse.SUPPRESS,  # UX-2212: `snapshot --help` is at its cap; docs/guides/jobserver.md has it
     )
     parser.add_argument(
+        "--fresh-cache",
+        action="store_true",
+        help="Build with an empty cache: a full run unless a remote cache or cachedir serves it. Not remembered.",
+    )
+    parser.add_argument(
         "--jobserver-fit",
         action="store_true",
         help=argparse.SUPPRESS,  # UX-3042: at its cap too; docs/guides/cli.md has it
@@ -968,6 +987,30 @@ def capture_env_tokens(args: argparse.Namespace) -> tuple:
         if value:
             tokens += [flag, value]
     return tuple(tokens)
+
+
+@contextlib.contextmanager
+def _fresh_cache(wanted: bool, project: str):
+    """UX-3223: an empty `XDG_CACHE_HOME` for one capture, removed where that capture kept nothing."""
+    if not wanted:
+        yield
+        return
+    before = set(run_store.list_snapshots(project))
+    was = os.environ.get("XDG_CACHE_HOME")
+    cache = os.path.abspath(tempfile.mkdtemp(prefix="bga-fresh-cache-"))
+    os.environ["XDG_CACHE_HOME"] = cache
+    try:
+        yield
+    finally:
+        if was is None:
+            os.environ.pop("XDG_CACHE_HOME", None)
+        else:
+            os.environ["XDG_CACHE_HOME"] = was
+        if set(run_store.list_snapshots(project)) - before:
+            with contextlib.suppress(OSError, ValueError):  # a full stderr must not replace the build's exit code
+                print(f"Fresh cache: {cache}. It is kept; delete it when you are done.", file=sys.stderr)
+        else:
+            shutil.rmtree(cache, ignore_errors=True)
 
 
 @capture_owner.owned
@@ -1151,33 +1194,36 @@ def main(argv: Optional[list[str]] = None) -> int:
     # against, and offering it as `@prev` produces an error about a
     # path the user never typed.
     previous = run_store.list_runs(project)
-    snapshot, build_exit = take_snapshot(
-        project,
-        command,
-        config,
-        diagnose=args.diagnose,
-        no_inject=args.no_inject,
-        recc_metrics=args.recc_metrics,
-        inhibit=args.inhibit,
-        keep_raw=not args.no_keep_raw,
-        jobserver=args.jobserver,
-        jobserver_auth=args.jobserver_auth,
-        plan=plan_path,
-        capture_env_flags=capture_env_tokens(args),
-        bst_patch=args.bst_patch,
-        bst_patch_version=patch_version,
-        fit=fit,
-    )
-    capture_owner.current().mode = capture_owner.CUTTABLE
-    lost_a_record, build_exit = _lost_a_record(build_exit)
-    wrapper = not bst_run_wrapped.is_bst_command(command)
-    from . import bst_native_build_tracer as tracer
+    with _fresh_cache(args.fresh_cache, project):
+        snapshot, build_exit = take_snapshot(
+            project,
+            command,
+            config,
+            diagnose=args.diagnose,
+            no_inject=args.no_inject,
+            recc_metrics=args.recc_metrics,
+            inhibit=args.inhibit,
+            keep_raw=not args.no_keep_raw,
+            jobserver=args.jobserver,
+            jobserver_auth=args.jobserver_auth,
+            plan=plan_path,
+            capture_env_flags=capture_env_tokens(args),
+            bst_patch=args.bst_patch,
+            bst_patch_version=patch_version,
+            fresh_cache=args.fresh_cache,
+            fit=fit,
+            jobserver_fit=args.jobserver_fit,
+        )
+        capture_owner.current().mode = capture_owner.CUTTABLE
+        lost_a_record, build_exit = _lost_a_record(build_exit)
+        wrapper = not bst_run_wrapped.is_bst_command(command)
+        from . import bst_native_build_tracer as tracer
 
-    if (wrapper or build_exit) and _no_build_began(snapshot):  # the tracer already said why
-        _remove_run_dir(snapshot)
-        if wrapper:  # UX-2231: a `bst` command's refusal stays the last line
-            print(f"Nothing was kept: {snapshot} was removed.", file=sys.stderr)
-        return build_exit or 2
+        if (wrapper or build_exit) and _no_build_began(snapshot):  # the tracer already said why
+            _remove_run_dir(snapshot)
+            if wrapper:  # UX-2231: a `bst` command's refusal stays the last line
+                print(f"Nothing was kept: {snapshot} was removed.", file=sys.stderr)
+            return build_exit or 2
 
     if args.no_inject:
         # Nothing was captured, so there is nothing to analyze and
@@ -1287,8 +1333,7 @@ def _sticky_config(project: str, args: argparse.Namespace) -> dict:
     what actually ran (UX-95/UX-113), so stickiness cannot make a capture
     *claim* something it did not do.
     """
-    defaults = {"trace_opens": True, "trace_spine": "auto"}
-    config = dict(defaults)
+    config = dict(STICKY_DEFAULTS)
     stored = run_store.read_config(project)
     config.update(stored)
     if args.trace_opens is not None:
@@ -1307,7 +1352,7 @@ def _sticky_config(project: str, args: argparse.Namespace) -> dict:
     remembered = {
         key: value
         for key, value in stored.items()
-        if key in defaults and value != defaults[key] and getattr(args, key, None) is None
+        if key in STICKY_DEFAULTS and value != STICKY_DEFAULTS[key] and getattr(args, key, None) is None
     }
     if remembered:
         flags = " ".join(
@@ -1863,6 +1908,10 @@ def _tail_measurements(snapshot: str) -> dict:
     return out
 
 
+def _mapping(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
 def _run_measurements(snapshot: str) -> dict:
     """Duration and cache hit rate for one snapshot, cheaply.
 
@@ -1881,9 +1930,11 @@ def _run_measurements(snapshot: str) -> dict:
             context = json.load(handle)
     except (OSError, ValueError):
         return {}
+    if not isinstance(context, dict):
+        return {}
 
     out = {}
-    clock = context.get("wall_clock") or {}
+    clock = _mapping(context.get("wall_clock"))
     start, end = clock.get("start_us"), clock.get("end_us")
     if isinstance(start, int) and isinstance(end, int) and end >= start:
         out["total_duration_us"] = end - start
@@ -1906,7 +1957,7 @@ def _run_measurements(snapshot: str) -> dict:
         out["queue_wait_us"] = seam.get("queue_wait_us")
         out["queue_wait_absent_reason"] = seam.get("absent_reason")
 
-    build = (context.get("queue_summary") or {}).get("build") or {}
+    build = _mapping(_mapping(context.get("queue_summary")).get("build"))
     processed, skipped = build.get("processed"), build.get("skipped")
     if isinstance(processed, int) and isinstance(skipped, int):
         total = processed + skipped
@@ -1978,8 +2029,8 @@ def _incomplete_reason(snapshot: str):
     context = os.path.join(snapshot, run_store.RUN_SUBDIR, "run-context.json")
     try:
         return load_run_context(context).incomplete_reason
-    except (OSError, IngestionError, json.JSONDecodeError, KeyError):
-        return None
+    except (OSError, IngestionError, json.JSONDecodeError, KeyError, AttributeError, TypeError):
+        return None  # the last two: a member of the wrong JSON type, which must cost one row
 
 
 def _aggregate(project: str, blend: bool = False, as_json: bool = False) -> int:

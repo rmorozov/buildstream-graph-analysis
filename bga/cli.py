@@ -335,6 +335,27 @@ def _attach_plane2_capacity(args: argparse.Namespace, analyzer, result) -> None:
     _price_the_pinned(analyzer, result)
 
 
+def _attach_restructuring(result) -> None:
+    """UX-3220: `correlate`'s never-read restructuring, replayed here so the text report's `Next:` can lead with it."""
+    report = getattr(result, 'plane2_report', None)
+    if not report or (report.get('element_attribution') or {}).get('reliable') is False:
+        return
+    from bga.correlate import find_restructuring_findings
+
+    signals = result.signals or {}
+    analysis = {'critical_path_detail': signals.get('critical_path_detail'), 'elements': signals}
+    try:
+        result.restructuring = find_restructuring_findings(
+            analysis,
+            report,
+            tasks=getattr(result, 'normalized_tasks', None),
+            run_context=getattr(result, 'run_context', None),
+            dependencies=getattr(result, 'dependencies', None),
+        )
+    except Exception:  # pragma: no cover - a join that cannot be computed costs no report (`UX-83`)
+        result.restructuring = None
+
+
 def _price_the_pinned(analyzer, result) -> None:
     """UX-2920: what the elements pinned to one job can be worth at most, so their step is ranked by its own figure."""
     pinned = (result.capacity_recommendation or {}).get('pinned_elements')
@@ -905,6 +926,8 @@ def analyzed_with_analyzer(args: argparse.Namespace, section: Optional[str] = No
     else:
         result = analyzer.analyze(run_dir, section=section)
     _attach_plane2_capacity(args, analyzer, result)
+    if section is None:  # the replays are the whole report's alone
+        _attach_restructuring(result)
     from bga.correlate import compute_agent_sizing
 
     # UX-1254: after the recommendation and envelope it reads, never recomputing either.
@@ -2025,8 +2048,7 @@ def _execute_compare_and_write(args: argparse.Namespace) -> int:
                 if mismatch.get('next'):
                     print(f"    Next: {mismatch['next']}", file=sys.stderr)
             print(
-                "Pass --allow-mismatch to compare anyway (the comparison is then "
-                "printed with the warning above, as it was before UX-78).",
+                "Pass --allow-mismatch to compare anyway (the comparison is then printed with the warning above).",
                 file=sys.stderr,
             )
             return EXIT_CODE_MISMATCHED_RUNS
@@ -2491,8 +2513,16 @@ def cmd_correlate(args: argparse.Namespace) -> int:
         from bga.graph.edg import compute_element_durations
 
         durations = compute_element_durations(getattr(analyzer, 'normalized_tasks', None) or [])
-        steps = next_steps.correlate_steps(joined, str(args.directory), durations)
-        return next_steps.appended(format_correlation(joined), steps)
+        steps = next_steps.correlate_steps(
+            joined,
+            str(args.directory),
+            durations,
+            getattr(analyzer, 'graph', None),
+            getattr(analyzer, 'replay_scheduler', None),
+        )
+        priced = any(step['id'] == next_steps.PRICE_THE_RESTRUCTURING for step in steps)
+        edges = joined['restructuring'][0]['edges'] if priced else []
+        return next_steps.appended(format_correlation({**joined, 'priced_edges': edges}), steps)
 
     return _execute_and_write(args, produce)
 

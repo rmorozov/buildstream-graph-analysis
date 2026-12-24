@@ -17,15 +17,19 @@ Merged, each at the head its CI and Codex had read: 488, 491, 485, 484, 497, 495
 had Ruslan's yes. 485's one red was `UX-3080`; the job passed on a second run of the same head. 485, 491, 484 and 489's head of that
 hour were joined here first: the 17 test files they touch passed.
 
-Main reds of the evening, none a fault of the merged code: two signal tests that measured their own clock (501), and `UX-3085`, an
-allowlist that lacked a phase. Review 62 ran here and landed in 489, whose rows passed the bound of 25.
+Reds of the evening, none a fault of the merged code: two signal tests that measured their own clock (501); `UX-3085`, an allowlist
+that lacked a phase; and two tests put right here. `UX-2760`'s ten seconds (`suite (4)` on 496 and on 500) read a token that a stalled
+host let rest as the end of them; such a try is now told by the byte it lowers, and made again. `UX-2354`'s seeded walk sent its Ctrl-C
+by a timer, which a stalled host let land in pytest itself: the worker died and 9,494 tests of main's 3.13 job read a broken coverage
+file (job 159035848492). It is now sent from inside the join. Review 62 ran here and landed in 489, whose rows passed the bound of 25.
 
 ## The gates
 
 - **Breaker**: one pass on 484 and 485 joined, before 484 went in: 0 High. Two Mediums, both on main before: `UX-3081`, `UX-3082`.
   Two on 496 with 499 and 492: the first a Medium in 496 (a plain make past `ulimit -f` lost its tokens), fixed there; the second, on
   the fix, 0 High and four Lows, all on main and recorded in round 281.
-- **Mutations**: 3 of 3 red (`UX-3080` 1, `UX-3085` 2).
+- **Mutations**: 6 of 6 red (`UX-3080` 1, `UX-3085` 2; the relay heeding for 3 s, and lowering the byte after 10 ms; a stop that
+  forgets the Ctrl-C it took).
 - **CI on this pull request**: one red, the session's own ledger row missing.
 
 ## Breaker Lows

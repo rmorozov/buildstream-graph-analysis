@@ -77,7 +77,7 @@ The step run prints `If those 8 elements must still be built (each edge moved to
 | over 40 edges, another figure, an edge the graph lacks | none | `... edges are in --format json, under restructuring.` |
 | a ranked element worth more than the edges | the step follows | no extra line |
 | a second restructuring group | priced group only | the second says where its edges are |
-| `whatif` starts from another baseline | none | says where its edges are |
+| nothing pruned, and moving the edges differs from deleting them | none | says where its edges are |
 | 40 edges; 41 | step; none | no sentence; the sentence |
 
 | mutation | reddened | run |

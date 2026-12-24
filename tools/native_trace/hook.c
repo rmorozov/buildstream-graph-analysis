@@ -836,6 +836,55 @@ __attribute__((format(__printf__, 3, 4))) static int put(char *out, size_t size,
     return (int)n;
 }
 
+/* A small /proc file into `buf`, NUL-ended: raw calls, so a refusal sets no errno a program sees; -1 unread. */
+static long read_proc(const char *path, char *buf, size_t cap) {
+    struct in_block was = {t_in_block.at, t_in_block.level};
+    if (was.at == NULL) { /* a filter may trap these too, and the handler's open ask for a block */
+        set_block(&(struct in_block){(char *)&was, 1});
+    }
+    long n = -1, fd = syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) {
+        n = syscall(SYS_read, (int)fd, buf, cap - 1);
+        syscall(SYS_close, (int)fd);
+    }
+    set_block(&was);
+    if (fd < 0) {
+        return -1;
+    }
+    buf[n > 0 ? n : 0] = '\0';
+    return n;
+}
+
+/* UX-3043: `ru_maxrss` outlives an exec, so a small program that a large one started has the large one's. Where it is past
+ * what bga counts as a large job (slot_memory.py's FLOOR_KB) the memory's own peak is read, by this thread's name for it: a
+ * leader that is gone has none. In KiB, as `ru_maxrss`, which stands where /proc cannot say. */
+#define LARGE_KB (512L << 10)
+#ifndef STATUS_PATH
+#define STATUS_PATH "/proc/thread-self/status"
+#endif
+static long own_peak(long maxrss, char *status, size_t cap) {
+    static const char key[] = "\nVmHWM:";
+    if (maxrss <= LARGE_KB || read_proc(STATUS_PATH, status, cap) <= 0) {
+        return maxrss;
+    }
+    for (const char *p = status; *p != '\0'; p++) {
+        size_t n = 0;
+        while (key[n] != '\0' && p[n] == key[n]) {
+            n++;
+        }
+        if (key[n] == '\0') {
+            long kb = 0;
+            for (p += n; *p == ' ' || *p == '\t'; p++) {
+            }
+            for (; *p >= '0' && *p <= '9'; p++) {
+                kb = kb * 10 + (*p - '0');
+            }
+            return kb > 0 && kb < maxrss && *p == ' ' ? kb : maxrss;
+        }
+    }
+    return maxrss;
+}
+
 #define TV "%ld.%06ld"
 #define TV_ARGS(tv) (long)(tv).tv_sec, (long)(tv).tv_usec
 
@@ -860,11 +909,12 @@ __attribute__((format(__printf__, 3, 4))) static int put(char *out, size_t size,
  * rather than as zero - an unmeasured CPU time and a genuinely-zero one
  * are different claims, and conflating them is exactly the failure mode
  * UX-36 was written about). */
-static int format_rusage(char *buf, size_t size) {
+static int format_rusage(char *buf, size_t size, char *scratch, size_t cap) {
     struct rusage self, children;
     if (syscall(SYS_getrusage, RUSAGE_SELF, &self) != 0) {
         return 0;
     }
+    self.ru_maxrss = own_peak(self.ru_maxrss, scratch, cap);
     if (syscall(SYS_getrusage, RUSAGE_CHILDREN, &children) != 0) {
         int n = put(buf, size, " utime=" TV " stime=" TV " maxrss_kb=%ld",
                          TV_ARGS(self.ru_utime),
@@ -914,25 +964,6 @@ static int format_rusage(char *buf, size_t size) {
 
 /* UX-1864: ` start=<ticks>`, this process's start time on the initial time namespace's clock; "" when unread. */
 static char g_start[32];
-
-/* A small /proc file into `buf`, NUL-ended: raw calls, so a refusal sets no errno a program sees; -1 unread. */
-static long read_proc(const char *path, char *buf, size_t cap) {
-    struct in_block was = {t_in_block.at, t_in_block.level};
-    if (was.at == NULL) { /* a filter may trap these too, and the handler's open ask for a block */
-        set_block(&(struct in_block){(char *)&was, 1});
-    }
-    long n = -1, fd = syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
-    if (fd >= 0) {
-        n = syscall(SYS_read, (int)fd, buf, cap - 1);
-        syscall(SYS_close, (int)fd);
-    }
-    set_block(&was);
-    if (fd < 0) {
-        return -1;
-    }
-    buf[n > 0 ? n : 0] = '\0';
-    return n;
-}
 
 /* Field `n` (3 or later) of a stat line, after the last `)`; NULL when the line is short. */
 static const char *stat_field(const char *stat, int n) {
@@ -1376,10 +1407,10 @@ static void write_trace_line(const char *event, int with_rusage) {
      * little to spare; twelve need more. Oversized on purpose -
      * `format_rusage` returns 0 when the line does not fit, which
      * drops *every* field rather than the ones that overflowed. */
-    static char rusage[512]; /* static as `line` is, and for the same writers */
+    static char rusage[512], line[8192]; /* off a small signal stack: only the constructor and write_end's winner write them */
     rusage[0] = '\0';
     if (with_rusage) {
-        size_t used = (size_t)format_rusage(rusage, 384); /* the rest is format_sched's: neither drops the other */
+        size_t used = (size_t)format_rusage(rusage, 384, line, sizeof(line)); /* the rest is format_sched's: neither drops the other */
         if (g_single && used > 0) {
             format_sched(rusage + used, sizeof(rusage) - used);
         }
@@ -1399,7 +1430,6 @@ static void write_trace_line(const char *event, int with_rusage) {
      * the only free-form field, so the parser reads it as "everything
      * after cmd=". `argv=` says it is framed (`frame_argv`) and whole
      * or cut. Anything appended after `cmd=` would be unparseable. */
-    static char line[8192]; /* off a small signal stack: only the constructor and write_end's winner write it */
     int head = put(line, sizeof(line), "%s pid=%d ppid=%d ts=%ld.%09ld element=%s inv=%s%s%s%s argv=whole cmd=",
                         event, (int)g_pid, (int)syscall(SYS_getppid), (long)now.tv_sec, now.tv_nsec, g_element ? g_element : "unknown",
                         g_invocation ? g_invocation : "none", rusage, with_rusage ? "" : g_jsauth, g_start);

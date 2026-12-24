@@ -15,6 +15,27 @@ child of a 700 MiB parent     ru_maxrss 709 to 714 MiB, VmHWM 13 MiB
 the driver's build            231 jobs done at the advised flags, 713 at the default, which never had under 95 GiB free
 ```
 
+## Decision
+
+Route:     where `ru_maxrss` is past 512 MiB, END reports `VmHWM` of `/proc/thread-self/status`, the peak of the memory the program itself has; `ru_maxrss` where that is unread or no less
+Rejected:  a baseline read at START, to ask only where the figure never moved: one more call in every process to save one in a large one's
+Rejected:  `/proc/self/status`: a leader that left by `pthread_exit` has no memory, and `clang` runs its compile in a thread
+Rejected:  no floor: a read at every END for sizes no advice counts
+Files:     tools/native_trace/hook.c, tests/unit/test_a_small_command_is_recorded_at_its_own_peak.py
+Size:      about 35 lines
+Guard:     a small child of a 600 MiB parent, by fork and by posix_spawn, with threads and with a leader gone; a job that held 600 MiB
+Mutation:  the floor raised past the parent; `self` for `thread-self`; `VmRSS` for `VmHWM`
+Class:     product
+Invariant: the hook makes no call the doctor does not name, and records no size below what the process's own memory held
+Proof:     "is this peak mine": `VmHWM` belongs to the memory, which an exec replaces; only the program itself can lower it (`clear_refs`)
+Residual:  what a process held before its last exec is no longer in its END; `cmaxrss_kb` is the kernel's and still holds a child's inherited figure, a bound for sizes nobody recorded
+
+## Attacks
+
+Breaker design pass (opus, 2026-12-24) on a prototype, with both other rows of the round, **new Highs: 1**. None here; "A:" is the answer.
+
+1. Low · capacity · new · `Groups:` is ahead of `VmHWM:` in the file: past some 800 supplementary groups the 8 KiB do not reach it and the parent's figure stands. A: as main says; accepted.
+
 ## Decomposition
 
 surfaces: `tools/native_trace/hook.c` (`format_rusage`)

@@ -76,7 +76,7 @@ def test_the_second_run_passes_over_a_file_that_does_not_import(guards):
 
 @pytest.mark.parametrize("workers", [0, 2])
 def test_guards_out_of_time_are_listed_and_the_mutants_still_run(guards, workers):
-    """`bga/cli.py`'s 229 guard files took all of its 20 min, and no mutant ran."""
+    """A module's 229 guard files took all of its 20 min, and no mutant ran."""
     run, red = guards
     (red.parent / "test_b.py").unlink()
     (red.parent / "test_a.py").write_text("def test_1():\n    assert 0\n\n\ndef test_2():\n    assert 0\n")
@@ -155,7 +155,7 @@ def test_a_module_no_guard_calls_is_still_all_survivors(module_run):
 
 
 def test_no_guard_calls_it_is_not_said_with_guards_not_reached(module_run):
-    """`bga/cli.py` read 8,466 of 8,466 with none killed: 4,489 of its tests had not started."""
+    """A module read 8,466 of 8,466 with none killed: 4,489 of its tests had not started."""
     said = f"Stopping early, because we {dev_mutation._NO_GUARD_REACHES}. It seems\n"
     got = module_run(said, "    tools.a.x_f__mutmut_1: not checked\n", late=["t::a", "t::b"])
     assert (got["survivors"], got["read"], got["why"]) == ([], 0, "2 of its tests not reached")
@@ -167,6 +167,6 @@ def test_no_guard_calls_it_is_not_said_with_guards_not_reached(module_run):
 def test_a_row_names_a_few_guards_and_counts_the_rest():
     guards = [f"tests/unit/test_{n}.py" for n in range(200)]
     row = dev_mutation.render_row(
-        {"module": "bga/cli.py", "guards": guards, "survivors": [("bga.cli.x_f__mutmut_1", "survived")]}
+        {"module": "tools/big.py", "guards": guards, "survivors": [("tools.big.x_f__mutmut_1", "survived")]}
     )
     assert "and 195 more" in row and len(row) < 400, row

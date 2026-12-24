@@ -78,10 +78,10 @@ def test_the_next_run_starts_with_what_was_left_even_untouched(clock, monkeypatc
 
 def test_an_old_section_counts_only_a_module_whose_mutants_ran():
     ledger = (
-        "## 2026-12-14\n\n| `bga/cli.py` | `bga.cli.x_f` (not checked x9, e.g. `a`) | `t` |\n"
-        "| `bga/blast.py` | `bga.blast.x_f` (survived x2, e.g. `b`) | `t` |\n"
+        "## 2026-12-14\n\n| `tools/big.py` | `tools.big.x_f` (not checked x9, e.g. `a`) | `t` |\n"
+        "| `tools/small.py` | `tools.small.x_f` (survived x2, e.g. `b`) | `t` |\n"
     )
-    assert dev_mutation.last_run(ledger) == {"bga/blast.py": "2026-12-14"}
+    assert dev_mutation.last_run(ledger) == {"tools/small.py": "2026-12-14"}
 
 
 def test_the_shards_cover_the_plan_once_and_a_cut_one_still_names_its_own(clock, tmp_path):

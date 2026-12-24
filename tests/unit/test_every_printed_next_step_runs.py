@@ -15,7 +15,9 @@ import sys
 
 import pytest
 
-from bga import cli, next_steps
+from bga import cli, edge_whatif, next_steps
+from bga.analyzer import BuildEfficiencyAnalyzer
+from bga.correlate import format_correlation
 from tools import bga_snapshot
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -272,11 +274,10 @@ class TestWhatif:
         [
             "command=bst -o debug true build all.bst\n",
             "command=./build.sh all.bst\n",
-            'argv=["bst", "build", "all.bst"]\njobserver: auto 4\n',
             'argv=["bst", "build", "all.bst"]\nplan: plan.json\n',
             'argv=["bst", "build", "all.bst"]\nbst_patch: jobserver 2.8.2\n',
         ],
-        ids=["old-options", "old-wrapper", "jobserver", "plan", "bst-patch"],
+        ids=["old-options", "old-wrapper", "plan", "bst-patch"],
     )
     def test_a_build_that_cannot_be_captured_again_is_not_offered(self, tmp_path, monkeypatch, capsys, context):
         run = _store(tmp_path)
@@ -318,10 +319,101 @@ class TestWhatif:
         assert code == 0 and "Next:" not in out and json.loads(out)["selected"] == ["core.bst"]
 
 
+def _joined(edges, projected_us, saving_us=1_000_000, baseline_us=43_200_000):
+    """A join that holds one restructuring over `edges`, as `correlate_steps` reads it."""
+    projection = {
+        "projected_us": projected_us,
+        "saving_us": saving_us,
+        "replayed_baseline_us": baseline_us,
+    }
+    return {"restructuring": [{"edges": [list(edge) for edge in edges], "projection": projection}]}
+
+
+def _macro_replay():
+    analyzer = BuildEfficiencyAnalyzer()
+    analyzer.load(MACRO)
+    analyzer.analyze(MACRO)
+    return analyzer.graph, analyzer.replay_scheduler
+
+
 class TestCorrelate:
+    def test_the_restructuring_step_prices_every_edge_and_prints_the_figure(self, capsys):
+        """`UX-3221`: the biggest saving on the screen, as a command whose output holds its figure."""
+        argv = ["correlate", str(MACRO), str(PLANE2)]
+        _code, out, _said = _say(capsys, [*argv, "--format", "json"])
+        (found,) = json.loads(out)["restructuring"]
+        _code, block, _said = _say(capsys, argv)
+        reason, step_argv = _steps(block)[0]
+        dropped = [step_argv[i + 1 : i + 3] for i, word in enumerate(step_argv) if word == "--drop-edge"]
+        assert step_argv[:3] == ["bga", "whatif", str(MACRO)] and dropped == found["edges"]
+        assert (
+            reason == 'Those 18 edges priced together: read the "must still be built" line, 19.1 s, the figure above.'
+        )
+        assert "finishes in 19.1 s against 43.2 s: 24.1 s less" in block and "in --format json, under" not in block
+        code, answer, _said = _say(capsys, step_argv[1:])
+        (line,) = [line for line in answer.splitlines() if "must still be built" in line]
+        assert code == 0 and line.endswith(": 19.1 s.")
+
+    def test_a_restructuring_that_prunes_nothing_reads_the_replayed_line(self, capsys):
+        graph, scheduler = _macro_replay()
+        edges = [("lib-a.bst", "lib-b.bst")]
+        steps = next_steps.correlate_steps(_joined(edges, 40_200_000), str(MACRO), None, graph, scheduler)
+        (step,) = steps
+        assert step["reason"] == "That edge priced on its own."
+        code, answer, _said = _say(capsys, step["argv"][1:])
+        assert code == 0 and "  Replayed makespan: 43.2 s -> 40.2 s " in answer
+
+    @pytest.mark.parametrize(
+        ("projected_us", "saving_us", "edges"),
+        [
+            (40_200_000, 0, [("lib-a.bst", "lib-b.bst")]),
+            (12_000_000, 1_000_000, [("lib-a.bst", "lib-b.bst")]),
+            (43_200_000, 1_000_000, [("lib-b.bst", "lib-a.bst")]),
+            (40_200_000, 1_000_000, [("lib-a.bst", "lib-b.bst")] * 41),
+        ],
+        ids=["saves-nothing", "another-figure", "no-such-edge", "over-forty"],
+    )
+    def test_no_step_that_would_not_print_the_figure(self, projected_us, saving_us, edges):
+        joined = _joined(edges, projected_us, saving_us)
+        assert next_steps.correlate_steps(joined, str(MACRO), None, *_macro_replay()) == []
+        assert next_steps.correlate_steps({**joined, "restructuring": []}, str(MACRO), None, *_macro_replay()) == []
+
+    def test_no_step_against_another_baseline_than_whatif_replays(self):
+        joined = _joined([("lib-a.bst", "lib-b.bst")], 40_200_000, baseline_us=41_200_000)
+        assert next_steps.correlate_steps(joined, str(MACRO), None, *_macro_replay()) == []
+
+    @pytest.mark.parametrize(("count", "verbs"), [(40, ["whatif"]), (41, [])], ids=["forty", "forty-one"])
+    def test_forty_edges_get_the_command_and_one_more_does_not(self, monkeypatch, count, verbs):
+        monkeypatch.setattr(edge_whatif, "figure_line", lambda *_args: "replayed")
+        joined = _joined([("a.bst", f"b{n}.bst") for n in range(count)], 1)
+        steps = next_steps.correlate_steps(joined, str(MACRO), None, "graph", "scheduler")
+        assert [step["argv"][1] for step in steps] == verbs
+
+    def test_forty_edges_say_nothing_of_their_own_accord(self):
+        edges = [["a.bst", f"b{n}.bst"] for n in range(40)]
+        finding = {**_joined(edges, 1)["restructuring"][0], "elements": ["a.bst", "b0.bst"]}
+        coverage = {"joined_elements": 2, "plane1_elements": 2, "plane2_elements": 2, "plane1_only_with_impact": []}
+        text = format_correlation({"restructuring": [finding], "actionable": [], "coverage": coverage, "note": "-"})
+        assert "Restructuring opportunity: 40 " in text and "are in --format json" not in text
+
+    def test_it_follows_a_ranked_element_worth_more(self):
+        joined = _joined([("lib-a.bst", "lib-b.bst")], 40_200_000)
+        joined["actionable"] = [{"element": "core.bst", "potential_saving_us": 2_000_000}]
+        steps = next_steps.correlate_steps(joined, str(MACRO), None, *_macro_replay())
+        assert [step["argv"][1] for step in steps] == ["blast", "whatif"]
+
+    @pytest.mark.parametrize(("count", "priced"), [(41, None), (41, []), (2, [])], ids=["forty-one", "no-step", "two"])
+    def test_a_block_with_no_step_says_where_its_edges_are(self, count, priced):
+        edges = [["a.bst", f"b{n}.bst"] for n in range(count)]
+        finding = {**_joined(edges, 1)["restructuring"][0], "elements": ["a.bst", "b0.bst"]}
+        coverage = {"joined_elements": 2, "plane1_elements": 2, "plane2_elements": 2, "plane1_only_with_impact": []}
+        joined = {"restructuring": [finding], "actionable": [], "coverage": coverage, "note": "-"}
+        text = format_correlation({**joined, "priced_edges": priced})
+        assert f"    The {count} edges are in --format json, under restructuring.\n" in text
+
     def test_prices_the_first_ranked_element(self, capsys):
         commands = _printed_and_run(capsys, ["correlate", str(MACRO), str(PLANE2)])
-        assert commands == [
+        assert commands[1:] == [
             ["bga", "whatif", str(MACRO), "--element", "core.bst"],
             ["bga", "blast", "core.bst", str(MACRO)],
         ]
@@ -330,13 +422,14 @@ class TestCorrelate:
         run = _store(tmp_path)
         monkeypatch.chdir(run.parents[3])
         commands = _printed_and_run(capsys, ["correlate", "@last"])
-        assert commands[0] == ["bga", "whatif", "@" + NEWER, "--element", "core.bst"], commands
+        assert commands[0][:4] == ["bga", "whatif", "@" + NEWER, "--drop-edge"], commands
+        assert commands[1] == ["bga", "whatif", "@" + NEWER, "--element", "core.bst"], commands
 
     def test_from_outside_the_project_it_says_where_to_run(self, tmp_path, monkeypatch, capsys):
         run = _store(tmp_path)
         (tmp_path / "elsewhere").mkdir()
         monkeypatch.chdir(tmp_path / "elsewhere")
-        assert _verbs(_printed_and_run(capsys, ["correlate", str(run)])) == ["whatif", "blast"]
+        assert _verbs(_printed_and_run(capsys, ["correlate", str(run)])) == ["whatif", "whatif", "blast"]
 
     def test_an_unreliable_join_prices_nothing(self):
         joined = {"attribution_unreliable": "uids are wrong", "actionable": [{"element": "core.bst"}]}
@@ -446,7 +539,7 @@ class TestSweepAndFloors:
         run = _store(tmp_path)
         monkeypatch.chdir(run.parents[3])
         _code, out, _said = _say(capsys, ["sweep", "@last"])
-        assert "XDG_CACHE_HOME=$(mktemp -d)" in _steps(out)[0][0], out[-600:]
+        assert "--fresh-cache" in _steps(out)[0][1], out[-600:]
 
     @pytest.mark.parametrize(
         "total_kb, line, offered",
@@ -512,7 +605,8 @@ class TestSweepAndFloors:
         run = _store(tmp_path)
         _context(run, resource_capacities={"PROCESS": 2, "DOWNLOAD": 10, "UPLOAD": 4})
         steps = next_steps.floors_steps(pool, str(run), {"targets": ["all.bst"]})
-        assert steps[0]["argv"] == ["bga", "snapshot", *flags, "--", "bst", *build, "build", "all.bst"], steps
+        argv = ["bga", "snapshot", "--fresh-cache", *flags, "--", "bst", *build, "build", "all.bst"]
+        assert steps[0]["argv"] == argv, steps
         assert bga_snapshot.create_parser().parse_args(steps[0]["argv"][2:]).jobserver == (flags or ["", "off"])[1]
 
     def test_with_no_recorded_target_neither_is_offered(self, tmp_path, monkeypatch, capsys):

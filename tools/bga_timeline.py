@@ -2178,9 +2178,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     # what it says. Reaching for `resolve_snapshot` directly made an
     # explicit path an error, which is not the store's grammar.
     try:
-        snapshot = (
-            run_store.resolve_snapshot(args.run, run_store.project_root()) if run_store.is_alias(args.run) else args.run
-        )
+        token = run_store.as_alias(args.run)  # UX-3224: a bare stamp too
+        snapshot = run_store.resolve_snapshot(token, run_store.project_root()) if run_store.is_alias(token) else token
     except Exception as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2

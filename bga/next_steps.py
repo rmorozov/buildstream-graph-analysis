@@ -150,20 +150,27 @@ def correlate_steps(joined: dict, run_dir: str, durations=None, graph=None, sche
         return []
     ranked = joined.get('actionable') or []
     run, where = _spelled(run_dir)
+    price = _price_the_restructuring(joined, run, where, graph, scheduler)
+    leads = bool(price) and joined['restructuring'][0]['projection']['saving_us'] > (
+        (ranked[0].get('potential_saving_us') or 0) if ranked else 0
+    )
     steps = []
     if ranked:
         element = ranked[0]['element']
         if (durations or {}).get(element):
             reason = f"{element} heads the ranked rows: what fixing it would save.{where}"
+            # UX-3421: under a larger edges step, the element comes after it and is priced on the graph as built.
+            if leads:
+                one = len(joined['restructuring'][0]['edges']) == 1
+                reason = (
+                    f"After {'that edge' if one else 'those edges'}, {element} heads the ranked rows: "
+                    f"what fixing it would save on the graph as built.{where}"
+                )
             steps.append(step('price-the-element', reason, ['bga', 'whatif', run, '--element', element], 'actionable'))
         reason = f"What changing {element} rebuilds.{where}"
         steps.append(step('blast-the-element', reason, ['bga', 'blast', element, run], 'actionable'))
-    price = _price_the_restructuring(joined, run, where, graph, scheduler)
     if not price:
         return steps
-    leads = joined['restructuring'][0]['projection']['saving_us'] > (
-        (ranked[0].get('potential_saving_us') or 0) if ranked else 0
-    )
     return [price, *steps] if leads else [*steps, price]
 
 

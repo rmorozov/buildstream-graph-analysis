@@ -4004,6 +4004,19 @@ def _larger_restructuring(
     }
 
 
+def _first_fix_reason(uid: str, worth: Optional[int], where: str, edges_first: Optional[list]) -> str:
+    """The element step's sentence; under a larger edges step it says it comes after (UX-3421)."""
+    # A figure that rounds to "0.0s" argues against the sentence carrying it.
+    figure = qty.duration(worth) if worth and worth >= 100_000 else ""
+    tail = f"{where}." if where else "this is what changing it rebuilds."
+    if edges_first is None:
+        said = f"{uid} is the first thing to fix" + (f", worth {figure}" if figure else "")
+        return said + (f": {tail}" if where else f" — {tail}")
+    one = sum(len(group['edges']) for group in edges_first) == 1
+    said = f"After {'that edge' if one else 'those edges'}, {uid} is the first element to fix"
+    return f"{said}: worth {figure} on the graph as built — {tail}" if figure else f"{said}: {tail}"
+
+
 def _leading(lead: Optional[dict], steps: list[dict]) -> list[dict]:
     """`lead` first; a later step of the same command goes, its finding being printed above."""
     return [lead, *(step for step in steps if step['argv'] != lead['argv'])] if lead else steps
@@ -4077,12 +4090,8 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
         steps.append(
             {
                 'id': 'blast-the-top-element',
-                'reason': (
-                    f"{uid} is the first {'element' if lead else 'thing'} to fix"
-                    # Same rule as the gap below: a figure that rounds to
-                    # "0.0s" argues against the sentence carrying it.
-                    + (f", worth {qty.duration(worth)}" if worth and worth >= 100_000 else "")
-                    + (f": {where}." if both else " — this is what changing it rebuilds.")
+                'reason': _first_fix_reason(
+                    uid, worth, where if both else "", getattr(result, 'restructuring', None) if lead else None
                 ),
                 'argv': ['bga', 'blast', uid, run],
                 'follows_from': top.get('finding_id') or 'headline.top_actions',

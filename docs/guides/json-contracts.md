@@ -236,7 +236,7 @@ can look one up.
 | `resource_pressure` | The run-level coverage beside `element_resource_pressure`, and what each counter counts. |
 | `configure_phase` | The share of CPU spent configuring rather than building. A floor, for the reason its own `note` gives. |
 | `element_duration_distribution` | How this run's element durations are spread — the answer to "is 40s slow *here*?". Nearest-rank percentiles. |
-| `blast_radius_distribution` | How many elements sit downstream of each, across this graph. "753 downstream" is p99.9 in 1,202 elements and unremarkable in 40,000. |
+| `blast_radius_distribution` | How many elements a change to each rebuilds, across this graph. "753 downstream" is p99.9 in 1,202 elements and unremarkable in 40,000. |
 | `fan_in_distribution` | Its mirror: how many elements each *pulls in*, across this graph. "8 upstream" is unremarkable in a 40,000-element run and p99 in a graph of forty. |
 | `element_join_coverage` | How far the two-plane join reaches: `joined_elements`, each plane's count, and the elements only one plane saw. |
 | `attribution_hints` | One sentence per wait category saying what reduces it — the advice that belongs with `attribution`, not a second copy of it. |
@@ -307,7 +307,7 @@ can look one up.
 | `plane1_only_with_impact`, `undeclared_plane2_elements` | In `element_join_coverage`, elements only one plane saw that still carry a published finding, and elements Plane 2 measured that BuildStream's own manifest never declared. |
 | `aggregating_dependencies` | The Plane 2 half of an `element_join` row (`correlate/v2`'s `ElementJoin`): dependencies this element's own redundancy folded together. |
 | `recommended_deferrals` | In `deferrability`, elements a later build could safely postpone — a subset of elements, no cap. |
-| `graph_elements`, `build_us`, `assembling`, `bump_blast_elements` | In `by_junction` (`UX-1327`): the graph's element count, and in a row the BUILD tasks' summed time (work, not wall clock), the elements of a kind that assembles beside `building`, and what bumping that junction rebuilds - every element behind the prefix, nested ones too, plus their downstream closure; `null` for the top project. `built` is an element with a BUILD task in this run, `cached` one without. |
+| `graph_elements`, `build_us`, `assembling`, `bump_blast_elements` | In `by_junction` (`UX-1327`): the graph's element count, and in a row the BUILD tasks' summed time (work, not wall clock), the elements of a kind that assembles beside `building`, and what bumping that junction rebuilds - every element behind the prefix, nested ones too, plus every element whose key those move; `null` for the top project. `built` is an element with a BUILD task in this run, `cached` one without. |
 | `staged_at` | In a `resource_blast.rows` entry, the elements the shared resource was staged at, beside `direct_elements` and `blast_elements` — no run-scaled cap. |
 
 `compare/v2`:
@@ -338,7 +338,7 @@ can look one up.
 | `also_matched` | The other readings that would also have matched, so a deterministic pick is not a silent one. |
 | `keying` | How the matched resource is keyed (`url`, `ref`, …) when the target resolved as a repository. |
 | `direct_elements`, `direct_count` | The elements that depend on the target directly. The first hop only. |
-| `blast_elements`, `blast_count` | Everything a change here rebuilds, transitively — the number that makes a small element expensive to touch. |
+| `blast_elements`, `blast_count` | Everything a change here rebuilds (every cache key it moves), transitively — the number that makes a small element expensive to touch. |
 | `building_count`, `assembling_count` | That closure split: the ones doing real build work, and the ones that only gather what is below them. |
 | `upstream_building_count` | Beside that split, the other direction (`UX-1578`): the elements below the target that do real build work, each a trigger to rebuild it; stacks and the other assembling kinds are not counted. |
 | `by_element_kind` | The same closure counted by BuildStream element kind. |

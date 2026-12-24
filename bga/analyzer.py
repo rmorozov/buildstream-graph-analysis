@@ -1659,7 +1659,7 @@ class BuildEfficiencyAnalyzer:
                 # duration published three times, once falsely. The two
                 # truthful names remain.
                 'critical_path_detail': self._build_critical_path_detail(graph_analysis['critical_path']),
-                'downstream_count': graph_analysis['downstream_count'],
+                'downstream_count': graph_analysis['rekeyed_count'],
                 'slack': graph_analysis['slack'],
                 # UX-70: is this build a chain or a mesh? The share of
                 # elements with zero slack decides whether "optimize the

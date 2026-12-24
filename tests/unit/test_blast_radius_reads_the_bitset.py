@@ -59,7 +59,7 @@ def _analyzer(run_dir):
 
 def _check(run_dir):
     da, tasks = _analyzer(run_dir)
-    sets = da.graph_analysis["reachable_downstream"]
+    sets = da.graph_analysis["rekeyed"]
     assert isinstance(sets, ReachabilitySets)
     dur = {}
     for t in tasks:
@@ -90,7 +90,7 @@ def test_plain_dict_ranks_as_today(tmp_path):
     _write(tmp_path / "run", names, edges)
     da, _ = _analyzer(tmp_path / "run")
     fast = [(r.element_uid, r.downstream_weighted_duration_us) for r in da.compute_blast_radius()]
-    sets = da.graph_analysis["reachable_downstream"]
-    da.graph_analysis["reachable_downstream"] = {u: set(sets[u]) for u in sets}
+    sets = da.graph_analysis["rekeyed"]
+    da.graph_analysis["rekeyed"] = {u: set(sets[u]) for u in sets}
     plain = [(r.element_uid, r.downstream_weighted_duration_us) for r in da.compute_blast_radius()]
     assert plain == fast

@@ -3157,7 +3157,7 @@ _STRUCTURAL_TABLES = {
                     QUANTITY: "count",
                     "description": "The `-j` the pinned elements' own builds used.",
                 },
-                "downstream_count": {QUANTITY: "count", "description": "Elements downstream of this one."},
+                "downstream_count": {QUANTITY: "count", "description": "Elements waiting behind it, over every edge."},
                 "pinned_elements": {
                     GROWS: "elements pinned at -j1 for that risk (subset of elements, no cap)",
                     "description": "The elements pinned at this serialization point, and what each one was pinned to.",
@@ -3273,7 +3273,7 @@ _SIGNALS_TABLES = {
     "blast_radius_distribution": _distribution(
         "count",
         "blast radius in this graph",
-        "How many elements sit downstream of each, spread across "
+        "How many elements a change to each rebuilds, spread across "
         "this graph. \"753 downstream\" is p99.9 in a "
         "1,202-element run and unremarkable in 40,000.",
     ),
@@ -3385,8 +3385,8 @@ _SIGNALS_TABLES = {
     "downstream_count": {
         QUANTITY: "count",
         GROWS: "elements",
-        "additionalProperties": {QUANTITY: "count", "description": "Elements downstream of this one."},
-        "description": "How many elements sit downstream of each — what a change to it rebuilds.",
+        "additionalProperties": {QUANTITY: "count", "description": "Elements a change to this one rebuilds."},
+        "description": "What a change to each element rebuilds: the cache keys it moves. No runtime-only consumer.",
     },
     "unweighted_depth": {
         QUANTITY: "count",
@@ -4141,7 +4141,7 @@ _RESOURCE_COUNTS = {
     k: {QUANTITY: _BLAST_COUNTS.get(k, {QUANTITY: "count"})[QUANTITY], "description": v}
     for k, v in {
         "direct_count": "Elements that source this resource themselves.",
-        "blast_count": "Everything a change to this resource rebuilds: its elements and all they reach. Null, as every "
+        "blast_count": "Everything a change to this resource rebuilds: its elements and every key they move. Null, as every "
         "count of the row but the first, where the keying is unknown and the reach is not estimated.",
         "building_count": "Of those, the ones that do real build work.",
         "assembling_count": "Of those, the ones that only gather what is below them.",
@@ -4351,7 +4351,7 @@ _ANALYZE_HINTS = {
                         "bump_blast_elements": {
                             QUANTITY: "count",
                             "description": "What bumping this junction rebuilds: every element behind the "
-                            "prefix, nested ones too, and their downstream closure. Null for the top project.",
+                            "prefix, nested ones too, and every element whose key those move. Null for the top project.",
                         },
                     },
                 },

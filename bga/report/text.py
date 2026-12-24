@@ -764,7 +764,7 @@ def _format_by_junction(result) -> list[str]:
             "",
             "  Each element counts under its deepest junction prefix. Built ran a BUILD task in this run;",
             "  cached did not. Build is those tasks' summed time - work, not wall clock. Bump is what",
-            "  bumping that junction rebuilds: every element behind it, nested ones too, and all downstream.",
+            "  bumping that junction rebuilds: every element behind it, nested ones too, and every key those move.",
             "",
         ]
     )

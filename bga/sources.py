@@ -386,18 +386,17 @@ _NOT_ESTIMATED = {
 
 def resource_blast(
     inventory: dict,
-    downstream: Mapping[str, set],
+    rekeyed: Mapping[str, set],
     element_kinds: dict[str, str],
     element_durations_us: Optional[dict[str, int]] = None,
     minimum_elements: int = 2,
 ) -> list[dict]:
     """One row per resource more than one element sources.
 
-    `downstream[uid]` is everything a change to `uid` forces to rebuild,
-    which the graph already computes (`compute_reachability`). The blast
-    of a resource is the union of its direct elements and all of their
-    closures - a union, because two elements sourcing one repository
-    usually share most of their downstream.
+    `rekeyed[uid]` is every element whose cache key a change to `uid`
+    moves (`compute_rekeyed`). The blast of a resource is the union of its
+    direct elements and all of those sets - a union, because two elements
+    sourcing one repository usually share most of them.
 
     Cost is `unmeasured` rather than `0` when the run has no duration
     for an element: this is the same distinction the rest of the tool
@@ -414,7 +413,7 @@ def resource_blast(
             continue
         blast: set[str] = set(direct)
         for uid in direct:
-            blast |= set(downstream.get(uid) or ())
+            blast |= set(rekeyed.get(uid) or ())
         by_kind: dict[str, int] = {}
         for uid in sorted(blast):
             by_kind[element_kinds.get(uid, "unknown")] = by_kind.get(element_kinds.get(uid, "unknown"), 0) + 1

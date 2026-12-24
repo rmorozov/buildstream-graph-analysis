@@ -486,7 +486,7 @@ def compute_reachability(graph: Graph) -> tuple[ReachabilitySets, ReachabilitySe
 
 def compute_downstream_count(graph: Graph) -> dict[str, int]:
     """
-    Compute downstream count (blast radius) for all elements (Part 25).
+    How many elements wait on each, over every edge: scheduling reach. `compute_rekeyed` counts rebuilds.
 
     Args:
         graph: Input graph
@@ -1162,8 +1162,9 @@ def analyze_graph(
     in_degree, out_degree = compute_in_out_degree(graph)
     unweighted_depth = compute_unweighted_depth(graph)
     weighted_depth = compute_weighted_depth(graph, task_durations)
-    reachable_downstream, reachable_upstream = compute_reachability(graph)
+    reachable_upstream = compute_reachability(graph)[1]
     downstream_count = compute_downstream_count(graph)
+    rekeyed = compute_rekeyed(graph)
     terminals = find_terminal_elements(graph)
     requested_targets = find_requested_targets(graph)
     reachable_from_targets = compute_reverse_reachability_from_targets(graph)
@@ -1181,11 +1182,10 @@ def analyze_graph(
         'out_degree': out_degree,
         'unweighted_depth': unweighted_depth,
         'weighted_depth': weighted_depth,
-        # UX-1074: the two lazy views themselves, not `{k: list(v) ...}`
-        # for every element - `reachable_upstream` has no reader at all,
-        # and `reachable_downstream` (`compute_blast_radius`) decodes
-        # only the uids it actually iterates.
-        'reachable_downstream': reachable_downstream,
+        # UX-1074: the lazy views themselves, not `{k: list(v) ...}` for every element.
+        # UX-3414: what a change rebuilds is `rekeyed`; `downstream_count` is scheduling reach.
+        'rekeyed': rekeyed,
+        'rekeyed_count': {uid: rekeyed.count(uid) for uid in rekeyed},
         'reachable_upstream': reachable_upstream,
         'downstream_count': downstream_count,
         'terminal_elements': list(terminals),

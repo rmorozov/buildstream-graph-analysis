@@ -42,3 +42,67 @@ Early cutoff (`bga cutoff`). Running real bst after a touch (UX-2282).
 ## Acceptance Test
 
 On the walk's graph `blast engine.bst` rebuilds 2 of 11; over random graphs the set equals the key model's; `compute_reachability` in its place reddens it.
+
+## Outcome
+
+**Gap measured** (base `ddce7e31f`, walk run `20261224T093314Z`: 24 `runtime`, 10 `build` edges):
+
+```text
+$ bga blast engine.bst <run>
+  Rebuilds 9 elements (8 that build, 1 that assemble) of 11 in this build
+  Cost: 46.1 s of build work, measured for 9 of 9
+```
+
+**Close measured**, same run:
+
+```text
+  Rebuilds 2 elements (1 that build, 1 that assemble) of 11 in this build
+  Cost: 12.0 s of build work, measured for 2 of 2
+tree: [('engine.bst', 0), ('all.bst', 1)]
+```
+
+`bga analyze` on it: `elements.downstream_count` of `engine.bst` 8 -> 1. On `20261224T092707Z`
+(no runtime edge) `analyze --diagnostics --format json` differs from the base's in 0 leaves.
+
+Sweep, 55 s, the guard's key model against `answer`, `compute_rekeyed`, `compute_rebuild_reach`
+(early cutoff), the tree depths and the resource table's union:
+
+```text
+graphs=40082 with_runtime=24131 without_runtime=15951 touched=280908
+full_reach_wrong=70652 targets_with_a_consumer_not_rebuilt=57773
+shared_resource_pairs=40082 mismatches=0
+```
+
+**Readers** of `analyze_graph`'s two keys, and of the reachability behind them:
+
+| reader | meaning |
+|---|---|
+| diagnostics `compute_blast_radius`: count and weighted duration | rebuild, moved to `rekeyed` |
+| same, `is_leaf`; `compute_leaf_analysis` (`downstream_count`) | scheduling, kept |
+| `elements.downstream_count` (`bga/analyzer.py`) | rebuild, moved to `rekeyed_count` |
+| `reachable_downstream` (only reader was `compute_blast_radius`) | removed, `rekeyed` replaces it |
+| `blast.answer`, `cli` resource table, junction `bump_blast_elements` | rebuild, moved |
+| `elements.blast_radius` readers: findings, headline, text, correlate, page, timeline | rebuild, moved by the data |
+| `serialization_points` "waiting behind it", choke points "Waiting on it" | scheduling, kept |
+| `batching` independence, `fan_in` upstream, the page's `downstream:X` filter | scheduling, kept |
+
+Early cutoff and churn already counted keys; `compare` counts nothing from the graph, and its
+blast step runs `bga blast`.
+
+**Mutations**, against `tests/unit/test_a_blast_is_what_the_cache_keys_say.py` (5 tests):
+
+| mutation | red |
+|---|---|
+| `compute_reachability` back in `answer` | 3 failed |
+| the same in the resource table | 1 failed |
+| depth tree cut at a runtime-only element | 2 failed |
+| the same in `analyze_graph`'s `rekeyed` | 1 failed |
+| `elements.downstream_count` back to scheduling reach | 1 failed |
+| junction bump over every edge | 1 failed |
+| `is_leaf` from the rebuilt count | 1 failed (green until `data.bst` joined the fixture) |
+
+Reverted: 5 passed.
+
+**Deviation:** `bga/analyzer.py`, `bga/junction_rollup.py`, `bga/sources.py`, `bga/report/text.py`,
+spec 32.7.6 and the fixing guide's quoted Part 32 range were not declared; `bga/findings.py` was declared and needed no edit. Spec Part 25
+still says reverse reachability: it is read-only, so 32.7.6 records the reading.

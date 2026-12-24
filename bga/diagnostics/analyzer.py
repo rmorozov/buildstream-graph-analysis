@@ -72,7 +72,7 @@ class BlastRadiusResult:
     """
     Blast radius analysis for an element/task (Part 25).
 
-    reachable_downstream_count using reverse reachability.
+    the elements whose cache key a change to this one moves (`compute_rekeyed`).
     """
 
     element_uid: str
@@ -657,17 +657,15 @@ class DiagnosticsAnalyzer:
         """
         Compute blast radius for all elements (Part 25).
 
-        Uses reverse reachability from graph analysis.
+        Counts and prices what a change re-keys (`compute_rekeyed`), not every element downstream.
         """
         downstream_counts = self.graph_analysis.get('downstream_count', {})
 
         # Get reachable from targets from graph analysis
         reachable_from_targets = set(self.graph_analysis.get('reachable_from_targets', []))
 
-        # Actual downstream element sets, already computed once for the
-        # whole graph by analyze_graph's O(N+E) reverse traversal (Part 41)
-        # - reused here rather than re-traversing per element.
-        reachable_downstream = self.graph_analysis.get('reachable_downstream', {})
+        # The re-keyed sets, computed once for the whole graph by analyze_graph (Part 41).
+        rekeyed = self.graph_analysis.get('rekeyed', {})
 
         # Build element duration map
         element_durations: dict[str, int] = defaultdict(int)
@@ -683,22 +681,18 @@ class DiagnosticsAnalyzer:
         # was structurally always False regardless of true membership.
 
         results = []
-        for elem_uid in downstream_counts:
-            downstream_count = downstream_counts[elem_uid]
-
-            # Weighted downstream duration = sum of the *actual* downstream
-            # elements' own durations, not a global average multiplied by
-            # count (two elements with the same downstream_count but very
-            # different real downstream workloads must not report the same
-            # weighted_duration).
-            if isinstance(reachable_downstream, ReachabilitySets):
-                weighted_duration = reachable_downstream.weighted_sum(elem_uid, element_durations)
+        for elem_uid, waiting in downstream_counts.items():
+            # Weighted duration = the *actual* rebuilt elements' own durations, not an average times the count.
+            if isinstance(rekeyed, ReachabilitySets):
+                rebuilt_count = rekeyed.count(elem_uid)
+                weighted_duration = rekeyed.weighted_sum(elem_uid, element_durations)
             else:
-                downstream_uids = reachable_downstream.get(elem_uid, [])
-                weighted_duration = sum(element_durations.get(uid, 0) for uid in downstream_uids)
+                rebuilt = rekeyed.get(elem_uid, [])
+                rebuilt_count = len(rebuilt)
+                weighted_duration = sum(element_durations.get(uid, 0) for uid in rebuilt)
 
-            # Check if leaf (no downstream)
-            is_leaf = downstream_count == 0
+            # Leaf is scheduling: nothing waits on it, whatever it re-keys.
+            is_leaf = waiting == 0
 
             # Check if on critical path
             elem_on_cp = elem_uid in self.critical_path
@@ -710,7 +704,7 @@ class DiagnosticsAnalyzer:
             results.append(
                 BlastRadiusResult(
                     element_uid=elem_uid,
-                    downstream_count=downstream_count,
+                    downstream_count=rebuilt_count,
                     downstream_weighted_duration_us=weighted_duration,
                     is_leaf=is_leaf,
                     is_on_critical_path=elem_on_cp,

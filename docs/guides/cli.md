@@ -1092,7 +1092,7 @@ bga analyze RUN/ --diagnostics        # -d is the short form
 
 This computes:
 
-- **Blast Radius**: Number of downstream dependents for each element.
+- **Blast Radius**: Number of elements a change to each element rebuilds: those whose cache key it moves.
 - **Criticality Probability**: Likelihood an element appears on the critical path under duration variance.
 - **Wall-Clock Shares**: Attribution of wall-clock time to specific elements.
 
@@ -1392,6 +1392,10 @@ bga blast lib-a.bst                                           # an element
 bga blast gitlab.example.com/org/monorepo --no-cost           # structure only
 ```
 
+Rebuilt means the element's cache key moves (`UX-3414`): its key holds its
+build dependencies and their runtime closure, so a consumer that takes the
+target only at runtime waits on it and is not counted.
+
 The run defaults to `@last`. The target is resolved **url, then path,
 then element**, and the answer says which reading it used and which
 others also matched — a project can name an element after a directory,
@@ -1404,8 +1408,8 @@ table eliding long identities, which had reopened it).
 
 A **junction** — `junctions/x.bst`, its file `elements/junctions/x.bst`, or
 a nested `a.bst:b.bst` — is read before those three: every element behind
-its prefix is its source, so the answer is that set plus everything
-downstream, the most a bump rebuilds. A path inside a local junction's
+its prefix is its source, so the answer is that set plus every element
+whose key it moves, the most a bump rebuilds. A path inside a local junction's
 checkout is read as the identity the inventory stores for it
 (`junctions/x.bst:files/src`), never as "rebuilds nothing" (`UX-1321`).
 A top-level element whose name a junction also ships gets one line

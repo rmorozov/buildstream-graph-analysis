@@ -98,6 +98,7 @@ Under `--bst-patch jobserver`, a large job that has ended no longer keeps the po
 a slot is taken at 4 GiB at most, with room for one job of the largest size seen. A build whose next jobs are larger, or
 several at once, can be killed for memory where it was not before; `--jobserver-slot-memory GIB` raises the 4. `bga analyze --plane2`
 says how many of a full build's jobs fit in memory, where not all do, and the flags that hold the pool to it (`UX-3041`).
+`bga snapshot --jobserver-fit`, off by default, sets that number itself from the earlier snapshots of the same command (`UX-3042`).
 
 Under `--jobserver`, a recipe that writes `-j${JOBS}` gets its number back (`UX-3060`): an emptied `JOBS` failed GNOME's
 meson elements, waf and bazel. Ninja's `jobserver_pool.py` runs its command on bga's pool, not on one of its own

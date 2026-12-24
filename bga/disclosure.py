@@ -882,6 +882,7 @@ POLICIES = {
         "peak_memory.job_sizes[].at_most": "C",
         "peak_memory.job_sizes[].binary": "B:binary",
         "peak_memory.unsized_binaries[]": "B:binary",
+        f"peak_memory.element_job_sizes.{_PER_ELEMENT}[][]": "C",
         **{f"peak_memory.per_element.{_PER_ELEMENT}.{key}": "C" for key in ("measured", "peak_rss_kb", "unmeasured")},
         "per_element_parallelism[].element": "A",
         "per_element_parallelism[].findings[]": "B:parallelism_finding",
@@ -1008,6 +1009,9 @@ POLICIES = {
     "plane2-resource.json": {
         "cores_busy": "C",
         "peak_rss_bytes": "C",
+        f"element_job_sizes.{_PER_ELEMENT}[][]": "C",
+        "unsized_binaries[]": "B:binary",
+        "job_sizes_whole": "C",
     },
     "tail/v1": {
         "schema": "B:schema",

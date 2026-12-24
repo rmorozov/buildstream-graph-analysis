@@ -28,6 +28,10 @@ the same, =proven              29      0
   unchanged builds failed in 24%, now in none.
 - `--discount-shift=never` gates the total alone, as before.
 
+## Budget raised, for the owner's veto
+
+- The selector's p90 83 to 84 and max 289 to 290, one new guard that names `bga.cli` (`tests/unit/test_the_loop_stays_fast.py`).
+
 ## Checks
 
 - **Rules compared**: five, over 72 cells of host, change and threshold (`docs/audits/data/round-306/gate_power.py`). The one taken fails no more

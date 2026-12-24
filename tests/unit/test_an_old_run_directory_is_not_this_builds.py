@@ -232,6 +232,7 @@ def test_a_capture_that_starts_no_build_changes_nothing_there(tmp_path, where):
             cell.log.mkdir()
         if where == "its bst":
             (cell.where / "bin" / "bst").write_text("#!/nowhere/python\n")
+            cell.env["PATH"] = str(cell.where / "bin")  # the search passes it over, to a real `bst` where there is one
         cell.start()
         assert cell.wait() and not cell.mark.exists(), cell.said()
         assert _held(run) == held

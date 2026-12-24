@@ -74,8 +74,8 @@ def test_a_freed_token_is_a_ready_builds_only_while_memory_binds(joined, peak, b
 
 
 def test_no_token_rests_for_the_gate_to_take_while_builds_are_ready(joined):
-    """The first breaker's High: a 40 GiB job ended, and the pool went 15 to 3 with 100 GiB free."""
-    both = joined(unread=15)
+    """The first breaker's High: a 40 GiB job ended, and the pool went 15 to 3 with 100 GiB free. At 60 no slot of 4 GiB is left over."""
+    both = joined(unread=15, available=60 * GB)
     both.world.build("big.bst", 100, 40 * MB, 40 * GB)
     assert both.tick() == ("in_band", b"1"), "the token may rest for a build bst holds back until it reads the byte"
     both.bst.enqueue(400)

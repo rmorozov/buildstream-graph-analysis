@@ -398,7 +398,7 @@ tools/bga_view.py            the viewer's server and `--export`
 tools/bga_timeline.py        one trace, both planes
 tools/bst_baseline_set.py    assembling a baseline set from published refs
 tools/jobserver_arms.py      an off/auto Plane 2 pair read by width (UX-905)
-tools/recc_arms.py          js / recc / both arms, cold and warm, read by width and hit rate - UX-1812 (open)
+tools/recc_arms.py          js / recc / both arms, cold and warm, read by width and hit rate - UX-1812
 tools/host_preflight.py      what an experiment needs of the host, asked before it builds or wipes (UX-2551)
 tools/owner_reading.py       the owner's 16-core legs, resumable, into one JSON (UX-2017)
 tools/patched_arms.py        off / auto / patched arms by width, and slot seconds outside the sandbox (UX-2216)

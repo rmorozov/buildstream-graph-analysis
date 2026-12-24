@@ -121,6 +121,12 @@ repository's headline counts its own row (`UX-2849`). A page's commands name the
 exported file (`UX-2854`), its fold labels print times (`UX-2853`), and five messages end in a command that works
 (`UX-2855`).
 
+Under `--recc-metrics redirect`, the hits and misses of recc land on the element whose compiles wrote them, whatever its
+metric tags hold (`UX-1972`) and where two sandboxes had one pid (`UX-1973`), never on the capture before (`UX-1974`). A metrics
+file with fewer blocks than its compiles wrote reads `metrics: null` and `metrics_reason: "partial"`, with what it held in
+`metrics_partial`, where its short counts were printed as whole (`UX-1988`). In every capture, what a shell ran before it
+exec'd recc is no longer counted as recc's.
+
 **Contract delta:** two contracts added, `cutoff/v1` and `churn/v1`, none bumped, which makes the row
 `extending`, and two commands. `bga cutoff`: which rebuilds came out identical under
 a new key, and the build time above them (`UX-1807`). `run-context/v9` gains `artifact_outputs` and a `graph/v9` build edge
@@ -159,6 +165,10 @@ a `buildbox-casd` or `buildbox-fuse` behind a wrapper is read, and what was miss
 
 A traced step no longer dies of the capture's own writes under `ulimit -f` (`UX-3002`), of a signal handler that opens a file on a
 small stack (`UX-3008`), or hangs when a cancelled thread exits (`UX-3009`); the last two hit traces without `--trace-opens` too.
+
+A program that takes signals, jumps out of a handler or starts processes by a raw `clone` no longer loses its later reads, and a
+read that is still lost marks the element untrusted (`UX-3010`, `UX-3011`). `bga doctor` names the calls a step's own filter must
+allow (`UX-3013`), and a relative open needs far less of a small signal stack (`UX-3012`).
 Paths that threads open at once are all logged (`UX-3003`), so a dependency only a multi-threaded linker reads is no longer called unused.
 
 On a served page, "What rebuilds if I touch this?" draws 25 elements at a time, nearest first, where an include that

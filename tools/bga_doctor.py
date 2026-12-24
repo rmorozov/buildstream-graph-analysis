@@ -272,6 +272,24 @@ def check_root_spanning_sources(project_dir: Optional[str] = None) -> dict:
     )
 
 
+#: UX-3013: every system call `tools/native_trace/hook.c` may make in the program it watches. Its guard reads the source.
+HOOK_CALLS = (
+    ("a traced program", "clock_gettime close exit_group fstat getpid getppid getrandom getrusage madvise mmap munmap "
+     "newfstatat openat read rt_sigpending rt_sigprocmask rt_sigtimedwait stat write"),
+    ("with opens recorded, also", "fallocate getcwd getdents64 kcmp kill mknodat readlink readlinkat writev"),
+)  # fmt: skip
+
+
+def check_hook_calls() -> dict:
+    """What a seccomp filter of a step's own must allow: no capture can tell it from inside."""
+    return _check(
+        "hook-calls",
+        OK,
+        "a step that installs a seccomp filter refusing one of the hook's system calls can end with SIGSYS (exit 159)",
+        detail=[f"{who}: {calls}" for who, calls in HOOK_CALLS],
+    )
+
+
 def check_stale_casd() -> dict:
     """Is a `buildbox-casd` already running that a capture would reuse?
 
@@ -792,6 +810,7 @@ def check_staged_sources(project_dir: str) -> list[dict]:
 
 def run_checks(project_dir: Optional[str] = None) -> list[dict]:
     checks = [check_bst(), check_bwrap(), check_compiler()]
+    checks.append(check_hook_calls())
     checks.append(check_stale_casd())
     sleep_policy = check_sleep_policy()
     if sleep_policy:

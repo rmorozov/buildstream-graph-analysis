@@ -486,6 +486,8 @@ def _closed_twice(events):
             state[ret] = "open"
         elif label.startswith("close "):
             fd = int(label.split()[1])
+            if fd == 0xFFFFFFFF:  # -1, which the hook asks of a filter before its own close: no descriptor
+                continue
             if state.get(fd) == "shut" or ret == -9:  # EBADF
                 twice.append(fd)
             state[fd] = "shut"

@@ -500,7 +500,7 @@ def test_a_link_that_will_not_go_stops_no_build(tmp_path):
 
 def test_an_interrupt_takes_no_log_from_a_build_that_goes_on(tmp_path):
     """In its own session and still loading, it has written nothing yet."""
-    script = "#!/bin/sh\nsetsid nohup ../bin/bst build core.bst > ../log 2>&1 &\nuntil [ -e ../mark.loading.core.bst ]; do sleep 0.05; done\nsleep 60\n"
+    script = "#!/bin/sh\nsetsid nohup ../bin/bst build core.bst > ../log 2>&1 &\nexec sleep 60\n"  # dash drops a SIGINT that lands as it vforks (UX-3202)
     with Cell(tmp_path, wrapper=script, CELL_SECONDS="0.1", CELL_LATE_S="4") as cell:
         cell.start()
         cell.built(".loading.core.bst")
@@ -537,7 +537,7 @@ def test_an_interrupt_after_a_shim_gave_up_keeps_what_the_script_wrote(tmp_path,
 
 
 def test_an_interrupt_takes_no_log_from_a_build_that_still_loads_after_it(tmp_path):
-    loads = "setsid nohup ../bin/bst build two.bst > ../log 2>&1 &\nsleep 60\n"
+    loads = "setsid nohup ../bin/bst build two.bst > ../log 2>&1 &\nexec sleep 60\n"
     cell, _earlier = _cell(tmp_path, inhibit=True, wrapper=f"#!/bin/sh\n{GIVES_UP}{loads}", CELL_LATE_S="3")
     with cell:
         cell.start()

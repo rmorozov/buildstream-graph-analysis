@@ -416,8 +416,9 @@ def _kill_at(kills, t0, out):
         found = chosen.get(pattern) or [p for p in _descendants(os.getpid()) if _named(name, _cmdline(p))]
         if nth and pattern not in chosen:
             found = chosen[pattern] = sorted(found, key=lambda p: (_start(p), p))[int(nth) : int(nth) + 1]
-        _signal(found, getattr(signal, sig[0] if sig else "SIGKILL"))
+        # Said before the send: the target can end, and the run be read, before the call returns.
         out.setdefault("killed", []).append([pattern, time.monotonic() - t0, len(found)])
+        _signal(found, getattr(signal, sig[0] if sig else "SIGKILL"))
 
 
 def _quiesce(deadline):

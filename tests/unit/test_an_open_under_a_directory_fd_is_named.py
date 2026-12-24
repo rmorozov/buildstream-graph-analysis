@@ -42,6 +42,7 @@ static int refuse(unsigned action, int too) { /* `readlinkat` and one more, whoe
 }
 static void opens_too(int sig, siginfo_t *info, void *at) { /* and answers 5 bytes it never wrote */
     inner = openat(dir, "inner.so", O_RDONLY);
+    if (open("usr", O_RDONLY) < 0) inner = -1; /* under the cwd too */
 #ifdef __x86_64__
     ((ucontext_t *)at)->uc_mcontext.gregs[REG_RAX] = 5;
 #else
@@ -156,7 +157,6 @@ def test_a_thread_with_descriptors_of_its_own_is_read_by_them(built, staged):
     assert str(staged / "usr/lib/libfoo.so") in paths and str(staged / "usr/include/libfoo.so") not in paths
 
 
-@pytest.mark.skipif(shutil.which("tar") is None, reason="no tar on PATH")
 def test_a_library_copied_through_an_alias_is_not_an_interface(built, staged):
     """The row's own two commands: the header read beside it is all that was said before."""
     lib, header = str(staged / "usr/lib/libfoo.so"), str(staged / "usr/include/foo.h")

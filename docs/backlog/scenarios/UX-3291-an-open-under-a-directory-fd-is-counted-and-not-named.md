@@ -1,8 +1,8 @@
 # UX-3291: an open under a directory fd is counted and not named, so a read of a library through one goes unsaid
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Found by:** round 291, the breaker's build pass on UX-1802 | **Serves:** R3, R1 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Found by:** round 291, the breaker's build pass on UX-1802 | **Serves:** R3, R1 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_an_open_under_a_directory_fd_is_named.py`
 
 ## Motivation
 
@@ -19,7 +19,7 @@ with one would refuse half.
 
 ## Decision
 
-Route:     a relative open under a directory fd is joined to `readlinkat("/proc/thread-self/fd/N")`, by the code and the guard `UX-3011` gave the cwd's `getcwd`; it adds to `relative`, and to `dirfd` where no name is had, below a call of the hook's own, or where SIGSYS is blocked
+Route:     a relative open under a directory fd is joined to `readlinkat("/proc/thread-self/fd/N")`, by `UX-3011`'s join; it adds to `relative`, and to `dirfd` where no name is had, below a call of the hook's own, or where SIGSYS is blocked
 Rejected:  remembering what each directory fd was opened as: `opendir`, `dup`, a fork and a passed fd all miss the table
 Rejected:  naming a directory opened there too: a `find` over the staged tree opens each directory and would make every dependency a used one (the verifier's)
 Rejected:  counting a failure in `dropped`: one deleted directory would refuse the whole element
@@ -45,6 +45,11 @@ Second pass, on the built code (opus): none High.
 
 5. Medium · signal · new · A filter that traps `readlinkat` and `rt_sigprocmask`, with a handler that opens under a descriptor: 159, or 139 with SA_NODEFER, for 0. A: below its own call the hook asks nothing for such an open, and elsewhere it asks the mask first: 8 of 8 shapes as on main. Under `getcwd` it is main's own fault.
 6. Low · capacity · new · A name with no end before an unmapped page gives 139 for EFAULT, as an open under the cwd does on main.
+
+Third pass, on the answer (opus): none High.
+
+7. Medium · signal · new · The mask's question, trapped, with a handler that opens under the cwd: 159 or 139 for 0 in 12 of 12 modes, none on main. A: the cwd's code is main's again and the descriptor's has a word of its own; 32 of 32 as on main.
+8. Low · signal · new · After a jump out of the hook's call, the thread's later opens under a descriptor from deeper frames are counted, not named. A: accepted; the count is true.
 
 An open under a directory fd takes about 1 µs more: `tar -x` of 20,000 files 146 to 174 ms (least of 8), `rm -r` of 30,000 names was 498 to 538 ms, and asks nothing now.
 
@@ -86,7 +91,7 @@ A deleted directory, one whose name does not fit, and a refused `readlinkat` are
 | ` (deleted)` kept as a name | 1 |
 | what a trap's handler answered believed | 2 |
 | a failure counted in `dropped` | 3 |
-| no guard against a handler that opens there too; asked at a nested one; in a block; with no mask read | 3; 2; 1; 1 |
+| no guard against a handler that opens there too; asked in a block; asked with no mask read; one word for both | NN |
 | a walk's directory named; a pipe's link joined | 1; 3 |
 
 ### Deviation from the Required Fix

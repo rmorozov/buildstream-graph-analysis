@@ -1,8 +1,8 @@
 # UX-3294: the hook still asks the loader for `open`, `fork` and the `exec` family
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Found by:** round 291, the breaker's pass over the join of UX-3101 and UX-3290 | **Serves:** R3, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Found by:** round 291, the breaker's pass over the join of UX-3101 and UX-3290 | **Serves:** R3, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_the_hook_finds_every_wrapped_name_itself.py`
 
 **Low:** `tools/native_trace/hook.c` · ordering
 

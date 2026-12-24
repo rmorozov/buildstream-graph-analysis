@@ -199,8 +199,7 @@ def test_stdio_asks_no_loader_where_the_program_does_not_name_it(built, tmp_path
     subprocess.run([CC, "-no-pie", "-pthread", "-o", "host", "host.c", "-ldl"], cwd=tmp_path, check=True)
     host = bytearray((tmp_path / "host").read_bytes())
     at = int.from_bytes(host[32:40], sys.byteorder)
-    if host[4] != 2 or int.from_bytes(host[at : at + 4], sys.byteorder) != 6:
-        pytest.skip("no 64-bit program with PT_PHDR first")
+    assert (host[4], int.from_bytes(host[at : at + 4], sys.byteorder)) == (2, 6), "64 bits, and PT_PHDR first"
     host[at : at + 56] = bytes(56)
     (tmp_path / "host").write_bytes(host)
     assert _run(built, tmp_path, tmp_path / "host", tmp_path / "plugin.so").returncode == 0

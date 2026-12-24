@@ -460,29 +460,46 @@ static int read_link_of(int fd, char *room) {
     return len < (long)sizeof(gone) || !same_text(room + len - (sizeof(gone) - 1), gone);
 }
 
+static __thread volatile struct in_block t_in_cwd;
+static __thread char *volatile t_under_fd;
+
 /* A filter may trap it, and the handler open a relative path: the word of this call alone, for two processes on one
- * storage make it most of the time. One that finds it goes on where SIGSYS is let in, one deeper. Under a directory fd
- * nothing was asked before UX-3291: there it goes on below no call of the hook's, and where SIGSYS is let in. */
-static int read_directory(int dirfd, char *room, char *at) {
-    static __thread volatile struct in_block t_in_cwd;
+ * storage make it most of the time. One that finds it goes on where SIGSYS is let in, one deeper. */
+static int read_cwd(char *room, char *at) {
     struct in_block was = {t_in_cwd.at, t_in_cwd.level};
-    int level = at < was.at ? was.level + 1 : 1, under = dirfd != AT_FDCWD;
+    int level = at < was.at ? was.level + 1 : 1;
     if (was.at != NULL && at >= was.at && at - was.at < NEAR) { /* past a jump */
         was = (struct in_block){NULL, 0};
     }
-    if (was.at != NULL && (under || level > 2 || !lets_sigsys_in())) {
-        return 0;
-    }
-    if (under && (dirfd < 0 || t_in_block.at != NULL)) {
+    if (was.at != NULL && (level > 2 || !lets_sigsys_in())) {
         return 0;
     }
     t_in_cwd.level = level;
     t_in_cwd.at = at;
     room[0] = '\0'; /* a handler that answers for the kernel fills in nothing */
-    int read = under ? lets_sigsys_in() && read_link_of(dirfd, room) : syscall(SYS_getcwd, room, PATH_MAX) > 0;
+    long got = syscall(SYS_getcwd, room, PATH_MAX);
     t_in_cwd.level = was.level;
     t_in_cwd.at = was.at;
-    return read && room[0] == '/'; /* a cwd outside the root reads `(unreachable)/..` */
+    return got > 0;
+}
+
+/* Nothing was asked here before UX-3291, so nothing is below a call of the hook's or where a trap would end the program. A
+ * word of its own: a handler of these two calls that opens under the cwd goes on as if they were not made. */
+static int read_descriptor(int dirfd, char *room, char *at) {
+    char *was = t_under_fd;
+    if (dirfd < 0 || t_in_cwd.at != NULL || t_in_block.at != NULL || (was != NULL && (at < was || at - was >= NEAR))) {
+        return 0;
+    }
+    t_under_fd = at;
+    room[0] = '\0';
+    int read = lets_sigsys_in() && read_link_of(dirfd, room);
+    t_under_fd = NULL;
+    return read;
+}
+
+/* A cwd outside the root reads `(unreachable)/..`, a pipe `pipe:[N]`. */
+static int read_directory(int dirfd, char *room, char *at) {
+    return (dirfd == AT_FDCWD ? read_cwd(room, at) : read_descriptor(dirfd, room, at)) && room[0] == '/';
 }
 
 static void record_joined(struct window *w, int dirfd, const char *path, char *room, char *at) {

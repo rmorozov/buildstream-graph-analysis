@@ -32,7 +32,7 @@ Add `bga[bst]` for a real BuildStream in the same environment,
 its own analysis subcommands, so a session reads as one tool:
 
 ```bash
-bga doctor  PROJECT                                 # can this machine capture at all?
+bga doctor  PROJECT                                 # what can I do here: read, capture, both?
 bga wrap    PROJECT build.log -- bst build TARGET   # capture a log bga can read
 bga extract PROJECT build.log run/                  # log + project -> run directory
 bga analyze run/                                    # the analysis
@@ -82,7 +82,7 @@ a bundle is unpacked for the command and deleted when it ends, so
 | `bga view` | one finished capture: @last, a snapshot or run folder, or a bundle file |
 | `bga timeline` | one finished capture with its build log |
 | `bga correlate` | one finished capture with its Plane 2 report |
-| `bga blast` | one finished capture; with --no-cost and none, a project and `bst` |
+| `bga blast` | one finished capture; with --no-cost and none, just a project |
 | `bga whatif` | one finished capture: @last, a snapshot or run folder, or a bundle file |
 | `bga sweep` | one finished capture: @last, a snapshot or run folder, or a bundle file |
 | `bga graph` | one finished capture: @last, a snapshot or run folder, or a bundle file |
@@ -100,7 +100,7 @@ a bundle is unpacked for the command and deleted when it ends, so
 | `bga variant-cost` | two or more finished captures, one per variant |
 | `bga baseline` | a git remote that holds captures as refs; --candidate, one capture |
 | **with no capture (no build)** | |
-| `bga doctor` | nothing, or a project to check too; it builds nothing |
+| `bga doctor` | nothing, or a project to check too; it says what can be done here |
 | `bga churn` | a project in git; no `bst`. --run prices it from one capture |
 | `bga cache-logs` | the logs BuildStream kept of past builds on this machine |
 | `bga jobserver` | nothing; it checks the shell or sandbox it runs in |
@@ -762,7 +762,7 @@ collects them from the source.
 ## `bga doctor` — before anything else (`UX-125`)
 
 ```bash
-bga doctor                 # the environment
+bga doctor                 # what can be done here, and the environment
 bga doctor PROJECT_DIR     # and whether this project can be captured
 bga doctor --format json   # findings-style ids per check, for scripting
 bga doctor PROJECT_DIR --jobserver [--baseline RUN] [-- bst GLOBAL-OPTS build TARGET]   # the pilot's preflight
@@ -791,7 +791,18 @@ Details worth knowing:
 - **"No element plugin registered for kind" gets two different remedies**, because it has two different causes: the package is missing, or the project has not declared it. Telling a user to install what they already have is how a diagnostic loses its reader.
 - **A stale `buildbox-casd` is checked before the build, not guessed at afterwards** (`UX-161`). Any plain `bst` command leaves a daemon holding the cache directory, and a capture that starts under one fails in a way the summary could previously only speculate about. `doctor` reads `/proc` for a casd already holding this project's cache — the directory `bst` itself would use, `buildstream2.conf` before `buildstream.conf` (`UX-166`) — and prints the remedy.
 
-Exit `1` only on a failure. A static-binary blind spot (`--trace-spine=auto` is the answer) and an empty Plane 3 log tree are **warnings**: facts to read, not broken environments. `bst-tests` runs it as a step, so its checks cannot drift from what CI actually installs.
+The answer opens with three lines, before the checks (`UX-3450`). **Read a finished capture** is yes wherever `bga` itself is whole: it needs no `bst`, project or build. **Take a capture** is yes, or names the checks that failed. The third line is about the place: the newest capture of the project given (else of the one around the shell) with each question it cannot answer, why, and the switch or command that would; or, with no capture yet, what the project's files answer alone. For example, in the store `bga gen-synthetic --store` plants, on a machine without `bst`:
+
+```text
+  Read a finished capture: yes. A snapshot, run folder or bundle file needs no bst, project or build.
+  Take a capture: not yet, 1 check below failed: bst-present.
+  Newest capture here: 20260303T091500Z. `bga analyze @last` reads it; it cannot answer:
+    - the host's memory and CPU while it built: the host was not sampled
+```
+
+`--format json` carries the same under `can`; it is `null` with `--jobserver`, whose preflight answers for one capture's options only. The questions are decided from the snapshot's file names and its `capture-context.txt`, so a large capture costs nothing extra.
+
+Exit `1` only on a failed check, so it says whether a capture can be *taken* here. A static-binary blind spot (`--trace-spine=auto` is the answer) and an empty Plane 3 log tree are **warnings**: facts to read, not broken environments. `bst-tests` runs it as a step, so its checks cannot drift from what CI actually installs.
 
 ## `bga analyze` — basic usage
 
@@ -1427,12 +1438,15 @@ With `--no-cost` and **no snapshot yet**, the graph and the inventory come
 from the project itself — `bst show` on `--target`, else the project's
 `defaults: targets`, else every element — and the answer says it read the
 project, not a run. A project `bst show` cannot load prints `bst`'s error
-(`UX-1326`).
+(`UX-1326`). Where `bst` is not installed, the `.bst` files are read instead,
+as `bga churn` reads them, and the answer says that it is an upper bound: what
+is behind a junction is neither read nor counted, so a change there counts for
+all that uses the junction, and what could not be read is named (`UX-3451`).
 
 | flag | what it does |
 |---|---|
 | `--project PATH` | the project a relative path resolves against; defaults to the enclosing BuildStream project |
-| `--target ELEMENT` | with `--no-cost` and no snapshot: the element `bst show` reads the graph from (repeatable) |
+| `--target ELEMENT` | with `--no-cost` and no snapshot: the element to read the project's graph from (repeatable) |
 | `--no-cost` | skip the measured rebuild time. The direct set, the closure and the kind split come from the graph and the inventory alone, which on a project of thousands of elements is the difference between a lookup and a full analysis — **0.10s against 3.22s** on the 1,202-element synthetic run (`UX-182`). The answer then says `Cost: not measured` rather than reporting zero |
 | `-f, --format` | `text` or `json` |
 | `-o, --output` | write to a file instead of stdout |
@@ -1913,7 +1927,7 @@ Generate a synthetic run directory at a scale (`tools.gen_synthetic_scale_run`);
 - `--builders N` — the builders count recorded in the run (see `--store` for its store default).
 - `--layers N` / `--width N` — the graph's shape: how many layers (default 12), how many elements per layer (default 100). With `--store`, a `--layers`, `--width` or `--builders` left at its default is replaced by the store's small values (3, 4, 4); one you pass still means what it says.
 - `--run-id ID` — the `run_identity_hash` written to every file; it must match across the three files or ingestion rejects the directory.
-- `--store` — plant a whole store (a project root, two snapshots, and per snapshot the wrapped log and Plane 2 records `timeline` and `capture report` need) instead of one run directory; the no-BuildStream seed the README's quick start points at. Defaults to a small graph.
+- `--store` — plant a whole store (a project root, two snapshots, and per snapshot the wrapped log, the Plane 2 records and the report made from them, so every command that reads a capture answers) instead of one run directory; the no-BuildStream seed the README's quick start points at. Defaults to a small graph.
 - `--runs N` — with `--store`, how many snapshots to plant (default 2, the minimum that makes `@prev`, `compare` and the trend answer).
 - `--workload cc|binaries` — with `--store`, Plane 2's population: `cc`, one compiler per element; `binaries`, 8 elements exec'ing 200-500 fake binaries each and the rest 3-10.
 

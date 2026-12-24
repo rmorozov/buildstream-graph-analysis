@@ -19,7 +19,10 @@ happened, and cites it. It is read-only by contract: it recommends
 thing it is diagnosing cannot be run twice with the same meaning.
 """
 
-HELP = """Check whether this machine can capture a build at all.
+HELP = """Say what can be done here: read captures, take them, or both.
+
+Reading a finished capture needs nothing but bga. Taking one needs a machine
+that can build, and that is what the checks are about; exit 1 is a failed one.
 
 Runs the environment checks a failed capture would have needed: bst, bwrap,
 a C compiler, an executable scratch directory, a fresh casd, and whether the
@@ -833,11 +836,68 @@ def run_checks(project_dir: Optional[str] = None) -> list[dict]:
 _MARK = {OK: "ok  ", FAIL: "FAIL", WARN: "warn", SKIP: "skip"}
 
 
-def format_text(checks: list[dict], project_dir: Optional[str]) -> str:
+def what_can_be_done(checks: list[dict], project_dir: Optional[str]) -> dict:
+    """UX-3450: reading and taking captures, answered apart: a machine that cannot build still reads."""
+    from bga import here, run_store
+
+    enclosing = run_store.project_root()
+    where = project_dir or enclosing
+    newest = here.newest(where)
+    if newest:  # `@last` is the shell's own project's, so another project's newest is named by its path
+        ours = enclosing and os.path.realpath(enclosing) == os.path.realpath(where)
+        newest["as_typed"] = "@last" if ours else os.path.join(newest["path"], run_store.RUN_SUBDIR)
+    unreadable = here.why_nothing_can_be_read()
+    return {
+        "read_captures": unreadable is None,
+        "read_blocked_by": unreadable,
+        "take_captures": not any(check["status"] == FAIL for check in checks),
+        "blocked_by": [check["id"] for check in checks if check["status"] == FAIL],
+        "project": where if where and os.path.isfile(os.path.join(where, "project.conf")) else None,
+        "newest_capture": newest,
+    }
+
+
+def _newest_lines(newest: dict) -> list[str]:
+    named = f"  Newest capture here: {newest['name']}."
+    if not newest["readable"]:
+        return [f"{named} It cannot be read: {', '.join(newest['missing'])} is not there."]
+    if not newest["cannot"]:
+        return [f"{named} It holds every recording `bga snapshot` takes by default."]
+    lines = [f"{named} `bga analyze {shlex.quote(newest['as_typed'])}` reads it; it cannot answer:"]
+    for gap in newest["cannot"]:
+        lines.append(f"    - {gap['question']}: {gap['why']}" + (f" -> {gap['fix']}" if gap["fix"] else ""))
+    return lines
+
+
+def _place_lines(can: dict) -> list[str]:
+    """The answer to "what can I do here?", above the checks it rests on."""
+    blocked = can["blocked_by"]
+    broken = can["read_blocked_by"]
+    lines = [
+        f"  Read a finished capture: no, this install of bga is incomplete ({broken})."
+        if broken
+        else "  Read a finished capture: yes. A snapshot, run folder or bundle file needs no bst, project or build.",
+        f"  Take a capture: not yet, {plural(len(blocked), 'check')} below failed: {', '.join(blocked)}."
+        if blocked
+        else "  Take a capture: yes, no check below failed.",
+    ]
+    if can["newest_capture"]:
+        lines += _newest_lines(can["newest_capture"])
+    elif can["project"]:
+        lines.append(
+            "  No capture here yet. From the project's files alone: `bga churn`, and `bga blast ELEMENT --no-cost`."
+        )
+    else:
+        lines.append("  No project here. `bga gen-synthetic --store DIR` writes two made-up captures to learn on.")
+    return [*lines, ""]
+
+
+def format_text(checks: list[dict], project_dir: Optional[str], can: Optional[dict] = None) -> str:
     lines = ["=" * 60, "bga doctor", "=" * 60]
     if project_dir:
         lines.append(f"Project: {project_dir}")
         lines.append("")
+    lines += _place_lines(can) if can else []
     for check in checks:
         lines.append(f"  [{_MARK[check['status']]}] {check['id']}: {check['summary']}")
         for line in check["detail"]:
@@ -1220,10 +1280,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         checks += preflight(args.project_dir, capture_cmd, args.baseline)
     if args.capture:
         checks += check_capture_chain(args.project_dir)
+    # A preflight answers for one capture's options and is never a clear, so it says nothing of the place.
+    can = None if args.jobserver else what_can_be_done(checks, args.project_dir)
     if args.format == "json":
-        print(json.dumps({"project_dir": args.project_dir, "checks": checks}, indent=2))
+        print(json.dumps({"project_dir": args.project_dir, "checks": checks, "can": can}, indent=2))
     else:
-        print(format_text(checks, args.project_dir))
+        print(format_text(checks, args.project_dir, can))
     return 1 if any(c["status"] == FAIL for c in checks) else 0
 
 

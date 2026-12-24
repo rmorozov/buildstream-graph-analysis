@@ -629,7 +629,11 @@ def test_one_ctrl_c_is_one_sigint_to_the_bst_whatever_its_script_ignores(tmp_pat
         assert cell.ended() == "stopped" and pathlib.Path(f"{cell.mark}.told").read_text() == "x"
 
 
-@pytest.mark.parametrize("script", ["sleep 4\nexec {}", "bash -c 'sleep 4; {}'"], ids=["exec", "the last of bash -c"])
+@pytest.mark.parametrize(
+    "script",
+    ["sleep 4\nexec {}", "sleep 1\nexec {}", "bash -c 'sleep 4; {}'", "mkfifo f\nread -t 3 <>f\nexec {}"],
+    ids=["exec", "exec at once", "the last of bash -c", "a pause of its own"],
+)
 def test_a_step_that_takes_the_place_of_its_deaf_shell_is_not_told(tmp_path, script):
     """The shell was there at the Ctrl-C, under the number its `bst` then has: a next step all the same."""
     wrapper = "#!/bin/bash\ntrap '' INT\n: > $CELL_MARK.step\n" + script.format("../bin/bst build core.bst")

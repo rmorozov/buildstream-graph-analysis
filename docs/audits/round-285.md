@@ -46,7 +46,9 @@ measured, the owner chose on 2026-12-24 to leave the case as it is, and the wait
 - **Code, pass 3**, on those answers: no new High. Two Mediums (a `tee` in the group of a `bst` was ended, and real `bst` then hung; two
   `bst`s in one group) had one answer, fewer lines than before: a `bst` found by its path is told alone. That answer was read by its
   guard, the pass's own cells and a real `bst`, not by a fourth pass.
-- **Mutations**: 36, all red (`mut.py`).
+- **Codex**, on `6cc878ad3`: one P2, held and fixed (`UX-2963`): a script deaf to SIGINT that comes to its next `bst` by `exec` within 1 s of a
+  Ctrl-C had that step stopped, where main lets it finish.
+- **Mutations**: 37, all red (`mut.py`).
 
 ## Breaker Lows
 

@@ -418,17 +418,19 @@ class _Stop:
     def look(self) -> None:
         """Just before the stage's signal: whom of the script's session, or below the keeper, it will not reach. One that
         ignores it may be a `bst` by the time it hears; one in another group is told only if it is one now. What starts
-        later is the script's next step, and is left to it."""
+        later is the script's next step, and is left to it, as is what a shell with a child `exec`s after that."""
         self.unreached, self.by_path, self.looked = {}, set(), time.monotonic()
         if self.group is None or not (self.kept or self.rest is not None):
             return
         rows = process_tree.scan()
+        busy = {row.ppid for row in rows.values() if not row.dead}
         for pid, row in rows.items():
             if row.dead or self.group not in ((row.ppid,) if self.kept else (row.sid,)):
                 continue
             with contextlib.suppress(OSError):
                 if process_tree.disposes(pid, self.sig, "SigIgn"):
-                    self.unreached[(pid, row.start)] = self.is_bst(pid)
+                    if (was := self.is_bst(pid)) or pid not in busy:
+                        self.unreached[(pid, row.start)] = was
                     self.deaf[(pid, row.start)] = None
                 elif not self.kept and os.getpgid(pid) != self.group and self.is_bst(pid):
                     self.unreached[(pid, row.start)] = True

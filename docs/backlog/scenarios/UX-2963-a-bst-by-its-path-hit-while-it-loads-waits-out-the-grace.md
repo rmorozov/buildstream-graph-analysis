@@ -52,6 +52,7 @@ Round 285's breaker on the design and its prototype; the answer is in the code.
 | a shell script named `bst` under `timeout` | never told: taken for a shim that passes it on | one found by its path is no shim |
 | a daemon the keeper adopted, its oldest child | told | the arguments must match |
 | pass 2: a deaf shell that `exec`s its `bst` 2 s after the press | that next step told | who was no `bst` then counts only if it is one within 1 s |
+| Codex: `trap '' INT; sleep 0.5; exec bst`, a Ctrl-C in the `sleep` | the next step told within that 1 s | who has a child at the press is in a step, and counts only if it is a `bst` then |
 | pass 2: `#!/usr/bin/python3 -sP`, as a distribution writes it | not known as a `bst`, the whole grace | one option may stand before the file |
 | the verifier: `timeout 60 gzip -k /srv/bst`, `make -C pkg/bst` under a script that traps INT | stopped, for its argument ends in `/bst` | the program must be an interpreter: `python*`, `pypy*`, `*sh` |
 | the verifier: a shell script `bst` that leads its own group, the real one in it | two SIGINTs | each is told alone, never its group |
@@ -98,7 +99,7 @@ The breaker's and the verifier's fake cells on both trees: a step that starts af
 | one that heard the group's signal looked after too; a shell script `bst` taken for a shim | `test_one_ctrl_c_is_one_sigint_to_the_bst_whatever_its_script_ignores` |
 | its whole group told | `test_what_reads_a_bst_in_its_group_is_not_told` |
 | who ignored the signal forgotten | `test_a_shell_that_ignored_the_signal_and_is_a_bst_by_the_next_look_is_told` |
-| a deaf shell's `exec` counted at any time | `test_a_step_that_takes_the_place_of_its_deaf_shell_is_not_told` |
+| a deaf shell's `exec` counted at any time; counted within 1 s though the shell was in a step | `test_a_step_that_takes_the_place_of_its_deaf_shell_is_not_told` |
 | the option of a `#!` line not skipped; what follows a `-c` taken for the file; any program for an interpreter | `test_a_bst_is_known_by_the_file_its_interpreter_runs` |
 | any child of the keeper told | `test_only_the_keepers_own_command_is_its_bst` |
 

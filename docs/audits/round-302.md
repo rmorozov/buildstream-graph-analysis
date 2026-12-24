@@ -28,6 +28,9 @@ What changes in a report: fewer commands count as large jobs, and more dependenc
 
 ## Checks
 
+- **Breaker on the join with round 299**: 24 torn logs, shared pids, interrupted captures and exports; nothing the join broke.
+- **Codex**: one finding, fixed: the note followed the version, which both sides of the change share.
+- **CI**: the anonymized export refused the stamp's new word; fixed, with a guard that needs no `bst`.
 - **Breaker, four passes** (one on the design, one of 2,592 cases on the last answer): two Highs, both where the hook looks for the loader's list. First a program's own `getauxval` answered; then
   `/proc/self/auxv` named a packer's unmapped stub and every UPX program ended with 139. The list now comes from the stack, by no call. One Medium is accepted: a filter that traps
   `rt_sigprocmask` can end a program that opens under a descriptor with SIGSYS blocked (`UX-3291`, Attack 10).
@@ -43,6 +46,7 @@ What changes in a report: fewer commands count as large jobs, and more dependenc
 - low · `tools/native_trace/hook.c` · identity · a directory's name with a newline in it is written as two paths, as an absolute one is on main · `od $'nl\ndir'`
 - low · `tools/native_trace/hook.c` · signal · after a jump out of the hook's call a thread's opens under a descriptor from deeper frames are counted, not named · `aj`
 - low · `tools/native_trace/hook.c` · identity · a constructor that unmaps the program's own header page ends with 139, on main too · `munmap(__ehdr_start)`
+- low · `bga/producer.py` · unrun-mode · an older capture extracted again is stamped `command_peaks: own`, and `bga compare` leaves out its note · `bga extract` on main's `w.log`
 
 ## Agents
 
@@ -50,5 +54,6 @@ What changes in a report: fewer commands count as large jobs, and more dependenc
 |---|---|---|---|---|---|---|---|---|
 | breaker | opus-5-6 | high | UX-3043, UX-3291, UX-3294 design | 1 High, 1 Medium, 3 Lows; the High fixed | 106k | 22 | 12.9 m | $1.52 |
 | breaker | opus-5-6 | high | UX-3291, UX-3294 code, three passes | 1 High, 6 Mediums; one accepted, the rest fixed | 410k | 32 | 12.1 m | $3.68 |
+| breaker | opus-5-6 | high | UX-3043, UX-3291, UX-3294 joined with round 299 | no High or Medium, 1 Low | 164k | 48 | 14.3 m | $2.18 |
 | verifier | sonnet-5-6 | high | UX-3043, UX-3291, UX-3294 | PASS on two, HOLD on one; all fixed | 136k | 40 | 15.6 m | $1.02 |
-| session | opus-5-6 | unknown | UX-3043, UX-3291, UX-3294, UX-3100 | designed, built, measured on five glibcs and musl | 620k | 175 | 68.0 m | $13.80 |
+| session | opus-5-6 | unknown | UX-3043, UX-3291, UX-3294, UX-3100 | designed, built, measured on five glibcs and musl | 865k | 289 | 162.2 m | $19.98 |

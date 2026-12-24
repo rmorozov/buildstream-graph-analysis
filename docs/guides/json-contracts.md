@@ -739,7 +739,10 @@ pulled in. With `--element`, `unfixed_makespan_us` is the same replay with
 nothing fixed and no edge dropped (`UX-3229`). Where something is pruned,
 `kept_elements_us` is the replay with the edges gone and every element still
 built (`UX-3222`), absent where moving each edge to runtime-depends would
-give another figure. A build waits for its build deps and their runtime-only
+give another figure. Where `saving_us` is 0, `unlocked_by` is one probe with
+the longest critical-path element not already selected made instant:
+`element`, `element_us`, `before_us` and `after_us`, the replay with the edges
+and without them (`UX-3227`). A build waits for its build deps and their runtime-only
 closure. On the freedesktop-sdk cold capture,
 `components/doxygen.bst components/libxml2.bst` reads 3.75 h -> 2.87 h,
 126 -> 99 elements. A priced question for the recipe author, never a

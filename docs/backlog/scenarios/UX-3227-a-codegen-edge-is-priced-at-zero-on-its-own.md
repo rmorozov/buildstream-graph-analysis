@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Found by:** the agent-skills outsider walk, 2026-12-24, main afdd942fc, examples/06 (/mnt/project-files/agent-skills-walk-2026-12-24/) | **Serves:** R1, R3 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_a_zero_edge_drop_names_what_unlocks_it.py
 
 ## Motivation
 
@@ -47,3 +47,56 @@ Searching all combinations.
 ## Acceptance Test
 
 On the macro_micro fixture, whatif on the codegen edges alone names core.bst as what unlocks them, with both durations; removing the line reddens it.
+
+## Outcome
+
+Gap, base 185e2ed3d, macro_micro, `whatif RUN` with the six `codegen.bst -> lib-*.bst` edges: the answer is
+`Replayed makespan: 43.2 s -> 43.2 s (0.0%)` and nothing names another change.
+
+Close, the same command:
+
+```text
+  Alone this saves nothing: core.bst (19.1 s) holds the finish. With core.bst instant too, the same drop takes the build from 31.1 s to 24.1 s, 7.0 s less.
+```
+
+| case | printed |
+|---|---|
+| pays alone (`--element core.bst` beside the codegen edges) | no line |
+| pays with one more (codegen edges alone) | the line above |
+| never pays (`core.bst app.bst`; `toolchain.bst codegen.bst`) | `Alone this saves nothing, and nothing more with core.bst, the longest element on the critical path, made instant.` |
+| beside fixes (`--element app.bst`) | `On top of the fixes above the drop saves nothing: ...`, above `Together: ... 3.1 s saved.` |
+| the longest already selected | the next longest, `longest other element` |
+| every path element selected | no line, no `unlocked_by` |
+| a saving on another line (removed work, or the kept figure) | no line |
+
+| mutation | reddened | run |
+|---|---|---|
+| line not printed | the five cases that print one | 5 failed, 4 passed |
+| the shortest path element probed | the same five | 5 failed, 4 passed |
+| printed beside a saving | removed, kept | 2 failed, 7 passed |
+| `Alone` kept beside fixes | the fixes case | 1 failed, 8 passed |
+
+Deviations: the probe takes `path_elements_by_duration`, not `heaviest_on_path`, which ranks by saving and so
+is not the longest. With `--element` the line opens `On top of the fixes above`, since `Together:` shows a saving
+for that selection. `unlocked_by` also carries `element_us`, which the text prints.
+
+The three `whatif` rows together, `RUN` a store copy of macro_micro unless named (`k` the kept line, `T` Together):
+
+| selection | replay | lines |
+|---|---|---|
+| element alone (`core`) | no edge answer | none of the three |
+| edge alone (`lib-a lib-b`) | 43.2 -> 40.2 | no `k`, no `T` |
+| both (`core`; `lib-a lib-b`) | 31.1 -> 28.1 | `T` 43.2 -> 28.1 |
+| fixed tail, saves 0 (`lib-a`; `lib-a lib-b`) | 40.2 -> 40.2 | `On top of` (never pays), `T` 3.0 s |
+| fixed head (`lib-b`; `lib-a lib-b`) | 39.2 -> 36.2 | `T` 7.0 s, moved head `lib-c.bst` |
+| fixed and pruned, saves 0 (`lib-f`; `lib-f app`) | 39.2 -> 39.2 | `k` 39.2, `On top of`, `T` |
+| prunes, edge alone (`lib-f app`) | 43.2 -> 39.2 | `k` 40.0 |
+| fixed head, prunes nothing, saves 0 (`core`; `core app`) | 31.1 -> 31.1 | `On top of`, probing `lib-b.bst`, `T` |
+| saves 0, edge alone (`core app`) | 43.2 -> 43.2 | `Alone` (never pays) |
+| no Plane 2 | unchanged | same lines; moved part `no Plane 2 report beside this run` |
+| impossible `cpu_us` | unchanged | same lines; the refusal in words |
+| runtime edge, the runtime dependency dropped | 9.0 -> 4.0, pruned 1 | no `k` |
+| runtime edges, a build edge dropped, saves 0 | 9.0 -> 9.0, pruned 1 | no `k`; `Alone` pays with `rt.bst`, 4.0 -> 2.0 |
+
+On the two runtime-edge rows the graph is five elements with `rt.bst` a runtime dependency of `lib.bst`.
+

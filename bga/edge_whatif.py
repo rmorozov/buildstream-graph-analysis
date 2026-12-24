@@ -746,6 +746,22 @@ def native_report_beside(run_dir) -> Optional[dict]:
     return report
 
 
+def _unlocked_by(result, graph, scheduler, edges, selected) -> Optional[dict]:
+    """UX-3227: the same drop with the longest critical-path element not already `selected` instant too."""
+    from .findings import path_elements_by_duration
+
+    for row in path_elements_by_duration(result):
+        if row["element_uid"] not in selected:
+            probe = project(graph, scheduler, edges, [*selected, row["element_uid"]])
+            return probe and {
+                "element": row["element_uid"],
+                "element_us": int(row["duration_us"]),
+                "before_us": probe["baseline_makespan_us"],
+                "after_us": probe["makespan_after_us"],
+            }
+    return None
+
+
 def _price_at_builders(document: dict, result, scheduler) -> None:
     """UX-2841: on a capacity-bound run, the same selection replayed at the run's own builders."""
     from .findings import DIAGNOSIS_CAPACITY_BOUND, diagnose
@@ -776,6 +792,10 @@ def answer(analyzer, result, elements, raw_edges, native_report=None) -> dict:
     projected = None
     if not edge_refusals and not document["refusals"] and scheduler is not None:
         projected = project(graph, scheduler, edges, document["selected"], native_report)
+    if projected and not projected["saving_us"]:
+        unlocked = _unlocked_by(result, graph, scheduler, edges, document["selected"])
+        if unlocked:
+            projected["unlocked_by"] = unlocked
     document["edges"] = {
         "dropped": [list(edge) for edge in edges],
         "convention": CONVENTION,
@@ -791,6 +811,25 @@ def _hours(us: int) -> str:
 
 def _share(us: int, before: int) -> str:
     return f" ({-us / before:.1%})" if before and us else ""
+
+
+def _unlock_line(projected: dict, fixed: list) -> list[str]:
+    """What a drop worth nothing is worth beside one more fix (UX-3227); silent where a line above shows a saving."""
+    found = projected.get("unlocked_by")
+    before = projected["baseline_makespan_us"]
+    kept = projected.get("kept_elements_us")
+    if not found or projected["removed_us"] or (kept is not None and kept < before):
+        return []
+    opening = "On top of the fixes above the drop saves nothing" if fixed else "Alone this saves nothing"
+    element, saved = found["element"], found["before_us"] - found["after_us"]
+    if saved <= 0:
+        longest = "longest other element" if fixed else "longest element"
+        return [f"  {opening}, and nothing more with {element}, the {longest} on the critical path, made instant."]
+    return [
+        f"  {opening}: {element} ({qty.duration(found['element_us'])}) holds the finish. With {element} instant too, "
+        f"the same drop takes the build from {_hours(found['before_us'])} to {_hours(found['after_us'])}, "
+        f"{_hours(saved)} less."
+    ]
 
 
 def _together_line(projected: dict) -> list[str]:
@@ -887,6 +926,7 @@ def render(document: dict) -> list[str]:
             f"  Elements in the target's closure: {projected['elements_before']} -> {projected['elements_after']}"
             + (f"; pruned {len(pruned)}: {', '.join(pruned)}" if pruned else "")
         )
+        lines.extend(_unlock_line(projected, document["selected"]))
         lines.extend(_together_line(projected))
         lines.append(f"  {edges['convention']}")
     return lines

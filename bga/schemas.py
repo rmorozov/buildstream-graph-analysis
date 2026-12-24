@@ -1464,6 +1464,22 @@ _WHATIF_HINTS = {
                         "still built, `correlate`'s restructuring figure for the same edges. Absent where moving "
                         "each edge to runtime-depends would replay to another figure.",
                     },
+                    "unlocked_by": {
+                        "description": "Only where the drop saves nothing: one probe, the same drop with the longest "
+                        "critical-path element not already selected made instant as well.",
+                        "properties": {
+                            "element": {"description": "The element the probe made instant."},
+                            "element_us": {QUANTITY: "duration_us", "description": "How long it took in this run."},
+                            "before_us": {
+                                QUANTITY: "duration_us",
+                                "description": "The replay with it and the selection fixed, the edges kept.",
+                            },
+                            "after_us": {
+                                QUANTITY: "duration_us",
+                                "description": "The same without the edges; no shorter than with them when it unlocks nothing.",
+                            },
+                        },
+                    },
                 }
             }
         },

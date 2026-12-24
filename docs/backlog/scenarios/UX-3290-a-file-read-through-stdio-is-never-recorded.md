@@ -70,10 +70,11 @@ a thread in dlopen while the hook starts         0        0           124       
 a program with a dlsym of its own                7        7           139               7
 ```
 
-The path is recorded before the call, for `fopen` may truncate the file that holds it and may block while the directory changes. It is recorded only
-where the kernel can read it: `fopen((char *)8, "r")` gives `EFAULT` as libc says, where `open`'s wrapper ends the program, on main too.
+The lookup answers as `RTLD_NEXT` does for a library with either hash table, an untyped symbol, a base it was moved off, or a dynamic
+section the loader left unrelocated; an ifunc is left to `dlsym`. The path is recorded before the call, for `fopen` may truncate the file that holds it and may
+block while the directory changes. `fopen((char *)8, "r")` gives `EFAULT` as libc says, for no page is mapped there to read.
 
-### Mutations verified red and reverted (22)
+### Mutations verified red and reverted (24)
 
 | # | mutation | failed |
 |---|---|---|
@@ -81,12 +82,11 @@ where the kernel can read it: `fopen((char *)8, "r")` gives `EFAULT` as libc say
 | M9 | the directory fd ignored | 1 |
 | M10 | no collapse | 2 |
 | M11, M12 | two leading slashes kept, as `normpath` keeps them; a trailing one | 1; 1 |
-| M13, M14 | the name asked of `dlsym`; the walk skipping an object after the hook | 5; 7 |
-| M15 | an object with only a SysV hash table ignored | 1 |
-| M16..M18 | a path recorded without asking; only its first page asked; any refusal of the ask taken as `EFAULT` | 1; 1; 2 |
-| M19 | `errno` not put back after the ask | 1 |
-| M20 | the record after the call | 1 |
-| M21, M22 | `__openat64_2`'s directory fd ignored; a fork child's window not placed | 1; 1 |
+| M13, M14 | the name asked of `dlsym`; the walk skipping an object after the hook | 8; 10 |
+| M15..M17 | an object with only a SysV hash table ignored; functions alone looked at; an ifunc's own address called | 1; 2; 1 |
+| M18..M20 | a table's address judged by the sign of its base; a read-only section not looked for; the loader's way not read | 1 each |
+| M21, M22 | a path in no page read; only a low one refused | 1; 1 |
+| M23, M24 | the record after the call; a fork child's window not placed | 1; 1 |
 
 ### Deviation from the Required Fix
 

@@ -628,24 +628,30 @@ int openat64(int dirfd, const char *path, int flags, ...) {
 extern struct r_debug _r_debug __attribute__((weak));
 extern ElfW(Dyn) _DYNAMIC[] __attribute__((visibility("hidden")));
 
-static void *defined_in(const struct link_map *map, const char *name) {
+/* Where a table is: glibc relocates its address in place, musl does not, nor glibc in a read-only section (the vdso's). `in_place`
+ * says which this loader does; an address a GiB from the object's own section shows an exception. */
+static uintptr_t table_at(const struct link_map *map, const ElfW(Dyn) *d, int in_place) {
+    uintptr_t at = d->d_un.d_ptr + (in_place ? 0 : map->l_addr), section = (uintptr_t)map->l_ld;
+    int far = (at > section ? at - section : section - at) >> 30 != 0;
+    return !far ? at : d->d_un.d_ptr + (in_place ? map->l_addr : 0);
+}
+
+static const ElfW(Sym) *defined_in(const struct link_map *map, const char *name, int in_place) {
     const ElfW(Sym) *symbols = NULL;
     const char *strings = NULL;
     const ElfW(Half) *versions = NULL;
     const uint32_t *gnu = NULL, *sysv = NULL;
     for (const ElfW(Dyn) *d = map->l_ld; d != NULL && d->d_tag != DT_NULL; d++) {
-        /* glibc relocates these in place; musl, and any for the vdso, does not */
-        uintptr_t at = d->d_un.d_ptr < map->l_addr ? d->d_un.d_ptr + map->l_addr : d->d_un.d_ptr;
         if (d->d_tag == DT_SYMTAB) {
-            symbols = (const ElfW(Sym) *)at;
+            symbols = (const ElfW(Sym) *)table_at(map, d, in_place);
         } else if (d->d_tag == DT_STRTAB) {
-            strings = (const char *)at;
+            strings = (const char *)table_at(map, d, in_place);
         } else if (d->d_tag == DT_VERSYM) {
-            versions = (const ElfW(Half) *)at;
+            versions = (const ElfW(Half) *)table_at(map, d, in_place);
         } else if (d->d_tag == DT_GNU_HASH) {
-            gnu = (const uint32_t *)at;
+            gnu = (const uint32_t *)table_at(map, d, in_place);
         } else if (d->d_tag == DT_HASH) {
-            sysv = (const uint32_t *)at;
+            sysv = (const uint32_t *)table_at(map, d, in_place);
         }
     }
     if (symbols == NULL || strings == NULL || (gnu == NULL && sysv == NULL)) {
@@ -667,9 +673,8 @@ static void *defined_in(const struct link_map *map, const char *name) {
     for (; i < end; i++) {
         const ElfW(Sym) *symbol = &symbols[i];
         if ((chain == NULL || ((chain[i] ^ hash) >> 1) == 0) && symbol->st_shndx != SHN_UNDEF && symbol->st_value != 0 &&
-            (symbol->st_info & 15) == STT_FUNC && (versions == NULL || (versions[i] & 0x8000) == 0) &&
-            same_text(strings + symbol->st_name, name)) {
-            return (void *)(map->l_addr + symbol->st_value);
+            (versions == NULL || (versions[i] & 0x8000) == 0) && same_text(strings + symbol->st_name, name)) {
+            return symbol;
         }
         if (chain != NULL && (chain[i] & 1) != 0) {
             break;
@@ -683,29 +688,22 @@ static void *resolve_unlocked(const char *name) {
     while (map != NULL && map->l_ld != _DYNAMIC) {
         map = map->l_next;
     }
+    int in_place = 0;
+    for (const ElfW(Dyn) *d = _DYNAMIC; map != NULL && d->d_tag != DT_NULL; d++) {
+        if (d->d_tag == DT_STRTAB) { /* the hook is linked at 0, so its own shows what the loader did */
+            in_place = d->d_un.d_ptr >= map->l_addr;
+        }
+    }
     while (map != NULL && (map = map->l_next) != NULL) {
-        void *found = defined_in(map, name);
+        const ElfW(Sym) *found = defined_in(map, name, in_place);
         if (found != NULL) {
-            return found;
+            if ((found->st_info & 15) > STT_FUNC || found->st_shndx == SHN_ABS) {
+                break; /* an ifunc's resolver is the loader's to call */
+            }
+            return (void *)(map->l_addr + found->st_value);
         }
     }
     return resolve(name);
-}
-
-/* Whether the path ends inside memory the kernel can read, asked by a signal-mask call it refuses after the copy. */
-static int readable(const char *path) {
-    int saved = errno, ok = path != NULL;
-    for (size_t i = 0; ok && i < PATH_MAX; i++) {
-        uintptr_t at = (uintptr_t)(path + i);
-        if ((i == 0 || at % 4096 == 0) && syscall(SYS_rt_sigprocmask, -1, at & ~(uintptr_t)7, NULL, 8) != 0 && errno == EFAULT) {
-            ok = 0;
-        } else if (path[i] == '\0') {
-            errno = saved;
-            return 1;
-        }
-    }
-    errno = saved;
-    return 0;
 }
 
 /* UX-3290: glibc's stdio and its fortified opens reach the kernel without the PLT, so each public name is wrapped.
@@ -720,7 +718,7 @@ static int readable(const char *path) {
                 return failed;                                                                                         \
             }                                                                                                          \
         }                                                                                                              \
-        if (g_record_opens && readable(path)) {                                                                        \
+        if ((uintptr_t)path + 4096 >= 8192) { /* no page is mapped there: libc answers for it */                       \
             place_window(CALLED_AT);                                                                                   \
             record_openat(dirfd, path, CALLED_AT);                                                                     \
         }                                                                                                              \

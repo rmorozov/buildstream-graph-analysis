@@ -37,18 +37,19 @@ A capture with `--trace-opens` says per dependency what was opened by class, and
 The breaker's pass over `UX-1802`'s design found eight ways to take a link for a header read; the hook's `fopen` gap is one, and main's own.
 Its pass over the code found 11 failures, four High, and a second pass three Mediums: fixed, accepted in the task's `## Attacks`, or filed. The
 independent review held two rows: 82 of 192 edge prices were low, for the guard's oracle replayed only the commits the code counted. The
-oracle replays every commit now, and a random-graph guard cuts every edge of 300 graphs. 102 mutations, all red; the tables are in the
+oracle replays every commit now, and a random-graph guard cuts every edge of 300 graphs. 104 mutations, all red; the tables are in the
 three Outcomes.
 
 The branch joins two open lanes and main. `UX-3101` and `UX-3290` had opposite answers for when the hook asks `dlsym`, git merged them without a
 conflict, and `UX-3101`'s guard was red at once. The breaker's pass over the join found 8 failures of this round's wrappers, two High. The
-wrappers ask the loader for nothing now, and record before the call.
+wrappers ask the loader for nothing now, and record before the call; a pass over that found 3 Mediums and 2 Lows, fixed but for one Low.
 
 ## Breaker Lows
 
 - low · `tools/bst_native_build_tracer.py` · signal · a process with threads that leaves by `_exit`, as lld does, reads as ended without saying what it opened, so its element is never `interface_only` · `run.py "CC h/tex"`
 - low · `tools/bst_native_build_tracer.py` · identity · a library opened under a soname nobody staged gives no doubt · `rd.py, line 3: interface_only`
-- low · `tools/native_trace/hook.c` · signal · with opens on, `open` of a pointer it cannot read ends the program, where libc says EFAULT, on main too · `h/badptr: signal 11`
+- low · `tools/native_trace/hook.c` · signal · with opens on, `open` of a pointer it cannot read ends the program, where libc says EFAULT, on main too; `fopen` of a wild pointer past the first page as well · `badpath 7: signal 11`
+- low · `tools/native_trace/hook.c` · identity · an `LD_AUDIT` auditor that redirects `fopen` only where it binds to libc does not see the wrapper's lookup · `sym/aud.so`
 - low · `tools/bst_native_build_tracer.py` · scale · the opens pass takes 5.1 s of CPU for 400,000 processes, 3.3 s before · `gen.py 400000 50`
 - low · `tools/bst_native_build_tracer.py` · scale · the aliases of 900,000 staged files hold about 350 MB · `scale.py`
 

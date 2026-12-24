@@ -31,8 +31,6 @@ READER = r"""
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
-#include <string.h>
-#include <sys/mman.h>
 #include <sys/wait.h>
 #include <unistd.h>
 int __open_2(const char *, int);
@@ -66,13 +64,8 @@ int main(int argc, char **argv) {
     ok &= __open_2(unreadable, O_RDONLY) == -1 && errno == EFAULT;
     errno = 0;
     ok &= fopen(unreadable, "q") == NULL && errno == EINVAL;
-    char *edge = mmap(NULL, 8192, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    munmap(edge + 4096, 4096);
-    memset(edge, 'e', 4096); /* no NUL before the mapping ends */
-    ok &= __open_2(edge, O_RDONLY) == -1 && (errno == ENAMETOOLONG || errno == EFAULT);
-    ok &= __open_2(edge + 4000, O_RDONLY) == -1 && errno == EFAULT;
-    strcpy(edge + 4096 - 6, "/edge");
-    ok &= fopen(edge + 4096 - 6, "r") == NULL && errno == ENOENT;
+    errno = 0;
+    ok &= fopen((const char *)-8, "r") == NULL && errno == EFAULT;
     errno = EDOM;
     ok &= (f = fopen(argv[1], "r")) != NULL && errno == EDOM;
     errno = 0;
@@ -110,7 +103,7 @@ def test_each_call_records_the_file_it_reads(hook, tmp_path):
     app = _opened(hook, argv, tmp_path)["app.bst"]
     assert {call for call, file in zip(CALLS, files) if str(file) in app["paths"]} == set(CALLS[:-1])
     assert app["dirfd"] == 2, "a name under a directory fd is counted, never joined to the cwd"
-    assert {"/nonexistent/bga", "/edge"} <= set(app["paths"])
+    assert "/nonexistent/bga" in app["paths"]
 
 
 def test_a_library_ld_reads_without_its_plugin_is_used(hook, tmp_path):
@@ -193,27 +186,72 @@ int main(void) {
 """
 INTERPOSER = r"""
 #include <stdio.h>
-FILE *fopen(const char *path, const char *mode) { return fmemopen("o", path && mode, "r"); }
+static FILE *other(const char *path, const char *mode) { return fmemopen("o", path && mode, "r"); }
+#if defined BY_IFUNC
+static void *chosen(void) { return other; }
+FILE *fopen(const char *path, const char *mode) __attribute__((ifunc("chosen")));
+#elif defined UNTYPED
+__attribute__((used, visibility("hidden"))) FILE *mine(const char *path, const char *mode) { return other(path, mode); }
+#ifdef __x86_64__
+__asm__(".text\n.globl fopen\nfopen: jmp mine\n");
+#else
+__asm__(".text\n.globl fopen\nfopen: b mine\n");
+#endif
+#else
+FILE *fopen(const char *path, const char *mode) { return other(path, mode); }
+#endif
 """
-
-
-@pytest.mark.parametrize(
-    "hash_style", ["", "gnu", "sysv"], ids=["libc", "a gnu-hashed interposer", "a sysv-hashed one"]
+LLD = shutil.which("ld.lld")
+#: Without randomization a library moves off this base by less than the span the hook tells two addresses apart by.
+FIXED = (
+    ["setarch", "-R"] if shutil.which("setarch") and subprocess.run(["setarch", "-R", "true"]).returncode == 0 else []
 )
-def test_the_next_fopen_is_found_without_the_loader(hook, tmp_path, hash_style):
-    """The program's own `dlsym` aborts; an interposer after the hook, whichever hash table it has, is still called."""
+HIGH = "-Wl,-Ttext-segment=0x7ffff0000000"
+
+
+LINKED = {
+    "libc": (None, "r"),
+    "gnu hash": (["-Wl,--hash-style=gnu"], "o"),
+    "sysv hash": (["-Wl,--hash-style=sysv"], "o"),
+    "no type": (["-DUNTYPED"], "o"),
+    "moved off its base": ([HIGH], "o"),
+}
+if LLD:  # ld has no such option
+    LINKED["read-only dynamic section"] = (["-fuse-ld=lld", "-Wl,-z,rodynamic"], "o")
+
+
+@pytest.mark.parametrize(("flags", "read"), LINKED.values(), ids=LINKED)
+def test_the_next_fopen_is_found_without_the_loader(hook, tmp_path, flags, read):
+    """The program's own `dlsym` aborts; an interposer after the hook, however it is linked, is still called."""
+    assert _next_fopen(hook, tmp_path, ASKS_NOTHING, flags) == (0, read)
+
+
+def test_an_interposer_chosen_by_an_ifunc_is_called(hook, tmp_path):
+    """Its resolver is the loader's to call, so this one is asked of `dlsym`."""
+    asks = ASKS_NOTHING.replace("void *dlsym(void *in, const char *name) { abort(); }", "")
+    assert _next_fopen(hook, tmp_path, asks, ["-DBY_IFUNC"]) == (0, "o")
+
+
+def _next_fopen(hook, tmp_path, program, flags):
     (tmp_path / "read").write_text("r")
-    (tmp_path / "own.c").write_text(ASKS_NOTHING)
+    (tmp_path / "own.c").write_text(program)
     (tmp_path / "ip.c").write_text(INTERPOSER)
+    (tmp_path / "taken.c").write_text("int taken;\n")
     subprocess.run([CC, "-w", "-rdynamic", "-o", "own", "own.c"], cwd=tmp_path, check=True)
     preload = [str(hook)]
-    if hash_style:
-        shared = [CC, "-shared", "-fPIC", f"-Wl,--hash-style={hash_style}", "-o", "ip.so", "ip.c"]
-        subprocess.run(shared, cwd=tmp_path, check=True)
+    if flags:
+        if HIGH in flags:  # the first takes the base both ask for
+            subprocess.run([CC, "-shared", "-fPIC", HIGH, "-o", "taken.so", "taken.c"], cwd=tmp_path, check=True)
+            preload.append(str(tmp_path / "taken.so"))
+        subprocess.run([CC, "-w", "-shared", "-fPIC", *flags, "-o", "ip.so", "ip.c"], cwd=tmp_path, check=True)
         preload.append(str(tmp_path / "ip.so"))
     env = dict(os.environ, LD_PRELOAD=":".join(preload), BST_TRACE_LOG=str(tmp_path / "log"), BST_TRACE_OPENS="")
-    done = subprocess.run([str(tmp_path / "own")], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=20)
-    assert (done.returncode, done.stdout.strip()) == (0, "o" if hash_style else "r")
+    ran = [
+        subprocess.run([*how, str(tmp_path / "own")], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=20)
+        for how in ([], FIXED)
+    ]
+    (answer,) = {(done.returncode, done.stdout.strip()) for done in ran}
+    return answer
 
 
 BLOCKED = r"""

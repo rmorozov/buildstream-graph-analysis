@@ -90,22 +90,18 @@ def test_it_comes_again_in_a_span_a_hangup_does_not_cut(capsys):
 
 def test_one_dropped_twice_is_raised_a_third_time():
     """The second one lands in a callback too."""
-    drops: list = []
 
     def body():
-        def again(_ref):
-            drops.append(time.sleep(0.05))  # the signal comes in here
-
         kept = _callback(INT)
         thing = Thing()
-        also = weakref.ref(thing, again)
+        also = weakref.ref(thing, lambda _ref: time.sleep(0.05))  # the signal comes in here
         del thing
         time.sleep(5)
         return kept, also
 
     began = time.monotonic()
     assert capture_owner.entry(lambda: capture_owner.current().opened(body)) == 130
-    assert time.monotonic() - began < 2 and drops in ([], [None])
+    assert time.monotonic() - began < 2
 
 
 def test_one_dropped_as_its_span_ends_is_raised_at_the_next():

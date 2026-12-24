@@ -1,6 +1,6 @@
 # UX-3432: a Ctrl-C that lands inside a weakref callback is swallowed until the next check point
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `test_a_storm_of_signals_leaves_nothing_behind` in CI on PR 527, seed 11, Python 3.12.16, 2026-12-24, pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `test_a_storm_of_signals_leaves_nothing_behind` in CI on PR 527, seed 11, Python 3.12.16, 2026-12-24, pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_signal_python_drops_is_raised_again.py`
 
@@ -83,4 +83,4 @@ the storm         1000 runs from seed 5000: 0 wrong
 
 ### Deviation from the Required Fix
 
-None.
+None; the guard's bound is 2 s for a loaded runner. The storm is `python3 -m tests.capture_cells 1000 2 5000`.

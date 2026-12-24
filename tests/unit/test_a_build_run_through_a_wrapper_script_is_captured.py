@@ -9,6 +9,7 @@ import json
 import os
 import pathlib
 import re
+import select
 import signal
 import stat
 import subprocess
@@ -24,7 +25,7 @@ sys.path.insert(0, str(REPO))
 
 from bga import run_store
 from tests.capture_cells import FULL_LOG, KEEPER, Cell, tagged, until
-from tools import bga_snapshot, bst_run_wrapped, capture_owner, process_tree
+from tools import bga_snapshot, bst_run_wrapped, capture_owner, process_tree, stdio_sink
 from tools import bst_native_build_tracer as tracer
 
 FIRST_LINE = re.compile(r"^\[wrapper\]\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3}\] INFO: Executing command: (.*)$")
@@ -653,22 +654,35 @@ def test_what_reads_a_bst_that_leads_its_group_is_not_told_with_it(tmp_path):
         assert pathlib.Path(f"{cell.mark}.reader").read_text() == "x"
 
 
-@pytest.mark.parametrize("terminal", [(), (1,), (2,), (1, 2)], ids=["none", "stdout", "stderr", "both"])
-@pytest.mark.parametrize("group, hears", [(0, False), (1, False), (0, True)], ids=["its group", "another", "hears"])
-def test_a_bst_by_its_path_is_looked_after_only_off_a_terminal(monkeypatch, terminal, group, hears):
-    """On one a SIGINT is a question, and the jobs `bst` stops for it stay stopped when nobody answers."""
+@pytest.mark.parametrize("sig", [2, 15])
+@pytest.mark.parametrize("group", [0, 1], ids=["its group", "another"])
+@pytest.mark.parametrize("hears", [False, True], ids=["deaf", "hears"])
+@pytest.mark.parametrize(
+    "step, came, terminal",
+    [("build", 2, 0), ("build", 2, 1), ("--on-error quit build", 2, 0), ("build", 15, 1), ("show build", 2, 0)],
+)
+def test_who_a_stop_looks_after_by_its_path(monkeypatch, sig, group, hears, step, came, terminal):
+    """At a Ctrl-C on a terminal none, as on main: who pressed it is asked, and answers."""
     proc = subprocess.Popen(["sleep", "50"], start_new_session=True)
     try:
-        row = process_tree.Row(proc.pid, proc.pid, "S", 1, 7, "bst")
-        monkeypatch.setattr(bst_run_wrapped.stdio_sink, "is_terminal", lambda fd: fd in terminal)
+        row, both = process_tree.Row(proc.pid, proc.pid, "S", 1, 7, "bst"), {(99999, 7)}
         monkeypatch.setattr(bst_run_wrapped.os, "getpgid", lambda _pid: proc.pid + group)
         monkeypatch.setattr(process_tree, "scan", lambda: {99999: row})
         monkeypatch.setattr(process_tree, "runs", lambda _pid, name: name == "/bst")
         monkeypatch.setattr(process_tree, "disposes", lambda _pid, _sig, how: how == ("SigCgt" if hears else "SigIgn"))
-        stop = bst_run_wrapped._Stop(proc, print, capture_owner.Owner(), list)
-        stop.group = proc.pid
+        monkeypatch.setattr(process_tree, "words", lambda _pid: [b"python3", b"-sP", b"/x/bst", *step.encode().split()])
+        monkeypatch.setattr(stdio_sink, "is_terminal", lambda fd: bool(terminal) and fd == 2)
+        owner = capture_owner.Owner()
+        owner.seen.append(came)
+        stop = bst_run_wrapped._Stop(proc, print, owner, list)
+        stop.sig = sig
         stop.look()
-        assert stop.by_path == ({(99999, 7)} if not (terminal or group or hears) else set())
+        asks = came == 2 and bool(terminal)
+        first = sig == 2 and "show" not in step and not asks
+        apart = bool(group) and first
+        assert stop.apart == (both if apart else set())
+        assert stop.by_path == (both if apart or not (group or hears or asks) else set())
+        assert stop.stays == (both if first else set())
     finally:
         proc.kill()
         proc.wait()
@@ -1043,6 +1057,100 @@ def test_a_dead_shims_build_is_ended_once_with_stderr_refused(tmp_path, monkeypa
     seen.close()
 
 
+def _word(cell) -> bytes:
+    """What the shim that records says of its build."""
+    return b"".join(path.read_bytes() for path in cell.project.glob(".bga/tmp/*/bst-shim/recorder"))
+
+
+@pytest.mark.parametrize("status", [0, 7])
+def test_a_shim_killed_once_its_bst_has_ended_leaves_the_scripts_status(tmp_path, status):
+    """UX-2962: a job `bst` left holds its output, so the shim still waits there; all of `bst`'s own is in the log."""
+    script = f"#!/bin/sh\nbst build core.bst\nexit {status}\n"
+    with Cell(tmp_path, wrapper=script, CELL_SECONDS="0.3", CELL_LEAVES="77") as cell:
+        cell.start()
+        cell.built()
+        until(lambda: _word(cell) == bst_run_wrapped.READ)
+        os.kill(*_shims(cell), 9)
+        assert cell.wait() == status and GONE not in cell.said()
+        assert cell.ended() == "completed" and "Pipeline Summary" in cell.log.read_text()
+        assert cell.left() == {} and "sleep (" in cell.said()
+
+
+def test_the_pipes_end_says_that_all_is_read_too(tmp_path, monkeypatch):
+    """UX-2962: nothing holds it, as after most builds; before the log's last lines."""
+    told = []
+    (tmp_path / "bst").write_text("#!/bin/sh\necho the summary\n")
+    (tmp_path / "bst").chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
+
+    def body():
+        with open(tmp_path / "log", "w+", encoding="utf-8") as out:
+            capture_owner.current().all_read = lambda: told.append((tmp_path / "log").read_text())
+            return bst_run_wrapped.run_wrapped(str(tmp_path), ["bst", "build", "core.bst"], out)
+
+    assert capture_owner.entry(body) == 0
+    assert "the summary" in told[-1] and "Return code" not in told[-1]
+
+
+def test_a_shim_killed_over_output_it_has_not_read_is_a_cut_build(tmp_path):
+    """`bst` has ended, and what its shim echoes to is full: the rest is in the pipe."""
+    script = "#!/bin/bash\nbst build core.bst 2>&1 | { sleep 6; cat > /dev/null; }\nexit 0\n"
+    with Cell(tmp_path, wrapper=script, CELL_SECONDS="0.1", CELL_LINES="300") as cell:
+        cell.start()
+        until(cell.ended)
+        time.sleep(1)
+        assert _word(cell) == bst_run_wrapped.HOLDS
+        os.kill(*_shims(cell), 9)
+        assert cell.wait() == 1 and GONE in cell.said()
+        assert "Pipeline Summary" not in cell.log.read_text() and cell.left() == {}
+
+
+@pytest.mark.parametrize("wrote", [b"whole\n", b"half", b""])
+@pytest.mark.parametrize("ended", [True, False])
+def test_all_is_read_once_bst_ended_and_the_pipe_is_empty(wrote, ended):
+    reader, writer = os.pipe()
+    os.write(writer, wrote)
+    proc = subprocess.Popen(["true"] if ended else ["sleep", "50"])
+    until(lambda: not ended or bst_run_wrapped._Unreaped(proc).poll() is not None)
+    lines, told = [], []
+
+    def all_read():
+        told.append(list(lines))
+        os.close(writer)
+
+    end = threading.Timer(5 if ended and wrote != b"half" else 1, lambda: told or os.close(writer))
+    end.start()
+    owner = capture_owner.Owner()
+    owner.all_read, look = all_read, bst_run_wrapped._look_for_the_end
+    with open(reader, "rb") as stream:
+        bst_run_wrapped._read_to_eof(stream, owner, lines.append, bytearray(), lambda poller: look(proc, owner, poller))
+    end.join()
+    assert proc.returncode is None, "its number is still its own"
+    proc.kill()
+    proc.wait()
+    assert lines == [wrote.decode().strip()] * bool(wrote)
+    assert told == ([lines] if ended and wrote != b"half" else [])
+
+
+def test_what_came_as_bst_ended_is_read_first():
+    """After the poll that found nothing."""
+    reader, writer = os.pipe()
+    proc, told = subprocess.Popen(["true"]), []
+    until(lambda: bst_run_wrapped._Unreaped(proc).poll() is not None)
+    owner, poller = capture_owner.Owner(), select.poll()
+    owner.all_read = lambda: told.append(1)
+    poller.register(reader, select.POLLIN)
+    os.write(writer, b"the summary")
+    bst_run_wrapped._look_for_the_end(proc, owner, poller)
+    assert told == []
+    os.read(reader, 99)
+    bst_run_wrapped._look_for_the_end(proc, owner, poller)
+    assert told == [1]
+    proc.wait()
+    os.close(reader)
+    os.close(writer)
+
+
 @pytest.mark.parametrize("call", ["open", "flock"])
 def test_a_shim_whose_lock_is_refused_is_not_taken_for_a_dead_one(tmp_path, monkeypatch, call):
     """NFS may refuse one; a build is ended only over a lock that was held."""
@@ -1180,7 +1288,7 @@ def test_a_sigterm_just_before_the_lapse_is_noted_is_the_outer_captures_too(grac
 
     quiet = lambda *_args: None
     stop = types.SimpleNamespace(owner=owner, unanswerable=quiet, say=quiet, signal=quiet, ended=ended)
-    assert bst_run_wrapped._Stop.by_itself(stop, grace, b"") is False
+    assert "sending SIGTERM" in bst_run_wrapped._Stop.by_itself(stop, grace, b"")
     assert (owner.presses > owner.delivered) is pressed
 
 

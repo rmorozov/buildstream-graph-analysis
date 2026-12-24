@@ -2497,7 +2497,13 @@ by `tests/unit/test_the_exit_table_derives_from_the_codes.py`.
   measured). A `bst` that writes to your terminal itself (no `--wrapped-log`
   or `--run-dir`) asks what to do at a Ctrl-C, and gets `SIGTERM` instead when
   the terminal closed or a `SIGTERM` came, since nobody is there to answer;
-  under `bst --no-interactive` it never asks, and gets `SIGINT` as ever.
+  under `bst --no-interactive` it never asks, and gets `SIGINT` as ever. A
+  `bst` that a wrapper runs by its full path asks too: where a `SIGTERM` came bga
+  answers with a second `SIGINT`, which ends the build with its summary, and jobs
+  that an unanswered question left stopped are ended with the capture
+  (`UX-3232`). Off a terminal such a `bst build` is
+  told of a Ctrl-C under `timeout` or `set -m` too, where the wrapper's own
+  signal does not reach it (`UX-3231`).
 
 This table is `bga`'s own codes; `bga snapshot` does not map into it for
 the wrapped build's outcome (line 194 above) — a `bst` that dies at

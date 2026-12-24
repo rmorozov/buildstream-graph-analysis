@@ -48,6 +48,15 @@ $ tail -n +9 docs/audits/directions-arguments.md | diff - <(the old text, its re
 Every Direction keeps its number, its `Serves:` roles and its status word. The numbered rules that code comments cite (Direction 15's
 seven, Direction 20's six) keep their numbers.
 
+```text
+$ python -m pytest -q tests/unit/test_the_directions_are_in_order.py \
+    tests/unit/test_every_direction_names_its_reader.py \
+    tests/unit/test_the_real_core_reading_cites_a_reproducible_run.py
+33 passed in 1.30s
+$ make push-check
+6813 passed, 45 skipped, 7 warnings in 153.25s (0:02:33)
+```
+
 ### Mutations verified red and reverted (3)
 
 | # | mutation | reddened |

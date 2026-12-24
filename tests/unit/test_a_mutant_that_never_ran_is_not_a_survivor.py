@@ -38,10 +38,10 @@ def guards(tmp_path):
     return run, red
 
 
-def _baseline(workers):
+def _baseline(workers, seconds=None, run="stats"):
     """The flags `mutmut` is really given, read from the configuration `run_module` writes."""
-    config = dev_mutation._mutmut_config("tools/a.py", ["test_a.py"], workers)
-    line = next(line for line in config.splitlines() if line.startswith("pytest_add_cli_args_stats_run"))
+    config = dev_mutation._mutmut_config("tools/a.py", ["test_a.py"], workers, seconds)
+    line = next(line for line in config.splitlines() if line.startswith(f"pytest_add_cli_args_{run}_run"))
     return dev_mutation.json.loads(line.split(" = ", 1)[1])
 
 
@@ -66,6 +66,41 @@ def test_a_second_baseline_keeps_what_the_first_recorded(guards):
     red.write_text("test_a.py::test_other\n")
     run(*_baseline(0))
     assert "test_a.py::test_other" in red.read_text().splitlines()
+
+
+def test_the_second_run_passes_over_a_file_that_does_not_import(guards):
+    run, _ = guards
+    done = run(*_baseline(0, run="clean"))
+    assert done.returncode == 0 and "2 tests collected" in done.stdout, done.stdout
+
+
+@pytest.mark.parametrize("workers", [0, 2])
+def test_guards_out_of_time_are_listed_and_the_mutants_still_run(guards, workers):
+    """`bga/cli.py`'s 229 guard files took all of its 20 min, and no mutant ran."""
+    run, red = guards
+    (red.parent / "test_b.py").unlink()
+    (red.parent / "test_a.py").write_text("def test_1():\n    assert 0\n\n\ndef test_2():\n    assert 0\n")
+    late = red.parent / dev_mutation_baseline.LATE
+    assert run(*_baseline(workers, seconds=3600)).returncode == 0 and not late.exists()
+    red.unlink()
+    done = run(*_baseline(workers, seconds=0.003))
+    assert done.returncode in (0, 5), done.stdout
+    assert sorted(late.read_text().splitlines()) == ["test_a.py::test_1", "test_a.py::test_2"]
+    assert not red.exists(), "neither ran"
+
+
+def test_the_guards_run_quickest_first(monkeypatch, tmp_path):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "ci_reference.json").write_text('{"files": {"a": 9, "b": 1}}')
+    monkeypatch.setattr(dev_mutation, "REPO", tmp_path)
+    assert '["new", "b", "a"]' in dev_mutation._mutmut_config("tools/a.py", ["a", "b", "new"], 2)
+
+
+def test_the_copy_has_every_file_of_the_tree_s_root():
+    """A copy without the `Makefile` failed a guard at import in five modules of eleven."""
+    git = subprocess.run(["git", "ls-files"], cwd=REPO, capture_output=True, text=True, check=True).stdout.splitlines()
+    root = {name for name in git if "/" not in name} - {"pyproject.toml"}  # `mutmut` copies that one itself
+    assert root and root <= set(dev_mutation.ALSO_COPY), root - set(dev_mutation.ALSO_COPY)
 
 
 @pytest.fixture
@@ -101,7 +136,7 @@ def test_an_unrun_mutant_is_unread_and_no_survivor(module_run):
     )
     assert got["survivors"] == [("tools.a.x_f__mutmut_2", "survived")]
     assert (got["total"], got["read"], got["red"]) == (3, 2, ["tests/unit/test_a.py::test_git"])
-    assert dev_mutation.render_reading(got) == "| `tools/a.py` | 2 of 3 (stopped) | 1 | 1 | 1 | 1 |\n"
+    assert dev_mutation.render_reading(got) == "| `tools/a.py` | 2 of 3 (stopped) | 1 | 1 | 1 | 1 | 0 |\n"
 
 
 def test_a_module_mutmut_gave_up_on_says_why_instead_of_filing_every_mutant(module_run):

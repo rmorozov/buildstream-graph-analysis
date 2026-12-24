@@ -59,10 +59,17 @@ whole command                                                                20 
 bga/correlate.py, 51 guard files: its run before the mutants, now whole    aborted      4 min 37 s, 11 left out
 ```
 
-`python3 -m pytest tests/unit/test_a_mutant_that_never_ran_is_not_a_survivor.py`: 8 passed.
+`python3 -m pytest tests/unit/test_a_mutant_that_never_ran_is_not_a_survivor.py`: 13 passed.
 
 Mutations, each red: stop at the first red; stop at a file that does not import; the first run exiting red; a red test not left out; a second
 record forgetting the first; `not checked` counted a survivor; "no guard calls the module" ignored; every guard name spelled out.
+
+The first trial on GitHub's runners (run 51556062792, 25 min a shard) read 4 of 11 modules in whole or nearly. Five stopped because the second
+run, which only collects, met a guard file that reads the `Makefile` as it is imported, and the copy had none. `bga/cli.py` (229 guard files) and
+`bga/findings.py` (84) spent their 20 min on their guards. So every file of the tree's root is copied, the second run passes over a file that
+does not import, and the guards get a third of a module's time, quickest first, 60 s a test at most; the row says how many were not reached.
+Mutations, each red: the second run stopped by that file; no clock; a late test run after all; a clock that never ends; the guards in name order;
+no `Makefile` in the copy.
 
 `no tests` means that no guard calls the function in its own process; a function reached only through a command a guard starts reads so too.
 A row now spells five guards and counts the rest. `test_classify_names_every_verdict_mutmut_3_7_can_print` moved with the claim: it held that a

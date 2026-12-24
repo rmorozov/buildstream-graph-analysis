@@ -51,7 +51,11 @@ CACHE = REPO / ".mutmut-cache"
 # `parents[N]` computed from a file now one directory deeper. Cheap:
 # the whole tree is 26 MB (`du -sh --exclude=.git .`, this container).
 SOURCE_PATHS = (".claude", ".github", "bga", "docs", "examples", "tests", "tools")
-ALSO_COPY = (".pymarkdown.json", "CLAUDE.md", "README.md", "REVIEW.md", "CHANGELOG.md")
+ALSO_COPY = (
+    *(".git-blame-ignore-revs", ".gitattributes", ".gitignore", ".node-version", ".pymarkdown.json"),
+    *("AGENTS.md", "CHANGELOG.md", "CLAUDE.md", "LICENSE", "Makefile", "README.md", "REVIEW.md"),
+    *("eslint.config.js", "requirements.lock", "setup.py"),
+)
 
 _RESULT_RE = re.compile(r"^\s*(\S+): (\S.*\S|\S)\s*$")
 #: A mutant `mutmut` calls "killed" is the only status a guard is known
@@ -62,9 +66,12 @@ _RESULT_RE = re.compile(r"^\s*(\S+): (\S.*\S|\S)\s*$")
 _CAUGHT = {"killed"}
 #: Verdicts that say the mutant never ran to an end: neither caught nor a survivor (`UX-3380`).
 _UNREAD = {"not checked", "check was interrupted by user"}
-#: What the stats run takes beside the guards: every core, no stop at the first red. The clean run after it only
-#: collects: it would run the same guards again, 4.7 min for the 51 of `bga/correlate.py`.
+#: What both runs before the mutants take beside the guards. The second only collects: it would run the guards again,
+#: 4.7 min for the 51 of `bga/correlate.py`.
 _BASELINE = ("--maxfail=0", "--continue-on-collection-errors", "--bga-baseline")
+#: The share of a module's time its guards get before the first mutant, and the longest one test may take there.
+GUARDS_SHARE = 1 / 3
+TEST_S = 60
 #: How long `mutmut` has to stop its workers once its time is up.
 GRACE_S = 30
 #: A module is started with this much left or not at all: its guards all run once before the first mutant.
@@ -123,16 +130,24 @@ def guards_for(module):
     return dt.naming(selected, why)
 
 
-def _mutmut_config(module, guards, workers):
-    baseline = json.dumps(["-n", str(workers), *_BASELINE])
+def _quickest_first(guards):
+    """`guards` by the seconds CI measured each at, so a run out of time has run the most of them."""
+    path = REPO / "tests" / "ci_reference.json"
+    seconds = json.loads(path.read_text(encoding="utf-8"))["files"] if path.exists() else {}
+    return sorted(guards, key=lambda guard: (seconds.get(guard, 0), guard))
+
+
+def _mutmut_config(module, guards, workers, seconds=None):
+    clock = [] if seconds is None else [f"--bga-seconds={seconds * GUARDS_SHARE:g}"]
+    baseline = json.dumps(["-n", str(workers), f"--timeout={TEST_S}", *clock, *_BASELINE])
     return (
         "\n\n[tool.mutmut]\n"
         f"source_paths = {json.dumps(list(SOURCE_PATHS))}\n"
         f"only_mutate = {json.dumps([module])}\n"
-        f"pytest_add_cli_args_test_selection = {json.dumps(guards)}\n"
+        f"pytest_add_cli_args_test_selection = {json.dumps(_quickest_first(guards))}\n"
         f"pytest_add_cli_args = {json.dumps(['-p', 'tools.dev_mutation_baseline'])}\n"
         f"pytest_add_cli_args_stats_run = {baseline}\n"
-        f"pytest_add_cli_args_clean_run = {json.dumps(['--collect-only'])}\n"
+        f"pytest_add_cli_args_clean_run = {json.dumps(['--collect-only', *_BASELINE])}\n"
         "use_git_change_detection = false\n"
         f"also_copy = {json.dumps(list(ALSO_COPY))}\n"
     )
@@ -187,13 +202,14 @@ def _measured(said, results):
 
 
 def run_module(module, max_children, seconds=None):
-    """One module's mutation run: `{module, guards, total, read, survivors, counts, red, why}`.
+    """One module's mutation run: `{module, guards, total, read, survivors, counts, red, late, why}`.
 
     `survivors`: `(mutant, status)` for every mutant that ran and no
     guard is known to have killed. When no guard calls the module at
     all `mutmut` stops early with no verdict, and each mutant is then
     a survivor with `no tests`. `red`: the tests left out
-    because the unmutated copy fails them. `why`: `mutmut`'s last line
+    because the unmutated copy fails them, `late` the ones it had no
+    time for. `why`: `mutmut`'s last line
     when it left a mutant unread.
     """
     guards = guards_for(module)
@@ -205,19 +221,21 @@ def run_module(module, max_children, seconds=None):
         "survivors": [],
         "counts": {},
         "red": [],
+        "late": [],
         "why": "",
     }
     if not guards:
         return run
 
     original = PYPROJECT.read_text(encoding="utf-8")
-    PYPROJECT.write_text(original + _mutmut_config(module, guards, max_children), encoding="utf-8")
+    PYPROJECT.write_text(original + _mutmut_config(module, guards, max_children, seconds), encoding="utf-8")
     _clean()
-    red = MUTANTS_DIR / dev_mutation_baseline.RED
     try:
         said = _mutate([sys.executable, "-m", "mutmut", "run", "--max-children", str(max_children)], seconds)
         results = _run([sys.executable, "-m", "mutmut", "results", "--all", "true"]).stdout
-        run["red"] = red.read_text(encoding="utf-8").splitlines() if red.exists() else []
+        for key, name in (("red", dev_mutation_baseline.RED), ("late", dev_mutation_baseline.LATE)):
+            kept = MUTANTS_DIR / name
+            run[key] = kept.read_text(encoding="utf-8").splitlines() if kept.exists() else []
     finally:
         PYPROJECT.write_text(original, encoding="utf-8")
         _clean()
@@ -249,7 +267,7 @@ def render_reading(run):
     why = f" ({run['why'][:120]})".replace("|", "/") if run.get("why") else ""
     return (
         f"| `{run['module']}` | {run.get('read', 0)} of {run.get('total', 0)}{why} | {counts.get('caught', 0)} "
-        f"| {len(run['survivors'])} | {len(run['guards'])} | {len(run.get('red', []))} |\n"
+        f"| {len(run['survivors'])} | {len(run['guards'])} | {len(run.get('red', []))} | {len(run.get('late', []))} |\n"
     )
 
 
@@ -335,8 +353,8 @@ def write_ledger(date, runs, dry_run=False, left=()):
     total_survivors = sum(len(r["survivors"]) for r in runs)
     read = sum(1 for r in runs if r.get("read"))
     body = f"\n## {date}\n\n"
-    body += "| module | mutants read | killed | survivors | guard files | tests red unmutated, left out |\n"
-    body += "|---|---|---|---|---|---|\n"
+    body += "| module | mutants read | killed | survivors | guard files | tests red unmutated, left out | tests not reached |\n"
+    body += "|---|---|---|---|---|---|---|\n"
     body += "".join(render_reading(r) for r in runs) + "\n"
     body += "| module | mutant | the guard that should have caught it |\n"
     body += "|---|---|---|\n"

@@ -5,8 +5,14 @@ stop before the first. The run before the mutants (`--bga-baseline`) records the
 them out.
 """
 
+import time
+
+import pytest
+
 #: In the copy's own root, which every pytest `mutmut` starts has as its rootdir.
 RED = "red-in-the-copy.txt"
+#: The tests the run before the mutants had no time for: they reach no function, so no mutant is read with them.
+LATE = "not-reached.txt"
 
 
 def _known(root):
@@ -16,6 +22,7 @@ def _known(root):
 
 def pytest_addoption(parser):
     parser.addoption("--bga-baseline", action="store_true", help="record the red tests and exit 0")
+    parser.addoption("--bga-seconds", type=float, default=0, help="start no test after this long (0: no limit)")
 
 
 class _Recorder:
@@ -38,7 +45,23 @@ class _Recorder:
             session.exitstatus = 0
 
 
+class _Clock:
+    def __init__(self, root, seconds):
+        self.late = root / LATE
+        self.end = time.monotonic() + seconds
+
+    @pytest.hookimpl(tryfirst=True)
+    def pytest_runtest_protocol(self, item):
+        if time.monotonic() < self.end:
+            return None
+        with self.late.open("a", encoding="utf-8") as out:
+            out.write(f"{item.nodeid}\n")
+        return True
+
+
 def pytest_configure(config):
+    if seconds := config.getoption("--bga-seconds"):
+        config.pluginmanager.register(_Clock(config.rootpath, seconds), "bga-mutation-clock")
     if config.getoption("--bga-baseline") and not hasattr(config, "workerinput"):
         config.pluginmanager.register(_Recorder(config.rootpath), "bga-mutation-recorder")
 

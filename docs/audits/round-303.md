@@ -58,7 +58,7 @@ libnghttp3 c-ares capnproto cunit doctest extra-cmake-modules fmtlib gflags high
 opus spirv-headers utf8cpp vulkan-headers libfyaml brotli pahole libmysofa spirv-tools taglib wildmidi gpgmepp ccache
 ```
 
-The year is read on a freedesktop-sdk checkout at `f8cc386b45a0d7f6d5bfdcbe649c519ba347f03c`, with each run's directories unpacked from the `PAIR:` lines
+The year is read on `freedesktop-sdk@f8cc386b45a0d7f6d5bfdcbe649c519ba347f03c`, with each run's directories unpacked from the `PAIR:` lines
 of its job log. `components/` and `.bst` are cut from the list of moved elements:
 
 ```text

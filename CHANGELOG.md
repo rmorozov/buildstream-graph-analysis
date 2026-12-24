@@ -114,6 +114,8 @@ Under `--jobserver`, a Python build (`pyproject`) shares the pool too (`UX-3064`
 maturin or setuptools-rust started one job per core and more, whatever else was building. With a ninja in the sandbox, a `make`
 that `setup.py` starts runs in parallel as well; `jobserver-auth: off` on the element keeps it out. `--diagnose` no longer fails a
 step when its record cannot be written (`UX-3161`), and `--wrapper-dir-mode replace` no longer stops a make older than 4.4 (`UX-3184`).
+A `cargo` element with `CARGO_BUILD_JOBS=1` runs one `rustc` at a time again (`UX-3362`). Where a project's own `build-root` gives every
+element one name, as in freedesktop-sdk, each sandbox's own make version decides its auth, not the first one's (`UX-3360`).
 
 A sandbox that joined the pool gets recc's `RECC_USE_JOBSERVER` empty (`UX-3181`): with a project's own `1`, recc gave its
 token back while `buildbox-casd` still compiled on the same host, 13 compilers on 4 slots. Outside the pool it is kept.
@@ -138,12 +140,14 @@ A second build into one `--run-dir` no longer leaves the last build's files as i
 begun, the new ones are renamed into place when all are written, and nothing is written through a link there. A Ctrl-C that a helper
 thread would have taken is acted on at once (`UX-2964`), and the out-of-memory note asks for a signal 9 (`UX-3083`).
 One Ctrl-C on a capture inside a capture no longer kills, in a rare case, a `bst` that is still ending (`UX-3433`, `UX-3434`).
+Where a project sets its own `build-root`, a sandbox whose element's START line `bst` printed a second late keeps its element (`UX-3426`).
 
-A capture of a script that runs `bst` by its full path stops cleanly. With its output in a file or a pipe, under `timeout` or `set -m` that `bst` now hears it
-and prints its summary, where it was killed after the whole grace, 300 s by default (`UX-3231`). On a terminal a Ctrl-C is
-BuildStream's own question, as before. No job stays frozen after it, and a `SIGTERM` ends the build at once with its summary, that question
-answered by bga (`UX-3232`). A stderr that nobody reads holds a stop for seconds, not for ever (`UX-3230`). A build that had finished keeps exit 0 when its recorder is killed just after (`UX-2962`), and a Ctrl-C that Python
-drops, in a rare moment, is raised again (`UX-3432`).
+A capture of a script that runs `bst` by its full path stops cleanly. With its output in a file or a pipe, under `timeout` or `set -m`
+that `bst` now hears it and prints its summary, where it was killed after the whole grace, 300 s by default (`UX-3231`). On a terminal a
+Ctrl-C is BuildStream's own question, as before. No job stays frozen after it, and a `SIGTERM` ends the build at once with its summary,
+that question answered by bga (`UX-3232`). A stderr that nobody reads holds a stop for seconds, not for ever (`UX-3230`). A build that had
+finished keeps exit 0 when its recorder is killed just after (`UX-2962`), and a Ctrl-C that Python drops, in a rare moment, is raised
+again (`UX-3432`).
 
 Sandboxes that shared a process id, as on a host whose pids come round again, are reported as the elements they were
 (`UX-3200`); one that cannot be told apart is counted as unmapped in the token table and listed as uncovered in declared against used (`UX-3088`).
@@ -279,6 +283,15 @@ the host's cores (`UX-3226`). An hour-long figure in `whatif`'s edge answer read
 `correlate`'s restructuring replay, and the `analyze` step that leads with it, now move the edges to runtime-depends
 under `whatif`'s gates, where they waited on build edges alone: printed figures can change on a graph with runtime
 dependencies, or where a build behind a moved edge's successor waits for its predecessor only through it.
+
+`bga blast ELEMENT` counts the elements whose cache key the change moves, not all that wait for it (`UX-3414`), and so do the
+reach figures of `analyze` and the page; JSON gains `rebuild_count`, and `top_blast_radius` and `weighted_duration_us` follow it.
+Where a graph has runtime edges, a script that reads `blast_count` or `weighted_duration_us` sees smaller numbers than before, and
+where no change rebuilds another element, `top_blast_radius` and `blast_radius_ranked_by` are absent.
+`bga compare` gives a direction only where the unchanged elements' scatter allows one, and says what size of change would not
+show (`UX-3415`): fewer verdicts on short builds, a gate's exit code as it was. The worth of removing `notparallel` stops at
+the host's cores (`UX-3418`), `sweep` proposes no more builders than the `Builders:` line (`UX-3419`), and `bga whatif
+--drop-edge` leads with the edge as a runtime one, deleting it second (`UX-3422`).
 
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 interface-churn/v1 junction-cost/v1 moves/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1

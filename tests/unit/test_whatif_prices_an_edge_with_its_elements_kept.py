@@ -2,6 +2,7 @@
 
 import json
 import pathlib
+import re
 import shutil
 
 import pytest
@@ -41,8 +42,7 @@ def test_the_two_commands_give_one_figure_for_correlates_edges(capsys):
     edges, correlates = _restructuring(capsys)
     projected, said = _whatif(capsys, edges)
     assert len(projected["pruned"]) == 8 and projected["kept_elements_us"] == correlates == 19_050_000
-    line = "  If those 8 elements must still be built (each edge moved to runtime-depends, not deleted): 19.1 s."
-    assert said.splitlines()[said.splitlines().index(line) - 1].startswith("  Replayed makespan: 43.2 s -> 3.1 s")
+    assert "  As runtime edges: 43.2 s -> 19.1 s (-55.9%); all 11 elements still built" in said
     spoken = _say(capsys, "correlate", RUN, PLANE2)
     assert (
         "Replaying this run with those edges moved to runtime-depends, every element still built — same durations, "
@@ -56,19 +56,19 @@ def test_with_an_element_fixed_the_kept_figure_is_replayed_with_it_fixed(capsys)
     edges, _ = _restructuring(capsys)
     projected, said = _whatif(capsys, edges, "--element", "core.bst")
     assert "core.bst" in projected["pruned"] and projected["kept_elements_us"] == 14 * S
-    assert "(each edge moved to runtime-depends, not deleted): 14.0 s.\n" in said
+    assert re.search(r"As runtime edges with the fixes above: .+? -> 14\.0 s ", said), said
 
 
 def test_one_pruned_element_is_that_element(capsys):
     projected, said = _whatif(capsys, [("lib-f.bst", "app.bst")])
-    assert projected["pruned"] == ["lib-f.bst"] and "  If that element must still be built (" in said
+    assert projected["pruned"] == ["lib-f.bst"] and ", and 1 element is no longer built\n" in said
 
 
 @pytest.mark.parametrize("edges", [INTO_THE_TARGET, AMONG_LIBRARIES], ids=["into-the-target", "among-libraries"])
 def test_a_drop_that_prunes_nothing_prints_no_second_figure(capsys, edges):
     projected, said = _whatif(capsys, edges)
     assert not projected["pruned"] and "kept_elements_us" not in projected
-    assert "must still be built" not in said
+    assert "As runtime edges" not in said and "  Replayed makespan: 43.2 s -> " in said
 
 
 def _write_run(root, builds, edges, runtime=()):
@@ -96,7 +96,7 @@ def test_a_moved_edge_still_holds_a_consumer_back_through_the_runtime_closure(tm
     )
     projected, said = _whatif(capsys, [("p.bst", "s.bst")], run=run)
     assert projected["pruned"] == ["p.bst"] and projected["kept_elements_us"] == 11 * S
-    assert "  If that element must still be built (each edge moved to runtime-depends, not deleted): 11.0 s.\n" in said
+    assert re.search(r"  As runtime edges: \S+ s -> 11\.0 s ", said), said
 
 
 def _behind_a_runtime_dependency(root, seconds=25):
@@ -122,7 +122,7 @@ def test_behind_a_runtime_dependency_the_three_commands_start_from_one_baseline(
     assert "finishes in 25.0 s against 49.1 s: 24.1 s less\n" in block
     projected, said = _whatif(capsys, edges, run=run)
     assert projected["baseline_makespan_us"] == 49_150_000 and projected["kept_elements_us"] == correlates == 25 * S
-    assert "(each edge moved to runtime-depends, not deleted): 25.0 s.\n" in said
+    assert "  As runtime edges: 49.1 s -> 25.0 s " in said
     assert f"bga whatif {run} --drop-edge " in block
     lead = "worth 24.1 s: as runtime edges, 49.1 s becomes 25.0 s"
     assert lead in _say(capsys, "analyze", run, "--plane2", plane2)

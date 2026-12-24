@@ -236,7 +236,10 @@ With an auth in the sandbox, measured on 4 cores with a pool of 2:
 
 A `pyproject` element composes no width, so what it gets follows its sandbox. With a ninja there the auth goes in `MAKEFLAGS`, and a
 `make` its `setup.py` starts then runs in parallel too. With none it goes in `CARGO_MAKEFLAGS`, which cargo reads and make does not.
-A project that sets `CARGO_BUILD_JOBS: "%{max-jobs}"` for every element shows a `notparallel` one as `1`, and that one gets nothing.
+A project that sets `CARGO_BUILD_JOBS: "%{max-jobs}"` for every element shows a `notparallel` one as `1`. A `cargo` element with `1`
+and no other width is pinned: it joins nothing. Where the project composes a width for its make too, the make joins and an empty `CARGO_MAKEFLAGS`
+keeps cargo at one `rustc` (`UX-3362`). A wheel with `1` and no other width gets nothing. In an element of any other kind that joins, a cargo
+told `1` still takes jobs from the pool (`UX-3540`).
 Where a shared `build-root` hides the element's name, its commands (the plugin's `python -mbuild` and `python -minstaller`, with no `make` beside them) say what
 it is. To keep one out, annotate it `jobserver-auth: off`; under a shared `build-root`, where an annotation counts only if every element there
 has it, set `CARGO_BUILD_JOBS: "1"` in its environment if it composes no other width.

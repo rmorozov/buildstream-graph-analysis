@@ -82,11 +82,28 @@ _CONSTRUCTED = (
         },
         "-0.1% (2.4 s faster) than the run before, inside the noise band.",
     ),
+    (
+        {"total_duration_delta_share": 0.104, "deltas": {"total_duration_us": 1.8e6}, "verdict_kind": "host_speed"},
+        "+10.4% (1.8 s slower) than the run before, no change beyond host speed.",
+    ),
+    # `UX-3415`: a wide range hides a change, so the lead says how wide.
+    (
+        {
+            "total_duration_delta_share": -0.061,
+            "deltas": {"total_duration_us": -1.1e6},
+            "verdict_kind": "host_speed",
+            "shift_discount": {"ratio_low": 0.784, "ratio_high": 1.073},
+        },
+        "-6.1% (1.1 s faster) than the run before, no change beyond host speed: the elements that did not change ran "
+        "from 22% shorter to 7% longer, and a change smaller than that does not show.",
+    ),
 )
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-@pytest.mark.parametrize("comparison,sentence", _CONSTRUCTED, ids=["slower-regressed", "faster-inside"])
+@pytest.mark.parametrize(
+    "comparison,sentence", _CONSTRUCTED, ids=["slower-regressed", "faster-inside", "host-speed", "host-speed-ranged"]
+)
 def test_the_sign_and_the_verdict_word_are_the_comparisons(comparison, sentence):
     source = (
         f"import {{ compareLead }} from {json.dumps((REPO / 'bga/viewer/chapters.js').as_uri())};"

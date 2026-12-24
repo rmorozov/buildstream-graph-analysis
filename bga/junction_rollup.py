@@ -6,7 +6,7 @@ deepest prefix only, and every ancestor prefix is a row of its own.
 Built means the element ran a BUILD task in this run; cached is the
 remainder, the convention `cache_effectiveness` already uses.
 A bump's blast is every element behind the prefix, nested ones
-included, plus their downstream closure over every graph edge.
+included, plus every element whose cache key those move.
 """
 
 import re
@@ -45,14 +45,17 @@ def project_name(loaded_from: Optional[str]) -> Optional[str]:
     return match.group(1) if match else None
 
 
-def _downstream(seeds: set, successors: dict) -> set:
-    seen, stack = set(seeds), list(seeds)
+def _rebuilt(seeds: set, successors: dict, consumers: dict) -> set:
+    """`seeds` and every key they move: the build consumers of anything downstream of them, in one walk (UX-3414)."""
+    seen, stack, moved = set(seeds), list(seeds), set(seeds)
     while stack:
-        for nxt in successors.get(stack.pop(), ()):
+        uid = stack.pop()
+        moved.update(consumers.get(uid, ()))
+        for nxt in successors.get(uid, ()):
             if nxt not in seen:
                 seen.add(nxt)
                 stack.append(nxt)
-    return seen
+    return moved
 
 
 def _hit_share(row: dict) -> Optional[float]:
@@ -73,8 +76,11 @@ def compute_by_junction(graph, tasks, critical_path_detail, top_name: Optional[s
     path_us = {row["element_uid"]: row.get("duration_us") or 0 for row in critical_path_detail or []}
     path_total = sum(path_us.values())
     successors: dict[str, list[str]] = {}
+    consumers: dict[str, list[str]] = {}
     for dep in graph.dependencies or []:
         successors.setdefault(dep.predecessor, []).append(dep.successor)
+        if dep.dependency_type != "runtime":
+            consumers.setdefault(dep.predecessor, []).append(dep.successor)
 
     prefixes = {""}
     for uid in uids:
@@ -100,7 +106,7 @@ def compute_by_junction(graph, tasks, critical_path_detail, top_name: Optional[s
                 "build_us": sum(build_us.get(uid, 0) for uid in own),
                 "critical_path_us": on_path,
                 "critical_path_share": on_path / path_total if path_total else None,
-                "bump_blast_elements": len(_downstream(behind, successors)) if prefix else None,
+                "bump_blast_elements": len(_rebuilt(behind, successors, consumers)) if prefix else None,
             }
         )
     return {"graph_elements": len(uids), "critical_path_us": path_total, "rows": rows}

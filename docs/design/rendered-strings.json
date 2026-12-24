@@ -1027,6 +1027,11 @@
   {
     "exception": null,
     "role": "th",
+    "text": "Rebuilds"
+  },
+  {
+    "exception": null,
+    "role": "th",
     "text": "Unweighted depth"
   },
   {
@@ -1383,6 +1388,11 @@
     "exception": null,
     "role": "button",
     "text": "Downstream count"
+  },
+  {
+    "exception": null,
+    "role": "button",
+    "text": "Rebuilds"
   },
   {
     "exception": null,

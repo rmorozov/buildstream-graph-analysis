@@ -23,6 +23,15 @@ def duration(microseconds) -> str:
     return f"{hours} h {minutes} min" if minutes else f"{hours} h"
 
 
+_UNIT_US = {'ms': 1_000, 's': 1_000_000, 'min': 60_000_000, 'h': 3_600_000_000}
+
+
+def as_us(said: str) -> int:
+    """A `duration` string back in microseconds, so printed figures can be added and subtracted."""
+    words = said.split()
+    return sum(round(float(number) * _UNIT_US[unit]) for number, unit in zip(words[::2], words[1::2]))
+
+
 def seconds(value) -> str:
     """`duration` of a value held in seconds."""
     return "none" if value is None else duration(value * 1e6)

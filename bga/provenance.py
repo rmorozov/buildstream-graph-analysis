@@ -561,6 +561,11 @@ def _blast_paths(claim: dict, document: dict) -> tuple[str, ...]:
     return tuple(f"elements.blast_radius[{uid}].downstream_count" for uid in (claim.get("elements") or ()))
 
 
+def _rebuild_paths(claim: dict, document: dict) -> tuple[str, ...]:
+    """`UX-3414`: the same, for the claim that quotes what a change rebuilds."""
+    return tuple(f"elements.blast_radius[{uid}].rebuild_count" for uid in (claim.get("elements") or ()))
+
+
 def _fan_in_paths(claim: dict, document: dict) -> tuple[str, ...]:
     """`UX-681`: the mirror, on the same rule and for the same reason.
 
@@ -994,16 +999,16 @@ _CLAIMS = {
         (),
     ),
     "blast-radius-reach": (
-        _blast_paths,
+        _rebuild_paths,
         _unconditional(
-            "Published for every non-structural element something "
-            "actually depends on. Not a ranking — the "
+            "Published for every non-structural element whose change "
+            "rebuilds another. Not a ranking — the "
             "who-depends-on-me ordering is a different claim and stays "
             "on the scheduler-bound arm — but the answer to the "
             "recipe-author's own question, which is true whichever way "
-            "the build is bound. Elements with no dependents "
+            "the build is bound. Elements whose change rebuilds nothing "
             "are left out rather than listed at zero: a row reading "
-            "\"0 downstream\" answers the question with a number "
+            "\"rebuilds 0\" answers the question with a number "
             "meaning nobody."
         ),
         (),

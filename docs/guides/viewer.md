@@ -214,8 +214,8 @@ Next:
     bga blast layer02/mod001.bst @20260303T091500Z
   layer02/mod001.bst is the first thing to fix, worth 6.6s - this is what changing it rebuilds.
     bga blast layer02/mod001.bst @20260303T091500Z
-  Make the change, then capture it again, with an empty cache as this full run had - run it in /tmp/bga-demo.
-    bga snapshot --fresh-cache -- bst build all.bst
+  Make the change, then capture it again - run it in /tmp/bga-demo.
+    bga snapshot -- bst build all.bst
   Whether it helped, judged against this store's noise - run it in /tmp/bga-demo.
     bga compare @prev @last
 ```

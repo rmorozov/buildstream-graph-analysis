@@ -90,3 +90,29 @@ The helper also skips a run `compare` would refuse for another reason (under hal
 shared, or a moved contract), so `analyze`'s pairing step does too. The `bst build` line carries
 the recorded targets or wrapper, `<target>` only where none is recorded. `--plan` and `bga timeline`
 read a bare stamp as well (`tools/bga_timeline.py`, one line, outside the Decision's files).
+
+### Held by the verifier, fixed
+
+After a SIGINT run the refusal advised a `compare` that said NOT COMPARABLE; "no earlier full run
+is stored" was said of a stored run that could not pair; a stored `graph.json` of `[]` or
+`{"elements": null}` made `analyze @last` and `compare @prev @last` exit 2 (`AttributeError`); the
+capture command dropped the recorded `bst` argv and `--jobserver`.
+
+```text
+Next: the candidate build did not complete, so no comparison with it is a measurement; capture one that completes: bga snapshot --fresh-cache -- bst build all.bst — run it in .../project.
+Next: 20260101T000000Z, the newest earlier full run, did not complete; for one that pairs with this: bga snapshot --fresh-cache -- bst build all.bst — run it in .../project.
+```
+
+`analyze` offers no `compare` when `@last` did not complete. A paired run's `graph.json` and
+`trace.json` are now loaded before it is named. A `run-context.json` that is not an object is
+`IngestionError` (`bga/ingest/loader.py`), and the store listing skips it.
+
+| mutation | reddened |
+|---|---|
+| the moved-contract filter dropped | 1 failed, 34 passed |
+| `shlex.quote` dropped / recorded flags dropped | 1, 1 failed of 35 |
+| incomplete candidate: refusal / helper / `analyze`'s step | 1, 1, 2 failed of 35 |
+| "cannot pair" said as none stored | 6 failed, 29 passed |
+| a malformed graph raised / the trace not read | 5, 2 failed of 35 |
+| the run-context object check / the listing's | 2, 2 failed of 35 |
+| candidate's own moved contracts ignored / "a incremental" | 1, 1 failed of 35 |

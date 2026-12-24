@@ -2026,8 +2026,7 @@ def _execute_compare_and_write(args: argparse.Namespace) -> int:
                 if mismatch.get('next'):
                     print(f"    Next: {mismatch['next']}", file=sys.stderr)
             print(
-                "Pass --allow-mismatch to compare anyway (the comparison is then "
-                "printed with the warning above, as it was before UX-78).",
+                "Pass --allow-mismatch to compare anyway (the comparison is then printed with the warning above).",
                 file=sys.stderr,
             )
             return EXIT_CODE_MISMATCHED_RUNS

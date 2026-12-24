@@ -34,6 +34,7 @@ import collections
 import os
 import shlex
 import statistics
+from types import SimpleNamespace
 from typing import Optional
 
 from . import hostinfo, junction_rollup, sources, sweep_curve
@@ -3702,13 +3703,12 @@ def measure_again_step(run_dir: str, run_mode: Optional[str], targets: list, pro
 
 
 def _store_runs(project: str) -> list[tuple]:
-    """`(stamp, run_context)` per run in the store, oldest first.
+    """`(stamp, facts)` per run in the store, oldest first; `facts` is `None` where its context cannot be read.
 
     `UX-577`: whether `bga compare @prev @last` is a command or a
     refusal is a fact about the store, not about this run, so it is
     read here rather than baked into the run document. One
-    `run-context.json` per snapshot - the read `UX-296` chose for a
-    band sample, no trace parse - and an unreadable store yields `[]`.
+    `run-context.json` per snapshot, and an unreadable store yields `[]`.
     """
     from . import run_store
     from .ingest.loader import load_run_context
@@ -3724,58 +3724,109 @@ def _store_runs(project: str) -> list[tuple]:
             path = os.path.join(snapshot, 'run', 'run_context.json')
         try:
             context = load_run_context(path)
-        except (OSError, ValueError, KeyError):
-            continue
-        runs.append((os.path.basename(snapshot), context))
+            facts = SimpleNamespace(
+                run_mode=context.run_mode, incomplete_reason=context.incomplete_reason, producer=context.producer
+            )
+        except Exception:  # a stored run of any shape must not break the command reading the store
+            facts = None
+        runs.append((os.path.basename(snapshot), facts))
     return runs
 
 
-def _compare_accepts(project: str, baseline: tuple, candidate: tuple) -> bool:
-    """Whether `compare` would refuse `(stamp, context)` pairs for their elements or their producers' contracts."""
+def a_run(mode: str) -> str:
+    """`a full run`, `an incremental run`."""
+    return f"{'an' if mode == 'incremental' else 'a'} {mode} run"
+
+
+def _unpairable(project: str, run: tuple, candidate: tuple) -> Optional[str]:
+    """Why `compare` would not take `(stamp, facts)` `run` as `candidate`'s baseline, or `None`."""
     from pathlib import Path
 
     from . import producer, run_store
     from .compare import _check_comparability
-    from .ingest.loader import load_graph
+    from .ingest.loader import load_graph, load_trace
 
+    (stamp, facts), (other, theirs) = run, candidate
+    if facts is None or theirs is None:
+        return "cannot be read"
+    if facts.incomplete_reason:
+        return "did not complete"
+    modes = (facts.run_mode, theirs.run_mode)
+    if not {None, 'unknown'} & set(modes) and modes[0] != modes[1]:
+        return f"is {a_run(facts.run_mode)}"
+    if producer.comparison_movement({'producer': facts.producer}, {'producer': theirs.producer}):
+        return "was measured under other published contracts"
     root = run_store.runs_dir(project)
     try:
-        elements = [load_graph(Path(root, stamp, 'run', 'graph.json')).elements for stamp, _ in (baseline, candidate)]
-    except (OSError, ValueError, KeyError):
-        return False
-    moved = producer.comparison_movement(*({'producer': context.producer} for _, context in (baseline, candidate)))
-    return not moved and _check_comparability(*elements) is None
+        sides = [Path(root, name, 'run') for name in (stamp, other)]
+        elements = [load_graph(side / 'graph.json').elements for side in sides]
+        load_trace(sides[0] / 'trace.json')
+        if _check_comparability(*elements) is not None:
+            return "built a different element set"
+    except Exception:  # as above: skipped, never a traceback
+        return "cannot be read"
+    return None
 
 
 def newest_run_of_mode(project: str, mode: str, before_stamp: str) -> Optional[str]:
-    """UX-3224: the newest complete `mode` run older than `before_stamp` that `compare` pairs with it."""
+    """UX-3224: the newest `mode` run older than `before_stamp` that `compare` pairs with it."""
     runs = _store_runs(project)
     candidate = next((run for run in runs if run[0] == before_stamp), None)
+    if candidate and (candidate[1] is None or candidate[1].incomplete_reason):
+        return None
     for run in reversed(runs):
-        stamp, context = run
-        older = stamp < before_stamp and context.run_mode == mode and not context.incomplete_reason
-        if older and (candidate is None or _compare_accepts(project, run, candidate)):
+        stamp, facts = run
+        older = stamp < before_stamp and facts and facts.run_mode == mode and not facts.incomplete_reason
+        if older and (candidate is None or _unpairable(project, run, candidate) is None):
             return stamp
     return None
 
 
-def _pairable_baseline(project: str):
-    """`(prev_mode, last_mode, stamp)` when `@prev @last` would be
-    refused, else `None`.
-
-    `stamp` is `newest_run_of_mode` for `@last`, or `None` when the
-    store holds no such run. `unknown` on either side is not a
-    mismatch, for `_check_run_modes`' reason: it must not be guessed
-    into either bucket.
-    """
+def unpaired_note(project: str, mode: str, before_stamp: str) -> Optional[str]:
+    """Why the newest earlier `mode` run does not pair with `before_stamp`; `None` where none is stored."""
     runs = _store_runs(project)
-    if len(runs) < 2:
+    candidate = next((run for run in runs if run[0] == before_stamp), None)
+    older = [run for run in reversed(runs) if run[0] < before_stamp]
+    for run in older:
+        if run[1] and run[1].run_mode == mode:
+            why = _unpairable(project, run, candidate) if candidate else "cannot be compared with it"
+            return f"{run[0]}, the newest earlier {mode} run, {why}"
+    unread = next((stamp for stamp, facts in older if facts is None), None)
+    return f"the stored run {unread} cannot be read" if unread else None
+
+
+def _compare_step(project: str) -> Optional[dict]:
+    """The `compare` to run once the store holds the next capture, or `None` where none would be a verdict."""
+    runs = _store_runs(project)
+    last = runs[-1] if runs else None
+    if last and (last[1] is None or last[1].incomplete_reason):
         return None
-    (_, prev), (last_stamp, last) = runs[-2], runs[-1]
-    prev_mode, last_mode = prev.run_mode, last.run_mode
-    if prev_mode in (None, 'unknown') or last_mode in (None, 'unknown') or prev_mode == last_mode:
+    why = _unpairable(project, runs[-2], last) if len(runs) > 1 else None
+    if why is None:
+        return {
+            'id': 'compare-with-the-run-before',
+            'reason': f"Whether it helped, judged against this store's noise — run it in {project}.",
+            'argv': ['bga', 'compare', '@prev', '@last'],
+            'follows_from': 'run_instance.run_dir',
+        }
+    mode = last[1].run_mode
+    stamp = newest_run_of_mode(project, mode, last[0])
+    # No earlier run pairs: `measure-again` above is the step that makes one.
+    if not stamp:
         return None
-    return prev_mode, last_mode, newest_run_of_mode(project, last_mode, last_stamp)
+    prev = runs[-2][1]
+    if why.startswith("is "):
+        said = (
+            f"@prev is {a_run(prev.run_mode)} and @last {a_run(mode).removesuffix(' run')} one, which compare refuses"
+        )
+    else:
+        said = f"@prev {why}, so it is no baseline for @last"
+    return {
+        'id': 'compare-with-a-run-that-pairs',
+        'reason': (f"{said} — {stamp} is the newest {mode} run that pairs with it. Run it in {project}."),
+        'argv': ['bga', 'compare', f'@{stamp}', '@last'],
+        'follows_from': 'confidence.run_mode',
+    }
 
 
 def _longest_on_the_path(result) -> Optional[dict]:
@@ -4040,38 +4091,10 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
         # directory, so the project belongs in the sentence, not in a
         # flag the parser does not have.
         #
-        # UX-577: and it is only a command where the store's last two
-        # runs share a run_mode - `UX-78` refuses a full baseline
-        # against an incremental candidate with exit 6, so advising the
-        # pair unconditionally advises a refusal.
-        refused = _pairable_baseline(project)
-        if refused is None:
-            steps.append(
-                {
-                    'id': 'compare-with-the-run-before',
-                    'reason': (f"Whether it helped, judged against this store's noise — run it in {project}."),
-                    'argv': ['bga', 'compare', '@prev', '@last'],
-                    'follows_from': 'run_instance.run_dir',
-                }
-            )
-        else:
-            prev_mode, last_mode, stamp = refused
-            # No run of the candidate's own mode means no pair exists;
-            # `measure-again` above is the step that makes one.
-            if stamp:
-                steps.append(
-                    {
-                        'id': 'compare-with-a-run-that-pairs',
-                        'reason': (
-                            f"@prev is a {prev_mode} run and @last a {last_mode} "
-                            f"one, which compare refuses — {stamp} is the newest "
-                            f"{last_mode} run and pairs with it. Run it in "
-                            f"{project}."
-                        ),
-                        'argv': ['bga', 'compare', f'@{stamp}', '@last'],
-                        'follows_from': 'confidence.run_mode',
-                    }
-                )
+        # UX-577, UX-3224: only where `compare` would give a verdict on the pair it is handed.
+        compare = _compare_step(project)
+        if compare:
+            steps.append(compare)
     return _leading(lead, _one_step_per_command(steps))
 
 

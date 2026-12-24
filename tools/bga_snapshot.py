@@ -1807,6 +1807,8 @@ def _run_measurements(snapshot: str) -> dict:
             context = json.load(handle)
     except (OSError, ValueError):
         return {}
+    if not isinstance(context, dict):
+        return {}
 
     out = {}
     clock = context.get("wall_clock") or {}

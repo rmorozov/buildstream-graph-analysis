@@ -8,7 +8,7 @@ import shutil
 
 import pytest
 
-from bga import cli, findings, run_store
+from bga import cli, findings, producer, run_store
 from tools import bga_timeline
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -18,16 +18,32 @@ ONE, TWO, THREE, FOUR = (f"2026010{day}T000000Z" for day in (1, 2, 3, 4))
 PAIRS = re.compile(r"Next: (\S+) is the newest earlier \w+ run and pairs with this one: (bga .*) — run it in (.*)\.$")
 
 
+BROKEN = {
+    "graph-array": ("graph.json", "[]"),
+    "graph-null": ("graph.json", '{"elements": null}'),
+    "trace-cut": ("trace.json", '{"events": ['),
+    "context-array": ("run-context.json", "[]"),
+}
+
+
 def _run(run, kind):
-    """`run` as a `full`, `incremental`, `failed` full or `elsewhere` (another project's graph) capture."""
+    """`run` as a `full` capture, or the `+`-joined kinds of `BROKEN` and `incremental`, `failed`, `elsewhere`."""
     path = run / "run-context.json"
     context = json.loads(path.read_text(encoding="utf-8"))
-    if kind == "incremental":
+    kinds = kind.split("+")
+    if "stamped" in kinds:
+        context["producer"] = producer.stamp()
+    if "incremental" in kinds:
         context["queue_summary"]["build"] = {"processed": 2, "skipped": 9, "failed": 0}
-    if kind == "failed":
+    if "failed" in kinds:
         context["build_outcome"] = {"failed_elements": ["app.bst"], "failed_count": 1}
+    if "moved" in kinds:
+        context["producer"] = {"tool": "bga", "version": "0.0", "contracts": ["analyze/v1", "host/v1"]}
     path.write_text(json.dumps(context), encoding="utf-8")
-    if kind == "elsewhere":
+    for name, (file, text) in BROKEN.items():
+        if name in kinds:
+            (run / file).write_text(text, encoding="utf-8")
+    if "elsewhere" in kinds:
         for name in ("graph.json", "trace.json"):
             file = run / name
             file.write_text(file.read_text(encoding="utf-8").replace(".bst", "-other.bst"), encoding="utf-8")
@@ -106,27 +122,104 @@ class TestTheRefusalNamesAStoredRun:
         ids=["incremental-candidate", "full-candidate"],
     )
     def test_with_none_stored_the_capture_that_makes_one(self, tmp_path, monkeypatch, capsys, kinds, says):
-        _store(tmp_path, monkeypatch, kinds)
-        assert _next_line(capsys, ["compare", "@prev", "@last"]) == "Next: " + says
+        project = _store(tmp_path, monkeypatch, kinds)
+        assert _next_line(capsys, ["compare", "@prev", "@last"]) == f"Next: {says} — run it in {project}."
 
     def test_a_wrapper_build_is_named_as_it_was_run(self, tmp_path, monkeypatch, capsys):
         project = _store(tmp_path, monkeypatch, ("incremental", "full"))
         context = project / ".bga" / "runs" / TWO / "capture-context.txt"
         context.write_text("command=./build.sh all.bst\n", encoding="utf-8")
         line = _next_line(capsys, ["compare", "@prev", "@last"])
-        assert line.endswith("bga snapshot --fresh-cache -- ./build.sh all.bst"), line
+        assert line.endswith(f"bga snapshot --fresh-cache -- ./build.sh all.bst — run it in {project}."), line
 
     def test_outside_a_store_no_stored_run_is_named(self, tmp_path, monkeypatch, capsys):
         project = _store(tmp_path, monkeypatch, ("full", "incremental", "full"))
         for name, stamp in (("warm", TWO), ("cold", THREE)):
             shutil.copytree(project / ".bga" / "runs" / stamp / "run", tmp_path / name)
         line = _next_line(capsys, ["compare", str(tmp_path / "warm"), str(tmp_path / "cold")])
-        assert line.startswith("Next: no earlier full run is stored; "), line
+        assert line == "Next: for one that pairs with this: bga snapshot --fresh-cache -- bst build all.bst", line
 
     def test_the_helper_answers_only_for_an_earlier_run(self, tmp_path, monkeypatch):
         project = str(_store(tmp_path, monkeypatch, ("incremental", "full", "full")))
         assert findings.newest_run_of_mode(project, "full", TWO) is None
         assert findings.newest_run_of_mode(project, "full", THREE) == TWO
+
+
+CAPTURE = "bga snapshot --fresh-cache -- bst build all.bst"
+
+
+class TestOnlyAPairThatIsAVerdictIsAdvised:
+    def test_an_incomplete_candidate_is_given_no_comparison(self, tmp_path, monkeypatch, capsys):
+        project = _store(tmp_path, monkeypatch, ("full", "incremental", "full+failed"))
+        assert _next_line(capsys, ["compare", "@prev", "@last"]) == (
+            "Next: the candidate build did not complete, so no comparison with it is a measurement; "
+            f"capture one that completes: {CAPTURE} — run it in {project}."
+        )
+        assert findings.newest_run_of_mode(str(project), "full", THREE) is None
+
+    @pytest.mark.parametrize("last", ["full+failed", "incremental+failed", "full+context-array"])
+    def test_analyze_of_an_incomplete_run_advises_none(self, tmp_path, monkeypatch, capsys, last):
+        project = _store(tmp_path, monkeypatch, ("full", last))
+        assert findings._compare_step(str(project)) is None
+
+    @pytest.mark.parametrize(
+        "older, why",
+        [
+            ("full+failed", "did not complete"),
+            ("full+elsewhere", "built a different element set"),
+            ("full+moved", "was measured under other published contracts"),
+            ("full+graph-array", "cannot be read"),
+            ("full+trace-cut", "cannot be read"),
+        ],
+    )
+    def test_a_stored_run_that_cannot_pair_is_said_to_be_stored(self, tmp_path, monkeypatch, capsys, older, why):
+        project = _store(tmp_path, monkeypatch, (older, "incremental+stamped", "full+stamped"))
+        assert _next_line(capsys, ["compare", "@prev", "@last"]) == (
+            f"Next: {ONE}, the newest earlier full run, {why}; for one that pairs with this: {CAPTURE}"
+            f" — run it in {project}."
+        )
+        assert findings.newest_run_of_mode(str(project), "full", THREE) is None
+
+    def test_an_unreadable_context_is_not_none_stored(self, tmp_path, monkeypatch, capsys):
+        _store(tmp_path, monkeypatch, ("full+context-array", "incremental", "full"))
+        line = _next_line(capsys, ["compare", "@prev", "@last"])
+        assert line.startswith(f"Next: the stored run {ONE} cannot be read; "), line
+
+    @pytest.mark.parametrize("broken", sorted(BROKEN))
+    def test_a_malformed_older_run_breaks_no_command(self, tmp_path, monkeypatch, capsys, broken):
+        _store(tmp_path, monkeypatch, (f"full+{broken}", "incremental", "full"))
+        code, out, err = _said(capsys, ["analyze", "@last"])
+        assert code == 0 and f"@{ONE}" not in out, err
+        code, _out, err = _said(capsys, ["compare", "@prev", "@last"])
+        assert "Refusing to compare" in err and code == 6, err
+
+    @pytest.mark.parametrize("prev", ["full+failed", "full+elsewhere"])
+    def test_analyze_passes_over_a_previous_run_that_is_no_baseline(self, tmp_path, monkeypatch, prev):
+        project = _store(tmp_path, monkeypatch, ("full", prev, "full"))
+        step = findings._compare_step(str(project))
+        assert step["argv"] == ["bga", "compare", f"@{ONE}", "@last"], step
+        assert step["reason"].startswith("@prev "), step
+
+    def test_moved_contracts_promise_no_pair_from_one_capture(self, tmp_path, monkeypatch, capsys):
+        _store(tmp_path, monkeypatch, ("incremental+moved", "full+moved"))
+        line = _next_line(capsys, ["compare", "@prev", "@last"])
+        assert "no new capture pairs with this one" in line and "capture both sides again: " in line, line
+
+    def test_the_capture_is_quoted_and_carries_the_recorded_build(self, tmp_path, monkeypatch, capsys):
+        project = _store(tmp_path, monkeypatch, ("incremental", "full"))
+        build = ["bst", "-o", "note", "a b", "build", "--builders", "8", "all.bst"]
+        context = project / ".bga" / "runs" / TWO / "capture-context.txt"
+        context.write_text(
+            f"command={' '.join(build)}\nargv={json.dumps(build)}\njobserver: fifo 4\n", encoding="utf-8"
+        )
+        line = _next_line(capsys, ["compare", "@prev", "@last"])
+        command = line.split(": ", 2)[-1].split(" — ")[0]
+        assert shlex.split(command) == ["bga", "snapshot", "--fresh-cache", "--jobserver", "4", "--", *build], line
+
+    def test_the_refusal_is_in_plain_words(self, tmp_path, monkeypatch, capsys):
+        _store(tmp_path, monkeypatch, ("full", "incremental"))
+        err = _said(capsys, ["compare", "@prev", "@last"])[2]
+        assert "candidate is an incremental run" in err and "UX-" not in err, err
 
 
 class TestABareStampResolves:

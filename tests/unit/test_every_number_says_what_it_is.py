@@ -75,6 +75,8 @@ _GOLDEN_TWIN = pathlib.Path(tempfile.mkdtemp(prefix="bga-golden-twin-")) / "run"
 shutil.copytree(FIXTURES["golden"], _GOLDEN_TWIN)
 # UX-1800: `churn` reads a project's git log, so its sample is a repository built for it.
 _CHURN = churn_project.build(pathlib.Path(tempfile.mkdtemp(prefix="bga-churn-")) / "repo")
+_CHURN.git("tag", "v1")  # one release for `interface-churn` to compare
+_CHURN_RANGE = "HEAD~2.."  # its three commits, less the first
 _CHURN_RUN = churn_project.write_run(_CHURN.root.parent / "run", {"extra.bst": 3, "shared-a.bst": 1})
 
 # The numbers that genuinely cannot resolve a unit, and why. An
@@ -240,6 +242,8 @@ CONTRACT_RUNS = {
     "blast/v2": ["blast", "toolchain.bst", str(FIXTURES["golden"]), "--format", "json"],
     "whatif/v1": ["whatif", str(FIXTURES["macro_micro"]), "--format", "json"],
     "churn/v1": ["churn", str(_CHURN.project), "--run", str(_CHURN_RUN), "--format", "json"],
+    "moves/v1": ["moves", str(_CHURN.project), "--run", str(_CHURN_RUN), "--format", "json"],
+    "interface-churn/v1": ["interface-churn", str(_CHURN.root), _CHURN_RANGE, "**", "--format", "json"],
     "junction-cost/v1": [
         "junction-cost",
         str(FIXTURES["macro_micro"]),

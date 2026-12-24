@@ -44,6 +44,8 @@ NEEDS: dict[str, tuple[str, str]] = {
     "baseline": (COMPARE, "a git remote that holds captures as refs; --candidate, one capture"),
     "doctor": (BEFORE, "nothing, or a project to check too; it builds nothing"),
     "churn": (BEFORE, "a project in git; no `bst`. --run prices it from one capture"),
+    "moves": (BEFORE, "a project in git; no `bst`. --run and --pair add what captures saw"),
+    "interface-churn": (BEFORE, "a git repository, a `--filter=blob:none` clone too; no project"),
     "cache-logs": (BEFORE, "the logs BuildStream kept of past builds on this machine"),
     "jobserver": (BEFORE, "nothing; it checks the shell or sandbox it runs in"),
     "gen-synthetic": (BEFORE, "nothing; it writes made-up captures to learn on"),

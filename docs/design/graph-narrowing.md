@@ -214,7 +214,7 @@ diff. `UX-1811` (open) would fit the tax from `pipeline_overhead`.
 ## 6. Components built twice, tests on and off
 
 *Sections 6 and 7 are read from source (BuildStream 2.8, buildbox 1.4.34,
-LLVM release/22.x), not run.*
+LLVM release/22.x), not run, but for a figure that names its row.*
 
 The same contradiction one level down: tests need more dependencies than the
 library; in the library's key their churn re-keys everything above it, in a

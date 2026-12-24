@@ -1,6 +1,6 @@
 # UX-3229: `whatif` refuses an element's CPU against a wall it zeroed itself
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Found by:** the agent-skills outsider walk, 2026-12-24, main afdd942fc, examples/06 (/mnt/project-files/agent-skills-walk-2026-12-24/) | **Serves:** R1, R3 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Found by:** the agent-skills outsider walk, 2026-12-24, main afdd942fc, examples/06 (/mnt/project-files/agent-skills-walk-2026-12-24/) | **Serves:** R1, R3 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 
@@ -23,6 +23,24 @@ gap: a valid capture is called impossible
 
 The check reads the run's own walls; the combined selection gives one joint result; the refusal names the element in
 words, not by its JSON path.
+
+## Decision
+
+Files: bga/edge_whatif.py, bga/schemas.py, tests/unit/test_whatif_joins_an_element_and_an_edge.py
+Guard: `tests/unit/test_whatif_joins_an_element_and_an_edge.py`
+Mutation: pass the fixed tasks to the refusal; stop skipping fixed heads; drop the Together line; remove the check
+Model: sonnet, high
+
+- **Cause:** confirmed. `project` passes `_gated(..., fixed)` tasks, where a fixed build has finish equal to start, into `_bounded`. `_build_walls` then reads 0 ms. On the run's own walls the same check returns no refusal, for both captures.
+- **Route, three parts:**
+  1. `_bounded` takes the unfixed tasks for the refusal, `_cpu_rates` and `_unattributed_wall`, and the gated tasks for `moved_bound`. `moved_bound` also skips heads in `fixed`; otherwise fixing lib-b and dropping lib-a -> lib-b would report "no CPU rate measured for head lib-b.bst".
+  2. With both flags, the last projection line is the joint result: `  Together: 28.0 s -> 18.0 s (-35.7%), 10.0 s saved.` That is the walk's core plus lib-a -> lib-b; the fixture is 43.2 -> 28.1 s.
+  3. Refusal wording: `Plane 2 gives core.bst 9.6 s of CPU, more than its 10 ms wall on 4 cores can hold`. Give the two bucket sentences the same treatment. Leave the shape refusals' JSON paths: they describe a malformed file.
+- **Files:** `bga/edge_whatif.py`, `bga/schemas.py`. Size ~35.
+- **Schema:** additive `edges.projected.unfixed_makespan_us`, present only with `--element`.
+- **Guard:** `tests/unit/test_whatif_joins_an_element_and_an_edge.py`. It needs a store-shaped copy of the fixture, because `native_report_beside` requires the parent layout. Update the pin at `test_an_edge_what_if_splits_removed_from_moved_work.py:367`.
+- **Mutations:** pass gated tasks to the refusal; stop skipping fixed heads; drop the Together line; remove the plausibility check (the planted impossible `cpu_us` must still be refused).
+- **Inputs:** element only, edge only, both, fixed element is the moved head, impossible CPU.
 
 ## Out of Scope
 

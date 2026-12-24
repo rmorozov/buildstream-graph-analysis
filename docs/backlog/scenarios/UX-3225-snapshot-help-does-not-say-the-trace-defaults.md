@@ -1,6 +1,6 @@
 # UX-3225: `snapshot --help` does not say which trace flags are on by default
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Found by:** the agent-skills outsider walk, 2026-12-24, main afdd942fc, examples/06 (/mnt/project-files/agent-skills-walk-2026-12-24/) | **Serves:** R1 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Found by:** the agent-skills outsider walk, 2026-12-24, main afdd942fc, examples/06 (/mnt/project-files/agent-skills-walk-2026-12-24/) | **Serves:** R1 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 
@@ -21,10 +21,25 @@ gap: the default lives only in a guide
 
 `bga snapshot --help` states each trace flag's default, matching `cli.md`.
 
+## Decision
+
+Files: tools/bga_snapshot.py, tests/unit/test_snapshot_help_states_its_trace_defaults.py
+Guard: `tests/unit/test_snapshot_help_states_its_trace_defaults.py`
+Mutation: remove either phrase; hard-code another default in `_sticky_config`
+Model: sonnet, high
+
+- **Cause:** confirmed, `tools/bga_snapshot.py:695-705`.
+- **Route:** one module constant, `STICKY_DEFAULTS`. `_sticky_config`, `take_snapshot`'s `config.get` fallbacks, `_capture_context` and the help strings all read it.
+  - `--trace-opens`: `Record opened paths. On by default; the last choice is remembered.`
+  - `--trace-spine`: `The ptrace spine's policy. Default auto; the last choice is remembered.`
+- **Files:** `tools/bga_snapshot.py`. Size ~10. cli.md already agrees.
+- **Guard:** `tests/unit/test_snapshot_help_states_its_trace_defaults.py`. Help text against `STICKY_DEFAULTS`, and against what `_sticky_config` returns for a new project.
+- **Mutations:** remove either phrase; hard-code a different default in `_sticky_config`.
+
 ## Out of Scope
 
 Changing the defaults.
 
 ## Acceptance Test
 
-A guard reads the help text and asserts each trace flag's default appears and agrees with the parser's default; removing one reddens it.
+A guard reads the help text and asserts each trace flag's default appears and agrees with what `_sticky_config` applies; removing one reddens it.

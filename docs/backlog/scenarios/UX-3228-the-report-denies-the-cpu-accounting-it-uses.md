@@ -1,6 +1,6 @@
 # UX-3228: the report denies the CPU accounting it uses
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Found by:** the agent-skills outsider walk, 2026-12-24, main afdd942fc, examples/06 (/mnt/project-files/agent-skills-walk-2026-12-24/) | **Serves:** R1, R5 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Found by:** the agent-skills outsider walk, 2026-12-24, main afdd942fc, examples/06 (/mnt/project-files/agent-skills-walk-2026-12-24/) | **Serves:** R1, R5 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 
@@ -21,6 +21,22 @@ gap: one name for two different measurements
 ## Required Fix
 
 The heading and the reconciliation line name what is missing (a measured CPU capacity), and do not deny Plane 2's CPU.
+
+## Decision
+
+Files: bga/report/text.py, tests/unit/test_occupancy_block_honesty.py
+Guard: `tests/unit/test_occupancy_block_honesty.py`
+Mutation: restore either old string
+Model: sonnet, high
+
+- **Cause:** confirmed, `bga/report/text.py:1011` and `:1026`.
+- **Route:** wording only.
+  - `Dispatch Occupancy (task slots, not CPU: this run recorded no measured CPU capacity):`
+  - `  Reconciliation: not performed (I9 compares against a measured CPU capacity; this one is inferred)`
+  - When capacity is absent (`effective_cpus` is None), end with `; none was recorded)` instead.
+- **Files:** `bga/report/text.py`, pins in `tests/unit/test_occupancy_block_honesty.py:70,85`, any guide quoting them. Size ~6. No schema change.
+- **Guard:** extend `test_occupancy_block_honesty.py`. Fixture with `--plane2`: `LB_cpu` prints and "no real CPU accounting" does not.
+- **Mutation:** restore either old string.
 
 ## Out of Scope
 

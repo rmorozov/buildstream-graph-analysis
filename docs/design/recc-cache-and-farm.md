@@ -82,21 +82,27 @@ The Decision is in [`UX-3182`](../backlog/scenarios/UX-3182-an-element-built-her
 
 1. **Route.** The BuildStream patch keeps each element here and sends the toolchain tree ahead, by asking casd which of its files the farm
    lacks: casd uploads them as it answers. An empty farm took 1.0 s and 477 MB, once.
-2. **Slot.** recc must not touch the pool. A small client around it lends the job's token when recc says it is about to wait, and takes one
-   back before anything else runs.
-3. **The second pool** (`UX-2278`) is a second FIFO: the farm's tokens. A compile takes one before it lends its own, so the farm's width bounds
-   what is in flight and the host's tokens bound what runs here.
-4. **Fallback.** When the farm refuses, the client takes its token back and compiles here.
+2. **Slot.** recc must not touch the pool, and neither may the process that waits for it: killed, it would leave the pool one token over for
+   good. bga itself owns the loan. A small client around recc holds one connection; when recc starts to wait, bga puts one token in the
+   pool, and takes one back when the client asks or its connection closes. Like a library desk that keeps the card, whoever loses the book.
+3. **The second pool** (`UX-2278`) is bga's count of farm tokens. A loan needs one, so at most the farm's width plus the host's tokens are in
+   flight, and the host's tokens bound what runs here.
+4. **Fallback.** When the farm refuses and the project allows it, the client waits for its token and compiles here.
+
+An element for another CPU cannot build here, so it alone still goes to the farm whole, and the capture names it. A make that fixes its own `-jN` lends nothing, and ninja
+before 1.13 gains no width.
 
 A prototype on the stand-in farm, 4 slots and 24 farm tokens:
 
 | | reccs at once | compilers here at once | lent / returned |
 |---|---|---|---|
 | recc returns the slot itself | 109 | unread | no record |
-| the client lends it | 28 | 1 | 257 / 257 |
+| the slot is lent | 28 | 1 | 257 / 257 |
 | the farm stops running actions 7 s in | 28 | 4 | 252 / 252, 204 compiled here |
 
-The prototype had make's own pool, not bga's. A real scheduler and a real network are `UX-3275`.
+In a second prototype bga's side owned the loan, over a plain make's pool of 3 tokens: with clients killed, and with one of two makes killed whole,
+the other ended and the pool closed with its 3. The design was attacked twice (22 findings, 7 of them High, each answered in the row); its
+third form has not been, nor has it met bga's own controller. A real scheduler and a real network are `UX-3275`.
 
 ThinLTO backends (`UX-3180`) use the same lend: the distributor holds a token a backend, and lends it the same way.
 

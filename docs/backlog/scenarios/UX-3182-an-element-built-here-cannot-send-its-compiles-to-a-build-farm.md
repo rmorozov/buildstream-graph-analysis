@@ -36,41 +36,62 @@ Ruslan, 2026-12-23: the farm runs single compiles sent by recc, not whole elemen
 
 ## Decision
 
-Route: under `--bst-patch`, two more hooked objects, both off without an `execution-service`. `Element.__sandbox` is called with
-`allow_remote=False`, so the element builds here while its nested instance still reaches the farm. Before
-`SandboxBuildBoxRun._execute_action` runs an element with a `remote-apis-socket`, each digest in a `RECC_REMOTE_PLATFORM_*` variable
-is walked with `missing_blobs_for_directory(digest, remote=re_remote)`: casd's proxy uploads what it holds and the farm lacks as it
-answers. A blob still missing after it fails the element with its name.
-Slot: `UX-3181`'s empty `RECC_USE_JOBSERVER` stays in every sandbox. A `recc` found on `PATH` in a sandbox whose nested actions leave
-this host is `bga-token lend -- recc ...`. The client gives recc a private FIFO and sets the variable for that child alone. recc's
-byte on it says that `Execute()` starts: the client takes a farm token, writes its job's token to the pool it came from, answers recc at
-once on the private FIFO, and logs `lent`. When recc has exited it gives the farm token back, takes one from the pool and logs `returned`;
-only then does it exit or compile here.
-Second pool: the farm's tokens, a FIFO the capture mints beside its own, width `--jobserver-farm N`, no default: without it
-nothing is lent and each compile holds its slot. This is `UX-2278`'s pool, governed.
-Fallback: `RECC_FALLBACK_TO_LOCAL` is emptied for the child, since recc would compile before the token is back. The client reads recc's
-exit 101 or 102 (no compiler ends so: gcc 1 or 4), takes its token back and runs the compiler itself. casd's `--exec-hybrid-queue-limit`
-and `--exec-fallback-to-local` stay unset, as BuildStream leaves them.
-Rejected: recc on the pool's FIFO (109 in flight, no record of the loan, and a surplus of 1). A pool of farm width for the whole make: a
-link or a `-M` would run on a farm slot. A second casd for the farm behind the shim: two daemons on one store, or a second store.
+Route: under `--bst-patch` with `--jobserver-farm N` and an `execution-service`, `Element.__sandbox` is called with `allow_remote=False` for
+every element this host can build (the local sandbox's own check of os, arch and ISA), with recc or without: the owner's choice is that the farm runs
+single compiles. The element builds here and its nested instance still reaches the farm. One this host cannot build goes whole, as today,
+and the capture names it. Before an element with a `remote-apis-socket` runs, each digest in a `RECC_REMOTE_PLATFORM_*` or `RECC_COMPILE_REMOTE_PLATFORM_*` variable is
+walked with `missing_blobs_for_directory(digest, remote=re_remote)`: casd uploads what the farm lacks as it answers. A blob still missing fails
+the element with its name. A digest that only the build's own script exports is not seen; the count of fallbacks shows it.
+Loan: owned by the capture, never by the process that waits. A lender in bga listens on a unix socket beside the pool's FIFO, which a
+sandbox reaches without a network. `bga-token lend -- recc ...` holds one connection for one compile. When it asks, the lender takes a farm
+token, writes its `lent` row, then puts one token in the pool. When it hands back, the lender takes the next token from the pool, writes `returned`,
+and answers; only then does the client exit or compile here. A connection that closes with its loan out is `owed`: the lender takes a token for
+it after those who wait. A signalled client exits at once, and recc dies with its client (`PR_SET_PDEATHSIG`).
+A make that dies: its tokens, lent ones too, come home by the audit's refund when its sandbox ends, as today. As a backstop, when a hand-back
+waits and nothing has moved for a second, the lender counts the living: vault, holders' rows, and one token a child of each living make past its
+first. What is short of pool + loans is refilled as one `refilled` row; with one make or holder unread it refills nothing.
+The lender's end: an error on one connection ends that connection. If the lender itself fails, it lends no more, the final row names the loans
+out and the books read unread, never balanced. A client that reads end of file goes on without waiting. At shutdown it stops after bst's tree and
+before the final row.
+Limits: `fdlimit.py`'s room bounds N, and a start asking for more is refused; a refused connection means no loan. The socket is bound through
+`/proc/self/fd/<dir>`, since a unix path stops at 107 bytes and the project's path is in it.
+Slot: `UX-3181`'s empty `RECC_USE_JOBSERVER` stays. The client sets it for its child alone, on a private FIFO, and recc's byte there says that
+`Execute()` starts. The client answers at once and reads without blocking, since recc may take its own byte back first. It lends nothing under
+`RECC_CACHE_ONLY` or `RECC_RUNNER_COMMAND` (in the environment or a `recc.conf`), nor without a jobserver in `MAKEFLAGS`, nor under a make
+that minted its own pool (`-jN`): there a token in bga's pool is one that make cannot take.
+Second pool: the lender's count of farm tokens, `--jobserver-farm N`, no default: without it nothing is lent and the route is unchanged.
+This is `UX-2278`'s pool, governed. A compile that finds no farm token keeps its slot and waits, so at most N plus the pool are in flight.
+Books: vault + held = pool + loans out. The controller's surplus is counted past the loans, under one lock with the lender's moves.
+A lent token is anybody's: a link or bst's next element may hold it for long, and the finished compile then waits, since every token is
+at work on this host. The `returned` row carries that wait, so the report can show it.
+Fallback: only where the project sets `RECC_FALLBACK_TO_LOCAL`. It is emptied for the child, since recc would compile before the token is
+back; on recc's exit 101 or 102 the client hands back, waits for the answer and compiles here. A cancelled call is 130 and fails, as under recc alone.
+Rejected: a client that moves the tokens itself, the first design here (`## Attacks` 1 to 4). Debts ahead of the living, and a start of builds held back by the loan count, the second design (16, 18). recc on the pool's FIFO (109 in flight, no record). A
+pool of farm width for the whole make: a link or a `-M` would run on a farm slot. A second casd for the farm behind the shim.
 Files: tools/jobserver/bst_patch.py
+    tools/jobserver/lender.py (new)
+    tools/jobserver/lifecycle.py
+    tools/jobserver/controller.py
+    tools/jobserver/ledger.py
+    tools/jobserver/audit.py
+    tools/jobserver/shutdown.py
+    tools/jobserver/fdlimit.py
     tools/jobserver/client/token.c
     tools/jobserver/client/wrappers/recc
-    tools/jobserver/broker.py
-    tools/jobserver/audit.py
     tools/native_trace/bwrap_shim.py
-Guard: `bga-token lend` around a stand-in recc that writes its byte, waits and exits 0, 1, 101 or 102, over a real FIFO; the patch's two
-hooks over a stub `re_remote`
-Mutation: exit before the token is back; run the fallback before it; lend with no farm token; lend with no farm; the tree not sent
+Guard: `bga-token lend` around a stand-in recc over a real FIFO and socket: exits 0, 1, 101, 102 and 130; KILL and TERM of the client, of its make and of the lender at each step; a stand-in
+that takes its byte back at once; the patch's hooks over a stub `re_remote`; one line of `## Attacks` is one input
+Mutation: the row after the byte; no debt on a closed connection; an answer before the token; a debt before the living; a refill with a make unread;
+a loan left out of the surplus; every element local
 Class: product
-Invariant: a compile that runs on this host is held by one token of the pool, and a lent token is out on exactly one `lent` row
-until its `returned` row or the audit's
-Proof: the prototype in Measured, then the same three arms under `--jobserver auto` with bga's own pool: more reccs in flight than
-tokens, no more compilers outside casd than tokens, `jobserver_pool.conservation` balanced, and the farm stopped mid-build
+Invariant: vault + held = pool + loans out; a loan is out from its `lent` row to its `returned` row, and only the lender writes either
+Proof: the arms in Measured under `--jobserver auto` with bga's own pool, the controller, the relay and bst's scheduler, one client and one
+make killed and the farm stopped mid-build: conservation balanced, no more compilers here than tokens, more reccs in flight than tokens
 
 ### Measured
 
-A prototype of the route and the slot, make's own pool of 4, 24 farm tokens, an empty farm ([commands](../../audits/data/round-287-recc/commands.txt) 3):
+The route and the slot with a client that moves the tokens (`slot.c`), make's own pool of 4, 24 farm tokens, an empty farm
+([commands](../../audits/data/round-287-recc/commands.txt) 3):
 
 ```text
 arm                                     s      compiled      reccs   compilers outside casd   lent / returned
@@ -80,7 +101,57 @@ tree sent, the client lends it       21.6      257 farm         28              
 the farm loses its runner 7 s in     14.7      53 + 204 here    28                       4    252 / 252
 ```
 
-Not covered: a farm whose storage dies too. All its compiles can fall back and the element still fails, when BuildStream uploads its output.
+The lender (`lender.py`, commands 4), 60 stand-in compiles, 0.5 s on the farm and 0.1 s here, make 4.3 on a pool of 3 it did not mint,
+three runs an arm:
+
+```text
+arm                                         s   waiting   local   pool after   owed
+24 farm tokens                        2.5-5.6        28       4       3 of 3      0
+8 farm tokens                         4.8-5.3        12       4       3 of 3      0
+24, each client in its own network
+  namespace (bwrap)                   2.5-5.0        28       4       3 of 3      0
+24, three clients KILLed              3.2-6.2         -       4       3 of 3      3
+24, three clients TERMed                  6.2         -       4       3 of 3      3
+two makes, one KILLed whole, the other ends after:
+  the second design              never (20 s)                         0 of 3     26
+  this one                            4.4-4.8                         3 of 3  12-13
+```
+
+bga's audit, controller, relay and bst's scheduler have not met a loan yet: that is the Proof. This third design has not been attacked
+whole, so the lane that builds it starts with a design pass on it.
+
+Not covered: a farm whose storage dies too (the element fails when BuildStream uploads its output); a farm that accepts and never answers keeps its
+loans out, since recc has no deadline by default (`UX-3274`).
+
+## Attacks
+
+The breaker's design pass, 2026-12-24, on the first Decision (the client moved the tokens). Reproduced unless marked.
+
+1. high · signal · a killed client leaves the pool one over and the farm one short: `kill -9` of a lending client under `make -j4 -k`, "Exiting with 5 jobserver tokens available; should be 4!". Answer: the lender owns the loan and collects the debt
+2. high · ordering · a loan that meets a resting pool closes the books unbalanced: pool 3, vault 3, `surplus` 1, `balanced: false`. Answer: Books
+3. high · ordering · recc takes its own byte back before the client reads it, and the client hangs: 1 in 400 with an `Execute()` that fails at once. Answer: Slot, no blocking read
+4. high · signal · a client that waits for its token cannot be stopped: TERM at 0.3 s, gone at 6.0 s. Answer: it exits, the lender is owed
+5. high · unrun-mode · the route brings every element here: one for `aarch64` on x86-64 cannot build, one with no `remote-apis-socket` leaves the farm. Answer: the first goes whole, as today; the second is the owner's choice
+6. medium · unrun-mode · under a make with its own `-jN` the loan goes to a pool that make minted. Answer: no loan there, so no gain either; named in the capture
+7. medium · unrun-mode · `RECC_CACHE_ONLY` with `RECC_RUNNER_COMMAND` runs here while its token is lent. Answer: no loan
+8. medium · unrun-mode · make 4.2 and 4.3 give a plain recipe line a closed fd, so it never lends. Answer: the client needs no fd of the pool; 4.3 is what Measured ran
+9. medium · unrun-mode · exit status misread: 130 on a cancelled call has no fallback; a tool that exits 101 runs twice. Answer: accepted, recc's own behaviour and one repeated failure
+10. medium · unrun-mode · a compile falls back in a project that did not ask for it. Answer: Fallback, only where the project sets it
+11. medium · ordering · bst's scheduler starts another element on a lent slot, and the lender waits for that whole build. Answer: accepted, see 18
+12. medium · capacity · the farm's width does not bound what is in flight: farm 1, `-j4`, 5 at once. Answer: the bound is N plus the pool, as Second pool says
+13. medium · unrun-mode · ninja before 1.13 fixes its `-j` at the tokens it took, so it gains no width. Answer: accepted; other elements use the tokens
+14. low · identity · `xargs -P8` in one recipe lends 8 tokens for one job. Answer: accepted, bounded by N, and in the ledger
+15. low · unrun-mode · a tree named by another variable is not sent (from source, not run). Answer: Route reads both prefixes; a script's own export is counted, not seen
+
+Second pass, on the second design (a lender, its debts first, bst held back by the loan count):
+
+16. high · signal · one killed make stops every other element: its lent tokens are gone and the debts take each token that comes; 3 runs of 3 never ended. Answer: Loan, the living first and the count of the living; 3 of 3 end
+17. high · signal · the lender's own death mints every loan: pool 3 -> 6. Answer: Loan, the lender's end; an answer to a client that left no longer raises
+18. medium · ordering · bst starts no second element while a wide one lends: the vault was above the loans in 8 of 1,406 samples. Answer: that rule is gone, and 11 is accepted
+19. medium · ordering · a link takes lent tokens and a finished compile waits 3.7 s for it. Answer: accepted; the host is at work, and the wait is on the row
+20. medium · capacity · 1,100 connections pass a descriptor limit of 1,024 and end the lender. Answer: Limits
+21. medium · capacity · a project path over 107 bytes leaves the socket unbound. Answer: Limits; a 120-byte directory ran
+22. medium · unrun-mode · an element brought here that never lends gains nothing. Answer: the owner's choice; the capture names it as lending nothing
 
 ## Required Fix
 

@@ -43,7 +43,7 @@ def test_every_task_left_is_replayed(tmp_path, dropped):
 def test_a_slot_price_needs_the_whole_run(tmp_path, dropped):
     analyzer, result = _run(tmp_path, dropped)
     assert diagnose(result)["diagnosis"] == "capacity_bound"
-    assert bool(slot_saving.ranking(analyzer.replay_scheduler, {})) is not dropped
+    assert bool(slot_saving.ranking(analyzer.replay_scheduler, analyzer.graph.dependencies, {})) is not dropped
     assert ("at_builders" in edge_whatif.answer(analyzer, result, ["wide.bst"], [])["projected"]) is not dropped
     assert ("slot-saving-ranking" in {f["id"] for f in compute_findings(result)}) is not dropped
     assert json.loads(format_json(result))["floors"]["t_c"] == result.floors["t_c"]

@@ -1843,8 +1843,12 @@ class BuildEfficiencyAnalyzer:
             if diagnose(result)['diagnosis'] == DIAGNOSIS_CAPACITY_BOUND:
                 blast = (result.signals or {}).get('blast_radius') or {}
                 fixed = {u for u, b in blast.items() if b.get('is_foundation') or b.get('is_structural_kind')}
+                graph = self.graph
                 result.slot_savings = slot_saving.ranking(
-                    self.replay_scheduler, element_order(self.graph) if self.graph else {}, fixed
+                    self.replay_scheduler,
+                    graph.dependencies if graph else (),
+                    element_order(graph) if graph else {},
+                    fixed,
                 )
 
         self.analysis_result = result

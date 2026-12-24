@@ -10,7 +10,7 @@ import random
 import re
 from dataclasses import replace
 
-from bga import cli, edge_whatif, findings, next_steps
+from bga import cli, edge_whatif, findings, next_steps, slot_saving
 from bga import shown as qty
 from bga.analyzer import BuildEfficiencyAnalyzer
 from bga.correlate import format_correlation, project_without_edges
@@ -22,6 +22,7 @@ SEEDS = 400
 _TO = r"(.+?) -> (.+?)(?: \(([+-]?[\d.]+)%\))?(?:, (.+?) longer)?;"
 REPLAYED = re.compile(r"Replayed makespan.*?: " + _TO)
 MOVED = re.compile(r"As runtime edges.*?: " + _TO + r" all (\d+) elements still built")
+AT_BUILDERS = re.compile(r"At this run's \d+ builders?: ([\d.]+)s -> ([\d.]+)s")
 DELETED = re.compile(
     r"Deleted outright: (.+?) -> (.+?)(?:, (.+?) longer)?, and (\d+) elements? (?:is|are) no longer built"
 )
@@ -170,6 +171,9 @@ def _whatif_faults(direct, path, text, drop, fixed):
         yield "work lost"
     if "saves nothing." in text:
         yield from _unlock_faults(direct, path, text, drop, fixed)
+    slots = AT_BUILDERS.search(text)
+    if slots and slots.groups() != tuple(f"{us / S:.3f}" for us in (direct.before(), direct.before(fixed))):
+        yield "at this run's builders"
     yield from _together_faults(direct, text, after, direct.moved_to_runtime(drop, fixed) if moved else None, pruned)
 
 
@@ -305,10 +309,38 @@ def _faults(root, seed):
     return found
 
 
+def _seeded(root, seed):
+    analyzer = BuildEfficiencyAnalyzer()
+    run, _edges = _capture(root, random.Random(seed))
+    analyzer.load(run)
+    return analyzer, analyzer.analyze(run)
+
+
+def test_one_page_starts_one_unchanged_run_once(tmp_path):
+    """UX-3413: seven elements on 2 builders, where a runtime edge into e2 binds."""
+    analyzer, result = _seeded(tmp_path, 14083)
+    text = "\n".join(edge_whatif.render(edge_whatif.answer(analyzer, result, ["e3.bst"], [("e0.bst", "e5.bst")])))
+    slots, together = AT_BUILDERS.search(text), re.search(r"Together: ([\d.]+) s ->", text)
+    assert float(slots[1]) == float(together[1]) == 28, text
+
+
+def test_a_replay_starts_no_build_before_what_it_waits_for(tmp_path):
+    """UX-3413: e0 (12 s) -runtime-> e1 (4 s) -build-> e2 (1 s) on 2 builders ran for 13 s."""
+    analyzer, result = _seeded(tmp_path, 274)
+    dependencies = analyzer.graph.dependencies
+    gated = slot_saving.gated(analyzer.replay_scheduler, dependencies)
+    assert result.total_duration_us == slot_saving.replayed(gated, [])["baseline_makespan_us"] == 13 * S
+    ranked = slot_saving.ranking(analyzer.replay_scheduler, dependencies, {})
+    assert ranked["joint"]["baseline_makespan_us"] == 13 * S
+    result.capacity_recommendation, result.slot_savings = {"pinned_elements": ["e0.bst"]}, {}
+    cli._price_the_pinned(analyzer, result)
+    assert result.slot_savings["pinned"]["baseline_makespan_us"] == 13 * S
+
+
 def test_no_printed_figure_disagrees_with_a_replay(tmp_path):
     logging.disable(logging.CRITICAL)
     try:
-        faults = {seed: found for seed in range(SEEDS) if (found := _faults(tmp_path / str(seed), seed))}
+        faults = {seed: found for seed in (*range(SEEDS), 14083) if (found := _faults(tmp_path / str(seed), seed))}
     finally:
         logging.disable(logging.NOTSET)
     assert faults == {}

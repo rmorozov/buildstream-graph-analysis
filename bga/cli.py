@@ -366,9 +366,10 @@ def _price_the_pinned(analyzer, result) -> None:
     if pinned and getattr(result, 'slot_savings', None) is not None:
         from bga import slot_saving
 
+        dependencies = analyzer.graph.dependencies if analyzer.graph else ()
         result.slot_savings = {
             **result.slot_savings,
-            'pinned': slot_saving.replayed(analyzer.replay_scheduler, pinned),
+            'pinned': slot_saving.replayed(slot_saving.gated(analyzer.replay_scheduler, dependencies), pinned),
         }
 
 

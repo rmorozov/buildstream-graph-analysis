@@ -1,0 +1,56 @@
+# Round 291 - a quiet tie has a price, and a consumer says what it read
+
+Run on 2026-12-24 on `claude/project-thread-ka7pqa`, base main `b52d00810`. Ruslan asked what is next for churn and cutoff, and chose
+the coupling lint, then the pricing of a split element. This is the first half: the lint, and what the split price needs to know.
+
+```text
+closed        UX-1806 (each quiet tie named, and priced by cutting it), UX-1802 (what class of file a consumer opened),
+              UX-3290 (filed here: the hook never saw a file read through `fopen`)
+filed         UX-3291 (Medium, open: an open under a directory fd is counted and not named)
+              UX-3292 (Medium, open: a dependency only a killed process read looks unread)
+left          UX-1803, the split price: it takes the replay another open lane adds to `edge_whatif.py`
+index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
+```
+
+## What a reader sees
+
+`bga churn` ends its tables with the ties that carry a change too far. On freedesktop-sdk `cc867253`:
+
+```text
+$ bga churn . --since 2025-12-05T08:00Z
+Quiet couplings (top 5 of 159; each tie cut alone, its wide side then staying put):
+  builds saved commits   reach  if cut  what ties them
+         7,877      46     262      87  elements/include/linux.yml and 1 more with the same readers: read by 4 elements, ...
+         6,212       3     102      13  components/python3-dbus-deviation.bst build-depends on components/python3-sphinx.bst, ...
+```
+
+No tie is worth 2% of the year's 443,985 re-keyed builds, and a source file of its own for each bootstrap tool (python3, pkg-config, rsync)
+takes 226 world commits to 221, not to 195 as the filing had it. Early cutoff and a pinned version are what reach the build tools.
+
+A capture with `--trace-opens` says per dependency what was opened by class, and `interface_only` marks a consumer that read headers and
+`.pc` files alone. The hook records more opens than it did, so a new capture may list fewer never-read dependencies.
+
+## Checks
+
+The breaker's pass over `UX-1802`'s design found eight ways to take a link for a header read; the hook's `fopen` gap is one, and main's own.
+Its pass over the code found 11 failures, four High, and a second pass three Mediums: fixed, accepted in the task's `## Attacks`, or filed. The
+independent review held two rows: 82 of 192 edge prices were low, for the guard's oracle replayed only the commits the code counted. The
+oracle replays every commit now, and a random-graph guard cuts every edge of 300 graphs. 98 mutations, all red; the tables are in the
+three Outcomes.
+
+## Breaker Lows
+
+- low · `tools/bst_native_build_tracer.py` · overlap · a process with threads that leaves by `_exit`, as lld does, reads as ended without saying what it opened, so its element is never `interface_only` · `run.py "CC h/tex"`
+- low · `tools/bst_native_build_tracer.py` · identity · a library opened under a soname nobody staged gives no doubt · `rd.py, line 3: interface_only`
+- low · `tools/native_trace/hook.c` · hostile-input · with opens on, `fopen` or `__open_2` of a pointer it cannot read ends the program, where libc says EFAULT; `open` did on main · `h/badptr: signal 11`
+- low · `tools/bst_native_build_tracer.py` · scale · the opens pass takes 5.1 s of CPU for 400,000 processes, 3.3 s before · `gen.py 400000 50`
+- low · `tools/bst_native_build_tracer.py` · scale · the aliases of 900,000 staged files hold about 350 MB · `scale.py`
+
+## Agents
+
+| role | model | effort | task | outcome | tokens | tool calls | wall | cost |
+|---|---|---|---|---|---|---|---|---|
+| breaker | opus-5-6 | unknown | UX-1802 design | the first design read a link as interface-only 8 ways; led to UX-3290 | 105k | 18 | 57.8 m | $1.07 |
+| breaker | opus-5-6 | unknown | UX-3290, UX-1802 code, two passes | 11 findings, 4 High, then 3 Mediums; fixed, accepted or filed | 343k | 45 | 23.3 m | $3.68 |
+| verifier | sonnet-5-6 | unknown | UX-1806, UX-3290, UX-1802 | PASS on one, HOLD on two; 82 of 192 edge prices low | 718k | 57 | 63.8 m | $2.98 |
+| session | opus-5-6 | unknown | UX-1806, UX-3290, UX-1802 | designed, built, read on fdsdk and on a real BuildStream build | 837k | 172 | 109.9 m | $15.31 |

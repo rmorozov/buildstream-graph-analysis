@@ -8960,7 +8960,7 @@ def _interface_class(path: str) -> Optional[str]:
 
 def _classes_of(touched: set[str], directories: set[str], observed: dict) -> dict[str, int]:
     """How many of `touched` fall in each class. A library is linked only when a linker was first to open it."""
-    counts: dict[str, int] = {name: 0 for name in OPENED_CLASSES}
+    counts: dict[str, int] = dict.fromkeys(OPENED_CLASSES, 0)
     linked, ran = observed.get("linked", ()), observed.get("ran", ())
     for path in touched:
         name = _interface_class(path)

@@ -231,7 +231,7 @@ _LINK = [_process(9, 8, "ld.lld"), _process(8, 7, "clang", 0.2, 5), _process(7, 
         ),
         # the sized one above ended before the link began, so it waited for no such child
         ([_life(8, 1, None), _LATE, _life(7, 0, 4, children=6), _OTHER], [(6, True, "sh", 1), _OTHERS], ["ld.lld"]),
-        ([_process(9, 9, "ld.lld"), _LINK[2]], [], []),  # no size over the floor: nothing to advise
+        ([_process(9, 9, "ld.lld"), _LINK[2]], [], ["ld.lld"]),  # UX-3042: a history cannot build on it
     ],
 )
 def test_a_process_without_a_size_is_taken_at_what_its_ancestor_saw(records, rows, unknown):

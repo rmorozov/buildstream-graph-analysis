@@ -309,6 +309,10 @@ def test_the_rebaseline_moved_only_the_summed_seconds(capture, monkeypatch):
     for block in (after["cpu_time"], *after["cpu_time"]["per_element"].values()):  # UX-2283: so are these keys
         for key in [key for key in block if "runq" in key]:
             del block[key]
+    for key in [
+        key for key in after["peak_memory"] if "job_sizes" in key or key == "unsized_binaries"
+    ]:  # UX-3042: and these
+        del after["peak_memory"][key]
     _in_old_order(before, after)
     old, new = list(_leaves(before)), list(_leaves(after))
     assert [path for path, _ in old] == [path for path, _ in new]

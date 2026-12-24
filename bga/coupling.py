@@ -7,6 +7,7 @@ move again: an upper bound, tried alone, and the gains overlap.
 """
 
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 
 from .graph.edg import _popcount
 from .project_graph import ProjectGraph, printable
@@ -192,7 +193,7 @@ class _EdgeCuts:
 _NONE: frozenset = frozenset()
 
 
-def _meet(those: set, above: dict) -> int:
+def _meet(those: Iterable[int], above: dict) -> int:
     """The nearest common dominator of `those`."""
     met, *rest = those
     for other in rest:

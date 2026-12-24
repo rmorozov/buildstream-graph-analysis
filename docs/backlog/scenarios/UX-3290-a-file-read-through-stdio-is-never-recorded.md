@@ -1,6 +1,6 @@
 # UX-3290: the hook misses every file read through stdio, so a linked library reads as never opened
 
-**Priority:** High | **Status:** 🔴 Not Started | **Found by:** round 291, the breaker's design pass on UX-1802 | **Serves:** R3, R1 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Found by:** round 291, the breaker's design pass on UX-1802 | **Serves:** R3, R1 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_file_read_through_stdio_is_recorded.py`
 

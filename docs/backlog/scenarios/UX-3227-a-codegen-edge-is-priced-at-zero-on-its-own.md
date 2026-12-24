@@ -56,16 +56,17 @@ Gap, base 185e2ed3d, macro_micro, `whatif RUN` with the six `codegen.bst -> lib-
 Close, the same command:
 
 ```text
-  Alone this saves nothing: core.bst (19.1 s) holds the finish. With core.bst instant too, the same drop takes the build from 31.1 s to 24.1 s, 7.0 s less.
+  Alone this saves nothing. With core.bst (19.1 s, the longest on the critical path) instant too, the same drop takes the build from 31.1 s to 24.1 s, 7.0 s less, with codegen.bst no longer built.
 ```
 
 | case | printed |
 |---|---|
 | pays alone (`--element core.bst` beside the codegen edges) | no line |
 | pays with one more (codegen edges alone) | the line above |
-| never pays (`core.bst app.bst`; `toolchain.bst codegen.bst`) | `Alone this saves nothing, and nothing more with core.bst, the longest element on the critical path, made instant.` |
+| never pays (`core.bst app.bst`; `toolchain.bst codegen.bst`) | `... With core.bst (19.1 s, the longest on the critical path) instant too, the same drop still saves nothing.` |
+| the drop ends later (two builders, five elements) | no line; `21.0 s -> 23.0 s (+9.5%), 2.0 s longer` |
 | beside fixes (`--element app.bst`) | `On top of the fixes above the drop saves nothing: ...`, above `Together: ... 3.1 s saved.` |
-| the longest already selected | the next longest, `longest other element` |
+| the longest already selected | the next longest, `as long as any other on the critical path not already selected` |
 | every path element selected | no line, no `unlocked_by` |
 | a saving on another line (removed work, or the kept figure) | no line |
 
@@ -78,7 +79,19 @@ Close, the same command:
 
 Deviations: the probe takes `path_elements_by_duration`, not `heaviest_on_path`, which ranks by saving and so
 is not the longest. With `--element` the line opens `On top of the fixes above`, since `Together:` shows a saving
-for that selection. `unlocked_by` also carries `element_us`, which the text prints.
+for that selection. `unlocked_by` also carries `element_us`, `standing` and `kept_us`.
+
+After the verifier's hold: `holds the finish` was not measured and is gone, and a drop that ends later was read
+as saving nothing. The probe's figure names what is then not built, and gives the kept figure only where
+`correlate`'s model agrees: for the codegen edges it does not (28.1 s moved to runtime-depends, 24.1 s for
+`correlate`), so no kept figure is printed. `Together:` names the pruned elements too, and is signed.
+
+| mutation | reddened |
+|---|---|
+| probe without the selection | 2 of 11 |
+| standing always `longest`; probe where the drop ends later; unsigned headline | 1 of 11 each |
+| probe silent on pruned elements | 2 of 11 |
+| kept figure never given; work-lost sentence removed | 1 of 11 each |
 
 The three `whatif` rows together, `RUN` a store copy of macro_micro unless named (`k` the kept line, `T` Together):
 

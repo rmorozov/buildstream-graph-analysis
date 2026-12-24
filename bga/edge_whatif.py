@@ -777,19 +777,40 @@ def native_report_beside(run_dir) -> Optional[dict]:
     return report
 
 
+def _standing(rows, chosen, selected) -> str:
+    """How `chosen`'s duration stands among the critical path's rows, as far as the sentence may say."""
+    others = [r for r in rows if r["element_uid"] != chosen["element_uid"]]
+    mine = chosen["duration_us"]
+    if all((r.get("duration_us") or 0) < mine for r in others):
+        return "longest"
+    free = [r.get("duration_us") or 0 for r in others if r["element_uid"] not in selected]
+    if all(d < mine for d in free):
+        return "longest-not-selected"
+    return "tied" if all(d <= mine for d in free) else "on-path"
+
+
 def _unlocked_by(result, graph, scheduler, edges, selected) -> Optional[dict]:
     """UX-3227: the same drop with the longest critical-path element not already `selected` instant too."""
     from .findings import path_elements_by_duration
 
+    rows = (result.signals or {}).get("critical_path_detail") or []
     for row in path_elements_by_duration(result):
-        if row["element_uid"] not in selected:
-            probe = project(graph, scheduler, edges, [*selected, row["element_uid"]])
-            return probe and {
-                "element": row["element_uid"],
-                "element_us": int(row["duration_us"]),
-                "before_us": probe["baseline_makespan_us"],
-                "after_us": probe["makespan_after_us"],
-            }
+        element = row["element_uid"]
+        if element in selected:
+            continue
+        fixed = [*selected, element]
+        probe = project(graph, scheduler, edges, fixed)
+        if not probe:
+            return None
+        kept = probe.get("kept_elements_us")
+        return {
+            "element": element,
+            "element_us": int(row["duration_us"]),
+            "standing": _standing(rows, row, selected),
+            "before_us": probe["baseline_makespan_us"],
+            "after_us": probe["makespan_after_us"],
+            **({} if kept is None else {"kept_us": kept}),
+        }
     return None
 
 
@@ -823,7 +844,7 @@ def answer(analyzer, result, elements, raw_edges, native_report=None) -> dict:
     projected = None
     if not edge_refusals and not document["refusals"] and scheduler is not None:
         projected = project(graph, scheduler, edges, document["selected"], native_report)
-    if projected and not projected["saving_us"]:
+    if projected and projected["makespan_after_us"] == projected["baseline_makespan_us"]:
         unlocked = _unlocked_by(result, graph, scheduler, edges, document["selected"])
         if unlocked:
             projected["unlocked_by"] = unlocked
@@ -837,7 +858,42 @@ def answer(analyzer, result, elements, raw_edges, native_report=None) -> dict:
 
 
 def _share(us: int, before: int) -> str:
-    return f" ({-us / before:.1%})" if before and us else ""
+    """The change to the makespan that `us` saved is, signed; `us` negative where it ends later."""
+    return f" ({-us / before:+.1%})" if before and us else ""
+
+
+def _change(saved_us: int, saved: str = "less") -> str:
+    """`3.0 s less` or `2.0 s longer`."""
+    return f"{qty.duration(saved_us)} {saved}" if saved_us >= 0 else f"{qty.duration(-saved_us)} longer"
+
+
+def _pruned_named(pruned: list) -> str:
+    return pruned[0] if len(pruned) == 1 else f"the {len(pruned)} pruned elements"
+
+
+#: UX-3227: what `_standing` lets the sentence say of the probed element.
+_STANDING = {
+    "longest": "the longest on the critical path",
+    "longest-not-selected": "the longest on the critical path not already selected",
+    "tied": "as long as any other on the critical path not already selected",
+    "on-path": "on the critical path",
+}
+
+
+def _probe_kept(found: dict, pruned: list) -> str:
+    """What the probe's figure owes to elements no longer built, and what it is with them still built."""
+    if not pruned:
+        return ""
+    gone = f", with {_pruned_named(pruned)} no longer built"
+    if "kept_us" not in found:
+        return gone
+    them, edge = ("it", "the edge") if len(pruned) == 1 else ("them", "each edge")
+    saved = found["before_us"] - found["kept_us"]
+    worth = _change(saved) if saved else "nothing less"
+    return (
+        f"{gone}; with {them} still built ({edge} moved to runtime-depends) it is "
+        f"{qty.duration(found['kept_us'])}, {worth}"
+    )
 
 
 def _unlock_line(projected: dict, fixed: list) -> list[str]:
@@ -848,14 +904,13 @@ def _unlock_line(projected: dict, fixed: list) -> list[str]:
     if not found or projected["removed_us"] or (kept is not None and kept < before):
         return []
     opening = "On top of the fixes above the drop saves nothing" if fixed else "Alone this saves nothing"
-    element, saved = found["element"], found["before_us"] - found["after_us"]
-    if saved <= 0:
-        longest = "longest other element" if fixed else "longest element"
-        return [f"  {opening}, and nothing more with {element}, the {longest} on the critical path, made instant."]
+    opening += f". With {found['element']} ({qty.duration(found['element_us'])}, {_STANDING[found['standing']]})"
+    saved = found["before_us"] - found["after_us"]
+    if not saved:
+        return [f"  {opening} instant too, the same drop still saves nothing."]
     return [
-        f"  {opening}: {element} ({qty.duration(found['element_us'])}) holds the finish. With {element} instant too, "
-        f"the same drop takes the build from {qty.duration(found['before_us'])} to {qty.duration(found['after_us'])}, "
-        f"{qty.duration(saved)} less."
+        f"  {opening} instant too, the same drop takes the build from {qty.duration(found['before_us'])} to "
+        f"{qty.duration(found['after_us'])}, {_change(saved)}{_probe_kept(found, projected['pruned'])}."
     ]
 
 
@@ -886,10 +941,13 @@ def _split_lines(projected: dict, before: int) -> list[str]:
     from .floors.cpu import HEADROOM_ASSUMPTIONS
 
     removed, moved = projected["removed_us"], projected["moved_us"]
-    lines = [
-        f"  Work removed (pruned elements): {qty.duration(removed)}{_share(removed, before)}; "
-        f"work moved alongside: {qty.duration(moved)}{_share(moved, before)} replayed"
-    ]
+    lines = [f"  Work removed (pruned elements): {qty.duration(removed)}{_share(removed, before)}; "]
+    lost = removed - (before - projected.get("makespan_after_us", before - removed - moved))
+    if lost > 0:
+        than = "with only those elements gone" if removed else "with the edges kept"
+        lines[0] += f"work moved alongside: none saved, the replay ends {qty.duration(lost)} later than {than}"
+        return lines
+    lines[0] += f"work moved alongside: {qty.duration(moved)}{_share(moved, before)} replayed"
     if not moved:
         return lines
     bound, cores = projected["moved_bound_us"], projected["moved_bound_cores"]
@@ -940,7 +998,9 @@ def render(document: dict) -> list[str]:
     projected = edges["projected"]
     if projected:
         before, after = projected["baseline_makespan_us"], projected["makespan_after_us"]
-        share = f" ({-projected['saving_us'] / before:.1%})" if before else ""
+        delta = before - after
+        share = _share(delta, before) or (" (0.0%)" if before else "")
+        share += f", {_change(delta)}" if delta < 0 else ""
         wall = document.get("total_duration_us")
         lines.append(
             f"  Replayed makespan{' with the fixes above' if document['selected'] else ''}: "

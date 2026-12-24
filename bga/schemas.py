@@ -1471,6 +1471,15 @@ _WHATIF_HINTS = {
                         "properties": {
                             "element": {"description": "The element the probe made instant."},
                             "element_us": {QUANTITY: "duration_us", "description": "How long it took in this run."},
+                            "standing": {
+                                "description": "How that duration stands on the critical path: `longest`, "
+                                "`longest-not-selected`, `tied` or `on-path`."
+                            },
+                            "kept_us": {
+                                QUANTITY: "duration_us",
+                                "description": "Where the drop prunes: the same with the pruned elements still built. "
+                                "Absent on the terms of the kept figure above.",
+                            },
                             "before_us": {
                                 QUANTITY: "duration_us",
                                 "description": "The replay with it and the selection fixed, the edges kept.",

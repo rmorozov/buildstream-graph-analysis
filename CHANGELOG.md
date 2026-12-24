@@ -202,7 +202,7 @@ defaults (`UX-3225`), and the report no longer says a run has no CPU accounting 
 `bga whatif` and `bga correlate` agree on what they print for the same change. With `--element` and `--drop-edge`
 together, no "0 ms wall" refusal and a `Together:` line (`UX-3229`); where a drop prunes elements, the figure with them
 all still built beside it, `correlate`'s own (`UX-3222`); where a drop saves nothing, the one further fix that makes it
-pay, or that none found does (`UX-3227`). `correlate` prints the `bga whatif --drop-edge` command for its
+pay, or that the one probed does not (`UX-3227`). `correlate` prints the `bga whatif --drop-edge` command for its
 restructuring (`UX-3221`), and labels the worth beside `remove notparallel` an upper bound, with the element's CPU over
 the host's cores (`UX-3226`). An hour-long figure in `whatif`'s edge answer reads `2 h 52 min`, not `2.87 h`.
 

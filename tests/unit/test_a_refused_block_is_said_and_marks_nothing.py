@@ -79,7 +79,7 @@ int main(int argc, char **argv) {
         struct rlimit none = {3, 3};
         setrlimit(RLIMIT_NOFILE, &none);
     } else if (!strcmp(argv[1], "freed")) { /* a refused flush, then room, and no open the hook records after it */
-        openat(open(".", O_RDONLY), "none", O_RDONLY);
+        openat(-1, "none", O_RDONLY); /* names no directory: only counted */
         execv("/no/such", argv);
         unlink(argv[3]);
         syscall(SYS_openat, AT_FDCWD, argv[3], O_RDONLY | O_CREAT, 0600);

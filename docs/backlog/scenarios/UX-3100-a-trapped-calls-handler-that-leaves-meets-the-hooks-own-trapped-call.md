@@ -28,6 +28,21 @@ None yet. Round 286 built three designs and took the last one out of its pull re
 What a next design has to meet: only evidence that is there may change what the hook does; no call, and no block, where main makes none; no path
 kept by main goes missing unsaid (Attacks 35, 36); no memory is read that a program may have taken away (Attack 12).
 
+Round 302 built nothing here and found why the three designs could not meet this list. A filter that traps every `write`, and one that traps
+`write` to one descriptor, leave the same frame in the handler, and main ends the first and records the second:
+
+```text
+filter traps          no hook   main                   what the frame says
+every write           161       159, no END            write trapped
+write to fd 77 alone  161       161, END in the log    write trapped
+```
+
+So a hook that reads the frame and then writes nothing loses the second one's END, and one that writes ends the first (Attacks 21, 36). A child
+settles it: made by `clone` with no shared memory, it makes the writes, the kernel ends it alone where they are trapped, and the program leaves with
+161 (measured, `write`). A `clone` is a call main does not make, so a next design makes it only where the frame holds the trap's own `siginfo`
+(SA_SIGINFO; not Attack 34's return value). What is unsolved is Attack 12, reading that frame where a page may be gone, with no call to ask first.
+No build has been seen to meet this row; `bga doctor` names the calls.
+
 ## Attacks
 
 Breaker design pass on v1 (opus, 2026-12-24), with a prototype, **new Highs: 8**. "A:" is the answer; v2 is measured on the same reproducers.

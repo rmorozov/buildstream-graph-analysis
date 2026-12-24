@@ -23,11 +23,12 @@ import json
 import logging
 import os
 import re
+import shutil
 import sys
 from pathlib import Path
 from typing import NoReturn, Optional
 
-from . import __version__, contracts, hostinfo, needs, next_steps, run_store, schemas
+from . import __version__, contracts, hostinfo, needs, next_steps, producer, run_store, schemas
 from . import plane2 as plane2_shape
 from . import shift as shift_rule
 from . import shown as qty
@@ -1345,6 +1346,7 @@ def _memory_envelope_delta(args: argparse.Namespace) -> dict:
     from bga.ingest.loader import load_all
 
     envelopes = {}
+    producers = []
     native_report = None
     for label, plane2_path, run_dir in (
         ('baseline', baseline_path, args.baseline),
@@ -1369,6 +1371,7 @@ def _memory_envelope_delta(args: argparse.Namespace) -> dict:
                 file=sys.stderr,
             )
             return {}
+        producers.append({producer.PRODUCER_KEY: getattr(run_context, 'producer', None)})
         envelopes[label] = compute_memory_envelope(
             native_report,
             getattr(run_context, 'max_jobs', None),
@@ -1380,6 +1383,7 @@ def _memory_envelope_delta(args: argparse.Namespace) -> dict:
     if not baseline_at or not candidate_at:
         return {}
     delta = candidate_at['envelope_bytes'] - baseline_at['envelope_bytes']
+    recorded = producer.peak_note(*producers) if delta else None
     return {
         'baseline_envelope_bytes': baseline_at['envelope_bytes'],
         'candidate_envelope_bytes': candidate_at['envelope_bytes'],
@@ -1391,6 +1395,7 @@ def _memory_envelope_delta(args: argparse.Namespace) -> dict:
             "A note, not a gate: peak RSS has no measured noise band, so a grown "
             "envelope is a fact to look at rather than a threshold to fail."
         ),
+        **({'recorded_differently': recorded} if recorded else {}),
     }
 
 
@@ -2426,6 +2431,8 @@ def cmd_blast(args: argparse.Namespace) -> int:
     # UX-1326: the structural half needs no run - with none yet, read the project itself.
     no_snapshot = os.path.isfile(os.path.join(project, 'project.conf')) and not list_runs(project)
     if getattr(args, 'no_cost', False) and args.run == '@last' and no_snapshot:
+        if shutil.which('bst') is None:
+            return _blast_without_bst(args, project)
         try:
             answer = blast_from_project(project, args.target, targets=args.bst_target or ())
         except (RuntimeError, OSError) as error:
@@ -2461,6 +2468,23 @@ def cmd_blast(args: argparse.Namespace) -> int:
         )
         return 2
     return _emit_blast(args, answer, format_blast_json, format_blast_text, (run_dir, project, durations))
+
+
+def _blast_without_bst(args: argparse.Namespace, project: str) -> int:
+    """UX-3451: no snapshot and no `bst`: the same question, answered from the `.bst` files."""
+    from bga.blast import format_blast_json, format_blast_text
+    from bga.blast_files import blast_from_files
+    from bga.project_graph import ProjectError
+
+    try:
+        answer = blast_from_files(project, args.target, targets=args.bst_target or ())
+    except (ProjectError, RuntimeError, OSError) as error:
+        print(
+            f"Error: no snapshot here, no `bst` on PATH, and the project's files could not be read: {error}",
+            file=sys.stderr,
+        )
+        return 2
+    return _emit_blast(args, answer, format_blast_json, format_blast_text)
 
 
 def _emit_blast(args, answer, format_blast_json, format_blast_text, priced=None) -> int:
@@ -3422,7 +3446,8 @@ def _add_blast_subcommand(subparsers) -> None:
         help='Skip the measured rebuild time. The rest of the answer comes from\n'
         'the graph and the source inventory alone, which on a large project\n'
         'is the difference between a lookup and a full analysis. With no\n'
-        'snapshot yet, it reads the project with `bst show` instead.',
+        'snapshot yet, it reads the project instead: `bst show`, or the\n'
+        '.bst files (an upper bound) where `bst` is not installed.',
     )
     blast_parser.add_argument(
         '--target',
@@ -3430,7 +3455,7 @@ def _add_blast_subcommand(subparsers) -> None:
         action='append',
         default=None,
         metavar='ELEMENT',
-        help='With --no-cost and no snapshot: the element `bst show` reads the\n'
+        help='With --no-cost and no snapshot: the element to read the project\'s\n'
         'graph from (repeatable). Defaults to the project\'s `defaults: targets`,\n'
         'or every element when it declares none.',
     )

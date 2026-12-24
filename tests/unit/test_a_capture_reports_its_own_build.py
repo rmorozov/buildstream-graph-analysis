@@ -441,6 +441,20 @@ def test_a_script_no_shim_heard_of_keeps_what_was_sampled(tmp_path):
         assert pathlib.Path(f"{cell.out}.diagnostics.jsonl").exists()
 
 
+def test_nor_does_a_refused_log_lose_it(tmp_path):
+    """UX-3021: the same script after its shim's log was refused, everything cached. No report: bga saw no build."""
+    script = "#!/bin/sh\nbst build core.bst || ../bin/bst build core.bst\n"
+    cell, earlier = _cell(tmp_path, wrapper=script, patch=SHIMS_LOG_REFUSED, CELL_SECONDS="1.5")
+    cell.argv.insert(cell.argv.index("--wrapped-log"), "--diagnose")
+    with cell:
+        cell.start()
+        host = next(path for path in earlier if path.name == "host")
+        assert cell.wait() == 1 and host.stat().st_size and "old.bst" not in host.read_text(), cell.said()
+        assert pathlib.Path(f"{cell.out}.diagnostics.jsonl").exists() and "Traceback" not in cell.said()
+        assert "the script ran to its end" in cell.said() and "bga saw no build start" in cell.said()
+        assert f"lost: {cell.log}" in cell.said() and cell.out.read_text() == earlier[cell.out]
+
+
 @pytest.mark.parametrize("name", ["7.stderr", "x.txt"])
 def test_what_a_sandbox_left_a_link_to_is_kept(tmp_path, name):
     cell, _earlier = _cell(tmp_path)

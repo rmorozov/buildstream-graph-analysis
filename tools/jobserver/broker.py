@@ -33,6 +33,7 @@ from ._io import (
     _fd_identity,
     _log_malformed,
     _put_tokens,
+    _quiet_start,
     _read_rows,
     _read_tokens,
     _run_guarded,
@@ -41,6 +42,7 @@ from ._io import (
     _signals_held,
     _thread_exits,
 )
+from ._jsonl import decision_row
 from .audit import (
     _closed_empty,
     _forgotten_fields,
@@ -732,12 +734,12 @@ class Broker:
         read = _read_rows(self.decisions_path, self._decisions_at)
         if read is None:
             return False
-        rows, self._decisions_at = read
+        rows, self._decisions_at = [decision_row(row) for row in read[0]], read[1]  # UX-3087: a sandbox can write one
         self._good_reads += 1
         _log_malformed(self, "decisions", rows)
         for row in rows:
             element, decision = (row.get("element"), row.get("decision")) if row else (None, None)
-            if element and decision and decision != JOBSERVER_PINNED:
+            if row and element and decision and decision != JOBSERVER_PINNED:
                 pid, start = row.get("pid"), row.get("start")
                 if not isinstance(start, int) or isinstance(start, bool):  # an older shim's row: read it now
                     start = _start_time(pid) if isinstance(pid, int) else None
@@ -897,7 +899,7 @@ class Broker:
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._run, daemon=True)
-        self._thread.start()
+        _quiet_start(self._thread)
 
     def stop(self, peer_unknown: Optional[str] = None) -> None:
         """UX-1462 review 4: `peer_unknown` why another vault writer may still move tokens."""

@@ -32,7 +32,7 @@ Add `bga[bst]` for a real BuildStream in the same environment,
 its own analysis subcommands, so a session reads as one tool:
 
 ```bash
-bga doctor  PROJECT                                 # can this machine capture at all?
+bga doctor  PROJECT                                 # what can I do here: read, capture, both?
 bga wrap    PROJECT build.log -- bst build TARGET   # capture a log bga can read
 bga extract PROJECT build.log run/                  # log + project -> run directory
 bga analyze run/                                    # the analysis
@@ -82,7 +82,7 @@ a bundle is unpacked for the command and deleted when it ends, so
 | `bga view` | one finished capture: @last, a snapshot or run folder, or a bundle file |
 | `bga timeline` | one finished capture with its build log |
 | `bga correlate` | one finished capture with its Plane 2 report |
-| `bga blast` | one finished capture; with --no-cost and none, a project and `bst` |
+| `bga blast` | one finished capture; with --no-cost and none, just a project |
 | `bga whatif` | one finished capture: @last, a snapshot or run folder, or a bundle file |
 | `bga sweep` | one finished capture: @last, a snapshot or run folder, or a bundle file |
 | `bga graph` | one finished capture: @last, a snapshot or run folder, or a bundle file |
@@ -100,7 +100,7 @@ a bundle is unpacked for the command and deleted when it ends, so
 | `bga variant-cost` | two or more finished captures, one per variant |
 | `bga baseline` | a git remote that holds captures as refs; --candidate, one capture |
 | **with no capture (no build)** | |
-| `bga doctor` | nothing, or a project to check too; it builds nothing |
+| `bga doctor` | nothing, or a project to check too; it says what can be done here |
 | `bga churn` | a project in git; no `bst`. --run prices it from one capture |
 | `bga moves` | a project in git; no `bst`. --run and --pair add what captures saw |
 | `bga interface-churn` | a git repository, a `--filter=blob:none` clone too; no project |
@@ -764,7 +764,7 @@ collects them from the source.
 ## `bga doctor` — before anything else (`UX-125`)
 
 ```bash
-bga doctor                 # the environment
+bga doctor                 # what can be done here, and the environment
 bga doctor PROJECT_DIR     # and whether this project can be captured
 bga doctor --format json   # findings-style ids per check, for scripting
 bga doctor PROJECT_DIR --jobserver [--baseline RUN] [-- bst GLOBAL-OPTS build TARGET]   # the pilot's preflight
@@ -793,7 +793,19 @@ Details worth knowing:
 - **"No element plugin registered for kind" gets two different remedies**, because it has two different causes: the package is missing, or the project has not declared it. Telling a user to install what they already have is how a diagnostic loses its reader.
 - **A stale `buildbox-casd` is checked before the build, not guessed at afterwards** (`UX-161`). Any plain `bst` command leaves a daemon holding the cache directory, and a capture that starts under one fails in a way the summary could previously only speculate about. `doctor` reads `/proc` for a casd already holding this project's cache — the directory `bst` itself would use, `buildstream2.conf` before `buildstream.conf` (`UX-166`) — and prints the remedy.
 
-Exit `1` only on a failure. A static-binary blind spot (`--trace-spine=auto` is the answer) and an empty Plane 3 log tree are **warnings**: facts to read, not broken environments. `bst-tests` runs it as a step, so its checks cannot drift from what CI actually installs.
+The answer opens with three lines, before the checks (`UX-3450`). **Read a finished capture** is yes wherever `bga` itself is whole: it needs no `bst`, project or build. **Take a capture** is yes, or names the checks that failed. The third line is about the place: the newest finished capture of the project given (else of the one around the shell) with each question it cannot answer, why, and the switch or command that would; or, with none yet, what the project's files answer alone. A later snapshot with no finished build is named, and so are switches that nobody wrote down, which are unknown rather than on. For example, in the store `bga gen-synthetic --store` plants, on a machine without `bst`:
+
+```text
+  Read a finished capture: yes. A snapshot, run folder or bundle file needs no bst, project or build.
+  Take a capture: not yet, 1 check below failed: bst-present.
+  Newest finished capture here: 20260303T091500Z. `bga analyze @last` reads it; it cannot answer:
+    - the host's memory and CPU while it built: the host was not sampled
+    Its switches were not recorded, so more can be missing.
+```
+
+`--format json` carries the same under `can`; it is `null` with `--jobserver`, whose preflight answers for one capture's options only. The questions are decided from the snapshot's file names, its `capture-context.txt` and the first bytes of its Plane 2 files, so a large capture costs nothing extra. The command it prints for a report that was never made writes one from the raw log; what only the capture itself knew, such as the census of static programs, is not in it.
+
+Exit `1` only on a failed check, so it says whether a capture can be *taken* here. A static-binary blind spot (`--trace-spine=auto` is the answer) and an empty Plane 3 log tree are **warnings**: facts to read, not broken environments. `bst-tests` runs it as a step, so its checks cannot drift from what CI actually installs.
 
 ## `bga analyze` — basic usage
 
@@ -1430,12 +1442,17 @@ With `--no-cost` and **no snapshot yet**, the graph and the inventory come
 from the project itself — `bst show` on `--target`, else the project's
 `defaults: targets`, else every element — and the answer says it read the
 project, not a run. A project `bst show` cannot load prints `bst`'s error
-(`UX-1326`).
+(`UX-1326`). Where `bst` is not installed, the `.bst` files are read instead,
+as `bga churn` reads them, and the answer says that it is an upper bound: what
+is behind a junction is neither read nor counted, so a change there counts for
+all that uses the junction. What could not be read is named, a source url
+written with a variable included, and a junction or file that `project.conf`
+itself reads is not judged, as with `bst` (`UX-3451`).
 
 | flag | what it does |
 |---|---|
 | `--project PATH` | the project a relative path resolves against; defaults to the enclosing BuildStream project |
-| `--target ELEMENT` | with `--no-cost` and no snapshot: the element `bst show` reads the graph from (repeatable) |
+| `--target ELEMENT` | with `--no-cost` and no snapshot: the element to read the project's graph from (repeatable) |
 | `--no-cost` | skip the measured rebuild time. The direct set, the closure and the kind split come from the graph and the inventory alone, which on a project of thousands of elements is the difference between a lookup and a full analysis — **0.10s against 3.22s** on the 1,202-element synthetic run (`UX-182`). The answer then says `Cost: not measured` rather than reporting zero |
 | `-f, --format` | `text` or `json` |
 | `-o, --output` | write to a file instead of stdout |
@@ -1730,8 +1747,8 @@ Each command's `--help` gives a flag one line; this is the whole entry. `bga cap
 - `bga capture run --diagnose` / `--no-inject` (`UX-146`) — what the bwrap shim received and what it exec'd, one JSON line per sandbox, written as `<output>.diagnostics.jsonl` with a summary that **leads with the invocation count**. Zero means the `$PATH` shadow never reached `buildbox-run` and the build ran unmodified, which is a different problem from a sandbox that failed; the two are otherwise the same silence. `--no-inject` runs the build with the shim installed and injecting nothing — it captures nothing and says so, and exists to bisect the argv rewrite against the shadowing itself. Both are on `bga snapshot` too, and neither is sticky.
 - `bga capture run --invocation-log PATH` / `--argv-log PATH` / `--raw-log PATH` / `--cpu-samples PATH` — where Plane 2 writes its own capture logs; the CPU samples are scratch unless named (`UX-1681`). A samples file, `--host-samples` too, that the disk refuses is named on stderr and in `lost_records`, and a finished build then exits 1; an old file it could not open is removed where it may be and never read as this build's (`UX-2633`, `UX-2684`). No file an earlier capture left at any of these paths is touched until this one is about to start its build; from then on each holds this build's rows, or is gone when it wrote none, as an all-cached build writes no invocation row (`UX-2803`, `UX-2802`). `--invocation-log` defaults to a path beside the report (`UX-80`); `--no-invocation-log` turns it off.
 - `bga capture run --jobserver auto|N|off` (`UX-679`'s spike, `UX-851`'s mode; default `off`) — runs a GNU jobserver outside every sandbox and binds its FIFO into each one via the shim, so `make`/`cmake`'s Makefiles generator can join it instead of each sandbox believing it owns `N` cores alone. `N` binds that many tokens and is a positive integer: `0` or a negative width exits 2 before anything runs (`UX-1465`; `0` once meant `off`), the tracer's parser saying `'0' is not a width the pool can honour (a positive integer)` and `bga snapshot` `'0': a width the pool cannot honour (use off, auto or a positive integer)`; `auto` sizes the pool to the CPUs the build may use (`UX-2252`) minus BuildStream's own `--builders` in the wrapped command (or minus 1 when that is not named), floored at 1 — `bga` resolves `auto`/`off` to the tracer's own `--jobserver N`/absent before dispatching, so the tracer's own `--jobserver` takes only the integer; its help line names `auto|N|off`. One element can be kept out or given another style: [`jobserver.md`](jobserver.md#one-element-not-the-whole-build) names every switch. Recorded in the report as `jobserver`, and in the snapshot's `run_instance.jobserver` (below) as the mode actually used. The report also carries `cache_key_set`, a hash of one pre-build `bst show --format '%{name} %{full-key}'`, comparable against a later capture's own field — `bst show` reads the same key with or without the mode, because the shim's injection never passes through BuildStream's own environment composition (`UX-844`); a custom plugin whose own `environment:` declares `JOBS` or `MAKEFLAGS` must nocache them (`environment-nocache`) to keep that promise for itself, the way the shipped kinds already do. A manual-kind recipe that spends BuildStream's own composed `JOBS` (a `cmake --build … ${JOBS}` call inside a `manual` element, say) joins the jobserver too, whatever its kind - `JOBS` set is the recipe's own promise to spend it (`UX-859`). The per-kind table's own read (`bst show --format '%{name} %{kind}'`) carries every global option the wrapped command gave `bst` - `-o`, `--config`, `--directory` included - and on any failure writes `kinds_read.json` beside `element_kinds.json` naming the argv, the exit status and why (`UX-870`).
-- `bga capture run --jobserver-auth fd|fifo|auto` (`UX-841`, `UX-876`; default `auto`) — the `--jobserver-auth` style handed to `make`: `auto` always resolves to `fd`, accepted by every GNU Make from 4.2 up, because a recipe can invoke a make below 4.4 by absolute path from inside its own sandbox and there is no way to know that ahead of the build — except that a make or autotools element whose own sandbox `make --version` reads GNU Make 4.4 or newer is handed the FIFO's path (`UX-1862`): make 4.4 hands a recipe line without `+` `--jobserver-auth=-2,-2` under an fd pair, so a wrapped link there ran on its implicit token; an explicit `fd` keeps the pair. `fifo` is the opt-in, for an operator whose whole sandbox toolchain is known to be GNU Make 4.4 or newer (`UX-874` narrows an explicit `fifo` to `fd` per element when the sandbox make it actually runs is older). Recorded in the report as `jobserver_auth`. For the cmake/meson/manual-with-`JOBS` and cargo elements whose own `MAKEFLAGS` an *unwrapped* native jobserver client reads directly — `gcc -flto`'s lto-wrapper, cargo — a resolved `fd` auth is normalized to a path-based `fifo:`: a raw fd is only valid for a direct child, and the compiler's lto-wrapper is a deep grandchild that cannot use it (`UX-878`, GCC-13 ICE `opts-common.cc:2123`). When a sub-4.4 make shares the recipe and would reject `fifo:` too, what happens next depends on the policy (`UX-913`): a **cmake/meson** element keeps its raw `fd` — its MAKEFLAGS consumer is `make` itself, a direct child — and an element that also drives LTO takes the per-element `flto` override to put `UX-880`'s GCC-driver shims on `PATH`, which are not mounted by default because they shadow the staged `cc`/`gcc` with a script a minimal sandbox cannot source; `jobs_env` and cargo, which have no shim between the client and `MAKEFLAGS`, are dropped entirely and the recipe's own `-jN` stands.
-- `bga capture run --jobserver` (with the jobserver active): a one-line preflight note to stderr for every element that is both on a sub-4.4 sandbox make and one of the compiler-driving kinds `UX-878`'s scrub above narrows (cmake/meson, `jobs_env`, cargo). A dropped element reads `Warning: <element> scrubbed to recipe -jN (sandbox make <4.4); move it to make >=4.4 for fifo pool-fill, or force fd/flto (UX-879/880)`; a cmake/meson element, which `UX-913` keeps, reads `Note: <element> keeps its jobserver auth (sandbox make <4.4, cmake_meson); make reads the fd directly. An element that also drives LTO needs the flto override (UX-913)` — silence would leave a reader unable to tell an engaged mode from a warning that stopped firing. Reads the per-element sandbox-make probe UX-874/878 already cached, never re-probes; one line per element, de-duplicated (`UX-883`).
+- `bga capture run --jobserver-auth fd|fifo|auto` (`UX-841`, `UX-876`; default `auto`) — the `--jobserver-auth` style handed to `make`: `auto` always resolves to `fd`, accepted by every GNU Make from 4.2 up, because a recipe can invoke a make below 4.4 by absolute path from inside its own sandbox and there is no way to know that ahead of the build — except that a make or autotools element whose own sandbox `make --version` reads GNU Make 4.4 or newer is handed the FIFO's path (`UX-1862`): make 4.4 hands a recipe line without `+` `--jobserver-auth=-2,-2` under an fd pair, so a wrapped link there ran on its implicit token; an explicit `fd` keeps the pair. `fifo` is the opt-in, for an operator whose whole sandbox toolchain is known to be GNU Make 4.4 or newer (`UX-874` narrows an explicit `fifo` to `fd` per element when the sandbox make it actually runs is older). Recorded in the report as `jobserver_auth`. For the cmake/meson, manual-with-`JOBS`, cargo and `pyproject` elements whose own `MAKEFLAGS` an *unwrapped* native jobserver client reads directly — `gcc -flto`'s lto-wrapper, cargo — a resolved `fd` auth is normalized to a path-based `fifo:`: a raw fd is only valid for a direct child, and the compiler's lto-wrapper is a deep grandchild that cannot use it (`UX-878`, GCC-13 ICE `opts-common.cc:2123`). When a sub-4.4 make shares the recipe and would reject `fifo:` too, what happens next depends on the policy (`UX-913`): a **cmake/meson** element keeps its raw `fd` — its MAKEFLAGS consumer is `make` itself, a direct child — and an element that also drives LTO takes the per-element `flto` override to put `UX-880`'s GCC-driver shims on `PATH`, which are not mounted by default because they shadow the staged `cc`/`gcc` with a script a minimal sandbox cannot source; `jobs_env`, cargo and `pyproject` (`UX-3064`), which have no shim between the client and `MAKEFLAGS`, are dropped entirely and the recipe's own `-jN` stands.
+- `bga capture run --jobserver` (with the jobserver active): a one-line preflight note to stderr for every element that is both on a sub-4.4 sandbox make and one of the compiler-driving kinds `UX-878`'s scrub above narrows (cmake/meson, `jobs_env`, cargo, `pyproject`, `declared_env` and the ninja rows). A dropped element reads `Warning: <element> scrubbed to recipe -jN (sandbox make <4.4); move it to make >=4.4 for fifo pool-fill, or force fd/flto (UX-879/880)`; a cmake/meson element, which `UX-913` keeps, reads `Note: <element> keeps its jobserver auth (sandbox make <4.4, cmake_meson); make reads the fd directly. An element that also drives LTO needs the flto override (UX-913)` — silence would leave a reader unable to tell an engaged mode from a warning that stopped firing. Reads the per-element sandbox-make probe UX-874/878 already cached, never re-probes; one line per element, de-duplicated (`UX-883`).
 - `bga capture run --jobserver-auth-override 'fd:<glob>[,<glob>] fifo:<glob> off:<glob> flto:<glob>'` (`UX-879`, `flto` added `UX-880`; repeatable, or one value with space-separated groups; an `@PATH` word reads groups from a file, `UX-1312`: one `style:glob[,glob ...]` per line, globs comma- or whitespace-separated, blank lines and `#` comments skipped, resolved against the cwd (a whole value naming a file may hold spaces), mixable with inline groups; a missing file or a style outside the four exits 2 naming `PATH:LINE`; `bga snapshot` takes it too and, like every per-capture flag, does not store it in `.bga/config`) — a per-element override of the style above, resolved by the shim against the element name (`fnmatch`) and taking precedence over the auto/`compiler_safe` decision: `fd` forces the raw, pre-`compiler_safe` auth (no fifo rewrite, no scrub); `fifo` forces the `fifo:` path; `off` scrubs (no `--jobserver-auth`, no wrapper mount, `JOBS` left alone so the recipe's own `-jN` stands); `flto` keeps the raw `fd` auth like `fd` does (`make` still fills the pool) **and** mounts a reference GCC-driver shim (`gcc`/`g++`/`cc`/`c++`) ahead of `PATH` — the shim strips `--jobserver-auth=…` from the `MAKEFLAGS` it hands the real compiler unconditionally, and only when `-flto`/`-flto=jobserver`/`-flto=auto` is already in argv, rewrites it to a static `-flto=$BST_TRACE_LTO_CAP` lto-wrapper can honour without a jobserver; a non-LTO invocation's argv is untouched. First matching glob wins. Translated to `BST_TRACE_JOBSERVER_AUTH_MAP` before the tracer ever sees it, same channel as `--jobserver`'s own `auto`/`N`/`off` resolution. **Caveat**: forcing plain `fd` (not `flto`) on an element that does LTO will still hit the GCC-13 ICE `compiler_safe` exists to avoid — use `flto` for an LTO element on a make ≤4.2.1, `off` for one the shim's static cap is not wanted for.
 - `public: { bga: { jobserver-auth: fd|fifo|off|flto } }` (`UX-882`) — an element annotation naming the same four styles, version-controlled in the project instead of the operator's command line. Read from the `%{public}` field of the tracer's one RS/US-delimited `bst show` (`UX-1011` folded the separate call into it) into `BST_TRACE_ELEMENT_AUTH_MAP`. Resolved **after** `--jobserver-auth-override` and before auto — a run's own override still wins over a committed default, and an element with neither falls through to auto unchanged. Advisory input, not a versioned contract: no `bga.contracts` id, no `specification.md` edit; a malformed or absent `public:` block is silently no annotation, never a build failure.
 - `bga capture run --model-manifest PATH` and `--model-no-hook` (`UX-2273`, hidden from `--help`: a lab flag, not a capture's) — read a modelled capture's cores, pressure and memory from the meter whose manifest is PATH instead of the host; the output and every log name carry `.modelled.`, the JSON is wrapped, and the pool's width is the manifest's N (a typed `--jobserver-capacity` other than N exits 2). Without the flag a `.modelled.` name exits 2. `--model-no-hook` drops the hook from `LD_PRELOAD` and is refused where a controller runs.
@@ -1803,6 +1820,11 @@ bga capture run --wrapped-log /tmp/plane1.log --run-dir /tmp/run \
     /path/to/project /tmp/plane2.json -- bst build <target>
 bga correlate /tmp/run /tmp/plane2.json
 ```
+
+`/tmp/run` may be an earlier capture's directory: once the build begins, that capture's extracted files go, and a file
+of your own stays. An extraction that fails leaves none of its files there (`UX-3020`). When a script runs the `bst`,
+`--wrapped-log` must be a regular file or a new one: a FIFO, a device or a directory there is left alone and the capture
+exits `2` before it starts anything (`UX-3022`).
 
 Notes on reading it:
 
@@ -2004,7 +2026,7 @@ Generate a synthetic run directory at a scale (`tools.gen_synthetic_scale_run`);
 - `--builders N` — the builders count recorded in the run (see `--store` for its store default).
 - `--layers N` / `--width N` — the graph's shape: how many layers (default 12), how many elements per layer (default 100). With `--store`, a `--layers`, `--width` or `--builders` left at its default is replaced by the store's small values (3, 4, 4); one you pass still means what it says.
 - `--run-id ID` — the `run_identity_hash` written to every file; it must match across the three files or ingestion rejects the directory.
-- `--store` — plant a whole store (a project root, two snapshots, and per snapshot the wrapped log and Plane 2 records `timeline` and `capture report` need) instead of one run directory; the no-BuildStream seed the README's quick start points at. Defaults to a small graph.
+- `--store` — plant a whole store (a project root, two snapshots, and per snapshot the wrapped log, the Plane 2 records and the report made from them, so every command that reads a capture answers) instead of one run directory; the no-BuildStream seed the README's quick start points at. Defaults to a small graph.
 - `--runs N` — with `--store`, how many snapshots to plant (default 2, the minimum that makes `@prev`, `compare` and the trend answer).
 - `--workload cc|binaries` — with `--store`, Plane 2's population: `cc`, one compiler per element; `binaries`, 8 elements exec'ing 200-500 fake binaries each and the rest 3-10.
 
@@ -2362,7 +2384,7 @@ tool cannot spell exactly is left out, so a command may end in no block at all.
 | command | steps |
 |---|---|
 | `blast`, on an element, path or repository read from a run | `whatif` on the first element rebuilt directly, where it has a measured duration; `churn` on it, where `churn` would accept it |
-| `whatif` with a selection | `blast` on each of the first three elements changed, a dropped edge's successor among them; in a store, the capture to run after the change |
+| `whatif` with a selection | `blast` on each of the first three elements changed, a dropped edge's successor or `--split`'s element among them; in a store, the capture to run after the change |
 | `correlate` | `whatif` (where it has a measured duration) and `blast` on the element its ranking names first; `whatif --drop-edge` over every edge of the largest restructuring, first where it saves more than that element, and left out where the command would not print the block's figure or the edges are over 40 (`UX-3221`) |
 | `sweep`, `floors` | in a store, on a cold run, a capture at the knee or of the proposed pool (`floors` carries its max-jobs and jobserver) with `--fresh-cache`, then `compare` |
 | `compare` | regressed: `blast` on the largest grower (beyond the median ratio where the hosts' speeds differ) and `correlate` on the candidate; different work: a `compare` with an earlier run that pairs |

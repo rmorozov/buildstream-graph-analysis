@@ -53,7 +53,7 @@ from bga import shown as qty
 from bga.plural import plural
 from bga.units import KIB, mb_to_bytes
 
-from . import bst_run_wrapped, capture_owner
+from . import bst_run_wrapped, capture_owner, process_tree
 from ._run_context_common import cpu_topology_counts
 
 # What a snapshot is made of. Deliberately the layout the published
@@ -648,7 +648,7 @@ class RawLogCompressor:
         if self.thread is None and not self.cancel.is_set() and os.path.exists(self.plain):
             self.thread = threading.Thread(target=self._compress, name="raw-log-gzip", daemon=True)
             try:
-                self.thread.start()
+                process_tree.quiet_start(self.thread)
             except RuntimeError:  # UX-1836: no thread to wait for, so `_compress_raw_log` does it after the report
                 self.thread = None
                 raise

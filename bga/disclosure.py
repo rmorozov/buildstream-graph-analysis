@@ -319,8 +319,10 @@ VOCABULARIES = {
     ),
     "schema": Vocabulary(re.compile(r"[a-z0-9-]+/v\d+"), None),
     "producer": Vocabulary(frozenset({"bga"}), None),
+    "command_peaks": Vocabulary(frozenset({"own"}), None),
     "version": Vocabulary(re.compile(r"\d+(?:\.\d+)*(?:[.+-][\w.]+)?"), None),
-    "invocation": Vocabulary(re.compile(r"-?\d+|None"), None),  # `str` of a sandbox's number, or of a row without one
+    # `str` of a sandbox's number (UX-3200: `PID.2` is the second one of its pid), or of a row without one
+    "invocation": Vocabulary(re.compile(r"-?\d+(?:\.\d+)?|None"), None),
     # as buildstream.conf spells one
     "cache_size": Vocabulary(
         re.compile(r"infinity|\d+(?:\.\d+)?\s*[KMGTkmgt]?i?[Bb]?|\d+(?:\.\d+)?\s*%"), "b-", numbers=True
@@ -564,6 +566,7 @@ POLICIES = {
         "producer.tool": "B:producer",
         "producer.version": "B:version",
         "producer.contracts[]": "B:schema",
+        "producer.command_peaks": "B:command_peaks",
         "queue_seam.absent_reason": "B:provenance",
         "queue_seam.queue_wait_us": "C",
         "queue_seam.requested_at_source": "B:provenance",
@@ -877,10 +880,10 @@ POLICIES = {
         "invocation_correlation.elements_in_plane1": "C",
         "invocation_correlation.intervals_used": "C",
         "invocation_correlation.relabelled_processes": "C",
-        "invocation_correlation.resolved.{C}": "A",
+        "invocation_correlation.resolved.{B:invocation}": "A",
         "junction_names.projects": "C",
         "lost_records[]": "F",
-        **{f"unreadable.{key}": "C" for key in ("trace_lines", "opens_blocks", "invocation_rows")},
+        **{f"unreadable.{key}": "C" for key in ("trace_lines", "opens_blocks", "invocation_rows", "decision_rows")},
         "junction_names.relabelled_sandboxes": "C",
         "junction_names.ambiguous_projects[]": "A",
         **{
@@ -1030,6 +1033,7 @@ POLICIES = {
         "producer.tool": "B:producer",
         "producer.version": "B:version",
         "producer.contracts[]": "B:schema",
+        "producer.command_peaks": "B:command_peaks",
         "build_wall_us": "C",
         "complete": "C",
         "phases[].name": "B:tail_phase",

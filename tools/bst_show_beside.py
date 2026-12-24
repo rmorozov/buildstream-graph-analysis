@@ -200,7 +200,7 @@ class ShowBeside:
         os.mkfifo(latch, 0o600)
         self._fd = os.open(latch, os.O_RDWR | os.O_CLOEXEC)
         self._thread = threading.Thread(target=self._ready, name="bga-show-beside", daemon=True)
-        self._thread.start()
+        process_tree.quiet_start(self._thread)
         return {"BST_TRACE_SHOW_LATCH": latch, "BST_TRACE_SHOW_READY": self.ready_path}
 
     def _run(self, argv, cwd=None, timeout=None, **_):
@@ -209,7 +209,12 @@ class ShowBeside:
             if self._stopping.is_set():
                 raise OSError("the capture stopped before the show began")
             self.proc = process_tree.started(  # UX-1931: `_wait_exit` reaps it, never the capture's owner
-                subprocess.Popen, argv, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True
+                subprocess.Popen,
+                process_tree.unblocked(argv),
+                cwd=cwd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                start_new_session=True,
             )
         try:
             rc, out, err = self._drain(self.proc, time.monotonic() + (timeout or 1e9))

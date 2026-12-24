@@ -105,12 +105,13 @@ from bga.plane2 import SCHEMA as PLANE2_SCHEMA
 from bga.plane2 import shortfall
 from bga.plural import plural
 
-from . import cache_servers, cache_watch, capture_owner, sandbox_daemons
+from . import cache_servers, cache_watch, capture_owner, process_tree, sandbox_daemons
 from .bst_run_wrapped import (
     LOGGED_ENV,
     NO_BST_BUILD_EXIT,
     WRAPPER_JOBSERVER_REFUSAL,
     Launched,
+    LogIsNoFile,
     LogRefused,
     NoBstBuild,
     ShimWillNotRun,
@@ -119,6 +120,7 @@ from .bst_run_wrapped import (
     is_bst_command,
     open_log,
     recorded_bst_argv,
+    refuse_no_file,
     run_wrapped,
     run_wrapper_command,
     shutdown_build_group,
@@ -153,6 +155,7 @@ from .jobserver import (
     opening_share,
     read_build_memory,
     read_cgroup_limit_bytes,
+    read_decision_rows,
     read_jobserver_decisions,
     read_plan_peak_rss,
     read_plan_slack,
@@ -582,6 +585,52 @@ def _books_beside(invocation_log_path: Optional[str], diagnostics_path: Optional
     beside = [recc_cost.sidecar_path(invocation_log_path)] if invocation_log_path else []
     beside += [path for name in names if (path := os.path.join(said, name)).endswith(".stderr") or os.path.islink(path)]
     return [invocation_log_path, diagnostics_path, *beside]
+
+
+def _run_files(run_dir: Optional[str]) -> list:
+    """UX-3020: the files an extraction writes in `run_dir`."""
+    from .bst_extract_run import RUN_FILES
+
+    return [os.path.join(run_dir, name) for name in RUN_FILES] if run_dir else []
+
+
+def _clear_run(run_dir: Optional[str]) -> None:
+    """Remove each run file there: a link itself, never what it leads to; one that may not be removed is emptied."""
+    for path in _run_files(run_dir):
+        with contextlib.suppress(OSError):
+            found = os.lstat(path)
+            if not (stat.S_ISREG(found.st_mode) or stat.S_ISLNK(found.st_mode)):
+                continue
+            try:
+                os.unlink(path)
+            except OSError:
+                if stat.S_ISREG(found.st_mode) and found.st_nlink == 1:  # else it is a file elsewhere too
+                    os.truncate(path, 0)
+
+
+@contextlib.contextmanager
+def _whole_run_or_none(run_dir: str):
+    """UX-3020: a new directory for an extraction, whose files are renamed into `run_dir` once it has ended: they write
+    through no link. One that did not end leaves none, and `run_dir` is made at the end: being there is being whole."""
+    was_there = os.path.isdir(run_dir)
+    try:
+        near = run_dir if was_there else os.path.dirname(os.path.abspath(run_dir))
+        os.makedirs(near, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".extracting-", dir=near, ignore_cleanup_errors=True) as made:
+            new = os.path.join(made, "run")  # the extraction drops the `.size` beside it, which here is no one's
+            yield new
+            os.makedirs(run_dir, exist_ok=True)
+            for path in _run_files(run_dir):
+                if os.path.lexists(path) and not os.path.islink(path) and not os.path.isfile(path):
+                    raise FileExistsError(errno.EEXIST, "not a regular file", path)
+                with contextlib.suppress(FileNotFoundError):
+                    os.replace(os.path.join(new, os.path.basename(path)), path)
+    except BaseException:
+        _clear_run(run_dir)
+        with contextlib.suppress(OSError):
+            if not was_there:
+                os.rmdir(run_dir)
+        raise
 
 
 @contextlib.contextmanager
@@ -1456,7 +1505,7 @@ def _started(sampler, series: str) -> Optional[threading.Thread]:
     """UX-2650: the sampler's thread, or None and one line said: a host at its thread limit still runs the build."""
     thread = threading.Thread(target=sampler._run, daemon=True)
     try:
-        thread.start()
+        process_tree.quiet_start(thread)
     except RuntimeError as error:
         print(f"Warning: no {series} for this capture: its sampler could not start ({error}).", file=sys.stderr)
         return None
@@ -1675,9 +1724,10 @@ def element_cpu_series(rows: list, cap: int = ELEMENT_CPU_SERIES_CAP) -> dict:
         t, cpu_us = row.get("t"), row.get("cpu_us")
         if pid is None or not element or t is None or cpu_us is None:
             continue
-        by_pid.setdefault((element, pid), []).append((float(t), int(cpu_us)))
+        own = row.get("root") if isinstance(row.get("root"), str) else None  # UX-3200: `_own_samples`' two of one pid
+        by_pid.setdefault((element, pid, own), []).append((float(t), int(cpu_us)))
     deltas: dict = {}
-    for (element, _pid), samples in by_pid.items():
+    for (element, _pid, _own), samples in by_pid.items():
         samples.sort()
         for (t0, cpu0), (t1, cpu1) in zip(samples, samples[1:]):
             window = t1 - t0
@@ -1834,7 +1884,7 @@ def read_element_cpu_samples(path: str) -> list:
     return rows
 
 
-def attach_element_cpu_series(report: dict, path: Optional[str]) -> None:
+def attach_element_cpu_series(report: dict, samples: list) -> None:
     """`UX-893`: the curve beside the total, when the sampler wrote one.
 
     `cpu_time.total_cpu_us` and every per-element total stay the
@@ -1843,7 +1893,7 @@ def attach_element_cpu_series(report: dict, path: Optional[str]) -> None:
     could not be told apart by. Nothing published when no sampler ran,
     which is every re-render of a saved report.
     """
-    series = element_cpu_series(read_element_cpu_samples(path or ""))
+    series = element_cpu_series(samples)
     if series:
         report.setdefault("cpu_time", {})["per_element_series"] = series
 
@@ -2039,10 +2089,8 @@ def write_decisions_with_sandbox_make(
     unchanged rather than carrying a null, so a reader can tell "not
     probed" from "probed and absent".
 
-    This re-serialises rather than copying bytes, so a malformed line
-    `read_jobserver_decisions` drops no longer reaches the destination.
-    `read_jobserver_decisions` was already the only reader of that
-    file.
+    This re-serialises rather than copying bytes: a row `read_decision_rows`
+    leaves out is written as `null`, so the report still counts it (UX-3087).
 
     `probe_make` caches `make --version`'s whole stdout, six lines of
     it, because `style_for_make_version` reads a version out of the
@@ -2053,9 +2101,8 @@ def write_decisions_with_sandbox_make(
     UX-2187: with `build_roots` given (`{}` when the show produced none) the rows are then re-keyed by
     `qualify_decisions`, after the probe, which is cached under the shim's own spelling; the counts come back."""
     rows = []
-    for row in read_jobserver_decisions(captured):
-        if not isinstance(row, dict):
-            continue
+    found, left_out = read_decision_rows(captured)
+    for row in found:
         element = row.get("element")
         probe = _read_make_probe(_make_probe_cache_path(jobserver_fifo, element if isinstance(element, str) else None))
         if probe.get("available"):
@@ -2068,6 +2115,7 @@ def write_decisions_with_sandbox_make(
     with open(destination, "w", encoding="utf-8") as handle:
         for row in rows:
             handle.write(json.dumps(row, sort_keys=True) + "\n")
+        handle.write("null\n" * left_out)
     for line in qualify_warnings(counts):
         print(line, file=sys.stderr)
     return counts
@@ -2146,7 +2194,8 @@ def _forced_lines(rows: list) -> list[str]:
         if row.get("forced_by") and label not in seen:
             seen.add(label)
             how = "--jobserver-auth-override" if row["forced_by"] == "command_line" else "its public: annotation"
-            lines.append(f"Jobserver auth: {label} forced to {row['forced_style']} by {how}")
+            style = row.get("forced_style") or "a style its row does not say"
+            lines.append(f"Jobserver auth: {label} forced to {style} by {how}")
     return lines
 
 
@@ -2446,6 +2495,7 @@ class JobserverReads:
         self.pids: dict = {}
         self.raw: dict = {}  # UX-1600: `(sandbox, pid, ignore form)` -> the `surrogateescape` form, off its own line
         self.invocations: dict = {}  # UX-2187: raw-log name -> the invocation ids its records carry
+        self.sandboxes_of: dict = {}  # UX-3088: a shim pid several sandboxes had -> how many
 
     def name(self, line: str) -> str:
         """UX-1600: `line`, read with `surrogateescape`, in the `ignore` form the parse keys on; a raw-byte element's
@@ -2463,7 +2513,9 @@ class JobserverReads:
         pid, element = record.get("pid"), record.get("element")
         if pid is None or not element or element == "unknown":
             return
-        element = self.raw.get((record.get("invocation"), pid, element), element) if self.raw else element
+        if self.raw:
+            written = str(record["invocation"]).partition(".")[0] if record.get("invocation") is not None else None
+            element = self.raw.get((written, pid, element), element)  # the line's own `inv=`, before `own_sandbox`
         if record.get("invocation") is not None:
             self.invocations.setdefault(element, set()).add(str(record["invocation"]))
         if _binary_name(record.get("cmd") or "") in JOBSERVER_TOOLS:
@@ -2493,6 +2545,11 @@ class JobserverReads:
     def finish(self) -> tuple:
         """`(tool_pids, element_ends, pid_to_element)`, as the two readers return them."""
         return self.tool_pids, self.ends, {pid: element for pid, (_rank, element) in self.pids.items()}
+
+    def held(self) -> dict:
+        """What `report_block` credits the held tokens by: `held_invocations` and `sandboxes_of`."""
+        ids = {name: sorted(found) for name, found in self.invocations.items()}
+        return {"held_invocations": ids, "sandboxes_of": self.sandboxes_of}
 
 
 def count_memory_psi_withdraws(path: str) -> int:
@@ -2960,6 +3017,9 @@ def junction_name_map(element_projects: dict[str, str]) -> tuple[dict[tuple[str,
     return names, ambiguous
 
 
+_NOTHING_UNREAD = {"trace_lines": 0, "opens_blocks": 0, "invocation_rows": 0}
+
+
 def read_json_rows(path: str) -> tuple[list[dict], int]:
     """UX-2632: a row-per-line JSON log's rows, and how many lines hold none: a killed writer or a full disk tears one."""
     rows, unreadable = [], 0
@@ -3000,6 +3060,56 @@ def _is_shim_value(key: str, value) -> bool:
     return isinstance(value, str) or abs(value) < recc_cost.MAX_VALUE  # an infinity, a NaN, or no clock's reading
 
 
+#: A CPU sample is stamped before the rows of its tick are read: one this close before a sandbox's row is that sandbox's.
+_SAMPLE_BEFORE_ROW_S = 0.02
+
+
+def split_shared_pids(rows: list) -> tuple[list, dict]:
+    """UX-3200: `(rows, {shim pid: [the instant each of its sandboxes began]})` for each pid several rows carry, all with
+    the hook's clock: its first row is `PID.1`, the next `PID.2`. No such pid: the same rows and `{}`."""
+    windows = recc_cost.reused_windows([row for row in rows if row.get("invocation_id") is not None])
+    own = {id(row): f"{pid}.{at}" for pid, found in windows.items() for at, (_since, row) in enumerate(found, 1)}
+    renamed = [{**row, "invocation_id": own[id(row)]} if id(row) in own else row for row in rows] if own else rows
+    return renamed, {pid: [since for since, _row in found] for pid, found in windows.items()}
+
+
+def own_sandbox(windows: dict, invocation: Optional[str], at: float) -> Optional[str]:
+    """The sandbox of `invocation` that had begun at `at`; the bare pid where its own row was lost or none shares it."""
+    began = bisect.bisect_right(windows.get(invocation) or (), at)
+    return f"{invocation}.{began}" if began else invocation
+
+
+def _own_samples(rows: list, windows: dict) -> list:
+    """UX-3200: the CPU sampler's rows, a root that several sandboxes had replaced by its own sandbox."""
+    if not windows:
+        return rows
+    out = []
+    for row in rows:
+        root, at = row.get("root"), row.get("t")
+        if root is not None and isinstance(at, (int, float)) and str(root) in windows:
+            row = {**row, "root": own_sandbox(windows, str(root), at + _SAMPLE_BEFORE_ROW_S)}
+        out.append(row)
+    return out
+
+
+def _name_the_split(
+    rows: list, windows: dict, resolved: Optional[dict], sole: Optional[set]
+) -> tuple[Optional[dict], dict]:
+    """UX-3200: `(resolved, {sandbox: [(since, row, element or None)]})` for the sandboxes `split_shared_pids` told apart.
+    One its commands and project do not name is its `dir_tag`'s, when that is in `sole`, or the run's elements are not known."""
+    if not windows:
+        return resolved, {}
+    named, found = dict(resolved or {}), {}
+    for row in rows:
+        own, tag = str(row.get("invocation_id")), row.get("dir_tag")
+        if own.partition(".")[0] not in windows or row.get("started_monotonic") is None:
+            continue
+        if own not in named and tag and (sole is None or tag in sole):
+            named[own] = tag
+        found[own] = [(row["started_monotonic"], row, named.get(own))]
+    return named, found
+
+
 def needs_element_projects(invocation_log_path: Optional[str], project_dir: Optional[str]) -> bool:
     """UX-1320: whether any sandbox ran in a project other than the top one - the only case `bst show` is paid for."""
     if not invocation_log_path or not project_dir or not os.path.exists(invocation_log_path):
@@ -3009,14 +3119,14 @@ def needs_element_projects(invocation_log_path: Optional[str], project_dir: Opti
     return bool(projects - {None, top})
 
 
-def _reused_shim_pids(rows: list, spans: list, logs, element_projects) -> tuple[dict, dict]:
-    """UX-1973: `({shim pid: [(since, row, element or None)]}, {shim pid: the one element all its rows name, or None})`
-    for the pids several sandboxes had. A row is named by its own commands or its project; by timing never, for the
-    pid's duration is both sandboxes'."""
-    count = Counter(str(row.get("invocation_id")) for row in rows)
+def _reused_shim_pids(rows: list, spans: list, logs, element_projects) -> dict:
+    """UX-1973: `{shim pid: the one element all its rows name, or None}` for the pids several sandboxes had and no clock
+    tells apart. A row is named by its own commands or its project; by timing never, for the pid's duration is both
+    sandboxes'."""
+    count = Counter(str(row["invocation_id"]) for row in rows if row.get("invocation_id") is not None)
     shared = [row for row in rows if count[str(row.get("invocation_id"))] > 1]
     if not shared:
-        return {}, {}
+        return {}
     alone = [{**row, "invocation_id": str(at)} for at, row in enumerate(shared)]  # each row an id of its own
     found: dict = {}
     if logs is not None:
@@ -3027,11 +3137,61 @@ def _reused_shim_pids(rows: list, spans: list, logs, element_projects) -> tuple[
     names: dict = {}
     for row in shared:
         names.setdefault(str(row.get("invocation_id")), set()).add(element[id(row)])
-    windows = recc_cost.reused_windows(shared)
-    return (
-        {key: [(since, row, element[id(row)]) for since, row in pairs] for key, pairs in windows.items()},
-        {key: next(iter(found)) if len(found) == 1 else None for key, found in names.items()},
+    return {key: next(iter(found)) if len(found) == 1 else None for key, found in names.items()}
+
+
+def _never_by_timing(rows: list, windows: dict, digests: dict) -> list:
+    """UX-3200: `rows` for `correlate_invocations`, a sandbox of a shared pid with a start only when its commands are known."""
+    out = [dict(row) for row in rows]
+    for row in out:
+        if str(row.get("invocation_id")).partition(".")[0] in windows and not digests.get(
+            row.get("commands_digest") or ""
+        ):
+            row["started_at"] = None
+    return out
+
+
+#: How far before its element's logged BUILD START a sandbox may begin and still raise a doubt; 0.46 s was measured.
+_DOUBT_BEFORE_START_S = 30.0
+
+
+def _could_be(row: dict, spans: list, logs) -> set:
+    """UX-3088: the elements a sandbox that nothing names may belong to: those building when it started, less one whose
+    whole logs hold other commands."""
+    at, digest = row.get("started_at"), row.get("commands_digest")
+    building = {
+        span["element"]
+        for span in spans
+        if at is None or span["start"] - _DOUBT_BEFORE_START_S <= at <= span["end"] + DIGEST_SPAN_TOLERANCE_S
+    }
+    if not digest:
+        return building
+    return {el for el in building if el not in logs.settled} | set(logs.digests.get(digest, ()))
+
+
+def _doubt_the_opens(opens_by_element: dict, nameless: list, spans: list, logs) -> None:
+    """UX-3088: an element that may own a sandbox no name was found for has reads that stand under none.
+    With no Plane 1 to say when each was built, that is any of them."""
+    doubted = (
+        set().union(*(_could_be(row, spans, logs) for row in nameless)) if spans or not nameless else opens_by_element
     )
+    for element in set(doubted) & set(opens_by_element):
+        opens_by_element[element]["nameless"] = True
+
+
+def _left_out_for_a_shared_pid(left_out: set, nameless: list) -> list[dict]:
+    """UX-3088: `uncovered_elements` rows for `left_out`, the built elements no opened path stands under, when `nameless`,
+    the sandboxes of a reused pid that nothing names, may have been theirs."""
+    if not nameless:
+        return []
+    count = plural(len(nameless), "sandbox", "sandboxes")
+    reason = (
+        f"no opened path is on record under this name, and {count} {_HAD_ANOTHERS_PID}: it may have been this element's"
+    )
+    return [{"element": element, "reason": reason} for element in sorted(left_out)]
+
+
+_HAD_ANOTHERS_PID = "of this capture had the same process id as another and could not be named"
 
 
 def _without_the_shared(resolved: Optional[dict], shared: dict) -> Optional[dict]:
@@ -3552,6 +3712,7 @@ def run_traced_build(
     model=None,
     show_beside: Optional[ShowBeside] = None,
     lost_books: Optional[list] = None,
+    run_dir: Optional[str] = None,
 ) -> int:
     """Run cmd (a real `bst` invocation) with the bwrap shim + LD_PRELOAD
     hook active, writing raw START/END lines to raw_log_path. Returns
@@ -3569,6 +3730,7 @@ def run_traced_build(
     behavior exactly, unchanged.
 
     `lost_books` (UX-1827), when given, takes `(target, error)` per teardown write that failed.
+    `run_dir` (UX-3020): where the caller extracts this build's run; an earlier one's files there go with the books.
 
     `jobserver` (UX-679): a GNU jobserver's token count (its ceiling,
     the pool's capacity), or `None` for off. When given, a FIFO is
@@ -3644,6 +3806,9 @@ def run_traced_build(
     # census, the fingerprint probe, and `extract_run`'s `bst show` - on
     # the broken value.
     normalize_tmpdir()
+
+    if wrapped_log_path is not None and not is_bst_command(cmd):
+        refuse_no_file(wrapped_log_path)  # UX-3022: a script's log is made anew, so nothing else may stand there
 
     owner = capture_owner.current()
     returncode: Any = None  # bound by the build's wait alone
@@ -4080,12 +4245,16 @@ def run_traced_build(
                                     inhibit=inhibit,
                                 )
                             except NoBstBuild as none:
-                                ended = not isinstance(none, ShimWillNotRun)
+                                ended = not isinstance(none, (ShimWillNotRun, LogIsNoFile))
                                 raise
                             except LogRefused as error:  # UX-2682: the wrapper may have made a success of it
-                                if not begun():
-                                    raise NoBuildStarted(f"bga saw no build start: {error.strerror}") from error
                                 failed.append((log, error))
+                                if not begun():
+                                    ended = True  # UX-3021: the samples and the diagnostics of its run are kept
+                                    raise NoBuildStarted(
+                                        "the script ran to its end, its build log was refused and bga saw no build "
+                                        f"start, so there is no report: {error.strerror}"
+                                    ) from error
                                 returncode = error.returncode
                         elif wrapped_log_path is not None:
                             returncode = _logged_build(project_dir, cmd, wrapped_log_path, failed, env=env, said=lines)
@@ -4121,6 +4290,8 @@ def run_traced_build(
                         interrupted = show_beside.stop(interrupted, lambda: owner.first is not None) or interrupted
                     with teardown_signals() as interrupts:  # UX-1590: a signal waits for the books; the pool's nests
                         torn = ended or begun()  # else nothing is copied out over an earlier build's (UX-2802)
+                        if begun():
+                            _clear_run(run_dir)  # UX-3020: where no build started, the last one's stay
                         # under the held signals: an interrupt here still copies the books
                         if torn and show_beside is not None:
                             build_roots, element_kinds, element_auth_map, element_deps = beside_products(
@@ -4318,9 +4489,9 @@ def parse_open_lines(lines, open_element_overrides: Optional[dict[str, str]] = N
     return read_opens(lines).finish(open_element_overrides)
 
 
-def read_opens(lines) -> "OpensReader":
-    """An `OpensReader` that has read every one of `lines`."""
-    reader = OpensReader()
+def read_opens(lines, windows: Optional[dict] = None) -> "OpensReader":
+    """An `OpensReader` that has read every one of `lines`; `windows` is `split_shared_pids`'."""
+    reader = OpensReader(windows)
     for _ in reader.divert(lines):
         pass
     return reader
@@ -4394,7 +4565,7 @@ class _PathTable:
 
 
 #: UX-1802: whose line it is.
-_IMAGE_RE = re.compile(r"(START|END) pid=(\d+) (?:ppid=\S+ ts=\S+ )?element=(\S+)(?: inv=(\S+))?")
+_IMAGE_RE = re.compile(r"(START|END) pid=(\d+) (?:ppid=\S+ ts=(\S+) )?element=(\S+)(?: inv=(\S+))?")
 _LINKER_RE = re.compile(r"(?:.*-)?(?:ld(?:\.\w+)?|collect2|lld|mold|gold)(?:-[\d.]+)?$")
 _LIBRARY_RE = re.compile(r"\.(?:so(?:\.\d[\w.]*)?|a)$")
 
@@ -4419,7 +4590,9 @@ class OpensReader:
     paths beside the record list raised the peak (1,344 vs 1,149 MB).
     """
 
-    def __init__(self):
+    def __init__(self, windows: Optional[dict] = None):
+        self.windows = windows or {}
+        self._reached: dict[str, float] = {}  # UX-3200: per shared pid, the latest instant read, for a block has none
         self.table = _PathTable()
         self._keys: dict[tuple[str, Optional[str]], dict] = {}
         self._entry: dict = {}
@@ -4525,7 +4698,15 @@ class OpensReader:
         named = _CUT_OPENS_HEADER_RE.match(raw)
         if named is None:
             self.unnamed_cuts += 1
-        self._cut(self._block_of(*named.groups()) if named else {"cut": 0})
+        self._cut(self._block_of(named[1], self._own(named[2])) if named else {"cut": 0})
+
+    def _own(self, invocation: Optional[str], ts: Optional[str] = None) -> Optional[str]:
+        """The sandbox of `invocation` a line belongs to: at its own `ts`, or at the latest one read of that pid."""
+        if invocation is None or invocation not in self.windows:
+            return invocation
+        with contextlib.suppress(ValueError):
+            self._reached[invocation] = max(float(ts or "-inf"), self._reached.get(invocation, float("-inf")))
+        return own_sandbox(self.windows, invocation, self._reached.get(invocation, float("-inf")))
 
     def _image(self, raw: str) -> None:
         """A START names the program its pid runs from here on; the hook's own END says the process left by itself.
@@ -4534,7 +4715,8 @@ class OpensReader:
         match = _IMAGE_RE.match(raw)
         if match is None:
             return
-        event, pid, element, invocation = match.groups()
+        event, pid, ts, element, invocation = match.groups()
+        invocation = self._own(invocation, ts)
         command = raw.find(" cmd=", match.end())
         spine = raw.endswith(" src=spine", 0, command)
         if spine and raw.find(" exit=signal:", match.end(), command) < 0:
@@ -4600,6 +4782,7 @@ class OpensReader:
                 self.unnamed_cuts += not raw.endswith("\n")  # the log ends here, as inside a block
             return 0
         pid, element, invocation, unique, dropped, part, relative, dirfd, img, stdio = match.groups()
+        invocation = self._own(invocation)
         self._entry = entry = self._block_of(element, invocation)
         program = self._images.get((element, invocation), ({}, set()))[0].get(pid, "")
         if _LINKER_RE.match(program):
@@ -5249,7 +5432,14 @@ def _ranked(records, positions: array.array, born: dict, taken: JobserverReads):
         yield record
 
 
-def shard_records(raw_log_path: str, shard: int = 0, shards: int = 1, join: bool = True, reads: bool = False) -> tuple:
+def shard_records(
+    raw_log_path: str,
+    shard: int = 0,
+    shards: int = 1,
+    join: bool = True,
+    reads: bool = False,
+    windows: Optional[dict] = None,
+) -> tuple:
     """UX-1432: one shard's process records, paired, joined and packed, with each entry's global order key.
 
     Every shard reads the whole log and parses only its own sandboxes (`_route`), so pairing and the
@@ -5257,6 +5447,7 @@ def shard_records(raw_log_path: str, shard: int = 0, shards: int = 1, join: bool
     `(PackedRecords.joined(), its sandbox durations, counts, events)`; `join=False`, for one shard
     nothing correlates, `(PackedRecords, None, counts, events)`.
     `reads` (UX-1440) appends a fifth, the shard's `JobserverReads`, taken from the unjoined records.
+    `windows` (UX-3200): `split_shared_pids`', by which an event takes its own sandbox; a pid's all route to one shard.
     """
     counts = {"fork_only": 0, "unmatched": 0, "unreadable": 0}
     positions = array.array("Q")
@@ -5287,6 +5478,8 @@ def shard_records(raw_log_path: str, shard: int = 0, shards: int = 1, join: bool
         for event in events:
             event["_at"] = at[0]
             parsed[0] += 1
+            if windows:
+                event["invocation"] = own_sandbox(windows, event["invocation"], event["ts"])
             if reads and event["event"] == "START":
                 born.setdefault(_pair_key(event), at[0])
             yield event
@@ -5304,14 +5497,24 @@ def shard_records(raw_log_path: str, shard: int = 0, shards: int = 1, join: bool
 class _FoldShard:
     """UX-1439: one shard's two phases - A parses, pairs and joins; B folds once the parent sends `resolved`."""
 
-    def __init__(self, raw_log_path: str, shard: int = 0, shards: int = 1, join: bool = True, reads: bool = False):
+    def __init__(
+        self,
+        raw_log_path: str,
+        shard: int = 0,
+        shards: int = 1,
+        join: bool = True,
+        reads: bool = False,
+        windows: Optional[dict] = None,
+    ):
         self.path, self.shard, self.shards, self.join, self.reads = raw_log_path, shard, shards, join, reads
+        self.windows = windows
         self.store: Optional[PackedRecords] = None
 
     def parse(self) -> tuple:
         """Phase A: `(sandbox durations, counts, events, records, *anything else the shard returns)`; the store
         stays here."""
-        asked = {"reads": True} if self.reads else {}  # the call as before when no reads are asked for
+        # the call as before when neither is asked for
+        asked = {**({"reads": True} if self.reads else {}), **_asked(self.windows)}
         if self.shards > 1:
             self.store, durations, counts, parsed, *extra = shard_records(self.path, self.shard, self.shards, **asked)
         else:
@@ -5329,9 +5532,16 @@ class _FoldShard:
         return fold.partial(store.order_key if store._kind is not None else None)
 
 
-def fold_shard(raw_log_path: str, shard: int, shards: int, resolved: dict) -> "Plane2Fold":
+def _asked(windows: Optional[dict]) -> dict:
+    """UX-3200: `windows` as a call's keyword, or no keyword where no pid is shared."""
+    return {"windows": windows} if windows else {}
+
+
+def fold_shard(
+    raw_log_path: str, shard: int, shards: int, resolved: dict, windows: Optional[dict] = None
+) -> "Plane2Fold":
     """A shard whose worker failed in phase B, redone in process."""
-    work = _FoldShard(raw_log_path, shard, shards)
+    work = _FoldShard(raw_log_path, shard, shards, **_asked(windows))
     work.parse()
     return work.fold(resolved)
 
@@ -5341,18 +5551,23 @@ _PHASE_A_DONE = "bga-shard-parsed"
 
 
 def _shard_main() -> None:
-    """A worker: `argv` is the job (`fold`, `reads` or `opens`), the log, the shard, the shard count, the pickle.
+    """A worker: `argv` is the job (`fold`, `reads` or `opens`), the log, the shard, the shard count, the pickle, and
+    the pickled `split_shared_pids` windows when a pid is shared.
 
     `fold` writes phase A's pickle, says so on stdout, then reads the path of `resolved` from stdin; `reads`
     (UX-1440) is `fold` with the shard's `JobserverReads` in phase A's pickle."""
     import pickle
 
     job, path, shard, shards, out = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5]
+    windows = None
+    if len(sys.argv) > 6:
+        with open(sys.argv[6], "rb") as handle:
+            windows = pickle.load(handle)  # our own parent's file
     if job == "opens":
         with _open_maybe_gzipped(path) as handle:
-            result = read_opens(handle)
+            result = read_opens(handle, windows)
     else:
-        work = _FoldShard(path, shard, shards, reads=job == "reads")
+        work = _FoldShard(path, shard, shards, reads=job == "reads", windows=windows)
         with open(out + ".a", "wb") as handle:
             pickle.dump(work.parse(), handle, protocol=pickle.HIGHEST_PROTOCOL)
         print(_PHASE_A_DONE, flush=True)
@@ -5371,8 +5586,9 @@ class _Workers:
     Not `multiprocessing`: spawn re-runs the caller's script, and fork copies UX-1430's thread.
     """
 
-    def __init__(self, raw_log_path: str):
-        self.path = raw_log_path
+    def __init__(self, raw_log_path: str, windows: Optional[dict] = None):
+        self.path, self.windows = raw_log_path, windows
+        self._told: Optional[str] = None  # `windows`' pickle, once a worker needs it
         try:  # beside the log, not in a /tmp that may be memory
             self._scratch = tempfile.TemporaryDirectory(
                 prefix=".bga-shards-", dir=os.path.dirname(os.path.abspath(raw_log_path))
@@ -5390,8 +5606,11 @@ class _Workers:
         argv = [sys.executable, "-P", "-c", code, job, self.path, str(shard), str(shards), out]
         pipes = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE, "text": True} if job != "opens" else {}
         try:
+            if self.windows and self._told is None:
+                self._told = self.share(self.windows, "windows")  # once: an earlier worker may be reading it
+            argv += [self._told] if self._told else []
             proc = subprocess.Popen(argv, env=self._env, **pipes)
-        except OSError:  # EAGAIN at a process limit: the caller does this share itself
+        except OSError:  # EAGAIN at a process limit, or no room for the windows: the caller does this share itself
             return None
         self._running.append(proc)
         return proc, out
@@ -5428,11 +5647,11 @@ class _Workers:
         os.remove(out + ".a")
         return result
 
-    def share(self, value) -> str:
+    def share(self, value, name: str = "resolved") -> str:
         """`value` pickled beside the shards, for every worker to read."""
         import pickle
 
-        path = os.path.join(self._scratch.name, "resolved.pickle")
+        path = os.path.join(self._scratch.name, f"{name}.pickle")
         with open(path, "wb") as handle:
             pickle.dump(value, handle, protocol=pickle.HIGHEST_PROTOCOL)
         return path
@@ -5740,8 +5959,16 @@ class FoldShards:
     """UX-1439: phase A's result - per shard `(shard, worker, local)`: a worker waiting for `resolved`, or a
     `_FoldShard` parsed in process - and the shards' merged sandbox durations."""
 
-    def __init__(self, raw_log_path: str, shards: list, durations: Optional["_SandboxDurations"], pool=None, extras=()):
-        self.path = raw_log_path
+    def __init__(
+        self,
+        raw_log_path: str,
+        shards: list,
+        durations: Optional["_SandboxDurations"],
+        pool=None,
+        extras=(),
+        windows: Optional[dict] = None,
+    ):
+        self.path, self.windows = raw_log_path, windows
         self.shards = shards
         self.durations = durations
         self.pool = pool
@@ -5776,7 +6003,7 @@ class FoldShards:
             partial = local.pop(shard) if worker is None or pool is None else pool.result(worker)
             in_workers += partial is not None and worker is not None
             if partial is None:  # the worker failed in phase B
-                partial = fold_shard(self.path, shard, len(shards), resolved)
+                partial = fold_shard(self.path, shard, len(shards), resolved, **_asked(self.windows))
             partials.append(partial)
             tick.step(done)
         tick.done()
@@ -5790,6 +6017,7 @@ def parse_records(
     pool: Optional[_Workers] = None,
     correlating: bool = True,
     reads: bool = False,
+    windows: Optional[dict] = None,
 ) -> tuple:
     """Phase A over the whole log, in `workers` sandbox shards from `pool` when there are several.
 
@@ -5797,11 +6025,11 @@ def parse_records(
     `reads` (UX-1440) has each shard take the jobserver's reads in phase A; they are `FoldShards.reads`.
     """
     if workers <= 1 or pool is None:
-        return _one_shard(raw_log_path, correlating, reads)
+        return _one_shard(raw_log_path, correlating, reads, windows)
     started = [pool.start("reads" if reads else "fold", shard, workers) for shard in range(workers)]
     if all(job is None for job in started):  # every launch refused: one pass, not one per shard
         progress.part_note(workers=1)  # one in-process pass is what ran
-        return _one_shard(raw_log_path, correlating, reads)
+        return _one_shard(raw_log_path, correlating, reads, windows)
     tick = progress.ticker("parsing trace shards", total=workers)
     shards, durations, counts, parsed, sizes = (
         [],
@@ -5815,7 +6043,7 @@ def parse_records(
         result, local = pool.parsed(job), None
         ran += result is not None
         if result is None:
-            job, local = None, _FoldShard(raw_log_path, shard, workers, reads=reads)
+            job, local = None, _FoldShard(raw_log_path, shard, workers, reads=reads, windows=windows)
             result = local.parse()
         part_durations, part_counts, part_parsed, size, *extra = result
         extras.append(extra)
@@ -5829,13 +6057,13 @@ def parse_records(
     tick.done()
     # The workers that parsed, as `fold` counts them; a refused or failed shard was this process's.
     progress.part_note(workers=max(1, ran), shard_records_max_share=round(max(sizes) / max(sum(sizes), 1), 4))
-    return FoldShards(raw_log_path, shards, durations, pool, extras), counts, parsed
+    return FoldShards(raw_log_path, shards, durations, pool, extras, windows), counts, parsed
 
 
-def _one_shard(raw_log_path: str, correlating: bool, reads: bool = False) -> tuple:
-    local = _FoldShard(raw_log_path, join=correlating, reads=reads)
+def _one_shard(raw_log_path: str, correlating: bool, reads: bool = False, windows: Optional[dict] = None) -> tuple:
+    local = _FoldShard(raw_log_path, join=correlating, reads=reads, windows=windows)
     durations, counts, parsed, _size, *extra = local.parse()
-    return FoldShards(raw_log_path, [(0, None, local)], durations, extras=[extra]), counts, parsed
+    return FoldShards(raw_log_path, [(0, None, local)], durations, extras=[extra], windows=windows), counts, parsed
 
 
 def _correlates(invocation_log_path: Optional[str], plane1_log_path: Optional[str]) -> bool:
@@ -9158,11 +9386,13 @@ def compute_declared_vs_used(
         observed = opens_by_element.get(element)
         measured = (opens_coverage or {}).get(element)
         cut, unnamed = (observed or {}).get("cut", 0), (observed or {}).get("unnamed_cuts", 0)
-        if cut or unnamed:  # UX-1611
+        if cut or unnamed or (observed or {}).get("nameless"):  # UX-1611, UX-3088
             what = (
                 f"the log cuts short {plural(cut, 'block')} of its opened paths"
                 if cut
                 else "a record of this capture was cut or lost, and any element's opened paths may be lost with it"
+                if unnamed
+                else f"a sandbox {_HAD_ANOTHERS_PID} and may have been this element's"
             )
             uncovered.append(
                 {
@@ -9325,7 +9555,7 @@ def compute_declared_vs_used(
             "having unused dependencies. A binary a process ran counts as "
             "read; a dependency staging executables that nobody opened or ran "
             "is skipped, since a stat/access probe is not recorded. A relative open is joined "
-            "against its opener's cwd and matched like an absolute one, but "
+            "against its opener's cwd, or the directory it was opened under, and matched like an absolute one, but "
             "a path reached under another spelling - a symlink alias - is "
             "not matched, since the join is lexical and never resolves one. A "
             "dependency that an include or an option adds is not compared. "
@@ -10017,8 +10247,8 @@ def compute_peak_memory(records: list[dict]) -> dict:
     that was then hypothetical. It is not hypothetical now.
 
     Reported as a **maximum**, never a sum, and the distinction is the
-    whole point. `ru_maxrss` is a per-process peak over that process's
-    whole lifetime; two processes that each peaked at 500 MB at
+    whole point. Each figure is one process's own peak, past 512 MiB
+    since its last exec (UX-3043); two processes that each peaked at 500 MB at
     different moments never held 1 GB between them. Summing peaks would
     manufacture a concurrent total that nothing measured - the same
     class of error as reading occupancy as CPU (`UX-36`) or summing
@@ -11370,7 +11600,12 @@ def load_and_summarize(
     # needs are filled by the pass that already visits every event.
     # UX-1432, UX-1439: parsed, paired and folded in sandbox shards, a process each on a large log, the opens beside.
     workers = parallel_workers(raw_log_path)
-    pool = _Workers(raw_log_path) if workers > 1 else None
+    # UX-3200: read before the trace, whose records take their own sandbox where a shim pid was used again.
+    sandboxes, unread_rows, windows = [], 0, {}
+    if invocation_log_path and os.path.exists(invocation_log_path):
+        sandboxes, unread_rows = read_sandbox_rows(invocation_log_path)
+        sandboxes, windows = split_shared_pids(sandboxes)
+    pool = _Workers(raw_log_path, **_asked(windows)) if workers > 1 else None
     try:
         # A list the fold empties, so the packed store dies at its `del`, not with this frame.
         with progress.part("records"):
@@ -11386,15 +11621,18 @@ def load_and_summarize(
                     pool,
                     _correlates(invocation_log_path, plane1_log_path),
                     jobserver_reads is not None,
+                    **_asked(windows),
                 )
             )
             if jobserver_reads is not None:
                 jobserver_reads.merge(parsed_records[0].reads)
+                jobserver_reads.sandboxes_of = {pid: len(began) for pid, began in windows.items()}
         return _summarize_records(
             path,
             parsed_records,
             pool,
             opens_job,
+            sandboxes=(sandboxes, unread_rows, windows),
             named=raw_log_path,
             project_dir=project_dir,
             invocation_log_path=invocation_log_path,
@@ -11415,6 +11653,7 @@ def _summarize_records(
     pool: Optional[_Workers],
     opens_job,
     *,
+    sandboxes: tuple[list, int, dict],
     named: Optional[str] = None,
     project_dir: Optional[str],
     invocation_log_path: Optional[str],
@@ -11426,7 +11665,8 @@ def _summarize_records(
 ) -> dict:
     """`load_and_summarize` from its records on: the fold, the opens and the project's reads.
 
-    `parsed_records` is `parse_records`'s result as a list, emptied here: this frame owns the store.
+    `parsed_records` is `parse_records`'s result as a list, emptied here: this frame owns the store. `sandboxes` is
+    the invocation log's rows, how many could not be read, and `split_shared_pids`' windows.
     """
     records, unmatched, parsed = parsed_records
     parsed_records.clear()
@@ -11474,17 +11714,19 @@ def _summarize_records(
     # this element" and "this element ran no processes" are different
     # facts, and the trace alone cannot tell them apart.
     spine_policy = None
-    sandboxes: list[dict] = []
-    unreadable = {"trace_lines": unmatched.get("unreadable", 0), "opens_blocks": 0, "invocation_rows": 0}
-    if invocation_log_path and os.path.exists(invocation_log_path):
-        sandboxes, unreadable["invocation_rows"] = read_sandbox_rows(invocation_log_path)
-        if sandboxes and any("spine_traced" in entry for entry in sandboxes):
-            traced = sum(1 for entry in sandboxes if entry.get("spine_traced"))
-            spine_policy = {
-                "sandboxes": len(sandboxes),
-                "spine_traced": traced,
-                "policy": ("on" if traced == len(sandboxes) else "off" if traced == 0 else "auto"),
-            }
+    rows, unread_rows, windows = sandboxes
+    unreadable = {
+        **_NOTHING_UNREAD,
+        "trace_lines": unmatched.get("unreadable", 0),
+        "invocation_rows": unread_rows,
+    }
+    if any("spine_traced" in entry for entry in rows):
+        traced = sum(1 for entry in rows if entry.get("spine_traced"))
+        spine_policy = {
+            "sandboxes": len(rows),
+            "spine_traced": traced,
+            "policy": ("on" if traced == len(rows) else "off" if traced == 0 else "auto"),
+        }
     # `os.path.exists` and not just a truthy path: a build in which no
     # sandbox ran at all - every element a cache hit, which is the
     # *ordinary* second run of UX-126's loop - never creates the file,
@@ -11493,14 +11735,13 @@ def _summarize_records(
     with progress.part("correlation"):
         # `_correlates`, spelled out so the type checker narrows both paths.
         if invocation_log_path and os.path.exists(invocation_log_path) and plane1_log_path:
-            invocations = [dict(row) for row in sandboxes]
             spans = build_spans_from_wrapped_log(plane1_log_path)
             # UX-64: give the correlation real intervals rather than start
             # instants. Under `--builders 4` an instant sits inside four
             # overlapping spans and resolves almost nothing.
             logs = element_command_digests(plane1_log_path, element_logs_dir)
             correlation = correlate_invocations(
-                invocations,
+                _never_by_timing(rows, windows, logs.digests),
                 spans,
                 durations=records.durations.finish(),
                 command_digests=logs.digests,
@@ -11512,10 +11753,17 @@ def _summarize_records(
             correlation["element_logs_no_sandbox"] = len(logs.no_sandbox)
             correlation["elements_in_plane1"] = len(spans)
     # UX-1320: a junctioned sandbox's recorded project names its full Plane 1 name.
-    resolved, junction_names = resolve_junction_names(sandboxes, element_projects, (correlation or {}).get("resolved"))
+    resolved, junction_names = resolve_junction_names(rows, element_projects, (correlation or {}).get("resolved"))
 
-    reused, shared = _reused_shim_pids(sandboxes, spans, logs, element_projects)
+    elements = {span["element"] for span in spans} | set(element_projects or ())
+    shared = _reused_shim_pids(rows, spans, logs, element_projects)
     resolved = _without_the_shared(resolved, shared)
+    tags = Counter(element.rsplit(":", 1)[-1] for element in elements)
+    sole = {element for element in elements if tags[element] == 1}  # a tag a junction's element shares is neither's
+    resolved, reused = _name_the_split(rows, windows, resolved, sole if elements else None)
+    nameless = [row for found in reused.values() for _since, row, element in found if not element]
+    clockless = [row for row in rows if shared.get(str(row.get("invocation_id")), "") is None]
+    nameless += [row for row in clockless if row.get("dir_tag") not in sole]  # else its records carry the name
 
     # UX-297: fold the records into the aggregates and drop each one as
     # it is folded, rather than holding the whole list through ten
@@ -11524,15 +11772,15 @@ def _summarize_records(
     # `UX-56`'s relabelling happens on the way in for the same reason:
     # there is no list left to rewrite afterwards.
     # UX-1358: the sampled CPU windows, keyed by the same correction, before the fold drops the records.
-    cpu_windows = element_cpu_windows(read_element_cpu_samples(cpu_samples_path or ""), resolved)
+    samples = _own_samples(read_element_cpu_samples(cpu_samples_path or ""), windows)
+    cpu_windows = element_cpu_windows(samples, resolved)
     with progress.part("fold"):
         # UX-1439: each sandbox shard folds its own records, in a worker when it has one; the parent merges.
         partials = records.fold(resolved)
         del records
         fold = Plane2Fold.merge(partials, cpu_windows)
         del partials
-        elements = {span["element"] for span in spans} | set(element_projects or ())
-        fold.recc.attach(sandboxes, recc_cost.read_sidecar(invocation_log_path), resolved, reused, elements)  # UX-1808
+        fold.recc.attach(rows, recc_cost.read_sidecar(invocation_log_path), resolved, reused, elements)  # UX-1808
         if correlation is not None:
             correlation["relabelled_processes"] = fold.relabelled
         report = fold.report(correlation=correlation, fork_only_exits=fork_only_exits, unmatched_ends=unmatched_ends)
@@ -11547,7 +11795,7 @@ def _summarize_records(
         reader = pool.result(opens_job) if pool else None
         if reader is None:
             with _open_maybe_gzipped(raw_log_path) as handle:
-                reader = read_opens(handle)
+                reader = read_opens(handle, windows)
         unreadable["opens_blocks"] = reader.cut_blocks
         # UX-2803: a build that was all cached ran no sandbox, so none lost its row
         ran = report.get("process_count") or reader.cut_blocks or reader._keys
@@ -11582,6 +11830,7 @@ def _summarize_records(
             declared.update({e: build_deps[e] for e in analysed if e not in declared and e in build_deps})
             needed = {dep for deps in declared.values() for dep in deps}
             contents = read_artifact_contents(project_dir, sorted(needed))
+            _doubt_the_opens(opens_by_element, nameless, spans, logs)
             report["declared_vs_used"] = compute_declared_vs_used(
                 opens_by_element,
                 declared,
@@ -11592,6 +11841,9 @@ def _summarize_records(
                 # unused dependencies" when it means "nobody could look".
                 opens_coverage=element_coverage,
             )
+            built = {span["element"] for span in spans} - (logs.no_sandbox if logs else set())
+            left_out = _left_out_for_a_shared_pid(built - set(analysed), nameless)
+            report["declared_vs_used"]["uncovered_elements"] += left_out
 
     # UX-105: what the hook *could not* have seen, measured from the
     # staged roots rather than left to a footnote that fires identically
@@ -11616,8 +11868,8 @@ def _summarize_records(
             "analysis needs the BuildStream project directory to read "
             "each dependency's artifact contents - pass --project-dir.",
         }
-    attach_element_cpu_series(report, cpu_samples_path)
-    sandbox_daemons.attach(report, cpu_samples_path, sandboxes, resolved)
+    attach_element_cpu_series(report, samples)
+    sandbox_daemons.attach(report, cpu_samples_path, rows, resolved)
     report["opens_captured"] = {
         element: {
             "paths": len(entry["paths"]),
@@ -11629,8 +11881,8 @@ def _summarize_records(
             "windows": entry["windows"],
             # UX-1611: blocks short of their paths; absent when none was.
             **({"cut": entry["cut"]} if entry["cut"] else {}),
-            # UX-865: relative opens joined against a cwd, and
-            # opens under a non-cwd dirfd counted but not resolved.
+            # UX-865, UX-3291: relative opens joined against a cwd or a
+            # directory fd's name, and those whose fd had no name.
             "relative": entry["relative"],
             "dirfd": entry["dirfd"],
         }
@@ -11865,7 +12117,7 @@ def _format_process_outcomes(outcomes: dict) -> list[str]:
     for element, entry in (outcomes.get("per_element") or {}).items():
         detail = ", ".join(f"{k} x{v}" for k, v in entry["statuses"].items())
         lines.append(f"    {element:38s} {detail}")
-    if killed:
+    if (outcomes.get("killed_by_signal") or {}).get("9"):  # UX-3083: bga stops a build with others
         lines.append(
             "  NOTE: a process the kernel killed with signal:9, with "
             "no cancellation around it, is the shape an OOM kill "
@@ -12933,7 +13185,8 @@ def format_post_build_interrupt(
         lines.append("")
         lines.append("  Already on disk:")
         lines.extend(f"    {name}: {path}" for name, path in kept)
-    if run_dir and not os.path.isdir(run_dir) and wrapped_log_path and os.path.exists(wrapped_log_path) and project_dir:
+    whole = all(os.path.isfile(path) and os.path.getsize(path) for path in _run_files(run_dir))
+    if run_dir and not whole and wrapped_log_path and os.path.exists(wrapped_log_path) and project_dir:
         lines += [
             "",
             "  The run directory was not extracted. Nothing needs rebuilding -",
@@ -12949,7 +13202,7 @@ def format_post_build_interrupt(
                 "  reads as a complete build, and every figure in it would be presented",
                 "  as a measurement of one.",
             ]
-    elif run_dir and os.path.isdir(run_dir):
+    elif run_dir and whole:
         lines += ["", f"  The run directory is complete: {run_dir}"]
     return "\n".join(lines)
 
@@ -13563,6 +13816,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 model=model,
                 show_beside=beside,
                 lost_books=lost_books,
+                run_dir=args.run_dir,
             )
         except CaptureInterrupted as stop:
             if stop.kept is not None:
@@ -13712,13 +13966,14 @@ def main(argv: Optional[list[str]] = None) -> int:
                 # UX-901: everything else the mode publishes, behind the
                 # import boundary - `report_block` reads none of these
                 # itself, since it never reaches the tracer or `bga`.
-                pid_to_element = tool_pids = element_ends = held_invocations = None
+                pid_to_element = tool_pids = element_ends = None
+                held = {}
                 if jobserver_reads is not None:
                     # UX-847/UX-892: the raw ledger's own pid map and each
                     # element's wrapped-tool pids/end times, from the shards' pass (UX-1440).
                     with progress.part("jobserver readers"):
                         tool_pids, element_ends, pid_to_element = jobserver_reads.finish()
-                        held_invocations = {name: sorted(ids) for name, ids in jobserver_reads.invocations.items()}
+                        held = jobserver_reads.held()
                 report.update(
                     report_block(
                         {
@@ -13741,12 +13996,14 @@ def main(argv: Optional[list[str]] = None) -> int:
                             "pid_to_element": pid_to_element,
                             "tool_pids": tool_pids,
                             "element_ends": element_ends,
-                            "held_invocations": held_invocations,
+                            **held,
                             "psi_withdraw_counter": count_memory_psi_withdraws,
                             "lost": lost,
                         }
                     )
                 )
+                if odd := read_decision_rows(jobserver_decisions_path)[1]:  # UX-3087
+                    report["unreadable"] = {**_NOTHING_UNREAD, **report.get("unreadable", {}), "decision_rows": odd}
                 # UX-842: the project's own `max-jobs`, and each sandbox's
                 # pinned/joined/capped_pending decision against it - both
                 # `None`/`[]` when the jobserver itself is off. Not a
@@ -13783,18 +14040,19 @@ def main(argv: Optional[list[str]] = None) -> int:
                         # baseline to compare this build's own fingerprint
                         # against. Absent for a direct-tracer invocation,
                         # same as the jobserver mode above.
-                        extract_run(
-                            args.project_dir,
-                            wrapped_log_path,
-                            args.run_dir,
-                            log_format="wrapped",
-                            interrupted=interrupted or stopped,
-                            jobserver=_jobserver_block(report),
-                            cache_key_set=cache_key_set,
-                            bst_global_options=_bst_global_options(cmd)[0],
-                            command_targets=_cmd_targets(cmd),
-                            baseline_run_dir=os.environ.get("BGA_BASELINE_RUN_DIR"),
-                        )
+                        with _whole_run_or_none(args.run_dir) as new_run:
+                            extract_run(
+                                args.project_dir,
+                                wrapped_log_path,
+                                new_run,
+                                log_format="wrapped",
+                                interrupted=interrupted or stopped,
+                                jobserver=_jobserver_block(report),
+                                cache_key_set=cache_key_set,
+                                bst_global_options=_bst_global_options(cmd)[0],
+                                command_targets=_cmd_targets(cmd),
+                                baseline_run_dir=os.environ.get("BGA_BASELINE_RUN_DIR"),
+                            )
                     except Exception as exc:
                         print(f"Warning: could not extract a run directory into {args.run_dir}: {exc}", file=sys.stderr)
                         if getattr(exc, "errno", None) in (errno.ENOSPC, errno.EDQUOT):

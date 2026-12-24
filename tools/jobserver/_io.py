@@ -557,6 +557,15 @@ def _thread_exits() -> None:
                     os.close(fd)
 
 
+def _quiet_start(thread: threading.Thread) -> None:
+    """UX-2964: as `tools.process_tree.quiet_start`, which this package cannot reach."""
+    before = signal.pthread_sigmask(signal.SIG_BLOCK, _HELD)
+    try:
+        thread.start()
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, before)
+
+
 def _run_guarded(owner, step, interval_s: float, loop: str) -> None:
     """UX-1458: one exception boundary per loop - a failing step writes an `error` row and the thread runs on.
     The error last written, raised again, is only counted: one `repeats` row when it changes or the loop stops."""

@@ -33,11 +33,11 @@ track: judgement
 
 `Route:` where no shipped `make` wrapper is mounted (`replace`, or no wrapper directory), any policy that hands out `MAKEFLAGS` has its
 sandbox make probed, and one that is there and below 4.4 takes the fd pair, from which the existing rules follow: a policy whose reader
-is no make scrubs it and leaves the recipe's own `-jN`. An absent or newer make keeps the `fifo:`; one whose probe timed out does not. `augment` is untouched.
+is no make scrubs it and leaves the recipe's own `-jN`. An absent make, unless the element's kind names one, or a newer make keeps the `fifo:`; one whose probe timed out does not. `augment` is untouched.
 `Rejected:` mounting the shipped `make` under `replace`: the guide promises only the operator's directory. Reading whether that
 directory has a `make`: it may be any script.
 `Files:` `tools/native_trace/bwrap_shim.py`, `tests/unit/test_replace_mode_hands_no_make_an_auth_it_cannot_read.py`
-`Guard:` `tests/unit/test_replace_mode_hands_no_make_an_auth_it_cannot_read.py`: a real bwrap, make 4.3 and 4.4.1, `MAXJOBS`, `JOBS` and a
+`Guard:` `tests/unit/test_replace_mode_hands_no_make_an_auth_it_cannot_read.py`: a stand-in bwrap, make 4.3 and 4.4.1, `MAXJOBS`, `JOBS` and a
 composed `MAKEFLAGS`, both modes and both auth styles
 `Mutation:` skip the probe under `replace`; take an absent make for an old one
 `Class:` product
@@ -52,6 +52,13 @@ composed `MAKEFLAGS`, both modes and both auth styles
 - Medium: a recipe that reuses the pair's fds (`exec 3>log`) loses the pool. Accepted; the wrapper contract says so.
 - Medium: an operator's directory with an older make than the sandbox's, and a forced `fifo` on make 4.3, still end 2. Accepted: both are
   the operator's word.
+
+The code pass, on the merged head:
+
+- High: a policy read off a composed `MAKEFLAGS=-j4` counted as naming a make, so with none in the sandbox a Python's ninja got the pair and ran
+  6 at once where the base had 2. Fixed: only an element's kind names its make.
+- High, on make 4.3 with `MAXJOBS`: the same Python's ninja 1.13 cannot read the pair, and runs as it does with no pool. Accepted: the make
+  stops on the path, and no one auth serves both. `augment`, the default, serves both.
 
 ## Required Fix
 
@@ -84,9 +91,10 @@ The guard runs both makes (4.3 and 4.4.1 pinned), `MAXJOBS`, `JOBS` and `MAKEFLA
 **Mutations**, each reverted:
 
 ```text
-no probe under replace         4 failed
-an absent make is an old one   1 failed
+no probe under replace         6 failed
+an absent make is an old one   4 failed
 no answer is an absent make    1 failed
+a composed width names a make  2 failed
 ```
 
 **Deviation:** none. `UX-3361` is its neighbour, found by the design pass.

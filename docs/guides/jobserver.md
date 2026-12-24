@@ -237,7 +237,7 @@ With an auth in the sandbox, measured on 4 cores with a pool of 2:
 A `pyproject` element composes no width, so what it gets follows its sandbox. With a ninja there the auth goes in `MAKEFLAGS`, and a
 `make` its `setup.py` starts then runs in parallel too. With none it goes in `CARGO_MAKEFLAGS`, which cargo reads and make does not.
 A project that sets `CARGO_BUILD_JOBS: "%{max-jobs}"` for every element shows a `notparallel` one as `1`, and that one gets nothing.
-Where a shared `build-root` hides the element's name, its command (`python -mbuild`) says what it is. To keep one out, annotate it
+Where a shared `build-root` hides the element's name, its command (`python -mbuild … --wheel`, with no `make` beside it) says what it is. To keep one out, annotate it
 `jobserver-auth: off`.
 
 A composed `JOBS` that is a bare number stays as it was, because the recipe

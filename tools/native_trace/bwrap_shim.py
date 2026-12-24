@@ -285,6 +285,7 @@ from ..jobserver.shim_policy import (
     _COMPILER_SAFE_POLICIES,
     _FD_DIRECT_POLICIES,
     _MAKE_CONSUMER_POLICIES,
+    _MAKE_LIKE_KINDS,
     _NINJA_CAPABLE_KINDS,
     AUTH_VARS,
     JOBSERVER_PINNED,
@@ -471,11 +472,13 @@ def sandbox_make_auth_style(
         kind_probe.get("jobs_present"),
     )
     makeflags_injected = any(var in AUTH_VARS for var, _ in pairs)
+    # A policy read off a composed `MAXJOBS` or `MAKEFLAGS` names no make: a script's Python or cargo may read the auth.
+    names_make = policy in _MAKE_CONSUMER_POLICIES and (policy != "make" or element_kind in _MAKE_LIKE_KINDS)
     # UX-3184: with no shipped wrapper to turn a `fifo:` into a pair, an old make under any policy would stop on it.
-    if not makeflags_injected or (policy not in _MAKE_CONSUMER_POLICIES and kind_probe.get("make_wrapped", True)):
+    if not makeflags_injected or (not names_make and kind_probe.get("make_wrapped", True)):
         return "fifo"
     probe = probe_make(real_bwrap, opts, cache_path)
-    if policy not in _MAKE_CONSUMER_POLICIES and probe.get("available") is False:
+    if not names_make and probe.get("available") is False:
         return "fifo"
     return style_for_make_version(probe.get("version"))
 
@@ -801,7 +804,9 @@ def _jobserver_injection(opts: list[str], binds: tuple, decision: str, pool: dic
         # that survives the sandbox boundary - `None` scrubs it outright
         # rather than hand a raw fd to a deep grandchild that cannot use
         # it.
-        safe_auth = _compiler_safe_makeflags(auth_value, policy, opts, ctx=ctx)
+        # UX-3064: whatever width a wheel composes, its Python closes a pair's fds.
+        in_wheel = kind_context.get("element_kind") == PYPROJECT_KIND and policy in ("make", "maxjobs_env")
+        safe_auth = _compiler_safe_makeflags(auth_value, PYPROJECT_KIND if in_wheel else policy, opts, ctx=ctx)
     if safe_auth != auth_value:
         auth_var = next((var for var, _ in pairs if var in AUTH_VARS), "MAKEFLAGS")
         pairs = [pair for pair in pairs if pair[0] != auth_var]
@@ -2011,6 +2016,8 @@ def main() -> int:
     proxy_fd, proxy_fifo = _resolve_proxy_auth(proxy_fifo_host)
     replaced = kind_context["wrapper_dir_override"] and kind_context["wrapper_mode"] == "replace"
     make_wrapped = bool(kind_context["wrappers_dir"]) and not replaced
+    # UX-3184: the promise itself where no shipped wrapper stands between the auth and the make, and for a wheel.
+    whole_promise = not make_wrapped or kind_context["element_kind"] == PYPROJECT_KIND
     # UX-874: the host chose `fifo:` from *its own* `make --version`
     # (jobserver_auth_style, UX-841) - narrowed here, per element.
     jobserver_pool = _narrow_jobserver_to_sandbox_make(
@@ -2021,8 +2028,7 @@ def main() -> int:
             "opts": opts_now,
             "ninja_probe": kind_context["ninja_probe"],
             **{name: kind_context[name] for name in ("wrappers_dir", "wrapper_dir_override", "wrapper_mode")},
-            # UX-3184: the promise itself where no shipped wrapper stands between the auth and the make.
-            "jobs_present": _setenv_value(opts_now, "JOBS") is not None if make_wrapped else recipe_promise(opts_now),
+            "jobs_present": recipe_promise(opts_now) if whole_promise else _setenv_value(opts_now, "JOBS") is not None,
             "make_wrapped": make_wrapped,
         },
         pinned_now,

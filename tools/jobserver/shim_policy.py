@@ -278,13 +278,17 @@ def ninja_is_client(version: Optional[str], helptext: str) -> bool:
 
 
 #: UX-3064: `python -P -mbuild ...`, as the plugin runs it, whatever the interpreter's path, version or one-word options.
-_WHEEL_BUILD_RE = re.compile(r"(?:^|[\s;&|(`'\"/])python[\d.]*(?:\s+-[^\s;&|]+)*?\s+-\w*m\s*build(?=$|[\s;&|)`'\"])")
+_WHEEL_BUILD_RE = re.compile(
+    r"(?:^|[\s;&|(`'\"/])python[\d.]*(?:\s+-[^\s;&|]+)*?\s+-\w*m\s*build\s[^;&|\n]*?--wheel(?=$|[\s;&|)`'\"])"
+)
+_MAKE_WORD_RE = re.compile(r"(?:^|[\s;&|(`'\"/])g?make(?=$|[\s;&|)`'\"])")
 
 
 def builds_a_wheel(command: list[str]) -> bool:
     """UX-3064: whether the sandbox's own command runs `python -m build`, for an element a shared build root leaves
-    with no name to look its kind up by. A word missed leaves the element as it was."""
-    return any(_WHEEL_BUILD_RE.search(word) for word in command)
+    with no name to look its kind up by. A word missed leaves the element as it was, and so does a `make` beside it:
+    that is a script's own, serial until its recipe says otherwise."""
+    return any(_WHEEL_BUILD_RE.search(word) for word in command) and not any(map(_MAKE_WORD_RE.search, command))
 
 
 _MAKE_VERSION_RE = re.compile(r"GNU Make (\d+)\.(\d+)")

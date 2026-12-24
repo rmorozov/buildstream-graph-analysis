@@ -2,7 +2,7 @@
 
 wheel_peak.py REPO meson|maturin|setuptools-rust|setuptools-make NINJA(1.13|1.11|none) MAKE(4.3|4.4|none) [fd|fifo] [wrap|none|replace]
 A venv `v` beside this file holds build, meson-python, meson, ninja==1.13.0, setuptools-rust, maturin and patchelf; `v/pe/patchelf` links to its
-own. The host gives bwrap, make 4.3, ninja 1.11, cargo and git. ROOT, CBJ and POOL set the build root, CARGO_BUILD_JOBS and the tokens."""
+own. The host gives bwrap, make 4.3, ninja 1.11, cargo and git. ROOT, CBJ and POOL set the build root, CARGO_BUILD_JOBS and the tokens; COMP one composed NAME=VALUE."""
 import json, os, pathlib, shutil, subprocess, sys, tempfile
 HERE = pathlib.Path(__file__).resolve().parent
 repo, backend, ninja, make = sys.argv[1:5]
@@ -53,6 +53,7 @@ if wrap != "none": env["BST_TRACE_WRAPPER_DIR"] = f"{repo}/tools/jobserver/clien
 if wrap == "replace": (top/"op").mkdir(); env.update(BST_TRACE_WRAPPER_DIR_OVERRIDE=f"{top}/op",BST_TRACE_WRAPPER_MODE="replace")
 argv = ["--bind","/","/","--dev","/dev","--proc","/proc","--dir",os.environ.get("ROOT","/buildstream/p/p.bst"),"--setenv","PATH",f"{top}/bin:{HERE}/v/pe","--setenv","HOME",str(top),*extra,"--chdir",str(src),"sh","-c","-e","(set -ex; sh -c -e 'python3 -P -mbuild --no-isolation --wheel --skip-dependency-check .\n') || exit 1"]
 if os.environ.get("CBJ"): extra2=["--setenv","CARGO_BUILD_JOBS",os.environ["CBJ"]]; argv[argv.index("--setenv"):argv.index("--setenv")]=extra2
+if os.environ.get("COMP"): i=argv.index("--setenv"); argv[i:i]=["--setenv",*os.environ["COMP"].split("=",1)]
 argv.insert(0,"--clearenv")
 shim = f"import sys; sys.path.insert(0,{repo!r}); from tools.native_trace import bwrap_shim; sys.exit(bwrap_shim.main())"
 r = subprocess.run([sys.executable,"-c",shim,*argv],env=env,capture_output=True,text=True,timeout=120)

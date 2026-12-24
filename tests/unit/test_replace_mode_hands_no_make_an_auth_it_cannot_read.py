@@ -35,10 +35,15 @@ def test_the_recipes_make_starts(tmp_path, version, composed, mode, style, ninja
         assert "--jobserver-auth=fifo:" in done.stdout, "a make that reads the path lost it"
 
 
-def test_an_absent_make_is_no_old_make(tmp_path):
-    """x.py runs cargo with `MAXJOBS` and no make: a pair would not outlive its Python."""
-    capture = _capture(tmp_path, "replace")
-    done = capture.run("env", tool_dir(tmp_path / "bin", {}), MAXJOBS="4")
+@pytest.mark.parametrize("composed", [{"MAXJOBS": "4"}, {"MAKEFLAGS": "-j4"}], ids=lambda c: next(iter(c)))
+@pytest.mark.parametrize("mode", ["replace", "none"])
+def test_an_absent_make_is_no_old_make(tmp_path, composed, mode):
+    """x.py runs cargo with a width and no make: a pair would not outlive its Python."""
+    capture = _capture(tmp_path, mode)
+    if mode == "none":
+        for name in ("BST_TRACE_WRAPPER_DIR", "BST_TRACE_WRAPPER_DIR_OVERRIDE", "BST_TRACE_WRAPPER_MODE"):
+            del capture.env[name]
+    done = capture.run("env", tool_dir(tmp_path / "bin", {}), **composed)
     capture.close()
     assert "--jobserver-auth=fifo:" in done.stdout
 

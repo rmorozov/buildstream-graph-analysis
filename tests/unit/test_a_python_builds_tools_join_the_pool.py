@@ -138,16 +138,37 @@ def test_a_probe_that_timed_out_is_asked_again(tmp_path):
     assert not cache.exists()
 
 
-@pytest.mark.parametrize("line", ["python3 -m build", "python -P -mbuild --wheel .", "python3.12 -Pm build",
-                                  "cd x && /usr/bin/python3 -mbuild", "PYTHONPATH=a python -mbuild"])  # fmt: skip
+@pytest.mark.parametrize("line", ["python3 -m build --wheel", "python -P -mbuild --no-isolation --wheel --outdir d .",
+                                  "python3.12 -Pm build --wheel", "cd x && /usr/bin/python3 -mbuild -n --wheel",
+                                  "PYTHONPATH=a python -mbuild --wheel"])  # fmt: skip
 def test_a_command_that_builds_a_wheel(line):
     assert builds_a_wheel(["sh", "-c", "-e", f"(set -ex; sh -c -e '{line}\n') || exit 1"])
 
 
-@pytest.mark.parametrize("line", ["python3 -mbuild_ext", "python3 -m installer x.whl", "python3 setup.py build",
-                                  "meson compile -mbuild", "make build", "python3 a.py; x -m build"])  # fmt: skip
+@pytest.mark.parametrize("line", ["python3 -mbuild_ext --wheel", "python3 -m installer x.whl", "python3 setup.py build",
+                                  "meson compile -mbuild --wheel", "python3 a.py; x -m build --wheel",
+                                  "python3 -m build --version; make", "python3 -m build --wheel; make",
+                                  "cc x.o -o python -lm build", "python3 -m build; x --wheel"])  # fmt: skip
 def test_a_command_that_does_not(line):
     assert not builds_a_wheel(["sh", "-c", "-e", line])
+
+
+@pytest.mark.parametrize("composed", [{"MAXJOBS": "4"}, {"MAKEFLAGS": "-j4"}], ids=lambda c: next(iter(c)))
+@pytest.mark.parametrize("make", [None, "4.3", "4.4.1"])
+@pytest.mark.parametrize("style", ["fifo", "fd"])
+def test_a_composed_width_leaves_a_wheels_cargo_a_path(tmp_path, composed, make, style):
+    """A pair's fds are closed by the wheel's Python, so the auth is a path, or none beside an old unwrapped make."""
+    makes = {
+        "4.3": lambda: jobserver_peak.pinned_make(jobserver_peak.MAKE_43),
+        "4.4.1": lambda: jobserver_peak.client("make"),
+    }
+    tools = {"make": makes[make]()} if make else {}
+    capture = Capture(tmp_path / "capture", kinds={"p.bst": "pyproject"}, style=style)
+    done = capture.run("env", tool_dir(tmp_path / "bin", tools), **composed)
+    capture.close()
+    auths = [word for word in done.stdout.split() if "--jobserver-auth=" in word]
+    assert all("auth=fifo:" in word for word in auths)
+    assert bool(auths) == (style == "fifo" or make != "4.3")
 
 
 def test_a_named_kind_is_not_read_off_the_command(tmp_path):

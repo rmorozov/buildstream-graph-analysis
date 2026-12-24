@@ -39,7 +39,7 @@ width of its own once it has an auth.
 Both variables go through `compiler_safe_auth`: Python's `subprocess` closes the pair's fds, so the auth is always a `fifo:`, and
 nothing where the sandbox make is below 4.4, since a crate's build script hands `CARGO_MAKEFLAGS` on to make.
 freedesktop-sdk sets `build-root: /buildstream-build`, which hides every element's name and so its kind: there the kind is read off the
-sandbox's own command, `python ... -mbuild`, as `runs_bazel` reads bazel.
+sandbox's own command, `python ... -mbuild ... --wheel` with no `make` beside it, as `runs_bazel` reads bazel.
 A probe's answer is cached under the element's whole build root, not at all where that names no element, and not when the probe timed out.
 make's own file under a shared root stays for the other kinds (`UX-3360`). One `ninja_probe.json` per capture
 would let a wheel with no ninja answer for every meson element after it.
@@ -47,7 +47,7 @@ would let a wheel with no ninja answer for every meson element after it.
 does that already, and nobody declares it.
 `Files:` `tools/jobserver/shim_policy.py`, `tools/native_trace/bwrap_shim.py`, `tools/jobserver_preflight.py`, `bga/disclosure.py`,
 `tests/unit/test_a_python_builds_tools_join_the_pool.py`, `docs/guides/jobserver.md`, `docs/design/continuous-build-improvement.md`
-`Guard:` `tests/unit/test_a_python_builds_tools_join_the_pool.py`: the shim under a real bwrap, python starting a real ninja or cargo;
+`Guard:` `tests/unit/test_a_python_builds_tools_join_the_pool.py`: the shim over a stand-in bwrap, python starting a real ninja or cargo;
 the argv per input class
 `Mutation:` drop the kind's row; read the kind by name alone; hand `MAKEFLAGS` with no ninja; share one probe file
 `Class:` product
@@ -66,6 +66,14 @@ maturin and setuptools-rust each read a peak of 2 with every token home, against
 - Medium: near misses of `-mbuild`, and three callers that must agree on the kind. Fixed: read once, only where the map has no answer.
 - Medium: TERM to cargo leaves 2 of 3 tokens. Accepted, as for the `cargo` kind: the audit restores them.
 - Low: a composed `MAKEFLAGS: V=1` was overwritten. Fixed. A composed `CARGO_MAKEFLAGS` with no auth hides ours from cargo. Accepted.
+
+The code pass, on the merged head:
+
+- High: a wheel that composes `MAXJOBS` or `MAKEFLAGS=-jN` with no make, or make 4.3, went from the path to a pair its Python closes: maturin
+  4 at once where the base had 2. Fixed: the whole promise is read for a wheel, and its auth is a path whatever policy names it.
+- High: under a shared root, `python -m build --version; make` was taken for a wheel, and its serial make went parallel. Fixed: only a command
+  with `--wheel`, and with no `make` of its own.
+- Medium, pre-existing: the same wheel under a host's fd style and make 4.3 stays at 4. Accepted, as for any wheel beside make 4.3; with no make it is now 2.
 
 ## Required Fix
 
@@ -96,12 +104,13 @@ meson-python          ninja 1.13   make 4.3       6               6        ninja
 under /buildstream-build: meson-python, ninja 1.13   6            2        ninja_client    1 of 1
 under /buildstream-build: maturin                    4            2        pyproject       1 of 1
 maturin, CARGO_BUILD_JOBS=1                          1            1        unknown_kind    1 of 1
+maturin, MAXJOBS=4 or MAKEFLAGS=-j4, make 4.3 or none 2            2        maxjobs_env, make
 ```
 
 Script: [`wheel_peak.py`](../../audits/data/round-295-wheels/wheel_peak.py). Beside a make 4.3 the auth is scrubbed, as for cmake and meson, and the
 wheel runs as it did without the pool. An uncached probe costs 4 ms here (ten `bwrap ... ninja --version` in 0.040 s).
 
-### Mutations verified red and reverted (10)
+### Mutations verified red and reverted (14)
 
 | # | mutation | failed |
 |---|---|---|
@@ -115,6 +124,10 @@ wheel runs as it did without the pool. An uncached probe costs 4 ms here (ten `b
 | M8 | book the gate's state from a cargo-only sandbox | 4 |
 | M9 | keep a timed-out probe's answer | 1 |
 | M10 | overwrite a composed `MAKEFLAGS` | 1 |
+| M11 | hand a wheel the pair its composed width names | 5 |
+| M12 | read only `JOBS` as a wheel's promise | 2 |
+| M13 | take a wheel beside a `make` | 1 |
+| M14 | take `python -m build` without `--wheel` | 2 |
 
 ### Deviation from the Required Fix
 

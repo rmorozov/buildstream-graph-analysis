@@ -12,6 +12,10 @@ run against just that module with those tests, survivors appended as a
 ledger row. A guard red in the unmutated copy is left out and counted
 (`UX-3380`), and a mutant never run is unread, not a survivor.
 
+`--budget` is the run's own limit, shared out over the modules, the
+longest unread first (`UX-3140`); `--merge` writes one section from
+the shards and names every module none of them ran.
+
 `mutmut` needs a full working copy under `mutants/` to import anything
 real - a guard reads paths relative to its own file's parents, so a
 copy missing a directory a guard reads fails for a reason that is not
@@ -20,14 +24,18 @@ the mutation. `source_paths` below is therefore the whole tree, with
 """
 
 import argparse
+import contextlib
+import datetime
 import json
 import os
 import pathlib
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
@@ -57,6 +65,10 @@ _UNREAD = {"not checked", "check was interrupted by user"}
 #: What the stats run takes beside the guards: every core, no stop at the first red. The clean run after it only
 #: collects: it would run the same guards again, 4.7 min for the 51 of `bga/correlate.py`.
 _BASELINE = ("--maxfail=0", "--continue-on-collection-errors", "--bga-baseline")
+#: How long `mutmut` has to stop its workers once its time is up.
+GRACE_S = 30
+#: A module is started with this much left or not at all: its guards all run once before the first mutant.
+FLOOR_S = 1200
 _NO_GUARD_REACHES = "could not find any test case for any mutant"
 
 
@@ -135,9 +147,25 @@ def _run(argv, **kw):
     return subprocess.run(argv, cwd=REPO, text=True, capture_output=True, **kw)
 
 
-def _mutate(argv, env):
-    """`mutmut run`'s output."""
-    return _run(argv, env=env).stdout
+def _mutate(argv, env, seconds):
+    """`mutmut run`'s output, ended after `seconds`; what it measured by then is on disk under `mutants/`."""
+    with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as said:
+        # A file, not a pipe: a process a guard left behind would hold a pipe open past the end.
+        proc = subprocess.Popen(argv, cwd=REPO, env=env, stdout=said, stderr=subprocess.STDOUT, start_new_session=True)
+        ended = ""
+        try:
+            proc.wait(timeout=seconds)
+        except subprocess.TimeoutExpired:
+            ended = f"\nout of its {seconds / 60:.0f} min\n"
+            proc.send_signal(signal.SIGINT)  # `mutmut` stops its own workers on it
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                proc.wait(timeout=GRACE_S)
+        finally:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
+        said.seek(0)
+        return said.read() + ended
 
 
 def _measured(said, results):
@@ -158,7 +186,7 @@ def _measured(said, results):
     }
 
 
-def run_module(module, max_children):
+def run_module(module, max_children, seconds=None):
     """One module's mutation run: `{module, guards, total, read, survivors, counts, red, why}`.
 
     `survivors`: `(mutant, status)` for every mutant that ran and no
@@ -189,7 +217,7 @@ def run_module(module, max_children):
         red = pathlib.Path(scratch, "red")
         env = {**os.environ, dev_mutation_baseline.RED: str(red)}
         try:
-            said = _mutate([sys.executable, "-m", "mutmut", "run", "--max-children", str(max_children)], env)
+            said = _mutate([sys.executable, "-m", "mutmut", "run", "--max-children", str(max_children)], env, seconds)
             results = _run([sys.executable, "-m", "mutmut", "results", "--all", "true"], env=env).stdout
         finally:
             PYPROJECT.write_text(original, encoding="utf-8")
@@ -248,7 +276,64 @@ def render_row(run):
     return rows
 
 
-def write_ledger(date, runs, dry_run=False):
+_SECTION_RE = re.compile(r"^## (\d{4}-\d{2}-\d{2})$")
+_MODULE_ROW_RE = re.compile(r"^\| `([\w/]+\.py)` \| (?:\d+ of|`[^`]+` \((?!not checked))")
+_LEFT = "Left for the next run: "
+
+
+def last_run(ledger):
+    """`{module: date}` of each module's newest row; a section before `UX-3380` counts only the mutants it ran."""
+    dates, date = {}, ""
+    for line in ledger.splitlines():
+        if section := _SECTION_RE.match(line):
+            date = section.group(1)
+        elif row := _MODULE_ROW_RE.match(line):
+            dates[row.group(1)] = date
+    return dates
+
+
+def left_over(ledger):
+    """The modules the newest section says it left."""
+    lines = [line for line in ledger.rsplit("\n## ", 1)[-1].splitlines() if line.startswith(_LEFT)]
+    return re.findall(r"`([^`]+)`", lines[-1]) if lines else []
+
+
+def plan(touched, ledger):
+    """The touched modules and what the last run left, the longest unread first."""
+    dates = last_run(ledger)
+    known = set(touched) | {module for module in left_over(ledger) if (REPO / module).exists()}
+    return sorted(known, key=lambda module: (dates.get(module, ""), module))
+
+
+def run_all(modules, max_children, budget_s=None, save=lambda runs: None):
+    """Each module's run, until the budget is spent; every module gets an even share of what is left."""
+    end = time.monotonic() + (budget_s or 0)
+    runs = []
+    for position, module in enumerate(modules):
+        seconds = None
+        if budget_s is not None:
+            remaining = end - time.monotonic()
+            if remaining < min(FLOOR_S, budget_s / 2):
+                break
+            seconds = min(remaining, max(FLOOR_S, remaining / (len(modules) - position)))
+        runs.append(run_module(module, max_children, seconds))
+        print(render_reading(runs[-1]), end="", flush=True)
+        save(runs)
+    return runs
+
+
+def merge(paths):
+    """`(runs, left)` over the shards' files; a shard killed mid-way still names what it had planned."""
+    planned, runs = [], []
+    for path in paths:
+        shard = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+        planned += [module for module in shard["planned"] if module not in planned]
+        runs += shard["runs"]
+    done = {run["module"] for run in runs}
+    return sorted(runs, key=lambda run: run["module"]), [module for module in planned if module not in done]
+
+
+def write_ledger(date, runs, dry_run=False, left=()):
     total_survivors = sum(len(r["survivors"]) for r in runs)
     read = sum(1 for r in runs if r.get("read"))
     body = f"\n## {date}\n\n"
@@ -262,6 +347,8 @@ def write_ledger(date, runs, dry_run=False):
         rows = "| - | - | no mutant that ran survived |\n"
     body += rows
     body += f"\n{total_survivors} survivor(s) over {read} module(s) read, of {len(runs)} run.\n"
+    if left:
+        body += f"\n{_LEFT}{', '.join(f'`{module}`' for module in left)} ({len(left)} module(s), out of time).\n"
     if dry_run:
         print(body)
         return
@@ -286,6 +373,10 @@ def main(argv=None):
         default=None,
         help="mutate this module instead of computing the touched set (repeatable)",
     )
+    parser.add_argument("--budget", type=float, default=None, help="minutes this run may take (default: no limit)")
+    parser.add_argument("--shard", default="1/1", metavar="I/N", help="take every Nth module, from the Ith")
+    parser.add_argument("--out", type=pathlib.Path, default=None, help="keep the plan and each finished run here")
+    parser.add_argument("--merge", nargs="+", default=None, metavar="FILE", help="the shards' files: run nothing")
     parser.add_argument("--max-children", type=int, default=os.cpu_count() or 2)
     parser.add_argument(
         "--dry-run", action="store_true", help="print the touched modules and their guards, run nothing"
@@ -294,6 +385,12 @@ def main(argv=None):
     parser.add_argument("--date", default=None, help="the ledger section's heading (default: today, UTC)")
     args = parser.parse_args(argv)
 
+    date = args.date or datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+    if args.merge:
+        runs, left = merge(args.merge)
+        write_ledger(date, runs, dry_run=not args.write, left=left)
+        return 0
+
     if args.module:
         modules = args.module
     else:
@@ -301,8 +398,16 @@ def main(argv=None):
         if since is None:
             found = _run(["git", "rev-list", "-1", "--before=7 days ago", "HEAD"])
             since = found.stdout.strip() or None
-        modules = touched_modules(since) if since else []
+        ledger = LEDGER.read_text(encoding="utf-8") if LEDGER.exists() else ""
+        modules = plan(touched_modules(since) if since else [], ledger)
+    index, count = (int(part) for part in args.shard.split("/"))
+    planned, modules = modules, modules[index - 1 :: count]
 
+    def save(runs):
+        if args.out:
+            args.out.write_text(json.dumps({"planned": planned, "runs": runs}), encoding="utf-8")
+
+    save([])
     if not modules:
         print("no touched module in range; nothing to mutate", file=sys.stderr)
         return 0
@@ -313,9 +418,10 @@ def main(argv=None):
             print(f"{module}\n    <- {guards or '(no guard names it)'}")
         return 0
 
-    runs = [run_module(module, args.max_children) for module in modules]
-    date = args.date or __import__("datetime").datetime.now(__import__("datetime").timezone.utc).date().isoformat()
-    write_ledger(date, runs, dry_run=not args.write)
+    runs = run_all(modules, args.max_children, None if args.budget is None else args.budget * 60, save)
+    if not args.out:
+        done = {run["module"] for run in runs}
+        write_ledger(date, runs, dry_run=not args.write, left=[module for module in modules if module not in done])
     return 0
 
 

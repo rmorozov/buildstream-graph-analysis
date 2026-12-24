@@ -126,6 +126,8 @@ SELECTION_STEPS = 3
 def whatif_steps(document: dict, run_dir: str, instance: dict) -> list:
     """`UX-2902`: what each fix rebuilds - a dropped edge is an edit to its successor. None after a refusal."""
     edges = document.get('edges')
+    if split := document.get('split'):
+        edges = {'projected': split['projected'], 'dropped': [(None, split['element'])]}
     if not (edges or document).get('projected'):
         return []
     run, where = _spelled(run_dir)

@@ -2151,6 +2151,32 @@ def _loads(analyzer, run_dir: str) -> bool:
     return True
 
 
+def _no_split(args: argparse.Namespace) -> Optional[str]:
+    """Why the split options asked together are no question."""
+    about_it = (args.interface_duration, args.interface_rate, args.interface_runtime_dep or None)
+    if args.split is None and any(given is not None for given in about_it):
+        return "the --interface options describe a split: name its element with --split."
+    if args.split == "":
+        return "--split needs the name of an element."
+    if args.split is not None and (args.element or args.drop_edge):
+        return "--split is a question of its own: ask it without --element and --drop-edge."
+    return None
+
+
+def _split_lines(args: argparse.Namespace, analyzer, document: dict, native_report) -> list[str]:
+    """The answer to `--split`, put in `document` too."""
+    from bga import split_whatif
+
+    document["refusals"] = [r for r in document["refusals"] if r["check"] != "empty_selection"]
+    given = {
+        "interface_duration_us": None if args.interface_duration is None else round(args.interface_duration * 1e6),
+        "interface_rate": args.interface_rate,
+        "interface_runtime_deps": args.interface_runtime_dep,
+    }
+    document["split"] = split_whatif.answer(analyzer, native_report, args.split, given)
+    return split_whatif.render(document["split"])
+
+
 def cmd_whatif(args: argparse.Namespace) -> int:
     """Execute `bga whatif RUN --element A --drop-edge PRED SUCC` (UX-230, UX-1357): exits 0 on a refusal too.
 
@@ -2166,14 +2192,17 @@ def cmd_whatif(args: argparse.Namespace) -> int:
     if not Path(run_dir).is_dir():
         print(f"Error: not a run directory: {run_dir}", file=sys.stderr)
         return 2
+    if refused := _no_split(args):
+        print(f"Error: {refused}", file=sys.stderr)
+        return 2
     analyzer = BuildEfficiencyAnalyzer(verbose=getattr(args, 'verbose', False))
     if not _loads(analyzer, run_dir):
         return 2
-    native_report = native_report_beside(run_dir) if args.drop_edge else None
+    native_report = native_report_beside(run_dir) if args.drop_edge or args.split is not None else None
     result = analyzer.analyze(Path(run_dir))
     document = answer(analyzer, result, args.element or [], args.drop_edge or [], native_report)
-    lines = render(document)
-    if not args.element and not args.drop_edge:
+    lines = render(document) if args.split is None else _split_lines(args, analyzer, document, native_report)
+    if not args.element and not args.drop_edge and args.split is None:
         lines += _whatif_examples(args.run, analyzer.graph, result)
     if args.format == 'json':
         output = json.dumps(document, indent=2, default=str)
@@ -3399,6 +3428,26 @@ def _add_churn_subcommand(subparsers) -> None:
     churn_parser.set_defaults(func=cmd_churn)
 
 
+def _at_least_zero(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        value = float('nan')
+    if not 0 <= value <= 1e9:  # a NaN is neither
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number of seconds")
+    return value
+
+
+def _a_share(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        value = float('nan')
+    if not 0 <= value <= 1:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a share from 0 to 1")
+    return value
+
+
 def _add_whatif_subcommand(subparsers) -> None:
     whatif_parser = subparsers.add_parser(
         'whatif',
@@ -3419,6 +3468,31 @@ def _add_whatif_subcommand(subparsers) -> None:
         nargs=2,
         metavar=('PRED', 'SUCC'),
         help='Replay without this dependency edge, pruning what only it pulled in. Repeatable.',
+    )
+    whatif_parser.add_argument(
+        '--split',
+        metavar='UID',
+        help='Split this element into its interface and the rest: which consumers move, and what a change rebuilds. '
+        'Reads the classes of opened files, so capture with --trace-opens.',
+    )
+    whatif_parser.add_argument(
+        '--interface-duration',
+        type=_at_least_zero,
+        metavar='SECONDS',
+        help='With --split: how long the interface element builds. Default: 1.',
+    )
+    whatif_parser.add_argument(
+        '--interface-rate',
+        type=_a_share,
+        metavar='SHARE',
+        help="With --split: the share of the element's changes that touch its interface too, 0 to 1. Default: 1.",
+    )
+    whatif_parser.add_argument(
+        '--interface-runtime-dep',
+        action='append',
+        default=[],
+        metavar='UID',
+        help='With --split: an element the interface needs at run time. Repeatable.',
     )
     whatif_parser.add_argument(
         '-f',

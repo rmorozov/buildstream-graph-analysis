@@ -254,6 +254,7 @@ bga/slot_memory.py     how many jobs fit in the host's memory, from a capture's 
 bga/slot_saving.py     what an element is worth where builders set the wall: a replay at the run's own
 bga/whatif.py          the projection for a chosen set of fixes (UX-230)
 bga/edge_whatif.py     the --drop-edge replay: one dependency edge removed
+bga/split_whatif.py    the --split question: one element as interface and implementation, priced both ways
 bga/element_scaling.py  a host-saturating element's wall projected onto bigger hosts, and its jobs' memory there
 bga/exposure.py        the upstream-exposure ranking: own duration x upstream building elements
 bga/junction_cost.py   N variant builds priced against one junctioned invocation

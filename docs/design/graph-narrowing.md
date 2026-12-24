@@ -4,7 +4,7 @@ Argued 2026-12-05 from Ruslan's design question: split interfaces (kernel
 headers, libc) into their own elements, teach the git source to feed several
 elements from one repository, cut the headers with a native script, and
 refactor the project so few elements have a wide blast and every level is as
-wide as it can be. [Direction 21](directions.md#direction-21-what-a-key-covers-against-what-an-output-depends-on-argued-2026-12-05)
+wide as it can be. [Direction 21](directions.md#direction-21-rebuild-only-what-really-depends-on-the-change)
 is the argument in brief; this page carries the evidence, the mechanisms and
 the frame. The rows it files are `UX-1800`..`UX-1816`.
 

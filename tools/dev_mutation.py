@@ -9,7 +9,8 @@ never blocks (`quality.yml`'s weekly schedule).
 Per touched module (`bga/`, `tools/`, `.py`, not a test): the tests
 `dev_touching.naming(*dev_touching.select([module]))` names, `mutmut`
 run against just that module with those tests, survivors appended as a
-ledger row.
+ledger row. A guard red in the unmutated copy is left out and counted
+(`UX-3380`), and a mutant never run is unread, not a survivor.
 
 `mutmut` needs a full working copy under `mutants/` to import anything
 real - a guard reads paths relative to its own file's parents, so a
@@ -26,9 +27,11 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
+import dev_mutation_baseline
 import dev_touching as dt
 
 LEDGER = REPO / "docs" / "audits" / "mutation.md"
@@ -43,13 +46,18 @@ SOURCE_PATHS = (".claude", ".github", "bga", "docs", "examples", "tests", "tools
 ALSO_COPY = (".pymarkdown.json", "CLAUDE.md", "README.md", "REVIEW.md", "CHANGELOG.md")
 
 _RESULT_RE = re.compile(r"^\s*(\S+): (\S.*\S|\S)\s*$")
-_TRAMPOLINE_RE = re.compile(r"^def (x_\w+__mutmut_\d+)\(", re.MULTILINE)
 #: A mutant `mutmut` calls "killed" is the only status a guard is known
 #: to have caught. `timeout` is deliberately *not* included: a browser
 #: guard's timeout margin is wide and machine-dependent (`UX-551`), so
 #: a slow run's timeout is noise, not a catch - filing it costs
 #: nothing, since a survivor is a filing, never a failure.
 _CAUGHT = {"killed"}
+#: Verdicts that say the mutant never ran to an end: neither caught nor a survivor (`UX-3380`).
+_UNREAD = {"not checked", "check was interrupted by user"}
+#: What the stats run takes beside the guards: every core, no stop at the first red. The clean run after it only
+#: collects: it would run the same guards again, 4.7 min for the 51 of `bga/correlate.py`.
+_BASELINE = ("--maxfail=0", "--continue-on-collection-errors", "--bga-baseline")
+_NO_GUARD_REACHES = "could not find any test case for any mutant"
 
 
 def touched_modules(since):
@@ -76,18 +84,18 @@ def _verdict_lines(results_text):
 def classify(results_text):
     """`mutmut results --all true`'s text -> counts by verdict.
 
-    `_CAUGHT` decides which verdicts count as caught; `"caught"` and
-    `"survivors"` are the two totals derived from it, alongside each
-    raw verdict's own count (`killed`, `survived`, `timeout`, `no
-    tests`, ...). `"no tests"` and every other non-`_CAUGHT` verdict is
-    a survivor, `run_module`'s existing rule.
+    `_CAUGHT` and `_UNREAD` decide the three totals, `"caught"`,
+    `"unread"` and `"survivors"`, beside each raw verdict's own count
+    (`killed`, `survived`, `timeout`, `no tests`, ...). `"no tests"`
+    and every other verdict in neither set is a survivor.
     """
     counts = {}
     for _, verdict in _verdict_lines(results_text):
         counts[verdict] = counts.get(verdict, 0) + 1
     total = sum(counts.values())
     counts["caught"] = sum(n for verdict, n in counts.items() if verdict in _CAUGHT)
-    counts["survivors"] = total - counts["caught"]
+    counts["unread"] = sum(n for verdict, n in counts.items() if verdict in _UNREAD)
+    counts["survivors"] = total - counts["caught"] - counts["unread"]
     return counts
 
 
@@ -103,12 +111,16 @@ def guards_for(module):
     return dt.naming(selected, why)
 
 
-def _mutmut_config(module, guards):
+def _mutmut_config(module, guards, workers):
+    baseline = json.dumps(["-n", str(workers), *_BASELINE])
     return (
         "\n\n[tool.mutmut]\n"
         f"source_paths = {json.dumps(list(SOURCE_PATHS))}\n"
         f"only_mutate = {json.dumps([module])}\n"
         f"pytest_add_cli_args_test_selection = {json.dumps(guards)}\n"
+        f"pytest_add_cli_args = {json.dumps(['-p', 'tools.dev_mutation_baseline'])}\n"
+        f"pytest_add_cli_args_stats_run = {baseline}\n"
+        f"pytest_add_cli_args_clean_run = {json.dumps(['--collect-only'])}\n"
         "use_git_change_detection = false\n"
         f"also_copy = {json.dumps(list(ALSO_COPY))}\n"
     )
@@ -123,42 +135,68 @@ def _run(argv, **kw):
     return subprocess.run(argv, cwd=REPO, text=True, capture_output=True, **kw)
 
 
-def run_module(module, max_children):
-    """One module's mutation run. `{module, guards, survivors, counts}`.
+def _mutate(argv, env):
+    """`mutmut run`'s output."""
+    return _run(argv, env=env).stdout
 
-    `survivors`: `(mutant, status)` for every mutant no guard is known
-    to have killed. The full mutant set comes from the *generated*
-    file under `mutants/`, not from `mutmut results` alone - when no
-    selected guard covers the module at all, `mutmut` prints "Stopping
-    early, because we could not find any test case for any mutant" and
-    never gives any of them a verdict. A mutant with no verdict is a
-    mutant no guard is known to have caught, which is this task's
-    question, so it counts as a survivor rather than vanishing from the
-    ledger. `counts`: `classify`'s verdict totals for the same run.
+
+def _measured(said, results):
+    """What `mutmut run` said and `mutmut results` lists, as `run_module`'s counts."""
+    status = dict(sorted(_verdict_lines(results)))
+    if _NO_GUARD_REACHES in said:
+        status = dict.fromkeys(status, "no tests")
+    counts = classify("\n".join(f"{mutant}: {verdict}" for mutant, verdict in status.items()))
+    why = ""
+    if counts["unread"] or not status:
+        why = next((line.strip() for line in reversed(said.splitlines()) if line.strip()), "mutmut said nothing")
+    return {
+        "total": len(status),
+        "read": len(status) - counts["unread"],
+        "survivors": [(mutant, verdict) for mutant, verdict in status.items() if verdict not in _CAUGHT | _UNREAD],
+        "counts": counts,
+        "why": why,
+    }
+
+
+def run_module(module, max_children):
+    """One module's mutation run: `{module, guards, total, read, survivors, counts, red, why}`.
+
+    `survivors`: `(mutant, status)` for every mutant that ran and no
+    guard is known to have killed. When no guard calls the module at
+    all `mutmut` stops early with no verdict, and each mutant is then
+    a survivor with `no tests`. `red`: the tests left out
+    because the unmutated copy fails them. `why`: `mutmut`'s last line
+    when it left a mutant unread.
     """
     guards = guards_for(module)
+    run = {
+        "module": module,
+        "guards": guards,
+        "total": 0,
+        "read": 0,
+        "survivors": [],
+        "counts": {},
+        "red": [],
+        "why": "",
+    }
     if not guards:
-        return {"module": module, "guards": [], "survivors": []}
+        return run
 
-    dotted = module[:-3].replace("/", ".")
     original = PYPROJECT.read_text(encoding="utf-8")
-    PYPROJECT.write_text(original + _mutmut_config(module, guards), encoding="utf-8")
+    PYPROJECT.write_text(original + _mutmut_config(module, guards, max_children), encoding="utf-8")
     _clean()
-    try:
-        _run([sys.executable, "-m", "mutmut", "run", "--max-children", str(max_children)])
-        generated = (MUTANTS_DIR / module).read_text(encoding="utf-8")
-        all_ids = {f"{dotted}.{name}" for name in _TRAMPOLINE_RE.findall(generated)}
-        results = _run([sys.executable, "-m", "mutmut", "results", "--all", "true"])
-    finally:
-        PYPROJECT.write_text(original, encoding="utf-8")
-        _clean()
+    with tempfile.TemporaryDirectory() as scratch:
+        red = pathlib.Path(scratch, "red")
+        env = {**os.environ, dev_mutation_baseline.RED: str(red)}
+        try:
+            said = _mutate([sys.executable, "-m", "mutmut", "run", "--max-children", str(max_children)], env)
+            results = _run([sys.executable, "-m", "mutmut", "results", "--all", "true"], env=env).stdout
+        finally:
+            PYPROJECT.write_text(original, encoding="utf-8")
+            _clean()
+        run["red"] = red.read_text(encoding="utf-8").splitlines() if red.exists() else []
 
-    counts = classify(results.stdout)
-    status = {mid: verdict for mid, verdict in _verdict_lines(results.stdout) if mid in all_ids}
-    survivors = [
-        (mutant, status.get(mutant, "no verdict")) for mutant in sorted(all_ids) if status.get(mutant) not in _CAUGHT
-    ]
-    return {"module": module, "guards": guards, "survivors": survivors, "counts": counts}
+    return {**run, **_measured(said, results)}
 
 
 _FUNC_RE = re.compile(r"^(.*)__mutmut_\d+$")
@@ -175,12 +213,29 @@ def _function(mutant):
     return match.group(1) if match else mutant
 
 
+#: Guards a row spells out; a module named by 200 repeated them in each of its rows, 35 MB by 2026-12-13.
+NAMED = 5
+
+
+def render_reading(run):
+    """The module's own row: how much of it was read, so a survivor count has its denominator."""
+    counts = run.get("counts", {})
+    why = f" ({run['why'][:120]})".replace("|", "/") if run.get("why") else ""
+    return (
+        f"| `{run['module']}` | {run.get('read', 0)} of {run.get('total', 0)}{why} | {counts.get('caught', 0)} "
+        f"| {len(run['survivors'])} | {len(run['guards'])} | {len(run.get('red', []))} |\n"
+    )
+
+
 def render_row(run):
     if not run["guards"]:
         return f"| `{run['module']}` | - | no test names this module (`test-touching` finding) |\n"
     if not run["survivors"]:
         return ""
-    guard_list = ", ".join(f"`{g}`" for g in run["guards"])
+    guards = run["guards"]
+    guard_list = ", ".join(f"`{g}`" for g in guards[:NAMED])
+    if len(guards) > NAMED:
+        guard_list += f" and {len(guards) - NAMED} more"
     grouped = {}
     for mutant, status in run["survivors"]:
         key = (_function(mutant), status)
@@ -195,14 +250,18 @@ def render_row(run):
 
 def write_ledger(date, runs, dry_run=False):
     total_survivors = sum(len(r["survivors"]) for r in runs)
+    read = sum(1 for r in runs if r.get("read"))
     body = f"\n## {date}\n\n"
+    body += "| module | mutants read | killed | survivors | guard files | tests red unmutated, left out |\n"
+    body += "|---|---|---|---|---|---|\n"
+    body += "".join(render_reading(r) for r in runs) + "\n"
     body += "| module | mutant | the guard that should have caught it |\n"
     body += "|---|---|---|\n"
     rows = "".join(render_row(r) for r in runs)
     if not rows:
-        rows = "| - | - | every touched module's mutants were killed |\n"
+        rows = "| - | - | no mutant that ran survived |\n"
     body += rows
-    body += f"\n{total_survivors} survivor(s) over {len(runs)} touched module(s).\n"
+    body += f"\n{total_survivors} survivor(s) over {read} module(s) read, of {len(runs)} run.\n"
     if dry_run:
         print(body)
         return

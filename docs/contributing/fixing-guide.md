@@ -519,6 +519,8 @@ tools/dev_bst_examples_spread.py  bst-examples' wall clock as a spread from the
                              jobs API, and its exact figures as notices (UX-941)
 tools/dev_mutation.py        mutmut over the modules a diff touched, weekly -
                              survivors into a ledger under docs/audits/ (UX-703)
+tools/dev_mutation_baseline.py  the pytest plugin that leaves out the guards red
+                             in its unmutated copy (UX-3380)
 tools/dev_perf_ratchet.py    whether `bga analyze` and `bga view --export`
                              got slower or heavier on the largest fixture,
                              from CI's own two consecutive readings against

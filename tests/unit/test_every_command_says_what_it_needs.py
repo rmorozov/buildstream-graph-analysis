@@ -19,7 +19,7 @@ SNAPSHOT_GROUPS = {
     "record": {"trace_opens", "trace_spine", "recc_metrics", "no_keep_raw", "diagnose", "no_inject"},
     "change": {
         "inhibit", "jobserver", "jobserver_auth", "plan", "jobserver_auth_override",
-        "lto_cap", "wrapper_dir", "wrapper_dir_mode", "bst_patch",
+        "lto_cap", "wrapper_dir", "wrapper_dir_mode", "bst_patch", "fresh_cache", "jobserver_fit",
     },
     "read or prune": {
         "list", "aggregate", "blend", "capacity", "format", "bundles",

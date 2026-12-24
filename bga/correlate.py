@@ -747,27 +747,28 @@ def project_without_edges(
     tasks,
     run_context,
     edges: list[tuple],
-    capacities: Optional[dict] = None,
-    pruned: frozenset = frozenset(),
+    dependencies=None,
+    fixed: tuple = (),
 ) -> Optional[dict]:
-    """Replay the observed run with `edges` deleted from the graph, and `pruned` elements' tasks with them.
+    """Replay the observed run with `edges` moved to runtime-depends, under `edge_whatif`'s gates (`UX-3222`).
 
-    Same durations, same capacity, same deterministic scheduler - only
-    the shape changes. Not a longest-path recompute: removing five chain edges lets six
+    Same durations, capacity and deterministic scheduler, every element still built; `fixed` builds are instant.
+    Not a longest-path recompute: removing five chain edges lets six
     elements become ready at once, and how many builders there are decides what happens next.
 
     Returns None when there is nothing to replay, rather than a zero that
     would read as "this change saves everything".
     """
+    from .edge_whatif import gated_before_and_after
     from .floors.capacity import compute_default_capacities
     from .replay.scheduler import ReplayScheduler
 
     if not tasks:
         return None
-    if capacities is None:
-        capacities = compute_default_capacities(run_context)
-    before = ReplayScheduler(list(tasks), run_context).replay(capacities)
-    after = ReplayScheduler(without_edges(tasks, edges, pruned), run_context).replay(capacities)
+    capacities = compute_default_capacities(run_context)
+    recorded, moved = gated_before_and_after(tasks, dependencies or (), edges, fixed)
+    before = ReplayScheduler(recorded, run_context).replay(capacities)
+    after = ReplayScheduler(moved, run_context).replay(capacities)
     return {
         'replayed_baseline_us': before.makespan_us,
         'projected_us': after.makespan_us,
@@ -1257,6 +1258,30 @@ def _sampled_steps(sampled: list, impact: str, tail: str = "") -> list[tuple]:
     return [(_EVIDENCE_PARALLELISM, i, f"{impact} — {_STARVED_HEADS[i]}: {body}{tail}") for i, body in sampled]
 
 
+def _upper_bound(joined: ElementJoin, cores, wall_us) -> str:
+    """UX-3226: the worth beside `notparallel` is the element taking no time; its CPU over the cores is the floor."""
+    from .edge_whatif import _number
+
+    bound = f". That worth is an upper bound, {joined.element} taking no time"
+    cpu = joined.cpu_us
+    if not (_number(cpu) and cpu and _number(cores) and cores) or (wall_us and cpu > wall_us * cores):
+        return bound
+    now = f", against {qty.duration(wall_us)} now" if wall_us else ""
+    return (
+        f"{bound}: {joined.element} would still take at least {qty.duration(cpu / cores)} "
+        f"({qty.duration(cpu)} of measured CPU over the host's {_count(cores, 'core')}){now}"
+    )
+
+
+def _label_upper_bound(steps: list, joined: ElementJoin, cores, wall_us) -> None:
+    for step in steps:
+        if step['id'] == 'pinned-to-one-job':
+            bound = _upper_bound(joined, cores, wall_us)
+            step['text'] += bound
+            if 'note' in step:
+                step['note'] += bound
+
+
 def _low_cores_step(joined: ElementJoin, impact: str, starved: Optional[bool]) -> list[tuple]:
     """The step a low cores-busy element gets: starved, pinned, short of its jobs, or waiting."""
     low = f"{impact}, but runs at only {joined.cores_busy:.2f} cores busy —"
@@ -1630,6 +1655,15 @@ def resource_profile(native_report: dict) -> dict:
     peaks = [entry.get("peak_rss_kb") for entry in per_element.values() if entry.get("peak_rss_kb")]
     if peaks:
         profile["peak_rss_bytes"] = kb_to_bytes(max(peaks))
+    if peaks:  # UX-3042: `{}` for a build with no job past the floor, no key for a capture that never looked
+        memory = native_report["peak_memory"]
+        profile["element_job_sizes"] = memory.get("element_job_sizes") or {}
+        profile["unsized_binaries"] = memory.get("unsized_binaries") or []
+        profile["job_sizes_whole"] = not (
+            native_report.get("lost_records")
+            or (native_report.get("unreadable") or {}).get("trace_lines")
+            or not all(element.endswith(".bst") for element in profile["element_job_sizes"])  # several under one tag
+        )
     return profile
 
 
@@ -3076,11 +3110,16 @@ def _of_the_per_element_total(result: dict, finding: dict) -> str:
     return f" ({len(finding['edges'])} of the {total} never-read declared edges the per-element lines count)"
 
 
+#: UX-3221: over this many edges no `whatif` command is printed - a truncated one prices something else.
+RESTRUCTURING_EDGES_ON_A_COMMAND = 40
+
+
 def find_restructuring_findings(
     analysis: dict,
     native_report: dict,
     tasks=None,
     run_context=None,
+    dependencies=None,
 ) -> list[dict]:
     """The structural conclusion five per-element rows jointly support.
 
@@ -3104,7 +3143,7 @@ def find_restructuring_findings(
     findings = []
     for group in _connected_edge_groups(edges):
         elements = sorted({uid for edge in group for uid in edge})
-        projection = project_without_edges(tasks, run_context, group)
+        projection = project_without_edges(tasks, run_context, group, dependencies)
         findings.append(
             {
                 'id': 'unread-gating-chain',
@@ -3369,6 +3408,8 @@ def correlate(
     no IO and knows nothing about how either was produced, which is what
     keeps the two planes independently replaceable.
     """
+    from .edge_whatif import _build_walls
+
     plane1, ranking_metric = _plane1_view(analysis)
     # UX-2841: where slots set the wall, a chain saving shortens the path and not the build.
     slots_rank = any(finding.get("id") == "slot-saving-ranking" for finding in analysis.get("findings") or [])
@@ -3395,6 +3436,7 @@ def correlate(
         host_cores = f" of {hostinfo.core_denominators(host_logical, host_physical)}"
 
     siblings = _plane1_siblings(tasks, set(plane2))
+    walls = _build_walls([t for t in tasks or () if getattr(t, 'start_us', None) is not None])  # not raw spans
     joined: list[ElementJoin] = []
     for element in sorted(set(plane1) | set(plane2)):
         p1 = plane1.get(element, {})
@@ -3451,6 +3493,7 @@ def correlate(
         )
         entry.recommendations = _starved_steps(entry, run_context, memory_envelope, scaling, slots_rank)
         _name_host_cores(entry.recommendations, host_cores)
+        _label_upper_bound(entry.recommendations, entry, host_logical, walls.get(element))
         joined.append(entry)
 
     # Ranked by what Plane 1 says is worth fixing, since that is the
@@ -3508,7 +3551,9 @@ def correlate(
     # drawn from, and those measurements are the ones the producer
     # itself hedges hardest.
     restructuring = (
-        [] if attribution_unreliable else find_restructuring_findings(analysis, native_report, tasks, run_context)
+        []
+        if attribution_unreliable
+        else find_restructuring_findings(analysis, native_report, tasks, run_context, dependencies)
     )
     # UX-100: the same posture as `restructuring` - a conclusion about the
     # graph's *shape* rather than about any one element's numbers, drawn
@@ -3610,6 +3655,61 @@ def _chain_order(finding: dict) -> list[str]:
             return list(finding['elements'])
         chain.append(nxt)
     return chain if len(chain) == len(finding['elements']) else list(finding['elements'])
+
+
+def _restructuring_lines(result: dict) -> list[str]:
+    """`UX-82`'s block per restructuring.
+
+    `priced_edges` is the text caller's: the edge list a `Next:` step prices, `[]` for none. A saving block
+    without a step then says where its edges are (UX-3221).
+    """
+    priced = result.get("priced_edges")
+    lines: list[str] = []
+    for finding in result.get("restructuring") or []:
+        count = len(finding['edges'])
+        was, they = ("was", "It chains") if count == 1 else ("were", "They chain")
+        lines.append(
+            f"Restructuring opportunity: {_count(count, 'declared build edge')} among "
+            f"{_count(len(finding['elements']), 'element')} {was} never read during the build. "
+            f"{they} those elements along the critical path"
+            f"{_of_the_per_element_total(result, finding)}:"
+        )
+        lines.append("    " + " -> ".join(_chain_order(finding)))
+        projection = finding.get("projection")
+        moved = "that edge" if len(finding['edges']) == 1 else "those edges"
+        moved = f"with {moved} moved to runtime-depends"
+        if projection and projection.get("saving_us"):
+            lines.append(
+                f"    Replaying this run {moved}, every element still built — same durations, "
+                f"same capacity — finishes in "
+                f"{qty.duration(projection['projected_us'])} against "
+                f"{qty.duration(projection['replayed_baseline_us'])}: "
+                f"{qty.duration(projection['saving_us'])} less"
+            )
+        elif projection:
+            longer = projection.get("projected_us", 0) - projection.get("replayed_baseline_us", 0)
+            outcome = (
+                f"finishes {qty.duration(longer)} later, {qty.duration(projection['projected_us'])} against "
+                f"{qty.duration(projection['replayed_baseline_us'])}"
+                if longer > 0
+                else "changes nothing"
+            )
+            lines.append(
+                f"    Replaying this run {moved}, every element still built, {outcome} — "
+                f"the chain is not what binds here"
+            )
+        unpriced = priced is not None and finding['edges'] != priced and (projection or {}).get("saving_us")
+        if count > RESTRUCTURING_EDGES_ON_A_COMMAND or unpriced:
+            named = "That edge is" if count == 1 else f"The {count} edges are"
+            lines.append(f"    {named} in --format json, under restructuring.")
+        lines.append(
+            "    Worth checking whether those edges are needed at build time: each "
+            "one is evidence, not a verdict (a runtime-only dependency looks "
+            "identical here), and the projection is a replay of this run's "
+            "durations, not a re-capture."
+        )
+        lines.append("")
+    return lines
 
 
 def format_correlation(result: dict) -> str:
@@ -3715,35 +3815,7 @@ def format_correlation(result: dict) -> str:
 
     # UX-82: before the per-element rows. A structural conclusion
     # outranks the individual measurements it is drawn from.
-    for finding in result.get("restructuring") or []:
-        lines.append(
-            f"Restructuring opportunity: declared build "
-            f"{_count(len(finding['edges']), 'edge')} among "
-            f"{_count(len(finding['elements']), 'element')} were measured "
-            f"never-read, and they chain those elements along the critical path"
-            f"{_of_the_per_element_total(result, finding)}:"
-        )
-        lines.append("    " + " -> ".join(_chain_order(finding)))
-        projection = finding.get("projection")
-        if projection and projection.get("saving_us"):
-            lines.append(
-                f"    Replaying this run with those edges removed — same durations, "
-                f"same capacity — finishes in "
-                f"{qty.duration(projection['projected_us'])} against "
-                f"{qty.duration(projection['replayed_baseline_us'])}: "
-                f"{qty.duration(projection['saving_us'])}"
-            )
-        elif projection:
-            lines.append(
-                "    Replaying this run with those edges removed changes nothing — the chain is not what binds here"
-            )
-        lines.append(
-            "    Worth checking whether those edges are needed at build time: each "
-            "one is evidence, not a verdict (a runtime-only dependency looks "
-            "identical here), and the projection is a replay of this run's "
-            "durations, not a re-capture."
-        )
-        lines.append("")
+    lines.extend(_restructuring_lines(result))
 
     actionable = result["actionable"]
     if not actionable:

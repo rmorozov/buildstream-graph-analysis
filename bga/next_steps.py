@@ -13,7 +13,8 @@ import shlex
 from pathlib import Path
 
 from . import producer
-from .findings import _store_paths, run_token
+from . import shown as qty
+from .findings import _store_paths, measure_again_step, recorded_capture, run_token
 from .ingest.loader import load_graph, load_run_context
 from .plural import plural
 from .run_store import sibling_plane2
@@ -109,13 +110,13 @@ def _measure_again(run_dir: str, instance: dict) -> list:
     """`analyze`'s own measure-again step: only in a store, and only with recorded targets."""
     project, in_store = _store(run_dir)
     targets = [t for t in instance.get('targets') or [] if t]
-    if not in_store or not targets:
+    if not in_store or not targets or recorded_capture(run_dir, targets)[2] is False:
         return []
-    build = _recorded_argv(run_dir, targets)
-    if not build:
-        return []
-    reason = f"Make the change, then capture it the same way — run it in {project}."
-    return [step('measure-again', reason, ['bga', 'snapshot', '--', *build], 'run_instance.targets')]
+    try:
+        run_mode = load_run_context(Path(run_dir, 'run-context.json')).run_mode
+    except (OSError, ValueError, KeyError):
+        run_mode = None
+    return [measure_again_step(run_dir, run_mode, targets, project)]
 
 
 #: How many selected elements get a step of their own.
@@ -139,19 +140,54 @@ def whatif_steps(document: dict, run_dir: str, instance: dict) -> list:
     return steps + _measure_again(run_dir, instance)
 
 
-def correlate_steps(joined: dict, run_dir: str, durations=None) -> list:
-    """`UX-2903`: price the first ranked element and name what it rebuilds."""
-    ranked = joined.get('actionable') or []
-    if joined.get('attribution_unreliable') or not ranked:
+#: `UX-3221`: the restructuring's own step, which `correlate`'s block is told about.
+PRICE_THE_RESTRUCTURING = 'price-the-restructuring'
+
+
+def correlate_steps(joined: dict, run_dir: str, durations=None, graph=None, scheduler=None) -> list:
+    """`UX-2903`: price the first ranked element and name what it rebuilds; `UX-3221`: price the restructuring."""
+    if joined.get('attribution_unreliable'):
         return []
-    element = ranked[0]['element']
+    ranked = joined.get('actionable') or []
     run, where = _spelled(run_dir)
     steps = []
-    if (durations or {}).get(element):
-        reason = f"{element} heads the ranked rows: what fixing it would save.{where}"
-        steps.append(step('price-the-element', reason, ['bga', 'whatif', run, '--element', element], 'actionable'))
-    reason = f"What changing {element} rebuilds.{where}"
-    return steps + [step('blast-the-element', reason, ['bga', 'blast', element, run], 'actionable')]
+    if ranked:
+        element = ranked[0]['element']
+        if (durations or {}).get(element):
+            reason = f"{element} heads the ranked rows: what fixing it would save.{where}"
+            steps.append(step('price-the-element', reason, ['bga', 'whatif', run, '--element', element], 'actionable'))
+        reason = f"What changing {element} rebuilds.{where}"
+        steps.append(step('blast-the-element', reason, ['bga', 'blast', element, run], 'actionable'))
+    price = _price_the_restructuring(joined, run, where, graph, scheduler)
+    if not price:
+        return steps
+    leads = joined['restructuring'][0]['projection']['saving_us'] > (
+        (ranked[0].get('potential_saving_us') or 0) if ranked else 0
+    )
+    return [price, *steps] if leads else [*steps, price]
+
+
+def _price_the_restructuring(joined: dict, run: str, where: str, graph, scheduler):
+    """`whatif` over every edge of the largest restructuring; `None` where it would not print the block's figure."""
+    from .correlate import RESTRUCTURING_EDGES_ON_A_COMMAND
+    from .edge_whatif import figure_line
+
+    found = joined.get('restructuring') or []
+    projection = (found[0].get('projection') or {}) if found else {}
+    if not projection.get('saving_us') or graph is None:
+        return None
+    edges = [tuple(edge) for edge in found[0]['edges']]
+    if len(edges) > RESTRUCTURING_EDGES_ON_A_COMMAND:
+        return None
+    line = figure_line(graph, scheduler, edges, projection['projected_us'], projection['replayed_baseline_us'])
+    if not line:
+        return None
+    named = "That edge priced on its own" if len(edges) == 1 else f"Those {len(edges)} edges priced together"
+    if line == 'kept':
+        figure = qty.duration(projection['projected_us'])
+        named += f': read the "must still be built" line, {figure}, the figure above'
+    argv = ['bga', 'whatif', run, *(word for edge in edges for word in ('--drop-edge', *edge))]
+    return step(PRICE_THE_RESTRUCTURING, f"{named}.{where}", argv, 'restructuring')
 
 
 def _without_flag(argv: list, flag: str = '--builders') -> list:
@@ -170,15 +206,22 @@ def _unrepeated(line: str) -> bool:
 
 def _recorded_argv(run_dir: str, targets: list):
     """The build the snapshot ran, word for word; `None` where a capture of it cannot be spelled again."""
-    plain = ['bst', 'build', *targets]
     try:
         context = os.path.join(os.path.dirname(os.path.normpath(run_dir)), 'capture-context.txt')
         with open(context, encoding='utf-8') as handle:
             lines = handle.read().splitlines()
     except OSError:
-        return plain
+        return ['bst', 'build', *targets]
+    except ValueError:
+        return None
     if any(_unrepeated(line) for line in lines):
         return None
+    return _recorded_build(lines, targets)
+
+
+def _recorded_build(lines: list, targets: list):
+    """The argv `lines` recorded, else `command=` where it reads back as the plain build; `None` otherwise."""
+    plain = ['bst', 'build', *targets]
     recorded = dict(line.split('=', 1) for line in lines if '=' in line)
     if 'argv' in recorded:
         try:
@@ -224,11 +267,9 @@ def _try_builders(pool: dict, why: str, follows: str, run_dir: str, instance: di
     # Not the pool the run used, and not an incremental run: the cache it started from is gone.
     if build is None or same or ran.run_mode == 'incremental':
         return []
-    reason = (
-        f"{why} Capture a build at {builders} to check it, with an empty cache "
-        f"(XDG_CACHE_HOME=$(mktemp -d)) — run it in {project}."
-    )
-    steps = [step('try-the-builders', reason, ['bga', 'snapshot', *jobserver, '--', *build], follows)]
+    reason = f"{why} Capture a build at {builders} to check it, with an empty cache — run it in {project}."
+    argv = ['bga', 'snapshot', '--fresh-cache', *jobserver, '--', *build]
+    steps = [step('try-the-builders', reason, argv, follows)]
     moved = producer.comparison_movement({'producer': ran.producer}, {'producer': producer.stamp()})
     if not ran.incomplete_reason and not moved:
         reason = f"Then whether it helped, against this run — run it in {project}."

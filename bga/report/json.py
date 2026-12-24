@@ -509,6 +509,7 @@ def _add_plane2_join(data, result, section, by_kind):
             native_report,
             tasks=getattr(result, 'normalized_tasks', None),
             run_context=getattr(result, 'run_context', None),
+            dependencies=getattr(result, 'dependencies', None),
         )
     except Exception:  # pragma: no cover
         # A join that cannot be computed must not cost the reader

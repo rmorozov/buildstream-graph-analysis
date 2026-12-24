@@ -249,6 +249,7 @@ bga/project_graph.py   the graph and key files, composed from the .bst files wit
 bga/rebuild_cost.py    what each element's changes cost in a run's build times (`bga churn --run`)
 bga/correlate.py       the two planes joined on element uid
 bga/sweep_curve.py     the builder sweep's range, its curve, a knee or the range's edge
+bga/slot_memory.py     how many jobs fit in the host's memory, from a capture's job sizes (UX-3041)
 bga/slot_saving.py     what an element is worth where builders set the wall: a replay at the run's own
 bga/whatif.py          the projection for a chosen set of fixes (UX-230)
 bga/edge_whatif.py     the --drop-edge replay: one dependency edge removed
@@ -610,6 +611,8 @@ tools/native_trace/recc_cost.py  what recc did per element: its process tree
                              and its statsd file, read per sandbox
 tools/native_trace/bazel_clients.py  the bazel clients that build, whose
                              actions the hook cannot see
+tools/native_trace/slot_memory.py  how many jobs ran at each memory size, for
+                             how many fit together (UX-3041)
 tools/jobserver/client/wrappers/_common.sh  the jobserver token-holding
                              wrappers' shared logic - `ld.lld`/`lld`/
                              `lld-link`/`ld.gold`/`mold`/`ninja` each source it
@@ -715,6 +718,7 @@ docs/spec/specification.md v9 spec, ground truth - use line ranges, never read w
 docs/design/architecture.md  all three planes plus the viewer axis and the contracts
 docs/design/directions.md    where the tool is going, argued · roles.md  who it answers to
 docs/design/graph-narrowing.md  what a key covers against what an output depends on: Direction 21's evidence
+docs/design/recc-cache-and-farm.md  a shared recc cache, then a farm of single compiles: servers, figures, order
 docs/backlog/scenarios/README.md   backlog prose; the open table is `dev_close_task.py --index`
 docs/backlog/scenarios/closed/     every closed row, verbatim: chunks, then a file each; `closed_rows()`
 docs/backlog/progress-tracker.md   closed spec-compliance backlog - archaeology only

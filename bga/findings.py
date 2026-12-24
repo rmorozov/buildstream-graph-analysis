@@ -31,8 +31,11 @@ numbers behind the sentence, so a consumer never has to parse `title`.
 """
 
 import collections
+import math
 import os
+import shlex
 import statistics
+from types import SimpleNamespace
 from typing import Optional
 
 from . import hostinfo, junction_rollup, sources, sweep_curve
@@ -133,6 +136,7 @@ FINDING_READERS = {
     "run-mode-incremental": "ci-gatekeeper",
     # R5 - the fleet.
     "memory-envelope": "capacity-operator",
+    "slot-memory": "capacity-operator",
     "capacity-recommendation": "capacity-operator",
     # `UX-896`: how big the cache has to be is a fleet question, and it
     # is the one the field case asked - an agent holding most of a
@@ -1260,6 +1264,48 @@ def _memory_envelope_findings(result: AnalysisResult) -> list[str]:
                 f"binds first here"
             )
     return [line]
+
+
+def _slot_memory_finding(result: AnalysisResult) -> list[dict]:
+    """UX-3041: how many of this build's jobs fit in memory at once, and the flags that hold the pool to it."""
+    advice = getattr(result, 'slot_memory', None)
+    if not advice:
+        return []
+    jobs, slots, one = (advice[key] for key in ('jobs_that_fit', 'slots', 'jobs_that_fit_with_one_of_it'))
+    host, binary = qty.bytes_(advice['host_memory_bytes']), advice['largest_job_binary']
+    held = "at most " if advice['largest_job_at_most'] else ""
+    unsized = advice['unsized_binaries']
+    known = " of known size" if unsized else ""  # one with none may be larger than all of them
+    detail = [
+        f"    The largest job{known}, {binary}, held {held}{qty.bytes_(advice['largest_job_bytes'])} of {host}.",
+        f"    The {jobs} largest jobs{known} fit in that together, so any {jobs} of the jobs{known} the capture saw do.",
+        "    The ceiling holds in every phase, so a build that finishes without it can take longer with it.",
+    ]
+    if one > jobs and advice['largest_binary_jobs'] <= slots:
+        detail.append(
+            f"    If the project ran its {advice['largest_binary_jobs']} {binary} jobs one at a time, {one} would fit."
+        )
+    slot = max(1, math.floor(advice['slot_memory_bytes'] / GIB * 10)) / 10
+    flags = f"--bst-patch jobserver --jobserver {jobs} --jobserver-slot-memory {slot:g}"
+    partial = (result.confidence or {}).get('run_mode') != 'full' or any(
+        v.get('type') == 'build_failed' for v in (result.violations or [])
+    )
+    if partial:
+        step = _none("this build ran only some of its jobs; read the flags from a full one that finished")
+    elif unsized:
+        step = _none(f"the capture has no memory size of {named_some(unsized, 3)}, so a larger job may be missing")
+    else:
+        step = _step(f"Pass {flags} to bga capture run.")
+    return [
+        _finding(
+            'slot-memory',
+            SEVERITY_INFO,
+            f"{jobs} of {slots} jobserver slots fit in memory with this build's {'known ' if unsized else ''}job sizes",
+            detail=detail,
+            evidence=advice,
+            step=step,
+        )
+    ]
 
 
 def _memory_refuses_more_builders(result: AnalysisResult) -> Optional[str]:
@@ -3212,6 +3258,7 @@ def compute_findings(result: AnalysisResult) -> list[dict]:
     # "what this run was" once, in one place.
     findings.extend(_run_context_findings(result))
     findings.extend(_memory_finding(result))
+    findings.extend(_slot_memory_finding(result))
     # UX-116: after the memory envelope, because it consumes it - the
     # reader meets the inputs and then the sentence that intersects them.
     findings.extend(_capacity_recommendation_finding(result))
@@ -3637,35 +3684,86 @@ def run_token(run_dir: str) -> str:
     return token if run_store.is_alias(token) else run_dir
 
 
-def _wrapper_command(run_dir: str) -> Optional[list]:
-    """UX-1322: the wrapper the snapshot ran (`capture-context.txt`'s `command=`), or `None` for `bst`."""
+def _context_lines(run_dir: Optional[str]) -> list[str]:
+    """`capture-context.txt` beside the run; `[]` where there is none to read."""
+    if not run_dir:
+        return []
     try:
-        with open(
-            os.path.join(os.path.dirname(os.path.normpath(run_dir)), 'capture-context.txt'), encoding='utf-8'
-        ) as handle:
-            for line in handle:
-                if line.startswith('command='):
-                    argv = line[len('command=') :].split()
-                    first = argv[0] if argv else 'bst'
-                    return None if first == 'bst' or first.endswith('/bst') else argv
-    except OSError:
-        return None
-    return None
+        context = os.path.join(os.path.dirname(os.path.normpath(run_dir)), 'capture-context.txt')
+        with open(context, encoding='utf-8') as handle:
+            return handle.read().splitlines()
+    except (OSError, ValueError):
+        return []
 
 
-def _store_run_modes(project: str) -> list[tuple]:
-    """`(stamp, run_mode)` per run in the store, oldest first.
+def recorded_capture(run_dir: Optional[str], targets: list) -> tuple[list, list, Optional[bool]]:
+    """UX-3223: `(snapshot flags, build argv, recovered)` that repeat the capture behind `run_dir`.
+
+    `recovered` is `None` with no record at all, `False` where the record cannot be repeated word for word.
+    """
+    from .next_steps import _recorded_build
+
+    plain = ['bst', 'build', *targets]
+    lines = _context_lines(run_dir)
+    if not lines:
+        return [], plain, None
+    build = _recorded_build(lines, targets)
+    recovered = build is not None
+    if build is None:
+        words = next((line[len('command=') :].split() for line in lines if line.startswith('command=')), [])
+        wrapped = bool(words) and not (words[0] == 'bst' or words[0].endswith('/bst'))
+        build = words if wrapped else plain
+    said = dict(line.split(': ', 1) for line in lines if line.startswith(('jobserver: ', 'bst_patch: ', 'plan: ')))
+    mode, ceiling, *_ = [*said.get('jobserver', 'off -').split(), '-', '-']
+    flags = []
+    if mode == 'auto':
+        flags = ['--jobserver', 'auto']
+    elif mode != 'off' and ceiling.isdigit():
+        flags = ['--jobserver', ceiling]
+    elif mode != 'off':
+        recovered = False
+    if flags and 'bst_patch' in said:
+        flags += ['--bst-patch', 'jobserver', *(['--jobserver-fit'] if 'jobserver_fit: yes' in lines else [])]
+    plan = said.get('plan', '-')
+    if flags and os.path.isabs(plan) and os.path.isfile(plan):
+        flags += ['--plan', plan]
+    elif plan != '-' or (not flags and 'bst_patch' in said):
+        recovered = False
+    return flags, build, recovered
+
+
+def fresh_flags(run_dir: Optional[str], run_mode: Optional[str]) -> list[str]:
+    """`--fresh-cache` for a capture repeating this run: it read as full, or was captured with it."""
+    fresh = run_mode == 'full' or 'fresh_cache: yes' in _context_lines(run_dir)
+    return ['--fresh-cache'] if fresh else []
+
+
+def measure_again_step(run_dir: str, run_mode: Optional[str], targets: list, project: str) -> dict:
+    """UX-3223: a full run is measured again from an empty cache, or `compare` refuses the pair."""
+    flags, build, recovered = recorded_capture(run_dir, targets)
+    fresh, how = fresh_flags(run_dir, run_mode), " the same way" if recovered else " again"
+    if fresh:
+        how += f", with an empty cache as {'this full run' if run_mode == 'full' else 'this run'} had"
+    return {
+        'id': 'measure-again',
+        'reason': f"Make the change, then capture it{how} — run it in {project}.",
+        'argv': ['bga', 'snapshot', *fresh, *flags, '--', *build],
+        'follows_from': 'run_instance.targets',
+    }
+
+
+def _store_runs(project: str) -> list[tuple]:
+    """`(stamp, facts)` per run in the store, oldest first; `facts` is `None` where its context cannot be read.
 
     `UX-577`: whether `bga compare @prev @last` is a command or a
     refusal is a fact about the store, not about this run, so it is
     read here rather than baked into the run document. One
-    `run-context.json` per snapshot - the read `UX-296` chose for a
-    band sample, no trace parse - and an unreadable store yields `[]`.
+    `run-context.json` per snapshot, and an unreadable store yields `[]`.
     """
     from . import run_store
     from .ingest.loader import load_run_context
 
-    modes: list[tuple] = []
+    runs: list[tuple] = []
     try:
         snapshots = run_store.list_runs(project)
     except OSError:
@@ -3676,33 +3774,116 @@ def _store_run_modes(project: str) -> list[tuple]:
             path = os.path.join(snapshot, 'run', 'run_context.json')
         try:
             context = load_run_context(path)
-        except (OSError, ValueError, KeyError):
-            continue
-        modes.append((os.path.basename(snapshot), context.run_mode))
-    return modes
+            facts = SimpleNamespace(
+                run_mode=context.run_mode, incomplete_reason=context.incomplete_reason, producer=context.producer
+            )
+        except Exception:  # a stored run of any shape must not break the command reading the store
+            facts = None
+        runs.append((os.path.basename(snapshot), facts))
+    return runs
 
 
-def _pairable_baseline(project: str):
-    """`(prev_mode, last_mode, stamp)` when `@prev @last` would be
-    refused, else `None`.
+def a_run(mode: str) -> str:
+    """`a full run`, `an incremental run`."""
+    return f"{'an' if mode == 'incremental' else 'a'} {mode} run"
 
-    `stamp` is the newest run older than `@last` that shares its mode,
-    or `None` when the store holds no such run. `unknown` on either
-    side is not a mismatch, for `_check_run_modes`' reason: it must not
-    be guessed into either bucket.
-    """
-    modes = _store_run_modes(project)
-    if len(modes) < 2:
+
+def _unpairable(project: str, run: tuple, candidate: tuple) -> Optional[str]:
+    """Why `compare` would not take `(stamp, facts)` `run` as `candidate`'s baseline, or `None`."""
+    from pathlib import Path
+
+    from . import producer, run_store
+    from .compare import _check_comparability
+    from .ingest.loader import load_graph, load_trace
+
+    (stamp, facts), (other, theirs) = run, candidate
+    if facts is None or theirs is None:
+        return "cannot be read"
+    if facts.incomplete_reason:
+        return "did not complete"
+    modes = (facts.run_mode, theirs.run_mode)
+    if not {None, 'unknown'} & set(modes) and modes[0] != modes[1]:
+        return f"is {a_run(facts.run_mode)}"
+    if producer.comparison_movement({'producer': facts.producer}, {'producer': theirs.producer}):
+        return "was measured under other published contracts"
+    root = run_store.runs_dir(project)
+    try:
+        sides = [Path(root, name, 'run') for name in (stamp, other)]
+        elements = [load_graph(side / 'graph.json').elements for side in sides]
+        load_trace(sides[0] / 'trace.json')
+        if _check_comparability(*elements) is not None:
+            return "built a different element set"
+    except Exception:  # as above: skipped, never a traceback
+        return "cannot be read"
+    return None
+
+
+def newest_run_of_mode(project: str, mode: str, before_stamp: str) -> Optional[str]:
+    """UX-3224: the newest `mode` run older than `before_stamp` that `compare` pairs with it."""
+    runs = _store_runs(project)
+    candidate = next((run for run in runs if run[0] == before_stamp), None)
+    if candidate and (candidate[1] is None or candidate[1].incomplete_reason):
         return None
-    (_, prev_mode), (_, last_mode) = modes[-2], modes[-1]
-    if prev_mode in (None, 'unknown') or last_mode in (None, 'unknown'):
+    for run in reversed(runs):
+        stamp, facts = run
+        older = stamp < before_stamp and facts and facts.run_mode == mode and not facts.incomplete_reason
+        if older and (candidate is None or _unpairable(project, run, candidate) is None):
+            return stamp
+    return None
+
+
+def unpaired_note(project: str, mode: str, before_stamp: str) -> Optional[str]:
+    """Why the newest earlier `mode` run does not pair with `before_stamp`; `None` where none is stored."""
+    runs = _store_runs(project)
+    candidate = next((run for run in runs if run[0] == before_stamp), None)
+    older = [run for run in reversed(runs) if run[0] < before_stamp]
+    for run in older:
+        if run[1] and run[1].run_mode == mode:
+            why = _unpairable(project, run, candidate) if candidate else "cannot be compared with it"
+            return f"{run[0]}, the newest earlier {mode} run, {why}"
+    unread = next((stamp for stamp, facts in older if facts is None), None)
+    return f"the stored run {unread} cannot be read" if unread else None
+
+
+def _compare_step(project: str) -> Optional[dict]:
+    """The `compare` to run once the store holds the next capture, or `None` where none would be a verdict."""
+    from . import producer
+
+    runs = _store_runs(project)
+    if runs:
+        facts = runs[-1][1]
+        if facts is None or facts.incomplete_reason:
+            return None
+        # Another bga's contracts: the capture this step follows would not pair with it.
+        if producer.comparison_movement({'producer': facts.producer}, {'producer': producer.stamp()}):
+            return None
+    why = _unpairable(project, runs[-2], runs[-1]) if len(runs) > 1 else None
+    if why is None:
+        return {
+            'id': 'compare-with-the-run-before',
+            'reason': f"Whether it helped, judged against this store's noise — run it in {project}.",
+            'argv': ['bga', 'compare', '@prev', '@last'],
+            'follows_from': 'run_instance.run_dir',
+        }
+    last = runs[-1]
+    mode = str(getattr(last[1], 'run_mode', None))
+    stamp = newest_run_of_mode(project, mode, last[0])
+    # No earlier run pairs: `measure-again` above is the step that makes one.
+    if not stamp:
         return None
-    if prev_mode == last_mode:
-        return None
-    for stamp, mode in reversed(modes[:-1]):
-        if mode == last_mode:
-            return prev_mode, last_mode, stamp
-    return prev_mode, last_mode, None
+    prev = runs[-2][1]
+    if why.startswith("is "):
+        said = (
+            f"@prev is {a_run(prev.run_mode)} and @last {a_run(mode).removesuffix(' run')} one, which compare refuses"
+        )
+    else:
+        said = f"@prev {why}, so it is no baseline for @last"
+    return {
+        'id': 'compare-with-a-run-that-pairs',
+        'reason': (f"{said} — {stamp} is the newest {mode} run that pairs with it. Run it in {project}."),
+        'argv': ['bga', 'compare', f'@{stamp}', '@last'],
+        'follows_from': 'confidence.run_mode',
+    }
 
 
 def _longest_on_the_path(result) -> Optional[dict]:
@@ -3752,6 +3933,57 @@ def _where_it_stands(entry: dict) -> str:
     )
 
 
+def _larger_restructuring(
+    result: AnalysisResult, actions: list[dict], argv: list, top: Optional[dict] = None, stated: tuple = ()
+) -> Optional[dict]:
+    """UX-3220: the step for the never-read edges, where removing them saves more than any figure the block states."""
+    from .correlate import _REALIZABLE_SAVING_SHARE
+
+    found = getattr(result, 'restructuring', None) or []
+    projection = found[0].get('projection') if found else None
+    if not projection:
+        return None
+    path = {d['element_uid']: d for d in (getattr(result, 'signals', None) or {}).get('critical_path_detail') or []}
+
+    def worth(action: dict) -> Optional[int]:
+        """What the action is measured to save; `None` where nothing says, which is not 0."""
+        entry = path.get(action.get('element_uid')) or {}
+        known = (action.get('saving_us'), action.get('replayed_delta_us'), entry.get('realizable_saving_us'))
+        return next((value for value in known if value is not None), None)
+
+    first = top or (actions[0] if actions else {})
+    figures = [worth(action) for action in [*actions, first]] + list(stated)
+    saving = projection['saving_us']
+    if actions and worth(first) is None:
+        return None
+    if any(figure is not None and saving <= figure for figure in figures):
+        return None
+    if saving < _REALIZABLE_SAVING_SHARE * (result.total_duration_us or 0):
+        return None
+    count = len(found[0]['edges'])
+    total = sum(len(group['edges']) for group in found)
+    one = "is" if count == 1 else "are"
+    worth_most = (
+        f", in {len(found)} separate groups; the best {'one' if count == 1 else count}" if len(found) > 1 else ""
+    )
+    kind = "a runtime edge" if count == 1 else "runtime edges"
+    return {
+        'id': 'check-the-never-read-edges',
+        'reason': (
+            f"{plural(total, 'never-read build edge')} between elements on the critical path{worth_most} {one} worth {qty.duration(saving)}: "
+            f"as {kind}, {qty.duration(projection['replayed_baseline_us'])} becomes "
+            f"{qty.duration(projection['projected_us'])}."
+        ),
+        'argv': argv,
+        'follows_from': 'plane2_coverage',
+    }
+
+
+def _leading(lead: Optional[dict], steps: list[dict]) -> list[dict]:
+    """`lead` first; a later step of the same command goes, its finding being printed above."""
+    return [lead, *(step for step in steps if step['argv'] != lead['argv'])] if lead else steps
+
+
 def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) -> list[dict]:
     """The next commands, chosen by what this run measured.
 
@@ -3780,6 +4012,16 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
     passed = [result.plane2_passed] if getattr(result, 'plane2_passed', None) else []
     actions = headline.get('top_actions') or []
     longest, top = _first_elements(result, actions)
+    capacity_bound = headline.get('diagnosis') == DIAGNOSIS_CAPACITY_BOUND
+    longest = None if capacity_bound else longest
+    from .correlate import _plane2_view
+
+    unused = _width_unused_finding(result, _plane2_view(getattr(result, 'plane2_report', None) or {}))
+    # The other figures the block prints; where the first element states no saving, the longest one's time.
+    priced = any((top or {}).get(key) is not None for key in ('saving_us', 'replayed_delta_us'))
+    took = None if priced else (longest or {}).get('duration_us')
+    stated = (took, unused[0]['evidence']['saving_us'] if unused else None)
+    lead = _larger_restructuring(result, actions, ['bga', 'correlate', run, *passed], top, stated)
     steps: list[dict] = []
 
     # UX-261: what the build is *waiting for*, before what is big.
@@ -3789,10 +4031,8 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
     # because that is the one whose duration the wall-clock is made of.
     # It was already computed and already published, and it sat below a
     # list of blast counts.
-    capacity_bound = headline.get('diagnosis') == DIAGNOSIS_CAPACITY_BOUND
     opening = _capacity_opening(result, actions[0] if actions else {}, run) if capacity_bound else []
     steps.extend(opening)
-    longest = None if capacity_bound else longest
     where = _where_it_stands(longest) if longest else ""
     # UX-2935: where the longest is also the first to fix, one command gets one sentence.
     both = longest is not None and top is not None and longest['element_uid'] == top.get('element_uid')
@@ -3813,7 +4053,7 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
             {
                 'id': 'blast-the-top-element',
                 'reason': (
-                    f"{uid} is the first thing to fix"
+                    f"{uid} is the first {'element' if lead else 'thing'} to fix"
                     # Same rule as the gap below: a figure that rounds to
                     # "0.0s" argues against the sentence carrying it.
                     + (f", worth {qty.duration(worth)}" if worth and worth >= 100_000 else "")
@@ -3828,7 +4068,7 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
         # published is exactly that condition.
         # Not where the slots rank: correlate weighs an element by its saving on the path, and has no line for one off it.
         by_slot = top.get('finding_id') == 'slot-saving-ranking'
-        if not by_slot and getattr(result, 'plane2_coverage', None):
+        if not by_slot and not lead and getattr(result, 'plane2_coverage', None):
             steps.append(
                 {
                     'id': 'look-inside-the-element',
@@ -3842,9 +4082,6 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
             )
 
     # UX-1359: the decision panel's line for a chain element under half its width, correlate's own words.
-    from .correlate import _plane2_view
-
-    unused = _width_unused_finding(result, _plane2_view(getattr(result, 'plane2_report', None) or {}))
     if unused:
         steps.append(
             {
@@ -3892,15 +4129,8 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
         # function: a command spelled approximately is worse than none.
         targets = [t for t in (instance.get('targets') or []) if t]
         if targets:
-            build = _wrapper_command(run_dir) or ['bst', 'build', *targets]
-            steps.append(
-                {
-                    'id': 'measure-again',
-                    'reason': f"Make the change, then capture it the same way — run it in {project}.",
-                    'argv': ['bga', 'snapshot', '--', *build],
-                    'follows_from': 'run_instance.targets',
-                }
-            )
+            run_mode = (getattr(result, 'confidence', None) or {}).get('run_mode')
+            steps.append(measure_again_step(run_dir, run_mode, targets, str(project)))
         # UX-326, the same class as the step above and found by the
         # guard rather than by the walk: `bga compare` has no
         # `--project`. The printed line has read `--project <path>` since
@@ -3909,39 +4139,11 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
         # directory, so the project belongs in the sentence, not in a
         # flag the parser does not have.
         #
-        # UX-577: and it is only a command where the store's last two
-        # runs share a run_mode - `UX-78` refuses a full baseline
-        # against an incremental candidate with exit 6, so advising the
-        # pair unconditionally advises a refusal.
-        refused = _pairable_baseline(project)
-        if refused is None:
-            steps.append(
-                {
-                    'id': 'compare-with-the-run-before',
-                    'reason': (f"Whether it helped, judged against this store's noise — run it in {project}."),
-                    'argv': ['bga', 'compare', '@prev', '@last'],
-                    'follows_from': 'run_instance.run_dir',
-                }
-            )
-        else:
-            prev_mode, last_mode, stamp = refused
-            # No run of the candidate's own mode means no pair exists;
-            # `measure-again` above is the step that makes one.
-            if stamp:
-                steps.append(
-                    {
-                        'id': 'compare-with-a-run-that-pairs',
-                        'reason': (
-                            f"@prev is a {prev_mode} run and @last a {last_mode} "
-                            f"one, which compare refuses — {stamp} is the newest "
-                            f"{last_mode} run and pairs with it. Run it in "
-                            f"{project}."
-                        ),
-                        'argv': ['bga', 'compare', f'@{stamp}', '@last'],
-                        'follows_from': 'confidence.run_mode',
-                    }
-                )
-    return _one_step_per_command(steps)
+        # UX-577, UX-3224: only where `compare` would give a verdict on the pair it is handed.
+        compare = _compare_step(str(project))
+        if compare:
+            steps.append(compare)
+    return _leading(lead, _one_step_per_command(steps))
 
 
 def _one_step_per_command(steps: list[dict]) -> list[dict]:
@@ -4050,7 +4252,7 @@ def finding_copy_text(finding: dict, result, next_steps=None) -> str:
     # UX-2929: the card's own step, so what is pasted says what the page said.
     step = finding.get('step') or {}
     command = step.get('command') or next(
-        (' '.join(s.get('argv') or []) for s in next_steps or [] if s.get('follows_from') == finding.get('id')), None
+        (shlex.join(s.get('argv') or []) for s in next_steps or [] if s.get('follows_from') == finding.get('id')), None
     )
     if step.get('text') or command:
         lines.append(f"  Next: {step.get('text') or command}")

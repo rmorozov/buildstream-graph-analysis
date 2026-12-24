@@ -1854,6 +1854,8 @@
  "opens_captured": {},
  "peak_memory": {
   "available": true,
+  "element_job_sizes": {},
+  "job_sizes": [],
   "note": "Peak resident set size of the single largest process in each element (the kernel's peak RSS at exit, KiB). A per-process peak, deliberately NOT summed across processes: two processes peaking at different moments never held the sum between them. Use it as 'no single process here exceeded this', which is what a per-job memory estimate wants.",
   "per_element": {
    "e0.bst": {
@@ -1906,7 +1908,13 @@
     "peak_rss_kb": 400,
     "unmeasured": 0
    }
-  }
+  },
+  "unsized_binaries": [
+   "as",
+   "cc1",
+   "ld",
+   "sh"
+  ]
  },
  "per_element_parallelism": [
   {

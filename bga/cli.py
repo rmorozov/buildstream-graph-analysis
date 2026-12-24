@@ -327,6 +327,7 @@ def _attach_plane2_capacity(args: argparse.Namespace, analyzer, result) -> None:
         getattr(context, 'max_jobs', None),
         mb_to_bytes(getattr(context, 'memory_budget_mb', None) or getattr(context, 'host_memory_mb', None)),
     )
+    result.slot_memory = _slot_memory(analyzer, native_report, context)
     # UX-116: and the sentence that intersects them. Every constraint on
     # the joint (builders x max-jobs) choice is now a measured number in
     # this one capture; what was missing was the intersection. Run only
@@ -335,6 +336,27 @@ def _attach_plane2_capacity(args: argparse.Namespace, analyzer, result) -> None:
     result.capacity_recommendation = _capacity_recommendation(analyzer, result, context, native_report)
     _finish_capacity_recommendation(analyzer, result, native_report)
     _price_the_pinned(analyzer, result)
+
+
+def _attach_restructuring(result) -> None:
+    """UX-3220: `correlate`'s never-read restructuring, replayed here so the text report's `Next:` can lead with it."""
+    report = getattr(result, 'plane2_report', None)
+    if not report or (report.get('element_attribution') or {}).get('reliable') is False:
+        return
+    from bga.correlate import find_restructuring_findings
+
+    signals = result.signals or {}
+    analysis = {'critical_path_detail': signals.get('critical_path_detail'), 'elements': signals}
+    try:
+        result.restructuring = find_restructuring_findings(
+            analysis,
+            report,
+            tasks=getattr(result, 'normalized_tasks', None),
+            run_context=getattr(result, 'run_context', None),
+            dependencies=getattr(result, 'dependencies', None),
+        )
+    except Exception:  # pragma: no cover - a join that cannot be computed costs no report (`UX-83`)
+        result.restructuring = None
 
 
 def _price_the_pinned(analyzer, result) -> None:
@@ -410,6 +432,26 @@ def _peak_rss_and_host_memory(
     # UX-1282: a container's cgroup cap, when tighter, is the memory the build had.
     mem_limit_kb = header.get('mem_limit_kb')
     return peak_rss_bytes, kb_to_bytes(min(mem_total_kb, mem_limit_kb) if mem_limit_kb else mem_total_kb)
+
+
+def _slot_memory(analyzer, native_report: dict, context) -> Optional[dict]:
+    """UX-3041: how many of this build's jobs fit in what was free as it began, under a cgroup limit if it had one."""
+    from bga import slot_memory
+
+    samples = analyzer.read_host_samples() or {}
+    header = samples.get('header') or {}
+    # a reading of 0 is a full host, not a missing one
+    read = [header.get('mem_headroom_kb'), *(s.get('mem_available_kb') for s in samples.get('samples') or [])]
+    free = next((kb for kb in (*read, header.get('mem_total_kb')) if kb is not None), None)
+    had = kb_to_bytes(min((kb for kb in (free, header.get('mem_limit_kb')) if kb is not None), default=None))
+    had = mb_to_bytes(getattr(context, 'host_memory_mb', None)) if had is None else had
+    budget = mb_to_bytes(getattr(context, 'memory_budget_mb', None)) or None
+    memory = min((n for n in (had, budget) if n is not None), default=None)
+    slots = (native_report.get('jobserver'), header.get('usable_cpus') or getattr(context, 'host_cpu_count', None))
+    peaks = native_report.get('peak_memory') or {}
+    slots = max((n for n in slots if isinstance(n, int)), default=None)
+    advice = slot_memory.advise(peaks.get('job_sizes') or [], memory, slots)
+    return advice and advice | {"unsized_binaries": peaks.get('unsized_binaries') or []}
 
 
 def _max_jobs_advice(analyzer, native_report: dict) -> dict:
@@ -887,6 +929,8 @@ def analyzed_with_analyzer(args: argparse.Namespace, section: Optional[str] = No
     else:
         result = analyzer.analyze(run_dir, section=section)
     _attach_plane2_capacity(args, analyzer, result)
+    if section is None:  # the replays are the whole report's alone
+        _attach_restructuring(result)
     from bga.correlate import compute_agent_sizing
 
     # UX-1254: after the recommendation and envelope it reads, never recomputing either.
@@ -2007,8 +2051,7 @@ def _execute_compare_and_write(args: argparse.Namespace) -> int:
                 if mismatch.get('next'):
                     print(f"    Next: {mismatch['next']}", file=sys.stderr)
             print(
-                "Pass --allow-mismatch to compare anyway (the comparison is then "
-                "printed with the warning above, as it was before UX-78).",
+                "Pass --allow-mismatch to compare anyway (the comparison is then printed with the warning above).",
                 file=sys.stderr,
             )
             return EXIT_CODE_MISMATCHED_RUNS
@@ -2487,8 +2530,16 @@ def cmd_correlate(args: argparse.Namespace) -> int:
         from bga.graph.edg import compute_element_durations
 
         durations = compute_element_durations(getattr(analyzer, 'normalized_tasks', None) or [])
-        steps = next_steps.correlate_steps(joined, str(args.directory), durations)
-        return next_steps.appended(format_correlation(joined), steps)
+        steps = next_steps.correlate_steps(
+            joined,
+            str(args.directory),
+            durations,
+            getattr(analyzer, 'graph', None),
+            getattr(analyzer, 'replay_scheduler', None),
+        )
+        priced = any(step['id'] == next_steps.PRICE_THE_RESTRUCTURING for step in steps)
+        edges = joined['restructuring'][0]['edges'] if priced else []
+        return next_steps.appended(format_correlation({**joined, 'priced_edges': edges}), steps)
 
     return _execute_and_write(args, produce)
 

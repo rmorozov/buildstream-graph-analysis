@@ -1535,7 +1535,7 @@ class BuildEfficiencyAnalyzer:
         # which is exactly the situation the UX-81 baseline history now
         # creates every week.
         result.run_instance = _run_instance(self.run_context, self.loaded_from)
-        # `UX-407`: the two the restructuring projection needs. The
+        # `UX-407`: what the restructuring projection needs. The
         # join in `bga/report/json.py` already runs `correlate()`; it
         # could not compute the *replay* without the normalized tasks
         # and the run context, so the finding reached the document with
@@ -1547,6 +1547,7 @@ class BuildEfficiencyAnalyzer:
         # analysis document, which does not exist at this point.
         result.normalized_tasks = self.normalized_tasks
         result.run_context = self.run_context
+        vars(result)['dependencies'] = self.graph.dependencies if self.graph else None
 
         # Compute horizon for total duration
         occupancy_stats = compute_occupancy_stats(self.normalized_tasks)

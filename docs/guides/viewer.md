@@ -202,21 +202,19 @@ The report ends with the next commands, chosen by what this run
 measured, with the run path and the element already filled in.
 
 Verbatim from `bga gen-synthetic --store /tmp/bga-demo` then
-`cd /tmp/bga-demo && bga analyze @last`, 2026-09-03 (`UX-577`) — the
+`cd /tmp/bga-demo && bga analyze @last`, 2026-12-24 (`UX-577`) — the
 seed store `UX-330` plants, so this block is **reproducible, not
-kept**: the same two commands print the same eight lines on any
+kept**: the same two commands print the same lines on any
 machine. It used to quote a stamp from an `examples/06` store that no
 clone has, advising a `compare` that store refused with exit 6.
 
 ```text
 Next:
-  layer02/mod001.bst is the longest thing on the critical path at 14.4s, 54% of it - the build cannot finish sooner than this chain.
+  layer02/mod001.bst is the first thing to fix, worth 6.6 s: the longest thing on the critical path at 14.4 s, 54.2% of it.
     bga blast layer02/mod001.bst @20260303T091500Z
-  layer02/mod001.bst is the first thing to fix, worth 6.6s - this is what changing it rebuilds.
-    bga blast layer02/mod001.bst @20260303T091500Z
-  Make the change, then capture it again - run it in /tmp/bga-demo.
+  Make the change, then capture it again — run it in /tmp/bga-demo.
     bga snapshot -- bst build all.bst
-  Whether it helped, judged against this store's noise - run it in /tmp/bga-demo.
+  Whether it helped, judged against this store's noise — run it in /tmp/bga-demo.
     bga compare @prev @last
 ```
 
@@ -332,7 +330,7 @@ how a thin viewer stops being one.
 
 A general BuildStream DAG rendering stays deliberately unbuilt — it
 answers no question anyone asks. The argument is in
-[Direction 7](../design/directions.md).
+[Direction 7's](../audits/directions-arguments.md#direction-7-the-viewer--a-thin-window-onto-the-json-argued-2026-08-21-round-21).
 
 ### The report as one file (`UX-195`)
 

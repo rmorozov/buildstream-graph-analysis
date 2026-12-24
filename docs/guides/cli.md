@@ -483,8 +483,8 @@ The steps in order, and what each discloses, are
 **`run/` is not the capture.** It holds Plane 1 — `graph.json`,
 `trace.json`, `run-context.json` — and the Plane 2 report, the raw
 per-process trace, the host samples, the published analysis and the
-build log all sit *beside* it. A `tar` of `run/`, which is the directory
-every command's help names, arrives with Plane 2 missing; the far side
+build log all sit *beside* it. A `tar` of `run/`, which the analysis
+commands also take, arrives with Plane 2 missing; the far side
 then says so rather than lying, but that is a poor substitute for
 packing the right set:
 
@@ -1624,8 +1624,9 @@ What to do next (ranked by Plane 1 impact):
 freedesktop-sdk version of the same shape, at 1500× the scale, is in
 [`real-project.md`](real-project.md).)
 
-Inside a project this is one line, because `bga snapshot` already
-captured both halves and kept them together:
+From a snapshot this is one line, because `bga snapshot` captured both
+halves and kept them together: `@last` in its project, or its folder or
+bundle anywhere (`UX-3310`):
 
 ```bash
 bga correlate @last
@@ -1718,7 +1719,7 @@ Is the cache getting worse? A series of runs, not a pair — `bga cache-trend @p
 
 ## `bga bundle`
 
-Pack a capture into one file, load one, or resolve pseudonyms. See [its modes](#carrying-a-capture-to-another-machine-ux-520), and [`sharing-a-capture.md`](sharing-a-capture.md) for the five steps in order.
+Pack a capture into one file, load one, or resolve pseudonyms. See [its modes](#carrying-a-capture-to-another-machine-ux-520), and [`sharing-a-capture.md`](sharing-a-capture.md) for the six steps in order.
 
 ## `bga jobserver`
 

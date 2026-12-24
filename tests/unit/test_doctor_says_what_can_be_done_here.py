@@ -207,6 +207,9 @@ def test_another_projects_newest_is_named_by_its_path(store, tmp_path):
     os.remove(newest / "host-samples.jsonl")
     said = _bga("doctor", str(root), cwd=tmp_path).stdout
     assert f"bga analyze {newest}/run" in said and "@last" not in said
+    moved = root.rename(root.parent / "a store")
+    said = _bga("doctor", str(moved), cwd=tmp_path).stdout
+    assert f"bga analyze '{moved}/.bga/runs/{newest.name}/run'" in said, "the shell would split it"
 
 
 def test_no_capture_and_no_project_each_get_a_next_command(tmp_path):

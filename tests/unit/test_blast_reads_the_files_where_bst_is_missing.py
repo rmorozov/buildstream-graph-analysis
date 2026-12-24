@@ -130,6 +130,11 @@ def test_a_declared_source_kind_is_keyed_as_the_kind_it_names(project):
     conf.write_text(conf.read_text() + "variables:\n  bga-source-kinds: mirror=git\n")
     (project / "elements" / "tool.bst").write_text("kind: manual\nsources:\n- kind: mirror\n  url: https://h/r.git\n")
     assert _blast(project, "https://h/r.git")["keying"] == "ref"
+    conf.write_text(conf.read_text().replace("mirror=git", "mirror=local"))
+    (project / "elements" / "tool.bst").write_text("kind: manual\nsources:\n- kind: mirror\n  path: files/own\n")
+    (project / "files" / "own").write_text("x")
+    answer = _blast(project, "files/own")
+    assert (answer["resolved_as"], answer["blast_elements"]) == ("path", ["tool.bst"])
 
 
 def test_an_element_behind_a_link_to_a_junction_feeds_every_user_of_the_junction(project):

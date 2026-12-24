@@ -133,7 +133,7 @@ on:
           target whose *entire* closure fits the job budget for cold; the
           default target's does not.
         type: choice
-        options: [incremental, cold]
+        options: [incremental, cold, cutoff-pair]
         default: incremental
       jobserver:
         description: >-
@@ -223,7 +223,68 @@ env:
   REF_MODE: ${{ github.event.inputs.capture_mode || (github.event.schedule == '0 4 1 * *' && 'cold') || 'incremental' }}${{ github.event.inputs.jobserver == 'auto' && '_jsauto' || '' }}${{ github.event.inputs.jobserver == 'auto' && github.event.inputs.gate == 'off' && '_nogate' || '' }}
 
 jobs:
+  # Round 303: one tool update built before, again, and after; docs/design/graph-narrowing/cutoff_pair.py.
+  cutoff-pair:
+    if: ${{ github.event.inputs.capture_mode == 'cutoff-pair' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Prepare the runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost || true
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap lzip
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bwrap --unshare-net --unshare-pid --ro-bind / / --dev /dev /bin/true
+          pip install -q -e ".[dev]" 'BuildStream==2.8.2' 'buildstream-plugins==2.8.0' dulwich requests pyelftools
+      - name: Clone freedesktop-sdk
+        run: |
+          git init -q fdsdk
+          git -C fdsdk fetch -q --depth 1 https://gitlab.com/freedesktop-sdk/freedesktop-sdk.git "$FDSDK_REF"
+          git -C fdsdk checkout -q FETCH_HEAD
+      - name: Build the arms
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+          # GitHub allows ten inputs: here `target` is the file whose `ref:` moves, then NAME=REF per build.
+          UPDATE: ${{ github.event.inputs.target }}
+        run: |
+          read -r tool arms <<< "$UPDATE"
+          # shellcheck disable=SC2046,SC2086
+          python3 docs/design/graph-narrowing/cutoff_pair.py fdsdk pair --tool "$tool" --targets $CUTS \
+            $(printf -- '--arm %s ' $arms) \
+            --builders "$BUILDERS" --max-jobs "$MAX_JOBS"
+      # The job log is the one output the development container can read back.
+      - name: Print the readings
+        if: ${{ !cancelled() }}
+        run: |
+          cd pair
+          for arm in */run; do
+            arm="${arm%/run}"
+            [ "$arm" != before ] || continue
+            echo "== before -> $arm"
+            bga cutoff before/run "$arm/run" 2>/dev/null || true
+          done
+          grep -v '^$' rekeyed.txt | wc -l
+          tar -czf - ./*.txt ./*.json */run | base64 -w 3000 | sed 's/^/PAIR:/'
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: cutoff-pair
+          path: |
+            pair/*.json
+            pair/*.txt
+            pair/*/run
+            pair/*/build.log
+          retention-days: 14
+
   capture:
+    if: ${{ github.event.inputs.capture_mode != 'cutoff-pair' }}
     runs-on: ubuntu-latest
     # The warm phase pulls a multi-GB SDK and the capture phase compiles
     # CPython, OpenSSL, ICU and Doxygen. Generous, but well under the

@@ -91,12 +91,48 @@ builds. A cutoff at the 18 tool elements (python3, pkg-config, rsync, cmake, mes
 git-minimal, their stages and the stacks that carry them; [`cutoff_at_tools.py`](graph-narrowing/cutoff_at_tools.py)) spares 10,794 builds (2.4%); one at the 438 elements that
 build-depend on them, 149,096 (33.6%). The tools' ceiling is real and thin: it is spread over 438
 places, so it asks for a mechanism that covers all of them (output hashes in the
-key, or one pinned snapshot of the tools), not for ten snapshots. No output has been
-compared yet: `bga moves --pair` ranks an element once a pair of captures saw it come out unchanged.
+key, or one pinned snapshot of the tools), not for ten snapshots. The next
+heading compares outputs for some of them.
 
 Limits: the unit is element builds, not hours (durations exist for 126 of the
 1,094); today's graph is applied to a year of history; each commit counts as
 its own landing; the class is a name regex.
+
+### How much of the ceiling is real
+
+Read 2026-12-24 (round 303) on freedesktop-sdk `ab481abc`, one update at a time, on GitHub's 4-vCPU runner: the elements the update
+re-keys were built before and after it, and `bga cutoff` compared the outputs.
+[`cutoff_pair.py`](graph-narrowing/cutoff_pair.py) builds the pair and names the files that moved.
+The commands, refs, element lists and pasted output are in [round 303](../audits/round-303.md).
+
+| Update | Re-keyed | Identical | Skipped by a cutoff | Build work skipped |
+|---|---|---|---|---|
+| meson 1.13.0 to 1.13.1 | 63 | 60 | 42 | 41 of 53 min |
+| meson 1.13.0 to 1.12.1 | 63 | 60 | 42 | 42 of 54 min |
+| expat 2.10.0 to 2.11.0 | 69 | 67 | 33 | 43 of 90 min |
+| cmake 4.4.5 to 4.5.2, the same targets | 72 | 69 | 32 | 37 of 97 min |
+| cmake 4.4.5 to 4.5.2, 30 projects built with cmake | 61 | 33 | 11 | 15 of 129 min |
+
+The elements repeat: built twice with nothing changed, 63 of 63, 69 of 69 and 72 of 72 outputs were identical. The updated tool or library
+always moved, and `meson.bst` and `python3.bst` with it (python3 carries expat's version in two modules). What else moved:
+
+- **27 projects built with cmake, by one line per exported file.** `install(EXPORT)` writes `cmake_policy(VERSION 2.8.12...4.2)`,
+  whose upper end follows cmake's minor version; no other byte of the 27 differed. The year's 13 cmake updates hold three minor ones. An
+  install step that rewrites that line would leave all 27 identical.
+- **`linux-pam`, by its code.** It is identical under meson 1.12.1 and 1.13.1 and differs under 1.13.0, whose change to how a failed
+  `cc.run()` check reads was reverted in 1.13.1. The likely cause is that check; the rebuild was needed.
+
+[`cutoff_share.py`](graph-narrowing/cutoff_share.py) puts this back on the year. The ceiling reads 33.2% on this day's graph and window (33.6%
+above). 91 of the 440 tool users were seen, 63 of them identical every time:
+
+| Assumed of an element that moved once | Rebuilds spared |
+|---|---|
+| it moves at every change | 27.3% (25.4% to 29.1% over 40 draws) |
+| it moves only when the file it moved for does | 31.7% |
+
+So **about 27 to 32 points of the 33 are real, as far as this sample speaks for the rest**. Its limits: the targets were picked for being cheap to
+build, not at random; the 91 seen carry 4.7 of the 33.2 points, and the 349 unseen are drawn at the rate of their kind; the second row takes every library
+to behave as expat did; no update of python3 or pkg-config was read, and no image. BuildStream has no cutoff to collect it with.
 
 **fdsdk already splits the kernel's headers**, by policy: `linux-headers` is
 pinned at v6.18.41 while the kernel tracks v7.3.6. But the kernel's

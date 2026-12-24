@@ -19,7 +19,7 @@ CONF = "cache:\n  storage-service:\n    url: http://ci:secret@cache:9092\n"
 def looks(tmp_path, monkeypatch):
     monkeypatch.setattr(cache_watch, "_cache_only", lambda pid: True)
     said = []
-    made = cache_watch.Looks(1, str(tmp_path), "/b.conf", lambda *words: said.append(words))
+    made = cache_watch.Looks(1, str(tmp_path), "/b.conf", {"HOME": "/h"}, lambda *words: said.append(words))
     made.said = said
     return made
 
@@ -82,7 +82,7 @@ def test_the_wait_begins_where_the_work_ended(looks):
 
 def test_a_stopped_recc_waits_for_no_cache(looks):
     for now in range(0, 12):
-        looks.look({**TREE, 10: P("recc", 3, 0, 0, True)}, float(now))
+        looks.look({**TREE, 10: P("recc", 3, 0, 0, "T")}, float(now))
     assert looks.said == []
 
 
@@ -92,24 +92,64 @@ def test_a_pid_used_again_begins_a_new_wait(looks):
     assert looks.said == []
 
 
-@pytest.mark.parametrize("words", [["-c", "/other.conf"], ["--config=/other.conf"]])
+@pytest.mark.parametrize("words", [["-c", "/other.conf"], ["-c/other.conf"], ["--config=/other.conf"]])
 def test_a_wrapper_s_bst_on_another_configuration_is_not_judged(looks, monkeypatch, words):
     said = {"cmdline": ["python3", "/v/bin/bst", *words, "build", "a.bst", ""]}
-    monkeypatch.setattr(cache_watch, "_words", lambda pid, name: said["cmdline"] if pid == 2 else [])
+    monkeypatch.setattr(cache_watch, "_words", lambda pid, name: said.get(name, []) if pid == 2 else [])
     for now in range(0, 12):
         looks.look(TREE, float(now))
     assert looks.said == [] and looks.elsewhere
 
 
+@pytest.mark.parametrize(
+    ("words", "elsewhere"),
+    [
+        (["HOME=/h", "XDG_CONFIG_HOME=", "PWD=/x", ""], False),
+        (["HOME=/h", "XDG_CONFIG_HOME=/o", ""], True),
+        (["HOME=/h", "XDG_CACHE_HOME=/o", ""], True),
+        (["HOME=/o", ""], True),
+        (["HOME=/h", "XDG_CONFIG_HOME=/h/.config", ""], False),  # as BuildStream names it for its children
+    ],
+)
+def test_a_wrapper_s_bst_that_finds_its_files_elsewhere_is_not_this_one(looks, monkeypatch, words, elsewhere):
+    monkeypatch.setattr(cache_watch, "_words", lambda pid, name: words if name == "environ" else ["bst", "build", ""])
+    looks.look(TREE, 0.0)
+    assert looks.elsewhere == elsewhere
+
+
+def test_a_build_frozen_with_its_watch_did_not_wait(looks):
+    looks.gap = 3.0
+    for now in (0, 1, 21, 22, 23):
+        looks.look(TREE, float(now))
+    assert looks.said == [] and looks.stall_s == 2.0
+
+
+@pytest.mark.parametrize("state", ["R", "D"])
+def test_a_compiler_that_waits_for_a_core_or_a_disk_is_work(looks, state):
+    for now in range(0, 12):
+        looks.look({**TREE, 12: P("cc1", 2, 0, 0, state), 13: P("recc", 3, 0, 0, state)}, float(now))
+    assert looks.said == [] and looks.stall_s == 0
+
+
+def test_a_recc_seen_running_for_a_moment_still_waits(looks):
+    for now in range(0, 12):
+        looks.look({**TREE, 11: P("recc", 3, 0, 0, "R")}, float(now))
+    assert len(looks.said) == 1
+
+
 def test_the_same_configuration_named_by_c_is_this_one(looks, monkeypatch):
-    monkeypatch.setattr(cache_watch, "_words", lambda pid, name: ["bst", "-c", "/b.conf", "build", ""])
+    monkeypatch.setattr(
+        cache_watch, "_words", lambda pid, name: ["bst", "-c", "/b.conf", "build", ""] if name == "cmdline" else []
+    )
     looks.look(TREE, 0.0)
     assert not looks.elsewhere
 
 
 def test_a_build_whose_casd_serves_another_cache_is_elsewhere(looks, monkeypatch, tmp_path):
     where = {20: "/another"}
-    monkeypatch.setattr(cache_watch, "_words", lambda pid, name: ["buildbox-casd", where.get(pid, str(tmp_path)), ""])
+    monkeypatch.setattr(
+        cache_watch, "_words", lambda pid, name: ["casd", where.get(pid, str(tmp_path)), ""] if pid > 2 else []
+    )
     looks.look({**TREE, 20: P("buildbox-casd", 2)}, 0.0)
     assert looks.elsewhere
     looks.look({**TREE, 20: P("buildbox-casd", 2), 21: P("buildbox-casd", 2)}, 1.0)

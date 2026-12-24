@@ -139,7 +139,7 @@ bga capture report now.json --json --recc-price-from first.json > priced.json
 ```text
 recc's cache answered 257 of 257 lookups and saved 7.3 s of CPU
     giant.bst: 257 of 257 lookups hit; recc waited 0.8 s in lookups, 0.6 s in fetches; CPU saved: 7.3 s
-    from the server at http://127.0.0.1:37563: 257 hits this machine did not hold
+    from the server at http://127.0.0.1:37563: 257 hits this machine did not hold, if only recc writes results to it
     this host's network during the build, every program's: 3.2K in, 20.5K out
 ```
 

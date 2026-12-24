@@ -112,7 +112,8 @@ def _server_lines(server: dict) -> list:
     else:
         floor = "at least " if server['at_least'] else ""
         lines = [
-            f"    from the server at {at}: {floor}{plural(server['shared_hits'], 'hit')} this machine did not hold"
+            f"    from the server at {at}: {floor}{plural(server['shared_hits'], 'hit')} this machine did not hold, "
+            "if only recc writes results to it"
         ]
     if server['host_rx_bytes'] is not None and server['host_tx_bytes'] is not None:
         moved = f"{human_bytes(server['host_rx_bytes'])} in, {human_bytes(server['host_tx_bytes'])} out"
@@ -137,11 +138,12 @@ def recc_cache_worth_finding(report: dict) -> list[dict]:
     if unpriced:
         step = "Price the hits: give `bga capture report --recc-price-from` the report of a build that compiled them."
     if failed:
-        where = f" at {' and '.join(server['addresses'])}" if server else ""
+        known = server and not server['elsewhere']  # else the build asked a server this capture did not read
+        where = f" at {' and '.join(server['addresses'])}" if known else ""
         title = f"{failed:,} of {plural(lookups, 'recc cache lookup')} failed, neither hit nor miss: no cache answered{where}"
         step = "Check the cache server and the one behind it: `bga doctor` connects to each one BuildStream names."
-        if not server:
-            step = "No cache server is configured: read buildbox-casd's own errors in BuildStream's log directory."
+        if not known:
+            step = "This capture knows no server the build asked: read buildbox-casd's own errors in BuildStream's log directory."
     if stall_ms:
         waited = f"{plural(server['stalled_compiles'], 'compile')} waited {qty.duration(1000 * stall_ms)}"
         title = f"Nothing compiled while {waited} for the cache at {' and '.join(server['addresses'])}"

@@ -101,7 +101,9 @@ class World:
             entry["deps_cpu_us"] += self.subtree(sandbox, element, pid, start + 0.1, True, deps_kind, shim)
             entry["deps_runs"] += 1
             if kind == "local":
-                entry["compile_cpu_us"] += self.subtree(sandbox, element, pid, start + 1.0, False, "c", shim)
+                cpu = self.subtree(sandbox, element, pid, start + 1.0, False, "c", shim)
+                entry["compile_cpu_us"] += cpu
+                entry["read_runs"] += cpu > 0
                 entry["compile_runs"] += 1
                 entry["with_compile"] += 1
             else:

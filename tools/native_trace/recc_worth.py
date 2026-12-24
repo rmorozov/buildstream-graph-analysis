@@ -15,7 +15,7 @@ from .recc_statsd import NETWORK
 
 
 def network(metrics: Optional[dict]) -> Optional[dict]:
-    if metrics is None or metrics["unparsed_lines"] or any(metrics.get(key) is None for key in NETWORK):
+    if metrics is None or metrics.get("unparsed_lines") or any(metrics.get(key) is None for key in NETWORK):
         return None
     failed = metrics["lookups"] - metrics["hits"] - metrics["misses"]
     return {**{key: metrics[key] for key in NETWORK}, "lookup_failed": max(0, failed)}
@@ -39,7 +39,7 @@ def earlier_blocks(path: str) -> dict:
     try:
         with open(path, encoding="utf-8") as handle:
             blocks = json.load(handle).get("recc")
-    except (OSError, ValueError, AttributeError) as error:
+    except (OSError, ValueError, AttributeError, RecursionError) as error:
         raise argparse.ArgumentTypeError(f"{path} is no Plane 2 report: {error}") from error
     if not isinstance(blocks, dict):
         raise argparse.ArgumentTypeError(f"{path} has no `recc` block: recc ran nowhere in that build")
@@ -55,7 +55,12 @@ def price_from(report: dict, earlier: Optional[dict]) -> None:
     """The unpriced elements of `report` that hit, priced from the compiles an earlier build ran."""
     for name, block in (report.get("recc") or {}).items():
         was = (earlier or {}).get(name)
-        if was and (block.get("metrics") or {}).get("hits") and block.get("avoided_cpu_us") is None:
+        if (
+            was
+            and isinstance(block, dict)
+            and (block.get("metrics") or {}).get("hits")
+            and block.get("avoided_cpu_us") is None
+        ):
             block.update(
                 priced(block, was["compile_cpu_us"], was["compile_runs"] * bool(was["compile_cpu_us"]), "earlier")
             )
@@ -76,7 +81,7 @@ def server_rows(metrics_dir: str) -> list:
 
 
 def _count(value) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+    return isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 1 << 63
 
 
 def is_server_row(row) -> bool:
@@ -107,7 +112,7 @@ def _unread(server: dict, files: list, blocks: dict) -> Optional[str]:
 def server_reading(server: Optional[dict], files: list, blocks: dict) -> Optional[dict]:
     """`server` with `shared_hits`, the new results recc did not make here, or with `unread`, why that is not known.
 
-    Two sandboxes that compiled one action at once uploaded it twice under one name, so with several that uploaded the
+    It takes recc for the only writer of action results; the finding says so. Two sandboxes that compiled one action at once uploaded it twice under one name, so with several that uploaded the
     figure is `at_least`."""
     if server is None:
         return None

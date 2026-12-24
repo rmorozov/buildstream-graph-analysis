@@ -71,8 +71,9 @@ never there read as empty; an interface that left; the watch run with no server;
 The breaker found four of these on the first version, each a wrong number with no reason: 0 shared hits where all 257 were, for a `cachedir` written as
 BuildStream's own default; another cache read under a wrapper that gives bst its own `-c`; and 181 for 217 when two elements compiled 36 units
 at once, two uploads under one name. The last cannot be told, so with several sandboxes that uploaded the figure is `at_least`.
+Its second pass gave bst another cache by `-c<file>` and by `XDG_*`: both now read as `elsewhere`, from the bst's own environment.
 
 Deviation: new files less uploads and remote runs, not less misses. With the server killed that formula would have read 206 hits from
 a dead server. A second build shorter than a second can be missed, and its
-results then count as this one's. "Server" is the
-one BuildStream asks: a hit from the agent's own bazel-remote counts. The bytes leave loopback out.
+results then count as this one's. So do the results of any other client of casd's socket (100 of 257, reproduced): the line says "if only recc
+writes results to it". "Server" is the one BuildStream asks: a hit from the agent's own bazel-remote counts. The bytes leave loopback out.

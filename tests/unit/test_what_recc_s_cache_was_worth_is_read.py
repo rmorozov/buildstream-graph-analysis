@@ -53,7 +53,12 @@ def test_a_lookup_that_failed_is_counted_and_the_wait_is_summed(tmp_path):
     }  # fmt: skip
     finding = _worth(report)
     assert finding["severity"] == "medium" and finding["title"].startswith("3 of 6 recc cache lookups failed")
-    assert "2.7 s in lookups" in finding["detail"][0] and "No cache server is configured" in finding["step"]["text"]
+    assert "2.7 s in lookups" in finding["detail"][0] and "knows no server" in finding["step"]["text"]
+
+
+def test_failed_lookups_of_a_build_elsewhere_blame_no_server_that_was_not_asked(tmp_path):
+    finding = _worth(_report(tmp_path, HIT + MISS + FAILED, _miss(100, 1), {**SERVER, "elsewhere": True}))
+    assert "http" not in finding["title"] and "knows no server" in finding["step"]["text"]
 
 
 def test_failed_lookups_name_the_server_they_were_sent_to(tmp_path):
@@ -137,7 +142,7 @@ def test_a_new_result_recc_did_not_make_came_from_the_server(tmp_path):
     assert (report["recc_server"]["shared_hits"], report["recc_server"]["unread"]) == (1, None)
     assert "recc_metrics_unattributed" not in report
     detail = "\n".join(_worth(report)["detail"])
-    assert "http://cache:9092: 1 hit this machine did not hold" in detail and "4.0K in" in detail
+    assert "http://cache:9092: 1 hit this machine did not hold, if only recc writes" in detail and "4.0K in" in detail
 
 
 def test_a_failed_lookup_that_was_compiled_and_uploaded_is_no_shared_hit(tmp_path):
@@ -234,7 +239,21 @@ def test_a_bad_sidecar_row_is_never_the_server_s_and_ends_no_report(tmp_path, ro
     assert report["recc_server"].items() >= SERVER.items()
 
 
-@pytest.mark.parametrize("block", [5, {}, {"compile_cpu_us": "1", "compile_runs": 1}])
+def test_an_earlier_report_nested_past_reading_is_a_usage_error(tmp_path):
+    (tmp_path / "was.json").write_text("[" * 200_000)
+    with pytest.raises(argparse.ArgumentTypeError):
+        recc_worth.earlier_blocks(str(tmp_path / "was.json"))
+
+
+def test_a_saved_block_of_another_shape_is_left_as_it_is():
+    report = {"recc": {EL: 5}}
+    recc_worth.price_from(report, {EL: {"compile_cpu_us": 9, "compile_runs": 1}})
+    assert report == {"recc": {EL: 5}}
+
+
+@pytest.mark.parametrize(
+    "block", [5, {}, {"compile_cpu_us": "1", "compile_runs": 1}, {"compile_cpu_us": 10**400, "compile_runs": 1}]
+)
 def test_an_earlier_report_of_another_shape_is_a_usage_error(tmp_path, block):
     path = tmp_path / "was.json"
     path.write_text(json.dumps({"recc": {EL: block}}))

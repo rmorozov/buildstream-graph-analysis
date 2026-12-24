@@ -437,9 +437,10 @@ Updated 2026-12-24 (after `UX-3273`), covering two changes to this
 document, the second this entry itself. The `bga capture` row names
 `tools/native_trace/recc_statsd.py`, split out of `recc_cost.py`, and
 `tools/native_trace/recc_worth.py`, which prices recc's cache (`UX-3272`);
-the Plane 2 report gains a `recc_server` key and no contract moved. The
-figures are re-grounded in `bga analyze --schema` (`analyze/v7`:
-**66 top-level properties**) and `bga.contracts.ids()`: **31 emitted ids**.
+the Plane 2 report gains a `recc_server` key and no contract moved.
+The figures are re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**31 emitted ids**.
 
 Updated 2026-12-24 (after `UX-3332`), covering two changes to this
 document, the second this entry itself. Two sentences sent a reader to

@@ -75,6 +75,8 @@ Warning: nothing compiles: 2 compiles waited 5 s for the cache at http://127.0.0
 
 The first version looked for a compiler under recc alone, and the breaker had it say "nothing compiles" beside a plain `gcc`. Now the whole build must
 also use less than a quarter of a core. The same arm read again: warned at 5 s, `stall_ms` 24,034, and no warning in four other builds.
+Its second pass froze the build with its capture for 20 s, and starved a compiler of its core: a look that came late now begins the wait again, and
+a process that waits for a core or a disk is work.
 
 Mutations, each red: a compiler under a recc ignored; the build's CPU ignored, or bga's own counted in it; a stopped recc judged; a wrapper's
 other configuration judged; a farm's recc judged; another program's recc judged; the wait counted from the first recc; the

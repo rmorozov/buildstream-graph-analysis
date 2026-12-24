@@ -32,11 +32,12 @@ rules that replace the count of the living; the lane that builds it rewrites the
 One machine with no server: `bga capture run` of `giant.bst` against main prints the same text and leaves the same files
 (`data/round-297-recc/same.py`); the watch starts no thread and opens nothing but the configuration.
 The verifier held none of the three on the first head: six guards elsewhere were red, one figure was a silent 0, and the wiring had no test. The
-breaker found seven Mediums. All are answered, and the hang, server-hit and second-build arms were read again after.
+breaker found seven Mediums, and six more in the answers. All are answered: one in words, since a client of casd that is not recc cannot be told apart.
 
 ## Breaker Lows
 
 - low · `tools/cache_watch.py` · identity · bga as pid 1 of a PID namespace takes another build's orphaned casd for its own, and does not count it · `unshare -pf --mount-proc`
+- low · `tools/cache_watch.py` · identity · a recc started through `ld.so`, or behind a script named `recc`, waits unseen and the stall reads 0 · a fake bst whose recc is `ld.so recc`
 
 ## Agents
 
@@ -44,5 +45,6 @@ breaker found seven Mediums. All are answered, and the hang, server-hit and seco
 |---|---|---|---|---|---|---|---|---|
 | breaker | opus-5-6 | unknown | UX-3182 design | six Highs in the third design, two rules that answer them | 256k | 61 | 33.3 m | $3.82 |
 | breaker | opus-5-6 | unknown | UX-3272, UX-3273, UX-3274 code | no High, 7 Mediums fixed, 3 Lows: 2 fixed | 148k | 37 | 14.3 m | $2.10 |
+| breaker | opus-5-6 | unknown | UX-3272, UX-3273, UX-3274 second pass | no High, 6 Mediums answered, 3 Lows: 2 fixed | 243k | 28 | 71.6 m | $2.19 |
 | verifier | sonnet-5-6 | unknown | UX-3272, UX-3273, UX-3274 | none held on the first head; all ten findings answered | 554k | 37 | 37.9 m | $2.00 |
 | session | opus-5-6 | unknown | UX-3272, UX-3273, UX-3274 | three closed | 444k | 137 | 75.2 m | $11.38 |

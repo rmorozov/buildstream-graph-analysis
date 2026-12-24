@@ -32,6 +32,8 @@ STALL_S = 5.0
 IDLE = 0.25  # of a core, over a look: what bst, casd and the waiting reccs themselves use
 TICK_S, SHARE = 1.0, 50  # a look that costs more than a fiftieth of a second spaces the next one out
 JOIN_S = 5.0
+PLACES = {"XDG_CONFIG_HOME": "/.config", "XDG_CACHE_HOME": "/.cache"}  # and where in HOME each is when unset
+WAITERS = ("bst", "recc", CASD)
 
 
 def cache_dir(config: str, environ) -> str:
@@ -60,7 +62,7 @@ class Proc(NamedTuple):
     ppid: int
     start: int = 0
     ticks: int = 0  # its CPU and that of the children it reaped
-    stopped: bool = False
+    state: str = "S"
 
 
 def processes() -> dict:
@@ -74,7 +76,7 @@ def processes() -> dict:
             if word[0] not in (b"Z", b"X"):
                 comm = head.partition(b"(")[2].decode("utf-8", "replace")
                 ticks = sum(map(int, word[11:15]))
-                found[int(pid)] = Proc(comm, int(word[1]), int(word[19]), ticks, word[0] in (b"T", b"t"))
+                found[int(pid)] = Proc(comm, int(word[1]), int(word[19]), ticks, word[0].decode())
         except (OSError, IndexError, ValueError):
             continue
     return found
@@ -110,19 +112,30 @@ def _cache_only(pid: int) -> bool:
     return any(word.startswith("RECC_CACHE_ONLY=") and len(word) > 16 for word in _words(pid, "environ"))
 
 
-def _another_config(pid: int, config: str) -> bool:
-    """A bst given a configuration by `-c` that is not `config`: a wrapper's own, which bga did not read."""
+def _places(env) -> list:
+    return [env.get(name) or env.get("HOME", "") + below for name, below in PLACES.items()]
+
+
+def _another_config(pid: int, config: str, env: dict) -> bool:
+    """A bst that a wrapper gave another configuration or cache than bga read: by `-c`, or by what finds them in `env`."""
+    theirs = dict(word.partition("=")[::2] for word in _words(pid, "environ"))
+    if theirs and _places(theirs) != _places(env):
+        return True
     words = _words(pid, "cmdline")
     at = next((i for i, word in enumerate(words) if os.path.basename(word) == "bst"), len(words))
-    named = _option_values(words[at:], "-c", "--config")
+    split = [
+        part for word in words[at:] for part in ((word[:2], word[2:]) if word[:2] == "-c" and word[2:] else (word,))
+    ]
+    named = _option_values(split, "-c", "--config")
     return bool(named) and os.path.realpath(os.path.join(f"/proc/{pid}/cwd", named[-1])) != os.path.realpath(config)
 
 
 class Looks:
     """One look a tick over a process table: a build that only waits, and a casd of another build on this cache."""
 
-    def __init__(self, root: int, cache: str, config: str, warn):
-        self.root, self.cache, self.config, self.warn = root, cache, config, warn
+    def __init__(self, root: int, cache: str, config: str, env: dict, warn):
+        self.root, self.cache, self.config, self.env, self.warn = root, cache, config, env, warn
+        self.gap = STALL_S  # looks further apart than this were frozen with the build, and what they saw is no wait
         self.waiting: dict = {}  # (recc pid, start) -> when it was first seen with no child
         self.judged: dict = {}  # the same -> whether it only looks up
         self.casds: dict = {}  # (pid, start) -> whose: "ours", "other", "elsewhere" for ours on another cache, or ""
@@ -144,9 +157,11 @@ class Looks:
     def look(self, procs: dict, now: float) -> None:
         ours = {pid: proc for pid, proc in procs.items() if pid != self.root and _under(self.root, pid, procs)}
         self._whose(procs, ours)
-        self._idle(sum(proc.ticks for proc in ours.values()), now)
+        if self.at is not None and now - self.at > self.gap:
+            self.at = None
+        self._idle(ours.values(), now)
         reccs = {pid: (pid, proc.start) for pid, proc in ours.items() if proc.comm == "recc"}
-        busy = {proc.ppid for proc in procs.values()} & set(reccs) | {pid for pid in reccs if procs[pid].stopped}
+        busy = {proc.ppid for proc in procs.values()} & set(reccs) | {pid for pid in reccs if procs[pid].state in "Tt"}
         self.judged = {key: self.judged[key] if key in self.judged else _cache_only(key[0]) for key in reccs.values()}
         self.waiting = {key: self.waiting.get(key, now) for pid, key in reccs.items() if pid not in busy}
         if not reccs or busy or self.idle_since is None or self.elsewhere or not all(self.judged.values()):
@@ -158,10 +173,12 @@ class Looks:
             if first:
                 self.warn(len(reccs), waited)
 
-    def _idle(self, ticks: int, now: float) -> None:
-        """Since when the whole build has used less than `IDLE` of a core, whatever it compiles with."""
+    def _idle(self, ours, now: float) -> None:
+        """Since when the whole build has used less than `IDLE` of a core, with nothing that waits for a core or a disk."""
+        ticks = sum(proc.ticks for proc in ours)
+        starved = any(proc.state in "RD" and not proc.comm.startswith(WAITERS) for proc in ours)
         spent = (ticks - self.ticks) / os.sysconf("SC_CLK_TCK")
-        if self.at is not None and spent < IDLE * (now - self.at):
+        if self.at is not None and not starved and spent < IDLE * (now - self.at):
             self.idle_since = self.at if self.idle_since is None else self.idle_since
         else:
             self.idle_since = None
@@ -171,7 +188,7 @@ class Looks:
         for pid, proc in procs.items():
             key = (pid, proc.start)
             if proc.comm == "bst" and pid in ours:
-                self.reconfigured = self.reconfigured or _another_config(pid, self.config)
+                self.reconfigured = self.reconfigured or _another_config(pid, self.config, self.env)
             if CASD not in proc.comm or key in self.casds:  # one of ours outlives the bst that started it
                 continue
             here = any(word and os.path.realpath(word) == self.cache for word in _words(pid, "cmdline")[-2:])
@@ -194,7 +211,7 @@ class Watch:
         if self.addresses:
             try:
                 self.cache = cache_dir(self.config, self.env)
-                self.looks = Looks(os.getpid(), self.cache, self.config, self._say)
+                self.looks = Looks(os.getpid(), self.cache, self.config, self.env, self._say)
                 self.before, self.moved = results(self.cache), interfaces(self.skip)
                 self._thread = threading.Thread(target=self._run, name="bga-cache-watch", daemon=True)
                 self._thread.start()
@@ -225,7 +242,9 @@ class Watch:
             began, cpu = time.monotonic(), time.thread_time()
             with contextlib.suppress(Exception):  # one look lost; the next is a new one
                 self.looks.look(processes(), began)
-            self._stop.wait(max(TICK_S, SHARE * (time.thread_time() - cpu)))
+            pause = max(TICK_S, SHARE * (time.thread_time() - cpu))
+            self.looks.gap = 2 * pause + 1
+            self._stop.wait(pause)
 
     def _write(self) -> None:
         found = os.path.isdir(os.path.join(self.cache, "actioncache", "objects"))

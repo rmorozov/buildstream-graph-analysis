@@ -8,3 +8,5 @@
 | 299 | guard-auditor | haiku-5-5 | UX-3200 | 131k | 44 | 6.2 m | $0.21 | 41 guards, one a proxy | the thread sweep matched names, not the threads made |
 | 299 | session | opus-5-6 | UX-3200 | 1119k | 226 | 87.2 m | $19.51 | eight rows closed, two filed | a snapshot worktree in the scratchpad was lost mid-round; one wide run restarted after the merge |
 | 299 | breaker | opus-5-6 | UX-3433 | 81k | 18 | 10 m | $1.02 | one line of the stop path: no new High, an older Medium filed | the forced gap passed; only a stalled terminal in the real cells showed the older one |
+| 299 | breaker | opus-5-6 | UX-3020 | 55k | 12 | 28.4 m | $0.58 | the first link fix: two new Highs, so the step was rebuilt | none named |
+| 299 | breaker | opus-5-6 | UX-3020 | 106k | 20 | 40.3 m | $1.05 | the rebuilt step: no High, one new Medium, fixed | root passes a cell that depends on file modes |

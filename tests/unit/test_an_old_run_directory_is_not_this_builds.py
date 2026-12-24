@@ -160,6 +160,57 @@ def test_an_interrupt_in_it_leaves_none_and_says_how_to_finish(tmp_path, old):
         assert "The run directory was not extracted" in cell.said() and "complete:" not in cell.said()
 
 
+def test_a_new_one_is_there_only_when_it_is_whole(tmp_path):
+    """`bga` takes a snapshot with a `run/` for a finished one, so one half extracted, or killed there, has none."""
+    run = tmp_path / "made" / "run"
+    with _cell(tmp_path, run, patch=EXTRACTS.format(n=4, last=CUT)) as cell:
+        cell.start()
+        cell.built(".extracting")
+        assert not run.exists() and run.parent.is_dir(), cell.said()
+        cell.kill(signal.SIGINT)
+        cell.wait()
+        assert list(run.parent.iterdir()) == [], cell.said()
+
+
+def test_a_size_of_the_users_there_stays(tmp_path):
+    run = _old(tmp_path)
+    (run / ".size").write_text("mine")
+    drops = "bst_extract_run._drop_size_memo(__import__('pathlib').Path(where))"
+    with _cell(tmp_path, run, patch=EXTRACTS.format(n=4, last=drops)) as cell:
+        cell.start()
+        cell.wait()
+        assert _held(run)[".size"] == "mine" and '"this"' in _held(run)["graph.json"], cell.said()
+
+
+def test_a_disk_that_fills_between_two_of_them_leaves_no_new_directory(tmp_path, monkeypatch):
+    into, moved = os.replace, []
+
+    def full(old, new):
+        moved.append(new)
+        if len(moved) == 2:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        into(old, new)
+
+    monkeypatch.setattr(os, "replace", full)
+    with pytest.raises(OSError, match="No space"), tracer._whole_run_or_none(str(tmp_path / "run")) as new:
+        os.makedirs(new)
+        for name in FILES:
+            open(os.path.join(new, name), "w").close()
+    assert len(moved) == 2 and list(tmp_path.iterdir()) == []
+
+
+def test_what_cannot_be_tidied_up_costs_no_whole_run(tmp_path, monkeypatch):
+    def refused(*_args, **_more):
+        raise OSError(errno.EIO, "Input/output error")
+
+    with tracer._whole_run_or_none(str(tmp_path / "run")) as new:
+        os.makedirs(new)
+        for name in FILES:
+            open(os.path.join(new, name), "w").close()
+        monkeypatch.setattr(os, "rmdir", refused)
+    assert sorted(os.listdir(tmp_path / "run")) == sorted(FILES)
+
+
 @pytest.mark.parametrize("n, whole", [(4, True), (3, False)])
 def test_it_is_complete_when_every_file_is_there(tmp_path, n, whole):
     run = _old(tmp_path)

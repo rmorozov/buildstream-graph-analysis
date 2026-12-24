@@ -33,14 +33,19 @@ builds are the fake one's.
 - **Guard auditor**: 41 guards, one a proxy: the thread sweep matched names. It now ties each thread made to its start.
 - **Codex**: clean on two heads; on the third, clearing a linked run file removed what the link leads to. A breaker pass on
   the fix found two Highs of the same step, neither on main: it was rebuilt, and an extraction is now renamed into place.
+  A pass on that found one Medium, fixed: `run/` was there before it was whole.
 - **CI**: one failure on the joined head was a race that main has too, `UX-3433`; forced on both trees, then fixed.
-- **Mutations**: 88 of 88 red.
+- **Mutations**: 91 of 91 red.
 
 ## Breaker Lows
 
 - low · `tools/bst_native_build_tracer.py` · signal · a second SIGINT over 1 s after the first, while a refused extraction is cleared, keeps the cut files · `two SIGINTs 1.2 s apart at the extraction`
 - low · `tools/bst_native_build_tracer.py` · ordering · an OPENS block before its sandbox's first START or END goes to the earlier sandbox of its pid, uncounted · `a second sandbox whose first line is OPENS`
 - low · `tools/bst_native_build_tracer.py` · unrun-mode · SIGKILL during a build leaves the last build's run files · `kill -9 <capture>`
+- low · `tools/bst_native_build_tracer.py` · signal · a SIGINT just as the extraction's directory is made or removed leaves a `.extracting-` directory · `SIGINT at mkdtemp's return`
+- low · `tools/bst_native_build_tracer.py` · failed-write · a full disk at a rename, then a SIGINT while that is cleared, leaves some of the four files · `ENOSPC at the second rename, then SIGINT`
+- low · `tools/bst_native_build_tracer.py` · identity · an old run file's mode is not kept: 0600 comes back as the umask gives · `chmod 600 run/graph.json, then a capture`
+- low · `tools/bst_native_build_tracer.py` · ordering · two captures into one run directory mix their files; pre-existing · `two captures, one --run-dir`
 - low · `bga/disclosure.py` · unrun-mode · the policy does not name `binary_cost.<element>.note`, so `disclosure.gaps` refuses the member; pre-existing · `an element whose binary_cost holds only a note`
 - low · `tools/bst_run_wrapped.py` · ordering · a Ctrl-C within PAIR_S of a SIGTERM absorbed as the grace runs out is dropped as its twin · `INT, lapse, TERM in the gap, INT 0.5 s later`
 
@@ -54,3 +59,5 @@ builds are the fake one's.
 | guard-auditor | haiku-5-5 | high | UX-3200 | 41 guards, one a proxy | 131k | 44 | 6.2 m | $0.21 |
 | session | opus-5-6 | unknown | UX-3200 | eight rows closed, two filed | 1119k | 226 | 87.2 m | $19.51 |
 | breaker | opus-5-6 | high | UX-3433 | one line of the stop path: no new High, an older Medium filed | 81k | 18 | 10 m | $1.02 |
+| breaker | opus-5-6 | high | UX-3020 | the first link fix: two new Highs, so the step was rebuilt | 55k | 12 | 28.4 m | $0.58 |
+| breaker | opus-5-6 | high | UX-3020 | the rebuilt step: no High, one new Medium, fixed | 106k | 20 | 40.3 m | $1.05 |

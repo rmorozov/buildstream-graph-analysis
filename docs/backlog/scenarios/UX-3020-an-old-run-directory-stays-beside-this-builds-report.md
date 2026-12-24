@@ -20,7 +20,7 @@ gap: `extract_run` writes over what is there and removes nothing
 
 `Route:` `bst_extract_run` names the files it writes in one tuple, `RUN_FILES`, beside the code that writes them. A capture with `--run-dir` drops
 those from the directory at its teardown, where its build had begun, so a refused or never-started capture takes nothing. The extraction writes into
-a new directory in it, and its files are renamed into place at the end; one that raises, or is interrupted, leaves none. A link goes itself. Nothing else in the directory is touched, and
+a new directory in it (beside it, where there is none yet: `bga` takes a snapshot with a `run/` for a finished one), and its files are renamed into place at the end; one that raises, or is interrupted, leaves none. A link goes itself. Nothing else in the directory is touched, and
 a path there that is a directory or a device is left. "Is the run directory complete" is asked of the files, not of the directory.
 `Rejected:` swap the whole directory for a new one: the user's own files would move. Write in place, as first built: it went through the user's links.
 `Files:` `tools/bst_native_build_tracer.py`, `tools/bst_extract_run.py`
@@ -65,7 +65,7 @@ the guard on 5c050cb6e                                               fails at im
 ### After
 
 ```text
-the guard here                                                      30 passed
+the guard here                                                      34 passed
 a run file that is a link to the user's own                            the link goes, what it leads to stays (Codex, on `4458388d4`)
 the four run files                                                  removed once a build has begun; whole after it or none
 a script that runs no build, a `bst` that cannot start               the last run's files stay
@@ -73,19 +73,19 @@ a link among them, dangling, or to another of them, or made meanwhile  nothing i
 an interrupt after the build                                        calls the directory complete only when all four are there
 ```
 
-### Mutations verified red and reverted (16)
+### Mutations verified red and reverted (19)
 
 | # | mutation | failed |
 |---|---|---|
 | M1 | cleared whatever began | 2 |
 | M2 | never cleared | 2 |
-| M3 | extracted in place | 1 |
+| M3 | extracted in place | 2 |
 | M4 | the target removed, not the link | 5 |
 | M5 | a hard link to the user's file emptied | 1 |
 | M6 | a link's target emptied | 1 |
 | M7 | one that may not be removed not emptied | 1 |
 | M8 | a FIFO replaced | 1 |
-| M9 | a failed extraction's files kept | 1 |
+| M9 | a failed extraction's files kept | 2 |
 | M10 | a directory it made kept | 1 |
 | M11 | an extraction of fewer files raises | 2 |
 | M12 | one file short is whole | 3 |
@@ -93,6 +93,9 @@ an interrupt after the build                                        calls the di
 | M14 | the error loses the cause | 2 |
 | M15 | another file removed | 2 |
 | M16 | an empty file is a whole one | 1 |
+| M17 | the directory made before it is whole | 2 |
+| M18 | the user's `.size` there dropped | 3 |
+| M19 | a tidy-up that fails loses the run | 1 |
 
 ### Deviation from the Required Fix
 

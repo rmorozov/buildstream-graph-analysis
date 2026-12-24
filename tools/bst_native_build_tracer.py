@@ -610,13 +610,16 @@ def _clear_run(run_dir: Optional[str]) -> None:
 
 @contextlib.contextmanager
 def _whole_run_or_none(run_dir: str):
-    """UX-3020: a new directory in `run_dir` for an extraction, whose files are renamed into place once it has ended: they
-    write through no link. One that did not end leaves none, and no directory that it made."""
+    """UX-3020: a new directory for an extraction, whose files are renamed into `run_dir` once it has ended: they write
+    through no link. One that did not end leaves none, and `run_dir` is made at the end: being there is being whole."""
     was_there = os.path.isdir(run_dir)
     try:
-        os.makedirs(run_dir, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix=".extracting-", dir=run_dir) as new:
+        near = run_dir if was_there else os.path.dirname(os.path.abspath(run_dir))
+        os.makedirs(near, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".extracting-", dir=near, ignore_cleanup_errors=True) as made:
+            new = os.path.join(made, "run")  # the extraction drops the `.size` beside it, which here is no one's
             yield new
+            os.makedirs(run_dir, exist_ok=True)
             for path in _run_files(run_dir):
                 if os.path.lexists(path) and not os.path.islink(path) and not os.path.isfile(path):
                     raise FileExistsError(errno.EEXIST, "not a regular file", path)

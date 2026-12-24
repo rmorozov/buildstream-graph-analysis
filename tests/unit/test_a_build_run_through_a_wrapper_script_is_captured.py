@@ -566,7 +566,6 @@ LOADING = {
     "in a script": ("bst build core.bst &\nwait\n", ""),
     "by its path": ("../bin/bst build core.bst\n", ""),
     "by its path, behind": ("../bin/bst build core.bst &\nwait\n", ""),
-    "by its path, in a group of its own": ("set -m; ../bin/bst build core.bst &\nwait\n", ""),
 }
 
 
@@ -596,23 +595,17 @@ def _counted(cell) -> None:
     "script, patch",
     [
         ("../bin/bst build core.bst\n", ""),
-        ("timeout 600 ../bin/bst build core.bst\n", ""),
         ("trap '' INT TERM\nbst build core.bst\n", ""),
         ("trap '' INT TERM HUP\nbst build core.bst\n", ""),
         ("trap '' INT TERM HUP\n../bin/bst build core.bst\n", ""),
         (None, KEEPER),
-        ("timeout 600 ../bin/wrapped/bst build core.bst\n", ""),
-        ("trap : INT\nset -m\n../bin/wrapped/bst build core.bst &\nwhile kill -0 $!; do wait; done\n", ""),
     ],
     ids=[
         "by its path",
-        "under timeout",
         "deaf to two",
         "deaf to three",
         "deaf, by its path",
         "keeper",
-        "its own script",
-        "its own script, in a group of its own",
     ],
 )
 def test_one_ctrl_c_is_one_sigint_to_the_bst_whatever_its_script_ignores(tmp_path, script, patch):
@@ -620,8 +613,6 @@ def test_one_ctrl_c_is_one_sigint_to_the_bst_whatever_its_script_ignores(tmp_pat
     wrapper = script and "#!/bin/bash\n" + script  # `dash` has no `set -m` off a terminal
     with Cell(tmp_path, wrapper=wrapper, patch=patch + LATE, CELL_SECONDS="50", CELL_STOP_S="4") as cell:
         _counted(cell)
-        (cell.where / "bin" / "wrapped").mkdir()
-        _script(cell.where / "bin" / "wrapped" / "bst", f'{cell.where}/bin/bst "$@"\n')
         cell.start()
         cell.built()
         cell.kill(2)
@@ -631,7 +622,7 @@ def test_one_ctrl_c_is_one_sigint_to_the_bst_whatever_its_script_ignores(tmp_pat
 
 @pytest.mark.parametrize(
     "script",
-    ["sleep 4\nexec {}", "sleep 1\nexec {}", "bash -c 'sleep 4; {}'", "mkfifo f\nread -t 3 <>f\nexec {}"],
+    ["sleep 4\nexec {}", "sleep 1\nexec {}", "bash -c 'sleep 4; {}'", "mkfifo f\nread -t 1 <>f\nexec {}"],
     ids=["exec", "exec at once", "the last of bash -c", "a pause of its own"],
 )
 def test_a_step_that_takes_the_place_of_its_deaf_shell_is_not_told(tmp_path, script):
@@ -645,19 +636,41 @@ def test_a_step_that_takes_the_place_of_its_deaf_shell_is_not_told(tmp_path, scr
         assert cell.wait() == 130 and cell.ended() == "completed", cell.said()
 
 
-def test_what_reads_a_bst_in_its_group_is_not_told(tmp_path):
-    """`bst | tee` under `set -m`: BuildStream hangs on a SIGINT once nobody reads its output."""
-    reader = "import signal, sys; signal.signal(2, lambda *_: open(sys.argv[1], 'w').close()); sys.stdin.read()"
-    script = f"trap : INT\nset -m\n../bin/bst build core.bst | python3 -c \"{reader}\" $CELL_MARK.reader &\n"
-    with Cell(
-        tmp_path, wrapper="#!/bin/bash\n" + script + "while kill -0 $!; do wait; done\n", CELL_SECONDS="50"
-    ) as cell:
-        cell.start()
-        cell.built()
-        time.sleep(0.5)
-        cell.kill(2)
-        assert cell.wait() == 130 and cell.ended() == "stopped", cell.said()
-        assert not pathlib.Path(f"{cell.mark}.reader").exists()
+def test_what_reads_a_bst_that_leads_its_group_is_not_told_with_it(tmp_path):
+    """BuildStream hangs on a SIGINT once nobody reads its output: the reader gets the group's signal, and no second one."""
+    reader = (
+        "import signal, sys; m = sys.argv[1]; signal.signal(2, lambda *_: open(m + '.reader', 'a').write('x')); "
+        "open(m + '.reads', 'w').close(); sys.stdin.read()"
+    )
+    script = f'exec > >(python3 -c "{reader}" $CELL_MARK) 2>&1\nuntil [ -e $CELL_MARK.reads ]; do sleep 0.1; done\n'
+    wrapper = "#!/bin/bash\n" + script + "exec ../bin/bst build core.bst\n"
+    with Cell(tmp_path, wrapper=wrapper, CELL_LATE_S="1", CELL_SECONDS="50") as cell:
+        cell.start(preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_IGN))
+        cell.built(".loading.core.bst")
+        cell.kill(15)
+        assert cell.wait() == 143 and cell.ended() == "stopped", cell.said()
+        assert pathlib.Path(f"{cell.mark}.reader").read_text() == "x"
+
+
+@pytest.mark.parametrize("terminal", [True, False])
+@pytest.mark.parametrize("group, hears", [(0, False), (1, False), (0, True)], ids=["its group", "another", "hears"])
+def test_a_bst_by_its_path_is_looked_after_only_off_a_terminal(monkeypatch, terminal, group, hears):
+    """On one a SIGINT is a question, and the jobs `bst` stops for it stay stopped when nobody answers."""
+    proc = subprocess.Popen(["sleep", "50"], start_new_session=True)
+    try:
+        row = process_tree.Row(proc.pid, proc.pid, "S", 1, 7, "bst")
+        monkeypatch.setattr(bst_run_wrapped.stdio_sink, "is_terminal", lambda _fd: terminal)
+        monkeypatch.setattr(bst_run_wrapped.os, "getpgid", lambda _pid: proc.pid + group)
+        monkeypatch.setattr(process_tree, "scan", lambda: {99999: row})
+        monkeypatch.setattr(process_tree, "runs", lambda _pid, name: name == "/bst")
+        monkeypatch.setattr(process_tree, "disposes", lambda _pid, _sig, how: how == ("SigCgt" if hears else "SigIgn"))
+        stop = bst_run_wrapped._Stop(proc, print, capture_owner.Owner(), list)
+        stop.group = proc.pid
+        stop.look()
+        assert stop.by_path == ({(99999, 7)} if not (terminal or group or hears) else set())
+    finally:
+        proc.kill()
+        proc.wait()
 
 
 @pytest.mark.parametrize("trap, step", [(": go on", "sleep 40"), ("", "sleep 4")], ids=["goes on", "ignores"])
@@ -671,33 +684,6 @@ def test_a_step_after_the_ctrl_c_is_not_told(tmp_path, trap, step, under):
         until(lambda: any(line.startswith("sleep ") for line in tagged(cell.tag).values()))
         cell.kill(2)
         assert cell.wait() == 130 and cell.ended() == "completed", cell.said()
-
-
-def test_a_shell_that_ignored_the_signal_and_is_a_bst_by_the_next_look_is_told(monkeypatch):
-    """It came between two looks from `sh` with SIGINT ignored to a `bst` that hears: `HEARD_S` later it is told, once."""
-    now, sent, bst = [100.0], [], [False]
-    proc = subprocess.Popen(["sleep", "50"], start_new_session=True)
-    try:
-        row = process_tree.Row(proc.pid, proc.pid, "S", 1, 7, "sh")
-        monkeypatch.setattr(bst_run_wrapped.time, "monotonic", lambda: now[0])
-        monkeypatch.setattr(bst_run_wrapped, "signal_build_group", lambda *_: None)
-        monkeypatch.setattr(bst_run_wrapped.os, "getpgid", lambda _pid: proc.pid)
-        monkeypatch.setattr(process_tree, "scan", lambda: {99999: row})
-        monkeypatch.setattr(process_tree, "identity", lambda pid: (pid, 7))
-        monkeypatch.setattr(process_tree, "alive", lambda _member: True)
-        monkeypatch.setattr(process_tree, "runs", lambda _pid, name: bst[0] and name == "/bst")
-        monkeypatch.setattr(process_tree, "disposes", lambda _pid, _sig, how: how == ("SigCgt" if bst[0] else "SigIgn"))
-        monkeypatch.setattr(process_tree, "send", lambda member, sig: sent.append((member, sig)))
-        stop = bst_run_wrapped._Stop(proc, print, capture_owner.Owner(), list)
-        stop.signal(2)
-        bst[0] = True
-        for later in (0.3, 0.7, 1.4, 2.0):
-            now[0] = 100.0 + later
-            stop.tell()
-            assert sent == ([((99999, 7), 2)] if later > 1.3 else []), later
-    finally:
-        proc.kill()
-        proc.wait()
 
 
 @pytest.mark.parametrize(
@@ -1078,23 +1064,6 @@ def test_a_script_that_shuts_the_scratch_ends_no_healthy_build(tmp_path):
         cell.start()
         assert cell.wait() == 0 and GONE not in cell.said()
         assert (cell.where / "moved").exists() and cell.ended() == "completed"
-
-
-@pytest.mark.parametrize("noise", ["", "while sleep 0.05; do echo x; done"], ids=["silent", "never silent"])
-def test_a_shim_killed_once_its_bst_had_ended_costs_no_exit(tmp_path, noise):
-    """UX-2962: a job of that `bst` still holds its output, so the shim reads on; the job is ended all the same."""
-    with Cell(tmp_path, wrapper="#!/bin/sh\nbst build core.bst\nexit 0\n", CELL_SECONDS="0.3") as cell:
-        bst = cell.where / "bin" / "bst"
-        left = "server = casd()\nsubprocess.Popen(['sleep', '77'], start_new_session=True)\n"
-        left += f"subprocess.Popen({['sh', '-c', noise]}, start_new_session=True)\n"
-        bst.write_text(bst.read_text().replace("server = casd()\n", left, 1))
-        cell.start()
-        until(lambda: cell.ended())
-        shim_dir = next(cell.project.glob(".bga/tmp/*/bst-shim"))
-        until(lambda: (shim_dir / bst_run_wrapped.RECORDER_NAME).read_bytes() == b"e")
-        os.kill(*_shims(cell), 9)
-        assert cell.wait() == 0 and cell.left() == {}, cell.said()
-        assert GONE not in cell.said() and "sleep (" in cell.said()
 
 
 def test_a_ctrl_c_as_the_script_leaves_its_build_gives_that_the_grace(tmp_path):

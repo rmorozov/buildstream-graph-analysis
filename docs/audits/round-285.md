@@ -1,11 +1,12 @@
 # Round 285 - a script-run capture stops cleanly
 
-Run on 2026-12-24 on `claude/project-thread-jw357r`, base main `68951f237`. Lane S2 of the batch chosen on 2026-12-24: the seven rows
-that rounds 269 and 281 left open on how `bga capture run -- script` ends.
+Run on 2026-12-24 on `claude/project-thread-jw357r`, base main `68951f237`. Lane S2 of the batch chosen on 2026-12-24: seven rows
+that rounds 269 and 281 left open on how `bga capture run -- script` ends; six are closed.
 
 ```text
-closed        UX-2963, UX-3081, UX-3082 (Medium), UX-2960, UX-2961, UX-2962, UX-2965 (Low)
-filed         UX-3230 (Low, on main too), open
+closed        UX-2963, UX-3081, UX-3082 (Medium), UX-2960, UX-2961, UX-2965 (Low)
+filed         UX-3231, UX-3232 (Medium), UX-3230 (Low), open; all on main too
+left open     UX-2962 (Low): its fix was taken out
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
@@ -20,8 +21,8 @@ $ [ACT=int|term|stopshim,int|none] [BG=1] [BGA_INTERRUPT_GRACE_SECONDS=N] python
                                                     main                              here
 deaf2: `trap '' INT TERM`, Ctrl-C                   18.0 s, 3 dead mounts             18.0 s, 0 mounts
 deaf3: and HUP too                                  still running at 45 s             18.0 s, 0 mounts
-path_load: SIGTERM as a `bst` by path loads         12.2 s of a 12 s grace            2.1 s
-hears, its shim stopped by SIGSTOP, Ctrl-C          36.2 s, a grace of 6 s            0.5 s, with the summary
+path_load: SIGTERM as a `bst` by path loads         12.2 s of a 12 s grace            1.6 s
+hears, its shim stopped by SIGSTOP, Ctrl-C          36.2 s, a grace of 6 s            0.3 s, with the summary
 leftbg: `bst build &`, the script ends              exit 0 at 2.9 s, 17 processes     the same: the owner's choice
                                                     and 3 mounts of the build go on
 ```
@@ -46,9 +47,12 @@ measured, the owner chose on 2026-12-24 to leave the case as it is, and the wait
 - **Code, pass 3**, on those answers: no new High. Two Mediums (a `tee` in the group of a `bst` was ended, and real `bst` then hung; two
   `bst`s in one group) had one answer, fewer lines than before: a `bst` found by its path is told alone. That answer was read by its
   guard, the pass's own cells and a real `bst`, not by a fourth pass.
-- **Codex**, on `6cc878ad3`: one P2, held and fixed (`UX-2963`): a script deaf to SIGINT that comes to its next `bst` by `exec` within 1 s of a
-  Ctrl-C had that step stopped, where main lets it finish.
-- **Mutations**: 37, all red (`mut.py`).
+- **Codex**, on `6cc878ad3`: one P2, held (`UX-2963`): a script deaf to SIGINT that comes to its next `bst` by `exec` within 1 s of a Ctrl-C
+  had that step stopped, where main lets it finish.
+- **The steward's breaker**, on the merge with PR 507: one new High (`UX-2963`: on a terminal a `bst` under `timeout` was asked a question
+  nobody answered, and 9 processes stayed stopped), two Mediums (`UX-2962`: exit 0 over a cut log; Codex's case half closed), one Low.
+  The answer is less code: only a `bst` in the script's own group, that is one at the press, off a terminal, is told; `UX-2962` is open again.
+- **Mutations**: 30, all red (`mut.py`).
 
 ## Breaker Lows
 

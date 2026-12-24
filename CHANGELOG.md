@@ -178,7 +178,8 @@ exec'd recc is no longer counted as recc's.
 A capture no longer hangs a program whose plugin waits, while it loads, for a thread that opens a file, forks or runs a program
 (`UX-3294`). With `--trace-opens`, a file read through a directory's descriptor, as `tar -C`, `cp -r` and `grep -r` read, is named,
 where it was only counted (`UX-3291`). A small command that a large process started is recorded at its own peak memory, where it had the large one's, so the memory advice
-no longer counts it as a large job (`UX-3043`).
+no longer counts it as a large job (`UX-3043`). A dependency is no longer listed as never read where a process of the element was killed
+before it said what it opened: the pair is skipped, with the count (`UX-3292`).
 
 **Contract delta:** two contracts added, `cutoff/v1` and `churn/v1`, none bumped, which makes the row
 `extending`, and two commands. `bga cutoff`: which rebuilds came out identical under

@@ -193,11 +193,12 @@ build leaves the earlier capture's files as they were (`UX-2802`, `UX-2803`).
 A run whose `buildbox-casd` was slow to stop can be exported with `--anonymize`: the bundle refused the name of that phase
 (`UX-3085`).
 
-`bga snapshot --fresh-cache` captures with an empty cache, and the measure-again steps of a full run carry it, so the
-pair they make is one `bga compare` accepts (`UX-3223`). A `run_mode` refusal names the stored run that pairs, and a
-stamp written without its `@` resolves (`UX-3224`). `bga analyze` leads `Next:` with `correlate` where dropping
-never-read build edges would save more than the first fix (`UX-3220`). `bga snapshot --help` states the trace flags'
-defaults (`UX-3225`), and the report no longer says a run has no CPU accounting where it prints `LB_cpu` (`UX-3228`).
+`bga snapshot --fresh-cache` captures with an empty cache, and the measure-again steps of a full run carry it, with
+the recorded `bst` options and `--jobserver`, so the pair they make is one `bga compare` accepts (`UX-3223`). A
+`run_mode` refusal names the stored run that pairs, or says why none does, and a stamp written without its `@`
+resolves (`UX-3224`). `bga analyze` leads `Next:` with `correlate` where dropping never-read build edges would save
+more than any figure the block states (`UX-3220`). `bga snapshot --help` states the trace flags' defaults
+(`UX-3225`), and the report no longer says a run has no CPU accounting where it prints `LB_cpu` (`UX-3228`).
 
 `bga whatif` and `bga correlate` agree on what they print for the same change. With `--element` and `--drop-edge`
 together, no "0 ms wall" refusal and a `Together:` line (`UX-3229`); where a drop prunes elements, the figure with them

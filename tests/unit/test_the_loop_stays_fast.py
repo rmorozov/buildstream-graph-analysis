@@ -230,7 +230,9 @@ class TestTheSelectorStillSelects:
     # Rounds 264, 267 and 268 on one tree: max 263 over 1209.
     # Round 265 adds one guard naming `bga.cli`: max 264 over 1215.
     # Round 267's advice guard runs the CLI: max 257 over 1188; round 268's three guards: 258 over 1194.
-    CEILING = {"median": 48, "p90": 80, "max": 264}
+    # `UX-3041` adds one more: max 265 over 1234.
+    # Round 291 adds two guards over the tracer: max 267 over 1237.
+    CEILING = {"median": 48, "p90": 80, "max": 267}
     POPULATION_FLOOR = 60
     #: `UX-645`: **13 census + 14 of your own**. The census floor is
     #: inside this bound because those files run - the figure is what

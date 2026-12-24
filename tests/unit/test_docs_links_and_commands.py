@@ -1665,7 +1665,7 @@ def test_the_architecture_names_the_file_behind_each_command():
 
 
 def test_the_architecture_lists_every_native_trace_member():
-    """Plane 2's mechanism is nine members under `tools/native_trace/` (`UX-1519` moved the
+    """Plane 2's mechanism is ten members under `tools/native_trace/` (`UX-1519` moved the
     wrappers and `token.c` to the jobserver's client); the document named three in prose and
     the map named none. `bwrap_shim.py`, the piece that puts the hook in front of the real
     `bwrap`, was nowhere.
@@ -1676,7 +1676,7 @@ def test_the_architecture_lists_every_native_trace_member():
         # A package marker is not a member of the mechanism.
         if one.startswith("tools/native_trace/") and not one.endswith("__init__.py")
     )
-    assert len(members) == 9, ("tools/native_trace/ no longer holds the nine members this guard is for", members)
+    assert len(members) == 10, ("tools/native_trace/ no longer holds the ten members this guard is for", members)
     text = _ARCHITECTURE.read_text(encoding="utf-8")
     missing = [one for one in members if one not in text]
     assert missing == [], "architecture.md describes Plane 2 without naming:\n  " + "\n  ".join(missing)

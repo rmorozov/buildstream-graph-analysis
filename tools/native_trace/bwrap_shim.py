@@ -1510,6 +1510,43 @@ def become_bwrap(real_bwrap: str, argv: list[str], to_default: list[int]) -> Non
             signal.signal(sig, signal.SIG_IGN)
 
 
+def _relay_stderr(chunk: bytes) -> bool:
+    """UX-3161: `chunk` on to fd 2; False once its reader is gone. A full pipe is waited for, and any other refusal
+    loses the chunk and not the step, whose own write would have failed alone."""
+    view = memoryview(chunk)
+    while view:
+        try:
+            view = view[os.write(2, view) :]
+        except BlockingIOError:
+            select.select([], [2], [])
+        except OSError as error:
+            return error.errno != errno.EPIPE
+    return True
+
+
+def _fork_waitable() -> int:
+    """`os.fork` whose child can be waited for: a parent that ignores SIGCHLD hands that on, and the kernel then keeps
+    no status. The child gets the inherited setting back."""
+    inherited = signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+    pid = os.fork()
+    if pid == 0 and inherited == signal.SIG_IGN:  # pragma: no cover - the child
+        signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+    return pid
+
+
+def _record_or_drop(record: Optional[int], chunk: bytes) -> Optional[int]:
+    """UX-3161: the record's fd, or `None` from its first refused or short write on: a diagnostic never fails the step,
+    and what is kept is a prefix of what the sandbox said."""
+    if record is None:
+        return None
+    with contextlib.suppress(OSError):
+        if os.write(record, chunk) == len(chunk):
+            return record
+    with contextlib.suppress(OSError):
+        os.close(record)
+    return None
+
+
 def run_teed(real_bwrap: str, argv: list[str], stderr_path: str) -> int:
     """Run the real bwrap as a child, copying its stderr to a file.
 
@@ -1529,8 +1566,9 @@ def run_teed(real_bwrap: str, argv: list[str], stderr_path: str) -> int:
     very message the user is chasing.
     """
     to_default = signals_to_default()
+    os.fstat(2)  # UX-3161: with fd 2 closed the pipe would land on it; refused here, the caller runs with no record
     read_fd, write_fd = os.pipe()
-    pid = os.fork()
+    pid = _fork_waitable()
     if pid == 0:  # pragma: no cover - the child never returns
         try:
             os.close(read_fd)
@@ -1545,35 +1583,41 @@ def run_teed(real_bwrap: str, argv: list[str], stderr_path: str) -> int:
                 os._exit(127)
     os.close(write_fd)
     status = None
+    record: Optional[int] = None
+    with contextlib.suppress(OSError):
+        record = _regular_file(stderr_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
     try:
-        with open(stderr_path, "wb", opener=_regular_file) as sink:
-            while True:
-                if _readable(read_fd, timeout=1.0):
-                    chunk = os.read(read_fd, 65536)
-                    if not chunk:
-                        break
-                    sink.write(chunk)
-                    # Straight to fd 2: this process's `sys.stderr` may
-                    # be buffered, and the ordering buildbox-run sees
-                    # should be the child's.
-                    os.write(2, chunk)
-                    continue
-                # UX-168 item 1: the read only ends when *every* holder
-                # of the write end closes it, and every descendant of
-                # the sandbox holds one - so a process that daemonizes
-                # past bwrap's own exit would hang the shim here.
-                # Unlikely under `--die-with-parent`, but "unlikely" is
-                # not a reason to let a debugging mode wedge a build.
-                # Once the child is reaped and the pipe has gone quiet,
-                # whatever still holds it is an orphan, not the sandbox.
-                if status is None:
-                    status = _reap(pid)
-                elif not _readable(read_fd):
+        while True:
+            if _readable(read_fd, timeout=1.0):
+                chunk = os.read(read_fd, 65536)
+                if not chunk:
                     break
+                record = _record_or_drop(record, chunk)
+                # Straight to fd 2: this process's `sys.stderr` may
+                # be buffered, and the ordering buildbox-run sees
+                # should be the child's.
+                if not _relay_stderr(chunk):
+                    break
+                continue
+            # UX-168 item 1: the read only ends when *every* holder
+            # of the write end closes it, and every descendant of
+            # the sandbox holds one - so a process that daemonizes
+            # past bwrap's own exit would hang the shim here.
+            # Unlikely under `--die-with-parent`, but "unlikely" is
+            # not a reason to let a debugging mode wedge a build.
+            # Once the child is reaped and the pipe has gone quiet,
+            # whatever still holds it is an orphan, not the sandbox.
+            if status is None:
+                status = _reap(pid)
+            elif not _readable(read_fd):
+                break
     except OSError:
         pass
     finally:
         os.close(read_fd)
+        if record is not None:
+            with contextlib.suppress(OSError):
+                os.close(record)
     if status is None:
         # The pipe closed first, which is the ordinary case.
         _, status = os.waitpid(pid, 0)
@@ -1606,7 +1650,7 @@ def run_and_mark_done(real_bwrap: str, argv: list[str], done_path: str) -> int:
     contract; the marker write happens after `waitpid` returns, so a
     signal that kills the sandbox still gets its own `.done` first."""
     to_default = signals_to_default()
-    pid = os.fork()
+    pid = _fork_waitable()
     if pid == 0:  # pragma: no cover - the child never returns
         try:
             become_bwrap(real_bwrap, argv, to_default)
@@ -2036,6 +2080,13 @@ def main() -> int:
     return _exec_or_run(real_bwrap, argv, stderr_path, proxy_done_path)
 
 
+def _say(line: str) -> None:
+    """A line on stderr, or nothing where the shim was started with it closed."""
+    if sys.stderr is not None:
+        with contextlib.suppress(OSError):
+            sys.stderr.write(line)
+
+
 def _exec_or_run(real_bwrap: str, argv: list[str], stderr_path: Optional[str], proxy_done_path: Optional[str]) -> int:
     """`main`'s own exec dispatch, split out to keep its branching under
     the baseline's cap: `--diagnose` tees (`run_teed`), a proxy-bound
@@ -2053,7 +2104,7 @@ def _exec_or_run(real_bwrap: str, argv: list[str], stderr_path: Optional[str], p
         except OSError as error:
             # Falling through to the plain exec is the safe direction: a
             # capture that cannot tee is still a capture.
-            sys.stderr.write(f"bga: could not tee this sandbox's stderr ({error}); running it without the record.\n")
+            _say(f"bga: could not tee this sandbox's stderr ({error}); running it without the record.\n")
 
     # UX-849: a proxy-bound sandbox is forked, not `execv`'d, so the
     # `.done` marker below can be written once it actually exits - the

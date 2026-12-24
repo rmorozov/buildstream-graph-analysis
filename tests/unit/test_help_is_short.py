@@ -37,7 +37,11 @@ import pytest
 # Raised by 3 for `--jobserver-seed N`: its own usage-line wrap plus a
 # two-line help (`UX-858`).
 # Raised by 1 for `--recc-metrics {off,redirect}`: its own option line (`UX-1808`).
-CAP = 67
+# Raised by 1 for the `Needs:` line every help opens with (`UX-3312`).
+CAP = 68
+
+# `snapshot` alone heads its 27 switches with three groups, each with a blank line (`UX-3312`).
+SNAPSHOT_CAP = CAP + 6
 
 # `capture run` alone carries `bga`'s own epilog under the tracer's help:
 # its header, one line per translated flag, and `--jobserver`'s
@@ -50,8 +54,8 @@ CAPTURE_RUN_CAP = CAP + 9
 # bound - the thing to guard here is that no entry grows to two lines.
 # Raised by one per command added: 50 -> 51 for `bundle` (`UX-520`); 51 -> 57 for the
 # "Start here" block and the maintainer-tools heading (`UX-1329`); 57 -> 59 for `cutoff` and
-# `churn` (`UX-1807`, `UX-1800`).
-TOP_LEVEL_CAP = 59
+# `churn` (`UX-1807`, `UX-1800`); 59 -> 60 for the group headings (`UX-3311`).
+TOP_LEVEL_CAP = 60
 
 # UX-179: `blast` was outside this list, so neither the line cap nor the
 # terminator check ran over its help - a guard that does not cover the
@@ -143,8 +147,9 @@ def _help(argv):
 @pytest.mark.parametrize("command", SUBCOMMANDS + TOOL_COMMANDS)
 def test_each_subcommand_help_fits_a_screen(command):
     rendered = _help([command, "--help"]).splitlines()
-    assert len(rendered) <= CAP, (
-        f"`bga {command} --help` is {len(rendered)} lines (cap {CAP}). "
+    cap = SNAPSHOT_CAP if command == "snapshot" else CAP
+    assert len(rendered) <= cap, (
+        f"`bga {command} --help` is {len(rendered)} lines (cap {cap}). "
         f"Design history belongs in docs/backlog, not in argparse."
     )
 

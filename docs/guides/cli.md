@@ -64,10 +64,68 @@ wants the underlying program can find it. Dispatch is lazy — only the
 module actually invoked is imported, so `bga analyze` does not pay to
 import the native tracer and the trace converters on every run.
 
-`bga --help` opens with a three-line *Start here* (`UX-1329`) naming `bga doctor .`, `bga snapshot -- bst build TARGET` and `bga view`, in the order a first session runs them; `release-notes` is a maintainer command and is not listed among the user's.
+`bga --help` opens with a three-line *Start here* (`UX-1329`) naming `bga doctor .`, `bga snapshot -- bst build TARGET` and `bga view`, in the order a first session runs them.
 
-**The table below is that block**, alias for alias and module for
-module:
+### What each command needs
+
+`bga --help` lists the commands in these groups, and each command's
+`--help` opens with its `Needs:` line (`UX-3311`, `UX-3312`). A finished
+capture is `@last` or another stored snapshot, a snapshot folder or its
+`run/`, or a bundle file (`UX-3310`). A folder or a file needs no project;
+a bundle is unpacked for the command and deleted when it ends, so
+`bga timeline` on one writes its trace to the current directory.
+
+| command | needs |
+|---|---|
+| **read one finished capture (no build; a folder or a bundle needs no project)** | |
+| `bga analyze` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga view` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga timeline` | one finished capture with its build log |
+| `bga correlate` | one finished capture with its Plane 2 report |
+| `bga blast` | one finished capture; with --no-cost and none, a project and `bst` |
+| `bga whatif` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga sweep` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga graph` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga floors` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga replay` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga utilisation` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga diagnostics` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga rebuild-set` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga cross-check` | one finished capture, and its analysis as JSON |
+| `bga bundle` | one snapshot to pack; --load, --resolve and --anonymize need a project |
+| **compare captures (no build)** | |
+| `bga compare` | two finished captures; a noise band needs three or more |
+| `bga cutoff` | two finished captures |
+| `bga cache-trend` | two or more finished captures, oldest first |
+| `bga variant-cost` | two or more finished captures, one per variant |
+| `bga baseline` | a git remote that holds captures as refs; --candidate, one capture |
+| **with no capture (no build)** | |
+| `bga doctor` | nothing, or a project to check too; it builds nothing |
+| `bga churn` | a project in git; no `bst`. --run prices it from one capture |
+| `bga cache-logs` | the logs BuildStream kept of past builds on this machine |
+| `bga jobserver` | nothing; it checks the shell or sandbox it runs in |
+| `bga gen-synthetic` | nothing; it writes made-up captures to learn on |
+| **take a capture (runs your build)** | |
+| `bga snapshot` | a project and `bst`; --list, --aggregate and --prune run no build |
+| `bga capture` | a project, `bst` and bubblewrap; it runs a build |
+| **one step at a time (the pieces `snapshot` runs, and format converters)** | |
+| `bga wrap` | a project and `bst`; it runs the command you give it |
+| `bga extract` | a build's log, its project and `bst`; no build |
+| `bga run-context` | a build's log, or a finished capture |
+| `bga graph-from-show` | a project and `bst`; no build |
+| `bga log-to-chrome` | a build's log, or a finished capture |
+| `bga chrome-to-trace` | a Chrome trace that `bga log-to-chrome` wrote |
+| `bga native-to-chrome` | a raw Plane 2 log, or a finished capture |
+| `bga checkout-cost` | the log of a `bst` checkout |
+| **maintainer tools (not part of analysing a build)** | |
+| `bga release-notes` | this repository's own checkout |
+
+`bga capture report` needs a raw Plane 2 log alone, and `bga capture
+census` a project alone, with no `bst`.
+
+### Which program each alias wraps
+
+The table below is what `bga --help` prints beside each alias:
 [`test_the_alias_table_is_the_help.py`](../../tests/unit/test_the_alias_table_is_the_help.py)
 compares the two, in both directions, so a new alias is a red test
 rather than a row somebody notices (`UX-552`).
@@ -297,6 +355,10 @@ the export, so the three cannot describe one absence differently.
 capture from before the field), and the pool line and `bga correlate`'s
 cores-busy judgements name both denominators where they differ.
 
+A full stamp written without its `@`, as `--list` prints it, is read as
+that alias wherever an alias is accepted by the commands above, unless a
+path of that name exists (`UX-3224`); an unknown one is a missing path.
+
 **One alias is one snapshot**, whichever of its files is being asked
 for, so `bga correlate @prev @last` means a run from one and a report
 from another *because you said so* rather than by accident.
@@ -374,6 +436,7 @@ jobserver: off -> auto (4)                            # the compare header names
 |---|---|
 | `--list` | List this project's snapshots with their sizes, showing which are `@last`/`@prev` |
 | `--no-compare` | Take the snapshot and report on it; skip the comparison |
+| `--fresh-cache` | Build with an empty cache, so the capture is a full run. Not remembered ([below](#a-full-run-measured-again-ux-3223)) |
 | `--project PATH` | Snapshot a project other than the enclosing one |
 | `--jobserver auto\|N\|off` | Cap sandbox concurrency for this capture (default `off`) |
 | `--jobserver-auth fd\|fifo\|auto` | The `--jobserver-auth` style forwarded to the tracer (default `auto`), as `bga capture run --jobserver-auth` (`UX-841`, `UX-875`); unused when `--jobserver` is off |
@@ -406,6 +469,26 @@ was read and what it gave.
 - A job larger than all the memory free is left out, since no pool holds it, and the line names it. The ceiling is at least 1.
 - An incremental build gets the ceiling of the full one, since which elements it will build is not known: it can be slower than it need be.
 - The flag only ever lowers the ceiling. A job larger than any before is met by the pool's own memory limit, as without the flag.
+
+### A full run, measured again (`UX-3223`)
+
+A second capture on the same cache is incremental, and `bga compare`
+refuses to pair it with a full one. `--fresh-cache` sets
+`XDG_CACHE_HOME` to a new directory under `TMPDIR` for this capture
+alone, restores it afterwards, and prints `Fresh cache: PATH. It is
+kept; delete it when you are done.` — after a failed or interrupted
+build too. A capture that kept no snapshot removes the directory. Every
+source is fetched again. A remote artifact cache still serves the build,
+and a `cachedir` set in your `buildstream.conf`, or a wrapper script that
+clears its environment, wins over the flag. The `Next:` blocks of
+`analyze` and `whatif` carry it when the analyzed run is full or was
+captured with it; `sweep`'s and `floors`'s builder step always does.
+
+Their measure-again step repeats the recorded `bst` argv, `--jobserver`,
+`--bst-patch`, `--jobserver-fit` and a `--plan` still on disk, from `capture-context.txt`.
+Where that cannot be read back word for word, `analyze` says to capture
+it *again* rather than the same way, and `whatif` offers no step. The
+per-element wrapper flags are not recorded.
 
 `bga snapshot` exits with **the wrapped build's own exit code**. A
 failed build is not a successful snapshot; equally, a comparison verdict
@@ -458,8 +541,8 @@ The steps in order, and what each discloses, are
 **`run/` is not the capture.** It holds Plane 1 — `graph.json`,
 `trace.json`, `run-context.json` — and the Plane 2 report, the raw
 per-process trace, the host samples, the published analysis and the
-build log all sit *beside* it. A `tar` of `run/`, which is the directory
-every command's help names, arrives with Plane 2 missing; the far side
+build log all sit *beside* it. A `tar` of `run/`, which the analysis
+commands also take, arrives with Plane 2 missing; the far side
 then says so rather than lying, but that is a poor substitute for
 packing the right set:
 
@@ -1445,7 +1528,7 @@ bga compare /path/to/before-run /path/to/after-run
 bga compare /path/to/before-run /path/to/after-run --format json | jq '.verdict'
 ```
 
-The verdict is one of `improved`/`regressed`/`no significant change`/`within the baseline set's own observed range` (`UX-170` — outside the band, but a duration the baseline runs themselves reached, so not evidence of a change)/`no change beyond host speed` (`UX-1579` — the hosts differ and the total sits where the median element ratio puts it; on one host class, `UX-2850`, where the elements that kept their cache key moved by the same ratio, or where `--discount-shift=always` asked)/`different work` (`UX-1323` — the runs built different element sets and no element present in both moved past the threshold, so the total moved only through work one run did; a line names each side's elements, and the exit code is no-change's; the gates still read the total delta, so `--fail-on-regression` fails a slower different-work pair)/`not comparable (baseline has no measurable duration)` (a >=1% change in total build duration, relative to the baseline, is the significance threshold), always followed by an explicit caveat naming its cause when either run's confidence is below the "high" band, the two runs were measured on different hosts, or they declare different build classes (`UX-1403`; `low_confidence_reasons` in `--format json` names which), and a **refusal** (`UX-78`) when the two runs are not comparable at all — either their graphs share fewer than half their element UIDs (they may not even be the same project) or one is a caches-off run and the other incremental (that refusal adds a `Next:` line: the next snapshot compares like with like, and a fresh cache directory gives the project-wide picture). A refusal prints the failing check to stderr, prints no comparison, and exits **6** — deliberately not 4 or 5, so a CI job keying on the gates cannot read a wrong-artifact-path bug as a regression. `--allow-mismatch` restores the older behaviour: the warning is printed above the comparison and the exit code is the gates' own. Otherwise the exit code is 0 for a successful comparison regardless of verdict — comparing is not itself a failure condition. `--capacity`, if given, applies symmetrically to both runs.
+The verdict is one of `improved`/`regressed`/`no significant change`/`within the baseline set's own observed range` (`UX-170` — outside the band, but a duration the baseline runs themselves reached, so not evidence of a change)/`no change beyond host speed` (`UX-1579` — the hosts differ and the total sits where the median element ratio puts it; on one host class, `UX-2850`, where the elements that kept their cache key moved by the same ratio, or where `--discount-shift=always` asked)/`different work` (`UX-1323` — the runs built different element sets and no element present in both moved past the threshold, so the total moved only through work one run did; a line names each side's elements, and the exit code is no-change's; the gates still read the total delta, so `--fail-on-regression` fails a slower different-work pair)/`not comparable (baseline has no measurable duration)` (a >=1% change in total build duration, relative to the baseline, is the significance threshold), always followed by an explicit caveat naming its cause when either run's confidence is below the "high" band, the two runs were measured on different hosts, or they declare different build classes (`UX-1403`; `low_confidence_reasons` in `--format json` names which), and a **refusal** (`UX-78`) when the two runs are not comparable at all — either their graphs share fewer than half their element UIDs (they may not even be the same project) or one is a caches-off run and the other incremental (that refusal adds a `Next:` line: the `bga compare` of the newest earlier stored run of the candidate's mode that is complete and pairs with it, else why the stored one cannot, and the capture that makes one with the recorded `bst` argv (`--fresh-cache` for a full run); a candidate that did not complete is given no comparison, `UX-3224`). A refusal prints the failing check to stderr, prints no comparison, and exits **6** — deliberately not 4 or 5, so a CI job keying on the gates cannot read a wrong-artifact-path bug as a regression. `--allow-mismatch` restores the older behaviour: the warning is printed above the comparison and the exit code is the gates' own. Otherwise the exit code is 0 for a successful comparison regardless of verdict — comparing is not itself a failure condition. `--capacity`, if given, applies symmetrically to both runs.
 
 `--band-k K` sets the noise band's width in scaled-MAD units; `bga baseline --band-k K` passes it through to this compare.
 
@@ -1601,8 +1684,9 @@ What to do next (ranked by Plane 1 impact):
 freedesktop-sdk version of the same shape, at 1500× the scale, is in
 [`real-project.md`](real-project.md).)
 
-Inside a project this is one line, because `bga snapshot` already
-captured both halves and kept them together:
+From a snapshot this is one line, because `bga snapshot` captured both
+halves and kept them together: `@last` in its project, or its folder or
+bundle anywhere (`UX-3310`):
 
 ```bash
 bga correlate @last
@@ -1619,9 +1703,10 @@ bga correlate /tmp/run /tmp/plane2.json
 Notes on reading it:
 
 - **Ranking is Plane 1's.** Plane 2 explains the top of that list and never reorders it — the question "what should I optimize" is answered by whole-project impact.
-- **A restructuring finding comes first, when there is one** (`UX-82`). When a *group* of declared build edges was measured never-read *and* those edges chain elements along the critical path, the join names the chain as one finding and replays this run with those edges removed — same durations, same capacity — to say what removing them would be worth. Five per-element rows saying "`lib-b` never read `lib-a`" are five bricks; this is the wall. The hedge is unchanged: it recommends *checking* the edges, and says the projection is a replay, not a re-capture.
+- **A restructuring finding comes first, when there is one** (`UX-82`). When a *group* of declared build edges was measured never-read *and* those edges chain elements along the critical path, the join names the chain as one finding and replays this run with those edges moved to runtime-depends, every element still built — same durations, same capacity — to say what that move would be worth. A build behind them still waits for what they reach at runtime, so the figure can be longer than `whatif --drop-edge`'s, which deletes them. Five per-element rows saying "`lib-b` never read `lib-a`" are five bricks; this is the wall. The hedge is unchanged: it recommends *checking* the edges, and says the projection is a replay, not a re-capture.
 - **Rows are ordered by evidence strength.** A measured CPU concentration or a single-process serialization point leads; the declared-vs-used candidate, which the producer itself calls "evidence, not a verdict", comes last. Dependency pairs `UX-68` set aside as *aggregating* — a `stack` stages almost nothing of its own, so "nobody opened it" says nothing about it — are counted under the coverage line rather than mixed into the findings.
 - **The ranking metric is `UX-70`'s realizable saving** — what the build would actually lose if the element became instant, which is the same number `bga analyze` ranks on, so the two commands cannot name different elements first. Share of the critical path is reported beside it because they routinely disagree: an element can hold a large share of a mesh graph and be worth very little to fix. If the metric saturates (every candidate carrying the same value), the report says so rather than presenting the alphabetical tiebreak as an impact order.
+- **The `-j1` line's worth is an upper bound** (`UX-3226`). "Fixing it is worth" is the element taking no time, so the `remove notparallel` line says that and gives the floor it cannot beat: the element's measured CPU over the host's logical cores, beside what it takes now.
 - **A negative result is a result.** "Already compute-bound — nothing to gain from its parallelism" tells you to stop looking inside that element.
 - **Elements with identical findings share one block** (`UX-89`). Six sibling libraries that are all compute-bound and all `cc1plus`-dominated are one story, not six; the block names them, collapses their figures to ranges, and carries the total worth, while `--format json` still publishes every element separately. A group takes the position of its strongest member, so grouping never reorders what leads, and a finding whose figures do not generalize (peak RSS, a redundant operation's own element list) keeps its own per-element words rather than being averaged into something the measurement does not say.
 
@@ -1643,7 +1728,7 @@ app.bst, lib-a.bst..lib-f.bst (7 elements, 6-9% of the critical path each, 2.0-3
 What would the build drop to if I fixed these? See [its contract and worked example](json-contracts.md#choosing-the-fixes-ux-230).
 
 - `--element UID` — an element to treat as fixed (instant); repeatable. One longest-path recompute with every named element zeroed, never a sum of their individual savings. When slots set the wall, `projected.at_builders` replays the same selection at the run's own builders and is printed first: a long element off the critical path is worth something there and nothing on the path (`UX-2841`).
-- `--drop-edge PRED SUCC` — a dependency edge to remove, as two arguments (a junction uid carries `:`, so one `PRED:SUCC` string cannot be split); repeatable, combinable with `--element`. A replay without it, every element only it pulled into the target's closure pruned: makespan, element count and the pruned set (`UX-1357`). A priced question, not a removal verdict.
+- `--drop-edge PRED SUCC` — a dependency edge to remove, as two arguments (a junction uid carries `:`, so one `PRED:SUCC` string cannot be split); repeatable, combinable with `--element`. A replay without it, every element only it pulled into the target's closure pruned: makespan, element count and the pruned set (`UX-1357`). Where something is pruned, a second figure says what the edges are worth with every element still built, moved to runtime-depends rather than deleted: `correlate`'s restructuring figure for the same edges, printed only where the two replays agree (`UX-3222`). With `--element` too, a `Together:` line gives what the fixes and the drop save as one change (`UX-3229`). A drop that saves nothing names the longest critical-path element not already selected, and what the same drop is worth with that element instant too, or that it is still nothing (`UX-3227`). A priced question, not a removal verdict.
 
 ## `bga variant-cost`
 
@@ -1694,7 +1779,7 @@ Is the cache getting worse? A series of runs, not a pair — `bga cache-trend @p
 
 ## `bga bundle`
 
-Pack a capture into one file, load one, or resolve pseudonyms. See [its modes](#carrying-a-capture-to-another-machine-ux-520), and [`sharing-a-capture.md`](sharing-a-capture.md) for the five steps in order.
+Pack a capture into one file, load one, or resolve pseudonyms. See [its modes](#carrying-a-capture-to-another-machine-ux-520), and [`sharing-a-capture.md`](sharing-a-capture.md) for the six steps in order.
 
 ## `bga jobserver`
 
@@ -2172,9 +2257,19 @@ tool cannot spell exactly is left out, so a command may end in no block at all.
 |---|---|
 | `blast`, on an element, path or repository read from a run | `whatif` on the first element rebuilt directly, where it has a measured duration; `churn` on it, where `churn` would accept it |
 | `whatif` with a selection | `blast` on each of the first three elements changed, a dropped edge's successor among them; in a store, the capture to run after the change |
-| `correlate` | `whatif` (where it has a measured duration) and `blast` on the element its ranking names first |
-| `sweep`, `floors` | in a store, on a cold run, a capture at the knee or of the proposed pool (`floors` carries its max-jobs and jobserver), then `compare` |
+| `correlate` | `whatif` (where it has a measured duration) and `blast` on the element its ranking names first; `whatif --drop-edge` over every edge of the largest restructuring, first where it saves more than that element, and left out where the command would not print the block's figure or the edges are over 40 (`UX-3221`) |
+| `sweep`, `floors` | in a store, on a cold run, a capture at the knee or of the proposed pool (`floors` carries its max-jobs and jobserver) with `--fresh-cache`, then `compare` |
 | `compare` | regressed: `blast` on the largest grower (beyond the median ratio where the hosts' speeds differ) and `correlate` on the candidate; different work: a `compare` with an earlier run that pairs |
+
+`analyze` leads its `Next:` with `correlate` where removing the never-read
+build edges along the critical path (the restructuring `correlate` names)
+replays shorter by more than any action's saving or the unused width's,
+and by at least 5% of the build (`UX-3220`). Where the first element's
+step prints no saving, it must also beat the longest element's time; where
+nothing says what the first action saves, it does not lead. Edges in
+several groups are counted together, and the replay is that of the group
+worth most. It needs the whole report and a reliably attributed Plane 2
+report.
 
 ## Reading the report
 
@@ -2265,7 +2360,11 @@ by `tests/unit/test_the_exit_table_derives_from_the_codes.py`.
   time to stop as a `bst` (`UX-2801`). When bga's own `bst`, which records the
   build under a wrapper, was itself killed (`kill -9`, the kernel's OOM
   killer), that build is stopped when the wrapper ends or at a Ctrl-C, and the
-  capture exits `1` if the wrapper exited `0` (`UX-2683`). Under `--bst-patch jobserver` the third Ctrl-C
+  capture exits `1` if the wrapper exited `0` (`UX-2683`). The capture
+  ends with its wrapper: a build that is still running in the wrapper's
+  background goes on, and the report has only what was logged by then, so end
+  such a wrapper with `wait` (`UX-2960`). A FUSE mount whose server had to
+  be killed is unmounted (`UX-3081`). Under `--bst-patch jobserver` the third Ctrl-C
   waits for `bst`'s keeper, which drains the build's tree first (15 s
   measured). A `bst` that writes to your terminal itself (no `--wrapped-log`
   or `--run-dir`) asks what to do at a Ctrl-C, and gets `SIGTERM` instead when

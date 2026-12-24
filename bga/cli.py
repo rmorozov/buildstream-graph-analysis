@@ -27,7 +27,7 @@ import sys
 from pathlib import Path
 from typing import NoReturn, Optional
 
-from . import __version__, contracts, hostinfo, next_steps, run_store, schemas
+from . import __version__, contracts, hostinfo, needs, next_steps, run_store, schemas
 from . import plane2 as plane2_shape
 from . import shift as shift_rule
 from . import shown as qty
@@ -82,6 +82,7 @@ from .report._shared import low_confidence_sentence
 from .report.ci_comment import render_ci_comment
 from .run_store import (
     StoreError,
+    as_typed,
     sibling_plane2,
 )
 from .run_store import resolve as resolve_run_alias
@@ -249,14 +250,16 @@ def _attach_plane2_capacity(args: argparse.Namespace, analyzer, result) -> None:
             print(refusal, file=sys.stderr)
         if not path:
             return
-        print(f"Plane 2: {path}", file=sys.stderr)
+        print(f"Plane 2: {as_typed(path)}", file=sys.stderr)
     from bga.correlate import compute_memory_envelope, summarize_plane2_capacity
 
     try:
         with open(path, encoding='utf-8') as handle:
             native_report = json.load(handle)
     except (OSError, json.JSONDecodeError) as exc:
-        print(f"Warning: --plane2 {path} could not be read ({exc}); continuing without it", file=sys.stderr)
+        print(
+            f"Warning: --plane2 {as_typed(str(path))} could not be read ({exc}); continuing without it", file=sys.stderr
+        )
         return
     _note_plane2(result, directory, path, native_report)
     context = getattr(analyzer, 'run_context', None)
@@ -333,6 +336,27 @@ def _attach_plane2_capacity(args: argparse.Namespace, analyzer, result) -> None:
     result.capacity_recommendation = _capacity_recommendation(analyzer, result, context, native_report)
     _finish_capacity_recommendation(analyzer, result, native_report)
     _price_the_pinned(analyzer, result)
+
+
+def _attach_restructuring(result) -> None:
+    """UX-3220: `correlate`'s never-read restructuring, replayed here so the text report's `Next:` can lead with it."""
+    report = getattr(result, 'plane2_report', None)
+    if not report or (report.get('element_attribution') or {}).get('reliable') is False:
+        return
+    from bga.correlate import find_restructuring_findings
+
+    signals = result.signals or {}
+    analysis = {'critical_path_detail': signals.get('critical_path_detail'), 'elements': signals}
+    try:
+        result.restructuring = find_restructuring_findings(
+            analysis,
+            report,
+            tasks=getattr(result, 'normalized_tasks', None),
+            run_context=getattr(result, 'run_context', None),
+            dependencies=getattr(result, 'dependencies', None),
+        )
+    except Exception:  # pragma: no cover - a join that cannot be computed costs no report (`UX-83`)
+        result.restructuring = None
 
 
 def _price_the_pinned(analyzer, result) -> None:
@@ -905,6 +929,8 @@ def analyzed_with_analyzer(args: argparse.Namespace, section: Optional[str] = No
     else:
         result = analyzer.analyze(run_dir, section=section)
     _attach_plane2_capacity(args, analyzer, result)
+    if section is None:  # the replays are the whole report's alone
+        _attach_restructuring(result)
     from bga.correlate import compute_agent_sizing
 
     # UX-1254: after the recommendation and envelope it reads, never recomputing either.
@@ -1531,29 +1557,29 @@ def _execute_and_write(args: argparse.Namespace, produce_output) -> int:
         # "missing files" precondition problem (docs/guides/cli.md exit code 1),
         # distinct from malformed *content* in a file that does exist
         # (exit code 2, handled below).
-        logger.error("Required input file not found: %s", e)
-        print(f"Error: Required input file not found - {e}", file=sys.stderr)
+        logger.error("Required input file not found: %s", as_typed(str(e)))
+        print(f"Error: Required input file not found - {as_typed(str(e))}", file=sys.stderr)
         _print_missing_input_hint(run_dir)
         return 1
     except AnalysisError as e:
         # Graph cycles and other analysis-pipeline failures - exit code 3
         # per docs/guides/cli.md. Checked by type, not by string-matching the
         # message, since AnalysisError is now raised specifically for this.
-        logger.error("Analysis failed: %s", e)
-        print(f"Error: {e}", file=sys.stderr)
+        logger.error("Analysis failed: %s", as_typed(str(e)))
+        print(f"Error: {as_typed(str(e))}", file=sys.stderr)
         return 3
     except (IngestionError, json.JSONDecodeError) as e:
-        logger.error("Ingestion failed: %s", e)
-        print(f"Error: Malformed input - {e}", file=sys.stderr)
+        logger.error("Ingestion failed: %s", as_typed(str(e)))
+        print(f"Error: Malformed input - {as_typed(str(e))}", file=sys.stderr)
         return 2
     except ValueError as e:
-        logger.error("Error: %s", e)
-        print(f"Error: {e}", file=sys.stderr)
+        logger.error("Error: %s", as_typed(str(e)))
+        print(f"Error: {as_typed(str(e))}", file=sys.stderr)
         return 2
     except Exception as e:
         logger.exception("Unexpected error")
         if not args.verbose:
-            print(f"Error: {e}", file=sys.stderr)
+            print(f"Error: {as_typed(str(e))}", file=sys.stderr)
         return 2
 
 
@@ -1995,7 +2021,7 @@ def _execute_compare_and_write(args: argparse.Namespace) -> int:
     # so `run` and `./run` refuse identically.
     if Path(args.baseline).resolve() == Path(args.candidate).resolve():
         print(
-            f"Error: baseline and candidate are the same run ({Path(args.baseline).resolve()}) - nothing to compare.",
+            f"Error: baseline and candidate are the same run ({as_typed(str(Path(args.baseline).resolve()))}) - nothing to compare.",
             file=sys.stderr,
         )
         return EXIT_CODE_MISMATCHED_RUNS
@@ -2025,8 +2051,7 @@ def _execute_compare_and_write(args: argparse.Namespace) -> int:
                 if mismatch.get('next'):
                     print(f"    Next: {mismatch['next']}", file=sys.stderr)
             print(
-                "Pass --allow-mismatch to compare anyway (the comparison is then "
-                "printed with the warning above, as it was before UX-78).",
+                "Pass --allow-mismatch to compare anyway (the comparison is then printed with the warning above).",
                 file=sys.stderr,
             )
             return EXIT_CODE_MISMATCHED_RUNS
@@ -2045,32 +2070,32 @@ def _execute_compare_and_write(args: argparse.Namespace) -> int:
         # UX-575: as above - the boundary owns this one.
         raise
     except FileNotFoundError as e:
-        logger.error("Required input file not found: %s", e)
-        print(f"Error: Required input file not found - {e}", file=sys.stderr)
+        logger.error("Required input file not found: %s", as_typed(str(e)))
+        print(f"Error: Required input file not found - {as_typed(str(e))}", file=sys.stderr)
         return 1
     except AnalysisError as e:
-        logger.error("Analysis failed: %s", e)
-        print(f"Error: {e}", file=sys.stderr)
+        logger.error("Analysis failed: %s", as_typed(str(e)))
+        print(f"Error: {as_typed(str(e))}", file=sys.stderr)
         return 3
     except (IngestionError, json.JSONDecodeError) as e:
-        logger.error("Ingestion failed: %s", e)
-        print(f"Error: Malformed input - {e}", file=sys.stderr)
+        logger.error("Ingestion failed: %s", as_typed(str(e)))
+        print(f"Error: Malformed input - {as_typed(str(e))}", file=sys.stderr)
         return 2
     except RunsNotComparableError as e:
         # UX-114: before the generic ValueError handler, because a band
         # that refused a run is the same verdict `--allow-mismatch`
         # guards above and must carry the same code.
-        logger.error("Not comparable: %s", e)
-        print(f"Error: {e}", file=sys.stderr)
+        logger.error("Not comparable: %s", as_typed(str(e)))
+        print(f"Error: {as_typed(str(e))}", file=sys.stderr)
         return EXIT_CODE_MISMATCHED_RUNS
     except ValueError as e:
-        logger.error("Error: %s", e)
-        print(f"Error: {e}", file=sys.stderr)
+        logger.error("Error: %s", as_typed(str(e)))
+        print(f"Error: {as_typed(str(e))}", file=sys.stderr)
         return 2
     except Exception as e:
         logger.exception("Unexpected error")
         if not args.verbose:
-            print(f"Error: {e}", file=sys.stderr)
+            print(f"Error: {as_typed(str(e))}", file=sys.stderr)
         return 2
 
 
@@ -2116,6 +2141,16 @@ def _whatif_examples(run: str, graph, result) -> list[str]:
     return lines
 
 
+def _loads(analyzer, run_dir: str) -> bool:
+    """`UX-3310`: load the run, or say on stderr that the directory is not one."""
+    try:
+        analyzer.load(Path(run_dir))
+    except (FileNotFoundError, IngestionError, json.JSONDecodeError) as error:
+        print(f"Error: {as_typed(str(run_dir))} could not be read as a run - {as_typed(str(error))}", file=sys.stderr)
+        return False
+    return True
+
+
 def cmd_whatif(args: argparse.Namespace) -> int:
     """Execute `bga whatif RUN --element A --drop-edge PRED SUCC` (UX-230, UX-1357): exits 0 on a refusal too.
 
@@ -2132,7 +2167,8 @@ def cmd_whatif(args: argparse.Namespace) -> int:
         print(f"Error: not a run directory: {run_dir}", file=sys.stderr)
         return 2
     analyzer = BuildEfficiencyAnalyzer(verbose=getattr(args, 'verbose', False))
-    analyzer.load(Path(run_dir))
+    if not _loads(analyzer, run_dir):
+        return 2
     native_report = native_report_beside(run_dir) if args.drop_edge else None
     result = analyzer.analyze(Path(run_dir))
     document = answer(analyzer, result, args.element or [], args.drop_edge or [], native_report)
@@ -2226,7 +2262,8 @@ def cmd_junction_cost(args: argparse.Namespace) -> int:
             print(f"Error: not a run directory: {run_dir}", file=sys.stderr)
             return 2
         analyzer = BuildEfficiencyAnalyzer(verbose=getattr(args, 'verbose', False))
-        analyzer.load(Path(run_dir))
+        if not _loads(analyzer, run_dir):
+            return 2
         views.append(run_view(analyzer.analyze(Path(run_dir)), analyzer.graph))
     document = project(views)
     output = json.dumps(document, indent=2, default=str) if args.format == 'json' else "\n".join(render(document))
@@ -2259,9 +2296,11 @@ def cmd_cutoff(args: argparse.Namespace) -> int:
         try:
             run_id = analyzer.analyze(Path(run_dir)).run_id
         except (FileNotFoundError, AnalysisError, IngestionError, json.JSONDecodeError) as error:
-            print(f"Error: {run_dir} could not be read as a run - {error}", file=sys.stderr)
+            print(
+                f"Error: {as_typed(str(run_dir))} could not be read as a run - {as_typed(str(error))}", file=sys.stderr
+            )
             return 2
-        views.append({**run_view(analyzer), "run": str(run_dir), "run_id": run_id})
+        views.append({**run_view(analyzer), "run": as_typed(str(run_dir)), "run_id": run_id})
     document = project(*views)
     output = json.dumps(document, indent=2, default=str) if args.format == 'json' else "\n".join(render(document))
     if args.output:
@@ -2329,7 +2368,7 @@ def cmd_blast(args: argparse.Namespace) -> int:
         # be a raw traceback, while `analyze` on the same directory prints
         # a sentence. Same treatment, and the exit code UX-172 documented.
         print(
-            f"Error: {run_dir} is not a run directory ({error}). A snapshot's run directory is `<snapshot>/run`.",
+            f"Error: {as_typed(run_dir)} is not a run directory ({as_typed(str(error))}). A snapshot's run directory is `<snapshot>/run`.",
             file=sys.stderr,
         )
         return 2
@@ -2396,7 +2435,7 @@ def cmd_cache_trend(args: argparse.Namespace) -> int:
 def _refuse_without_plane2(args: argparse.Namespace) -> int:
     """UX-1376: what the run lacks first, then what to pass; a JSON caller gets JSON."""
     reason = (
-        f"{args.directory} has no Plane 2 report: the run was captured without Plane 2, "
+        f"{as_typed(args.directory)} has no Plane 2 report: the run was captured without Plane 2, "
         f"and correlate joins both planes. Pass a Plane 2 report as the second argument, "
         f"or point this at a snapshot captured with Plane 2 (`bga correlate @last`)."
     )
@@ -2426,7 +2465,7 @@ def cmd_correlate(args: argparse.Namespace) -> int:
         args.native_report = sibling_plane2(args.directory)
         if args.native_report is None:
             return _refuse_without_plane2(args)
-        print(f"Plane 2: {args.native_report}", file=sys.stderr)
+        print(f"Plane 2: {as_typed(args.native_report)}", file=sys.stderr)
 
     try:
         with open(args.native_report, encoding='utf-8') as f:
@@ -2435,12 +2474,12 @@ def cmd_correlate(args: argparse.Namespace) -> int:
         print(f"Error: native report not found: {args.native_report}", file=sys.stderr)
         return 1
     except json.JSONDecodeError as e:
-        print(f"Error: {args.native_report} is not valid JSON - {e}", file=sys.stderr)
+        print(f"Error: {as_typed(args.native_report)} is not valid JSON - {e}", file=sys.stderr)
         return 2
 
     if not isinstance(native_report, dict) or 'by_element' not in native_report:
         print(
-            f"Error: {args.native_report} does not look like a "
+            f"Error: {as_typed(args.native_report)} does not look like a "
             "`bst_native_build_tracer.py run` report (no `by_element` key). "
             "Pass the JSON report that `run` writes, not a raw trace log.",
             file=sys.stderr,
@@ -2491,8 +2530,16 @@ def cmd_correlate(args: argparse.Namespace) -> int:
         from bga.graph.edg import compute_element_durations
 
         durations = compute_element_durations(getattr(analyzer, 'normalized_tasks', None) or [])
-        steps = next_steps.correlate_steps(joined, str(args.directory), durations)
-        return next_steps.appended(format_correlation(joined), steps)
+        steps = next_steps.correlate_steps(
+            joined,
+            str(args.directory),
+            durations,
+            getattr(analyzer, 'graph', None),
+            getattr(analyzer, 'replay_scheduler', None),
+        )
+        priced = any(step['id'] == next_steps.PRICE_THE_RESTRUCTURING for step in steps)
+        edges = joined['restructuring'][0]['edges'] if priced else []
+        return next_steps.appended(format_correlation({**joined, 'priced_edges': edges}), steps)
 
     return _execute_and_write(args, produce)
 
@@ -2686,8 +2733,10 @@ def _bundle_export(args: argparse.Namespace, bundle_mod) -> int:
     # A stamp, an alias, or a path. `@last` is what a user has in hand
     # right after a capture, and a bare stamp is what `--list` printed.
     token = args.export
+    if bundle_mod.is_bundle(token):
+        raise bundle_mod.BundleError(f"{token} is a bundle already; --export packs a snapshot")
     if os.path.isdir(token):
-        snapshot = token
+        snapshot = run_store.snapshot_at(token)
     else:
         snapshot = run_store.resolve_snapshot(token if run_store.is_alias(token) else "@" + token.lstrip("@"))
     if args.anonymize:
@@ -2756,7 +2805,8 @@ def _bundle_load(args: argparse.Namespace, bundle_mod) -> int:
     project = run_store.project_root()
     if project is None:
         print(
-            "Error: no BuildStream project here to load into (no project.conf in this directory or any parent).",
+            "Error: no BuildStream project here to load into (no project.conf in this directory or any parent)."
+            + (f" It opens without one: bga analyze {args.load}" if bundle_mod.is_bundle(args.load) else ""),
             file=sys.stderr,
         )
         return 2
@@ -2829,7 +2879,7 @@ def _add_common_arguments(
     subparser.add_argument(
         'directory',
         type=str,
-        help='Path to the BuildStream run directory (e.g., ~/.buildstream/cache/artifacts/run-<uuid>).',
+        help='The run: `@last`, a run or snapshot folder, or a bundle file.',
     )
     # UX-187: the long sections are folded in the middle by default. The
     # flags are on every analyze-shaped command because the sections are:
@@ -2944,14 +2994,10 @@ class _UsageErrorParser(argparse.ArgumentParser):
 
 
 class _CommandListHelp(argparse.RawDescriptionHelpFormatter):
-    """argparse measures a command name one indent short of where it prints it; measure it where it prints."""
+    """`UX-3311`: argparse's own list of commands is left out; the epilog prints it by what each needs."""
 
-    def add_argument(self, action):
-        super().add_argument(action)
-        if action.help is not argparse.SUPPRESS:
-            for sub in self._iter_indented_subactions(action):
-                width = len(self._format_action_invocation(sub)) + self._current_indent
-                self._action_max_length = max(self._action_max_length, width)
+    def _iter_indented_subactions(self, action):
+        return iter(())
 
 
 class _CompactSubParser(_UsageErrorParser):
@@ -2962,11 +3008,8 @@ class _CompactSubParser(_UsageErrorParser):
         kwargs.setdefault("formatter_class", CompactHelp)
         super().__init__(*args, **kwargs)
 
-
-def _tool_help() -> str:
-    from .tools_dispatch import format_tool_help
-
-    return format_tool_help()
+    def format_help(self) -> str:
+        return f"{needs.line(*self.prog.split()[1:3])}\n{super().format_help()}"
 
 
 def _start_here() -> str:
@@ -3126,7 +3169,9 @@ def _add_sweep_subcommand(subparsers) -> None:
         help='Capacity sweep for one resource.',
         description='Sweep capacity for one resource across a range and report predicted T_C, normalized improvement, and the knee point.',
     )
-    sweep_parser.add_argument('directory', type=str, help='Path to the BuildStream run directory.')
+    sweep_parser.add_argument(
+        'directory', type=str, help='The run: `@last`, a run or snapshot folder, or a bundle file.'
+    )
     sweep_parser.add_argument(
         '--plane2',
         type=str,
@@ -3481,8 +3526,12 @@ def _add_compare_subcommand(subparsers) -> None:
         'efficiency score, and attribution, plus an improved/regressed/no-significant-change '
         'verdict gated on confidence and graph comparability (docs/backlog/scenarios/UX-01 - not spec-mandated).',
     )
-    compare_parser.add_argument('baseline', type=str, help='Path to the baseline (before) run directory.')
-    compare_parser.add_argument('candidate', type=str, help='Path to the candidate (after) run directory.')
+    compare_parser.add_argument(
+        'baseline', type=str, help='The run before: `@prev`, a run or snapshot folder, or a bundle file.'
+    )
+    compare_parser.add_argument(
+        'candidate', type=str, help='The run after: `@last`, a run or snapshot folder, or a bundle file.'
+    )
     compare_parser.add_argument(
         '-f',
         '--format',
@@ -3732,12 +3781,6 @@ def create_parser() -> argparse.ArgumentParser:
         prog='bga',
         description=_start_here()
         + '\nBuildStream Build Efficiency Analyzer - Analyze build traces for efficiency metrics',
-        epilog=(
-            # UX-67: the aliases are listed here rather than registered as
-            # argparse subcommands, because registering them would import
-            # every tool to build the parser - on every `bga analyze`.
-            _tool_help() + "\n\nSee docs/guides/cli.md for detailed usage examples and workflows."
-        ),
         formatter_class=_CommandListHelp,
     )
 
@@ -3746,7 +3789,10 @@ def create_parser() -> argparse.ArgumentParser:
     )
 
     subparsers = parser.add_subparsers(
-        dest='command', metavar='COMMAND', help='Available commands', parser_class=_CompactSubParser
+        dest='command',
+        metavar='COMMAND',
+        help='One of the commands below, listed by what each needs.',
+        parser_class=_CompactSubParser,
     )
     # UX-191: completion offers the aliases too - see
     # `_command_completer`. Attached rather than registered, so the
@@ -3755,6 +3801,16 @@ def create_parser() -> argparse.ArgumentParser:
 
     for _builder in _SUBCOMMAND_BUILDERS:
         _builder(subparsers)
+    # UX-67: the aliases are listed here rather than registered, because registering them would
+    # import every tool to build the parser - on every `bga analyze`.
+    listed = {action.dest: action.help or '' for action in subparsers._choices_actions}
+    from .tools_dispatch import format_tool_help
+
+    parser.epilog = (
+        f"{format_tool_help(listed)}\n"
+        "A name in tools/ is a program of its own: `python3 -m <module>`. Each command's --help opens with\n"
+        "what it needs; docs/guides/cli.md has the whole table, examples and workflows."
+    )
 
     # UX-191: after every subparser exists, so the walk sees all of them.
     _attach_run_completers(parser)
@@ -3768,7 +3824,7 @@ def create_parser() -> argparse.ArgumentParser:
 # `directory` gets aliases for free, and one that invents a new name
 # does not silently half-work.
 _RUN_DIRECTORY_ARGS = ('directory', 'baseline', 'candidate')
-_RUN_DIRECTORY_LIST_ARGS = ('run_dirs', 'baseline_run', 'calibration_dir')
+_RUN_DIRECTORY_LIST_ARGS = ('run_dirs', 'baseline_run', 'calibration_dir', 'history_dir')
 
 # UX-134: the store holds both halves of a capture, so both halves take
 # its names. Kept as a separate tuple because they resolve to a

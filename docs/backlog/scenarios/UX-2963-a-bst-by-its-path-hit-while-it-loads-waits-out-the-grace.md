@@ -1,10 +1,10 @@
 # UX-2963: a `bst` by its path, hit while it loads, waits out the grace
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 269's breaker, 2026-12-23 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 269's breaker, 2026-12-23 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Medium:** `tools/bst_run_wrapped.py` · signal
 
-**Guard:** none — open; `tests/unit/test_a_build_run_through_a_wrapper_script_is_captured.py` is where it goes
+**Guard:** `tests/unit/test_a_build_run_through_a_wrapper_script_is_captured.py`
 
 ## Motivation
 
@@ -22,6 +22,46 @@ surfaces: `_Stop.told_late`, `_Stop.tell` in `tools/bst_run_wrapped.py`
 inputs: the stop before and after `bst` sets its handler; by its path in front and behind; one `bst` and two
 gap: `tell` looks after recorded builds and a direct one; which process of a script is a `bst` is not known
 
+## Decision
+
+```text
+Route:     Just before each stage's signal a stop notes each `bst` in the script's own group that no shim records and that ignores the
+           signal for now. While it waits, each is told alone once it does not ignore it and `HEARD_S` more has passed, as a recorded
+           `bst` is. Under a keeper: its child with the arguments the keeper was given. With an output on a terminal nobody is: main's behaviour.
+Rejected:  A second signal to the whole group: a `bst` that heard the first loses its summary. Every step that ignored SIGINT: round
+           269 dropped it three times for cutting steps main lets finish. A `bst` in a group of its own (`UX-3231`), and a shell that
+           becomes a `bst` after the press: both built, and taken out again after the steward's breaker.
+Files:     tools/bst_run_wrapped.py
+Size:      35
+Guard:     test_a_build_run_through_a_wrapper_script_is_captured.py
+Mutation:  no look; one that heard counts; one in another group; one on a terminal; no `bst` yet; any child of the keeper; its whole group told
+Class:     product (R4)
+Invariant: One counted Ctrl-C is at most one signal of ours to each `bst`, and nobody is told whom the group's signal reached.
+Proof:     "is it a `bst`": an interpreter and the file it runs, in the kernel's `cmdline`. "did it hear": `SigIgn` of that process just before the
+           group's signal. "is it the script's": its session and group.
+```
+
+## Attacks
+
+Round 285's breaker on the design and its prototype; the answer is in the code.
+
+| input | on the prototype | answer |
+|---|---|---|
+| the keeper has passed the signal on, and its `bst` then looks unreached | told twice, summary lost | under a keeper only one that ignored the signal counts |
+| a script that traps SIGINT and starts its next `bst` after the press | the next step cut | only who was there at the press is looked after |
+| a shell script named `bst` under `timeout` | never told: taken for a shim that passes it on | one found by its path is no shim |
+| a daemon the keeper adopted, its oldest child | told | the arguments must match |
+| pass 2: a deaf shell that `exec`s its `bst` 2 s after the press | that next step told | who was no `bst` then counts only if it is one within 1 s |
+| Codex: `trap '' INT; sleep 0.5; exec bst`, a Ctrl-C in the `sleep` | the next step told within that 1 s | only who is a `bst` at the press counts |
+| the steward's: `timeout 600 /path/bst` or `set -m` on a terminal | the SIGINT is a question nobody answers: 9 processes in state T for ever | a `bst` in a group of its own is left as on main, and on a terminal every one (`UX-3231`, `UX-3232`) |
+| the steward's: `trap 'kill -INT $p' INT` before `set -m; bst &` | two SIGINTs | the same |
+| pass 2: `#!/usr/bin/python3 -sP`, as a distribution writes it | not known as a `bst`, the whole grace | one option may stand before the file |
+| the verifier: `timeout 60 gzip -k /srv/bst`, `make -C pkg/bst` under a script that traps INT | stopped, for its argument ends in `/bst` | the program must be an interpreter: `python*`, `pypy*`, `*sh` |
+| the verifier: a shell script `bst` that leads its own group, the real one in it | two SIGINTs | each is told alone, never its group |
+| pass 3: `/path/bst build \| tee f &` under `set -m`; two of them in one group | `tee` ended and real `bst` hung; two SIGINTs | the same |
+| pass 3: `#!python3.13t` | no `bst` | any name that starts with `python` |
+| pass 4: `bga ... 2>err` on a terminal, `trap '' INT; /path/bst build 2>&1` | asked, and 9 processes in state T | nobody is told with either of bga's outputs on a terminal |
+
 ## Required Fix
 
 A `bst` by its path in a script that ignored the stop's SIGINT, or one under a keeper, is told once it hears it, as a recorded one is.
@@ -34,3 +74,31 @@ A script's steps that are no `bst` (`UX-2801`); a direct `bst` (told since `UX-2
 
 A background capture of a script, its `bst` by path loading for 1 s, a stop in that second: exit within 5 s and one SIGINT to `bst`. A
 mutation that drops the second telling reddens it (container).
+
+## Outcome (round 285, 2026-12-24) — 🟢 Done
+
+**Premise:** held.
+
+### The gap and the close, measured
+
+Real BuildStream 2.8.2, 4 CPUs, three elements building; the seconds from the signal to the capture's exit, nothing left in any row:
+
+```text
+                                                                  main                   here
+`bga ... &`, SIGTERM as its `/path/bst build` loads               12.2, 12.2, grace 12   1.6, 1.7
+the same on a terminal, 0.05 and 0.15 s after `bst` appears       8.2, 8.2, grace 8      the same
+`timeout 600 /path/bst build` on a terminal, SIGINT and SIGTERM   6.3, 6.3, grace 6      6.2, 6.2
+```
+
+### Mutations verified red and reverted
+
+| mutation | reddened |
+|---|---|
+| no look before the signal; nobody by path; the keeper itself told | `test_a_bst_hit_while_it_loads_is_told_once_it_hears` |
+| any shell that ignored it told | `test_a_step_that_takes_the_place_of_its_deaf_shell_is_not_told` |
+| one that heard, one in another group, or one on a terminal looked after | `test_a_bst_by_its_path_is_looked_after_only_off_a_terminal` |
+| its whole group told | `test_what_reads_a_bst_that_leads_its_group_is_not_told_with_it` |
+| the option of a `#!` line not skipped; what follows a `-c` taken for the file; any program for an interpreter | `test_a_bst_is_known_by_the_file_its_interpreter_runs` |
+| any child of the keeper told | `test_only_the_keepers_own_command_is_its_bst` |
+
+**Deviation:** on a terminal the grace is waited out as on main (`UX-3232`), and so it is by a shell that becomes a `bst` just after the press.

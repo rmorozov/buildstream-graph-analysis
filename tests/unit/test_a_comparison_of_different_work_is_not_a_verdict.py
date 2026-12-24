@@ -146,5 +146,5 @@ class TestTheRunModeRefusalNamesTheNextStep:
         warm = _run(tmp_path, "warm", [("shell.bst", 1_000_000)], run_mode="incremental")
         result = _bga("compare", str(cold), str(warm))
         assert result.returncode == EXIT_MISMATCHED_RUNS
-        assert "Next: the next snapshot compares incremental against incremental" in result.stderr, result.stderr
-        assert "XDG_CACHE_HOME=$(mktemp -d) bga snapshot -- bst build" in result.stderr
+        assert "Next: the next incremental snapshot pairs with this one" in result.stderr, result.stderr
+        assert "bga snapshot --fresh-cache -- bst build" in result.stderr

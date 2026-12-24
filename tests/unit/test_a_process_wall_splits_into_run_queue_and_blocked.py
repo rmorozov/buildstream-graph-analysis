@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import subprocess
+import warnings
 
 import pytest
 
@@ -200,7 +201,10 @@ def test_a_hundred_short_spinners_all_carry_a_window_that_holds_their_run_and_wa
             assert [each.wait(60) for each in batch] == [3] * 4
     ends = _ends(log)
     words = [each for _, each in ends if each]
-    assert (len(ends), len(words)) == (100, 100), ends
+    moved = [line for line, _ in ends if " sched=moved " in line]  # UX-3084: off the CPU across all eight tries
+    if moved:
+        warnings.warn(f"{len(moved)} of 100 left the CPU at every try", stacklevel=1)
+    assert len(moved) <= 2 and (len(ends), len(words)) == (100, 100 - len(moved)), ends
     assert [each for each in words if each[0] + each[1] > each[2]] == []
     assert sum(each[1] for each in words) > sum(each[0] for each in words) > 0
 
@@ -308,16 +312,20 @@ def test_a_schedstat_that_is_absent_zero_or_malformed_gives_no_words(built, tmp_
         path.write_text(text)
     _done, ends = _run(built, tmp_path / "trace.log", "spin", 0.001, "exit", hook="open.so", T_SCHEDSTAT=path)
     assert [each is not None for _, each in ends] == [words] and " nivcsw=" in ends[0][0], ends
+    assert words or " sched=unread start=" in ends[0][0], "UX-3084: a missing reading says why"
+    general, fast = tracer._parse_event_head(ends[0][0]), tracer._parse_event_head_fast(ends[0][0])
+    assert general == fast and general[7] and tracer._start_word(general[1]), "the reader steps over the word"
 
 
 @pytest.mark.parametrize(("after", "words"), [("12 3 4\n", True), ("12 4 4\n", False), ("12 3 5\n", False)])
 def test_a_wait_or_an_arrival_across_the_clock_read_gives_no_words(built, tmp_path, after, words):
-    """Every second read is the one after the clock, on each of the three tries."""
+    """Every second read is the one after the clock, on each of the eight tries; END says it is that (UX-3084)."""
     (tmp_path / "a").write_text("12 3 4\n")
     (tmp_path / "b").write_text(after)
     paths = {"T_SCHEDSTAT": tmp_path / "a", "T_SCHEDSTAT_B": tmp_path / "b"}
     _done, ends = _run(built, tmp_path / "trace.log", "spin", 0.001, "exit", hook="open.so", **paths)
     assert [each is not None for _, each in ends] == [words], ends
+    assert (" sched=moved start=" in ends[0][0]) is not words, ends
 
 
 def test_a_time_namespace_that_moved_gives_no_words_and_an_absent_one_moves_nothing(built, tmp_path):
@@ -326,6 +334,7 @@ def test_a_time_namespace_that_moved_gives_no_words_and_an_absent_one_moves_noth
     for mode, words in (("spin", True), ("rewrite", False)):
         _done, ends = _run(built, log, mode, 0.001, "exit", path, hook="open.so", T_TIMENS=path)
         assert [each is not None for _, each in ends] == [words], (mode, ends)
+        assert (" sched=other start=" in ends[0][0]) is not words, ends
     done, ends = _run(built, log, "spin", 0.001, "exit", hook="open.so", T_TIMENS=tmp_path / "none", SAY_ERRNO=1)
     assert (done.stdout, ends[0][1] is not None) == ("errno=7\n", True), "the destructor after the hook's reads errno"
 
@@ -434,3 +443,5 @@ def test_an_anonymized_log_reads_back_the_words(tmp_path):
         tmp_path, *(anonymize.tokenize_line(line, b"k" * 32, pmap, allowed, bundle._public_words()) for line in log)
     )
     assert {key: record.get(key) for key in FIELDS} == FIELDS
+    ended = f"{log[-1].split(' argv=')[0]} sched=moved argv=whole cmd=x\n"
+    assert " sched=moved " in anonymize.tokenize_line(ended, b"k" * 32, pmap, allowed, bundle._public_words())

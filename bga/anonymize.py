@@ -807,13 +807,13 @@ _LOG_KEYS = frozenset(
     {
         "pid", "ppid", "inv", "ts", "exit", "utime", "stime", "maxrss_kb", "src", "wall", "monotonic", "argv", "start",
         "cutime", "cstime", "cmaxrss_kb", "inblock", "oublock", "majflt", "minflt", "nvcsw", "nivcsw",
-        "run_ns", "runq_ns", "span_ns", "life_runq_ns",
+        "run_ns", "runq_ns", "span_ns", "life_runq_ns", "sched",
     }
 )  # fmt: skip
 _LOG_WORDS = frozenset(
     {
         "START", "END", "SUCCESS", "FAILURE", "SKIPPED", "STATUS", "INFO", "WARNING", "ERROR", "DEBUG",
-        "wrapper", "bst", "bga", "bga-clocks", "hook", "spine", "none", "unknown",
+        "wrapper", "bst", "bga", "bga-clocks", "hook", "spine", "none", "unknown", "moved", "other",
         "Build", "Loading", "Resolving", "Initializing", "Query", "Staging", "Caching", "Session", "Version",
         "Maximum", "Tasks", "Executing", "command", "elements", "remote", "caches", "cache", "sources",
         "artifact", "Fetch", "Push", "Pipeline", "Total", "Queue", "Cached", "Buildable",

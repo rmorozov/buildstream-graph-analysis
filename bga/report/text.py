@@ -1,5 +1,6 @@
 """Human-readable text/CSV report formatting (Part 37)."""
 
+import shlex
 from typing import Optional
 
 from .. import findings as findings_mod
@@ -377,7 +378,7 @@ def _format_next_steps(result: AnalysisResult) -> list[str]:
     lines = ["Next:"]
     for step in steps:
         lines.append(f"  {step['reason']}")
-        lines.append(f"    {' '.join(step['argv'])}")
+        lines.append(f"    {shlex.join(step['argv'])}")
     return lines + [""]
 
 
@@ -1008,7 +1009,7 @@ def _render_cpu_utilisation_section(result: AnalysisResult, section, by_kind, fu
         if measured_cpu:
             lines.append("CPU Utilisation:")
         else:
-            lines.append("Dispatch Occupancy (no real CPU accounting in this run):")
+            lines.append("Dispatch Occupancy (task slots, not CPU: this run recorded no measured CPU capacity):")
         if util.get('effective_cpus') is not None:
             source = util.get('effective_cpus_source')
             # UX-36: `4.0` measured and `4.0` inferred from a detected
@@ -1022,8 +1023,11 @@ def _render_cpu_utilisation_section(result: AnalysisResult, section, by_kind, fu
         elif not measured_cpu:
             # Previously rendered as `Reconciliation Error: 0.00%`, which
             # implies something was reconciled. Nothing was: I9
-            # reconciliation needs a real CPU measurement.
-            lines.append("  Reconciliation: not performed (I9 needs real CPU accounting, absent here)")
+            # reconciliation needs a measured capacity, not Plane 2's CPU.
+            declared = util.get('effective_cpus_source') == 'declared_cpu_budget'
+            found = "this one is declared" if declared else "this one is inferred"
+            found = "none was recorded" if util.get('effective_cpus') is None else found
+            lines.append(f"  Reconciliation: not performed (it compares against a measured CPU capacity; {found})")
         lines.extend(_render_cpu_utilisation_buckets(util))
         lines.append("")
     return lines

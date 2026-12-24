@@ -394,7 +394,7 @@ def test_a_cpu_no_host_could_run_at_is_refused_not_a_bound_of_nothing(tmp_path, 
     """`o1.bst` at 10**15 CPU-us on a 10 s build closed every spare core: bound 0 against a true 10 s."""
     entry = {"zzz": {"cpu_us": 10**15}} if junk else {"o1.bst": {"cpu_us": 10**15}}
     refusal = unusable(tmp_path, capsys, per_element(**entry), physical=8, logical=8)
-    assert ("outside the graph" if junk else "'o1.bst'") in refusal and "can hold" in refusal
+    assert ("outside the graph" if junk else "gives o1.bst ") in refusal and "can hold" in refusal
 
 
 def test_a_cpu_at_the_wall_times_the_logical_cores_is_kept_and_one_over_is_not(tmp_path, capsys):
@@ -404,7 +404,7 @@ def test_a_cpu_at_the_wall_times_the_logical_cores_is_kept_and_one_over_is_not(t
     assert "moved_bound_refusal" not in whatif(capsys, run, ("x.bst", "h.bst"))
     (tmp_path / "over").mkdir()
     refusal = unusable(tmp_path / "over", capsys, per_element(**{"o1.bst": {"cpu_us": 40 * S + 1}}))
-    assert "'o1.bst'" in refusal and "can hold" in refusal
+    assert "gives o1.bst " in refusal and "can hold" in refusal
 
 
 BUCKET = {"buildstream-build": {"cpu_us": 7 * S}}
@@ -422,7 +422,7 @@ def test_the_unresolved_bucket_may_hold_the_run_wall_times_the_logical_cores_and
 
 def test_a_float_beside_an_integer_too_large_for_one_is_refused_not_raised(tmp_path, capsys):
     refusal = unusable(tmp_path, capsys, per_element(zzz={"cpu_us": 10**400}, yyy={"cpu_us": 1.5}))
-    assert refusal == "Plane 2 cpu_time.per_element holds a number too large to be a CPU time"
+    assert refusal == "Plane 2 holds a number too large to be a CPU time"
 
 
 @pytest.mark.parametrize("sentence", [5, ["a"], {"a": 1}], ids=["int", "list", "dict"])

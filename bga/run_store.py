@@ -43,6 +43,9 @@ CONFIG_NAME = "config"
 # a store one.
 _ALIAS = re.compile(r"^@(last|prev|[0-9TZ-]{4,})$")
 
+# UX-3224: a full stamp as `--list` prints it, written without its `@`.
+_BARE_STAMP = re.compile(r"^\d{8}T\d{6}Z(-\d\d)?$")
+
 # The stamp is the sort key, so it has to sort lexicographically in time
 # order and carry no separator that a shell would need quoting for.
 _STAMP = "%Y%m%dT%H%M%SZ"
@@ -178,6 +181,15 @@ def is_alias(token: str) -> bool:
     return bool(_ALIAS.match(token or ""))
 
 
+def as_alias(token: str, start: Optional[str] = None) -> str:
+    """`@token` where it is a stored run's full stamp and no path of that name exists; else `token`."""
+    if not _BARE_STAMP.match(token or "") or os.path.exists(token):
+        return token
+    project = project_root(start)
+    stored = [os.path.basename(s) for s in list_runs(project)] if project else []
+    return "@" + token if token in stored else token
+
+
 def resolve(token: str, start: Optional[str] = None) -> str:
     """Turn `@last` / `@prev` / `@<stamp-prefix>` into a run directory.
 
@@ -185,6 +197,7 @@ def resolve(token: str, start: Optional[str] = None) -> str:
     can route its positional through this without changing what an
     explicit path means.
     """
+    token = as_alias(token, start)
     if not is_alias(token):
         return token
     return os.path.join(resolve_snapshot(token, start), RUN_SUBDIR)
@@ -198,6 +211,7 @@ def resolve_plane2(token: str, start: Optional[str] = None) -> str:
     directory with another's report. The two functions differ only in
     which file inside the answer they name.
     """
+    token = as_alias(token, start)
     if not is_alias(token):
         return token
     snapshot = resolve_snapshot(token, start)
@@ -218,6 +232,7 @@ def resolve_member(token: str, member: str, start: Optional[str] = None) -> str:
     sentences; any other member is checked for, so a capture that never
     kept it fails by name rather than as a missing path.
     """
+    token = as_alias(token, start)
     if not is_alias(token):
         return token
     if member == RUN_SUBDIR:
@@ -267,15 +282,15 @@ def declared_class(run_dir: str) -> Optional[dict]:
     analyzer, for `_band_sample`'s reason (`UX-296`): selecting a band
     out of a store must not parse one trace per candidate row.
     """
-    return _run_context(run_dir).get("build_class")
+    return run_context(run_dir).get("build_class")
 
 
 def declared_host(run_dir: str) -> Optional[dict]:
     """`UX-1285`: the host manifest this run recorded, or `None` before UX-186."""
-    return _run_context(run_dir).get("host_manifest")
+    return run_context(run_dir).get("host_manifest")
 
 
-def _run_context(run_dir: str) -> dict:
+def run_context(run_dir: str) -> dict:
     for name in ("run-context.json", "run_context.json"):
         path = os.path.join(run_dir, name)
         if os.path.isfile(path):
@@ -353,7 +368,33 @@ def read_resource_profile(snapshot: str) -> dict:
             profile = json.load(handle)
     except (OSError, ValueError):
         return {}
-    return profile if isinstance(profile, dict) else {}
+    if not isinstance(profile, dict):
+        return {}
+    return {key: value for key, value in profile.items() if key not in JOB_SIZE_KEYS}
+
+
+#: UX-3042: what `read_job_sizes` alone reads: a row is listed on every view, and these grow with the project.
+JOB_SIZE_KEYS = ("element_job_sizes", "unsized_binaries", "job_sizes_whole")
+
+
+def read_job_sizes(snapshot: str) -> Optional[tuple[dict, list, bool]]:
+    """UX-3042: each element's `[size_kb, jobs]` rows, the binaries of unknown size, and whether the trace was read whole
+    with its elements told apart. None: this capture never looked, or its file is not one bga wrote."""
+    profile = _json_dict(os.path.join(snapshot, RESOURCE_NAME))
+    sizes, unsized, whole = (profile.get(key) for key in JOB_SIZE_KEYS)
+    if not isinstance(unsized, list) or not all(isinstance(name, str) for name in unsized):
+        return None
+    if not isinstance(sizes, dict) or not all(map(_sizes_and_counts, sizes.values())):
+        return None
+    return sizes, unsized, whole is True
+
+
+def _sizes_and_counts(rows) -> bool:
+    """Largest first, as the fold writes them."""
+    pairs = isinstance(rows, list) and all(
+        isinstance(row, list) and len(row) == 2 and all(type(n) is int and 0 < n < 1 << 53 for n in row) for row in rows
+    )
+    return pairs and rows == sorted(rows, reverse=True)
 
 
 def read_tail(snapshot: str) -> Optional[dict]:
@@ -863,8 +904,9 @@ CAPTURE_LAYOUT = (
         CONDITIONAL,
         None,
         "the two capacity scalars, beside the report so the aggregator "
-        "never opens the big file for them. Absent where the "
-        "report is.",
+        "never opens the big file for them, and the memory sizes of each "
+        "element's large jobs for `bga snapshot --jobserver-fit`. Absent "
+        "where the report is.",
     ),
     (
         f"{STORE_DIRNAME}/{RUNS_DIRNAME}/<stamp>/{HOST_SAMPLES_NAME}",

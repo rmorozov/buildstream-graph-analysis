@@ -92,7 +92,9 @@ beside four such makes four waiting builds had all started within 0.3 to 3.6 s (
 
 Under `--bst-patch jobserver`, a large job that has ended no longer keeps the pool narrow after a quiet spell (`UX-2667`):
 a slot is taken at 4 GiB at most, with room for one job of the largest size seen. A build whose next jobs are larger, or
-several at once, can be killed for memory where it was not before; `--jobserver-slot-memory GIB` raises the 4.
+several at once, can be killed for memory where it was not before; `--jobserver-slot-memory GIB` raises the 4. `bga analyze --plane2`
+says how many of a full build's jobs fit in memory, where not all do, and the flags that hold the pool to it (`UX-3041`).
+`bga snapshot --jobserver-fit`, off by default, sets that number itself from the earlier snapshots of the same command (`UX-3042`).
 
 Under `--jobserver`, a recipe that writes `-j${JOBS}` gets its number back (`UX-3060`): an emptied `JOBS` failed GNOME's
 meson elements, waf and bazel. Ninja's `jobserver_pool.py` runs its command on bga's pool, not on one of its own
@@ -192,6 +194,23 @@ build leaves the earlier capture's files as they were (`UX-2802`, `UX-2803`).
 
 A run whose `buildbox-casd` was slow to stop can be exported with `--anonymize`: the bundle refused the name of that phase
 (`UX-3085`).
+
+`bga snapshot --fresh-cache` captures with an empty cache, and the measure-again steps of a full run carry it, with
+the recorded `bst` options, `--jobserver` and `--jobserver-fit`, so the pair they make is one `bga compare` accepts (`UX-3223`). A
+`run_mode` refusal names the stored run that pairs, or says why none does, and a stamp written without its `@`
+resolves (`UX-3224`). `bga analyze` leads `Next:` with `correlate` where dropping never-read build edges would save
+more than any figure the block states (`UX-3220`). `bga snapshot --help` states the trace flags' defaults
+(`UX-3225`), and the report no longer says a run has no CPU accounting where it prints `LB_cpu` (`UX-3228`).
+
+`bga whatif` and `bga correlate` agree on what they print for the same change. With `--element` and `--drop-edge`
+together, no "0 ms wall" refusal and a `Together:` line (`UX-3229`); where a drop prunes elements, the figure with them
+all still built beside it, `correlate`'s own (`UX-3222`); where a drop saves nothing, the one further fix that makes it
+pay, or that the one probed does not (`UX-3227`). `correlate` prints the `bga whatif --drop-edge` command for its
+restructuring (`UX-3221`), and labels the worth beside `remove notparallel` an upper bound, with the element's CPU over
+the host's cores (`UX-3226`). An hour-long figure in `whatif`'s edge answer reads `2 h 52 min`, not `2.87 h`.
+`correlate`'s restructuring replay, and the `analyze` step that leads with it, now move the edges to runtime-depends
+under `whatif`'s gates, where they waited on build edges alone: printed figures can change on a graph with runtime
+dependencies, or where a build behind a moved edge's successor waits for its predecessor only through it.
 
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1

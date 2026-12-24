@@ -631,6 +631,8 @@ class AnalysisResult:
     # a Plane 2 report is supplied and the capture recorded the host's
     # memory - the arithmetic needs both.
     memory_envelope: dict = field(default_factory=dict)
+    # UX-3041: `bga.slot_memory.advise`'s answer, or None
+    slot_memory: Optional[dict] = None
     # UX-676: cores busy against the capacity the scheduler configured
     # and the cores the host has, plus the windows that violate it.
     # `{available, absence, ...}` - populated from the host CPU series

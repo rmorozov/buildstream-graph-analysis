@@ -103,6 +103,7 @@ its own landing; the class is a name regex.
 Read 2026-12-24 (round 303) on freedesktop-sdk `ab481abc`, one update at a time, on GitHub's 4-vCPU runner: the elements the update
 re-keys were built before and after it, and `bga cutoff` compared the outputs.
 [`cutoff_pair.py`](graph-narrowing/cutoff_pair.py) builds the pair and names the files that moved.
+The commands, refs, element lists and pasted output are in [round 303](../audits/round-303.md).
 
 | Update | Re-keyed | Identical | Skipped by a cutoff | Build work skipped |
 |---|---|---|---|---|

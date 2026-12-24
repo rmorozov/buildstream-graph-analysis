@@ -3,9 +3,9 @@
     python3 docs/design/graph-narrowing/cutoff_share.py CHECKOUT SINCE FILE BASELINE CANDIDATE [FILE BASELINE CANDIDATE ...]
 
 FILE is what each pair of runs moved. An element counts as seen when a pair re-keyed it through its dependencies
-alone, and as held when its output came out identical. An unseen element is drawn at the rate of its kind, or of
-all seen where fewer than FEW of its kind were. Two readings: every element that moved once always moves, and an
-element moves only for commits that touch the FILE it moved for.
+alone, and as held when its output came out identical; an output that was not read is neither. An unseen element is
+drawn at the rate of its kind, or of all seen where fewer than FEW of its kind were. Two readings: every element that
+moved once always moves, and an element moves only for commits that touch the FILE it moved for.
 """
 
 import json
@@ -31,14 +31,20 @@ def spared(names, within=replayer):
 def pairs():
     """`{file: {element: held}}`, each pair as `bga cutoff` reads it."""
     found: dict = {}
+    unread = set()
     for file, baseline, candidate in zip(sys.argv[3::3], sys.argv[4::3], sys.argv[5::3]):
         read = subprocess.run(
             ["bga", "cutoff", baseline, candidate, "-f", "json"], check=True, capture_output=True, text=True
         )
         rows = found.setdefault(file, {})
         for row in json.loads(read.stdout)["cutoff"]["elements"]:
-            if row["cause"] == "dependency" and row["element"] in users:
+            if row["element"] not in users:
+                continue
+            if row["verdict"] == "unknown":
+                unread.add(row["element"])
+            elif row["cause"] == "dependency":
                 rows[row["element"]] = rows.get(row["element"], True) and row["verdict"] == "identical"
+    print(f"re-keyed but not read, left out: {len(unread)} {sorted(unread)}")
     return found
 
 

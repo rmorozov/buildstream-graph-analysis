@@ -1273,13 +1273,9 @@ def _upper_bound(joined: ElementJoin, cores, wall_us) -> str:
     )
 
 
-_UNIT_US = {'ms': 1_000, 's': 1_000_000, 'min': 60_000_000, 'h': 3_600_000_000}
-
-
 def _printed_us(us) -> int:
     """`us` as `qty.duration` prints it, so that printed figures subtract."""
-    words = qty.duration(us).split()
-    return sum(round(float(number) * _UNIT_US[unit]) for number, unit in zip(words[::2], words[1::2]))
+    return qty.as_us(qty.duration(us))
 
 
 def _said_us(us) -> str:

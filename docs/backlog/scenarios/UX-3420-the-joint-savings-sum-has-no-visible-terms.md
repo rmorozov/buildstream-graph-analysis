@@ -63,7 +63,9 @@ In this order: engine.bst (...) -> schema.bst (...) -> net.bst (...)
 The terms are computed in `bga/analyzer.py` beside `sum_of_individual_us`, from the same durations, and held on
 the result: no JSON key is added. `tests/fixtures/with_timeline/analyze.json` regenerated (title and detail).
 
-**Mutations** (guard: 4 tests):
+`--rate`'s priced row says `these 3 together` where a row above is not one of them, or where the card says these.
+
+**Mutations** (guard: 8 tests):
 
 | mutation | red |
 |---|---|
@@ -71,10 +73,13 @@ the result: no JSON key is added. `tests/fixtures/with_timeline/analyze.json` re
 | terms from the longest task, not the sum's durations | 1 failed, 3 passed |
 | the title always `the top` | 1 failed, 3 passed |
 | the terms named again | 1 failed, 3 passed |
+| no further decimal where the rounded terms miss the sum | 1 failed, 4 passed |
+| the priced row's rows not read | 1 failed, 7 passed |
+| the priced row's card not read | 1 failed, 7 passed |
 
 **Against the Decision's example:** the terms carry no element names. A card names an element once (`UX-1266`,
 `test_findings_say_each_thing_once.py`, which the named form reddened), and the order line under the sum names the
-same three in the same order.
+same three in the same order. Where the rounded terms miss the rounded sum, sum and terms take more decimals:
+`2.08 s (1.04 s + 1.04 s)`. 600 random runs, 423 cards with a sum: 129 missed it before, 0 now.
 
-**Surfaces past the Decision's:** `bga/analyzer.py` (the finding has no graph to price one element alone). Each term
-is rounded on its own, so on another run the printed terms can differ from the printed sum by the last digit.
+**Surfaces past the Decision's:** `bga/analyzer.py` (the finding has no graph to price one element alone).

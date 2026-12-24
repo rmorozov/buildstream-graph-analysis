@@ -317,7 +317,11 @@ def _priced_fixes(result: AnalysisResult, findings) -> list[tuple]:
     joint = next((f for f in findings if f.get("id") in ("joint-saving", "slot-saving-ranking")), None)
     together = ((joint or {}).get("evidence") or {}).get("joint_saving_us")
     if together and together > 0:
-        rows.append((f"the top {len((joint or {}).get('elements') or [])} together", together))
+        card = joint or {}
+        elements = card.get('elements') or []
+        # UX-3420: "the top N" only where each row above is one of them, and the card says so too.
+        top = {uid for uid, _ in rows} <= set(elements) and " these " not in card.get('title', '')
+        rows.append((f"{'the top' if top else 'these'} {len(elements)} together", together))
     return rows
 
 

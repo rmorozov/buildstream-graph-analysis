@@ -5,8 +5,10 @@ import re
 import pytest
 
 from bga.analyzer import BuildEfficiencyAnalyzer
-from bga.findings import compute_findings
+from bga.findings import _joint_sum, compute_findings
 from bga.graph.edg import compute_joint_saving
+from bga.report import text as report_text
+from bga.report.text import _priced_fixes
 from tests.fixtures.topologies import _build, _dependency, _element, _span, write_run_dir
 
 S = 1_000_000
@@ -65,6 +67,7 @@ def test_the_tables_first_elements_are_the_top_ones(tmp_path):
     chain = [("a.bst", "b.bst"), ("b.bst", "c.bst")]
     _result, finding, _analyzer = _finding(tmp_path, {"a.bst": 10, "b.bst": 6, "c.bst": 2}, chain)
     assert "is what the top 3 are worth together" in finding["title"]
+    assert _priced_fixes(_result, compute_findings(_result))[-1][0] == "the top 3 together"
 
 
 def test_elements_that_are_not_the_tables_first_are_these(tmp_path):
@@ -75,3 +78,28 @@ def test_elements_that_are_not_the_tables_first_are_these(tmp_path):
     shown = [d["element_uid"] for d in result.signals["critical_path_detail"]]
     assert "b.bst" in finding["elements"] and "b.bst" not in shown, (finding["elements"], shown)
     assert "is what these 3 are worth together" in finding["title"]
+    assert _priced_fixes(result, compute_findings(result))[-1][0] == "these 3 together"
+
+
+def test_terms_whose_rounding_misses_the_sum_take_another_decimal():
+    """Two terms of 1.04 s print `1.0 s` each under a sum of `2.1 s`."""
+    said, terms = _joint_sum(2_080_000, ["a.bst", "b.bst"], [1_040_000, 1_040_000], False)
+    assert (said, terms) == ("2.08 s", " (1.04 s + 1.04 s)")
+    assert _joint_sum(2_000_000, ["a.bst", "b.bst"], [1_000_000, 1_000_000], False) == ("2.0 s", " (1.0 s + 1.0 s)")
+
+
+@pytest.mark.parametrize(
+    ("rows", "title", "said"),
+    [
+        (("a.bst",), "the top 2", "the top 2 together"),
+        (("z.bst",), "the top 2", "these 2 together"),
+        (("a.bst",), "what these 2 are worth", "these 2 together"),
+    ],
+    ids=["its-rows", "other-rows", "the-cards-these"],
+)
+def test_the_priced_row_says_these_under_other_rows(monkeypatch, rows, title, said):
+    actions = [{"element_uid": uid, "saving_us": S} for uid in rows]
+    monkeypatch.setattr(report_text, "compute_headline", lambda *_: {"top_actions": actions})
+    card = {"id": "joint-saving", "title": title, "elements": ["a.bst", "b.bst"]}
+    card["evidence"] = {"joint_saving_us": 2 * S}
+    assert report_text._priced_fixes(None, [card])[-1] == (said, 2 * S)

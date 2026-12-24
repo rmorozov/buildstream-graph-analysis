@@ -2023,14 +2023,21 @@ def _and(names: list[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
-def _joint_terms(elements: list, alone_us: Optional[list], ordered: bool) -> str:
-    """UX-3420: ` (9.0 s + 0 ms + 3.0 s ...)`, what the printed sum of the alone savings adds.
+def _joint_sum(sum_us: int, elements: list, alone_us: Optional[list], ordered: bool) -> tuple[str, str]:
+    """UX-3420: the alone savings' printed sum, and ` (9.0 s + 0 ms + 3.0 s ...)`, what it adds.
 
-    Unnamed, since a card names an element once (UX-1266): the order line below names them in this order."""
+    Where the rounded terms miss the rounded sum, both take more decimals. Unnamed, since a card names an element
+    once (UX-1266): the order line below names them in this order."""
     if not alone_us or len(alone_us) != len(elements):
-        return ""
+        return qty.duration(sum_us), ""
+    figures = (sum_us, *alone_us)
+    said = [qty.duration(us) for us in figures]
+    for places in range(2, 7):
+        if qty.as_us(said[0]) == sum(map(qty.as_us, said[1:])):
+            break
+        said = [f"{us / 1e6:.{places}f} s" for us in figures]
     below = ", in the order below" if ordered else ""
-    return f" ({' + '.join(qty.duration(us) for us in alone_us)}{below})"
+    return said[0], f" ({' + '.join(said[1:])}{below})"
 
 
 def _outlook_findings(result: AnalysisResult) -> list[dict]:
@@ -2050,14 +2057,14 @@ def _outlook_findings(result: AnalysisResult) -> list[dict]:
         joint_us = joint['joint_saving_us']
         sum_us = joint.get('sum_of_individual_us') or 0
         kind = joint.get('relation') or ('add' if joint.get('savings_add') else 'overlap')
-        terms = _joint_terms(joint['elements'], getattr(result, 'joint_alone_us', None), ordered)
+        added, terms = _joint_sum(sum_us, joint['elements'], getattr(result, 'joint_alone_us', None), ordered)
         if kind == 'add':
             relation = (
                 "exactly the sum of their individual savings, so they are separate pieces of work that do not overlap"
             )
         elif kind == 'overlap':
             relation = (
-                f"less than the {qty.duration(sum_us)} their individual savings add up "
+                f"less than the {added} their individual savings add up "
                 f"to{terms} — fixing one makes the others worth less"
             )
         else:
@@ -2067,10 +2074,10 @@ def _outlook_findings(result: AnalysisResult) -> list[dict]:
             earlier = elements[: elements.index(later[0])] or elements[:1]
             relation = (
                 # UX-1266: the order line names each element; a card names one once.
-                f"more than the {qty.duration(sum_us)} alone{terms}: "
+                f"more than the {added} alone{terms}: "
                 + ("a later step pays off only once the earlier ones are done" if marked else "together they compound")
                 if ordered
-                else f"more than the {qty.duration(sum_us)} alone{terms}: {_and(later)} "
+                else f"more than the {added} alone{terms}: {_and(later)} "
                 f"{'pays' if len(later) == 1 else 'pay'} off after {_and(earlier)}"
             )
         order = " -> ".join(

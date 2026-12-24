@@ -1450,7 +1450,15 @@ _WHATIF_HINTS = {
         "description": "With `--drop-edge`: one replay without the edges, pruning what only they pulled in.",
         "properties": {
             "projected": {
-                "properties": {**{k: {QUANTITY: "duration_us", "description": d} for k, d in _EU}, **_EDGE_BOUND}
+                "properties": {
+                    **{k: {QUANTITY: "duration_us", "description": d} for k, d in _EU},
+                    **_EDGE_BOUND,
+                    "unfixed_makespan_us": {
+                        QUANTITY: "duration_us",
+                        "description": "With `--element` only: the same replay with nothing fixed and no edge "
+                        "dropped. Set against the replay with both, it is what the fixes and the drop save together.",
+                    },
+                }
             }
         },
     },

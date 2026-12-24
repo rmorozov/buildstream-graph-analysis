@@ -17,6 +17,7 @@ from typing import Optional
 
 from . import shown as qty
 from .ingest.models import TaskKind
+from .plural import plural
 
 CONVENTION = (
     "A replay over this run's measured durations and builders with the edge removed and every element "
@@ -179,30 +180,34 @@ def _cpu_shape_refusal(native_report) -> Optional[str]:
     return None
 
 
+def _cpu_words(cpu_us) -> str:
+    """A CPU time as a duration; one no duration can hold, as its digits."""
+    return qty.duration(cpu_us) if cpu_us < 10**18 else f"{_shown(cpu_us)} microseconds"
+
+
 def _cpu_plausibility_refusal(per, tasks, graph, cores) -> Optional[str]:
     wall, known = _build_walls(tasks), _known(graph)
     run_wall = max((t.finish_us for t in tasks), default=0) - min((t.start_us for t in tasks), default=0)
+    on = f"on {plural(cores, 'core')} can hold"
     try:
         for uid, entry in per.items():
             if uid in known and uid in wall and (entry.get("cpu_us") or 0) > wall[uid] * cores:
                 return (
-                    f"Plane 2 cpu_time.per_element[{uid!r}].cpu_us is {_shown(entry['cpu_us'])}, more than its "
-                    f"{qty.duration(wall[uid])} wall on {cores} cores can hold"
+                    f"Plane 2 gives {uid} {_cpu_words(entry['cpu_us'])} of CPU, "
+                    f"more than its {qty.duration(wall[uid])} wall {on}"
                 )
         bucket = sum((e.get("cpu_us") or 0) for k, e in per.items() if k not in known)
+        outside = "Plane 2 gives names outside the graph"
         spread = _unattributed_wall(tasks, per)
         if spread and bucket > spread * cores:
             return (
-                f"Plane 2 cpu_time.per_element entries outside the graph hold {_shown(bucket)} CPU-us, more than the "
-                f"{qty.duration(spread)} of builds with no entry of their own can hold on {cores} cores"
+                f"{outside} {_cpu_words(bucket)} of CPU, more than the {qty.duration(spread)} "
+                f"of builds with no entry of their own {on}"
             )
         if bucket > run_wall * cores:
-            return (
-                f"Plane 2 cpu_time.per_element entries outside the graph hold {_shown(bucket)} CPU-us, more than the run's "
-                f"{qty.duration(run_wall)} wall on {cores} cores can hold"
-            )
+            return f"{outside} {_cpu_words(bucket)} of CPU, more than the run's {qty.duration(run_wall)} wall {on}"
     except OverflowError:
-        return "Plane 2 cpu_time.per_element holds a number too large to be a CPU time"
+        return "Plane 2 holds a number too large to be a CPU time"
     return None
 
 
@@ -253,24 +258,43 @@ def _cpu_rates(tasks, graph, native_report):
     return rate, coverage
 
 
-def moved_bound(tasks, cores, rate, kept, after) -> dict:
+def _waiting(builds, fixed):
+    """`key -> ` the tasks a build waits on, a `fixed` build read through to its own."""
+    seen: dict[str, set] = {}
+
+    def waits_on(key) -> set:
+        if key not in seen:
+            seen[key] = set()
+            for dep in builds[key].dependencies:
+                through = dep in builds and builds[dep].task_key.element_uid in fixed
+                seen[key] |= waits_on(dep) if through else {dep}
+        return seen[key]
+
+    return waits_on
+
+
+def moved_bound(tasks, cores, rate, replays, fixed=frozenset()) -> dict:
     """The moved head-time that fits beside the others on `cores`, summed over the moved heads.
 
     A head is a build that starts earlier in `after` than in `kept` (the removed-only replay) by more than its
     dependencies' own move explains; its window is that displacement from its new start, filled beside `kept`'s
     other builds, and the bound is the sum of every head's. Windows that overlap cannot be summed: `overlap` names
     the heads, and a head with no measured CPU rate (zero rate) is listed in `unmeasured`, never priced.
+    A `fixed` build runs no CPU, so it is no head and its own dependencies explain its successors' move.
     """
     from .floors.cpu import headroom_us
 
+    kept, after = replays
     builds = {str(t.task_key): t for t in tasks if t.task_key.task_kind == TaskKind.BUILD}
     was = {s.task_key: (s.start_us, s.finish_us) for s in kept.scheduled_tasks if s.task_key in builds}
     now = {s.task_key: (s.start_us, s.finish_us) for s in after.scheduled_tasks if s.task_key in was}
     ended_was = {s.task_key: s.finish_us for s in kept.scheduled_tasks}
     ended_now = {s.task_key: s.finish_us for s in after.scheduled_tasks}
 
+    waits_on = _waiting(builds, fixed)
+
     def own_move(key) -> int:
-        deps = builds[key].dependencies
+        deps = waits_on(key)
         explained = max((ended_was.get(d, 0) for d in deps), default=0) - max(
             (ended_now.get(d, 0) for d in deps), default=0
         )
@@ -278,7 +302,9 @@ def moved_bound(tasks, cores, rate, kept, after) -> dict:
 
     windows = {}
     for head in sorted(was):
-        if head in now and now[head][0] < was[head][0] and own_move(head) > 0:
+        if builds[head].task_key.element_uid in fixed or head not in now:
+            continue
+        if now[head][0] < was[head][0] and own_move(head) > 0:
             windows[head] = (now[head][0], now[head][0] + own_move(head))
     out = {"total": 0.0, "head": None, "unmeasured": [], "overlap": []}
     best, spans = 0.0, []
@@ -299,11 +325,15 @@ def moved_bound(tasks, cores, rate, kept, after) -> dict:
     return out
 
 
-def _bounded(tasks, graph, run_context, native_report, replays) -> dict:
-    """`replays` = (removed-only, after, moved_us): the moved part's bound, or `None` - unbounded by host capacity."""
+def _bounded(walls, graph, run_context, native_report, moving) -> dict:
+    """The moved part's bound, or `None` - unbounded by host capacity.
+
+    `moving` = (the tasks with `fixed` builds instant, `fixed`, removed-only, after, moved_us). CPU is judged
+    against `walls`, the run's own tasks.
+    """
     from .floors.cpu import physical_cores
 
-    kept, after, moved_us = replays
+    gated, fixed, kept, after, moved_us = moving
     cores, source = physical_cores(run_context)
     out = {"moved_bound_us": None, "moved_bound_cores": cores, "moved_bound_cores_source": source}
     if cores is not None and not _number(cores):
@@ -312,13 +342,13 @@ def _bounded(tasks, graph, run_context, native_report, replays) -> dict:
         )
         return out
     cap = _cores_cap(run_context, cores)
-    refusal = (native_report or {}).get("plane2_refusal") or cpu_section_refusal(native_report, tasks, graph, cap)
+    refusal = (native_report or {}).get("plane2_refusal") or cpu_section_refusal(native_report, walls, graph, cap)
     if refusal:
         out["moved_bound_refusal"] = str(refusal)
         return out
-    rate, coverage = _cpu_rates(tasks, graph, native_report)
+    rate, coverage = _cpu_rates(walls, graph, native_report)
     if rate is not None and cores:
-        found = moved_bound(tasks, cores, rate, kept, after)
+        found = moved_bound(gated, cores, rate, (kept, after), fixed)
         unmeasured, overlap = found["unmeasured"], found["overlap"]
         measured = int(min(moved_us, found["total"]))
         out.update(
@@ -353,6 +383,10 @@ def project(graph, scheduler, edges, fixed=(), native_report=None) -> Optional[d
     before = ReplayScheduler(list(gated), run_context).replay(capacities).makespan_us
     kept = removed_only(gated, run_context, pruned, capacities)
     after = ReplayScheduler(without_edges(gated, sorted(lost), pruned), run_context).replay(capacities)
+    walls, joint = gated, {}
+    if fixed:
+        walls = _gated(scheduler.tasks, before_pairs, set())
+        joint["unfixed_makespan_us"] = int(ReplayScheduler(walls, run_context).replay(capacities).makespan_us)
     saving = max(0, before - after.makespan_us)
     removed_us = max(0, before - kept.makespan_us)
     moved_us = max(0, saving - removed_us)
@@ -362,7 +396,8 @@ def project(graph, scheduler, edges, fixed=(), native_report=None) -> Optional[d
         "saving_us": int(saving),
         "removed_us": int(removed_us),
         "moved_us": int(moved_us),
-        **_bounded(gated, graph, run_context, native_report, (kept, after, moved_us)),
+        **_bounded(walls, graph, run_context, native_report, (gated, frozenset(fixed), kept, after, moved_us)),
+        **joint,
         "elements_before": len(before_set),
         "elements_after": len(after_set),
         "pruned": sorted(pruned),
@@ -732,6 +767,16 @@ def _share(us: int, before: int) -> str:
     return f" ({-us / before:.1%})" if before and us else ""
 
 
+def _together_line(projected: dict) -> list[str]:
+    """The fixes and the drop as one change, against the run with neither (UX-3229)."""
+    base, after = projected.get("unfixed_makespan_us"), projected["makespan_after_us"]
+    if base is None:
+        return []
+    saved = base - after
+    change = f"{_hours(saved)} saved" if saved >= 0 else f"{_hours(-saved)} longer"
+    return [f"  Together: {_hours(base)} -> {_hours(after)}{_share(saved, base)}, {change}."]
+
+
 def _split_lines(projected: dict, before: int) -> list[str]:
     """Work removed beside work moved, and what bounds the moved part."""
     from .floors.cpu import HEADROOM_ASSUMPTIONS
@@ -803,5 +848,6 @@ def render(document: dict) -> list[str]:
             f"  Elements in the target's closure: {projected['elements_before']} -> {projected['elements_after']}"
             + (f"; pruned {len(pruned)}: {', '.join(pruned)}" if pruned else "")
         )
+        lines.extend(_together_line(projected))
         lines.append(f"  {edges['convention']}")
     return lines

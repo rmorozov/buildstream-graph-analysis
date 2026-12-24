@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Found by:** the agent-skills outsider walk, 2026-12-24, main afdd942fc, examples/06 (/mnt/project-files/agent-skills-walk-2026-12-24/) | **Serves:** R1, R3 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_whatif_joins_an_element_and_an_edge.py
 
 ## Motivation
 
@@ -50,3 +50,34 @@ The refusal of a capture whose CPU is impossible.
 
 On the macro_micro fixture with Plane 2, core and an edge together project without a refusal, and the text gives one
 joint saving; a planted impossible `cpu_us` is still refused. Each mutation reddens its case.
+
+## Outcome
+
+Gap, base 185e2ed3d, macro_micro as a store keeps it, `whatif RUN --element core.bst --drop-edge lib-a.bst lib-b.bst`:
+
+```text
+  Replayed makespan with the fixes above: 31.1 s -> 28.1 s (-9.6%); observed wall 46.1 s
+  The moved part is unbounded by host capacity: Plane 2 cpu_time.per_element['core.bst'].cpu_us is 16431740, more than its 0 ms wall on 4 cores can hold.
+```
+
+Close, same command:
+
+```text
+  Replayed makespan with the fixes above: 31.1 s -> 28.1 s (-9.6%); observed wall 46.1 s
+  Moved part bounded by spare CPU: at most 3.0 s (-9.6%) on 4 logical cores (physical unknown), head lib-b.bst; ...
+  Together: 43.2 s -> 28.1 s (-34.8%), 15.1 s saved.
+```
+
+A planted `cpu_us` of 999 s is still refused: `Plane 2 gives core.bst 16.6 min of CPU, more than its 19.1 s wall on 4 cores can hold`.
+
+| mutation | reddened | run |
+|---|---|---|
+| refusal judged on the gated tasks | joint, fixed head, refusal beside an element | 3 failed, 3 passed |
+| fixed heads not skipped | fixed head | 1 failed, 5 passed |
+| Together line not printed | joint | 1 failed, 5 passed |
+| plausibility check removed | both refusal cases | 2 failed, 4 passed |
+| a fixed dependency not read through | fixed head | 1 failed, 5 passed |
+
+Deviations: a fixed build is also read through when a successor's own move is judged. Skipping the head alone
+let its end explain the successor's move, leaving no head and `at most 0 ms` beside 3.0 s moved.
+The overflow refusal is now `Plane 2 holds a number too large to be a CPU time`.

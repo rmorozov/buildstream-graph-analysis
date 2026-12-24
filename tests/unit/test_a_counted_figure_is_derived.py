@@ -412,7 +412,6 @@ HISTORICAL = {
         "docs/design/architecture.md",
         "All six questions",
     ): "UX-312's review entry, dated 2026-08-26: the library had six",
-    ("docs/design/directions.md", "four of six canned queries"): "round 43's review of those same six",
     ("docs/design/styleguide.md", "thirteen queries"): "styleguide 4d, headed '(round 58)' - and the next clause, that "
     "the page fills all three with `core.bst`, is what UX-369 fixed",
     ("bga/viewer/questions.js", "all six queries"): "UX-210 to UX-308, the rounds that comment is about",

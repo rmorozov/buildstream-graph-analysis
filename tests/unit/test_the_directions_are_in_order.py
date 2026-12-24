@@ -1,4 +1,7 @@
-"""UX-1293: `directions.md`'s `##` headings are its Directions, in numeric order, and nothing else."""
+"""UX-1293: `directions.md`'s `##` headings are its Directions, in numeric order, and nothing else.
+
+`UX-3340`: and the page stays short, its map lists each Direction once, and each one's argument is kept.
+"""
 
 import pathlib
 import re
@@ -6,6 +9,9 @@ import re
 REPO = pathlib.Path(__file__).resolve().parents[2]
 DIRECTIONS = REPO / "docs/design/directions.md"
 HISTORY = REPO / "docs/audits/directions-history.md"
+ARGUMENTS = REPO / "docs/audits/directions-arguments.md"
+#: Words, not lines: a table row and a wrapped paragraph count alike. The longest is Direction 20's.
+SECTION_WORDS = 450
 
 
 def _headings():
@@ -33,3 +39,29 @@ def test_the_history_holds_the_chapters_that_left():
     text = HISTORY.read_text(encoding="utf-8")
     for heading in ("## Round history", "## Verification Log", "## Implementation status"):
         assert heading in text, f"{HISTORY.name} lost {heading!r}"
+
+
+def _sections():
+    """`{number: section text}`, from the headings the order guard reads."""
+    text = DIRECTIONS.read_text(encoding="utf-8")
+    parts = re.split(r"^## Direction (\d+):", text, flags=re.M)
+    return {int(n): body for n, body in zip(parts[1::2], parts[2::2])}
+
+
+def test_no_section_grows_back_into_its_argument():
+    long = {n: len(body.split()) for n, body in _sections().items() if len(body.split()) > SECTION_WORDS}
+    assert long == {}, (
+        f"Direction(s) over {SECTION_WORDS} words: {long} - keep the decision here and move the argument to a page of its own"
+    )
+
+
+def test_the_map_lists_every_direction_once():
+    preamble = DIRECTIONS.read_text(encoding="utf-8").split("\n## ", 1)[0]
+    listed = [int(n) for n in re.findall(r"^\|[^|]*\| (\d+) \|", preamble, re.M)]
+    assert sorted(listed) == sorted(_sections()), f"the map lists {sorted(listed)}"
+
+
+def test_the_arguments_that_left_are_still_kept():
+    kept = {int(n) for n in re.findall(r"^## Direction (\d+):", ARGUMENTS.read_text(encoding="utf-8"), re.M)}
+    assert kept == set(range(1, 22)), sorted(kept)
+    assert ARGUMENTS.name in DIRECTIONS.read_text(encoding="utf-8").split("\n## ", 1)[0]

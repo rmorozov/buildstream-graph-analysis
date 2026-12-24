@@ -21,6 +21,7 @@ from bga.plural import plural
 
 from .bst_run_wrapped import is_bst_command
 from .bst_show_beside import _config_path, _option_values, _yaml_file
+from .process_tree import quiet_start
 
 DEADLINE_S = 2.0
 SERVICES = ("execution-service", "storage-service", "action-cache-service")
@@ -157,7 +158,7 @@ def look(project_dir: str = ".", cmd: Optional[list] = None, environ=None) -> Op
     urls = {node["url"] for _, node in found}
     threads = [threading.Thread(target=one, args=(url,), daemon=True) for url in urls]
     for thread in threads:
-        thread.start()
+        quiet_start(thread)
     end = time.monotonic() + DEADLINE_S + 0.5  # a name lookup and a slow writer have none of their own
     for thread in threads:
         thread.join(max(end - time.monotonic(), 0))

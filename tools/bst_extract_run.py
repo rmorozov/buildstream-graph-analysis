@@ -644,6 +644,10 @@ def _check_project_refs_strict(project_dir: str):
     return project_refs_path.read_bytes()
 
 
+#: UX-3020: every file `extract_run` writes in its directory.
+RUN_FILES = ("graph.json", "trace.json", "run-context.json", "sources.json")
+
+
 def extract_run(
     project_dir: str,
     log_path: str,

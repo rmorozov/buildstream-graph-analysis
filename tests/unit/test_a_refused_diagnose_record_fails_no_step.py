@@ -78,20 +78,19 @@ def test_a_stderr_with_no_reader_ends_the_step_as_without_diagnose(tmp_path, lon
     assert codes[0] == codes[1] != 0
 
 
-@pytest.mark.parametrize("stderr", ["full", "closed", "both"])
-def test_a_stderr_that_refuses_costs_the_step_nothing_more(tmp_path, long, stderr):
-    redirect = {"full": "2>/dev/full", "closed": "2>&-", "both": "1>&- 2>&-"}[stderr]
+@pytest.mark.parametrize("redirect", ["2>/dev/full", "2>&-", "1>&- 2>&-"])
+def test_a_stderr_that_refuses_costs_the_step_nothing_more(tmp_path, long, redirect):
     argv = ["sh", "-c", f'"$@" {redirect}', "sh", *_argv(long, tmp_path / "record")]
     done = subprocess.run(argv, capture_output=True, text=True, timeout=60)
     alone = subprocess.run(["sh", "-c", f'"$@" {redirect}', "sh", long], capture_output=True, text=True, timeout=60)
     assert (done.returncode, done.stdout) == (alone.returncode, alone.stdout)
 
 
-@pytest.mark.parametrize("closed", ["2>&-", "0<&- 1>&- 2>&-"])
-def test_a_step_that_fails_on_its_closed_stderr_still_fails(tmp_path, step, closed):
+@pytest.mark.parametrize("redirect", ["2>&-", "0<&- 1>&- 2>&-"])
+def test_a_step_that_fails_on_its_closed_stderr_still_fails(tmp_path, step, redirect):
     with open(step, "w") as text:
         text.write("#!/bin/sh\necho hi >&2 && exit 0\nexit 9\n")
-    argv = ["sh", "-c", f'"$@" {closed}', "sh", *_argv(step, tmp_path / "record")]
+    argv = ["sh", "-c", f'"$@" {redirect}', "sh", *_argv(step, tmp_path / "record")]
     assert subprocess.run(argv, capture_output=True, timeout=60).returncode == 9
 
 

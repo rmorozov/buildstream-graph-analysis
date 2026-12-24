@@ -463,12 +463,12 @@ def follow_sandbox_roots(
     for line in complete.split(b"\n"):
         try:
             row = json.loads(line.decode("utf-8", "surrogateescape"))
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if not isinstance(row, dict) or not isinstance(row.get(pid_key), int):
             continue
         element = row.get(element_key) or unnamed
-        if element:
+        if isinstance(element, str):  # UX-1976: a sandbox can write a row
             roots[row[pid_key]] = element
     return roots, offset + len(complete)
 

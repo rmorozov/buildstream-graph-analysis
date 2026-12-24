@@ -17,12 +17,18 @@ from tools.native_trace import bwrap_shim, recc_cost
 LOGS = pathlib.Path(__file__).resolve().parents[1] / "fixtures" / "recc_logs"
 CC1 = "/usr/libexec/gcc/x86_64-linux-gnu/13/cc1"
 EL = "e1.bst"
-BLOCK_HIT = "recc.action_cache_hit:1|c\nrecc.compiler_deps:9|ms\nrecc.download_blobs:1|ms\ndigest.buildbox_thread_pool_queue_size:0|g\n"
-BLOCK_MISS = (
-    "recc.action_cache_miss:1|c\nrecc.compiler_deps:90|ms\nrecc.execute_local_with_action_result:104|ms\n"
+BLOCK_HIT = (
+    "recc.action_cache_hit:1|c\nrecc.input_size_bytes:531|c\nrecc.compiler_deps:9|ms\nrecc.download_blobs:1|ms\n"
     "digest.buildbox_thread_pool_queue_size:0|g\n"
 )
-BLOCK_REMOTE = "recc.action_cache_miss:1|c\nrecc.compiler_deps:68|ms\nrecc.execute_remote_with_action_result:68|ms\n"
+BLOCK_MISS = (
+    "recc.action_cache_miss:1|c\nrecc.input_size_bytes:531|c\nrecc.compiler_deps:90|ms\n"
+    "recc.execute_local_with_action_result:104|ms\ndigest.buildbox_thread_pool_queue_size:0|g\n"
+)
+BLOCK_REMOTE = (
+    "recc.action_cache_miss:1|c\nrecc.input_size_bytes:531|c\nrecc.compiler_deps:68|ms\n"
+    "recc.execute_remote_with_action_result:68|ms\n"
+)
 
 
 def _log(tmp_path, procs, name="plane2.log"):
@@ -47,7 +53,8 @@ def _invocation(tmp_path, **fields):
 def _statsd(tmp_path, nonce, text):
     bind = tmp_path / "bind"
     bind.mkdir(exist_ok=True)
-    (bind / f"recc-{nonce}.statsd").write_text(text)
+    (bind / nonce).mkdir(exist_ok=True)
+    (bind / nonce / "recc.statsd").write_text(text)
     return str(bind)
 
 
@@ -207,40 +214,44 @@ def test_a_conftest_link_under_cc_is_a_passthrough_not_a_miss(tmp_path):
 def test_the_metrics_file_is_redirected_only_where_the_sandbox_already_names_one():
     """Attack 1: never add a destination; UDP beside a file exits recc with 100."""
     env = ["--setenv", "RECC_ENABLE_METRICS", "1"]
-    plan = bwrap_shim.recc_metrics_plan([*env, "--setenv", "RECC_METRICS_FILE", "/x/m"], "/tmp/.bst", 77, True)
-    assert plan["mode"] == "file" and plan["file"].startswith("/tmp/.bst/recc-77-") and plan["file"].endswith(".statsd")
+    plan = bwrap_shim.recc_metrics_plan([*env, "--setenv", "RECC_METRICS_FILE", "/x/m"], "/tmp/.bst", 77, "/run/recc")
+    assert plan["mode"] == "file" and plan["file"] == (
+        f"/run/recc/{plan['nonce']}/recc.statsd",
+        "/tmp/.bst-recc/recc.statsd",
+    )
     assert plan["keys"] == "RECC_ENABLE_METRICS,RECC_METRICS_FILE"
     udp = [*env, "--setenv", "RECC_METRICS_FILE", "/x/m", "--setenv", "RECC_METRICS_UDP_SERVER", "127.0.0.1:8125"]
-    assert bwrap_shim.recc_metrics_plan(udp, "/tmp/.bst", 77, True)["file"] is None
-    assert bwrap_shim.recc_metrics_plan(udp, "/tmp/.bst", 77, True)["mode"] == "udp"
-    stderr = bwrap_shim.recc_metrics_plan(env, "/tmp/.bst", 77, True)
+    assert bwrap_shim.recc_metrics_plan(udp, "/tmp/.bst", 77, "/run/recc")["file"] is None
+    assert bwrap_shim.recc_metrics_plan(udp, "/tmp/.bst", 77, "/run/recc")["mode"] == "udp"
+    stderr = bwrap_shim.recc_metrics_plan(env, "/tmp/.bst", 77, "/run/recc")
     assert stderr["mode"] == "stderr" and stderr["file"] is None
-    off = bwrap_shim.recc_metrics_plan(["--setenv", "RECC_METRICS_FILE", "/x/m"], "/tmp/.bst", 77, True)
+    off = bwrap_shim.recc_metrics_plan(["--setenv", "RECC_METRICS_FILE", "/x/m"], "/tmp/.bst", 77, "/run/recc")
     assert off["mode"] == "off" and off["file"] is None
-    assert bwrap_shim.recc_metrics_plan(["--setenv", "PATH", "/bin"], "/tmp/.bst", 77, True) == {
+    assert bwrap_shim.recc_metrics_plan(["--setenv", "PATH", "/bin"], "/tmp/.bst", 77, "/run/recc") == {
         "mode": None, "nonce": None, "file": None, "keys": None
     }  # fmt: skip
 
 
 def test_the_injected_setenv_comes_after_buildstreams_so_the_capture_path_wins():
     opts = ["--setenv", "RECC_ENABLE_METRICS", "1", "--setenv", "RECC_METRICS_FILE", "/x/m", "/bin/sh", "-c", "true"]
-    plan = bwrap_shim.recc_metrics_plan(opts[:6], "/tmp/.bst", 5, True)
+    plan = bwrap_shim.recc_metrics_plan(opts[:6], "/tmp/.bst", 5, "/run/recc")
     argv = bwrap_shim.build_shim_argv(
         "/usr/bin/bwrap", opts, "/tmp/b", "/tmp/.bst", "/tmp/hook.so", "/tmp/.bst/trace.log",
         recc_metrics_file=plan["file"],
     )  # fmt: skip
     last = [i for i, word in enumerate(argv) if word == "RECC_METRICS_FILE"][-1]
-    assert argv[last + 1] == plan["file"] and argv.index("/bin/sh") > last
+    assert argv[last + 1] == plan["file"][1] and argv.index("/bin/sh") > last
+    assert argv[last - 4 : last - 1] == ["--bind", *(os.path.dirname(path) for path in plan["file"])]
     bare = bwrap_shim.build_shim_argv("/usr/bin/bwrap", opts[:4] + opts[6:], "/tmp/b", "/tmp/.bst", "/h.so", "/l")
     assert "RECC_METRICS_FILE" not in bare
 
 
 def test_two_sandboxes_with_one_shim_pid_name_two_files():
     first = bwrap_shim.recc_metrics_plan(
-        ["--setenv", "RECC_ENABLE_METRICS", "1", "--setenv", "RECC_METRICS_FILE", "m"], "/b", 9, True
+        ["--setenv", "RECC_ENABLE_METRICS", "1", "--setenv", "RECC_METRICS_FILE", "m"], "/b", 9, "/run/recc"
     )
     second = bwrap_shim.recc_metrics_plan(
-        ["--setenv", "RECC_ENABLE_METRICS", "1", "--setenv", "RECC_METRICS_FILE", "m"], "/b", 9, True
+        ["--setenv", "RECC_ENABLE_METRICS", "1", "--setenv", "RECC_METRICS_FILE", "m"], "/b", 9, "/run/recc"
     )
     assert first["file"] != second["file"] and first["nonce"].startswith("9-")
 
@@ -343,19 +354,29 @@ def test_a_stale_sidecar_is_removed_when_a_capture_wrote_no_statsd(tmp_path):
 def test_the_record_row_of_a_sandbox_without_recc_is_unchanged(tmp_path):
     log = tmp_path / "inv.jsonl"
     bwrap_shim.record_invocation(str(log), 5, "a.bst", recc_metrics=None, recc_nonce=None, recc_keys=None)
-    assert set(json.loads(log.read_text())) == {"invocation_id", "started_at", "dir_tag", "spine_traced"}
+    assert set(json.loads(log.read_text())) == {
+        "invocation_id",
+        "started_at",
+        "started_monotonic",
+        "dir_tag",
+        "spine_traced",
+    }
 
 
 def test_a_report_with_recc_blocks_has_no_disclosure_gaps(tmp_path):
     from bga import disclosure
 
-    bind = _statsd(tmp_path, "7-1", BLOCK_MISS + "recc.action_cache_miss:1|c\n")
+    bind = _statsd(tmp_path, "7-1", BLOCK_MISS + BLOCK_HIT)
     inv = _invocation(tmp_path, recc_metrics="file", recc_nonce="7-1", recc_keys="RECC_ENABLE_METRICS")
     recc_cost.write_sidecar(bind, inv, tracer.regular_file)
     report = tracer.load_and_summarize(_log(tmp_path, _hit(100, 1) + _miss(200, 3)), invocation_log_path=inv)
     other = tracer.load_and_summarize(_log(tmp_path, _hit(100, 1), "b.log"))
     assert report["recc"][EL]["metrics"] and other["recc"][EL]["metrics"] is None
+    recc_cost.write_sidecar(_statsd(tmp_path, "7-1", BLOCK_MISS), inv, tracer.regular_file)
+    short = tracer.load_and_summarize(_log(tmp_path, _hit(100, 1) + _miss(200, 3)), invocation_log_path=inv)
+    assert short["recc"][EL]["metrics_partial"]
     assert disclosure.gaps("plane2.json", "plane2/v3", [report]) == []
+    assert disclosure.gaps("plane2.json", "plane2/v3", [short]) == []
     assert disclosure.gaps("plane2.json", "plane2/v3", [other]) == []
 
 
@@ -395,21 +416,24 @@ def test_recc_behind_the_loader_with_a_cc_shell_shim_child_reads_hit_and_miss(tm
 
 
 def test_a_link_or_fifo_in_a_statsd_files_place_is_skipped_not_followed(tmp_path):
-    """The bind dir is the sandbox's: `recc-1-1.statsd` may be a link to a host file or a FIFO nobody writes."""
+    """The directory is the sandbox's: `recc.statsd` may be a link to a host file or a FIFO nobody writes."""
     outside = tmp_path / "host.txt"
     outside.write_text(BLOCK_HIT)
     bind = tmp_path / "bind"
-    bind.mkdir()
-    (bind / "recc-1-1.statsd").symlink_to(outside)
-    os.mkfifo(bind / "recc-2-2.statsd")
-    (bind / "recc-3-3.statsd").write_text(BLOCK_MISS)
+    _statsd(tmp_path, "3-3", BLOCK_MISS)
+    (bind / "1-1").mkdir()
+    (bind / "1-1" / "recc.statsd").symlink_to(outside)
+    (bind / "2-2").mkdir()
+    os.mkfifo(bind / "2-2" / "recc.statsd")
     inv = _invocation(tmp_path)
     assert recc_cost.write_sidecar(str(bind), inv, tracer.regular_file) == 1
     assert [row["nonce"] for row in recc_cost.read_sidecar(inv)] == ["3-3"]
 
 
-def _shim_run(tmp_path, extra_env):
+def _shim_run(tmp_path, extra_env, metrics_dir=None):
     """The real shim, run against a fake bwrap: the argv it exec'd and the invocation row it wrote."""
+    if metrics_dir:
+        metrics_dir.mkdir()
     import subprocess
     import sys
 
@@ -444,12 +468,13 @@ def test_a_default_capture_leaves_the_builds_recc_metrics_file_unchanged(tmp_pat
     assert not list(tmp_path.glob("recc-*"))
 
 
-def test_an_opted_in_capture_redirects_into_the_bind_under_the_rows_nonce(tmp_path):
-    argv, row = _shim_run(tmp_path, {"BST_TRACE_RECC_METRICS": "redirect"})
+def test_an_opted_in_capture_binds_the_sandboxs_own_file_under_the_rows_nonce(tmp_path):
+    argv, row = _shim_run(tmp_path, {"BST_TRACE_RECC_METRICS": str(tmp_path / "recc")}, tmp_path / "recc")
     last = [argv[i + 1] for i, word in enumerate(argv) if word == "RECC_METRICS_FILE"][-1]
-    assert last == f"/tmp/.bst-native-trace/recc-{row['recc_nonce']}.statsd"
-    assert row["recc_metrics"] == "file"
-    assert (tmp_path / f"recc-{row['recc_nonce']}.statsd").read_bytes() == b""  # UX-1979: created before recc runs
+    host, at = tmp_path / "recc" / row["recc_nonce"], argv.index(str(tmp_path / "recc" / row["recc_nonce"]))
+    assert last == "/tmp/.bst-native-trace-recc/recc.statsd" and row["recc_metrics"] == "file"
+    assert argv[at - 1 : at + 2] == ["--bind", str(host), "/tmp/.bst-native-trace-recc"]
+    assert (host / "recc.statsd").read_bytes() == b""  # UX-1979: created before recc runs
 
 
 def test_clang_runs_cc1_in_process_so_a_trailing_dash_m_is_the_deps_witness():
@@ -519,11 +544,12 @@ def test_a_statsd_file_is_read_to_a_bound_and_the_cut_is_counted(tmp_path, monke
 
 
 def test_the_sidecar_is_written_whole_and_a_torn_line_is_skipped_on_read(tmp_path, monkeypatch):
-    """Review 7: a rename, never a half file; a reader keeps the rows before a torn one."""
+    """Review 7: a rename, never a half file; a reader keeps the rows before a torn one, and counts it (UX-1976).
+    UX-1974: a failed write leaves neither the last capture's sidecar nor, UX-1980, its own `.tmp`."""
     inv = _invocation(tmp_path)
     bind = _statsd(tmp_path, "7-1", BLOCK_HIT)
     recc_cost.write_sidecar(bind, inv, tracer.regular_file)
-    whole = open(recc_cost.sidecar_path(inv)).read()
+    assert os.path.exists(recc_cost.sidecar_path(inv))
     _statsd(tmp_path, "7-2", BLOCK_MISS)
     real = recc_cost.json.dumps
     calls = []
@@ -538,10 +564,12 @@ def test_the_sidecar_is_written_whole_and_a_torn_line_is_skipped_on_read(tmp_pat
     with pytest.raises(OSError):
         recc_cost.write_sidecar(bind, inv, tracer.regular_file)
     monkeypatch.undo()
-    assert open(recc_cost.sidecar_path(inv)).read() == whole  # the last whole sidecar, never half of the next
+    assert [p.name for p in tmp_path.iterdir() if "recc-metrics" in p.name] == []
+    os.unlink(os.path.join(bind, "7-2", "recc.statsd"))
+    recc_cost.write_sidecar(bind, inv, tracer.regular_file)
     with open(recc_cost.sidecar_path(inv), "a") as torn:
         torn.write('{"nonce": "7-2", "hits": 1')
-    assert [row["nonce"] for row in recc_cost.read_sidecar(inv)] == ["7-1"]
+    assert [(row["nonce"], row["unparsed_lines"]) for row in recc_cost.read_sidecar(inv)] == [("7-1", 0), (None, 1)]
 
 
 def test_a_full_disk_costs_the_metrics_half_not_the_other_copy_outs(tmp_path, monkeypatch):
@@ -566,12 +594,12 @@ def test_with_no_invocation_log_the_reason_is_not_collected_never_off(tmp_path):
     assert off["metrics_reason"] == "off"
 
 
-def test_only_the_redirect_flag_reaches_the_shim_and_a_stale_one_is_cleared():
-    env = {"BST_TRACE_RECC_METRICS": "redirect", "PATH": "/bin"}
-    recc_cost.set_redirect(env, "off")
-    assert env == {"PATH": "/bin"}
-    recc_cost.set_redirect(env, "redirect")
-    assert env["BST_TRACE_RECC_METRICS"] == "redirect"
+def test_only_the_redirect_flag_reaches_the_shim_and_a_stale_one_is_cleared(tmp_path):
+    env, metrics = {"BST_TRACE_RECC_METRICS": "/stale", "PATH": "/bin"}, tmp_path / "recc"
+    recc_cost.set_redirect(env, "off", str(metrics))
+    assert env == {"PATH": "/bin"} and not metrics.exists()
+    recc_cost.set_redirect(env, "redirect", str(metrics))
+    assert env["BST_TRACE_RECC_METRICS"] == str(metrics) and metrics.is_dir()
 
 
 def test_a_clang_cc1_child_with_dash_e_witnesses_a_deps_run_when_the_driver_argv_is_cut():
@@ -591,9 +619,8 @@ def test_a_clang_cc1_child_with_dash_e_witnesses_a_deps_run_when_the_driver_argv
 def test_a_400_digit_counter_is_one_unparsed_line_and_the_copy_out_completes(tmp_path):
     """UX-1977: a counter past a double's range was an OverflowError out of write_sidecar, aborting the copy-out."""
     bind = tmp_path / "bind"
-    bind.mkdir()
-    (bind / "recc-1-1.statsd").write_text("recc.action_cache_hit:" + "9" * 400 + "|c\n" + BLOCK_MISS)
-    (bind / "recc-2-2.statsd").write_text(BLOCK_HIT)
+    _statsd(tmp_path, "1-1", "recc.action_cache_hit:" + "9" * 400 + "|c\n" + BLOCK_MISS)
+    _statsd(tmp_path, "2-2", BLOCK_HIT)
     captured = bind / "captured.jsonl"
     captured.write_text('{"id": 1}\n')
     target = str(tmp_path / "invocations.jsonl")
@@ -628,24 +655,21 @@ def test_a_teardown_error_that_is_not_an_oserror_names_its_file():
     assert "while writing /run/x.jsonl" in (raised.value.__notes__ or [])
 
 
-def test_a_bind_that_cannot_create_the_file_keeps_the_builds_own_path_and_names_the_errno(tmp_path):
+def test_a_directory_that_cannot_create_the_file_keeps_the_builds_own_path_and_names_the_errno(tmp_path):
     """UX-1979: recc 1.4.7 exits 100 on a RECC_METRICS_FILE it cannot open; brk400 measured it on an inode-full fs."""
-    plan = bwrap_shim.recc_metrics_plan(
-        ["--setenv", "RECC_ENABLE_METRICS", "1", "--setenv", "RECC_METRICS_FILE", "/build/r.statsd"], "/b", 7, True
-    )
-    assert plan["file"]
-    kept, refused = bwrap_shim._probe_redirect(plan, str(tmp_path / "absent"))
+    opts = ["--setenv", "RECC_ENABLE_METRICS", "1", "--setenv", "RECC_METRICS_FILE", "/build/r.statsd"]
+    kept, refused = bwrap_shim._probe_redirect(bwrap_shim.recc_metrics_plan(opts, "/b", 7, str(tmp_path / "absent")))
     assert (kept["file"], kept["nonce"], refused) == (None, None, "ENOENT")
-    created, none = bwrap_shim._probe_redirect(plan, str(tmp_path))
-    assert (created, none) == (plan, None) and (tmp_path / os.path.basename(plan["file"])).exists()
+    plan = bwrap_shim.recc_metrics_plan(opts, "/b", 7, str(tmp_path))
+    created, none = bwrap_shim._probe_redirect(plan)
+    assert (created, none) == (plan, None) and os.path.exists(plan["file"][0])
 
 
 def test_an_empty_statsd_file_is_no_row_so_the_element_reads_missing_not_zeros(tmp_path):
     """UX-1979: the shim's own empty file, or recc's on a block-full fs, is not three measured zeros."""
     bind = tmp_path / "bind"
-    bind.mkdir()
-    (bind / "recc-1-1.statsd").write_text("")
-    (bind / "recc-2-2.statsd").write_text(BLOCK_HIT)
+    _statsd(tmp_path, "1-1", "")
+    _statsd(tmp_path, "2-2", BLOCK_HIT)
     inv = _invocation(tmp_path)
     assert recc_cost.write_sidecar(str(bind), inv, tracer.regular_file) == 1
     assert [row["nonce"] for row in recc_cost.read_sidecar(inv)] == ["2-2"]
@@ -667,8 +691,7 @@ def test_a_file_of_short_lines_is_parsed_in_memory_bounded_by_a_line_not_the_fil
     import tracemalloc
 
     bind = tmp_path / "bind"
-    bind.mkdir()
-    (bind / "recc-1-1.statsd").write_text("1\n" * 131072)
+    _statsd(tmp_path, "1-1", "1\n" * 131072)
     inv = _invocation(tmp_path)
     tracemalloc.start()
     try:
@@ -690,13 +713,12 @@ def test_a_counter_one_past_two_to_the_53_is_unparsed_though_its_float_rounds_ba
 def test_a_file_no_recc_counter_parsed_from_is_no_row_so_it_reads_missing(tmp_path, text):
     """UX-1986: only a 0-byte file was skipped; a blank, torn or counter-free file published zeros (brk400b q8)."""
     bind = tmp_path / "bind"
-    bind.mkdir()
-    (bind / "recc-1-1.statsd").write_text(text)
-    (bind / "recc-2-2.statsd").write_text(BLOCK_HIT)
+    _statsd(tmp_path, "1-1", text)
+    _statsd(tmp_path, "2-2", BLOCK_HIT)
     inv = _invocation(tmp_path)
     assert recc_cost.write_sidecar(str(bind), inv, tracer.regular_file) == 1
     assert [sorted(row) for row in recc_cost.read_sidecar(inv)] == [
-        ["compiler_deps_ms", "execute_local", "execute_remote", "hits", "misses", "nonce", "unparsed_lines"]
+        ["blocks", "compiler_deps_ms", "execute_local", "execute_remote", "hits", "misses", "nonce", "unparsed_lines"]
     ]
 
 

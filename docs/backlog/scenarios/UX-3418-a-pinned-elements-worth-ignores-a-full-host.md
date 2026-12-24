@@ -80,7 +80,7 @@ engine.bst asked its native build for -j1; the other elements already use the co
 Run `20261224T092707Z` (idle host): the step is byte-identical. `analyze` and `whatif --element engine.bst` still
 say 7.0 s, the element taking no time.
 
-**Mutations** (guard: 14 tests):
+**Mutations** (guard: 15 tests):
 
 | mutation | red |
 |---|---|
@@ -94,5 +94,6 @@ say 7.0 s, the element taking no time.
 | the card steps to `notparallel` at the floor | 1 failed |
 | the hint's floor branch dropped | 1 failed |
 | the pin called free in `sweep` | 1 failed |
+| a step that prices the path given the build's sentence | 1 failed |
 
 **Residual:** `analyze`'s `LB_cpu` line still divides by an unenforced budget (published, not changed here).

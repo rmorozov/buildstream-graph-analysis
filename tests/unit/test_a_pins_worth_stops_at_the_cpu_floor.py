@@ -12,13 +12,14 @@ from bga.report import text as report_text
 S = 1_000_000
 
 
-def _pinned(cpu_s, cores=4, total_s=20, worth_s=10, budget=None):
+def _pinned(cpu_s, cores=4, total_s=20, worth_s=10, budget=None, slots=False):
     """The pinned step's text: `engine.bst` worth `worth_s` of a `total_s` build that burned `cpu_s` CPU seconds."""
     analysis = {
         "critical_path_detail": [
             {"element_uid": "engine.bst", "duration_us": worth_s * S, "realizable_saving_us": worth_s * S}
         ],
         "total_duration_us": round(total_s * S),
+        "findings": [{"id": "slot-saving-ranking"}] if slots else [],
     }
     native = {
         "by_element": {"engine.bst": 1},
@@ -55,6 +56,12 @@ def test_a_capped_step_on_a_host_with_cores_to_spare_names_none_busy():
     text = _pinned(cpu_s=48)["text"]  # LB_cpu 12 s, 2.40 of 4 cores busy
     assert "worth at most 8.0 s (40.0% of the build)" in text
     assert "already use the cores" not in text
+
+
+def test_a_step_that_prices_the_path_gets_no_sentence_about_the_build():
+    text = _pinned(cpu_s=64, slots=True)["text"]  # slots set the wall: the step says what the path loses
+    assert "fixing it shortens the path by 10.0 s" in text
+    assert "No wider build saves" not in text and "at most 4.0 s" not in text
 
 
 def test_on_an_idle_host_the_step_is_what_it_was():

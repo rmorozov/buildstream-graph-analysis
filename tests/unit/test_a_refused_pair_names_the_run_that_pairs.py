@@ -83,8 +83,9 @@ class TestTheRefusalNamesAStoredRun:
             (("full", "failed", "incremental", "full"), ONE),
             (("full", "elsewhere", "incremental", "full"), ONE),
             (("full", "full", "incremental", "full"), TWO),
+            (("full+moved", "incremental+moved", "full+moved"), ONE),
         ],
-        ids=["full-incremental-full", "past-a-failed-run", "past-another-project", "the-newest"],
+        ids=["full-incremental-full", "past-a-failed-run", "past-another-project", "the-newest", "one-older-bga"],
     )
     def test_the_printed_command_runs_and_pairs(self, tmp_path, monkeypatch, capsys, kinds, pairs):
         project = _store(tmp_path, monkeypatch, kinds)
@@ -103,6 +104,11 @@ class TestTheRefusalNamesAStoredRun:
 
     def test_analyze_names_the_same_run(self, tmp_path, monkeypatch, capsys):
         _store(tmp_path, monkeypatch, ("full", "failed", "incremental", "full"))
+        out = _said(capsys, ["analyze", "@last"])[1]
+        assert f"bga compare @{ONE} @last" in out, out[-900:]
+
+    def test_analyze_names_a_stored_pair_of_an_older_bga(self, tmp_path, monkeypatch, capsys):
+        _store(tmp_path, monkeypatch, ("full+moved", "incremental+moved", "full+moved"))
         out = _said(capsys, ["analyze", "@last"])[1]
         assert f"bga compare @{ONE} @last" in out, out[-900:]
 

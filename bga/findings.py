@@ -3825,28 +3825,49 @@ def _where_it_stands(entry: dict) -> str:
     )
 
 
-def _larger_restructuring(result: AnalysisResult, actions: list[dict], run: str, passed: list) -> Optional[dict]:
-    """UX-3220: the step for the never-read edges, where removing them saves more than the first action."""
+def _larger_restructuring(
+    result: AnalysisResult, actions: list[dict], run: str, passed: list, top: Optional[dict] = None, stated: tuple = ()
+) -> Optional[dict]:
+    """UX-3220: the step for the never-read edges, where removing them saves more than any figure the block states."""
     from .correlate import _REALIZABLE_SAVING_SHARE
 
-    found = next(iter(getattr(result, 'restructuring', None) or []), None) or {}
-    projection = found.get('projection')
+    found = getattr(result, 'restructuring', None) or []
+    projection = found[0].get('projection') if found else None
     if not projection:
         return None
-    first = actions[0] if actions else {}
-    saving, worth = projection['saving_us'], first.get('saving_us') or first.get('replayed_delta_us') or 0
-    if saving <= worth or saving < _REALIZABLE_SAVING_SHARE * (result.total_duration_us or 0):
+    path = {d['element_uid']: d for d in (getattr(result, 'signals', None) or {}).get('critical_path_detail') or []}
+
+    def worth(action: dict) -> Optional[int]:
+        """What the action is measured to save; `None` where nothing says, which is not 0."""
+        entry = path.get(action.get('element_uid')) or {}
+        known = (action.get('saving_us'), action.get('replayed_delta_us'), entry.get('realizable_saving_us'))
+        return next((value for value in known if value is not None), None)
+
+    first = top or (actions[0] if actions else {})
+    figures = [worth(action) for action in [*actions, first]] + list(stated)
+    saving = projection['saving_us']
+    if actions and worth(first) is None:
         return None
-    count = len(found['edges'])
-    was, them = ("was", "it") if count == 1 else ("were", "them")
+    if any(figure is not None and saving <= figure for figure in figures):
+        return None
+    if saving < _REALIZABLE_SAVING_SHARE * (result.total_duration_us or 0):
+        return None
+    count = len(found[0]['edges'])
+    total = sum(len(group['edges']) for group in found)
+    was = "was" if total == 1 else "were"
+    without = "it" if count == 1 else "them"
+    groups = ""
+    if len(found) > 1:
+        groups = f", in {len(found)} separate groups"
+        without = f"the {count} edges of the group worth most" if count > 1 else "the edge of the group worth most"
     than = ""
-    if first.get('element_uid') and worth >= 100_000:
-        than = f": more than fixing {first['element_uid']}, {qty.duration(worth)}"
+    if first.get('element_uid') and (worth(first) or 0) >= 100_000:
+        than = f": more than fixing {first['element_uid']}, {qty.duration(worth(first))}"
     return {
         'id': 'check-the-never-read-edges',
         'reason': (
-            f"{plural(count, 'build edge')} along the critical path {was} never read during this build. Without "
-            f"{them} a replay finishes in {qty.duration(projection['projected_us'])} against "
+            f"{plural(total, 'build edge')} along the critical path {was} never read during this build{groups}. "
+            f"Without {without} a replay finishes in {qty.duration(projection['projected_us'])} against "
             f"{qty.duration(projection['replayed_baseline_us'])}, {qty.duration(saving)} less{than}. "
             f"Correlate names them."
         ),
@@ -3892,7 +3913,16 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
     passed = [result.plane2_passed] if getattr(result, 'plane2_passed', None) else []
     actions = headline.get('top_actions') or []
     longest, top = _first_elements(result, actions)
-    lead = _larger_restructuring(result, actions, run, passed)
+    capacity_bound = headline.get('diagnosis') == DIAGNOSIS_CAPACITY_BOUND
+    longest = None if capacity_bound else longest
+    from .correlate import _plane2_view
+
+    unused = _width_unused_finding(result, _plane2_view(getattr(result, 'plane2_report', None) or {}))
+    # The other figures the block prints; where the first element states no saving, the longest one's time.
+    priced = any((top or {}).get(key) is not None for key in ('saving_us', 'replayed_delta_us'))
+    took = None if priced else (longest or {}).get('duration_us')
+    stated = (took, unused[0]['evidence']['saving_us'] if unused else None)
+    lead = _larger_restructuring(result, actions, run, passed, top, stated)
     steps: list[dict] = []
 
     # UX-261: what the build is *waiting for*, before what is big.
@@ -3902,10 +3932,8 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
     # because that is the one whose duration the wall-clock is made of.
     # It was already computed and already published, and it sat below a
     # list of blast counts.
-    capacity_bound = headline.get('diagnosis') == DIAGNOSIS_CAPACITY_BOUND
     opening = _capacity_opening(result, actions[0] if actions else {}, run) if capacity_bound else []
     steps.extend(opening)
-    longest = None if capacity_bound else longest
     where = _where_it_stands(longest) if longest else ""
     # UX-2935: where the longest is also the first to fix, one command gets one sentence.
     both = longest is not None and top is not None and longest['element_uid'] == top.get('element_uid')
@@ -3955,9 +3983,6 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
             )
 
     # UX-1359: the decision panel's line for a chain element under half its width, correlate's own words.
-    from .correlate import _plane2_view
-
-    unused = _width_unused_finding(result, _plane2_view(getattr(result, 'plane2_report', None) or {}))
     if unused:
         steps.append(
             {

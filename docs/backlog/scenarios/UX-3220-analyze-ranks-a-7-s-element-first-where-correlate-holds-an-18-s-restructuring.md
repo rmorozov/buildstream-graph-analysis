@@ -69,7 +69,7 @@ Next:
 ```
 
 `diff` of the text report against 185e2ed3d: empty with `--no-plane2`; with Plane 2 only these
-lines. `_attach_restructuring` on this run (11 tasks) took 0.22 ms. 16 passed.
+lines. 16 passed.
 
 ### Mutations
 
@@ -89,3 +89,24 @@ lines. `_attach_restructuring` on this run (11 tasks) took 0.22 ms. 16 passed.
 A second `correlate` step's sentence (`below-granted-width`) joins the leading step, one command
 once. `test_the_journey_has_an_answer_key.py` accepts `first element to fix`; it needs `bst` and was
 skipped here.
+
+### Held by the verifier, fixed
+
+On a real build "4.0 s less" led over "core.bst is the first element to fix … 10.1 s": the first
+action stated no saving and was read as 0. And with two groups of edges `analyze` counted only the
+largest. Every figure the block states is now compared, unknown is not 0, and groups are counted
+together (`macro_micro`, `unused_candidates` = the `lib-a..f` chain and `core -> app`):
+
+```text
+6 build edges along the critical path were never read during this build, in 2 separate groups. Without the 5 edges of the group worth most a replay finishes in 29.2 s against 43.2 s, 14.0 s less: more than fixing core.bst, 12.1 s. Correlate names them. …
+```
+
+| mutation | reddened |
+|---|---|
+| an unknown first saving read as 0 | 1 failed, 27 passed |
+| `replayed_delta_us` ignored | 2 failed, 27 passed |
+| the path's saving ignored / only the first action compared | 2, 1 failed of 28 |
+| the longest element's time dropped / compared over a printed saving | 1, 2 failed of 28 |
+| the unused width's saving dropped | 1 failed, 27 passed |
+| the smallest group counted / priced | 3, 1 failed of 28 |
+| only the largest group counted / groups not said | 3, 3 failed of 28 |

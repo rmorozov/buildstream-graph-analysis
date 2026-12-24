@@ -2169,11 +2169,13 @@ tool cannot spell exactly is left out, so a command may end in no block at all.
 
 `analyze` leads its `Next:` with `correlate` where removing the never-read
 build edges along the critical path (the restructuring `correlate` names)
-replays shorter by more than the first action is worth, and by at least 5%
-of the build (`UX-3220`). The whole report with a reliably attributed
-Plane 2 report replays each group of edges twice: 0.9 ms on an
-`examples/06` run, 0.08 s at 2,200 tasks and 1.0 s at 22,000 (synthetic
-copies of it).
+replays shorter by more than any action's saving or the unused width's,
+and by at least 5% of the build (`UX-3220`). Where the first element's
+step prints no saving, it must also beat the longest element's time; where
+nothing says what the first action saves, it does not lead. Edges in
+several groups are counted together, and the replay is that of the group
+worth most. It needs the whole report and a reliably attributed Plane 2
+report.
 
 ## Reading the report
 

@@ -143,3 +143,94 @@ class TestTheThreshold:
         reason = _step(8_000_000, None, edges=1)["reason"]
         assert reason.startswith("1 build edge along the critical path was never read"), reason
         assert "Without it a replay" in reason
+
+
+def _given(actions, saving=8_000_000, path=None, groups=(2,), stated=()):
+    """`_larger_restructuring` over planted groups of never-read edges and a planted path."""
+    total_us = 100_000_000
+    projection = {"saving_us": saving, "projected_us": total_us - saving, "replayed_baseline_us": total_us}
+    found = [{"edges": [["a.bst", "b.bst"]] * n, "projection": projection} for n in groups]
+    signals = {"critical_path_detail": [{"element_uid": uid, **entry} for uid, entry in (path or {}).items()]}
+    result = SimpleNamespace(restructuring=found, total_duration_us=total_us, signals=signals)
+    return findings._larger_restructuring(result, actions, "RUN", [], None, stated)
+
+
+class TestEveryStatedFigureIsCompared:
+    def test_an_unknown_saving_is_not_zero(self):
+        assert _given([{"element_uid": "core.bst", "saving_us": None}]) is None
+
+    def test_the_path_says_what_an_unstated_saving_is(self):
+        action = {"element_uid": "core.bst", "saving_us": None}
+        assert _given([action], path={"core.bst": {"realizable_saving_us": 9_000_000}}) is None
+        said = _given([action], path={"core.bst": {"realizable_saving_us": 2_000_000}})
+        assert "more than fixing core.bst, 2.0 s" in said["reason"], said
+
+    def test_a_replayed_saving_is_a_stated_one(self):
+        said = _given([{"element_uid": "core.bst", "replayed_delta_us": 2_000_000}])
+        assert "more than fixing core.bst, 2.0 s" in said["reason"], said
+
+    @pytest.mark.parametrize(
+        "actions, stated",
+        [
+            ([{"saving_us": 1_000_000}, {"replayed_delta_us": 9_000_000}], ()),
+            ([{"saving_us": 1_000_000}, {"saving_us": 9_000_000}], ()),
+            ([{"saving_us": 1_000_000}], (9_000_000, None)),
+        ],
+    )
+    def test_the_largest_one_wins(self, actions, stated):
+        assert _given(actions, stated=stated) is None
+
+    @pytest.mark.parametrize(
+        "groups, said",
+        [
+            (
+                (5, 1),
+                "6 build edges along the critical path were never read during this build, in 2 separate groups. "
+                "Without the 5 edges of the group worth most a replay",
+            ),
+            (
+                (1, 4),
+                "5 build edges along the critical path were never read during this build, in 2 separate groups. "
+                "Without the edge of the group worth most a replay",
+            ),
+        ],
+    )
+    def test_several_groups_are_counted_and_the_priced_one_is_named(self, groups, said):
+        assert _given([{"saving_us": 1_000_000}], groups=groups)["reason"].startswith(said)
+
+    def test_correlate_and_analyze_count_the_same_edges(self, tmp_path, capsys):
+        def two_groups(report):
+            declared = report["declared_vs_used"]
+            chain = [c for c in declared["unused_candidates"] if c["dependency"].startswith("lib-")]
+            apart = [{**chain[0], "dependency": "core.bst", "element": "app.bst"}]
+            declared["unused_candidates"] = [c for c in chain if c["element"].startswith("lib-")] + apart
+
+        planted = _planted(tmp_path, two_groups)
+        join = json.loads(_said(capsys, ["correlate", str(MACRO), str(planted), "--format", "json"]))
+        groups = join["restructuring"]
+        assert len(groups) == 2, groups
+        total = sum(len(group["edges"]) for group in groups)
+        reason = _document(capsys, planted)["next_steps"][0]["reason"]
+        assert reason.startswith(f"{total} build edges "), reason
+        assert f"Without the {len(groups[0]['edges'])} edges of the group worth most" in reason, reason
+
+    @pytest.mark.parametrize(
+        "priced, saving, offered", [(False, 15_000_000, False), (False, 20_000_000, True), (True, 15_000_000, True)]
+    )
+    def test_the_time_the_first_element_states_in_place_of_a_saving(self, priced, saving, offered):
+        args = cli.create_parser().parse_args(["analyze", str(MACRO), "--plane2", str(PLANE2)])
+        result = cli.analyzed(args, None)
+        result.restructuring[0]["projection"]["saving_us"] = saving
+        headline = findings.compute_headline(result)
+        if not priced:
+            headline["top_actions"][0].update(saving_us=None, replayed_delta_us=None)
+        steps = findings.compute_next_steps(result, headline)
+        assert (steps[0]["id"] == STEP) is offered, steps[0]
+
+    def test_the_unused_widths_saving_is_a_figure(self, monkeypatch):
+        args = cli.create_parser().parse_args(["analyze", str(MACRO), "--plane2", str(PLANE2)])
+        result = cli.analyzed(args, None)
+        wide = {"evidence": {"saving_us": 30_000_000}, "detail": ["wider"]}
+        headline = findings.compute_headline(result)
+        monkeypatch.setattr(findings, "_width_unused_finding", lambda *_: [wide])
+        assert STEP not in [step["id"] for step in findings.compute_next_steps(result, headline)]

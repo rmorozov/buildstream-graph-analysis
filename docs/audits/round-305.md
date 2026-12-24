@@ -5,7 +5,8 @@ Run on 2026-12-24 on `claude/project-thread-lm4x0p`, base main `dd13dd959`. Rusl
 ```text
 closed        UX-3362, a cargo element told one job runs one rustc
               UX-3360, each sandbox's make answers for itself, on its own row
-filed, open   UX-3540, a cargo told one job in another kind's element is widened by the pool; UX-3541..UX-3559 unused
+filed, open   UX-3540, a cargo told one job in another kind's element is widened by the pool
+              UX-3541, the shim takes a descriptor or a line for what it expected; UX-3542..UX-3559 unused
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
@@ -30,7 +31,7 @@ A `cargo` element that BuildStream told to run one job ran as many as the pool h
   narrowed; the rest is `UX-3540`.
 - **Verifier**: `UX-3360` passes. `UX-3362` was held on one High, the breaker's own: `MAKEFLAGS=-j` or `-kj8` was read as no width. Fixed.
 - **Breaker**: on the built head one High, two Mediums, four Lows; on the fix one Medium and one Low, the same width in a declared name and in
-  `GNUMAKEFLAGS`; on that fix nothing, over 29,650 combinations. All fixed but the four Lows below.
+  `GNUMAKEFLAGS`; on that fix nothing, over 29,650 combinations. All fixed but the four Lows below, one of a class seen before and now `UX-3541`.
 - **Mutations**: 22 of 22 rows red.
 - **Not measured**: a whole `bst` build of a project with one build root.
 

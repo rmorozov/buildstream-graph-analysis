@@ -1,0 +1,33 @@
+--- a/giant.bst (round 282's giant.patch applied, RECC_FALLBACK_TO_LOCAL added)
++++ b/giant.bst
+@@ -24,6 +24,8 @@
+       (>):
+       - filename: recc.bst
+         type: build
++      - filename: slot.bst
++        type: build
+     sandbox:
+       remote-apis-socket:
+         path: /tmp/reapi.sock
+@@ -31,14 +33,18 @@
+     environment:
+       RECC_SERVER: unix:/tmp/reapi.sock
+       # recc reads this by presence: '0' still uploads, dropping the line is what turns it off.
+-      RECC_USE_JOBSERVER: '1'
+-      RECC_FALLBACK_TO_LOCAL: '1'
+       RECC_ENABLE_METRICS: '1'
+       RECC_METRICS_FILE: '%{build-root}/recc.statsd'
+       RECC_PROJECT_ROOT: '%{build-root}'
+     variables:
+-      cmake-local: -DCMAKE_C_COMPILER_LAUNCHER=recc
++      cmake-local: -DCMAKE_C_COMPILER_LAUNCHER='/usr/bin/slot;recc'
+     config:
++      build-commands:
++      - |
++        /usr/bin/slot-mkfifo /tmp/farm
++        exec 9<>/tmp/farm; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24; do printf + >&9; done
++        cmake --build %{build-dir} -- ${JOBS}
++        echo LEDGER; cat /tmp/lend.log; echo LEDGER END
+       install-commands:
+       # `--target install` re-ran every compile (514 recc runs for 257 units, the second pass all hits).
+       - env DESTDIR="%{install-root}" cmake --install %{build-dir}

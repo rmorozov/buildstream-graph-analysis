@@ -753,6 +753,32 @@ class ShimWillNotRun(NoBstBuild):
         )
 
 
+class LogIsNoFile(NoBstBuild):
+    """UX-3022: what stands at the log's path is no regular file, and a script's log is made anew there."""
+
+    def __init__(self, path: str, what: str):
+        self.returncode = NO_BST_BUILD_EXIT
+        Exception.__init__(
+            self,
+            f"Error: {path} is {what}, and the log of a build that a script runs needs a path of its own: name a "
+            "regular file or a new one. No command was started.",
+        )
+
+
+#: What a path that is no regular file is, for a reader.
+_KINDS = ((stat.S_ISDIR, "a directory"), (stat.S_ISFIFO, "a FIFO"), (stat.S_ISSOCK, "a socket"))
+
+
+def refuse_no_file(path: str) -> None:
+    """UX-3022: raise `LogIsNoFile` when something other than a regular file is at `path`, or where a link there leads."""
+    try:
+        mode = os.stat(path).st_mode
+    except OSError:  # nothing is there, or a link that leads nowhere
+        return
+    if not stat.S_ISREG(mode):
+        raise LogIsNoFile(path, next((what for is_it, what in _KINDS if is_it(mode)), "a device"))
+
+
 def _mark(shim_dir: str, name: str = SHIM_MARK_ENV) -> str:
     """`NAME=directory`, in the environment of each `bst` a shim starts, before that shim's pid. A name for each shim: the
     `bst` of a capture inside a capture carries both (UX-2531)."""
@@ -1108,7 +1134,8 @@ def run_wrapper_command(
     `shim_root`: a directory to hold the shim (the capture's scratch), else a temporary one.
     `inhibit`: the shim's `run_wrapped`'s.
     Raises `LogRefused`, with `cmd`'s exit code, when the shim's build had its log refused, whatever `cmd` made of that;
-    `NoBstBuild` when no `bst build` ran, so `log_path` was never written; `ShimWillNotRun` before anything is started.
+    `NoBstBuild` when no `bst build` ran, so `log_path` was never written; `ShimWillNotRun` and `LogIsNoFile` before
+    anything is started.
     """
     env = dict(os.environ if env is None else env)
     log_path = os.path.abspath(log_path)
@@ -1128,6 +1155,7 @@ def run_wrapper_command(
             open(os.path.join(shim_dir, UNBEGUN_NAME), "w").close()
         recorder = _Recorder(shim_dir, log_path)
         stack.callback(recorder.close)
+        refuse_no_file(log_path)
         with contextlib.suppress(FileNotFoundError):
             os.remove(log_path)
         env["PATH"] = shim_dir + os.pathsep + env.get("PATH", "")

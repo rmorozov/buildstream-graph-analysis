@@ -111,6 +111,7 @@ from .bst_run_wrapped import (
     NO_BST_BUILD_EXIT,
     WRAPPER_JOBSERVER_REFUSAL,
     Launched,
+    LogIsNoFile,
     LogRefused,
     NoBstBuild,
     ShimWillNotRun,
@@ -119,6 +120,7 @@ from .bst_run_wrapped import (
     is_bst_command,
     open_log,
     recorded_bst_argv,
+    refuse_no_file,
     run_wrapped,
     run_wrapper_command,
     shutdown_build_group,
@@ -3647,6 +3649,9 @@ def run_traced_build(
     # the broken value.
     normalize_tmpdir()
 
+    if wrapped_log_path is not None and not is_bst_command(cmd):
+        refuse_no_file(wrapped_log_path)  # UX-3022: a script's log is made anew, so nothing else may stand there
+
     owner = capture_owner.current()
     returncode: Any = None  # bound by the build's wait alone
     traces: list = []  # what a sandbox writes in the scratch, once that is there
@@ -4081,7 +4086,7 @@ def run_traced_build(
                                     inhibit=inhibit,
                                 )
                             except NoBstBuild as none:
-                                ended = not isinstance(none, ShimWillNotRun)
+                                ended = not isinstance(none, (ShimWillNotRun, LogIsNoFile))
                                 raise
                             except LogRefused as error:  # UX-2682: the wrapper may have made a success of it
                                 failed.append((log, error))

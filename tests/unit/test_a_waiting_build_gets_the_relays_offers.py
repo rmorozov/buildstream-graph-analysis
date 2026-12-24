@@ -210,9 +210,9 @@ def make(tmp_path, helper):  # noqa: F811
     """A stand-in make on a relay with 3 tokens; `waits(b)` writes the byte its relay reads."""
     made = []
 
-    def start(mode="ceiling", more=b"+" * 32, **env):
-        env = {"BST_TRACE_JOBSERVER_GATE": str(tmp_path / "gate").replace("{", "{{"), **env}
-        one = attached._Make(tmp_path, helper, mode, **env)
+    def start(mode="ceiling", more=b"+" * 32, at=tmp_path, **env):
+        env = {"BST_TRACE_JOBSERVER_GATE": str(at / "gate").replace("{", "{{"), **env}
+        one = attached._Make(at, helper, mode, **env)
         made.append(one)
         os.write(one.ctl, b"+" * 3 + more)
         assert one.take_until(3) == 3
@@ -288,11 +288,26 @@ def test_a_borrow_after_a_token_that_went_counts_its_own_rest(tmp_path, make):
     assert YIELD_S * 0.9 <= _rest(one) < 0.7
 
 
+@pytest.mark.parametrize("stalled", [False, True], ids=["", "stalled"])
 @pytest.mark.parametrize("mode, more", [("ceiling", b"+" * 32), ("adaptive", b"")], ids=["short", "borrowing"])
-def test_a_relay_that_gets_none_for_ten_seconds_competes_again(tmp_path, make, mode, more):
-    """Tokens that others take within 15 ms never rest long enough to say the byte is stale."""
-    one, had = make(mode, more), 3
-    _waits(tmp_path, "1")
+def test_a_relay_that_gets_none_for_ten_seconds_competes_again(tmp_path, make, mode, more, stalled):
+    """Tokens that others take within 15 ms never rest long enough to say the byte is stale. A host that stalls either
+    side lets one rest: the relay lowers the byte and takes the next, so such a try says nothing of the ten seconds."""
+    for tries in range(4):
+        (here := tmp_path / str(tries)).mkdir()
+        spent = _until_it_competes(here, make(mode, more, at=here), 0.2 if stalled and not tries else 0.015)
+        byte = (here / "gate.waits").read_text()
+        if spent > 9 or byte == "1":
+            break
+    assert 9 < spent < 18, f"its next token after {spent:.1f} s, the byte {byte}, try {tries}"
+    assert byte == "1", "a byte that may be true was lowered for the others"
+    assert not stalled or tries, "a token that rested 0.2 s was left"
+
+
+def _until_it_competes(at, one, rests):
+    """Seconds until the relay takes a token, others taking each of them `rests` after it came."""
+    had = 3
+    _waits(at, "1")
     time.sleep(3)
     os.write(one.vault, b"x")  # with a token in the vault the relay offers no copy of its own
     time.sleep(0.015)
@@ -303,14 +318,12 @@ def test_a_relay_that_gets_none_for_ten_seconds_competes_again(tmp_path, make, m
     assert len(one.held) == had
     start = time.monotonic()
     while len(one.held) == had and time.monotonic() - start < 20:
-        (tmp_path / "gate").write_text("green\n")
+        (at / "gate").write_text("green\n")
         os.write(one.vault, b"x")
-        _copy_within(one, 0.015)
+        _copy_within(one, rests)
         one.vault_bytes()
         _copy_within(one, 0.025)  # two of the relay's looks: it sees the vault empty between two tokens
-    spent = time.monotonic() - start
-    assert 9 < spent < 18, f"its next token after {spent:.1f} s"
-    assert (tmp_path / "gate.waits").read_text() == "1", "a byte that may be true was lowered for the others"
+    return time.monotonic() - start
 
 
 def test_a_throttled_relay_still_finds_the_byte_stale(tmp_path, make):

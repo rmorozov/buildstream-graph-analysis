@@ -7,6 +7,7 @@ import ctypes
 import io
 import itertools
 import os
+import pathlib
 import pty
 import select
 import signal
@@ -523,8 +524,18 @@ def test_a_pty_master_is_written_as_it_is():
     os.close(master)
 
 
-def test_a_press_during_a_stops_log_write_escalates_the_stop(tmp_path):
-    """The log is full, `bst` ignores SIGINT: the second Ctrl-C still brings the SIGTERM."""
+def _stalled(proc, seconds: float) -> None:
+    """Stop `proc` for `seconds`, and return once it is stopped: of signals queued together the lower number is taken first."""
+    proc.send_signal(signal.SIGSTOP)
+    stat = pathlib.Path(f"/proc/{proc.pid}/stat")
+    capture_cells.until(lambda: stat.read_text().rpartition(")")[2].split()[0] == "T")
+    threading.Timer(seconds, proc.send_signal, [signal.SIGCONT]).start()
+
+
+@pytest.mark.parametrize("late", [0, 0.6])
+def test_a_press_during_a_stops_log_write_escalates_the_stop(tmp_path, late):
+    """The log is full, `bst` ignores SIGINT: the second Ctrl-C still brings the SIGTERM. Also when the host runs the
+    capture `late` s after the first."""
     with Cell(tmp_path, mode="slow", CELL_STOP_LINES="400") as cell:
         fifo = _fifo(cell)
         filler = os.open(cell.log, os.O_WRONLY | os.O_NONBLOCK)
@@ -532,14 +543,40 @@ def test_a_press_during_a_stops_log_write_escalates_the_stop(tmp_path):
         cell.built()
         time.sleep(0.5)  # its first line is in the log
         os.write(filler, b"x" * 65000)
-        cell.kill(INT, INT, gap=1.2)
+        if late:
+            _stalled(cell.proc, late)
+        cell.kill(INT)
+        capture_cells.until(
+            lambda: "for the build to stop" in cell.said()
+        )  # it counted the first, whichever thread took it
+        time.sleep(1.1)
+        cell.kill(INT)
         capture_cells.until(lambda: "for a reader of the build's log" in cell.said())
-        assert cell.ended() == "stopped"
+        assert cell.ended() == "stopped", cell.said()
         assert _pressed(cell, INT) == 128 + INT
         os.close(fifo)
         os.close(filler)
         cell.log.unlink()
         _stopped(cell)
+
+
+def test_the_cells_second_press_waits_until_the_first_was_taken(tmp_path):
+    """A capture the host stalled for 0.6 s still gets two presses over 1 s apart."""
+    script = (
+        "import signal, time\nsignal.signal(2, lambda *_: print(time.time(), flush=True))\nprint('up', flush=True)\n"
+    )
+    script += "while True:\n    time.sleep(0.01)\n"
+    with subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, text=True) as proc:
+        try:
+            assert proc.stdout.readline() == "up\n"
+            _stalled(proc, 0.6)
+            cell = types.SimpleNamespace(proc=proc)
+            cell._taken = types.MethodType(Cell._taken, cell)
+            Cell.kill(cell, INT, INT, gap=1.2)
+            first, second = (float(proc.stdout.readline()) for _ in range(2))
+        finally:
+            proc.kill()
+    assert second - first > 1.2
 
 
 @pytest.mark.parametrize("sig,elsewhere", [(INT, False), (HUP, True)], ids=["main thread", "another thread"])

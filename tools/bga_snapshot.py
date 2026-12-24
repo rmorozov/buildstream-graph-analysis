@@ -117,6 +117,7 @@ def _capture_context(
             [
                 f"project={project}",
                 f"command={' '.join(command)}",
+                f"argv={json.dumps(command)}",
                 f"trace_opens={'true' if config.get('trace_opens', True) else 'false'}",
                 f"trace_spine={config.get('trace_spine', 'auto')}",
                 f"runner_os={platform.platform()}",

@@ -9,6 +9,7 @@ UX-2059: a pair is judged by access mode, `wrong end` for a write-only, read-onl
 """
 
 import array
+import contextlib
 import fcntl
 import json
 import os
@@ -17,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import termios
+import threading
 
 import pytest
 import token_fault
@@ -121,6 +123,25 @@ def test_each_refusal_is_named_and_no_case_takes_a_token(tmp_path, helper, vault
     assert os.read(fd, 8) == SEED
 
 
+@contextlib.contextmanager
+def _ticked(gate):
+    """UX-3080: the gate written every 0.25 s, as its controller does; a doctor slower than 750 ms still finds it fresh."""
+    done = threading.Event()
+
+    def tick():
+        while not done.wait(0.25):
+            os.utime(gate)
+
+    ticker = threading.Thread(target=tick, daemon=True)
+    os.utime(gate)
+    ticker.start()
+    try:
+        yield
+    finally:
+        done.set()
+        ticker.join()
+
+
 def test_inside_a_capture_the_doctor_names_the_policy_and_the_gate(tmp_path, helper, vault):
     _fd, path = vault
     flags, ledger = f" --jobserver-auth=fifo:{path}", str(tmp_path / "ledger.jsonl")
@@ -140,9 +161,8 @@ def test_inside_a_capture_the_doctor_names_the_policy_and_the_gate(tmp_path, hel
         env = {"BST_TRACE_JOBSERVER_LEDGER": ledger, "BST_TRACE_JOBSERVER_SUBPOOL": policy}
         if gate_env:
             env["BST_TRACE_JOBSERVER_GATE"] = gate_env
-            if os.path.exists(gate_env):
-                os.utime(gate_env)  # fresh is 750 ms; the cases before it can take longer on a loaded runner
-        lines = _doctor(helper, flags, **env).stdout.splitlines()
+        with _ticked(gate_env) if os.path.exists(gate_env) else contextlib.nullcontext():
+            lines = _doctor(helper, flags, **env).stdout.splitlines()
         said[policy] = (lines[2], lines[3])
     assert said["ceiling"][0].startswith("subpool  ceiling") and "none named" in said["ceiling"][1]
     assert said["bogus"][0].startswith("subpool  adaptive ('bogus' is none of") and "green" in said["bogus"][1]

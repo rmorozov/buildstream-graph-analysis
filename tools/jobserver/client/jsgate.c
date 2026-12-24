@@ -27,6 +27,11 @@
  * in reopen() and in token_check alike. Lift (UX-2063): a FIFO a GNU make's pipe, open or dup puts on a fd 0-2 closed
  * at start moves above 2; 4.2-4.3 with fds 1+2 closed get fd 2 read-only on /dev/null, closed to
  * their parse of a pair (UX-2393).
+ * Lent (UX-3066): tokens make itself read from the inherited pool are counted, and go home as it dies by a signal it
+ * catches: 4.4's handler closes that pool, their tokens unreturned. The handler first sets its signal to default; ours
+ * goes there instead, so its own last kill() and a second such signal while it waits both send them home, then end it.
+ * Reset line (UX-2758): `-jN forced in submake: ...` over the pool the shim injected (BST_TRACE_JOBSERVER_POOL) is not
+ * printed: the same make outside a capture has no pool to reset. Over another make's pool it is, as there.
  * The relay and its stop protocol: docs/design/jobserver-protocol.md (`relay --attach`).
  * Name (UX-1856): the relay alone gets BGA_JSGATE_MAKE=pid:start:t[:r,w], this image as the hook's START binds it.
  * Probe (UX-1859): `make --bga-jsgate-probe` under BGA_JSGATE_PROBE=fd:ppid writes `g` (gated GNU make),
@@ -73,6 +78,8 @@ static int (*r_pipe2)(int[2], int);
 static int (*r_mkfifo)(const char *, mode_t);
 static int (*r_open)(const char *, int, ...), (*r_openat)(int, const char *, int, ...), (*r_dup)(int);
 static int (*r_fcntl)(int, int, ...);
+static void (*(*r_signal)(int, void (*)(int)))(int);
+static int (*r_fputs)(const char *, FILE *);
 static int (*r_open_2)(const char *, int), (*r_openat_2)(int, const char *, int);
 
 static int g_on;             /* identity held and the gate not yet stopped */
@@ -84,6 +91,8 @@ static int g_cand, g_frozen; /* a candidate pool is noted; frozen at the first s
 static dev_t g_dev;
 static ino_t g_ino;
 static int g_r = -1, g_w = -1; /* fds known to be the candidate's ends */
+static int g_ours;             /* the inherited pool is the one the shim injected */
+static long g_lent;            /* tokens make itself read from the inherited pool and holds */
 static long g_seeded, g_held;  /* seed bytes swallowed; tokens make read from its pool and holds */
 static int g_ctl = -1, g_done = -1, g_life = -1; /* UX-1910: g_life, L's write end, held by all make forks */
 static pid_t g_relay;
@@ -108,6 +117,8 @@ static void resolve(void)
     r_open = (int (*)(const char *, int, ...))dlsym(RTLD_NEXT, "open64");
     r_openat = (int (*)(int, const char *, int, ...))dlsym(RTLD_NEXT, "openat64");
     r_dup = (int (*)(int))dlsym(RTLD_NEXT, "dup");
+    r_signal = (void (*(*)(int, void (*)(int)))(int))dlsym(RTLD_NEXT, "signal");
+    r_fputs = (int (*)(const char *, FILE *))dlsym(RTLD_NEXT, "fputs");
     r_open_2 = (int (*)(const char *, int))dlsym(RTLD_NEXT, "__open64_2");
     r_openat_2 = (int (*)(int, const char *, int))dlsym(RTLD_NEXT, "__openat64_2");
 }
@@ -186,11 +197,30 @@ static int stderr_is_ours(void)
     return 0;
 }
 
-/* Every byte the gate writes for a human: never into a pool (UX-1859). */
+/* Every byte the gate writes for a human: never into a pool (UX-1859), nor at the price of make's life: the signal of a
+ * refused write is held back and taken (UX-2758). */
 static void say(const char *line, size_t n)
 {
-    if (!stderr_is_ours())
-        r_write(2, line, n);
+    static const int own[] = {SIGPIPE, SIGXFSZ};
+    struct timespec now = {0, 0};
+    sigset_t both, old, was, one;
+    if (stderr_is_ours())
+        return;
+    sigemptyset(&both);
+    sigaddset(&both, SIGPIPE);
+    sigaddset(&both, SIGXFSZ);
+    sigprocmask(SIG_BLOCK, &both, &old);
+    sigemptyset(&was);
+    sigpending(&was);
+    ssize_t k = r_write(2, line, n);
+    int e = k < 0 ? errno : 0;
+    for (int i = 0; i < 2; i++)
+        if (e == (i ? EFBIG : EPIPE) && !sigismember(&was, own[i])) {
+            sigemptyset(&one);
+            sigaddset(&one, own[i]);
+            sigtimedwait(&one, NULL, &now);
+        }
+    sigprocmask(SIG_SETMASK, &old, NULL);
 }
 
 /* Said once, wherever the gate gives up after identity held. */
@@ -573,8 +603,7 @@ static void jsgate_body(int argc)
             if (g_named[i] > 2)
                 r_fcntl(g_named[i], F_SETFD, FD_CLOEXEC);
     const char *policy = getenv("BST_TRACE_JOBSERVER_SUBPOOL"); /* `off`: a make's own -jN mints a pool beside ours */
-    if (!token || !*token || (policy && !strcmp(policy, "off")))
-        return;
+    int gates = token && *token && !(policy && !strcmp(policy, "off"));
     g_par = from_mark(); /* make re-exec'd itself: its old auth may name the pool it closed */
     if (g_par < 0 && last)
         g_par = reopen(auth);
@@ -584,9 +613,14 @@ static void jsgate_body(int argc)
         g_par = strncmp(auth, "fifo:", 5) ? -1 : reopen(auth);
     if (g_par < 0)
         return;
+    const char *ours = getenv("BST_TRACE_JOBSERVER_POOL");
+    snprintf(now, sizeof now, "%llu:%llu", (unsigned long long)g_adev, (unsigned long long)g_aino);
+    g_ours = ours && !strcmp(ours, now);
+    g_pid = getpid();
+    if (!gates)
+        return;
     char abs[PATH_MAX]; /* UX-2018: x86_64's unversioned realpath is the 2.2.5 one, which refuses NULL */
     g_token = strdup(realpath(token, abs) ? abs : token); /* make -C moves the cwd before the seed */
-    g_pid = getpid();
     if (image < 0)
         dl_iterate_phdr(image_scan, &image);
     g_sniped = (image & 31) == 19; /* with no pselect its read is the wait itself */
@@ -997,10 +1031,67 @@ static int asked(int fd, int cmd, void *arg)
 ASKED(fcntl)
 ASKED(fcntl64)
 
+static int ends_in(const char *s, size_t n, const char *tail)
+{
+    size_t k = strlen(tail);
+    return n >= k && !memcmp(s + n - k, tail, k);
+}
+
+/* Make's line on its own -jN under an inherited auth, whole in one fputs, or one write under -O. */
+static int reset_line(const char *s, size_t n)
+{
+    return getpid() == g_pid && memmem(s, n, ": warning: -j", 13) &&
+           (ends_in(s, n, " forced in submake: resetting jobserver mode.\n") ||
+            ends_in(s, n, " forced in makefile: resetting jobserver mode.\n") ||
+            ends_in(s, n, " forced in submake: disabling jobserver mode.\n"));
+}
+
+/* Make's own fd of the inherited pool, in make itself. */
+static int lends(int fd)
+{
+    struct stat st;
+    return g_par >= 0 && getpid() == g_pid && fstat(fd, &st) == 0 && st.st_dev == g_adev && st.st_ino == g_aino;
+}
+
+/* make's fatal signals, as it installs them; its handler runs with its own signal blocked */
+static const int FATAL[] = {SIGINT, SIGHUP, SIGQUIT, SIGTERM, SIGXCPU, SIGXFSZ};
+
+static void fatal_set(sigset_t *set)
+{
+    sigemptyset(set);
+    for (size_t i = 0; i < sizeof FATAL / sizeof *FATAL; i++)
+        sigaddset(set, FATAL[i]);
+}
+
+/* A lent token's byte into `fd` and its count, no fatal signal between the two: one would send it home again. */
+static ssize_t send_lent(int fd, const void *byte)
+{
+    sigset_t fatal, old;
+    fatal_set(&fatal);
+    sigprocmask(SIG_BLOCK, &fatal, &old);
+    ssize_t k = g_lent > 0 ? r_write(fd, byte, 1) : 0;
+    int saved = errno;
+    g_lent -= k == 1;
+    sigprocmask(SIG_SETMASK, &old, NULL);
+    errno = saved;
+    return k;
+}
+
+/* UX-3066: what make still holds of the inherited pool, home through our own description: make closed its own. */
+static void lent_home(void)
+{
+    while (g_lent > 0 && getpid() == g_pid && send_lent(g_par, "+") == 1)
+        ;
+}
+
 ssize_t write(int fd, const void *buf, size_t n)
 {
     if (!r_write)
         resolve();
+    if (g_ours && n > 13 && reset_line(buf, n))
+        return (ssize_t)n;
+    if (g_lent > 0 && n == 1 && lends(fd))
+        return send_lent(fd, buf);
     if (g_on && g_cand && n == 1 && (fd == g_w || (fd != g_r && same(fd) && (g_w = fd) >= 0))) {
         if (g_held > 0 && g_dead && getpid() == g_pid) { /* a dead relay's copy goes nowhere */
             g_held--;
@@ -1044,7 +1135,8 @@ static void count(int fd, ssize_t k)
     if (k > 0 && pool_read(fd)) {
         g_r = fd;
         g_held += k;
-    }
+    } else if (k == 1 && lends(fd))
+        g_lent++;
 }
 
 /* After make's stop, its own read of its pool: `+` up to its seed, then EOF, with no syscall; -1 when not one. */
@@ -1108,8 +1200,39 @@ ssize_t __read_chk(int fd, void *buf, size_t n, size_t room)
     return k;
 }
 
-/* make's fatal signals, as it installs them; its handler runs with its own signal blocked */
-static const int FATAL[] = {SIGINT, SIGHUP, SIGQUIT, SIGTERM, SIGXCPU, SIGXFSZ};
+static void fatal_home(int sig)
+{
+    lent_home();
+    r_signal(sig, SIG_DFL);
+    kill(getpid(), sig); /* blocked until this returns */
+}
+
+/* The first call of make's handler: signal(sig, SIG_DFL). Ours holds the others, so of two pending the one that the
+ * default would take ends make. */
+void (*signal(int sig, void (*to)(int)))(int)
+{
+    if (!r_signal)
+        resolve();
+    struct sigaction ours = {.sa_handler = fatal_home, .sa_flags = SA_RESTART}, was;
+    fatal_set(&ours.sa_mask);
+    if (g_lent > 0 && to == SIG_DFL && getpid() == g_pid && sigismember(&ours.sa_mask, sig) == 1 &&
+        sigaction(sig, &ours, &was) == 0)
+        return was.sa_handler;
+    return r_signal(sig, to);
+}
+
+/* Its handler leaves by exit() on SIGQUIT. */
+__attribute__((destructor)) static void jsgate_fini(void)
+{
+    lent_home();
+}
+
+int fputs(const char *s, FILE *f)
+{
+    if (!r_fputs)
+        resolve();
+    return g_ours && f == stderr && reset_line(s, strlen(s)) ? 1 : r_fputs(s, f);
+}
 
 /* Inside make's fatal-signal handler: a fatal signal blocked now that was not at start. */
 static int dying(void)

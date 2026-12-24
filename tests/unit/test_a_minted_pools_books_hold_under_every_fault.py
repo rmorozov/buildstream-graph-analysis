@@ -1252,7 +1252,7 @@ def test_a_wrapped_make_whose_relay_answers_late_runs_on_its_own_slot(tmp_path, 
         tmp_path, makes, helper, f"{hook} {gate}", "host", elf_makes["host"], ["-j8"], **direct
     )
     said = err.count("bga: jsgate: the gate cannot start; make ")
-    assert (peak, said) == (1, 1) and "forced in submake" in err, f"peak {peak}, said {said}\n{err}"
+    assert (peak, said) == (1, 1) and "make-relay" not in err, f"peak {peak}, said {said}\n{err}"
 
 
 @pytest.mark.parametrize("path", ["hand-off", "relay"])

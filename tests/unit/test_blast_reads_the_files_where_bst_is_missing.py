@@ -62,6 +62,15 @@ def test_each_shape_of_target_is_answered_from_the_files(project, target, rebuil
     assert answer["element_count"] == 4, "a junction and a link are never built, so they are not counted"
 
 
+@pytest.mark.parametrize(
+    "target, rebuilt",
+    [("core.bst", ["app.bst", "core.bst"]), ("sub.bst", ["uses.bst"]), ("sub.bst:b.bst", ["uses.bst"])],
+)
+def test_an_element_is_the_same_by_its_path(project, target, rebuilt):
+    for spelled in (f"elements/{target}", f"./elements/{target}", str(project / "elements" / target)):
+        assert _blast(project, spelled)["blast_elements"] == rebuilt, spelled
+
+
 def test_the_text_says_what_was_read_and_that_it_is_a_bound(project):
     said = _blast(project, "core.bst", fmt="text").stdout
     assert "Read from the project's .bst files, not a run" in said and "no `bst` on PATH" in said

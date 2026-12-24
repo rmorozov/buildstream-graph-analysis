@@ -74,12 +74,12 @@ that stages this project, a bad `bga-source-kinds` raised, a path that an unknow
 source. The random projects
 had none of these; they now have the include and the patterns. Each point has a case.
 
-The pull request's review (Codex) found one more: a source plugin that keeps its repository under a key of its own was dropped
+The pull request's review (Codex) found two more: `elements/x.bst:y.bst` was not found, and a source plugin that keeps its repository under a key of its own was dropped
 unsaid. A url is now looked for under every key of a source, submodules included, and a source that cannot be read is named.
 
-### Mutations verified red and reverted (27)
+### Mutations verified red and reverted (28)
 
-| # | mutation | failed of 51 |
+| # | mutation | failed of 54 |
 |---|---|---|
 | B1 | the fallback removed | 48 |
 | B2, B3 | the users of a junction not fed; a junction counted as an element | 6; 14 |
@@ -95,6 +95,7 @@ unsaid. A url is now looked for under every key of a source, submodules included
 | B21, B22 | the `bga-source-kinds` error raised; a cycle unread | 1 each |
 | B23, B24, B25 | a url reading hides the path; `git@` no url; a symlink read as what it leads to | 1 each |
 | B26, B27 | a url under another key of a source unread; a source that cannot be read unsaid | 1 each |
+| B28 | `elements/x.bst:y.bst` not read as `x.bst:y.bst` | 1 |
 
 ### Deviation from the Required Fix
 

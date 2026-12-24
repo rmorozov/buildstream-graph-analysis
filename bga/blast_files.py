@@ -180,8 +180,10 @@ def _resolved(project: ProjectGraph, built: _Built, inventory: dict, target: str
     """`(what `answer` takes as given, why nothing matched)`: every reading of the target, together."""
     known = built.known
     readings: dict[str, set] = {}
-    if ":" in target and target.partition(":")[0] in project.elements:
-        names = set(project._behind_links(target))
+    head, colon, rest = target.partition(":")
+    head = blast_mod._as_element_name(head, project.root, set(project.elements))  # `elements/x.bst:y.bst` too
+    if colon and head in project.elements:
+        names = set(project._behind_links(f"{head}:{rest}"))
         readings["junction" if any(project.elements[n] == "junction" for n in names) else "element"] = names
     name = blast_mod._as_element_name(target, project.root, set(project.elements))
     if name in project.elements:

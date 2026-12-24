@@ -51,7 +51,7 @@ auto, RECC_USE_JOBSERVER=1, with it                5        3      5  balanced
 ```
 
 The fifth compiler in the last row is one sample of 1,040; before the fix 461 of 959 were over 4.
-The commands and the sampler: `UX-3181`'s Outcome.
+The commands and the sampler: [commands](../../audits/data/round-282-recc/commands.txt) 2.
 
 ### Decision
 

@@ -64,7 +64,7 @@ A rerun of the `recc` leg on x64 reads both-cold within 5% of recc-cold, with st
 ### The gap, measured
 
 Which phase holds the token: 4 vCPU container, cold, `giant_lines 1800`, `--jobserver auto`, 257 misses, wall seconds from
-the raw trace (`phases.py`):
+the raw trace, by [`phases.py`](../../audits/data/round-282-recc/phases.py); [commands](../../audits/data/round-282-recc/commands.txt) 1 and 4:
 
 ```text
 phase of a miss                 sum s   share   median ms
@@ -75,12 +75,13 @@ compile                         36.80    75%          139
 after the compile (upload, AC)   2.97     6%           10
 ```
 
-recc's own CPU over the same runs is 13.0 s, more than the 8.9 s of wall outside `-M` and the compile (its loader runs before
+recc's own CPU over the same runs is 13.0 s (`recc_cpu_us` 13022638 in the report), more than the 8.9 s of wall outside `-M` and the compile (its loader runs before
 the trace's first stamp): that part is work, so a token given back there would add load, not remove a wait.
 
 ### The close, measured
 
-bga-bench runs 51428157906 (9800 lines) and 51430104467 (1800), x64, 8 usable CPUs, 3 repeats, main `2595b00fd`:
+bga-bench runs 51428157906 (9800 lines) and 51430104467 (1800), x64, 8 usable CPUs, 3 repeats, main `2595b00fd`, the logs' lines in
+[`codspeed.txt`](../../audits/data/round-282-recc/codspeed.txt):
 
 ```text
                        both-cold starved     recc-cold s     both-cold s     median

@@ -20,7 +20,7 @@ held (recc's default)                      5         99.7         0.91  balanced
 returned (RECC_USE_JOBSERVER)             66         43.9         0.09  surplus 1, not balanced
 ```
 
-Rig: `/mnt/project-files/recc-lane-round-282/farm/`.
+Commands: [3](../../audits/data/round-282-recc/commands.txt).
 
 ## Decomposition
 

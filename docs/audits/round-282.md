@@ -18,6 +18,8 @@ CodSpeed x64, 11-serial-giant     recc cold s    recc cold + jobserver s  wall  
 1,800 lines, run 51430104467      9.73-9.94      10.88-10.96              +11.5%   0.00
 ```
 
+The commands behind every figure of the round, its scripts and the logs' lines: [`data/round-282-recc/`](data/round-282-recc/commands.txt).
+
 ## What it found
 
 The starvation UX-2007 was filed on is gone, and the controller's counts name `UX-2140`'s policy as the cause; no old-against-new

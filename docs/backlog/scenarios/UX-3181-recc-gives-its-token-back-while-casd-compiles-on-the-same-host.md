@@ -85,6 +85,8 @@ comparison.
 
 ### How it was read
 
+The project edit and the sampler as files: [commands](../../audits/data/round-282-recc/commands.txt) 2.
+
 A copy of `examples/19-recc-cache-only` whose `giant.bst` drops `RECC_CACHE_ONLY` and `RECC_CACHE_UPLOAD_LOCAL_BUILD` and gains
 `config: digest-environment: RECC_REMOTE_PLATFORM_chrootRootDigest` on its `toolchain.bst` dependency, so recc calls
 `Execute()`; the row's `RECC_USE_JOBSERVER` goes beside `RECC_SERVER`. An empty cache each time; `off` in place of `auto`, or

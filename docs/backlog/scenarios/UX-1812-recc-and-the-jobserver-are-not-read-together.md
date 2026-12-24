@@ -115,7 +115,7 @@ last script edit (`RECC_CAPTURE`, empty) came after the rehearsal; `sh -n` and t
 
 ### The reading (round 282, 2026-12-23)
 
-bga-bench run 51428157906, x64, 8 usable CPUs, `giant_lines 9800`, 3 repeats, `python3 -m tools.recc_arms`:
+bga-bench run 51428157906, x64, 8 usable CPUs, `giant_lines 9800`, 3 repeats, `python3 -m tools.recc_arms` ([its rows](../../audits/data/round-282-recc/codspeed.txt)):
 
 ```text
 arm        giant pk  neighbour pk  neighbour mean  hits  idle       starved  wall s

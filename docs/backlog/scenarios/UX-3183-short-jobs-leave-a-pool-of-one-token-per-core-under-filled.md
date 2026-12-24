@@ -7,7 +7,8 @@
 ## Motivation
 
 A shared cache turns most compiles into hits of tens of milliseconds, so this is the build a project with recc has most days.
-CodSpeed x64, 8 usable CPUs, `recc` leg, 3 repeats, bga-bench runs 51428157906 (9800 lines) and 51430104467 (1800):
+CodSpeed x64, 8 usable CPUs, `recc` leg, 3 repeats, bga-bench runs 51428157906 (9800 lines) and 51430104467 (1800),
+[commands](../../audits/data/round-282-recc/commands.txt) 4 and [the logs' lines](../../audits/data/round-282-recc/codspeed.txt):
 
 ```text
 arms                      lines  jobserver off s    jobserver auto s   median   CPU s

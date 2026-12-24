@@ -19,7 +19,7 @@ replace  fifo  JOBS=-j4   rc 2  the same line
 replace  fd    MAXJOBS=4  rc 0  --jobserver-auth=3,3
 ```
 
-Repro: `/mnt/project-files/recc-lane-round-282/breaker/p2/drive3.py`. It is the second breaker Low in `bwrap_shim.py`'s modes
+Repro: [`replace_mode.py`](../../audits/data/round-282-recc/replace_mode.py), GNU Make 4.3. It is the second breaker Low in `bwrap_shim.py`'s modes
 no test runs, after round 245's two.
 
 ## Decomposition

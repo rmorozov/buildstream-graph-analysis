@@ -27,7 +27,7 @@ Route:     every wrapped name goes through `UX-3290`'s walk of the tables; the w
 Rejected:  `_r_debug` by name, as now: a program that has its own ended with 139 at its first `fopen`, and would at its first `open`
 Rejected:  `getauxval`, the first prototype's: a program's own answers for it (Attack 1)
 Rejected:  the wait taken out: an ifunc, an object the walk cannot place and `pthread_create` of a glibc before 2.34 loaded late still ask `dlsym`
-Files:     tools/native_trace/hook.c, tools/native_trace/prebuilt.py, tests/unit/test_the_hook_finds_every_wrapped_name_itself.py
+Files:     tools/native_trace/hook.c, tests/unit/test_the_hook_finds_every_wrapped_name_itself.py
 Size:      about 60 lines
 Guard:     a program whose `dlsym` aborts uses every name; a plugin whose constructor awaits a thread that does; 500 fork children with a sharer
 Mutation:  each name asked of `dlsym`; `_r_debug` for `DT_DEBUG`; `getauxval`; the walk past libc; the list looked for at the first open

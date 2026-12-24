@@ -107,9 +107,11 @@ def built(tmp_path_factory):
     return where
 
 
-def _run(built, at, *argv, opens="1"):
+def _run(built, at, *argv, opens="1", log=True):
     env = {k: v for k, v in os.environ.items() if not k.startswith("BST_TRACE")}
-    env |= {"LD_PRELOAD": str(built / "hook.so"), "BST_TRACE_LOG": str(at / "log"), "BST_TRACE_OPENS": opens}
+    env |= {"LD_PRELOAD": str(built / "hook.so"), "BST_TRACE_OPENS": opens} | (
+        {"BST_TRACE_LOG": str(at / "log")} if log else {}
+    )
     return subprocess.run([*map(str, argv)], env=env, timeout=10, capture_output=True, text=True)
 
 
@@ -150,12 +152,12 @@ int main(void) { /* a `read` ends it from here on */
 """
 
 
-@pytest.mark.parametrize("opens", ["1", ""], ids=["opens-on", "opens-off"])
-def test_a_first_open_reads_nothing(built, tmp_path, opens):
-    """Where the loader's list is was read as the hook started."""
+@pytest.mark.parametrize("opens, log", [("1", True), ("", True), ("1", False)], ids=["opens-on", "opens-off", "no-log"])
+def test_a_first_open_reads_nothing(built, tmp_path, opens, log):
+    """Where the loader's list is was read as the hook started, or, with no log, is not read."""
     (tmp_path / "refuses.c").write_text(REFUSES)
     subprocess.run([CC, "-w", "-o", tmp_path / "refuses", tmp_path / "refuses.c"], check=True)
-    assert _run(built, tmp_path, tmp_path / "refuses", opens=opens).returncode == 0
+    assert _run(built, tmp_path, tmp_path / "refuses", opens=opens, log=log).returncode == 0
 
 
 WALKS = r"""

@@ -29,8 +29,9 @@ track: judgement
 
 `Route:` on `CARGO_BUILD_JOBS=1` as BuildStream composed it, for an element of kind `cargo` alone.
 
-- No other width is composed: `parse_element_max_jobs(opts, kind)` answers 1, so the decision is `pinned`: no auth, no proxy.
-- `MAKEFLAGS`, `JOBS`, `MAXJOBS` or a declared name gives its make a width: that width decides, as today. A build script's make then holds to
+- No other width is composed: `parse_element_max_jobs(opts, kind)` answers 1, so the decision is `pinned`: no auth, no proxy. As for any
+  pinned element (`UX-842`), a `make -j8` its recipe writes runs as it does without bga.
+- `MAKEFLAGS`, `JOBS`, `MAXJOBS` or a declared name is composed: it decides, as today, a form the shim cannot read (`-kj8`) included. A build script's make then holds to
   the pool, `CARGO_BUILD_JOBS` keeps its 1, and `CARGO_MAKEFLAGS=` (empty) goes beside the auth unless the project composed one. cargo reads
   that variable before `MAKEFLAGS`, finds no auth and keeps its own width. No make reads it.
 
@@ -51,7 +52,7 @@ kind: rustc reads it too, so one that a make starts runs 16 codegen threads on a
 `Guard:` `tests/unit/test_a_cargo_pinned_at_one_stays_serial.py`: the shim over a stand-in bwrap and a real cargo
 `Mutation:` drop the pin; pin before a composed width; pin or hide in every kind; drop the empty variable; unset the 1
 `Class:` product
-`Invariant:` a cargo element told 1 runs one rustc whatever else its sandbox is handed; its make holds to the pool as before; no other kind's
+`Invariant:` a cargo element told 1 runs one rustc under cargo whatever else its sandbox is handed; a make the project gives a width holds to the pool as before; no other kind's
 environment changes; no token is lost
 `Proof:` the acceptance test's real cargo and its count of rustc at once; the environment of each kind
 
@@ -65,7 +66,14 @@ On the first design, which pinned every `cargo` element told 1 and hid the auth 
 - Medium: `record_gate_state` took `CARGO_MAKEFLAGS` for "no make reads this pool". Fixed.
 - Medium: kinds are read by short name, so a junction's make element can be read as `cargo`. Its own `MAKEFLAGS` now decides.
 - Medium: one caller left without the kind splits the decision. Guarded: the row, the environment and the proxy's marker.
-- Low: cargo reads `01` and `+1` as 1. Fixed. `-3` on 4 cores is 1 too. Accepted: nothing composes it.
+- Low: cargo reads `01`, `+1` and, on 4 cores, `-3` as 1. Accepted: BuildStream composes a bare `1`.
+
+The code pass, on the built head:
+
+- High: `MAKEFLAGS=-j`, `-kj8` or `MAXJOBS=-j8` was no width to the shim, so the element was pinned and its make ran 8 to 12 at once for 3. Fixed: anything
+  composed in the four variables leaves the element joined. A `make -j8` in the recipe itself is the pin's own rule (`UX-842`), above.
+- Medium: `01` moved a wheel's decision. Fixed: only a bare `1` is read, as on the base.
+- Medium: a rustc that the element's make starts reads the empty variable: 16 threads for 3. Accepted here; `UX-3540` holds the way out.
 
 ## Required Fix
 
@@ -92,7 +100,7 @@ CARGO_BUILD_JOBS=1  MAXJOBS=4        4                     1        joined     3
 CARGO_BUILD_JOBS=4                   4                     4        joined     3 of 3
 ```
 
-### Mutations verified red and reverted (10)
+### Mutations verified red and reverted (11)
 
 | mutation | failed |
 |---|---|
@@ -106,6 +114,7 @@ CARGO_BUILD_JOBS=4                   4                     4        joined     3
 | write it with no auth | 1 |
 | read the gate's silence off the variable's name | 2 |
 | ask the proxy, or write the row, with no kind | 1 and 1 |
+| pin beside a width the shim cannot read | 2 |
 
 ### Deviation from the Required Fix
 

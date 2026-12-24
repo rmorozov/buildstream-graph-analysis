@@ -58,12 +58,13 @@ def parse_element_max_jobs(opts: list[str], kind: Optional[str] = None) -> Optio
         own = _setenv_value(opts, name)
         if own is not None and _declared_width(own, prefix) is not None:
             return _declared_width(own, prefix)
-    return 1 if kind == "cargo" and cargo_told_one(opts) else None
+    unread = any((_setenv_value(opts, name) or "").strip() for name in _JOB_SETENV_VARS)  # `-j`, `-kj8`: a width still
+    return 1 if kind == "cargo" and cargo_told_one(opts) and not unread else None
 
 
 def cargo_told_one(opts: list[str]) -> bool:
     """UX-3362: `CARGO_BUILD_JOBS=1`, the one width that keeps cargo serial, and one it drops once it reads an auth."""
-    return re.fullmatch(r"\+?0*1", (_setenv_value(opts, "CARGO_BUILD_JOBS") or "").strip()) is not None
+    return (_setenv_value(opts, "CARGO_BUILD_JOBS") or "").strip() == "1"
 
 
 def keep_cargo_at_one(policy: str, pairs: list, unsets: list, opts: list[str]) -> tuple[list, list]:

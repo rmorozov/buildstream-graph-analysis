@@ -70,15 +70,17 @@ def test_a_cargo_whose_make_has_a_width_keeps_its_one(crates, style):
     assert (top, home, row["decision"], row["policy"]) == (1, TOKENS, "joined", "cargo")
 
 
-@pytest.mark.parametrize("composed", [{"MAKEFLAGS": "-j8"}, {"MAXJOBS": "8"}], ids=lambda c: next(iter(c)))
+@pytest.mark.parametrize(
+    "composed", [{"MAKEFLAGS": "-j8"}, {"MAXJOBS": "8"}, {"MAKEFLAGS": "-kj8"}, {"MAKEFLAGS": "-j"}], ids=str
+)
 def test_the_make_of_such_a_cargo_holds_to_the_pool(tmp_path, composed):
     """A build script's make: pinned, it would run the composed `-j8` beside the pool."""
     capture = Capture(tmp_path / "capture", kinds={"p.bst": "cargo"})
     done = capture.run("env", tool_dir(tmp_path / "bin", {"make": jobserver_peak.client("make")}), **ONE, **composed)
     capture.close()
     said = done.stdout.splitlines()
-    assert {"CARGO_MAKEFLAGS=", "CARGO_BUILD_JOBS=1"} <= set(said) and "-j8" not in done.stdout
-    assert any(line.startswith("MAKEFLAGS=--jobserver-auth=fifo:") for line in said)
+    assert {"CARGO_MAKEFLAGS=", "CARGO_BUILD_JOBS=1"} <= set(said)
+    assert any(line.startswith("MAKEFLAGS=--jobserver-auth=fifo:") and " -" not in line for line in said)
     assert (capture.bind / "jsgate_state").exists(), "a make reads this pool, so its sandbox speaks for the gate"
 
 
@@ -114,6 +116,6 @@ def test_nothing_is_added_where_nothing_needs_hiding(pairs, composed):
     assert keep_cargo_at_one("cargo", pairs, ["CARGO_BUILD_JOBS"], _opts(**composed)) == (pairs, [])
 
 
-@pytest.mark.parametrize("value,told", [("1", 1), ("01", 1), ("+1", 1), ("11", None), ("-1", None), ("", None)])
-def test_the_spellings_of_one(value, told):
+@pytest.mark.parametrize("value,told", [("1", 1), ("01", None), ("11", None), ("4", None), ("", None)])
+def test_one_is_the_value_buildstream_composes(value, told):
     assert parse_element_max_jobs(_opts(CARGO_BUILD_JOBS=value), "cargo") == told

@@ -18,6 +18,8 @@ CARGO_MAKEFLAGS unset                                                4
 CARGO_MAKEFLAGS=                                                     16
 ```
 
+In a `cargo` element `UX-3362` does set it, so a rustc started there by make has this cost today.
+
 ## Decomposition
 
 surfaces: the wrapper directory in `tools/jobserver/client/wrappers`, `kind_job_env`

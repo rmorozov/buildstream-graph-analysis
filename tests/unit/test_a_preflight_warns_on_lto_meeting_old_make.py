@@ -99,7 +99,7 @@ class TestLtoPreflightThroughRunTracedBuild:
     sandbox build, but writing the same `jobserver_decisions.jsonl` a real
     one leaves in `bind_dir` - `run_traced_build` reads it exactly the way a real capture would."""
 
-    def _run(self, tmp_path, monkeypatch, decisions):
+    def _run(self, tmp_path, monkeypatch, decisions, **how):
         project = tmp_path / "proj"
         project.mkdir()
         raw_log = tmp_path / "trace.log"
@@ -124,7 +124,7 @@ class TestLtoPreflightThroughRunTracedBuild:
             return _Proc()
 
         monkeypatch.setattr(tracer.subprocess, "Popen", fake_popen)
-        tracer.run_traced_build(str(project), ["bst", "build", "x.bst"], str(raw_log), jobserver=4)
+        tracer.run_traced_build(str(project), ["bst", "build", "x.bst"], str(raw_log), jobserver=4, **how)
 
     def test_stderr_names_the_element_and_the_remedy(self, tmp_path, monkeypatch, capsys):
         self._run(
@@ -138,6 +138,10 @@ class TestLtoPreflightThroughRunTracedBuild:
         err = capsys.readouterr().err
         assert "core.bst" in err
         assert "make >=4.4" in err
+
+    def test_a_capture_that_injects_nothing_says_nothing_of_it(self, tmp_path, monkeypatch, capsys):
+        self._run(tmp_path, monkeypatch, [_decision("core.bst", "cargo", make="GNU Make 4.3")], no_inject=True)
+        assert "scrubbed" not in capsys.readouterr().err
 
     def test_stderr_carries_the_kept_auth_line_too(self, tmp_path, monkeypatch, capsys):
         """The capture's own warnings are the only place a reader sees

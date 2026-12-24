@@ -50,12 +50,14 @@ before its `bwrap` runs
 ## Attacks
 
 - Medium: the memory gate counts a sandbox by its row, so one whose make probe is running is not counted, up to 10 s at two timeouts.
-  Accepted: a probe takes 3 to 4 ms here, nothing of the sandbox runs yet, and ninja's probe already stands before the row.
+  Accepted: a probe is one `bwrap ... make --version`, nothing of the sandbox runs yet, and ninja's probe already stands before the row.
 - Medium, pre-existing: a make that prints another charset ended the build. Fixed.
 - Medium, pre-existing: a forced auth was reported as scrubbed. Fixed.
 - Medium: a row written only where something is injected would lose the rest. Holds; guarded with `BST_TRACE_NO_INJECT`.
 - Low: a forced style and the row's `auth_style` differ. Stated above.
-- The broker: vault, proxies and debts balanced in four runs with the row early and late.
+
+The code pass and the verifier, on the built head: nothing in this row's code above Low. 16 and 80 concurrent sandboxes under one root, two makes: the
+base handed 9 of 16 the wrong auth, the branch none. The Lows are in the round document; one unguarded claim, the capture that injects nothing, has its test now.
 
 ## Required Fix
 
@@ -82,7 +84,7 @@ make 4.4.1, then 4.3      path, path       path, none       4.4.1, 4.4.1        
 
 make 4.3 stops on a path it is handed, so the base's second row is a failed build. `none` is the scrub of `UX-878`: the recipe's own `-j4` stands.
 
-### Mutations verified red and reverted (10)
+### Mutations verified red and reverted (11)
 
 | mutation | failed |
 |---|---|
@@ -96,6 +98,7 @@ make 4.3 stops on a path it is handed, so the base's second row is a failed buil
 | read the version strictly | 1 |
 | warn once per element | 2 |
 | call a forced row scrubbed | 1 |
+| warn where nothing is injected | 1 |
 
 ### Deviation from the Required Fix
 

@@ -4124,8 +4124,7 @@ def run_traced_build(
             with _book(jsgate_state_path or "", failed):
                 _copy_gate_state(os.path.join(bind_dir, "jsgate_state"), jsgate_state_path)
             if jobserver_decisions_path is not None and os.path.exists(captured_decisions):
-                # UX-916: enriched on the way out, not copied - the probe
-                # cache this reads dies with the FIFO.
+                # UX-2187: each row re-keyed on the way out, never the live file.
                 with _book(jobserver_decisions_path, failed):
                     write_decisions_with_sandbox_make(
                         captured_decisions, jobserver_decisions_path, build_roots, element_kinds

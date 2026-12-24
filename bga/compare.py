@@ -1182,7 +1182,7 @@ def _shift_basis(document: dict) -> tuple[str, str]:
     return _SHIFT_BASIS[(document.get('shift_discount') or {}).get('basis') or 'other-host']
 
 
-def _band_rule(band: Optional[dict]) -> tuple:
+def _band_rule(band: Optional[dict], shortfall: Optional[dict]) -> tuple:
     """`(constant, value, what the total was held against)` for the run's band, or the fixed percentage."""
     if band and not band.get('widened_to_fixed_pct'):
         name, threshold = 'DEFAULT_BAND_K', band.get('k')
@@ -1196,11 +1196,13 @@ def _band_rule(band: Optional[dict]) -> tuple:
         )
     else:
         name, threshold = '_SIGNIFICANCE_PCT', _SIGNIFICANCE_PCT
-        where = (
-            f"the fixed {_SIGNIFICANCE_PCT}% band around the baseline "
-            f"(no baseline set was supplied, so no measured band was "
-            f"derived)"
+        why = (
+            f"{plural(shortfall['supplied'], 'baseline run')} {'was' if shortfall['supplied'] == 1 else 'were'} "
+            f"supplied and a measured band needs {shortfall['required']}"
+            if shortfall
+            else "no baseline set was supplied, so no measured band was derived"
         )
+        where = f"the fixed {_SIGNIFICANCE_PCT}% band around the baseline ({why})"
     return name, threshold, where
 
 
@@ -1221,7 +1223,7 @@ def _verdict_rule(kind: str, document: dict) -> dict:
         if pct is not None
         else f"The candidate is compared against baseline run {document.get('baseline_run_id') or '(no run identity)'}"
     )
-    name, threshold, where = _band_rule(band)
+    name, threshold, where = _band_rule(band, document.get('baseline_band_shortfall'))
     shift = document.get('shift_discount') or {}
     ratio = shift.get('ratio')
     span = _shift.uncertain(shift)

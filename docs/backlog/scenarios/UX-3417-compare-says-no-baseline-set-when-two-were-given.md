@@ -36,3 +36,27 @@ The minimum of three.
 ## Acceptance Test
 
 With two baselines no line says that none was supplied; ignoring the shortfall reddens it.
+
+## Outcome
+
+Gap measured, `bga compare` on the walk's runs `092707Z` and `092820Z` with two `--baseline-run`s, at `ddce7e31f`:
+
+```text
+  Why: ... the fixed 1% band around the baseline (no baseline set was supplied, so no measured band was derived) ...
+  No noise band: baseline 2 runs supplied, 3 required
+```
+
+Close measured, same command:
+
+```text
+  Why: ... the fixed 1% band around the baseline (2 baseline runs were supplied and a measured band needs 3) ...
+  No noise band: baseline 2 runs supplied, 3 required
+```
+
+Mutation (guard: 4 cases, 0 to 3 baselines, over JSON, text and the CI comment):
+
+| mutation | result |
+|---|---|
+| the shortfall not read | 2 failed, 2 passed |
+
+Deviation: none.

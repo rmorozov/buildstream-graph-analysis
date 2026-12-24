@@ -4,6 +4,8 @@
 
 **Low:** `tools/native_trace/hook.c` · signal
 
+**Guard:** none — open; the Acceptance Test names the guard to write
+
 **Invariant:** a path the program opened is in the log, or the log says a block or a path was lost.
 
 ## Motivation

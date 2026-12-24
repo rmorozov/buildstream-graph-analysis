@@ -142,7 +142,7 @@ def test_every_recorded_resource_is_in_the_replay(tmp_path):
 def test_a_replay_that_leaves_a_task_out_is_no_price(tmp_path):
     analyzer, result = _analyzed(tmp_path, _with_a_cache_job({"PROCESS": 2}))
     assert "at_builders" not in edge_whatif.answer(analyzer, result, ["b0.bst"], [])["projected"]
-    assert slot_saving.ranking(analyzer.replay_scheduler, {}) == {}
+    assert slot_saving.ranking(analyzer.replay_scheduler, analyzer.graph.dependencies, {}) == {}
 
 
 @pytest.mark.parametrize("resource", ["DOWNLOAD", "UPLOAD", "CACHE"])
@@ -152,7 +152,7 @@ def test_a_resource_with_no_recorded_slots_is_not_priced_at_a_guess(tmp_path, re
     analyzer, result = _analyzed(tmp_path, _with_a_cache_job(recorded, resource))
     projected = edge_whatif.answer(analyzer, result, ["late.bst"], [])["projected"]
     assert ("at_builders" in projected) is bool(slots)
-    assert bool(slot_saving.ranking(analyzer.replay_scheduler, {})) is bool(slots)
+    assert bool(slot_saving.ranking(analyzer.replay_scheduler, analyzer.graph.dependencies, {})) is bool(slots)
 
 
 def test_a_replay_that_ends_later_says_so(tmp_path):
@@ -162,7 +162,9 @@ def test_a_replay_that_ends_later_says_so(tmp_path):
     assert document["projected"]["at_builders"]["saving_us"] == -1 * S
     assert "20.000s -> 21.000s (1.000s longer" in "\n".join(render(document))
     others = {f"e{i}.bst" for i in range(2, 8)}
-    assert slot_saving.ranking(analyzer.replay_scheduler, {}, skip=others) == {}, "e0 and e1 both end later"
+    assert slot_saving.ranking(analyzer.replay_scheduler, analyzer.graph.dependencies, {}, skip=others) == {}, (
+        "e0 and e1 both end later"
+    )
 
 
 def test_the_ranking_leads_with_the_largest_replayed_saving(full):

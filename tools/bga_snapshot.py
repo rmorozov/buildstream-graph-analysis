@@ -993,24 +993,61 @@ def capture_env_tokens(args: argparse.Namespace) -> tuple:
     return tuple(tokens)
 
 
+def _in_memory(directory: str) -> bool:
+    """Whether the mount that holds `directory` keeps its files in memory; False where the kernel does not say."""
+    at = os.stat(directory).st_dev
+    device = f"{os.major(at)}:{os.minor(at)}"
+    with contextlib.suppress(OSError), open("/proc/self/mountinfo", encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            mount, _, kind = line.partition(" - ")
+            if mount.split()[2] == device:
+                return kind.split()[0] in ("tmpfs", "ramfs")
+    return False
+
+
+def _make_fresh_cache() -> Optional[str]:
+    """UX-3412: a new cache directory where the user's `TMPDIR` says, else on a disk; `None` where neither is."""
+    default = os.path.abspath(tempfile.gettempdir())
+    named = any(
+        os.path.abspath(os.environ[name]) == default for name in ("TMPDIR", "TEMP", "TMP") if os.environ.get(name)
+    )
+    homes = (os.environ.get("XDG_CACHE_HOME", ""), os.path.expanduser("~/.cache"))
+    for parent in (default, *homes, "/var/tmp"):  # mkdtemp makes a private directory in it
+        if not os.path.isabs(parent):  # unset, no home directory known, or one per working directory
+            continue
+        with contextlib.suppress(OSError):
+            if parent != default:
+                os.makedirs(parent, mode=0o700, exist_ok=True)
+            in_memory = _in_memory(parent)
+            if in_memory and not (named and parent == default):
+                continue
+            free = run_store.human_bytes(shutil.disk_usage(parent).free)
+            cache = tempfile.mkdtemp(prefix="bga-fresh-cache-", dir=parent)
+            kept = ", kept in memory" if in_memory else ""
+            with contextlib.suppress(OSError, ValueError):
+                print(f"Fresh cache for this build: {cache} ({free} free{kept}).", file=sys.stderr)
+            return cache
+    return None
+
+
 @contextlib.contextmanager
-def _fresh_cache(wanted: bool, project: str):
-    """UX-3223: an empty `XDG_CACHE_HOME` for one capture, removed where that capture kept nothing."""
-    if not wanted:
+def _fresh_cache(cache: Optional[str], project: str):
+    """UX-3223: `cache` as the `XDG_CACHE_HOME` of one capture, removed where that capture kept nothing."""
+    if cache is None:
         yield
         return
-    before = set(run_store.list_snapshots(project))
+    before = None
     was = os.environ.get("XDG_CACHE_HOME")
-    cache = os.path.abspath(tempfile.mkdtemp(prefix="bga-fresh-cache-"))
-    os.environ["XDG_CACHE_HOME"] = cache
     try:
+        before = set(run_store.list_snapshots(project))
+        os.environ["XDG_CACHE_HOME"] = cache
         yield
     finally:
         if was is None:
             os.environ.pop("XDG_CACHE_HOME", None)
         else:
             os.environ["XDG_CACHE_HOME"] = was
-        if set(run_store.list_snapshots(project)) - before:
+        if before is not None and set(run_store.list_snapshots(project)) - before:
             with contextlib.suppress(OSError, ValueError):  # a full stderr must not replace the build's exit code
                 print(f"Fresh cache: {cache}. It is kept; delete it when you are done.", file=sys.stderr)
         else:
@@ -1198,7 +1235,15 @@ def main(argv: Optional[list[str]] = None) -> int:
     # against, and offering it as `@prev` produces an error about a
     # path the user never typed.
     previous = run_store.list_runs(project)
-    with _fresh_cache(args.fresh_cache, project):
+    cache = _make_fresh_cache() if args.fresh_cache else None
+    if args.fresh_cache and cache is None:
+        print(
+            "Error: --fresh-cache found only memory-backed or unwritable directories for the build's cache. "
+            "Set TMPDIR to a directory on a disk. Nothing was captured.",
+            file=sys.stderr,
+        )
+        return 2
+    with _fresh_cache(cache, project):
         snapshot, build_exit = take_snapshot(
             project,
             command,

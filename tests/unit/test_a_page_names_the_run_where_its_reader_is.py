@@ -34,9 +34,7 @@ def moved(tmp_path_factory):
     with contextlib.redirect_stdout(said):
         assert main(["analyze", str(first / "run"), "-f", "json"]) == 0
     doc = json.loads(said.getvalue())
-    doc["plane2_absence"] = plane2.NATIVE_REPORT_NOT_ATTACHED.format(
-        run=first / "run", report=first / "native-report.json"
-    )
+    doc["plane2_absence"] = plane2.not_attached(str(first / "run"), str(first / "native-report.json"))
     (first / run_store.ANALYSIS_NAME).write_text(json.dumps(doc))
     here.parent.mkdir()
     shutil.move(first, here)

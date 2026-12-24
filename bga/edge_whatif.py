@@ -835,14 +835,14 @@ def _unlocked_by(result, graph, scheduler, edges, selected) -> Optional[dict]:
     return None
 
 
-def _price_at_builders(document: dict, result, scheduler) -> None:
+def _price_at_builders(document: dict, result, scheduler, dependencies) -> None:
     """UX-2841: on a capacity-bound run, the same selection replayed at the run's own builders."""
     from .findings import DIAGNOSIS_CAPACITY_BOUND, diagnose
-    from .slot_saving import replayed
+    from .slot_saving import gated, replayed
     from .whatif import CONVENTION_AT_BUILDERS
 
     if document["projected"] and scheduler and diagnose(result)["diagnosis"] == DIAGNOSIS_CAPACITY_BOUND:
-        at_builders = replayed(scheduler, document["selected"])
+        at_builders = replayed(gated(scheduler, dependencies), document["selected"])
         if not at_builders:
             return
         document["projected"]["at_builders"] = at_builders
@@ -855,7 +855,9 @@ def answer(analyzer, result, elements, raw_edges, native_report=None) -> dict:
 
     graph = analyzer.graph
     document = project_elements(result, graph, list(elements))
-    _price_at_builders(document, result, getattr(analyzer, "replay_scheduler", None))
+    _price_at_builders(
+        document, result, getattr(analyzer, "replay_scheduler", None), getattr(graph, "dependencies", ())
+    )
     if not raw_edges:
         return document
     edges = [tuple(edge) for edge in raw_edges]

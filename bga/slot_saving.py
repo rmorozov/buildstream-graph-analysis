@@ -36,17 +36,27 @@ def slots_recorded(scheduler) -> bool:
     return all(recorded.get(resource) for resource in used)
 
 
-def replayed(scheduler, elements) -> dict:
+def gated(scheduler, dependencies):
+    """UX-3413: the run's replay with each build waiting for what the graph's runtime edges make it wait for."""
+    from .edge_whatif import _gated, gating_pairs
+    from .replay.scheduler import ReplayScheduler
+
+    return ReplayScheduler(_gated(scheduler.tasks, gating_pairs(dependencies), ()), scheduler.run_context)
+
+
+def replayed(scheduler, elements, before=None) -> dict:
     """The run replayed at its own builders, and again with the builds of `elements` instant; empty where a
     resource it used has no recorded slots, or a task it waited for is not in the replay.
 
-    `saving_us` is signed: the replay starts the longest ready build first, and a shorter build can worsen that order."""
+    `scheduler` is `gated`'s, as every figure `whatif` prints beside this one is.
+    `before` is the unchanged run's makespan where the caller has it. `saving_us` is signed: the replay starts the longest ready build first, and a shorter build can worsen that order."""
     if not (slots_recorded(scheduler) and _whole(scheduler)):
         return {}
     capacities = compute_default_capacities(scheduler.run_context)
     builds = _builds(scheduler)
     instant = {str(task.task_key): 0 for uid in elements for task in builds.get(uid, [])}
-    before = scheduler.replay(capacities).makespan_us
+    if before is None:
+        before = scheduler.replay(capacities).makespan_us
     after = scheduler.replay(capacities, duration_overrides=instant).makespan_us if instant else before
     return {
         "builders": capacities["PROCESS"],
@@ -56,19 +66,21 @@ def replayed(scheduler, elements) -> dict:
     }
 
 
-def ranking(scheduler, order: dict[str, int], skip=()) -> dict:
+def ranking(scheduler, dependencies, order: dict[str, int], skip=()) -> dict:
     """The elements worth most to shorten, from the `CANDIDATES` longest builds; empty when none saves.
 
     `order` breaks ties: the graph's own, which a pseudonym cannot move."""
     if scheduler is None or not scheduler.tasks or not slots_recorded(scheduler):
         return {}
+    scheduler = gated(scheduler, dependencies)
     took = {
         uid: sum(task.finish_us - task.start_us for task in tasks)
         for uid, tasks in _builds(scheduler).items()
         if uid not in skip
     }
     longest = sorted(took, key=lambda uid: (-took[uid], order.get(uid, 0)))[:CANDIDATES]
-    priced = {uid: replayed(scheduler, [uid]) for uid in longest}
+    before = replayed(scheduler, []).get("baseline_makespan_us")
+    priced = {uid: replayed(scheduler, [uid], before) for uid in longest}
     rows = sorted(
         (
             {"element_uid": uid, "saving_us": priced[uid]["saving_us"]}
@@ -79,5 +91,5 @@ def ranking(scheduler, order: dict[str, int], skip=()) -> dict:
     )[:SHOWN]
     if not rows:
         return {}
-    joint = replayed(scheduler, [row["element_uid"] for row in rows])
+    joint = replayed(scheduler, [row["element_uid"] for row in rows], before)
     return {"rows": rows, "replayed": len(longest), "joint": joint}

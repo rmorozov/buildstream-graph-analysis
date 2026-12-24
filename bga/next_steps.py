@@ -9,10 +9,10 @@ import itertools
 import json
 import logging
 import os
-import shlex
 from pathlib import Path
 
 from . import producer
+from . import shown as qty
 from .findings import _store_paths, measure_again_step, recorded_capture, run_token
 from .ingest.loader import load_graph, load_run_context
 from .plural import plural
@@ -29,7 +29,7 @@ def render(steps: list) -> list[str]:
         return []
     lines = ['Next:']
     for entry in steps:
-        lines += [f"  {entry['reason']}", f"    {shlex.join(entry['argv'])}"]
+        lines += [f"  {entry['reason']}", f"    {qty.command_line(entry['argv'])}"]
     return lines
 
 

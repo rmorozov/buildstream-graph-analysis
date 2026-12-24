@@ -31,6 +31,7 @@ import sys
 from typing import Optional
 
 from bga.plural import plural
+from bga.shown import command_line
 
 SCHEMA = "plane2/v4"
 
@@ -458,9 +459,7 @@ NOT_CAPTURED = (
     "per-process detail. `bga snapshot -- bst build TARGET` "
     "captures both planes."
 )
-NATIVE_REPORT_NOT_ATTACHED = (
-    "Plane 2 not attached to this run: a report exists at {report}; `bga correlate {run} {report}` joins them."
-)
+NATIVE_REPORT_NOT_ATTACHED = "Plane 2 not attached to this run: a report exists at {report}; `{command}` joins them."
 CAPTURED_NO_RAW_LOG = (
     "Plane 2 was captured — its report is beside this run "
     "— but the raw trace log it was built from was not "
@@ -508,6 +507,11 @@ NOTHING_BUILT = (
 )
 
 
+def not_attached(run_dir: str, report: str) -> str:
+    joins = command_line(['bga', 'correlate', run_dir, report])
+    return NATIVE_REPORT_NOT_ATTACHED.format(report=report, command=joins)
+
+
 def absence(run_dir: str, declined: bool = False):
     """Which absence this run has, as a sentence, or `None` for none.
 
@@ -526,7 +530,7 @@ def absence(run_dir: str, declined: bool = False):
     if run_store.sibling_plane2(run_dir) is None:
         nearby = run_store.nearby_native_report(run_dir)
         if nearby:
-            return NATIVE_REPORT_NOT_ATTACHED.format(report=nearby, run=run_dir)
+            return not_attached(run_dir, nearby)
         return NOT_CAPTURED
     if declined:
         return DECLINED

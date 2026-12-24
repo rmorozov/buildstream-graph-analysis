@@ -10,7 +10,7 @@
  *
  * A move, asserted as one: see `element.js`'s header.
  */
-import { commandLine, identify, labelFor } from "./controls.js";
+import { commandLine, identify, labelFor, shellLine } from "./controls.js";
 import {
   SVG, svg, duration, mib, bar, OVERVIEW_SHOWN, elementAnchor, findingAnchor, plainValue,
 } from "./primitives.js";
@@ -522,13 +522,13 @@ function investigationActions(payload, uid, options) {
   const step = (payload.next_steps ?? []).find(
     (entry) => (entry.argv ?? []).includes(uid));
   if (step) {
-    rows.push({ label: "Published next step", text: step.argv.join(" ") });
+    rows.push({ label: "Published next step", text: shellLine(step.argv) });
   } else {
     // The command a reader would type anyway, and the one the blast box
     // runs when there is a server. Shown as text rather than as a dead
     // control, which is `UX-194`'s rule.
     rows.push({ label: "What rebuilds if you touch it",
-                text: `bga blast ${uid}` });
+                text: shellLine(["bga", "blast", uid]) });
   }
   return rows;
 }

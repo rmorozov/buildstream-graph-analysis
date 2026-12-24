@@ -33,6 +33,7 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import sys
 import tempfile
@@ -317,19 +318,35 @@ def run_named(run: str, elsewhere: bool = False) -> str:
     return ELSEWHERE if elsewhere and not token.startswith("@") else token
 
 
+def _argv(line: str) -> list:
+    """The words a shell reads in `line`; `[]` where it is not a command."""
+    try:
+        return shlex.split(line)
+    except ValueError:
+        return []
+
+
 def named_here(report: dict, run: str, elsewhere: bool = False) -> dict:
     """`report` with its commands naming the run where the reader is, not where the capture recorded it (`UX-2854`).
 
     `run_instance` keeps the recorded path: it is a fact about the capture.
     """
     from bga.findings import run_token
+    from bga.shown import command_line
 
     recorded = ((report.get("run_instance") or {}).get("run_dir") or "").strip() or run
     token = run_named(run, elsewhere)
     named = {recorded, run_token(recorded), run}
 
     def words(line: str) -> str:
-        return " ".join(token if word in named else word for word in line.split(" "))
+        command = line.lstrip().removeprefix("Next: ")
+        argv = _argv(command)
+        if named & {*argv}:
+            renamed = command_line(token if word in named else word for word in argv)
+            return line[: len(line) - len(command)] + renamed
+        for name in sorted(named, key=len, reverse=True):  # an analysis stored before UX-3410 quotes nothing
+            line = re.sub(rf"(?<=\s){re.escape(name)}(?=\s|$)", lambda _: command_line([token]), line)
+        return line
 
     def said_here(finding: dict) -> dict:
         finding = dict(finding)
@@ -357,12 +374,19 @@ def named_here(report: dict, run: str, elsewhere: bool = False) -> dict:
 
 def _joined_here(said: str, run: str, elsewhere: bool) -> str:
     """`NATIVE_REPORT_NOT_ATTACHED` over the reader's own paths; a report beside the run is `RUN/..`."""
-    joins = re.search(r"`bga correlate (\S+) \S+`", said)
-    if not joins or not os.path.dirname(joins[1]):
+    from bga.plane2 import not_attached
+    from bga.shown import command_line
+
+    joins = re.search(r"a report exists at (.+); `bga correlate (.+)` joins them", said)
+    report, words = joins.groups() if joins else ("", "")
+    recorded = words.removesuffix(report).removesuffix(command_line([report])).rstrip(" ")
+    if recorded.startswith("'"):  # one stored before UX-3410 quotes nothing
+        recorded = "".join(_argv(recorded)[:1])
+    if not os.path.dirname(recorded):
         return said
     beside = f"{ELSEWHERE}/.." if elsewhere else os.path.dirname(run)
-    said = said.replace(joins[1], ELSEWHERE if elsewhere else run)
-    return said.replace(os.path.dirname(joins[1]) + "/", beside + "/")
+    within = report.removeprefix(os.path.dirname(recorded) + "/")
+    return not_attached(ELSEWHERE if elsewhere else run, report if within == report else f"{beside}/{within}")
 
 
 def _refused(stored: dict, refusal: str) -> dict:

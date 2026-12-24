@@ -104,6 +104,15 @@ def _is_url(target: str, project: ProjectGraph) -> bool:
     return "://" in target or target.startswith("git@") or target.partition(":")[0] in project.url_aliases
 
 
+def _strings(value):
+    """Every string in a source stanza, at any depth."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, (dict, list)):
+        for inner in value.values() if isinstance(value, dict) else value:
+            yield from _strings(inner)
+
+
 def _sourcing(project: ProjectGraph, inventory: dict, target: str) -> set[str]:
     """The elements whose fetched source is `target`, by its alias, its url or the identity a report prints."""
 
@@ -111,7 +120,10 @@ def _sourcing(project: ProjectGraph, inventory: dict, target: str) -> set[str]:
         return {sources_mod.normalize_url(url), sources_mod.normalize_url(_expanded(url, project.url_aliases))}
 
     wanted = spellings(target)
-    return {
+    named = set()
+    if _is_url(target, project):  # a submodule, or a plugin that keeps its repository under a key of its own
+        named = {n for n, rows in project.sources.items() if any(wanted & spellings(text) for text in _strings(rows))}
+    return named | {
         name
         for name, resources in inventory["elements"].items()
         for resource in resources
@@ -202,7 +214,7 @@ def _resolved(project: ProjectGraph, built: _Built, inventory: dict, target: str
     return given, why or (None if direct else _why_nothing(project, target, url, names - known))
 
 
-def _read_under(project: ProjectGraph, url: bool, bounded: bool) -> Optional[str]:
+def _read_under(project: ProjectGraph, complaints: dict, url: bool, bounded: bool) -> Optional[str]:
     """What the answer was read under, and what in the project could not be read."""
     said = [_BOUND] if bounded else []
     if "junction" in project.elements.values():
@@ -210,8 +222,10 @@ def _read_under(project: ProjectGraph, url: bool, bounded: bool) -> Optional[str
     said += blast_mod._options_read(project, {}, True)[0][:1]
     if any("%{" in str(value) for rows in project.sources.values() for row in rows for value in row.values()):
         said.append(_VARIABLE)
-    if gaps := project.unreadable:
-        first = printable(f"{gaps[0]['kind']} {gaps[0]['name']}: {gaps[0]['reason']}")
+    unread = {(gap["kind"], gap["name"], gap["reason"]) for gap in project.unreadable}
+    unread |= {("source", name, reason) for name, reasons in complaints.items() for reason in reasons}
+    if gaps := sorted(unread):
+        first = printable("{} {}: {}".format(*gaps[0]))
         more = f", and {len(gaps) - 1} more" if len(gaps) > 1 else ""
         said.append(f"Not everything could be read, so an element can also be missing ({first}{more}).")
     return " ".join(said) or None
@@ -222,11 +236,10 @@ def blast_from_files(project_dir: str, target: str, targets=()) -> dict:
     project = ProjectGraph(project_dir, {})
     read = _targets(project, list(targets))
     built = _Built(project, read)
-    resources = {
-        name: sources_mod.resources_from_element({"sources": rows}, project._kind_map)[0]
-        for name, rows in project.sources.items()
-    }
-    inventory = sources_mod.build_inventory(resources, {}, project._kind_map)
+    resources, complaints = {}, {}
+    for name, rows in project.sources.items():
+        resources[name], complaints[name] = sources_mod.resources_from_element({"sources": rows}, project._kind_map)
+    inventory = sources_mod.build_inventory(resources, complaints, project._kind_map)
     inventory["given"], miss = _resolved(project, built, inventory, target)
     found = blast_mod.answer(built.graph, inventory, target, project_dir, None)
     url = found["resolved_as"] == "url"
@@ -235,5 +248,5 @@ def blast_from_files(project_dir: str, target: str, targets=()) -> dict:
         "miss": miss,
         "read_from": "files",
         "project_targets": read,
-        "read_under": _read_under(project, url, bounded=miss is None),
+        "read_under": _read_under(project, complaints, url, bounded=miss is None),
     }

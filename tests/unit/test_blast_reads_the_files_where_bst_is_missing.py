@@ -235,6 +235,19 @@ def test_a_path_that_an_unknown_source_kind_names_too_is_a_path(project):
     assert (answer["resolved_as"], answer["blast_elements"]) == ("path", ["app.bst", "core.bst", "tool.bst"])
 
 
+def test_a_url_under_any_key_of_a_source_is_found_and_an_unread_source_is_named(project):
+    sources = {
+        "core": "- kind: git\n  url: https://h/r.git\n",
+        "tool": "- kind: odd\n  repository: https://h/r.git\n",
+        "app": "- kind: git\n  url: https://h/q.git\n  submodules:\n    s:\n      url: https://h/r.git\n",
+    }
+    for name, rows in sources.items():
+        (project / "elements" / f"{name}.bst").write_text(f"kind: manual\nsources:\n{rows}")
+    answer = _blast(project, "https://h/r.git")
+    assert answer["blast_elements"] == ["app.bst", "core.bst", "tool.bst"]
+    assert "an element can also be missing (source tool.bst: `odd` source has none of" in answer["read_under"]
+
+
 def test_a_symlink_in_a_source_is_the_sources_own(project):
     (project / "files" / "core" / "out").symlink_to("../../shared/y")  # still in the project, and staged by nothing
     assert _blast(project, "files/core/out")["blast_elements"] == ["app.bst", "core.bst"]

@@ -15,7 +15,7 @@
     "bga/attribution/__init__.py": {"duplicate_blocks": 0, "file_lines": 19, "longest_function": 0},
     "bga/attribution/blame_chain.py": {"duplicate_blocks": 0, "file_lines": 1633, "longest_function": 166},
     "bga/blast.py": {"duplicate_blocks": 0, "file_lines": 975, "longest_function": 87},
-    "bga/blast_files.py": {"duplicate_blocks": 0, "file_lines": 239, "longest_function": 36},
+    "bga/blast_files.py": {"duplicate_blocks": 0, "file_lines": 252, "longest_function": 36},
     "bga/build_rate.py": {"duplicate_blocks": 0, "file_lines": 21, "longest_function": 6},
     "bga/buildclass.py": {"duplicate_blocks": 1, "file_lines": 228, "longest_function": 26},
     "bga/bundle.py": {"duplicate_blocks": 0, "file_lines": 1225, "longest_function": 61},

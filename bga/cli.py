@@ -3487,7 +3487,7 @@ def _add_blast_subcommand(subparsers) -> None:
         'it: a git url (every element sourcing that repository - the '
         'monorepo case, where one ref decides them all), a file or '
         'directory (the elements whose `local` sources stage it), or an '
-        'element name (its downstream closure). Reports the direct '
+        'element name (what a change to it rebuilds). Reports the direct '
         'elements, the closure split into kinds that build and kinds '
         'that assemble, and the measured cost from the named run. '
         'A question, not a gate: always exits 0.',

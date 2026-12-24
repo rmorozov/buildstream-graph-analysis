@@ -646,7 +646,7 @@ def _format_blast_ranking(signals: dict) -> list[str]:
         kind = entry.get('element_kind') or 'unknown'
         suffix = f", {qty.duration(cost)} of rebuilding below it" if cost else ""
         assembles = "" if sources.is_building_kind(kind) else " - assembles, does not build"
-        rebuilds = plural(entry.get('rebuild_count', 0), 'element')
+        rebuilds = plural(entry.get('rebuild_count', 0), 'other element')
         lines.append(f"    {uid} ({kind}): rebuilds {rebuilds}{suffix}{assembles}")
     return lines
 
@@ -1052,7 +1052,7 @@ def _max_rebuild_line(br_data) -> list[str]:
         )
     elif isinstance(br_data, list) and br_data:
         widest = max((br.blast_count for br in br_data if hasattr(br, 'blast_count')), default=0)
-    return [f"  Max Blast Radius: rebuilds {plural(widest, 'element')}"] if widest else []
+    return [f"  Max Blast Radius: rebuilds {plural(widest, 'other element')}"] if widest else []
 
 
 def _render_diagnostics_section(result: AnalysisResult, section, by_kind, full_sections, explain) -> list[str]:
@@ -1624,7 +1624,7 @@ def _plane2_knee_caveat(plane2_capacity: Optional[dict], knee) -> list[str]:
         names = ", ".join(pinned[:3]) + more
         lines.append(
             f"  {names} asked its native build for -j1; the other elements already use the cores, so a wider build "
-            "shares them."
+            "shares them and gains less than on free ones."
             if plane2.get('saturated')
             else f"  Free capacity you already have: {names} asked its native build for -j1."
         )

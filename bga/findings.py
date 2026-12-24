@@ -424,8 +424,8 @@ def _downstream(blast_radius, uid):
 
 
 def _rebuilds(blast_radius, uid):
-    """UX-3414: `lib.bst (rebuilds 2)`, what a change to it re-keys."""
-    return f"{uid} (rebuilds {blast_radius[uid]['rebuild_count']:,})"
+    """UX-3414: `lib.bst (rebuilds 2 others)`, what a change to it re-keys."""
+    return f"{uid} (rebuilds {plural(blast_radius[uid]['rebuild_count'], 'other')})"
 
 
 def _finding(
@@ -1848,7 +1848,7 @@ def _pin_held_back(result: AnalysisResult) -> Optional[str]:
     if _floor_fills(result):
         return FLOOR_FILLS
     if (getattr(result, 'plane2_capacity', None) or {}).get('saturated'):
-        return "the other elements already use the cores, so a wider build shares them"
+        return "the other elements already use the cores, so a wider build shares them and gains less than on free ones"
     return None
 
 
@@ -2303,7 +2303,8 @@ def _ranking_findings(result: AnalysisResult, chain_bound: bool) -> list[dict]:
             _finding(
                 'blast-radius-reach',
                 SEVERITY_MEDIUM,
-                f"{plural(widest, 'element')} {'rebuilds' if widest == 1 else 'rebuild'} on a change to the widest-reaching element",
+                f"{plural(widest, 'other element')} {'rebuilds' if widest == 1 else 'rebuild'} on the widest change, "
+                "structural and foundation elements aside",
                 detail=[
                     f"    {named} — the cost of touching them is not their own duration but everything "
                     f"that has to be built again"
@@ -3650,6 +3651,8 @@ def _graph_shape(result) -> Optional[str]:
     half = f"Half of this graph's {shape['n']:,} elements rebuild {reach(median)}" + ("" if not median else " or fewer")
     half += " when changed"
     tenth = f"the top tenth rebuild {reach(top)}" + ("" if not top else " or more") + f", up to {biggest:,}"
+    if top == median:  # the tenth says nothing the half did not
+        tenth = f"the widest change rebuilds {reach(biggest)}"
     # Concentration is `max` against the top decile, not the top decile
     # against the median: in a star-shaped graph both of those are zero
     # and the first draft of this sentence called the most concentrated

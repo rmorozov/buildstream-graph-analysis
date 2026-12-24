@@ -6835,8 +6835,8 @@ _ELEMENTS = {
         "blast_radius_ranked_by": {
             "description": "What the ranking above was computed from: "
             "`measured-rebuild-time` weights each "
-            "dependent by how long it took in this run, "
-            "`downstream-count` counts them."
+            "rebuilt element by how long it took in this run, "
+            "`element-count` counts them."
         },
         "top_fan_in": {
             GROWS: False,

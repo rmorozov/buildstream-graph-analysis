@@ -508,7 +508,7 @@ function investigationRelations(payload, uid) {
   if (rebuilds) {  // UX-3414: an element that rebuilds nothing gets no row
     rows.push({ label: "Rebuilds if changed",
                 path: `elements.blast_radius[${uid}].rebuild_count`,
-                raw: rebuilds, text: plural(rebuilds, "element") });
+                raw: rebuilds, text: plural(rebuilds, "other element") });
   }
   return rows;
 }

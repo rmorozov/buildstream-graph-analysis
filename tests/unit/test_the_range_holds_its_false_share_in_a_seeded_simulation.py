@@ -67,7 +67,7 @@ def _shares(label, n, total_of):
         ("5-15 s", 20, _path, 0.02, 0.01),
         ("60-180 s", 8, _path, 0.04, 0.01),
         ("mixed", 8, sum, 0.02, 0.01),
-        ("mixed", 20, _path, 0.05, 0.12),
+        ("mixed", 20, _path, 0.05, 0.08),
         ("11 s tied", 8, _path, 0.08, 0.01),
     ],
     ids=["short-sum", "short-path", "long-path", "mixed-sum", "mixed-path", "tied"],

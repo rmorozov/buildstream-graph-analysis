@@ -256,7 +256,7 @@ def test_where_no_change_rebuilds_another_it_is_said_once_and_nothing_ranks_zero
     text = _analyzed(tmp_path / "run", capsys)
     assert text.count(NONE_REBUILT) == 1, text
     assert "base.bst (2 downstream)" in text and "none.bst (0 downstream)" not in text, text
-    for claim in ("rebuilds 0", "Max Blast Radius", "measured no durations", "widest-reaching", "Widest blast"):
+    for claim in ("rebuilds 0", "Max Blast Radius", "measured no durations", "on the widest change", "Widest blast"):
         assert claim not in text, (claim, text)
 
     document = json.loads(_analyzed(tmp_path / "run", capsys, "--format", "json"))
@@ -278,8 +278,8 @@ def test_a_rebuild_figure_says_rebuilds_and_downstream_is_what_waits(tmp_path, c
     ]
     _write(tmp_path / "run", uids, edges)
     text = _analyzed(tmp_path / "run", capsys)
-    assert "lib.bst (manual): rebuilds 1 element, " in text, text
-    assert "Max Blast Radius: rebuilds 1 element\n" in text, text
+    assert "lib.bst (manual): rebuilds 1 other element, " in text, text
+    assert "Max Blast Radius: rebuilds 1 other element\n" in text, text
     assert not re.search(r"rebuilds 1 elements|\b1 downstream elements|\b1 others\b", text), text
     assert not re.search(r"downstream[^\n]*of rebuilding|Max Blast Radius: \d+ downstream", text), text
     document = json.loads(_analyzed(tmp_path / "run", capsys, "--format", "json"))
@@ -290,8 +290,8 @@ def test_a_rebuild_figure_says_rebuilds_and_downstream_is_what_waits(tmp_path, c
     if ranked:
         assert "lib.bst (4 downstream elements" in ranked and "host.bst (1 downstream element" in ranked, ranked
     if reach:
-        assert "lib.bst (rebuilds 1)" in reach and "1 element rebuilds" in reach, reach
-    assert _chapter(document).startswith("A change to lib.bst rebuilds 1 element ")
+        assert "lib.bst (rebuilds 1 other)" in reach and "1 other element rebuilds" in reach, reach
+    assert _chapter(document).startswith("A change to lib.bst rebuilds 1 other element ")
 
 
 def test_the_two_findings_keep_their_own_numbers():
@@ -311,11 +311,12 @@ def test_the_two_findings_keep_their_own_numbers():
 
     [ranked] = findings._ranking_findings(Result(), chain_bound=False)
     assert ranked["title"] == "Elements most worth optimizing first, by downstream reach"
-    assert ["lib.bst (4 downstream elements)" in ranked["detail"][0], "(1 downstream element)" in ranked["detail"][1]]
+    assert "lib.bst (4 downstream elements" in ranked["detail"][0], ranked["detail"]
+    assert "(1 downstream element" in ranked["detail"][1], ranked["detail"]
     assert "1 downstream elements" not in " ".join(ranked["detail"])
     [reach] = findings._ranking_findings(Result(), chain_bound=True)
-    assert reach["title"] == "1 element rebuilds on a change to the widest-reaching element"
-    assert reach["elements"] == ["lib.bst"] and "lib.bst (rebuilds 1)" in reach["detail"][0]
+    assert reach["title"] == "1 other element rebuilds on the widest change, structural and foundation elements aside"
+    assert reach["elements"] == ["lib.bst"] and "lib.bst (rebuilds 1 other)" in reach["detail"][0]
 
 
 def test_a_run_with_durations_is_never_said_to_have_measured_none():
@@ -329,3 +330,20 @@ def test_a_run_with_durations_is_never_said_to_have_measured_none():
     assert "measured no durations" not in text and "none of those rebuilt has a measured duration" in text, text
     del signals["element_durations"]
     assert "this run measured no durations" in "\n".join(_format_blast_ranking(signals))
+
+
+@pytest.mark.parametrize(
+    ("p50", "p90", "said"),
+    [
+        (1, 1, "rebuild 1 other or fewer when changed; the widest change rebuilds 10 others."),
+        (0, 0, "rebuild nothing when changed; the widest change rebuilds 10 others."),
+        (1, 3, "rebuild 1 other or fewer when changed; the top tenth rebuild 3 others or more, up to 10."),
+    ],
+)
+def test_the_top_tenth_is_said_where_it_differs_from_the_half(p50, p90, said):
+    from types import SimpleNamespace
+
+    from bga import findings
+
+    shape = {"n": 11, "deciles": {"p50": p50, "p90": p90}, "max": 10, "is_flat": False}
+    assert said in findings._graph_shape(SimpleNamespace(signals={}, rebuild_distribution=shape))

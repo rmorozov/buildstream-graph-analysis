@@ -12,6 +12,7 @@ from bga.report.text import _priced_fixes
 from tests.fixtures.topologies import _build, _dependency, _element, _span, write_run_dir
 
 S = 1_000_000
+UNITS = {"s": 1, "ms": 1000}
 
 
 def _finding(tmp_path, durations, edges, fetch=()):
@@ -43,7 +44,9 @@ def test_a_sum_below_the_joint_figure_lists_one_term_an_element(tmp_path):
     said = re.search(r"more than the ([\d.]+) s alone \((.*?), in the order below\): ", line)
     terms = said[2].split(" + ")
     assert len(terms) == len(finding["elements"])
-    assert sum(float(value.split()[0]) for value in terms if value.endswith(" s")) == float(said[1])
+    assert sum(float(value.split()[0]) / UNITS[value.split()[1]] for value in terms) == pytest.approx(
+        float(said[1]), abs=0.05
+    )
     order = next(row for row in finding["detail"] if "In this order: " in row).split("In this order: ")[1]
     assert [step.split(" (")[0] for step in order.split(" -> ")] == finding["elements"], "the terms' order"
     assert not [uid for uid in finding["elements"] if uid in line], "a card names an element once"

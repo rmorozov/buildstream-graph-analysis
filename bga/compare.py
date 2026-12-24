@@ -666,7 +666,7 @@ def host_speed_line(comparison) -> str:
     }.get(shift['basis'], "the build moved with that shift, not beyond it")
     before, after = (m.get('total_duration_us') for m in (comparison.baseline_metrics, comparison.candidate_metrics))
     if _straddles(before, after, shift, comparison.baseline_band):
-        return f"{_shift.lead(shift, f'the build took {_shift.moved(after / before)}')}, so nothing here shows what the change did"
+        return f"{_shift.lead(shift, f'the build ran {_shift.moved(after / before)}')}, so nothing here shows what the change did"
     return f"{_shift.lead(shift, _total_ratio(comparison))} - {tail}"
 
 
@@ -696,6 +696,8 @@ def _hidden_change_line(comparison) -> Optional[str]:
         return None
     edge = base * _SIGNIFICANCE_PCT / 100
     high, low = (band['high_us'], band['low_us']) if band else (base + edge, base - edge)
+    if band and band.get('observed_low_us') is not None:  # past the band, their own range withholds the direction too
+        high, low = max(high, band['observed_high_us']), min(low, band['observed_low_us'])
     # Each end of the verdict asks its own size of change; a band the baseline sits high in asks more of a faster one.
     size = max(
         high * shift['ratio_high'] / shift['ratio'] / base - 1, 1 - low * shift['ratio_low'] / shift['ratio'] / base
@@ -1272,7 +1274,7 @@ def _verdict_rule(kind: str, document: dict) -> dict:
         name, threshold, crossed = 'DEFAULT_BAND_K', DEFAULT_BAND_K, False
         sentence = (
             f"{against}, but the elements that did not change ran {_shift.spread(shift['ratio_low'], shift['ratio_high'])}; "
-            f"the two ends give different verdicts: host_speed, so none is claimed."
+            f"the two ends give different verdicts, so none is claimed: host_speed."
         )
     elif kind == 'host_speed':
         sentence = (

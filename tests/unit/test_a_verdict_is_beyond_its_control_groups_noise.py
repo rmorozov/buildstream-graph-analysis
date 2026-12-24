@@ -280,11 +280,22 @@ def test_a_band_the_baseline_sits_high_in_asks_more_of_a_faster_change(tmp_path,
     assert f"a change under about {faster * 100:.0f}% would not show" in _compare(capsys, *flags)[0]
 
 
+def test_the_size_named_covers_the_baseline_runs_own_range(tmp_path, capsys):
+    """One earlier run far past the band: a total inside that run's reach gets no direction, so the size says so."""
+    flags = [*_pair(tmp_path, _candidate(ONE_WAY), kept=KEPT), *_band(tmp_path, (1.0, 1.0, 1.0, 1.0, 1.3))]
+    doc = _doc(capsys, *flags)
+    block, band = doc["shift_discount"], doc["baseline_band"]
+    assert band["observed_high_us"] > band["high_us"] * 1.1
+    size = band["observed_high_us"] * block["ratio_high"] / block["ratio"] / 90_150_000 - 1
+    assert f"a change under about {size * 100:.0f}% would not show" in _compare(capsys, *flags)[0]
+
+
 def test_the_why_of_a_withheld_verdict_is_short(tmp_path, capsys):
     doc = _doc(capsys, *_pair(tmp_path, _candidate(NOISY), kept=KEPT))
     why = doc["verdict_provenance"]["rule"]["sentence"]
     # A run's identity is 64 characters; this fixture's is shorter.
     assert len(why.replace(doc["baseline_run_id"], "x" * 64)) < 300, why
+    assert why.endswith("the two ends give different verdicts, so none is claimed: host_speed."), why
 
 
 @pytest.mark.parametrize(

@@ -177,3 +177,6 @@ def test_the_pin_is_called_free_capacity_only_beside_free_cores(saturated):
     for printed in (said, sweep):
         assert "engine.bst asked its native build for -j1" in printed
         assert ("Free capacity you already have" in printed) is not saturated
+        assert ("gains less than on free ones" in printed) is saturated
+    # Both advise the same fix: the detail sizes it, the step names it.
+    assert "Remove `notparallel` from engine.bst" in card["step"]["text"]

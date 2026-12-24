@@ -130,8 +130,8 @@ def test_a_pinned_element_is_named_before_anything_about_capacity():
         )
     )
 
-    assert hint.index('core.bst') < hint.index('asked its native build for -j1')
-    assert 'remove `notparallel`' in hint
+    # The fix, then what the full host takes off it (`UX-3418`).
+    assert hint.index('core.bst') < hint.index('remove `notparallel`') < hint.index('already use the cores')
 
 
 def test_only_the_resource_wait_hint_is_conditioned():

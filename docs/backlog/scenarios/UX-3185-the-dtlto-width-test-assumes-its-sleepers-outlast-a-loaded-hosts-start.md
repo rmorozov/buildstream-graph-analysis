@@ -37,10 +37,11 @@ Closed 2026-12-24, round 296. The link's recipe waits until both sleepers have l
 wait gives up after 60 s. 4 vCPU container, `pytest -n 2 -k summed_width` beside 12 `while True: pass`:
 
 ```text
-main's test                                   2 failed (another --slots than 2)
-this test, 10 times                          20 passed, 9.1-15.9 s a pair
-this test, a wrapper that asks for width+1    2 failed
+main's test                 2 failed (another --slots than 2)
+this test, 10 times        20 passed, 9.1-15.9 s a pair
 ```
+
+Mutation, red: a wrapper that asks for width+1 slots, 2 failed.
 
 Deviation: the sleepers end when the link ends, not when it has its tokens. A sleeper's token goes back to the pool, and lld's distributor may
 borrow from the pool while it runs, so ending them earlier would move the race into the count of two backends at once.

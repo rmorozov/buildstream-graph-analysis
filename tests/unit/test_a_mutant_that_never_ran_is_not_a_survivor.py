@@ -28,10 +28,10 @@ def guards(tmp_path):
     (tmp_path / "tools" / plugin.name).write_text(plugin.read_text(encoding="utf-8"), encoding="utf-8")
     (tmp_path / "test_a.py").write_text(GUARDS)
     (tmp_path / "test_b.py").write_text("import no_such_module\n")
-    red = tmp_path / "red"
+    red = tmp_path / dev_mutation_baseline.RED
 
     def run(*args):
-        env = {**os.environ, dev_mutation_baseline.RED: str(red), "PYTHONPATH": str(tmp_path)}
+        env = {**os.environ, "PYTHONPATH": str(tmp_path)}
         argv = [sys.executable, "-m", "pytest", "-x", "-q", "-p", "tools.dev_mutation_baseline", "--rootdir=.", *args]
         return subprocess.run(argv, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120)
 
@@ -78,9 +78,10 @@ def module_run(monkeypatch, tmp_path):
     dev_mutation.PYPROJECT.write_text("[project]\n")
 
     def go(said, results, red=()):
-        def mutate(argv, env, *_):
+        def mutate(argv, *_):
             if red:
-                pathlib.Path(env[dev_mutation_baseline.RED]).write_text("".join(f"{r}\n" for r in red))
+                (tmp_path / "mutants").mkdir()
+                (tmp_path / "mutants" / dev_mutation_baseline.RED).write_text("".join(f"{r}\n" for r in red))
             return said
 
         monkeypatch.setattr(dev_mutation, "_mutate", mutate)

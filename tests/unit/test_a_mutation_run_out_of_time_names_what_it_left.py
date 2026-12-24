@@ -112,7 +112,7 @@ def test_a_run_past_its_time_is_stopped_and_what_it_said_is_kept(monkeypatch):
         "import signal, time; signal.signal(signal.SIGINT, signal.SIG_IGN); print('here', flush=True); time.sleep(60)"
     )
     began = time.monotonic()
-    said = dev_mutation._mutate([sys.executable, "-c", script], None, 2)
+    said = dev_mutation._mutate([sys.executable, "-c", script], 2)
     assert time.monotonic() - began < 20
     assert said.splitlines()[0] == "here" and "out of its" in said.splitlines()[-1]
 
@@ -120,7 +120,7 @@ def test_a_run_past_its_time_is_stopped_and_what_it_said_is_kept(monkeypatch):
 def test_a_process_a_guard_left_behind_does_not_hold_the_run(monkeypatch):
     script = "import subprocess, sys; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])"
     began = time.monotonic()
-    assert dev_mutation._mutate([sys.executable, "-c", script], None, 40) == ""
+    assert dev_mutation._mutate([sys.executable, "-c", script], 40) == ""
     assert time.monotonic() - began < 30
 
 

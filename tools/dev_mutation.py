@@ -147,11 +147,11 @@ def _run(argv, **kw):
     return subprocess.run(argv, cwd=REPO, text=True, capture_output=True, **kw)
 
 
-def _mutate(argv, env, seconds):
+def _mutate(argv, seconds):
     """`mutmut run`'s output, ended after `seconds`; what it measured by then is on disk under `mutants/`."""
     with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as said:
         # A file, not a pipe: a process a guard left behind would hold a pipe open past the end.
-        proc = subprocess.Popen(argv, cwd=REPO, env=env, stdout=said, stderr=subprocess.STDOUT, start_new_session=True)
+        proc = subprocess.Popen(argv, cwd=REPO, stdout=said, stderr=subprocess.STDOUT, start_new_session=True)
         ended = ""
         try:
             proc.wait(timeout=seconds)
@@ -213,16 +213,14 @@ def run_module(module, max_children, seconds=None):
     original = PYPROJECT.read_text(encoding="utf-8")
     PYPROJECT.write_text(original + _mutmut_config(module, guards, max_children), encoding="utf-8")
     _clean()
-    with tempfile.TemporaryDirectory() as scratch:
-        red = pathlib.Path(scratch, "red")
-        env = {**os.environ, dev_mutation_baseline.RED: str(red)}
-        try:
-            said = _mutate([sys.executable, "-m", "mutmut", "run", "--max-children", str(max_children)], env, seconds)
-            results = _run([sys.executable, "-m", "mutmut", "results", "--all", "true"], env=env).stdout
-        finally:
-            PYPROJECT.write_text(original, encoding="utf-8")
-            _clean()
+    red = MUTANTS_DIR / dev_mutation_baseline.RED
+    try:
+        said = _mutate([sys.executable, "-m", "mutmut", "run", "--max-children", str(max_children)], seconds)
+        results = _run([sys.executable, "-m", "mutmut", "results", "--all", "true"]).stdout
         run["red"] = red.read_text(encoding="utf-8").splitlines() if red.exists() else []
+    finally:
+        PYPROJECT.write_text(original, encoding="utf-8")
+        _clean()
 
     return {**run, **_measured(said, results)}
 

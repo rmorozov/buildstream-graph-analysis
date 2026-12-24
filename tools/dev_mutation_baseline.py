@@ -5,18 +5,13 @@ stop before the first. The run before the mutants (`--bga-baseline`) records the
 them out.
 """
 
-import os
-import pathlib
-
-RED = "BGA_MUTATION_RED"
+#: In the copy's own root, which every pytest `mutmut` starts has as its rootdir.
+RED = "red-in-the-copy.txt"
 
 
-def _path():
-    return pathlib.Path(os.environ[RED])
-
-
-def _known():
-    return set(_path().read_text(encoding="utf-8").splitlines()) if _path().exists() else set()
+def _known(root):
+    path = root / RED
+    return set(path.read_text(encoding="utf-8").splitlines()) if path.exists() else set()
 
 
 def pytest_addoption(parser):
@@ -24,7 +19,8 @@ def pytest_addoption(parser):
 
 
 class _Recorder:
-    def __init__(self):
+    def __init__(self, root):
+        self.root = root
         self.red = set()
 
     def pytest_runtest_logreport(self, report):
@@ -37,17 +33,18 @@ class _Recorder:
 
     def pytest_sessionfinish(self, session):
         if self.red and int(session.exitstatus) == 1:
-            _path().write_text("".join(f"{n}\n" for n in sorted(_known() | self.red)), encoding="utf-8")
+            red = sorted(_known(self.root) | self.red)
+            (self.root / RED).write_text("".join(f"{n}\n" for n in red), encoding="utf-8")
             session.exitstatus = 0
 
 
 def pytest_configure(config):
     if config.getoption("--bga-baseline") and not hasattr(config, "workerinput"):
-        config.pluginmanager.register(_Recorder(), "bga-mutation-recorder")
+        config.pluginmanager.register(_Recorder(config.rootpath), "bga-mutation-recorder")
 
 
 def pytest_collection_modifyitems(config, items):
-    red = _known()
+    red = _known(config.rootpath)
     dropped = [i for i in items if i.nodeid in red]
     if dropped:
         config.hook.pytest_deselected(items=dropped)

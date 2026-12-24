@@ -119,7 +119,7 @@ two makes, one KILLed whole, the other ends after:
 ```
 
 bga's audit, controller, relay and bst's scheduler have not met a loan yet: that is the Proof. This third design has not been attacked
-whole, so the lane that builds it starts with a design pass on it.
+whole when this was written; the third pass in `## Attacks` changes it, and that wins where the two differ.
 
 Not covered: a farm whose storage dies too (the element fails when BuildStream uploads its output); a farm that accepts and never answers keeps its
 loans out, since recc has no deadline by default (`UX-3274`).
@@ -153,6 +153,35 @@ Second pass, on the second design (a lender, its debts first, bst held back by t
 20. medium · capacity · 1,100 connections pass a descriptor limit of 1,024 and end the lender. Answer: Limits
 21. medium · capacity · a project path over 107 bytes leaves the socket unbound. Answer: Limits; a 120-byte directory ran
 22. medium · unrun-mode · an element brought here that never lends gains nothing. Answer: the owner's choice; the capture names it as lending nothing
+
+Third pass, on the third design (round 297, [scripts](../../audits/data/round-297-recc/design/rp.py)). **Verdict: change it, do not build it as written.**
+The route and the lender stay; the count of the living and the `refilled` row go. Two rules replace them: (A) a loan that starts pays the
+oldest loan that waits, and no token moves; (B) the controller forgives one waiting loan when the vault is empty and the host is under
+`capacity - 1` for two ticks, books it as one extra pool token, and takes it back when one lies unread.
+
+```text
+arm                                       as written        with A and B      (3 runs an arm, width 4, 24 farm tokens)
+two ninjas                                stuck 3 of 3      2.3 s, balanced
+a dead make beside a relayed one          stuck 3 of 3      2.9 s
+a client with no ledger row               mints 4 to 6      vault 3 of 3, balanced
+300 units                                 6.3 to 7.5 s      4.0 to 4.1 s
+links that burn CPU, at once              4                 4
+links that only sleep, at once            4                 11, the price of B
+```
+
+23. high · capacity · two ninjas deadlock: one started while the other lends holds lent tokens until it exits, and its last compile waits for one only it holds. Answer: B
+24. high · identity · the count of the living counts a relayed make twice and never refills: stuck 3 of 3. Answer: the count is gone
+25. high · identity · the count mints for a client with neither a row nor a make (cargo, ninja 1.13): vault 7 of pool 3. Answer: the count is gone
+26. high · unrun-mode · an `execution-service` without an `action-cache-service` sends nothing: 0 of 24 on the farm, 24 counted `execute_remote`. Answer: the route needs both; else as today, and said
+27. high · unrun-mode · a cache-only block still brings recc's `Execute()` byte, so the lender would lend for compiles here. Answer: the patch writes one byte once it has read the specs; none, no lending
+28. high · unrun-mode · a farm fault becomes a cached failure of the element under its normal key (stock: `SandboxError`, retried). Answer: a nested farm error is raised as `SandboxError`
+29. medium · ordering · a finished compile holds a farm token and a slot, so both hosts idle. Answer: A
+30. medium · signal · a plain make writes no row, so the audit refunds nothing when it is KILLed, with or without a farm. Answer: the sentence is wrong and goes
+31. medium · unrun-mode · a new `wrappers/recc` wraps every recc without a farm too (4 ms a call), and a new row in `OBJECTS` can refuse a farm-less `--bst-patch`. Answer: its own directory, and the farm's objects checked with `--jobserver-farm` alone
+32. medium · identity · "a make that minted its own pool" cannot be told on make 4.3, and shuts out the relay, which lends well. Answer: the rule goes
+33. medium · unrun-mode · a link under `CC="recc gcc"` inherits the private FIFO and loses its width, 4 to 1. Answer: only a command with `-c` is wrapped
+34. low · unrun-mode · `RECC_LINK_REMOTE_PLATFORM_*` is a third prefix (read). Answer: read it too
+35. low · capacity · N does not bound the connections, and `select` ends at 1,023 (read). Answer: `poll`, and connections are counted
 
 ## Required Fix
 

@@ -718,7 +718,7 @@ def test_a_file_no_recc_counter_parsed_from_is_no_row_so_it_reads_missing(tmp_pa
     inv = _invocation(tmp_path)
     assert recc_cost.write_sidecar(str(bind), inv, tracer.regular_file) == 1
     assert [sorted(row) for row in recc_cost.read_sidecar(inv)] == [
-        ["blocks", "compiler_deps_ms", "execute_local", "execute_remote", "hits", "misses", "nonce", "unparsed_lines"]
+        sorted((*recc_cost.PUBLISHED, *recc_cost.NETWORK, "blocks", "nonce"))
     ]
 
 

@@ -880,6 +880,14 @@ _CLAIMS = {
         ),
         (),
     ),
+    "recc-cache-worth": (
+        (),
+        _unconditional(
+            "Published when a recc block's `network.lookups` is above zero, or `recc_server.stall_ms` is; medium when a "
+            "lookup failed or nothing compiled while recc waited, else info."
+        ),
+        (),
+    ),
     "native-finding-on-every-element": (
         (),
         _unconditional(

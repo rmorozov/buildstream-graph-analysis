@@ -4,8 +4,8 @@ The real hook, under programs whose `dlsym` or `_r_debug` is their own, and a fo
 """
 
 import os
-import re
 import shutil
+import struct
 import subprocess
 import sys
 
@@ -132,11 +132,17 @@ def test_no_wrapped_name_is_asked_of_the_loader(built, tmp_path, opens):
     assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
 
 
+def _loader_of(program):
+    """The path its `PT_INTERP` (3) names, from a 64-bit header."""
+    elf = program.read_bytes()
+    (at,), (size, count) = struct.unpack_from("<Q", elf, 32), struct.unpack_from("<HH", elf, 54)
+    heads = (struct.unpack_from("<I4xQQQQ", elf, at + size * i) for i in range(count))
+    return next(elf[offset : offset + length - 1].decode() for kind, offset, _, _, length in heads if kind == 3)
+
+
 def test_a_program_the_loader_is_handed_is_found_too(built, tmp_path):
     """The kernel's own `/proc/self/auxv` names the loader there, as it names the unmapped stub of a packed program."""
-    loader = (
-        re.search(rb"(?<=\0)/[-\w./]*/ld[-\w.]*\.so[.0-9]*\0", (built / "names").read_bytes()).group()[:-1].decode()
-    )
+    loader = _loader_of(built / "names")
     done = _run(built, tmp_path, loader, built / "names")
     assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
 

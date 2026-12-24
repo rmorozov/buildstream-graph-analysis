@@ -14,7 +14,7 @@ from .sources import keying_of, resource_of_source, resources_from_element
 from .tools_dispatch import _import_tool
 
 _DIRECTIVES = frozenset({"(<)", "(>)", "(=)"})
-_UNBUILT_KINDS = frozenset({"junction", "link"})
+UNBUILT_KINDS = frozenset({"junction", "link"})
 _DEPENDS = (("depends", "all"), ("build-depends", "build"), ("runtime-depends", "runtime"))
 # Far past any real project, and each refusal is named: the input is untrusted.
 _MAX_YAML_DEPTH = 64
@@ -296,7 +296,7 @@ class ProjectGraph:
     @property
     def population(self) -> list[str]:
         """Every element that builds or assembles: a junction or a link does neither."""
-        return sorted(n for n, kind in self.elements.items() if kind not in _UNBUILT_KINDS)
+        return sorted(n for n, kind in self.elements.items() if kind not in UNBUILT_KINDS)
 
     def fed_by(self, files) -> set:
         """The elements a changed file feeds, by the file itself or a directory above it."""

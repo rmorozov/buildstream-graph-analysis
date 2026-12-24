@@ -1784,9 +1784,9 @@ _BLAST_REQUIRED = {
 _BLAST_OPTIONAL = {
     # The junction the target is, or whose checkout a path is inside; `null` otherwise.
     "junction": "object",
-    # `run`, or `project` when `--no-cost` read `bst show` because no snapshot exists.
+    # `run`; or, where `--no-cost` found no snapshot, `project` (`bst show`) or `files` (the `.bst` files, no `bst`: `UX-3451`).
     "read_from": "string",
-    # The targets `bst show` read (`[]`: every element, BuildStream's default); `null` from a run.
+    # The targets the graph was read from (`[]`: every element, BuildStream's default); `null` from a run.
     "project_targets": "array",
     "did_you_mean": "array",
     # `UX-2188`: a top-level element's junction-qualified namesakes; `[]` otherwise.

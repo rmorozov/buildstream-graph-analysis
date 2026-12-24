@@ -23,6 +23,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import sys
 from pathlib import Path
 from typing import NoReturn, Optional
@@ -2338,6 +2339,8 @@ def cmd_blast(args: argparse.Namespace) -> int:
     # UX-1326: the structural half needs no run - with none yet, read the project itself.
     no_snapshot = os.path.isfile(os.path.join(project, 'project.conf')) and not list_runs(project)
     if getattr(args, 'no_cost', False) and args.run == '@last' and no_snapshot:
+        if shutil.which('bst') is None:
+            return _blast_without_bst(args, project)
         try:
             answer = blast_from_project(project, args.target, targets=args.bst_target or ())
         except (RuntimeError, OSError) as error:
@@ -2373,6 +2376,22 @@ def cmd_blast(args: argparse.Namespace) -> int:
         )
         return 2
     return _emit_blast(args, answer, format_blast_json, format_blast_text, (run_dir, project, durations))
+
+
+def _blast_without_bst(args: argparse.Namespace, project: str) -> int:
+    """UX-3451: no snapshot and no `bst`: the same question, answered from the `.bst` files."""
+    from bga.blast import blast_from_files, format_blast_json, format_blast_text
+    from bga.project_graph import ProjectError
+
+    try:
+        answer = blast_from_files(project, args.target, targets=args.bst_target or ())
+    except (ProjectError, OSError) as error:
+        print(
+            f"Error: no snapshot here, no `bst` on PATH, and the project's files could not be read: {error}",
+            file=sys.stderr,
+        )
+        return 2
+    return _emit_blast(args, answer, format_blast_json, format_blast_text)
 
 
 def _emit_blast(args, answer, format_blast_json, format_blast_text, priced=None) -> int:
@@ -3334,7 +3353,8 @@ def _add_blast_subcommand(subparsers) -> None:
         help='Skip the measured rebuild time. The rest of the answer comes from\n'
         'the graph and the source inventory alone, which on a large project\n'
         'is the difference between a lookup and a full analysis. With no\n'
-        'snapshot yet, it reads the project with `bst show` instead.',
+        'snapshot yet, it reads the project instead: `bst show`, or the\n'
+        '.bst files (an upper bound) where `bst` is not installed.',
     )
     blast_parser.add_argument(
         '--target',
@@ -3342,7 +3362,7 @@ def _add_blast_subcommand(subparsers) -> None:
         action='append',
         default=None,
         metavar='ELEMENT',
-        help='With --no-cost and no snapshot: the element `bst show` reads the\n'
+        help='With --no-cost and no snapshot: the element to read the project\'s\n'
         'graph from (repeatable). Defaults to the project\'s `defaults: targets`,\n'
         'or every element when it declares none.',
     )

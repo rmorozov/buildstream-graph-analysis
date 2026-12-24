@@ -212,8 +212,16 @@ def test_two_sandboxes_that_uploaded_make_the_shared_hits_a_floor(tmp_path):
     assert "at least 1 hit" in "\n".join(_worth(report)["detail"])
 
 
-def test_one_sandbox_that_uploaded_makes_it_a_count(tmp_path):
-    assert _two_sandboxes(tmp_path, HIT)["recc_server"]["at_least"] is False
+@pytest.mark.parametrize(("new", "want"), [(3, (1, True)), (4, (2, False))])
+def test_two_uploads_in_one_sandbox_make_a_floor_until_every_hit_is_shared(tmp_path, new, want):
+    server = {**SERVER, "new_results": new}
+    read = _report(tmp_path, HIT * 2 + MISS * 2, _hit(100, 1) + _miss(200, 3), server)["recc_server"]
+    assert (read["shared_hits"], read["at_least"]) == want
+
+
+def test_one_upload_makes_it_a_count(tmp_path):
+    read = _report(tmp_path, HIT * 2 + MISS, _hit(100, 1) + _miss(200, 3), SERVER)["recc_server"]
+    assert (read["shared_hits"], read["at_least"]) == (1, False)
 
 
 COUNTS = {"nonce": "7-99", "blocks": 1, **dict.fromkeys((*recc_cost.PUBLISHED, *recc_statsd.NETWORK), 1)}

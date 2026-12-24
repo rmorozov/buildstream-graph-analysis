@@ -112,16 +112,17 @@ def _unread(server: dict, files: list, blocks: dict) -> Optional[str]:
 def server_reading(server: Optional[dict], files: list, blocks: dict) -> Optional[dict]:
     """`server` with `shared_hits`, the new results recc did not make here, or with `unread`, why that is not known.
 
-    It takes recc for the only writer of action results; the finding says so. Two sandboxes that compiled one action at once uploaded it twice under one name, so with several that uploaded the
-    figure is `at_least`."""
+    It takes recc for the only writer of action results; the finding says so. Two reccs that compiled one action at once
+    uploaded it twice under one name, so with several uploads the figure is `at_least`, unless it is every hit."""
     if server is None:
         return None
-    unread, shared = _unread(server, files, blocks), None
+    unread, shared, at_least = _unread(server, files, blocks), None, False
     if unread is None:
         hits = sum(file["hits"] for file in files)
-        shared = server["new_results"] - sum(file["uploads"] + file["execute_remote"] for file in files)
+        stored = sum(file["uploads"] + file["execute_remote"] for file in files)
+        shared = server["new_results"] - stored
+        at_least = stored > 1 and shared < hits
         if not 0 <= shared <= hits:
             unread = f"{server['new_results']} new results do not fit recc's {hits} hits and what it uploaded"
-            shared = None
-    at_least = shared is not None and sum(file["uploads"] > 0 for file in files) > 1
+            shared, at_least = None, False
     return {**server, "shared_hits": shared, "at_least": at_least, "unread": unread}

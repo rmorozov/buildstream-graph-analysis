@@ -70,7 +70,7 @@ never there read as empty; an interface that left; the watch run with no server;
 
 The breaker found four of these on the first version, each a wrong number with no reason: 0 shared hits where all 257 were, for a `cachedir` written as
 BuildStream's own default; another cache read under a wrapper that gives bst its own `-c`; and 181 for 217 when two elements compiled 36 units
-at once, two uploads under one name. The last cannot be told, so with several sandboxes that uploaded the figure is `at_least`.
+at once, two uploads under one name. The last cannot be told, so with several uploads the figure is `at_least`, unless it is every hit (one sandbox does it too: Codex on PR 525).
 Its second pass gave bst another cache by `-c<file>` and by `XDG_*`: both now read as `elsewhere`, from the bst's own environment.
 
 Deviation: new files less uploads and remote runs, not less misses. With the server killed that formula would have read 206 hits from

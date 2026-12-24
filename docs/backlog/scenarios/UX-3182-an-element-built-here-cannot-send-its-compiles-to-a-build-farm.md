@@ -84,7 +84,8 @@ that takes its byte back at once; the patch's hooks over a stub `re_remote`; one
 Mutation: the row after the byte; no debt on a closed connection; an answer before the token; a debt before the living; a refill with a make unread;
 a loan left out of the surplus; every element local
 Class: product
-Invariant: vault + held = pool + loans out; a loan is out from its `lent` row to its `returned` row, and only the lender writes either
+Invariant: with no `--jobserver-farm` or no `execution-service` nothing here acts, so a build on one machine is what it is today;
+vault + held = pool + loans out; a loan is out from its `lent` row to its `returned` row, and only the lender writes either
 Proof: the arms in Measured under `--jobserver auto` with bga's own pool, the controller, the relay and bst's scheduler, one client and one
 make killed and the farm stopped mid-build: conservation balanced, no more compilers here than tokens, more reccs in flight than tokens
 

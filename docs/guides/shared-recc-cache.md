@@ -20,15 +20,17 @@ to the agent's own, so losing the shared one costs misses and not the build.
 bazel-remote --dir /srv/recc --max_size 200 --htpasswd_file /etc/recc.htpasswd --allow_unauthenticated_reads
 
 # on an agent that writes (CI builds of the main branch)
-bazel-remote --dir /var/cache/recc --max_size 20 --grpc_address 127.0.0.1:9092 --http_address 127.0.0.1:9080 \
-  --grpc_proxy.url grpc://ci:PASSWORD@cache.example:9092
+# the password is in the environment, since an argument shows in `ps`
+export BAZEL_REMOTE_GRPC_PROXY_URL=grpc://ci:PASSWORD@cache.example:9092
+bazel-remote --dir /var/cache/recc --max_size 20 --grpc_address 127.0.0.1:9092 --http_address 127.0.0.1:9080
 
 # on an agent that reads (review builds, developers)
 bazel-remote --dir /var/cache/recc --max_size 20 --grpc_address 127.0.0.1:9092 --http_address 127.0.0.1:9080 \
   --grpc_proxy.url grpc://cache.example:9092
 ```
 
-`grpc://` sends the password unencrypted; `grpcs://` with `--tls_cert_file` and `--tls_key_file` on the server does not.
+`grpc://` sends the password unencrypted; `grpcs://` with `--tls_cert_file` and `--tls_key_file` on the server does not, and with a private
+certificate authority each agent also needs `--grpc_proxy.ca_file`.
 `--max_size` is in GiB. Then, in each agent's `buildstream.conf`:
 
 ```yaml
@@ -44,19 +46,21 @@ remote-execution:
 upload stays on the agent that made it, whatever its `push:` says.
 
 **Where to put it.** A hit makes about three round trips. In [round 287's readings](../design/recc-cache-and-farm.md) of small C files a warm build
-took 5.7 s beside the server, 7.8 s at 10 ms and 13.8 s at 40 ms, against 10.6 s with no server.
+took 5.7 s beside the server, 7.8 s at 10 ms and 13.8 s at 40 ms, against 10.6 s with no server. Those builds asked the server directly. An
+agent's own bazel-remote adds to that the first time it fetches a result, since it asks the shared one for each output: 19.4 s at 40 ms. So
+keep the shared server within about 10 ms of the agents, or measure first.
 
 ## When a server is lost
 
 | what | the build |
 |---|---|
 | the shared server dies while a build runs | ends well; what it had not fetched is compiled |
-| the shared server is down when an agent's bazel-remote starts | that one does not start; start it without `--grpc_proxy.url`, or take the block out |
+| the shared server is down when an agent's bazel-remote starts | that one does not start; start it without the shared one's address, or take the block out |
 | the agent's bazel-remote is down | every element BuildStream builds fails, one that runs no command too |
 | a server accepts connections and answers nothing | the build all but stops (`UX-3274`, open) |
 
 `bga doctor`, and a capture before its build, name a configured server that does not answer. They see the agent's own bazel-remote, not
-the shared one behind it.
+the shared one behind it, and they do not log in: a refused certificate or password is BuildStream's to report.
 
 ## Check it
 

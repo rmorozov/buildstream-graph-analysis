@@ -1527,7 +1527,7 @@ bga compare /path/to/before-run /path/to/after-run
 bga compare /path/to/before-run /path/to/after-run --format json | jq '.verdict'
 ```
 
-The verdict is one of `improved`/`regressed`/`no significant change`/`within the baseline set's own observed range` (`UX-170` — outside the band, but a duration the baseline runs themselves reached, so not evidence of a change)/`no change beyond host speed` (`UX-1579` — the hosts differ and the total sits where the median element ratio puts it; on one host class, `UX-2850`, where the elements that kept their cache key moved by the same ratio, or where `--discount-shift=always` asked)/`different work` (`UX-1323` — the runs built different element sets and no element present in both moved past the threshold, so the total moved only through work one run did; a line names each side's elements, and the exit code is no-change's; the gates still read the total delta, so `--fail-on-regression` fails a slower different-work pair)/`not comparable (baseline has no measurable duration)` (a >=1% change in total build duration, relative to the baseline, is the significance threshold), always followed by an explicit caveat naming its cause when either run's confidence is below the "high" band, the two runs were measured on different hosts, or they declare different build classes (`UX-1403`; `low_confidence_reasons` in `--format json` names which), and a **refusal** (`UX-78`) when the two runs are not comparable at all — either their graphs share fewer than half their element UIDs (they may not even be the same project) or one is a caches-off run and the other incremental (that refusal adds a `Next:` line: the `bga compare` of the newest earlier stored run of the candidate's mode that is complete and pairs with it, else why the stored one cannot, and the capture that makes one with the recorded `bst` argv (`--fresh-cache` for a full run); a candidate that did not complete is given no comparison, `UX-3224`). A refusal prints the failing check to stderr, prints no comparison, and exits **6** — deliberately not 4 or 5, so a CI job keying on the gates cannot read a wrong-artifact-path bug as a regression. `--allow-mismatch` restores the older behaviour: the warning is printed above the comparison and the exit code is the gates' own. Otherwise the exit code is 0 for a successful comparison regardless of verdict — comparing is not itself a failure condition. `--capacity`, if given, applies symmetrically to both runs.
+The verdict is one of `improved`/`regressed`/`no significant change`/`within the baseline set's own observed range` (`UX-170` — outside the band, but a duration the baseline runs themselves reached, so not evidence of a change)/`no change beyond host speed` (`UX-1579` — the hosts differ and the total sits where the median element ratio puts it; on one host class, `UX-2850`, where the total is not clear of what the elements that kept their cache key did on their own, or where `--discount-shift=always` asked)/`different work` (`UX-1323` — the runs built different element sets and no element present in both moved past the threshold, so the total moved only through work one run did; a line names each side's elements, and the exit code is no-change's; the gates still read the total delta, so `--fail-on-regression` fails a slower different-work pair)/`not comparable (baseline has no measurable duration)` (a >=1% change in total build duration, relative to the baseline, is the significance threshold), always followed by an explicit caveat naming its cause when either run's confidence is below the "high" band, the two runs were measured on different hosts, or they declare different build classes (`UX-1403`; `low_confidence_reasons` in `--format json` names which), and a **refusal** (`UX-78`) when the two runs are not comparable at all — either their graphs share fewer than half their element UIDs (they may not even be the same project) or one is a caches-off run and the other incremental (that refusal adds a `Next:` line: the `bga compare` of the newest earlier stored run of the candidate's mode that is complete and pairs with it, else why the stored one cannot, and the capture that makes one with the recorded `bst` argv (`--fresh-cache` for a full run); a candidate that did not complete is given no comparison, `UX-3224`). A refusal prints the failing check to stderr, prints no comparison, and exits **6** — deliberately not 4 or 5, so a CI job keying on the gates cannot read a wrong-artifact-path bug as a regression. `--allow-mismatch` restores the older behaviour: the warning is printed above the comparison and the exit code is the gates' own. Otherwise the exit code is 0 for a successful comparison regardless of verdict — comparing is not itself a failure condition. `--capacity`, if given, applies symmetrically to both runs.
 
 `--band-k K` sets the noise band's width in scaled-MAD units; `bga baseline --band-k K` passes it through to this compare.
 
@@ -1539,7 +1539,7 @@ inputs, so what it moved the change did not do (`UX-2850`).
 
 | mode | the total is judged after taking out | use it when |
 |---|---|---|
-| `proven` (the default) | what the same-key elements moved, over five or more of them that moved one way | you do not know, or in a script |
+| `proven` (the default) | what the same-key elements moved, over five or more of them, at both ends of its range | you do not know, or in a script |
 | `always` | the shift the slowest elements share, `element_deltas.even_shift_ratio` | you know the change is local to a few elements |
 | `never` | nothing | you test a flag, a toolchain or a machine, so the shared shift is the answer |
 
@@ -1547,13 +1547,20 @@ inputs, so what it moved the change did not do (`UX-2850`).
 bga compare before/run after/run --discount-shift=always
 ```
 
-Under `proven` nothing is taken out where fewer than five timed elements kept their key, where all of them did, where the
-runs' builders or max-jobs differ or are not recorded, or where the same-key elements stood still. The verdict is then the total's, and a line
-gives the shared shift and the reason. Runs from two hosts are read against the median element ratio unless `never` is
+Under `proven` the same-key elements give a range, not a number (`UX-3415`): the median of their ratios +/- 3 standard
+errors of a median (1.2533 x 1.4826 x MAD / sqrt(n)). The total is judged at both ends, and reads `improved` or
+`regressed` only when both ends say so; otherwise it is `no change beyond host speed`, and the line gives the ratios
+they ran at and the range. A noisy group has a wide range and can hide a large change: with two or three of eight
+elements moving 20% or more, a total 20% slower is often not called. `never` judges the total alone.
+
+Nothing is taken out where fewer than five timed elements kept their key, where all of them did, where the
+runs' builders or max-jobs differ or are not recorded, or where both ends of the range are within 1% of x1.0. The verdict
+is then the total's, and a line gives the shared shift and the reason. Runs from two hosts are read against the median element ratio unless `never` is
 passed. **A gate follows the switch only when the switch is passed**: without it `--fail-on-regression` reads the total
-alone. `--format json` carries the decision as `shift_discount`: `mode`, `judges_gate` (the switch was passed), `basis`
-(`same-key`, `all-elements` or `other-host`), `ratio`, `withheld` (why nothing was taken out), and the control group as
-`same_key_ratio` and `same_key_n` of the `timed_n` elements of 1 s or more. `even_shift_n` counts the slowest elements, those
+alone, and with it the total against the slow end of the range. `--format json` carries the decision as `shift_discount`: `mode`, `judges_gate` (the switch was passed), `basis`
+(`same-key`, `all-elements` or `other-host`), `ratio`, `ratio_low` and `ratio_high` (its range, `same-key` only),
+`withheld` (why nothing was taken out), and the control group as
+`same_key_ratio`, `same_key_min`, `same_key_max` and `same_key_n` of the `timed_n` elements of 1 s or more. `even_shift_n` counts the slowest elements, those
 that together hold nine tenths of the time.
 
 ### CI Regression Gate (`--fail-on-regression`)

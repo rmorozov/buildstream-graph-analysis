@@ -6721,13 +6721,32 @@ _COMPARE_HINTS = {
                 QUANTITY: "ratio",
                 "description": "Candidate over baseline that the total was read against. `null` when nothing was taken out.",
             },
+            "ratio_low": {
+                QUANTITY: "ratio",
+                "description": "The low end of what a `same-key` `ratio` can be: it less three standard errors of a median. "
+                "`null` for any other basis.",
+            },
+            "ratio_high": {
+                QUANTITY: "ratio",
+                "description": "The high end of the same range. A direction is claimed only where both ends give it, and a "
+                "gate that follows the switch reads the total against this end.",
+            },
             "withheld": {
                 "description": "Why nothing was taken out: `asked-never`, `few-same-key`, `nothing-rekeyed`, "
-                "`settings-moved`, `settings-unknown`, `machine-still`, `few-timed` or `no-shared-shift`; `null` when something was."
+                "`settings-moved`, `settings-unknown`, `machine-still`, `few-timed` or `no-shared-shift` (under `always`); `null` when "
+                "something was."
             },
             "same_key_ratio": {
                 QUANTITY: "ratio",
                 "description": "The median over timed elements with the same cache key in both runs; `null` under five.",
+            },
+            "same_key_min": {
+                QUANTITY: "ratio",
+                "description": "The smallest candidate over baseline among the same-key elements; `null` under five.",
+            },
+            "same_key_max": {
+                QUANTITY: "ratio",
+                "description": "The largest candidate over baseline among the same-key elements.",
             },
             "same_key_n": {QUANTITY: "count", "description": "How many timed elements kept their cache key."},
             "timed_n": {QUANTITY: "count", "description": "Elements in both runs with a baseline of 1 s or more."},

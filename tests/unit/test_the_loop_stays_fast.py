@@ -236,8 +236,9 @@ class TestTheSelectorStillSelects:
     # Round 291 adds two guards over the tracer: max 268 over 1238.
     # Round 284 adds eight guards that run the CLI: max 274 over 1244.
     # Rounds 284, 289 and 293 on one tree: max 276 over 1249.
-    # Round 300 adds two guards that run the CLI: max 278 over 1258.
-    CEILING = {"median": 48, "p90": 80, "max": 278}
+    # `UX-1803` adds one more: max 277 over 1253.
+    # Round 300 adds two guards that run the CLI: max 279 over 1261.
+    CEILING = {"median": 48, "p90": 80, "max": 279}
     POPULATION_FLOOR = 60
     #: `UX-645`: **13 census + 14 of your own**. The census floor is
     #: inside this bound because those files run - the figure is what

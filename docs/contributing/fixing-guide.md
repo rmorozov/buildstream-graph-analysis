@@ -255,6 +255,7 @@ bga/slot_memory.py     how many jobs fit in the host's memory, from a capture's 
 bga/slot_saving.py     what an element is worth where builders set the wall: a replay at the run's own
 bga/whatif.py          the projection for a chosen set of fixes (UX-230)
 bga/edge_whatif.py     the --drop-edge replay: one dependency edge removed
+bga/split_whatif.py    the --split question: one element as interface and implementation, priced both ways
 bga/element_scaling.py  a host-saturating element's wall projected onto bigger hosts, and its jobs' memory there
 bga/exposure.py        the upstream-exposure ranking: own duration x upstream building elements
 bga/junction_cost.py   N variant builds priced against one junctioned invocation
@@ -524,6 +525,8 @@ tools/dev_bst_examples_spread.py  bst-examples' wall clock as a spread from the
                              jobs API, and its exact figures as notices (UX-941)
 tools/dev_mutation.py        mutmut over the modules a diff touched, weekly -
                              survivors into a ledger under docs/audits/ (UX-703)
+tools/dev_mutation_baseline.py  the pytest plugin that leaves out the guards red
+                             in its unmutated copy (UX-3380)
 tools/dev_perf_ratchet.py    whether `bga analyze` and `bga view --export`
                              got slower or heavier on the largest fixture,
                              from CI's own two consecutive readings against
@@ -637,8 +640,10 @@ A citation is closed or marked (open).
                                              ci-reference-candidate artefact
 .github/workflows/quality.yml               PR+weekly - eslint, codeql,
                                              pip-audit, sizes (UX-698/699/787)
-.github/workflows/mutation.yml              weekly - mutmut over the
-                                             touched modules (UX-703)
+.github/workflows/mutation.yml              weekly + dispatch - mutmut over
+                                             the touched modules (UX-703), over
+                                             several runners, each inside its
+                                             own budget (UX-3140)
 .github/workflows/real-project-capture.yml  weekly + monthly + dispatch -
                                              the real freedesktop-sdk
                                              capture: Sun 03:00 UTC

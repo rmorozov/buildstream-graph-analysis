@@ -290,6 +290,17 @@ def test_the_size_named_covers_the_baseline_runs_own_range(tmp_path, capsys):
     assert f"a change under about {size * 100:.0f}% would not show" in _compare(capsys, *flags)[0]
 
 
+@pytest.mark.parametrize("still", [0, 5])
+def test_an_element_that_took_no_time_in_the_candidate_is_no_control(tmp_path, capsys, still):
+    """It did not run there. With none left there is no group, and with five left those five are it."""
+    kept = KEPT[:still]
+    times = {uid: dur if uid in kept or uid not in KEPT else 0 for uid, dur in _candidate(ONE_WAY).items()}
+    pair = _pair(tmp_path, times, kept=KEPT)
+    block = _doc(capsys, *pair)["shift_discount"]
+    assert block["same_key_n"] == still and (block["ratio"] is None or block["same_key_min"] > 0), block
+    assert "Verdict: " in _compare(capsys, *pair)[0]
+
+
 def test_the_why_of_a_withheld_verdict_is_short(tmp_path, capsys):
     doc = _doc(capsys, *_pair(tmp_path, _candidate(NOISY), kept=KEPT))
     why = doc["verdict_provenance"]["rule"]["sentence"]

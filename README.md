@@ -85,7 +85,7 @@ needs no project beside it.
 | `bga` alone | `bga gen-synthetic --store /tmp/bga-demo` plants two made-up captures; the block below walks them |
 | one capture | `bga analyze CAPTURE`, and `view`, `timeline`, `blast`, `whatif`, `sweep`; `correlate` where it holds a Plane 2 report |
 | two or more captures | `bga compare BEFORE AFTER`, `cutoff`, `cache-trend`, `variant-cost` |
-| a project in git, no `bst` | `bga churn`: how often each element's key changes; `bga moves`: which change to the graph would spare most rebuilds |
+| a project in git, no `bst` | `bga churn`: how often each element's key changes; `bga moves`: which change to the graph would spare most rebuilds; `bga blast TARGET --no-cost`: what a change rebuilds, as an upper bound |
 | a project built here before | `bga cache-logs`: what BuildStream's own logs say of past builds |
 | a project, `bst` and `bubblewrap` | `bga doctor .`, then `bga snapshot -- bst build TARGET` |
 
@@ -154,7 +154,7 @@ Either way, comparing two runs is one command — `bga snapshot` calls it for yo
 bga compare /tmp/my-run-before /tmp/my-run-after
 ```
 
-It reports a signed delta for every certified floor, both efficiency signals, and each attribution category, plus a verdict (`improved`/`regressed`/`no significant change`/`different work` when the two runs built different elements, `no change beyond host speed` when the total moved only as far as the machine did (`--discount-shift` says how that is told), or `within the baseline set's own observed range` when a duration your own baselines already reached falls outside their band) — gated on confidence. Two runs that are not comparable are **refused** rather than compared, with an exit code of their own ([`cli.md`](docs/guides/cli.md#exit-codes)).
+It reports a signed delta for every certified floor, both efficiency signals, and each attribution category, plus a verdict (`improved`/`regressed`/`no significant change`/`different work` when the two runs built different elements, `no change beyond host speed` when the total is not clear of what the machine alone did (`--discount-shift` says how that is told), or `within the baseline set's own observed range` when a duration your own baselines already reached falls outside their band) — gated on confidence. Two runs that are not comparable are **refused** rather than compared, with an exit code of their own ([`cli.md`](docs/guides/cli.md#exit-codes)).
 
 > **One capture is not a baseline.** Five captures of the *same* freedesktop-sdk commit,
 > nothing changed, span **33%** (3614.2s → 2712.4s) against a default significance rule of 1%.

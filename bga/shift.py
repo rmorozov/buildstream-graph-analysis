@@ -114,7 +114,8 @@ def _gate_ratio(kept: list[dict], timed: list[dict], settings: Optional[str]) ->
 
 def decide(mode: Optional[str], rows: list[dict], hosts_differ: bool, settings: Optional[str], k: float) -> dict:
     """What the verdict reads the total against. `mode` is the switch, `None` when it was not passed."""
-    timed = _timed(rows)
+    # One that took no time in the candidate did not run there, so it says nothing of that machine.
+    timed = [r for r in _timed(rows) if r['candidate_us'] > 0]
     kept = [r for r in timed if r.get('same_key')]
     basis, ratio, span, withheld = None, None, None, None
     if mode == 'never':

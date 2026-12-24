@@ -1153,7 +1153,7 @@ graph:
 bga analyze @last                  # the table, and the headline
 bga blast https://…/monorepo.git   # what a commit to it rebuilds
 bga blast components/lib-a         # what a commit to one directory does
-bga blast lib-a.bst                # and the element's own closure
+bga blast lib-a.bst                # and what a change to one element re-keys
 ```
 
 `bga blast` is a question, not a gate: it always exits 0, and it says

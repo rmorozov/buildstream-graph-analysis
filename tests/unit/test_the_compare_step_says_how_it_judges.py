@@ -103,6 +103,20 @@ def test_a_rekeyed_element_too_short_to_time_still_counts(tmp_path, capsys, cand
     assert "bga blast" in text, text
 
 
+@pytest.mark.parametrize("sides", ["both", "candidate"])
+def test_an_element_with_no_task_still_counts(tmp_path, capsys, sides):
+    """One pulled from the cache runs nothing: re-keyed, or in one graph only, it is a change of the project."""
+    pair = _pair(tmp_path, _scaled(1.05, e11=1.4), kept=list(BASE))
+    for run in pair if sides == "both" else pair[1:]:
+        path = pathlib.Path(run) / "graph.json"
+        graph = json.loads(path.read_text())
+        graph["elements"].append(dict(graph["elements"][0], uid="cached.bst", cache_key=pathlib.Path(run).name))
+        path.write_text(json.dumps(graph))
+    text = _text(capsys, *pair)
+    assert "not the project" not in text and "an element was re-keyed, added or removed" in text, text
+    assert "bga blast" in text, text
+
+
 def test_an_added_element_is_a_change_though_every_common_key_held(tmp_path, capsys):
     base, cand = _pair(tmp_path, _scaled(1.05, e11=1.4), kept=list(BASE))
     (tmp_path / "plus").mkdir()

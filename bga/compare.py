@@ -576,6 +576,17 @@ def _edge_diff(baseline_dependencies, candidate_dependencies) -> Optional[dict]:
     }
 
 
+def _cache_keys(elements: list[Element]) -> dict[str, str]:
+    """Each declared element's cache key; one `bst show` could not resolve is question marks, read here as none."""
+    return {e.uid: (e.cache_key or '').strip('?') for e in elements}
+
+
+def _nothing_rekeyed(baseline_elements: list[Element], candidate_elements: list[Element]) -> bool:
+    """`UX-3416`: every element either graph declares, built or not, has one known key on both sides."""
+    before = _cache_keys(baseline_elements)
+    return bool(before) and all(before.values()) and before == _cache_keys(candidate_elements)
+
+
 def _common_rows(
     baseline_result: AnalysisResult,
     candidate_result: AnalysisResult,
@@ -583,10 +594,7 @@ def _common_rows(
     candidate_elements: list[Element],
 ) -> list[dict]:
     before, after = _element_durations(baseline_result), _element_durations(candidate_result)
-    # A key `bst show` could not resolve is question marks; two of those are not one key.
-    keys, wanted = (
-        {e.uid: (e.cache_key or '').strip('?') for e in es} for es in (baseline_elements, candidate_elements)
-    )
+    keys, wanted = _cache_keys(baseline_elements), _cache_keys(candidate_elements)
     return [
         {
             'presence': 'both',
@@ -1630,8 +1638,6 @@ def _compare_results(
     delta_total_us = deltas['total_duration_us']
 
     common = _common_rows(baseline_result, candidate_result, baseline_elements, candidate_elements)
-    nothing_rekeyed = bool(common) and all(row['same_key'] for row in common)
-    nothing_rekeyed &= set(_element_durations(baseline_result)) == set(_element_durations(candidate_result))
     shift_discount = _shift.decide(
         discount_shift,
         common,
@@ -1706,7 +1712,7 @@ def _compare_results(
         element_diff=element_diff,
         element_deltas=element_deltas,
         shift_discount=shift_discount,
-        nothing_rekeyed=nothing_rekeyed,
+        nothing_rekeyed=_nothing_rekeyed(baseline_elements, candidate_elements),
         edge_diff=_edge_diff(baseline_dependencies, candidate_dependencies),
         edge_diff_unread=(
             [

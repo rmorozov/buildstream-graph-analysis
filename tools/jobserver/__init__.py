@@ -29,6 +29,7 @@ from .keeper import spawn_argv as keeper_argv
 from .ledger import (
     JOBSERVER_SERIES_CAP,
     jobserver_auth_style,
+    read_decision_rows,
     read_jobserver_decisions,
     report_block,
     say_farm,
@@ -103,6 +104,7 @@ __all__ = [
     "opening_share",
     "read_build_memory",
     "read_cgroup_limit_bytes",
+    "read_decision_rows",
     "read_jobserver_decisions",
     "read_mem_available_bytes",
     "read_plan_peak_rss",

@@ -34,6 +34,7 @@ from ._io import (
     _dead_and_live,
     _log_malformed,
     _put_tokens,
+    _quiet_start,
     _run_guarded,
     _shortfall,
     _thread_exits,
@@ -784,10 +785,10 @@ class PoolController:
         if self.lender is not None:
             self.lender.stopping = self._stop
         self._thread = threading.Thread(target=self._run, daemon=True)
-        self._thread.start()
+        _quiet_start(self._thread)
         if not self.broker_owns_audit:
             self._audit_thread = threading.Thread(target=self._run_audit, daemon=True)
-            self._audit_thread.start()
+            _quiet_start(self._audit_thread)
 
     def _log(self, row: dict) -> None:
         _append_row(self.ledger_path, row)

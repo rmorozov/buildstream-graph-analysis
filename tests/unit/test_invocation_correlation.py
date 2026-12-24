@@ -308,6 +308,8 @@ class TestRunDirImpliesTheLogItIsExtractedFrom:
         def fake_extract(project_dir, log_path, output_dir, **kwargs):
             captured["extracted"] = (log_path, output_dir)
             os.makedirs(output_dir, exist_ok=True)
+            with open(os.path.join(output_dir, "graph.json"), "w") as handle:
+                handle.write("this build's")
             return {}
 
         monkeypatch.setattr(tracer, "run_traced_build", fake_build)
@@ -335,8 +337,7 @@ class TestRunDirImpliesTheLogItIsExtractedFrom:
         assert captured["extracted"][0] == captured["wrapped_log_path"], (
             "the run directory was extracted from a different log than the one this build captured"
         )
-        assert captured["extracted"][1] == str(tmp_path / "run")
-        assert os.path.isdir(tmp_path / "run"), (
+        assert [path.read_text() for path in (tmp_path / "run").iterdir()] == ["this build's"], (
             "extraction was attempted and did not survive - the tracer reports "
             "that as a warning, so asserting only the call would pass on it"
         )

@@ -137,6 +137,17 @@ pseudonym that spells a real name by chance is drawn again instead of refusing t
 refuses a capture that measured 1430 (`UX-2718`). A capture with a `notparallel` element whose processes overlap exports
 too (`UX-2840`).
 
+A capture keeps its report where bad input lost it. One odd row in the jobserver's log, or one nested a hundred thousand deep, is left out and
+counted, not a traceback with no report (`UX-3087`). A script's build whose wrapped log is refused keeps its CPU samples
+(`UX-3021`), and a script's `--wrapped-log` that is a FIFO, a socket or a device is refused before the build, not removed (`UX-3022`).
+A second build into one `--run-dir` no longer leaves the last build's files as its own (`UX-3020`): they go once a build has
+begun, the new ones are renamed into place when all are written, and nothing is written through a link there. A Ctrl-C that a helper
+thread would have taken is acted on at once (`UX-2964`), and the out-of-memory note asks for a signal 9 (`UX-3083`).
+One Ctrl-C on a capture inside a capture no longer kills, in a rare case, a `bst` that is still ending (`UX-3433`).
+
+Sandboxes that shared a process id, as on a host whose pids come round again, are reported as the elements they were
+(`UX-3200`); one that cannot be told apart is counted as unmapped in the token table and listed as uncovered in declared against used (`UX-3088`).
+
 A capture opens where it is: every command that reads one takes a snapshot folder, its `run/` or a bundle file, with
 no project beside it, and `bga timeline` takes the `run/` folder too (`UX-3310`). `bga --help` lists the commands by
 what they need (`UX-3311`), each command's `--help` opens with a `Needs:` line, and `bga snapshot --help` groups its
@@ -167,6 +178,11 @@ file with fewer blocks than its compiles wrote reads `metrics: null` and `metric
 `metrics_partial`, where its short counts were printed as whole (`UX-1988`). In every capture, what a shell ran before it
 exec'd recc is no longer counted as recc's.
 
+A capture no longer hangs a program whose plugin waits, while it loads, for a thread that opens a file, forks or runs a program
+(`UX-3294`). With `--trace-opens`, a file read through a directory's descriptor, as `tar -C`, `cp -r` and `grep -r` read, is named,
+where it was only counted (`UX-3291`). A small command that a large process started is recorded at its own peak memory, where it had the large one's, so the memory advice
+no longer counts it as a large job (`UX-3043`).
+
 **Contract delta:** two contracts added, `cutoff/v1` and `churn/v1`, none bumped, which makes the row
 `extending`, and two commands. `bga cutoff`: which rebuilds came out identical under
 a new key, and the build time above them (`UX-1807`). `run-context/v9` gains `artifact_outputs` and a `graph/v9` build edge
@@ -174,7 +190,8 @@ a new key, and the build time above them (`UX-1807`). `run-context/v9` gains `ar
 
 **Upgrade note:** a capture without the new fields is read as before. A capture, `bga snapshot` or `bga doctor` whose
 stdout a full disk refuses exits `1` where it exited `0`, and one whose terminal closes exits `129` with its status
-files written (`UX-1931`). A `project.conf` with no `element-path` is read as BuildStream reads it, from the project's
+files written (`UX-1931`). A capture made now can read a lower peak
+memory than one by 0.8.0 of the same build, and `bga compare` says so (`UX-3043`). A `project.conf` with no `element-path` is read as BuildStream reads it, from the project's
 own directory, so its elements are named `elements/x.bst` where they were `x.bst` (`UX-2510`). A capture whose build
 finished but which lost one of its records to a full disk now writes its report, names the record in `lost_records`,
 reads no figure from it and exits `1` (`UX-1827`); a log cut short is read, `unreadable` counts what was left out, and unused-dependency verdicts it could

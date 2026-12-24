@@ -26,6 +26,7 @@ from .bst_run_wrapped import is_bst_command
 from .bst_show_beside import _option_values, _yaml_file
 from .cache_servers import _configured, _shown
 from .native_trace.recc_worth import SERVER_FILE
+from .process_tree import quiet_start
 from .sandbox_daemons import CASD
 
 STALL_S = 5.0
@@ -214,7 +215,7 @@ class Watch:
                 self.looks = Looks(os.getpid(), self.cache, self.config, self.env, self._say)
                 self.before, self.moved = results(self.cache), interfaces(self.skip)
                 self._thread = threading.Thread(target=self._run, name="bga-cache-watch", daemon=True)
-                self._thread.start()
+                quiet_start(self._thread)
             except Exception:  # what it says is beside the build, never in its way
                 self._thread = None
         return self

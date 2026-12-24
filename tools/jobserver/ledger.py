@@ -7,6 +7,7 @@ log's pid map) rather than re-read here - this module imports stdlib
 only, never the tracer or `bga`.
 """
 
+import contextlib
 import errno
 import heapq
 import itertools
@@ -21,7 +22,7 @@ from collections.abc import Iterable, Iterator
 from typing import Optional
 
 from ._io import _PSI_CPU_PATH, _PSI_MEMORY_PATH
-from ._jsonl import iter_jsonl_rows, jsonl_rows, line_rows, regular_file
+from ._jsonl import decision_row, iter_jsonl_rows, jsonl_rows, line_rows, regular_file
 from .bst_scheduler import TOOL as SCHEDULER_TOOL
 from .controller import REVERSAL_TICKS
 
@@ -31,13 +32,20 @@ from .controller import REVERSAL_TICKS
 JOBSERVER_SERIES_CAP = 200
 
 
+def read_decision_rows(path: Optional[str]) -> tuple[list, int]:
+    """UX-3087: the decision log's rows, and how many it holds that are none (`decision_row`): a sandbox can write
+    to it. `([], 0)` when the path is absent or unreadable."""
+    rows: list = []
+    if path:
+        with contextlib.suppress(OSError), open(path, "rb", opener=regular_file) as handle:
+            rows.extend(decision_row(row) for line in handle for row in line_rows(line))
+    whole = [row for row in rows if row is not None]
+    return whole, len(rows) - len(whole)
+
+
 def read_jobserver_decisions(path: Optional[str]) -> list:
-    """UX-842: the shim's `jobserver_decisions.jsonl` folded into a list
-    of `{element, max_jobs, decision}` for the report. `[]` when the
-    path is absent or unreadable, or a line is malformed - the same
-    tolerant posture `read_host_samples` takes for an interrupted
-    capture's truncated last line."""
-    return jsonl_rows(path)
+    """UX-842: `read_decision_rows` for a reader that only wants the rows."""
+    return read_decision_rows(path)[0]
 
 
 def read_jobserver_ledger(path: Optional[str]) -> list:
@@ -1216,14 +1224,31 @@ def _jobserver_pool_block(capture: dict) -> Optional[dict]:
     return pool
 
 
-def _credit_held(by_element: dict, invocations: dict, decisions: list) -> tuple[dict, int]:
-    """UX-2187: `by_element` re-keyed to the element its name's one invocation's decision row names. Withheld,
-    and counted: a name two invocations carry, or one whose single invocation has no row or a null one, or that shares its element."""
-    keyed: dict = {}
+def _rows_by_sandbox(decisions: list, sandboxes_of: dict, traced: set) -> dict:
+    """`{sandbox: its decision row's element, or None}`. UX-3088: the n-th row of a pid that `sandboxes_of` counts is
+    sandbox `PID.n`'s, when it has a row each: a shim writes its row before the pid can come round again. One that left
+    no record, so is not in `traced`, may have held any name's tokens: then none of its pid is credited."""
+    rows: dict = {}
     for row in decisions:
         if isinstance(row, dict):
-            pid = str(row.get("pid"))
-            keyed[pid] = None if pid in keyed else row.get("element")  # a reused pid names no one
+            rows.setdefault(str(row.get("pid")), []).append(row.get("element"))
+    keyed: dict = {}
+    for pid, elements in rows.items():
+        if pid in sandboxes_of:
+            ids = {f"{pid}.{at}" for at in range(1, sandboxes_of[pid] + 1)}
+            each = elements if len(elements) == sandboxes_of[pid] and ids <= traced else []
+            keyed.update({f"{pid}.{at}": element for at, element in enumerate(each, 1)})
+        else:
+            keyed[pid] = elements[0] if len(elements) == 1 else None  # a reused pid names no one
+    return keyed
+
+
+def _credit_held(
+    by_element: dict, invocations: dict, decisions: list, sandboxes_of: Optional[dict] = None
+) -> tuple[dict, int]:
+    """UX-2187: `by_element` re-keyed to the element its name's one invocation's decision row names. Withheld,
+    and counted: a name two invocations carry, or one whose single invocation has no row or a null one, or that shares its element."""
+    keyed = _rows_by_sandbox(decisions, sandboxes_of or {}, set().union(*invocations.values()))
     targets = {}
     for name in by_element:
         ids = invocations.get(name) or []
@@ -1232,6 +1257,13 @@ def _credit_held(by_element: dict, invocations: dict, decisions: list) -> tuple[
     claims = Counter(target for target in targets.values() if target)
     kept = {targets[name]: held for name, held in by_element.items() if targets[name] and claims[targets[name]] == 1}
     return kept, len(by_element) - len(kept)  # two names on one element: neither, in either order
+
+
+def _acquires_withheld(rows: Iterable, pid_to_element: Optional[dict], by_element: dict, kept: dict) -> int:
+    """UX-3088: the acquires of the names `_credit_held` kept back: credited to no element, so unmapped."""
+    credited = {id(held) for held in kept.values()}
+    left = {name for name, held in by_element.items() if id(held) not in credited}
+    return sum(event == "acquire" and name in left for name, event, *_ in _token_rows(rows, pid_to_element))
 
 
 def report_block(capture: dict) -> dict:
@@ -1244,7 +1276,8 @@ def report_block(capture: dict) -> dict:
     `jobserver_ledger_path`, `jobserver_status_path`, `plan_path`,
     `broker_status_path`, `element_kinds_present`,
     `jobserver_decisions_path`, `jobserver_wrappers`, `pid_to_element`,
-    `tool_pids`, `element_ends`, `psi_withdraw_counter` - the last four optional; UX-2187: `held_invocations`, and
+    `tool_pids`, `element_ends`, `psi_withdraw_counter` - the last four optional; UX-2187: `held_invocations`,
+    UX-3088's `sandboxes_of` (a reused shim pid -> how many sandboxes had it), and
     UX-1827's `lost` (the paths whose copy failed), also optional. Everything this
     module cannot read itself (the wrapper probe, the raw log's pid/tool
     maps, the memory-PSI withdraw count) is passed in already read,
@@ -1277,7 +1310,11 @@ def report_block(capture: dict) -> dict:
                 capture.get("element_ends"),
             )
             if by_element is not None and capture.get("held_invocations") is not None:
-                by_element, withheld = _credit_held(by_element, capture["held_invocations"], decisions)
+                kept, withheld = _credit_held(
+                    by_element, capture["held_invocations"], decisions, capture.get("sandboxes_of")
+                )
+                unmapped += _acquires_withheld(rows, capture.get("pid_to_element"), by_element, kept) if withheld else 0
+                by_element = kept
                 block["jobserver_tokens_withheld"] = withheld
             block["jobserver_tokens_by_element"] = by_element
             block["jobserver_tokens_unmapped"] = unmapped

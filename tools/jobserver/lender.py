@@ -24,7 +24,7 @@ import threading
 import time
 from typing import Callable, Optional
 
-from ._io import _append_row, _count_tokens, _error_text, _put_tokens, _read_tokens, _thread_exits
+from ._io import _append_row, _count_tokens, _error_text, _put_tokens, _quiet_start, _read_tokens, _thread_exits
 from .fdlimit import room_for
 
 SOCKET = "lend.sock"  # beside the pool's FIFO, in the directory a sandbox has; the shim and bst_farm.py look for it
@@ -145,7 +145,7 @@ class Lender:
             return
         self._server = server
         self.thread = threading.Thread(target=self._run, args=(server,), daemon=True, name="bga-lender")
-        self.thread.start()
+        _quiet_start(self.thread)
 
     def _fail(self, error: BaseException) -> None:
         self.failed = True

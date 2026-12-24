@@ -238,7 +238,8 @@ class PoolShutdown:
 
     def _close(self, fds: tuple) -> None:
         workers = (self.controller, self.broker)
-        threads = [getattr(worker, name, None) for worker in workers for name in ("_thread", "_audit_thread")]
+        names = ("_thread", "_audit_thread", "_lend_thread")
+        threads = [getattr(worker, name, None) for worker in workers for name in names]
         with _HANDOFF_LOCK:
             live = {thread for thread in threads if thread is not None and thread.is_alive() and thread not in _EXITED}
             owned = [fd for fd in fds if fd is not None]

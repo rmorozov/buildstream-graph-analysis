@@ -1,0 +1,283 @@
+r"""UX-3182: the lender. A compile that waits on a build farm lends its make token to the pool, and bga owns the loan.
+
+It exists with `--jobserver-farm N` alone, and until the patch's one byte on `consent` says that bst's configuration has
+both an execution-service and an action-cache-service it opens no socket and starts no thread. A client holds one
+connection for one compile, a message a packet: `L<element>\t<invocation>` asks, `R` hands back and waits for one byte,
+`F...` says the farm failed that compile. `n` is "no loan".
+
+A loan is out from its `lent` row to its `returned` or `forgiven` row. vault + held = pool + loans out + `extra`, under
+`lock` for this thread's moves, the controller's surplus and its final row.
+
+A: an ask while a finished loan waits pays it; the new loan takes its token over and nothing passes through the pool.
+B: `tick` forgives one waiting loan when the vault is empty and the host has been idle for two ticks, and books `extra`;
+the next token it finds unread with no loan waiting is taken back. It unlocks clients that hold what they wait for.
+"""
+
+import contextlib
+import os
+import select
+import socket
+import threading
+import time
+from typing import Optional
+
+from ._io import _append_row, _count_tokens, _error_text, _put_tokens, _read_tokens, _thread_exits
+from .fdlimit import room_for
+
+SOCKET = "lend.sock"  # beside the pool's FIFO, in the directory a sandbox has; the shim and bst_farm.py look for it
+POLL_MS = 100
+MESSAGE_MAX = 4096
+IDLE_TICKS = 2
+
+
+class Loan:
+    __slots__ = ("fd", "handed", "number", "who")
+
+    def __init__(self, number: int, fd: int, who: dict):
+        self.number, self.who = number, who
+        self.fd: Optional[int] = fd  # None once its client left: its token is owed
+        self.handed: Optional[float] = None  # when it was handed back, or its client left
+
+
+class Lender:
+    """`farm` tokens of its own; `width` only sizes how many connections it keeps. `fds`: the vault, and the consent."""
+
+    def __init__(self, fds: tuple, farm: int, width: int, directory: str, ledger_path: Optional[str]):
+        (self.vault, self.consent), self.ledger_path = fds, ledger_path
+        self.farm, self.width, self.directory = farm, width, directory
+        self.lock = threading.RLock()
+        self.thread: Optional[threading.Thread] = None
+        self.extra = 0
+        self.unread: Optional[str] = None  # why the books cannot be trusted
+        self.failed = False
+        self.stopping = threading.Event()  # the controller's own, once it has one
+        self._out: dict[int, Loan] = {}  # by number
+        self._back: list[Loan] = []  # finished ones that wait for a token: who waits first, then who is owed
+        self._want: list[tuple[int, dict, float]] = []
+        self._by_fd: dict[int, Loan] = {}
+        self._conns: dict[int, socket.socket] = {}
+        self._server: Optional[socket.socket] = None
+        self._made = self._idle = self.room = 0
+
+    @property
+    def live(self) -> bool:
+        """Whether the farm was consented to."""
+        return self.thread is not None or self.failed
+
+    def beyond(self) -> int:
+        """The tokens in the pool past the controller's own count. Under `lock`."""
+        return len(self._out) + self.extra
+
+    def counts(self) -> dict:
+        return {"loans": len(self._out), "extra": self.extra}
+
+    # The controller's side
+
+    def tick(self, busy_cores: Optional[float], capacity: int) -> None:
+        if not self.live:
+            if self._consented():
+                self._start()
+            return
+        if self.failed:
+            return
+        with self.lock:
+            unread = _count_tokens(self.vault)
+            if self.extra and unread and not self._back and _read_tokens(self.vault, 1):
+                self.extra -= 1
+            idle = busy_cores is not None and busy_cores < capacity - 1
+            self._idle = self._idle + 1 if self._back and unread == 0 and idle else 0
+            if self._idle >= IDLE_TICKS:
+                self.extra += 1
+                self._finish(self._back[0], forgiven=True)
+
+    def ended(self, timeout: float) -> bool:
+        """Whether its thread is over within `timeout` of `stopping`'s set: it lends no more."""
+        if self.thread is None:
+            return True
+        self.thread.join(timeout)
+        return not self.thread.is_alive()
+
+    def settle(self) -> None:
+        """At the pool's stop, every client gone: what is in the vault pays the loans still out, then `extra`."""
+        if self.failed:
+            return
+        with self.lock:
+            for loan in list(self._out.values()):
+                if not _read_tokens(self.vault, 1):
+                    return
+                self._finish(loan)
+            while self.extra and _read_tokens(self.vault, 1):
+                self.extra -= 1
+
+    # The thread
+
+    def _consented(self) -> bool:
+        try:
+            return bool(os.read(self.consent, 1))
+        except OSError:
+            return False
+
+    def _start(self) -> None:
+        self.room = room_for(self.farm + 2 * self.width + 64)
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        try:
+            directory = os.open(self.directory, os.O_PATH | os.O_CLOEXEC)
+            try:
+                server.setblocking(False)
+                server.bind(f"/proc/self/fd/{directory}/{SOCKET}")  # a unix path stops at 107 bytes
+            finally:
+                os.close(directory)
+            server.listen(self.room + 1)
+        except OSError as error:
+            server.close()
+            self._fail(error)
+            return
+        self._server = server
+        self.thread = threading.Thread(target=self._run, args=(server,), daemon=True, name="bga-lender")
+        self.thread.start()
+
+    def _fail(self, error: BaseException) -> None:
+        self.failed = True
+        self.unread = f"the lender failed ({_error_text(error)}): {len(self._out)} loan(s) were out"
+        row = {"event": "error", "loop": "lender", "error": _error_text(error), "t": time.time()}
+        _append_row(self.ledger_path, row)
+
+    def _run(self, server: socket.socket) -> None:
+        try:
+            self._serve(server)
+        except BaseException as error:
+            with self.lock:
+                self._fail(error)
+        finally:
+            with self.lock:
+                self._hang_up()
+            _thread_exits()
+
+    def _hang_up(self) -> None:
+        """Every client reads end of file and goes on; its loan stays out until `settle`."""
+        for conn in [*self._conns.values(), *([self._server] if self._server else [])]:
+            with contextlib.suppress(OSError):
+                conn.close()
+        self._conns, self._by_fd, self._want, self._server = {}, {}, [], None
+        for loan in self._out.values():
+            loan.fd = None
+        with contextlib.suppress(OSError):
+            os.unlink(os.path.join(self.directory, SOCKET))
+
+    def _serve(self, server: socket.socket) -> None:
+        poller = select.poll()  # not select: a descriptor may be past 1,023
+        watched = False
+        poller.register(server, select.POLLIN)
+        while not self.stopping.is_set():
+            if watched != bool(self._back):
+                watched = bool(self._back)
+                poller.register(self.vault, select.POLLIN) if watched else poller.unregister(self.vault)
+            ready = poller.poll(POLL_MS)
+            with self.lock:
+                for fd, _ in ready:
+                    if fd == server.fileno():
+                        self._accept(server, poller)
+                    elif fd != self.vault:
+                        self._hear(fd, poller)
+                self._grant()
+                self._pay()
+
+    def _accept(self, server: socket.socket, poller) -> None:
+        try:
+            conn, _ = server.accept()
+        except BlockingIOError:
+            return
+        except OSError:  # no descriptor left: the queue waits a tick rather than spin
+            self.stopping.wait(POLL_MS / 1000)
+            return
+        conn.setblocking(False)
+        if len(self._conns) >= self.room:
+            self._say(conn, b"n")
+            conn.close()
+            return
+        self._conns[conn.fileno()] = conn
+        poller.register(conn, select.POLLIN)
+
+    def _hear(self, fd: int, poller) -> None:
+        """One message of one client; any error on its connection ends that connection alone."""
+        try:
+            said = self._conns[fd].recv(MESSAGE_MAX)
+        except BlockingIOError:
+            return
+        except OSError:
+            said = b""
+        loan = self._by_fd.get(fd)
+        if not said:
+            poller.unregister(fd)
+            self._conns.pop(fd).close()
+            self._want = [ask for ask in self._want if ask[0] != fd]
+            if loan is not None:
+                self._left(loan)
+        elif said[:1] == b"L" and loan is None and all(ask[0] != fd for ask in self._want):
+            self._want.append((fd, _who(said), time.monotonic()))
+        elif said[:1] == b"F":
+            _append_row(self.ledger_path, {"event": "farm_fault", **_who(said), "t": time.time()})
+        elif said[:1] == b"R":
+            if loan is None:
+                self._want = [ask for ask in self._want if ask[0] != fd]
+                self._answer(fd, b"r")
+            elif loan.handed is None:
+                loan.handed = time.monotonic()
+                self._back.insert(sum(waits.fd is not None for waits in self._back), loan)
+
+    def _left(self, loan: Loan) -> None:
+        """A client left with its loan out: it is owed, and paid after those who wait."""
+        self._by_fd.pop(loan.fd or 0, None)
+        loan.fd, loan.handed = None, loan.handed or time.monotonic()
+        self._back = [*(waits for waits in self._back if waits is not loan), loan]
+
+    def _grant(self) -> None:
+        while self._want and len(self._out) - len(self._back) < self.farm:
+            fd, who, asked = self._want.pop(0)
+            loan = Loan(self._made + 1, fd, who)
+            row = {"event": "lent", "loan": loan.number, "out": len(self._out) + 1, **who}
+            row["queued_s"] = round(time.monotonic() - asked, 3)
+            if not _append_row(self.ledger_path, row | {"t": time.time()}):
+                self._answer(fd, b"n")  # no row, no loan
+                continue
+            self._made += 1
+            self._out[loan.number] = self._by_fd[fd] = loan
+            if self._back:
+                self._finish(self._back[0], paid_by=loan.number)
+            elif _put_tokens(self.vault, 1).unsent:
+                self._finish(loan, refused=True)
+
+    def _pay(self) -> None:
+        while self._back and _read_tokens(self.vault, 1):
+            self._finish(self._back[0])
+
+    def _finish(self, loan: Loan, forgiven: bool = False, **more) -> None:
+        """The loan's last row, then its client's answer."""
+        del self._out[loan.number]
+        self._back = [waits for waits in self._back if waits is not loan]
+        row: dict = {"event": "forgiven"} if forgiven else {"event": "returned"}
+        row |= {"loan": loan.number, "out": len(self._out), **more}
+        if loan.handed is not None:
+            row["waited_s"] = round(time.monotonic() - loan.handed, 3)
+        if loan.fd is None:
+            row["owed"] = True
+        if not _append_row(self.ledger_path, row | {"t": time.time()}):
+            self.unread = "the ledger refused a loan's last row"
+        if loan.fd is not None:
+            self._by_fd.pop(loan.fd, None)
+            self._answer(loan.fd, b"r")
+
+    def _answer(self, fd: int, byte: bytes) -> None:
+        if fd in self._conns:
+            self._say(self._conns[fd], byte)
+
+    @staticmethod
+    def _say(conn: socket.socket, byte: bytes) -> None:
+        with contextlib.suppress(OSError):  # it left as it was answered; its close is read next
+            conn.send(byte, socket.MSG_NOSIGNAL)
+
+
+def _who(said: bytes) -> dict:
+    """The element and the invocation a sandbox says it is: cut, and only ever a row's text."""
+    element, _, inv = said[1:].decode("utf-8", "replace").partition("\t")
+    return {"element": element[:512], "inv": inv[:64]}

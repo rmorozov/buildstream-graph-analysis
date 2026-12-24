@@ -1076,9 +1076,12 @@ def summarize_jobserver_books(path: Optional[str]) -> dict:
         if isinstance(row, dict) and row.get("event") == "final":
             final = row
             booked = row.get("tickets_booked") if row.get("source") == "controller" else booked  # UX-2356
+    farm = summarize_farm(path)
+    more = {"farm": farm} if farm else {}  # UX-3182: no key without a farm
     if final is None:
-        return {"conservation": None, "leaks_by_cause": None, "token_seconds": None, "tickets_booked": None}
+        return {"conservation": None, "leaks_by_cause": None, "token_seconds": None, "tickets_booked": None, **more}
     return {
+        **more,
         "tickets_booked": booked if isinstance(booked, int) and not isinstance(booked, bool) else None,
         "conservation": {key: final.get(key) for key in CONSERVATION_KEYS},
         "leaks_by_cause": final.get("refills"),
@@ -1089,6 +1092,59 @@ def summarize_jobserver_books(path: Optional[str]) -> dict:
             "proxy_empty_s": final.get("proxy_empty_s"),
         },
     }
+
+
+def summarize_farm(path: Optional[str]) -> Optional[dict]:
+    """UX-3182: the lender's and the farm hooks' rows; `None` where `--jobserver-farm` was off or bst had no farm."""
+    counts = dict.fromkeys(("lent", "returned", "forgiven", "farm_fault"), 0)
+    most, waited, final, whole = 0, 0.0, None, {}
+    here: set = set()
+    lent: set = set()
+    for row in iter_jsonl_rows(path):
+        event = row.get("event") if isinstance(row, dict) else None
+        element = row.get("element") if isinstance(event, str) else None
+        if event == "final" and _count(row.get("loans")):
+            final = row
+        elif event == "farm_here" and isinstance(element, str):
+            here.add(element)
+        elif event == "farm_whole" and isinstance(element, str):
+            whole[element] = str(row.get("why"))
+        elif isinstance(event, str) and event in counts:
+            counts[event] += 1
+            waited += _number(row.get("waited_s")) or 0.0
+            most = max(most, row["out"]) if _count(row.get("out")) else most
+            if event == "lent":
+                lent.add(element)
+    if final is None and not here and not whole and not any(counts.values()):
+        return None
+    return {
+        **{key: counts[key] for key in ("lent", "returned", "forgiven")},
+        "faults": counts["farm_fault"],
+        "most_out": most,
+        "waited_s": round(waited, 3),
+        "loans_left": final and final["loans"],
+        "extra_left": final and final.get("extra"),
+        "whole": [{"element": element, "why": why} for element, why in sorted(whole.items())],
+        "lent_nothing": sorted(here - lent),
+    }
+
+
+def farm_line(pool: Optional[dict]) -> Optional[str]:
+    """The capture's one line on its farm, naming what went whole and what lent nothing; `None` without one."""
+    farm = (pool or {}).get("farm")
+    if not farm:
+        return None
+    line = f"bga: farm: {farm['lent']} compiles lent their token, {farm['most_out']} at most at once; {farm['forgiven']} loan(s) forgiven"
+    if farm["faults"]:
+        line += f", {farm['faults']} failed by the farm"
+    if farm["whole"]:
+        line += "; built whole on the farm: " + ", ".join(f"{one['element']} ({one['why']})" for one in farm["whole"])
+    return line + ("; built here and lent nothing: " + ", ".join(farm["lent_nothing"]) if farm["lent_nothing"] else "")
+
+
+def say_farm(pool: Optional[dict]) -> None:
+    if said := farm_line(pool):
+        print(said, file=sys.stderr)
 
 
 def _jobserver_pool_block(capture: dict) -> Optional[dict]:

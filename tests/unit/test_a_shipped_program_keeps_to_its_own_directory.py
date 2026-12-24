@@ -245,6 +245,7 @@ UNRUN = {
     "examples/10-jobserver/files/gen/cmake/generate.sh": _SANDBOX,
     "examples/18-jobserver-leak/files/leak/run.sh": _SANDBOX,
     "examples/18-jobserver-leak/files/leak/stubbin/mold": _SANDBOX,
+    "tools/jobserver/client/farm/recc": _SANDBOX,
     "tools/jobserver/client/wrappers/_common.sh": _SANDBOX,
     **{f"tools/jobserver/client/wrappers/{name}": _SANDBOX for name in WRAPPERS},
     "examples/own_cache.sh": "sourced by both arms scripts, run here",

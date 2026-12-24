@@ -362,7 +362,7 @@ def _cut_short(row: dict) -> dict:
     or a token still lent is the pool's own, and stays false."""
     if row["balanced"] is not False or row["surplus"] or row["debt"] or row["lent"]:
         return {}
-    unseen = row["pool"] - row["vault"] - row["outstanding"]
+    unseen = row["pool"] + row.get("loans", 0) + row.get("extra", 0) - row["vault"] - row["outstanding"]
     return {"balanced": None, "unknown": _CUT_SHORT, "unseen": unseen} if unseen > 0 else {}
 
 

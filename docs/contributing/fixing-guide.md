@@ -425,6 +425,10 @@ tools/jobserver/bst_patch.py  `--bst-patch`'s launcher, run by bst's own python:
                          that moved, then installs bst_scheduler
 tools/jobserver/bst_scheduler.py  inside bst: a builder past the first holds a
                          vault token, `TokenResources`
+tools/jobserver/bst_farm.py  inside bst, with `--jobserver-farm` alone: elements
+                         stay here, their trees go to the farm
+tools/jobserver/lender.py    the loans of compiles on a farm: one token each,
+                         owned by bga, paid back or forgiven
 tools/jobserver/keeper.py  bst's child subreaper: `D` once bst's tree has left
 tools/jobserver/client/      the jobserver client: `token.c` (`bga-token`) and
                          the token-holding wrappers it serves
@@ -435,7 +439,7 @@ tools/jobserver/_jsonl.py    the one tolerant JSON-lines read they share
 tools/jobserver/shim_policy.py  the bwrap shim's jobserver policy, spliced
                          into the written shim whole
 tools/jobserver/fdlimit.py   the soft open-file limit raised to what the proxy
-                         FIFOs need, or a refusal naming it
+                         FIFOs or the lender need, or a refusal naming it
 tools/jobserver/model_sensors.py  a modelled capture's sensors read from the meter's files,
                          under a live manifest only
 tools/ci_apt.sh              CI's package install, each try bounded (UX-2759)
@@ -621,6 +625,8 @@ tools/native_trace/bazel_clients.py  the bazel clients that build, whose
                              actions the hook cannot see
 tools/native_trace/slot_memory.py  how many jobs ran at each memory size, for
                              how many fit together (UX-3041)
+tools/jobserver/client/farm/recc  a compile through `bga-token lend`, on
+                             PATH while a farm is in use
 tools/jobserver/client/wrappers/_common.sh  the jobserver token-holding
                              wrappers' shared logic - `ld.lld`/`lld`/
                              `lld-link`/`ld.gold`/`mold`/`ninja` each source it

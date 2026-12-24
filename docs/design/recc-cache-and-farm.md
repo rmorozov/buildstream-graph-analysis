@@ -90,23 +90,34 @@ The Decision is in [`UX-3182`](../backlog/scenarios/UX-3182-an-element-built-her
    good. bga itself owns the loan. A small client around recc holds one connection; when recc starts to wait, bga puts one token in the
    pool, and takes one back when the client asks or its connection closes. Like a library desk that keeps the card, whoever loses the book.
 3. **The second pool** (`UX-2278`) is bga's count of farm tokens. A loan needs one, so at most the farm's width plus the host's tokens are in
-   flight, and the host's tokens bound what runs here.
+   flight, and the host's tokens bound what runs here. A new loan pays the oldest finished one, so tokens are not carried back and forth.
 4. **Fallback.** When the farm refuses and the project allows it, the client waits for its token and compiles here.
 
-An element for another CPU cannot build here, so it alone still goes to the farm whole, and the capture names it. A make that fixes its own `-jN` lends nothing, and ninja
-before 1.13 gains no width.
+An element for another CPU cannot build here, so it alone still goes to the farm whole, and the capture names it. Ninja before 1.13
+gains no width. How to switch it on: [the jobserver guide](../guides/jobserver.md#compiles-on-a-farm).
 
-A prototype on the stand-in farm, 4 slots and 24 farm tokens:
+Built, under a real BuildStream, bga's own pool of 4 slots and a stand-in farm that adds 1 s to each action
+([commands](../audits/data/round-297-recc/farm/commands.txt)); one run an arm, `giant.bst` and `relay.bst` with 385 compiles between them beside
+an element with no recc:
 
-| | reccs at once | compilers here at once | lent / returned |
-|---|---|---|---|
-| recc returns the slot itself | 109 | unread | no record |
-| the slot is lent | 28 | 1 | 257 / 257 |
-| the farm stops running actions 7 s in | 28 | 4 | 252 / 252, 204 compiled here |
+| | wall, s | reccs at once | compilers here at once | lent / closed | the books |
+|---|---|---|---|---|---|
+| no execution-service, so all here | 47.6 | 4 | 3 | none | balanced |
+| the execution-service without the flag: whole elements | 98.7 | 21 | 1 | none | balanced |
+| 24 farm tokens | 41.5 | 28 | 3 | 386 / 386 | balanced |
+| 1 farm token | 112.9 | 6 | 3 | 354 / 354 | balanced |
+| the farm fails every action | 27.4 | 5 | 4 | 386 / 386 | balanced |
+| the farm fails from action 60 on | 29.7 | 27 | 4 | 382 / 382 | balanced |
+| a lending client, then its make, KILLed | - | 28 | 3 | 263 / 263 | balanced |
 
-In a second prototype bga's side owned the loan, over a plain make's pool of 3 tokens: with clients killed, and with one of two makes killed whole,
-the other ended and the pool closed with its 3. The design was attacked twice (22 findings, 7 of them High, each answered in the row); its
-third form has not been, nor has it met bga's own controller. A real scheduler and a real network are `UX-3275`.
+The seconds are no price of a farm: its compilers ran on the same four cores and each action waited 1 s more. The table reads the width and
+the books.
+
+"Farm refuses" ends in local compiles because the project allows it. Without that, the element fails with an error that names the farm, and
+the next build builds it again. A plain make that is KILLed loses the tokens it held, and the books say so; it is the same with no farm.
+With no flag, or no farm in BuildStream's configuration, a build is the same as before the flag existed: the same environments, files,
+report keys and ledger rows ([read](../audits/data/round-297-recc/farm/off.txt)). The design was attacked three times (35 findings, each answered
+in the row). A real farm and a real network are `UX-3275`.
 
 ThinLTO backends (`UX-3180`) use the same lend: the distributor holds a token a backend, and lends it the same way.
 

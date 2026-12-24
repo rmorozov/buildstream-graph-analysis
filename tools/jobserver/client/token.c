@@ -21,6 +21,7 @@
  * UX-1859: `gate NAME -- PATH` exits 0 when jsgate.so, in a probe of PATH, says it would gate that make.
  * UX-1517: an `acquire` row carries `want`, `got` and `wait_s`, on CLOCK_MONOTONIC. UX-1651: `dtlto JSON` is
  * lld's ThinLTO distributor: a backend per slot lld holds, one more per token, one row pair per token.
+ * UX-3182: `lend -- recc CC ...` asks bga's lender for a loan while recc's Execute() runs; it moves no token itself.
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -39,9 +40,11 @@
 #include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/signalfd.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/types.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -669,7 +672,8 @@ static int usage(void)
           "       bga-token as NAME [--hold] -- command [args...]\n"
           "       bga-token check\n"
           "       bga-token gate NAME -- PATH\n"
-          "       bga-token dtlto [--slots=N] [--cap=N] [--compiler=PATH] JSON\n",
+          "       bga-token dtlto [--slots=N] [--cap=N] [--compiler=PATH] JSON\n"
+          "       bga-token lend -- recc command [args...]\n",
           stderr);
     return 2;
 }
@@ -2107,6 +2111,160 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
     return failed || r.kept ? 1 : 0;
 }
 
+/* UX-3182: recc's own setting `name` (with no RECC_), 1 when on: the environment over `recc.conf`, whose last file
+ * and last line win (recc/env.cpp). A line is `key=value`, its key in any case; empty is off. */
+static int recc_conf(const char *path, const char *name, int on)
+{
+    char line[4096];
+    size_t len = strlen(name);
+    FILE *f = fopen(path, "re");
+    while (f && fgets(line, sizeof line, f))
+        if (strncasecmp(line, name, len) == 0 && line[len] == '=')
+            on = line[len + 1] && line[len + 1] != '\n';
+    if (f)
+        fclose(f);
+    return on;
+}
+
+static int recc_has(const char *recc, const char *name)
+{
+    char key[64], path[PATH_MAX], real[PATH_MAX];
+    snprintf(key, sizeof key, "RECC_%s", name);
+    const char *env = getenv(key), *home = getenv("HOME"), *dir = getenv("RECC_CONFIG_DIRECTORY");
+    if (env)
+        return *env != 0;
+    int on = 0;
+    ssize_t n = readlink(recc, real, sizeof real - 1); /* an install's `bin/recc` reads `etc/recc` beside it */
+    real[n > 0 ? n : 0] = 0;
+    const char *at = *real == '/' ? real : recc, *slash = strrchr(at, '/');
+    if (slash && snprintf(path, sizeof path, "%.*s/../etc/recc/recc.conf", (int)(slash - at), at) < (int)sizeof path)
+        on = recc_conf(path, name, on);
+    if (home && *home && snprintf(path, sizeof path, "%s/.recc/recc.conf", home) < (int)sizeof path)
+        on = recc_conf(path, name, on);
+    if (dir && *dir && snprintf(path, sizeof path, "%s/recc.conf", dir) < (int)sizeof path)
+        on = recc_conf(path, name, on);
+    return recc_conf("./recc/recc.conf", name, on);
+}
+
+/* The lender's socket, or -1: no wait, so a full queue or a lender that is gone is "no loan". */
+static int lender_connect(void)
+{
+    const char *path = getenv("BGA_LEND");
+    struct sockaddr_un at = {.sun_family = AF_UNIX};
+    if (!path || !*path || strlen(path) >= sizeof at.sun_path)
+        return -1;
+    strcpy(at.sun_path, path);
+    int s = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    if (s >= 0 && connect(s, (struct sockaddr *)&at, sizeof at) != 0) {
+        close(s);
+        return -1;
+    }
+    return s;
+}
+
+static int lender_say(int s, char what)
+{
+    char said[1024];
+    const char *element = getenv("BST_TRACE_ELEMENT"), *inv = getenv("BST_TRACE_INVOCATION");
+    int n = snprintf(said, sizeof said, "%c%.512s\t%.64s", what, element ? element : "", inv ? inv : "");
+    return s >= 0 && send(s, said, (size_t)n, MSG_NOSIGNAL) == n ? 0 : -1;
+}
+
+/* The hand-back: the next make job may start only once this returns. End of file, an error or any byte is an answer;
+ * a signal is not waited out, the lender is owed the token. */
+static int lender_settle(int s, const sigset_t *catch, int sigfd)
+{
+    char c;
+    if (lender_say(s, 'R') != 0)
+        return 0;
+    for (;;) {
+        struct pollfd p[2] = {{s, POLLIN, 0}, {sigfd, POLLIN, 0}};
+        if (poll(p, sigfd >= 0 ? 2 : 1, sigfd >= 0 ? -1 : 100) < 0 && errno != EINTR)
+            return 0;
+        int sig = pending(catch);
+        if (sig)
+            return sig;
+        if (p[0].revents && !(recv(s, &c, 1, 0) < 0 && (errno == EAGAIN || errno == EINTR)))
+            return 0;
+    }
+}
+
+/* `lend -- RECC CC ...`: recc writes a byte to a private pipe as its Execute() starts, and this asks for a loan; it
+ * leaves the byte, which recc reads back when Execute() ends. A signal ends this at once and recc with it. */
+static int lend_main(int argc, char **argv, const sigset_t *catch, const sigset_t *old, const struct sigaction *chld)
+{
+    if (argc < 5 || strcmp(argv[2], "--") != 0)
+        return usage();
+    char **cmd = argv + 3, auth[AUTH_MAX], flags[64];
+    static const char *const here[] = {"CACHE_ONLY", "COMPILE_CACHE_ONLY", "RUNNER_COMMAND", "VERIFY"};
+    const char *lender = getenv("BGA_LEND");
+    int lends = lender && *lender && last_auth(getenv("MAKEFLAGS"), auth, NULL), slot[2], status = 0, sig = 0;
+    for (size_t k = 0; lends && k < sizeof here / sizeof here[0]; k++)
+        lends = !recc_has(cmd[0], here[k]); /* these compile on this host while Execute() runs */
+    if (!lends || pipe2(slot, O_CLOEXEC) != 0) {
+        restore(old, chld);
+        execvp(cmd[0], cmd);
+        say("bga: recc: cannot run %s: %s\n", cmd[0], strerror(errno));
+        return 127;
+    }
+    int fallback = recc_has(cmd[0], "FALLBACK_TO_LOCAL"), sigfd = signalfd(-1, catch, SFD_NONBLOCK | SFD_CLOEXEC);
+    pid_t me = getpid(), child = fork();
+    if (child == 0) {
+        prctl(PR_SET_PDEATHSIG, SIGKILL);
+        if (getppid() != me)
+            _exit(127);
+        int fd = fcntl(slot[1], F_DUPFD, 3); /* recc opens it by name, both ways */
+        snprintf(flags, sizeof flags, "--jobserver-auth=fifo:/proc/self/fd/%d", fd);
+        setenv("MAKEFLAGS", flags, 1);
+        setenv("RECC_USE_JOBSERVER", "1", 1);
+        setenv("RECC_FALLBACK_TO_LOCAL", "", 1); /* recc's own would run before the token is back */
+        restore(old, chld);
+        execvp(cmd[0], cmd);
+        fprintf(stderr, "bga: recc: cannot run %s: %s\n", cmd[0], strerror(errno));
+        _exit(127);
+    }
+    int lent = -1, asks = child > 0;
+    while (child > 0) {
+        struct pollfd p[2] = {{sigfd, POLLIN, 0}, {slot[0], POLLIN, 0}};
+        poll(p, asks ? 2 : 1, sigfd >= 0 ? -1 : 100);
+        if ((sig = pending(catch)) != 0)
+            reraise(sig); /* PDEATHSIG ends recc; the lender reads this connection's end */
+        if (asks && p[1].revents) {
+            asks = 0;
+            if ((lent = lender_connect()) >= 0 && lender_say(lent, 'L') != 0) {
+                close(lent);
+                lent = -1;
+            }
+        }
+        struct timespec zero = {0, 0};
+        sigset_t one;
+        sigemptyset(&one);
+        sigaddset(&one, SIGCHLD);
+        sigtimedwait(&one, NULL, &zero);
+        if (reap(child, WNOHANG, &status) == child)
+            break;
+    }
+    if (child < 0) {
+        say("bga: recc: cannot fork: %s\n", strerror(errno));
+        return 126;
+    }
+    int code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+    int failed = code == 101 || code == 102; /* recc's own two: the farm, not the compiler */
+    if (failed && !fallback) {
+        lent = lent >= 0 ? lent : lender_connect();
+        lender_say(lent, 'F');
+    }
+    if (lent >= 0 && (sig = lender_settle(lent, catch, sigfd)) != 0)
+        reraise(sig);
+    if (failed && fallback) {
+        restore(old, chld);
+        execvp(cmd[1], cmd + 1);
+        say("bga: recc: cannot run %s: %s\n", cmd[1], strerror(errno));
+        return 127;
+    }
+    return code;
+}
+
 static int dispatch(int argc, char **argv)
 {
     /* signal(7)'s Term and Core defaults but KILL and the synchronous faults (SEGV BUS ILL FPE TRAP SYS). */
@@ -2136,6 +2294,8 @@ static int dispatch(int argc, char **argv)
         return gate_main(argc, argv, &catch, &old, &chld);
     if (argc >= 2 && strcmp(argv[1], "dtlto") == 0)
         return dtlto_main(argc, argv, &catch, &old, &chld);
+    if (argc >= 2 && strcmp(argv[1], "lend") == 0)
+        return lend_main(argc, argv, &catch, &old, &chld);
     const char *cap_s = NULL, *budget_s = NULL;
     int i = 2;
     if (argc < 2 || strcmp(argv[1], "run") != 0)

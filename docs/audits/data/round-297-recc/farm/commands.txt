@@ -1,0 +1,22 @@
+UX-3182's Proof, round 297, 2026-12-24. BuildStream 2.8.2, recc 1.4.7, a container of 4 vCPUs, one run an arm. From the repository's root, once:
+
+  bash examples/stage_cpp_toolchain.sh; apt-get install bubblewrap
+  export PATH=$PATH:<a venv: buildstream==2.8.2 buildstream-plugins setuptools<78 zstandard>/bin
+
+1. The arms over a real bst, pool, controller, relay and lender -> farm.txt, a line an arm
+
+  python3 docs/audits/data/round-297-recc/farm/farm.py OUT loan one kill make makeoff stop fault refuse cacheonly noflag aarch64
+
+   compilers here  most cc1 processes outside the farm at 20 Hz; the pool is 4: 3 tokens and bst's own slot
+   reccs           most real reccs at once; "farm ran" counts the actions the farm started, failed ones too
+   fault           two lines: the build the farm fails, then the same build again with the farm up
+   make, makeoff   a plain make that is KILLed loses the tokens it held, with a farm and with none
+
+2. No farm: this tree against the one it started from -> off.txt
+
+  mkdir BASE; git archive 0f4af8215 | tar x -C BASE
+  python3 docs/audits/data/round-297-recc/farm/off.py OUT BASE
+
+3. The mutations, in a copy of the tree -> mutations.txt
+
+  mkdir COPY; git ls-files | grep -v '^examples/' | tar cf - -T - | tar xf - -C COPY; M=COPY python3 docs/audits/data/round-297-recc/farm/mutate.py

@@ -1,0 +1,17 @@
+the row after the byte | 1 failed, 98 passed in 14.23s | test_the_row_is_in_the_ledger_before_the_token_is_in_the_pool
+no debt on a closed connection | 7 failed, 92 passed in 10.04s | test_a_client_that_is_ended_owes_its_token, test_one_bad_connection_ends_alone
+an answer before the token | 7 failed, 92 passed in 7.44s | test_a_client_that_is_ended_owes_its_token, test_a_finished_compile_starts_nothing_until_the_token_is_back, test_a_loan_that_starts_pays_the_one_that_waits, test_clients_that_hold_what_they_wait_for_are_let_go, test_nothing_is_forgiven_on_a_host_at_work
+a loan that starts pays nobody | 1 failed, 98 passed in 6.66s | test_a_loan_that_starts_pays_the_one_that_waits
+nothing forgiven | 2 failed, 97 passed in 29.30s | test_a_killed_makes_loans_do_not_stop_the_other_make, test_clients_that_hold_what_they_wait_for_are_let_go
+extra never taken back | 1 failed, 98 passed in 11.26s | test_clients_that_hold_what_they_wait_for_are_let_go
+a loan left out of the surplus | 13 failed, 86 passed in 7.08s | test_a_compile_ends_as_recc_did_and_its_loan_is_closed, test_a_loan_that_starts_pays_the_one_that_waits, test_one_bad_connection_ends_alone, test_the_surplus_counts_what_the_lender_put_in
+extra left out of the surplus | 2 failed, 97 passed in 7.19s | test_clients_that_hold_what_they_wait_for_are_let_go, test_the_surplus_counts_what_the_lender_put_in
+consent assumed | 1 failed, 98 passed in 6.57s | test_nothing_is_opened_until_the_farm_is_consented_to
+consent assumed by the hook | 3 failed, 96 passed in 6.50s | test_without_both_services_the_hooks_are_stock
+a farm error raised as the element's | 1 failed, 98 passed in 6.64s | test_a_compile_the_farm_failed_is_not_the_elements_failure
+a missing tree raised as nothing | 1 failed, 98 passed in 7.03s | test_a_tree_the_farm_did_not_take_is_the_farms_error
+forgiven on a busy host | 3 failed, 96 passed in 6.28s | test_a_finished_compile_starts_nothing_until_the_token_is_back, test_nothing_is_forgiven_on_a_host_at_work
+a farm token kept until the payment | 1 failed, 98 passed in 8.01s | test_a_farm_token_is_free_once_its_compile_is_done
+the fallback left to recc | 5 failed, 94 passed in 6.45s | test_a_compile_ends_as_recc_did_and_its_loan_is_closed
+the farm's table read without the flag | 2 failed, 97 passed in 6.98s | test_a_source_the_farm_hooks_moved_refuses_no_build_without_a_farm
+the wrapper mounted with no socket | 2 failed, 97 passed in 7.10s | test_a_sandbox_with_no_farm_or_no_recc_is_what_it_was, test_the_wrapper_is_first_on_the_path_while_the_lender_listens

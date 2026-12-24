@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-2218`'s reading, round 282, 2026-12-23 | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_compile_on_the_farm_lends_its_token.py`, `tests/unit/test_a_farm_is_used_only_where_one_is_configured.py`
 
 ## Motivation
 
@@ -212,3 +212,56 @@ Whole elements on a farm: BuildStream does that today, and the local pool has no
 
 The table above again without the hand-given tree: more reccs in flight than tokens, no more compilers on this host than
 tokens, the books balanced, and a farm that refuses ends in a local build or a named error (container).
+
+## Outcome
+
+The gap, on `0f4af8215`: with an `execution-service` BuildStream sends elements whole (`noflag` below), and no setting lends a slot.
+
+The close. BuildStream 2.8.2, bga's pool of 4, its controller, the relay and the lender, a casd with an empty store as the farm on the same 4 vCPU
+container (1 s added an action), examples/19 as `giant.bst` (257 compiles, make), `relay.bst` (129, `make -j16`) and `neighbour.bst`
+(no recc), one run an arm ([commands 1](../../audits/data/round-297-recc/farm/commands.txt),
+[lines](../../audits/data/round-297-recc/farm/farm.txt)):
+
+```text
+arm                                          s  reccs  compilers here  on the farm  lent / closed   books
+24 farm tokens                            41.5     28               3           13  386 / 386       balanced
+1 farm token                             112.9      6               3            3  354 / 354       balanced
+a client, then its relayed make, KILLed   32.7     28               3            9  263 / 263       balanced
+the farm fails from action 60 on          29.7     27               4           10  382 / 382       balanced, the rest compiled here
+the farm fails every action               27.4      5               4            0  386 / 386       balanced, all compiled here
+the same from 60, no fallback             11.2     28               1           13   60 / 60        balanced, "The farm failed a compile ..."
+  then the same build, the farm up        21.8     28               2           11  197 / 197       balanced, giant.bst built again
+an aarch64 element beside giant.bst       27.1     28               2           15  257 / 257       balanced, other.bst named as whole
+a plain make KILLed                       23.7     17               3            5  131 / 131       1 of 3 left, balanced false
+that make KILLed, no farm at all           6.1      3               3            0  none            0 of 3 left, balanced false
+no execution-service, the flag given      47.6      4               3            0  none            balanced, said once
+the farm without the flag                 98.7     21               1           18  none            balanced, no element here
+```
+
+The most compilers here is the pool's 4, with up to 28 reccs in flight on it. The seconds are no speed-up: the farm's compilers used these four cores
+too. The plain make's loss is Attack 30's, with or without a farm: it writes no row, so nobody can refund it; its loans were closed (one forgiven).
+
+Off ([commands 2](../../audits/data/round-297-recc/farm/commands.txt), [read](../../audits/data/round-297-recc/farm/off.txt)): one real build of this
+tree with no flag, and one with the flag and only an action cache, against `0f4af8215`. The same exit, 255 variables of bst's environment,
+43 lines of the sandbox's environment, `PATH` and shared directory, 373 key paths of the report, kinds and keys of the ledger's rows, 29 objects
+hashed and most threads. The one difference is the line that says the flag does nothing.
+
+Mutations, each on a copy, all red ([lines](../../audits/data/round-297-recc/farm/mutations.txt)):
+
+```text
+the row after the byte                       1 failed   nothing forgiven                            2 failed
+no debt on a closed connection               7 failed   `extra` never taken back                    1 failed
+an answer before the token                   7 failed   a loan left out of the surplus             13 failed
+a loan that starts pays nobody               1 failed   `extra` left out of the surplus             2 failed
+consent assumed by the lender                1 failed   consent assumed by the hook                 3 failed
+a farm error raised as the element's         1 failed   a missing tree raised as nothing            1 failed
+forgiven on a busy host                      3 failed   a farm token kept until the payment         1 failed
+the fallback left to recc                    5 failed   the farm's table read without the flag      2 failed
+the wrapper mounted with no socket           2 failed
+```
+
+Where the code is not the Decision's letter: the lender has no socket and no thread before the consent byte, where the Decision had it answer "no loan";
+bga reads bst's configuration first and drops a flag with no farm to use, so the farm's objects are not hashed either; the private FIFO is a pipe
+opened by name, so no file is made; no loan under `RECC_COMPILE_CACHE_ONLY` and `RECC_VERIFY`, which also compile here; a client reports recc's
+101 or 102 (`farm_fault`), which is how the hook knows a farm's fault. BuildStream does not retry a `SandboxError` within a run, as the
+Decision says it does: it only never caches it, so the next build builds the element again.

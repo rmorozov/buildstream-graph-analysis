@@ -412,11 +412,11 @@ class _Stop:
 
     def look(self) -> None:
         """Just before the stage's signal: each `bst` by its path that ignores it for now, in the script's group or below the
-        keeper. On a terminal none: there a SIGINT is a question, and nobody may answer it."""
+        keeper. With either output on a terminal none: a script may join its two, and on one a SIGINT is a question."""
         self.by_path = set()
         if self.rest is None and not self.kept or self.group is None:
             return
-        if self.rest is not None and stdio_sink.is_terminal(1) and stdio_sink.is_terminal(2):
+        if self.rest is not None and (stdio_sink.is_terminal(1) or stdio_sink.is_terminal(2)):
             return
         for pid, row in process_tree.scan().items():
             if row.dead or self.group != (row.ppid if self.kept else row.sid):

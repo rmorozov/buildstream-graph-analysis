@@ -52,10 +52,13 @@ measured, the owner chose on 2026-12-24 to leave the case as it is, and the wait
 - **The steward's breaker**, on the merge with PR 507: one new High (`UX-2963`: on a terminal a `bst` under `timeout` was asked a question
   nobody answered, and 9 processes stayed stopped), two Mediums (`UX-2962`: exit 0 over a cut log; Codex's case half closed), one Low.
   The answer is less code: only a `bst` in the script's own group, that is one at the press, off a terminal, is told; `UX-2962` is open again.
-- **Mutations**: 30, all red (`mut.py`).
+- **Code, pass 4**, on that answer: no new High. One Medium, fixed: bga with one output off the terminal and a script that joins its two still
+  got the question. A Low is below; another, that `trap '' INT TERM` takes 19 s where main left 3 mounts at 10 s, is `bst`'s own 15 s.
+- **Mutations**: 32, all red (`mut.py`).
 
 ## Breaker Lows
 
+- low · `tools/bst_run_wrapped.py` · ordering · a `bst` by its path that sets its handler between the stop's look and the group's signal gets two SIGINTs, forced by a 0.6 s pause only; a direct one on main reads the same · `b4.py TREE race`
 - low · `tools/bst_run_wrapped.py` · failed-write · with stderr full and unread one SIGTERM ends the build in 2 s and the capture is still there at 70 s, on main too · `ERR=block SIG=15 cells.py TREE bg_wait`
 - low · `tools/bst_run_wrapped.py` · signal · `timeout --foreground bst` and `exec timeout bst` pass a Ctrl-C on beside ours, so that `bst` sees two, on main too · `cells.py TREE exec_timeout_shw`
 
@@ -68,4 +71,5 @@ measured, the owner chose on 2026-12-24 to leave the case as it is, and the wait
 | breaker | opus-5-6 | high | UX-2963 | code pass 2: no new High, four Mediums fixed, four Lows | 140k | 31 | 24.8 m | $1.67 |
 | verifier | opus-5-6 | high | UX-2963 | six rows hold, one did not: two Mediums and a Low fixed, one Low accepted | 132k | 39 | 65.5 m | $1.69 |
 | breaker | opus-5-6 | high | UX-2963 | code pass 3, the answers alone: no new High, two Mediums and a Low fixed | 90k | 19 | 83.8 m | $1.02 |
-| session | opus-5-6 | unknown | UX-2963 | seven rows built, falsified and closed; UX-3230 filed | 661k | 165 | 134.6 m | $13.49 |
+| breaker | opus-5-6 | high | UX-2963 | code pass 4, the reduced stop: no new High, one Medium fixed, two Lows | 135k | 40 | 87.9 m | $1.74 |
+| session | opus-5-6 | unknown | UX-2963 | six rows closed, one tried and left open; UX-3230..3232 filed | 908k | 262 | 231.1 m | $19.15 |

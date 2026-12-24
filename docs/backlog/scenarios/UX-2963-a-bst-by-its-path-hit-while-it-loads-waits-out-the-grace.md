@@ -27,7 +27,7 @@ gap: `tell` looks after recorded builds and a direct one; which process of a scr
 ```text
 Route:     Just before each stage's signal a stop notes each `bst` in the script's own group that no shim records and that ignores the
            signal for now. While it waits, each is told alone once it does not ignore it and `HEARD_S` more has passed, as a recorded
-           `bst` is. Under a keeper: its child with the arguments the keeper was given. On a terminal nobody is: main's behaviour.
+           `bst` is. Under a keeper: its child with the arguments the keeper was given. With an output on a terminal nobody is: main's behaviour.
 Rejected:  A second signal to the whole group: a `bst` that heard the first loses its summary. Every step that ignored SIGINT: round
            269 dropped it three times for cutting steps main lets finish. A `bst` in a group of its own (`UX-3231`), and a shell that
            becomes a `bst` after the press: both built, and taken out again after the steward's breaker.
@@ -60,6 +60,7 @@ Round 285's breaker on the design and its prototype; the answer is in the code.
 | the verifier: a shell script `bst` that leads its own group, the real one in it | two SIGINTs | each is told alone, never its group |
 | pass 3: `/path/bst build \| tee f &` under `set -m`; two of them in one group | `tee` ended and real `bst` hung; two SIGINTs | the same |
 | pass 3: `#!python3.13t` | no `bst` | any name that starts with `python` |
+| pass 4: `bga ... 2>err` on a terminal, `trap '' INT; /path/bst build 2>&1` | asked, and 9 processes in state T | nobody is told with either of bga's outputs on a terminal |
 
 ## Required Fix
 

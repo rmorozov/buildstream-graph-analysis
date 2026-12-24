@@ -652,14 +652,14 @@ def test_what_reads_a_bst_that_leads_its_group_is_not_told_with_it(tmp_path):
         assert pathlib.Path(f"{cell.mark}.reader").read_text() == "x"
 
 
-@pytest.mark.parametrize("terminal", [True, False])
+@pytest.mark.parametrize("terminal", [(), (1,), (2,), (1, 2)], ids=["none", "stdout", "stderr", "both"])
 @pytest.mark.parametrize("group, hears", [(0, False), (1, False), (0, True)], ids=["its group", "another", "hears"])
 def test_a_bst_by_its_path_is_looked_after_only_off_a_terminal(monkeypatch, terminal, group, hears):
     """On one a SIGINT is a question, and the jobs `bst` stops for it stay stopped when nobody answers."""
     proc = subprocess.Popen(["sleep", "50"], start_new_session=True)
     try:
         row = process_tree.Row(proc.pid, proc.pid, "S", 1, 7, "bst")
-        monkeypatch.setattr(bst_run_wrapped.stdio_sink, "is_terminal", lambda _fd: terminal)
+        monkeypatch.setattr(bst_run_wrapped.stdio_sink, "is_terminal", lambda fd: fd in terminal)
         monkeypatch.setattr(bst_run_wrapped.os, "getpgid", lambda _pid: proc.pid + group)
         monkeypatch.setattr(process_tree, "scan", lambda: {99999: row})
         monkeypatch.setattr(process_tree, "runs", lambda _pid, name: name == "/bst")

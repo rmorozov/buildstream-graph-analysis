@@ -76,7 +76,8 @@ check" are different claims, and the report says which one it is making.
 
 ### 3. The CI posture is two gates, not one threshold
 
-`--fail-on-regression` (`UX-03`) answers "did the build get slower".
+`--fail-on-regression` (`UX-03`) answers "did the build get slower
+than the machine explains" (`UX-3424`).
 `--fail-on-efficiency-regression`/`--min-efficiency` (`UX-39`) answer
 "was the work this build does being done efficiently", on `occupancy_share`,
 with their own exit code `5`. The separation exists because on a growing

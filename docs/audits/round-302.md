@@ -6,6 +6,7 @@ Run on 2026-12-24 on `claude/project-thread-hydzdn`, base main `c46febe79`. Rusl
 closed        UX-3043, a small command is recorded at its own peak memory
               UX-3291, a file opened under a directory's descriptor is named
               UX-3294, the hook finds libc's functions without the loader
+              UX-3292, what a killed process read is no "never read" candidate (a second pull request, after 529)
 kept open     UX-3100, a design found, nothing built: no build has been seen to meet it
 filed, open   UX-3490, a trapped open answered with 0; UX-3491..UX-3509 unused
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
@@ -26,8 +27,13 @@ is still only counted: named, one `find` over the staged tree made every depende
 What changes in a report: fewer commands count as large jobs, and more dependencies read `used`, for reads that had no name.
 `bga compare` of a capture made before this with a later one says that part of a memory difference may be the recording.
 
+With `UX-3292` an element with a process that ended without saying what it opened loses its unread candidates, with the count and the reason. In a real
+build that was the killed shell's element alone; an element that lld links keeps its candidates, and is `interface_only` again.
+
 ## Checks
 
+- **Breaker on `UX-3292`**: the design's prototype gave 5 Mediums and Lows and was redesigned; the build gave one Medium, a block without the word that settled a process without a start, fixed.
+- **Breaker on `UX-3292` joined with round 298 and PR 532**: 45 real builds, no High, one Low. A sandbox that `UX-3427` gives to a neighbour now takes the neighbour's candidate with it, 2 of 14 killed builds.
 - **Breaker on the join with round 299**: 24 torn logs, shared pids, interrupted captures and exports; nothing the join broke.
 - **Codex**: one finding, fixed: the note followed the version, which both sides of the change share.
 - **CI**: the anonymized export refused the stamp's new word; fixed, with a guard that needs no `bst`.
@@ -46,7 +52,9 @@ What changes in a report: fewer commands count as large jobs, and more dependenc
 - low · `tools/native_trace/hook.c` · identity · a directory's name with a newline in it is written as two paths, as an absolute one is on main · `od $'nl\ndir'`
 - low · `tools/native_trace/hook.c` · signal · after a jump out of the hook's call a thread's opens under a descriptor from deeper frames are counted, not named · `aj`
 - low · `tools/native_trace/hook.c` · identity · a constructor that unmaps the program's own header page ends with 139, on main too · `munmap(__ehdr_start)`
+- low · `tools/native_trace/hook.c` · signal · a `daemon` that failed has said that its process leaves, and a kill after it reads as a clean exit · `dfail.c`
 - low · `bga/producer.py` · unrun-mode · an older capture extracted again is stamped `command_peaks: own`, and `bga compare` leaves out its note · `bga extract old.log`
+- low · `tools/jobserver/client/wrappers/_common.sh` · unrun-mode · with `--jobserver` and `--trace-opens` a ninja element whose sandbox has no `grep` loses its "never read" candidates · `ninja --help | grep -qi jobserver`
 
 ## Agents
 
@@ -55,5 +63,8 @@ What changes in a report: fewer commands count as large jobs, and more dependenc
 | breaker | opus-5-6 | high | UX-3043, UX-3291, UX-3294 design | 1 High, 1 Medium, 3 Lows; the High fixed | 106k | 22 | 12.9 m | $1.52 |
 | breaker | opus-5-6 | high | UX-3291, UX-3294 code, three passes | 1 High, 6 Mediums; one accepted, the rest fixed | 410k | 32 | 12.1 m | $3.68 |
 | breaker | opus-5-6 | high | UX-3043, UX-3291, UX-3294 joined with round 299 | no High or Medium, 1 Low | 164k | 48 | 14.3 m | $2.18 |
+| breaker | opus-5-6 | high | UX-3292 design and prototype | 7 findings, no High; redesigned | 128k | 32 | 8.4 m | $1.78 |
+| breaker | opus-5-6 | high | UX-3292 build | 1 Medium, 1 Low; the Medium fixed | 126k | 28 | 8.1 m | $1.50 |
+| breaker | opus-5-6 | high | UX-3292 joined with round 298 and PR 532 | no High in the change, 1 Low | 203k | 45 | 13.8 m | $2.76 |
 | verifier | sonnet-5-6 | high | UX-3043, UX-3291, UX-3294 | PASS on two, HOLD on one; all fixed | 136k | 40 | 15.6 m | $1.02 |
-| session | opus-5-6 | unknown | UX-3043, UX-3291, UX-3294, UX-3100 | designed, built, measured on five glibcs and musl | 865k | 289 | 162.2 m | $19.98 |
+| session | opus-5-6 | unknown | UX-3043, UX-3291, UX-3292, UX-3294, UX-3100 | designed, built, measured on five glibcs and musl | 962k | 341 | 202 m | $23.20 |

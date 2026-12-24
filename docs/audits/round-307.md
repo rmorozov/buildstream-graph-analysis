@@ -25,7 +25,7 @@ context holds a wrong type no longer loads at all; before, some commands read it
 
 ## Budgets raised, for the owner's veto
 
-- The selector's max 289 to 291, two new guards that run the CLI (`tests/unit/test_the_loop_stays_fast.py`).
+- The selector's max 290 to 292 on the join with round 306, two new guards that run the CLI (`tests/unit/test_the_loop_stays_fast.py`).
 
 ## Checks
 

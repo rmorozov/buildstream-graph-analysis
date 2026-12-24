@@ -4404,7 +4404,7 @@ _CUT_OPENS_HEADER_RE = re.compile(r"^OPENS pid=\d+ element=(\S+) (?:inv=(\S+) |(
 
 _OPENS_HEADER_RE = re.compile(
     r"^OPENS pid=(\d+) element=(\S+)(?: inv=(\S+))? unique=(\d+) dropped=(\d+)"
-    r"(?: part=(\d+))?(?: relative=(\d+))?(?: dirfd=(\d+))?(?: img=([0-9a-f]+))?(?: stdio=(1))?$"
+    r"(?: part=(\d+))?(?: relative=(\d+))?(?: dirfd=(\d+))?(?: img=([0-9a-f]+))?(?: stdio=(1))?(?: left=(\d+))?$"
 )
 
 
@@ -4550,7 +4550,7 @@ class OpensReader:
         # for a kill to cut, so the disk was full and a block written then left nothing; and the log's last block.
         self.unnamed_cuts = 0
         self._ended = False
-        #: UX-1802: per (element, invocation), each pid's program, and the processes with a START and no END.
+        #: UX-1802: per (element, invocation), each pid's program, and the processes that have not said they left (UX-3292).
         self._images: dict[tuple[str, Optional[str]], tuple[dict[str, str], set[tuple]]] = {}
         self._claims: Optional[tuple[str, str]] = (
             None  # what this block's next path can prove: ("linked"|"ran", program)
@@ -4730,10 +4730,15 @@ class OpensReader:
                 self._cut_header(raw)
                 self.unnamed_cuts += not raw.endswith("\n")  # the log ends here, as inside a block
             return 0
-        pid, element, invocation, unique, dropped, part, relative, dirfd, img, stdio = match.groups()
+        pid, element, invocation, unique, dropped, part, relative, dirfd, img, stdio, left = match.groups()
         invocation = self._own(invocation)
         self._entry = entry = self._block_of(element, invocation)
-        program = self._images.get((element, invocation), ({}, set()))[0].get(pid, "")
+        programs, running = self._images.get((element, invocation), ({}, set()))
+        program = programs.get(pid, "")
+        if left:
+            running.discard(
+                (pid, left)
+            )  # a threaded `_exit` has no END; a fork child's word carries its parent's start
         if _LINKER_RE.match(program):
             self._claims = ("linked", program)
         else:  # the constructor records `/proc/self/exe` before anything else, so only a first window can open with it
@@ -9454,6 +9459,15 @@ def compute_declared_vs_used(
                         "reason": f"uncovered: {dep} stages {executables} executable(s), none opened or run "
                         f"during {element}'s build, and a stat/access probe of one (a configure `test -x`) "
                         "is not recorded",
+                    }
+                )
+            elif lost := observed.get("unended"):
+                skipped.append(
+                    {
+                        "element": element,
+                        "dependency": dep,
+                        "reason": f"{plural(lost, 'process', 'processes')} of {element} ended without saying what "
+                        f"{'it' if lost == 1 else 'they'} opened, and may have read {dep}",
                     }
                 )
             else:

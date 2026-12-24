@@ -258,7 +258,7 @@ def test_a_cut_header_marks_the_element_it_names_or_every_one():
     head = _opens([], "b.bst", 3, unique=2)
     _, opens = _read("".join(WHOLE) + head[: head.index("inv=") + 5] + _record("START", 7, 5.0))
     assert _used(opens) == (set(), {"a.bst", "b.bst"}), "without its sandbox a junctioned element has another name"
-    named, opens = _read("".join(WHOLE) + head[: head.index("unique")] + _record("START", 7, 5.0))
+    named, opens = _read("".join(WHOLE) + head[: head.index("unique")] + _record("END", 7, 5.0))
     assert named == 1 and _used(opens) == ({"a.bst"}, {"b.bst"})
     _, opens = _read("".join(WHOLE) + head[: head.index("bst") + 1] + _record("START", 7, 5.0))
     assert _used(opens) == (set(), {"a.bst", "b.bst"}), "a name cut short is nobody's: any set may be short"

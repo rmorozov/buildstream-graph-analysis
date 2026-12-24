@@ -184,7 +184,8 @@ exec'd recc is no longer counted as recc's.
 A capture no longer hangs a program whose plugin waits, while it loads, for a thread that opens a file, forks or runs a program
 (`UX-3294`). With `--trace-opens`, a file read through a directory's descriptor, as `tar -C`, `cp -r` and `grep -r` read, is named,
 where it was only counted (`UX-3291`). A small command that a large process started is recorded at its own peak memory, where it had the large one's, so the memory advice
-no longer counts it as a large job (`UX-3043`).
+no longer counts it as a large job (`UX-3043`). A dependency is no longer listed as never read where a process of the element was killed
+before it said what it opened: the pair is skipped, with the count (`UX-3292`).
 
 **Contract delta:** two contracts added, `cutoff/v1` and `churn/v1`, none bumped, which makes the row
 `extending`, and two commands. `bga cutoff`: which rebuilds came out identical under
@@ -288,7 +289,10 @@ reach figures of `analyze` and the page; JSON gains `rebuild_count`, and `top_bl
 Where a graph has runtime edges, a script that reads `blast_count` or `weighted_duration_us` sees smaller numbers than before, and
 where no change rebuilds another element, `top_blast_radius` and `blast_radius_ranked_by` are absent.
 `bga compare` gives a direction only where the unchanged elements' scatter allows one, and says what size of change would not
-show (`UX-3415`): fewer verdicts on short builds, a gate's exit code as it was. The worth of removing `notparallel` stops at
+show (`UX-3415`): fewer verdicts on short builds. `--fail-on-regression` now takes the machine's part out too, where five or more
+unchanged elements measured it (`UX-3424`): a build whose change did nothing no longer exits 4 on a slower host, a regression that a
+faster host hid now does, and real changes of a few percent of the total often pass that failed before, on short elements most;
+`--discount-shift=never` gates the total alone. The worth of removing `notparallel` stops at
 the host's cores (`UX-3418`), `sweep` proposes no more builders than the `Builders:` line (`UX-3419`), and `bga whatif
 --drop-edge` leads with the edge as a runtime one, deleting it second (`UX-3422`).
 

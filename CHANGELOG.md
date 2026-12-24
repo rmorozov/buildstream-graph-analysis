@@ -257,6 +257,13 @@ the host's cores (`UX-3226`). An hour-long figure in `whatif`'s edge answer read
 under `whatif`'s gates, where they waited on build edges alone: printed figures can change on a graph with runtime
 dependencies, or where a build behind a moved edge's successor waits for its predecessor only through it.
 
+`bga blast ELEMENT` counts the elements whose cache key the change moves, not all that wait for it (`UX-3414`), and so do the
+reach figures of `analyze` and the page; JSON gains `rebuild_count`, and `top_blast_radius` and `weighted_duration_us` follow it.
+`bga compare` gives a direction only where the unchanged elements' scatter allows one, and says what size of change would not
+show (`UX-3415`): fewer verdicts on short builds, a gate's exit code as it was. The worth of removing `notparallel` stops at
+the host's cores (`UX-3418`), `sweep` proposes no more builders than the `Builders:` line (`UX-3419`), and `bga whatif
+--drop-edge` leads with the edge as a runtime one, deleting it second (`UX-3422`).
+
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 interface-churn/v1 junction-cost/v1 moves/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1
 commands: analyze baseline blast bundle cache-logs cache-trend capture checkout-cost chrome-to-trace churn compare correlate cross-check cutoff diagnostics doctor extract floors gen-synthetic graph graph-from-show interface-churn jobserver junction-cost log-to-chrome moves native-to-chrome rebuild-set release-notes replay run-context snapshot sweep timeline utilisation variant-cost view whatif wrap

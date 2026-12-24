@@ -1,6 +1,6 @@
 # UX-3423: `architecture.md`'s newest Verification Log entry covers `bga blast` or `bga moves`, not both
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the join of round 298 with main 984364401, 2026-12-24 | **Serves:** a reader trusting the log's newest entry | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the join of round 298 with main 984364401, 2026-12-24 | **Serves:** a reader trusting the log's newest entry | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_the_verification_log_is_true.py`
 

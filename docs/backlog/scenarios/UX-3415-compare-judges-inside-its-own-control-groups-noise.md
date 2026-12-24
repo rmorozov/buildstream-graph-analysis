@@ -1,6 +1,6 @@
 # UX-3415: `compare` judges a total that its own unchanged elements contradict
 
-**Priority:** High | **Status:** 🔴 Not Started | **Found by:** the repeat outsider walk, 2026-12-24, main 5baf534a9, examples/06 renamed (/mnt/project-files/agent-skills-walk-2026-12-24-repeat/) | **Serves:** R1, R3 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Found by:** the repeat outsider walk, 2026-12-24, main 5baf534a9, examples/06 renamed (/mnt/project-files/agent-skills-walk-2026-12-24-repeat/) | **Serves:** R1, R3 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_a_verdict_is_beyond_its_control_groups_noise.py`
 
@@ -114,3 +114,6 @@ Deviation:
   expect the withheld verdict, named in `WITHHELD`: whole seconds that short cannot settle 7-19% on a shifted machine.
 - Elements all one size that read alike leave no rounding to allow for (the cap): at 3 s and 6 s, unchanged builds are
   given a direction in 11-75% of trials, from the rounding of what was re-keyed.
+
+On the joined tree: with a baseline set, the size that "would not show" left out the runs' own observed range (14% named,
+16.1% withheld), and the page's compare line did not say the range; both fixed, each guard reddened by its mutation.

@@ -1,6 +1,6 @@
 # UX-3418: The worth of removing `notparallel` ignores a full host
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Found by:** the repeat outsider walk, 2026-12-24, main 5baf534a9, examples/06 renamed (/mnt/project-files/agent-skills-walk-2026-12-24-repeat/) | **Serves:** R1, R2 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Found by:** the repeat outsider walk, 2026-12-24, main 5baf534a9, examples/06 renamed (/mnt/project-files/agent-skills-walk-2026-12-24-repeat/) | **Serves:** R1, R2 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_a_pins_worth_stops_at_the_cpu_floor.py`
 
@@ -97,3 +97,6 @@ say 7.0 s, the element taking no time.
 | a step that prices the path given the build's sentence | 1 failed |
 
 **Residual:** `analyze`'s `LB_cpu` line still divides by an unenforced budget (published, not changed here).
+
+On the joined tree the card's detail ("a wider build shares them") read against its step ("remove `notparallel`"): the
+detail now says that it gains less than on free cores.

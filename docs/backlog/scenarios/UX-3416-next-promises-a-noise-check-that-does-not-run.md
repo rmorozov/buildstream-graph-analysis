@@ -1,6 +1,6 @@
 # UX-3416: `Next:` promises a check against the store's noise that does not run
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Found by:** the repeat outsider walk, 2026-12-24, main 5baf534a9, examples/06 renamed (/mnt/project-files/agent-skills-walk-2026-12-24-repeat/) | **Serves:** R1 | **Topic:** cli | **Area:** bga | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Found by:** the repeat outsider walk, 2026-12-24, main 5baf534a9, examples/06 renamed (/mnt/project-files/agent-skills-walk-2026-12-24-repeat/) | **Serves:** R1 | **Topic:** cli | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_the_compare_step_says_how_it_judges.py`
 
@@ -86,3 +86,4 @@ Deviation:
   hosts, that mode's own line stands.
 - `docs/guides/viewer.md` quotes the new sentence (outside the declared files).
 - `UX-2905`'s fixtures copy one run, so no key moved; their grower now carries a new key (11 cases lost `blast` without it).
+- The Acceptance's "with enough it runs the band" is withdrawn: the store's earlier runs are other versions of the project.

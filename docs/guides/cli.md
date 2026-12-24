@@ -1553,17 +1553,20 @@ bga compare before/run after/run --discount-shift=always
 ```
 
 Under `proven` the same-key elements give a range, not a number (`UX-3415`): the median of their ratios +/- 3 standard
-errors of a median (1.2533 x 1.4826 x MAD / sqrt(n)). The total is judged at both ends, and reads `improved` or
-`regressed` only when both ends say so; otherwise it is `no change beyond host speed`, and the line gives the ratios
-they ran at and the range. A noisy group has a wide range and can hide a large change: with two or three of eight
-elements moving 20% or more, a total 20% slower is often not called. `never` judges the total alone.
+errors of a median (1.2533 x sigma / sqrt(n)). Sigma is 1.4826 x MAD and, added in quadrature, the median rounding of the
+ratios: a time within 50 ms above a whole second carries 1 s / sqrt(12), which is nothing on a long element and several
+per cent on one of a few seconds. The total is judged at both ends, and reads `improved` or `regressed` only when both
+ends say so; otherwise no direction is claimed, the line gives the ratios they ran at and the range, and a second line
+how large a change could hide behind it. A noisy group, or one of short elements, can hide a large change. `never`
+judges the total alone.
 
 Nothing is taken out where fewer than five timed elements kept their key, where all of them did, where the
 runs' builders or max-jobs differ or are not recorded, or where both ends of the range are within 1% of x1.0. The verdict
 is then the total's, and a line gives the shared shift and the reason. Runs from two hosts are read against the median element ratio unless `never` is
 passed. **A gate follows the switch only when the switch is passed**: without it `--fail-on-regression` reads the total
-alone, and with it the total against the slow end of the range. `--format json` carries the decision as `shift_discount`: `mode`, `judges_gate` (the switch was passed), `basis`
-(`same-key`, `all-elements` or `other-host`), `ratio`, `ratio_low` and `ratio_high` (its range, `same-key` only),
+alone. With it, the gate takes out the shift itself, never the range: over same-key elements their median where all moved
+one way, and nothing where they did not (`gate_ratio`), so a gate can fail a total the verdict did not call. `--format json` carries the decision as `shift_discount`: `mode`, `judges_gate` (the switch was passed), `basis`
+(`same-key`, `all-elements` or `other-host`), `ratio`, `ratio_low` and `ratio_high` (its range, `same-key` only), `gate_ratio`,
 `withheld` (why nothing was taken out), and the control group as
 `same_key_ratio`, `same_key_min`, `same_key_max` and `same_key_n` of the `timed_n` elements of 1 s or more. `even_shift_n` counts the slowest elements, those
 that together hold nine tenths of the time.

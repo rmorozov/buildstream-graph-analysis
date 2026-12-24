@@ -671,14 +671,37 @@ def host_speed_line(comparison) -> str:
 def gate_rule_line(comparison, failed: bool = True) -> str:
     """`UX-2850`: which rule a gate read, where the verdict and the total disagree; empty otherwise."""
     shift = getattr(comparison, 'shift_discount', None) or {}
-    if shift.get('judges_gate') and shift.get('ratio'):
-        read = f"the x{shift['ratio']:.3f} shift"
-        if span := _shift.uncertain(shift):
-            read = f"x{_gate_ratio(comparison):.3f}, the slow end of {span}"
-        return f"the gate reads what is beyond {read}, as --discount-shift={shift['mode']} asks"
-    if not shift.get('ratio') or (comparison.verdict_kind == 'regressed') == failed:
+    against = (comparison.verdict_kind == 'regressed') != failed
+    if ratio := _gate_ratio(comparison):
+        line = f"the gate reads what is beyond the x{ratio:.3f} shift, as --discount-shift={shift['mode']} asks"
+        # `UX-3415`: the verdict read the range round that shift, the gate the shift itself.
+        return line + (", not the range round it" if against and _shift.uncertain(shift) else "")
+    if not shift.get('ratio') or not against:
         return ""
+    if shift.get('gate_ratio', shift['ratio']) is None:
+        return "the gate reads the total alone, since the same-key elements did not move one way"
     return "the gate reads the total alone unless --discount-shift is passed"
+
+
+def _hidden_change_line(comparison) -> Optional[str]:
+    """`UX-3415`: where the range withholds a verdict, the size of change that could be behind it."""
+    shift = comparison.shift_discount or {}
+    base, total = (m.get('total_duration_us') for m in (comparison.baseline_metrics, comparison.candidate_metrics))
+    band = comparison.baseline_band
+    held = comparison.verdict_kind in ('host_speed', 'no_significant_change')
+    if not (held and base and _straddles(base, total, shift, band)):
+        return None
+    edge = base * _SIGNIFICANCE_PCT / 100
+    high, low = (band['high_us'], band['low_us']) if band else (base + edge, base - edge)
+    size = max(
+        high * shift['ratio_high'] / shift['ratio'] / base - 1, 1 - low * shift['ratio_low'] / shift['ratio'] / base
+    )
+    instead = (
+        "--discount-shift=never judges the total against that band alone"
+        if band
+        else "--discount-shift=never with three or more --baseline-run judges the total against their noise instead"
+    )
+    return f"a change under about {size * 100:.0f}% would not show in these two runs; {instead}"
 
 
 def _project_unchanged(comparison) -> bool:
@@ -689,7 +712,11 @@ def _project_unchanged(comparison) -> bool:
 
 
 def shift_share_line(comparison) -> Optional[str]:
-    """On one host class: the part of an improved or regressed total that the slowest elements share, not taken out."""
+    """On one host class: the part of an improved or regressed total that the slowest elements share, not taken out.
+
+    Where the control group's range withheld the verdict instead, what that could hide."""
+    if hidden := _hidden_change_line(comparison):
+        return hidden
     shift = comparison.shift_discount or {}
     ratio = (comparison.element_deltas or {}).get('even_shift_ratio')
     baseline_total = comparison.baseline_metrics.get('total_duration_us')
@@ -2034,11 +2061,9 @@ def compare_runs(
 
 
 def _gate_ratio(comparison) -> Optional[float]:
-    """The shift a gate takes out of the total: only where `--discount-shift` was passed (`UX-2850`).
-
-    A regression has to be one at the slow end of a control group's range too (`UX-3415`)."""
+    """The shift a gate takes out of the total: only where `--discount-shift` was passed (`UX-2850`)."""
     shift = getattr(comparison, 'shift_discount', None) or {}
-    return (shift.get('ratio_high') or shift.get('ratio')) if shift.get('judges_gate') else None
+    return shift.get('gate_ratio', shift.get('ratio')) if shift.get('judges_gate') else None
 
 
 def regression_exceeds_threshold(comparison: ComparisonResult, threshold_pct: Optional[float] = None) -> bool:

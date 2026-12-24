@@ -39,6 +39,16 @@ Model: sonnet, high
 - The gate still reads the total alone unless `--discount-shift` was passed (UX-2850). `never` and `other-host` are as before. `nothing-rekeyed` is UX-3416's.
 - **Sweep:** simulate a machine factor plus per-element noise with and without a planted change; publish the false-verdict and missed-change shares before and after.
 
+**Corrected in the round, 2026-12-24** (the first pair still read IMPROVED: tied ratios leave the MAD at 0.012):
+
+- **Rounding:** spread = hypot(1.4826 x MAD, median q), q = 1 s / sqrt(12) x sqrt(c + r^2 b) / baseline, where `b` and `c` are 1
+  when that side's time is whole seconds: at most 50 ms above one. Captures read 6.006 s and 14.018 s, never exact.
+- **Gate:** unchanged from before this row: with the switch, the median where the group moved one way, else the total alone
+  (`gate_ratio`). The gate never reads the range.
+- **What could hide:** a withheld verdict says, in one line, the size of change the range hides. It names
+  `--discount-shift=never`, not more baseline runs alone: they do not narrow the group's range.
+- The compare chapter's `BAND` (`bga/viewer/chapters.js`) gets its `host_speed` entry.
+
 ## Out of Scope
 
 The fixed 1% rule with no control group. A new verdict kind.
@@ -59,47 +69,46 @@ Gap measured, `bga compare` on the walk's stored runs, baseline `20261224T092944
 Close measured, same commands:
 
 ```text
-093033Z  IMPROVED   ... ran x1.053 to x1.200, median x1.167, which is uncertain from x1.143 to x1.190; total x1.127
-093057Z  NO CHANGE BEYOND HOST SPEED  ... x0.895 to x1.333, median x1.100, uncertain from x0.715 to x1.485
+093033Z  NO CHANGE BEYOND HOST SPEED  median x1.167, uncertain from x1.066 to x1.268; a change under about 10% would not show
+093057Z  NO CHANGE BEYOND HOST SPEED  median x1.100, uncertain from x0.704 to x1.496; a change under about 37% would not show
 ```
 
-**The first walk pair still reads IMPROVED.** The total is under the whole range: half of its ratios are x1.167 exactly,
-so the MAD is 0.012. A 5 s planted change on a quiet machine reads `regressed` (guard).
+Cells: 7 control groups x 4 switch values x band x host, 112, on whole-second and on half-second fixtures, against
+`ddce7e31f`: verdict, text, JSON, comment and rule sentence agree in every one, and no gate exit differs.
 
-Cells: 7 control groups x 4 switch values x band x host, 112 run before and after. Verdict, text, JSON, comment and rule
-sentence agree in every one; `never`, `always`, other host, under 5, none re-keyed and settings moved or unknown are
-unchanged; so is every gate exit without the switch.
-
-Simulation (product code, 4000 trials, 2 re-keyed elements, x1.0 machine; %, before -> after):
+Simulation, times N x 1.001 s, 4000 trials, 2 re-keyed elements, x1.0 machine; % at `ddce7e31f` -> MAD alone -> now:
 
 ```text
-                       n    false      missed +5%   missed +10%  missed +20%   missed +30%
-3% noise               5   55.6->2.8    1.0->65.9    0.0->19.8    0.0->0.3      0.0->0.0
-                       8   50.0->0.3    0.2->65.2    0.0->6.8     0.0->0.0      0.0->0.0
-                      30   21.0->0.0    0.0->11.7    0.0->0.0     0.0->0.0      0.0->0.0
-3% + 3/8 at x0.8/1.25  8   88.0->3.8   28.0->93.1   10.7->84.3    0.3->57.6     0.0->34.1
-10% noise              8   84.2->0.9   21.1->94.5    3.5->81.5    0.0->37.1     0.0->11.1
+elements, noise            n    false verdict        missed +10%          missed +20%
+5-15 s, 3%                 5    74.6->57.5->0.1      0.0->17.8->38.3      0.0->9.4->12.0
+5-15 s, 3%                 8    53.8->38.9->0.0      0.0->10.3->21.1      0.0->0.5->0.8
+5-15 s, 3%                30    29.6->28.0->0.0      0.0->0.3->0.5        0.0->0.0->0.0
+5-15 s, 3% + 3/8 x0.8/1.25 8    86.2->6.7->1.9      11.4->84.0->87.9      0.3->59.4->61.9
+60-180 s, 3%               8    47.8->0.4->0.4       0.0->6.8->6.8        0.0->0.0->0.0
 ```
 
-At 3% noise, 100,000 trials: a +20% change is missed 1 time at n=8, never at 12 or 30; +30% and -20% never.
+A +20% change at 3% noise, 100,000 trials: missed 0.94% (5-15 s, n=8), 0.04% (n=12), 0.001% (60-180 s, n=8), 0 at n=30.
 
-Mutation (guard: 28 tests):
+Mutation (guard: 40 tests; `BAND` in `test_the_compare_chapter_leads_with_the_delta.py`):
 
 | mutation | result |
 |---|---|
-| uncertainty set to 0 | 18 failed |
-| noisy group dropped again as `no-shared-shift` | 12 failed |
-| the gate reads the range without the switch | 1 failed |
-| the two ends not compared | 7 failed |
-| the gate reads the median, not the slow end | 2 failed |
-| the low end not clamped above 0 | 1 failed |
-| `machine-still` by the median alone | 5 failed |
-| the range's rule not named | 12 failed |
+| rounding dropped | 2 failed |
+| every side counted as whole seconds | 7 failed |
+| no 50 ms slack | 1 failed |
+| the baseline's rounding not scaled by the ratio | 3 failed |
+| uncertainty set to 0 | 23 failed |
+| noisy group dropped again as `no-shared-shift` | 14 failed |
+| the gate reads the switch that was not passed | 1 failed |
+| the gate takes the median of a noisy group | 2 failed |
+| the gate reads the range | 2 failed |
+| the noisy gate line dropped / the range note dropped | 2 / 1 failed |
+| the hidden-change line dropped / its threshold dropped | 2 / 1 failed |
+| the two ends not compared | 11 failed |
+| the `host_speed` entry of `BAND` removed | 1 failed |
 
 Deviation:
 
-- Acceptance Test half met: pair `093033Z` still reads `improved` under the Decision's formula. Ranges that hold it
-  (3 x scaled MAD without `/sqrt(n)`, the standard deviation for the MAD, or min..max) miss more; not taken.
-- With `--discount-shift=proven` passed, the gate now reads the total against the range's slow end; on a noisy group it
-  read the total alone before, so a regression it failed can pass.
-- `machine-still` is now "both ends within 1% of x1.0"; a noisy group with a median of x1.0 is judged by its range.
+- On elements of 5-15 s a change of 10% is missed at n=8 one time in five (x1.0 machine) to one in two (x1.1), and on a
+  few seconds more often: the price of whole seconds. A verdict the range withholds says the size in its second line.
+- `UX-2850`'s fixtures moved from whole to half seconds: on 2-13 s whole seconds no 5% shift can be read.

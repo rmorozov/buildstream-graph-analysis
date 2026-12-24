@@ -3,12 +3,14 @@
 An even slowdown is a slower machine or a change that reaches every element; durations alone cannot tell them apart.
 An element with the same cache key in both runs had the same inputs, so what it moved the change did not do. Such
 elements are the control group: `proven` discounts what they show, `always` the shift all elements share, `never` nothing.
-What the group shows is a range, its median +/- k standard errors (`UX-3415`).
+What the group shows is a range, its median +/- k standard errors, the times' rounding counted (`UX-3415`).
 """
 
 import math
 import statistics
 from typing import Optional
+
+from .units import US_PER_S
 
 MODES = ('proven', 'always', 'never')
 
@@ -21,8 +23,10 @@ EVEN_SHARE = 0.9
 EVEN_MIN_N = 10
 #: A control group within this of x1.0 says that the machine did not move.
 STILL_PCT = 1.0
-#: The standard error of a median is 1.2533 sigma / sqrt(n), and sigma is 1.4826 MAD.
-MEDIAN_SE = 1.2533 * 1.4826
+#: The standard error of a median is 1.2533 sigma / sqrt(n).
+MEDIAN_SE = 1.2533
+#: A time this far or less above a whole second was timed in whole seconds: captures read 6.006 s and 14.018 s.
+WHOLE_SLACK_US = 50_000
 
 
 def _timed(rows: list[dict]) -> list[dict]:
@@ -62,6 +66,13 @@ def even_shift(rows: list[dict]) -> tuple[Optional[float], int]:
     return _ratio(slowest), len(slowest)
 
 
+def _rounding(row: dict) -> float:
+    """The standard deviation a ratio takes from whole-second times; a side that is not one adds none."""
+    base, cand = row['baseline_us'], row['candidate_us']
+    squares = (cand % US_PER_S <= WHOLE_SLACK_US) + (base % US_PER_S <= WHOLE_SLACK_US) * (cand / base) ** 2
+    return US_PER_S * math.sqrt(squares / 12) / base
+
+
 def _control(kept: list[dict], timed: list[dict], settings: Optional[str], k: float) -> tuple:
     """`(ratio, (low, high), None)` where same-key elements measured the machine, else `(None, None, why not)`."""
     if settings:
@@ -72,12 +83,20 @@ def _control(kept: list[dict], timed: list[dict], settings: Optional[str], k: fl
         return None, None, 'few-same-key'
     ratios = [r['candidate_us'] / r['baseline_us'] for r in kept]
     ratio = statistics.median(ratios)
-    half = k * MEDIAN_SE * statistics.median(abs(x - ratio) for x in ratios) / math.sqrt(len(ratios))
+    mad = statistics.median(abs(x - ratio) for x in ratios)
+    # Tied ratios make the MAD tiny, so the rounding each one carries is added to it.
+    sigma = math.hypot(1.4826 * mad, statistics.median(map(_rounding, kept)))
+    half = k * MEDIAN_SE * sigma / math.sqrt(len(ratios))
     # A ratio of 0 or less would read as "nothing to take out".
     span = (max(ratio - half, 1e-6), ratio + half)
     if all(abs(end - 1) * 100 < STILL_PCT for end in span):
         return None, None, 'machine-still'
     return ratio, span, None
+
+
+def _gate_ratio(kept: list[dict], ratio: Optional[float]) -> Optional[float]:
+    """What a gate takes out of the total over same-key elements (`UX-2850`): their median, where all moved one way."""
+    return ratio if ratio is not None and abs(ratio - 1) * 100 >= STILL_PCT and _one_way(kept) else None
 
 
 def decide(mode: Optional[str], rows: list[dict], hosts_differ: bool, settings: Optional[str], k: float) -> dict:
@@ -104,6 +123,7 @@ def decide(mode: Optional[str], rows: list[dict], hosts_differ: bool, settings: 
         'ratio': ratio,
         'ratio_low': span[0] if span else None,
         'ratio_high': span[1] if span else None,
+        'gate_ratio': _gate_ratio(kept, ratio) if basis == 'same-key' else ratio,
         'withheld': withheld,
         'same_key_ratio': statistics.median(measured) if measured else None,
         'same_key_min': min(measured, default=None),

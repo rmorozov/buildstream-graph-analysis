@@ -13,6 +13,9 @@ from test_a_shift_is_the_machines_where_same_key_elements_prove_it import BASE, 
 from bga import compare, shift
 from bga.cli import main
 
+#: Whole seconds, as a capture's elements read.
+WHOLE = {f"e{i}.bst": (i + 2) * 1_000_000 for i in range(12)} | {f"tiny{i}.bst": 50_000 for i in range(3)}
+
 
 def _candidate(kept, rest=1.1, **overrides):
     """`kept` is what e0..e5 ran at; every other element ran at `rest`, or at its override."""
@@ -20,11 +23,11 @@ def _candidate(kept, rest=1.1, **overrides):
     return out | {f"e{i}.bst": round(BASE[f"e{i}.bst"] * factor) for i, factor in enumerate(kept)}
 
 
-#: Both ways; median x1.1, MAD 0.2, so the range is x0.645 to x1.555.
+#: Both ways; median x1.1, MAD 0.2.
 NOISY = (0.9, 0.9, 1.0, 1.2, 1.3, 1.33)
-#: One way; median x1.125, range x0.920 to x1.330. The total is x1.111.
+#: One way; median x1.125. The total is x1.111.
 ONE_WAY = (1.02, 1.05, 1.1, 1.15, 1.25, 1.3)
-#: Median x1.000, range x0.690 to x1.310: stood still, and says nothing about a 7% total.
+#: Median x1.000, both ways: stood still, and says nothing about a 7% total.
 STILL_AND_NOISY = (0.8, 0.9, 1.0, 1.0, 1.1, 1.2)
 
 
@@ -75,14 +78,18 @@ def test_a_total_inside_what_unchanged_work_did_claims_no_direction(tmp_path, ca
     assert {"shift_discount.ratio_low", "shift_discount.ratio_high"} <= set(paths)
 
 
-def test_the_range_is_three_standard_errors_of_a_median():
+@pytest.mark.parametrize("base_us", [10_500_000, 10_000_000], ids=["half-seconds", "whole-seconds"])
+def test_the_range_is_three_standard_errors_of_a_median(base_us):
     rows = [
-        {"presence": "both", "baseline_us": 10_000_000, "candidate_us": round(10_000_000 * f), "same_key": True}
+        {"presence": "both", "baseline_us": base_us, "candidate_us": round(base_us * f) + 100_000, "same_key": True}
         for f in NOISY
-    ] + [{"presence": "both", "baseline_us": 10_000_000, "candidate_us": 11_000_000, "same_key": False}]
+    ] + [{"presence": "both", "baseline_us": base_us, "candidate_us": base_us, "same_key": False}]
     got = shift.decide(None, rows, False, None, compare.DEFAULT_BAND_K)
-    half = 3 * 1.2533 * 1.4826 * 0.2 / 6**0.5
-    assert (got["ratio_low"], got["ratio_high"]) == (pytest.approx(1.1 - half), pytest.approx(1.1 + half))
+    mid = 1.1 + 100_000 / base_us
+    # Whole baseline only: the candidates are 100 ms past any second.
+    rounding = 12**-0.5 / 10 * mid if base_us == 10_000_000 else 0.0
+    half = 3 * 1.2533 * ((1.4826 * 0.2) ** 2 + rounding**2) ** 0.5 / 6**0.5
+    assert (got["ratio_low"], got["ratio_high"]) == (pytest.approx(mid - half), pytest.approx(mid + half))
 
 
 def test_a_range_wider_than_its_median_takes_the_total_at_both_extremes():
@@ -97,7 +104,7 @@ def test_a_range_wider_than_its_median_takes_the_total_at_both_extremes():
 
 
 def test_a_planted_change_on_a_quiet_machine_still_reads_as_regressed(tmp_path, capsys):
-    pair = _pair(tmp_path, _candidate((0.99, 1.0, 1.0, 1.0, 1.0, 1.01), rest=1.0, e11=(13 + 5) / 13), kept=KEPT)
+    pair = _pair(tmp_path, _candidate((0.99, 1.0, 1.0, 1.0, 1.0, 1.01), rest=1.0, e11=(12.5 + 5) / 12.5), kept=KEPT)
     doc = _doc(capsys, *pair)
     assert doc["deltas"]["total_duration_us"] == pytest.approx(5_000_000, abs=50_000)
     assert doc["verdict_kind"] == "regressed", (doc["verdict"], doc["shift_discount"])
@@ -108,30 +115,105 @@ def test_a_total_beyond_both_ends_keeps_its_direction_and_says_the_range(tmp_pat
     pair = _pair(tmp_path, _candidate(ONE_WAY, rest=2.0), kept=KEPT)
     doc = _doc(capsys, *pair)
     assert doc["verdict_kind"] == "regressed"
+    block = doc["shift_discount"]
+    span = f"x{block['ratio_low']:.3f} to x{block['ratio_high']:.3f}"
     why = doc["verdict_provenance"]["rule"]["sentence"]
-    assert "uncertain from x0.920 to x1.330, and both ends give regressed" in why
+    assert f"uncertain from {span}, and both ends give regressed" in why
+    assert "would not show" not in _compare(capsys, *pair)[0]
+
+
+ALONE = "the gate reads the total alone, since the same-key elements did not move one way"
 
 
 @pytest.mark.parametrize(
-    ("kept", "switch", "failed", "code", "said"),
+    ("kept", "switch", "code", "said"),
     [
-        (KEPT, "--discount-shift=proven", False, 0, ""),
-        (KEPT, "--discount-shift=never", True, 4, ""),
-        (KEPT, None, True, 4, "the gate reads the total alone unless --discount-shift is passed"),
-        (KEPT[:4], "--discount-shift=proven", True, 4, ""),
+        (NOISY, "--discount-shift=proven", 4, ALONE),
+        (NOISY, "--discount-shift=never", 4, ""),
+        (NOISY, None, 4, ALONE),
+        (ONE_WAY, "--discount-shift=proven", 0, ""),
+        (ONE_WAY, None, 4, "the gate reads the total alone unless --discount-shift is passed"),
     ],
+    ids=["noisy-proven", "noisy-never", "noisy-absent", "one-way-proven", "one-way-absent"],
 )
-def test_the_gate_reads_the_range_only_when_the_switch_is_passed(tmp_path, capsys, kept, switch, failed, code, said):
-    pair = _pair(tmp_path, _candidate(NOISY), kept=kept)
-    err = _compare(capsys, *pair, "--fail-on-regression", *([switch] if switch else []), code=code)[1]
-    assert ("Regression gate FAILED" in err) is failed and said in err
+def test_the_gate_takes_out_the_shift_and_never_the_range(tmp_path, capsys, kept, switch, code, said):
+    """The total is x1.121 over a noisy group and x1.111 over a one-way one, whose median is x1.125."""
+    pair = _pair(tmp_path, _candidate(kept), kept=KEPT)
+    flags = [*pair, "--fail-on-regression", *([switch] if switch else [])]
+    err = _compare(capsys, *flags, code=code)[1]
+    assert ("Regression gate FAILED" in err) is (code == 4) and said in err, err
+    block = _doc(capsys, *pair, *([switch] if switch else []))["shift_discount"]
+    want = {NOISY: None, ONE_WAY: pytest.approx(1.125)}[kept]
+    assert block["gate_ratio"] == (None if switch == "--discount-shift=never" else want)
+    comment = _compare(capsys, *flags, "--format", "ci-comment", code=code)[0]
+    assert said in comment
 
 
-def test_the_gate_that_follows_the_switch_says_which_end_it_read(tmp_path, capsys):
-    """x2.0 elsewhere: beyond x1.330, the slow end."""
-    pair = _pair(tmp_path, _candidate(ONE_WAY, rest=2.0), kept=KEPT)
+def test_a_gate_that_disagrees_with_a_ranged_verdict_says_it_read_the_shift(tmp_path, capsys):
+    """x1.2 elsewhere: over the median x1.125 by 6%, inside its range."""
+    pair = _pair(tmp_path, _candidate(ONE_WAY, rest=1.2), kept=KEPT)
+    assert _doc(capsys, *pair)["verdict_kind"] == "host_speed"
     err = _compare(capsys, *pair, "--fail-on-regression", "--discount-shift=proven", code=4)[1]
-    assert "beyond x1.330, the slow end of x0.920 to x1.330, as --discount-shift=proven asks" in err
+    assert "beyond the x1.125 shift, as --discount-shift=proven asks, not the range round it" in err
+
+
+@pytest.mark.parametrize("banded", [True, False])
+def test_a_withheld_verdict_says_how_large_a_change_could_hide(tmp_path, capsys, banded):
+    pair = _pair(tmp_path, _candidate(ONE_WAY), kept=KEPT)
+    flags = [*pair, *(_band(tmp_path) if banded else [])]
+    text = _compare(capsys, *flags)[0]
+    line = next(line for line in text.splitlines() if "would not show in these two runs" in line)
+    block = _doc(capsys, *flags)["shift_discount"]
+    top = _doc(capsys, *flags).get("baseline_band")
+    edge = (top["high_us"] if top else 90_150_000 * 1.01) / 90_150_000
+    size = edge * block["ratio_high"] / block["ratio"] - 1
+    assert f"a change under about {size * 100:.0f}% would not show" in line
+    assert ("against that band alone" in line) is banded and ("three or more --baseline-run" in line) is not banded
+    assert line.strip() in _compare(capsys, *flags, "--format", "ci-comment")[0]
+
+
+@pytest.mark.parametrize("over, kind", [(-0.02, "host_speed"), (0.02, "regressed")])
+def test_the_size_named_is_the_size_that_shows(tmp_path, capsys, over, kind):
+    pair = _pair(tmp_path, _candidate(ONE_WAY), kept=KEPT)
+    block = _doc(capsys, *pair)["shift_discount"]
+    size = 1.01 * block["ratio_high"] / block["ratio"] - 1
+    factor = block["ratio"] * (1 + size + over)
+    total = sum(_candidate(ONE_WAY, rest=1.0).values())
+    others = sum(dur for uid, dur in BASE.items() if uid not in KEPT)
+    kept = total - others
+    (tmp_path / "planted").mkdir()
+    rest = (factor * sum(BASE.values()) - kept) / others
+    planted = _pair(tmp_path / "planted", _candidate(ONE_WAY, rest=rest), kept=KEPT)
+    assert _doc(capsys, *planted)["verdict_kind"] == kind
+
+
+def test_whole_seconds_widen_the_range_and_half_seconds_do_not(tmp_path, capsys, monkeypatch):
+    """Every ratio tied at x1.000: the MAD is 0 and only the rounding is left."""
+    half = _pair(tmp_path, _candidate((1.0,) * 6, rest=1.15), kept=KEPT)
+    block = _doc(capsys, *half)["shift_discount"]
+    assert (block["ratio"], block["withheld"]) == (None, "machine-still")
+    (tmp_path / "whole").mkdir()
+    monkeypatch.setattr("test_a_shift_is_the_machines_where_same_key_elements_prove_it.BASE", WHOLE)
+    candidate = {uid: WHOLE[uid] if uid in KEPT else round(dur * 1.05) for uid, dur in WHOLE.items()}
+    doc = _doc(capsys, *_pair(tmp_path / "whole", candidate, base=WHOLE, kept=KEPT))
+    block = doc["shift_discount"]
+    assert block["ratio"] == 1.0 and block["ratio_low"] < 0.9 < 1.1 < block["ratio_high"]
+    assert doc["verdict_kind"] == "host_speed"
+
+
+@pytest.mark.parametrize(
+    ("base_us", "cand_us", "expected"),
+    [
+        (6_006_000, 7_007_000, 12**-0.5 / 6.006 * (1 + (7_007 / 6_006) ** 2) ** 0.5),
+        (6_000_000, 7_300_000, 12**-0.5 / 6.0 * (7.3 / 6.0)),
+        (6_300_000, 7_000_000, 12**-0.5 / 6.3),
+        (6_300_000, 7_060_000, 0.0),
+        (600_000_000, 600_000_000, 12**-0.5 / 600 * 2**0.5),
+    ],
+    ids=["both", "baseline-only", "candidate-only", "neither", "long"],
+)
+def test_only_a_side_timed_in_whole_seconds_carries_rounding(base_us, cand_us, expected):
+    assert shift._rounding({"baseline_us": base_us, "candidate_us": cand_us}) == pytest.approx(expected)
 
 
 @pytest.mark.parametrize(

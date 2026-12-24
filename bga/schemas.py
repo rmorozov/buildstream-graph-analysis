@@ -6723,13 +6723,17 @@ _COMPARE_HINTS = {
             },
             "ratio_low": {
                 QUANTITY: "ratio",
-                "description": "The low end of what a `same-key` `ratio` can be: it less three standard errors of a median. "
-                "`null` for any other basis.",
+                "description": "The low end of what a `same-key` `ratio` can be: it less three standard errors of a median, "
+                "the rounding of whole-second times counted. `null` for any other basis.",
             },
             "ratio_high": {
                 QUANTITY: "ratio",
-                "description": "The high end of the same range. A direction is claimed only where both ends give it, and a "
-                "gate that follows the switch reads the total against this end.",
+                "description": "The high end of the same range. A direction is claimed only where both ends give it.",
+            },
+            "gate_ratio": {
+                QUANTITY: "ratio",
+                "description": "What a gate that follows the switch takes out of the total: `ratio`, but `null` over "
+                "`same-key` elements that did not all move one way.",
             },
             "withheld": {
                 "description": "Why nothing was taken out: `asked-never`, `few-same-key`, `nothing-rekeyed`, "

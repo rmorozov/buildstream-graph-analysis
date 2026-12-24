@@ -92,9 +92,25 @@ The command above gives a skipped pair with its reason, with and without the spi
 
 ## Outcome
 
-**The gap, measured** on `dd13dd959`: a bst 2.8.1 build whose `killed.bst` reads `base.bst` in a shell that is then killed listed the pair as a
-candidate, with and without the spine. **The close**: `skipped`, "1 process of killed.bst ended without saying what it opened, and may have read
-base.bst", both ways; `user.bst` keeps `interface_only` and `unrelated.bst` its candidate.
+`examples/07`, with a `killed.bst` whose shell reads `base.bst`'s header and is then killed, and two elements that `ld.lld` links. Each arm builds all
+of it with bst 2.8.1 under `--trace-opens`; each element's verdict on `base.bst`, the same with `--trace-spine off` and `on`.
+
+```text
+$ docs/audits/data/round-302-killed-process/run.sh /tmp/main CHECKOUT_OF_331b4a1c8      # the gap
+lld-user.bst      used
+user.bst          used              interface_only
+killed.bst        unused_candidates
+lld-unrelated.bst unused_candidates
+unrelated.bst     unused_candidates
+$ docs/audits/data/round-302-killed-process/run.sh /tmp/this                            # the close
+lld-user.bst      used              interface_only
+user.bst          used              interface_only
+lld-unrelated.bst unused_candidates
+unrelated.bst     unused_candidates
+killed.bst        skipped           1 process of killed.bst ended without saying what it opened, and may have read base.bst
+```
+
+`killed.bst` is no candidate; `lld-unrelated.bst` keeps its own, and `lld-user.bst` gains the `interface_only` that main withheld.
 
 ```text
 processes that read as lost, exit 0      main   this

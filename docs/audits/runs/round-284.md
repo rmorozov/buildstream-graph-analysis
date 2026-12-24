@@ -8,4 +8,5 @@
 | 284 | implementer | sonnet-5-6 | UX-3221, 3222, 3226, 3227, 3229 | 1856k | 186 | 177.4 m | $10.05 | five rows, two held and fixed; correlate's replay waited on build edges alone, found by a sweep over random graphs |  |
 | 284 | verifier | haiku-5-5 | UX-3221, 3222, 3226, 3227, 3229 (blind haiku) | 50k | 20 | 65.6 m | $0.02 | passed all five; ran no mutation and missed both holds the sonnet verifier found |  |
 | 284 | verifier | sonnet-5-6 | UX-3220, 3223, 3224, 3225, 3228 | 542k | 78 | 156.9 m | $3.00 | holds on 3220, 3224, 3228, then one on the re-check, all fixed; a real BuildStream sequence | a 20-minute 471-file selection with 39 base reds |
+| 284 | verifier | sonnet-5-6 | UX-3221, 3222, 3226, 3227, 3229 | 629k | 80 | 203.4 m | $3.42 | holds on 3222 and 3227, then three on the re-check of the joined head, all fixed | a guard left red by the session's own last edit, visible only by running it |
 | 284 | session | opus-5-5 | UX-3220..UX-3229 | 2121k | 451 | 6667.6 m | $36.41 | filed, briefed, joined and closed | covers the whole session: the transcript is not bounded by time here (it also holds round 265 and the skills analysis from 2026-12-19) |

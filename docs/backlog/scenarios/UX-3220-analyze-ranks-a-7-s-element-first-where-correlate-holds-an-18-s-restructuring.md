@@ -62,7 +62,7 @@ thing to fix, worth 12.1 s` while `correlate` on the same run holds 24.1 s; no s
 
 ```text
 Next:
-  18 never-read build edges on the critical path are worth 24.1 s: as runtime edges, 43.2 s becomes 19.1 s.
+  18 never-read build edges between elements on the critical path are worth 24.1 s: as runtime edges, 43.2 s becomes 19.1 s.
     bga correlate tests/fixtures/macro_micro/run
   core.bst is the first element to fix, worth 12.1 s: the longest thing on the critical path at 19.1 s, 44.1% of it.
     bga blast core.bst tests/fixtures/macro_micro/run
@@ -101,7 +101,7 @@ largest. Every figure the block states is now compared, unknown is not 0, and gr
 together (`macro_micro`, `unused_candidates` = the `lib-a..f` chain and `core -> app`):
 
 ```text
-6 never-read build edges on the critical path, in 2 separate groups; the best 5 are worth 14.0 s: as runtime edges, 43.2 s becomes 29.2 s. …
+6 never-read build edges between elements on the critical path, in 2 separate groups; the best 5 are worth 14.0 s: as runtime edges, 43.2 s becomes 29.2 s. …
 ```
 
 | mutation | reddened |

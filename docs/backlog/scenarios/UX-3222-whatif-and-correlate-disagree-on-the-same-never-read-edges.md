@@ -118,3 +118,7 @@ The restructuring replay on the synthetic run takes 41-63 ms, from 26-57 ms.
 | baseline ungated; edges deleted, not moved; still-gated pair removed | 2, 3 and 2 of 159 |
 | `--element` fixes left out of the kept replay | 4 of 159 |
 | `cli.py` not passing the priced edges | 1 of 128 |
+
+The re-check of the joined head: `_gated` took an element's first pull or build, so behind a missed pull the replay waited for
+the pull. `q` 20 s, `p` 1 s, `s` 10 s in a chain, `q -> p` moved, each build after a 1 s missed pull: 20.0 s before, 30.0 s now,
+as without pulls. Mutation: pull before build, 1 failed of 15.

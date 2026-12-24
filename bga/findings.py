@@ -3925,7 +3925,7 @@ def _larger_restructuring(
     return {
         'id': 'check-the-never-read-edges',
         'reason': (
-            f"{plural(total, 'never-read build edge')} on the critical path{worth_most} {one} worth {qty.duration(saving)}: "
+            f"{plural(total, 'never-read build edge')} between elements on the critical path{worth_most} {one} worth {qty.duration(saving)}: "
             f"as {kind}, {qty.duration(projection['replayed_baseline_us'])} becomes "
             f"{qty.duration(projection['projected_us'])}."
         ),

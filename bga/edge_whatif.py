@@ -105,9 +105,11 @@ def gating_pairs(dependencies) -> set[tuple[str, str]]:
 def _gated(tasks, pairs, fixed):
     """The run's tasks with every gating pair a dependency, and `fixed` elements' builds instant."""
     artifact = {}
-    for t in tasks:
-        if t.task_key.task_kind in (TaskKind.BUILD, TaskKind.PULL):
-            artifact.setdefault(t.task_key.element_uid, str(t.task_key))
+    # A pull that missed is followed by the build that made the artifact.
+    for kind in (TaskKind.BUILD, TaskKind.PULL):
+        for t in tasks:
+            if t.task_key.task_kind == kind:
+                artifact.setdefault(t.task_key.element_uid, str(t.task_key))
     by_successor: dict[str, list[str]] = {}
     for p, s in pairs:
         if p in artifact:

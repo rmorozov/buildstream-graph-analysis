@@ -53,7 +53,7 @@ class TestTheRestructuringLeads:
         assert projection["saving_us"] > 12_050_000, "the fixture no longer holds the larger restructuring"
         (reason, argv), (second, _), *rest = _next(_said(capsys, ["analyze", str(MACRO), "--plane2", str(PLANE2)]))
         assert reason == (
-            "18 never-read build edges on the critical path are worth 24.1 s: as runtime edges, 43.2 s becomes 19.1 s."
+            "18 never-read build edges between elements on the critical path are worth 24.1 s: as runtime edges, 43.2 s becomes 19.1 s."
         ), reason
         assert f"{projection['saving_us'] / 1e6:.1f} s:" in reason
         assert argv == ["bga", "correlate", str(MACRO)]
@@ -140,7 +140,7 @@ class TestTheThreshold:
 
     def test_one_edge_is_one_edge(self):
         reason = _step(8_000_000, None, edges=1)["reason"]
-        assert reason.startswith("1 never-read build edge on the critical path is worth 8.0 s"), reason
+        assert reason.startswith("1 never-read build edge between elements on the critical path is worth 8.0 s"), reason
         assert "as a runtime edge, " in reason, reason
 
 
@@ -184,11 +184,11 @@ class TestEveryStatedFigureIsCompared:
         [
             (
                 (5, 1),
-                "6 never-read build edges on the critical path, in 2 separate groups; the best 5 are worth 8.0 s: ",
+                "6 never-read build edges between elements on the critical path, in 2 separate groups; the best 5 are worth 8.0 s: ",
             ),
             (
                 (1, 4),
-                "5 never-read build edges on the critical path, in 2 separate groups; the best one is worth 8.0 s: ",
+                "5 never-read build edges between elements on the critical path, in 2 separate groups; the best one is worth 8.0 s: ",
             ),
         ],
     )

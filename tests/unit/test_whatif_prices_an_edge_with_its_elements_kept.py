@@ -167,3 +167,41 @@ def test_a_replay_that_ends_later_is_not_said_to_change_nothing(capsys):
     text = format_correlation({"restructuring": [finding], "actionable": [], "coverage": coverage, "note": "-"})
     assert "every element still built, finishes 2.0 s later, 23.0 s against 21.0 s — " in text
     assert "changes nothing" not in text
+
+
+@pytest.mark.parametrize("missed_pull", [False, True])
+def test_a_runtime_dependency_is_waited_on_at_its_build_not_its_missed_pull(tmp_path, capsys, missed_pull):
+    """`q` 20 s, `p` 1 s, `s` 10 s in a chain; with `q -> p` moved, `s` still waits for `q`'s build: 30 s."""
+    spans, at = [], 0
+    for uid, took in (("q.bst", 20), ("p.bst", 1), ("s.bst", 10)):
+        if missed_pull:
+            pull = {"resources": ["DOWNLOAD"], "status": "SKIPPED"}
+            spans.append({"task_key": f"{uid}|PULL|PULL|0", "ts_us": at * S, "dur_us": S, **pull})
+            at += 1
+        spans.append(
+            {"task_key": f"{uid}|BUILD|BUILD|0", "ts_us": at * S, "dur_us": took * S, "resources": ["PROCESS"]}
+        )
+        at += took
+    graph = {
+        "elements": [{"uid": uid, "requested_target": uid == "s.bst"} for uid in ("q.bst", "p.bst", "s.bst")],
+        "dependencies": [
+            {"predecessor": p, "successor": s, "dependency_type": "build"}
+            for p, s in (("q.bst", "p.bst"), ("p.bst", "s.bst"))
+        ],
+    }
+    context = {
+        "trace_epsilon_us": 1000,
+        "resource_capacities": {"PROCESS": 3, "DOWNLOAD": 10},
+        "wall_clock": {"start_us": 0, "end_us": at * S},
+    }
+    (tmp_path / "run").mkdir()
+    for name, body in (("graph", graph), ("trace", {"spans": spans}), ("run-context", context)):
+        (tmp_path / "run" / f"{name}.json").write_text(json.dumps(body), encoding="utf-8")
+    plane2 = tmp_path / "plane2.json"
+    never = [{"dependency": "q.bst", "element": "p.bst"}]
+    plane2.write_text(
+        json.dumps({"by_element": {}, "declared_vs_used": {"unused_candidates": never}}), encoding="utf-8"
+    )
+    assert "finishes in 30.0 s against 31.0 s: 1.0 s less\n" in _say(
+        capsys, "correlate", str(tmp_path / "run"), str(plane2)
+    )

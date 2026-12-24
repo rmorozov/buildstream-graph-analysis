@@ -25,7 +25,7 @@ command runs. On `macro_micro`, `analyze` leads with the restructuring, not with
 
 ```text
 Next:
-  18 never-read build edges on the critical path are worth 24.1 s: as runtime edges, 43.2 s becomes 19.1 s.
+  18 never-read build edges between elements on the critical path are worth 24.1 s: as runtime edges, 43.2 s becomes 19.1 s.
     bga correlate tests/fixtures/macro_micro/run
 ```
 
@@ -46,6 +46,10 @@ The two sonnet verifiers held six of the ten rows; each hold is fixed in its row
 - UX-3227: a drop that ends later was read as saving nothing, and `holds the finish` was not measured.
 - UX-3228: a declared CPU budget was called inferred.
 
+The re-check of the joined head held three more, all fixed: a runtime dependency was waited on at its missed pull and not at its
+build (11.0 s less where the replay gives 1.0 s), `analyze`'s sentence called 18 edges the path's own when 7 of them join
+neighbours on it, and one guard still expected the older sentence.
+
 A blind Haiku verifier passed all five of its rows and ran no mutation. Its sonnet counterpart on the same five found the two
 holds it missed.
 
@@ -62,4 +66,5 @@ The 44 unit files whose names mention round, ledger, closed, backlog, register o
 | implementer | sonnet-5-6 | unknown | UX-3221, 3222, 3226, 3227, 3229 | five rows, two held and fixed; correlate's replay waited on build edges alone, found by a sweep over random graphs | 1856k | 186 | 177.4 m | $10.05 |
 | verifier | haiku-5-5 | unknown | UX-3221, 3222, 3226, 3227, 3229 (blind) | passed all five; ran no mutation and missed both holds the sonnet verifier found | 50k | 20 | 65.6 m | $0.02 |
 | verifier | sonnet-5-6 | unknown | UX-3220, 3223, 3224, 3225, 3228 | holds on 3220, 3224, 3228, then one on the re-check, all fixed; a real BuildStream sequence | 542k | 78 | 156.9 m | $3.00 |
+| verifier | sonnet-5-6 | unknown | UX-3221, 3222, 3226, 3227, 3229 | holds on 3222 and 3227, then three on the re-check of the joined head, all fixed | 629k | 80 | 203.4 m | $3.42 |
 | session | opus-5-5 | unknown | UX-3220..UX-3229 | filed, briefed, joined and closed; the figures cover the whole session since 2026-12-19 | 2121k | 451 | 6667.6 m | $36.41 |

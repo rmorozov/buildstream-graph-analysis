@@ -250,7 +250,10 @@ def _analyze_faults(direct, run, edges, result):
     if lead:
         drop = {tuple(edge) for edge in result.restructuring[0]["edges"]}
         before, after = direct.before(), direct.moved_to_runtime(drop)
-        if f"finishes in {f(after)} against {f(before)}, {f(before - after)} less." not in lead["reason"]:
+        if (
+            f" worth {f(before - after)}: " not in lead["reason"]
+            or f"{f(before)} becomes {f(after)}." not in lead["reason"]
+        ):
             yield "analyze lead"
 
 

@@ -3849,16 +3849,17 @@ def _compare_step(project: str) -> Optional[dict]:
     """The `compare` to run once the store holds the next capture, or `None` where none would be a verdict."""
     from . import producer
 
-    runs = _store_runs(project)
+    runs, moved = _store_runs(project), False
     if runs:
         facts = runs[-1][1]
         if facts is None or facts.incomplete_reason:
             return None
-        # Another bga's contracts: the capture this step follows would not pair with it.
-        if producer.comparison_movement({'producer': facts.producer}, {'producer': producer.stamp()}):
-            return None
+        # Another bga's contracts: the next capture would not pair with this run, a stored one still can.
+        moved = bool(producer.comparison_movement({'producer': facts.producer}, {'producer': producer.stamp()}))
     why = _unpairable(project, runs[-2], runs[-1]) if len(runs) > 1 else None
     if why is None:
+        if moved:
+            return None
         return {
             'id': 'compare-with-the-run-before',
             'reason': f"Whether it helped, judged against this store's noise — run it in {project}.",

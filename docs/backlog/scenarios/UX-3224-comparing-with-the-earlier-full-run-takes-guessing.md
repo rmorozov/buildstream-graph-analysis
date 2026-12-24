@@ -129,3 +129,7 @@ run whose contracts this `bga` has moved past. 887 stores after the fix, no find
 Re-check: the incomplete refusal dropped a recorded `--fresh-cache` (`fresh_flags` now decides
 both), and "newest earlier full run and pairs" passed over a newer failed one ("run that pairs").
 Mutations: the old flag rule, 1 failed of 46; the old wording, 5 failed.
+
+Codex on PR 516: two full runs of one older bga pair, but the refusal asked for two new captures before it looked in the
+store, and `analyze` named none. Both now look first. Mutations: the check first again in `compare.py` or
+`findings.py`, 1 failed of 48 each.

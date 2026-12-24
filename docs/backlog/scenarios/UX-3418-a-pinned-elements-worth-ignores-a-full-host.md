@@ -38,3 +38,50 @@ Modelling contention. The ranking order.
 ## Acceptance Test
 
 On the walk's run the step names at most 4.8 s and the busy cores; on an idle host the text is unchanged; dropping the cap reddens it.
+
+## Outcome
+
+Fixture: the walk's run `20261224T092944Z` (after the edge fix), 17.2 s on 4 cores; `bga correlate <run>`.
+
+**The gap measured** (engine.bst's step, before):
+
+```text
+holds 100.0% of the critical path and fixing it is worth 7.0 s (40.8% of the build), but runs at only 0.84 cores
+busy — ... remove `notparallel` / raise its job count before touching its sources. That worth is an upper bound,
+engine.bst taking no time: engine.bst would still take at least 2.7 s (10.9 s of measured CPU over the host's 4
+cores), against 14.0 s now
+```
+
+**The close measured** (after):
+
+```text
+holds 100.0% of the critical path and fixing it is worth at most 4.7 s (27.6% of the build), but runs at only 0.84
+cores busy — ... before touching its sources. No wider build saves more than 4.7 s: the build took 17.2 s and its
+measured CPU alone holds 4 cores for 12.4 s; engine.bst taking no time would save 7.0 s. The other elements
+already use the cores, 3.38 of 4 busy over this run, so a wider build shares them
+```
+
+`bga analyze --plane2`, under RESOURCE WAIT, before and after:
+
+```text
+... That is capacity you already have, and unlike `--builders` it cannot contend with itself.
+... That is capacity you already have; the other elements already use the cores, so a wider build shares them.
+```
+
+Run `20261224T092707Z` (idle host, worth 9.0 s, floor allows it): the step is byte-identical.
+`analyze` and `whatif --element engine.bst` still say 7.0 s, the element taking no time.
+
+The capacity-bound run's pin fix (`findings._capacity_fixes`, the hero and table) is held at the same bound, and
+dropped where the build already ran at its floor.
+
+**Mutations** (guard: 7 tests):
+
+| mutation | red |
+|---|---|
+| cap dropped in `correlate._label_upper_bound` | 2 failed, 5 passed |
+| busy-host clause dropped | 1 failed, 6 passed |
+| cap dropped in `findings._capacity_fixes` | 1 failed, 6 passed |
+| busy wording dropped in `_plane2_capacity_hint` | 1 failed, 6 passed |
+
+Not changed: the `Free capacity you already have` lines (finding detail and `report/text.py`) carry no figure and
+still print on a full host. `docs/guides/cli.md` says when the pin can contend.

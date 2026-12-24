@@ -1844,11 +1844,16 @@ def _plane2_capacity_hint(result: AnalysisResult, category: str) -> Optional[str
         # `--builders` is not, and it costs nothing to reclaim.
         names = ", ".join(pinned[:3])
         lead = f"do NOT raise capacity — {measured}. " if plane2.get('saturated') and measured else ""
+        # UX-3418: on a full host the wider build takes cores the other elements are using.
+        price = (
+            "; the other elements already use the cores, so a wider build shares them."
+            if plane2.get('saturated')
+            else ", and unlike `--builders` it cannot contend with itself."
+        )
         return (
             f"{lead}{names} asked its native build for -j1 while the rest of this "
             f"build asked for more: remove `notparallel` or raise that element's "
-            f"job count first. That is capacity you already have, and unlike "
-            f"`--builders` it cannot contend with itself."
+            f"job count first. That is capacity you already have{price}"
         )
     if plane2.get('saturated') and measured:
         return (
@@ -3463,6 +3468,12 @@ def _capacity_fixes(result: AnalysisResult) -> list[dict]:
         )
     pinned = recommendation.get('pinned_elements') or []
     worth = ((getattr(result, 'slot_savings', None) or {}).get('pinned') or {}).get('saving_us') or 0
+    if pinned:
+        from .correlate import above_floor_us
+
+        # UX-3418: no change of width takes the build under its CPU floor.
+        most = above_floor_us(getattr(result, 'total_duration_us', None), _cpu_floor_us(result))
+        worth = worth if most is None else min(worth, most)
     if pinned and worth > 0:
         rest = f" and {plural(len(pinned) - 1, 'more element')}" if len(pinned) > 1 else ""
         theirs = "their job counts" if rest else "its job count"

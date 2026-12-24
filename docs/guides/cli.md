@@ -1028,7 +1028,7 @@ The `RESOURCE WAIT` hint and `sweep`'s knee point are both replay-model answers,
 With `--plane2`, both consult what was actually measured inside the sandboxes:
 
 - a host Plane 2 measured as already CPU-saturated is told **not** to raise capacity, with the measurement quoted;
-- an element pinned to `-j1` is named **first**, because intra-element parallelism is capacity you already have and, unlike `--builders`, it cannot contend with itself.
+- an element pinned to `-j1` is named **first**, because intra-element parallelism is capacity you already have; on a host with cores to spare it cannot contend with itself the way `--builders` does, and on a saturated one a wider build shares the cores the other elements use (`UX-3418`).
 
 - the four constraints on the joint (`--builders` × `--max-jobs`) choice are **intersected** into one
   recommendation naming the binding one (`UX-116`), instead of four blocks a reader has to reconcile:

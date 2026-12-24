@@ -1,6 +1,6 @@
 # UX-2965: a signal after the status is decided replaces it
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the storm's seed 3 in #496's push-check, 2026-12-24, pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the storm's seed 3 in #496's push-check, 2026-12-24, pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Low:** `tools/capture_owner.py` · ordering
 
@@ -53,6 +53,7 @@ Round 285's breaker on the design and its prototype; the answer is in the code.
 |---|---|---|
 | a program that catches the interrupt and enters again | every later entry deaf, as if started with the three ignored | a handler that does nothing, which the next entry may replace |
 | pass 2: the same program, no further entry | INT, TERM and HUP do nothing for good | the caller's handler is back after 1 s |
+| the verifier: that program gets one signal within the second | lost | accepted: signals under 1 s apart are one press everywhere in bga (`PAIR_S`) |
 
 ## Required Fix
 

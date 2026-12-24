@@ -1,6 +1,6 @@
 # UX-2960: a script that ends before its `bst build &` is a finished capture
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 269, on `UX-2683`'s healthy cells, 2026-12-23, pre-existing | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 269, on `UX-2683`'s healthy cells, 2026-12-23, pre-existing | **Serves:** R1 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_a_build_run_through_a_wrapper_script_is_captured.py`
 
@@ -46,6 +46,7 @@ Round 285's breaker on the design and its prototype; the answer is in the code.
 | pass 2: `bst shell &` left, no `bst build` run | "a lock was refused" | said only of a `bst` with the recording shim's mark |
 | pass 2: the build ends within 1 s of its script, or its shim by a signal | its status unsaid, or "unknown" | said whenever the script left it; "ended" carries it too |
 | pass 2: stderr full and unread | the line blocks the capture | left (Low): any line of bga does, on main too |
+| the verifier: the script ends after its shim started and before that holds the lock | waited for, its status unsaid | said whenever the capture waited |
 
 An advisor the owner asked for (a second model, given the three options and no recommendation) chose the wait too, and asked for two lines
 the design lacked: the build's status, since the exit is the script's, and a word where the lock was refused. Both are in the Route.
@@ -90,7 +91,8 @@ the script left running has ended with exit status N.` Where the shim's lock was
 | waited past the build's end; the end asked for only in a pause | `test_a_job_that_keeps_a_left_builds_output_is_not_waited_for` |
 | its last lines not waited for | `test_a_left_builds_closing_lines_are_waited_for` |
 | the free lock not seen | `test_the_wait_for_a_left_build_ends` |
-| the status unsaid | `test_the_status_of_a_left_build_is_named` |
+| the status unsaid; a signal's number without its sign | `test_the_status_of_a_left_build_is_named` |
+| the status unsaid of one that took its lock late | `test_a_build_whose_shim_is_about_to_take_its_lock_is_named_too` |
 | a refused lock unsaid, or said of a `bst` that is no build | `test_a_left_build_that_cannot_be_waited_for_is_named` |
 
 **Deviation:** both halves of the Required Fix: it waits, and where it cannot it says so. The exit stays the script's there too, as on main.

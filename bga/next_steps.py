@@ -13,6 +13,7 @@ import shlex
 from pathlib import Path
 
 from . import producer
+from . import shown as qty
 from .findings import _store_paths, run_token
 from .ingest.loader import load_graph, load_run_context
 from .plural import plural
@@ -138,19 +139,54 @@ def whatif_steps(document: dict, run_dir: str, instance: dict) -> list:
     return steps + _measure_again(run_dir, instance)
 
 
-def correlate_steps(joined: dict, run_dir: str, durations=None) -> list:
-    """`UX-2903`: price the first ranked element and name what it rebuilds."""
-    ranked = joined.get('actionable') or []
-    if joined.get('attribution_unreliable') or not ranked:
+#: `UX-3221`: the restructuring's own step, which `correlate`'s block is told about.
+PRICE_THE_RESTRUCTURING = 'price-the-restructuring'
+
+
+def correlate_steps(joined: dict, run_dir: str, durations=None, graph=None, scheduler=None) -> list:
+    """`UX-2903`: price the first ranked element and name what it rebuilds; `UX-3221`: price the restructuring."""
+    if joined.get('attribution_unreliable'):
         return []
-    element = ranked[0]['element']
+    ranked = joined.get('actionable') or []
     run, where = _spelled(run_dir)
     steps = []
-    if (durations or {}).get(element):
-        reason = f"{element} heads the ranked rows: what fixing it would save.{where}"
-        steps.append(step('price-the-element', reason, ['bga', 'whatif', run, '--element', element], 'actionable'))
-    reason = f"What changing {element} rebuilds.{where}"
-    return steps + [step('blast-the-element', reason, ['bga', 'blast', element, run], 'actionable')]
+    if ranked:
+        element = ranked[0]['element']
+        if (durations or {}).get(element):
+            reason = f"{element} heads the ranked rows: what fixing it would save.{where}"
+            steps.append(step('price-the-element', reason, ['bga', 'whatif', run, '--element', element], 'actionable'))
+        reason = f"What changing {element} rebuilds.{where}"
+        steps.append(step('blast-the-element', reason, ['bga', 'blast', element, run], 'actionable'))
+    price = _price_the_restructuring(joined, run, where, graph, scheduler)
+    if not price:
+        return steps
+    leads = joined['restructuring'][0]['projection']['saving_us'] > (
+        (ranked[0].get('potential_saving_us') or 0) if ranked else 0
+    )
+    return [price, *steps] if leads else [*steps, price]
+
+
+def _price_the_restructuring(joined: dict, run: str, where: str, graph, scheduler):
+    """`whatif` over every edge of the largest restructuring; `None` where it would not print the block's figure."""
+    from .correlate import RESTRUCTURING_EDGES_ON_A_COMMAND
+    from .edge_whatif import figure_line
+
+    found = joined.get('restructuring') or []
+    projection = (found[0].get('projection') or {}) if found else {}
+    if not projection.get('saving_us') or graph is None:
+        return None
+    edges = [tuple(edge) for edge in found[0]['edges']]
+    if len(edges) > RESTRUCTURING_EDGES_ON_A_COMMAND:
+        return None
+    line = figure_line(graph, scheduler, edges, projection['projected_us'])
+    if not line:
+        return None
+    named = "That edge priced on its own" if len(edges) == 1 else f"Those {len(edges)} edges priced together"
+    if line == 'kept':
+        figure = qty.duration(projection['projected_us'])
+        named += f': read the "must still be built" line, {figure}, the figure above'
+    argv = ['bga', 'whatif', run, *(word for edge in edges for word in ('--drop-edge', *edge))]
+    return step(PRICE_THE_RESTRUCTURING, f"{named}.{where}", argv, 'restructuring')
 
 
 def _without_flag(argv: list, flag: str = '--builders') -> list:

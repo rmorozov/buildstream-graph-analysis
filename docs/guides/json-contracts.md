@@ -744,7 +744,7 @@ the longest critical-path element not already selected made instant:
 `element`, `element_us`, `before_us` and `after_us`, the replay with the edges
 and without them (`UX-3227`). A build waits for its build deps and their runtime-only
 closure. On the freedesktop-sdk cold capture,
-`components/doxygen.bst components/libxml2.bst` reads 3.75 h -> 2.87 h,
+`components/doxygen.bst components/libxml2.bst` reads 3 h 45 min -> 2 h 52 min,
 126 -> 99 elements. A priced question for the recipe author, never a
 removal verdict: the tool cannot know why an edge exists. The page's chain
 card asks the same question for any edge of the chain.

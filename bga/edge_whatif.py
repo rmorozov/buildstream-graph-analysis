@@ -161,6 +161,23 @@ def kept_elements_us(graph, tasks, run_context, edges, fixed=()) -> Optional[int
     return int(kept["projected_us"]) if qty.duration(at_runtime) == qty.duration(kept["projected_us"]) else None
 
 
+def figure_line(graph, scheduler, edges, figure_us: int) -> Optional[str]:
+    """UX-3221: the line of `whatif --drop-edge` over `edges` that prints `figure_us` as `correlate` does.
+
+    `"kept"`, `"replayed"` (nothing is pruned), or `None` where the command refuses or prints another figure.
+    """
+    if scheduler is None or refusals(graph, edges):
+        return None
+    projected = project(graph, scheduler, edges)
+    if not projected:
+        return None
+    pruned = projected["pruned"]
+    shown = projected.get("kept_elements_us") if pruned else projected["makespan_after_us"]
+    if shown is None or qty.duration(shown) != qty.duration(figure_us):
+        return None
+    return "kept" if pruned else "replayed"
+
+
 def _number(value) -> bool:
     """A finite number, `bool` excluded, that is not negative."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -805,10 +822,6 @@ def answer(analyzer, result, elements, raw_edges, native_report=None) -> dict:
     return document
 
 
-def _hours(us: int) -> str:
-    return f"{us / 3.6e9:.2f} h" if us >= 3.6e9 else qty.duration(us)
-
-
 def _share(us: int, before: int) -> str:
     return f" ({-us / before:.1%})" if before and us else ""
 
@@ -827,8 +840,8 @@ def _unlock_line(projected: dict, fixed: list) -> list[str]:
         return [f"  {opening}, and nothing more with {element}, the {longest} on the critical path, made instant."]
     return [
         f"  {opening}: {element} ({qty.duration(found['element_us'])}) holds the finish. With {element} instant too, "
-        f"the same drop takes the build from {_hours(found['before_us'])} to {_hours(found['after_us'])}, "
-        f"{_hours(saved)} less."
+        f"the same drop takes the build from {qty.duration(found['before_us'])} to {qty.duration(found['after_us'])}, "
+        f"{qty.duration(saved)} less."
     ]
 
 
@@ -838,8 +851,8 @@ def _together_line(projected: dict) -> list[str]:
     if base is None:
         return []
     saved = base - after
-    change = f"{_hours(saved)} saved" if saved >= 0 else f"{_hours(-saved)} longer"
-    return [f"  Together: {_hours(base)} -> {_hours(after)}{_share(saved, base)}, {change}."]
+    change = f"{qty.duration(saved)} saved" if saved >= 0 else f"{qty.duration(-saved)} longer"
+    return [f"  Together: {qty.duration(base)} -> {qty.duration(after)}{_share(saved, base)}, {change}."]
 
 
 def _kept_line(projected: dict) -> list[str]:
@@ -860,8 +873,8 @@ def _split_lines(projected: dict, before: int) -> list[str]:
 
     removed, moved = projected["removed_us"], projected["moved_us"]
     lines = [
-        f"  Work removed (pruned elements): {_hours(removed)}{_share(removed, before)}; "
-        f"work moved alongside: {_hours(moved)}{_share(moved, before)} replayed"
+        f"  Work removed (pruned elements): {qty.duration(removed)}{_share(removed, before)}; "
+        f"work moved alongside: {qty.duration(moved)}{_share(moved, before)} replayed"
     ]
     if not moved:
         return lines
@@ -875,7 +888,7 @@ def _split_lines(projected: dict, before: int) -> list[str]:
         return [
             *lines,
             f"  The moved part is unbounded: no CPU rate measured for head {', '.join(unmeasured)}."
-            + (f" The measured heads alone fit at most {_hours(measured)}." if measured is not None else ""),
+            + (f" The measured heads alone fit at most {qty.duration(measured)}." if measured is not None else ""),
         ]
     if bound is None:
         why = projected.get("moved_bound_refusal") or (
@@ -889,7 +902,7 @@ def _split_lines(projected: dict, before: int) -> list[str]:
     )
     coverage = projected["cpu_coverage"]
     lines.append(
-        f"  Moved part bounded by spare CPU: at most {_hours(bound)}{_share(bound, before)} on {named}"
+        f"  Moved part bounded by spare CPU: at most {qty.duration(bound)}{_share(bound, before)} on {named}"
         + (f", head {projected['moved_bound_head']}" if projected.get("moved_bound_head") else "")
         + f"; CPU attributed for {coverage['attributed']} of {coverage['builds']} builds, the rest at the "
         f"unresolved bucket's {coverage['unresolved_rate']:.2f} cores"
@@ -917,7 +930,8 @@ def render(document: dict) -> list[str]:
         wall = document.get("total_duration_us")
         lines.append(
             f"  Replayed makespan{' with the fixes above' if document['selected'] else ''}: "
-            f"{_hours(before)} -> {_hours(after)}{share}" + (f"; observed wall {_hours(wall)}" if wall else "")
+            f"{qty.duration(before)} -> {qty.duration(after)}{share}"
+            + (f"; observed wall {qty.duration(wall)}" if wall else "")
         )
         lines.extend(_kept_line(projected))
         lines.extend(_split_lines(projected, before))

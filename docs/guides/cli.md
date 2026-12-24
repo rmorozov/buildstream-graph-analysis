@@ -2135,7 +2135,7 @@ tool cannot spell exactly is left out, so a command may end in no block at all.
 |---|---|
 | `blast`, on an element, path or repository read from a run | `whatif` on the first element rebuilt directly, where it has a measured duration; `churn` on it, where `churn` would accept it |
 | `whatif` with a selection | `blast` on each of the first three elements changed, a dropped edge's successor among them; in a store, the capture to run after the change |
-| `correlate` | `whatif` (where it has a measured duration) and `blast` on the element its ranking names first |
+| `correlate` | `whatif` (where it has a measured duration) and `blast` on the element its ranking names first; `whatif --drop-edge` over every edge of the largest restructuring, first where it saves more than that element, and left out where the command would not print the block's figure or the edges are over 40 (`UX-3221`) |
 | `sweep`, `floors` | in a store, on a cold run, a capture at the knee or of the proposed pool (`floors` carries its max-jobs and jobserver), then `compare` |
 | `compare` | regressed: `blast` on the largest grower (beyond the median ratio where the hosts' speeds differ) and `correlate` on the candidate; different work: a `compare` with an earlier run that pairs |
 

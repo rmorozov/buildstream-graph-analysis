@@ -3076,6 +3076,10 @@ def _of_the_per_element_total(result: dict, finding: dict) -> str:
     return f" ({len(finding['edges'])} of the {total} never-read declared edges the per-element lines count)"
 
 
+#: UX-3221: over this many edges no `whatif` command is printed - a truncated one prices something else.
+RESTRUCTURING_EDGES_ON_A_COMMAND = 40
+
+
 def find_restructuring_findings(
     analysis: dict,
     native_report: dict,
@@ -3612,6 +3616,53 @@ def _chain_order(finding: dict) -> list[str]:
     return chain if len(chain) == len(finding['elements']) else list(finding['elements'])
 
 
+def _restructuring_lines(result: dict) -> list[str]:
+    """`UX-82`'s block per restructuring.
+
+    `priced_edges` is the text caller's: the edge list a `Next:` step prices, `[]` for none. A saving block
+    without a step then says where its edges are (UX-3221).
+    """
+    priced = result.get("priced_edges")
+    lines: list[str] = []
+    for finding in result.get("restructuring") or []:
+        count = len(finding['edges'])
+        was, they = ("was", "It chains") if count == 1 else ("were", "They chain")
+        lines.append(
+            f"Restructuring opportunity: {_count(count, 'declared build edge')} among "
+            f"{_count(len(finding['elements']), 'element')} {was} never read during the build. "
+            f"{they} those elements along the critical path"
+            f"{_of_the_per_element_total(result, finding)}:"
+        )
+        lines.append("    " + " -> ".join(_chain_order(finding)))
+        projection = finding.get("projection")
+        without = "without that edge" if len(finding['edges']) == 1 else "without those edges"
+        if projection and projection.get("saving_us"):
+            lines.append(
+                f"    Replaying this run {without}, every element still built — same durations, "
+                f"same capacity — finishes in "
+                f"{qty.duration(projection['projected_us'])} against "
+                f"{qty.duration(projection['replayed_baseline_us'])}: "
+                f"{qty.duration(projection['saving_us'])} less"
+            )
+        elif projection:
+            lines.append(
+                f"    Replaying this run {without}, every element still built, changes nothing — "
+                f"the chain is not what binds here"
+            )
+        unpriced = priced is not None and finding['edges'] != priced and (projection or {}).get("saving_us")
+        if count > RESTRUCTURING_EDGES_ON_A_COMMAND or unpriced:
+            named = "That edge is" if count == 1 else f"The {count} edges are"
+            lines.append(f"    {named} in --format json, under restructuring.")
+        lines.append(
+            "    Worth checking whether those edges are needed at build time: each "
+            "one is evidence, not a verdict (a runtime-only dependency looks "
+            "identical here), and the projection is a replay of this run's "
+            "durations, not a re-capture."
+        )
+        lines.append("")
+    return lines
+
+
 def format_correlation(result: dict) -> str:
     """Human-readable join, leading with what to do next."""
     lines = ["=" * 60, "Two-Plane Correlation (Plane 1 x Plane 2)", "=" * 60]
@@ -3715,37 +3766,7 @@ def format_correlation(result: dict) -> str:
 
     # UX-82: before the per-element rows. A structural conclusion
     # outranks the individual measurements it is drawn from.
-    for finding in result.get("restructuring") or []:
-        lines.append(
-            f"Restructuring opportunity: declared build "
-            f"{_count(len(finding['edges']), 'edge')} among "
-            f"{_count(len(finding['elements']), 'element')} were measured "
-            f"never-read, and they chain those elements along the critical path"
-            f"{_of_the_per_element_total(result, finding)}:"
-        )
-        lines.append("    " + " -> ".join(_chain_order(finding)))
-        projection = finding.get("projection")
-        without = "without that edge" if len(finding['edges']) == 1 else "without those edges"
-        if projection and projection.get("saving_us"):
-            lines.append(
-                f"    Replaying this run {without}, every element still built — same durations, "
-                f"same capacity — finishes in "
-                f"{qty.duration(projection['projected_us'])} against "
-                f"{qty.duration(projection['replayed_baseline_us'])}: "
-                f"{qty.duration(projection['saving_us'])} less"
-            )
-        elif projection:
-            lines.append(
-                f"    Replaying this run {without}, every element still built, changes nothing — "
-                f"the chain is not what binds here"
-            )
-        lines.append(
-            "    Worth checking whether those edges are needed at build time: each "
-            "one is evidence, not a verdict (a runtime-only dependency looks "
-            "identical here), and the projection is a replay of this run's "
-            "durations, not a re-capture."
-        )
-        lines.append("")
+    lines.extend(_restructuring_lines(result))
 
     actionable = result["actionable"]
     if not actionable:

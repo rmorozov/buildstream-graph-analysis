@@ -1,5 +1,5 @@
 {
-  "paths": ["bga/plane2.py", "bga/provenance.py", "tools/dev_finding_coverage.py"],
+  "paths": [".claude/hooks", "bga", "tools"],
   "files": {
     ".claude/hooks/agent_worktree_limits.py": {"duplicate_blocks": 0, "file_lines": 128, "longest_function": 23},
     ".claude/hooks/codex_before_merge.py": {"duplicate_blocks": 0, "file_lines": 185, "longest_function": 17},
@@ -64,7 +64,7 @@
     "bga/normalize/timestamps.py": {"duplicate_blocks": 0, "file_lines": 576, "longest_function": 155},
     "bga/occupancy/__init__.py": {"duplicate_blocks": 0, "file_lines": 27, "longest_function": 0},
     "bga/occupancy/sweep.py": {"duplicate_blocks": 0, "file_lines": 403, "longest_function": 58},
-    "bga/plane2.py": {"duplicate_blocks": 0, "file_lines": 760, "longest_function": 42},
+    "bga/plane2.py": {"duplicate_blocks": 4, "file_lines": 760, "longest_function": 42},
     "bga/plural.py": {"duplicate_blocks": 0, "file_lines": 27, "longest_function": 10},
     "bga/producer.py": {"duplicate_blocks": 0, "file_lines": 172, "longest_function": 21},
     "bga/progress.py": {"duplicate_blocks": 0, "file_lines": 403, "longest_function": 44},

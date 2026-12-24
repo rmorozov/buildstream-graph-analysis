@@ -735,6 +735,7 @@ POLICIES = {
         },
         "recc_server.addresses[]": "A",
         "recc_server.unread": "F",
+        **{f"recc_server.{name}": "C" for name in ("at_least", "elsewhere")},
         f"compile_cost_by_subtree.{_PER_ELEMENT}.root": "A",
         f"compile_cost_by_subtree.{_PER_ELEMENT}.depth_1[].subtree": "A",
         f"compile_cost_by_subtree.{_PER_ELEMENT}.depth_2[].subtree": "A",

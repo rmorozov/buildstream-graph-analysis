@@ -225,6 +225,7 @@ bga/analyzer.py        orchestrator - wires every stage together, BuildEfficienc
 
 ```text
 bga/findings.py        every conclusion the report draws, as data with stable ids
+bga/recc_findings.py   what the `recc` blocks say: compiles that left the sandbox, what the cache was worth (UX-3272)
 bga/replayed_failure.py the sentence a failure bst replayed from its cache leads with (UX-2226)
 bga/provenance.py      why each claim is made: evidence refs, rule, trace query (UX-229)
 bga/consistency.py     whether the published verdicts agree, pairwise; names a disagreement, picks no winner

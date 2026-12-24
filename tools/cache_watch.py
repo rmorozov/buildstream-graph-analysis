@@ -5,8 +5,8 @@ and writes nothing. It writes one JSON file, which `recc_cost` carries to the re
 
 - the results casd holds after the build and did not before, by name; less recc's own, they came from the server;
 - the bytes this host moved outside loopback, everybody's, not recc's;
-- the longest time every recc in flight sat with no compiler under it. recc looks up, fetches and uploads with no child,
-  so past `STALL_S` the build is told once which server it waits for.
+- the longest time the build used no CPU while every recc in flight sat with no compiler under it. recc looks up, fetches
+  and uploads with no child, so past `STALL_S` the build is told once which server it waits for.
 
 A recc without `RECC_CACHE_ONLY` may have sent its compile to a farm, where no child is the ordinary case: not judged.
 """
@@ -14,34 +14,37 @@ A recc without `RECC_CACHE_ONLY` may have sent its compile to a farm, where no c
 import contextlib
 import json
 import os
+import re
 import sys
 import threading
 import time
-from typing import Optional
+from typing import NamedTuple, Optional
 
 from bga.plural import plural
 
 from .bst_run_wrapped import is_bst_command
-from .bst_show_beside import _yaml_file
+from .bst_show_beside import _option_values, _yaml_file
 from .cache_servers import _configured, _shown
 from .native_trace.recc_worth import SERVER_FILE
 from .sandbox_daemons import CASD
 
 STALL_S = 5.0
+IDLE = 0.25  # of a core, over a look: what bst, casd and the waiting reccs themselves use
 TICK_S, SHARE = 1.0, 50  # a look that costs more than a fiftieth of a second spaces the next one out
 JOIN_S = 5.0
 
 
 def cache_dir(config: str, environ) -> str:
-    """BuildStream's `cachedir`, the configuration's or the default (_context.py 326)."""
+    """BuildStream's `cachedir`, the configuration's or the default, `XDG_*` as BuildStream sets it first (_context.py 326, 827)."""
+    known = {"XDG_CACHE_HOME": os.path.expanduser("~/.cache"), "XDG_CONFIG_HOME": os.path.expanduser("~/.config")}
+    known |= {"XDG_DATA_HOME": os.path.expanduser("~/.local/share")}
+    known |= {name: value for name, value in environ.items() if value or name not in known}
     try:
         named = _yaml_file(config).get("cachedir")
     except Exception:  # bst is the one to name a configuration it cannot read
         named = None
-    if isinstance(named, str):
-        return os.path.realpath(os.path.expandvars(os.path.expanduser(named)))
-    base = environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
-    return os.path.realpath(os.path.join(base, "buildstream"))
+    named = os.path.expanduser(named) if isinstance(named, str) else "$XDG_CACHE_HOME/buildstream"
+    return os.path.realpath(re.sub(r"\$(?:\{([^}]*)\}|(\w+))", lambda at: known.get(at[1] or at[2], at[0]), named))
 
 
 def results(cache: str) -> Optional[set]:
@@ -52,8 +55,16 @@ def results(cache: str) -> Optional[set]:
     return None if any(not isinstance(error, FileNotFoundError) for error in failed) else names
 
 
+class Proc(NamedTuple):
+    comm: str
+    ppid: int
+    start: int = 0
+    ticks: int = 0  # its CPU and that of the children it reaped
+    stopped: bool = False
+
+
 def processes() -> dict:
-    """`{pid: (comm, ppid)}` of the live ones; a process that left while it was read is not in it."""
+    """`{pid: Proc}` of the live ones; a process that left while it was read is not in it."""
     found = {}
     for pid in filter(str.isdigit, os.listdir("/proc")):
         try:
@@ -61,10 +72,20 @@ def processes() -> dict:
                 head, _, tail = handle.read().rpartition(b")")
             word = tail.split()
             if word[0] not in (b"Z", b"X"):
-                found[int(pid)] = (head.partition(b"(")[2].decode("utf-8", "replace"), int(word[1]))
+                comm = head.partition(b"(")[2].decode("utf-8", "replace")
+                ticks = sum(map(int, word[11:15]))
+                found[int(pid)] = Proc(comm, int(word[1]), int(word[19]), ticks, word[0] in (b"T", b"t"))
         except (OSError, IndexError, ValueError):
             continue
     return found
+
+
+def interfaces(skip) -> dict:
+    """`{name: (bytes in, bytes out)}` of the host's, less those `skip` begins."""
+    with open("/proc/net/dev", encoding="utf-8") as handle:
+        rows = [line.partition(":") for line in handle]
+    read = {name.strip(): rest.split() for name, _, rest in rows if rest and not name.strip().startswith(skip)}
+    return {name: (int(fields[0]), int(fields[8])) for name, fields in read.items()}
 
 
 def _under(root: int, pid: int, procs: dict) -> bool:
@@ -73,7 +94,7 @@ def _under(root: int, pid: int, procs: dict) -> bool:
         if pid == root:
             return True
         seen.add(pid)
-        pid = procs[pid][1]
+        pid = procs[pid].ppid
     return False
 
 
@@ -89,46 +110,80 @@ def _cache_only(pid: int) -> bool:
     return any(word.startswith("RECC_CACHE_ONLY=") and len(word) > 16 for word in _words(pid, "environ"))
 
 
-class Looks:
-    """One look a tick over a process table: the reccs that wait, and a casd of another build on this cache."""
+def _another_config(pid: int, config: str) -> bool:
+    """A bst given a configuration by `-c` that is not `config`: a wrapper's own, which bga did not read."""
+    words = _words(pid, "cmdline")
+    at = next((i for i, word in enumerate(words) if os.path.basename(word) == "bst"), len(words))
+    named = _option_values(words[at:], "-c", "--config")
+    return bool(named) and os.path.realpath(os.path.join(f"/proc/{pid}/cwd", named[-1])) != os.path.realpath(config)
 
-    def __init__(self, root: int, cache: str, warn):
-        self.root, self.cache, self.warn = root, cache, warn
-        self.waiting: dict = {}  # recc pid -> when it was first seen with no child
-        self.judged: dict = {}  # recc pid -> whether it only looks up
-        self.ours: set = set()
-        self.others = 0
+
+class Looks:
+    """One look a tick over a process table: a build that only waits, and a casd of another build on this cache."""
+
+    def __init__(self, root: int, cache: str, config: str, warn):
+        self.root, self.cache, self.config, self.warn = root, cache, config, warn
+        self.waiting: dict = {}  # (recc pid, start) -> when it was first seen with no child
+        self.judged: dict = {}  # the same -> whether it only looks up
+        self.casds: dict = {}  # (pid, start) -> whose: "ours", "other", "elsewhere" for ours on another cache, or ""
+        self.reconfigured = False
+        self.ticks, self.at = 0, None
+        self.idle_since: Optional[float] = None
         self.stall_s, self.stalled = 0.0, 0
 
+    @property
+    def others(self) -> int:
+        return sum(whose == "other" for whose in self.casds.values())
+
+    @property
+    def elsewhere(self) -> bool:
+        """The build's own casd serves another cache alone, or its bst was given another configuration."""
+        own = set(self.casds.values()) & {"ours", "elsewhere"}
+        return self.reconfigured or own == {"elsewhere"}
+
     def look(self, procs: dict, now: float) -> None:
-        self._casds(procs)
-        reccs = {pid for pid, (comm, _ppid) in procs.items() if comm == "recc" and _under(self.root, pid, procs)}
-        busy = {ppid for _comm, ppid in procs.values()} & reccs
-        self.judged = {pid: self.judged[pid] if pid in self.judged else _cache_only(pid) for pid in reccs}
-        self.waiting = {pid: self.waiting.get(pid, now) for pid in reccs - busy}
-        if not reccs or busy or not all(self.judged.values()):
+        ours = {pid: proc for pid, proc in procs.items() if pid != self.root and _under(self.root, pid, procs)}
+        self._whose(procs, ours)
+        self._idle(sum(proc.ticks for proc in ours.values()), now)
+        reccs = {pid: (pid, proc.start) for pid, proc in ours.items() if proc.comm == "recc"}
+        busy = {proc.ppid for proc in procs.values()} & set(reccs) | {pid for pid in reccs if procs[pid].stopped}
+        self.judged = {key: self.judged[key] if key in self.judged else _cache_only(key[0]) for key in reccs.values()}
+        self.waiting = {key: self.waiting.get(key, now) for pid, key in reccs.items() if pid not in busy}
+        if not reccs or busy or self.idle_since is None or self.elsewhere or not all(self.judged.values()):
             return
-        waited = now - max(self.waiting.values())  # all of them, so the last to begin says since when
+        waited = now - max(self.idle_since, *self.waiting.values())  # the last to begin says since when
         if waited > self.stall_s:
             first = self.stall_s < STALL_S <= waited
             self.stall_s, self.stalled = waited, len(reccs)
             if first:
                 self.warn(len(reccs), waited)
 
-    def _casds(self, procs: dict) -> None:
-        for pid, (comm, _ppid) in procs.items():
-            if CASD not in comm or pid in self.ours:
+    def _idle(self, ticks: int, now: float) -> None:
+        """Since when the whole build has used less than `IDLE` of a core, whatever it compiles with."""
+        spent = (ticks - self.ticks) / os.sysconf("SC_CLK_TCK")
+        if self.at is not None and spent < IDLE * (now - self.at):
+            self.idle_since = self.at if self.idle_since is None else self.idle_since
+        else:
+            self.idle_since = None
+        self.ticks, self.at = ticks, now
+
+    def _whose(self, procs: dict, ours: dict) -> None:
+        for pid, proc in procs.items():
+            key = (pid, proc.start)
+            if proc.comm == "bst" and pid in ours:
+                self.reconfigured = self.reconfigured or _another_config(pid, self.config)
+            if CASD not in proc.comm or key in self.casds:  # one of ours outlives the bst that started it
                 continue
-            if _under(self.root, pid, procs):
-                self.ours.add(pid)  # it outlives the bst that started it, and its parent is then another
-            elif any(word and os.path.realpath(word) == self.cache for word in _words(pid, "cmdline")[-2:]):
-                self.others += 1
-                self.ours.add(pid)  # counted once
+            here = any(word and os.path.realpath(word) == self.cache for word in _words(pid, "cmdline")[-2:])
+            if pid in ours:
+                self.casds[key] = "ours" if here else "elsewhere"
+            else:
+                self.casds[key] = "other" if here else ""
 
 
 class Watch:
-    def __init__(self, project_dir: str, cmd: list, env: dict, directory: str, net):
-        self.path, self.net = os.path.join(directory, SERVER_FILE), net
+    def __init__(self, project_dir: str, cmd: list, env: dict, directory: str, skip: tuple):
+        self.path, self.skip = os.path.join(directory, SERVER_FILE), skip
         self.config, found = _configured(project_dir, cmd if is_bst_command(cmd) else ["bst"], env)
         self.addresses = sorted({_shown(node["url"]) for _block, node in found})
         self.env = env
@@ -139,8 +194,8 @@ class Watch:
         if self.addresses:
             try:
                 self.cache = cache_dir(self.config, self.env)
-                self.looks = Looks(os.getpid(), self.cache, self._say)
-                self.before, self.moved = results(self.cache), self.net()
+                self.looks = Looks(os.getpid(), self.cache, self.config, self._say)
+                self.before, self.moved = results(self.cache), interfaces(self.skip)
                 self._thread = threading.Thread(target=self._run, name="bga-cache-watch", daemon=True)
                 self._thread.start()
             except Exception:  # what it says is beside the build, never in its way
@@ -173,7 +228,8 @@ class Watch:
             self._stop.wait(max(TICK_S, SHARE * (time.thread_time() - cpu)))
 
     def _write(self) -> None:
-        after, moved, looks = results(self.cache), self.net(), self.looks
+        found = os.path.isdir(os.path.join(self.cache, "actioncache", "objects"))
+        after, moved, looks = results(self.cache) if found else None, interfaces(self.skip), self.looks
         new = gone = None
         if self.before is not None and after is not None:
             new, gone = len(after - self.before), len(self.before - after)
@@ -182,8 +238,9 @@ class Watch:
             "new_results": new,
             "gone_results": gone,
             "other_builds": looks.others,
-            "host_rx_bytes": _moved(self.moved, moved, "net_rx_bytes"),
-            "host_tx_bytes": _moved(self.moved, moved, "net_tx_bytes"),
+            "elsewhere": looks.elsewhere,
+            "host_rx_bytes": _moved(self.moved, moved, 0),
+            "host_tx_bytes": _moved(self.moved, moved, 1),
             "stall_ms": int(1000 * looks.stall_s) if looks.stall_s >= STALL_S else 0,
             "stalled_compiles": looks.stalled if looks.stall_s >= STALL_S else 0,
         }
@@ -192,7 +249,8 @@ class Watch:
             json.dump(row, out)
 
 
-def _moved(before: dict, after: dict, key: str) -> Optional[int]:
-    if key not in before or key not in after or after[key] < before[key]:
-        return None  # an interface that left took its counter with it
-    return after[key] - before[key]
+def _moved(before: dict, after: dict, way: int) -> Optional[int]:
+    """The bytes of every interface; `None` where one left or began again, and took its count with it."""
+    if any(name not in after or after[name][way] < was[way] for name, was in before.items()):
+        return None
+    return sum(now[way] - before.get(name, (0, 0))[way] for name, now in after.items())

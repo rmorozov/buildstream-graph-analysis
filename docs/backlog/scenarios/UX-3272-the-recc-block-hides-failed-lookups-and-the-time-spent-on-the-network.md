@@ -73,7 +73,10 @@ recc's cache answered 257 of 257 lookups and saved 7.3 s of CPU
 ```
 
 Mutations, each red: misses left out of the failed ones; lookups uncounted; fetches unread; an old sidecar read as 0; a gross saving; an unpriced
-element at 0; a price of its own replaced; a report with no `recc` block accepted; a failure called information.
+element at 0; a price of its own replaced; a report with no `recc` block accepted; a failure called information; a compile that a signal ended
+priced at 0; a line that did not parse counted.
+
+The breaker found the last two on the first version, and a report or a sidecar of another shape that ended in a traceback.
 
 One machine, no server: `bga capture run` of `giant.bst` on main `f0105b946` and here prints the same text once times, counts and
 random names are masked, and leaves the same files. The report's `recc` block has three more keys.

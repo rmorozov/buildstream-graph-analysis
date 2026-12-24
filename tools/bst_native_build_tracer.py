@@ -4064,7 +4064,7 @@ def run_traced_build(
                     # a wrapper's own shim holds the locks for the build it records; their wait is neither sampled nor timed
                     locks = sleep_held_off(inhibit and direct, owner)
                     claimed = _claimed(owner, raw_log_path, books)
-                    server = cache_watch.Watch(project_dir, cmd, env, recc_metrics_dir, read_net_sample)  # UX-3273
+                    server = cache_watch.Watch(project_dir, cmd, env, recc_metrics_dir, _NET_SKIP_PREFIXES)  # UX-3273
                     took = progress.timed_build()
                     with head_printed(), locks as lines, claimed, sampler, cpu_sampler, daemons, server, took:
                         if not direct:

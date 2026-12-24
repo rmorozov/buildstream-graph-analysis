@@ -172,7 +172,7 @@ def read_sidecar(invocation_log_path: Optional[str]) -> list:
             row = None
             with contextlib.suppress(ValueError, RecursionError):
                 row = json.loads(line)
-            if _is_row(row) or is_server_row(row):
+            if is_server_row(row) or _is_row(row):
                 rows.append(row)
             elif line.strip():
                 foreign += 1
@@ -201,7 +201,7 @@ def _blank() -> dict:
         (
             "invocations", "deps_runs", "compile_runs", "m_only", "with_compile", "neither", "deps_cpu_us",
             "compile_cpu_us", "recc_cpu_us", "passthrough", "passthrough_cpu_us", "outside_cpu_us", "family_cpu_us",
-            "blocks_due",
+            "blocks_due", "read_runs",
         ),
         0,
     )  # fmt: skip
@@ -268,8 +268,8 @@ class ReccCost:
         `reused`: per shim pid two sandboxes had, `reused_windows`' `[since, row, the element that row names]`;
         `elements`: the run's own, where Plane 1 names them."""
         self.sandboxes = sandboxes or []
-        self.server = next((row["server"] for row in files or () if "server" in row), None)  # UX-3273
-        self.files, self.resolved = [row for row in files or () if "server" not in row], resolved or {}
+        self.server = next((row["server"] for row in files or () if is_server_row(row)), None)  # UX-3273
+        self.files, self.resolved = [row for row in files or () if not is_server_row(row)], resolved or {}
         self.elements = set(elements)
         self.reused = {
             key: ([since for since, _row, _el in rows], [el for _since, _row, el in rows])
@@ -466,6 +466,7 @@ def _classify(entry: dict, runs: list) -> None:
     entry["deps_cpu_us"] += sum(run[0] for run in deps)
     entry["compile_runs"] += len(others)
     entry["compile_cpu_us"] += sum(run[0] for run in others)
+    entry["read_runs"] += sum(run[0] > 0 for run in others)  # a compile a signal ended reports no CPU, and no price
     entry["with_compile" if others else "m_only"] += 1
 
 
@@ -521,7 +522,7 @@ def _block(entry: dict, metrics: Optional[dict], rows: list, short: bool = False
         "metrics_reason": reason,
         "network": network(metrics),
     }
-    block |= priced(block, entry["compile_cpu_us"], entry["compile_runs"], "own")
+    block |= priced(block, entry["compile_cpu_us"], entry["read_runs"], "own")
     return {**block, "metrics_partial": partial} if partial else block
 
 

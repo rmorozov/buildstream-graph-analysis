@@ -73,9 +73,13 @@ Warning: nothing compiles: 2 compiles waited 5 s for the cache at http://127.0.0
   -> docs/guides/shared-recc-cache.md, "When a server is lost"
 ```
 
-Mutations, each red: a compiler under a recc ignored; a farm's recc judged; another program's recc judged; the wait counted from the first recc; the
+The first version looked for a compiler under recc alone, and the breaker had it say "nothing compiles" beside a plain `gcc`. Now the whole build must
+also use less than a quarter of a core. The same arm read again: warned at 5 s, `stall_ms` 24,034, and no warning in four other builds.
+
+Mutations, each red: a compiler under a recc ignored; the build's CPU ignored, or bga's own counted in it; a stopped recc judged; a wrapper's
+other configuration judged; a farm's recc judged; another program's recc judged; the wait counted from the first recc; the
 warning at every look; the password shown; a stall unsaid when recc's metrics are missing; the watch run with no server.
 
-Deviation: the watch reads no idle cores. It needs `RECC_CACHE_ONLY` in recc's environment, not in a `recc.conf`. The agent's
+Deviation: it needs `RECC_CACHE_ONLY` in recc's environment, not in a `recc.conf`. The agent's
 bazel-remote does not start while the shared server is down or hangs, which the guide says. A server whose `/status` answers while its
 gRPC side hangs is not caught by the health check; the capture still names it.

@@ -1,7 +1,7 @@
 """UX-3272: what recc's cache cost an element on the network, and the CPU it saved.
 
 `network` publishes the lookups, those that failed and the milliseconds recc waited; `None` where a sidecar older than
-UX-3272 did not read them. `priced` is the CPU of the compiles the hits stood for, less what recc and its `-M` runs
+UX-3272 did not read them, or a line of the file did not parse. `priced` is the CPU of the compiles the hits stood for, less what recc and its `-M` runs
 spent. An element with no compile of its own is priced from an earlier report the reader names, else unpriced: never 0.
 UX-3273: `server_reading` is the run's, from the file `tools/cache_watch.py` left: how many hits this machine did not hold.
 """
@@ -15,7 +15,7 @@ from .recc_statsd import NETWORK
 
 
 def network(metrics: Optional[dict]) -> Optional[dict]:
-    if metrics is None or any(metrics.get(key) is None for key in NETWORK):
+    if metrics is None or metrics["unparsed_lines"] or any(metrics.get(key) is None for key in NETWORK):
         return None
     failed = metrics["lookups"] - metrics["hits"] - metrics["misses"]
     return {**{key: metrics[key] for key in NETWORK}, "lookup_failed": max(0, failed)}
@@ -43,6 +43,11 @@ def earlier_blocks(path: str) -> dict:
         raise argparse.ArgumentTypeError(f"{path} is no Plane 2 report: {error}") from error
     if not isinstance(blocks, dict):
         raise argparse.ArgumentTypeError(f"{path} has no `recc` block: recc ran nowhere in that build")
+    priced_by = ("compile_cpu_us", "compile_runs")
+    if not all(
+        isinstance(block, dict) and all(_count(block.get(key)) for key in priced_by) for block in blocks.values()
+    ):
+        raise argparse.ArgumentTypeError(f"{path} has a `recc` block with no count of its compiles")
     return blocks
 
 
@@ -51,9 +56,13 @@ def price_from(report: dict, earlier: Optional[dict]) -> None:
     for name, block in (report.get("recc") or {}).items():
         was = (earlier or {}).get(name)
         if was and (block.get("metrics") or {}).get("hits") and not block.get("priced_by"):
-            block.update(priced(block, was.get("compile_cpu_us") or 0, was.get("compile_runs") or 0, "earlier"))
+            block.update(
+                priced(block, was["compile_cpu_us"], was["compile_runs"] * bool(was["compile_cpu_us"]), "earlier")
+            )
 
 
+_COUNTED = ("other_builds", "stall_ms", "stalled_compiles")
+_MAYBE = ("new_results", "gone_results", "host_rx_bytes", "host_tx_bytes")
 SERVER_FILE = "server.json"  # in the capture's own directory, which no sandbox is given
 
 
@@ -66,25 +75,40 @@ def server_rows(metrics_dir: str) -> list:
         return []
 
 
+def _count(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
 def is_server_row(row) -> bool:
-    server = row.get("server") if isinstance(row, dict) else None
-    return isinstance(server, dict) and {"addresses", "new_results", "gone_results", "other_builds"} <= set(server)
+    """A row `tools/cache_watch.py` could have written, and nothing beside it."""
+    server = row.get("server") if isinstance(row, dict) and len(row) == 1 else None
+    if not isinstance(server, dict) or set(server) != {"addresses", "elsewhere", *_COUNTED, *_MAYBE}:
+        return False
+    named = isinstance(server["addresses"], list) and all(isinstance(at, str) for at in server["addresses"])
+    counted = all(_count(server[key]) for key in _COUNTED)
+    return named and counted and all(server[key] is None or _count(server[key]) for key in _MAYBE)
 
 
 def _unread(server: dict, files: list, blocks: dict) -> Optional[str]:
+    if server["elsewhere"]:
+        return "the build used another cache, or another configuration, than the one read here"
     if server["new_results"] is None:
         return "the results in BuildStream's cache could not be listed"
     if server["other_builds"]:
         return "another build used this BuildStream cache at the same time"
     if server["gone_results"]:
         return f"{server['gone_results']} results left BuildStream's cache during the build"
-    if any(block["network"] is None for block in blocks.values()) or any(file.get("uploads") is None for file in files):
+    counted = all(_count(file.get(key)) for file in files for key in ("hits", "uploads", "execute_remote"))
+    if not counted or any(block["network"] is None for block in blocks.values()):
         return "recc's metrics are not whole: capture with --recc-metrics redirect, and set RECC_ENABLE_METRICS"
     return None
 
 
 def server_reading(server: Optional[dict], files: list, blocks: dict) -> Optional[dict]:
-    """`server` with `shared_hits`, the new results recc did not make here, or with `unread`, why that is not known."""
+    """`server` with `shared_hits`, the new results recc did not make here, or with `unread`, why that is not known.
+
+    Two sandboxes that compiled one action at once uploaded it twice under one name, so with several that uploaded the
+    figure is `at_least`."""
     if server is None:
         return None
     unread, shared = _unread(server, files, blocks), None
@@ -94,4 +118,5 @@ def server_reading(server: Optional[dict], files: list, blocks: dict) -> Optiona
         if not 0 <= shared <= hits:
             unread = f"{server['new_results']} new results do not fit recc's {hits} hits and what it uploaded"
             shared = None
-    return {**server, "shared_hits": shared, "unread": unread}
+    at_least = shared is not None and sum(file["uploads"] > 0 for file in files) > 1
+    return {**server, "shared_hits": shared, "at_least": at_least, "unread": unread}

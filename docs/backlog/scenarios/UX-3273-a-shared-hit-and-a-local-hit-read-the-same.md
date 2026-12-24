@@ -65,8 +65,12 @@ server killed mid-build                257             0             0     206 l
 ```
 
 Mutations, each red: misses in place of uploads; another build, an expiry, a count that does not fit or unread metrics ignored; a count in place of
-names; casd of another cache counted, ours counted, one counted twice; `cachedir` not expanded; an interface that left read as a negative; the watch
-run with no server.
+names; casd of another cache counted, ours counted, one counted twice; `cachedir` with an unset `XDG_CACHE_HOME` left as text; a cache that was
+never there read as empty; an interface that left; the watch run with no server; the server's row taken from a sandbox's.
+
+The breaker found four of these on the first version, each a wrong number with no reason: 0 shared hits where all 257 were, for a `cachedir` written as
+BuildStream's own default; another cache read under a wrapper that gives bst its own `-c`; and 181 for 217 when two elements compiled 36 units
+at once, two uploads under one name. The last cannot be told, so with several sandboxes that uploaded the figure is `at_least`.
 
 Deviation: new files less uploads and remote runs, not less misses. With the server killed that formula would have read 206 hits from
 a dead server. A second build shorter than a second can be missed; the count then usually does not fit and is unread. "Server" is the

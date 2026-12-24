@@ -95,7 +95,8 @@ Where the shared server speaks TLS, HAProxy does too, and the agent's bazel-remo
 | the shared server accepts connections and answers nothing | with the proxy above, as when it dies; without it, the build all but stops |
 | the agent's bazel-remote does the same | the build stops |
 
-`bga capture run` says so while it happens, once, when no recc in the build has had a compiler under it for five seconds:
+`bga capture run` says so while it happens, once, when for five seconds the build has used less than a quarter of a core and no recc has had
+a compiler under it:
 
 ```text
 Warning: nothing compiles: 2 compiles waited 5 s for the cache at http://127.0.0.1:33209, or for a server behind it.

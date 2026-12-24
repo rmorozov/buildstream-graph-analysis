@@ -110,7 +110,10 @@ def _server_lines(server: dict) -> list:
     if server['unread']:
         lines = [f"    from the server at {at}: not known, {server['unread']}"]
     else:
-        lines = [f"    from the server at {at}: {plural(server['shared_hits'], 'hit')} this machine did not hold"]
+        floor = "at least " if server['at_least'] else ""
+        lines = [
+            f"    from the server at {at}: {floor}{plural(server['shared_hits'], 'hit')} this machine did not hold"
+        ]
     if server['host_rx_bytes'] is not None and server['host_tx_bytes'] is not None:
         moved = f"{human_bytes(server['host_rx_bytes'])} in, {human_bytes(server['host_tx_bytes'])} out"
         lines.append(f"    this host's network during the build, every program's: {moved}")

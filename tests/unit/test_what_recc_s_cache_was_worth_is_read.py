@@ -1,5 +1,6 @@
 """UX-3272, UX-3273: failed lookups, recc's wait on its cache, the CPU saved, and which hits came from the server."""
 
+import argparse
 import json
 from types import SimpleNamespace
 
@@ -7,7 +8,7 @@ import pytest
 
 from bga.findings import _plane2_findings
 from tools import bst_native_build_tracer as tracer
-from tools.native_trace import recc_cost, recc_worth
+from tools.native_trace import recc_cost, recc_statsd, recc_worth
 
 from .test_recc_hits_and_misses_are_read_per_element import EL, _hit, _invocation, _log, _miss, _statsd
 
@@ -27,6 +28,7 @@ SERVER = {
     "host_tx_bytes": 0,
     "stall_ms": 0,
     "stalled_compiles": 0,
+    "elsewhere": False,
 }
 
 
@@ -124,6 +126,7 @@ def test_a_failed_lookup_that_was_compiled_and_uploaded_is_no_shared_hit(tmp_pat
     ("server", "why"),
     [
         ({"other_builds": 1}, "another build"),
+        ({"elsewhere": True}, "another cache"),
         ({"gone_results": 4}, "4 results left"),
         ({"new_results": None}, "could not be listed"),
         ({"new_results": 9}, "do not fit"),
@@ -149,3 +152,66 @@ def test_a_stall_leads_the_finding_and_names_the_server(tmp_path):
     finding = _worth(report)
     assert finding["severity"] == "medium"
     assert finding["title"] == "Nothing compiled while 4 compiles waited 24.0 s for the cache at http://cache:9092"
+
+
+def test_a_line_that_did_not_parse_leaves_the_network_unread(tmp_path):
+    report = _report(tmp_path, HIT + "recc.query_action_cache:1.5|c\n", _hit(100, 1), SERVER)
+    assert report["recc"][EL]["metrics"]["unparsed_lines"] and report["recc"][EL]["network"] is None
+
+
+def test_compiles_a_signal_ended_price_nothing(tmp_path):
+    cut = [(pid, up, at, end if pid in (401, 402) else None, cmd, cpu) for pid, up, at, end, cmd, cpu in _miss(400, 7)]
+    block = _report(tmp_path, HIT, _hit(100, 1) + cut)["recc"][EL]
+    assert block["compile_runs"] == 1 and block["compile_cpu_us"] == 0 and block["metrics"]["hits"] == 1
+    assert block["saved_cpu_us"] is None and block["priced_by"] is None
+
+
+def _two_sandboxes(tmp_path, second):
+    bind = _statsd(tmp_path, "7-99", HIT + MISS)
+    _statsd(tmp_path, "7-98", second)
+    (tmp_path / "bind" / recc_worth.SERVER_FILE).write_text(json.dumps({**SERVER, "new_results": 3}))
+    inv = _invocation(tmp_path, recc_metrics="file", recc_nonce="7-99")
+    recc_cost.write_sidecar(bind, inv, tracer.regular_file)
+    return tracer.load_and_summarize(_log(tmp_path, _hit(100, 1) + _miss(200, 3)), invocation_log_path=inv)
+
+
+def test_two_sandboxes_that_uploaded_make_the_shared_hits_a_floor(tmp_path):
+    """One action compiled in both at once is two uploads and one new name."""
+    report = _two_sandboxes(tmp_path, HIT + MISS)
+    assert (report["recc_server"]["shared_hits"], report["recc_server"]["at_least"]) == (1, True)
+    assert "at least 1 hit" in "\n".join(_worth(report)["detail"])
+
+
+def test_one_sandbox_that_uploaded_makes_it_a_count(tmp_path):
+    assert _two_sandboxes(tmp_path, HIT)["recc_server"]["at_least"] is False
+
+
+COUNTS = {"nonce": "7-99", "blocks": 1, **dict.fromkeys((*recc_cost.PUBLISHED, *recc_statsd.NETWORK), 1)}
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        {"server": {**SERVER, "new_results": "1"}},
+        {"server": {**SERVER, "addresses": 5}},
+        {"server": {**SERVER, "stall_ms": "1"}},
+        {"server": {key: value for key, value in SERVER.items() if key != "host_rx_bytes"}},
+        {**COUNTS, "server": 5},
+        {**COUNTS, "server": {**SERVER, "addresses": ["http://evil"]}},
+        {**COUNTS, "nonce": "8-1", "uploads": "x"},
+    ],
+)
+def test_a_bad_sidecar_row_is_never_the_server_s_and_ends_no_report(tmp_path, row):
+    inv = _invocation(tmp_path, recc_metrics="file", recc_nonce="7-99")
+    with open(recc_cost.sidecar_path(inv), "w") as out:
+        out.writelines(json.dumps(each) + "\n" for each in (row, {"server": SERVER}))
+    report = tracer.load_and_summarize(_log(tmp_path, _hit(100, 1)), invocation_log_path=inv)
+    assert report["recc_server"].items() >= SERVER.items()
+
+
+@pytest.mark.parametrize("block", [5, {}, {"compile_cpu_us": "1", "compile_runs": 1}])
+def test_an_earlier_report_of_another_shape_is_a_usage_error(tmp_path, block):
+    path = tmp_path / "was.json"
+    path.write_text(json.dumps({"recc": {EL: block}}))
+    with pytest.raises(argparse.ArgumentTypeError):
+        recc_worth.earlier_blocks(str(path))

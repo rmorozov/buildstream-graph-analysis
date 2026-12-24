@@ -9676,8 +9676,8 @@ class _SandboxDurations:
 
 _RUNNING_COMMANDS_RE = re.compile(r"^\[[^\]]*\] START\s+.*: Running commands$")
 _BUILD_END_RE = re.compile(r"^\[[^\]]*\] (?:SUCCESS|FAILURE) .*: Build$")
-# A sandbox starts up to 0.46 s before the BUILD START line its wrapper reads (UX-64).
-DIGEST_SPAN_TOLERANCE_S = 1.0
+DIGEST_SPAN_TOLERANCE_S = 1.0  # past the logged BUILD end
+START_LINE_TOLERANCE_S = 1.5  # before its START line: `bst`'s 1 s print tick and the wrapper's 0.46 s (UX-3426, UX-64)
 
 
 def log_command_digests(path: str) -> list[str]:
@@ -9812,7 +9812,7 @@ def correlate_invocations(
 
     UX-1399: a sandbox whose `commands_digest` names elements in
     `command_digests` is the one candidate whose BUILD span holds it, within
-    `DIGEST_SPAN_TOLERANCE_S`, when every other element whose span holds it
+    `START_LINE_TOLERANCE_S` before and `DIGEST_SPAN_TOLERANCE_S` after, when every other element whose span holds it
     is `settled` - its logs complete, so its digests are all it ran; none,
     several, or an unsettled holder is ambiguous, never a guess. Timing alone stands in when the
     digest is absent. A digest naming no element rules out every `settled` candidate: timing chooses among
@@ -9844,7 +9844,7 @@ def correlate_invocations(
             holding = [
                 span["element"]
                 for span in build_spans
-                if span["start"] - DIGEST_SPAN_TOLERANCE_S <= started
+                if span["start"] - START_LINE_TOLERANCE_S <= started
                 and finished <= span["end"] + DIGEST_SPAN_TOLERANCE_S
             ]
             fits = [element for element in holding if element in by_commands]

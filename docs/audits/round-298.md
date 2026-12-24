@@ -2,15 +2,17 @@
 
 Run on 2026-12-24 on `claude/project-thread-odkxjm`, base main `984364401`, joined with `dd13dd959` and `e727d6603`. A second outsider walk on example 06 found all three
 planted faults without opening a guide and stalled eleven times, nine of them on bga's own output. Ruslan chose to fix the
-findings and to build no agent skill. The nine are UX-3414 to UX-3422; UX-3423 is the join's own.
+findings and to build no agent skill. The nine are UX-3414 to UX-3422; UX-3423 is the join's own, and
+UX-3426 is an old capture defect that CI met here.
 
 ```text
 closed        UX-3414 (a blast counts what a change rebuilds), UX-3415 (compare's verdict allows for its unchanged elements),
               UX-3416 (the compare step says how it judges), UX-3417 (a short baseline set is named),
               UX-3418 (a pin's worth stops at the CPU floor), UX-3419 (sweep agrees with the Builders line),
               UX-3420 (the joint saving's terms add up), UX-3421 (one first fix), UX-3422 (whatif leads with the runtime edge),
-              UX-3423 (one Verification Log entry for the join)
-filed         UX-3424 (a gate fails unchanged builds on a slower host), UX-3425 (a few elements' regression drowns in the total)
+              UX-3423 (one Verification Log entry for the join), UX-3426 (a START line printed late loses its sandbox)
+filed         UX-3424 (a gate fails unchanged builds on a slower host), UX-3425 (a few elements' regression drowns in the total),
+              UX-3427 to UX-3429 (a killed build, a short sandbox and the timeline against the same late START line)
 left          UX-3410 to UX-3413 stay open; `analyze` still says a pin is worth 7.0 s beside correlate's "at most 4.8 s"
               (UX-3418's Outcome); its LB_cpu line divides by a CPU budget that nothing enforced
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
@@ -80,4 +82,5 @@ read only the elements with a task; both are fixed.
 | guard-auditor | haiku-5-5 | unknown | 31 changed test files | two guards that could not fail and two loose ones, all fixed | 214k | 79 | 16 m | $0.79 |
 | researcher | sonnet-5-6 | unknown | architecture review 67 | seven stale or missing sentences | 161k | 38 | 2.2 m | $0.69 |
 | advisor | fable-5-2 | unknown | PR 531 | merge after two text fixes; two rows filed from it | 103k | 17 | 10.6 m | $1.82 |
+| breaker | opus-5-6 | unknown | UX-3426 | no High; three older defects filed | 79k | 11 | 4.9 m | $0.74 |
 | session | opus-5-5 | unknown | UX-3414..UX-3423 | filed, briefed, joined and closed; the transcript's total less round 284's row | 643k | 276 | 515.6 m | $15.75 |

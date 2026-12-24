@@ -187,10 +187,8 @@ from .native_trace.bwrap_shim import (
     _AUTH_OVERRIDE_STYLES,
     _COMPILER_SAFE_POLICIES,
     _FD_DIRECT_POLICIES,
-    _make_probe_cache_path,
     build_root_key,
     digest_command_lines,
-    style_for_make_version,
 )
 from .native_trace.bwrap_shim import __file__ as _bwrap_shim_source
 
@@ -1997,20 +1995,6 @@ def read_host_samples(path: str) -> dict:
     return {"header": header, "samples": samples}
 
 
-def _read_make_probe(cache_path: Optional[str]) -> dict:
-    """The cached probe `_compiler_safe_makeflags` already wrote
-    (`_make_probe_cache_path`) - read only, never re-run. `{}` for no
-    path, no file, or a malformed one, the same tolerant posture
-    `read_jobserver_decisions` takes."""
-    if not cache_path:
-        return {}
-    try:
-        with open(cache_path, encoding="utf-8", opener=regular_file) as handle:
-            return json.load(handle)
-    except (OSError, ValueError):
-        return {}
-
-
 def qualify_decisions(rows: list, build_roots: Optional[dict], kinds: Optional[dict] = None) -> tuple[list, dict]:
     """UX-2187: `rows` copied with `element` re-keyed to the full name its `build_root` has in `build_roots`.
     Every row gets `dir_tag`, the shim's own spelling; a root one name owns sets `element` to it; a shared one
@@ -2068,47 +2052,16 @@ def qualify_warnings(counts: Optional[dict]) -> list[str]:
 def write_decisions_with_sandbox_make(
     captured: str,
     destination: str,
-    jobserver_fifo: Optional[str],
     build_roots: Optional[dict] = None,
     kinds: Optional[dict] = None,
 ) -> dict:
-    """UX-916: the shim's decisions file copied out with each row
-    carrying the sandbox `make` that element was probed on, and the auth
-    style that version implies (`style_for_make_version`).
+    """UX-916: the shim's decisions file copied out. Each row names the sandbox `make` it was probed on and the auth
+    style that version implies, as the shim wrote them (UX-3360); a row of a sandbox no make was asked in has neither.
 
-    Without it the report says which *policy* an element took and never
-    which make decided its style, so a capture that crossed
-    `style_for_make_version` one way and one that crossed it the other
-    are indistinguishable in the report - `UX-916`'s own clause. Read
-    from the probe cache the shim already wrote, never re-probed, and
-    here rather than at report assembly because that cache is keyed on
-    the FIFO's dirname and `Pool` removes it on exit.
-
-    A row whose element was never probed - a kind whose MAKEFLAGS no
-    make reads, a pinned decision, the mode off - is written through
-    unchanged rather than carrying a null, so a reader can tell "not
-    probed" from "probed and absent".
-
-    This re-serialises rather than copying bytes: a row `read_decision_rows`
-    leaves out is written as `null`, so the report still counts it (UX-3087).
-
-    `probe_make` caches `make --version`'s whole stdout, six lines of
-    it, because `style_for_make_version` reads a version out of the
-    text and does not care where. A report row is read by a person, so
-    only the first line lands here; the style is still derived from
-    what the probe stored.
-
-    UX-2187: with `build_roots` given (`{}` when the show produced none) the rows are then re-keyed by
-    `qualify_decisions`, after the probe, which is cached under the shim's own spelling; the counts come back."""
-    rows = []
-    found, left_out = read_decision_rows(captured)
-    for row in found:
-        element = row.get("element")
-        probe = _read_make_probe(_make_probe_cache_path(jobserver_fifo, element if isinstance(element, str) else None))
-        if probe.get("available"):
-            version = probe.get("version")
-            row = dict(row, sandbox_make=(version or "").splitlines()[0], auth_style=style_for_make_version(version))
-        rows.append(row)
+    This re-serialises rather than copying bytes: a row `read_decision_rows` leaves out is written as `null`, so the
+    report still counts it (UX-3087). UX-2187: with `build_roots` given (`{}` when the show produced none) the rows
+    are re-keyed by `qualify_decisions`; the counts come back."""
+    rows, left_out = read_decision_rows(captured)
     counts: dict = {}
     if build_roots is not None:
         rows, counts = qualify_decisions(rows, build_roots, kinds)
@@ -2232,34 +2185,30 @@ def forced_auth_summary(
     return lines + _legacy_annotation_lines(element_auth_map, ran)
 
 
-def lto_preflight_warnings(decisions: list, jobserver_fifo: Optional[str]) -> list[str]:
+def lto_preflight_warnings(decisions: list) -> list[str]:
     """UX-883: one line per element that is both on a sub-4.4 sandbox
     make and drives a compiler directly (`_COMPILER_SAFE_POLICIES`,
     UX-878's own scrub target) - the scrub is silent otherwise, so this
-    names the element and the make-4.4 remedy. `make_below_44` mirrors
-    `_compiler_safe_makeflags`'s own reading exactly (`available` and
-    `style_for_make_version` == `"fd"`), so this warns on precisely the
-    elements that function scrubbed. De-duplicated per element; `[]`
-    with no jobserver FIFO (nothing was probed) or nothing qualifies.
+    names the element and the make-4.4 remedy. The row's own `auth_style`
+    is `fd` only where that sandbox's make answered below 4.4 (UX-3360).
+    A forced row is `forced_auth_summary`'s to say: nothing scrubbed it.
+    Each line once: under a shared build root one name is many elements.
 
     UX-913: a `_FD_DIRECT_POLICIES` element is no longer scrubbed, so it
     gets the other line instead of none - silence would leave a reader
     unable to tell an engaged mode from a broken warning, which is how
     eight CI pairs carried `peak 2` unread."""
-    if not jobserver_fifo:
-        return []
     lines = []
-    seen = set()
     for row in decisions or []:
         element = row.get("element")
         policy = row.get("policy")
-        if not element or element in seen or policy not in _COMPILER_SAFE_POLICIES:
+        if (
+            not element
+            or policy not in _COMPILER_SAFE_POLICIES
+            or row.get("auth_style") != "fd"
+            or row.get("forced_by")
+        ):
             continue
-        probe = _read_make_probe(_make_probe_cache_path(jobserver_fifo, element))
-        make_below_44 = bool(probe.get("available")) and style_for_make_version(probe.get("version")) == "fd"
-        if not make_below_44:
-            continue
-        seen.add(element)
         if policy in _FD_DIRECT_POLICIES:
             lines.append(
                 f"Note: {element} keeps its jobserver auth (sandbox make "
@@ -2272,7 +2221,7 @@ def lto_preflight_warnings(decisions: list, jobserver_fifo: Optional[str]) -> li
             f"move it to make >=4.4 for fifo pool-fill, or force fd/flto "
             f"(UX-879/880)"
         )
-    return lines
+    return list(dict.fromkeys(lines))
 
 
 @contextlib.contextmanager
@@ -4175,11 +4124,10 @@ def run_traced_build(
             with _book(jsgate_state_path or "", failed):
                 _copy_gate_state(os.path.join(bind_dir, "jsgate_state"), jsgate_state_path)
             if jobserver_decisions_path is not None and os.path.exists(captured_decisions):
-                # UX-916: enriched on the way out, not copied - the probe
-                # cache this reads dies with the FIFO.
+                # UX-2187: each row re-keyed on the way out, never the live file.
                 with _book(jobserver_decisions_path, failed):
                     write_decisions_with_sandbox_make(
-                        captured_decisions, jobserver_decisions_path, jobserver_fifo, build_roots, element_kinds
+                        captured_decisions, jobserver_decisions_path, build_roots, element_kinds
                     )
 
         # `UX-378`: the host's own memory, sampled while the build runs.
@@ -4326,9 +4274,10 @@ def run_traced_build(
                     if halted is not None:
                         raise halted
                     # UX-883: the elements UX-878's compiler-safe scrub silently
-                    # narrowed - named here, before `Pool` removes
-                    # the FIFO whose dirname the probe cache is keyed under.
-                    for line in lto_preflight_warnings(read_jobserver_decisions(captured_decisions), jobserver_fifo):
+                    # narrowed.
+                    for line in (
+                        [] if no_inject else lto_preflight_warnings(read_jobserver_decisions(captured_decisions))
+                    ):
                         print(line, file=sys.stderr)
                     if jobserver_fifo and torn:
                         auth_map_str = os.environ.get("BST_TRACE_JOBSERVER_AUTH_MAP")

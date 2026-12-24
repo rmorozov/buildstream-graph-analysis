@@ -28,7 +28,7 @@ Mutation:  the floor raised past the parent; `self` for `thread-self`; `VmRSS` f
 Class:     product
 Invariant: the hook makes no call the doctor does not name, and records no size below what the process's own memory held
 Proof:     "is this peak mine": `VmHWM` belongs to the memory, which an exec replaces; only the program itself can lower it (`clear_refs`)
-Residual:  what a process held before its last exec is no longer in its END; `cmaxrss_kb` is the kernel's and still holds a child's inherited figure, a bound for sizes nobody recorded
+Residual:  what a process held before its last exec is no longer in its END; `cmaxrss_kb`, and the size `bga-token` gives for a command that wrote no END, are the kernel's and still hold an inherited figure
 
 ## Attacks
 
@@ -70,13 +70,13 @@ the parent       731404 KiB  731404 KiB
 
 A process under 512 MiB makes no new call. Past it, one read of `/proc/thread-self/status` per END.
 
-### Mutations verified red and reverted (6)
+### Mutations verified red and reverted (7)
 
 | mutation | failed |
 |---|---|
 | the floor at 812 MiB; at 300 MiB | 7; 1 |
 | `/proc/self/status` for `/proc/thread-self/status` | 2 |
-| `VmRSS` for `VmHWM` | 1 |
+| `VmRSS` for `VmHWM`; `VmPeak` | 1; 2 |
 | 0 where the file is unread | 1 |
 | the file not asked at all | 6 |
 

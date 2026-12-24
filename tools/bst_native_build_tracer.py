@@ -10017,8 +10017,8 @@ def compute_peak_memory(records: list[dict]) -> dict:
     that was then hypothetical. It is not hypothetical now.
 
     Reported as a **maximum**, never a sum, and the distinction is the
-    whole point. `ru_maxrss` is a per-process peak over that process's
-    whole lifetime; two processes that each peaked at 500 MB at
+    whole point. Each figure is one process's own peak, past 512 MiB
+    since its last exec (UX-3043); two processes that each peaked at 500 MB at
     different moments never held 1 GB between them. Summing peaks would
     manufacture a concurrent total that nothing measured - the same
     class of error as reading occupancy as CPU (`UX-36`) or summing

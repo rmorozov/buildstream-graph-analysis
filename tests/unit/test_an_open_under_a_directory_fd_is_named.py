@@ -28,7 +28,7 @@ READER = r"""
 #include <sys/syscall.h>
 #include <ucontext.h>
 #include <unistd.h>
-static int dir = -1, inner = -1;
+static int dir = -1, inner = -1, pipes[2];
 static int refuse(unsigned action, int too) { /* `readlinkat` and one more, whoever asks */
     struct sock_filter f[] = {
         BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
@@ -57,6 +57,8 @@ int main(int argc, char **argv) { /* <how> <directory> <its name there> [<anothe
     const char *how = argv[1];
     dir = strcmp(how, "opendir") == 0 ? dirfd(opendir(argv[2])) : open(argv[2], O_RDONLY | O_DIRECTORY);
     if (strcmp(how, "deleted") == 0) return rmdir(argv[2]) || openat(dir, argv[3], O_RDONLY) != -1 || errno != ENOENT;
+    if (strcmp(how, "walk") == 0) return openat(dir, argv[3], O_RDONLY | O_DIRECTORY) < 0;
+    if (strcmp(how, "pipe") == 0) return pipe(pipes) || openat(pipes[0], argv[3], O_RDONLY) != -1 || errno != ENOTDIR;
     if (strcmp(how, "refused") == 0 && refuse(SECCOMP_RET_ERRNO | EPERM, SYS_readlinkat)) return 9;
     if (strcmp(how, "thread") == 0) {
         pthread_t t;
@@ -124,6 +126,14 @@ def test_a_deleted_directory_is_counted(built, staged):
     app = _opened(built, staged, [built / "reader", "deleted", staged / "gone", "x"])
     assert (app["dirfd"], app["dropped"]) == (1, 0)
     assert not [path for path in app["paths"] if path.endswith("/x")]
+
+
+@pytest.mark.parametrize(("how", "name"), [("pipe", "x"), ("walk", "lib")])
+def test_what_names_no_file_under_a_directory_is_counted(built, staged, how, name):
+    """A pipe's link is no path; a directory a walk opens is no file read of whichever dependencies staged it."""
+    app = _opened(built, staged, [built / "reader", how, staged / "usr", name])
+    assert (app["dirfd"], app["dropped"]) == (1, 0)
+    assert not [path for path in app["paths"] if path.endswith(f"/{name}")]
 
 
 def test_a_filter_that_refuses_the_link_leaves_a_count(built, staged):

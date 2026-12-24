@@ -21,6 +21,7 @@ with one would refuse half.
 
 Route:     a relative open under a directory fd is joined to `readlinkat("/proc/thread-self/fd/N")`, by the code and the guard `UX-3011` gave the cwd's `getcwd`; it adds to `relative`, and to `dirfd` where no name is had, below a call of the hook's own, or where SIGSYS is blocked
 Rejected:  remembering what each directory fd was opened as: `opendir`, `dup`, a fork and a passed fd all miss the table
+Rejected:  naming a directory opened there too: a `find` over the staged tree opens each directory and would make every dependency a used one (the verifier's)
 Rejected:  counting a failure in `dropped`: one deleted directory would refuse the whole element
 Files:     tools/native_trace/hook.c, tests/unit/test_an_open_under_a_directory_fd_is_named.py, and the two tests that held the count
 Size:      about 30 lines
@@ -37,7 +38,7 @@ Breaker design pass (opus, 2026-12-24) on a prototype, with both other rows of t
 
 1. Medium · identity · new · A directory on a mount that `umount2(MNT_DETACH)` or `open_tree` took off the tree reads as a path from that mount's root, with no mark. A: a residual: it takes `CAP_SYS_ADMIN`, and telling it apart takes two more calls at each such open.
 2. Low · identity · new · A name under a regular file's descriptor fails with ENOTDIR and is recorded. A: as an open of a name that is not there is, on main.
-3. Low · scale · new · The log grows by some 120 bytes for each directory `rm -r` walks, so a `ulimit -f` cuts it sooner. A: the paths are the point; the cut is said.
+3. Low · scale · new · The log grows by some 120 bytes for each directory `rm -r` walks, so a `ulimit -f` cuts it sooner. A: a walk's directories are only counted now; the cut is said.
 4. A handler that jumps out of the trapped `readlinkat` loses the opens it jumped over. A: the new call, which `bga doctor` names.
 
 Second pass, on the built code (opus): none High.
@@ -45,7 +46,7 @@ Second pass, on the built code (opus): none High.
 5. Medium · signal · new · A filter that traps `readlinkat` and `rt_sigprocmask`, with a handler that opens under a descriptor: 159, or 139 with SA_NODEFER, for 0. A: below its own call the hook asks nothing for such an open, and elsewhere it asks the mask first: 8 of 8 shapes as on main. Under `getcwd` it is main's own fault.
 6. Low · capacity · new · A name with no end before an unmapped page gives 139 for EFAULT, as an open under the cwd does on main.
 
-An open under a directory fd takes about 1 µs more: `tar -x` of 20,000 files 135 to 158 ms (least of 8), `rm -r` of 30,000 names 498 to 538 ms.
+An open under a directory fd takes about 1 µs more: `tar -x` of 20,000 files 146 to 174 ms (least of 8), `rm -r` of 30,000 names was 498 to 538 ms, and asks nothing now.
 
 ## Decomposition
 
@@ -70,13 +71,13 @@ same command names `lib/libfoo.so` by its directory's real name, with `dirfd=0`,
 
 ```text
 tar -x of 20,000 files (8 runs)    no hook   main   this
-least, ms                          132       135    158
-median, ms                         152       178    189
+least, ms                          145       146    174
+median, ms                         148       152    177
 ```
 
 A deleted directory, one whose name does not fit, and a refused `readlinkat` are counted in `dirfd` as before, and refuse nothing more.
 
-### Mutations verified red and reverted (9)
+### Mutations verified red and reverted (11)
 
 | mutation | failed |
 |---|---|
@@ -86,6 +87,7 @@ A deleted directory, one whose name does not fit, and a refused `readlinkat` are
 | what a trap's handler answered believed | 2 |
 | a failure counted in `dropped` | 3 |
 | no guard against a handler that opens there too; asked at a nested one; in a block; with no mask read | 3; 2; 1; 1 |
+| a walk's directory named; a pipe's link joined | 1; 3 |
 
 ### Deviation from the Required Fix
 

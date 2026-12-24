@@ -473,7 +473,7 @@ static int read_directory(int dirfd, char *room, char *at) {
     if (was.at != NULL && (under || level > 2 || !lets_sigsys_in())) {
         return 0;
     }
-    if (under && t_in_block.at != NULL) {
+    if (under && (dirfd < 0 || t_in_block.at != NULL)) {
         return 0;
     }
     t_in_cwd.level = level;
@@ -523,6 +523,11 @@ static void record_openat(int dirfd, const char *path, char *at) {
     } else {
         record_relative(w, dirfd, path, at);
     }
+}
+
+/* A walk opens every directory it meets, and reads no file by it: such an open only counts. */
+static int unless_a_walk(int dirfd, int flags) {
+    return (flags & O_DIRECTORY) != 0 && dirfd != AT_FDCWD ? -1 : dirfd;
 }
 
 static void record_open(const char *path, char *at) {
@@ -743,7 +748,7 @@ int openat(int dirfd, const char *path, int flags, ...) {
         }
     }
     place_window(CALLED_AT);
-    record_openat(dirfd, path, CALLED_AT);
+    record_openat(unless_a_walk(dirfd, flags), path, CALLED_AT);
     return g_real_openat(dirfd, path, flags, mode);
 }
 
@@ -762,7 +767,7 @@ int openat64(int dirfd, const char *path, int flags, ...) {
         }
     }
     place_window(CALLED_AT);
-    record_openat(dirfd, path, CALLED_AT);
+    record_openat(unless_a_walk(dirfd, flags), path, CALLED_AT);
     return g_real_openat64(dirfd, path, flags, mode);
 }
 
@@ -791,8 +796,8 @@ FORWARD(FILE *, NULL, freopen, (const char *path, const char *mode, FILE *f), (p
 FORWARD(FILE *, NULL, freopen64, (const char *path, const char *mode, FILE *f), (path, mode, f), AT_FDCWD, path)
 FORWARD(int, -1, __open_2, (const char *path, int flags), (path, flags), AT_FDCWD, path)
 FORWARD(int, -1, __open64_2, (const char *path, int flags), (path, flags), AT_FDCWD, path)
-FORWARD(int, -1, __openat_2, (int dirfd, const char *path, int flags), (dirfd, path, flags), dirfd, path)
-FORWARD(int, -1, __openat64_2, (int dirfd, const char *path, int flags), (dirfd, path, flags), dirfd, path)
+FORWARD(int, -1, __openat_2, (int dirfd, const char *path, int flags), (dirfd, path, flags), unless_a_walk(dirfd, flags), path)
+FORWARD(int, -1, __openat64_2, (int dirfd, const char *path, int flags), (dirfd, path, flags), unless_a_walk(dirfd, flags), path)
 
 /* snprintf's `%s`, and `%d` `%u` `%x` with `0<width>` and `l`s: glibc's own takes 1.3 KiB of the program's stack (UX-3012). */
 __attribute__((format(__printf__, 3, 4))) static int put(char *out, size_t size, const char *f, ...) {

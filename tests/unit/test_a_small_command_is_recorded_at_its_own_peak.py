@@ -39,6 +39,8 @@ int main(int argc, char **argv) {
     int status = 1;
     pid_t child;
     if (strcmp(argv[1], "small") == 0) return 0;
+    if (strcmp(argv[1], "reserving") == 0) /* addresses, no memory */
+        return mmap(NULL, (size_t)HELD_MB << 20, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0) == MAP_FAILED;
     if (strcmp(argv[1], "a job") == 0) { hold(HELD_MB); return 0; }
     if (strcmp(argv[1], "threaded") == 0) { pthread_create(&t, NULL, idle, NULL); pthread_join(t, NULL); return 0; }
     if (strcmp(argv[1], "led by another") == 0) {
@@ -85,7 +87,7 @@ def _peak(built, at, *words, hook="hook.so"):
 
 
 @pytest.mark.parametrize("how", ["fork", "spawn"])
-@pytest.mark.parametrize("child", ["small", "threaded", "led by another"])
+@pytest.mark.parametrize("child", ["small", "reserving", "threaded", "led by another"])
 def test_a_small_child_of_a_large_process_is_small(built, tmp_path, how, child):
     assert _peak(built, tmp_path, how, child) < 100 << 10
 

@@ -74,11 +74,11 @@ A process under 512 MiB makes no new call. Past it, one read of `/proc/thread-se
 
 | mutation | failed |
 |---|---|
-| the floor at 812 MiB; at 300 MiB | 7; 1 |
+| the floor at 812 MiB; at 300 MiB | 9; 1 |
 | `/proc/self/status` for `/proc/thread-self/status` | 2 |
 | `VmRSS` for `VmHWM`; `VmPeak` | 1; 2 |
 | 0 where the file is unread | 1 |
-| the file not asked at all | 6 |
+| the file not asked at all | 8 |
 
 ### Deviation from the Required Fix
 

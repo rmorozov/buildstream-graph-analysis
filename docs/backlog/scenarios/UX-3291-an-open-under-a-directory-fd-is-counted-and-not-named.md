@@ -30,7 +30,7 @@ Mutation:  the fd ignored; `self` for `thread-self`; ` (deleted)` kept; the hand
 Class:     product
 Invariant: a name is recorded only as the kernel gave it; what has none is counted, once
 Proof:     "is this the directory of the open": the kernel's name of the very descriptor, asked before the call; another thread's `dup2` or rename between the two is the one thing that changes it
-Residual:  a descriptor from outside the root (a chroot's, a detached mount's) is named from its own root; `readlinkat` is a call at an open where there was none, named by `bga doctor`
+Residual:  a filter that traps `rt_sigprocmask` ends a program that opens under a descriptor with SIGSYS blocked (Attack 10); a descriptor from outside the root (a chroot's, a detached mount's) is named from its own root; `readlinkat` is a call at an open where there was none, named by `bga doctor`
 
 ## Attacks
 
@@ -50,6 +50,11 @@ Third pass, on the answer (opus): none High.
 
 7. Medium · signal · new · The mask's question, trapped, with a handler that opens under the cwd: 159 or 139 for 0 in 12 of 12 modes, none on main. A: the cwd's code is main's again and the descriptor's has a word of its own; 32 of 32 as on main.
 8. Low · signal · new · After a jump out of the hook's call, the thread's later opens under a descriptor from deeper frames are counted, not named. A: accepted; the count is true.
+
+Fourth pass, on that answer (opus), 2,592 cases: none High.
+
+9. Medium · signal · new · `readlinkat` and `getcwd` both trapped, with a handler that opens under the cwd: 159 for 0. A: below the link's own read a cwd open asks the mask first, which no filter traps there.
+10. Medium · signal · new · `rt_sigprocmask` trapped, and SIGSYS blocked already as the open is made, by the program's own trap or a jump out of one: the mask's question ends it, 159 for 0. A: a residual: no call tells it, the trap set is one no program is known to have, and `bga doctor` names the call. Two processes on one storage meet it too.
 
 An open under a directory fd takes about 1 µs more: `tar -x` of 20,000 files 146 to 174 ms (least of 8), `rm -r` of 30,000 names was 498 to 538 ms, and asks nothing now.
 
@@ -82,17 +87,19 @@ median, ms                         148       152    177
 
 A deleted directory, one whose name does not fit, and a refused `readlinkat` are counted in `dirfd` as before, and refuse nothing more.
 
-### Mutations verified red and reverted (11)
+### Mutations verified red and reverted (12)
 
 | mutation | failed |
 |---|---|
-| the descriptor ignored, the cwd in its place | 14 |
+| the descriptor ignored, the cwd in its place | 12 |
 | `/proc/self/fd` for `/proc/thread-self/fd` | 1 |
 | ` (deleted)` kept as a name | 1 |
-| what a trap's handler answered believed | 2 |
-| a failure counted in `dropped` | 3 |
-| no guard against a handler that opens there too; asked in a block; asked with no mask read; one word for both | NN |
-| a walk's directory named; a pipe's link joined | 1; 3 |
+| what a trap's handler answered believed | 3 |
+| a failure counted in `dropped` | 9 |
+| no guard against a handler that opens there too, by the descriptor; by the cwd | 3; 2 |
+| asked in a block; asked with no mask read | 1; 3 |
+| one word for the cwd and the descriptor; a cwd open below the link's read asks no mask | 6; 1 |
+| a walk's directory named; a pipe's link joined | 1; 4 |
 
 ### Deviation from the Required Fix
 

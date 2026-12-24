@@ -69,7 +69,7 @@ int main(int argc, char **argv) { /* <how> <directory> <its name there> [<anothe
     if (strncmp(how, "trap", 4) == 0) {
         struct sigaction a = {.sa_sigaction = opens_too, .sa_flags = SA_SIGINFO | (strstr(how, "deferred") ? 0 : SA_NODEFER)};
         close(openat(dir, "inner.so", O_RDONLY)); /* the hook's page now holds a path */
-        if (sigaction(SIGSYS, &a, NULL) || refuse(SECCOMP_RET_TRAP, strstr(how, "mask") ? SYS_rt_sigprocmask : SYS_readlinkat)) return 9;
+        if (sigaction(SIGSYS, &a, NULL) || refuse(SECCOMP_RET_TRAP, strstr(how, "mask") ? SYS_rt_sigprocmask : strstr(how, "cwd") ? SYS_getcwd : SYS_readlinkat)) return 9;
         if (strstr(how, "own")) return syscall(SYS_readlinkat, dir, "", NULL, 0) != 5 || inner < 0;
     }
     errno = EDOM;
@@ -142,7 +142,9 @@ def test_a_filter_that_refuses_the_link_leaves_a_count(built, staged):
     assert (app["dirfd"], app["dropped"]) == (1, 0)
 
 
-@pytest.mark.parametrize("how", ["trap", "trap deferred", "trap mask", "trap mask deferred", "trap own deferred"])
+@pytest.mark.parametrize(
+    "how", ["trap", "trap deferred", "trap mask", "trap mask deferred", "trap own deferred", "trap cwd deferred"]
+)
 def test_a_trap_whose_handler_opens_there_too_ends(built, staged, how):
     """Its answer names nothing, so nothing is joined to it; SIGSYS is blocked in it, and no second trap may be met."""
     app = _opened(built, staged, [built / "reader", how, staged / "usr" / "lib", "libfoo.so"])

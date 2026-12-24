@@ -89,8 +89,8 @@ constructor makes no call for it: `/bin/true` takes 946 µs under both hooks (me
 
 | mutation | failed |
 |---|---|
-| `dlsym` for `open`, `open64`, `openat`, `openat64` | 5, 2, 4, 2 |
-| `dlsym` for `pthread_create`, `fork`, `daemon`, the seven `exec*`, stdio | 2, 4, 2, 5, 12 |
+| `dlsym` for `open`, `open64`, `openat`, `openat64` | 6, 3, 5, 3 |
+| `dlsym` for `pthread_create`, `fork`, `daemon`, the seven `exec*`, stdio | 3, 5, 3, 6, 12 |
 | `_r_debug` by name for all; `/proc/self/auxv` for the stack's vector | 3; 1 |
 | stdio with no `_r_debug` to fall back on | 1 |
 | one NULL taken as the environment's end; the program's first header unchecked | 3; 1 |

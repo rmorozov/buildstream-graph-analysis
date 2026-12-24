@@ -462,6 +462,7 @@ static int read_link_of(int fd, char *room) {
 
 static __thread volatile struct in_block t_in_cwd;
 static __thread char *volatile t_under_fd;
+static __thread volatile int t_at_its_link; /* past the mask's question, which no filter traps then */
 
 /* A filter may trap it, and the handler open a relative path: the word of this call alone, for two processes on one
  * storage make it most of the time. One that finds it goes on where SIGSYS is let in, one deeper. */
@@ -471,7 +472,7 @@ static int read_cwd(char *room, char *at) {
     if (was.at != NULL && at >= was.at && at - was.at < NEAR) { /* past a jump */
         was = (struct in_block){NULL, 0};
     }
-    if (was.at != NULL && (level > 2 || !lets_sigsys_in())) {
+    if ((was.at != NULL && level > 2) || ((was.at != NULL || t_at_its_link) && !lets_sigsys_in())) {
         return 0;
     }
     t_in_cwd.level = level;
@@ -484,7 +485,7 @@ static int read_cwd(char *room, char *at) {
 }
 
 /* Nothing was asked here before UX-3291, so nothing is below a call of the hook's or where a trap would end the program. A
- * word of its own: a handler of these two calls that opens under the cwd goes on as if they were not made. */
+ * word of its own: a handler of the mask's question that opens under the cwd goes on as if it were not asked. */
 static int read_descriptor(int dirfd, char *room, char *at) {
     char *was = t_under_fd;
     if (dirfd < 0 || t_in_cwd.at != NULL || t_in_block.at != NULL || (was != NULL && (at < was || at - was >= NEAR))) {
@@ -492,7 +493,12 @@ static int read_descriptor(int dirfd, char *room, char *at) {
     }
     t_under_fd = at;
     room[0] = '\0';
-    int read = lets_sigsys_in() && read_link_of(dirfd, room);
+    int read = lets_sigsys_in();
+    if (read) {
+        t_at_its_link = 1;
+        read = read_link_of(dirfd, room);
+        t_at_its_link = 0;
+    }
     t_under_fd = NULL;
     return read;
 }

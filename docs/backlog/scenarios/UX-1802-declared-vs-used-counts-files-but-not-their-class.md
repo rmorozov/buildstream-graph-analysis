@@ -125,25 +125,27 @@ linker.bst {'header': 1, 'shared_library_linked': 1} False
 A START with no END is rare where nothing is killed: in the first 4,000,000 bytes of the raw log of the `captures/fdsdk-cold-latest` capture, 3,647
 STARTs leave 28 open, 27 of them in the last lines before the cut.
 
-### Mutations verified red and reverted (39)
+### Mutations verified red and reverted (54)
 
-| # | mutation | failed of 53 |
+| # | mutation | failed of 61 |
 |---|---|---|
 | M1 | a `.so` classed by path alone | 6 |
-| M2, M3 | a pid not keyed on its sandbox; its first START kept | 1 each |
-| M4, M5 | a `.cmake` is interface; any header is enough | 3; 4 |
+| M2, M3 | a pid not keyed on its sandbox; its first START kept | 2; 1 |
+| M4, M5 | a `.cmake` is interface; any header is enough | 3; 2 |
 | M6, M7 | two sandboxes merge and lose `linked`; `ran` | 1; 5 |
 | M8..M11 | `ran` without the program's name; in any window; outside bin; with no START | 1 each |
 | M12, M13 | a library, a program under `include` is a header | 1 each |
-| M14..M16 | a killed process ignored; END ignored; another element's counted | 5; 29; 1 |
+| M14..M16 | a killed process ignored; END ignored; another element's counted | 7; 34; 2 |
 | M17..M19 | an alias ignored; a sibling's library taken for one; a data file's name taken for one | 3; 2; 3 |
-| M20..M23 | a directory fd ignored; counted anywhere; a directory opened by name; a header's directory | 3; 2; 2; 1 |
+| M20..M23 | a directory fd ignored; counted anywhere; a directory opened by name; a header's directory | 4; 3; 2; 2 |
 | M24..M26 | no linker version suffix; an archive counted as shared; no text line | 1 each |
 | M27..M29 | the spine's END taken for the hook's; its kill ignored; any END of its a kill | 1 each |
 | M30, M31 | a reused pid; one killed process counted twice | 1 each |
 | M32..M34 | a data file's alias ignored; a directory's; a stranger's staging accounts for a path | 1 each |
-| M35..M37 | a directory is `other`; one alone is interface; one is implementation | 5; 1; 1 |
+| M35..M37 | a directory is `other`; one alone is interface; one is implementation | 6; 1; 1 |
 | M38, M39 | `/tmp` taken for `/var/tmp`; a sibling's data file for this one's | 1; 2 |
+| M40..M46 | no `collect2`, `mold`, `gold`; unended not summed, not relabelled; one parent only; `.h` and `.hpp` alone | 1 each |
+| M47..M54 | each new line of the anonymizer's policy removed | 1 each |
 
 The opens pass reads 400,000 processes of three paths in 5.1 s of CPU, 3.3 s before (`gen.py 400000 50`, a synthetic log of 50 sandboxes).
 

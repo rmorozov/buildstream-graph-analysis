@@ -12,10 +12,12 @@ import subprocess
 
 import pytest
 
+from bga import disclosure
 from tools import bst_native_build_tracer as tracer
 from tools.native_trace import prebuilt
 
 CC = shutil.which("cc") or shutil.which("gcc")
+HEADER_SUFFIXES = ("h", "hh", "hpp", "hxx", "h++", "H", "inc", "inl", "ipp", "tcc")
 STAGED = {
     f"/usr/{path}"
     for path in (
@@ -37,6 +39,7 @@ STAGED = {
         "lib",
         "bin",
         "var/tmp",
+        *(f"share/foo/a.{end}" for end in HEADER_SUFFIXES),
     )
 }
 
@@ -125,6 +128,10 @@ def test_a_real_consumer_reads_as_what_it_did(dep, tmp_path, command, classes, i
         (_ran(3, "/usr/bin/ld.bfd -o a", "/usr/bin/ld.bfd", "/usr/lib/libfoo.so.1.2"), {"shared_library_linked": 1}),
         (_ran(3, "x86_64-linux-gnu-ld -o a", "/x/ld", "/usr/lib/libfoo.a"), {"static_library_linked": 1}),
         (_ran(3, "ld.lld-18 -o a", "/x/lld", "/usr/include/libimpl.so"), {"shared_library_linked": 1}),
+        (_ran(3, "collect2 -o a", "/x/collect2", "/usr/lib/libfoo.so"), {"shared_library_linked": 1}),
+        (_ran(3, "mold -o a", "/x/mold", "/usr/lib/libfoo.so"), {"shared_library_linked": 1}),
+        (_ran(3, "gold -o a", "/x/gold", "/usr/lib/libfoo.so"), {"shared_library_linked": 1}),
+        (_ran(3, "tar c", "/x/tar", *(f"/usr/share/foo/a.{end}" for end in HEADER_SUFFIXES)), {"header": 10}),
         (_ran(3, "build -o a", "/x/build", "/usr/lib/libfoo.a"), {"other": 1}),
         (_ran(3, "cat ld", "/x/cat", "/usr/lib/libfoo.so"), {"other": 1}),
         (_ran(3, "ld a.o", "/x/ld", "/usr/lib/libfoo.so.debug"), {"other": 1}),
@@ -179,6 +186,8 @@ def test_two_sandboxes_of_one_element_add_up():
         (HEADER + _ran(4, "tar c", "/x/tar", "/usr/lib", dirfd=2), "2 opens under a directory of this dependency"),
         (HEADER + _ran(4, "tar c", "/x/tar", "/usr/lib/", dirfd=2), "2 opens under a directory of this dependency"),
         (HEADER + _ran(4, "tar c", "/x/tar", "/lib", dirfd=2), "2 opens under a directory of this dependency"),
+        (HEADER + _ran(4, "tar c", "/x/tar", "/usr", dirfd=2), "2 opens under a directory of this dependency"),
+        (HEADER + _start(4, "a") + _start(5, "b", inv="2"), "2 processes of this element ended"),
         # the spine's END is the kernel's; the hook of a killed process wrote none
         (
             HEADER + _start(4, "sh c") + _spine("START", 4, "sh c") + _spine("END", 4, "sh c", "exit=signal:9 "),
@@ -203,6 +212,8 @@ def test_two_sandboxes_of_one_element_add_up():
         "directory-fd",
         "directory-with-a-slash",
         "aliased-directory",
+        "a-directory-further-up",
+        "killed-in-two-sandboxes",
         "killed-under-the-spine",
         "killed-fork-child-under-the-spine",
         "killed-and-its-pid-used-again",
@@ -256,6 +267,19 @@ def test_a_dependency_of_headers_alone_has_no_implementation_to_doubt():
     staged = {"/usr", "/usr/include", "/usr/include/foo", "/usr/include/foo/foo.h"}
     log = _ran(3, "tar c", "/x/tar", "/usr", "/usr/include/foo/foo.h", dirfd=2)
     assert _row(log, staged=staged) == ({"directory": 1, "header": 1}, True, None)
+
+
+def test_a_relabelled_sandboxs_killed_process_counts_for_its_element():
+    killed = _start(4, "sh c", inv="7", element="unknown")
+    assert _row(HEADER + killed)[1:] == (True, None)
+    assert _row(HEADER + killed, overrides={"7": "app.bst"})[1] is False
+
+
+def test_an_anonymized_bundle_knows_every_key_of_the_row():
+    (row,) = _verdict(HEADER + _start(4, "sh c"))["used"]
+    keys = {f"opened_by_class.{name}" for name in row.pop("opened_by_class")} | set(row)
+    policy = disclosure.POLICIES["plane2/v4"]
+    assert {key for key in keys if f"declared_vs_used.used[].{key}" not in policy} == set()
 
 
 def test_the_text_report_counts_the_interface_only_edges():

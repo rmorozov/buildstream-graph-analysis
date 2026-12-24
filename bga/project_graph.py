@@ -268,7 +268,7 @@ class ProjectGraph:
             self.variables.get("bga-source-kinds"), os.path.join(self.root, "project.conf")
         )
         self.elements: dict[str, str] = {}
-        self.repositories: dict[str, set] = {}  # {element: each url its sources fetch}
+        self.repositories: dict[str, str] = {}  # {element: the url its first fetched source names}
         self.owners: dict[str, set] = {}
         nodes = {}
         for name in self._element_names():
@@ -663,7 +663,7 @@ class ProjectGraph:
             if not isinstance(source, dict) or not isinstance(source.get("kind"), str):
                 continue
             if isinstance(source.get("url"), str) and (fetched := resource_of_source(source, self._kind_map)[0]):
-                self.repositories.setdefault(name, set()).add(fetched["identity"])
+                self.repositories.setdefault(name, fetched["identity"])  # a later one is a submodule or a vendored part
             keying = keying_of(source["kind"], self._kind_map)
             if keying == "unknown" and self._has_path(source.get("path")):  # upper bound: it may read that path
                 source, keying = {**source, "kind": "local"}, "content"

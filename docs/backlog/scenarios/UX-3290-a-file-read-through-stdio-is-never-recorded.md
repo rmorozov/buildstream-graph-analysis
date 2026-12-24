@@ -68,7 +68,7 @@ first build         hung, rc 124; hung, rc 124
 this                loaded, rc 0; loaded, rc 0
 ```
 
-### Mutations verified red and reverted (15)
+### Mutations verified red and reverted (18)
 
 | # | mutation | failed |
 |---|---|---|
@@ -77,6 +77,7 @@ this                loaded, rc 0; loaded, rc 0
 | M10 | no collapse | 2 |
 | M11, M12 | two leading slashes kept, as `normpath` keeps them; a trailing one | 1; 1 |
 | M13..M15 | nothing resolved in the constructor; not `open`; not `fopen` | 2; 2; 2 |
+| M16..M18 | a fork child's window not placed; `errno` cleared; `__openat64_2`'s directory fd ignored | 1; 1; 1 |
 
 ### Deviation from the Required Fix
 

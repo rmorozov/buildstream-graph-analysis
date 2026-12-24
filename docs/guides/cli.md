@@ -1376,12 +1376,15 @@ this project's `y` when `x` stages this project.
 
 **Quiet couplings (`UX-1806`).** Ties that carry a change further than the
 element it was made for, in three shapes: a file several elements read, where
-one or two of them reach much further than the rest; a build tool edited more
-often than the element it helps build; an element that needs, at run time,
-another built from its own repository, as an interface split from its
-implementation does by mistake. Each is priced by replaying the window with
-that one tie cut and its wide side never moving again, so a saving is an upper
-bound and two do not add. A tie that saves little is named with the little it
+one or two of them reach elements the rest do not; a build tool, named under
+`build-depends:`, edited more often than the element it helps build; an element
+that needs, at run time, another whose first source is the same repository, as
+an interface split from its implementation does by mistake. A tool under a plain
+`depends:` is needed at run time too, so only the third shape can name it. Each
+is priced by replaying the window with
+that one tie cut: a file's widest readers get a copy that never moves again, and
+an edge stops carrying what came through it from further up as well. So a saving
+is an upper bound and two do not add. A tie that saves little is named with the little it
 saves: a bootstrap tool whose runtime twin is itself a build tool, for one. An
 edge is judged as written: one that passes through a stack is not followed.
 The text shows the top five; `-f json` has them all, with the ties no commit

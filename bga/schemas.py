@@ -1037,7 +1037,7 @@ _CHURN_HINTS = {
                 "shape": {
                     "description": "A shared file: elements read one file. A build tool: an element build-depends on "
                     "one edited more often than itself. The same source: an element needs, at run time, another "
-                    "built from its own repository."
+                    "whose first source is its own repository."
                 },
                 "paths": {"description": "Shared file: the file, or several with exactly the same readers."},
                 "sharers": {"description": "Shared file: the elements that read it."},
@@ -1051,7 +1051,8 @@ _CHURN_HINTS = {
                 },
                 "saved_builds": {
                     **_CHURN_COUNT,
-                    "description": "Re-keyed builds of those commits that the cut would have spared.",
+                    "description": "Re-keyed builds of the whole window that the cut would have spared: for an edge, "
+                    "of every commit that reached the dependency too.",
                 },
                 "reach": {
                     **_CHURN_COUNT,

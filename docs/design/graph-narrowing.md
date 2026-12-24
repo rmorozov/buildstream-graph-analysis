@@ -91,13 +91,20 @@ are build tools too, and re-key 984 elements where their bootstrap twins re-key
 | Tie | Changes | Reach | If cut | Builds saved of 443,985 |
 |---|---|---|---|---|
 | `include/linux.yml`, read by the kernel, bpf, perf and the config utilities | 46 | 262 | 87 | 7,877 (1.8%) |
-| `linux-headers` build-depends on `bootstrap/build/rsync` | 6 | 1,042 | 0 | 5,940 (1.3%) |
+| `python3-dbus-deviation` build-depends on `python3-sphinx` | 3 | 102 | 13 | 6,212 (1.4%) |
+| `linux-headers` build-depends on `bootstrap/build/rsync` | 6 | 1,042 | 0 | 5,948 (1.3%) |
 | `include/binutils-source.yml`, seven readers | 6 | 1,044 | 16 | 5,142 (1.2%) |
 | `include/rsync-source.yml`, two readers | 6 | 1,043 | 52 | 4,955 (1.1%) |
+| `include/cmake-source.yml`, two readers | 13 | 758 | 405 | 4,589 (1.0%) |
+| `include/llvm.yml`, two readers | 12 | 380 | 18 | 4,344 (1.0%) |
 | `include/python3.yml`, its two widest readers cut | 13 | 1,043 | 740 | 3,939 (0.9%) |
-| `include/pkg-config-source.yml`, two readers | 12 | 1,048 | 985 | 756 (0.2%) |
+| `include/pkg-config-source.yml`, two readers (38th) | 12 | 1,048 | 985 | 756 (0.2%) |
 
-A saving takes the wide side never to move again, so it is an upper bound.
+*Changes* are the tie's own: the file's, or those of the element depended on. An
+edge also stops what came through it from further up, so its saving can pass
+changes × reach: sphinx changed three times, and the python it is built with
+more often. A saving takes the wide side never to move again, so it is an upper
+bound.
 
 **Cold width is a different objective.** The one cold capture (126 elements,
 4 vCPU) has a critical path of 96.2% of its running time over 43 levels,
@@ -196,9 +203,8 @@ scorer is `UX-1815`.
 **The likely first move** on a project shaped like fdsdk is Decouple, because
 it is a policy change with no plugin, on the ties §1 prices: the kernel's
 include and the rsync under `linux-headers`. It is cheap, not large: no tie is
-worth 2% of the year's re-keyed builds. The build tools' 39.2% is mostly tools
-the whole project runs, which only Cutoff or a pinned version reaches (§1's
-−26.9%).
+worth 2% of the year's re-keyed builds. For the build tools' 39.2%, §1's cutoff
+over them bounds the saving at 26.9%; a pinned version is the other way.
 
 ## 5. Scale: the per-invocation tax
 

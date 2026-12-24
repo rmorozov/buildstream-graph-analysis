@@ -23,6 +23,7 @@ CALLS = [
     "__open64_2",
     "__openat_2",
     "__openat64_2",
+    "a-fork-childs-fopen",
     "__openat_2-at-a-directory-fd",
 ]
 READER = r"""
@@ -30,6 +31,7 @@ READER = r"""
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <sys/wait.h>
 #include <unistd.h>
 int __open_2(const char *, int);
 int __open64_2(const char *, int);
@@ -38,7 +40,7 @@ int __openat64_2(int, const char *, int);
 int main(int argc, char **argv) {
     char first[2] = {0};
     FILE *f = fopen(argv[1], "r");
-    int ok = argc == 11 && f != NULL && fread(first, 1, 1, f) == 1;
+    int ok = argc == 12 && f != NULL && fread(first, 1, 1, f) == 1;
     fclose(f);
     ok &= (f = fopen64(argv[2], "r")) != NULL;
     ok &= (f = freopen(argv[3], "r", f)) != NULL;
@@ -48,7 +50,15 @@ int main(int argc, char **argv) {
     ok &= __open64_2(argv[6], O_RDONLY) >= 0;
     ok &= __openat_2(AT_FDCWD, argv[7], O_RDONLY) >= 0;
     ok &= __openat64_2(AT_FDCWD, argv[8], O_RDONLY) >= 0;
-    ok &= __openat_2(open(argv[10], O_RDONLY), argv[9], O_RDONLY) >= 0;
+    if (fork() == 0) {
+        return fopen(argv[9], "r") == NULL;
+    }
+    int child = 1;
+    ok &= wait(&child) > 0 && child == 0;
+    ok &= __openat_2(open(argv[11], O_RDONLY), argv[10], O_RDONLY) >= 0;
+    ok &= __openat64_2(open(argv[11], O_RDONLY), argv[10], O_RDONLY) >= 0;
+    errno = EDOM;
+    ok &= (f = fopen(argv[1], "r")) != NULL && errno == EDOM;
     errno = 0;
     ok &= fopen("/nonexistent/bga", "r") == NULL && errno == ENOENT;
     return !ok;
@@ -83,7 +93,7 @@ def test_each_call_records_the_file_it_reads(hook, tmp_path):
     argv = [str(tmp_path / "reader"), *map(str, files[:-1]), files[-1].name, str(tmp_path)]
     app = _opened(hook, argv, tmp_path)["app.bst"]
     assert {call for call, file in zip(CALLS, files) if str(file) in app["paths"]} == set(CALLS[:-1])
-    assert app["dirfd"] == 1, "a name under a directory fd is counted, never joined to the cwd"
+    assert app["dirfd"] == 2, "a name under a directory fd is counted, never joined to the cwd"
     assert "/nonexistent/bga" in app["paths"]
 
 

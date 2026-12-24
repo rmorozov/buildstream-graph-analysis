@@ -9318,7 +9318,7 @@ def compute_declared_vs_used(
             "dependency that an include or an option adds is not compared. "
             "In a used row, interface_only says that headers and .pc files were "
             "all it opened, as far as opens show: a library the loader maps, a "
-            "dlopen and a stat or access probe are not recorded. A library or "
+            "dlopen, a stat or access probe and what a static binary reads are not recorded. A library or "
             "program counts under the first process to open it in a sandbox, so "
             "linked and run are at least what is said."
         ),

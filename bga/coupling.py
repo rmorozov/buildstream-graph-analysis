@@ -101,42 +101,107 @@ class _Window:
         """The build tools and the same-source dependencies whose edge, cut, would have re-keyed less."""
         project, rows = self.replay.project, []
         kinds, repositories = project.elements, project.repositories
+        cuts = _EdgeCuts(self.replay)
+        saved: Counter = Counter()
+        for hit, times in Counter(map(frozenset, self.hits)).items():
+            cuts.spared(hit, times, saved)
         for dependency in sorted(self.population):
-            bases = None
+            named = []
             for element in sorted({successor for successor, _ in self.successors[dependency]} & self.population):
                 if (dependency, element) in project.runtime:
-                    shape = SAME_SOURCE
-                    named = repositories.get(dependency, set()) & repositories.get(element, set())
-                else:
-                    shape = BUILD_TOOL
-                    named = is_building_kind(kinds[element]) and direct[dependency] > direct[element]
-                if not named:
-                    continue
-                if bases is None:  # what each of its commits re-keys without it, the same for every edge out of it
-                    at_each = self.by_element[dependency]
-                    bases = [self.replay.rekeyed(self.hits[at] - {dependency}) for at in at_each]
-                row = self._edge(dependency, element, bases)
-                if row is not None:
-                    row = {"shape": shape, "dependency": dependency, "element": element, **row}
-                    rows.append({**row, "element_commits": direct[element]})
+                    if dependency in repositories and repositories[dependency] == repositories.get(element):
+                        named.append((SAME_SOURCE, element))
+                elif is_building_kind(kinds[element]) and direct[dependency] > direct[element]:
+                    named.append((BUILD_TOOL, element))
+            if not named:
+                continue
+            reach, alone = self.replay.reach(dependency), cuts.spared({dependency}, 1, Counter())
+            for shape, element in named:
+                spared = alone[dependency, element]
+                if spared > 1:  # else it spares the element itself, which is what a dependency is for
+                    rows.append(
+                        {
+                            "shape": shape,
+                            "dependency": dependency,
+                            "element": element,
+                            "commits": len(self.by_element[dependency]),
+                            "element_commits": direct[element],
+                            "saved_builds": saved[dependency, element],
+                            "reach": reach,
+                            "reach_cut": reach - spared,
+                        }
+                    )
         return rows
 
-    def _edge(self, dependency: str, element: str, bases: list):
-        closure, mask = self.replay.closure, self.replay.mask
-        without = 0
-        for successor, how in self.successors[dependency]:
-            if successor != element:  # the graph is acyclic, so no other successor's reach goes through this edge
-                without |= closure.bits(successor) | (closure.bit(successor) if how == "build" else 0)
-        reach, reach_cut = _popcount(closure.bits(dependency) & mask), _popcount(without & mask)
-        if reach - reach_cut <= 1:  # it spares the element itself, which is what a dependency is for
-            return None
-        whole, left = self.replay.rekeyed({dependency}), (without | closure.bit(dependency)) & mask
-        return {
-            "commits": len(bases),
-            "saved_builds": sum(_popcount(base | whole) - _popcount(base | left) for base in bases),
-            "reach": reach,
-            "reach_cut": reach_cut,
-        }
+
+class _EdgeCuts:
+    """What each edge, cut alone, would have spared one change: every edge at once, from the change's dominators.
+
+    A change reaches an element through any edge and re-keys it through a build edge. With one predecessor reached, an
+    element is reached through that edge alone, and so is everything it dominates."""
+
+    def __init__(self, replay):
+        self.index = replay.closure._index  # topological: a predecessor's is the smaller
+        self.names = replay.closure._order
+        self.counted = set(replay.population)
+        before = defaultdict(set)
+        building = defaultdict(set)
+        self.after = defaultdict(set)
+        for predecessor, successor, how in replay.project.edges:
+            at, to = self.index[predecessor], self.index[successor]
+            before[to].add(at)
+            self.after[at].add(to)
+            if how == "build":
+                building[to].add(at)
+        self.before, self.building = dict(before), dict(building)
+
+    def spared(self, hit, times: int, into: Counter) -> Counter:
+        """Add `times` the builds each edge's cut spares a change of `hit` to `into`, by (dependency, element)."""
+        own = {self.index[name] for name in hit}
+        reached, waiting = set(own), list(own)
+        while waiting:
+            fresh = self.after.get(waiting.pop(), _NONE) - reached
+            reached |= fresh
+            waiting.extend(fresh)
+        order = sorted(reached)
+        above: dict[int, int] = {}  # each reached element's dominator; -1 is the change itself
+        weight: Counter = Counter()  # the re-keyed elements it alone dominates, then all under it
+        lone, lone_build = [], []
+        for at in order:
+            if at in own:
+                above[at] = -1
+                continue
+            through = self.before[at] & reached
+            above[at] = _meet(through, above)
+            if len(through) == 1:
+                lone.append((above[at], at))
+            building = self.building.get(at, _NONE) & reached
+            if building and self.names[at] in self.counted:
+                weight[_meet(building, above)] += 1
+                if len(building) == 1:
+                    lone_build.append((next(iter(building)), at))
+        for at in reversed(order):
+            weight[above[at]] += weight[at]
+        for edge in lone:
+            into[self.names[edge[0]], self.names[edge[1]]] += times * weight[edge[1]]
+        for edge in lone_build:
+            into[self.names[edge[0]], self.names[edge[1]]] += times
+        return into
+
+
+_NONE: frozenset = frozenset()
+
+
+def _meet(those: set, above: dict) -> int:
+    """The nearest common dominator of `those`."""
+    met, *rest = those
+    for other in rest:
+        while met != other:
+            if met > other:
+                met = above[met]
+            else:
+                other = above[other]
+    return met
 
 
 def _name(row: dict) -> str:

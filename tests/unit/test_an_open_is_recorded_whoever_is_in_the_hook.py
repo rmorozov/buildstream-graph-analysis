@@ -539,18 +539,7 @@ static void opens(int sig) {
     if (child > 0) waitpid(child, &status, 0);
     bad |= status;
 }
-static void *thread(void *arg) {
-    char path[] = "/no/a0";
-    stack_t above = {.ss_sp = room + (3 << 18), .ss_size = 1 << 18};
-    if (getenv("TOUCHING")) above = (stack_t){.ss_sp = room + (1 << 18), .ss_size = frame + 1200};
-    sigaltstack(&above, NULL);
-    for (calls = 0; path[5] < 'z'; path[5]++) open(path, O_RDONLY);
-    calls = -1;
-    fired |= at < 0;
-    return arg;
-}
-int main(int argc, char **argv) {
-    struct sigaction act = {.sa_handler = opens, .sa_flags = SA_ONSTACK};
+static void *thread(void *arg) { /* alone under the filter: libc's own calls trap too, and two handlers at once contend */
     struct sock_filter f[] = {
         BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, atoi(getenv("NR")), 0, 1),
@@ -558,6 +547,19 @@ int main(int argc, char **argv) {
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
     };
     struct sock_fprog all = {4, f};
+    char path[] = "/no/a0";
+    stack_t above = {.ss_sp = room + (3 << 18), .ss_size = 1 << 18};
+    if (getenv("TOUCHING")) above = (stack_t){.ss_sp = room + (1 << 18), .ss_size = frame + 1200};
+    sigaltstack(&above, NULL);
+    prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
+    if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &all)) return bad = 1, arg;
+    for (calls = 0; path[5] < 'z'; path[5]++) open(path, O_RDONLY);
+    calls = -1;
+    fired |= at < 0;
+    return arg;
+}
+int main(int argc, char **argv) {
+    struct sigaction act = {.sa_handler = opens, .sa_flags = SA_ONSTACK};
     pthread_attr_t attr;
     pthread_t made;
     at = atoi(getenv("AT"));
@@ -569,8 +571,6 @@ int main(int argc, char **argv) {
     sigaltstack(&(stack_t){.ss_flags = SS_DISABLE}, NULL);
     sigaction(SIGUSR1, &act, NULL);
     sigaction(SIGSYS, &act, NULL);
-    prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
-    if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &all)) return 99;
     pthread_attr_init(&attr);
     pthread_attr_setstack(&attr, room, 1 << 18);
     pthread_create(&made, &attr, thread, NULL);

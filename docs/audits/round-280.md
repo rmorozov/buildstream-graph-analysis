@@ -43,6 +43,8 @@ filter must allow. A new relative path costs 0.4 us more, an absolute one 0.1.
 - **The hook's own tests**: 145 files; the runs found two tests that read the hook's calls (`close(-1)`, one descriptor more).
 - **CI** ran that file 30 times under load and met an old race in its helper, once: `_kill_at` wrote a kill down after the send, so
   a target's end read 16 us before its kill. Written before it now; with 50 ms put after the send the old order is red, the new green.
+  Then a new cell of this round's own, once: its main thread was under the filter too, where libc's own `rt_sigprocmask` traps, and
+  two handlers that open at once end the program on main as well (300 us put in the append: 299 of 300 on both). Its thread alone is now.
 - **Mutations**: 43, all red but one that nothing claims (libc's `snprintf` in END, outside a small stack).
 
 ## Agents
@@ -65,3 +67,4 @@ filter must allow. A new relative path costs 0.4 us more, an absolute one 0.1.
 - low · `tools/native_trace/hook.c` · identity · three processes on one storage refuse each other's blocks and relative opens, said by `dropped` · `61 to 161 of 6,000 paths, main 1,361 to 2,948 unsaid`
 - low · `tools/native_trace/hook.c` · unrun-mode · a fork child's first open under a filter that traps `kcmp` or `mmap`, with a handler that opens a file, is killed, on main too · `trap 312 abs 0 fork: exit 159`
 - low · `tools/native_trace/hook.c` · unrun-mode · a program that owns `strstr`, `getenv` or another libc name the hook's constructor calls, and readies it in a constructor of its own, dies at start, on main too · `tramp.py: exit 132 for 9 names, main 132`
+- low · `tools/native_trace/hook.c` · unrun-mode · a filter that allows `close` and kills `close(-1)` alone ends the program at END, for the hook asks that before each block; kept, for it is what keeps a trapped `close` from leaking (Codex, #502) · `exit 159, main 0`

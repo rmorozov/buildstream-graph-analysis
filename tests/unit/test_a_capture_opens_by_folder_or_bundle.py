@@ -69,6 +69,7 @@ def captures(tmp_path_factory):
         main(["gen-synthetic", "--store", str(store)])
     first, second = run_store.list_runs(str(store))
     shutil.copytree(first, root / "A")
+    (root / "A" / run_store.PLANE2_NAME).unlink()  # A is the capture without a Plane 2 report
     shutil.copytree(second, root / "B")
     (root / "P").mkdir()
     shutil.copytree(os.path.join(MACRO_MICRO, "run"), root / "P" / "run")

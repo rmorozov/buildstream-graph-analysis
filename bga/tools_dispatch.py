@@ -121,7 +121,7 @@ TOOL_ALIASES: dict[str, tuple[str, str]] = {
     ),
     "doctor": (
         "tools.bga_doctor",
-        "Check this machine can capture at all",
+        "Say what can be done here, and check the machine",
     ),
     "baseline": (
         "tools.bst_baseline_set",
@@ -132,7 +132,7 @@ TOOL_ALIASES: dict[str, tuple[str, str]] = {
 
 START_HERE = (
     "Start here:\n"
-    "  bga doctor .                          can this machine capture at all?\n"
+    "  bga doctor .                          what can I do here: read, capture, both?\n"
     "  bga snapshot -- bst build TARGET      capture, analyze and compare\n"
     "  bga view                              the report, in a browser\n"
 )

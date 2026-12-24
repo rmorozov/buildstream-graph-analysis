@@ -14,7 +14,7 @@ from .sources import keying_of, resource_of_source, resources_from_element
 from .tools_dispatch import _import_tool
 
 _DIRECTIVES = frozenset({"(<)", "(>)", "(=)"})
-_UNBUILT_KINDS = frozenset({"junction", "link"})
+UNBUILT_KINDS = frozenset({"junction", "link"})
 _DEPENDS = (("depends", "all"), ("build-depends", "build"), ("runtime-depends", "runtime"))
 # Far past any real project, and each refusal is named: the input is untrusted.
 _MAX_YAML_DEPTH = 64
@@ -264,15 +264,15 @@ class ProjectGraph:
             self._name("include", "project.conf", str(refused))
         self.conf_files = {alias for path in included for alias in self._aliases(path)}
         self.variables = _mapping(composed.get("variables"))
+        self.url_aliases = {str(k): v for k, v in _mapping(composed.get("aliases")).items() if isinstance(v, str)}
         self._kind_map = _import_tool("tools.bst_extract_run").parse_source_kind_map(
             self.variables.get("bga-source-kinds"), os.path.join(self.root, "project.conf")
         )
         self.elements: dict[str, str] = {}
+        self.sources: dict[str, list] = {}  # {element: its `sources:`, includes and conditions composed}
         self.repositories: dict[str, str] = {}  # {element: the url its first fetched source names}
         self.owners: dict[str, set] = {}
-        nodes = {}
-        for name in self._element_names():
-            nodes[name] = self._element(name)
+        nodes = {name: self._element(name) for name in self._element_names()}
         if not nodes:
             raise ProjectError(f"no .bst files under {os.path.join(self.root, self.element_path)}.")
         self.edges: list[tuple] = []
@@ -283,11 +283,14 @@ class ProjectGraph:
             if self.elements[n] == "link"
         }
         self._referenced: dict[str, set] = {}  # junction: {(consumer, element behind it)}
+        self._read_edges(nodes)
+        self.plugin_paths = self._plugin_paths(composed)
+
+    def _read_edges(self, nodes: dict) -> None:
         for name, node in nodes.items():
             self._edges_of(name, node)
         for junction, refs in self._referenced.items():
             self._own_referenced(junction, refs)
-        self.plugin_paths = self._plugin_paths(composed)
 
     @property
     def unreadable(self) -> list[dict]:
@@ -296,7 +299,7 @@ class ProjectGraph:
     @property
     def population(self) -> list[str]:
         """Every element that builds or assembles: a junction or a link does neither."""
-        return sorted(n for n, kind in self.elements.items() if kind not in _UNBUILT_KINDS)
+        return sorted(n for n, kind in self.elements.items() if kind not in UNBUILT_KINDS)
 
     def fed_by(self, files) -> set:
         """The elements a changed file feeds, by the file itself or a directory above it."""
@@ -658,6 +661,7 @@ class ProjectGraph:
         kind = node.get("kind")
         kind = kind if isinstance(kind, str) else "unknown"
         self.elements[name] = kind
+        self.sources[name] = [source for source in flat(node.get("sources")) if isinstance(source, dict)]
         stanzas = []
         for source in flat(node.get("sources")):
             if not isinstance(source, dict) or not isinstance(source.get("kind"), str):

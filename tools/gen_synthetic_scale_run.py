@@ -529,9 +529,21 @@ def _plant_store(output, args):
                 out.write(_workload_records(placement, durations, started, elements, workload_rng))
             else:
                 out.write(_plane2_records(placement, durations, started, rng))
+        _write_plane2_report(snapshot)
         planted.append(snapshot)
     (output / ".bga" / "tmp").mkdir(exist_ok=True)
     return planted
+
+
+def _write_plane2_report(snapshot):
+    """`UX-3452`: the report and its sidecar a capture leaves beside the raw log, folded by the capture's own reader."""
+    from bga.run_store import PLANE2_NAME, RESOURCE_NAME, write_resource_profile
+
+    from .bst_native_build_tracer import load_and_summarize
+
+    report = load_and_summarize(str(snapshot / "plane2.log.gz"), plane1_log_path=str(snapshot / "build.log"))
+    (snapshot / PLANE2_NAME).write_text(json.dumps(report, indent=2))
+    write_resource_profile(str(snapshot / RESOURCE_NAME), report)
 
 
 def _write_sources(directory, elements):
@@ -591,8 +603,8 @@ def main():
         action="store_true",
         help="UX-330: plant a whole store rather than one run directory - "
         "a project root, two snapshots, and per snapshot the wrapped "
-        "log and Plane 2 records that `timeline` and `capture report` "
-        "need. This is the no-BuildStream seed the README's quick "
+        "log, the Plane 2 records and the report made from them, so "
+        "every command that reads a capture answers. This is the no-BuildStream seed the README's quick "
         "start points at; it defaults to a small graph, because a "
         "seed is for reading.",
     )
@@ -631,6 +643,7 @@ def main():
         print("  bga snapshot --list          # the two runs, newest first")
         print("  bga analyze @last            # the report")
         print("  bga compare @prev @last      # what moved between them")
+        print("  bga correlate @last          # what ran inside the elements that cost the most")
         print("  bga view @last               # the same report, in a browser")
         print("  bga timeline @last -o t.gz   # both planes, one trace")
         return

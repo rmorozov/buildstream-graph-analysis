@@ -301,3 +301,37 @@ class TestAGzippedRawLogIsARawLog:
 
 if __name__ == "__main__":  # pragma: no cover
     raise SystemExit(pytest.main([__file__, "-v"]))
+
+
+class TestTheSeedAnswersEveryReader:
+    """UX-3452: the seed is "one command for the whole tool", so no command that reads a capture refuses on it."""
+
+    def test_correlate_joins_the_two_planes(self, seed):
+        for run in ("@last", "@prev"):
+            assert "Joined 12 elements" in _bga("correlate", run, cwd=seed).stdout
+
+    def test_every_command_that_needs_only_a_capture_answers(self, seed, tmp_path):
+        from bga.needs import NEEDS, READ
+
+        extra = {
+            "view": ["--export", str(tmp_path / "v.html")],
+            "timeline": ["-o", str(tmp_path / "t.gz")],
+            "rebuild-set": None,  # takes a change, not a capture alone
+            "cross-check": None,  # takes an analysis beside the capture
+            "bundle": None,
+            "blast": None,
+        }
+        read = [name for name, (group, _need) in NEEDS.items() if group == READ and extra.get(name, []) is not None]
+        assert len(read) >= 10, read
+        for name in read:
+            _bga(name, "@last", *extra.get(name, []), cwd=seed)
+        _bga("blast", "layer02/mod001.bst", "@last", cwd=seed)
+        _bga("bundle", "--export", "@last", "--out", str(tmp_path / "b.tgz"), cwd=seed)
+
+    def test_the_report_is_the_one_capture_report_makes(self, seed):
+        newest = sorted((seed / ".bga" / "runs").iterdir())[-1]
+        made = _bga(
+            "capture", "report", str(newest / "plane2.log.gz"), "--json", "--plane1-log", str(newest / "build.log")
+        )
+        assert json.loads(made.stdout) == json.loads((newest / "plane2.json").read_text(encoding="utf-8"))
+        assert (newest / "plane2-resource.json").is_file()

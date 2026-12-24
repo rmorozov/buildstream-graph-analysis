@@ -28,7 +28,7 @@ Mutation:  the reason gone; `moved` for every reason
 Class:     product
 Invariant: END's window words are all there, or END says why not
 Proof:     "why is there no window?" - the branch that refused it
-Split:     one track, with UX-3100
+Split:     one track, with UX-3101
 Question:  none
 ```
 

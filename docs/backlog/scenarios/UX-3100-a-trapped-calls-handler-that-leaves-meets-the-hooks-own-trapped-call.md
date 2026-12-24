@@ -1,8 +1,8 @@
 # UX-3100: a trapped call's handler that leaves meets the hook's own trapped call
 
-**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 280's design pass, 2026-12-23, pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 280's design pass, 2026-12-23, pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** `tests/unit/test_a_traps_handler_that_leaves_keeps_its_exit.py`
+**Guard:** none — open; the Acceptance Test names the guard to write
 
 **Invariant:** the hook never changes the exit of the program it watches.
 
@@ -14,44 +14,19 @@ a trap it has a handler for: exit 159 for 161, with `--trace-opens` off too. `UX
 question about the handler, one about the filter and an unblocked SIGSYS each ended a program that main does not
 (its Attacks 14 and 17 to 20).
 
+A fork child that opens only in such a handler and exits there loses its paths too, and with no sandbox table nothing says so (from `UX-3102`).
+
 ## Decision
 
-For this row and `UX-3102`: one cause, that the hook cannot tell a trap's handler from the other ways into its own calls.
+None yet. Round 286 built three designs and took the last one out of its pull request after eight breaker passes and 22 new Highs:
 
-```text
-Amended:   v3. v1 wrapped `sigaction` and `signal` and ended or changed programs six ways (Attacks 1, 2, 5, 7, 8). v2 read any stack and asked
-           the kernel which pages it may read: five Highs (11 to 16). v3 reads the main thread's stack alone and asks nothing for it.
-Route:     1. The kernel lays the frame of the interrupted code above every frame of its handler. The hook looks for it from where the program called it,
-              16 KiB at most, and on the main thread's stack alone: its end is AT_EXECFN's, read once from `/proc/self/auxv`, and all of it is
-              there to read. On another stack nothing is read and all is as on main.
-           2. Leaving (`_exit`, exit, exec) and a first window: a frame of a trapped call that END, a block or a new window makes too, with
-              SIGSYS blocked now, whose siginfo says a filter's trap, or since which SIGSYS alone was blocked, is this trap's. Then no END, or no
-              block and the loss is said through the table. The mask is asked for below such a frame alone.
-           3. Only a frame that is there changes what the hook does; that none is there proves nothing (Attacks 20, 27 to 29), so a block that finds another
-              goes one deeper as on main, on every stack. Past that it waits for the word, some 25 ms in the life of a process and its fork children,
-              before it is refused: another process's soon goes (`UX-3102`).
-           4. One page that the constructor maps and fork children share holds what is left of that wait and, without a table, a child's loss, which
-              the next block says; none is written for it alone (`UX-3102`).
-Rejected:  v1, v2; a jump known by the absence of a frame (`UX-3103`); a question about the handler or the filter (`UX-3010`, Attacks 17 to 20, and 3 here); interposing `syscall`
-Files:     tools/native_trace/hook.c, tests/unit/test_a_traps_handler_that_leaves_keeps_its_exit.py, docs/design/areas/tools-native_trace.md
-Size:      ~200 lines of C, ~400 of tests
-Guard:     tests/unit/test_a_traps_handler_that_leaves_keeps_its_exit.py: five calls, four ways to leave, four ways to install, opens on and off,
-           two windows, against the same program with no hook; traps within traps; three sharers; a child without a table
-Mutation:  in the Outcome
-Class:     product
-Invariant: a program ends as it does without the hook, or as it did with the hook of main; a path it opened is in the log, or the log says one was lost
-Proof:     "am I in a trap's handler?" - the siginfo and registers the kernel saved on this stack, and the mask now against the mask saved.
-           "may this be read?" - the kernel's own end of the main stack. "would one more trap end the program?" - the thread's mask, from the kernel.
-Residual:  as on main: a handler on another stack than the main thread's, one more than 16 KiB below its frame, one that rewrites the saved
-             registers, one with neither SA_SIGINFO nor an empty `sa_mask`; a trap of `getpid`, `newfstatat` or `rt_sigpending`, made before
-             the question or not known to it, or of `rt_sigprocmask` without SA_SIGINFO; a stack deeper than 32 MiB; a filter that traps several of the hook's calls; a jump that
-             keeps SIGSYS blocked, or from ever deeper frames (`UX-3103`); an alternate stack above its thread's (`UX-3104`). New: a program that puts a guard page inside its own
-             `main`'s frame, within 16 KiB above a coroutine that calls `_exit`, dies of the reading (Attack 12).
-             A program whose own filter traps a call END makes, but not END's arguments, may leave no END, unsaid, where main leaves one
-             (Attacks 21 to 23); its exit is its own. Without a table a child's loss after its family's last block is unsaid (on main that child dies).
-Split:     one track, the session's own: hook.c is one function family
-Question:  none
-```
+- v1 wrapped `sigaction` and `signal`; v2 read any stack and asked the kernel which pages it may read.
+- v3 looked on the main thread's stack alone, within 16 KiB, for the frame the kernel saves below a handler, read which call was trapped
+  and whether SIGSYS was blocked since, and then wrote no END or window. It cured 124 of 2,592 cells and made none of those worse, but a
+  call that returned 0 looks like a trapped `read`, so the hook asked for the mask, or refused a window, below any signal (Attack 34).
+
+What a next design has to meet: only evidence that is there may change what the hook does; no call, and no block, where main makes none; no path
+kept by main goes missing unsaid (Attacks 35, 36); no memory is read that a program may have taken away (Attack 12).
 
 ## Attacks
 
@@ -109,6 +84,16 @@ Seventh pass, on that answer: one new High.
 
 33. High · identity · new · The process that writes END made a block for a child's loss, by a `writev` its filter forbids: 159 in three cells. A: Attack 30's, as it stands now.
 
+Eighth pass, on what changed after it: one new High, one Medium. The answer to all three is that v3 is taken out. (37 to 40
+are in `UX-3101` and `UX-3102`.)
+
+34. High · unrun-mode · new · A call that returned 0 has `read`'s number: below any signal a new window asked for the mask, where main asks
+   nothing: SIGSYS for 7 under a filter that kills or traps that; 46 of 1,296 cells of a fork child's first open in a handler.
+35. Medium · signal · new · The same refused a new window the hook could have written, with no filter at all: the path lost, said by `dropped`, or
+   unsaid where the handler leaves by `_exit`.
+36. Medium · signal · new · A filter that traps `openat` or `writev` by an argument the hook never passes: a child's path lost unsaid, 12 cells, in
+   the seventh pass's code too. Main logs it.
+
 Lows, all gone with v1 but the last two: 64 bytes of the signal stack, one more frame in `backtrace`, `siginterrupt`; `sched=` is for a
 process alone (`UX-3084`); a kernel that does not account is asked once, not eight times.
 
@@ -128,43 +113,5 @@ A filter that kills (`UX-3013`).
 
 ## Acceptance Test
 
-For each of the five calls, opens on and off, a handler that leaves with 161 does; `UX-3010`'s 1,136 cells stay no worse than main.
-
-## Outcome (round 286, 2026-12-24) — 🟢 Done
-
-**Premise:** held. The hook now knows a trap's handler, on the main thread's stack, by the frame the kernel left there.
-
-### The gap and the close, measured
-
-```text
-five calls x four ways to leave x four installs x opens on, off    main                 here
-exit 161 kept, whole window                                        SIGSYS in 9 of 10    all, but as bare for an open in a trapped openat
-2,592 cells of a handler's own calls (`cells.py`)                  -                    0 worse, 0 lose more, 124 end better
-children that lose a path in the handler, `y kids 8`               exit 100             exit 0, the loss said
-start and end of a process, us, bare 1,169                         1,576                1,538
-```
-
-The Decision went back twice and was narrowed four times: 33 attacks, 21 new Highs, all but one residual answered. What held in the end is a rule: a
-frame that is there may change what the hook does, one that is missing never may.
-
-### Mutations verified red and reverted
-
-| mutation | reddened |
-|---|---|
-| no frame found; `_exit`, exit or the window does not ask | `test_a_handler_that_leaves_keeps_its_exit`, 4 to 12 cells |
-| the siginfo not read; SIGSYS alone not read | the same, 10 and 12 |
-| an open in the handler tries a block | the same, 2 |
-| every call is taken for the hook's | `test_a_handler_of_a_trap_the_hook_never_meets_is_logged` |
-| any mask will do | `test_a_signals_handler_that_leaves_has_its_end` |
-| the mask not asked for; a sent SIGSYS taken for a trap | `test_a_sigsys_that_ends_nothing_has_its_end` |
-| the mask always asked for; asked over a creator's window | `test_a_process_that_leaves_is_not_asked_for_its_mask` |
-| the loss unsaid | `test_a_block_the_handler_could_not_write_is_said` |
-| a found block's word cleared | `test_a_trapped_block_a_timers_block_interrupted_ends_no_program` |
-| deeper without end; no end to the wait | `test_traps_within_traps_on_the_main_stack_end`, 4 each |
-| one above the found block is one deeper | `test_a_trap_that_is_over_refuses_nothing[jumps]`, 2 |
-| the calls of a new window not known | `test_a_child_that_opens_only_in_a_traps_handler_is_said`, 2 a call |
-
-Green, so held by the breaker's programs alone: the question before a snapshot of another's window, the shared mark put back after a refused
-write, the loader's own base in `_r_debug`.
-
-**Deviation:** `UX-3103` and `UX-3104` were to close with it and stay open: each cure read a missing frame, or a block above, as proof. The verifier's `getpid`, `newfstatat` and `rt_sigpending` are residuals, as on main.
+For each of the five calls, opens on and off, a handler that leaves with 161 does; `UX-3010`'s 1,136 cells and a fork
+child's first open in a signal's handler stay no worse than main; a child without a table has its loss said.

@@ -1,11 +1,11 @@
-# Round 286 - the recording hook no longer hangs or ends a program that shares its storage or traps its own calls
+# Round 286 - two processes on one storage no longer hang in the recording hook at their first opens
 
-Run on 2026-12-24 on `claude/project-thread-i2onsc`, base main `b52d00810`. Lane K2 of the batch Ruslan chose on 2026-12-24: the
+Run on 2026-12-24 on `claude/project-thread-i2onsc`, first on main `b52d00810`. Lane K2 of the batch Ruslan chose on 2026-12-24: the
 six rows round 280 and CI left open in `tools/native_trace/hook.c`.
 
 ```text
-closed        UX-3084, UX-3100, UX-3101 (Medium), UX-3102 (Low)
-open still    UX-3103, UX-3104 (Low): their cures were built, attacked and taken back
+closed        UX-3084, UX-3101 (Medium)
+open still    UX-3100 (Medium), UX-3102, UX-3103, UX-3104 (Low): their cures were built, attacked and taken back
 filed         none
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
@@ -16,41 +16,41 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 
 ```text
                                                                main               here
-two processes on one storage, first opens at once              14, 15 of 600 hung 0 of 1,000 hung
-a handler of its own trapped call that calls `_exit(161)`      SIGSYS             161
-three sharers, 2,000 relative opens each                       126 refused        0
-2,592 cells of a trapping filter's handler                     -                  0 worse, 124 end better
-start and end of a process, bare 1,169 us                      1,576              1,538
+two processes on one storage, first opens at once              22 of 600 hung     0 of 2,600 hung
+the same under filters whose handler opens too                 40 hung            0 of 1,290
+6,561 cells of filters, handlers and inherited filters         -                  0 worse
+CPU of `/bin/true`, median, opens on / off                     1,784 / 1,776 us   1,834 / 1,767 us
 ```
 
-For a user: a build step that starts processes by a raw `clone`, or has a seccomp filter of its own, ends under a trace as it does without
-one, and is no longer called untrusted for reads that nothing stopped. An END with no scheduler words says why.
+For a user: a build step that starts two processes by a raw `clone` on one storage ends under a trace. An END with no scheduler words says why,
+`sched=`. A process waits only when another is in the hook's own lookup, which happens at the first call of a name.
 
-One new risk is accepted and written in `UX-3100`: a program that puts a guard page inside its own `main`'s frame, within 16 KiB above a
-coroutine that calls `_exit`, dies of the hook's reading (graded High; main does not). No real program is known to do so.
+Limit, a Low: a program that opens, raises, jumps or forks inside a `dlsym` of its own, under a deadline of 12 ms that ends it, meets it here
+and not on main, for the wait can take 25 ms once (`UX-3101`, Attack 42). No real program is known to do so.
 
 ## The gates
 
-- **Design**: v1 stood between a program and its signal handlers and went back after eight new Highs; v2 read any stack and asked the
-  kernel about pages, and went back after six. v3 reads the main thread's stack alone.
-- **Code**: five more breaker passes, 1, 2, 2, 1 and 1 new Highs, none left open. All seven came from the cures of the two Lows left open and
-  from a write made for another process's loss: a missing frame, or a block found above, was read as proof. What stays acts on a frame
-  that is there. The last answer took a write out; the pass's own programs read it, not an eighth pass.
-- **Guards**: the auditor doubted seven; one had come to read nothing and is rewritten, the others are answered in `UX-3100`'s table or by a mutation.
-- **Verifier**: one High that no pass and no test had met: bga's own reader stopped at the new word `sched=` and lost the command after it.
-- **The hook's own tests**: 103 files, 4,188 passed and 3 failed before the last answers: two lists that name the hook's calls, updated, and
-  `test_a_makefiles_own_width_under_a_relay_is_an_escape_at_its_observed_peak`, which read 16 for 15 beside a mutation run and passes alone.
-- **Mutations**: 31, all red. Three branches that no guard forces are named in `UX-3100`'s Outcome.
+- **Attacks**: twelve passes, 26 new Highs. Seven were spent on `UX-3100`, which read signal frames; the eighth found its last form asking for the
+  mask where main asks nothing, and it came out. The ninth broke the constructor's lookups (`UX-3101`) and a new depth rule (`UX-3102`). Both
+  were rebuilt as main's own code after a bounded wait. The tenth and eleventh showed that a wait turns what main refuses into what main does, and
+  `UX-3102` came out. The twelfth, on the exact file that lands, found none.
+- **The rule that held**: the hook does what main's does, and may only wait before it; where main would refuse, not even that.
+- **Mutations**: 4 of `UX-3101`'s, all red; `UX-3084`'s are in its Outcome.
+- **Verifier** and **guard-auditor** read the head of the seventh pass. The verifier's High, bga's reader stopped at `sched=`, is cured and
+  guarded, and pass eight held it: 20,000 shuffled lines, two parsers.
+- **The hook's own tests**: 103 files on the final code, 4,162 passed, 38 skipped.
 
 ## Agents
 
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |
 |---|---|---|---|---|---|---|---|---|
-| breaker | opus-5-6 | high | UX-3100 | a design pass and six code passes: 21 new Highs, two designs dropped, one residual | 653k | 71 | 85.2 m | $7.86 |
+| breaker | opus-5-6 | high | UX-3100 | a design pass and six code passes: 21 new Highs, two designs dropped | 653k | 71 | 85.2 m | $7.86 |
 | guard-auditor | haiku-5-5 | high | UX-3100 | seven doubtful guards, one rewritten | 145k | 32 | 9.5 m | $0.22 |
 | verifier | opus-5-6 | medium | UX-3100 | one High in the log's reader, four Mediums | 288k | 31 | 19.6 m | $2.20 |
-| session | opus-5-6 | unknown | UX-3100 | four rows built, falsified and closed | 633k | 158 | 111 m | $14.18 |
+| breaker | opus-5-6 | high | UX-3100, UX-3101, UX-3102 | five more passes, each on the answer to the last: 1, 2, 1, 1 and 0 new Highs; two cures taken out, the third held | 511k | 88 | 67.8 m | $5.75 |
+| session | opus-5-6 | unknown | UX-3084, UX-3100..UX-3102 | two rows built, falsified and closed; two more built and taken out | 972k | 268 | 204.6 m | $21.52 |
 
 ## Breaker Lows
 
 - low · `tools/native_trace/hook.c` · unrun-mode · a program started through the loader by name keeps `UX-3101`'s race, on main too · `ld-linux-x86-64.so.2 ./y sharers 2 0: 4 of 40 hung, main 4`
+- low · `tools/native_trace/hook.c` · ordering · one CPU, a thread of FIFO 10 in the program's own `dlsym`: one of FIFO 20 that opens waits 24 ms once, not on main · `lat: 24 ms, main 0.0, 3 of 3`

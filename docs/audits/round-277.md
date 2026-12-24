@@ -7,21 +7,26 @@ Run on 2026-12-23 on `claude/project-thread-8bja2g` and the lanes' own branches,
 closed        UX-3080 (the doctor's gate is written while the doctor starts), UX-3085 (a slow
               daemon stop no longer refuses the export)
 filed         UX-3080, UX-3081, UX-3082, UX-3083 (a Low, second sighting of its file and class),
-              UX-3084, UX-3085
+              UX-3084, UX-3085, UX-3086, UX-2965 (lane S)
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
 ## The reading
 
-Merged, each at the head its CI and Codex had read: 488, 491, 485, 484, 497, 495, 498, 493, 489 and 501. 484, 485, 489, 491 and 497
-had Ruslan's yes. 485's one red was `UX-3080`; the job passed on a second run of the same head. 485, 491, 484 and 489's head of that
+Merged, each at the head its CI and Codex had read: 488, 491, 485, 484, 497, 495, 498, 493, 489, 501, 494 and 496.
+484, 485, 489, 491, 496 and 497 had Ruslan's yes. 485's one red was `UX-3080`; the job passed on a second run of the same head. 485, 491, 484 and 489's head of that
 hour were joined here first: the 17 test files they touch passed.
 
 Reds of the evening, none a fault of the merged code: two signal tests that measured their own clock (501); `UX-3085`, an allowlist
 that lacked a phase; and two tests put right here. `UX-2760`'s ten seconds (`suite (4)` on 496 and on 500) read a token that a stalled
 host let rest as the end of them; such a try is now told by the byte it lowers, and made again. `UX-2354`'s seeded walk sent its Ctrl-C
 by a timer, which a stalled host let land in pytest itself: the worker died and 9,494 tests of main's 3.13 job read a broken coverage
-file (job 159035848492). It is now sent from inside the join. Review 62 ran here and landed in 489, whose rows passed the bound of 25.
+file (job 159035848492). It is now sent from inside the join.
+
+496 met three more, all in tests: a second Ctrl-C that a helper thread took late (`UX-2964`), a `print` inside a signal handler, and a
+vault read up to 2.7 ms before the relay's last token came home (0 of 4,000 lost, main the same). The storm's `-> -2` is a real fault,
+small and older: `UX-2965`. Review 63 stands at 1,861 closed rows, so the pull requests still open stay inside the bound;
+review 62 ran here too and landed in 489, whose rows had passed it.
 
 ## The gates
 
@@ -44,4 +49,5 @@ file (job 159035848492). It is now sent from inside the join. Review 62 ran here
 | breaker | opus-5-6 | high | UX-2758 | 496, 492 and 499 joined: one Medium, in 496 alone | 190k | 45 | 18.8 m | $2.64 |
 | breaker | opus-5-6 | high | UX-2758 | 496's fix, joined with 499, 492, 489 and 501: four Lows, all on main | 438k | 54 | 43.7 m | $4.09 |
 | general-purpose | sonnet-5-6 | unknown | UX-2900 | review 62: five statements fixed | 164k | 29 | 4.4 m | $0.78 |
-| session | opus-5-6 | unknown | UX-3080 | ten pull requests merged, six rows filed, two closed; read at 23:45Z | 488k | 348 | 294.3 m | $14.67 |
+| general-purpose | sonnet-5-6 | unknown | UX-2758 | review 63: five statements fixed | 188k | 27 | 3.3 m | $0.89 |
+| session | opus-5-6 | unknown | UX-3080 | twelve pull requests merged, seven rows filed, two closed; read at 02:05Z | 618k | 489 | 437.6 m | $20.46 |

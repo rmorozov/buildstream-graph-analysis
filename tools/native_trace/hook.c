@@ -53,7 +53,7 @@
  * reaped). See append_rusage.
  *
  * UX-46: when BST_TRACE_OPENS is set, this hook additionally interposes
- * open/openat and records the absolute paths a process read, emitting
+ * open/openat and stdio's fopen/freopen, and records the absolute paths a process read, emitting
  * them as OPEN lines at exit. That is what makes "which of this
  * element's declared build dependencies did its sandbox never touch?"
  * answerable - BuildStream stages every dependency into one shared
@@ -79,6 +79,7 @@
 #include <errno.h>
 #include <limits.h>
 #include <stdarg.h>
+#include <stdio.h>
 #include <stdatomic.h>
 #include <string.h>
 #include <fcntl.h>
@@ -608,6 +609,32 @@ int openat64(int dirfd, const char *path, int flags, ...) {
     record_openat(dirfd, path, CALLED_AT);
     return g_real_openat64(dirfd, path, flags, mode);
 }
+
+/* UX-3290: glibc's stdio and its fortified opens reach the kernel without the PLT, so each public name is wrapped.
+ * C++ streams, cmake, ninja, pkg-config and bfd's ld read through `fopen`. */
+#define FORWARD(result, failed, name, types, args, dirfd, path)                                                         \
+    result name types {                                                                                                \
+        static result(*real) types = NULL;                                                                             \
+        if (real == NULL) {                                                                                            \
+            real = (result(*) types)resolve(#name);                                                                    \
+            if (real == NULL) {                                                                                        \
+                errno = ENOSYS;                                                                                        \
+                return failed;                                                                                         \
+            }                                                                                                          \
+        }                                                                                                              \
+        place_window(CALLED_AT);                                                                                       \
+        record_openat(dirfd, path, CALLED_AT);                                                                         \
+        return real args;                                                                                              \
+    }
+
+FORWARD(FILE *, NULL, fopen, (const char *path, const char *mode), (path, mode), AT_FDCWD, path)
+FORWARD(FILE *, NULL, fopen64, (const char *path, const char *mode), (path, mode), AT_FDCWD, path)
+FORWARD(FILE *, NULL, freopen, (const char *path, const char *mode, FILE *f), (path, mode, f), AT_FDCWD, path)
+FORWARD(FILE *, NULL, freopen64, (const char *path, const char *mode, FILE *f), (path, mode, f), AT_FDCWD, path)
+FORWARD(int, -1, __open_2, (const char *path, int flags), (path, flags), AT_FDCWD, path)
+FORWARD(int, -1, __open64_2, (const char *path, int flags), (path, flags), AT_FDCWD, path)
+FORWARD(int, -1, __openat_2, (int dirfd, const char *path, int flags), (dirfd, path, flags), dirfd, path)
+FORWARD(int, -1, __openat64_2, (int dirfd, const char *path, int flags), (dirfd, path, flags), dirfd, path)
 
 /* snprintf's `%s`, and `%d` `%u` `%x` with `0<width>` and `l`s: glibc's own takes 1.3 KiB of the program's stack (UX-3012). */
 __attribute__((format(__printf__, 3, 4))) static int put(char *out, size_t size, const char *f, ...) {

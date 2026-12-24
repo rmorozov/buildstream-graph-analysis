@@ -81,6 +81,7 @@ import math
 import operator
 import os
 import platform
+import posixpath
 import re
 import shutil
 import signal as _signal
@@ -4384,6 +4385,13 @@ class _PathTable:
         return cached[1]
 
 
+def _collapsed(path: str) -> str:
+    """`path` as `list-contents` spells it (UX-3290): gcc's own library directories are spelled through `..`."""
+    if "/." not in path and "//" not in path:
+        return path
+    return "/" + posixpath.normpath(path).lstrip("/")
+
+
 #: An accumulator's ids are deduplicated once they reach twice the last
 #: deduplicated length, so memory stays O(distinct paths) amortized.
 _OPENS_COMPACT_FLOOR = 1 << 12
@@ -4502,8 +4510,7 @@ class OpensReader:
     def _add(self, paths: list[str]) -> None:
         ids = self.table.ids
         for path in set(paths).difference(ids):
-            ids[path] = len(self.table.paths)
-            self.table.paths.append(path)
+            ids[path] = self.table.id_of(_collapsed(path))
         entry = self._entry
         entry["ids"].extend(map(ids.__getitem__, paths))
         if len(entry["ids"]) >= entry["compact_at"]:

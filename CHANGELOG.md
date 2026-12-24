@@ -81,6 +81,10 @@ With `--run` (`UX-1801`) each commit's re-keyed union is priced in that run's bu
 element and by cause class (`bga-cause-classes`); the first line says how many of the re-keyed builds were measured.
 `patch_queue` sources are now keyed by content, so `bga blast` on a patch directory names the elements that stage it.
 
+`bga doctor`, and a capture before its build, name a server of the `remote-execution` block or `cache: storage-service` that does not
+answer (`UX-3271`). With none configured nothing changes. [`shared-recc-cache.md`](docs/guides/shared-recc-cache.md) sets up a recc
+cache for several machines (`UX-3270`).
+
 Sandbox admission (`BGA_ADMISSION=1`) is removed (`UX-2611`): it could hang and was slower than `--jobserver auto`
 alone. Without `--plan`, `--bst-patch jobserver` gives one pool over builders and recipe jobs. A capture taken before
 keeps its admission waits, and `bga analyze` still subtracts them; it no longer lists an `admission` approach.

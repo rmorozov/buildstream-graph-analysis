@@ -1,4 +1,4 @@
-# Round 290 - the fourth steward lands seven lanes side by side
+# Round 290 - the fourth steward lands eight lanes side by side
 
 Run on 2026-12-24 on `claude/project-thread-kigfrx` and the lanes' own branches, from main `b52d00810`. The steward's role rotates
 (Ruslan, 2026-12-22): this thread orders the open pull requests, merges them once CI and review are clean, and watches main.
@@ -12,7 +12,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 
 ## The reading
 
-Merged each at the head its CI and Codex had read: 508, 507, 513 and 514. This pull request carries four more, 516, 509, 511 and 510, whose
+Merged each at the head its CI and Codex had read: 508, 507, 513, 514 and 515. This pull request carries four more, 516, 509, 511 and 510, whose
 heads were frozen and Codex-clean: 516 adds two implementer runs to the ledger, so the one figure in `CLAUDE.md` that counts them redded all
 four, and `make push-check` leaves that test to CI. 516, 509 and 510 had Ruslan's yes, and 511 its answer on the build a script leaves behind.
 
@@ -44,4 +44,4 @@ What the lanes were held for, and what became of it:
 |---|---|---|---|---|---|---|---|---|
 | breaker | opus-5-6 | high | UX-3081 | 507 and 511 joined: a High, two Mediums and three Lows, all but one Low in 511 | 224k | 52 | 33.4 m | $3.14 |
 | general-purpose | sonnet-5-6 | unknown | UX-3340 | review 65: eight statements fixed, one added | 273k | 43 | 3.9 m | $1.38 |
-| session | opus-5-6 | unknown | UX-3331 | eight pull requests landed, three rows filed, two closed; read at 08:52Z | 326k | 209 | 177.0 m | $8.99 |
+| session | opus-5-6 | unknown | UX-3331 | nine pull requests landed, three rows filed, two closed; read at 09:00Z | 411k | 236 | 184.9 m | $10.89 |

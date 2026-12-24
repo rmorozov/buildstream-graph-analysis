@@ -32,6 +32,7 @@ def stage(dest: str, arch=None) -> str:
     if os.path.exists(path):
         with open(path, "rb") as handle:
             if _is_pinned(handle.read(), arch):
+                os.chmod(path, 0o700)
                 return path
     with urllib.request.urlopen(URL.format(version=VERSION, arch=PINS[arch][0]), timeout=120) as response:
         data = response.read()

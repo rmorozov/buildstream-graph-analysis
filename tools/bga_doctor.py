@@ -39,12 +39,12 @@ from typing import Optional
 from bga import progress
 from bga.plural import plural
 
-from .cache_servers import check_cache_servers
-
 if __package__:
     from . import capture_owner
+    from .cache_servers import check_cache_servers
 else:  # run as a file
     from tools import capture_owner
+    from tools.cache_servers import check_cache_servers
 
 # Findings-style ids (UX-75), so a script can key on the check rather
 # than on its prose.

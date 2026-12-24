@@ -173,6 +173,14 @@ class TestAServerThatIsDown:
             (tmp_path / "project.conf").write_text(f"name: {name}\n")
             assert cache_servers.look(where)["down"] == []
 
+    def test_a_project_found_above_or_not_at_all_keeps_its_servers(self, project, tmp_path, refused):
+        where = project("projects:\n  mine:\n" + block(refused, refused, "    "))
+        (tmp_path / "elements").mkdir()
+        assert cache_servers.warning(where, ["bst", "-C", "elements", "build"])
+        where = project("projects: {other: {}}\n" + block(refused, refused))
+        (tmp_path / "project.conf").unlink()
+        assert cache_servers.warning(where, ["bst", "build"])
+
     def test_the_global_storage_service_and_a_projects_own_block_are_read(self, project, refused):
         text = f"cache:\n  storage-service: {{url: 'http://{refused}'}}\nprojects:\n  mine:\n" + block(
             refused, refused, "    "
@@ -213,13 +221,12 @@ class TestAServerThatAnswers:
         assert found["down"] == [] and len(found["unasked"]) == asks_who
 
     def test_one_that_resets_after_its_handshake_is_not_called_down(self, project, monkeypatch):
-        class Reset(socket.socket):
-            def sendall(self, data):
-                raise ConnectionResetError(104, "Connection reset by peer")
+        def reset(*_):
+            raise ConnectionResetError(104, "Connection reset by peer")
 
+        monkeypatch.setattr(ssl.SSLContext, "wrap_socket", lambda *a, **k: contextlib.nullcontext())
+        monkeypatch.setattr(cache_servers, "_greeting", reset)
         with server() as up:
-            wrapped = Reset(socket.AF_INET, socket.SOCK_STREAM)
-            monkeypatch.setattr(cache_servers.ssl.SSLContext, "wrap_socket", lambda *a, **k: wrapped)
             found = cache_servers.look(project(f"remote-execution:\n  storage-service: {{url: 'https://{up}'}}\n"))
         assert found["down"] == [] and "does not log in" in found["unasked"][0][2]
 
@@ -231,13 +238,33 @@ class TestAServerThatIsNotAsked:
         where = project(block(refused, refused))
         assert cache_servers.warning(where, ["bst", "build"]) is None
         assert bga_doctor.check_cache_servers(where)["status"] == bga_doctor.SKIP
-        monkeypatch.setenv("no_proxy", "127.0.0.1")
+        monkeypatch.setenv("NO_PROXY", "127.0.0.1")  # gRPC reads neither this nor `*`
+        monkeypatch.setenv("no_proxy", "*")
+        assert cache_servers.warning(where, ["bst", "build"]) is None
+        monkeypatch.setenv("no_proxy", "other.example, 127.0.0.1")
         assert cache_servers.warning(where, ["bst", "build"])
 
     @pytest.mark.parametrize("secret", ["ci:hunter2", "ci:pa@hunter2", "ci:hun/ter2", "ci:hunter2#x"])
     def test_a_password_in_the_url_is_not_printed(self, project, refused, secret):
         said = str(cache_servers.look(project(block(f"{secret}@{refused}", refused))))
         assert "ter2" not in said
+
+    @pytest.mark.parametrize(
+        "url", ["ci:hunter2@h:1", "http:ci:hunter2@h", "http://ci:hun\nter2@h", "http://h?t=hunter2"]
+    )
+    def test_nor_one_in_an_address_that_is_no_url(self, url):
+        assert "ter2" not in cache_servers._shown(url) + cache_servers.ask(url)[1] and "h" in cache_servers._shown(url)
+
+
+NO_SSL = "import runpy, sys; sys.modules['_ssl'] = None; sys.argv = sys.argv[1:]; runpy.run_module(sys.argv[0], run_name='__main__')"
+
+
+@pytest.mark.parametrize("how", [["-c", NO_SSL, "tools.bga_doctor"], ["tools/bga_doctor.py"]], ids=["no ssl", "a file"])
+def test_the_programs_start_as_they_did(how):
+    done = subprocess.run(
+        [sys.executable, *how, "--help"], cwd=REPO, env={**os.environ, "PYTHONPATH": str(REPO)}, capture_output=True
+    )
+    assert done.returncode == 0, done.stderr
 
 
 @pytest.mark.parametrize("down", [True, False])

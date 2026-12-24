@@ -59,11 +59,15 @@ class Server:
         argv += ["--grpc_address", f"127.0.0.1:{self.grpc}", "--http_address", f"127.0.0.1:{self.http}"]
         with open(f"{self.dir}.log", "w") as log:
             self.process = subprocess.Popen(argv, stdout=log, stderr=log)
-        for _ in range(100):
-            with contextlib.suppress(OSError):
-                if DIRECT.open(f"http://127.0.0.1:{self.http}/status", timeout=1).status == 200:
-                    return
-            time.sleep(0.1)
+        try:
+            for _ in range(100):
+                with contextlib.suppress(OSError):
+                    if DIRECT.open(f"http://127.0.0.1:{self.http}/status", timeout=1).status == 200:
+                        return
+                time.sleep(0.1)
+        except BaseException:  # a signal while it starts
+            self.stop()
+            raise
         self.stop()
         raise SystemExit(f"{name}: no bazel-remote; see {self.dir}.log")
 
@@ -99,7 +103,13 @@ class Machine:
     def bst(self, *args, log):
         with open(os.path.join(self.dir, log), "w") as handle:
             argv = ["bst", *self.options, *args]
-            return subprocess.run(argv, cwd=HERE, env=self.env, stdout=handle, stderr=subprocess.STDOUT).returncode
+            process = subprocess.Popen(argv, cwd=HERE, env=self.env, stdout=handle, stderr=subprocess.STDOUT)
+            try:
+                return process.wait()
+            except BaseException:  # on an INT BuildStream ends its sandboxes, on a TERM it leaves them
+                process.send_signal(signal.SIGINT)
+                process.wait()
+                raise
 
     def build(self, log="build.log") -> dict:
         start = time.monotonic()
@@ -181,7 +191,8 @@ def main(argv=None) -> int:
         print(f"{out} is not empty", file=sys.stderr)
         return 2
     os.makedirs(out, exist_ok=True)
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # so that the servers are stopped
+    for number in (signal.SIGTERM, signal.SIGHUP):  # so that the servers and the build are stopped
+        signal.signal(number, lambda got, _: sys.exit(128 + got))
     return 1 if any(wrong for _, _, wrong in run(out)) else 0
 
 

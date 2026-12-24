@@ -87,7 +87,9 @@ class TestThePin:
         monkeypatch.setitem(bazel_remote.PINS, "x86_64", ("amd64", hashlib.sha256(b"release").hexdigest()))
         (tmp_path / "bazel-remote").write_bytes(b"something else")
         path = Path(bazel_remote.stage(str(tmp_path), "x86_64"))
-        assert path.read_bytes() == b"release" and os.access(path, os.X_OK)
+        path.chmod(0o644)
+        assert bazel_remote.stage(str(tmp_path), "x86_64") == str(path)
+        assert path.read_bytes() == b"release" and path.stat().st_mode & 0o100
 
     def test_an_unpinned_machine_is_refused(self):
         with pytest.raises(SystemExit, match="riscv64"):

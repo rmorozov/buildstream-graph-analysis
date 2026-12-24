@@ -75,5 +75,8 @@ The verifier held both rows on the first version. With no server, `-c` from a pi
 configuration bst accepts stopped the capture. With one, a healthy server read as down for a private certificate, a relative `server-cert` or a
 quoted project name, and only the farm down was called fatal to every element. Each has its test.
 
+The breaker then found four Mediums, no High, all with a test now: a Python built without `ssl` could no longer capture at all, `python3
+tools/bga_doctor.py` no longer started, an address with no `//` showed its password, and a project found in a parent directory lost its servers.
+
 Deviation: the check opens HTTP/2 and waits for the server's SETTINGS frame; it does not call `GetCapabilities`, which needs grpc in bga. A gRPC
 server with no cache behind it reads as well, and so does one that refuses this machine's certificate or password. `bga wrap` prints nothing.

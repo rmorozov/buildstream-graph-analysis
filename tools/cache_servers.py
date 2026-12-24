@@ -11,12 +11,10 @@ process still accepts a connection, in its kernel.
 import os
 import re
 import socket
-import ssl
 import sys
 import threading
 import time
 import urllib.parse
-import urllib.request
 from typing import Optional
 
 from bga.plural import plural
@@ -28,7 +26,6 @@ DEADLINE_S = 2.0
 SERVICES = ("execution-service", "storage-service", "action-cache-service")
 _PREFACE = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n" + b"\x00\x00\x00\x04\x00\x00\x00\x00\x00"  # and an empty SETTINGS frame
 _SETTINGS = 4
-_LOGIN = "it answers, and this check does not log in"
 _PORTS = {"http": 80, "https": 443}
 
 
@@ -49,40 +46,57 @@ def servers(config: dict, project_name: Optional[str] = None) -> list[tuple[str,
 
 
 def _shown(url: str) -> str:
-    """The URL without a password."""
-    return re.sub(r"//.*@", "//", url)
+    """The URL without a password: all before its last `@`, and any query."""
+    return re.sub(r"(?s)[?#].*$", "", re.sub(r"(?s)^(\w+://)?.*@", r"\1", url))
 
 
 def _proxied(host: str) -> bool:
-    """A proxy the environment names is gRPC's way out too, so a direct connection would ask another question."""
-    names = ("grpc_proxy", "https_proxy", "http_proxy")
-    return any(os.environ.get(name) for name in names) and not urllib.request.proxy_bypass(host)
+    """A proxy the environment names is gRPC's way out too, and gRPC reads the lower-case names alone."""
+    if not any(os.environ.get(name) for name in ("grpc_proxy", "https_proxy", "http_proxy")):
+        return False
+    direct = next(filter(None, (os.environ.get(name) for name in ("no_grpc_proxy", "no_proxy"))), "")
+    return not any(host.endswith(name.strip()) for name in direct.split(",") if name.strip())
+
+
+def _greeting(conn) -> bytes:
+    got = b""
+    conn.sendall(_PREFACE)
+    while len(got) < 9 and (more := conn.recv(9 - len(got))):
+        got += more
+    return got
+
+
+def _tls_greeting(raw, host: str) -> bytes:
+    """Empty where the server is there and the greeting is not: one that asks for a client's certificate ends it."""
+    try:
+        import ssl  # a Python may be built without it, and one machine needs none
+
+        context = ssl.create_default_context()
+        context.check_hostname, context.verify_mode = False, ssl.CERT_NONE  # whether it is there, not who it is
+        context.set_alpn_protocols(["h2"])
+        with context.wrap_socket(raw, server_hostname=host) as conn:
+            return _greeting(conn)
+    except TimeoutError:
+        raise
+    except (OSError, ImportError):
+        return b""
 
 
 def _ask(url: str) -> tuple[Optional[bool], str]:
     parts = urllib.parse.urlsplit(url)
     if parts.scheme not in _PORTS or not parts.hostname:
-        return None, f"a {parts.scheme or 'bare'} address is not asked"
+        return None, "it is no http or https address"
     if _proxied(parts.hostname):
         return None, "it is behind the proxy the environment names"
     with socket.create_connection((parts.hostname, parts.port or _PORTS[parts.scheme]), DEADLINE_S) as raw:
-        conn = raw
         if parts.scheme == "https":
-            context = ssl.create_default_context()
-            context.check_hostname, context.verify_mode = False, ssl.CERT_NONE  # whether it is there, not who it is
-            context.set_alpn_protocols(["h2"])
-            conn = context.wrap_socket(raw, server_hostname=parts.hostname)
-        got = b""
-        with conn:
-            try:
-                conn.sendall(_PREFACE)
-                while len(got) < 9 and (more := conn.recv(9 - len(got))):
-                    got += more
-            except (ConnectionError, ssl.SSLError):  # as a server that asks for a client's certificate ends it
-                if conn is raw:
-                    raise
+            got = _tls_greeting(raw, parts.hostname)
+            if len(got) < 9:
+                return None, "it answers, and this check does not log in"
+        else:
+            got = _greeting(raw)
     if len(got) < 9:
-        return (False, "it closed the connection") if conn is raw else (None, _LOGIN)
+        return False, "it closed the connection"
     return (True, "") if got[3] == _SETTINGS else (False, "it answers, but not as a gRPC server")
 
 
@@ -92,8 +106,6 @@ def ask(url: str) -> tuple[Optional[bool], str]:
         return _ask(url)
     except TimeoutError:
         return False, f"no answer in {DEADLINE_S:g} s"
-    except ssl.SSLError:  # something is there
-        return None, _LOGIN
     except OSError as error:
         return False, error.strerror or type(error).__name__
     except Exception:  # an address no URL parser takes; its text may hold a password
@@ -101,10 +113,18 @@ def ask(url: str) -> tuple[Optional[bool], str]:
 
 
 def _project_name(project_dir: str, cmd: list) -> Optional[str]:
-    conf = _yaml_file(
-        os.path.join(project_dir, (_option_values(cmd, "-C", "--directory") or ["."])[-1], "project.conf")
-    )
-    return conf.get("name") if isinstance(conf, dict) else None
+    """The name in the nearest `project.conf`, this directory's or a parent's, as bst finds it; else `None`."""
+    here = os.path.abspath(os.path.join(project_dir, (_option_values(cmd, "-C", "--directory") or ["."])[-1]))
+    while not os.path.isfile(os.path.join(here, "project.conf")):
+        if here == os.path.dirname(here):
+            return None
+        here = os.path.dirname(here)
+    try:
+        conf = _yaml_file(os.path.join(here, "project.conf"))
+    except Exception:  # the global block still counts
+        return None
+    name = conf.get("name") if isinstance(conf, dict) else None
+    return name if isinstance(name, str) else None
 
 
 def _configured(project_dir: str, cmd: list, environ=None) -> tuple[str, list]:
@@ -180,7 +200,7 @@ def warning(project_dir: str, cmd: list) -> Optional[str]:
 def say(project_dir: str, cmd: list) -> None:
     """`warning` on stderr, if there is one."""
     said = warning(project_dir, cmd)
-    if said:
+    if said and sys.stderr:
         print(said, file=sys.stderr)
 
 

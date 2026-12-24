@@ -3043,7 +3043,7 @@ _SAMPLE_BEFORE_ROW_S = 0.02
 def split_shared_pids(rows: list) -> tuple[list, dict]:
     """UX-3200: `(rows, {shim pid: [the instant each of its sandboxes began]})` for each pid several rows carry, all with
     the hook's clock: its first row is `PID.1`, the next `PID.2`. No such pid: the same rows and `{}`."""
-    windows = recc_cost.reused_windows(rows)
+    windows = recc_cost.reused_windows([row for row in rows if row.get("invocation_id") is not None])
     own = {id(row): f"{pid}.{at}" for pid, found in windows.items() for at, (_since, row) in enumerate(found, 1)}
     renamed = [{**row, "invocation_id": own[id(row)]} if id(row) in own else row for row in rows] if own else rows
     return renamed, {pid: [since for since, _row in found] for pid, found in windows.items()}

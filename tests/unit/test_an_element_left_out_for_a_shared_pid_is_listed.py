@@ -98,6 +98,14 @@ def test_a_tag_that_a_junctions_element_has_too_names_neither(tmp_path, monkeypa
     assert "the same process id" in uncovered["j.bst:a.bst"]
 
 
+def test_an_element_whose_whole_log_ran_no_commands_is_not_listed(tmp_path, monkeypatch):
+    whole = overlap._element_log
+    ran_none = "[--:--:--] START   [0000abcd] a.bst: Build\n[00:00:06] SUCCESS [0000abcd] a.bst: Build\n"
+    monkeypatch.setattr(overlap, "_element_log", lambda el, cmds: ran_none if el == "a.bst" else whole(el, cmds))
+    _judged, uncovered = _verdict(tmp_path, monkeypatch, change=_second("0" * 64))
+    assert "b.bst" in uncovered and "a.bst" not in uncovered
+
+
 def test_a_named_element_whose_opens_are_lost_is_listed(tmp_path, monkeypatch):
     read = tracer.read_opens
 

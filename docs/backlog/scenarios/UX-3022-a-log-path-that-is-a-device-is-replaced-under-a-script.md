@@ -37,7 +37,7 @@ and say so: a reader blocked on the FIFO would wait for ever.
 - Medium: a path that becomes a FIFO after the check. Taken: asked again at the removal, and refused there, before the script starts.
 - Medium: `/dev/null` logged elsewhere leaves `--run-dir` and the correlation reading `/dev/null`. Taken: `/dev/null` is refused as any device is; a
   capture that wants no log leaves the flag out.
-- Low: an interrupt's own removal. Taken: the same function.
+- Low: an interrupt's own removal. Not needed: it removes only a file whose identity the shim recorded.
 
 ## Required Fix
 

@@ -116,6 +116,20 @@ def _nameless(n, row):
     return {**row, "commands_digest": None}
 
 
+@pytest.mark.parametrize("phase", ("parsed", "result"))
+def test_a_worker_that_fails_is_redone_with_the_same_ids(tmp_path, monkeypatch, phase):
+    trace, named = _capture(tmp_path / "x", 3, True)
+    whole = tracer.load_and_summarize(trace, **named)
+    monkeypatch.setattr(tracer, "parallel_workers", lambda path: 3)
+    monkeypatch.setattr(tracer._Workers, phase, staticmethod(lambda started: None))
+    assert tracer.load_and_summarize(trace, **named) == whole
+
+
+def test_rows_with_no_usable_id_are_no_shared_pid(tmp_path):
+    rows = [{"invocation_id": None, "started_monotonic": at} for at in (1.0, 2.0)] + [{"started_monotonic": 3.0}]
+    assert tracer.split_shared_pids(rows) == (rows, {})
+
+
 def test_a_sandbox_nothing_names_is_its_tags_where_that_is_an_element(tmp_path):
     shared, _apart = _both(tmp_path, 3, change=_nameless, tags={el: el for el in ELEMENTS})
     assert shared["by_element"] == {"a.bst": 3, "b.bst": 4, "c.bst": 5}

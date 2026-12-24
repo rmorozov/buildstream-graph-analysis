@@ -1258,7 +1258,8 @@ def report_block(capture: dict) -> dict:
                     by_element, capture["held_invocations"], decisions, capture.get("sandboxes_of")
                 )
                 unmapped += _acquires_withheld(rows, capture.get("pid_to_element"), by_element, kept) if withheld else 0
-                by_element, block["jobserver_tokens_withheld"] = kept, withheld
+                by_element = kept
+                block["jobserver_tokens_withheld"] = withheld
             block["jobserver_tokens_by_element"] = by_element
             block["jobserver_tokens_unmapped"] = unmapped
             block["jobserver_holds"] = summarize_jobserver_holds(rows, capture.get("pid_to_element"))

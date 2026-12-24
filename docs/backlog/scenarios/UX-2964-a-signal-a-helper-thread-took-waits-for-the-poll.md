@@ -49,7 +49,7 @@ not the start raised; no child inherits the block
 - High: a helper that gives the three back around its `Popen` can be handed one there: 4 of 50 late, by 0.210 s at most, with a helper that starts children
   in a loop; 0 of 50 with the mask kept. Taken: the mask is kept, and the child is started through a launcher that gives the three back to itself and
   execs.
-- Medium: a handler that raises at the restore, before the caller stored the thread. Taken: each caller stores it first.
+- Medium: a handler that raises at the restore, before the caller stored the thread. Taken where a caller joins it; a sampler's is a daemon the process takes with it.
 - Low: a sweep for `Thread(...).start()` misses the lists. Taken: the sweep reads every `Thread(` a capture can reach, by AST.
 
 ## Required Fix

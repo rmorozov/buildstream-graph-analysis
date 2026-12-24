@@ -184,6 +184,12 @@ build leaves the earlier capture's files as they were (`UX-2802`, `UX-2803`).
 A run whose `buildbox-casd` was slow to stop can be exported with `--anonymize`: the bundle refused the name of that phase
 (`UX-3085`).
 
+`bga snapshot --fresh-cache` captures with an empty cache, and the measure-again steps of a full run carry it, so the
+pair they make is one `bga compare` accepts (`UX-3223`). A `run_mode` refusal names the stored run that pairs, and a
+stamp written without its `@` resolves (`UX-3224`). `bga analyze` leads `Next:` with `correlate` where dropping
+never-read build edges would save more than the first fix (`UX-3220`). `bga snapshot --help` states the trace flags'
+defaults (`UX-3225`), and the report no longer says a run has no CPU accounting where it prints `LB_cpu` (`UX-3228`).
+
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1
 commands: analyze baseline blast bundle cache-logs cache-trend capture checkout-cost chrome-to-trace churn compare correlate cross-check cutoff diagnostics doctor extract floors gen-synthetic graph graph-from-show jobserver junction-cost log-to-chrome native-to-chrome rebuild-set release-notes replay run-context snapshot sweep timeline utilisation variant-cost view whatif wrap

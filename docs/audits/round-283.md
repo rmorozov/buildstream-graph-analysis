@@ -10,7 +10,6 @@ closed        UX-1972 (a tag names a metric), UX-1973 (two sandboxes of one shim
               UX-3202 (filed here: a cell of main's hung 1 run in 20, for its own dash drops the signal)
 filed         UX-3200 (Low, open: the rest of the report still reads a reused shim pid as one sandbox)
               UX-3201 (Low, open: a step that removes its recc metrics directory fails under `redirect`, on main too)
-              UX-3203 (Low, open: a relay test reds where its own process stalls 0.1 s)
 left          UX-2007, UX-2218, UX-2278 are another lane's; UX-1812, UX-1815, UX-1971 need a runner or a decision
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```

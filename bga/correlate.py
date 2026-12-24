@@ -1267,8 +1267,8 @@ def _upper_bound(joined: ElementJoin, cores, wall_us) -> str:
         return bound
     now = f", against {qty.duration(wall_us)} now" if wall_us else ""
     return (
-        f"{bound}: its {qty.duration(cpu)} of measured CPU over the host's {_count(cores, 'core')} "
-        f"is {qty.duration(cpu / cores)} at best{now}"
+        f"{bound}: {joined.element} would still take at least {qty.duration(cpu / cores)} "
+        f"({qty.duration(cpu)} of measured CPU over the host's {_count(cores, 'core')}){now}"
     )
 
 

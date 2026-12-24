@@ -56,13 +56,13 @@ after `fixing it is worth 12.1 s (26.1% of the build)`.
 Close, the same command, the line's end:
 
 ```text
-... before touching its sources. That worth is an upper bound, core.bst taking no time: its 16.4 s of measured CPU over the host's 4 cores is 4.1 s at best, against 19.1 s now
+... before touching its sources. That worth is an upper bound, core.bst taking no time: core.bst would still take at least 4.1 s (16.4 s of measured CPU over the host's 4 cores), against 19.1 s now
 ```
 
 | input | the line ends |
 |---|---|
 | 4 cores | the sentence above |
-| 1 core | `over the host's 1 core is 16.4 s at best, against 19.1 s now` |
+| 1 core | `at least 16.4 s (16.4 s of measured CPU over the host's 1 core), against 19.1 s now` |
 | no core count, no CPU, or more CPU than wall times cores | `core.bst taking no time` |
 | any other step, an element already wide | no sentence |
 
@@ -71,6 +71,7 @@ Close, the same command, the line's end:
 | sentence dropped | every case | 6 failed |
 | CPU divided by the resolved jobs | the four-core line | 1 failed, 5 passed |
 | the implausible-CPU check removed | that case | 1 failed, 5 passed |
+| walls built from raw task spans too | the raw-span case | 1 failed, 6 passed |
 
 Not covered: where two or more elements share the finding, the grouped line says `waiting, not computing` and
 prints neither the `notparallel` remedy nor the bound, as before this row.

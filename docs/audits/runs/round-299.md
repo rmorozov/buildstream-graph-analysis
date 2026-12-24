@@ -7,3 +7,4 @@
 | 299 | verifier | opus-5-6 | UX-3088 | 451k | 40 | 32.2 m | $3.16 | seven rows conform, one held; three behaviours unguarded | the red guard is one no task file names; diffs over the 30 KB output limit |
 | 299 | guard-auditor | haiku-5-5 | UX-3200 | 131k | 44 | 6.2 m | $0.21 | 41 guards, one a proxy | the thread sweep matched names, not the threads made |
 | 299 | session | opus-5-6 | UX-3200 | 1119k | 226 | 87.2 m | $19.51 | eight rows closed, two filed | a snapshot worktree in the scratchpad was lost mid-round; one wide run restarted after the merge |
+| 299 | breaker | opus-5-6 | UX-3433 | 81k | 18 | 10 m | $1.02 | one line of the stop path: no new High, an older Medium filed | the forced gap passed; only a stalled terminal in the real cells showed the older one |

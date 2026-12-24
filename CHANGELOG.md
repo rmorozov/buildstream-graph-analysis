@@ -136,6 +136,7 @@ counted, not a traceback with no report (`UX-3087`). A script's build whose wrap
 (`UX-3021`), and a script's `--wrapped-log` that is a FIFO, a socket or a device is refused before the build, not removed (`UX-3022`).
 A second build into one `--run-dir` no longer leaves the last build's files as its own (`UX-3020`). A Ctrl-C that a helper
 thread would have taken is acted on at once (`UX-2964`), and the out-of-memory note asks for a signal 9 (`UX-3083`).
+One Ctrl-C on a capture inside a capture no longer kills, in a rare case, a `bst` that is still ending (`UX-3433`).
 
 Sandboxes that shared a process id, as on a host whose pids come round again, are reported as the elements they were
 (`UX-3200`); one that cannot be told apart is counted as unmapped in the token table and listed as uncovered in declared against used (`UX-3088`).

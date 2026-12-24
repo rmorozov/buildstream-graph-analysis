@@ -137,7 +137,7 @@
     "tools/bst_native_build_tracer.py": {"duplicate_blocks": 5, "file_lines": 14133, "longest_function": 767},
     "tools/bst_rebuild_set.py": {"duplicate_blocks": 0, "file_lines": 148, "longest_function": 35},
     "tools/bst_run_context.py": {"duplicate_blocks": 7, "file_lines": 269, "longest_function": 92},
-    "tools/bst_run_wrapped.py": {"duplicate_blocks": 0, "file_lines": 1593, "longest_function": 84},
+    "tools/bst_run_wrapped.py": {"duplicate_blocks": 0, "file_lines": 1594, "longest_function": 84},
     "tools/bst_show_beside.py": {"duplicate_blocks": 0, "file_lines": 350, "longest_function": 26},
     "tools/bst_show_to_graph.py": {"duplicate_blocks": 0, "file_lines": 434, "longest_function": 77},
     "tools/bst_untraced_cause.py": {"duplicate_blocks": 0, "file_lines": 27, "longest_function": 18},

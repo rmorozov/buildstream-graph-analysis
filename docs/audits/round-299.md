@@ -11,9 +11,11 @@ closed        UX-3087, an odd row in the jobserver's log no longer costs the rep
               UX-2964, no helper thread takes a capture's signal
               UX-3200, two sandboxes of one shim pid are two in every block
               UX-3088, what no pid could settle is counted and listed
+              UX-3433, an outer capture's SIGTERM is no second Ctrl-C (filed here, from its CI)
 filed, open   UX-3430, a sandbox nothing names leaves its element's dependencies "never read"
               UX-3431, a sandbox with no trace record leaves its tokens to another element
               UX-3432, a Ctrl-C inside a weakref callback is swallowed (seen in PR 527's CI)
+              UX-3434, a stalled terminal turns one Ctrl-C into a kill
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
@@ -29,7 +31,8 @@ builds are the fake one's.
   capture with no Plane 1 log lost its report to the second pass's own fix. All fixed, with a guard.
 - **Verifier**: seven rows conform; `UX-3088` was held on a guard no task file names, and is fixed. Three behaviours had no guard; all have one.
 - **Guard auditor**: 41 guards, one a proxy: the thread sweep matched names. It now ties each thread made to its start.
-- **Mutations**: 82 of 82 red.
+- **CI**: one failure on the joined head was a race that main has too, `UX-3433`; forced on both trees, then fixed.
+- **Mutations**: 84 of 84 red.
 
 ## Breaker Lows
 
@@ -37,6 +40,7 @@ builds are the fake one's.
 - low · `tools/bst_native_build_tracer.py` · ordering · an OPENS block before its sandbox's first START or END goes to the earlier sandbox of its pid, uncounted · `a second sandbox whose first line is OPENS`
 - low · `tools/bst_native_build_tracer.py` · unrun-mode · SIGKILL during a script's build leaves the last build's run files, where a direct build's are gone · `kill -9 <capture>`
 - low · `bga/disclosure.py` · unrun-mode · the policy does not name `binary_cost.<element>.note`, so `disclosure.gaps` refuses the member; pre-existing · `an element whose binary_cost holds only a note`
+- low · `tools/bst_run_wrapped.py` · ordering · a Ctrl-C within PAIR_S of a SIGTERM absorbed as the grace runs out is dropped as its twin · `INT, lapse, TERM in the gap, INT 0.5 s later`
 
 ## Agents
 
@@ -47,3 +51,4 @@ builds are the fake one's.
 | verifier | opus-5-6 | high | UX-3088 | seven rows conform, one held; three behaviours unguarded | 451k | 40 | 32.2 m | $3.16 |
 | guard-auditor | haiku-5-5 | high | UX-3200 | 41 guards, one a proxy | 131k | 44 | 6.2 m | $0.21 |
 | session | opus-5-6 | unknown | UX-3200 | eight rows closed, two filed | 1119k | 226 | 87.2 m | $19.51 |
+| breaker | opus-5-6 | high | UX-3433 | one line of the stop path: no new High, an older Medium filed | 81k | 18 | 10 m | $1.02 |

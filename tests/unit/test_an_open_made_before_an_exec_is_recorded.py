@@ -65,7 +65,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (!strcmp(mode, "countonly")) { /* after a failed exec, opens that only count: a dirfd's, a dropped one */
-        int d = open(".", O_RDONLY | O_DIRECTORY);
+        int d = -1; /* names no directory */
         char *args[] = {(char *)canary, NULL};
         execv(gone, args);
         for (int i = 0; i < 3; i++)

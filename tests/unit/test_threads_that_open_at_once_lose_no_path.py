@@ -329,7 +329,7 @@ def test_a_path_opened_past_the_leaving_write_is_in_the_log(paused, tmp_path, ho
 
 def test_an_open_counted_after_the_hooks_own_end_is_said(built, tmp_path):
     late = '#include <fcntl.h>\n__attribute__((destructor)) static void late(void) {\n'
-    late += '    open("/no/late", O_RDONLY);\n    openat(open("/", O_RDONLY), "late", O_RDONLY);\n}\n'
+    late += '    open("/no/late", O_RDONLY);\n    openat(-1, "late", O_RDONLY);\n}\n'
     (tmp_path / "late.c").write_text(late)
     subprocess.run([CC, "-shared", "-fPIC", "-o", tmp_path / "late.so", tmp_path / "late.c"], check=True)
     log = log_of(built, tmp_path, "whole", "true", preload=f":{tmp_path / 'late.so'}")

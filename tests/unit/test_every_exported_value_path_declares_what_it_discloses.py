@@ -14,7 +14,7 @@ import re
 
 import pytest
 
-from bga import disclosure
+from bga import disclosure, producer, schemas
 from tests.unit import _current_capture as current
 from tools import bst_native_build_tracer as tracer
 from tools.bst_log_to_chrome_trace import WrapperTraceConverter
@@ -100,6 +100,14 @@ def test_an_added_key_is_named_by_its_path():
     document["host_manifest"]["codename"] = "falcon"
     gaps = disclosure.gaps("run/run-context.json", "run-context/v9", [document])
     assert [g.path for g in gaps] == ["host_manifest.codename"]
+
+
+@pytest.mark.parametrize(
+    ("member", "contract"), [("run/run-context.json", "run-context/v9"), ("tail.json", schemas.TAIL)]
+)
+def test_the_stamp_written_today_has_no_gap(member, contract):
+    """UX-3043: a word the stamp gained made every export of a new capture refuse, seen only by a real build."""
+    assert disclosure.gaps(member, contract, [{"producer": producer.stamp()}]) == []
 
 
 def test_a_class_b_value_off_its_allowlist_without_fallback_is_named():

@@ -212,6 +212,16 @@ build leaves the earlier capture's files as they were (`UX-2802`, `UX-2803`).
 A run whose `buildbox-casd` was slow to stop can be exported with `--anonymize`: the bundle refused the name of that phase
 (`UX-3085`).
 
+`bga churn` names the ties that carry a change further than the element it was made for, and prices each by replaying the window
+with it cut: a file several elements read, a build tool edited more often than the element it feeds, a run-time edge back to the same
+repository (`UX-1806`, `couplings` in the JSON).
+
+The hook records files read through `fopen` and `freopen` and by programs built with `-D_FORTIFY_SOURCE` (`UX-3290`): GNU ld without its LTO plugin,
+C++ streams, cmake, ninja and `pkg-config` read that way, so a dependency they used could read as never opened. A new capture may list fewer
+candidates. Each `used` row now says what was opened of the dependency by class, and `interface_only` marks a consumer that read headers and
+`.pc` files alone (`UX-1802`); a static binary's reads stay unseen, and a log captured before
+this version gets no mark.
+
 `bga snapshot --fresh-cache` captures with an empty cache, and the measure-again steps of a full run carry it, with
 the recorded `bst` options, `--jobserver` and `--jobserver-fit`, so the pair they make is one `bga compare` accepts (`UX-3223`). A
 `run_mode` refusal names the stored run that pairs, or says why none does, and a stamp written without its `@`

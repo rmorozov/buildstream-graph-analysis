@@ -53,7 +53,7 @@
  * reaped). See append_rusage.
  *
  * UX-46: when BST_TRACE_OPENS is set, this hook additionally interposes
- * open/openat and records the absolute paths a process read, emitting
+ * open/openat and stdio's fopen/freopen, and records the absolute paths a process read, emitting
  * them as OPEN lines at exit. That is what makes "which of this
  * element's declared build dependencies did its sandbox never touch?"
  * answerable - BuildStream stages every dependency into one shared
@@ -78,7 +78,9 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <limits.h>
+#include <link.h>
 #include <stdarg.h>
+#include <stdio.h>
 #include <stdatomic.h>
 #include <string.h>
 #include <fcntl.h>
@@ -619,6 +621,124 @@ int openat64(int dirfd, const char *path, int flags, ...) {
     record_openat(dirfd, path, CALLED_AT);
     return g_real_openat64(dirfd, path, flags, mode);
 }
+
+/* UX-3290: `dlsym` takes the loader's lock, which a `dlopen` holds while its library's constructor may wait for a thread
+ * that reads a file; so these names are looked up without it, in the objects loaded after the hook, as RTLD_NEXT is.
+ * libc is among those the program starts with: never unloaded, and ahead of all a `dlopen` adds. */
+extern struct r_debug _r_debug __attribute__((weak));
+extern ElfW(Dyn) _DYNAMIC[] __attribute__((visibility("hidden")));
+
+/* Where a table is: glibc relocates its address in place, musl does not, nor glibc in a read-only section (the vdso's). So
+ * it is near the object's own section either as linked or as loaded, which is told by the nearer where the two lie far apart. */
+#define TOLD_APART ((uintptr_t)1 << (sizeof(void *) == 8 ? 36 : 26))
+static int told_apart(const struct link_map *map) {
+    uintptr_t moved = map->l_addr;
+    return moved == 0 || (moved >= TOLD_APART && 0 - moved >= TOLD_APART);
+}
+
+static uintptr_t apart(uintptr_t a, uintptr_t b) {
+    return a > b ? a - b : b - a;
+}
+
+static uintptr_t table_at(const struct link_map *map, const ElfW(Dyn) *d) {
+    uintptr_t at = d->d_un.d_ptr, loaded = (uintptr_t)map->l_ld;
+    return apart(at, loaded) <= apart(at, loaded - map->l_addr) ? at : at + map->l_addr;
+}
+
+static const ElfW(Sym) *defined_in(const struct link_map *map, const char *name) {
+    const ElfW(Sym) *symbols = NULL;
+    const char *strings = NULL;
+    const ElfW(Half) *versions = NULL;
+    const uint32_t *gnu = NULL, *sysv = NULL;
+    for (const ElfW(Dyn) *d = map->l_ld; d != NULL && d->d_tag != DT_NULL; d++) {
+        if (d->d_tag == DT_SYMTAB) {
+            symbols = (const ElfW(Sym) *)table_at(map, d);
+        } else if (d->d_tag == DT_STRTAB) {
+            strings = (const char *)table_at(map, d);
+        } else if (d->d_tag == DT_VERSYM) {
+            versions = (const ElfW(Half) *)table_at(map, d);
+        } else if (d->d_tag == DT_GNU_HASH) {
+            gnu = (const uint32_t *)table_at(map, d);
+        } else if (d->d_tag == DT_HASH) {
+            sysv = (const uint32_t *)table_at(map, d);
+        }
+    }
+    if (symbols == NULL || strings == NULL || (gnu == NULL && sysv == NULL)) {
+        return NULL;
+    }
+    uint32_t hash = 5381, i = 0, end = 0;
+    const uint32_t *chain = NULL;
+    if (gnu != NULL) { /* bucket count, first hashed symbol, bloom words, shift; the bloom filter; buckets; chains */
+        for (const char *c = name; *c != '\0'; c++) {
+            hash = hash * 33 + (unsigned char)*c;
+        }
+        const uint32_t *buckets = (const uint32_t *)((const ElfW(Addr) *)(gnu + 4) + gnu[2]);
+        i = gnu[0] != 0 ? buckets[hash % gnu[0]] : 0;
+        chain = buckets + gnu[0] - gnu[1];
+        end = i != 0 ? UINT32_MAX : 0;
+    } else {
+        end = sysv[1];
+    }
+    for (; i < end; i++) {
+        const ElfW(Sym) *symbol = &symbols[i];
+        if ((chain == NULL || ((chain[i] ^ hash) >> 1) == 0) && symbol->st_shndx != SHN_UNDEF && symbol->st_value != 0 &&
+            (versions == NULL || (versions[i] & 0x8000) == 0) && same_text(strings + symbol->st_name, name)) {
+            return symbol;
+        }
+        if (chain != NULL && (chain[i] & 1) != 0) {
+            break;
+        }
+    }
+    return NULL;
+}
+
+static void *resolve_unlocked(const char *name) {
+    const struct link_map *map = &_r_debug != NULL ? _r_debug.r_map : NULL;
+    while (map != NULL && map->l_ld != _DYNAMIC) {
+        map = map->l_next;
+    }
+    while (map != NULL && (map = map->l_next) != NULL) {
+        if (!told_apart(map)) {
+            break;
+        }
+        const ElfW(Sym) *found = defined_in(map, name);
+        if (found != NULL) {
+            if ((found->st_info & 15) > STT_FUNC || found->st_shndx == SHN_ABS) {
+                break; /* an ifunc's resolver is the loader's to call */
+            }
+            return (void *)(map->l_addr + found->st_value);
+        }
+    }
+    return resolve(name);
+}
+
+/* UX-3290: glibc's stdio and its fortified opens reach the kernel without the PLT, so each public name is wrapped.
+ * C++ streams, cmake, ninja, pkg-config and bfd's ld read through `fopen`. */
+#define FORWARD(result, failed, name, types, args, dirfd, path)                                                        \
+    static result(*g_real_##name) types = NULL;                                                                        \
+    result name types {                                                                                                \
+        if (g_real_##name == NULL) {                                                                                   \
+            g_real_##name = (result(*) types)resolve_unlocked(#name);                                                  \
+            if (g_real_##name == NULL) {                                                                               \
+                errno = ENOSYS;                                                                                        \
+                return failed;                                                                                         \
+            }                                                                                                          \
+        }                                                                                                              \
+        if ((uintptr_t)path + 4096 >= 8192) { /* no page is mapped there: libc answers for it */                       \
+            place_window(CALLED_AT);                                                                                   \
+            record_openat(dirfd, path, CALLED_AT);                                                                     \
+        }                                                                                                              \
+        return g_real_##name args;                                                                                     \
+    }
+
+FORWARD(FILE *, NULL, fopen, (const char *path, const char *mode), (path, mode), AT_FDCWD, path)
+FORWARD(FILE *, NULL, fopen64, (const char *path, const char *mode), (path, mode), AT_FDCWD, path)
+FORWARD(FILE *, NULL, freopen, (const char *path, const char *mode, FILE *f), (path, mode, f), AT_FDCWD, path)
+FORWARD(FILE *, NULL, freopen64, (const char *path, const char *mode, FILE *f), (path, mode, f), AT_FDCWD, path)
+FORWARD(int, -1, __open_2, (const char *path, int flags), (path, flags), AT_FDCWD, path)
+FORWARD(int, -1, __open64_2, (const char *path, int flags), (path, flags), AT_FDCWD, path)
+FORWARD(int, -1, __openat_2, (int dirfd, const char *path, int flags), (dirfd, path, flags), dirfd, path)
+FORWARD(int, -1, __openat64_2, (int dirfd, const char *path, int flags), (dirfd, path, flags), dirfd, path)
 
 /* snprintf's `%s`, and `%d` `%u` `%x` with `0<width>` and `l`s: glibc's own takes 1.3 KiB of the program's stack (UX-3012). */
 __attribute__((format(__printf__, 3, 4))) static int put(char *out, size_t size, const char *f, ...) {
@@ -1478,8 +1598,8 @@ static int write_lines(const struct held_signals *h, struct window *w, int snaps
      * (see write_out) from several processes. Appended rather
      * than inserted so a reader of older logs, where it is absent, keeps
      * working. UX-865: `relative`/`dirfd` appended the same way, for the
-     * same reason. */
-    int rest_len = put(rest, sizeof(rest), " dropped=%u part=%u relative=%u dirfd=%u img=%016" PRIx64 "\n",
+     * same reason, and `stdio=1`, from UX-3290 on: this hook records `fopen`'s files too. */
+    int rest_len = put(rest, sizeof(rest), " dropped=%u part=%u relative=%u dirfd=%u img=%016" PRIx64 " stdio=1\n",
                        said[0], w->part, said[1], said[2], w->img);
     struct iovec parts[2 * HEAD_PARTS + 2];
     size_t bytes = left + (size_t)alone;

@@ -244,7 +244,7 @@ def test_the_image_id_is_not_the_stack_canary(built, tmp_path):
     subprocess.run([CC, "-O0", "-o", str(tmp_path / "secret"), str(tmp_path / "secret.c")], check=True)
     log = tmp_path / "trace.log"
     secrets = set(_traced(hook, log, [str(tmp_path / "secret")]).split())
-    (img,) = re.findall(r" img=([0-9a-f]{16})\n", log.read_text())
+    (img,) = re.findall(r" img=([0-9a-f]{16}) stdio=1\n", log.read_text())
 
     # The canary is AT_RANDOM[0..7] with its low byte zeroed, so the two coincide 1 time in 256.
     assert len(secrets) >= 2 and img not in secrets, (img, secrets)

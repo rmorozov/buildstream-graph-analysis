@@ -245,6 +245,7 @@ bga/next_steps.py      the `Next:` block the analysis commands end in, by comman
 bga/shift.py           what of a changed total the machine did: same-key elements as the control group
 bga/blast.py           what rebuilds if one resource changes
 bga/churn.py           each element's key-change rate, replayed from the git log
+bga/coupling.py        the ties that carry a change too far, each priced by cutting it (`bga churn`)
 bga/project_graph.py   the graph and key files, composed from the .bst files with no bst
 bga/rebuild_cost.py    what each element's changes cost in a run's build times (`bga churn --run`)
 bga/correlate.py       the two planes joined on element uid

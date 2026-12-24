@@ -35,7 +35,7 @@ STB_WEAK = 2
 PRELOAD_AFTER = "libdl.so.2"
 # Names whose oldest glibc version, the one an unversioned reference binds, is a compat one the preloads may call:
 # memcpy@2.2.5 is memmove, realpath@2.2.5 refuses only a NULL buffer, which they never pass, dlopen@2.2.5 is libdl's.
-COMPAT_SAFE = frozenset(("memcpy", "clock_gettime", "dlopen", "dlsym", "realpath"))
+COMPAT_SAFE = frozenset(("memcpy", "clock_gettime", "dlerror", "dlopen", "dlsym", "realpath"))
 # The lowest glibc the CI load matrix runs the neutral preloads on (manylinux2014); a stamp never claims lower.
 GLIBC_FLOOR = "2.17"
 # The lowest musl the CI load matrix runs the neutral preloads on (Alpine 3.12).
@@ -45,7 +45,7 @@ MUSL_FLOOR = "1.1"
 # fmt: off
 MUSL_SYMBOLS = frozenset((
     "__errno_location", "__fxstat", "__lxstat", "__stack_chk_fail", "__stack_chk_guard", "__tls_get_addr", "__xstat",
-    "clock_gettime", "close", "dl_iterate_phdr", "dlopen", "dlsym", "environ", "exit", "fcntl", "free", "fstat",
+    "clock_gettime", "close", "dl_iterate_phdr", "dlerror", "dlopen", "dlsym", "environ", "exit", "fcntl", "free", "fstat",
     "ftruncate", "getcwd", "getenv", "getpid", "getppid", "getrlimit", "getrusage", "ioctl", "kill", "lstat",
     "madvise", "malloc", "memchr", "memcmp", "memcpy", "memmem", "memmove", "memset", "mmap", "munmap", "poll",
     "program_invocation_short_name", "read", "readlink", "realpath", "send", "setenv", "sigaction", "sigaddset",

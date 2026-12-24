@@ -220,7 +220,7 @@ _JOBSERVER_WORDS = frozenset(
         *("another pass", "reductions", "durations", "peaks", "waits"),
         # a sandbox's decision, and a wrapper's policy
         *("pinned", "joined", "capped_pending", "show_lost", "max_jobs_mismatch", "command_line", "annotation"),
-        *("make", "cargo", "cmake_meson", "maxjobs_env", "unknown_kind", "jobs_env", "declared_env"),
+        *("make", "cargo", "cmake_meson", "maxjobs_env", "unknown_kind", "jobs_env", "declared_env", "pyproject"),
         *("ninja_client", "ninja_wrapper", "ninja_static"),
         *("fd", "fifo", "off", "flto", "absent", "held", "pass-through", "staged", "unrecorded"),
         "no relay or booked pool for this sandbox (BGA_TOKEN or BST_TRACE_JOBSERVER_POOL not injected)",
@@ -827,6 +827,20 @@ POLICIES = {
             for block in ("unused_candidates", "used", "aggregating_dependencies")
             for key in ("opened_files", "staged_files")
         },
+        **{
+            f"declared_vs_used.used[].opened_by_class.{key}": "C"
+            for key in (
+                "header",
+                "pkg_config",
+                "shared_library_linked",
+                "static_library_linked",
+                "executable_run",
+                "directory",
+                "other",
+            )
+        },
+        "declared_vs_used.used[].interface_only": "C",
+        "declared_vs_used.used[].interface_doubt": "F",
         "declared_vs_used.unused_candidates[].evidence": "F",
         "declared_vs_used.aggregating_dependencies[].reason": "F",
         "declared_vs_used.uncovered_elements[].element": "A",

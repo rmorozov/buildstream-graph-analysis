@@ -363,7 +363,7 @@ def test_two_vfork_children_reading_one_copied_word_take_it_once(tmp_path_factor
     names = [str(tmp_path / n) for n in ("c1", "c2", "c3")]
     run, _opens = _run(hook, [program, "dkcmp", *names], tmp_path)
     child = re.search(r"child=(\d+)", run.stdout).group(1)
-    images = set(re.findall(rf"^OPENS pid={child} .* img=(\w+)$", (tmp_path / "trace.log").read_text(), re.M))
+    images = set(re.findall(rf"^OPENS pid={child} .* img=(\w+)", (tmp_path / "trace.log").read_text(), re.M))
     assert run.returncode == 0 and len(images) == 1, (images, run)
 
 

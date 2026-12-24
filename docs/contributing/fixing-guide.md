@@ -246,6 +246,7 @@ bga/next_steps.py      the `Next:` block the analysis commands end in, by comman
 bga/shift.py           what of a changed total the machine did: same-key elements as the control group
 bga/blast.py           what rebuilds if one resource changes
 bga/churn.py           each element's key-change rate, replayed from the git log
+bga/coupling.py        the ties that carry a change too far, each priced by cutting it (`bga churn`)
 bga/project_graph.py   the graph and key files, composed from the .bst files with no bst
 bga/rebuild_cost.py    what each element's changes cost in a run's build times (`bga churn --run`)
 bga/correlate.py       the two planes joined on element uid
@@ -698,6 +699,7 @@ tests/browser.py           what drives it from a test; every geometric claim goe
 tests/pages.py             the exported page every browser guard measures - the *snapshot* is copied, not the run (UX-359)
 tests/trace_processor.py   the one gate for the optional Perfetto reader, and its skip reason (UX-321)
 tests/jobserver_peak.py    the jobserver guards' meter: fake tools' widths summed over time, and the pinned clients (UX-1480)
+tests/shim_stand_in.py     the bwrap shim over a stand-in bwrap: a real tool under its auth where the host has no bwrap (UX-3064)
 tests/dtlto_arms.py       off / pin / dtlto read on one ThinLTO link beside burners; a reading, not a test
 tests/dtlto_cache_arms.py persisted vs per-link ThinLTO cache on a DTLTO relink; a reading, not a test
 tests/jobserver_harness.py the pool's real actors, one syscall site at a time, under seeded faults

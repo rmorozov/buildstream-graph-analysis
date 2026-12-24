@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from .blast import declared_default_targets
+from .coupling import couplings, render_couplings
 from .graph.edg import _popcount, compute_rekeyed
 from .ingest.models import DependencyEdge, Element, Graph
 from .plural import plural
@@ -372,6 +373,7 @@ def history(
     }
     document["elements"] = _element_rows(replay, direct, seen, judged)
     document["landings"] = landings
+    document["couplings"] = couplings(replay, judged, direct)
     document["rebuild_cost"] = rebuild_cost(document, masks, replay.closure, replay.project.variables, run_dir)
     return Churn(document, masks, replay.closure)
 
@@ -586,6 +588,7 @@ def render_text(document: dict) -> str:
             for e in rows
         ]
         lines += ["", "One commit's set: bga churn --diff COMMIT^!"]
+        lines += ["", *render_couplings(document["couplings"])]
     if "causes" in document["rebuild_cost"]:  # with a run the cost is the answer asked for
         lines = [*render_cost(document), "", *lines]
     else:

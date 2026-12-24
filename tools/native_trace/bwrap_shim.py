@@ -285,14 +285,18 @@ from ..jobserver.shim_policy import (
     _COMPILER_SAFE_POLICIES,
     _FD_DIRECT_POLICIES,
     _MAKE_CONSUMER_POLICIES,
+    _MAKE_LIKE_KINDS,
     _NINJA_CAPABLE_KINDS,
+    AUTH_VARS,
     JOBSERVER_PINNED,
+    PYPROJECT_KIND,
     _make_probe_cache_path,
     _project_max_jobs_env,
     _respect_composed,
     _setenv_value,
     await_show,
     build_root_key,
+    builds_a_wheel,
     compiler_safe_auth,
     jobserver_decision,
     keep_bare_jobs,
@@ -321,8 +325,8 @@ def _probe_tool_version(real_bwrap: str, opts: list[str], tool: str, timeout: fl
 
 def probe_ninja(real_bwrap: str, opts: list[str], cache_path: Optional[str], timeout: float = 5.0) -> dict:
     """UX-843: `ninja --version` then `--help`, run through this same
-    sandbox argv with the trailing command replaced - once per capture,
-    cached at `cache_path` beside the FIFO. Never raises: a probe that
+    sandbox argv with the trailing command replaced - once per element
+    (UX-3064), cached at `cache_path` beside the FIFO. Never raises: a probe that
     cannot run just means no ninja client, the safer of the two guesses.
     """
     if cache_path:
@@ -341,7 +345,9 @@ def probe_ninja(real_bwrap: str, opts: list[str], cache_path: Optional[str], tim
                 [real_bwrap, *opts, "ninja", "--help"], capture_output=True, text=True, timeout=timeout, check=False
             )
             result["jobserver_client"] = ninja_is_client(result["version"], helptext.stdout + helptext.stderr)
-    except (OSError, subprocess.TimeoutExpired):
+    except subprocess.TimeoutExpired:
+        return result  # UX-3064: no answer, so not kept as "no ninja"
+    except OSError:
         pass
     if cache_path:
         with contextlib.suppress(OSError), open(cache_path, "w", encoding="utf-8", opener=_regular_file) as handle:
@@ -352,9 +358,8 @@ def probe_ninja(real_bwrap: str, opts: list[str], cache_path: Optional[str], tim
 def probe_make(real_bwrap: str, opts: list[str], cache_path: Optional[str], timeout: float = 5.0) -> dict:
     """UX-874: `make --version` run through this same sandbox argv -
     `probe_ninja`'s own shape, cached at `cache_path`
-    (`_make_probe_cache_path`: per element, not per capture -
-    `ninja_probe.json`'s own sharing is wrong for a make that can
-    genuinely differ element to element). Never raises: a probe that
+    (`_make_probe_cache_path`: per element, not per capture - a make
+    can genuinely differ element to element). Never raises: a probe that
     cannot run just means an absent sandbox make, exactly
     `style_for_make_version`'s own "fd" case."""
     if cache_path:
@@ -369,12 +374,37 @@ def probe_make(real_bwrap: str, opts: list[str], cache_path: Optional[str], time
         if version.returncode == 0 and version.stdout.strip():
             result["available"] = True
             result["version"] = version.stdout.strip()
-    except (OSError, subprocess.TimeoutExpired):
+    except subprocess.TimeoutExpired:
+        return {**result, "available": None}  # UX-3184: not known, so not kept, and no `fifo:` on its word
+    except OSError:
         pass
     if cache_path:
         with contextlib.suppress(OSError), open(cache_path, "w", encoding="utf-8", opener=_regular_file) as handle:
             json.dump(result, handle)
     return result
+
+
+def _probe_cache(opts: list[str], tool: str, kind: Optional[str] = None) -> Optional[str]:
+    """UX-3064: where this element's own `tool --version` answer is kept beside the FIFO. A shared build root names no
+    element, so an answer there is not kept: it would stand for every element after it. make keeps its one file there
+    for the kinds that had it, since the tracer reads it back."""
+    path = os.environ.get("BST_TRACE_JOBSERVER")
+    element = extract_element_name(opts)
+    if extract_element_project(opts) is None and (tool != "make" or kind == PYPROJECT_KIND):
+        return None
+    if tool == "make" or not path:
+        return _make_probe_cache_path(path, element)
+    tag = (extract_build_root(opts) or "").replace("%", "%25").replace("/", "%2F")
+    return os.path.join(os.path.dirname(path), f"{tool}_probe-{tag}.json")
+
+
+def _ninja_wrappers(context: dict) -> Optional[str]:
+    """UX-3361: the wrapper directory `kind_job_env` may count on for a ninja: under `replace` only the operator's is
+    mounted, and one with no `ninja` in it holds no tokens."""
+    override = context.get("wrapper_dir_override")
+    if override and context.get("wrapper_mode") == "replace" and not os.path.exists(os.path.join(override, "ninja")):
+        return None
+    return context.get("wrappers_dir")
 
 
 def _forced_auth(override: str, auth_value: str, ctx: dict) -> Optional[str]:
@@ -438,13 +468,18 @@ def sandbox_make_auth_style(
         element_kind,
         "fifo:sentinel",
         kind_probe.get("ninja_probe"),
-        kind_probe.get("wrappers_dir"),
+        _ninja_wrappers(kind_probe),
         kind_probe.get("jobs_present"),
     )
-    makeflags_injected = any(var == "MAKEFLAGS" for var, _ in pairs)
-    if not makeflags_injected or policy not in _MAKE_CONSUMER_POLICIES:
+    makeflags_injected = any(var in AUTH_VARS for var, _ in pairs)
+    # A policy read off a composed `MAXJOBS` or `MAKEFLAGS` names no make: a script's Python or cargo may read the auth.
+    names_make = policy in _MAKE_CONSUMER_POLICIES and (policy != "make" or element_kind in _MAKE_LIKE_KINDS)
+    # UX-3184: with no shipped wrapper to turn a `fifo:` into a pair, an old make under any policy would stop on it.
+    if not makeflags_injected or (not names_make and kind_probe.get("make_wrapped", True)):
         return "fifo"
     probe = probe_make(real_bwrap, opts, cache_path)
+    if not names_make and probe.get("available") is False:
+        return "fifo"
     return style_for_make_version(probe.get("version"))
 
 
@@ -500,8 +535,8 @@ def _gated(words: list[str], bind_src: str) -> bool:
 
 def record_gate_state(words: list[str], bind_src: str) -> None:
     """UX-1859: the gate's state, once per capture: the first sandbox's, in the bind's `jsgate_state`."""
-    if not words:
-        return  # no pool injected here (a notparallel element): nothing to say about the gate
+    if not words or "CARGO_MAKEFLAGS" in words:
+        return  # no pool a make reads (a notparallel element, a wheel's cargo): nothing to say about the gate
     try:  # never stops a build: a failed write leaves the state unrecorded
         fd = os.open(os.path.join(bind_src, "jsgate_state"), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
         with os.fdopen(fd, "w") as handle:
@@ -666,11 +701,11 @@ def _compiler_safe_makeflags(auth_value: str, policy: str, opts: list[str], ctx:
     if host_fifo is None or real_bwrap is None:
         return auth_value
     sandbox_fifo_path = _sandbox_fifo_path(ctx["bind_src"], ctx["bind_dst"], host_fifo)
-    cache_path = _make_probe_cache_path(os.environ.get("BST_TRACE_JOBSERVER"), ctx.get("element"))
+    cache_path = ctx["make_cache"]
     probe = probe_make(real_bwrap, opts, cache_path)
     if auto_fifo:
         return make_fifo_auth(auth_value, sandbox_fifo_path, probe.get("version"))
-    make_below_44 = bool(probe.get("available")) and style_for_make_version(probe.get("version")) == "fd"
+    make_below_44 = probe.get("available") is not False and style_for_make_version(probe.get("version")) == "fd"
     safe = compiler_safe_auth(auth_value, sandbox_fifo_path, make_below_44)
     if safe is None and policy in _FD_DIRECT_POLICIES:
         return auth_value
@@ -742,7 +777,7 @@ def _jobserver_injection(opts: list[str], binds: tuple, decision: str, pool: dic
         kind_context.get("element_kind"),
         auth_value,
         kind_context.get("ninja_probe"),
-        kind_context.get("wrappers_dir"),
+        _ninja_wrappers(kind_context),
         jobs_present=recipe_promise(opts),
     )
     ctx = {
@@ -751,6 +786,7 @@ def _jobserver_injection(opts: list[str], binds: tuple, decision: str, pool: dic
         "pool": pool,
         "real_bwrap": kind_context.get("real_bwrap"),
         "element": kind_context.get("element"),
+        "make_cache": _probe_cache(opts, "make", kind_context.get("element_kind")),
     }
     # UX-879: a per-element override takes precedence over the
     # auto/compiler_safe/downgrade path below - matched, it forces the
@@ -768,15 +804,19 @@ def _jobserver_injection(opts: list[str], binds: tuple, decision: str, pool: dic
         # that survives the sandbox boundary - `None` scrubs it outright
         # rather than hand a raw fd to a deep grandchild that cannot use
         # it.
-        safe_auth = _compiler_safe_makeflags(auth_value, policy, opts, ctx=ctx)
+        # UX-3064: a wheel's Python closes a pair's fds whatever width it composes; one pinned at 1 keeps cargo's own.
+        in_wheel = kind_context.get("element_kind") == PYPROJECT_KIND and policy in ("make", "maxjobs_env")
+        in_wheel = in_wheel and (_setenv_value(opts, "CARGO_BUILD_JOBS") or "").strip() != "1"
+        safe_auth = _compiler_safe_makeflags(auth_value, PYPROJECT_KIND if in_wheel else policy, opts, ctx=ctx)
     if safe_auth != auth_value:
-        pairs = [pair for pair in pairs if pair[0] != "MAKEFLAGS"]
+        auth_var = next((var for var, _ in pairs if var in AUTH_VARS), "MAKEFLAGS")
+        pairs = [pair for pair in pairs if pair[0] != auth_var]
         if safe_auth is not None:
-            pairs.append(("MAKEFLAGS", safe_auth))
+            pairs.append((auth_var, safe_auth))
         else:
             # UX-878: a scrub leaves no jobserver, so an emptied JOBS would serialize the build; drop it too and the recipe's own -jN stands (jobserver-off behaviour).
             pairs = [pair for pair in pairs if pair[0] != "JOBS"]
-    if policy == "declared_env":
+    if policy == "declared_env" or (kind_context.get("element_kind") == PYPROJECT_KIND and policy != "make"):
         pairs = _respect_composed(pairs, opts)
     pairs = keep_bare_jobs(pairs, opts)
     auth_injected = any(var == "MAKEFLAGS" for var, _ in pairs)
@@ -1303,7 +1343,7 @@ def record_jobserver_decision(
                 element_kind,
                 "--jobserver-auth=0,0",
                 kind_context.get("ninja_probe"),
-                kind_context.get("wrappers_dir"),
+                _ninja_wrappers(kind_context),
                 jobs_present=recipe_promise(opts),
             )
         name, unresolved = element, False
@@ -1488,6 +1528,87 @@ def become_bwrap(real_bwrap: str, argv: list[str], to_default: list[int]) -> Non
             signal.signal(sig, signal.SIG_IGN)
 
 
+def _relay_stderr(chunk: bytes) -> bool:
+    """UX-3161: `chunk` on to fd 2; False once its reader is gone. A full pipe is waited for, and any other refusal
+    loses the chunk and not the step, whose own write would have failed alone."""
+    view = memoryview(chunk)
+    while view:
+        try:
+            view = view[os.write(2, view) :]
+        except BlockingIOError:
+            select.select([], [2], [])
+        except OSError as error:
+            return error.errno != errno.EPIPE
+    return True
+
+
+def _fork_waitable() -> int:
+    """`os.fork` whose child can be waited for: a parent that ignores SIGCHLD hands that on, and the kernel then keeps
+    no status. The child gets the inherited setting back."""
+    inherited = signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+    pid = os.fork()
+    if pid == 0 and inherited == signal.SIG_IGN:  # pragma: no cover - the child
+        signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+    return pid
+
+
+def _record_or_drop(record: Optional[int], chunk: bytes) -> Optional[int]:
+    """UX-3161: the record's fd, or `None` from its first refused or short write on: a diagnostic never fails the step,
+    and what is kept is a prefix of what the sandbox said."""
+    if record is None:
+        return None
+    with contextlib.suppress(OSError):
+        if os.write(record, chunk) == len(chunk):
+            return record
+    with contextlib.suppress(OSError):
+        os.close(record)
+    return None
+
+
+def _tee(read_fd: int, pid: int, stderr_path: str) -> int:
+    """`run_teed`'s own loop: what `pid` writes to `read_fd` goes to fd 2 and the record, and its raw status comes back."""
+    status = None
+    record: Optional[int] = None
+    with contextlib.suppress(OSError):
+        record = _regular_file(stderr_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
+    try:
+        while True:
+            if _readable(read_fd, timeout=1.0):
+                chunk = os.read(read_fd, 65536)
+                if not chunk:
+                    break
+                record = _record_or_drop(record, chunk)
+                # Straight to fd 2: this process's `sys.stderr` may
+                # be buffered, and the ordering buildbox-run sees
+                # should be the child's.
+                if not _relay_stderr(chunk):
+                    break
+                continue
+            # UX-168 item 1: the read only ends when *every* holder
+            # of the write end closes it, and every descendant of
+            # the sandbox holds one - so a process that daemonizes
+            # past bwrap's own exit would hang the shim here.
+            # Unlikely under `--die-with-parent`, but "unlikely" is
+            # not a reason to let a debugging mode wedge a build.
+            # Once the child is reaped and the pipe has gone quiet,
+            # whatever still holds it is an orphan, not the sandbox.
+            if status is None:
+                status = _reap(pid)
+            elif not _readable(read_fd):
+                break
+    except OSError:
+        pass
+    finally:
+        os.close(read_fd)
+        if record is not None:
+            with contextlib.suppress(OSError):
+                os.close(record)
+    if status is None:
+        # The pipe closed first, which is the ordinary case.
+        _, status = os.waitpid(pid, 0)
+    return status
+
+
 def run_teed(real_bwrap: str, argv: list[str], stderr_path: str) -> int:
     """Run the real bwrap as a child, copying its stderr to a file.
 
@@ -1507,8 +1628,9 @@ def run_teed(real_bwrap: str, argv: list[str], stderr_path: str) -> int:
     very message the user is chasing.
     """
     to_default = signals_to_default()
+    os.fstat(2)  # UX-3161: a step with fd 2 closed meets it closed; refused here, the caller runs with no record
     read_fd, write_fd = os.pipe()
-    pid = os.fork()
+    pid = _fork_waitable()
     if pid == 0:  # pragma: no cover - the child never returns
         try:
             os.close(read_fd)
@@ -1522,40 +1644,7 @@ def run_teed(real_bwrap: str, argv: list[str], stderr_path: str) -> int:
             finally:
                 os._exit(127)
     os.close(write_fd)
-    status = None
-    try:
-        with open(stderr_path, "wb", opener=_regular_file) as sink:
-            while True:
-                if _readable(read_fd, timeout=1.0):
-                    chunk = os.read(read_fd, 65536)
-                    if not chunk:
-                        break
-                    sink.write(chunk)
-                    # Straight to fd 2: this process's `sys.stderr` may
-                    # be buffered, and the ordering buildbox-run sees
-                    # should be the child's.
-                    os.write(2, chunk)
-                    continue
-                # UX-168 item 1: the read only ends when *every* holder
-                # of the write end closes it, and every descendant of
-                # the sandbox holds one - so a process that daemonizes
-                # past bwrap's own exit would hang the shim here.
-                # Unlikely under `--die-with-parent`, but "unlikely" is
-                # not a reason to let a debugging mode wedge a build.
-                # Once the child is reaped and the pipe has gone quiet,
-                # whatever still holds it is an orphan, not the sandbox.
-                if status is None:
-                    status = _reap(pid)
-                elif not _readable(read_fd):
-                    break
-    except OSError:
-        pass
-    finally:
-        os.close(read_fd)
-    if status is None:
-        # The pipe closed first, which is the ordinary case.
-        _, status = os.waitpid(pid, 0)
-    return status
+    return _tee(read_fd, pid, stderr_path)
 
 
 def exit_like(status: int) -> int:
@@ -1584,7 +1673,7 @@ def run_and_mark_done(real_bwrap: str, argv: list[str], done_path: str) -> int:
     contract; the marker write happens after `waitpid` returns, so a
     signal that kills the sandbox still gets its own `.done` first."""
     to_default = signals_to_default()
-    pid = os.fork()
+    pid = _fork_waitable()
     if pid == 0:  # pragma: no cover - the child never returns
         try:
             become_bwrap(real_bwrap, argv, to_default)
@@ -1725,12 +1814,12 @@ def _narrow_jobserver_to_sandbox_make(probe: dict, pinned: bool, pool: dict) -> 
     ninja_probe, wrappers_dir, jobs_present}`) and `pool` (`{fd, fifo,
     proxy_fd, proxy_fifo}`) kept as one param each, the same grouping
     `_jobserver_injection`'s own `binds`/`pool` already use.
-    `_make_probe_cache_path` (per element) then
+    `_probe_cache` (per element) then
     `_downgrade_fifo_to_fd_if_sandbox_make_rejects_it`. `pool` unchanged
     for a pinned element - nothing is injected for it either way."""
     if pinned:
         return pool
-    cache_path = _make_probe_cache_path(os.environ.get("BST_TRACE_JOBSERVER"), probe["element"])
+    cache_path = _probe_cache(probe["opts"], "make", probe["element_kind"])
     return _downgrade_fifo_to_fd_if_sandbox_make_rejects_it(probe, cache_path, pool)
 
 
@@ -1801,17 +1890,18 @@ def _resolve_kind_and_probe(element, jobserver_fd, jobserver_fifo, project_max_j
     carries `JOBS` (UX-859: a manual `-G Ninja` recipe is exactly as
     much at risk of the cores+2 regression UX-843 found), whose
     decision would otherwise consult it (mode active, not pinned).
-    Cached per capture (UX-855), so this is one `ninja --help` per
-    capture even with the gate widened.
+    UX-3064: a wheel's too, and cached per element (`_probe_cache`). With no name to look a kind up by, a
+    command that runs `python -m build` is one.
 
     UX-881: `wrapper_dir_override`/`wrapper_mode`
     (`BST_TRACE_WRAPPER_DIR_OVERRIDE`/`BST_TRACE_WRAPPER_MODE`) ride
     along the same way - an operator's own wrapper directory, read
     here so `main`'s single call site stays the only place environment
     is consulted."""
-    element_kind = _element_kind_env(element)
+    opts, cmd = split_bwrap_args(sys.argv[1:])
+    element_kind = _element_kind_env(element) or (PYPROJECT_KIND if builds_a_wheel(cmd) else None)
     wrappers_dir = os.environ.get("BST_TRACE_WRAPPER_DIR")
-    root = extract_build_root(split_bwrap_args(sys.argv[1:])[0])
+    root = extract_build_root(opts)
     base = {
         "element_kind": element_kind,
         "ninja_probe": None,
@@ -1825,20 +1915,30 @@ def _resolve_kind_and_probe(element, jobserver_fd, jobserver_fifo, project_max_j
     active = jobserver_fd is not None or jobserver_fifo is not None
     if not active:
         return base
-    opts, _cmd = split_bwrap_args(sys.argv[1:])
     jobs_present = _setenv_value(opts, "JOBS") is not None
-    if element_kind not in _NINJA_CAPABLE_KINDS and not jobs_present:
+    if element_kind not in _NINJA_CAPABLE_KINDS and element_kind != PYPROJECT_KIND and not jobs_present:
         return base
     decision = jobserver_decision(parse_element_max_jobs(opts), project_max_jobs)
     if decision == JOBSERVER_PINNED:
         return base
-    jobserver_path = os.environ.get("BST_TRACE_JOBSERVER")
-    cache_path = os.path.join(os.path.dirname(jobserver_path), "ninja_probe.json") if jobserver_path else None
-    base["ninja_probe"] = probe_ninja(real_bwrap, opts, cache_path)
+    base["ninja_probe"] = probe_ninja(real_bwrap, opts, _probe_cache(opts, "ninja"))
     return base
 
 
 SELF_TEST_ARGV = "--bga-shim-self-test"
+
+
+def _width_and_wrappers(kind_context: dict, opts: list[str]) -> dict:
+    """UX-3184: the inputs of `sandbox_make_auth_style` that say what stands between the auth and the make, and the
+    composed width: the whole promise where no shipped wrapper does, and for a wheel; else whether `JOBS` is set."""
+    replaced = kind_context["wrapper_dir_override"] and kind_context["wrapper_mode"] == "replace"
+    make_wrapped = bool(kind_context["wrappers_dir"]) and not replaced
+    whole = not make_wrapped or kind_context["element_kind"] == PYPROJECT_KIND
+    return {
+        **{name: kind_context[name] for name in ("wrappers_dir", "wrapper_dir_override", "wrapper_mode")},
+        "jobs_present": recipe_promise(opts) if whole else _setenv_value(opts, "JOBS") is not None,
+        "make_wrapped": make_wrapped,
+    }
 
 
 def main() -> int:
@@ -1942,8 +2042,7 @@ def main() -> int:
             "real_bwrap": real_bwrap,
             "opts": opts_now,
             "ninja_probe": kind_context["ninja_probe"],
-            "wrappers_dir": kind_context["wrappers_dir"],
-            "jobs_present": _setenv_value(opts_now, "JOBS") is not None,
+            **_width_and_wrappers(kind_context, opts_now),
         },
         pinned_now,
         pool={"fd": jobserver_fd, "fifo": jobserver_fifo, "proxy_fd": proxy_fd, "proxy_fifo": proxy_fifo},
@@ -2016,6 +2115,13 @@ def main() -> int:
     return _exec_or_run(real_bwrap, argv, stderr_path, proxy_done_path)
 
 
+def _say(line: str) -> None:
+    """A line on stderr, or nothing where the shim was started with it closed."""
+    if sys.stderr is not None:
+        with contextlib.suppress(OSError):
+            sys.stderr.write(line)
+
+
 def _exec_or_run(real_bwrap: str, argv: list[str], stderr_path: Optional[str], proxy_done_path: Optional[str]) -> int:
     """`main`'s own exec dispatch, split out to keep its branching under
     the baseline's cap: `--diagnose` tees (`run_teed`), a proxy-bound
@@ -2033,7 +2139,7 @@ def _exec_or_run(real_bwrap: str, argv: list[str], stderr_path: Optional[str], p
         except OSError as error:
             # Falling through to the plain exec is the safe direction: a
             # capture that cannot tee is still a capture.
-            sys.stderr.write(f"bga: could not tee this sandbox's stderr ({error}); running it without the record.\n")
+            _say(f"bga: could not tee this sandbox's stderr ({error}); running it without the record.\n")
 
     # UX-849: a proxy-bound sandbox is forked, not `execv`'d, so the
     # `.done` marker below can be written once it actually exits - the

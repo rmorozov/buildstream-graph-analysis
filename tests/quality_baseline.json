@@ -619,7 +619,6 @@
     {"file": "tools/jobserver/client/wrappers/jobserver_pool.py", "line": "os.execv(\"/bin/sh\", [\"/bin/sh\", os.path.abspath(__file__), *sys.argv[1:]])", "nth": 1, "rule": "S606", "tool": "ruff"},
     {"file": "tools/jobserver/keeper.py", "line": "child = subprocess.Popen(", "nth": 1, "rule": "S603", "tool": "ruff"},
     {"file": "tools/jobserver/memory.py", "line": "def __init__(", "nth": 1, "rule": "PLR0913", "tool": "ruff"},
-    {"file": "tools/native_trace/bwrap_shim.py", "line": "def run_teed(real_bwrap: str, argv: list[str], stderr_path: str) -> int:", "nth": 1, "rule": "C901", "tool": "ruff"},
     {"file": "tools/native_trace/bwrap_shim.py", "line": "\"\"\"Is there anything to read on `fd` within `timeout`? (`UX-168`)\"\"\"", "nth": 1, "rule": "D415", "tool": "ruff"},
     {"file": "tools/native_trace/bwrap_shim.py", "line": "def build_shim_argv(", "nth": 1, "rule": "PLR0913", "tool": "ruff"},
     {"file": "tools/native_trace/bwrap_shim.py", "line": "def record_diagnostics(", "nth": 1, "rule": "PLR0913", "tool": "ruff"},

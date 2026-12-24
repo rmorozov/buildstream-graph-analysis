@@ -105,6 +105,11 @@ meson elements, waf and bazel. Ninja's `jobserver_pool.py` runs its command on b
 (`UX-3061`). `--trace-spine=auto` traces an element that runs bazel, whose actions the hook cannot see (`UX-3062`), and
 the report names the elements where they are missing or where bazel got no `--jobs` (`UX-3063`).
 
+Under `--jobserver`, a Python build (`pyproject`) shares the pool too (`UX-3064`): the ninja or cargo under meson-python,
+maturin or setuptools-rust started one job per core and more, whatever else was building. With a ninja in the sandbox, a `make`
+that `setup.py` starts runs in parallel as well; `jobserver-auth: off` on the element keeps it out. `--diagnose` no longer fails a
+step when its record cannot be written (`UX-3161`), and `--wrapper-dir-mode replace` no longer stops a make older than 4.4 (`UX-3184`).
+
 A sandbox that joined the pool gets recc's `RECC_USE_JOBSERVER` empty (`UX-3181`): with a project's own `1`, recc gave its
 token back while `buildbox-casd` still compiled on the same host, 13 compilers on 4 slots. Outside the pool it is kept.
 `recc-compiled-elsewhere` no longer says those compiles are outside the jobserver, and its next step names
@@ -209,6 +214,16 @@ build leaves the earlier capture's files as they were (`UX-2802`, `UX-2803`).
 
 A run whose `buildbox-casd` was slow to stop can be exported with `--anonymize`: the bundle refused the name of that phase
 (`UX-3085`).
+
+`bga churn` names the ties that carry a change further than the element it was made for, and prices each by replaying the window
+with it cut: a file several elements read, a build tool edited more often than the element it feeds, a run-time edge back to the same
+repository (`UX-1806`, `couplings` in the JSON).
+
+The hook records files read through `fopen` and `freopen` and by programs built with `-D_FORTIFY_SOURCE` (`UX-3290`): GNU ld without its LTO plugin,
+C++ streams, cmake, ninja and `pkg-config` read that way, so a dependency they used could read as never opened. A new capture may list fewer
+candidates. Each `used` row now says what was opened of the dependency by class, and `interface_only` marks a consumer that read headers and
+`.pc` files alone (`UX-1802`); a static binary's reads stay unseen, and a log captured before
+this version gets no mark.
 
 `bga snapshot --fresh-cache` captures with an empty cache, and the measure-again steps of a full run carry it, with
 the recorded `bst` options, `--jobserver` and `--jobserver-fit`, so the pair they make is one `bga compare` accepts (`UX-3223`). A

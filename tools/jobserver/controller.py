@@ -51,7 +51,7 @@ from .audit import (
     _judged_at_read,
     _refills_by_cause,
 )
-from .memory import MemoryGate, _proc_table, joined_load, read_build_memory
+from .memory import SLOT_BYTES, MemoryGate, _proc_table, joined_load, read_build_memory
 
 #: Bound by `bst_native_build_tracer` right after it defines its own
 #: `/proc/stat` reader - `None` until then, which only matters to a
@@ -252,6 +252,7 @@ class PoolController:
                 psi_paths.get("proc_root") or "/proc",
                 patched=patched,
                 opened=self.pool,
+                slot_bytes=psi_paths.get("slot_bytes") or SLOT_BYTES,
             )
             if psi_paths.get("trace_log") and psi_paths.get("decisions")
             else None

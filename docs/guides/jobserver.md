@@ -298,7 +298,7 @@ for `lld`) names `--thinlto-distributor=`, no word of the link line or of an `@f
 
 The jobserver needs no recc. Its tokens are held by the job a make (or ninja, cargo, or lld through DTLTO) starts,
 whatever that job runs, so a project with no recc is the plain case, and every reading in this guide was taken
-without it. recc changes where a compile runs, never whether its job holds a token:
+without it unless it says recc. recc changes where a compile runs, never whether its job holds a token:
 
 | recc | the compile | the token |
 |---|---|---|

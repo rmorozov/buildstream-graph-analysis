@@ -191,9 +191,13 @@ def main(argv=None) -> int:
         print(f"{out} is not empty", file=sys.stderr)
         return 2
     os.makedirs(out, exist_ok=True)
-    for number in (signal.SIGTERM, signal.SIGHUP):  # so that the servers and the build are stopped
-        signal.signal(number, lambda got, _: sys.exit(128 + got))
-    return 1 if any(wrong for _, _, wrong in run(out)) else 0
+    # so that the servers and the build are stopped
+    before = [(n, signal.signal(n, lambda got, _: sys.exit(128 + got))) for n in (signal.SIGTERM, signal.SIGHUP)]
+    try:
+        return 1 if any(wrong for _, _, wrong in run(out)) else 0
+    finally:
+        for number, handler in before:
+            signal.signal(number, handler)
 
 
 if __name__ == "__main__":

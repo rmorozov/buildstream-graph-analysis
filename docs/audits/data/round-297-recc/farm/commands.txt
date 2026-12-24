@@ -5,7 +5,7 @@ UX-3182's Proof, round 297, 2026-12-24. BuildStream 2.8.2, recc 1.4.7, a contain
 
 1. The arms over a real bst, pool, controller, relay and lender -> farm.txt, a line an arm
 
-  python3 docs/audits/data/round-297-recc/farm/farm.py OUT loan one kill make makeoff stop fault refuse cacheonly noflag aarch64
+  python3 examples/19-recc-cache-only/farm.py OUT loan one kill make makeoff stop fault refuse cacheonly noflag aarch64
 
    compilers here  most cc1 processes outside the farm at 20 Hz; the pool is 4: 3 tokens and bst's own slot
    reccs           most real reccs at once; "farm ran" counts the actions the farm started, failed ones too

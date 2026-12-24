@@ -115,6 +115,84 @@ class TestTheCheck:
         assert not ok and "ratio=1.0" in line, line
 
 
+def _farm(tmp_path, asks=24, more=(), drop=None, actions=None, **final):
+    """A ledger of `asks` loans all out at once, the farm's action file, and the verdict at N 24, WIDTH 4."""
+    rows = [{"event": "lent", "loan": n, "t": 100 + n / 1000} for n in range(asks)]
+    rows += [{"event": "returned", "loan": n, "t": 102.0, "waited_s": 1.0} for n in range(asks) if n != drop]
+    rows += [*more, {"event": "final", "balanced": True, "loans": 0, "extra": 0} | final]
+    ledger, ran = tmp_path / "ledger.jsonl", tmp_path / "actions"
+    ledger.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    ran.write_text("run\n" * (asks if actions is None else actions), encoding="utf-8")
+    return check.farm_loans(str(ledger), str(ran), "24", "4")
+
+
+class TestTheFarmsLoans:
+    """UX-2278: `farm-loans`, on synthetic ledgers."""
+
+    def test_closed_loans_over_the_width_hold(self, tmp_path):
+        ok, line = _farm(tmp_path, more=[{"event": "farm_fault"}])
+        assert ok and "most_in_use=24" in line, line
+
+    def test_a_forgiven_loan_is_closed(self, tmp_path):
+        forgiven = {"event": "forgiven", "loan": 0, "t": 102.0, "waited_s": 1.0}
+        ok, line = _farm(tmp_path, drop=0, more=[forgiven])
+        assert ok, line
+
+    def test_the_next_loan_is_not_counted_beside_the_one_handed_back(self, tmp_path):
+        """The lender reads its two clocks apart: 1 ms of it read 25 of 24 on a real ledger."""
+        after = [
+            {"event": "lent", "loan": 24, "t": 100.999},
+            {"event": "returned", "loan": 24, "t": 103.0, "waited_s": 1.0},
+        ]
+        ok, line = _farm(tmp_path, more=after, actions=25)
+        assert ok and "most_in_use=24" in line, line
+
+    @pytest.mark.parametrize(
+        "broken",
+        [
+            {"drop": 7},
+            {"more": [{"event": "returned", "loan": 7, "t": 102.0, "waited_s": 1.0}]},
+            {"balanced": False},
+            {"balanced": None},
+            {"loans": 1},
+            {"extra": 1},
+            {"asks": 25},
+            {"asks": 4},
+            {"asks": 0},
+            {"actions": 23},
+        ],
+        ids=[
+            "dropped",
+            "closed-twice",
+            "unbalanced",
+            "unread",
+            "loan-out",
+            "extra",
+            "n+1",
+            "not-wider",
+            "none",
+            "unrun",
+        ],
+    )
+    def test_each_broken_book_fails(self, tmp_path, broken):
+        ok, line = _farm(tmp_path, **broken)
+        assert not ok, line
+
+    def test_ci_runs_it_at_the_farms_own_n(self):
+        ci = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+        steps = ci["jobs"]["bst-examples"]["steps"]
+        [step] = [s for s in steps if "check_shape_property.py farm-loans" in str(s.get("run", ""))]
+        run = step["run"].replace("\\\n", " ")
+        assert "if" not in step and "continue-on-error" not in step, step
+        assert re.search(r'19-recc-cache-only/farm\.py "\$WORK" stop \|', run), run
+        assert re.search(r'farm-loans "\$LEDGER" "\$WORK/stop/farm/actions" 24 "\$\(nproc\)"', run), run
+        farm = (EXAMPLES / "19-recc-cache-only" / "farm.py").read_text(encoding="utf-8")
+        assert '"--jobserver-farm", "24"]' in farm
+        assert steps.index(step) > steps.index(
+            next(s for s in steps if "stage_cpp_toolchain.sh" in str(s.get("run", "")))
+        )
+
+
 def _element(shape, name):
     return yaml.safe_load((EXAMPLES / shape / "elements" / name).read_text(encoding="utf-8"))
 

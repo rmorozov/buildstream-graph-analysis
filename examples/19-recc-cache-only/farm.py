@@ -1,10 +1,11 @@
 """UX-3182's Proof: `bga capture run --bst-patch jobserver --jobserver-farm N` over a stand-in farm on this host.
 
-    PATH=$PATH:VENV/bin python3 docs/audits/data/round-297-recc/farm/farm.py OUT ARM...
+    ../stage_cpp_toolchain.sh; PATH=$PATH:VENV/bin python3 farm.py OUT ARM...
 
 The farm is a second buildbox-casd on TCP with an empty store, 64 jobs, `sleep 1` before each action. The project is examples/19
 with three elements ready at once: `giant.bst` (recc), `relay.bst` (recc under `make -j16`, a relay) and `neighbour.bst` (no
-recc). One line an arm; OUT/ARM keeps the logs, the ledger and the report, and loses its caches.
+recc). One line an arm; OUT/ARM keeps the logs, the ledger and the report, and loses its caches. `bst-examples` runs `stop`
+and reads it with `check_shape_property.py farm-loans` (UX-2278). OUT must share a filesystem with this directory (`cp -al`).
 
 arms: loan        24 farm tokens
       one         1 farm token
@@ -31,8 +32,8 @@ import sys
 import threading
 import time
 
-R = os.path.abspath(__file__).rsplit("/docs/", 1)[0]
-X = R + "/examples/19-recc-cache-only"
+X = os.path.dirname(os.path.abspath(__file__))
+R = os.path.dirname(os.path.dirname(X))
 sys.path[:0] = [X, R]
 import shared_cache
 

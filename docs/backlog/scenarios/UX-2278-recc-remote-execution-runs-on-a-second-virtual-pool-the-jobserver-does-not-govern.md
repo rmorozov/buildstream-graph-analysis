@@ -2,7 +2,7 @@
 
 **Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-3182 | **Found by:** Ruslan, 2026-12-18 (the scenario lab, UX-2270's route, deferred) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** `tests/unit/test_the_new_jobserver_shapes_hold_their_property.py` (to extend)
+**Guard:** `tests/unit/test_the_new_jobserver_shapes_hold_their_property.py`
 
 ## Motivation
 
@@ -23,7 +23,7 @@ A CI step that runs real recc against a stand-in farm, and a check that reads bg
 
 ```text
 Route:     a bst-examples step runs farm.py's `stop` arm (real recc lends, then the farm fails from action 60 and
-           compiles fall back), and a `farm-loans` check reads bga's ledger against the farm's own action file
+           compiles fall back), and a `farm-loans` check reads bga's ledger against the farm's own action file.
 Rejected:  a tools/vcpu cell: the farm's compiles run outside the meter, and the payload dies there without its socket
            closing as covered by UX-3182: the only real-recc reading is one hand run
            the `loan` arm: 41.5 s against 29.7 s, and no fallback
@@ -65,3 +65,55 @@ for the network. Read with it: `UX-3182`. Commands: [3](../../audits/data/round-
 Round 287, 2026-12-24: the second pool is no longer ungoverned by design: `UX-3182`'s Decision makes it a FIFO of farm tokens that a
 compile takes before it lends its own. What is left here is the lab's cell for it, once that is built: a farm as in round 287's
 [commands](../../audits/data/round-287-recc/commands.txt) 3, both pools' books read together.
+
+## Outcome
+
+Round 298, BuildStream 2.8.2 and recc 1.4.7, a container of 4 vCPUs shared with another run.
+
+**The gap.** At `0eada47f8` `ci.yml` has no line naming a farm. With `RECC_USE_JOBSERVER` renamed in `token.c` and in the unit
+stand-in alike, four farm and recc guard files stay green (`193 passed`): nothing asked real recc.
+
+**The close.** `examples/19-recc-cache-only/farm.py` (moved), `check_shape_property.py farm-loans`, and a step in `bst-examples`.
+Five `stop` arms, the load average 0.4 to 7.5 as each began, each read by `farm-loans ... 24 4`, all `OK`:
+
+| run | rc | lent = closed | farm actions | most in use | final | the same with no allowance |
+|---|---|---|---|---|---|---|
+| 1 | 0 | 382 | 386 | 24 | balanced, loans 0, extra 0 | 25 |
+| 2 | 0 | 383 | 386 | 24 | balanced, loans 0, extra 0 | 25 |
+| 3 | 0 | 386 | 386 | 24 | balanced, loans 0, extra 0 | 25 |
+| 4 | 0 | 386 | 386 | 24 | balanced, loans 0, extra 0 | 25 |
+| 5 | 0 | 383 | 386 | 24 | balanced, loans 0, extra 0 | 25 |
+
+The last column is a false red at N 24: the lender stamps a loan's hand-back on one clock and its row on another, so
+`t - waited_s` reads up to 1 ms late and the next loan overlaps it. The check ends a loan 50 ms early.
+
+No wall time is read. What can still move with the machine:
+
+- `most_in_use > nproc`: loans must pile up inside the farm's 1 s actions. The lowest margin read is 20 (24 over 4).
+- `most_in_use <= 24` reads one over if the lender is held more than 50 ms between its two clock reads.
+- `lent <= actions` has a lowest margin of 0 (runs 3 and 4); it holds while every loan's action reaches the farm's runner.
+
+The step's own script, extracted from `ci.yml` and run here (33 s wall with its toolchain build), then in a copy with the rename:
+
+```text
+OK farm-loans: lent=380 closed=380 paired=True actions=386 most_in_use=24 width=4 n=24 final: balanced=True loans=0 extra=0
+FAIL farm-loans: lent=0 closed=0 paired=True actions=386 most_in_use=0 width=4 n=24 final: balanced=True loans=0 extra=0
+```
+
+It also exits 1 with the staged `recc` link removed (no farm action file) and with no `buildbox` beside `bst`.
+
+**Mutations.** On run 1's ledger, each exit 1: a `returned` row dropped (`paired=False`), `balanced` false, a 25th loan at the
+fullest instant (`most_in_use=25`), 381 actions under 382 lent. On the check and the step, against the guard's 46 tests:
+
+| mutation | red |
+|---|---|
+| loans not paired; `loans` not read; `extra` not read; no `actions` bound | 1 each |
+| `balanced` not read | 2 |
+| no N bound | 1 |
+| no WIDTH bound | 2 |
+| no 50 ms allowance; a loan in use until the row that paid it; `forgiven` not a close | 1 each |
+| the step removed from `ci.yml`; the step at N 8 | 1 each |
+
+**Beside the Decision.** The step also requires the arm's `rc` 0, so a fallback that stops building reds it. `farm.py` is excused
+in the own-directory guard's `UNRUN`; `faults.py` imports it from its new place; a full stop after the Decision's Route line,
+for the guard on pricing the examples job.

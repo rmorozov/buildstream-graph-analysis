@@ -20,10 +20,11 @@ import subprocess
 import sys
 import time
 
-import farm
-
 R = os.path.abspath(__file__).rsplit("/docs/", 1)[0]
 X = R + "/examples/19-recc-cache-only"
+sys.path.insert(0, X)
+import farm
+
 CONF = "cache: {quota: 3G, reserved-disk-space: 500M}\nbuild: {max-jobs: 4}\n"
 CACHE_ALONE = """remote-execution:
   storage-service: {{url: "http://127.0.0.1:{port}"}}

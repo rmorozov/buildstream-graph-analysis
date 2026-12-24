@@ -35,7 +35,8 @@ its `local`, `patch` and `patch_queue` paths); a commit's cost is the union of
 their blasts under the trigger rule of `compute_rebuild_triggers`
 (`bga/graph/edg.py`): an element re-keys everything with a path to it whose
 last edge is a build edge. Not judged means `project.conf`, a file it
-includes, a local plugin, a plugin junction, or over 400 files. The first reading was a prototype's, kept with its
+includes, `project.refs`, `junction.refs`, a local plugin, a plugin junction,
+or over 400 files. The first reading was a prototype's, kept with its
 output in [`graph-narrowing/`](graph-narrowing/churn-out.txt): 454,547
 re-keyed builds over 1,102 elements; `UX-1800`'s Acceptance Test itemises the
 difference.
@@ -208,7 +209,7 @@ almost nothing. Moves that add no element (Decouple, Weak, Cutoff, Recc) pay
 no tax. The cheapest lever on the tax itself is to resolve less: a review
 build can target only the re-keyed set, or use `--deps build` or `--deps none`
 where the rest is known cached; `UX-1800` prints that target list from a
-diff. `UX-1811` fits the tax from `pipeline_overhead`.
+diff. `UX-1811` (open) would fit the tax from `pipeline_overhead`.
 
 ## 6. Components built twice, tests on and off
 
@@ -261,8 +262,10 @@ Two traps:
   `--buildbox-run --jobs=builders×max-jobs`. A recc without cache-only sends
   compiles there: a second pool, outside the jobserver and outside the
   sandbox tree Plane 2 hooks (`UX-1813`).
-- **`RECC_USE_JOBSERVER` reads only `fifo:` auth**, while `--jobserver auto`
-  relays an fd pair, so it is a silent no-op today, and its token writes
+- **`RECC_USE_JOBSERVER` reads only `fifo:` auth.** Under `--jobserver auto`
+  a make, autotools, cmake, meson, ninja or cargo element whose sandbox make
+  is 4.4 or newer gets one (`UX-878`, `UX-1862`); beside an older make it
+  gets an fd pair or nothing, and recc is a silent no-op. Its token writes
   would bypass the ledger.
 
 **lld and DTLTO.** lld 22 already probes its own ThinLTO cache under DTLTO

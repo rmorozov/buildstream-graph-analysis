@@ -4,8 +4,8 @@ Printed by `dev_area_pages.py --areas` (`UX-688`, `UX-1000`) from each task's `*
 
 | Task | Topic | Guard |
 |---|---|---|
-| [UX-439](https://github.com/rmorozov/buildstream-graph-analysis/blob/02ddb4cde31a27960b68a54c863c5fd3782c469f/docs/backlog/scenarios/UX-0439-the-blast-radius-ranking-ties-and-the-tie-break-is-unstable.md) | analysis | `test_the_journey_has_an_answer_key.py` · inferred r149 |
-| [UX-542](https://github.com/rmorozov/buildstream-graph-analysis/blob/02ddb4cde31a27960b68a54c863c5fd3782c469f/docs/backlog/scenarios/UX-0542-diagnostics-is-now-the-largest-phase.md) | analysis | none — no guard named at close |
-| [UX-724](https://github.com/rmorozov/buildstream-graph-analysis/blob/02ddb4cde31a27960b68a54c863c5fd3782c469f/docs/backlog/scenarios/UX-0724-the-diagnostics-blocks-vanish-on-a-fully-cached-run.md) | analysis | `test_the_journey_has_an_answer_key.py` · inferred r149 |
+| [UX-439](https://github.com/rmorozov/buildstream-graph-analysis/blob/afdd942fcc53e871b42e1f005641853d10b869aa/docs/backlog/scenarios/UX-0439-the-blast-radius-ranking-ties-and-the-tie-break-is-unstable.md) | analysis | `test_the_journey_has_an_answer_key.py` · inferred r149 |
+| [UX-542](https://github.com/rmorozov/buildstream-graph-analysis/blob/afdd942fcc53e871b42e1f005641853d10b869aa/docs/backlog/scenarios/UX-0542-diagnostics-is-now-the-largest-phase.md) | analysis | none — no guard named at close |
+| [UX-724](https://github.com/rmorozov/buildstream-graph-analysis/blob/afdd942fcc53e871b42e1f005641853d10b869aa/docs/backlog/scenarios/UX-0724-the-diagnostics-blocks-vanish-on-a-fully-cached-run.md) | analysis | `test_the_journey_has_an_answer_key.py` · inferred r149 |
 
 covered 2 / 3 (none 1, inferred r149 2, no line 0)

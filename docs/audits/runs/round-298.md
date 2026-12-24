@@ -15,5 +15,5 @@
 | 298 | guard-auditor | haiku-5-5 | 31 changed test files | 214k | 79 | 16 m | $0.79 | two guards that could not fail and two loose ones, all fixed |  |
 | 298 | researcher | sonnet-5-6 | architecture review 67 | 161k | 38 | 2.2 m | $0.69 | seven stale or missing sentences |  |
 | 298 | advisor | fable-5-2 | PR 531 | 103k | 17 | 10.6 m | $1.82 | merge after two text fixes; two rows filed from it |  |
-| 298 | breaker | opus-5-6 | UX-3426 | 79k | 11 | 4.9 m | $0.74 | no High; three older defects filed as UX-3427..UX-3429 | bst not on its PATH |
+| 298 | breaker | opus-5-6 | UX-3426 | 79k | 11 | 4.9 m | $0.74 | no High; two older defects filed as UX-3427 and UX-3428, one Low noted | bst not on its PATH |
 | 298 | session | opus-5-5 | UX-3414..UX-3423 | 643k | 276 | 515.6 m | $15.75 | filed, briefed, joined and closed; the transcript's total less round 284's row | the transcript also holds round 284's close |

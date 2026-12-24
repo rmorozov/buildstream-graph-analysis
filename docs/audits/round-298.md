@@ -12,7 +12,7 @@ closed        UX-3414 (a blast counts what a change rebuilds), UX-3415 (compare'
               UX-3420 (the joint saving's terms add up), UX-3421 (one first fix), UX-3422 (whatif leads with the runtime edge),
               UX-3423 (one Verification Log entry for the join), UX-3426 (a START line printed late loses its sandbox)
 filed         UX-3424 (a gate fails unchanged builds on a slower host), UX-3425 (a few elements' regression drowns in the total),
-              UX-3427 to UX-3429 (a killed build, a short sandbox and the timeline against the same late START line)
+              UX-3427 (a killed build) and UX-3428 (a short sandbox), both against the same late START line
 left          UX-3410 to UX-3413 stay open; `analyze` still says a pin is worth 7.0 s beside correlate's "at most 4.8 s"
               (UX-3418's Outcome); its LB_cpu line divides by a CPU budget that nothing enforced
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
@@ -65,6 +65,10 @@ and `cli.md` says that a gate fails unchanged builds on a slower host. It found 
 errors) and filed what the range does not solve as UX-3424 and UX-3425. Codex found a division by a zero ratio and a sentence that
 read only the elements with a task; both are fixed.
 
+## Breaker Lows
+
+- low · `tools/native_trace_to_chrome_trace.py` · ordering · `compute_clock_offset_us` takes a START line printed late as the anchor's start, so every Plane 2 slice of the timeline shifts by the lag · `a START read 1.46 s late: slices 1.46 s late`
+
 ## Agents
 
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |
@@ -82,5 +86,5 @@ read only the elements with a task; both are fixed.
 | guard-auditor | haiku-5-5 | unknown | 31 changed test files | two guards that could not fail and two loose ones, all fixed | 214k | 79 | 16 m | $0.79 |
 | researcher | sonnet-5-6 | unknown | architecture review 67 | seven stale or missing sentences | 161k | 38 | 2.2 m | $0.69 |
 | advisor | fable-5-2 | unknown | PR 531 | merge after two text fixes; two rows filed from it | 103k | 17 | 10.6 m | $1.82 |
-| breaker | opus-5-6 | unknown | UX-3426 | no High; three older defects filed | 79k | 11 | 4.9 m | $0.74 |
+| breaker | opus-5-6 | unknown | UX-3426 | no High; two older defects filed, one Low noted | 79k | 11 | 4.9 m | $0.74 |
 | session | opus-5-5 | unknown | UX-3414..UX-3423 | filed, briefed, joined and closed; the transcript's total less round 284's row | 643k | 276 | 515.6 m | $15.75 |

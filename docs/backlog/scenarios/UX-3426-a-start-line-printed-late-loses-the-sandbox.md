@@ -51,7 +51,7 @@ allowance   distinct commands: named rightly   shared commands: rightly   wrongl
 
 1.5 s, the tick plus the read lag. The slowed build passes. The breaker found no High: with ends logged and lags to 1.46 s, no
 new wrong name over eight mixes of 75,000 sandboxes, and up to 3.3% of right names become ambiguous where commands are shared.
-Its three older findings are UX-3427, UX-3428 and UX-3429; UX-3427's window is 0.5 s wider now.
+Its older findings are UX-3427, UX-3428 and a Low in round 298's document; UX-3427's window is 0.5 s wider now.
 
 ### Mutations verified red and reverted (2)
 

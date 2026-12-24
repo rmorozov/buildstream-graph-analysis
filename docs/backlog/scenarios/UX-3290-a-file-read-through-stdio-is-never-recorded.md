@@ -68,7 +68,10 @@ first build         hung, rc 124; hung, rc 124
 this                loaded, rc 0; loaded, rc 0
 ```
 
-### Mutations verified red and reverted (18)
+A wrapper calls glibc's function first and records after it, but not a path that failed with `EFAULT`: reading that one ended the
+program, as `open`'s wrapper does on main.
+
+### Mutations verified red and reverted (20)
 
 | # | mutation | failed |
 |---|---|---|
@@ -78,6 +81,7 @@ this                loaded, rc 0; loaded, rc 0
 | M11, M12 | two leading slashes kept, as `normpath` keeps them; a trailing one | 1; 1 |
 | M13..M15 | nothing resolved in the constructor; not `open`; not `fopen` | 2; 2; 2 |
 | M16..M18 | a fork child's window not placed; `errno` cleared; `__openat64_2`'s directory fd ignored | 1; 1; 1 |
+| M19, M20 | a path the kernel refused as unreadable recorded; `errno` not put back after the record | 1; 1 |
 
 ### Deviation from the Required Fix
 

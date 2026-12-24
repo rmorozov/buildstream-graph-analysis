@@ -622,9 +622,14 @@ int openat64(int dirfd, const char *path, int flags, ...) {
                 return failed;                                                                                         \
             }                                                                                                          \
         }                                                                                                              \
-        place_window(CALLED_AT);                                                                                       \
-        record_openat(dirfd, path, CALLED_AT);                                                                         \
-        return g_real_##name args;                                                                                     \
+        result opened = g_real_##name args;                                                                            \
+        int saved = errno;                                                                                             \
+        if (opened != failed || saved != EFAULT) { /* a path the kernel could not read is not read here */             \
+            place_window(CALLED_AT);                                                                                   \
+            record_openat(dirfd, path, CALLED_AT);                                                                     \
+            errno = saved;                                                                                             \
+        }                                                                                                              \
+        return opened;                                                                                                 \
     }
 
 FORWARD(FILE *, NULL, fopen, (const char *path, const char *mode), (path, mode), AT_FDCWD, path)

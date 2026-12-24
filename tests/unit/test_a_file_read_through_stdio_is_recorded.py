@@ -57,6 +57,11 @@ int main(int argc, char **argv) {
     ok &= wait(&child) > 0 && child == 0;
     ok &= __openat_2(open(argv[11], O_RDONLY), argv[10], O_RDONLY) >= 0;
     ok &= __openat64_2(open(argv[11], O_RDONLY), argv[10], O_RDONLY) >= 0;
+    const char *unreadable = (const char *)8;
+    errno = 0;
+    ok &= fopen(unreadable, "r") == NULL && errno == EFAULT;
+    errno = 0;
+    ok &= __open_2(unreadable, O_RDONLY) == -1 && errno == EFAULT;
     errno = EDOM;
     ok &= (f = fopen(argv[1], "r")) != NULL && errno == EDOM;
     errno = 0;

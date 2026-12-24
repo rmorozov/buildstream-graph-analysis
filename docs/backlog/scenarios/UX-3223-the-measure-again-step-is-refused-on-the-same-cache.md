@@ -126,3 +126,6 @@ Printed argv is `shlex.join`ed (the text `Next:` block and copied findings joine
 | "the same way" claimed with nothing recovered | 4 failed, 35 passed |
 | the `ENOSPC` suppression dropped / the old help text | 1, 1 failed of 39 |
 | `' '.join` in the `Next:` block / copied finding | 4 failed of 39; 1 failed of 40 |
+
+At the join with main 1a1f8ffce the step carries UX-3042's `--jobserver-fit` too, which a capture now records as
+`jobserver_fit: yes`. Mutation: recorded from `fresh_cache` instead, 1 failed of 70.

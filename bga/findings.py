@@ -31,6 +31,7 @@ numbers behind the sentence, so a consumer never has to parse `title`.
 """
 
 import collections
+import math
 import os
 import shlex
 import statistics
@@ -135,6 +136,7 @@ FINDING_READERS = {
     "run-mode-incremental": "ci-gatekeeper",
     # R5 - the fleet.
     "memory-envelope": "capacity-operator",
+    "slot-memory": "capacity-operator",
     "capacity-recommendation": "capacity-operator",
     # `UX-896`: how big the cache has to be is a fleet question, and it
     # is the one the field case asked - an agent holding most of a
@@ -1262,6 +1264,48 @@ def _memory_envelope_findings(result: AnalysisResult) -> list[str]:
                 f"binds first here"
             )
     return [line]
+
+
+def _slot_memory_finding(result: AnalysisResult) -> list[dict]:
+    """UX-3041: how many of this build's jobs fit in memory at once, and the flags that hold the pool to it."""
+    advice = getattr(result, 'slot_memory', None)
+    if not advice:
+        return []
+    jobs, slots, one = (advice[key] for key in ('jobs_that_fit', 'slots', 'jobs_that_fit_with_one_of_it'))
+    host, binary = qty.bytes_(advice['host_memory_bytes']), advice['largest_job_binary']
+    held = "at most " if advice['largest_job_at_most'] else ""
+    unsized = advice['unsized_binaries']
+    known = " of known size" if unsized else ""  # one with none may be larger than all of them
+    detail = [
+        f"    The largest job{known}, {binary}, held {held}{qty.bytes_(advice['largest_job_bytes'])} of {host}.",
+        f"    The {jobs} largest jobs{known} fit in that together, so any {jobs} of the jobs{known} the capture saw do.",
+        "    The ceiling holds in every phase, so a build that finishes without it can take longer with it.",
+    ]
+    if one > jobs and advice['largest_binary_jobs'] <= slots:
+        detail.append(
+            f"    If the project ran its {advice['largest_binary_jobs']} {binary} jobs one at a time, {one} would fit."
+        )
+    slot = max(1, math.floor(advice['slot_memory_bytes'] / GIB * 10)) / 10
+    flags = f"--bst-patch jobserver --jobserver {jobs} --jobserver-slot-memory {slot:g}"
+    partial = (result.confidence or {}).get('run_mode') != 'full' or any(
+        v.get('type') == 'build_failed' for v in (result.violations or [])
+    )
+    if partial:
+        step = _none("this build ran only some of its jobs; read the flags from a full one that finished")
+    elif unsized:
+        step = _none(f"the capture has no memory size of {named_some(unsized, 3)}, so a larger job may be missing")
+    else:
+        step = _step(f"Pass {flags} to bga capture run.")
+    return [
+        _finding(
+            'slot-memory',
+            SEVERITY_INFO,
+            f"{jobs} of {slots} jobserver slots fit in memory with this build's {'known ' if unsized else ''}job sizes",
+            detail=detail,
+            evidence=advice,
+            step=step,
+        )
+    ]
 
 
 def _memory_refuses_more_builders(result: AnalysisResult) -> Optional[str]:
@@ -3214,6 +3258,7 @@ def compute_findings(result: AnalysisResult) -> list[dict]:
     # "what this run was" once, in one place.
     findings.extend(_run_context_findings(result))
     findings.extend(_memory_finding(result))
+    findings.extend(_slot_memory_finding(result))
     # UX-116: after the memory envelope, because it consumes it - the
     # reader meets the inputs and then the sentence that intersects them.
     findings.extend(_capacity_recommendation_finding(result))
@@ -3678,7 +3723,7 @@ def recorded_capture(run_dir: Optional[str], targets: list) -> tuple[list, list,
     elif mode != 'off':
         recovered = False
     if flags and 'bst_patch' in said:
-        flags += ['--bst-patch', 'jobserver']
+        flags += ['--bst-patch', 'jobserver', *(['--jobserver-fit'] if 'jobserver_fit: yes' in lines else [])]
     plan = said.get('plan', '-')
     if flags and os.path.isabs(plan) and os.path.isfile(plan):
         flags += ['--plan', plan]

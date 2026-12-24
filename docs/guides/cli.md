@@ -383,6 +383,8 @@ jobserver: off -> auto (4)                            # the compare header names
 | `--jobserver auto\|N\|off` | Cap sandbox concurrency for this capture (default `off`) |
 | `--jobserver-auth fd\|fifo\|auto` | The `--jobserver-auth` style forwarded to the tracer (default `auto`), as `bga capture run --jobserver-auth` (`UX-841`, `UX-875`); unused when `--jobserver` is off |
 | `--plan @prev\|@last\|PATH` | Bias the jobserver by a prior run's own slack; needs `--jobserver auto\|N` |
+| `--bst-patch jobserver` | As `bga capture run`'s ([the jobserver guide](jobserver.md#buildstreams-builders-through-the-patch)) |
+| `--jobserver-fit` | Size the patched pool from this command's own earlier snapshots ([below](#a-pool-sized-from-earlier-snapshots-ux-3042)); off by default, needs `--bst-patch jobserver` |
 | `--jobserver-auth-override`, `--lto-cap`, `--wrapper-dir`, `--wrapper-dir-mode` | As `bga capture run`'s ([in full](#what-each-flag-does-in-full)): set into the capture's environment by `bga.cli.apply_capture_env_flags`, the code `capture run` runs (`UX-1302`) |
 | `prune --keep N` / `--older-than DAYS` / `--max-store SIZE` | Delete old snapshots; `--dry-run` says what would go |
 | `--prune` | The flag form of the same deletion; needs `--keep`, `--older-than` and/or `--max-store`, and `--keep`, `--older-than`, `--max-store` and `--dry-run` read as "with `--prune`" |
@@ -395,6 +397,20 @@ own `--jobserver`. `--jobserver-pool`, `--jobserver-capacity`,
 `--argv-log`, `--invocation-log`, `--no-invocation-log` and `--json` it
 does not take, so a snapshot's capture runs their defaults (a `dynamic`
 pool among them): use `bga capture run` to set one.
+
+#### A pool sized from earlier snapshots (`UX-3042`)
+
+`bga snapshot --jobserver auto --bst-patch jobserver --jobserver-fit -- bst build all.bst` reads the snapshots of the same command in
+`.bga/runs/`, back to the last full build and at least 20 (100 at most), and gives the pool, as its ceiling, the number of jobs that fit in the memory
+free now, whichever of the known jobs meet: the count `slot-memory` advises (`UX-3041`), without typing it. One line on stderr says what
+was read and what it gave.
+
+- A full build is one that finished with nothing cached, has a memory size for every large job, and whose trace was read whole with its
+  elements told apart. With none, the pool is as without the flag and the line says why. Every other snapshot can only add: for each
+  element, its largest jobs in any count. A snapshot whose files are damaged is passed over.
+- A job larger than all the memory free is left out, since no pool holds it, and the line names it. The ceiling is at least 1.
+- An incremental build gets the ceiling of the full one, since which elements it will build is not known: it can be slower than it need be.
+- The flag only ever lowers the ceiling. A job larger than any before is met by the pool's own memory limit, as without the flag.
 
 ### A full run, measured again (`UX-3223`)
 
@@ -411,7 +427,7 @@ clears its environment, wins over the flag. The `Next:` blocks of
 captured with it; `sweep`'s and `floors`'s builder step always does.
 
 Their measure-again step repeats the recorded `bst` argv, `--jobserver`,
-`--bst-patch` and a `--plan` still on disk, from `capture-context.txt`.
+`--bst-patch`, `--jobserver-fit` and a `--plan` still on disk, from `capture-context.txt`.
 Where that cannot be read back word for word, `analyze` says to capture
 it *again* rather than the same way, and `whatif` offers no step. The
 per-element wrapper flags are not recorded.
@@ -858,6 +874,7 @@ never silently folded into an unestimated blast.
 | `latent-heavies` | info | heavy elements off the critical path, worth nothing to fix today; absent beside `slot-saving-ranking` |
 | `capacity-recommendation` | varies | the joint `--builders` × `--max-jobs` answer (`UX-116`): the sweep's scheduling knee, Plane 2's measured cores-busy, the `UX-104` memory ceiling and the host's cores, intersected, with the **binding** constraint named and the others shown beneath it. `high` when the run is configured above what its own measurements support, `info` when only the graph is the limit there (`UX-2923`), `medium` when there is room to grow, `info` when it is already at its ceiling. Needs `--plane2` |
 | `memory-envelope` | varies | what this build's measured per-element peak RSS implies for `--builders` against the host's RAM — `high` when the current builders count does not fit, `medium` when one more would not, `info` otherwise. Needs `--plane2` and a capture that recorded the host's memory (`UX-104`) |
+| `slot-memory` | info | how many of this build's jobs fit in the memory that was free as it began, and the flags that hold the pool to it (`UX-3041`): `--bst-patch jobserver --jobserver N --jobserver-slot-memory GIB`. N is how many of the largest jobs fit together, so any N of the jobs it saw do; it also says how many would fit if the project ran the largest kind one at a time. The ceiling holds in every phase, so a build that finishes without it can take longer with it. Published only where the default would not leave every slot; no flags from an incremental or unfinished build, or where some command's memory is unknown. Needs `--plane2` |
 | `swap-observed` | high | pages were written to swap while the host's CPU was oversampled — the window span and the elements building in it, from `overcommitted_intervals`' own `swapped_out` count (`UX-676`, `UX-860`). Needs a capture with a host CPU series that recorded a rising `pswpout` |
 | `costliest-binary` | info | the binary that spent the most CPU, `by_binary[0]`, when its share of measured CPU clears the 1% opportunity floor (`UX-1255`). Needs `--plane2` with per-element binaries |
 | `jobs-starved` | medium | elements that asked for more than one job, ran under 1.25 cores busy, and whose processes waited for a free core at least as long as they ran: the host was full, not the recipe (`UX-2570`). Needs `--plane2` |

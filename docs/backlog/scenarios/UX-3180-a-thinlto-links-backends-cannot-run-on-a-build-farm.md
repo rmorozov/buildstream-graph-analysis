@@ -37,3 +37,8 @@ Caching ThinLTO backends on one host (`UX-1814`). Making DTLTO the default.
 On a 12-module link against a second buildbox-casd as the farm (`UX-2278`): the output is byte-identical to the local
 one, the backends run in the farm, the link holds one token while it waits, and a farm stopped mid-link ends in local
 backends or a named error, never a hang (container).
+
+## Notes
+
+Round 287, 2026-12-24: what bounds the backends in flight has an answer to reuse. `UX-3182`'s Decision lends a waiting compile's token
+against a farm token; the distributor holds one token a backend and can do the same.

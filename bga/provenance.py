@@ -239,6 +239,7 @@ TRACE_QUERIES = {
     "pruning-edge": ("dependency-wait",),
     # Resources: what the processes inside the sandbox cost.
     "memory-envelope": ("peak-rss",),
+    "slot-memory": ("peak-rss",),
     "cache-transfer-cost": ("sandbox-tax",),
     # `UX-312`. The vocabulary `UX-308`..`UX-311` put on the trace made
     # seven more questions answerable, and a question no finding points
@@ -766,6 +767,14 @@ _CLAIMS = {
     # span and page count are read from `overcommitted_intervals`' rows
     # and summed into the finding's own `evidence`, and no document
     # field names that sum directly.
+    # UX-3041: the job sizes are Plane 2's own rows, so the evidence carries every figure.
+    "slot-memory": (
+        (),
+        _unconditional(
+            "Published whenever the host cannot hold any jobs of this build in every slot, at the default slot size."
+        ),
+        (),
+    ),
     "swap-observed": (
         (),
         _unconditional(

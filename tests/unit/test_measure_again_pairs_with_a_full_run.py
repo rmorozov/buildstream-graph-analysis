@@ -222,9 +222,15 @@ class TestWhichRunsCarryTheFlag:
             (RAN, ("off", None, None), "", []),
             (RAN, ("auto", 4, 3), "", ["--jobserver", "auto"]),
             (RAN, ("n", 6, 5), "bst_patch: jobserver 2.8.2\n", ["--jobserver", "6", "--bst-patch", "jobserver"]),
+            (
+                RAN,
+                ("n", 6, 5),
+                "bst_patch: jobserver 2.8.2\njobserver_fit: yes\n",
+                ["--jobserver", "6", "--bst-patch", "jobserver", "--jobserver-fit"],
+            ),
             (RAN, ("auto", 4, 3), "plan: PLAN\n", ["--jobserver", "auto", "--plan", "PLAN"]),
         ],
-        ids=["options", "jobserver", "bst-patch", "plan"],
+        ids=["options", "jobserver", "bst-patch", "jobserver-fit", "plan"],
     )
     def test_the_recorded_capture_is_repeated(
         self, tmp_path, monkeypatch, capsys, command, ran, jobserver, extra, flags

@@ -92,7 +92,7 @@ import tempfile
 import threading
 import time
 import zlib
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from typing import Any, NamedTuple, Optional
 
@@ -2265,13 +2265,15 @@ def _ours(lost_books: list, cpu_samples_path: str, invocation_log_path: Optional
     return None if foreign else cpu_samples_path, None if old_rows else invocation_log_path
 
 
-def _copy_invocation_log(bind_dir: str, captured: str, target: Optional[str]) -> None:
+def _copy_invocation_log(metrics_dir: str, captured: str, target: Optional[str]) -> None:
     """The shim's invocation rows out of the bind, and recc's statsd sidecar beside them (UX-1808)."""
     if target is None:
         return
-    with contextlib.suppress(Exception):  # UX-1984: any error costs the metrics half, never a later copy-out
-        recc_cost.write_sidecar(bind_dir, target, regular_file)
+    with contextlib.suppress(OSError):
+        recc_cost.forget_sidecar(target)  # UX-1974: before a copy that can fail
     _copied_or_gone(captured, target)
+    with contextlib.suppress(Exception):  # UX-1984: any error costs the metrics half, never a later copy-out
+        recc_cost.write_sidecar(metrics_dir, target, regular_file)
 
 
 def read_pid_to_element(raw_log_path: str) -> dict:
@@ -2959,7 +2961,7 @@ def read_json_rows(path: str) -> tuple[list[dict], int]:
                 continue
             try:
                 row = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
                 row = None
             if isinstance(row, dict):
                 rows.append(row)
@@ -2968,13 +2970,69 @@ def read_json_rows(path: str) -> tuple[list[dict], int]:
     return rows, unreadable
 
 
+#: The fields of an invocation row that are not text, and what each is.
+_ROW_NUMBERS = {"invocation_id": (int, str), "started_at": (int, float), "started_monotonic": (int, float)}
+
+
+def read_sandbox_rows(path: str) -> tuple[list[dict], int]:
+    """UX-1976: `read_json_rows` of the shim's invocation log, which a sandbox can write to: a field of another type
+    than the shim gives it is absent, so no reader of a row meets one it cannot hash, compare or add."""
+    rows, unreadable = read_json_rows(path)
+    whole = [{key: value for key, value in row.items() if _is_shim_value(key, value)} for row in rows]
+    return whole, unreadable
+
+
+def _is_shim_value(key: str, value) -> bool:
+    if key == "spine_traced":
+        return True
+    if key not in _ROW_NUMBERS:
+        return isinstance(value, str)
+    if isinstance(value, bool) or not isinstance(value, _ROW_NUMBERS[key]):
+        return False
+    return isinstance(value, str) or abs(value) < recc_cost.MAX_VALUE  # an infinity, a NaN, or no clock's reading
+
+
 def needs_element_projects(invocation_log_path: Optional[str], project_dir: Optional[str]) -> bool:
     """UX-1320: whether any sandbox ran in a project other than the top one - the only case `bst show` is paid for."""
     if not invocation_log_path or not project_dir or not os.path.exists(invocation_log_path):
         return False
     top = read_scalar_key(os.path.join(project_dir, "project.conf"), "name")
-    projects = {row.get("project") for row in read_json_rows(invocation_log_path)[0]}
+    projects = {row.get("project") for row in read_sandbox_rows(invocation_log_path)[0]}
     return bool(projects - {None, top})
+
+
+def _reused_shim_pids(rows: list, spans: list, logs, element_projects) -> tuple[dict, dict]:
+    """UX-1973: `({shim pid: [(since, row, element or None)]}, {shim pid: the one element all its rows name, or None})`
+    for the pids several sandboxes had. A row is named by its own commands or its project; by timing never, for the
+    pid's duration is both sandboxes'."""
+    count = Counter(str(row.get("invocation_id")) for row in rows)
+    shared = [row for row in rows if count[str(row.get("invocation_id"))] > 1]
+    if not shared:
+        return {}, {}
+    alone = [{**row, "invocation_id": str(at)} for at, row in enumerate(shared)]  # each row an id of its own
+    found: dict = {}
+    if logs is not None:
+        said = [row for row in alone if logs.digests.get(row.get("commands_digest") or "")]
+        found = correlate_invocations(said, spans, command_digests=logs.digests, settled=logs.settled)["resolved"]
+    named = resolve_junction_names(alone, element_projects, found)[0] or {}
+    element = {id(row): named.get(str(at)) for at, row in enumerate(shared)}
+    names: dict = {}
+    for row in shared:
+        names.setdefault(str(row.get("invocation_id")), set()).add(element[id(row)])
+    windows = recc_cost.reused_windows(shared)
+    return (
+        {key: [(since, row, element[id(row)]) for since, row in pairs] for key, pairs in windows.items()},
+        {key: next(iter(found)) if len(found) == 1 else None for key, found in names.items()},
+    )
+
+
+def _without_the_shared(resolved: Optional[dict], shared: dict) -> Optional[dict]:
+    """`resolved` less each shim pid several sandboxes had, unless its rows all name one element: the last row's
+    would relabel every process of the others (UX-1973), and their own tag is at worst the build root's."""
+    return resolved and {
+        **{k: el for k, el in resolved.items() if k not in shared},
+        **{k: el for k, el in shared.items() if el},
+    }
 
 
 def resolve_junction_names(
@@ -3736,7 +3794,8 @@ def run_traced_build(
             env["BST_TRACE_NO_INJECT"] = "1"
         else:
             env.pop("BST_TRACE_NO_INJECT", None)
-        recc_cost.set_redirect(env, recc_metrics)  # UX-1808
+        recc_metrics_dir = os.path.join(tmp, "recc")
+        recc_cost.set_redirect(env, recc_metrics, recc_metrics_dir)  # UX-1808
 
         # UX-1511: the pool - vault, workers, proxies and their fds - is `Pool`'s from open to last close.
         jobserver_fifo: Optional[str] = None
@@ -3934,7 +3993,7 @@ def run_traced_build(
                         _mark_modelled(target, model)
             if invocation_log_path is not None:
                 with _book(invocation_log_path, failed):
-                    _copy_invocation_log(bind_dir, captured_invocations, invocation_log_path)
+                    _copy_invocation_log(recc_metrics_dir, captured_invocations, invocation_log_path)
             if jobserver_ledger_path is not None:
                 with _book(jobserver_ledger_path, failed):
                     _copied_or_gone(captured_jobserver_ledger, jobserver_ledger_path)
@@ -5853,6 +5912,8 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
                 # on it, and every consumer that reports coverage needs
                 # to know which stream a process came from.
                 "src": start_ev.get("src", "hook"),
+                # UX-1988: when the last image began, where it was not the first.
+                **({"exec_ts": final_ev["ts"]} if exec_chain > 1 else {}),
                 **({"argv_cut": True} if final_ev.get("argv_cut") else {}),
                 **({"argv_words": final_ev["argv_words"]} if final_ev.get("argv_words") else {}),
             }
@@ -5913,6 +5974,7 @@ def _open_record(
         "exec_chain": exec_chain,
         # The instant the pid's next holder started: the old process was gone by then.
         **({"end_bound_ts": bound_ts} if bound_ts is not None else {}),
+        **({"exec_ts": final_ev["ts"]} if exec_chain > 1 else {}),
         **({"argv_cut": True} if final_ev.get("argv_cut") else {}),
         **({"argv_words": final_ev["argv_words"]} if final_ev.get("argv_words") else {}),
     }
@@ -6025,6 +6087,8 @@ def _merge_plan(count, start_of, is_spine, key_of):
 
 def _join_argv(entry: dict, hook: dict) -> None:
     """UX-1573: spine.c cuts a cmdline at 4095 bytes unmarked; the hook's whole argv keys the input, its cut flag rides."""
+    if "exec_ts" in hook:  # UX-1988: where the last image began, if only the hook saw it
+        entry.setdefault("exec_ts", hook["exec_ts"])
     if hook.get("argv_cut"):
         entry["argv_cut"] = True
         return
@@ -10762,7 +10826,7 @@ class Plane2Fold:
         self.outcomes = _ProcessOutcomes(clock)
         self.binary_cost = _BinaryCost(clock)
         self.subtrees = source_subtree.SubtreeCost()
-        self.recc = recc_cost.ReccCost()
+        self.recc = recc_cost.ReccCost(start_order=True)
         self.bazel = bazel_clients.BazelClients()
         self.blocked: Any = _BlockedTime(self.configure)  # a `_BlockedTotals` once `partial` ran
         self.parallelism = _PerElementParallelism(cpu_windows, clock, self.configure)
@@ -11195,7 +11259,7 @@ def _summarize_records(
     # from them - every downstream signal (declared-vs-used, per-element
     # parallelism, CPU time, peak memory) is keyed on this name, so a
     # correction applied later would leave them all disagreeing.
-    correlation = None
+    correlation, spans, logs = None, [], None
     # UX-113: the spine policy's own decisions, which only the shim knows
     # and only the invocation log carries. Read whenever that log exists,
     # not only when a correlation is being computed: "the policy skipped
@@ -11205,7 +11269,7 @@ def _summarize_records(
     sandboxes: list[dict] = []
     unreadable = {"trace_lines": unmatched.get("unreadable", 0), "opens_blocks": 0, "invocation_rows": 0}
     if invocation_log_path and os.path.exists(invocation_log_path):
-        sandboxes, unreadable["invocation_rows"] = read_json_rows(invocation_log_path)
+        sandboxes, unreadable["invocation_rows"] = read_sandbox_rows(invocation_log_path)
         if sandboxes and any("spine_traced" in entry for entry in sandboxes):
             traced = sum(1 for entry in sandboxes if entry.get("spine_traced"))
             spine_policy = {
@@ -11242,6 +11306,9 @@ def _summarize_records(
     # UX-1320: a junctioned sandbox's recorded project names its full Plane 1 name.
     resolved, junction_names = resolve_junction_names(sandboxes, element_projects, (correlation or {}).get("resolved"))
 
+    reused, shared = _reused_shim_pids(sandboxes, spans, logs, element_projects)
+    resolved = _without_the_shared(resolved, shared)
+
     # UX-297: fold the records into the aggregates and drop each one as
     # it is folded, rather than holding the whole list through ten
     # functions that each walked it again - and through the `by_key`
@@ -11256,7 +11323,8 @@ def _summarize_records(
         del records
         fold = Plane2Fold.merge(partials, cpu_windows)
         del partials
-        fold.recc.attach(sandboxes, recc_cost.read_sidecar(invocation_log_path), resolved)  # UX-1808
+        elements = {span["element"] for span in spans} | set(element_projects or ())
+        fold.recc.attach(sandboxes, recc_cost.read_sidecar(invocation_log_path), resolved, reused, elements)  # UX-1808
         if correlation is not None:
             correlation["relabelled_processes"] = fold.relabelled
         report = fold.report(correlation=correlation, fork_only_exits=fork_only_exits, unmatched_ends=unmatched_ends)

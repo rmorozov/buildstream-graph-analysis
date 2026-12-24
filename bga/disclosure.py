@@ -715,6 +715,19 @@ POLICIES = {
                         "unparsed_lines",
                     )
                 ),
+                *(
+                    f"metrics_partial.{name}"
+                    for name in (
+                        "hits",
+                        "misses",
+                        "execute_local",
+                        "execute_remote",
+                        "compiler_deps_ms",
+                        "unparsed_lines",
+                        "blocks",
+                        "invocations",
+                    )
+                ),
             )
         },  # fmt: skip
         f"recc.{_PER_ELEMENT}.metrics_reason": "F",

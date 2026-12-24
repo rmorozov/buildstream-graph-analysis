@@ -96,15 +96,43 @@ def test_a_head_that_leaves_no_room_for_argv_writes_no_stack_bytes(tmp_path, hoo
 
 
 def test_a_cmdline_the_hook_could_not_open_says_unread(tmp_path, hook):
-    """`ulimit -n 32` and every descriptor taken: the END record opens its log, never /proc/self/cmdline."""
-    fill = _program(tmp_path, FDFILL)
     env = {"LD_PRELOAD": str(hook), "BST_TRACE_LOG": str(tmp_path / "t.log"), "BST_TRACE_ELEMENT": "e.bst"}
-    subprocess.run(["sh", "-c", f"ulimit -n 32; exec {fill}"], env=env, check=True)
+    subprocess.run([_program(tmp_path, READS_REFUSED)], env=env, check=True)
     [end] = _records(tmp_path / "t.log", "END ")
     assert tracer._parse_event_head(end)[7:] == ("", None, "unread"), end
     assert pool_escapes.width("", "unread") is None and pool_escapes.words("", "unread") == []
 
 
+def test_one_descriptor_left_is_enough_for_a_whole_record(tmp_path, hook):
+    """`ulimit -n 32` and all but one taken: the log is opened once the line is composed, not beside it."""
+    fill = _program(tmp_path, FDFILL)
+    env = {"LD_PRELOAD": str(hook), "BST_TRACE_LOG": str(tmp_path / "t.log"), "BST_TRACE_ELEMENT": "e.bst"}
+    subprocess.run(["sh", "-c", f"ulimit -n 32; exec {fill}"], env=env, check=True)
+    [end] = _records(tmp_path / "t.log", "END ")
+    assert tracer._parse_event_head(end)[7:] == (str(fill), None, "whole"), end
+
+
+#: A filter that answers EMFILE to an `openat` for reading alone.
+READS_REFUSED = """#include <errno.h>
+#include <fcntl.h>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
+#include <stddef.h>
+#include <sys/prctl.h>
+#include <sys/syscall.h>
+int main(void) {
+    struct sock_filter f[] = {
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_openat, 0, 3),
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[2])),
+        BPF_JUMP(BPF_JMP | BPF_JSET | BPF_K, O_WRONLY, 1, 0),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EMFILE),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+    };
+    struct sock_fprog all = {6, f};
+    return prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) || prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &all);
+}
+"""
 FDFILL = "#include <fcntl.h>\n#include <unistd.h>\nint main(void){int l=-1,f;while((f=open(\"/dev/null\",0))>=0)l=f;close(l);return 0;}\n"
 THREAD = """#include <pthread.h>
 #include <stdlib.h>

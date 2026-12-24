@@ -77,8 +77,14 @@ def test_a_cpu_no_host_could_hold_is_still_refused_in_words(tmp_path, capsys, fi
 @pytest.mark.parametrize(
     ("fixed", "line"),
     [
-        ("e2", "  Together: 21.0 s -> 23.0 s (+9.5%), 2.0 s longer; e2.bst is not built.\n"),
-        ("e1", "  Together: 21.0 s -> 16.0 s (-23.8%), 5.0 s saved; e2.bst is not built.\n"),
+        (
+            "e2",
+            "  Together: 21.0 s -> 23.0 s (+9.5%), 2.0 s longer; as runtime edges, every element still built.\n  Deleted instead: 21.0 s -> 23.0 s (+9.5%), 2.0 s longer; e2.bst is not built.\n",
+        ),
+        (
+            "e1",
+            "  Together: 21.0 s -> 16.0 s (-23.8%), 5.0 s saved; as runtime edges, every element still built.\n  Deleted instead: 21.0 s -> 16.0 s (-23.8%), 5.0 s saved; e2.bst is not built.\n",
+        ),
     ],
     ids=["longer", "shorter"],
 )

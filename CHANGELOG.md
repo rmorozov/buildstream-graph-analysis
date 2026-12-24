@@ -138,6 +138,7 @@ A second build into one `--run-dir` no longer leaves the last build's files as i
 begun, the new ones are renamed into place when all are written, and nothing is written through a link there. A Ctrl-C that a helper
 thread would have taken is acted on at once (`UX-2964`), and the out-of-memory note asks for a signal 9 (`UX-3083`).
 One Ctrl-C on a capture inside a capture no longer kills, in a rare case, a `bst` that is still ending (`UX-3433`).
+Where a project sets its own `build-root`, a sandbox whose element's START line `bst` printed a second late keeps its element (`UX-3426`).
 
 Sandboxes that shared a process id, as on a host whose pids come round again, are reported as the elements they were
 (`UX-3200`); one that cannot be told apart is counted as unmapped in the token table and listed as uncovered in declared against used (`UX-3088`).
@@ -273,6 +274,15 @@ the host's cores (`UX-3226`). An hour-long figure in `whatif`'s edge answer read
 `correlate`'s restructuring replay, and the `analyze` step that leads with it, now move the edges to runtime-depends
 under `whatif`'s gates, where they waited on build edges alone: printed figures can change on a graph with runtime
 dependencies, or where a build behind a moved edge's successor waits for its predecessor only through it.
+
+`bga blast ELEMENT` counts the elements whose cache key the change moves, not all that wait for it (`UX-3414`), and so do the
+reach figures of `analyze` and the page; JSON gains `rebuild_count`, and `top_blast_radius` and `weighted_duration_us` follow it.
+Where a graph has runtime edges, a script that reads `blast_count` or `weighted_duration_us` sees smaller numbers than before, and
+where no change rebuilds another element, `top_blast_radius` and `blast_radius_ranked_by` are absent.
+`bga compare` gives a direction only where the unchanged elements' scatter allows one, and says what size of change would not
+show (`UX-3415`): fewer verdicts on short builds, a gate's exit code as it was. The worth of removing `notparallel` stops at
+the host's cores (`UX-3418`), `sweep` proposes no more builders than the `Builders:` line (`UX-3419`), and `bga whatif
+--drop-edge` leads with the edge as a runtime one, deleting it second (`UX-3422`).
 
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 interface-churn/v1 junction-cost/v1 moves/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1

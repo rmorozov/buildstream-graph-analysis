@@ -346,13 +346,11 @@ class TestCorrelate:
         reason, step_argv = _steps(block)[0]
         dropped = [step_argv[i + 1 : i + 3] for i, word in enumerate(step_argv) if word == "--drop-edge"]
         assert step_argv[:3] == ["bga", "whatif", str(MACRO)] and dropped == found["edges"]
-        assert (
-            reason == 'Those 18 edges priced together: read the "must still be built" line, 19.1 s, the figure above.'
-        )
+        assert reason == "Those 18 edges priced together."
         assert "finishes in 19.1 s against 43.2 s: 24.1 s less" in block and "in --format json, under" not in block
         code, answer, _said = _say(capsys, step_argv[1:])
-        (line,) = [line for line in answer.splitlines() if "must still be built" in line]
-        assert code == 0 and line.endswith(": 19.1 s.")
+        (line,) = [line for line in answer.splitlines() if line.startswith("  As runtime edges: ")]
+        assert code == 0 and "43.2 s -> 19.1 s " in line
 
     def test_a_restructuring_that_prunes_nothing_reads_the_replayed_line(self, capsys):
         graph, scheduler = _macro_replay()
@@ -626,6 +624,16 @@ class TestSweepAndFloors:
         assert code == 0 and "Next:" not in out and json.loads(out)
 
 
+def _rekey(run, uid):
+    """`uid` with another cache key: the change that made it grow (`UX-3416`: with no key moved, no `blast`)."""
+    path = run / "graph.json"
+    graph = json.loads(path.read_text(encoding="utf-8"))
+    for element in graph["elements"]:
+        if element["uid"] == uid:
+            element["cache_key"] = "f" * 64
+    path.write_text(json.dumps(graph), encoding="utf-8")
+
+
 def _variant(run, slower=0, drop=None):
     """`run` with `app.bst`, last on the chain, `slower` seconds longer, or with `drop` never built."""
     trace = run / "trace.json"
@@ -634,6 +642,8 @@ def _variant(run, slower=0, drop=None):
     spans["app.bst"]["dur_us"] += slower * 1_000_000
     # A second, smaller grower off the chain: `codegen.bst` ends long before `core.bst`.
     spans["codegen.bst"]["dur_us"] += 2_000_000 if slower > 0 else 0
+    if slower > 0:
+        _rekey(run, "app.bst")
     if drop:
         gone = spans[drop]
         document["spans"].remove(gone)
@@ -665,6 +675,7 @@ def _scaled(run, times, extra):
         span["ts_us"] = start + int((span["ts_us"] - start) * times) + (extra * 1_000_000 if late else 0)
         span["dur_us"] = int(span["dur_us"] * times)
     lib["dur_us"] += extra * 1_000_000
+    _rekey(run, "lib-a.bst")
     trace.write_text(json.dumps(document), encoding="utf-8")
     context = json.loads((run / "run-context.json").read_text(encoding="utf-8"))
     wall = context["wall_clock"]

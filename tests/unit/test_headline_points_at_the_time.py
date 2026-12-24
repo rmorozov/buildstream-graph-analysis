@@ -257,7 +257,7 @@ def test_a_real_wait_category_is_still_the_headline():
 def test_a_scheduler_bound_build_still_ranks_by_blast_radius():
     text = _key_findings(_result(**SCHEDULER_BOUND))
 
-    assert "by blast radius" in text
+    assert "by downstream reach" in text
     assert "by share of the critical path" not in text
 
 

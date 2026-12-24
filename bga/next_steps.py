@@ -13,7 +13,6 @@ import shlex
 from pathlib import Path
 
 from . import producer
-from . import shown as qty
 from .findings import _store_paths, measure_again_step, recorded_capture, run_token
 from .ingest.loader import load_graph, load_run_context
 from .plural import plural
@@ -152,20 +151,27 @@ def correlate_steps(joined: dict, run_dir: str, durations=None, graph=None, sche
         return []
     ranked = joined.get('actionable') or []
     run, where = _spelled(run_dir)
+    price = _price_the_restructuring(joined, run, where, graph, scheduler)
+    leads = bool(price) and joined['restructuring'][0]['projection']['saving_us'] > (
+        (ranked[0].get('potential_saving_us') or 0) if ranked else 0
+    )
     steps = []
     if ranked:
         element = ranked[0]['element']
         if (durations or {}).get(element):
             reason = f"{element} heads the ranked rows: what fixing it would save.{where}"
+            # UX-3421: under a larger edges step, the element comes after it and is priced on the graph as built.
+            if leads:
+                one = len(joined['restructuring'][0]['edges']) == 1
+                reason = (
+                    f"After {'that edge' if one else 'those edges'}, {element} heads the ranked rows: "
+                    f"what fixing it would save on the graph as built.{where}"
+                )
             steps.append(step('price-the-element', reason, ['bga', 'whatif', run, '--element', element], 'actionable'))
         reason = f"What changing {element} rebuilds.{where}"
         steps.append(step('blast-the-element', reason, ['bga', 'blast', element, run], 'actionable'))
-    price = _price_the_restructuring(joined, run, where, graph, scheduler)
     if not price:
         return steps
-    leads = joined['restructuring'][0]['projection']['saving_us'] > (
-        (ranked[0].get('potential_saving_us') or 0) if ranked else 0
-    )
     return [price, *steps] if leads else [*steps, price]
 
 
@@ -181,13 +187,9 @@ def _price_the_restructuring(joined: dict, run: str, where: str, graph, schedule
     edges = [tuple(edge) for edge in found[0]['edges']]
     if len(edges) > RESTRUCTURING_EDGES_ON_A_COMMAND:
         return None
-    line = figure_line(graph, scheduler, edges, projection['projected_us'], projection['replayed_baseline_us'])
-    if not line:
+    if not figure_line(graph, scheduler, edges, projection['projected_us'], projection['replayed_baseline_us']):
         return None
     named = "That edge priced on its own" if len(edges) == 1 else f"Those {len(edges)} edges priced together"
-    if line == 'kept':
-        figure = qty.duration(projection['projected_us'])
-        named += f': read the "must still be built" line, {figure}, the figure above'
     argv = ['bga', 'whatif', run, *(word for edge in edges for word in ('--drop-edge', *edge))]
     return step(PRICE_THE_RESTRUCTURING, f"{named}.{where}", argv, 'restructuring')
 
@@ -280,17 +282,28 @@ def _try_builders(pool: dict, why: str, follows: str, run_dir: str, instance: di
     return steps
 
 
-def _agreed_builders(knee, binding, envelope):
-    """The knee, unless the sweep's own memory lines recommend another count or say it does not fit."""
-    if binding and binding.get('builders') != knee:
+def builders_kept(knee, line) -> str:
+    """UX-3419: why no build is proposed at the knee: the report's `Builders:` line, `(count, said)`, is under it."""
+    if not knee or not line or knee <= line[0]:
+        return ''
+    return f"No build at {plural(knee, 'builder')} is proposed. {line[1]}"
+
+
+def _agreed_builders(knee, binding, envelope, line=()):
+    """The knee, unless the report's builders line or the sweep's memory lines say another count or no fit."""
+    if builders_kept(knee, line) or (binding and binding.get('builders') != knee):
         return None
     at_knee = next((p for p in (envelope or {}).get('projections') or [] if p['builders'] == knee), None)
     return None if at_knee and not at_knee['fits'] else knee
 
 
-def sweep_steps(knees: dict, run_dir: str, instance: dict, bindings=None, envelope=None) -> list:
-    """`UX-2904`: the builders at the sweep's knee; `PROCESS` is the builders resource."""
-    knee = _agreed_builders((knees or {}).get('PROCESS'), (bindings or {}).get('PROCESS'), envelope)
+def sweep_steps(knees: dict, run_dir: str, instance: dict, bindings=None, limits=(None, ())) -> list:
+    """`UX-2904`: the builders at the sweep's knee; `PROCESS` is the builders resource.
+
+    `limits` is `(memory envelope, the report's builders line)`."""
+    envelope, line = limits
+    binding = (bindings or {}).get('PROCESS')
+    knee = _agreed_builders((knees or {}).get('PROCESS'), binding, envelope, line)
     why = "The sweep's knee is where more builders stop paying."
     return _try_builders({'builders': knee}, why, 'knee_points', run_dir, instance)
 
@@ -385,7 +398,8 @@ def _why_it_regressed(comparison, candidate: str, report) -> list:
     moved = 'delta_us' if ratio is None else 'residual_us'
     grew = [row for row in deltas.get('rows', []) if row.get('presence') == 'both' and (row.get(moved) or 0) > 0]
     steps = []
-    if grew:
+    # `UX-3416`: where no element was re-keyed, none grew because of a change, so there is nothing to open up.
+    if grew and not getattr(comparison, 'nothing_rekeyed', False):
         uid = max(grew, key=lambda row: row[moved])['element_uid']
         most = "grew the most" if ratio is None else f"grew the most beyond the median ratio x{ratio:.3f}"
         reason = f"{uid} {most}: what changing it rebuilds.{where}"

@@ -26,7 +26,7 @@ from typing import Optional
 from . import schemas
 from . import sources as sources_mod
 from . import whatif as whatif_mod
-from .graph.edg import build_element_graph, compute_element_durations, compute_reachability, compute_rebuild_triggers
+from .graph.edg import build_element_graph, compute_element_durations, compute_rebuild_triggers, compute_rekeyed
 from .ingest.loader import load_all
 from .plural import plural
 from .units import US_PER_S
@@ -511,11 +511,10 @@ def answer(graph, inventory: dict, target: str, project_dir: Optional[str], dura
     """
     measure = durations is not None
     durations = durations or {}
-    downstream = compute_reachability(graph)[0]
-    # UX-206: `downstream` is the transitive closure - every element a
-    # change reaches, at any distance. The tree needs the *immediate*
-    # consumers, or every level collapses to depth 1.
-    _predecessors, successors = build_element_graph(graph)
+    # UX-3414: what a change re-keys; a runtime-only consumer waits on it and does not rebuild.
+    rekeyed = compute_rekeyed(graph)
+    # UX-206: the tree needs the *immediate* consumers, or every level collapses to depth 1.
+    successors = build_element_graph(graph)[1]
     kinds = {e.uid: (e.element_kind or "unknown") for e in graph.elements}
     known = set(kinds)
 
@@ -533,14 +532,14 @@ def answer(graph, inventory: dict, target: str, project_dir: Optional[str], dura
         path = _file_of(target, name, used, project_dir)
         file = os.path.abspath(os.path.join(project_dir, path)) if path and project_dir else target
         unstaged = known - _elements_for_path(inventory, file, project_dir)
-        # A junction's closure has what stands on an element behind it; the inventory speaks for the sources.
-        others = known.difference(*(downstream.get(uid) or () for uid in direct)) if used == "junction" else unstaged
+        # A junction's closure has what it re-keys; the inventory speaks for the sources.
+        others = known.difference(*(rekeyed.get(uid) or () for uid in direct)) if used == "junction" else unstaged
         direct, miss, read_under = _with_project_readers(direct, path, others, graph, project_dir)
         miss = miss or (None if direct or junction is None else _junction_miss(junction, used))
 
     reachable: set[str] = set(direct)
     for uid in direct:
-        reachable |= set(downstream.get(uid) or ())
+        reachable |= set(rekeyed.get(uid) or ())
     building, assembling = sources_mod.split_by_kind(reachable, kinds)
     # UX-1578: the other direction - what builds beneath the element over build edges, each a trigger for it.
     triggers = compute_rebuild_triggers(graph)
@@ -766,7 +765,7 @@ def _project_file(target, project_dir, graph, used, has_inventory) -> tuple[set[
 
 
 def _by_depth(direct, reachable, successors, kinds, durations) -> list[dict]:
-    """The closure as a hierarchy: `{element_uid, depth, element_kind,
+    """The rebuilt set as a hierarchy: `{element_uid, depth, element_kind,
     measured_us}`, direct consumers first.
 
     `UX-206` asked for the blast answer as an indented tree "over data
@@ -778,8 +777,7 @@ def _by_depth(direct, reachable, successors, kinds, durations) -> list[dict]:
     (`UX-190`: an addition does not bump the version).
 
     Breadth-first, so an element reachable by two paths is listed at the
-    shorter one: the depth at which a reader first meets it, and the
-    depth at which rebuilding it actually becomes unavoidable.
+    shorter one. `UX-3414`: depth counts only rebuilt elements; the rest are walked through, not drawn.
     """
     tree: list[dict] = []
     seen = set(direct)
@@ -797,11 +795,13 @@ def _by_depth(direct, reachable, successors, kinds, durations) -> list[dict]:
             )
         nxt = []
         for uid in frontier:
-            for child in sorted(successors.get(uid) or ()):
-                if child in seen or child not in reachable:
-                    continue
-                seen.add(child)
-                nxt.append(child)
+            through = [uid]
+            while through:
+                for child in sorted(successors.get(through.pop()) or ()):
+                    if child in seen:
+                        continue
+                    seen.add(child)
+                    (nxt if child in reachable else through).append(child)
         frontier = nxt
         depth += 1
     return tree

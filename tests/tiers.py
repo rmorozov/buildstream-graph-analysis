@@ -752,6 +752,11 @@ LARGE = (
 )
 
 MEDIUM = (
+    # `UX-3416`: stores of copied runs and real `bga compare` runs over them. Alone, -n 0: 2.2s.
+    "tests/unit/test_the_compare_step_says_how_it_judges.py",  # 2.2s
+    "tests/unit/test_a_blast_is_what_the_cache_keys_say.py",  # 2.7s
+    # `UX-3415`: real `bga compare` runs over written run directories. Alone, -n 0: 5.3s.
+    "tests/unit/test_a_verdict_is_beyond_its_control_groups_noise.py",  # 5.3s
     # `UX-2757`: past the large floor on CI's record, under it alone, -n 0.
     "tests/unit/test_every_payload_sequence_is_declared.py",  # 11.0s
     "tests/unit/test_the_baseline_only_shrinks.py",  # 13.5s

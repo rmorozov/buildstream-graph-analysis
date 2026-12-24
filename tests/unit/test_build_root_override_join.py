@@ -98,7 +98,9 @@ def test_readme_sequence_joins_by_uid_when_build_root_is_overridden(tmp_path):
         assert "build-root: /buildstream-build" in f.read()
 
     correlation = report["invocation_correlation"]
-    assert correlation["certain"] == 1, correlation
+    with open(plane1, encoding="utf-8") as f:
+        said = json.dumps(correlation) + "\n" + f.read()  # whole: pytest cuts a dict's repr
+    assert correlation["certain"] == 1, said
     assert correlation["intervals_used"] is True, correlation
     assert set(correlation["resolved"].values()) == {"worker.bst"}, correlation
     assert correlation["unmatched"] == [] and correlation["ambiguous"] == [], correlation

@@ -317,7 +317,11 @@ def _priced_fixes(result: AnalysisResult, findings) -> list[tuple]:
     joint = next((f for f in findings if f.get("id") in ("joint-saving", "slot-saving-ranking")), None)
     together = ((joint or {}).get("evidence") or {}).get("joint_saving_us")
     if together and together > 0:
-        rows.append((f"the top {len((joint or {}).get('elements') or [])} together", together))
+        card = joint or {}
+        elements = card.get('elements') or []
+        # UX-3420: "the top N" only where each row above is one of them, and the card says so too.
+        top = {uid for uid, _ in rows} <= set(elements) and " these " not in card.get('title', '')
+        rows.append((f"{'the top' if top else 'these'} {len(elements)} together", together))
     return rows
 
 
@@ -619,15 +623,19 @@ def _format_blast_ranking(signals: dict) -> list[str]:
     leaving it to be inferred from whether the numbers look plausible.
     """
     top = signals.get('top_blast_radius') or []
-    if not top:
-        return []
     br_data = signals.get('blast_radius') or {}
+    if not top:
+        # UX-3414: said once, where the ranking would be.
+        counted = isinstance(br_data, dict) and br_data
+        none = counted and not any(row.get('rebuild_count') for row in br_data.values())
+        return ["  No element's change rebuilds another."] if none else []
     ranked_by = signals.get('blast_radius_ranked_by') or 'element-count'
-    label = (
-        "measured rebuild time"
-        if ranked_by == 'measured-rebuild-time'
-        else "downstream element count (this run measured no durations)"
-    )
+    if ranked_by == 'measured-rebuild-time':
+        label = "measured rebuild time"
+    elif any((signals.get('element_durations') or {}).values()):
+        label = "elements rebuilt (none of those rebuilt has a measured duration)"
+    else:
+        label = "elements rebuilt (this run measured no durations)"
     lines = [f"  Widest blast radius, by {label}:"]
     for uid in top[:5]:
         entry = br_data.get(uid) if isinstance(br_data, dict) else None
@@ -638,7 +646,8 @@ def _format_blast_ranking(signals: dict) -> list[str]:
         kind = entry.get('element_kind') or 'unknown'
         suffix = f", {qty.duration(cost)} of rebuilding below it" if cost else ""
         assembles = "" if sources.is_building_kind(kind) else " - assembles, does not build"
-        lines.append(f"    {uid} ({kind}): {entry.get('downstream_count', 0)} downstream{suffix}{assembles}")
+        rebuilds = plural(entry.get('rebuild_count', 0), 'other element')
+        lines.append(f"    {uid} ({kind}): rebuilds {rebuilds}{suffix}{assembles}")
     return lines
 
 
@@ -764,7 +773,7 @@ def _format_by_junction(result) -> list[str]:
             "",
             "  Each element counts under its deepest junction prefix. Built ran a BUILD task in this run;",
             "  cached did not. Build is those tasks' summed time - work, not wall clock. Bump is what",
-            "  bumping that junction rebuilds: every element behind it, nested ones too, and all downstream.",
+            "  bumping that junction rebuilds: every element behind it, nested ones too, and every key those move.",
             "",
         ]
     )
@@ -1033,6 +1042,19 @@ def _render_cpu_utilisation_section(result: AnalysisResult, section, by_kind, fu
     return lines
 
 
+def _max_rebuild_line(br_data) -> list[str]:
+    """The widest rebuild, from either shape; no line where no change rebuilds another (UX-3414)."""
+    widest = 0
+    if isinstance(br_data, dict) and br_data:
+        widest = max(
+            (v.get('rebuild_count', 0) if isinstance(v, dict) else getattr(v, 'blast_count', 0))
+            for v in br_data.values()
+        )
+    elif isinstance(br_data, list) and br_data:
+        widest = max((br.blast_count for br in br_data if hasattr(br, 'blast_count')), default=0)
+    return [f"  Max Blast Radius: rebuilds {plural(widest, 'other element')}"] if widest else []
+
+
 def _render_diagnostics_section(result: AnalysisResult, section, by_kind, full_sections, explain) -> list[str]:
     """Diagnostics (Part 20-29, M5)."""
     lines = []
@@ -1044,16 +1066,7 @@ def _render_diagnostics_section(result: AnalysisResult, section, by_kind, full_s
             if 'blast_radius' in diagnostics_signals:
                 has_ranked_population = True
                 br_data = diagnostics_signals['blast_radius']
-                # Handle both dict format and dataclass format
-                if isinstance(br_data, dict) and br_data:
-                    max_blast = max(
-                        (v.get('downstream_count', 0) if isinstance(v, dict) else getattr(v, 'blast_count', 0))
-                        for v in br_data.values()
-                    )
-                    lines.append(f"  Max Blast Radius: {max_blast} downstream elements")
-                elif isinstance(br_data, list) and br_data:
-                    max_blast = max((br.blast_count for br in br_data if hasattr(br, 'blast_count')), default=0)
-                    lines.append(f"  Max Blast Radius: {max_blast} downstream elements")
+                lines += _max_rebuild_line(br_data)
                 # UX-173: which order the ranking below is in, and what
                 # the elements in it actually are. A blast of 84 where 39
                 # are stacks is not a blast of 84 things that build.
@@ -1608,8 +1621,12 @@ def _plane2_knee_caveat(plane2_capacity: Optional[dict], knee) -> list[str]:
     pinned = plane2.get('pinned_elements') or []
     if pinned:
         more = f" and {plural(len(pinned) - 3, 'more element')}" if len(pinned) > 3 else ""
+        names = ", ".join(pinned[:3]) + more
         lines.append(
-            "  Free capacity you already have: " + ", ".join(pinned[:3]) + more + " asked its native build for -j1."
+            f"  {names} asked its native build for -j1; the other elements already use the cores, so a wider build "
+            "shares them and gains less than on free ones."
+            if plane2.get('saturated')
+            else f"  Free capacity you already have: {names} asked its native build for -j1."
         )
     return lines
 

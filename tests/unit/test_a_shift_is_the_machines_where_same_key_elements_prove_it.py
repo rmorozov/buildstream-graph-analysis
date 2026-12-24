@@ -203,23 +203,53 @@ CHANGES = {
 }
 
 
+#: Every time ten-fold: 20 to 130 s, still whole seconds.
+SIZES = (1, 10)
+
+
+def _sized(times, size):
+    return {uid: dur * size for uid, dur in times.items()}
+
+
 @pytest.fixture(scope="module")
-def spread(tmp_path_factory):
-    """Six more baselines, two of them far out, as the flags that hand them to the command."""
-    root = tmp_path_factory.mktemp("spread")
+def spreads(tmp_path_factory):
+    """Six more baselines at each size, two of them far out, as the flags that hand them to the command."""
     factors = (0.87, 0.99, 0.995, 1.005, 1.01, 1.13)
-    runs = [_run(root, f"b{i}", _scaled(factor), HOST_A) for i, factor in enumerate(factors)]
-    return [part for run in runs for part in ("--baseline-run", run)]
+    out = {}
+    for size in SIZES:
+        root = tmp_path_factory.mktemp(f"spread{size}")
+        runs = [_run(root, f"b{i}", _sized(_scaled(factor), size), HOST_A) for i, factor in enumerate(factors)]
+        out[size] = [part for run in runs for part in ("--baseline-run", run)]
+    return out
+
+
+#: `UX-3415`: at 2 to 7 whole seconds the same-key elements cannot settle these on a shifted machine.
+WITHHELD = {
+    ("disputed", 0.9, True): "no_significant_change",
+    ("disputed", 1.1, True): "host_speed",
+    ("faster", 0.9, True): "host_speed",
+    ("faster", 0.9, False): "host_speed",
+    ("faster", 1.1, True): "no_significant_change",
+    ("faster", 1.1, False): "host_speed",
+    ("much faster", 0.9, True): "host_speed",
+    ("much faster", 1.1, True): "host_speed",
+    ("slower", 0.9, True): "host_speed",
+    ("slower", 1.1, True): "host_speed",
+}
 
 
 @pytest.mark.parametrize("banded", [True, False])
 @pytest.mark.parametrize("machine", [0.9, 1.0, 1.1])
 @pytest.mark.parametrize("change", sorted(CHANGES))
-def test_a_proven_shift_leaves_the_verdict_of_the_adjusted_total(tmp_path, spread, change, machine, banded, capsys):
+@pytest.mark.parametrize("size", SIZES)
+def test_a_proven_shift_leaves_the_verdict_of_the_adjusted_total(
+    tmp_path, spreads, size, change, machine, banded, capsys
+):
     """The same change on a faster or slower machine gets the verdict it gets on the baseline's own."""
     factor, in_band, alone = CHANGES[change]
-    pair = _pair(tmp_path, _scaled(machine, e11=machine * factor), kept=KEPT)
-    flags = [*pair, *(spread if banded else []), "--format", "json"]
+    candidate = _sized(_scaled(machine, e11=machine * factor), size)
+    pair = _pair(tmp_path, candidate, base=_sized(BASE, size), kept=KEPT)
+    flags = [*pair, *(spreads[size] if banded else []), "--format", "json"]
 
     def kind(*more):
         assert main(["compare", *flags, *more]) == 0
@@ -228,7 +258,10 @@ def test_a_proven_shift_leaves_the_verdict_of_the_adjusted_total(tmp_path, sprea
     want = in_band if banded else alone
     still = kind("--discount-shift=never")
     moved = want == "no_significant_change" and still != want
-    assert kind() == ("host_speed" if moved else want)
+    shown = "host_speed" if moved else want
+    if size == 1:
+        shown = WITHHELD.get((change, machine, banded), shown)
+    assert kind() == shown
     if machine == 1.0:
         assert still == want
 

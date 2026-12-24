@@ -76,7 +76,11 @@ no run say so, exit 2.
 Held on the unpacked path still printed where a command refused (`timeline` with no log, `correlate` with no Plane 2
 report, a report that does not parse), "Run it in ." after a bundle's step, and a flipped byte read with exit 0.
 `as_typed` now rewrites a whole message, a step names a project only for a run in a store, and gzip's checksum is read
-before any member is written, `--load` included. Seven sites that print a path had no guard; each has one now.
+before any member is written, `--load` included. The guard reads the refusals too: a report or a trace that does not parse, a missing member, a bundle with no `run/`.
+
+Each of the 47 calls of `as_typed` was replaced by its argument in turn. Fifteen stay green, all in handlers no broken
+bundle was found to reach: `Analysis failed`, `Not comparable`, a bare `Error:`, `view`'s two, and a chrome timeline with
+no span to align on.
 
 ### Deviation
 

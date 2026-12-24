@@ -1,6 +1,7 @@
 """UX-3310: every reading command opens a snapshot folder, its `run/` or a bundle file, with no project."""
 
 import contextlib
+import gzip
 import io
 import json
 import os
@@ -9,6 +10,8 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import threading
+import urllib.request
 
 import pytest
 
@@ -201,6 +204,17 @@ def test_a_member_that_cannot_be_read_is_named_in_the_bundle(captures, elsewhere
     ):
         code, said = _run([argv[0], "broken.tgz", *argv[1:]])
         assert code != 0 and "broken.tgz" in said and "bga-bundle-" not in said, said
+    for argv in (
+        ["compare", "broken.tgz", captures["bundle"]["A"]],
+        ["compare", "short.tgz", "short2.tgz"],
+        ["analyze", "short.tgz"],
+    ):
+        if not os.path.exists("short.tgz"):
+            os.remove(broken / "run" / "trace.json")
+            for name in ("short.tgz", "short2.tgz"):
+                bundle.export(str(broken), name)
+        code, said = _run(argv)
+        assert code != 0 and re.search(r"(broken|short)\.tgz \(run/", said) and "bga-bundle-" not in said, said
     (broken / "run" / "trace.json").write_bytes(
         (elsewhere.__class__(captures["folder"]["P"]) / "run" / "trace.json").read_bytes()
     )
@@ -242,19 +256,37 @@ def test_churn_prices_from_a_bundle_and_names_it(captures, elsewhere, monkeypatc
     assert code == 0 and "bga-bundle-" not in said and captures["bundle"]["P"] in said, said
 
 
-def test_a_served_page_names_the_bundle(captures, elsewhere):
-    from tools.bga_view import serve
+def test_a_refusal_for_what_a_bundle_lacks_names_the_bundle(captures, elsewhere):
+    odd = elsewhere / "odd"
+    shutil.copytree(captures["folder"]["P"], odd)
+    (odd / run_store.PLANE2_NAME).write_text("{}")
+    (odd / run_store.RAW_LOG_NAME).write_bytes(gzip.compress(b"no trace line\n"))
+    bundle.export(str(odd), "odd.tgz")
+    (odd / run_store.PLANE2_NAME).unlink()
+    (odd / "run" / "graph.json").unlink()
+    bundle.export(str(odd), "less.tgz")
+    for argv in (
+        ["correlate", "odd.tgz"],
+        ["correlate", captures["bundle"]["A"]],
+        ["blast", "core.bst", "less.tgz"],
+        ["native-to-chrome", "standalone", "odd.tgz", "o.json"],
+    ):
+        code, said = _run(argv)
+        assert code != 0 and ".tgz" in said and "bga-bundle-" not in said, said
 
-    run = run_store.resolve(captures["bundle"]["P"])
-    httpd, _url = serve(run, port=0)
-    try:
-        blobs = b"".join(
-            v if isinstance(v, bytes) else str(v).encode() for v in httpd.RequestHandlerClass.blobs.values()
-        )
-        manifest = str(vars(httpd.RequestHandlerClass))
-    finally:
-        httpd.server_close()
-    assert b"bga-bundle-" not in blobs and captures["bundle"]["P"] in manifest
+
+def test_a_served_page_names_the_bundle(captures, elsewhere, monkeypatch):
+    path, got = captures["bundle"]["P"], []
+
+    def one_request(httpd):
+        threading.Thread(target=httpd.handle_request, daemon=True).start()
+        with urllib.request.urlopen(f"http://127.0.0.1:{httpd.server_port}/run.json", timeout=30) as answer:
+            got.append(json.loads(answer.read()))
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("socketserver.BaseServer.serve_forever", one_request)
+    _code, said = _run(["view", path, "--no-browser"])
+    assert f"Serving {path} at" in said and got[0]["run"] == path, (said, got)
 
 
 def test_loading_with_no_project_says_the_bundle_opens_without_one(captures, elsewhere):

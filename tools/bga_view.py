@@ -1498,6 +1498,8 @@ def _over_a_ceiling(trace: bytes, tracks: Optional[int]) -> Optional[str]:
 
 def export(run: str, path: str, with_trace: bool = True, reanalyse: bool = False) -> dict:
     """Write one self-contained file. Returns what went into it."""
+    from bga import run_store
+
     # `payloads()` keys documents by the *url* they are served at, so
     # they arrive as "report.json". The inline blocks are keyed by name
     # - `id="bga-report"` - which is what `load()` looks for. Getting
@@ -1515,7 +1517,7 @@ def export(run: str, path: str, with_trace: bool = True, reanalyse: bool = False
     # see what is being embedded, and `_offered` has to see it.
     documents["schemas"] = schemas_payload(documents)
     documents["run"] = {
-        "run": os.path.abspath(run),
+        "run": run_store.as_typed(os.path.abspath(run)),
         "name": os.path.basename(os.path.abspath(run)),
         "command_run": run_named(run, elsewhere=True),
         # `UX-533`: which analysis is inlined above.
@@ -2097,7 +2099,7 @@ def serve(
     documents.setdefault(
         "run.json",
         {
-            "run": os.path.abspath(run),
+            "run": run_store.as_typed(os.path.abspath(run)),
             "name": os.path.basename(os.path.abspath(run)),
             "command_run": run_named(run),
             # UX-334: which optional payloads exist, so the page stops
@@ -2319,7 +2321,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         httpd.server_close()
         return 7
 
-    print(f"Serving {os.path.abspath(run)} at {landing}", file=sys.stderr)
+    print(f"Serving {run_store.as_typed(os.path.abspath(run))} at {landing}", file=sys.stderr)
     # `UX-314`: say it here, once, where the port is known. A trace over
     # the tab-to-tab threshold can only reach Perfetto through the
     # `?url=` deep link, and Perfetto's CSP refuses every origin but

@@ -19,10 +19,13 @@ everywhere it worked before, and a directory that happens to be a run
 directory is still one.
 """
 
+import atexit
 import json
 import os
 import re
+import shutil
 import sys
+import tempfile
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -178,16 +181,92 @@ def is_alias(token: str) -> bool:
     return bool(_ALIAS.match(token or ""))
 
 
-def resolve(token: str, start: Optional[str] = None) -> str:
-    """Turn `@last` / `@prev` / `@<stamp-prefix>` into a run directory.
+#: `UX-3310`: each bundle opened by this process, and what the user typed for each unpacked snapshot.
+_OPENED: dict[str, str] = {}
+_TYPED: dict[str, str] = {}
 
-    Anything that is not an alias is returned untouched, so every command
-    can route its positional through this without changing what an
-    explicit path means.
+#: Any of these beside a `run/` means the directory is a run itself, whatever else it holds.
+_RUN_FILES = ("graph.json", "trace.json", "run-context.json", "run_context.json")
+
+
+def _is_snapshot_dir(path: str) -> bool:
+    return has_run(path) and not any(os.path.isfile(os.path.join(path, name)) for name in _RUN_FILES)
+
+
+def _open_bundle(path: str) -> str:
+    """The bundle unpacked in a directory deleted at exit; one directory per file, however often it is named."""
+    from . import bundle
+
+    real = os.path.realpath(path)
+    if real not in _OPENED:
+        scratch = tempfile.mkdtemp(prefix="bga-bundle-")
+        atexit.register(shutil.rmtree, scratch, ignore_errors=True)
+        try:
+            snapshot = bundle.unpack(path, scratch)
+        except bundle.BundleError as error:
+            raise StoreError(str(error)) from error
+        except OSError as error:
+            raise StoreError(f"{path} could not be unpacked under {tempfile.gettempdir()}: {error}") from error
+        _OPENED[real] = snapshot
+        _TYPED[os.path.realpath(snapshot)] = path
+    return _OPENED[real]
+
+
+def captured_at(token: str) -> Optional[str]:
+    """`UX-3310`: the snapshot directory a path names - the directory itself, or a bundle file unpacked - else `None`."""
+    from . import bundle
+
+    if not token:
+        return None
+    if os.path.isdir(token):
+        return token if _is_snapshot_dir(token) else None
+    return _open_bundle(token) if bundle.is_bundle(token) else None
+
+
+def _capture_of(token: str, start: Optional[str] = None) -> Optional[str]:
+    """The snapshot an alias, a snapshot directory, its `run/` or a bundle names; `None` for any other path."""
+    if is_alias(token):
+        return resolve_snapshot(token, start)
+    if found := captured_at(token):
+        return found
+    here = os.path.abspath(token)
+    inside = os.path.basename(here) == RUN_SUBDIR and os.path.isdir(here) and _is_snapshot_dir(os.path.dirname(here))
+    return os.path.dirname(here) if inside else None
+
+
+def snapshot_at(token: str, start: Optional[str] = None) -> str:
+    """The snapshot directory, for a command that reads the whole capture; a path that names none is returned untouched."""
+    return _capture_of(token, start) or token
+
+
+def bundle_of(path: str) -> Optional[tuple[str, str]]:
+    """`(the bundle as typed, the member)` for a path inside one this process unpacked, else `None`."""
+    real = os.path.realpath(path)
+    for snapshot, typed in _TYPED.items():
+        if real == snapshot or real.startswith(snapshot + os.sep):
+            return typed, os.path.relpath(real, snapshot)
+    return None
+
+
+def as_typed(path: str) -> str:
+    """`path` as a reader can use it: the bundle for its run, since the unpacked copy is deleted at exit."""
+    found = bundle_of(path)
+    if found is None:
+        return path
+    typed, member = found
+    return typed if member in (os.curdir, RUN_SUBDIR) else f"{typed} ({member})"
+
+
+def resolve(token: str, start: Optional[str] = None) -> str:
+    """Turn an alias, a snapshot directory or a bundle file into a run directory.
+
+    Anything else is returned untouched, so every command can route its
+    positional through this without changing what an explicit path means.
     """
-    if not is_alias(token):
-        return token
-    return os.path.join(resolve_snapshot(token, start), RUN_SUBDIR)
+    if is_alias(token):
+        return os.path.join(resolve_snapshot(token, start), RUN_SUBDIR)
+    snapshot = captured_at(token)
+    return os.path.join(snapshot, RUN_SUBDIR) if snapshot else token
 
 
 def resolve_plane2(token: str, start: Optional[str] = None) -> str:
@@ -198,9 +277,9 @@ def resolve_plane2(token: str, start: Optional[str] = None) -> str:
     directory with another's report. The two functions differ only in
     which file inside the answer they name.
     """
-    if not is_alias(token):
+    snapshot = _capture_of(token, start)
+    if snapshot is None:
         return token
-    snapshot = resolve_snapshot(token, start)
     plane2 = os.path.join(snapshot, PLANE2_NAME)
     if not os.path.isfile(plane2):
         raise StoreError(
@@ -218,13 +297,13 @@ def resolve_member(token: str, member: str, start: Optional[str] = None) -> str:
     sentences; any other member is checked for, so a capture that never
     kept it fails by name rather than as a missing path.
     """
-    if not is_alias(token):
-        return token
     if member == RUN_SUBDIR:
         return resolve(token, start)
     if member == PLANE2_NAME:
         return resolve_plane2(token, start)
-    snapshot = resolve_snapshot(token, start)
+    snapshot = _capture_of(token, start)
+    if snapshot is None:
+        return token
     path = os.path.join(snapshot, member)
     if not os.path.exists(path):
         raise StoreError(
@@ -235,7 +314,7 @@ def resolve_member(token: str, member: str, start: Optional[str] = None) -> str:
 
 
 def resolve_arguments(args, members: dict, start: Optional[str] = None) -> Optional[str]:
-    """Resolve every alias in `args` named by `members` (attribute -> member), in place.
+    """Resolve every alias, snapshot directory and bundle in `args` named by `members` (attribute -> member), in place.
 
     Returns the refusal's sentence, or `None`; a list attribute resolves each entry.
     """

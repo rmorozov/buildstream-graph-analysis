@@ -82,6 +82,7 @@ from .report._shared import low_confidence_sentence
 from .report.ci_comment import render_ci_comment
 from .run_store import (
     StoreError,
+    as_typed,
     sibling_plane2,
 )
 from .run_store import resolve as resolve_run_alias
@@ -249,7 +250,7 @@ def _attach_plane2_capacity(args: argparse.Namespace, analyzer, result) -> None:
             print(refusal, file=sys.stderr)
         if not path:
             return
-        print(f"Plane 2: {path}", file=sys.stderr)
+        print(f"Plane 2: {as_typed(path)}", file=sys.stderr)
     from bga.correlate import compute_memory_envelope, summarize_plane2_capacity
 
     try:
@@ -1974,7 +1975,7 @@ def _execute_compare_and_write(args: argparse.Namespace) -> int:
     # so `run` and `./run` refuse identically.
     if Path(args.baseline).resolve() == Path(args.candidate).resolve():
         print(
-            f"Error: baseline and candidate are the same run ({Path(args.baseline).resolve()}) - nothing to compare.",
+            f"Error: baseline and candidate are the same run ({as_typed(str(Path(args.baseline).resolve()))}) - nothing to compare.",
             file=sys.stderr,
         )
         return EXIT_CODE_MISMATCHED_RUNS
@@ -2095,6 +2096,16 @@ def _whatif_examples(run: str, graph, result) -> list[str]:
     return lines
 
 
+def _loads(analyzer, run_dir: str) -> bool:
+    """`UX-3310`: load the run, or say on stderr that the directory is not one."""
+    try:
+        analyzer.load(Path(run_dir))
+    except (FileNotFoundError, IngestionError, json.JSONDecodeError) as error:
+        print(f"Error: {as_typed(str(run_dir))} could not be read as a run - {error}", file=sys.stderr)
+        return False
+    return True
+
+
 def cmd_whatif(args: argparse.Namespace) -> int:
     """Execute `bga whatif RUN --element A --drop-edge PRED SUCC` (UX-230, UX-1357): exits 0 on a refusal too.
 
@@ -2111,7 +2122,8 @@ def cmd_whatif(args: argparse.Namespace) -> int:
         print(f"Error: not a run directory: {run_dir}", file=sys.stderr)
         return 2
     analyzer = BuildEfficiencyAnalyzer(verbose=getattr(args, 'verbose', False))
-    analyzer.load(Path(run_dir))
+    if not _loads(analyzer, run_dir):
+        return 2
     native_report = native_report_beside(run_dir) if args.drop_edge else None
     result = analyzer.analyze(Path(run_dir))
     document = answer(analyzer, result, args.element or [], args.drop_edge or [], native_report)
@@ -2205,7 +2217,8 @@ def cmd_junction_cost(args: argparse.Namespace) -> int:
             print(f"Error: not a run directory: {run_dir}", file=sys.stderr)
             return 2
         analyzer = BuildEfficiencyAnalyzer(verbose=getattr(args, 'verbose', False))
-        analyzer.load(Path(run_dir))
+        if not _loads(analyzer, run_dir):
+            return 2
         views.append(run_view(analyzer.analyze(Path(run_dir)), analyzer.graph))
     document = project(views)
     output = json.dumps(document, indent=2, default=str) if args.format == 'json' else "\n".join(render(document))
@@ -2238,9 +2251,9 @@ def cmd_cutoff(args: argparse.Namespace) -> int:
         try:
             run_id = analyzer.analyze(Path(run_dir)).run_id
         except (FileNotFoundError, AnalysisError, IngestionError, json.JSONDecodeError) as error:
-            print(f"Error: {run_dir} could not be read as a run - {error}", file=sys.stderr)
+            print(f"Error: {as_typed(str(run_dir))} could not be read as a run - {error}", file=sys.stderr)
             return 2
-        views.append({**run_view(analyzer), "run": str(run_dir), "run_id": run_id})
+        views.append({**run_view(analyzer), "run": as_typed(str(run_dir)), "run_id": run_id})
     document = project(*views)
     output = json.dumps(document, indent=2, default=str) if args.format == 'json' else "\n".join(render(document))
     if args.output:
@@ -2405,7 +2418,7 @@ def cmd_correlate(args: argparse.Namespace) -> int:
         args.native_report = sibling_plane2(args.directory)
         if args.native_report is None:
             return _refuse_without_plane2(args)
-        print(f"Plane 2: {args.native_report}", file=sys.stderr)
+        print(f"Plane 2: {as_typed(args.native_report)}", file=sys.stderr)
 
     try:
         with open(args.native_report, encoding='utf-8') as f:
@@ -2665,8 +2678,8 @@ def _bundle_export(args: argparse.Namespace, bundle_mod) -> int:
     # A stamp, an alias, or a path. `@last` is what a user has in hand
     # right after a capture, and a bare stamp is what `--list` printed.
     token = args.export
-    if os.path.isdir(token):
-        snapshot = token
+    if os.path.isdir(token) or bundle_mod.is_bundle(token):
+        snapshot = run_store.snapshot_at(token)
     else:
         snapshot = run_store.resolve_snapshot(token if run_store.is_alias(token) else "@" + token.lstrip("@"))
     if args.anonymize:
@@ -2735,7 +2748,8 @@ def _bundle_load(args: argparse.Namespace, bundle_mod) -> int:
     project = run_store.project_root()
     if project is None:
         print(
-            "Error: no BuildStream project here to load into (no project.conf in this directory or any parent).",
+            "Error: no BuildStream project here to load into (no project.conf in this directory or any parent)."
+            + ("" if os.path.isdir(args.load) else f" It opens without one: bga analyze {args.load}"),
             file=sys.stderr,
         )
         return 2
@@ -3747,7 +3761,7 @@ def create_parser() -> argparse.ArgumentParser:
 # `directory` gets aliases for free, and one that invents a new name
 # does not silently half-work.
 _RUN_DIRECTORY_ARGS = ('directory', 'baseline', 'candidate')
-_RUN_DIRECTORY_LIST_ARGS = ('run_dirs', 'baseline_run', 'calibration_dir')
+_RUN_DIRECTORY_LIST_ARGS = ('run_dirs', 'baseline_run', 'calibration_dir', 'history_dir')
 
 # UX-134: the store holds both halves of a capture, so both halves take
 # its names. Kept as a separate tuple because they resolve to a

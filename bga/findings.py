@@ -3632,7 +3632,7 @@ def run_token(run_dir: str) -> str:
     from . import run_store
 
     if not _store_paths(run_dir)[1]:
-        return run_dir
+        return run_store.as_typed(run_dir)
     token = '@' + os.path.normpath(run_dir).split(os.sep)[-2]
     return token if run_store.is_alias(token) else run_dir
 

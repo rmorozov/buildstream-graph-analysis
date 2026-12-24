@@ -1,0 +1,190 @@
+"""UX-3310: every reading command opens a snapshot folder, its `run/` or a bundle file, with no project."""
+
+import contextlib
+import io
+import json
+import os
+import re
+import shutil
+import tarfile
+
+import pytest
+
+from bga import bundle, run_store
+from bga.cli import main
+
+MACRO_MICRO = os.path.join(os.path.dirname(__file__), "..", "fixtures", "macro_micro")
+FORMS = ("bundle", "folder", "run")
+
+#: `A` and `B` are two captures with every member but a Plane 2 report; `P` has one.
+READERS = [
+    *([command, "P"] for command in ("analyze", "graph", "floors", "replay", "utilisation", "diagnostics")),
+    ["analyze", "P", "-f", "json"],
+    ["correlate", "P"],
+    ["correlate", "P", "P"],
+    ["whatif", "P", "--element", "core.bst"],
+    ["whatif", "P"],
+    ["sweep", "P"],
+    ["blast", "core.bst", "P"],
+    ["blast", "core.bst", "P", "--no-cost"],
+    ["compare", "A", "B"],
+    ["compare", "A", "B", "-f", "json"],
+    ["cutoff", "A", "B"],
+    ["cutoff", "A", "B", "-f", "json"],
+    ["variant-cost", "A", "B"],
+    ["cache-trend", "A", "B"],
+    ["floors", "A", "--cold", "--history-dir", "B"],
+    ["view", "P", "--export", "page.html"],
+    ["timeline", "A"],
+    ["log-to-chrome", "A", "out.json"],
+    ["run-context", "A", "out.json"],
+    ["native-to-chrome", "standalone", "A", "out.json"],
+    ["rebuild-set", "P", "--cut", "core.bst"],
+    ["bundle", "--export", "P", "-o", "again.tgz"],
+]
+
+
+def _run(argv):
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+        try:
+            code = main(argv)
+        except SystemExit as stop:
+            code = stop.code
+    return code or 0, said.getvalue()
+
+
+@pytest.fixture(scope="module")
+def captures(tmp_path_factory):
+    """`{form: {letter: path}}`, in a directory with no `project.conf` above it."""
+    root = tmp_path_factory.mktemp("captures")
+    store = tmp_path_factory.mktemp("store") / "demo"
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        main(["gen-synthetic", "--store", str(store)])
+    first, second = run_store.list_runs(str(store))
+    shutil.copytree(first, root / "A")
+    shutil.copytree(second, root / "B")
+    (root / "P").mkdir()
+    shutil.copytree(os.path.join(MACRO_MICRO, "run"), root / "P" / "run")
+    shutil.copy(os.path.join(MACRO_MICRO, run_store.PLANE2_NAME), root / "P" / run_store.PLANE2_NAME)
+    for letter in "ABP":
+        bundle.export(str(root / letter), str(root / f"{letter}.tgz"))
+    return {
+        "bundle": {letter: str(root / f"{letter}.tgz") for letter in "ABP"},
+        "folder": {letter: str(root / letter) for letter in "ABP"},
+        "run": {letter: str(root / letter / "run") for letter in "ABP"},
+    }
+
+
+@pytest.fixture
+def elsewhere(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert run_store.project_root() is None
+    return tmp_path
+
+
+@pytest.mark.parametrize("form", FORMS)
+@pytest.mark.parametrize("argv", READERS, ids=" ".join)
+def test_the_command_reads_every_form(captures, elsewhere, form, argv):
+    code, said = _run([captures[form].get(word, word) for word in argv])
+    assert code == 0, said
+    # An unpacked copy is gone when the command ends, so nothing printed or written may name it.
+    page = elsewhere / "page.html"
+    assert "bga-bundle-" not in said + (page.read_text(encoding="utf-8") if page.exists() else "")
+
+
+def test_a_bundle_is_read_as_the_folder_it_was_packed_from(captures, elsewhere):
+    documents = [
+        json.loads(_run(["whatif", captures[f]["P"], "--element", "core.bst", "-f", "json"])[1]) for f in FORMS
+    ]
+    assert documents[0] == documents[1] == documents[2]
+
+
+def test_a_printed_step_names_the_bundle_and_runs(captures, elsewhere):
+    path = captures["bundle"]["P"]
+    _code, said = _run(["analyze", path])
+    steps = [line.split() for line in said.split("\nNext:")[1].splitlines() if line.strip().startswith("bga ")]
+    assert steps and all(path in step for step in steps), said
+    for step in steps:
+        code, answer = _run(step[1:])
+        assert code == 0, f"{step}: {answer}"
+
+
+def test_the_timeline_of_a_bundle_lands_where_the_reader_is(captures, elsewhere):
+    _run(["timeline", captures["bundle"]["A"]])
+    assert [p.name for p in elsewhere.iterdir()] == ["A-timeline.perfetto-trace.gz"]
+
+
+def test_one_bundle_named_twice_is_the_same_run(captures, elsewhere):
+    path = captures["bundle"]["A"]
+    code, said = _run(["compare", path, path])
+    assert code != 0 and f"are the same run ({path})" in said
+
+
+def test_the_unpacked_copy_is_deleted_at_exit(captures, elsewhere, monkeypatch):
+    import subprocess
+    import sys
+
+    scratch = elsewhere / "scratch"
+    scratch.mkdir()
+    done = subprocess.run(
+        [sys.executable, "-m", "bga.cli", "floors", captures["bundle"]["P"]],
+        env={**os.environ, "TMPDIR": str(scratch), "PYTHONPATH": os.path.join(os.path.dirname(__file__), "..", "..")},
+        capture_output=True,
+        text=True,
+    )
+    assert done.returncode == 0, done.stderr
+    assert list(scratch.iterdir()) == []
+
+
+class TestWhatIsNotACaptureIsLeftAlone:
+    def test_a_path_that_names_no_capture_is_returned_untouched(self, tmp_path):
+        (tmp_path / "graph.json").write_text("{}")
+        (tmp_path / "run").mkdir()
+        for path in (str(tmp_path), str(tmp_path / "graph.json"), str(tmp_path / "absent"), "./x/../y"):
+            assert run_store.resolve(path) == path
+            assert run_store.resolve_plane2(path) == path
+            assert run_store.snapshot_at(path) == path
+
+    def test_a_gzipped_log_and_another_archive_are_no_bundle(self, captures, tmp_path):
+        with tarfile.open(tmp_path / "other.tgz", "w:gz") as archive:
+            archive.add(os.path.join(captures["folder"]["A"], "run", "graph.json"), "graph.json")
+        assert not bundle.is_bundle(str(tmp_path / "other.tgz"))
+        assert not bundle.is_bundle(os.path.join(captures["folder"]["A"], run_store.RAW_LOG_NAME))
+        assert bundle.is_bundle(captures["bundle"]["A"])
+
+    @pytest.mark.parametrize("kept", [20, 900])
+    @pytest.mark.parametrize("command", ["analyze", "whatif", "view", "timeline", "correlate"])
+    def test_a_cut_bundle_is_refused_by_name(self, captures, elsewhere, command, kept):
+        cut = elsewhere / "cut.bga-bundle.tar.gz"
+        with open(captures["bundle"]["A"], "rb") as whole:
+            cut.write_bytes(whole.read()[:kept])
+        code, said = _run([command, str(cut)])
+        assert code == 2 and "cut.bga-bundle.tar.gz is " in said, said
+
+    def test_a_bundle_that_escapes_is_refused(self, elsewhere):
+        body = json.dumps({"schema": bundle.SCHEMA, "stamp": "s", "members": [{"path": "../x"}]}).encode()
+        with tarfile.open(elsewhere / "bad.tgz", "w:gz") as archive:
+            for name, data in ((bundle.MANIFEST_NAME, body), ("capture/../x", b"")):
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                archive.addfile(info, io.BytesIO(data))
+        code, said = _run(["analyze", "bad.tgz"])
+        assert code == 2 and "escapes the snapshot directory" in said
+
+    @pytest.mark.parametrize("argv", [["whatif", "."], ["variant-cost", ".", "."]])
+    def test_a_folder_that_is_no_run_gets_a_sentence(self, elsewhere, argv):
+        code, said = _run(argv)
+        assert code == 2 and "could not be read as a run" in said
+
+
+def test_a_member_the_capture_never_kept_is_named(captures, elsewhere):
+    for form in FORMS:
+        code, said = _run(["correlate", captures[form]["A"], captures[form]["A"]])
+        assert code == 2 and re.search(r"A(\.tgz|/run)? resolves to A, which has no plane2\.json", said), said
+
+
+def test_loading_with_no_project_says_the_bundle_opens_without_one(captures, elsewhere):
+    path = captures["bundle"]["A"]
+    code, said = _run(["bundle", "--load", path])
+    assert code == 2 and f"bga analyze {path}" in said

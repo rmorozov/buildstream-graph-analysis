@@ -56,7 +56,7 @@ RUN_SUBDIR = "run"
 # `UX-380`: the analysis the capture wrote beside the run, which is
 # where the graph-structural facts a slice now carries come from.
 # Named in `run_store` so the layout has one authority.
-from bga.run_store import ANALYSIS_NAME, PLANE2_NAME
+from bga.run_store import ANALYSIS_NAME, PLANE2_NAME, as_typed
 
 # `UX-298`: the two shapes this command can write. TrackEvent is
 # Perfetto's own - a stream of packets, written as the records arrive
@@ -1910,7 +1910,7 @@ def render(
             result = {
                 "planes": ["1", "2"] if (raw and anchor) else ["1"],
                 "anchor": anchor,
-                "raw_log": raw,
+                "raw_log": raw and as_typed(raw),
                 "format": fmt,
             }
             result.update(written)
@@ -1942,7 +1942,7 @@ def render(
             return {
                 "planes": ["1"],
                 "anchor": None,
-                "raw_log": raw,
+                "raw_log": raw and as_typed(raw),
                 "format": fmt,
                 **_chrome_counts(output),
                 "omitted": "the Plane 2 capture attributes no span to an "
@@ -1960,7 +1960,13 @@ def render(
         code = merge_main(["combined", plane1, source, output, "--anchor-element", anchor], quiet=quiet)
         if code:
             raise RuntimeError(f"merging Plane 2 failed (exit {code})")
-        return {"planes": ["1", "2"], "anchor": anchor, "raw_log": raw, "format": fmt, **_chrome_counts(output)}
+        return {
+            "planes": ["1", "2"],
+            "anchor": anchor,
+            "raw_log": raw and as_typed(raw),
+            "format": fmt,
+            **_chrome_counts(output),
+        }
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 
@@ -2173,19 +2179,16 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     from bga import run_store
 
-    # The same gate every other command uses: an alias is resolved
-    # against the project, and anything else is a path meaning exactly
-    # what it says. Reaching for `resolve_snapshot` directly made an
-    # explicit path an error, which is not the store's grammar.
     try:
-        snapshot = (
-            run_store.resolve_snapshot(args.run, run_store.project_root()) if run_store.is_alias(args.run) else args.run
-        )
+        snapshot = run_store.snapshot_at(args.run, run_store.project_root())
     except Exception as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2
 
     output = args.output or os.path.join(snapshot, DEFAULT_OUTPUT[args.format])
+    if not args.output and run_store.bundle_of(snapshot):
+        # The unpacked copy is deleted at exit, so the drawing goes where the reader is.
+        output = f"{os.path.basename(snapshot)}-{DEFAULT_OUTPUT[args.format]}"
     try:
         result = render(
             snapshot,

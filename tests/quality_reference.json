@@ -112,7 +112,7 @@
     "tools/_record_readers.py": {"duplicate_blocks": 0, "file_lines": 174, "longest_function": 26},
     "tools/_run_context_common.py": {"duplicate_blocks": 0, "file_lines": 548, "longest_function": 64},
     "tools/bga_cross_check.py": {"duplicate_blocks": 0, "file_lines": 251, "longest_function": 107},
-    "tools/bga_doctor.py": {"duplicate_blocks": 1, "file_lines": 1212, "longest_function": 168},
+    "tools/bga_doctor.py": {"duplicate_blocks": 1, "file_lines": 1231, "longest_function": 168},
     "tools/bga_gen_project.py": {"duplicate_blocks": 0, "file_lines": 394, "longest_function": 54},
     "tools/bga_release_notes.py": {"duplicate_blocks": 0, "file_lines": 127, "longest_function": 25},
     "tools/bga_snapshot.py": {"duplicate_blocks": 1, "file_lines": 2265, "longest_function": 289},

@@ -264,8 +264,9 @@ A recipe's `make -j8` (or `$(MAKE) -j8`) under the pool would otherwise leave it
 
 Under `ceiling` and `adaptive` a make the gate's probe proves gated (`bga-token gate`, one `make
 --bga-jsgate-probe` answered by `jsgate.so` itself) is handed its own argv instead, `-jN` and every MAKEFLAGS
-assignment as written, and the gate feeds the pool it mints from ours (`UX-1859`); it prints `-jN forced in submake:
-resetting jobserver mode.` (4.2.1: `disabling jobserver mode.`), as plain make does under any inherited jobserver. A
+assignment as written, and the gate feeds the pool it mints from ours (`UX-1859`). Make's own `-jN forced in submake:
+resetting jobserver mode.` (4.2.1: `disabling jobserver mode.`) over that pool is left out, as with no capture there is
+no pool to reset (`UX-2758`); a make inside another make's pool still prints it. A
 make the probe cannot prove (no `jsgate.so` ld.so loads, a static or launcher make, no `/proc`) is relayed. A handed-off
 make whose gate cannot start its relay says `bga: jsgate: the gate cannot start; make PID runs on its own slot` and
 runs one job at a time inside the pool, never ungated.

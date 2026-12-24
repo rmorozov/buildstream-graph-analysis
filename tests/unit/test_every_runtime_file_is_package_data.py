@@ -19,6 +19,7 @@ DEV_ONLY = {
     "tools/dev_run.sh",
     "tools/dev_cloud_setup.sh",
     "tools/vcpu/payload.c",  # UX-2270: the scenario lab is never shipped
+    "tools/ci_apt.sh",  # UX-2759: CI's package install, run from the checkout
     "tools/ci_lab_cgroup.sh",  # UX-2275: CI's cgroup wrapper, run from the checkout
 }
 

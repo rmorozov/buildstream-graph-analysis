@@ -1,8 +1,10 @@
 # UX-3006: a zombie parent takes CPU that init reaped out of the daemons' bound
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 271's breaker, 2026-12-23, pre-existing | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 271's breaker, 2026-12-23, pre-existing | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_daemons_bound_follows_who_reaped_whom.py`
+
+**Invariant:** what was not read of the daemons' CPU is said, and a bound never claims less than was missed.
 
 ## Motivation
 
@@ -32,3 +34,30 @@ An orphan's CPU after its last read.
 ## Acceptance Test
 
 With the zombie casd above the bound stays at 0.3 s. A mutation that credits a zombie parent reddens it.
+
+## Outcome (round 278, 2026-12-23) — 🟢 Done
+
+**Premise:** held.
+
+### The gap and the close, measured
+
+A casd that reaped 0.3 s from a `cp`, killed and not waited for, its 0.3 s fuse then reaped by init; us of `unread_us`:
+
+```text
+                         before the fuse left    after
+main                     300000                  10000
+here                     300000                  300000
+```
+
+What a gone child was read at is held until its parent's next read, and dropped if that read finds the parent a zombie.
+
+### Mutations verified red and reverted (2)
+
+| mutation | reddened |
+|---|---|
+| a zombie parent credited | both cells of `test_a_zombie_parent_is_credited_with_no_child_init_reaped` |
+| a gone child credited before its parent is read | the same |
+
+**Deviation:** a child that leaves in the same gap its parent dies in stays in the bound, whoever reaped it: not known, so it errs up.
+So does a casd whose main thread left the others running, which reads as a zombie too: telling it apart by its thread count credited
+init's reaping to a dying casd of 8 threads in 2 of 34 kills, so it was taken out again (`UX-3121`).

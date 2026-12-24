@@ -1451,6 +1451,40 @@ def _reap(pid: int) -> Optional[int]:
     return status if done == pid else None
 
 
+#: UX-2758: the signals CPython ignores as it starts, whatever it was started with, and an exec hands on.
+_PYTHON_IGNORES = (signal.SIGPIPE, signal.SIGXFSZ)
+
+
+def _proc_status(pid: str, field: str) -> str:
+    """One field of `/proc/<pid>/status`."""
+    with open(f"/proc/{pid}/status", encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            if line.startswith(field + ":"):
+                return line.split(":", 1)[1].strip()
+    raise ValueError(f"no {field} for {pid}")
+
+
+def signals_to_default() -> list[int]:
+    """Which of `_PYTHON_IGNORES` this shim was started with at their default, read off its parent, whose own an exec
+    inherits: `buildbox-run` ignores SIGPIPE and not SIGXFSZ. Call it before a fork. Unreadable: none, both stay ignored."""
+    try:  # PPid by /proc's own count: `getppid` is another namespace's where /proc is not this one's
+        ignored = int(_proc_status(_proc_status("self", "PPid"), "SigIgn"), 16)
+    except (OSError, ValueError):
+        return []
+    return [sig for sig in _PYTHON_IGNORES if not ignored >> (sig - 1) & 1]
+
+
+def become_bwrap(real_bwrap: str, argv: list[str], to_default: list[int]) -> None:
+    """`execv` with those signals at their default; on failure ignored again, so the caller can still say why."""
+    for sig in to_default:
+        signal.signal(sig, signal.SIG_DFL)
+    try:
+        os.execv(real_bwrap, argv)
+    finally:
+        for sig in to_default:
+            signal.signal(sig, signal.SIG_IGN)
+
+
 def run_teed(real_bwrap: str, argv: list[str], stderr_path: str) -> int:
     """Run the real bwrap as a child, copying its stderr to a file.
 
@@ -1469,6 +1503,7 @@ def run_teed(real_bwrap: str, argv: list[str], stderr_path: str) -> int:
     `buildbox-run`, or a capture run with `--diagnose` would hide the
     very message the user is chasing.
     """
+    to_default = signals_to_default()
     read_fd, write_fd = os.pipe()
     pid = os.fork()
     if pid == 0:  # pragma: no cover - the child never returns
@@ -1477,7 +1512,7 @@ def run_teed(real_bwrap: str, argv: list[str], stderr_path: str) -> int:
             os.dup2(write_fd, 2)
             if write_fd > 2:
                 os.close(write_fd)
-            os.execv(real_bwrap, argv)
+            become_bwrap(real_bwrap, argv, to_default)
         except BaseException as error:
             try:
                 os.write(2, f"bga: could not exec {real_bwrap}: {error}\n".encode())
@@ -1545,10 +1580,11 @@ def run_and_mark_done(real_bwrap: str, argv: list[str], done_path: str) -> int:
     moment this sandbox is gone. Reproduces `exit_like`'s own exit
     contract; the marker write happens after `waitpid` returns, so a
     signal that kills the sandbox still gets its own `.done` first."""
+    to_default = signals_to_default()
     pid = os.fork()
     if pid == 0:  # pragma: no cover - the child never returns
         try:
-            os.execv(real_bwrap, argv)
+            become_bwrap(real_bwrap, argv, to_default)
         except BaseException as error:
             try:
                 os.write(2, f"bga: could not exec {real_bwrap}: {error}\n".encode())
@@ -1830,7 +1866,7 @@ def main() -> int:
             f"bwrap at {real_bwrap}.\n"
         )
         try:
-            os.execv(real_bwrap, [real_bwrap, *sys.argv[1:]])
+            become_bwrap(real_bwrap, [real_bwrap, *sys.argv[1:]], signals_to_default())
         except OSError as error:
             sys.stderr.write(f"bga: and could not exec it: {error}\n")
             return 127
@@ -2004,7 +2040,7 @@ def _exec_or_run(real_bwrap: str, argv: list[str], stderr_path: Optional[str], p
         return run_and_mark_done(real_bwrap, argv, proxy_done_path)
 
     try:
-        os.execv(real_bwrap, argv)
+        become_bwrap(real_bwrap, argv, signals_to_default())
     except OSError as error:
         # UX-146: this used to be a Python traceback on `buildbox-run`'s
         # stderr, which BuildStream reports as `buildbox-run failed with

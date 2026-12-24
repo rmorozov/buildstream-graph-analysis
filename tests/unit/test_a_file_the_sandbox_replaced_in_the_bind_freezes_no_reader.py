@@ -71,6 +71,7 @@ NOT_THE_BIND = {
     ("tools/native_trace/bwrap_shim.py", "record_argv", "f'/proc/{pid}/cmdline'"): KERNEL,
     ("tools/native_trace/bwrap_shim.py", "record_argv", "f'/proc/{pid}/stat'"): KERNEL,
     ("tools/native_trace/bwrap_shim.py", "_own_start_time", "'/proc/self/stat'"): KERNEL,
+    ("tools/native_trace/bwrap_shim.py", "_proc_status", "f'/proc/{pid}/status'"): KERNEL,
 }
 
 #: every call `run_traced_build` hands a bind path to: the tracer functions that open it (each held to a
@@ -83,6 +84,7 @@ CONSUMERS = {
     "write_decisions_with_sandbox_make": ("_read_make_probe",),
     "lto_preflight_warnings": ("_read_make_probe",),
     "_copy_regular": ("_copy_regular",),
+    "_copied_or_gone": (),  # UX-2803: the same `_copy_regular`
     "_copy_gate_state": (),  # UX-1859: its copy is `_copy_regular`, held above
     "shutil.copytree": "a link copied as a link, a file through `_copy_regular` (its keywords checked)",
     "publish_raw_log": "`move_out` opens O_NOFOLLOW | O_NONBLOCK and moves a regular file only (checked)",

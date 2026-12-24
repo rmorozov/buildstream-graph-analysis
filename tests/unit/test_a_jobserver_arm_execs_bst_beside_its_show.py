@@ -765,7 +765,15 @@ def _walk_one(proj, bst, shim_at, outcome, fault, late=False, lingers=0.0):
     except KeyboardInterrupt:
         interrupted = True
     if fault == "join":
-        threading.Timer(0.1, _thread.interrupt_main).start()
+        wait = beside._wait_done
+
+        def pressed(*args):  # inside the join however slow the host: a timer's could land in pytest itself
+            beside._wait_done = wait
+            wait(0.1)
+            _thread.interrupt_main()
+            wait(*args)
+
+        beside._wait_done = pressed
     landed = beside.stop(interrupted)
     assert _thread_ends(beside), case
     if shim_at == "after":
@@ -776,7 +784,7 @@ def _walk_one(proj, bst, shim_at, outcome, fault, late=False, lingers=0.0):
     assert beside.writes == (0 if outcome == "raise" else 1), (case, repr(beside.error))
     if beside.proc is not None:  # None: the stop came before the spawn, and none begins after it
         assert beside.proc.returncode is not None and not beside_mod.session_pids(beside.proc.pid), case
-    assert landed == (fault == "join"), case  # every show outlives 0.1 s, so the timer lands inside the join
+    assert landed == (fault == "join"), case
     if shim_at == "before":
         assert out["at"] >= out["closing"], case
     refused = environ.get("BST_TRACE_JOBSERVER_REFUSED")

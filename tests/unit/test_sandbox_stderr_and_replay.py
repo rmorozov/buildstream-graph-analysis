@@ -223,4 +223,6 @@ class TestTheDefaultPathStillExecs:
         tee_line = [ln for ln in source.splitlines() if "run_teed" in ln]
         assert tee_line, "the tee must be reachable"
         assert "if stderr_path:" in source
-        assert "os.execv(real_bwrap, argv)" in source, "the default path still execs"
+        assert "become_bwrap(real_bwrap, argv, " in source, "the default path still execs"
+        become = inspect.getsource(bwrap_shim.become_bwrap)
+        assert "os.execv(real_bwrap, argv)" in become and "fork" not in become

@@ -697,6 +697,26 @@ static int selftest_detach_signal(void)
     return 0;
 }
 
+/* UX-2758: the tracer's own log write past RLIMIT_FSIZE is EFBIG and a lost record, never the end of the tracer and so
+ * of the step. Set after the fork: the command keeps what it was started with. `restore_own_writes` before an exec. */
+static struct sigaction g_was_pipe, g_was_xfsz;
+
+static void ignore_own_writes(void)
+{
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = SIG_IGN;
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGPIPE, &sa, &g_was_pipe);
+    sigaction(SIGXFSZ, &sa, &g_was_xfsz);
+}
+
+static void restore_own_writes(void)
+{
+    sigaction(SIGPIPE, &g_was_pipe, NULL);
+    sigaction(SIGXFSZ, &g_was_xfsz, NULL);
+}
+
 int main(int argc, char **argv)
 {
     {
@@ -789,6 +809,7 @@ int main(int argc, char **argv)
     g_child = child;
     setpgid(child, child);   /* the parent half of the race above */
     install_signal_forwarding();
+    ignore_own_writes();
     close(ready[0]);
 
     long options = PTRACE_O_TRACEFORK | PTRACE_O_TRACEVFORK | PTRACE_O_TRACECLONE
@@ -828,6 +849,7 @@ int main(int argc, char **argv)
             ;
         close(ready[1]);
         restore_default_signals();
+        restore_own_writes();
         execvp(argv[first], &argv[first]);
         return 127;
     }

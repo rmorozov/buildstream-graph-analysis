@@ -277,14 +277,14 @@ def test_a_build_a_script_put_in_the_background_is_told_to_stop(tmp_path, shell)
         assert cell.left() == {}
 
 
-#: The report comes once a late shim has woken.
-LATE_REPORT = "report = t._dump_report\nt._dump_report = lambda *args: time.sleep(1.5) or report(*args)\n"
+#: The capture's last word comes once a late shim has woken.
+LATE_END = "name = t._interrupt_name\nt._interrupt_name = lambda: time.sleep(1.5) or name()\n"
 
 
 @pytest.mark.parametrize("wrapper", ["bst build core.bst &", "setsid bst build core.bst &"])
 def test_a_shim_still_starting_at_the_stop_starts_no_bst(tmp_path, wrapper):
     """The shell is gone and nothing was recorded yet: the shim finds the stop's mark, or the sweep finds the shim."""
-    patch = capture_cells.slow_shim(before=30 if "setsid" in wrapper else 0.5) + LATE_REPORT
+    patch = capture_cells.slow_shim(before=30 if "setsid" in wrapper else 0.5) + LATE_END
     with Cell(tmp_path, wrapper=f'#!/bin/bash\n{wrapper}\n: > "$CELL_MARK.w"\nwait\n', patch=patch) as cell:
         cell.start()
         cell.built(".w")
@@ -582,3 +582,6 @@ def test_the_storm_counts_no_signal_an_import_swallowed(tmp_path, ref):
 
         assert not wrong(129, said) and not wrong(130, said)
         assert wrong(143, said) and wrong(129, "Compiling the trace hook...\n")
+        said = "Compiling the trace hook...\n" + said.replace("Compiling the trace hook...\n", "")  # its shim's
+        assert not wrong(130, said) and wrong(129, said)
+        assert not capture_cells._wrong_status(cell, "wrapper", [INT], [0.34, 1.1, 0.0005], 130, said, 0.0)

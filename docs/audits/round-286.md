@@ -19,7 +19,8 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 two processes on one storage, first opens at once              22 of 600 hung     0 of 2,600 hung
 the same under filters whose handler opens too                 40 hung            0 of 1,290
 6,561 cells of filters, handlers and inherited filters         -                  0 worse
-CPU of `/bin/true`, median, opens on / off                     1,784 / 1,776 us   1,834 / 1,767 us
+CPU of `/bin/true`, median of 3,000, alternating, opens on      2,000, 1,978 us    2,003 us
+  the same, opens off (main twice: two copies of its hook)     1,862, 1,862 us    1,866 us
 ```
 
 For a user: a build step that starts two processes by a raw `clone` on one storage ends under a trace. An END with no scheduler words says why,

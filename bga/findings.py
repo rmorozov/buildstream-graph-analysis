@@ -3800,13 +3800,14 @@ def _compare_step(project: str) -> Optional[dict]:
     from . import producer
 
     runs = _store_runs(project)
-    last = runs[-1] if runs else None
-    if last and (last[1] is None or last[1].incomplete_reason):
-        return None
-    # Another bga's contracts: the capture this step follows would not pair with it.
-    if last and producer.comparison_movement({'producer': last[1].producer}, {'producer': producer.stamp()}):
-        return None
-    why = _unpairable(project, runs[-2], last) if len(runs) > 1 else None
+    if runs:
+        facts = runs[-1][1]
+        if facts is None or facts.incomplete_reason:
+            return None
+        # Another bga's contracts: the capture this step follows would not pair with it.
+        if producer.comparison_movement({'producer': facts.producer}, {'producer': producer.stamp()}):
+            return None
+    why = _unpairable(project, runs[-2], runs[-1]) if len(runs) > 1 else None
     if why is None:
         return {
             'id': 'compare-with-the-run-before',
@@ -3814,7 +3815,8 @@ def _compare_step(project: str) -> Optional[dict]:
             'argv': ['bga', 'compare', '@prev', '@last'],
             'follows_from': 'run_instance.run_dir',
         }
-    mode = last[1].run_mode
+    last = runs[-1]
+    mode = str(getattr(last[1], 'run_mode', None))
     stamp = newest_run_of_mode(project, mode, last[0])
     # No earlier run pairs: `measure-again` above is the step that makes one.
     if not stamp:
@@ -3882,7 +3884,7 @@ def _where_it_stands(entry: dict) -> str:
 
 
 def _larger_restructuring(
-    result: AnalysisResult, actions: list[dict], run: str, passed: list, top: Optional[dict] = None, stated: tuple = ()
+    result: AnalysisResult, actions: list[dict], argv: list, top: Optional[dict] = None, stated: tuple = ()
 ) -> Optional[dict]:
     """UX-3220: the step for the never-read edges, where removing them saves more than any figure the block states."""
     from .correlate import _REALIZABLE_SAVING_SHARE
@@ -3927,7 +3929,7 @@ def _larger_restructuring(
             f"{qty.duration(projection['replayed_baseline_us'])}, {qty.duration(saving)} less{than}. "
             f"Correlate names them."
         ),
-        'argv': ['bga', 'correlate', run, *passed],
+        'argv': argv,
         'follows_from': 'plane2_coverage',
     }
 
@@ -3978,7 +3980,7 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
     priced = any((top or {}).get(key) is not None for key in ('saving_us', 'replayed_delta_us'))
     took = None if priced else (longest or {}).get('duration_us')
     stated = (took, unused[0]['evidence']['saving_us'] if unused else None)
-    lead = _larger_restructuring(result, actions, run, passed, top, stated)
+    lead = _larger_restructuring(result, actions, ['bga', 'correlate', run, *passed], top, stated)
     steps: list[dict] = []
 
     # UX-261: what the build is *waiting for*, before what is big.
@@ -4097,7 +4099,7 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
         # flag the parser does not have.
         #
         # UX-577, UX-3224: only where `compare` would give a verdict on the pair it is handed.
-        compare = _compare_step(project)
+        compare = _compare_step(str(project))
         if compare:
             steps.append(compare)
     return _leading(lead, _one_step_per_command(steps))

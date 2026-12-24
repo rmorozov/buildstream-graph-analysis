@@ -117,7 +117,7 @@ def _step(saving_us, worth_us, total_us=100_000_000, element="core.bst", edges=2
     found = {"edges": [["a.bst", "b.bst"]] * edges, "projection": projection}
     result = SimpleNamespace(restructuring=[found], total_duration_us=total_us)
     action = {"saving_us": worth_us, **({"element_uid": element} if element else {})}
-    return findings._larger_restructuring(result, [action] if worth_us is not None else [], "RUN", [])
+    return findings._larger_restructuring(result, [action] if worth_us is not None else [], ["bga"])
 
 
 class TestTheThreshold:
@@ -152,7 +152,7 @@ def _given(actions, saving=8_000_000, path=None, groups=(2,), stated=()):
     found = [{"edges": [["a.bst", "b.bst"]] * n, "projection": projection} for n in groups]
     signals = {"critical_path_detail": [{"element_uid": uid, **entry} for uid, entry in (path or {}).items()]}
     result = SimpleNamespace(restructuring=found, total_duration_us=total_us, signals=signals)
-    return findings._larger_restructuring(result, actions, "RUN", [], None, stated)
+    return findings._larger_restructuring(result, actions, ["bga"], None, stated)
 
 
 class TestEveryStatedFigureIsCompared:

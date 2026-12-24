@@ -980,7 +980,7 @@ def _check_run_modes(baseline_result: AnalysisResult, candidate_result: Analysis
     from .findings import a_run
 
     return (
-        f"baseline is {a_run(modes[0])} and candidate is {a_run(modes[1])} - "
+        f"baseline is {a_run(str(modes[0]))} and candidate is {a_run(str(modes[1]))} - "
         "their durations and floors differ by however much the cache "
         "happened to hold, which says nothing about whether the build got "
         "worse; compare a nightly against a nightly and a pre-commit run "
@@ -996,7 +996,7 @@ def _run_mode_next_step(candidate_result: AnalysisResult) -> str:
     instance = getattr(candidate_result, 'run_instance', None) or {}
     run_dir = (instance.get('run_dir') or '').strip()
     project, in_store = _store_paths(run_dir)
-    project = os.path.abspath(str(project)) if in_store else None
+    project = os.path.abspath(str(project)) if in_store else ''
     targets = [t for t in instance.get('targets') or [] if t]
     flags, build, _ = recorded_capture(run_dir if in_store else None, targets or ['<target>'])
     if mode == 'full':

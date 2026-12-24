@@ -18,6 +18,7 @@ from ._io import create_jobserver_proxies, open_jobserver
 from .audit import AUDITED_ENV, wrapper_audit_owned
 from .broker import Broker
 from .controller import PoolController
+from .lender import Lender
 from .shutdown import PoolShutdown, _teardown_signals
 
 
@@ -41,6 +42,7 @@ class PoolSpec:
     plan: Optional[dict] = None
     broker_scratch: dict = dataclasses.field(default_factory=dict)
     patched: bool = False  # UX-2221: bst runs under `--bst-patch jobserver`
+    farm: Optional[int] = None  # UX-3182: `--jobserver-farm`'s tokens, a patched pool's alone
 
 
 @dataclasses.dataclass(frozen=True)
@@ -80,6 +82,7 @@ class Pool:
         self._tickets: Optional[int] = None  # UX-2221: the withdraw-ticket FIFO's fd, and its path
         self.tickets_path: Optional[str] = None
         self._scarce: Optional[int] = None  # UX-2670: the fd of the byte that says memory binds, beside the tickets
+        self._consent: Optional[int] = None  # UX-3182: the farm's own FIFO, beside the tickets too
 
     def __enter__(self) -> "Pool":
         try:
@@ -111,8 +114,7 @@ class Pool:
         return os.path.join(self.spec.scratch, name) if self.spec else ""
 
     def _open(self) -> None:
-        spec = self.spec
-        if spec is None:
+        if (spec := self.spec) is None:
             return
         self.fifo, self._vault, _tokens = open_jobserver(spec.width, spec.scratch, seed=spec.seed)
         ledger, brokered = spec.ledger_path, bool(spec.elements) and spec.plan is not None
@@ -120,6 +122,7 @@ class Pool:
             paths = {**spec.controller_paths, "broker_owns_audit": brokered}
             if spec.patched:
                 paths |= {"patched": True, "tickets": self._open_tickets(), "scarce": self._scarce}
+                paths["lender"] = self._lend(spec, self._vault)
             self._controller = PoolController(self._vault, spec.width, spec.capacity, ledger, paths)
             self._controller.start()
         if not spec.elements or spec.plan is None:
@@ -136,6 +139,13 @@ class Pool:
         self._scarce = os.open(f"{self.tickets_path}.scarce", os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600)
         return self._tickets
 
+    def _lend(self, spec: PoolSpec, vault: int) -> Optional[Lender]:
+        if not spec.farm:
+            return None
+        os.mkfifo(f"{self.tickets_path}.farm", 0o600)  # outside the bind: a sandbox cannot consent
+        self._consent = os.open(f"{self.tickets_path}.farm", os.O_RDWR | os.O_NONBLOCK | os.O_CLOEXEC)
+        return Lender((vault, self._consent), spec.farm, spec.width, spec.scratch, spec.ledger_path)
+
     def env(self) -> dict:
         return {
             "BST_TRACE_JOBSERVER": self.fifo,
@@ -144,6 +154,7 @@ class Pool:
             "BGA_BST_PATCH_FLOOR": str(builds_floor(self.spec.width)) if self.spec and self.spec.patched else None,
             "BGA_BST_PATCH_TICKETS": self.tickets_path if self._tickets is not None else None,
             "BGA_BST_PATCH_SCARCE": f"{self.tickets_path}.scarce" if self._scarce is not None else None,
+            "BGA_BST_PATCH_FARM": f"{self.tickets_path}.farm" if self._consent is not None else None,
         }
 
     def hold_scheduler(self, fd: int) -> None:
@@ -195,9 +206,9 @@ class Pool:
 
     def _close_fds(self) -> None:
         fds = [*self._proxies.values(), self._vault, *self._latches]
-        fds += [fd for fd in (self._tickets, self._scarce) if fd is not None]
+        fds += [fd for fd in (self._tickets, self._scarce, self._consent) if fd is not None]
         self._proxies, self._vault, self._latches = {}, None, []  # forgotten first
-        self._tickets = self._scarce = None
+        self._tickets = self._scarce = self._consent = None
         self._shutdown().close(*fds)
 
     def _unlink(self) -> None:
@@ -207,6 +218,7 @@ class Pool:
             for remove, path in (
                 (os.remove, tickets),
                 (os.remove, f"{tickets}.scarce"),
+                (os.remove, f"{tickets}.farm"),
                 (os.rmdir, os.path.dirname(tickets)),
             ):
                 if os.path.lexists(path):

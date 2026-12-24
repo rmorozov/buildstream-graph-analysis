@@ -1,4 +1,4 @@
-"""The proxy FIFOs hold one fd per element, open for the whole build."""
+"""The proxy FIFOs hold one fd per element, open for the whole build; a lender holds one per waiting compile."""
 
 import os
 import re
@@ -61,3 +61,17 @@ def fit_proxies_under_fd_limit(elements: int) -> None:
             f"but the open-file limit is {soft} (hard {hard}) and cannot be raised: {error}; "
             "raise it with `ulimit -n` or capture fewer elements"
         ) from error
+
+
+def room_for(connections: int) -> int:
+    """UX-3182: how many of `connections` descriptors fit, the soft limit raised just far enough for them all."""
+    used = SPARE_FDS + open_fd_count()
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    want = used + connections
+    if soft != resource.RLIM_INFINITY and soft < want:
+        soft = want if hard == resource.RLIM_INFINITY else min(want, hard)
+        try:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+        except (ValueError, OSError):
+            soft = resource.getrlimit(resource.RLIMIT_NOFILE)[0]
+    return connections if soft == resource.RLIM_INFINITY else max(0, min(connections, soft - used))

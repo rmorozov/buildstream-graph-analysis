@@ -143,6 +143,17 @@ def _configured(project_dir: str, cmd: list, environ=None) -> tuple[str, list]:
         return "", []
 
 
+def no_farm(project_dir: str, cmd: list) -> Optional[str]:
+    """UX-3182: the line saying why `--jobserver-farm` does nothing: bst's configuration has no farm recc can use."""
+    config, found = _configured(project_dir, cmd)
+    named = {block.rsplit(": ", 1)[1] for block, _ in found if "remote-execution" in block}
+    lacks = [name for name in ("execution-service", "action-cache-service") if name not in named]
+    if not lacks:
+        return None
+    where = config or "BuildStream's configuration"
+    return f"bga: --jobserver-farm does nothing: {where} has no {' and no '.join(lacks)} under remote-execution"
+
+
 def look(project_dir: str = ".", cmd: Optional[list] = None, environ=None) -> Optional[dict]:
     """`None` with no such server configured; else how many, and `(block, url, why)` for those `down` and `unasked`."""
     cmd = cmd if cmd and is_bst_command(cmd) else ["bst"]  # a wrapper's own `-c` is not bst's

@@ -730,6 +730,22 @@ def injected_pool_id(makeflags: Optional[str], binds: tuple) -> Optional[str]:
     return f"{st.st_dev}:{st.st_ino}" if stat.S_ISFIFO(st.st_mode) else None
 
 
+def _farm_mount(opts: list[str], jobserver: list[str], binds: tuple, wrapper_dir: Optional[str]) -> list[str]:
+    """UX-3182: bga's `recc` ahead of the project's, in a sandbox that is set up for recc, while the lender listens; its
+    socket is there only with `--jobserver-farm` and a configuration that has a farm. `jobserver`: the words that already set PATH."""
+    socket = os.path.join(binds[0], "lend.sock")
+    recc = any(word == "--setenv" and name.startswith("RECC_") for word, name in zip(opts, opts[1:]))
+    if wrapper_dir is None or not recc or not os.path.exists(socket):
+        return []
+    farm = f"{binds[1]}/farm"
+    path = _setenv_value(jobserver, "PATH") or _setenv_value(opts, "PATH") or "/usr/bin:/bin"
+    return [
+        *("--ro-bind", os.path.join(os.path.dirname(wrapper_dir), "farm"), farm),
+        *("--setenv", "PATH", f"{farm}:{path}"),
+        *("--setenv", "BGA_TOKEN", f"{binds[1]}/bga-token", "--setenv", "BGA_LEND", f"{binds[1]}/lend.sock"),
+    ]
+
+
 def _jobserver_injection(opts: list[str], binds: tuple, decision: str, pool: dict, kind_context: dict) -> list[str]:
     """`build_shim_argv`'s own jobserver branch, split out to keep its
     complexity under the baseline's cap. `binds` is `(bind_src,
@@ -983,6 +999,7 @@ def build_shim_argv(
         # UX-3181: casd runs a local sandbox's nested actions on this host, so recc keeps its job's token; the
         # environment is read after recc.conf, and empty is off.
         injected += ["--setenv", "RECC_USE_JOBSERVER", ""]
+        injected += _farm_mount(opts, jobserver, (bind_src, bind_dst), wrapper_dir)
     # UX-106: the ptrace spine, prepended to the sandboxed command so it
     # becomes the parent of everything BuildStream asked to run - which
     # is what makes every descendant its own tracee, and so traceable

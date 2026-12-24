@@ -123,6 +123,10 @@ A capture says what recc's cache was worth (`recc-cache-worth`): lookups that fa
 with `bga capture report --recc-price-from` for an element that compiled nothing (`UX-3272`). With a cache server configured it
 also counts the hits that server sent (`UX-3273`) and warns, naming it, when a build only waits for it (`UX-3274`).
 
+`bga capture run --bst-patch jobserver --jobserver-farm N` keeps each element on this host and sends its compiles, through recc,
+to the `execution-service` in BuildStream's configuration, N at once (`UX-3182`). A compile lends its make's token while it is away
+and has it back before it ends, whatever is killed; `jobserver_pool.farm` counts the loans. Without the flag nothing changes.
+
 `bga bundle --export --anonymize` writes a capture taken by this version again, with or without the jobserver (`UX-2592`,
 `UX-2230`, `UX-2710`). Before, it refused every one. A private plugin kind becomes a pseudonym (`UX-2712`), times
 shift by whole seconds so the reader's `bga analyze` agrees with yours (`UX-2711`), the raw logs no longer keep the real date (`UX-2714`), and a

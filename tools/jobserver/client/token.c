@@ -37,6 +37,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/prctl.h>
+#include <sys/resource.h>
 #include <sys/signalfd.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -290,8 +291,9 @@ static uint64_t child_start(pid_t child)
 }
 
 /* UX-1658: the hook's END is a destructor, so a child that leaves by `_exit` (lld) or a signal writes none; its
- * reaper writes one in the hook's line shape. The tracer takes it only for a record still open. */
-static void trace_end(pid_t pid, pid_t ppid, uint64_t start, const char *src, const char *how)
+ * reaper writes one in the hook's line shape. The tracer takes it only for a record still open. `peak_kb` is the
+ * larger of its own peak and its reaped children's (UX-3044), 0 unread. */
+static void trace_end(pid_t pid, pid_t ppid, uint64_t start, long peak_kb, const char *src, const char *how)
 {
     const char *log = getenv("BST_TRACE_LOG");
     struct timespec ts;
@@ -301,10 +303,12 @@ static void trace_end(pid_t pid, pid_t ppid, uint64_t start, const char *src, co
     element = element ? element : "unknown"; /* the hook's defaults: a key it shares */
     inv = inv ? inv : "none";
     static const char inv_key[] = " inv=", tail[] = " argv=unread cmd=\n";
-    char start_word[32] = "", words[96], line[ROW_MAX];
+    char start_word[32] = "", peak_word[32] = "", words[128], line[ROW_MAX];
     if (start)
         snprintf(start_word, sizeof start_word, " start=%" PRIu64, start);
-    int words_len = snprintf(words, sizeof words, " src=%s exit=%s%s", src, how, start_word);
+    if (peak_kb > 0)
+        snprintf(peak_word, sizeof peak_word, " maxrss_kb=%ld", peak_kb);
+    int words_len = snprintf(words, sizeof words, "%s src=%s exit=%s%s", peak_word, src, how, start_word);
     int fixed = snprintf(line, sizeof line, "END pid=%ld ppid=%ld ts=%" PRId64 ".%09ld element=", (long)pid,
                          (long)ppid, (int64_t)ts.tv_sec, (long)ts.tv_nsec);
     if (fixed <= 0 || words_len <= 0 || words_len >= (int)sizeof words)
@@ -340,11 +344,14 @@ static pid_t reap(pid_t who, int options, int *status)
 {
     siginfo_t si;
     memset(&si, 0, sizeof si);
-    if (waitid(who ? P_PID : P_ALL, (id_t)who, &si, WEXITED | WNOWAIT | options) != 0) {
+    struct rusage used;
+    memset(&used, 0, sizeof used);
+    /* the raw call, for the rusage that glibc's waitid leaves out */
+    if (syscall(SYS_waitid, who ? P_PID : P_ALL, who, &si, WEXITED | WNOWAIT | options, &used) != 0) {
         if (errno == EINTR || errno == ECHILD)
             return -1;
         pid_t done; /* a filter refuses waitid: reap by wait4 as before UX-1864, the END with no start */
-        while ((done = waitpid(who ? who : -1, status, options)) < 0 && errno == EINTR)
+        while ((done = wait4(who ? who : -1, status, options, &used)) < 0 && errno == EINTR)
             ;
         if (done > 0) {
             char how[32];
@@ -352,7 +359,7 @@ static pid_t reap(pid_t who, int options, int *status)
                 snprintf(how, sizeof how, "signal:%d", WTERMSIG(*status));
             else
                 snprintf(how, sizeof how, "%d", WIFEXITED(*status) ? WEXITSTATUS(*status) : -1);
-            trace_end(done, getpid(), 0, "reap", how);
+            trace_end(done, getpid(), 0, used.ru_maxrss, "reap", how);
         }
         return done;
     }
@@ -365,7 +372,7 @@ static pid_t reap(pid_t who, int options, int *status)
             snprintf(how, sizeof how, "signal:%d", si.si_status);
         else
             snprintf(how, sizeof how, "%d", si.si_code == CLD_EXITED ? si.si_status : -1);
-        trace_end(si.si_pid, getpid(), child_start(si.si_pid), "reap", how);
+        trace_end(si.si_pid, getpid(), child_start(si.si_pid), used.ru_maxrss, "reap", how);
     }
     while (waitpid(si.si_pid, status, 0) < 0)
         if (errno != EINTR)
@@ -629,7 +636,7 @@ static void trace_self(const char *how)
 {
     const char *log = getenv("BST_TRACE_LOG");
     if (log && *log) /* untraced: no syscall after the last look for a signal */
-        trace_end(getpid(), getppid(), proc_start("/proc/self/stat", getpid(), 0, 0), "self", how);
+        trace_end(getpid(), getppid(), proc_start("/proc/self/stat", getpid(), 0, 0), 0, "self", how);
 }
 
 static void reraise(int sig)

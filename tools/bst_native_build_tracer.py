@@ -177,7 +177,7 @@ __all__ = [
     "summarize_jobserver_tokens_by_element",
     "tokens_by_element",
 ]
-from .native_trace import bazel_clients, pool_escapes, recc_cost, source_subtree
+from .native_trace import bazel_clients, pool_escapes, recc_cost, slot_memory, source_subtree
 from .native_trace import prebuilt as native_prebuilt
 from .native_trace.bwrap_shim import (
     _AUTH_OVERRIDE_STYLES,
@@ -1439,9 +1439,16 @@ def read_host_sample() -> dict:
 
 
 def read_host_memory_bound() -> dict:
-    """`UX-1282`: the cgroup cap the build runs under, and whether it or `MemAvailable` binds."""
+    """`UX-1282`: the cgroup cap the build runs under, and whether it or `MemAvailable` binds; `UX-3041`: what the pool gets."""
     limit = read_cgroup_limit_bytes()
-    return {"mem_limit_kb": None if limit is None else limit // 1024, "mem_bound_by": read_build_memory()[1]}
+    bound_by = read_build_memory()[1]
+    free = read_build_memory(active=True)[0]  # the patched pool's gate counts active page cache as free
+    return {
+        "mem_limit_kb": None if limit is None else limit // 1024,
+        "mem_bound_by": bound_by,
+        "mem_headroom_kb": None if free is None else free // 1024,
+        "usable_cpus": usable_cpus(),
+    }
 
 
 def _started(sampler, series: str) -> Optional[threading.Thread]:
@@ -10837,6 +10844,7 @@ class Plane2Fold:
         self.cpu_time = _CpuTime(clock)
         self.configure: Any = _ConfigurePhase()  # a `_ConfigureTotals` once `partial` ran
         self.peak_memory = _PeakMemory()
+        self.slot_memory = slot_memory.SlotMemory()
         self.pressure = _ResourcePressure()
         self.outcomes = _ProcessOutcomes(clock)
         self.binary_cost = _BinaryCost(clock)
@@ -10880,6 +10888,7 @@ class Plane2Fold:
         self.cpu_time.add(record)
         self.configure.add(record)
         self.peak_memory.add(record)
+        self.slot_memory.add(record, facts.cost_binary)
         self.pressure.add(record)
         self.outcomes.add(record)
         self.binary_cost.add(record, facts)
@@ -10896,7 +10905,10 @@ class Plane2Fold:
     #: UX-1439: the accumulators that note a record index beside each key they meet first; all but `coverage`
     #: publish in that order, and it breaks a tie with it. The rest merge by sums and extremes alone.
     _KEYED = ("cpu_time", "configure", "outcomes", "binary_cost", "parallelism", "redundancy", "opens_coverage")
-    _SUMMED = ("coverage", "concurrency", "peak_memory", "pressure", "blocked", "subtrees", "recc", "bazel")
+    _SUMMED = (
+        *("coverage", "concurrency", "peak_memory", "slot_memory", "pressure"),
+        *("blocked", "subtrees", "recc", "bazel"),
+    )
 
     def partial(self, key_of: Optional[Callable[[int], int]] = None) -> "Plane2Fold":
         """UX-1439: this fold as a sandbox shard hands it back.
@@ -11016,7 +11028,7 @@ def _summarize_folded(
         # UX-102: of that CPU, how much was the build system working out
         # how to build rather than building.
         "configure_phase": fold.configure.finish(),
-        "peak_memory": fold.peak_memory.finish(),
+        "peak_memory": fold.peak_memory.finish() | fold.slot_memory.report_keys(),  # UX-3041
         # `UX-379`: disk, page pressure and preemption, from the struct
         # `peak_memory` above already reads one field of.
         "resource_pressure": fold.pressure.finish(),

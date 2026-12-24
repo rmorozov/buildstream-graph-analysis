@@ -58,6 +58,7 @@ ANALYSIS_ADDITIONS = {
     "run_id",
     "run_instance",
     "memory_envelope",
+    "slot_memory",
     "plane2_absence",
     "plane2_passed",
     "total_duration_us",

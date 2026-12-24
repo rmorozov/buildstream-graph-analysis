@@ -278,6 +278,8 @@ KNOWN_SKIP_REASONS = {
     # there is nothing to read. 0 on this container and on
     # `ubuntu-latest`, both of which have one; the wording is a module
     # constant in that file so this census can read it without running.
+    # `UX-3010`: a program whose own `memcpy` is an indirect function; musl has none.
+    "this toolchain has no IFUNC": ("a libc without indirect functions cannot build a program that owns one", 0),
     # `UX-1116`: the sanitizer run needs libasan next to the C compiler.
     # 0 here and on `ubuntu-latest`, whose gcc ships it.
     "no sanitizer runtime (libasan) for the C compiler": (

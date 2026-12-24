@@ -173,7 +173,7 @@ static inline int bga_printf32(const char *f, ...)
 HOOK_C = REPO / "tools/native_trace/hook.c"
 #: Every header `hook.c` reads, then `long` as 32 bits and `HIGH_INO`: the hook under the LONG32 model.
 HOOK_LONG32 = (
-    "#define _GNU_SOURCE\n"
+    "#define _GNU_SOURCE\n#include <stdio.h>\n"
     + "".join(line + "\n" for line in HOOK_C.read_text(encoding="utf-8").splitlines() if line.startswith("#include <"))
     + "#define long int\n"
     + PRINTF32

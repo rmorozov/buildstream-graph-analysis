@@ -52,9 +52,8 @@ def test_a_version_it_cannot_read_says_nothing():
 
 
 @pytest.mark.parametrize(("newer", "shown"), [("0.9.0", 1), ("0.8.0", 0)])
-def test_the_text_says_it_under_the_figure(tmp_path, monkeypatch, newer, shown):
+def test_the_text_says_it_beside_the_figure(tmp_path, monkeypatch, newer, shown):
     result = ComparisonResult("b", "c", {}, {}, {}, None, None, {}, "no change", False)
     result.memory_envelope_delta = _delta(tmp_path, monkeypatch, ("0.8.0", newer), (900, 40))
-    lines = text.format_compare_text(result).splitlines()
-    (at,) = (i for i, line in enumerate(lines) if "Memory envelope" in line)
-    assert ("may be the recording" in lines[at + 1]) == shown
+    (line,) = (line for line in text.format_compare_text(result).splitlines() if "Memory envelope" in line)
+    assert ("may be the recording" in line) == shown

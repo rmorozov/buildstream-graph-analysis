@@ -70,7 +70,7 @@ the parent       731404 KiB  731404 KiB
 
 A process under 512 MiB makes no new call. Past it, one read of `/proc/thread-self/status` per END.
 
-`bga compare` of a pair with one side by 0.8.0 or older says under its memory figure that part of the difference may be the recording.
+`bga compare` of a pair with one side by 0.8.0 or older says beside its memory figure that part of the difference may be the recording.
 
 ### Mutations verified red and reverted (9)
 

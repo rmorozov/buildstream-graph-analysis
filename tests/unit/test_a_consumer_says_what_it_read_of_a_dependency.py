@@ -44,9 +44,9 @@ STAGED = {
 }
 
 
-def _block(pid, *paths, inv="1", element="app.bst", part=0, dirfd=0, dropped=0):
+def _block(pid, *paths, inv="1", element="app.bst", part=0, dirfd=0, dropped=0, stdio=" stdio=1"):
     head = f"OPENS pid={pid} element={element} inv={inv} unique={len(paths)} dropped={dropped} part={part}"
-    return "".join([f"{head} relative=0 dirfd={dirfd} img=a{pid}\n", *(f"{path}\n" for path in paths)])
+    return "".join([f"{head} relative=0 dirfd={dirfd} img=a{pid}{stdio}\n", *(f"{path}\n" for path in paths)])
 
 
 def _start(pid, command, inv="1", element="app.bst"):
@@ -280,6 +280,15 @@ def test_an_anonymized_bundle_knows_every_key_of_the_row():
     keys = {f"opened_by_class.{name}" for name in row.pop("opened_by_class")} | set(row)
     policy = disclosure.POLICIES["plane2/v4"]
     assert {key for key in keys if f"declared_vs_used.used[].{key}" not in policy} == set()
+
+
+def test_a_log_of_a_hook_that_missed_stdio_gives_no_mark():
+    """`bga capture report` reads a saved log, whose hook may be older than `UX-3290`; one such sandbox is enough."""
+    old = _ran(3, "cc1 a.c", "/usr/libexec/cc1", "/usr/include/foo.h", stdio="")
+    for log in (old, HEADER + _ran(3, "cc1 a.c", "/usr/include/foo.h", inv="2", stdio="")):
+        classes, only, doubt = _row(log)
+        assert (classes, only) == ({"header": 1}, False)
+        assert "did not record the files read through `fopen`" in doubt
 
 
 def test_the_text_report_counts_the_interface_only_edges():

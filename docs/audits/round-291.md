@@ -37,13 +37,15 @@ A capture with `--trace-opens` says per dependency what was opened by class, and
 The breaker's pass over `UX-1802`'s design found eight ways to take a link for a header read; the hook's `fopen` gap is one, and main's own.
 Its pass over the code found 11 failures, four High, and a second pass three Mediums: fixed, accepted in the task's `## Attacks`, or filed. The
 independent review held two rows: 82 of 192 edge prices were low, for the guard's oracle replayed only the commits the code counted. The
-oracle replays every commit now, and a random-graph guard cuts every edge of 300 graphs. 105 mutations, all red; the tables are in the
+oracle replays every commit now, and a random-graph guard cuts every edge of 300 graphs. 108 mutations, all red; the tables are in the
 three Outcomes.
 
 The branch joins two open lanes and main. `UX-3101` and `UX-3290` had opposite answers for when the hook asks `dlsym`, git merged them without a
 conflict, and `UX-3101`'s guard was red at once. The breaker's pass over the join found 8 failures of this round's wrappers, two High. The
 wrappers ask the loader for nothing now, and record before the call; three passes over that found one High, 3 Mediums and 7 Lows, fixed but for
 four Lows. The High was a guess at where a table lies that a library over a GiB broke; where the hook cannot tell, it asks the loader.
+
+Codex found one: a log saved by an older hook, read again, marked a consumer whose `fopen` reads it had never recorded. A block says `stdio=1` now.
 
 ## Breaker Lows
 

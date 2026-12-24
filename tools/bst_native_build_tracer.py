@@ -4283,7 +4283,7 @@ _CUT_OPENS_HEADER_RE = re.compile(r"^OPENS pid=\d+ element=(\S+) (?:inv=(\S+) |(
 
 _OPENS_HEADER_RE = re.compile(
     r"^OPENS pid=(\d+) element=(\S+)(?: inv=(\S+))? unique=(\d+) dropped=(\d+)"
-    r"(?: part=(\d+))?(?: relative=(\d+))?(?: dirfd=(\d+))?(?: img=([0-9a-f]+))?$"
+    r"(?: part=(\d+))?(?: relative=(\d+))?(?: dirfd=(\d+))?(?: img=([0-9a-f]+))?(?: stdio=(1))?$"
 )
 
 
@@ -4579,6 +4579,7 @@ class OpensReader:
                 "compact_at": _OPENS_COMPACT_FLOOR,
                 "windows": 0,
                 "cut": 0,
+                "no_stdio": 0,
                 "linked": set(),
                 "ran": set(),
                 "dropped_by_pid": {},
@@ -4597,7 +4598,7 @@ class OpensReader:
                 self._cut_header(raw)
                 self.unnamed_cuts += not raw.endswith("\n")  # the log ends here, as inside a block
             return 0
-        pid, element, invocation, unique, dropped, part, relative, dirfd, img = match.groups()
+        pid, element, invocation, unique, dropped, part, relative, dirfd, img, stdio = match.groups()
         self._entry = entry = self._block_of(element, invocation)
         program = self._images.get((element, invocation), ({}, set()))[0].get(pid, "")
         if _LINKER_RE.match(program):
@@ -4607,6 +4608,7 @@ class OpensReader:
         # UX-57: one process may write several windows, so counting
         # blocks would overstate the process count.
         entry["windows"] += 1
+        entry["no_stdio"] += stdio is None
         # `dropped`/`relative`/`dirfd` are each a running per-process
         # total the process re-reports in every window, so the largest
         # value seen for a pid's image is its total. UX-1550: an exec writes
@@ -4638,13 +4640,15 @@ class OpensReader:
                 element = open_element_overrides.get(invocation, element)
             entry = merged.get(element)
             if entry is None:
-                merged[element] = entry = {"ids": part["ids"], "windows": 0, "cut": 0, "linked": set(), "ran": set()}
+                merged[element] = entry = {"ids": part["ids"], "linked": set(), "ran": set()}
+                entry.update(windows=0, cut=0, no_stdio=0)
                 for pid_key in ("dropped_by_pid", "relative_by_pid", "dirfd_by_pid"):
                     entry[pid_key] = {}
             else:
                 entry["ids"] = entry["ids"] + part["ids"]
             entry["windows"] += part["windows"]
             entry["cut"] += part["cut"]
+            entry["no_stdio"] += part["no_stdio"]
             entry["linked"] |= part["linked"]
             entry["ran"] |= part["ran"]
             for pid_key in ("dropped_by_pid", "relative_by_pid", "dirfd_by_pid"):
@@ -4662,6 +4666,7 @@ class OpensReader:
                 "dropped_by_pid": entry["dropped_by_pid"],
                 "windows": entry["windows"],
                 "cut": entry["cut"],
+                "no_stdio": entry["no_stdio"],
                 "unnamed_cuts": self.unnamed_cuts,
                 "linked": OpenedPaths(array.array("I", sorted(entry["linked"])), self.table),
                 "ran": OpenedPaths(array.array("I", sorted(entry["ran"])), self.table),
@@ -8992,6 +8997,8 @@ def _why_not_interface_only(observed: dict, implementation: tuple, strays: Calla
     """Why reads this capture could not name may include more than the interface, or None.
 
     `used` needs one read seen; "nothing else was read" needs all of them (UX-1802's `## Attacks`)."""
+    if observed.get("no_stdio"):
+        return "this capture's hook did not record the files read through `fopen`: capture again with this bga"
     if observed.get("unended"):
         return (
             f"{plural(observed['unended'], 'process', 'processes')} of this element ended without saying what it opened"

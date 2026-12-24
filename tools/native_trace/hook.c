@@ -1598,8 +1598,8 @@ static int write_lines(const struct held_signals *h, struct window *w, int snaps
      * (see write_out) from several processes. Appended rather
      * than inserted so a reader of older logs, where it is absent, keeps
      * working. UX-865: `relative`/`dirfd` appended the same way, for the
-     * same reason. */
-    int rest_len = put(rest, sizeof(rest), " dropped=%u part=%u relative=%u dirfd=%u img=%016" PRIx64 "\n",
+     * same reason, and `stdio=1`, from UX-3290 on: this hook records `fopen`'s files too. */
+    int rest_len = put(rest, sizeof(rest), " dropped=%u part=%u relative=%u dirfd=%u img=%016" PRIx64 " stdio=1\n",
                        said[0], w->part, said[1], said[2], w->img);
     struct iovec parts[2 * HEAD_PARTS + 2];
     size_t bytes = left + (size_t)alone;

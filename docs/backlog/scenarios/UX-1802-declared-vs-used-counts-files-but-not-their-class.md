@@ -85,6 +85,7 @@ The breaker's second pass, over the built code (11 findings, 4 High, and 3 Mediu
 | an element the consumer does not depend on stages the alias | interface-only | only the consumer's own dependencies account for a path |
 | SIGKILL between a process's END and the block written right after it | interface-only | accepted: it had left `main` by itself, and the window is two writes |
 | `opendir`, or a link of another name, then `openat` under it | interface-only | open: `UX-3291` |
+| a log saved by a hook older than `UX-3290`, read by this `bga capture report` (Codex, on PR 517) | interface-only | doubt: each block says `stdio=1` now, and one without it withholds the mark |
 | two processes of one pid number in two nested namespaces, started in one 10 ms tick, one killed | interface-only | accepted: the START says no more |
 | a fork child killed with no spine | interface-only | accepted: the log holds no sign of it |
 | a dependency listed as `bst` lists it, its directories beside its files | not interface-only | a staged directory is its own class |
@@ -125,7 +126,7 @@ linker.bst {'header': 1, 'shared_library_linked': 1} False
 A START with no END is rare where nothing is killed: in the first 4,000,000 bytes of the raw log of the `captures/fdsdk-cold-latest` capture, 3,647
 STARTs leave 28 open, 27 of them in the last lines before the cut.
 
-### Mutations verified red and reverted (54)
+### Mutations verified red and reverted (57)
 
 | # | mutation | failed of 61 |
 |---|---|---|
@@ -146,6 +147,7 @@ STARTs leave 28 open, 27 of them in the last lines before the cut.
 | M38, M39 | `/tmp` taken for `/var/tmp`; a sibling's data file for this one's | 1; 2 |
 | M40..M46 | no `collect2`, `mold`, `gold`; unended not summed, not relabelled; one parent only; `.h` and `.hpp` alone | 1 each |
 | M47..M54 | each new line of the anonymizer's policy removed | 1 each |
+| M55..M57 | an older hook's log not doubted; one old sandbox of two lost in the merge; the hook not saying `stdio=1` | 1 each |
 
 The opens pass reads 400,000 processes of three paths in 5.1 s of CPU, 3.3 s before (`gen.py 400000 50`, a synthetic log of 50 sandboxes).
 

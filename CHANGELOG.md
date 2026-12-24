@@ -214,7 +214,8 @@ repository (`UX-1806`, `couplings` in the JSON).
 The hook records files read through `fopen` and `freopen` and by programs built with `-D_FORTIFY_SOURCE` (`UX-3290`): GNU ld without its LTO plugin,
 C++ streams, cmake, ninja and `pkg-config` read that way, so a dependency they used could read as never opened. A new capture may list fewer
 candidates. Each `used` row now says what was opened of the dependency by class, and `interface_only` marks a consumer that read headers and
-`.pc` files alone (`UX-1802`); a static binary's reads stay unseen.
+`.pc` files alone (`UX-1802`); a static binary's reads stay unseen, and a log captured before
+this version gets no mark.
 
 `bga snapshot --fresh-cache` captures with an empty cache, and the measure-again steps of a full run carry it, with
 the recorded `bst` options, `--jobserver` and `--jobserver-fit`, so the pair they make is one `bga compare` accepts (`UX-3223`). A

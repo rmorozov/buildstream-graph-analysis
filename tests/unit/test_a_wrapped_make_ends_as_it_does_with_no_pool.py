@@ -106,6 +106,14 @@ class _Cell:
         fcntl.ioctl(self.fd, termios.FIONREAD, count)
         return count[0]
 
+    def home(self):
+        """What is left once a relay beside the make had time to bring its last token: it may come after make's end."""
+        end = time.monotonic() + 5
+        while self.left() < len(SEED) and time.monotonic() < end:
+            time.sleep(0.001)
+        time.sleep(0.05)  # one too many would follow
+        return self.left()
+
     def said(self):
         return (self.work / "err").read_text().lstrip("x")
 
@@ -233,7 +241,7 @@ def test_makes_own_width_line_never_ends_a_step_that_prints_nothing(cell, tools_
     step = f"ulimit -f 1; exec make {args} quiet 2>>err"
     plain, pooled = cell(), cell(tools_built)
     assert (plain.start(step).wait(), pooled.start(step).wait()) == (0, 0)
-    assert pooled.said() == plain.said() == "" and pooled.left() == len(SEED)
+    assert pooled.said() == plain.said() == "" and pooled.home() == len(SEED)
 
 
 def test_a_make_left_beside_the_pool_keeps_both(cell, tools_built):
@@ -241,6 +249,7 @@ def test_a_make_left_beside_the_pool_keeps_both(cell, tools_built):
     pooled = cell(tools_built)
     pooled.env["BST_TRACE_JOBSERVER_SUBPOOL"] = "off"
     assert pooled.start("ulimit -f 1; exec make -j4 quiet 2>>err").wait() == 0
+    assert pooled.home() == len(SEED)
     make = _up(pooled)
     make.send_signal(signal.SIGTERM)
     assert make.wait() == -signal.SIGTERM and pooled.left() == len(SEED)

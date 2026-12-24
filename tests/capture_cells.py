@@ -23,6 +23,9 @@ import termios
 import time
 import uuid
 
+from tools.bst_run_wrapped import POLL_S
+from tools.capture_owner import PAIR_S
+
 REPO = pathlib.Path(__file__).resolve().parents[1]
 DEADLINE_S = 60
 
@@ -358,11 +361,12 @@ class Cell:
         until(there)
 
     def kill(self, *signals, gap: float = 0.0) -> None:
-        """`signals`, `gap` apart as the capture takes them: it counts from there, and a loaded host hands one over late."""
+        """`signals`, `gap` apart as the capture counts them: a loaded host hands one over late, and one that another thread
+        took waits for the main thread's poll to end."""
         for at, sig in enumerate(signals):
             if at and gap >= 0.5:
                 self._taken(signals[at - 1])
-            time.sleep(gap if at else 0)
+            time.sleep(gap + (POLL_S if gap > PAIR_S else 0) if at else 0)
             self.proc.send_signal(sig)
 
     def _taken(self, sig) -> None:

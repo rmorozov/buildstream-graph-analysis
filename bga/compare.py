@@ -16,7 +16,7 @@ import os
 import shlex
 import statistics
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Optional
 
@@ -682,16 +682,19 @@ def gate_rule_line(comparison, failed: bool = True) -> str:
     """`UX-2850`: which rule a gate read, where the verdict and the total disagree; empty otherwise."""
     shift = getattr(comparison, 'shift_discount', None) or {}
     against = (comparison.verdict_kind == 'regressed') != failed
-    if ratio := _gate_ratio(comparison):
-        line = f"the gate reads what is beyond the x{ratio:.3f} shift, as --discount-shift={shift['mode']} asks"
-        # `UX-3415`: the verdict read the range round that shift, the gate the shift itself.
-        return line + (", not the range round it" if against and _shift.uncertain(shift) else "")
-    if not shift.get('ratio') or not against:
-        return ""
-    # No switch would change it: the gate has no shift to take out.
-    if shift.get('gate_ratio', shift['ratio']) is None:
-        return "the gate reads the total alone"
-    return "the gate reads the total alone unless --discount-shift is passed"
+    offer = "--discount-shift=never gates the total"
+    if _project_unchanged(comparison) and not failed:
+        return f"every element kept its cache key, so no change made the build slower; {offer}"
+    if not (gate := _gate_shift(comparison)):
+        alone = "the gate reads the total alone unless --discount-shift is passed"
+        return alone if shift.get('ratio') and against else ""
+    if shift.get('basis') != 'same-key':
+        return f"the gate reads what is beyond the x{gate[0]:.3f} shift, as --discount-shift={shift['mode']} asks"
+    ran = f"the elements that kept their cache key ran x{gate[0]:.3f}"
+    if failed:
+        return f"{ran}, and the gate reads what is beyond that"
+    ran += f" ({span} with their scatter)" if (span := _shift.uncertain(shift)) else ""
+    return f"{ran}, and the gate fails only what is beyond that; {offer}"
 
 
 def _hidden_change_line(comparison) -> Optional[str]:
@@ -2067,10 +2070,26 @@ def compare_runs(
     return comparison
 
 
-def _gate_ratio(comparison) -> Optional[float]:
-    """The shift a gate takes out of the total: only where `--discount-shift` was passed (`UX-2850`)."""
+def _gate_shift(comparison) -> Optional[tuple[float, float]]:
+    """`(ratio, high end of its range)` that a gate takes out of the total, `None` where it reads the total alone.
+
+    Unasked only where same-key elements measured the machine (`UX-3424`); any other shift where the switch was passed."""
     shift = getattr(comparison, 'shift_discount', None) or {}
-    return shift.get('gate_ratio', shift.get('ratio')) if shift.get('judges_gate') else None
+    if not (shift.get('judges_gate') and shift.get('ratio')):
+        return None
+    return shift['ratio'], shift.get('ratio_high') or shift['ratio']
+
+
+def _project_unchanged(comparison) -> bool:
+    """`UX-3424`: every element has one known key in both runs, five or more were timed, and the candidate built no more."""
+    shift = getattr(comparison, 'shift_discount', None) or {}
+    deltas = getattr(comparison, 'element_deltas', None) or {}
+    return (
+        shift.get('withheld') == 'nothing-rekeyed'
+        and shift['same_key_n'] >= _shift.MIN_N
+        and bool(getattr(comparison, 'nothing_rekeyed', False))
+        and not (deltas.get('counts') or {}).get('appeared')
+    )
 
 
 def regression_exceeds_threshold(comparison: ComparisonResult, threshold_pct: Optional[float] = None) -> bool:
@@ -2108,6 +2127,10 @@ def regression_exceeds_threshold(comparison: ComparisonResult, threshold_pct: Op
     Left as-is because changing the gate changes behaviour for every
     existing pipeline; `UX-170`'s own log names it as the open seam.
 
+    **Beyond the machine** (`UX-3424`): where `_gate_shift` gives a range,
+    the total has to be over the threshold with the ratio taken out, and
+    still over 1%, or a smaller threshold, with the high end taken out.
+
     threshold_pct defaults to the same _SIGNIFICANCE_PCT `verdict`
     itself uses in the *no-band* case - an explicit override lets a CI
     pipeline set its own, stricter or looser, bar.
@@ -2117,9 +2140,13 @@ def regression_exceeds_threshold(comparison: ComparisonResult, threshold_pct: Op
     if baseline_total is None or baseline_total <= 0 or delta_total is None:
         return False
     pct = _SIGNIFICANCE_PCT if threshold_pct is None else threshold_pct
-    if ratio := _gate_ratio(comparison):
-        delta_total = (baseline_total + delta_total) / ratio - baseline_total
-    return delta_total > 0 and abs(delta_total) * 100 >= baseline_total * pct
+    ratio, high = _gate_shift(comparison) or (1, 1)
+
+    def over(taken_out: float, bar: float) -> bool:
+        delta = (baseline_total + delta_total) / taken_out - baseline_total
+        return delta > 0 and delta * 100 >= baseline_total * bar
+
+    return over(ratio, pct) and over(high, min(pct, _SIGNIFICANCE_PCT))
 
 
 def regression_gate_failed(
@@ -2137,17 +2164,32 @@ def regression_gate_failed(
     disputed region, which is a withheld verdict and therefore not a
     regression.
 
-    Without the flag this is `regression_exceeds_threshold`, unchanged.
+    Without the flag this is `regression_exceeds_threshold`. A project that did not change passes either (`UX-3424`).
     """
+    if _project_unchanged(comparison):
+        return False
     if against_band and comparison.baseline_band:
         baseline_total = comparison.baseline_metrics.get('total_duration_us')
         candidate_total = comparison.candidate_metrics.get('total_duration_us')
         if comparison.verdict_kind == "not_comparable" or not baseline_total or candidate_total is None:
             return False
-        # The total alone, whatever the shown verdict made of it (UX-1323, UX-1579); the shift only where it was asked.
+        # Not the shown verdict (UX-1323, UX-1579). What regressed at the range's high end did at the ratio too.
         band = comparison.baseline_band
-        return _total_kind(baseline_total, candidate_total, _gate_ratio(comparison), band) == "regressed"
+        return (
+            _total_kind(baseline_total, candidate_total, (_gate_shift(comparison) or (None, None))[1], band)
+            == "regressed"
+        )
     return regression_exceeds_threshold(comparison, threshold_pct)
+
+
+def gate_passed_by_shift(
+    comparison: ComparisonResult, threshold_pct: Optional[float] = None, against_band: bool = False
+) -> bool:
+    """`UX-3424`: the total alone fails the gate, and what the machine did takes it out of reach."""
+    alone = replace(comparison, shift_discount=None)
+    return regression_gate_failed(alone, threshold_pct, against_band) and not regression_gate_failed(
+        comparison, threshold_pct, against_band
+    )
 
 
 # UX-39: how far `occupancy_share` (UX-27) may fall, in percentage

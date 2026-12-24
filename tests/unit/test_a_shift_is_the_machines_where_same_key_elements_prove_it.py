@@ -137,12 +137,45 @@ def test_two_hosts_keep_their_own_sentence(tmp_path):
     assert "the hosts differ; total x1.050" in _bga(*_pair(tmp_path, _scaled(1.05), HOST_B)).stdout
 
 
-def test_the_gate_follows_the_switch_only_when_it_is_passed(tmp_path):
+def test_the_gate_takes_out_a_measured_shift_unasked_and_any_other_when_asked(tmp_path):
+    """`UX-3424`: same-key elements measured this machine; an even shift alone is no measurement."""
     pair = _pair(tmp_path, _scaled(1.05), kept=KEPT)
-    plain = _bga(*pair, "--fail-on-regression")
-    assert plain.returncode == 4 and "the gate reads the total alone unless --discount-shift is passed" in plain.stderr
-    for mode, code in (("proven", 0), ("always", 0), ("never", 4)):
-        assert _bga(*pair, "--fail-on-regression", f"--discount-shift={mode}").returncode == code, mode
+    for flags, code in (((), 0), (("proven",), 0), (("always",), 0), (("never",), 4)):
+        switch = [f"--discount-shift={mode}" for mode in flags]
+        assert _bga(*pair, "--fail-on-regression", *switch).returncode == code, flags
+    (tmp_path / "far").mkdir()
+    far = _pair(tmp_path / "far", _scaled(1.05), HOST_B)
+    comment = _bga(*far, "--fail-on-regression", "--allow-cross-host", "--format", "ci-comment").stdout
+    assert "FAIL" in comment and "the gate reads the total alone unless --discount-shift is passed" in comment, comment
+
+
+@pytest.mark.parametrize(
+    ("kept", "flags", "code"),
+    [
+        (list(BASE), (), 0),
+        (list(BASE), ("--discount-shift=never",), 4),
+        ([uid for uid in BASE if uid != "tiny0.bst"], (), 4),
+        (list(BASE), ("--settings",), 4),
+        (list(BASE), ("--appeared",), 4),
+    ],
+    ids=["unchanged", "never", "a-short-one-rekeyed", "settings-moved", "built-more"],
+)
+def test_a_project_that_did_not_change_passes_on_a_slower_machine(tmp_path, kept, flags, code):
+    """`UX-3424`: no element is left whose slowdown a change could have made; one more built is lost cache, and fails."""
+    base = {uid: dur for uid, dur in BASE.items() if uid != "e0.bst"} if "--appeared" in flags else BASE
+    settings = ((2, 3), (4, 4)) if "--settings" in flags else ((2, 2), (4, 4))
+    pair = _pair(tmp_path, _scaled(1.05), base=base, kept=kept, settings=settings)
+    out = _bga(*pair, "--fail-on-regression", *[flag for flag in flags if "shift" in flag])
+    assert out.returncode == code, out.stderr
+    assert ("every element kept its cache key, so no change made the build slower" in out.stderr) is (code == 0)
+
+
+def test_a_faster_host_does_not_hide_a_regression_and_the_line_says_how(tmp_path):
+    """x0.8 all over and e11 doubled: a total 6% faster, and 18% slower than that machine explains."""
+    pair = _pair(tmp_path, _sized(_scaled(0.8, e11=1.8), 10), base=_sized(BASE, 10), kept=KEPT)
+    out = _bga(*pair, "--fail-on-regression")
+    assert out.returncode == 4 and "regressed, once the machine's part is taken out, beyond" in out.stderr, out.stderr
+    assert "gate reads what is beyond that)" in out.stderr and "never" not in out.stderr
 
 
 def test_a_gate_that_follows_the_switch_still_fails_what_is_beyond_the_shift(tmp_path):

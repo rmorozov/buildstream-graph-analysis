@@ -1229,7 +1229,7 @@ Two independent gates, because "slower" and "less efficient" are
 different verdicts:
 
 ```bash
-bga compare runs/baseline runs/candidate --fail-on-regression            # exit 4: slower
+bga compare runs/baseline runs/candidate --fail-on-regression            # exit 4: slower than the machine explains
 bga compare runs/baseline runs/candidate --fail-on-efficiency-regression # exit 5: less efficient
 ```
 

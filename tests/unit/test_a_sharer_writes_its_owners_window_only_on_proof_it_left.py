@@ -172,14 +172,15 @@ def _through_a_full_pipe(hook, argv, cwd, prefix=()):
     def drain():
         time.sleep(1)
         while True:
+            ended = proc.poll() is not None  # asked before the read: the last block is written as it ends
             try:
                 chunk = os.read(reader, 65536)
             except BlockingIOError:
-                if proc.poll() is not None:
+                if ended:
                     break
                 time.sleep(0.01)
                 continue
-            if not chunk and proc.poll() is not None:
+            if not chunk and ended:
                 break
             out.extend(chunk)
 

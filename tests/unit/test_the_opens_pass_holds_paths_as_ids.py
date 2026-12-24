@@ -42,7 +42,7 @@ REFERENCE = textwrap.dedent('''
                 if line.startswith("/"):
                     entry["paths"].add(intern(line))
                 continue
-            pid, element, invocation, unique, dropped, _part, relative, dirfd, img, _stdio = match.groups()
+            pid, element, invocation, unique, dropped, _part, relative, dirfd, img, _stdio, _left = match.groups()
             mine = images.setdefault((element, invocation, pid), {})
             image = mine.setdefault(img, {})
             if invocation and invocation != "none":

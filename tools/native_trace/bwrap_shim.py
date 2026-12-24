@@ -2018,8 +2018,9 @@ def main() -> int:
     # `--plan` `proxy_fifo` is always `None`. The proxy's auth follows `BST_TRACE_JOBSERVER_AUTH`: GNU Make 4.3
     # rejects `fifo:` outright.
     opts_now, _cmd_now = split_bwrap_args(sys.argv[1:])
-    own_width = parse_element_max_jobs(opts_now, kind_context["element_kind"])
-    pinned_now = jobserver_decision(own_width, project_max_jobs) == JOBSERVER_PINNED
+    pinned_now = JOBSERVER_PINNED == jobserver_decision(
+        parse_element_max_jobs(opts_now, kind_context["element_kind"]), project_max_jobs
+    )
     proxy_fifo_host, proxy_done_path = _element_proxy_paths(element, pinned_now, kind_context["nonce"])
     proxy_fd, proxy_fifo = _resolve_proxy_auth(proxy_fifo_host)
     # UX-874: the host chose `fifo:` from *its own* `make --version`

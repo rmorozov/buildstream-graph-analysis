@@ -9,6 +9,7 @@ closed        UX-1806 (each quiet tie named, and priced by cutting it), UX-1802 
 filed         UX-3291 (Medium, open: an open under a directory fd is counted and not named)
               UX-3292 (Medium, open: a dependency only a killed process read looks unread)
               UX-3293 (Low, open: the opens reader pays per process and per staged file, seen by two rounds)
+              UX-3294 (Medium, open: the hook asks the loader for `open`, whose lock a plugin or a sharer can hold)
 left          UX-1803, the split price: it takes the replay another open lane adds to `edge_whatif.py`
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
@@ -36,8 +37,12 @@ A capture with `--trace-opens` says per dependency what was opened by class, and
 The breaker's pass over `UX-1802`'s design found eight ways to take a link for a header read; the hook's `fopen` gap is one, and main's own.
 Its pass over the code found 11 failures, four High, and a second pass three Mediums: fixed, accepted in the task's `## Attacks`, or filed. The
 independent review held two rows: 82 of 192 edge prices were low, for the guard's oracle replayed only the commits the code counted. The
-oracle replays every commit now, and a random-graph guard cuts every edge of 300 graphs. 100 mutations, all red; the tables are in the
+oracle replays every commit now, and a random-graph guard cuts every edge of 300 graphs. 102 mutations, all red; the tables are in the
 three Outcomes.
+
+The branch joins two open lanes and main. `UX-3101` and `UX-3290` had opposite answers for when the hook asks `dlsym`, git merged them without a
+conflict, and `UX-3101`'s guard was red at once. The breaker's pass over the join found 8 failures of this round's wrappers, two High. The
+wrappers ask the loader for nothing now, and record before the call.
 
 ## Breaker Lows
 

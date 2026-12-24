@@ -30,7 +30,7 @@ fortified opens with and without a directory fd, a real link without the plugin,
 ## Required Fix
 
 Record the path of each of those calls as `open`'s is, then forward to glibc's own. Collapse an absolute path as the hook collapses a
-relative one, in the reader, so a stored log reads right too. Resolve every wrapped name before the program runs.
+relative one, in the reader, so a stored log reads right too. Find glibc's function without the loader's lock.
 
 ## Out of Scope
 
@@ -57,21 +57,23 @@ gcc -fno-use-linker-plugin main.c -lfoo  foo.h libfoo.so
 Eight names are wrapped by one macro, each forwarding to glibc's own; a missing one leaves `ENOSYS`, as `open`'s wrapper does. Stored logs
 gain the collapse and cannot gain the opens.
 
-The breaker's pass over the first build found that a wrapper's first call asked `dlsym`, which takes the loader's lock: a library whose
-constructor waits for a thread that opens a file hung in `dlopen`, with `--trace-opens` off too, and a pending `dlerror` was cleared. `open` did
-both on main. The constructor resolves all twelve names now, before the program has a thread:
+The breaker found three defects of a wrapper's first call, all at the way it finds glibc's function. `dlsym` takes the loader's lock, so a
+library whose constructor waits for a thread that calls `fopen` hung in `dlopen`, with `--trace-opens` off too. Looking the names up in the hook's
+constructor instead met the same lock when an earlier constructor's thread was in `dlopen`, ended a program that readies its own `dlsym`, and cleared a
+pending `dlerror`: `UX-3101` had rejected it for those. A wrapper now looks its name up in the symbol tables of the objects loaded after the hook, in the order
+`RTLD_NEXT` has, and asks the loader for nothing:
 
 ```text
-$ LD_PRELOAD=hook.so BST_TRACE_LOG=x timeout 5 ./host ./plugin.so   (its thread calls fopen; open)
-main b52d00810      loaded, rc 0; hung, rc 124
-first build         hung, rc 124; hung, rc 124
-this                loaded, rc 0; loaded, rc 0
+                                               main   by dlsym   in the constructor   this
+fopen in a thread a plugin's constructor awaits  0      124             0               0   (exit code; 124 hung)
+a thread in dlopen while the hook starts         0        0           124               0
+a program with a dlsym of its own                7        7           139               7
 ```
 
-A wrapper calls glibc's function first and records after it, but not a path that failed with `EFAULT`: reading that one ended the
-program, as `open`'s wrapper does on main.
+The path is recorded before the call, for `fopen` may truncate the file that holds it and may block while the directory changes. It is recorded only
+where the kernel can read it: `fopen((char *)8, "r")` gives `EFAULT` as libc says, where `open`'s wrapper ends the program, on main too.
 
-### Mutations verified red and reverted (20)
+### Mutations verified red and reverted (22)
 
 | # | mutation | failed |
 |---|---|---|
@@ -79,9 +81,12 @@ program, as `open`'s wrapper does on main.
 | M9 | the directory fd ignored | 1 |
 | M10 | no collapse | 2 |
 | M11, M12 | two leading slashes kept, as `normpath` keeps them; a trailing one | 1; 1 |
-| M13..M15 | nothing resolved in the constructor; not `open`; not `fopen` | 2; 2; 2 |
-| M16..M18 | a fork child's window not placed; `errno` cleared; `__openat64_2`'s directory fd ignored | 1; 1; 1 |
-| M19, M20 | a path the kernel refused as unreadable recorded; `errno` not put back after the record | 1; 1 |
+| M13, M14 | the name asked of `dlsym`; the walk skipping an object after the hook | 5; 7 |
+| M15 | an object with only a SysV hash table ignored | 1 |
+| M16..M18 | a path recorded without asking; only its first page asked; any refusal of the ask taken as `EFAULT` | 1; 1; 2 |
+| M19 | `errno` not put back after the ask | 1 |
+| M20 | the record after the call | 1 |
+| M21, M22 | `__openat64_2`'s directory fd ignored; a fork child's window not placed | 1; 1 |
 
 ### Deviation from the Required Fix
 

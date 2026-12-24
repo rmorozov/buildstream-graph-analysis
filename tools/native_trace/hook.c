@@ -78,6 +78,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <limits.h>
+#include <link.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdatomic.h>
@@ -621,26 +622,109 @@ int openat64(int dirfd, const char *path, int flags, ...) {
     return g_real_openat64(dirfd, path, flags, mode);
 }
 
+/* UX-3290: `dlsym` takes the loader's lock, which a `dlopen` holds while its library's constructor may wait for a thread
+ * that reads a file; so these names are looked up without it, in the objects loaded after the hook, as RTLD_NEXT is.
+ * libc is among those the program starts with: never unloaded, and ahead of all a `dlopen` adds. */
+extern struct r_debug _r_debug __attribute__((weak));
+extern ElfW(Dyn) _DYNAMIC[] __attribute__((visibility("hidden")));
+
+static void *defined_in(const struct link_map *map, const char *name) {
+    const ElfW(Sym) *symbols = NULL;
+    const char *strings = NULL;
+    const ElfW(Half) *versions = NULL;
+    const uint32_t *gnu = NULL, *sysv = NULL;
+    for (const ElfW(Dyn) *d = map->l_ld; d != NULL && d->d_tag != DT_NULL; d++) {
+        /* glibc relocates these in place; musl, and any for the vdso, does not */
+        uintptr_t at = d->d_un.d_ptr < map->l_addr ? d->d_un.d_ptr + map->l_addr : d->d_un.d_ptr;
+        if (d->d_tag == DT_SYMTAB) {
+            symbols = (const ElfW(Sym) *)at;
+        } else if (d->d_tag == DT_STRTAB) {
+            strings = (const char *)at;
+        } else if (d->d_tag == DT_VERSYM) {
+            versions = (const ElfW(Half) *)at;
+        } else if (d->d_tag == DT_GNU_HASH) {
+            gnu = (const uint32_t *)at;
+        } else if (d->d_tag == DT_HASH) {
+            sysv = (const uint32_t *)at;
+        }
+    }
+    if (symbols == NULL || strings == NULL || (gnu == NULL && sysv == NULL)) {
+        return NULL;
+    }
+    uint32_t hash = 5381, i = 0, end = 0;
+    const uint32_t *chain = NULL;
+    if (gnu != NULL) { /* bucket count, first hashed symbol, bloom words, shift; the bloom filter; buckets; chains */
+        for (const char *c = name; *c != '\0'; c++) {
+            hash = hash * 33 + (unsigned char)*c;
+        }
+        const uint32_t *buckets = (const uint32_t *)((const ElfW(Addr) *)(gnu + 4) + gnu[2]);
+        i = gnu[0] != 0 ? buckets[hash % gnu[0]] : 0;
+        chain = buckets + gnu[0] - gnu[1];
+        end = i != 0 ? UINT32_MAX : 0;
+    } else {
+        end = sysv[1];
+    }
+    for (; i < end; i++) {
+        const ElfW(Sym) *symbol = &symbols[i];
+        if ((chain == NULL || ((chain[i] ^ hash) >> 1) == 0) && symbol->st_shndx != SHN_UNDEF && symbol->st_value != 0 &&
+            (symbol->st_info & 15) == STT_FUNC && (versions == NULL || (versions[i] & 0x8000) == 0) &&
+            same_text(strings + symbol->st_name, name)) {
+            return (void *)(map->l_addr + symbol->st_value);
+        }
+        if (chain != NULL && (chain[i] & 1) != 0) {
+            break;
+        }
+    }
+    return NULL;
+}
+
+static void *resolve_unlocked(const char *name) {
+    const struct link_map *map = &_r_debug != NULL ? _r_debug.r_map : NULL;
+    while (map != NULL && map->l_ld != _DYNAMIC) {
+        map = map->l_next;
+    }
+    while (map != NULL && (map = map->l_next) != NULL) {
+        void *found = defined_in(map, name);
+        if (found != NULL) {
+            return found;
+        }
+    }
+    return resolve(name);
+}
+
+/* Whether the path ends inside memory the kernel can read, asked by a signal-mask call it refuses after the copy. */
+static int readable(const char *path) {
+    int saved = errno, ok = path != NULL;
+    for (size_t i = 0; ok && i < PATH_MAX; i++) {
+        uintptr_t at = (uintptr_t)(path + i);
+        if ((i == 0 || at % 4096 == 0) && syscall(SYS_rt_sigprocmask, -1, at & ~(uintptr_t)7, NULL, 8) != 0 && errno == EFAULT) {
+            ok = 0;
+        } else if (path[i] == '\0') {
+            errno = saved;
+            return 1;
+        }
+    }
+    errno = saved;
+    return 0;
+}
+
 /* UX-3290: glibc's stdio and its fortified opens reach the kernel without the PLT, so each public name is wrapped.
  * C++ streams, cmake, ninja, pkg-config and bfd's ld read through `fopen`. */
-#define FORWARD(result, failed, name, types, args, dirfd, path)                                                         \
+#define FORWARD(result, failed, name, types, args, dirfd, path)                                                        \
     static result(*g_real_##name) types = NULL;                                                                        \
     result name types {                                                                                                \
         if (g_real_##name == NULL) {                                                                                   \
-            g_real_##name = (result(*) types)resolve(#name);                                                           \
+            g_real_##name = (result(*) types)resolve_unlocked(#name);                                                  \
             if (g_real_##name == NULL) {                                                                               \
                 errno = ENOSYS;                                                                                        \
                 return failed;                                                                                         \
             }                                                                                                          \
         }                                                                                                              \
-        result opened = g_real_##name args;                                                                            \
-        int saved = errno;                                                                                             \
-        if (opened != failed || saved != EFAULT) { /* a path the kernel could not read is not read here */             \
+        if (g_record_opens && readable(path)) {                                                                        \
             place_window(CALLED_AT);                                                                                   \
             record_openat(dirfd, path, CALLED_AT);                                                                     \
-            errno = saved;                                                                                             \
         }                                                                                                              \
-        return opened;                                                                                                 \
+        return g_real_##name args;                                                                                     \
     }
 
 FORWARD(FILE *, NULL, fopen, (const char *path, const char *mode), (path, mode), AT_FDCWD, path)
@@ -651,28 +735,6 @@ FORWARD(int, -1, __open_2, (const char *path, int flags), (path, flags), AT_FDCW
 FORWARD(int, -1, __open64_2, (const char *path, int flags), (path, flags), AT_FDCWD, path)
 FORWARD(int, -1, __openat_2, (int dirfd, const char *path, int flags), (dirfd, path, flags), dirfd, path)
 FORWARD(int, -1, __openat64_2, (int dirfd, const char *path, int flags), (dirfd, path, flags), dirfd, path)
-
-/* Before the program's first thread: `dlsym` takes the loader's lock, which a `dlopen` holds while a constructor of its
- * library may wait for a thread that opens a file, and it clears the program's pending `dlerror`. */
-static void resolve_opens(void) {
-    g_real_open = (open_fn)resolve("open");
-    g_real_open64 = (open_fn)resolve("open64");
-    g_real_openat = (openat_fn)resolve("openat");
-    g_real_openat64 = (openat_fn)resolve("openat64");
-#define RESOLVE(name) g_real_##name = (__typeof__(g_real_##name))resolve(#name)
-    RESOLVE(fopen);
-    RESOLVE(fopen64);
-    RESOLVE(freopen);
-    RESOLVE(freopen64);
-    RESOLVE(__open_2);
-    RESOLVE(__open64_2);
-    RESOLVE(__openat_2);
-    RESOLVE(__openat64_2);
-#undef RESOLVE
-    if (g_real___open_2 == NULL || g_real_fopen64 == NULL) { /* musl has none: not the program's error to read */
-        dlerror();
-    }
-}
 
 /* snprintf's `%s`, and `%d` `%u` `%x` with `0<width>` and `l`s: glibc's own takes 1.3 KiB of the program's stack (UX-3012). */
 __attribute__((format(__printf__, 3, 4))) static int put(char *out, size_t size, const char *f, ...) {
@@ -2126,7 +2188,6 @@ static int pidns_of(const struct window *w) {
 }
 
 __attribute__((constructor)) static void bst_trace_start(void) {
-    resolve_opens();
     g_trace_log = getenv("BST_TRACE_LOG");
     g_element = getenv("BST_TRACE_ELEMENT");
     g_invocation = getenv("BST_TRACE_INVOCATION");

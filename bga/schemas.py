@@ -1383,8 +1383,8 @@ def _moves_hints() -> dict:
         **saving,
         "share": {
             QUANTITY: "share",
-            "description": "Its gain, of what the window costs in `ranked_by`'s unit, over the graph the moves above it "
-            "leave: the rebuilds, and by time the critical path as many times as `full_builds`.",
+            "description": "Its gain, of what the window costs in the unit gains are compared in, over the graph the moves "
+            "above it leave: the rebuilds, and by time the critical path once for each full build asked for.",
         },
         "score": {QUANTITY: "ratio", "description": "The share over the cost, which orders the moves."},
         "alone": {
@@ -1441,7 +1441,7 @@ def _moves_hints() -> dict:
             "description": "One row per kind of move: the reading its candidates came from, or why there is none.",
             "items": {
                 "properties": {
-                    "move": {"description": "The kind of move; `weak_edge` and `detach_tests` have no reading yet."},
+                    "move": {"description": "The kind of move; weak edges and detached tests have no reading yet."},
                     "from": {"description": "The reading, or null."},
                     "candidates": {**count, "description": "How many moves it proposed."},
                     "elsewhere": {**count, "description": "How many more name something this checkout does not have."},

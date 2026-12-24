@@ -4084,9 +4084,13 @@ def run_traced_build(
                                 ended = not isinstance(none, ShimWillNotRun)
                                 raise
                             except LogRefused as error:  # UX-2682: the wrapper may have made a success of it
-                                if not begun():
-                                    raise NoBuildStarted(f"bga saw no build start: {error.strerror}") from error
                                 failed.append((log, error))
+                                if not begun():
+                                    ended = True  # UX-3021: the samples and the diagnostics of its run are kept
+                                    raise NoBuildStarted(
+                                        "the script ran to its end, its build log was refused and bga saw no build "
+                                        f"start, so there is no report: {error.strerror}"
+                                    ) from error
                                 returncode = error.returncode
                         elif wrapped_log_path is not None:
                             returncode = _logged_build(project_dir, cmd, wrapped_log_path, failed, env=env, said=lines)

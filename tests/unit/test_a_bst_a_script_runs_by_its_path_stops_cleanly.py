@@ -357,11 +357,14 @@ def test_the_one_that_stopped_its_jobs_is_told_once_more(monkeypatch, came, stag
             (15, 11, 15, "T"),
             (14, 13, 13, "S"),
             (16, 10, 10, "S"),  # another build, which asks nothing
+            (17, 12, 10, "S"),  # a fork of that `bst`, on its way to be a job
         ]
     }
     monkeypatch.setattr(process_tree, "scan", lambda: rows)
-    monkeypatch.setattr(process_tree, "runs", lambda pid, _name: pid in (11, 12, 16))  # a wrapper, and its `bst`
-    monkeypatch.setattr(process_tree, "words", lambda pid: [b"bst", b"%d" % pid])
+    monkeypatch.setattr(
+        process_tree, "runs", lambda pid, _name: pid in (11, 12, 16, 17)
+    )  # a wrapper, its `bst`, and more
+    monkeypatch.setattr(process_tree, "words", lambda pid: [b"bst", b"%d" % min(pid, 12)])
     monkeypatch.setattr(process_tree, "disposes", lambda _pid, _sig, how: blocked and how == "SigBlk")
     monkeypatch.setattr(process_tree, "send", lambda member, sig: sent.append((member, sig)))
     owner = capture_owner.Owner()

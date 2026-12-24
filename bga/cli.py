@@ -2415,7 +2415,7 @@ def _blast_without_bst(args: argparse.Namespace, project: str) -> int:
 
     try:
         answer = blast_from_files(project, args.target, targets=args.bst_target or ())
-    except (ProjectError, OSError) as error:
+    except (ProjectError, RuntimeError, OSError) as error:
         print(
             f"Error: no snapshot here, no `bst` on PATH, and the project's files could not be read: {error}",
             file=sys.stderr,

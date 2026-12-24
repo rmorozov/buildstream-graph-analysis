@@ -108,6 +108,7 @@ def test_the_command_it_prints_for_a_missing_report_makes_the_report(store):
     os.remove(newest / "plane2.json")
     [gap] = here.answers(str(newest))["cannot"]
     _run_as_printed(gap["fix"], root)
+    assert f"--project-dir '{root}'" in gap["fix"], "without it the report has no declared-against-used"
     assert _bga("correlate", "@last", cwd=root).returncode == 0 and _questions(newest) == []
 
 
@@ -150,7 +151,17 @@ def test_a_capture_that_recorded_no_process_does_not_read_as_whole(store):
     _root, newest = store
     (newest / "plane2.log.gz").write_bytes(gzip.compress(b""))
     [gap] = here.answers(str(newest))["cannot"]
-    assert "bga correlate" in gap["question"] and "--no-inject" in gap["fix"]
+    assert "bga correlate" in gap["question"] and "a cache had them" in gap["why"] and "--fresh-cache" in gap["fix"]
+    os.remove(newest / "plane2.log.gz")
+    report = json.loads((newest / "plane2.json").read_text())
+    (newest / "plane2.json").write_text(json.dumps({**report, "process_count": 0}, indent=1))
+    assert here.answers(str(newest))["cannot"][0] == gap, "the report says it where no raw log was kept"
+
+
+def test_a_raw_log_that_cannot_be_read_is_not_one_that_recorded_nothing(store):
+    _root, newest = store
+    (newest / "plane2.log.gz").write_bytes(b"not gzip")
+    assert _questions(newest) == []
 
 
 def test_every_snapshot_command_it_prints_names_a_build(store):
@@ -178,6 +189,10 @@ def test_a_later_capture_with_no_run_is_named(store):
     root, newest = store
     (newest.parent / "20990101T000000Z").mkdir()
     said = _bga("doctor", cwd=root).stdout
+    for run in here.run_store.list_runs(str(root)):
+        shutil.rmtree(run)
+    alone = _bga("doctor", cwd=root).stdout
+    assert "20990101T000000Z holds no finished build" in alone and "No finished capture here yet" in alone
     assert f"Newest finished capture here: {newest.name}" in said and "20990101T000000Z holds no finished build" in said
 
 

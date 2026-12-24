@@ -171,6 +171,79 @@ def test_a_file_that_can_rekey_everything_is_not_a_bound_of_zero(project, target
     assert "can re-key every element" in answer["miss"] and "upper bound" not in answer["read_under"]
 
 
+GIT = "- kind: git\n  url: https://h/plug.git\n"
+PLUGINS = "plugins:\n- origin: junction\n  junction: sub.bst\n  elements:\n  - mine\n"
+
+
+@pytest.mark.parametrize("target", ["sub.bst", "sub.bst:a.bst", "sub", "https://h/plug.git"])
+@pytest.mark.parametrize("conf", [PLUGINS, "(@):\n- sub.bst:inc.yml\n"], ids=["plugins", "include"])
+def test_a_junction_that_project_conf_reads_can_rekey_everything(project, conf, target):
+    (project / "project.conf").write_text(FILES["project.conf"] + conf)
+    (project / "sub" / "inc.yml").write_text("variables: {}\n")
+    if "://" in target:
+        (project / "elements" / "sub.bst").write_text("kind: junction\nsources:\n" + GIT)
+    answer = _blast(project, target)
+    assert "can re-key every element" in answer["miss"] and "upper bound" not in answer["read_under"]
+
+
+@pytest.mark.parametrize(
+    "pattern, read",
+    [
+        ("*.bst", ["alias.bst", "app.bst", "core.bst", "sub.bst", "tool.bst", "uses.bst"]),
+        ("**.bst", ["alias.bst", "app.bst", "core.bst", "deep/leaf.bst", "sub.bst", "tool.bst", "uses.bst"]),
+        ("deep/*.bst", ["deep/leaf.bst"]),
+        ("?ore.bst", ["core.bst"]),
+        ("[ct]*.bst", ["core.bst", "tool.bst"]),
+    ],
+)
+def test_a_target_pattern_is_read_as_buildstream_reads_it(project, pattern, read):
+    (project / "elements" / "deep").mkdir()
+    (project / "elements" / "deep" / "leaf.bst").write_text("kind: stack\n")
+    (project / "project.conf").write_text(FILES["project.conf"] + f"defaults:\n  targets:\n  - '{pattern}'\n")
+    assert _blast(project, "core.bst")["project_targets"] == read
+    assert _blast(project, "core.bst", "--target", pattern)["project_targets"] == read
+
+
+def test_a_default_target_through_a_junction_that_stages_this_project_is_the_element(project):
+    conf = "junctions:\n  internal:\n  - self.bst\ndefaults:\n  targets:\n  - self.bst:app.bst\n"
+    (project / "project.conf").write_text(FILES["project.conf"] + conf)
+    (project / "elements" / "self.bst").write_text("kind: junction\nsources:\n- kind: local\n  path: .\n")
+    assert _blast(project, "files/core/main.c")["blast_elements"] == ["app.bst", "core.bst"]
+
+
+@pytest.mark.parametrize(
+    "conf",
+    ["defaults:\n  targets:\n  - gone.bst\n", "variables:\n  bga-source-kinds: \"mirror:git\"\n"],
+    ids=["default target", "source kinds"],
+)
+def test_a_project_conf_that_cannot_be_followed_is_refused_by_name(project, conf):
+    (project / "project.conf").write_text(FILES["project.conf"] + conf)
+    done = _blast(project, "core.bst")
+    assert done.returncode == 2 and "Traceback" not in done.stderr
+    assert "gone.bst" in done.stderr or "mirror:git" in done.stderr
+
+
+def test_a_dependency_cycle_is_refused(project):
+    (project / "elements" / "core.bst").write_text("kind: manual\ndepends:\n- app.bst\n")
+    done = _blast(project, "core.bst")
+    assert done.returncode == 2 and "cycle" in done.stderr
+
+
+def test_a_path_that_an_unknown_source_kind_names_too_is_a_path(project):
+    (project / "elements" / "tool.bst").write_text("kind: manual\nsources:\n- kind: odd\n  path: files/core\n")
+    answer = _blast(project, "files/core")
+    assert (answer["resolved_as"], answer["blast_elements"]) == ("path", ["app.bst", "core.bst", "tool.bst"])
+
+
+def test_a_symlink_in_a_source_is_the_sources_own(project):
+    (project / "files" / "core" / "out").symlink_to("../../shared/y")  # still in the project, and staged by nothing
+    assert _blast(project, "files/core/out")["blast_elements"] == ["app.bst", "core.bst"]
+
+
+def test_a_git_url_nothing_uses_is_a_url(project):
+    assert _blast(project, "git@h:org/r.git")["resolved_as"] == "url"
+
+
 def test_the_junction_is_an_object_wherever_it_is_the_reading(project):
     answer = _blast(project, "sub.bst")
     assert answer["junction"]["name"] == "sub.bst" and answer["junction"]["checkout"] == "sub"

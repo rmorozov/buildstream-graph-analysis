@@ -428,7 +428,8 @@ def declared_default_targets(project_dir: str) -> list[str]:
             data = yaml.safe_load(handle) or {}
     except (OSError, yaml.YAMLError):
         return []
-    targets = (data.get("defaults") or {}).get("targets") if isinstance(data, dict) else None
+    defaults = data.get("defaults") if isinstance(data, dict) else None
+    targets = defaults.get("targets") if isinstance(defaults, dict) else None
     return [str(t) for t in targets] if isinstance(targets, list) else []
 
 

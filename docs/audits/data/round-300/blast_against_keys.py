@@ -72,6 +72,16 @@ def plant(root, rng):
         names.append(name)
 
 
+def configure(root, rng):
+    """What project.conf itself can add: an include through the junction, default targets by name and by glob."""
+    write(root, "sub/inc/c.yml", "environment:\n  SHARED: a\n")
+    more = "(@): sub.bst:inc/c.yml\n" if rng.random() < 0.3 else ""
+    if rng.random() < 0.5:
+        more += "defaults:\n  targets:\n" + "".join(f"  - '{t}'\n" for t in rng.sample(["e?.bst", "e7.bst", "e[56].bst", "*6.bst", "sub.bst:s1.bst"], 2))
+    with open(os.path.join(root, "project.conf"), "a", encoding="utf-8") as handle:
+        handle.write(more)
+
+
 def keys(root):
     argv = ["bst", "--no-interactive", "show", "--deps", "all", "--format", "%{name} %{full-key}"]
     done = subprocess.run(argv, cwd=root, capture_output=True, text=True)
@@ -109,7 +119,8 @@ def check(root, target, edit, before):
             write(root, path, text)
     moved = {n for n in before if before[n] != after.get(n) and ":" not in n and n != "sub.bst"}
     missed = moved - set(answer["blast_elements"])
-    if missed and "an element there can use this url too" in (answer["read_under"] or ""):
+    said = f"{answer['read_under']} {answer['miss']}"
+    if missed and ("an element there can use this url too" in said or "can re-key every element" in said):
         return "said", len(moved)
     return (f"MISSED {target}: {sorted(missed)}" if missed else "held"), len(moved)
 
@@ -119,9 +130,13 @@ def main():
     for seed in range(first, last):
         root = os.path.join(base, f"keys{seed}")
         plant(root, random.Random(seed))
+        configure(root, random.Random(f"conf{seed}"))
         before, seen, moved = keys(root), {"held": 0, "said": 0}, 0
         texts = {p: open(os.path.join(root, p), encoding="utf-8").read() for p in files(root)}
         edits = [(p, {p: e}) for p, t in sorted(texts.items()) if (e := edited(p, t))]
+        behind = {p: t + "variables:\n  edited: b\n" for p, t in texts.items() if re.match(r"sub/(s|inc/)", p) and p != "sub/inc/c.yml"}
+        edits += [(target, behind) for target in ("sub.bst", "lnk.bst", "sub.bst:s0.bst")]
+        edits.append(("sub.bst", {"sub/inc/c.yml": "environment:\n  SHARED: b\n"}))
         for letter in "xyz":
             users = {p: t.replace("a" * 64, "b" * 64) for p, t in texts.items() if f"{letter}.tar" in t}
             edits += [(f"{form}{letter}.tar", users) for form in ("up:", "https://example.invalid/") if users]

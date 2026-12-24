@@ -1,12 +1,13 @@
 """UX-3450: what can be done here - which captures can be read, and what the newest one can and cannot answer.
 
-Decided from the names in the snapshot, its `capture-context.txt` and one byte of the raw log, so it costs the same
-on a capture of any size.
+Decided from the names in the snapshot, its `capture-context.txt` and the first bytes of its Plane 2 files, so it
+costs the same on a capture of any size.
 """
 
 import gzip
 import importlib
 import os
+import re
 import shlex
 import zlib
 from typing import Optional
@@ -48,10 +49,11 @@ def _gap(question: str, why: str, fix: Optional[str] = None) -> dict:
 
 
 def _recorded_nothing(path: str) -> bool:
-    """A raw log with no byte in it: the build ran with nothing injected."""
+    """A raw log with no byte in it, or a report whose first keys say no process."""
     try:
         with (gzip.open if path.endswith(".gz") else open)(path, "rb") as handle:
-            return not handle.read(1)
+            head = handle.read(4096)
+            return not head or re.search(rb'^\s*\{[^{}]*"process_count": 0\b', head) is not None
     except (OSError, EOFError, zlib.error):
         return False  # there and unreadable is not "nothing recorded"
 
@@ -59,13 +61,20 @@ def _recorded_nothing(path: str) -> bool:
 def _plane2_gaps(snapshot: str, has) -> list[dict]:
     raw = next((name for name in _RAW_LOG_NAMES if has(name)), None)
     inside = "what ran inside each element (`bga correlate`)"
-    if raw and _recorded_nothing(os.path.join(snapshot, raw)):
-        return [_gap(inside, "no process was recorded", f"`bga snapshot {_AGAIN}`, without `--no-inject`")]
+    if any(
+        _recorded_nothing(os.path.join(snapshot, name)) for name in (raw, run_store.PLANE2_NAME) if name and has(name)
+    ):
+        why = "no process was recorded: no element ran a command (a cache had them), or `--no-inject` was given"
+        return [_gap(inside, why, f"`bga snapshot --fresh-cache {_AGAIN}`")]
     if not has(run_store.PLANE2_NAME):
         if not raw:
             return [_gap(inside, "it holds no recording of the sandboxes", f"`bga snapshot {_AGAIN}`")]
         log, report = (shlex.quote(os.path.join(snapshot, name)) for name in (raw, run_store.PLANE2_NAME))
-        made = f"`bga capture report {log} --json > {report}.new && mv {report}.new {report}`"
+        project = os.path.dirname(os.path.dirname(os.path.dirname(snapshot)))  # PROJECT/.bga/runs/STAMP
+        given = (
+            f" --project-dir {shlex.quote(project)}" if os.path.isfile(os.path.join(project, "project.conf")) else ""
+        )
+        made = f"`bga capture report {log}{given} --json > {report}.new && mv {report}.new {report}`"
         return [_gap(inside, "the raw log is here and the report made from it is not", made)]
     context, gaps = _context(snapshot), []
     if raw is None:

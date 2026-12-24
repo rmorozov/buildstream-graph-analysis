@@ -801,7 +801,7 @@ The answer opens with three lines, before the checks (`UX-3450`). **Read a finis
     Its switches were not recorded, so more can be missing.
 ```
 
-`--format json` carries the same under `can`; it is `null` with `--jobserver`, whose preflight answers for one capture's options only. The questions are decided from the snapshot's file names, its `capture-context.txt` and one byte of the raw log, so a large capture costs nothing extra. The command it prints for a report that was never made writes one from the raw log; what only the capture itself knew, such as the census of static programs, is not in it.
+`--format json` carries the same under `can`; it is `null` with `--jobserver`, whose preflight answers for one capture's options only. The questions are decided from the snapshot's file names, its `capture-context.txt` and the first bytes of its Plane 2 files, so a large capture costs nothing extra. The command it prints for a report that was never made writes one from the raw log; what only the capture itself knew, such as the census of static programs, is not in it.
 
 Exit `1` only on a failed check, so it says whether a capture can be *taken* here. A static-binary blind spot (`--trace-spine=auto` is the answer) and an empty Plane 3 log tree are **warnings**: facts to read, not broken environments. `bst-tests` runs it as a step, so its checks cannot drift from what CI actually installs.
 
@@ -1442,8 +1442,9 @@ project, not a run. A project `bst show` cannot load prints `bst`'s error
 (`UX-1326`). Where `bst` is not installed, the `.bst` files are read instead,
 as `bga churn` reads them, and the answer says that it is an upper bound: what
 is behind a junction is neither read nor counted, so a change there counts for
-all that uses the junction, and what could not be read is named, a source url
-written with a variable included (`UX-3451`).
+all that uses the junction. What could not be read is named, a source url
+written with a variable included, and a junction or file that `project.conf`
+itself reads is not judged, as with `bst` (`UX-3451`).
 
 | flag | what it does |
 |---|---|

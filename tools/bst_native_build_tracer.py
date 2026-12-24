@@ -594,6 +594,15 @@ def _run_files(run_dir: Optional[str]) -> list:
     return [os.path.join(run_dir, name) for name in RUN_FILES] if run_dir else []
 
 
+def _discard_entry(path: str) -> None:
+    """`_discard`, but a link goes itself: the user linked a run's file to one that is not this run's."""
+    if os.path.islink(path) and os.path.isfile(path):
+        with contextlib.suppress(OSError):
+            os.unlink(path)
+    else:
+        _discard(path)
+
+
 @contextlib.contextmanager
 def _whole_run_or_none(run_dir: str):
     """UX-3020: an extraction that did not end leaves none of its files, and no directory that it made."""
@@ -610,7 +619,7 @@ def _whole_run_or_none(run_dir: str):
 
 
 @contextlib.contextmanager
-def _claimed(owner, raw_log_path: str, books: list):
+def _claimed(owner, raw_log_path: str, books: list, run_files: list):
     """The last step before the build: a signal seen by now starts none, and from here no row at a named path is an earlier
     build's (UX-2803), whatever ends this process."""
     owner.opened(bool)
@@ -622,6 +631,8 @@ def _claimed(owner, raw_log_path: str, books: list):
                 os.unlink(path)  # a sandbox made it, and what it leads to is anyone's
         else:
             _discard(path)  # a file alone: a directory of the user's is no record of ours
+    for path in run_files:
+        _discard_entry(path)
     yield
 
 
@@ -4176,7 +4187,7 @@ def run_traced_build(
         if wrapped_log_path is not None and direct and not _special(wrapped_log_path):
             husks.check(wrapped_log_path)  # refused before any wait
         books = [argv_log_path, jobserver_ledger_path, jobserver_status_path, broker_status_path]
-        books += _books_beside(invocation_log_path, diagnostics_path) + (_run_files(run_dir) if direct else [])
+        books += _books_beside(invocation_log_path, diagnostics_path)
         try:
             sensors.enter_context(_model_sensors(model, bind_dir))
             with Pool(pool_spec) as pool:
@@ -4205,7 +4216,7 @@ def run_traced_build(
                         _HEAD.append(("show", time.monotonic() - began, "beside"))
                     # a wrapper's own shim holds the locks for the build it records; their wait is neither sampled nor timed
                     locks = sleep_held_off(inhibit and direct, owner)
-                    own = _claimed(owner, raw_log_path, books)
+                    own = _claimed(owner, raw_log_path, books, _run_files(run_dir) if direct else [])
                     net = cache_watch.Watch(project_dir, cmd, env, recc_metrics_dir, _NET_SKIP_PREFIXES)  # UX-3273
                     with head_printed(), locks as lines, own, sampler, cpus, daemons, net, progress.timed_build():
                         if not direct:
@@ -4267,7 +4278,7 @@ def run_traced_build(
                     with teardown_signals() as interrupts:  # UX-1590: a signal waits for the books; the pool's nests
                         torn = ended or begun()  # else nothing is copied out over an earlier build's (UX-2802)
                         for path in _run_files(run_dir) if not direct and begun() else ():
-                            _discard(path)  # UX-3020: a script may start no build, and then the last one's stay
+                            _discard_entry(path)  # UX-3020: a script may start no build, and then the last one's stay
                         # under the held signals: an interrupt here still copies the books
                         if torn and show_beside is not None:
                             build_roots, element_kinds, element_auth_map, element_deps = beside_products(

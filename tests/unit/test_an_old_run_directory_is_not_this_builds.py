@@ -61,6 +61,20 @@ def test_an_extraction_that_fails_leaves_no_file_of_one(tmp_path, patch, wrapper
         assert cell.out.exists() and _held(run) == {"mine.txt": '{"old": "build"}'}, cell.said()
 
 
+@pytest.mark.parametrize("n, last", [(1, REFUSED), (4, "return")], ids=["refused", "whole"])
+@EITHER
+def test_a_file_the_user_linked_there_is_neither_removed_nor_written(tmp_path, wrapper, n, last):
+    run, kept = _old(tmp_path), tmp_path / "baseline.json"
+    kept.write_text("the user's")
+    (run / FILES[0]).unlink()
+    (run / FILES[0]).symlink_to(kept)
+    with _cell(tmp_path, run, patch=EXTRACTS.format(n=n, last=last), wrapper=wrapper) as cell:
+        cell.start()
+        cell.wait()
+        assert kept.read_text() == "the user's" and not (run / FILES[0]).is_symlink(), cell.said()
+        assert (run / FILES[0]).exists() is (n == 4), cell.said()
+
+
 def test_a_directory_of_the_users_at_one_of_the_names_stays(tmp_path):
     run = _old(tmp_path)
     (run / FILES[-1]).unlink()

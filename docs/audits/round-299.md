@@ -31,8 +31,9 @@ builds are the fake one's.
   capture with no Plane 1 log lost its report to the second pass's own fix. All fixed, with a guard.
 - **Verifier**: seven rows conform; `UX-3088` was held on a guard no task file names, and is fixed. Three behaviours had no guard; all have one.
 - **Guard auditor**: 41 guards, one a proxy: the thread sweep matched names. It now ties each thread made to its start.
+- **Codex**: clean on two heads; on the third, clearing a linked run file removed what the link leads to. The link alone goes now.
 - **CI**: one failure on the joined head was a race that main has too, `UX-3433`; forced on both trees, then fixed.
-- **Mutations**: 84 of 84 red.
+- **Mutations**: 87 of 87 red.
 
 ## Breaker Lows
 

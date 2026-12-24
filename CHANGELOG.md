@@ -134,7 +134,7 @@ too (`UX-2840`).
 A capture keeps its report where bad input lost it. One odd row in the jobserver's log, or one nested a hundred thousand deep, is left out and
 counted, not a traceback with no report (`UX-3087`). A script's build whose wrapped log is refused keeps its CPU samples
 (`UX-3021`), and a script's `--wrapped-log` that is a FIFO, a socket or a device is refused before the build, not removed (`UX-3022`).
-A second build into one `--run-dir` no longer leaves the last build's files as its own (`UX-3020`). A Ctrl-C that a helper
+A second build into one `--run-dir` no longer leaves the last build's files as its own, and a file linked there is not written through (`UX-3020`). A Ctrl-C that a helper
 thread would have taken is acted on at once (`UX-2964`), and the out-of-memory note asks for a signal 9 (`UX-3083`).
 One Ctrl-C on a capture inside a capture no longer kills, in a rare case, a `bst` that is still ending (`UX-3433`).
 

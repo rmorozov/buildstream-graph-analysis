@@ -65,13 +65,14 @@ the guard on 5c050cb6e                                               fails at im
 ### After
 
 ```text
-the guard here                                                      20 passed
+the guard here                                                      24 passed
+a run file that is a link to the user's own                            the link goes, what it leads to stays (Codex, on `4458388d4`)
 the four run files                                                  removed when the build starts; whole after it or none
 a script that runs no build                                         the last run's files stay
 an interrupt after the build                                        calls the directory complete only when all four are there
 ```
 
-### Mutations verified red and reverted (12)
+### Mutations verified red and reverted (15)
 
 | # | mutation | failed |
 |---|---|---|
@@ -87,6 +88,9 @@ an interrupt after the build                                        calls the di
 | M10 | a script's never cleared | 1 |
 | M11 | a script's cleared with no build started | 1 |
 | M12 | an empty file is a whole one | 1 |
+| M13 | a direct build follows the link | 2 |
+| M14 | a script's build follows it | 2 |
+| M15 | the link left | 4 |
 
 ### Deviation from the Required Fix
 

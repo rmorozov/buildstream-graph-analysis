@@ -214,7 +214,7 @@ diff. `UX-1811` (open) would fit the tax from `pipeline_overhead`.
 ## 6. Components built twice, tests on and off
 
 *Sections 6 and 7 are read from source (BuildStream 2.8, buildbox 1.4.34,
-LLVM release/22.x), not run.*
+LLVM release/22.x), not run, but for a figure that names its row.*
 
 The same contradiction one level down: tests need more dependencies than the
 library; in the library's key their churn re-keys everything above it, in a
@@ -260,13 +260,12 @@ Two traps:
 
 - **casd also serves execution.** BuildStream starts it with
   `--buildbox-run --jobs=builders×max-jobs`. A recc without cache-only sends
-  compiles there: a second pool, outside the jobserver and outside the
-  sandbox tree Plane 2 hooks (`UX-1813`).
-- **`RECC_USE_JOBSERVER` reads only `fifo:` auth.** Under `--jobserver auto`
-  a make, autotools, cmake, meson, ninja or cargo element whose sandbox make
-  is 4.4 or newer gets one (`UX-878`, `UX-1862`); beside an older make it
-  gets an fd pair or nothing, and recc is a silent no-op. Its token writes
-  would bypass the ledger.
+  compiles there, outside the sandbox tree Plane 2 hooks (`UX-1813`); each
+  recc waits on its own token, so the pool still bounds them (`UX-2218`).
+- **`RECC_USE_JOBSERVER` returns the token while casd compiles on the same
+  host**: 13 compilers on 4 slots. It reads only `fifo:` auth, which a sandbox
+  whose make is 4.4 or newer gets (`UX-878`, `UX-1862`). The capture turns it
+  off in a sandbox that joins the pool (`UX-3181`).
 
 **lld and DTLTO.** lld 22 already probes its own ThinLTO cache under DTLTO
 and leaves cached backends out of the job list, so the distributor needs no

@@ -298,19 +298,22 @@ for `lld`) names `--thinlto-distributor=`, no word of the link line or of an `@f
 
 The jobserver needs no recc. Its tokens are held by the job a make (or ninja, cargo, or lld through DTLTO) starts,
 whatever that job runs, so a project with no recc is the plain case, and every reading in this guide was taken
-without it. recc changes where a compile runs, never whether its job holds a token:
+without it unless it says recc. recc changes where a compile runs, never whether its job holds a token:
 
 | recc | the compile | the token |
 |---|---|---|
 | none | `gcc` inside the sandbox, a child of make's job | held for the compile |
 | a cache hit | none: the result comes from the action cache | held for the hit, returned sooner |
 | local execution | `gcc` inside the sandbox, under recc | held for the compile |
-| remote execution | in buildbox-casd's execution pool, outside the sandbox | held while recc waits; the pool's CPU is no token's |
+| no `RECC_CACHE_ONLY` | run by buildbox-casd on this host, outside the sandbox | held while recc waits, so one token is one compile |
 
-The last row is a second parallelism pool the jobserver does not govern; Plane 2 cannot tell it from a hit by the
-process tree and reports it as `recc-compiled-elsewhere` (`UX-1813`, [`cli.md`](cli.md)). The capture leaves every
-`RECC_*` variable alone unless `--recc-metrics redirect` is given (`UX-1808`; default `off`), so a project without
-recc has no recc rows and nothing else moves.
+Plane 2 cannot tell the last row from a hit by the process tree and reports it as `recc-compiled-elsewhere` (`UX-1813`,
+[`cli.md`](cli.md)). recc's own `RECC_USE_JOBSERVER` gives the token back during that wait, and make then starts more
+compiles than the host has slots (13 on 4, `UX-3181`), so a sandbox in the pool gets it empty, which is off. The capture
+leaves every other `RECC_*` variable alone unless `--recc-metrics redirect` is given (`UX-1808`; default `off`).
+
+BuildStream with an `execution-service` builds whole elements on the farm, where this host's pool has no part; an element
+built here cannot send its compiles there (`UX-3182`).
 
 ## Where the pool's own numbers are
 
@@ -418,8 +421,7 @@ Read, in this order: the peak of concurrent compile jobs (off can reach `N x max
 ceiling), cores busy, `jobserver_pool.conservation` (balanced on a clean exit), then the wall. One pair is one
 reading, not a verdict: the wall moves with cache state, so compare walls only across repeated pairs.
 
-What the patch does not cover yet: remote execution takes local tokens and under-uses them; nested recc through casd runs outside the pool
-(`UX-2218`).
+What the patch does not cover yet: an element on a remote execution service still takes a local token and under-uses it.
 
 ## Before the first capture
 

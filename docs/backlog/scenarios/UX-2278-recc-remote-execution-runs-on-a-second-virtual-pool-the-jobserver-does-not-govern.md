@@ -26,3 +26,9 @@ Speed claims and calibration to a real host (UX-2270).
 ## Acceptance Test
 
 The Decision names Files, a Guard, a Mutation and a `Proof:`; `dev_breaker_due.py --design` passes on this file.
+
+## Notes
+
+Round 282, 2026-12-23: the local execution service it waited for is a second `buildbox-casd --bind=127.0.0.1:PORT
+--buildbox-run=RUNNER --jobs=N`, with BuildStream's `remote-execution` block pointing at it; RUNNER may sleep first, to stand
+for the network. Read with it: `UX-3182`. Commands: [3](../../audits/data/round-282-recc/commands.txt).

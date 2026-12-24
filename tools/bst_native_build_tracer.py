@@ -3529,6 +3529,7 @@ def run_traced_build(
     jobserver_auth: Optional[str] = None,
     jobserver_pool: str = "dynamic",
     jobserver_capacity: Optional[int] = None,
+    jobserver_slot_bytes: Optional[int] = None,
     jobserver_ledger_path: Optional[str] = None,
     jobserver_status_path: Optional[str] = None,
     jsgate_state_path: Optional[str] = None,
@@ -3896,6 +3897,7 @@ def run_traced_build(
                 ledger_path=captured_jobserver_ledger,
                 controller_paths={
                     "seed": jobserver_seed,
+                    "slot_bytes": jobserver_slot_bytes,  # UX-2667
                     "cpu_budget": None if jobserver_capacity else cpu_budget,  # UX-1936/1937: re-read on a move
                     **(model.psi_paths if model else {}),  # UX-2273: the meter's pressure and memory files
                     "gate": os.path.join(bind_dir, "jobserver_memory_gate"),  # UX-1543: what an adaptive relay reads
@@ -5530,6 +5532,14 @@ def _mark_modelled(root, model):
             if _MODELLED_MARK not in name:
                 stem, ext = os.path.splitext(name)
                 os.replace(os.path.join(here, name), os.path.join(here, f"{stem}.modelled{ext or '.out'}"))
+
+
+def _slot_bytes(text: str) -> int:
+    """UX-2667: `--jobserver-slot-memory`'s GiB as bytes, above 0."""
+    size = float(text) * (1 << 30)
+    if not 1 <= size < float("inf"):
+        raise argparse.ArgumentTypeError(f"{text} is not a size in GiB above 0")
+    return int(size)
 
 
 def _opening_share(model):
@@ -13037,6 +13047,13 @@ def main(argv: Optional[list[str]] = None) -> int:
         default="pin",
         help=argparse.SUPPRESS,  # UX-1652: help is at its cap; docs/guides/cli.md has it
     )
+    run_parser.add_argument(
+        "--jobserver-slot-memory",
+        type=_slot_bytes,
+        default=None,
+        metavar="GIB",
+        help=argparse.SUPPRESS,  # UX-2667: help is at its cap; docs/guides/cli.md has it
+    )
     run_parser.add_argument("--model-manifest", metavar="PATH", default=None, help=argparse.SUPPRESS)  # UX-2273
     run_parser.add_argument("--model-no-hook", action="store_true", help=argparse.SUPPRESS)  # UX-2273
     run_parser.add_argument(
@@ -13184,6 +13201,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             return 2
         bst_patch_version = None
         patch_refusal = None
+        if args.jobserver_slot_memory is not None and not args.bst_patch:
+            patch_refusal = "--jobserver-slot-memory needs --bst-patch jobserver"  # UX-2667: no other pool reads it
         if args.bst_patch:
             patch_refusal = bst_patch_refusal(args.jobserver, args.jobserver_pool, args.plan, cmd, args.project_dir)
             if patch_refusal is None:
@@ -13324,6 +13343,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 jobserver_auth=jobserver_auth,
                 jobserver_pool=args.jobserver_pool,
                 jobserver_capacity=args.jobserver_capacity,
+                jobserver_slot_bytes=args.jobserver_slot_memory,
                 jobserver_ledger_path=jobserver_ledger_path,
                 jobserver_status_path=jobserver_status_path,
                 jsgate_state_path=jsgate_state_path,

@@ -12,6 +12,8 @@ even the same project.
 
 import json
 import logging
+import os
+import shlex
 import statistics
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -975,8 +977,10 @@ def _check_run_modes(baseline_result: AnalysisResult, candidate_result: Analysis
     modes = tuple((result.confidence or {}).get('run_mode') for result in (baseline_result, candidate_result))
     if 'unknown' in modes or None in modes or modes[0] == modes[1]:
         return None
+    from .findings import a_run
+
     return (
-        f"baseline is a {modes[0]} run and candidate is a {modes[1]} run - "
+        f"baseline is {a_run(str(modes[0]))} and candidate is {a_run(str(modes[1]))} - "
         "their durations and floors differ by however much the cache "
         "happened to hold, which says nothing about whether the build got "
         "worse; compare a nightly against a nightly and a pre-commit run "
@@ -985,13 +989,59 @@ def _check_run_modes(baseline_result: AnalysisResult, candidate_result: Analysis
 
 
 def _run_mode_next_step(candidate_result: AnalysisResult) -> str:
-    """`UX-1323`: what to do after a run_mode refusal, in one sentence."""
-    mode = (candidate_result.confidence or {}).get('run_mode')
-    return (
-        f"the next snapshot compares {mode} against {mode}; for the project-wide "
-        "picture, capture with a fresh cache: "
-        "XDG_CACHE_HOME=$(mktemp -d) bga snapshot -- bst build <target>"
+    """`UX-1323`: what to do after a run_mode refusal; `UX-3224`: the stored run that pairs, by name."""
+    from .findings import (
+        _store_paths,
+        fresh_flags,
+        newest_run_of_mode,
+        recorded_capture,
+        run_token,
+        unpaired_note,
     )
+
+    mode = str((candidate_result.confidence or {}).get('run_mode'))
+    instance = getattr(candidate_result, 'run_instance', None) or {}
+    run_dir = (instance.get('run_dir') or '').strip()
+    project, in_store = _store_paths(run_dir)
+    project = os.path.abspath(str(project)) if in_store else ''
+    targets = [t for t in instance.get('targets') or [] if t]
+    stored = run_dir if in_store else None
+    flags, build, _ = recorded_capture(stored, targets or ['<target>'])
+
+    def command(fresh: list) -> str:
+        words = ['bga', 'snapshot', *fresh, *flags, '--', *build]
+        return ' '.join(w if w == '<target>' else shlex.quote(w) for w in words)
+
+    capture = command(fresh_flags(stored, mode))
+    where = f" — run it in {project}." if in_store else ""
+    if any(v.get('type') == 'build_failed' for v in candidate_result.violations or []):
+        return (
+            "the candidate build did not complete, so no comparison with it is a measurement; "
+            f"capture one that completes: {capture}{where}"
+        )
+    own = os.path.normpath(run_dir).split(os.sep)[-2] if in_store else ''
+    if in_store:
+        stamp = newest_run_of_mode(project, mode, own)
+        if stamp:
+            baseline = run_token(os.path.join(project, '.bga', 'runs', stamp, 'run'))
+            paired = shlex.join(['bga', 'compare', baseline, run_token(run_dir)])
+            return f"{stamp} is the newest earlier {mode} run that pairs with this one: {paired}{where}"
+    if producer.comparison_movement(instance, {'producer': producer.stamp()}):
+        return (
+            "no new capture pairs with this one, measured under other published contracts; "
+            f"capture both sides again: {capture}{where}"
+        )
+    note = None
+    if in_store:
+        note = unpaired_note(project, mode, own) or (None if mode == 'incremental' else "no earlier full run is stored")
+    if mode == 'incremental':
+        said = (
+            "the next incremental snapshot pairs with this one; "
+            f"for a run that pairs with a full baseline: {command(['--fresh-cache'])}"
+        )
+    else:
+        said = f"for one that pairs with this: {capture}"
+    return f"{note}; {said}{where}" if note else f"{said}{where}"
 
 
 def _candidate_diagnosis(candidate_result: AnalysisResult) -> Optional[dict]:
@@ -1897,7 +1947,7 @@ def compare_runs(
             mode, duration = _band_sample(run_dir, analyzer_kwargs)
             if candidate_mode not in (None, 'unknown') and mode not in (None, 'unknown') and mode != candidate_mode:
                 raise RunsNotComparableError(
-                    f"baseline run {run_dir} is a {mode} run but the candidate is "
+                    f"baseline run {run_dir} is {'an' if mode == 'incremental' else 'a'} {mode} run but the candidate is "
                     f"{candidate_mode} - a noise band may only be built from runs of "
                     "the same kind"
                 )

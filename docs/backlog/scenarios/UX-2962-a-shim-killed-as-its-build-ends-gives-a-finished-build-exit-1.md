@@ -18,6 +18,13 @@ surfaces: `_record_build`, `_Recorder.settled` in `tools/bst_run_wrapped.py`
 inputs: the shim killed before and after the log's `Return code:` line, with and without a job left
 gap: the byte says when the shim is done, not when `bst` is
 
+## Tried in round 285, and taken out
+
+- "ended" written once `bst` had exited: a shim killed while up to a pipe of its last output was unread then gave exit 0 over a cut log,
+  where main exits 1 and says so (the steward's breaker, 1000 lines and a slow reader).
+- "ended" written once the log was whole: it covers next to nothing. The shim is done within 2 ms of that, also with a job left that
+  ignores SIGTERM (fake `bst`, the byte read every 2 ms); the long window is a job that holds the output pipe, and there the log is not known to be whole.
+
 ## Required Fix
 
 A shim killed once its `bst` had ended leaves the capture the script's exit, and what that `bst` left is still ended.

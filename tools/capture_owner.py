@@ -23,9 +23,11 @@ from typing import Callable, Optional
 from . import process_tree, stdio_sink
 
 OPEN, HELD, CUTTABLE = "open", "held", "cuttable"
+_unheard: list = []  # the live entry that was started with all three ignored: no handler names it, and nothing cuts it
 SIGNALS = (signal.SIGHUP, signal.SIGTERM, signal.SIGINT)  # SIGQUIT stays the user's way out
 PAIR_S = 1.0
 SPARES = 8  # descriptors: a listing, a file, a pidfd, and what runs beside them
+LATE_S = 1.0
 REAP_S = 0.25
 
 
@@ -161,6 +163,8 @@ class Owner:
                 self.add(sig)
         finally:
             _signal.pthread_sigmask(signal.SIG_SETMASK, before)
+        if not self.saved:
+            _unheard.append(self)
         if self.process:
             self.streams = stdio_sink.install(self)
             self._spare(SPARES)
@@ -211,11 +215,14 @@ class Owner:
             process_tree.adopt_orphans(self.adopts)
         before = signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
         try:
+            over = self.process and self.first is not None  # the status is that signal's: another must not replace it
             for sig in list(self.saved):
-                signal.signal(sig, self.saved.pop(sig))
+                saved = self.saved.pop(sig)
+                signal.signal(sig, _too_late(saved) if over and sig in SIGNALS else saved)
         finally:
             _signal.pthread_sigmask(signal.SIG_SETMASK, before)
             self.live = False
+            _unheard[:] = [owner for owner in _unheard if owner is not self]
 
     def status(self, code: Optional[int]) -> int:
         """The exit status: the first signal's, else `code`; a file or disk that refused stdout makes a 0 a 1."""
@@ -232,6 +239,20 @@ class Owner:
 def _say(line: str) -> None:
     with contextlib.suppress(OSError, ValueError):  # a caller's own stream may still refuse
         print(line, file=sys.stderr)
+
+
+def _too_late(saved) -> Callable:
+    """The status is decided: nothing, for `LATE_S`, which an exit does not take. A program that goes on after its entry
+    then has `saved` back. No SIG_IGN: its children would inherit that, and its next entry find itself deaf."""
+    if isinstance(saved, functools.partial) and saved.func is _late:  # of an entry before this one
+        saved = saved.args[0]
+    return functools.partial(_late, saved, time.monotonic() + LATE_S)
+
+
+def _late(saved, until: float, signum: int, _frame) -> None:
+    if time.monotonic() >= until:
+        signal.signal(signum, saved)
+        os.kill(os.getpid(), signum)
 
 
 def _settled() -> None:
@@ -258,6 +279,8 @@ def current() -> Owner:
             found = getattr(signal.getsignal(sig), "__self__", None)
             if isinstance(found, Owner) and found.live:
                 return found
+        if _unheard:
+            return _unheard[-1]
     return _Unowned()
 
 

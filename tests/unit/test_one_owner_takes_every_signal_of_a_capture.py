@@ -371,6 +371,73 @@ def test_nothing_the_body_ends_in_replaces_the_first_signals_status(ending):
     assert ("full" in said) == ("full" in ending) and ("why" in said) == ("why" in ending)
 
 
+@pytest.mark.parametrize("first, second", [(TERM, INT), (TERM, HUP), (INT, TERM), (HUP, INT), (None, TERM)])
+def test_a_signal_after_the_owner_left_does_not_replace_the_first(first, second):
+    """UX-2965: the handlers were given back though the status was decided. With no first signal its default is right."""
+    sent = f"os.kill(os.getpid(), {int(first)})" if first else "pass"
+    proc = _entry(
+        f"""
+        leave = c.Owner.leave
+        c.Owner.leave = lambda self: (leave(self), os.kill(os.getpid(), {int(second)}), time.sleep(0.01))
+        c.current().mode = c.HELD
+        {sent}
+        """
+    )
+    proc.communicate(timeout=60)
+    assert proc.returncode == (128 + first if first else -second)
+
+
+def test_a_program_that_goes_on_after_an_interrupted_entry_can_enter_again():
+    """Its children start with the three as they were, too."""
+    proc = _entry(
+        """
+        def body(sig):
+            c.current().mode = c.HELD
+            os.kill(os.getpid(), sig)
+        import subprocess
+        c.current().live = False  # as after an entry of its own
+        for sig in c.SIGNALS:
+            signal.signal(sig, signal.SIG_DFL)
+        got = [c.entry(lambda: body(sig), process=True) for sig in (15, 2)]
+        mask = subprocess.run(["grep", "SigIgn", "/proc/self/status"], capture_output=True, text=True).stdout.split()[1]
+        print(got, int(mask, 16) & 0x4003, file=sys.stderr)
+        """
+    )
+    assert "[143, 130] 0\n" in proc.communicate(timeout=60)[1]
+
+
+@pytest.mark.parametrize("again", [False, True], ids=["one entry", "another after it"])
+def test_a_program_that_goes_on_after_an_interrupted_entry_hears_its_signals(again):
+    """Once an exit would be over; a second entry gives back what the first left."""
+    proc = _entry(
+        f"""
+        def body(sig):
+            c.current().mode = c.HELD
+            sig and os.kill(os.getpid(), sig)
+        c.current().live = False  # as after an entry of its own
+        for sig in c.SIGNALS:
+            signal.signal(sig, signal.SIG_DFL)
+        got = [c.entry(lambda: body(2), process=True)] + [c.entry(lambda: body(0), process=True)] * {again}
+        os.kill(os.getpid(), 15)
+        time.sleep(1.2)
+        print(got, file=sys.stderr, flush=True)
+        os.kill(os.getpid(), 15)
+        time.sleep(5)
+        """
+    )
+    said = proc.communicate(timeout=60)[1]
+    assert ("[130, 0]" if again else "[130]") in said and proc.returncode == -15
+
+
+def test_an_entry_that_ignores_all_three_is_found_until_it_leaves(handlers):
+    """UX-3082: an owner is known by its handler, and there was none."""
+    for sig in OWNED:
+        signal.signal(sig, signal.SIG_IGN)
+    seen = []
+    assert capture_owner.entry(lambda: seen.extend([capture_owner.current(), capture_owner.current()]) or 5) == 5
+    assert seen[0] is seen[1] and isinstance(capture_owner.current(), capture_owner._Unowned)
+
+
 def test_a_signal_while_the_last_output_waits_changes_nothing(tmp_path):
     """Attack 11: SIGTERM, a report no reader takes, then a SIGINT once the body is over."""
     reader, writer = os.pipe()

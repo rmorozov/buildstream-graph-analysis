@@ -3930,7 +3930,7 @@ _RESTRUCTURING_ITEM_PROPERTIES = {
             },
             "projected_us": {
                 QUANTITY: "duration_us",
-                "description": "The same replay with those edges removed — same durations, same capacity.",
+                "description": "The same replay with those edges moved to runtime-depends — same durations, same capacity.",
             },
             "saving_us": {
                 QUANTITY: "duration_us",

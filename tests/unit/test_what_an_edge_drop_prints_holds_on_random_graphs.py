@@ -1,4 +1,4 @@
-"""UX-3222 / UX-3227: every figure `whatif` and `correlate` print for a drop, against a replay built here.
+"""UX-3222 / UX-3227: every figure `whatif`, `correlate` and `analyze` print for a drop, against a replay built here.
 
 Seeded graphs of 2 to 7 elements on 1 to 3 builders, build and runtime edges, random fixes and drops. The
 replay is the scheduler's; what each build waits on is derived again from the graph, not from `bga`.
@@ -10,7 +10,7 @@ import random
 import re
 from dataclasses import replace
 
-from bga import edge_whatif, next_steps
+from bga import cli, edge_whatif, findings, next_steps
 from bga import shown as qty
 from bga.analyzer import BuildEfficiencyAnalyzer
 from bga.correlate import format_correlation, project_without_edges
@@ -126,21 +126,11 @@ class _Direct:
         moved = [(p, s, "runtime" if (p, s) in drop else kind) for p, s, kind in self.edges]
         return self._run(lambda uid: _gate(moved, uid), fixed)
 
-    def correlates(self, drop=(), fixed=()):
-        """Build edges alone, as `correlate` replays."""
-
-        def waits(uid):
-            return {p for p, s, kind in self.edges if s == uid and kind != "runtime" and (p, s) not in drop}
-
-        return self._run(waits, fixed)
-
 
 def _kept(direct, drop, fixed, shown):
-    """A kept figure is the moved-to-runtime replay, and `correlate`'s with the same baseline, of build edges."""
-    moved = direct.moved_to_runtime(drop, fixed)
-    correlates = (qty.duration(direct.correlates((), fixed)), qty.duration(direct.correlates(drop, fixed)))
+    """A kept figure is the moved-to-runtime replay, and never one for a dropped runtime edge."""
     build_only = all(kind != "runtime" for p, s, kind in direct.edges if (p, s) in drop)
-    return build_only and shown == qty.duration(moved) and correlates == (qty.duration(direct.before(fixed)), shown)
+    return build_only and shown == qty.duration(direct.moved_to_runtime(drop, fixed))
 
 
 def _whatif_faults(direct, path, text, drop, fixed):
@@ -206,7 +196,9 @@ def _unlock_faults(direct, path, text, drop, fixed):
 def _correlate_faults(direct, analyzer, run, edges, result):
     f = qty.duration
     drop = set(edges)
-    projection = project_without_edges(analyzer.normalized_tasks, analyzer.run_context, edges)
+    projection = project_without_edges(
+        analyzer.normalized_tasks, analyzer.run_context, edges, analyzer.graph.dependencies
+    )
     finding = {"edges": [list(edge) for edge in edges], "elements": sorted({u for e in edges for u in e})}
     joined = {"restructuring": [{**finding, "projection": projection}]}
     steps = next_steps.correlate_steps(joined, str(run), None, analyzer.graph, analyzer.replay_scheduler)
@@ -220,7 +212,7 @@ def _correlate_faults(direct, analyzer, run, edges, result):
             "priced_edges": finding["edges"] if steps else [],
         }
     )
-    before, after = direct.correlates(), direct.correlates(drop)
+    before, after = direct.before(), direct.moved_to_runtime(drop)
     if after < before:
         said = f"finishes in {f(after)} against {f(before)}: {f(before - after)} less\n"
     elif after > before:
@@ -242,6 +234,26 @@ def _correlate_faults(direct, analyzer, run, edges, result):
         yield "step"
 
 
+def _analyze_faults(direct, run, edges, result):
+    """`analyze`'s restructuring, over every build edge called never-read, and the step it may lead with."""
+    f = qty.duration
+    never = [{"dependency": p, "element": s} for p, s, kind in edges if kind != "runtime"]
+    result.plane2_report = {"declared_vs_used": {"unused_candidates": never}}
+    cli._attach_restructuring(result)
+    for found in result.restructuring:
+        drop = {tuple(edge) for edge in found["edges"]}
+        projection = found["projection"]
+        said = (projection["replayed_baseline_us"], projection["projected_us"])
+        if said != (direct.before(), direct.moved_to_runtime(drop)):
+            yield "analyze projection"
+    lead = findings._larger_restructuring(result, [], str(run), [])
+    if lead:
+        drop = {tuple(edge) for edge in result.restructuring[0]["edges"]}
+        before, after = direct.before(), direct.moved_to_runtime(drop)
+        if f"finishes in {f(after)} against {f(before)}, {f(before - after)} less." not in lead["reason"]:
+            yield "analyze lead"
+
+
 def _faults(root, seed):
     rng = random.Random(seed)
     run, edges = _capture(root, rng)
@@ -259,6 +271,7 @@ def _faults(root, seed):
     if build:
         cedges = sorted(rng.sample(build, rng.randint(1, len(build))))
         found += _correlate_faults(direct, analyzer, run, cedges, result)
+        found += _analyze_faults(direct, run, edges, result)
     return found
 
 

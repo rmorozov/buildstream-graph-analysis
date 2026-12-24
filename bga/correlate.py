@@ -747,27 +747,28 @@ def project_without_edges(
     tasks,
     run_context,
     edges: list[tuple],
-    capacities: Optional[dict] = None,
-    pruned: frozenset = frozenset(),
+    dependencies=None,
+    fixed: tuple = (),
 ) -> Optional[dict]:
-    """Replay the observed run with `edges` deleted from the graph, and `pruned` elements' tasks with them.
+    """Replay the observed run with `edges` moved to runtime-depends, under `edge_whatif`'s gates (`UX-3222`).
 
-    Same durations, same capacity, same deterministic scheduler - only
-    the shape changes. Not a longest-path recompute: removing five chain edges lets six
+    Same durations, capacity and deterministic scheduler, every element still built; `fixed` builds are instant.
+    Not a longest-path recompute: removing five chain edges lets six
     elements become ready at once, and how many builders there are decides what happens next.
 
     Returns None when there is nothing to replay, rather than a zero that
     would read as "this change saves everything".
     """
+    from .edge_whatif import gated_before_and_after
     from .floors.capacity import compute_default_capacities
     from .replay.scheduler import ReplayScheduler
 
     if not tasks:
         return None
-    if capacities is None:
-        capacities = compute_default_capacities(run_context)
-    before = ReplayScheduler(list(tasks), run_context).replay(capacities)
-    after = ReplayScheduler(without_edges(tasks, edges, pruned), run_context).replay(capacities)
+    capacities = compute_default_capacities(run_context)
+    recorded, moved = gated_before_and_after(tasks, dependencies or (), edges, fixed)
+    before = ReplayScheduler(recorded, run_context).replay(capacities)
+    after = ReplayScheduler(moved, run_context).replay(capacities)
     return {
         'replayed_baseline_us': before.makespan_us,
         'projected_us': after.makespan_us,
@@ -3109,6 +3110,7 @@ def find_restructuring_findings(
     native_report: dict,
     tasks=None,
     run_context=None,
+    dependencies=None,
 ) -> list[dict]:
     """The structural conclusion five per-element rows jointly support.
 
@@ -3132,7 +3134,7 @@ def find_restructuring_findings(
     findings = []
     for group in _connected_edge_groups(edges):
         elements = sorted({uid for edge in group for uid in edge})
-        projection = project_without_edges(tasks, run_context, group)
+        projection = project_without_edges(tasks, run_context, group, dependencies)
         findings.append(
             {
                 'id': 'unread-gating-chain',
@@ -3540,7 +3542,9 @@ def correlate(
     # drawn from, and those measurements are the ones the producer
     # itself hedges hardest.
     restructuring = (
-        [] if attribution_unreliable else find_restructuring_findings(analysis, native_report, tasks, run_context)
+        []
+        if attribution_unreliable
+        else find_restructuring_findings(analysis, native_report, tasks, run_context, dependencies)
     )
     # UX-100: the same posture as `restructuring` - a conclusion about the
     # graph's *shape* rather than about any one element's numbers, drawn
@@ -3663,10 +3667,11 @@ def _restructuring_lines(result: dict) -> list[str]:
         )
         lines.append("    " + " -> ".join(_chain_order(finding)))
         projection = finding.get("projection")
-        without = "without that edge" if len(finding['edges']) == 1 else "without those edges"
+        moved = "that edge" if len(finding['edges']) == 1 else "those edges"
+        moved = f"with {moved} moved to runtime-depends"
         if projection and projection.get("saving_us"):
             lines.append(
-                f"    Replaying this run {without}, every element still built — same durations, "
+                f"    Replaying this run {moved}, every element still built — same durations, "
                 f"same capacity — finishes in "
                 f"{qty.duration(projection['projected_us'])} against "
                 f"{qty.duration(projection['replayed_baseline_us'])}: "
@@ -3681,7 +3686,7 @@ def _restructuring_lines(result: dict) -> list[str]:
                 else "changes nothing"
             )
             lines.append(
-                f"    Replaying this run {without}, every element still built, {outcome} — "
+                f"    Replaying this run {moved}, every element still built, {outcome} — "
                 f"the chain is not what binds here"
             )
         unpriced = priced is not None and finding['edges'] != priced and (projection or {}).get("saving_us")

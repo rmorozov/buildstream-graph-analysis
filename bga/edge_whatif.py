@@ -138,41 +138,38 @@ def removed_only(tasks, run_context, pruned, capacities=None):
     return ReplayScheduler(without_edges(tasks, (), pruned), run_context).replay(capacities)
 
 
-def _makespan(tasks, run_context) -> int:
-    from .floors.capacity import compute_default_capacities
-    from .replay.scheduler import ReplayScheduler
-
-    return ReplayScheduler(tasks, run_context).replay(compute_default_capacities(run_context)).makespan_us
-
-
 def _same(one_us, another_us) -> bool:
     """Whether the two print as one figure."""
     return qty.duration(one_us) == qty.duration(another_us)
 
 
+def gated_before_and_after(tasks, dependencies, edges, fixed=()) -> tuple[list, list]:
+    """The run's tasks as its gates hold them, and with each of `edges` moved to runtime-depends."""
+    from .correlate import without_edges
+
+    removed = set(edges)
+    moved = [
+        replace(d, dependency_type="runtime") if (d.predecessor, d.successor) in removed else d for d in dependencies
+    ]
+    pairs = gating_pairs(moved)
+    return (
+        _gated(tasks, gating_pairs(dependencies), set(fixed)),
+        without_edges(_gated(tasks, pairs, set(fixed)), sorted(removed - pairs)),
+    )
+
+
 def kept_elements_us(graph, tasks, run_context, edges, fixed=()) -> Optional[int]:
     """UX-3222: the makespan with `edges` gone and every element still built - `correlate`'s own replay of them.
 
-    `None` for a runtime edge, or where this replay's gating, each edge moved to runtime-depends, would show
-    another baseline or another figure than `correlate`'s, which waits on build edges alone.
+    `None` for a runtime edge, which that replay leaves where it is.
     """
-    from .correlate import project_without_edges, without_edges
+    from .correlate import project_without_edges
 
     removed = set(edges)
     if any((d.predecessor, d.successor) in removed and d.dependency_type == "runtime" for d in graph.dependencies):
         return None
-    kept = project_without_edges(_gated(tasks, set(), set(fixed)), run_context, edges)
-    if kept is None:
-        return None
-    before = _makespan(_gated(tasks, gating_pairs(graph.dependencies), set(fixed)), run_context)
-    moved = [
-        replace(d, dependency_type="runtime") if (d.predecessor, d.successor) in removed else d
-        for d in graph.dependencies
-    ]
-    pairs = gating_pairs(moved)
-    after = _makespan(without_edges(_gated(tasks, pairs, set(fixed)), sorted(removed - pairs)), run_context)
-    same = _same(before, kept["replayed_baseline_us"]) and _same(after, kept["projected_us"])
-    return int(kept["projected_us"]) if same else None
+    kept = project_without_edges(tasks, run_context, edges, graph.dependencies, fixed)
+    return None if kept is None else int(kept["projected_us"])
 
 
 def figure_line(graph, scheduler, edges, figure_us: int, baseline_us: int) -> Optional[str]:

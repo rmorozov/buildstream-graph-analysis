@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Found by:** the agent-skills outsider walk, 2026-12-24, main afdd942fc, examples/06 (/mnt/project-files/agent-skills-walk-2026-12-24/) | **Serves:** R1, R3 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
-**Guard:** tests/unit/test_whatif_prices_an_edge_with_its_elements_kept.py
+**Guard:** test_whatif_prices_an_edge_with_its_elements_kept.py, test_what_an_edge_drop_prints_holds_on_random_graphs.py
 
 ## Motivation
 
@@ -64,7 +64,7 @@ whatif:     Replayed makespan: 43.2 s -> 3.1 s (-92.7%); observed wall 46.1 s
 Close, the same two commands:
 
 ```text
-correlate:  Replaying this run without those edges, every element still built — same durations, same capacity — finishes in 19.1 s against 43.2 s: 24.1 s less
+correlate:  Replaying this run with those edges moved to runtime-depends, every element still built — same durations, same capacity — finishes in 19.1 s against 43.2 s: 24.1 s less
 whatif:     Replayed makespan: 43.2 s -> 3.1 s (-92.7%); observed wall 46.1 s
               If those 8 elements must still be built (each edge moved to runtime-depends, not deleted): 19.1 s.
 ```
@@ -75,35 +75,46 @@ whatif:     Replayed makespan: 43.2 s -> 3.1 s (-92.7%); observed wall 46.1 s
 | the 18 edges, `--element core.bst` (pruned, and a tail of seven) | 8 | 14.0 s |
 | `lib-f.bst app.bst` | 1 | "that element" |
 | `core.bst app.bst`, `lib-a.bst lib-b.bst` | 0 | none |
-| a successor with a build consumer (three-element run) | 1 | none |
-| `rt.bst` (25 s) a runtime dependency of `core.bst`: 49.1 s here, 43.2 s in `correlate` | 9 | none, and no step |
+| a successor with a build consumer (three-element run) | 1 | 11.0 s: the consumer still waits for the predecessor |
+| `rt.bst` (25 s) a runtime dependency of `core.bst` | 9 | 25.0 s against 49.1 s, in all three commands |
 | a dropped runtime edge | any | none |
 | a graph without Plane 2 | any | unchanged: the figure reads no Plane 2 |
 
 | mutation | reddened | run |
 |---|---|---|
-| pruned elements passed into the kept replay | the three figure cases | 3 failed, 3 passed |
-| runtime-depends check removed | the three-element run | 1 failed, 5 passed |
-| line not printed | the three figure cases | 3 failed, 3 passed |
-| `--element` fixes left out of the kept replay | the fixed case | 1 failed, 5 passed |
+| pruned elements left out of the kept replay | the kept-figure cases | 5 failed, 8 passed |
+| runtime-edge check removed | the dropped runtime edge | 1 failed, 12 passed |
+| line not printed | the cases that print one | 5 failed, 8 passed |
+| `--element` fixes left out of the kept replay | the fixed case | 1 failed, 12 passed |
 
-Deviations: the line is withheld where this replay's own gating, each edge turned into a runtime edge, shows
-another baseline or figure than `correlate`'s, and for a dropped runtime edge. `correlate`'s replay waits on
-build edges alone: it holds no consumer of a successor behind the predecessor, and no runtime dependency.
+Deviations: `correlate`'s restructuring replay, and so `analyze`'s `Next:`, waited on build edges alone. It now
+runs `whatif`'s gates with each edge moved to runtime-depends (`gated_before_and_after`), so its figures move
+wherever a runtime dependency gates, or a build behind the successor waits for the predecessor only through it.
+No line is printed for a dropped runtime edge.
 
-After the verifier's hold: the first guard compared the figure after the drop alone, so `rt.bst` gave one edge
-list two savings. A pair another dependency still needs now goes on gating (`q.bst` runtime-depends on `p.bst`,
-`s.bst` builds on both: dropping `p -> s` changes nothing). `correlate`'s block says `finishes N later` where
-its replay ends later, not `changes nothing`.
+After the verifier's hold: a pair another dependency still needs now goes on gating (`q.bst` runtime-depends on
+`p.bst`, `s.bst` builds on both: dropping `p -> s` changes nothing), and `correlate`'s block says
+`finishes N later` where its replay ends later, not `changes nothing`.
 
-A sweep of 16825 random graphs (2 to 7 elements, 1 to 3 builders) against a replay built apart from
-`edge_whatif` ends with no disagreement; its 400-seed form is
-`tests/unit/test_what_an_edge_drop_prints_holds_on_random_graphs.py`. Limit: on 1097 of 16281 blocks
-`correlate`'s own figure differs from a replay that waits on runtime dependencies too; no step is printed
-where `whatif`'s differs.
+| figure that moved | before | after |
+|---|---|---|
+| codegen probe, `with it still built` | withheld | 28.1 s, 3.0 s less |
+| `rt.bst` run, `correlate` and `analyze` | 25.0 s against 43.2 s | 25.0 s against 49.1 s |
+| three-element run, kept line | withheld | 11.0 s |
+| 1,202-element synthetic (seed 1), 24 edges | 353.2 s against 351.1 s | 357.6 s against 351.5 s |
+| macro_micro, the 18 edges | 19.1 s against 43.2 s | unchanged |
+
+A sweep of 11268 random graphs (2 to 7 elements, 1 to 3 builders) against a replay built apart from
+`edge_whatif` ends with no disagreement, `correlate`'s block and `analyze`'s step included; its 400-seed form is
+`tests/unit/test_what_an_edge_drop_prints_holds_on_random_graphs.py`. The step is withheld on 64 of 5417 drops
+that save: each prunes nothing, so `whatif` prints only the edges deleted, which is another replay there.
+The restructuring replay on the synthetic run takes 41-63 ms, from 26-57 ms.
 
 | mutation | reddened |
 |---|---|
-| baseline not compared, for the kept line; for the step | 1 of 10; 1 of 118 |
-| runtime edge not excluded; still-gated pair removed; later said as nothing | 1 of 10 each |
+| the figure not compared, for the step; the baseline not compared | 3 of 159; 2 of 159 |
+| later said as nothing | 1 of 13 |
+| `correlate()`, `cli.py`, `json.py` or the analyzer drops the dependencies | 1, 2, 1 and 2 of 159 |
+| baseline ungated; edges deleted, not moved; still-gated pair removed | 2, 3 and 2 of 159 |
+| `--element` fixes left out of the kept replay | 4 of 159 |
 | `cli.py` not passing the priced edges | 1 of 128 |

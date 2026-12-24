@@ -8,6 +8,7 @@ import pytest
 
 from bga import cli
 from bga.correlate import format_correlation
+from bga.edge_whatif import figure_line
 
 FIXTURE = pathlib.Path(__file__).resolve().parents[1] / "fixtures/macro_micro"
 RUN, PLANE2 = str(FIXTURE / "run"), str(FIXTURE / "plane2.json")
@@ -44,7 +45,8 @@ def test_the_two_commands_give_one_figure_for_correlates_edges(capsys):
     assert said.splitlines()[said.splitlines().index(line) - 1].startswith("  Replayed makespan: 43.2 s -> 3.1 s")
     spoken = _say(capsys, "correlate", RUN, PLANE2)
     assert (
-        "Replaying this run without those edges, every element still built — same durations, same capacity — "
+        "Replaying this run with those edges moved to runtime-depends, every element still built — same durations, "
+        "same capacity — "
         "finishes in 19.1 s against 43.2 s: 24.1 s less\n"
     ) in spoken
 
@@ -87,18 +89,18 @@ def _write_run(root, builds, edges, runtime=()):
     return str(run)
 
 
-def test_no_line_where_moving_the_edge_to_runtime_would_show_another_figure(tmp_path, capsys):
-    """`t.bst` builds on `s.bst`, so a `p.bst` it runtime-depends on still holds `t.bst` back: 11 s, not 10."""
+def test_a_moved_edge_still_holds_a_consumer_back_through_the_runtime_closure(tmp_path, capsys):
+    """`t.bst` builds on `s.bst`, so a `p.bst` it runtime-depends on still holds `t.bst` back: 11 s, not 2."""
     run = _write_run(
         tmp_path, {"p.bst": (0, 10), "s.bst": (10, 1), "t.bst": (11, 1)}, [("p.bst", "s.bst"), ("s.bst", "t.bst")]
     )
     projected, said = _whatif(capsys, [("p.bst", "s.bst")], run=run)
-    assert projected["pruned"] == ["p.bst"] and "kept_elements_us" not in projected
-    assert "must still be built" not in said
+    assert projected["pruned"] == ["p.bst"] and projected["kept_elements_us"] == 11 * S
+    assert "  If that element must still be built (each edge moved to runtime-depends, not deleted): 11.0 s.\n" in said
 
 
 def _behind_a_runtime_dependency(root, seconds=25):
-    """The fixture with `rt.bst`, a runtime dependency of `core.bst`: `whatif` waits on it, `correlate` does not."""
+    """The fixture with `rt.bst`, a runtime dependency of `core.bst`: every build behind it waits on `rt.bst` too."""
     shutil.copytree(FIXTURE / "run", root / "run")
     shutil.copy(FIXTURE / "plane2.json", root / "plane2.json")
     graph = json.loads((root / "run/graph.json").read_text(encoding="utf-8"))
@@ -112,16 +114,34 @@ def _behind_a_runtime_dependency(root, seconds=25):
     return str(root / "run")
 
 
-def test_where_the_baselines_differ_there_is_one_figure_and_a_place_for_the_edges(tmp_path, capsys):
-    """`correlate` replays 25.0 s against 43.2 s, `whatif` starts from 49.1 s: the same edges, two savings."""
-    run = _behind_a_runtime_dependency(tmp_path)
-    block = _say(capsys, "correlate", run, str(tmp_path / "plane2.json"))
-    assert "finishes in 25.0 s against 43.2 s" in block
-    assert "    The 18 edges are in --format json, under restructuring.\n" in block and "--drop-edge" not in block
-    edges, _ = _restructuring(capsys)
+def test_behind_a_runtime_dependency_the_three_commands_start_from_one_baseline(tmp_path, capsys):
+    """Build edges alone replay 43.2 s; with `rt.bst` gating, `correlate`, `whatif` and `analyze` all say 49.1 s."""
+    run, plane2 = _behind_a_runtime_dependency(tmp_path), str(tmp_path / "plane2.json")
+    edges, correlates = _restructuring(capsys, run)
+    block = _say(capsys, "correlate", run, plane2)
+    assert "finishes in 25.0 s against 49.1 s: 24.1 s less\n" in block
     projected, said = _whatif(capsys, edges, run=run)
-    assert projected["baseline_makespan_us"] == 49_150_000 and "kept_elements_us" not in projected
-    assert "must still be built" not in said
+    assert projected["baseline_makespan_us"] == 49_150_000 and projected["kept_elements_us"] == correlates == 25 * S
+    assert "(each edge moved to runtime-depends, not deleted): 25.0 s.\n" in said
+    assert f"bga whatif {run} --drop-edge " in block
+    lead = "Without them a replay finishes in 25.0 s against 49.1 s, 24.1 s less"
+    assert lead in _say(capsys, "analyze", run, "--plane2", plane2)
+    (found,) = json.loads(_say(capsys, "analyze", run, "--plane2", plane2, "--format", "json"))["restructuring"]
+    assert (found["projection"]["replayed_baseline_us"], found["projection"]["projected_us"]) == (49_150_000, 25 * S)
+
+
+@pytest.mark.parametrize(
+    "figure, baseline, line",
+    [(19_050_000, 43_200_000, "kept"), (20 * S, 43_200_000, None), (19_050_000, 49_150_000, None)],
+    ids=["both-agree", "another-figure", "another-baseline"],
+)
+def test_no_step_is_printed_for_a_figure_the_command_would_not_print(capsys, figure, baseline, line):
+    """The safety net: `correlate` names the `whatif` command only where it prints this figure and baseline."""
+    edges, _ = _restructuring(capsys)
+    analyzer, _result = cli.analyzed_with_analyzer(
+        cli.create_parser().parse_args(["analyze", RUN, "--no-plane2"]), None
+    )
+    assert figure_line(analyzer.graph, analyzer.replay_scheduler, edges, figure, baseline) == line
 
 
 def test_a_dropped_runtime_edge_is_not_called_moved_to_runtime_depends(tmp_path, capsys):

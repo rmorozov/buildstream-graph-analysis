@@ -205,6 +205,9 @@ all still built beside it, `correlate`'s own (`UX-3222`); where a drop saves not
 pay, or that the one probed does not (`UX-3227`). `correlate` prints the `bga whatif --drop-edge` command for its
 restructuring (`UX-3221`), and labels the worth beside `remove notparallel` an upper bound, with the element's CPU over
 the host's cores (`UX-3226`). An hour-long figure in `whatif`'s edge answer reads `2 h 52 min`, not `2.87 h`.
+`correlate`'s restructuring replay, and the `analyze` step that leads with it, now move the edges to runtime-depends
+under `whatif`'s gates, where they waited on build edges alone: printed figures can change on a graph with runtime
+dependencies, or where a build behind a moved edge's successor waits for its predecessor only through it.
 
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1

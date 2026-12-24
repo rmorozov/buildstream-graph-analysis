@@ -23,6 +23,7 @@ BROKEN = {
     "graph-null": ("graph.json", '{"elements": null}'),
     "trace-cut": ("trace.json", '{"events": ['),
     "context-array": ("run-context.json", "[]"),
+    "context-odd": ("run-context.json", '{"wall_clock": [], "queue_summary": 3}'),
 }
 
 
@@ -199,6 +200,10 @@ class TestOnlyAPairThatIsAVerdictIsAdvised:
         step = findings._compare_step(str(project))
         assert step["argv"] == ["bga", "compare", f"@{ONE}", "@last"], step
         assert step["reason"].startswith("@prev "), step
+
+    def test_analyze_of_another_bgas_run_advises_none(self, tmp_path, monkeypatch):
+        project = _store(tmp_path, monkeypatch, ("full+moved", "full+moved"))
+        assert findings._compare_step(str(project)) is None
 
     def test_moved_contracts_promise_no_pair_from_one_capture(self, tmp_path, monkeypatch, capsys):
         _store(tmp_path, monkeypatch, ("incremental+moved", "full+moved"))

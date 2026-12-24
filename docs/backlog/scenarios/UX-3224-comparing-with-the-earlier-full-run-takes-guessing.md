@@ -116,3 +116,12 @@ Next: 20260101T000000Z, the newest earlier full run, did not complete; for one t
 | a malformed graph raised / the trace not read | 5, 2 failed of 35 |
 | the run-context object check / the listing's | 2, 2 failed of 35 |
 | candidate's own moved contracts ignored / "a incremental" | 1, 1 failed of 35 |
+
+A sweep of random stub stores then found two more: a `run-context.json` with a member of the wrong
+type broke `analyze` through the store listing, and `analyze` advised `compare @prev @last` after a
+run whose contracts this `bga` has moved past. 887 stores after the fix, no finding.
+
+| mutation | reddened |
+|---|---|
+| a wrong-typed member raised in the listing / in the incomplete reason | 1, 1 failed of 37 |
+| moved contracts still offered `compare` | 1 failed, 36 passed |

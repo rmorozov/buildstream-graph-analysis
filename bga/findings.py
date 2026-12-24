@@ -3797,9 +3797,14 @@ def unpaired_note(project: str, mode: str, before_stamp: str) -> Optional[str]:
 
 def _compare_step(project: str) -> Optional[dict]:
     """The `compare` to run once the store holds the next capture, or `None` where none would be a verdict."""
+    from . import producer
+
     runs = _store_runs(project)
     last = runs[-1] if runs else None
     if last and (last[1] is None or last[1].incomplete_reason):
+        return None
+    # Another bga's contracts: the capture this step follows would not pair with it.
+    if last and producer.comparison_movement({'producer': last[1].producer}, {'producer': producer.stamp()}):
         return None
     why = _unpairable(project, runs[-2], last) if len(runs) > 1 else None
     if why is None:

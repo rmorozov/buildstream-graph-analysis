@@ -1789,6 +1789,10 @@ def _tail_measurements(snapshot: str) -> dict:
     return out
 
 
+def _mapping(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
 def _run_measurements(snapshot: str) -> dict:
     """Duration and cache hit rate for one snapshot, cheaply.
 
@@ -1811,7 +1815,7 @@ def _run_measurements(snapshot: str) -> dict:
         return {}
 
     out = {}
-    clock = context.get("wall_clock") or {}
+    clock = _mapping(context.get("wall_clock"))
     start, end = clock.get("start_us"), clock.get("end_us")
     if isinstance(start, int) and isinstance(end, int) and end >= start:
         out["total_duration_us"] = end - start
@@ -1834,7 +1838,7 @@ def _run_measurements(snapshot: str) -> dict:
         out["queue_wait_us"] = seam.get("queue_wait_us")
         out["queue_wait_absent_reason"] = seam.get("absent_reason")
 
-    build = (context.get("queue_summary") or {}).get("build") or {}
+    build = _mapping(_mapping(context.get("queue_summary")).get("build"))
     processed, skipped = build.get("processed"), build.get("skipped")
     if isinstance(processed, int) and isinstance(skipped, int):
         total = processed + skipped
@@ -1906,8 +1910,8 @@ def _incomplete_reason(snapshot: str):
     context = os.path.join(snapshot, run_store.RUN_SUBDIR, "run-context.json")
     try:
         return load_run_context(context).incomplete_reason
-    except (OSError, IngestionError, json.JSONDecodeError, KeyError):
-        return None
+    except (OSError, IngestionError, json.JSONDecodeError, KeyError, AttributeError, TypeError):
+        return None  # the last two: a member of the wrong JSON type, which must cost one row
 
 
 def _aggregate(project: str, blend: bool = False, as_json: bool = False) -> int:

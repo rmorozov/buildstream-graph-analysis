@@ -78,6 +78,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <limits.h>
+#include <link.h>
 #include <stdarg.h>
 #include <stdatomic.h>
 #include <string.h>
@@ -93,6 +94,7 @@
 #include <sys/syscall.h>
 #include <sys/uio.h>
 #include <sys/wait.h>
+#include <ucontext.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -382,12 +384,135 @@ static int asking(const char *at) {
     return t_in_block.level == AT_THE_MASK && (at < t_in_block.at || at - t_in_block.at >= NEAR);
 }
 
+/* UX-3100: the kernel lays the frame of the code a signal interrupted above every frame of its handler. It is looked for on
+ * the main thread's stack alone, whose end the kernel told: all of it is there to read, and nothing need be asked. */
+enum { FRAME_REACH = 16384 };
+/* One page that an image shares with the fork children it makes: looks left at a word another process may hold, and
+ * REFUSED_UNSAID where there is no table. */
+struct family {
+    int patience, unsaid;
+};
+static struct family *g_family = NULL;
+
+static uintptr_t g_stack_top = 0; /* the name of the file executed, over the main thread's stack; 0 when unread */
+
+static int on_the_main_stack(const char *at) {
+    return (uintptr_t)at < g_stack_top && g_stack_top - (uintptr_t)at < 32 << 20;
+}
+
+/* The kernel's layout beside its `ucontext`: the siginfo, filled in for SA_SIGINFO alone, and what the frame needs. */
+#if defined(__x86_64__)
+enum { INFO_AT = 304, FRAME_ENDS = 304 + 128 };
+#elif defined(__aarch64__)
+enum { INFO_AT = -128, FRAME_ENDS = sizeof(ucontext_t) };
+#else
+enum { INFO_AT = 0, FRAME_ENDS = sizeof(ucontext_t) };
+#endif
+
+/* The call's number where a system call was interrupted or trapped, or what it returned; -1: no such frame. */
+static long call_of(const ucontext_t *u) {
+#if defined(__x86_64__)
+    const greg_t *r = u->uc_mcontext.gregs;
+    if (u->uc_flags < 64 && u->uc_link == NULL && r[REG_RIP] != 0 && r[REG_RCX] == r[REG_RIP] && (r[REG_CSGSFS] & 0xffff) == 0x33) {
+        return r[REG_RAX] >= 0 && r[REG_RAX] < 1024 ? (long)r[REG_RAX] : 1024;
+    }
+#elif defined(__aarch64__)
+    const mcontext_t *m = &u->uc_mcontext;
+    if (u->uc_flags < 64 && u->uc_link == NULL && m->pc != 0 && (m->pc & 3) == 0 && (m->pstate & 0x1f) == 0 && m->regs[8] < 1024) {
+        return (long)m->regs[8];
+    }
+#endif
+    (void)u;
+    return -1;
+}
+
+/* The next such frame at or above `*p`, which moves past it, within reach of `at`. */
+static const ucontext_t *next_frame(const char *at, const char **p) {
+    const char *from = (const char *)(((uintptr_t)at + 15) & ~(uintptr_t)15) + (INFO_AT < 0 ? -INFO_AT : 0);
+    for (*p = *p == NULL ? from : *p; *p - at < FRAME_REACH && (uintptr_t)*p + FRAME_ENDS <= g_stack_top; *p += 16) {
+        if (call_of((const ucontext_t *)*p) >= 0) {
+            *p += 16;
+            return (const ucontext_t *)(*p - 16);
+        }
+    }
+    return NULL;
+}
+
+#define HOLDS_SIGSYS(mask) (((mask) >> (SIGSYS - 1) & 1) != 0)
+
+/* What the hook is about to do, and whether it makes the call `nr` for it. */
+enum doing { AN_END, A_WINDOW, A_NEW_WINDOW };
+static int makes(enum doing what, long nr) {
+    switch (nr) {
+    case SYS_openat: case SYS_close: case SYS_getpid: case SYS_rt_sigprocmask:
+        return 1;
+    case SYS_read: case SYS_getppid:
+        return what != A_WINDOW;
+    case SYS_write: case SYS_getrusage:
+        return what == AN_END;
+    case SYS_writev: case SYS_newfstatat:
+        return what != AN_END;
+    case SYS_mmap: case SYS_munmap: case SYS_getrandom:
+#ifdef SYS_kcmp
+    case SYS_kcmp:
+#endif
+        return what == A_NEW_WINDOW;
+    }
+    return 0;
+}
+
+/* Whether `at` is in the handler of a trap that the hook would meet again, with SIGSYS blocked: the kernel would end the
+ * program there, with another exit than its own. The trap says so itself, or SIGSYS alone was blocked since. The mask is asked
+ * for only below a frame that may be one. */
+static int traps_again(const char *at, enum doing what) {
+    uint64_t now = 0, then;
+    int saved = errno, asked = 0, found = 0;
+    const char *p = NULL;
+    for (const ucontext_t *u; on_the_main_stack(at) && !found && (u = next_frame(at, &p)) != NULL;) {
+        long nr = call_of(u);
+        const siginfo_t *info = (const siginfo_t *)((const char *)u + INFO_AT);
+        int told = info->si_signo == SIGSYS, said = told && info->si_code == 1 && info->si_syscall == nr; /* a filter's */
+        if (!makes(what, nr) || (told && !said) || (nr == SYS_rt_sigprocmask && !said)) {
+            continue;
+        }
+        if (nr != SYS_rt_sigprocmask && !asked++ && syscall(SYS_rt_sigprocmask, SIG_BLOCK, NULL, &now, sizeof(now)) != 0) {
+            break;
+        }
+        copy((char *)&then, (const char *)&u->uc_sigmask, sizeof(then));
+        found = nr == SYS_rt_sigprocmask || (HOLDS_SIGSYS(now) && (said || (now & ~then) == 1ULL << (SIGSYS - 1)));
+    }
+    errno = saved;
+    return found;
+}
+
 /* In the handler of a trapped call of the hook's, for all it can tell: one more trap would end the program here. */
 static int in_a_trap(const char *at) {
     uint64_t mask = ~(uint64_t)0;
-    return t_in_block.at != NULL &&
-           (asking(at) || (t_in_block.level != AT_THE_MASK &&
-                           (syscall(SYS_rt_sigprocmask, SIG_BLOCK, NULL, &mask, sizeof(mask)) != 0 || (mask >> (SIGSYS - 1) & 1) != 0)));
+    if (t_in_block.at == NULL) {
+        return traps_again(at, A_NEW_WINDOW);
+    }
+    return asking(at) || (t_in_block.level != AT_THE_MASK &&
+                          (syscall(SYS_rt_sigprocmask, SIG_BLOCK, NULL, &mask, sizeof(mask)) != 0 || HOLDS_SIGSYS(mask)));
+}
+
+/* How deep a block, or a call for the cwd, is that starts at `at` and finds `word` taken; 0: it must not. One deeper is as far
+ * as a trap's handler with SA_NODEFER goes; one above is a jump's, or on a stack of its own, and starts anew. Past that, or
+ * while the mask is asked for, another process on this storage may hold the word, and soon lets it go; a trap's handler and a
+ * jump leave it as it is. */
+static int deeper(const volatile struct in_block *word, struct in_block *was, const char *at) {
+    for (;;) {
+        *was = (struct in_block){word->at, word->level};
+        if (was->at == NULL || (at >= was->at && at - was->at < NEAR)) { /* the same frame: past a jump */
+            return 1;
+        }
+        if (was->level != AT_THE_MASK && (at >= was->at || was->level < 2)) {
+            return at >= was->at ? 1 : 2;
+        }
+        if (g_family == NULL || __atomic_load_n(&g_family->patience, __ATOMIC_RELAXED) <= 0 ||
+            __atomic_fetch_sub(&g_family->patience, 1, __ATOMIC_RELAXED) <= 0) {
+            return 0;
+        }
+    }
 }
 
 /* Whoever finds it held looks again for a moment, then goes without. */
@@ -444,14 +569,11 @@ static void record_path(struct window *w, const char *path, char *at) {
  * storage make it most of the time. One that finds it goes on where SIGSYS is let in, one deeper. */
 static int read_cwd(char *room, char *at) {
     static __thread volatile struct in_block t_in_cwd;
-    struct in_block was = {t_in_cwd.at, t_in_cwd.level};
+    struct in_block was;
     uint64_t mask = ~(uint64_t)0;
-    int level = at < was.at ? was.level + 1 : 1;
-    if (was.at != NULL && at >= was.at && at - was.at < NEAR) { /* past a jump */
-        was = (struct in_block){NULL, 0};
-    }
-    if (was.at != NULL && (level > 2 || syscall(SYS_rt_sigprocmask, SIG_BLOCK, NULL, &mask, sizeof(mask)) != 0 ||
-                           (mask >> (SIGSYS - 1) & 1) != 0)) {
+    int level = deeper(&t_in_cwd, &was, at);
+    was = (struct in_block){at >= was.at && at - was.at < NEAR ? NULL : was.at, 1};
+    if (level == 0 || (was.at != NULL && (syscall(SYS_rt_sigprocmask, SIG_BLOCK, NULL, &mask, sizeof(mask)) != 0 || HOLDS_SIGSYS(mask)))) {
         return 0;
     }
     t_in_cwd.level = level;
@@ -523,9 +645,8 @@ static void record_openat(int dirfd, const char *path, char *at) {
     record_open(path, at);
 }
 
-/* Resolved lazily rather than in the constructor: the constructor may
- * itself run before the loader is ready to serve dlsym on some paths,
- * and a NULL here must mean "pass through", never "crash". */
+/* At the first call of a name that `resolve_all` did not look up; NULL
+ * must mean "pass through", never "crash". */
 static void *resolve(const char *name) {
     void *fn = dlsym(RTLD_NEXT, name);
     return fn;
@@ -843,7 +964,12 @@ struct sched_snap {
     char tns[256];
 };
 static struct sched_snap g_began;
-static int g_began_ok = 0;
+/* UX-3084: a window, or why there is none, which END says: off the CPU at every try, a reading refused or empty. */
+enum { SNAP_NONE, SNAP_OK, SNAP_MOVED, SNAP_UNREAD };
+static int g_began_ok = SNAP_NONE;
+#ifndef SNAP_TRIES
+#define SNAP_TRIES 8
+#endif
 
 static int cpu_us(int64_t *us) { /* getrusage folds the caller's current slice into schedstat's first field */
     struct rusage r;
@@ -854,7 +980,7 @@ static int cpu_us(int64_t *us) { /* getrusage folds the caller's current slice i
     return 1;
 }
 
-/* Run ns, run-queue ns and arrivals; 0 when unread, malformed or not accounted (`0 0 0`). */
+/* Run ns, run-queue ns and arrivals; 0 when unread or malformed. */
 static int read_schedstat(uint64_t v[3]) {
     char text[96];
     if (read_proc(SCHEDSTAT_PATH, text, sizeof(text)) <= 0) {
@@ -873,7 +999,7 @@ static int read_schedstat(uint64_t v[3]) {
             return 0;
         }
     }
-    return v[0] != 0;
+    return 1;
 }
 
 /* Equal waits and arrivals on both sides of the clock: the caller never left the CPU across it. `late` takes the
@@ -884,32 +1010,46 @@ static int take_snap(struct sched_snap *s, int late) {
     char stat[64];
     struct timespec ts;
     s->tns_len = read_proc(TIMENS_PATH, s->tns, sizeof(s->tns));
-    for (int tries = 0; tries < 3; tries++) {
+    int state = SNAP_MOVED;
+    for (int tries = 0; tries < SNAP_TRIES; tries++) {
         if ((!late && !cpu_us(&s->cpu_us)) || !read_schedstat(a) || clock_gettime(CLOCK_MONOTONIC_RAW, &ts) != 0 ||
             (late && read_proc("/proc/self/stat", stat, sizeof(stat)) <= 0) || !read_schedstat(b)) {
-            return 0;
+            return SNAP_UNREAD;
         }
-        if (a[1] == b[1] && a[2] == b[2]) {
+        if (b[2] == 0) { /* `0 0 0`: this kernel does not account */
+            return SNAP_UNREAD;
+        }
+        if (a[0] == 0 || b[0] == 0) { /* not folded in yet: the next reading may be */
+            state = SNAP_UNREAD;
+        } else if (a[1] == b[1] && a[2] == b[2]) {
             s->run = late ? b[0] : a[0];
             s->runq = a[1];
             s->at = (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
-            return 1;
+            return SNAP_OK;
         }
     }
-    return 0;
+    return state;
 }
 
-/* END's ` run_ns= runq_ns= span_ns=` over this image and ` life_runq_ns=` since the fork, or "" unless the leader's
+/* END's ` run_ns= runq_ns= span_ns=` over this image and ` life_runq_ns=` since the fork, or ` sched=<why not>` unless the leader's
  * CPU since the fork is the group's (no other thread worked, in an earlier image either) and the clock's time namespace never moved. */
 static void format_sched(char *buf, size_t size) {
     static struct sched_snap now; /* off a small signal stack, as write_trace_line's line */
     int saved = errno;
     buf[0] = '\0';
-    int ok = __atomic_load_n(&g_began_ok, __ATOMIC_ACQUIRE) && take_snap(&now, 0);
+    int state = __atomic_load_n(&g_began_ok, __ATOMIC_ACQUIRE);
+    if (state == SNAP_OK) {
+        state = take_snap(&now, 0);
+    }
     errno = saved;
-    if (!ok || now.run < g_began.run || now.runq < g_began.runq || now.at < g_began.at ||
+    if (state != SNAP_OK) {
+        put(buf, size, " sched=%s", state == SNAP_MOVED ? "moved" : "unread");
+        return;
+    }
+    if (now.run < g_began.run || now.runq < g_began.runq || now.at < g_began.at ||
         now.tns_len != g_began.tns_len || !same_text(now.tns, g_began.tns) ||
         now.cpu_us * 1000 > (int64_t)now.run + SCHED_SLACK_NS) {
+        put(buf, size, " sched=other");
         return;
     }
     int n = put(buf, size,
@@ -1102,21 +1242,20 @@ static void release_signals(const struct held_signals *h) {
  * process on this storage. A trap's handler has SIGSYS blocked, and one more trap would end the program; with SA_NODEFER it
  * goes one deeper. */
 static int enter_block(struct held_signals *h, char *at) {
-    struct in_block here = {.at = at != NULL ? at : (char *)h, .level = 1}, was = {t_in_block.at, t_in_block.level};
+    struct in_block here = {.at = at != NULL ? at : (char *)h, .level = 1};
     uint64_t mask = ~(uint64_t)0; /* the kernel's own never has SIGKILL's bit: a handler that says 0 filled in nothing */
-    int above = here.at >= was.at, found = was.at != NULL;
-    int judged = at != NULL && found;
-    h->outer = was;
-    if (judged && (asking(at) || (!above && (here.level = was.level + 1) > 2))) {
+    h->outer = (struct in_block){t_in_block.at, t_in_block.level};
+    int found = h->outer.at != NULL, judged = at != NULL && found;
+    if (judged && (here.level = deeper(&t_in_block, &h->outer, at)) == 0) {
         return 0;
     }
     set_block(&(struct in_block){here.at, AT_THE_MASK}); /* before any call a filter may trap */
     int answered = syscall(SYS_rt_sigprocmask, SIG_BLOCK, NULL, &mask, sizeof(mask)) == 0 && (mask >> (SIGKILL - 1) & 1) == 0;
-    if (judged && (!answered || (mask >> (SIGSYS - 1) & 1) != 0)) {
-        set_block(&was);
+    if (at != NULL && (judged ? !answered || HOLDS_SIGSYS(mask) : answered && HOLDS_SIGSYS(mask) && traps_again(at, A_WINDOW))) {
+        set_block(&h->outer);
         return 0;
     }
-    if (found && above) { /* past a jump, or on an alternate stack over a block that goes on */
+    if (found && here.at >= h->outer.at) { /* past a jump, or a block that goes on: its own trap's handler may go one deeper */
         h->outer.level = 1;
     }
     if (answered) { /* else a handler in this block asks nothing: it would be the second trap */
@@ -1348,6 +1487,8 @@ static void lost_without_a_call(void) {
     COUNT(*(w != NULL ? &w->dropped : &g_unplaced));
     if (g_seen != NULL) {
         seen(REFUSED_UNSAID, 1);
+    } else if (g_family != NULL) {
+        __atomic_store_n(&g_family->unsaid, 1, __ATOMIC_RELEASE);
     }
 }
 
@@ -1439,7 +1580,8 @@ static int write_lines(const struct held_signals *h, struct window *w, int snaps
     /* One reading of the counters, said and recorded alike: another thread's open after it stays pending. */
     unsigned said[3] = {w->dropped, w->relative, w->dirfd};
     /* The first header promises a path that never comes: the reader counts one block of this element cut short. */
-    int refused = (g_seen == NULL || !seen(REFUSED_SAID, 0)) && ((g_seen != NULL && seen(REFUSED_UNSAID, 0)) || refused_file(0));
+    int unsaid = g_family != NULL && __atomic_exchange_n(&g_family->unsaid, 0, __ATOMIC_ACQ_REL);
+    int refused = unsaid || ((g_seen == NULL || !seen(REFUSED_SAID, 0)) && ((g_seen != NULL && seen(REFUSED_UNSAID, 0)) || refused_file(0)));
     const char *element = g_element ? g_element : "unknown", *inv = g_invocation ? g_invocation : "none";
     char pid[40], count[24], rest[112]; /* small, for a small signal stack; the names go out from where they are */
     int pid_len = put(pid, sizeof(pid), "OPENS pid=%d element=", (int)w->pid);
@@ -1484,6 +1626,9 @@ static int write_lines(const struct held_signals *h, struct window *w, int snaps
         }
     } else if (written <= 0) { /* a short one is a cut the reader sees */
         refused_file(1);
+        if (unsaid) {
+            __atomic_store_n(&g_family->unsaid, 1, __ATOMIC_RELEASE);
+        }
     }
     if (copied) {
         __atomic_store_n(&g_sent_taken, 0, __ATOMIC_RELEASE);
@@ -1772,6 +1917,10 @@ static void leave_window(void) {
     }
     int saved = errno;
     if (window() == NULL && __atomic_load_n(&g_unplaced, __ATOMIC_RELAXED) != 0) { /* its count is all this child has */
+        if (traps_again((char *)&saved, A_WINDOW)) {
+            lost_without_a_call();
+            return;
+        }
         place_window((char *)&saved);
     }
     struct window *w = window();
@@ -1781,6 +1930,10 @@ static void leave_window(void) {
         if (ns == 1) {
             __atomic_fetch_add(&w->left, 1, __ATOMIC_SEQ_CST); /* before the write: who opens later writes it itself */
             int out = !opens_pending(w);
+            if (!out && traps_again((char *)&saved, A_WINDOW)) {
+                lost_without_a_call();
+                out = 1;
+            }
             if (!out) {
                 out = write_out(w, NULL);
             }
@@ -1788,7 +1941,12 @@ static void leave_window(void) {
                 write_snapshot(w); /* another thread's, and it may die with the process before it writes */
             }
         } else if (opens_pending(w) && (ns == 0 || ((g_slot != NULL || self == g_settled) && owner_gone(w)))) {
-            write_snapshot(w); /* the owner unconfirmed, or installed here and its owner gone: nothing emptied */
+            /* the owner unconfirmed, or installed here and its owner gone: nothing emptied */
+            if (traps_again((char *)&saved, A_WINDOW)) {
+                lost_without_a_call();
+            } else {
+                write_snapshot(w);
+            }
         }
     }
     errno = saved;
@@ -1858,7 +2016,7 @@ int pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)
 /* A vfork child that leaves without exec hands its window back too; a raw exit_group, since dlsym takes locks the
  * parent's other threads may hold. */
 void _exit(int status) {
-    if (g_trace_log != NULL && is_mine(MARK_PROCESS, g_pid) && !t_exiting++) {
+    if (g_trace_log != NULL && is_mine(MARK_PROCESS, g_pid) && !traps_again((char *)&status, AN_END) && !t_exiting++) {
         if (!__atomic_load_n(&g_threaded, __ATOMIC_ACQUIRE) && alone()) {
             write_end(1);
         } else {
@@ -2038,8 +2196,62 @@ static int pidns_of(const struct window *w) {
     return mine == w->pidns ? 1 : mine == 0 || w->pidns == 0 ? 0 : -1;
 }
 
+extern struct r_debug _r_debug __attribute__((weak)); /* glibc's list of what is loaded; musl has none by this name */
+
+/* Whether the hook's `dlsym` is libc's: one of a program's or another preload's may not be ready in a constructor. The list
+ * is read where the loader, mapped at `loader`, holds it: a program may own that name too. */
+static int dlsym_is_libcs(uintptr_t loader) {
+    const struct link_map *in = NULL;
+    int its_own = loader != 0 && (uintptr_t)&_r_debug > loader && (uintptr_t)&_r_debug - loader < 1 << 20 &&
+                  _r_debug.r_ldbase == loader;
+    for (const struct link_map *m = its_own ? _r_debug.r_map : NULL; m != NULL; m = m->l_next) {
+        if (m->l_addr <= (uintptr_t)dlsym && (in == NULL || m->l_addr > in->l_addr)) {
+            in = m;
+        }
+    }
+    const char *name = in != NULL && in->l_name != NULL ? in->l_name : "";
+    for (const char *p = name; *p != '\0'; p++) {
+        name = *p == '/' ? p + 1 : name;
+    }
+    return same_text(name, "libc.so.6") || same_text(name, "libdl.so.2");
+}
+
+/* UX-3101: `dlsym` takes the loader's lock, which two processes on one thread-local storage own alike: every name is
+ * looked up before the program runs. `execveat` and `pthread_create` are not in every libc, and a miss allocates. */
+static void resolve_all(void) {
+    int saved = errno;
+    unsigned long told[64] = {0}; /* pairs: what the kernel told the program at its start */
+    uintptr_t loader = 0;
+    long n = read_proc("/proc/self/auxv", (char *)told, sizeof(told));
+    for (long i = 0; i + 1 < n / (long)sizeof(told[0]); i += 2) {
+        if (told[i] == 7) { /* AT_BASE */
+            loader = told[i + 1];
+        } else if (told[i] == 31) { /* AT_EXECFN */
+            g_stack_top = told[i + 1];
+        }
+    }
+    errno = saved;
+    if (!dlsym_is_libcs(loader)) {
+        return;
+    }
+    g_real_open = (open_fn)resolve("open");
+    g_real_open64 = (open_fn)resolve("open64");
+    g_real_openat = (openat_fn)resolve("openat");
+    g_real_openat64 = (openat_fn)resolve("openat64");
+    g_real_fork = (fork_fn)resolve("fork");
+    g_real_daemon = (daemon_fn)resolve("daemon");
+    g_real_execve = (execve_fn)resolve("execve");
+    g_real_execv = (execv_fn)resolve("execv");
+    g_real_execvp = (execv_fn)resolve("execvp");
+    g_real_execvpe = (execve_fn)resolve("execvpe");
+    g_real_fexecve = (fexecve_fn)resolve("fexecve");
+}
+
 __attribute__((constructor)) static void bst_trace_start(void) {
     g_trace_log = getenv("BST_TRACE_LOG");
+    if (g_trace_log != NULL) {
+        resolve_all();
+    }
     g_element = getenv("BST_TRACE_ELEMENT");
     g_invocation = getenv("BST_TRACE_INVOCATION");
     /* Non-empty, not merely set: `BST_TRACE_OPENS=` in an env block is
@@ -2049,6 +2261,11 @@ __attribute__((constructor)) static void bst_trace_start(void) {
     if (g_record_opens && g_trace_log != NULL) {
         int saved = errno;
         map_seen_table(getenv("BST_TRACE_OPENS_SEEN"), getenv("BST_TRACE_OPENS_REFUSED"));
+        void *page = mmap(NULL, sizeof(*g_family), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+        if (page != MAP_FAILED) {
+            g_family = page;
+            g_family->patience = 10000 * OPEN_TRIES;
+        }
         errno = saved;
     }
     g_pid = getpid();
@@ -2091,7 +2308,8 @@ __attribute__((constructor)) static void bst_trace_start(void) {
 }
 
 __attribute__((destructor)) static void bst_trace_end(void) {
-    if (g_trace_log != NULL && is_mine(MARK_PROCESS, g_pid) && !t_exiting++) { /* UX-1620: a fork child that exits writes no END */
+    /* UX-1620: a fork child that exits writes no END */
+    if (g_trace_log != NULL && is_mine(MARK_PROCESS, g_pid) && !traps_again((char *)__builtin_frame_address(0), AN_END) && !t_exiting++) {
         /* not pid 1: a CLONE_VM|CLONE_NEWPID child, pid 1 too, would write its parent's words */
         write_end(!__atomic_load_n(&g_threaded, __ATOMIC_ACQUIRE) && g_pid != 1 && one_thread());
     }

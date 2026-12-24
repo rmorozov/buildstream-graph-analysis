@@ -587,6 +587,28 @@ def _books_beside(invocation_log_path: Optional[str], diagnostics_path: Optional
     return [invocation_log_path, diagnostics_path, *beside]
 
 
+def _run_files(run_dir: Optional[str]) -> list:
+    """UX-3020: the files an extraction writes in `run_dir`."""
+    from .bst_extract_run import RUN_FILES
+
+    return [os.path.join(run_dir, name) for name in RUN_FILES] if run_dir else []
+
+
+@contextlib.contextmanager
+def _whole_run_or_none(run_dir: str):
+    """UX-3020: an extraction that did not end leaves none of its files, and no directory that it made."""
+    was_there = os.path.isdir(run_dir)
+    try:
+        yield
+    except BaseException:
+        for path in _run_files(run_dir):
+            _discard(path)
+        with contextlib.suppress(OSError):
+            if not was_there:
+                os.rmdir(run_dir)
+        raise
+
+
 @contextlib.contextmanager
 def _claimed(owner, raw_log_path: str, books: list):
     """The last step before the build: a signal seen by now starts none, and from here no row at a named path is an earlier
@@ -3556,6 +3578,7 @@ def run_traced_build(
     model=None,
     show_beside: Optional[ShowBeside] = None,
     lost_books: Optional[list] = None,
+    run_dir: Optional[str] = None,
 ) -> int:
     """Run cmd (a real `bst` invocation) with the bwrap shim + LD_PRELOAD
     hook active, writing raw START/END lines to raw_log_path. Returns
@@ -3573,6 +3596,7 @@ def run_traced_build(
     behavior exactly, unchanged.
 
     `lost_books` (UX-1827), when given, takes `(target, error)` per teardown write that failed.
+    `run_dir` (UX-3020): where the caller extracts this build's run; an earlier one's files there go with the books.
 
     `jobserver` (UX-679): a GNU jobserver's token count (its ceiling,
     the pool's capacity), or `None` for off. When given, a FIFO is
@@ -4042,7 +4066,7 @@ def run_traced_build(
         if wrapped_log_path is not None and direct and not _special(wrapped_log_path):
             husks.check(wrapped_log_path)  # refused before any wait
         books = [argv_log_path, jobserver_ledger_path, jobserver_status_path, broker_status_path]
-        books += _books_beside(invocation_log_path, diagnostics_path)
+        books += _books_beside(invocation_log_path, diagnostics_path) + _run_files(run_dir)
         try:
             sensors.enter_context(_model_sensors(model, bind_dir))
             with Pool(pool_spec) as pool:
@@ -12943,7 +12967,8 @@ def format_post_build_interrupt(
         lines.append("")
         lines.append("  Already on disk:")
         lines.extend(f"    {name}: {path}" for name, path in kept)
-    if run_dir and not os.path.isdir(run_dir) and wrapped_log_path and os.path.exists(wrapped_log_path) and project_dir:
+    whole = all(map(os.path.isfile, _run_files(run_dir)))
+    if run_dir and not whole and wrapped_log_path and os.path.exists(wrapped_log_path) and project_dir:
         lines += [
             "",
             "  The run directory was not extracted. Nothing needs rebuilding -",
@@ -12959,7 +12984,7 @@ def format_post_build_interrupt(
                 "  reads as a complete build, and every figure in it would be presented",
                 "  as a measurement of one.",
             ]
-    elif run_dir and os.path.isdir(run_dir):
+    elif run_dir and whole:
         lines += ["", f"  The run directory is complete: {run_dir}"]
     return "\n".join(lines)
 
@@ -13571,6 +13596,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 model=model,
                 show_beside=beside,
                 lost_books=lost_books,
+                run_dir=args.run_dir,
             )
         except CaptureInterrupted as stop:
             if stop.kept is not None:
@@ -13793,18 +13819,19 @@ def main(argv: Optional[list[str]] = None) -> int:
                         # baseline to compare this build's own fingerprint
                         # against. Absent for a direct-tracer invocation,
                         # same as the jobserver mode above.
-                        extract_run(
-                            args.project_dir,
-                            wrapped_log_path,
-                            args.run_dir,
-                            log_format="wrapped",
-                            interrupted=interrupted or stopped,
-                            jobserver=_jobserver_block(report),
-                            cache_key_set=cache_key_set,
-                            bst_global_options=_bst_global_options(cmd)[0],
-                            command_targets=_cmd_targets(cmd),
-                            baseline_run_dir=os.environ.get("BGA_BASELINE_RUN_DIR"),
-                        )
+                        with _whole_run_or_none(args.run_dir):
+                            extract_run(
+                                args.project_dir,
+                                wrapped_log_path,
+                                args.run_dir,
+                                log_format="wrapped",
+                                interrupted=interrupted or stopped,
+                                jobserver=_jobserver_block(report),
+                                cache_key_set=cache_key_set,
+                                bst_global_options=_bst_global_options(cmd)[0],
+                                command_targets=_cmd_targets(cmd),
+                                baseline_run_dir=os.environ.get("BGA_BASELINE_RUN_DIR"),
+                            )
                     except Exception as exc:
                         print(f"Warning: could not extract a run directory into {args.run_dir}: {exc}", file=sys.stderr)
                         if getattr(exc, "errno", None) in (errno.ENOSPC, errno.EDQUOT):

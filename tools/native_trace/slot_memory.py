@@ -79,9 +79,9 @@ class SlotMemory:
     """The jobs past `FLOOR_KB`, one record at a time."""
 
     def __init__(self):
-        self.jobs: Counter = Counter()  # (size, whether that is a bound, binary)
-        #: (process, start, end, parent, binary), "" for no job, and an open end for one never seen to end
-        self.unsized: list[tuple[int, float, float, int, str]] = []
+        self.jobs: Counter = Counter()  # (size, whether that is a bound, binary, element)
+        #: (process, start, end, parent, binary, element), a binary of "" for no job, and an open end for one never seen to end
+        self.unsized: list[tuple[int, float, float, int, str, str]] = []
         # every process with a size, 24 bytes each: a pid alone may be used twice
         self.sized, self.starts, self.ends = array("q"), array("d"), array("d")
         self.held: dict[int, Optional[int]] = {}  # ... and what its children held, by place: past the floor, or unread
@@ -95,10 +95,11 @@ class SlotMemory:
         if size is None:
             # `src=self` is bga-token's own END: a small helper, though the link it ran is its child
             name = "" if record.get("end_source") == "self" else name
-            self.unsized.append((process, start, end, sandbox | (record.get("ppid") or 0), name))
+            element = record.get("element") or ""
+            self.unsized.append((process, start, end, sandbox | (record.get("ppid") or 0), name, element))
             return
         if size > FLOOR_KB:
-            self.jobs[_step(size), False, name] += 1
+            self.jobs[_step(size), False, name, record.get("element") or ""] += 1
         # a reaper's END holds the children in the one figure (UX-3044)
         children = size if record.get("end_source") == "reap" else record.get("children_max_rss_kb")
         if children is None or children > FLOOR_KB:
@@ -121,23 +122,37 @@ class SlotMemory:
         for place, process in enumerate(self.sized):
             if process in lives.of:
                 lives.of[process].append((self.starts[place], self.ends[place], self.held.get(place, 0), -1))
-        for process, start, end, parent, _name in self.unsized:
+        for process, start, end, parent, _name, _element in self.unsized:
             if process in lives.of:
                 lives.of[process].append((start, end, None, parent))
         lives.sort()
-        for _process, start, _end, parent, name in (row for row in self.unsized if row[4]):
+        for _process, start, _end, parent, name, element in (row for row in self.unsized if row[4]):
             children = lives.held(parent, start)
             if children is None:
                 unknown.add(name)
             elif children:
-                jobs[_step(children), True, name] += 1
+                jobs[_step(children), True, name, element] += 1
         return jobs, unknown
 
     def report_keys(self) -> dict:
-        """Largest first, a measured size before a bound."""
-        jobs, unknown = self._bounded()
+        """Largest first, a measured size before a bound; UX-3042: beside them each element's `[size, jobs]`."""
+        each, unknown = self._bounded()
+        jobs: Counter = Counter()
+        elements: dict[str, Counter] = {}
+        for (size, bound, binary, element), count in each.items():
+            jobs[size, bound, binary] += count
+            elements.setdefault(element, Counter())[size] += count
         rows = [
             {"size_kb": size, "at_most": bound, "binary": binary, "jobs": count}
             for (size, bound, binary), count in sorted(jobs.items(), key=lambda item: (-item[0][0], item[0][1:]))
         ]
-        return {"job_sizes": rows, "unsized_binaries": sorted(unknown)} if rows else {}
+        by_element = {
+            name: [list(row) for row in sorted(sizes.items(), reverse=True)] for name, sizes in elements.items()
+        }
+        if not rows and not unknown:
+            return {}
+        return {
+            "job_sizes": rows,
+            "unsized_binaries": sorted(unknown),
+            "element_job_sizes": dict(sorted(by_element.items())),
+        }

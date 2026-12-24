@@ -378,6 +378,8 @@ jobserver: off -> auto (4)                            # the compare header names
 | `--jobserver auto\|N\|off` | Cap sandbox concurrency for this capture (default `off`) |
 | `--jobserver-auth fd\|fifo\|auto` | The `--jobserver-auth` style forwarded to the tracer (default `auto`), as `bga capture run --jobserver-auth` (`UX-841`, `UX-875`); unused when `--jobserver` is off |
 | `--plan @prev\|@last\|PATH` | Bias the jobserver by a prior run's own slack; needs `--jobserver auto\|N` |
+| `--bst-patch jobserver` | As `bga capture run`'s ([the jobserver guide](jobserver.md#buildstreams-builders-through-the-patch)) |
+| `--jobserver-fit` | Size the patched pool from this command's own earlier snapshots ([below](#a-pool-sized-from-earlier-snapshots-ux-3042)); off by default, needs `--bst-patch jobserver` |
 | `--jobserver-auth-override`, `--lto-cap`, `--wrapper-dir`, `--wrapper-dir-mode` | As `bga capture run`'s ([in full](#what-each-flag-does-in-full)): set into the capture's environment by `bga.cli.apply_capture_env_flags`, the code `capture run` runs (`UX-1302`) |
 | `prune --keep N` / `--older-than DAYS` / `--max-store SIZE` | Delete old snapshots; `--dry-run` says what would go |
 | `--prune` | The flag form of the same deletion; needs `--keep`, `--older-than` and/or `--max-store`, and `--keep`, `--older-than`, `--max-store` and `--dry-run` read as "with `--prune`" |
@@ -390,6 +392,20 @@ own `--jobserver`. `--jobserver-pool`, `--jobserver-capacity`,
 `--argv-log`, `--invocation-log`, `--no-invocation-log` and `--json` it
 does not take, so a snapshot's capture runs their defaults (a `dynamic`
 pool among them): use `bga capture run` to set one.
+
+#### A pool sized from earlier snapshots (`UX-3042`)
+
+`bga snapshot --jobserver auto --bst-patch jobserver --jobserver-fit -- bst build all.bst` reads the snapshots of the same command in
+`.bga/runs/`, back to the last full build and at least 20 (100 at most), and gives the pool, as its ceiling, the number of jobs that fit in the memory
+free now, whichever of the known jobs meet: the count `slot-memory` advises (`UX-3041`), without typing it. One line on stderr says what
+was read and what it gave.
+
+- A full build is one that finished with nothing cached, has a memory size for every large job, and whose trace was read whole with its
+  elements told apart. With none, the pool is as without the flag and the line says why. Every other snapshot can only add: for each
+  element, its largest jobs in any count. A snapshot whose files are damaged is passed over.
+- A job larger than all the memory free is left out, since no pool holds it, and the line names it. The ceiling is at least 1.
+- An incremental build gets the ceiling of the full one, since which elements it will build is not known: it can be slower than it need be.
+- The flag only ever lowers the ceiling. A job larger than any before is met by the pool's own memory limit, as without the flag.
 
 `bga snapshot` exits with **the wrapped build's own exit code**. A
 failed build is not a successful snapshot; equally, a comparison verdict

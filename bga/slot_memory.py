@@ -6,6 +6,8 @@ gate cannot hold the pool to it before the largest job was seen. The slot size b
 it saw that job, keeps the pool there (`UX-2667`'s sum).
 """
 
+import itertools
+from collections.abc import Iterable
 from typing import Optional
 
 from .units import GIB, KIB
@@ -53,3 +55,26 @@ def advise(rows: list[dict], memory_bytes: Optional[int], slots: Optional[int]) 
         "largest_binary_jobs": sum(row["jobs"] for row in rows if row["binary"] == binary),
         "jobs_that_fit_with_one_of_it": min(slots, 1 + _fit(others, memory_bytes - largest)),
     }
+
+
+def remembered(captures: Iterable[dict], slots: int) -> dict[str, list[int]]:
+    """UX-3042: each element's `slots` largest jobs in KiB, its n-th the largest n-th of any capture.
+
+    So a capture in which the element was cached, cut short or compiled remotely takes nothing from it, and one built
+    many times is counted once. No pool runs more than `slots` jobs, so no more of an element's are kept.
+    """
+    most: dict[str, list[int]] = {}
+    for sizes in captures:
+        for element, rows in sizes.items():
+            jobs = itertools.islice(itertools.chain.from_iterable(itertools.repeat(size, n) for size, n in rows), slots)
+            pairs = itertools.zip_longest(most.get(element, ()), jobs, fillvalue=0)
+            most[element] = [max(pair) for pair in pairs]
+    return most
+
+
+def ceiling(jobs: dict[str, list[int]], memory_bytes: int, slots: int) -> tuple[int, list[tuple[int, str]]]:
+    """UX-3042: how many of `remembered`'s jobs fit together, at least one, and its jobs that no pool can hold, set aside."""
+    each = sorted(((size * KIB, element) for element, sizes in jobs.items() for size in sizes), reverse=True)
+    past = [(size, element) for size, element in each if size - size // 16 > memory_bytes]  # a size is rounded up
+    fit = _fit([(size, 1) for size, _element in each[len(past) :]], int(memory_bytes * (1 - RESERVE)))
+    return max(1, min(slots, fit)), past

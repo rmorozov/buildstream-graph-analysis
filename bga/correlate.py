@@ -1630,6 +1630,15 @@ def resource_profile(native_report: dict) -> dict:
     peaks = [entry.get("peak_rss_kb") for entry in per_element.values() if entry.get("peak_rss_kb")]
     if peaks:
         profile["peak_rss_bytes"] = kb_to_bytes(max(peaks))
+    if peaks:  # UX-3042: `{}` for a build with no job past the floor, no key for a capture that never looked
+        memory = native_report["peak_memory"]
+        profile["element_job_sizes"] = memory.get("element_job_sizes") or {}
+        profile["unsized_binaries"] = memory.get("unsized_binaries") or []
+        profile["job_sizes_whole"] = not (
+            native_report.get("lost_records")
+            or (native_report.get("unreadable") or {}).get("trace_lines")
+            or not all(element.endswith(".bst") for element in profile["element_job_sizes"])  # several under one tag
+        )
     return profile
 
 

@@ -118,6 +118,12 @@ pseudonym that spells a real name by chance is drawn again instead of refusing t
 refuses a capture that measured 1430 (`UX-2718`). A capture with a `notparallel` element whose processes overlap exports
 too (`UX-2840`).
 
+A capture opens where it is: every command that reads one takes a snapshot folder, its `run/` or a bundle file, with
+no project beside it, and `bga timeline` takes the `run/` folder too (`UX-3310`). `bga --help` lists the commands by
+what they need (`UX-3311`), each command's `--help` opens with a `Needs:` line, and `bga snapshot --help` groups its
+switches into those that record, those that change the build and those that run none (`UX-3312`). The README says what
+you can run with what you have (`UX-3313`).
+
 On a build whose slots set the wall, savings are replayed at its own builders: `bga analyze` names the elements
 worth most to shorten that way instead of by blast radius, and `bga whatif` and the page print that figure first
 (`UX-2841`). The first action no longer promises a wall below the CPU this build used over its cores (`UX-2842`).
@@ -186,6 +192,8 @@ read that is still lost marks the element untrusted (`UX-3010`, `UX-3011`). `bga
 allow (`UX-3013`), and a relative open needs far less of a small signal stack (`UX-3012`).
 Paths that threads open at once are all logged (`UX-3003`), so a dependency only a multi-threaded linker reads is no longer called unused.
 
+A traced step no longer hangs when two processes made by a raw `clone` on one storage open their first files at once (`UX-3101`). A process whose wait for a CPU was not read says why in the raw log, `sched=` (`UX-3084`).
+
 On a served page, "What rebuilds if I touch this?" draws 25 elements at a time, nearest first, where an include that
 reaches most of a project drew them all (`UX-2940`).
 
@@ -198,6 +206,23 @@ build leaves the earlier capture's files as they were (`UX-2802`, `UX-2803`).
 
 A run whose `buildbox-casd` was slow to stop can be exported with `--anonymize`: the bundle refused the name of that phase
 (`UX-3085`).
+
+`bga snapshot --fresh-cache` captures with an empty cache, and the measure-again steps of a full run carry it, with
+the recorded `bst` options, `--jobserver` and `--jobserver-fit`, so the pair they make is one `bga compare` accepts (`UX-3223`). A
+`run_mode` refusal names the stored run that pairs, or says why none does, and a stamp written without its `@`
+resolves (`UX-3224`). `bga analyze` leads `Next:` with `correlate` where dropping never-read build edges would save
+more than any figure the block states (`UX-3220`). `bga snapshot --help` states the trace flags' defaults
+(`UX-3225`), and the report no longer says a run has no CPU accounting where it prints `LB_cpu` (`UX-3228`).
+
+`bga whatif` and `bga correlate` agree on what they print for the same change. With `--element` and `--drop-edge`
+together, no "0 ms wall" refusal and a `Together:` line (`UX-3229`); where a drop prunes elements, the figure with them
+all still built beside it, `correlate`'s own (`UX-3222`); where a drop saves nothing, the one further fix that makes it
+pay, or that the one probed does not (`UX-3227`). `correlate` prints the `bga whatif --drop-edge` command for its
+restructuring (`UX-3221`), and labels the worth beside `remove notparallel` an upper bound, with the element's CPU over
+the host's cores (`UX-3226`). An hour-long figure in `whatif`'s edge answer reads `2 h 52 min`, not `2.87 h`.
+`correlate`'s restructuring replay, and the `analyze` step that leads with it, now move the edges to runtime-depends
+under `whatif`'s gates, where they waited on build edges alone: printed figures can change on a graph with runtime
+dependencies, or where a build behind a moved edge's successor waits for its predecessor only through it.
 
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1

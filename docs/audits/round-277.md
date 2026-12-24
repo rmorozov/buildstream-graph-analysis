@@ -67,4 +67,4 @@ $ python3 docs/audits/data/round-277-late-token/late.py TREE 2000 VERSION
 | general-purpose | sonnet-5-6 | unknown | UX-2900 | review 62: five statements fixed | 164k | 29 | 4.4 m | $0.78 |
 | general-purpose | sonnet-5-6 | unknown | UX-2758 | review 63: five statements fixed | 188k | 27 | 3.3 m | $0.89 |
 | general-purpose | sonnet-5-6 | unknown | UX-2667 | review 64: five statements fixed, one added | 168k | 28 | 6.7 m | $0.83 |
-| session | opus-5-6 | unknown | UX-3080 | twelve pull requests merged, seven rows filed, two closed; read at 02:05Z | 618k | 489 | 437.6 m | $20.46 |
+| session | opus-5-6 | unknown | UX-3080 | 20 pull requests merged, seven rows filed, two closed; read at 05:54Z | 885k | 697 | 670.3 m | $28.91 |

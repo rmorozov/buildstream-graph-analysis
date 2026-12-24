@@ -366,6 +366,10 @@ starts `bst` in the interpreter its own console script names, through `tools/job
 disk changes: not the wheel, not the project, not a cache key. `--bst-patch` is off by default and stock `bst`
 runs without it, as does every `bst show` and `bst artifact log` that `bga` itself runs.
 
+Where not all of a full build's jobs fit in memory, `bga analyze --plane2` says how many do, and the flags that hold
+the pool to it (`slot-memory`, `UX-3041`); `bga snapshot --jobserver-fit` sets that number itself from earlier
+snapshots ([`cli.md`](cli.md#a-pool-sized-from-earlier-snapshots-ux-3042), `UX-3042`).
+
 Use it when `bst --builders N` and the pool's `max-jobs` multiply: unpatched, `N` builders each run `max-jobs`
 compile jobs (up to `N x max-jobs`); patched, one pool caps them all at the ceiling.
 

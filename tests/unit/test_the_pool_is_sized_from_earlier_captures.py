@@ -2,6 +2,7 @@
 
 import json
 import os
+import pathlib
 import random
 
 import pytest
@@ -374,6 +375,8 @@ def test_only_the_flag_reads_the_history(project, captured, capsys):
     _run(project, *patched)
     assert captured.pop() == ("32", "31") and "fit" not in capsys.readouterr().err
     _run(project, *patched, "--jobserver-fit")
+    context = max(pathlib.Path(project, ".bga", "runs").iterdir()) / "capture-context.txt"
+    assert "\njobserver_fit: yes\n" in context.read_text(encoding="utf-8"), "the measure-again step reads it (UX-3223)"
     assert captured.pop() == ("29", "28") and "--jobserver-fit: 29 of 32 jobs" in capsys.readouterr().err
     _run(project, "--jobserver", "8", "--bst-patch", "jobserver", "--jobserver-fit")
     assert captured.pop() == ("8", "7")

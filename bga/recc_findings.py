@@ -137,8 +137,11 @@ def recc_cache_worth_finding(report: dict) -> list[dict]:
     if unpriced:
         step = "Price the hits: give `bga capture report --recc-price-from` the report of a build that compiled them."
     if failed:
-        title = f"{failed:,} of {plural(lookups, 'recc cache lookup')} failed, neither hit nor miss: no cache answered"
+        where = f" at {' and '.join(server['addresses'])}" if server else ""
+        title = f"{failed:,} of {plural(lookups, 'recc cache lookup')} failed, neither hit nor miss: no cache answered{where}"
         step = "Check the cache server and the one behind it: `bga doctor` connects to each one BuildStream names."
+        if not server:
+            step = "No cache server is configured: read buildbox-casd's own errors in BuildStream's log directory."
     if stall_ms:
         waited = f"{plural(server['stalled_compiles'], 'compile')} waited {qty.duration(1000 * stall_ms)}"
         title = f"Nothing compiled while {waited} for the cache at {' and '.join(server['addresses'])}"

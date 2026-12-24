@@ -1,5 +1,6 @@
 """UX-3273, UX-3274: the watch beside a build with a cache server, and its silence without one."""
 
+import ast
 import json
 import os
 import subprocess
@@ -8,6 +9,7 @@ import time
 
 import pytest
 
+from tools import bst_native_build_tracer as tracer
 from tools import cache_watch
 
 CONF = "cache:\n  storage-service:\n    url: http://ci:secret@cache:9092\n"
@@ -58,6 +60,12 @@ def test_a_build_that_uses_a_core_is_not_waiting_whatever_it_runs(looks, busy):
     for now in range(0, 12):
         looks.look({**TREE, 12: P(busy, 2, 0, now * TICKS)}, float(now))
     assert looks.said == [] and looks.stall_s == 0
+
+
+def test_a_recc_that_compiled_waits_from_the_end_of_its_compile(looks):
+    for now in range(0, 9):
+        looks.look({**TREE, **({12: P("gcc", 10), 13: P("gcc", 11)} if now < 7 else {})}, float(now))
+    assert looks.said == [] and looks.stall_s == 1.0
 
 
 def test_the_cpu_of_what_bga_runs_beside_is_not_the_build_s(looks):
@@ -162,6 +170,42 @@ def test_the_results_new_to_the_cache_are_counted_by_name(tmp_path, monkeypatch)
     assert (row["new_results"], row["gone_results"], row["other_builds"]) == (1, 1, 0)
     assert (row["host_rx_bytes"], row["host_tx_bytes"]) == (24, None)
     assert row["addresses"] == ["http://cache:9092"] and "secret" not in json.dumps(row)
+
+
+def test_a_short_wait_is_no_stall(tmp_path):
+    with _watch(tmp_path, CONF) as watch:
+        watch.looks.stall_s, watch.looks.stalled = 3.0, 4
+    row = json.loads((tmp_path / "bind" / "server.json").read_text())
+    assert (row["stall_ms"], row["stalled_compiles"]) == (0, 0)
+
+
+@pytest.mark.parametrize("name", ["results", "interfaces", "processes", "cache_dir"])
+def test_what_the_watch_cannot_read_ends_no_build(tmp_path, monkeypatch, name):
+    def refuse(*_):
+        raise OSError(name)
+
+    monkeypatch.setattr(cache_watch, name, refuse)
+    with _watch(tmp_path, CONF):
+        pass
+
+
+def test_a_capture_watches_the_build_it_runs():
+    source = ast.parse(open(tracer.__file__, encoding="utf-8").read())
+    timed = [
+        [
+            getattr(item.context_expr, "id", getattr(getattr(item.context_expr, "func", None), "attr", ""))
+            for item in node.items
+        ]
+        for node in ast.walk(source)
+        if isinstance(node, ast.With)
+    ]
+    [held] = [names for names in timed if "timed_build" in names]
+    made = [
+        node.targets[0].id
+        for node in ast.walk(source)
+        if isinstance(node, ast.Assign) and ast.unparse(node.value).startswith("cache_watch.Watch(")
+    ]
+    assert len(made) == 1 and made[0] in held
 
 
 def test_an_interface_that_left_took_its_count_with_it():

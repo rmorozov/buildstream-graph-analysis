@@ -55,7 +55,7 @@ def price_from(report: dict, earlier: Optional[dict]) -> None:
     """The unpriced elements of `report` that hit, priced from the compiles an earlier build ran."""
     for name, block in (report.get("recc") or {}).items():
         was = (earlier or {}).get(name)
-        if was and (block.get("metrics") or {}).get("hits") and not block.get("priced_by"):
+        if was and (block.get("metrics") or {}).get("hits") and block.get("avoided_cpu_us") is None:
             block.update(
                 priced(block, was["compile_cpu_us"], was["compile_runs"] * bool(was["compile_cpu_us"]), "earlier")
             )

@@ -1,6 +1,6 @@
 # UX-3274: a cache server that hangs stops the build, with every token held
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the shared cache design, round 287, 2026-12-24 | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the shared cache design, round 287, 2026-12-24 | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_capture_names_the_cache_it_waits_for.py`
 
@@ -80,6 +80,8 @@ Mutations, each red: a compiler under a recc ignored; the build's CPU ignored, o
 other configuration judged; a farm's recc judged; another program's recc judged; the wait counted from the first recc; the
 warning at every look; the password shown; a stall unsaid when recc's metrics are missing; the watch run with no server.
 
-Deviation: it needs `RECC_CACHE_ONLY` in recc's environment, not in a `recc.conf`. The agent's
+Deviation: the Acceptance Test asks one arm to end in time and to name the server. With HAProxy the hang ends after about three seconds, before the
+warning's five, so there the report names it instead: "206 of 257 recc cache lookups failed ... at http://127.0.0.1:32873". The server was
+stopped at 20% of the compiles, about 11 s in, not at 7 s. It needs `RECC_CACHE_ONLY` in recc's environment, not in a `recc.conf`. The agent's
 bazel-remote does not start while the shared server is down or hangs, which the guide says. A server whose `/status` answers while its
 gRPC side hangs is not caught by the health check; the capture still names it.

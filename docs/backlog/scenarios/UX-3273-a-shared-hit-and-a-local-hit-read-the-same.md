@@ -1,6 +1,6 @@
 # UX-3273: a hit from the shared cache and one from this machine read the same
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the shared cache design, round 287, 2026-12-24 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the shared cache design, round 287, 2026-12-24 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_capture_names_the_cache_it_waits_for.py`
 
@@ -73,5 +73,6 @@ BuildStream's own default; another cache read under a wrapper that gives bst its
 at once, two uploads under one name. The last cannot be told, so with several sandboxes that uploaded the figure is `at_least`.
 
 Deviation: new files less uploads and remote runs, not less misses. With the server killed that formula would have read 206 hits from
-a dead server. A second build shorter than a second can be missed; the count then usually does not fit and is unread. "Server" is the
+a dead server. A second build shorter than a second can be missed, and its
+results then count as this one's. "Server" is the
 one BuildStream asks: a hit from the agent's own bazel-remote counts. The bytes leave loopback out.

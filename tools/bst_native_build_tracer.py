@@ -4022,12 +4022,12 @@ def run_traced_build(
         # them would describe this tool rather than the build.
         sampler = HostSampler(host_samples_path) if host_samples_path else contextlib.nullcontext()
         # `UX-893`/`UX-1314`: the per-element half, on the same tick, rooted at the shim's decision rows' host pids.
-        cpu_sampler = (
+        cpus = (
             ElementCpuSampler(cpu_samples_path, captured_decisions, invocations_path=captured_invocations)
             if cpu_samples_path
             else contextlib.nullcontext()
         )
-        daemons = sandbox_daemons.Watch(cpu_sampler, show_beside)  # UX-2440: casd and fuse, outside every element
+        daemons = sandbox_daemons.Watch(cpus, show_beside)  # UX-2440: casd and fuse, outside every element
         sensors = contextlib.ExitStack()  # UX-2273: bound before the Pool opens, released after it closes
         owner.mode = capture_owner.HELD  # UX-1931: from here to the caller, only the named spans raise
         direct = is_bst_command(cmd)
@@ -4063,10 +4063,9 @@ def run_traced_build(
                         _HEAD.append(("show", time.monotonic() - began, "beside"))
                     # a wrapper's own shim holds the locks for the build it records; their wait is neither sampled nor timed
                     locks = sleep_held_off(inhibit and direct, owner)
-                    claimed = _claimed(owner, raw_log_path, books)
-                    server = cache_watch.Watch(project_dir, cmd, env, recc_metrics_dir, _NET_SKIP_PREFIXES)  # UX-3273
-                    took = progress.timed_build()
-                    with head_printed(), locks as lines, claimed, sampler, cpu_sampler, daemons, server, took:
+                    own = _claimed(owner, raw_log_path, books)
+                    net = cache_watch.Watch(project_dir, cmd, env, recc_metrics_dir, _NET_SKIP_PREFIXES)  # UX-3273
+                    with head_printed(), locks as lines, own, sampler, cpus, daemons, net, progress.timed_build():
                         if not direct:
                             # UX-1322: a wrapper; its `bst` shim writes the log of the `bst build` it runs.
                             log = wrapped_log_path or os.path.join(tmp, "wrapped.log")
@@ -4141,7 +4140,7 @@ def run_traced_build(
                         finally:
                             if torn and pool.stopped is not None:
                                 _write_pool_status(pool.stopped, jobserver_status_path, broker_status_path, failed)
-                            for path, series in ((host_samples_path, sampler), (cpu_samples_path, cpu_sampler)):
+                            for path, series in ((host_samples_path, sampler), (cpu_samples_path, cpus)):
                                 if torn and (error := getattr(series, "refused", None)) is not None:  # UX-2684
                                     failed.append((path, error))
                                     if isinstance(error, NotOurs):  # `bga analyze` reads a host series by its place

@@ -9,6 +9,10 @@ a container of 4 vCPUs, 2026-12-24, one run an arm. From the repository's root, 
 
   python3 docs/audits/data/round-297-recc/arms.py OUT $B three far twice alone dead hang none ha-mid ha-start ha-back
 
+   recc's own sums, which `network` equals: OUT/far10/cold-giant.log is the element's log, with every statsd line in it
+     grep -ao 'recc\.query_action_cache:[0-9.]*|ms' FILE | sed 's/.*:\(.*\)|ms/\1/' | awk '{s+=$1}END{print NR,s}'      # 257 6349
+   One machine, no server, against main: same.py HERE MAIN_WORKTREE EMPTY, each `bga capture run` of a warm giant.bst; nothing is printed as different
+
 2. A price for the second machine
 
   bga capture report OUT/second/cold/plane2.json --json --recc-price-from OUT/first/cold/plane2.json

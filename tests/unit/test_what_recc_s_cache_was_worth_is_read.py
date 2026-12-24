@@ -53,7 +53,31 @@ def test_a_lookup_that_failed_is_counted_and_the_wait_is_summed(tmp_path):
     }  # fmt: skip
     finding = _worth(report)
     assert finding["severity"] == "medium" and finding["title"].startswith("3 of 6 recc cache lookups failed")
-    assert "2.7 s in lookups" in finding["detail"][0]
+    assert "2.7 s in lookups" in finding["detail"][0] and "No cache server is configured" in finding["step"]["text"]
+
+
+def test_failed_lookups_name_the_server_they_were_sent_to(tmp_path):
+    finding = _worth(_report(tmp_path, HIT + MISS + FAILED, _miss(100, 1), SERVER))
+    assert finding["title"].endswith("no cache answered at http://cache:9092")
+    assert "bga doctor" in finding["step"]["text"]
+
+
+def test_a_cache_that_cost_more_than_it_saved_says_so(tmp_path):
+    assert "more CPU than it saved" in _worth(_report(tmp_path, HIT + MISS, _hit(100, 1) + _miss(200, 3)))["title"]
+
+
+def test_what_ran_on_a_farm_is_no_shared_hit(tmp_path):
+    remote = (
+        f"recc.query_action_cache:4|ms\nrecc.action_cache_miss:1|c\n{DEPS}recc.execute_remote_with_action_result:9|ms\n"
+    )
+    report = _report(tmp_path, HIT + remote, _hit(100, 1) + _miss(200, 3), SERVER)
+    assert report["recc_server"]["shared_hits"] == 1
+
+
+def test_a_report_from_before_priced_by_keeps_its_own_price():
+    report = {"recc": {EL: {"metrics": {"hits": 1}, "avoided_cpu_us": 5}}}
+    recc_worth.price_from(report, {EL: {"compile_cpu_us": 9, "compile_runs": 1}})
+    assert report["recc"][EL]["avoided_cpu_us"] == 5
 
 
 def test_with_nothing_failed_the_finding_is_information(tmp_path):
@@ -136,6 +160,7 @@ def test_a_failed_lookup_that_was_compiled_and_uploaded_is_no_shared_hit(tmp_pat
 def test_shared_hits_that_cannot_be_told_are_unread_with_the_reason(tmp_path, server, why):
     got = _report(tmp_path, HIT + MISS, _hit(100, 1) + _miss(200, 3), {**SERVER, **server})["recc_server"]
     assert got["shared_hits"] is None and why in got["unread"]
+    assert why in "\n".join(_worth({"recc": {}, "recc_server": {**got, "stall_ms": 9000}})["detail"])
 
 
 def test_without_recc_s_metrics_the_shared_hits_are_unread(tmp_path):

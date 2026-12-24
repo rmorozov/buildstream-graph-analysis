@@ -1,0 +1,48 @@
+# Round 299 - a capture keeps its report on bad input (the tracer's tail)
+
+Run on 2026-12-24 on `claude/project-thread-vn0vtf`, base main `5c050cb6e`, `efd9f3b4d` merged in. Ruslan queued these rows from the backlog overview.
+
+```text
+closed        UX-3087, an odd row in the jobserver's log no longer costs the report
+              UX-3083, the out-of-memory note asks for a signal 9
+              UX-3021, a script's CPU samples outlive a refused wrapped log
+              UX-3022, a script's log path that is a device is refused, not removed
+              UX-3020, a run directory holds this build's files or none
+              UX-2964, no helper thread takes a capture's signal
+              UX-3200, two sandboxes of one shim pid are two in every block
+              UX-3088, what no pid could settle is counted and listed
+filed, open   UX-3430, a sandbox nothing names leaves its element's dependencies "never read"
+              UX-3431, a sandbox with no trace record leaves its tokens to another element
+index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
+```
+
+## What a reader sees
+
+One bad row in the jobserver's log ended a capture with a traceback and no report; it is now left out and counted. Elements built in sandboxes
+that shared a process id get their own names. A capture in which no pid is shared has the same report, byte for byte. No real `bst` was run: the
+builds are the fake one's.
+
+## Checks
+
+- **Breaker**: a design pass, 25 attacks answered in the task files, then the code. First code pass two new Highs, second none, third one: a
+  capture with no Plane 1 log lost its report to the second pass's own fix. All fixed, with a guard.
+- **Verifier**: seven rows conform; `UX-3088` was held on a guard no task file names, and is fixed. Three behaviours had no guard; all have one.
+- **Guard auditor**: 41 guards, one a proxy: the thread sweep matched names. It now ties each thread made to its start.
+- **Mutations**: 82 of 82 red.
+
+## Breaker Lows
+
+- low · `tools/bst_native_build_tracer.py` · signal · a second SIGINT over 1 s after the first, while a refused extraction is cleared, keeps the cut files · `two SIGINTs 1.2 s apart at the extraction`
+- low · `tools/bst_native_build_tracer.py` · ordering · an OPENS block before its sandbox's first START or END goes to the earlier sandbox of its pid, uncounted · `a second sandbox whose first line is OPENS`
+- low · `tools/bst_native_build_tracer.py` · unrun-mode · SIGKILL during a script's build leaves the last build's run files, where a direct build's are gone · `kill -9 <capture>`
+- low · `bga/disclosure.py` · unrun-mode · the policy does not name `binary_cost.<element>.note`, so `disclosure.gaps` refuses the member; pre-existing · `an element whose binary_cost holds only a note`
+
+## Agents
+
+| role | model | effort | task | outcome | tokens | tool calls | wall | cost |
+|---|---|---|---|---|---|---|---|---|
+| breaker | opus-5-6 | high | UX-3200 | design pass over the eight rows | 156k | 31 | 4.4 m | $1.43 |
+| breaker | opus-5-6 | high | UX-3200 | three code passes: two new Highs, none, one | 750k | 57 | 35 m | $6.32 |
+| verifier | opus-5-6 | high | UX-3088 | seven rows conform, one held; three behaviours unguarded | 451k | 40 | 32.2 m | $3.16 |
+| guard-auditor | haiku-5-5 | high | UX-3200 | 41 guards, one a proxy | 131k | 44 | 6.2 m | $0.21 |
+| session | opus-5-6 | unknown | UX-3200 | eight rows closed, two filed | 1119k | 226 | 87.2 m | $19.51 |

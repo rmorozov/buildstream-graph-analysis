@@ -1,8 +1,8 @@
 # UX-3020: an old run directory stays beside this build's report
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 272's breaker, 2026-12-23 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 272's breaker, 2026-12-23 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none yet - `tests/unit/test_a_capture_reports_its_own_build.py` holds the same claim for the other named outputs
+**Guard:** `tests/unit/test_an_old_run_directory_is_not_this_builds.py`
 
 ## Motivation
 
@@ -50,3 +50,44 @@ After a capture, a run directory it names holds this build's files or none of th
 
 A capture whose extraction fails, over an old run directory: no file an extraction writes is left in it, and another file is; a mutation
 that keeps the old ones reddens it (container).
+
+## Outcome (round 299, 2026-12-24) — 🟢 Done
+
+**Premise:** held.
+
+### The gap, measured
+
+```text
+a second build into the same --run-dir, its extraction refused     the last build's graph.json stays, and is read as this one's
+the guard on 5c050cb6e                                               fails at import: no `RUN_FILES` to ask by
+```
+
+### After
+
+```text
+the guard here                                                      20 passed
+the four run files                                                  removed when the build starts; whole after it or none
+a script that runs no build                                         the last run's files stay
+an interrupt after the build                                        calls the directory complete only when all four are there
+```
+
+### Mutations verified red and reverted (12)
+
+| # | mutation | failed |
+|---|---|---|
+| M1 | not cleared before the build | 1 |
+| M2 | a partial extraction kept | 1 |
+| M3 | the books without the run files | 4 |
+| M4 | one file short is whole | 3 |
+| M5 | the notice asks for the directory alone | 5 |
+| M6 | the error loses the cause | 2 |
+| M7 | cleared after the build | 1 |
+| M8 | another file removed | 2 |
+| M9 | a script's cleared before its build starts | 1 |
+| M10 | a script's never cleared | 1 |
+| M11 | a script's cleared with no build started | 1 |
+| M12 | an empty file is a whole one | 1 |
+
+### Deviation from the Required Fix
+
+A script's files are cleared at its teardown, once a build had started: before that nothing says it will build. `test_interrupt_lifecycle.py` called an empty directory complete; it now writes the four files.

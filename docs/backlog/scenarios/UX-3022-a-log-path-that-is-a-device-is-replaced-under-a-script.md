@@ -1,8 +1,8 @@
 # UX-3022: a `--wrapped-log` that is a FIFO or a device is replaced under a script
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 272's breaker, 2026-12-23 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 272's breaker, 2026-12-23 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none yet - `tests/unit/test_a_capture_reports_its_own_build.py` holds a FIFO that the script makes itself
+**Guard:** `tests/unit/test_a_scripts_log_path_that_is_no_file_is_left_alone.py`
 
 ## Motivation
 
@@ -50,3 +50,36 @@ A direct `bst build`, which writes to a FIFO in place.
 ## Acceptance Test
 
 A FIFO at `--wrapped-log` under a script is still a FIFO afterwards; a mutation that removes it reddens it (container).
+
+## Outcome (round 299, 2026-12-24) — 🟢 Done
+
+**Premise:** held.
+
+### The gap, measured
+
+```text
+--wrapped-log a FIFO, a socket, a device or a link to one, for a script      removed, and a file put in its place
+the guard on 5c050cb6e                                                         15 failed, 2 passed
+```
+
+### After
+
+```text
+the guard here                                                                 17 passed
+the capture                                                                    refuses before the build, exit 2, the path untouched
+a link to a regular file, or to nothing                                        replaced, as before
+```
+
+### Mutations verified red and reverted (5)
+
+| # | mutation | failed |
+|---|---|---|
+| M1 | no refusal for a script | 7 |
+| M2 | the wrapper alone not asked | 8 |
+| M3 | a link not followed | 8 |
+| M4 | asked after the removal | 15 |
+| M5 | a dangling link refused | 2 |
+
+### Deviation from the Required Fix
+
+The tracer half only, as the row was queued. `_clear_given_up` is unchanged: it removes only a file whose identity the shim recorded.

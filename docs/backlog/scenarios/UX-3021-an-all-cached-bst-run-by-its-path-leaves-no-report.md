@@ -1,10 +1,10 @@
 # UX-3021: an all-cached `bst` that a script runs by its path leaves no report
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 272's breaker, second sighting of its file and class (`UX-2414`), 2026-12-23 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 272's breaker, second sighting of its file and class (`UX-2414`), 2026-12-23 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Low:** `tools/bst_native_build_tracer.py` · unrun-mode
 
-**Guard:** none yet - `tests/unit/test_a_capture_reports_its_own_build.py` holds the case where a sandbox ran
+**Guard:** `tests/unit/test_a_capture_reports_its_own_build.py`
 
 ## Motivation
 
@@ -45,3 +45,32 @@ A by-path `bst` whose sandbox left a trace, which is reported.
 ## Acceptance Test
 
 A refused shim log and an all-cached by-path `bst`: the host samples are kept; a mutation that discards them reddens it (container).
+
+## Outcome (round 299, 2026-12-24) — 🟢 Done
+
+**Premise:** held.
+
+### The gap, measured
+
+```text
+a script's build ends, its wrapped log is refused      the CPU samples discarded with it
+the guard on 5c050cb6e                                 1 failed, 72 passed
+```
+
+### After
+
+```text
+the guard's file here                                  73 passed
+the capture                                            keeps the samples and names the log it could not write
+```
+
+### Mutations verified red and reverted (2)
+
+| # | mutation | failed |
+|---|---|---|
+| M1 | the samples discarded | 1 |
+| M2 | the log not named | 1 |
+
+### Deviation from the Required Fix
+
+None.

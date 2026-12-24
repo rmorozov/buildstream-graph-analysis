@@ -1,10 +1,10 @@
 # UX-3200: two sandboxes of one shim pid read as one outside the recc block
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the breaker's design pass on round 283, 2026-12-23 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the breaker's design pass on round 283, 2026-12-23 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Low:** `tools/bst_native_build_tracer.py` · identity
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_two_sandboxes_of_one_pid_are_two_everywhere.py`
 
 ## Motivation
 
@@ -67,3 +67,51 @@ The `recc` block (`UX-1973`).
 ## Acceptance Test
 
 The collision fixture reads a.bst and b.bst in every per-element block, and a mutation naming a record by its pid alone reddens it.
+
+## Outcome (round 299, 2026-12-24) — 🟢 Done
+
+**Premise:** held.
+
+### The gap, measured
+
+```text
+two and three sandboxes of shim pid 7, one build root, on 5c050cb6e
+by_element      {"buildstream-build": 7}
+the guard       9 failed, 6 passed
+```
+
+### After
+
+```text
+the same captures
+by_element      {"a.bst": 3, "b.bst": 4, "c.bst": 5}
+every block     equal to the report of the same capture with a pid per sandbox, on one shard and on three
+no shared pid   test_the_fold_merges_from_sandbox_shards.py's capture, report sha256 a84fcec0741a99a7 on both trees, 1 and 3 shards
+```
+
+### Mutations verified red and reverted (18)
+
+| # | mutation | failed |
+|---|---|---|
+| M1 | a record named by its pid alone | 9 |
+| M2 | the ids swapped | 8 |
+| M3 | the opens skipped | 4 |
+| M4 | no instant kept for a block of opens | 4 |
+| M5 | the samples skipped | 4 |
+| M6 | no tolerance before a row | 4 |
+| M7 | the daemons joined by the bare pid | 4 |
+| M8 | the workers told nothing | 2 |
+| M9 | a nameless sandbox named by its start | 2 |
+| M10 | the raw bytes of a name lost | 1 |
+| M11 | a forged id raises | 1 |
+| M12 | windows asked for with no shared pid | 1 |
+| M13 | two roots' samples in one curve | 4 |
+| M14 | a pid with a clockless row split | 3 |
+| M15 | a failed fold redone without the windows | 1 |
+| M16 | a failed parse redone without the windows | 1 |
+| M17 | two rows with no id split | 1 |
+| M18 | a daemon's counters never on a tagged sandbox (`test_a_recc_counter_lands_on_its_own_sandbox.py`) | 2 |
+
+### Deviation from the Required Fix
+
+None. `cpu_time.per_element_series` keeps the name the sampler wrote, under a project-wide build root that root's, as with a pid each.

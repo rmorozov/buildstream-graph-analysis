@@ -1,0 +1,9 @@
+# Agent runs: round 299
+
+| round | agent | model | task | tokens (fresh: input + cache creation, `UX-710`) | tool calls | wall | cost | outcome | what cost the most / what went wrong |
+|---|---|---|---|---|---|---|---|---|---|
+| 299 | breaker | opus-5-6 | UX-3200 | 156k | 31 | 4.4 m | $1.43 | design pass over the eight rows | read against the decisions before any code |
+| 299 | breaker | opus-5-6 | UX-3200 | 750k | 57 | 35 m | $6.32 | three code passes: two new Highs, none, one | no guard ran a shared pid without a Plane 1 log |
+| 299 | verifier | opus-5-6 | UX-3088 | 451k | 40 | 32.2 m | $3.16 | seven rows conform, one held; three behaviours unguarded | the red guard is one no task file names; diffs over the 30 KB output limit |
+| 299 | guard-auditor | haiku-5-5 | UX-3200 | 131k | 44 | 6.2 m | $0.21 | 41 guards, one a proxy | the thread sweep matched names, not the threads made |
+| 299 | session | opus-5-6 | UX-3200 | 1119k | 226 | 87.2 m | $19.51 | eight rows closed, two filed | a snapshot worktree in the scratchpad was lost mid-round; one wide run restarted after the merge |

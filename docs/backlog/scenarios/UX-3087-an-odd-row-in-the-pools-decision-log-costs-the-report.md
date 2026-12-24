@@ -1,8 +1,8 @@
 # UX-3087: an odd row in the pool's decision log costs the whole report
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 277's breaker on 500, 499, 492 and 502 joined, on main too, 2026-12-24 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 277's breaker on 500, 499, 492 and 502 joined, on main too, 2026-12-24 | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_an_odd_decision_row_costs_only_itself.py`
 
 ## Motivation
 
@@ -64,3 +64,45 @@ Rows of the right shape that lie, and the shim's own log (`UX-1976`).
 
 A capture whose decision log holds one row of each class still writes its report, with the good rows' elements in it, and a memory tick
 over the same log returns. Taking the check out of either reader reddens its half.
+
+## Outcome (round 299, 2026-12-24) — 🟢 Done
+
+**Premise:** held.
+
+### The gap, measured
+
+```text
+the guard on 5c050cb6e                47 failed, 9 passed
+{"element": [], ...} in the log       TypeError: unhashable type: 'list'
+100,000 nested brackets in the log    RecursionError: maximum recursion depth exceeded
+the capture                           exit 1, no report
+```
+
+### After
+
+```text
+the guard here                        56 passed
+a row of another shape                left out, counted in unreadable.decision_rows; every other row stands
+every reader of the log               the tracer, the gate, the memory bound and the broker take a row by one check
+```
+
+### Mutations verified red and reverted (12)
+
+| # | mutation | failed |
+|---|---|---|
+| M1 | the reader's check out | 17 |
+| M2 | no check that a row is an object | 33 |
+| M3 | a field of another type kept | 13 |
+| M4 | `ValueError` alone caught | 9 |
+| M5 | the gate reads raw | 7 |
+| M6 | the broker reads raw | 5 |
+| M7 | the memory bound catches `ValueError` alone | 2 |
+| M8 | no `null` written for a left-out row | 21 |
+| M9 | the count not published | 1 |
+| M10 | the shortfall not said in the text | 1 |
+| M11 | a `null` row left out of the count | 1 |
+| M12 | the forced style read as a key every row has | 1 |
+
+### Deviation from the Required Fix
+
+None.

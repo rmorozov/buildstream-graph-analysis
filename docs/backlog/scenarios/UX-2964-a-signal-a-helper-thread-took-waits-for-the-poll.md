@@ -1,10 +1,10 @@
 # UX-2964: a signal that a helper thread took waits for the main thread's poll
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** #496's CI, twice, 2026-12-24, pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** #496's CI, twice, 2026-12-24, pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Low:** `tools/bst_native_build_tracer.py` · signal
 
-**Guard:** none — open; `tests/unit/test_one_owner_takes_every_signal_of_a_capture.py` is where it goes
+**Guard:** `tests/unit/test_one_owner_takes_every_signal_of_a_capture.py`
 
 ## Motivation
 
@@ -64,3 +64,40 @@ A capture's helper threads block SIGHUP, SIGINT and SIGTERM, and what they start
 
 A capture stopped, sent a SIGINT and continued handles it within 0.1 s, 50 of 50, and a child that a helper thread starts blocks none of the
 three. A mutation that leaves one thread's mask as it was reddens the first (container).
+
+## Outcome (round 299, 2026-12-24) — 🟢 Done
+
+**Premise:** held.
+
+### The gap, measured
+
+```text
+a SIGHUP while a helper thread is awake     the kernel may hand it to that thread; the main one sleeps on until its poll
+threads a capture starts with nothing blocked   the RSS and CPU samplers, the log's gzip, the pool's two, the broker, casd's reader, the cache probe, the unmount
+```
+
+### After
+
+```text
+each such thread                            starts with every catchable signal blocked, so the main thread is the only taker
+a child one of them starts                  gets its mask, SIGPIPE and SIGXFSZ back through `process_tree.unblocked`
+a sweep of `tools/`                         finds every thread made started through `quiet_start`, file by file
+the guard on 5c050cb6e                      fails at import: no `quiet_start`
+```
+
+### Mutations verified red and reverted (7)
+
+| # | mutation | failed |
+|---|---|---|
+| M1 | one plain thread | 3 |
+| M2 | nothing blocked | 3 |
+| M3 | the pool's threads plain | 2 |
+| M4 | the mask not restored | 4 |
+| M5 | restored only after a start that worked | 1 |
+| M6 | `bst show` without the launcher | 1 |
+| M7 | the launcher leaves SIGPIPE ignored | 1 |
+
+### Deviation from the Required Fix
+
+None. Two older cells sent a signal to the capture's own helper with `tgkill`; none takes it now, so `OPEN_THREAD` gives them a thread that does,
+as a library's would, and the poll they guard is still guarded.

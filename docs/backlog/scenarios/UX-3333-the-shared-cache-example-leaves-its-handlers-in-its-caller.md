@@ -42,7 +42,13 @@ Each of the two signals still ends the run with 128 plus its number, and both ha
 
 ## Outcome
 
-`main` restores both in a `finally`. The two test files pass in one process: 23 passed, with the tool cost table's whole class.
+`main` restores both in a `finally`. In one process, the example's file and then the tool cost table's whole class:
+
+```text
+$ python3 -m pytest -q -p no:xdist tests/unit/test_the_shared_cache_example_keeps_one_machine_whole.py \
+    tests/unit/test_the_tool_cost_table_reads_only_real_tools.py::TestWhoMayTurnAcctOn
+23 passed in 1.72s
+```
 
 | mutation in `shared_cache.py` | reddened |
 |---|---|

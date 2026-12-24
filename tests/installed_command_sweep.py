@@ -222,6 +222,8 @@ def invocations(fx: Fixtures):
         "sweep": (OK, ["sweep", run]),
         "blast": (OK, ["blast", fx.element, run]),
         "churn": (OK, ["churn", str(fx.churn)]),
+        "moves": (OK, ["moves", str(fx.churn)]),
+        "interface-churn": (OK, ["interface-churn", str(fx.churn), "HEAD~1..HEAD", "**/*.bst"]),
         # `UX-904`: two runs of one type; one run named twice exits 2 (`same_run`).
         "junction-cost": (OK, ["junction-cost", run, str(SECOND_RUN)]),
         "variant-cost": (OK, ["variant-cost", run, str(SECOND_RUN)]),

@@ -57,8 +57,7 @@ rebuild and come out byte-identical, so propagation stops there. It needs
 reproducible builds; fdsdk runs `buildstream-reprotest`, and its
 `vmlinuxh-pregenerated` import is the same cutoff done by hand:
 
-The table is the prototype's (1,102 elements, its own 454,547); `bga churn`
-does not compute a cutoff.
+The table is the prototype's (1,102 elements, its own 454,547).
 
 | Cutoff applied to | Re-keyed builds | World commits |
 |---|---|---|
@@ -67,6 +66,33 @@ does not compute a cutoff.
 | toolchain | −3.4% | 218 |
 | build tools | −26.9% | 109 |
 | every element | −59.7% | 62 |
+
+**Which elements hold that ceiling.** `bga moves` prices a cutoff at each
+element alone and replays the ones worth most together (`UX-1815`). Everywhere
+it spares 272,026 of the 443,985 builds (61.3%); at the ten best elements
+together 90,915 (20.5%), a third of it:
+
+| Cutoff at one element | Builds spared, at most |
+|---|---|
+| `_private/systemd-base` | 19,173 (4.3%) |
+| `python3-pygments` | 15,410 (3.5%) |
+| `sdk-image` | 12,526 (2.8%) |
+| `flatpak-minimal-image` | 11,236 (2.5%) |
+| `os-release` | 10,558 (2.4%) |
+| `platform-image` | 7,126 (1.6%) |
+| `_private/avahi-base` | 6,107 (1.4%) |
+| `linux-headers` | 5,934 (1.3%) |
+| `python3-dbus-deviation` | 5,912 (1.3%) |
+| `_private/pipewire-base` | 5,074 (1.1%) |
+
+Five of them pass the best tie below (7,877). None is a build tool, and that is the point:
+an edited tool does come out different, so the stop is at the elements it
+builds. A cutoff at the 18 tool elements (python3, pkg-config, rsync, cmake, meson,
+git-minimal, their stages and the stacks that carry them; [`cutoff_at_tools.py`](graph-narrowing/cutoff_at_tools.py)) spares 10,794 builds (2.4%); one at the 438 elements that
+build-depend on them, 149,096 (33.6%). The tools' ceiling is real and thin: it is spread over 438
+places, so it asks for a mechanism that covers all of them (output hashes in the
+key, or one pinned snapshot of the tools), not for ten snapshots. No output has been
+compared yet: `bga moves --pair` ranks an element once a pair of captures saw it come out unchanged.
 
 Limits: the unit is element builds, not hours (durations exist for 126 of the
 1,094); today's graph is applied to a year of history; each commit counts as
@@ -100,11 +126,17 @@ are build tools too, and re-key 984 elements where their bootstrap twins re-key
 | `include/python3.yml`, its two widest readers cut | 13 | 1,043 | 740 | 3,939 (0.9%) |
 | `include/pkg-config-source.yml`, two readers (38th) | 12 | 1,048 | 985 | 756 (0.2%) |
 
+A file stands for every file with the same readers: `include/linux.yml` is worth 7,352 without the patches it applies.
+
 *Changes* are the tie's own: the file's, or those of the element depended on. An
 edge also stops what came through it from further up, so its saving can pass
 changes × reach: sphinx changed three times, and the python it is built with
 more often. A saving takes the wide side never to move again, so it is an upper
 bound.
+
+**Taken together** (`bga moves`): the first four ties and cmake's clear a floor of 1%, and
+all five take the 443,985 builds to 414,217 (−6.7%). `rsync-source.yml` is
+worth 4,955 alone and next to nothing once `linux-headers` is off rsync.
 
 **Cold width is a different objective.** The one cold capture (126 elements,
 4 vCPU) has a critical path of 96.2% of its running time over 43 levels,
@@ -198,7 +230,9 @@ maintenance + risk; apply the best above a floor on paper; re-derive blast
 and CP, because blasts overlap and gains do not add; repeat until the ratio
 falls below the floor or M is spent; take the top one to three moves to a
 two-capture A/B. A what-if is a hypothesis; a showcase is two captures. The
-scorer is `UX-1815`.
+scorer is `bga moves` (`UX-1815`): it takes the best move on paper, prices the rest
+again, and names Weak and DetachTests as unread until `UX-1816`, `UX-1809` and
+`UX-1810` land.
 
 **The likely first move** on a project shaped like fdsdk is Decouple, because
 it is a policy change with no plugin, on the ties §1 prices: the kernel's
@@ -310,7 +344,7 @@ lld's PID.
 | `UX-1801` | expected rebuild cost: blast × rate × duration, by cause class | durations |
 | `UX-1802` | read-set classes per declared edge | Plane 2 |
 | `UX-1803` | a split what-if | Plane 2 |
-| `UX-1804` | interface churn and version stamps in a source repository | no |
+| `UX-1804` | interface churn and version stamps in a source repository: `bga interface-churn` | no |
 | `UX-1805` | which source subtrees an element's build opened | Plane 2 |
 | `UX-1806` | key-coupling lint | no |
 | `UX-1807` | cutoff potential: identical artifacts under different keys | two captures: `bga cutoff` |
@@ -322,12 +356,23 @@ lld's PID.
 | `UX-1816` | the non-strict review lane read against the strict merge lane | two captures of one commit |
 | `UX-1813` | compiles that ran in casd's execution pool, flagged | Plane 2 |
 | `UX-1814` | a ThinLTO cache that survives the sandbox, read beside `UX-1653` | pinned lld 22 |
-| `UX-1815` | the move scorer | the rows above |
+| `UX-1815` | the move scorer: `bga moves` | no; more moves with them |
 
 `UX-1800` and `UX-1806` need no capture and run on the project checkout,
 `UX-1804` on an upstream clone; with `UX-1801` they are the first slice.
 
 ## 9. Readings
+
+**How stable the kernel's interface is** (`UX-1804`), over a blobless clone of
+`gregkh/linux`, `include/uapi/**` and the top `Makefile`:
+
+| Range | Commits touching it | Releases touching it | Without the stamp |
+|---|---|---|---|
+| `v6.18..v6.18.41` | 81 of 10,600 | 41 of 41 | 28 commits, 15 releases (36.6%) |
+
+The stamp is the `Makefile`, whose `SUBLEVEL` moves each time. So the declarations
+of a kernel pinned to its stable releases hold still at about two updates of three, and the
+split pays there only if the stamp stays out of the interface's key.
 
 The fdsdk replay of §1, from a checkout at `cc867253`:
 

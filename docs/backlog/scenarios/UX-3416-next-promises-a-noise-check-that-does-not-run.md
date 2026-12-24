@@ -32,6 +32,12 @@ Model: sonnet, high
 - Where every timed element kept its key and the settings match (`nothing-rekeyed`), an improved or regressed verdict carries `_shift.undecided`'s sentence on the line under it, whatever the shift was.
 - The kind and the exit code stay: comparing one project under two unrecorded settings is a real use.
 
+**Corrected in the round, 2026-12-24:**
+
+- The share line over an unchanged project no longer offers "a change that reaches them all" beside "not the project".
+  Where one run built an element alone, it says that, and does not say "not the project".
+- `Next:` after `compare` offers no `blast` where both runs built the same elements and no key moved (`bga/next_steps.py`).
+
 ## Out of Scope
 
 Changing the 1%. Reading a band from the store without being asked.
@@ -58,11 +64,16 @@ IMPROVED / REGRESSED, and under each: every timed element kept its cache key, so
 6      bga compare @prev @last --band-from-class  judged against the noise of this store's earlier runs
 ```
 
-Mutation (guard: 18 tests):
+Mutation (guard: 22 tests; the rows of the correction last run on those, the rest on the first 18):
 
 | mutation | result |
 |---|---|
 | the old sentence | 7 failed |
+| "a change that reaches them all" back over an unchanged project | 1 failed |
+| `blast` offered where nothing was re-keyed | 1 failed |
+| the added element not named in the share line | 1 failed |
+| an added element counted as nothing re-keyed | 1 failed |
+| re-keyed elements counted over the timed ones only | 1 failed |
 | the unchanged-project line dropped | 2 failed |
 | the band passed whatever the store holds | 7 failed |
 | the newest but one counted as a member | 2 failed |
@@ -70,6 +81,8 @@ Mutation (guard: 18 tests):
 | a member of another run mode taken | 1 failed |
 | the host not read | 1 failed |
 | an added element ignored by the unchanged line | 1 failed |
+
+After the correction, pair `092707Z 092859Z`: `Next:` names `bga correlate` alone; it named `blast` of the largest grower before.
 
 Deviation:
 
@@ -80,3 +93,4 @@ Deviation:
 - It follows `withheld == nothing-rekeyed`, so under `--discount-shift=always` or `never`, or across hosts, that mode's
   own line stands.
 - `docs/guides/viewer.md` quotes the new sentence (outside the declared files).
+- `UX-2905`'s fixtures copy one run, so no key moved; their grower now carries a new key (11 cases lost `blast` without it).

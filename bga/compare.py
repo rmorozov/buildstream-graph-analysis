@@ -335,6 +335,8 @@ class ComparisonResult:
     element_deltas: Optional[dict] = None
     # `UX-2850`: what the verdict took out of the total as the machine's part, and why, or why not.
     shift_discount: Optional[dict] = None
+    # `UX-3416`: both runs built the same elements and every cache key held; read by the `Next:` steps, not published.
+    nothing_rekeyed: bool = False
     # `UX-1400`: declared edges removed, added and retyped between the two graphs; None without both graphs.
     edge_diff: Optional[dict] = None
     # Which sides carried no declared edges when one graph was supplied; the text says so, the payload's `edge_diff` is null.
@@ -726,13 +728,16 @@ def shift_share_line(comparison) -> Optional[str]:
     if shift['withheld'] == 'few-timed' and not shift['judges_gate']:
         return None
     why = _shift.undecided(shift)
+    unchanged = _project_unchanged(comparison)
+    if shift['withheld'] == 'nothing-rekeyed' and not unchanged:
+        why = "every timed element in both runs kept its cache key, and one run built elements that the other did not"
     if not (ratio and baseline_total and delta) or abs(ratio - 1) * 100 < _SIGNIFICANCE_PCT:
-        said = shift['judges_gate'] or shift['withheld'] == 'machine-still' or _project_unchanged(comparison)
+        said = shift['judges_gate'] or shift['withheld'] == 'machine-still' or unchanged
         return why if said else None
-    return (
-        f"the slowest elements share a {(ratio - 1) * 100:+.1f}% shift of the total's {delta / baseline_total * 100:+.1f}%: "
-        f"the machine, or a change that reaches them all ({why})"
-    )
+    share = f"{(ratio - 1) * 100:+.1f}% shift of the total's {delta / baseline_total * 100:+.1f}%"
+    # Nothing reached them where no key moved, so the change is not offered as a cause.
+    cause = why if unchanged else f"the machine, or a change that reaches them all ({why})"
+    return f"the slowest elements share a {share}: {cause}"
 
 
 def host_adjusted_line(comparison) -> Optional[str]:
@@ -1632,9 +1637,12 @@ def _compare_results(
     candidate_total = candidate_metrics['total_duration_us']
     delta_total_us = deltas['total_duration_us']
 
+    common = _common_rows(baseline_result, candidate_result, baseline_elements, candidate_elements)
+    nothing_rekeyed = bool(common) and all(row['same_key'] for row in common)
+    nothing_rekeyed &= set(_element_durations(baseline_result)) == set(_element_durations(candidate_result))
     shift_discount = _shift.decide(
         discount_shift,
-        _common_rows(baseline_result, candidate_result, baseline_elements, candidate_elements),
+        common,
         hosts_differ=host_comparison['status'] == 'different',
         settings=settings,
         k=DEFAULT_BAND_K,
@@ -1706,6 +1714,7 @@ def _compare_results(
         element_diff=element_diff,
         element_deltas=element_deltas,
         shift_discount=shift_discount,
+        nothing_rekeyed=nothing_rekeyed,
         edge_diff=_edge_diff(baseline_dependencies, candidate_dependencies),
         edge_diff_unread=(
             [

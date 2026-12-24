@@ -134,12 +134,32 @@ def test_a_project_that_may_have_changed_is_not_said_to_be_unchanged(tmp_path, c
     assert SAID not in _text(capsys, *_pair(tmp_path, _scaled(1.0, e11=1.4), **options))
 
 
+def test_an_unchanged_project_is_not_also_said_to_be_reached_by_a_change(tmp_path, capsys):
+    text = _text(capsys, *_pair(tmp_path, _scaled(1.05), kept=list(BASE)))
+    line = next(line for line in text.splitlines() if SAID in line)
+    assert "the slowest elements share a +5.0% shift" in line and "a change that reaches them all" not in text, line
+
+
+@pytest.mark.parametrize(
+    ("kept", "offered"), [(list(BASE), False), (list(BASE)[1:], True)], ids=["nothing-rekeyed", "one-rekeyed"]
+)
+def test_next_sends_nobody_to_blast_where_nothing_was_rekeyed(tmp_path, capsys, kept, offered):
+    """A tiny element is under the timed floor and still counts: its key moved."""
+    pair = _pair(tmp_path, _scaled(1.0, e11=1.4), kept=kept)
+    assert ("bga blast e11.bst" in _text(capsys, *pair)) is offered
+
+
+def test_a_rekeyed_element_too_short_to_time_still_counts(tmp_path, capsys):
+    pair = _pair(tmp_path, _scaled(1.0, e11=1.4), kept=[uid for uid in BASE if uid != "tiny0.bst"])
+    assert "bga blast e11.bst" in _text(capsys, *pair)
+
+
 def test_an_added_element_is_a_change_though_every_common_key_held(tmp_path, capsys):
-    base, cand = _pair(tmp_path, _scaled(1.0, e11=1.4), kept=list(BASE))
+    base, cand = _pair(tmp_path, _scaled(1.05, e11=1.4), kept=list(BASE))
     (tmp_path / "plus").mkdir()
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr("test_a_cross_host_verdict_reads_against_the_median_ratio.UIDS", [*BASE, "new.bst"])
-        more = _run(tmp_path / "plus", "cand", _scaled(1.0, e11=1.4) | {"new.bst": 9_000_000}, HOST_A)
+        more = _run(tmp_path / "plus", "cand", _scaled(1.05, e11=1.4) | {"new.bst": 9_000_000}, HOST_A)
     shutil.copy(pathlib.Path(cand) / "run-context.json", more)
     path = pathlib.Path(more) / "graph.json"
     graph = json.loads(path.read_text())
@@ -149,3 +169,6 @@ def test_an_added_element_is_a_change_though_every_common_key_held(tmp_path, cap
     path.write_text(json.dumps(graph))
     text = _text(capsys, base, more)
     assert "Verdict: REGRESSED" in text and SAID not in text, text
+    # The share line, with every common key held, says what was added rather than that nothing changed.
+    assert "not the project" not in text and "one run built elements that the other did not" in text, text
+    assert "bga blast" in text, text

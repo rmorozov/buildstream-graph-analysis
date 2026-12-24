@@ -102,6 +102,8 @@ a bundle is unpacked for the command and deleted when it ends, so
 | **with no capture (no build)** | |
 | `bga doctor` | nothing, or a project to check too; it builds nothing |
 | `bga churn` | a project in git; no `bst`. --run prices it from one capture |
+| `bga moves` | a project in git; no `bst`. --run and --pair add what captures saw |
+| `bga interface-churn` | a git repository, a `--filter=blob:none` clone too; no project |
 | `bga cache-logs` | the logs BuildStream kept of past builds on this machine |
 | `bga jobserver` | nothing; it checks the shell or sandbox it runs in |
 | `bga gen-synthetic` | nothing; it writes made-up captures to learn on |
@@ -1534,6 +1536,92 @@ names, is refused by name.
 Every figure is an **upper bound per file**: a comment-only edit counts.
 `-f json` is [`churn/v1`](json-contracts.md). Exit 0 on an answer, 2 when
 the project, the range or an option cannot be read.
+
+## `bga moves` — which change to the graph to make first (`UX-1815`)
+
+The same replay, asked the other way round: of all the changes to the graph
+that some reading proposes, which would have spared the most rebuilds?
+
+```bash
+bga moves                                    # ties to cut, from the git log alone, ranked by builds
+bga moves PROJECT --run @last                # by that capture's build times, with what it saw opened and compiled
+bga moves PROJECT --run @last --pair @prev @last    # and the outputs the last change left unchanged
+bga moves PROJECT --cost split 3 --floor 0.02       # a split costs three times the others; stop under 2%
+```
+
+**The moves**, and the reading each comes from:
+
+| move | what is done | proposed by |
+|---|---|---|
+| `decouple` | the widest readers of a shared file get a copy, or an element comes off a build tool | the git log, `bga churn`'s couplings |
+| `prune` | a build dependency nobody opened goes | `--run`, captured with `--trace-opens` |
+| `split` | headers and `.pc` files get an element of their own, for the consumers that opened nothing else | the same capture |
+| `cutoff` | an element's output is pinned by content, so consumers stop at it when it did not move | `--pair`, two captures around a change |
+| `recc` | an element's compiles are reused | `--run`: the compiler's share of its CPU |
+
+`weak_edge` and `detach_tests` have no reading yet, and the answer says so
+rather than leave them out. So does any reading the command line did not give.
+
+**The order.** The best move is made on paper, everything left is priced again
+on the graph it leaves, and so on until nothing clears the floor (1% of what the
+window costs, `--floor`). Two moves on one path are like two bridges over one
+river: once the first is open, the second saves almost nothing. So `saves` adds
+up and `alone` does not, and a move worth it alone that the ones above it made
+idle is named as such. `--cost MOVE WEIGHT` divides a kind's gain by what it
+costs you to keep; every kind costs 1 until you say.
+
+**By time or by builds.** With a `--run` that measured build times the unit is
+time, of the elements that run built and no others; the second line says how
+much of the window that is, and moves that would spare unmeasured builds are
+listed apart, not ranked as 0. `--by builds` ranks the whole window. `--full-builds
+N` also counts what a move takes off the critical path, `N` times, in every time it prints but the cutoff's.
+
+**Early cutoff, not measured.** Apart from the ranking, the answer says what
+stopping at an unchanged output could save at the very most: at every element, and at
+the ten where it is worth most, each alone and all together. It is a ceiling: it
+takes every rebuild that only a dependency caused to come out identical. A `--pair`
+says which of them did, for one change, and only those are ranked.
+
+Every gain is the most a move can save, over today's graph. A move that pays
+only together with another is not found, and what more elements add to every
+`bst` call is not priced ([graph-narrowing.md](../design/graph-narrowing.md#5-scale-the-per-invocation-tax)).
+A split assumes no change touches the interface unless `--interface-rate` says
+how many do. `-f json` is [`moves/v1`](json-contracts.md#which-change-to-the-graph-first-ux-1815). Exit 0 on an answer, 2
+when the project, a capture or an option cannot be read.
+
+## `bga interface-churn` — how often an upstream's headers change (`UX-1804`)
+
+A split pays only while the interface stays the same across most changes. This
+reads how often it does, from the source repository itself: commits and trees,
+no file content, so a clone without blobs is enough.
+
+```bash
+git clone --bare --filter=blob:none https://github.com/gregkh/linux
+bga interface-churn linux.git v6.18..v6.18.41 'include/uapi/**' Makefile
+```
+
+```text
+81 of 10,600 commits in v6.18..v6.18.41 changed an interface file (0.8%), and 41 of 41 releases did (100.0%).
+Without the version stamps: 28 commits (0.3%) and 15 releases (36.6%).
+An upper bound per file: a comment-only edit counts.
+
+Version stamp: Makefile changed at every release (41 of 41).
+```
+
+A file that changed at **every** release is a version stamp: its bytes move
+with the version number, whatever its declarations do, so an interface that
+holds it never stays the same. A release is a tag in the range, compared with
+the nearest release it descends from; `--release-tags 'v*'` keeps other tags out.
+With one release compared any changed file reads as a stamp, and the answer
+says to start earlier. Globs are from the top of the repository, `*` stays in a
+directory and `**` crosses them. A glob that matches nothing is named: a header
+the build generates is not in the tree.
+
+The last line gives the figure `--interface-rate` takes, in `bga whatif --split`
+and `bga moves`: the commit share for an element that follows the repository's
+commits, the release share for one pinned to its releases. `-f json` is
+[`interface-churn/v1`](json-contracts.md#how-often-an-upstreams-interface-changes-ux-1804).
+Exit 0 on an answer, 2 when the repository, the range or a tag cannot be read.
 
 ## `bga compare` — Run-to-Run Comparison
 

@@ -54,8 +54,9 @@ CAPTURE_RUN_CAP = CAP + 9
 # bound - the thing to guard here is that no entry grows to two lines.
 # Raised by one per command added: 50 -> 51 for `bundle` (`UX-520`); 51 -> 57 for the
 # "Start here" block and the maintainer-tools heading (`UX-1329`); 57 -> 59 for `cutoff` and
-# `churn` (`UX-1807`, `UX-1800`); 59 -> 60 for the group headings (`UX-3311`).
-TOP_LEVEL_CAP = 60
+# `churn` (`UX-1807`, `UX-1800`); 59 -> 60 for the group headings (`UX-3311`);
+# 60 -> 62 for `moves` and `interface-churn` (`UX-1815`, `UX-1804`).
+TOP_LEVEL_CAP = 62
 
 # UX-179: `blast` was outside this list, so neither the line cap nor the
 # terminator check ran over its help - a guard that does not cover the
@@ -74,6 +75,8 @@ SUBCOMMANDS = [
     "compare",
     "blast",
     "churn",
+    "moves",
+    "interface-churn",
     "extract",
     "capture",
     "snapshot",

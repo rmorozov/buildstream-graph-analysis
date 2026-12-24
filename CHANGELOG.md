@@ -105,6 +105,11 @@ meson elements, waf and bazel. Ninja's `jobserver_pool.py` runs its command on b
 (`UX-3061`). `--trace-spine=auto` traces an element that runs bazel, whose actions the hook cannot see (`UX-3062`), and
 the report names the elements where they are missing or where bazel got no `--jobs` (`UX-3063`).
 
+Under `--jobserver`, a Python build (`pyproject`) shares the pool too (`UX-3064`): the ninja or cargo under meson-python,
+maturin or setuptools-rust started one job per core and more, whatever else was building. With a ninja in the sandbox, a `make`
+that `setup.py` starts runs in parallel as well; `jobserver-auth: off` on the element keeps it out. `--diagnose` no longer fails a
+step when its record cannot be written (`UX-3161`), and `--wrapper-dir-mode replace` no longer stops a make older than 4.4 (`UX-3184`).
+
 A sandbox that joined the pool gets recc's `RECC_USE_JOBSERVER` empty (`UX-3181`): with a project's own `1`, recc gave its
 token back while `buildbox-casd` still compiled on the same host, 13 compilers on 4 slots. Outside the pool it is kept.
 `recc-compiled-elsewhere` no longer says those compiles are outside the jobserver, and its next step names

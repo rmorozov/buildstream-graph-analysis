@@ -1,6 +1,6 @@
 # UX-3161: a `--diagnose` record that cannot be written fails the build step
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-2758`'s design, round 281, 2026-12-23, pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools/native_trace | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `UX-2758`'s design, round 281, 2026-12-23, pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools/native_trace | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_a_refused_diagnose_record_fails_no_step.py`
 
@@ -81,6 +81,7 @@ SIGCHLD left as inherited                 2 failed
 the same in `--plan`'s own fork           1 failed
 the child not given its SIGCHLD back      2 failed
 a short write keeps the record            1 failed
+a closed fd 2 is given a pipe             2 failed
 ```
 
 **Deviation:** wider than the Required Fix by the design pass's two Highs in the same function: fd 2's other refusals, and SIGCHLD, which

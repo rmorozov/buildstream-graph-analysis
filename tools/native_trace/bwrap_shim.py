@@ -1628,6 +1628,7 @@ def run_teed(real_bwrap: str, argv: list[str], stderr_path: str) -> int:
     very message the user is chasing.
     """
     to_default = signals_to_default()
+    os.fstat(2)  # UX-3161: a step with fd 2 closed meets it closed; refused here, the caller runs with no record
     read_fd, write_fd = os.pipe()
     pid = _fork_waitable()
     if pid == 0:  # pragma: no cover - the child never returns

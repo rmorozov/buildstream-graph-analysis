@@ -87,6 +87,14 @@ def test_a_stderr_that_refuses_costs_the_step_nothing_more(tmp_path, long, stder
     assert (done.returncode, done.stdout) == (alone.returncode, alone.stdout)
 
 
+@pytest.mark.parametrize("closed", ["2>&-", "0<&- 1>&- 2>&-"])
+def test_a_step_that_fails_on_its_closed_stderr_still_fails(tmp_path, step, closed):
+    with open(step, "w") as text:
+        text.write("#!/bin/sh\necho hi >&2 && exit 0\nexit 9\n")
+    argv = ["sh", "-c", f'"$@" {closed}', "sh", *_argv(step, tmp_path / "record")]
+    assert subprocess.run(argv, capture_output=True, timeout=60).returncode == 9
+
+
 def test_a_full_non_blocking_stderr_is_waited_for(tmp_path, step):
     read, write = os.pipe()
     os.set_blocking(write, False)

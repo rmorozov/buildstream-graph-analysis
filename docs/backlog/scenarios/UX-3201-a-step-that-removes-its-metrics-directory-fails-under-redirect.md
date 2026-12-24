@@ -1,6 +1,6 @@
 # UX-3201: a step that removes its recc metrics directory fails under redirect
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the breaker's first code pass on round 283, 2026-12-23 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the breaker's first code pass on round 283, 2026-12-23 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Low:** `tools/native_trace/bwrap_shim.py` · unrun-mode
 

@@ -1,6 +1,6 @@
 # UX-3361: `replace` mode counts on a ninja wrapper it did not mount
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the breaker's design pass on `UX-3184`, round 295, 2026-12-24, pre-existing | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the breaker's design pass on `UX-3184`, round 295, 2026-12-24, pre-existing | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Low:** `tools/native_trace/bwrap_shim.py` · unrun-mode
 

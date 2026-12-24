@@ -1,6 +1,6 @@
 # UX-3064: a `pyproject` element's ninja or cargo is never offered the pool
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** UX-3060 | **Found by:** the build-system review, round 275, 2026-12-23 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-3060 | **Found by:** the build-system review, round 275, 2026-12-23 | **Serves:** R1, R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_a_python_builds_tools_join_the_pool.py`
 

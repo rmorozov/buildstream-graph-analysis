@@ -1,6 +1,6 @@
 # UX-3184: `--wrapper-dir-mode replace` hands an old make a `fifo:` auth it cannot parse
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-3181`'s second breaker pass, round 282, 2026-12-23 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `UX-3181`'s second breaker pass, round 282, 2026-12-23 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Low:** `tools/native_trace/bwrap_shim.py` · unrun-mode
 

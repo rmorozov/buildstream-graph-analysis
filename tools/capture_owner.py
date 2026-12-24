@@ -59,7 +59,7 @@ class Owner:
             None  # the shim's own path, and the mark each `bst` it became carries, before its pid
         )
         self.building = False  # a build runs that a signal has to reach: no write waits for a reader past one
-        self.ended: Callable = lambda _code: None  # in a shim: told once its `bst` itself has ended
+        self.ended: Callable = lambda: None  # in a shim: told once its `bst` itself has ended
         self.began = False  # a `bst build` was started, whatever its log says
         self.hurried = False  # a signal came with no build to stop: from then on no write waits long for a reader
         self.streams: Optional[tuple] = None

@@ -64,6 +64,6 @@ here   exit 0, the job ended and named
 | mutation | reddened |
 |---|---|
 | the word not written; not while the output is held | `test_a_shim_killed_once_its_bst_had_ended_costs_no_exit` |
-| read as a build that runs | `test_a_job_that_keeps_a_left_builds_output_is_not_waited_for` |
+| read as a build that runs; or as one that is over | the same |
 
 **Deviation:** none.

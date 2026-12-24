@@ -300,7 +300,7 @@ class _Unreaped:
             row = os.waitid(os.P_PID, self.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
         except ChildProcessError:  # reaped behind Popen's back
             return self.proc.poll()
-        return None if row is None else row.si_status if row.si_code == os.CLD_EXITED else -row.si_status
+        return None if row is None else row.si_status
 
     def wait(self, timeout: float) -> int:
         deadline = time.monotonic() + timeout
@@ -974,10 +974,9 @@ def _holds(shim_dir: str) -> Optional[int]:
     return None
 
 
-def _say_over(fd: int, word: bytes, code: Optional[int]) -> None:
-    """`word`, and the build's exit status after it."""
+def _say(fd: int, word: bytes) -> None:
     with contextlib.suppress(OSError):
-        os.pwrite(fd, word + (b"" if code is None else b"%-5d" % code), 0)
+        os.pwrite(fd, word, 0)
 
 
 class _Recorder:
@@ -998,12 +997,6 @@ class _Recorder:
         with contextlib.suppress(OSError, ValueError):
             return os.pread(self.fd, 1, 0)
         return b""
-
-    def status(self) -> str:
-        """What the build ended with, as its shim wrote after `ENDED` or `OVER`."""
-        with contextlib.suppress(OSError, ValueError):
-            return os.pread(self.fd, 5, 1).decode("ascii", "replace").strip()
-        return ""
 
     def gone(self) -> bool:
         """Whether it held the lock and is dead, its build not over: read again once the lock is free, so nothing changes
@@ -1047,48 +1040,18 @@ class _Recorder:
         with owner.halting(), contextlib.suppress(OSError):
             owner.adopt()
             process_tree.end(build, owner.reap)
-        with contextlib.suppress(OSError):
-            os.pwrite(self.fd, OVER, 0)
+        _say(self.fd, OVER)
 
-    def settled(self, owner, returncode: int, rest: Callable = list) -> int:
-        """The script's status, once the build it left running is over, or one that lost its shim is ended. `rest()`: each
-        `bst` a shim started; ours among them says that the build runs where no lock does."""
-        left = self.says() == HOLDS
-        gone, waited = self.left(owner), False
-        while not gone and self.says() == HOLDS:
-            if not waited:
-                self.tell("the script has ended and its `bst build` still runs: waiting for it; interrupt to stop it.")
-            waited = left = True
-            owner.opened(time.sleep, 0.1)
-            gone = self.gone()
-        if waited and not gone:  # its closing lines; a job that keeps its output keeps nobody here
-            gone = self.left(owner)
-        if left and not gone:
-            self.tell(
-                f"the `bst build` that the script left running has ended with exit status {self.status() or 'unknown'}."
-            )
-        elif (
-            not gone
-            and self.says() not in (HOLDS, ENDED, OVER)
-            and any(process_tree.alive(row) and process_tree.has(row[0], self.mark) for row in rest())
-        ):
-            self.tell(
-                "the script has ended and its `bst build` still runs, but a lock was refused and bga cannot wait for it: "
-                "the report has only what was logged so far."
-            )
-        if not gone:
+    def settled(self, owner, returncode: int) -> int:
+        """The script's status, once a build that lost its shim is ended."""
+        if not self.left(owner):
             return returncode
-        ended = self.says() == ENDED  # what it left goes, and the build itself is a finished one
-        if not ended:
+        finished = self.says() == ENDED  # what it left goes, and the build itself is a finished one
+        if not finished:
             with owner.halting():
                 self.said()
         self.end_build(owner)
-        return returncode or int(not ended)
-
-    @staticmethod
-    def tell(line: str) -> None:
-        with contextlib.suppress(OSError):
-            _to_stderr(f"bga: {line}")
+        return returncode or int(not finished)
 
     def hasten(self, recorded: list) -> list:
         """`recorded`, read all through a stop. One SIGTERM to the `bst` whose shim is gone, which keeps its grace: it may be
@@ -1130,27 +1093,25 @@ def _record_build(argv: list[str], shim_dir: str, log_fd: int, inhibit: bool) ->
     owner.shims = os.path.join(shim_dir, SHIMS_NAME)
     owner.log_mark = os.path.join(shim_dir, LOG_WHOLE_NAME)
     kept = os.dup(log_fd)  # the same file and place in it, after the log is closed
-    held, code = None, None
+    held = None
     try:
         with owner.held():  # no signal raises between the lock and the name of its descriptor
             held = _holds(shim_dir)
             if held is not None:
-                owner.ended = functools.partial(_say_over, held, ENDED)
+                owner.ended = functools.partial(_say, held, ENDED)
         with closed_after(os.fdopen(log_fd, "w", encoding="utf-8")) as out_f:
-            code = run_wrapped(os.getcwd(), ["bst", *argv], out_f, inhibit=inhibit)
-        return code
+            return run_wrapped(os.getcwd(), ["bst", *argv], out_f, inhibit=inhibit)
     except LogRefused as refused:
         _mark_refused(owner.log_mark, refused, refused.stopped)
         ended = "was stopped" if refused.stopped else "finished"
         _to_stderr(f"bga: `bst {' '.join(argv)}` {ended}: its log was refused ({refused.strerror}).")
-        code = refused.returncode or int(refused.stopped)
-        return code
+        return refused.returncode or int(refused.stopped)
     finally:
         if owner.live and not owner.began:  # where every signal is ignored no owner is kept to say so
             _give_up(shim_dir, kept)
         os.close(kept)
         if held is not None:
-            _say_over(held, OVER, code)
+            _say(held, OVER)
 
 
 def run_wrapper_command(
@@ -1198,7 +1159,7 @@ def run_wrapper_command(
             owner.inner = lambda: _recorded_sessions(sessions)
             tell_the_captures_around(proc)
             try:
-                returncode = recorder.settled(owner, wait_open(proc, owner), lambda: _recorded(shims))
+                returncode = recorder.settled(owner, wait_open(proc, owner))
             except BaseException as error:
                 with contextlib.suppress(OSError):  # before the first read of the records
                     open(os.path.join(shim_dir, STOPPING_NAME), "w").close()
@@ -1277,8 +1238,8 @@ def _once_ended(proc, owner) -> Callable:
         if told or time.monotonic() - asked < POLL_S:
             return
         asked = time.monotonic()
-        if unreaped is not None and (code := unreaped.poll()) is not None:
-            told.append(owner.ended(code))
+        if unreaped is not None and unreaped.poll() is not None:
+            told.append(owner.ended())
 
     return lull
 
@@ -1575,7 +1536,7 @@ def _build(project_dir: str, cmd: list, env, log: _Log, owner, lines: list) -> i
         tell_the_captures_around(proc)
         _read_to_eof(proc.stdout, owner, lambda line: emit(line, own=False), begun, _once_ended(proc, owner))
         wait_open(proc, owner)
-        owner.ended(proc.returncode)
+        owner.ended()
     except BaseException as error:
         # `BaseException`, not `Exception`: `KeyboardInterrupt` is the
         # case this exists for, and it is not an `Exception`. Anything

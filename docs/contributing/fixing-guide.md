@@ -468,7 +468,7 @@ tools/compat_clients.py      the modern jobserver clients pinned as
 tools/nix_toolchain.py       the toolchain axis's own pins - gcc, binutils
                          and cmake as whole closures, and the prefixes
                          and loader derived from what is staged (UX-925)
-tools/bazel_remote.py        the cache server examples/19 shares, pinned by sha256
+tools/bazel_remote.py        example 19's cache server, pinned by sha256
 tools/nix_buildbox.py        buildbox-casd/-run for aarch64, where the
                          BuildStream wheel bundles none (UX-1009)
 tools/sysroot_manifest.py    what the examples' sysroot is - one row per

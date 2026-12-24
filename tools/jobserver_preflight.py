@@ -205,7 +205,7 @@ def _leaves(node):
 
 
 def _environment_hazards(kind: str, env: dict, hit, declared: Optional[str] = None) -> None:
-    """GNUMAKEFLAGS always; an environment MAKEFLAGS only where the shim keeps it beside the auth (`declared_env`).
+    """GNUMAKEFLAGS always; an environment MAKEFLAGS only where the shim keeps it beside the auth (`declared_env`, a wheel).
 
     `declared` is the project's own `bga-jobserver-env` at a width over 1, read here, not from a capture's environment."""
     if "GNUMAKEFLAGS" in env:
@@ -214,8 +214,8 @@ def _environment_hazards(kind: str, env: dict, hit, declared: Optional[str] = No
     if value:
         promise = "MAKEFLAGS" if re.search(r"(?:^|\s)-j\s*\d", value) else None
         setenv, _, policy = kind_job_env(kind, "auth", jobs_present=promise)
-        if policy == "declared_env" or (declared and (not setenv or policy == "pyproject")):
-            # no table entry, or a wheel's, which comes after it: the declaration decides
+        wheel = kind == "pyproject" and policy != "make"  # its row keeps what the element composed
+        if policy == "declared_env" or wheel or (declared and not setenv):  # no table entry: the declaration decides
             hit("jobserver-makeflags-append", f"environment MAKEFLAGS: {value}")
 
 

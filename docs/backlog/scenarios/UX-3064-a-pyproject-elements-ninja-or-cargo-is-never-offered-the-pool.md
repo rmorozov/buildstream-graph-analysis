@@ -39,7 +39,7 @@ width of its own once it has an auth.
 Both variables go through `compiler_safe_auth`: Python's `subprocess` closes the pair's fds, so the auth is always a `fifo:`, and
 nothing where the sandbox make is below 4.4, since a crate's build script hands `CARGO_MAKEFLAGS` on to make.
 freedesktop-sdk sets `build-root: /buildstream-build`, which hides every element's name and so its kind: there the kind is read off the
-sandbox's own command, `python ... -mbuild ... --wheel` with no `make` beside it, as `runs_bazel` reads bazel.
+sandbox's own command, the plugin's `-mbuild` and `-minstaller` with no `make` beside them, as `runs_bazel` reads bazel.
 A probe's answer is cached under the element's whole build root, not at all where that names no element, and not when the probe timed out.
 make's own file under a shared root stays for the other kinds (`UX-3360`). One `ninja_probe.json` per capture
 would let a wheel with no ninja answer for every meson element after it.
@@ -71,9 +71,11 @@ The code pass, on the merged head:
 
 - High: a wheel that composes `MAXJOBS` or `MAKEFLAGS=-jN` with no make, or make 4.3, went from the path to a pair its Python closes: maturin
   4 at once where the base had 2. Fixed: the whole promise is read for a wheel, and its auth is a path whatever policy names it.
-- High: under a shared root, `python -m build --version; make` was taken for a wheel, and its serial make went parallel. Fixed: only a command
-  with `--wheel`, and with no `make` of its own.
+- High: under a shared root, `python -m build --version; make` was taken for a wheel, and its serial make went parallel. Fixed: only the plugin's
+  two commands as BuildStream 2.8.2 batches them, with no `make` beside them. One that has both and hides its make in a script is accepted.
 - Medium, pre-existing: the same wheel under a host's fd style and make 4.3 stays at 4. Accepted, as for any wheel beside make 4.3; with no make it is now 2.
+- Medium, second pass: `CARGO_BUILD_JOBS=1` beside `MAXJOBS=4` under a host's fd style went from 1 to 4. Fixed: the pin keeps the base's pair.
+- Medium, second pass: an annotation under a shared root counts only if every element there has it. Pre-existing; the guide now says so.
 
 ## Required Fix
 
@@ -107,10 +109,10 @@ maturin, CARGO_BUILD_JOBS=1                          1            1        unkno
 maturin, MAXJOBS=4 or MAKEFLAGS=-j4, make 4.3 or none 2            2        maxjobs_env, make
 ```
 
-Script: [`wheel_peak.py`](../../audits/data/round-295-wheels/wheel_peak.py). Beside a make 4.3 the auth is scrubbed, as for cmake and meson, and the
-wheel runs as it did without the pool. An uncached probe costs 4 ms here (ten `bwrap ... ninja --version` in 0.040 s).
+Script: [`wheel_peak.py`](../../audits/data/round-295-wheels/wheel_peak.py). The host's make is 4.3, so the style is `fd`: beside a
+sandbox make 4.3 the auth is scrubbed, as for cmake and meson, and the wheel runs as it did without the pool. Under `fifo` that row reads 2. An uncached probe costs 4 ms here (ten `bwrap ... ninja --version` in 0.040 s).
 
-### Mutations verified red and reverted (14)
+### Mutations verified red and reverted (20)
 
 | # | mutation | failed |
 |---|---|---|
@@ -118,7 +120,7 @@ wheel runs as it did without the pool. An uncached probe costs 4 ms here (ten `b
 | M2 | read the kind by name alone | 2 |
 | M3 | `MAKEFLAGS` with no ninja | 7 |
 | M4 | one probe file for every element | 2 |
-| M5 | keep an answer under a shared root | 1 |
+| M5 | keep an answer under a shared root | 2 |
 | M6 | ignore `CARGO_BUILD_JOBS=1` | 2 |
 | M7 | leave a wheel's cargo auth unnarrowed for an old make | 1 |
 | M8 | book the gate's state from a cargo-only sandbox | 4 |
@@ -127,7 +129,13 @@ wheel runs as it did without the pool. An uncached probe costs 4 ms here (ten `b
 | M11 | hand a wheel the pair its composed width names | 5 |
 | M12 | read only `JOBS` as a wheel's promise | 2 |
 | M13 | take a wheel beside a `make` | 1 |
-| M14 | take `python -m build` without `--wheel` | 2 |
+| M14 | take the plugin's build command without its installer | 1 |
+| M15 | hand a wheel pinned at 1 the path under a host's fd style | 2 |
+| M16 | keep a composed `-j4` beside the auth | 5 |
+| M17 | read a make probe with no answer as "absent" in the narrowing | 1 |
+| M18 | let a wheel read make's shared file | 1 |
+| M19 | drop the wheel from the preflight's hazard | 1 |
+| M20 | drop the policy from the report's words | 1 |
 
 ### Deviation from the Required Fix
 

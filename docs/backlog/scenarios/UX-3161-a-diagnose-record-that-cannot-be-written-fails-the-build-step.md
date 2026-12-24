@@ -75,9 +75,13 @@ none refused; SIGCHLD ignored             ran twice          0, ran once
 a refused record write closes the pipe    2 failed
 a refused open ends the relay             1 failed
 a closed fd 2 is drained                  1 failed
-any refusal of fd 2 ends the relay        1 failed
+any refusal of fd 2 ends the relay        2 failed
 a full non-blocking fd 2 is a refusal     1 failed
-SIGCHLD left as inherited                 1 failed
+SIGCHLD left as inherited                 2 failed
+the same in `--plan`'s own fork           1 failed
+the child not given its SIGCHLD back      2 failed
+a short write keeps the record            1 failed
 ```
 
-**Deviation:** wider than the Required Fix by the design pass's two Highs in the same function: fd 2's other refusals, and SIGCHLD.
+**Deviation:** wider than the Required Fix by the design pass's two Highs in the same function: fd 2's other refusals, and SIGCHLD, which
+`--plan`'s fork had too.

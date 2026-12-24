@@ -3,17 +3,20 @@
 import json
 import os
 import shutil
+import time
 
 import pytest
 
+from bga import disclosure
 from tests import jobserver_peak
 from tests.shim_stand_in import Capture, tool_dir
+from tools import jobserver_preflight
 from tools.bst_native_build_tracer import compile_token
 from tools.jobserver.shim_policy import builds_a_wheel, kind_job_env, recipe_promise
 from tools.native_trace import bwrap_shim
 
 NAMED, SHARED = "/buildstream/p/p.bst", "/buildstream-build"
-BUILD = "python3 -P -mbuild --no-isolation --wheel ."
+BUILD = "python3 -P -mbuild --no-isolation --wheel --outdir d . || python3 -minstaller d/*.whl --destdir i"
 CLIENT, HOLDER = {"available": True, "jobserver_client": True}, {"available": True, "jobserver_client": False}
 ABSENT = {"available": False, "jobserver_client": None}
 AUTH = "--jobserver-auth=fifo:/f"
@@ -138,19 +141,30 @@ def test_a_probe_that_timed_out_is_asked_again(tmp_path):
     assert not cache.exists()
 
 
-@pytest.mark.parametrize("line", ["python3 -m build --wheel", "python -P -mbuild --no-isolation --wheel --outdir d .",
-                                  "python3.12 -Pm build --wheel", "cd x && /usr/bin/python3 -mbuild -n --wheel",
-                                  "PYTHONPATH=a python -mbuild --wheel"])  # fmt: skip
-def test_a_command_that_builds_a_wheel(line):
-    assert builds_a_wheel(["sh", "-c", "-e", f"(set -ex; sh -c -e '{line}\n') || exit 1"])
+PLUGIN = (  # buildstream-plugins-community 2.6.0's `pyproject.yaml`, as BuildStream 2.8.2 batches it
+    "(set -ex; sh -c -e 'python -P -mbuild --no-isolation --wheel --outdir /b/dist  .\n') || (echo Command ; exit 1)\n"
+    "(set -ex; sh -c -e 'python -P -minstaller /b/dist/*.whl --destdir /buildstream-install\n') || (echo Command ; exit 1)\n"
+)
 
 
-@pytest.mark.parametrize("line", ["python3 -mbuild_ext --wheel", "python3 -m installer x.whl", "python3 setup.py build",
-                                  "meson compile -mbuild --wheel", "python3 a.py; x -m build --wheel",
-                                  "python3 -m build --version; make", "python3 -m build --wheel; make",
-                                  "cc x.o -o python -lm build", "python3 -m build; x --wheel"])  # fmt: skip
-def test_a_command_that_does_not(line):
-    assert not builds_a_wheel(["sh", "-c", "-e", line])
+@pytest.mark.parametrize(
+    "old,new", [("", ""), ("python -P -m", "python3.12 -m "), ("python -P", "cd x; A=b /usr/bin/python3")]
+)
+def test_a_command_that_builds_a_wheel(old, new):
+    assert builds_a_wheel(["sh", "-c", "-e", PLUGIN.replace(old, new)])
+
+
+@pytest.mark.parametrize("old,new", [("-minstaller", "-mother"), ("-mbuild", "-mbuild_ext"), ("--wheel", "--sdist"),
+                                     ("python", "meson"), (" .\n", " .; make>log\n"), (" .\n", " .\n make\\\n all")])  # fmt: skip
+def test_a_command_that_does_not(old, new):
+    assert old in PLUGIN and not builds_a_wheel(["sh", "-c", "-e", PLUGIN.replace(old, new)])
+
+
+def test_a_long_script_is_read_in_a_moment():
+    script = "python -m build " * 20000
+    start = time.monotonic()
+    assert not builds_a_wheel([script])
+    assert time.monotonic() - start < 5
 
 
 @pytest.mark.parametrize("composed", [{"MAXJOBS": "4"}, {"MAKEFLAGS": "-j4"}], ids=lambda c: next(iter(c)))
@@ -168,6 +182,7 @@ def test_a_composed_width_leaves_a_wheels_cargo_a_path(tmp_path, composed, make,
     capture.close()
     auths = [word for word in done.stdout.split() if "--jobserver-auth=" in word]
     assert all("auth=fifo:" in word for word in auths)
+    assert not (auths and "-j4" in done.stdout), "the pool's word replaces the recipe's width"
     assert bool(auths) == (style == "fifo" or make != "4.3")
 
 
@@ -202,3 +217,33 @@ def test_cargo_under_a_wheel_holds_to_the_pool(tmp_path):
     assert done.returncode == 0, done.stderr
     top, widths, _ = jobserver_peak.peak(log)
     assert (top, len(widths), capture.close()) == (2, cargo.LEAVES + 1, 1)
+
+
+def test_a_wheel_shares_no_makes_answer_under_a_shared_root(monkeypatch):
+    monkeypatch.setenv("BST_TRACE_JOBSERVER", "/t/js.fifo")
+    assert bwrap_shim._probe_cache(["--dir", SHARED], "make", "pyproject") is None
+    assert bwrap_shim._probe_cache(["--dir", SHARED], "make", "manual"), "UX-3360: the tracer reads it back"
+
+
+def test_a_make_that_did_not_answer_gives_a_wheel_no_path(monkeypatch):
+    monkeypatch.setattr(bwrap_shim, "probe_make", lambda *_: {"available": None, "version": None})
+    ctx = {"bind_src": "/b", "bind_dst": "/b", "pool": {"fifo": "/b/f"}, "real_bwrap": "b", "make_cache": None}
+    assert bwrap_shim._compiler_safe_makeflags("--jobserver-auth=3,3", "pyproject", [], ctx) is None
+
+
+def test_the_preflight_and_the_report_know_the_policy():
+    said = []
+    jobserver_preflight._environment_hazards(
+        "pyproject", {"MAKEFLAGS": "V=1"}, lambda *hit: said.append(hit[0]), "JOBS=%"
+    )
+    jobserver_preflight._environment_hazards("pyproject", {"MAKEFLAGS": "-j4"}, lambda *hit: said.append(hit[0]))
+    assert said == ["jobserver-makeflags-append"], "one kept beside the auth, one replaced by it"
+    assert "pyproject" in disclosure._JOBSERVER_WORDS
+
+
+@pytest.mark.parametrize("composed", [{"MAXJOBS": "4"}, {"MAKEFLAGS": "-j4"}], ids=lambda c: next(iter(c)))
+def test_a_pinned_wheel_under_the_fd_style_is_handed_no_path(tmp_path, composed):
+    capture = Capture(tmp_path / "capture", kinds={"p.bst": "pyproject"}, style="fd")
+    done = capture.run("env", tool_dir(tmp_path / "bin", {}), CARGO_BUILD_JOBS="1", **composed)
+    capture.close()
+    assert "auth=fifo:" not in done.stdout, "cargo under a path reads no width of its own"

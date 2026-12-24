@@ -804,8 +804,9 @@ def _jobserver_injection(opts: list[str], binds: tuple, decision: str, pool: dic
         # that survives the sandbox boundary - `None` scrubs it outright
         # rather than hand a raw fd to a deep grandchild that cannot use
         # it.
-        # UX-3064: whatever width a wheel composes, its Python closes a pair's fds.
+        # UX-3064: a wheel's Python closes a pair's fds whatever width it composes; one pinned at 1 keeps cargo's own.
         in_wheel = kind_context.get("element_kind") == PYPROJECT_KIND and policy in ("make", "maxjobs_env")
+        in_wheel = in_wheel and (_setenv_value(opts, "CARGO_BUILD_JOBS") or "").strip() != "1"
         safe_auth = _compiler_safe_makeflags(auth_value, PYPROJECT_KIND if in_wheel else policy, opts, ctx=ctx)
     if safe_auth != auth_value:
         auth_var = next((var for var, _ in pairs if var in AUTH_VARS), "MAKEFLAGS")
@@ -815,7 +816,7 @@ def _jobserver_injection(opts: list[str], binds: tuple, decision: str, pool: dic
         else:
             # UX-878: a scrub leaves no jobserver, so an emptied JOBS would serialize the build; drop it too and the recipe's own -jN stands (jobserver-off behaviour).
             pairs = [pair for pair in pairs if pair[0] != "JOBS"]
-    if policy == "declared_env" or kind_context.get("element_kind") == PYPROJECT_KIND:
+    if policy == "declared_env" or (kind_context.get("element_kind") == PYPROJECT_KIND and policy != "make"):
         pairs = _respect_composed(pairs, opts)
     pairs = keep_bare_jobs(pairs, opts)
     auth_injected = any(var == "MAKEFLAGS" for var, _ in pairs)
@@ -1564,41 +1565,8 @@ def _record_or_drop(record: Optional[int], chunk: bytes) -> Optional[int]:
     return None
 
 
-def run_teed(real_bwrap: str, argv: list[str], stderr_path: str) -> int:
-    """Run the real bwrap as a child, copying its stderr to a file.
-
-    `UX-148`, and the reason this is `--diagnose`-only. The default path
-    must keep `exec`-ing: `UX-140` established that the shim *becoming*
-    the real bwrap is what makes signals, exit status and process
-    identity reach `buildbox-run` unchanged, and a wrapper that changes
-    any of those reports on a build that is not the one the user runs.
-
-    Under diagnose the extra process is affordable, but the contract is
-    not: this returns the raw `wait` status so the caller can re-raise a
-    fatal signal against itself, which is the only way a forked shim can
-    still exit `WIFSIGNALED`.
-
-    A real tee, not a redirect - the child's stderr still has to reach
-    `buildbox-run`, or a capture run with `--diagnose` would hide the
-    very message the user is chasing.
-    """
-    to_default = signals_to_default()
-    os.fstat(2)  # UX-3161: with fd 2 closed the pipe would land on it; refused here, the caller runs with no record
-    read_fd, write_fd = os.pipe()
-    pid = _fork_waitable()
-    if pid == 0:  # pragma: no cover - the child never returns
-        try:
-            os.close(read_fd)
-            os.dup2(write_fd, 2)
-            if write_fd > 2:
-                os.close(write_fd)
-            become_bwrap(real_bwrap, argv, to_default)
-        except BaseException as error:
-            try:
-                os.write(2, f"bga: could not exec {real_bwrap}: {error}\n".encode())
-            finally:
-                os._exit(127)
-    os.close(write_fd)
+def _tee(read_fd: int, pid: int, stderr_path: str) -> int:
+    """`run_teed`'s own loop: what `pid` writes to `read_fd` goes to fd 2 and the record, and its raw status comes back."""
     status = None
     record: Optional[int] = None
     with contextlib.suppress(OSError):
@@ -1639,6 +1607,43 @@ def run_teed(real_bwrap: str, argv: list[str], stderr_path: str) -> int:
         # The pipe closed first, which is the ordinary case.
         _, status = os.waitpid(pid, 0)
     return status
+
+
+def run_teed(real_bwrap: str, argv: list[str], stderr_path: str) -> int:
+    """Run the real bwrap as a child, copying its stderr to a file.
+
+    `UX-148`, and the reason this is `--diagnose`-only. The default path
+    must keep `exec`-ing: `UX-140` established that the shim *becoming*
+    the real bwrap is what makes signals, exit status and process
+    identity reach `buildbox-run` unchanged, and a wrapper that changes
+    any of those reports on a build that is not the one the user runs.
+
+    Under diagnose the extra process is affordable, but the contract is
+    not: this returns the raw `wait` status so the caller can re-raise a
+    fatal signal against itself, which is the only way a forked shim can
+    still exit `WIFSIGNALED`.
+
+    A real tee, not a redirect - the child's stderr still has to reach
+    `buildbox-run`, or a capture run with `--diagnose` would hide the
+    very message the user is chasing.
+    """
+    to_default = signals_to_default()
+    read_fd, write_fd = os.pipe()
+    pid = _fork_waitable()
+    if pid == 0:  # pragma: no cover - the child never returns
+        try:
+            os.close(read_fd)
+            os.dup2(write_fd, 2)
+            if write_fd > 2:
+                os.close(write_fd)
+            become_bwrap(real_bwrap, argv, to_default)
+        except BaseException as error:
+            try:
+                os.write(2, f"bga: could not exec {real_bwrap}: {error}\n".encode())
+            finally:
+                os._exit(127)
+    os.close(write_fd)
+    return _tee(read_fd, pid, stderr_path)
 
 
 def exit_like(status: int) -> int:
@@ -1922,6 +1927,19 @@ def _resolve_kind_and_probe(element, jobserver_fd, jobserver_fifo, project_max_j
 SELF_TEST_ARGV = "--bga-shim-self-test"
 
 
+def _width_and_wrappers(kind_context: dict, opts: list[str]) -> dict:
+    """UX-3184: the inputs of `sandbox_make_auth_style` that say what stands between the auth and the make, and the
+    composed width: the whole promise where no shipped wrapper does, and for a wheel; else whether `JOBS` is set."""
+    replaced = kind_context["wrapper_dir_override"] and kind_context["wrapper_mode"] == "replace"
+    make_wrapped = bool(kind_context["wrappers_dir"]) and not replaced
+    whole = not make_wrapped or kind_context["element_kind"] == PYPROJECT_KIND
+    return {
+        **{name: kind_context[name] for name in ("wrappers_dir", "wrapper_dir_override", "wrapper_mode")},
+        "jobs_present": recipe_promise(opts) if whole else _setenv_value(opts, "JOBS") is not None,
+        "make_wrapped": make_wrapped,
+    }
+
+
 def main() -> int:
     # UX-147 item 1: the tracer execs the installed shim once, itself,
     # before `bst` runs. The shim is a script materialized under a temp
@@ -2014,10 +2032,6 @@ def main() -> int:
     pinned_now = jobserver_decision(parse_element_max_jobs(opts_now), project_max_jobs) == JOBSERVER_PINNED
     proxy_fifo_host, proxy_done_path = _element_proxy_paths(element, pinned_now, kind_context["nonce"])
     proxy_fd, proxy_fifo = _resolve_proxy_auth(proxy_fifo_host)
-    replaced = kind_context["wrapper_dir_override"] and kind_context["wrapper_mode"] == "replace"
-    make_wrapped = bool(kind_context["wrappers_dir"]) and not replaced
-    # UX-3184: the promise itself where no shipped wrapper stands between the auth and the make, and for a wheel.
-    whole_promise = not make_wrapped or kind_context["element_kind"] == PYPROJECT_KIND
     # UX-874: the host chose `fifo:` from *its own* `make --version`
     # (jobserver_auth_style, UX-841) - narrowed here, per element.
     jobserver_pool = _narrow_jobserver_to_sandbox_make(
@@ -2027,9 +2041,7 @@ def main() -> int:
             "real_bwrap": real_bwrap,
             "opts": opts_now,
             "ninja_probe": kind_context["ninja_probe"],
-            **{name: kind_context[name] for name in ("wrappers_dir", "wrapper_dir_override", "wrapper_mode")},
-            "jobs_present": recipe_promise(opts_now) if whole_promise else _setenv_value(opts_now, "JOBS") is not None,
-            "make_wrapped": make_wrapped,
+            **_width_and_wrappers(kind_context, opts_now),
         },
         pinned_now,
         pool={"fd": jobserver_fd, "fifo": jobserver_fifo, "proxy_fd": proxy_fd, "proxy_fifo": proxy_fifo},

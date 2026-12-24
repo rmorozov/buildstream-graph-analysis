@@ -228,7 +228,7 @@ With an auth in the sandbox, measured on 4 cores with a pool of 2:
 | build system | under the pool | what bounds it |
 |---|---|---|
 | make, autotools, cmake, meson, ninja, cargo | joins | the pool |
-| ninja or cargo under a wheel (`pyproject`: meson-python, maturin, setuptools-rust) | joins, except an old ninja with no wrapper, or a sandbox make below 4.4 (`UX-3064`) | the pool |
+| ninja or cargo under a wheel (`pyproject`: meson-python, maturin, setuptools-rust) | joins, except an old ninja with no wrapper, or a sandbox make below 4.4 where the host's is too (`UX-3064`) | the pool |
 | libtool | nothing to do: it starts one compiler per call | the make above it |
 | ninja's `jobserver_pool.py` (GNOME's meson and cmake elements) | its command joins our pool (`UX-3061`); a count below the element's width runs the script and its own pool | the pool, or that count |
 | bazel | never: it clears its actions' environment, `MAKEFLAGS` with it | `--jobs`; `auto` tracing records its actions (`UX-3062`) |
@@ -237,8 +237,9 @@ With an auth in the sandbox, measured on 4 cores with a pool of 2:
 A `pyproject` element composes no width, so what it gets follows its sandbox. With a ninja there the auth goes in `MAKEFLAGS`, and a
 `make` its `setup.py` starts then runs in parallel too. With none it goes in `CARGO_MAKEFLAGS`, which cargo reads and make does not.
 A project that sets `CARGO_BUILD_JOBS: "%{max-jobs}"` for every element shows a `notparallel` one as `1`, and that one gets nothing.
-Where a shared `build-root` hides the element's name, its command (`python -mbuild … --wheel`, with no `make` beside it) says what it is. To keep one out, annotate it
-`jobserver-auth: off`.
+Where a shared `build-root` hides the element's name, its commands (the plugin's `python -mbuild` and `python -minstaller`, with no `make` beside them) say what
+it is. To keep one out, annotate it `jobserver-auth: off`; under a shared `build-root`, where an annotation counts only if every element there
+has it, set `CARGO_BUILD_JOBS: "1"` in its environment.
 
 A composed `JOBS` that is a bare number stays as it was, because the recipe
 writes the flag (`-j ${JOBS}`, `--jobs=${JOBS}`); `-jN` is emptied, and the

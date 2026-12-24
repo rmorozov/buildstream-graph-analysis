@@ -141,6 +141,14 @@ def _ninja_aware_env(ninja_probe, wrappers_dir, auth_value, base_policy):
     return [("JOBS", ""), ("MAKEFLAGS", auth_value)], [], base_policy
 
 
+def _wheel_env(ninja_probe, wrappers_dir, auth_value):
+    """UX-3064: with a ninja in the sandbox the ninja row; with none the auth goes to cargo alone, so a make that
+    `setup.py` starts stays serial."""
+    if ninja_probe and ninja_probe.get("available"):
+        return _ninja_aware_env(ninja_probe, wrappers_dir, auth_value, PYPROJECT_KIND)
+    return [("CARGO_MAKEFLAGS", auth_value)], [], PYPROJECT_KIND
+
+
 def kind_job_env(kind, auth_value, ninja_probe=None, wrappers_dir=None, jobs_present=None):
     """The `(setenv_pairs, unsetenv_vars, policy)` this element's kind
     gets, applied only for a `joined`/`capped_pending` decision.
@@ -153,8 +161,7 @@ def kind_job_env(kind, auth_value, ninja_probe=None, wrappers_dir=None, jobs_pre
     `unknown_kind` when it carries one, since `JOBS` is the recipe's
     own promise to spend it, whatever its kind; UX-1003: `"MAKEFLAGS"`
     (`recipe_promise`) reads as a make recipe. UX-1304: with none of
-    them, a `bga-jobserver-env` declaration sets each `NAME` (`declared_env`). UX-3064: `pyproject` comes last, and with
-    no ninja the auth goes to cargo alone, so a make its `setup.py` starts stays serial."""
+    them, a `bga-jobserver-env` declaration sets each `NAME` (`declared_env`). `pyproject` comes last."""
     if kind in _MAKE_LIKE_KINDS:
         return [("MAKEFLAGS", auth_value)], [], "make"
     if kind == "cargo":
@@ -173,9 +180,7 @@ def kind_job_env(kind, auth_value, ninja_probe=None, wrappers_dir=None, jobs_pre
     if declared:
         return [*declared, ("MAKEFLAGS", auth_value)], [], "declared_env"
     if kind == PYPROJECT_KIND and jobs_present != "CARGO_PIN":
-        if ninja_probe and ninja_probe.get("available"):
-            return _ninja_aware_env(ninja_probe, wrappers_dir, auth_value, PYPROJECT_KIND)
-        return [("CARGO_MAKEFLAGS", auth_value)], [], PYPROJECT_KIND
+        return _wheel_env(ninja_probe, wrappers_dir, auth_value)
     return [], [], JOBSERVER_UNKNOWN_KIND
 
 
@@ -277,18 +282,21 @@ def ninja_is_client(version: Optional[str], helptext: str) -> bool:
     return by_version or parse_ninja_help(helptext)
 
 
-#: UX-3064: `python -P -mbuild ...`, as the plugin runs it, whatever the interpreter's path, version or one-word options.
+#: UX-3064: the `pyproject` plugin's two commands, which BuildStream puts in one script, whatever the interpreter's
+#: path, version or one-word options.
 _WHEEL_BUILD_RE = re.compile(
-    r"(?:^|[\s;&|(`'\"/])python[\d.]*(?:\s+-[^\s;&|]+)*?\s+-\w*m\s*build\s[^;&|\n]*?--wheel(?=$|[\s;&|)`'\"])"
+    r"(?:^|[\s;&|(`'\"/])python[\d.]*(?:\s+-[^\s;&|]+){0,4}?\s+-\w*m\s*build\s+--no-isolation\s+--wheel\s+--outdir\s"
 )
-_MAKE_WORD_RE = re.compile(r"(?:^|[\s;&|(`'\"/])g?make(?=$|[\s;&|)`'\"])")
+_WHEEL_INSTALL_RE = re.compile(r"\s-\w*m\s*installer\s+\S+\.whl\s+--destdir\s")
+_MAKE_WORD_RE = re.compile(r"(?:^|[\s;&|(`'\"/])g?make(?=$|[\s;&|)`'\"<>\\])")
 
 
 def builds_a_wheel(command: list[str]) -> bool:
-    """UX-3064: whether the sandbox's own command runs `python -m build`, for an element a shared build root leaves
+    """UX-3064: whether the sandbox's own script is the `pyproject` plugin's, for an element a shared build root leaves
     with no name to look its kind up by. A word missed leaves the element as it was, and so does a `make` beside it:
     that is a script's own, serial until its recipe says otherwise."""
-    return any(_WHEEL_BUILD_RE.search(word) for word in command) and not any(map(_MAKE_WORD_RE.search, command))
+    wheel = any(_WHEEL_BUILD_RE.search(word) and _WHEEL_INSTALL_RE.search(word) for word in command)
+    return wheel and not any(map(_MAKE_WORD_RE.search, command))
 
 
 _MAKE_VERSION_RE = re.compile(r"GNU Make (\d+)\.(\d+)")

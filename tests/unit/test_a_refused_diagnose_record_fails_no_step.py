@@ -10,6 +10,7 @@ import time
 import pytest
 
 from tests.jobserver_peak import REPO
+from tools.native_trace import bwrap_shim
 
 RUN = (
     "import sys; sys.path.insert(0, sys.argv[1]); from tools.native_trace import bwrap_shim as b;"
@@ -58,12 +59,17 @@ def test_a_first_write_refused_drops_the_record(tmp_path, step):
     assert (done.returncode, done.stderr, (tmp_path / "r").read_text()) == (0, WHOLE, "")
 
 
-def test_a_stderr_with_no_reader_ends_the_step_as_without_diagnose(tmp_path, step):
-    long = tmp_path / "long"  # past the 64 KiB a pipe holds, so the step is still writing when its reader is found gone
-    long.write_text(STEP.replace(str(LINES), "6000"))
-    long.chmod(0o755)
+@pytest.fixture
+def long(step):
+    """Past the 64 KiB a pipe holds, so the step is still writing when its reader is found gone."""
+    with open(step, "w") as text:
+        text.write(STEP.replace(str(LINES), "6000"))
+    return step
+
+
+def test_a_stderr_with_no_reader_ends_the_step_as_without_diagnose(tmp_path, long):
     codes = []
-    for argv in ([str(long)], _argv(str(long), tmp_path / "record")):
+    for argv in ([long], _argv(long, tmp_path / "record")):
         read, write = os.pipe()
         os.close(read)
         parent = ["sh", "-c", '"$@"; exit $?', "sh"]  # one that leaves SIGPIPE at its default: the shim reads it there
@@ -72,12 +78,13 @@ def test_a_stderr_with_no_reader_ends_the_step_as_without_diagnose(tmp_path, ste
     assert codes[0] == codes[1] != 0
 
 
-@pytest.mark.parametrize("stderr", ["full", "closed"])
-def test_a_stderr_that_refuses_costs_the_step_nothing_more(tmp_path, step, stderr):
-    redirect = {"full": "2>/dev/full", "closed": "2>&-"}[stderr]
-    argv = ["sh", "-c", f'"$@" {redirect}', "sh", *_argv(step, tmp_path / "record")]
+@pytest.mark.parametrize("stderr", ["full", "closed", "both"])
+def test_a_stderr_that_refuses_costs_the_step_nothing_more(tmp_path, long, stderr):
+    redirect = {"full": "2>/dev/full", "closed": "2>&-", "both": "1>&- 2>&-"}[stderr]
+    argv = ["sh", "-c", f'"$@" {redirect}', "sh", *_argv(long, tmp_path / "record")]
     done = subprocess.run(argv, capture_output=True, text=True, timeout=60)
-    assert (done.returncode, done.stdout) == (0, "done\n")
+    alone = subprocess.run(["sh", "-c", f'"$@" {redirect}', "sh", long], capture_output=True, text=True, timeout=60)
+    assert (done.returncode, done.stdout) == (alone.returncode, alone.stdout)
 
 
 def test_a_full_non_blocking_stderr_is_waited_for(tmp_path, step):
@@ -93,11 +100,31 @@ def test_a_full_non_blocking_stderr_is_waited_for(tmp_path, step):
     assert (proc.returncode, out, said) == (0, b"done\n", WHOLE)
 
 
-def test_an_ignored_sigchld_runs_the_step_once(tmp_path, step):
-    argv = [
+@pytest.mark.parametrize("fork", ["_exec_or_run(sys.argv[3], [sys.argv[3]], sys.argv[2], None)",
+                                  "_exec_or_run(sys.argv[3], [sys.argv[3]], None, sys.argv[2])"], ids=["tee", "plan"])  # fmt: skip
+def test_an_ignored_sigchld_runs_the_step_once_and_reaches_it(tmp_path, step, fork):
+    ignoring = "import os,signal,sys; signal.signal(17, signal.SIG_IGN); os.execv(sys.argv[1], sys.argv[1:])"
+    with open(step, "w") as text:  # not `sh`, which sets SIGCHLD itself
+        text.write(f"#!{sys.executable}\nimport signal, sys\nprint(signal.getsignal(17))\nsys.exit(3)\n")
+    shim = [
         sys.executable,
         "-c",
-        "import os,signal,sys; signal.signal(17, signal.SIG_IGN); os.execv(sys.argv[1], sys.argv[1:])",
+        RUN[: RUN.index("sys.exit(")] + f"sys.exit(b.{fork})",
+        str(REPO),
+        str(tmp_path / "r"),
+        step,
     ]
-    done = subprocess.run([*argv, *_argv(step, tmp_path / "record")], capture_output=True, text=True, timeout=60)
-    assert (done.returncode, done.stdout) == (0, "done\n")
+    seen = [
+        subprocess.run([sys.executable, "-c", ignoring, *argv], capture_output=True, text=True, timeout=60)
+        for argv in ([step], shim)
+    ]
+    assert (seen[1].returncode, seen[1].stdout) == (3, seen[0].stdout)
+
+
+def test_a_short_write_ends_the_record():
+    read, write = os.pipe()
+    os.set_blocking(write, False)
+    try:
+        assert bwrap_shim._record_or_drop(write, b"x" * (1 << 20)) is None, "what follows a gap is no prefix"
+    finally:
+        os.close(read)

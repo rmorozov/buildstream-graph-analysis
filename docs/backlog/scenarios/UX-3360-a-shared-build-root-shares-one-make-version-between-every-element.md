@@ -10,7 +10,7 @@ The shim keeps `make --version` per element in `make_probe-<element>.json`. Unde
 `/buildstream-build`, `extract_element_name` answers `buildstream-build` for all of them, so the first sandbox's make answers for the
 rest of the capture: a bootstrap stage's 4.3 gives a 4.4.1 element the fd pair, and a 4.4.1 gives a 4.3 the path.
 `UX-3064` keeps no answer there for ninja and for a wheel. make's file stayed, because the tracer reads it back for each row's
-`sandbox_make` and `auth_style`.
+`sandbox_make` and `auth_style`; a wheel after a 4.3 there is reported "scrubbed to recipe -jN" while it holds the path.
 
 ## Decomposition
 

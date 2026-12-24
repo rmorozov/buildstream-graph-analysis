@@ -51,7 +51,7 @@ token = top/"bind/bga-token"; subprocess.run(["gcc","-O1","-static","-o",str(tok
 env = {**os.environ,"BST_TRACE_BIND_SRC":f"{top}/bind","BST_TRACE_BIND_DST":"/tmp/bgt","BST_TRACE_PRELOAD_SO":"","BST_TRACE_LOG_DST":"/tmp/bgt/l","BST_TRACE_JOBSERVER":str(fifo),"BST_TRACE_JOBSERVER_AUTH":auth,"BST_TRACE_JOBSERVER_AUTH_REQUESTED":"auto","BST_TRACE_PROJECT_MAX_JOBS":"4","BST_TRACE_REAL_BWRAP":"/usr/bin/bwrap","BST_TRACE_ELEMENT_KINDS":f"{top}/kinds.json","BST_TRACE_JOBSERVER_DECISIONS":f"{top}/dec"}
 if wrap != "none": env["BST_TRACE_WRAPPER_DIR"] = f"{repo}/tools/jobserver/client/wrappers"
 if wrap == "replace": (top/"op").mkdir(); env.update(BST_TRACE_WRAPPER_DIR_OVERRIDE=f"{top}/op",BST_TRACE_WRAPPER_MODE="replace")
-argv = ["--bind","/","/","--dev","/dev","--proc","/proc","--dir",os.environ.get("ROOT","/buildstream/p/p.bst"),"--setenv","PATH",f"{top}/bin:{HERE}/v/pe","--setenv","HOME",str(top),*extra,"--chdir",str(src),"sh","-c","-e","(set -ex; sh -c -e 'python3 -P -mbuild --no-isolation --wheel --skip-dependency-check .\n') || exit 1"]
+argv = ["--bind","/","/","--dev","/dev","--proc","/proc","--dir",os.environ.get("ROOT","/buildstream/p/p.bst"),"--setenv","PATH",f"{top}/bin:{HERE}/v/pe","--setenv","HOME",str(top),*extra,"--chdir",str(src),"sh","-c","-e","(set -ex; sh -c -e 'python3 -P -mbuild --no-isolation --wheel --outdir dist --skip-dependency-check . || python3 -minstaller dist/*.whl --destdir i\n') || exit 1"]
 if os.environ.get("CBJ"): extra2=["--setenv","CARGO_BUILD_JOBS",os.environ["CBJ"]]; argv[argv.index("--setenv"):argv.index("--setenv")]=extra2
 if os.environ.get("COMP"): i=argv.index("--setenv"); argv[i:i]=["--setenv",*os.environ["COMP"].split("=",1)]
 argv.insert(0,"--clearenv")

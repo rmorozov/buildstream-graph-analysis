@@ -61,20 +61,33 @@ correlate:  Those 18 edges priced together: read the "must still be built" line,
 correlate:  Those 18 edges priced together.
 ```
 
-A drop that prunes nothing, or drops a runtime edge, prints `Replayed makespan:` as before; `Work removed`,
-the closure, the probe and `Together:` lines are unchanged. No JSON key moved. The pointer is gone.
+With `--element`, and on the page's chain card:
 
-**Mutations** (guard: 3 tests):
+```text
+  Together: 21.0 s -> 16.0 s (-23.8%), 5.0 s saved; as runtime edges, every element still built.
+  Deleted instead: 21.0 s -> 16.0 s (-23.8%), 5.0 s saved; e2.bst is not built.
+
+Without doc.bst → app.bst the replay reads 41.0 s → 33.0 s (observed 41.0 s) with it as a runtime edge, all 8
+elements still built. Deleted outright: 41.0 s → 5.0 s, 8 → 3 elements. A priced question ...
+```
+
+A drop that prunes and names a runtime edge prints `Replayed makespan: ...; no runtime figure, tool.bst -> app.bst
+is already declared runtime`; one that prunes nothing prints as before. No JSON key moved. The pointer is gone.
+
+**Mutations:**
 
 | mutation | red |
 |---|---|
-| the old order (the deletion as headline) | 1 failed, 2 passed |
-| the pointer back on the `next_steps` step | 1 failed, 2 passed |
+| the old order (the deletion as headline) | 1 failed |
+| the pointer back on the `next_steps` step | 1 failed |
 | random-graph guard: the runtime line prints the deletion's figure | 1 failed (`kept line`, `step`) |
 | random-graph guard: the still-built count is the pruned closure | 1 failed (`kept line counts`) |
+| `Together:` states the deletion's figure | 4 failed, random guard among them |
+| the runtime-edge clause dropped | 1 failed |
+| `Deleted outright` without `N s longer` | 1 failed |
+| the page card ignores the runtime figure | 1 failed |
 
-The random-graph guard passes its 400 seeds. Its regexes follow the two lines and it keeps each check, on the
-runtime line's sign and `longer` too, plus both element counts. Four other tests follow the wording.
+The random-graph guard passes its 400 seeds, every check kept, `Together:` and `Deleted instead:` checked against
+their own replays. Page volume, weight, export, header, emphasis and pointer budgets pass (144 passed).
 
-**Past the Decision's example:** `-61.0%`, not `-61.1%`, is what these durations give. `Together:` with
-`--element` still states the deletion's figure and names what is not built.
+**Past the Decision's example:** `-61.0%`, not `-61.1%`, is what these durations give.

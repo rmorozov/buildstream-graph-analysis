@@ -237,3 +237,27 @@ def test_the_chain_card_prices_a_chain_edge(run, served):
         assert state["pruned"] == "Pruned 5 elements: doc.bst, h1.bst, h2.bst, h3.bst, rt.bst."
     else:
         assert state["source"] == "command" and state["answer"] == "bga whatif RUN --drop-edge doc.bst app.bst"
+
+
+@pytest.mark.skipif(node is None, reason="node is not installed")
+def test_the_chain_card_shows_the_runtime_figure_first_where_it_has_one():
+    """UX-3422: the page's card leads with what the command leads with."""
+    chain = [{"element_uid": uid} for uid in ("h3.bst", "doc.bst", "app.bst")]
+    projected = {
+        "baseline_makespan_us": 41 * S,
+        "makespan_after_us": 5 * S,
+        "kept_elements_us": 33 * S,
+        "elements_before": 8,
+        "elements_after": 3,
+        "pruned": ["doc.bst"],
+    }
+    script = (
+        _HARNESS.replace("__PAYLOAD__", json.dumps({"critical_path_detail": chain, "total_duration_us": 41 * S}))
+        .replace("__SERVED__", "true")
+        .replace("__ANSWER__", json.dumps({"edges": {"projected": projected}}))
+    )
+    out = subprocess.run([node, "--input-type=module", "-e", script], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    said = json.loads(out.stdout)["answer"]
+    assert said.startswith("Without doc.bst → app.bst the replay reads 41.0 s → 33.0 s (observed 41.0 s) with it as a ")
+    assert "all 8 elements still built. Deleted outright: 41.0 s → 5.0 s, 8 → 3 elements." in said

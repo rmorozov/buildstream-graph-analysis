@@ -1094,9 +1094,15 @@ export function renderEdgeWhatIf(payload, ask = null, options = {}) {
       const p = edges?.projected;
       if (!p) return settle("refused", (edges?.refusals ?? []).map((r) => r.sentence).join(" "));
       const at = +select.value;
-      settle("server", `Without ${chain[at]} → ${chain[at + 1]} the replay reads ${duration(p.baseline_makespan_us)} → `
-        + `${duration(p.makespan_after_us)} (observed ${duration(payload.total_duration_us)}), `
-        + `${p.elements_before} → ${p.elements_after} elements. A priced question for the recipe `
+      const reads = (to) => `the replay reads ${duration(p.baseline_makespan_us)} → ${duration(to)} `
+        + `(observed ${duration(payload.total_duration_us)})`;
+      const counts = `${p.elements_before} → ${p.elements_after} elements`;
+      // UX-3422: where the drop prunes and the edge can move to runtime, that figure first.
+      const priced = p.kept_elements_us == null
+        ? `${reads(p.makespan_after_us)}, ${counts}.`
+        : `${reads(p.kept_elements_us)} with it as a runtime edge, all ${p.elements_before} elements still built. `
+          + `Deleted outright: ${duration(p.baseline_makespan_us)} → ${duration(p.makespan_after_us)}, ${counts}.`;
+      settle("server", `Without ${chain[at]} → ${chain[at + 1]} ${priced} A priced question for the recipe `
         + "author, not a removal verdict: bga cannot know why the edge exists.",
       p.pruned.length ? `Pruned ${plural(p.pruned.length, "element")}: ${p.pruned.join(", ")}.` : "");
     }, (error) => settle("error", String(error?.message ?? error)));

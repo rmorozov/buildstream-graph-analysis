@@ -2242,7 +2242,8 @@ def cmd_whatif(args: argparse.Namespace) -> int:
     native_report = native_report_beside(run_dir) if args.drop_edge else None
     result = analyzer.analyze(Path(run_dir))
     document = answer(analyzer, result, args.element or [], args.drop_edge or [], native_report)
-    lines = render(document)
+    dependencies = analyzer.graph.dependencies if analyzer.graph else []
+    lines = render(document, {(d.predecessor, d.successor) for d in dependencies if d.dependency_type == 'runtime'})
     if not args.element and not args.drop_edge:
         lines += _whatif_examples(args.run, analyzer.graph, result)
     if args.format == 'json':

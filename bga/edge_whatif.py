@@ -918,12 +918,18 @@ def _together_line(projected: dict) -> list[str]:
     base, after = projected.get("unfixed_makespan_us"), projected["makespan_after_us"]
     if base is None:
         return []
-    saved = base - after
     pruned = projected["pruned"]
     gone = f"; {_pruned_named(pruned)} {'is' if len(pruned) == 1 else 'are'} not built" if pruned else ""
+
+    def said(to: int) -> str:
+        return f"{qty.duration(base)} -> {qty.duration(to)}{_share(base - to, base)}, {_change(base - to, 'saved')}"
+
+    kept = projected.get("kept_elements_us")
+    if kept is None:
+        return [f"  Together: {said(after)}{gone}."]
     return [
-        f"  Together: {qty.duration(base)} -> {qty.duration(after)}{_share(saved, base)}, "
-        f"{_change(saved, 'saved')}{gone}."
+        f"  Together: {said(kept)}; as runtime edges, every element still built.",
+        f"  Deleted instead: {said(after)}{gone}.",
     ]
 
 
@@ -934,14 +940,17 @@ def _moved_to(before: int, after: int) -> str:
     return f"{qty.duration(before)} -> {qty.duration(after)}{share}" + (f", {_change(delta)}" if delta < 0 else "")
 
 
-def _headline_lines(projected: dict, fixed: list, wall: Optional[int]) -> list[str]:
+def _headline_lines(projected: dict, fixed: list, wall: Optional[int], runtime: list) -> list[str]:
     """The figure first: where the drop prunes and the edges can move to runtime, that one (UX-3422)."""
     before, after = projected["baseline_makespan_us"], projected["makespan_after_us"]
     with_fixes = " with the fixes above" if fixed else ""
     observed = f"; observed wall {qty.duration(wall)}" if wall else ""
     kept = projected.get("kept_elements_us")
     if kept is None:
-        return [f"  Replayed makespan{with_fixes}: {_moved_to(before, after)}{observed}"]
+        why = ""
+        if runtime and projected["pruned"]:
+            why = f"; no runtime figure, {', '.join(runtime)} {'is' if len(runtime) == 1 else 'are'} already declared runtime"
+        return [f"  Replayed makespan{with_fixes}: {_moved_to(before, after)}{observed}{why}"]
     gone = len(projected["pruned"])
     later = f", {_change(before - after)}" if after > before else ""
     return [
@@ -999,8 +1008,8 @@ def _split_lines(projected: dict, before: int) -> list[str]:
     return lines
 
 
-def render(document: dict) -> list[str]:
-    """The edge answer as text, after the element answer when one was asked."""
+def render(document: dict, runtime=()) -> list[str]:
+    """The edge answer as text, after the element answer when one was asked; `runtime` is the graph's runtime pairs."""
     from .whatif import render as render_elements
 
     edges = document.get("edges")
@@ -1014,7 +1023,8 @@ def render(document: dict) -> list[str]:
     projected = edges["projected"]
     if projected:
         before = projected["baseline_makespan_us"]
-        lines.extend(_headline_lines(projected, document["selected"], document.get("total_duration_us")))
+        held = [f"{p} -> {s}" for p, s in edges["dropped"] if (p, s) in runtime]
+        lines.extend(_headline_lines(projected, document["selected"], document.get("total_duration_us"), held))
         lines.extend(_split_lines(projected, before))
         pruned = projected["pruned"]
         lines.append(

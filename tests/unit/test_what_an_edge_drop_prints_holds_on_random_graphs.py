@@ -170,12 +170,22 @@ def _whatif_faults(direct, path, text, drop, fixed):
         yield "work lost"
     if "saves nothing." in text:
         yield from _unlock_faults(direct, path, text, drop, fixed)
-    together = re.search(r"Together: (.+?) -> (.+?)(?: \(([+-][\d.]+)%\))?, (.+?) (saved|longer)(; .*)?\.$", text, re.M)
-    if together:
-        base = direct.before()
-        said = (together[1], together[2], together[4], together[5] == "saved", bool(together[6]))
-        if said != (f(base), f(after), f(abs(base - after)), after <= base, bool(pruned)):
-            yield "together"
+    yield from _together_faults(direct, text, after, direct.moved_to_runtime(drop, fixed) if moved else None, pruned)
+
+
+def _together_faults(direct, text, after, kept_us, pruned):
+    """`--element`'s two lines: the runtime figure where it is printed, the deletion after it."""
+    f, base = qty.duration, direct.before()
+    tail = r" (.+?) -> (.+?)(?: \(([+-][\d.]+)%\))?, (.+?) (saved|longer)(; .*)?\.$"
+    together, instead = (re.search(head + tail, text, re.M) for head in ("Together:", "Deleted instead:"))
+    if bool(instead) != bool(together and kept_us is not None):
+        yield "deleted instead"
+    stated = [(together, after if kept_us is None else kept_us, kept_us is not None or bool(pruned))]
+    for found, to, tailed in stated + [(instead, after, bool(pruned))]:
+        if found:
+            said = (found[1], found[2], found[4], found[5] == "saved", bool(found[6]))
+            if said != (f(base), f(to), f(abs(base - to)), to <= base, tailed):
+                yield "together"
 
 
 def _unlock_faults(direct, path, text, drop, fixed):

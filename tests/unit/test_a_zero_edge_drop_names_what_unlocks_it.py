@@ -51,7 +51,7 @@ def test_beside_fixes_it_speaks_of_the_drop_alone_and_takes_the_next_longest(cap
     projected, said = _say(capsys, CODEGEN, fixed=["app"])
     found = projected["unlocked_by"]
     assert (found["element"], found["before_us"], found["after_us"]) == ("core.bst", 28_000_000, 21_000_000)
-    assert "  Together: 43.2 s -> 40.0 s (-7.3%), 3.1 s saved; codegen.bst is not built.\n" in said
+    assert "  Deleted instead: 43.2 s -> 40.0 s (-7.3%), 3.1 s saved; codegen.bst is not built.\n" in said
     assert "  On top of the fixes above the drop saves nothing. With core.bst " in said and "Alone" not in said
 
 

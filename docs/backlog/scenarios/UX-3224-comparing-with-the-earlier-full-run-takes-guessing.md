@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Found by:** the agent-skills outsider walk, 2026-12-24, main afdd942fc, examples/06 (/mnt/project-files/agent-skills-walk-2026-12-24/) | **Serves:** R1 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_refused_pair_names_the_run_that_pairs.py`
 
 ## Motivation
 
@@ -48,3 +48,45 @@ Auto-pairing across run modes.
 ## Acceptance Test
 
 With a store of full, incremental, full, the refusal prints a compare step that runs and pairs; `bga compare <bare stamp> @last` resolves or names `@`. Each mutation reddens its case.
+
+## Outcome
+
+### Gap, measured
+
+At 185e2ed3d the run_mode refusal's `Next:` read `the next snapshot compares full against full; …
+XDG_CACHE_HOME=$(mktemp -d) bga snapshot -- bst build <target>`, naming no stored run, and
+`resolve_member` returned a bare stamp untouched (`baseline directory does not exist`).
+
+### Close, measured
+
+A `macro_micro` store of full, incremental, full:
+
+```text
+$ bga compare @prev @last        # exit 6
+    Next: 20260101T000000Z is the newest earlier full run and pairs with this one: bga compare @20260101T000000Z @20260103T000000Z — run it in .../proj.
+$ bga compare 20260101T000000Z @last      # exit 0, Run Comparison
+$ bga compare @20260101T000000Z @20260102T000000Z   # no earlier incremental run
+    Next: the next incremental snapshot pairs with this one; for a run that pairs with a full baseline: bga snapshot --fresh-cache -- bst build all.bst
+```
+
+`test_a_refused_pair_names_the_run_that_pairs.py` parses the printed command and runs it: 16 passed.
+
+### Mutations
+
+| mutation | reddened |
+|---|---|
+| newest run of any mode | 10 failed, 6 passed |
+| incomplete runs included | 2 failed, 14 passed |
+| bare-stamp branch dropped | 3 failed, 13 passed |
+| the element and contract filter dropped | 1 failed, 15 passed |
+| the store never consulted | 5 failed, 11 passed |
+| `@last` for the candidate's stamp | 1 failed, 15 passed |
+| later runs counted | 1 failed, 15 passed |
+| a path of that name no longer wins | 1 failed, 15 passed |
+
+### Deviation
+
+The helper also skips a run `compare` would refuse for another reason (under half the elements
+shared, or a moved contract), so `analyze`'s pairing step does too. The `bst build` line carries
+the recorded targets or wrapper, `<target>` only where none is recorded. `--plan` and `bga timeline`
+read a bare stamp as well (`tools/bga_timeline.py`, one line, outside the Decision's files).

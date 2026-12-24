@@ -12,6 +12,8 @@ even the same project.
 
 import json
 import logging
+import os
+import shlex
 import statistics
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -985,13 +987,26 @@ def _check_run_modes(baseline_result: AnalysisResult, candidate_result: Analysis
 
 
 def _run_mode_next_step(candidate_result: AnalysisResult) -> str:
-    """`UX-1323`: what to do after a run_mode refusal, in one sentence."""
+    """`UX-1323`: what to do after a run_mode refusal; `UX-3224`: the stored run that pairs, by name."""
+    from .findings import _store_paths, _wrapper_command, newest_run_of_mode, run_token
+
     mode = (candidate_result.confidence or {}).get('run_mode')
-    return (
-        f"the next snapshot compares {mode} against {mode}; for the project-wide "
-        "picture, capture with a fresh cache: "
-        "XDG_CACHE_HOME=$(mktemp -d) bga snapshot -- bst build <target>"
-    )
+    instance = getattr(candidate_result, 'run_instance', None) or {}
+    run_dir = (instance.get('run_dir') or '').strip()
+    project, in_store = _store_paths(run_dir)
+    if in_store:
+        project = os.path.abspath(str(project))
+        stamp = newest_run_of_mode(project, str(mode), os.path.normpath(run_dir).split(os.sep)[-2])
+        if stamp:
+            baseline = run_token(os.path.join(project, '.bga', 'runs', stamp, 'run'))
+            command = shlex.join(['bga', 'compare', baseline, run_token(run_dir)])
+            return f"{stamp} is the newest earlier {mode} run and pairs with this one: {command} — run it in {project}."
+    targets = [t for t in instance.get('targets') or [] if t]
+    build = (_wrapper_command(run_dir) if in_store else None) or ['bst', 'build', *(targets or ['<target>'])]
+    fresh = ' '.join(['bga snapshot --fresh-cache --', *(w if w == '<target>' else shlex.quote(w) for w in build)])
+    if mode == 'incremental':
+        return f"the next incremental snapshot pairs with this one; for a run that pairs with a full baseline: {fresh}"
+    return f"no earlier {mode} run is stored; for one that pairs with this: {fresh}"
 
 
 def _candidate_diagnosis(candidate_result: AnalysisResult) -> Optional[dict]:

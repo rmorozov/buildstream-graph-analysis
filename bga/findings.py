@@ -3677,8 +3677,8 @@ def measure_again_step(run_dir: str, run_mode: Optional[str], build: list, proje
     }
 
 
-def _store_run_modes(project: str) -> list[tuple]:
-    """`(stamp, run_mode)` per run in the store, oldest first.
+def _store_runs(project: str) -> list[tuple]:
+    """`(stamp, run_context)` per run in the store, oldest first.
 
     `UX-577`: whether `bga compare @prev @last` is a command or a
     refusal is a fact about the store, not about this run, so it is
@@ -3689,7 +3689,7 @@ def _store_run_modes(project: str) -> list[tuple]:
     from . import run_store
     from .ingest.loader import load_run_context
 
-    modes: list[tuple] = []
+    runs: list[tuple] = []
     try:
         snapshots = run_store.list_runs(project)
     except OSError:
@@ -3702,31 +3702,56 @@ def _store_run_modes(project: str) -> list[tuple]:
             context = load_run_context(path)
         except (OSError, ValueError, KeyError):
             continue
-        modes.append((os.path.basename(snapshot), context.run_mode))
-    return modes
+        runs.append((os.path.basename(snapshot), context))
+    return runs
+
+
+def _compare_accepts(project: str, baseline: tuple, candidate: tuple) -> bool:
+    """Whether `compare` would refuse `(stamp, context)` pairs for their elements or their producers' contracts."""
+    from pathlib import Path
+
+    from . import producer, run_store
+    from .compare import _check_comparability
+    from .ingest.loader import load_graph
+
+    root = run_store.runs_dir(project)
+    try:
+        elements = [load_graph(Path(root, stamp, 'run', 'graph.json')).elements for stamp, _ in (baseline, candidate)]
+    except (OSError, ValueError, KeyError):
+        return False
+    moved = producer.comparison_movement(*({'producer': context.producer} for _, context in (baseline, candidate)))
+    return not moved and _check_comparability(*elements) is None
+
+
+def newest_run_of_mode(project: str, mode: str, before_stamp: str) -> Optional[str]:
+    """UX-3224: the newest complete `mode` run older than `before_stamp` that `compare` pairs with it."""
+    runs = _store_runs(project)
+    candidate = next((run for run in runs if run[0] == before_stamp), None)
+    for run in reversed(runs):
+        stamp, context = run
+        older = stamp < before_stamp and context.run_mode == mode and not context.incomplete_reason
+        if older and (candidate is None or _compare_accepts(project, run, candidate)):
+            return stamp
+    return None
 
 
 def _pairable_baseline(project: str):
     """`(prev_mode, last_mode, stamp)` when `@prev @last` would be
     refused, else `None`.
 
-    `stamp` is the newest run older than `@last` that shares its mode,
-    or `None` when the store holds no such run. `unknown` on either
-    side is not a mismatch, for `_check_run_modes`' reason: it must not
-    be guessed into either bucket.
+    `stamp` is `newest_run_of_mode` for `@last`, or `None` when the
+    store holds no such run. `unknown` on either side is not a
+    mismatch, for `_check_run_modes`' reason: it must not be guessed
+    into either bucket.
     """
-    modes = _store_run_modes(project)
-    if len(modes) < 2:
+    runs = _store_runs(project)
+    if len(runs) < 2:
         return None
-    (_, prev_mode), (_, last_mode) = modes[-2], modes[-1]
-    if prev_mode in (None, 'unknown') or last_mode in (None, 'unknown'):
+    (_, prev), (last_stamp, last) = runs[-2], runs[-1]
+    prev_mode, last_mode = prev.run_mode, last.run_mode
+    if prev_mode in (None, 'unknown') or last_mode in (None, 'unknown') or prev_mode == last_mode:
         return None
-    if prev_mode == last_mode:
-        return None
-    for stamp, mode in reversed(modes[:-1]):
-        if mode == last_mode:
-            return prev_mode, last_mode, stamp
-    return prev_mode, last_mode, None
+    return prev_mode, last_mode, newest_run_of_mode(project, last_mode, last_stamp)
 
 
 def _longest_on_the_path(result) -> Optional[dict]:

@@ -250,6 +250,7 @@ def _resolve_plan(project: str, token: str) -> tuple[Optional[str], Optional[str
     `publish_to=...ANALYSIS_NAME`), not its run directory. A path is
     passed through untouched, same as every other alias in this store.
     """
+    token = run_store.as_alias(token, project)
     if not run_store.is_alias(token):
         return token, None
     try:

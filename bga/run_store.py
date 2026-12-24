@@ -43,6 +43,9 @@ CONFIG_NAME = "config"
 # a store one.
 _ALIAS = re.compile(r"^@(last|prev|[0-9TZ-]{4,})$")
 
+# UX-3224: a full stamp as `--list` prints it, written without its `@`.
+_BARE_STAMP = re.compile(r"^\d{8}T\d{6}Z(-\d\d)?$")
+
 # The stamp is the sort key, so it has to sort lexicographically in time
 # order and carry no separator that a shell would need quoting for.
 _STAMP = "%Y%m%dT%H%M%SZ"
@@ -178,6 +181,15 @@ def is_alias(token: str) -> bool:
     return bool(_ALIAS.match(token or ""))
 
 
+def as_alias(token: str, start: Optional[str] = None) -> str:
+    """`@token` where it is a stored run's full stamp and no path of that name exists; else `token`."""
+    if not _BARE_STAMP.match(token or "") or os.path.exists(token):
+        return token
+    project = project_root(start)
+    stored = [os.path.basename(s) for s in list_runs(project)] if project else []
+    return "@" + token if token in stored else token
+
+
 def resolve(token: str, start: Optional[str] = None) -> str:
     """Turn `@last` / `@prev` / `@<stamp-prefix>` into a run directory.
 
@@ -185,6 +197,7 @@ def resolve(token: str, start: Optional[str] = None) -> str:
     can route its positional through this without changing what an
     explicit path means.
     """
+    token = as_alias(token, start)
     if not is_alias(token):
         return token
     return os.path.join(resolve_snapshot(token, start), RUN_SUBDIR)
@@ -198,6 +211,7 @@ def resolve_plane2(token: str, start: Optional[str] = None) -> str:
     directory with another's report. The two functions differ only in
     which file inside the answer they name.
     """
+    token = as_alias(token, start)
     if not is_alias(token):
         return token
     snapshot = resolve_snapshot(token, start)
@@ -218,6 +232,7 @@ def resolve_member(token: str, member: str, start: Optional[str] = None) -> str:
     sentences; any other member is checked for, so a capture that never
     kept it fails by name rather than as a missing path.
     """
+    token = as_alias(token, start)
     if not is_alias(token):
         return token
     if member == RUN_SUBDIR:

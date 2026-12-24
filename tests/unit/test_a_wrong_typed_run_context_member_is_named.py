@@ -70,7 +70,7 @@ def test_analyze_and_compare_name_the_file_and_the_member(tmp_path, capsys, memb
 
 
 def test_what_the_specification_draws_is_read(tmp_path):
-    """§32.1's own block writes `{}` where a value goes, and `host` as an object."""
+    """Part 32.1's own block writes `{}` where a value goes, and `host` as an object."""
     spec = (MACRO.parents[3] / "docs/spec/specification.md").read_text(encoding="utf-8")
     block = spec.split("## 32.1 run-context/v9")[1].split("```json")[1].split("```")[0]
     path = tmp_path / "run-context.json"

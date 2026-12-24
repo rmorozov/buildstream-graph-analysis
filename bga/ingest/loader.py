@@ -36,7 +36,7 @@ _KINDS = {int: 'a whole number', float: 'a number', str: 'text', dict: 'an objec
 @functools.lru_cache(maxsize=1)
 def _members() -> dict:
     """The run context's members and the type `RunContext` declares for each."""
-    # `host` is text here and an object in §32.1, and nothing computes with it.
+    # `host` is text here and an object in Part 32.1, and nothing computes with it.
     hints = {n: kind for n, kind in get_type_hints(RunContext).items() if n != 'host' and not n.startswith('wall_')}
     kinds = {name: get_args(kind)[0] if get_origin(kind) is Union else kind for name, kind in hints.items()}
     # A replay counts slots, so `max_jobs` is whole; any other number may be a fraction, as a CPU quota is.
@@ -87,7 +87,7 @@ def load_run_context(path: Path) -> RunContext:
         raise IngestionError(f"Malformed JSON in run context file {path}: {e}") from e
     if not isinstance(data, dict):
         raise IngestionError(f"Run context file {path} is not a JSON object")
-    # A null reads as absent, and so does the `{}` that §32.1 draws where a value goes.
+    # A null reads as absent, and so does the `{}` that Part 32.1 draws where a value goes.
     data = {name: v for name, v in data.items() if v is not None and (v != {} or _members().get(name) is dict)}
     _refuse_wrong_types(data, path)
 

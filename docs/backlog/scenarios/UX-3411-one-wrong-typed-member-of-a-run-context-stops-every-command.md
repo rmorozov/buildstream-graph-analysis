@@ -36,8 +36,8 @@ file and the member. Correct files read as today.
 ## Decision
 
 `load_run_context` checks each member against the type `RunContext` declares, so a new member is checked without a second list. A
-null, and the `{}` that §32.1 draws where a value goes, read as absent. `host` is not checked: it is text in every capture and an
-object in §32.1, and nothing computes with it. A number may be a fraction, as a CPU quota is; `max_jobs` and the resource slots must be
+null, and the `{}` that Part 32.1 draws where a value goes, read as absent. `host` is not checked: it is text in every capture and an
+object in Part 32.1, and nothing computes with it. A number may be a fraction, as a CPU quota is; `max_jobs` and the resource slots must be
 whole, since a replay counts them and `4.0` stopped `analyze` on main.
 
 ## Out of Scope
@@ -72,10 +72,10 @@ $ python3 -m pytest -q tests/unit/test_a_wrong_typed_run_context_member_is_named
 | the check dropped | 214 failed |
 | a `true` taken for a number | 10 failed |
 | a null not read as absent | 1 failed |
-| §32.1's `{}` refused / `host` checked | 1 failed each |
+| Part 32.1's `{}` refused / `host` checked | 1 failed each |
 | `max_jobs` allowed a fraction | 0 at first; 1 failed after the `4.0` case was added |
 
-**Verifier: HOLD, answered.** The first version refused §32.1's own example, `cpu_budget: 2.5` and `trace_epsilon_us: 50000.0`, which
+**Verifier: HOLD, answered.** The first version refused Part 32.1's own example, `cpu_budget: 2.5` and `trace_epsilon_us: 50000.0`, which
 main reads. `test_an_edge_what_if_splits_removed_from_moved_work.py` had two cells where a core count of `true` or `"8"` left one bound
 open; the run is now refused, and the cells say so.
 

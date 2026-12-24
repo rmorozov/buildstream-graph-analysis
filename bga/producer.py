@@ -34,7 +34,6 @@ set; the version is how a human finds the build that wrote it.
 """
 
 import contextlib
-import re
 from typing import Optional
 
 from . import __version__
@@ -47,6 +46,9 @@ TOOL = "bga"
 # each call site: "we do not know" is a state with consequences, and a
 # state with consequences deserves a word.
 UNSTAMPED = "unstamped"
+
+#: UX-3043: without it, a command's peak past 512 MiB could be what a larger program held before it.
+PEAKS_KEY = "command_peaks"
 
 
 def stamp() -> dict:
@@ -61,6 +63,7 @@ def stamp() -> dict:
         "tool": TOOL,
         "version": __version__,
         "contracts": contracts.ids(),
+        PEAKS_KEY: "own",
     }
 
 
@@ -173,19 +176,9 @@ def comparison_note(baseline: Optional[dict], candidate: Optional[dict]) -> Opti
     return f"measured by different builds ({before} and {after}); no contract a comparison reads moved between them"
 
 
-#: UX-3043: up to here a command's peak could be what a larger program held before it, past 512 MiB.
-INHERITED_PEAKS_UNTIL = (0, 8, 0)
-
-
-def _peaks_inherited(artifact: Optional[dict]) -> bool:
-    version = version_of(artifact)
-    numbers = re.match(r"(\d+)\.(\d+)\.(\d+)", version)
-    return version == UNSTAMPED or (numbers is not None and tuple(map(int, numbers.groups())) <= INHERITED_PEAKS_UNTIL)
-
-
 def peak_note(baseline: Optional[dict], candidate: Optional[dict]) -> Optional[str]:
     """What a pair's peak memory differs by for the recording alone, or `None` where both were recorded one way."""
-    before, after = _peaks_inherited(baseline), _peaks_inherited(candidate)
+    before, after = ((read(artifact) or {}).get(PEAKS_KEY) != "own" for artifact in (baseline, candidate))
     if before == after:
         return None
     return (

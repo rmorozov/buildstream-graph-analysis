@@ -72,7 +72,7 @@
     "bga/occupancy/sweep.py": {"duplicate_blocks": 0, "file_lines": 403, "longest_function": 58},
     "bga/plane2.py": {"duplicate_blocks": 4, "file_lines": 760, "longest_function": 42},
     "bga/plural.py": {"duplicate_blocks": 0, "file_lines": 27, "longest_function": 10},
-    "bga/producer.py": {"duplicate_blocks": 0, "file_lines": 194, "longest_function": 21},
+    "bga/producer.py": {"duplicate_blocks": 0, "file_lines": 187, "longest_function": 21},
     "bga/progress.py": {"duplicate_blocks": 0, "file_lines": 403, "longest_function": 44},
     "bga/project_graph.py": {"duplicate_blocks": 0, "file_lines": 743, "longest_function": 63},
     "bga/provenance.py": {"duplicate_blocks": 0, "file_lines": 1312, "longest_function": 82},

@@ -11,13 +11,18 @@ from bga.compare import ComparisonResult
 from bga.ingest import loader
 from bga.report import text
 
+NOW = producer.stamp()
+#: What 0.8.0 stamped, and every build of that version until the change.
+BEFORE = {"tool": "bga", "version": NOW["version"], "contracts": NOW["contracts"]}
 
-def _delta(tmp_path, monkeypatch, versions, peaks_mb):
-    stamps = dict(zip(("baseline", "candidate"), versions))
+
+def _delta(tmp_path, monkeypatch, pair, peaks_mb):
+    stamps = dict(zip(("baseline", "candidate"), pair))
 
     def load(run_dir):
-        stamp = {"version": stamps[run_dir.name]} if stamps[run_dir.name] else None
-        context = types.SimpleNamespace(producer=stamp, max_jobs=1, memory_budget_mb=None, host_memory_mb=64000)
+        context = types.SimpleNamespace(
+            producer=stamps[run_dir.name], max_jobs=1, memory_budget_mb=None, host_memory_mb=64000
+        )
         return context, None, None
 
     monkeypatch.setattr(loader, "load_all", load)
@@ -30,30 +35,25 @@ def _delta(tmp_path, monkeypatch, versions, peaks_mb):
 
 
 @pytest.mark.parametrize(
-    ("versions", "peaks", "said"),
+    ("pair", "peaks", "said"),
     [
-        (("0.8.0", "0.9.0"), (900, 40), "the baseline was"),
-        ((None, "0.9.0"), (900, 40), "the baseline was"),
-        (("1.0.0", "0.7.2"), (40, 900), "the candidate was"),
-        (("0.8.0", "0.7.2"), (900, 40), None),
-        (("0.8.1", "0.9.0"), (900, 40), None),
-        (("0.8.0", "0.9.0"), (900, 900), None),
+        ((BEFORE, NOW), (900, 40), "the baseline was"),
+        ((None, NOW), (900, 40), "the baseline was"),
+        ((NOW, BEFORE), (40, 900), "the candidate was"),
+        ((BEFORE, None), (900, 40), None),
+        ((NOW, NOW), (900, 40), None),
+        ((BEFORE, NOW), (900, 900), None),
     ],
 )
-def test_the_note_stands_only_where_the_recording_can_have_moved_it(tmp_path, monkeypatch, versions, peaks, said):
-    delta = _delta(tmp_path, monkeypatch, versions, peaks)
+def test_the_note_stands_only_where_the_recording_can_have_moved_it(tmp_path, monkeypatch, pair, peaks, said):
+    delta = _delta(tmp_path, monkeypatch, pair, peaks)
     assert (delta.get("recorded_differently") or "").startswith(said or "")
     assert ("recorded_differently" in delta) == (said is not None)
 
 
-def test_a_version_it_cannot_read_says_nothing():
-    odd, new = ({producer.PRODUCER_KEY: {"version": name}} for name in ("local", "0.9.0"))
-    assert producer.peak_note(odd, new) is None
-
-
-@pytest.mark.parametrize(("newer", "shown"), [("0.9.0", 1), ("0.8.0", 0)])
-def test_the_text_says_it_beside_the_figure(tmp_path, monkeypatch, newer, shown):
+@pytest.mark.parametrize(("candidate", "shown"), [(NOW, 1), (BEFORE, 0)])
+def test_the_text_says_it_beside_the_figure(tmp_path, monkeypatch, candidate, shown):
     result = ComparisonResult("b", "c", {}, {}, {}, None, None, {}, "no change", False)
-    result.memory_envelope_delta = _delta(tmp_path, monkeypatch, ("0.8.0", newer), (900, 40))
+    result.memory_envelope_delta = _delta(tmp_path, monkeypatch, (BEFORE, candidate), (900, 40))
     (line,) = (line for line in text.format_compare_text(result).splitlines() if "Memory envelope" in line)
     assert ("may be the recording" in line) == shown

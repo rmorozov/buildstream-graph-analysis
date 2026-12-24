@@ -40,11 +40,10 @@ JOBSERVER_JOINED = "joined"
 JOBSERVER_CAPPED_PENDING = "capped_pending"
 
 
-def parse_element_max_jobs(opts: list[str]) -> Optional[int]:
-    """UX-842/UX-843: the element's own `-jK`, read from BuildStream's
-    own composed `--setenv MAKEFLAGS`/`--setenv JOBS` - the argv-level
-    fact that a `notparallel` pin (`-j1`, or meson's bare `1`) really
-    is. `None` when neither shape matches (no `-j` at all)."""
+def parse_element_max_jobs(opts: list[str], kind: Optional[str] = None) -> Optional[int]:
+    """UX-842/UX-843: the element's own `-jK`, read from BuildStream's own composed `--setenv MAKEFLAGS`/`JOBS` - the
+    argv-level fact that a `notparallel` pin (`-j1`, or meson's bare `1`) really is. `None` when neither shape matches
+    (no `-j` at all). UX-3362: `CARGO_BUILD_JOBS=1` is a `cargo` kind's own pin, unless its make has a width, read or not."""
     for i, opt in enumerate(opts):
         if opt == "--setenv" and i + 2 < len(opts) and opts[i + 1] in _JOB_SETENV_VARS:
             value = opts[i + 2]
@@ -55,11 +54,28 @@ def parse_element_max_jobs(opts: list[str]) -> Optional[int]:
                 bare = _BARE_INT_RE.match(value.strip())
                 if bare:
                     return int(bare.group(1))
-    for name, prefix in _declared_prefixes(os.environ.get("BST_TRACE_JOBSERVER_ENV")):
+    declared = _declared_prefixes(os.environ.get("BST_TRACE_JOBSERVER_ENV"))
+    for name, prefix in declared:
         own = _setenv_value(opts, name)
         if own is not None and _declared_width(own, prefix) is not None:
             return _declared_width(own, prefix)
-    return None
+    unread = any((_setenv_value(opts, n) or "").strip() for n in (*_JOB_SETENV_VARS, "GNUMAKEFLAGS", *dict(declared)))
+    return 1 if kind == "cargo" and cargo_told_one(opts) and not unread else None
+
+
+def cargo_told_one(opts: list[str]) -> bool:
+    """UX-3362: `CARGO_BUILD_JOBS=1`, the one width that keeps cargo serial, and one it drops once it reads an auth."""
+    return (_setenv_value(opts, "CARGO_BUILD_JOBS") or "").strip() == "1"
+
+
+def keep_cargo_at_one(policy: str, pairs: list, unsets: list, opts: list[str]) -> tuple[list, list]:
+    """UX-3362: a `cargo` element told 1 whose make has a width keeps the 1: `CARGO_MAKEFLAGS` goes empty beside the
+    auth, which cargo reads first and no make does. The `cargo` kind alone: rustc reads it too, and one that a make
+    starts would leave the pool. A `CARGO_MAKEFLAGS` the project composed already stands there."""
+    if policy != "cargo" or not cargo_told_one(opts):
+        return pairs, unsets
+    given = any(var == "MAKEFLAGS" for var, _ in pairs) and _setenv_value(opts, "CARGO_MAKEFLAGS") is None
+    return [*pairs, ("CARGO_MAKEFLAGS", "")] if given else pairs, []
 
 
 def jobserver_decision(element_max_jobs: Optional[int], project_max_jobs: Optional[int]) -> str:
@@ -255,7 +271,7 @@ def recipe_promise(opts: list[str]):
         if _setenv_value(opts, name) is not None:
             return "DECLARED"
     # UX-3064: the one width a project composes that shows a wheel's `notparallel`; under an auth cargo reads no other.
-    if (_setenv_value(opts, "CARGO_BUILD_JOBS") or "").strip() == "1":
+    if cargo_told_one(opts):
         return "CARGO_PIN"
     return None
 
@@ -315,22 +331,6 @@ def style_for_make_version(make_version_output: Optional[str]) -> str:
         return "fd"
     version = (int(match.group(1)), int(match.group(2)))
     return "fifo" if version >= _MAKE_JOBSERVER_AUTH_MIN_VERSION else "fd"
-
-
-def _make_probe_cache_path(jobserver_path: Optional[str], element: Optional[str]) -> Optional[str]:
-    """UX-874 (verifier): `ninja_probe.json`'s own cache is shared by
-    the whole capture (one `dirname(BST_TRACE_JOBSERVER)`, set once in
-    `run_traced_build`) - real for ninja (one generator per build) but
-    wrong for make: two make-kind elements can genuinely tar-stage
-    different makes (the junctioned/toolchain shape), and a shared key
-    would hand the second element the first one's stale answer,
-    reproducing the exact defect this item fixes. Keyed per element
-    (`main`'s own `element`, already derived by `extract_element_name`)
-    - `ninja_probe` is keyed the same way since UX-3064."""
-    if not jobserver_path:
-        return None
-    tag = (element or "unknown").replace("/", "_")
-    return os.path.join(os.path.dirname(jobserver_path), f"make_probe-{tag}.json")
 
 
 # UX-877: `kind_job_env`'s own policy names whose MAKEFLAGS a *make*

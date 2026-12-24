@@ -114,6 +114,8 @@ Under `--jobserver`, a Python build (`pyproject`) shares the pool too (`UX-3064`
 maturin or setuptools-rust started one job per core and more, whatever else was building. With a ninja in the sandbox, a `make`
 that `setup.py` starts runs in parallel as well; `jobserver-auth: off` on the element keeps it out. `--diagnose` no longer fails a
 step when its record cannot be written (`UX-3161`), and `--wrapper-dir-mode replace` no longer stops a make older than 4.4 (`UX-3184`).
+A `cargo` element with `CARGO_BUILD_JOBS=1` runs one `rustc` at a time again (`UX-3362`). Where a project's own `build-root` gives every
+element one name, as in freedesktop-sdk, each sandbox's own make version decides its auth, not the first one's (`UX-3360`).
 
 A sandbox that joined the pool gets recc's `RECC_USE_JOBSERVER` empty (`UX-3181`): with a project's own `1`, recc gave its
 token back while `buildbox-casd` still compiled on the same host, 13 compilers on 4 slots. Outside the pool it is kept.

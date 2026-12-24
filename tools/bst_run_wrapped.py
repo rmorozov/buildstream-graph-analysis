@@ -572,6 +572,7 @@ class _Stop:
         took = time.monotonic() - began
         if took >= grace:  # so did that of a capture around this one: its SIGTERM is no second Ctrl-C
             self.owner.lapsed_at = time.monotonic()
+            self.owner.delivered = self.owner.presses  # nor is one that came just before that line
         why = f"the build did not stop within {grace:g}s of SIGINT"
         self.say(
             f"{why if took >= grace else f'interrupted again after {took:.0f}s'} - sending "

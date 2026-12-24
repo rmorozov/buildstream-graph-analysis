@@ -173,7 +173,10 @@ def test_a_relay_whose_acquire_row_is_refused_looks_once_a_tick(busy):
 
     start = spent()
     time.sleep(1)
-    assert make._nonblock(make.vault) == b"+" and spent() - start < 0.3, f"{spent() - start:.2f} s of CPU in 1 s"
+    used, until, back = spent() - start, time.monotonic() + 10, b""
+    while not back and time.monotonic() < until:  # the relay holds it for a moment in each look (UX-3331)
+        back = make._nonblock(make.vault)
+    assert back == b"+" and used < 0.3, f"{back!r} in the vault, {used:.2f} s of CPU in 1 s"
 
 
 def test_a_relay_short_of_a_token_takes_one_that_rests_three_milliseconds(busy):

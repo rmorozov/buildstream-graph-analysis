@@ -471,9 +471,12 @@ def sandbox_make_auth_style(
         kind_probe.get("jobs_present"),
     )
     makeflags_injected = any(var in AUTH_VARS for var, _ in pairs)
-    if not makeflags_injected or policy not in _MAKE_CONSUMER_POLICIES:
+    # UX-3184: with no shipped wrapper to turn a `fifo:` into a pair, an old make under any policy would stop on it.
+    if not makeflags_injected or (policy not in _MAKE_CONSUMER_POLICIES and kind_probe.get("make_wrapped", True)):
         return "fifo"
     probe = probe_make(real_bwrap, opts, cache_path)
+    if policy not in _MAKE_CONSUMER_POLICIES and probe.get("available") is False:
+        return "fifo"
     return style_for_make_version(probe.get("version"))
 
 
@@ -2006,6 +2009,8 @@ def main() -> int:
     pinned_now = jobserver_decision(parse_element_max_jobs(opts_now), project_max_jobs) == JOBSERVER_PINNED
     proxy_fifo_host, proxy_done_path = _element_proxy_paths(element, pinned_now, kind_context["nonce"])
     proxy_fd, proxy_fifo = _resolve_proxy_auth(proxy_fifo_host)
+    replaced = kind_context["wrapper_dir_override"] and kind_context["wrapper_mode"] == "replace"
+    make_wrapped = bool(kind_context["wrappers_dir"]) and not replaced
     # UX-874: the host chose `fifo:` from *its own* `make --version`
     # (jobserver_auth_style, UX-841) - narrowed here, per element.
     jobserver_pool = _narrow_jobserver_to_sandbox_make(
@@ -2016,7 +2021,9 @@ def main() -> int:
             "opts": opts_now,
             "ninja_probe": kind_context["ninja_probe"],
             **{name: kind_context[name] for name in ("wrappers_dir", "wrapper_dir_override", "wrapper_mode")},
-            "jobs_present": _setenv_value(opts_now, "JOBS") is not None,
+            # UX-3184: the promise itself where no shipped wrapper stands between the auth and the make.
+            "jobs_present": _setenv_value(opts_now, "JOBS") is not None if make_wrapped else recipe_promise(opts_now),
+            "make_wrapped": make_wrapped,
         },
         pinned_now,
         pool={"fd": jobserver_fd, "fifo": jobserver_fifo, "proxy_fd": proxy_fd, "proxy_fifo": proxy_fifo},

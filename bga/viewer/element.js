@@ -13,7 +13,7 @@
  * file for exactly this inlining shipping a report that threw
  * `ReferenceError` in `boot()` and rendered empty for several rounds.
  */
-import { identify, labelFor } from "./controls.js";
+import { identify, labelFor, shellLine } from "./controls.js";
 import { plural } from "./tables.js";
 import { COLUMNS, READER_LABELS, TERMS, attachBlockDoor, childNode, describedTerm, el, findingLink, hintsOf,
          title } from "./format.js";
@@ -1068,8 +1068,7 @@ export function publishedPrefix(payload, selected) {
 
 /** The command that answers a selection the page cannot. */
 export function whatIfCommand(run, selected) {
-  return `bga whatif ${run} `
-    + selected.map((uid) => `--element ${uid}`).join(" ");
+  return shellLine(["bga", "whatif", run, ...selected.flatMap((uid) => ["--element", uid])]);
 }
 
 // UX-1357: price dropping a chain edge; served, bga replays it; offline, the command.
@@ -1089,7 +1088,7 @@ export function renderEdgeWhatIf(payload, ask = null, options = {}) {
     pruned.textContent = names;
   };
   const show = () => {
-    if (!ask) return settle("command", `bga whatif ${options.run ?? "RUN"} --drop-edge ${chain[select.value]} ${chain[+select.value + 1]}`);
+    if (!ask) return settle("command", shellLine(["bga", "whatif", options.run ?? "RUN", "--drop-edge", chain[select.value], chain[+select.value + 1]]));
     settle("asking", "Asking bga…");
     Promise.resolve(ask([chain[select.value], chain[+select.value + 1]])).then(({ edges } = {}) => {
       const p = edges?.projected;

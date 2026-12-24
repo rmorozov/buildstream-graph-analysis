@@ -642,18 +642,17 @@ export function renderBlastOffline(payload, copy, make) {
   declareReaders(section, ["R2"]);
   const step = (payload?.next_steps ?? []).find(
     (entry) => Array.isArray(entry?.argv) && entry.argv[1] === "blast");
-  const argv = step ? step.argv.join(" ") : null;
   // `UX-282`'s rule: the difference between this page and a served one
   // is stated *inside* the section, not in its name.
   section.append(make("p", { class: "muted" },
-    argv
+    step
       ? "The search box asks a server, and an exported report has none — "
         + "so here is the same answer as a command, for the element this "
         + "run ranks first:"
       : "The search box asks a server, and an exported report has none. "
         + "Run `bga blast` against this run with the element you are "
         + "about to change."));
-  if (argv) {
+  if (step) {
     // `UX-429`: the same control the decision panel and the table use;
     // `UX-1156`: the step's reason is the decision panel's, said there.
     section.append(...commandLine(step.argv, { make, copy }));

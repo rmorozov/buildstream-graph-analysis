@@ -4,6 +4,13 @@ Mirrors `bga/viewer/format.js` `duration` / `quantity`, so a finding's
 title and the pair drawn beside it read one string for one value.
 """
 
+import shlex
+
+
+def command_line(argv) -> str:
+    """UX-3410: `argv` as a POSIX shell reads it back; the `<target>` a reader fills in stays bare."""
+    return ' '.join(word if word == '<target>' else shlex.quote(word) for word in argv)
+
 
 def duration(microseconds) -> str:
     """`471 ms`, `78.3 s`, `1.2 min`, `2 h 17 min` - the viewer's `duration`."""

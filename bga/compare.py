@@ -13,7 +13,6 @@ even the same project.
 import json
 import logging
 import os
-import shlex
 import statistics
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -22,6 +21,7 @@ from typing import Any, Optional
 
 from . import buildclass, hostinfo, producer, schemas
 from . import shift as _shift
+from . import shown as qty
 from .analyzer import BuildEfficiencyAnalyzer
 from .cache_effectiveness import built_elements, compute_cache_churn
 from .ingest.models import AnalysisResult, Element
@@ -1066,8 +1066,7 @@ def _run_mode_next_step(candidate_result: AnalysisResult) -> str:
     flags, build, _ = recorded_capture(stored, targets or ['<target>'])
 
     def command(fresh: list) -> str:
-        words = ['bga', 'snapshot', *fresh, *flags, '--', *build]
-        return ' '.join(w if w == '<target>' else shlex.quote(w) for w in words)
+        return qty.command_line(['bga', 'snapshot', *fresh, *flags, '--', *build])
 
     capture = command(fresh_flags(stored, mode))
     where = f" — run it in {project}." if in_store else ""
@@ -1081,7 +1080,7 @@ def _run_mode_next_step(candidate_result: AnalysisResult) -> str:
         stamp = newest_run_of_mode(project, mode, own)
         if stamp:
             baseline = run_token(os.path.join(project, '.bga', 'runs', stamp, 'run'))
-            paired = shlex.join(['bga', 'compare', baseline, run_token(run_dir)])
+            paired = qty.command_line(['bga', 'compare', baseline, run_token(run_dir)])
             return f"{stamp} is the newest earlier {mode} run that pairs with this one: {paired}{where}"
     if producer.comparison_movement(instance, {'producer': producer.stamp()}):
         return (

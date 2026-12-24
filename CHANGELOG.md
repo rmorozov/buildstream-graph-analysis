@@ -143,6 +143,12 @@ Where a project sets its own `build-root`, a sandbox whose element's START line 
 Sandboxes that shared a process id, as on a host whose pids come round again, are reported as the elements they were
 (`UX-3200`); one that cannot be told apart is counted as unmapped in the token table and listed as uncovered in declared against used (`UX-3088`).
 
+A command that bga shows or copies runs as it is pasted: a path or name with a space, a quote or a `$` is quoted (`UX-3410`).
+`bga snapshot --fresh-cache` no longer puts the cache in memory where `/tmp` is a tmpfs, and prints the path before the build
+(`UX-3412`). A `run-context.json` with a member of the wrong type is refused by the file's and the member's name (`UX-3411`). On a
+run whose builders set its length, `bga whatif` and `bga analyze` replay the runtime edges too, so one page no longer starts
+the same build from two figures (`UX-3413`).
+
 A capture opens where it is: every command that reads one takes a snapshot folder, its `run/` or a bundle file, with
 no project beside it, and `bga timeline` takes the `run/` folder too (`UX-3310`). `bga --help` lists the commands by
 what they need (`UX-3311`), each command's `--help` opens with a `Needs:` line, and `bga snapshot --help` groups its

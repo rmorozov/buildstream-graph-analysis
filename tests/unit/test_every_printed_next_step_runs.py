@@ -446,7 +446,7 @@ class TestSweepAndFloors:
         run = _store(tmp_path)
         monkeypatch.chdir(run.parents[3])
         _code, out, _said = _say(capsys, ["sweep", "@last"])
-        assert "XDG_CACHE_HOME=$(mktemp -d)" in _steps(out)[0][0], out[-600:]
+        assert "--fresh-cache" in _steps(out)[0][1], out[-600:]
 
     @pytest.mark.parametrize(
         "total_kb, line, offered",
@@ -512,7 +512,8 @@ class TestSweepAndFloors:
         run = _store(tmp_path)
         _context(run, resource_capacities={"PROCESS": 2, "DOWNLOAD": 10, "UPLOAD": 4})
         steps = next_steps.floors_steps(pool, str(run), {"targets": ["all.bst"]})
-        assert steps[0]["argv"] == ["bga", "snapshot", *flags, "--", "bst", *build, "build", "all.bst"], steps
+        argv = ["bga", "snapshot", "--fresh-cache", *flags, "--", "bst", *build, "build", "all.bst"]
+        assert steps[0]["argv"] == argv, steps
         assert bga_snapshot.create_parser().parse_args(steps[0]["argv"][2:]).jobserver == (flags or ["", "off"])[1]
 
     def test_with_no_recorded_target_neither_is_offered(self, tmp_path, monkeypatch, capsys):

@@ -3653,6 +3653,30 @@ def _wrapper_command(run_dir: str) -> Optional[list]:
     return None
 
 
+def _captured_fresh(run_dir: str) -> bool:
+    """UX-3223: whether `capture-context.txt` records `--fresh-cache`."""
+    try:
+        context = os.path.join(os.path.dirname(os.path.normpath(run_dir)), 'capture-context.txt')
+        with open(context, encoding='utf-8') as handle:
+            return 'fresh_cache: yes' in handle.read().splitlines()
+    except OSError:
+        return False
+
+
+def measure_again_step(run_dir: str, run_mode: Optional[str], build: list, project: str) -> dict:
+    """UX-3223: a full run is measured again from an empty cache, or `compare` refuses the pair."""
+    flags, how = [], ""
+    if run_mode == 'full' or _captured_fresh(run_dir):
+        had = "this full run" if run_mode == 'full' else "this run"
+        flags, how = ['--fresh-cache'], f", with an empty cache as {had} had"
+    return {
+        'id': 'measure-again',
+        'reason': f"Make the change, then capture it the same way{how} — run it in {project}.",
+        'argv': ['bga', 'snapshot', *flags, '--', *build],
+        'follows_from': 'run_instance.targets',
+    }
+
+
 def _store_run_modes(project: str) -> list[tuple]:
     """`(stamp, run_mode)` per run in the store, oldest first.
 
@@ -3893,14 +3917,8 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
         targets = [t for t in (instance.get('targets') or []) if t]
         if targets:
             build = _wrapper_command(run_dir) or ['bst', 'build', *targets]
-            steps.append(
-                {
-                    'id': 'measure-again',
-                    'reason': f"Make the change, then capture it the same way — run it in {project}.",
-                    'argv': ['bga', 'snapshot', '--', *build],
-                    'follows_from': 'run_instance.targets',
-                }
-            )
+            run_mode = (getattr(result, 'confidence', None) or {}).get('run_mode')
+            steps.append(measure_again_step(run_dir, run_mode, build, str(project)))
         # UX-326, the same class as the step above and found by the
         # guard rather than by the walk: `bga compare` has no
         # `--project`. The printed line has read `--project <path>` since

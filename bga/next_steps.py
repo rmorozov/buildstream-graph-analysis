@@ -13,7 +13,7 @@ import shlex
 from pathlib import Path
 
 from . import producer
-from .findings import _store_paths, run_token
+from .findings import _store_paths, measure_again_step, run_token
 from .ingest.loader import load_graph, load_run_context
 from .plural import plural
 from .run_store import sibling_plane2
@@ -113,8 +113,11 @@ def _measure_again(run_dir: str, instance: dict) -> list:
     build = _recorded_argv(run_dir, targets)
     if not build:
         return []
-    reason = f"Make the change, then capture it the same way — run it in {project}."
-    return [step('measure-again', reason, ['bga', 'snapshot', '--', *build], 'run_instance.targets')]
+    try:
+        run_mode = load_run_context(Path(run_dir, 'run-context.json')).run_mode
+    except (OSError, ValueError, KeyError):
+        run_mode = None
+    return [measure_again_step(run_dir, run_mode, build, project)]
 
 
 #: How many selected elements get a step of their own.
@@ -223,11 +226,9 @@ def _try_builders(pool: dict, why: str, follows: str, run_dir: str, instance: di
     # Not the pool the run used, and not an incremental run: the cache it started from is gone.
     if build is None or same or ran.run_mode == 'incremental':
         return []
-    reason = (
-        f"{why} Capture a build at {builders} to check it, with an empty cache "
-        f"(XDG_CACHE_HOME=$(mktemp -d)) — run it in {project}."
-    )
-    steps = [step('try-the-builders', reason, ['bga', 'snapshot', *jobserver, '--', *build], follows)]
+    reason = f"{why} Capture a build at {builders} to check it, with an empty cache — run it in {project}."
+    argv = ['bga', 'snapshot', '--fresh-cache', *jobserver, '--', *build]
+    steps = [step('try-the-builders', reason, argv, follows)]
     moved = producer.comparison_movement({'producer': ran.producer}, {'producer': producer.stamp()})
     if not ran.incomplete_reason and not moved:
         reason = f"Then whether it helped, against this run — run it in {project}."

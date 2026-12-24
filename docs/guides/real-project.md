@@ -569,7 +569,7 @@ There are two CI scenarios and they answer different questions:
 
 | scenario | what it measures | how to capture |
 |---|---|---|
-| **nightly, caches off** | the project's *real* critical path | drop the cache dir / use a fresh cache before building |
+| **nightly, caches off** | the project's *real* critical path | drop the cache dir / use a fresh cache before building (`bga snapshot --fresh-cache` does it for one capture) |
 | **pre-commit, caches on** | the handful of elements your change rebuilt | build normally on a warm cache |
 
 The capture below is the second kind, and `bga` says so before any

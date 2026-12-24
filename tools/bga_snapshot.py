@@ -42,6 +42,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import threading
 import time
 import zlib
@@ -331,6 +332,7 @@ def take_snapshot(
     capture_env_flags: tuple = (),
     bst_patch: Optional[str] = None,
     bst_patch_version: Optional[str] = None,
+    fresh_cache: bool = False,
 ) -> tuple[str, int]:
     """Capture into a new snapshot directory. Returns it and the build's
     own exit code - which is the build's answer, not the capture's.
@@ -377,6 +379,7 @@ def take_snapshot(
         handle.write(
             _capture_context(project, command, config, jobserver=(mode or "off", ceiling, seed), plan=plan)
             + (f"bst_patch: {bst_patch} {_patch_version(bst_patch_version)}\n" if bst_patch else "")
+            + ("fresh_cache: yes\n" if fresh_cache else "")  # UX-3223: the step that repeats this capture reads it
         )
 
     argv = [
@@ -706,7 +709,7 @@ def create_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--no-compare",
         action="store_true",
-        help='Take the snapshot and report on it, but do not compare against the previous one.',
+        help='Report on the snapshot; skip the comparison.',
     )
     parser.add_argument(
         "--list",
@@ -781,9 +784,7 @@ def create_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="With --prune: say what would go, delete nothing.",
     )
-    parser.add_argument(
-        "--diagnose", action="store_true", help='Record what the bwrap shim received and exec\'d, and summarise it.'
-    )
+    parser.add_argument("--diagnose", action="store_true", help='Record and summarise what the bwrap shim got.')
     parser.add_argument(
         "--no-inject",
         action="store_true",
@@ -853,6 +854,11 @@ def create_parser() -> argparse.ArgumentParser:
         default=None,
         help=argparse.SUPPRESS,  # UX-2212: `snapshot --help` is at its cap; docs/guides/jobserver.md has it
     )
+    parser.add_argument(
+        "--fresh-cache",
+        action="store_true",
+        help="Build with an empty cache, so the capture is a full run. Not remembered.",
+    )
     parser.add_argument("cmd", nargs=argparse.REMAINDER, help="The build to run, e.g. -- bst build all.bst.")
     return parser
 
@@ -870,6 +876,29 @@ def capture_env_tokens(args: argparse.Namespace) -> tuple:
         if value:
             tokens += [flag, value]
     return tuple(tokens)
+
+
+@contextlib.contextmanager
+def _fresh_cache(wanted: bool, project: str):
+    """UX-3223: an empty `XDG_CACHE_HOME` for one capture, removed where that capture kept nothing."""
+    if not wanted:
+        yield
+        return
+    before = set(run_store.list_snapshots(project))
+    was = os.environ.get("XDG_CACHE_HOME")
+    cache = os.path.abspath(tempfile.mkdtemp(prefix="bga-fresh-cache-"))
+    os.environ["XDG_CACHE_HOME"] = cache
+    try:
+        yield
+    finally:
+        if was is None:
+            os.environ.pop("XDG_CACHE_HOME", None)
+        else:
+            os.environ["XDG_CACHE_HOME"] = was
+        if set(run_store.list_snapshots(project)) - before:
+            print(f"Fresh cache: {cache}. It is kept; delete it when you are done.", file=sys.stderr)
+        else:
+            shutil.rmtree(cache, ignore_errors=True)
 
 
 @capture_owner.owned
@@ -1037,32 +1066,34 @@ def main(argv: Optional[list[str]] = None) -> int:
     # against, and offering it as `@prev` produces an error about a
     # path the user never typed.
     previous = run_store.list_runs(project)
-    snapshot, build_exit = take_snapshot(
-        project,
-        command,
-        config,
-        diagnose=args.diagnose,
-        no_inject=args.no_inject,
-        recc_metrics=args.recc_metrics,
-        inhibit=args.inhibit,
-        keep_raw=not args.no_keep_raw,
-        jobserver=args.jobserver,
-        jobserver_auth=args.jobserver_auth,
-        plan=plan_path,
-        capture_env_flags=capture_env_tokens(args),
-        bst_patch=args.bst_patch,
-        bst_patch_version=patch_version,
-    )
-    capture_owner.current().mode = capture_owner.CUTTABLE
-    lost_a_record, build_exit = _lost_a_record(build_exit)
-    wrapper = not bst_run_wrapped.is_bst_command(command)
-    from . import bst_native_build_tracer as tracer
+    with _fresh_cache(args.fresh_cache, project):
+        snapshot, build_exit = take_snapshot(
+            project,
+            command,
+            config,
+            diagnose=args.diagnose,
+            no_inject=args.no_inject,
+            recc_metrics=args.recc_metrics,
+            inhibit=args.inhibit,
+            keep_raw=not args.no_keep_raw,
+            jobserver=args.jobserver,
+            jobserver_auth=args.jobserver_auth,
+            plan=plan_path,
+            capture_env_flags=capture_env_tokens(args),
+            bst_patch=args.bst_patch,
+            bst_patch_version=patch_version,
+            fresh_cache=args.fresh_cache,
+        )
+        capture_owner.current().mode = capture_owner.CUTTABLE
+        lost_a_record, build_exit = _lost_a_record(build_exit)
+        wrapper = not bst_run_wrapped.is_bst_command(command)
+        from . import bst_native_build_tracer as tracer
 
-    if (wrapper or build_exit) and _no_build_began(snapshot):  # the tracer already said why
-        _remove_run_dir(snapshot)
-        if wrapper:  # UX-2231: a `bst` command's refusal stays the last line
-            print(f"Nothing was kept: {snapshot} was removed.", file=sys.stderr)
-        return build_exit or 2
+        if (wrapper or build_exit) and _no_build_began(snapshot):  # the tracer already said why
+            _remove_run_dir(snapshot)
+            if wrapper:  # UX-2231: a `bst` command's refusal stays the last line
+                print(f"Nothing was kept: {snapshot} was removed.", file=sys.stderr)
+            return build_exit or 2
 
     if args.no_inject:
         # Nothing was captured, so there is nothing to analyze and

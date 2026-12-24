@@ -2,7 +2,7 @@
 
 **Priority:** High | **Status:** 🔴 Not Started | **Found by:** the agent-skills outsider walk, 2026-12-24, main afdd942fc, examples/06 (/mnt/project-files/agent-skills-walk-2026-12-24/) | **Serves:** R1 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_measure_again_pairs_with_a_full_run.py`
 
 ## Motivation
 
@@ -60,3 +60,47 @@ Changing compare's run-mode refusal.
 ## Acceptance Test
 
 A guard runs the printed step's capture class against a full baseline and asserts compare accepts the pair; dropping the fresh cache reddens it.
+
+## Outcome
+
+### Gap, measured
+
+The store copy of `tests/fixtures/macro_micro` (two full runs), before this change
+(`git show 185e2ed3d:bga/findings.py`): measure-again was `bga snapshot -- bst build all.bst`
+for any run mode, and `sweep`/`floors` carried `(XDG_CACHE_HOME=$(mktemp -d))` in the reason only.
+
+### Close, measured
+
+`bga analyze @last`, then `bga sweep @last`, in that store:
+
+```text
+  Make the change, then capture it the same way, with an empty cache as this full run had — run it in .../proj.
+    bga snapshot --fresh-cache -- bst build all.bst
+  The sweep's knee is where more builders stop paying. Capture a build at 2 to check it, with an empty cache — run it in .../proj.
+    bga snapshot --fresh-cache -- bst --builders 2 build all.bst
+```
+
+`test_measure_again_pairs_with_a_full_run.py` runs the printed step over a stand-in tracer that is
+incremental on a warm cache: `compare @baseline @last` exits 0 with the flag, refuses `run_mode`
+without it. 22 passed.
+
+### Mutations
+
+| mutation | reddened |
+|---|---|
+| plain argv at `compute_next_steps` | 4 failed, 18 passed |
+| plain argv at `_measure_again` | 4 failed, 18 passed |
+| flag dropped in `_try_builders` | 1 failed, 21 passed |
+| `_fresh_cache(False, …)` (flag is a no-op) | 5 failed, 17 passed |
+| `XDG_CACHE_HOME` not restored | 3 failed, 19 passed |
+| empty directory left behind | 1 failed, 21 passed |
+| recorded `fresh_cache: yes` ignored | 2 failed, 20 passed |
+| the `fresh_cache: yes` line not written | 1 failed, 21 passed |
+| flag written into `.bga/config` | 1 failed, 21 passed |
+
+### Deviation
+
+The capture records `fresh_cache: yes` in `capture-context.txt`, and a run so captured gets the flag
+whatever its mode reads (a remote cache makes a fresh capture read as incremental). The cache
+directory is removed where the capture kept no snapshot. `--no-compare` and `--diagnose` help
+shortened to hold the 67-line cap. `compare`'s own `mktemp` sentence moved with UX-3224.

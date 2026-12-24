@@ -374,6 +374,7 @@ jobserver: off -> auto (4)                            # the compare header names
 |---|---|
 | `--list` | List this project's snapshots with their sizes, showing which are `@last`/`@prev` |
 | `--no-compare` | Take the snapshot and report on it; skip the comparison |
+| `--fresh-cache` | Build with an empty cache, so the capture is a full run. Not remembered ([below](#a-full-run-measured-again-ux-3223)) |
 | `--project PATH` | Snapshot a project other than the enclosing one |
 | `--jobserver auto\|N\|off` | Cap sandbox concurrency for this capture (default `off`) |
 | `--jobserver-auth fd\|fifo\|auto` | The `--jobserver-auth` style forwarded to the tracer (default `auto`), as `bga capture run --jobserver-auth` (`UX-841`, `UX-875`); unused when `--jobserver` is off |
@@ -390,6 +391,20 @@ own `--jobserver`. `--jobserver-pool`, `--jobserver-capacity`,
 `--argv-log`, `--invocation-log`, `--no-invocation-log` and `--json` it
 does not take, so a snapshot's capture runs their defaults (a `dynamic`
 pool among them): use `bga capture run` to set one.
+
+### A full run, measured again (`UX-3223`)
+
+A second capture on the same cache is incremental, and `bga compare`
+refuses to pair it with a full one. `--fresh-cache` sets
+`XDG_CACHE_HOME` to a new directory under `TMPDIR` for this capture
+alone, restores it afterwards, and prints `Fresh cache: PATH. It is
+kept; delete it when you are done.` — after a failed or interrupted
+build too. A capture that kept no snapshot removes the directory. Every
+source is fetched again. A `cachedir` set in your `buildstream.conf`, or
+a wrapper script that clears its environment, wins over the flag. The
+`Next:` blocks of `analyze` and `whatif` carry it when the analyzed run
+is full or was captured with it; `sweep`'s and `floors`'s builder step
+always does.
 
 `bga snapshot` exits with **the wrapped build's own exit code**. A
 failed build is not a successful snapshot; equally, a comparison verdict
@@ -2136,7 +2151,7 @@ tool cannot spell exactly is left out, so a command may end in no block at all.
 | `blast`, on an element, path or repository read from a run | `whatif` on the first element rebuilt directly, where it has a measured duration; `churn` on it, where `churn` would accept it |
 | `whatif` with a selection | `blast` on each of the first three elements changed, a dropped edge's successor among them; in a store, the capture to run after the change |
 | `correlate` | `whatif` (where it has a measured duration) and `blast` on the element its ranking names first |
-| `sweep`, `floors` | in a store, on a cold run, a capture at the knee or of the proposed pool (`floors` carries its max-jobs and jobserver), then `compare` |
+| `sweep`, `floors` | in a store, on a cold run, a capture at the knee or of the proposed pool (`floors` carries its max-jobs and jobserver) with `--fresh-cache`, then `compare` |
 | `compare` | regressed: `blast` on the largest grower (beyond the median ratio where the hosts' speeds differ) and `correlate` on the candidate; different work: a `compare` with an earlier run that pairs |
 
 ## Reading the report

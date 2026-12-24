@@ -51,11 +51,6 @@ CACHE = REPO / ".mutmut-cache"
 # `parents[N]` computed from a file now one directory deeper. Cheap:
 # the whole tree is 26 MB (`du -sh --exclude=.git .`, this container).
 SOURCE_PATHS = (".claude", ".github", "bga", "docs", "examples", "tests", "tools")
-ALSO_COPY = (
-    *(".git-blame-ignore-revs", ".gitattributes", ".gitignore", ".node-version", ".pymarkdown.json"),
-    *("AGENTS.md", "CHANGELOG.md", "CLAUDE.md", "LICENSE", "Makefile", "README.md", "REVIEW.md"),
-    *("eslint.config.js", "requirements.lock", "setup.py"),
-)
 
 _RESULT_RE = re.compile(r"^\s*(\S+): (\S.*\S|\S)\s*$")
 #: A mutant `mutmut` calls "killed" is the only status a guard is known
@@ -138,6 +133,12 @@ def _quickest_first(guards):
     return sorted(guards, key=lambda guard: (seconds.get(guard, 0), guard))
 
 
+def _root_files():
+    """The tracked files of the tree's own root: a guard reads the `Makefile` as it is imported."""
+    listed = _run([shutil.which("git") or "git", "ls-files"]).stdout.splitlines()
+    return [name for name in listed if "/" not in name and name != PYPROJECT.name]  # `mutmut` copies that one itself
+
+
 def _mutmut_config(module, guards, workers, seconds=None):
     clock = [] if seconds is None else [f"--bga-seconds={seconds * GUARDS_SHARE:g}"]
     baseline = json.dumps(["-n", str(workers), f"--timeout={TEST_S}", *clock, *_BASELINE])
@@ -150,7 +151,7 @@ def _mutmut_config(module, guards, workers, seconds=None):
         f"pytest_add_cli_args_stats_run = {baseline}\n"
         f"pytest_add_cli_args_clean_run = {json.dumps(['--collect-only', *_BASELINE])}\n"
         "use_git_change_detection = false\n"
-        f"also_copy = {json.dumps(list(ALSO_COPY))}\n"
+        f"also_copy = {json.dumps(_root_files())}\n"
     )
 
 

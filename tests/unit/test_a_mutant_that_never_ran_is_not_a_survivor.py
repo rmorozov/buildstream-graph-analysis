@@ -96,11 +96,11 @@ def test_the_guards_run_quickest_first(monkeypatch, tmp_path):
     assert '["new", "b", "a"]' in dev_mutation._mutmut_config("tools/a.py", ["a", "b", "new"], 2)
 
 
-def test_the_copy_has_every_file_of_the_tree_s_root():
+def test_the_copy_has_the_files_of_the_tree_s_root(monkeypatch):
     """A copy without the `Makefile` failed a guard at import in five modules of eleven."""
-    git = subprocess.run(["git", "ls-files"], cwd=REPO, capture_output=True, text=True, check=True).stdout.splitlines()
-    root = {name for name in git if "/" not in name} - {"pyproject.toml"}  # `mutmut` copies that one itself
-    assert root and root <= set(dev_mutation.ALSO_COPY), root - set(dev_mutation.ALSO_COPY)
+    listing = types.SimpleNamespace(stdout="Makefile\nbga/x.py\npyproject.toml\nsetup.py\n")
+    monkeypatch.setattr(dev_mutation, "_run", lambda argv, **_: listing)
+    assert 'also_copy = ["Makefile", "setup.py"]' in dev_mutation._mutmut_config("tools/a.py", ["a"], 2)
 
 
 @pytest.fixture

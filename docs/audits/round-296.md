@@ -5,7 +5,7 @@ runner; its ledger said that most of what it published was never measured.
 
 ```text
 closed        UX-3140, UX-3185, UX-3380
-filed         UX-3380 (Medium, closed here), UX-3381 (Medium, open); UX-3382..UX-3389 unused
+filed         UX-3380 (Medium, closed here), UX-3381 (Medium, open), UX-3382 (Low, open); UX-3383..UX-3389 unused
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 

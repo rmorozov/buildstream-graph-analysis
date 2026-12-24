@@ -1019,6 +1019,13 @@ def _run_mode_next_step(candidate_result: AnalysisResult) -> str:
             "the candidate build did not complete, so no comparison with it is a measurement; "
             f"capture one that completes: {capture}{where}"
         )
+    own = os.path.normpath(run_dir).split(os.sep)[-2] if in_store else ''
+    if in_store:
+        stamp = newest_run_of_mode(project, mode, own)
+        if stamp:
+            baseline = run_token(os.path.join(project, '.bga', 'runs', stamp, 'run'))
+            paired = shlex.join(['bga', 'compare', baseline, run_token(run_dir)])
+            return f"{stamp} is the newest earlier {mode} run that pairs with this one: {paired}{where}"
     if producer.comparison_movement(instance, {'producer': producer.stamp()}):
         return (
             "no new capture pairs with this one, measured under other published contracts; "
@@ -1026,12 +1033,6 @@ def _run_mode_next_step(candidate_result: AnalysisResult) -> str:
         )
     note = None
     if in_store:
-        own = os.path.normpath(run_dir).split(os.sep)[-2]
-        stamp = newest_run_of_mode(project, mode, own)
-        if stamp:
-            baseline = run_token(os.path.join(project, '.bga', 'runs', stamp, 'run'))
-            paired = shlex.join(['bga', 'compare', baseline, run_token(run_dir)])
-            return f"{stamp} is the newest earlier {mode} run that pairs with this one: {paired}{where}"
         note = unpaired_note(project, mode, own) or (None if mode == 'incremental' else "no earlier full run is stored")
     if mode == 'incremental':
         said = (

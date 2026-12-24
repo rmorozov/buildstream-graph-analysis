@@ -335,8 +335,8 @@ can look one up.
 |---|---|
 | `resolved_as` | Which reading of the target the command used — `junction`, `url`, `path`, `include` or `element`. Published because the order is a heuristic. |
 | `junction` | The junction the target is (`name`, `source_kind`, `url`, `checkout`, `behind_count`), or whose local checkout a path is inside (`name`, `checkout`, `identity`, `resolved`); `null` otherwise. |
-| `read_from` | `run`, or `project` when `--no-cost` found no snapshot and read `bst show` instead (`UX-1326`). |
-| `project_targets` | The targets that `bst show` read — `[]` is every element, BuildStream's default; `null` from a run. |
+| `read_from` | `run`; where `--no-cost` found no snapshot, `project` when it read `bst show` (`UX-1326`), or `files` when `bst` is not installed and it read the `.bst` files, an upper bound (`UX-3451`). |
+| `project_targets` | The targets the graph was read from — `[]` is every element, BuildStream's default; `null` from a run. |
 | `also_matched` | The other readings that would also have matched, so a deterministic pick is not a silent one. |
 | `keying` | How the matched resource is keyed (`url`, `ref`, …) when the target resolved as a repository. |
 | `direct_elements`, `direct_count` | The elements that depend on the target directly. The first hop only. |

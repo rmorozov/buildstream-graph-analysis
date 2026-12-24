@@ -245,6 +245,7 @@ bga/compare.py         two runs, the noise band, the verdict, the culprits
 bga/next_steps.py      the `Next:` block the analysis commands end in, by command (UX-2900)
 bga/shift.py           what of a changed total the machine did: same-key elements as the control group
 bga/blast.py           what rebuilds if one resource changes
+bga/blast_files.py     the same from the .bst files alone, with no run and no bst
 bga/churn.py           each element's key-change rate, replayed from the git log
 bga/coupling.py        the ties that carry a change too far, each priced by cutting it (`bga churn`)
 bga/project_graph.py   the graph and key files, composed from the .bst files with no bst
@@ -273,6 +274,7 @@ bga/build_rate.py      the builds a day `.bga/config` declares, for agent-hours
 bga/capacity_model.py  Allen-Cunneen M/G/c over that distribution, each
                        assumption recorded where the arithmetic uses it (UX-595)
 bga/run_store.py       .bga/runs, the @last/@prev aliases, prune
+bga/here.py            what the newest capture cannot answer (`bga doctor`)
 bga/needs.py           what each command needs: the one table the
                        help and cli.md print (UX-3311)
 bga/bundle.py          a capture packed to carry, and what the far
@@ -649,7 +651,8 @@ A citation is closed or marked (open).
 .github/workflows/quality.yml               PR+weekly - eslint, codeql,
                                              pip-audit, sizes (UX-698/699/787)
 .github/workflows/mutation.yml              weekly + dispatch - mutmut over
-                                             the touched modules (UX-703), over
+                                             the touched modules and those the
+                                             last run left (UX-703), over
                                              several runners, each inside its
                                              own budget (UX-3140)
 .github/workflows/real-project-capture.yml  weekly + monthly + dispatch -

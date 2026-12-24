@@ -85,6 +85,11 @@ element and by cause class (`bga-cause-classes`); the first line says how many o
 answer (`UX-3271`). With none configured nothing changes. [`shared-recc-cache.md`](docs/guides/shared-recc-cache.md) sets up a recc
 cache for several machines (`UX-3270`).
 
+`bga doctor` opens with what can be done here (`UX-3450`): whether a finished capture can be read, whether one can be
+taken, and what the newest one cannot answer and why. `bga blast --no-cost` with no snapshot reads the project's `.bst`
+files where `bst` is not installed, as an upper bound (`UX-3451`; `read_from: files`). The store `bga gen-synthetic --store`
+plants holds the Plane 2 report too, so `bga correlate` answers on it (`UX-3452`).
+
 Sandbox admission (`BGA_ADMISSION=1`) is removed (`UX-2611`): it could hang and was slower than `--jobserver auto`
 alone. Without `--plan`, `--bst-patch jobserver` gives one pool over builders and recipe jobs. A capture taken before
 keeps its admission waits, and `bga analyze` still subtracts them; it no longer lists an `admission` approach.

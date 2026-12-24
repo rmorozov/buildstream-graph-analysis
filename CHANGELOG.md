@@ -136,6 +136,9 @@ make false are withheld (`UX-1611`, `UX-1682`, `UX-2632`). `bga analyze` says bo
 element whose pool reading was in a lost file has a null `joined` and `verdict`.
 A disk that fills during the build leaves the report of what had run, its run marked unfinished (`UX-2682`). A build
 started as `/path/to/bst` has its Plane 1 figures, where `bga analyze` said `Total Duration: 0.0s` (`UX-2681`).
+Under a capture, a build step that writes past its `ulimit -f` ends by SIGXFSZ (`153` in a shell), as it does without one, where
+it ended with `1`. A make ended by a signal it catches gives its pool tokens back, and make's `-jN forced in submake` line over the
+capture's own pool is not printed (`UX-2758`).
 `BGA_ADMISSION=1` with `--jobserver` now exits `2`, and so does the pilot kit's `PILOT_ADMISSION=on` with
 `PILOT_JOBSERVER` not `off`; unset them.
 `--inhibit` holds the sleep locks beside the build, not around it: Ctrl-C reaches `bst` under GNOME, and a lock the desktop

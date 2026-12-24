@@ -1,5 +1,5 @@
 # UX-1542: a build command that spells its own width. Under the injected
-# auth make prints "-j8 forced in submake: resetting jobserver mode" and
+# auth make drops it for its own -j8 and
 # runs a private pool of 8; the capture names it a pool escape, width 8.
 kind: autotools
 depends:

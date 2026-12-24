@@ -16,6 +16,13 @@ if [ "$bga_dir0" = "$0" ]; then bga_dir0=.; fi
 bga_self_dir=$(CDPATH= cd -- "$bga_dir0" && pwd)
 bga_tool=${0##*/}
 
+# A line on stderr. Refused, past RLIMIT_FSIZE or in a pipe nobody reads, it costs the line, never the tool (UX-2758).
+bga_say() {
+    trap '' XFSZ PIPE
+    printf 'bga: %s: %s\n' "$bga_tool" "$1" >&2 || :
+    trap - XFSZ PIPE
+}
+
 # UX-846 (post-merge incident): `$0`'s directory is the *invoked* path's
 # directory, not necessarily the wrapper directory on `PATH` - a symlink,
 # a relative path, or a copy elsewhere all break that assumption. Without
@@ -282,7 +289,7 @@ bga_trusted() {
                 # UX-1560: no /proc - the helper fstats the fds; `reopen failed` is a pool it cannot reopen.
                 bga_noproc_check "$1"
             else
-                echo "bga: $bga_tool: /dev/fd unusable and no token helper: the pool $1 is unchecked, not relayed" >&2 || :
+                bga_say "/dev/fd unusable and no token helper: the pool $1 is unchecked, not relayed"
                 false
             fi
             ;;
@@ -729,14 +736,14 @@ bga_dtlto() {
     if [ "$bga_tool" = lld ]; then
         case ${1:-}:${2:-} in
             -flavor:gnu) bga_pf="-flavor gnu" ;;
-            *) echo "bga: $bga_tool: DTLTO not used: lld without -flavor gnu: the pin stays" >&2; return 1 ;;
+            *) bga_say "DTLTO not used: lld without -flavor gnu: the pin stays"; return 1 ;;
         esac
     fi
     bga_dtlto_scan "$@" || return 1
     bga_h=$(BGA_WRAPPER_FORK="$bga_tool:$$" "$real" $bga_pf --help 2>&1) || :
     case $bga_h in
         *--thinlto-distributor=*) ;;
-        *) echo "bga: $bga_tool: DTLTO not used: $real --help names no --thinlto-distributor=: the pin stays" >&2; return 1 ;;
+        *) bga_say "DTLTO not used: $real --help names no --thinlto-distributor=: the pin stays"; return 1 ;;
     esac
     [ "$bga_given" = 0 ] || return 0
     bga_v=$(BGA_WRAPPER_FORK="$bga_tool:$$" "$real" $bga_pf --version 2>/dev/null) || :
@@ -744,7 +751,7 @@ bga_dtlto() {
 "*}
     case $bga_v in *"LLD "[0-9]*) bga_v=${bga_v#*"LLD "} bga_v=${bga_v%%[!0-9.]*} ;; *) bga_v= ;; esac
     if [ -z "$bga_v" ]; then
-        echo "bga: $bga_tool: DTLTO not used: $real --version names no LLD X.Y.Z: the pin stays" >&2
+        bga_say "DTLTO not used: $real --version names no LLD X.Y.Z: the pin stays"
         return 1
     fi
     bga_rd=${real%/*}
@@ -758,7 +765,7 @@ bga_dtlto() {
         case $bga_cv in *"clang version "[0-9]*) bga_cv=${bga_cv#*"clang version "} bga_cv=${bga_cv%%[!0-9.]*} ;; *) continue ;; esac
         if [ "$bga_cv" = "$bga_v" ]; then bga_remote=$bga_c; return 0; fi
     done
-    echo "bga: $bga_tool: DTLTO not used: no clang $bga_v beside $real: the pin stays" >&2
+    bga_say "DTLTO not used: no clang $bga_v beside $real: the pin stays"
     return 1
 }
 
@@ -777,7 +784,7 @@ bga_dtlto_scan() {
 "}
         bga_files=$((bga_files + 1))
         if [ "$bga_files" -gt 64 ]; then
-            echo "bga: $bga_tool: DTLTO not used: more than 64 @files: the pin stays" >&2
+            bga_say "DTLTO not used: more than 64 @files: the pin stays"
             return 1
         fi
         bga_dir=${bga_cur%/*}
@@ -786,7 +793,7 @@ bga_dtlto_scan() {
             bga_dtlto_word "$bga_l" || return 1
             # A backslash decodes more than one way (Codex on #376): an @-reference beside one keeps the pin.
             case $bga_l in *\\*@* | *@*\\*)
-                echo "bga: $bga_tool: DTLTO not used: an @file line with a backslash names another @file: the pin stays" >&2
+                bga_say "DTLTO not used: an @file line with a backslash names another @file: the pin stays"
                 return 1 ;;
             esac
             bga_t=" $bga_s"
@@ -820,7 +827,7 @@ bga_dtlto_word() {
         bga_s=$bga_o$bga_s
     fi
     case $bga_s in
-        *thinlto-distributor*) echo "bga: $bga_tool: DTLTO not used: the link line names a thinlto-distributor of its own: the pin stays" >&2; return 1 ;;
+        *thinlto-distributor*) bga_say "DTLTO not used: the link line names a thinlto-distributor of its own: the pin stays"; return 1 ;;
     esac
     case $bga_s in *thinlto-remote-compiler*) ;; *) return 0 ;; esac
     # An option word, not a file name that holds the text (Codex on #376).
@@ -850,7 +857,7 @@ bga_dtlto_ref() {
         bga_r=${bga_r#?}
     done
     [ "$bga_hit" = 1 ] && return 0
-    echo "bga: $bga_tool: DTLTO not used: @${bga_t%%[[:space:]]*} cannot be opened: the pin stays" >&2
+    bga_say "DTLTO not used: @${bga_t%%[[:space:]]*} cannot be opened: the pin stays"
     return 1
 }
 
@@ -941,12 +948,12 @@ bga_ninja_auth() {
         [ -z "$bga_glob" ] || set +f
         bga_mf="${bga_mf# }${MAKEFLAGS#"$bga_head"} --jobserver-auth=$auth"
         if [ "$(bga_bytes "$bga_mf")" -gt 131061 ]; then
-            echo "bga: $bga_tool: MAKEFLAGS and our auth pass execve's 131072-byte string limit: ninja reads MAKEFLAGS as given" >&2 || :
+            bga_say "MAKEFLAGS and our auth pass execve's 131072-byte string limit: ninja reads MAKEFLAGS as given"
             return 0
         fi
     fi
     if ! bga_fits "$bga_mf" "$@"; then
-        echo "bga: $bga_tool: MAKEFLAGS with our auth takes argv and the environment past execve's ARG_MAX: ninja reads MAKEFLAGS as given" >&2 || :
+        bga_say "MAKEFLAGS with our auth takes argv and the environment past execve's ARG_MAX: ninja reads MAKEFLAGS as given"
         return 0
     fi
     export MAKEFLAGS="$bga_mf"
@@ -977,7 +984,7 @@ bga_run_wrapped() {
     # PPID (the fork marker, set only on the forked command lines below). A
     # nested build is a descendant of the real tool, which matches neither.
     if [ "${BGA_WRAPPER_TOOL:-}" = "$bga_tool:$$" ] || [ "${BGA_WRAPPER_FORK:-}" = "$bga_tool:$PPID" ]; then
-        echo "bga: $bga_tool: wrapper re-entered itself" >&2
+        bga_say "wrapper re-entered itself"
         exit 127
     fi
     export BGA_WRAPPER_TOOL="$bga_tool:$$"
@@ -990,7 +997,7 @@ bga_run_wrapped() {
                 *[!0-9]*) ;;
                 *)
                     real=$(bga_find_real) || {
-                        echo "bga: $bga_tool: no real tool found on PATH past $bga_self_dir" >&2
+                        bga_say "no real tool found on PATH past $bga_self_dir"
                         exit 127
                     }
                     bga_granted=1
@@ -1001,14 +1008,14 @@ bga_run_wrapped() {
     # A recursion through an intermediate shell matches neither marker; a depth cap bounds it.
     case ${BGA_WRAPPER_DEPTH:-0} in '' | *[!0-9]*) BGA_WRAPPER_DEPTH=0 ;; esac
     if [ "${BGA_WRAPPER_DEPTH:-0}" -ge 16 ]; then
-        echo "bga: $bga_tool: wrapper re-entered itself (nested 16 deep)" >&2
+        bga_say "wrapper re-entered itself (nested 16 deep)"
         exit 127
     fi
     export BGA_WRAPPER_DEPTH=$((${BGA_WRAPPER_DEPTH:-0} + 1))
 
     # A joined pool never needs the script, so a sandbox without one is no failure until it does.
     real=$(bga_find_real) || [ "$flag_style" = "pool" ] || {
-        echo "bga: $bga_tool: no real tool found on PATH past $bga_self_dir" >&2
+        bga_say "no real tool found on PATH past $bga_self_dir"
         exit 127
     }
 
@@ -1031,7 +1038,7 @@ bga_run_wrapped() {
     if [ "$flag_style" = "pool" ]; then
         if [ -n "$auth" ] && bga_trusted "$auth"; then bga_run_pool "$@" || :; fi
         [ -n "$real" ] || {
-            echo "bga: $bga_tool: no real tool found on PATH past $bga_self_dir" >&2
+            bga_say "no real tool found on PATH past $bga_self_dir"
             exit 127
         }
         exec "$real" "$@"
@@ -1078,7 +1085,7 @@ bga_run_wrapped() {
     fi
     # UX-1512: the helper takes, records and returns the tokens; without one the tool runs on its implicit token.
     if [ -z "${BGA_TOKEN:-}" ] || [ ! -f "$BGA_TOKEN" ] || [ ! -x "$BGA_TOKEN" ]; then
-        echo "bga: $bga_tool: no token helper (BGA_TOKEN=${BGA_TOKEN:-}): running on the implicit token" >&2
+        bga_say "no token helper (BGA_TOKEN=${BGA_TOKEN:-}): running on the implicit token"
         bga_ledger unavailable || :
         bga_launch exec 1 "$@"
     fi
@@ -1495,7 +1502,7 @@ bga_make_exec() {
 bga_run_make() {
     # UX-1912: make re-execs a remade makefile in its own pid, argv[0] back through here, MAKE_RESTARTS one higher.
     if [ "${BGA_WRAPPER_TOOL:-}" = "$bga_tool:$$:${MAKE_RESTARTS:-}" ]; then
-        echo "bga: $bga_tool: wrapper re-entered itself" >&2
+        bga_say "wrapper re-entered itself"
         exit 127
     fi
     export BGA_WRAPPER_TOOL="$bga_tool:$$:${MAKE_RESTARTS:-}"
@@ -1503,13 +1510,13 @@ bga_run_make() {
     bga_level=${MAKELEVEL:-0} bga_n=1
     case ${BGA_MAKE_DEPTH:-} in "$bga_level":[0-9]*) bga_n=$((${BGA_MAKE_DEPTH#*:} + 1)) ;; esac
     if [ "$bga_n" -gt 16 ]; then
-        echo "bga: $bga_tool: wrapper re-entered itself (16 deep with no make between)" >&2
+        bga_say "wrapper re-entered itself (16 deep with no make between)"
         exit 127
     fi
     export BGA_MAKE_DEPTH="$bga_level:$bga_n"
     : "${MAKEFLAGS:=}"
     real=$(bga_find_real) || {
-        echo "bga: $bga_tool: no real tool found on PATH past $bga_self_dir" >&2
+        bga_say "no real tool found on PATH past $bga_self_dir"
         exit 127
     }
     bga_rfv=
@@ -1524,7 +1531,7 @@ bga_run_make() {
     case $bga_mode in
         off | ceiling | widen | adaptive) ;;
         *)
-            echo "bga: $bga_tool: BST_TRACE_JOBSERVER_SUBPOOL=$bga_mode is none of off|ceiling|widen|adaptive: adaptive" >&2
+            bga_say "BST_TRACE_JOBSERVER_SUBPOOL=$bga_mode is none of off|ceiling|widen|adaptive: adaptive"
             bga_mode=adaptive ;;
     esac
     case $auth in
@@ -1560,7 +1567,7 @@ bga_run_make() {
         unlimited) ;;
         *[!0-9]* | 0) bga_make_exec "$@" ;;
         ???????*)
-            echo "bga: $bga_tool: -j$bga_mw is past the relay's 999999: relayed at 999999" >&2
+            bga_say "-j$bga_mw is past the relay's 999999: relayed at 999999"
             bga_mw=999999 bga_big=1 ;;
     esac
     # UX-1859: a make the probe proves the gate acts in gets the caller's argv, -jN kept; past 999999 it relays.
@@ -1573,7 +1580,7 @@ bga_run_make() {
     if [ -z "${BGA_TOKEN:-}" ] || [ ! -f "$BGA_TOKEN" ] || [ ! -x "$BGA_TOKEN" ]; then
         bga_ledger unavailable || :
         # UX-1560: -j1 would drop the auth for the subtree; without -jN make joins the pool, uncapped.
-        echo "bga: $bga_tool: no token helper (BGA_TOKEN=${BGA_TOKEN:-}): -j$bga_mw not applied, joining the pool uncapped" >&2 || :
+        bga_say "no token helper (BGA_TOKEN=${BGA_TOKEN:-}): -j$bga_mw not applied, joining the pool uncapped"
         # No `as` without the helper: $(MAKE) is argv[0], a path past the wrapper, unless MAKE names it (env beats default).
         export MAKE="${MAKE:-$bga_tool}"
         bga_fifo_pair

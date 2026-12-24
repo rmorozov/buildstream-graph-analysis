@@ -6,15 +6,21 @@ another pid namespace's, `scan` is empty: only the caller's process groups are s
 
 import contextlib
 import ctypes
+import errno
 import functools
 import os
+import re
 import signal
+import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Iterable
 from typing import NamedTuple, Optional
 
 PR_SET_CHILD_SUBREAPER, PR_GET_CHILD_SUBREAPER = 36, 37
+MNT_DETACH, UMOUNT_NOFOLLOW = 2, 8
+CONNECTION = re.compile(rb"^fuse_connection:\s*(\d+)", re.M)  # in the fdinfo of `/dev/fuse`, on a new kernel
 ROUNDS_S = 5.0
 TERM_S = 2.0
 KILLED_S = 1.0
@@ -93,11 +99,16 @@ def alive(member: tuple) -> bool:
 
 def answers(member: tuple) -> bool:
     """Whether `member` runs and is not stopped: one that is hears nothing but a SIGCONT. A tracer's stop (`t`) is a moment."""
+    return state(member) not in ("", "T")
+
+
+def state(member: tuple) -> str:
+    """`member`'s letter in its stat row; "" once it is gone or dead, "?" when it cannot be read."""
     try:
         row = _row(f"/proc/{member[0]}/stat")
     except OSError:
-        return True
-    return row is not None and not row.dead and row.start == member[1] and row.state != "T"
+        return "?"
+    return row.state if row is not None and not row.dead and row.start == member[1] else ""
 
 
 def disposes(pid: int, sig: int, how: str) -> bool:
@@ -121,11 +132,19 @@ def carries(pid: int, script: str, mark: str) -> bool:
     return False
 
 
-def runs(pid: int, script: str) -> bool:
-    """Whether `pid` is an interpreter running a file whose path ends in `script`."""
+def words(pid: int) -> list:
+    """`pid`'s command line."""
     with contextlib.suppress(OSError), open(f"/proc/{pid}/cmdline", "rb") as handle:
-        return any(word.endswith(os.fsencode(script)) for word in handle.read().split(b"\0")[1:2])
-    return False
+        return handle.read().split(b"\0")[:-1]
+    return []
+
+
+def runs(pid: int, script: str) -> bool:
+    """Whether `pid` is an interpreter running a file whose path ends in `script`; a `#!` line may give it one option."""
+    given = words(pid)[1:3]
+    if given and given[0].startswith(b"-") and not given[0].endswith(b"c"):  # what follows a `-c` is a program
+        del given[0]
+    return any(word.endswith(os.fsencode(script)) for word in given[:1])
 
 
 def has(pid: int, entry: str) -> bool:
@@ -258,9 +277,78 @@ def _halted(member: tuple) -> bool:
     return states <= set("TtZX") or (len(threads) == 1 and states == {"D"})
 
 
+def _fuse_mounts() -> dict:
+    """`{device: [mount point, ...]}` of the FUSE mounts in our namespace that no later mount covers."""
+    top: dict = {}
+    with contextlib.suppress(OSError), open("/proc/self/mountinfo", "rb") as handle:
+        for line in handle:
+            words, _, kind = line.partition(b" - ")
+            at = re.sub(rb"\\([0-7]{3})", lambda code: bytes([int(code[1], 8)]), words.split()[4])
+            top[at] = (words.split()[2], kind.split(b" ")[0].partition(b".")[0] in (b"fuse", b"fuseblk"))
+    found: dict = {}
+    for at, (device, fuse) in top.items():
+        if fuse:
+            found.setdefault(device, []).append(at)
+    return found
+
+
+def _served(member: tuple, mounts: dict) -> set:
+    """The `mounts` that `member` serves: the connection of its `/dev/fuse`, or on a kernel that does not say which, the
+    one mount point in its command line."""
+    found: set = set()
+    with contextlib.suppress(OSError):
+        for name in os.listdir(f"/proc/{member[0]}/fd"):
+            with contextlib.suppress(OSError):
+                if os.readlink(f"/proc/{member[0]}/fd/{name}") != "/dev/fuse":
+                    continue
+                with open(f"/proc/{member[0]}/fdinfo/{name}", "rb") as handle:
+                    said = CONNECTION.search(handle.read())
+                if said:
+                    found.update(mounts.get(b"0:" + said[1], ()))
+                    continue
+                given = words(member[0])
+                named = {at for points in mounts.values() for at in points if at in given}
+                found |= named if len(named) == 1 else set()
+    return found
+
+
+def _is_dead(point: bytes, dead: list) -> None:
+    """Into `dead` when its server is gone: a mount that answers is another's. `stat` may answer from a cache."""
+    try:
+        os.statvfs(point)
+    except OSError as error:
+        if error.errno == errno.ENOTCONN:
+            dead.append(point)
+
+
+def _unmount(points: Iterable) -> None:
+    """Each of `points` whose server is gone. Asked beside this thread: one who holds the connection and does not read it
+    keeps the question for ever."""
+    dead: list = []
+    asked = [threading.Thread(target=_is_dead, args=(point, dead), daemon=True) for point in points]
+    for thread in asked:
+        thread.start()
+    deadline = time.monotonic() + KILLED_S
+    for thread in asked:
+        thread.join(max(0.0, deadline - time.monotonic()))
+    for point in list(dead):
+        if LIBC.umount2(point, MNT_DETACH | UMOUNT_NOFOLLOW) != 0:
+            _unmount_as_user(point)
+
+
+def _unmount_as_user(point: bytes) -> None:
+    for name in ("fusermount3", "fusermount"):  # set-uid, for the user who mounted it
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            argv, no = [name, "-u", "-z", "--", os.fsdecode(point)], subprocess.DEVNULL
+            done = subprocess.run(argv, timeout=KILLED_S, start_new_session=True, stdin=no, stdout=no, stderr=no)
+            if done.returncode == 0:
+                return
+
+
 def kill(members: Callable[[dict], set]) -> set:
     """SIGSTOP each of `members(rows)` until every one was seen halted and a scan begun after that found no new one, and
-    none that died while it ran, which may have forked behind it. Then SIGKILL them all; those found."""
+    none that died while it ran, which may have forked behind it. Then SIGKILL them all, and unmount what a FUSE server
+    among them left mounted; those found."""
     frozen, refused, dead, settled = set(), set(), set(), False
     deadline = time.monotonic() + ROUNDS_S
     while time.monotonic() < deadline:
@@ -276,11 +364,20 @@ def kill(members: Callable[[dict], set]) -> set:
         dead |= died
         refused |= {member for member in new if not send(member, signal.SIGSTOP)}
         frozen |= new
-        settled = all(_halted(member) for member in frozen - refused)
+        moving = [member for member in frozen - refused if not _halted(member)]
+        for member in moving:  # a stop of its own capture may have continued it
+            send(member, signal.SIGSTOP)
+        settled = not moving
         if not settled:
             time.sleep(0.001)
+    mounts = _fuse_mounts()
+    served = {member: points for member in frozen if mounts and (points := _served(member, mounts))}
     for member in frozen:
         send(member, signal.SIGKILL)
+    deadline = time.monotonic() + KILLED_S
+    while any(map(alive, served)) and time.monotonic() < deadline:
+        time.sleep(0.002)
+    _unmount(set().union(*(points for member, points in served.items() if not alive(member))))
     return frozen
 
 

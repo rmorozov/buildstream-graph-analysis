@@ -3810,9 +3810,9 @@ def _unpairable(project: str, run: tuple, candidate: tuple) -> Optional[str]:
     try:
         sides = [Path(root, name, 'run') for name in (stamp, other)]
         elements = [load_graph(side / 'graph.json').elements for side in sides]
-        load_trace(sides[0] / 'trace.json')
         if _check_comparability(*elements) is not None:
             return "built a different element set"
+        load_trace(sides[0] / 'trace.json')  # last: the largest file, read only for a run that pairs
     except Exception:  # as above: skipped, never a traceback
         return "cannot be read"
     return None

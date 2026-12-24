@@ -884,11 +884,11 @@ def _probe_kept(found: dict, pruned: list) -> str:
     gone = f", with {_pruned_named(pruned)} no longer built"
     if "kept_us" not in found:
         return gone
-    them, edge = ("it", "the edge") if len(pruned) == 1 else ("them", "each edge")
+    them = "it" if len(pruned) == 1 else "them"
     saved = found["before_us"] - found["kept_us"]
     worth = _change(saved) if saved else "nothing less"
     return (
-        f"{gone}; with {them} still built ({edge} moved to runtime-depends) it is "
+        f"{gone}; with {them} still built (each edge moved to runtime-depends) it is "
         f"{qty.duration(found['kept_us'])}, {worth}"
     )
 

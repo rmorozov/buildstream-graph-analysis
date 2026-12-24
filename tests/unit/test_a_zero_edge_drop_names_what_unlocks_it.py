@@ -31,10 +31,12 @@ def test_the_line_names_the_longest_element_and_both_durations(capsys):
         "standing": "longest",
         "before_us": 31_150_000,
         "after_us": 24_150_000,
-    }, "moved to runtime-depends it is 28.1 s, which is not correlate's 24.1 s, so no kept figure"
+        "kept_us": 28_150_000,
+    }
     assert (
         "  Alone this saves nothing. With core.bst (19.1 s, the longest on the critical path) instant too, "
-        "the same drop takes the build from 31.1 s to 24.1 s, 7.0 s less, with codegen.bst no longer built.\n"
+        "the same drop takes the build from 31.1 s to 24.1 s, 7.0 s less, with codegen.bst no longer built; "
+        "with it still built (each edge moved to runtime-depends) it is 28.1 s, 3.0 s less.\n"
     ) in said
 
 
@@ -110,11 +112,11 @@ def test_a_drop_that_ends_later_is_said_to_and_is_not_called_nothing(tmp_path, c
     assert "work moved alongside: none saved, the replay ends 2.0 s later than with the edges kept\n" in said
 
 
-def test_where_the_two_models_agree_the_probe_gives_the_kept_figure_too(tmp_path, capsys):
+def test_the_probe_gives_the_kept_figure_beside_the_pruned_one(tmp_path, capsys):
     """`e1.bst` fixed: the drop adds nothing until `e4.bst` is instant, and `e2.bst` leaves the build with it."""
     _projected, said = _say(capsys, [("e2.bst", "e3.bst")], fixed=["e1"], run=_two_builders(tmp_path))
     assert (
         "With e4.bst (13.0 s, the longest on the critical path) instant too, the same drop takes the build from "
-        "10.0 s to 7.0 s, 3.0 s less, with e2.bst no longer built; with it still built (the edge moved to "
+        "10.0 s to 7.0 s, 3.0 s less, with e2.bst no longer built; with it still built (each edge moved to "
         "runtime-depends) it is 7.0 s, 3.0 s less.\n"
     ) in said

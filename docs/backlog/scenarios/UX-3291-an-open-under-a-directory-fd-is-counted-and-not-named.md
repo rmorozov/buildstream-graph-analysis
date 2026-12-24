@@ -19,7 +19,7 @@ with one would refuse half.
 
 ## Decision
 
-Route:     a relative open under a directory fd is joined to `readlinkat("/proc/thread-self/fd/N")`, by the code and the guard `UX-3011` gave the cwd's `getcwd`; it adds to `relative`, and to `dirfd` where no name is had
+Route:     a relative open under a directory fd is joined to `readlinkat("/proc/thread-self/fd/N")`, by the code and the guard `UX-3011` gave the cwd's `getcwd`; it adds to `relative`, and to `dirfd` where no name is had, below a call of the hook's own, or where SIGSYS is blocked
 Rejected:  remembering what each directory fd was opened as: `opendir`, `dup`, a fork and a passed fd all miss the table
 Rejected:  counting a failure in `dropped`: one deleted directory would refuse the whole element
 Files:     tools/native_trace/hook.c, tests/unit/test_an_open_under_a_directory_fd_is_named.py, and the two tests that held the count
@@ -40,6 +40,11 @@ Breaker design pass (opus, 2026-12-24) on a prototype, with both other rows of t
 3. Low · scale · new · The log grows by some 120 bytes for each directory `rm -r` walks, so a `ulimit -f` cuts it sooner. A: the paths are the point; the cut is said.
 4. A handler that jumps out of the trapped `readlinkat` loses the opens it jumped over. A: the new call, which `bga doctor` names.
 
+Second pass, on the built code (opus): none High.
+
+5. Medium · signal · new · A filter that traps `readlinkat` and `rt_sigprocmask`, with a handler that opens under a descriptor: 159, or 139 with SA_NODEFER, for 0. A: below its own call the hook asks nothing for such an open, and elsewhere it asks the mask first: 8 of 8 shapes as on main. Under `getcwd` it is main's own fault.
+6. Low · capacity · new · A name with no end before an unmapped page gives 139 for EFAULT, as an open under the cwd does on main.
+
 An open under a directory fd takes about 1 µs more: `tar -x` of 20,000 files 135 to 158 ms (least of 8), `rm -r` of 30,000 names 498 to 538 ms.
 
 ## Decomposition
@@ -57,3 +62,32 @@ Join the path under the directory's own name, read from `/proc/self/fd`, as a re
 ## Acceptance Test
 
 Both commands above read `other` and not interface-only; a filter that kills the new call is named by `bga doctor`; a deleted directory is counted, not joined.
+
+## Outcome
+
+**The gap, measured.** `tar -C alias libfoo.so` under main's hook at `c46febe79` ends with `dirfd=1` and no path of the library. **The close**: the
+same command names `lib/libfoo.so` by its directory's real name, with `dirfd=0`, and so do `opendir`, a duplicate, and `..`.
+
+```text
+tar -x of 20,000 files (8 runs)    no hook   main   this
+least, ms                          132       135    158
+median, ms                         152       178    189
+```
+
+A deleted directory, one whose name does not fit, and a refused `readlinkat` are counted in `dirfd` as before, and refuse nothing more.
+
+### Mutations verified red and reverted (9)
+
+| mutation | failed |
+|---|---|
+| the descriptor ignored, the cwd in its place | 14 |
+| `/proc/self/fd` for `/proc/thread-self/fd` | 1 |
+| ` (deleted)` kept as a name | 1 |
+| what a trap's handler answered believed | 2 |
+| a failure counted in `dropped` | 3 |
+| no guard against a handler that opens there too; asked at a nested one; in a block; with no mask read | 3; 2; 1; 1 |
+
+### Deviation from the Required Fix
+
+Six tests had counted a real directory's descriptor: two now hold the name, and four, about counters that outlive an exec, a fork or a refused block,
+open under -1, which names no directory. A capture taken before this keeps its count; nothing is read back into it.

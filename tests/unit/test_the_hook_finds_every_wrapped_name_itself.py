@@ -4,8 +4,10 @@ The real hook, under programs whose `dlsym` or `_r_debug` is their own, and a fo
 """
 
 import os
+import re
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -50,6 +52,11 @@ int main(int argc, char **argv, char **env) {
 #endif
     return 0;
 }
+"""
+
+EARLIER = """
+#include <stdlib.h>
+__attribute__((constructor)) static void earlier(void) { unsetenv("GONE"); unsetenv("GONE_TOO"); } /* ahead of the hook's */
 """
 
 SHARED = r"""
@@ -102,13 +109,16 @@ def built(tmp_path_factory):
     libc = os.confstr("CS_GNU_LIBC_VERSION") if "CS_GNU_LIBC_VERSION" in os.confstr_names else None
     known = libc is not None and tuple(map(int, libc.split()[-1].split("."))) >= (2, 34)
     flags = ["-DHAS_EXECVEAT"] if known else []
-    subprocess.run([CC, "-w", "-rdynamic", "-pthread", *flags, "-o", where / "names", where / "names.c"], check=True)
+    (where / "earlier.c").write_text(EARLIER)
+    subprocess.run([CC, "-shared", "-fPIC", "-o", where / "earlier.so", where / "earlier.c"], check=True)
+    objects = [where / "names.c", "-Wl,--no-as-needed", where / "earlier.so"]
+    subprocess.run([CC, "-w", "-rdynamic", "-pthread", *flags, "-o", where / "names", *objects], check=True)
     subprocess.run([CC, "-w", "-O2", "-o", where / "shared", where / "shared.c"], check=True)
     return where
 
 
 def _run(built, at, *argv, opens="1", log=True):
-    env = {k: v for k, v in os.environ.items() if not k.startswith("BST_TRACE")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("BST_TRACE")} | {"GONE": "1", "GONE_TOO": "1"}
     env |= {"LD_PRELOAD": str(built / "hook.so"), "BST_TRACE_OPENS": opens} | (
         {"BST_TRACE_LOG": str(at / "log")} if log else {}
     )
@@ -119,6 +129,13 @@ def _run(built, at, *argv, opens="1", log=True):
 def test_no_wrapped_name_is_asked_of_the_loader(built, tmp_path, opens):
     """The program's `dlsym` and `getauxval` abort, and its `_r_debug` is no list of the loader's."""
     done = _run(built, tmp_path, built / "names", opens=opens)
+    assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
+
+
+def test_a_program_the_loader_is_handed_is_found_too(built, tmp_path):
+    """The kernel's own `/proc/self/auxv` names the loader there, as it names the unmapped stub of a packed program."""
+    loader = re.search(rb"/[^\0]*/ld[-a-z0-9_.]*\.so[.0-9]*\0", (built / "names").read_bytes()).group()[:-1].decode()
+    done = _run(built, tmp_path, loader, built / "names")
     assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
 
 
@@ -158,6 +175,35 @@ def test_a_first_open_reads_nothing(built, tmp_path, opens, log):
     (tmp_path / "refuses.c").write_text(REFUSES)
     subprocess.run([CC, "-w", "-o", tmp_path / "refuses", tmp_path / "refuses.c"], check=True)
     assert _run(built, tmp_path, tmp_path / "refuses", opens=opens, log=log).returncode == 0
+
+
+PLUGIN = """
+#include <pthread.h>
+#include <stdio.h>
+static void *reads(void *at) { return fopen("/dev/null", "r") != NULL ? at : NULL; }
+__attribute__((constructor)) static void loaded(void) {
+    pthread_t t;
+    pthread_create(&t, NULL, reads, NULL);
+    pthread_join(t, NULL);
+}
+"""
+
+
+def test_stdio_asks_no_loader_where_the_program_does_not_name_it(built, tmp_path):
+    """Without PT_PHDR first the headers' base is not known: `UX-3290`'s way by `_r_debug` stays."""
+    (tmp_path / "plugin.c").write_text(PLUGIN)
+    (tmp_path / "host.c").write_text(
+        "#include <dlfcn.h>\nint main(int n, char **v) { return dlopen(v[1], RTLD_NOW) == 0; }\n"
+    )
+    subprocess.run([CC, "-shared", "-fPIC", "-pthread", "-o", "plugin.so", "plugin.c"], cwd=tmp_path, check=True)
+    subprocess.run([CC, "-no-pie", "-pthread", "-o", "host", "host.c", "-ldl"], cwd=tmp_path, check=True)
+    host = bytearray((tmp_path / "host").read_bytes())
+    at = int.from_bytes(host[32:40], sys.byteorder)
+    if host[4] != 2 or int.from_bytes(host[at : at + 4], sys.byteorder) != 6:
+        pytest.skip("no 64-bit program with PT_PHDR first")
+    host[at : at + 56] = bytes(56)
+    (tmp_path / "host").write_bytes(host)
+    assert _run(built, tmp_path, tmp_path / "host", tmp_path / "plugin.so").returncode == 0
 
 
 WALKS = r"""

@@ -55,3 +55,31 @@ Peaks under 512 MiB; the spine.
 ## Acceptance Test
 
 A small child of a 700 MiB parent is captured under 512 MiB, and a job that itself holds 700 MiB at that size (container).
+
+## Outcome
+
+**The gap, measured.** Main's hook at `c46febe79` (Ubuntu 24.04, glibc 2.39): a parent that holds 700 MiB starts a small Python by `fork` and by
+`posix_spawn`. **The close**, the same two children under this hook; the parent keeps its own:
+
+```text
+                 main        this
+fork             731040 KiB  13812 KiB
+posix_spawn      726252 KiB  13792 KiB
+the parent       731404 KiB  731404 KiB
+```
+
+A process under 512 MiB makes no new call. Past it, one read of `/proc/thread-self/status` per END.
+
+### Mutations verified red and reverted (6)
+
+| mutation | failed |
+|---|---|
+| the floor at 812 MiB; at 300 MiB | 7; 1 |
+| `/proc/self/status` for `/proc/thread-self/status` | 2 |
+| `VmRSS` for `VmHWM` | 1 |
+| 0 where the file is unread | 1 |
+| the file not asked at all | 6 |
+
+### Deviation from the Required Fix
+
+`/proc/thread-self/status` for `/proc/self/status`: a leader that has left reads no memory under the second.

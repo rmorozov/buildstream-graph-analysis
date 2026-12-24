@@ -29,14 +29,15 @@ READER = r"""
 #include <ucontext.h>
 #include <unistd.h>
 static int dir = -1, inner = -1;
-static int refuse(unsigned action) { /* `readlinkat`, whoever asks */
+static int refuse(unsigned action, int too) { /* `readlinkat` and one more, whoever asks */
     struct sock_filter f[] = {
         BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
-        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_readlinkat, 0, 1),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_readlinkat, 1, 0),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, too, 0, 1),
         BPF_STMT(BPF_RET | BPF_K, action),
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
     };
-    struct sock_fprog all = {4, f};
+    struct sock_fprog all = {5, f};
     return prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) || prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &all);
 }
 static void opens_too(int sig, siginfo_t *info, void *at) { /* and answers 5 bytes it never wrote */
@@ -56,20 +57,21 @@ int main(int argc, char **argv) { /* <how> <directory> <its name there> [<anothe
     const char *how = argv[1];
     dir = strcmp(how, "opendir") == 0 ? dirfd(opendir(argv[2])) : open(argv[2], O_RDONLY | O_DIRECTORY);
     if (strcmp(how, "deleted") == 0) return rmdir(argv[2]) || openat(dir, argv[3], O_RDONLY) != -1 || errno != ENOENT;
-    if (strcmp(how, "refused") == 0 && refuse(SECCOMP_RET_ERRNO | EPERM)) return 9;
+    if (strcmp(how, "refused") == 0 && refuse(SECCOMP_RET_ERRNO | EPERM, SYS_readlinkat)) return 9;
     if (strcmp(how, "thread") == 0) {
         pthread_t t;
         void *bad = argv;
         return pthread_create(&t, NULL, own_table, argv[4]) || pthread_join(t, &bad) || bad != NULL;
     }
-    if (strcmp(how, "trapped") == 0) {
-        struct sigaction a = {.sa_sigaction = opens_too, .sa_flags = SA_SIGINFO | SA_NODEFER};
+    if (strncmp(how, "trap", 4) == 0) {
+        struct sigaction a = {.sa_sigaction = opens_too, .sa_flags = SA_SIGINFO | (strstr(how, "deferred") ? 0 : SA_NODEFER)};
         close(openat(dir, "inner.so", O_RDONLY)); /* the hook's page now holds a path */
-        if (sigaction(SIGSYS, &a, NULL) || refuse(SECCOMP_RET_TRAP)) return 9;
+        if (sigaction(SIGSYS, &a, NULL) || refuse(SECCOMP_RET_TRAP, strstr(how, "mask") ? SYS_rt_sigprocmask : SYS_readlinkat)) return 9;
+        if (strstr(how, "own")) return syscall(SYS_readlinkat, dir, "", NULL, 0) != 5 || inner < 0;
     }
     errno = EDOM;
     int fd = openat(dir, argv[3], O_RDONLY);
-    return fd < 0 || errno != EDOM || (strcmp(how, "trapped") == 0 && inner < 0);
+    return fd < 0 || errno != EDOM || (strncmp(how, "trap", 4) == 0 && inner < 0);
 }
 """
 
@@ -129,10 +131,13 @@ def test_a_filter_that_refuses_the_link_leaves_a_count(built, staged):
     assert (app["dirfd"], app["dropped"]) == (1, 0)
 
 
-def test_a_trap_whose_handler_opens_there_too_ends(built, staged):
-    """Its answer names nothing, so nothing is joined to it."""
-    app = _opened(built, staged, [built / "reader", "trapped", staged / "usr" / "lib", "libfoo.so"])
-    assert app["dirfd"] >= 2 and not [path for path in app["paths"] if path.endswith("libfoo.so")]
+@pytest.mark.parametrize("how", ["trap", "trap deferred", "trap mask", "trap mask deferred", "trap own deferred"])
+def test_a_trap_whose_handler_opens_there_too_ends(built, staged, how):
+    """Its answer names nothing, so nothing is joined to it; SIGSYS is blocked in it, and no second trap may be met."""
+    app = _opened(built, staged, [built / "reader", how, staged / "usr" / "lib", "libfoo.so"])
+    assert app["dirfd"] >= (1 if "own" in how else 2) and not [
+        path for path in app["paths"] if path.endswith("libfoo.so")
+    ]
 
 
 def test_a_thread_with_descriptors_of_its_own_is_read_by_them(built, staged):

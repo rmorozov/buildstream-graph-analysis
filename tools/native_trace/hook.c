@@ -385,12 +385,14 @@ static int asking(const char *at) {
     return t_in_block.level == AT_THE_MASK && (at < t_in_block.at || at - t_in_block.at >= NEAR);
 }
 
+static int lets_sigsys_in(void) {
+    uint64_t mask = ~(uint64_t)0;
+    return syscall(SYS_rt_sigprocmask, SIG_BLOCK, NULL, &mask, sizeof(mask)) == 0 && (mask >> (SIGSYS - 1) & 1) == 0;
+}
+
 /* In the handler of a trapped call of the hook's, for all it can tell: one more trap would end the program here. */
 static int in_a_trap(const char *at) {
-    uint64_t mask = ~(uint64_t)0;
-    return t_in_block.at != NULL &&
-           (asking(at) || (t_in_block.level != AT_THE_MASK &&
-                           (syscall(SYS_rt_sigprocmask, SIG_BLOCK, NULL, &mask, sizeof(mask)) != 0 || (mask >> (SIGSYS - 1) & 1) != 0)));
+    return t_in_block.at != NULL && (asking(at) || (t_in_block.level != AT_THE_MASK && !lets_sigsys_in()));
 }
 
 /* Whoever finds it held looks again for a moment, then goes without. */
@@ -459,23 +461,25 @@ static int read_link_of(int fd, char *room) {
 }
 
 /* A filter may trap it, and the handler open a relative path: the word of this call alone, for two processes on one
- * storage make it most of the time. One that finds it goes on where SIGSYS is let in, one deeper. */
+ * storage make it most of the time. One that finds it goes on where SIGSYS is let in, one deeper. Under a directory fd
+ * nothing was asked before UX-3291: there it goes on below no call of the hook's, and where SIGSYS is let in. */
 static int read_directory(int dirfd, char *room, char *at) {
     static __thread volatile struct in_block t_in_cwd;
     struct in_block was = {t_in_cwd.at, t_in_cwd.level};
-    uint64_t mask = ~(uint64_t)0;
-    int level = at < was.at ? was.level + 1 : 1;
+    int level = at < was.at ? was.level + 1 : 1, under = dirfd != AT_FDCWD;
     if (was.at != NULL && at >= was.at && at - was.at < NEAR) { /* past a jump */
         was = (struct in_block){NULL, 0};
     }
-    if (was.at != NULL && (level > 2 || syscall(SYS_rt_sigprocmask, SIG_BLOCK, NULL, &mask, sizeof(mask)) != 0 ||
-                           (mask >> (SIGSYS - 1) & 1) != 0)) {
+    if (was.at != NULL && (under || level > 2 || !lets_sigsys_in())) {
+        return 0;
+    }
+    if (under && t_in_block.at != NULL) {
         return 0;
     }
     t_in_cwd.level = level;
     t_in_cwd.at = at;
     room[0] = '\0'; /* a handler that answers for the kernel fills in nothing */
-    int read = dirfd == AT_FDCWD ? syscall(SYS_getcwd, room, PATH_MAX) > 0 : read_link_of(dirfd, room);
+    int read = under ? lets_sigsys_in() && read_link_of(dirfd, room) : syscall(SYS_getcwd, room, PATH_MAX) > 0;
     t_in_cwd.level = was.level;
     t_in_cwd.at = was.at;
     return read && room[0] == '/'; /* a cwd outside the root reads `(unreachable)/..` */
@@ -614,26 +618,30 @@ static const ElfW(Sym) *defined_in(const struct link_map *map, const char *name)
 }
 
 /* The loader's list, by the program's own DT_DEBUG: a program may have an `_r_debug` or a `getauxval` of its own, so no name is
- * asked. The kernel says where the program's headers are; read once, at the constructor, or by an open that is ahead of it. */
+ * asked. Where the program's headers are is said behind its environment, on the stack: /proc/self/auxv names a packer's stub. */
 static const struct r_debug *g_loader = NULL;
-static int g_loader_read = 0;
-static long read_proc(const char *path, char *buf, size_t cap);
 
-static void find_loader(void) {
-    unsigned long auxv[128];
+static void find_loader(int argc, char **argv, char **envp) {
+    if (argc < 0 || (uintptr_t)envp != (uintptr_t)argv + ((size_t)argc + 1) * sizeof(*argv)) {
+        return; /* musl passes a constructor nothing */
+    }
     const ElfW(Phdr) *headers = NULL;
     size_t n = 0;
-    int saved = errno;
-    long got = read_proc("/proc/self/auxv", (char *)auxv, sizeof(auxv));
-    for (size_t i = 0; got > 0 && i + 1 < (size_t)got / sizeof(auxv[0]) && auxv[i] != AT_NULL; i += 2) {
-        if (auxv[i] == AT_PHDR) {
-            headers = (const ElfW(Phdr) *)auxv[i + 1];
-        } else if (auxv[i] == AT_PHNUM) {
-            n = auxv[i + 1];
+    while (*envp != NULL) {
+        envp++;
+    }
+    while (*envp == NULL) { /* more than one, where an earlier constructor took a variable out */
+        envp++;
+    }
+    for (const ElfW(auxv_t) *a = (const ElfW(auxv_t) *)envp; a->a_type != AT_NULL; a++) {
+        if (a->a_type == AT_PHDR) {
+            headers = (const ElfW(Phdr) *)a->a_un.a_val;
+        } else if (a->a_type == AT_PHNUM) {
+            n = a->a_un.a_val;
         }
     }
-    if (headers == NULL || headers[0].p_type != PT_PHDR) { /* first, where there is one; none in a loader run by hand */
-        n = 0;
+    if (headers == NULL || n == 0 || headers[0].p_type != PT_PHDR) { /* first, where there is one */
+        return;
     }
     for (size_t i = 1; i < n; i++) {
         if (headers[i].p_type == PT_DYNAMIC) {
@@ -645,15 +653,10 @@ static void find_loader(void) {
             }
         }
     }
-    __atomic_store_n(&g_loader_read, 1, __ATOMIC_RELEASE);
-    errno = saved;
 }
 
-static void *resolve(const char *name) {
-    if (!__atomic_load_n(&g_loader_read, __ATOMIC_ACQUIRE)) {
-        find_loader();
-    }
-    const struct link_map *map = g_loader != NULL ? g_loader->r_map : NULL;
+static void *find_in(const struct r_debug *loader, const char *name) {
+    const struct link_map *map = loader != NULL ? loader->r_map : NULL;
     while (map != NULL && map->l_ld != _DYNAMIC) {
         map = map->l_next;
     }
@@ -673,6 +676,16 @@ static void *resolve(const char *name) {
         }
     }
     return ask_the_loader(name);
+}
+
+static void *resolve(const char *name) {
+    return find_in(g_loader, name);
+}
+
+/* `_r_debug` by name where the program does not say, for stdio alone, which UX-3290 gave it. */
+extern struct r_debug _r_debug __attribute__((weak));
+static void *resolve_stdio(const char *name) {
+    return find_in(g_loader != NULL ? g_loader : &_r_debug, name);
 }
 
 int open(const char *path, int flags, ...) {
@@ -759,7 +772,7 @@ int openat64(int dirfd, const char *path, int flags, ...) {
     static result(*g_real_##name) types = NULL;                                                                        \
     result name types {                                                                                                \
         if (g_real_##name == NULL) {                                                                                   \
-            g_real_##name = (result(*) types)resolve(#name);                                                  \
+            g_real_##name = (result(*) types)resolve_stdio(#name);                                                     \
             if (g_real_##name == NULL) {                                                                               \
                 errno = ENOSYS;                                                                                        \
                 return failed;                                                                                         \
@@ -2261,12 +2274,9 @@ static int pidns_of(const struct window *w) {
     return mine == w->pidns ? 1 : mine == 0 || w->pidns == 0 ? 0 : -1;
 }
 
-__attribute__((constructor)) static void bst_trace_start(void) {
+__attribute__((constructor)) static void bst_trace_start(int argc, char **argv, char **envp) {
+    find_loader(argc, argv, envp);
     g_trace_log = getenv("BST_TRACE_LOG");
-    if (g_trace_log != NULL && !g_loader_read) { /* now, for the program may refuse the hook a call later */
-        find_loader();
-    }
-    g_loader_read = 1;
     g_element = getenv("BST_TRACE_ELEMENT");
     g_invocation = getenv("BST_TRACE_INVOCATION");
     /* Non-empty, not merely set: `BST_TRACE_OPENS=` in an env block is

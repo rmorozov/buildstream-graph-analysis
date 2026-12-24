@@ -29,7 +29,6 @@ from . import whatif as whatif_mod
 from .graph.edg import build_element_graph, compute_element_durations, compute_reachability, compute_rebuild_triggers
 from .ingest.loader import load_all
 from .plural import plural
-from .project_graph import UNBUILT_KINDS, printable
 from .units import US_PER_S
 
 # The order a target is resolved in, applied top to bottom and stated in
@@ -461,79 +460,6 @@ def blast_from_project(project_dir: str, target: str, targets=(), bst_bin: str =
     }
 
 
-_FILES_BOUND = "An upper bound: read without BuildStream, so what the files leave open counts as a rebuild."
-_FILES_JUNCTION = (
-    "What is behind a junction is neither read nor counted: a change there counts for all that uses the junction."
-)
-
-
-def _files_graph(project, targets) -> tuple:
-    """`(graph, targets read)` of a `ProjectGraph`, over the targets `bst show` would read."""
-    from .churn import Replay
-    from .ingest.models import DependencyEdge, Element, Graph
-
-    replay = Replay(project, list(targets))  # refuses a cycle, and a target that is no element here
-    kept = project.closure(replay.targets) if replay.targets else set(project.elements)
-    graph = Graph(
-        elements=[Element(uid=name, element_kind=project.elements[name]) for name in sorted(kept)],
-        dependencies=[
-            DependencyEdge(before, after, how, also_runtime=(before, after) in project.runtime)
-            for before, after, how in sorted(set(project.edges))
-            if before in kept and after in kept
-        ],
-        bst_global_options=[],
-    )
-    return graph, replay.targets
-
-
-def _behind_junction(project, target: str, known: set) -> set[str]:
-    """The junctions and links `target` lies behind, with every other reader of it; empty where it is behind none."""
-    head = target.partition(":")[0]
-    if project.elements.get(head) in UNBUILT_KINDS:
-        return {head} & known
-    fed = project.fed_by([_in_project(target, project.root)]) & known if "://" not in target else set()
-    return fed if any(project.elements[name] in UNBUILT_KINDS for name in fed) else set()
-
-
-def _files_read_under(project) -> str:
-    """What the answer was read under, and what in the project could not be."""
-    options, _sure = _options_read(project, {}, True)
-    junctions = [_FILES_JUNCTION] if "junction" in project.elements.values() else []
-    said = [_FILES_BOUND, *junctions, *options[:1]]
-    if gaps := project.unreadable:
-        first = printable(f"{gaps[0]['kind']} {gaps[0]['name']}: {gaps[0]['reason']}")
-        more = f", and {len(gaps) - 1} more" if len(gaps) > 1 else ""
-        said.append(f"Not everything could be read, so an element can also be missing ({first}{more}).")
-    return " ".join(said)
-
-
-def blast_from_files(project_dir: str, target: str, targets=()) -> dict:
-    """UX-3451: the `--no-cost` answer with no run and no `bst`, from the `.bst` files alone.
-
-    Raises `ProjectError` where the project cannot be read that way.
-    """
-    from .project_graph import ProjectGraph
-
-    project = ProjectGraph(project_dir, {})
-    graph, read = _files_graph(project, targets)
-    extract = _tool("tools.bst_extract_run")
-    inventory = extract.build_source_inventory(
-        project_dir,
-        [element.uid for element in graph.elements],
-        kind_map=extract._read_bga_source_kind_map(project_dir),
-    )
-    behind = _behind_junction(project, target, {element.uid for element in graph.elements})
-    found = answer(graph, inventory, target, project_dir, None, behind)
-    also = found["read_under"]
-    under = _files_read_under(project)
-    return {
-        **found,
-        "read_from": "files",
-        "project_targets": read,
-        "read_under": f"{also} {under}" if also and also.startswith("Also read") else under,
-    }
-
-
 def _elements_staging(inventory: dict, key: tuple) -> set[str]:
     return {
         uid
@@ -577,18 +503,10 @@ def _resolve(inventory: dict, target: str, project_dir: Optional[str], known: se
     return direct, used, keying, kind, junction, shapes
 
 
-def answer(
-    graph,
-    inventory: dict,
-    target: str,
-    project_dir: Optional[str],
-    durations: Optional[dict],
-    behind: Optional[set] = None,
-) -> dict:
+def answer(graph, inventory: dict, target: str, project_dir: Optional[str], durations: Optional[dict]) -> dict:
     """The answer over a loaded graph and inventory; `durations=None` is `--no-cost`.
 
-    `behind` (UX-3451) is given for a graph read from the files, which holds each junction and link as an element:
-    those the target is behind, `set()` for none.
+    `inventory["given"]` (`bga.blast_files`) is what the target feeds, where the caller has resolved it already.
     """
     measure = durations is not None
     durations = durations or {}
@@ -601,13 +519,12 @@ def answer(
     known = set(kinds)
 
     name = _as_element_name(target, project_dir, known)
-    if behind:
-        shape = "junction" if any(kinds[uid] == "junction" for uid in behind) else "element"
-        direct, used, keying, kind, junction, shapes = set(behind), shape, None, None, None, [shape]
-    else:
-        direct, used, keying, kind, junction, shapes = _resolve(inventory, target, project_dir, known, name)
+    given = inventory.get("given")
+    direct, used, keying, kind, junction, shapes = given or _resolve(inventory, target, project_dir, known, name)
     miss, read_under = None, None
-    if not direct and junction is None:
+    if given:
+        pass
+    elif not direct and junction is None:
         fed, miss, read_under = _project_file(target, project_dir, graph, used, bool(inventory))
         if fed:
             direct, used, shapes = fed, "include", ["include"] + shapes
@@ -623,11 +540,6 @@ def answer(
     reachable: set[str] = set(direct)
     for uid in direct:
         reachable |= set(downstream.get(uid) or ())
-    unbuilt = {
-        uid for uid in known if behind is not None and kinds[uid] in UNBUILT_KINDS
-    }  # never built, so not counted
-    levels = _by_depth(direct, reachable, successors, kinds, durations)
-    reachable -= unbuilt
     building, assembling = sources_mod.split_by_kind(reachable, kinds)
     # UX-1578: the other direction - what builds beneath the element over build edges, each a trigger for it.
     triggers = compute_rebuild_triggers(graph)
@@ -640,7 +552,7 @@ def answer(
     for uid in reachable:
         by_kind[kinds.get(uid, "unknown")] = by_kind.get(kinds.get(uid, "unknown"), 0) + 1
     return {
-        "blast_tree": levels,
+        "blast_tree": _by_depth(direct, reachable, successors, kinds, durations),
         "target": target,
         "resolved_as": used,
         "also_matched": [shape for shape in shapes if shape != used],
@@ -660,7 +572,7 @@ def answer(
         "by_element_kind": dict(sorted(by_kind.items(), key=lambda kv: (-kv[1], kv[0]))),
         "measured_us": sum(measured) if measured else None,
         "measured_elements": len(measured),
-        "element_count": len(known - unbuilt),
+        "element_count": len(graph.elements),
         "has_inventory": bool(inventory),
         # UX-178: "this name is not an element here" and "this element
         # rebuilds nothing" are different answers.
@@ -982,8 +894,10 @@ def _read_from(answer: dict) -> list[str]:
         "every element in the project (BuildStream's default: project.conf declares no `defaults: targets`)"
     )
     if answer['read_from'] == "files":
-        said = f"  Read from the project's .bst files, not a run - no snapshot here yet and no `bst` on PATH; the graph of {targets}"
-        return [said, *under]
+        said = (
+            "  Read from the project's .bst files, not a run - no snapshot here yet and no `bst` on PATH; the graph of "
+        )
+        return [said + targets, *under]
     return [f"  Read from the project, not a run - no snapshot here yet; `bst show` on {targets}", *under]
 
 
@@ -1013,7 +927,11 @@ def format_blast_text(answer: dict) -> str:
         return "\n".join([*lines, "", *_miss_lines(answer)])
 
     if junction is not None:
-        lines += ["", *_junction_lines(junction, answer['resolved_as'])]
+        behind = [f"  Behind junction {junction['name']}, which is not read: all that uses it is counted"]
+        lines += [
+            "",
+            *(behind if answer.get('read_from') == "files" else _junction_lines(junction, answer['resolved_as'])),
+        ]
     named = ", ".join(answer['direct_elements'][:6])
     more = "" if len(answer['direct_elements']) <= 6 else f" (+{len(answer['direct_elements']) - 6} more)"
     lines += [

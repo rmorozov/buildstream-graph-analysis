@@ -268,6 +268,8 @@ class ProjectGraph:
             self.variables.get("bga-source-kinds"), os.path.join(self.root, "project.conf")
         )
         self.elements: dict[str, str] = {}
+        self.sources: dict[str, list] = {}  # {element: its `sources:`, includes and conditions composed}
+        self.url_aliases = {str(k): v for k, v in _mapping(composed.get("aliases")).items() if isinstance(v, str)}
         self.repositories: dict[str, str] = {}  # {element: the url its first fetched source names}
         self.owners: dict[str, set] = {}
         nodes = {}
@@ -658,6 +660,7 @@ class ProjectGraph:
         kind = node.get("kind")
         kind = kind if isinstance(kind, str) else "unknown"
         self.elements[name] = kind
+        self.sources[name] = [source for source in flat(node.get("sources")) if isinstance(source, dict)]
         stanzas = []
         for source in flat(node.get("sources")):
             if not isinstance(source, dict) or not isinstance(source.get("kind"), str):

@@ -51,7 +51,7 @@ def _blast(root, *args, fmt="json"):
         ("tool.bst", ["tool.bst"], "element"),
         ("sub.bst", ["uses.bst"], "junction"),
         ("sub.bst:b.bst", ["uses.bst"], "junction"),  # `uses` names only a.bst, which needs b.bst
-        ("sub/b.bst", ["uses.bst"], "junction"),
+        ("sub/b.bst", ["uses.bst"], "path"),
     ],
 )
 def test_each_shape_of_target_is_answered_from_the_files(project, target, rebuilt, resolved):
@@ -98,3 +98,87 @@ def test_a_target_limits_the_graph_and_a_wrong_one_is_refused(project):
 def test_a_name_that_is_nowhere_is_a_miss_not_a_zero(project):
     answer = _blast(project, "nope.bst")
     assert answer["blast_count"] == 0 and answer["miss"]
+
+
+def test_a_file_that_is_gone_is_still_what_read_it(project):
+    (project / "elements" / "tool.bst").write_text("kind: manual\nsources:\n- kind: local\n  path: files/gone\n")
+    (project / "elements" / "app.bst").write_text("kind: manual\n(@): inc/gone.yml\n")
+    (project / "inc" / "gone.yml").write_text("sources:\n- kind: local\n  path: files/gone\n")
+    assert _blast(project, "files/gone")["blast_elements"] == ["app.bst", "tool.bst"]
+
+
+@pytest.mark.parametrize("target", ["up:x.tar", "https://example.invalid/x.tar", "example.invalid/x.tar"])
+def test_a_url_is_found_by_its_alias_its_url_and_through_an_include(project, target):
+    conf = project / "project.conf"
+    conf.write_text(conf.read_text() + "aliases:\n  up: https://example.invalid/\n")
+    (project / "elements" / "tool.bst").write_text("kind: manual\nsources:\n- kind: tar\n  url: up:x.tar\n")
+    (project / "inc" / "src.yml").write_text("sources:\n- kind: tar\n  url: https://example.invalid/x.tar\n")
+    (project / "elements" / "app.bst").write_text("kind: manual\n(@): inc/src.yml\n")
+    answer = _blast(project, target)
+    assert (answer["blast_elements"], answer["resolved_as"]) == (["app.bst", "tool.bst"], "url")
+    assert "an element there can use this url too" in answer["read_under"], "sub.bst is not read"
+
+
+def test_a_url_nothing_here_uses_is_not_called_harmless(project):
+    said = _blast(project, "https://example.invalid/y.tar", fmt="text").stdout
+    assert "re-keys no element that could be read" in said and "can use this url too" in said
+    assert "upper bound" not in said
+
+
+def test_a_declared_source_kind_is_keyed_as_the_kind_it_names(project):
+    conf = project / "project.conf"
+    conf.write_text(conf.read_text() + "variables:\n  bga-source-kinds: mirror=git\n")
+    (project / "elements" / "tool.bst").write_text("kind: manual\nsources:\n- kind: mirror\n  url: https://h/r.git\n")
+    assert _blast(project, "https://h/r.git")["keying"] == "ref"
+
+
+def test_an_element_behind_a_link_to_a_junction_feeds_every_user_of_the_junction(project):
+    (project / "elements" / "lnk.bst").write_text("kind: link\nconfig:\n  target: sub.bst\n")
+    (project / "elements" / "tool.bst").write_text("kind: manual\ndepends:\n- lnk.bst:a.bst\n")
+    assert _blast(project, "lnk.bst:a.bst")["blast_elements"] == ["tool.bst", "uses.bst"]
+
+
+def test_a_default_target_behind_a_junction_keeps_what_the_junction_needs(project):
+    conf = project / "project.conf"
+    conf.write_text(conf.read_text() + "defaults:\n  targets:\n  - app.bst\n  - sub.bst:a.bst\n")
+    sub = project / "elements" / "sub.bst"
+    sub.write_text(sub.read_text() + "config:\n  overrides:\n    b.bst: tool.bst\n")
+    answer = _blast(project, "tool.bst")
+    assert answer["project_targets"] == ["app.bst", "sub.bst"] and "tool.bst" in answer["blast_elements"]
+    assert _blast(project, "core.bst", "--target", "sub.bst:a.bst")["project_targets"] == ["sub.bst"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [b"kind: manual\n# \xff\n", b"kind: manual\ndescription: 2020-13-45\n", b"a: " + b"[" * 200000],
+    ids=["not utf-8", "no such date", "deep"],
+)
+def test_one_bad_file_is_named_not_a_crash(project, text):
+    (project / "elements" / "tool.bst").write_bytes(text)
+    answer = _blast(project, "core.bst")
+    assert answer["blast_elements"] == ["app.bst", "core.bst"] and "tool.bst" in answer["read_under"]
+
+
+@pytest.mark.parametrize("target", ["project.conf", "project.refs"])
+def test_a_file_that_can_rekey_everything_is_not_a_bound_of_zero(project, target):
+    (project / "project.refs").write_text("{}\n")
+    answer = _blast(project, target)
+    assert "can re-key every element" in answer["miss"] and "upper bound" not in answer["read_under"]
+
+
+def test_the_junction_is_an_object_wherever_it_is_the_reading(project):
+    answer = _blast(project, "sub.bst")
+    assert answer["junction"]["name"] == "sub.bst" and answer["junction"]["checkout"] == "sub"
+    said = _blast(project, "sub.bst", fmt="text").stdout
+    assert "Behind junction sub.bst, which is not read" in said and "by 1 element: uses.bst" in said
+
+
+def test_the_options_are_named_once(project):
+    conf = project / "project.conf"
+    conf.write_text(conf.read_text() + "options:\n  dbg:\n    type: bool\n    description: d\n    default: True\n")
+    assert _blast(project, "files/core/main.c", fmt="text").stdout.count("dbg=True") == 1
+
+
+def test_a_source_named_with_a_variable_is_said(project):
+    (project / "elements" / "tool.bst").write_text("kind: manual\nsources:\n- kind: tar\n  url: \"%{base}/x.tar\"\n")
+    assert "with a variable" in _blast(project, "core.bst")["read_under"]

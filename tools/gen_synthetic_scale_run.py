@@ -64,6 +64,7 @@ docstring, and docs/audits/round-2.md.
 
 import argparse
 import gzip
+import io
 import json
 import random
 from datetime import datetime, timedelta, timezone
@@ -523,7 +524,12 @@ def _plant_store(output, args):
         # element you were thinking about.
         _write_sources(snapshot / "run", elements)
         (snapshot / "build.log").write_text(_wrapped_log(placement, durations, started, args.builders))
-        with gzip.open(snapshot / "plane2.log.gz", "wt", encoding="utf-8") as out:
+        # No clock in the gzip header: two plants of one seed are the same bytes.
+        with (
+            open(snapshot / "plane2.log.gz", "wb") as raw,
+            gzip.GzipFile("", "wb", fileobj=raw, mtime=0) as packed,
+            io.TextIOWrapper(packed, encoding="utf-8") as out,
+        ):
             if args.workload == "binaries":
                 workload_rng = random.Random(f"workload:{args.seed}:{index}")
                 out.write(_workload_records(placement, durations, started, elements, workload_rng))

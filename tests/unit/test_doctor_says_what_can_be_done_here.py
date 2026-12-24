@@ -3,8 +3,10 @@
 Each case is a store planted by `bga gen-synthetic --store` with one recording removed or one switch written off.
 """
 
+import gzip
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -50,7 +52,7 @@ def test_a_machine_that_cannot_build_is_told_it_can_read(store):
     lines = done.stdout.splitlines()
     assert lines[3].startswith("  Read a finished capture: yes."), done.stdout
     assert "Take a capture: not yet" in lines[4] and "bst-present" in lines[4]
-    assert newest.name in lines[5] and "every recording" in lines[5]
+    assert newest.name in lines[5] and "no recording is missing" in lines[5]
 
 
 def test_an_install_that_cannot_load_a_reader_does_not_say_yes(monkeypatch, capsys):
@@ -58,6 +60,7 @@ def test_an_install_that_cannot_load_a_reader_does_not_say_yes(monkeypatch, caps
     monkeypatch.setattr(bga_doctor, "run_checks", lambda _project=None: [])
     bga_doctor.main([])
     said = capsys.readouterr().out
+    assert bga_doctor.what_can_be_done([], None)["read_captures"] is False
     assert "Read a finished capture: no" in said and "bga.correlate" in said
 
 
@@ -99,14 +102,12 @@ def test_a_switch_that_was_off_is_named(store, line, question, fix):
 
 
 def test_the_command_it_prints_for_a_missing_report_makes_the_report(store):
-    root, newest = store
+    planted, _ = store
+    root = planted.rename(planted.parent / "a store")  # a path the shell would split
+    newest = sorted((root / ".bga" / "runs").iterdir())[-1]
     os.remove(newest / "plane2.json")
     [gap] = here.answers(str(newest))["cannot"]
-    argv, _, report = gap["fix"].strip("`").partition(" > ")
-    made = _bga(*argv.split()[1:], cwd=root)
-    assert made.returncode == 0, made.stderr
-    with open(report, "w", encoding="utf-8") as handle:
-        handle.write(made.stdout)
+    _run_as_printed(gap["fix"], root)
     assert _bga("correlate", "@last", cwd=root).returncode == 0 and _questions(newest) == []
 
 
@@ -115,6 +116,90 @@ def test_a_run_with_a_file_missing_is_not_offered_as_readable(store):
     os.remove(newest / "run" / "graph.json")
     said = _bga("doctor", cwd=root).stdout
     assert "cannot be read" in said and "run/graph.json" in said and "bga analyze" not in said
+
+
+def _run_as_printed(command, cwd):
+    """The printed line in a shell, with this tree's `bga`."""
+    shell = f'bga() {{ "{sys.executable}" -m bga.cli "$@"; }}\n{command.strip("`")}'
+    env = {**os.environ, "PYTHONPATH": REPO}
+    done = subprocess.run(["/bin/bash", "-c", shell], cwd=cwd, env=env, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+
+
+def test_a_report_that_could_not_be_made_leaves_the_gap(store):
+    root, newest = store
+    os.remove(newest / "plane2.json")
+    command = here.answers(str(newest))["cannot"][0]["fix"]
+    whole = (newest / "plane2.log.gz").read_bytes()
+    (newest / "plane2.log.gz").write_bytes(whole[: len(whole) // 2])
+    with pytest.raises(AssertionError):
+        _run_as_printed(command, root)
+    assert not (newest / "plane2.json").exists() and _questions(newest)
+    (newest / "plane2.json").touch()
+    assert _questions(newest), "an empty report is none"
+
+
+def test_an_uncompressed_raw_log_is_the_raw_log(store):
+    _root, newest = store
+    (newest / "plane2.log").write_bytes(gzip.decompress((newest / "plane2.log.gz").read_bytes()))
+    os.remove(newest / "plane2.log.gz")
+    assert _questions(newest) == []
+
+
+def test_a_capture_that_recorded_no_process_does_not_read_as_whole(store):
+    _root, newest = store
+    (newest / "plane2.log.gz").write_bytes(gzip.compress(b""))
+    [gap] = here.answers(str(newest))["cannot"]
+    assert "bga correlate" in gap["question"] and "--no-inject" in gap["fix"]
+
+
+def test_every_snapshot_command_it_prints_names_a_build(store):
+    """`bga snapshot --trace-opens` alone is refused: there is nothing to run."""
+    from tools.bga_snapshot import create_parser
+
+    _root, newest = store
+    (newest / "capture-context.txt").write_text("trace_opens=false\ntrace_spine=off\n")
+    os.remove(newest / "plane2.log.gz")
+    fixes = [gap["fix"] for gap in here.answers(str(newest))["cannot"]]
+    assert len(fixes) == 3
+    for fix in fixes:
+        argv = shlex.split(fix.split("`")[1])
+        assert argv[:2] == ["bga", "snapshot"] and create_parser().parse_args(argv[2:]).cmd[-2:] == ["build", "TARGET"]
+
+
+def test_switches_nobody_wrote_down_are_unknown_not_on(store):
+    root, newest = store
+    assert "switches were not recorded" in _bga("doctor", cwd=root).stdout
+    (newest / "capture-context.txt").write_text("trace_opens=true\ntrace_spine=auto\n")
+    assert "switches were not recorded" not in _bga("doctor", cwd=root).stdout
+
+
+def test_a_later_capture_with_no_run_is_named(store):
+    root, newest = store
+    (newest.parent / "20990101T000000Z").mkdir()
+    said = _bga("doctor", cwd=root).stdout
+    assert f"Newest finished capture here: {newest.name}" in said and "20990101T000000Z holds no finished build" in said
+
+
+def test_a_directory_inside_the_project_is_the_project(store):
+    root, newest = store
+    (root / "elements").mkdir()
+    said = _bga("doctor", ".", cwd=root / "elements").stdout
+    assert newest.name in said and "`bga analyze @last`" in said
+
+
+def test_a_store_that_cannot_be_listed_does_not_stop_the_checks(store, monkeypatch, capsys):
+    root, _newest = store
+    monkeypatch.setattr(here.run_store, "list_snapshots", lambda _p: (_ for _ in ()).throw(PermissionError("denied")))
+    monkeypatch.setattr(bga_doctor, "run_checks", lambda _project=None: [])
+    assert bga_doctor.main([str(root)]) == 0
+    assert "cannot be listed: denied" in capsys.readouterr().out
+
+
+def test_the_old_name_of_the_run_context_is_read(store):
+    _root, newest = store
+    (newest / "run" / "run-context.json").rename(newest / "run" / "run_context.json")
+    assert here.answers(str(newest))["readable"]
 
 
 def test_another_projects_newest_is_named_by_its_path(store, tmp_path):
@@ -128,7 +213,12 @@ def test_no_capture_and_no_project_each_get_a_next_command(tmp_path):
     assert "gen-synthetic --store" in _bga("doctor", cwd=tmp_path).stdout
     (tmp_path / "project.conf").write_text("name: p\nmin-version: 2.0\n")
     said = _bga("doctor", cwd=tmp_path).stdout
-    assert "No capture here yet" in said and "--no-cost" in said
+    assert "No finished capture here yet" in said and "--no-cost`" in said and "`bga churn`" in said
+    away = tmp_path / "away"
+    away.mkdir()
+    (away / "project.conf").write_text("name: q\nmin-version: 2.0\n")
+    said = _bga("doctor", str(tmp_path), cwd=away).stdout
+    assert f"--no-cost --project {tmp_path}`" in said and f"bga churn {tmp_path}`" in said, "neither runs from here"
 
 
 def test_the_json_carries_the_same_and_a_preflight_carries_none(store, monkeypatch, capsys):

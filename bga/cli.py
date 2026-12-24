@@ -2380,7 +2380,8 @@ def cmd_blast(args: argparse.Namespace) -> int:
 
 def _blast_without_bst(args: argparse.Namespace, project: str) -> int:
     """UX-3451: no snapshot and no `bst`: the same question, answered from the `.bst` files."""
-    from bga.blast import blast_from_files, format_blast_json, format_blast_text
+    from bga.blast import format_blast_json, format_blast_text
+    from bga.blast_files import blast_from_files
     from bga.project_graph import ProjectError
 
     try:

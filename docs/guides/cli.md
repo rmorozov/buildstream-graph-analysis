@@ -791,16 +791,17 @@ Details worth knowing:
 - **"No element plugin registered for kind" gets two different remedies**, because it has two different causes: the package is missing, or the project has not declared it. Telling a user to install what they already have is how a diagnostic loses its reader.
 - **A stale `buildbox-casd` is checked before the build, not guessed at afterwards** (`UX-161`). Any plain `bst` command leaves a daemon holding the cache directory, and a capture that starts under one fails in a way the summary could previously only speculate about. `doctor` reads `/proc` for a casd already holding this project's cache — the directory `bst` itself would use, `buildstream2.conf` before `buildstream.conf` (`UX-166`) — and prints the remedy.
 
-The answer opens with three lines, before the checks (`UX-3450`). **Read a finished capture** is yes wherever `bga` itself is whole: it needs no `bst`, project or build. **Take a capture** is yes, or names the checks that failed. The third line is about the place: the newest capture of the project given (else of the one around the shell) with each question it cannot answer, why, and the switch or command that would; or, with no capture yet, what the project's files answer alone. For example, in the store `bga gen-synthetic --store` plants, on a machine without `bst`:
+The answer opens with three lines, before the checks (`UX-3450`). **Read a finished capture** is yes wherever `bga` itself is whole: it needs no `bst`, project or build. **Take a capture** is yes, or names the checks that failed. The third line is about the place: the newest finished capture of the project given (else of the one around the shell) with each question it cannot answer, why, and the switch or command that would; or, with none yet, what the project's files answer alone. A later snapshot with no finished build is named, and so are switches that nobody wrote down, which are unknown rather than on. For example, in the store `bga gen-synthetic --store` plants, on a machine without `bst`:
 
 ```text
   Read a finished capture: yes. A snapshot, run folder or bundle file needs no bst, project or build.
   Take a capture: not yet, 1 check below failed: bst-present.
-  Newest capture here: 20260303T091500Z. `bga analyze @last` reads it; it cannot answer:
+  Newest finished capture here: 20260303T091500Z. `bga analyze @last` reads it; it cannot answer:
     - the host's memory and CPU while it built: the host was not sampled
+    Its switches were not recorded, so more can be missing.
 ```
 
-`--format json` carries the same under `can`; it is `null` with `--jobserver`, whose preflight answers for one capture's options only. The questions are decided from the snapshot's file names and its `capture-context.txt`, so a large capture costs nothing extra.
+`--format json` carries the same under `can`; it is `null` with `--jobserver`, whose preflight answers for one capture's options only. The questions are decided from the snapshot's file names, its `capture-context.txt` and one byte of the raw log, so a large capture costs nothing extra. The command it prints for a report that was never made writes one from the raw log; what only the capture itself knew, such as the census of static programs, is not in it.
 
 Exit `1` only on a failed check, so it says whether a capture can be *taken* here. A static-binary blind spot (`--trace-spine=auto` is the answer) and an empty Plane 3 log tree are **warnings**: facts to read, not broken environments. `bst-tests` runs it as a step, so its checks cannot drift from what CI actually installs.
 
@@ -1441,7 +1442,8 @@ project, not a run. A project `bst show` cannot load prints `bst`'s error
 (`UX-1326`). Where `bst` is not installed, the `.bst` files are read instead,
 as `bga churn` reads them, and the answer says that it is an upper bound: what
 is behind a junction is neither read nor counted, so a change there counts for
-all that uses the junction, and what could not be read is named (`UX-3451`).
+all that uses the junction, and what could not be read is named, a source url
+written with a variable included (`UX-3451`).
 
 | flag | what it does |
 |---|---|

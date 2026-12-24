@@ -841,10 +841,15 @@ def what_can_be_done(checks: list[dict], project_dir: Optional[str]) -> dict:
     from bga import here, run_store
 
     enclosing = run_store.project_root()
-    where = project_dir or enclosing
-    newest = here.newest(where)
-    if newest:  # `@last` is the shell's own project's, so another project's newest is named by its path
-        ours = enclosing and os.path.realpath(enclosing) == os.path.realpath(where)
+    where = run_store.project_root(project_dir) if project_dir else enclosing
+    # `@last`, and a command with no project named, are about the shell's own project.
+    ours = where is not None and enclosing is not None and os.path.realpath(enclosing) == os.path.realpath(where)
+    newest, unfinished, error = None, [], None
+    try:
+        newest, unfinished = here.newest(where)
+    except OSError as refused:
+        error = str(refused)
+    if newest:
         newest["as_typed"] = "@last" if ours else os.path.join(newest["path"], run_store.RUN_SUBDIR)
     unreadable = here.why_nothing_can_be_read()
     return {
@@ -852,44 +857,62 @@ def what_can_be_done(checks: list[dict], project_dir: Optional[str]) -> dict:
         "read_blocked_by": unreadable,
         "take_captures": not any(check["status"] == FAIL for check in checks),
         "blocked_by": [check["id"] for check in checks if check["status"] == FAIL],
-        "project": where if where and os.path.isfile(os.path.join(where, "project.conf")) else None,
+        "project": where,
+        "project_is_the_shells": ours,
         "newest_capture": newest,
+        "unfinished_captures": unfinished,
+        "store_error": error,
     }
 
 
 def _newest_lines(newest: dict) -> list[str]:
-    named = f"  Newest capture here: {newest['name']}."
+    named = f"  Newest finished capture here: {newest['name']}."
     if not newest["readable"]:
-        return [f"{named} It cannot be read: {', '.join(newest['missing'])} is not there."]
+        return [f"{named} It cannot be read: {', '.join(newest['missing'])} is missing or empty."]
+    said = f"{named} `bga analyze {shlex.quote(newest['as_typed'])}` reads it"
+    # A switch that was not written down is unknown, never on.
+    unknown = "" if newest["switches_recorded"] else " Its switches were not recorded, so more can be missing."
     if not newest["cannot"]:
-        return [f"{named} It holds every recording `bga snapshot` takes by default."]
-    lines = [f"{named} `bga analyze {shlex.quote(newest['as_typed'])}` reads it; it cannot answer:"]
+        return [f"{said}; no recording is missing from it.{unknown}"]
+    lines = [f"{said}; it cannot answer:"]
     for gap in newest["cannot"]:
         lines.append(f"    - {gap['question']}: {gap['why']}" + (f" -> {gap['fix']}" if gap["fix"] else ""))
+    return [*lines, f"   {unknown}"] if unknown else lines
+
+
+def _store_lines(can: dict) -> list[str]:
+    if can["store_error"]:
+        return [f"  The captures here cannot be listed: {can['store_error']}."]
+    if not can["project"]:
+        return ["  No project here. `bga gen-synthetic --store DIR` writes two made-up captures to learn on."]
+    lines = _newest_lines(can["newest_capture"]) if can["newest_capture"] else []
+    if later := can["unfinished_captures"]:
+        lines.append(
+            f"  {later[-1]} holds no finished build: it is still running, or ended before an element was built."
+        )
+    if not can["newest_capture"]:
+        named = "" if can["project_is_the_shells"] else f" {shlex.quote(can['project'])}"
+        option = f" --project{named}" if named else ""
+        lines.append(
+            f"  No finished capture here yet. The project's files alone answer `bga blast ELEMENT --no-cost{option}`"
+            f" and, in a git checkout, `bga churn{named}`."
+        )
     return lines
 
 
 def _place_lines(can: dict) -> list[str]:
     """The answer to "what can I do here?", above the checks it rests on."""
-    blocked = can["blocked_by"]
-    broken = can["read_blocked_by"]
-    lines = [
+    blocked, broken = can["blocked_by"], can["read_blocked_by"]
+    return [
         f"  Read a finished capture: no, this install of bga is incomplete ({broken})."
         if broken
         else "  Read a finished capture: yes. A snapshot, run folder or bundle file needs no bst, project or build.",
         f"  Take a capture: not yet, {plural(len(blocked), 'check')} below failed: {', '.join(blocked)}."
         if blocked
         else "  Take a capture: yes, no check below failed.",
+        *_store_lines(can),
+        "",
     ]
-    if can["newest_capture"]:
-        lines += _newest_lines(can["newest_capture"])
-    elif can["project"]:
-        lines.append(
-            "  No capture here yet. From the project's files alone: `bga churn`, and `bga blast ELEMENT --no-cost`."
-        )
-    else:
-        lines.append("  No project here. `bga gen-synthetic --store DIR` writes two made-up captures to learn on.")
-    return [*lines, ""]
 
 
 def format_text(checks: list[dict], project_dir: Optional[str], can: Optional[dict] = None) -> str:

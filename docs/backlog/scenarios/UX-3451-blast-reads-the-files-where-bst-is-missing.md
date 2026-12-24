@@ -1,6 +1,6 @@
 # UX-3451: `bga blast --no-cost` reads the `.bst` files where `bst` is missing
 
-**Priority:** Medium | **Status:** ⚪ Not Started | **Found by:** the documentation walk of 2026-12-24 | **Serves:** R1, R2 | **Topic:** analysis | **Area:** analysis | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** ⚪ Not Started | **Found by:** the documentation walk of 2026-12-24 | **Serves:** R1, R2 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_blast_reads_the_files_where_bst_is_missing.py`
 
@@ -28,5 +28,6 @@ A project that `bst` is there for and cannot load: that error is the answer. Ele
 
 ## Acceptance Test
 
-Each input class against the set it rebuilds. Beside a real `bst show`, no element it finds is missing. Mutations: the
-fallback removed; the junction's users not counted; the bound not said.
+Each input class against the set it rebuilds. On random projects, no element whose real cache key moves when a file or
+a ref is edited is missing from the answer, unless the answer says that one can be (`docs/audits/data/round-300/`).
+Mutations: the fallback removed; the junction's users not counted; the bound not said.

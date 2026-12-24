@@ -11866,7 +11866,7 @@ def _format_process_outcomes(outcomes: dict) -> list[str]:
     for element, entry in (outcomes.get("per_element") or {}).items():
         detail = ", ".join(f"{k} x{v}" for k, v in entry["statuses"].items())
         lines.append(f"    {element:38s} {detail}")
-    if killed:
+    if (outcomes.get("killed_by_signal") or {}).get("9"):  # UX-3083: bga stops a build with others
         lines.append(
             "  NOTE: a process the kernel killed with signal:9, with "
             "no cancellation around it, is the shape an OOM kill "

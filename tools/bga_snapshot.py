@@ -75,6 +75,8 @@ HOST_SAMPLES_NAME = run_store.HOST_SAMPLES_NAME
 CONTEXT_NAME = "capture-context.txt"
 # UX-1309: the writer's pid while its capture runs; `_prune` spares a live one.
 CAPTURE_PID_NAME = "capture.pid"
+# UX-3225: what a new project captures with; the help, the config and the context all read it.
+STICKY_DEFAULTS = {"trace_opens": True, "trace_spine": "auto"}
 
 
 def cpu_topology(sysfs: str = "/sys/devices/system/cpu", cpuinfo: str = "/proc/cpuinfo") -> str:
@@ -119,8 +121,8 @@ def _capture_context(
                 f"project={project}",
                 f"command={' '.join(command)}",
                 f"argv={json.dumps(command)}",
-                f"trace_opens={'true' if config.get('trace_opens', True) else 'false'}",
-                f"trace_spine={config.get('trace_spine', 'auto')}",
+                f"trace_opens={'true' if config.get('trace_opens', STICKY_DEFAULTS['trace_opens']) else 'false'}",
+                f"trace_spine={config.get('trace_spine', STICKY_DEFAULTS['trace_spine'])}",
                 f"runner_os={platform.platform()}",
                 f"nproc={os.cpu_count()}",
                 cpu_topology(),
@@ -399,12 +401,12 @@ def take_snapshot(
     # and the question it answers - was the host out of memory when the
     # build slowed down - has no other source in a capture.
     argv += ["--host-samples", os.path.join(snapshot, HOST_SAMPLES_NAME)]
-    if config.get("trace_opens", True):
+    if config.get("trace_opens", STICKY_DEFAULTS["trace_opens"]):
         argv.append("--trace-opens")
     # `=` rather than a separate token: `--trace-spine` takes an optional
     # value, so `--trace-spine auto PROJECT` would be ambiguous with the
     # positional that follows it (UX-113's own capture command hit this).
-    argv.append(f"--trace-spine={config.get('trace_spine', 'auto')}")
+    argv.append(f"--trace-spine={config.get('trace_spine', STICKY_DEFAULTS['trace_spine'])}")
     # UX-146: deliberately not sticky. These are for one debugging
     # session, and a remembered `--no-inject` would silently stop
     # capturing anything.
@@ -695,8 +697,13 @@ def create_parser() -> argparse.ArgumentParser:
         allow_abbrev=False,  # UX-2211: `--bst-patch` is read as a token in `bga.cli`
     )
     parser.add_argument("--project", default=None, help='The project to snapshot.')
+    on = "On" if STICKY_DEFAULTS["trace_opens"] else "Off"
     parser.add_argument(
-        "--trace-opens", dest="trace_opens", action="store_true", default=None, help='Record opened paths (UX-46).'
+        "--trace-opens",
+        dest="trace_opens",
+        action="store_true",
+        default=None,
+        help=f"Record opened paths. {on} by default; the last choice is remembered.",
     )
     parser.add_argument(
         "--no-trace-opens",
@@ -705,7 +712,10 @@ def create_parser() -> argparse.ArgumentParser:
         help="Turn opened-path recording off, and remember that.",
     )
     parser.add_argument(
-        "--trace-spine", choices=["off", "on", "auto"], default=None, help='The ptrace spine\'s policy (UX-113).'
+        "--trace-spine",
+        choices=["off", "on", "auto"],
+        default=None,
+        help=f"The ptrace spine's policy. Default {STICKY_DEFAULTS['trace_spine']}; the last choice is remembered.",
     )
     parser.add_argument(
         "--no-compare",
@@ -738,7 +748,7 @@ def create_parser() -> argparse.ArgumentParser:
         "--capacity",
         metavar="N,RATE",
         default=None,
-        help="Model N builders at RATE builds/day: the wait, and what it assumes.",
+        help="Model N builders at RATE builds/day: the wait and its basis.",
     )
     parser.add_argument(
         "--format",
@@ -789,7 +799,7 @@ def create_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--no-inject",
         action="store_true",
-        help='Install the shim but inject nothing - is the argv rewrite the problem?',
+        help='Install the shim, inject nothing: tests the argv rewrite.',
     )
     parser.add_argument(
         "--recc-metrics",
@@ -1204,8 +1214,7 @@ def _sticky_config(project: str, args: argparse.Namespace) -> dict:
     what actually ran (UX-95/UX-113), so stickiness cannot make a capture
     *claim* something it did not do.
     """
-    defaults = {"trace_opens": True, "trace_spine": "auto"}
-    config = dict(defaults)
+    config = dict(STICKY_DEFAULTS)
     stored = run_store.read_config(project)
     config.update(stored)
     if args.trace_opens is not None:
@@ -1224,7 +1233,7 @@ def _sticky_config(project: str, args: argparse.Namespace) -> dict:
     remembered = {
         key: value
         for key, value in stored.items()
-        if key in defaults and value != defaults[key] and getattr(args, key, None) is None
+        if key in STICKY_DEFAULTS and value != STICKY_DEFAULTS[key] and getattr(args, key, None) is None
     }
     if remembered:
         flags = " ".join(

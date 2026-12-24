@@ -26,7 +26,7 @@ These are figures of the real `PoolController` on a scripted host. No wide real 
 
 It began as "how many large jobs ran at once". Six breaker passes and the architect refuted every form of that: the recording's own
 width sets the count. It now reads job sizes alone, and that found that a threaded lld link has none (`UX-3044`). `UX-3041`'s `## Decision` has the
-seven Highs, all fixed. 84 mutations, all red: 80 for `UX-3041`, 4 for `UX-3044`. Codex held
+seven Highs, all fixed. 88 mutations, all red: 84 for `UX-3041`, 4 for `UX-3044`. Codex held
 two P2, both fixed: a pid used twice, and a claim about every job while one had no size. Two more passes read that
 answer: no High; three Mediums and a Low, fixed (`UX-3041`'s Outcome); a Low, below.
 

@@ -416,12 +416,13 @@ def _slot_memory(analyzer, native_report: dict, context) -> Optional[dict]:
 
     samples = analyzer.read_host_samples() or {}
     header = samples.get('header') or {}
-    free = next((s['mem_available_kb'] for s in samples.get('samples') or [] if s.get('mem_available_kb')), None)
-    known = (header.get('mem_headroom_kb') or free or header.get('mem_total_kb'), header.get('mem_limit_kb'))
-    had = kb_to_bytes(min((kb for kb in known if kb), default=None)) or mb_to_bytes(
-        getattr(context, 'host_memory_mb', None)
-    )
-    memory = min((n for n in (had, mb_to_bytes(getattr(context, 'memory_budget_mb', None))) if n), default=None)
+    # a reading of 0 is a full host, not a missing one
+    read = [header.get('mem_headroom_kb'), *(s.get('mem_available_kb') for s in samples.get('samples') or [])]
+    free = next((kb for kb in (*read, header.get('mem_total_kb')) if kb is not None), None)
+    had = kb_to_bytes(min((kb for kb in (free, header.get('mem_limit_kb')) if kb is not None), default=None))
+    had = mb_to_bytes(getattr(context, 'host_memory_mb', None)) if had is None else had
+    budget = mb_to_bytes(getattr(context, 'memory_budget_mb', None)) or None
+    memory = min((n for n in (had, budget) if n is not None), default=None)
     slots = (native_report.get('jobserver'), header.get('usable_cpus') or getattr(context, 'host_cpu_count', None))
     peaks = native_report.get('peak_memory') or {}
     slots = max((n for n in slots if isinstance(n, int)), default=None)

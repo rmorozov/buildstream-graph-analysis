@@ -318,6 +318,18 @@ def test_the_memory_is_what_the_build_had(samples, host_mb, budget_mb, expected)
     assert (advice["host_memory_bytes"] / GB, advice["slots"]) == (expected, 64)
 
 
+@pytest.mark.parametrize("budget_mb", [None, 64 * 1024])
+@pytest.mark.parametrize(
+    ("header", "available_kb"),
+    [({"mem_headroom_kb": 0, "mem_limit_kb": 16 * KB}, 100 * KB), ({"mem_total_kb": 118 * KB}, 0)],
+)
+def test_no_free_memory_is_a_reading_and_gives_no_advice(header, available_kb, budget_mb):
+    samples = {"header": header, "samples": [{"mem_available_kb": available_kb}]}
+    context = SimpleNamespace(memory_budget_mb=budget_mb, host_memory_mb=118 * 1024, host_cpu_count=64)
+    report = {"peak_memory": {"job_sizes": _rows((2, "cc1plus", 40))}}
+    assert cli._slot_memory(SimpleNamespace(read_host_samples=lambda: samples), report, context) is None
+
+
 def test_the_slots_are_the_pool_or_the_cpus_the_build_may_use(monkeypatch):
     seen = []
     monkeypatch.setattr(slot_memory, "advise", lambda *args: seen.append(args[2]))

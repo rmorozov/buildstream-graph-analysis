@@ -101,7 +101,7 @@ $ python3 sim2.py 1000 1200 480; python3 sum.py      (random whole builds, recor
 The width it costs is the third row's, and the median above; counting the jobs that met cost 1.27 there, and the reserve 0.07. It is for a build that memory
 kills at the default, or that must not be killed; one that finishes needs no flag, and the finding says what it costs.
 
-### Mutations verified red and reverted (80)
+### Mutations verified red and reverted (84)
 
 | mutation | reddened |
 |---|---|
@@ -110,6 +110,7 @@ kills at the default, or that must not be killed; one that finishes needs no fla
 | the slot size M / J; no reserve | `test_the_advised_flags_leave_a_pool_the_recorded_jobs_fit` |
 | a size rounded down; no floor; smallest first; one job a row; shards not joined, in the fold or in the report; the record not read | `test_shards_give_the_rows_of_one_fold`, `test_the_report_carries_the_sizes_from_every_shard` and 2 more |
 | the headroom, the memory in use, a later sample, the cgroup limit or the budget unread | `test_the_memory_is_what_the_build_had` |
+| a free memory of 0 read as missing, at each of the four steps that pick the memory | `test_no_free_memory_is_a_reading_and_gives_no_advice` |
 | the pool or the usable CPUs unread; the header without them | `test_the_slots_are_the_pool_or_the_cpus_the_build_may_use`; `test_the_header_says_what_the_pool_gets` |
 | the slot size rounded up; no `--bst-patch`; no word on the cost; one at a time always or never; its jobs or L counted twice | `test_the_finding_names_the_flags_and_what_they_cost` |
 | an unsized process passed over, in a shard or the report; the wrapper's helper counted, or not climbed past; its ancestor's figure unread, not climbed to, of another sandbox, or a reaper's; one with no ancestor taken as small, or all as unknown; a bound shown as a size | `test_a_process_without_a_size_is_taken_at_what_its_ancestor_saw` |
@@ -129,6 +130,9 @@ the answer: no High, three Mediums and a Low, fixed, and a Low left. A job is no
 or through unsized ones, and only by one that had not ended by then; two alive at once are of two pid namespaces, and the size is unknown.
 **Limit:** a process that left no END is alive for ever, so once its pid is used again the next holder's unsized children are unknown and no
 flags are named; a sandbox has to use up its pids for that (32,768; the largest of graph300 has 203 records).
+
+**Codex on `fc7a748f2`, one P2, held:** a cgroup with no memory left reads 0, which was taken as missing, so the host's free memory gave flags.
+A 0 is now a reading, and gives no advice.
 
 ```text
 $ python3 b.py; a.py; g.py n reuse 20000          (memory-gate-round-273/layer-2/breaker-7/; real hook, real ld.lld 18)

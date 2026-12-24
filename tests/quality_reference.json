@@ -23,7 +23,7 @@
     "bga/cache_trend.py": {"duplicate_blocks": 0, "file_lines": 439, "longest_function": 72},
     "bga/capacity_model.py": {"duplicate_blocks": 0, "file_lines": 340, "longest_function": 72},
     "bga/churn.py": {"duplicate_blocks": 0, "file_lines": 593, "longest_function": 87},
-    "bga/cli.py": {"duplicate_blocks": 0, "file_lines": 4542, "longest_function": 246},
+    "bga/cli.py": {"duplicate_blocks": 0, "file_lines": 4543, "longest_function": 246},
     "bga/cmake_names.py": {"duplicate_blocks": 0, "file_lines": 177, "longest_function": 2},
     "bga/compare.py": {"duplicate_blocks": 0, "file_lines": 2140, "longest_function": 282},
     "bga/consistency.py": {"duplicate_blocks": 0, "file_lines": 153, "longest_function": 20},

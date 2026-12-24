@@ -36,6 +36,15 @@ The guard finds each format's default name, and the bundle's place, in `bga time
 `bga timeline --help` says: "Default: `timeline.perfetto-trace.gz` in the snapshot (`timeline.json` with
 `--format chrome`); for a bundle, in the current directory." Both names come from `DEFAULT_OUTPUT`.
 
+```console
+$ python3 -m pytest -q -n 0 tests/unit/test_every_command_says_what_it_needs.py
+50 passed in 0.62s
+$ git show 5baf534a9:tools/bga_timeline.py > tools/bga_timeline.py   # M1: the old sentence
+$ python3 -m pytest -q -n 0 tests/unit/test_every_command_says_what_it_needs.py
+FAILED tests/unit/test_every_command_says_what_it_needs.py::test_timeline_names_the_file_each_format_writes
+1 failed, 49 passed in 0.63s
+```
+
 | # | mutation | failed |
 |---|---|---|
 | M1 | the old sentence | 1 |

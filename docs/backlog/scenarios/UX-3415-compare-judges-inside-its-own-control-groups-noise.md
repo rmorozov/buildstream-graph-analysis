@@ -110,8 +110,7 @@ Mutation (the three guards of this row and `UX-3416`, 78 cases; the last five wi
 
 Deviation:
 
-- **10 cells of `UX-2850`'s guard fail** (`test_a_proven_shift_leaves_the_verdict_of_the_adjusted_total`, every machine x0.9 or
-  x1.1 cell with a change): six same-key elements of 2-7 whole seconds give x0.9 the range 0.83-0.97 and x1.1 1.01-1.19,
-  too wide for a change of -7% to +19% to read. Its fixture and figures are left as they were.
+- `UX-2850`'s guard runs at two sizes: x10 (20-130 whole seconds) every original expectation holds; at 2-7 s ten cells now
+  expect the withheld verdict, named in `WITHHELD`: whole seconds that short cannot settle 7-19% on a shifted machine.
 - Elements all one size that read alike leave no rounding to allow for (the cap): at 3 s and 6 s, unchanged builds are
   given a direction in 11-75% of trials, from the rounding of what was re-keyed.

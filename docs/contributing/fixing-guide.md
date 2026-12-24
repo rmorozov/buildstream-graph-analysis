@@ -394,6 +394,7 @@ tools/sandbox_daemons.py     the CPU of buildbox-casd and buildbox-fuse, outside
 tools/bst_cache_logs.py      Plane 3: BuildStream's own kept logs
 tools/bga_snapshot.py        the local loop: capture, analyze, compare
 tools/bga_doctor.py          can this machine capture at all
+tools/cache_servers.py       does each configured cache or farm server answer
 tools/jobserver_preflight.py  `bga doctor --jobserver`: the project's command text and the host (UX-1930)
 tools/bga_view.py            the viewer's server and `--export`
 tools/bga_timeline.py        one trace, both planes
@@ -467,6 +468,7 @@ tools/compat_clients.py      the modern jobserver clients pinned as
 tools/nix_toolchain.py       the toolchain axis's own pins - gcc, binutils
                          and cmake as whole closures, and the prefixes
                          and loader derived from what is staged (UX-925)
+tools/bazel_remote.py        example 19's cache server, pinned by sha256
 tools/nix_buildbox.py        buildbox-casd/-run for aarch64, where the
                          BuildStream wheel bundles none (UX-1009)
 tools/sysroot_manifest.py    what the examples' sysroot is - one row per

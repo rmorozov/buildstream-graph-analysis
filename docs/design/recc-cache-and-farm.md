@@ -13,6 +13,10 @@ that dependency is harder than the work is: a dead cache fails builds that never
 hits, which work today with no code, than about losing the server cheaply. Resolving it brings the next one: once most compiles are
 hits, the waits are network waits, and a pool that counts one token per core counts them as work (`UX-3183`).
 
+**One machine stays whole.** Ruslan's condition, 2026-12-24: a build on one large machine must work as it does today, with no server and no farm.
+So each stage is something a configuration adds: with no block in `buildstream.conf` bga opens no connection, says nothing and changes
+nothing, and recc uses that machine's own cache. Each stage reads a build without it as an arm of its own.
+
 ## 1. The shared cache works today
 
 A second machine (an empty BuildStream cache) took 257 of 257 compiles from the server and built `giant.bst` in 5.7 s against 10.6 s.

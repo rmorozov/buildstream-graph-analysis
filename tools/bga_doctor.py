@@ -41,8 +41,10 @@ from bga.plural import plural
 
 if __package__:
     from . import capture_owner
+    from .cache_servers import check_cache_servers
 else:  # run as a file
     from tools import capture_owner
+    from tools.cache_servers import check_cache_servers
 
 # Findings-style ids (UX-75), so a script can key on the check rather
 # than on its prose.
@@ -812,9 +814,7 @@ def run_checks(project_dir: Optional[str] = None) -> list[dict]:
     checks = [check_bst(), check_bwrap(), check_compiler()]
     checks.append(check_hook_calls())
     checks.append(check_stale_casd())
-    sleep_policy = check_sleep_policy()
-    if sleep_policy:
-        checks.append(sleep_policy)
+    checks.extend(check for check in (check_sleep_policy(), check_cache_servers(project_dir)) if check)
     checks.append(check_temp_dir())
     checks.extend(check_scratch(project_dir))
     if project_dir:

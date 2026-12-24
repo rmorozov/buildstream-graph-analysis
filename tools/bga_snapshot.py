@@ -690,17 +690,21 @@ def create_parser() -> argparse.ArgumentParser:
         formatter_class=_CompactRawHelp,
         allow_abbrev=False,  # UX-2211: `--bst-patch` is read as a token in `bga.cli`
     )
+    # UX-3312: a switch joins the group that says what it does to the build.
+    record = parser.add_argument_group("record more or less while the build runs")
+    change = parser.add_argument_group("change how the build runs")
+    stored = parser.add_argument_group("read or prune stored captures; no build")
     parser.add_argument("--project", default=None, help='The project to snapshot.')
-    parser.add_argument(
+    record.add_argument(
         "--trace-opens", dest="trace_opens", action="store_true", default=None, help='Record opened paths (UX-46).'
     )
-    parser.add_argument(
+    record.add_argument(
         "--no-trace-opens",
         dest="trace_opens",
         action="store_false",
         help="Turn opened-path recording off, and remember that.",
     )
-    parser.add_argument(
+    record.add_argument(
         "--trace-spine", choices=["off", "on", "auto"], default=None, help='The ptrace spine\'s policy (UX-113).'
     )
     parser.add_argument(
@@ -708,7 +712,7 @@ def create_parser() -> argparse.ArgumentParser:
         action="store_true",
         help='Take the snapshot and report on it, but do not compare against the previous one.',
     )
-    parser.add_argument(
+    stored.add_argument(
         "--list",
         action="store_true",
         help="List this project's snapshots, with sizes, and exit.",
@@ -718,31 +722,31 @@ def create_parser() -> argparse.ArgumentParser:
     # and one row per host class are different documents, and a
     # consumer wanting the trend should not have to skip an aggregate
     # to reach it.
-    parser.add_argument(
+    stored.add_argument(
         "--aggregate",
         action="store_true",
         help="Cost per host class: min/median/p95 over finished runs.",
     )
-    parser.add_argument(
+    stored.add_argument(
         "--blend",
         action="store_true",
         help="With --aggregate: mix host classes. Refused by default.",
     )
     # `UX-595`: one flag, not two - they are one question, and this
     # help is at its line cap (`UX-158`).
-    parser.add_argument(
+    stored.add_argument(
         "--capacity",
         metavar="N,RATE",
         default=None,
         help="Model N builders at RATE builds/day: the wait, and what it assumes.",
     )
-    parser.add_argument(
+    stored.add_argument(
         "--format",
         choices=("text", "json"),
         default="text",
         help="JSON for --list/--aggregate instead of text.",
     )
-    parser.add_argument(
+    stored.add_argument(
         "--bundles",
         metavar="DIR",
         default=None,
@@ -750,57 +754,57 @@ def create_parser() -> argparse.ArgumentParser:
     )
     # UX-159: the store had a size warning and no way to act on it.
     # A subcommand rather than a flag, because it deletes.
-    parser.add_argument(
+    stored.add_argument(
         "--prune",
         action="store_true",
         help="Delete old snapshots. Needs --keep, --older-than and/or --max-store.",
     )
-    parser.add_argument(
+    stored.add_argument(
         "--keep",
         type=int,
         default=None,
         metavar="N",
         help="With --prune: keep the newest N snapshots.",
     )
-    parser.add_argument(
+    stored.add_argument(
         "--older-than",
         type=float,
         default=None,
         metavar="DAYS",
         help="With --prune: delete snapshots older than DAYS.",
     )
-    parser.add_argument(
+    stored.add_argument(
         "--max-store",
         type=str,
         default=None,
         metavar="SIZE",
         help="With --prune: keep the store under SIZE (`2G`), oldest first.",
     )
-    parser.add_argument(
+    stored.add_argument(
         "--dry-run",
         action="store_true",
         help="With --prune: say what would go, delete nothing.",
     )
-    parser.add_argument(
+    record.add_argument(
         "--diagnose", action="store_true", help='Record what the bwrap shim received and exec\'d, and summarise it.'
     )
-    parser.add_argument(
+    record.add_argument(
         "--no-inject",
         action="store_true",
         help='Install the shim but inject nothing - is the argv rewrite the problem?',
     )
-    parser.add_argument(
+    record.add_argument(
         "--recc-metrics",
         choices=("off", "redirect"),
         default="off",
         help="UX-1808: `redirect` also reads recc's metrics file.",
     )
-    parser.add_argument(
+    record.add_argument(
         "--no-keep-raw",
         action="store_true",
         help="Drop the raw Plane 2 log. Kept gzipped by default; `bga timeline` needs it.",
     )
-    parser.add_argument(
+    change.add_argument(
         "--inhibit",
         action="store_true",
         help="Stop the machine sleeping while the build runs (systemd-inhibit). "
@@ -809,7 +813,7 @@ def create_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--no-progress", action="store_true", help="No in-phase progress line. Same as BGA_NO_PROGRESS=1."
     )
-    parser.add_argument(
+    change.add_argument(
         "--jobserver",
         type=_jobserver_value,
         default="off",
@@ -817,13 +821,13 @@ def create_parser() -> argparse.ArgumentParser:
         help="auto|N|off (default off): cap sandbox concurrency, as "
         "`bga capture run --jobserver` (UX-851). Per capture, not sticky.",
     )
-    parser.add_argument(
+    change.add_argument(
         "--jobserver-auth",
         choices=("fd", "fifo", "auto"),
         default="auto",
         help="UX-875: forwarded to the tracer's own --jobserver-auth (UX-841), unused when --jobserver is off.",
     )
-    parser.add_argument(
+    change.add_argument(
         "--plan",
         default=None,
         metavar="PATH",
@@ -831,23 +835,23 @@ def create_parser() -> argparse.ArgumentParser:
         "beside its run), naming this project's own slack (UX-849). "
         "Needs --jobserver auto|N.",
     )
-    parser.add_argument(
+    change.add_argument(
         "--jobserver-auth-override",
         action="append",
         default=[],
         metavar="SPEC",
         help="'STYLE:GLOB ...' or @PATH (one group per line), per element, as `capture run`.",
     )
-    parser.add_argument("--lto-cap", default=None, metavar="N", help="The flto shim's -flto=N, as `capture run`.")
-    parser.add_argument("--wrapper-dir", default=None, metavar="PATH", help="Own wrapper directory, as `capture run`.")
-    parser.add_argument(
+    change.add_argument("--lto-cap", default=None, metavar="N", help="The flto shim's -flto=N, as `capture run`.")
+    change.add_argument("--wrapper-dir", default=None, metavar="PATH", help="Own wrapper directory, as `capture run`.")
+    change.add_argument(
         "--wrapper-dir-mode",
         choices=("augment", "replace"),
         default=None,
         metavar="MODE",
         help="augment|replace, as `capture run`.",
     )
-    parser.add_argument(
+    change.add_argument(
         "--bst-patch",
         choices=("jobserver",),
         default=None,

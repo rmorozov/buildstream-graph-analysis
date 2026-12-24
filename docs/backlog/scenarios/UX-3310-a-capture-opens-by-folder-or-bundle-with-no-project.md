@@ -1,6 +1,6 @@
 # UX-3310: a capture opens by its folder or its bundle, with no project
 
-**Priority:** High | **Status:** 🔴 Not Started | **Found by:** a field report to the owner, 2026-12-24, reproduced on main `68951f237` | **Serves:** R1, R2, R4 | **Topic:** analysis | **Area:** bga | **Shape:** bounded | **Reading:** container
+**Priority:** High | **Status:** 🔴 Not Started | **Found by:** a field report to the owner, 2026-12-24, reproduced on main `68951f237` | **Serves:** R1, R2, R4 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_capture_opens_by_folder_or_bundle.py`
 

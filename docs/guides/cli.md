@@ -64,10 +64,68 @@ wants the underlying program can find it. Dispatch is lazy — only the
 module actually invoked is imported, so `bga analyze` does not pay to
 import the native tracer and the trace converters on every run.
 
-`bga --help` opens with a three-line *Start here* (`UX-1329`) naming `bga doctor .`, `bga snapshot -- bst build TARGET` and `bga view`, in the order a first session runs them; `release-notes` is a maintainer command and is not listed among the user's.
+`bga --help` opens with a three-line *Start here* (`UX-1329`) naming `bga doctor .`, `bga snapshot -- bst build TARGET` and `bga view`, in the order a first session runs them.
 
-**The table below is that block**, alias for alias and module for
-module:
+### What each command needs
+
+`bga --help` lists the commands in these groups, and each command's
+`--help` opens with its `Needs:` line (`UX-3311`, `UX-3312`). A finished
+capture is `@last` or another stored snapshot, a snapshot folder or its
+`run/`, or a bundle file (`UX-3310`). A folder or a file needs no project;
+a bundle is unpacked for the command and deleted when it ends, so
+`bga timeline` on one writes its trace to the current directory.
+
+| command | needs |
+|---|---|
+| **read one finished capture (no build; a folder or a bundle needs no project)** | |
+| `bga analyze` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga view` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga timeline` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga correlate` | one finished capture with its Plane 2 report |
+| `bga blast` | one finished capture; with --no-cost and none, a project and `bst` |
+| `bga whatif` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga sweep` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga graph` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga floors` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga replay` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga utilisation` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga diagnostics` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga rebuild-set` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga cross-check` | one finished capture, and its analysis as JSON |
+| `bga bundle` | one finished capture to pack; --load and --resolve need a project |
+| **compare captures (no build)** | |
+| `bga compare` | two finished captures; a noise band needs three or more |
+| `bga cutoff` | two finished captures |
+| `bga cache-trend` | two or more finished captures, oldest first |
+| `bga variant-cost` | two or more finished captures, one per variant |
+| `bga baseline` | a git remote that holds captures as refs; --candidate, one capture |
+| **with no capture (no build)** | |
+| `bga doctor` | a project; it checks this machine and builds nothing |
+| `bga churn` | a project in git; no `bst`. --run prices it from one capture |
+| `bga cache-logs` | the logs BuildStream kept of past builds on this machine |
+| `bga jobserver` | nothing; it checks the shell or sandbox it runs in |
+| `bga gen-synthetic` | nothing; it writes made-up captures to learn on |
+| **take a capture (runs your build)** | |
+| `bga snapshot` | a project and `bst`; --list, --aggregate and --prune run no build |
+| `bga capture` | a project, `bst` and bubblewrap; it runs a build |
+| **one step at a time (the pieces `snapshot` runs, and format converters)** | |
+| `bga wrap` | a project and `bst`; it runs the command you give it |
+| `bga extract` | a build's log, its project and `bst`; no build |
+| `bga run-context` | a build's log, or a finished capture |
+| `bga graph-from-show` | a project and `bst`; no build |
+| `bga log-to-chrome` | a build's log, or a finished capture |
+| `bga chrome-to-trace` | a Chrome trace that `bga log-to-chrome` wrote |
+| `bga native-to-chrome` | a raw Plane 2 log, or a finished capture |
+| `bga checkout-cost` | the log of a `bst` checkout |
+| **maintainer tools (not part of analysing a build)** | |
+| `bga release-notes` | this repository's own checkout |
+
+`bga capture report` needs a raw Plane 2 log alone, and `bga capture
+census` a project alone, with no `bst`.
+
+### Which program each alias wraps
+
+The table below is what `bga --help` prints beside each alias:
 [`test_the_alias_table_is_the_help.py`](../../tests/unit/test_the_alias_table_is_the_help.py)
 compares the two, in both directions, so a new alias is a red test
 rather than a row somebody notices (`UX-552`).

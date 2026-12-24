@@ -74,11 +74,24 @@ from the same place (`UX-331`).
 
 Bigger fixtures need no BuildStream either: `make dev-run ARGS=--large` runs a 14-element sample, and `bga gen-synthetic /tmp/scale --seed 1` a byte-reproducible 1202-element one — which is how [round 2](docs/audits/round-2.md) found four defects invisible at eleven elements.
 
-### Without BuildStream: one command for the whole tool (`UX-330`)
+### What you can do with what you have
 
-`analyze` reads a run directory, but most of `bga` reads a **store** —
-two runs to compare, a Plane 2 report, a wrapped log to draw a timeline
-from. One command plants one:
+Only the last row runs a build. `CAPTURE` is `@last` or another stored
+snapshot, a snapshot or run folder, or a bundle file; a folder or a file
+needs no project beside it.
+
+| you have | you can run |
+|---|---|
+| `bga` alone | `bga gen-synthetic --store /tmp/bga-demo` plants two made-up captures; the block below walks them |
+| one capture | `bga analyze CAPTURE`, and `view`, `timeline`, `correlate`, `blast`, `whatif`, `sweep` on the same one |
+| two or more captures | `bga compare BEFORE AFTER`, `cutoff`, `cache-trend`, `variant-cost` |
+| a project in git, no `bst` | `bga churn`: how often each element's key changes |
+| a project built here before | `bga cache-logs`: what BuildStream's own logs say of past builds |
+| a project, `bst` and `bubblewrap` | `bga doctor .`, then `bga snapshot -- bst build TARGET` |
+
+`bga --help` lists every command in these groups, each command's `--help`
+opens with what it needs, and
+[`cli.md`](docs/guides/cli.md#what-each-command-needs) has the whole table.
 
 ```bash
 bga gen-synthetic --store /tmp/bga-demo
@@ -90,11 +103,8 @@ bga view @last               # the same report, in a browser
 bga timeline @last -o t.gz   # both planes in one trace, for Perfetto
 ```
 
-Nothing there needs `bst` or `bubblewrap`. The seed is synthetic and says
-so — it is a shape to learn the commands on, not a measurement of
-anything — but it is the same shape a real capture has, read by the same
-code, so every answer above is the answer you will get from your own
-build.
+The seed is a shape to learn the commands on, not a measurement; it is read
+by the same code as a real capture.
 
 ## Use it on your real project
 
@@ -192,7 +202,7 @@ Key Findings:
 [... elided: the Efficiency Score line, and every section below Key Findings ...]
 ```
 
-Five rows have changed the report since that run. [`UX-207`](docs/backlog/scenarios/UX-0207-the-first-screen-is-a-decision.md) put the headline diagnosis on the line under `Key Findings:`; [`UX-365`](docs/backlog/scenarios/UX-0365-the-finding-that-claims-the-superlative-is-the-small-one.md) scoped `Biggest Opportunity` to `Biggest wait category` — refreshed in place above — and moved `Confidence` below the actions it frames, which the block still shows in this run's own order; [`UX-475`](docs/backlog/scenarios/UX-0475-mesh-graph-calls-a-linear-chain-a-mesh.md) split the `Note:` line in two, so the mesh wording now also counts the zero-slack elements *off* the critical path and a graph with none of them gets the opposite sentence. [`UX-478`](docs/backlog/scenarios/UX-0478-the-graph-owner-vanishes-on-a-graph-problem.md) and [`UX-479`](docs/backlog/scenarios/UX-0479-a-chain-bound-build-publishes-no-blast-radius.md) then added two findings this block predates entirely. The numbers are this run's; the wording is that round's. The block under [Quick start](#quick-start-30-seconds-no-buildstream-needed) is the one checked line by line against a live run.
+The numbers are this run's and the wording is that round's; [`real-project.md`](docs/guides/real-project.md#step-3--read-the-headline) names the rows that changed it since (`UX-207` to `UX-479`). The block under [Quick start](#quick-start-30-seconds-no-buildstream-needed) is the one checked line by line against a live run.
 
 One command, every number measured rather than estimated. Three things worth taking from it:
 it **names the constraint** ("chain-bound, not scheduler-bound" is a different problem from a
@@ -330,7 +340,8 @@ rather than a reading dated to one afternoon.
      than silently reordering the paste, plus this note. `UX-902` takes it to 343 lines: one
      entry-point row to the first case with both captures, and this sentence. `UX-1289`'s one link
      to the index and `UX-1288`'s pilot link after the CI page take it to 339 lines. `UX-2923` takes it to 343 lines: the wait line stands below the
-     chain, so one elision became two. The budget is a
+     chain, so one elision became two. `UX-3313` takes it to 354 lines: the table of what a
+     reader can run with what they have stands where the synthetic store's own section was. The budget is a
      measured target, not a law - but exceeding it silently is what turned 420 into "430" once
      before, so the number is here rather than in a commit message. -->
 

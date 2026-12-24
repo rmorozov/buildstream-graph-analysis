@@ -1,8 +1,9 @@
 # Sharing a capture
 
-Five steps, one command each: keep a capture as a bundle, anonymise it
+Six steps, one command each: keep a capture as a bundle, anonymise it
 for an outside reader, load a tree of kept bundles, read the tree in
-place, and resolve a reply back to real names. Every flag is in
+place, resolve a reply back to real names, and open one bundle with no
+project at all. Every flag is in
 [`cli.md`](cli.md#carrying-a-capture-to-another-machine-ux-520); the
 anonymisation design is
 [`anonymized-bundle.md`](../design/anonymized-bundle.md).
@@ -116,3 +117,19 @@ Each pseudonym in the reply is printed back as its real name, and every
 pseudonym-shaped token the map does not hold is listed rather than
 dropped. A fingerprint that does not match this project's key refuses,
 exit 2, before stdin is read.
+
+## 6. Open it anywhere: no project
+
+A reader who was sent one file needs `bga` and nothing else:
+
+```bash
+bga analyze run.bga-bundle.tar.gz
+bga view run.bga-bundle.tar.gz
+bga compare before.bga-bundle.tar.gz after.bga-bundle.tar.gz
+```
+
+Every command that reads a finished capture takes the file
+([the list](cli.md#what-each-command-needs)), an anonymised one too. It is
+unpacked in a temporary directory for that command and deleted when the
+command ends, so a large bundle read many times is quicker loaded once
+(step 3).

@@ -4,6 +4,7 @@ Start here: find the job, open the one page beside it.
 
 | I want to… | read |
 |---|---|
+| know **what you can run** with what you have: a capture, a project, or neither | [the project README](../README.md#what-you-can-do-with-what-you-have) |
 | **try it** in 30 seconds, no BuildStream needed | [the project README](../README.md#quick-start-30-seconds-no-buildstream-needed) |
 | **optimise a real project** — capture, read, fix, prove | [`guides/real-project.md`](guides/real-project.md) |
 | **build a junctioned target** — which name to type where, and what a remote junction cannot do | [`guides/real-project.md#working-with-junctions`](guides/real-project.md#working-with-junctions) |

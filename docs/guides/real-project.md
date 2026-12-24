@@ -169,19 +169,13 @@ laptop-shaped answer is replaced by published refs (`UX-96`).
 
 ## What you get, and what it costs
 
-| step | what it answers | needs a live `bst`? |
-|---|---|---|
-| 0. `bga doctor` | Can this machine capture this project at all | yes, and that is the point |
-| 0a. `bga cache-logs` | What has this project been spending time on already | no — **and no capture either** |
-| 1–2. Capture and extract | — | **yes** |
-| 3. `bga analyze` | Where is the time, what is worth fixing, and what after that | no |
-| 4. Floors and the two efficiency signals | Is this a scheduler problem, a graph problem, or a work problem | no |
-| 5. `bga capture report` | Inside one element, what was it actually doing | no (the capture needed one) |
-| 6. `bga correlate` | Which of those inside-facts matter, ranked by whole-build impact | no |
-| 7. `bga compare` | Did my change actually help | no |
-
-Steps 3–7 read finished artifacts. You can capture on a build machine
-and analyse anywhere, including from a tarball someone hands you.
+The capture (steps 1 and 2) needs a live `bst`. Everything after it reads
+finished artifacts, so you can capture on a build machine and analyse
+anywhere: a snapshot folder, or a
+[bundle](sharing-a-capture.md#6-open-it-anywhere-no-project) someone hands
+you, opens with no project beside it. The README says
+[what you can do with what you have](../../README.md#what-you-can-do-with-what-you-have);
+[`cli.md`](cli.md#what-each-command-needs) has it command by command.
 
 Step 0a is different from all of them: it reads logs BuildStream already
 wrote, for builds that already happened. If you have ever built this

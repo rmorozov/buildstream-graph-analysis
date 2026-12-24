@@ -1,6 +1,6 @@
 # UX-3313: the documents say what you can do with what you have
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Found by:** a field report to the owner, 2026-12-24, reproduced on main `68951f237` | **Serves:** R1, R2, R4, R5 | **Topic:** docs | **Area:** docs | **Shape:** bounded | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Found by:** a field report to the owner, 2026-12-24, reproduced on main `68951f237` | **Serves:** R1, R2, R4, R5 | **Topic:** docs | **Area:** unassigned | **Shape:** bounded | **Reading:** container
 
 **Guard:** `tests/unit/test_every_command_says_what_it_needs.py`
 

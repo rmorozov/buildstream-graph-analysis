@@ -27,7 +27,7 @@ import sys
 from pathlib import Path
 from typing import NoReturn, Optional
 
-from . import __version__, contracts, hostinfo, next_steps, run_store, schemas
+from . import __version__, contracts, hostinfo, needs, next_steps, run_store, schemas
 from . import plane2 as plane2_shape
 from . import shift as shift_rule
 from . import shown as qty
@@ -2822,7 +2822,7 @@ def _add_common_arguments(
     subparser.add_argument(
         'directory',
         type=str,
-        help='Path to the BuildStream run directory (e.g., ~/.buildstream/cache/artifacts/run-<uuid>).',
+        help='The run: `@last`, a run or snapshot folder, or a bundle file.',
     )
     # UX-187: the long sections are folded in the middle by default. The
     # flags are on every analyze-shaped command because the sections are:
@@ -2937,14 +2937,10 @@ class _UsageErrorParser(argparse.ArgumentParser):
 
 
 class _CommandListHelp(argparse.RawDescriptionHelpFormatter):
-    """argparse measures a command name one indent short of where it prints it; measure it where it prints."""
+    """`UX-3311`: argparse's own list of commands is left out; the epilog prints it by what each needs."""
 
-    def add_argument(self, action):
-        super().add_argument(action)
-        if action.help is not argparse.SUPPRESS:
-            for sub in self._iter_indented_subactions(action):
-                width = len(self._format_action_invocation(sub)) + self._current_indent
-                self._action_max_length = max(self._action_max_length, width)
+    def _iter_indented_subactions(self, action):
+        return iter(())
 
 
 class _CompactSubParser(_UsageErrorParser):
@@ -2955,11 +2951,8 @@ class _CompactSubParser(_UsageErrorParser):
         kwargs.setdefault("formatter_class", CompactHelp)
         super().__init__(*args, **kwargs)
 
-
-def _tool_help() -> str:
-    from .tools_dispatch import format_tool_help
-
-    return format_tool_help()
+    def format_help(self) -> str:
+        return f"{needs.line(*self.prog.split()[1:3])}\n{super().format_help()}"
 
 
 def _start_here() -> str:
@@ -3119,7 +3112,9 @@ def _add_sweep_subcommand(subparsers) -> None:
         help='Capacity sweep for one resource.',
         description='Sweep capacity for one resource across a range and report predicted T_C, normalized improvement, and the knee point.',
     )
-    sweep_parser.add_argument('directory', type=str, help='Path to the BuildStream run directory.')
+    sweep_parser.add_argument(
+        'directory', type=str, help='The run: `@last`, a run or snapshot folder, or a bundle file.'
+    )
     sweep_parser.add_argument(
         '--plane2',
         type=str,
@@ -3474,8 +3469,12 @@ def _add_compare_subcommand(subparsers) -> None:
         'efficiency score, and attribution, plus an improved/regressed/no-significant-change '
         'verdict gated on confidence and graph comparability (docs/backlog/scenarios/UX-01 - not spec-mandated).',
     )
-    compare_parser.add_argument('baseline', type=str, help='Path to the baseline (before) run directory.')
-    compare_parser.add_argument('candidate', type=str, help='Path to the candidate (after) run directory.')
+    compare_parser.add_argument(
+        'baseline', type=str, help='The run before: `@prev`, a run or snapshot folder, or a bundle file.'
+    )
+    compare_parser.add_argument(
+        'candidate', type=str, help='The run after: `@last`, a run or snapshot folder, or a bundle file.'
+    )
     compare_parser.add_argument(
         '-f',
         '--format',
@@ -3725,12 +3724,6 @@ def create_parser() -> argparse.ArgumentParser:
         prog='bga',
         description=_start_here()
         + '\nBuildStream Build Efficiency Analyzer - Analyze build traces for efficiency metrics',
-        epilog=(
-            # UX-67: the aliases are listed here rather than registered as
-            # argparse subcommands, because registering them would import
-            # every tool to build the parser - on every `bga analyze`.
-            _tool_help() + "\n\nSee docs/guides/cli.md for detailed usage examples and workflows."
-        ),
         formatter_class=_CommandListHelp,
     )
 
@@ -3739,7 +3732,10 @@ def create_parser() -> argparse.ArgumentParser:
     )
 
     subparsers = parser.add_subparsers(
-        dest='command', metavar='COMMAND', help='Available commands', parser_class=_CompactSubParser
+        dest='command',
+        metavar='COMMAND',
+        help='One of the commands below, listed by what each needs.',
+        parser_class=_CompactSubParser,
     )
     # UX-191: completion offers the aliases too - see
     # `_command_completer`. Attached rather than registered, so the
@@ -3748,6 +3744,16 @@ def create_parser() -> argparse.ArgumentParser:
 
     for _builder in _SUBCOMMAND_BUILDERS:
         _builder(subparsers)
+    # UX-67: the aliases are listed here rather than registered, because registering them would
+    # import every tool to build the parser - on every `bga analyze`.
+    listed = {action.dest: action.help or '' for action in subparsers._choices_actions}
+    from .tools_dispatch import format_tool_help
+
+    parser.epilog = (
+        f"{format_tool_help(listed)}\n"
+        "A name in tools/ is a program of its own: `python3 -m <module>`. Each command's --help opens with\n"
+        "what it needs; docs/guides/cli.md has the whole table, examples and workflows."
+    )
 
     # UX-191: after every subparser exists, so the walk sees all of them.
     _attach_run_completers(parser)

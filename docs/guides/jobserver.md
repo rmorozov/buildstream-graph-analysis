@@ -313,7 +313,8 @@ compiles than the host has slots (13 on 4, `UX-3181`), so a sandbox in the pool 
 leaves every other `RECC_*` variable alone unless `--recc-metrics redirect` is given (`UX-1808`; default `off`).
 
 BuildStream with an `execution-service` builds whole elements on the farm, where this host's pool has no part; an element
-built here cannot send its compiles there (`UX-3182`).
+built here cannot send its compiles there (`UX-3182`, designed in
+[recc-cache-and-farm.md](../design/recc-cache-and-farm.md)).
 
 ## Where the pool's own numbers are
 

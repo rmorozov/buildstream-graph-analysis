@@ -34,6 +34,54 @@ track: judgement
 
 Ruslan, 2026-12-23: the farm runs single compiles sent by recc, not whole elements.
 
+## Decision
+
+Route: under `--bst-patch`, two more hooked objects, both off without an `execution-service`. `Element.__sandbox` is called with
+`allow_remote=False`, so the element builds here while its nested instance still reaches the farm. Before
+`SandboxBuildBoxRun._execute_action` runs an element with a `remote-apis-socket`, each digest in a `RECC_REMOTE_PLATFORM_*` variable
+is walked with `missing_blobs_for_directory(digest, remote=re_remote)`: casd's proxy uploads what it holds and the farm lacks as it
+answers. A blob still missing after it fails the element with its name.
+Slot: `UX-3181`'s empty `RECC_USE_JOBSERVER` stays in every sandbox. A `recc` found on `PATH` in a sandbox whose nested actions leave
+this host is `bga-token lend -- recc ...`. The client gives recc a private FIFO and sets the variable for that child alone. recc's
+byte on it says that `Execute()` starts: the client takes a farm token, writes its job's token to the pool it came from, answers recc at
+once on the private FIFO, and logs `lent`. When recc has exited it gives the farm token back, takes one from the pool and logs `returned`;
+only then does it exit or compile here.
+Second pool: the farm's tokens, a FIFO the capture mints beside its own, width `--jobserver-farm N`, no default: without it
+nothing is lent and each compile holds its slot. This is `UX-2278`'s pool, governed.
+Fallback: `RECC_FALLBACK_TO_LOCAL` is emptied for the child, since recc would compile before the token is back. The client reads recc's
+exit 101 or 102 (no compiler ends so: gcc 1 or 4), takes its token back and runs the compiler itself. casd's `--exec-hybrid-queue-limit`
+and `--exec-fallback-to-local` stay unset, as BuildStream leaves them.
+Rejected: recc on the pool's FIFO (109 in flight, no record of the loan, and a surplus of 1). A pool of farm width for the whole make: a
+link or a `-M` would run on a farm slot. A second casd for the farm behind the shim: two daemons on one store, or a second store.
+Files: tools/jobserver/bst_patch.py
+    tools/jobserver/client/token.c
+    tools/jobserver/client/wrappers/recc
+    tools/jobserver/broker.py
+    tools/jobserver/audit.py
+    tools/native_trace/bwrap_shim.py
+Guard: `bga-token lend` around a stand-in recc that writes its byte, waits and exits 0, 1, 101 or 102, over a real FIFO; the patch's two
+hooks over a stub `re_remote`
+Mutation: exit before the token is back; run the fallback before it; lend with no farm token; lend with no farm; the tree not sent
+Class: product
+Invariant: a compile that runs on this host is held by one token of the pool, and a lent token is out on exactly one `lent` row
+until its `returned` row or the audit's
+Proof: the prototype in Measured, then the same three arms under `--jobserver auto` with bga's own pool: more reccs in flight than
+tokens, no more compilers outside casd than tokens, `jobserver_pool.conservation` balanced, and the farm stopped mid-build
+
+### Measured
+
+A prototype of the route and the slot, make's own pool of 4, 24 farm tokens, an empty farm ([commands](../../audits/data/round-287-recc/commands.txt) 3):
+
+```text
+arm                                     s      compiled      reccs   compilers outside casd   lent / returned
+no tree sent                            -      none                                           "The tree is not available ..."
+tree sent, recc returns the slot     23.9      257 farm        109                       -    no record
+tree sent, the client lends it       21.6      257 farm         28                       1    257 / 257
+the farm loses its runner 7 s in     14.7      53 + 204 here    28                       4    252 / 252
+```
+
+Not covered: a farm whose storage dies too. All its compiles can fall back and the element still fails, when BuildStream uploads its output.
+
 ## Required Fix
 
 An architect's Decision, attacked by the breaker before it is built (`UX-1904`). It settles:

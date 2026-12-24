@@ -37,12 +37,13 @@ A capture with `--trace-opens` says per dependency what was opened by class, and
 The breaker's pass over `UX-1802`'s design found eight ways to take a link for a header read; the hook's `fopen` gap is one, and main's own.
 Its pass over the code found 11 failures, four High, and a second pass three Mediums: fixed, accepted in the task's `## Attacks`, or filed. The
 independent review held two rows: 82 of 192 edge prices were low, for the guard's oracle replayed only the commits the code counted. The
-oracle replays every commit now, and a random-graph guard cuts every edge of 300 graphs. 104 mutations, all red; the tables are in the
+oracle replays every commit now, and a random-graph guard cuts every edge of 300 graphs. 105 mutations, all red; the tables are in the
 three Outcomes.
 
 The branch joins two open lanes and main. `UX-3101` and `UX-3290` had opposite answers for when the hook asks `dlsym`, git merged them without a
 conflict, and `UX-3101`'s guard was red at once. The breaker's pass over the join found 8 failures of this round's wrappers, two High. The
-wrappers ask the loader for nothing now, and record before the call; a pass over that found 3 Mediums and 2 Lows, fixed but for one Low.
+wrappers ask the loader for nothing now, and record before the call; two passes over that found one High, 3 Mediums and 5 Lows, fixed but for
+three Lows. The High was a guess at where a table lies that a library over a GiB broke; where the hook cannot tell, it asks the loader.
 
 ## Breaker Lows
 
@@ -50,6 +51,7 @@ wrappers ask the loader for nothing now, and record before the call; a pass over
 - low · `tools/bst_native_build_tracer.py` · identity · a library opened under a soname nobody staged gives no doubt · `rd.py, line 3: interface_only`
 - low · `tools/native_trace/hook.c` · signal · with opens on, `open` of a pointer it cannot read ends the program, where libc says EFAULT, on main too; `fopen` of a wild pointer past the first page as well · `badpath 7: signal 11`
 - low · `tools/native_trace/hook.c` · identity · an `LD_AUDIT` auditor that redirects `fopen` only where it binds to libc does not see the wrapper's lookup · `sym/aud.so`
+- low · `tools/native_trace/hook.c` · ordering · an `fopen` a library defines as an ifunc is asked of `dlsym` at the first call, so it can still wait for the loader's lock or clear a pending `dlerror` · `env N=1 ./hhiq hp.so`
 - low · `tools/bst_native_build_tracer.py` · scale · the opens pass takes 5.1 s of CPU for 400,000 processes, 3.3 s before · `gen.py 400000 50`
 - low · `tools/bst_native_build_tracer.py` · scale · the aliases of 900,000 staged files hold about 350 MB · `scale.py`
 
@@ -59,5 +61,6 @@ wrappers ask the loader for nothing now, and record before the call; a pass over
 |---|---|---|---|---|---|---|---|---|
 | breaker | opus-5-6 | unknown | UX-1802 design | the first design read a link as interface-only 8 ways; led to UX-3290 | 105k | 18 | 57.8 m | $1.07 |
 | breaker | opus-5-6 | unknown | UX-3290, UX-1802 code, two passes | 11 findings, 4 High, then 3 Mediums; fixed, accepted or filed | 343k | 45 | 23.3 m | $3.68 |
+| breaker | opus-5-6 | unknown | UX-3290 joined with UX-3101, four passes | 3 High, 5 Mediums and 9 Lows in the wrappers; fixed, accepted as a Low or filed as UX-3294 | 531k | 60 | 41.0 m | unknown |
 | verifier | sonnet-5-6 | unknown | UX-1806, UX-3290, UX-1802 | PASS on one, HOLD on two; 82 of 192 edge prices low | 718k | 57 | 63.8 m | $2.98 |
 | session | opus-5-6 | unknown | UX-1806, UX-3290, UX-1802 | designed, built, read on fdsdk and on a real BuildStream build | 837k | 172 | 109.9 m | $15.31 |

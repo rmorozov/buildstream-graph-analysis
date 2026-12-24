@@ -628,30 +628,39 @@ int openat64(int dirfd, const char *path, int flags, ...) {
 extern struct r_debug _r_debug __attribute__((weak));
 extern ElfW(Dyn) _DYNAMIC[] __attribute__((visibility("hidden")));
 
-/* Where a table is: glibc relocates its address in place, musl does not, nor glibc in a read-only section (the vdso's). `in_place`
- * says which this loader does; an address a GiB from the object's own section shows an exception. */
-static uintptr_t table_at(const struct link_map *map, const ElfW(Dyn) *d, int in_place) {
-    uintptr_t at = d->d_un.d_ptr + (in_place ? 0 : map->l_addr), section = (uintptr_t)map->l_ld;
-    int far = (at > section ? at - section : section - at) >> 30 != 0;
-    return !far ? at : d->d_un.d_ptr + (in_place ? map->l_addr : 0);
+/* Where a table is: glibc relocates its address in place, musl does not, nor glibc in a read-only section (the vdso's). So
+ * it is near the object's own section either as linked or as loaded, which is told by the nearer where the two lie far apart. */
+#define TOLD_APART ((uintptr_t)1 << (sizeof(void *) == 8 ? 36 : 26))
+static int told_apart(const struct link_map *map) {
+    uintptr_t moved = map->l_addr;
+    return moved == 0 || (moved >= TOLD_APART && 0 - moved >= TOLD_APART);
 }
 
-static const ElfW(Sym) *defined_in(const struct link_map *map, const char *name, int in_place) {
+static uintptr_t apart(uintptr_t a, uintptr_t b) {
+    return a > b ? a - b : b - a;
+}
+
+static uintptr_t table_at(const struct link_map *map, const ElfW(Dyn) *d) {
+    uintptr_t at = d->d_un.d_ptr, loaded = (uintptr_t)map->l_ld;
+    return apart(at, loaded) <= apart(at, loaded - map->l_addr) ? at : at + map->l_addr;
+}
+
+static const ElfW(Sym) *defined_in(const struct link_map *map, const char *name) {
     const ElfW(Sym) *symbols = NULL;
     const char *strings = NULL;
     const ElfW(Half) *versions = NULL;
     const uint32_t *gnu = NULL, *sysv = NULL;
     for (const ElfW(Dyn) *d = map->l_ld; d != NULL && d->d_tag != DT_NULL; d++) {
         if (d->d_tag == DT_SYMTAB) {
-            symbols = (const ElfW(Sym) *)table_at(map, d, in_place);
+            symbols = (const ElfW(Sym) *)table_at(map, d);
         } else if (d->d_tag == DT_STRTAB) {
-            strings = (const char *)table_at(map, d, in_place);
+            strings = (const char *)table_at(map, d);
         } else if (d->d_tag == DT_VERSYM) {
-            versions = (const ElfW(Half) *)table_at(map, d, in_place);
+            versions = (const ElfW(Half) *)table_at(map, d);
         } else if (d->d_tag == DT_GNU_HASH) {
-            gnu = (const uint32_t *)table_at(map, d, in_place);
+            gnu = (const uint32_t *)table_at(map, d);
         } else if (d->d_tag == DT_HASH) {
-            sysv = (const uint32_t *)table_at(map, d, in_place);
+            sysv = (const uint32_t *)table_at(map, d);
         }
     }
     if (symbols == NULL || strings == NULL || (gnu == NULL && sysv == NULL)) {
@@ -688,14 +697,11 @@ static void *resolve_unlocked(const char *name) {
     while (map != NULL && map->l_ld != _DYNAMIC) {
         map = map->l_next;
     }
-    int in_place = 0;
-    for (const ElfW(Dyn) *d = _DYNAMIC; map != NULL && d->d_tag != DT_NULL; d++) {
-        if (d->d_tag == DT_STRTAB) { /* the hook is linked at 0, so its own shows what the loader did */
-            in_place = d->d_un.d_ptr >= map->l_addr;
-        }
-    }
     while (map != NULL && (map = map->l_next) != NULL) {
-        const ElfW(Sym) *found = defined_in(map, name, in_place);
+        if (!told_apart(map)) {
+            break;
+        }
+        const ElfW(Sym) *found = defined_in(map, name);
         if (found != NULL) {
             if ((found->st_info & 15) > STT_FUNC || found->st_shndx == SHN_ABS) {
                 break; /* an ifunc's resolver is the loader's to call */

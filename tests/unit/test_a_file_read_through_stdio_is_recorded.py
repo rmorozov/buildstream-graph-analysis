@@ -186,6 +186,7 @@ int main(void) {
 """
 INTERPOSER = r"""
 #include <stdio.h>
+__attribute__((constructor)) static void with_a_table_to_place(void) {}
 static FILE *other(const char *path, const char *mode) { return fmemopen("o", path && mode, "r"); }
 #if defined BY_IFUNC
 static void *chosen(void) { return other; }
@@ -202,7 +203,7 @@ FILE *fopen(const char *path, const char *mode) { return other(path, mode); }
 #endif
 """
 LLD = shutil.which("ld.lld")
-#: Without randomization a library moves off this base by less than the span the hook tells two addresses apart by.
+#: Without randomization a library moves off a base by less than the span two places are told apart by.
 FIXED = (
     ["setarch", "-R"] if shutil.which("setarch") and subprocess.run(["setarch", "-R", "true"]).returncode == 0 else []
 )
@@ -214,7 +215,7 @@ LINKED = {
     "gnu hash": (["-Wl,--hash-style=gnu"], "o"),
     "sysv hash": (["-Wl,--hash-style=sysv"], "o"),
     "no type": (["-DUNTYPED"], "o"),
-    "moved off its base": ([HIGH], "o"),
+    "1.5 GiB from its tables to its data": (["-Wl,--section-start=.init_array=0x60000000"], "o"),
 }
 if LLD:  # ld has no such option
     LINKED["read-only dynamic section"] = (["-fuse-ld=lld", "-Wl,-z,rodynamic"], "o")
@@ -226,10 +227,21 @@ def test_the_next_fopen_is_found_without_the_loader(hook, tmp_path, flags, read)
     assert _next_fopen(hook, tmp_path, ASKS_NOTHING, flags) == (0, read)
 
 
-def test_an_interposer_chosen_by_an_ifunc_is_called(hook, tmp_path):
-    """Its resolver is the loader's to call, so this one is asked of `dlsym`."""
+ASKED = {
+    "an ifunc": ["-DBY_IFUNC"],
+    "moved off its base": [HIGH],
+    "large, and moved by less than its size": [
+        "-Wl,-Ttext-segment=0x7fff00000000",
+        "-Wl,--section-start=.init_array=0x7fff60000000",
+    ],
+}
+
+
+@pytest.mark.parametrize("flags", ASKED.values(), ids=ASKED)
+def test_an_interposer_the_hook_cannot_read_is_the_loaders_to_find(hook, tmp_path, flags):
+    """An ifunc's resolver is the loader's to call; a small move leaves two places a table may be."""
     asks = ASKS_NOTHING.replace("void *dlsym(void *in, const char *name) { abort(); }", "")
-    assert _next_fopen(hook, tmp_path, asks, ["-DBY_IFUNC"]) == (0, "o")
+    assert _next_fopen(hook, tmp_path, asks, flags) == (0, "o")
 
 
 def _next_fopen(hook, tmp_path, program, flags):
@@ -240,8 +252,8 @@ def _next_fopen(hook, tmp_path, program, flags):
     subprocess.run([CC, "-w", "-rdynamic", "-o", "own", "own.c"], cwd=tmp_path, check=True)
     preload = [str(hook)]
     if flags:
-        if HIGH in flags:  # the first takes the base both ask for
-            subprocess.run([CC, "-shared", "-fPIC", HIGH, "-o", "taken.so", "taken.c"], cwd=tmp_path, check=True)
+        if any("=0x7fff" in flag for flag in flags):  # the first takes the base both ask for
+            subprocess.run([CC, "-shared", "-fPIC", *flags, "-o", "taken.so", "taken.c"], cwd=tmp_path, check=True)
             preload.append(str(tmp_path / "taken.so"))
         subprocess.run([CC, "-w", "-shared", "-fPIC", *flags, "-o", "ip.so", "ip.c"], cwd=tmp_path, check=True)
         preload.append(str(tmp_path / "ip.so"))

@@ -70,11 +70,11 @@ a thread in dlopen while the hook starts         0        0           124       
 a program with a dlsym of its own                7        7           139               7
 ```
 
-The lookup answers as `RTLD_NEXT` does for a library with either hash table, an untyped symbol, a base it was moved off, or a dynamic
-section the loader left unrelocated; an ifunc is left to `dlsym`. The path is recorded before the call, for `fopen` may truncate the file that holds it and may
+The lookup answers as `RTLD_NEXT` does for a library with either hash table, an untyped symbol, 1.5 GiB of read-only data, or a dynamic section
+the loader left unrelocated. An ifunc, and a library loaded within 64 GiB of the base it was linked at, are left to `dlsym`. The path is recorded before the call, for `fopen` may truncate the file that holds it and may
 block while the directory changes. `fopen((char *)8, "r")` gives `EFAULT` as libc says, for no page is mapped there to read.
 
-### Mutations verified red and reverted (24)
+### Mutations verified red and reverted (25)
 
 | # | mutation | failed |
 |---|---|---|
@@ -82,11 +82,11 @@ block while the directory changes. `fopen((char *)8, "r")` gives `EFAULT` as lib
 | M9 | the directory fd ignored | 1 |
 | M10 | no collapse | 2 |
 | M11, M12 | two leading slashes kept, as `normpath` keeps them; a trailing one | 1; 1 |
-| M13, M14 | the name asked of `dlsym`; the walk skipping an object after the hook | 8; 10 |
+| M13, M14 | the name asked of `dlsym`; the walk skipping an object after the hook | 8; 11 |
 | M15..M17 | an object with only a SysV hash table ignored; functions alone looked at; an ifunc's own address called | 1; 2; 1 |
-| M18..M20 | a table's address judged by the sign of its base; a read-only section not looked for; the loader's way not read | 1 each |
-| M21, M22 | a path in no page read; only a low one refused | 1; 1 |
-| M23, M24 | the record after the call; a fork child's window not placed | 1; 1 |
+| M18..M21 | a table's address judged by the sign of its base; by a GiB; always taken as loaded; a small move guessed | 2; 2; 1; 1 |
+| M22, M23 | a path in no page read; only a low one refused | 1; 1 |
+| M24, M25 | the record after the call; a fork child's window not placed | 1; 1 |
 
 ### Deviation from the Required Fix
 

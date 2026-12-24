@@ -4,6 +4,8 @@
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 
+**Low:** `tools/native_trace/hook.c` · ordering
+
 ## Motivation
 
 `resolve()` in `tools/native_trace/hook.c` calls `dlsym` at the program's first `open`, `fork` or `exec*`, and `dlsym` takes the loader's lock.
@@ -15,6 +17,8 @@ hangs of a fork child with a sharer        no hook   main    here
 first exec* calls                          0/1500    6/74    6/44
 first opens                                0/1500    6/240   6/72
 ```
+
+An `fopen` that a library defines as an ifunc is asked of `dlsym` too, and has the same faults.
 
 ## Decomposition
 

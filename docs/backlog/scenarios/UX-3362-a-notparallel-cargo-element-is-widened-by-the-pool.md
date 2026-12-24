@@ -1,6 +1,6 @@
 # UX-3362: a `notparallel` cargo element is widened by the pool
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-3064`'s design, round 295, 2026-12-24, pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `UX-3064`'s design, round 295, 2026-12-24, pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_a_cargo_pinned_at_one_stays_serial.py`
 
@@ -31,7 +31,7 @@ track: judgement
 
 - No other width is composed: `parse_element_max_jobs(opts, kind)` answers 1, so the decision is `pinned`: no auth, no proxy. As for any
   pinned element (`UX-842`), a `make -j8` its recipe writes runs as it does without bga.
-- `MAKEFLAGS`, `JOBS`, `MAXJOBS` or a declared name is composed: it decides, as today, a form the shim cannot read (`-kj8`) included. A build script's make then holds to
+- `MAKEFLAGS`, `GNUMAKEFLAGS`, `JOBS`, `MAXJOBS` or a declared name is composed: it decides, as today, a form the shim cannot read (`-kj8`) included. A build script's make then holds to
   the pool, `CARGO_BUILD_JOBS` keeps its 1, and `CARGO_MAKEFLAGS=` (empty) goes beside the auth unless the project composed one. cargo reads
   that variable before `MAKEFLAGS`, finds no auth and keeps its own width. No make reads it.
 
@@ -71,7 +71,8 @@ On the first design, which pinned every `cargo` element told 1 and hid the auth 
 The code pass, on the built head:
 
 - High: `MAKEFLAGS=-j`, `-kj8` or `MAXJOBS=-j8` was no width to the shim, so the element was pinned and its make ran 8 to 12 at once for 3. Fixed: anything
-  composed in the four variables leaves the element joined. A `make -j8` in the recipe itself is the pin's own rule (`UX-842`), above.
+  composed in a variable the shim reads, a declared name, or make's own `GNUMAKEFLAGS` leaves the element joined (the last two found by the pass on the fix).
+  A `make -j8` in the recipe itself is the pin's own rule (`UX-842`), above.
 - Medium: `01` moved a wheel's decision. Fixed: only a bare `1` is read, as on the base.
 - Medium: a rustc that the element's make starts reads the empty variable: 16 threads for 3. Accepted here; `UX-3540` holds the way out.
 
@@ -114,7 +115,7 @@ CARGO_BUILD_JOBS=4                   4                     4        joined     3
 | write it with no auth | 1 |
 | read the gate's silence off the variable's name | 2 |
 | ask the proxy, or write the row, with no kind | 1 and 1 |
-| pin beside a width the shim cannot read | 2 |
+| pin beside a width the shim cannot read, whole, in `GNUMAKEFLAGS`, in a declared name | 4, 1 and 1 |
 
 ### Deviation from the Required Fix
 

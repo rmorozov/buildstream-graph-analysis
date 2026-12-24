@@ -71,11 +71,21 @@ def test_a_cargo_whose_make_has_a_width_keeps_its_one(crates, style):
 
 
 @pytest.mark.parametrize(
-    "composed", [{"MAKEFLAGS": "-j8"}, {"MAXJOBS": "8"}, {"MAKEFLAGS": "-kj8"}, {"MAKEFLAGS": "-j"}], ids=str
+    "composed",
+    [
+        {"MAKEFLAGS": "-j8"},
+        {"MAXJOBS": "8"},
+        {"MAKEFLAGS": "-kj8"},
+        {"MAKEFLAGS": "-j"},
+        {"JOB_FLAGS": "-j"},
+        {"GNUMAKEFLAGS": "-j8"},
+    ],
+    ids=str,
 )
 def test_the_make_of_such_a_cargo_holds_to_the_pool(tmp_path, composed):
     """A build script's make: pinned, it would run the composed `-j8` beside the pool."""
-    capture = Capture(tmp_path / "capture", kinds={"p.bst": "cargo"})
+    declared = {"BST_TRACE_JOBSERVER_ENV": "JOB_FLAGS=-j"}
+    capture = Capture(tmp_path / "capture", kinds={"p.bst": "cargo"}, **declared)
     done = capture.run("env", tool_dir(tmp_path / "bin", {"make": jobserver_peak.client("make")}), **ONE, **composed)
     capture.close()
     said = done.stdout.splitlines()

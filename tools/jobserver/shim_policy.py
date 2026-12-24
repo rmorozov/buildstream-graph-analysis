@@ -54,11 +54,13 @@ def parse_element_max_jobs(opts: list[str], kind: Optional[str] = None) -> Optio
                 bare = _BARE_INT_RE.match(value.strip())
                 if bare:
                     return int(bare.group(1))
-    for name, prefix in _declared_prefixes(os.environ.get("BST_TRACE_JOBSERVER_ENV")):
+    declared = _declared_prefixes(os.environ.get("BST_TRACE_JOBSERVER_ENV"))
+    for name, prefix in declared:
         own = _setenv_value(opts, name)
         if own is not None and _declared_width(own, prefix) is not None:
             return _declared_width(own, prefix)
-    unread = any((_setenv_value(opts, name) or "").strip() for name in _JOB_SETENV_VARS)  # `-j`, `-kj8`: a width still
+    names = (*_JOB_SETENV_VARS, "GNUMAKEFLAGS", *(name for name, _ in declared))
+    unread = any((_setenv_value(opts, name) or "").strip() for name in names)  # `-j`, `-kj8`: a width still
     return 1 if kind == "cargo" and cargo_told_one(opts) and not unread else None
 
 

@@ -45,7 +45,8 @@ conflict, and `UX-3101`'s guard was red at once. The breaker's pass over the joi
 wrappers ask the loader for nothing now, and record before the call; three passes over that found one High, 3 Mediums and 7 Lows, fixed but for
 four Lows. The High was a guess at where a table lies that a library over a GiB broke; where the hook cannot tell, it asks the loader.
 
-Codex found one: a log saved by an older hook, read again, marked a consumer whose `fopen` reads it had never recorded. A block says `stdio=1` now.
+Codex found one: a log saved by an older hook, read again, marked a consumer whose `fopen` reads it had never recorded. A block says `stdio=1` now. The breaker's pass over
+that found nothing new. One reading it keeps: an old hook's block left under `unknown` in a merged log does not withhold a consumer's mark.
 
 ## Breaker Lows
 
@@ -64,6 +65,6 @@ Codex found one: a log saved by an older hook, read again, marked a consumer who
 |---|---|---|---|---|---|---|---|---|
 | breaker | opus-5-6 | unknown | UX-1802 design | the first design read a link as interface-only 8 ways; led to UX-3290 | 105k | 18 | 57.8 m | $1.07 |
 | breaker | opus-5-6 | unknown | UX-3290, UX-1802 code, two passes | 11 findings, 4 High, then 3 Mediums; fixed, accepted or filed | 343k | 45 | 23.3 m | $3.68 |
-| breaker | opus-5-6 | unknown | UX-3290 joined with UX-3101, five passes | 3 High, 5 Mediums and 11 Lows in the wrappers; fixed, accepted as a Low or filed as UX-3294 | 766k | 69 | 43.4 m | unknown |
+| breaker | opus-5-6 | unknown | UX-3290 joined with UX-3101, six passes | 3 High, 5 Mediums and 11 Lows in the wrappers; fixed, accepted as a Low or filed as UX-3294 | 1042k | 78 | 45.3 m | unknown |
 | verifier | sonnet-5-6 | unknown | UX-1806, UX-3290, UX-1802 | PASS on one, HOLD on two; 82 of 192 edge prices low | 718k | 57 | 63.8 m | $2.98 |
 | session | opus-5-6 | unknown | UX-1806, UX-3290, UX-1802 | designed, built, read on fdsdk and on a real BuildStream build | 837k | 172 | 109.9 m | $15.31 |

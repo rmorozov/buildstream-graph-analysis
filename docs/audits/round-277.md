@@ -24,9 +24,20 @@ by a timer, which a stalled host let land in pytest itself: the worker died and 
 file (job 159035848492). It is now sent from inside the join.
 
 496 met three more, all in tests: a second Ctrl-C that a helper thread took late (`UX-2964`), a `print` inside a signal handler, and a
-vault read up to 2.7 ms before the relay's last token came home (0 of 4,000 lost, main the same). The storm's `-> -2` is a real fault,
+vault read a few ms before the relay's last token came home, on main as well (below). The storm's `-> -2` is a real fault,
 small and older: `UX-2965`. Review 63 stands at 1,861 closed rows, so the pull requests still open stay inside the bound;
 review 62 ran here too and landed in 489, whose rows had passed it.
+
+The token is late and not lost: [`late.py`](data/round-277-late-token/late.py) on 496 merged (02ddb4cde) and on main before it, 4 CPUs,
+twelve cells at once beside twelve burners.
+
+```text
+$ python3 docs/audits/data/round-277-late-token/late.py TREE 2000 VERSION
+02ddb4cde make 4.4.1: 2000 runs, 2 late, longest 2.0 ms, 0 lost, 0 minted, 0 not 0
+4288f2cc5 make 4.4.1: 2000 runs, 1 late, longest 0.6 ms, 0 lost, 0 minted, 0 not 0
+02ddb4cde make 4.3: 2000 runs, 0 late, longest 0.0 ms, 0 lost, 0 minted, 0 not 0
+4288f2cc5 make 4.3: 2000 runs, 3 late, longest 0.6 ms, 0 lost, 0 minted, 0 not 0
+```
 
 ## The gates
 

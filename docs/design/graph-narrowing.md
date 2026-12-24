@@ -81,6 +81,24 @@ times, twice as often as the headers' own ref moved. The shared includes of
 python3, pkg-config and rsync (14, 13 and 7 changes) were the widest cause of
 31 world commits.
 
+**Being the widest cause is not being the removable one.** `bga churn` replays
+the window with one tie cut (`UX-1806`). A source file of its own for each of
+the three bootstrap tools takes the 226 world commits to 221 and the re-keyed
+builds down 1.5%, nearly all of it rsync's: the runtime python3 and pkg-config
+are build tools too, and re-key 984 elements where their bootstrap twins re-key
+1,042 and 1,047. The dearest ties, each cut alone:
+
+| Tie | Changes | Reach | If cut | Builds saved of 443,985 |
+|---|---|---|---|---|
+| `include/linux.yml`, read by the kernel, bpf, perf and the config utilities | 46 | 262 | 87 | 7,877 (1.8%) |
+| `linux-headers` build-depends on `bootstrap/build/rsync` | 6 | 1,042 | 0 | 5,940 (1.3%) |
+| `include/binutils-source.yml`, seven readers | 6 | 1,044 | 16 | 5,142 (1.2%) |
+| `include/rsync-source.yml`, two readers | 6 | 1,043 | 52 | 4,955 (1.1%) |
+| `include/python3.yml`, its two widest readers cut | 13 | 1,043 | 740 | 3,939 (0.9%) |
+| `include/pkg-config-source.yml`, two readers | 12 | 1,048 | 985 | 756 (0.2%) |
+
+A saving takes the wide side never to move again, so it is an upper bound.
+
 **Cold width is a different objective.** The one cold capture (126 elements,
 4 vCPU) has a critical path of 96.2% of its running time over 43 levels,
 widest 15. The gcc bootstrap is 7,178 s of the 3.4 h path (58%); glibc
@@ -175,9 +193,12 @@ falls below the floor or M is spent; take the top one to three moves to a
 two-capture A/B. A what-if is a hypothesis; a showcase is two captures. The
 scorer is `UX-1815`.
 
-**The likely first move** on a project shaped like fdsdk is Decouple of the
-bootstrap build tools from their runtime twins: a policy change, no plugin,
-31 world commits a year on fdsdk.
+**The likely first move** on a project shaped like fdsdk is Decouple, because
+it is a policy change with no plugin, on the ties §1 prices: the kernel's
+include and the rsync under `linux-headers`. It is cheap, not large: no tie is
+worth 2% of the year's re-keyed builds. The build tools' 39.2% is mostly tools
+the whole project runs, which only Cutoff or a pinned version reaches (§1's
+−26.9%).
 
 ## 5. Scale: the per-invocation tax
 

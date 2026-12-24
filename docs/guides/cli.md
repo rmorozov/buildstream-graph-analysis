@@ -1373,6 +1373,19 @@ project's `defaults: targets`, else every element. Junction and link
 elements never build and are not counted; `x.bst:y` follows `x.bst`, and
 this project's `y` when `x` stages this project.
 
+**Quiet couplings (`UX-1806`).** Ties that carry a change further than the
+element it was made for, in three shapes: a file several elements read, where
+one or two of them reach much further than the rest; a build tool edited more
+often than the element it helps build; an element that needs, at run time,
+another built from its own repository, as an interface split from its
+implementation does by mistake. Each is priced by replaying the window with
+that one tie cut and its wide side never moving again, so a saving is an upper
+bound and two do not add. A tie that saves little is named with the little it
+saves: a bootstrap tool whose runtime twin is itself a build tool, for one. An
+edge is judged as written: one that passes through a stack is not followed.
+The text shows the top five; `-f json` has them all, with the ties no commit
+of the window moved.
+
 **What it costs (`--run`, `UX-1801`).** A replay at the run's build times:
 each commit would take the time of the elements it re-keyed, each counted once,
 under its widest keyed element; it is not hours anyone spent. The first line

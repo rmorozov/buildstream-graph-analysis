@@ -903,6 +903,7 @@ _CHURN_OPTIONAL = {
     "commits": "object",
     "elements": "array",
     "landings": "array",
+    "couplings": "array",
     "rebuild_cost": "object",
     "diff": "object",
 }
@@ -1023,6 +1024,41 @@ _CHURN_HINTS = {
                 },
                 "rekeyed": {**_CHURN_COUNT, "description": "Elements the commit re-keyed in all."},
                 "widest": {"description": "The `keyed` entry that reaches most, then the first name."},
+            }
+        },
+    },
+    "couplings": {
+        QUESTION: "Where does a narrow element's change re-key far more than it needs to?",
+        "description": "History only: ties that carry a change further than the element it was made for, most "
+        "builds saved first. Each is cut alone and its wide side then never moves, so a saving is an upper bound "
+        "and two savings do not add.",
+        "items": {
+            "properties": {
+                "shape": {
+                    "description": "A shared file: elements read one file. A build tool: an element build-depends on "
+                    "one edited more often than itself. The same source: an element needs, at run time, another "
+                    "built from its own repository."
+                },
+                "paths": {"description": "Shared file: the file, or several with exactly the same readers."},
+                "sharers": {"description": "Shared file: the elements that read it."},
+                "widest": {"description": "Shared file: the readers given a copy of their own by the cut."},
+                "dependency": {"description": "Build tool or same source: the element depended on."},
+                "element": {"description": "Build tool or same source: the element whose dependency is cut."},
+                "element_commits": {**_CHURN_COUNT, "description": "Commits that keyed the element directly."},
+                "commits": {
+                    **_CHURN_COUNT,
+                    "description": "Commits that changed the shared file, or keyed the dependency directly.",
+                },
+                "saved_builds": {
+                    **_CHURN_COUNT,
+                    "description": "Re-keyed builds of those commits that the cut would have spared.",
+                },
+                "reach": {
+                    **_CHURN_COUNT,
+                    "description": "Elements one change re-keys: of the file, its readers included; of "
+                    "the dependency, itself excluded.",
+                },
+                "reach_cut": {**_CHURN_COUNT, "description": "The same, with the tie cut."},
             }
         },
     },

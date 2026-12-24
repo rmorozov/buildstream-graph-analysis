@@ -183,7 +183,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **756 keys** today, and
+its own nine buckets are not. The surface is **764 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -767,6 +767,7 @@ adds:
 | `commits` | `read`, `merges_skipped`, `not_judged` and `not_judged_reasons`, `replayed`, `outside_project`, `keying_nothing`, `keying`, `touching_gone_paths`, `half`, `rekeying_half`, `rekeyed_builds` |
 | `elements` | per element: `name`, `kind`, `direct_commits` (a file of its own key changed), `rekeyed_commits` (its key changed at all), `reach` (others a change of its own re-keys), `edited_through` (`UX-2852`: the include or other file most of its direct commits changed, `path` and `commits`; `null` where its own file has at least half) |
 | `landings` | per commit that re-keyed something: `commit`, `committed`, `keyed`, `rekeyed`, `widest` (a junction or link only when the files feed nothing else) |
+| `couplings` | ties that carry a change further than the element it was made for, most builds saved first (`UX-1806`): `shape` (`shared_file`, `build_tool`, `same_source`), then `paths`, `sharers` and `widest` for a file, or `dependency`, `element` and `element_commits` for an edge; `commits`, `saved_builds` (the window replayed with that one tie cut, an upper bound), `reach` and `reach_cut` |
 | `rebuild_cost` | `classes_from` (`default`, `project.conf`), `classes` (`name`, `commits`, `rekeyed_builds`), `not_priced` (why there is no time). With `--run` also `run`, `priced_elements`, `priced_builds`, `build_us`, `causes` (the same per widest element, with its `class`), `unpriced` and `absent`; rows carry `priced_builds`, and `build_us` only where something is measured (`UX-1801`) |
 
 `--diff` carries `diff` instead: `range`, `judged`, `not_judged_reason`,

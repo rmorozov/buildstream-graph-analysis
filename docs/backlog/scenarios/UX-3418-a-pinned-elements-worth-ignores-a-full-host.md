@@ -55,33 +55,44 @@ cores), against 14.0 s now
 **The close measured** (after):
 
 ```text
-holds 100.0% of the critical path and fixing it is worth at most 4.7 s (27.6% of the build), but runs at only 0.84
-cores busy — ... before touching its sources. No wider build saves more than 4.7 s: the build took 17.2 s and its
+holds 100.0% of the critical path and fixing it is worth at most 4.8 s (28.0% of the build), but runs at only 0.84
+cores busy — ... before touching its sources. No wider build saves more than 4.8 s: the build took 17.2 s and its
 measured CPU alone holds 4 cores for 12.4 s; engine.bst taking no time would save 7.0 s. The other elements
 already use the cores, 3.38 of 4 busy over this run, so a wider build shares them
 ```
 
-`bga analyze --plane2`, under RESOURCE WAIT, before and after:
+The cap is the printed build less the printed floor, so the three figures subtract. A floor that fills the build
+(`-j1` step, the RESOURCE WAIT hint, the capacity card's step and pin fix):
 
 ```text
-... That is capacity you already have, and unlike `--builders` it cannot contend with itself.
-... That is capacity you already have; the other elements already use the cores, so a wider build shares them.
+holds 100.0% of the critical path, but runs at only 0.84 cores busy — it is waiting, not computing, and its
+native build asked for -j1. But the measured CPU already fills the cores, so a wider build is not expected to
+shorten this build
 ```
 
-Run `20261224T092707Z` (idle host, worth 9.0 s, floor allows it): the step is byte-identical.
-`analyze` and `whatif --element engine.bst` still say 7.0 s, the element taking no time.
+A `cpu_budget` under the cores the run used (3.38 over 3) was not enforced: the host's cores govern the cap. On a
+full host the finding detail, the page and `sweep` no longer call the pin free:
 
-The capacity-bound run's pin fix (`findings._capacity_fixes`, the hero and table) is held at the same bound, and
-dropped where the build already ran at its floor.
+```text
+engine.bst asked its native build for -j1; the other elements already use the cores, so a wider build shares them.
+```
 
-**Mutations** (guard: 7 tests):
+Run `20261224T092707Z` (idle host): the step is byte-identical. `analyze` and `whatif --element engine.bst` still
+say 7.0 s, the element taking no time.
+
+**Mutations** (guard: 14 tests):
 
 | mutation | red |
 |---|---|
-| cap dropped in `correlate._label_upper_bound` | 2 failed, 5 passed |
-| busy-host clause dropped | 1 failed, 6 passed |
-| cap dropped in `findings._capacity_fixes` | 1 failed, 6 passed |
-| busy wording dropped in `_plane2_capacity_hint` | 1 failed, 6 passed |
+| cap dropped in `correlate._label_upper_bound` | 2 failed |
+| busy-host clause dropped | 1 failed |
+| cap dropped in `findings._capacity_fixes` | 1 failed |
+| the at-floor branch dropped / its `notparallel` text kept | 3 failed each |
+| an unenforced budget kept | 1 failed |
+| the cap not rounded as printed | 1 failed |
+| the pin called free in the card's detail | 2 failed |
+| the card steps to `notparallel` at the floor | 1 failed |
+| the hint's floor branch dropped | 1 failed |
+| the pin called free in `sweep` | 1 failed |
 
-Not changed: the `Free capacity you already have` lines (finding detail and `report/text.py`) carry no figure and
-still print on a full host. `docs/guides/cli.md` says when the pin can contend.
+**Residual:** `analyze`'s `LB_cpu` line still divides by an unenforced budget (published, not changed here).

@@ -1571,6 +1571,7 @@ def _capacity_recommendation_finding(result: AnalysisResult) -> list[dict]:
         for constraint in recommendation['constraints']
     ]
     pinned = recommendation.get('pinned_elements') or []
+    filled = _floor_fills(result)
     if pinned:
         # Named whichever constraint binds, and the reason is the same in
         # both directions: an element pinned to `-j1` holds a builder slot
@@ -1579,12 +1580,13 @@ def _capacity_recommendation_finding(result: AnalysisResult) -> list[dict]:
         # and it is usually on the path. Either way it is capacity already
         # paid for and declined, and it beats raising anything.
         more = f" and {plural(len(pinned) - 3, 'more element')}" if len(pinned) > 3 else ""
+        names = ", ".join(pinned[:3]) + more
+        held = _pin_held_back(result)
         detail.append(
-            "    Free capacity you already have: "
-            + ", ".join(pinned[:3])
-            + more
-            + " asked its native build for -j1 — a builder slot drawing one core. "
-            "Fix that before raising anything, then re-measure."
+            f"    {names} asked its native build for -j1; {held}."
+            if held
+            else f"    Free capacity you already have: {names} asked its native build for -j1 — a builder slot drawing "
+            "one core. Fix that before raising anything, then re-measure."
         )
     if recommended > builders:
         detail.append(
@@ -1628,7 +1630,7 @@ def _capacity_recommendation_finding(result: AnalysisResult) -> list[dict]:
             },
             step=(
                 _step(f"Remove `notparallel` from {pinned[0]} or raise its job count before raising anything.")
-                if pinned
+                if pinned and not filled
                 # UX-1244: a host-core cap's step is measuring past the cap, the decision panel's builders step.
                 else _step(f"{_capacity_step(result)[1]}.", _run_command(result, 'sweep'))
                 if binding == 'host_cores'
@@ -1814,6 +1816,35 @@ def _remote_execution_findings(result: AnalysisResult) -> list[dict]:
     ]
 
 
+def _above_floor_us(result: AnalysisResult) -> Optional[int]:
+    """UX-3418: the most a change of width can take off this build; None with no CPU floor."""
+    from .correlate import above_floor_us, enforced_floor
+
+    lb_cpu_us, _ = enforced_floor(
+        getattr(result, 'floors', None) or {},
+        getattr(result, 'plane2_report', None),
+        getattr(result, 'run_context', None),
+        (getattr(result, 'plane2_capacity', None) or {}).get('cores_busy'),
+    )
+    return above_floor_us(getattr(result, 'total_duration_us', None), lb_cpu_us)
+
+
+def _floor_fills(result: AnalysisResult) -> bool:
+    """The measured CPU over the cores is the whole build."""
+    return _above_floor_us(result) == 0
+
+
+def _pin_held_back(result: AnalysisResult) -> Optional[str]:
+    """Why a `-j1` pin is not free capacity on this run: the CPU fills the build, or the host is full."""
+    from .correlate import FLOOR_FILLS
+
+    if _floor_fills(result):
+        return FLOOR_FILLS
+    if (getattr(result, 'plane2_capacity', None) or {}).get('saturated'):
+        return "the other elements already use the cores, so a wider build shares them"
+    return None
+
+
 def _plane2_capacity_hint(result: AnalysisResult, category: str) -> Optional[str]:
     """Replace the RESOURCE WAIT next step when Plane 2 contradicts it.
 
@@ -1844,16 +1875,19 @@ def _plane2_capacity_hint(result: AnalysisResult, category: str) -> Optional[str
         # `--builders` is not, and it costs nothing to reclaim.
         names = ", ".join(pinned[:3])
         lead = f"do NOT raise capacity — {measured}. " if plane2.get('saturated') and measured else ""
+        asked = f"{lead}{names} asked its native build for -j1"
+        if _floor_fills(result):
+            return f"{asked}, but {_pin_held_back(result)}."
         # UX-3418: on a full host the wider build takes cores the other elements are using.
+        held = _pin_held_back(result)
         price = (
-            "; the other elements already use the cores, so a wider build shares them."
-            if plane2.get('saturated')
-            else ", and unlike `--builders` it cannot contend with itself."
+            f"; {held}."
+            if held
+            else ". That is capacity you already have, and unlike `--builders` it cannot contend with itself."
         )
         return (
-            f"{lead}{names} asked its native build for -j1 while the rest of this "
-            f"build asked for more: remove `notparallel` or raise that element's "
-            f"job count first. That is capacity you already have{price}"
+            f"{asked} while the rest of this build asked for more: remove `notparallel` or raise that element's "
+            f"job count first{price}"
         )
     if plane2.get('saturated') and measured:
         return (
@@ -3482,10 +3516,8 @@ def _capacity_fixes(result: AnalysisResult) -> list[dict]:
     pinned = recommendation.get('pinned_elements') or []
     worth = ((getattr(result, 'slot_savings', None) or {}).get('pinned') or {}).get('saving_us') or 0
     if pinned:
-        from .correlate import above_floor_us
-
         # UX-3418: no change of width takes the build under its CPU floor.
-        most = above_floor_us(getattr(result, 'total_duration_us', None), _cpu_floor_us(result))
+        most = _above_floor_us(result)
         worth = worth if most is None else min(worth, most)
     if pinned and worth > 0:
         rest = f" and {plural(len(pinned) - 1, 'more element')}" if len(pinned) > 1 else ""

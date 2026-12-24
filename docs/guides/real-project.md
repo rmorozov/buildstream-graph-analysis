@@ -768,8 +768,8 @@ bga sweep   /tmp/run --resource PROCESS --plane2 /tmp/plane2.json
 ```
 
 With the Plane 2 report in hand, a saturated host is told not to raise
-capacity, and an element pinned to `-j1` is named first — that is
-capacity you already have, and it costs nothing to reclaim.
+capacity, and an element pinned to `-j1` is named first. With cores to
+spare that is capacity you already have; on a full host it is not.
 
 **Remote execution is two different questions, priced two different
 ways** (`UX-680`, the `remote-execution-whatif` finding). BuildStream's

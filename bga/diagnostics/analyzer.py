@@ -72,7 +72,7 @@ class BlastRadiusResult:
     """
     Blast radius analysis for an element/task (Part 25).
 
-    the elements whose cache key a change to this one moves (`compute_rekeyed`).
+    reachable_downstream_count using reverse reachability.
     """
 
     element_uid: str
@@ -81,6 +81,8 @@ class BlastRadiusResult:
     is_leaf: bool  # Whether this is a leaf element
     is_on_critical_path: bool  # Whether on observed critical path
     is_required_by_target: bool  # Whether reachable from requested targets
+    rebuild_count: int = 0  # Elements whose cache key this one's change moves (UX-3414)
+    rebuild_weighted_duration_us: int = 0  # Sum of those elements' task durations
 
     @property
     def risk_score(self) -> int:
@@ -89,7 +91,10 @@ class BlastRadiusResult:
 
 
 def order_blast_radius(
-    results: list["BlastRadiusResult"], element_durations: dict[str, int], order: Optional[dict[str, int]] = None
+    results: list["BlastRadiusResult"],
+    element_durations: dict[str, int],
+    order: Optional[dict[str, int]] = None,
+    reach: tuple[str, str] = ("downstream_weighted_duration_us", "downstream_count"),
 ) -> None:
     """Rank blast-radius results in place, with a **total** order.
 
@@ -125,11 +130,12 @@ def order_blast_radius(
     way first, two of its four mutations did not redden.
     """
     position = order or {}
-    if any(r.downstream_weighted_duration_us for r in results):
+    weighted, counted = reach
+    if any(getattr(r, weighted) for r in results):
         results.sort(
             key=lambda x: (
-                -x.downstream_weighted_duration_us,
-                -x.downstream_count,
+                -getattr(x, weighted),
+                -getattr(x, counted),
                 -x.risk_score,
                 -element_durations.get(x.element_uid, 0),
                 position.get(x.element_uid, len(position)),
@@ -139,7 +145,7 @@ def order_blast_radius(
     else:
         results.sort(
             key=lambda x: (
-                -x.downstream_count,
+                -getattr(x, counted),
                 -x.risk_score,
                 position.get(x.element_uid, len(position)),
                 x.element_uid,
@@ -255,7 +261,8 @@ class DiagnosticsResult:
 
     # Blast radius
     blast_radius: list[BlastRadiusResult] = field(default_factory=list)
-    top_blast_radius_elements: list[BlastRadiusResult] = field(default_factory=list)
+    top_blast_radius_elements: list[BlastRadiusResult] = field(default_factory=list)  # by what each rebuilds
+    top_downstream_elements: list[BlastRadiusResult] = field(default_factory=list)  # by what waits on each
 
     # Criticality probability
     criticality_probabilities: list[CriticalityProbability] = field(default_factory=list)
@@ -292,7 +299,8 @@ class DiagnosticsResult:
                 {
                     "element_uid": br.element_uid,
                     "downstream_count": br.downstream_count,
-                    "weighted_duration_us": br.downstream_weighted_duration_us,
+                    "rebuild_count": br.rebuild_count,
+                    "weighted_duration_us": br.rebuild_weighted_duration_us,
                     "is_leaf": br.is_leaf,
                     "risk_score": br.risk_score,
                 }
@@ -653,25 +661,40 @@ class DiagnosticsAnalyzer:
                 return False
         return True
 
+    def _summed_durations(self) -> dict[str, int]:
+        """Every task's duration, summed per element."""
+        element_durations: dict[str, int] = defaultdict(int)
+        for task in self.tasks:
+            elem_uid = task.task_key.element_uid
+            element_durations[elem_uid] += task.dur_us
+        return element_durations
+
+    def rank_rebuilding(self, results: list[BlastRadiusResult]) -> list[BlastRadiusResult]:
+        """Those whose change rebuilds another, by what that costs (UX-3414)."""
+        rebuilding = [r for r in results if r.rebuild_count]
+        order = element_order(self.graph) if isinstance(self.graph, Graph) else None
+        reach = ("rebuild_weighted_duration_us", "rebuild_count")
+        order_blast_radius(rebuilding, self._summed_durations(), order, reach=reach)
+        return rebuilding
+
     def compute_blast_radius(self) -> list[BlastRadiusResult]:
         """
         Compute blast radius for all elements (Part 25).
 
-        Counts and prices what a change re-keys (`compute_rekeyed`), not every element downstream.
+        Uses reverse reachability from graph analysis.
         """
         downstream_counts = self.graph_analysis.get('downstream_count', {})
 
         # Get reachable from targets from graph analysis
         reachable_from_targets = set(self.graph_analysis.get('reachable_from_targets', []))
 
-        # The re-keyed sets, computed once for the whole graph by analyze_graph (Part 41).
+        # Actual downstream element sets, already computed once for the
+        # whole graph by analyze_graph's O(N+E) reverse traversal (Part 41)
+        # - reused here rather than re-traversing per element.
+        reachable_downstream = self.graph_analysis.get('reachable_downstream', {})
         rekeyed = self.graph_analysis.get('rekeyed', {})
 
-        # Build element duration map
-        element_durations: dict[str, int] = defaultdict(int)
-        for task in self.tasks:
-            elem_uid = task.task_key.element_uid
-            element_durations[elem_uid] += task.dur_us
+        element_durations = self._summed_durations()
 
         # self.critical_path is already a set of element UIDs
         # (compute_critical_path operates on the element graph, Part
@@ -681,18 +704,22 @@ class DiagnosticsAnalyzer:
         # was structurally always False regardless of true membership.
 
         results = []
-        for elem_uid, waiting in downstream_counts.items():
-            # Weighted duration = the *actual* rebuilt elements' own durations, not an average times the count.
-            if isinstance(rekeyed, ReachabilitySets):
-                rebuilt_count = rekeyed.count(elem_uid)
-                weighted_duration = rekeyed.weighted_sum(elem_uid, element_durations)
-            else:
-                rebuilt = rekeyed.get(elem_uid, [])
-                rebuilt_count = len(rebuilt)
-                weighted_duration = sum(element_durations.get(uid, 0) for uid in rebuilt)
+        for elem_uid in downstream_counts:
+            downstream_count = downstream_counts[elem_uid]
 
-            # Leaf is scheduling: nothing waits on it, whatever it re-keys.
-            is_leaf = waiting == 0
+            # Weighted downstream duration = sum of the *actual* downstream
+            # elements' own durations, not a global average multiplied by
+            # count (two elements with the same downstream_count but very
+            # different real downstream workloads must not report the same
+            # weighted_duration).
+            if isinstance(reachable_downstream, ReachabilitySets):
+                weighted_duration = reachable_downstream.weighted_sum(elem_uid, element_durations)
+            else:
+                downstream_uids = reachable_downstream.get(elem_uid, [])
+                weighted_duration = sum(element_durations.get(uid, 0) for uid in downstream_uids)
+
+            # Check if leaf (no downstream)
+            is_leaf = downstream_count == 0
 
             # Check if on critical path
             elem_on_cp = elem_uid in self.critical_path
@@ -701,10 +728,21 @@ class DiagnosticsAnalyzer:
             # If no targets specified, assume all are required
             is_required = elem_uid in reachable_from_targets or not reachable_from_targets
 
+            # UX-3414: the rebuild half, off the same bit positions, so one set of byte tables.
+            if isinstance(rekeyed, ReachabilitySets) and isinstance(reachable_downstream, ReachabilitySets):
+                rebuild_count = rekeyed.count(elem_uid)
+                rebuild_duration = reachable_downstream.mask_sum(rekeyed.bits(elem_uid), element_durations)
+            else:
+                rebuilt = rekeyed.get(elem_uid, [])
+                rebuild_count = len(rebuilt)
+                rebuild_duration = sum(element_durations.get(uid, 0) for uid in rebuilt)
+
             results.append(
                 BlastRadiusResult(
                     element_uid=elem_uid,
-                    downstream_count=rebuilt_count,
+                    rebuild_count=rebuild_count,
+                    rebuild_weighted_duration_us=rebuild_duration,
+                    downstream_count=downstream_count,
                     downstream_weighted_duration_us=weighted_duration,
                     is_leaf=is_leaf,
                     is_on_critical_path=elem_on_cp,
@@ -1128,7 +1166,8 @@ class DiagnosticsAnalyzer:
         # Blast radius (Part 25)
         blast_results = self.compute_blast_radius()
         result.blast_radius = blast_results
-        result.top_blast_radius_elements = blast_results[:10]  # Top 10
+        result.top_downstream_elements = blast_results[:10]  # Top 10
+        result.top_blast_radius_elements = self.rank_rebuilding(blast_results)[:10]
 
         # Criticality probability (Part 26)
         crit_probs = self.compute_criticality_probability()

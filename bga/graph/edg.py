@@ -1162,7 +1162,7 @@ def analyze_graph(
     in_degree, out_degree = compute_in_out_degree(graph)
     unweighted_depth = compute_unweighted_depth(graph)
     weighted_depth = compute_weighted_depth(graph, task_durations)
-    reachable_upstream = compute_reachability(graph)[1]
+    reachable_downstream, reachable_upstream = compute_reachability(graph)
     downstream_count = compute_downstream_count(graph)
     rekeyed = compute_rekeyed(graph)
     terminals = find_terminal_elements(graph)
@@ -1182,12 +1182,15 @@ def analyze_graph(
         'out_degree': out_degree,
         'unweighted_depth': unweighted_depth,
         'weighted_depth': weighted_depth,
-        # UX-1074: the lazy views themselves, not `{k: list(v) ...}` for every element.
-        # UX-3414: what a change rebuilds is `rekeyed`; `downstream_count` is scheduling reach.
-        'rekeyed': rekeyed,
-        'rekeyed_count': {uid: rekeyed.count(uid) for uid in rekeyed},
+        # UX-1074: the two lazy views themselves, not `{k: list(v) ...}`
+        # for every element - `reachable_upstream` has no reader at all,
+        # and `reachable_downstream` (`compute_blast_radius`) decodes
+        # only the uids it actually iterates.
+        'reachable_downstream': reachable_downstream,
         'reachable_upstream': reachable_upstream,
         'downstream_count': downstream_count,
+        # UX-3414: what a change rebuilds; the two above are what waits.
+        'rekeyed': rekeyed,
         'terminal_elements': list(terminals),
         'requested_targets': list(requested_targets),
         'reachable_from_targets': list(reachable_from_targets),

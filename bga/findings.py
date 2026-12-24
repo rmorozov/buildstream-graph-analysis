@@ -421,6 +421,11 @@ def _downstream(blast_radius, uid):
     return f"{uid} ({(blast_radius.get(uid) or {}).get('downstream_count') or 0:,} downstream)"
 
 
+def _rebuilds(blast_radius, uid):
+    """UX-3414: `lib.bst (rebuilds 2)`, what a change to it re-keys."""
+    return f"{uid} (rebuilds {blast_radius[uid]['rebuild_count']:,})"
+
+
 def _finding(
     id: str,
     severity: str,
@@ -2090,8 +2095,15 @@ def _outlook_findings(result: AnalysisResult) -> list[dict]:
     return findings
 
 
+def _actionable(uids: list, blast_radius: dict) -> list:
+    """`UX-258`, `UX-683`: neither a structural kind nor declared foundation."""
+    rows = {u: blast_radius.get(u) or {} for u in uids}
+    return [u for u in uids if not rows[u].get('is_structural_kind') and not rows[u].get('is_foundation')]
+
+
 def _ranking_findings(result: AnalysisResult, chain_bound: bool) -> list[dict]:
-    """Everything the run has to say about **reach** - who depends on me.
+    """Everything the run has to say about **reach** - who depends on me,
+    and in `blast-radius-reach` what a change rebuilds (`UX-3414`).
 
     Three claims, and `UX-479` is the round that separated them, because
     one `chain_bound` gate in front of all three meant a chain-bound
@@ -2118,8 +2130,9 @@ def _ranking_findings(result: AnalysisResult, chain_bound: bool) -> list[dict]:
     `UX-65` argued for.
     """
     signals = result.signals or {}
-    top_blast_radius = signals.get('top_blast_radius') or []
-    if not top_blast_radius:
+    # UX-3414: the ranking, structure and foundation are about who waits; a result built by hand has one ranking.
+    top_downstream = getattr(result, 'downstream_ranking', None) or signals.get('top_blast_radius') or []
+    if not top_downstream:
         return []
     blast_radius = signals.get('blast_radius') or {}
     distribution = signals.get('blast_radius_distribution')
@@ -2144,16 +2157,15 @@ def _ranking_findings(result: AnalysisResult, chain_bound: bool) -> list[dict]:
     # owner's declaration is a stronger claim than a plugin-kind guess,
     # and a toolchain the project declared foundation is reported as
     # exactly that rather than folded into the kind-based sentence.
-    foundation = [u for u in top_blast_radius if (blast_radius.get(u) or {}).get('is_foundation')]
+    foundation = [u for u in top_downstream if (blast_radius.get(u) or {}).get('is_foundation')]
     structural = [
-        u for u in top_blast_radius if (blast_radius.get(u) or {}).get('is_structural_kind') and u not in foundation
-    ]
-    actionable = [
         u
-        for u in top_blast_radius
-        if not (blast_radius.get(u) or {}).get('is_structural_kind')
-        and not (blast_radius.get(u) or {}).get('is_foundation')
+        for u in top_downstream
+        if (blast_radius.get(u) or {}).get('is_structural_kind')
+        and u not in foundation
+        and (blast_radius.get(u) or {}).get('downstream_count')  # UX-3414: one nothing waits on reaches nothing
     ]
+    actionable = _actionable(top_downstream, blast_radius)
 
     # `UX-474`: rank only elements that reach something.
     #
@@ -2187,7 +2199,7 @@ def _ranking_findings(result: AnalysisResult, chain_bound: bool) -> list[dict]:
             entry = blast_radius.get(elem_uid, {})
             count = entry.get('downstream_count', 0)
             detail.append(
-                f"    {i}. {elem_uid} ({count:,} downstream elements"
+                f"    {i}. {elem_uid} ({plural(count, 'downstream element')}"
                 f"{_blast_scale(count, distribution)})"
                 f"{structural_kind_tag(entry)}"
             )
@@ -2200,7 +2212,7 @@ def _ranking_findings(result: AnalysisResult, chain_bound: bool) -> list[dict]:
             _finding(
                 'blast-radius-ranking',
                 SEVERITY_MEDIUM,
-                "Elements most worth optimizing first, by blast radius",
+                "Elements most worth optimizing first, by downstream reach",
                 detail=detail,
                 elements=list(shown),
                 # The distribution key is *absent* when there is none, not
@@ -2220,27 +2232,25 @@ def _ranking_findings(result: AnalysisResult, chain_bound: bool) -> list[dict]:
         )
 
     # `UX-479`: what a change to one of these rebuilds - the
-    # recipe-author's own question, published on either arm because it
-    # is not a ranking and does not compete with `time-concentration`
-    # for the same screen. It reads the same `reaching` list as the
-    # ranking above, so `shown` is a subset of it and `not shown` still
-    # separates the two arms exactly.
-    if reaching and not shown:
-        named = ", ".join(_downstream(blast_radius, u) for u in reaching[:BLAST_RADIUS_SHOWN])
+    # recipe-author's own question, published where the ranking is not.
+    # `UX-3414`: by what each change re-keys, so silent where none re-keys another.
+    rebuilding = _actionable(signals.get('top_blast_radius') or [], blast_radius)
+    if rebuilding and not shown:
+        named = ", ".join(_rebuilds(blast_radius, u) for u in rebuilding[:BLAST_RADIUS_SHOWN])
+        widest = blast_radius[rebuilding[0]]['rebuild_count']
         findings.append(
             _finding(
                 'blast-radius-reach',
                 SEVERITY_MEDIUM,
-                f"{(blast_radius.get(reaching[0]) or {}).get('downstream_count') or 0:,} downstream elements "
-                f"rebuild on a change to the widest-reaching element",
+                f"{plural(widest, 'element')} {'rebuilds' if widest == 1 else 'rebuild'} on a change to the widest-reaching element",
                 detail=[
                     f"    {named} — the cost of touching them is not their own duration but everything "
-                    f"downstream that has to be built again"
+                    f"that has to be built again"
                 ],
-                elements=list(reaching[:BLAST_RADIUS_SHOWN]),
+                elements=list(rebuilding[:BLAST_RADIUS_SHOWN]),
                 step=_step(
-                    f"See what a change to {reaching[0]} rebuilds before touching it.",
-                    _run_command(result, 'blast', reaching[0]),
+                    f"See what a change to {rebuilding[0]} rebuilds before touching it.",
+                    _run_command(result, 'blast', rebuilding[0]),
                 ),
             )
         )
@@ -3613,9 +3623,9 @@ def compute_headline(result: AnalysisResult, findings: Optional[list[dict]] = No
 
 
 def _graph_shape(result) -> Optional[str]:
-    """`UX-259`'s distribution, said in one line - or nothing."""
+    """`UX-259`'s distribution of what each change rebuilds, in one line - or nothing."""
     signals = getattr(result, 'signals', None) or {}
-    shape = signals.get('blast_radius_distribution')
+    shape = getattr(result, 'rebuild_distribution', signals.get('blast_radius_distribution'))
     if not shape or shape.get('is_flat'):
         return None
     median = shape['deciles']['p50']
@@ -3623,10 +3633,11 @@ def _graph_shape(result) -> Optional[str]:
     biggest = shape['max']
 
     def reach(count):
-        return "nothing" if not count else f"{count:,} others"
+        return "nothing" if not count else plural(count, "other")
 
-    half = f"Half of this graph's {shape['n']:,} elements reach {reach(median)}" + ("" if not median else " or fewer")
-    tenth = f"the top tenth reach {reach(top)}" + ("" if not top else " or more") + f", up to {biggest:,}"
+    half = f"Half of this graph's {shape['n']:,} elements rebuild {reach(median)}" + ("" if not median else " or fewer")
+    half += " when changed"
+    tenth = f"the top tenth rebuild {reach(top)}" + ("" if not top else " or more") + f", up to {biggest:,}"
     # Concentration is `max` against the top decile, not the top decile
     # against the median: in a star-shaped graph both of those are zero
     # and the first draft of this sentence called the most concentrated

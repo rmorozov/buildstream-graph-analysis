@@ -61,8 +61,8 @@ $ bga blast engine.bst <run>
 tree: [('engine.bst', 0), ('all.bst', 1)]
 ```
 
-`bga analyze` on it: `elements.downstream_count` of `engine.bst` 8 -> 1. On `20261224T092707Z`
-(no runtime edge) `analyze --diagnostics --format json` differs from the base's in 0 leaves.
+On `20261224T092707Z` (no runtime edge) `analyze --diagnostics --format json` adds `rebuild_count`
+and rewords the reach title and graph shape; no count differs from the base's.
 
 Sweep, 55 s, the guard's key model against `answer`, `compute_rekeyed`, `compute_rebuild_reach`
 (early cutoff), the tree depths and the resource table's union:
@@ -73,36 +73,53 @@ full_reach_wrong=70652 targets_with_a_consumer_not_rebuilt=57773
 shared_resource_pairs=40082 mismatches=0
 ```
 
-**Readers** of `analyze_graph`'s two keys, and of the reachability behind them:
+**Two numbers**, after the verifier's holds. "Rebuilds N" is keys moved, "downstream" is what
+waits. `rebuild_count` is new, in `elements` and in each `blast_radius` row; `downstream_count` keeps
+`ddce7e31f`'s value, so JSON consumers keep what they had. On the walk run `engine.bst` reads 8 and 1.
 
-| reader | meaning |
+| reader | says |
 |---|---|
-| diagnostics `compute_blast_radius`: count and weighted duration | rebuild, moved to `rekeyed` |
-| same, `is_leaf`; `compute_leaf_analysis` (`downstream_count`) | scheduling, kept |
-| `elements.downstream_count` (`bga/analyzer.py`) | rebuild, moved to `rekeyed_count` |
-| `reachable_downstream` (only reader was `compute_blast_radius`) | removed, `rekeyed` replaces it |
-| `blast.answer`, `cli` resource table, junction `bump_blast_elements` | rebuild, moved |
-| `elements.blast_radius` readers: findings, headline, text, correlate, page, timeline | rebuild, moved by the data |
-| `serialization_points` "waiting behind it", choke points "Waiting on it" | scheduling, kept |
-| `batching` independence, `fan_in` upstream, the page's `downstream:X` filter | scheduling, kept |
+| `bga blast` answer and tree, its resource table, junction `bump_blast_elements` | rebuild |
+| `elements.rebuild_count`, row `rebuild_count` and `weighted_duration_us` | rebuild |
+| `top_blast_radius`, `blast_radius_ranked_by` (absent when nothing rebuilds; no zero rows) | rebuild |
+| finding `blast-radius-reach`, `headline.graph_shape` | rebuild |
+| text: the ranking, `Max Blast Radius`; correlate `element_join.blast_radius`, `blast_count` | rebuild |
+| page: chapter answer, "Rebuilds if changed", the "Rebuilds" column | rebuild |
+| `elements.downstream_count`, row `downstream_count`, `is_leaf`, `risk_score` | scheduling |
+| `blast_radius_distribution`, `foundation-candidates`, `top_actions.downstream_count` | scheduling |
+| findings ranking (retitled "by downstream reach"), structural, foundation | scheduling |
+| page "N downstream", `downstream:X`; timeline args; serialization, choke points, batching | scheduling |
 
-Early cutoff and churn already counted keys; `compare` counts nothing from the graph, and its
-blast step runs `bga blast`.
+Early cutoff and churn already counted keys; `compare`'s blast step runs `bga blast`.
+Where no change rebuilds another, the ranking, reach finding, graph shape and `Max Blast Radius`
+are absent and the text and chapter say so once. "measured no durations" needs a run with none.
 
-**Mutations**, against `tests/unit/test_a_blast_is_what_the_cache_keys_say.py` (5 tests):
+**Against base** on 600 random graphs, 331 with runtime edges: `downstream_count`, row
+`downstream_count`, `risk_score`, `is_leaf`, the distribution and `top_actions` differ on 0.
+
+**Junction walk**, base then head: `compute_by_junction` on 16,000 elements 0.03 s, 0.04 s (first
+commit: 79 s); `analyze --diagnostics` on 4,002: 8.5-11.8 s and 97 MB, 9.0-10.2 s and 99-100 MB.
+
+**Mutations**, against `tests/unit/test_a_blast_is_what_the_cache_keys_say.py` (10 tests, 2.6 s):
 
 | mutation | red |
 |---|---|
-| `compute_reachability` back in `answer` | 3 failed |
-| the same in the resource table | 1 failed |
-| depth tree cut at a runtime-only element | 2 failed |
-| the same in `analyze_graph`'s `rekeyed` | 1 failed |
-| `elements.downstream_count` back to scheduling reach | 1 failed |
-| junction bump over every edge | 1 failed |
-| `is_leaf` from the rebuilt count | 1 failed (green until `data.bst` joined the fixture) |
+| reachability back in `answer`, the resource table or `rekeyed`; tree cut at a runtime-only one | 1-3 failed |
+| a structural element nothing waits on is named | 1 failed |
+| zero rows in `top_blast_radius`; `Max Blast Radius: 0`; the "nothing rebuilds" sentence gone | 1-2 failed |
+| "measured no durations" on a timed run; a text row says downstream | 1 failed |
+| chapter reads `downstream_count`, or loses its zero sentence | 1-2 failed |
+| reach finding names `downstream_count`; ranking uses the rebuild order; "1 downstream elements" | 1-2 failed |
+| junction bump over every edge; bump builds the closure; weight over all downstream | 1-2 failed |
+| `risk_score`, `is_leaf`, either `downstream_count` from the rebuild count | 1-2 failed |
 
-Reverted: 5 passed.
+Reverted: 10 passed. A second rebuild filter in the reach finding stayed green, being dead; removed.
 
-**Deviation:** `bga/analyzer.py`, `bga/junction_rollup.py`, `bga/sources.py`, `bga/report/text.py`,
-spec 32.7.6 and the fixing guide's quoted Part 32 range were not declared; `bga/findings.py` was declared and needed no edit. Spec Part 25
-still says reverse reachability: it is read-only, so 32.7.6 records the reading.
+**Deviation:** beyond the declared files: `analyzer.py`, `junction_rollup.py`, `sources.py`,
+`correlate.py` (it reads a rebuild count), `provenance.py`, `ingest/models.py`, `report/`, four viewer
+modules, `bga_timeline.py`, guides, README line count, spec 32.7.6, a Verification Log entry, two golden
+JSON files, `quality_reference.json` (12 files grew), and tests that pinned the old wording or fakes;
+the report size budgets in `test_the_invariants_hold_for_any_shape.py` (the map and rows add
+3,073 B at 52 elements, 9,913 B at 163: 3.6%);
+`topologies.blast_radius_disagrees_with_horizon` gained a `tail.bst` so `heavy` is still ranked.
+Spec Part 25 still says reverse reachability: it is read-only, so 32.7.6 records the reading.

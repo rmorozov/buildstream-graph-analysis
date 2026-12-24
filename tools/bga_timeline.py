@@ -232,7 +232,7 @@ PLANE1_ANNOTATIONS = (
         "build's finish time. The set every finding in the "
         "report is ranked against",
     ),
-    ("downstream_count", "how many elements rebuild when this one changes - its blast radius in elements"),
+    ("downstream_count", "how many elements sit downstream of this one and wait on it"),
     # `UX-469`: **which queue** the task occupied. `attribution`'s
     # `resource_wait_us` is "time work was ready and the capacity to run
     # it was not free" over the whole build, and the report cannot say

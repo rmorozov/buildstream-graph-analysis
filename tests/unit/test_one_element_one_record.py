@@ -212,6 +212,7 @@ class TestTheSchemaDeclaresTheKey:
             "element_durations",
             "slack",
             "downstream_count",
+            "rebuild_count",
             "unweighted_depth",
             "blast_radius",
             "criticality_probability",
@@ -296,7 +297,7 @@ class TestTheDenormalisedColumns:
         node = schemas._ANALYZE_HINTS["element_join"]
         fields = node["items"]["properties"]
         # `UX-1159`: named by its words, not its key.
-        assert "downstream count" in fields["blast_radius"]["description"], (
+        assert "rebuild count" in fields["blast_radius"]["description"], (
             "the join's `blast_radius` is an int where the map's is a record, and nothing says the two are related"
         )
         assert "observed-critical" in (fields["on_critical_path"].get("description") or ""), (

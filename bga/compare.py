@@ -681,6 +681,13 @@ def gate_rule_line(comparison, failed: bool = True) -> str:
     return "the gate reads the total alone unless --discount-shift is passed"
 
 
+def _project_unchanged(comparison) -> bool:
+    """`UX-3416`: every timed element kept its key, the settings match, and neither run built an element alone."""
+    counts = (comparison.element_deltas or {}).get('counts') or {}
+    alone = counts.get('appeared') or counts.get('disappeared')
+    return (comparison.shift_discount or {}).get('withheld') == 'nothing-rekeyed' and not alone
+
+
 def shift_share_line(comparison) -> Optional[str]:
     """On one host class: the part of an improved or regressed total that the slowest elements share, not taken out."""
     shift = comparison.shift_discount or {}
@@ -693,7 +700,8 @@ def shift_share_line(comparison) -> Optional[str]:
         return None
     why = _shift.undecided(shift)
     if not (ratio and baseline_total and delta) or abs(ratio - 1) * 100 < _SIGNIFICANCE_PCT:
-        return why if shift['judges_gate'] or shift['withheld'] == 'machine-still' else None
+        said = shift['judges_gate'] or shift['withheld'] == 'machine-still' or _project_unchanged(comparison)
+        return why if said else None
     return (
         f"the slowest elements share a {(ratio - 1) * 100:+.1f}% shift of the total's {delta / baseline_total * 100:+.1f}%: "
         f"the machine, or a change that reaches them all ({why})"

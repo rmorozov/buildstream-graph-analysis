@@ -3845,6 +3845,34 @@ def unpaired_note(project: str, mode: str, before_stamp: str) -> Optional[str]:
     return f"the stored run {unread} cannot be read" if unread else None
 
 
+def _band_holds(project: str, runs: list) -> bool:
+    """`UX-3416`: whether `compare @prev @last --band-from-class` draws a band from this store and refuses nothing.
+
+    Read on the newest two as they stand, so it holds after the next capture too."""
+    from . import run_store
+    from .compare import DEFAULT_BAND_WINDOW, MIN_BASELINE_RUNS
+
+    if len(runs) < MIN_BASELINE_RUNS + 2:
+        return False
+    root = run_store.runs_dir(project)
+    last, prev = (os.path.join(root, stamp, run_store.RUN_SUBDIR) for stamp in (runs[-1][0], runs[-2][0]))
+    declared, host = run_store.declared_class(last), run_store.declared_host(last)
+
+    def members(exclude: tuple) -> list:
+        return run_store.runs_of_class(project, declared, DEFAULT_BAND_WINDOW, exclude=exclude, host=host)[0]
+
+    if len(members((last, prev))) < MIN_BASELINE_RUNS:
+        return False
+    facts, mode = dict(runs), getattr(runs[-1][1], 'run_mode', None)
+    for run in members((last,)):
+        theirs = facts.get(os.path.basename(os.path.dirname(run)))
+        if theirs is None or theirs.incomplete_reason:
+            return False
+        if not {None, 'unknown'} & {mode, theirs.run_mode} and theirs.run_mode != mode:
+            return False
+    return True
+
+
 def _compare_step(project: str) -> Optional[dict]:
     """The `compare` to run once the store holds the next capture, or `None` where none would be a verdict."""
     from . import producer
@@ -3860,10 +3888,16 @@ def _compare_step(project: str) -> Optional[dict]:
     if why is None:
         if moved:
             return None
+        band = _band_holds(project, runs)
+        judged = (
+            "judged against the noise of this store's earlier runs"
+            if band
+            else "two runs are judged on a fixed 1%; three more runs of one build would measure the noise"
+        )
         return {
             'id': 'compare-with-the-run-before',
-            'reason': f"Whether it helped, judged against this store's noise — run it in {project}.",
-            'argv': ['bga', 'compare', '@prev', '@last'],
+            'reason': f"Whether it helped, {judged} — run it in {project}.",
+            'argv': ['bga', 'compare', '@prev', '@last', *(['--band-from-class'] if band else [])],
             'follows_from': 'run_instance.run_dir',
         }
     last = runs[-1]

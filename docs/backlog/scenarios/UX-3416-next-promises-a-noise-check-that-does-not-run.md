@@ -39,3 +39,44 @@ Changing the 1%. Reading a band from the store without being asked.
 ## Acceptance Test
 
 With two runs the step names the fixed 1%; with enough it runs the band and the printed command exits without a refusal; two builds of one project print the unchanged-project line.
+
+## Outcome
+
+Gap measured, at `ddce7e31f`: `Next:` read `Whether it helped, judged against this store's noise` over `bga compare @prev @last`,
+which reads no store. On the walk's runs, unchanged builds:
+
+```text
+092707Z 092820Z   IMPROVED  -1.6%    (nothing under the verdict)
+092820Z 092859Z   REGRESSED +4.5%    (nothing under the verdict)
+```
+
+Close measured, same pairs, and `_compare_step` over 2, 3 and 6 of the walk's runs:
+
+```text
+IMPROVED / REGRESSED, and under each: every timed element kept its cache key, so it is the machine or a setting, not the project
+2, 3   bga compare @prev @last                    two runs are judged on a fixed 1%; three more runs of one build would measure the noise
+6      bga compare @prev @last --band-from-class  judged against the noise of this store's earlier runs
+```
+
+Mutation (guard: 18 tests):
+
+| mutation | result |
+|---|---|
+| the old sentence | 7 failed |
+| the unchanged-project line dropped | 2 failed |
+| the band passed whatever the store holds | 7 failed |
+| the newest but one counted as a member | 2 failed |
+| an incomplete member taken | 1 failed |
+| a member of another run mode taken | 1 failed |
+| the host not read | 1 failed |
+| an added element ignored by the unchanged line | 1 failed |
+
+Deviation:
+
+- "Enough" is five runs, not the three `--band-from-class` needs: the band excludes both runs compared, and the printed
+  command has to pass as the store stands and after the next capture. An incomplete member also withholds the flag.
+- The unchanged line is withheld where either run built an element alone: an added element keeps every other key, and
+  `not the project` would be false.
+- It follows `withheld == nothing-rekeyed`, so under `--discount-shift=always` or `never`, or across hosts, that mode's
+  own line stands.
+- `docs/guides/viewer.md` quotes the new sentence (outside the declared files).

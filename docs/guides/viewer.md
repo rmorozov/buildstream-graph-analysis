@@ -214,7 +214,7 @@ Next:
     bga blast layer02/mod001.bst @20260303T091500Z
   Make the change, then capture it again — run it in /tmp/bga-demo.
     bga snapshot -- bst build all.bst
-  Whether it helped, judged against this store's noise — run it in /tmp/bga-demo.
+  Whether it helped, two runs are judged on a fixed 1%; three more runs of one build would measure the noise — run it in /tmp/bga-demo.
     bga compare @prev @last
 ```
 

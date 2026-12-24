@@ -17,6 +17,18 @@ UX-3182's Proof, round 297, 2026-12-24. BuildStream 2.8.2, recc 1.4.7, a contain
   mkdir BASE; git archive 0f4af8215 | tar x -C BASE
   python3 docs/audits/data/round-297-recc/farm/off.py OUT BASE
 
-3. The mutations, in a copy of the tree -> mutations.txt
+3. What bst keeps of a failed element, and a farm's casd ended in the middle of a compile -> faults.txt
+
+  python3 docs/audits/data/round-297-recc/farm/faults.py OUT fault shared own noflag TERM KILL
+
+   an element's line: how it ended, its state in `bst show` after the build, what bst said of it. `failed` is a failure the cache keeps
+   link            its RECC_LINK=1 did not go to the farm, so it did not fail
+   nodir           fails under plain gcc; recc makes the directory
+
+4. Compiles that fall back as a farm stops, on an idle host -> forgive.txt; at 34562a454 the same three read 16, 12 and 13 compilers here
+
+  for a in "24 0.5 60 1" "24 0.5 60 1 psi" "8 2 60 3"; do python3 docs/audits/data/round-297-recc/farm/forgive.py $a; done
+
+5. The mutations, in a copy of the tree -> mutations.txt
 
   mkdir COPY; git ls-files | grep -v '^examples/' | tar cf - -T - | tar xf - -C COPY; M=COPY python3 docs/audits/data/round-297-recc/farm/mutate.py

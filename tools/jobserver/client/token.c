@@ -347,14 +347,14 @@ static pid_t reap(pid_t who, int options, int *status)
 {
     siginfo_t si;
     memset(&si, 0, sizeof si);
-    struct rusage used;
-    memset(&used, 0, sizeof used);
-    /* the raw call, for the rusage that glibc's waitid leaves out */
-    if (syscall(SYS_waitid, who ? P_PID : P_ALL, who, &si, WEXITED | WNOWAIT | options, &used) != 0) {
+    long used[36] = {0}; /* the raw call, for the rusage glibc's waitid leaves out: the kernel's own, two pairs of longs */
+    const int maxrss = 4; /* and then this; libc's struct is another one on 32 bits with a 64-bit time_t */
+    if (syscall(SYS_waitid, who ? P_PID : P_ALL, who, &si, WEXITED | WNOWAIT | options, used) != 0) {
         if (errno == EINTR || errno == ECHILD)
             return -1;
+        struct rusage peak;
         pid_t done; /* a filter refuses waitid: reap by wait4 as before UX-1864, the END with no start */
-        while ((done = wait4(who ? who : -1, status, options, &used)) < 0 && errno == EINTR)
+        while ((done = wait4(who ? who : -1, status, options, &peak)) < 0 && errno == EINTR)
             ;
         if (done > 0) {
             char how[32];
@@ -362,7 +362,7 @@ static pid_t reap(pid_t who, int options, int *status)
                 snprintf(how, sizeof how, "signal:%d", WTERMSIG(*status));
             else
                 snprintf(how, sizeof how, "%d", WIFEXITED(*status) ? WEXITSTATUS(*status) : -1);
-            trace_end(done, getpid(), 0, used.ru_maxrss, "reap", how);
+            trace_end(done, getpid(), 0, peak.ru_maxrss, "reap", how);
         }
         return done;
     }
@@ -375,7 +375,7 @@ static pid_t reap(pid_t who, int options, int *status)
             snprintf(how, sizeof how, "signal:%d", si.si_status);
         else
             snprintf(how, sizeof how, "%d", si.si_code == CLD_EXITED ? si.si_status : -1);
-        trace_end(si.si_pid, getpid(), child_start(si.si_pid), used.ru_maxrss, "reap", how);
+        trace_end(si.si_pid, getpid(), child_start(si.si_pid), used[maxrss], "reap", how);
     }
     while (waitpid(si.si_pid, status, 0) < 0)
         if (errno != EINTR)
@@ -2146,6 +2146,9 @@ static int recc_has(const char *recc, const char *name)
     return recc_conf("./recc/recc.conf", name, on);
 }
 
+#define LENDER_MS 3000  /* an `a` comes within its 100 ms tick */
+#define CANCEL_MS 2000  /* recc's own call to CancelOperation */
+
 /* The lender's socket, or -1: no wait, so a full queue or a lender that is gone is "no loan". */
 static int lender_connect(void)
 {
@@ -2170,27 +2173,36 @@ static int lender_say(int s, char what)
     return s >= 0 && send(s, said, (size_t)n, MSG_NOSIGNAL) == n ? 0 : -1;
 }
 
-/* The hand-back: the next make job may start only once this returns. End of file, an error or any byte is an answer;
- * a signal is not waited out, the lender is owed the token. */
+/* The hand-back: the next make job may start only once this returns. End of file, an error or any byte but `a` is an
+ * answer. `a` says the lender heard this client: with none in LENDER_MS there is no loan to wait for. A signal is not
+ * waited out, the lender is owed the token. */
 static int lender_settle(int s, const sigset_t *catch, int sigfd)
 {
-    char c;
+    char c = 0;
+    int heard = 0;
+    int64_t end = mono_ms() + LENDER_MS;
     if (lender_say(s, 'R') != 0)
         return 0;
-    for (;;) {
+    while (heard || mono_ms() < end) {
         struct pollfd p[2] = {{s, POLLIN, 0}, {sigfd, POLLIN, 0}};
-        if (poll(p, sigfd >= 0 ? 2 : 1, sigfd >= 0 ? -1 : 100) < 0 && errno != EINTR)
+        if (poll(p, sigfd >= 0 ? 2 : 1, heard && sigfd >= 0 ? -1 : 100) < 0 && errno != EINTR)
             return 0;
         int sig = pending(catch);
         if (sig)
             return sig;
-        if (p[0].revents && !(recv(s, &c, 1, 0) < 0 && (errno == EAGAIN || errno == EINTR)))
-            return 0;
+        if (p[0].revents && !(recv(s, &c, 1, 0) < 0 && (errno == EAGAIN || errno == EINTR))) {
+            if (c != 'a')
+                return 0;
+            heard = 1;
+            c = 0;
+        }
     }
+    return 0;
 }
 
 /* `lend -- RECC CC ...`: recc writes a byte to a private pipe as its Execute() starts, and this asks for a loan; it
- * leaves the byte, which recc reads back when Execute() ends. A signal ends this at once and recc with it. */
+ * leaves the byte, which recc reads back when Execute() ends. A signal goes to recc, which cancels its call, and this ends
+ * as recc does; past CANCEL_MS it ends of the signal, and recc with it. Neither waits for the token: it is owed. */
 static int lend_main(int argc, char **argv, const sigset_t *catch, const sigset_t *old, const struct sigaction *chld)
 {
     if (argc < 5 || strcmp(argv[2], "--") != 0)
@@ -2223,12 +2235,19 @@ static int lend_main(int argc, char **argv, const sigset_t *catch, const sigset_
         fprintf(stderr, "bga: recc: cannot run %s: %s\n", cmd[0], strerror(errno));
         _exit(127);
     }
-    int lent = -1, asks = child > 0;
+    int lent = -1, asks = child > 0, ends = 0;
+    int64_t until = 0;
     while (child > 0) {
         struct pollfd p[2] = {{sigfd, POLLIN, 0}, {slot[0], POLLIN, 0}};
-        poll(p, asks ? 2 : 1, sigfd >= 0 ? -1 : 100);
-        if ((sig = pending(catch)) != 0)
-            reraise(sig); /* PDEATHSIG ends recc; the lender reads this connection's end */
+        poll(p, asks ? 2 : 1, sigfd >= 0 && !ends ? -1 : 100);
+        if ((sig = pending(catch)) != 0) {
+            kill(child, sig);
+            until = ends ? until : mono_ms() + CANCEL_MS;
+            ends = sig;
+            asks = 0;
+        }
+        if (ends && mono_ms() >= until)
+            reraise(ends); /* PDEATHSIG ends recc; the lender reads this connection's end */
         if (asks && p[1].revents) {
             asks = 0;
             if ((lent = lender_connect()) >= 0 && lender_say(lent, 'L') != 0) {
@@ -2248,14 +2267,16 @@ static int lend_main(int argc, char **argv, const sigset_t *catch, const sigset_
         say("bga: recc: cannot fork: %s\n", strerror(errno));
         return 126;
     }
-    int code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
-    int failed = code == 101 || code == 102; /* recc's own two: the farm, not the compiler */
+    int died = WIFSIGNALED(status) ? WTERMSIG(status) : 0, code = WEXITSTATUS(status);
+    int failed = !died && !ends && (code == 101 || code == 102); /* recc's own two: the farm, not the compiler */
     if (failed && !fallback) {
         lent = lent >= 0 ? lent : lender_connect();
         lender_say(lent, 'F');
     }
-    if (lent >= 0 && (sig = lender_settle(lent, catch, sigfd)) != 0)
+    if (lent >= 0 && !ends && (sig = lender_settle(lent, catch, sigfd)) != 0)
         reraise(sig);
+    if (died)
+        reraise(died);
     if (failed && fallback) {
         restore(old, chld);
         execvp(cmd[1], cmd + 1);

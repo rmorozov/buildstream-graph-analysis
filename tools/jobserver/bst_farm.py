@@ -5,7 +5,8 @@ both an execution-service and an action-cache-service one byte goes to bga's len
 `Element.__sandbox`: `allow_remote=False` for an element the local sandbox can build; one it cannot goes whole, as in stock
 bst. `SandboxBuildBoxRun._execute_action`: before an element with a `remote-apis-socket` runs, each tree a compile will
 name as its root is walked against the farm, and casd uploads what the farm lacks as it answers (stock bst sends it
-only for a whole element). A farm's fault is raised as `SandboxError`, which bst never caches as the element's failure.
+only for a whole element). Whatever fails such an element is raised as `SandboxError`, which bst never caches: a sandbox's
+own word is not enough to tell the farm's fault from the element's.
 
 bst's own interpreter loads this file by path (`bst_patch.py`), stdlib only, Python 3.10, with the flag alone: a moved
 source here refuses no build without a farm. The module body is imports and definitions.
@@ -88,7 +89,7 @@ def _size(path):
 
 
 def faulted(path, since, element):
-    """Whether a client of `element` said, past `since` in the ledger, that the farm failed its compile."""
+    """Whether a client of `element` said, past `since` in the ledger, that the farm failed its compile. For words only."""
     try:
         with open(path, "rb") as handle:
             handle.seek(since)
@@ -121,6 +122,7 @@ class Farm:
     def __init__(self, consent, vault, ledger):
         self.consent, self.socket, self.ledger = consent, os.path.join(os.path.dirname(vault), SOCKET), ledger
         self.asked = False
+        self.said: set = set()
 
     @staticmethod
     def of(context):
@@ -149,10 +151,20 @@ class Farm:
         while not os.path.exists(self.socket) and time.monotonic() < end:
             time.sleep(0.02)
 
-    def built(self, element, why):
-        """Where `element` is built, for the report: here, or whole on the farm and `why`."""
-        row = {"event": "farm_whole", "why": why} if why else {"event": "farm_here"}
-        _append_row(self.ledger, row | {"element": element, "t": time.time()})
+    def whole(self, element, why):
+        _append_row(self.ledger, {"event": "farm_whole", "why": why, "element": element, "t": time.time()})
+
+    def here(self, element, root):
+        """`element` runs a command here; `root` is what its clients call it in their own rows. Once a pair."""
+        if (element, root) not in self.said:
+            self.said.add((element, root))
+            _append_row(self.ledger, {"event": "farm_here", "element": element, "root": root, "t": time.time()})
+
+    def failed(self, since, directory):
+        """What bst says of a failed element: stock's own words, then why nothing is kept of it."""
+        if faulted(self.ledger, since, element_of(directory)):
+            return f"Command failed; a compile sent to the farm failed under build root /{directory.strip('/')}"
+        return "Command failed; not kept in the cache, because this build's compiles go to a farm"
 
 
 def _refused(context, config, runner, unavailable):
@@ -185,6 +197,7 @@ def install(consent, vault, ledger):
     context_type = importlib.import_module("buildstream._context").Context
     runner = importlib.import_module("buildstream.sandbox._sandboxbuildboxrun").SandboxBuildBoxRun
     errors = importlib.import_module("buildstream._exceptions")
+    interactive = importlib.import_module("buildstream.sandbox.sandbox")._SandboxFlags.INTERACTIVE
     messages = importlib.import_module("buildstream._protos.build.bazel.remote.execution.v2.remote_execution_pb2")
     stock_remotes, stock_sandbox = context_type.initialize_remotes, element._Element__sandbox
     stock_execute = runner._execute_action
@@ -200,25 +213,28 @@ def install(consent, vault, ledger):
         if allow_remote and farm.of(context):
             why = _refused(context, config, runner, errors.SandboxUnavailableError)
             allow_remote = why is not None
-            if self.BST_RUN_COMMANDS:
-                farm.built(self.name, why)
+            if why and self.BST_RUN_COMMANDS:
+                farm.whole(self._get_full_name(), why)
         return stock_sandbox(self, stdout=stdout, stderr=stderr, config=config, allow_remote=allow_remote)
 
     @functools.wraps(stock_execute)
     def execute(self, action, flags):
         context = self._get_context()
-        if not (farm.of(context) and self.re_remote and self._get_config().remote_apis_socket_path):
+        if not (farm.of(context) and self.re_remote):
             return stock_execute(self, action, flags)
         cas = context.get_cascache()
         with open(cas.objpath(action.command_digest), "rb") as handle:
             command = messages.Command.FromString(handle.read())
+        farm.here(self._get_element_name(), element_of(command.working_directory))
+        if not self._get_config().remote_apis_socket_path:
+            return stock_execute(self, action, flags)
         named = trees((variable.name, variable.value) for variable in command.environment_variables)
         digests = [messages.Digest(hash=hashed, size_bytes=size) for hashed, size in named]
         send_trees(cas, self.re_remote, digests, errors.SandboxError)
         since = _size(ledger)
         result = stock_execute(self, action, flags)
-        if result.exit_code and faulted(ledger, since, element_of(command.working_directory)):
-            raise errors.SandboxError("The farm failed a compile of this element; it is not the element's own failure")
+        if result.exit_code and not flags & interactive:
+            raise errors.SandboxError(farm.failed(since, command.working_directory))
         return result
 
     context_type.initialize_remotes = initialize_remotes

@@ -14,9 +14,11 @@ L = "tools/jobserver/lender.py"
 F = "tools/jobserver/bst_farm.py"
 C = "tools/jobserver/controller.py"
 K = "tools/jobserver/client/token.c"
+B = "tools/jobserver/bst_patch.py"
+TR = "tools/bst_native_build_tracer.py"
 
 
-def sub(a, b):
+def sub(a, b=""):
     def f(s):
         assert s.count(a) == 1, (a, s.count(a))
         return s.replace(a, b)
@@ -69,7 +71,11 @@ muts = [
             "            if",
         ),
     ),
-    ("nothing forgiven", L, sub("if self._idle >= IDLE_TICKS:", "if False:")),
+    (
+        "nothing forgiven",
+        L,
+        sub("            if self._back and self._idle >=", "            if False and self._idle >="),
+    ),
     ("extra never taken back", L, sub("if self.extra and unread and", "if False and unread and")),
     ("a loan left out of the surplus", L, sub("return len(self._out) + self.extra", "return self.extra")),
     ("extra left out of the surplus", L, sub("return len(self._out) + self.extra", "return len(self._out)")),
@@ -83,12 +89,16 @@ muts = [
         "a farm error raised as the element's",
         F,
         sub(
-            "            raise errors.SandboxError(\"The farm failed",
-            "            return result\n            raise errors.SandboxError(\"The farm failed",
+            "            raise errors.SandboxError(farm.failed",
+            "            return result\n            raise errors.SandboxError(farm.failed",
         ),
     ),
     ("a missing tree raised as nothing", F, sub("        if missing:", "        if False:")),
-    ("forgiven on a busy host", L, sub("unread == 0 and idle else 0", "unread == 0 else 0")),
+    (
+        "forgiven on a busy host",
+        L,
+        sub("unread == 0 and idle and not scarce() else 0", "unread == 0 and not scarce() else 0"),
+    ),
     (
         "a farm token kept until the payment",
         L,
@@ -105,6 +115,156 @@ muts = [
         "tools/native_trace/bwrap_shim.py",
         sub("or not recc or not os.path.exists(socket)", "or not recc"),
     ),
+    ("the farm not handed to the pool", TR, sub("                farm=jobserver_farm,  # UX-3182\n")),
+    ("the flag not handed to the build", TR, sub("                jobserver_farm=args.jobserver_farm,\n")),
+    ("the farm's hooks not installed", B, sub("        if route is not None:\n", "        if False:\n")),
+    ("the farm's line not said", TR, sub('                say_farm(report["jobserver_pool"])  # UX-3182\n')),
+    (
+        "the newest loan paid first",
+        L,
+        sub("self._finish(self._back[0], paid_by", "self._finish(self._back[-1], paid_by"),
+    ),
+    (
+        "the owed paid before those who wait",
+        L,
+        sub(
+            "[*(waits for waits in self._back if waits is not loan), loan]",
+            "[loan, *(waits for waits in self._back if waits is not loan)]",
+        ),
+    ),
+    ("forgiven after one tick", L, sub("IDLE_TICKS = 2", "IDLE_TICKS = 1")),
+    (
+        "the idle ticks kept past a forgiveness",
+        L,
+        sub("self._idle, self.let_go = 0, self.let_go + 1", "self.let_go += 1"),
+    ),
+    ("each let go as soon as the first", L, sub("IDLE_LONGER = (1, 8, 64)", "IDLE_LONGER = (1, 1, 1)")),
+    ("what the dead owe not forgiven", L, sub("            if self._idle >= IDLE_TICKS:\n", "            if False:\n")),
+    (
+        "what the dead owe counted as let go",
+        L,
+        sub(
+            "        self.extra += forgiven\n",
+            "        self.extra += forgiven\n        self.let_go += forgiven and loan.fd is None\n",
+        ),
+    ),
+    (
+        "forgiven under memory pressure",
+        C,
+        sub("lambda: psi_mem_over or self._no_memory()", "lambda: self._no_memory()"),
+    ),
+    (
+        "forgiven with no memory for one more",
+        C,
+        sub("lambda: psi_mem_over or self._no_memory()", "lambda: psi_mem_over"),
+    ),
+    (
+        "extra taken back while a loan waits",
+        L,
+        sub("if self.extra and unread and not self._back and", "if self.extra and unread and"),
+    ),
+    (
+        "an ask handed back stays queued",
+        L,
+        sub(
+            "                self._want = [ask for ask in self._want if ask[0] != fd]\n                self._answer",
+            "                self._answer",
+        ),
+    ),
+    (
+        "nothing settled at the stop",
+        C,
+        sub("            self._lending(\"settle\")  # after the audit: a dead relay's refund can be a lent token\n"),
+    ),
+    (
+        "a stop that does not wait for the lender",
+        C,
+        sub('self.stopped = self._lending("ended", 2 * _STOP_GRACE_S) is not False and self.stopped', "pass"),
+    ),
+    (
+        "the lender's thread owns no descriptor",
+        "tools/jobserver/shutdown.py",
+        sub('"_audit_thread", "_lend_thread")', '"_audit_thread")'),
+    ),
+    (
+        "loans left out of _cut_short",
+        "tools/jobserver/_io.py",
+        sub('row["pool"] + row.get("loans", 0) + row.get("extra", 0) -', 'row["pool"] -'),
+    ),
+    (
+        "loans left out of _unseen",
+        C,
+        sub("unseen = self.pool + sum(self._lent_out().values()) -", "unseen = self.pool -"),
+    ),
+    (
+        "a refused last row unsaid",
+        L,
+        sub("            self.unread = \"the ledger refused a loan's last row\"", "            pass"),
+    ),
+    ("a failed lender may balance", C, sub("if self.lender is not None and self.lender.unread:", "if False:")),
+    ("the hook without a remote", F, sub("if not (farm.of(context) and self.re_remote):", "if not farm.of(context):")),
+    ("no wait for the socket", F, sub("while not os.path.exists(self.socket) and time", "while False and time")),
+    ("a shell's exit raised", F, sub("if result.exit_code and not flags & interactive:", "if result.exit_code:")),
+    (
+        "the build root not said",
+        F,
+        sub(
+            "farm.here(self._get_element_name(), element_of(command.working_directory))",
+            'farm.here(self._get_element_name(), "a.bst")',
+        ),
+    ),
+    (
+        "lent nothing by the element's name",
+        "tools/jobserver/ledger.py",
+        sub("if not roots & lent)", "if element not in lent)"),
+    ),
+    (
+        "no reserve descriptor",
+        L,
+        sub(
+            "        if error.errno in (errno.EMFILE, errno.ENFILE):\n            self._release()",
+            "        if False:\n            self._release()",
+        ),
+    ),
+    (
+        "the reserve spent once",
+        L,
+        sub(
+            "                self._reserve = os.open(self.directory, os.O_PATH | os.O_CLOEXEC)\n        if",
+            "                pass\n        if",
+        ),
+    ),
+    ("no word that a client is heard", K, sub("while (heard || mono_ms() < end)", "while (1)")),
+    ("a fault a message", L, sub(' and fd not in self._faulted:', ':')),
+    (
+        "a socket that cannot open ends the tick",
+        L,
+        sub("            self._fail(error)\n            return\n", "            raise\n"),
+    ),
+    (
+        "no PDEATHSIG",
+        K,
+        sub(
+            "        prctl(PR_SET_PDEATHSIG, SIGKILL);\n        if (getppid() != me)\n            _exit(127);\n        int fd = fcntl(slot[1]",
+            "        int fd = fcntl(slot[1]",
+        ),
+    ),
+    ("a signal kept from recc", K, sub("            kill(child, sig);\n            until", "            until")),
+    ("a signalled recc waited for without end", K, sub("if (ends && mono_ms() >= until)", "if (0)")),
+    (
+        "recc's death by a signal as a status",
+        K,
+        sub("    if (died)\n        reraise(died);\n", "    if (died)\n        return 128 + died;\n"),
+    ),
+    (
+        "RECC_CONFIG_DIRECTORY that only switches on",
+        K,
+        sub(
+            'if (dir && *dir && snprintf(path, sizeof path, "%s/recc.conf", dir)',
+            'if (!on && dir && *dir && snprintf(path, sizeof path, "%s/recc.conf", dir)',
+        ),
+    ),
+    ("the install's own recc.conf unread", K, sub("if (slash && snprintf", "if (0 && slash && snprintf")),
 ]
 only = sys.argv[1:]
 for name, path, f in muts:

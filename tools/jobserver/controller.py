@@ -560,7 +560,9 @@ class PoolController:
         if self.memory_gate is not None:
             self.memory_gate.lacks_builds = False
         self._age_quiet(psi_mem_over)
-        self._lending("tick", busy_cores, self.capacity)  # before the pool's own move
+        self._lending(
+            "tick", busy_cores, self.capacity, lambda: psi_mem_over or self._no_memory()
+        )  # before the pool's own move
         spent = self._read_back()
         booked = self._spent(spent) if spent is not None else None
         self.own, self.target = self._own()  # after the booking
@@ -678,6 +680,11 @@ class PoolController:
             return
         with self.lender.lock:
             yield self.lender.beyond()
+
+    def _no_memory(self) -> bool:
+        """UX-3182: one more job does not fit now. Not `_scarce`: that outlives its shortage, and a deadlock with it."""
+        withheld = self.gate_memory.withhold(self.pool) if self.gate_memory else None
+        return withheld is not None and withheld[0] == "rss_over"
 
     def _lending(self, step: str, *args):
         """UX-3182: a step of the lender's; None without a farm."""

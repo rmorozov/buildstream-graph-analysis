@@ -1,0 +1,3 @@
+24 0.5 60 1 {"compilers here": 5, "burning": 5, "extra": 1, "let go": 1, "s": 36.1, "rc": 0}
+24 0.5 60 1 psi {"compilers here": 3, "burning": 3, "extra": 0, "let go": 0, "s": 90.0, "rc": null}
+8 2 60 3 {"compilers here": 5, "burning": 5, "extra": 1, "let go": 1, "s": 53.3, "rc": 0}

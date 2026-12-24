@@ -14,7 +14,7 @@ from tools import bst_native_build_tracer as tracer
 from tools import cache_servers
 from tools.jobserver import bst_farm, bst_patch
 from tools.jobserver.ledger import farm_line, summarize_farm
-from tools.native_trace.bwrap_shim import build_shim_argv
+from tools.native_trace.bwrap_shim import build_shim_argv, extract_element_name
 
 TREE, LINK = "a" * 64, "b" * 64
 
@@ -35,14 +35,15 @@ class Digest:
 class Bst:
     """The modules of bst that `install` wraps; the farm's side of the CAS is `lacks` and `error`."""
 
-    def __init__(self, tmp, monkeypatch, farm=("exec", "action"), dummy=None):
+    def __init__(self, tmp, monkeypatch, farm=("exec", "action"), dummy=None, listening=True):
         self.routed, self.asked, self.ran = [], [], []
         self.lacks, self.error, self.exit, self.during = [], None, 0, lambda: None
         self.ledger, self.pipe = tmp / "ledger", tmp / "farm"
         self.ledger.touch()
         os.mkfifo(self.pipe)
         self.fd = os.open(self.pipe, os.O_RDWR | os.O_NONBLOCK)
-        (tmp / "lend.sock").touch()
+        if listening:
+            (tmp / "lend.sock").touch()
         bst = self
 
         class Context:
@@ -65,6 +66,9 @@ class Bst:
 
             def _get_context(self):
                 return self.context
+
+            def _get_full_name(self):
+                return self.name
 
             def __sandbox(self, stdout=None, stderr=None, config=None, allow_remote=True):
                 bst.routed.append(allow_remote)
@@ -92,6 +96,9 @@ class Bst:
             def _get_config(self):
                 return types.SimpleNamespace(remote_apis_socket_path=self.socket)
 
+            def _get_element_name(self):
+                return "a.bst"
+
             def _execute_action(self, action, flags):
                 bst.ran.append((action, flags))
                 bst.during()
@@ -110,6 +117,7 @@ class Bst:
             "element": {"Element": Element},
             "_context": {"Context": Context},
             "sandbox._sandboxbuildboxrun": {"SandboxBuildBoxRun": SandboxBuildBoxRun},
+            "sandbox.sandbox": {"_SandboxFlags": types.SimpleNamespace(INTERACTIVE=4)},
             "_exceptions": {"SandboxError": SandboxError, "SandboxUnavailableError": SandboxUnavailableError},
             "_protos.build.bazel.remote.execution.v2.remote_execution_pb2": {"Command": Command, "Digest": Digest},
         }
@@ -125,8 +133,8 @@ class Bst:
         self.context.initialize_remotes()
         self.element, self.sandbox = Element(self.context), SandboxBuildBoxRun(self.context)
 
-    def environ(self, **env):
-        self.command.write_text(json.dumps({"env": env, "cwd": "/buildstream/project/a.bst"}))
+    def environ(self, cwd="buildstream/project/a.bst", **env):
+        self.command.write_text(json.dumps({"env": env, "cwd": cwd}))
 
     def objpath(self, digest):
         assert digest == "command-digest"
@@ -138,8 +146,8 @@ class Bst:
             raise self.error
         yield from self.lacks
 
-    def execute(self):
-        return self.sandbox._execute_action(types.SimpleNamespace(command_digest="command-digest"), "flags")
+    def execute(self, flags=0):
+        return self.sandbox._execute_action(types.SimpleNamespace(command_digest="command-digest"), flags)
 
     def consented(self):
         try:
@@ -160,8 +168,42 @@ def test_an_element_is_built_here_and_one_byte_says_there_is_a_farm(tmp_path, mo
     bst.context.initialize_remotes()
     assert bst.consented() == b"F", "once"
     bst.element.assemble(config())
-    assert bst.routed == [False]
-    assert [(row["event"], row["element"]) for row in bst.rows()] == [("farm_here", "a.bst")]
+    assert bst.routed == [False] and not bst.rows()
+    assert bst.execute().exit_code == bst.execute().exit_code == 0
+    assert [(row["event"], row["element"], row["root"]) for row in bst.rows()] == [("farm_here", "a.bst", "a.bst")]
+
+
+@pytest.mark.parametrize(
+    "cwd",
+    [
+        "buildstream/project/a.bst",
+        "buildstream/project/deep/a.bst",
+        "buildstream-build",  # one root for every element
+        "buildstream/project/a.bst/sub",  # `command-subdir`
+        "src/sub",
+        "",
+    ],
+)
+def test_the_row_carries_the_name_a_client_of_that_directory_gives(tmp_path, monkeypatch, cwd):
+    bst = Bst(tmp_path, monkeypatch)
+    bst.environ(cwd=cwd)
+    bst.execute()
+    [row] = bst.rows()
+    assert (row["element"], row["root"]) == ("a.bst", extract_element_name(["--dir", f"/{cwd}"]) or "")
+
+
+def test_the_socket_is_there_before_the_first_sandbox_is(tmp_path, monkeypatch):
+    """The shim looks for it as a sandbox starts, so the hook waits for the lender's tick."""
+    late = []
+
+    def sleep(_seconds):
+        late.append(1)
+        if len(late) == 3:
+            (tmp_path / "lend.sock").touch()
+
+    monkeypatch.setattr(bst_farm.time, "sleep", sleep)
+    Bst(tmp_path, monkeypatch, listening=False)
+    assert len(late) == 3
 
 
 @pytest.mark.parametrize(("dummy", "arch"), [(None, "aarch64"), ("no bubblewrap", "x86-64")])
@@ -206,10 +248,12 @@ def test_each_tree_a_compile_names_is_sent_before_the_element_runs(tmp_path, mon
     assert bst.asked == [(TREE, 100, "farm"), (LINK, 7, "farm"), "ran"]
 
 
-def test_a_sandbox_with_no_socket_sends_nothing(tmp_path, monkeypatch):
+@pytest.mark.parametrize("lacks", ["socket", "re_remote"])
+def test_a_sandbox_with_no_way_to_the_farm_sends_nothing_and_fails_as_stock(tmp_path, monkeypatch, lacks):
     bst = Bst(tmp_path, monkeypatch)
-    bst.sandbox.socket = None
-    assert bst.execute().exit_code == 0 and not bst.asked
+    setattr(bst.sandbox, lacks, None)
+    bst.exit = 1
+    assert bst.execute().exit_code == 1 and not bst.asked
 
 
 @pytest.mark.parametrize("how", ["missing", "remote error"])
@@ -225,13 +269,17 @@ def test_a_tree_the_farm_did_not_take_is_the_farms_error(tmp_path, monkeypatch, 
 
 
 @pytest.mark.parametrize(
-    ("said", "exit_code", "raises"),
-    [("a.bst", 2, True), ("a.bst", 0, False), ("other.bst", 2, False), (None, 2, False)],
+    ("said", "words"),
+    [
+        ("a.bst", "a compile sent to the farm failed under build root /buildstream/project/a.bst"),
+        ("other.bst", "not kept in the cache, because this build's compiles go to a farm"),
+        (None, "not kept in the cache, because this build's compiles go to a farm"),  # no wrapper, or its row lost
+    ],
 )
-def test_a_compile_the_farm_failed_is_not_the_elements_failure(tmp_path, monkeypatch, said, exit_code, raises):
-    """Attack 28: bst caches an element's failure and never a `SandboxError`."""
+def test_no_failure_of_an_element_that_may_use_the_farm_is_kept(tmp_path, monkeypatch, said, words):
+    """Attack 28: bst caches an element's failure and never a `SandboxError`; what a sandbox says is only words."""
     bst = Bst(tmp_path, monkeypatch)
-    bst.exit = exit_code
+    bst.exit = 2
     fault = json.dumps({"event": "farm_fault", "element": said}) + "\n"
     bst.ledger.write_text(json.dumps({"event": "farm_fault", "element": "a.bst"}) + "\n")  # an earlier run's
 
@@ -240,11 +288,12 @@ def test_a_compile_the_farm_failed_is_not_the_elements_failure(tmp_path, monkeyp
             handle.write(fault if said else "")
 
     bst.during = during
-    if raises:
-        with pytest.raises(SandboxError, match="farm failed a compile"):
-            bst.execute()
-    else:
-        assert bst.execute().exit_code == exit_code
+    with pytest.raises(SandboxError) as raised:
+        bst.execute()
+    assert str(raised.value) == f"Command failed; {words}", "stock's own words first"
+    assert bst.execute(flags=4).exit_code == 2, "a shell's exit is its user's"
+    bst.exit = 0
+    assert bst.execute().exit_code == 0
 
 
 # The digest table
@@ -267,6 +316,25 @@ def test_a_source_the_farm_hooks_moved_refuses_no_build_without_a_farm(tmp_path,
         assert result["rc"] == 2 and "refused: Element.__sandbox unreadable" in done.stderr
     else:
         assert result["rc"] == 0 and "29 hooked sources matched" in done.stderr
+
+
+FARM = '''
+OBJECTS, DIGESTS = {}, {}
+
+
+def install(*args):
+    print("farm installed", *args)
+'''
+
+
+@pytest.mark.parametrize("farm", ["", "/x/farm"])
+def test_the_farms_hooks_are_installed_with_the_flag_alone(tmp_path, launcher, farm):  # noqa: F811
+    stub = _stub(tmp_path / "ok")
+    (launcher.parent / "bst_farm.py").write_text(FARM)
+    done, result = _run(launcher, stub, _digests(launcher, stub), extra={"BGA_BST_PATCH_FARM": farm})
+    assert result["rc"] == 0, done.stderr
+    assert ("farm installed" in done.stdout) is bool(farm)
+    assert not farm or f"farm installed /x/farm {tmp_path / 'vault'} L" in done.stdout
 
 
 @pytest.mark.parametrize("farm", [False, True])
@@ -363,6 +431,43 @@ def test_a_configuration_with_both_services_is_a_farm(tmp_path, monkeypatch):
     assert cache_servers.no_farm(str(tmp_path), ["bst", "build", "a.bst"]) is None
 
 
+def test_the_pool_is_given_the_farms_width(tmp_path, monkeypatch):
+    for name in ("compile_hook", "compile_token", "compile_jsgate", "probe_bwrap_shim"):
+        monkeypatch.setattr(tracer, name, lambda _: None)
+    monkeypatch.setattr(tracer, "install_bwrap_shim", lambda _: "/usr/bin/bwrap")
+    monkeypatch.setattr(tracer, "write_bwrap_shim", lambda where: os.path.join(where, "bwrap"))
+
+    def pool(spec):
+        raise SystemExit(f"farm {spec.farm}")
+
+    monkeypatch.setattr(tracer, "Pool", pool)
+    for farm in (None, 7):
+        with pytest.raises(SystemExit, match=f"^farm {farm}$"):
+            tracer.run_traced_build(
+                str(tmp_path), ["bst", "build", "a.bst"], str(tmp_path / "t"), jobserver=4, jobserver_farm=farm
+            )
+
+
+def test_a_capture_says_what_its_farm_did(tmp_path, monkeypatch, capsys):
+    _conf(tmp_path, monkeypatch, *SERVICES)
+    rows = [{"event": "farm_here", "element": "a.bst", "root": "a.bst"}, {"event": "final", "loans": 0, "extra": 0}]
+
+    def build(*_, **kwargs):
+        with open(kwargs["jobserver_ledger_path"], "w") as handle:
+            handle.write("".join(json.dumps(row) + "\n" for row in rows))
+        return 0
+
+    monkeypatch.setattr(tracer, "bst_patch_refusal", lambda *_: None)
+    monkeypatch.setattr(tracer, "bst_patch_preflight", lambda *_, farm=False: (["bst"], "2.8.2"))
+    monkeypatch.setattr(tracer, "read_jobserver_metadata_for_build", lambda *_: (8, None, None, {}, {}))
+    monkeypatch.setattr(tracer, "run_traced_build", build)
+    (tmp_path / "raw").touch()
+    argv = ["run", "--raw-log", str(tmp_path / "raw"), "--jobserver", "4", "--jobserver-pool", "dynamic"]
+    argv += ["--bst-patch", "jobserver", "--jobserver-farm", "24"]
+    assert tracer.main([*argv, str(tmp_path), str(tmp_path / "out.json"), "--", "bst", "build", "a.bst"]) == 0
+    assert "bga: farm: 0 compiles lent their token" in capsys.readouterr().err
+
+
 def test_the_flag_needs_the_patch_and_a_count(tmp_path, capsys):
     where = [str(tmp_path), str(tmp_path / "o"), "--", "bst", "build", "a.bst"]
     assert tracer.main(["run", "--jobserver", "4", "--jobserver-farm", "24", *where]) == 2
@@ -378,8 +483,9 @@ def test_the_flag_needs_the_patch_and_a_count(tmp_path, capsys):
 def test_the_report_names_what_went_whole_and_what_lent_nothing(tmp_path):
     ledger = tmp_path / "ledger"
     rows = [
-        {"event": "farm_here", "element": "a.bst"},
-        {"event": "farm_here", "element": "plain.bst"},
+        {"event": "farm_here", "element": "sub.bst", "root": "a.bst"},
+        {"event": "farm_here", "element": "sub.bst", "root": "a.bst/sub"},
+        {"event": "farm_here", "element": "plain.bst", "root": "plain.bst"},
         {"event": "farm_whole", "element": "arm.bst", "why": "aarch64 is not a compatible ISA"},
         {"event": "lent", "loan": 1, "out": 1, "element": "a.bst"},
         {"event": "lent", "loan": 2, "out": 2, "element": "a.bst"},

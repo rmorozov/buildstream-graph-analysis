@@ -1098,7 +1098,7 @@ def summarize_farm(path: Optional[str]) -> Optional[dict]:
     """UX-3182: the lender's and the farm hooks' rows; `None` where `--jobserver-farm` was off or bst had no farm."""
     counts = dict.fromkeys(("lent", "returned", "forgiven", "farm_fault"), 0)
     most, waited, final, whole = 0, 0.0, None, {}
-    here: set = set()
+    here: dict = {}
     lent: set = set()
     for row in iter_jsonl_rows(path):
         event = row.get("event") if isinstance(row, dict) else None
@@ -1106,7 +1106,7 @@ def summarize_farm(path: Optional[str]) -> Optional[dict]:
         if event == "final" and _count(row.get("loans")):
             final = row
         elif event == "farm_here" and isinstance(element, str):
-            here.add(element)
+            here.setdefault(element, set()).add(row.get("root"))
         elif event == "farm_whole" and isinstance(element, str):
             whole[element] = str(row.get("why"))
         elif isinstance(event, str) and event in counts:
@@ -1125,7 +1125,7 @@ def summarize_farm(path: Optional[str]) -> Optional[dict]:
         "loans_left": final and final["loans"],
         "extra_left": final and final.get("extra"),
         "whole": [{"element": element, "why": why} for element, why in sorted(whole.items())],
-        "lent_nothing": sorted(here - lent),
+        "lent_nothing": sorted(element for element, roots in here.items() if not roots & lent),
     }
 
 

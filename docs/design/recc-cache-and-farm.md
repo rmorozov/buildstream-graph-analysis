@@ -93,28 +93,32 @@ The Decision is in [`UX-3182`](../backlog/scenarios/UX-3182-an-element-built-her
 3. **The second pool** (`UX-2278`) is bga's count of farm tokens. A loan needs one, so at most the farm's width plus the host's tokens are in
    flight, and the host's tokens bound what runs here. A new loan pays the oldest finished one, so tokens are not carried back and forth.
 4. **Fallback.** When the farm refuses and the project allows it, the client waits for its token and compiles here.
+5. **Failures.** BuildStream keeps an element's failure in the cache and answers the next build from it. A farm's fault must not be kept so,
+   and only the farm knows it for certain, so under the flag no failure of an element with a `remote-apis-socket` is kept. Its own errors are
+   then built again too, and leave no build tree
+   ([read](../audits/data/round-297-recc/farm/faults.txt), eight kinds of element).
 
 An element for another CPU cannot build here, so it alone still goes to the farm whole, and the capture names it. Ninja before 1.13
 gains no width. How to switch it on: [the jobserver guide](../guides/jobserver.md#compiles-on-a-farm).
 
 Built, under a real BuildStream, bga's own pool of 4 slots and a stand-in farm that adds 1 s to each action
-([commands](../audits/data/round-297-recc/farm/commands.txt)); one run an arm, `giant.bst` and `relay.bst` with 385 compiles between them beside
+([commands](../audits/data/round-297-recc/farm/commands.txt)); one run an arm, `giant.bst` and `relay.bst` with 386 compiles between them beside
 an element with no recc:
 
 | | wall, s | reccs at once | compilers here at once | lent / closed | the books |
 |---|---|---|---|---|---|
-| no execution-service, so all here | 47.6 | 4 | 3 | none | balanced |
-| the execution-service without the flag: whole elements | 98.7 | 21 | 1 | none | balanced |
-| 24 farm tokens | 41.5 | 28 | 3 | 386 / 386 | balanced |
-| 1 farm token | 112.9 | 6 | 3 | 354 / 354 | balanced |
-| the farm fails every action | 27.4 | 5 | 4 | 386 / 386 | balanced |
-| the farm fails from action 60 on | 29.7 | 27 | 4 | 382 / 382 | balanced |
-| a lending client, then its make, KILLed | - | 28 | 3 | 263 / 263 | balanced |
+| no execution-service, so all here | 46.4 | 5 | 4 | none | balanced |
+| the execution-service without the flag: whole elements | 98.2 | 20 | 1 | none | balanced |
+| 24 farm tokens | 42.1 | 28 | 4 | 386 / 386 | balanced |
+| 1 farm token | 113.8 | 5 | 2 | 350 / 350 | balanced |
+| the farm fails every action | 27.0 | 4 | 4 | 386 / 386 | balanced |
+| the farm fails from action 60 on | 29.3 | 27 | 4 | 384 / 384 | balanced |
+| a lending client, then its make, KILLed | - | 28 | 3 | 262 / 262 | balanced |
 
 The seconds are no price of a farm: its compilers ran on the same four cores and each action waited 1 s more. The table reads the width and
 the books.
 
-"Farm refuses" ends in local compiles because the project allows it. Without that, the element fails with an error that names the farm, and
+"Farm refuses" ends in local compiles because the project allows it. Without that, the element fails, and
 the next build builds it again. A plain make that is KILLed loses the tokens it held, and the books say so; it is the same with no farm.
 With no flag, or no farm in BuildStream's configuration, a build is the same as before the flag existed: the same environments, files,
 report keys and ledger rows ([read](../audits/data/round-297-recc/farm/off.txt)). The design was attacked three times (35 findings, each answered

@@ -3,23 +3,26 @@ r"""UX-3182: the lender. A compile that waits on a build farm lends its make tok
 It exists with `--jobserver-farm N` alone, and until the patch's one byte on `consent` says that bst's configuration has
 both an execution-service and an action-cache-service it opens no socket and starts no thread. A client holds one
 connection for one compile, a message a packet: `L<element>\t<invocation>` asks, `R` hands back and waits for one byte,
-`F...` says the farm failed that compile. `n` is "no loan".
+`F...` says the farm failed that compile, once. `a` is "heard", `n` is "no loan", with no descriptor left too.
 
 A loan is out from its `lent` row to its `returned` or `forgiven` row. vault + held = pool + loans out + `extra`, under
 `lock` for this thread's moves, the controller's surplus and its final row.
 
 A: an ask while a finished loan waits pays it; the new loan takes its token over and nothing passes through the pool.
-B: `tick` forgives one waiting loan when the vault is empty and the host has been idle for two ticks, and books `extra`;
-the next token it finds unread with no loan waiting is taken back. It unlocks clients that hold what they wait for.
+B: `tick` forgives one waiting loan when the vault is empty and the host has been idle, with memory to spare, for two
+ticks, eight times as long with one let go and still out, 64 times with more, and books `extra`; the next token it finds
+unread with no loan waiting is taken back. It unlocks clients that hold what they wait for. What a dead client owes is
+forgiven after two ticks whatever is out: no job starts of it, and it would take every token a killed make left.
 """
 
 import contextlib
+import errno
 import os
 import select
 import socket
 import threading
 import time
-from typing import Optional
+from typing import Callable, Optional
 
 from ._io import _append_row, _count_tokens, _error_text, _put_tokens, _read_tokens, _thread_exits
 from .fdlimit import room_for
@@ -28,6 +31,7 @@ SOCKET = "lend.sock"  # beside the pool's FIFO, in the directory a sandbox has; 
 POLL_MS = 100
 MESSAGE_MAX = 4096
 IDLE_TICKS = 2
+IDLE_LONGER = (1, 8, 64)  # by how many let go are out: each is one more job than the pool's width
 
 
 class Loan:
@@ -48,6 +52,7 @@ class Lender:
         self.lock = threading.RLock()
         self.thread: Optional[threading.Thread] = None
         self.extra = 0
+        self.let_go = 0  # those of `extra` whose client went on
         self.unread: Optional[str] = None  # why the books cannot be trusted
         self.failed = False
         self.stopping = threading.Event()  # the controller's own, once it has one
@@ -56,7 +61,9 @@ class Lender:
         self._want: list[tuple[int, dict, float]] = []
         self._by_fd: dict[int, Loan] = {}
         self._conns: dict[int, socket.socket] = {}
+        self._faulted: set[int] = set()  # the connections that said `F`: a row each, and no more
         self._server: Optional[socket.socket] = None
+        self._reserve: Optional[int] = None  # a descriptor to give up, so an ask can be refused with none left
         self._made = self._idle = self.room = 0
 
     @property
@@ -73,7 +80,8 @@ class Lender:
 
     # The controller's side
 
-    def tick(self, busy_cores: Optional[float], capacity: int) -> None:
+    def tick(self, busy_cores: Optional[float], capacity: int, scarce: Callable[[], bool]) -> None:
+        """`scarce`: whether memory has no room for one more job, so nothing is forgiven; asked only where a loan waits."""
         if not self.live:
             if self._consented():
                 self._start()
@@ -83,11 +91,14 @@ class Lender:
         with self.lock:
             unread = _count_tokens(self.vault)
             if self.extra and unread and not self._back and _read_tokens(self.vault, 1):
-                self.extra -= 1
+                self.extra, self.let_go = self.extra - 1, max(self.let_go - 1, 0)
             idle = busy_cores is not None and busy_cores < capacity - 1
-            self._idle = self._idle + 1 if self._back and unread == 0 and idle else 0
+            self._idle = self._idle + 1 if self._back and unread == 0 and idle and not scarce() else 0
             if self._idle >= IDLE_TICKS:
-                self.extra += 1
+                for loan in [owed for owed in self._back if owed.fd is None]:
+                    self._finish(loan, forgiven=True)
+            if self._back and self._idle >= IDLE_TICKS * IDLE_LONGER[min(self.let_go, len(IDLE_LONGER) - 1)]:
+                self._idle, self.let_go = 0, self.let_go + 1
                 self._finish(self._back[0], forgiven=True)
 
     def ended(self, timeout: float) -> bool:
@@ -119,17 +130,17 @@ class Lender:
 
     def _start(self) -> None:
         self.room = room_for(self.farm + 2 * self.width + 64)
-        server = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        server = None
         try:
-            directory = os.open(self.directory, os.O_PATH | os.O_CLOEXEC)
-            try:
-                server.setblocking(False)
-                server.bind(f"/proc/self/fd/{directory}/{SOCKET}")  # a unix path stops at 107 bytes
-            finally:
-                os.close(directory)
+            server = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+            self._reserve = os.open(self.directory, os.O_PATH | os.O_CLOEXEC)
+            server.setblocking(False)
+            server.bind(f"/proc/self/fd/{self._reserve}/{SOCKET}")  # a unix path stops at 107 bytes
             server.listen(self.room + 1)
         except OSError as error:
-            server.close()
+            if server is not None:
+                server.close()
+            self._release()
             self._fail(error)
             return
         self._server = server
@@ -158,11 +169,17 @@ class Lender:
         for conn in [*self._conns.values(), *([self._server] if self._server else [])]:
             with contextlib.suppress(OSError):
                 conn.close()
+        self._release()
         self._conns, self._by_fd, self._want, self._server = {}, {}, [], None
         for loan in self._out.values():
             loan.fd = None
         with contextlib.suppress(OSError):
             os.unlink(os.path.join(self.directory, SOCKET))
+
+    def _release(self) -> None:
+        if self._reserve is not None:
+            os.close(self._reserve)
+            self._reserve = None
 
     def _serve(self, server: socket.socket) -> None:
         poller = select.poll()  # not select: a descriptor may be past 1,023
@@ -187,8 +204,8 @@ class Lender:
             conn, _ = server.accept()
         except BlockingIOError:
             return
-        except OSError:  # no descriptor left: the queue waits a tick rather than spin
-            self.stopping.wait(POLL_MS / 1000)
+        except OSError as error:
+            self._refuse(server, error)
             return
         conn.setblocking(False)
         if len(self._conns) >= self.room:
@@ -196,7 +213,21 @@ class Lender:
             conn.close()
             return
         self._conns[conn.fileno()] = conn
+        self._say(conn, b"a")  # a client that reads none gives its loan up rather than wait for ever
         poller.register(conn, select.POLLIN)
+
+    def _refuse(self, server: socket.socket, error: OSError) -> None:
+        """No descriptor for a client that waits: the reserve is its, for the one byte that says no."""
+        if error.errno in (errno.EMFILE, errno.ENFILE):
+            self._release()
+            with contextlib.suppress(OSError):
+                conn, _ = server.accept()
+                self._say(conn, b"n")
+                conn.close()
+            with contextlib.suppress(OSError):
+                self._reserve = os.open(self.directory, os.O_PATH | os.O_CLOEXEC)
+        if self._reserve is None or error.errno not in (errno.EMFILE, errno.ENFILE):
+            self.stopping.wait(POLL_MS / 1000)  # nothing to give up: a tick rather than a spin
 
     def _hear(self, fd: int, poller) -> None:
         """One message of one client; any error on its connection ends that connection alone."""
@@ -210,12 +241,14 @@ class Lender:
         if not said:
             poller.unregister(fd)
             self._conns.pop(fd).close()
+            self._faulted.discard(fd)
             self._want = [ask for ask in self._want if ask[0] != fd]
             if loan is not None:
                 self._left(loan)
         elif said[:1] == b"L" and loan is None and all(ask[0] != fd for ask in self._want):
             self._want.append((fd, _who(said), time.monotonic()))
-        elif said[:1] == b"F":
+        elif said[:1] == b"F" and fd not in self._faulted:
+            self._faulted.add(fd)
             _append_row(self.ledger_path, {"event": "farm_fault", **_who(said), "t": time.time()})
         elif said[:1] == b"R":
             if loan is None:
@@ -255,6 +288,7 @@ class Lender:
         """The loan's last row, then its client's answer."""
         del self._out[loan.number]
         self._back = [waits for waits in self._back if waits is not loan]
+        self.extra += forgiven
         row: dict = {"event": "forgiven"} if forgiven else {"event": "returned"}
         row |= {"loan": loan.number, "out": len(self._out), **more}
         if loan.handed is not None:

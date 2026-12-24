@@ -326,30 +326,37 @@ elements here and send their compiles there, see [Compiles on a farm](#compiles-
 ## Compiles on a farm
 
 `bga capture run --jobserver auto --bst-patch jobserver --jobserver-farm N ... -- bst ...` (`UX-3182`) builds each element on this host
-and lets recc send N compiles at once to BuildStream's own `execution-service`. While a compile runs there, its make's token goes back to the
-pool, so another job uses the core; the token comes back before the compile ends. There is no default N: it is how many compiles you
-want the farm to run for this host.
+and lets recc send compiles to BuildStream's own `execution-service`, up to N plus the pool's width at once. While a compile runs there, its make's token goes back to the
+pool, so another job uses the core; the token comes back before the compile ends. There is no default N: it is how many tokens the farm
+lends this host. A compile that finds none left waits for the farm on its own slot, hence the pool's width on top.
 
 What it needs, all of it:
 
-- in `buildstream.conf`, a `remote-execution` block with an `execution-service` **and** an `action-cache-service`. Without the second
-  recc sends nothing. With either missing, one line says so and the build is what it is without the flag;
+- in `buildstream.conf`, a `remote-execution` block with a `storage-service`, an `execution-service` **and** an `action-cache-service`. Without the last
+  recc sends nothing. With either of the last two missing, one line says so and the build is what it is without the flag;
 - elements set up for recc as in [examples/19](../../examples/19-recc-cache-only/elements/giant.bst), without `RECC_CACHE_ONLY`, and with the
   toolchain's tree named: `digest-environment: RECC_REMOTE_PLATFORM_chrootRootDigest` on the toolchain dependency. The farm is sent
   that tree before the element runs (once: later elements find it there);
 - `RECC_FALLBACK_TO_LOCAL: '1'` on the element, if a farm that refuses or stops should end in a local compile. Without it the
-  element fails with a `SandboxError` that names the farm, and BuildStream does not store that as the element's own failure.
+  element fails.
+
+An element with a `remote-apis-socket` that fails is **never kept in the cache as failed**, whoever is at fault: nothing a sandbox says is
+proof that it was not the farm. The message begins with BuildStream's own "Command failed" and adds "a compile sent to the farm failed under
+build root ..." where bga's wrapper heard of one, else "not kept in the cache, because this build's compiles go to a farm". The price: an
+element with an error of its own is built again by the next `bst build`, and there is no failed build tree to open with
+`bst shell --build --use-buildtree`. Build it once without the flag to get one.
 
 | What | Reading |
 |---|---|
 | An element of another architecture | this host cannot build it, so it goes to the farm whole, as BuildStream does today; `jobserver_pool.farm.whole` names it and why |
-| An element with no recc | builds here and gains nothing itself; `lent_nothing` names it |
+| An element with no recc | builds here and gains nothing itself; `lent_nothing` names it. So is one whose compiles bga's wrapper does not see: `make -j1`, `notparallel`, `kind: manual`, recc by its full path. They still go to the farm, on their own slot |
 | A link, `recc cc --version`, a configure check that runs `sh -c` | runs as without the flag: only a compile with `-c` lends |
 | `RECC_CACHE_ONLY`, `RECC_RUNNER_COMMAND`, `RECC_VERIFY` | that compile runs here, so it lends nothing |
 | A recipe's own `make -jN` | lends too, through the relay |
 | ninja before 1.13 | fixes its width at the tokens it had, so it gains none; other elements use what it lends |
-| A killed compile, make or `bst` | the loan is bga's, so the token still comes back |
-| Jobs that only sleep | can pass the pool's width for a moment (11 of 4 in a model): a loan is forgiven when the pool is empty and the host idle |
+| A killed compile or `bst` | the loan is bga's, so it is closed and its token comes back |
+| A killed make | its loans are closed, but the tokens the make itself held are lost, as without a farm; the books say so |
+| Jobs that only sleep | can pass the pool's width: with the pool empty and the host idle, a waiting compile is let go after 0.5 s, the next after 4 s, then one each 32 s, and none while memory has no room (5 at once of 4 in a model where the farm stops) |
 
 The report's `jobserver_pool.farm` counts them: `lent`, `returned`, `forgiven`, `faults`, `most_out`, `waited_s` (what finished compiles waited
 for a token), and stderr says the same in one line. The rows are in [the protocol](../design/jobserver-protocol.md#event-rows).

@@ -251,27 +251,27 @@ jobs:
       - name: Build the arms
         env:
           PYTHONPATH: ${{ github.workspace }}
+          # GitHub allows ten inputs: here `target` is the file whose `ref:` moves, then NAME=REF per build.
+          UPDATE: ${{ github.event.inputs.target }}
         run: |
-          arms=()
-          for arm in before=1.13.0-0-g1708723ba3cfac007e2bbd8220142225b6abea17 \
-                     repeat=1.13.0-0-g1708723ba3cfac007e2bbd8220142225b6abea17 \
-                     after=1.13.1-0-ge23266bd72b9b7e722ca0af59d6b6bd05e9177af \
-                     minor=1.12.1-0-g70598bb7825f0f804fb31ec2795de5e79e7692a0; do arms+=(--arm "$arm"); done
-          # shellcheck disable=SC2086
-          python3 docs/design/graph-narrowing/cutoff_pair.py fdsdk pair \
-            --tool elements/components/_private/meson.bst --targets $CUTS "${arms[@]}" \
+          read -r tool arms <<< "$UPDATE"
+          # shellcheck disable=SC2046,SC2086
+          python3 docs/design/graph-narrowing/cutoff_pair.py fdsdk pair --tool "$tool" --targets $CUTS \
+            $(printf -- '--arm %s ' $arms) \
             --builders "$BUILDERS" --max-jobs "$MAX_JOBS"
       # The job log is the one output the development container can read back.
       - name: Print the readings
         if: ${{ !cancelled() }}
         run: |
           cd pair
-          for arm in repeat after minor; do
+          for arm in */run; do
+            arm="${arm%/run}"
+            [ "$arm" != before ] || continue
             echo "== before -> $arm"
             bga cutoff before/run "$arm/run" 2>/dev/null || true
           done
           grep -v '^$' rekeyed.txt | wc -l
-          tar -czf - rekeyed.txt differences.json */run | base64 -w 3000 | sed 's/^/PAIR:/'
+          tar -czf - ./*.txt ./*.json */run | base64 -w 3000 | sed 's/^/PAIR:/'
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:

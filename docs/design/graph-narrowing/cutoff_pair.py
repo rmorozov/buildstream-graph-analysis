@@ -24,7 +24,11 @@ SHOWN_LINES = 8
 
 def bst(project, *args, capture=False):
     done = subprocess.run(
-        ["bst", "--no-interactive", *args], cwd=project, check=True, text=True, stdout=subprocess.PIPE if capture else None
+        ["bst", "--no-interactive", *args],
+        cwd=project,
+        check=True,
+        text=True,
+        stdout=subprocess.PIPE if capture else None,
     )
     return done.stdout
 
@@ -58,9 +62,15 @@ def sections(path):
     from elftools.elf.elffile import ELFFile
 
     with path.open("rb") as handle:
-        return {
-            s.name or f"#{n}": hashlib.sha256(s.data()).hexdigest() for n, s in enumerate(ELFFile(handle).iter_sections())
-        }
+        table = [
+            (s.name or f"#{n}", s["sh_type"], s["sh_offset"], s["sh_size"])
+            for n, s in enumerate(ELFFile(handle).iter_sections())
+        ]
+    data = path.read_bytes()  # as stored: pyelftools cannot open a zstd-compressed section
+    return {
+        name: str(size) if kind == "SHT_NOBITS" else hashlib.sha256(data[at : at + size]).hexdigest()
+        for name, kind, at, size in table
+    }
 
 
 def how(old, new):
@@ -91,7 +101,10 @@ def differ(old, new):
         elif x[name].startswith("->") or y[name].startswith("->"):
             files[name] = {"kind": "link", "to": [x[name], y[name]]}
         else:
-            files[name] = how(old / name, new / name)
+            try:
+                files[name] = how(old / name, new / name)
+            except Exception as error:  # a file nobody could describe still counts as moved
+                files[name] = {"kind": "unread", "why": repr(error)[:160]}
     return {"files": len(x), "changed": files}
 
 
@@ -142,8 +155,19 @@ def main():
         build = ["bst", "--no-interactive", "--builders", asked.builders, "--max-jobs", asked.max_jobs, "build"]
         build += ["--ignore-project-artifact-remotes", "--ignore-project-source-remotes", *targets]
         log = str(arm / "build.log")
-        failed = subprocess.run([sys.executable, "-m", "tools.bst_run_wrapped", str(project), log, "--", *build]).returncode
-        extract = [sys.executable, "-m", "tools.bst_extract_run", str(project), log, str(arm / "run"), "--format", "wrapped"]
+        failed = subprocess.run(
+            [sys.executable, "-m", "tools.bst_run_wrapped", str(project), log, "--", *build]
+        ).returncode
+        extract = [
+            sys.executable,
+            "-m",
+            "tools.bst_extract_run",
+            str(project),
+            log,
+            str(arm / "run"),
+            "--format",
+            "wrapped",
+        ]
         subprocess.run([*extract, "--native-max-jobs", asked.max_jobs], check=True)
         if failed:
             raise SystemExit(f"arm {name}: the build exited {failed}")

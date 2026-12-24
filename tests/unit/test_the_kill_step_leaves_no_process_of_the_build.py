@@ -421,6 +421,12 @@ def test_one_continued_while_the_others_freeze_is_stopped_again(tag, monkeypatch
             os.kill(proc.pid, signal.SIGCONT)
         return halted(asked)
 
+    def ours():  # a runner's other processes die all the time, and the step looks again after each
+        rows, whole = scanned()
+        return {pid: row for pid, row in rows.items() if pid == proc.pid}, whole
+
+    scanned = process_tree._scanned
+    monkeypatch.setattr(process_tree, "_scanned", ours)
     monkeypatch.setattr(process_tree, "_halted", looked)
     began = time.monotonic()
     assert process_tree.kill(lambda _rows: {member} if process_tree.alive(member) else set()) == {member}

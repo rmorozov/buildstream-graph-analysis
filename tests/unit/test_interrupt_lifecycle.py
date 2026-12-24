@@ -15,6 +15,7 @@ someone who has waited three hours presses Ctrl-C.
 
 import os
 
+from tools.bst_extract_run import RUN_FILES
 from tools.bst_native_build_tracer import format_post_build_interrupt
 from tools.bst_run_wrapped import (
     DEFAULT_SIGINT_GRACE,
@@ -48,6 +49,8 @@ class TestThePostBuildNotice:
         log.write_text("x")
         run = tmp_path / "run"
         run.mkdir()
+        for name in RUN_FILES:
+            (run / name).write_text("{}")
         text = format_post_build_interrupt(None, str(log), str(run), str(tmp_path))
         assert "bga extract" not in text
         assert "complete" in text

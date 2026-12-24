@@ -6,6 +6,7 @@ its tag in the environment, and only those are ever signalled. `storm` runs seed
 
 import concurrent.futures
 import contextlib
+import ctypes
 import fcntl
 import json
 import os
@@ -187,6 +188,12 @@ def slow(where, *told):
 bst_run_wrapped.write_bst_shim = slow
 """
 
+
+#: UX-2964: the capture's own helper threads take no signal, but a library's may.
+OPEN_THREAD = """
+import threading
+threading.Thread(target=threading.Event().wait, daemon=True).start()
+"""
 
 SLOW_REPORT = """
 report = t._dump_report
@@ -377,6 +384,20 @@ class Cell:
                 if not int(row, 16) >> (int(sig) - 1) & 1:
                     return
                 time.sleep(0.01)
+
+    def kill_another_thread(self, sig):
+        """`sig` to a thread of the capture that is not the main one and does not block it (`OPEN_THREAD`)."""
+        tasks = pathlib.Path(f"/proc/{self.proc.pid}/task")
+
+        def takers():
+            found = []
+            for task in tasks.iterdir():
+                with contextlib.suppress(OSError):  # it ended
+                    mask = int(re.search(r"SigBlk:\t(\w+)", (task / "status").read_text())[1], 16)
+                    found += [] if mask >> (int(sig) - 1) & 1 else [int(task.name)]
+            return [tid for tid in found if tid != self.proc.pid]
+
+        assert ctypes.CDLL(None).tgkill(self.proc.pid, until(takers)[0], int(sig)) == 0
 
     def wait(self) -> int:
         return self.proc.wait(DEADLINE_S)

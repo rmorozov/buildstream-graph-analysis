@@ -15,6 +15,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 
 import pytest
 
@@ -1165,6 +1166,22 @@ def test_only_a_sigterm_as_a_grace_runs_out_is_the_outer_captures():
     owner.counted_at = None
     owner._on(2, None)
     assert owner.presses == 2, "so is a Ctrl-C"
+
+
+@pytest.mark.parametrize("grace, pressed", [(0.0, False), (60.0, True)], ids=["the grace ran out", "cut short"])
+def test_a_sigterm_just_before_the_lapse_is_noted_is_the_outer_captures_too(grace, pressed):
+    """UX-3433: it came once the wait had returned; with the wait cut short by a press, it is a press more."""
+    owner = capture_owner.Owner(False)
+
+    def ended(*_args):
+        owner.delivered = owner.presses
+        owner._on(15, None)
+        return False
+
+    quiet = lambda *_args: None
+    stop = types.SimpleNamespace(owner=owner, unanswerable=quiet, say=quiet, signal=quiet, ended=ended)
+    assert bst_run_wrapped._Stop.by_itself(stop, grace, b"") is False
+    assert (owner.presses > owner.delivered) is pressed
 
 
 def test_a_shim_interrupted_before_its_build_says_it_is_over(tmp_path, monkeypatch):

@@ -350,8 +350,8 @@ not be read whole (`UX-1641`).
 | `jobserver_pool_series` | `[t_us, pool]` at each tick where the pool changed, plus the first and last | `[]`: no tick |
 | `jobserver_rows_rejected` | counts of `admission_wait` and tick rows refused as malformed | both 0; the `admission_wait` count is 0 in a new capture, the mode being removed (`UX-2611`) |
 | `jobserver_tokens_by_element` | per element, tokens the wrapped tools held and their width series | `{}`: no wrapped acquire |
-| `jobserver_tokens_unmapped` | acquires no element owns; under `--bst-patch` each `bst-scheduler` acquire is one (`UX-2222`) | 0 |
-| `jobserver_tokens_withheld` | wrapped-tool names whose held tokens no one element could be credited with: carried by two invocations, by none with a decision row, or onto an element another name already claims (`UX-2187`) | absent: no invocation map |
+| `jobserver_tokens_unmapped` | acquires credited to no element, those of a name counted below among them (`UX-3088`); under `--bst-patch` each `bst-scheduler` acquire is one (`UX-2222`) | 0 |
+| `jobserver_tokens_withheld` | wrapped-tool names whose held tokens no one element could be credited with: carried by two invocations, by one whose process id came round again and whose own sandbox cannot be told (`UX-3088`), by none with a decision row, or onto an element another name already claims (`UX-2187`) | absent: no invocation map |
 | `jobserver_holds` | hold seconds per tool and per element: p50, p95, max of completed holds, `audited` and `open` holds as lower bounds (`UX-1514`) | `{}` per side: no acquire |
 | `jobserver_waits` | per element, client `waits` and relay `refill` seconds: p50, p95, max and the share that read fewer tokens than wanted (`UX-1517`) | `null` per side: no measured acquire |
 | `jobserver_escapes` | per element, each process that left the pool, its width and saving bound (`UX-1542`) — read by the `pool-escape` finding | `{}`: none left; `null`: no `jsauth=` was read |

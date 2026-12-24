@@ -2470,6 +2470,7 @@ class JobserverReads:
         self.pids: dict = {}
         self.raw: dict = {}  # UX-1600: `(sandbox, pid, ignore form)` -> the `surrogateescape` form, off its own line
         self.invocations: dict = {}  # UX-2187: raw-log name -> the invocation ids its records carry
+        self.sandboxes_of: dict = {}  # UX-3088: a shim pid several sandboxes had -> how many
 
     def name(self, line: str) -> str:
         """UX-1600: `line`, read with `surrogateescape`, in the `ignore` form the parse keys on; a raw-byte element's
@@ -2519,6 +2520,11 @@ class JobserverReads:
     def finish(self) -> tuple:
         """`(tool_pids, element_ends, pid_to_element)`, as the two readers return them."""
         return self.tool_pids, self.ends, {pid: element for pid, (_rank, element) in self.pids.items()}
+
+    def held(self) -> dict:
+        """What `report_block` credits the held tokens by: `held_invocations` and `sandboxes_of`."""
+        ids = {name: sorted(found) for name, found in self.invocations.items()}
+        return {"held_invocations": ids, "sandboxes_of": self.sandboxes_of}
 
 
 def count_memory_psi_withdraws(path: str) -> int:
@@ -3116,6 +3122,18 @@ def _never_by_timing(rows: list, windows: dict, digests: dict) -> list:
         ):
             row["started_at"] = None
     return out
+
+
+def _left_out_for_a_shared_pid(built: set, named: set, nameless: list) -> list[dict]:
+    """UX-3088: `uncovered_elements` rows for the elements Plane 1 built that no sandbox was named for, when `nameless`,
+    the sandboxes of a reused pid that nothing names, may have been theirs."""
+    if not nameless:
+        return []
+    reason = (
+        f"no sandbox was named for this element, and {len(nameless)} of this capture's could not be: another sandbox had "
+        "the same process id. What it read may stand under another name, so none of its dependencies was judged"
+    )
+    return [{"element": element, "reason": reason} for element in sorted(built - named)]
 
 
 def _without_the_shared(resolved: Optional[dict], shared: dict) -> Optional[dict]:
@@ -11542,6 +11560,7 @@ def load_and_summarize(
             )
             if jobserver_reads is not None:
                 jobserver_reads.merge(parsed_records[0].reads)
+                jobserver_reads.sandboxes_of = {pid: len(began) for pid, began in windows.items()}
         return _summarize_records(
             path,
             parsed_records,
@@ -11671,8 +11690,11 @@ def _summarize_records(
     resolved, junction_names = resolve_junction_names(rows, element_projects, (correlation or {}).get("resolved"))
 
     elements = {span["element"] for span in spans} | set(element_projects or ())
-    resolved = _without_the_shared(resolved, _reused_shim_pids(rows, spans, logs, element_projects))
+    shared = _reused_shim_pids(rows, spans, logs, element_projects)
+    resolved = _without_the_shared(resolved, shared)
     resolved, reused = _name_the_split(rows, windows, resolved, elements)
+    nameless = [row for found in reused.values() for _since, row, element in found if not element]
+    nameless += [row for row in rows if shared.get(str(row.get("invocation_id")), "") is None]
 
     # UX-297: fold the records into the aggregates and drop each one as
     # it is folded, rather than holding the whole list through ten
@@ -11749,6 +11771,9 @@ def _summarize_records(
                 # unused dependencies" when it means "nobody could look".
                 opens_coverage=element_coverage,
             )
+            built = {span["element"] for span in spans} - (logs.no_sandbox if logs else set())
+            left_out = _left_out_for_a_shared_pid(built, {*analysed, *(resolved or {}).values()}, nameless)
+            report["declared_vs_used"]["uncovered_elements"] += left_out
 
     # UX-105: what the hook *could not* have seen, measured from the
     # staged roots rather than left to a footnote that fires identically
@@ -13869,13 +13894,14 @@ def main(argv: Optional[list[str]] = None) -> int:
                 # UX-901: everything else the mode publishes, behind the
                 # import boundary - `report_block` reads none of these
                 # itself, since it never reaches the tracer or `bga`.
-                pid_to_element = tool_pids = element_ends = held_invocations = None
+                pid_to_element = tool_pids = element_ends = None
+                held = {}
                 if jobserver_reads is not None:
                     # UX-847/UX-892: the raw ledger's own pid map and each
                     # element's wrapped-tool pids/end times, from the shards' pass (UX-1440).
                     with progress.part("jobserver readers"):
                         tool_pids, element_ends, pid_to_element = jobserver_reads.finish()
-                        held_invocations = {name: sorted(ids) for name, ids in jobserver_reads.invocations.items()}
+                        held = jobserver_reads.held()
                 report.update(
                     report_block(
                         {
@@ -13898,7 +13924,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                             "pid_to_element": pid_to_element,
                             "tool_pids": tool_pids,
                             "element_ends": element_ends,
-                            "held_invocations": held_invocations,
+                            **held,
                             "psi_withdraw_counter": count_memory_psi_withdraws,
                             "lost": lost,
                         }

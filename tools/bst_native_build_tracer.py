@@ -3125,6 +3125,10 @@ def _never_by_timing(rows: list, windows: dict, digests: dict) -> list:
     return out
 
 
+#: How far before its element's logged BUILD START a sandbox may begin and still raise a doubt; 0.46 s was measured.
+_DOUBT_BEFORE_START_S = 30.0
+
+
 def _could_be(row: dict, spans: list, logs) -> set:
     """UX-3088: the elements a sandbox that nothing names may belong to: those building when it started, less one whose
     whole logs hold other commands."""
@@ -3132,11 +3136,11 @@ def _could_be(row: dict, spans: list, logs) -> set:
     building = {
         span["element"]
         for span in spans
-        if at is None or span["start"] - DIGEST_SPAN_TOLERANCE_S <= at <= span["end"] + DIGEST_SPAN_TOLERANCE_S
+        if at is None or span["start"] - _DOUBT_BEFORE_START_S <= at <= span["end"] + DIGEST_SPAN_TOLERANCE_S
     }
     if not digest:
         return building
-    return {el for el in building if el not in logs.settled or el in logs.digests.get(digest, ())}
+    return {el for el in building if el not in logs.settled} | set(logs.digests.get(digest, ()))
 
 
 def _doubt_the_opens(opens_by_element: dict, nameless: list, spans: list, logs) -> None:
@@ -11726,7 +11730,9 @@ def _summarize_records(
     resolved, reused = _name_the_split(rows, windows, resolved, elements)
     nameless = [row for found in reused.values() for _since, row, element in found if not element]
     clockless = [row for row in rows if shared.get(str(row.get("invocation_id")), "") is None]
-    nameless += [row for row in clockless if row.get("dir_tag") not in elements]  # else its records carry the name
+    tags = Counter(element.rsplit(":", 1)[-1] for element in elements)
+    # else its records carry the name; one a junction's element shares is neither's
+    nameless += [row for row in clockless if row.get("dir_tag") not in elements or tags[row["dir_tag"]] > 1]
 
     # UX-297: fold the records into the aggregates and drop each one as
     # it is folded, rather than holding the whole list through ten

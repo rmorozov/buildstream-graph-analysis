@@ -8,9 +8,10 @@ import re
 import pytest
 
 from tests.unit import test_overlapping_sandboxes_resolve_by_their_commands as overlap
-from tests.unit.test_two_sandboxes_of_one_pid_are_two_everywhere import ELEMENTS, ROOT, _capture, _nameless
+from tests.unit.test_two_sandboxes_of_one_pid_are_two_everywhere import ELEMENTS, ROOT, _capture, _commands, _nameless
 from tools import bst_native_build_tracer as tracer
 from tools.jobserver.ledger import report_block
+from tools.native_trace.bwrap_shim import commands_digest
 
 OWN = {element: element for element in ELEMENTS}
 
@@ -19,9 +20,12 @@ def _clockless(n, row):
     return {key: value for key, value in row.items() if key != "started_monotonic"}
 
 
-def _verdict(tmp_path, monkeypatch, count=3, shared=True, **kwargs):
+def _verdict(tmp_path, monkeypatch, count=3, shared=True, element_projects=None, **kwargs):
     """`(the elements analysed, {uncovered element: reason})`, over a project whose every element needs `dep.bst`."""
-    trace, named = _capture(tmp_path / "x", count, shared, **kwargs)
+    return _verdict_of(tmp_path, monkeypatch, *_capture(tmp_path / "x", count, shared, **kwargs), element_projects)
+
+
+def _verdict_of(tmp_path, monkeypatch, trace, named, element_projects=None):
     with open(trace) as handle:
         text = re.sub(r" dropped=\d+", " dropped=0", handle.read())  # a dropped path alone withholds an element
     with open(trace, "w") as out:
@@ -30,7 +34,8 @@ def _verdict(tmp_path, monkeypatch, count=3, shared=True, **kwargs):
     monkeypatch.setattr(tracer, "read_artifact_contents", lambda _dir, deps: {dep: {"/usr/none"} for dep in deps})
     monkeypatch.setattr(tracer, "read_element_kinds", lambda _dir: {})
     monkeypatch.setattr(tracer, "discover_element_names", lambda _dir: [])
-    verdict = tracer.load_and_summarize(trace, **named, project_dir=str(tmp_path))["declared_vs_used"]
+    named |= {"project_dir": str(tmp_path), "element_projects": element_projects}
+    verdict = tracer.load_and_summarize(trace, **named)["declared_vs_used"]
     assert "UNCOVERED" in "\n".join(tracer._format_declared_vs_used(verdict)) or not verdict["uncovered_elements"]
     uncovered = {row["element"]: row["reason"] for row in verdict["uncovered_elements"]}
     judged = ("unused_candidates", "used", "aggregating_dependencies", "skipped")
@@ -63,6 +68,34 @@ def test_an_element_that_may_own_it_is_not_judged(tmp_path, monkeypatch, digest,
     judged, uncovered = _verdict(tmp_path, monkeypatch, change=_second(digest))
     assert judged == set()  # a log cut short may hold any other one's commands too
     assert "may have been this element's" in uncovered["a.bst"] and "b.bst" in uncovered
+
+
+@pytest.mark.parametrize("lag, says", ((11.5, False), (41.5, True)), ids=("nameless", "by its own commands"))
+def test_a_sandbox_that_began_well_before_its_elements_logged_start_raises_the_doubt(tmp_path, monkeypatch, lag, says):
+    """a.bst's two sandboxes began 10 and 30 s in, and a loaded wrapper logged its BUILD START `lag` s in."""
+    own, spans = commands_digest(overlap._argv(_commands("a.bst"))), tracer.build_spans_from_wrapped_log
+
+    def change(n, row):
+        return {**row, "commands_digest": own if n or says else None}
+
+    def late(path):
+        [first, *_others] = spans(path)
+        return [{**first, "start": first["start"] + lag}]
+
+    third = {"tags": {"b.bst": "a.bst"}}  # the second sandbox's records name a.bst themselves
+    trace_named = _capture(tmp_path / "x", 2, True, change=change, **third)
+    monkeypatch.setattr(tracer, "build_spans_from_wrapped_log", late)
+    _judged, uncovered = _verdict_of(tmp_path, monkeypatch, *trace_named)
+    assert "may have been this element's" in uncovered["a.bst"]
+
+
+def test_a_tag_that_a_junctions_element_has_too_names_neither(tmp_path, monkeypatch):
+    project = {**OWN, "j.bst:a.bst": "sub"}
+    spans = tracer.build_spans_from_wrapped_log
+    twin = lambda path: [*spans(path), {**spans(path)[0], "element": "j.bst:a.bst"}]
+    monkeypatch.setattr(tracer, "build_spans_from_wrapped_log", twin)
+    _judged, uncovered = _verdict(tmp_path, monkeypatch, change=_clockless, tags=OWN, element_projects=project)
+    assert "the same process id" in uncovered["j.bst:a.bst"]
 
 
 def test_a_named_element_whose_opens_are_lost_is_listed(tmp_path, monkeypatch):

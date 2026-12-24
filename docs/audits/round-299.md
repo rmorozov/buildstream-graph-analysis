@@ -45,7 +45,9 @@ builds are the fake one's.
 - low · `tools/bst_native_build_tracer.py` · signal · a SIGINT just as the extraction's directory is made or removed leaves a `.extracting-` directory · `SIGINT at mkdtemp's return`
 - low · `tools/bst_native_build_tracer.py` · failed-write · a full disk at a rename, then a SIGINT while that is cleared, leaves some of the four files · `ENOSPC at the second rename, then SIGINT`
 - low · `tools/bst_native_build_tracer.py` · identity · an old run file's mode is not kept: 0600 comes back as the umask gives · `chmod 600 run/graph.json, then a capture`
-- low · `tools/bst_native_build_tracer.py` · ordering · two captures into one run directory mix their files; pre-existing · `two captures, one --run-dir`
+- low · `tools/bst_native_build_tracer.py` · ordering · two captures into one run directory mix their files (pre-existing), and one refused clears the other's · `two captures, one --run-dir`
+- low · `tools/bst_native_build_tracer.py` · unrun-mode · SIGKILL between the renames into a new run directory leaves some of the four there; pre-existing, wider · `kill -9 at the second rename`
+- low · `tools/bst_native_build_tracer.py` · failed-write · a refused extraction leaves the missing parents it made · `--run-dir a/b/run, no a`
 - low · `bga/disclosure.py` · unrun-mode · the policy does not name `binary_cost.<element>.note`, so `disclosure.gaps` refuses the member; pre-existing · `an element whose binary_cost holds only a note`
 - low · `tools/bst_run_wrapped.py` · ordering · a Ctrl-C within PAIR_S of a SIGTERM absorbed as the grace runs out is dropped as its twin · `INT, lapse, TERM in the gap, INT 0.5 s later`
 
@@ -61,3 +63,4 @@ builds are the fake one's.
 | breaker | opus-5-6 | high | UX-3433 | one line of the stop path: no new High, an older Medium filed | 81k | 18 | 10 m | $1.02 |
 | breaker | opus-5-6 | high | UX-3020 | the first link fix: two new Highs, so the step was rebuilt | 55k | 12 | 28.4 m | $0.58 |
 | breaker | opus-5-6 | high | UX-3020 | the rebuilt step: no High, one new Medium, fixed | 106k | 20 | 40.3 m | $1.05 |
+| breaker | opus-5-6 | high | UX-3020 | a new run directory made at the end: three Lows | 82k | 12 | 2.6 m | $0.72 |

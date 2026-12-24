@@ -10,3 +10,4 @@
 | 299 | breaker | opus-5-6 | UX-3433 | 81k | 18 | 10 m | $1.02 | one line of the stop path: no new High, an older Medium filed | the forced gap passed; only a stalled terminal in the real cells showed the older one |
 | 299 | breaker | opus-5-6 | UX-3020 | 55k | 12 | 28.4 m | $0.58 | the first link fix: two new Highs, so the step was rebuilt | none named |
 | 299 | breaker | opus-5-6 | UX-3020 | 106k | 20 | 40.3 m | $1.05 | the rebuilt step: no High, one new Medium, fixed | root passes a cell that depends on file modes |
+| 299 | breaker | opus-5-6 | UX-3020 | 82k | 12 | 2.6 m | $0.72 | a new run directory made at the end: three Lows | an earlier pass's script names a removed worktree |

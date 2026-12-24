@@ -81,8 +81,7 @@ CONSUMERS = {
     "ElementCpuSampler": (),  # `follow_sandbox_roots`, in the pool package
     "_copy_invocation_log": (),  # `regular_file`; its sidecar's files are bound one to a sandbox, never the bind's (UX-1987)
     "read_jobserver_decisions": (),
-    "write_decisions_with_sandbox_make": ("_read_make_probe",),
-    "lto_preflight_warnings": ("_read_make_probe",),
+    "write_decisions_with_sandbox_make": (),
     "_copy_regular": ("_copy_regular",),
     "_copied_or_gone": (),  # UX-2803: the same `_copy_regular`
     "_copy_gate_state": (),  # UX-1859: its copy is `_copy_regular`, held above
@@ -252,7 +251,6 @@ def test_the_memory_gate_reads_nothing(swapped):
 def test_the_tracers_readers_read_nothing(swapped, tmp_path):
     assert _bounded(lambda: tracer.read_invocations(swapped)) == []
     assert _bounded(lambda: tracer.read_pid_to_element(swapped)) == {}
-    assert _bounded(lambda: tracer._read_make_probe(swapped)) == {}
     copied = tmp_path / "copied"
     assert _bounded(lambda: tracer._copy_regular(swapped, str(copied))) is False
     assert not copied.exists()
@@ -262,9 +260,10 @@ def test_the_shims_readers_and_writers_touch_nothing(swapped, monkeypatch):
     assert _bounded(lambda: bwrap_shim.record_argv(swapped, ["bwrap"], 5)) is False
     monkeypatch.setenv("BST_TRACE_ELEMENT_KINDS", swapped)
     assert _bounded(lambda: bwrap_shim._element_kind_env("x.bst")) is None
-    assert _bounded(lambda: bwrap_shim.probe_make("/bin/false", [], swapped, 1)) == {
+    assert _bounded(lambda: bwrap_shim.probe_ninja("/bin/false", [], swapped, 1)) == {
         "available": False,
         "version": None,
+        "jobserver_client": None,
     }
 
 

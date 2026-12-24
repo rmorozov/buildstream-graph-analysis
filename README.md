@@ -31,7 +31,7 @@ Tab completion — subcommands, flags, and `@last`/`@prev`/stamps wherever a run
 bga analyze tests/fixtures/golden/mixed_task_kinds --diagnostics   # or: make dev-run
 ```
 
-A three-element fixture that runs instantly. The report is **108 lines**;
+A three-element fixture that runs instantly. The report is **106 lines**;
 its two headline sections are below, verbatim, with every cut marked —
 `UX-192` is on file for a block that claimed to be full output and was
 not:
@@ -154,7 +154,7 @@ Either way, comparing two runs is one command — `bga snapshot` calls it for yo
 bga compare /tmp/my-run-before /tmp/my-run-after
 ```
 
-It reports a signed delta for every certified floor, both efficiency signals, and each attribution category, plus a verdict (`improved`/`regressed`/`no significant change`/`different work` when the two runs built different elements, `no change beyond host speed` when the total moved only as far as the machine did (`--discount-shift` says how that is told), or `within the baseline set's own observed range` when a duration your own baselines already reached falls outside their band) — gated on confidence. Two runs that are not comparable are **refused** rather than compared, with an exit code of their own ([`cli.md`](docs/guides/cli.md#exit-codes)).
+It reports a signed delta for every certified floor, both efficiency signals, and each attribution category, plus a verdict (`improved`/`regressed`/`no significant change`/`different work` when the two runs built different elements, `no change beyond host speed` when the total is not clear of what the machine alone did (`--discount-shift` says how that is told), or `within the baseline set's own observed range` when a duration your own baselines already reached falls outside their band) — gated on confidence. Two runs that are not comparable are **refused** rather than compared, with an exit code of their own ([`cli.md`](docs/guides/cli.md#exit-codes)).
 
 > **One capture is not a baseline.** Five captures of the *same* freedesktop-sdk commit,
 > nothing changed, span **33%** (3614.2s → 2712.4s) against a default significance rule of 1%.
@@ -222,7 +222,7 @@ Two independent gates, because "slower" and "less efficient" are different verdi
 growing project the first fails legitimately while the second is the one that catches real harm:
 
 ```bash
-bga compare runs/baseline runs/candidate --fail-on-regression             # exit 4: slower
+bga compare runs/baseline runs/candidate --fail-on-regression             # exit 4: slower than the machine explains
 bga compare runs/baseline runs/candidate --fail-on-efficiency-regression  # exit 5: less efficient
 bga compare runs/baseline runs/candidate --fail-on-inefficient-additions  # exit 5: judged on the diff alone
 ```

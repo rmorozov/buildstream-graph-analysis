@@ -486,7 +486,7 @@ def compute_reachability(graph: Graph) -> tuple[ReachabilitySets, ReachabilitySe
 
 def compute_downstream_count(graph: Graph) -> dict[str, int]:
     """
-    Compute downstream count (blast radius) for all elements (Part 25).
+    How many elements wait on each, over every edge: scheduling reach. `compute_rekeyed` counts rebuilds.
 
     Args:
         graph: Input graph
@@ -1164,6 +1164,7 @@ def analyze_graph(
     weighted_depth = compute_weighted_depth(graph, task_durations)
     reachable_downstream, reachable_upstream = compute_reachability(graph)
     downstream_count = compute_downstream_count(graph)
+    rekeyed = compute_rekeyed(graph)
     terminals = find_terminal_elements(graph)
     requested_targets = find_requested_targets(graph)
     reachable_from_targets = compute_reverse_reachability_from_targets(graph)
@@ -1188,6 +1189,8 @@ def analyze_graph(
         'reachable_downstream': reachable_downstream,
         'reachable_upstream': reachable_upstream,
         'downstream_count': downstream_count,
+        # UX-3414: what a change rebuilds; the two above are what waits.
+        'rekeyed': rekeyed,
         'terminal_elements': list(terminals),
         'requested_targets': list(requested_targets),
         'reachable_from_targets': list(reachable_from_targets),

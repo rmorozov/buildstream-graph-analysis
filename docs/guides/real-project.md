@@ -768,8 +768,8 @@ bga sweep   /tmp/run --resource PROCESS --plane2 /tmp/plane2.json
 ```
 
 With the Plane 2 report in hand, a saturated host is told not to raise
-capacity, and an element pinned to `-j1` is named first — that is
-capacity you already have, and it costs nothing to reclaim.
+capacity, and an element pinned to `-j1` is named first. With cores to
+spare that is capacity you already have; on a full host it is not.
 
 **Remote execution is two different questions, priced two different
 ways** (`UX-680`, the `remote-execution-whatif` finding). BuildStream's
@@ -1153,7 +1153,7 @@ graph:
 bga analyze @last                  # the table, and the headline
 bga blast https://…/monorepo.git   # what a commit to it rebuilds
 bga blast components/lib-a         # what a commit to one directory does
-bga blast lib-a.bst                # and the element's own closure
+bga blast lib-a.bst                # and what a change to one element re-keys
 ```
 
 `bga blast` is a question, not a gate: it always exits 0, and it says
@@ -1229,7 +1229,7 @@ Two independent gates, because "slower" and "less efficient" are
 different verdicts:
 
 ```bash
-bga compare runs/baseline runs/candidate --fail-on-regression            # exit 4: slower
+bga compare runs/baseline runs/candidate --fail-on-regression            # exit 4: slower than the machine explains
 bga compare runs/baseline runs/candidate --fail-on-efficiency-regression # exit 5: less efficient
 ```
 

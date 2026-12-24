@@ -50,6 +50,7 @@ from .compare import (
     efficiency_below_floor,
     efficiency_regression_exceeds_threshold,
     efficiency_signal_status,
+    gate_passed_by_shift,
     gate_rule_line,
     regression_gate_failed,
 )
@@ -123,7 +124,7 @@ def _attach_resource_blast(run_dir, analyzer, result) -> None:
     simply has none, and the section is absent rather than empty.
     """
     from bga import sources as sources_module
-    from bga.graph.edg import compute_reachability
+    from bga.graph.edg import compute_rekeyed
 
     inventory = sources_module.load_inventory(Path(run_dir) / 'sources.json')
     if not inventory:
@@ -131,7 +132,7 @@ def _attach_resource_blast(run_dir, analyzer, result) -> None:
     graph = getattr(analyzer, 'graph', None)
     if graph is None:
         return
-    downstream, _upstream = compute_reachability(graph)
+    rekeyed = compute_rekeyed(graph)
     element_kinds = {e.uid: (e.element_kind or 'unknown') for e in graph.elements}
     # UX-53's single per-element duration definition. Summed across a
     # blast set this is *work*, not wall clock - the report says so
@@ -140,7 +141,7 @@ def _attach_resource_blast(run_dir, analyzer, result) -> None:
     from bga.graph.edg import compute_element_durations
 
     durations = compute_element_durations(getattr(analyzer, 'normalized_tasks', []) or [])
-    rows = sources_module.resource_blast(inventory, downstream, element_kinds, durations)
+    rows = sources_module.resource_blast(inventory, rekeyed, element_kinds, durations)
     sources_module.mark_build_only_reach(rows, sources_module.build_only_elements(graph.dependencies))
     result.resource_blast = {
         'rows': rows,
@@ -1226,6 +1227,67 @@ _STARVED_SWEEP_NOTE = (
 )
 
 
+def _path_signals(analyzer) -> dict:
+    """UX-3419: the three signals the builder recommendation reads, without the rest of the analysis."""
+    from bga.cache_effectiveness import compute_cache_accounting
+    from bga.graph.edg import analyze_graph
+
+    found = analyze_graph(analyzer.graph, analyzer.normalized_tasks)
+    return {
+        'critical_path_detail': [{'element_uid': uid} for uid in found['critical_path']],
+        'unweighted_depth': found['unweighted_depth'],
+        'cache': compute_cache_accounting(analyzer.run_context, analyzer.graph, analyzer.normalized_tasks, 0),
+    }
+
+
+def _report_builders(args: argparse.Namespace, run_dir: Path, analyzer, plane2: Optional[str]) -> tuple:
+    """`(count, said)` off the `Builders:` line `analyze` prints for this run; `()` where it prints no count."""
+    asked = argparse.Namespace(directory=str(run_dir), plane2=plane2, no_plane2=plane2 is None)
+    wait = _resolve_admission_wait(asked)
+    if wait or args.capacity:  # the report's replay, not this sweep's
+        analyzer = BuildEfficiencyAnalyzer()
+        analyzer.load(run_dir)
+        analyzer.normalize(admission_wait_by_element=wait or None)
+    holder = argparse.Namespace(signals=_path_signals(analyzer))
+    if plane2:
+        _attach_plane2_capacity(asked, analyzer, holder)
+    recommendation = _builder_pool_recommendation(analyzer, holder)
+    if not recommendation:
+        return ()
+    lines = _builder_pool_text_lines(recommendation)
+    if recommendation.get('refused'):
+        return 0, lines[0]
+    count = recommendation.get('builders')
+    if count is None:
+        none = [line.strip() for line in lines if line.strip().startswith('No builders count proposed')]
+        return (0, none[0]) if none else ()
+    capacity = getattr(holder, 'capacity_recommendation', None) or {}
+    said = capacity['verdict'] if capacity.get('recommended_builders') == count else f"The report's line: {lines[0]}"
+    return count, said
+
+
+def _sweep_builders_line(args: argparse.Namespace, run_dir: Path, analyzer, attached) -> tuple:
+    """UX-3419: the report's builders count, without Plane 2 where its report cannot be used, warned once."""
+    given = getattr(args, 'plane2', None)
+    if given:  # an unreadable --plane2 was already warned about
+        path = given if getattr(attached, 'plane2_report', None) else None
+    else:
+        path = plane2_shape.attachable(str(run_dir))[0]
+    warned = False
+    for plane2 in dict.fromkeys((path, None)):
+        try:
+            return _report_builders(args, run_dir, analyzer, plane2)
+        except Exception as exc:  # a malformed file beside the run must not lose the sweep
+            if not warned:
+                what = f"{as_typed(str(plane2))} could not be used" if plane2 else "could not be computed"
+                print(
+                    f"Warning: the report's Builders line: {what} ({type(exc).__name__}: {exc}); continuing without it",
+                    file=sys.stderr,
+                )
+            warned = True
+    return ()
+
+
 def _produce_sweep_output(args: argparse.Namespace) -> str:
     """Run a capacity sweep (Part 19) - genuinely different from the
     other subcommands: not a slice of one AnalysisResult, but a series
@@ -1259,6 +1321,7 @@ def _produce_sweep_output(args: argparse.Namespace) -> str:
     plane2_capacity = {}
     memory_envelope = {}
     peak_rss_bytes, host_memory_bytes = None, None
+    holder = None
     if getattr(args, 'plane2', None):
         holder = type('_R', (), {})()
         _attach_plane2_capacity(args, analyzer, holder)
@@ -1322,8 +1385,16 @@ def _produce_sweep_output(args: argparse.Namespace) -> str:
     )
     text = text.replace(f"Note: {SWEEP_CAPACITY_MODEL_CAVEAT}", f"Note: {caveat}")
     identity = getattr(analyzer.run_context, 'run_identity', None) or {}
+    knee = (sweep_result.knee_points or {}).get('PROCESS')
+    line = _sweep_builders_line(args, run_dir, analyzer, holder) if knee else ()
+    if kept := next_steps.builders_kept(knee, line):
+        text = re.sub(r"(?m)^Knee point \(PROCESS\).*$", lambda found: f"{found[0]}\n  {kept}", text, count=1)
     steps = next_steps.sweep_steps(
-        sweep_result.knee_points, str(run_dir), identity, sweep_result.binding_constraints, memory_envelope
+        sweep_result.knee_points,
+        str(run_dir),
+        identity,
+        sweep_result.binding_constraints,
+        (memory_envelope, line),
     )
     return next_steps.appended(text, steps)
 
@@ -1977,9 +2048,11 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
             )
             return EXIT_CODE_EFFICIENCY_REGRESSION
 
-    if not getattr(args, 'fail_on_regression', False):
-        return 0
+    return _regression_exit_code(args, comparison) if getattr(args, 'fail_on_regression', False) else 0
 
+
+def _regression_exit_code(args: argparse.Namespace, comparison) -> int:
+    """`--fail-on-regression`, last of the gates: its exit code, and the line that says what it read."""
     against_band = bool(getattr(args, 'band_from_class', None))
     if regression_gate_failed(comparison, args.regression_threshold, against_band=against_band):
         threshold_desc = (
@@ -1991,13 +2064,21 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
             if args.regression_threshold is not None
             else "the default significance threshold"
         )
+        faster = (comparison.deltas.get('total_duration_us') or 0) <= 0
+        beyond_machine = ", once the machine's part is taken out," if faster else ""
         print(
-            f"Regression gate FAILED: candidate run's total duration regressed "
+            f"Regression gate FAILED: candidate run's total duration regressed{beyond_machine} "
             f"beyond {threshold_desc} (verdict: {'; '.join(filter(None, (comparison.verdict, gate_rule_line(comparison))))}).",
             file=sys.stderr,
         )
         return EXIT_CODE_REGRESSION
 
+    if gate_passed_by_shift(comparison, args.regression_threshold, against_band=against_band):
+        print(
+            f"Regression gate passed, though the total alone is over its limit (verdict: {comparison.verdict}; "
+            f"{gate_rule_line(comparison, failed=False)}).",
+            file=sys.stderr,
+        )
     return 0
 
 
@@ -2206,7 +2287,12 @@ def cmd_whatif(args: argparse.Namespace) -> int:
     native_report = native_report_beside(run_dir) if args.drop_edge or args.split is not None else None
     result = analyzer.analyze(Path(run_dir))
     document = answer(analyzer, result, args.element or [], args.drop_edge or [], native_report)
-    lines = render(document) if args.split is None else _split_lines(args, analyzer, document, native_report)
+    dependencies = analyzer.graph.dependencies if analyzer.graph else []
+    runtime_edges = {(d.predecessor, d.successor) for d in dependencies if d.dependency_type == 'runtime'}
+    if args.split is None:
+        lines = render(document, runtime_edges)
+    else:
+        lines = _split_lines(args, analyzer, document, native_report)
     if not args.element and not args.drop_edge and args.split is None:
         lines += _whatif_examples(args.run, analyzer.graph, result)
     if args.format == 'json':
@@ -3416,7 +3502,7 @@ def _add_blast_subcommand(subparsers) -> None:
         'it: a git url (every element sourcing that repository - the '
         'monorepo case, where one ref decides them all), a file or '
         'directory (the elements whose `local` sources stage it), or an '
-        'element name (its downstream closure). Reports the direct '
+        'element name (what a change to it rebuilds). Reports the direct '
         'elements, the closure split into kinds that build and kinds '
         'that assemble, and the measured cost from the named run. '
         'A question, not a gate: always exits 0.',
@@ -3851,7 +3937,7 @@ def _add_compare_subcommand(subparsers) -> None:
         help='UX-2850: what to take out of the total before judging it. proven (the default): what '
         'elements with the same cache key in both runs moved, which the change did not reach. always: the '
         'shift the slowest elements share, for a change that you know is local. never: nothing, for a '
-        'flag or a toolchain. When it is passed, the regression gate follows it too.',
+        'flag or a toolchain. The regression gate follows proven unasked, the others when passed.',
     )
     compare_parser.add_argument(
         '--blend',
@@ -3865,7 +3951,9 @@ def _add_compare_subcommand(subparsers) -> None:
     compare_parser.add_argument('-q', '--quiet', action='store_true', help='Errors only.')
     compare_parser.add_argument('--log-file', type=str, default=None, metavar='PATH', help='Also write logs to PATH.')
     compare_parser.add_argument(
-        '--fail-on-regression', action='store_true', help=f'CI gate: exit {EXIT_CODE_REGRESSION} if slower.'
+        '--fail-on-regression',
+        action='store_true',
+        help=f'CI gate: exit {EXIT_CODE_REGRESSION} if slower than the machine explains.',
     )
     compare_parser.add_argument(
         '--fail-on-efficiency-regression',

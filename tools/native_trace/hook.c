@@ -196,8 +196,8 @@ static openat_fn g_real_openat64 = NULL;
 /* `at` is the stack where the program called the hook, the same for every name it calls from there; NULL for the last
  * chance of what a block writes, which is always tried. */
 #define CALLED_AT ((char *)__builtin_dwarf_cfa())
-static int write_out(struct window *w, char *at);
-static void write_block(struct window *w, char *lines, size_t used, char *at);
+static int write_out(struct window *w, char *at, int leaving);
+static void write_block(struct window *w, char *lines, size_t used, char *at, int leaving);
 static void write_alone(struct window *w, unsigned long h, const char *path, size_t len, char *at);
 static void place_window(char *at);
 static void lost_without_a_call(void);
@@ -360,7 +360,7 @@ static int has_left(struct window *w) {
 static void count(struct window *w, unsigned *counter, char *at) {
     __atomic_fetch_add(counter, 1u, __ATOMIC_SEQ_CST);
     if (has_left(w) && g_trace_log != NULL) {
-        write_block(w, w->arena, 0, at);
+        write_block(w, w->arena, 0, at, 0);
     }
 }
 
@@ -435,7 +435,7 @@ static void record_path(struct window *w, const char *path, char *at) {
         if (first) {
             set_block(&(struct in_block){NULL, 0});
         }
-        full = taken && !kept && !has_left(w) && pass == 0 && write_out(w, at);
+        full = taken && !kept && !has_left(w) && pass == 0 && write_out(w, at, 0);
     }
     if (!kept || has_left(w)) {
         write_alone(w, h, path, len, at);
@@ -1681,7 +1681,7 @@ enum { HEAD_PARTS = 6 };
  * (snapshot 1) stores nothing in the window or the table, so a second write of one window under its one key folds away
  * (max, union). UX-2680: a path is marked seen, and a counter said, only once the block carrying it has landed whole;
  * a refused one, anyone's, leaves the refused file, and the next to land says so. */
-static int write_lines(const struct held_signals *h, struct window *w, int snapshot, char *lines, size_t used, int alone) {
+static int write_lines(const struct held_signals *h, struct window *w, int snapshot, char *lines, size_t used, int alone, int leaving) {
     int fd = open_log();
     if (fd < 0) {
         refused_file(1);
@@ -1703,16 +1703,18 @@ static int write_lines(const struct held_signals *h, struct window *w, int snaps
     /* The first header promises a path that never comes: the reader counts one block of this element cut short. */
     int refused = (g_seen == NULL || !seen(REFUSED_SAID, 0)) && ((g_seen != NULL && seen(REFUSED_UNSAID, 0)) || refused_file(0));
     const char *element = g_element ? g_element : "unknown", *inv = g_invocation ? g_invocation : "none";
-    char pid[40], count[24], rest[112]; /* small, for a small signal stack; the names go out from where they are */
+    char pid[40], count[24], rest[144]; /* small, for a small signal stack; the names go out from where they are */
     int pid_len = put(pid, sizeof(pid), "OPENS pid=%d element=", (int)w->pid);
     int count_len = put(count, sizeof(count), " unique=%u", unique);
     /* UX-57: `part` distinguishes several windows written by one process
      * (see write_out) from several processes. Appended rather
      * than inserted so a reader of older logs, where it is absent, keeps
      * working. UX-865: `relative`/`dirfd` appended the same way, for the
-     * same reason, and `stdio=1`, from UX-3290 on: this hook records `fopen`'s files too. */
-    int rest_len = put(rest, sizeof(rest), " dropped=%u part=%u relative=%u dirfd=%u img=%016" PRIx64 " stdio=1\n",
-                       said[0], w->part, said[1], said[2], w->img);
+     * same reason, and `stdio=1`, from UX-3290 on: this hook records `fopen`'s files too. UX-3292: `left=` and
+     * the START's own `start=`: that process, no child of it, leaves by `_exit`, and this is the last it says. */
+    int out = leaving && g_start[0] != '\0' && w->pid == g_pid && (g_mark == NULL || g_mark[MARK_PROCESS] != 0);
+    int rest_len = put(rest, sizeof(rest), " dropped=%u part=%u relative=%u dirfd=%u img=%016" PRIx64 " stdio=1%s%s\n",
+                       said[0], w->part, said[1], said[2], w->img, out ? " left=" : "", out ? g_start + sizeof(" start=") - 1 : "");
     struct iovec parts[2 * HEAD_PARTS + 2];
     size_t bytes = left + (size_t)alone;
     int n = 0;
@@ -1759,27 +1761,27 @@ static int can_write(void) {
 }
 
 /* A block that stores nothing in the window: a snapshot of its arena, or its counters alone. */
-static void write_block(struct window *w, char *lines, size_t used, char *at) {
+static void write_block(struct window *w, char *lines, size_t used, char *at, int leaving) {
     struct held_signals h;
     if (!can_write()) {
         return;
     }
     if (begin_block(&h, at)) {
-        write_lines(&h, w, 1, lines, used, 0);
+        write_lines(&h, w, 1, lines, used, 0, leaving);
         end_block(&h);
     } else {
         lost_without_a_call();
     }
 }
 
-static void write_snapshot(struct window *w) {
+static void write_snapshot(struct window *w, int leaving) {
     if (w != NULL && opens_pending(w)) {
-        write_block(w, w->arena, __atomic_load_n(&w->arena_used, __ATOMIC_SEQ_CST), NULL);
+        write_block(w, w->arena, __atomic_load_n(&w->arena_used, __ATOMIC_SEQ_CST), NULL, leaving);
     }
 }
 
 /* Writes the window and empties it, every signal held till its lock is given back; 0 when another thread has it. */
-static int write_out(struct window *w, char *at) {
+static int write_out(struct window *w, char *at, int leaving) {
     struct held_signals h;
     if (!can_write() || !begin_block(&h, at)) {
         return 0;
@@ -1787,7 +1789,7 @@ static int write_out(struct window *w, char *at) {
     int taken = take_window(w);
     if (taken) {
         if (opens_pending(w)) { /* a reset with nothing pending would erase what a sharer records meanwhile */
-            write_lines(&h, w, 0, w->arena, w->arena_used, 0);
+            write_lines(&h, w, 0, w->arena, w->arena_used, 0, leaving);
             empty_window(w);
         }
         __atomic_store_n(&w->busy, 0, __ATOMIC_RELEASE);
@@ -1819,7 +1821,7 @@ static void write_alone(struct window *w, unsigned long h, const char *path, siz
     int landed = g_seen != NULL && seen(h, 0);
     struct held_signals held;
     if (!landed && begin_block(&held, at)) {
-        landed = write_lines(&held, w, 1, (char *)path, len, 1);
+        landed = write_lines(&held, w, 1, (char *)path, len, 1, 0);
         if (landed && g_seen != NULL) {
             seen(h, 1);
         }
@@ -1988,7 +1990,7 @@ static void install_window(struct window **where, struct window *expected) {
     if (__atomic_compare_exchange_n(where, &expected, w, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
         __atomic_store_n(&g_window, w, __ATOMIC_RELEASE);
         if (w != copy) {
-            write_snapshot(copy);
+            write_snapshot(copy, 0);
         }
     } else if (fresh != MAP_FAILED) {
         munmap(fresh, sizeof(*fresh));
@@ -2028,7 +2030,7 @@ static int is_mine(int which, pid_t pid) {
 /* UX-1550: an exec or `_exit` leaves the image before any destructor: the owner writes its window and empties it
  * (a failed exec writes none twice); any other process writes it, storing nothing, unless its owner provably still
  * runs here to write it itself. */
-static void leave_window(void) {
+static void leave_window(int leaving) {
     if (!g_record_opens) { /* an inert preload asks the kernel nothing a program's seccomp filter may refuse */
         return;
     }
@@ -2044,13 +2046,13 @@ static void leave_window(void) {
             __atomic_fetch_add(&w->left, 1, __ATOMIC_SEQ_CST); /* before the write: who opens later writes it itself */
             int out = !opens_pending(w);
             if (!out) {
-                out = write_out(w, NULL);
+                out = write_out(w, NULL, leaving);
             }
             if (!out) {
-                write_snapshot(w); /* another thread's, and it may die with the process before it writes */
+                write_snapshot(w, leaving); /* another thread's, and it may die with the process before it writes */
             }
         } else if (opens_pending(w) && (ns == 0 || ((g_slot != NULL || self == g_settled) && owner_gone(w)))) {
-            write_snapshot(w); /* the owner unconfirmed, or installed here and its owner gone: nothing emptied */
+            write_snapshot(w, 0); /* the owner unconfirmed, or installed here and its owner gone: nothing emptied */
         }
     }
     errno = saved;
@@ -2068,7 +2070,7 @@ static int exec_returned(int result) {
 }
 
 static void write_opens_before_exec(void) {
-    leave_window();
+    leave_window(0);
 }
 
 static int g_end_taken = 0;
@@ -2127,7 +2129,7 @@ void _exit(int status) {
             t_exiting = 0; /* a CLONE_VM child shares this TLS: its refusal must not spend its parent's turn */
         }
     }
-    leave_window();
+    leave_window(1);
     for (;;) {
         syscall(SYS_exit_group, status);
     }
@@ -2165,7 +2167,7 @@ int daemon(int nochdir, int noclose) {
         errno = ENOSYS;
         return -1;
     }
-    leave_window();
+    leave_window(1);
     int result = g_real_daemon(nochdir, noclose);
     if (result != 0) {
         exec_returned(0); /* no fork: the owner stays */
@@ -2360,5 +2362,5 @@ __attribute__((destructor)) static void bst_trace_end(void) {
         /* not pid 1: a CLONE_VM|CLONE_NEWPID child, pid 1 too, would write its parent's words */
         write_end(!__atomic_load_n(&g_threaded, __ATOMIC_ACQUIRE) && g_pid != 1 && one_thread());
     }
-    leave_window();
+    leave_window(1);
 }

@@ -295,6 +295,8 @@ export const TERMS = {
   untracked_tail_us: "After the last task",
   certified_headroom: "Certified headroom", certified_headroom_us: "Certified headroom",
   plane2_processes: "Plane 2 processes", cpu_coverage: "Plane 2 coverage",
+  // `UX-3414`: what a change re-keys, and what merely waits.
+  rebuild_count: "Rebuilds", blast_radius_distribution: "Downstream distribution",
   primary: "Confidence",
   // `UX-1141`: a key whose trimmed title collides with a sibling's.
   category_us: "Time waiting",

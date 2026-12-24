@@ -290,16 +290,17 @@ from ..jobserver.shim_policy import (
     AUTH_VARS,
     JOBSERVER_PINNED,
     PYPROJECT_KIND,
-    _make_probe_cache_path,
     _project_max_jobs_env,
     _respect_composed,
     _setenv_value,
     await_show,
     build_root_key,
     builds_a_wheel,
+    cargo_told_one,
     compiler_safe_auth,
     jobserver_decision,
     keep_bare_jobs,
+    keep_cargo_at_one,
     kind_job_env,
     make_fifo_auth,
     ninja_is_client,
@@ -318,7 +319,12 @@ def _probe_tool_version(real_bwrap: str, opts: list[str], tool: str, timeout: fl
     `probe_make` (UX-874) both use - a second sandbox-tool probe is a
     new caller of the same forced S603 (UX-843), not a new finding."""
     version = subprocess.run(
-        [real_bwrap, *opts, tool, "--version"], capture_output=True, text=True, timeout=timeout, check=False
+        [real_bwrap, *opts, tool, "--version"],
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",  # a tool in another charset is still an answer, never a dead shim
+        timeout=timeout,
+        check=False,
     )
     return version
 
@@ -355,19 +361,12 @@ def probe_ninja(real_bwrap: str, opts: list[str], cache_path: Optional[str], tim
     return result
 
 
-def probe_make(real_bwrap: str, opts: list[str], cache_path: Optional[str], timeout: float = 5.0) -> dict:
-    """UX-874: `make --version` run through this same sandbox argv -
-    `probe_ninja`'s own shape, cached at `cache_path`
-    (`_make_probe_cache_path`: per element, not per capture - a make
-    can genuinely differ element to element). Never raises: a probe that
-    cannot run just means an absent sandbox make, exactly
-    `style_for_make_version`'s own "fd" case."""
-    if cache_path:
-        with (
-            contextlib.suppress(OSError, ValueError),
-            open(cache_path, encoding="utf-8", opener=_regular_file) as handle,
-        ):
-            return json.load(handle)
+def probe_make(real_bwrap: str, opts: list[str], answered: Optional[dict] = None, timeout: float = 5.0) -> dict:
+    """UX-874: `make --version` run through this same sandbox argv. Never raises: a probe that cannot run just means
+    an absent sandbox make, exactly `style_for_make_version`'s own "fd" case. UX-3360: `answered` is this sandbox's
+    own answer, filled once and kept in no file, so no other sandbox's make is read for it."""
+    if answered:
+        return answered
     result = {"available": False, "version": None}
     try:
         version = _probe_tool_version(real_bwrap, opts, "make", timeout)
@@ -378,22 +377,17 @@ def probe_make(real_bwrap: str, opts: list[str], cache_path: Optional[str], time
         return {**result, "available": None}  # UX-3184: not known, so not kept, and no `fifo:` on its word
     except OSError:
         pass
-    if cache_path:
-        with contextlib.suppress(OSError), open(cache_path, "w", encoding="utf-8", opener=_regular_file) as handle:
-            json.dump(result, handle)
+    if answered is not None:
+        answered.update(result)
     return result
 
 
-def _probe_cache(opts: list[str], tool: str, kind: Optional[str] = None) -> Optional[str]:
+def _probe_cache(opts: list[str], tool: str) -> Optional[str]:
     """UX-3064: where this element's own `tool --version` answer is kept beside the FIFO. A shared build root names no
-    element, so an answer there is not kept: it would stand for every element after it. make keeps its one file there
-    for the kinds that had it, since the tracer reads it back."""
+    element, so an answer there is not kept: it would stand for every element after it."""
     path = os.environ.get("BST_TRACE_JOBSERVER")
-    element = extract_element_name(opts)
-    if extract_element_project(opts) is None and (tool != "make" or kind == PYPROJECT_KIND):
+    if not path or extract_element_project(opts) is None:
         return None
-    if tool == "make" or not path:
-        return _make_probe_cache_path(path, element)
     tag = (extract_build_root(opts) or "").replace("%", "%25").replace("/", "%2F")
     return os.path.join(os.path.dirname(path), f"{tool}_probe-{tag}.json")
 
@@ -448,7 +442,7 @@ def sandbox_make_auth_style(
     element_kind: Optional[str],
     real_bwrap: str,
     opts: list[str],
-    cache_path: Optional[str],
+    answered: Optional[dict],
     kind_probe: Optional[dict] = None,
 ) -> str:
     """UX-874/UX-877: this element's own sandbox `make --version`,
@@ -477,7 +471,7 @@ def sandbox_make_auth_style(
     # UX-3184: with no shipped wrapper to turn a `fifo:` into a pair, an old make under any policy would stop on it.
     if not makeflags_injected or (not names_make and kind_probe.get("make_wrapped", True)):
         return "fifo"
-    probe = probe_make(real_bwrap, opts, cache_path)
+    probe = probe_make(real_bwrap, opts, answered)
     if not names_make and probe.get("available") is False:
         return "fifo"
     return style_for_make_version(probe.get("version"))
@@ -535,7 +529,7 @@ def _gated(words: list[str], bind_src: str) -> bool:
 
 def record_gate_state(words: list[str], bind_src: str) -> None:
     """UX-1859: the gate's state, once per capture: the first sandbox's, in the bind's `jsgate_state`."""
-    if not words or "CARGO_MAKEFLAGS" in words:
+    if not words or ("CARGO_MAKEFLAGS" in words and "MAKEFLAGS" not in words):
         return  # no pool a make reads (a notparallel element, a wheel's cargo): nothing to say about the gate
     try:  # never stops a build: a failed write leaves the state unrecorded
         fd = os.open(os.path.join(bind_src, "jsgate_state"), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
@@ -701,8 +695,7 @@ def _compiler_safe_makeflags(auth_value: str, policy: str, opts: list[str], ctx:
     if host_fifo is None or real_bwrap is None:
         return auth_value
     sandbox_fifo_path = _sandbox_fifo_path(ctx["bind_src"], ctx["bind_dst"], host_fifo)
-    cache_path = ctx["make_cache"]
-    probe = probe_make(real_bwrap, opts, cache_path)
+    probe = probe_make(real_bwrap, opts, ctx.get("make_probe"))
     if auto_fifo:
         return make_fifo_auth(auth_value, sandbox_fifo_path, probe.get("version"))
     make_below_44 = probe.get("available") is not False and style_for_make_version(probe.get("version")) == "fd"
@@ -802,7 +795,7 @@ def _jobserver_injection(opts: list[str], binds: tuple, decision: str, pool: dic
         "pool": pool,
         "real_bwrap": kind_context.get("real_bwrap"),
         "element": kind_context.get("element"),
-        "make_cache": _probe_cache(opts, "make", kind_context.get("element_kind")),
+        "make_probe": kind_context.get("make_probe"),
     }
     # UX-879: a per-element override takes precedence over the
     # auto/compiler_safe/downgrade path below - matched, it forces the
@@ -822,7 +815,7 @@ def _jobserver_injection(opts: list[str], binds: tuple, decision: str, pool: dic
         # it.
         # UX-3064: a wheel's Python closes a pair's fds whatever width it composes; one pinned at 1 keeps cargo's own.
         in_wheel = kind_context.get("element_kind") == PYPROJECT_KIND and policy in ("make", "maxjobs_env")
-        in_wheel = in_wheel and (_setenv_value(opts, "CARGO_BUILD_JOBS") or "").strip() != "1"
+        in_wheel = in_wheel and not cargo_told_one(opts)
         safe_auth = _compiler_safe_makeflags(auth_value, PYPROJECT_KIND if in_wheel else policy, opts, ctx=ctx)
     if safe_auth != auth_value:
         auth_var = next((var for var, _ in pairs if var in AUTH_VARS), "MAKEFLAGS")
@@ -834,7 +827,7 @@ def _jobserver_injection(opts: list[str], binds: tuple, decision: str, pool: dic
             pairs = [pair for pair in pairs if pair[0] != "JOBS"]
     if policy == "declared_env" or (kind_context.get("element_kind") == PYPROJECT_KIND and policy != "make"):
         pairs = _respect_composed(pairs, opts)
-    pairs = keep_bare_jobs(pairs, opts)
+    pairs, unsets = keep_cargo_at_one(policy, keep_bare_jobs(pairs, opts), unsets, opts)
     auth_injected = any(var == "MAKEFLAGS" for var, _ in pairs)
     tokens = []
     for var, value in pairs:
@@ -889,6 +882,7 @@ def build_shim_argv(
     wrapper_dir_override: Optional[str] = None,
     wrapper_mode: Optional[str] = None,
     recc_metrics_file: Optional[tuple[str, str]] = None,
+    make_probe: Optional[dict] = None,
 ) -> list[str]:
     """The real, complete argv to exec: BuildStream's own bwrap options
     first (unmodified, including its own root-filesystem bind), then the
@@ -933,7 +927,7 @@ def build_shim_argv(
     # bind, argv byte for byte as without the mode - a pin can be the
     # workaround for a defect in the native build system, and the mode
     # must not override it.
-    decision = jobserver_decision(parse_element_max_jobs(opts), project_max_jobs)
+    decision = jobserver_decision(parse_element_max_jobs(opts, element_kind), project_max_jobs)
     jobserver = _jobserver_injection(
         opts,
         (bind_src, bind_dst),
@@ -949,6 +943,7 @@ def build_shim_argv(
             "lto_cap": lto_cap,
             "wrapper_dir_override": wrapper_dir_override,
             "wrapper_mode": wrapper_mode,
+            "make_probe": make_probe,
         },
     )
     record_gate_state(jobserver, bind_src)
@@ -1352,7 +1347,7 @@ def record_jobserver_decision(
     kind_context = kind_context or {}
     element_kind = kind_context.get("element_kind")
     try:
-        element_max_jobs = parse_element_max_jobs(opts)
+        element_max_jobs = parse_element_max_jobs(opts, element_kind)
         decision = jobserver_decision(element_max_jobs, project_max_jobs)
         policy = None
         if decision != JOBSERVER_PINNED:
@@ -1386,6 +1381,7 @@ def record_jobserver_decision(
         }
         if unresolved:
             record["element_unresolved"] = True
+        record.update(_make_words(kind_context.get("make_probe")))
         record.update(refusal())  # UX-2354: `await_show` dropped this sandbox's jobserver
         forced = kind_context.get("forced_auth")
         if forced and decision != JOBSERVER_PINNED:
@@ -1393,6 +1389,13 @@ def record_jobserver_decision(
         return _append_or_mark(log_path, record)
     except Exception:
         return _append_or_mark(log_path, None)
+
+
+def _make_words(make_probe: Optional[dict]) -> dict:
+    """UX-3360: the version line of the make this sandbox answered with and the auth style it implies; nothing where it
+    was never asked, did not answer, or there is none."""
+    version = (make_probe or {}).get("version")
+    return {"sandbox_make": version.splitlines()[0], "auth_style": style_for_make_version(version)} if version else {}
 
 
 def _append_or_mark(log_path: str, record: Optional[dict]) -> bool:
@@ -1794,23 +1797,19 @@ def _resolve_proxy_auth(proxy_fifo: Optional[str]) -> tuple[Optional[int], Optio
     return _open_inheritable_rdwr(proxy_fifo), None
 
 
-def _downgrade_fifo_to_fd_if_sandbox_make_rejects_it(probe: dict, cache_path: Optional[str], pool: dict) -> dict:
-    """UX-874/UX-877: `pool` (`{fd, fifo, proxy_fd, proxy_fifo}`)
-    unchanged unless the request is `fifo` (a `fifo` entry present) and
-    this element's own sandbox make - probed once, cached at
-    `cache_path` (`_make_probe_cache_path`, per element) - is below
-    4.4/absent/unparseable, in which case both the global FIFO and
-    UX-849's per-element proxy (the same sandbox make consumes either)
-    are opened `fd` style instead. Never widens: a request already `fd`
-    has no `fifo` entry to act on. `probe` (`{element_kind, real_bwrap,
-    opts, ninja_probe, wrappers_dir, jobs_present}`, PLR0913's cap)
-    threads its last three straight to `sandbox_make_auth_style` so its
-    kind gate matches `kind_job_env`'s own injection.
-    """
+def _downgrade_fifo_to_fd_if_sandbox_make_rejects_it(probe: dict, pool: dict) -> dict:
+    """UX-874/UX-877: `pool` (`{fd, fifo, proxy_fd, proxy_fifo}`) unchanged unless the request is `fifo` (a `fifo`
+    entry present) and this element's own sandbox make - probed once per sandbox (`probe["make_probe"]`, UX-3360) - is
+    below 4.4/absent/unparseable, in which case both the global FIFO and UX-849's per-element proxy (the same sandbox
+    make consumes either) are opened `fd` style instead. Never widens: a request already `fd` has no `fifo` entry to
+    act on. `probe` (`{element_kind, real_bwrap, opts, ninja_probe, wrappers_dir, jobs_present, make_probe}`,
+    PLR0913's cap) goes whole to `sandbox_make_auth_style`, so its kind gate matches `kind_job_env`'s own injection."""
     if pool.get("fifo") is None and pool.get("proxy_fifo") is None:
         return pool
     if (
-        sandbox_make_auth_style(probe["element_kind"], probe["real_bwrap"], probe["opts"], cache_path, kind_probe=probe)
+        sandbox_make_auth_style(
+            probe["element_kind"], probe["real_bwrap"], probe["opts"], probe.get("make_probe"), kind_probe=probe
+        )
         != "fd"
     ):
         return pool
@@ -1831,13 +1830,11 @@ def _narrow_jobserver_to_sandbox_make(probe: dict, pinned: bool, pool: dict) -> 
     ninja_probe, wrappers_dir, jobs_present}`) and `pool` (`{fd, fifo,
     proxy_fd, proxy_fifo}`) kept as one param each, the same grouping
     `_jobserver_injection`'s own `binds`/`pool` already use.
-    `_probe_cache` (per element) then
     `_downgrade_fifo_to_fd_if_sandbox_make_rejects_it`. `pool` unchanged
     for a pinned element - nothing is injected for it either way."""
     if pinned:
         return pool
-    cache_path = _probe_cache(probe["opts"], "make", probe["element_kind"])
-    return _downgrade_fifo_to_fd_if_sandbox_make_rejects_it(probe, cache_path, pool)
+    return _downgrade_fifo_to_fd_if_sandbox_make_rejects_it(probe, pool)
 
 
 def _element_kind_env(element: Optional[str]) -> Optional[str]:
@@ -1928,6 +1925,7 @@ def _resolve_kind_and_probe(element, jobserver_fd, jobserver_fifo, project_max_j
         # UX-1310: a no-inject sandbox forces nothing, so its row names nothing.
         "forced_auth": None if os.environ.get("BST_TRACE_NO_INJECT") == "1" else _forced_auth_source(element, root),
         "nonce": os.urandom(8).hex(),  # UX-1530 review: this sandbox's own, in its decision row and its marker
+        "make_probe": {},  # UX-3360: filled by the first reader that asks its make, read by the row
     }
     active = jobserver_fd is not None or jobserver_fifo is not None
     if not active:
@@ -1935,7 +1933,7 @@ def _resolve_kind_and_probe(element, jobserver_fd, jobserver_fifo, project_max_j
     jobs_present = _setenv_value(opts, "JOBS") is not None
     if element_kind not in _NINJA_CAPABLE_KINDS and element_kind != PYPROJECT_KIND and not jobs_present:
         return base
-    decision = jobserver_decision(parse_element_max_jobs(opts), project_max_jobs)
+    decision = jobserver_decision(parse_element_max_jobs(opts, element_kind), project_max_jobs)
     if decision == JOBSERVER_PINNED:
         return base
     base["ninja_probe"] = probe_ninja(real_bwrap, opts, _probe_cache(opts, "ninja"))
@@ -1955,6 +1953,7 @@ def _width_and_wrappers(kind_context: dict, opts: list[str]) -> dict:
         **{name: kind_context[name] for name in ("wrappers_dir", "wrapper_dir_override", "wrapper_mode")},
         "jobs_present": recipe_promise(opts) if whole else _setenv_value(opts, "JOBS") is not None,
         "make_wrapped": make_wrapped,
+        "make_probe": kind_context["make_probe"],
     }
 
 
@@ -2032,22 +2031,13 @@ def main() -> int:
     # wrappers - `_resolve_kind_and_probe` reads only whether it is set,
     # to choose the ninja policy; this shim does not create or size them.
     kind_context = _resolve_kind_and_probe(element, jobserver_fd, jobserver_fifo, project_max_jobs, real_bwrap)
-    record_jobserver_decision(
-        os.environ.get("BST_TRACE_JOBSERVER_DECISIONS"),
-        sys.argv[1:],
-        element,
-        project_max_jobs,
-        kind_context=kind_context,
-    )
-    # UX-849: a plan-active sandbox binds its own proxy and, only then,
-    # marks `proxy_done_path` when it exits - a build with no `--plan`
-    # never sets `BST_TRACE_PROXY_DIR`, so `proxy_fifo` is always `None`
-    # and this whole item costs nothing. The proxy's own auth (fd, or
-    # its path rewritten under `bind_dst` - UX-869, no bind of its own)
-    # follows `BST_TRACE_JOBSERVER_AUTH`, the coordinator's fix: GNU
-    # Make 4.3 (this box, CI) rejects `fifo:` outright.
+    # UX-849: a plan-active sandbox binds its own proxy and, only then, marks `proxy_done_path` when it exits; without
+    # one `proxy_fifo` is `None`. Its auth follows `BST_TRACE_JOBSERVER_AUTH`: GNU Make 4.3 rejects `fifo:`.
     opts_now, _cmd_now = split_bwrap_args(sys.argv[1:])
-    pinned_now = jobserver_decision(parse_element_max_jobs(opts_now), project_max_jobs) == JOBSERVER_PINNED
+    pinned_now = (
+        jobserver_decision(parse_element_max_jobs(opts_now, kind_context["element_kind"]), project_max_jobs)
+        == JOBSERVER_PINNED
+    )
     proxy_fifo_host, proxy_done_path = _element_proxy_paths(element, pinned_now, kind_context["nonce"])
     proxy_fd, proxy_fifo = _resolve_proxy_auth(proxy_fifo_host)
     # UX-874: the host chose `fifo:` from *its own* `make --version`
@@ -2094,10 +2084,19 @@ def main() -> int:
             wrapper_dir_override=kind_context["wrapper_dir_override"],
             wrapper_mode=kind_context["wrapper_mode"],
             recc_metrics_file=recc_file,
+            make_probe=kind_context["make_probe"],
         )
     else:
         argv = [real_bwrap, *sys.argv[1:]]
         proxy_done_path = None
+    # UX-3360: once the make that decided this sandbox's auth has answered, and before anything in it runs.
+    record_jobserver_decision(
+        os.environ.get("BST_TRACE_JOBSERVER_DECISIONS"),
+        sys.argv[1:],
+        element,
+        project_max_jobs,
+        kind_context=kind_context,
+    )
 
     # UX-148: under `--diagnose` only, run the real bwrap as a child so
     # its stderr can be kept. `buildbox-run` reports only a return code

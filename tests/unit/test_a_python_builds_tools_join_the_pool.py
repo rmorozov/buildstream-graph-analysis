@@ -137,8 +137,9 @@ def test_a_probe_that_timed_out_is_asked_again(tmp_path):
     slow.write_text("#!/bin/sh\nsleep 5\n")
     slow.chmod(0o755)
     assert bwrap_shim.probe_ninja(str(slow), [], str(cache), timeout=0.1)["available"] is False
-    assert bwrap_shim.probe_make(str(slow), [], str(cache), timeout=0.1)["available"] is None
-    assert not cache.exists()
+    answered: dict = {}
+    assert bwrap_shim.probe_make(str(slow), [], answered, timeout=0.1)["available"] is None
+    assert not cache.exists() and not answered
 
 
 PLUGIN = (  # buildstream-plugins-community 2.6.0's `pyproject.yaml`, as BuildStream 2.8.2 batches it
@@ -219,15 +220,15 @@ def test_cargo_under_a_wheel_holds_to_the_pool(tmp_path):
     assert (top, len(widths), capture.close()) == (2, cargo.LEAVES + 1, 1)
 
 
-def test_a_wheel_shares_no_makes_answer_under_a_shared_root(monkeypatch):
+def test_no_tools_answer_is_kept_under_a_shared_root(monkeypatch):
     monkeypatch.setenv("BST_TRACE_JOBSERVER", "/t/js.fifo")
-    assert bwrap_shim._probe_cache(["--dir", SHARED], "make", "pyproject") is None
-    assert bwrap_shim._probe_cache(["--dir", SHARED], "make", "manual"), "UX-3360: the tracer reads it back"
+    assert bwrap_shim._probe_cache(["--dir", SHARED], "ninja") is None
+    assert bwrap_shim._probe_cache(["--dir", "/buildstream/p/a.bst"], "ninja")
 
 
 def test_a_make_that_did_not_answer_gives_a_wheel_no_path(monkeypatch):
     monkeypatch.setattr(bwrap_shim, "probe_make", lambda *_: {"available": None, "version": None})
-    ctx = {"bind_src": "/b", "bind_dst": "/b", "pool": {"fifo": "/b/f"}, "real_bwrap": "b", "make_cache": None}
+    ctx = {"bind_src": "/b", "bind_dst": "/b", "pool": {"fifo": "/b/f"}, "real_bwrap": "b"}
     assert bwrap_shim._compiler_safe_makeflags("--jobserver-auth=3,3", "pyproject", [], ctx) is None
 
 

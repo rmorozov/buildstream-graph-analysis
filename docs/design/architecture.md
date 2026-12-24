@@ -44,7 +44,7 @@ Confirmed against `bga/cli.py` directly, not the original spec's Part 37 proposa
 | `bga utilisation RUN` | CPU utilisation accounting | 30, M4 |
 | `bga diagnostics RUN` | Blast radius, criticality probability, wall-clock shares | 20–29, M5 |
 | `bga correlate RUN NATIVE_REPORT` | Joins this run with a Plane 2 native trace of the same build on element UID, and says what to fix. **Not spec-mandated**, `UX-51` | — |
-| `bga blast TARGET [RUN]` | What rebuilds if one thing changes, from whichever end the reader has it — a git url (every element sourcing that repository: the monorepo case, where one ref decides them all), a path (the elements whose `local` sources stage it), or an element name (its downstream closure). The answer says which reading it used, splits the closure into kinds that build and kinds that assemble, and prices it against the named run. A question, not a gate — always exits 0. **Not spec-mandated**, `UX-172`/`UX-173`/`UX-182` | — |
+| `bga blast TARGET [RUN]` | What rebuilds if one thing changes, from whichever end the reader has it — a git url (every element sourcing that repository: the monorepo case, where one ref decides them all), a path (the elements whose `local` sources stage it), or an element name (the elements whose cache key it moves). The answer says which reading it used, splits the closure into kinds that build and kinds that assemble, and prices it against the named run. A question, not a gate — always exits 0. **Not spec-mandated**, `UX-172`/`UX-173`/`UX-182` | — |
 | `bga churn [PROJECT] [--since D] [--diff R] [--run RUN]` | How often each element's cache key changes: the project's git log replayed over today's graph, read from the `.bst` files with no `bst` and no run; `--run` prices each commit's re-keyed union in a run's build times (`UX-1801`); `--diff` prints one change set's re-keyed elements as a target list. An upper bound per file. **Not spec-mandated**, `UX-1800` | — |
 | `bga moves [PROJECT] [--run RUN] [--pair BASELINE CANDIDATE]` | Which change to the graph to make first: ties to cut, unread dependencies to drop, headers to split off, unchanged outputs to stop at, compiles to reuse, each priced by replaying the git log over the graph the moves above it leave (`bga/moves.py`, `bga/move_replay.py`), and the most an early cutoff could save, per element. A question, not a gate. **Not spec-mandated**, `UX-1815` | — |
 | `bga interface-churn REPOSITORY START..END GLOB …` | How often a source repository's interface files change, by commit and by release tag, and which change at every release: version stamps (`bga/interface_churn.py`). Reads no file content. **Not spec-mandated**, `UX-1804` | — |
@@ -436,6 +436,22 @@ and is superseded now is what the record says, and sweeping it forward
 with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
+
+Updated 2026-12-24 (after `UX-3423`), covering three changes to this
+document from two lanes, and this entry itself. The `bga blast` row says an
+element name is priced as the elements whose cache key it moves (`UX-3414`);
+the command and contract tables name `bga moves` and `bga interface-churn`
+(`UX-1815`, `UX-1804`). No contract moved since. The figures are
+re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**33 emitted ids**.
+
+Updated 2026-12-24 (after `UX-3414`), covering two changes to this
+document, the second this entry itself. The `bga blast` row says an element
+name is priced as the elements whose cache key it moves (`UX-3414`), not its
+downstream closure. No contract moved. The figures are re-grounded in
+`bga analyze --schema` (`analyze/v7`: **66 top-level properties**) and
+`bga.contracts.ids()`: **33 emitted ids**.
 
 Updated 2026-12-24 (after `UX-1815`), covering two changes to this
 document, the second this entry itself. The command table and the contract

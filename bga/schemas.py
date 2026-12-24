@@ -2173,7 +2173,7 @@ _JOIN_COLUMNS = [
     {"key": "element", "title": "Element", "role": "element", "sortable": True},
     {"key": "critical_path_share", "title": "Share of path", "quantity": "share", "sortable": True},
     {"key": "potential_saving_us", "title": "Worth fixing", "quantity": "duration_us", "sortable": True},
-    {"key": "blast_radius", "title": "Blast radius", "quantity": "count", "sortable": True},
+    {"key": "blast_radius", "title": "Rebuilds", "quantity": "count", "sortable": True},
     {"key": "cores_busy", "title": "Cores busy", "quantity": "ratio", "sortable": True},
     {"key": "requested_jobs", "title": "Jobs asked for", "quantity": "count", "sortable": True},
     {"key": "peak_rss_bytes", "title": "Peak RSS", "quantity": "bytes", "sortable": True},
@@ -2420,7 +2420,7 @@ _JOIN_ITEM_PROPERTIES = {
         "the one attribute in both of the entity's shapes, "
         "and a count here where the element's blast radius "
         "is a record — this is that record's own "
-        "downstream count, denormalised so the join table "
+        "rebuild count, denormalised so the join table "
         "can sort on it. The map is the authority; the "
         "resolved element record takes it from there.",
     },
@@ -3026,6 +3026,7 @@ _ELEMENT_PRESETS = [
             "element_durations",
             "unweighted_depth",
             "downstream_count",
+            "rebuild_count",
             "is_leaf",
             "observed_critical",
             "element_kind",
@@ -3552,7 +3553,7 @@ _STRUCTURAL_TABLES = {
                     QUANTITY: "count",
                     "description": "The `-j` the pinned elements' own builds used.",
                 },
-                "downstream_count": {QUANTITY: "count", "description": "Elements downstream of this one."},
+                "downstream_count": {QUANTITY: "count", "description": "Elements waiting behind it, over every edge."},
                 "pinned_elements": {
                     GROWS: "elements pinned at -j1 for that risk (subset of elements, no cap)",
                     "description": "The elements pinned at this serialization point, and what each one was pinned to.",
@@ -3781,7 +3782,13 @@ _SIGNALS_TABLES = {
         QUANTITY: "count",
         GROWS: "elements",
         "additionalProperties": {QUANTITY: "count", "description": "Elements downstream of this one."},
-        "description": "How many elements sit downstream of each — what a change to it rebuilds.",
+        "description": "How many elements sit downstream of each: what waits on it, over every dependency.",
+    },
+    "rebuild_count": {
+        QUANTITY: "count",
+        GROWS: "elements",
+        "additionalProperties": {QUANTITY: "count", "description": "Elements a change to this one rebuilds."},
+        "description": "What a change to each element rebuilds: the cache keys it moves. No runtime-only consumer.",
     },
     "unweighted_depth": {
         QUANTITY: "count",
@@ -3870,7 +3877,8 @@ _SIGNALS_TABLES = {
         GROWS: "elements",
         "additionalProperties": {
             "properties": {
-                "downstream_count": {QUANTITY: "count", "description": "Elements this one's change rebuilds."},
+                "downstream_count": {QUANTITY: "count", "description": "Elements downstream of this one."},
+                "rebuild_count": {QUANTITY: "count", "description": "Elements this one's change rebuilds."},
                 "weighted_duration_us": {
                     QUANTITY: "duration_us",
                     "description": "What that rebuild costs, summed over the elements it touches.",
@@ -4536,7 +4544,7 @@ _RESOURCE_COUNTS = {
     k: {QUANTITY: _BLAST_COUNTS.get(k, {QUANTITY: "count"})[QUANTITY], "description": v}
     for k, v in {
         "direct_count": "Elements that source this resource themselves.",
-        "blast_count": "Everything a change to this resource rebuilds: its elements and all they reach. Null, as every "
+        "blast_count": "Everything a change to this resource rebuilds: its elements and every key they move. Null, as every "
         "count of the row but the first, where the keying is unknown and the reach is not estimated.",
         "building_count": "Of those, the ones that do real build work.",
         "assembling_count": "Of those, the ones that only gather what is below them.",
@@ -4746,7 +4754,7 @@ _ANALYZE_HINTS = {
                         "bump_blast_elements": {
                             QUANTITY: "count",
                             "description": "What bumping this junction rebuilds: every element behind the "
-                            "prefix, nested ones too, and their downstream closure. Null for the top project.",
+                            "prefix, nested ones too, and every element whose key those move. Null for the top project.",
                         },
                     },
                 },
@@ -6067,9 +6075,7 @@ _ANALYZE_HINTS = {
                         },
                         "downstream_count": {
                             QUANTITY: "count",
-                            "description": "Elements a change here "
-                            "rebuilds — the cost of "
-                            "touching it, beside the gain.",
+                            "description": "Elements downstream of this one, waiting on it — beside the gain.",
                         },
                         "step": {
                             "description": "A capacity-bound run's fix that is not one element: "
@@ -6733,6 +6739,7 @@ ELEMENT_KEYED = (
     "element_durations",
     "slack",
     "downstream_count",
+    "rebuild_count",
     "unweighted_depth",
     "blast_radius",
     # `UX-681`: the blast radius's mirror, keyed the same
@@ -6766,7 +6773,7 @@ ELEMENT_PLACEMENT_RULE = (
     "declared as one, held equal to the map it came from, and the "
     "resolved element record takes the map's. There are two: "
     "`blast_radius`, which is `elements.blast_radius[<uid>]"
-    ".downstream_count`, and `on_critical_path`, which is "
+    ".rebuild_count`, and `on_critical_path`, which is "
     "`elements.criticality_probability[<uid>].observed_critical`."
 )
 # `UX-565`: element-keyed like the six above, and conditional unlike
@@ -6815,7 +6822,7 @@ _ELEMENTS = {
             "maxItems": 5,
             "items": {"type": "string", "description": "element uid"},
             "description": "The elements whose change rebuilds the most, "
-            "in that order. A ranking over the population "
+            "in that order; one that rebuilds nothing is not ranked. A ranking over the population "
             "below, so the order is the information — the "
             "records themselves are in the blast radius map. "
             "Not the order to fix things in: that is "
@@ -6829,8 +6836,8 @@ _ELEMENTS = {
         "blast_radius_ranked_by": {
             "description": "What the ranking above was computed from: "
             "`measured-rebuild-time` weights each "
-            "dependent by how long it took in this run, "
-            "`downstream-count` counts them."
+            "rebuilt element by how long it took in this run, "
+            "`element-count` counts them."
         },
         "top_fan_in": {
             GROWS: False,
@@ -7108,22 +7115,44 @@ _COMPARE_HINTS = {
         "description": "What was taken out of the total as the machine's part before the verdict, or why nothing was.",
         "properties": {
             "mode": {"description": "`proven`, `always` or `never`: the switch, `proven` when it was not passed."},
-            "judges_gate": {"description": "True when the switch was passed, so the regression gate follows it."},
+            "judges_gate": {
+                "description": "True when the regression gate reads the total as the verdict does: the switch was "
+                "passed, or `same-key` elements measured the machine."
+            },
             "basis": {
                 "description": "What the ratio is over: `same-key` elements, `all-elements`, or `other-host` where the "
                 "machines differ. `null` when nothing was taken out."
             },
             "ratio": {
                 QUANTITY: "ratio",
-                "description": "Candidate over baseline that the total was read against. `null` when nothing was taken out.",
+                "description": "Candidate over baseline that the total was read against; over `same-key` elements, their summed "
+                "time over their summed baseline. `null` when nothing was taken out.",
+            },
+            "ratio_low": {
+                QUANTITY: "ratio",
+                "description": "The low end of what a `same-key` `ratio` can be: it less three standard errors, from the "
+                "scatter of the elements and the rounding of whole-second times. `null` for any other basis.",
+            },
+            "ratio_high": {
+                QUANTITY: "ratio",
+                "description": "The high end of the same range. A direction is claimed only where both ends give it.",
             },
             "withheld": {
                 "description": "Why nothing was taken out: `asked-never`, `few-same-key`, `nothing-rekeyed`, "
-                "`settings-moved`, `settings-unknown`, `machine-still`, `few-timed` or `no-shared-shift`; `null` when something was."
+                "`settings-moved`, `settings-unknown`, `machine-still`, `few-timed` or `no-shared-shift` (under `always`); `null` when "
+                "something was."
             },
             "same_key_ratio": {
                 QUANTITY: "ratio",
                 "description": "The median over timed elements with the same cache key in both runs; `null` under five.",
+            },
+            "same_key_min": {
+                QUANTITY: "ratio",
+                "description": "The smallest candidate over baseline among the same-key elements; `null` under five.",
+            },
+            "same_key_max": {
+                QUANTITY: "ratio",
+                "description": "The largest candidate over baseline among the same-key elements.",
             },
             "same_key_n": {QUANTITY: "count", "description": "How many timed elements kept their cache key."},
             "timed_n": {QUANTITY: "count", "description": "Elements in both runs with a baseline of 1 s or more."},
@@ -7459,7 +7488,10 @@ _BLAST_HINTS = {
         ],
         "items": {
             "properties": {
-                "depth": {QUANTITY: "count", "description": "Hops from the direct consumers, breadth-first."},
+                "depth": {
+                    QUANTITY: "count",
+                    "description": "Rebuilt elements from a direct one to this row, fewest first.",
+                },
                 "measured_us": {
                     QUANTITY: "duration_us",
                     "description": "This element's own recorded duration, not its subtree's.",
@@ -8466,6 +8498,8 @@ EVIDENCE_LABELS = {
     "primary": "Confidence",
     "certified_headroom_us": "Certified headroom",
     "blocked_share": "Blocked share",
+    "rebuild_count": "Rebuilds",
+    "blast_radius_distribution": "Downstream distribution",
 }
 _UNIT_SUFFIXES = {
     "duration_us": "_us",

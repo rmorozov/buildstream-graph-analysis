@@ -137,12 +137,45 @@ def test_two_hosts_keep_their_own_sentence(tmp_path):
     assert "the hosts differ; total x1.050" in _bga(*_pair(tmp_path, _scaled(1.05), HOST_B)).stdout
 
 
-def test_the_gate_follows_the_switch_only_when_it_is_passed(tmp_path):
+def test_the_gate_takes_out_a_measured_shift_unasked_and_any_other_when_asked(tmp_path):
+    """`UX-3424`: same-key elements measured this machine; an even shift alone is no measurement."""
     pair = _pair(tmp_path, _scaled(1.05), kept=KEPT)
-    plain = _bga(*pair, "--fail-on-regression")
-    assert plain.returncode == 4 and "the gate reads the total alone unless --discount-shift is passed" in plain.stderr
-    for mode, code in (("proven", 0), ("always", 0), ("never", 4)):
-        assert _bga(*pair, "--fail-on-regression", f"--discount-shift={mode}").returncode == code, mode
+    for flags, code in (((), 0), (("proven",), 0), (("always",), 0), (("never",), 4)):
+        switch = [f"--discount-shift={mode}" for mode in flags]
+        assert _bga(*pair, "--fail-on-regression", *switch).returncode == code, flags
+    (tmp_path / "far").mkdir()
+    far = _pair(tmp_path / "far", _scaled(1.05), HOST_B)
+    comment = _bga(*far, "--fail-on-regression", "--allow-cross-host", "--format", "ci-comment").stdout
+    assert "FAIL" in comment and "the gate reads the total alone unless --discount-shift is passed" in comment, comment
+
+
+@pytest.mark.parametrize(
+    ("kept", "flags", "code"),
+    [
+        (list(BASE), (), 0),
+        (list(BASE), ("--discount-shift=never",), 4),
+        ([uid for uid in BASE if uid != "tiny0.bst"], (), 4),
+        (list(BASE), ("--settings",), 4),
+        (list(BASE), ("--appeared",), 4),
+    ],
+    ids=["unchanged", "never", "a-short-one-rekeyed", "settings-moved", "built-more"],
+)
+def test_a_project_that_did_not_change_passes_on_a_slower_machine(tmp_path, kept, flags, code):
+    """`UX-3424`: no element is left whose slowdown a change could have made; one more built is lost cache, and fails."""
+    base = {uid: dur for uid, dur in BASE.items() if uid != "e0.bst"} if "--appeared" in flags else BASE
+    settings = ((2, 3), (4, 4)) if "--settings" in flags else ((2, 2), (4, 4))
+    pair = _pair(tmp_path, _scaled(1.05), base=base, kept=kept, settings=settings)
+    out = _bga(*pair, "--fail-on-regression", *[flag for flag in flags if "shift" in flag])
+    assert out.returncode == code, out.stderr
+    assert ("every element kept its cache key, so no change made the build slower" in out.stderr) is (code == 0)
+
+
+def test_a_faster_host_does_not_hide_a_regression_and_the_line_says_how(tmp_path):
+    """x0.8 all over and e11 doubled: a total 6% faster, and 18% slower than that machine explains."""
+    pair = _pair(tmp_path, _sized(_scaled(0.8, e11=1.8), 10), base=_sized(BASE, 10), kept=KEPT)
+    out = _bga(*pair, "--fail-on-regression")
+    assert out.returncode == 4 and "regressed, once the machine's part is taken out, beyond" in out.stderr, out.stderr
+    assert "gate reads what is beyond that)" in out.stderr and "never" not in out.stderr
 
 
 def test_a_gate_that_follows_the_switch_still_fails_what_is_beyond_the_shift(tmp_path):
@@ -203,23 +236,53 @@ CHANGES = {
 }
 
 
+#: Every time ten-fold: 20 to 130 s, still whole seconds.
+SIZES = (1, 10)
+
+
+def _sized(times, size):
+    return {uid: dur * size for uid, dur in times.items()}
+
+
 @pytest.fixture(scope="module")
-def spread(tmp_path_factory):
-    """Six more baselines, two of them far out, as the flags that hand them to the command."""
-    root = tmp_path_factory.mktemp("spread")
+def spreads(tmp_path_factory):
+    """Six more baselines at each size, two of them far out, as the flags that hand them to the command."""
     factors = (0.87, 0.99, 0.995, 1.005, 1.01, 1.13)
-    runs = [_run(root, f"b{i}", _scaled(factor), HOST_A) for i, factor in enumerate(factors)]
-    return [part for run in runs for part in ("--baseline-run", run)]
+    out = {}
+    for size in SIZES:
+        root = tmp_path_factory.mktemp(f"spread{size}")
+        runs = [_run(root, f"b{i}", _sized(_scaled(factor), size), HOST_A) for i, factor in enumerate(factors)]
+        out[size] = [part for run in runs for part in ("--baseline-run", run)]
+    return out
+
+
+#: `UX-3415`: at 2 to 7 whole seconds the same-key elements cannot settle these on a shifted machine.
+WITHHELD = {
+    ("disputed", 0.9, True): "no_significant_change",
+    ("disputed", 1.1, True): "host_speed",
+    ("faster", 0.9, True): "host_speed",
+    ("faster", 0.9, False): "host_speed",
+    ("faster", 1.1, True): "no_significant_change",
+    ("faster", 1.1, False): "host_speed",
+    ("much faster", 0.9, True): "host_speed",
+    ("much faster", 1.1, True): "host_speed",
+    ("slower", 0.9, True): "host_speed",
+    ("slower", 1.1, True): "host_speed",
+}
 
 
 @pytest.mark.parametrize("banded", [True, False])
 @pytest.mark.parametrize("machine", [0.9, 1.0, 1.1])
 @pytest.mark.parametrize("change", sorted(CHANGES))
-def test_a_proven_shift_leaves_the_verdict_of_the_adjusted_total(tmp_path, spread, change, machine, banded, capsys):
+@pytest.mark.parametrize("size", SIZES)
+def test_a_proven_shift_leaves_the_verdict_of_the_adjusted_total(
+    tmp_path, spreads, size, change, machine, banded, capsys
+):
     """The same change on a faster or slower machine gets the verdict it gets on the baseline's own."""
     factor, in_band, alone = CHANGES[change]
-    pair = _pair(tmp_path, _scaled(machine, e11=machine * factor), kept=KEPT)
-    flags = [*pair, *(spread if banded else []), "--format", "json"]
+    candidate = _sized(_scaled(machine, e11=machine * factor), size)
+    pair = _pair(tmp_path, candidate, base=_sized(BASE, size), kept=KEPT)
+    flags = [*pair, *(spreads[size] if banded else []), "--format", "json"]
 
     def kind(*more):
         assert main(["compare", *flags, *more]) == 0
@@ -228,7 +291,10 @@ def test_a_proven_shift_leaves_the_verdict_of_the_adjusted_total(tmp_path, sprea
     want = in_band if banded else alone
     still = kind("--discount-shift=never")
     moved = want == "no_significant_change" and still != want
-    assert kind() == ("host_speed" if moved else want)
+    shown = "host_speed" if moved else want
+    if size == 1:
+        shown = WITHHELD.get((change, machine, banded), shown)
+    assert kind() == shown
     if machine == 1.0:
         assert still == want
 

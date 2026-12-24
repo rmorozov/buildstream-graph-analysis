@@ -74,7 +74,8 @@ DATA_BUDGETS = (
     # `UX-2841`: 107,000 -> 108,000 - round 263's keys and claims, macro_micro 107,500 measured.
     # `UX-2920`: 108,000 -> 109,000 - a fix's saving, command and reader names, macro_micro 108,183 measured.
     (50, 109_000),
-    (4_100, 335_000),
+    # `UX-3414`: 335,000 -> 362,800 - `rebuild_count` on 4,002 elements, xl 355,678 measured (main 323,442) plus 2%.
+    (4_100, 362_800),
 )
 
 #: The four runs, and what builds each. The two generated members are

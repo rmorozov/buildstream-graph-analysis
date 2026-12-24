@@ -76,6 +76,7 @@ const BAND = {
   within_observed_range: "outside the noise band, inside the baseline runs' range",
   improved: "outside the noise band: improved",
   regressed: "outside the noise band: regressed",
+  host_speed: "no change beyond host speed",
 };
 
 /** `UX-1257`: the wall delta against the run before, published fields only; the decision panel's link. */
@@ -88,10 +89,20 @@ export function compareDelta(comparison) {
     + `${delta < 0 ? "faster" : "slower"}) than the run before`;
 }
 
+/** `UX-3415`: how far the control group's own ratio is uncertain, so the lead does not read as "the change did nothing". */
+function hiddenBy({ verdict_kind: kind, shift_discount: shift }) {
+  const ends = [shift?.ratio_low, shift?.ratio_high];
+  if (kind !== "host_speed" || ends.some((end) => typeof end !== "number")) return "";
+  const [low, high] = ends.map((end) => Math.round((end - 1) * 100));
+  const said = (pct) => (pct ? `${Math.abs(pct)}% ${pct > 0 ? "longer" : "shorter"}` : "the same time");
+  return low === high ? "" : `: the elements that did not change ran from ${said(low)} to ${said(high)}, `
+    + "and a change smaller than that does not show";
+}
+
 /** `UX-1257`: the delta and its band verdict, the compare chapter's lead. */
 export function compareLead(comparison) {
   const delta = compareDelta(comparison);
-  return delta && `${delta}, ${BAND[comparison.verdict_kind]}.`;
+  return delta && `${delta}, ${BAND[comparison.verdict_kind]}${hiddenBy(comparison)}.`;
 }
 
 /** `UX-1277`: each finding card marked new or still open from `findings_diff`, resolved ones in one line under them. */
@@ -161,11 +172,12 @@ export const CHAPTERS = [
     // The widest change this graph can absorb, from `elements.blast_radius`
     // - the population the chapter's own first table ranks.
     answer(payload) {
-      const worst = largest(payload?.elements?.blast_radius, "downstream_count");
+      const worst = largest(payload?.elements?.blast_radius, "rebuild_count");
       if (!worst) return null;
+      if (!worst.value) return "No element's change rebuilds another.";  // UX-3414
       const cost = worst.row?.weighted_duration_us;
       return `A change to ${worst.key} rebuilds `
-        + `${quantity(worst.value, "count")} elements`
+        + `${quantity(worst.value, "count")} other element${worst.value === 1 ? "" : "s"}`
         + (typeof cost === "number" ? ` (${duration(cost)} of work)` : "")
         + " — the widest here.";
     },

@@ -17,7 +17,12 @@ available" (including a merely *detected* host core count), so
 real CPU measurement.
 """
 
+import pathlib
+
+from bga import cli
 from bga.report.text import format_text
+
+MACRO = pathlib.Path(__file__).resolve().parents[2] / "tests/fixtures/macro_micro"
 
 
 class _Result:
@@ -67,7 +72,7 @@ def _measured_run():
 
 def test_run_without_real_cpu_accounting_is_not_titled_cpu_utilisation():
     out = format_text(_detected_host_run(), section="utilisation")
-    assert "Dispatch Occupancy (no real CPU accounting in this run):" in out
+    assert "Dispatch Occupancy (task slots, not CPU: this run recorded no measured CPU capacity):" in out
     assert "CPU Utilisation:" not in out
 
 
@@ -82,7 +87,7 @@ def test_vacuous_reconciliation_error_is_replaced_by_an_honest_statement():
     I9 reconciliation needs a real CPU measurement, which this run has
     no source for."""
     out = format_text(_detected_host_run(), section="utilisation")
-    assert "Reconciliation: not performed (I9 needs real CPU accounting, absent here)" in out
+    assert "Reconciliation: not performed (it compares against a measured CPU capacity; this one is inferred)" in out
     assert "Reconciliation Error" not in out
 
 
@@ -106,3 +111,19 @@ def test_measured_run_keeps_the_cpu_labels_and_its_reconciliation():
     assert "CPU Utilisation:" in out
     assert "Effective CPUs: 4.0 (source: measured)" in out
     assert "Reconciliation Error: 0.12%" in out
+
+
+def test_with_no_capacity_recorded_the_line_says_none_was():
+    run = _detected_host_run()
+    run.utilisation = {"buckets": dict(_BUCKETS)}
+    out = format_text(run, section="utilisation")
+    assert "compares against a measured CPU capacity; none was recorded)" in out, out
+
+
+def test_a_two_plane_report_does_not_deny_the_cpu_it_uses(capsys):
+    """UX-3228: `LB_cpu` is Plane 2's measured CPU, so no line of the same report may call CPU accounting absent."""
+    run = MACRO / "run"
+    assert cli.main(["analyze", str(run), "--plane2", str(MACRO / "plane2.json")]) == 0
+    out = capsys.readouterr().out
+    assert "LB_cpu (CPU over cores):" in out and "Dispatch Occupancy (" in out, out[:600]
+    assert "CPU accounting" not in out, [line for line in out.splitlines() if "CPU accounting" in line]

@@ -43,7 +43,7 @@ JOBSERVER_CAPPED_PENDING = "capped_pending"
 def parse_element_max_jobs(opts: list[str], kind: Optional[str] = None) -> Optional[int]:
     """UX-842/UX-843: the element's own `-jK`, read from BuildStream's own composed `--setenv MAKEFLAGS`/`JOBS` - the
     argv-level fact that a `notparallel` pin (`-j1`, or meson's bare `1`) really is. `None` when neither shape matches
-    (no `-j` at all). UX-3362: `CARGO_BUILD_JOBS=1` is a `cargo` kind's own pin, where nothing gives its make a width."""
+    (no `-j` at all). UX-3362: `CARGO_BUILD_JOBS=1` is a `cargo` kind's own pin, unless its make has a width, read or not."""
     for i, opt in enumerate(opts):
         if opt == "--setenv" and i + 2 < len(opts) and opts[i + 1] in _JOB_SETENV_VARS:
             value = opts[i + 2]
@@ -59,8 +59,7 @@ def parse_element_max_jobs(opts: list[str], kind: Optional[str] = None) -> Optio
         own = _setenv_value(opts, name)
         if own is not None and _declared_width(own, prefix) is not None:
             return _declared_width(own, prefix)
-    names = (*_JOB_SETENV_VARS, "GNUMAKEFLAGS", *(name for name, _ in declared))
-    unread = any((_setenv_value(opts, name) or "").strip() for name in names)  # `-j`, `-kj8`: a width still
+    unread = any((_setenv_value(opts, n) or "").strip() for n in (*_JOB_SETENV_VARS, "GNUMAKEFLAGS", *dict(declared)))
     return 1 if kind == "cargo" and cargo_told_one(opts) and not unread else None
 
 

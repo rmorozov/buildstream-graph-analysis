@@ -2014,12 +2014,12 @@ def main() -> int:
     # wrappers - `_resolve_kind_and_probe` reads only whether it is set,
     # to choose the ninja policy; this shim does not create or size them.
     kind_context = _resolve_kind_and_probe(element, jobserver_fd, jobserver_fifo, project_max_jobs, real_bwrap)
-    # UX-849: a plan-active sandbox binds its own proxy and, only then, marks `proxy_done_path` when it exits; with no
-    # `--plan` `proxy_fifo` is always `None`. The proxy's auth follows `BST_TRACE_JOBSERVER_AUTH`: GNU Make 4.3
-    # rejects `fifo:` outright.
+    # UX-849: a plan-active sandbox binds its own proxy and, only then, marks `proxy_done_path` when it exits; without
+    # one `proxy_fifo` is `None`. Its auth follows `BST_TRACE_JOBSERVER_AUTH`: GNU Make 4.3 rejects `fifo:`.
     opts_now, _cmd_now = split_bwrap_args(sys.argv[1:])
-    pinned_now = JOBSERVER_PINNED == jobserver_decision(
-        parse_element_max_jobs(opts_now, kind_context["element_kind"]), project_max_jobs
+    pinned_now = (
+        jobserver_decision(parse_element_max_jobs(opts_now, kind_context["element_kind"]), project_max_jobs)
+        == JOBSERVER_PINNED
     )
     proxy_fifo_host, proxy_done_path = _element_proxy_paths(element, pinned_now, kind_context["nonce"])
     proxy_fd, proxy_fifo = _resolve_proxy_auth(proxy_fifo_host)

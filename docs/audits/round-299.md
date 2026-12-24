@@ -13,6 +13,7 @@ closed        UX-3087, an odd row in the jobserver's log no longer costs the rep
               UX-3088, what no pid could settle is counted and listed
 filed, open   UX-3430, a sandbox nothing names leaves its element's dependencies "never read"
               UX-3431, a sandbox with no trace record leaves its tokens to another element
+              UX-3432, a Ctrl-C inside a weakref callback is swallowed (seen in PR 527's CI)
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 

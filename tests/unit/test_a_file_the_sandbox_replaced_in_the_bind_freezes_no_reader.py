@@ -61,8 +61,8 @@ NOT_THE_BIND = {
     ("tools/jobserver/controller.py", "__init__", "ledger_path + _ACQUIRES"): "its row count (UX-1643), as the ledger: "
     + BEFORE,
     ("tools/native_trace/bwrap_shim.py", "_regular_file", "path"): "the opener itself",
-    ("tools/native_trace/bwrap_shim.py", "_probe_redirect", "os.path.join(bind_src, os.path.basename(recc['file']))"): (
-        "UX-1979: O_CREAT|O_EXCL - any entry a sandbox placed there fails the create, never opened"
+    ("tools/native_trace/bwrap_shim.py", "_probe_redirect", "recc['file'][0]"): (
+        "UX-1987: in a directory no sandbox is given, O_CREAT|O_EXCL"
     ),
     ("tools/native_trace/bwrap_shim.py", "record_gate_state", "os.path.join(bind_src, 'jsgate_state')"): (
         "UX-1859: O_CREAT|O_EXCL, written once - any entry a sandbox placed there fails the create, never opened"
@@ -71,6 +71,7 @@ NOT_THE_BIND = {
     ("tools/native_trace/bwrap_shim.py", "record_argv", "f'/proc/{pid}/cmdline'"): KERNEL,
     ("tools/native_trace/bwrap_shim.py", "record_argv", "f'/proc/{pid}/stat'"): KERNEL,
     ("tools/native_trace/bwrap_shim.py", "_own_start_time", "'/proc/self/stat'"): KERNEL,
+    ("tools/native_trace/bwrap_shim.py", "_proc_status", "f'/proc/{pid}/status'"): KERNEL,
 }
 
 #: every call `run_traced_build` hands a bind path to: the tracer functions that open it (each held to a
@@ -78,11 +79,12 @@ NOT_THE_BIND = {
 CONSUMERS = {
     "PoolSpec": ("_open_regular_log",),  # and the pool package, held whole
     "ElementCpuSampler": (),  # `follow_sandbox_roots`, in the pool package
-    "_copy_invocation_log": (),  # its sidecar opens each `recc-*.statsd` through `regular_file`, a link or FIFO skipped
+    "_copy_invocation_log": (),  # `regular_file`; its sidecar's files are bound one to a sandbox, never the bind's (UX-1987)
     "read_jobserver_decisions": (),
     "write_decisions_with_sandbox_make": ("_read_make_probe",),
     "lto_preflight_warnings": ("_read_make_probe",),
     "_copy_regular": ("_copy_regular",),
+    "_copied_or_gone": (),  # UX-2803: the same `_copy_regular`
     "_copy_gate_state": (),  # UX-1859: its copy is `_copy_regular`, held above
     "shutil.copytree": "a link copied as a link, a file through `_copy_regular` (its keywords checked)",
     "publish_raw_log": "`move_out` opens O_NOFOLLOW | O_NONBLOCK and moves a regular file only (checked)",

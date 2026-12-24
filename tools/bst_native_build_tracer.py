@@ -92,7 +92,7 @@ import tempfile
 import threading
 import time
 import zlib
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from typing import Any, NamedTuple, Optional
 
@@ -112,6 +112,7 @@ from .bst_run_wrapped import (
     Launched,
     LogRefused,
     NoBstBuild,
+    ShimWillNotRun,
     _bst_global_options,
     closed_after,
     is_bst_command,
@@ -450,6 +451,9 @@ def _readable_log(path: Optional[str]) -> Optional[str]:
     """UX-1931: `path`, or None for a FIFO or a terminal: its bytes went to whoever read it, and opening it would wait."""
     if path is None:
         return None
+    if not os.path.lexists(path):  # none was made for a `bst` that no shim saw, or the script removed it
+        print(f"{path} is not there, so nothing is read back from the build's log.", file=sys.stderr)
+        return None
     with contextlib.suppress(OSError):
         mode = os.stat(path).st_mode
         if not (stat.S_ISREG(mode) or os.path.samefile(path, os.devnull)):
@@ -531,6 +535,68 @@ def _discard(target: str) -> None:
                 os.remove(os.path.realpath(target))
             except OSError:  # its directory is not ours to write in: emptied, no half of it reads as the whole
                 os.truncate(target, 0)
+
+
+def _gone(target: str) -> None:
+    """No earlier build's rows at `target`; raises where the OS lets it be neither removed nor emptied."""
+    _discard(target)
+    if os.path.isfile(target) and os.path.getsize(target):
+        open(target, "w").close()
+
+
+class NoBuildStarted(TraceError):
+    """UX-2802: the capture was refused after its pool opened and before `bst` ran."""
+
+
+class _Husks:
+    """UX-2802: the outputs a capture opens early, to refuse what cannot be written, without a change to one that is there;
+    those this made and nobody filled go again when no build began."""
+
+    def __init__(self, begun: Callable[[], bool]):
+        self.begun, self.made = begun, {}
+
+    def __enter__(self):
+        return self
+
+    def check(self, path: str) -> None:
+        try:
+            with open(path, "x") as handle:
+                self.made[path] = os.fstat(handle.fileno())
+        except FileExistsError:
+            open(path, "a").close()
+
+    def __exit__(self, *_exc):
+        for path, made in self.made.items() if not self.begun() else ():
+            with contextlib.suppress(OSError):
+                now = os.lstat(path)
+                if os.path.samestat(now, made) and not now.st_size:
+                    os.unlink(path)
+        return False
+
+
+def _books_beside(invocation_log_path: Optional[str], diagnostics_path: Optional[str]) -> list:
+    """Those two, and what an earlier capture put beside each: recc's sidecar, and what each sandbox said."""
+    said = f"{diagnostics_path}.stderr" if diagnostics_path else ""
+    names = os.listdir(said) if os.path.isdir(said) else []
+    beside = [recc_cost.sidecar_path(invocation_log_path)] if invocation_log_path else []
+    beside += [path for name in names if (path := os.path.join(said, name)).endswith(".stderr") or os.path.islink(path)]
+    return [invocation_log_path, diagnostics_path, *beside]
+
+
+@contextlib.contextmanager
+def _claimed(owner, raw_log_path: str, books: list):
+    """The last step before the build: a signal seen by now starts none, and from here no row at a named path is an earlier
+    build's (UX-2803), whatever ends this process."""
+    owner.opened(bool)
+    if not _special(raw_log_path):
+        open(raw_log_path, "w").close()
+    for path in filter(None, books):
+        if os.path.dirname(path).endswith(".stderr") and os.path.islink(path):
+            with contextlib.suppress(OSError):
+                os.unlink(path)  # a sandbox made it, and what it leads to is anyone's
+        else:
+            _discard(path)  # a file alone: a directory of the user's is no record of ours
+    yield
 
 
 @contextlib.contextmanager
@@ -2185,14 +2251,29 @@ def _copy_regular(source: str, target: str) -> bool:
     return True
 
 
-def _copy_invocation_log(bind_dir: str, captured: str, target: Optional[str]) -> None:
+def _copied_or_gone(source: str, target: str) -> None:
+    """UX-2803: what the sandboxes left at `source`, or no file: never an earlier build's."""
+    if not (os.path.lexists(source) and _copy_regular(source, target)):
+        _gone(target)
+
+
+def _ours(lost_books: list, cpu_samples_path: str, invocation_log_path: Optional[str]) -> tuple:
+    """The two, each None when the rows there are another build's (UX-2633, UX-2803), or a samples device without an end."""
+    lost = dict(lost_books)
+    foreign = isinstance(lost.get(cpu_samples_path), NotOurs) or not os.path.isfile(cpu_samples_path)
+    old_rows = invocation_log_path in lost and os.path.exists(str(invocation_log_path))
+    return None if foreign else cpu_samples_path, None if old_rows else invocation_log_path
+
+
+def _copy_invocation_log(metrics_dir: str, captured: str, target: Optional[str]) -> None:
     """The shim's invocation rows out of the bind, and recc's statsd sidecar beside them (UX-1808)."""
     if target is None:
         return
-    if os.path.exists(captured):
-        _copy_regular(captured, target)
+    with contextlib.suppress(OSError):
+        recc_cost.forget_sidecar(target)  # UX-1974: before a copy that can fail
+    _copied_or_gone(captured, target)
     with contextlib.suppress(Exception):  # UX-1984: any error costs the metrics half, never a later copy-out
-        recc_cost.write_sidecar(bind_dir, target, regular_file)
+        recc_cost.write_sidecar(metrics_dir, target, regular_file)
 
 
 def read_pid_to_element(raw_log_path: str) -> dict:
@@ -2880,7 +2961,7 @@ def read_json_rows(path: str) -> tuple[list[dict], int]:
                 continue
             try:
                 row = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
                 row = None
             if isinstance(row, dict):
                 rows.append(row)
@@ -2889,13 +2970,69 @@ def read_json_rows(path: str) -> tuple[list[dict], int]:
     return rows, unreadable
 
 
+#: The fields of an invocation row that are not text, and what each is.
+_ROW_NUMBERS = {"invocation_id": (int, str), "started_at": (int, float), "started_monotonic": (int, float)}
+
+
+def read_sandbox_rows(path: str) -> tuple[list[dict], int]:
+    """UX-1976: `read_json_rows` of the shim's invocation log, which a sandbox can write to: a field of another type
+    than the shim gives it is absent, so no reader of a row meets one it cannot hash, compare or add."""
+    rows, unreadable = read_json_rows(path)
+    whole = [{key: value for key, value in row.items() if _is_shim_value(key, value)} for row in rows]
+    return whole, unreadable
+
+
+def _is_shim_value(key: str, value) -> bool:
+    if key == "spine_traced":
+        return True
+    if key not in _ROW_NUMBERS:
+        return isinstance(value, str)
+    if isinstance(value, bool) or not isinstance(value, _ROW_NUMBERS[key]):
+        return False
+    return isinstance(value, str) or abs(value) < recc_cost.MAX_VALUE  # an infinity, a NaN, or no clock's reading
+
+
 def needs_element_projects(invocation_log_path: Optional[str], project_dir: Optional[str]) -> bool:
     """UX-1320: whether any sandbox ran in a project other than the top one - the only case `bst show` is paid for."""
     if not invocation_log_path or not project_dir or not os.path.exists(invocation_log_path):
         return False
     top = read_scalar_key(os.path.join(project_dir, "project.conf"), "name")
-    projects = {row.get("project") for row in read_json_rows(invocation_log_path)[0]}
+    projects = {row.get("project") for row in read_sandbox_rows(invocation_log_path)[0]}
     return bool(projects - {None, top})
+
+
+def _reused_shim_pids(rows: list, spans: list, logs, element_projects) -> tuple[dict, dict]:
+    """UX-1973: `({shim pid: [(since, row, element or None)]}, {shim pid: the one element all its rows name, or None})`
+    for the pids several sandboxes had. A row is named by its own commands or its project; by timing never, for the
+    pid's duration is both sandboxes'."""
+    count = Counter(str(row.get("invocation_id")) for row in rows)
+    shared = [row for row in rows if count[str(row.get("invocation_id"))] > 1]
+    if not shared:
+        return {}, {}
+    alone = [{**row, "invocation_id": str(at)} for at, row in enumerate(shared)]  # each row an id of its own
+    found: dict = {}
+    if logs is not None:
+        said = [row for row in alone if logs.digests.get(row.get("commands_digest") or "")]
+        found = correlate_invocations(said, spans, command_digests=logs.digests, settled=logs.settled)["resolved"]
+    named = resolve_junction_names(alone, element_projects, found)[0] or {}
+    element = {id(row): named.get(str(at)) for at, row in enumerate(shared)}
+    names: dict = {}
+    for row in shared:
+        names.setdefault(str(row.get("invocation_id")), set()).add(element[id(row)])
+    windows = recc_cost.reused_windows(shared)
+    return (
+        {key: [(since, row, element[id(row)]) for since, row in pairs] for key, pairs in windows.items()},
+        {key: next(iter(found)) if len(found) == 1 else None for key, found in names.items()},
+    )
+
+
+def _without_the_shared(resolved: Optional[dict], shared: dict) -> Optional[dict]:
+    """`resolved` less each shim pid several sandboxes had, unless its rows all name one element: the last row's
+    would relabel every process of the others (UX-1973), and their own tag is at worst the build root's."""
+    return resolved and {
+        **{k: el for k, el in resolved.items() if k not in shared},
+        **{k: el for k, el in shared.items() if el},
+    }
 
 
 def resolve_junction_names(
@@ -3364,6 +3501,9 @@ def _logged_build(project_dir: str, cmd: list, path: str, failed: list, **how) -
         lost = LogRefused(error, returncode, stopped=False)
     if lost is None:
         return returncode
+    owner = capture_owner.current()
+    if lost.returncode is None and owner.live and not owner.began:
+        raise NoBuildStarted(f"no build was started: its log was refused: {path}: {lost.strerror}") from lost
     failed.append((path, lost))
     return 1 if lost.returncode is None else lost.returncode
 
@@ -3497,15 +3637,25 @@ def run_traced_build(
     # the broken value.
     normalize_tmpdir()
 
-    open(raw_log_path, "w").close()  # truncate/create up front - the hook only ever appends
+    owner = capture_owner.current()
+    returncode: Any = None  # bound by the build's wait alone
+    traces: list = []  # what a sandbox writes in the scratch, once that is there
+
+    def begun() -> bool:
+        """Whether a build ran: `bst` was started, or a sandbox left its trace, as one of a `bst` that no shim saw does.
+        Without an owner (another thread's call) nobody can say, and it is taken to have."""
+        return owner.began or returncode is not None or not owner.live or any(map(os.path.lexists, traces))
 
     refused: list[Optional[str]] = [None]
     user_cut = [False]  # the user stopped the raw log's copy: nothing of it is analyzed
+    ended = False  # a script ran to its end and no shim of ours saw a build: one it ran by its path may have been
     torn, fault = False, None  # torn: the teardown began, so the books were copied; fault: its first refused write
     with (
         _a_cut_after_the_books_is_an_interrupt(lambda: (torn, fault, refused[0])),
+        _Husks(lambda: torn or begun()) as husks,  # its exit comes once the scratch and its traces are gone
         capture_scratch(project_dir, "trace-") as tmp,
     ):
+        husks.check(raw_log_path)
 
         def kept_log() -> Optional[str]:
             return None if user_cut[0] else _KEPT_SCRATCH.get(os.path.abspath(tmp))
@@ -3617,6 +3767,7 @@ def run_traced_build(
         captured_invocations = os.path.join(bind_dir, "invocations.jsonl")
         env["BST_TRACE_INVOCATION_LOG"] = captured_invocations
         captured_argv = os.path.join(bind_dir, "bwrap-argv.jsonl")
+        traces += [os.path.join(bind_dir, "trace.log"), captured_invocations]
         if argv_log_path is not None:
             env["BST_TRACE_ARGV_LOG"] = captured_argv
         else:
@@ -3644,7 +3795,8 @@ def run_traced_build(
             env["BST_TRACE_NO_INJECT"] = "1"
         else:
             env.pop("BST_TRACE_NO_INJECT", None)
-        recc_cost.set_redirect(env, recc_metrics)  # UX-1808
+        recc_metrics_dir = os.path.join(tmp, "recc")
+        recc_cost.set_redirect(env, recc_metrics, recc_metrics_dir)  # UX-1808
 
         # UX-1511: the pool - vault, workers, proxies and their fds - is `Pool`'s from open to last close.
         jobserver_fifo: Optional[str] = None
@@ -3789,7 +3941,6 @@ def run_traced_build(
             env.pop("BST_TRACE_WRAPPER_MODE", None)
 
         interrupted = False
-        returncode: Any = None  # bound by the build's wait alone
         failed = [] if lost_books is None else lost_books  # UX-1827: each teardown write that failed, in order
 
         def copy_out(interrupts):
@@ -3817,9 +3968,9 @@ def run_traced_build(
                 # a log signalled ready has a reader: rewriting it would truncate what the gzip is reading
                 again = not published and progress.raw_log_signals() == signals
                 refused[0] = publish_raw_log(captured_log, raw_log_path, scratch=tmp) if again else refused[0]
-            if argv_log_path is not None and os.path.exists(captured_argv):
+            if argv_log_path is not None:
                 with _book(argv_log_path, failed):
-                    _copy_regular(captured_argv, argv_log_path)
+                    _copied_or_gone(captured_argv, argv_log_path)
             if diagnostics_path is not None:
                 # Created empty when the shim never ran, deliberately:
                 # zero invocations is this file's most important reading,
@@ -3844,10 +3995,10 @@ def run_traced_build(
                         _mark_modelled(target, model)
             if invocation_log_path is not None:
                 with _book(invocation_log_path, failed):
-                    _copy_invocation_log(bind_dir, captured_invocations, invocation_log_path)
-            if jobserver_ledger_path is not None and os.path.exists(captured_jobserver_ledger):
+                    _copy_invocation_log(recc_metrics_dir, captured_invocations, invocation_log_path)
+            if jobserver_ledger_path is not None:
                 with _book(jobserver_ledger_path, failed):
-                    _copy_regular(captured_jobserver_ledger, jobserver_ledger_path)
+                    _copied_or_gone(captured_jobserver_ledger, jobserver_ledger_path)
             with _book(jsgate_state_path or "", failed):
                 _copy_gate_state(os.path.join(bind_dir, "jsgate_state"), jsgate_state_path)
             if jobserver_decisions_path is not None and os.path.exists(captured_decisions):
@@ -3871,14 +4022,12 @@ def run_traced_build(
         )
         daemons = sandbox_daemons.Watch(cpu_sampler, show_beside)  # UX-2440: casd and fuse, outside every element
         sensors = contextlib.ExitStack()  # UX-2273: bound before the Pool opens, released after it closes
-        owner = capture_owner.current()
         owner.mode = capture_owner.HELD  # UX-1931: from here to the caller, only the named spans raise
-        if wrapped_log_path is not None and is_bst_command(cmd) and not _special(wrapped_log_path):
-            # an interrupt before the build must not leave an earlier one's to be read
-            open(wrapped_log_path, "w").close()
-        for series in (sampler, cpu_sampler):
-            if isinstance(series, _Samples):
-                series.claim()  # for the same reason
+        direct = is_bst_command(cmd)
+        if wrapped_log_path is not None and direct and not _special(wrapped_log_path):
+            husks.check(wrapped_log_path)  # refused before any wait
+        books = [argv_log_path, jobserver_ledger_path, jobserver_status_path, broker_status_path]
+        books += _books_beside(invocation_log_path, diagnostics_path)
         try:
             sensors.enter_context(_model_sensors(model, bind_dir))
             with Pool(pool_spec) as pool:
@@ -3905,20 +4054,29 @@ def run_traced_build(
                         began = time.monotonic()
                         env.update(show_beside.start(tmp))
                         _HEAD.append(("show", time.monotonic() - began, "beside"))
-                    direct = is_bst_command(cmd)  # a wrapper's own shim holds the locks for the build it records
-                    # their wait is neither sampled nor the build's time
+                    # a wrapper's own shim holds the locks for the build it records; their wait is neither sampled nor timed
                     locks = sleep_held_off(inhibit and direct, owner)
-                    with head_printed(), locks as lines, sampler, cpu_sampler, daemons, progress.timed_build():
+                    claimed = _claimed(owner, raw_log_path, books)
+                    with head_printed(), locks as lines, claimed, sampler, cpu_sampler, daemons, progress.timed_build():
                         if not direct:
                             # UX-1322: a wrapper; its `bst` shim writes the log of the `bst build` it runs.
                             log = wrapped_log_path or os.path.join(tmp, "wrapped.log")
                             try:
                                 returncode = run_wrapper_command(
-                                    project_dir, cmd, log, env=env, shim_root=tmp, inhibit=inhibit
+                                    project_dir,
+                                    cmd,
+                                    log,
+                                    env=env,
+                                    shim_root=tmp,
+                                    inhibit=inhibit,
                                 )
+                            except NoBstBuild as none:
+                                ended = not isinstance(none, ShimWillNotRun)
+                                raise
                             except LogRefused as error:  # UX-2682: the wrapper may have made a success of it
+                                if not begun():
+                                    raise NoBuildStarted(f"bga saw no build start: {error.strerror}") from error
                                 failed.append((log, error))
-                                owner.began = os.path.exists(log)  # one cut short may not say so
                                 returncode = error.returncode
                         elif wrapped_log_path is not None:
                             returncode = _logged_build(project_dir, cmd, wrapped_log_path, failed, env=env, said=lines)
@@ -3953,8 +4111,9 @@ def run_traced_build(
                     if show_beside is not None:  # UX-2354: joined, killed and reaped before any reader of its products
                         interrupted = show_beside.stop(interrupted, lambda: owner.first is not None) or interrupted
                     with teardown_signals() as interrupts:  # UX-1590: a signal waits for the books; the pool's nests
-                        torn = True
-                        if show_beside is not None:  # under the held signals: an interrupt here still copies the books
+                        torn = ended or begun()  # else nothing is copied out over an earlier build's (UX-2802)
+                        # under the held signals: an interrupt here still copies the books
+                        if torn and show_beside is not None:
                             build_roots, element_kinds, element_auth_map, element_deps = beside_products(
                                 show_beside, jobserver
                             )
@@ -3968,12 +4127,13 @@ def run_traced_build(
                         if model is not None:
                             model.note_close(jobserver_fifo)  # UX-2273: the vault's FIONREAD at the Pool's close
                         try:
-                            copy_out(interrupts)
+                            if torn:
+                                copy_out(interrupts)
                         finally:
-                            if pool.stopped is not None:
+                            if torn and pool.stopped is not None:
                                 _write_pool_status(pool.stopped, jobserver_status_path, broker_status_path, failed)
                             for path, series in ((host_samples_path, sampler), (cpu_samples_path, cpu_sampler)):
-                                if (error := getattr(series, "refused", None)) is not None:  # UX-2684
+                                if torn and (error := getattr(series, "refused", None)) is not None:  # UX-2684
                                     failed.append((path, error))
                                     if isinstance(error, NotOurs):  # `bga analyze` reads a host series by its place
                                         _discard(str(path))
@@ -3990,7 +4150,7 @@ def run_traced_build(
                     # the FIFO whose dirname the probe cache is keyed under.
                     for line in lto_preflight_warnings(read_jobserver_decisions(captured_decisions), jobserver_fifo):
                         print(line, file=sys.stderr)
-                    if jobserver_fifo:
+                    if jobserver_fifo and torn:
                         auth_map_str = os.environ.get("BST_TRACE_JOBSERVER_AUTH_MAP")
                         decisions = read_jobserver_decisions(captured_decisions)
                         for line in forced_auth_summary(
@@ -4013,6 +4173,8 @@ def run_traced_build(
                 short = BookRefused(failed[0][1], returncode)  # the earlier failure, and the build's report with it
                 getattr(short, "add_note", len)(f"and the teardown failed: {error}")
                 raise short from error
+            if not begun():  # UX-2800: `main` says that no build started, and writes no report
+                raise KeyboardInterrupt from error
             fault = fault or (error if isinstance(error, OSError) else None)
             # UX-1526: a teardown that fails after an interrupt is its cause, never its replacement
             raise CaptureInterrupted(
@@ -4021,6 +4183,8 @@ def run_traced_build(
         finally:
             sensors.close()
         first = failed[0][1] if failed else None
+        if (interrupted or owner.first is not None) and not begun():
+            raise KeyboardInterrupt
         if interrupted or owner.first is not None:  # a signal no span raised still stopped this capture
             raise CaptureInterrupted(
                 _CAPTURE_INTERRUPTED, raw_log_refused=refused[0], fault=fault, kept=kept_log()
@@ -5758,6 +5922,8 @@ def stream_records(events, counts: Optional[dict[str, int]] = None, positions: O
                 # on it, and every consumer that reports coverage needs
                 # to know which stream a process came from.
                 "src": start_ev.get("src", "hook"),
+                # UX-1988: when the last image began, where it was not the first.
+                **({"exec_ts": final_ev["ts"]} if exec_chain > 1 else {}),
                 **({"argv_cut": True} if final_ev.get("argv_cut") else {}),
                 **({"argv_words": final_ev["argv_words"]} if final_ev.get("argv_words") else {}),
             }
@@ -5818,6 +5984,7 @@ def _open_record(
         "exec_chain": exec_chain,
         # The instant the pid's next holder started: the old process was gone by then.
         **({"end_bound_ts": bound_ts} if bound_ts is not None else {}),
+        **({"exec_ts": final_ev["ts"]} if exec_chain > 1 else {}),
         **({"argv_cut": True} if final_ev.get("argv_cut") else {}),
         **({"argv_words": final_ev["argv_words"]} if final_ev.get("argv_words") else {}),
     }
@@ -5930,6 +6097,8 @@ def _merge_plan(count, start_of, is_spine, key_of):
 
 def _join_argv(entry: dict, hook: dict) -> None:
     """UX-1573: spine.c cuts a cmdline at 4095 bytes unmarked; the hook's whole argv keys the input, its cut flag rides."""
+    if "exec_ts" in hook:  # UX-1988: where the last image began, if only the hook saw it
+        entry.setdefault("exec_ts", hook["exec_ts"])
     if hook.get("argv_cut"):
         entry["argv_cut"] = True
         return
@@ -10667,7 +10836,7 @@ class Plane2Fold:
         self.outcomes = _ProcessOutcomes(clock)
         self.binary_cost = _BinaryCost(clock)
         self.subtrees = source_subtree.SubtreeCost()
-        self.recc = recc_cost.ReccCost()
+        self.recc = recc_cost.ReccCost(start_order=True)
         self.bazel = bazel_clients.BazelClients()
         self.blocked: Any = _BlockedTime(self.configure)  # a `_BlockedTotals` once `partial` ran
         self.parallelism = _PerElementParallelism(cpu_windows, clock, self.configure)
@@ -11100,7 +11269,7 @@ def _summarize_records(
     # from them - every downstream signal (declared-vs-used, per-element
     # parallelism, CPU time, peak memory) is keyed on this name, so a
     # correction applied later would leave them all disagreeing.
-    correlation = None
+    correlation, spans, logs = None, [], None
     # UX-113: the spine policy's own decisions, which only the shim knows
     # and only the invocation log carries. Read whenever that log exists,
     # not only when a correlation is being computed: "the policy skipped
@@ -11110,7 +11279,7 @@ def _summarize_records(
     sandboxes: list[dict] = []
     unreadable = {"trace_lines": unmatched.get("unreadable", 0), "opens_blocks": 0, "invocation_rows": 0}
     if invocation_log_path and os.path.exists(invocation_log_path):
-        sandboxes, unreadable["invocation_rows"] = read_json_rows(invocation_log_path)
+        sandboxes, unreadable["invocation_rows"] = read_sandbox_rows(invocation_log_path)
         if sandboxes and any("spine_traced" in entry for entry in sandboxes):
             traced = sum(1 for entry in sandboxes if entry.get("spine_traced"))
             spine_policy = {
@@ -11147,6 +11316,9 @@ def _summarize_records(
     # UX-1320: a junctioned sandbox's recorded project names its full Plane 1 name.
     resolved, junction_names = resolve_junction_names(sandboxes, element_projects, (correlation or {}).get("resolved"))
 
+    reused, shared = _reused_shim_pids(sandboxes, spans, logs, element_projects)
+    resolved = _without_the_shared(resolved, shared)
+
     # UX-297: fold the records into the aggregates and drop each one as
     # it is folded, rather than holding the whole list through ten
     # functions that each walked it again - and through the `by_key`
@@ -11161,7 +11333,8 @@ def _summarize_records(
         del records
         fold = Plane2Fold.merge(partials, cpu_windows)
         del partials
-        fold.recc.attach(sandboxes, recc_cost.read_sidecar(invocation_log_path), resolved)  # UX-1808
+        elements = {span["element"] for span in spans} | set(element_projects or ())
+        fold.recc.attach(sandboxes, recc_cost.read_sidecar(invocation_log_path), resolved, reused, elements)  # UX-1808
         if correlation is not None:
             correlation["relabelled_processes"] = fold.relabelled
         report = fold.report(correlation=correlation, fork_only_exits=fork_only_exits, unmatched_ends=unmatched_ends)
@@ -11178,7 +11351,9 @@ def _summarize_records(
             with _open_maybe_gzipped(raw_log_path) as handle:
                 reader = read_opens(handle)
         unreadable["opens_blocks"] = reader.cut_blocks
-        if unreadable["invocation_rows"] or (invocation_log_path and not os.path.exists(invocation_log_path)):
+        # UX-2803: a build that was all cached ran no sandbox, so none lost its row
+        ran = report.get("process_count") or reader.cut_blocks or reader._keys
+        if unreadable["invocation_rows"] or (ran and invocation_log_path and not os.path.exists(invocation_log_path)):
             reader.unnamed_cuts += 1  # UX-2632: a sandbox with no row keeps its opens under the wrong element's name
         reader.unnamed_cuts += trace_short
         opens_by_element = reader.finish(resolved)
@@ -13232,10 +13407,14 @@ def main(argv: Optional[list[str]] = None) -> int:
             # census walk, which on a big project is minutes of silence
             # with only UX-159's one line to show for it. Nothing was
             # built, so there is nothing to salvage and nothing to resume.
-            print(
-                f"\nInterrupted before the build started ({_interrupt_name()}). Nothing was captured and nothing was left behind.",
-                file=sys.stderr,
-            )
+            # a script may run a `bst` by its path, which no shim sees
+            direct = is_bst_command(cmd)
+            if direct:
+                said = f"Interrupted before the build started ({_interrupt_name()})."
+                said += " Nothing was captured and nothing was left behind."
+            else:
+                said = f"Interrupted before bga saw the script build ({_interrupt_name()}). No report was written."
+            print(f"\n{said}", file=sys.stderr)
             return _interrupt_status()
         except ModelRefusal as e:
             print(f"Error: {e}", file=sys.stderr)
@@ -13247,10 +13426,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(refusal, file=sys.stderr)
             return NO_BST_BUILD_EXIT
         trace_short = _trace_disk_filled(lost_books, args.project_dir)
-        if any(
-            isinstance(error, NotOurs) and target == cpu_samples_path for target, error in lost_books
-        ) or not os.path.isfile(cpu_samples_path):
-            cpu_samples_path = None  # UX-2633: the rows there are another build's, or a device without an end
+        rows_lost = invocation_log_path in {target for target, _error in lost_books}
+        cpu_samples_path, invocation_log_path = _ours(lost_books, cpu_samples_path, invocation_log_path)
         wrapped_log_path = _readable_log(wrapped_log_path)
         if not is_bst_command(cmd):
             # UX-1322: every read below wants the `bst` argv, not the wrapper's.
@@ -13308,7 +13485,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                     element_projects=element_projects,
                     element_logs_dir=_default_element_logs_dir(),
                     jobserver_reads=jobserver_reads,
-                    trace_short=trace_short,
+                    trace_short=trace_short or rows_lost,
                 )
                 ambiguous = (report.get("junction_names") or {}).get("ambiguous_projects")
                 if ambiguous:

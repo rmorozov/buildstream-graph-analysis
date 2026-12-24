@@ -22,6 +22,7 @@ jobs:
   generate:
     if: github.actor == 'dependabot[bot]' && startsWith(github.head_ref, 'dependabot/pip/')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -45,6 +46,7 @@ jobs:
   publish:
     needs: generate
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
       actions: write

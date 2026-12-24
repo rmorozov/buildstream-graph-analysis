@@ -832,7 +832,7 @@ def build_shim_argv(
     lto_cap: Optional[str] = None,
     wrapper_dir_override: Optional[str] = None,
     wrapper_mode: Optional[str] = None,
-    recc_metrics_file: Optional[str] = None,
+    recc_metrics_file: Optional[tuple[str, str]] = None,
 ) -> list[str]:
     """The real, complete argv to exec: BuildStream's own bwrap options
     first (unmodified, including its own root-filesystem bind), then the
@@ -910,7 +910,10 @@ def build_shim_argv(
     if element is not None:
         injected += ["--setenv", "BST_TRACE_ELEMENT", element]
     if recc_metrics_file:
-        injected += ["--setenv", "RECC_METRICS_FILE", recc_metrics_file]  # UX-1808: redirected, never added
+        # UX-1808: redirected, never added. UX-1987: in a directory no other sandbox is given; not a bind of the file
+        # itself, which a build that removes or renames its own could no longer do.
+        source, target = (os.path.dirname(path) for path in recc_metrics_file)
+        injected += ["--bind", source, target, "--setenv", "RECC_METRICS_FILE", recc_metrics_file[1]]
     # UX-56: the element tag above is derived from `--dir`, which is the
     # build root - correct under BuildStream's default per-element layout
     # and useless under a project-wide override like freedesktop-sdk's
@@ -936,6 +939,10 @@ def build_shim_argv(
             table = ["--tmpfs", f"{bind_dst}-seen", "--setenv", "BST_TRACE_OPENS_SEEN", f"{bind_dst}-seen/table"]
             injected += [*table, "--setenv", "BST_TRACE_OPENS_REFUSED", f"{bind_dst}/opens-refused-{invocation_id}"]
     injected += jobserver
+    if any("--jobserver-auth=" in word for word in jobserver):
+        # UX-3181: casd runs a local sandbox's nested actions on this host, so recc keeps its job's token; the
+        # environment is read after recc.conf, and empty is off.
+        injected += ["--setenv", "RECC_USE_JOBSERVER", ""]
     # UX-106: the ptrace spine, prepended to the sandboxed command so it
     # becomes the parent of everything BuildStream asked to run - which
     # is what makes every descendant its own tracee, and so traceable
@@ -950,12 +957,12 @@ def build_shim_argv(
     return [real_bwrap, *opts, *injected, *cmd]
 
 
-def recc_metrics_plan(opts: list[str], bind_dst: str, invocation_id: int, redirect: bool = False) -> dict:
+def recc_metrics_plan(opts: list[str], bind_dst: str, invocation_id: int, redirect: Optional[str] = None) -> dict:
     """UX-1808: what recc's metrics do in this sandbox, read from the env BuildStream already sets.
 
     `mode`: `file` (RECC_METRICS_FILE set, no UDP server), `udp`, `stderr` (enabled, no file) or `off`. Nothing is
-    changed unless `redirect` (`--recc-metrics redirect`) and the mode is `file`: then the file moves into the bind
-    under a per-sandbox nonce. A default capture never touches RECC_* env.
+    changed unless `redirect` (`--recc-metrics redirect`'s host directory) and the mode is `file`: then `file` is
+    `(host file, its path in the sandbox)`, under a per-sandbox nonce. A default capture never touches RECC_* env.
     """
     env: dict[str, str] = {}
     for i, opt in enumerate(opts):
@@ -976,19 +983,20 @@ def recc_metrics_plan(opts: list[str], bind_dst: str, invocation_id: int, redire
     return {
         "mode": mode,
         "nonce": nonce,
-        "file": f"{bind_dst}/recc-{nonce}.statsd" if nonce else None,
+        "file": (f"{redirect}/{nonce}/recc.statsd", f"{bind_dst}-recc/recc.statsd") if nonce else None,
         "keys": ",".join(keys),
     }
 
 
-def _probe_redirect(recc: dict, bind_src: str) -> tuple:
+def _probe_redirect(recc: dict) -> tuple:
     """UX-1979: the redirected file, created here first; recc exits 100 on a file it cannot open, so a refusal
     leaves the build's own path in place and names the errno on the row."""
     if not recc["file"]:
         return recc, None
     flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC
     try:
-        os.close(os.open(os.path.join(bind_src, os.path.basename(recc["file"])), flags, 0o644))
+        os.mkdir(os.path.dirname(recc["file"][0]))
+        os.close(os.open(recc["file"][0], flags, 0o644))
     except OSError as error:
         return {**recc, "nonce": None, "file": None}, errno.errorcode.get(error.errno or 0, str(error.errno))
     return recc, None
@@ -1002,18 +1010,15 @@ def staging_view(opts: list[str]) -> Optional[str]:
     return None
 
 
-def record_this_invocation(
-    invocation_id: int, element: Optional[str], spine: Optional[str], bind_dst: str, bind_src: str
-):
+def record_this_invocation(invocation_id: int, element: Optional[str], spine: Optional[str], bind_dst: str):
     """UX-56/UX-1808: this sandbox's row in the invocation log; returns where recc's metrics file goes, or None."""
     recc, refused = _probe_redirect(
         recc_metrics_plan(
             split_bwrap_args(sys.argv[1:])[0],
             bind_dst,
             invocation_id,
-            redirect=os.environ.get("BST_TRACE_RECC_METRICS") == "redirect",
-        ),
-        bind_src,
+            redirect=os.environ.get("BST_TRACE_RECC_METRICS"),
+        )
     )
     record_invocation(
         os.environ.get("BST_TRACE_INVOCATION_LOG"),
@@ -1231,6 +1236,8 @@ def record_invocation(
                 {
                     "invocation_id": invocation_id,
                     "started_at": time.time(),
+                    # UX-1973: the hook's clock, which tells two sandboxes of one shim pid apart in the trace.
+                    "started_monotonic": time.monotonic(),
                     "dir_tag": dir_tag,
                     # UX-113: what the spine policy decided for this sandbox.
                     # Recorded rather than inferred from whether spine records
@@ -1447,6 +1454,40 @@ def _reap(pid: int) -> Optional[int]:
     return status if done == pid else None
 
 
+#: UX-2758: the signals CPython ignores as it starts, whatever it was started with, and an exec hands on.
+_PYTHON_IGNORES = (signal.SIGPIPE, signal.SIGXFSZ)
+
+
+def _proc_status(pid: str, field: str) -> str:
+    """One field of `/proc/<pid>/status`."""
+    with open(f"/proc/{pid}/status", encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            if line.startswith(field + ":"):
+                return line.split(":", 1)[1].strip()
+    raise ValueError(f"no {field} for {pid}")
+
+
+def signals_to_default() -> list[int]:
+    """Which of `_PYTHON_IGNORES` this shim was started with at their default, read off its parent, whose own an exec
+    inherits: `buildbox-run` ignores SIGPIPE and not SIGXFSZ. Call it before a fork. Unreadable: none, both stay ignored."""
+    try:  # PPid by /proc's own count: `getppid` is another namespace's where /proc is not this one's
+        ignored = int(_proc_status(_proc_status("self", "PPid"), "SigIgn"), 16)
+    except (OSError, ValueError):
+        return []
+    return [sig for sig in _PYTHON_IGNORES if not ignored >> (sig - 1) & 1]
+
+
+def become_bwrap(real_bwrap: str, argv: list[str], to_default: list[int]) -> None:
+    """`execv` with those signals at their default; on failure ignored again, so the caller can still say why."""
+    for sig in to_default:
+        signal.signal(sig, signal.SIG_DFL)
+    try:
+        os.execv(real_bwrap, argv)
+    finally:
+        for sig in to_default:
+            signal.signal(sig, signal.SIG_IGN)
+
+
 def run_teed(real_bwrap: str, argv: list[str], stderr_path: str) -> int:
     """Run the real bwrap as a child, copying its stderr to a file.
 
@@ -1465,6 +1506,7 @@ def run_teed(real_bwrap: str, argv: list[str], stderr_path: str) -> int:
     `buildbox-run`, or a capture run with `--diagnose` would hide the
     very message the user is chasing.
     """
+    to_default = signals_to_default()
     read_fd, write_fd = os.pipe()
     pid = os.fork()
     if pid == 0:  # pragma: no cover - the child never returns
@@ -1473,7 +1515,7 @@ def run_teed(real_bwrap: str, argv: list[str], stderr_path: str) -> int:
             os.dup2(write_fd, 2)
             if write_fd > 2:
                 os.close(write_fd)
-            os.execv(real_bwrap, argv)
+            become_bwrap(real_bwrap, argv, to_default)
         except BaseException as error:
             try:
                 os.write(2, f"bga: could not exec {real_bwrap}: {error}\n".encode())
@@ -1541,10 +1583,11 @@ def run_and_mark_done(real_bwrap: str, argv: list[str], done_path: str) -> int:
     moment this sandbox is gone. Reproduces `exit_like`'s own exit
     contract; the marker write happens after `waitpid` returns, so a
     signal that kills the sandbox still gets its own `.done` first."""
+    to_default = signals_to_default()
     pid = os.fork()
     if pid == 0:  # pragma: no cover - the child never returns
         try:
-            os.execv(real_bwrap, argv)
+            become_bwrap(real_bwrap, argv, to_default)
         except BaseException as error:
             try:
                 os.write(2, f"bga: could not exec {real_bwrap}: {error}\n".encode())
@@ -1826,7 +1869,7 @@ def main() -> int:
             f"bwrap at {real_bwrap}.\n"
         )
         try:
-            os.execv(real_bwrap, [real_bwrap, *sys.argv[1:]])
+            become_bwrap(real_bwrap, [real_bwrap, *sys.argv[1:]], signals_to_default())
         except OSError as error:
             sys.stderr.write(f"bga: and could not exec it: {error}\n")
             return 127
@@ -1858,7 +1901,7 @@ def main() -> int:
         os.environ.get("BST_TRACE_SPINE"),
         bazel=runs_bazel(split_bwrap_args(sys.argv[1:])[1], _element_kind_env(element)),
     )
-    recc_file = record_this_invocation(invocation_id, element, spine, bind_dst, bind_src)
+    recc_file = record_this_invocation(invocation_id, element, spine, bind_dst)
     # UX-146: the bisection a user cannot otherwise perform. With this
     # set the shim is still on `$PATH` and still exec'd by
     # `buildbox-run`, but BuildStream's argv reaches the real `bwrap`
@@ -2000,7 +2043,7 @@ def _exec_or_run(real_bwrap: str, argv: list[str], stderr_path: Optional[str], p
         return run_and_mark_done(real_bwrap, argv, proxy_done_path)
 
     try:
-        os.execv(real_bwrap, argv)
+        become_bwrap(real_bwrap, argv, signals_to_default())
     except OSError as error:
         # UX-146: this used to be a Python traceback on `buildbox-run`'s
         # stderr, which BuildStream reports as `buildbox-run failed with

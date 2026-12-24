@@ -1,8 +1,8 @@
 # UX-2218: casd's nested-execution pool sits outside the jobserver
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-2210 | **Found by:** Ruslan, 2026-12-15 (the BuildStream integration analysis) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** UX-2210 | **Found by:** Ruslan, 2026-12-15 (the BuildStream integration analysis) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_recc_keeps_its_token_while_casd_compiles_here.py`, `tests/unit/test_a_compile_in_casds_pool_is_flagged.py`
 
 ## Motivation
 
@@ -30,3 +30,39 @@ A buildbox-casd change in C++.
 
 Under the patch a nested-execution element's local actions are counted by the pool, or the capture prints one line
 naming the unpooled concurrency (container).
+
+## Outcome
+
+**Premise:** partly false. casd's `--jobs` is a ceiling, not a load: each action has a recc waiting for it, and that recc is a
+make's job, so it holds a token. What broke the count was recc giving the token back (`UX-3181`).
+
+### Measured
+
+4 vCPU container, BuildStream 2.8.2, examples/19 without `RECC_CACHE_ONLY` (257 units, all `execute_remote`, casd
+`--jobs` 4 builders x 4), the most compilers alive in a 20 Hz read of `/proc`, host-wide:
+
+```text
+arm                                        compilers  in casd  reccs  pool's books
+jobserver off                                      7        3      5  -
+auto                                               4        3      5  balanced
+auto, --bst-patch jobserver                        4        2      5  balanced
+auto, RECC_USE_JOBSERVER=1, before UX-3181        13        9    131  surplus 1
+auto, RECC_USE_JOBSERVER=1, with it                5        3      5  balanced
+```
+
+The fifth compiler in the last row is one sample of 1,040; before the fix 461 of 959 were over 4.
+The commands and the sampler: `UX-3181`'s Outcome.
+
+### Decision
+
+casd's `--jobs` stays as BuildStream sets it, and no line is printed: under the patch the pool counts each local action. The
+`recc-compiled-elsewhere` finding said "outside the jobserver"; it now says outside the sandbox Plane 2 hooks. Actions
+that leave the host are `UX-3182`.
+
+### Mutations
+
+The guard is `UX-3181`'s; its Outcome holds the five mutations that redden it.
+
+### Deviation from the Required Fix
+
+None of its two routes: the count held once recc kept its token.

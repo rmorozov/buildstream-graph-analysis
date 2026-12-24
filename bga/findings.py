@@ -159,7 +159,7 @@ FINDING_READERS = {
     "host-saturated": "capacity-operator",
     # UX-1542: a make that left the pool makes the pool's own readings untrustworthy.
     "pool-escape": "ci-gatekeeper",
-    # UX-1813: a compile that left for casd's execution pool is capacity no jobserver governs.
+    # UX-1813: a compile that left for casd's execution pool is capacity Plane 2 does not see.
     "recc-compiled-elsewhere": "capacity-operator",
     # UX-680: R4, the task's own; R5's section needs Plane 2 and half (a) fires without it.
     "remote-execution-whatif": "ci-gatekeeper",
@@ -3002,6 +3002,7 @@ _RECC_NO_METRICS = {
     'off': "RECC_ENABLE_METRICS is unset: set it",
     'stderr': "recc wrote its metrics to stderr: set RECC_METRICS_FILE",
     'udp': "recc sends its metrics to a UDP server the capture cannot read: use RECC_METRICS_FILE instead",
+    'partial': "recc's metrics file was cut short or some compiles wrote theirs elsewhere: free space for the capture, run again",
     'unattributed': "a metrics file was written that no element could be attributed to",
 }
 
@@ -3033,10 +3034,10 @@ def _recc_compiled_elsewhere_finding(report: dict) -> list[dict]:
     if counted:
         title = (
             f"{plural(total, 'compile')} in {plural(len(counted), 'element')} ran in buildbox-casd's execution pool, "
-            "outside the jobserver and the sandbox Plane 2 hooks"
+            "outside the sandbox Plane 2 hooks"
         )
         step = _step(
-            "Set RECC_CACHE_ONLY so recc compiles under the jobserver, or size casd's --jobs as a second pool."
+            "Set RECC_CACHE_ONLY and RECC_CACHE_UPLOAD_LOCAL_BUILD so recc compiles in the sandbox, where Plane 2 reads it."
         )
         severity = SEVERITY_MEDIUM
     else:

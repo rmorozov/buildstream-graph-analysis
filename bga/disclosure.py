@@ -280,7 +280,18 @@ VOCABULARIES = {
     "tail_stage": Vocabulary(frozenset({"before", "after"}), None),
     "phase": Vocabulary(
         frozenset(
-            {"cache_cleanup", "Loading elements", "Resolving elements", "Initializing remote caches", "Query cache"}
+            {
+                "cache_cleanup",
+                "Loading elements",
+                "Resolving elements",
+                "Initializing remote caches",
+                "Query cache",
+                # the last only when casd takes over 0.5 s to end
+                "Checking sources",
+                "Loading artifacts",
+                "Querying remotes for cached status",
+                "Terminating buildbox-casd",
+            }
         ),
         None,
     ),
@@ -702,6 +713,19 @@ POLICIES = {
                         "execute_remote",
                         "compiler_deps_ms",
                         "unparsed_lines",
+                    )
+                ),
+                *(
+                    f"metrics_partial.{name}"
+                    for name in (
+                        "hits",
+                        "misses",
+                        "execute_local",
+                        "execute_remote",
+                        "compiler_deps_ms",
+                        "unparsed_lines",
+                        "blocks",
+                        "invocations",
                     )
                 ),
             )

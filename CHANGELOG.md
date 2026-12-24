@@ -99,6 +99,9 @@ meson elements, waf and bazel. Ninja's `jobserver_pool.py` runs its command on b
 (`UX-3061`). `--trace-spine=auto` traces an element that runs bazel, whose actions the hook cannot see (`UX-3062`), and
 the report names the elements where they are missing or where bazel got no `--jobs` (`UX-3063`).
 
+A sandbox that joined the pool gets recc's `RECC_USE_JOBSERVER` empty (`UX-3181`): with a project's own `1`, recc gave its
+token back while `buildbox-casd` still compiled on the same host, 13 compilers on 4 slots. Outside the pool it is kept.
+
 `bga bundle --export --anonymize` writes a capture taken by this version again, with or without the jobserver (`UX-2592`,
 `UX-2230`, `UX-2710`). Before, it refused every one. A private plugin kind becomes a pseudonym (`UX-2712`), times
 shift by whole seconds so the reader's `bga analyze` agrees with yours (`UX-2711`), the raw logs no longer keep the real date (`UX-2714`), and a
@@ -125,6 +128,12 @@ repository's headline counts its own row (`UX-2849`). A page's commands name the
 exported file (`UX-2854`), its fold labels print times (`UX-2853`), and five messages end in a command that works
 (`UX-2855`).
 
+Under `--recc-metrics redirect`, the hits and misses of recc land on the element whose compiles wrote them, whatever its
+metric tags hold (`UX-1972`) and where two sandboxes had one pid (`UX-1973`), never on the capture before (`UX-1974`). A metrics
+file with fewer blocks than its compiles wrote reads `metrics: null` and `metrics_reason: "partial"`, with what it held in
+`metrics_partial`, where its short counts were printed as whole (`UX-1988`). In every capture, what a shell ran before it
+exec'd recc is no longer counted as recc's.
+
 **Contract delta:** two contracts added, `cutoff/v1` and `churn/v1`, none bumped, which makes the row
 `extending`, and two commands. `bga cutoff`: which rebuilds came out identical under
 a new key, and the build time above them (`UX-1807`). `run-context/v9` gains `artifact_outputs` and a `graph/v9` build edge
@@ -140,6 +149,9 @@ make false are withheld (`UX-1611`, `UX-1682`, `UX-2632`). `bga analyze` says bo
 element whose pool reading was in a lost file has a null `joined` and `verdict`.
 A disk that fills during the build leaves the report of what had run, its run marked unfinished (`UX-2682`). A build
 started as `/path/to/bst` has its Plane 1 figures, where `bga analyze` said `Total Duration: 0.0s` (`UX-2681`).
+Under a capture, a build step that writes past its `ulimit -f` ends by SIGXFSZ (`153` in a shell), as it does without one, where
+it ended with `1`. A make ended by a signal it catches gives its pool tokens back, and make's `-jN forced in submake` line over the
+capture's own pool is not printed (`UX-2758`).
 `BGA_ADMISSION=1` with `--jobserver` now exits `2`, and so does the pilot kit's `PILOT_ADMISSION=on` with
 `PILOT_JOBSERVER` not `off`; unset them.
 `--inhibit` holds the sleep locks beside the build, not around it: Ctrl-C reaches `bst` under GNOME, and a lock the desktop
@@ -155,7 +167,8 @@ reads `2 h 17 min` (`UX-2928`). A printed report keeps its first five elements a
 
 With `--trace-opens`, a full capture disk no longer ends a build step that would have passed (`UX-3000`, `UX-3004`), and a
 block of paths it refuses is counted as cut and its paths logged by the next process that opens them (`UX-2680`). The CPU of
-a `buildbox-casd` behind a wrapper of any name is read, and what was missed is said (`UX-2752`, `UX-2685`).
+a `buildbox-casd` or `buildbox-fuse` behind a wrapper is read, and what was missed is said (`UX-2752`, `UX-2685`, `UX-3005`);
+`unread_us` no longer shrinks when a daemon dies before the ones it started, and is null after a failed read (`UX-3006`, `UX-3120`).
 
 A traced step no longer dies of the capture's own writes under `ulimit -f` (`UX-3002`), of a signal handler that opens a file on a
 small stack (`UX-3008`), or hangs when a cancelled thread exits (`UX-3009`); the last two hit traces without `--trace-opens` too.
@@ -163,6 +176,16 @@ Paths that threads open at once are all logged (`UX-3003`), so a dependency only
 
 On a served page, "What rebuilds if I touch this?" draws 25 elements at a time, nearest first, where an include that
 reaches most of a project drew them all (`UX-2940`).
+
+`blast`, `whatif`, `correlate`, `sweep`, `floors` and `compare` end their text output in a `Next:` block of commands to
+run (`UX-2900`..`UX-2905`); JSON is unchanged.
+
+A capture whose own `bst` was killed under a wrapper script stops that build, and exits `1` where the script exited `0`
+(`UX-2683`). A Ctrl-C before the build no longer reads as a partial build (`UX-2800`), and a capture refused before its
+build leaves the earlier capture's files as they were (`UX-2802`, `UX-2803`).
+
+A run whose `buildbox-casd` was slow to stop can be exported with `--anonymize`: the bundle refused the name of that phase
+(`UX-3085`).
 
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1

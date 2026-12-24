@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Found by:** the agent-skills outsider walk, 2026-12-24, main afdd942fc, examples/06 (/mnt/project-files/agent-skills-walk-2026-12-24/) | **Serves:** R1, R3 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_whatif_prices_an_edge_with_its_elements_kept.py
 
 ## Motivation
 
@@ -51,3 +51,40 @@ New edge evidence.
 ## Acceptance Test
 
 On the macro_micro fixture, correlate's restructuring saving equals whatif's for its own edge list, or the text names the pruned elements. A mutation that restores the disagreement reddens it.
+
+## Outcome
+
+Gap, base 185e2ed3d, macro_micro, the 18 edges of `correlate`'s restructuring block:
+
+```text
+correlate:  Replaying this run with those edges removed — same durations, same capacity — finishes in 19.1 s against 43.2 s: 24.1 s
+whatif:     Replayed makespan: 43.2 s -> 3.1 s (-92.7%); observed wall 46.1 s
+```
+
+Close, the same two commands:
+
+```text
+correlate:  Replaying this run without those edges, every element still built — same durations, same capacity — finishes in 19.1 s against 43.2 s: 24.1 s less
+whatif:     Replayed makespan: 43.2 s -> 3.1 s (-92.7%); observed wall 46.1 s
+              If those 8 elements must still be built (each edge moved to runtime-depends, not deleted): 19.1 s.
+```
+
+| drops | pruned | second line |
+|---|---|---|
+| the 18 edges | 8 | 19.1 s, `correlate`'s `projected_us` |
+| the 18 edges, `--element core.bst` (pruned, and a tail of seven) | 8 | 14.0 s |
+| `lib-f.bst app.bst` | 1 | "that element" |
+| `core.bst app.bst`, `lib-a.bst lib-b.bst` | 0 | none |
+| a successor with a build consumer (three-element run) | 1 | none |
+| a graph without Plane 2 | any | unchanged: the figure reads no Plane 2 |
+
+| mutation | reddened | run |
+|---|---|---|
+| pruned elements passed into the kept replay | the three figure cases | 3 failed, 3 passed |
+| runtime-depends check removed | the three-element run | 1 failed, 5 passed |
+| line not printed | the three figure cases | 3 failed, 3 passed |
+| `--element` fixes left out of the kept replay | the fixed case | 1 failed, 5 passed |
+
+Deviations: the line is withheld where this replay's own gating, each edge turned into a runtime edge, shows
+another figure — `correlate`'s replay does not hold a consumer of the successor behind the predecessor, so
+"moved to runtime-depends" would be false there. The recorded limit (runtime edges) falls under the same check.

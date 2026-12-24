@@ -190,6 +190,13 @@ stamp written without its `@` resolves (`UX-3224`). `bga analyze` leads `Next:` 
 never-read build edges would save more than the first fix (`UX-3220`). `bga snapshot --help` states the trace flags'
 defaults (`UX-3225`), and the report no longer says a run has no CPU accounting where it prints `LB_cpu` (`UX-3228`).
 
+`bga whatif` and `bga correlate` agree on what they print for the same change. With `--element` and `--drop-edge`
+together, no "0 ms wall" refusal and a `Together:` line (`UX-3229`); where a drop prunes elements, the figure with them
+all still built beside it, `correlate`'s own (`UX-3222`); where a drop saves nothing, the one further fix that makes it
+pay, or that none found does (`UX-3227`). `correlate` prints the `bga whatif --drop-edge` command for its
+restructuring (`UX-3221`), and labels the worth beside `remove notparallel` an upper bound, with the element's CPU over
+the host's cores (`UX-3226`). An hour-long figure in `whatif`'s edge answer reads `2 h 52 min`, not `2.87 h`.
+
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1
 commands: analyze baseline blast bundle cache-logs cache-trend capture checkout-cost chrome-to-trace churn compare correlate cross-check cutoff diagnostics doctor extract floors gen-synthetic graph graph-from-show jobserver junction-cost log-to-chrome native-to-chrome rebuild-set release-notes replay run-context snapshot sweep timeline utilisation variant-cost view whatif wrap

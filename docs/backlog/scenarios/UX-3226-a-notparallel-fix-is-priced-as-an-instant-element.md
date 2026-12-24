@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Found by:** the agent-skills outsider walk, 2026-12-24, main afdd942fc, examples/06 (/mnt/project-files/agent-skills-walk-2026-12-24/) | **Serves:** R1, R2 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_a_notparallel_saving_is_an_upper_bound.py
 
 ## Motivation
 
@@ -47,3 +47,30 @@ A model of the element's own serial fraction.
 ## Acceptance Test
 
 On the macro_micro fixture, core's line says its saving is an upper bound and gives the CPU-over-cores floor; dropping the sentence reddens it.
+
+## Outcome
+
+Gap, base 185e2ed3d, `correlate` on macro_micro, core's line ends at `raise its job count before touching its sources`,
+after `fixing it is worth 12.1 s (26.1% of the build)`.
+
+Close, the same command, the line's end:
+
+```text
+... before touching its sources. That worth is an upper bound, core.bst taking no time: its 16.4 s of measured CPU over the host's 4 cores is 4.1 s at best, against 19.1 s now
+```
+
+| input | the line ends |
+|---|---|
+| 4 cores | the sentence above |
+| 1 core | `over the host's 1 core is 16.4 s at best, against 19.1 s now` |
+| no core count, no CPU, or more CPU than wall times cores | `core.bst taking no time` |
+| any other step, an element already wide | no sentence |
+
+| mutation | reddened | run |
+|---|---|---|
+| sentence dropped | every case | 6 failed |
+| CPU divided by the resolved jobs | the four-core line | 1 failed, 5 passed |
+| the implausible-CPU check removed | that case | 1 failed, 5 passed |
+
+Not covered: where two or more elements share the finding, the grouped line says `waiting, not computing` and
+prints neither the `notparallel` remedy nor the bound, as before this row.

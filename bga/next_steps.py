@@ -278,17 +278,32 @@ def _try_builders(pool: dict, why: str, follows: str, run_dir: str, instance: di
     return steps
 
 
-def _agreed_builders(knee, binding, envelope):
-    """The knee, unless the sweep's own memory lines recommend another count or say it does not fit."""
-    if binding and binding.get('builders') != knee:
+def builders_kept(knee, recommendation) -> str:
+    """UX-3419: why the report keeps fewer builders than the knee; `''` where it does not, or Plane 2 gave none.
+
+    A host-core cap is the exception: the report's own step there is to measure above it."""
+    found = recommendation or {}
+    kept = found.get('recommended_builders')
+    if not knee or kept is None or knee <= kept or found.get('binding_constraint') == 'host_cores':
+        return ''
+    return f"No build at {plural(knee, 'builder')} is proposed. {found['verdict']}"
+
+
+def _agreed_builders(knee, binding, envelope, recommendation=None):
+    """The knee, unless the report's builders line or the sweep's memory lines say another count or no fit."""
+    if builders_kept(knee, recommendation) or (binding and binding.get('builders') != knee):
         return None
     at_knee = next((p for p in (envelope or {}).get('projections') or [] if p['builders'] == knee), None)
     return None if at_knee and not at_knee['fits'] else knee
 
 
-def sweep_steps(knees: dict, run_dir: str, instance: dict, bindings=None, envelope=None) -> list:
-    """`UX-2904`: the builders at the sweep's knee; `PROCESS` is the builders resource."""
-    knee = _agreed_builders((knees or {}).get('PROCESS'), (bindings or {}).get('PROCESS'), envelope)
+def sweep_steps(knees: dict, run_dir: str, instance: dict, bindings=None, limits=(None, None)) -> list:
+    """`UX-2904`: the builders at the sweep's knee; `PROCESS` is the builders resource.
+
+    `limits` is `(memory envelope, the run's builder recommendation)`."""
+    envelope, recommendation = limits
+    binding = (bindings or {}).get('PROCESS')
+    knee = _agreed_builders((knees or {}).get('PROCESS'), binding, envelope, recommendation)
     why = "The sweep's knee is where more builders stop paying."
     return _try_builders({'builders': knee}, why, 'knee_points', run_dir, instance)
 

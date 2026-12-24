@@ -1225,6 +1225,17 @@ _STARVED_SWEEP_NOTE = (
 )
 
 
+def _sweep_builder_recommendation(args: argparse.Namespace, run_dir: Path) -> dict:
+    """UX-3419: the builder recommendation `analyze` prints for this run; `{}` where no Plane 2 report is in hand."""
+    path = getattr(args, 'plane2', None) or plane2_shape.attachable(str(run_dir))[0]
+    if not path:
+        return {}
+    analyzer = BuildEfficiencyAnalyzer()
+    result = analyzer.analyze(run_dir)
+    _attach_plane2_capacity(argparse.Namespace(directory=str(run_dir), plane2=path, no_plane2=False), analyzer, result)
+    return getattr(result, 'capacity_recommendation', None) or {}
+
+
 def _produce_sweep_output(args: argparse.Namespace) -> str:
     """Run a capacity sweep (Part 19) - genuinely different from the
     other subcommands: not a slice of one AnalysisResult, but a series
@@ -1321,8 +1332,16 @@ def _produce_sweep_output(args: argparse.Namespace) -> str:
     )
     text = text.replace(f"Note: {SWEEP_CAPACITY_MODEL_CAVEAT}", f"Note: {caveat}")
     identity = getattr(analyzer.run_context, 'run_identity', None) or {}
+    knee = (sweep_result.knee_points or {}).get('PROCESS')
+    recommendation = _sweep_builder_recommendation(args, run_dir) if knee else {}
+    if kept := next_steps.builders_kept(knee, recommendation):
+        text = re.sub(r"(?m)^Knee point \(PROCESS\).*$", lambda found: f"{found[0]}\n  {kept}", text, count=1)
     steps = next_steps.sweep_steps(
-        sweep_result.knee_points, str(run_dir), identity, sweep_result.binding_constraints, memory_envelope
+        sweep_result.knee_points,
+        str(run_dir),
+        identity,
+        sweep_result.binding_constraints,
+        (memory_envelope, recommendation),
     )
     return next_steps.appended(text, steps)
 

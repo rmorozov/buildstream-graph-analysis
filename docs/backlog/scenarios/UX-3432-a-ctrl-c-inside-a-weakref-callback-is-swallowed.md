@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `test_a_storm_of_signals_leaves_nothing_behind` in CI on PR 527, seed 11, Python 3.12.16, 2026-12-24, pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_signal_python_drops_is_raised_again.py`
 
 ## Motivation
 
@@ -26,6 +26,27 @@ journey: press Ctrl-C while a capture reports, and wait
 gap: the handler takes a raise for a delivery
 track: judgement
 
+## Decision
+
+```text
+Route:     a raise carries its owner. `sys.unraisablehook`, while an owner is live, takes back a delivery of ours and sends the same signal to the main
+           thread from another one 2 ms later: past the callback, and into a call the span may be in. The handler raises it without counting it.
+Files:     tools/capture_owner.py, tests/unit/test_a_signal_python_drops_is_raised_again.py
+Mutation:  the drop left as delivered; the signal sent from the hook itself; the second one counted
+Class:     product
+Invariant: `delivered` counts only raises that reached a span; a signal is counted once
+Proof:     Python calls the hook for each exception it drops, with the exception itself
+```
+
+## Attacks
+
+First pass, on `e72b7c8b2`.
+
+1. Low: a twin 30 us after a dropped signal, inside the hook, was taken for the one sent again, and its raise lost (5 of 40; main 40 of 40). Only a signal
+   that comes once ours is on its way counts as that now (`Owner.again`): 0 of 40 at 30 us and at 100 us.
+
+Second pass, on `95293eb00`: no failure; 0 lost at seven gaps up to 2 ms.
+
 ## Required Fix
 
 A press whose raise Python dropped is raised again at once in the span it came in, and prints no traceback. Its first signal and exit status stay as they are.
@@ -37,3 +58,29 @@ A signal before `entry`, which the cells' `SWALLOWED` names.
 ## Acceptance Test
 
 The span above ends within 0.1 s of the signal with `KeyboardInterrupt` and an empty stderr. Counting the dropped raise as delivered reddens it.
+
+## Outcome (round 304, 2026-12-24) — 🟢 Done
+
+**Premise:** held.
+
+### The gap and the close, measured
+
+A SIGINT raised in a weakref callback, a finalizer, a generator's close and a cycle, in a span that then sleeps:
+
+```text
+main dd13dd959    runs on for 1.0 s, "Exception ignored in", presses 1, delivered 1
+here              raised again after 2-3 ms, stderr empty, on 3.11, 3.12 and 3.13
+the storm         1000 runs from seed 5000: 0 wrong
+```
+
+### Mutations verified red and reverted
+
+| mutation | reddened |
+|---|---|
+| left as delivered; no hook; not sent; sent from the hook; counted; the hook kept | `test_a_dropped_raise_comes_again_at_once` |
+| a twin taken for it; any signal taken for it | `test_a_twin_before_it_comes_again_is_not_that_one` |
+| another's exception dropped | `test_what_is_not_ours_goes_to_the_hook_before` |
+
+### Deviation from the Required Fix
+
+None.

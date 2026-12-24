@@ -102,6 +102,8 @@ a bundle is unpacked for the command and deleted when it ends, so
 | **with no capture (no build)** | |
 | `bga doctor` | nothing, or a project to check too; it builds nothing |
 | `bga churn` | a project in git; no `bst`. --run prices it from one capture |
+| `bga moves` | a project in git; no `bst`. --run and --pair add what captures saw |
+| `bga interface-churn` | a git repository, a `--filter=blob:none` clone too; no project |
 | `bga cache-logs` | the logs BuildStream kept of past builds on this machine |
 | `bga jobserver` | nothing; it checks the shell or sandbox it runs in |
 | `bga gen-synthetic` | nothing; it writes made-up captures to learn on |
@@ -961,6 +963,7 @@ never silently folded into an unestimated blast.
 | `host-saturated` | medium | the longest element over half the Plane 1 wall that kept at least 90% of its host's logical cores busy, with its wall on 8, 16 and 32 logical cores — serial + (CPU - serial CPU) / N, a lower bound, ninja's own chain unmodelled — and jobs x its largest process against host memory, not a bound (`UX-1572`, `UX-1576`). Needs `--plane2` with CPU samples |
 | `pool-escape` | medium | elements in which a process left the jobserver pool (`UX-1542`) — under an auth other than its sandbox root's (the hook's `jsauth=`), or with `-jN` beside it — of five kinds: **for a make of their own**; **to a process that started a pool of its own**; **to a build driver with no jobserver client running its own width** (`samu`, `samurai`; the step is ninja 1.13 or later, or a pinned `-j`, `UX-1549`); **through a process whose argv the hook could not read**, which names no make and may be bga's own relay (`UX-1561`). The fifth is **in an over-ceiling sandbox** (`UX-1859`): the element's sandbox ran more job slots than the injected ceiling, the makes alive then listed as candidates, none blamed. With more than one kind present the title counts each. Each escape is named with its width (`-jN`, `unlimited` for a bare `-j`, else unknown), its parent, its subtree's CPU with the heaviest descendant, the useful width (CPU over wall, a lower bound) against the width used, and a saving bound: no schedule beats its **longest single process**, whose span the line prints, so more tokens save at most the wall less that span, idle tokens unknown (`UX-1566`). The line says when argv was cut at 8 KB, unread, or read space-split from a capture before `argv=` framing (`UX-1554`). Needs `--plane2` from a `--jobserver` capture |
 | `recc-compiled-elsewhere` | varies | compiles recc ran in buildbox-casd's execution pool (`UX-1813`), outside the sandbox tree Plane 2 hooks (each recc waits on its own token, so the jobserver still bounds them, `UX-2218`); the process tree cannot tell one from a hit, so the count is the `recc` block's `execute_remote` (medium), with `m_only` less hits printed beside it. With no metrics read and `m_only` above zero, an info-level bound ("up to N, hit or escaped") naming the reason, never a count. Needs a Plane 2 `recc` block (`UX-1808`) |
+| `recc-cache-worth` | varies | what recc's cache was worth (`UX-3272`): lookups that hit, those that failed (medium: recc counts them as neither a hit nor a miss), recc's wait in lookups, fetches and uploads, and the CPU the hits saved less what recc and its `-M` runs spent. An element with a hit and no compile of its own is `unpriced` until `bga capture report --recc-price-from` names an earlier report. With a cache server configured it says which hits this machine did not hold, or why that is not known (`UX-3273`), and it is medium and names the server when nothing compiled for five seconds while recc waited (`UX-3274`). Needs a Plane 2 `recc` block with metrics, or a `recc_server` one with a wait |
 | `remote-execution-whatif` | info | what remote execution would buy, priced two ways and never summed (`UX-680`): `bga sweep`'s own unbounded-builder row (BuildStream REAPI moves whole sandboxes, so it removes the builder cap) and Plane 2's compiler/linker CPU on the critical path (compiler-level RE like recc/reclient moves compiles out of the sandbox, so it removes compile seconds from the agent). `evidence.additive` is always `false` - both remove the same critical-path seconds. The compiler-offload half needs `--plane2` and a capture with `binary_cost`; without one, only the builder-cap half publishes |
 | `shared-source-blast` | medium | one repository's ref decides most of this build's rebuilds: any commit to it rebuilds N of M elements, because its direct elements key on its ref rather than on the files they stage (`UX-171`). When every dependent takes the direct elements through build dependencies only, the headline says so and nothing else changes: a static library has build-only dependents too, so it is no tool role (`UX-1366`; row key `resource_blast.rows[].build_only_reach`). Needs a run whose `sources.json` the extraction wrote |
 
@@ -1490,6 +1493,22 @@ project's `defaults: targets`, else every element. Junction and link
 elements never build and are not counted; `x.bst:y` follows `x.bst`, and
 this project's `y` when `x` stages this project.
 
+**Quiet couplings (`UX-1806`).** Ties that carry a change further than the
+element it was made for, in three shapes: a file several elements read, where
+one or two of them reach elements the rest do not; a build tool, named under
+`build-depends:`, edited more often than the element it helps build; an element
+that needs, at run time, another whose first source is the same repository, as
+an interface split from its implementation does by mistake. A tool under a plain
+`depends:` is needed at run time too, so only the third shape can name it. Each
+is priced by replaying the window with
+that one tie cut: a file's widest readers get a copy that never moves again, and
+an edge stops carrying what came through it from further up as well. So a saving
+is an upper bound and two do not add. A tie that saves little is named with the little it
+saves: a bootstrap tool whose runtime twin is itself a build tool, for one. An
+edge is judged as written: one that passes through a stack is not followed.
+The text shows the top five; `-f json` has them all, with the ties no commit
+of the window moved.
+
 **What it costs (`--run`, `UX-1801`).** A replay at the run's build times:
 each commit would take the time of the elements it re-keyed, each counted once,
 under its widest keyed element; it is not hours anyone spent. The first line
@@ -1517,6 +1536,92 @@ names, is refused by name.
 Every figure is an **upper bound per file**: a comment-only edit counts.
 `-f json` is [`churn/v1`](json-contracts.md). Exit 0 on an answer, 2 when
 the project, the range or an option cannot be read.
+
+## `bga moves` — which change to the graph to make first (`UX-1815`)
+
+The same replay, asked the other way round: of all the changes to the graph
+that some reading proposes, which would have spared the most rebuilds?
+
+```bash
+bga moves                                    # ties to cut, from the git log alone, ranked by builds
+bga moves PROJECT --run @last                # by that capture's build times, with what it saw opened and compiled
+bga moves PROJECT --run @last --pair @prev @last    # and the outputs the last change left unchanged
+bga moves PROJECT --cost split 3 --floor 0.02       # a split costs three times the others; stop under 2%
+```
+
+**The moves**, and the reading each comes from:
+
+| move | what is done | proposed by |
+|---|---|---|
+| `decouple` | the widest readers of a shared file get a copy, or an element comes off a build tool | the git log, `bga churn`'s couplings |
+| `prune` | a build dependency nobody opened goes | `--run`, captured with `--trace-opens` |
+| `split` | headers and `.pc` files get an element of their own, for the consumers that opened nothing else | the same capture |
+| `cutoff` | an element's output is pinned by content, so consumers stop at it when it did not move | `--pair`, two captures around a change |
+| `recc` | an element's compiles are reused | `--run`: the compiler's share of its CPU |
+
+`weak_edge` and `detach_tests` have no reading yet, and the answer says so
+rather than leave them out. So does any reading the command line did not give.
+
+**The order.** The best move is made on paper, everything left is priced again
+on the graph it leaves, and so on until nothing clears the floor (1% of what the
+window costs, `--floor`). Two moves on one path are like two bridges over one
+river: once the first is open, the second saves almost nothing. So `saves` adds
+up and `alone` does not, and a move worth it alone that the ones above it made
+idle is named as such. `--cost MOVE WEIGHT` divides a kind's gain by what it
+costs you to keep; every kind costs 1 until you say.
+
+**By time or by builds.** With a `--run` that measured build times the unit is
+time, of the elements that run built and no others; the second line says how
+much of the window that is, and moves that would spare unmeasured builds are
+listed apart, not ranked as 0. `--by builds` ranks the whole window. `--full-builds
+N` also counts what a move takes off the critical path, `N` times, in every time it prints but the cutoff's.
+
+**Early cutoff, not measured.** Apart from the ranking, the answer says what
+stopping at an unchanged output could save at the very most: at every element, and at
+the ten where it is worth most, each alone and all together. It is a ceiling: it
+takes every rebuild that only a dependency caused to come out identical. A `--pair`
+says which of them did, for one change, and only those are ranked.
+
+Every gain is the most a move can save, over today's graph. A move that pays
+only together with another is not found, and what more elements add to every
+`bst` call is not priced ([graph-narrowing.md](../design/graph-narrowing.md#5-scale-the-per-invocation-tax)).
+A split assumes no change touches the interface unless `--interface-rate` says
+how many do. `-f json` is [`moves/v1`](json-contracts.md#which-change-to-the-graph-first-ux-1815). Exit 0 on an answer, 2
+when the project, a capture or an option cannot be read.
+
+## `bga interface-churn` — how often an upstream's headers change (`UX-1804`)
+
+A split pays only while the interface stays the same across most changes. This
+reads how often it does, from the source repository itself: commits and trees,
+no file content, so a clone without blobs is enough.
+
+```bash
+git clone --bare --filter=blob:none https://github.com/gregkh/linux
+bga interface-churn linux.git v6.18..v6.18.41 'include/uapi/**' Makefile
+```
+
+```text
+81 of 10,600 commits in v6.18..v6.18.41 changed an interface file (0.8%), and 41 of 41 releases did (100.0%).
+Without the version stamps: 28 commits (0.3%) and 15 releases (36.6%).
+An upper bound per file: a comment-only edit counts.
+
+Version stamp: Makefile changed at every release (41 of 41).
+```
+
+A file that changed at **every** release is a version stamp: its bytes move
+with the version number, whatever its declarations do, so an interface that
+holds it never stays the same. A release is a tag in the range, compared with
+the nearest release it descends from; `--release-tags 'v*'` keeps other tags out.
+With one release compared any changed file reads as a stamp, and the answer
+says to start earlier. Globs are from the top of the repository, `*` stays in a
+directory and `**` crosses them. A glob that matches nothing is named: a header
+the build generates is not in the tree.
+
+The last line gives the figure `--interface-rate` takes, in `bga whatif --split`
+and `bga moves`: the commit share for an element that follows the repository's
+commits, the release share for one pinned to its releases. `-f json` is
+[`interface-churn/v1`](json-contracts.md#how-often-an-upstreams-interface-changes-ux-1804).
+Exit 0 on an answer, 2 when the repository, the range or a tag cannot be read.
 
 ## `bga compare` — Run-to-Run Comparison
 
@@ -1638,7 +1743,7 @@ Each command's `--help` gives a flag one line; this is the whole entry. `bga cap
 - `bga capture run --jobserver-subpool off|ceiling|widen|adaptive` (`UX-1543`; default `adaptive`) — what the shipped `make` wrapper does with a sub-make's own `-jN` beside the pool's auth: `ceiling` runs it through `bga-token`'s relay at most N wide, `adaptive` too but borrowing past N while the pool has an idle token and the controller's gate file is fresh and reads `green` (under `--jobserver-pool fixed`, on the idle token alone), `widen` drops the `-jN`, `off` leaves it (a pool of its own). Not in `--help`, which is at its line cap; [the jobserver guide](jobserver.md#a-sub-makes-own--jn) has the table.
 - `bga capture run --jobserver-lto pin|dtlto` (`UX-1652`; default `pin`) — `dtlto` makes the `ld.lld`/`lld -flavor gnu` wrapper hand a ThinLTO link's backends to `bga-token dtlto` (`UX-1651`) on the tokens it holds as the first slots, when the real lld names `--thinlto-distributor=`, the link line has no distributor of its own and a remote compiler is known (its own `--thinlto-remote-compiler=`, else the `clang` beside lld whose version equals lld's); otherwise the pin stays and stderr says why. Sets `BST_TRACE_JOBSERVER_LTO`.
 - `bga capture run --jobserver-slot-memory GIB` (`UX-2667`; default 4; needs `--bst-patch jobserver`) — the most memory the pool sets aside for a slot because of a job that ran before. Room for one job of the largest size seen is kept beside that, and any other running job counts at what it holds. Lower gives more jobs beside a finished large one. Higher is safer: after a large job and a quiet spell, larger jobs, or several at once, can end in an out-of-memory kill at the default. At the size of the build's largest job or above, that added risk is gone, and so is the added width.
-- `bga capture run --recc-metrics off|redirect` (`UX-1808`; default `off`) — `redirect` moves a sandbox's own `RECC_METRICS_FILE` into the capture under a per-sandbox nonce, so the Plane 2 report's `recc` block carries hits and misses, or `metrics_reason: partial` where the file holds fewer blocks than its reccs wrote: a full disk cut it, or a command set a metrics path of its own (`UX-1988`); a build step reading that path itself finds nothing. `off` publishes the process-tree half only. `bga snapshot` passes it through.
+- `bga capture run --recc-metrics off|redirect` (`UX-1808`; default `off`) — `redirect` moves a sandbox's own `RECC_METRICS_FILE` into the capture under a per-sandbox nonce, so the Plane 2 report's `recc` block carries hits and misses, or `metrics_reason: partial` where the file holds fewer blocks than its reccs wrote: a full disk cut it, or a command set a metrics path of its own (`UX-1988`); a build step reading that path itself finds nothing. `$RECC_METRICS_FILE` then names a file in a mount of its own that is there before the first recc runs, so a recipe that does something else with it than write or read it can end differently (`UX-3201`): removing or renaming its directory, hard-linking it out of there and testing that it is not there yet all fail. `off` publishes the process-tree half only. With a cache server in `buildstream.conf`, a capture also writes `recc_server` (`UX-3273`): the action results new to BuildStream's cache, `shared_hits` (those recc did not make here, so the server sent them; needs `redirect`) or `unread` with the reason, and the host's own network bytes outside loopback. The server may be this machine's own bazel-remote. `bga snapshot` passes it through.
 - `bga capture run --jobserver-capacity N` (`UX-845`) — overrides the core count the dynamic pool compares busy cores against; defaults to the CPUs the build may use (affinity, then the cgroup quota, `UX-2252`).
 - `bga capture run --jobserver-seed N` (`UX-858`) — overrides the FIFO's opening token count the resolved ceiling would otherwise seed to (`max(0, ceiling - builders)` under `auto`, `ceiling - 1` otherwise), clamped below the ceiling either way. Recorded in the snapshot's `run_instance.jobserver.seed`.
 - `bga capture run --plan analyze.json` (`UX-849`; needs `--jobserver`) — a per-element proxy replaces the shared FIFO's first-come order: the tracer pre-creates one proxy per element in the kinds map, and a `Broker` thread moves the global pool's tokens into the proxy of whichever *running* element has the least slack (`analyze.json`'s own `elements.slack`) first, capped at that element's own `-jK` minus one, and drains a proxy back to the global pool the moment its sandbox ends. An element the plan does not name is treated as the plan's own median slack. Without `--plan` nothing changes — no proxies, the global FIFO as today, byte for byte. Recorded in the report as `jobserver_pool.broker` (`plan`, `grants`, `drains`, `elements_in_plan`, `elements_median_slack`, `leaks`, `tokens_refilled`), present only when a plan actually ran. Each proxy holds one descriptor for the whole build, plus 128 spare and those already open: the tracer raises the soft `RLIMIT_NOFILE` that far, never past the hard limit, and when it cannot it refuses before any FIFO exists with "N elements need M open files for their jobserver proxies but the open-file limit is S (hard H) and cannot be raised: …; raise it with `ulimit -n` or capture fewer elements" (`UX-1464`).
@@ -1648,7 +1753,7 @@ Each command's `--help` gives a flag one line; this is the whole entry. `bga cap
 - `bga cache-trend RUN...` — a series, oldest first: per-run hit ratio, transfer seconds and seconds per artifact, churn against the predecessor (with `UX-93`'s labels), and a finding when the newest run leaves the band its trailing window describes (`UX-103`). Refuses a verdict, with exit 6, over a series whose runs are not of the same project and targets — the band would describe neither (`UX-111`). The *commit* is deliberately allowed to vary: a cache-health trend across commits is the only kind there is. The noise model is `bga compare`'s, widened to the fixed rule when the measured band is narrower. Four runs minimum — three trailing plus the one being judged — and it says so rather than trending fewer.
 - `bga baseline --glob 'captures/<project>/<commit>-<mode>-b<N>j<M>-*' -n 3 --candidate RUN` — assembles a baseline set from published capture refs and band-compares against it in one command (`UX-96`). Fetches the newest N, untars the refs that predate the uncompressed `run/`, refuses a set whose captures are not comparable (exit 6), and warns when the set was produced by more than one `bga` revision. Absence in a capture's context is read per field (`UX-114`): `trace_spine` and `trace_opens` have a defined default, so a ref published before the field existed is taken under it and mismatches a capture instrumented differently — the assumption is stated either way; `target` and the rest have none, so partial coverage is reported as **unverified** rather than passed over. A band member whose run mode differs from the candidate's is refused with exit 6 too, not the generic exit 2 it used to produce. Every member supplies the band, the newest is also the positional baseline — with three refs that is exactly the `MIN_BASELINE_RUNS` the band needs.
 - `bga capture census PROJECT [--json]` — classifies every executable the project's `local` sources stage as static or dynamic, per element, without building anything (`UX-105`). A static ELF has no `PT_INTERP`, never invokes the dynamic linker, and so is invisible to Plane 2's `LD_PRELOAD` hook. `bga capture run` and `bga capture report --project-dir` run the same census and use it to replace the generic static-binary footnote with a named one — or with silence, when there is nothing to name.
-- `bga capture report TRACE [--invocations invocations.jsonl] [--plane1-log build.log] [--element-logs DIR] [--cpu-samples PATH]` (`UX-56`, `UX-1399`, `UX-1681`) — re-renders a trace; with the samples `run --cpu-samples` kept, the CPU windows too. `--invocations` is the shim's `invocations.jsonl` and `--plane1-log` the wrapped Plane 1 `build.log`; together they attribute each recorded argv to an element. `--element-logs` is BuildStream's log directory: each element's `Running commands` blocks are digested and matched to the shim's `commands_digest`, which resolves overlapping sandboxes by their commands instead of timing alone (`UX-1399`).
+- `bga capture report TRACE [--invocations invocations.jsonl] [--plane1-log build.log] [--element-logs DIR] [--cpu-samples PATH]` (`UX-56`, `UX-1399`, `UX-1681`) — re-renders a trace; with the samples `run --cpu-samples` kept, the CPU windows too. `--invocations` is the shim's `invocations.jsonl` and `--plane1-log` the wrapped Plane 1 `build.log`; together they attribute each recorded argv to an element. `--element-logs` is BuildStream's log directory: each element's `Running commands` blocks are digested and matched to the shim's `commands_digest`, which resolves overlapping sandboxes by their commands instead of timing alone (`UX-1399`). `--recc-price-from EARLIER.json` (`UX-3272`) prices the recc hits of an element that compiled nothing from the compiles that earlier Plane 2 report measured; it works on a saved JSON report too, so `--json` with it writes the priced one.
 - `bga capture run --trace-spine[=off|on|auto]` (`UX-106`/`UX-108`) — also runs a static ptrace process-event tracer inside the sandbox, which records every process whatever its linkage. It is what makes a static toolchain visible at all: `examples/01-resource-contention` traces **0 processes** without it and **24** with it. Each process then carries `spine+hook`, `spine-only` or `hook-only`, and the coverage line is a counted number rather than a disclaimer (`UX-107`). It costs **0.3–1.1 ms per process** — a measured range, not a constant ([why it is a range, with the raw figures](../design/architecture.md#plane-2-knows-the-size-of-its-own-blind-spot)) — which is below the run-to-run spread on a compile-bound build and plainly visible on a process-dense one. **`auto` is the setting to use** (`UX-113`, and what `bga snapshot` defaults to): it pays that cost only for the elements the pre-build census says the hook is blind for, those whose command runs `bazel` (it starts its actions without `LD_PRELOAD`, so the hook sees only the client, `UX-3062`), plus any it could not assess — no elements on an all-dynamic project, all of them on a busybox one. The hook stays on either way, since opened paths need in-process interposition and the spine deliberately does not do that. Bare `--trace-spine` means `on`; write `--trace-spine=auto` with the `=`, because the value is optional and a following positional would otherwise be eaten by the flag.
 - `bga cache-logs [PROJECT_DIR|LOG_ROOT] --graph RUN/graph.json --native-report PLANE2.json` — Plane 3, BuildStream's own persisted element logs (`UX-91`). Needs no capture at all: it reads what BuildStream already wrote, under `$XDG_CACHE_HOME/buildstream/logs`. **Hand it the project directory** (`UX-127`): it reads the name from `project.conf` and resolves the log root itself. A log root still works, `--list` (or a bare invocation) enumerates the tree — projects, log counts, time spans — and `--all` reports over every project at once. Given a project the tree has no logs for, the error names the project it derived, where it looked, and what is actually there. Reports the per-element phase breakdown, the sandbox tax (`UX-99`) and the configure tax (`UX-102`); `--native-report` puts the traced configure measurement beside the build tool's self-reported one, and `--graph` lets the developer-tax ranking (`UX-101`) tell a rebuild caused by an upstream key change from one whose own definition changed — the logs alone carry no dependency edges.
 
@@ -1728,6 +1833,8 @@ What would the build drop to if I fixed these? See [its contract and worked exam
 
 - `--element UID` — an element to treat as fixed (instant); repeatable. One longest-path recompute with every named element zeroed, never a sum of their individual savings. When slots set the wall, `projected.at_builders` replays the same selection at the run's own builders and is printed first: a long element off the critical path is worth something there and nothing on the path (`UX-2841`).
 - `--drop-edge PRED SUCC` — a dependency edge to remove, as two arguments (a junction uid carries `:`, so one `PRED:SUCC` string cannot be split); repeatable, combinable with `--element`. A replay without it, every element only it pulled into the target's closure pruned: makespan, element count and the pruned set (`UX-1357`). Where something is pruned, a second figure says what the edges are worth with every element still built, moved to runtime-depends rather than deleted: `correlate`'s restructuring figure for the same edges, printed only where the two replays agree (`UX-3222`). With `--element` too, a `Together:` line gives what the fixes and the drop save as one change (`UX-3229`). A drop that saves nothing names the longest critical-path element not already selected, and what the same drop is worth with that element instant too, or that it is still nothing (`UX-3227`). A priced question, not a removal verdict.
+- `--split UID` — the element as two: a new one holding its headers and `.pc` files, which the consumers that opened nothing else would depend on, and the rest (`UX-1803`). It names who moves and who stays and why, the build time one change to it costs today and after the split, the interface rate under which the split pays, and the full build's critical path. It needs a capture with `--trace-opens`; `bga snapshot` runs the spine too, and a consumer whose sandbox ran static programs then reads as not known and stays. Asked alone, never with `--element` or `--drop-edge`.
+- `--interface-duration SECONDS`, `--interface-rate SHARE`, `--interface-runtime-dep UID` — with `--split`, what no capture can say. The new element is taken to build in 1 s; every change to the element is taken to touch its interface too, so by default the split saves nothing per change and the answer says at which share it would; and the interface is taken to need nothing at run time. A dependency that is the element, or needs it, is refused: it would re-key every consumer as today.
 
 ## `bga variant-cost`
 

@@ -3,7 +3,7 @@
 What changed between the `bga` you installed and the one you have now.
 
 A release here records a **contract state**, not a date: the
-thirty-one published contracts and the command surface as they stood, plus what
+thirty-three published contracts and the command surface as they stood, plus what
 moved since the last row. The procedure is
 [`docs/contributing/release-guide.md`](docs/contributing/release-guide.md)
 and the argument is
@@ -105,10 +105,18 @@ meson elements, waf and bazel. Ninja's `jobserver_pool.py` runs its command on b
 (`UX-3061`). `--trace-spine=auto` traces an element that runs bazel, whose actions the hook cannot see (`UX-3062`), and
 the report names the elements where they are missing or where bazel got no `--jobs` (`UX-3063`).
 
+Under `--jobserver`, a Python build (`pyproject`) shares the pool too (`UX-3064`): the ninja or cargo under meson-python,
+maturin or setuptools-rust started one job per core and more, whatever else was building. With a ninja in the sandbox, a `make`
+that `setup.py` starts runs in parallel as well; `jobserver-auth: off` on the element keeps it out. `--diagnose` no longer fails a
+step when its record cannot be written (`UX-3161`), and `--wrapper-dir-mode replace` no longer stops a make older than 4.4 (`UX-3184`).
+
 A sandbox that joined the pool gets recc's `RECC_USE_JOBSERVER` empty (`UX-3181`): with a project's own `1`, recc gave its
 token back while `buildbox-casd` still compiled on the same host, 13 compilers on 4 slots. Outside the pool it is kept.
 `recc-compiled-elsewhere` no longer says those compiles are outside the jobserver, and its next step names
 `RECC_CACHE_UPLOAD_LOCAL_BUILD` beside `RECC_CACHE_ONLY` (`UX-2218`).
+A capture says what recc's cache was worth (`recc-cache-worth`): lookups that failed, the time recc waited for it and the CPU saved,
+with `bga capture report --recc-price-from` for an element that compiled nothing (`UX-3272`). With a cache server configured it
+also counts the hits that server sent (`UX-3273`) and warns, naming it, when a build only waits for it (`UX-3274`).
 
 `bga bundle --export --anonymize` writes a capture taken by this version again, with or without the jobserver (`UX-2592`,
 `UX-2230`, `UX-2710`). Before, it refused every one. A private plugin kind becomes a pseudonym (`UX-2712`), times
@@ -207,6 +215,26 @@ build leaves the earlier capture's files as they were (`UX-2802`, `UX-2803`).
 A run whose `buildbox-casd` was slow to stop can be exported with `--anonymize`: the bundle refused the name of that phase
 (`UX-3085`).
 
+`bga churn` names the ties that carry a change further than the element it was made for, and prices each by replaying the window
+with it cut: a file several elements read, a build tool edited more often than the element it feeds, a run-time edge back to the same
+repository (`UX-1806`, `couplings` in the JSON).
+
+The hook records files read through `fopen` and `freopen` and by programs built with `-D_FORTIFY_SOURCE` (`UX-3290`): GNU ld without its LTO plugin,
+C++ streams, cmake, ninja and `pkg-config` read that way, so a dependency they used could read as never opened. A new capture may list fewer
+candidates. Each `used` row now says what was opened of the dependency by class, and `interface_only` marks a consumer that read headers and
+`.pc` files alone (`UX-1802`); a static binary's reads stay unseen, and a log captured before
+this version gets no mark.
+
+`bga whatif --split ELEMENT` prices an element cut into its interface and its implementation: which consumers would move, what one
+change costs today and after, and the critical path (`UX-1803`).
+
+`bga moves` ranks the changes to a project's graph by the rebuilds they would have spared over its git log (`UX-1815`): ties to cut, and with
+captures the unread dependencies, the headers to split off, the unchanged outputs and the compiles to reuse. Each is priced after the ones
+above it. It also says, per element, the most an early cutoff there could save.
+
+`bga interface-churn` reads from an upstream's git history how often its interface files change, by commit and by release, and names the files
+that change at every release (`UX-1804`): the figure `--interface-rate` takes.
+
 `bga snapshot --fresh-cache` captures with an empty cache, and the measure-again steps of a full run carry it, with
 the recorded `bst` options, `--jobserver` and `--jobserver-fit`, so the pair they make is one `bga compare` accepts (`UX-3223`). A
 `run_mode` refusal names the stored run that pairs, or says why none does, and a stamp written without its `@`
@@ -225,9 +253,9 @@ under `whatif`'s gates, where they waited on build edges alone: printed figures 
 dependencies, or where a build behind a moved edge's successor waits for its predecessor only through it.
 
 ```text state
-contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1
-commands: analyze baseline blast bundle cache-logs cache-trend capture checkout-cost chrome-to-trace churn compare correlate cross-check cutoff diagnostics doctor extract floors gen-synthetic graph graph-from-show jobserver junction-cost log-to-chrome native-to-chrome rebuild-set release-notes replay run-context snapshot sweep timeline utilisation variant-cost view whatif wrap
-flags: --version analyze/--allow-partial-cold analyze/--capacity analyze/--cold analyze/--diagnostics analyze/--explain analyze/--format analyze/--full-path analyze/--full-sources analyze/--heuristic analyze/--history-dir analyze/--log-file analyze/--no-plane2 analyze/--output analyze/--plane2 analyze/--quiet analyze/--replay analyze/--verbose blast/--format blast/--no-cost blast/--output blast/--project blast/--target bundle/--anonymize bundle/--export bundle/--key-fingerprint bundle/--load bundle/--no-plane2 bundle/--output bundle/--resolve cache-trend/--format cache-trend/--output capture/run/--bst-patch capture/run/--jobserver-auth-override capture/run/--lto-cap capture/run/--wrapper-dir capture/run/--wrapper-dir-mode churn/--diff churn/--format churn/--option churn/--output churn/--run churn/--since churn/--target compare/--allow-cross-host compare/--allow-mismatch compare/--band-from-class compare/--band-k compare/--baseline-plane2 compare/--baseline-run compare/--blend compare/--bundles compare/--candidate-plane2 compare/--capacity compare/--discount-shift compare/--fail-on-efficiency-regression compare/--fail-on-inefficient-additions compare/--fail-on-low-confidence compare/--fail-on-regression compare/--format compare/--log-file compare/--max-addition-stretch compare/--max-efficiency-drop compare/--min-efficiency compare/--native-report compare/--output compare/--quiet compare/--reanalyse compare/--regression-threshold compare/--require-efficiency-signal compare/--verbose correlate/--cache-logs correlate/--capacity correlate/--explain correlate/--format correlate/--full-path correlate/--full-sources correlate/--log-file correlate/--output correlate/--quiet correlate/--verbose cutoff/--format cutoff/--output diagnostics/--capacity diagnostics/--explain diagnostics/--format diagnostics/--full-path diagnostics/--full-sources diagnostics/--log-file diagnostics/--output diagnostics/--quiet diagnostics/--verbose floors/--allow-partial-cold floors/--capacity floors/--cold floors/--explain floors/--format floors/--full-path floors/--full-sources floors/--history-dir floors/--log-file floors/--output floors/--quiet floors/--verbose graph/--by-kind graph/--capacity graph/--explain graph/--format graph/--full-path graph/--full-sources graph/--log-file graph/--output graph/--quiet graph/--verbose jobserver/doctor/--helper junction-cost/--format junction-cost/--output replay/--capacity replay/--explain replay/--format replay/--full-path replay/--full-sources replay/--heuristic replay/--log-file replay/--output replay/--quiet replay/--replay replay/--verbose sweep/--calibration-dir sweep/--capacity sweep/--format sweep/--log-file sweep/--max-capacity sweep/--min-capacity sweep/--output sweep/--plane2 sweep/--quiet sweep/--resource sweep/--step sweep/--verbose utilisation/--capacity utilisation/--explain utilisation/--format utilisation/--full-path utilisation/--full-sources utilisation/--log-file utilisation/--output utilisation/--quiet utilisation/--verbose variant-cost/--format variant-cost/--output whatif/--drop-edge whatif/--element whatif/--format whatif/--output
+contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 interface-churn/v1 junction-cost/v1 moves/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1
+commands: analyze baseline blast bundle cache-logs cache-trend capture checkout-cost chrome-to-trace churn compare correlate cross-check cutoff diagnostics doctor extract floors gen-synthetic graph graph-from-show interface-churn jobserver junction-cost log-to-chrome moves native-to-chrome rebuild-set release-notes replay run-context snapshot sweep timeline utilisation variant-cost view whatif wrap
+flags: --version analyze/--allow-partial-cold analyze/--capacity analyze/--cold analyze/--diagnostics analyze/--explain analyze/--format analyze/--full-path analyze/--full-sources analyze/--heuristic analyze/--history-dir analyze/--log-file analyze/--no-plane2 analyze/--output analyze/--plane2 analyze/--quiet analyze/--replay analyze/--verbose blast/--format blast/--no-cost blast/--output blast/--project blast/--target bundle/--anonymize bundle/--export bundle/--key-fingerprint bundle/--load bundle/--no-plane2 bundle/--output bundle/--resolve cache-trend/--format cache-trend/--output capture/run/--bst-patch capture/run/--jobserver-auth-override capture/run/--lto-cap capture/run/--wrapper-dir capture/run/--wrapper-dir-mode churn/--diff churn/--format churn/--option churn/--output churn/--run churn/--since churn/--target compare/--allow-cross-host compare/--allow-mismatch compare/--band-from-class compare/--band-k compare/--baseline-plane2 compare/--baseline-run compare/--blend compare/--bundles compare/--candidate-plane2 compare/--capacity compare/--discount-shift compare/--fail-on-efficiency-regression compare/--fail-on-inefficient-additions compare/--fail-on-low-confidence compare/--fail-on-regression compare/--format compare/--log-file compare/--max-addition-stretch compare/--max-efficiency-drop compare/--min-efficiency compare/--native-report compare/--output compare/--quiet compare/--reanalyse compare/--regression-threshold compare/--require-efficiency-signal compare/--verbose correlate/--cache-logs correlate/--capacity correlate/--explain correlate/--format correlate/--full-path correlate/--full-sources correlate/--log-file correlate/--output correlate/--quiet correlate/--verbose cutoff/--format cutoff/--output diagnostics/--capacity diagnostics/--explain diagnostics/--format diagnostics/--full-path diagnostics/--full-sources diagnostics/--log-file diagnostics/--output diagnostics/--quiet diagnostics/--verbose floors/--allow-partial-cold floors/--capacity floors/--cold floors/--explain floors/--format floors/--full-path floors/--full-sources floors/--history-dir floors/--log-file floors/--output floors/--quiet floors/--verbose graph/--by-kind graph/--capacity graph/--explain graph/--format graph/--full-path graph/--full-sources graph/--log-file graph/--output graph/--quiet graph/--verbose interface-churn/--format interface-churn/--output interface-churn/--release-tags jobserver/doctor/--helper junction-cost/--format junction-cost/--output moves/--by moves/--cost moves/--floor moves/--format moves/--full-builds moves/--interface-rate moves/--option moves/--output moves/--pair moves/--run moves/--since moves/--target replay/--capacity replay/--explain replay/--format replay/--full-path replay/--full-sources replay/--heuristic replay/--log-file replay/--output replay/--quiet replay/--replay replay/--verbose sweep/--calibration-dir sweep/--capacity sweep/--format sweep/--log-file sweep/--max-capacity sweep/--min-capacity sweep/--output sweep/--plane2 sweep/--quiet sweep/--resource sweep/--step sweep/--verbose utilisation/--capacity utilisation/--explain utilisation/--format utilisation/--full-path utilisation/--full-sources utilisation/--log-file utilisation/--output utilisation/--quiet utilisation/--verbose variant-cost/--format variant-cost/--output whatif/--drop-edge whatif/--element whatif/--format whatif/--interface-duration whatif/--interface-rate whatif/--interface-runtime-dep whatif/--output whatif/--split
 ```
 
 ## 0.8.0 — BuildStream's own builders under the jobserver (2026-12-16)

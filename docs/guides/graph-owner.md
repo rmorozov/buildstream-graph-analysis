@@ -132,7 +132,19 @@ key and the elements a change of its own re-keys - no run needed
 ([cli.md](cli.md#bga-churn--how-often-each-elements-key-changes-ux-1800)).
 With `--run` it prices those re-keys in that run's build times and ranks whose
 changes cost most; its first line says how much of the window the run
-measured.
+measured. `Quiet couplings` names the shared file, build tool or run-time edge that
+ties a narrow element to a wide one, and the re-keyed builds a cut would have
+saved.
+
+**Which change first.** `bga moves` puts every such change in one list, best
+first, and prices each after the ones above it are made, because two that cut
+the same path do not add up. With `--run` it ranks by that run's build time and
+adds the dependencies nobody opened, the headers worth an element of their own
+and the compiles recc could reuse; with `--pair` the outputs that came out
+unchanged. It ends with the moves to try and the commit to try each on
+([cli.md](cli.md#bga-moves--which-change-to-the-graph-to-make-first-ux-1815)).
+Before splitting headers off, `bga interface-churn` reads from the upstream's
+own history how often they change, and which files move at every release.
 
 ## 4. Several variants: `bga variant-cost`
 

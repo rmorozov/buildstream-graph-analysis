@@ -8,6 +8,7 @@ import hashlib
 import importlib.util
 import io
 import os
+import signal
 import sys
 from pathlib import Path
 
@@ -65,6 +66,17 @@ def test_the_callers_own_configuration_and_cache_are_not_used(example, tmp_path)
 def test_an_arm_that_reads_wrong_fails_the_run(example, tmp_path, monkeypatch):
     monkeypatch.setattr(example, "run", lambda out: [("alone", {}, []), ("reader", {}, ["hits 0, want 257"])])
     assert example.main([str(tmp_path / "out")]) == 1
+
+
+def test_a_stop_unwinds_the_run_and_the_caller_gets_its_handlers_back(example, tmp_path, monkeypatch):
+    stops = (signal.SIGTERM, signal.SIGHUP)
+    before = [signal.getsignal(number) for number in stops]
+    for number in stops:
+        monkeypatch.setattr(example, "run", lambda out, number=number: signal.raise_signal(number))
+        with pytest.raises(SystemExit) as end:
+            example.main([str(tmp_path / number.name)])
+        assert end.value.code == 128 + number
+    assert [signal.getsignal(number) for number in stops] == before
 
 
 def test_a_directory_with_something_in_it_is_refused(example, tmp_path):

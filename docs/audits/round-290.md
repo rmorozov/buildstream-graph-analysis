@@ -5,8 +5,8 @@ Run on 2026-12-24 on `claude/project-thread-kigfrx` and the lanes' own branches,
 
 ```text
 closed        UX-3331 (one look at the vault may meet the relay holding its token), UX-3332 (architecture.md sent
-              a reader to an argument that moved)
-filed         UX-3330 (an interrupt between two polls does not name the stuck reader), UX-3331, UX-3332
+              a reader to an argument that moved), UX-3333 (the shared cache example left its signal handlers in its caller)
+filed         UX-3330 (an interrupt between two polls does not name the stuck reader), UX-3331, UX-3332, UX-3333
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
@@ -18,6 +18,9 @@ four, and `make push-check` leaves that test to CI. 516, 509 and 510 had Ruslan'
 
 Two reds on main, neither a fault of the merged code. `b52d00810`'s test (3.12) met an interrupt that lands between two polls (`UX-3330`),
 and `3958633f6`'s bst-tests (24.04) met a relay with the token in its hand (`UX-3331`). Both task files hold a script that shows it.
+
+The joint merge `5baf534a9` then redded test (3.11) and test (3.12): 515's example kept SIGTERM after its `main` returned, and a test that
+shared its worker saw it (`UX-3333`). The pull request's four runners had split the two tests apart. A second pull request carries the fix.
 
 What the lanes were held for, and what became of it:
 
@@ -31,7 +34,7 @@ What the lanes were held for, and what became of it:
   told of the stop, asked its question of nobody, and left nine processes stopped for ever. Two Mediums, in 511 as well: a build counted as
   ended with its last output unread, and a script's next step stopped. All three are answered in 511's head. Three Lows, one gone with the cut.
 - **Architecture review 65**: the 26 rows closed since review 64, eight stale statements fixed and one added.
-- **Mutations**: 2 of 2 red (`UX-3331`).
+- **Mutations**: 4 of 4 red (`UX-3331`, `UX-3333`).
 
 ## Breaker Lows
 

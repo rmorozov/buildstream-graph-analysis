@@ -10,12 +10,12 @@ import os
 import platform
 from typing import Optional
 
-from .sources import keying_of, resources_from_element
+from .sources import keying_of, resource_of_source, resources_from_element
 from .tools_dispatch import _import_tool
 
 _DIRECTIVES = frozenset({"(<)", "(>)", "(=)"})
 _UNBUILT_KINDS = frozenset({"junction", "link"})
-_DEPENDS = (("depends", "build"), ("build-depends", "build"), ("runtime-depends", "runtime"))
+_DEPENDS = (("depends", "all"), ("build-depends", "build"), ("runtime-depends", "runtime"))
 # Far past any real project, and each refusal is named: the input is untrusted.
 _MAX_YAML_DEPTH = 64
 _MAX_INCLUDE_DEPTH = 32
@@ -268,6 +268,7 @@ class ProjectGraph:
             self.variables.get("bga-source-kinds"), os.path.join(self.root, "project.conf")
         )
         self.elements: dict[str, str] = {}
+        self.repositories: dict[str, str] = {}  # {element: the url its first fetched source names}
         self.owners: dict[str, set] = {}
         nodes = {}
         for name in self._element_names():
@@ -275,6 +276,7 @@ class ProjectGraph:
         if not nodes:
             raise ProjectError(f"no .bst files under {os.path.join(self.root, self.element_path)}.")
         self.edges: list[tuple] = []
+        self.runtime: set = set()  # (predecessor, successor) of every edge with a runtime half
         self._links = {
             n: str(_mapping(node.get("config")).get("target") or "")
             for n, node in nodes.items()
@@ -660,6 +662,8 @@ class ProjectGraph:
         for source in flat(node.get("sources")):
             if not isinstance(source, dict) or not isinstance(source.get("kind"), str):
                 continue
+            if isinstance(source.get("url"), str) and (fetched := resource_of_source(source, self._kind_map)[0]):
+                self.repositories.setdefault(name, fetched["identity"])  # a later one is a submodule or a vendored part
             keying = keying_of(source["kind"], self._kind_map)
             if keying == "unknown" and self._has_path(source.get("path")):  # upper bound: it may read that path
                 source, keying = {**source, "kind": "local"}, "content"
@@ -687,7 +691,7 @@ class ProjectGraph:
                 junction, filenames, how = None, entry, default
                 if isinstance(entry, dict):
                     junction, filenames = entry.get("junction"), entry.get("filename")
-                    how = {"build": "build", "runtime": "runtime", "all": "build"}.get(str(entry.get("type")), default)
+                    how = {"build": "build", "runtime": "runtime", "all": "all"}.get(str(entry.get("type")), default)
                 for filename in filenames if isinstance(filenames, list) else [filenames]:
                     ref = f"{junction}:{filename}" if junction else str(filename)
                     self._depend(name, ref, how)
@@ -708,7 +712,9 @@ class ProjectGraph:
         if ref in trail or len(trail) > _MAX_INCLUDE_DEPTH:
             self._name("dependency", trail[0], f"its links lead to no end (needed by {consumer})")
             return
-        self.edges.append((head, consumer, how))
+        self.edges.append((head, consumer, "runtime" if how == "runtime" else "build"))
+        if how != "build":
+            self.runtime.add((head, consumer))
         if not rest:
             return
         if self._links.get(head):

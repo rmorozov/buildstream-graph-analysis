@@ -1,5 +1,5 @@
 """UX-2063 (breaker build pass): jsgate's `__open_2` forwards to glibc's own, so a fortified open keeps its abort
-and the hook ahead of jsgate records only what it recorded without jsgate. UX-2392: a GNU make's fortified openat of a FIFO is lifted off a closed stdio fd as its open is."""
+and the hook ahead of jsgate records what it records without jsgate: the program and the file (UX-3290). UX-2392: a GNU make's fortified openat of a FIFO is lifted off a closed stdio fd as its open is."""
 
 import os
 import subprocess
@@ -47,7 +47,7 @@ def test_the_hook_records_the_same_opens_with_jsgate_behind_it(built, preload, t
     env = dict(BST_TRACE_ELEMENT="e", BST_TRACE_INVOCATION="i", BST_TRACE_LOG=str(log), BST_TRACE_OPENS="1")
     done = _run(built, paths, str(built / "fort.c"), "0", **env)
     assert done.returncode == 0, done.stderr
-    assert "unique=1 " in log.read_text(), log.read_text()
+    assert "unique=2 " in log.read_text(), log.read_text()
 
 
 MAKE = """#define _GNU_SOURCE

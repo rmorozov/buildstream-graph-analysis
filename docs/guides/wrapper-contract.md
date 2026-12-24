@@ -143,7 +143,11 @@ wrapper may exec the same helper the same way.
   path the shipped one would have used. No shipped shims, no shipped
   `flto/` subdir — the operator's directory is theirs to populate
   completely, including a `flto/` shim of their own if they want the
-  LTO-cap behaviour above.
+  LTO-cap behaviour above. No shipped `make` stands in front of the
+  sandbox's either, so a make below 4.4 gets an fd pair and never a
+  `fifo:` (`UX-3184`); a recipe that reuses that fd (`exec 3>log`), or
+  a ninja 1.13 that a script's Python starts, loses the pool there. A `ninja` that is no jobserver client, with none in the
+  operator's directory, keeps the recipe's own `-jN` (`UX-3361`).
 
 ## What this cannot validate
 

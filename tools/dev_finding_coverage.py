@@ -71,6 +71,7 @@ UNREACHABLE = {
     "examples/10-jobserver's escape elements reach it under --jobserver auto (UX-1542)",
     "recc-compiled-elsewhere": "no committed Plane 2 report carries the per-element `recc` block UX-1808 "
     "publishes, and no capture has recc staged (UX-1813)",
+    "recc-cache-worth": "the same: no committed Plane 2 report carries a `recc` block (UX-3272)",
 }
 
 

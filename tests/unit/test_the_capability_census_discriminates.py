@@ -145,14 +145,17 @@ class TestBothVerdictsAreReachable:
 
     def test_the_hook_interposes_the_open_family_and_nothing_else(self, report):
         """What the hook can see about a process is what it interposes,
-        and it is eighteen symbols: the open family, from `UX-1550` the
+        and it is 26 symbols: the open family with, from `UX-3290`, stdio's and
+        the fortified opens, from `UX-1550` the
         exec family it writes the opens window before, and from `UX-1788`
         the `_exit` pair and `daemon` it does too, `fork`, which marks
         its child, and from `UX-1860` `pthread_create`, which marks a threaded process.
-        Asserted so that a nineteenth arriving has to come and change this line - the
+        Asserted so that a 27th arriving has to come and change this line - the
         capability side of the census is the half no emitted artifact
         states."""
         exec_family = ["execl", "execle", "execlp", "execv", "execve", "execveat", "execvp", "execvpe", "fexecve"]
         leaving = ["_Exit", "_exit", "daemon", "fork", "pthread_create"]
-        expected = sorted(["open", "open64", "openat", "openat64", *exec_family, *leaving])
+        stdio = ["fopen", "fopen64", "freopen", "freopen64"]
+        fortified = ["__open64_2", "__open_2", "__openat64_2", "__openat_2"]
+        expected = sorted(["open", "open64", "openat", "openat64", *stdio, *fortified, *exec_family, *leaving])
         assert report["interposed"] == expected, report["interposed"]

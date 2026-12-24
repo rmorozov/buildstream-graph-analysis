@@ -11,7 +11,7 @@ Every JSON document `bga` writes carries its schema id, and
 and the view-hints the browser report renders from (`UX-201`). Where a
 command emits two documents, the flag selects: `bga snapshot --list
 --schema` and `bga snapshot --aggregate --schema` print different
-contracts. Thirty-one ids, and what writes each:
+contracts. Thirty-three ids, and what writes each:
 
 | document | written by |
 |---|---|
@@ -19,6 +19,8 @@ contracts. Thirty-one ids, and what writes each:
 | `compare/v2` | `bga compare --format json` — the verdict, the noise band, the culprit elements |
 | `blast/v2` | `bga blast --format json` — what a change to one resource rebuilds |
 | `churn/v1` | `bga churn --format json` — how often each element's cache key changes, replayed from the project's git log; with `--run`, what those changes cost in a run's build times; with `--diff`, one change set's re-keyed elements (`UX-1800`) |
+| `moves/v1` | `bga moves --format json` — the changes to a project's graph ranked by the rebuilds they would have spared, each priced after the ones above it (`UX-1815`) |
+| `interface-churn/v1` | `bga interface-churn REPOSITORY START..END GLOB --format json` — how often a source repository's interface files change, by commit and by release, and which are version stamps (`UX-1804`) |
 | `correlate/v2` | `bga correlate --format json` — Plane 1 and Plane 2 joined on element uid |
 | `whatif/v1` | `bga whatif --format json` — what the build drops to if a chosen set is fixed, and whether the savings add (`UX-230`) |
 | `junction-cost/v1` | `bga variant-cost RUN RUN --format json` — N builds of one type under different variants priced against one junctioned invocation: the elements shared by cache key, the pipeline paid N times, the union floor, each figure citing its assumption (`UX-904`) |
@@ -30,7 +32,7 @@ contracts. Thirty-one ids, and what writes each:
 | `tail/v1` | `bga snapshot`, at `tail.json` beside each snapshot — what the tool itself cost after the build: each phase's wall and peak RSS, and the build's own wall (`UX-1078`) |
 | `host/v2` | `bga.hostinfo`, inside every `run-context.json` — which machine measured this run, and what makes two runs comparable |
 | `sources/v1` | `bga extract`, at `sources.json` in a run directory — every element's sources, and how each one is keyed |
-| `plane2/v4` | `bga capture`, at `plane2.json` beside a run — what Plane 2 measured about one build: run-level measurements, with the per-element reductions among them. Measured on the committed fixture, 21 of 24 top-level blocks are run-level and 3 are keyed by element uid, so a reader after the host's peak memory, the build's process count or whether the spine ran is in the right file (`UX-386`). The per-process record list `UX-297` retired is gone |
+| `plane2/v4` | `bga capture`, at `plane2.json` beside a run — what Plane 2 measured about one build: run-level measurements, with the per-element reductions among them. Measured on the committed fixture, 21 of 24 top-level blocks are run-level and 3 are keyed by element uid, so a reader after the host's peak memory, the build's process count or whether the spine ran is in the right file (`UX-386`). The per-process record list `UX-297` retired is gone. With `--trace-opens`, each `declared_vs_used.used` row counts what its consumer opened of the dependency in `opened_by_class` (`header`, `pkg_config`, `shared_library_linked`, `static_library_linked`, `executable_run`, `directory`, `other`); `interface_only` marks a consumer that read headers and `.pc` files alone, and `interface_doubt` says which read of it went unnamed where the mark is withheld (`UX-1802`) |
 | `host-samples/v1` | `bga capture`, at `host-samples.jsonl` beside a run — the host's memory, swap and CPU while the build ran, one object per line (`UX-378`, `UX-675`) |
 | `capture-layout/v1` | the capture directory `.bga/` itself — every path it holds, what writes it, what reads it, and what an absence means. Specification 32.6 (`UX-381`) |
 | `bundle-manifest/v1` | `bga bundle --export`, inside `bundle.json` in the archive — each member's path, presence and contract version, plus the `bga` that packed it, so the receiving side refuses a bundle it cannot read in full rather than half-loading it (`UX-520`) |
@@ -53,7 +55,7 @@ printed by a command, so no `--schema` invocation prints them, and twelve of tho
 are only ever *read* - they are the shapes an older store's artifacts
 are in (`plane2/v1` from `UX-297`, `plane2/v2` from `UX-384`, `plane2/v3` from `UX-1524`, five from
 `UX-341`, `analyze/v3` from `UX-344`, `analyze/v4` from `UX-535`,
-`analyze/v5` from `UX-641` and `analyze/v6` from `UX-1247`). The other twelve
+`analyze/v5` from `UX-641` and `analyze/v6` from `UX-1247`). The other fourteen
 each have a command that prints their contract, and
 `tests/unit/test_every_emitted_contract_is_answerable.py` holds that
 split by running both sides rather than by reading this table
@@ -183,7 +185,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **756 keys** today, and
+its own nine buckets are not. The surface is **817 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -751,6 +753,19 @@ closure. On the freedesktop-sdk cold capture,
 removal verdict: the tool cannot know why an edge exists. The page's chain
 card asks the same question for any edge of the chain.
 
+**Splitting an element** (`UX-1803`). `--split UID` adds a `split` object:
+`interface` (the name given to the new element), `assumed` (its build time, the
+share of changes that touch it, its run-time dependencies, and which of them
+nobody gave, and `element_runtime_deps`, what the element needs at run time and
+the interface is taken not to), `moved` and `kept` (each with `why`), `refusals`, and
+`projected`: `rebuild`, the build time one change costs today, after the split
+where it spares the interface, where it does not, and at the assumed share,
+with `break_even_rate`, the share under which it pays, and `unpriced`, what this
+run did not build; `runtime_half_assumed`, the moved consumers whose edge does
+not say whether it is a run-time one too;
+`still_rekeyed`, the moved consumers any change still builds again; and the
+critical path and the replayed makespan before and after.
+
 `bga whatif --schema` prints the whole shape without needing a run.
 
 ### How often each element's key changes (`UX-1800`)
@@ -776,6 +791,7 @@ adds:
 | `commits` | `read`, `merges_skipped`, `not_judged` and `not_judged_reasons`, `replayed`, `outside_project`, `keying_nothing`, `keying`, `touching_gone_paths`, `half`, `rekeying_half`, `rekeyed_builds` |
 | `elements` | per element: `name`, `kind`, `direct_commits` (a file of its own key changed), `rekeyed_commits` (its key changed at all), `reach` (others a change of its own re-keys), `edited_through` (`UX-2852`: the include or other file most of its direct commits changed, `path` and `commits`; `null` where its own file has at least half) |
 | `landings` | per commit that re-keyed something: `commit`, `committed`, `keyed`, `rekeyed`, `widest` (a junction or link only when the files feed nothing else) |
+| `couplings` | ties that carry a change further than the element it was made for, most builds saved first (`UX-1806`): `shape` (`shared_file`, `build_tool`, `same_source`), then `paths`, `sharers` and `widest` for a file, or `dependency`, `element` and `element_commits` for an edge; `commits`, `saved_builds` (the whole window replayed with that one tie cut, an upper bound), `reach` and `reach_cut` |
 | `rebuild_cost` | `classes_from` (`default`, `project.conf`), `classes` (`name`, `commits`, `rekeyed_builds`), `not_priced` (why there is no time). With `--run` also `run`, `priced_elements`, `priced_builds`, `build_us`, `causes` (the same per widest element, with its `class`), `unpriced` and `absent`; rows carry `priced_builds`, and `build_us` only where something is measured (`UX-1801`) |
 
 `--diff` carries `diff` instead: `range`, `judged`, `not_judged_reason`,
@@ -786,6 +802,47 @@ first commit) and `unmatched` (stdin paths that match nothing).
 includes, `project.refs`, `junction.refs`, a local plugin or a plugin
 junction changed. Every figure is an
 upper bound per file: a comment-only edit counts.
+
+### Which change to the graph first (`UX-1815`)
+
+`bga moves` replays the same window over a graph with some changes made:
+
+```bash
+bga moves PROJECT --run RUN --pair BASELINE CANDIDATE --format json
+```
+
+**The payload: `moves/v1`.** `head`, `graph`, `window`, `commits` and
+`unreadable` read as in `churn/v1`. Then:
+
+| key | what it is |
+|---|---|
+| `ranked_by`, `run`, `priced` | the unit gains are compared in (`builds` or `build_us`), the run the times came from, and how much of the window it measured |
+| `assumed` / `assumptions` | the figures nobody measured (`interface_rate`, `interface_us`, `full_builds`, `floor`, `costs`), and the assumptions in words |
+| `evidence` | per kind of move: `from`, `candidates`, `elsewhere` (those naming something this checkout does not have), or `missing`, why there is no reading |
+| `before` / `after` | what the window costs today and with every move in `moves` made: `builds`, `build_us`, `critical_path_us` |
+| `moves` | best first, each priced on the graph the ones before it leave: `move`, `name`, `does`, `evidence`, what it touches (`paths`, every file the price cuts, `elements`, `dependency`, `element`), `builds`, `build_us`, `critical_path_us`, `share`, `cost`, `score`, `alone` (the same on today's graph), and for the first three `commit`, the change to try it on |
+| `overtaken`, `below_floor`, `untimed` | the same rows for moves worth it alone but not after the ones taken, under the floor alone, and, by time, sparing only builds the run did not measure |
+| `not_repriced`, `saves_nothing` | how many more were priced alone only, and how many spare no build |
+| `cutoff_ceiling` | what an ideal early cutoff would spare were every such rebuild identical: `everywhere`, at the `elements` where it is worth most, and those `together`, each as `saved_builds` and `saved_build_us`; `seen` is the pair's verdict |
+| `pair` | with `--pair`, `changed`, `rekeyed` and `skipped` of that pair |
+
+The gains of `moves` add up to `before` less `after`; those under `alone` do not.
+
+### How often an upstream's interface changes (`UX-1804`)
+
+```bash
+bga interface-churn REPOSITORY v6.18..v6.18.41 'include/uapi/**' Makefile --format json
+```
+
+**The payload: `interface-churn/v1`.** `range` (`start`, `end`, and
+`start_commit` and `end_commit`, what they resolved to), `globs` (with the files each matches at the end), `truncated` (a
+shallow clone), and:
+
+| key | what it is |
+|---|---|
+| `commits` | `read` (non-merge), `touching` an interface file, and `touching_besides_stamps` |
+| `releases` | `compared`, `touching`, `touching_besides_stamps`, `without_a_release_before` (tags not compared), and per release `rows`: `tags`, `commit`, `since`, `files`, `files_besides_stamps` |
+| `files` | per file: `commits` and `releases` that changed it, `release_share`, `stamp` (changed at every release), `present` (still there at the end) |
 
 ### N variant builds, or one junctioned invocation (`UX-904`)
 

@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from .blast import declared_default_targets
+from .coupling import couplings, render_couplings
 from .graph.edg import _popcount, compute_rekeyed
 from .ingest.models import DependencyEdge, Element, Graph
 from .plural import plural
@@ -37,6 +38,8 @@ class Churn:
     document: dict
     masks: list
     closure: object
+    replay: Optional["Replay"] = None
+    judged: Optional[list] = None  # a history's replayed commits, each `(commit, files)`
 
 
 class _NoGit(ProjectError):
@@ -134,17 +137,21 @@ def _read_log(project: str, window: list) -> list[tuple]:
         *window,
         "--",
     )
-    tokens, at, commits = out.split("\0"), 0, []
-    while at + 2 < len(tokens):  # "", commit, time, then file names up to the next ""
-        commit, stamp, at = tokens[at + 1], tokens[at + 2], at + 3
-        files = []
+    return [(commit, int(stamp), files) for (commit, stamp), files in log_rows(out, 2)]
+
+
+def log_rows(out: str, width: int) -> list[tuple]:
+    """`(fields, files)` per commit of a `log --name-only -z` whose format puts a NUL before each of `width` fields."""
+    tokens, at, rows = out.split("\0"), 0, []
+    while at + width < len(tokens):  # "", the fields, then file names up to the next ""
+        fields, at, files = tokens[at + 1 : at + 1 + width], at + 1 + width, []
         while at < len(tokens) and tokens[at]:
             files.append(tokens[at])
             at += 1
         if files:
             files[0] = files[0].removeprefix("\n")
-        commits.append((commit, int(stamp), files))
-    return commits
+        rows.append((fields, files))
+    return rows
 
 
 def _shallow_boundary(project: str) -> set:
@@ -328,7 +335,7 @@ def history(
         counts["touching_gone_paths"] += any(gone[path] for path in files)
         hit = replay.keyed(files)
         direct.update(hit)
-        judged.append(files)
+        judged.append((commit, files))
         mask = replay.rekeyed(hit)
         if not mask:
             counts["keying_nothing"] += 1
@@ -370,10 +377,14 @@ def history(
         "rekeying_half": counts["rekeying_half"],
         "rekeyed_builds": counts["rekeyed_builds"],
     }
-    document["elements"] = _element_rows(replay, direct, seen, judged)
-    document["landings"] = landings
+    changes = [files for _, files in judged]
+    document.update(
+        elements=_element_rows(replay, direct, seen, changes),
+        landings=landings,
+        couplings=couplings(replay, changes, direct),
+    )
     document["rebuild_cost"] = rebuild_cost(document, masks, replay.closure, replay.project.variables, run_dir)
-    return Churn(document, masks, replay.closure)
+    return Churn(document, masks, replay.closure, replay, judged)
 
 
 _ESCAPES = dict(zip(b'abtnvfr"\\', b'\a\b\t\n\v\f\r"\\'))
@@ -586,6 +597,7 @@ def render_text(document: dict) -> str:
             for e in rows
         ]
         lines += ["", "One commit's set: bga churn --diff COMMIT^!"]
+        lines += ["", *render_couplings(document["couplings"])]
     if "causes" in document["rebuild_cost"]:  # with a run the cost is the answer asked for
         lines = [*render_cost(document), "", *lines]
     else:

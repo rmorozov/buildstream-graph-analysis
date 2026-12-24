@@ -10,6 +10,7 @@ import pytest
 
 from bga import needs, tools_dispatch
 from bga.cli import create_parser, main
+from tools import bga_timeline
 from tools.bga_snapshot import create_parser as snapshot_parser
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -84,6 +85,14 @@ class TestEachHelpOpensWithItsNeed:
         """`bga snapshot -- bst --help` and `bga wrap . log -- bst build --help` belong to the command after `--`."""
         for argv in (["snapshot", "--", "--help"], ["wrap", ".", "log", "--", "bst", "--help"], ["snapshot", "--"]):
             assert tools_dispatch._help_asked(argv) is None
+
+
+def test_timeline_names_the_file_each_format_writes():
+    """`UX-3314`."""
+    said = " ".join(_help("timeline").split())
+    names = bga_timeline.DEFAULT_OUTPUT
+    assert f"Default: `{names['trackevent']}` in the snapshot (`{names['chrome']}` with `--format chrome`)" in said
+    assert "for a bundle, in the current directory" in said
 
 
 class TestSnapshotGroupsItsSwitches:

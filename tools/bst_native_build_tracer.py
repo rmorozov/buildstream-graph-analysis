@@ -81,6 +81,7 @@ import math
 import operator
 import os
 import platform
+import posixpath
 import re
 import shutil
 import signal as _signal
@@ -104,7 +105,7 @@ from bga.plane2 import SCHEMA as PLANE2_SCHEMA
 from bga.plane2 import shortfall
 from bga.plural import plural
 
-from . import cache_servers, capture_owner, sandbox_daemons
+from . import cache_servers, cache_watch, capture_owner, sandbox_daemons
 from .bst_run_wrapped import (
     LOGGED_ENV,
     NO_BST_BUILD_EXIT,
@@ -177,7 +178,7 @@ __all__ = [
     "summarize_jobserver_tokens_by_element",
     "tokens_by_element",
 ]
-from .native_trace import bazel_clients, pool_escapes, recc_cost, slot_memory, source_subtree
+from .native_trace import bazel_clients, pool_escapes, recc_cost, recc_worth, slot_memory, source_subtree
 from .native_trace import prebuilt as native_prebuilt
 from .native_trace.bwrap_shim import (
     _AUTH_OVERRIDE_STYLES,
@@ -4022,12 +4023,12 @@ def run_traced_build(
         # them would describe this tool rather than the build.
         sampler = HostSampler(host_samples_path) if host_samples_path else contextlib.nullcontext()
         # `UX-893`/`UX-1314`: the per-element half, on the same tick, rooted at the shim's decision rows' host pids.
-        cpu_sampler = (
+        cpus = (
             ElementCpuSampler(cpu_samples_path, captured_decisions, invocations_path=captured_invocations)
             if cpu_samples_path
             else contextlib.nullcontext()
         )
-        daemons = sandbox_daemons.Watch(cpu_sampler, show_beside)  # UX-2440: casd and fuse, outside every element
+        daemons = sandbox_daemons.Watch(cpus, show_beside)  # UX-2440: casd and fuse, outside every element
         sensors = contextlib.ExitStack()  # UX-2273: bound before the Pool opens, released after it closes
         owner.mode = capture_owner.HELD  # UX-1931: from here to the caller, only the named spans raise
         direct = is_bst_command(cmd)
@@ -4063,8 +4064,9 @@ def run_traced_build(
                         _HEAD.append(("show", time.monotonic() - began, "beside"))
                     # a wrapper's own shim holds the locks for the build it records; their wait is neither sampled nor timed
                     locks = sleep_held_off(inhibit and direct, owner)
-                    claimed = _claimed(owner, raw_log_path, books)
-                    with head_printed(), locks as lines, claimed, sampler, cpu_sampler, daemons, progress.timed_build():
+                    own = _claimed(owner, raw_log_path, books)
+                    net = cache_watch.Watch(project_dir, cmd, env, recc_metrics_dir, _NET_SKIP_PREFIXES)  # UX-3273
+                    with head_printed(), locks as lines, own, sampler, cpus, daemons, net, progress.timed_build():
                         if not direct:
                             # UX-1322: a wrapper; its `bst` shim writes the log of the `bst build` it runs.
                             log = wrapped_log_path or os.path.join(tmp, "wrapped.log")
@@ -4139,7 +4141,7 @@ def run_traced_build(
                         finally:
                             if torn and pool.stopped is not None:
                                 _write_pool_status(pool.stopped, jobserver_status_path, broker_status_path, failed)
-                            for path, series in ((host_samples_path, sampler), (cpu_samples_path, cpu_sampler)):
+                            for path, series in ((host_samples_path, sampler), (cpu_samples_path, cpus)):
                                 if torn and (error := getattr(series, "refused", None)) is not None:  # UX-2684
                                     failed.append((path, error))
                                     if isinstance(error, NotOurs):  # `bga analyze` reads a host series by its place
@@ -4282,7 +4284,7 @@ _CUT_OPENS_HEADER_RE = re.compile(r"^OPENS pid=\d+ element=(\S+) (?:inv=(\S+) |(
 
 _OPENS_HEADER_RE = re.compile(
     r"^OPENS pid=(\d+) element=(\S+)(?: inv=(\S+))? unique=(\d+) dropped=(\d+)"
-    r"(?: part=(\d+))?(?: relative=(\d+))?(?: dirfd=(\d+))?(?: img=([0-9a-f]+))?$"
+    r"(?: part=(\d+))?(?: relative=(\d+))?(?: dirfd=(\d+))?(?: img=([0-9a-f]+))?(?: stdio=(1))?$"
 )
 
 
@@ -4391,6 +4393,19 @@ class _PathTable:
         return cached[1]
 
 
+#: UX-1802: whose line it is.
+_IMAGE_RE = re.compile(r"(START|END) pid=(\d+) (?:ppid=\S+ ts=\S+ )?element=(\S+)(?: inv=(\S+))?")
+_LINKER_RE = re.compile(r"(?:.*-)?(?:ld(?:\.\w+)?|collect2|lld|mold|gold)(?:-[\d.]+)?$")
+_LIBRARY_RE = re.compile(r"\.(?:so(?:\.\d[\w.]*)?|a)$")
+
+
+def _collapsed(path: str) -> str:
+    """`path` as `list-contents` spells it (UX-3290): gcc's own library directories are spelled through `..`."""
+    if "/." not in path and "//" not in path and path[-1:] != "/":
+        return path
+    return "/" + posixpath.normpath(path).lstrip("/")
+
+
 #: An accumulator's ids are deduplicated once they reach twice the last
 #: deduplicated length, so memory stays O(distinct paths) amortized.
 _OPENS_COMPACT_FLOOR = 1 << 12
@@ -4413,6 +4428,11 @@ class OpensReader:
         # for a kill to cut, so the disk was full and a block written then left nothing; and the log's last block.
         self.unnamed_cuts = 0
         self._ended = False
+        #: UX-1802: per (element, invocation), each pid's program, and the processes with a START and no END.
+        self._images: dict[tuple[str, Optional[str]], tuple[dict[str, str], set[tuple]]] = {}
+        self._claims: Optional[tuple[str, str]] = (
+            None  # what this block's next path can prove: ("linked"|"ran", program)
+        )
 
     def divert(self, lines):
         """Yield the START/END lines of `lines`, reading every other one.
@@ -4445,6 +4465,7 @@ class OpensReader:
             if raw.startswith(("START ", "END ")):
                 if raw.find(" pid=", 6) > 0 and _RECORD_HEAD_RE.search(raw, 6):
                     self.unnamed_cuts += 1  # argv, or a cut that fell on a space: read as argv, trusted for no set
+                self._image(raw)
                 yield raw
                 continue
             remaining = self._header(raw)
@@ -4506,13 +4527,42 @@ class OpensReader:
             self.unnamed_cuts += 1
         self._cut(self._block_of(*named.groups()) if named else {"cut": 0})
 
+    def _image(self, raw: str) -> None:
+        """A START names the program its pid runs from here on; the hook's own END says the process left by itself.
+
+        The spine's END is the kernel's, and says nothing of what the hook wrote; its `exit=signal:` is a kill."""
+        match = _IMAGE_RE.match(raw)
+        if match is None:
+            return
+        event, pid, element, invocation = match.groups()
+        command = raw.find(" cmd=", match.end())
+        spine = raw.endswith(" src=spine", 0, command)
+        if spine and raw.find(" exit=signal:", match.end(), command) < 0:
+            return
+        programs, running = self._images.setdefault((element, invocation), ({}, set()))
+        started = -1 if spine else raw.find(" start=", match.end(), command)
+        # an exec keeps its start, a reused pid does not
+        process = (pid, raw[started + 7 : raw.find(" ", started + 7)] if started >= 0 else None)
+        if event == "END" and not spine:
+            running.discard(process)
+            return
+        running.add(process)
+        if not spine:
+            words = raw[command + 5 : command + 4096].split(None, 1) if command >= 0 else ()
+            programs[pid] = sys.intern(posixpath.basename(words[0])) if words else ""
+
     def _add(self, paths: list[str]) -> None:
         ids = self.table.ids
         for path in set(paths).difference(ids):
-            ids[path] = len(self.table.paths)
-            self.table.paths.append(path)
+            ids[path] = self.table.id_of(_collapsed(path))
         entry = self._entry
         entry["ids"].extend(map(ids.__getitem__, paths))
+        if self._claims is not None and paths:
+            claim, program = self._claims
+            if claim == "linked":
+                entry["linked"].update(ids[path] for path in paths if _LIBRARY_RE.search(path))
+            elif program in posixpath.basename(paths[0]) and _in_an_executable_dir(paths[0]):
+                entry["ran"].add(ids[paths[0]])
         if len(entry["ids"]) >= entry["compact_at"]:
             self._compact(entry)
 
@@ -4530,6 +4580,9 @@ class OpensReader:
                 "compact_at": _OPENS_COMPACT_FLOOR,
                 "windows": 0,
                 "cut": 0,
+                "no_stdio": 0,
+                "linked": set(),
+                "ran": set(),
                 "dropped_by_pid": {},
                 "relative_by_pid": {},
                 "dirfd_by_pid": {},
@@ -4546,11 +4599,17 @@ class OpensReader:
                 self._cut_header(raw)
                 self.unnamed_cuts += not raw.endswith("\n")  # the log ends here, as inside a block
             return 0
-        pid, element, invocation, unique, dropped, _part, relative, dirfd, img = match.groups()
+        pid, element, invocation, unique, dropped, part, relative, dirfd, img, stdio = match.groups()
         self._entry = entry = self._block_of(element, invocation)
+        program = self._images.get((element, invocation), ({}, set()))[0].get(pid, "")
+        if _LINKER_RE.match(program):
+            self._claims = ("linked", program)
+        else:  # the constructor records `/proc/self/exe` before anything else, so only a first window can open with it
+            self._claims = ("ran", program) if program and part == "0" else None
         # UX-57: one process may write several windows, so counting
         # blocks would overstate the process count.
         entry["windows"] += 1
+        entry["no_stdio"] += stdio is None
         # `dropped`/`relative`/`dirfd` are each a running per-process
         # total the process re-reports in every window, so the largest
         # value seen for a pid's image is its total. UX-1550: an exec writes
@@ -4569,6 +4628,12 @@ class OpensReader:
     def finish(self, open_element_overrides: Optional[dict[str, str]] = None) -> dict[str, dict]:
         open_element_overrides = open_element_overrides or {}
         merged: dict[str, dict] = {}
+        unended: dict[str, int] = {}
+        for (element, invocation), (_programs, running) in self._images.items():
+            if invocation and invocation != "none":
+                element = open_element_overrides.get(invocation, element)
+            unended[element] = unended.get(element, 0) + len({pid for pid, _start in running})
+        self._images.clear()
         for (element, invocation), part in self._keys.items():
             # UX-56: when the element name collapsed, the sandbox id is
             # what lets the correlation relabel this block too.
@@ -4576,13 +4641,17 @@ class OpensReader:
                 element = open_element_overrides.get(invocation, element)
             entry = merged.get(element)
             if entry is None:
-                merged[element] = entry = {"ids": part["ids"], "windows": 0, "cut": 0}
+                merged[element] = entry = {"ids": part["ids"], "linked": set(), "ran": set()}
+                entry.update(windows=0, cut=0, no_stdio=0)
                 for pid_key in ("dropped_by_pid", "relative_by_pid", "dirfd_by_pid"):
                     entry[pid_key] = {}
             else:
                 entry["ids"] = entry["ids"] + part["ids"]
             entry["windows"] += part["windows"]
             entry["cut"] += part["cut"]
+            entry["no_stdio"] += part["no_stdio"]
+            entry["linked"] |= part["linked"]
+            entry["ran"] |= part["ran"]
             for pid_key in ("dropped_by_pid", "relative_by_pid", "dirfd_by_pid"):
                 by_pid = entry[pid_key]
                 for pid, value in part[pid_key].items():
@@ -4598,7 +4667,11 @@ class OpensReader:
                 "dropped_by_pid": entry["dropped_by_pid"],
                 "windows": entry["windows"],
                 "cut": entry["cut"],
+                "no_stdio": entry["no_stdio"],
                 "unnamed_cuts": self.unnamed_cuts,
+                "linked": OpenedPaths(array.array("I", sorted(entry["linked"])), self.table),
+                "ran": OpenedPaths(array.array("I", sorted(entry["ran"])), self.table),
+                "unended": unended.get(element, 0),
                 "relative": sum(entry["relative_by_pid"].values()),
                 "dirfd": sum(entry["dirfd_by_pid"].values()),
                 "relative_by_pid": entry["relative_by_pid"],
@@ -8865,9 +8938,108 @@ _MIN_STAGED_FILES_FOR_EVIDENCE = 2
 _EXECUTABLE_DIRS = frozenset({"bin", "sbin", "libexec"})
 
 
+def _in_an_executable_dir(path: str) -> bool:
+    return not _EXECUTABLE_DIRS.isdisjoint(path.split("/")[:-1])
+
+
 def _staged_executables(staged: set[str]) -> int:
     """How many staged paths sit under a bin, sbin or libexec directory."""
-    return sum(1 for path in staged if _EXECUTABLE_DIRS.intersection(path.split("/")[:-1]))
+    return sum(1 for path in staged if _in_an_executable_dir(path))
+
+
+#: UX-1802: what a consumer opened of a dependency, by class; the first two are its interface.
+OPENED_CLASSES = (
+    "header",
+    "pkg_config",
+    "shared_library_linked",
+    "static_library_linked",
+    "executable_run",
+    "directory",
+    "other",
+)
+_HEADER_RE = re.compile(r"\.(?:h|hh|hpp|hxx|h\+\+|H|inc|inl|ipp|tcc|tpp)$")
+
+
+def _interface_class(path: str) -> Optional[str]:
+    """`header` or `pkg_config`, or None: a library or a program is neither, even under an include directory."""
+    if _LIBRARY_RE.search(path) or _in_an_executable_dir(path):
+        return None
+    if path.endswith(".pc"):
+        return "pkg_config"
+    return "header" if _HEADER_RE.search(path) or "include" in path.split("/")[:-1] else None
+
+
+def _classes_of(touched: set[str], directories: set[str], observed: dict) -> dict[str, int]:
+    """How many of `touched` fall in each class. A library is linked only when a linker was first to open it."""
+    counts: dict[str, int] = dict.fromkeys(OPENED_CLASSES, 0)
+    linked, ran = observed.get("linked", ()), observed.get("ran", ())
+    for path in touched:
+        name = _interface_class(path)
+        if name is None and path in linked:
+            name = "static_library_linked" if path.endswith(".a") else "shared_library_linked"
+        if path in directories:
+            name = "directory"
+        counts[name or ("executable_run" if path in ran else "other")] += 1
+    return counts
+
+
+def _implementation_of(staged: set[str]) -> tuple[set[str], set[str], set[str], set[str]]:
+    """The directories a dependency staged, which `list-contents` lists beside the files, and what it staged beside
+    its interface: its libraries' and programs' names, each such file as an alias of its directory spells it, and
+    the directories above them, both ways."""
+    inside = {posixpath.dirname(path) for path in staged} & staged
+    rest = {path for path in staged - inside if _interface_class(path) is None}
+    programs = {posixpath.basename(path) for path in rest if _LIBRARY_RE.search(path) or _in_an_executable_dir(path)}
+    above = {parent for path in rest for parent in _parents(path)}
+    return inside, programs, {path for path in _tails(rest) if path.count("/") > 1}, above | _tails(above)
+
+
+def _why_not_interface_only(observed: dict, implementation: tuple, strays: Callable[[], tuple]) -> Optional[str]:
+    """Why reads this capture could not name may include more than the interface, or None.
+
+    `used` needs one read seen; "nothing else was read" needs all of them (UX-1802's `## Attacks`)."""
+    if observed.get("no_stdio"):
+        return "this capture's hook did not record the files read through `fopen`: capture again with this bga"
+    if observed.get("unended"):
+        return (
+            f"{plural(observed['unended'], 'process', 'processes')} of this element ended without saying what it opened"
+        )
+    _inside, programs, aliases, directories = implementation
+    unknown, names = strays()
+    if alias := programs & names:
+        return f"a file named {min(alias)} was opened under a path no dependency staged"
+    if alias := aliases & unknown:
+        return f"{min(alias)} was opened, and this dependency staged a file whose path ends so"
+    if observed.get("dirfd") and directories & observed["paths"]:
+        return f"{plural(observed['dirfd'], 'open')} under a directory of this dependency could not be named"
+    return None
+
+
+def _what_was_read(touched: set[str], observed: dict, implementation: tuple, strays: Callable[[], tuple]) -> dict:
+    """A `used` row's `opened_by_class`, `interface_only` and, where a read went unnamed, `interface_doubt`."""
+    classes = _classes_of(touched, implementation[0], observed)
+    interface = 0 < classes["header"] + classes["pkg_config"] == len(touched) - classes["directory"]
+    doubt = _why_not_interface_only(observed, implementation, strays) if interface else None
+    said = {"opened_by_class": classes, "interface_only": interface and doubt is None}
+    return {**said, "interface_doubt": doubt} if doubt else said
+
+
+def _strays(opened, staged: list) -> tuple[set[str], set[str]]:
+    """The files opened that none of this consumer's own dependencies staged, by path and by name."""
+    known: set[str] = set().union(*staged)
+    unknown = {path for path in opened if path not in known}
+    return unknown, {posixpath.basename(path) for path in unknown}
+
+
+def _parents(path: str) -> Iterable[str]:
+    while path.strip("/"):
+        path = posixpath.dirname(path)
+        yield path
+
+
+def _tails(paths: set[str]) -> set[str]:
+    """`/lib/x` of `/usr/lib/x`: each path as an alias of one of its leading directories spells it."""
+    return {path[at:] for path in paths for at in range(1, len(path)) if path[at] == "/"}
 
 
 def compute_element_opens_coverage(records: list[dict]) -> dict[str, dict]:
@@ -8980,6 +9152,8 @@ def compute_declared_vs_used(
     uncovered: list[dict] = []
     skipped: list[dict] = []
 
+    implementation = functools.cache(lambda dep: _implementation_of(artifact_contents[dep]))
+
     for element, deps in sorted(declared_deps.items()):
         observed = opens_by_element.get(element)
         measured = (opens_coverage or {}).get(element)
@@ -9048,6 +9222,7 @@ def compute_declared_vs_used(
             continue
 
         opened = observed["paths"]
+        strays = functools.cache(functools.partial(_strays, opened, [artifact_contents.get(dep) or () for dep in deps]))
         for dep in sorted(deps):
             staged = artifact_contents.get(dep)
             if not staged:
@@ -9071,6 +9246,7 @@ def compute_declared_vs_used(
                 "opened_files": len(touched),
             }
             if touched:
+                record.update(_what_was_read(touched, observed, implementation(dep), strays))
                 used.append(record)
             elif len(staged) < _MIN_STAGED_FILES_FOR_EVIDENCE:
                 # UX-68: a dependency that staged (almost) nothing cannot
@@ -9152,7 +9328,12 @@ def compute_declared_vs_used(
             "against its opener's cwd and matched like an absolute one, but "
             "a path reached under another spelling - a symlink alias - is "
             "not matched, since the join is lexical and never resolves one. A "
-            "dependency that an include or an option adds is not compared."
+            "dependency that an include or an option adds is not compared. "
+            "In a used row, interface_only says that headers and .pc files were "
+            "all it opened, as far as opens show: a library the loader maps, a "
+            "dlopen, a stat or access probe and what a static binary reads are not recorded. A library or "
+            "program counts under the first process to open it in a sandbox, so "
+            "linked and run are at least what is said."
         ),
     }
 
@@ -11960,6 +12141,11 @@ def _format_declared_vs_used(analysis: dict) -> list[str]:
         f"across {len({u['element'] for u in unused})} element(s); "
         f"{len(used)} dependency edge(s) confirmed used"
     ]
+    if interface := [entry for entry in used if entry.get("interface_only")]:
+        lines.append(
+            f"  {len(interface)} of them read nothing but headers and .pc files (`interface_only` in the JSON report): "
+            f"such a consumer could depend on an interface element instead"
+        )
     by_element: dict[str, list[dict]] = {}
     for entry in unused:
         by_element.setdefault(entry["element"], []).append(entry)
@@ -13123,6 +13309,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         "--element-logs", metavar="DIR", help="UX-1399: BuildStream's log directory, for the commands key"
     )
     report_parser.add_argument("--cpu-samples", metavar="PATH", help="UX-1681: the samples `run --cpu-samples` kept")
+    price_help = "UX-3272: price recc's hits from the compiles this earlier report measured"
+    report_parser.add_argument("--recc-price-from", metavar="JSON", type=recc_worth.earlier_blocks, help=price_help)
 
     # UX-105 item 3: the census, standalone. It reads files on disk and
     # runs nothing, so it answers "what can Plane 2 not see here?"
@@ -13674,22 +13862,16 @@ def main(argv: Optional[list[str]] = None) -> int:
             return _interrupt_status()
 
     # report
-    # UX-38: `run` writes a JSON report and discards the raw log unless
-    # --raw-log is passed, so the report is the artifact most sessions
-    # keep - and handing it to `report` used to print "Processes traced: 0"
-    # with exit 0. Detect and re-render it instead.
+    # UX-38: `run` writes a JSON report and discards the raw log unless --raw-log is passed: detect one and
+    # re-render it.
     saved = load_saved_report(args.path)
     if saved is not None:
-        # UX-105: a re-render with a project directory can still census
-        # it - the census reads files on disk and runs nothing, so it is
-        # available to a saved report exactly as it is to a fresh one.
-        # Without this, re-rendering fell back to the generic footnote
-        # on a project the census can answer for, which is the same
-        # "fires identically whatever the truth is" problem one level up.
+        # UX-105: the census reads files on disk, so a re-render with a project directory has it too
         if args.project_dir and "static_census" not in saved:
             elements = discover_element_names(args.project_dir)
             if elements:
                 saved["static_census"] = census_project(args.project_dir, elements)
+        recc_worth.price_from(saved, args.recc_price_from)
         print(json.dumps(saved, indent=2) if args.json else _format_text(saved))
         return 0
     if args.cpu_samples and not os.path.isfile(args.cpu_samples):
@@ -13708,6 +13890,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     except (FileNotFoundError, TraceError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
+    recc_worth.price_from(report, args.recc_price_from)
     print(json.dumps(report, indent=2) if args.json else _format_text(report))
     return 0
 

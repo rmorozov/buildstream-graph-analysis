@@ -2151,6 +2151,32 @@ def _loads(analyzer, run_dir: str) -> bool:
     return True
 
 
+def _no_split(args: argparse.Namespace) -> Optional[str]:
+    """Why the split options asked together are no question."""
+    about_it = (args.interface_duration, args.interface_rate, args.interface_runtime_dep or None)
+    if args.split is None and any(given is not None for given in about_it):
+        return "the --interface options describe a split: name its element with --split."
+    if args.split == "":
+        return "--split needs the name of an element."
+    if args.split is not None and (args.element or args.drop_edge):
+        return "--split is a question of its own: ask it without --element and --drop-edge."
+    return None
+
+
+def _split_lines(args: argparse.Namespace, analyzer, document: dict, native_report) -> list[str]:
+    """The answer to `--split`, put in `document` too."""
+    from bga import split_whatif
+
+    document["refusals"] = [r for r in document["refusals"] if r["check"] != "empty_selection"]
+    given = {
+        "interface_duration_us": None if args.interface_duration is None else round(args.interface_duration * 1e6),
+        "interface_rate": args.interface_rate,
+        "interface_runtime_deps": args.interface_runtime_dep,
+    }
+    document["split"] = split_whatif.answer(analyzer, native_report, args.split, given)
+    return split_whatif.render(document["split"])
+
+
 def cmd_whatif(args: argparse.Namespace) -> int:
     """Execute `bga whatif RUN --element A --drop-edge PRED SUCC` (UX-230, UX-1357): exits 0 on a refusal too.
 
@@ -2166,14 +2192,17 @@ def cmd_whatif(args: argparse.Namespace) -> int:
     if not Path(run_dir).is_dir():
         print(f"Error: not a run directory: {run_dir}", file=sys.stderr)
         return 2
+    if refused := _no_split(args):
+        print(f"Error: {refused}", file=sys.stderr)
+        return 2
     analyzer = BuildEfficiencyAnalyzer(verbose=getattr(args, 'verbose', False))
     if not _loads(analyzer, run_dir):
         return 2
-    native_report = native_report_beside(run_dir) if args.drop_edge else None
+    native_report = native_report_beside(run_dir) if args.drop_edge or args.split is not None else None
     result = analyzer.analyze(Path(run_dir))
     document = answer(analyzer, result, args.element or [], args.drop_edge or [], native_report)
-    lines = render(document)
-    if not args.element and not args.drop_edge:
+    lines = render(document) if args.split is None else _split_lines(args, analyzer, document, native_report)
+    if not args.element and not args.drop_edge and args.split is None:
         lines += _whatif_examples(args.run, analyzer.graph, result)
     if args.format == 'json':
         output = json.dumps(document, indent=2, default=str)
@@ -2192,7 +2221,7 @@ def _churn_run(args: argparse.Namespace, project: str) -> Optional[str]:
     """`--run`'s directory, refused beside `--diff` and when it is none; `@last` is PROJECT's snapshot."""
     if args.run is None:
         return None
-    if args.diff is not None:
+    if getattr(args, 'diff', None) is not None:
         raise RuntimeError("--run prices a window's commits, so it does not go with --diff.")
     run_dir = resolve_run_alias(args.run, project)
     if not Path(run_dir).is_dir():
@@ -2231,16 +2260,7 @@ def cmd_churn(args: argparse.Namespace) -> int:
     else:
         print("\n".join(render_diff_notes(document)), file=sys.stderr)
         output = "".join(f"{printable(name)}\n" for name in document["diff"]["elements"])
-    if args.output:
-        try:
-            with open(args.output, 'w', encoding='utf-8', errors='backslashreplace') as handle:
-                handle.write(output)
-        except OSError as error:
-            print(f"Error: cannot write {args.output}: {error.strerror}.", file=sys.stderr)
-            return 2
-    else:
-        sys.stdout.write(output)
-    return 0
+    return 0 if _written(output, args.output) else 2
 
 
 def cmd_junction_cost(args: argparse.Namespace) -> int:
@@ -2275,43 +2295,111 @@ def cmd_junction_cost(args: argparse.Namespace) -> int:
     return 2 if any(r.get("check") == "same_run" for r in document["refusals"]) else 0
 
 
-def cmd_cutoff(args: argparse.Namespace) -> int:
-    """Execute `bga cutoff [BASELINE CANDIDATE]` (UX-1807): what early cutoff would have saved between two builds.
-
-    A question, not a gate: a refusal is the answer, so it exits 0, bar `same_run`, which exits 2.
-    """
-    from bga.cutoff import project, render, run_view
+def _cutoff_views(runs, verbose: bool, project: Optional[str] = None) -> Optional[list]:
+    """Each run as `bga.cutoff` reads it, or None with the reason printed."""
+    from bga.cutoff import run_view
 
     views = []
-    for run in (args.baseline, args.candidate):
+    for run in runs:
         try:
-            run_dir = resolve_run_alias(run)
+            run_dir = resolve_run_alias(run, project)
         except StoreError as error:
             print(f"Error: {error}", file=sys.stderr)
-            return 2
+            return None
         if not Path(run_dir).is_dir():
             print(f"Error: not a run directory: {run_dir}", file=sys.stderr)
-            return 2
-        analyzer = BuildEfficiencyAnalyzer(verbose=getattr(args, 'verbose', False))
+            return None
+        analyzer = BuildEfficiencyAnalyzer(verbose=verbose)
         try:
             run_id = analyzer.analyze(Path(run_dir)).run_id
         except (FileNotFoundError, AnalysisError, IngestionError, json.JSONDecodeError) as error:
             print(
                 f"Error: {as_typed(str(run_dir))} could not be read as a run - {as_typed(str(error))}", file=sys.stderr
             )
-            return 2
+            return None
         views.append({**run_view(analyzer), "run": as_typed(str(run_dir)), "run_id": run_id})
+    return views
+
+
+def cmd_cutoff(args: argparse.Namespace) -> int:
+    """Execute `bga cutoff [BASELINE CANDIDATE]` (UX-1807): what early cutoff would have saved between two builds.
+
+    A question, not a gate: a refusal is the answer, so it exits 0, bar `same_run`, which exits 2.
+    """
+    from bga.cutoff import project, render
+
+    views = _cutoff_views((args.baseline, args.candidate), getattr(args, 'verbose', False))
+    if views is None:
+        return 2
     document = project(*views)
     output = json.dumps(document, indent=2, default=str) if args.format == 'json' else "\n".join(render(document))
-    if args.output:
-        try:
-            Path(args.output).write_text(output + "\n", encoding='utf-8')
-        except OSError as error:
-            print(f"Error: {args.output} could not be written - {error}", file=sys.stderr)
-            return 2
-    else:
-        print(output)
+    if not _written(output + "\n", args.output):
+        return 2
     return 2 if any(r["check"] == "same_run" for r in document["refusals"]) else 0
+
+
+def _written(output: str, path: Optional[str]) -> bool:
+    """`output` to `path`, or to stdout; False with the reason printed."""
+    if not path:
+        sys.stdout.write(output)
+        return True
+    try:
+        with open(path, 'w', encoding='utf-8', errors='backslashreplace') as handle:
+            handle.write(output)
+    except OSError as error:
+        print(f"Error: cannot write {path}: {error.strerror}.", file=sys.stderr)
+        return False
+    return True
+
+
+def cmd_moves(args: argparse.Namespace) -> int:
+    """Execute `bga moves [PROJECT]` (UX-1815): the graph changes ranked by gain over cost.
+
+    A question: an answer exits 0, also when no move is worth it; what cannot be read exits 2.
+    """
+    from bga.cutoff import project as cutoff_between
+    from bga.moves import Asked, read, render
+    from bga.run_store import project_root
+
+    project = args.project or project_root() or "."
+    pair = None
+    if args.pair:
+        views = _cutoff_views(args.pair, getattr(args, 'verbose', False), project)
+        if views is None:
+            return 2
+        pair = cutoff_between(*views)
+    try:
+        asked = Asked(
+            run_dir=_churn_run(args, project),
+            pair=pair,
+            interface_rate=args.interface_rate,
+            full_builds=args.full_builds,
+            floor=args.floor,
+            costs=dict(args.cost or []),
+            by=args.by,
+        )
+        document = read(project, args.since, args.bst_target or (), dict(args.option or []), asked)
+    except (RuntimeError, StoreError) as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 2
+    output = json.dumps(document, indent=2, default=str) if args.format == 'json' else render(document)
+    return 0 if _written(output + "\n", args.output) else 2
+
+
+def cmd_interface_churn(args: argparse.Namespace) -> int:
+    """Execute `bga interface-churn REPOSITORY START..END GLOB...` (UX-1804): how often an interface changes.
+
+    A question: an answer exits 0; a repository or a range that cannot be read exits 2.
+    """
+    from bga.interface_churn import read, render
+
+    try:
+        document = read(args.repository, args.range, args.globs, args.release_tags)
+    except RuntimeError as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 2
+    output = json.dumps(document, indent=2) if args.format == 'json' else render(document)
+    return 0 if _written(output + "\n", args.output) else 2
 
 
 #: `[00:00:01][3f2a…][ main:core activity ] SUCCESS …`: the progress lines of a `bst` log.
@@ -3399,6 +3487,143 @@ def _add_churn_subcommand(subparsers) -> None:
     churn_parser.set_defaults(func=cmd_churn)
 
 
+def _at_least_zero(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        value = float('nan')
+    if not 0 <= value <= 1e9:  # a NaN is neither
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number of seconds")
+    return value
+
+
+def _a_share(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        value = float('nan')
+    if not 0 <= value <= 1:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a share from 0 to 1")
+    return value
+
+
+def _more_than_zero(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        value = float('nan')
+    if not 1e-6 <= value <= 1e6:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a weight from 0.000001 to 1000000")
+    return value
+
+
+class _MoveCost(argparse.Action):
+    """`--cost MOVE WEIGHT`, repeatable."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        from bga.moves import MOVES
+
+        move, weight = [str(value) for value in values or ()]
+        if move not in MOVES:
+            parser.error(f"argument --cost: {move!r} is no move: {', '.join(MOVES)}")
+        try:
+            pair = (move, _more_than_zero(weight))
+        except argparse.ArgumentTypeError as error:
+            parser.error(f"argument --cost: {error}")
+        setattr(namespace, self.dest, [*(getattr(namespace, self.dest) or []), pair])
+
+
+def _add_moves_subcommand(subparsers) -> None:
+    moves_parser = subparsers.add_parser(
+        'moves',
+        help='Which change to the graph would save most rebuilds?',
+        description="Rank the changes to a project's graph by the rebuilds they would have spared over the git log: "
+        'ties to cut, unread dependencies to drop, headers to split off, unchanged outputs to stop at, compiles to '
+        'reuse. Each pick is made on paper and the rest priced again. No build and no `bst`.',
+    )
+    moves_parser.add_argument(
+        'project', nargs='?', metavar='PROJECT', help='The project directory; the enclosing one by default.'
+    )
+    moves_parser.add_argument(
+        '--since', metavar='DATE|REV', help='Where the history starts. Default: 365 days before HEAD.'
+    )
+    moves_parser.add_argument(
+        '--target',
+        dest='bst_target',
+        action='append',
+        metavar='ELEMENT',
+        help='Count only this element and what it depends on. Repeatable. Default: as `bga churn`.',
+    )
+    moves_parser.add_argument(
+        '--option', nargs=2, action='append', metavar=('NAME', 'VALUE'), help='A project option, as `bst` takes it.'
+    )
+    moves_parser.add_argument(
+        '--run',
+        metavar='RUN',
+        help="A capture: rank by its build times, and read what it opened. `@last` is PROJECT's.",
+    )
+    moves_parser.add_argument(
+        '--pair',
+        nargs=2,
+        metavar=('BASELINE', 'CANDIDATE'),
+        help='Two captures around a change, as `bga cutoff` takes them: which outputs came out unchanged.',
+    )
+    moves_parser.add_argument(
+        '--by', choices=['time', 'builds'], help='What to rank by. Default: time where --run measured any, else builds.'
+    )
+    moves_parser.add_argument(
+        '--interface-rate',
+        type=_a_share,
+        default=0.0,
+        metavar='SHARE',
+        help="The share of an element's changes that touch its interface too. Default: 0, the most a split saves.",
+    )
+    moves_parser.add_argument(
+        '--full-builds',
+        type=_at_least_zero,
+        default=0.0,
+        metavar='N',
+        help='Count the critical path of N full builds in the window too. Default: 0.',
+    )
+    moves_parser.add_argument(
+        '--cost',
+        nargs=2,
+        action=_MoveCost,
+        metavar=('MOVE', 'WEIGHT'),
+        help='What a decouple, prune, split, cutoff or recc costs beside the others. Repeatable. Default: 1 each.',
+    )
+    moves_parser.add_argument(
+        '--floor',
+        type=_a_share,
+        default=0.01,
+        metavar='SHARE',
+        help="Take no move whose gain over cost is under this share of the window's cost. Default: 0.01.",
+    )
+    moves_parser.add_argument('-f', '--format', choices=['text', 'json'], default='text', help='text or json.')
+    moves_parser.add_argument('-o', '--output', metavar='PATH', help='Write output to PATH instead of stdout.')
+    moves_parser.set_defaults(func=cmd_moves)
+
+
+def _add_interface_churn_subcommand(subparsers) -> None:
+    interface_parser = subparsers.add_parser(
+        'interface-churn',
+        help="How often do a source repository's headers change?",
+        description="How often a source repository's interface files change, by commit and by release tag, and which "
+        'change at every release: version stamps. Reads history and no file content.',
+    )
+    interface_parser.add_argument('repository', metavar='REPOSITORY', help='A clone of the source repository.')
+    interface_parser.add_argument('range', metavar='START..END', help='The history to read. END is HEAD when left out.')
+    interface_parser.add_argument(
+        'globs', nargs='+', metavar='GLOB', help="Interface files, from the top: 'include/uapi/**'. Quote it."
+    )
+    interface_parser.add_argument(
+        '--release-tags', metavar='GLOB', help="Which tags are releases, as 'v*'. Default: every tag."
+    )
+    interface_parser.add_argument('-f', '--format', choices=['text', 'json'], default='text', help='text or json.')
+    interface_parser.add_argument('-o', '--output', metavar='PATH', help='Write output to PATH instead of stdout.')
+    interface_parser.set_defaults(func=cmd_interface_churn)
+
+
 def _add_whatif_subcommand(subparsers) -> None:
     whatif_parser = subparsers.add_parser(
         'whatif',
@@ -3419,6 +3644,31 @@ def _add_whatif_subcommand(subparsers) -> None:
         nargs=2,
         metavar=('PRED', 'SUCC'),
         help='Replay without this dependency edge, pruning what only it pulled in. Repeatable.',
+    )
+    whatif_parser.add_argument(
+        '--split',
+        metavar='UID',
+        help='Split this element into its interface and the rest: which consumers move, and what a change rebuilds. '
+        'Reads the classes of opened files, so capture with --trace-opens.',
+    )
+    whatif_parser.add_argument(
+        '--interface-duration',
+        type=_at_least_zero,
+        metavar='SECONDS',
+        help='With --split: how long the interface element builds. Default: 1.',
+    )
+    whatif_parser.add_argument(
+        '--interface-rate',
+        type=_a_share,
+        metavar='SHARE',
+        help="With --split: the share of the element's changes that touch its interface too, 0 to 1. Default: 1.",
+    )
+    whatif_parser.add_argument(
+        '--interface-runtime-dep',
+        action='append',
+        default=[],
+        metavar='UID',
+        help='With --split: an element the interface needs at run time. Repeatable.',
     )
     whatif_parser.add_argument(
         '-f',
@@ -3753,6 +4003,8 @@ _SUBCOMMAND_BUILDERS = [
     _add_correlate_subcommand,
     _add_blast_subcommand,
     _add_churn_subcommand,
+    _add_moves_subcommand,
+    _add_interface_churn_subcommand,
     _add_whatif_subcommand,
     _add_junction_cost_subcommand,
     _add_cutoff_subcommand,
@@ -3874,6 +4126,8 @@ _SCHEMA_BY_COMMAND = {
     "variant-cost": schemas.JUNCTION_COST,
     "junction-cost": schemas.JUNCTION_COST,
     "cutoff": schemas.CUTOFF,
+    "moves": schemas.MOVES,
+    "interface-churn": schemas.INTERFACE_CHURN,
     # UX-339: and the capacity sweep, which is `R5`'s command and was
     # the one printed document a consumer could not version-check.
     "sweep": schemas.SWEEP,

@@ -90,6 +90,14 @@ _MAKE_LIKE_KINDS = frozenset({"make", "autotools"})
 _NINJA_CAPABLE_KINDS = frozenset({"cmake", "meson"})
 
 
+# UX-3064: a wheel built by `python -m build`: its backend may run ninja or cargo, and the plugin composes no width.
+PYPROJECT_KIND = "pyproject"
+
+
+# The variables an auth travels in. cargo reads the second first, and no make reads it.
+AUTH_VARS = ("MAKEFLAGS", "CARGO_MAKEFLAGS")
+
+
 def compiler_safe_auth(auth_value: str, sandbox_fifo_path: Optional[str], make_below_44: bool) -> Optional[str]:
     """UX-878: the `MAKEFLAGS` auth an *unwrapped* native jobserver
     client (gcc's lto-wrapper, cargo) reads directly - unlike `ninja`/
@@ -133,6 +141,14 @@ def _ninja_aware_env(ninja_probe, wrappers_dir, auth_value, base_policy):
     return [("JOBS", ""), ("MAKEFLAGS", auth_value)], [], base_policy
 
 
+def _wheel_env(ninja_probe, wrappers_dir, auth_value):
+    """UX-3064: with a ninja in the sandbox the ninja row; with none the auth goes to cargo alone, so a make that
+    `setup.py` starts stays serial."""
+    if ninja_probe and ninja_probe.get("available"):
+        return _ninja_aware_env(ninja_probe, wrappers_dir, auth_value, PYPROJECT_KIND)
+    return [("CARGO_MAKEFLAGS", auth_value)], [], PYPROJECT_KIND
+
+
 def kind_job_env(kind, auth_value, ninja_probe=None, wrappers_dir=None, jobs_present=None):
     """The `(setenv_pairs, unsetenv_vars, policy)` this element's kind
     gets, applied only for a `joined`/`capped_pending` decision.
@@ -145,7 +161,7 @@ def kind_job_env(kind, auth_value, ninja_probe=None, wrappers_dir=None, jobs_pre
     `unknown_kind` when it carries one, since `JOBS` is the recipe's
     own promise to spend it, whatever its kind; UX-1003: `"MAKEFLAGS"`
     (`recipe_promise`) reads as a make recipe. UX-1304: with none of
-    them, a `bga-jobserver-env` declaration sets each `NAME` (`declared_env`)."""
+    them, a `bga-jobserver-env` declaration sets each `NAME` (`declared_env`). `pyproject` comes last."""
     if kind in _MAKE_LIKE_KINDS:
         return [("MAKEFLAGS", auth_value)], [], "make"
     if kind == "cargo":
@@ -158,11 +174,13 @@ def kind_job_env(kind, auth_value, ninja_probe=None, wrappers_dir=None, jobs_pre
         return [("MAKEFLAGS", auth_value)], [], "maxjobs_env"
     if jobs_present == "DECLARED":
         return [], [], JOBSERVER_UNKNOWN_KIND
-    if jobs_present:
+    if jobs_present and jobs_present != "CARGO_PIN":
         return _ninja_aware_env(ninja_probe, wrappers_dir, auth_value, "jobs_env")
     declared = declared_job_env(os.environ.get("BST_TRACE_JOBSERVER_ENV"), _project_max_jobs_env())
     if declared:
         return [*declared, ("MAKEFLAGS", auth_value)], [], "declared_env"
+    if kind == PYPROJECT_KIND and jobs_present != "CARGO_PIN":
+        return _wheel_env(ninja_probe, wrappers_dir, auth_value)
     return [], [], JOBSERVER_UNKNOWN_KIND
 
 
@@ -236,6 +254,9 @@ def recipe_promise(opts: list[str]):
     for name, _prefix in _declared_prefixes(os.environ.get("BST_TRACE_JOBSERVER_ENV")):
         if _setenv_value(opts, name) is not None:
             return "DECLARED"
+    # UX-3064: the one width a project composes that shows a wheel's `notparallel`; under an auth cargo reads no other.
+    if (_setenv_value(opts, "CARGO_BUILD_JOBS") or "").strip() == "1":
+        return "CARGO_PIN"
     return None
 
 
@@ -259,6 +280,23 @@ def ninja_is_client(version: Optional[str], helptext: str) -> bool:
     match = _NINJA_VERSION_RE.match((version or "").strip())
     by_version = bool(match) and (int(match.group(1)), int(match.group(2))) >= _NINJA_CLIENT_MIN_VERSION
     return by_version or parse_ninja_help(helptext)
+
+
+#: UX-3064: the `pyproject` plugin's two commands, which BuildStream puts in one script, whatever the interpreter's
+#: path, version or one-word options.
+_WHEEL_BUILD_RE = re.compile(
+    r"(?:^|[\s;&|(`'\"/])python[\d.]*(?:\s+-[^\s;&|]+){0,4}?\s+-\w*m\s*build\s+--no-isolation\s+--wheel\s+--outdir\s"
+)
+_WHEEL_INSTALL_RE = re.compile(r"\s-\w*m\s*installer\s+\S+\.whl\s+--destdir\s")
+_MAKE_WORD_RE = re.compile(r"(?:^|[\s;&|(`'\"/])g?make(?=$|[\s;&|)`'\"<>\\])")
+
+
+def builds_a_wheel(command: list[str]) -> bool:
+    """UX-3064: whether the sandbox's own script is the `pyproject` plugin's, for an element a shared build root leaves
+    with no name to look its kind up by. A word missed leaves the element as it was, and so does a `make` beside it:
+    that is a script's own, serial until its recipe says otherwise."""
+    wheel = any(_WHEEL_BUILD_RE.search(word) and _WHEEL_INSTALL_RE.search(word) for word in command)
+    return wheel and not any(map(_MAKE_WORD_RE.search, command))
 
 
 _MAKE_VERSION_RE = re.compile(r"GNU Make (\d+)\.(\d+)")
@@ -288,8 +326,7 @@ def _make_probe_cache_path(jobserver_path: Optional[str], element: Optional[str]
     would hand the second element the first one's stale answer,
     reproducing the exact defect this item fixes. Keyed per element
     (`main`'s own `element`, already derived by `extract_element_name`)
-    - `ninja_probe.json`'s per-capture cache is unchanged, a separate,
-    pre-existing matter."""
+    - `ninja_probe` is keyed the same way since UX-3064."""
     if not jobserver_path:
         return None
     tag = (element or "unknown").replace("/", "_")
@@ -299,7 +336,7 @@ def _make_probe_cache_path(jobserver_path: Optional[str], element: Optional[str]
 # UX-877: `kind_job_env`'s own policy names whose MAKEFLAGS a *make*
 # reads - ninja_client/ninja_wrapper/ninja_static hand MAKEFLAGS (or
 # nothing) to ninja, not make, so fifo is never a problem for them.
-_MAKE_CONSUMER_POLICIES = frozenset({"make", "cargo", "cmake_meson", "jobs_env", "declared_env"})
+_MAKE_CONSUMER_POLICIES = frozenset({"make", "cargo", "cmake_meson", "jobs_env", "declared_env", PYPROJECT_KIND})
 
 
 # UX-878: of those, the policies whose MAKEFLAGS an *unwrapped* native
@@ -307,7 +344,7 @@ _MAKE_CONSUMER_POLICIES = frozenset({"make", "cargo", "cmake_meson", "jobs_env",
 # since its MAKEFLAGS consumer is make itself, a direct child, for which
 # a raw fd is valid. UX-1001/UX-1006: both ninja policies too - ninja 1.13 reads only `fifo:`, gcc's lto1 deadlocks on a blocking fd pair.
 _COMPILER_SAFE_POLICIES = frozenset(
-    {"cmake_meson", "jobs_env", "declared_env", "cargo", "ninja_client", "ninja_wrapper"}
+    {"cmake_meson", "jobs_env", "declared_env", "cargo", PYPROJECT_KIND, "ninja_client", "ninja_wrapper"}
 )
 
 

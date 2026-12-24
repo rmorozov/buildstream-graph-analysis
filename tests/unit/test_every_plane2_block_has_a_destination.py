@@ -113,6 +113,7 @@ class TestTheInventoryCoversTheReport:
                 "recc",
                 "bazel",
                 "recc_metrics_unattributed",
+                "recc_server",
                 "unreadable",
                 "lost_records",
             }

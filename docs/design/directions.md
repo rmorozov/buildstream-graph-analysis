@@ -573,7 +573,7 @@ look busy.
 
 **Serves:** R3 first, who decides what to split, then R2, R1, R5 and R8 ([roles](roles.md)).
 
-**Status:** partial — open: `UX-1802`..`UX-1806`, `UX-1809`..`UX-1811`, `UX-1815` and `UX-1816`; closed: `UX-1800`, `UX-1801`, `UX-1807`, `UX-1808` and `UX-1812`..`UX-1814`.
+**Status:** partial — open: `UX-1805`, `UX-1809`..`UX-1811` and `UX-1816`; closed: `UX-1800`..`UX-1804`, `UX-1806`..`UX-1808` and `UX-1812`..`UX-1815`.
 
 **Problem.** A small change can rebuild half the project. The first idea was
 to split interfaces, such as kernel headers and libc, into their own elements.
@@ -597,8 +597,8 @@ Closing that gap is the goal, and splitting is only one way:
   output.
 
 `bga` supplies the evidence: how often keys change (`bga churn`), what it
-costs, and how much a rebuild that changed nothing could have saved
-(`bga cutoff`). [`graph-narrowing.md`](graph-narrowing.md) has the full study.
+costs, how much a rebuild that changed nothing could have saved
+(`bga cutoff`), and which change to make first (`bga moves`). [`graph-narrowing.md`](graph-narrowing.md) has the full study.
 
 **Not doing.** Writing recipes, plugins or changes to BuildStream itself.
 Those belong to the graph's owner.

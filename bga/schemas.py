@@ -203,6 +203,10 @@ JUNCTION_COST = "junction-cost/v1"
 CUTOFF = "cutoff/v1"
 # UX-1800: how often each element's cache key changes, replayed from the project's git log.
 CHURN = "churn/v1"
+# UX-1804: how often a source repository's interface files change, and which are version stamps.
+INTERFACE_CHURN = "interface-churn/v1"
+# UX-1815: the changes to a project's graph, ranked by gain over cost.
+MOVES = "moves/v1"
 
 #: `UX-408`: **what `serialized_pairs` is**, written once.
 #:
@@ -903,6 +907,7 @@ _CHURN_OPTIONAL = {
     "commits": "object",
     "elements": "array",
     "landings": "array",
+    "couplings": "array",
     "rebuild_cost": "object",
     "diff": "object",
 }
@@ -1004,7 +1009,7 @@ _CHURN_HINTS = {
                     "stages, with how many of them did. Null where its own file has at least half.",
                     "properties": {
                         "path": {"description": "The file, from the project's root."},
-                        "commits": {**_CHURN_COUNT, "description": "Commits that changed it."},
+                        "commits": {**_CHURN_COUNT, "description": "How many commits of the range changed it."},
                     },
                 },
             }
@@ -1023,6 +1028,42 @@ _CHURN_HINTS = {
                 },
                 "rekeyed": {**_CHURN_COUNT, "description": "Elements the commit re-keyed in all."},
                 "widest": {"description": "The `keyed` entry that reaches most, then the first name."},
+            }
+        },
+    },
+    "couplings": {
+        QUESTION: "Where does a narrow element's change re-key far more than it needs to?",
+        "description": "History only: ties that carry a change further than the element it was made for, most "
+        "builds saved first. Each is cut alone and its wide side then never moves, so a saving is an upper bound "
+        "and two savings do not add.",
+        "items": {
+            "properties": {
+                "shape": {
+                    "description": "A shared file: elements read one file. A build tool: an element build-depends on "
+                    "one edited more often than itself. The same source: an element needs, at run time, another "
+                    "whose first source is its own repository."
+                },
+                "paths": {"description": "Shared file: the file, or several with exactly the same readers."},
+                "sharers": {"description": "Shared file: the elements that read it."},
+                "widest": {"description": "Shared file: the readers given a copy of their own by the cut."},
+                "dependency": {"description": "Build tool or same source: the element depended on."},
+                "element": {"description": "Build tool or same source: the element whose dependency is cut."},
+                "element_commits": {**_CHURN_COUNT, "description": "Commits that keyed the element directly."},
+                "commits": {
+                    **_CHURN_COUNT,
+                    "description": "Commits that changed the shared file, or keyed the dependency directly.",
+                },
+                "saved_builds": {
+                    **_CHURN_COUNT,
+                    "description": "Re-keyed builds of the whole window that the cut would have spared: for an edge, "
+                    "of every commit that reached the dependency too.",
+                },
+                "reach": {
+                    **_CHURN_COUNT,
+                    "description": "Elements one change re-keys: of the file, its readers included; of "
+                    "the dependency, itself excluded.",
+                },
+                "reach_cut": {**_CHURN_COUNT, "description": "The same, with the tie cut."},
             }
         },
     },
@@ -1216,6 +1257,273 @@ _CUTOFF_HINTS = {
     },
 }
 
+_INTERFACE_CHURN_REQUIRED = {
+    "range": "object",
+    "globs": "array",
+    "upper_bound": "string",
+    "truncated": "boolean",
+    "commits": "object",
+    "releases": "object",
+    "files": "array",
+}
+
+_INTERFACE_CHURN_HINTS = {
+    "range": {
+        "description": "The history read: every commit END reaches and START does not.",
+        "properties": {
+            "start": {"description": "The start of the range, as given."},
+            "start_commit": {"description": "The commit the start resolved to."},
+            "end": {"description": "END as given; HEAD when left out."},
+            "end_commit": {"description": "The commit the end resolved to."},
+        },
+    },
+    "globs": {
+        "description": "The interface asked about, one row per glob.",
+        "items": {
+            "properties": {
+                "glob": {"description": "The glob as given, from the top of the repository."},
+                "files": {
+                    **_CHURN_COUNT,
+                    "description": "Files it matches at END; 0 may be a header the build generates.",
+                },
+            }
+        },
+    },
+    "upper_bound": {"description": "What the figures count too much of, and why."},
+    "truncated": {"description": "A shallow clone cut the range, and its boundary commit was dropped."},
+    "commits": {
+        QUESTION: "How often does a commit change the interface?",
+        "description": "Non-merge commits of the range.",
+        "properties": {
+            "read": {**_CHURN_COUNT, "description": "Non-merge commits in the range, a clone's cut edge left out."},
+            "touching": {**_CHURN_COUNT, "description": "Of those, the ones that changed an interface file."},
+            "touching_besides_stamps": {
+                **_CHURN_COUNT,
+                "description": "Of those, the ones that changed one that is no version stamp.",
+            },
+        },
+    },
+    "releases": {
+        QUESTION: "How often does a release change the interface?",
+        "description": "Tagged commits of the range, each compared with the nearest tagged commit before it, or START.",
+        "properties": {
+            "tags": {"description": "The glob the tags were chosen with, or null for all."},
+            "compared": {**_CHURN_COUNT, "description": "Releases with one before them. Tags of one commit are one."},
+            "touching": {**_CHURN_COUNT, "description": "Of those, the ones that changed an interface file."},
+            "touching_besides_stamps": {
+                **_CHURN_COUNT,
+                "description": "Of those, the ones that changed one that is no version stamp.",
+            },
+            "without_a_release_before": {"description": "Tags on a line that left before START: not compared."},
+            "rows": {
+                "description": "One row per release compared, oldest first.",
+                "items": {
+                    "properties": {
+                        "tags": {"description": "The tags on the commit."},
+                        "commit": {"description": "The commit released."},
+                        "since": {"description": "The release it is compared with."},
+                        "files": {
+                            **_CHURN_COUNT,
+                            "description": "Interface files that differ from the release before.",
+                        },
+                        "files_besides_stamps": {**_CHURN_COUNT, "description": "Of those, no version stamps."},
+                    }
+                },
+            },
+        },
+    },
+    "files": {
+        QUESTION: "Which interface files move, and which only carry the version?",
+        "description": "One row per interface file the range changed, the most releases first.",
+        "items": {
+            "properties": {
+                "path": {"description": "The file, from the top of the repository."},
+                "commits": {**_CHURN_COUNT, "description": "How many commits of the range changed it."},
+                "releases": {**_CHURN_COUNT, "description": "Releases it differs in from the one before."},
+                "release_share": {QUANTITY: "share", "description": "Of the releases compared; null with none."},
+                "stamp": {
+                    "description": "It changed at every release compared. With one release that is every file it changed."
+                },
+                "present": {"description": "Whether it is still there at END."},
+            }
+        },
+    },
+}
+
+
+def _moves_hints() -> dict:
+    count, time_us = {QUANTITY: "count"}, {QUANTITY: "duration_us"}
+    saving = {
+        "builds": {**count, "description": "Re-keyed builds of the window it spares. A fraction only under a rate."},
+        "build_us": {**time_us, "description": "Their measured build time; 0 where the run measured none."},
+        "critical_path_us": {**time_us, "description": "What it takes off a full build's critical path."},
+    }
+    reading = {
+        "builds": {**count, "description": "Builds the window's commits re-key."},
+        "build_us": {**time_us, "description": "The measured build time of those the run built."},
+        "critical_path_us": {
+            **time_us,
+            "description": "The longest chain of measured build times in a full build; 0 with no run.",
+        },
+    }
+    row = {
+        "move": {
+            "enum": ["decouple", "prune", "split", "cutoff", "recc"],
+            "description": "What is done: a tie cut, an unread build dependency dropped, an interface split off, an "
+            "output kept when only dependencies changed, or compiles reused.",
+        },
+        "name": {"description": "The file, the element, or `dependency -> element`."},
+        "does": {"description": "The change in words."},
+        "evidence": {"description": "The reading that proposed it."},
+        "paths": {"description": "Decouple, a shared file: every file cut, those with the same readers together."},
+        "elements": {"description": "The readers given a copy, or the consumers that move to the interface."},
+        "dependency": {"description": "An edge: the element depended on."},
+        "element": {"description": "The element changed; for an edge, the one that depends."},
+        "cost": {QUANTITY: "ratio", "description": "The weight the gain is divided by, 1 unless `--cost` said."},
+        **saving,
+        "share": {
+            QUANTITY: "share",
+            "description": "Its gain, of what the window costs in the unit gains are compared in, over the graph the moves "
+            "above it leave: the rebuilds, and by time the critical path once for each full build asked for.",
+        },
+        "score": {QUANTITY: "ratio", "description": "The share over the cost, which orders the moves."},
+        "alone": {
+            "description": "The same on today's graph, before any other move.",
+            "properties": {
+                "builds": {**count, "description": "Re-keyed builds it spares."},
+                "build_us": {**time_us, "description": "Their measured build time."},
+                "critical_path_us": {**time_us, "description": "What it takes off a full build's critical path."},
+                "share": {QUANTITY: "share", "description": "The gain as a share of what the window costs."},
+            },
+        },
+    }
+    rows = {"items": {"properties": row}}
+    saved = {
+        "saved_builds": {**count, "description": "Re-keyed builds it would spare."},
+        "saved_build_us": {**time_us, "description": "Their measured build time."},
+    }
+    return {
+        **{name: _CHURN_HINTS[name] for name in ("head", "graph", "window", "unreadable")},
+        "commits": {
+            "description": "The window's non-merge commits, as `churn/v1` counts them.",
+            "properties": {
+                name: _CHURN_HINTS["commits"]["properties"][name]
+                for name in ("read", "not_judged", "replayed", "keying")
+            },
+        },
+        "run": {"description": "The run whose build times and reads were used, or null."},
+        "ranked_by": {"enum": ["build_us", "builds"], "description": "The unit gains are compared in."},
+        "priced": {
+            "description": "How much of the window the run measured.",
+            "properties": {
+                "builds": {**count, "description": "Re-keyed builds of elements the run built."},
+                "elements": {**count, "description": "Elements of the checkout that the run built."},
+            },
+        },
+        "assumed": {
+            "description": "The figures no reading gave: the command line's, or a default.",
+            "properties": {
+                "interface_rate": {
+                    QUANTITY: "share",
+                    "description": "The share of an element's own changes that touch its interface too.",
+                },
+                "interface_us": {**time_us, "description": "How long a split's new element builds."},
+                "full_builds": {QUANTITY: "ratio", "description": "Full builds the critical path is counted for."},
+                "floor": {QUANTITY: "share", "description": "The score, of the window's cost, no move is taken under."},
+                "costs": {
+                    "additionalProperties": {QUANTITY: "ratio"},
+                    "description": "What each kind of move costs beside the others; 1 by default.",
+                },
+            },
+        },
+        "assumptions": _CUTOFF_HINTS["assumptions"],
+        "evidence": {
+            "description": "One row per kind of move: the reading its candidates came from, or why there is none.",
+            "items": {
+                "properties": {
+                    "move": {"description": "The kind of move; weak edges and detached tests have no reading yet."},
+                    "from": {"description": "The reading, or null."},
+                    "candidates": {**count, "description": "How many moves it proposed."},
+                    "elsewhere": {**count, "description": "How many more name something this checkout does not have."},
+                    "missing": {"description": "Why there is no reading, or null."},
+                }
+            },
+        },
+        "before": {"description": "What the window costs on today's graph.", "properties": reading},
+        "after": {"description": "The same, with every move in `moves` made.", "properties": reading},
+        "moves": {
+            QUESTION: "Which change to the graph would save most rebuilds?",
+            "description": "The moves taken, best first, each gain over the graph the ones before it leave.",
+            "items": {
+                "properties": {
+                    **row,
+                    "commit": {
+                        "description": "For the first ones, to try: the window's newest commit of the change it "
+                        "shortens most; null for the rest."
+                    },
+                }
+            },
+        },
+        "overtaken": {"description": "Over the floor alone, and under it once `moves` are made.", **rows},
+        "below_floor": {"description": "Worth something, and under the floor alone.", **rows},
+        "untimed": {"description": "By time: moves that spare builds the run did not measure, not ranked.", **rows},
+        "not_repriced": {**count, "description": "Smaller moves priced alone and not again after each pick."},
+        "saves_nothing": {**count, "description": "Candidates that would spare no build."},
+        "cutoff_ceiling": {
+            QUESTION: "Where would stopping at an unchanged output pay, were it unchanged?",
+            "description": "Not measured: every rebuild that only a dependency caused is taken to come out identical.",
+            "properties": {
+                "everywhere": {"description": "What stopping at every element would spare.", "properties": saved},
+                "together": {"description": "What stopping at all of `elements` would spare.", "properties": saved},
+                "elements": {
+                    "description": "The elements where it saves most, each alone.",
+                    "items": {
+                        "properties": {
+                            "element": {"description": "The element."},
+                            **saved,
+                            "seen": {
+                                "description": "How the pair saw its output after such a rebuild: a `cutoff/v1` verdict, or null."
+                            },
+                        }
+                    },
+                },
+            },
+        },
+        "pair": {
+            "description": "With `--pair`: the change between the two builds, or null.",
+            "properties": {
+                "changed": {"description": "The elements whose own inputs changed."},
+                "rekeyed": {**count, "description": "How many elements the second build re-keyed."},
+                "skipped": {**count, "description": "Of those, the ones an ideal cutoff would not have rebuilt."},
+            },
+        },
+    }
+
+
+_MOVES_REQUIRED = {
+    "head": "string",
+    "graph": "object",
+    "window": "object",
+    "unreadable": "array",
+    "commits": "object",
+    "run": "string",
+    "ranked_by": "string",
+    "priced": "object",
+    "assumed": "object",
+    "assumptions": "array",
+    "evidence": "array",
+    "before": "object",
+    "after": "object",
+    "moves": "array",
+    "overtaken": "array",
+    "below_floor": "array",
+    "untimed": "array",
+    "not_repriced": "integer",
+    "saves_nothing": "integer",
+    "cutoff_ceiling": "object",
+    "pair": "object",
+}
+
 _JUNCTION_COST_REQUIRED = {
     "runs": "array",
     "convention": "string",
@@ -1376,6 +1684,92 @@ _EDGE_BOUND = {
         "bucket's rate, its CPU over their wall."
     },
 }
+_REBUILT = {
+    "today_us": "What one change to the element builds again today: its own build and every one it re-keys.",
+    "implementation_only_us": "After the split, a change that leaves the interface alone.",
+    "interface_too_us": "After the split, a change that touches the interface too.",
+    "expected_us": "After the split, per change, at the assumed share of changes that touch the interface.",
+}
+_SPLIT_PATHS = {
+    "critical_path_before_us": "The critical path of what this run built, as its graph gates it.",
+    "critical_path_after_us": "The same over the split graph.",
+    "makespan_before_us": "What this run built, replayed at its own capacities.",
+    "makespan_after_us": "The same over the split graph.",
+}
+_SPLIT_HINTS = {
+    "description": "With `--split`: one element as two, the consumers that read only its headers and .pc files "
+    "depending on the new one.",
+    "properties": {
+        "element": {"description": "The element the question splits in two."},
+        "interface": {"description": "The name given here to the new element."},
+        "convention": {"description": "What the question takes for granted, published with every answer."},
+        "assumed": {
+            "description": "What the capture does not say, as given or by default.",
+            "properties": {
+                "interface_duration_us": {
+                    QUANTITY: "duration_us",
+                    "description": "How long the interface element builds. It is taken to wait for its run-time "
+                    "dependencies alone.",
+                },
+                "interface_rate": {
+                    QUANTITY: "share",
+                    "description": "The share of the element's changes that touch its interface too.",
+                },
+                "interface_runtime_deps": {"description": "What the interface needs at run time."},
+                "defaults": {"description": "Which of the two figures above nobody gave."},
+                "element_runtime_deps": {
+                    "description": "What the element itself needs at run time and the interface is taken not to."
+                },
+            },
+        },
+        "refusals": {"description": "Why there is no price, when there is none: as the document's own `refusals`."},
+        "moved": {"description": "The consumers that move: their whole build read only headers and .pc files."},
+        "kept": {
+            "description": "The consumers that stay, each with why.",
+            "items": {
+                "properties": {
+                    "element": {"description": "The consumer."},
+                    "why": {"description": "What it read, or what the capture could not say."},
+                }
+            },
+        },
+        "projected": {
+            QUESTION: "What would a split of this element save?",
+            "description": "The prices. `null` when anything was refused or nothing moves.",
+            "properties": {
+                "rebuild": {
+                    "description": "Build time one change to the element costs, summed over what it builds again.",
+                    "properties": {
+                        **{k: {QUANTITY: "duration_us", "description": d} for k, d in _REBUILT.items()},
+                        "break_even_rate": {
+                            QUANTITY: "share",
+                            "description": "The interface rate under which the split saves. Absent where both kinds "
+                            "of change cost the same.",
+                        },
+                        "rebuilt_today": {QUANTITY: "count", "description": "Elements one change builds again."},
+                        "rebuilt_implementation_only": {
+                            QUANTITY: "count",
+                            "description": "The same after the split, for a change that leaves the interface alone.",
+                        },
+                        "unpriced": {
+                            "description": "Of today's, those this run did not build: in no figure, never 0 s."
+                        },
+                    },
+                },
+                "still_rekeyed": {
+                    "description": "Moved consumers any change to the element still builds again, through another "
+                    "build dependency."
+                },
+                "runtime_half_assumed": {
+                    "description": "Moved consumers whose edge does not record whether it is a run-time one too; it "
+                    "is taken to be."
+                },
+                **{k: {QUANTITY: "duration_us", "description": d} for k, d in _SPLIT_PATHS.items()},
+            },
+        },
+    },
+}
+
 _WHATIF_HINTS = {
     "run_id": {"description": "The run this projection is over."},
     "selected": {"description": "The elements the caller chose, in the order they were given."},
@@ -1446,6 +1840,7 @@ _WHATIF_HINTS = {
             },
         },
     },
+    "split": _SPLIT_HINTS,
     "edges": {
         "description": "With `--drop-edge`: one replay without the edges, pruning what only they pulled in.",
         "properties": {
@@ -7945,6 +8340,22 @@ _SCHEMAS = {
         "saving is a lower bound.",
         hints=_CUTOFF_HINTS,
     ),
+    INTERFACE_CHURN: lambda: _document(
+        INTERFACE_CHURN,
+        "bga interface-churn REPOSITORY START..END GLOB [GLOB...] --format json",
+        _INTERFACE_CHURN_REQUIRED,
+        "How often a source repository's interface files change, by commit and by release, and which of them "
+        "change at every release: version stamps. An upper bound per file.",
+        hints=_INTERFACE_CHURN_HINTS,
+    ),
+    MOVES: lambda: _document(
+        MOVES,
+        "bga moves [PROJECT] --format json",
+        _MOVES_REQUIRED,
+        "The changes to a project's graph that readings propose, ranked by the rebuilds they would spare over "
+        "what they cost, each priced again after every pick. At most what they save, never a forecast.",
+        hints=_moves_hints(),
+    ),
     WHATIF: lambda: _document(
         WHATIF,
         "bga whatif RUN --element A --element B",
@@ -7952,7 +8363,7 @@ _SCHEMAS = {
         "What the build would drop to if a chosen set of elements were fixed together — one longest-path "
         "recompute with each of them zeroed, never a sum of their individual savings — or, with `--drop-edge`, "
         "a replay without those edges. Refused, with the reason, for an empty question or one it cannot project.",
-        optional={"edges": "object", "namesakes": "object"},
+        optional={"edges": "object", "namesakes": "object", "split": "object"},
         hints=_WHATIF_HINTS,
     ),
 }

@@ -220,7 +220,7 @@ _JOBSERVER_WORDS = frozenset(
         *("another pass", "reductions", "durations", "peaks", "waits"),
         # a sandbox's decision, and a wrapper's policy
         *("pinned", "joined", "capped_pending", "show_lost", "max_jobs_mismatch", "command_line", "annotation"),
-        *("make", "cargo", "cmake_meson", "maxjobs_env", "unknown_kind", "jobs_env", "declared_env"),
+        *("make", "cargo", "cmake_meson", "maxjobs_env", "unknown_kind", "jobs_env", "declared_env", "pyproject"),
         *("ninja_client", "ninja_wrapper", "ninja_static"),
         *("fd", "fifo", "off", "flto", "absent", "held", "pass-through", "staged", "unrecorded"),
         "no relay or booked pool for this sandbox (BGA_TOKEN or BST_TRACE_JOBSERVER_POOL not injected)",
@@ -458,6 +458,9 @@ _JOBSERVER = {
     "jobserver_gate.bare_j_assigned[].cmd": "F",
     "jobserver_gate.bare_j_count": "C",
 }
+
+_RECC_NETWORK = ("lookups", "lookup_failed", "lookup_ms", "fetch_ms", "upload_ms", "uploads")
+_RECC_COUNTERS = ("hits", "misses", "execute_local", "execute_remote", "compiler_deps_ms", "unparsed_lines")
 
 POLICIES = {
     "graph/v9": {
@@ -703,41 +706,36 @@ POLICIES = {
                 "deps_cpu_us",
                 "compile_cpu_us",
                 "avoided_cpu_us",
+                "saved_cpu_us",
+                "network",
+                *("network." + name for name in _RECC_NETWORK),
                 "recc_cpu_us",
                 "passthrough",
                 "passthrough_cpu_us",
-                *(
-                    f"metrics.{name}"
-                    for name in (
-                        "hits",
-                        "misses",
-                        "execute_local",
-                        "execute_remote",
-                        "compiler_deps_ms",
-                        "unparsed_lines",
-                    )
-                ),
-                *(
-                    f"metrics_partial.{name}"
-                    for name in (
-                        "hits",
-                        "misses",
-                        "execute_local",
-                        "execute_remote",
-                        "compiler_deps_ms",
-                        "unparsed_lines",
-                        "blocks",
-                        "invocations",
-                    )
-                ),
+                *(f"metrics.{name}" for name in _RECC_COUNTERS),
+                *(f"metrics_partial.{name}" for name in (*_RECC_COUNTERS, "blocks", "invocations")),
             )
         },  # fmt: skip
         f"recc.{_PER_ELEMENT}.metrics_reason": "F",
+        f"recc.{_PER_ELEMENT}.priced_by": "F",
         **{f"bazel.{_PER_ELEMENT}.{name}": "C" for name in ("clients", "hook_only", "without_jobs")},
+        **{f"recc_metrics_unattributed.{name}": "C" for name in _RECC_COUNTERS},
         **{
-            f"recc_metrics_unattributed.{name}": "C"
-            for name in ("hits", "misses", "execute_local", "execute_remote", "compiler_deps_ms", "unparsed_lines")
+            f"recc_server.{name}": "C"
+            for name in (
+                "new_results",
+                "gone_results",
+                "other_builds",
+                "shared_hits",
+                "host_rx_bytes",
+                "host_tx_bytes",
+                "stall_ms",
+                "stalled_compiles",
+            )
         },
+        "recc_server.addresses[]": "A",
+        "recc_server.unread": "F",
+        **{f"recc_server.{name}": "C" for name in ("at_least", "elsewhere")},
         f"compile_cost_by_subtree.{_PER_ELEMENT}.root": "A",
         f"compile_cost_by_subtree.{_PER_ELEMENT}.depth_1[].subtree": "A",
         f"compile_cost_by_subtree.{_PER_ELEMENT}.depth_2[].subtree": "A",
@@ -829,6 +827,20 @@ POLICIES = {
             for block in ("unused_candidates", "used", "aggregating_dependencies")
             for key in ("opened_files", "staged_files")
         },
+        **{
+            f"declared_vs_used.used[].opened_by_class.{key}": "C"
+            for key in (
+                "header",
+                "pkg_config",
+                "shared_library_linked",
+                "static_library_linked",
+                "executable_run",
+                "directory",
+                "other",
+            )
+        },
+        "declared_vs_used.used[].interface_only": "C",
+        "declared_vs_used.used[].interface_doubt": "F",
         "declared_vs_used.unused_candidates[].evidence": "F",
         "declared_vs_used.aggregating_dependencies[].reason": "F",
         "declared_vs_used.uncovered_elements[].element": "A",

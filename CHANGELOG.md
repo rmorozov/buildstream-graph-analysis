@@ -109,6 +109,9 @@ A sandbox that joined the pool gets recc's `RECC_USE_JOBSERVER` empty (`UX-3181`
 token back while `buildbox-casd` still compiled on the same host, 13 compilers on 4 slots. Outside the pool it is kept.
 `recc-compiled-elsewhere` no longer says those compiles are outside the jobserver, and its next step names
 `RECC_CACHE_UPLOAD_LOCAL_BUILD` beside `RECC_CACHE_ONLY` (`UX-2218`).
+A capture says what recc's cache was worth (`recc-cache-worth`): lookups that failed, the time recc waited for it and the CPU saved,
+with `bga capture report --recc-price-from` for an element that compiled nothing (`UX-3272`). With a cache server configured it
+also counts the hits that server sent (`UX-3273`) and warns, naming it, when a build only waits for it (`UX-3274`).
 
 `bga bundle --export --anonymize` writes a capture taken by this version again, with or without the jobserver (`UX-2592`,
 `UX-2230`, `UX-2710`). Before, it refused every one. A private plugin kind becomes a pseudonym (`UX-2712`), times

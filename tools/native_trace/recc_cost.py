@@ -8,10 +8,9 @@ the other runs are compile runs; one child and no deps run is a passthrough (a l
 child is a recc is a wrapper: its CPU joins `recc_cpu_us`, its invocation is the inner one. Ancestry resolves in
 `finish`, so pid shards that split a recc from its children merge to the one-pass answer. A recc window ends at
 its record's end, else the pid's next START.
-Metrics half: `parse_statsd` reads `name[,tags]:value|type` left to right; a metric ends at the first `:value|type`
-the line or another name follows, so a tag that names a metric moves nothing (UX-1972), and a torn or odd one is
-counted in `unparsed_lines`. A sandbox's file is its own directory's, named for the shim's nonce, never a pid alone,
-and read to a bound; one with fewer blocks than its reccs wrote is `partial` (UX-1988).
+Metrics half: `recc_statsd` reads the lines and `recc_worth` prices them (UX-3272). A sandbox's file is its own
+directory's, named for the shim's nonce, never a pid alone, and read to a bound; one with fewer blocks than its reccs
+wrote is `partial` (UX-1988).
 Per element `deps + compile + passthrough + recc + outside == family CPU` and `invocations == m_only +
 with_compile + neither` (`invariant_holds`).
 """
@@ -23,6 +22,10 @@ import json
 import os
 import re
 from typing import Optional
+
+from .recc_statsd import MAX_LINE, NETWORK, PUBLISHED, parse_statsd
+from .recc_statsd import MAX_VALUE as MAX_VALUE  # the tracer reads it here
+from .recc_worth import is_server_row, network, priced, server_reading, server_rows
 
 RECC, CC, AS, OTHER = "recc", "cc", "as", "other"
 _E, _M, _CUT, _TAIL, _BLOCK = 1, 2, 4, 8, 16
@@ -45,33 +48,8 @@ _CLIMB = 64
 SIDECAR_SUFFIX = ".recc-metrics.jsonl"
 METRICS_FILE = "recc.statsd"
 _NONCE = re.compile(r"^\d+-\d+$")
-#: A metric's name, then `:value|type` or a tag run; ASCII digits alone are a count (UX-1981).
-_NAME = re.compile(r"([A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+)(?:,|:(-?[0-9]+(?:\.[0-9]+)?)\|(c|ms|g|h|s))")
-#: Where a tag run ends: the first `:value|type` the line, or another metric's name, follows (UX-1972).
-_TAGS_END = re.compile(r":(-?[0-9]+(?:\.[0-9]+)?)\|(c|ms|g|h|s)(?=$|[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+[,:])")
-#: Where a glued line may be cut: a `recc.` that begins one of recc's metric names.
-_KNOWN = re.compile(
-    r"(?=recc\.(?:action_cache_(?:hit|miss)|compiler_deps|execute_[a-z]|query_action_cache|input_size_bytes"
-    r"|unsupported_command|build_merkle_tree|find_missing_blobs|download_blobs|upload_[a-z]))"
-)
-MAX_LINE = 4096
-#: A counter beyond a double's exact integers is a hostile line, unparsed, never an OverflowError out of the copy-out.
-MAX_VALUE = 2**53
 #: A statsd file is read to this many characters; the rest is one unparsed line and `read_cut` on its row.
 MAX_STATSD_CHARS = 16 * 1024 * 1024
-#: metric -> (counter, the statsd type it is written with); recc writes a `blocks` metric once per command (UX-1988).
-_COUNTERS = {
-    "recc.action_cache_hit": ("hits", "c"),
-    "recc.action_cache_miss": ("misses", "c"),
-    "recc.execute_local_with_action_result": ("execute_local", "ms"),
-    "recc.execute_remote_with_action_result": ("execute_remote", "ms"),
-    "recc.compiler_deps": ("compiler_deps_ms", "ms"),
-    "recc.input_size_bytes": ("blocks", "c"),
-    "recc.unsupported_command": ("blocks", "c"),
-}
-#: The counters a report publishes, and each a row must carry to be one (UX-1976).
-PUBLISHED = ("hits", "misses", "execute_local", "execute_remote", "compiler_deps_ms", "unparsed_lines")
-_SUMMED = frozenset(("hits", "misses", "compiler_deps_ms"))  # the others count lines, whatever their value
 
 
 def unwrap(words: list) -> list:
@@ -90,85 +68,6 @@ def is_recc(words: list) -> bool:
     words = unwrap(words)
     name = os.path.basename(words[0]) if words else ""
     return name == "recc" or (name in _SHELLS and len(words) > 1 and os.path.basename(words[1]) == "recc")
-
-
-def parse_statsd(lines) -> dict:
-    """The summed counters of a statsd stream. `lines` yields str lines, newline or not."""
-    out = dict.fromkeys((*PUBLISHED, "blocks", "_counted"), 0)
-    # `_counted`: lines that named a recc counter; `write_sidecar` drops it, and a file with none is no row
-    for line in lines:
-        _parse_line(line.rstrip("\r\n"), out)
-    return out
-
-
-def _parse_line(line: str, out: dict) -> None:
-    """`line`'s metrics into `out`, left to right: each step ends past all it read (UX-1975, UX-1993)."""
-    if len(line) > MAX_LINE:
-        out["unparsed_lines"] += 1
-        return
-    line = line.rstrip()
-    at = 0
-    starts = [m.start() for m in _KNOWN.finditer(line)]
-    while at < len(line):
-        found = _NAME.match(line, at)
-        cut = _next(starts, at)
-        if found and (cut is None or cut >= found.end(1)):  # a name with a known one inside it was cut there
-            value, kind, end = found[2], found[3], found.end()
-            if value is None:
-                tail = _TAGS_END.search(line, end)
-                if tail is None:
-                    break  # cut in its tags, and no metric ends after them
-                value = None if _cut_in_tags(line[end : tail.start()], end, cut) else tail[1]
-                kind, end, whole = tail[2], tail.end(), True
-            else:
-                end = len(line) if line[end : end + 1] == "|" else end  # a sample rate or a dogstatsd tail
-                whole = end == len(line) or _NAME.match(line, end)
-            if whole:
-                if value is None:  # two metrics, one cut: which the value belongs to is not said
-                    out["unparsed_lines"] += 1
-                else:
-                    _count(found[1], value, kind, out)
-                at = end
-                continue
-        if cut is None:
-            break
-        out["unparsed_lines"] += 1  # what stands before `cut` is a torn metric
-        at = cut
-    out["unparsed_lines"] += at < len(line)
-
-
-def _next(starts: list, at: int) -> Optional[int]:
-    """The first known name after `at`."""
-    index = bisect.bisect_right(starts, at)
-    return starts[index] if index < len(starts) else None
-
-
-def _cut_in_tags(tags: str, at: int, known: Optional[int]) -> bool:
-    """Whether a tag run, which begins at `at`, holds a second metric from the name at `known` on. recc writes one tag
-    list on each line, so past that name the first key comes again, unless the run was cut before its first `=`. A
-    known name with neither is a tag's own value."""
-    if known is None or known >= at + len(tags):
-        return False
-    keys: set = set()
-    for piece in tags.split(","):
-        key, equals, _value = piece.partition("=")
-        if (at > known and key in keys) if equals else (at + len(piece) > known and not keys):
-            return True
-        if equals:
-            keys.add(key)
-        at += len(piece) + 1
-    return False
-
-
-def _count(name: str, value: str, kind: str, out: dict) -> None:
-    key, wants = _COUNTERS.get(name, (None, None))
-    whole = value.split(".", 1)[0].lstrip("0") or "0"  # UX-1992: significant digits
-    # UX-1985: the bound reads the text, never its rounded float; UX-1981: a count has no sign
-    if key and (kind != wants or value.startswith("-") or len(whole) > len(str(MAX_VALUE)) or int(whole) > MAX_VALUE):
-        out["unparsed_lines"] += 1
-    elif key:
-        out[key] += int(whole) if key in _SUMMED else 1
-        out["_counted"] += 1
 
 
 def set_redirect(env: dict, mode: str, directory: str) -> None:
@@ -219,7 +118,7 @@ def write_sidecar(metrics_dir: str, invocation_log_path: str, opener) -> int:
     `opener` is the tracer's regular-file opener: a sandbox owns its own directory, so a link or a FIFO in the file's
     place is skipped, never followed or awaited."""
     forget_sidecar(invocation_log_path)  # a capture that wrote none, or failed to, must not inherit the last one's
-    rows = []
+    rows = server_rows(metrics_dir)
     for nonce in sorted(filter(_NONCE.match, os.listdir(metrics_dir) if os.path.isdir(metrics_dir) else ())):
         read = {"chars": 0, "cut": False}
         try:
@@ -273,7 +172,7 @@ def read_sidecar(invocation_log_path: Optional[str]) -> list:
             row = None
             with contextlib.suppress(ValueError, RecursionError):
                 row = json.loads(line)
-            if _is_row(row):
+            if _is_row(row) or is_server_row(row):
                 rows.append(row)
             elif line.strip():
                 foreign += 1
@@ -319,6 +218,7 @@ class ReccCost:
         self.odd: list = []  # else the records whose parent is no recc seen yet, for `finish` to decide
         self.sandboxes: list = []
         self.files: list = []
+        self.server: Optional[dict] = None
         self.resolved: dict = {}
         self.reused: dict = {}
         self.window_of: dict = {}  # id(row) -> its sandbox's key
@@ -368,7 +268,9 @@ class ReccCost:
         `reused`: per shim pid two sandboxes had, `reused_windows`' `[since, row, the element that row names]`;
         `elements`: the run's own, where Plane 1 names them."""
         self.sandboxes = sandboxes or []
-        self.files, self.resolved, self.elements = files or [], resolved or {}, set(elements)
+        self.server = next((row["server"] for row in files or () if "server" in row), None)  # UX-3273
+        self.files, self.resolved = [row for row in files or () if "server" not in row], resolved or {}
+        self.elements = set(elements)
         self.reused = {
             key: ([since for since, _row, _el in rows], [el for _since, _row, el in rows])
             for key, rows in (reused or {}).items()
@@ -509,7 +411,8 @@ class ReccCost:
     def report_keys(self) -> dict:
         """`recc` `{element: block}` and `recc_metrics_unattributed` (counters), each only where recc left one."""
         found = self.finish()
-        keys = {"recc": found["blocks"], "recc_metrics_unattributed": found["unattributed"]}
+        server = found["blocks"] and server_reading(self.server, self.files, found["blocks"])
+        keys = {"recc": found["blocks"], "recc_metrics_unattributed": found["unattributed"], "recc_server": server}
         return {key: value for key, value in keys.items() if value}
 
     def _sandbox_of(self, row: dict):
@@ -567,7 +470,9 @@ def _classify(entry: dict, runs: list) -> None:
 
 
 def _sum_counters(into: dict, file: dict) -> dict:
-    return {key: into.get(key, 0) + (file.get(key) or 0) for key in (*PUBLISHED, "blocks")}
+    counted = {key: into.get(key, 0) + (file.get(key) or 0) for key in (*PUBLISHED, "blocks")}
+    unread = {key for key in NETWORK if not _is_count(file.get(key)) or into.get(key, 0) is None}
+    return counted | {key: None if key in unread else into.get(key, 0) + file[key] for key in NETWORK}
 
 
 def _blocks(file: dict) -> Optional[int]:
@@ -593,15 +498,14 @@ def _null_reason(rows: list) -> str:
 
 
 def _block(entry: dict, metrics: Optional[dict], rows: list, short: bool = False) -> dict:
-    reason, avoided, partial = None, None, None
+    reason, partial = None, None
     if metrics is not None and short:
-        partial = {**metrics, "invocations": entry["blocks_due"]}  # UX-1988: a full disk cut a file, or it never came
+        # UX-1988: a full disk cut a file, or it never came
+        partial = {**_published(metrics), "blocks": metrics["blocks"], "invocations": entry["blocks_due"]}
         metrics, reason = None, "partial"
     elif metrics is None:
         reason = _null_reason(rows)
     else:
-        if entry["compile_runs"]:
-            avoided = metrics["hits"] * entry["compile_cpu_us"] // entry["compile_runs"]
         reason = _disagreement(entry, metrics, rows)
     block = {
         "invocations": entry["invocations"],
@@ -610,13 +514,14 @@ def _block(entry: dict, metrics: Optional[dict], rows: list, short: bool = False
         "m_only": entry["m_only"],
         "deps_cpu_us": entry["deps_cpu_us"],
         "compile_cpu_us": entry["compile_cpu_us"],
-        "avoided_cpu_us": avoided,
         "recc_cpu_us": entry["recc_cpu_us"],
         "passthrough": entry["passthrough"],
         "passthrough_cpu_us": entry["passthrough_cpu_us"],
         "metrics": metrics and _published(metrics),
         "metrics_reason": reason,
+        "network": network(metrics),
     }
+    block |= priced(block, entry["compile_cpu_us"], entry["compile_runs"], "own")
     return {**block, "metrics_partial": partial} if partial else block
 
 

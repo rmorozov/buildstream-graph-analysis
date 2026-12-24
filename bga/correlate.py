@@ -1257,6 +1257,30 @@ def _sampled_steps(sampled: list, impact: str, tail: str = "") -> list[tuple]:
     return [(_EVIDENCE_PARALLELISM, i, f"{impact} — {_STARVED_HEADS[i]}: {body}{tail}") for i, body in sampled]
 
 
+def _upper_bound(joined: ElementJoin, cores, wall_us) -> str:
+    """UX-3226: the worth beside `notparallel` is the element taking no time; its CPU over the cores is the floor."""
+    from .edge_whatif import _number
+
+    bound = f". That worth is an upper bound, {joined.element} taking no time"
+    cpu = joined.cpu_us
+    if not (_number(cpu) and cpu and _number(cores) and cores) or (wall_us and cpu > wall_us * cores):
+        return bound
+    now = f", against {qty.duration(wall_us)} now" if wall_us else ""
+    return (
+        f"{bound}: its {qty.duration(cpu)} of measured CPU over the host's {_count(cores, 'core')} "
+        f"is {qty.duration(cpu / cores)} at best{now}"
+    )
+
+
+def _label_upper_bound(steps: list, joined: ElementJoin, cores, wall_us) -> None:
+    for step in steps:
+        if step['id'] == 'pinned-to-one-job':
+            bound = _upper_bound(joined, cores, wall_us)
+            step['text'] += bound
+            if 'note' in step:
+                step['note'] += bound
+
+
 def _low_cores_step(joined: ElementJoin, impact: str, starved: Optional[bool]) -> list[tuple]:
     """The step a low cores-busy element gets: starved, pinned, short of its jobs, or waiting."""
     low = f"{impact}, but runs at only {joined.cores_busy:.2f} cores busy —"
@@ -3373,6 +3397,8 @@ def correlate(
     no IO and knows nothing about how either was produced, which is what
     keeps the two planes independently replaceable.
     """
+    from .edge_whatif import _build_walls
+
     plane1, ranking_metric = _plane1_view(analysis)
     # UX-2841: where slots set the wall, a chain saving shortens the path and not the build.
     slots_rank = any(finding.get("id") == "slot-saving-ranking" for finding in analysis.get("findings") or [])
@@ -3399,6 +3425,7 @@ def correlate(
         host_cores = f" of {hostinfo.core_denominators(host_logical, host_physical)}"
 
     siblings = _plane1_siblings(tasks, set(plane2))
+    walls = _build_walls([t for t in tasks or () if getattr(t, 'start_us', None) is not None])  # not raw spans
     joined: list[ElementJoin] = []
     for element in sorted(set(plane1) | set(plane2)):
         p1 = plane1.get(element, {})
@@ -3455,6 +3482,7 @@ def correlate(
         )
         entry.recommendations = _starved_steps(entry, run_context, memory_envelope, scaling, slots_rank)
         _name_host_cores(entry.recommendations, host_cores)
+        _label_upper_bound(entry.recommendations, entry, host_logical, walls.get(element))
         joined.append(entry)
 
     # Ranked by what Plane 1 says is worth fixing, since that is the

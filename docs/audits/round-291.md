@@ -65,6 +65,6 @@ that found nothing new. One reading it keeps: an old hook's block left under `un
 |---|---|---|---|---|---|---|---|---|
 | breaker | opus-5-6 | unknown | UX-1802 design | the first design read a link as interface-only 8 ways; led to UX-3290 | 105k | 18 | 57.8 m | $1.07 |
 | breaker | opus-5-6 | unknown | UX-3290, UX-1802 code, two passes | 11 findings, 4 High, then 3 Mediums; fixed, accepted or filed | 343k | 45 | 23.3 m | $3.68 |
-| breaker | opus-5-6 | unknown | UX-3290 joined with UX-3101, six passes | 3 High, 5 Mediums and 11 Lows in the wrappers; fixed, accepted as a Low or filed as UX-3294 | 1042k | 78 | 45.3 m | unknown |
+| breaker | opus-5-6 | unknown | UX-3290 joined with UX-3101, six passes | 3 High, 5 Mediums and 11 Lows in the wrappers; fixed, accepted as a Low or filed as UX-3294 | 917k | 74 | 45.3 m | $8.27 |
 | verifier | sonnet-5-6 | unknown | UX-1806, UX-3290, UX-1802 | PASS on one, HOLD on two; 82 of 192 edge prices low | 718k | 57 | 63.8 m | $2.98 |
 | session | opus-5-6 | unknown | UX-1806, UX-3290, UX-1802 | designed, built, read on fdsdk and on a real BuildStream build | 837k | 172 | 109.9 m | $15.31 |

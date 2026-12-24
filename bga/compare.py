@@ -988,7 +988,7 @@ def _check_run_modes(baseline_result: AnalysisResult, candidate_result: Analysis
 
 def _run_mode_next_step(candidate_result: AnalysisResult) -> str:
     """`UX-1323`: what to do after a run_mode refusal; `UX-3224`: the stored run that pairs, by name."""
-    from .findings import _store_paths, _wrapper_command, newest_run_of_mode, run_token
+    from .findings import _store_paths, newest_run_of_mode, recorded_capture, run_token
 
     mode = (candidate_result.confidence or {}).get('run_mode')
     instance = getattr(candidate_result, 'run_instance', None) or {}
@@ -1002,7 +1002,7 @@ def _run_mode_next_step(candidate_result: AnalysisResult) -> str:
             command = shlex.join(['bga', 'compare', baseline, run_token(run_dir)])
             return f"{stamp} is the newest earlier {mode} run and pairs with this one: {command} — run it in {project}."
     targets = [t for t in instance.get('targets') or [] if t]
-    build = (_wrapper_command(run_dir) if in_store else None) or ['bst', 'build', *(targets or ['<target>'])]
+    build = recorded_capture(run_dir if in_store else None, targets or ['<target>'])[1]
     fresh = ' '.join(['bga snapshot --fresh-cache --', *(w if w == '<target>' else shlex.quote(w) for w in build)])
     if mode == 'incremental':
         return f"the next incremental snapshot pairs with this one; for a run that pairs with a full baseline: {fresh}"

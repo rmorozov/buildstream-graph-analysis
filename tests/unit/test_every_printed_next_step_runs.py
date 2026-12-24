@@ -274,11 +274,10 @@ class TestWhatif:
         [
             "command=bst -o debug true build all.bst\n",
             "command=./build.sh all.bst\n",
-            'argv=["bst", "build", "all.bst"]\njobserver: auto 4\n',
             'argv=["bst", "build", "all.bst"]\nplan: plan.json\n',
             'argv=["bst", "build", "all.bst"]\nbst_patch: jobserver 2.8.2\n',
         ],
-        ids=["old-options", "old-wrapper", "jobserver", "plan", "bst-patch"],
+        ids=["old-options", "old-wrapper", "plan", "bst-patch"],
     )
     def test_a_build_that_cannot_be_captured_again_is_not_offered(self, tmp_path, monkeypatch, capsys, context):
         run = _store(tmp_path)

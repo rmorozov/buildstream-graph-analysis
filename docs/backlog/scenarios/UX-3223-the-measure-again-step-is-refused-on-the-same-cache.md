@@ -104,3 +104,25 @@ The capture records `fresh_cache: yes` in `capture-context.txt`, and a run so ca
 whatever its mode reads (a remote cache makes a fresh capture read as incremental). The cache
 directory is removed where the capture kept no snapshot. `--no-compare` and `--diagnose` help
 shortened to hold the 67-line cap. `compare`'s own `mktemp` sentence moved with UX-3224.
+
+### Held by the verifier, fixed
+
+On a real build the step dropped `-o arch x86 --builders 8` and `--jobserver` under "as this full
+run had"; `--help` promised a full run; a full stderr's `ENOSPC` could replace the build's exit
+code. The step now repeats what `capture-context.txt` records and says "the same way" only then:
+
+```text
+Make the change, then capture it the same way, with an empty cache as this full run had — run it in .../proj.
+  bga snapshot --fresh-cache --jobserver 4 -- bst -o arch x86 build --builders 8 all.bst
+```
+
+Printed argv is `shlex.join`ed (the text `Next:` block and copied findings joined on a space).
+
+| mutation | reddened |
+|---|---|
+| a captured-fresh run called "this full run" | 1 failed, 38 passed |
+| recorded `argv=` ignored / jobserver / patch dropped | 13, 2, 2 failed of 39 |
+| a plan that is gone still called the same way | 1 failed, 38 passed |
+| "the same way" claimed with nothing recovered | 4 failed, 35 passed |
+| the `ENOSPC` suppression dropped / the old help text | 1, 1 failed of 39 |
+| `' '.join` in the `Next:` block / copied finding | 4 failed of 39; 1 failed of 40 |

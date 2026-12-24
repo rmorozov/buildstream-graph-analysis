@@ -404,11 +404,17 @@ refuses to pair it with a full one. `--fresh-cache` sets
 alone, restores it afterwards, and prints `Fresh cache: PATH. It is
 kept; delete it when you are done.` — after a failed or interrupted
 build too. A capture that kept no snapshot removes the directory. Every
-source is fetched again. A `cachedir` set in your `buildstream.conf`, or
-a wrapper script that clears its environment, wins over the flag. The
-`Next:` blocks of `analyze` and `whatif` carry it when the analyzed run
-is full or was captured with it; `sweep`'s and `floors`'s builder step
-always does.
+source is fetched again. A remote artifact cache still serves the build,
+and a `cachedir` set in your `buildstream.conf`, or a wrapper script that
+clears its environment, wins over the flag. The `Next:` blocks of
+`analyze` and `whatif` carry it when the analyzed run is full or was
+captured with it; `sweep`'s and `floors`'s builder step always does.
+
+Their measure-again step repeats the recorded `bst` argv, `--jobserver`,
+`--bst-patch` and a `--plan` still on disk, from `capture-context.txt`.
+Where that cannot be read back word for word, `analyze` says to capture
+it *again* rather than the same way, and `whatif` offers no step. The
+per-element wrapper flags are not recorded.
 
 `bga snapshot` exits with **the wrapped build's own exit code**. A
 failed build is not a successful snapshot; equally, a comparison verdict

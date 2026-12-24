@@ -1,5 +1,6 @@
 """Human-readable text/CSV report formatting (Part 37)."""
 
+import shlex
 from typing import Optional
 
 from .. import findings as findings_mod
@@ -377,7 +378,7 @@ def _format_next_steps(result: AnalysisResult) -> list[str]:
     lines = ["Next:"]
     for step in steps:
         lines.append(f"  {step['reason']}")
-        lines.append(f"    {' '.join(step['argv'])}")
+        lines.append(f"    {shlex.join(step['argv'])}")
     return lines + [""]
 
 

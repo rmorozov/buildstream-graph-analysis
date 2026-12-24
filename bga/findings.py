@@ -32,6 +32,7 @@ numbers behind the sentence, so a consumer never has to parse `title`.
 
 import collections
 import os
+import shlex
 import statistics
 from typing import Optional
 
@@ -3637,42 +3638,65 @@ def run_token(run_dir: str) -> str:
     return token if run_store.is_alias(token) else run_dir
 
 
-def _wrapper_command(run_dir: str) -> Optional[list]:
-    """UX-1322: the wrapper the snapshot ran (`capture-context.txt`'s `command=`), or `None` for `bst`."""
-    try:
-        with open(
-            os.path.join(os.path.dirname(os.path.normpath(run_dir)), 'capture-context.txt'), encoding='utf-8'
-        ) as handle:
-            for line in handle:
-                if line.startswith('command='):
-                    argv = line[len('command=') :].split()
-                    first = argv[0] if argv else 'bst'
-                    return None if first == 'bst' or first.endswith('/bst') else argv
-    except OSError:
-        return None
-    return None
-
-
-def _captured_fresh(run_dir: str) -> bool:
-    """UX-3223: whether `capture-context.txt` records `--fresh-cache`."""
+def _context_lines(run_dir: Optional[str]) -> list[str]:
+    """`capture-context.txt` beside the run; `[]` where there is none to read."""
+    if not run_dir:
+        return []
     try:
         context = os.path.join(os.path.dirname(os.path.normpath(run_dir)), 'capture-context.txt')
         with open(context, encoding='utf-8') as handle:
-            return 'fresh_cache: yes' in handle.read().splitlines()
-    except OSError:
-        return False
+            return handle.read().splitlines()
+    except (OSError, ValueError):
+        return []
 
 
-def measure_again_step(run_dir: str, run_mode: Optional[str], build: list, project: str) -> dict:
+def recorded_capture(run_dir: Optional[str], targets: list) -> tuple[list, list, Optional[bool]]:
+    """UX-3223: `(snapshot flags, build argv, recovered)` that repeat the capture behind `run_dir`.
+
+    `recovered` is `None` with no record at all, `False` where the record cannot be repeated word for word.
+    """
+    from .next_steps import _recorded_build
+
+    plain = ['bst', 'build', *targets]
+    lines = _context_lines(run_dir)
+    if not lines:
+        return [], plain, None
+    build = _recorded_build(lines, targets)
+    recovered = build is not None
+    if build is None:
+        words = next((line[len('command=') :].split() for line in lines if line.startswith('command=')), [])
+        wrapped = bool(words) and not (words[0] == 'bst' or words[0].endswith('/bst'))
+        build = words if wrapped else plain
+    said = dict(line.split(': ', 1) for line in lines if line.startswith(('jobserver: ', 'bst_patch: ', 'plan: ')))
+    mode, ceiling, *_ = [*said.get('jobserver', 'off -').split(), '-', '-']
+    flags = []
+    if mode == 'auto':
+        flags = ['--jobserver', 'auto']
+    elif mode != 'off' and ceiling.isdigit():
+        flags = ['--jobserver', ceiling]
+    elif mode != 'off':
+        recovered = False
+    if flags and 'bst_patch' in said:
+        flags += ['--bst-patch', 'jobserver']
+    plan = said.get('plan', '-')
+    if flags and os.path.isabs(plan) and os.path.isfile(plan):
+        flags += ['--plan', plan]
+    elif plan != '-' or (not flags and 'bst_patch' in said):
+        recovered = False
+    return flags, build, recovered
+
+
+def measure_again_step(run_dir: str, run_mode: Optional[str], targets: list, project: str) -> dict:
     """UX-3223: a full run is measured again from an empty cache, or `compare` refuses the pair."""
-    flags, how = [], ""
-    if run_mode == 'full' or _captured_fresh(run_dir):
+    flags, build, recovered = recorded_capture(run_dir, targets)
+    fresh, how = [], " the same way" if recovered else " again"
+    if run_mode == 'full' or 'fresh_cache: yes' in _context_lines(run_dir):
         had = "this full run" if run_mode == 'full' else "this run"
-        flags, how = ['--fresh-cache'], f", with an empty cache as {had} had"
+        fresh, how = ['--fresh-cache'], f"{how}, with an empty cache as {had} had"
     return {
         'id': 'measure-again',
-        'reason': f"Make the change, then capture it the same way{how} — run it in {project}.",
-        'argv': ['bga', 'snapshot', *flags, '--', *build],
+        'reason': f"Make the change, then capture it{how} — run it in {project}.",
+        'argv': ['bga', 'snapshot', *fresh, *flags, '--', *build],
         'follows_from': 'run_instance.targets',
     }
 
@@ -3981,9 +4005,8 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
         # function: a command spelled approximately is worse than none.
         targets = [t for t in (instance.get('targets') or []) if t]
         if targets:
-            build = _wrapper_command(run_dir) or ['bst', 'build', *targets]
             run_mode = (getattr(result, 'confidence', None) or {}).get('run_mode')
-            steps.append(measure_again_step(run_dir, run_mode, build, str(project)))
+            steps.append(measure_again_step(run_dir, run_mode, targets, str(project)))
         # UX-326, the same class as the step above and found by the
         # guard rather than by the walk: `bga compare` has no
         # `--project`. The printed line has read `--project <path>` since
@@ -4133,7 +4156,7 @@ def finding_copy_text(finding: dict, result, next_steps=None) -> str:
     # UX-2929: the card's own step, so what is pasted says what the page said.
     step = finding.get('step') or {}
     command = step.get('command') or next(
-        (' '.join(s.get('argv') or []) for s in next_steps or [] if s.get('follows_from') == finding.get('id')), None
+        (shlex.join(s.get('argv') or []) for s in next_steps or [] if s.get('follows_from') == finding.get('id')), None
     )
     if step.get('text') or command:
         lines.append(f"  Next: {step.get('text') or command}")

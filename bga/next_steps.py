@@ -14,7 +14,7 @@ from pathlib import Path
 
 from . import producer
 from . import shown as qty
-from .findings import _store_paths, measure_again_step, run_token
+from .findings import _store_paths, measure_again_step, recorded_capture, run_token
 from .ingest.loader import load_graph, load_run_context
 from .plural import plural
 from .run_store import sibling_plane2
@@ -109,16 +109,13 @@ def _measure_again(run_dir: str, instance: dict) -> list:
     """`analyze`'s own measure-again step: only in a store, and only with recorded targets."""
     project, in_store = _store(run_dir)
     targets = [t for t in instance.get('targets') or [] if t]
-    if not in_store or not targets:
-        return []
-    build = _recorded_argv(run_dir, targets)
-    if not build:
+    if not in_store or not targets or recorded_capture(run_dir, targets)[2] is False:
         return []
     try:
         run_mode = load_run_context(Path(run_dir, 'run-context.json')).run_mode
     except (OSError, ValueError, KeyError):
         run_mode = None
-    return [measure_again_step(run_dir, run_mode, build, project)]
+    return [measure_again_step(run_dir, run_mode, targets, project)]
 
 
 #: How many selected elements get a step of their own.
@@ -208,15 +205,22 @@ def _unrepeated(line: str) -> bool:
 
 def _recorded_argv(run_dir: str, targets: list):
     """The build the snapshot ran, word for word; `None` where a capture of it cannot be spelled again."""
-    plain = ['bst', 'build', *targets]
     try:
         context = os.path.join(os.path.dirname(os.path.normpath(run_dir)), 'capture-context.txt')
         with open(context, encoding='utf-8') as handle:
             lines = handle.read().splitlines()
     except OSError:
-        return plain
+        return ['bst', 'build', *targets]
+    except ValueError:
+        return None
     if any(_unrepeated(line) for line in lines):
         return None
+    return _recorded_build(lines, targets)
+
+
+def _recorded_build(lines: list, targets: list):
+    """The argv `lines` recorded, else `command=` where it reads back as the plain build; `None` otherwise."""
+    plain = ['bst', 'build', *targets]
     recorded = dict(line.split('=', 1) for line in lines if '=' in line)
     if 'argv' in recorded:
         try:

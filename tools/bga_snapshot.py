@@ -868,7 +868,7 @@ def create_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--fresh-cache",
         action="store_true",
-        help="Build with an empty cache, so the capture is a full run. Not remembered.",
+        help="Build with an empty cache: a full run unless a remote cache or cachedir serves it. Not remembered.",
     )
     parser.add_argument("cmd", nargs=argparse.REMAINDER, help="The build to run, e.g. -- bst build all.bst.")
     return parser
@@ -907,7 +907,8 @@ def _fresh_cache(wanted: bool, project: str):
         else:
             os.environ["XDG_CACHE_HOME"] = was
         if set(run_store.list_snapshots(project)) - before:
-            print(f"Fresh cache: {cache}. It is kept; delete it when you are done.", file=sys.stderr)
+            with contextlib.suppress(OSError, ValueError):  # a full stderr must not replace the build's exit code
+                print(f"Fresh cache: {cache}. It is kept; delete it when you are done.", file=sys.stderr)
         else:
             shutil.rmtree(cache, ignore_errors=True)
 

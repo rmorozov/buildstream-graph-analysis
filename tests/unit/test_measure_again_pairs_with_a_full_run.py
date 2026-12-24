@@ -3,16 +3,20 @@
 The stand-in capture is incremental on a cache that already holds a build and full on an empty one.
 """
 
+import errno
+import io
 import json
 import os
 import pathlib
 import shlex
 import shutil
+import sys
 import tempfile
+from types import SimpleNamespace
 
 import pytest
 
-from bga import cli, next_steps
+from bga import cli, findings, next_steps
 from tools import bga_snapshot, bst_native_build_tracer
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -122,6 +126,24 @@ class TestTheCaptureStartsEmpty:
         assert os.listdir(tmp_path / "tmp") == [] and "Fresh cache:" not in capsys.readouterr().err
         assert os.environ["XDG_CACHE_HOME"] == capture["warm"]
 
+    def test_a_full_stderr_does_not_replace_the_builds_exit_code(self, tmp_path, monkeypatch, capture):
+        _project(tmp_path, monkeypatch)
+        stand_in = bst_native_build_tracer.main
+        monkeypatch.setattr(bst_native_build_tracer, "main", lambda argv: stand_in(argv) or 3)
+
+        class Full(io.StringIO):
+            def write(self, text):
+                if text.startswith("Fresh cache:"):
+                    raise OSError(errno.ENOSPC, "No space left on device")
+                return super().write(text)
+
+        monkeypatch.setattr(sys, "stderr", Full())
+        assert bga_snapshot.main(["--fresh-cache", "--no-compare", "--", "bst", "build", "all.bst"]) == 3
+
+    def test_the_help_does_not_promise_a_full_run(self):
+        screen = " ".join(bga_snapshot.create_parser().format_help().split())
+        assert "a full run unless a remote cache or cachedir serves it" in screen
+
     def test_a_refused_command_makes_no_directory(self, tmp_path, monkeypatch, capture):
         _project(tmp_path, monkeypatch)
         monkeypatch.setattr(bga_snapshot, "why_the_build_cannot_start", lambda command: "Error: no bst")
@@ -153,6 +175,7 @@ class TestThePrintedStepPairs:
 
 
 WRAPPED = 'command=./build.sh all.bst\nargv=["./build.sh", "all.bst"]\n'
+RAN = ["bst", "-o", "arch", "a b", "--builders", "8", "build", "all.bst"]
 
 
 class TestWhichRunsCarryTheFlag:
@@ -174,6 +197,58 @@ class TestWhichRunsCarryTheFlag:
         assert ("--fresh-cache" in argv) is flag, argv
         assert bga_snapshot.create_parser().parse_args(argv[2:]).fresh_cache is flag
 
+    @pytest.mark.parametrize(
+        "mode, context, says",
+        [
+            ("full", None, "capture it again, with an empty cache as this full run had"),
+            ("full", WRAPPED, "capture it the same way, with an empty cache as this full run had"),
+            ("incremental", WRAPPED, "capture it the same way —"),
+            ("incremental", "command=bst build all.bst\nfresh_cache: yes\n", "as this run had"),
+            ("incremental", "command=bst -o debug true build all.bst\n", "capture it again —"),
+            ("incremental", "command=./build.sh all.bst\n", "capture it again —"),
+        ],
+        ids=["no-record", "full", "incremental", "captured-fresh", "lossy-options", "lossy-wrapper"],
+    )
+    def test_the_sentence_claims_what_was_recorded(self, tmp_path, monkeypatch, capsys, mode, context, says):
+        _project(tmp_path, monkeypatch, mode, context)
+        out = _said(capsys, ["analyze", "@last"])[1]
+        (reason,) = [line for line in out.splitlines() if "Make the change" in line]
+        assert says in reason, reason
+
+    @pytest.mark.parametrize("command", [["analyze", "@last"], ["whatif", "@last", "--element", "core.bst"]])
+    @pytest.mark.parametrize(
+        "ran, jobserver, extra, flags",
+        [
+            (RAN, ("off", None, None), "", []),
+            (RAN, ("auto", 4, 3), "", ["--jobserver", "auto"]),
+            (RAN, ("n", 6, 5), "bst_patch: jobserver 2.8.2\n", ["--jobserver", "6", "--bst-patch", "jobserver"]),
+            (RAN, ("auto", 4, 3), "plan: PLAN\n", ["--jobserver", "auto", "--plan", "PLAN"]),
+        ],
+        ids=["options", "jobserver", "bst-patch", "plan"],
+    )
+    def test_the_recorded_capture_is_repeated(
+        self, tmp_path, monkeypatch, capsys, command, ran, jobserver, extra, flags
+    ):
+        plan = tmp_path / "an analyze.json"
+        plan.write_text("{}", encoding="utf-8")
+        context = bga_snapshot._capture_context(str(tmp_path), ran, {}, jobserver=jobserver)
+        if extra.startswith("plan:"):
+            context = context.replace("plan: -\n", "")
+        _project(tmp_path, monkeypatch, "full", context + extra.replace("PLAN", str(plan)))
+        (argv,) = _snapshot_steps(capsys, command)
+        flags = [str(plan) if word == "PLAN" else word for word in flags]
+        assert argv == ["bga", "snapshot", "--fresh-cache", *flags, "--", *ran]
+        parsed = bga_snapshot.create_parser().parse_args(argv[2:])
+        assert [word for word in parsed.cmd if word != "--"] == ran
+
+    def test_a_plan_that_is_gone_is_not_called_the_same_way(self, tmp_path, monkeypatch, capsys):
+        context = 'argv=["bst", "build", "all.bst"]\njobserver: auto 4\nplan: /nowhere/analyze.json\n'
+        _project(tmp_path, monkeypatch, "full", context)
+        assert _snapshot_steps(capsys, ["whatif", "@last", "--element", "core.bst"]) == []
+        (argv,) = _snapshot_steps(capsys, ["analyze", "@last"])
+        assert argv[2:5] == ["--fresh-cache", "--jobserver", "auto"] and "--plan" not in argv
+        assert "the same way" not in _said(capsys, ["analyze", "@last"])[1]
+
     def test_outside_a_store_there_is_no_capture_step(self, capsys):
         assert _snapshot_steps(capsys, ["analyze", str(MACRO)]) == []
 
@@ -191,3 +266,12 @@ class TestWhichRunsCarryTheFlag:
         newest = sorted((project / ".bga" / "runs").iterdir())[-1]
         lines = (newest / "capture-context.txt").read_text(encoding="utf-8").splitlines()
         assert ("fresh_cache: yes" in lines) is bool(flags), lines
+
+
+def test_a_copied_finding_quotes_its_command(tmp_path):
+    """A pasted command reads back as the argv it was built from."""
+    argv = ['bga', 'analyze', '/tmp/a b/run']
+    said = findings.finding_copy_text(
+        {'id': 'x', 'title': 'Something'}, SimpleNamespace(), [{'follows_from': 'x', 'argv': argv}]
+    )
+    assert shlex.split(said.split('Next: ')[1].splitlines()[0]) == argv

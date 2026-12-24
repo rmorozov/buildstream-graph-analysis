@@ -1,6 +1,6 @@
 # UX-3203: a relay test reds where its own process stalls a tenth of a second
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-2760 | **Found by:** #500's CI on 7e4d5f376, 2026-12-23 | **Serves:** R4 | **Topic:** guards | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-2760 | **Found by:** #500's CI on 7e4d5f376, 2026-12-23 | **Serves:** R4 | **Topic:** guards | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_waiting_build_gets_the_relays_offers.py`
 
@@ -21,7 +21,7 @@ surfaces: that test's loop
 inputs: a stall of the test's process shorter and longer than `YIELD_S`
 journey: read a pull request's CI
 gap: the test reads its own scheduling as the relay's choice
-track: mechanical
+track: judgement
 
 ## Required Fix
 

@@ -2431,6 +2431,22 @@ jobs:
           if [ -s "$f" ]; then echo "::notice title=UX-1523 18-jobserver-leak::$(head -c 400 "$f")"
           else echo "::warning title=UX-1523 18-jobserver-leak::no check line - the build or its check did not run"; fi
 
+      - name: A stand-in farm fails mid-build and every loan closes (UX-2278)
+        # Real recc lends its token, the farm fails from action 60 and the compiles fall back; `farm-loans` reads bga's
+        # ledger beside the farm's own action file. No wall time is read; a missing recc or casd reds it.
+        run: |
+          set -euo pipefail
+          OUT=artifacts/19-recc-farm
+          WORK="${{ runner.temp }}/farm"  # farm.py hardlinks examples/19 into it: the same filesystem
+          mkdir -p "$OUT"
+          rm -rf "$WORK"
+          python3 examples/19-recc-cache-only/farm.py "$WORK" stop | tee "$OUT/arm.txt"
+          LEDGER="$WORK/stop/plane2-0.json.jobserver_ledger.jsonl"
+          cp "$LEDGER" "$WORK/stop/farm/actions" "$WORK/stop/out-0.txt" "$WORK/stop/build-0.log" "$OUT/"
+          python3 examples/check_shape_property.py farm-loans "$LEDGER" "$WORK/stop/farm/actions" 24 "$(nproc)" \
+            | tee "$OUT/property.txt"
+          grep -q '^stop {"rc": 0,' "$OUT/arm.txt"  # the compiles the farm failed were built here
+
       - name: Build + capture 20-forced-width, gate off and on (UX-1858)
         # Three elements forcing -j<width> (8 on this runner's 4 vCPU) under a pool of nproc/2, the gate off then on x3,
         # cold caches. The check reads the jobs' own peak (this runner, compared with itself) and must exit 0; the

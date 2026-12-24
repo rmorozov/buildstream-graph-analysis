@@ -24,6 +24,7 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.abspath(__file__).rsplit("/docs/", 1)[0] + "/examples/19-recc-cache-only")
 import farm as F
 
 PROBE = """from buildstream import Element

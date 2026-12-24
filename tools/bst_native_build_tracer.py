@@ -8936,6 +8936,7 @@ OPENED_CLASSES = (
     "shared_library_linked",
     "static_library_linked",
     "executable_run",
+    "directory",
     "other",
 )
 _HEADER_RE = re.compile(r"\.(?:h|hh|hpp|hxx|h\+\+|H|inc|inl|ipp|tcc|tpp)$")
@@ -8950,7 +8951,7 @@ def _interface_class(path: str) -> Optional[str]:
     return "header" if _HEADER_RE.search(path) or "include" in path.split("/")[:-1] else None
 
 
-def _classes_of(touched: set[str], observed: dict) -> dict[str, int]:
+def _classes_of(touched: set[str], directories: set[str], observed: dict) -> dict[str, int]:
     """How many of `touched` fall in each class. A library is linked only when a linker was first to open it."""
     counts = dict.fromkeys(OPENED_CLASSES, 0)
     linked, ran = observed.get("linked", ()), observed.get("ran", ())
@@ -8958,20 +8959,24 @@ def _classes_of(touched: set[str], observed: dict) -> dict[str, int]:
         name = _interface_class(path)
         if name is None and path in linked:
             name = "static_library_linked" if path.endswith(".a") else "shared_library_linked"
+        if path in directories:
+            name = "directory"
         counts[name or ("executable_run" if path in ran else "other")] += 1
     return counts
 
 
-def _implementation_of(staged: set[str]) -> tuple[set[str], set[str], set[str]]:
-    """What a dependency staged beside its interface: its libraries' and programs' names, each such file as an
-    alias of its directory spells it, and the directories above them, both ways."""
-    rest = {path for path in staged if _interface_class(path) is None}
+def _implementation_of(staged: set[str]) -> tuple[set[str], set[str], set[str], set[str]]:
+    """The directories a dependency staged, which `list-contents` lists beside the files, and what it staged beside
+    its interface: its libraries' and programs' names, each such file as an alias of its directory spells it, and
+    the directories above them, both ways."""
+    inside = {posixpath.dirname(path) for path in staged} & staged
+    rest = {path for path in staged - inside if _interface_class(path) is None}
     programs = {posixpath.basename(path) for path in rest if _LIBRARY_RE.search(path) or _in_an_executable_dir(path)}
     above = {parent for path in rest for parent in _parents(path)}
-    return programs, _tails(rest) - staged, above | _tails(above)
+    return inside, programs, {path for path in _tails(rest) if path.count("/") > 1}, above | _tails(above)
 
 
-def _why_not_interface_only(observed: dict, implementation: tuple, strays: Callable[[], set[str]]) -> Optional[str]:
+def _why_not_interface_only(observed: dict, implementation: tuple, strays: Callable[[], tuple]) -> Optional[str]:
     """Why reads this capture could not name may include more than the interface, or None.
 
     `used` needs one read seen; "nothing else was read" needs all of them (UX-1802's `## Attacks`)."""
@@ -8979,24 +8984,26 @@ def _why_not_interface_only(observed: dict, implementation: tuple, strays: Calla
         return (
             f"{plural(observed['unended'], 'process', 'processes')} of this element ended without saying what it opened"
         )
-    programs, aliases, directories = implementation
-    if alias := programs & strays():
+    _inside, programs, aliases, directories = implementation
+    unknown, names = strays()
+    if alias := programs & names:
         return f"a file named {min(alias)} was opened under a path no dependency staged"
-    if alias := aliases & observed["paths"]:
+    if alias := aliases & unknown:
         return f"{min(alias)} was opened, and this dependency staged a file whose path ends so"
     if observed.get("dirfd") and directories & observed["paths"]:
         return f"{plural(observed['dirfd'], 'open')} under a directory of this dependency could not be named"
     return None
 
 
-def _strays(opened, staged: list) -> set[str]:
-    """The names of the files opened that none of this consumer's own dependencies staged."""
+def _strays(opened, staged: list) -> tuple[set[str], set[str]]:
+    """The files opened that none of this consumer's own dependencies staged, by path and by name."""
     known: set[str] = set().union(*staged)
-    return {posixpath.basename(path) for path in opened if path not in known}
+    unknown = {path for path in opened if path not in known}
+    return unknown, {posixpath.basename(path) for path in unknown}
 
 
 def _parents(path: str) -> Iterable[str]:
-    while path != "/":
+    while path.strip("/"):
         path = posixpath.dirname(path)
         yield path
 
@@ -9210,8 +9217,8 @@ def compute_declared_vs_used(
                 "opened_files": len(touched),
             }
             if touched:
-                record["opened_by_class"] = classes = _classes_of(touched, observed)
-                interface = classes["header"] + classes["pkg_config"] == len(touched)
+                record["opened_by_class"] = classes = _classes_of(touched, implementation(dep)[0], observed)
+                interface = 0 < classes["header"] + classes["pkg_config"] == len(touched) - classes["directory"]
                 doubt = _why_not_interface_only(observed, implementation(dep), strays) if interface else None
                 record["interface_only"] = interface and doubt is None
                 if doubt:

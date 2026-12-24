@@ -18,8 +18,8 @@ Shaped 2026-12-24 by the session.
 
 ```text
 Route:     `compute_declared_vs_used` splits `opened_files` of each `used` row into `opened_by_class` (header,
-           pkg_config, shared_library_linked, static_library_linked, executable_run, other; every key present,
-           summing to `opened_files`) and says `interface_only` where all of them are header or pkg_config and
+           pkg_config, shared_library_linked, static_library_linked, executable_run, directory, other; every key present,
+           summing to `opened_files`) and says `interface_only` where every file of them is header or pkg_config and
            nothing says that a read went unnamed. Where something does, `interface_doubt` says what.
 Path side: a `.so`, a `.a` and a file under bin, sbin or libexec is never interface, wherever it lies; then `.pc`; then
            header: a C or C++ header suffix anywhere, or any file under an `include` directory. Whoever opened
@@ -74,7 +74,7 @@ one read seen makes true; `interface_only` needs every read seen.
 | a nested pid namespace, whose ld was pid 2 | linked | accepted: moves a file among non-interface classes |
 | `ctypes.CDLL`, `test -f` | interface-only | accepted, and said in the report's note |
 
-The breaker's second pass, over the built code (11 findings, 4 High; two of the Highs and one Medium are the hook's, `UX-3290`'s):
+The breaker's second pass, over the built code (11 findings, 4 High, and 3 Mediums over their fixes; two of the Highs and one Medium are the hook's, `UX-3290`'s):
 
 | Attack | Read as | Answer |
 |---|---|---|
@@ -85,7 +85,10 @@ The breaker's second pass, over the built code (11 findings, 4 High; two of the 
 | an element the consumer does not depend on stages the alias | interface-only | only the consumer's own dependencies account for a path |
 | SIGKILL between a process's END and the block written right after it | interface-only | accepted: it had left `main` by itself, and the window is two writes |
 | `opendir`, or a link of another name, then `openat` under it | interface-only | open: `UX-3291` |
+| two processes of one pid number in two nested namespaces, started in one 10 ms tick, one killed | interface-only | accepted: the START says no more |
 | a fork child killed with no spine | interface-only | accepted: the log holds no sign of it |
+| a dependency listed as `bst` lists it, its directories beside its files | not interface-only | a staged directory is its own class |
+| `/etc/passwd` or `/tmp`, where this dependency stages `/x/etc/passwd` or `/var/tmp` | doubt | only a path no dependency of the consumer staged, of two parts or more |
 | a dependency only a killed process read | never read | on main too: `UX-3292` |
 
 ## Required Fix
@@ -122,23 +125,25 @@ linker.bst {'header': 1, 'shared_library_linked': 1} False
 A START with no END is rare where nothing is killed: in the first 4,000,000 bytes of the raw log of the `captures/fdsdk-cold-latest` capture, 3,647
 STARTs leave 28 open, 27 of them in the last lines before the cut.
 
-### Mutations verified red and reverted (34)
+### Mutations verified red and reverted (39)
 
-| # | mutation | failed of 48 |
+| # | mutation | failed of 53 |
 |---|---|---|
 | M1 | a `.so` classed by path alone | 6 |
 | M2, M3 | a pid not keyed on its sandbox; its first START kept | 1 each |
-| M4, M5 | a `.cmake` is interface; any header is enough | 3; 2 |
+| M4, M5 | a `.cmake` is interface; any header is enough | 3; 4 |
 | M6, M7 | two sandboxes merge and lose `linked`; `ran` | 1; 5 |
 | M8..M11 | `ran` without the program's name; in any window; outside bin; with no START | 1 each |
 | M12, M13 | a library, a program under `include` is a header | 1 each |
-| M14..M16 | a killed process ignored; END ignored; another element's counted | 5; 26; 1 |
-| M17..M19 | an alias ignored; a sibling's library taken for one; a data file's name taken for one | 3; 1; 2 |
-| M20..M23 | a directory fd ignored; counted anywhere; a directory opened by name; a header's directory | 3; 2; 1; 1 |
+| M14..M16 | a killed process ignored; END ignored; another element's counted | 5; 29; 1 |
+| M17..M19 | an alias ignored; a sibling's library taken for one; a data file's name taken for one | 3; 2; 3 |
+| M20..M23 | a directory fd ignored; counted anywhere; a directory opened by name; a header's directory | 3; 2; 2; 1 |
 | M24..M26 | no linker version suffix; an archive counted as shared; no text line | 1 each |
 | M27..M29 | the spine's END taken for the hook's; its kill ignored; any END of its a kill | 1 each |
 | M30, M31 | a reused pid; one killed process counted twice | 1 each |
 | M32..M34 | a data file's alias ignored; a directory's; a stranger's staging accounts for a path | 1 each |
+| M35..M37 | a directory is `other`; one alone is interface; one is implementation | 5; 1; 1 |
+| M38, M39 | `/tmp` taken for `/var/tmp`; a sibling's data file for this one's | 1; 2 |
 
 The opens pass reads 400,000 processes of three paths in 5.1 s of CPU, 3.3 s before (`gen.py 400000 50`, a synthetic log of 50 sandboxes).
 

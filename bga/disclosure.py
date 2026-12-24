@@ -835,6 +835,7 @@ POLICIES = {
                 "shared_library_linked",
                 "static_library_linked",
                 "executable_run",
+                "directory",
                 "other",
             )
         },

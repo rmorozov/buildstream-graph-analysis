@@ -32,6 +32,11 @@ STAGED = {
         "lib/libfoo.so.debug",
         "bin/footool",
         "bin/x86_64-linux-gnu-foocc-13",
+        # `bst artifact list-contents` lists the directories too
+        "include",
+        "lib",
+        "bin",
+        "var/tmp",
     )
 }
 
@@ -123,6 +128,8 @@ def test_a_real_consumer_reads_as_what_it_did(dep, tmp_path, command, classes, i
         (_ran(3, "build -o a", "/x/build", "/usr/lib/libfoo.a"), {"other": 1}),
         (_ran(3, "cat ld", "/x/cat", "/usr/lib/libfoo.so"), {"other": 1}),
         (_ran(3, "ld a.o", "/x/ld", "/usr/lib/libfoo.so.debug"), {"other": 1}),
+        (_ran(3, "grep -r foo", "/x/grep", "/usr/include", "/usr/include/foo.h"), {"directory": 1, "header": 1}),
+        (_ran(3, "ls", "/x/ls", "/usr/bin"), {"directory": 1}),
         (_ran(3, "cmake .", "/x/cmake", "/usr/lib/cmake/foo-config.cmake"), {"other": 1}),
         (_ran(3, "footool -v", "/usr/bin/footool"), {"executable_run": 1}),
         (_ran(3, "/usr/include/bin/gen", "/usr/include/bin/gen"), {"executable_run": 1}),
@@ -144,7 +151,7 @@ def test_a_real_consumer_reads_as_what_it_did(dep, tmp_path, command, classes, i
 def test_each_file_falls_in_one_class(log, classes):
     got, interface_only, doubt = _row(log)
     assert got == classes
-    assert (interface_only, doubt) == (set(classes) <= {"header", "pkg_config"}, None)
+    assert (interface_only, doubt) == ({"directory"} != set(classes) <= {"header", "pkg_config", "directory"}, None)
 
 
 def test_every_class_is_present_and_they_sum_to_the_files_opened():
@@ -204,7 +211,8 @@ def test_two_sandboxes_of_one_element_add_up():
 )
 def test_a_read_the_capture_could_not_name_withholds_interface_only(log, doubt):
     classes, interface_only, said = _row(log, contents={"stranger.bst": {"/opt/libfoo.so"}})
-    assert (classes, interface_only) == ({"header": 1}, False)
+    assert (classes.pop("header"), interface_only) == (1, False)
+    assert set(classes) <= {"directory"}
     assert said.startswith(doubt)
 
 
@@ -215,8 +223,10 @@ def test_a_read_the_capture_could_not_name_withholds_interface_only(log, doubt):
         HEADER + _ran(4, "ls", "/x/ls", "/build", dirfd=2),
         HEADER + _ran(4, "ls", "/x/ls", "/usr/include/c++", dirfd=2),
         HEADER + _ran(4, "ls", "/x/ls", "/usr/include", "/usr/lib"),
-        HEADER + _ran(4, "cat", "/x/cat", "/opt/libfoo.so"),  # staged by another element, so accounted for
+        HEADER + _ran(4, "cat", "/x/cat", "/opt/libfoo.so", "/lib/libfoo.so.1.2"),  # another dependency's
         HEADER + _ran(4, "cat", "/x/cat", "/build/foo-config.cmake"),
+        HEADER + _ran(4, "mktemp", "/x/mktemp", "/tmp"),
+        HEADER + _ran(4, "cat", "/x/cat", "/lib/cmake/foo-config.cmake"),  # another dependency's
         HEADER + _start(4, "sleep 9", element="other.bst"),
         HEADER + _spine("START", 4, "static") + _spine("END", 4, "static", "exit=1 "),
     ],
@@ -227,13 +237,25 @@ def test_a_read_the_capture_could_not_name_withholds_interface_only(log, doubt):
         "directories-by-name",
         "a-siblings-library",
         "its-own-data",
+        "a-directory-of-the-host",
+        "a-siblings-data",
         "not-its-own",
         "a-static-process-under-the-spine",
     ],
 )
 def test_a_read_that_is_accounted_for_does_not(log):
-    contents = {"sibling.bst": {"/opt/libfoo.so"}, "unread.bst": None}
-    assert _row(log, contents=contents, declared=("foo.bst", *contents)) == ({"header": 1}, True, None)
+    contents = {
+        "sibling.bst": {"/opt/libfoo.so", "/lib/libfoo.so.1.2", "/lib/cmake/foo-config.cmake"},
+        "unread.bst": None,
+    }
+    assert _row(log, contents=contents, declared=("foo.bst", *contents))[1:] == (True, None)
+
+
+def test_a_dependency_of_headers_alone_has_no_implementation_to_doubt():
+    """As `bst artifact list-contents` lists it, each directory a line of its own."""
+    staged = {"/usr", "/usr/include", "/usr/include/foo", "/usr/include/foo/foo.h"}
+    log = _ran(3, "tar c", "/x/tar", "/usr", "/usr/include/foo/foo.h", dirfd=2)
+    assert _row(log, staged=staged) == ({"directory": 1, "header": 1}, True, None)
 
 
 def test_the_text_report_counts_the_interface_only_edges():

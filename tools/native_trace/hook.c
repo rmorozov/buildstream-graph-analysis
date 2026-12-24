@@ -653,6 +653,9 @@ static void resolve_opens(void) {
     RESOLVE(__openat_2);
     RESOLVE(__openat64_2);
 #undef RESOLVE
+    if (g_real___open_2 == NULL || g_real_fopen64 == NULL) { /* musl has none: not the program's error to read */
+        dlerror();
+    }
 }
 
 /* snprintf's `%s`, and `%d` `%u` `%x` with `0<width>` and `l`s: glibc's own takes 1.3 KiB of the program's stack (UX-3012). */

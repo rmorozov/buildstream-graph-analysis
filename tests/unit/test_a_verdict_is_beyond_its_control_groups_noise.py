@@ -152,7 +152,7 @@ def test_a_planted_change_shows_beside_short_elements_that_did_not_move(tmp_path
 def test_a_group_still_in_total_is_not_called_moved_by_its_median():
     """One long element unmoved and five short ones 5% slower: still in total, x1.05 by median."""
     got = _decide((10_000_500_000, 10_000_500_000), *[(1_500_000, 1_575_000)] * 10)
-    assert (got["withheld"], got["ratio"]) == ("machine-still", None)
+    assert (got["withheld"], got["ratio"], got["judges_gate"]) == ("machine-still", None, False)
     said = shift.undecided(got)
     assert "took the same time in all, within 1%, so it was not the machine" in said and "x1.050" not in said
 
@@ -217,15 +217,15 @@ def test_the_gate_passes_a_total_its_verdict_holds_back(tmp_path, capsys, kept, 
     """`UX-3424`: over by the total alone, not clear of what unchanged work did; and it says why it passed."""
     pair = _pair(tmp_path, _candidate(kept), kept=KEPT)
     flags = [*pair, "--fail-on-regression", *([switch] if switch else [])]
-    ratio = _doc(capsys, *pair)["shift_discount"]["ratio"]
+    block = _doc(capsys, *pair)["shift_discount"]
     said = (
-        f"the gate reads what is beyond the x{ratio:.3f} shift of the elements that kept their cache key; "
-        "--discount-shift=never gates the total"
+        f"the elements that kept their cache key ran x{block['ratio']:.3f} ({shift.uncertain(block)} with their scatter), "
+        "and the gate fails only what is beyond that; --discount-shift=never gates the total"
     )
     err = _compare(capsys, *flags, code=code)[1]
     assert ("Regression gate FAILED" in err) is (code == 4) and (said in err) is (code == 0), err
     comment = _compare(capsys, *flags, "--format", "ci-comment", code=code)[0]
-    assert (said in comment) is (code == 0)
+    assert (said in comment) is (code == 0) is ("| pass | +" in comment and "the total alone is outside" in comment)
 
 
 @pytest.mark.parametrize("banded", [True, False])

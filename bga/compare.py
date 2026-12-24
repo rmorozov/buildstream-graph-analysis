@@ -682,16 +682,19 @@ def gate_rule_line(comparison, failed: bool = True) -> str:
     """`UX-2850`: which rule a gate read, where the verdict and the total disagree; empty otherwise."""
     shift = getattr(comparison, 'shift_discount', None) or {}
     against = (comparison.verdict_kind == 'regressed') != failed
+    offer = "--discount-shift=never gates the total"
+    if _project_unchanged(comparison) and not failed:
+        return f"every element kept its cache key, so no change made the build slower; {offer}"
     if not (gate := _gate_shift(comparison)):
-        return (
-            "the gate reads the total alone unless --discount-shift is passed" if shift.get('ratio') and against else ""
-        )
-    why = f", as --discount-shift={shift['mode']} asks"
-    if shift.get('basis') == 'same-key':
-        why = " of the elements that kept their cache key" + (
-            "" if failed else "; --discount-shift=never gates the total"
-        )
-    return f"the gate reads what is beyond the x{gate[0]:.3f} shift{why}"
+        alone = "the gate reads the total alone unless --discount-shift is passed"
+        return alone if shift.get('ratio') and against else ""
+    if shift.get('basis') != 'same-key':
+        return f"the gate reads what is beyond the x{gate[0]:.3f} shift, as --discount-shift={shift['mode']} asks"
+    ran = f"the elements that kept their cache key ran x{gate[0]:.3f}"
+    if failed:
+        return f"{ran}, and the gate reads what is beyond that"
+    ran += f" ({span} with their scatter)" if (span := _shift.uncertain(shift)) else ""
+    return f"{ran}, and the gate fails only what is beyond that; {offer}"
 
 
 def _hidden_change_line(comparison) -> Optional[str]:
@@ -2077,6 +2080,18 @@ def _gate_shift(comparison) -> Optional[tuple[float, float]]:
     return shift['ratio'], shift.get('ratio_high') or shift['ratio']
 
 
+def _project_unchanged(comparison) -> bool:
+    """`UX-3424`: every element has one known key in both runs, five or more were timed, and the candidate built no more."""
+    shift = getattr(comparison, 'shift_discount', None) or {}
+    deltas = getattr(comparison, 'element_deltas', None) or {}
+    return (
+        shift.get('withheld') == 'nothing-rekeyed'
+        and shift['same_key_n'] >= _shift.MIN_N
+        and bool(getattr(comparison, 'nothing_rekeyed', False))
+        and not (deltas.get('counts') or {}).get('appeared')
+    )
+
+
 def regression_exceeds_threshold(comparison: ComparisonResult, threshold_pct: Optional[float] = None) -> bool:
     """UX-03: the single, primary CI-gating question `bga compare
     --fail-on-regression` exists to answer - "did the candidate run's
@@ -2114,7 +2129,7 @@ def regression_exceeds_threshold(comparison: ComparisonResult, threshold_pct: Op
 
     **Beyond the machine** (`UX-3424`): where `_gate_shift` gives a range,
     the total has to be over the threshold with the ratio taken out, and
-    still slower at all with the range's high end taken out.
+    still over 1%, or a smaller threshold, with the high end taken out.
 
     threshold_pct defaults to the same _SIGNIFICANCE_PCT `verdict`
     itself uses in the *no-band* case - an explicit override lets a CI
@@ -2149,8 +2164,10 @@ def regression_gate_failed(
     disputed region, which is a withheld verdict and therefore not a
     regression.
 
-    Without the flag this is `regression_exceeds_threshold`, unchanged.
+    Without the flag this is `regression_exceeds_threshold`. A project that did not change passes either (`UX-3424`).
     """
+    if _project_unchanged(comparison):
+        return False
     if against_band and comparison.baseline_band:
         baseline_total = comparison.baseline_metrics.get('total_duration_us')
         candidate_total = comparison.candidate_metrics.get('total_duration_us')

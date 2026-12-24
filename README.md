@@ -222,7 +222,7 @@ Two independent gates, because "slower" and "less efficient" are different verdi
 growing project the first fails legitimately while the second is the one that catches real harm:
 
 ```bash
-bga compare runs/baseline runs/candidate --fail-on-regression             # exit 4: slower
+bga compare runs/baseline runs/candidate --fail-on-regression             # exit 4: slower than the machine explains
 bga compare runs/baseline runs/candidate --fail-on-efficiency-regression  # exit 5: less efficient
 bga compare runs/baseline runs/candidate --fail-on-inefficient-additions  # exit 5: judged on the diff alone
 ```

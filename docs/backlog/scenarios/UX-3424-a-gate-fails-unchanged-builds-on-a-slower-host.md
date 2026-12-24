@@ -42,6 +42,8 @@ Mutation: the range not read; the median taken out; the switch needed again
 - Not the row's own proposal, the threshold at the high end: it fails as few unchanged builds and misses more real changes.
 - **Default:** the gate does this unasked where same-key elements measured the machine, since the verdict beside it does.
   `always` and the two-host ratio are no measurement of the machine, so those still need the switch.
+- Where nothing in the project changed (every key the same, five or more timed, nothing more built) the gate passes: the verdict
+  still says `regressed`, for that is news of the machine.
 - `gate_ratio`, an hour old and in no release, goes: the gate reads `ratio` and `ratio_high`.
 
 ## Out of Scope
@@ -79,22 +81,29 @@ unchanged + re-keyed  host   change   total  median  high  both  known
 **The price:** at the default 1%, on a host that did not change speed (30 + 5): unchanged builds failed in 24% and now in none; +25% on
 the five failed in 76% and now in 34%. With 10% noise per element, +50% at 5% goes from 59% to 22%. `UX-3425` is the way to win that back.
 
-`python3 -m pytest -q tests/unit/test_a_gate_does_not_fail_what_only_the_host_did.py` with the guards of `UX-3415` and `UX-2850`: 193 passed.
+`python3 -m pytest -q tests/unit/test_a_gate_does_not_fail_what_only_the_host_did.py` with the guards of `UX-3415` and `UX-2850`: 200 passed.
 
 | mutation | failed |
 |---|---|
-| the switch needed again | 18 |
-| any shift taken out unasked, two hosts' too | 1 |
+| the switch needed again / any shift taken out unasked | 19 / 1 |
 | the median taken out | 33 |
 | the range not read | 22 |
 | the threshold read at the high end only / not at the ratio | 1 / 1 |
-| 1% asked of the high end whatever the threshold | 1 |
+| 1% asked of the high end whatever the threshold; no slowdown counts as one | 1 / 1 |
 | a gate on the band reads the ratio, not the high end | 1 |
-| a pass that the total alone would fail says nothing / does not name `never` | 5 / 5 |
-| `never` ignored | 23 |
+| an unchanged project gated / a short re-keyed element ignored / lost cache passes | 1 / 1 / 1 |
+| a pass over the limit says nothing / without `never` / without the range | 6 / 5 / 5 |
+| that line reads the threshold, not the band / drops the band | 1 / 1 |
+| `never` offered on a failure / ignored | 1 / 27 |
+| the comment calls a total over the limit "within" it | 5 |
+| a faster total that fails is called slower without a word why | 1 |
+| `judges_gate` true with nothing taken out | 1 |
+
+The verifier held it: a build of which nothing changed still failed, the pass line named the ratio where the range had decided, five mutations
+survived, and seven sentences said the old rule. All fixed. `gate_rates.py` reads the gate's rule and not the exit code; the guards read both.
 
 Changed on purpose in the older guards: `UX-3415`'s "never the range" cells and `UX-2850`'s "only when it is passed" expected
 exit 4 for the builds this row is about.
 
-Not fixed: with fewer than five same-key elements, all of them, or other settings, nothing measures the machine and the total alone
+Not fixed: with fewer than five same-key elements, or with other settings, nothing measures the machine and the total alone
 is gated, as before. On two hosts the gate never runs, whatever `--allow-cross-host` says: filed as `UX-3560`.

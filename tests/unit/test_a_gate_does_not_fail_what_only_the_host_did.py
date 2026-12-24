@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from bga import compare, shift
+from bga import cli, compare, shift
 
 TRIALS = 100
 
@@ -98,16 +98,31 @@ def test_the_threshold_is_read_at_the_ratio_and_a_direction_at_the_high_end(tota
     assert compare.regression_exceeds_threshold(pair, threshold) is fails
 
 
-def test_a_gate_on_the_band_reads_its_high_end():
+def test_no_slowdown_is_over_a_threshold_of_nothing():
+    pair = SimpleNamespace(
+        baseline_metrics={"total_duration_us": 100_000_000}, deltas={"total_duration_us": 0}, shift_discount=None
+    )
+    assert compare.regression_exceeds_threshold(pair, 0) is False
+
+
+def test_a_gate_on_the_band_reads_its_high_end(capsys):
     """x1.10 with a range to x1.16: 122 s is 110.9 s at the ratio, outside the band, and 105.2 s at the high end."""
     band = {
+        "n": 5,
         "low_us": 94_000_000,
         "high_us": 106_000_000,
         "observed_low_us": 95_000_000,
         "observed_high_us": 105_000_000,
     }
     for total, fails in ((122_000_000, False), (126_000_000, True)):
-        pair = SimpleNamespace(
+        pair = compare.ComparisonResult(
+            baseline_run_id="a",
+            candidate_run_id="b",
+            baseline_confidence=1.0,
+            candidate_confidence=1.0,
+            attribution_deltas={},
+            verdict="regressed",
+            low_confidence=False,
             baseline_metrics={"total_duration_us": 100_000_000},
             candidate_metrics={"total_duration_us": total},
             deltas={"total_duration_us": total - 100_000_000},
@@ -116,3 +131,9 @@ def test_a_gate_on_the_band_reads_its_high_end():
             shift_discount={"ratio": 1.1, "ratio_high": 1.16, "judges_gate": True, "basis": "same-key"},
         )
         assert compare.regression_gate_failed(pair, against_band=True) is fails
+        # The band alone fails both, and the threshold does not enter.
+        assert compare.gate_passed_by_shift(pair, 50.0, against_band=True) is not fails
+        assert compare.gate_passed_by_shift(pair, 50.0) is False
+        args = SimpleNamespace(band_from_class=5, regression_threshold=50.0)
+        assert cli._regression_exit_code(args, pair) == (cli.EXIT_CODE_REGRESSION if fails else 0)
+        assert ("passed, though the total alone is over its limit" in capsys.readouterr().err) is not fails

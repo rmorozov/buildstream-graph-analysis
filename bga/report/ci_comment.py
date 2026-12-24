@@ -25,6 +25,7 @@ from ..compare import (
     DEFAULT_MAX_ADDITION_STRETCH,
     efficiency_below_floor,
     efficiency_regression_exceeds_threshold,
+    gate_passed_by_shift,
     gate_rule_line,
     regression_gate_failed,
 )
@@ -173,9 +174,10 @@ def _gate_rows(comparison, args) -> list[dict]:
         )
     else:
         threshold = getattr(args, 'regression_threshold', None)
-        failed = regression_gate_failed(
-            comparison, threshold, against_band=bool(getattr(args, 'band_from_class', None))
-        )
+        against_band = bool(getattr(args, 'band_from_class', None))
+        failed = regression_gate_failed(comparison, threshold, against_band=against_band)
+        # `UX-3424`: a total over the limit that passes is not within it.
+        excused = gate_passed_by_shift(comparison, threshold, against_band=against_band)
         baseline_total = (comparison.baseline_metrics or {}).get('total_duration_us')
         delta = (comparison.deltas or {}).get('total_duration_us')
         pct = (delta / baseline_total * 100) if (baseline_total and delta is not None) else None
@@ -187,7 +189,7 @@ def _gate_rows(comparison, args) -> list[dict]:
                 'gate': 'Wall-clock regression',
                 'status': 'FAIL' if failed else 'pass',
                 'why': (f"{_signed_s(delta)}" + (f" ({pct:+.1f}%)" if pct is not None else ""))
-                + (" — outside " if failed else " — within ")
+                + (" — outside " if failed else " — the total alone is outside " if excused else " — within ")
                 + _band_name(comparison)
                 + (f"; {rule}" if (rule := gate_rule_line(comparison, failed)) else ""),
             }

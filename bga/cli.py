@@ -2064,8 +2064,10 @@ def _regression_exit_code(args: argparse.Namespace, comparison) -> int:
             if args.regression_threshold is not None
             else "the default significance threshold"
         )
+        faster = (comparison.deltas.get('total_duration_us') or 0) <= 0
+        beyond_machine = ", once the machine's part is taken out," if faster else ""
         print(
-            f"Regression gate FAILED: candidate run's total duration regressed "
+            f"Regression gate FAILED: candidate run's total duration regressed{beyond_machine} "
             f"beyond {threshold_desc} (verdict: {'; '.join(filter(None, (comparison.verdict, gate_rule_line(comparison))))}).",
             file=sys.stderr,
         )
@@ -3949,7 +3951,9 @@ def _add_compare_subcommand(subparsers) -> None:
     compare_parser.add_argument('-q', '--quiet', action='store_true', help='Errors only.')
     compare_parser.add_argument('--log-file', type=str, default=None, metavar='PATH', help='Also write logs to PATH.')
     compare_parser.add_argument(
-        '--fail-on-regression', action='store_true', help=f'CI gate: exit {EXIT_CODE_REGRESSION} if slower.'
+        '--fail-on-regression',
+        action='store_true',
+        help=f'CI gate: exit {EXIT_CODE_REGRESSION} if slower than the machine explains.',
     )
     compare_parser.add_argument(
         '--fail-on-efficiency-regression',

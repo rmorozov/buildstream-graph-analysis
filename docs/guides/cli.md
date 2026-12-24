@@ -1692,13 +1692,18 @@ Nothing is taken out where fewer than five timed elements kept their key, where 
 runs' builders or max-jobs differ or are not recorded, or where both ends of the range are within 1% of x1.0. The verdict
 is then the total's, and a line gives the shared shift and the reason. Runs from two hosts are read against the median element ratio unless `never` is
 passed. **`--fail-on-regression` reads the same thing** (`UX-3424`): where the same-key elements measured the
-machine it fails a total that is over the threshold with R taken out, and still at least 1% slower with the high end of
-the range taken out, so at the default threshold it fails exactly what the verdict calls `regressed`. It says so on stderr
-when that passes a total that is over the limit alone. The even shift of `always` and the ratio of two hosts reach a gate only when the
-switch is passed; `--discount-shift=never` gates the total alone. Of 300 simulated pairs that changed nothing on a host 15%
-slower, none fails at a threshold of 5%; the total alone failed all 300. The price is small changes: +25% on five elements
-of 35 failed the default 1% gate in 76% of pairs on an equal host by the total alone, and in 34% now, where unchanged builds failed it
-in 24% and now in none. `--format json` carries the decision as `shift_discount`: `mode`, `judges_gate` (the gate takes it out too), `basis`
+machine it fails a total that is over the threshold with R taken out, and still over 1% (or a smaller threshold) with the high end of
+the range taken out. With no baseline set and the default threshold that is what the verdict calls `regressed`; with
+`--band-from-class` it fails what is outside the band at the high end. Where every element of the project kept its cache key, five or
+more were timed and the candidate built nothing more, it passes: no change made that build slower. When it passes a total that is over the
+limit alone it says so on stderr, with the range. The even shift of `always` reaches a gate only when it is passed, and
+`--discount-shift=never` gates the total alone.
+
+Of 300 simulated pairs whose change did nothing, on a host 15% slower, none fails at a threshold of 5%; the total alone failed all 300.
+The price is small changes, most on short elements. On equal hosts, at the default 1%, by the total alone and now: +25% on five elements
+of 35 failed in 76% and 34% of pairs, on five of 65 that take about 3 s in 70% and 3%, and builds whose change did nothing in 24% and none. One
+unchanged element that swings widely widens the range and hides more.
+`--format json` carries the decision as `shift_discount`: `mode`, `judges_gate` (the gate takes it out too), `basis`
 (`same-key`, `all-elements` or `other-host`), `ratio`, `ratio_low` and `ratio_high` (its range, `same-key` only),
 `withheld` (why nothing was taken out), and the control group as
 `same_key_ratio`, `same_key_min`, `same_key_max` and `same_key_n` of the `timed_n` elements of 1 s or more. `even_shift_n` counts the slowest elements, those

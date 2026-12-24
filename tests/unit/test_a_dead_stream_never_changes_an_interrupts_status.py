@@ -563,7 +563,8 @@ def test_a_press_during_a_stops_log_write_escalates_the_stop(tmp_path, late):
 def test_the_cells_second_press_waits_until_the_first_was_taken(tmp_path):
     """A capture the host stalled for 0.6 s still gets two presses over 1 s apart."""
     script = (
-        "import signal, time\nsignal.signal(2, lambda *_: print(time.time(), flush=True))\nprint('up', flush=True)\n"
+        "import os, signal, time\nsignal.signal(2, lambda *_: os.write(1, f'{time.time()}\\n'.encode()))\n"
+        "os.write(1, b'up\\n')\n"  # `print` refuses a second call inside its own
     )
     script += "while True:\n    time.sleep(0.01)\n"
     with subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, text=True) as proc:

@@ -1272,9 +1272,11 @@ def _slot_memory_finding(result: AnalysisResult) -> list[dict]:
     jobs, slots, one = (advice[key] for key in ('jobs_that_fit', 'slots', 'jobs_that_fit_with_one_of_it'))
     host, binary = qty.bytes_(advice['host_memory_bytes']), advice['largest_job_binary']
     held = "at most " if advice['largest_job_at_most'] else ""
+    unsized = advice['unsized_binaries']
+    known = " of known size" if unsized else ""  # one with none may be larger than all of them
     detail = [
-        f"    The largest job, {binary}, held {held}{qty.bytes_(advice['largest_job_bytes'])} of {host}.",
-        f"    The {jobs} largest jobs fit in that together, so any {jobs} of the jobs the capture saw do.",
+        f"    The largest job{known}, {binary}, held {held}{qty.bytes_(advice['largest_job_bytes'])} of {host}.",
+        f"    The {jobs} largest jobs{known} fit in that together, so any {jobs} of the jobs{known} the capture saw do.",
         "    The ceiling holds in every phase, so a build that finishes without it can take longer with it.",
     ]
     if one > jobs and advice['largest_binary_jobs'] <= slots:
@@ -1286,7 +1288,6 @@ def _slot_memory_finding(result: AnalysisResult) -> list[dict]:
     partial = (result.confidence or {}).get('run_mode') != 'full' or any(
         v.get('type') == 'build_failed' for v in (result.violations or [])
     )
-    unsized = advice['unsized_binaries']
     if partial:
         step = _none("this build ran only some of its jobs; read the flags from a full one that finished")
     elif unsized:
@@ -1297,7 +1298,7 @@ def _slot_memory_finding(result: AnalysisResult) -> list[dict]:
         _finding(
             'slot-memory',
             SEVERITY_INFO,
-            f"{jobs} of {slots} jobserver slots fit in memory with this build's job sizes",
+            f"{jobs} of {slots} jobserver slots fit in memory with this build's {'known ' if unsized else ''}job sizes",
             detail=detail,
             evidence=advice,
             step=step,

@@ -101,7 +101,7 @@ $ python3 sim2.py 1000 1200 480; python3 sum.py      (random whole builds, recor
 The width it costs is the third row's, and the median above; counting the jobs that met cost 1.27 there, and the reserve 0.07. It is for a build that memory
 kills at the default, or that must not be killed; one that finishes needs no flag, and the finding says what it costs.
 
-### Mutations verified red and reverted (59)
+### Mutations verified red and reverted (80)
 
 | mutation | reddened |
 |---|---|
@@ -113,6 +113,8 @@ kills at the default, or that must not be killed; one that finishes needs no fla
 | the pool or the usable CPUs unread; the header without them | `test_the_slots_are_the_pool_or_the_cpus_the_build_may_use`; `test_the_header_says_what_the_pool_gets` |
 | the slot size rounded up; no `--bst-patch`; no word on the cost; one at a time always or never; its jobs or L counted twice | `test_the_finding_names_the_flags_and_what_they_cost` |
 | an unsized process passed over, in a shard or the report; the wrapper's helper counted, or not climbed past; its ancestor's figure unread, not climbed to, of another sandbox, or a reaper's; one with no ancestor taken as small, or all as unknown; a bound shown as a size | `test_a_process_without_a_size_is_taken_at_what_its_ancestor_saw` |
+| a used pid read without its end, its start, the order of its lives or a second one alive; a killed exec chain read as two, or an ended use as one of it; the ancestor's end or an unread figure passed over; the climb at the child's start; its memory; a place not shifted in a merge; an open end closed; a cycle followed | `test_a_process_without_a_size_is_taken_at_what_its_ancestor_saw` |
+| "known" left out of the title or the detail, or always in it | `test_a_process_of_unknown_size_gives_no_flags`, `test_the_finding_names_the_flags_and_what_they_cost` |
 | the unknown ones not passed on, or not said; a bound not said to be one | `test_a_process_of_unknown_size_gives_no_flags`; `test_a_bound_is_said_to_be_one` |
 | one at a time offered for a common binary | `test_a_common_binary_is_not_offered_one_at_a_time` |
 | an incremental, unknown or unfinished build names flags | `test_a_build_that_ran_only_some_jobs_gives_no_flags` |
@@ -120,3 +122,20 @@ kills at the default, or that must not be killed; one that finishes needs no fla
 **Deviation:** one build, not several, and a ceiling beside the size: the size alone does nothing before the largest job. Overlaps are not
 read, against the Required Fix: they are the recording's own. How many larger jobs to keep to is said for one at a time, which is the
 project's to do, since the pool cannot tell a link from a compile.
+
+**Codex on PR 507 (`a4fca084e`), two P2, both held:** a pid used again in one sandbox lent an unsized link the children of a process that had
+ended, so flags were named. With a size unknown, title and detail spoke for every job; they now say "known". Two more breaker passes read
+the answer: no High, three Mediums and a Low, fixed, and a Low left. A job is now sized only by the one process of its parent's pid alive as it began, itself
+or through unsized ones, and only by one that had not ended by then; two alive at once are of two pid namespaces, and the size is unknown.
+**Limit:** a process that left no END is alive for ever, so once its pid is used again the next holder's unsized children are unknown and no
+flags are named; a sandbox has to use up its pids for that (32,768; the largest of graph300 has 203 records).
+
+```text
+$ python3 b.py; a.py; g.py n reuse 20000          (memory-gate-round-273/layer-2/breaker-7/; real hook, real ld.lld 18)
+                                                  a4fca084e        first fix        now
+a stranger of the parent's pid, three links       flags, sized     flags, lost      no flags, ld.lld named
+a link whose starter had ended                    flags, lost      flags, lost      no flags, ld.lld named
+20,000 lives of three pids                        0.01 s           42.43 s          0.04 s
+$ python3 d.py; e.py graph300-b2-partial.trace.log.gz    (`make -j4`, cmake with ninja, 11,574 records; none, 1 in 10 and half the sizes out)
+the same jobs, bounds and unknown names as a4fca084e in every run; 1,000,000 records fold in 1.52 s for 1.16, 24 bytes a process for 8
+```

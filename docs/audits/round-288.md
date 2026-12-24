@@ -25,11 +25,17 @@ These are figures of the real `PoolController` on a scripted host. No wide real 
 ## Checks
 
 It began as "how many large jobs ran at once". Six breaker passes and the architect refuted every form of that: the recording's own
-width sets the count. It now reads job sizes alone, and that found that a threaded lld link has none (`UX-3044`). `UX-3041`'s `## Attacks` has the
-seven Highs, all fixed. 63 mutations, all red: 59 for `UX-3041`, 4 for `UX-3044`.
+width sets the count. It now reads job sizes alone, and that found that a threaded lld link has none (`UX-3044`). `UX-3041`'s `## Decision` has the
+seven Highs, all fixed. 84 mutations, all red: 80 for `UX-3041`, 4 for `UX-3044`. Codex held
+two P2, both fixed: a pid used twice, and a claim about every job while one had no size. Two more passes read that
+answer: no High; three Mediums and a Low, fixed (`UX-3041`'s Outcome); a Low, below.
 
 A push check hung once in `test_an_interrupted_capture_leaves_no_fifo.py`. Its fake `bst` marked itself before it started its `sleep`, and dash
 drops a SIGINT that comes as it starts a command (`UX-2804`): 85 of 457 lost, 0 of 443 since the step makes the mark itself.
+
+## Breaker Lows
+
+- low · `tools/native_trace/slot_memory.py` · identity · an unsized process's pid, used again, leaves the next holder's unsized children unknown, and no flags are named · `i.py, third case: 1 link of 2 bounded`
 
 ## Agents
 
@@ -38,4 +44,5 @@ drops a SIGINT that comes as it starts a command (`UX-2804`): 85 of 457 lost, 0 
 | advisor | fable-5-2 | unknown | UX-2667 | ship 4 GiB by default; spare slots change no outcome | 95k | 10 | 7.2 m | $1.81 |
 | architect | opus-5-6 | high | UX-3041 | flags for the patched pool only, a stated cost, one more High; UX-3042 redirected | 290k | 34 | 36.5 m | $2.42 |
 | breaker | opus-5-6 | high | UX-3041 | six passes, seven new Highs: the count of jobs at once, then the missing sizes of lld links | 1397k | 77 | 125.4 m | $10.95 |
+| breaker | opus-5-6 | high | UX-3041 | two passes on the answer to Codex: no High; three Mediums and a Low fixed, a Low left | 238k | 28 | 9.9 m | $2.23 |
 | session | opus-5-6 | unknown | UX-3041, UX-3044 | both built, falsified and closed; UX-3042's build is in the figure | 1336k | 404 | 628.5 m | $29.76 |

@@ -128,7 +128,7 @@ def _finding(mode, *violations, mix="one 30 GiB job after a 5 GiB one", unsized=
 
 def test_the_finding_names_the_flags_and_what_they_cost():
     (row,) = _finding("full", {"type": "other"})
-    assert row["title"].startswith("24 of 32 jobserver slots fit")
+    assert row["title"] == "24 of 32 jobserver slots fit in memory with this build's job sizes"
     flags = "--bst-patch jobserver --jobserver 24 --jobserver-slot-memory 3.5"
     assert row["step"]["text"] == f"Pass {flags} to bga capture run."
     detail = "\n".join(row["detail"])
@@ -139,6 +139,14 @@ def test_the_finding_names_the_flags_and_what_they_cost():
     assert "one at a time" not in "\n".join(row["detail"])  # there is one
 
 
+def _life(pid, start, end, **sizes):
+    """One use of a pid, from `start` to `end`, by a shell under pid 7."""
+    size = 0 if sizes else None
+    return _process(pid, 7 if pid == 8 else 1, "sh", size, **sizes, start_ts=start, end_ts=end)
+
+
+_OTHER, _OTHERS = _process(3, 1, "ld", 2, 0), (2, False, "ld", 1)
+_LATE = _process(9, 8, "ld.lld", start_ts=5, end_ts=None)
 #: `clang` starts a threaded lld that leaves no size; what `sh` started held 5 GiB at most.
 _LINK = [_process(9, 8, "ld.lld"), _process(8, 7, "clang", 0.2, 5), _process(7, 1, "sh", 0, 5)]
 
@@ -167,6 +175,62 @@ _LINK = [_process(9, 8, "ld.lld"), _process(8, 7, "clang", 0.2, 5), _process(7, 
         ([_process(9, 7, "ld", 2, 0), _process(3, 2, "yes")], [(2, False, "ld", 1)], ["yes"]),
         ([*_LINK, _process(3, 7, "mold", sandbox="2")], [(5, True, "ld.lld", 1)], ["mold"]),
         ([_process(9, 8, "ld.lld"), _process(8, 7, "clang", 2)], [(2, False, "clang", 1)], ["ld.lld"]),
+        # a pid used again: only the life that the link began in speaks for it
+        ([_life(8, 0, 2, children=5), _LATE, _OTHER], [_OTHERS], ["ld.lld"]),  # that one ended before
+        (
+            [_life(8, 0, 2, children=0), _life(8, 6, 9, children=9), _LATE, _OTHER],
+            [_OTHERS],
+            ["ld.lld"],
+        ),  # and that began after
+        ([_life(8, 0, 2, children=5), _life(8, 3, 9, children=7), _LATE], [(7, True, "ld.lld", 1)], []),
+        (
+            [_life(8, 0, 9, children=7), _life(8, 6, 9, children=1), _LATE],
+            [(7, True, "ld.lld", 1)],
+            [],
+        ),  # it became another
+        ([_life(8, 0, 1), _life(8, 3, 9, children=7), _LATE], [(7, True, "ld.lld", 1)], ["sh"]),
+        # the unsized one above it, and the one above that, each at its own start
+        ([_life(8, 0, None), _LATE, _life(7, 0, 9, children=6)], [(6, True, "ld.lld", 1), (6, True, "sh", 1)], []),
+        (
+            [_life(8, 3, None), _LATE, _life(7, 0, 2, children=6), _life(7, 4, 9, children=7), _OTHER],
+            [_OTHERS],
+            ["ld.lld", "sh"],
+        ),
+        # two of one pid alive at once are of two pid namespaces, and no record says which began the link
+        ([_life(8, 0, 9, children=7), _life(8, 3, 9, children=0), _LATE, _OTHER], [_OTHERS], ["ld.lld"]),
+        ([_life(8, 0, 9, children=0), _life(8, 3, 6, children=7), _LATE, _OTHER], [_OTHERS], ["ld.lld"]),
+        ([_life(8, 0, None), _life(8, 3, 9, children=0), _LATE, _OTHER], [_OTHERS], ["ld.lld", "sh"]),
+        (
+            [_life(8, 0, 6, children=7), _life(8, 1, 9, children=7), _life(8, 2, 3, children=7), _LATE, _OTHER],
+            [_OTHERS],
+            ["ld.lld"],
+        ),
+        (
+            [_life(8, 0, 2), _LATE, _life(7, 0, 9, children=6)],
+            [(6, True, "sh", 1)],
+            ["ld.lld"],
+        ),  # one, and it had ended
+        # one process: a script that became `make`, and was killed
+        (
+            [_life(8, 0, None), _life(8, 1, None), _LATE, _life(7, 0, 9, children=6)],
+            [(6, True, "ld.lld", 1), (6, True, "sh", 2)],
+            [],
+        ),
+        (
+            [_life(8, 0, 2), _life(8, 3, None), _LATE, _life(7, 0, 9, children=6)],
+            [(6, True, "ld.lld", 1), (6, True, "sh", 2)],
+            [],
+        ),
+        # one of them had ended
+        ([_life(8, 0, 9, children=7), _life(8, 3, 4, children=0), _LATE], [(7, True, "ld.lld", 1)], []),
+        # a size, but no word on its children
+        (
+            [_life(8, 0, 2, children=7), _process(8, 7, "sh", 0, start_ts=3, end_ts=9), _LATE, _OTHER],
+            [_OTHERS],
+            ["ld.lld"],
+        ),
+        # the sized one above ended before the link began, so it waited for no such child
+        ([_life(8, 1, None), _LATE, _life(7, 0, 4, children=6), _OTHER], [(6, True, "sh", 1), _OTHERS], ["ld.lld"]),
         ([_process(9, 9, "ld.lld"), _LINK[2]], [], []),  # no size over the floor: nothing to advise
     ],
 )
@@ -190,6 +254,10 @@ def test_a_process_of_unknown_size_gives_no_flags():
     assert advice["unsized_binaries"] == ["ld.lld", "mold"]
     (row,) = _finding("full", unsized=advice["unsized_binaries"])
     assert "no memory size of ld.lld, mold" in row["step"]["why_none"]
+    assert row["title"].endswith("fit in memory with this build's known job sizes")
+    detail = "\n".join(row["detail"])
+    assert "The largest job of known size, ld, held" in detail
+    assert "so any 24 of the jobs of known size the capture saw do." in detail
 
 
 def test_a_bound_is_said_to_be_one():

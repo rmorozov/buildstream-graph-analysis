@@ -182,6 +182,8 @@ read that is still lost marks the element untrusted (`UX-3010`, `UX-3011`). `bga
 allow (`UX-3013`), and a relative open needs far less of a small signal stack (`UX-3012`).
 Paths that threads open at once are all logged (`UX-3003`), so a dependency only a multi-threaded linker reads is no longer called unused.
 
+A traced step no longer hangs when two processes made by a raw `clone` on one storage open their first files at once (`UX-3101`). A process whose wait for a CPU was not read says why in the raw log, `sched=` (`UX-3084`).
+
 On a served page, "What rebuilds if I touch this?" draws 25 elements at a time, nearest first, where an include that
 reaches most of a project drew them all (`UX-2940`).
 

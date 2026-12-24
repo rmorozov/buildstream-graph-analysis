@@ -524,11 +524,22 @@ static void record_openat(int dirfd, const char *path, char *at) {
     record_open(path, at);
 }
 
+/* Looks left, for this image, some 25 ms in all, at a flag that another process on this storage soon lets go; its own
+ * thread's, a signal later, never does. */
+static int g_patience = 10000 * OPEN_TRIES;
+static int look_again(void) {
+    return __atomic_load_n(&g_patience, __ATOMIC_RELAXED) > 0 && __atomic_fetch_sub(&g_patience, 1, __ATOMIC_RELAXED) > 0;
+}
+
 /* Resolved lazily rather than in the constructor: the constructor may
  * itself run before the loader is ready to serve dlsym on some paths,
  * and a NULL here must mean "pass through", never "crash". */
 static void *resolve(const char *name) {
+    /* UX-3101: `dlsym` takes the loader's lock, which two processes on one storage own alike and may enter at once. */
+    static int taken = 0;
+    while (__atomic_exchange_n(&taken, 1, __ATOMIC_ACQUIRE) && look_again()) {}
     void *fn = dlsym(RTLD_NEXT, name);
+    __atomic_store_n(&taken, 0, __ATOMIC_RELEASE);
     return fn;
 }
 
@@ -897,7 +908,12 @@ struct sched_snap {
     char tns[256];
 };
 static struct sched_snap g_began;
-static int g_began_ok = 0;
+/* UX-3084: a window, or why there is none, which END says: off the CPU at every try, a reading refused or empty. */
+enum { SNAP_NONE, SNAP_OK, SNAP_MOVED, SNAP_UNREAD };
+static int g_began_ok = SNAP_NONE;
+#ifndef SNAP_TRIES
+#define SNAP_TRIES 8
+#endif
 
 static int cpu_us(int64_t *us) { /* getrusage folds the caller's current slice into schedstat's first field */
     struct rusage r;
@@ -908,7 +924,7 @@ static int cpu_us(int64_t *us) { /* getrusage folds the caller's current slice i
     return 1;
 }
 
-/* Run ns, run-queue ns and arrivals; 0 when unread, malformed or not accounted (`0 0 0`). */
+/* Run ns, run-queue ns and arrivals; 0 when unread or malformed. */
 static int read_schedstat(uint64_t v[3]) {
     char text[96];
     if (read_proc(SCHEDSTAT_PATH, text, sizeof(text)) <= 0) {
@@ -927,7 +943,7 @@ static int read_schedstat(uint64_t v[3]) {
             return 0;
         }
     }
-    return v[0] != 0;
+    return 1;
 }
 
 /* Equal waits and arrivals on both sides of the clock: the caller never left the CPU across it. `late` takes the
@@ -938,32 +954,46 @@ static int take_snap(struct sched_snap *s, int late) {
     char stat[64];
     struct timespec ts;
     s->tns_len = read_proc(TIMENS_PATH, s->tns, sizeof(s->tns));
-    for (int tries = 0; tries < 3; tries++) {
+    int state = SNAP_MOVED;
+    for (int tries = 0; tries < SNAP_TRIES; tries++) {
         if ((!late && !cpu_us(&s->cpu_us)) || !read_schedstat(a) || clock_gettime(CLOCK_MONOTONIC_RAW, &ts) != 0 ||
             (late && read_proc("/proc/self/stat", stat, sizeof(stat)) <= 0) || !read_schedstat(b)) {
-            return 0;
+            return SNAP_UNREAD;
         }
-        if (a[1] == b[1] && a[2] == b[2]) {
+        if (b[2] == 0) { /* `0 0 0`: this kernel does not account */
+            return SNAP_UNREAD;
+        }
+        if (a[0] == 0 || b[0] == 0) { /* not folded in yet: the next reading may be */
+            state = SNAP_UNREAD;
+        } else if (a[1] == b[1] && a[2] == b[2]) {
             s->run = late ? b[0] : a[0];
             s->runq = a[1];
             s->at = (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
-            return 1;
+            return SNAP_OK;
         }
     }
-    return 0;
+    return state;
 }
 
-/* END's ` run_ns= runq_ns= span_ns=` over this image and ` life_runq_ns=` since the fork, or "" unless the leader's
+/* END's ` run_ns= runq_ns= span_ns=` over this image and ` life_runq_ns=` since the fork, or ` sched=<why not>` unless the leader's
  * CPU since the fork is the group's (no other thread worked, in an earlier image either) and the clock's time namespace never moved. */
 static void format_sched(char *buf, size_t size) {
     static struct sched_snap now; /* off a small signal stack, as write_trace_line's line */
     int saved = errno;
     buf[0] = '\0';
-    int ok = __atomic_load_n(&g_began_ok, __ATOMIC_ACQUIRE) && take_snap(&now, 0);
+    int state = __atomic_load_n(&g_began_ok, __ATOMIC_ACQUIRE);
+    if (state == SNAP_OK) {
+        state = take_snap(&now, 0);
+    }
     errno = saved;
-    if (!ok || now.run < g_began.run || now.runq < g_began.runq || now.at < g_began.at ||
+    if (state != SNAP_OK) {
+        put(buf, size, " sched=%s", state == SNAP_MOVED ? "moved" : "unread");
+        return;
+    }
+    if (now.run < g_began.run || now.runq < g_began.runq || now.at < g_began.at ||
         now.tns_len != g_began.tns_len || !same_text(now.tns, g_began.tns) ||
         now.cpu_us * 1000 > (int64_t)now.run + SCHED_SLACK_NS) {
+        put(buf, size, " sched=other");
         return;
     }
     int n = put(buf, size,
@@ -1939,6 +1969,9 @@ pid_t fork(void) {
         return -1;
     }
     pid_t child = g_real_fork();
+    if (child == 0) {
+        g_patience = 0; /* else a child born with the flag taken waits for nobody */
+    }
     if (child == 0 && g_record_opens) { /* an inert preload asks the kernel nothing */
         g_forked = (pid_t)syscall(SYS_getpid);
     }

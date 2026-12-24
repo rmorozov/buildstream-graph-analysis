@@ -4795,6 +4795,9 @@ def _parse_event_head(line: str):
             fields["start"] = value
             remaining = candidate
             continue
+        if key == "sched":  # UX-3084: why END carries no scheduler words
+            remaining = candidate
+            continue
         if key not in _RUSAGE_KEYS and key not in _RUSAGE_INT_KEYS:
             break
         try:
@@ -4812,8 +4815,9 @@ def _parse_event_head(line: str):
 
 
 _NOT_FINITE = frozenset({"nan", "inf", "infinity"})
-#: The head's word-valued keys: the spine's `src`/`exit`, UX-1542's `jsauth`, UX-1554's `argv`, UX-1864's `start`.
-_HEAD_WORDS = frozenset({"src", "exit", "jsauth", "argv", "start"})
+#: The head's word-valued keys: the spine's `src`/`exit`, UX-1542's `jsauth`, UX-1554's `argv`, UX-1864's `start`,
+#: UX-3084's `sched`.
+_HEAD_WORDS = frozenset({"src", "exit", "jsauth", "argv", "start", "sched"})
 
 
 def _parse_event_head_fast(line: str):
@@ -4855,6 +4859,7 @@ def _parse_event_head_fast(line: str):
             return None
     source, exit_status = named.pop("src", "hook"), named.pop("exit", None)
     jsauth, framing = named.pop("jsauth", None), named.pop("argv", None)
+    named.pop("sched", None)
     return event, fields, element, invocation, rusage, source, exit_status, cmd, jsauth, framing
 
 

@@ -990,7 +990,14 @@ def _check_run_modes(baseline_result: AnalysisResult, candidate_result: Analysis
 
 def _run_mode_next_step(candidate_result: AnalysisResult) -> str:
     """`UX-1323`: what to do after a run_mode refusal; `UX-3224`: the stored run that pairs, by name."""
-    from .findings import _store_paths, newest_run_of_mode, recorded_capture, run_token, unpaired_note
+    from .findings import (
+        _store_paths,
+        fresh_flags,
+        newest_run_of_mode,
+        recorded_capture,
+        run_token,
+        unpaired_note,
+    )
 
     mode = str((candidate_result.confidence or {}).get('run_mode'))
     instance = getattr(candidate_result, 'run_instance', None) or {}
@@ -998,11 +1005,14 @@ def _run_mode_next_step(candidate_result: AnalysisResult) -> str:
     project, in_store = _store_paths(run_dir)
     project = os.path.abspath(str(project)) if in_store else ''
     targets = [t for t in instance.get('targets') or [] if t]
-    flags, build, _ = recorded_capture(run_dir if in_store else None, targets or ['<target>'])
-    if mode == 'full':
-        flags = ['--fresh-cache', *flags]
-    words = ['bga', 'snapshot', *flags, '--', *build]
-    capture = ' '.join(w if w == '<target>' else shlex.quote(w) for w in words)
+    stored = run_dir if in_store else None
+    flags, build, _ = recorded_capture(stored, targets or ['<target>'])
+
+    def command(fresh: list) -> str:
+        words = ['bga', 'snapshot', *fresh, *flags, '--', *build]
+        return ' '.join(w if w == '<target>' else shlex.quote(w) for w in words)
+
+    capture = command(fresh_flags(stored, mode))
     where = f" — run it in {project}." if in_store else ""
     if any(v.get('type') == 'build_failed' for v in candidate_result.violations or []):
         return (
@@ -1020,14 +1030,14 @@ def _run_mode_next_step(candidate_result: AnalysisResult) -> str:
         stamp = newest_run_of_mode(project, mode, own)
         if stamp:
             baseline = run_token(os.path.join(project, '.bga', 'runs', stamp, 'run'))
-            command = shlex.join(['bga', 'compare', baseline, run_token(run_dir)])
-            return f"{stamp} is the newest earlier {mode} run and pairs with this one: {command}{where}"
+            paired = shlex.join(['bga', 'compare', baseline, run_token(run_dir)])
+            return f"{stamp} is the newest earlier {mode} run that pairs with this one: {paired}{where}"
         note = unpaired_note(project, mode, own) or (None if mode == 'incremental' else "no earlier full run is stored")
     if mode == 'incremental':
-        flags = ['--fresh-cache', *flags]
-        words = ['bga', 'snapshot', *flags, '--', *build]
-        fresh = ' '.join(w if w == '<target>' else shlex.quote(w) for w in words)
-        said = f"the next incremental snapshot pairs with this one; for a run that pairs with a full baseline: {fresh}"
+        said = (
+            "the next incremental snapshot pairs with this one; "
+            f"for a run that pairs with a full baseline: {command(['--fresh-cache'])}"
+        )
     else:
         said = f"for one that pairs with this: {capture}"
     return f"{note}; {said}{where}" if note else f"{said}{where}"

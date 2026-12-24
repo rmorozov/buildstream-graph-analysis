@@ -125,3 +125,7 @@ run whose contracts this `bga` has moved past. 887 stores after the fix, no find
 |---|---|
 | a wrong-typed member raised in the listing / in the incomplete reason | 1, 1 failed of 37 |
 | moved contracts still offered `compare` | 1 failed, 36 passed |
+
+Re-check: the incomplete refusal dropped a recorded `--fresh-cache` (`fresh_flags` now decides
+both), and "newest earlier full run and pairs" passed over a newer failed one ("run that pairs").
+Mutations: the old flag rule, 1 failed of 46; the old wording, 5 failed.

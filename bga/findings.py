@@ -3687,13 +3687,18 @@ def recorded_capture(run_dir: Optional[str], targets: list) -> tuple[list, list,
     return flags, build, recovered
 
 
+def fresh_flags(run_dir: Optional[str], run_mode: Optional[str]) -> list[str]:
+    """`--fresh-cache` for a capture repeating this run: it read as full, or was captured with it."""
+    fresh = run_mode == 'full' or 'fresh_cache: yes' in _context_lines(run_dir)
+    return ['--fresh-cache'] if fresh else []
+
+
 def measure_again_step(run_dir: str, run_mode: Optional[str], targets: list, project: str) -> dict:
     """UX-3223: a full run is measured again from an empty cache, or `compare` refuses the pair."""
     flags, build, recovered = recorded_capture(run_dir, targets)
-    fresh, how = [], " the same way" if recovered else " again"
-    if run_mode == 'full' or 'fresh_cache: yes' in _context_lines(run_dir):
-        had = "this full run" if run_mode == 'full' else "this run"
-        fresh, how = ['--fresh-cache'], f"{how}, with an empty cache as {had} had"
+    fresh, how = fresh_flags(run_dir, run_mode), " the same way" if recovered else " again"
+    if fresh:
+        how += f", with an empty cache as {'this full run' if run_mode == 'full' else 'this run'} had"
     return {
         'id': 'measure-again',
         'reason': f"Make the change, then capture it{how} — run it in {project}.",

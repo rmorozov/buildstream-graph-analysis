@@ -15,7 +15,7 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 MACRO = REPO / "tests/fixtures/macro_micro/run"
 PLANE2 = REPO / "tests/fixtures/macro_micro/plane2.json"
 ONE, TWO, THREE, FOUR = (f"2026010{day}T000000Z" for day in (1, 2, 3, 4))
-PAIRS = re.compile(r"Next: (\S+) is the newest earlier \w+ run and pairs with this one: (bga .*) — run it in (.*)\.$")
+PAIRS = re.compile(r"Next: (\S+) is the newest earlier \w+ run that pairs with this one: (bga .*) — run it in (.*)\.$")
 
 
 BROKEN = {
@@ -225,6 +225,36 @@ class TestOnlyAPairThatIsAVerdictIsAdvised:
         _store(tmp_path, monkeypatch, ("full", "incremental"))
         err = _said(capsys, ["compare", "@prev", "@last"])[2]
         assert "candidate is an incremental run" in err and "UX-" not in err, err
+
+
+def _capture(text):
+    """The `bga snapshot` command `text` prints, as argv."""
+    return shlex.split(re.search(r"bga snapshot .*?(?= — run it in |$)", text).group())
+
+
+class TestTheTwoCapturesOfOneRunAgree:
+    """UX-3224: the refusal and `analyze`'s measure-again step say one command for one run."""
+
+    @pytest.mark.parametrize("recorded", [False, True], ids=["plain", "fresh-recorded"])
+    @pytest.mark.parametrize("ending", ["", "+failed"], ids=["complete", "incomplete"])
+    @pytest.mark.parametrize("mode, other", [("full", "incremental"), ("incremental", "full")])
+    def test_the_refusal_captures_as_analyze_does(self, tmp_path, monkeypatch, capsys, mode, other, ending, recorded):
+        project = _store(tmp_path, monkeypatch, (other, mode + ending))
+        context = project / ".bga" / "runs" / TWO / "capture-context.txt"
+        context.write_text("command=bst build all.bst\n" + ("fresh_cache: yes\n" if recorded else ""), encoding="utf-8")
+        refused = _capture(_next_line(capsys, ["compare", "@prev", "@last"]))
+        steps = json.loads(_said(capsys, ["analyze", "@last", "--format", "json"])[1])["next_steps"]
+        (again,) = [step["argv"] for step in steps if step["id"] == "measure-again"]
+        assert ("--fresh-cache" in again) is (mode == "full" or recorded)
+        if mode == "incremental" and not ending and not recorded:
+            # The one command for another purpose: a run to pair with the full baseline.
+            again = [*again[:2], "--fresh-cache", *again[2:]]
+        assert refused == again
+
+    def test_a_newer_failed_run_is_not_called_older(self, tmp_path, monkeypatch, capsys):
+        _store(tmp_path, monkeypatch, ("full", "full+failed", "incremental", "full"))
+        line = _next_line(capsys, ["compare", "@prev", "@last"])
+        assert f"{ONE} is the newest earlier full run that pairs with this one: " in line, line
 
 
 class TestABareStampResolves:

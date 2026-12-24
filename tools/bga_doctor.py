@@ -846,7 +846,7 @@ def what_can_be_done(checks: list[dict], project_dir: Optional[str]) -> dict:
     ours = where is not None and enclosing is not None and os.path.realpath(enclosing) == os.path.realpath(where)
     newest, unfinished, error = None, [], None
     try:
-        newest, unfinished = here.newest(where)
+        newest, unfinished = here.newest(where, ours)
     except OSError as refused:
         error = str(refused)
     if newest:

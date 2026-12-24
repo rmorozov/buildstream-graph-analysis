@@ -23,7 +23,7 @@ bound (`read_from: files`); with `bst`, or with a snapshot, the answers are as t
 The first verification held all three rows with 22 findings, and the `blast` answer was rewritten as a module of its own.
 The second held two rows with nine: a junction that `project.conf` itself reads, default targets written as patterns, and a
 capture taken on a warm cache were the ones a real project would meet. All are fixed but one: a report remade from the raw
-log lacks what only the capture knew, and the guide says so. 49 mutations redden the new guards. On 24 random projects, 567
+log lacks what only the capture knew, and the guide says so. 50 mutations redden the new guards. On 24 random projects, 567
 edits against BuildStream 2.8.2's own keys, no moved key was missing from an answer that claimed to hold
 (`docs/audits/data/round-300/blast_against_keys.py`; the command and a sample are in UX-3451's Outcome).
 

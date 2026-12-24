@@ -59,9 +59,10 @@ The first verification held this row on ten points: that capture, printed snapsh
 later unfinished captures, a project given by a directory inside it, commands printed for another project that act on the
 shell's, a report command that left an empty file on failure, a store that cannot be listed, the old `run_context.json`,
 unrecorded switches read as on, and the wording of the place line. The second held it on one: a repeated build on a warm
-cache was told to drop a `--no-inject` it never had. Each has a case.
+cache was told to drop a `--no-inject` it never had. The pull request's
+review (Codex) found the printed snapshot commands did not name another project. Each has a case.
 
-### Mutations verified red and reverted (21)
+### Mutations verified red and reverted (22)
 
 | # | mutation | failed of 24 |
 |---|---|---|
@@ -74,6 +75,7 @@ cache was told to drop a `--no-inject` it never had. Each has a case.
 | D10, D11, D12 | an empty log read as whole; an unfinished capture unsaid; unrecorded switches unsaid | 1 each |
 | D13, D16 | a directory inside the project not resolved; an unreadable store raised | 1 each |
 | D18, D19 | the report's own zero unread; a damaged log taken for an empty one | 1 each |
+| D22 | a snapshot command that does not name another project | 2 |
 | D20, D21 | the report remade without its project; an unfinished capture unsaid where it is the only one | 1 each |
 
 ### Deviation from the Required Fix

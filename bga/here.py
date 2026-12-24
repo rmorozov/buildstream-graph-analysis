@@ -17,7 +17,6 @@ from . import run_store
 _CONTEXT_NAME = "capture-context.txt"
 _RAW_LOG_NAMES = ("plane2.log.gz", "plane2.log")
 _RUN_FILES = (("run-context.json", "run_context.json"), ("graph.json",), ("trace.json",))  # the second is an old name
-_AGAIN = "-- bst build TARGET"
 
 
 #: What `analyze`, `correlate`, `blast` and a bundle load; an install without one of their packages reads nothing.
@@ -58,17 +57,22 @@ def _recorded_nothing(path: str) -> bool:
         return False  # there and unreadable is not "nothing recorded"
 
 
-def _plane2_gaps(snapshot: str, has) -> list[dict]:
+def _plane2_gaps(snapshot: str, has, elsewhere: Optional[str]) -> list[dict]:
+    named = f" --project {shlex.quote(elsewhere)}" if elsewhere else ""
+
+    def again(option: str = "") -> str:
+        return f"`bga snapshot{named}{option} -- bst build TARGET`"
+
     raw = next((name for name in _RAW_LOG_NAMES if has(name)), None)
     inside = "what ran inside each element (`bga correlate`)"
     if any(
         _recorded_nothing(os.path.join(snapshot, name)) for name in (raw, run_store.PLANE2_NAME) if name and has(name)
     ):
         why = "no process was recorded: no element ran a command (a cache had them), or `--no-inject` was given"
-        return [_gap(inside, why, f"`bga snapshot --fresh-cache {_AGAIN}`")]
+        return [_gap(inside, why, again(" --fresh-cache"))]
     if not has(run_store.PLANE2_NAME):
         if not raw:
-            return [_gap(inside, "it holds no recording of the sandboxes", f"`bga snapshot {_AGAIN}`")]
+            return [_gap(inside, "it holds no recording of the sandboxes", again())]
         log, report = (shlex.quote(os.path.join(snapshot, name)) for name in (raw, run_store.PLANE2_NAME))
         project = os.path.dirname(os.path.dirname(os.path.dirname(snapshot)))  # PROJECT/.bga/runs/STAMP
         given = (
@@ -79,18 +83,21 @@ def _plane2_gaps(snapshot: str, has) -> list[dict]:
     context, gaps = _context(snapshot), []
     if raw is None:
         why = "the raw log was not kept"
-        gaps.append(_gap("each process in `bga timeline`", why, f"`bga snapshot {_AGAIN}`, without `--no-keep-raw`"))
+        gaps.append(_gap("each process in `bga timeline`", why, f"{again()}, without `--no-keep-raw`"))
     if context.get("trace_opens") == "false":
         question = "which declared dependencies an element never read"
-        gaps.append(_gap(question, "opened paths were not recorded", f"`bga snapshot --trace-opens {_AGAIN}`"))
+        gaps.append(_gap(question, "opened paths were not recorded", again(" --trace-opens")))
     if context.get("trace_spine") == "off":
         why = "the ptrace spine was off, and the hook cannot see them"
-        gaps.append(_gap("what statically linked programs did", why, f"`bga snapshot --trace-spine=auto {_AGAIN}`"))
+        gaps.append(_gap("what statically linked programs did", why, again(" --trace-spine=auto")))
     return gaps
 
 
-def answers(snapshot: str) -> dict:
-    """`{name, path, readable, missing, cannot, switches_recorded}`; each of `cannot` is `{question, why, fix}`."""
+def answers(snapshot: str, elsewhere: Optional[str] = None) -> dict:
+    """`{name, path, readable, missing, cannot, switches_recorded}`; each of `cannot` is `{question, why, fix}`.
+
+    `elsewhere` is the project, where it is not the shell's: a command has to name it.
+    """
 
     def has(*name: str) -> bool:
         try:
@@ -102,7 +109,7 @@ def answers(snapshot: str) -> dict:
     missing = [f"{run}/{names[0]}" for names in _RUN_FILES if not any(has(run, name) for name in names)]
     cannot = []
     if not missing:
-        cannot += _plane2_gaps(snapshot, has)
+        cannot += _plane2_gaps(snapshot, has, elsewhere)
         if not has(run_store.BUILD_LOG_NAME):
             cannot.append(_gap("`bga timeline`", "the build's log was not kept"))
         if not has(run, "sources.json"):
@@ -119,9 +126,11 @@ def answers(snapshot: str) -> dict:
     }
 
 
-def newest(project: Optional[str]) -> tuple[Optional[dict], list[str]]:
+def newest(project: Optional[str], ours: bool = True) -> tuple[Optional[dict], list[str]]:
     """`(answers for the capture `@last` names, the later snapshots that hold no run)`; `OSError` for an unreadable store."""
     snapshots = run_store.list_snapshots(project) if project else []
     runs = [snapshot for snapshot in snapshots if run_store.has_run(snapshot)]
     later = snapshots[snapshots.index(runs[-1]) + 1 :] if runs else snapshots
-    return (answers(runs[-1]) if runs else None), [os.path.basename(snapshot) for snapshot in later]
+    return (answers(runs[-1], None if ours else project) if runs else None), [
+        os.path.basename(snapshot) for snapshot in later
+    ]

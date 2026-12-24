@@ -172,10 +172,13 @@ def test_every_snapshot_command_it_prints_names_a_build(store):
     (newest / "capture-context.txt").write_text("trace_opens=false\ntrace_spine=off\n")
     os.remove(newest / "plane2.log.gz")
     fixes = [gap["fix"] for gap in here.answers(str(newest))["cannot"]]
-    assert len(fixes) == 3
-    for fix in fixes:
+    fixes += [gap["fix"] for gap in here.answers(str(newest), "/a store")["cannot"]]
+    assert len(fixes) == 6
+    for at, fix in enumerate(fixes):
         argv = shlex.split(fix.split("`")[1])
-        assert argv[:2] == ["bga", "snapshot"] and create_parser().parse_args(argv[2:]).cmd[-2:] == ["build", "TARGET"]
+        given = create_parser().parse_args(argv[2:])
+        assert argv[:2] == ["bga", "snapshot"] and given.cmd[-2:] == ["build", "TARGET"]
+        assert given.project == ("/a store" if at >= 3 else None)
 
 
 def test_switches_nobody_wrote_down_are_unknown_not_on(store):
@@ -220,7 +223,9 @@ def test_the_old_name_of_the_run_context_is_read(store):
 def test_another_projects_newest_is_named_by_its_path(store, tmp_path):
     root, newest = store
     os.remove(newest / "host-samples.jsonl")
+    (newest / "capture-context.txt").write_text("trace_opens=false\n")
     said = _bga("doctor", str(root), cwd=tmp_path).stdout
+    assert f"`bga snapshot --project {root} --trace-opens -- " in said
     assert f"bga analyze {newest}/run" in said and "@last" not in said
     moved = root.rename(root.parent / "a store")
     said = _bga("doctor", str(moved), cwd=tmp_path).stdout

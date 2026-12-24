@@ -1461,12 +1461,13 @@ _WHATIF_HINTS = {
                     "kept_elements_us": {
                         QUANTITY: "duration_us",
                         "description": "When something is pruned: the replay with the edges gone and every element "
-                        "still built, `correlate`'s restructuring figure for the same edges. Absent where moving "
-                        "each edge to runtime-depends would replay to another figure.",
+                        "still built, `correlate`'s restructuring figure for the same edges. Absent for a runtime "
+                        "edge, and where moving each edge to runtime-depends would replay to another baseline or "
+                        "figure than that one.",
                     },
                     "unlocked_by": {
-                        "description": "Only where the drop saves nothing: one probe, the same drop with the longest "
-                        "critical-path element not already selected made instant as well.",
+                        "description": "Only where the drop leaves the makespan unchanged: one probe, the same drop "
+                        "with the longest critical-path element not already selected made instant as well.",
                         "properties": {
                             "element": {"description": "The element the probe made instant."},
                             "element_us": {QUANTITY: "duration_us", "description": "How long it took in this run."},

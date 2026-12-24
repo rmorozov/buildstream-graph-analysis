@@ -2,10 +2,12 @@
 
 import json
 import pathlib
+import shutil
 
 import pytest
 
 from bga import cli
+from bga.correlate import format_correlation
 
 FIXTURE = pathlib.Path(__file__).resolve().parents[1] / "fixtures/macro_micro"
 RUN, PLANE2 = str(FIXTURE / "run"), str(FIXTURE / "plane2.json")
@@ -67,11 +69,12 @@ def test_a_drop_that_prunes_nothing_prints_no_second_figure(capsys, edges):
     assert "must still be built" not in said
 
 
-def _write_run(root, builds, edges):
+def _write_run(root, builds, edges, runtime=()):
     run = root / "run"
     run.mkdir()
     elements = [{"uid": uid, "cache_key": None, "requested_target": uid == "t.bst"} for uid in builds]
     deps = [{"predecessor": p, "successor": s, "dependency_type": "build"} for p, s in edges]
+    deps += [{"predecessor": p, "successor": s, "dependency_type": "runtime"} for p, s in runtime]
     (run / "graph.json").write_text(json.dumps({"elements": elements, "dependencies": deps}))
     spans = [
         {"task_key": f"{uid}|BUILD|BUILD|0", "ts_us": start * S, "dur_us": dur * S, "resources": ["PROCESS"]}
@@ -92,3 +95,55 @@ def test_no_line_where_moving_the_edge_to_runtime_would_show_another_figure(tmp_
     projected, said = _whatif(capsys, [("p.bst", "s.bst")], run=run)
     assert projected["pruned"] == ["p.bst"] and "kept_elements_us" not in projected
     assert "must still be built" not in said
+
+
+def _behind_a_runtime_dependency(root, seconds=25):
+    """The fixture with `rt.bst`, a runtime dependency of `core.bst`: `whatif` waits on it, `correlate` does not."""
+    shutil.copytree(FIXTURE / "run", root / "run")
+    shutil.copy(FIXTURE / "plane2.json", root / "plane2.json")
+    graph = json.loads((root / "run/graph.json").read_text(encoding="utf-8"))
+    graph["elements"].append({"uid": "rt.bst", "cache_key": None, "requested_target": False})
+    graph["dependencies"].append({"predecessor": "rt.bst", "successor": "core.bst", "dependency_type": "runtime"})
+    (root / "run/graph.json").write_text(json.dumps(graph), encoding="utf-8")
+    trace = json.loads((root / "run/trace.json").read_text(encoding="utf-8"))
+    span = {"task_key": "rt.bst|BUILD|BUILD|0", "dur_us": seconds * S, "resources": ["PROCESS"]}
+    trace["spans"].append({**span, "ts_us": min(one["ts_us"] for one in trace["spans"])})
+    (root / "run/trace.json").write_text(json.dumps(trace), encoding="utf-8")
+    return str(root / "run")
+
+
+def test_where_the_baselines_differ_there_is_one_figure_and_a_place_for_the_edges(tmp_path, capsys):
+    """`correlate` replays 25.0 s against 43.2 s, `whatif` starts from 49.1 s: the same edges, two savings."""
+    run = _behind_a_runtime_dependency(tmp_path)
+    block = _say(capsys, "correlate", run, str(tmp_path / "plane2.json"))
+    assert "finishes in 25.0 s against 43.2 s" in block
+    assert "    The 18 edges are in --format json, under restructuring.\n" in block and "--drop-edge" not in block
+    edges, _ = _restructuring(capsys)
+    projected, said = _whatif(capsys, edges, run=run)
+    assert projected["baseline_makespan_us"] == 49_150_000 and "kept_elements_us" not in projected
+    assert "must still be built" not in said
+
+
+def test_a_dropped_runtime_edge_is_not_called_moved_to_runtime_depends(tmp_path, capsys):
+    builds = {"a.bst": (0, 10), "p.bst": (0, 1), "s.bst": (0, 1), "t.bst": (10, 1)}
+    run = _write_run(tmp_path, builds, [("s.bst", "t.bst"), ("a.bst", "t.bst")], runtime=[("p.bst", "s.bst")])
+    projected, said = _whatif(capsys, [("p.bst", "s.bst")], run=run)
+    assert projected["pruned"] == ["p.bst"] and "moved to runtime-depends" not in said
+
+
+def test_an_edge_another_dependency_still_needs_goes_on_gating(tmp_path, capsys):
+    """`q.bst` runtime-depends on `p.bst` and `s.bst` builds on both: dropping `p -> s` changes nothing."""
+    builds = {"p.bst": (0, 10), "q.bst": (0, 1), "s.bst": (10, 5), "t.bst": (15, 1)}
+    edges = [("p.bst", "s.bst"), ("q.bst", "s.bst"), ("s.bst", "t.bst")]
+    run = _write_run(tmp_path, builds, edges, runtime=[("p.bst", "q.bst")])
+    projected, _said = _whatif(capsys, [("p.bst", "s.bst")], run=run)
+    assert projected["makespan_after_us"] == projected["baseline_makespan_us"] == 16 * S
+
+
+def test_a_replay_that_ends_later_is_not_said_to_change_nothing(capsys):
+    projection = {"projected_us": 23 * S, "saving_us": 0, "replayed_baseline_us": 21 * S}
+    finding = {"edges": [["a.bst", "b.bst"]], "elements": ["a.bst", "b.bst"], "projection": projection}
+    coverage = {"joined_elements": 2, "plane1_elements": 2, "plane2_elements": 2, "plane1_only_with_impact": []}
+    text = format_correlation({"restructuring": [finding], "actionable": [], "coverage": coverage, "note": "-"})
+    assert "every element still built, finishes 2.0 s later, 23.0 s against 21.0 s — " in text
+    assert "changes nothing" not in text

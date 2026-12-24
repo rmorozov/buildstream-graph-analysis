@@ -3673,8 +3673,15 @@ def _restructuring_lines(result: dict) -> list[str]:
                 f"{qty.duration(projection['saving_us'])} less"
             )
         elif projection:
+            longer = projection.get("projected_us", 0) - projection.get("replayed_baseline_us", 0)
+            outcome = (
+                f"finishes {qty.duration(longer)} later, {qty.duration(projection['projected_us'])} against "
+                f"{qty.duration(projection['replayed_baseline_us'])}"
+                if longer > 0
+                else "changes nothing"
+            )
             lines.append(
-                f"    Replaying this run {without}, every element still built, changes nothing — "
+                f"    Replaying this run {without}, every element still built, {outcome} — "
                 f"the chain is not what binds here"
             )
         unpriced = priced is not None and finding['edges'] != priced and (projection or {}).get("saving_us")

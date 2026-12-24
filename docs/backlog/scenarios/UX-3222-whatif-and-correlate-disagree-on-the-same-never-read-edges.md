@@ -76,6 +76,8 @@ whatif:     Replayed makespan: 43.2 s -> 3.1 s (-92.7%); observed wall 46.1 s
 | `lib-f.bst app.bst` | 1 | "that element" |
 | `core.bst app.bst`, `lib-a.bst lib-b.bst` | 0 | none |
 | a successor with a build consumer (three-element run) | 1 | none |
+| `rt.bst` (25 s) a runtime dependency of `core.bst`: 49.1 s here, 43.2 s in `correlate` | 9 | none, and no step |
+| a dropped runtime edge | any | none |
 | a graph without Plane 2 | any | unchanged: the figure reads no Plane 2 |
 
 | mutation | reddened | run |
@@ -86,5 +88,22 @@ whatif:     Replayed makespan: 43.2 s -> 3.1 s (-92.7%); observed wall 46.1 s
 | `--element` fixes left out of the kept replay | the fixed case | 1 failed, 5 passed |
 
 Deviations: the line is withheld where this replay's own gating, each edge turned into a runtime edge, shows
-another figure — `correlate`'s replay does not hold a consumer of the successor behind the predecessor, so
-"moved to runtime-depends" would be false there. The recorded limit (runtime edges) falls under the same check.
+another baseline or figure than `correlate`'s, and for a dropped runtime edge. `correlate`'s replay waits on
+build edges alone: it holds no consumer of a successor behind the predecessor, and no runtime dependency.
+
+After the verifier's hold: the first guard compared the figure after the drop alone, so `rt.bst` gave one edge
+list two savings. A pair another dependency still needs now goes on gating (`q.bst` runtime-depends on `p.bst`,
+`s.bst` builds on both: dropping `p -> s` changes nothing). `correlate`'s block says `finishes N later` where
+its replay ends later, not `changes nothing`.
+
+A sweep of 16825 random graphs (2 to 7 elements, 1 to 3 builders) against a replay built apart from
+`edge_whatif` ends with no disagreement; its 400-seed form is
+`tests/unit/test_what_an_edge_drop_prints_holds_on_random_graphs.py`. Limit: on 1097 of 16281 blocks
+`correlate`'s own figure differs from a replay that waits on runtime dependencies too; no step is printed
+where `whatif`'s differs.
+
+| mutation | reddened |
+|---|---|
+| baseline not compared, for the kept line; for the step | 1 of 10; 1 of 118 |
+| runtime edge not excluded; still-gated pair removed; later said as nothing | 1 of 10 each |
+| `cli.py` not passing the priced edges | 1 of 128 |

@@ -397,6 +397,15 @@ def _probe_cache(opts: list[str], tool: str, kind: Optional[str] = None) -> Opti
     return os.path.join(os.path.dirname(path), f"{tool}_probe-{tag}.json")
 
 
+def _ninja_wrappers(context: dict) -> Optional[str]:
+    """UX-3361: the wrapper directory `kind_job_env` may count on for a ninja: under `replace` only the operator's is
+    mounted, and one with no `ninja` in it holds no tokens."""
+    override = context.get("wrapper_dir_override")
+    if override and context.get("wrapper_mode") == "replace" and not os.path.exists(os.path.join(override, "ninja")):
+        return None
+    return context.get("wrappers_dir")
+
+
 def _forced_auth(override: str, auth_value: str, ctx: dict) -> Optional[str]:
     """UX-879: `auth_value` narrowed by a matched per-element override
     instead of `_compiler_safe_makeflags` - `fd` keeps `auth_value` raw,
@@ -458,7 +467,7 @@ def sandbox_make_auth_style(
         element_kind,
         "fifo:sentinel",
         kind_probe.get("ninja_probe"),
-        kind_probe.get("wrappers_dir"),
+        _ninja_wrappers(kind_probe),
         kind_probe.get("jobs_present"),
     )
     makeflags_injected = any(var in AUTH_VARS for var, _ in pairs)
@@ -762,7 +771,7 @@ def _jobserver_injection(opts: list[str], binds: tuple, decision: str, pool: dic
         kind_context.get("element_kind"),
         auth_value,
         kind_context.get("ninja_probe"),
-        kind_context.get("wrappers_dir"),
+        _ninja_wrappers(kind_context),
         jobs_present=recipe_promise(opts),
     )
     ctx = {
@@ -1325,7 +1334,7 @@ def record_jobserver_decision(
                 element_kind,
                 "--jobserver-auth=0,0",
                 kind_context.get("ninja_probe"),
-                kind_context.get("wrappers_dir"),
+                _ninja_wrappers(kind_context),
                 jobs_present=recipe_promise(opts),
             )
         name, unresolved = element, False
@@ -2006,7 +2015,7 @@ def main() -> int:
             "real_bwrap": real_bwrap,
             "opts": opts_now,
             "ninja_probe": kind_context["ninja_probe"],
-            "wrappers_dir": kind_context["wrappers_dir"],
+            **{name: kind_context[name] for name in ("wrappers_dir", "wrapper_dir_override", "wrapper_mode")},
             "jobs_present": _setenv_value(opts_now, "JOBS") is not None,
         },
         pinned_now,

@@ -34,7 +34,9 @@ builds are the fake one's.
 - **Codex**: clean on two heads; on the third, clearing a linked run file removed what the link leads to. A breaker pass on
   the fix found two Highs of the same step, neither on main: it was rebuilt, and an extraction is now renamed into place.
   A pass on that found one Medium, fixed: `run/` was there before it was whole.
-- **CI**: one failure on the joined head was a race that main has too, `UX-3433`; forced on both trees, then fixed.
+- **CI**: one failure on the joined head was a race that main has too, `UX-3433`; forced on both trees, then fixed. On
+  `bc2203af5` two: a guard of the call's shape, now of what lands in the run directory; and a kill step slowed by the runner's
+  other processes, 0.02 s to 1.01 s under six churners on both trees, so the cell now sees its own alone.
 - **Mutations**: 91 of 91 red.
 
 ## Breaker Lows
@@ -48,6 +50,7 @@ builds are the fake one's.
 - low · `tools/bst_native_build_tracer.py` · ordering · two captures into one run directory mix their files (pre-existing), and one refused clears the other's · `two captures, one --run-dir`
 - low · `tools/bst_native_build_tracer.py` · unrun-mode · SIGKILL between the renames into a new run directory leaves some of the four there; pre-existing, wider · `kill -9 at the second rename`
 - low · `tools/bst_native_build_tracer.py` · failed-write · a refused extraction leaves the missing parents it made · `--run-dir a/b/run, no a`
+- low · `tools/process_tree.py` · ordering · the kill step looks again after any process of the machine died, so a busy host holds it up to its 5 s; pre-existing · `six loops of short-lived processes`
 - low · `bga/disclosure.py` · unrun-mode · the policy does not name `binary_cost.<element>.note`, so `disclosure.gaps` refuses the member; pre-existing · `an element whose binary_cost holds only a note`
 - low · `tools/bst_run_wrapped.py` · ordering · a Ctrl-C within PAIR_S of a SIGTERM absorbed as the grace runs out is dropped as its twin · `INT, lapse, TERM in the gap, INT 0.5 s later`
 

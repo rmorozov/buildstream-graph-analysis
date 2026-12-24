@@ -72,8 +72,10 @@ reference_parse_open_lines = _namespace["reference_parse_open_lines"]
 
 
 def _plain(parsed):
-    """The entries as the reference has them; the cuts it never counted are `test_a_torn_run_still_leaves_its_report`'s."""
-    kept = {e: {k: v for k, v in entry.items() if k not in ("cut", "unnamed_cuts")} for e, entry in parsed.items()}
+    """The entries as the reference has them; the cuts it never counted are `test_a_torn_run_still_leaves_its_report`'s,
+    and what a process did with a path is UX-1802's guard's."""
+    newer = ("cut", "unnamed_cuts", "linked", "ran", "unended")
+    kept = {e: {k: v for k, v in entry.items() if k not in newer} for e, entry in parsed.items()}
     return {element: {**entry, "paths": set(entry["paths"])} for element, entry in kept.items()}
 
 

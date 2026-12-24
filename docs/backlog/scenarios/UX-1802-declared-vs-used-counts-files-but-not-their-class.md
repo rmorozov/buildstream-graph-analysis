@@ -25,14 +25,15 @@ Path side: a `.so`, a `.a` and a file under bin, sbin or libexec is never interf
            header: a C or C++ header suffix anywhere, or any file under an `include` directory. Whoever opened
            them: a header copied is still a header read. A CMake package file is `other`.
 Process side: `OpensReader` already passes the START and END lines (`divert`). Per sandbox it keeps each pid's last
-           program and the pids with no END. A block's libraries join `linked` when its pid runs a linker (ld and its
+           program and the processes (pid and start) with no END. A block's libraries join `linked` when its pid runs a linker (ld and its
            bfd, gold, lld, mold spellings, a cross prefix, a version suffix, collect2). A first window's first path joins
            `ran` when it is under bin, sbin or libexec and its name holds the START's program (`cc` in `x86_64-…-gcc-13`).
 First opener: the hook writes a path once per sandbox (UX-1241), so a library that `install` or `strip` opened first and
            `ld` after reads `other`: `linked` and `run` are lower bounds, and the note says so.
-Doubts:    a START with no END (killed: its opens are lost); an opened path no dependency staged that has the name of a
-           library or program this one staged (an alias); an open under a directory fd while a directory above such a
-           file, or above any file that is not interface, was opened.
+Doubts:    a START with no END of the hook's own, or a kill the spine saw (its opens are lost); an opened path none of the
+           consumer's dependencies staged that has the name of a library or program this one staged, or that ends as the path of
+           any file it staged beside its interface (an alias); an open under a directory fd while a directory above
+           such a file, or its alias, was opened.
 Rejected:  a hook change that writes a library again for a linker (the hot path, for a figure no decision
            reads: a library in either class already blocks `interface_only`); `.so` by path alone (the copying consumer);
            joining START records from the fold (a second pass over what this pass already sees).
@@ -73,6 +74,20 @@ one read seen makes true; `interface_only` needs every read seen.
 | a nested pid namespace, whose ld was pid 2 | linked | accepted: moves a file among non-interface classes |
 | `ctypes.CDLL`, `test -f` | interface-only | accepted, and said in the report's note |
 
+The breaker's second pass, over the built code (11 findings, 4 High; two of the Highs and one Medium are the hook's, `UX-3290`'s):
+
+| Attack | Read as | Answer |
+|---|---|---|
+| a kill under `--trace-spine`, whose END is the kernel's | interface-only | only the hook's own END counts; a spine `exit=signal:` is a doubt, a fork child's too |
+| `tar -C lib/`, `grep -r x lib/`: a directory with a slash | interface-only | the reader drops it |
+| a killed process's pid used again in the sandbox | interface-only | a process is its pid and its start |
+| a merged-`/usr` alias of a data file or of a directory | interface-only | doubt: a path one staged path ends as |
+| an element the consumer does not depend on stages the alias | interface-only | only the consumer's own dependencies account for a path |
+| SIGKILL between a process's END and the block written right after it | interface-only | accepted: it had left `main` by itself, and the window is two writes |
+| `opendir`, or a link of another name, then `openat` under it | interface-only | open: `UX-3291` |
+| a fork child killed with no spine | interface-only | accepted: the log holds no sign of it |
+| a dependency only a killed process read | never read | on main too: `UX-3292` |
+
 ## Required Fix
 
 Per (consumer, dependency) publish opened-file counts by class: header, pkg-config, shared library linked, static library, executable run, other. A dependency whose opens are all header and pkg-config is marked interface-only. The class comes from the path and the opening process (a `.so` opened by `ld` is linked, an exec'd file is run), never from the path alone.
@@ -107,22 +122,25 @@ linker.bst {'header': 1, 'shared_library_linked': 1} False
 A START with no END is rare where nothing is killed: in the first 4,000,000 bytes of the raw log of the `captures/fdsdk-cold-latest` capture, 3,647
 STARTs leave 28 open, 27 of them in the last lines before the cut.
 
-### Mutations verified red and reverted (26)
+### Mutations verified red and reverted (34)
 
-| # | mutation | failed of 40 |
+| # | mutation | failed of 48 |
 |---|---|---|
 | M1 | a `.so` classed by path alone | 6 |
-| M2 | a pid not keyed on its sandbox | 1 |
-| M3 | a pid's first START kept | 1 |
-| M4 | a `.cmake` is interface | 1 |
-| M5 | any header is enough | 2 |
+| M2, M3 | a pid not keyed on its sandbox; its first START kept | 1 each |
+| M4, M5 | a `.cmake` is interface; any header is enough | 3; 2 |
 | M6, M7 | two sandboxes merge and lose `linked`; `ran` | 1; 5 |
 | M8..M11 | `ran` without the program's name; in any window; outside bin; with no START | 1 each |
 | M12, M13 | a library, a program under `include` is a header | 1 each |
-| M14..M16 | a killed process ignored; END ignored; another element's counted | 2; 17; 1 |
-| M17..M19 | an alias ignored; a sibling's library taken for one; a data file taken for one | 2; 1; 1 |
-| M20..M23 | a directory fd ignored; counted anywhere; a directory opened by name; a header's directory | 1 each |
+| M14..M16 | a killed process ignored; END ignored; another element's counted | 5; 26; 1 |
+| M17..M19 | an alias ignored; a sibling's library taken for one; a data file's name taken for one | 3; 1; 2 |
+| M20..M23 | a directory fd ignored; counted anywhere; a directory opened by name; a header's directory | 3; 2; 1; 1 |
 | M24..M26 | no linker version suffix; an archive counted as shared; no text line | 1 each |
+| M27..M29 | the spine's END taken for the hook's; its kill ignored; any END of its a kill | 1 each |
+| M30, M31 | a reused pid; one killed process counted twice | 1 each |
+| M32..M34 | a data file's alias ignored; a directory's; a stranger's staging accounts for a path | 1 each |
+
+The opens pass reads 400,000 processes of three paths in 5.1 s of CPU, 3.3 s before (`gen.py 400000 50`, a synthetic log of 50 sandboxes).
 
 ### Deviation from the Required Fix
 

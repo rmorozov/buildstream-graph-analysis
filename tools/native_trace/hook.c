@@ -613,18 +613,18 @@ int openat64(int dirfd, const char *path, int flags, ...) {
 /* UX-3290: glibc's stdio and its fortified opens reach the kernel without the PLT, so each public name is wrapped.
  * C++ streams, cmake, ninja, pkg-config and bfd's ld read through `fopen`. */
 #define FORWARD(result, failed, name, types, args, dirfd, path)                                                         \
+    static result(*g_real_##name) types = NULL;                                                                        \
     result name types {                                                                                                \
-        static result(*real) types = NULL;                                                                             \
-        if (real == NULL) {                                                                                            \
-            real = (result(*) types)resolve(#name);                                                                    \
-            if (real == NULL) {                                                                                        \
+        if (g_real_##name == NULL) {                                                                                   \
+            g_real_##name = (result(*) types)resolve(#name);                                                           \
+            if (g_real_##name == NULL) {                                                                               \
                 errno = ENOSYS;                                                                                        \
                 return failed;                                                                                         \
             }                                                                                                          \
         }                                                                                                              \
         place_window(CALLED_AT);                                                                                       \
         record_openat(dirfd, path, CALLED_AT);                                                                         \
-        return real args;                                                                                              \
+        return g_real_##name args;                                                                                     \
     }
 
 FORWARD(FILE *, NULL, fopen, (const char *path, const char *mode), (path, mode), AT_FDCWD, path)
@@ -635,6 +635,25 @@ FORWARD(int, -1, __open_2, (const char *path, int flags), (path, flags), AT_FDCW
 FORWARD(int, -1, __open64_2, (const char *path, int flags), (path, flags), AT_FDCWD, path)
 FORWARD(int, -1, __openat_2, (int dirfd, const char *path, int flags), (dirfd, path, flags), dirfd, path)
 FORWARD(int, -1, __openat64_2, (int dirfd, const char *path, int flags), (dirfd, path, flags), dirfd, path)
+
+/* Before the program's first thread: `dlsym` takes the loader's lock, which a `dlopen` holds while a constructor of its
+ * library may wait for a thread that opens a file, and it clears the program's pending `dlerror`. */
+static void resolve_opens(void) {
+    g_real_open = (open_fn)resolve("open");
+    g_real_open64 = (open_fn)resolve("open64");
+    g_real_openat = (openat_fn)resolve("openat");
+    g_real_openat64 = (openat_fn)resolve("openat64");
+#define RESOLVE(name) g_real_##name = (__typeof__(g_real_##name))resolve(#name)
+    RESOLVE(fopen);
+    RESOLVE(fopen64);
+    RESOLVE(freopen);
+    RESOLVE(freopen64);
+    RESOLVE(__open_2);
+    RESOLVE(__open64_2);
+    RESOLVE(__openat_2);
+    RESOLVE(__openat64_2);
+#undef RESOLVE
+}
 
 /* snprintf's `%s`, and `%d` `%u` `%x` with `0<width>` and `l`s: glibc's own takes 1.3 KiB of the program's stack (UX-3012). */
 __attribute__((format(__printf__, 3, 4))) static int put(char *out, size_t size, const char *f, ...) {
@@ -2066,6 +2085,7 @@ static int pidns_of(const struct window *w) {
 }
 
 __attribute__((constructor)) static void bst_trace_start(void) {
+    resolve_opens();
     g_trace_log = getenv("BST_TRACE_LOG");
     g_element = getenv("BST_TRACE_ELEMENT");
     g_invocation = getenv("BST_TRACE_INVOCATION");

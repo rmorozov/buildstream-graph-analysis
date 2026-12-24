@@ -30,7 +30,7 @@ fortified opens with and without a directory fd, a real link without the plugin,
 ## Required Fix
 
 Record the path of each of those calls as `open`'s is, then forward to glibc's own. Collapse an absolute path as the hook collapses a
-relative one, in the reader, so a stored log reads right too.
+relative one, in the reader, so a stored log reads right too. Resolve every wrapped name before the program runs.
 
 ## Out of Scope
 
@@ -57,14 +57,26 @@ gcc -fno-use-linker-plugin main.c -lfoo  foo.h libfoo.so
 Eight names are wrapped by one macro, each forwarding to glibc's own; a missing one leaves `ENOSYS`, as `open`'s wrapper does. Stored logs
 gain the collapse and cannot gain the opens.
 
-### Mutations verified red and reverted (11)
+The breaker's pass over the first build found that a wrapper's first call asked `dlsym`, which takes the loader's lock: a library whose
+constructor waits for a thread that opens a file hung in `dlopen`, with `--trace-opens` off too, and a pending `dlerror` was cleared. `open` did
+both on main. The constructor resolves all twelve names now, before the program has a thread:
 
-| # | mutation | failed of 3 |
+```text
+$ LD_PRELOAD=hook.so BST_TRACE_LOG=x timeout 5 ./host ./plugin.so   (its thread calls fopen; open)
+main b52d00810      loaded, rc 0; hung, rc 124
+first build         hung, rc 124; hung, rc 124
+this                loaded, rc 0; loaded, rc 0
+```
+
+### Mutations verified red and reverted (15)
+
+| # | mutation | failed |
 |---|---|---|
 | M1..M8 | one wrapper removed: `fopen`, `fopen64`, `freopen`, `freopen64`, `__open_2`, `__open64_2`, `__openat_2`, `__openat64_2` | 1, 2, 1, 1, 1, 1, 1, 1 |
 | M9 | the directory fd ignored | 1 |
 | M10 | no collapse | 2 |
-| M11 | two leading slashes kept, as `normpath` keeps them | 1 |
+| M11, M12 | two leading slashes kept, as `normpath` keeps them; a trailing one | 1; 1 |
+| M13..M15 | nothing resolved in the constructor; not `open`; not `fopen` | 2; 2; 2 |
 
 ### Deviation from the Required Fix
 

@@ -102,9 +102,58 @@ def test_a_library_ld_reads_without_its_plugin_is_used(hook, tmp_path):
 
 
 def test_an_absolute_path_is_collapsed_as_a_relative_one_is():
-    spelled = ["/usr/lib/gcc/x/13/../../../x/libc.so", "/usr//include/./a.h", "//etc/hosts", "/a/.config/b", "/"]
+    spelled = [
+        "/usr/lib/gcc/x/13/../../../x/libc.so",
+        "/usr//include/./a.h",
+        "//etc/hosts",
+        "/a/.config/b",
+        "/usr/lib/",
+        "/",
+    ]
     log = [f"OPENS pid=1 element=a.bst inv=1 unique={len(spelled) + 1} dropped=0\n"]
     log += [f"{path}\n" for path in [*spelled, "/usr/include/a.h"]]
     paths = tracer.parse_open_lines(iter(log))["a.bst"]["paths"]
-    assert sorted(paths) == ["/", "/a/.config/b", "/etc/hosts", "/usr/include/a.h", "/usr/lib/x/libc.so"]
-    assert len(paths) == 5
+    assert sorted(paths) == ["/", "/a/.config/b", "/etc/hosts", "/usr/include/a.h", "/usr/lib", "/usr/lib/x/libc.so"]
+    assert len(paths) == 6
+
+
+PLUGIN = r"""
+#include <pthread.h>
+#include <stdio.h>
+#include <fcntl.h>
+#include <unistd.h>
+static void *reads(void *unused) {
+    FILE *f = fopen("/dev/null", "r");
+    return f != NULL && open("/dev/null", O_RDONLY) >= 0 ? unused : NULL;
+}
+__attribute__((constructor)) static void loaded(void) {
+    pthread_t t;
+    pthread_create(&t, NULL, reads, NULL);
+    pthread_join(t, NULL);
+}
+"""
+HOST = r"""
+#include <dlfcn.h>
+#include <stdio.h>
+int main(int argc, char **argv) {
+    dlopen("/nonexistent/lib.so", RTLD_NOW);
+    FILE *f = fopen(argv[1], "r");
+    const char *pending = dlerror();
+    puts(f != NULL && pending != NULL ? "pending" : "cleared");
+    puts(argc == 2 && dlopen(argv[1], RTLD_NOW) != NULL ? "loaded" : "refused");
+    return 0;
+}
+"""
+
+
+@pytest.mark.parametrize("opens", ["1", ""], ids=["opens-on", "opens-off"])
+def test_the_hook_takes_no_loader_lock_at_a_programs_open(hook, tmp_path, opens):
+    """`dlopen` holds the loader's lock while a constructor waits for its thread, and `dlsym` would take it there."""
+    (tmp_path / "plugin.c").write_text(PLUGIN)
+    (tmp_path / "host.c").write_text(HOST)
+    subprocess.run([CC, "-shared", "-fPIC", "-pthread", "-o", "plugin.so", "plugin.c"], cwd=tmp_path, check=True)
+    subprocess.run([CC, "-pthread", "-o", "host", "host.c", "-ldl"], cwd=tmp_path, check=True)
+    env = dict(os.environ, LD_PRELOAD=str(hook), BST_TRACE_LOG=str(tmp_path / "log"), BST_TRACE_OPENS=opens)
+    argv = [str(tmp_path / "host"), str(tmp_path / "plugin.so")]
+    done = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=20)
+    assert done.stdout.split() == ["pending", "loaded"], (done.stdout, done.stderr)

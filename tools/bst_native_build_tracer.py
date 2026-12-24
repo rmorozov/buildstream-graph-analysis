@@ -4385,15 +4385,15 @@ class _PathTable:
         return cached[1]
 
 
-#: UX-1802: a START or END line's pid, element, sandbox and command.
-_IMAGE_RE = re.compile(r"(START|END) pid=(\d+) .*?element=(\S+)(?: inv=(\S+))?.*? cmd=(.*)", re.DOTALL)
+#: UX-1802: whose line it is.
+_IMAGE_RE = re.compile(r"(START|END) pid=(\d+) (?:ppid=\S+ ts=\S+ )?element=(\S+)(?: inv=(\S+))?")
 _LINKER_RE = re.compile(r"(?:.*-)?(?:ld(?:\.\w+)?|collect2|lld|mold|gold)(?:-[\d.]+)?$")
 _LIBRARY_RE = re.compile(r"\.(?:so(?:\.\d[\w.]*)?|a)$")
 
 
 def _collapsed(path: str) -> str:
     """`path` as `list-contents` spells it (UX-3290): gcc's own library directories are spelled through `..`."""
-    if "/." not in path and "//" not in path:
+    if "/." not in path and "//" not in path and path[-1:] != "/":
         return path
     return "/" + posixpath.normpath(path).lstrip("/")
 
@@ -4420,8 +4420,8 @@ class OpensReader:
         # for a kill to cut, so the disk was full and a block written then left nothing; and the log's last block.
         self.unnamed_cuts = 0
         self._ended = False
-        #: UX-1802: per (element, invocation), each pid's program, and the pids with a START and no END.
-        self._images: dict[tuple[str, Optional[str]], tuple[dict[str, str], set[str]]] = {}
+        #: UX-1802: per (element, invocation), each pid's program, and the processes with a START and no END.
+        self._images: dict[tuple[str, Optional[str]], tuple[dict[str, str], set[tuple]]] = {}
         self._claims: Optional[tuple[str, str]] = (
             None  # what this block's next path can prove: ("linked"|"ran", program)
         )
@@ -4520,18 +4520,28 @@ class OpensReader:
         self._cut(self._block_of(*named.groups()) if named else {"cut": 0})
 
     def _image(self, raw: str) -> None:
-        """A START names the program its pid runs from here on; an END says its opens were written."""
+        """A START names the program its pid runs from here on; the hook's own END says the process left by itself.
+
+        The spine's END is the kernel's, and says nothing of what the hook wrote; its `exit=signal:` is a kill."""
         match = _IMAGE_RE.match(raw)
         if match is None:
             return
-        event, pid, element, invocation, command = match.groups()
-        programs, running = self._images.setdefault((element, invocation), ({}, set()))
-        if event == "END":
-            running.discard(pid)
+        event, pid, element, invocation = match.groups()
+        command = raw.find(" cmd=", match.end())
+        spine = raw.endswith(" src=spine", 0, command)
+        if spine and raw.find(" exit=signal:", match.end(), command) < 0:
             return
-        running.add(pid)
-        words = command.split(None, 1)
-        programs[pid] = sys.intern(posixpath.basename(words[0])) if words else ""
+        programs, running = self._images.setdefault((element, invocation), ({}, set()))
+        started = -1 if spine else raw.find(" start=", match.end(), command)
+        # an exec keeps its start, a reused pid does not
+        process = (pid, raw[started + 7 : raw.find(" ", started + 7)] if started >= 0 else None)
+        if event == "END" and not spine:
+            running.discard(process)
+            return
+        running.add(process)
+        if not spine:
+            words = raw[command + 5 : command + 4096].split(None, 1) if command >= 0 else ()
+            programs[pid] = sys.intern(posixpath.basename(words[0])) if words else ""
 
     def _add(self, paths: list[str]) -> None:
         ids = self.table.ids
@@ -4612,7 +4622,7 @@ class OpensReader:
         for (element, invocation), (_programs, running) in self._images.items():
             if invocation and invocation != "none":
                 element = open_element_overrides.get(invocation, element)
-            unended[element] = unended.get(element, 0) + len(running)
+            unended[element] = unended.get(element, 0) + len({pid for pid, _start in running})
         self._images.clear()
         for (element, invocation), part in self._keys.items():
             # UX-56: when the element name collapsed, the sandbox id is
@@ -8952,29 +8962,48 @@ def _classes_of(touched: set[str], observed: dict) -> dict[str, int]:
     return counts
 
 
-def _why_not_interface_only(observed: dict, staged: set[str], strays: Callable[[], set[str]]) -> Optional[str]:
+def _implementation_of(staged: set[str]) -> tuple[set[str], set[str], set[str]]:
+    """What a dependency staged beside its interface: its libraries' and programs' names, each such file as an
+    alias of its directory spells it, and the directories above them, both ways."""
+    rest = {path for path in staged if _interface_class(path) is None}
+    programs = {posixpath.basename(path) for path in rest if _LIBRARY_RE.search(path) or _in_an_executable_dir(path)}
+    above = {parent for path in rest for parent in _parents(path)}
+    return programs, _tails(rest) - staged, above | _tails(above)
+
+
+def _why_not_interface_only(observed: dict, implementation: tuple, strays: Callable[[], set[str]]) -> Optional[str]:
     """Why reads this capture could not name may include more than the interface, or None.
 
     `used` needs one read seen; "nothing else was read" needs all of them (UX-1802's `## Attacks`)."""
     if observed.get("unended"):
-        return f"{plural(observed['unended'], 'process', 'processes')} of this element ended without writing what it opened"
-    rest = {path for path in staged if _LIBRARY_RE.search(path) or _in_an_executable_dir(path)}
-    if alias := {posixpath.basename(path) for path in rest} & strays():
+        return (
+            f"{plural(observed['unended'], 'process', 'processes')} of this element ended without saying what it opened"
+        )
+    programs, aliases, directories = implementation
+    if alias := programs & strays():
         return f"a file named {min(alias)} was opened under a path no dependency staged"
-    if observed.get("dirfd") and any(parent in observed["paths"] for parent in _parents(staged)):
+    if alias := aliases & observed["paths"]:
+        return f"{min(alias)} was opened, and this dependency staged a file whose path ends so"
+    if observed.get("dirfd") and directories & observed["paths"]:
         return f"{plural(observed['dirfd'], 'open')} under a directory of this dependency could not be named"
     return None
 
 
-def _parents(staged: set[str]) -> set[str]:
-    """Every directory above a staged file that is not a header or a `.pc`."""
-    above: set[str] = set()
-    for path in staged:
-        if _interface_class(path) is None:
-            while path not in above and path != "/":
-                path = posixpath.dirname(path)
-                above.add(path)
-    return above
+def _strays(opened, staged: list) -> set[str]:
+    """The names of the files opened that none of this consumer's own dependencies staged."""
+    known: set[str] = set().union(*staged)
+    return {posixpath.basename(path) for path in opened if path not in known}
+
+
+def _parents(path: str) -> Iterable[str]:
+    while path != "/":
+        path = posixpath.dirname(path)
+        yield path
+
+
+def _tails(paths: set[str]) -> set[str]:
+    """`/lib/x` of `/usr/lib/x`: each path as an alias of one of its leading directories spells it."""
+    return {path[at:] for path in paths for at in range(1, len(path)) if path[at] == "/"}
 
 
 def compute_element_opens_coverage(records: list[dict]) -> dict[str, dict]:
@@ -9086,7 +9115,8 @@ def compute_declared_vs_used(
     aggregating: list[dict] = []
     uncovered: list[dict] = []
     skipped: list[dict] = []
-    known = functools.cache(lambda: frozenset().union(*filter(None, artifact_contents.values())))
+
+    implementation = functools.cache(lambda dep: _implementation_of(artifact_contents[dep]))
 
     for element, deps in sorted(declared_deps.items()):
         observed = opens_by_element.get(element)
@@ -9156,7 +9186,7 @@ def compute_declared_vs_used(
             continue
 
         opened = observed["paths"]
-        strays = functools.cache(lambda opened=opened: {posixpath.basename(p) for p in opened if p not in known()})
+        strays = functools.cache(functools.partial(_strays, opened, [artifact_contents.get(dep) or () for dep in deps]))
         for dep in sorted(deps):
             staged = artifact_contents.get(dep)
             if not staged:
@@ -9182,7 +9212,7 @@ def compute_declared_vs_used(
             if touched:
                 record["opened_by_class"] = classes = _classes_of(touched, observed)
                 interface = classes["header"] + classes["pkg_config"] == len(touched)
-                doubt = _why_not_interface_only(observed, staged, strays) if interface else None
+                doubt = _why_not_interface_only(observed, implementation(dep), strays) if interface else None
                 record["interface_only"] = interface and doubt is None
                 if doubt:
                     record["interface_doubt"] = doubt

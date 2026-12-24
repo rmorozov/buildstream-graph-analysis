@@ -53,13 +53,19 @@ def _ran(pid, command, *paths, inv="1", **more):
     return _start(pid, command, inv) + _end(pid, command, inv) + _block(pid, *paths, inv=inv, **more)
 
 
-def _verdict(log, staged=STAGED, overrides=None, contents=None):
+def _spine(event, pid, command, ending=""):
+    """The kernel's own record of the same process, as `--trace-spine` adds it."""
+    return f"{event} pid={pid} ppid=1 ts=1.000000000 element=app.bst inv=1 {ending}src=spine cmd={command}\n"
+
+
+def _verdict(log, staged=STAGED, overrides=None, contents=None, declared=("foo.bst",)):
     opens = tracer.parse_open_lines(log.splitlines(keepends=True), overrides)
-    return tracer.compute_declared_vs_used(opens, {"app.bst": ["foo.bst"]}, {"foo.bst": staged, **(contents or {})})
+    contents = {"foo.bst": staged, **(contents or {})}
+    return tracer.compute_declared_vs_used(opens, {"app.bst": list(declared)}, contents)
 
 
 def _row(log, **more):
-    (row,) = _verdict(log, **more)["used"]
+    (row,) = [row for row in _verdict(log, **more)["used"] if row["dependency"] == "foo.bst"]
     return {k: v for k, v in row["opened_by_class"].items() if v}, row["interface_only"], row.get("interface_doubt")
 
 
@@ -158,16 +164,46 @@ def test_two_sandboxes_of_one_element_add_up():
 @pytest.mark.parametrize(
     ("log", "doubt"),
     [
-        (HEADER + _start(4, "sh -c 'exec 3<lib'"), "1 process of this element ended without writing what it opened"),
-        (HEADER + _start(4, "gdbus", inv="2"), "1 process of this element ended without writing what it opened"),
+        (HEADER + _start(4, "sh -c 'exec 3<lib'"), "1 process of this element ended without saying what it opened"),
+        (HEADER + _start(4, "gdbus", inv="2"), "1 process of this element ended without saying what it opened"),
         (HEADER + _ran(4, "cp", "/x/cp", "/lib/libfoo.so"), "a file named libfoo.so was opened under a path"),
         (HEADER + _ran(4, "footool", "/bin/footool"), "a file named footool was opened under a path"),
+        (HEADER + _ran(4, "cat", "/x/cat", "/lib/cmake/foo-config.cmake"), "/lib/cmake/foo-config.cmake was opened"),
         (HEADER + _ran(4, "tar c", "/x/tar", "/usr/lib", dirfd=2), "2 opens under a directory of this dependency"),
+        (HEADER + _ran(4, "tar c", "/x/tar", "/usr/lib/", dirfd=2), "2 opens under a directory of this dependency"),
+        (HEADER + _ran(4, "tar c", "/x/tar", "/lib", dirfd=2), "2 opens under a directory of this dependency"),
+        # the spine's END is the kernel's; the hook of a killed process wrote none
+        (
+            HEADER + _start(4, "sh c") + _spine("START", 4, "sh c") + _spine("END", 4, "sh c", "exit=signal:9 "),
+            "1 process of this element",
+        ),
+        # a killed fork child has no START of the hook's
+        (HEADER + _spine("END", 9, "sh c", "exit=signal:9 "), "1 process of this element"),
+        # the killed process's pid, used again
+        (
+            HEADER + _start(4, "sh c").replace("start=1", "start=7") + _ran(4, "true", "/x/true"),
+            "1 process of this element",
+        ),
+        # another element stages the path, but not for this consumer
+        (HEADER + _ran(4, "cat", "/x/cat", "/opt/libfoo.so"), "a file named libfoo.so was opened under a path"),
     ],
-    ids=["killed", "killed-in-a-sandbox-of-its-own", "aliased-library", "aliased-program", "directory-fd"],
+    ids=[
+        "killed",
+        "killed-in-a-sandbox-of-its-own",
+        "aliased-library",
+        "aliased-program",
+        "aliased-data",
+        "directory-fd",
+        "directory-with-a-slash",
+        "aliased-directory",
+        "killed-under-the-spine",
+        "killed-fork-child-under-the-spine",
+        "killed-and-its-pid-used-again",
+        "a-strangers-library",
+    ],
 )
 def test_a_read_the_capture_could_not_name_withholds_interface_only(log, doubt):
-    classes, interface_only, said = _row(log)
+    classes, interface_only, said = _row(log, contents={"stranger.bst": {"/opt/libfoo.so"}})
     assert (classes, interface_only) == ({"header": 1}, False)
     assert said.startswith(doubt)
 
@@ -182,6 +218,7 @@ def test_a_read_the_capture_could_not_name_withholds_interface_only(log, doubt):
         HEADER + _ran(4, "cat", "/x/cat", "/opt/libfoo.so"),  # staged by another element, so accounted for
         HEADER + _ran(4, "cat", "/x/cat", "/build/foo-config.cmake"),
         HEADER + _start(4, "sleep 9", element="other.bst"),
+        HEADER + _spine("START", 4, "static") + _spine("END", 4, "static", "exit=1 "),
     ],
     ids=[
         "exec",
@@ -191,10 +228,12 @@ def test_a_read_the_capture_could_not_name_withholds_interface_only(log, doubt):
         "a-siblings-library",
         "its-own-data",
         "not-its-own",
+        "a-static-process-under-the-spine",
     ],
 )
 def test_a_read_that_is_accounted_for_does_not(log):
-    assert _row(log, contents={"sibling.bst": {"/opt/libfoo.so"}, "unread.bst": None}) == ({"header": 1}, True, None)
+    contents = {"sibling.bst": {"/opt/libfoo.so"}, "unread.bst": None}
+    assert _row(log, contents=contents, declared=("foo.bst", *contents)) == ({"header": 1}, True, None)
 
 
 def test_the_text_report_counts_the_interface_only_edges():

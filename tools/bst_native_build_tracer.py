@@ -3068,9 +3068,11 @@ def _own_samples(rows: list, windows: dict) -> list:
     return out
 
 
-def _name_the_split(rows: list, windows: dict, resolved: Optional[dict], elements: set) -> tuple[Optional[dict], dict]:
+def _name_the_split(
+    rows: list, windows: dict, resolved: Optional[dict], sole: Optional[set]
+) -> tuple[Optional[dict], dict]:
     """UX-3200: `(resolved, {sandbox: [(since, row, element or None)]})` for the sandboxes `split_shared_pids` told apart.
-    One its commands and project do not name is its `dir_tag`'s, when that is an element of the run."""
+    One its commands and project do not name is its `dir_tag`'s, when that is in `sole`, or the run's elements are not known."""
     if not windows:
         return resolved, {}
     named, found = dict(resolved or {}), {}
@@ -3078,7 +3080,7 @@ def _name_the_split(rows: list, windows: dict, resolved: Optional[dict], element
         own, tag = str(row.get("invocation_id")), row.get("dir_tag")
         if own.partition(".")[0] not in windows or row.get("started_monotonic") is None:
             continue
-        if own not in named and tag and (not elements or tag in elements):
+        if own not in named and tag and (sole is None or tag in sole):
             named[own] = tag
         found[own] = [(row["started_monotonic"], row, named.get(own))]
     return named, found
@@ -3097,7 +3099,7 @@ def _reused_shim_pids(rows: list, spans: list, logs, element_projects) -> dict:
     """UX-1973: `{shim pid: the one element all its rows name, or None}` for the pids several sandboxes had and no clock
     tells apart. A row is named by its own commands or its project; by timing never, for the pid's duration is both
     sandboxes'."""
-    count = Counter(str(row.get("invocation_id")) for row in rows)
+    count = Counter(str(row["invocation_id"]) for row in rows if row.get("invocation_id") is not None)
     shared = [row for row in rows if count[str(row.get("invocation_id"))] > 1]
     if not shared:
         return {}
@@ -3144,8 +3146,12 @@ def _could_be(row: dict, spans: list, logs) -> set:
 
 
 def _doubt_the_opens(opens_by_element: dict, nameless: list, spans: list, logs) -> None:
-    """UX-3088: an element that may own a sandbox no name was found for has reads that stand under none."""
-    for element in set().union(*(_could_be(row, spans, logs) for row in nameless)) & set(opens_by_element):
+    """UX-3088: an element that may own a sandbox no name was found for has reads that stand under none.
+    With no Plane 1 to say when each was built, that is any of them."""
+    doubted = (
+        set().union(*(_could_be(row, spans, logs) for row in nameless)) if spans or not nameless else opens_by_element
+    )
+    for element in set(doubted) & set(opens_by_element):
         opens_by_element[element]["nameless"] = True
 
 
@@ -11727,12 +11733,12 @@ def _summarize_records(
     elements = {span["element"] for span in spans} | set(element_projects or ())
     shared = _reused_shim_pids(rows, spans, logs, element_projects)
     resolved = _without_the_shared(resolved, shared)
-    resolved, reused = _name_the_split(rows, windows, resolved, elements)
+    tags = Counter(element.rsplit(":", 1)[-1] for element in elements)
+    sole = {element for element in elements if tags[element] == 1}  # a tag a junction's element shares is neither's
+    resolved, reused = _name_the_split(rows, windows, resolved, sole if elements else None)
     nameless = [row for found in reused.values() for _since, row, element in found if not element]
     clockless = [row for row in rows if shared.get(str(row.get("invocation_id")), "") is None]
-    tags = Counter(element.rsplit(":", 1)[-1] for element in elements)
-    # else its records carry the name; one a junction's element shares is neither's
-    nameless += [row for row in clockless if row.get("dir_tag") not in elements or tags[row["dir_tag"]] > 1]
+    nameless += [row for row in clockless if row.get("dir_tag") not in sole]  # else its records carry the name
 
     # UX-297: fold the records into the aggregates and drop each one as
     # it is folded, rather than holding the whole list through ten

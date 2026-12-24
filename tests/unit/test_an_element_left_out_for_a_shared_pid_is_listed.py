@@ -98,6 +98,26 @@ def test_a_tag_that_a_junctions_element_has_too_names_neither(tmp_path, monkeypa
     assert "the same process id" in uncovered["j.bst:a.bst"]
 
 
+def test_that_tag_names_neither_with_a_clock_too(tmp_path, monkeypatch):
+    spans = tracer.build_spans_from_wrapped_log
+    twin = lambda path: [*spans(path), {**spans(path)[0], "element": "j.bst:a.bst"}]
+    monkeypatch.setattr(tracer, "build_spans_from_wrapped_log", twin)
+    bare = lambda n, row: {key: value for key, value in row.items() if n or key != "commands_digest"}
+    _judged, uncovered = _verdict(tmp_path, monkeypatch, change=bare, tags=OWN)
+    assert "the same process id" in uncovered["a.bst"] and "the same process id" in uncovered["j.bst:a.bst"]
+
+
+def test_with_no_plane_1_every_element_may_own_it(tmp_path, monkeypatch):
+    trace, named = _capture(tmp_path / "x", 2, True, change=_clockless)
+    alone = {key: value for key, value in named.items() if key not in ("plane1_log_path", "element_logs_dir")}
+    judged, uncovered = _verdict_of(tmp_path, monkeypatch, trace, alone)
+    assert not judged and set(uncovered) == {ROOT}
+
+
+def test_rows_with_no_id_are_no_reused_pid():
+    assert tracer._reused_shim_pids([{"invocation_id": None}, {}], [], None, None) == {}
+
+
 def test_an_element_whose_whole_log_ran_no_commands_is_not_listed(tmp_path, monkeypatch):
     whole = overlap._element_log
     ran_none = "[--:--:--] START   [0000abcd] a.bst: Build\n[00:00:06] SUCCESS [0000abcd] a.bst: Build\n"

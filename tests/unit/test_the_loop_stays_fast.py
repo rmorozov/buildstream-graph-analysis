@@ -232,7 +232,8 @@ class TestTheSelectorStillSelects:
     # Round 267's advice guard runs the CLI: max 257 over 1188; round 268's three guards: 258 over 1194.
     # `UX-3041` adds one more: max 265 over 1234.
     # `UX-3042` and `UX-3271` add one each: max 267 over 1237.
-    CEILING = {"median": 48, "p90": 80, "max": 267}
+    # Round 295's shim guards add one: max 268 over 1241.
+    CEILING = {"median": 48, "p90": 80, "max": 268}
     POPULATION_FLOOR = 60
     #: `UX-645`: **13 census + 14 of your own**. The census floor is
     #: inside this bound because those files run - the figure is what

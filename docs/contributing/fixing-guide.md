@@ -691,6 +691,7 @@ tests/browser.py           what drives it from a test; every geometric claim goe
 tests/pages.py             the exported page every browser guard measures - the *snapshot* is copied, not the run (UX-359)
 tests/trace_processor.py   the one gate for the optional Perfetto reader, and its skip reason (UX-321)
 tests/jobserver_peak.py    the jobserver guards' meter: fake tools' widths summed over time, and the pinned clients (UX-1480)
+tests/shim_stand_in.py     the bwrap shim over a stand-in bwrap: a real tool under its auth where the host has no bwrap (UX-3064)
 tests/dtlto_arms.py       off / pin / dtlto read on one ThinLTO link beside burners; a reading, not a test
 tests/dtlto_cache_arms.py persisted vs per-link ThinLTO cache on a DTLTO relink; a reading, not a test
 tests/jobserver_harness.py the pool's real actors, one syscall site at a time, under seeded faults

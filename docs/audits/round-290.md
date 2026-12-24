@@ -34,6 +34,8 @@ What the lanes were held for, and what became of it:
   told of the stop, asked its question of nobody, and left nine processes stopped for ever. Two Mediums, in 511 as well: a build counted as
   ended with its last output unread, and a script's next step stopped. All three are answered in 511's head. Three Lows, one gone with the cut.
 - **Architecture review 65**: the 26 rows closed since review 64, eight stale statements fixed and one added.
+- **Architecture review 66**: the 21 rows closed since review 65, six stale statements fixed and one added. It rides in round 299's
+  pull request, whose eight closes pass the bound of 25.
 - **Mutations**: 4 of 4 red (`UX-3331`, `UX-3333`).
 
 ## Breaker Lows
@@ -47,4 +49,5 @@ What the lanes were held for, and what became of it:
 |---|---|---|---|---|---|---|---|---|
 | breaker | opus-5-6 | high | UX-3081 | 507 and 511 joined: a High, two Mediums and three Lows, all but one Low in 511 | 224k | 52 | 33.4 m | $3.14 |
 | general-purpose | sonnet-5-6 | unknown | UX-3340 | review 65: eight statements fixed, one added | 273k | 43 | 3.9 m | $1.38 |
+| general-purpose | sonnet-5-6 | unknown | UX-3064 | review 66: six statements fixed, one added | 226k | 46 | 2.6 m | $1.06 |
 | session | opus-5-6 | unknown | UX-3331 | nine pull requests landed, three rows filed, two closed; read at 09:00Z | 411k | 236 | 184.9 m | $10.89 |

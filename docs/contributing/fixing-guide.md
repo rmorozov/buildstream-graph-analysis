@@ -644,7 +644,8 @@ A citation is closed or marked (open).
 .github/workflows/quality.yml               PR+weekly - eslint, codeql,
                                              pip-audit, sizes (UX-698/699/787)
 .github/workflows/mutation.yml              weekly + dispatch - mutmut over
-                                             the touched modules (UX-703), over
+                                             the touched modules and those the
+                                             last run left (UX-703), over
                                              several runners, each inside its
                                              own budget (UX-3140)
 .github/workflows/real-project-capture.yml  weekly + monthly + dispatch -

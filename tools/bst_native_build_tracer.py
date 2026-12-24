@@ -9325,7 +9325,7 @@ def compute_declared_vs_used(
             "having unused dependencies. A binary a process ran counts as "
             "read; a dependency staging executables that nobody opened or ran "
             "is skipped, since a stat/access probe is not recorded. A relative open is joined "
-            "against its opener's cwd and matched like an absolute one, but "
+            "against its opener's cwd, or the directory it was opened under, and matched like an absolute one, but "
             "a path reached under another spelling - a symlink alias - is "
             "not matched, since the join is lexical and never resolves one. A "
             "dependency that an include or an option adds is not compared. "
@@ -11629,8 +11629,8 @@ def _summarize_records(
             "windows": entry["windows"],
             # UX-1611: blocks short of their paths; absent when none was.
             **({"cut": entry["cut"]} if entry["cut"] else {}),
-            # UX-865: relative opens joined against a cwd, and
-            # opens under a non-cwd dirfd counted but not resolved.
+            # UX-865, UX-3291: relative opens joined against a cwd or a
+            # directory fd's name, and those whose fd had no name.
             "relative": entry["relative"],
             "dirfd": entry["dirfd"],
         }

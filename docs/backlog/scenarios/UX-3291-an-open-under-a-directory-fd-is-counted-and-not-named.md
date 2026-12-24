@@ -17,6 +17,31 @@ $ tar -C lib_alias libfoo.so     (lib_alias -> lib): interface_only true, dirfd=
 In the first 4,000,000 bytes of the `captures/fdsdk-cold-latest` raw log, 4 of 8 sandboxes hold such opens, 86 in all, so refusing every element
 with one would refuse half.
 
+## Decision
+
+Route:     a relative open under a directory fd is joined to `readlinkat("/proc/thread-self/fd/N")`, by the code and the guard `UX-3011` gave the cwd's `getcwd`; it adds to `relative`, and to `dirfd` where no name is had
+Rejected:  remembering what each directory fd was opened as: `opendir`, `dup`, a fork and a passed fd all miss the table
+Rejected:  counting a failure in `dropped`: one deleted directory would refuse the whole element
+Files:     tools/native_trace/hook.c, tests/unit/test_an_open_under_a_directory_fd_is_named.py, and the two tests that held the count
+Size:      about 30 lines
+Guard:     `open`, `opendir`, a link and `..`; a deleted directory, a refused and a trapped call, a thread with its own table
+Mutation:  the fd ignored; `self` for `thread-self`; ` (deleted)` kept; the handler's answer believed
+Class:     product
+Invariant: a name is recorded only as the kernel gave it; what has none is counted, once
+Proof:     "is this the directory of the open": the kernel's name of the very descriptor, asked before the call; another thread's `dup2` or rename between the two is the one thing that changes it
+Residual:  a descriptor from outside the root (a chroot's, a detached mount's) is named from its own root; `readlinkat` is a call at an open where there was none, named by `bga doctor`
+
+## Attacks
+
+Breaker design pass (opus, 2026-12-24) on a prototype, with both other rows of the round, **new Highs: 1**. None here; "A:" is the answer.
+
+1. Medium · identity · new · A directory on a mount that `umount2(MNT_DETACH)` or `open_tree` took off the tree reads as a path from that mount's root, with no mark. A: a residual: it takes `CAP_SYS_ADMIN`, and telling it apart takes two more calls at each such open.
+2. Low · identity · new · A name under a regular file's descriptor fails with ENOTDIR and is recorded. A: as an open of a name that is not there is, on main.
+3. Low · scale · new · The log grows by some 120 bytes for each directory `rm -r` walks, so a `ulimit -f` cuts it sooner. A: the paths are the point; the cut is said.
+4. A handler that jumps out of the trapped `readlinkat` loses the opens it jumped over. A: the new call, which `bga doctor` names.
+
+An open under a directory fd takes about 1 µs more: `tar -x` of 20,000 files 135 to 158 ms (least of 8), `rm -r` of 30,000 names 498 to 538 ms.
+
 ## Decomposition
 
 Surfaces: `record_openat`, `read_cwd` and `record_joined` in `tools/native_trace/hook.c`; the `dirfd=` count. Input classes: a directory fd of `open`, of `opendir`, a link, a deleted directory, a filter that refuses `readlink`.

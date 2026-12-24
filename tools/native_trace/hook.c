@@ -201,6 +201,7 @@ static void write_block(struct window *w, char *lines, size_t used, char *at);
 static void write_alone(struct window *w, unsigned long h, const char *path, size_t len, char *at);
 static void place_window(char *at);
 static void lost_without_a_call(void);
+__attribute__((format(__printf__, 3, 4))) static int put(char *out, size_t size, const char *f, ...);
 
 /* UX-57: flush what has been recorded so far and start a new window.
  * The measured alternative was compression: front-coding the arena
@@ -440,11 +441,26 @@ static void record_path(struct window *w, const char *path, char *at) {
 }
 
 /* UX-865: joined against the opener's own cwd rather than dropped - a compiler handed `-I../staged/include` opens
- * exactly this. A join that fails is counted in `dropped`, and declared-vs-used trusts no truncated read set.
+ * exactly this. A join that fails is counted in `dropped`, and declared-vs-used trusts no truncated read set; under a
+ * directory fd (UX-3291) it is counted in `dirfd`.
  * UX-3011: the kernel is asked each time: a cache would be one for two processes on one thread-local storage. */
+/* UX-3291: the directory behind a descriptor by the kernel's own name for it, no link in it; from this thread's table, for
+ * it may have one of its own. 0 for a deleted one: its name ends so, and may be another directory's by now. */
+static int read_link_of(int fd, char *room) {
+    static const char gone[] = " (deleted)";
+    char link[48];
+    put(link, sizeof(link), "/proc/thread-self/fd/%d", fd);
+    long len = syscall(SYS_readlinkat, AT_FDCWD, link, room, PATH_MAX);
+    if (len <= 0 || len >= PATH_MAX) {
+        return 0;
+    }
+    room[len] = '\0';
+    return len < (long)sizeof(gone) || !same_text(room + len - (sizeof(gone) - 1), gone);
+}
+
 /* A filter may trap it, and the handler open a relative path: the word of this call alone, for two processes on one
  * storage make it most of the time. One that finds it goes on where SIGSYS is let in, one deeper. */
-static int read_cwd(char *room, char *at) {
+static int read_directory(int dirfd, char *room, char *at) {
     static __thread volatile struct in_block t_in_cwd;
     struct in_block was = {t_in_cwd.at, t_in_cwd.level};
     uint64_t mask = ~(uint64_t)0;
@@ -458,39 +474,40 @@ static int read_cwd(char *room, char *at) {
     }
     t_in_cwd.level = level;
     t_in_cwd.at = at;
-    long got = syscall(SYS_getcwd, room, PATH_MAX);
+    room[0] = '\0'; /* a handler that answers for the kernel fills in nothing */
+    int read = dirfd == AT_FDCWD ? syscall(SYS_getcwd, room, PATH_MAX) > 0 : read_link_of(dirfd, room);
     t_in_cwd.level = was.level;
     t_in_cwd.at = was.at;
-    return got > 0 && room[0] == '/'; /* a cwd outside the root reads `(unreachable)/..` */
+    return read && room[0] == '/'; /* a cwd outside the root reads `(unreachable)/..` */
 }
 
-static void record_joined(struct window *w, const char *path, char *room, char *at) {
+static void record_joined(struct window *w, int dirfd, const char *path, char *room, char *at) {
     int saved = errno;
-    if (read_cwd(room, at) && join_path(room, PATH_MAX, path)) {
+    if (read_directory(dirfd, room, at) && join_path(room, PATH_MAX, path)) {
         COUNT(w->relative);
         record_path(w, room, at);
     } else {
-        count(w, &w->dropped, at);
+        count(w, dirfd == AT_FDCWD ? &w->dropped : &w->dirfd, at);
     }
     errno = saved;
 }
 
-__attribute__((noinline)) static void record_on_the_stack(struct window *w, const char *path, char *at) {
+__attribute__((noinline)) static void record_on_the_stack(struct window *w, int dirfd, const char *path, char *at) {
     char room[PATH_MAX];
-    record_joined(w, path, room, at);
+    record_joined(w, dirfd, path, room, at);
 }
 
-static void record_relative(struct window *w, const char *path, char *at) {
+static void record_relative(struct window *w, int dirfd, const char *path, char *at) {
     char *page = take_page();
     if (page != NULL) {
-        record_joined(w, path, page, at);
+        record_joined(w, dirfd, path, page, at);
         give_page(page);
     } else {
-        record_on_the_stack(w, path, at);
+        record_on_the_stack(w, dirfd, path, at);
     }
 }
 
-static void record_open(const char *path, char *at) {
+static void record_openat(int dirfd, const char *path, char *at) {
     if (!g_record_opens || path == NULL || path[0] == '\0') {
         return;
     }
@@ -500,29 +517,12 @@ static void record_open(const char *path, char *at) {
     } else if (path[0] == '/') {
         record_path(w, path, at);
     } else {
-        record_relative(w, path, at);
+        record_relative(w, dirfd, path, at);
     }
 }
 
-/* UX-865: `openat`'s dirfd is only in play when `path` is relative and
- * `dirfd` is not AT_FDCWD - resolving that would need a directory-fd
- * to path lookup (`/proc/self/fd/N`), out of scope by the task's own
- * word, so it is counted and not joined against the process cwd,
- * which would be wrong. */
-static void record_openat(int dirfd, const char *path, char *at) {
-    if (path != NULL && path[0] != '/' && dirfd != AT_FDCWD) {
-        if (!g_record_opens) {
-            return;
-        }
-        struct window *w = window();
-        if (w != NULL) {
-            count(w, &w->dirfd, at);
-        } else {
-            lost_without_a_call();
-        }
-        return;
-    }
-    record_open(path, at);
+static void record_open(const char *path, char *at) {
+    record_openat(AT_FDCWD, path, at);
 }
 
 /* Looks left, for this image, some 25 ms in all, at a flag that another process on this storage soon lets go; its own

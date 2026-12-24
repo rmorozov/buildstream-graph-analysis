@@ -149,12 +149,8 @@ def test_fchdir_also_joins_against_the_new_cwd(tmp_path):
     assert parsed["relative"] == 2
 
 
-def test_openat_on_a_real_dirfd_is_counted_not_joined(tmp_path):
-    """`openat`'s `dirfd` is only in play when the path is relative and
-    the fd is not `AT_FDCWD` - resolving what directory a real fd names
-    needs a `/proc/self/fd/N` lookup, out of scope. It must be counted
-    in `dirfd=` and never joined against the process's own cwd, which
-    would silently name the wrong file."""
+def test_openat_on_a_real_dirfd_is_never_joined_to_the_cwd(tmp_path):
+    """Joined against the process's own cwd it would silently name the wrong file (`UX-3291` names the right one)."""
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     (elsewhere / "foo.h").write_text("// foo\n")
@@ -176,10 +172,8 @@ def test_openat_on_a_real_dirfd_is_counted_not_joined(tmp_path):
     parsed = parse_open_records(text)["probe.bst"]
     wrong_join = os.path.join(os.path.realpath(str(build_dir)), "foo.h")
     assert wrong_join not in parsed["paths"]
-    assert parsed.get("relative", 0) == 0
-
-    headers = [h for h in (HEADER_RE.match(l) for l in text.splitlines()) if h]
-    assert headers[-1].group(7) == "1"  # dirfd= in the raw record
+    assert os.path.join(os.path.realpath(str(elsewhere)), "foo.h") in parsed["paths"]
+    assert (parsed["relative"], parsed["dirfd"]) == (1, 0)
 
 
 def test_a_deleted_cwd_is_dropped_not_crashed(tmp_path):

@@ -157,7 +157,8 @@ file with fewer blocks than its compiles wrote reads `metrics: null` and `metric
 exec'd recc is no longer counted as recc's.
 
 A capture no longer hangs a program whose plugin waits, while it loads, for a thread that opens a file, forks or runs a program
-(`UX-3294`).
+(`UX-3294`). With `--trace-opens`, a file read
+through a directory's descriptor, as `tar -C`, `cp -r` and `find` read, is named, where it was only counted (`UX-3291`).
 
 **Contract delta:** two contracts added, `cutoff/v1` and `churn/v1`, none bumped, which makes the row
 `extending`, and two commands. `bga cutoff`: which rebuilds came out identical under

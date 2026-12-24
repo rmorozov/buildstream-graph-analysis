@@ -101,8 +101,8 @@ def test_each_call_records_the_file_it_reads(hook, tmp_path):
         file.write_text("x")
     argv = [str(tmp_path / "reader"), *map(str, files[:-1]), files[-1].name, str(tmp_path)]
     app = _opened(hook, argv, tmp_path)["app.bst"]
-    assert {call for call, file in zip(CALLS, files) if str(file) in app["paths"]} == set(CALLS[:-1])
-    assert app["dirfd"] == 2, "a name under a directory fd is counted, never joined to the cwd"
+    assert {call for call, file in zip(CALLS, files) if str(file) in app["paths"]} == set(CALLS)
+    assert app["dirfd"] == 0
     assert "/nonexistent/bga" in app["paths"]
 
 

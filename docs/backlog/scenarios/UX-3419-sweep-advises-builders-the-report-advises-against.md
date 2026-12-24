@@ -37,22 +37,24 @@ The replay itself. The recommendation's rule.
 
 On a run whose cores feed 4 and whose knee is 5, `sweep` proposes no build at 5 and names the reason; without Plane 2 the step stays.
 
+Corrected 2026-12-24 (independent check): "without Plane 2 the step stays" holds only where the report's `Builders:`
+line does not say less. No exceptions, a host-core cap included.
+
 ## Outcome
 
-Fixture: the walk's runs `20261224T093057Z` and `T092944Z` in a store, `bga sweep <run>`; the report says
-`Keep 4 builders: ... so the host's 4 cores feed 4`, knee 5.
+Fixture: the walk's runs in a store; a 1,202-element run for the timing.
 
-**The gap measured** (`093057Z`, before):
+**The gap measured** (`093057Z`, before): the report says 4 and `sweep` ends with
 
 ```text
-Knee point (PROCESS): capacity 5 (diminishing returns beyond this)
-...
-Next:
-  The sweep's knee is where more builders stop paying. Capture a build at 5 to check it, with an empty cache ...
     bga snapshot --fresh-cache -- bst --builders 5 build all.bst
 ```
 
-**The close measured** (after; no `Next:` block):
+The first close (commit `19d8c651c`) still proposed 5 under a host-core cap, a withheld recommendation and no
+Plane 2; it ran a full `analyze`, so `sweep --max-capacity 20` went from 0.67 s to 4.64 s on 1,202 elements, and
+a malformed sibling `plane2.json` crashed it.
+
+**The close measured:**
 
 ```text
 Knee point (PROCESS): capacity 5 (diminishing returns beyond this)
@@ -60,20 +62,27 @@ Knee point (PROCESS): capacity 5 (diminishing returns beyond this)
   cores feed 4; the graph allows 5, the memory allows 9.
 ```
 
-`092707Z` (knee 2, report 2) is unchanged: it still proposes a build at 2. A run with no Plane 2 report keeps
-the step.
+The cap is the count on the `Builders:` line (`none proposed` and `No builders count proposed` are 0); the reason
+is the capacity verdict where it holds that count, else the line itself. 45 cells (3 walk runs x builders
+1,2,4,8,16 x CPU 0.3,1.0,2.5): 0 propose more than the line.
 
-`sweep` computes the recommendation as `analyze` does, from the attachable Plane 2 report, so it now runs the
-analysis once more on a run that has one and a knee (text format only).
+Only the line's own inputs are computed (critical path, cache counts, Plane 2 attach, its two capacity sweeps):
 
-**Mutations** (guard: 4 tests):
+| `sweep --max-capacity 20`, 1,202 elements | base | after |
+|---|---|---|
+| no `--plane2` | 0.48-0.59 s | 1.09-1.17 s |
+| `--plane2` | 0.76-0.79 s | 1.29-1.64 s |
+
+A sibling report the line cannot use is warned about once and the line is computed without it.
+
+**Mutations** (guard: 8 tests):
 
 | mutation | red |
 |---|---|
-| the step does not read the recommendation (`_agreed_builders`) | 1 failed, 3 passed |
-| `sweep` does not compute it | 1 failed, 3 passed |
-| the host-core exception dropped | 2 failed, 2 passed |
+| no count stops a build (`builders_kept`) | 6 failed, 2 passed |
+| `sweep` ignores `--plane2` | 1 failed, 7 passed |
+| a refused line not read | 1 failed, 7 passed |
+| no retry without Plane 2 | 1 failed, 7 passed |
+| the warning dropped | 1 failed, 7 passed |
 
-**Against the Required Fix, for the session to judge:** where `host_cores` binds, the step stays although the
-`Builders:` line holds the host's count: the report's own step there is "measure above that cap with bga sweep".
-Without Plane 2 the `Builders:` pool line can also sit under the knee; the Acceptance Test keeps that step.
+**Against the Required Fix:** the text format alone computes the line, as it alone prints steps.

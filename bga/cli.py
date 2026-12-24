@@ -1225,15 +1225,65 @@ _STARVED_SWEEP_NOTE = (
 )
 
 
-def _sweep_builder_recommendation(args: argparse.Namespace, run_dir: Path) -> dict:
-    """UX-3419: the builder recommendation `analyze` prints for this run; `{}` where no Plane 2 report is in hand."""
-    path = getattr(args, 'plane2', None) or plane2_shape.attachable(str(run_dir))[0]
-    if not path:
-        return {}
-    analyzer = BuildEfficiencyAnalyzer()
-    result = analyzer.analyze(run_dir)
-    _attach_plane2_capacity(argparse.Namespace(directory=str(run_dir), plane2=path, no_plane2=False), analyzer, result)
-    return getattr(result, 'capacity_recommendation', None) or {}
+def _path_signals(analyzer) -> dict:
+    """UX-3419: the three signals the builder recommendation reads, without the rest of the analysis."""
+    from bga.cache_effectiveness import compute_cache_accounting
+    from bga.graph.edg import analyze_graph
+
+    found = analyze_graph(analyzer.graph, analyzer.normalized_tasks)
+    return {
+        'critical_path_detail': [{'element_uid': uid} for uid in found['critical_path']],
+        'unweighted_depth': found['unweighted_depth'],
+        'cache': compute_cache_accounting(analyzer.run_context, analyzer.graph, analyzer.normalized_tasks, 0),
+    }
+
+
+def _report_builders(args: argparse.Namespace, run_dir: Path, analyzer, plane2: Optional[str]) -> tuple:
+    """`(count, said)` off the `Builders:` line `analyze` prints for this run; `()` where it prints no count."""
+    asked = argparse.Namespace(directory=str(run_dir), plane2=plane2, no_plane2=plane2 is None)
+    wait = _resolve_admission_wait(asked)
+    if wait or args.capacity:  # the report's replay, not this sweep's
+        analyzer = BuildEfficiencyAnalyzer()
+        analyzer.load(run_dir)
+        analyzer.normalize(admission_wait_by_element=wait or None)
+    holder = argparse.Namespace(signals=_path_signals(analyzer))
+    if plane2:
+        _attach_plane2_capacity(asked, analyzer, holder)
+    recommendation = _builder_pool_recommendation(analyzer, holder)
+    if not recommendation:
+        return ()
+    lines = _builder_pool_text_lines(recommendation)
+    if recommendation.get('refused'):
+        return 0, lines[0]
+    count = recommendation.get('builders')
+    if count is None:
+        none = [line.strip() for line in lines if line.strip().startswith('No builders count proposed')]
+        return (0, none[0]) if none else ()
+    capacity = getattr(holder, 'capacity_recommendation', None) or {}
+    said = capacity['verdict'] if capacity.get('recommended_builders') == count else f"The report's line: {lines[0]}"
+    return count, said
+
+
+def _sweep_builders_line(args: argparse.Namespace, run_dir: Path, analyzer, attached) -> tuple:
+    """UX-3419: the report's builders count, without Plane 2 where its report cannot be used, warned once."""
+    given = getattr(args, 'plane2', None)
+    if given:  # an unreadable --plane2 was already warned about
+        path = given if getattr(attached, 'plane2_report', None) else None
+    else:
+        path = plane2_shape.attachable(str(run_dir))[0]
+    warned = False
+    for plane2 in dict.fromkeys((path, None)):
+        try:
+            return _report_builders(args, run_dir, analyzer, plane2)
+        except Exception as exc:  # a malformed file beside the run must not lose the sweep
+            if not warned:
+                what = f"{as_typed(str(plane2))} could not be used" if plane2 else "could not be computed"
+                print(
+                    f"Warning: the report's Builders line: {what} ({type(exc).__name__}: {exc}); continuing without it",
+                    file=sys.stderr,
+                )
+            warned = True
+    return ()
 
 
 def _produce_sweep_output(args: argparse.Namespace) -> str:
@@ -1269,6 +1319,7 @@ def _produce_sweep_output(args: argparse.Namespace) -> str:
     plane2_capacity = {}
     memory_envelope = {}
     peak_rss_bytes, host_memory_bytes = None, None
+    holder = None
     if getattr(args, 'plane2', None):
         holder = type('_R', (), {})()
         _attach_plane2_capacity(args, analyzer, holder)
@@ -1333,15 +1384,15 @@ def _produce_sweep_output(args: argparse.Namespace) -> str:
     text = text.replace(f"Note: {SWEEP_CAPACITY_MODEL_CAVEAT}", f"Note: {caveat}")
     identity = getattr(analyzer.run_context, 'run_identity', None) or {}
     knee = (sweep_result.knee_points or {}).get('PROCESS')
-    recommendation = _sweep_builder_recommendation(args, run_dir) if knee else {}
-    if kept := next_steps.builders_kept(knee, recommendation):
+    line = _sweep_builders_line(args, run_dir, analyzer, holder) if knee else ()
+    if kept := next_steps.builders_kept(knee, line):
         text = re.sub(r"(?m)^Knee point \(PROCESS\).*$", lambda found: f"{found[0]}\n  {kept}", text, count=1)
     steps = next_steps.sweep_steps(
         sweep_result.knee_points,
         str(run_dir),
         identity,
         sweep_result.binding_constraints,
-        (memory_envelope, recommendation),
+        (memory_envelope, line),
     )
     return next_steps.appended(text, steps)
 

@@ -46,7 +46,7 @@ What changes in a report: fewer commands count as large jobs, and more dependenc
 - low · `tools/native_trace/hook.c` · identity · a directory's name with a newline in it is written as two paths, as an absolute one is on main · `od $'nl\ndir'`
 - low · `tools/native_trace/hook.c` · signal · after a jump out of the hook's call a thread's opens under a descriptor from deeper frames are counted, not named · `aj`
 - low · `tools/native_trace/hook.c` · identity · a constructor that unmaps the program's own header page ends with 139, on main too · `munmap(__ehdr_start)`
-- low · `bga/producer.py` · unrun-mode · an older capture extracted again is stamped `command_peaks: own`, and `bga compare` leaves out its note · `bga extract` on main's `w.log`
+- low · `bga/producer.py` · unrun-mode · an older capture extracted again is stamped `command_peaks: own`, and `bga compare` leaves out its note · `bga extract old.log`
 
 ## Agents
 

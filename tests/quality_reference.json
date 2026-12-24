@@ -34,7 +34,7 @@
     "bga/cutoff.py": {"duplicate_blocks": 0, "file_lines": 340, "longest_function": 54},
     "bga/diagnostics/__init__.py": {"duplicate_blocks": 0, "file_lines": 31, "longest_function": 0},
     "bga/diagnostics/analyzer.py": {"duplicate_blocks": 2, "file_lines": 1205, "longest_function": 119},
-    "bga/disclosure.py": {"duplicate_blocks": 4, "file_lines": 1246, "longest_function": 21},
+    "bga/disclosure.py": {"duplicate_blocks": 4, "file_lines": 1249, "longest_function": 21},
     "bga/edge_whatif.py": {"duplicate_blocks": 0, "file_lines": 1045, "longest_function": 59},
     "bga/element_scaling.py": {"duplicate_blocks": 0, "file_lines": 131, "longest_function": 37},
     "bga/exceptions.py": {"duplicate_blocks": 0, "file_lines": 57, "longest_function": 0},

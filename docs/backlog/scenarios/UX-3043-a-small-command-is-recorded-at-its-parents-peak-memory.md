@@ -72,7 +72,7 @@ A process under 512 MiB makes no new call. Past it, one read of `/proc/thread-se
 
 A capture's stamp says `command_peaks: own`; `bga compare` with one side lacking it says beside its memory figure that part of the difference may be the recording.
 
-### Mutations verified red and reverted (10)
+### Mutations verified red and reverted (11)
 
 | mutation | failed |
 |---|---|
@@ -82,6 +82,7 @@ A capture's stamp says `command_peaks: own`; `bga compare` with one side lacking
 | 0 where the file is unread | 1 |
 | the file not asked at all | 8 |
 | `peak_note` answers nothing; the stamp omits its word; the text leaves it out | 4; 4; 1 |
+| the export policy does not name the stamp's word | 2 |
 
 ### Deviation from the Required Fix
 

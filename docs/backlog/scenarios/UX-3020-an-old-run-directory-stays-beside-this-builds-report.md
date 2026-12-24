@@ -19,23 +19,23 @@ gap: `extract_run` writes over what is there and removes nothing
 ## Decision
 
 `Route:` `bst_extract_run` names the files it writes in one tuple, `RUN_FILES`, beside the code that writes them. A capture with `--run-dir` drops
-those from the directory where it drops the earlier report and trace: once its build has begun, so a refused or never-started capture takes nothing.
-An extraction that raises, or is interrupted, drops them again, since it may have written the first. Nothing else in the directory is touched, and
+those from the directory at its teardown, where its build had begun, so a refused or never-started capture takes nothing. The extraction writes into
+a new directory in it, and its files are renamed into place at the end; one that raises, or is interrupted, leaves none. A link goes itself. Nothing else in the directory is touched, and
 a path there that is a directory or a device is left. "Is the run directory complete" is asked of the files, not of the directory.
-`Rejected:` extract into a new directory and swap: the user's own files would move.
+`Rejected:` swap the whole directory for a new one: the user's own files would move. Write in place, as first built: it went through the user's links.
 `Files:` `tools/bst_native_build_tracer.py`, `tools/bst_extract_run.py`
 `Guard:` `tests/unit/test_an_old_run_directory_is_not_this_builds.py`
 `Mutation:` keep the old ones; drop them before the build begins; keep a half-written extraction; drop every file
 `Class:` product
-`Invariant:` after a capture whose build began, `--run-dir` holds this build's extraction or none; a file no extraction writes stays; a capture that
+`Invariant:` after a capture whose build began, `--run-dir` holds this build's extraction or none; a file no extraction writes stays, one outside that a link names too; a capture that
 began no build changes nothing there
 `Proof:` a capture through `main` with a fake `bst`, over an old run directory: extraction refused, cut half way, complete
 
 ## Attacks
 
-- Medium: `BGA_BASELINE_RUN_DIR` naming the same directory loses its baseline when the build begins. Accepted: the capture was told to replace it, and
+- Medium: `BGA_BASELINE_RUN_DIR` naming the same directory loses its baseline when the build ends. Accepted: the capture was told to replace it, and
   says that it has no baseline.
-- Medium: a SIGKILL half way leaves half an extraction. Accepted: each file there is this build's, and `run-context.json` is not there or is.
+- Medium: a SIGKILL half way leaves half an extraction. Closed by the later shape: it stands in a `.extracting-` directory.
 - Low: `elements.csv`, in the Motivation, is no file an extraction writes today. The guard uses the four that are.
 
 ## Required Fix
@@ -65,33 +65,37 @@ the guard on 5c050cb6e                                               fails at im
 ### After
 
 ```text
-the guard here                                                      24 passed
+the guard here                                                      30 passed
 a run file that is a link to the user's own                            the link goes, what it leads to stays (Codex, on `4458388d4`)
-the four run files                                                  removed when the build starts; whole after it or none
-a script that runs no build                                         the last run's files stay
+the four run files                                                  removed once a build has begun; whole after it or none
+a script that runs no build, a `bst` that cannot start               the last run's files stay
+a link among them, dangling, or to another of them, or made meanwhile  nothing is written or removed through it
 an interrupt after the build                                        calls the directory complete only when all four are there
 ```
 
-### Mutations verified red and reverted (15)
+### Mutations verified red and reverted (16)
 
 | # | mutation | failed |
 |---|---|---|
-| M1 | not cleared before the build | 1 |
-| M2 | a partial extraction kept | 1 |
-| M3 | the books without the run files | 4 |
-| M4 | one file short is whole | 3 |
-| M5 | the notice asks for the directory alone | 5 |
-| M6 | the error loses the cause | 2 |
-| M7 | cleared after the build | 1 |
-| M8 | another file removed | 2 |
-| M9 | a script's cleared before its build starts | 1 |
-| M10 | a script's never cleared | 1 |
-| M11 | a script's cleared with no build started | 1 |
-| M12 | an empty file is a whole one | 1 |
-| M13 | a direct build follows the link | 2 |
-| M14 | a script's build follows it | 2 |
-| M15 | the link left | 4 |
+| M1 | cleared whatever began | 2 |
+| M2 | never cleared | 2 |
+| M3 | extracted in place | 1 |
+| M4 | the target removed, not the link | 5 |
+| M5 | a hard link to the user's file emptied | 1 |
+| M6 | a link's target emptied | 1 |
+| M7 | one that may not be removed not emptied | 1 |
+| M8 | a FIFO replaced | 1 |
+| M9 | a failed extraction's files kept | 1 |
+| M10 | a directory it made kept | 1 |
+| M11 | an extraction of fewer files raises | 2 |
+| M12 | one file short is whole | 3 |
+| M13 | the notice asks for the directory alone | 5 |
+| M14 | the error loses the cause | 2 |
+| M15 | another file removed | 2 |
+| M16 | an empty file is a whole one | 1 |
 
 ### Deviation from the Required Fix
 
-A script's files are cleared at its teardown, once a build had started: before that nothing says it will build. `test_interrupt_lifecycle.py` called an empty directory complete; it now writes the four files.
+The first build cleared a direct capture's files before `bst` was started, and wrote in place. Codex and a fourth breaker pass found that this
+removed a file the user had linked there, and an old run where `bst` could not start; both shapes are gone. A run directory that may not be written is
+now refused with a warning. `test_interrupt_lifecycle.py` called an empty directory complete; it now writes the four files.

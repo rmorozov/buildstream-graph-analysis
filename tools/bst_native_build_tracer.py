@@ -594,24 +594,36 @@ def _run_files(run_dir: Optional[str]) -> list:
     return [os.path.join(run_dir, name) for name in RUN_FILES] if run_dir else []
 
 
-def _discard_entry(path: str) -> None:
-    """`_discard`, but a link goes itself: the user linked a run's file to one that is not this run's."""
-    if os.path.islink(path) and os.path.isfile(path):
+def _clear_run(run_dir: Optional[str]) -> None:
+    """Remove each run file there: a link itself, never what it leads to; one that may not be removed is emptied."""
+    for path in _run_files(run_dir):
         with contextlib.suppress(OSError):
-            os.unlink(path)
-    else:
-        _discard(path)
+            found = os.lstat(path)
+            if not (stat.S_ISREG(found.st_mode) or stat.S_ISLNK(found.st_mode)):
+                continue
+            try:
+                os.unlink(path)
+            except OSError:
+                if stat.S_ISREG(found.st_mode) and found.st_nlink == 1:  # else it is a file elsewhere too
+                    os.truncate(path, 0)
 
 
 @contextlib.contextmanager
 def _whole_run_or_none(run_dir: str):
-    """UX-3020: an extraction that did not end leaves none of its files, and no directory that it made."""
+    """UX-3020: a new directory in `run_dir` for an extraction, whose files are renamed into place once it has ended: they
+    write through no link. One that did not end leaves none, and no directory that it made."""
     was_there = os.path.isdir(run_dir)
     try:
-        yield
+        os.makedirs(run_dir, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".extracting-", dir=run_dir) as new:
+            yield new
+            for path in _run_files(run_dir):
+                if os.path.lexists(path) and not os.path.islink(path) and not os.path.isfile(path):
+                    raise FileExistsError(errno.EEXIST, "not a regular file", path)
+                with contextlib.suppress(FileNotFoundError):
+                    os.replace(os.path.join(new, os.path.basename(path)), path)
     except BaseException:
-        for path in _run_files(run_dir):
-            _discard(path)
+        _clear_run(run_dir)
         with contextlib.suppress(OSError):
             if not was_there:
                 os.rmdir(run_dir)
@@ -619,7 +631,7 @@ def _whole_run_or_none(run_dir: str):
 
 
 @contextlib.contextmanager
-def _claimed(owner, raw_log_path: str, books: list, run_files: list):
+def _claimed(owner, raw_log_path: str, books: list):
     """The last step before the build: a signal seen by now starts none, and from here no row at a named path is an earlier
     build's (UX-2803), whatever ends this process."""
     owner.opened(bool)
@@ -631,8 +643,6 @@ def _claimed(owner, raw_log_path: str, books: list, run_files: list):
                 os.unlink(path)  # a sandbox made it, and what it leads to is anyone's
         else:
             _discard(path)  # a file alone: a directory of the user's is no record of ours
-    for path in run_files:
-        _discard_entry(path)
     yield
 
 
@@ -4216,7 +4226,7 @@ def run_traced_build(
                         _HEAD.append(("show", time.monotonic() - began, "beside"))
                     # a wrapper's own shim holds the locks for the build it records; their wait is neither sampled nor timed
                     locks = sleep_held_off(inhibit and direct, owner)
-                    own = _claimed(owner, raw_log_path, books, _run_files(run_dir) if direct else [])
+                    own = _claimed(owner, raw_log_path, books)
                     net = cache_watch.Watch(project_dir, cmd, env, recc_metrics_dir, _NET_SKIP_PREFIXES)  # UX-3273
                     with head_printed(), locks as lines, own, sampler, cpus, daemons, net, progress.timed_build():
                         if not direct:
@@ -4277,8 +4287,8 @@ def run_traced_build(
                         interrupted = show_beside.stop(interrupted, lambda: owner.first is not None) or interrupted
                     with teardown_signals() as interrupts:  # UX-1590: a signal waits for the books; the pool's nests
                         torn = ended or begun()  # else nothing is copied out over an earlier build's (UX-2802)
-                        for path in _run_files(run_dir) if not direct and begun() else ():
-                            _discard_entry(path)  # UX-3020: a script may start no build, and then the last one's stay
+                        if begun():
+                            _clear_run(run_dir)  # UX-3020: where no build started, the last one's stay
                         # under the held signals: an interrupt here still copies the books
                         if torn and show_beside is not None:
                             build_roots, element_kinds, element_auth_map, element_deps = beside_products(
@@ -14027,11 +14037,11 @@ def main(argv: Optional[list[str]] = None) -> int:
                         # baseline to compare this build's own fingerprint
                         # against. Absent for a direct-tracer invocation,
                         # same as the jobserver mode above.
-                        with _whole_run_or_none(args.run_dir):
+                        with _whole_run_or_none(args.run_dir) as new_run:
                             extract_run(
                                 args.project_dir,
                                 wrapped_log_path,
-                                args.run_dir,
+                                new_run,
                                 log_format="wrapped",
                                 interrupted=interrupted or stopped,
                                 jobserver=_jobserver_block(report),

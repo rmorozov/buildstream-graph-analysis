@@ -1,7 +1,9 @@
 """UX-3020: after a capture whose build began, `--run-dir` holds this build's extraction or none, and what the user put there."""
 
 import ast
+import errno
 import inspect
+import os
 import signal
 
 import pytest
@@ -75,6 +77,57 @@ def test_a_file_the_user_linked_there_is_neither_removed_nor_written(tmp_path, w
         assert (run / FILES[0]).exists() is (n == 4), cell.said()
 
 
+LINKS = f"os.remove(p) if os.path.lexists(p := {{at!r}}) else None; os.symlink({{to!r}}, p); {REFUSED}"
+
+
+def test_one_linked_as_the_extraction_runs_is_not_removed(tmp_path):
+    run, kept = _old(tmp_path), tmp_path / "baseline.json"
+    kept.write_text("the user's")
+    links = LINKS.format(at=str(run / FILES[0]), to=str(kept))
+    with _cell(tmp_path, run, patch=EXTRACTS.format(n=1, last=links)) as cell:
+        cell.start()
+        cell.wait()
+        assert kept.read_text() == "the user's" and set(_held(run)) == {"mine.txt"}, cell.said()
+
+
+@pytest.mark.parametrize("to", ["elsewhere.json", FILES[0]], ids=["nothing", "another run file"])
+def test_nothing_is_written_through_a_link(tmp_path, to):
+    run = _old(tmp_path)
+    (run / FILES[2]).unlink()
+    (run / FILES[2]).symlink_to(to)
+    with _cell(tmp_path, run, patch=EXTRACTS.format(n=4, last="return")) as cell:
+        cell.start()
+        cell.wait()
+        assert sorted(_held(run)) == sorted([*FILES, "mine.txt"]), cell.said()
+        assert not any(path.is_symlink() for path in run.iterdir())
+
+
+def test_a_fifo_at_one_of_the_names_is_said_and_not_waited_on(tmp_path):
+    run = _old(tmp_path)
+    (run / FILES[0]).unlink()
+    os.mkfifo(run / FILES[0])
+    with _cell(tmp_path, run, patch=EXTRACTS.format(n=4, last="return")) as cell:
+        cell.start()
+        cell.wait()
+        assert "not a regular file" in cell.said() and (run / FILES[0]).is_fifo()
+        assert sorted(path.name for path in run.iterdir()) == sorted([FILES[0], "mine.txt"])
+
+
+def test_where_none_may_be_removed_only_the_runs_own_are_emptied(tmp_path, monkeypatch):
+    run, linked, hard = _old(tmp_path), tmp_path / "linked", tmp_path / "hard"
+    for path, kept in ((run / FILES[1], linked), (run / FILES[2], hard)):
+        kept.write_text("the user's")
+        path.unlink()
+        os.symlink(kept, path) if kept is linked else os.link(kept, path)
+
+    def refused(path, **_more):
+        raise PermissionError(errno.EACCES, "Permission denied", path)
+
+    monkeypatch.setattr(os, "unlink", refused)
+    tracer._clear_run(str(run))
+    assert (run / FILES[0]).read_text() == "" and linked.read_text() == hard.read_text() == "the user's"
+
+
 def test_a_directory_of_the_users_at_one_of_the_names_stays(tmp_path):
     run = _old(tmp_path)
     (run / FILES[-1]).unlink()
@@ -117,15 +170,17 @@ def test_it_is_complete_when_every_file_is_there(tmp_path, n, whole):
     assert ("The run directory is complete" in said) == whole and ("was not extracted" in said) != whole
 
 
-@pytest.mark.parametrize("where", ["its log's path", "its pool", "its script"])
+@pytest.mark.parametrize("where", ["its log's path", "its pool", "its script", "its bst"])
 def test_a_capture_that_starts_no_build_changes_nothing_there(tmp_path, where):
     run = _old(tmp_path)
     held = _held(run)
     script = {"wrapper": "#!/bin/sh\nbst build core.bst\n"} if where == "its log's path" else {"patch": POOL_IS_FULL}
-    script = {"wrapper": "#!/bin/sh\nexit 0\n"} if where == "its script" else script
+    script = {"wrapper": "#!/bin/sh\nexit 0\n"} if where == "its script" else {} if where == "its bst" else script
     with _cell(tmp_path, run, **script) as cell:
         if where == "its log's path":
             cell.log.mkdir()
+        if where == "its bst":
+            (cell.where / "bin" / "bst").write_text("#!/nowhere/python\n")
         cell.start()
         assert cell.wait() and not cell.mark.exists(), cell.said()
         assert _held(run) == held

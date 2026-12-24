@@ -31,15 +31,16 @@ builds are the fake one's.
   capture with no Plane 1 log lost its report to the second pass's own fix. All fixed, with a guard.
 - **Verifier**: seven rows conform; `UX-3088` was held on a guard no task file names, and is fixed. Three behaviours had no guard; all have one.
 - **Guard auditor**: 41 guards, one a proxy: the thread sweep matched names. It now ties each thread made to its start.
-- **Codex**: clean on two heads; on the third, clearing a linked run file removed what the link leads to. The link alone goes now.
+- **Codex**: clean on two heads; on the third, clearing a linked run file removed what the link leads to. A breaker pass on
+  the fix found two Highs of the same step, neither on main: it was rebuilt, and an extraction is now renamed into place.
 - **CI**: one failure on the joined head was a race that main has too, `UX-3433`; forced on both trees, then fixed.
-- **Mutations**: 87 of 87 red.
+- **Mutations**: 88 of 88 red.
 
 ## Breaker Lows
 
 - low · `tools/bst_native_build_tracer.py` · signal · a second SIGINT over 1 s after the first, while a refused extraction is cleared, keeps the cut files · `two SIGINTs 1.2 s apart at the extraction`
 - low · `tools/bst_native_build_tracer.py` · ordering · an OPENS block before its sandbox's first START or END goes to the earlier sandbox of its pid, uncounted · `a second sandbox whose first line is OPENS`
-- low · `tools/bst_native_build_tracer.py` · unrun-mode · SIGKILL during a script's build leaves the last build's run files, where a direct build's are gone · `kill -9 <capture>`
+- low · `tools/bst_native_build_tracer.py` · unrun-mode · SIGKILL during a build leaves the last build's run files · `kill -9 <capture>`
 - low · `bga/disclosure.py` · unrun-mode · the policy does not name `binary_cost.<element>.note`, so `disclosure.gaps` refuses the member; pre-existing · `an element whose binary_cost holds only a note`
 - low · `tools/bst_run_wrapped.py` · ordering · a Ctrl-C within PAIR_S of a SIGTERM absorbed as the grace runs out is dropped as its twin · `INT, lapse, TERM in the gap, INT 0.5 s later`
 

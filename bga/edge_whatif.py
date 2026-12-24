@@ -920,8 +920,12 @@ def _together_line(projected: dict) -> list[str]:
     if base is None:
         return []
     saved = base - after
-    change = f"{qty.duration(saved)} saved" if saved >= 0 else f"{qty.duration(-saved)} longer"
-    return [f"  Together: {qty.duration(base)} -> {qty.duration(after)}{_share(saved, base)}, {change}."]
+    pruned = projected["pruned"]
+    gone = f"; {_pruned_named(pruned)} {'is' if len(pruned) == 1 else 'are'} not built" if pruned else ""
+    return [
+        f"  Together: {qty.duration(base)} -> {qty.duration(after)}{_share(saved, base)}, "
+        f"{_change(saved, 'saved')}{gone}."
+    ]
 
 
 def _kept_line(projected: dict) -> list[str]:

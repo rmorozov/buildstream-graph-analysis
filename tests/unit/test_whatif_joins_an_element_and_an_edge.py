@@ -7,6 +7,7 @@ import shutil
 import pytest
 
 from bga import cli
+from tests.unit.test_a_zero_edge_drop_names_what_unlocks_it import _two_builders
 
 FIXTURE = pathlib.Path(__file__).resolve().parents[1] / "fixtures/macro_micro"
 S = 1_000_000
@@ -71,3 +72,16 @@ def test_a_cpu_no_host_could_hold_is_still_refused_in_words(tmp_path, capsys, fi
     refusal = "Plane 2 gives core.bst 16.6 min of CPU, more than its 19.1 s wall on 4 cores can hold"
     assert projected["moved_bound_refusal"] == refusal and projected["moved_bound_us"] is None
     assert refusal in _say(capsys, run, *fixed, *DROP)
+
+
+@pytest.mark.parametrize(
+    ("fixed", "line"),
+    [
+        ("e2", "  Together: 21.0 s -> 23.0 s (+9.5%), 2.0 s longer; e2.bst is not built.\n"),
+        ("e1", "  Together: 21.0 s -> 16.0 s (-23.8%), 5.0 s saved; e2.bst is not built.\n"),
+    ],
+    ids=["longer", "shorter"],
+)
+def test_the_joint_line_is_signed_and_names_what_is_not_built(tmp_path, capsys, fixed, line):
+    said = _say(capsys, _two_builders(tmp_path), "--element", f"{fixed}.bst", "--drop-edge", "e2.bst", "e3.bst")
+    assert line in said

@@ -28,7 +28,7 @@ import sys
 from pathlib import Path
 from typing import NoReturn, Optional
 
-from . import __version__, contracts, hostinfo, needs, next_steps, run_store, schemas
+from . import __version__, contracts, hostinfo, needs, next_steps, producer, run_store, schemas
 from . import plane2 as plane2_shape
 from . import shift as shift_rule
 from . import shown as qty
@@ -1416,6 +1416,7 @@ def _memory_envelope_delta(args: argparse.Namespace) -> dict:
     from bga.ingest.loader import load_all
 
     envelopes = {}
+    producers = []
     native_report = None
     for label, plane2_path, run_dir in (
         ('baseline', baseline_path, args.baseline),
@@ -1440,6 +1441,7 @@ def _memory_envelope_delta(args: argparse.Namespace) -> dict:
                 file=sys.stderr,
             )
             return {}
+        producers.append({producer.PRODUCER_KEY: getattr(run_context, 'producer', None)})
         envelopes[label] = compute_memory_envelope(
             native_report,
             getattr(run_context, 'max_jobs', None),
@@ -1451,6 +1453,7 @@ def _memory_envelope_delta(args: argparse.Namespace) -> dict:
     if not baseline_at or not candidate_at:
         return {}
     delta = candidate_at['envelope_bytes'] - baseline_at['envelope_bytes']
+    recorded = producer.peak_note(*producers) if delta else None
     return {
         'baseline_envelope_bytes': baseline_at['envelope_bytes'],
         'candidate_envelope_bytes': candidate_at['envelope_bytes'],
@@ -1462,6 +1465,7 @@ def _memory_envelope_delta(args: argparse.Namespace) -> dict:
             "A note, not a gate: peak RSS has no measured noise band, so a grown "
             "envelope is a fact to look at rather than a threshold to fail."
         ),
+        **({'recorded_differently': recorded} if recorded else {}),
     }
 
 

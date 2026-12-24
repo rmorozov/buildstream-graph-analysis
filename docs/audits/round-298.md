@@ -1,6 +1,6 @@
 # Round 298 - what a second outsider still tripped on
 
-Run on 2026-12-24 on `claude/project-thread-odkxjm`, base main `984364401`, joined with `dd13dd959`. A second outsider walk on example 06 found all three
+Run on 2026-12-24 on `claude/project-thread-odkxjm`, base main `984364401`, joined with `dd13dd959` and `e727d6603`. A second outsider walk on example 06 found all three
 planted faults without opening a guide and stalled eleven times, nine of them on bga's own output. Ruslan chose to fix the
 findings and to build no agent skill. The nine are UX-3414 to UX-3422; UX-3423 is the join's own.
 
@@ -45,7 +45,7 @@ $ PYTHONPATH=. python3 docs/audits/data/round-298/compare_rates.py 200    # in t
 - The xl export's data half: 335,000 to 362,800 B, `rebuild_count` on 4,002 elements
   (`tests/unit/test_the_exports_data_half_has_a_budget.py`).
 - Report size: 138,400 B at 60 elements and 294,450 B at 250 (`tests/unit/test_the_invariants_hold_for_any_shape.py`).
-- The selector's p90 80 to 82 and max 281 to 288, seven new guards that run the CLI
+- The selector's p90 82 to 83 and max 282 to 289, seven new guards that run the CLI
   (`tests/unit/test_the_loop_stays_fast.py`).
 
 ## Checks

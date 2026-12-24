@@ -201,6 +201,7 @@ static void write_block(struct window *w, char *lines, size_t used, char *at);
 static void write_alone(struct window *w, unsigned long h, const char *path, size_t len, char *at);
 static void place_window(char *at);
 static void lost_without_a_call(void);
+__attribute__((format(__printf__, 3, 4))) static int put(char *out, size_t size, const char *f, ...);
 
 /* UX-57: flush what has been recorded so far and start a new window.
  * The measured alternative was compression: front-coding the arena
@@ -384,12 +385,14 @@ static int asking(const char *at) {
     return t_in_block.level == AT_THE_MASK && (at < t_in_block.at || at - t_in_block.at >= NEAR);
 }
 
+static int lets_sigsys_in(void) {
+    uint64_t mask = ~(uint64_t)0;
+    return syscall(SYS_rt_sigprocmask, SIG_BLOCK, NULL, &mask, sizeof(mask)) == 0 && (mask >> (SIGSYS - 1) & 1) == 0;
+}
+
 /* In the handler of a trapped call of the hook's, for all it can tell: one more trap would end the program here. */
 static int in_a_trap(const char *at) {
-    uint64_t mask = ~(uint64_t)0;
-    return t_in_block.at != NULL &&
-           (asking(at) || (t_in_block.level != AT_THE_MASK &&
-                           (syscall(SYS_rt_sigprocmask, SIG_BLOCK, NULL, &mask, sizeof(mask)) != 0 || (mask >> (SIGSYS - 1) & 1) != 0)));
+    return t_in_block.at != NULL && (asking(at) || (t_in_block.level != AT_THE_MASK && !lets_sigsys_in()));
 }
 
 /* Whoever finds it held looks again for a moment, then goes without. */
@@ -440,57 +443,98 @@ static void record_path(struct window *w, const char *path, char *at) {
 }
 
 /* UX-865: joined against the opener's own cwd rather than dropped - a compiler handed `-I../staged/include` opens
- * exactly this. A join that fails is counted in `dropped`, and declared-vs-used trusts no truncated read set.
+ * exactly this. A join that fails is counted in `dropped`, and declared-vs-used trusts no truncated read set; under a
+ * directory fd (UX-3291) it is counted in `dirfd`.
  * UX-3011: the kernel is asked each time: a cache would be one for two processes on one thread-local storage. */
+/* UX-3291: the directory behind a descriptor by the kernel's own name for it, no link in it; from this thread's table, for
+ * it may have one of its own. 0 for a deleted one: its name ends so, and may be another directory's by now. */
+static int read_link_of(int fd, char *room) {
+    static const char gone[] = " (deleted)";
+    char link[48];
+    put(link, sizeof(link), "/proc/thread-self/fd/%d", fd);
+    long len = syscall(SYS_readlinkat, AT_FDCWD, link, room, PATH_MAX);
+    if (len <= 0 || len >= PATH_MAX) {
+        return 0;
+    }
+    room[len] = '\0';
+    return len < (long)sizeof(gone) || !same_text(room + len - (sizeof(gone) - 1), gone);
+}
+
+static __thread volatile struct in_block t_in_cwd;
+static __thread char *volatile t_under_fd;
+static __thread volatile int t_at_its_link; /* past the mask's question, which no filter traps then */
+
 /* A filter may trap it, and the handler open a relative path: the word of this call alone, for two processes on one
  * storage make it most of the time. One that finds it goes on where SIGSYS is let in, one deeper. */
 static int read_cwd(char *room, char *at) {
-    static __thread volatile struct in_block t_in_cwd;
     struct in_block was = {t_in_cwd.at, t_in_cwd.level};
-    uint64_t mask = ~(uint64_t)0;
     int level = at < was.at ? was.level + 1 : 1;
     if (was.at != NULL && at >= was.at && at - was.at < NEAR) { /* past a jump */
         was = (struct in_block){NULL, 0};
     }
-    if (was.at != NULL && (level > 2 || syscall(SYS_rt_sigprocmask, SIG_BLOCK, NULL, &mask, sizeof(mask)) != 0 ||
-                           (mask >> (SIGSYS - 1) & 1) != 0)) {
+    if ((was.at != NULL && level > 2) || ((was.at != NULL || t_at_its_link) && !lets_sigsys_in())) {
         return 0;
     }
     t_in_cwd.level = level;
     t_in_cwd.at = at;
+    room[0] = '\0'; /* a handler that answers for the kernel fills in nothing */
     long got = syscall(SYS_getcwd, room, PATH_MAX);
     t_in_cwd.level = was.level;
     t_in_cwd.at = was.at;
-    return got > 0 && room[0] == '/'; /* a cwd outside the root reads `(unreachable)/..` */
+    return got > 0;
 }
 
-static void record_joined(struct window *w, const char *path, char *room, char *at) {
+/* Nothing was asked here before UX-3291, so nothing is below a call of the hook's or where a trap would end the program. A
+ * word of its own: a handler of the mask's question that opens under the cwd goes on as if it were not asked. */
+static int read_descriptor(int dirfd, char *room, char *at) {
+    char *was = t_under_fd;
+    if (dirfd < 0 || t_in_cwd.at != NULL || t_in_block.at != NULL || (was != NULL && (at < was || at - was >= NEAR))) {
+        return 0;
+    }
+    t_under_fd = at;
+    room[0] = '\0';
+    int read = lets_sigsys_in();
+    if (read) {
+        t_at_its_link = 1;
+        read = read_link_of(dirfd, room);
+        t_at_its_link = 0;
+    }
+    t_under_fd = NULL;
+    return read;
+}
+
+/* A cwd outside the root reads `(unreachable)/..`, a pipe `pipe:[N]`. */
+static int read_directory(int dirfd, char *room, char *at) {
+    return (dirfd == AT_FDCWD ? read_cwd(room, at) : read_descriptor(dirfd, room, at)) && room[0] == '/';
+}
+
+static void record_joined(struct window *w, int dirfd, const char *path, char *room, char *at) {
     int saved = errno;
-    if (read_cwd(room, at) && join_path(room, PATH_MAX, path)) {
+    if (read_directory(dirfd, room, at) && join_path(room, PATH_MAX, path)) {
         COUNT(w->relative);
         record_path(w, room, at);
     } else {
-        count(w, &w->dropped, at);
+        count(w, dirfd == AT_FDCWD ? &w->dropped : &w->dirfd, at);
     }
     errno = saved;
 }
 
-__attribute__((noinline)) static void record_on_the_stack(struct window *w, const char *path, char *at) {
+__attribute__((noinline)) static void record_on_the_stack(struct window *w, int dirfd, const char *path, char *at) {
     char room[PATH_MAX];
-    record_joined(w, path, room, at);
+    record_joined(w, dirfd, path, room, at);
 }
 
-static void record_relative(struct window *w, const char *path, char *at) {
+static void record_relative(struct window *w, int dirfd, const char *path, char *at) {
     char *page = take_page();
     if (page != NULL) {
-        record_joined(w, path, page, at);
+        record_joined(w, dirfd, path, page, at);
         give_page(page);
     } else {
-        record_on_the_stack(w, path, at);
+        record_on_the_stack(w, dirfd, path, at);
     }
 }
 
-static void record_open(const char *path, char *at) {
+static void record_openat(int dirfd, const char *path, char *at) {
     if (!g_record_opens || path == NULL || path[0] == '\0') {
         return;
     }
@@ -500,29 +544,17 @@ static void record_open(const char *path, char *at) {
     } else if (path[0] == '/') {
         record_path(w, path, at);
     } else {
-        record_relative(w, path, at);
+        record_relative(w, dirfd, path, at);
     }
 }
 
-/* UX-865: `openat`'s dirfd is only in play when `path` is relative and
- * `dirfd` is not AT_FDCWD - resolving that would need a directory-fd
- * to path lookup (`/proc/self/fd/N`), out of scope by the task's own
- * word, so it is counted and not joined against the process cwd,
- * which would be wrong. */
-static void record_openat(int dirfd, const char *path, char *at) {
-    if (path != NULL && path[0] != '/' && dirfd != AT_FDCWD) {
-        if (!g_record_opens) {
-            return;
-        }
-        struct window *w = window();
-        if (w != NULL) {
-            count(w, &w->dirfd, at);
-        } else {
-            lost_without_a_call();
-        }
-        return;
-    }
-    record_open(path, at);
+/* A walk opens every directory it meets, and reads no file by it: such an open only counts. */
+static int unless_a_walk(int dirfd, int flags) {
+    return (flags & O_DIRECTORY) != 0 && dirfd != AT_FDCWD ? -1 : dirfd;
+}
+
+static void record_open(const char *path, char *at) {
+    record_openat(AT_FDCWD, path, at);
 }
 
 /* Looks left, for this image, some 25 ms in all, at a flag that another process on this storage soon lets go; its own
@@ -535,7 +567,7 @@ static int look_again(void) {
 /* Resolved lazily rather than in the constructor: the constructor may
  * itself run before the loader is ready to serve dlsym on some paths,
  * and a NULL here must mean "pass through", never "crash". */
-static void *resolve(const char *name) {
+static void *ask_the_loader(const char *name) {
     /* UX-3101: `dlsym` takes the loader's lock, which two processes on one storage own alike and may enter at once. */
     static int taken = 0;
     while (__atomic_exchange_n(&taken, 1, __ATOMIC_ACQUIRE) && look_again()) {}
@@ -544,88 +576,9 @@ static void *resolve(const char *name) {
     return fn;
 }
 
-int open(const char *path, int flags, ...) {
-    mode_t mode = 0;
-    if (flags & (O_CREAT | O_TMPFILE)) {
-        va_list ap;
-        va_start(ap, flags);
-        mode = (mode_t)va_arg(ap, int);
-        va_end(ap);
-    }
-    if (g_real_open == NULL) {
-        g_real_open = (open_fn)resolve("open");
-        if (g_real_open == NULL) {
-            errno = ENOSYS;
-            return -1;
-        }
-    }
-    place_window(CALLED_AT);
-    record_open(path, CALLED_AT);
-    return g_real_open(path, flags, mode);
-}
-
-int open64(const char *path, int flags, ...) {
-    mode_t mode = 0;
-    if (flags & (O_CREAT | O_TMPFILE)) {
-        va_list ap;
-        va_start(ap, flags);
-        mode = (mode_t)va_arg(ap, int);
-        va_end(ap);
-    }
-    if (g_real_open64 == NULL) {
-        g_real_open64 = (open_fn)resolve("open64");
-        if (g_real_open64 == NULL) {
-            return open(path, flags, mode);
-        }
-    }
-    place_window(CALLED_AT);
-    record_open(path, CALLED_AT);
-    return g_real_open64(path, flags, mode);
-}
-
-int openat(int dirfd, const char *path, int flags, ...) {
-    mode_t mode = 0;
-    if (flags & (O_CREAT | O_TMPFILE)) {
-        va_list ap;
-        va_start(ap, flags);
-        mode = (mode_t)va_arg(ap, int);
-        va_end(ap);
-    }
-    if (g_real_openat == NULL) {
-        g_real_openat = (openat_fn)resolve("openat");
-        if (g_real_openat == NULL) {
-            errno = ENOSYS;
-            return -1;
-        }
-    }
-    place_window(CALLED_AT);
-    record_openat(dirfd, path, CALLED_AT);
-    return g_real_openat(dirfd, path, flags, mode);
-}
-
-int openat64(int dirfd, const char *path, int flags, ...) {
-    mode_t mode = 0;
-    if (flags & (O_CREAT | O_TMPFILE)) {
-        va_list ap;
-        va_start(ap, flags);
-        mode = (mode_t)va_arg(ap, int);
-        va_end(ap);
-    }
-    if (g_real_openat64 == NULL) {
-        g_real_openat64 = (openat_fn)resolve("openat64");
-        if (g_real_openat64 == NULL) {
-            return openat(dirfd, path, flags, mode);
-        }
-    }
-    place_window(CALLED_AT);
-    record_openat(dirfd, path, CALLED_AT);
-    return g_real_openat64(dirfd, path, flags, mode);
-}
-
 /* UX-3290: `dlsym` takes the loader's lock, which a `dlopen` holds while its library's constructor may wait for a thread
  * that reads a file; so these names are looked up without it, in the objects loaded after the hook, as RTLD_NEXT is.
  * libc is among those the program starts with: never unloaded, and ahead of all a `dlopen` adds. */
-extern struct r_debug _r_debug __attribute__((weak));
 extern ElfW(Dyn) _DYNAMIC[] __attribute__((visibility("hidden")));
 
 /* Where a table is: glibc relocates its address in place, musl does not, nor glibc in a read-only section (the vdso's). So
@@ -692,8 +645,46 @@ static const ElfW(Sym) *defined_in(const struct link_map *map, const char *name)
     return NULL;
 }
 
-static void *resolve_unlocked(const char *name) {
-    const struct link_map *map = &_r_debug != NULL ? _r_debug.r_map : NULL;
+/* The loader's list, by the program's own DT_DEBUG: a program may have an `_r_debug` or a `getauxval` of its own, so no name is
+ * asked. Where the program's headers are is said behind its environment, on the stack: /proc/self/auxv names a packer's stub. */
+static const struct r_debug *g_loader = NULL;
+
+static void find_loader(int argc, char **argv, char **envp) {
+    if (argc < 0 || (uintptr_t)envp != (uintptr_t)argv + ((size_t)argc + 1) * sizeof(*argv)) {
+        return; /* musl passes a constructor nothing */
+    }
+    const ElfW(Phdr) *headers = NULL;
+    size_t n = 0;
+    while (*envp != NULL) {
+        envp++;
+    }
+    while (*envp == NULL) { /* more than one, where an earlier constructor took a variable out */
+        envp++;
+    }
+    for (const ElfW(auxv_t) *a = (const ElfW(auxv_t) *)envp; a->a_type != AT_NULL; a++) {
+        if (a->a_type == AT_PHDR) {
+            headers = (const ElfW(Phdr) *)a->a_un.a_val;
+        } else if (a->a_type == AT_PHNUM) {
+            n = a->a_un.a_val;
+        }
+    }
+    if (headers == NULL || n == 0 || headers[0].p_type != PT_PHDR) { /* first, where there is one */
+        return;
+    }
+    for (size_t i = 1; i < n; i++) {
+        if (headers[i].p_type == PT_DYNAMIC) {
+            const ElfW(Dyn) *d = (const ElfW(Dyn) *)((uintptr_t)headers - headers[0].p_vaddr + headers[i].p_vaddr);
+            for (; d->d_tag != DT_NULL; d++) {
+                if (d->d_tag == DT_DEBUG) {
+                    g_loader = (const struct r_debug *)d->d_un.d_ptr;
+                }
+            }
+        }
+    }
+}
+
+static void *find_in(const struct r_debug *loader, const char *name) {
+    const struct link_map *map = loader != NULL ? loader->r_map : NULL;
     while (map != NULL && map->l_ld != _DYNAMIC) {
         map = map->l_next;
     }
@@ -708,8 +699,99 @@ static void *resolve_unlocked(const char *name) {
             }
             return (void *)(map->l_addr + found->st_value);
         }
+        if (defined_in(map, "__libc_start_main") != NULL) {
+            break; /* what follows libc may be unloaded meanwhile */
+        }
     }
-    return resolve(name);
+    return ask_the_loader(name);
+}
+
+static void *resolve(const char *name) {
+    return find_in(g_loader, name);
+}
+
+/* `_r_debug` by name where the program does not say, for stdio alone, which UX-3290 gave it. */
+extern struct r_debug _r_debug __attribute__((weak));
+static void *resolve_stdio(const char *name) {
+    return find_in(g_loader != NULL ? g_loader : &_r_debug, name);
+}
+
+int open(const char *path, int flags, ...) {
+    mode_t mode = 0;
+    if (flags & (O_CREAT | O_TMPFILE)) {
+        va_list ap;
+        va_start(ap, flags);
+        mode = (mode_t)va_arg(ap, int);
+        va_end(ap);
+    }
+    if (g_real_open == NULL) {
+        g_real_open = (open_fn)resolve("open");
+        if (g_real_open == NULL) {
+            errno = ENOSYS;
+            return -1;
+        }
+    }
+    place_window(CALLED_AT);
+    record_open(path, CALLED_AT);
+    return g_real_open(path, flags, mode);
+}
+
+int open64(const char *path, int flags, ...) {
+    mode_t mode = 0;
+    if (flags & (O_CREAT | O_TMPFILE)) {
+        va_list ap;
+        va_start(ap, flags);
+        mode = (mode_t)va_arg(ap, int);
+        va_end(ap);
+    }
+    if (g_real_open64 == NULL) {
+        g_real_open64 = (open_fn)resolve("open64");
+        if (g_real_open64 == NULL) {
+            return open(path, flags, mode);
+        }
+    }
+    place_window(CALLED_AT);
+    record_open(path, CALLED_AT);
+    return g_real_open64(path, flags, mode);
+}
+
+int openat(int dirfd, const char *path, int flags, ...) {
+    mode_t mode = 0;
+    if (flags & (O_CREAT | O_TMPFILE)) {
+        va_list ap;
+        va_start(ap, flags);
+        mode = (mode_t)va_arg(ap, int);
+        va_end(ap);
+    }
+    if (g_real_openat == NULL) {
+        g_real_openat = (openat_fn)resolve("openat");
+        if (g_real_openat == NULL) {
+            errno = ENOSYS;
+            return -1;
+        }
+    }
+    place_window(CALLED_AT);
+    record_openat(unless_a_walk(dirfd, flags), path, CALLED_AT);
+    return g_real_openat(dirfd, path, flags, mode);
+}
+
+int openat64(int dirfd, const char *path, int flags, ...) {
+    mode_t mode = 0;
+    if (flags & (O_CREAT | O_TMPFILE)) {
+        va_list ap;
+        va_start(ap, flags);
+        mode = (mode_t)va_arg(ap, int);
+        va_end(ap);
+    }
+    if (g_real_openat64 == NULL) {
+        g_real_openat64 = (openat_fn)resolve("openat64");
+        if (g_real_openat64 == NULL) {
+            return openat(dirfd, path, flags, mode);
+        }
+    }
+    place_window(CALLED_AT);
+    record_openat(unless_a_walk(dirfd, flags), path, CALLED_AT);
+    return g_real_openat64(dirfd, path, flags, mode);
 }
 
 /* UX-3290: glibc's stdio and its fortified opens reach the kernel without the PLT, so each public name is wrapped.
@@ -718,7 +800,7 @@ static void *resolve_unlocked(const char *name) {
     static result(*g_real_##name) types = NULL;                                                                        \
     result name types {                                                                                                \
         if (g_real_##name == NULL) {                                                                                   \
-            g_real_##name = (result(*) types)resolve_unlocked(#name);                                                  \
+            g_real_##name = (result(*) types)resolve_stdio(#name);                                                     \
             if (g_real_##name == NULL) {                                                                               \
                 errno = ENOSYS;                                                                                        \
                 return failed;                                                                                         \
@@ -737,8 +819,8 @@ FORWARD(FILE *, NULL, freopen, (const char *path, const char *mode, FILE *f), (p
 FORWARD(FILE *, NULL, freopen64, (const char *path, const char *mode, FILE *f), (path, mode, f), AT_FDCWD, path)
 FORWARD(int, -1, __open_2, (const char *path, int flags), (path, flags), AT_FDCWD, path)
 FORWARD(int, -1, __open64_2, (const char *path, int flags), (path, flags), AT_FDCWD, path)
-FORWARD(int, -1, __openat_2, (int dirfd, const char *path, int flags), (dirfd, path, flags), dirfd, path)
-FORWARD(int, -1, __openat64_2, (int dirfd, const char *path, int flags), (dirfd, path, flags), dirfd, path)
+FORWARD(int, -1, __openat_2, (int dirfd, const char *path, int flags), (dirfd, path, flags), unless_a_walk(dirfd, flags), path)
+FORWARD(int, -1, __openat64_2, (int dirfd, const char *path, int flags), (dirfd, path, flags), unless_a_walk(dirfd, flags), path)
 
 /* snprintf's `%s`, and `%d` `%u` `%x` with `0<width>` and `l`s: glibc's own takes 1.3 KiB of the program's stack (UX-3012). */
 __attribute__((format(__printf__, 3, 4))) static int put(char *out, size_t size, const char *f, ...) {
@@ -795,6 +877,55 @@ __attribute__((format(__printf__, 3, 4))) static int put(char *out, size_t size,
     return (int)n;
 }
 
+/* A small /proc file into `buf`, NUL-ended: raw calls, so a refusal sets no errno a program sees; -1 unread. */
+static long read_proc(const char *path, char *buf, size_t cap) {
+    struct in_block was = {t_in_block.at, t_in_block.level};
+    if (was.at == NULL) { /* a filter may trap these too, and the handler's open ask for a block */
+        set_block(&(struct in_block){(char *)&was, 1});
+    }
+    long n = -1, fd = syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) {
+        n = syscall(SYS_read, (int)fd, buf, cap - 1);
+        syscall(SYS_close, (int)fd);
+    }
+    set_block(&was);
+    if (fd < 0) {
+        return -1;
+    }
+    buf[n > 0 ? n : 0] = '\0';
+    return n;
+}
+
+/* UX-3043: `ru_maxrss` outlives an exec, so a small program that a large one started has the large one's. Where it is past
+ * what bga counts as a large job (slot_memory.py's FLOOR_KB) the memory's own peak is read, by this thread's name for it: a
+ * leader that is gone has none. In KiB, as `ru_maxrss`, which stands where /proc cannot say. */
+#define LARGE_KB (512L << 10)
+#ifndef STATUS_PATH
+#define STATUS_PATH "/proc/thread-self/status"
+#endif
+static long own_peak(long maxrss, char *status, size_t cap) {
+    static const char key[] = "\nVmHWM:";
+    if (maxrss <= LARGE_KB || read_proc(STATUS_PATH, status, cap) <= 0) {
+        return maxrss;
+    }
+    for (const char *p = status; *p != '\0'; p++) {
+        size_t n = 0;
+        while (key[n] != '\0' && p[n] == key[n]) {
+            n++;
+        }
+        if (key[n] == '\0') {
+            long kb = 0;
+            for (p += n; *p == ' ' || *p == '\t'; p++) {
+            }
+            for (; *p >= '0' && *p <= '9'; p++) {
+                kb = kb * 10 + (*p - '0');
+            }
+            return kb > 0 && kb < maxrss && *p == ' ' ? kb : maxrss;
+        }
+    }
+    return maxrss;
+}
+
 #define TV "%ld.%06ld"
 #define TV_ARGS(tv) (long)(tv).tv_sec, (long)(tv).tv_usec
 
@@ -819,11 +950,12 @@ __attribute__((format(__printf__, 3, 4))) static int put(char *out, size_t size,
  * rather than as zero - an unmeasured CPU time and a genuinely-zero one
  * are different claims, and conflating them is exactly the failure mode
  * UX-36 was written about). */
-static int format_rusage(char *buf, size_t size) {
+static int format_rusage(char *buf, size_t size, char *scratch, size_t cap) {
     struct rusage self, children;
     if (syscall(SYS_getrusage, RUSAGE_SELF, &self) != 0) {
         return 0;
     }
+    self.ru_maxrss = own_peak(self.ru_maxrss, scratch, cap);
     if (syscall(SYS_getrusage, RUSAGE_CHILDREN, &children) != 0) {
         int n = put(buf, size, " utime=" TV " stime=" TV " maxrss_kb=%ld",
                          TV_ARGS(self.ru_utime),
@@ -873,25 +1005,6 @@ static int format_rusage(char *buf, size_t size) {
 
 /* UX-1864: ` start=<ticks>`, this process's start time on the initial time namespace's clock; "" when unread. */
 static char g_start[32];
-
-/* A small /proc file into `buf`, NUL-ended: raw calls, so a refusal sets no errno a program sees; -1 unread. */
-static long read_proc(const char *path, char *buf, size_t cap) {
-    struct in_block was = {t_in_block.at, t_in_block.level};
-    if (was.at == NULL) { /* a filter may trap these too, and the handler's open ask for a block */
-        set_block(&(struct in_block){(char *)&was, 1});
-    }
-    long n = -1, fd = syscall(SYS_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC);
-    if (fd >= 0) {
-        n = syscall(SYS_read, (int)fd, buf, cap - 1);
-        syscall(SYS_close, (int)fd);
-    }
-    set_block(&was);
-    if (fd < 0) {
-        return -1;
-    }
-    buf[n > 0 ? n : 0] = '\0';
-    return n;
-}
 
 /* Field `n` (3 or later) of a stat line, after the last `)`; NULL when the line is short. */
 static const char *stat_field(const char *stat, int n) {
@@ -1335,10 +1448,10 @@ static void write_trace_line(const char *event, int with_rusage) {
      * little to spare; twelve need more. Oversized on purpose -
      * `format_rusage` returns 0 when the line does not fit, which
      * drops *every* field rather than the ones that overflowed. */
-    static char rusage[512]; /* static as `line` is, and for the same writers */
+    static char rusage[512], line[8192]; /* off a small signal stack: only the constructor and write_end's winner write them */
     rusage[0] = '\0';
     if (with_rusage) {
-        size_t used = (size_t)format_rusage(rusage, 384); /* the rest is format_sched's: neither drops the other */
+        size_t used = (size_t)format_rusage(rusage, 384, line, sizeof(line)); /* the rest is format_sched's: neither drops the other */
         if (g_single && used > 0) {
             format_sched(rusage + used, sizeof(rusage) - used);
         }
@@ -1358,7 +1471,6 @@ static void write_trace_line(const char *event, int with_rusage) {
      * the only free-form field, so the parser reads it as "everything
      * after cmd=". `argv=` says it is framed (`frame_argv`) and whole
      * or cut. Anything appended after `cmd=` would be unparseable. */
-    static char line[8192]; /* off a small signal stack: only the constructor and write_end's winner write it */
     int head = put(line, sizeof(line), "%s pid=%d ppid=%d ts=%ld.%09ld element=%s inv=%s%s%s%s argv=whole cmd=",
                         event, (int)g_pid, (int)syscall(SYS_getppid), (long)now.tv_sec, now.tv_nsec, g_element ? g_element : "unknown",
                         g_invocation ? g_invocation : "none", rusage, with_rusage ? "" : g_jsauth, g_start);
@@ -2046,7 +2158,6 @@ pid_t fork(void) {
 
 typedef int (*daemon_fn)(int, int);
 static daemon_fn g_real_daemon = NULL;
-static void *resolve(const char *name);
 
 /* glibc's daemon leaves its parent by an internal `_exit` past the wrapper: the parent writes its window first. */
 int daemon(int nochdir, int noclose) {
@@ -2191,7 +2302,8 @@ static int pidns_of(const struct window *w) {
     return mine == w->pidns ? 1 : mine == 0 || w->pidns == 0 ? 0 : -1;
 }
 
-__attribute__((constructor)) static void bst_trace_start(void) {
+__attribute__((constructor)) static void bst_trace_start(int argc, char **argv, char **envp) {
+    find_loader(argc, argv, envp);
     g_trace_log = getenv("BST_TRACE_LOG");
     g_element = getenv("BST_TRACE_ELEMENT");
     g_invocation = getenv("BST_TRACE_INVOCATION");

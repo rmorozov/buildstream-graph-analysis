@@ -172,6 +172,11 @@ file with fewer blocks than its compiles wrote reads `metrics: null` and `metric
 `metrics_partial`, where its short counts were printed as whole (`UX-1988`). In every capture, what a shell ran before it
 exec'd recc is no longer counted as recc's.
 
+A capture no longer hangs a program whose plugin waits, while it loads, for a thread that opens a file, forks or runs a program
+(`UX-3294`). With `--trace-opens`, a file read through a directory's descriptor, as `tar -C`, `cp -r` and `grep -r` read, is named,
+where it was only counted (`UX-3291`). A small command that a large process started is recorded at its own peak memory, where it had the large one's, so the memory advice
+no longer counts it as a large job (`UX-3043`).
+
 **Contract delta:** two contracts added, `cutoff/v1` and `churn/v1`, none bumped, which makes the row
 `extending`, and two commands. `bga cutoff`: which rebuilds came out identical under
 a new key, and the build time above them (`UX-1807`). `run-context/v9` gains `artifact_outputs` and a `graph/v9` build edge
@@ -179,7 +184,8 @@ a new key, and the build time above them (`UX-1807`). `run-context/v9` gains `ar
 
 **Upgrade note:** a capture without the new fields is read as before. A capture, `bga snapshot` or `bga doctor` whose
 stdout a full disk refuses exits `1` where it exited `0`, and one whose terminal closes exits `129` with its status
-files written (`UX-1931`). A `project.conf` with no `element-path` is read as BuildStream reads it, from the project's
+files written (`UX-1931`). A capture made now can read a lower peak
+memory than one by 0.8.0 of the same build, and `bga compare` says so (`UX-3043`). A `project.conf` with no `element-path` is read as BuildStream reads it, from the project's
 own directory, so its elements are named `elements/x.bst` where they were `x.bst` (`UX-2510`). A capture whose build
 finished but which lost one of its records to a full disk now writes its report, names the record in `lost_records`,
 reads no figure from it and exits `1` (`UX-1827`); a log cut short is read, `unreadable` counts what was left out, and unused-dependency verdicts it could

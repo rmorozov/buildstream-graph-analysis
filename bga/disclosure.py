@@ -319,6 +319,7 @@ VOCABULARIES = {
     ),
     "schema": Vocabulary(re.compile(r"[a-z0-9-]+/v\d+"), None),
     "producer": Vocabulary(frozenset({"bga"}), None),
+    "command_peaks": Vocabulary(frozenset({"own"}), None),
     "version": Vocabulary(re.compile(r"\d+(?:\.\d+)*(?:[.+-][\w.]+)?"), None),
     # `str` of a sandbox's number (UX-3200: `PID.2` is the second one of its pid), or of a row without one
     "invocation": Vocabulary(re.compile(r"-?\d+(?:\.\d+)?|None"), None),
@@ -565,6 +566,7 @@ POLICIES = {
         "producer.tool": "B:producer",
         "producer.version": "B:version",
         "producer.contracts[]": "B:schema",
+        "producer.command_peaks": "B:command_peaks",
         "queue_seam.absent_reason": "B:provenance",
         "queue_seam.queue_wait_us": "C",
         "queue_seam.requested_at_source": "B:provenance",
@@ -1031,6 +1033,7 @@ POLICIES = {
         "producer.tool": "B:producer",
         "producer.version": "B:version",
         "producer.contracts[]": "B:schema",
+        "producer.command_peaks": "B:command_peaks",
         "build_wall_us": "C",
         "complete": "C",
         "phases[].name": "B:tail_phase",

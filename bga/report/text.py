@@ -2038,15 +2038,15 @@ def format_compare_text(comparison) -> str:
     memory_delta = getattr(comparison, 'memory_envelope_delta', None) or {}
     if memory_delta:
         share = memory_delta.get('delta_share')
-        direction = memory_envelope_direction(memory_delta['delta_bytes'])
         lines.append(
-            f"  Memory envelope {direction}: "
+            f"  Memory envelope {memory_envelope_direction(memory_delta['delta_bytes'])}: "
             f"{memory_delta['baseline_envelope_bytes'] / GIB:.1f} GB -> "
             f"{memory_delta['candidate_envelope_bytes'] / GIB:.1f} GB "
             f"({memory_delta['delta_bytes'] / GIB:+.1f} GB"
             + (f", {share * 100:+.0f}%" if share is not None else "")
             + f") against {memory_delta['host_memory_bytes'] / GIB:.1f} GB of RAM"
             + ("" if memory_delta['candidate_fits'] else " - the candidate does NOT fit")
+            + (f" - {memory_delta['recorded_differently']}" if memory_delta.get('recorded_differently') else "")
         )
 
     # UX-81: a band that could not be built used to be silent, so a

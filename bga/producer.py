@@ -47,6 +47,9 @@ TOOL = "bga"
 # state with consequences deserves a word.
 UNSTAMPED = "unstamped"
 
+#: UX-3043: without it, a command's peak past 512 MiB could be what a larger program held before it.
+PEAKS_KEY = "command_peaks"
+
 
 def stamp() -> dict:
     """The block to write into an artifact that will be re-read.
@@ -60,6 +63,7 @@ def stamp() -> dict:
         "tool": TOOL,
         "version": __version__,
         "contracts": contracts.ids(),
+        PEAKS_KEY: "own",
     }
 
 
@@ -170,3 +174,14 @@ def comparison_note(baseline: Optional[dict], candidate: Optional[dict]) -> Opti
             f"the {which} does not record which `bga` measured it, so whether one tool measured both cannot be checked"
         )
     return f"measured by different builds ({before} and {after}); no contract a comparison reads moved between them"
+
+
+def peak_note(baseline: Optional[dict], candidate: Optional[dict]) -> Optional[str]:
+    """What a pair's peak memory differs by for the recording alone, or `None` where both were recorded one way."""
+    before, after = ((read(artifact) or {}).get(PEAKS_KEY) != "own" for artifact in (baseline, candidate))
+    if before == after:
+        return None
+    return (
+        f"the {'baseline' if before else 'candidate'} was captured by a bga that could count a larger program's "
+        "memory as a command's own, so part of this difference may be the recording"
+    )

@@ -101,8 +101,8 @@ def test_each_call_records_the_file_it_reads(hook, tmp_path):
         file.write_text("x")
     argv = [str(tmp_path / "reader"), *map(str, files[:-1]), files[-1].name, str(tmp_path)]
     app = _opened(hook, argv, tmp_path)["app.bst"]
-    assert {call for call, file in zip(CALLS, files) if str(file) in app["paths"]} == set(CALLS[:-1])
-    assert app["dirfd"] == 2, "a name under a directory fd is counted, never joined to the cwd"
+    assert {call for call, file in zip(CALLS, files) if str(file) in app["paths"]} == set(CALLS)
+    assert app["dirfd"] == 0
     assert "/nonexistent/bga" in app["paths"]
 
 
@@ -137,9 +137,22 @@ def test_an_absolute_path_is_collapsed_as_a_relative_one_is():
 
 
 PLUGIN = r"""
+#include <fcntl.h>
 #include <pthread.h>
 #include <stdio.h>
-static void *reads(void *unused) { return fopen("/dev/null", "r") != NULL ? unused : NULL; }
+#include <sys/wait.h>
+#include <unistd.h>
+static void *reads(void *unused) { /* UX-3294: each name's first use, `pthread_create`'s own beside them */
+    static char *none[] = {"none", NULL};
+    fopen("/dev/null", "r");
+    open("/dev/null", O_RDONLY);
+    openat(AT_FDCWD, "/dev/null", O_RDONLY);
+    execv("/nonexistent/program", none);
+    pid_t child = fork();
+    if (child == 0) _exit(0);
+    waitpid(child, NULL, 0);
+    return unused;
+}
 __attribute__((constructor)) static void loaded(void) {
     pthread_t t;
     pthread_create(&t, NULL, reads, NULL);
@@ -165,7 +178,7 @@ def test_the_hook_takes_no_loader_lock_at_a_programs_open(hook, tmp_path, opens)
     """`dlopen` holds the loader's lock while a constructor waits for its thread, and `dlsym` would take it there."""
     (tmp_path / "plugin.c").write_text(PLUGIN)
     (tmp_path / "host.c").write_text(HOST)
-    subprocess.run([CC, "-shared", "-fPIC", "-pthread", "-o", "plugin.so", "plugin.c"], cwd=tmp_path, check=True)
+    subprocess.run([CC, "-w", "-shared", "-fPIC", "-pthread", "-o", "plugin.so", "plugin.c"], cwd=tmp_path, check=True)
     subprocess.run([CC, "-pthread", "-o", "host", "host.c", "-ldl"], cwd=tmp_path, check=True)
     env = dict(os.environ, LD_PRELOAD=str(hook), BST_TRACE_LOG=str(tmp_path / "log"), BST_TRACE_OPENS=opens)
     argv = [str(tmp_path / "host"), str(tmp_path / "plugin.so")]

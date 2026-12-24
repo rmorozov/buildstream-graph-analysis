@@ -76,7 +76,7 @@ int main(int argc, char **argv) {
     printf("pid=%d\n", (int)getpid());
     fflush(stdout);
     if (!strcmp(mode, "dirfd")) { /* parent 1 + 2, child 3 */
-        int d = open(".", O_RDONLY | O_DIRECTORY);
+        int d = -1; /* no directory, so nothing to join: the open only counts */
         at(d, 1);
         pid_t c = fork();
         if (c == 0) { at(d, 3); exit(0); }
@@ -110,7 +110,7 @@ int main(int argc, char **argv) {
         pthread_t t;
         pthread_create(&t, NULL, holder, NULL);
         usleep(100000);
-        int d = open(".", O_RDONLY | O_DIRECTORY);
+        int d = -1; /* no directory, so nothing to join: the open only counts */
         at(d, 1);
         pid_t c = fork();
         if (c == 0) { at(d, 3); exit(0); }

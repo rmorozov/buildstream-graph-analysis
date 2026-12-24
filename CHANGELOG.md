@@ -81,6 +81,10 @@ With `--run` (`UX-1801`) each commit's re-keyed union is priced in that run's bu
 element and by cause class (`bga-cause-classes`); the first line says how many of the re-keyed builds were measured.
 `patch_queue` sources are now keyed by content, so `bga blast` on a patch directory names the elements that stage it.
 
+`bga doctor`, and a capture before its build, name a server of the `remote-execution` block or `cache: storage-service` that does not
+answer (`UX-3271`). With none configured nothing changes. [`shared-recc-cache.md`](docs/guides/shared-recc-cache.md) sets up a recc
+cache for several machines (`UX-3270`).
+
 Sandbox admission (`BGA_ADMISSION=1`) is removed (`UX-2611`): it could hang and was slower than `--jobserver auto`
 alone. Without `--plan`, `--bst-patch jobserver` gives one pool over builders and recipe jobs. A capture taken before
 keeps its admission waits, and `bga analyze` still subtracts them; it no longer lists an `admission` approach.
@@ -113,6 +117,12 @@ pseudonym that spells a real name by chance is drawn again instead of refusing t
 `CMAKE_*` macro keeps its name only when CMake documents it (`UX-2717`), and a version such as `14.3.0` in a path no longer
 refuses a capture that measured 1430 (`UX-2718`). A capture with a `notparallel` element whose processes overlap exports
 too (`UX-2840`).
+
+A capture opens where it is: every command that reads one takes a snapshot folder, its `run/` or a bundle file, with
+no project beside it, and `bga timeline` takes the `run/` folder too (`UX-3310`). `bga --help` lists the commands by
+what they need (`UX-3311`), each command's `--help` opens with a `Needs:` line, and `bga snapshot --help` groups its
+switches into those that record, those that change the build and those that run none (`UX-3312`). The README says what
+you can run with what you have (`UX-3313`).
 
 On a build whose slots set the wall, savings are replayed at its own builders: `bga analyze` names the elements
 worth most to shorten that way instead of by blast radius, and `bga whatif` and the page print that figure first

@@ -380,21 +380,51 @@ class _Stop:
     def __init__(self, proc, say, owner, rest):
         self.proc, self.say, self.owner, self.rest = proc, say, owner, rest
         self.waited = _Unreaped(proc) if isinstance(proc, _POPEN) else proc
+        self.kept = hasattr(proc, "kill_signal")  # under its keeper
         self.sig = signal.SIGINT
         self.group: Optional[int] = None
         self.told: set = set()  # the recorded builds this stage's signal went to
         self.asked: set = set()  # the captures inside this one it went to
         self.deaf: dict = {}  # each that ignored it, and when it was first seen not to
         self.unheard: Optional[float] = None  # since when `abandoned` found nothing that hears
+        self.by_path: set = set()  # each `bst` no shim records that does not hear this stage's signal: `look`
 
     def running(self) -> list:
         return [] if self.rest is None else [row for row in self.rest() if process_tree.alive(row)]
 
     def told_late(self) -> list:
-        """Whom `tell` looks after: the recorded builds, or the direct one, which may still load as they may."""
-        if self.rest is not None or self.group is None or not isinstance(self.proc, _POPEN):
+        """Whom `tell` looks after: the recorded builds and each `bst` a script runs by its path, or the direct one, which
+        may still load as they may."""
+        if self.group is None or not isinstance(self.proc, _POPEN):
             return self.running()
-        return [row for row in [process_tree.identity(self.group)] if row is not None]
+        if self.rest is None and not self.kept:
+            return [row for row in [process_tree.identity(self.group)] if row is not None]
+        recorded = self.running()
+        self.by_path.difference_update(recorded)
+        return recorded + [row for row in self.by_path if process_tree.alive(row)]
+
+    def is_bst(self, pid: int) -> bool:
+        """By its path; under the keeper by the arguments that was given, which what it adopts does not have."""
+        if self.kept:
+            given = [os.fsencode(word) for word in getattr(self.proc, "launched", ())][1:]
+            return bool(given) and process_tree.words(pid)[-len(given) :] == given
+        return process_tree.runs(pid, "/bst")
+
+    def look(self) -> None:
+        """Just before the stage's signal: each `bst` by its path that ignores it for now, in the script's group or below the
+        keeper. With either output on a terminal none: a script may join its two, and on one a SIGINT is a question."""
+        self.by_path = set()
+        if self.rest is None and not self.kept or self.group is None:
+            return
+        if self.rest is not None and (stdio_sink.is_terminal(1) or stdio_sink.is_terminal(2)):
+            return
+        for pid, row in process_tree.scan().items():
+            if row.dead or self.group != (row.ppid if self.kept else row.sid):
+                continue
+            with contextlib.suppress(OSError):
+                deaf = process_tree.disposes(pid, self.sig, "SigIgn") and (self.kept or os.getpgid(pid) == self.group)
+                if deaf and self.is_bst(pid):
+                    self.by_path.add((pid, row.start))
 
     def unanswerable(self) -> bool:
         """A `bst` on a terminal of ours answers SIGINT with a question, its jobs stopped: only a Ctrl-C has someone there
@@ -409,15 +439,18 @@ class _Stop:
         """A stage's signal to the group and to the recorded builds."""
         self.sig, self.told, self.asked = sig, set(), set()
         self.group = self.proc.pid if getattr(self.proc, "returncode", None) is None else None  # whom that reaches
+        self.look()
         self.deaf = {row: None for row in self.told_late() if process_tree.disposes(row[0], sig, "SigIgn")}
         signal_build_group(self.proc, sig)
         self.tell()
 
     def tell(self) -> None:
-        """The stage's signal once to each recorded build, a late one too, to its whole group when it leads one. Not while
-        it ignores it, as `bst build &` in a script does until it sets its handler, nor for `HEARD_S` more; not to one the
-        group's signal reached, nor at SIGINT to one whose own shim passes it on: two would cost `bst` its summary."""
+        """The stage's signal once to each recorded build, a late one too, to its whole group when it leads one; to a `bst`
+        by its path alone, for a script's other steps may share its group. Not while it ignores it, as `bst build &` in a
+        script does until it sets its handler, nor for `HEARD_S` more; not to one the group's signal reached, nor at SIGINT
+        to one whose own shim passes it on: two would cost `bst` its summary."""
         rows, sig = self.told_late(), self.sig
+        self.wake(rows)
         shims = {pid for pid, _start in rows if sig == signal.SIGINT and process_tree.disposes(pid, sig, "SigCgt")}
         for member in [row for row in rows if row not in self.told]:
             with contextlib.suppress(OSError):
@@ -437,12 +470,18 @@ class _Stop:
                     continue
                 if reached or process_tree.parent(member[0]) in shims or not process_tree.alive(member):
                     continue
-                if group == member[0]:
+                if group == member[0] and member not in self.by_path:
                     os.killpg(group, sig)
                 else:
                     process_tree.send(member, sig)
         if self.rest is not None:
             self.ask_each(rows)
+
+    def wake(self, rows: list) -> None:
+        """A stopped shim is continued: it alone reads its `bst`, which hangs on a SIGINT when nobody does."""
+        for member in rows if self.rest is not None else ():
+            if process_tree.state(member) == "T" and process_tree.runs(member[0], SHIM_SCRIPT):
+                process_tree.send(member, signal.SIGCONT)
 
     def abandoned(self) -> bool:
         """Whether, for `HEARD_S`, all that is left has been captures inside this one that wait for a script in whose group,

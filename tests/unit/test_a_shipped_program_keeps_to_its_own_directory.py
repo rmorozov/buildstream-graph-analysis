@@ -234,6 +234,8 @@ WRAPPERS += ("flto/c++", "flto/cc", "flto/g++", "flto/gcc")
 UNRUN = {
     "examples/stage_cpp_toolchain.sh": _FETCHES,
     "tools/nix_buildbox.py": _FETCHES,
+    "tools/bazel_remote.py": _FETCHES,
+    "examples/19-recc-cache-only/shared_cache.py": _FETCHES,
     "tools/nix_closure.py": _FETCHES,
     "tools/nix_store_fetch.py": _FETCHES,
     "tools/nix_toolchain.py": _FETCHES,

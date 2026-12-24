@@ -64,10 +64,68 @@ wants the underlying program can find it. Dispatch is lazy — only the
 module actually invoked is imported, so `bga analyze` does not pay to
 import the native tracer and the trace converters on every run.
 
-`bga --help` opens with a three-line *Start here* (`UX-1329`) naming `bga doctor .`, `bga snapshot -- bst build TARGET` and `bga view`, in the order a first session runs them; `release-notes` is a maintainer command and is not listed among the user's.
+`bga --help` opens with a three-line *Start here* (`UX-1329`) naming `bga doctor .`, `bga snapshot -- bst build TARGET` and `bga view`, in the order a first session runs them.
 
-**The table below is that block**, alias for alias and module for
-module:
+### What each command needs
+
+`bga --help` lists the commands in these groups, and each command's
+`--help` opens with its `Needs:` line (`UX-3311`, `UX-3312`). A finished
+capture is `@last` or another stored snapshot, a snapshot folder or its
+`run/`, or a bundle file (`UX-3310`). A folder or a file needs no project;
+a bundle is unpacked for the command and deleted when it ends, so
+`bga timeline` on one writes its trace to the current directory.
+
+| command | needs |
+|---|---|
+| **read one finished capture (no build; a folder or a bundle needs no project)** | |
+| `bga analyze` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga view` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga timeline` | one finished capture with its build log |
+| `bga correlate` | one finished capture with its Plane 2 report |
+| `bga blast` | one finished capture; with --no-cost and none, a project and `bst` |
+| `bga whatif` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga sweep` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga graph` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga floors` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga replay` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga utilisation` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga diagnostics` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga rebuild-set` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga cross-check` | one finished capture, and its analysis as JSON |
+| `bga bundle` | one snapshot to pack; --load, --resolve and --anonymize need a project |
+| **compare captures (no build)** | |
+| `bga compare` | two finished captures; a noise band needs three or more |
+| `bga cutoff` | two finished captures |
+| `bga cache-trend` | two or more finished captures, oldest first |
+| `bga variant-cost` | two or more finished captures, one per variant |
+| `bga baseline` | a git remote that holds captures as refs; --candidate, one capture |
+| **with no capture (no build)** | |
+| `bga doctor` | nothing, or a project to check too; it builds nothing |
+| `bga churn` | a project in git; no `bst`. --run prices it from one capture |
+| `bga cache-logs` | the logs BuildStream kept of past builds on this machine |
+| `bga jobserver` | nothing; it checks the shell or sandbox it runs in |
+| `bga gen-synthetic` | nothing; it writes made-up captures to learn on |
+| **take a capture (runs your build)** | |
+| `bga snapshot` | a project and `bst`; --list, --aggregate and --prune run no build |
+| `bga capture` | a project, `bst` and bubblewrap; it runs a build |
+| **one step at a time (the pieces `snapshot` runs, and format converters)** | |
+| `bga wrap` | a project and `bst`; it runs the command you give it |
+| `bga extract` | a build's log, its project and `bst`; no build |
+| `bga run-context` | a build's log, or a finished capture |
+| `bga graph-from-show` | a project and `bst`; no build |
+| `bga log-to-chrome` | a build's log, or a finished capture |
+| `bga chrome-to-trace` | a Chrome trace that `bga log-to-chrome` wrote |
+| `bga native-to-chrome` | a raw Plane 2 log, or a finished capture |
+| `bga checkout-cost` | the log of a `bst` checkout |
+| **maintainer tools (not part of analysing a build)** | |
+| `bga release-notes` | this repository's own checkout |
+
+`bga capture report` needs a raw Plane 2 log alone, and `bga capture
+census` a project alone, with no `bst`.
+
+### Which program each alias wraps
+
+The table below is what `bga --help` prints beside each alias:
 [`test_the_alias_table_is_the_help.py`](../../tests/unit/test_the_alias_table_is_the_help.py)
 compares the two, in both directions, so a new alias is a red test
 rather than a row somebody notices (`UX-552`).
@@ -483,8 +541,8 @@ The steps in order, and what each discloses, are
 **`run/` is not the capture.** It holds Plane 1 — `graph.json`,
 `trace.json`, `run-context.json` — and the Plane 2 report, the raw
 per-process trace, the host samples, the published analysis and the
-build log all sit *beside* it. A `tar` of `run/`, which is the directory
-every command's help names, arrives with Plane 2 missing; the far side
+build log all sit *beside* it. A `tar` of `run/`, which the analysis
+commands also take, arrives with Plane 2 missing; the far side
 then says so rather than lying, but that is a poor substitute for
 packing the right set:
 
@@ -727,6 +785,7 @@ Details worth knowing:
 
 - **Containers and junctions** (`UX-1328`, `UX-1331`). The `sleep-policy` check reports ok, naming the container, where the host is one. The stage check counts what the project's local junctions stage too, and warns only when nothing in the project or them stages an executable and the project declares no junction or remote source; otherwise it reports what it could not see as info. Its remedy reads "read the error above", and names `examples/stage_*.sh` only inside this repository's example projects.
 - **The hook's system calls are listed, not checked** (`UX-3013`). `hook-calls` is always `ok`; its detail names what a build step's own seccomp filter must allow, for one that refuses a call of the hook's can end the step with `SIGSYS`, and no capture can tell from inside.
+- **A configured cache or farm server is asked before the build** (`UX-3271`). `cache-servers` reads the `remote-execution` block and `cache: storage-service` of the configuration `bst` would use, and gives each server 2 s to open a gRPC connection. With one down it names the server and its block: a `FAIL` where BuildStream fails elements (all of them without the storage, those that run a command without the farm), a warning where only the action cache is down. It does not log in, and `artifacts` and `source-caches` servers are not asked. `bga capture run` and `bga snapshot` print the same before the build, and still start it. With no server configured the check is absent and nothing is asked. See [`shared-recc-cache.md`](shared-recc-cache.md).
 - **bwrap is probed, not just found.** Presence is not the check that matters — bwrap's namespace setup succeeds and then the sandbox fails to bring up loopback, deep inside a build. `doctor` runs the same trivial sandboxed command CI's `bst-smoke` job does.
 - **The compiler is the capture's own, and it compiles the real hook** (`UX-1287`). `c-compiler` resolves `$CC`, then the first of `cc`, `gcc`, `clang` on `PATH`, exactly as `compile_hook` does (`native_prebuilt.compiler()`), and compiles `tools/native_trace/hook.c` once into a scratch directory it removes, so a missing compiler and one that cannot build the hook (no libc headers) are both a `FAIL` worded as the capture would raise it, naming `build-essential`. While a wheel's prebuilt hook, spine and token helper match their stamp (`UX-1373`, `UX-1512`) `c-compiler` answers `ok` with no compiler at all. A compiler that cannot link `-static` stays a warning: only `--trace-spine` needs it.
 - **"No element plugin registered for kind" gets two different remedies**, because it has two different causes: the package is missing, or the project has not declared it. Telling a user to install what they already have is how a diagnostic loses its reader.
@@ -1640,8 +1699,9 @@ What to do next (ranked by Plane 1 impact):
 freedesktop-sdk version of the same shape, at 1500× the scale, is in
 [`real-project.md`](real-project.md).)
 
-Inside a project this is one line, because `bga snapshot` already
-captured both halves and kept them together:
+From a snapshot this is one line, because `bga snapshot` captured both
+halves and kept them together: `@last` in its project, or its folder or
+bundle anywhere (`UX-3310`):
 
 ```bash
 bga correlate @last
@@ -1734,7 +1794,7 @@ Is the cache getting worse? A series of runs, not a pair — `bga cache-trend @p
 
 ## `bga bundle`
 
-Pack a capture into one file, load one, or resolve pseudonyms. See [its modes](#carrying-a-capture-to-another-machine-ux-520), and [`sharing-a-capture.md`](sharing-a-capture.md) for the five steps in order.
+Pack a capture into one file, load one, or resolve pseudonyms. See [its modes](#carrying-a-capture-to-another-machine-ux-520), and [`sharing-a-capture.md`](sharing-a-capture.md) for the six steps in order.
 
 ## `bga jobserver`
 
@@ -2315,7 +2375,11 @@ by `tests/unit/test_the_exit_table_derives_from_the_codes.py`.
   time to stop as a `bst` (`UX-2801`). When bga's own `bst`, which records the
   build under a wrapper, was itself killed (`kill -9`, the kernel's OOM
   killer), that build is stopped when the wrapper ends or at a Ctrl-C, and the
-  capture exits `1` if the wrapper exited `0` (`UX-2683`). Under `--bst-patch jobserver` the third Ctrl-C
+  capture exits `1` if the wrapper exited `0` (`UX-2683`). The capture
+  ends with its wrapper: a build that is still running in the wrapper's
+  background goes on, and the report has only what was logged by then, so end
+  such a wrapper with `wait` (`UX-2960`). A FUSE mount whose server had to
+  be killed is unmounted (`UX-3081`). Under `--bst-patch jobserver` the third Ctrl-C
   waits for `bst`'s keeper, which drains the build's tree first (15 s
   measured). A `bst` that writes to your terminal itself (no `--wrapped-log`
   or `--run-dir`) asks what to do at a Ctrl-C, and gets `SIGTERM` instead when

@@ -266,8 +266,9 @@ The three planes above are how `bga` *measures*; rounds 21-26 built how it is *r
   Depth is deliberately not the criterion, and that is the whole
   choice: a two-level object of four fields reads fine inline, and a
   flat one of forty does not. The
-  argument, and what the page looked like before the rule, is
-  [Direction 12](directions.md#direction-12-label-values-never-show-raw-json).
+  rule is [Direction 12](directions.md#direction-12-label-values-never-show-raw-json);
+  its argument, and what the page looked like before it, is in
+  [`directions-arguments.md`](../audits/directions-arguments.md#direction-12-the-report-is-read-not-decoded-argued-2026-08-24-round-35).
 
 ### Which file owns what
 
@@ -416,7 +417,7 @@ artifact.
 - **`docs/spec/ingestion-pipeline.md`** — real data flow from a `bst` invocation to `bga`-ingestible input.
 - **`docs/guides/real-project.md`** — the end-to-end user-facing walkthrough on a real project: capture → read → go inside → join → act → gate, with real output at every step and an explicit list of what the tool refuses to say.
 - **`docs/audits/case-study-06-macro-micro.md`** — the harder companion: a real macro-then-micro cycle on `examples/06-macro-micro-optimization`, written up as the case where the tool does *not* guide you, with every command and output pasted.
-- **`docs/design/directions.md`** — where the tool should go next, argued separately for its two real usage scenarios (local optimization helper, and CI analytics/gate). Reading order: `architecture.md` (what it is) → `real-project.md` (what that felt like) → `directions.md` (what to do about it).
+- **`docs/design/directions.md`** — where the tool should go next: each direction's decision, with its argument in [`directions-arguments.md`](../audits/directions-arguments.md) (`UX-3340`). Reading order: `architecture.md` (what it is) → `real-project.md` (what that felt like) → `directions.md` (what to do about it).
 - **`docs/contributing/fixing-guide.md`** — mandatory session-start discipline (verification rules) for either backlog.
 - **`docs/guides/jobserver.md`** — when `--jobserver auto` pays: the measured extremes, its cost, and the builder count to pair it with.
 - **`docs/design/jobserver-protocol.md`** — the pool's contract (`UX-1518`): its actors, every ledger row kind and its fields, the auth styles, the conservation invariant and what `unknown` means.
@@ -432,13 +433,25 @@ with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
 
-Updated 2026-12-24 (after `UX-3294`), covering four changes to this
-document from three lanes, the last this entry itself. `UX-1806`'s
-`churn/v1` row names the ties a cut would spare builds by (`couplings`,
-`bga/coupling.py`); the links to Directions 12 and 13 follow their new
-headings in `directions.md` (`UX-3340`); the `bga capture` row names
-`tools/native_trace/slot_memory.py` (`UX-3041`). No contract moved. The
-figures are re-grounded in `bga analyze --schema`
+Updated 2026-12-24 (after `UX-3294`), covering two changes to this
+document, the second this entry itself. The `churn/v1` row names the ties
+a cut would spare builds by (`UX-1806`, `bga/coupling.py`). No contract
+moved. The figures are re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**31 emitted ids**.
+
+Updated 2026-12-24 (after `UX-3332`), covering two changes to this
+document, the second this entry itself. Two sentences sent a reader to
+`directions.md` for an argument; they now name the page that holds it,
+`directions-arguments.md`. No contract moved. The figures are re-grounded in
+`bga analyze --schema` (`analyze/v7`: **66 top-level properties**) and
+`bga.contracts.ids()`: **31 emitted ids**.
+
+Updated 2026-12-24 (after `UX-3340`), covering two changes to this
+document from two lanes, and this entry itself. The links to Directions 12
+and 13 follow their new headings in `directions.md` (`UX-3340`); the
+`bga capture` row names `tools/native_trace/slot_memory.py` (`UX-3041`).
+No contract moved. The figures are re-grounded in `bga analyze --schema`
 (`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
 **31 emitted ids**.
 

@@ -4,14 +4,18 @@ The fakes' casd leaves its group (setpgrp) and ignores SIGHUP, SIGINT and SIGTER
 
 import contextlib
 import errno
+import io
 import os
 import platform
+import re
 import select
+import shutil
 import signal
 import subprocess
 import sys
 import threading
 import time
+import types
 import uuid
 
 import pytest
@@ -314,6 +318,115 @@ def test_another_namespaces_proc_is_not_walked(tag, quick, monkeypatch, capsys):
     assert "bga:" not in capsys.readouterr().err
 
 
+#: Mounts `argv[1]` as libfuse does, through the set-uid helper, answers nothing, and says once it is there.
+FUSE = """
+import os, socket, subprocess, sys, time
+ours, theirs = socket.socketpair()
+env = {**os.environ, "_FUSE_COMMFD": str(theirs.fileno())}
+subprocess.run(["fusermount3", "--", sys.argv[1]], env=env, pass_fds=[theirs.fileno()], check=True)
+kept = socket.recv_fds(ours, 1, 1)[1]
+print("up", flush=True)
+time.sleep(100)
+"""
+
+
+def _mounted(where) -> bool:
+    with open("/proc/self/mountinfo") as rows:
+        return any(line.split()[4] == str(where).replace(" ", "\\040") for line in rows)
+
+
+@pytest.mark.parametrize("says", [True, False], ids=["the kernel names the connection", "the command line does"])
+def test_a_killed_fuse_server_leaves_no_mount_and_no_other_is_touched(tag, tmp_path, monkeypatch, says):
+    """UX-3081: a `buildbox-fuse` that ignores SIGTERM is killed over its mount, and `rm -rf` of the cache then says busy."""
+    if shutil.which("fusermount3") is None or not os.access("/dev/fuse", os.R_OK | os.W_OK):
+        pytest.skip("no fusermount3, or no /dev/fuse this user may open")
+    if not says:
+        monkeypatch.setattr(process_tree, "CONNECTION", re.compile(rb"(?!)()"))
+    points = [tmp_path / "a mount", tmp_path / "another"]
+    for point in points:
+        point.mkdir()
+    pipes = {"stdout": subprocess.PIPE, "env": tag["env"]}
+    servers = [subprocess.Popen([sys.executable, "-c", FUSE, str(point)], **pipes) for point in points]
+    try:
+        assert [proc.stdout.readline() for proc in servers] == [b"up\n"] * 2 and all(map(_mounted, points))
+        member = process_tree.identity(servers[0].pid)
+        assert process_tree.kill(lambda _rows: {member} if process_tree.alive(member) else set()) == {member}
+        assert [_mounted(point) for point in points] == [False, True]
+    finally:
+        for proc, point in zip(servers, points):
+            proc.kill()
+            proc.wait()
+            proc.stdout.close()
+            subprocess.run(["fusermount3", "-u", "-z", "--", str(point)], stderr=subprocess.DEVNULL)
+
+
+@pytest.mark.parametrize("refused", [False, True], ids=["as root", "as its user"])
+def test_only_a_mount_without_a_server_is_unmounted(tmp_path, monkeypatch, refused):
+    """`stat` answers from its cache on a dead one, so `statvfs` is asked."""
+    calls, dead = [], []
+
+    def statvfs(_point):
+        if dead:
+            if dead[0] is None:
+                time.sleep(60)  # one who holds the connection and does not read it
+            raise OSError(dead[0], "refused")
+
+    helper = tmp_path / "fusermount3"
+    helper.write_text(f'#!/bin/sh\necho "$@" > {tmp_path}/said\n')
+    helper.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
+    monkeypatch.setattr(process_tree.os, "statvfs", statvfs)
+    libc = types.SimpleNamespace(umount2=lambda *args: calls.append(args) or -int(refused))
+    monkeypatch.setattr(process_tree, "LIBC", libc)
+    monkeypatch.setattr(process_tree, "KILLED_S", 0.3)
+    began = time.monotonic()
+    for says in ([], [errno.EACCES], [None]):
+        dead[:] = says
+        process_tree._unmount([b"/m"])
+    assert time.monotonic() - began < 20
+    assert calls == []
+    dead[:] = [errno.ENOTCONN]
+    process_tree._unmount([b"/m"])
+    assert calls == [(b"/m", process_tree.MNT_DETACH | process_tree.UMOUNT_NOFOLLOW)]
+    assert (tmp_path / "said").exists() == refused
+    assert not refused or (tmp_path / "said").read_text() == "-u -z -- /m\n"
+
+
+def test_a_mount_another_covers_or_a_command_line_that_names_two_is_left(monkeypatch):
+    """What is at the mount point then is not the killed server's, or nobody can say which of the two is."""
+    rows = b"1 0 0:%d / %s rw - %s x rw\n"
+    mounts = [(5, b"/a", b"fuse.x"), (6, b"/b", b"fuse"), (7, b"/a", b"tmpfs"), (8, b"/c", b"fuse")]
+    files = {"/proc/self/mountinfo": b"".join(rows % row for row in mounts)}
+    monkeypatch.setattr(process_tree, "open", lambda name, *_: io.BytesIO(files.get(name, b"")), raising=False)
+    found = process_tree._fuse_mounts()
+    assert found == {b"0:6": [b"/b"], b"0:8": [b"/c"]}
+    monkeypatch.setattr(process_tree.os, "listdir", lambda _path: ["3"])
+    monkeypatch.setattr(process_tree.os, "readlink", lambda _path: "/dev/fuse")
+    for given, served in ([b"srv", b"/b", b"/c"], set()), ([b"srv", b"/c"], {b"/c"}):
+        monkeypatch.setattr(process_tree, "words", lambda _pid, given=given: given)
+        assert process_tree._served((9, 9), found) == served
+    files["/proc/9/fdinfo/3"] = b"pos:\t0\nfuse_connection:\t6\n"
+    assert process_tree._served((9, 9), found) == {b"/b"}
+
+
+def test_one_continued_while_the_others_freeze_is_stopped_again(tag, monkeypatch):
+    """By a stop of a capture inside this one, which continues its own shim: `kill` waited out its five seconds."""
+    proc = subprocess.Popen(["sleep", "50"], env=tag["env"])
+    member, halted, looks = process_tree.identity(proc.pid), process_tree._halted, []
+
+    def looked(asked):
+        looks.append(1)
+        if len(looks) == 1:
+            capture_cells.until(lambda: process_tree.state(member) == "T")
+            os.kill(proc.pid, signal.SIGCONT)
+        return halted(asked)
+
+    monkeypatch.setattr(process_tree, "_halted", looked)
+    began = time.monotonic()
+    assert process_tree.kill(lambda _rows: {member} if process_tree.alive(member) else set()) == {member}
+    assert proc.wait(10) == -KILL and time.monotonic() - began < process_tree.ROUNDS_S / 2
+
+
 def _row(state="S", ppid=1, start=1):
     return process_tree.Row(ppid, 9, state, 1, start, "x")
 
@@ -334,9 +447,9 @@ sys.exit(c.entry(body, process=True))"""
 
 
 def test_a_build_its_wrapper_left_running_is_ended_as_a_build(tmp_path):
-    """The wrapper went before its `bst`, whose record went with the scratch: the sweep still knows it is no service."""
-    wrapper = "#!/bin/sh\nsetsid bst build core.bst &\nwhile [ ! -e $CELL_MARK ]; do sleep 0.05; done\n"
-    with Cell(tmp_path, wrapper=wrapper, patch='hit(t, "_dump_report", 15)') as cell:
+    """The wrapper went before its second `bst`, whose record went with the scratch: the sweep still knows it is no service."""
+    wrapper = "#!/bin/sh\nbst build core.bst\nsetsid bst build two.bst &\nwhile [ ! -e $CELL_MARK.two.bst ]; do sleep 0.05; done\n"
+    with Cell(tmp_path, wrapper=wrapper, patch='hit(t, "_dump_report", 15)', CELL_SECONDS_core="0.1") as cell:
         cell.start()
         assert cell.wait() == 128 + TERM
         assert cell.left() == {} and "for itself" not in cell.said()

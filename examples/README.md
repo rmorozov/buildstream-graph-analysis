@@ -470,6 +470,10 @@ Cold reads 0 hits and one miss per unit; warm reads those misses as hits.
 `RECC_CACHE_UPLOAD_LOCAL_BUILD` is read by presence (`'0'` still uploads);
 dropping it, or `action-cache-enable-update`, makes the warm hits 0.
 
+`python3 shared_cache.py OUT` (about 2 minutes, not run in CI) builds it as several machines, each with a cache of its own under `OUT`:
+one with no server, one that fills a shared bazel-remote (`tools/bazel_remote.py`'s pin), one that only reads it, and one whose
+server is killed while it compiles (`UX-3270`). [`shared-recc-cache.md`](../docs/guides/shared-recc-cache.md) explains the setup.
+
 ## 20-forced-width
 
 Three elements that each force `-j8` by a spelling of their own (a Makefile's `MAKEFLAGS +=`, `--eval=MAKEFLAGS+=-j8`,

@@ -49,7 +49,8 @@ def _store(run_dir: str) -> tuple[str, bool]:
 def _spelled(run_dir: str) -> tuple[str, str]:
     """The run as a step spells it, and the sentence that says where a store alias resolves."""
     run = run_token(run_dir)
-    return run, f" Run it in {_store(run_dir)[0]}." if run != run_dir else ""
+    project, in_store = _store(run_dir)
+    return run, f" Run it in {project}." if in_store and run != run_dir else ""
 
 
 def _spans(run_dir: str) -> list:

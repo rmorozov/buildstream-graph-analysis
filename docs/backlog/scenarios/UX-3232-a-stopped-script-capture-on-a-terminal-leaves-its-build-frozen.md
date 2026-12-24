@@ -64,6 +64,11 @@ The verifier, on `9b1bfbb44`:
 11. Low, the claim corrected: a terminal that really closes, its other end gone, holds `bst` for the grace, 8.2 s of 8, as on main with 9 jobs left
     frozen there. Nothing is left here. Filed as `UX-3520`.
 
+CI, on `39a30f2e2`, and main too (1 of 40 runs under load):
+
+12. Low: a wrapper named `bst` that starts a service and then `exec`s bga's shim lost it at the kill step, where shim and capture wait the same 30 s
+    after a SIGTERM and the capture was first. It waits 3 s longer for a shim now (`SHIM_LEAD_S`).
+
 ## Required Fix
 
 A capture that has ended leaves no process of its build stopped: the question is not asked where nobody can answer, or its jobs are ended.
@@ -102,7 +107,7 @@ a script's `bst show` after SIGTERM              runs on both, and its cleanup
 | mutation | reddened |
 |---|---|
 | nothing noted; no second SIGINT | `test_one_on_a_terminal_leaves_no_job_stopped` |
-| all below a `bst` noted | `test_a_service_a_wrapper_named_bst_started_is_spared` |
+| all below a `bst` noted; no longer wait for a shim | `test_a_service_a_wrapper_named_bst_started_is_spared` |
 | the second one at a Ctrl-C, at the first look, at each look, in the SIGTERM step, to one that blocks it, to a wrapper | `test_the_one_that_stopped_its_jobs_is_told_once_more` |
 
 ### Deviation from the Required Fix

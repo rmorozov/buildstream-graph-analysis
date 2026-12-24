@@ -197,6 +197,8 @@ def drain_until_exit(proc, deadline: float, say, cut=lambda: False, begun: bytes
 HEARD_S = 1.0
 #: How long the SIGTERM step waits before the kill step.
 TERM_WAIT_S = 30
+#: And how much longer for a shim still there: its own kill step ends the build, and spares what its script started before it.
+SHIM_LEAD_S = 3.0
 #: UX-1931: past the keeper's own drain, whose KILL is at 15 s and whose give-up is at 45 s.
 KEEPER_WAIT_S = 50
 KILL_WAIT_S = 10
@@ -661,7 +663,7 @@ class _Stop:
         """SIGTERM, then the kill step."""
         self.signal(signal.SIGTERM)
         self.say(why)
-        ended = self.ended(time.monotonic() + TERM_WAIT_S)
+        ended = self.ended(time.monotonic() + TERM_WAIT_S + (SHIM_LEAD_S if self.running() else 0))
         kill_signal = getattr(self.proc, "kill_signal", None)
         if not ended:
             self.say("the build did not stop after SIGTERM - sending SIGKILL")

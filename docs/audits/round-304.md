@@ -34,7 +34,8 @@ on for the grace (`UX-3231`, attack 3).
   asked off BuildStream's own stopped jobs, and no longer predicts it.
 - **Verifiers**: Haiku held `UX-2962` (the pipe's end was not noted), Opus held `UX-3231` (a `bst` that fetches asks with no job stopped). Both fixed.
 - **Guard audit**: one clause that proved nothing removed, six bounds loosened for a loaded runner.
-- **Mutations**: 44, all red; the tables are in the Outcomes.
+- **Mutations**: 45, all red; the tables are in the Outcomes.
+- **CI**: one new cell red in two jobs: the capture and its shim raced to the kill step, on main too (`UX-3232`, attack 12). The capture waits longer now.
 - **Storm**: 1000 runs of random stops, none wrong.
 - **Not measured**: a BuildStream other than 2.8.2; the rigs are `/mnt/project-files/laneD-round-304/`, outside the repository.
 

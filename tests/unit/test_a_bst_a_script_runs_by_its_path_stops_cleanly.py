@@ -180,11 +180,12 @@ def test_a_service_the_script_started_is_no_job_of_the_build(tmp_path):
 @pytest.mark.parametrize("step", ['exec ../bin/bst "$@"', '../bin/bst "$@"; exit $?', 'exec bst "$@"'], ids=str)
 @pytest.mark.parametrize("asks", [False, True], ids=["pipe", "terminal"])
 def test_a_service_a_wrapper_named_bst_started_is_spared(tmp_path, step, asks):
-    """A stopped one is a job: this one runs."""
+    """A stopped one is a job: this one runs. The capture's wait after a SIGTERM may be over before its shim's own is."""
     script = _named_bst(f"setsid sleep 77 >/dev/null 2>&1 &\n{step}")
     env = {"CELL_JOB": "1", "CELL_SECONDS": "50", "BGA_INTERRUPT_GRACE_SECONDS": "3"}
     mode = "asks" if asks else "graceful"
-    with Cell(tmp_path, mode=mode, wrapper=_script(script + "./w/bst build core.bst\n"), **env) as cell:
+    early = "from tools import bst_run_wrapped\nbst_run_wrapped.TERM_WAIT_S -= 1"
+    with Cell(tmp_path, mode=mode, patch=early, wrapper=_script(script + "./w/bst build core.bst\n"), **env) as cell:
         master = _pumped(cell)[1] if asks else cell.start() and None
         cell.built()
         cell.kill(INT)

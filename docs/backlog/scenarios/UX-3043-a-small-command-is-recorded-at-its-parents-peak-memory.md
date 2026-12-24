@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `UX-3041`'s breaker (round 273) | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** `tests/unit/test_a_small_command_is_recorded_at_its_own_peak.py`
+**Guard:** `tests/unit/test_a_small_command_is_recorded_at_its_own_peak.py`, `tests/unit/test_a_comparison_says_peaks_were_recorded_two_ways.py`
 
 ## Motivation
 
@@ -70,7 +70,9 @@ the parent       731404 KiB  731404 KiB
 
 A process under 512 MiB makes no new call. Past it, one read of `/proc/thread-self/status` per END.
 
-### Mutations verified red and reverted (7)
+`bga compare` of a pair with one side by 0.8.0 or older says under its memory figure that part of the difference may be the recording.
+
+### Mutations verified red and reverted (9)
 
 | mutation | failed |
 |---|---|
@@ -79,6 +81,7 @@ A process under 512 MiB makes no new call. Past it, one read of `/proc/thread-se
 | `VmRSS` for `VmHWM`; `VmPeak` | 1; 2 |
 | 0 where the file is unread | 1 |
 | the file not asked at all | 8 |
+| `peak_note` answers nothing; the text leaves it out | 4; 1 |
 
 ### Deviation from the Required Fix
 

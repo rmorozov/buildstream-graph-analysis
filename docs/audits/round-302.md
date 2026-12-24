@@ -24,6 +24,7 @@ A capture with `--trace-opens` pays for the names: `tar -x` of 20,000 files take
 is still only counted: named, one `find` over the staged tree made every dependency a used one.
 
 What changes in a report: fewer commands count as large jobs, and more dependencies read `used`, for reads that had no name.
+`bga compare` of a capture by 0.8.0 with a later one says that part of a memory difference may be the recording.
 
 ## Checks
 

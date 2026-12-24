@@ -2031,6 +2031,8 @@ def format_compare_text(comparison) -> str:
             + f") against {memory_delta['host_memory_bytes'] / GIB:.1f} GB of RAM"
             + ("" if memory_delta['candidate_fits'] else " - the candidate does NOT fit")
         )
+        if memory_delta.get('recorded_differently'):
+            lines.append(f"    Caveat: {memory_delta['recorded_differently']}.")
 
     # UX-81: a band that could not be built used to be silent, so a
     # pipeline that asked for one got the fixed rule it was trying to

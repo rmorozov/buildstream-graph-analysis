@@ -582,3 +582,6 @@ def test_the_storm_counts_no_signal_an_import_swallowed(tmp_path, ref):
 
         assert not wrong(129, said) and not wrong(130, said)
         assert wrong(143, said) and wrong(129, "Compiling the trace hook...\n")
+        said = "Compiling the trace hook...\n" + said.replace("Compiling the trace hook...\n", "")  # its shim's
+        assert not wrong(130, said) and wrong(129, said)
+        assert not capture_cells._wrong_status(cell, "wrapper", [INT], [0.34, 1.1, 0.0005], 130, said, 0.0)

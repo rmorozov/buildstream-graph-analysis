@@ -164,6 +164,15 @@ Paths that threads open at once are all logged (`UX-3003`), so a dependency only
 On a served page, "What rebuilds if I touch this?" draws 25 elements at a time, nearest first, where an include that
 reaches most of a project drew them all (`UX-2940`).
 
+`blast`, `whatif`, `correlate`, `sweep`, `floors` and `compare` end their text output in a `Next:` block of commands to
+run (`UX-2900`..`UX-2905`); JSON is unchanged.
+
+A capture whose own `bst` was killed under a wrapper script stops that build, and exits `1` where the script exited `0`
+(`UX-2683`). A Ctrl-C before the build no longer reads as a partial build (`UX-2800`), and a capture refused before its
+build leaves the earlier capture's files as they were (`UX-2802`, `UX-2803`).
+
+A run whose `buildbox-casd` was slow to stop can be exported: the bundle refused the name of that phase (`UX-3085`).
+
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1
 commands: analyze baseline blast bundle cache-logs cache-trend capture checkout-cost chrome-to-trace churn compare correlate cross-check cutoff diagnostics doctor extract floors gen-synthetic graph graph-from-show jobserver junction-cost log-to-chrome native-to-chrome rebuild-set release-notes replay run-context snapshot sweep timeline utilisation variant-cost view whatif wrap

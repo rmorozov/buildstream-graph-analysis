@@ -14,8 +14,8 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 
 ## The reading
 
-Merged, each at the head its CI and Codex had read: 488, 491, 485, 484, 497, 495, 498, 493, 489, 501, 494, 496, 503, 500 and 502.
-484, 485, 489, 491, 496, 497, 500 and 502 had Ruslan's yes. 485's one red was `UX-3080`; the job passed on a second run of the same head. 485, 491, 484 and 489's head of that
+Merged, each at the head its CI and Codex had read: 488, 491, 485, 484, 497, 495, 498, 493, 489, 501, 494, 496, 503, 500, 502, 505, 499 and 492.
+484, 485, 489, 491, 496, 497, 500, 502, 499 and 492 had Ruslan's yes. 485's one red was `UX-3080`; the job passed on a second run of the same head. 485, 491, 484 and 489's head of that
 hour were joined here first: the 17 test files they touch passed.
 
 Reds of the evening, none a fault of the merged code: two signal tests that measured their own clock (501); `UX-3085`, an allowlist
@@ -27,7 +27,7 @@ file (job 159035848492). It is now sent from inside the join.
 496 met three more, all in tests: a second Ctrl-C that a helper thread took late (`UX-2964`), a `print` inside a signal handler, and a
 vault read a few ms before the relay's last token came home, on main as well (below). The storm's `-> -2` is a real fault,
 small and older: `UX-2965`. Review 63 stands at 1,861 closed rows, so the pull requests still open stay inside the bound;
-review 62 ran here too and landed in 489, whose rows had passed it.
+review 62 ran here too and landed in 489, whose rows had passed it. Review 64, at 1,883, read what 500, 502, 499 and 492 closed.
 
 The token is late and not lost: [`late.py`](data/round-277-late-token/late.py) on 496 merged (02ddb4cde) and on main before it, 4 CPUs,
 twelve cells at once beside twelve burners.
@@ -66,4 +66,5 @@ $ python3 docs/audits/data/round-277-late-token/late.py TREE 2000 VERSION
 | breaker | opus-5-6 | high | UX-3087 | 500, 499, 492 and 502 joined: one Medium and two Lows, all on main | 290k | 77 | 25 m | $4.97 |
 | general-purpose | sonnet-5-6 | unknown | UX-2900 | review 62: five statements fixed | 164k | 29 | 4.4 m | $0.78 |
 | general-purpose | sonnet-5-6 | unknown | UX-2758 | review 63: five statements fixed | 188k | 27 | 3.3 m | $0.89 |
+| general-purpose | sonnet-5-6 | unknown | UX-2667 | review 64: five statements fixed, one added | 168k | 28 | 6.7 m | $0.83 |
 | session | opus-5-6 | unknown | UX-3080 | twelve pull requests merged, seven rows filed, two closed; read at 02:05Z | 618k | 489 | 437.6 m | $20.46 |

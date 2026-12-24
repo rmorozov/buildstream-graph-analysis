@@ -101,6 +101,8 @@ the report names the elements where they are missing or where bazel got no `--jo
 
 A sandbox that joined the pool gets recc's `RECC_USE_JOBSERVER` empty (`UX-3181`): with a project's own `1`, recc gave its
 token back while `buildbox-casd` still compiled on the same host, 13 compilers on 4 slots. Outside the pool it is kept.
+`recc-compiled-elsewhere` no longer says those compiles are outside the jobserver, and its next step names
+`RECC_CACHE_UPLOAD_LOCAL_BUILD` beside `RECC_CACHE_ONLY` (`UX-2218`).
 
 `bga bundle --export --anonymize` writes a capture taken by this version again, with or without the jobserver (`UX-2592`,
 `UX-2230`, `UX-2710`). Before, it refused every one. A private plugin kind becomes a pseudonym (`UX-2712`), times

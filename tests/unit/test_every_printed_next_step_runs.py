@@ -15,7 +15,7 @@ import sys
 
 import pytest
 
-from bga import cli, next_steps
+from bga import cli, edge_whatif, next_steps
 from bga.analyzer import BuildEfficiencyAnalyzer
 from bga.correlate import format_correlation
 from tools import bga_snapshot
@@ -320,12 +320,12 @@ class TestWhatif:
         assert code == 0 and "Next:" not in out and json.loads(out)["selected"] == ["core.bst"]
 
 
-def _joined(edges, projected_us, saving_us=1_000_000):
+def _joined(edges, projected_us, saving_us=1_000_000, baseline_us=43_200_000):
     """A join that holds one restructuring over `edges`, as `correlate_steps` reads it."""
     projection = {
         "projected_us": projected_us,
         "saving_us": saving_us,
-        "replayed_baseline_us": projected_us + saving_us,
+        "replayed_baseline_us": baseline_us,
     }
     return {"restructuring": [{"edges": [list(edge) for edge in edges], "projection": projection}]}
 
@@ -379,6 +379,24 @@ class TestCorrelate:
         assert next_steps.correlate_steps(joined, str(MACRO), None, *_macro_replay()) == []
         assert next_steps.correlate_steps({**joined, "restructuring": []}, str(MACRO), None, *_macro_replay()) == []
 
+    def test_no_step_against_another_baseline_than_whatif_replays(self):
+        joined = _joined([("lib-a.bst", "lib-b.bst")], 40_200_000, baseline_us=41_200_000)
+        assert next_steps.correlate_steps(joined, str(MACRO), None, *_macro_replay()) == []
+
+    @pytest.mark.parametrize(("count", "verbs"), [(40, ["whatif"]), (41, [])], ids=["forty", "forty-one"])
+    def test_forty_edges_get_the_command_and_one_more_does_not(self, monkeypatch, count, verbs):
+        monkeypatch.setattr(edge_whatif, "figure_line", lambda *_args: "replayed")
+        joined = _joined([("a.bst", f"b{n}.bst") for n in range(count)], 1)
+        steps = next_steps.correlate_steps(joined, str(MACRO), None, "graph", "scheduler")
+        assert [step["argv"][1] for step in steps] == verbs
+
+    def test_forty_edges_say_nothing_of_their_own_accord(self):
+        edges = [["a.bst", f"b{n}.bst"] for n in range(40)]
+        finding = {**_joined(edges, 1)["restructuring"][0], "elements": ["a.bst", "b0.bst"]}
+        coverage = {"joined_elements": 2, "plane1_elements": 2, "plane2_elements": 2, "plane1_only_with_impact": []}
+        text = format_correlation({"restructuring": [finding], "actionable": [], "coverage": coverage, "note": "-"})
+        assert "Restructuring opportunity: 40 " in text and "are in --format json" not in text
+
     def test_it_follows_a_ranked_element_worth_more(self):
         joined = _joined([("lib-a.bst", "lib-b.bst")], 40_200_000)
         joined["actionable"] = [{"element": "core.bst", "potential_saving_us": 2_000_000}]
@@ -388,7 +406,7 @@ class TestCorrelate:
     @pytest.mark.parametrize(("count", "priced"), [(41, None), (41, []), (2, [])], ids=["forty-one", "no-step", "two"])
     def test_a_block_with_no_step_says_where_its_edges_are(self, count, priced):
         edges = [["a.bst", f"b{n}.bst"] for n in range(count)]
-        finding = {**_joined(edges, 1, 1)["restructuring"][0], "elements": ["a.bst", "b0.bst"]}
+        finding = {**_joined(edges, 1)["restructuring"][0], "elements": ["a.bst", "b0.bst"]}
         coverage = {"joined_elements": 2, "plane1_elements": 2, "plane2_elements": 2, "plane1_only_with_impact": []}
         joined = {"restructuring": [finding], "actionable": [], "coverage": coverage, "note": "-"}
         text = format_correlation({**joined, "priced_edges": priced})

@@ -183,11 +183,11 @@ def figure_line(graph, scheduler, edges, figure_us: int, baseline_us: int) -> Op
     if scheduler is None or refusals(graph, edges):
         return None
     projected = project(graph, scheduler, edges)
-    if not projected:
+    if not projected or not _same(projected["baseline_makespan_us"], baseline_us):
         return None
     pruned = projected["pruned"]
     shown = projected.get("kept_elements_us") if pruned else projected["makespan_after_us"]
-    if shown is None or qty.duration(shown) != qty.duration(figure_us):
+    if shown is None or not _same(shown, figure_us):
         return None
     return "kept" if pruned else "replayed"
 

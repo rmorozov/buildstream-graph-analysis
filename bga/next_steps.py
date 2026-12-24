@@ -181,7 +181,7 @@ def _price_the_restructuring(joined: dict, run: str, where: str, graph, schedule
     edges = [tuple(edge) for edge in found[0]['edges']]
     if len(edges) > RESTRUCTURING_EDGES_ON_A_COMMAND:
         return None
-    line = figure_line(graph, scheduler, edges, projection['projected_us'])
+    line = figure_line(graph, scheduler, edges, projection['projected_us'], projection['replayed_baseline_us'])
     if not line:
         return None
     named = "That edge priced on its own" if len(edges) == 1 else f"Those {len(edges)} edges priced together"

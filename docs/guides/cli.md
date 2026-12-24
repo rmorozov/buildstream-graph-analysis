@@ -777,6 +777,22 @@ bga analyze RUN/ --format json > report.json
 
 The JSON carries a **`findings` array** — the same conclusions the text report's `Key Findings` block renders, as data. Each entry has a stable `id` (what a CI gate keys on, and what a run-to-run diff joins on — it does not change when the wording does), a `severity` (`critical`/`high`/`medium`/`info`), the `elements` it concerns, and an `evidence` object with the raw numbers behind the sentence. Both formats render from this one list, so they cannot disagree, and a consumer never has to re-derive a threshold from `bga/report/text.py`:
 
+#### Fields a script often needs
+
+Some fields of `bga analyze --format json` that the text report does not
+name (`UX-3340`):
+
+| Field | What it says |
+|---|---|
+| `elements.element_durations` | each element's own duration, by uid; a cached element shows its restore time |
+| `elements.unweighted_depth` | how many edges separate the element from the root, ignoring time |
+| `leaf_analysis.leaves_detail` | one entry per leaf, by uid, with the three fields below |
+| ... `is_structural_kind` | true for a `stack` or an `import`, which has no build of its own |
+| ... `is_potentially_deferrable` | the leaf is outside what the requested targets need, so this build did not have to include it |
+| ... `deferral_risk` | how risky it looks to build it later, judged by its kind and duration: `low`, `medium` or `high` |
+| `confidence.attribution_score` | how much of the build time the attribution explains; below 1 it explains only part |
+| `violations` | ordering or limit problems found in the log; each one weakens the timing conclusions |
+
 #### Declaring a foundation tier (`UX-683`)
 
 A toolchain or base image can have the widest reach in the graph *by

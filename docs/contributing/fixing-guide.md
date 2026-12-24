@@ -732,7 +732,7 @@ wrong for the rest — an audit has no row until it has been done.
 
 | stream | starts from | produces | done when |
 |---|---|---|---|
-| **design** | a question about where the tool should go | an argued section in `docs/design/directions.md` + filings | the argument names who it serves (`UX-231`) and what it declines |
+| **design** | a question about where the tool should go | a short section in `docs/design/directions.md`, its argument in a page of its own (`UX-3340`) + filings | the argument names who it serves (`UX-231`) and what it declines |
 | **audit** | a landed range, or external feedback | a round document in `docs/audits/` + filings | every claim it makes is a pasted measurement |
 | **feature** | a 🔴 row whose Depends on is clear | code + guards + an Outcome section | §3, in full |
 | **fix** | a defect, from CI or a report | the failing case first, then the fix | the case that reproduced it is a committed guard |

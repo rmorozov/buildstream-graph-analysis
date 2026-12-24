@@ -225,6 +225,7 @@ bga/analyzer.py        orchestrator - wires every stage together, BuildEfficienc
 
 ```text
 bga/findings.py        every conclusion the report draws, as data with stable ids
+bga/recc_findings.py   what the `recc` blocks say: compiles that left the sandbox, what the cache was worth (UX-3272)
 bga/replayed_failure.py the sentence a failure bst replayed from its cache leads with (UX-2226)
 bga/provenance.py      why each claim is made: evidence refs, rule, trace query (UX-229)
 bga/consistency.py     whether the published verdicts agree, pairwise; names a disagreement, picks no winner
@@ -404,6 +405,7 @@ tools/bst_cache_logs.py      Plane 3: BuildStream's own kept logs
 tools/bga_snapshot.py        the local loop: capture, analyze, compare
 tools/bga_doctor.py          can this machine capture at all
 tools/cache_servers.py       does each configured cache or farm server answer
+tools/cache_watch.py         beside a build with one: results it sent, and a wait on it with nothing compiling
 tools/jobserver_preflight.py  `bga doctor --jobserver`: the project's command text and the host (UX-1930)
 tools/bga_view.py            the viewer's server and `--export`
 tools/bga_timeline.py        one trace, both planes
@@ -620,6 +622,9 @@ tools/native_trace/source_subtree.py  an element's compiler CPU keyed by the
                              source directory the compiler read (UX-1573)
 tools/native_trace/recc_cost.py  what recc did per element: its process tree
                              and its statsd file, read per sandbox
+tools/native_trace/recc_statsd.py  recc's own metric lines, summed
+tools/native_trace/recc_worth.py  the network and CPU price of recc's cache,
+                             and the hits its server sent (UX-3272)
 tools/native_trace/bazel_clients.py  the bazel clients that build, whose
                              actions the hook cannot see
 tools/native_trace/slot_memory.py  how many jobs ran at each memory size, for

@@ -213,7 +213,8 @@ class TestTheAssignmentIsExhaustive:
 
         from bga import findings as module
 
-        source = pathlib.Path(module.__file__).read_text(encoding="utf-8")
+        at = pathlib.Path(module.__file__)
+        source = "".join((at.parent / name).read_text(encoding="utf-8") for name in (at.name, "recc_findings.py"))
         found = set(re.findall(self._EMITS, source))
         assert len(found) >= 21, f"the id scan found {len(found)}; it has stopped seeing calls it used to see"
         return found

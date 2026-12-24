@@ -535,13 +535,144 @@ static int look_again(void) {
 /* Resolved lazily rather than in the constructor: the constructor may
  * itself run before the loader is ready to serve dlsym on some paths,
  * and a NULL here must mean "pass through", never "crash". */
-static void *resolve(const char *name) {
+static void *ask_the_loader(const char *name) {
     /* UX-3101: `dlsym` takes the loader's lock, which two processes on one storage own alike and may enter at once. */
     static int taken = 0;
     while (__atomic_exchange_n(&taken, 1, __ATOMIC_ACQUIRE) && look_again()) {}
     void *fn = dlsym(RTLD_NEXT, name);
     __atomic_store_n(&taken, 0, __ATOMIC_RELEASE);
     return fn;
+}
+
+/* UX-3290: `dlsym` takes the loader's lock, which a `dlopen` holds while its library's constructor may wait for a thread
+ * that reads a file; so these names are looked up without it, in the objects loaded after the hook, as RTLD_NEXT is.
+ * libc is among those the program starts with: never unloaded, and ahead of all a `dlopen` adds. */
+extern ElfW(Dyn) _DYNAMIC[] __attribute__((visibility("hidden")));
+
+/* Where a table is: glibc relocates its address in place, musl does not, nor glibc in a read-only section (the vdso's). So
+ * it is near the object's own section either as linked or as loaded, which is told by the nearer where the two lie far apart. */
+#define TOLD_APART ((uintptr_t)1 << (sizeof(void *) == 8 ? 36 : 26))
+static int told_apart(const struct link_map *map) {
+    uintptr_t moved = map->l_addr;
+    return moved == 0 || (moved >= TOLD_APART && 0 - moved >= TOLD_APART);
+}
+
+static uintptr_t apart(uintptr_t a, uintptr_t b) {
+    return a > b ? a - b : b - a;
+}
+
+static uintptr_t table_at(const struct link_map *map, const ElfW(Dyn) *d) {
+    uintptr_t at = d->d_un.d_ptr, loaded = (uintptr_t)map->l_ld;
+    return apart(at, loaded) <= apart(at, loaded - map->l_addr) ? at : at + map->l_addr;
+}
+
+static const ElfW(Sym) *defined_in(const struct link_map *map, const char *name) {
+    const ElfW(Sym) *symbols = NULL;
+    const char *strings = NULL;
+    const ElfW(Half) *versions = NULL;
+    const uint32_t *gnu = NULL, *sysv = NULL;
+    for (const ElfW(Dyn) *d = map->l_ld; d != NULL && d->d_tag != DT_NULL; d++) {
+        if (d->d_tag == DT_SYMTAB) {
+            symbols = (const ElfW(Sym) *)table_at(map, d);
+        } else if (d->d_tag == DT_STRTAB) {
+            strings = (const char *)table_at(map, d);
+        } else if (d->d_tag == DT_VERSYM) {
+            versions = (const ElfW(Half) *)table_at(map, d);
+        } else if (d->d_tag == DT_GNU_HASH) {
+            gnu = (const uint32_t *)table_at(map, d);
+        } else if (d->d_tag == DT_HASH) {
+            sysv = (const uint32_t *)table_at(map, d);
+        }
+    }
+    if (symbols == NULL || strings == NULL || (gnu == NULL && sysv == NULL)) {
+        return NULL;
+    }
+    uint32_t hash = 5381, i = 0, end = 0;
+    const uint32_t *chain = NULL;
+    if (gnu != NULL) { /* bucket count, first hashed symbol, bloom words, shift; the bloom filter; buckets; chains */
+        for (const char *c = name; *c != '\0'; c++) {
+            hash = hash * 33 + (unsigned char)*c;
+        }
+        const uint32_t *buckets = (const uint32_t *)((const ElfW(Addr) *)(gnu + 4) + gnu[2]);
+        i = gnu[0] != 0 ? buckets[hash % gnu[0]] : 0;
+        chain = buckets + gnu[0] - gnu[1];
+        end = i != 0 ? UINT32_MAX : 0;
+    } else {
+        end = sysv[1];
+    }
+    for (; i < end; i++) {
+        const ElfW(Sym) *symbol = &symbols[i];
+        if ((chain == NULL || ((chain[i] ^ hash) >> 1) == 0) && symbol->st_shndx != SHN_UNDEF && symbol->st_value != 0 &&
+            (versions == NULL || (versions[i] & 0x8000) == 0) && same_text(strings + symbol->st_name, name)) {
+            return symbol;
+        }
+        if (chain != NULL && (chain[i] & 1) != 0) {
+            break;
+        }
+    }
+    return NULL;
+}
+
+/* The loader's list, by the program's own DT_DEBUG: a program may have an `_r_debug` or a `getauxval` of its own, so no name is
+ * asked. The kernel says where the program's headers are; read once, at the constructor, or by an open that is ahead of it. */
+static const struct r_debug *g_loader = NULL;
+static int g_loader_read = 0;
+static long read_proc(const char *path, char *buf, size_t cap);
+
+static void find_loader(void) {
+    unsigned long auxv[128];
+    const ElfW(Phdr) *headers = NULL;
+    size_t n = 0;
+    int saved = errno;
+    long got = read_proc("/proc/self/auxv", (char *)auxv, sizeof(auxv));
+    for (size_t i = 0; got > 0 && i + 1 < (size_t)got / sizeof(auxv[0]) && auxv[i] != AT_NULL; i += 2) {
+        if (auxv[i] == AT_PHDR) {
+            headers = (const ElfW(Phdr) *)auxv[i + 1];
+        } else if (auxv[i] == AT_PHNUM) {
+            n = auxv[i + 1];
+        }
+    }
+    if (headers == NULL || headers[0].p_type != PT_PHDR) { /* first, where there is one; none in a loader run by hand */
+        n = 0;
+    }
+    for (size_t i = 1; i < n; i++) {
+        if (headers[i].p_type == PT_DYNAMIC) {
+            const ElfW(Dyn) *d = (const ElfW(Dyn) *)((uintptr_t)headers - headers[0].p_vaddr + headers[i].p_vaddr);
+            for (; d->d_tag != DT_NULL; d++) {
+                if (d->d_tag == DT_DEBUG) {
+                    g_loader = (const struct r_debug *)d->d_un.d_ptr;
+                }
+            }
+        }
+    }
+    __atomic_store_n(&g_loader_read, 1, __ATOMIC_RELEASE);
+    errno = saved;
+}
+
+static void *resolve(const char *name) {
+    if (!__atomic_load_n(&g_loader_read, __ATOMIC_ACQUIRE)) {
+        find_loader();
+    }
+    const struct link_map *map = g_loader != NULL ? g_loader->r_map : NULL;
+    while (map != NULL && map->l_ld != _DYNAMIC) {
+        map = map->l_next;
+    }
+    while (map != NULL && (map = map->l_next) != NULL) {
+        if (!told_apart(map)) {
+            break;
+        }
+        const ElfW(Sym) *found = defined_in(map, name);
+        if (found != NULL) {
+            if ((found->st_info & 15) > STT_FUNC || found->st_shndx == SHN_ABS) {
+                break; /* an ifunc's resolver is the loader's to call */
+            }
+            return (void *)(map->l_addr + found->st_value);
+        }
+        if (defined_in(map, "__libc_start_main") != NULL) {
+            break; /* what follows libc may be unloaded meanwhile */
+        }
+    }
+    return ask_the_loader(name);
 }
 
 int open(const char *path, int flags, ...) {
@@ -622,103 +753,13 @@ int openat64(int dirfd, const char *path, int flags, ...) {
     return g_real_openat64(dirfd, path, flags, mode);
 }
 
-/* UX-3290: `dlsym` takes the loader's lock, which a `dlopen` holds while its library's constructor may wait for a thread
- * that reads a file; so these names are looked up without it, in the objects loaded after the hook, as RTLD_NEXT is.
- * libc is among those the program starts with: never unloaded, and ahead of all a `dlopen` adds. */
-extern struct r_debug _r_debug __attribute__((weak));
-extern ElfW(Dyn) _DYNAMIC[] __attribute__((visibility("hidden")));
-
-/* Where a table is: glibc relocates its address in place, musl does not, nor glibc in a read-only section (the vdso's). So
- * it is near the object's own section either as linked or as loaded, which is told by the nearer where the two lie far apart. */
-#define TOLD_APART ((uintptr_t)1 << (sizeof(void *) == 8 ? 36 : 26))
-static int told_apart(const struct link_map *map) {
-    uintptr_t moved = map->l_addr;
-    return moved == 0 || (moved >= TOLD_APART && 0 - moved >= TOLD_APART);
-}
-
-static uintptr_t apart(uintptr_t a, uintptr_t b) {
-    return a > b ? a - b : b - a;
-}
-
-static uintptr_t table_at(const struct link_map *map, const ElfW(Dyn) *d) {
-    uintptr_t at = d->d_un.d_ptr, loaded = (uintptr_t)map->l_ld;
-    return apart(at, loaded) <= apart(at, loaded - map->l_addr) ? at : at + map->l_addr;
-}
-
-static const ElfW(Sym) *defined_in(const struct link_map *map, const char *name) {
-    const ElfW(Sym) *symbols = NULL;
-    const char *strings = NULL;
-    const ElfW(Half) *versions = NULL;
-    const uint32_t *gnu = NULL, *sysv = NULL;
-    for (const ElfW(Dyn) *d = map->l_ld; d != NULL && d->d_tag != DT_NULL; d++) {
-        if (d->d_tag == DT_SYMTAB) {
-            symbols = (const ElfW(Sym) *)table_at(map, d);
-        } else if (d->d_tag == DT_STRTAB) {
-            strings = (const char *)table_at(map, d);
-        } else if (d->d_tag == DT_VERSYM) {
-            versions = (const ElfW(Half) *)table_at(map, d);
-        } else if (d->d_tag == DT_GNU_HASH) {
-            gnu = (const uint32_t *)table_at(map, d);
-        } else if (d->d_tag == DT_HASH) {
-            sysv = (const uint32_t *)table_at(map, d);
-        }
-    }
-    if (symbols == NULL || strings == NULL || (gnu == NULL && sysv == NULL)) {
-        return NULL;
-    }
-    uint32_t hash = 5381, i = 0, end = 0;
-    const uint32_t *chain = NULL;
-    if (gnu != NULL) { /* bucket count, first hashed symbol, bloom words, shift; the bloom filter; buckets; chains */
-        for (const char *c = name; *c != '\0'; c++) {
-            hash = hash * 33 + (unsigned char)*c;
-        }
-        const uint32_t *buckets = (const uint32_t *)((const ElfW(Addr) *)(gnu + 4) + gnu[2]);
-        i = gnu[0] != 0 ? buckets[hash % gnu[0]] : 0;
-        chain = buckets + gnu[0] - gnu[1];
-        end = i != 0 ? UINT32_MAX : 0;
-    } else {
-        end = sysv[1];
-    }
-    for (; i < end; i++) {
-        const ElfW(Sym) *symbol = &symbols[i];
-        if ((chain == NULL || ((chain[i] ^ hash) >> 1) == 0) && symbol->st_shndx != SHN_UNDEF && symbol->st_value != 0 &&
-            (versions == NULL || (versions[i] & 0x8000) == 0) && same_text(strings + symbol->st_name, name)) {
-            return symbol;
-        }
-        if (chain != NULL && (chain[i] & 1) != 0) {
-            break;
-        }
-    }
-    return NULL;
-}
-
-static void *resolve_unlocked(const char *name) {
-    const struct link_map *map = &_r_debug != NULL ? _r_debug.r_map : NULL;
-    while (map != NULL && map->l_ld != _DYNAMIC) {
-        map = map->l_next;
-    }
-    while (map != NULL && (map = map->l_next) != NULL) {
-        if (!told_apart(map)) {
-            break;
-        }
-        const ElfW(Sym) *found = defined_in(map, name);
-        if (found != NULL) {
-            if ((found->st_info & 15) > STT_FUNC || found->st_shndx == SHN_ABS) {
-                break; /* an ifunc's resolver is the loader's to call */
-            }
-            return (void *)(map->l_addr + found->st_value);
-        }
-    }
-    return resolve(name);
-}
-
 /* UX-3290: glibc's stdio and its fortified opens reach the kernel without the PLT, so each public name is wrapped.
  * C++ streams, cmake, ninja, pkg-config and bfd's ld read through `fopen`. */
 #define FORWARD(result, failed, name, types, args, dirfd, path)                                                        \
     static result(*g_real_##name) types = NULL;                                                                        \
     result name types {                                                                                                \
         if (g_real_##name == NULL) {                                                                                   \
-            g_real_##name = (result(*) types)resolve_unlocked(#name);                                                  \
+            g_real_##name = (result(*) types)resolve(#name);                                                  \
             if (g_real_##name == NULL) {                                                                               \
                 errno = ENOSYS;                                                                                        \
                 return failed;                                                                                         \
@@ -2046,7 +2087,6 @@ pid_t fork(void) {
 
 typedef int (*daemon_fn)(int, int);
 static daemon_fn g_real_daemon = NULL;
-static void *resolve(const char *name);
 
 /* glibc's daemon leaves its parent by an internal `_exit` past the wrapper: the parent writes its window first. */
 int daemon(int nochdir, int noclose) {
@@ -2193,6 +2233,10 @@ static int pidns_of(const struct window *w) {
 
 __attribute__((constructor)) static void bst_trace_start(void) {
     g_trace_log = getenv("BST_TRACE_LOG");
+    if (g_trace_log != NULL && !g_loader_read) { /* now, for the program may refuse the hook a call later */
+        find_loader();
+    }
+    g_loader_read = 1;
     g_element = getenv("BST_TRACE_ELEMENT");
     g_invocation = getenv("BST_TRACE_INVOCATION");
     /* Non-empty, not merely set: `BST_TRACE_OPENS=` in an env block is

@@ -156,6 +156,9 @@ file with fewer blocks than its compiles wrote reads `metrics: null` and `metric
 `metrics_partial`, where its short counts were printed as whole (`UX-1988`). In every capture, what a shell ran before it
 exec'd recc is no longer counted as recc's.
 
+A capture no longer hangs a program whose plugin waits, while it loads, for a thread that opens a file, forks or runs a program
+(`UX-3294`).
+
 **Contract delta:** two contracts added, `cutoff/v1` and `churn/v1`, none bumped, which makes the row
 `extending`, and two commands. `bga cutoff`: which rebuilds came out identical under
 a new key, and the build time above them (`UX-1807`). `run-context/v9` gains `artifact_outputs` and a `graph/v9` build edge

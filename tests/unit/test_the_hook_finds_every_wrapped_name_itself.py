@@ -1,0 +1,178 @@
+"""UX-3294: the hook finds each function it wraps in the objects' own tables, and leaves the loader's lock alone.
+
+The real hook, under programs whose `dlsym` or `_r_debug` is their own, and a fork child with a raw `clone` on its storage.
+"""
+
+import os
+import shutil
+import subprocess
+
+import pytest
+
+from tools.native_trace import prebuilt
+
+CC = shutil.which("cc") or shutil.which("gcc")
+pytestmark = pytest.mark.skipif(CC is None, reason="no C compiler on PATH")
+
+NAMES = r"""
+#define _GNU_SOURCE
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/wait.h>
+#include <unistd.h>
+void *dlsym(void *in, const char *name) { write(2, "asked\n", 6); abort(); }
+unsigned long getauxval(unsigned long type) { write(2, "asked\n", 6); abort(); }
+long _r_debug[8] = {1, 0x4141414141, 3, 4};
+static void *idle(void *at) { return at; }
+#define IN_A_CHILD(call) { \
+    pid_t child = fork(); \
+    if (child == 0) { call; _exit(9); } \
+    if (child < 0 || waitpid(child, &status, 0) < 0 || status != 0) return printf("%s: %x\n", #call, status); }
+int main(int argc, char **argv, char **env) {
+    char *args[] = {argv[0], "again", NULL};
+    int status = 0;
+    pthread_t t;
+    if (argc > 1) return 0;
+    if (open("/dev/null", O_RDONLY) < 0 || open64("/dev/null", O_RDONLY) < 0 || fopen("/dev/null", "r") == NULL) return 1;
+    if (openat(AT_FDCWD, "/dev/null", O_RDONLY) < 0 || openat64(AT_FDCWD, "/dev/null", O_RDONLY) < 0) return 2;
+    if (pthread_create(&t, NULL, idle, NULL) || pthread_join(t, NULL)) return 3;
+    IN_A_CHILD(execve(argv[0], args, env))
+    IN_A_CHILD(execv(argv[0], args))
+    IN_A_CHILD(execvp(argv[0], args))
+    IN_A_CHILD(execvpe(argv[0], args, env))
+    IN_A_CHILD(fexecve(open(argv[0], O_RDONLY), args, env))
+    IN_A_CHILD(execl(argv[0], argv[0], "again", (char *)NULL))
+    IN_A_CHILD(if (daemon(1, 1) == 0) _exit(0))
+#ifdef HAS_EXECVEAT
+    IN_A_CHILD(execveat(AT_FDCWD, argv[0], args, env, 0))
+#endif
+    return 0;
+}
+"""
+
+SHARED = r"""
+#define _GNU_SOURCE
+#include <fcntl.h>
+#include <sched.h>
+#include <signal.h>
+#include <stdlib.h>
+#include <sys/mman.h>
+#include <sys/syscall.h>
+#include <sys/wait.h>
+#include <unistd.h>
+static volatile int ready, go, late, execs;
+static char *none[] = {"none", NULL};
+static void first(void) { if (execs) execv("/no/program", none); else open("/no/file", O_RDONLY); }
+static int sharer(void *unused) {
+    ready = 1;
+    while (!go) {}
+    for (volatile int i = late; i > 0; i--) {}
+    first();
+    syscall(SYS_exit, 0);
+    return 0;
+}
+int main(int argc, char **argv) { /* <the child's delay> <its sharer's> <execs> */
+    int status = 1;
+    late = atoi(argv[2]);
+    execs = atoi(argv[3]);
+    if (fork() == 0) {
+        char *stack = mmap(NULL, 1 << 18, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        clone(sharer, stack + (1 << 18), CLONE_VM | SIGCHLD, NULL);
+        while (!ready) {}
+        go = 1;
+        for (volatile int i = atoi(argv[1]); i > 0; i--) {}
+        first();
+        wait(&status);
+        syscall(SYS_exit_group, status != 0);
+    }
+    wait(&status);
+    return status != 0;
+}
+"""
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory):
+    where = tmp_path_factory.mktemp("names")
+    subprocess.run(prebuilt.hook_argv([CC], str(where / "hook.so")), check=True)
+    (where / "names.c").write_text(NAMES)
+    (where / "shared.c").write_text(SHARED)
+    libc = os.confstr("CS_GNU_LIBC_VERSION") if "CS_GNU_LIBC_VERSION" in os.confstr_names else None
+    known = libc is not None and tuple(map(int, libc.split()[-1].split("."))) >= (2, 34)
+    flags = ["-DHAS_EXECVEAT"] if known else []
+    subprocess.run([CC, "-w", "-rdynamic", "-pthread", *flags, "-o", where / "names", where / "names.c"], check=True)
+    subprocess.run([CC, "-w", "-O2", "-o", where / "shared", where / "shared.c"], check=True)
+    return where
+
+
+def _run(built, at, *argv, opens="1"):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("BST_TRACE")}
+    env |= {"LD_PRELOAD": str(built / "hook.so"), "BST_TRACE_LOG": str(at / "log"), "BST_TRACE_OPENS": opens}
+    return subprocess.run([*map(str, argv)], env=env, timeout=10, capture_output=True, text=True)
+
+
+@pytest.mark.parametrize("opens", ["1", ""], ids=["opens-on", "opens-off"])
+def test_no_wrapped_name_is_asked_of_the_loader(built, tmp_path, opens):
+    """The program's `dlsym` and `getauxval` abort, and its `_r_debug` is no list of the loader's."""
+    done = _run(built, tmp_path, built / "names", opens=opens)
+    assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
+
+
+@pytest.mark.parametrize("execs", [0, 1], ids=["open", "execv"])
+def test_a_fork_child_and_its_sharer_end(built, tmp_path, execs):
+    """`dlsym` hung 11 of 500 at the first `open`, 1 at the first `execv`."""
+    for i in range(500):
+        assert _run(built, tmp_path, built / "shared", i * 7 % 400, i * 13 % 400, execs).returncode == 0, i
+
+
+REFUSES = r"""
+#include <fcntl.h>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
+#include <stddef.h>
+#include <sys/prctl.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+int main(void) { /* a `read` ends it from here on */
+    struct sock_filter f[] = {
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_read, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+    };
+    struct sock_fprog all = {4, f};
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) || prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &all)) return 9;
+    int fd = open("/dev/null", O_RDONLY);
+    syscall(SYS_exit_group, fd < 0);
+}
+"""
+
+
+@pytest.mark.parametrize("opens", ["1", ""], ids=["opens-on", "opens-off"])
+def test_a_first_open_reads_nothing(built, tmp_path, opens):
+    """Where the loader's list is was read as the hook started."""
+    (tmp_path / "refuses.c").write_text(REFUSES)
+    subprocess.run([CC, "-w", "-o", tmp_path / "refuses", tmp_path / "refuses.c"], check=True)
+    assert _run(built, tmp_path, tmp_path / "refuses", opens=opens).returncode == 0
+
+
+WALKS = r"""
+#include HOOK
+int main(int argc, char **argv) {
+    void *plugin = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
+    return plugin == NULL || dlsym(plugin, "only_here") == NULL || resolve("only_here") != NULL || resolve("fopen") == NULL || g_loader == NULL;
+}
+"""
+
+
+def test_the_walk_stops_at_libc(tmp_path):
+    """What a `dlopen` added may be unloaded while it is read, and is not what `RTLD_NEXT` answers with."""
+    (tmp_path / "plugin.c").write_text("int only_here(void) { return 0; }\n")
+    (tmp_path / "walks.c").write_text(WALKS)
+    subprocess.run([CC, "-shared", "-fPIC", "-o", "plugin.so", "plugin.c"], cwd=tmp_path, check=True)
+    include = f'-DHOOK="{prebuilt.HERE}/hook.c"'
+    subprocess.run([CC, "-w", "-O2", "-pthread", include, "-o", "walks", "walks.c", "-ldl"], cwd=tmp_path, check=True)
+    env = os.environ | {"BST_TRACE_LOG": str(tmp_path / "log")}  # without a log the list is not read
+    assert subprocess.run([tmp_path / "walks", tmp_path / "plugin.so"], env=env, timeout=20).returncode == 0

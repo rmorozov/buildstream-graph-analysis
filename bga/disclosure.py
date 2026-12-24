@@ -827,6 +827,19 @@ POLICIES = {
             for block in ("unused_candidates", "used", "aggregating_dependencies")
             for key in ("opened_files", "staged_files")
         },
+        **{
+            f"declared_vs_used.used[].opened_by_class.{key}": "C"
+            for key in (
+                "header",
+                "pkg_config",
+                "shared_library_linked",
+                "static_library_linked",
+                "executable_run",
+                "other",
+            )
+        },
+        "declared_vs_used.used[].interface_only": "C",
+        "declared_vs_used.used[].interface_doubt": "F",
         "declared_vs_used.unused_candidates[].evidence": "F",
         "declared_vs_used.aggregating_dependencies[].reason": "F",
         "declared_vs_used.uncovered_elements[].element": "A",

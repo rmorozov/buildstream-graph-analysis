@@ -4385,6 +4385,12 @@ class _PathTable:
         return cached[1]
 
 
+#: UX-1802: a START or END line's pid, element, sandbox and command.
+_IMAGE_RE = re.compile(r"(START|END) pid=(\d+) .*?element=(\S+)(?: inv=(\S+))?.*? cmd=(.*)", re.DOTALL)
+_LINKER_RE = re.compile(r"(?:.*-)?(?:ld(?:\.\w+)?|collect2|lld|mold|gold)(?:-[\d.]+)?$")
+_LIBRARY_RE = re.compile(r"\.(?:so(?:\.\d[\w.]*)?|a)$")
+
+
 def _collapsed(path: str) -> str:
     """`path` as `list-contents` spells it (UX-3290): gcc's own library directories are spelled through `..`."""
     if "/." not in path and "//" not in path:
@@ -4414,6 +4420,11 @@ class OpensReader:
         # for a kill to cut, so the disk was full and a block written then left nothing; and the log's last block.
         self.unnamed_cuts = 0
         self._ended = False
+        #: UX-1802: per (element, invocation), each pid's program, and the pids with a START and no END.
+        self._images: dict[tuple[str, Optional[str]], tuple[dict[str, str], set[str]]] = {}
+        self._claims: Optional[tuple[str, str]] = (
+            None  # what this block's next path can prove: ("linked"|"ran", program)
+        )
 
     def divert(self, lines):
         """Yield the START/END lines of `lines`, reading every other one.
@@ -4446,6 +4457,7 @@ class OpensReader:
             if raw.startswith(("START ", "END ")):
                 if raw.find(" pid=", 6) > 0 and _RECORD_HEAD_RE.search(raw, 6):
                     self.unnamed_cuts += 1  # argv, or a cut that fell on a space: read as argv, trusted for no set
+                self._image(raw)
                 yield raw
                 continue
             remaining = self._header(raw)
@@ -4507,12 +4519,32 @@ class OpensReader:
             self.unnamed_cuts += 1
         self._cut(self._block_of(*named.groups()) if named else {"cut": 0})
 
+    def _image(self, raw: str) -> None:
+        """A START names the program its pid runs from here on; an END says its opens were written."""
+        match = _IMAGE_RE.match(raw)
+        if match is None:
+            return
+        event, pid, element, invocation, command = match.groups()
+        programs, running = self._images.setdefault((element, invocation), ({}, set()))
+        if event == "END":
+            running.discard(pid)
+            return
+        running.add(pid)
+        words = command.split(None, 1)
+        programs[pid] = sys.intern(posixpath.basename(words[0])) if words else ""
+
     def _add(self, paths: list[str]) -> None:
         ids = self.table.ids
         for path in set(paths).difference(ids):
             ids[path] = self.table.id_of(_collapsed(path))
         entry = self._entry
         entry["ids"].extend(map(ids.__getitem__, paths))
+        if self._claims is not None and paths:
+            claim, program = self._claims
+            if claim == "linked":
+                entry["linked"].update(ids[path] for path in paths if _LIBRARY_RE.search(path))
+            elif program in posixpath.basename(paths[0]) and _in_an_executable_dir(paths[0]):
+                entry["ran"].add(ids[paths[0]])
         if len(entry["ids"]) >= entry["compact_at"]:
             self._compact(entry)
 
@@ -4530,6 +4562,8 @@ class OpensReader:
                 "compact_at": _OPENS_COMPACT_FLOOR,
                 "windows": 0,
                 "cut": 0,
+                "linked": set(),
+                "ran": set(),
                 "dropped_by_pid": {},
                 "relative_by_pid": {},
                 "dirfd_by_pid": {},
@@ -4546,8 +4580,13 @@ class OpensReader:
                 self._cut_header(raw)
                 self.unnamed_cuts += not raw.endswith("\n")  # the log ends here, as inside a block
             return 0
-        pid, element, invocation, unique, dropped, _part, relative, dirfd, img = match.groups()
+        pid, element, invocation, unique, dropped, part, relative, dirfd, img = match.groups()
         self._entry = entry = self._block_of(element, invocation)
+        program = self._images.get((element, invocation), ({}, set()))[0].get(pid, "")
+        if _LINKER_RE.match(program):
+            self._claims = ("linked", program)
+        else:  # the constructor records `/proc/self/exe` before anything else, so only a first window can open with it
+            self._claims = ("ran", program) if program and part == "0" else None
         # UX-57: one process may write several windows, so counting
         # blocks would overstate the process count.
         entry["windows"] += 1
@@ -4569,6 +4608,12 @@ class OpensReader:
     def finish(self, open_element_overrides: Optional[dict[str, str]] = None) -> dict[str, dict]:
         open_element_overrides = open_element_overrides or {}
         merged: dict[str, dict] = {}
+        unended: dict[str, int] = {}
+        for (element, invocation), (_programs, running) in self._images.items():
+            if invocation and invocation != "none":
+                element = open_element_overrides.get(invocation, element)
+            unended[element] = unended.get(element, 0) + len(running)
+        self._images.clear()
         for (element, invocation), part in self._keys.items():
             # UX-56: when the element name collapsed, the sandbox id is
             # what lets the correlation relabel this block too.
@@ -4576,13 +4621,15 @@ class OpensReader:
                 element = open_element_overrides.get(invocation, element)
             entry = merged.get(element)
             if entry is None:
-                merged[element] = entry = {"ids": part["ids"], "windows": 0, "cut": 0}
+                merged[element] = entry = {"ids": part["ids"], "windows": 0, "cut": 0, "linked": set(), "ran": set()}
                 for pid_key in ("dropped_by_pid", "relative_by_pid", "dirfd_by_pid"):
                     entry[pid_key] = {}
             else:
                 entry["ids"] = entry["ids"] + part["ids"]
             entry["windows"] += part["windows"]
             entry["cut"] += part["cut"]
+            entry["linked"] |= part["linked"]
+            entry["ran"] |= part["ran"]
             for pid_key in ("dropped_by_pid", "relative_by_pid", "dirfd_by_pid"):
                 by_pid = entry[pid_key]
                 for pid, value in part[pid_key].items():
@@ -4599,6 +4646,9 @@ class OpensReader:
                 "windows": entry["windows"],
                 "cut": entry["cut"],
                 "unnamed_cuts": self.unnamed_cuts,
+                "linked": OpenedPaths(array.array("I", sorted(entry["linked"])), self.table),
+                "ran": OpenedPaths(array.array("I", sorted(entry["ran"])), self.table),
+                "unended": unended.get(element, 0),
                 "relative": sum(entry["relative_by_pid"].values()),
                 "dirfd": sum(entry["dirfd_by_pid"].values()),
                 "relative_by_pid": entry["relative_by_pid"],
@@ -8860,9 +8910,71 @@ _MIN_STAGED_FILES_FOR_EVIDENCE = 2
 _EXECUTABLE_DIRS = frozenset({"bin", "sbin", "libexec"})
 
 
+def _in_an_executable_dir(path: str) -> bool:
+    return not _EXECUTABLE_DIRS.isdisjoint(path.split("/")[:-1])
+
+
 def _staged_executables(staged: set[str]) -> int:
     """How many staged paths sit under a bin, sbin or libexec directory."""
-    return sum(1 for path in staged if _EXECUTABLE_DIRS.intersection(path.split("/")[:-1]))
+    return sum(1 for path in staged if _in_an_executable_dir(path))
+
+
+#: UX-1802: what a consumer opened of a dependency, by class; the first two are its interface.
+OPENED_CLASSES = (
+    "header",
+    "pkg_config",
+    "shared_library_linked",
+    "static_library_linked",
+    "executable_run",
+    "other",
+)
+_HEADER_RE = re.compile(r"\.(?:h|hh|hpp|hxx|h\+\+|H|inc|inl|ipp|tcc|tpp)$")
+
+
+def _interface_class(path: str) -> Optional[str]:
+    """`header` or `pkg_config`, or None: a library or a program is neither, even under an include directory."""
+    if _LIBRARY_RE.search(path) or _in_an_executable_dir(path):
+        return None
+    if path.endswith(".pc"):
+        return "pkg_config"
+    return "header" if _HEADER_RE.search(path) or "include" in path.split("/")[:-1] else None
+
+
+def _classes_of(touched: set[str], observed: dict) -> dict[str, int]:
+    """How many of `touched` fall in each class. A library is linked only when a linker was first to open it."""
+    counts = dict.fromkeys(OPENED_CLASSES, 0)
+    linked, ran = observed.get("linked", ()), observed.get("ran", ())
+    for path in touched:
+        name = _interface_class(path)
+        if name is None and path in linked:
+            name = "static_library_linked" if path.endswith(".a") else "shared_library_linked"
+        counts[name or ("executable_run" if path in ran else "other")] += 1
+    return counts
+
+
+def _why_not_interface_only(observed: dict, staged: set[str], strays: Callable[[], set[str]]) -> Optional[str]:
+    """Why reads this capture could not name may include more than the interface, or None.
+
+    `used` needs one read seen; "nothing else was read" needs all of them (UX-1802's `## Attacks`)."""
+    if observed.get("unended"):
+        return f"{plural(observed['unended'], 'process', 'processes')} of this element ended without writing what it opened"
+    rest = {path for path in staged if _LIBRARY_RE.search(path) or _in_an_executable_dir(path)}
+    if alias := {posixpath.basename(path) for path in rest} & strays():
+        return f"a file named {min(alias)} was opened under a path no dependency staged"
+    if observed.get("dirfd") and any(parent in observed["paths"] for parent in _parents(staged)):
+        return f"{plural(observed['dirfd'], 'open')} under a directory of this dependency could not be named"
+    return None
+
+
+def _parents(staged: set[str]) -> set[str]:
+    """Every directory above a staged file that is not a header or a `.pc`."""
+    above: set[str] = set()
+    for path in staged:
+        if _interface_class(path) is None:
+            while path not in above and path != "/":
+                path = posixpath.dirname(path)
+                above.add(path)
+    return above
 
 
 def compute_element_opens_coverage(records: list[dict]) -> dict[str, dict]:
@@ -8974,6 +9086,7 @@ def compute_declared_vs_used(
     aggregating: list[dict] = []
     uncovered: list[dict] = []
     skipped: list[dict] = []
+    known = functools.cache(lambda: frozenset().union(*filter(None, artifact_contents.values())))
 
     for element, deps in sorted(declared_deps.items()):
         observed = opens_by_element.get(element)
@@ -9043,6 +9156,7 @@ def compute_declared_vs_used(
             continue
 
         opened = observed["paths"]
+        strays = functools.cache(lambda opened=opened: {posixpath.basename(p) for p in opened if p not in known()})
         for dep in sorted(deps):
             staged = artifact_contents.get(dep)
             if not staged:
@@ -9066,6 +9180,12 @@ def compute_declared_vs_used(
                 "opened_files": len(touched),
             }
             if touched:
+                record["opened_by_class"] = classes = _classes_of(touched, observed)
+                interface = classes["header"] + classes["pkg_config"] == len(touched)
+                doubt = _why_not_interface_only(observed, staged, strays) if interface else None
+                record["interface_only"] = interface and doubt is None
+                if doubt:
+                    record["interface_doubt"] = doubt
                 used.append(record)
             elif len(staged) < _MIN_STAGED_FILES_FOR_EVIDENCE:
                 # UX-68: a dependency that staged (almost) nothing cannot
@@ -9147,7 +9267,12 @@ def compute_declared_vs_used(
             "against its opener's cwd and matched like an absolute one, but "
             "a path reached under another spelling - a symlink alias - is "
             "not matched, since the join is lexical and never resolves one. A "
-            "dependency that an include or an option adds is not compared."
+            "dependency that an include or an option adds is not compared. "
+            "In a used row, interface_only says that headers and .pc files were "
+            "all it opened, as far as opens show: a library the loader maps, a "
+            "dlopen and a stat or access probe are not recorded. A library or "
+            "program counts under the first process to open it in a sandbox, so "
+            "linked and run are at least what is said."
         ),
     }
 
@@ -11950,6 +12075,11 @@ def _format_declared_vs_used(analysis: dict) -> list[str]:
         f"across {len({u['element'] for u in unused})} element(s); "
         f"{len(used)} dependency edge(s) confirmed used"
     ]
+    if interface := [entry for entry in used if entry.get("interface_only")]:
+        lines.append(
+            f"  {len(interface)} of them read nothing but headers and .pc files (`interface_only` in the JSON report): "
+            f"such a consumer could depend on an interface element instead"
+        )
     by_element: dict[str, list[dict]] = {}
     for entry in unused:
         by_element.setdefault(entry["element"], []).append(entry)

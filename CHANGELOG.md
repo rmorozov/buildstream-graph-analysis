@@ -199,7 +199,8 @@ repository (`UX-1806`, `couplings` in the JSON).
 
 The hook records files read through `fopen` and `freopen` and by programs built with `-D_FORTIFY_SOURCE` (`UX-3290`): GNU ld without its LTO plugin,
 C++ streams, cmake, ninja and `pkg-config` read that way, so a dependency they used could read as never opened. A new capture may list fewer
-candidates.
+candidates. Each `used` row now says what was opened of the dependency by class, and `interface_only` marks a consumer that read headers and
+`.pc` files alone (`UX-1802`).
 
 ```text state
 contracts: analyze/v2 analyze/v3 analyze/v4 analyze/v5 analyze/v6 analyze/v7 blast/v1 blast/v2 bundle-manifest/v1 capacity-model/v1 capture-layout/v1 churn/v1 compare/v1 compare/v2 correlate/v1 correlate/v2 cutoff/v1 host-samples/v1 host/v1 host/v2 junction-cost/v1 plane2/v1 plane2/v2 plane2/v3 plane2/v4 sources/v1 store-aggregate/v1 store/v1 sweep/v1 tail/v1 whatif/v1

@@ -52,11 +52,10 @@ class TestTheRestructuringLeads:
         projection = join["restructuring"][0]["projection"]
         assert projection["saving_us"] > 12_050_000, "the fixture no longer holds the larger restructuring"
         (reason, argv), (second, _), *rest = _next(_said(capsys, ["analyze", str(MACRO), "--plane2", str(PLANE2)]))
-        assert reason.startswith(
-            "18 build edges along the critical path were never read during this build. Without them a replay "
-            "finishes in 19.1 s against 43.2 s, 24.1 s less: more than fixing core.bst, 12.1 s. Correlate names them."
+        assert reason == (
+            "18 never-read build edges on the critical path are worth 24.1 s: as runtime edges, 43.2 s becomes 19.1 s."
         ), reason
-        assert f"{projection['saving_us'] / 1e6:.1f} s less" in reason
+        assert f"{projection['saving_us'] / 1e6:.1f} s:" in reason
         assert argv == ["bga", "correlate", str(MACRO)]
         assert "the join can say whether" not in reason, "the look-inside sentence repeats the command's own"
         assert second.startswith("core.bst is the first element to fix, worth 12.1 s"), second
@@ -137,12 +136,12 @@ class TestTheThreshold:
 
     def test_with_no_element_leading_nothing_is_compared(self):
         reason = _step(8_000_000, 7_000_000, element=None)["reason"]
-        assert "more than" not in reason and "8.0 s less. Correlate names them." in reason, reason
+        assert "are worth 8.0 s: as runtime edges, " in reason, reason
 
     def test_one_edge_is_one_edge(self):
         reason = _step(8_000_000, None, edges=1)["reason"]
-        assert reason.startswith("1 build edge along the critical path was never read"), reason
-        assert "Without it a replay" in reason
+        assert reason.startswith("1 never-read build edge on the critical path is worth 8.0 s"), reason
+        assert "as a runtime edge, " in reason, reason
 
 
 def _given(actions, saving=8_000_000, path=None, groups=(2,), stated=()):
@@ -163,11 +162,11 @@ class TestEveryStatedFigureIsCompared:
         action = {"element_uid": "core.bst", "saving_us": None}
         assert _given([action], path={"core.bst": {"realizable_saving_us": 9_000_000}}) is None
         said = _given([action], path={"core.bst": {"realizable_saving_us": 2_000_000}})
-        assert "more than fixing core.bst, 2.0 s" in said["reason"], said
+        assert said, "2.0 s is less than the edges save"
 
     def test_a_replayed_saving_is_a_stated_one(self):
         said = _given([{"element_uid": "core.bst", "replayed_delta_us": 2_000_000}])
-        assert "more than fixing core.bst, 2.0 s" in said["reason"], said
+        assert said, "2.0 s is less than the edges save"
 
     @pytest.mark.parametrize(
         "actions, stated",
@@ -185,13 +184,11 @@ class TestEveryStatedFigureIsCompared:
         [
             (
                 (5, 1),
-                "6 build edges along the critical path were never read during this build, in 2 separate groups. "
-                "Without the 5 edges of the group worth most a replay",
+                "6 never-read build edges on the critical path, in 2 separate groups; the best 5 are worth 8.0 s: ",
             ),
             (
                 (1, 4),
-                "5 build edges along the critical path were never read during this build, in 2 separate groups. "
-                "Without the edge of the group worth most a replay",
+                "5 never-read build edges on the critical path, in 2 separate groups; the best one is worth 8.0 s: ",
             ),
         ],
     )
@@ -211,8 +208,8 @@ class TestEveryStatedFigureIsCompared:
         assert len(groups) == 2, groups
         total = sum(len(group["edges"]) for group in groups)
         reason = _document(capsys, planted)["next_steps"][0]["reason"]
-        assert reason.startswith(f"{total} build edges "), reason
-        assert f"Without the {len(groups[0]['edges'])} edges of the group worth most" in reason, reason
+        assert reason.startswith(f"{total} never-read build edges "), reason
+        assert f"the best {len(groups[0]['edges'])} are worth" in reason, reason
 
     @pytest.mark.parametrize(
         "priced, saving, offered", [(False, 15_000_000, False), (False, 20_000_000, True), (True, 15_000_000, True)]

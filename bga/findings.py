@@ -3917,22 +3917,17 @@ def _larger_restructuring(
         return None
     count = len(found[0]['edges'])
     total = sum(len(group['edges']) for group in found)
-    was = "was" if total == 1 else "were"
-    without = "it" if count == 1 else "them"
-    groups = ""
-    if len(found) > 1:
-        groups = f", in {len(found)} separate groups"
-        without = f"the {count} edges of the group worth most" if count > 1 else "the edge of the group worth most"
-    than = ""
-    if first.get('element_uid') and (worth(first) or 0) >= 100_000:
-        than = f": more than fixing {first['element_uid']}, {qty.duration(worth(first))}"
+    one = "is" if count == 1 else "are"
+    worth_most = (
+        f", in {len(found)} separate groups; the best {'one' if count == 1 else count}" if len(found) > 1 else ""
+    )
+    kind = "a runtime edge" if count == 1 else "runtime edges"
     return {
         'id': 'check-the-never-read-edges',
         'reason': (
-            f"{plural(total, 'build edge')} along the critical path {was} never read during this build{groups}. "
-            f"Without {without} a replay finishes in {qty.duration(projection['projected_us'])} against "
-            f"{qty.duration(projection['replayed_baseline_us'])}, {qty.duration(saving)} less{than}. "
-            f"Correlate names them."
+            f"{plural(total, 'never-read build edge')} on the critical path{worth_most} {one} worth {qty.duration(saving)}: "
+            f"as {kind}, {qty.duration(projection['replayed_baseline_us'])} becomes "
+            f"{qty.duration(projection['projected_us'])}."
         ),
         'argv': argv,
         'follows_from': 'plane2_coverage',
@@ -3940,12 +3935,8 @@ def _larger_restructuring(
 
 
 def _leading(lead: Optional[dict], steps: list[dict]) -> list[dict]:
-    """`lead` first, saying too what any step of the same command said; `steps` as they are without one."""
-    if not lead:
-        return steps
-    same = [step for step in steps if step['argv'] == lead['argv']]
-    reason = ' '.join([lead['reason'], *(step['reason'] for step in same)])
-    return [{**lead, 'reason': reason}, *(step for step in steps if step not in same)]
+    """`lead` first; a later step of the same command goes, its finding being printed above."""
+    return [lead, *(step for step in steps if step['argv'] != lead['argv'])] if lead else steps
 
 
 def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) -> list[dict]:

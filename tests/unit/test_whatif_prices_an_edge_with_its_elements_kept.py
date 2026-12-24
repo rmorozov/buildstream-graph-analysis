@@ -124,7 +124,7 @@ def test_behind_a_runtime_dependency_the_three_commands_start_from_one_baseline(
     assert projected["baseline_makespan_us"] == 49_150_000 and projected["kept_elements_us"] == correlates == 25 * S
     assert "(each edge moved to runtime-depends, not deleted): 25.0 s.\n" in said
     assert f"bga whatif {run} --drop-edge " in block
-    lead = "Without them a replay finishes in 25.0 s against 49.1 s, 24.1 s less"
+    lead = "worth 24.1 s: as runtime edges, 49.1 s becomes 25.0 s"
     assert lead in _say(capsys, "analyze", run, "--plane2", plane2)
     (found,) = json.loads(_say(capsys, "analyze", run, "--plane2", plane2, "--format", "json"))["restructuring"]
     assert (found["projection"]["replayed_baseline_us"], found["projection"]["projected_us"]) == (49_150_000, 25 * S)

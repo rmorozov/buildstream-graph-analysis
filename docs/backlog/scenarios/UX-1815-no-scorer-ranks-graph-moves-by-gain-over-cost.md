@@ -75,7 +75,7 @@ Overlap in the fixture: a copy of an include and a dropped edge on one path are 
 more"; a copied include was priced with the patch files that share its readers and named alone; and recc never shortened the critical path. Six smaller ones
 too: a report of another shape broke the command, and the text left out what `bga churn` says of the window. Its own model found the prices right.
 
-### Mutations verified red and reverted (30)
+### Mutations verified red and reverted (31)
 
 | mutation | failed of 24, then 36 |
 |---|---|
@@ -96,6 +96,7 @@ too: a report of another shape broke the command, and the text left out what `bg
 | more files, the critical path, another checkout's names, a shallow clone, an unread include unsaid | 1 each |
 | a report's block or figure of another type trusted; an empty report taken for none | 2; 1; 1 |
 | `saves` without the full builds it was ranked with | 1 |
+| a move that only shortens the critical path called unmeasured (Codex on #526) | 1 |
 
 ### Deviation from the Required Fix
 

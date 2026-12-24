@@ -25,7 +25,8 @@ all 41: a version stamp.
 
 - **Verifier**: `UX-1804` passes. `UX-1815` was held on three Highs, all of them sentences or figures about a real capture: consumers said to have read more
   that nobody had read, a tie named by one of the files it cuts, recc never on the critical path. Its own replay model found no price wrong. All fixed.
-- **Mutations**: 38 of 39 red; the one left asks git for more and changes no answer.
+- **Mutations**: 39 of 40 red; the one left asks git for more and changes no answer.
+- **Codex**, one Medium: with `--full-builds`, a move that only shortens the critical path was ranked and called unmeasured at once. Fixed.
 - **Not measured**: whether any output does come out unchanged. That needs a pair of captures.
 
 ## Agents

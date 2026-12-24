@@ -274,7 +274,7 @@ class _Ranking:
 
         alone = sorted(((move, self._gain(move, state, now, rebuilds)) for move in moves), key=order)
         first = {id(move): gain for move, gain in alone}
-        untimed = [(m, g) for m, g in alone if self.by_time and g["builds"] > 0 and not g["build_us"]]
+        untimed = [(m, g) for m, g in alone if self.by_time and g["builds"] > 0 and not g["score"]]
         shortlist = [entry for entry in alone if entry[1]["score"] > 0][:SHORTLIST]
         left, picked = shortlist, []
         while left and clears(left[0][1]):

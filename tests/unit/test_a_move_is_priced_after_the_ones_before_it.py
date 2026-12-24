@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from bga import moves
 from bga.churn import history
 from bga.cli import main
 from bga.graph.edg import compute_rekeyed
@@ -313,8 +314,6 @@ class TestTheOrder:
         assert [row["move"] for row in same] == ["prune", "decouple"]
 
     def test_a_long_list_is_priced_again_only_at_its_head(self, repo, tmp_path, monkeypatch):
-        from bga import moves
-
         whole = _moves(repo, run_dir=_run(tmp_path, _report()), by="builds", floor=0)
         monkeypatch.setattr(moves, "SHORTLIST", 2)
         short = _moves(repo, run_dir=_run(tmp_path, _report()), by="builds", floor=0)
@@ -482,6 +481,18 @@ def test_a_random_window_costs_what_the_rewritten_project_rebuilds():
     assert cut_short > 100 and moved > 200
 
 
+@pytest.mark.parametrize("full_builds", [0, 100])
+def test_a_move_that_only_shortens_the_chain_is_ranked_and_not_called_unmeasured(full_builds):
+    # `a` and `c` move in the same commit: cutting a -> b spares `b` alone, which the run did not measure.
+    halves = {("a", "b"): (True, False), ("b", "c"): (True, False)}
+    commits, times = [("c0", ["f"])], {"a": 10, "c": 10}
+    replayer = _replayer(["a", "b", "c"], halves, {"f": {"a", "c"}}, commits, times, ["a", "b", "c"], 0.0)
+    prune = moves._prune({"element": "b", "dependency": "a", "evidence": "unread"})
+    ranked = moves._Ranking(replayer, True, full_builds, dict.fromkeys(moves.MOVES, 1.0), 0.01).run([prune])
+    assert [len(ranked[key]) for key in ("picked", "untimed")] == ([1, 0] if full_builds else [0, 1])
+    assert ranked["worthless"] == 0
+
+
 def test_a_tie_cut_alone_is_priced_as_churn_prices_it(repo):
     rows = {row["paths"][0]: row for row in history(str(repo.project), "start").document["couplings"] if "paths" in row}
     document = _moves(repo, floor=0)
@@ -495,8 +506,6 @@ def _spared(replayer, before, names):
 
 @pytest.mark.parametrize("top", [1, 3, 10])  # a short list is full early, which is when the search may stop
 def test_the_cutoff_nobody_measured_names_the_elements_that_save_most(monkeypatch, top):
-    from bga import moves
-
     monkeypatch.setattr(moves, "_TOP", top)
 
     rng = random.Random(1804)

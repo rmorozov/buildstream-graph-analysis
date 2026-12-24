@@ -7115,7 +7115,10 @@ _COMPARE_HINTS = {
         "description": "What was taken out of the total as the machine's part before the verdict, or why nothing was.",
         "properties": {
             "mode": {"description": "`proven`, `always` or `never`: the switch, `proven` when it was not passed."},
-            "judges_gate": {"description": "True when the switch was passed, so the regression gate follows it."},
+            "judges_gate": {
+                "description": "True when the regression gate reads the total as the verdict does: the switch was "
+                "passed, or `same-key` elements measured the machine."
+            },
             "basis": {
                 "description": "What the ratio is over: `same-key` elements, `all-elements`, or `other-host` where the "
                 "machines differ. `null` when nothing was taken out."
@@ -7133,11 +7136,6 @@ _COMPARE_HINTS = {
             "ratio_high": {
                 QUANTITY: "ratio",
                 "description": "The high end of the same range. A direction is claimed only where both ends give it.",
-            },
-            "gate_ratio": {
-                QUANTITY: "ratio",
-                "description": "What a gate that follows the switch takes out of the total: `ratio`, but over `same-key` "
-                "elements their median, `null` where they did not all move one way.",
             },
             "withheld": {
                 "description": "Why nothing was taken out: `asked-never`, `few-same-key`, `nothing-rekeyed`, "

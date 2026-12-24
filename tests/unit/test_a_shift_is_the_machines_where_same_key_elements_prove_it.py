@@ -137,12 +137,16 @@ def test_two_hosts_keep_their_own_sentence(tmp_path):
     assert "the hosts differ; total x1.050" in _bga(*_pair(tmp_path, _scaled(1.05), HOST_B)).stdout
 
 
-def test_the_gate_follows_the_switch_only_when_it_is_passed(tmp_path):
+def test_the_gate_takes_out_a_measured_shift_unasked_and_any_other_when_asked(tmp_path):
+    """`UX-3424`: same-key elements measured this machine; an even shift alone is no measurement."""
     pair = _pair(tmp_path, _scaled(1.05), kept=KEPT)
-    plain = _bga(*pair, "--fail-on-regression")
-    assert plain.returncode == 4 and "the gate reads the total alone unless --discount-shift is passed" in plain.stderr
-    for mode, code in (("proven", 0), ("always", 0), ("never", 4)):
-        assert _bga(*pair, "--fail-on-regression", f"--discount-shift={mode}").returncode == code, mode
+    for flags, code in (((), 0), (("proven",), 0), (("always",), 0), (("never",), 4)):
+        switch = [f"--discount-shift={mode}" for mode in flags]
+        assert _bga(*pair, "--fail-on-regression", *switch).returncode == code, flags
+    (tmp_path / "far").mkdir()
+    far = _pair(tmp_path / "far", _scaled(1.05), HOST_B)
+    comment = _bga(*far, "--fail-on-regression", "--allow-cross-host", "--format", "ci-comment").stdout
+    assert "FAIL" in comment and "the gate reads the total alone unless --discount-shift is passed" in comment, comment
 
 
 def test_a_gate_that_follows_the_switch_still_fails_what_is_beyond_the_shift(tmp_path):

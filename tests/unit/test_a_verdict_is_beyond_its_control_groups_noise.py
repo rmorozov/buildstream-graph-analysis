@@ -149,11 +149,10 @@ def test_a_planted_change_shows_beside_short_elements_that_did_not_move(tmp_path
     assert doc["verdict_kind"] == "regressed", (doc["verdict"], doc["shift_discount"])
 
 
-def test_the_gate_reads_the_median_where_the_summed_time_stood_still():
+def test_a_group_still_in_total_is_not_called_moved_by_its_median():
     """One long element unmoved and five short ones 5% slower: still in total, x1.05 by median."""
     got = _decide((10_000_500_000, 10_000_500_000), *[(1_500_000, 1_575_000)] * 10)
     assert (got["withheld"], got["ratio"]) == ("machine-still", None)
-    assert got["gate_ratio"] == pytest.approx(1.05)
     said = shift.undecided(got)
     assert "took the same time in all, within 1%, so it was not the machine" in said and "x1.050" not in said
 
@@ -202,42 +201,31 @@ def test_a_total_beyond_both_ends_keeps_its_direction_and_says_the_range(tmp_pat
     assert "would not show" not in _compare(capsys, *pair)[0]
 
 
-ALONE = "the gate reads the total alone"
-
-
 @pytest.mark.parametrize(
-    ("kept", "switch", "code", "said"),
+    ("kept", "switch", "code"),
     [
-        (NOISY, "--discount-shift=proven", 4, ALONE),
-        (NOISY, "--discount-shift=never", 4, ""),
-        (NOISY, None, 4, ALONE),
-        (STILL_AND_NOISY, "--discount-shift=proven", 4, ALONE),
-        (ONE_WAY, "--discount-shift=proven", 0, ""),
-        (ONE_WAY, None, 4, "the gate reads the total alone unless --discount-shift is passed"),
+        (NOISY, "--discount-shift=proven", 0),
+        (NOISY, "--discount-shift=never", 4),
+        (NOISY, None, 0),
+        (STILL_AND_NOISY, "--discount-shift=proven", 0),
+        (ONE_WAY, "--discount-shift=proven", 0),
+        (ONE_WAY, None, 0),
     ],
     ids=["noisy-proven", "noisy-never", "noisy-absent", "still-proven", "one-way-proven", "one-way-absent"],
 )
-def test_the_gate_takes_out_the_shift_and_never_the_range(tmp_path, capsys, kept, switch, code, said):
-    """The gate takes out the one-way group's median x1.125; a group that moved both ways, or not at all, gives none."""
+def test_the_gate_passes_a_total_its_verdict_holds_back(tmp_path, capsys, kept, switch, code):
+    """`UX-3424`: over by the total alone, not clear of what unchanged work did; and it says why it passed."""
     pair = _pair(tmp_path, _candidate(kept), kept=KEPT)
     flags = [*pair, "--fail-on-regression", *([switch] if switch else [])]
+    ratio = _doc(capsys, *pair)["shift_discount"]["ratio"]
+    said = (
+        f"the gate reads what is beyond the x{ratio:.3f} shift of the elements that kept their cache key; "
+        "--discount-shift=never gates the total"
+    )
     err = _compare(capsys, *flags, code=code)[1]
-    assert ("Regression gate FAILED" in err) is (code == 4) and said in err, err
-    # No reason is given that may not be the one: "did not move one way" is false of a group that did not move.
-    assert "did not move" not in err and (said != ALONE or f"{ALONE})." in err), err
-    block = _doc(capsys, *pair, *([switch] if switch else []))["shift_discount"]
-    want = {ONE_WAY: pytest.approx(1.125)}.get(kept)
-    assert block["gate_ratio"] == (None if switch == "--discount-shift=never" else want)
+    assert ("Regression gate FAILED" in err) is (code == 4) and (said in err) is (code == 0), err
     comment = _compare(capsys, *flags, "--format", "ci-comment", code=code)[0]
-    assert said in comment and (said != ALONE or f"{ALONE} |" in comment)
-
-
-def test_a_gate_that_disagrees_with_a_ranged_verdict_says_it_read_the_shift(tmp_path, capsys):
-    """x1.2 elsewhere: over the median x1.125 by 6%, inside its range."""
-    pair = _pair(tmp_path, _candidate(ONE_WAY, rest=1.2), kept=KEPT)
-    assert _doc(capsys, *pair)["verdict_kind"] == "host_speed"
-    err = _compare(capsys, *pair, "--fail-on-regression", "--discount-shift=proven", code=4)[1]
-    assert "beyond the x1.125 shift, as --discount-shift=proven asks, not the range round it" in err
+    assert (said in comment) is (code == 0)
 
 
 @pytest.mark.parametrize("banded", [True, False])

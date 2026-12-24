@@ -1,8 +1,8 @@
 # UX-3424: a gate fails builds that changed nothing when the host was slower
 
-**Priority:** High | **Status:** 🔴 Not Started | **Found by:** the advisor's review of PR 531, 2026-12-24, re-measured on 4d8168269 | **Serves:** R3 | **Topic:** cli | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Found by:** the advisor's review of PR 531, 2026-12-24, re-measured on 4d8168269 | **Serves:** R3 | **Topic:** cli | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_gate_does_not_fail_what_only_the_host_did.py`
 
 ## Motivation
 
@@ -31,6 +31,19 @@ gap: the verdict allows for the range and the gate does not
 Where the switch is passed, the gate fails only a total that is over the threshold at the control group's upper end too. Whether
 the switch becomes the default for a gate is the owner's call: it changes exit codes.
 
+## Decision
+
+Files: bga/shift.py, bga/compare.py, bga/cli.py, bga/schemas.py, docs/guides/cli.md, docs/guides/ci-comment.md, tests/unit/test_a_gate_does_not_fail_what_only_the_host_did.py
+Guard: `tests/unit/test_a_gate_does_not_fail_what_only_the_host_did.py`
+Mutation: the range not read; the median taken out; the switch needed again
+
+- **Route:** the gate fails a total over the threshold with the control group's ratio taken out, and still 1% slower with the
+  high end of its range taken out. At the default threshold that is exactly what the verdict calls `regressed`.
+- Not the row's own proposal, the threshold at the high end: it fails as few unchanged builds and misses more real changes.
+- **Default:** the gate does this unasked where same-key elements measured the machine, since the verdict beside it does.
+  `always` and the two-host ratio are no measurement of the machine, so those still need the switch.
+- `gate_ratio`, an hour old and in no release, goes: the gate reads `ratio` and `ratio_high`.
+
 ## Out of Scope
 
 The verdict's own range (UX-3415).
@@ -39,3 +52,49 @@ The verdict's own range (UX-3415).
 
 Of 100 seeded pairs with nothing changed on a x1.15 host, the gate with the switch fails at most 5; a planted +25% on the
 re-keyed elements that the verdict calls `regressed` still fails it; reading the median alone again reddens it.
+
+## Outcome (round 306, 2026-12-24)
+
+Gap and close, `PYTHONPATH=. python3 docs/audits/data/round-298/gate_rates.py 100`, a threshold of 5%:
+
+```text
+host x1.15                      ed29a58e3    now
+no switch                       100 fail     0 fail
+--discount-shift=proven          29 fail     0 fail
+```
+
+Rules compared, `PYTHONPATH=. python3 docs/audits/data/round-306/gate_power.py 300 0.02`, % of pairs that fail at 5%. `known` takes out the
+host's true speed, the best a gate could do; `both` is the rule taken:
+
+```text
+unchanged + re-keyed  host   change   total  median  high  both  known
+30 + 5, ~15 s         x1.15   none      100       9     0     0      1
+                      x1.15   +25%      100      32    11    21     24
+60 + 5, ~3 s          x1.15   none      100     100     0     0      0
+                      x1.15   +50%      100     100     3    12     24
+6 + 5, ~15 s          x1.15   none      100      32     0     1      4
+                      x1.15   +25%      100      73    45    57     63
+```
+
+**The price:** at the default 1%, on a host that did not change speed (30 + 5): unchanged builds failed in 24% and now in none; +25% on
+the five failed in 76% and now in 34%. With 10% noise per element, +50% at 5% goes from 59% to 22%. `UX-3425` is the way to win that back.
+
+`python3 -m pytest -q tests/unit/test_a_gate_does_not_fail_what_only_the_host_did.py` with the guards of `UX-3415` and `UX-2850`: 193 passed.
+
+| mutation | failed |
+|---|---|
+| the switch needed again | 18 |
+| any shift taken out unasked, two hosts' too | 1 |
+| the median taken out | 33 |
+| the range not read | 22 |
+| the threshold read at the high end only / not at the ratio | 1 / 1 |
+| 1% asked of the high end whatever the threshold | 1 |
+| a gate on the band reads the ratio, not the high end | 1 |
+| a pass that the total alone would fail says nothing / does not name `never` | 5 / 5 |
+| `never` ignored | 23 |
+
+Changed on purpose in the older guards: `UX-3415`'s "never the range" cells and `UX-2850`'s "only when it is passed" expected
+exit 4 for the builds this row is about.
+
+Not fixed: with fewer than five same-key elements, all of them, or other settings, nothing measures the machine and the total alone
+is gated, as before. On two hosts the gate never runs, whatever `--allow-cross-host` says: filed as `UX-3560`.

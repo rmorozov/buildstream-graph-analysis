@@ -280,7 +280,9 @@ reach figures of `analyze` and the page; JSON gains `rebuild_count`, and `top_bl
 Where a graph has runtime edges, a script that reads `blast_count` or `weighted_duration_us` sees smaller numbers than before, and
 where no change rebuilds another element, `top_blast_radius` and `blast_radius_ranked_by` are absent.
 `bga compare` gives a direction only where the unchanged elements' scatter allows one, and says what size of change would not
-show (`UX-3415`): fewer verdicts on short builds, a gate's exit code as it was. The worth of removing `notparallel` stops at
+show (`UX-3415`): fewer verdicts on short builds. `--fail-on-regression` now takes the machine's part out too, where five or more
+unchanged elements measured it (`UX-3424`): a build that changed nothing no longer exits 4 on a slower host, a regression that a
+faster host hid now does, and a small change can pass that failed before; `--discount-shift=never` gates the total alone. The worth of removing `notparallel` stops at
 the host's cores (`UX-3418`), `sweep` proposes no more builders than the `Builders:` line (`UX-3419`), and `bga whatif
 --drop-edge` leads with the edge as a runtime one, deleting it second (`UX-3422`).
 

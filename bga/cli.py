@@ -50,6 +50,7 @@ from .compare import (
     efficiency_below_floor,
     efficiency_regression_exceeds_threshold,
     efficiency_signal_status,
+    gate_passed_by_shift,
     gate_rule_line,
     regression_gate_failed,
 )
@@ -2047,9 +2048,11 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
             )
             return EXIT_CODE_EFFICIENCY_REGRESSION
 
-    if not getattr(args, 'fail_on_regression', False):
-        return 0
+    return _regression_exit_code(args, comparison) if getattr(args, 'fail_on_regression', False) else 0
 
+
+def _regression_exit_code(args: argparse.Namespace, comparison) -> int:
+    """`--fail-on-regression`, last of the gates: its exit code, and the line that says what it read."""
     against_band = bool(getattr(args, 'band_from_class', None))
     if regression_gate_failed(comparison, args.regression_threshold, against_band=against_band):
         threshold_desc = (
@@ -2068,6 +2071,12 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
         )
         return EXIT_CODE_REGRESSION
 
+    if gate_passed_by_shift(comparison, args.regression_threshold, against_band=against_band):
+        print(
+            f"Regression gate passed, though the total alone is over its limit (verdict: {comparison.verdict}; "
+            f"{gate_rule_line(comparison, failed=False)}).",
+            file=sys.stderr,
+        )
     return 0
 
 
@@ -3926,7 +3935,7 @@ def _add_compare_subcommand(subparsers) -> None:
         help='UX-2850: what to take out of the total before judging it. proven (the default): what '
         'elements with the same cache key in both runs moved, which the change did not reach. always: the '
         'shift the slowest elements share, for a change that you know is local. never: nothing, for a '
-        'flag or a toolchain. When it is passed, the regression gate follows it too.',
+        'flag or a toolchain. The regression gate follows proven unasked, the others when passed.',
     )
     compare_parser.add_argument(
         '--blend',

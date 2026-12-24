@@ -297,9 +297,11 @@ from ..jobserver.shim_policy import (
     await_show,
     build_root_key,
     builds_a_wheel,
+    cargo_told_one,
     compiler_safe_auth,
     jobserver_decision,
     keep_bare_jobs,
+    keep_cargo_at_one,
     kind_job_env,
     make_fifo_auth,
     ninja_is_client,
@@ -535,7 +537,7 @@ def _gated(words: list[str], bind_src: str) -> bool:
 
 def record_gate_state(words: list[str], bind_src: str) -> None:
     """UX-1859: the gate's state, once per capture: the first sandbox's, in the bind's `jsgate_state`."""
-    if not words or "CARGO_MAKEFLAGS" in words:
+    if not words or ("CARGO_MAKEFLAGS" in words and "MAKEFLAGS" not in words):
         return  # no pool a make reads (a notparallel element, a wheel's cargo): nothing to say about the gate
     try:  # never stops a build: a failed write leaves the state unrecorded
         fd = os.open(os.path.join(bind_src, "jsgate_state"), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
@@ -806,7 +808,7 @@ def _jobserver_injection(opts: list[str], binds: tuple, decision: str, pool: dic
         # it.
         # UX-3064: a wheel's Python closes a pair's fds whatever width it composes; one pinned at 1 keeps cargo's own.
         in_wheel = kind_context.get("element_kind") == PYPROJECT_KIND and policy in ("make", "maxjobs_env")
-        in_wheel = in_wheel and (_setenv_value(opts, "CARGO_BUILD_JOBS") or "").strip() != "1"
+        in_wheel = in_wheel and not cargo_told_one(opts)
         safe_auth = _compiler_safe_makeflags(auth_value, PYPROJECT_KIND if in_wheel else policy, opts, ctx=ctx)
     if safe_auth != auth_value:
         auth_var = next((var for var, _ in pairs if var in AUTH_VARS), "MAKEFLAGS")
@@ -818,7 +820,7 @@ def _jobserver_injection(opts: list[str], binds: tuple, decision: str, pool: dic
             pairs = [pair for pair in pairs if pair[0] != "JOBS"]
     if policy == "declared_env" or (kind_context.get("element_kind") == PYPROJECT_KIND and policy != "make"):
         pairs = _respect_composed(pairs, opts)
-    pairs = keep_bare_jobs(pairs, opts)
+    pairs, unsets = keep_cargo_at_one(policy, keep_bare_jobs(pairs, opts), unsets, opts)
     auth_injected = any(var == "MAKEFLAGS" for var, _ in pairs)
     tokens = []
     for var, value in pairs:
@@ -917,7 +919,7 @@ def build_shim_argv(
     # bind, argv byte for byte as without the mode - a pin can be the
     # workaround for a defect in the native build system, and the mode
     # must not override it.
-    decision = jobserver_decision(parse_element_max_jobs(opts), project_max_jobs)
+    decision = jobserver_decision(parse_element_max_jobs(opts, element_kind), project_max_jobs)
     jobserver = _jobserver_injection(
         opts,
         (bind_src, bind_dst),
@@ -1335,7 +1337,7 @@ def record_jobserver_decision(
     kind_context = kind_context or {}
     element_kind = kind_context.get("element_kind")
     try:
-        element_max_jobs = parse_element_max_jobs(opts)
+        element_max_jobs = parse_element_max_jobs(opts, element_kind)
         decision = jobserver_decision(element_max_jobs, project_max_jobs)
         policy = None
         if decision != JOBSERVER_PINNED:
@@ -1918,7 +1920,7 @@ def _resolve_kind_and_probe(element, jobserver_fd, jobserver_fifo, project_max_j
     jobs_present = _setenv_value(opts, "JOBS") is not None
     if element_kind not in _NINJA_CAPABLE_KINDS and element_kind != PYPROJECT_KIND and not jobs_present:
         return base
-    decision = jobserver_decision(parse_element_max_jobs(opts), project_max_jobs)
+    decision = jobserver_decision(parse_element_max_jobs(opts, element_kind), project_max_jobs)
     if decision == JOBSERVER_PINNED:
         return base
     base["ninja_probe"] = probe_ninja(real_bwrap, opts, _probe_cache(opts, "ninja"))
@@ -2030,7 +2032,8 @@ def main() -> int:
     # follows `BST_TRACE_JOBSERVER_AUTH`, the coordinator's fix: GNU
     # Make 4.3 (this box, CI) rejects `fifo:` outright.
     opts_now, _cmd_now = split_bwrap_args(sys.argv[1:])
-    pinned_now = jobserver_decision(parse_element_max_jobs(opts_now), project_max_jobs) == JOBSERVER_PINNED
+    own_width = parse_element_max_jobs(opts_now, kind_context["element_kind"])
+    pinned_now = jobserver_decision(own_width, project_max_jobs) == JOBSERVER_PINNED
     proxy_fifo_host, proxy_done_path = _element_proxy_paths(element, pinned_now, kind_context["nonce"])
     proxy_fd, proxy_fifo = _resolve_proxy_auth(proxy_fifo_host)
     # UX-874: the host chose `fifo:` from *its own* `make --version`

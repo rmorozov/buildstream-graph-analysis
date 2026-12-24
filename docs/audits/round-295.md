@@ -47,5 +47,5 @@ Beside a sandbox make 4.3 on a host whose make is 4.3 too, the wheel runs as it 
 | breaker | opus-5-6 | high | UX-3064 | design pass, 15 attacks | 97k | 20 | 22.6 m | $1.07 |
 | breaker | opus-5-6 | high | UX-3064 | three code passes: three new Highs, then none, none | 446k | 37 | 29.1 m | $3.77 |
 | verifier | opus-5-6 | high | UX-3064 | five rows conform; two red gates and seven unguarded behaviours | 128k | 34 | 15.2 m | $1.45 |
-| guard-auditor | haiku-5-5 | medium | UX-3064 | 26 guards, none a proxy | 79k | 19 | 3.3 m | $0.04 |
+| guard-auditor | haiku-5-5 | high | UX-3064 | 26 guards, none a proxy | 79k | 19 | 3.3 m | $0.04 |
 | session | opus-5-6 | unknown | UX-3064 | five rows closed, two filed | 588k | 127 | 59 m | $11.18 |

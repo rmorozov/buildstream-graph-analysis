@@ -104,14 +104,6 @@ def _control(kept: list[dict], timed: list[dict], settings: Optional[str], k: fl
     return ratio, span, None
 
 
-def _gate_ratio(kept: list[dict], timed: list[dict], settings: Optional[str]) -> Optional[float]:
-    """What a gate takes out of the total over same-key elements (`UX-2850`): their median, where all moved one way."""
-    if _unfit(kept, timed, settings):
-        return None
-    ratio = _ratio(kept)
-    return ratio if abs(ratio - 1) * 100 >= STILL_PCT and _one_way(kept) else None
-
-
 def decide(mode: Optional[str], rows: list[dict], hosts_differ: bool, settings: Optional[str], k: float) -> dict:
     """What the verdict reads the total against. `mode` is the switch, `None` when it was not passed."""
     # One that took no time in the candidate did not run there, so it says nothing of that machine.
@@ -132,13 +124,12 @@ def decide(mode: Optional[str], rows: list[dict], hosts_differ: bool, settings: 
     measured = [r['candidate_us'] / r['baseline_us'] for r in kept] if len(kept) >= MIN_N else []
     return {
         'mode': mode or 'proven',
-        'judges_gate': mode is not None,
+        # `UX-3424`: same-key elements are a measurement of the machine, so a gate reads it unasked.
+        'judges_gate': mode is not None or (basis == 'same-key' and ratio is not None),
         'basis': basis if ratio is not None else None,
         'ratio': ratio,
         'ratio_low': span[0] if span else None,
         'ratio_high': span[1] if span else None,
-        # Read from the median on its own: the gate does not move with the verdict's range.
-        'gate_ratio': _gate_ratio(kept, timed, settings) if basis == 'same-key' else ratio,
         'withheld': withheld,
         'same_key_ratio': statistics.median(measured) if measured else None,
         'same_key_min': min(measured, default=None),

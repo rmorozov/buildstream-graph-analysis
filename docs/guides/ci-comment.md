@@ -27,7 +27,7 @@ bga baseline --glob "captures/$PROJ/<commit>-incremental-b4j4-*" -n 3 \
     --exclude "<odd-run-id>" --candidate runs/candidate
 
 # 3. gate on it — two independent verdicts, two exit codes
-bga compare runs/baseline runs/candidate --fail-on-regression             # 4: slower
+bga compare runs/baseline runs/candidate --fail-on-regression             # 4: slower than the machine explains
 bga compare runs/baseline runs/candidate --fail-on-efficiency-regression  # 5: less efficient
 
 # 4. and render the verdict for the reviewer
@@ -92,8 +92,8 @@ bga compare "$BASELINE" "$CANDIDATE" --band-from-class \
     --bundles kept-bundles/ --fail-on-regression --format ci-comment
 ```
 
-**Which gate to reach for.** `--fail-on-regression` asks "did it get
-slower", which a growing project fails legitimately.
+**Which gate to reach for.** `--fail-on-regression` asks "did the change
+make it slower" (what unchanged elements show the machine did is taken out, `UX-3424`), which a growing project fails legitimately.
 `--fail-on-efficiency-regression` asks "did it get *worse*", and
 `--fail-on-inefficient-additions` asks it of the diff alone — the one
 that stays sensitive as the project grows, since dispatch occupancy is a
@@ -103,7 +103,7 @@ whole-build average. Exit codes and thresholds:
 
 `bga` can already decide. `bga compare --fail-on-inefficient-additions`
 exits 5 when a change serialized the work it added, and
-`--fail-on-regression` exits 4 when the build got slower than its band.
+`--fail-on-regression` exits 4 when the build got slower than its limit and than the machine explains.
 What a CI owner got back was an exit code and, if they asked, a JSON
 blob.
 
@@ -159,7 +159,7 @@ edge that cost 2.0s of critical path is not carrying anything.
 
 ## Reading it
 
-- **The headline** is the band verdict: `improved`, `regressed`, `no significant change`, `within the baseline set's own observed range`, `no change beyond host speed` (`UX-1579`, `UX-2850`: the hosts differ and the total moved with them, or the total is not clear of what the elements that kept their cache key did on their own (`UX-3415`), so no direction is claimed; a line says which, and the gate reads the total alone unless `--discount-shift` is passed), or `different work` (`UX-1323`: the runs built different element sets, so the total moved only through work one run did, and a line names each side's elements). With `--baseline-run` supplied
+- **The headline** is the band verdict: `improved`, `regressed`, `no significant change`, `within the baseline set's own observed range`, `no change beyond host speed` (`UX-1579`, `UX-2850`: the hosts differ and the total moved with them, or the total is not clear of what the elements that kept their cache key did on their own (`UX-3415`), so no direction is claimed; a line says which; the gate takes out what those elements did too, `UX-3424`), or `different work` (`UX-1323`: the runs built different element sets, so the total moved only through work one run did, and a line names each side's elements). With `--baseline-run` supplied
   three or more times (or via `bga baseline`, or selected by
   `--band-from-class`) the second line names the measured noise band
   instead of the fixed 1% rule, and then names the runs it was computed

@@ -253,7 +253,7 @@ can look one up.
 | `jobserver` | `UX-847`: the pool's own record - `mode` (`fixed`/`dynamic`), `pool_ceiling`, `tokens_idle_share` (controller ticks with cores idle and tokens still in the pool) and `tokens_starved_share` (cores idle with the pool empty) - and `per_element`, keyed by uid: `joined` (`yes`/`pinned`/`held`/`unknown_kind`), `UX-1012`'s `peak_work_concurrency` against the element's own `max_jobs` and the `verdict` read from the two (`drew` when joined and the peak exceeded `max_jobs`; `offered, not drawn` when joined at a peak no wider; `outside the pool` when `pinned`/`unknown_kind` and the peak exceeded `max_jobs` + 1, `UX-1008`; else `pinned`/`held`/`unknown_kind` repeat `joined`; `joined` and `verdict` are `null` when the capture lost the decisions file, `max_jobs` with them, or could not read the token ledger of an element that is not `pinned`, `UX-1827`), `admission_wait_us` (time the shim blocked the element on its admission token, `UX-1005` - its slot, not a draw; only a capture from before the mode was removed, `UX-2611`, has one), `tokens_held_p50`/`tokens_held_max` (UX-846's own acquire rows joined to this element by the pid that acquired them, `null` when the element ran no wrapped tool), and `UX-892`'s width over time: `tokens_held_series` (`[t_us, tokens]` steps, an acquire opening an interval and a release closing one - absent, not empty, when the element ran no wrapped tool), `tokens_series_coverage` (the share of the element's token-holding tools that wrote those rows - a real `make` reads the pipe itself and logs nothing), `tokens_series_open` (intervals no release closed, UX-852's leak) and `tokens_series_truncated` (whether the series hit its per-element cap). Present only when `--plane2`'s report carries a mode. |
 | `trace_queries` | Every timeline query that shows a finding or deepens a claim, best first; `trace_query` is its first entry. Absent where there is a single grain. |
 | `unused_dependencies`, `redundancy_count`, `worst_redundancy`, `native_findings` | The Plane 2 half of an `element_join` row: declared-and-never-read dependencies, how often this element repeated work it had already done, the repetition it paid most for, and the producer's own per-element tags. |
-| `edges`, `projection` | Inside a `restructuring` finding: the declared build edges Plane 2 measured never-read, and the replay with those edges removed (`replayed_baseline_us`, `projected_us`, `saving_us`). Evidence, not a verdict. |
+| `edges`, `projection` | Inside a `restructuring` finding: the declared build edges Plane 2 measured never-read, and the replay with those edges moved to runtime-depends (`replayed_baseline_us`, `projected_us`, `saving_us`). Evidence, not a verdict. |
 
 `analyze/v7` — inside a `findings`, `next_steps`, `readers`,
 `provenance` or `binary_cost` row:
@@ -738,11 +738,13 @@ target's closure) and `pruned`, the elements only the dropped edges
 pulled in. With `--element`, `unfixed_makespan_us` is the same replay with
 nothing fixed and no edge dropped (`UX-3229`). Where something is pruned,
 `kept_elements_us` is the replay with the edges gone and every element still
-built (`UX-3222`), absent where moving each edge to runtime-depends would
-give another figure. Where `saving_us` is 0, `unlocked_by` is one probe with
+built (`UX-3222`), absent for a runtime edge and where moving each edge to
+runtime-depends would give another baseline or figure than `correlate`'s.
+Where the drop leaves the makespan unchanged, `unlocked_by` is one probe with
 the longest critical-path element not already selected made instant:
-`element`, `element_us`, `before_us` and `after_us`, the replay with the edges
-and without them (`UX-3227`). A build waits for its build deps and their runtime-only
+`element`, `element_us`, `standing`, `before_us` and `after_us`, the replay
+with the edges and without them, and `kept_us` on the kept figure's terms
+(`UX-3227`). A build waits for its build deps and their runtime-only
 closure. On the freedesktop-sdk cold capture,
 `components/doxygen.bst components/libxml2.bst` reads 3 h 45 min -> 2 h 52 min,
 126 -> 99 elements. A priced question for the recipe author, never a

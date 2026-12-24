@@ -1461,15 +1461,25 @@ _WHATIF_HINTS = {
                     "kept_elements_us": {
                         QUANTITY: "duration_us",
                         "description": "When something is pruned: the replay with the edges gone and every element "
-                        "still built, `correlate`'s restructuring figure for the same edges. Absent where moving "
-                        "each edge to runtime-depends would replay to another figure.",
+                        "still built, `correlate`'s restructuring figure for the same edges. Absent for a runtime "
+                        "edge, and where moving each edge to runtime-depends would replay to another baseline or "
+                        "figure than that one.",
                     },
                     "unlocked_by": {
-                        "description": "Only where the drop saves nothing: one probe, the same drop with the longest "
-                        "critical-path element not already selected made instant as well.",
+                        "description": "Only where the drop leaves the makespan unchanged: one probe, the same drop "
+                        "with the longest critical-path element not already selected made instant as well.",
                         "properties": {
                             "element": {"description": "The element the probe made instant."},
                             "element_us": {QUANTITY: "duration_us", "description": "How long it took in this run."},
+                            "standing": {
+                                "description": "How that duration stands on the critical path: `longest`, "
+                                "`longest-not-selected`, `tied` or `on-path`."
+                            },
+                            "kept_us": {
+                                QUANTITY: "duration_us",
+                                "description": "Where the drop prunes: the same with the pruned elements still built. "
+                                "Absent on the terms of the kept figure above.",
+                            },
                             "before_us": {
                                 QUANTITY: "duration_us",
                                 "description": "The replay with it and the selection fixed, the edges kept.",
@@ -3920,7 +3930,7 @@ _RESTRUCTURING_ITEM_PROPERTIES = {
             },
             "projected_us": {
                 QUANTITY: "duration_us",
-                "description": "The same replay with those edges removed — same durations, same capacity.",
+                "description": "The same replay with those edges moved to runtime-depends — same durations, same capacity.",
             },
             "saving_us": {
                 QUANTITY: "duration_us",

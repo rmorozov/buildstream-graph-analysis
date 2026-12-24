@@ -77,6 +77,8 @@ A planted `cpu_us` of 999 s is still refused: `Plane 2 gives core.bst 16.6 min o
 | Together line not printed | joint | 1 failed, 5 passed |
 | plausibility check removed | both refusal cases | 2 failed, 4 passed |
 | a fixed dependency not read through | fixed head | 1 failed, 5 passed |
+| `Together` never says longer | the longer case | 1 failed, 7 passed |
+| `Together` silent on pruned elements | both joint cases | 2 failed, 6 passed |
 
 Deviations: a fixed build is also read through when a successor's own move is judged. Skipping the head alone
 let its end explain the successor's move, leaving no head and `at most 0 ms` beside 3.0 s moved.

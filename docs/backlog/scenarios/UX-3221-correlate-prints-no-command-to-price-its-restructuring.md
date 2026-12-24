@@ -77,6 +77,8 @@ The step run prints `If those 8 elements must still be built (each edge moved to
 | over 40 edges, another figure, an edge the graph lacks | none | `... edges are in --format json, under restructuring.` |
 | a ranked element worth more than the edges | the step follows | no extra line |
 | a second restructuring group | priced group only | the second says where its edges are |
+| nothing pruned, and moving the edges differs from deleting them | none | says where its edges are |
+| 40 edges; 41 | step; none | no sentence; the sentence |
 
 | mutation | reddened | run |
 |---|---|---|
@@ -86,6 +88,7 @@ The step run prints `If those 8 elements must still be built (each edge moved to
 | refusals not checked | the absent edge | 1 failed, 113 passed |
 | no 40-edge cap | over forty | 1 failed, 113 passed |
 | the edges sentence never printed | its three cases | 3 failed, 111 passed |
+| either 40-edge cap as `>=` | the forty case | 1 failed, 117 passed |
 
 Deviations: a step is printed only where `whatif` would print the block's figure, checked by running the same
 projection; where it would not, the block says where the edges are, as over 40. `whatif`'s edge text now formats

@@ -349,6 +349,7 @@ def _attach_restructuring(result) -> None:
             report,
             tasks=getattr(result, 'normalized_tasks', None),
             run_context=getattr(result, 'run_context', None),
+            dependencies=getattr(result, 'dependencies', None),
         )
     except Exception:  # pragma: no cover - a join that cannot be computed costs no report (`UX-83`)
         result.restructuring = None

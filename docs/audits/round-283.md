@@ -32,8 +32,8 @@ warm    257    257     257   0       0         none
 The design pass found five Highs and changed the route of three rows: a directory per sandbox in place of a bound file, the hook's
 own clock on the shim's row in place of an offset between two clocks, one typed door to the invocation log. Three code passes found
 one High (the live CPU sampler read the same log by a door of its own) and four Mediums, all fixed; the third found two Lows. 46
-mutations, all red. The verifier held two rows: report time went with the square of the rows of one pid (20,000 rows 13.1 s, 0.17 s
-now), and three sentences in the documents were wrong. Eleven of its mutations had stayed green: nine have a guard now, one costs
+mutations, all red. The verifier held two rows: report time went with the square of the rows of one pid (20,000 rows 14.61 s, 0.16 s
+now; the command and the table are in `UX-1973`'s Outcome), and three sentences in the documents were wrong. Eleven of its mutations had stayed green: nine have a guard now, one costs
 memory alone and one a scan that a line's bound holds.
 
 ## Breaker Lows

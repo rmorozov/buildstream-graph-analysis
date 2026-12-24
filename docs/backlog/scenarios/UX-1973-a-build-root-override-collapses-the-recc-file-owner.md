@@ -66,6 +66,31 @@ The collide fixture under a `build-root` override reads e1 and e2 with their own
 The collision reads a.bst 3 reccs and 3 hits, b.bst 6 and 6, no unattributed file, with the wall clock moved 1.5 s back and 30 s
 forward between them. A row nothing names leaves its file unattributed.
 
+Report time where many rows share one pid, which a sandbox can write. `d635e50bf` is this branch before the verifier's finding:
+
+```text
+$ PYTHONPATH=. python3 - <<'PY'
+import json, pathlib, tempfile, time
+from tools import bst_native_build_tracer as tracer
+for rows in (1000, 5000, 20000):
+    made = pathlib.Path(tempfile.mkdtemp())
+    with open(made / "trace.log", "w") as log:
+        for n in range(300):
+            at = f"pid={100 + n} ppid=2 ts=%.1f element=e.bst inv=7 argv=whole"
+            log.write(f"START {at % (1 + n)} cmd=gcc -c a.c\nEND {at % (1.5 + n)} utime=0.01 stime=0.0 cmd=gcc -c a.c\n")
+    row = {"invocation_id": 7, "dir_tag": "e.bst"}
+    lines = [json.dumps({**row, "started_at": 1.0 + n, "started_monotonic": 0.5 + n}) for n in range(rows)]
+    (made / "rows.jsonl").write_text("\n".join(lines) + "\n")
+    start = time.process_time()
+    tracer.load_and_summarize(str(made / "trace.log"), invocation_log_path=str(made / "rows.jsonl"))
+    print(f"{rows:6} rows  {time.process_time() - start:6.2f} s")
+PY
+              here    d635e50bf   main 9e0bfe06b
+  1000 rows   0.03 s     0.05 s     0.02 s
+  5000 rows   0.06 s     0.90 s     0.02 s
+ 20000 rows   0.16 s    14.61 s     0.05 s
+```
+
 ### Mutations verified red and reverted (8)
 
 | # | mutation | reddened |

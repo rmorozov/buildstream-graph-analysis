@@ -18,7 +18,8 @@ first exec* calls                          0/1500    6/74    6/44
 first opens                                0/1500    6/240   6/72
 ```
 
-An `fopen` that a library defines as an ifunc is asked of `dlsym` too, and has the same faults.
+An `fopen` that a library defines as an ifunc is asked of `dlsym` too, and so is any where a linked library was loaded within 64 GiB of
+its own base: both have the same faults.
 
 ## Decomposition
 

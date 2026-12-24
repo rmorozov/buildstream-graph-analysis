@@ -73,6 +73,7 @@ def _tls_greeting(raw, host: str) -> bytes:
 
         context = ssl.create_default_context()
         context.check_hostname, context.verify_mode = False, ssl.CERT_NONE  # whether it is there, not who it is
+        context.minimum_version = ssl.TLSVersion.TLSv1_2  # gRPC speaks nothing older
         context.set_alpn_protocols(["h2"])
         with context.wrap_socket(raw, server_hostname=host) as conn:
             return _greeting(conn)

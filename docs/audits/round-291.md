@@ -8,6 +8,7 @@ closed        UX-1806 (each quiet tie named, and priced by cutting it), UX-1802 
               UX-3290 (filed here: the hook never saw a file read through `fopen`)
 filed         UX-3291 (Medium, open: an open under a directory fd is counted and not named)
               UX-3292 (Medium, open: a dependency only a killed process read looks unread)
+              UX-3293 (Low, open: the opens reader pays per process and per staged file, seen by two rounds)
 left          UX-1803, the split price: it takes the replay another open lane adds to `edge_whatif.py`
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
@@ -40,9 +41,9 @@ three Outcomes.
 
 ## Breaker Lows
 
-- low · `tools/bst_native_build_tracer.py` · overlap · a process with threads that leaves by `_exit`, as lld does, reads as ended without saying what it opened, so its element is never `interface_only` · `run.py "CC h/tex"`
+- low · `tools/bst_native_build_tracer.py` · signal · a process with threads that leaves by `_exit`, as lld does, reads as ended without saying what it opened, so its element is never `interface_only` · `run.py "CC h/tex"`
 - low · `tools/bst_native_build_tracer.py` · identity · a library opened under a soname nobody staged gives no doubt · `rd.py, line 3: interface_only`
-- low · `tools/native_trace/hook.c` · hostile-input · with opens on, `fopen` or `__open_2` of a pointer it cannot read ends the program, where libc says EFAULT; `open` did on main · `h/badptr: signal 11`
+- low · `tools/native_trace/hook.c` · signal · with opens on, `fopen` or `__open_2` of a pointer it cannot read ends the program, where libc says EFAULT; `open` did on main · `h/badptr: signal 11`
 - low · `tools/bst_native_build_tracer.py` · scale · the opens pass takes 5.1 s of CPU for 400,000 processes, 3.3 s before · `gen.py 400000 50`
 - low · `tools/bst_native_build_tracer.py` · scale · the aliases of 900,000 staged files hold about 350 MB · `scale.py`
 

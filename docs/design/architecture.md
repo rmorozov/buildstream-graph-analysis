@@ -432,10 +432,10 @@ with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
 
-Updated 2026-12-24 (after `UX-1806`), covering two changes to this
-document, the second this entry itself. The `churn/v1` row names the ties
-a cut would spare builds by (`couplings`, `bga/coupling.py`). No contract
-moved. The figures are re-grounded in `bga analyze --schema`
+Updated 2026-12-24 (after `UX-3293`), covering three changes to this
+document, the last this entry itself: `UX-1806`'s `churn/v1` row names the
+ties a cut would spare builds by (`couplings`, `bga/coupling.py`), and the
+join with main brought `UX-3041`'s entry below. No contract moved. The figures are re-grounded in `bga analyze --schema`
 (`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
 **31 emitted ids**.
 

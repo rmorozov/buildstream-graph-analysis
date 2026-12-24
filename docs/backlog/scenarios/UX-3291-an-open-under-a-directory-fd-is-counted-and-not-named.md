@@ -1,6 +1,6 @@
 # UX-3291: an open under a directory fd is counted and not named, so a read of a library through one goes unsaid
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Found by:** round 291, the breaker's build pass on UX-1802 | **Serves:** R3, R1 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Found by:** round 291, the breaker's build pass on UX-1802 | **Serves:** R3, R1 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 

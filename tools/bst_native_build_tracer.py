@@ -8953,7 +8953,7 @@ def _interface_class(path: str) -> Optional[str]:
 
 def _classes_of(touched: set[str], directories: set[str], observed: dict) -> dict[str, int]:
     """How many of `touched` fall in each class. A library is linked only when a linker was first to open it."""
-    counts = dict.fromkeys(OPENED_CLASSES, 0)
+    counts: dict[str, int] = {name: 0 for name in OPENED_CLASSES}
     linked, ran = observed.get("linked", ()), observed.get("ran", ())
     for path in touched:
         name = _interface_class(path)
@@ -8993,6 +8993,15 @@ def _why_not_interface_only(observed: dict, implementation: tuple, strays: Calla
     if observed.get("dirfd") and directories & observed["paths"]:
         return f"{plural(observed['dirfd'], 'open')} under a directory of this dependency could not be named"
     return None
+
+
+def _what_was_read(touched: set[str], observed: dict, implementation: tuple, strays: Callable[[], tuple]) -> dict:
+    """A `used` row's `opened_by_class`, `interface_only` and, where a read went unnamed, `interface_doubt`."""
+    classes = _classes_of(touched, implementation[0], observed)
+    interface = 0 < classes["header"] + classes["pkg_config"] == len(touched) - classes["directory"]
+    doubt = _why_not_interface_only(observed, implementation, strays) if interface else None
+    said = {"opened_by_class": classes, "interface_only": interface and doubt is None}
+    return {**said, "interface_doubt": doubt} if doubt else said
 
 
 def _strays(opened, staged: list) -> tuple[set[str], set[str]]:
@@ -9217,12 +9226,7 @@ def compute_declared_vs_used(
                 "opened_files": len(touched),
             }
             if touched:
-                record["opened_by_class"] = classes = _classes_of(touched, implementation(dep)[0], observed)
-                interface = 0 < classes["header"] + classes["pkg_config"] == len(touched) - classes["directory"]
-                doubt = _why_not_interface_only(observed, implementation(dep), strays) if interface else None
-                record["interface_only"] = interface and doubt is None
-                if doubt:
-                    record["interface_doubt"] = doubt
+                record.update(_what_was_read(touched, observed, implementation(dep), strays))
                 used.append(record)
             elif len(staged) < _MIN_STAGED_FILES_FOR_EVIDENCE:
                 # UX-68: a dependency that staged (almost) nothing cannot

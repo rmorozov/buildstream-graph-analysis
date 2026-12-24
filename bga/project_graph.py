@@ -264,17 +264,15 @@ class ProjectGraph:
             self._name("include", "project.conf", str(refused))
         self.conf_files = {alias for path in included for alias in self._aliases(path)}
         self.variables = _mapping(composed.get("variables"))
+        self.url_aliases = {str(k): v for k, v in _mapping(composed.get("aliases")).items() if isinstance(v, str)}
         self._kind_map = _import_tool("tools.bst_extract_run").parse_source_kind_map(
             self.variables.get("bga-source-kinds"), os.path.join(self.root, "project.conf")
         )
         self.elements: dict[str, str] = {}
         self.sources: dict[str, list] = {}  # {element: its `sources:`, includes and conditions composed}
-        self.url_aliases = {str(k): v for k, v in _mapping(composed.get("aliases")).items() if isinstance(v, str)}
         self.repositories: dict[str, str] = {}  # {element: the url its first fetched source names}
         self.owners: dict[str, set] = {}
-        nodes = {}
-        for name in self._element_names():
-            nodes[name] = self._element(name)
+        nodes = {name: self._element(name) for name in self._element_names()}
         if not nodes:
             raise ProjectError(f"no .bst files under {os.path.join(self.root, self.element_path)}.")
         self.edges: list[tuple] = []
@@ -285,11 +283,14 @@ class ProjectGraph:
             if self.elements[n] == "link"
         }
         self._referenced: dict[str, set] = {}  # junction: {(consumer, element behind it)}
+        self._read_edges(nodes)
+        self.plugin_paths = self._plugin_paths(composed)
+
+    def _read_edges(self, nodes: dict) -> None:
         for name, node in nodes.items():
             self._edges_of(name, node)
         for junction, refs in self._referenced.items():
             self._own_referenced(junction, refs)
-        self.plugin_paths = self._plugin_paths(composed)
 
     @property
     def unreadable(self) -> list[dict]:

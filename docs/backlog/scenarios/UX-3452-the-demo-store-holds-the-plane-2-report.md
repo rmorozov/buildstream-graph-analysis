@@ -1,6 +1,6 @@
 # UX-3452: the demo store holds the Plane 2 report
 
-**Priority:** Low | **Status:** ⚪ Not Started | **Found by:** the documentation walk of 2026-12-24 | **Serves:** R1, R2 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Found by:** the documentation walk of 2026-12-24 | **Serves:** R1, R2 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_the_stranger_has_a_seed.py`
 

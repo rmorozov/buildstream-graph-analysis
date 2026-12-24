@@ -1,6 +1,6 @@
 # UX-3450: `bga doctor` says what can be done here
 
-**Priority:** Medium | **Status:** ⚪ Not Started | **Found by:** a field report on 2026-12-24, and the documentation walk that followed it | **Serves:** R1, R2, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Found by:** a field report on 2026-12-24, and the documentation walk that followed it | **Serves:** R1, R2, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_doctor_says_what_can_be_done_here.py`
 

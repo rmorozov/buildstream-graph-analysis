@@ -1,6 +1,6 @@
 # UX-3451: `bga blast --no-cost` reads the `.bst` files where `bst` is missing
 
-**Priority:** Medium | **Status:** ⚪ Not Started | **Found by:** the documentation walk of 2026-12-24 | **Serves:** R1, R2 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Found by:** the documentation walk of 2026-12-24 | **Serves:** R1, R2 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_blast_reads_the_files_where_bst_is_missing.py`
 

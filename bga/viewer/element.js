@@ -1099,7 +1099,7 @@ export function renderEdgeWhatIf(payload, ask = null, options = {}) {
         + `(observed ${duration(payload.total_duration_us)})`;
       const counts = `${p.elements_before} → ${p.elements_after} elements`;
       // UX-3422: where the drop prunes and the edge can move to runtime, that figure first.
-      const priced = p.kept_elements_us == null
+      const priced = typeof p.kept_elements_us !== "number"
         ? `${reads(p.makespan_after_us)}, ${counts}.`
         : `${reads(p.kept_elements_us)} with it as a runtime edge, all ${p.elements_before} elements still built. `
           + `Deleted outright: ${duration(p.baseline_makespan_us)} → ${duration(p.makespan_after_us)}, ${counts}.`;

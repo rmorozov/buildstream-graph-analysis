@@ -256,6 +256,7 @@ def shortfall(report: dict) -> list:
         ("trace_lines", "process record", "process records"),
         ("opens_blocks", "block of opened paths", "blocks of opened paths"),
         ("invocation_rows", "sandbox row", "sandbox rows"),
+        ("decision_rows", "jobserver decision row", "jobserver decision rows"),
     )
     parts = [plural(unreadable[key], one, many) for key, one, many in named if unreadable.get(key)]
     lines = [f"Unreadable, left out of this report: {', '.join(parts)} - cut short or malformed."] if parts else []

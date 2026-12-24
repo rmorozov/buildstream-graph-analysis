@@ -27,6 +27,31 @@ surfaces: every `threading.Thread` a capture starts, in `tools/bst_native_build_
 inputs: a thread that starts a child, which inherits its mask; a signal that comes while a thread starts
 gap: a helper thread blocks none of the owner's signals
 
+## Decision
+
+`Route:` a thread takes the mask of the one that starts it, so the starter blocks SIGHUP, SIGINT and SIGTERM, starts it and puts its own mask back: one
+helper, `quiet_start(thread)`, used at every thread of a capture. A signal that comes in between is pending and delivered to the main thread at the
+restore. A child gets the mask of the thread that starts it, so a helper thread starts one through a launcher that
+gives the three back and execs: the pid, its start time and its session are the child's own.
+`Rejected:` blocking in the thread's first line: a signal can come before it. `preexec_fn`: it is not safe beside threads. Giving the mask back around the `Popen`: the first attack below.
+`Files:` `tools/process_tree.py`, `tools/jobserver/_io.py`, `tools/bst_native_build_tracer.py`, `tools/bga_snapshot.py`, `tools/sandbox_daemons.py`,
+`tools/cache_servers.py`, `tools/cache_watch.py`, `tools/bst_show_beside.py`, `tools/jobserver/controller.py`, `tools/jobserver/broker.py`
+`Guard:` `tests/unit/test_one_owner_takes_every_signal_of_a_capture.py`: a stopped capture's SIGINT 50 of 50, every live thread's `SigBlk`, a helper's
+child's `SigBlk`, and a sweep that no `Thread(...).start()` stands outside the helper
+`Mutation:` start one thread plainly; do not restore; start the show without the launcher
+`Class:` product
+`Invariant:` while a capture runs only its main thread can take the three; the main thread's mask is the same after a start as before it, whether or
+not the start raised; no child inherits the block
+`Proof:` the fake `bst` harness: SIGSTOP, SIGINT, SIGCONT, 50 times, and `/proc/self/task/*/status` of a real capture
+
+## Attacks
+
+- High: a helper that gives the three back around its `Popen` can be handed one there: 4 of 50 late, by 0.210 s at most, with a helper that starts children
+  in a loop; 0 of 50 with the mask kept. Taken: the mask is kept, and the child is started through a launcher that gives the three back to itself and
+  execs.
+- Medium: a handler that raises at the restore, before the caller stored the thread. Taken: each caller stores it first.
+- Low: a sweep for `Thread(...).start()` misses the lists. Taken: the sweep reads every `Thread(` a capture can reach, by AST.
+
 ## Required Fix
 
 A capture's helper threads block SIGHUP, SIGINT and SIGTERM, and what they start does not inherit that mask.

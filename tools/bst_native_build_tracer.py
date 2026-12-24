@@ -153,6 +153,7 @@ from .jobserver import (
     opening_share,
     read_build_memory,
     read_cgroup_limit_bytes,
+    read_decision_rows,
     read_jobserver_decisions,
     read_plan_peak_rss,
     read_plan_slack,
@@ -2039,10 +2040,8 @@ def write_decisions_with_sandbox_make(
     unchanged rather than carrying a null, so a reader can tell "not
     probed" from "probed and absent".
 
-    This re-serialises rather than copying bytes, so a malformed line
-    `read_jobserver_decisions` drops no longer reaches the destination.
-    `read_jobserver_decisions` was already the only reader of that
-    file.
+    This re-serialises rather than copying bytes: a row `read_decision_rows`
+    leaves out is written as `null`, so the report still counts it (UX-3087).
 
     `probe_make` caches `make --version`'s whole stdout, six lines of
     it, because `style_for_make_version` reads a version out of the
@@ -2053,9 +2052,8 @@ def write_decisions_with_sandbox_make(
     UX-2187: with `build_roots` given (`{}` when the show produced none) the rows are then re-keyed by
     `qualify_decisions`, after the probe, which is cached under the shim's own spelling; the counts come back."""
     rows = []
-    for row in read_jobserver_decisions(captured):
-        if not isinstance(row, dict):
-            continue
+    found, left_out = read_decision_rows(captured)
+    for row in found:
         element = row.get("element")
         probe = _read_make_probe(_make_probe_cache_path(jobserver_fifo, element if isinstance(element, str) else None))
         if probe.get("available"):
@@ -2068,6 +2066,7 @@ def write_decisions_with_sandbox_make(
     with open(destination, "w", encoding="utf-8") as handle:
         for row in rows:
             handle.write(json.dumps(row, sort_keys=True) + "\n")
+        handle.write("null\n" * left_out)
     for line in qualify_warnings(counts):
         print(line, file=sys.stderr)
     return counts
@@ -2958,6 +2957,9 @@ def junction_name_map(element_projects: dict[str, str]) -> tuple[dict[tuple[str,
         short = full.rsplit(":", 1)[-1]
         names[(project, short)] = f"{project}/{short}" if project in ambiguous else full
     return names, ambiguous
+
+
+_NOTHING_UNREAD = {"trace_lines": 0, "opens_blocks": 0, "invocation_rows": 0}
 
 
 def read_json_rows(path: str) -> tuple[list[dict], int]:
@@ -11474,7 +11476,7 @@ def _summarize_records(
     # facts, and the trace alone cannot tell them apart.
     spine_policy = None
     sandboxes: list[dict] = []
-    unreadable = {"trace_lines": unmatched.get("unreadable", 0), "opens_blocks": 0, "invocation_rows": 0}
+    unreadable = {**_NOTHING_UNREAD, "trace_lines": unmatched.get("unreadable", 0)}
     if invocation_log_path and os.path.exists(invocation_log_path):
         sandboxes, unreadable["invocation_rows"] = read_sandbox_rows(invocation_log_path)
         if sandboxes and any("spine_traced" in entry for entry in sandboxes):
@@ -13744,6 +13746,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                         }
                     )
                 )
+                if odd := read_decision_rows(jobserver_decisions_path)[1]:  # UX-3087
+                    report["unreadable"] = {**_NOTHING_UNREAD, **report.get("unreadable", {}), "decision_rows": odd}
                 # UX-842: the project's own `max-jobs`, and each sandbox's
                 # pinned/joined/capped_pending decision against it - both
                 # `None`/`[]` when the jobserver itself is off. Not a

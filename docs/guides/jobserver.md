@@ -343,7 +343,7 @@ not be read whole (`UX-1641`).
 | `jobserver_pool` | the controller's block: mode, ceiling, seed, moves, `decisions`, `conservation`, `leaks_by_cause`, `token_seconds` ([cli.md](cli.md)) | `null`: the mode was off |
 | `jobserver_admission_pool` | the admission pool's size and its total wait | `null`: admission never ran; always so in a new capture, the mode being removed (`UX-2611`) |
 | `jobserver_kinds_read` | whether the per-kind table was read before the build | `null`: the mode was off |
-| `jobserver_decisions` | per element, `{element, max_jobs, decision}` from the shim; keyed by build directory to its full name, with the shim's own spelling in `dir_tag`, and `element` null plus the owners in `candidates` when several share one (`UX-2187`) | `[]`: no decisions file |
+| `jobserver_decisions` | per element, `{element, max_jobs, decision}` from the shim; keyed by build directory to its full name, with the shim's own spelling in `dir_tag`, and `element` null plus the owners in `candidates` when several share one (`UX-2187`); a row a sandbox wrote in another shape is left out and counted in `unreadable.decision_rows` | `[]`: no decisions file |
 | `jobserver_wrappers` | per wrapped tool, `{tool, version, policy}` from a host-side probe | `null`: the mode was off |
 | `jobserver_shares` | the share of controller ticks with a core idle and tokens still in the pool (`tokens_idle_share`), and with a core idle and the pool empty (`tokens_starved_share`); `ticks` | `0.0` with no tick or no capacity |
 | `jobserver_admission_wait_by_element` | per element, admission wait in microseconds | `{}`: no admission wait row; always so in a new capture, the mode being removed (`UX-2611`) |

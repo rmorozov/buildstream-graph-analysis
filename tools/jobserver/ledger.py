@@ -7,6 +7,7 @@ log's pid map) rather than re-read here - this module imports stdlib
 only, never the tracer or `bga`.
 """
 
+import contextlib
 import errno
 import heapq
 import itertools
@@ -21,7 +22,7 @@ from collections.abc import Iterable, Iterator
 from typing import Optional
 
 from ._io import _PSI_CPU_PATH, _PSI_MEMORY_PATH
-from ._jsonl import iter_jsonl_rows, jsonl_rows, line_rows, regular_file
+from ._jsonl import decision_row, iter_jsonl_rows, jsonl_rows, line_rows, regular_file
 from .bst_scheduler import TOOL as SCHEDULER_TOOL
 from .controller import REVERSAL_TICKS
 
@@ -31,13 +32,20 @@ from .controller import REVERSAL_TICKS
 JOBSERVER_SERIES_CAP = 200
 
 
+def read_decision_rows(path: Optional[str]) -> tuple[list, int]:
+    """UX-3087: the decision log's rows, and how many it holds that are none (`decision_row`): a sandbox can write
+    to it. `([], 0)` when the path is absent or unreadable."""
+    rows: list = []
+    if path:
+        with contextlib.suppress(OSError), open(path, "rb", opener=regular_file) as handle:
+            rows.extend(decision_row(row) for line in handle for row in line_rows(line))
+    whole = [row for row in rows if row is not None]
+    return whole, len(rows) - len(whole)
+
+
 def read_jobserver_decisions(path: Optional[str]) -> list:
-    """UX-842: the shim's `jobserver_decisions.jsonl` folded into a list
-    of `{element, max_jobs, decision}` for the report. `[]` when the
-    path is absent or unreadable, or a line is malformed - the same
-    tolerant posture `read_host_samples` takes for an interrupted
-    capture's truncated last line."""
-    return jsonl_rows(path)
+    """UX-842: `read_decision_rows` for a reader that only wants the rows."""
+    return read_decision_rows(path)[0]
 
 
 def read_jobserver_ledger(path: Optional[str]) -> list:

@@ -15,7 +15,7 @@ import os
 import time
 from typing import Callable, Optional, Union
 
-from ._jsonl import regular_file
+from ._jsonl import decision_row, line_rows, regular_file
 from .shim_policy import JOBSERVER_PINNED
 
 try:
@@ -268,13 +268,10 @@ class MemoryGate:
         """Apply `data`'s complete rows; a torn last row is returned, to be read again with the rest of it."""
         end = data.rfind(b"\n") + 1
         for line in data[:end].split(b"\n"):
-            try:
-                row = json.loads(line.decode("utf-8", "surrogateescape"))  # the pool's rule: `_jsonl.line_rows`
-            except ValueError:
-                continue
-            if isinstance(row, dict) and isinstance(row.get("pid"), int) and row.get("element"):
-                self._roots[row["pid"]] = row["element"]
-                self._root_starts[row["pid"]] = row["start"] if isinstance(row.get("start"), int) else None
+            for row in filter(None, map(decision_row, line_rows(line))):  # UX-3087: a sandbox can write one
+                if row.get("pid") is not None and row["element"]:
+                    self._roots[row["pid"]] = row["element"]
+                    self._root_starts[row["pid"]] = row.get("start")
         self._roots_offset += end
         self._roots_last = (self._roots_last + data[:end])[-_ROW_CHECK:]
         return data[end:]
@@ -519,7 +516,7 @@ def _judged(line: bytes, starts: dict, capacity: int) -> Optional[int]:
     """One decision row: its `max_jobs` if live and unpinned, 0 if not counted, None if it cannot be judged."""
     try:
         row = json.loads(line.decode("utf-8", "surrogateescape"))
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     if not isinstance(row, dict) or not isinstance(row.get("decision"), str):
         return None

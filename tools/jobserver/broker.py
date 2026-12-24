@@ -41,6 +41,7 @@ from ._io import (
     _signals_held,
     _thread_exits,
 )
+from ._jsonl import decision_row
 from .audit import (
     _closed_empty,
     _forgotten_fields,
@@ -732,12 +733,12 @@ class Broker:
         read = _read_rows(self.decisions_path, self._decisions_at)
         if read is None:
             return False
-        rows, self._decisions_at = read
+        rows, self._decisions_at = [decision_row(row) for row in read[0]], read[1]  # UX-3087: a sandbox can write one
         self._good_reads += 1
         _log_malformed(self, "decisions", rows)
         for row in rows:
             element, decision = (row.get("element"), row.get("decision")) if row else (None, None)
-            if element and decision and decision != JOBSERVER_PINNED:
+            if row and element and decision and decision != JOBSERVER_PINNED:
                 pid, start = row.get("pid"), row.get("start")
                 if not isinstance(start, int) or isinstance(start, bool):  # an older shim's row: read it now
                     start = _start_time(pid) if isinstance(pid, int) else None

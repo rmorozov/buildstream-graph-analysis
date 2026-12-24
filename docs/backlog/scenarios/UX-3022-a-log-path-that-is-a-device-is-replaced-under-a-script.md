@@ -16,6 +16,29 @@ surfaces: `run_wrapper_command` in `tools/bst_run_wrapped.py`, the open of the o
 inputs: a FIFO, a device, a directory, a link to each; `bga capture run` and `python -m tools.bst_run_wrapped`
 gap: the removal does not ask what stands there
 
+## Decision
+
+`Route:` refuse it, before anything starts and before an earlier book goes: a script's log at a path that stands and is no regular file, a link to one
+read as what it leads to, ends in exit 2 with a line that names the path and what is there. `/dev/null` too: no log is asked for by leaving
+the flag out. The removal asks the same question again, so that a path which changes after the check is not taken either.
+`Rejected:` write to the FIFO in place: the shim opens the log once for each `bst`, and a reader sees an end of file after the first. Log elsewhere
+and say so: a reader blocked on the FIFO would wait for ever.
+`Files:` `tools/bst_run_wrapped.py`, `tools/bst_native_build_tracer.py`
+`Guard:` `tests/unit/test_a_scripts_log_path_that_is_no_file_is_left_alone.py`
+`Mutation:` drop the check; read a link as itself; keep a link to a regular file; remove whatever stands there; check after the earlier books went
+`Class:` product
+`Invariant:` a capture removes nothing but a regular file it was named, and a refusal changes nothing on disk
+`Proof:` a real FIFO, a directory, a socket, a character device where the container may make one, and a link to each, through both entries
+
+## Attacks
+
+- High: a link to a regular file passes a check that follows it; a removal that asks `lstat` keeps the link, and the shim's exclusive open fails, so the
+  earlier build's log is read as this one's. Taken: the removal takes the link itself, as before, when what it leads to is a regular file or nothing.
+- Medium: a path that becomes a FIFO after the check. Taken: asked again at the removal, and refused there, before the script starts.
+- Medium: `/dev/null` logged elsewhere leaves `--run-dir` and the correlation reading `/dev/null`. Taken: `/dev/null` is refused as any device is; a
+  capture that wants no log leaves the flag out.
+- Low: an interrupt's own removal. Taken: the same function.
+
 ## Required Fix
 
 Nothing but a regular file is removed. What a script's capture does with such a path instead, refuse it or log elsewhere, is the Decision.

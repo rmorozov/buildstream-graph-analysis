@@ -23,6 +23,20 @@ surfaces: the outcomes block in `tools/bst_native_build_tracer.py`
 input classes: killed by 9 only, by 15 only, by both, by none
 guards: the printed block for each
 
+## Decision
+
+`Route:` the note is printed when the block counted a signal:9 among the outcomes it lists.
+`Files:` `tools/bst_native_build_tracer.py`
+`Guard:` `tests/unit/test_the_oom_note_needs_a_signal_9.py`
+`Mutation:` drop the condition; ask for any killed process
+`Class:` product
+`Invariant:` the report names an OOM kill's shape only beside a process that signal 9 ended
+`Proof:` the printed block for 9, for 15, for both and for none
+
+## Attacks
+
+- None on the condition. The JSON report's note words 9 and 15 apart already.
+
 ## Required Fix
 
 The note prints only when a process ended by signal:9.

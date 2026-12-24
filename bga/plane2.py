@@ -228,7 +228,7 @@ DESTINATIONS = {
     "recc_metrics_unattributed": (
         TERMINAL,
         "",
-        "The counters of a statsd file no sandbox row claims (UX-1808): published so a null `metrics` is not read as off.",
+        "The counters of a statsd file no sandbox row claims, and the count of torn sidecar rows (UX-1808): published so a null `metrics` is not read as off.",
     ),
     "wrapped_command_exit_code": (
         TERMINAL,

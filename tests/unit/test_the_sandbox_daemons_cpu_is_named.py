@@ -1080,7 +1080,7 @@ def test_the_shim_names_the_directory_bound_at_root(tmp_path, monkeypatch):
     argv += ["--dir", "buildstream/p/a.bst", "sh", "-c", "true"]
     monkeypatch.setattr(sys, "argv", argv)
     monkeypatch.setenv("BST_TRACE_INVOCATION_LOG", str(log))
-    bwrap_shim.record_this_invocation(1, "a.bst", None, str(tmp_path), str(tmp_path))
+    bwrap_shim.record_this_invocation(1, "a.bst", None, str(tmp_path))
     assert json.loads(log.read_text())["view"] == "view-9xk"
     assert bwrap_shim.staging_view(["--ro-bind", "/cas/tmp/w", "/", "--bind", "/x", "/y"]) == "w"
     assert bwrap_shim.staging_view(["--bind", "/x", "/y"]) is None

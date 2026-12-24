@@ -648,6 +648,8 @@ KNOWN_SKIP_REASONS = {
         0,
     ),
     "another process took the forced pid": ("the forced pid is a race with every other fork on the host", 0),
+    # `UX-3081`: a real FUSE mount, whose server is killed; the stand-in cells beside it run everywhere.
+    "no fusermount3, or no /dev/fuse this user may open": ("a killed server's mount is a real kernel state", 2),
     "jq not found on PATH": ("the docs' own examples pipe through jq; it is not a dependency", 0),
     # `UX-1521`: the guard builds with -z pack-relative-relocs; 0 where the linker lacks it or emits no DT_RELR need.
     "the toolchain cannot link -z pack-relative-relocs": ("the DT_RELR floor guard needs a linker with the flag", 0),

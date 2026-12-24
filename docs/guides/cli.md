@@ -2299,7 +2299,11 @@ by `tests/unit/test_the_exit_table_derives_from_the_codes.py`.
   time to stop as a `bst` (`UX-2801`). When bga's own `bst`, which records the
   build under a wrapper, was itself killed (`kill -9`, the kernel's OOM
   killer), that build is stopped when the wrapper ends or at a Ctrl-C, and the
-  capture exits `1` if the wrapper exited `0` (`UX-2683`). Under `--bst-patch jobserver` the third Ctrl-C
+  capture exits `1` if the wrapper exited `0` (`UX-2683`). The capture
+  ends with its wrapper: a build that is still running in the wrapper's
+  background goes on, and the report has only what was logged by then, so end
+  such a wrapper with `wait` (`UX-2960`). A FUSE mount whose server had to
+  be killed is unmounted (`UX-3081`). Under `--bst-patch jobserver` the third Ctrl-C
   waits for `bst`'s keeper, which drains the build's tree first (15 s
   measured). A `bst` that writes to your terminal itself (no `--wrapped-log`
   or `--run-dir`) asks what to do at a Ctrl-C, and gets `SIGTERM` instead when

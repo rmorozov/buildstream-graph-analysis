@@ -6,13 +6,11 @@ seven of them on bga's own output; Ruslan asked to file and fix them. No agent s
 ```text
 closed        UX-3220 (analyze leads with the restructuring), UX-3221 (correlate prints the command that prices it),
               UX-3222 (whatif and correlate agree on never-read edges), UX-3223 (measure-again pairs with a full run),
-              UX-3224 (a refused compare names the run that pairs), UX-3226 (a notparallel fix is bounded by CPU),
-              UX-3227 (a codegen edge drop prints its saving), UX-3229 (whatif judges CPU against spare CPU)
+              UX-3224 (a refused compare names the run that pairs), UX-3225 (help states the trace defaults),
+              UX-3226 (a `notparallel` saving is an upper bound), UX-3227 (a drop that saves nothing names what unlocks it),
+              UX-3228 (the report does not deny the CPU accounting it uses), UX-3229 (an element and an edge priced together)
 filed         none
-left          UX-3225 and UX-3228 (Lows, open: the closer's rule holds a Low behind the open High UX-1405 in its area;
-              `--over-high` is a decision for the session, not the closer)
-left, seen and not filed
-              the page and `_step` in findings.py join a command's arguments on spaces, so an argument with a space pastes wrong;
+left          seen, not filed: the page and `_step` in findings.py join a command's arguments on spaces, so an argument with a space pastes wrong;
               `At this run's N builders` starts from another baseline than `Together` in 2 of 2,695 random cases;
               a stored run-context with a wrong-typed field other than the ones guarded stops `compare` with exit 2;
               `--fresh-cache` under a tmpfs TMPDIR can fill it
@@ -23,7 +21,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 
 `analyze`'s measure-again step is `bga snapshot --fresh-cache`, with the flags the full run recorded, and it says "the same way"
 only when the capture recorded them. A `compare` refused for a pair names the stored run that pairs with it, and the printed
-command runs. On `macro_micro`, `analyze` leads with the restructuring, not the 7 s element:
+command runs. On `macro_micro`, `analyze` leads with the restructuring, not with `core.bst` at 12.1 s:
 
 ```text
 Next:
@@ -33,14 +31,16 @@ Next:
 
 `correlate` prints the `whatif` command that shows the same 19.1 s, and `whatif` prints a `Together:` line when fixes and edges
 are both selected. `correlate`'s restructuring replay now waits on runtime closures as `whatif`'s does, so its figures can change
-on a graph with runtime dependencies: on the 1,202-element synthetic run, 353.2 s against 351.1 s becomes 357.6 s against 351.5 s.
+on a graph with runtime dependencies: on the 1,202-element synthetic run, a replay of 353.2 s that fell to 351.1 s
+is now one of 357.6 s that falls to 351.5 s.
 
 ## Checks
 
 The two sonnet verifiers held six of the ten rows; each hold is fixed in its row's task file:
 
 - UX-3220: an unknown first saving was read as 0, and two groups of edges counted only the largest.
-- UX-3222: a pair another dependency still needs was dropped from the replay; a later figure was said as nothing.
+- UX-3222: with a runtime dependency the two commands started from different baselines, so one change had two savings; a pair
+  another dependency still needs was dropped from the replay.
 - UX-3223: the step dropped `-o arch x86`, `--builders 8` and `--jobserver`, and a full stderr's `ENOSPC` could replace the build's exit code.
 - UX-3224: a refusal advised a `compare` that said NOT COMPARABLE, and a malformed `graph.json` exited 2; the re-check found a dropped `--fresh-cache`.
 - UX-3227: a drop that ends later was read as saving nothing, and `holds the finish` was not measured.
@@ -62,4 +62,4 @@ The 44 unit files whose names mention round, ledger, closed, backlog, register o
 | implementer | sonnet-5-6 | unknown | UX-3221, 3222, 3226, 3227, 3229 | five rows, two held and fixed; correlate's replay waited on build edges alone, found by a sweep over random graphs | 1856k | 186 | 177.4 m | $10.05 |
 | verifier | haiku-5-5 | unknown | UX-3221, 3222, 3226, 3227, 3229 (blind) | passed all five; ran no mutation and missed both holds the sonnet verifier found | 50k | 20 | 65.6 m | $0.02 |
 | verifier | sonnet-5-6 | unknown | UX-3220, 3223, 3224, 3225, 3228 | holds on 3220, 3224, 3228, then one on the re-check, all fixed; a real BuildStream sequence | 542k | 78 | 156.9 m | $3.00 |
-| session | opus-5-5 | unknown | UX-3220..UX-3229 | unknown | 2121k | 451 | 6667.6 m | $36.41 |
+| session | opus-5-5 | unknown | UX-3220..UX-3229 | filed, briefed, joined and closed; the figures cover the whole session since 2026-12-19 | 2121k | 451 | 6667.6 m | $36.41 |

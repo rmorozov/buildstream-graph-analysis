@@ -428,7 +428,8 @@ def declared_default_targets(project_dir: str) -> list[str]:
             data = yaml.safe_load(handle) or {}
     except (OSError, yaml.YAMLError):
         return []
-    targets = (data.get("defaults") or {}).get("targets") if isinstance(data, dict) else None
+    defaults = data.get("defaults") if isinstance(data, dict) else None
+    targets = defaults.get("targets") if isinstance(defaults, dict) else None
     return [str(t) for t in targets] if isinstance(targets, list) else []
 
 
@@ -504,7 +505,10 @@ def _resolve(inventory: dict, target: str, project_dir: Optional[str], known: se
 
 
 def answer(graph, inventory: dict, target: str, project_dir: Optional[str], durations: Optional[dict]) -> dict:
-    """The answer over a loaded graph and inventory; `durations=None` is `--no-cost`."""
+    """The answer over a loaded graph and inventory; `durations=None` is `--no-cost`.
+
+    `inventory["given"]` (`bga.blast_files`) is what the target feeds, where the caller has resolved it already.
+    """
     measure = durations is not None
     durations = durations or {}
     # UX-3414: what a change re-keys; a runtime-only consumer waits on it and does not rebuild.
@@ -515,9 +519,12 @@ def answer(graph, inventory: dict, target: str, project_dir: Optional[str], dura
     known = set(kinds)
 
     name = _as_element_name(target, project_dir, known)
-    direct, used, keying, kind, junction, shapes = _resolve(inventory, target, project_dir, known, name)
+    given = inventory.get("given")
+    direct, used, keying, kind, junction, shapes = given or _resolve(inventory, target, project_dir, known, name)
     miss, read_under = None, None
-    if not direct and junction is None:
+    if given:
+        pass
+    elif not direct and junction is None:
         fed, miss, read_under = _project_file(target, project_dir, graph, used, bool(inventory))
         if fed:
             direct, used, shapes = fed, "include", ["include"] + shapes
@@ -875,14 +882,23 @@ def _junction_miss(junction: dict, resolved_as: str) -> str:
     )
 
 
+#: `read_from` where no run was read.
+_NO_RUN = ("project", "files")
+
+
 def _read_from(answer: dict) -> list[str]:
     """UX-1326: an answer read from the project says so, which targets it read, and under which options (UX-2845)."""
     under = [f"  {answer['read_under']}"] if answer.get('read_under') else []
-    if answer.get('read_from') != "project":
+    if answer.get('read_from') not in _NO_RUN:
         return under
     targets = ", ".join(answer.get('project_targets') or []) or (
         "every element in the project (BuildStream's default: project.conf declares no `defaults: targets`)"
     )
+    if answer['read_from'] == "files":
+        said = (
+            "  Read from the project's .bst files, not a run - no snapshot here yet and no `bst` on PATH; the graph of "
+        )
+        return [said + targets, *under]
     return [f"  Read from the project, not a run - no snapshot here yet; `bst show` on {targets}", *under]
 
 
@@ -912,7 +928,11 @@ def format_blast_text(answer: dict) -> str:
         return "\n".join([*lines, "", *_miss_lines(answer)])
 
     if junction is not None:
-        lines += ["", *_junction_lines(junction, answer['resolved_as'])]
+        behind = [f"  Behind junction {junction['name']}, which is not read: all that uses it is counted"]
+        lines += [
+            "",
+            *(behind if answer.get('read_from') == "files" else _junction_lines(junction, answer['resolved_as'])),
+        ]
     named = ", ".join(answer['direct_elements'][:6])
     more = "" if len(answer['direct_elements']) <= 6 else f" (+{len(answer['direct_elements']) - 6} more)"
     lines += [
@@ -920,7 +940,7 @@ def format_blast_text(answer: dict) -> str:
         f"  {'Read' if answer['resolved_as'] == 'include' else 'Sourced directly'} by "
         f"{plural(answer['direct_count'], 'element')}: {named}{more}",
         f"  Rebuilds {sources_mod.format_kind_split(answer['building_count'], answer['assembling_count'])}"
-        f" of {answer['element_count']} in {'the project' if answer.get('read_from') == 'project' else 'this build'}",
+        f" of {answer['element_count']} in {'the project' if answer.get('read_from') in _NO_RUN else 'this build'}",
     ]
     if answer.get('upstream_building_count'):
         lines.append(
@@ -929,7 +949,7 @@ def format_blast_text(answer: dict) -> str:
         )
     if answer['by_element_kind']:
         lines.append("    " + ", ".join(f"{count} {kind}" for kind, count in answer['by_element_kind'].items()))
-    if answer.get('read_from') == "project":
+    if answer.get('read_from') in _NO_RUN:
         lines.append("  Cost: not measured - no run yet; `bga snapshot -- bst build TARGET` takes one")
     elif not answer.get('measured', True):
         lines.append("  Cost: not measured - re-run without --no-cost for the measured rebuild time")

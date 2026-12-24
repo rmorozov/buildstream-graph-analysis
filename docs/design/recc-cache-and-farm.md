@@ -59,7 +59,8 @@ main branch write (`push: true`), review builds and developers read (`push: fals
 
 Shorter retries alone are not enough. With them all 257 units compiled and the element still failed, readers included, because
 BuildStream hands the element's own output to the dead server at the end. The agent's bazel-remote takes that output, answers misses and
-uploads in the background. What is left, a server that hangs, is `UX-3274`.
+uploads in the background. What was left, a server that hangs, is met by the health-checked proxy of
+[the guide](../guides/shared-recc-cache.md#bound-the-wait) (`UX-3274`).
 
 ## 4. What bga measures
 

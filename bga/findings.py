@@ -3888,8 +3888,8 @@ def _compare_step(project: str) -> Optional[dict]:
             # `UX-3416`: the store's earlier runs are other versions of the project, so no band is drawn from them.
             'reason': (
                 f"Whether it helped, read against the elements that did not change where they can say, else a fixed "
-                f"1% — run it in {project}. Three or more runs of one unchanged build, passed as --baseline-run, "
-                f"measure the noise."
+                f"1%. Three or more runs of one unchanged build, passed as --baseline-run, measure the noise — "
+                f"run it in {project}."
             ),
             'argv': ['bga', 'compare', '@prev', '@last'],
             'follows_from': 'run_instance.run_dir',

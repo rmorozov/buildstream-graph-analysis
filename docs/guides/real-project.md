@@ -1030,7 +1030,8 @@ it is computed rather than left to arithmetic.
 over this run's measured durations, with nothing else assumed to change
 — an **upper bound**, not a forecast. A real fix that makes the element
 merely faster lands under it; a fix that changes the graph (splitting an
-element, moving a dependency) is not modelled at all. Quote it as a
+element, moving a dependency) is not modelled by `--element`: `--split`
+and `--drop-edge` ask those (`UX-1803`, `UX-1357`). Quote it as a
 ceiling on what the work can be worth, and then do what the rest of this
 step says: re-capture, and let `bga compare` say what actually happened.
 

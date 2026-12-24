@@ -99,6 +99,7 @@ cd /tmp/bga-demo
 bga snapshot --list          # the two runs it planted, newest first
 bga analyze @last            # the report
 bga compare @prev @last      # what moved between them
+bga correlate @last          # what ran inside the elements that cost the most
 bga view @last               # the same report, in a browser
 bga timeline @last -o t.gz   # both planes in one trace, for Perfetto
 ```
@@ -113,7 +114,7 @@ The short version is two commands, run from inside the project:
 ```bash
 pip install "./buildstream-graph-analysis[bst]"   # from beside your project, after the clone above; needs a real bst binary + bubblewrap - see docs/spec/ingestion-pipeline.md
 cd /path/to/your/project
-bga doctor .                          # is this machine able to capture at all?
+bga doctor .                          # what can be done here, and can this machine capture?
 bga snapshot -- bst build <targets>   # capture + extract + analyze
 bga view @last                        # the same report, in a browser (UX-193)
 bga snapshot -- bst build <targets>   # after your change: compares against the last run that built something
@@ -341,7 +342,7 @@ rather than a reading dated to one afternoon.
      entry-point row to the first case with both captures, and this sentence. `UX-1289`'s one link
      to the index and `UX-1288`'s pilot link after the CI page take it to 339 lines. `UX-2923` takes it to 343 lines: the wait line stands below the
      chain, so one elision became two. `UX-3313` takes it to 354 lines: the table of what a
-     reader can run with what they have stands where the synthetic store's own section was. The budget is a
+     reader can run with what they have stands where the synthetic store's own section was. `UX-3452` takes it to 355 lines: `bga correlate` on the demo. The budget is a
      measured target, not a law - but exceeding it silently is what turned 420 into "430" once
      before, so the number is here rather than in a commit message. -->
 

@@ -212,9 +212,11 @@ clone has, advising a `compare` that store refused with exit 6.
 Next:
   layer02/mod001.bst is the first thing to fix, worth 6.6 s: the longest thing on the critical path at 14.4 s, 54.2% of it.
     bga blast layer02/mod001.bst @20260303T091500Z
+  Plane 2 measured this run, so the join can say whether layer02/mod001.bst is compute-bound or under-parallelized.
+    bga correlate @20260303T091500Z
   Make the change, then capture it again — run it in /tmp/bga-demo.
     bga snapshot -- bst build all.bst
-  Whether it helped, read against the elements that did not change where they can say, else a fixed 1% — run it in /tmp/bga-demo. Three or more runs of one unchanged build, passed as --baseline-run, measure the noise.
+  Whether it helped, read against the elements that did not change where they can say, else a fixed 1%. Three or more runs of one unchanged build, passed as --baseline-run, measure the noise — run it in /tmp/bga-demo.
     bga compare @prev @last
 ```
 

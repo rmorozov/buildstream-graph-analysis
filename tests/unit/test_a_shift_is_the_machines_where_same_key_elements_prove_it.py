@@ -14,11 +14,8 @@ from test_a_cross_host_verdict_reads_against_the_median_ratio import HOST_A, HOS
 from bga import compare
 from bga.cli import main
 
-#: Twelve elements in both runs, 2.5 s to 12.5 s, and three too short to time. Half seconds: whole ones carry rounding
-#: that no shift on a few seconds can be read through (`UX-3415`).
-BASE = {f"e{i}.bst": (i + 2) * 1_000_000 + (-500_000 if i % 2 else 500_000) for i in range(12)} | {
-    f"tiny{i}.bst": 50_000 for i in range(3)
-}
+#: Twelve elements in both runs, 2 s to 13 s, and three too short to time.
+BASE = {f"e{i}.bst": (i + 2) * 1_000_000 for i in range(12)} | {f"tiny{i}.bst": 50_000 for i in range(3)}
 
 
 def _scaled(factor, **overrides):
@@ -117,7 +114,7 @@ def test_always_takes_out_the_shift_that_every_element_shares(tmp_path):
     (tmp_path / "local").mkdir()
     pair = _pair(tmp_path / "local", _scaled(1.05, e11=2.0))
     assert _doc(pair, LOCAL)["verdict_kind"] == "regressed"
-    assert "the shift the slowest elements share x1.050 - 11.88s slower than that predicts" in _bga(*pair, LOCAL).stdout
+    assert "the shift the slowest elements share x1.050 - 12.35s slower than that predicts" in _bga(*pair, LOCAL).stdout
 
 
 def test_never_judges_the_total_whatever_explains_it(tmp_path):

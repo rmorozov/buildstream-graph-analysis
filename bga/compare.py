@@ -666,7 +666,7 @@ def host_speed_line(comparison) -> str:
     }.get(shift['basis'], "the build moved with that shift, not beyond it")
     before, after = (m.get('total_duration_us') for m in (comparison.baseline_metrics, comparison.candidate_metrics))
     if _straddles(before, after, shift, comparison.baseline_band):
-        tail = "not clear of that uncertainty, so no direction is claimed"
+        return f"{_shift.lead(shift, f'the build took {_shift.moved(after / before)}')}, so nothing here shows what the change did"
     return f"{_shift.lead(shift, _total_ratio(comparison))} - {tail}"
 
 
@@ -680,8 +680,9 @@ def gate_rule_line(comparison, failed: bool = True) -> str:
         return line + (", not the range round it" if against and _shift.uncertain(shift) else "")
     if not shift.get('ratio') or not against:
         return ""
+    # No switch would change it: the gate has no shift to take out.
     if shift.get('gate_ratio', shift['ratio']) is None:
-        return "the gate reads the total alone, since the same-key elements did not move one way"
+        return "the gate reads the total alone"
     return "the gate reads the total alone unless --discount-shift is passed"
 
 
@@ -695,15 +696,11 @@ def _hidden_change_line(comparison) -> Optional[str]:
         return None
     edge = base * _SIGNIFICANCE_PCT / 100
     high, low = (band['high_us'], band['low_us']) if band else (base + edge, base - edge)
+    # Each end of the verdict asks its own size of change; a band the baseline sits high in asks more of a faster one.
     size = max(
         high * shift['ratio_high'] / shift['ratio'] / base - 1, 1 - low * shift['ratio_low'] / shift['ratio'] / base
     )
-    instead = (
-        "--discount-shift=never judges the total against that band alone"
-        if band
-        else "--discount-shift=never with three or more --baseline-run judges the total against their noise instead"
-    )
-    return f"a change under about {size * 100:.0f}% would not show in these two runs; {instead}"
+    return f"a change under about {size * 100:.0f}% would not show in these two runs"
 
 
 def _project_unchanged(comparison) -> bool:
@@ -1204,7 +1201,7 @@ _SHIFT_BASIS = {
     'other-host': ("the hosts differ", "the median element ratio"),
     'same-key': (
         "the timed elements that kept their cache key moved too, and the change did not reach them",
-        "their median ratio",
+        "their ratio in total",
     ),
     'all-elements': ("--discount-shift=always was passed", "the ratio the slowest elements share"),
 }
@@ -1280,9 +1277,8 @@ def _verdict_rule(kind: str, document: dict) -> dict:
     elif held:
         name, threshold, crossed = 'DEFAULT_BAND_K', DEFAULT_BAND_K, False
         sentence = (
-            f"{against}, which is outside {where} - but {_shift_basis(document)[0]}, and their median ratio "
-            f"x{ratio:.3f} is uncertain from {span} (+/- {DEFAULT_BAND_K:g} standard errors of a median); the two "
-            f"ends do not give one verdict: host_speed, and no direction is claimed for the build."
+            f"{against}, but the elements that did not change ran {_shift.spread(shift['ratio_low'], shift['ratio_high'])}; "
+            f"the two ends give different verdicts: host_speed, so none is claimed."
         )
     elif kind == 'host_speed':
         sentence = (

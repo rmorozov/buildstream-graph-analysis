@@ -1552,20 +1552,22 @@ inputs, so what it moved the change did not do (`UX-2850`).
 bga compare before/run after/run --discount-shift=always
 ```
 
-Under `proven` the same-key elements give a range, not a number (`UX-3415`): the median of their ratios +/- 3 standard
-errors of a median (1.2533 x sigma / sqrt(n)). Sigma is 1.4826 x MAD and, added in quadrature, the median rounding of the
-ratios: a time within 50 ms above a whole second carries 1 s / sqrt(12), which is nothing on a long element and several
-per cent on one of a few seconds. The total is judged at both ends, and reads `improved` or `regressed` only when both
-ends say so; otherwise no direction is claimed, the line gives the ratios they ran at and the range, and a second line
-how large a change could hide behind it. A noisy group, or one of short elements, can hide a large change. `never`
-judges the total alone.
+Under `proven` the same-key elements give a range, not a number (`UX-3415`). The ratio R is their summed candidate time
+over their summed baseline, so a long element weighs what it takes, and the range is R +/- 3 standard errors. Those are
+the elements' scatter round R, sqrt(n/(n-1) x sum((c - R x b)^2)) / sum(b), and, added in quadrature, rounding: each
+time within 50 ms above a whole second carries 1 s / sqrt(12), and rounding is never counted as more than |R - 1|, the
+movement seen. The total is judged at both ends, and reads `improved` or `regressed` only when both ends say so;
+otherwise no direction is claimed, the line says what the unchanged elements and the build took, and a second line how
+large a change could hide behind it. A noisy group, or one of short elements, can hide a large change. Elements of one
+size that all read the same leave no rounding to allow for, so a change under a second in the rest can read as a
+direction. `never` judges the total alone.
 
 Nothing is taken out where fewer than five timed elements kept their key, where all of them did, where the
 runs' builders or max-jobs differ or are not recorded, or where both ends of the range are within 1% of x1.0. The verdict
 is then the total's, and a line gives the shared shift and the reason. Runs from two hosts are read against the median element ratio unless `never` is
 passed. **A gate follows the switch only when the switch is passed**: without it `--fail-on-regression` reads the total
-alone. With it, the gate takes out the shift itself, never the range: over same-key elements their median where all moved
-one way, and nothing where they did not (`gate_ratio`), so a gate can fail a total the verdict did not call. `--format json` carries the decision as `shift_discount`: `mode`, `judges_gate` (the switch was passed), `basis`
+alone. With it, the gate takes out one number, never the range: over same-key elements the median of their ratios where
+all moved one way, and nothing where they did not (`gate_ratio`), so a gate can fail a total the verdict did not call. `--format json` carries the decision as `shift_discount`: `mode`, `judges_gate` (the switch was passed), `basis`
 (`same-key`, `all-elements` or `other-host`), `ratio`, `ratio_low` and `ratio_high` (its range, `same-key` only), `gate_ratio`,
 `withheld` (why nothing was taken out), and the control group as
 `same_key_ratio`, `same_key_min`, `same_key_max` and `same_key_n` of the `timed_n` elements of 1 s or more. `even_shift_n` counts the slowest elements, those

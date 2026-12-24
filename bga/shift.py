@@ -3,7 +3,7 @@
 An even slowdown is a slower machine or a change that reaches every element; durations alone cannot tell them apart.
 An element with the same cache key in both runs had the same inputs, so what it moved the change did not do. Such
 elements are the control group: `proven` discounts what they show, `always` the shift all elements share, `never` nothing.
-What the group shows is a range, its median +/- k standard errors, the times' rounding counted (`UX-3415`).
+What the group shows is a range, its time-weighted ratio +/- k standard errors, rounding counted (`UX-3415`).
 """
 
 import math
@@ -23,8 +23,6 @@ EVEN_SHARE = 0.9
 EVEN_MIN_N = 10
 #: A control group within this of x1.0 says that the machine did not move.
 STILL_PCT = 1.0
-#: The standard error of a median is 1.2533 sigma / sqrt(n).
-MEDIAN_SE = 1.2533
 #: A time this far or less above a whole second was timed in whole seconds: captures read 6.006 s and 14.018 s.
 WHOLE_SLACK_US = 50_000
 
@@ -66,37 +64,52 @@ def even_shift(rows: list[dict]) -> tuple[Optional[float], int]:
     return _ratio(slowest), len(slowest)
 
 
-def _rounding(row: dict) -> float:
-    """The standard deviation a ratio takes from whole-second times; a side that is not one adds none."""
-    base, cand = row['baseline_us'], row['candidate_us']
-    squares = (cand % US_PER_S <= WHOLE_SLACK_US) + (base % US_PER_S <= WHOLE_SLACK_US) * (cand / base) ** 2
-    return US_PER_S * math.sqrt(squares / 12) / base
+def _whole(us: int) -> bool:
+    """A time a capture reported in whole seconds: up to `WHOLE_SLACK_US` above one."""
+    return us % US_PER_S <= WHOLE_SLACK_US
+
+
+def _spread(kept: list[dict]) -> tuple[float, float]:
+    """`(ratio, sigma)`: the group's summed time over its summed baseline, and that ratio's standard error.
+
+    Time-weighted, as the total is. Sigma is the scatter of each element from that ratio and, in quadrature, the
+    rounding of whole-second sides, which can only explain a movement that was seen."""
+    pairs = [(r['baseline_us'], r['candidate_us']) for r in kept]
+    before = sum(base for base, _ in pairs)
+    ratio = sum(cand for _, cand in pairs) / before
+    squares = sum((cand - ratio * base) ** 2 for base, cand in pairs)
+    scatter = math.sqrt(len(pairs) / (len(pairs) - 1) * squares) / before
+    sides = sum(_whole(cand) + _whole(base) * ratio**2 for base, cand in pairs)
+    return ratio, math.hypot(scatter, min(US_PER_S * math.sqrt(sides / 12) / before, abs(ratio - 1)))
+
+
+def _unfit(kept: list[dict], timed: list[dict], settings: Optional[str]) -> Optional[str]:
+    """Why the same-key elements cannot speak for the machine, before any of them is read."""
+    if settings:
+        return settings
+    if timed and len(kept) == len(timed):
+        return 'nothing-rekeyed'
+    return 'few-same-key' if len(kept) < MIN_N else None
 
 
 def _control(kept: list[dict], timed: list[dict], settings: Optional[str], k: float) -> tuple:
     """`(ratio, (low, high), None)` where same-key elements measured the machine, else `(None, None, why not)`."""
-    if settings:
-        return None, None, settings
-    if timed and len(kept) == len(timed):
-        return None, None, 'nothing-rekeyed'
-    if len(kept) < MIN_N:
-        return None, None, 'few-same-key'
-    ratios = [r['candidate_us'] / r['baseline_us'] for r in kept]
-    ratio = statistics.median(ratios)
-    mad = statistics.median(abs(x - ratio) for x in ratios)
-    # Tied ratios make the MAD tiny, so the rounding each one carries is added to it.
-    sigma = math.hypot(1.4826 * mad, statistics.median(map(_rounding, kept)))
-    half = k * MEDIAN_SE * sigma / math.sqrt(len(ratios))
+    if unfit := _unfit(kept, timed, settings):
+        return None, None, unfit
+    ratio, sigma = _spread(kept)
     # A ratio of 0 or less would read as "nothing to take out".
-    span = (max(ratio - half, 1e-6), ratio + half)
+    span = (max(ratio - k * sigma, 1e-6), ratio + k * sigma)
     if all(abs(end - 1) * 100 < STILL_PCT for end in span):
         return None, None, 'machine-still'
     return ratio, span, None
 
 
-def _gate_ratio(kept: list[dict], ratio: Optional[float]) -> Optional[float]:
+def _gate_ratio(kept: list[dict], timed: list[dict], settings: Optional[str]) -> Optional[float]:
     """What a gate takes out of the total over same-key elements (`UX-2850`): their median, where all moved one way."""
-    return ratio if ratio is not None and abs(ratio - 1) * 100 >= STILL_PCT and _one_way(kept) else None
+    if _unfit(kept, timed, settings):
+        return None
+    ratio = _ratio(kept)
+    return ratio if abs(ratio - 1) * 100 >= STILL_PCT and _one_way(kept) else None
 
 
 def decide(mode: Optional[str], rows: list[dict], hosts_differ: bool, settings: Optional[str], k: float) -> dict:
@@ -123,7 +136,8 @@ def decide(mode: Optional[str], rows: list[dict], hosts_differ: bool, settings: 
         'ratio': ratio,
         'ratio_low': span[0] if span else None,
         'ratio_high': span[1] if span else None,
-        'gate_ratio': _gate_ratio(kept, ratio) if basis == 'same-key' else ratio,
+        # Read from the median on its own: the gate does not move with the verdict's range.
+        'gate_ratio': _gate_ratio(kept, timed, settings) if basis == 'same-key' else ratio,
         'withheld': withheld,
         'same_key_ratio': statistics.median(measured) if measured else None,
         'same_key_min': min(measured, default=None),
@@ -141,16 +155,29 @@ def uncertain(shift: dict) -> Optional[str]:
     return f"x{low:.3f} to x{high:.3f}"
 
 
+def moved(ratio: float) -> str:
+    """`13% longer`, `4% shorter`, or `the same time`."""
+    pct = round((ratio - 1) * 100)
+    return f"{abs(pct)}% {'longer' if pct > 0 else 'shorter'}" if pct else "the same time"
+
+
+def spread(low: float, high: float) -> str:
+    """`7% to 24% longer`; where the ends differ in direction, each is said in full."""
+    ends = [round((end - 1) * 100) for end in (low, high)]
+    if ends[0] > 0:
+        return f"{ends[0]}% to {ends[1]}% longer"
+    if ends[1] < 0:
+        return f"{-ends[1]}% to {-ends[0]}% shorter"
+    return f"{moved(low)} to {moved(high)}"
+
+
 def lead(shift: dict, total: str) -> str:
     """The total beside the ratio that it is read against, and where that ratio comes from."""
     ratio = shift['ratio']
     if shift['basis'] == 'same-key':
         ran = f"x{ratio:.3f}"
-        if span := uncertain(shift):
-            ran = (
-                f"x{shift['same_key_min']:.3f} to x{shift['same_key_max']:.3f}, median x{ratio:.3f}, "
-                f"which is uncertain from {span}"
-            )
+        if uncertain(shift):
+            ran += f" ({spread(shift['ratio_low'], shift['ratio_high'])} with their scatter)"
         return (
             f"{shift['same_key_n']} of the {shift['timed_n']} timed elements kept their cache key, so the change did not "
             f"reach them, and they ran {ran}; {total}"
@@ -171,7 +198,11 @@ def undecided(shift: dict) -> str:
     if shift['withheld'] == 'no-shared-shift':
         return "the slowest elements did not move one way, so there is no shared shift to take out"
     if shift['withheld'] == 'machine-still':
-        return f"the {kept} timed elements that kept their cache key ran x{shift['same_key_ratio']:.3f}, so it was not the machine"
+        # The median can be off where the summed time, which the range is read on, is not.
+        ran = f"ran x{shift['same_key_ratio']:.3f}"
+        if abs(shift['same_key_ratio'] - 1) * 100 >= STILL_PCT:
+            ran = "took the same time in all, within 1%"
+        return f"the {kept} timed elements that kept their cache key {ran}, so it was not the machine"
     if shift['withheld'] == 'nothing-rekeyed':
         return "every timed element kept its cache key, so it is the machine or a setting, not the project"
     if shift['withheld'] == 'settings-moved':

@@ -168,6 +168,18 @@ def _as_link(target: str, root: str) -> Optional[str]:
     return None
 
 
+def _paths(project: ProjectGraph, target: str) -> list[str]:
+    """What `target` can name in the project: the file that is there, else each place it could have been deleted from."""
+    path = blast_mod._in_project(target, project.root)
+    if link := _as_link(target, project.root):
+        return [path, link]
+    if blast_mod._exists_inside(project.root, path):
+        return [path]
+    root = os.path.realpath(project.root)
+    named = [os.path.relpath(full, root) for full in blast_mod._absolute_candidates(target, project.root)]
+    return [path, *(name for name in named if name != path and name.split(os.sep)[0] != "..")]
+
+
 def _re_keys_all(project: ProjectGraph, names) -> Optional[str]:
     """Why a change of `names` is not judged: project.conf itself reads one, for its plugins or an include."""
     for name in sorted(names):
@@ -194,11 +206,9 @@ def _resolved(project: ProjectGraph, built: _Built, inventory: dict, target: str
         readings["url"] = sourcing
     url, why = _is_url(target, project), None
     if not url and not readings.keys() - {"url"}:
-        path = blast_mod._in_project(target, project.root)
-        fed, why = blast_mod._readers(project, path)
-        if not why and (link := _as_link(target, project.root)):
-            more, why = blast_mod._readers(project, link)
-            fed = set() if why else fed | more
+        read = [blast_mod._readers(project, path) for path in _paths(project, target)]
+        why = next((reason for _, reason in read if reason), None)
+        fed = set() if why else set().union(*(names for names, _ in read))
         staged = {n for n in fed if any(r.get("keying") == "content" for r in inventory["elements"].get(n, ()))}
         if fed or why:
             readings.pop("url", None)  # a path that a source kind bga does not know names as its own

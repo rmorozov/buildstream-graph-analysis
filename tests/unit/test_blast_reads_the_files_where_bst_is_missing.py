@@ -7,6 +7,8 @@ import sys
 
 import pytest
 
+from bga import blast_files
+
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 FILES = {
@@ -62,13 +64,45 @@ def test_each_shape_of_target_is_answered_from_the_files(project, target, rebuil
     assert answer["element_count"] == 4, "a junction and a link are never built, so they are not counted"
 
 
+CORE = ["app.bst", "core.bst"]
+
+
 @pytest.mark.parametrize(
     "target, rebuilt",
-    [("core.bst", ["app.bst", "core.bst"]), ("sub.bst", ["uses.bst"]), ("sub.bst:b.bst", ["uses.bst"])],
+    [
+        ("core.bst", CORE),
+        ("alias.bst", ["app.bst"]),
+        ("sub.bst", ["uses.bst"]),
+        ("sub.bst:b.bst", ["uses.bst"]),
+        ("sub.bst:gone.bst", ["uses.bst"]),  # behind a junction nothing is read, so nothing is known to be missing
+        ("gone.bst", []),
+        ("deep/gone.bst", []),
+        ("gone.bst:a.bst", []),
+        ("/files/core/main.c", CORE),
+        ("/files/core", CORE),
+        ("/files", CORE),
+        ("/files/core/gone.c", CORE),  # deleted: its element rebuilds
+        ("/files/gone", []),
+        ("/inc/flags.yml", ["tool.bst"]),
+        ("/inc/gone.yml", []),
+        ("/sub", ["uses.bst"]),
+        ("/sub/b.bst", ["uses.bst"]),
+        ("/sub/gone.bst", ["uses.bst"]),
+        ("/project.conf", []),
+    ],
 )
-def test_an_element_is_the_same_by_its_path(project, target, rebuilt):
-    for spelled in (f"elements/{target}", f"./elements/{target}", str(project / "elements" / target)):
-        assert _blast(project, spelled)["blast_elements"] == rebuilt, spelled
+def test_every_spelling_of_a_target_is_one_answer(project, monkeypatch, target, rebuilt):
+    """By name, from the root, with a dot, absolute, from inside the project and from outside it."""
+    path = target[1:] if target.startswith("/") else f"elements/{target}"
+    spellings = [(path, "."), (f"./{path}", "."), (str(project / path), "."), (str(project / path), "/")]
+    spellings += [(os.path.relpath(path, where), where) for where in ("files", "files/core", "elements", "sub")]
+    if not target.startswith("/"):
+        spellings.append((target, "."))
+    for spelled, where in spellings:
+        monkeypatch.chdir(project / where)
+        answer = blast_files.blast_from_files(str(project), spelled)
+        assert answer["blast_elements"] == rebuilt, (spelled, where)
+        assert bool(answer["miss"]) == (not rebuilt), (spelled, where)
 
 
 def test_the_text_says_what_was_read_and_that_it_is_a_bound(project):

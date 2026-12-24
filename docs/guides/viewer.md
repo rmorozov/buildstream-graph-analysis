@@ -214,7 +214,7 @@ Next:
     bga blast layer02/mod001.bst @20260303T091500Z
   Make the change, then capture it again — run it in /tmp/bga-demo.
     bga snapshot -- bst build all.bst
-  Whether it helped, two runs are judged on a fixed 1%; three more runs of one build would measure the noise — run it in /tmp/bga-demo.
+  Whether it helped, read against the elements that did not change where they can say, else a fixed 1% — run it in /tmp/bga-demo. Three or more runs of one unchanged build, passed as --baseline-run, measure the noise.
     bga compare @prev @last
 ```
 

@@ -1532,9 +1532,9 @@ The verdict is one of `improved`/`regressed`/`no significant change`/`within the
 `--band-k K` sets the noise band's width in scaled-MAD units; `bga baseline --band-k K` passes it through to this compare.
 
 Without `--baseline-run` or `--band-from-class`, two runs are judged on a fixed 1% and no store is read. The `Next:`
-step passes `--band-from-class` only where the newest run's class and host have three complete runs of its mode besides
-the newest two (`UX-3416`). Where every timed element kept its cache key, the settings match and neither run built an
-element alone, an `improved` or `regressed` verdict says under it that the project did not change.
+step passes neither: a store's earlier runs are other versions of the project, not its noise (`UX-3416`). Where every
+element of either run, short ones too, is in both with the same cache key and the settings match, an `improved` or
+`regressed` verdict says under it that the project did not change.
 
 #### Machine or change: `--discount-shift`
 

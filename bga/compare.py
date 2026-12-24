@@ -703,13 +703,6 @@ def _hidden_change_line(comparison) -> Optional[str]:
     return f"a change under about {size * 100:.0f}% would not show in these two runs"
 
 
-def _project_unchanged(comparison) -> bool:
-    """`UX-3416`: every timed element kept its key, the settings match, and neither run built an element alone."""
-    counts = (comparison.element_deltas or {}).get('counts') or {}
-    alone = counts.get('appeared') or counts.get('disappeared')
-    return (comparison.shift_discount or {}).get('withheld') == 'nothing-rekeyed' and not alone
-
-
 def shift_share_line(comparison) -> Optional[str]:
     """On one host class: the part of an improved or regressed total that the slowest elements share, not taken out.
 
@@ -725,9 +718,10 @@ def shift_share_line(comparison) -> Optional[str]:
     if shift['withheld'] == 'few-timed' and not shift['judges_gate']:
         return None
     why = _shift.undecided(shift)
-    unchanged = _project_unchanged(comparison)
+    # `UX-3416`: the control group counts timed elements only; "not the project" needs every element's key.
+    unchanged = shift['withheld'] == 'nothing-rekeyed' and comparison.nothing_rekeyed
     if shift['withheld'] == 'nothing-rekeyed' and not unchanged:
-        why = "every timed element in both runs kept its cache key, and one run built elements that the other did not"
+        why = "every timed element kept its cache key, but the project did change: an element was re-keyed, added or removed"
     if not (ratio and baseline_total and delta) or abs(ratio - 1) * 100 < _SIGNIFICANCE_PCT:
         said = shift['judges_gate'] or shift['withheld'] == 'machine-still' or unchanged
         return why if said else None

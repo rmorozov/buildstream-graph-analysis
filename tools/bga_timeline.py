@@ -2186,7 +2186,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 2
 
     output = args.output or os.path.join(snapshot, DEFAULT_OUTPUT[args.format])
-    if not args.output and run_store.bundle_of(snapshot):
+    if not args.output and run_store.is_unpacked(snapshot):
         # The unpacked copy is deleted at exit, so the drawing goes where the reader is.
         output = f"{os.path.basename(snapshot)}-{DEFAULT_OUTPUT[args.format]}"
     try:
@@ -2199,7 +2199,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             only_element=args.only_element,
         )
     except (FileNotFoundError, RuntimeError) as error:
-        print(f"Error: {error}", file=sys.stderr)
+        print(f"Error: {as_typed(str(error))}", file=sys.stderr)
         return 2
 
     print(describe(result, output), file=sys.stderr)

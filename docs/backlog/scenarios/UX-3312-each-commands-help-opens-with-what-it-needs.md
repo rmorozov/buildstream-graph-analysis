@@ -1,6 +1,6 @@
 # UX-3312: each command's help opens with what it needs
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Found by:** a field report to the owner, 2026-12-24, reproduced on main `68951f237` | **Serves:** R1, R2, R4, R5 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Found by:** a field report to the owner, 2026-12-24, reproduced on main `68951f237` | **Serves:** R1, R2, R4, R5 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_every_command_says_what_it_needs.py`
 
@@ -30,3 +30,18 @@ The switches' behaviour and defaults (`UX-3225` owns the defaults' wording).
 
 The guard reads each command's help and compares its first line with the table, and requires every `snapshot` switch to
 sit in the group it belongs to. Mutation: a switch moved to another group, or a `Needs:` line not printed, reddens it.
+
+## Outcome
+
+**Premise:** held.
+
+The first line of all 36 commands' help, `junction-cost`'s and five subcommands' is `Needs: ...`. `bga snapshot --help`
+is 74 lines, from 67: three headings and their blank lines. `python3 -m tools.NAME --help` prints no such line, since
+the program does not know its command's name.
+
+| # | mutation | failed |
+|---|---|---|
+| N2 | an alias's line is not printed | 23 |
+| N3 | the parser's line is not printed | 19 |
+| N4 | `--prune` joins the group that changes the build | 1 |
+| N7 | any trailing `--help` is this command's | 4 |

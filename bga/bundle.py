@@ -985,7 +985,7 @@ def read_manifest(bundle: str) -> dict:
                     f"{bundle} has no {MANIFEST_NAME}, so it is not a bga bundle. `bga bundle --export` writes one."
                 )
             manifest = json.loads(handle.read().decode("utf-8"))
-    except (tarfile.TarError, EOFError, zlib.error) as error:
+    except (tarfile.TarError, gzip.BadGzipFile, EOFError, zlib.error) as error:
         raise BundleError(f"{bundle} is not a readable archive: {error}") from error
     except KeyError:
         raise BundleError(
@@ -1088,8 +1088,12 @@ def _stamp_of(manifest: dict) -> str:
 def _members_of(bundle: str, archive: tarfile.TarFile, manifest: dict) -> list[tarfile.TarInfo]:
     """`_safe_members`, with a truncated archive refused by its file name."""
     try:
-        return _safe_members(archive, manifest)
-    except (tarfile.TarError, EOFError, zlib.error) as error:
+        members = _safe_members(archive, manifest)
+        # Past tar's own end, so gzip checks the sum of everything read before any of it is written.
+        while archive.fileobj is not None and archive.fileobj.read(1 << 20):
+            pass
+        return members
+    except (tarfile.TarError, gzip.BadGzipFile, EOFError, zlib.error) as error:
         raise BundleError(f"{bundle} is truncated or corrupt ({error}); refusing to half-load it") from error
 
 
@@ -1147,7 +1151,8 @@ def _write_members(archive: tarfile.TarFile, infos: list[tarfile.TarInfo], targe
         os.makedirs(os.path.dirname(destination), exist_ok=True)
         handle = archive.extractfile(info)
         with open(destination, "wb") as out:
-            shutil.copyfileobj(handle, out)
+            if handle is not None:
+                shutil.copyfileobj(handle, out)
 
 
 def unpack(bundle: str, root: str) -> str:

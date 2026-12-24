@@ -83,7 +83,7 @@ needs no project beside it.
 | you have | you can run |
 |---|---|
 | `bga` alone | `bga gen-synthetic --store /tmp/bga-demo` plants two made-up captures; the block below walks them |
-| one capture | `bga analyze CAPTURE`, and `view`, `timeline`, `correlate`, `blast`, `whatif`, `sweep` on the same one |
+| one capture | `bga analyze CAPTURE`, and `view`, `timeline`, `blast`, `whatif`, `sweep`; `correlate` where it holds a Plane 2 report |
 | two or more captures | `bga compare BEFORE AFTER`, `cutoff`, `cache-trend`, `variant-cost` |
 | a project in git, no `bst` | `bga churn`: how often each element's key changes |
 | a project built here before | `bga cache-logs`: what BuildStream's own logs say of past builds |

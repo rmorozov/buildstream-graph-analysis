@@ -257,7 +257,9 @@ def _attach_plane2_capacity(args: argparse.Namespace, analyzer, result) -> None:
         with open(path, encoding='utf-8') as handle:
             native_report = json.load(handle)
     except (OSError, json.JSONDecodeError) as exc:
-        print(f"Warning: --plane2 {path} could not be read ({exc}); continuing without it", file=sys.stderr)
+        print(
+            f"Warning: --plane2 {as_typed(str(path))} could not be read ({exc}); continuing without it", file=sys.stderr
+        )
         return
     _note_plane2(result, directory, path, native_report)
     context = getattr(analyzer, 'run_context', None)
@@ -1511,29 +1513,29 @@ def _execute_and_write(args: argparse.Namespace, produce_output) -> int:
         # "missing files" precondition problem (docs/guides/cli.md exit code 1),
         # distinct from malformed *content* in a file that does exist
         # (exit code 2, handled below).
-        logger.error("Required input file not found: %s", e)
-        print(f"Error: Required input file not found - {e}", file=sys.stderr)
+        logger.error("Required input file not found: %s", as_typed(str(e)))
+        print(f"Error: Required input file not found - {as_typed(str(e))}", file=sys.stderr)
         _print_missing_input_hint(run_dir)
         return 1
     except AnalysisError as e:
         # Graph cycles and other analysis-pipeline failures - exit code 3
         # per docs/guides/cli.md. Checked by type, not by string-matching the
         # message, since AnalysisError is now raised specifically for this.
-        logger.error("Analysis failed: %s", e)
-        print(f"Error: {e}", file=sys.stderr)
+        logger.error("Analysis failed: %s", as_typed(str(e)))
+        print(f"Error: {as_typed(str(e))}", file=sys.stderr)
         return 3
     except (IngestionError, json.JSONDecodeError) as e:
-        logger.error("Ingestion failed: %s", e)
-        print(f"Error: Malformed input - {e}", file=sys.stderr)
+        logger.error("Ingestion failed: %s", as_typed(str(e)))
+        print(f"Error: Malformed input - {as_typed(str(e))}", file=sys.stderr)
         return 2
     except ValueError as e:
-        logger.error("Error: %s", e)
-        print(f"Error: {e}", file=sys.stderr)
+        logger.error("Error: %s", as_typed(str(e)))
+        print(f"Error: {as_typed(str(e))}", file=sys.stderr)
         return 2
     except Exception as e:
         logger.exception("Unexpected error")
         if not args.verbose:
-            print(f"Error: {e}", file=sys.stderr)
+            print(f"Error: {as_typed(str(e))}", file=sys.stderr)
         return 2
 
 
@@ -2025,32 +2027,32 @@ def _execute_compare_and_write(args: argparse.Namespace) -> int:
         # UX-575: as above - the boundary owns this one.
         raise
     except FileNotFoundError as e:
-        logger.error("Required input file not found: %s", e)
-        print(f"Error: Required input file not found - {e}", file=sys.stderr)
+        logger.error("Required input file not found: %s", as_typed(str(e)))
+        print(f"Error: Required input file not found - {as_typed(str(e))}", file=sys.stderr)
         return 1
     except AnalysisError as e:
-        logger.error("Analysis failed: %s", e)
-        print(f"Error: {e}", file=sys.stderr)
+        logger.error("Analysis failed: %s", as_typed(str(e)))
+        print(f"Error: {as_typed(str(e))}", file=sys.stderr)
         return 3
     except (IngestionError, json.JSONDecodeError) as e:
-        logger.error("Ingestion failed: %s", e)
-        print(f"Error: Malformed input - {e}", file=sys.stderr)
+        logger.error("Ingestion failed: %s", as_typed(str(e)))
+        print(f"Error: Malformed input - {as_typed(str(e))}", file=sys.stderr)
         return 2
     except RunsNotComparableError as e:
         # UX-114: before the generic ValueError handler, because a band
         # that refused a run is the same verdict `--allow-mismatch`
         # guards above and must carry the same code.
-        logger.error("Not comparable: %s", e)
-        print(f"Error: {e}", file=sys.stderr)
+        logger.error("Not comparable: %s", as_typed(str(e)))
+        print(f"Error: {as_typed(str(e))}", file=sys.stderr)
         return EXIT_CODE_MISMATCHED_RUNS
     except ValueError as e:
-        logger.error("Error: %s", e)
-        print(f"Error: {e}", file=sys.stderr)
+        logger.error("Error: %s", as_typed(str(e)))
+        print(f"Error: {as_typed(str(e))}", file=sys.stderr)
         return 2
     except Exception as e:
         logger.exception("Unexpected error")
         if not args.verbose:
-            print(f"Error: {e}", file=sys.stderr)
+            print(f"Error: {as_typed(str(e))}", file=sys.stderr)
         return 2
 
 
@@ -2101,7 +2103,7 @@ def _loads(analyzer, run_dir: str) -> bool:
     try:
         analyzer.load(Path(run_dir))
     except (FileNotFoundError, IngestionError, json.JSONDecodeError) as error:
-        print(f"Error: {as_typed(str(run_dir))} could not be read as a run - {error}", file=sys.stderr)
+        print(f"Error: {as_typed(str(run_dir))} could not be read as a run - {as_typed(str(error))}", file=sys.stderr)
         return False
     return True
 
@@ -2251,7 +2253,9 @@ def cmd_cutoff(args: argparse.Namespace) -> int:
         try:
             run_id = analyzer.analyze(Path(run_dir)).run_id
         except (FileNotFoundError, AnalysisError, IngestionError, json.JSONDecodeError) as error:
-            print(f"Error: {as_typed(str(run_dir))} could not be read as a run - {error}", file=sys.stderr)
+            print(
+                f"Error: {as_typed(str(run_dir))} could not be read as a run - {as_typed(str(error))}", file=sys.stderr
+            )
             return 2
         views.append({**run_view(analyzer), "run": as_typed(str(run_dir)), "run_id": run_id})
     document = project(*views)
@@ -2321,7 +2325,7 @@ def cmd_blast(args: argparse.Namespace) -> int:
         # be a raw traceback, while `analyze` on the same directory prints
         # a sentence. Same treatment, and the exit code UX-172 documented.
         print(
-            f"Error: {run_dir} is not a run directory ({error}). A snapshot's run directory is `<snapshot>/run`.",
+            f"Error: {as_typed(run_dir)} is not a run directory ({as_typed(str(error))}). A snapshot's run directory is `<snapshot>/run`.",
             file=sys.stderr,
         )
         return 2
@@ -2388,7 +2392,7 @@ def cmd_cache_trend(args: argparse.Namespace) -> int:
 def _refuse_without_plane2(args: argparse.Namespace) -> int:
     """UX-1376: what the run lacks first, then what to pass; a JSON caller gets JSON."""
     reason = (
-        f"{args.directory} has no Plane 2 report: the run was captured without Plane 2, "
+        f"{as_typed(args.directory)} has no Plane 2 report: the run was captured without Plane 2, "
         f"and correlate joins both planes. Pass a Plane 2 report as the second argument, "
         f"or point this at a snapshot captured with Plane 2 (`bga correlate @last`)."
     )
@@ -2427,12 +2431,12 @@ def cmd_correlate(args: argparse.Namespace) -> int:
         print(f"Error: native report not found: {args.native_report}", file=sys.stderr)
         return 1
     except json.JSONDecodeError as e:
-        print(f"Error: {args.native_report} is not valid JSON - {e}", file=sys.stderr)
+        print(f"Error: {as_typed(args.native_report)} is not valid JSON - {e}", file=sys.stderr)
         return 2
 
     if not isinstance(native_report, dict) or 'by_element' not in native_report:
         print(
-            f"Error: {args.native_report} does not look like a "
+            f"Error: {as_typed(args.native_report)} does not look like a "
             "`bst_native_build_tracer.py run` report (no `by_element` key). "
             "Pass the JSON report that `run` writes, not a raw trace log.",
             file=sys.stderr,
@@ -2678,7 +2682,9 @@ def _bundle_export(args: argparse.Namespace, bundle_mod) -> int:
     # A stamp, an alias, or a path. `@last` is what a user has in hand
     # right after a capture, and a bare stamp is what `--list` printed.
     token = args.export
-    if os.path.isdir(token) or bundle_mod.is_bundle(token):
+    if bundle_mod.is_bundle(token):
+        raise bundle_mod.BundleError(f"{token} is a bundle already; --export packs a snapshot")
+    if os.path.isdir(token):
         snapshot = run_store.snapshot_at(token)
     else:
         snapshot = run_store.resolve_snapshot(token if run_store.is_alias(token) else "@" + token.lstrip("@"))
@@ -2749,7 +2755,7 @@ def _bundle_load(args: argparse.Namespace, bundle_mod) -> int:
     if project is None:
         print(
             "Error: no BuildStream project here to load into (no project.conf in this directory or any parent)."
-            + ("" if os.path.isdir(args.load) else f" It opens without one: bga analyze {args.load}"),
+            + (f" It opens without one: bga analyze {args.load}" if bundle_mod.is_bundle(args.load) else ""),
             file=sys.stderr,
         )
         return 2

@@ -2271,7 +2271,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         try:
             written = export(run, args.export, reanalyse=args.reanalyse)
         except (OSError, RuntimeError, ValueError, json.JSONDecodeError) as error:
-            print(f"Error: {error}", file=sys.stderr)
+            print(f"Error: {run_store.as_typed(str(error))}", file=sys.stderr)
             return 2
         size = written["bytes"]
         print(
@@ -2303,7 +2303,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     try:
         httpd, url = serve(run, port=args.port, baseline=baseline, reanalyse=args.reanalyse)
     except (OSError, RuntimeError, ValueError, json.JSONDecodeError) as error:
-        print(f"Error: {error}", file=sys.stderr)
+        print(f"Error: {run_store.as_typed(str(error))}", file=sys.stderr)
         return 2
 
     landing = url + ("perfetto.html" if args.perfetto else "")

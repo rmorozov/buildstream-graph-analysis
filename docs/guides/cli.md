@@ -80,7 +80,7 @@ a bundle is unpacked for the command and deleted when it ends, so
 | **read one finished capture (no build; a folder or a bundle needs no project)** | |
 | `bga analyze` | one finished capture: @last, a snapshot or run folder, or a bundle file |
 | `bga view` | one finished capture: @last, a snapshot or run folder, or a bundle file |
-| `bga timeline` | one finished capture: @last, a snapshot or run folder, or a bundle file |
+| `bga timeline` | one finished capture with its build log |
 | `bga correlate` | one finished capture with its Plane 2 report |
 | `bga blast` | one finished capture; with --no-cost and none, a project and `bst` |
 | `bga whatif` | one finished capture: @last, a snapshot or run folder, or a bundle file |
@@ -92,7 +92,7 @@ a bundle is unpacked for the command and deleted when it ends, so
 | `bga diagnostics` | one finished capture: @last, a snapshot or run folder, or a bundle file |
 | `bga rebuild-set` | one finished capture: @last, a snapshot or run folder, or a bundle file |
 | `bga cross-check` | one finished capture, and its analysis as JSON |
-| `bga bundle` | one finished capture to pack; --load and --resolve need a project |
+| `bga bundle` | one snapshot to pack; --load, --resolve and --anonymize need a project |
 | **compare captures (no build)** | |
 | `bga compare` | two finished captures; a noise band needs three or more |
 | `bga cutoff` | two finished captures |
@@ -100,7 +100,7 @@ a bundle is unpacked for the command and deleted when it ends, so
 | `bga variant-cost` | two or more finished captures, one per variant |
 | `bga baseline` | a git remote that holds captures as refs; --candidate, one capture |
 | **with no capture (no build)** | |
-| `bga doctor` | a project; it checks this machine and builds nothing |
+| `bga doctor` | nothing, or a project to check too; it builds nothing |
 | `bga churn` | a project in git; no `bst`. --run prices it from one capture |
 | `bga cache-logs` | the logs BuildStream kept of past builds on this machine |
 | `bga jobserver` | nothing; it checks the shell or sandbox it runs in |

@@ -199,7 +199,7 @@ def _open_bundle(path: str) -> str:
 
     real = os.path.realpath(path)
     if real not in _OPENED:
-        scratch = tempfile.mkdtemp(prefix="bga-bundle-")
+        scratch = os.path.realpath(tempfile.mkdtemp(prefix="bga-bundle-"))
         atexit.register(shutil.rmtree, scratch, ignore_errors=True)
         try:
             snapshot = bundle.unpack(path, scratch)
@@ -207,8 +207,10 @@ def _open_bundle(path: str) -> str:
             raise StoreError(str(error)) from error
         except OSError as error:
             raise StoreError(f"{path} could not be unpacked under {tempfile.gettempdir()}: {error}") from error
+        if not has_run(snapshot):
+            raise StoreError(f"{path} holds no {RUN_SUBDIR}/: its build produced no run directory to read.")
         _OPENED[real] = snapshot
-        _TYPED[os.path.realpath(snapshot)] = path
+        _TYPED[snapshot] = path
     return _OPENED[real]
 
 
@@ -239,22 +241,23 @@ def snapshot_at(token: str, start: Optional[str] = None) -> str:
     return _capture_of(token, start) or token
 
 
-def bundle_of(path: str) -> Optional[tuple[str, str]]:
-    """`(the bundle as typed, the member)` for a path inside one this process unpacked, else `None`."""
-    real = os.path.realpath(path)
+def is_unpacked(snapshot: str) -> bool:
+    """Is this the copy of a bundle that this process deletes at exit?"""
+    return snapshot in _TYPED
+
+
+def _name_bundle(text: str, snapshot: str, typed: str) -> str:
+    run = re.escape(os.path.join(snapshot, RUN_SUBDIR))
+    text = re.sub(run + r"(?![/\w])", lambda _: typed, text)
+    text = re.sub(re.escape(snapshot) + r"/([\w./-]*\w)", lambda member: f"{typed} ({member[1]})", text)
+    return text.replace(snapshot, typed)
+
+
+def as_typed(text: str) -> str:
+    """`text` with each path in an unpacked copy named by its bundle, since the copy is gone when a reader looks."""
     for snapshot, typed in _TYPED.items():
-        if real == snapshot or real.startswith(snapshot + os.sep):
-            return typed, os.path.relpath(real, snapshot)
-    return None
-
-
-def as_typed(path: str) -> str:
-    """`path` as a reader can use it: the bundle for its run, since the unpacked copy is deleted at exit."""
-    found = bundle_of(path)
-    if found is None:
-        return path
-    typed, member = found
-    return typed if member in (os.curdir, RUN_SUBDIR) else f"{typed} ({member})"
+        text = _name_bundle(text, snapshot, typed)
+    return text
 
 
 def resolve(token: str, start: Optional[str] = None) -> str:

@@ -123,9 +123,8 @@ exit 2, before stdin is read.
 A reader who was sent one file needs `bga` and nothing else:
 
 ```bash
-bga analyze run.bga-bundle.tar.gz
-bga view run.bga-bundle.tar.gz
-bga compare before.bga-bundle.tar.gz after.bga-bundle.tar.gz
+bga analyze share.bga-bundle.tar.gz
+bga view share.bga-bundle.tar.gz --export report.html
 ```
 
 Every command that reads a finished capture takes the file

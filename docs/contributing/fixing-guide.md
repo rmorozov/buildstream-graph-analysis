@@ -266,6 +266,8 @@ bga/build_rate.py      the builds a day `.bga/config` declares, for agent-hours
 bga/capacity_model.py  Allen-Cunneen M/G/c over that distribution, each
                        assumption recorded where the arithmetic uses it (UX-595)
 bga/run_store.py       .bga/runs, the @last/@prev aliases, prune
+bga/needs.py           what each command needs: the one table the
+                       help and cli.md print (UX-3311)
 bga/bundle.py          a capture packed to carry, and what the far
                        side refuses to half-read (UX-520)
 bga/disclosure.py      what each bundle member's value paths disclose,

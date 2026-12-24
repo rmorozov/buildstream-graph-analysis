@@ -6,6 +6,8 @@ import json
 import os
 import re
 import shutil
+import subprocess
+import sys
 import tarfile
 
 import pytest
@@ -36,11 +38,12 @@ READERS = [
     ["floors", "A", "--cold", "--history-dir", "B"],
     ["view", "P", "--export", "page.html"],
     ["timeline", "A"],
+    ["timeline", "A", "--format", "chrome"],
+    ["timeline", "A", "--planes", "1"],
     ["log-to-chrome", "A", "out.json"],
     ["run-context", "A", "out.json"],
     ["native-to-chrome", "standalone", "A", "out.json"],
     ["rebuild-set", "P", "--cut", "core.bst"],
-    ["bundle", "--export", "P", "-o", "again.tgz"],
 ]
 
 
@@ -88,6 +91,7 @@ def elsewhere(tmp_path, monkeypatch):
 def test_the_command_reads_every_form(captures, elsewhere, form, argv):
     code, said = _run([captures[form].get(word, word) for word in argv])
     assert code == 0, said
+    assert " Run it in " not in said
     # An unpacked copy is gone when the command ends, so nothing printed or written may name it.
     page = elsewhere / "page.html"
     assert "bga-bundle-" not in said + (page.read_text(encoding="utf-8") if page.exists() else "")
@@ -122,9 +126,6 @@ def test_one_bundle_named_twice_is_the_same_run(captures, elsewhere):
 
 
 def test_the_unpacked_copy_is_deleted_at_exit(captures, elsewhere, monkeypatch):
-    import subprocess
-    import sys
-
     scratch = elsewhere / "scratch"
     scratch.mkdir()
     done = subprocess.run(
@@ -182,6 +183,78 @@ def test_a_member_the_capture_never_kept_is_named(captures, elsewhere):
     for form in FORMS:
         code, said = _run(["correlate", captures[form]["A"], captures[form]["A"]])
         assert code == 2 and re.search(r"A(\.tgz|/run)? resolves to A, which has no plane2\.json", said), said
+
+
+def test_a_member_that_cannot_be_read_is_named_in_the_bundle(captures, elsewhere):
+    broken = elsewhere / "broken"
+    shutil.copytree(captures["folder"]["P"], broken)
+    (broken / run_store.PLANE2_NAME).write_text("{")
+    (broken / "run" / "trace.json").write_text("{")
+    bundle.export(str(broken), "broken.tgz")
+    for argv in (
+        ["analyze"],
+        ["correlate"],
+        ["whatif"],
+        ["cutoff", "broken.tgz"],
+        ["timeline"],
+        ["view", "--export", "x"],
+    ):
+        code, said = _run([argv[0], "broken.tgz", *argv[1:]])
+        assert code != 0 and "broken.tgz" in said and "bga-bundle-" not in said, said
+    (broken / "run" / "trace.json").write_bytes(
+        (elsewhere.__class__(captures["folder"]["P"]) / "run" / "trace.json").read_bytes()
+    )
+    bundle.export(str(broken), "half.tgz")
+    code, said = _run(["analyze", "half.tgz"])
+    assert code == 0 and "--plane2 half.tgz (plane2.json) could not be read" in said, said
+
+
+def test_a_bundle_with_a_flipped_byte_is_refused(captures, elsewhere):
+    whole = bytearray(open(captures["bundle"]["P"], "rb").read())
+    whole[-8] ^= 1  # the stored CRC: the archive still unpacks
+    (elsewhere / "flipped.tgz").write_bytes(whole)
+    code, said = _run(["analyze", "flipped.tgz"])
+    assert code == 2 and "flipped.tgz is truncated or corrupt" in said, said
+
+
+def test_a_bundle_is_not_packed_again(captures, elsewhere):
+    code, said = _run(["bundle", "--export", captures["bundle"]["P"]])
+    assert code == 2 and "is a bundle already" in said
+
+
+def test_a_bundle_with_no_run_says_so(captures, elsewhere):
+    (elsewhere / "husk").mkdir()
+    shutil.copy(os.path.join(captures["folder"]["P"], run_store.PLANE2_NAME), "husk")
+    bundle.export("husk", "husk.tgz")
+    code, said = _run(["analyze", "husk.tgz"])
+    assert code == 2 and "husk.tgz holds no run/" in said
+
+
+def test_churn_prices_from_a_bundle_and_names_it(captures, elsewhere, monkeypatch):
+    for name in [name for name in os.environ if name.startswith("GIT_")]:
+        monkeypatch.delenv(name)
+    (elsewhere / "project.conf").write_text("name: demo\nmin-version: 2.0\nelement-path: .\n")
+    (elsewhere / "core.bst").write_text("kind: manual\n")
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    for step in (["init", "-q"], ["add", "project.conf", "core.bst"], ["commit", "-qm", "one"]):
+        subprocess.run([*git, *step], check=True)
+    code, said = _run(["churn", "--run", captures["bundle"]["P"], "-f", "json"])
+    assert code == 0 and "bga-bundle-" not in said and captures["bundle"]["P"] in said, said
+
+
+def test_a_served_page_names_the_bundle(captures, elsewhere):
+    from tools.bga_view import serve
+
+    run = run_store.resolve(captures["bundle"]["P"])
+    httpd, _url = serve(run, port=0)
+    try:
+        blobs = b"".join(
+            v if isinstance(v, bytes) else str(v).encode() for v in httpd.RequestHandlerClass.blobs.values()
+        )
+        manifest = str(vars(httpd.RequestHandlerClass))
+    finally:
+        httpd.server_close()
+    assert b"bga-bundle-" not in blobs and captures["bundle"]["P"] in manifest
 
 
 def test_loading_with_no_project_says_the_bundle_opens_without_one(captures, elsewhere):

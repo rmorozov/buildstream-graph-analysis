@@ -2136,7 +2136,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         "--output",
         default=None,
         metavar="PATH",
-        help="Where to write the trace. Defaults to `timeline.json` inside the snapshot.",
+        help=f"Where to write the trace. Default: `{DEFAULT_OUTPUT[FORMAT_TRACKEVENT]}` in the snapshot "
+        f"(`{DEFAULT_OUTPUT[FORMAT_CHROME]}` with `--format chrome`); for a bundle, in the current directory.",
     )
     parser.add_argument(
         "--anchor-element",

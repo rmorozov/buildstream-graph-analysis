@@ -7,7 +7,8 @@ capture that opens with no project.
 
 ```text
 closed        UX-3310 (a folder or a bundle opens with no project), UX-3311 (`bga --help` in groups),
-              UX-3312 (`Needs:` and the `snapshot` switch groups), UX-3313 (the README and the guides)
+              UX-3312 (`Needs:` and the `snapshot` switch groups), UX-3313 (the README and the guides);
+              after the merge, UX-3314 (`bga timeline --help` names the file it writes)
 filed         none beyond these four
 left          the proposal's second batch, not chosen: `doctor` says what can run here, `blast --no-cost` with no `bst`,
               a demo store with a Plane 2 report

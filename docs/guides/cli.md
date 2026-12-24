@@ -1693,7 +1693,9 @@ runs' builders or max-jobs differ or are not recorded, or where both ends of the
 is then the total's, and a line gives the shared shift and the reason. Runs from two hosts are read against the median element ratio unless `never` is
 passed. **A gate follows the switch only when the switch is passed**: without it `--fail-on-regression` reads the total
 alone. With it, the gate takes out one number, never the range: over same-key elements the median of their ratios where
-all moved one way, and nothing where they did not (`gate_ratio`), so a gate can fail a total the verdict did not call. `--format json` carries the decision as `shift_discount`: `mode`, `judges_gate` (the switch was passed), `basis`
+all moved one way, and nothing where they did not (`gate_ratio`), so a gate can fail a total the verdict did not call.
+**On a slower host a gate fails builds that changed nothing** (`UX-3424`): of 100 simulated pairs on a host 15% slower, all without the
+switch and 29 with it, beside a verdict of `no change beyond host speed`. `--format json` carries the decision as `shift_discount`: `mode`, `judges_gate` (the switch was passed), `basis`
 (`same-key`, `all-elements` or `other-host`), `ratio`, `ratio_low` and `ratio_high` (its range, `same-key` only), `gate_ratio`,
 `withheld` (why nothing was taken out), and the control group as
 `same_key_ratio`, `same_key_min`, `same_key_max` and `same_key_n` of the `timed_n` elements of 1 s or more. `even_shift_n` counts the slowest elements, those

@@ -270,6 +270,8 @@ dependencies, or where a build behind a moved edge's successor waits for its pre
 
 `bga blast ELEMENT` counts the elements whose cache key the change moves, not all that wait for it (`UX-3414`), and so do the
 reach figures of `analyze` and the page; JSON gains `rebuild_count`, and `top_blast_radius` and `weighted_duration_us` follow it.
+Where a graph has runtime edges, a script that reads `blast_count` or `weighted_duration_us` sees smaller numbers than before, and
+where no change rebuilds another element, `top_blast_radius` and `blast_radius_ranked_by` are absent.
 `bga compare` gives a direction only where the unchanged elements' scatter allows one, and says what size of change would not
 show (`UX-3415`): fewer verdicts on short builds, a gate's exit code as it was. The worth of removing `notparallel` stops at
 the host's cores (`UX-3418`), `sweep` proposes no more builders than the `Builders:` line (`UX-3419`), and `bga whatif

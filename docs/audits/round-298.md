@@ -10,7 +10,7 @@ closed        UX-3414 (a blast counts what a change rebuilds), UX-3415 (compare'
               UX-3418 (a pin's worth stops at the CPU floor), UX-3419 (sweep agrees with the Builders line),
               UX-3420 (the joint saving's terms add up), UX-3421 (one first fix), UX-3422 (whatif leads with the runtime edge),
               UX-3423 (one Verification Log entry for the join)
-filed         none beyond these
+filed         UX-3424 (a gate fails unchanged builds on a slower host), UX-3425 (a few elements' regression drowns in the total)
 left          UX-3410 to UX-3413 stay open; `analyze` still says a pin is worth 7.0 s beside correlate's "at most 4.8 s"
               (UX-3418's Outcome); its LB_cpu line divides by a CPU budget that nothing enforced
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
@@ -58,6 +58,11 @@ The walk's commands, repeated on the joined head over its ten stored runs, give 
 
 The committed simulation is `tests/unit/test_the_range_holds_its_false_share_in_a_seeded_simulation.py` (400 seeded trials a cell).
 
+The advisor, asked by Ruslan, said merge after two text fixes, both made: the changelog says which figures a script sees shrink,
+and `cli.md` says that a gate fails unchanged builds on a slower host. It found the width of the range right (three standard
+errors) and filed what the range does not solve as UX-3424 and UX-3425. Codex found a division by a zero ratio and a sentence that
+read only the elements with a task; both are fixed.
+
 ## Agents
 
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |
@@ -73,4 +78,6 @@ The committed simulation is `tests/unit/test_the_range_holds_its_false_share_in_
 | verifier | sonnet-5-6 | unknown | the joined head | three Lows, all fixed; rebuild sets agree over 7,000 random cases | 476k | 71 | 39.3 m | $2.74 |
 | walker | sonnet-5-6 | unknown | the page of the joined head | seven points, all fixed | 145k | 36 | 5.4 m | $0.99 |
 | guard-auditor | haiku-5-5 | unknown | 31 changed test files | two guards that could not fail and two loose ones, all fixed | 214k | 79 | 16 m | $0.79 |
+| researcher | sonnet-5-6 | unknown | architecture review 67 | seven stale or missing sentences | 161k | 38 | 2.2 m | $0.69 |
+| advisor | fable-5-2 | unknown | PR 531 | merge after two text fixes; two rows filed from it | 103k | 17 | 10.6 m | $1.82 |
 | session | opus-5-5 | unknown | UX-3414..UX-3423 | filed, briefed, joined and closed; the transcript's total less round 284's row | 643k | 276 | 515.6 m | $15.75 |

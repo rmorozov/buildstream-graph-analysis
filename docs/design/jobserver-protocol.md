@@ -134,14 +134,15 @@ headroom). Under the patch a decision row is live while its `pid` has its `start
   them at the largest, every other running job past that at what it holds, and the whole never above every slot at the largest (`UX-2667`).
 - **Who gets a freed token while memory binds** (`UX-2670`). Past bst's floor a freed token rests in the vault for up to
   two graces, then usually widens a running make. That is wrong twice while memory binds: the make may be the giant whose
-  jobs do not fit, and the gate takes a resting token as unread. So the controller writes `1`, and bst starts a build
+  jobs do not fit, and the gate may take a resting token as unread. So the controller writes `1`, and bst starts a build
   with every token, as before the floor. Memory binds while `pool + 2` of the largest job a live element has shown do not
   fit; from memory pressure until every element that ran then has ended; and from a memory withdraw until the pool is as
   wide as before it, or two minutes in all went by in which a return wanted only builds: no large job grew, the add's
   sum fit, and over half of `pool + 1` builds ran (`UX-2658`). An unread token is taken only once the byte has said `1`
   for a tick.
-- **What lets one more in, under the patch.** Sizes here are `UX-2667`'s too. No token is added while two of the largest job, running or finished, pass what is free, or the pool one wider is over.
-  New width also needs `pool + 3` of that job to fit and no live job above every finished one of its element. A token
+- **What lets one more in, under the patch.** No token is added while two jobs, each the largest running or the largest
+  seen up to 4 GiB, whichever is more, pass what is free, or the pool one wider is over.
+  New width also needs `pool + 3` slots, sized as the unread token's sum above (`UX-2667`), to fit and no live job above every finished one of its element. A token
   that was taken comes back a minute after the pool last moved though such a job runs, if `pool + 3` fit, none is past 512 MiB, and
   since that move `pool + 1` builds ran at once (`UX-2664`). Under a cap, `active_file` counts as free.
 

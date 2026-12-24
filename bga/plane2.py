@@ -216,8 +216,15 @@ DESTINATIONS = {
         TERMINAL,
         "",
         "Per element where recc ran: its invocations, deps and compile runs, their CPU and recc's own, the "
-        "metrics counters and the compile CPU the hits avoided (UX-1808). `UX-1813`'s finding reads it; "
-        "absent when recc ran nowhere.",
+        "metrics counters, the time spent on its cache and the CPU the hits saved (UX-1808, UX-3272). "
+        "`recc-compiled-elsewhere` and `recc-cache-worth` read it; absent when recc ran nowhere.",
+    ),
+    "recc_server": (
+        TERMINAL,
+        "",
+        "What a build took from the cache server BuildStream is configured with (UX-3273): results new to this machine, the hits "
+        "among them or why they are not known, the host's own network bytes, and the longest wait with nothing compiling "
+        "(UX-3274). `recc-cache-worth` reads it; absent with no server or no recc.",
     ),
     "bazel": (
         TERMINAL,

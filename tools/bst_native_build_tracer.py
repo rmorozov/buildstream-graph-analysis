@@ -105,7 +105,7 @@ from bga.plane2 import SCHEMA as PLANE2_SCHEMA
 from bga.plane2 import shortfall
 from bga.plural import plural
 
-from . import cache_servers, capture_owner, process_tree, sandbox_daemons
+from . import cache_servers, cache_watch, capture_owner, process_tree, sandbox_daemons
 from .bst_run_wrapped import (
     LOGGED_ENV,
     NO_BST_BUILD_EXIT,
@@ -181,7 +181,7 @@ __all__ = [
     "summarize_jobserver_tokens_by_element",
     "tokens_by_element",
 ]
-from .native_trace import bazel_clients, pool_escapes, recc_cost, slot_memory, source_subtree
+from .native_trace import bazel_clients, pool_escapes, recc_cost, recc_worth, slot_memory, source_subtree
 from .native_trace import prebuilt as native_prebuilt
 from .native_trace.bwrap_shim import (
     _AUTH_OVERRIDE_STYLES,
@@ -4164,12 +4164,12 @@ def run_traced_build(
         # them would describe this tool rather than the build.
         sampler = HostSampler(host_samples_path) if host_samples_path else contextlib.nullcontext()
         # `UX-893`/`UX-1314`: the per-element half, on the same tick, rooted at the shim's decision rows' host pids.
-        cpu_sampler = (
+        cpus = (
             ElementCpuSampler(cpu_samples_path, captured_decisions, invocations_path=captured_invocations)
             if cpu_samples_path
             else contextlib.nullcontext()
         )
-        daemons = sandbox_daemons.Watch(cpu_sampler, show_beside)  # UX-2440: casd and fuse, outside every element
+        daemons = sandbox_daemons.Watch(cpus, show_beside)  # UX-2440: casd and fuse, outside every element
         sensors = contextlib.ExitStack()  # UX-2273: bound before the Pool opens, released after it closes
         owner.mode = capture_owner.HELD  # UX-1931: from here to the caller, only the named spans raise
         direct = is_bst_command(cmd)
@@ -4205,8 +4205,9 @@ def run_traced_build(
                         _HEAD.append(("show", time.monotonic() - began, "beside"))
                     # a wrapper's own shim holds the locks for the build it records; their wait is neither sampled nor timed
                     locks = sleep_held_off(inhibit and direct, owner)
-                    claimed = _claimed(owner, raw_log_path, books)
-                    with head_printed(), locks as lines, claimed, sampler, cpu_sampler, daemons, progress.timed_build():
+                    own = _claimed(owner, raw_log_path, books)
+                    net = cache_watch.Watch(project_dir, cmd, env, recc_metrics_dir, _NET_SKIP_PREFIXES)  # UX-3273
+                    with head_printed(), locks as lines, own, sampler, cpus, daemons, net, progress.timed_build():
                         if not direct:
                             # UX-1322: a wrapper; its `bst` shim writes the log of the `bst build` it runs.
                             log = wrapped_log_path or os.path.join(tmp, "wrapped.log")
@@ -4287,7 +4288,7 @@ def run_traced_build(
                         finally:
                             if torn and pool.stopped is not None:
                                 _write_pool_status(pool.stopped, jobserver_status_path, broker_status_path, failed)
-                            for path, series in ((host_samples_path, sampler), (cpu_samples_path, cpu_sampler)):
+                            for path, series in ((host_samples_path, sampler), (cpu_samples_path, cpus)):
                                 if torn and (error := getattr(series, "refused", None)) is not None:  # UX-2684
                                     failed.append((path, error))
                                     if isinstance(error, NotOurs):  # `bga analyze` reads a host series by its place
@@ -13537,6 +13538,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         "--element-logs", metavar="DIR", help="UX-1399: BuildStream's log directory, for the commands key"
     )
     report_parser.add_argument("--cpu-samples", metavar="PATH", help="UX-1681: the samples `run --cpu-samples` kept")
+    price_help = "UX-3272: price recc's hits from the compiles this earlier report measured"
+    report_parser.add_argument("--recc-price-from", metavar="JSON", type=recc_worth.earlier_blocks, help=price_help)
 
     # UX-105 item 3: the census, standalone. It reads files on disk and
     # runs nothing, so it answers "what can Plane 2 not see here?"
@@ -14093,22 +14096,16 @@ def main(argv: Optional[list[str]] = None) -> int:
             return _interrupt_status()
 
     # report
-    # UX-38: `run` writes a JSON report and discards the raw log unless
-    # --raw-log is passed, so the report is the artifact most sessions
-    # keep - and handing it to `report` used to print "Processes traced: 0"
-    # with exit 0. Detect and re-render it instead.
+    # UX-38: `run` writes a JSON report and discards the raw log unless --raw-log is passed: detect one and
+    # re-render it.
     saved = load_saved_report(args.path)
     if saved is not None:
-        # UX-105: a re-render with a project directory can still census
-        # it - the census reads files on disk and runs nothing, so it is
-        # available to a saved report exactly as it is to a fresh one.
-        # Without this, re-rendering fell back to the generic footnote
-        # on a project the census can answer for, which is the same
-        # "fires identically whatever the truth is" problem one level up.
+        # UX-105: the census reads files on disk, so a re-render with a project directory has it too
         if args.project_dir and "static_census" not in saved:
             elements = discover_element_names(args.project_dir)
             if elements:
                 saved["static_census"] = census_project(args.project_dir, elements)
+        recc_worth.price_from(saved, args.recc_price_from)
         print(json.dumps(saved, indent=2) if args.json else _format_text(saved))
         return 0
     if args.cpu_samples and not os.path.isfile(args.cpu_samples):
@@ -14127,6 +14124,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     except (FileNotFoundError, TraceError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
+    recc_worth.price_from(report, args.recc_price_from)
     print(json.dumps(report, indent=2) if args.json else _format_text(report))
     return 0
 

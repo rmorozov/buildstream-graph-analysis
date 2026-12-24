@@ -3801,6 +3801,45 @@ def _where_it_stands(entry: dict) -> str:
     )
 
 
+def _larger_restructuring(result: AnalysisResult, actions: list[dict], run: str, passed: list) -> Optional[dict]:
+    """UX-3220: the step for the never-read edges, where removing them saves more than the first action."""
+    from .correlate import _REALIZABLE_SAVING_SHARE
+
+    found = next(iter(getattr(result, 'restructuring', None) or []), None) or {}
+    projection = found.get('projection')
+    if not projection:
+        return None
+    first = actions[0] if actions else {}
+    saving, worth = projection['saving_us'], first.get('saving_us') or first.get('replayed_delta_us') or 0
+    if saving <= worth or saving < _REALIZABLE_SAVING_SHARE * (result.total_duration_us or 0):
+        return None
+    count = len(found['edges'])
+    was, them = ("was", "it") if count == 1 else ("were", "them")
+    than = ""
+    if first.get('element_uid') and worth >= 100_000:
+        than = f": more than fixing {first['element_uid']}, {qty.duration(worth)}"
+    return {
+        'id': 'check-the-never-read-edges',
+        'reason': (
+            f"{plural(count, 'build edge')} along the critical path {was} never read during this build. Without "
+            f"{them} a replay finishes in {qty.duration(projection['projected_us'])} against "
+            f"{qty.duration(projection['replayed_baseline_us'])}, {qty.duration(saving)} less{than}. "
+            f"Correlate names them."
+        ),
+        'argv': ['bga', 'correlate', run, *passed],
+        'follows_from': 'plane2_coverage',
+    }
+
+
+def _leading(lead: Optional[dict], steps: list[dict]) -> list[dict]:
+    """`lead` first, saying too what any step of the same command said; `steps` as they are without one."""
+    if not lead:
+        return steps
+    same = [step for step in steps if step['argv'] == lead['argv']]
+    reason = ' '.join([lead['reason'], *(step['reason'] for step in same)])
+    return [{**lead, 'reason': reason}, *(step for step in steps if step not in same)]
+
+
 def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) -> list[dict]:
     """The next commands, chosen by what this run measured.
 
@@ -3829,6 +3868,7 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
     passed = [result.plane2_passed] if getattr(result, 'plane2_passed', None) else []
     actions = headline.get('top_actions') or []
     longest, top = _first_elements(result, actions)
+    lead = _larger_restructuring(result, actions, run, passed)
     steps: list[dict] = []
 
     # UX-261: what the build is *waiting for*, before what is big.
@@ -3862,7 +3902,7 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
             {
                 'id': 'blast-the-top-element',
                 'reason': (
-                    f"{uid} is the first thing to fix"
+                    f"{uid} is the first {'element' if lead else 'thing'} to fix"
                     # Same rule as the gap below: a figure that rounds to
                     # "0.0s" argues against the sentence carrying it.
                     + (f", worth {qty.duration(worth)}" if worth and worth >= 100_000 else "")
@@ -3877,7 +3917,7 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
         # published is exactly that condition.
         # Not where the slots rank: correlate weighs an element by its saving on the path, and has no line for one off it.
         by_slot = top.get('finding_id') == 'slot-saving-ranking'
-        if not by_slot and getattr(result, 'plane2_coverage', None):
+        if not by_slot and not lead and getattr(result, 'plane2_coverage', None):
             steps.append(
                 {
                     'id': 'look-inside-the-element',
@@ -3984,7 +4024,7 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
                         'follows_from': 'confidence.run_mode',
                     }
                 )
-    return _one_step_per_command(steps)
+    return _leading(lead, _one_step_per_command(steps))
 
 
 def _one_step_per_command(steps: list[dict]) -> list[dict]:

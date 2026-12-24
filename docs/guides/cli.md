@@ -2158,6 +2158,14 @@ tool cannot spell exactly is left out, so a command may end in no block at all.
 | `sweep`, `floors` | in a store, on a cold run, a capture at the knee or of the proposed pool (`floors` carries its max-jobs and jobserver) with `--fresh-cache`, then `compare` |
 | `compare` | regressed: `blast` on the largest grower (beyond the median ratio where the hosts' speeds differ) and `correlate` on the candidate; different work: a `compare` with an earlier run that pairs |
 
+`analyze` leads its `Next:` with `correlate` where removing the never-read
+build edges along the critical path (the restructuring `correlate` names)
+replays shorter by more than the first action is worth, and by at least 5%
+of the build (`UX-3220`). The whole report with a reliably attributed
+Plane 2 report replays each group of edges twice: 0.9 ms on an
+`examples/06` run, 0.08 s at 2,200 tasks and 1.0 s at 22,000 (synthetic
+copies of it).
+
 ## Reading the report
 
 - **Confidence** — how much to trust the numbers below (data completeness/quality of this specific trace). Below "high"? Fix the underlying trace before acting on anything else. A build that *failed* is called out even louder, before any efficiency figure.

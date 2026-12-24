@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Found by:** the agent-skills outsider walk, 2026-12-24, main afdd942fc, examples/06 (/mnt/project-files/agent-skills-walk-2026-12-24/) | **Serves:** R1 | **Topic:** analysis | **Area:** bga | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_analyze_leads_with_the_larger_restructuring.py`
 
 ## Motivation
 
@@ -50,3 +50,42 @@ Changing how the restructuring is computed (UX-3222).
 ## Acceptance Test
 
 On the macro_micro fixture with Plane 2, the analyze text names the restructuring's saving or a `correlate` step before core; without Plane 2 the output is unchanged. Dropping the new line reddens it.
+
+## Outcome
+
+### Gap, measured
+
+At 185e2ed3d, `analyze` on `macro_micro` with Plane 2 opened `Next:` on `core.bst is the first
+thing to fix, worth 12.1 s` while `correlate` on the same run holds 24.1 s; no step said so.
+
+### Close, measured
+
+```text
+Next:
+  18 build edges along the critical path were never read during this build. Without them a replay finishes in 19.1 s against 43.2 s, 24.1 s less: more than fixing core.bst, 12.1 s. Correlate names them. lib-b.bst: holds 9.3% of the critical path …
+    bga correlate tests/fixtures/macro_micro/run
+  core.bst is the first element to fix, worth 12.1 s: the longest thing on the critical path at 19.1 s, 44.1% of it.
+    bga blast core.bst tests/fixtures/macro_micro/run
+```
+
+`diff` of the text report against 185e2ed3d: empty with `--no-plane2`; with Plane 2 only these
+lines. `_attach_restructuring` on this run (11 tasks) took 0.22 ms. 16 passed.
+
+### Mutations
+
+| mutation | reddened |
+|---|---|
+| the step dropped | 3 failed, 13 passed |
+| comparison inverted | 11 failed, 5 passed |
+| the 5% floor dropped | 1 failed, 15 passed |
+| `look-inside-the-element` kept beside it (green until the reason was asserted) | 1 failed, 15 passed |
+| `first thing` kept | 1 failed, 15 passed |
+| unreliable attribution priced | 1 failed, 15 passed |
+| a single section replayed | 1 failed, 15 passed |
+| the passed report not passed on | 1 failed, 15 passed |
+
+### Deviation
+
+A second `correlate` step's sentence (`below-granted-width`) joins the leading step, one command
+once. `test_the_journey_has_an_answer_key.py` accepts `first element to fix`; it needs `bst` and was
+skipped here.

@@ -39,6 +39,7 @@ means the guard never touches the developer's artifacts.
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -523,7 +524,8 @@ class TestTheMacroAnswer:
     def test_the_terminal_says_it_too(self, walked):
         """The same answer, in the words a reader actually meets."""
         said = walked["cold"].stdout
-        assert "core.bst is the first thing to fix" in said, said[-3000:]
+        # "element" where the never-read step leads `Next:` (`UX-3220`)
+        assert re.search(r"core\.bst is the first (thing|element) to fix", said), said[-3000:]
 
     def test_the_never_read_edges_are_the_declared_chain(self, recorded_join):
         """Answer 1, measured: the six libraries are chained and none of

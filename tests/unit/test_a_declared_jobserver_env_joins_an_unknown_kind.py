@@ -148,7 +148,7 @@ def test_a_composed_makeflags_keeps_its_contents(tmp_path, monkeypatch):
 def test_a_sandbox_make_below_4_4_gets_the_fd_style(tmp_path, monkeypatch):
     _declare(monkeypatch)
     fake = _fake_bwrap_with_make(tmp_path / "real-bwrap", tmp_path / "marker", BIND_DST, "4.3")
-    assert sandbox_make_auth_style("custom", fake, [], str(tmp_path / "make_probe.json")) == "fd"
+    assert sandbox_make_auth_style("custom", fake, [], {}) == "fd"
 
 
 def test_a_project_width_of_one_leaves_the_declaration_unapplied(monkeypatch):

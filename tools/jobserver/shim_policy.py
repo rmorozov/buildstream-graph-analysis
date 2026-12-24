@@ -331,22 +331,6 @@ def style_for_make_version(make_version_output: Optional[str]) -> str:
     return "fifo" if version >= _MAKE_JOBSERVER_AUTH_MIN_VERSION else "fd"
 
 
-def _make_probe_cache_path(jobserver_path: Optional[str], element: Optional[str]) -> Optional[str]:
-    """UX-874 (verifier): `ninja_probe.json`'s own cache is shared by
-    the whole capture (one `dirname(BST_TRACE_JOBSERVER)`, set once in
-    `run_traced_build`) - real for ninja (one generator per build) but
-    wrong for make: two make-kind elements can genuinely tar-stage
-    different makes (the junctioned/toolchain shape), and a shared key
-    would hand the second element the first one's stale answer,
-    reproducing the exact defect this item fixes. Keyed per element
-    (`main`'s own `element`, already derived by `extract_element_name`)
-    - `ninja_probe` is keyed the same way since UX-3064."""
-    if not jobserver_path:
-        return None
-    tag = (element or "unknown").replace("/", "_")
-    return os.path.join(os.path.dirname(jobserver_path), f"make_probe-{tag}.json")
-
-
 # UX-877: `kind_job_env`'s own policy names whose MAKEFLAGS a *make*
 # reads - ninja_client/ninja_wrapper/ninja_static hand MAKEFLAGS (or
 # nothing) to ninja, not make, so fifo is never a problem for them.

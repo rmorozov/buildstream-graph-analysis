@@ -15,6 +15,8 @@ from tools import bst_native_build_tracer as tracer
 from tools.jobserver import broker, memory
 
 GOOD = {
+    "sandbox_make": "GNU Make 4.3",
+    "auth_style": "fd",
     "element": "good.bst",
     "max_jobs": 4,
     "decision": "joined",
@@ -76,13 +78,12 @@ def _log(tmp_path, *lines) -> str:
 
 def _through(tmp_path, monkeypatch, captured, roots) -> tuple:
     """The report's rows and count of a decision log, as the capture reads it: every reader in turn."""
-    monkeypatch.setattr(tracer, "_read_make_probe", lambda _path: {"available": True, "version": "GNU Make 4.3"})
     live = tracer.read_jobserver_decisions(captured)
-    said = tracer.lto_preflight_warnings(live, "/x/fifo")
+    said = tracer.lto_preflight_warnings(live)
     said += tracer.forced_auth_summary(live, "fd:good*", {"good.bst": "fd"}, roots)
     assert any("good.bst" in line for line in said)
     out = str(tmp_path / "out.jsonl")
-    tracer.write_decisions_with_sandbox_make(captured, out, "/x/fifo", roots, {"good.bst": "make"})
+    tracer.write_decisions_with_sandbox_make(captured, out, roots, {"good.bst": "make"})
     return tracer.read_decision_rows(out)
 
 

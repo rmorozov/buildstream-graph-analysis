@@ -62,12 +62,20 @@ correlate:  After those edges, engine.bst heads the ranked rows: what fixing it 
 
 Runs `092944Z` and `093057Z` have no edges step and their sentences are unchanged.
 
-**Mutations** (guard: 4 tests):
+The joint-saving finding's step follows the same order:
+
+```text
+-> After those edges, start with core.bst, then the rest.
+```
+
+**Mutations** (guard: 7 tests):
 
 | mutation | red |
 |---|---|
 | order clause dropped in `findings.compute_next_steps` | 1 failed, 3 passed |
 | order clause dropped in `next_steps.correlate_steps` | 1 failed, 3 passed |
+| the joint step left at `Start with` | 1 failed, 6 passed |
+| `After those edges` for one edge in `correlate_steps` | 1 failed, 6 passed |
 
 `test_analyze_leads_with_the_larger_restructuring.py` follows the new wording of the second step. One edge reads
 `After that edge`.

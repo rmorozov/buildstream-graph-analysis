@@ -3344,7 +3344,20 @@ def compute_findings(result: AnalysisResult) -> list[dict]:
     # exactly what gets published.
     for finding in findings:
         finding['reader'] = FINDING_READERS.get(finding['id'])
+    _start_after_the_edges(result, findings)
     return findings
+
+
+def _start_after_the_edges(result: AnalysisResult, findings: list[dict]) -> None:
+    """UX-3421: where `Next:` opens on a larger edges step, the joint order's "start with" comes after it."""
+    joint = next((f for f in findings if f['id'] == 'joint-saving'), None)
+    found = getattr(result, 'restructuring', None)
+    if not joint or not found:
+        return
+    steps = compute_next_steps(result, compute_headline(result, findings))
+    if steps and steps[0]['id'] == 'check-the-never-read-edges':
+        them = 'that edge' if sum(len(group['edges']) for group in found) == 1 else 'those edges'
+        joint['step']['text'] = f"After {them}, start with {joint['elements'][0]}, then the rest."
 
 
 def _diagnosis_denominator(result, total):

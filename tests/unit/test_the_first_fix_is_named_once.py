@@ -3,7 +3,9 @@
 import json
 import pathlib
 
-from bga import cli, findings
+import pytest
+
+from bga import cli, edge_whatif, findings, next_steps
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 MACRO = REPO / "tests/fixtures/macro_micro/run"
@@ -61,3 +63,26 @@ def test_one_edge_is_said_as_one():
     assert one == "After that edge, a.bst is the first element to fix: worth 2.0 s on the graph as built — " + (
         "this is what changing it rebuilds."
     )
+
+
+@pytest.mark.parametrize(("edges", "them"), [(1, "that edge"), (2, "those edges")])
+def test_correlates_element_step_counts_the_edges(monkeypatch, edges, them):
+    monkeypatch.setattr(edge_whatif, "figure_line", lambda *a: "kept")
+    named = [["b.bst", f"a{at}.bst"] for at in range(edges)]
+    joined = {
+        "restructuring": [
+            {"edges": named, "projection": {"saving_us": 1, "projected_us": 1, "replayed_baseline_us": 2}}
+        ],
+        "actionable": [{"element": "a0.bst"}],
+    }
+    steps = next_steps.correlate_steps(joined, "run", {"a0.bst": 1}, graph=object(), scheduler=object())
+    (element,) = [step["reason"] for step in steps if "heads the ranked rows" in step["reason"]]
+    assert element.startswith(f"After {them}, a0.bst heads the ranked rows"), element
+
+
+def test_the_joint_order_says_it_comes_after_the_edges_too(tmp_path, capsys):
+    said = _said(capsys, ["analyze", str(MACRO), "--plane2", str(PLANE2)])
+    assert "-> After those edges, start with core.bst, then the rest." in said
+    assert "-> Start with core.bst" not in said
+    plain = _said(capsys, ["analyze", str(MACRO), "--plane2", str(_one_edge(tmp_path))])
+    assert "-> Start with core.bst, then the rest." in plain

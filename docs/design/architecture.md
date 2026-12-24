@@ -246,7 +246,7 @@ The three planes above are how `bga` *measures*; rounds 21-26 built how it is *r
   the sections no longer need between them. Padding every section to
   one screen was refused on the measurement that it adds 31.3 screens
   of whitespace
-  ([Direction 13](directions.md#direction-13-the-report-has-48-fragments-and-no-chapters-argued-2026-08-24-round-38)).
+  ([Direction 13](directions.md#direction-13-chapters-not-slides)).
 - **A value is drawn by width, not depth** (`UX-267`, round
   36). The hints above decide what a field is *called* and where it
   sits; this decides what happens to its **value**, and it applies to
@@ -267,7 +267,7 @@ The three planes above are how `bga` *measures*; rounds 21-26 built how it is *r
   choice: a two-level object of four fields reads fine inline, and a
   flat one of forty does not. The
   argument, and what the page looked like before the rule, is
-  [Direction 12](directions.md#direction-12-the-report-is-read-not-decoded-argued-2026-08-24-round-35).
+  [Direction 12](directions.md#direction-12-label-values-never-show-raw-json).
 
 ### Which file owns what
 
@@ -431,6 +431,14 @@ and is superseded now is what the record says, and sweeping it forward
 with the tables above destroys the one thing the entry is for
 (`UX-653`). The newest entry is the exception: every round that
 re-grounds the document rewrites it.
+
+Updated 2026-12-24 (after `UX-3340`), covering two changes to this
+document from two lanes, and this entry itself. The links to Directions 12
+and 13 follow their new headings in `directions.md` (`UX-3340`); the
+`bga capture` row names `tools/native_trace/slot_memory.py` (`UX-3041`).
+No contract moved. The figures are re-grounded in `bga analyze --schema`
+(`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
+**31 emitted ids**.
 
 Updated 2026-12-23 (after `UX-3041`), covering two changes to this
 document, the second this entry itself. The `bga capture` row names

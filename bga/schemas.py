@@ -6498,6 +6498,7 @@ _ANALYZE_HINTS = {
                     "trace_lines": {QUANTITY: "count", "description": "Process records left out."},
                     "opens_blocks": {QUANTITY: "count", "description": "Blocks of opened paths cut short."},
                     "invocation_rows": {QUANTITY: "count", "description": "Sandbox rows left out."},
+                    "decision_rows": {QUANTITY: "count", "description": "Jobserver decision rows left out."},
                 },
             },
             "open_records_note": {

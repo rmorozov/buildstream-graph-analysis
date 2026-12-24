@@ -65,6 +65,28 @@ def started(popen: Callable, *args, **kwargs):
         _STARTING.pop()
 
 
+def quiet_start(thread: threading.Thread) -> None:
+    """UX-2964: `thread` started with the owner's signals blocked in it for good, so the kernel gives none to a thread that
+    only wakes the main one at its next poll. Keep `thread` where it is stopped first: a handler may raise as this ends."""
+    before = signal.pthread_sigmask(signal.SIG_BLOCK, (signal.SIGHUP, signal.SIGINT, signal.SIGTERM))
+    try:
+        thread.start()
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, before)
+
+
+_UNBLOCKED = """import os, signal, sys
+for name in ("SIGPIPE", "SIGXFSZ"):
+    signal.signal(getattr(signal, name), signal.SIG_DFL)
+signal.pthread_sigmask(signal.SIG_UNBLOCK, (signal.SIGHUP, signal.SIGINT, signal.SIGTERM))
+os.execvp(sys.argv[1], sys.argv[1:])"""
+
+
+def unblocked(argv: list) -> list:
+    """`argv` for a child that a `quiet_start` thread starts, which inherits the block: the same pid, with none."""
+    return [sys.executable, "-I", "-S", "-c", _UNBLOCKED, *argv]
+
+
 @functools.lru_cache(maxsize=4)
 def _proc_is_ours(pid: int) -> bool:
     try:
@@ -330,7 +352,7 @@ def _unmount(points: Iterable) -> None:
     dead: list = []
     asked = [threading.Thread(target=_is_dead, args=(point, dead), daemon=True) for point in points]
     for thread in asked:
-        thread.start()
+        quiet_start(thread)
     deadline = time.monotonic() + KILLED_S
     for thread in asked:
         thread.join(max(0.0, deadline - time.monotonic()))

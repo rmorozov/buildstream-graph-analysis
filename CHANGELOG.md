@@ -131,6 +131,17 @@ pseudonym that spells a real name by chance is drawn again instead of refusing t
 refuses a capture that measured 1430 (`UX-2718`). A capture with a `notparallel` element whose processes overlap exports
 too (`UX-2840`).
 
+A capture keeps its report where bad input lost it. One odd row in the jobserver's log, or one nested a hundred thousand deep, is left out and
+counted, not a traceback with no report (`UX-3087`). A script's build whose wrapped log is refused keeps its CPU samples
+(`UX-3021`), and a script's `--wrapped-log` that is a FIFO, a socket or a device is refused before the build, not removed (`UX-3022`).
+A second build into one `--run-dir` no longer leaves the last build's files as its own (`UX-3020`): they go once a build has
+begun, the new ones are renamed into place when all are written, and nothing is written through a link there. A Ctrl-C that a helper
+thread would have taken is acted on at once (`UX-2964`), and the out-of-memory note asks for a signal 9 (`UX-3083`).
+One Ctrl-C on a capture inside a capture no longer kills, in a rare case, a `bst` that is still ending (`UX-3433`).
+
+Sandboxes that shared a process id, as on a host whose pids come round again, are reported as the elements they were
+(`UX-3200`); one that cannot be told apart is counted as unmapped in the token table and listed as uncovered in declared against used (`UX-3088`).
+
 A capture opens where it is: every command that reads one takes a snapshot folder, its `run/` or a bundle file, with
 no project beside it, and `bga timeline` takes the `run/` folder too (`UX-3310`). `bga --help` lists the commands by
 what they need (`UX-3311`), each command's `--help` opens with a `Needs:` line, and `bga snapshot --help` groups its

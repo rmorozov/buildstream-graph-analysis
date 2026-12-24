@@ -239,7 +239,8 @@ class TestTheSelectorStillSelects:
     # `UX-1803` adds one more: max 277 over 1253.
     # `UX-1804` and `UX-1815` add one each: max 279 over 1261.
     # Round 300 adds two guards that run the CLI: max 281 over 1265.
-    # `UX-3414`..`UX-3422` add seven naming `bga.cli`, two of them `bga.compare`: p90 82, max 288 over 1275.
+    # Rounds 297, 299, 300 and 301 on one tree: p90 82 over 1271.
+    # `UX-3414`..`UX-3422` add seven naming `bga.cli`, two of them `bga.compare`: p90 82, max 288 over 1281.
     CEILING = {"median": 48, "p90": 82, "max": 288}
     POPULATION_FLOOR = 60
     #: `UX-645`: **13 census + 14 of your own**. The census floor is

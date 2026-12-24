@@ -1,6 +1,6 @@
 # Round 298 - what a second outsider still tripped on
 
-Run on 2026-12-24 on `claude/project-thread-odkxjm`, base main `984364401`. A second outsider walk on example 06 found all three
+Run on 2026-12-24 on `claude/project-thread-odkxjm`, base main `984364401`, joined with `dd13dd959`. A second outsider walk on example 06 found all three
 planted faults without opening a guide and stalled eleven times, nine of them on bga's own output. Ruslan chose to fix the
 findings and to build no agent skill. The nine are UX-3414 to UX-3422; UX-3423 is the join's own.
 

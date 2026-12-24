@@ -3,7 +3,6 @@
 `capture_cells.Cell` drops PYTHONUNBUFFERED: with it, no exit flush is left to fail."""
 
 import contextlib
-import ctypes
 import io
 import itertools
 import os
@@ -583,15 +582,13 @@ def test_the_cells_second_press_waits_until_the_first_was_taken(tmp_path):
 @pytest.mark.parametrize("sig,elsewhere", [(INT, False), (HUP, True)], ids=["main thread", "another thread"])
 def test_a_log_whose_reader_never_came_starts_no_build(tmp_path, sig, elsewhere):
     """Opening a FIFO waits for the other end: a signal ends that too, whichever thread took it."""
-    with Cell(tmp_path) as cell:
+    with Cell(tmp_path, patch=capture_cells.OPEN_THREAD) as cell:
         os.close(_fifo(cell))
         cell.start()
         capture_cells.until(lambda: "bga head:" in cell.said() or cell.where.joinpath("proj/.bga/tmp").exists())
         time.sleep(1)
         if elsewhere:
-            tids = f"/proc/{cell.proc.pid}/task"
-            other = capture_cells.until(lambda: [int(tid) for tid in os.listdir(tids) if int(tid) != cell.proc.pid])[0]
-            assert ctypes.CDLL(None).tgkill(cell.proc.pid, other, int(sig)) == 0
+            cell.kill_another_thread(sig)
         else:
             cell.kill(sig)
         assert cell.wait() == 128 + sig

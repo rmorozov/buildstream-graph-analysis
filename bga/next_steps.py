@@ -385,7 +385,8 @@ def _why_it_regressed(comparison, candidate: str, report) -> list:
     moved = 'delta_us' if ratio is None else 'residual_us'
     grew = [row for row in deltas.get('rows', []) if row.get('presence') == 'both' and (row.get(moved) or 0) > 0]
     steps = []
-    if grew:
+    # `UX-3416`: where no element was re-keyed, none grew because of a change, so there is nothing to open up.
+    if grew and not getattr(comparison, 'nothing_rekeyed', False):
         uid = max(grew, key=lambda row: row[moved])['element_uid']
         most = "grew the most" if ratio is None else f"grew the most beyond the median ratio x{ratio:.3f}"
         reason = f"{uid} {most}: what changing it rebuilds.{where}"

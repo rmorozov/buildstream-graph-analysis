@@ -82,11 +82,15 @@ _CONSTRUCTED = (
         },
         "-0.1% (2.4 s faster) than the run before, inside the noise band.",
     ),
+    (
+        {"total_duration_delta_share": 0.104, "deltas": {"total_duration_us": 1.8e6}, "verdict_kind": "host_speed"},
+        "+10.4% (1.8 s slower) than the run before, no change beyond host speed.",
+    ),
 )
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-@pytest.mark.parametrize("comparison,sentence", _CONSTRUCTED, ids=["slower-regressed", "faster-inside"])
+@pytest.mark.parametrize("comparison,sentence", _CONSTRUCTED, ids=["slower-regressed", "faster-inside", "host-speed"])
 def test_the_sign_and_the_verdict_word_are_the_comparisons(comparison, sentence):
     source = (
         f"import {{ compareLead }} from {json.dumps((REPO / 'bga/viewer/chapters.js').as_uri())};"

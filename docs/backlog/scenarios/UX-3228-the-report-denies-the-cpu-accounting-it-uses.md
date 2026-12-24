@@ -76,3 +76,18 @@ With no capacity at all the line ends `; none was recorded)`. 7 passed.
 ### Deviation
 
 The line says `it compares`, not the Decision's `I9 compares`: `I9` is an invariant's internal name.
+
+### Held by the verifier, fixed
+
+With `cpu_budget=8` declared the block printed `source: declared_cpu_budget` and then "this one is
+inferred". `bga analyze` on `macro_micro` with `"cpu_budget": 8` in `run-context.json`:
+
+```text
+  Capacity: 8.0 (source: declared_cpu_budget)
+  Reconciliation: not performed (it compares against a measured CPU capacity; this one is declared)
+```
+
+| mutation | reddened |
+|---|---|
+| a declared budget called "none was recorded" | 1 failed, 7 passed |
+| a declared budget called inferred | 1 failed, 7 passed |

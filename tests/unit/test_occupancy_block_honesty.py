@@ -91,6 +91,14 @@ def test_vacuous_reconciliation_error_is_replaced_by_an_honest_statement():
     assert "Reconciliation Error" not in out
 
 
+def test_a_declared_budget_is_called_declared():
+    run = _detected_host_run()
+    run.utilisation["effective_cpus_source"] = "declared_cpu_budget"
+    out = format_text(run, section="utilisation")
+    assert "Capacity: 4.0 (source: declared_cpu_budget)" in out
+    assert "compares against a measured CPU capacity; this one is declared)" in out, out
+
+
 def test_buckets_are_labelled_as_occupancy_even_when_cpu_is_measured():
     """The bucket totals come from each task's real job-slot occupancy
     (`task.dur_us`) in *every* case (P1-33) - real CPU accounting changes

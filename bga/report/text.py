@@ -1024,7 +1024,9 @@ def _render_cpu_utilisation_section(result: AnalysisResult, section, by_kind, fu
             # Previously rendered as `Reconciliation Error: 0.00%`, which
             # implies something was reconciled. Nothing was: I9
             # reconciliation needs a measured capacity, not Plane 2's CPU.
-            found = "none was recorded" if util.get('effective_cpus') is None else "this one is inferred"
+            declared = util.get('effective_cpus_source') == 'declared_cpu_budget'
+            found = "this one is declared" if declared else "this one is inferred"
+            found = "none was recorded" if util.get('effective_cpus') is None else found
             lines.append(f"  Reconciliation: not performed (it compares against a measured CPU capacity; {found})")
         lines.extend(_render_cpu_utilisation_buckets(util))
         lines.append("")

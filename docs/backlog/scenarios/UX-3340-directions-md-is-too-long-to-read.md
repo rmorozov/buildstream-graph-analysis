@@ -59,5 +59,7 @@ seven, Direction 20's six) keep their numbers.
 ### Deviation from the Required Fix
 
 Eight `analyze/v7` keys were named by no document but the old page, in passing; `docs/guides/cli.md` now describes them.
+Codex on #512 (comment on `cli.md:750`) was right that `is_potentially_deferrable` reads reachability from the targets, not waiting:
+`LeafAnalysis.__post_init__`. The table had copied the schema's own wrong description, so both are corrected.
 The dated phrase `four of six canned queries` left with the old text, so its entry in `HISTORICAL` is dropped
 (`test_a_counted_figure_is_derived.py`): that sweep does not read `docs/audits/`.

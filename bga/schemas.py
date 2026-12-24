@@ -3820,10 +3820,10 @@ _SIGNALS_TABLES = {
                             "a `stack` or an `import`."
                         },
                         "is_potentially_deferrable": {
-                            "description": "Whether nothing in this run waited on it, so building it later "
-                            "would have cost the makespan nothing."
+                            "description": "Whether no requested target needs it: a leaf outside their "
+                            "dependencies, so this build did not have to include it."
                         },
-                        "deferral_risk": {"description": "How safe deferring it looks: `low`, `medium` or `high`."},
+                        "deferral_risk": {"description": "How risky deferring it looks: `low`, `medium` or `high`."},
                     }
                 },
             },

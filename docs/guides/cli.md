@@ -747,8 +747,8 @@ name (`UX-3340`):
 | `elements.unweighted_depth` | how many edges separate the element from the root, ignoring time |
 | `leaf_analysis.leaves_detail` | one entry per leaf, by uid, with the three fields below |
 | ... `is_structural_kind` | true for a `stack` or an `import`, which has no build of its own |
-| ... `is_potentially_deferrable` | nothing in this run waited for this leaf |
-| ... `deferral_risk` | how safe it looks to build it later: `low`, `medium` or `high` |
+| ... `is_potentially_deferrable` | the leaf is outside what the requested targets need, so this build did not have to include it |
+| ... `deferral_risk` | how risky it looks to build it later, judged by its kind and duration: `low`, `medium` or `high` |
 | `confidence.attribution_score` | how much of the build time the attribution explains; below 1 it explains only part |
 | `violations` | ordering or limit problems found in the log; each one weakens the timing conclusions |
 

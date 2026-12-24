@@ -118,7 +118,7 @@ class TestTheChainBoundRunPublishesTheReach:
         finding = found["blast-radius-reach"]
         assert finding["elements"] == ["toolchain.bst"], finding["elements"]
         assert "toolchain.bst" in (finding["title"] + " " + " ".join(finding["detail"]))
-        assert f"{DEPENDENTS} downstream" in (finding["title"] + " " + " ".join(finding["detail"])), (
+        assert f"rebuilds {DEPENDENTS}" in (finding["title"] + " " + " ".join(finding["detail"])), (
             finding["title"] + " " + " ".join(finding["detail"])
         )
 

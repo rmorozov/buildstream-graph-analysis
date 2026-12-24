@@ -289,6 +289,7 @@ const ELEMENT_MAPS = [
   ["elements.element_durations", null, null, "duration_us"],
   ["elements.slack", null, null, "duration_us"],
   ["elements.downstream_count", null, null, "count"],
+  ["elements.rebuild_count", null, null, "count"],
   ["elements.unweighted_depth", null, null, "count"],
   ["elements.blast_radius", "weighted_duration_us", null, "duration_us"],
   ["elements.blast_radius", "risk_score", null, "count"],
@@ -385,7 +386,7 @@ export function elementUids(payload) {
  * own framing of a value and win where both name one. `blast_radius`
  * is the single name in both shapes and is dropped from the join's
  * `SOURCES` line rather than deduplicated here: it is an int where the
- * map's is a record, and the same number `elements.downstream_count`
+ * map's is a record, and the same number `elements.rebuild_count`
  * already carries.
  */
 export function elementFactsFor(payload, uid) {
@@ -492,8 +493,8 @@ const SOURCES = [
     ["peak_rss_bytes", null, "bytes"],
     // `UX-382`: `blast_radius` was here and is gone. The join's field
     // is an int where `elements.blast_radius[uid]` is a record - it is
-    // that record's own `downstream_count`, denormalised so the join
-    // table can sort on it, and `elements.downstream_count` publishes
+    // that record's own `rebuild_count`, denormalised so the join
+    // table can sort on it, and `elements.rebuild_count` publishes
     // the same number. Two rows
     // labelled "Blast radius" in one record, one a count and one a
     // duration, is what merging the shapes made visible.

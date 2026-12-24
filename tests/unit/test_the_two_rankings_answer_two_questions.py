@@ -20,8 +20,8 @@ a cheap common ancestor and one expensive leaf, the shape of any project
 with a toolchain at the bottom - and on it the two invert:
 
 ```text
-elements.top_blast_radius  ['hub.bst', 'heavy.bst', 'leaf0.bst', ...]
-optimization_horizon       ['heavy.bst', 'hub.bst']
+elements.top_blast_radius  ['hub.bst', 'heavy.bst']
+optimization_horizon       ['heavy.bst', 'hub.bst', ...]
 overlap ['heavy.bst', 'hub.bst']  tb ranks [1, 0]  oh ranks [0, 1]
 ```
 
@@ -75,9 +75,9 @@ class TestTheyAreTwoQuestions:
     def test_an_ordinary_build_inverts_them(self, tmp_path):
         """The counterexample, pinned.
 
-        `hub` has the whole graph downstream and a 1s build; `heavy` has
-        nothing downstream and a 100s build. Neither number is extreme
-        and neither element is degenerate.
+        `hub` rebuilds the whole graph and takes 1s to build; `heavy`
+        rebuilds one short element and takes 100s. Neither number is
+        extreme and neither element is degenerate.
         """
         blast, horizon = _rankings(_analysed(tmp_path))
         assert "hub.bst" in blast and "heavy.bst" in blast, blast

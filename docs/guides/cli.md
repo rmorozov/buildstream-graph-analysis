@@ -808,7 +808,7 @@ bga analyze RUN/
 To produce a real run directory in this shape from an actual BuildStream project and build log in one step, see `tools/bst_extract_run.py` (`docs/spec/ingestion-pipeline.md`) - or try the CLI right now against a checked-in sample fixture with no BuildStream install needed at all: `bga analyze tests/fixtures/golden/mixed_task_kinds` (see the README's Quick Start).
 
 **Output:**
-By default, `bga` prints a human-readable summary to stdout, leading with a synthesized **Key Findings** block (confidence headline, the single largest wait-category opportunity, the top elements by blast radius/criticality probability when `--diagnostics` ran, and certified headroom in plain language) before the detailed sections:
+By default, `bga` prints a human-readable summary to stdout, leading with a synthesized **Key Findings** block (confidence headline, the single largest wait-category opportunity, the top elements by downstream reach/criticality probability when `--diagnostics` ran, and certified headroom in plain language) before the detailed sections:
 
 - **Confidence & Violations**: Overall confidence score, any failed hard gates, and a one-line summary per violation - previously only visible via `--format json`.
 - **Certified Floors**: $T_\infty$, Lower Bound ($LB$), Certified Headroom, and an Efficiency Score ($LB$ / **horizon**, 0.0-1.0 — the horizon is first-task-start to last-task-finish, *not* total duration, which also contains the untracked head and tail; on `tests/fixtures/golden/mixed_task_kinds` the two give 1.00 and 0.875) - measures scheduling efficiency of the observed work, not whether that work itself is minimal; see Critical Path for the latter. $LB$/Efficiency Score certify against this run's *recorded* resource capacities (`--builders`/`--fetchers`/`--pushers`), not real host CPU cores - a native build system's own internal parallelism (`--max-jobs`, e.g. `make -jN`) is a separate axis `bga` does not model here, and the two can genuinely compete for the same cores (see `docs/backlog/scenarios/UX-0009-builders-max-jobs-joint-optimization.md`'s real evidence). A one-line note to this effect always accompanies the Certified Floors block, naming this run's own real numbers when a `resource_oversubscription` violation was detected for it (see `docs/backlog/scenarios/UX-0012-capture-native-max-jobs-and-host-cores.md`). When the run declares its own CPU budget (`--cpu-budget` at extraction time, e.g. because a cgroup CPU quota isn't visible to raw host-core detection), that declared budget - not the detected host core count - governs this check (see `docs/backlog/scenarios/UX-0015-declared-cpu-budget-overrides-host-detection.md`).
@@ -936,7 +936,7 @@ never silently folded into an unestimated blast.
 | `mesh-graph` | info | most elements have zero slack **and some are off the critical path** — several chains of equal length, so a saving on one is capped by the next (`UX-475`) |
 | `graph-width` | info | how many dependency stages the graph has and how many elements its widest holds — the ceiling on concurrency the shape imposes, read from the dependencies alone and from no duration (`UX-478`) |
 | `chain-graph` | info | most elements have zero slack and all of them are on the critical path — one chain, so a saving on any of them is worth its own duration (`UX-475`) |
-| `blast-radius-reach` | medium | elements a change to which rebuilds something else, named with their downstream count. Published whatever the diagnosis says — a chain-bound build has a blast radius too (`UX-479`) |
+| `blast-radius-reach` | medium | elements a change to which rebuilds something else, named with how many it rebuilds. Published whatever the diagnosis says — a chain-bound build has a blast radius too (`UX-479`) |
 | `blast-radius-ranking` | varies | elements worth fixing first by downstream reach (needs `--diagnostics`) |
 | `slot-saving-ranking` | high | on a capacity-bound run, the elements worth most to shorten: each of the longest builds made instant and the run replayed at its own builders (`UX-2841`). It takes `blast-radius-ranking`'s place |
 | `blast-radius-structural` | info | elements whose reach is the graph's shape rather than a task — a base image, a toolchain, a stack. Reported, not ranked (`UX-258`) |
@@ -1095,7 +1095,7 @@ bga analyze RUN/ --diagnostics        # -d is the short form
 
 This computes:
 
-- **Blast Radius**: Number of downstream dependents for each element.
+- **Blast Radius**: Number of elements a change to each element rebuilds: those whose cache key it moves.
 - **Criticality Probability**: Likelihood an element appears on the critical path under duration variance.
 - **Wall-Clock Shares**: Attribution of wall-clock time to specific elements.
 
@@ -1395,6 +1395,10 @@ bga blast lib-a.bst                                           # an element
 bga blast gitlab.example.com/org/monorepo --no-cost           # structure only
 ```
 
+Rebuilt means the element's cache key moves (`UX-3414`): its key holds its
+build dependencies and their runtime closure, so a consumer that takes the
+target only at runtime waits on it and is not counted.
+
 The run defaults to `@last`. The target is resolved **url, then path,
 then element**, and the answer says which reading it used and which
 others also matched — a project can name an element after a directory,
@@ -1407,8 +1411,8 @@ table eliding long identities, which had reopened it).
 
 A **junction** — `junctions/x.bst`, its file `elements/junctions/x.bst`, or
 a nested `a.bst:b.bst` — is read before those three: every element behind
-its prefix is its source, so the answer is that set plus everything
-downstream, the most a bump rebuilds. A path inside a local junction's
+its prefix is its source, so the answer is that set plus every element
+whose key it moves, the most a bump rebuilds. A path inside a local junction's
 checkout is read as the identity the inventory stores for it
 (`junctions/x.bst:files/src`), never as "rebuilds nothing" (`UX-1321`).
 A top-level element whose name a junction also ships gets one line
@@ -2384,7 +2388,7 @@ report.
 - **Efficiency Score and Dispatch Occupancy** — deliberately two numbers, because one cannot do the job. **Efficiency Score** asks *"did the scheduler pack this graph well?"*, and everything it is built from comes from the graph this run actually had — so a build whose independent elements were accidentally chained scores a perfect 1.00, correctly and uselessly. **Dispatch Occupancy** asks *"how much of the available slot-time did the run actually use?"* and never consults the graph, so serializing work that could have run concurrently pushes it down. Read them together: a high score with low occupancy means the scheduler did fine and the *graph* is the problem. (Real measured pair: three one-line fixes made a build 30.5% faster while Efficiency Score fell 1.00 → 0.83 and Dispatch Occupancy rose 27.8% → 63.0%. See [`UX-27`](../backlog/scenarios/UX-0027-efficiency-score-certifies-the-graph-it-was-given.md).)
 - **Where the time is** — on a build the chain constrains, the headline is one table: each heavy element's duration, its share of the critical path, and what fixing it would actually recover. The rows are ordered by duration because that is what "where is the time" means; the fix order is named separately, because on a dense graph the two disagree.
 - **What to do after that** — the next few fixes projected from the same capture: what the build drops to after each, whether the recommended set's savings *add*, and which heavy elements sit off the critical path worth nothing to fix today. Without it, finding the second thing to fix costs another full build. ([`UX-74`](../backlog/scenarios/UX-0074-one-capture-one-finding.md))
-- **Elements Most Worth Optimizing First** — on a build the *graph* constrains rather than the chain, this ranks by blast radius instead: fixing a slow element near the root helps every downstream element too. Where slots set the wall, the elements worth most to shorten are named instead, each by a replay at the run's own builders (`UX-2841`).
+- **Elements Most Worth Optimizing First** — on a build the *graph* constrains rather than the chain, this ranks by downstream reach instead: fixing a slow element near the root helps every downstream element too. Where slots set the wall, the elements worth most to shorten are named instead, each by a replay at the run's own builders (`UX-2841`).
 - **Biggest wait category / Attribution Breakdown** — where wall-clock time went, by category: execution, dependency wait, resource wait, scheduler wait, idle, retries, plus **untracked head and tail** (real wall-clock before the first task started and after the last one finished, which belongs to no task at all). All eight sum to exactly the total build time — nothing is hidden or double-counted, and the two untracked categories are why: on the quick-start fixture above, untracked tail is 12.5% of the build and is the *largest* non-execution category.
 - **Critical Path** — the chain that determines total build time, printed in full with each link's duration and share.
 - If a hard gate fails (e.g. `critical_path_coverage`), the violation names the specific missing element(s) and whether each is a structural element (`stack`/`import`/…) that never had a real compute task or a genuine gap worth investigating.

@@ -185,7 +185,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **817 keys** today, and
+its own nine buckets are not. The surface is **818 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -280,6 +280,7 @@ can look one up.
 | `fan_in`, `fan_out` | A row of `bottleneck.high_fanin_elements` and `high_fanout_elements`: dependencies this element names, and elements naming this one as a dependency. Degrees of the graph, never a transitive count — `blast_radius` is that. |
 | `rank`, `best_split`, `weighted_duration_us`, `wall_share`, `members` | A row of `bottleneck.serial_chains` (`UX-830`): every maximal non-branching run, ranked by summed duration, not the single `longest_serial_chain` exhibit above it. `best_split` is the member whose own duration is largest — splitting it shortens the chain most; `wall_share` is `weighted_duration_us` over the run's longest weighted path; `length` (shared with the fan-degree rows above) is the member count. |
 | `direct`, `direct_count`, `dependents`, `dependent_count`, `transitive_count`, `immediate_dominator` | A row of `elements.fan_in` (`UX-681`): the dependencies this element names, everything those pull in behind them, and the nearest element every path from a root passes through — the rebuild it waits on, which is not the same as a dependency. `direct` is every one of those dependencies by name, the 40 earliest in graph order first (`UX-829`, uncapped since `UX-1214`); excluded from the elements table by construction (arrays don't flatten into a row) and drawn on the element card instead, its first 40. `direct_count` is that list's length, and the degree `bottleneck.high_fanin_elements` ranks the top five of; whether those edges were read is `element_join.dependency_read_share`. `dependents` and `dependent_count` are the mirror (`UX-1187`): the elements that name this one, capped at 40 the same way, and their count — the card's Blocks list. |
+| `rebuild_count` | In `elements`, and in each row of `elements.blast_radius` (`UX-3414`): the elements whose cache key a change to this one moves, itself not counted. `downstream_count` beside it is what waits on it, over every dependency, so a runtime-only consumer is in that one alone. |
 | `risk_score`, `is_foundation` | A row of `elements.blast_radius`, beside `downstream_count` and `weighted_duration_us` above: `risk_score` is downstream work weighted by duration, a ranking comparable within a run and not across; `is_foundation` (shared with the `fan_in` row above) is whether the project declared this element foundation — excluded from the ranking on that declaration, not a kind guess. |
 | `probability`, `slack_us` | A row of `elements.criticality_probability`: how often this element lands on the critical path under the run's own perturbation — 1.0 is always — and how long it could have been delayed before it would, zero meaning it is already on the chain. |
 | `median_us`, `p75_us`, `p95_us`, `coefficient_of_variation`, `high_variability` | A row of `elements.duration_variability`, beside `mean_us`, `samples` and `host_class`: how steady this element's duration is across the store's earlier runs on the same host class — the middle of the series, the slow side at three runs in four and at the slow end, the spread over the mean (Part 29), and whether that spread crosses the threshold the ranking warning applies at. |
@@ -309,7 +310,7 @@ can look one up.
 | `plane1_only_with_impact`, `undeclared_plane2_elements` | In `element_join_coverage`, elements only one plane saw that still carry a published finding, and elements Plane 2 measured that BuildStream's own manifest never declared. |
 | `aggregating_dependencies` | The Plane 2 half of an `element_join` row (`correlate/v2`'s `ElementJoin`): dependencies this element's own redundancy folded together. |
 | `recommended_deferrals` | In `deferrability`, elements a later build could safely postpone — a subset of elements, no cap. |
-| `graph_elements`, `build_us`, `assembling`, `bump_blast_elements` | In `by_junction` (`UX-1327`): the graph's element count, and in a row the BUILD tasks' summed time (work, not wall clock), the elements of a kind that assembles beside `building`, and what bumping that junction rebuilds - every element behind the prefix, nested ones too, plus their downstream closure; `null` for the top project. `built` is an element with a BUILD task in this run, `cached` one without. |
+| `graph_elements`, `build_us`, `assembling`, `bump_blast_elements` | In `by_junction` (`UX-1327`): the graph's element count, and in a row the BUILD tasks' summed time (work, not wall clock), the elements of a kind that assembles beside `building`, and what bumping that junction rebuilds - every element behind the prefix, nested ones too, plus every element whose key those move; `null` for the top project. `built` is an element with a BUILD task in this run, `cached` one without. |
 | `staged_at` | In a `resource_blast.rows` entry, the elements the shared resource was staged at, beside `direct_elements` and `blast_elements` — no run-scaled cap. |
 
 `compare/v2`:
@@ -340,7 +341,7 @@ can look one up.
 | `also_matched` | The other readings that would also have matched, so a deterministic pick is not a silent one. |
 | `keying` | How the matched resource is keyed (`url`, `ref`, …) when the target resolved as a repository. |
 | `direct_elements`, `direct_count` | The elements that depend on the target directly. The first hop only. |
-| `blast_elements`, `blast_count` | Everything a change here rebuilds, transitively — the number that makes a small element expensive to touch. |
+| `blast_elements`, `blast_count` | Everything a change here rebuilds (every cache key it moves), transitively — the number that makes a small element expensive to touch. |
 | `building_count`, `assembling_count` | That closure split: the ones doing real build work, and the ones that only gather what is below them. |
 | `upstream_building_count` | Beside that split, the other direction (`UX-1578`): the elements below the target that do real build work, each a trigger to rebuild it; stacks and the other assembling kinds are not counted. |
 | `by_element_kind` | The same closure counted by BuildStream element kind. |

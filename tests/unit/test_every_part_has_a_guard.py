@@ -55,6 +55,9 @@ ANALYSIS_ADDITIONS = {
     "structural",
     "built_uids",
     "upstream_exposure",
+    # UX-3414: what the findings rank by and the payload does not repeat.
+    "downstream_ranking",
+    "rebuild_distribution",
     "run_id",
     "run_instance",
     "memory_envelope",

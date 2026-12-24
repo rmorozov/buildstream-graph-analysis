@@ -122,7 +122,7 @@ def _attach_resource_blast(run_dir, analyzer, result) -> None:
     simply has none, and the section is absent rather than empty.
     """
     from bga import sources as sources_module
-    from bga.graph.edg import compute_reachability
+    from bga.graph.edg import compute_rekeyed
 
     inventory = sources_module.load_inventory(Path(run_dir) / 'sources.json')
     if not inventory:
@@ -130,7 +130,7 @@ def _attach_resource_blast(run_dir, analyzer, result) -> None:
     graph = getattr(analyzer, 'graph', None)
     if graph is None:
         return
-    downstream, _upstream = compute_reachability(graph)
+    rekeyed = compute_rekeyed(graph)
     element_kinds = {e.uid: (e.element_kind or 'unknown') for e in graph.elements}
     # UX-53's single per-element duration definition. Summed across a
     # blast set this is *work*, not wall clock - the report says so
@@ -139,7 +139,7 @@ def _attach_resource_blast(run_dir, analyzer, result) -> None:
     from bga.graph.edg import compute_element_durations
 
     durations = compute_element_durations(getattr(analyzer, 'normalized_tasks', []) or [])
-    rows = sources_module.resource_blast(inventory, downstream, element_kinds, durations)
+    rows = sources_module.resource_blast(inventory, rekeyed, element_kinds, durations)
     sources_module.mark_build_only_reach(rows, sources_module.build_only_elements(graph.dependencies))
     result.resource_blast = {
         'rows': rows,

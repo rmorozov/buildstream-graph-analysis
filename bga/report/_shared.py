@@ -20,6 +20,7 @@ GRAPH_SIGNAL_KEYS = frozenset(
         'critical_path',
         'critical_path_detail',
         'downstream_count',
+        'rebuild_count',
         'slack',
         'unweighted_depth',
     }

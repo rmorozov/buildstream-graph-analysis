@@ -503,12 +503,12 @@ function investigationRelations(payload, uid) {
     rows.push({ label: "Blocks", path: `elements.fan_in[${uid}].dependent_count`,
                 raw: blocks, text: plural(blocks, "element") });
   }
-  const downstream = resolvePath(
-    payload, `elements.blast_radius[${uid}].downstream_count`);
-  if (typeof downstream === "number") {
+  const rebuilds = resolvePath(
+    payload, `elements.blast_radius[${uid}].rebuild_count`);
+  if (rebuilds) {  // UX-3414: an element that rebuilds nothing gets no row
     rows.push({ label: "Rebuilds if changed",
-                path: `elements.blast_radius[${uid}].downstream_count`,
-                raw: downstream, text: plural(downstream, "element") });
+                path: `elements.blast_radius[${uid}].rebuild_count`,
+                raw: rebuilds, text: plural(rebuilds, "element") });
   }
   return rows;
 }

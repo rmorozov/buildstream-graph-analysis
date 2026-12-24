@@ -1967,6 +1967,16 @@ and reads the `Part 33.1's line` column against 33.1's own fenced
 blocks, so a seventh gate cannot arrive unnamed and a row cannot outlive
 the gate it names.
 
+### 32.7.6 Part 25's blast radius counts what a change re-keys (`UX-3414`)
+
+Part 25 computes `reachable_downstream_count` by reverse reachability
+over every edge. An element's cache key holds its build dependencies and
+their runtime closure, so a consumer that takes it only at runtime is
+reached and not rebuilt. Every published rebuild count is
+`compute_rekeyed`'s; reachability over every edge stays where the
+question is what waits on an element (leaf, choke point, serialization
+point). `tests/unit/test_a_blast_is_what_the_cache_keys_say.py` holds it.
+
 ---
 
 # Part 33 — Reconciliation and Confidence

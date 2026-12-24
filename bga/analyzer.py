@@ -323,7 +323,8 @@ def _blast_signals(diag_result, kind_by_uid: dict, foundation: frozenset = froze
         out['blast_radius'] = {
             br.element_uid: {
                 'downstream_count': br.downstream_count,
-                'weighted_duration_us': br.downstream_weighted_duration_us,
+                'rebuild_count': br.rebuild_count,
+                'weighted_duration_us': br.rebuild_weighted_duration_us,
                 'is_leaf': br.is_leaf,
                 'risk_score': br.risk_score,
                 # P4-12 Direction 1/2 (non-spec, additive, presentation
@@ -337,7 +338,9 @@ def _blast_signals(diag_result, kind_by_uid: dict, foundation: frozenset = froze
             }
             for br in diag_result.blast_radius
         }
-        out['top_blast_radius'] = [br.element_uid for br in diag_result.top_blast_radius_elements[:5]]
+        rebuilding = diag_result.top_blast_radius_elements[:5]  # UX-3414: none where no change rebuilds another
+        if rebuilding:
+            out['top_blast_radius'] = [br.element_uid for br in rebuilding]
         # UX-259: the shape the counts come from. `753 downstream`
         # is p99.9 in a graph of 1,202 and unremarkable in one of
         # forty thousand, and the *number* is what travels into a
@@ -355,11 +358,12 @@ def _blast_signals(diag_result, kind_by_uid: dict, foundation: frozenset = froze
         # UX-173: which order the ranking above is in, published
         # rather than inferable - "ranked by cost" and "ranked by
         # count because nothing was measured" are different claims.
-        out['blast_radius_ranked_by'] = (
-            'measured-rebuild-time'
-            if any(br.downstream_weighted_duration_us for br in diag_result.blast_radius)
-            else 'element-count'
-        )
+        if rebuilding:
+            out['blast_radius_ranked_by'] = (
+                'measured-rebuild-time'
+                if any(br.rebuild_weighted_duration_us for br in rebuilding)
+                else 'element-count'
+            )
     return out
 
 
@@ -1660,6 +1664,7 @@ class BuildEfficiencyAnalyzer:
                 # truthful names remain.
                 'critical_path_detail': self._build_critical_path_detail(graph_analysis['critical_path']),
                 'downstream_count': graph_analysis['downstream_count'],
+                'rebuild_count': {u: graph_analysis['rekeyed'].count(u) for u in graph_analysis['downstream_count']},
                 'slack': graph_analysis['slack'],
                 # UX-70: is this build a chain or a mesh? The share of
                 # elements with zero slack decides whether "optimize the
@@ -1790,6 +1795,7 @@ class BuildEfficiencyAnalyzer:
         if 'diagnostics' in stages:
             with progress.ticker("analyzing: diagnostics") as tick:
                 result.signals.update(self._compute_diagnostics(occupancy_stats, graph_analysis))
+                self._keep_rankings(result)
                 tick.step()
 
         # Structural Analysis (M6)
@@ -2273,6 +2279,14 @@ class BuildEfficiencyAnalyzer:
         self._utilization_result = util_result
 
         return util_result.to_dict()
+
+    def _keep_rankings(self, result) -> None:
+        """UX-3414: what the findings rank by and the payload does not repeat."""
+        found = getattr(self, '_diagnostics_result', None)
+        if found is None:  # nothing was diagnosed, so nothing to rank
+            return
+        result.downstream_ranking = [br.element_uid for br in found.top_downstream_elements[:5]]
+        result.rebuild_distribution = blast_radius_distribution([br.rebuild_count for br in found.blast_radius])
 
     def _compute_diagnostics(self, occupancy_stats: dict, graph_analysis: dict) -> dict:
         """

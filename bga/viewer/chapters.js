@@ -161,11 +161,12 @@ export const CHAPTERS = [
     // The widest change this graph can absorb, from `elements.blast_radius`
     // - the population the chapter's own first table ranks.
     answer(payload) {
-      const worst = largest(payload?.elements?.blast_radius, "downstream_count");
+      const worst = largest(payload?.elements?.blast_radius, "rebuild_count");
       if (!worst) return null;
+      if (!worst.value) return "No element's change rebuilds another.";  // UX-3414
       const cost = worst.row?.weighted_duration_us;
       return `A change to ${worst.key} rebuilds `
-        + `${quantity(worst.value, "count")} elements`
+        + `${quantity(worst.value, "count")} element${worst.value === 1 ? "" : "s"}`
         + (typeof cost === "number" ? ` (${duration(cost)} of work)` : "")
         + " — the widest here.";
     },

@@ -383,7 +383,7 @@ def _plane1_view(analysis: dict) -> tuple[dict[str, dict], str]:
     # the note on `on_critical_path` above.
     blast = (analysis.get("elements") or {}).get("blast_radius") or {}
     for element, value in blast.items():
-        count = value.get("downstream_count") if isinstance(value, dict) else value
+        count = value.get("rebuild_count") if isinstance(value, dict) else value
         if count is not None:
             view.setdefault(element, {})["blast_radius"] = count
 
@@ -3192,7 +3192,7 @@ def _scale_of(cache_logs: Optional[dict], native_report: dict) -> dict:
 def expected_rebuild_cost(analysis: dict, cache_logs: Optional[dict]) -> list[dict]:
     """UX-682: frequency x weighted blast, ranked - the number neither
     factor alone can say. `weighted_duration_us` (`bga/analyzer.py:293-312`)
-    is the weighted blast; `downstream_count` the unweighted, carried
+    is the weighted blast; `rebuild_count` the unweighted, carried
     through as `blast_count`.
 
     UX-683: a declared-foundation element's cost is real and published
@@ -3216,7 +3216,7 @@ def expected_rebuild_cost(analysis: dict, cache_logs: Optional[dict]) -> list[di
                 'rebuilds': rebuilds,
                 'weighted_blast_us': weighted_blast_us,
                 'expected_cost_us': rebuilds * weighted_blast_us,
-                'blast_count': blast_entry.get('downstream_count') or 0,
+                'blast_count': blast_entry.get('rebuild_count') or 0,
                 'is_foundation': bool(blast_entry.get('is_foundation')),
             }
         )
@@ -3224,11 +3224,8 @@ def expected_rebuild_cost(analysis: dict, cache_logs: Optional[dict]) -> list[di
 
 
 def _successors_of(dependencies) -> dict:
-    """Every element's direct dependents, unfiltered by dependency type -
-    `bga/blast.py`'s `_by_depth` adjacency, rebuilt here from the flat
-    edge list `find_granularity_findings` already receives, since a
-    change's blast does not care whether the edge that carries it is
-    build-time or runtime.
+    """Every element's direct dependents over every edge, for the height of the
+    chain below it: what waits on it, not what its change rebuilds (`UX-3414`).
     """
     successors: dict = {}
     for dependency in dependencies or []:

@@ -7,14 +7,15 @@ Run on 2026-12-23 on `claude/project-thread-8bja2g` and the lanes' own branches,
 closed        UX-3080 (the doctor's gate is written while the doctor starts), UX-3085 (a slow
               daemon stop no longer refuses the export)
 filed         UX-3080, UX-3081, UX-3082, UX-3083 (a Low, second sighting of its file and class),
-              UX-3084, UX-3085, UX-3086, UX-3087, UX-3088 (a Low, second sighting), UX-2965 (lane S)
+              UX-3084, UX-3085, UX-3086, UX-3087, UX-3088 (a Low, second sighting),
+              UX-3089, UX-2965 (lane S)
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
 ## The reading
 
-Merged, each at the head its CI and Codex had read: 488, 491, 485, 484, 497, 495, 498, 493, 489, 501, 494, 496 and 503.
-484, 485, 489, 491, 496 and 497 had Ruslan's yes. 485's one red was `UX-3080`; the job passed on a second run of the same head. 485, 491, 484 and 489's head of that
+Merged, each at the head its CI and Codex had read: 488, 491, 485, 484, 497, 495, 498, 493, 489, 501, 494, 496, 503, 500 and 502.
+484, 485, 489, 491, 496, 497, 500 and 502 had Ruslan's yes. 485's one red was `UX-3080`; the job passed on a second run of the same head. 485, 491, 484 and 489's head of that
 hour were joined here first: the 17 test files they touch passed.
 
 Reds of the evening, none a fault of the merged code: two signal tests that measured their own clock (501); `UX-3085`, an allowlist

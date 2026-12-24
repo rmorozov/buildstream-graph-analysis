@@ -1273,18 +1273,14 @@ def _upper_bound(joined: ElementJoin, cores, wall_us) -> str:
     )
 
 
-def _printed_us(us) -> int:
-    """`us` as `qty.duration` prints it, so that printed figures subtract."""
-    return qty.as_us(qty.duration(us))
-
-
-def _said_us(us) -> str:
-    """`qty.duration`, in a finer unit where its own would round the figure."""
-    if _printed_us(us) == us:
-        return qty.duration(us)
-    if us % 6_000_000 == 0:
-        return f"{us / 60e6:.1f} min"
-    return f"{us / 1e6:.1f} s" if us % 100_000 == 0 else f"{us // 1000} ms"
+def _floor_figures(total_us, lb_cpu_us, most_us) -> list[str]:
+    """The build, its CPU floor and the room between, in the first unit where the printed three subtract, near `most_us`."""
+    for said in (qty.duration, lambda us: f"{us / 1e6:.1f} s", lambda us: f"{us / 1000:.0f} ms"):
+        printed = [said(total_us), said(lb_cpu_us)]
+        room = qty.as_us(printed[0]) - qty.as_us(printed[1])
+        if abs(room - most_us) <= most_us * 0.05 and qty.as_us(said(room)) == room:
+            break
+    return [*printed, said(room)]
 
 
 def enforced_floor(cpu_floor: dict, native_report, run_context, cores_busy) -> tuple:
@@ -1298,25 +1294,26 @@ def enforced_floor(cpu_floor: dict, native_report, run_context, cores_busy) -> t
 
 
 def above_floor_us(total_us, lb_cpu_us) -> Optional[int]:
-    """UX-3418: the printed build less the printed floor, 0 where the floor fills it; None with no floor."""
+    """UX-3418: the build less its floor, 0 where that prints as `0.0%` of the build; None with no floor."""
     if not total_us or lb_cpu_us is None:
         return None
-    return max(_printed_us(total_us) - _printed_us(lb_cpu_us), 0)
+    return total_us - lb_cpu_us if total_us - lb_cpu_us >= total_us * 0.0005 else 0
 
 
 def _capped_worth(text: str, joined: ElementJoin, total_us, lb_cpu_us, cores) -> Optional[tuple]:
     """`(text, sentence)` with the build's figure held at the CPU floor; None where the floor allows the worth."""
     most = above_floor_us(total_us, lb_cpu_us)
     share = joined.saving_share
-    if most is None or share is None or _printed_us(joined.potential_saving_us) <= most:
+    if most is None or share is None or joined.potential_saving_us <= most:
         return None
     said = f"fixing it is worth {qty.duration(joined.potential_saving_us)} ({qty.share(share)} of the build)"
     if said not in text:  # a slot-ranked run prices the path, not the build
         return None
-    capped = f"fixing it is worth at most {_said_us(most)} ({qty.share(most / total_us)} of the build)"
+    build, floor, room = _floor_figures(total_us, lb_cpu_us, most)
+    capped = f"fixing it is worth at most {room} ({qty.share(most / total_us)} of the build)"
     why = (
-        f". No wider build saves more than {_said_us(most)}: the build took {qty.duration(total_us)} and its "
-        f"measured CPU alone holds {_count(cores, 'core')} for {qty.duration(lb_cpu_us)}; {joined.element} taking "
+        f". No wider build saves more than {room}: the build took {build} and its "
+        f"measured CPU alone holds {_count(cores, 'core')} for {floor}; {joined.element} taking "
         f"no time would save {qty.duration(joined.potential_saving_us)}"
     )
     return text.replace(said, capped, 1), why

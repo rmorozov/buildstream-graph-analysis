@@ -61,7 +61,8 @@ measured CPU alone holds 4 cores for 12.4 s; engine.bst taking no time would sav
 already use the cores, 3.38 of 4 busy over this run, so a wider build shares them
 ```
 
-The cap is the printed build less the printed floor, so the three figures subtract. A floor that fills the build
+The cap is the build less the floor, printed in a unit where the three figures subtract: Codex found that 5,470 s and
+5,435 s both print `1 h 31 min`, and the 35 s between them read as a full build. A floor that fills the build
 (`-j1` step, the RESOURCE WAIT hint, the capacity card's step and pin fix):
 
 ```text
@@ -80,7 +81,7 @@ engine.bst asked its native build for -j1; the other elements already use the co
 Run `20261224T092707Z` (idle host): the step is byte-identical. `analyze` and `whatif --element engine.bst` still
 say 7.0 s, the element taking no time.
 
-**Mutations** (guard: 15 tests):
+**Mutations** (guard: 17 tests):
 
 | mutation | red |
 |---|---|
@@ -89,7 +90,8 @@ say 7.0 s, the element taking no time.
 | cap dropped in `findings._capacity_fixes` | 1 failed |
 | the at-floor branch dropped / its `notparallel` text kept | 3 failed each |
 | an unenforced budget kept | 1 failed |
-| the cap not rounded as printed | 1 failed |
+| the cap taken from the rounded figures | 1 failed |
+| the unit not held near the room / not checked to subtract | 2 failed / 1 failed |
 | the pin called free in the card's detail | 2 failed |
 | the card steps to `notparallel` at the floor | 1 failed |
 | the hint's floor branch dropped | 1 failed |

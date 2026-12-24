@@ -63,7 +63,7 @@ The committed simulation is `tests/unit/test_the_range_holds_its_false_share_in_
 The advisor, asked by Ruslan, said merge after two text fixes, both made: the changelog says which figures a script sees shrink,
 and `cli.md` says that a gate fails unchanged builds on a slower host. It found the width of the range right (three standard
 errors) and filed what the range does not solve as UX-3424 and UX-3425. Codex found a division by a zero ratio and a sentence that
-read only the elements with a task; both are fixed.
+read only the elements with a task, then a CPU bound taken from rounded minutes; all three are fixed.
 
 ## Breaker Lows
 

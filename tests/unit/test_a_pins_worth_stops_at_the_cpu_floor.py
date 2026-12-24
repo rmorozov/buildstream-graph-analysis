@@ -1,12 +1,14 @@
 """UX-3418: what removing `notparallel` is worth to the build stops at the build's time above its CPU floor."""
 
+import random
 import re
 from types import SimpleNamespace
 
 import pytest
 
 from bga import findings
-from bga.correlate import correlate
+from bga import shown as qty
+from bga.correlate import _floor_figures, above_floor_us, correlate
 from bga.report import text as report_text
 
 S = 1_000_000
@@ -96,6 +98,26 @@ def test_the_figures_printed_subtract():
     text = _pinned(cpu_s=49.6, total_s=17.15, worth_s=7)["text"]  # 17.15 s prints "17.1 s", the floor "12.4 s"
     said = re.search(r"worth at most ([\d.]+) s .* the build took ([\d.]+) s .* 4 cores for ([\d.]+) s", text)
     assert round(float(said[2]) - float(said[3]), 1) == float(said[1])
+
+
+def test_a_long_build_keeps_the_room_that_its_minutes_round_away():
+    """Codex on PR 531: 5,470 s and 5,435 s both print `1 h 31 min`."""
+    text = _pinned(cpu_s=5435 * 4, total_s=5470, worth_s=600)["text"]
+    assert "worth at most 35.0 s (0.6% of the build)" in text and "notparallel" in text
+    assert "the build took 5470.0 s" in text and "4 cores for 5435.0 s" in text
+    assert "at most 25.0 s" in _pinned(cpu_s=5410 * 4, total_s=5435, worth_s=600)["text"]
+
+
+def test_the_figures_subtract_and_stay_near_the_room_for_any_length():
+    draw = random.Random(3418)
+    for _ in range(3000):
+        total = round(10 ** draw.uniform(4.5, 11))
+        floor = total - round(total * 10 ** draw.uniform(-3.2, -0.01))
+        most = above_floor_us(total, floor)
+        if most:
+            build, cpu, room = (qty.as_us(said) for said in _floor_figures(total, floor, most))
+            assert build - cpu == room, (total, floor)
+            assert abs(room - most) <= max(most * 0.05, 1000), (total, floor)
 
 
 def _capacity(lb_cpu_us, worth_s=7, total_s=17):

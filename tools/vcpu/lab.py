@@ -752,6 +752,23 @@ def clean_out(root: pathlib.Path) -> list:
     return out
 
 
+CONTROL_S = 5.0
+
+
+class Silent(Refused):
+    """The meter did not answer a control line in time."""
+
+
+def _state(pid) -> str:
+    """`state S, 1.25 s of CPU`: a meter that waited for a core differs from one that worked or was stopped."""
+    try:
+        with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as handle:
+            f = handle.read().rpartition(")")[2].split()
+        return f"state {f[0]}, {(int(f[11]) + int(f[12])) / os.sysconf('SC_CLK_TCK'):.2f} s of CPU"
+    except (OSError, ValueError, IndexError):
+        return "gone"
+
+
 class Meter:
     """One accountant process, born in `cgroup` when given; its manifest is read only from the Popen pid, nonce new."""
 
@@ -814,9 +831,18 @@ class Meter:
         self.nonces.add(found["nonce"])
         self.manifest = found
 
-    def control(self, line: str, timeout: float = 5.0) -> str:
+    def control(self, line: str, timeout: float = CONTROL_S) -> str:
         if not self.manifest:
             raise Refused("the meter has no manifest")
+        before = _state(self.pid)
+        try:
+            return self._ask(line, timeout)
+        except TimeoutError:
+            raise Silent(
+                f"{line.split()[0]}: the meter gave no answer in {timeout:g} s; {before}, then {_state(self.pid)}"
+            ) from None
+
+    def _ask(self, line: str, timeout: float) -> str:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
             sock.settimeout(timeout)
             sock.connect(self.manifest["control"])
@@ -854,6 +880,7 @@ class Driver:
         self.quiet_wait, self.quiet_t = quiet_wait, quiet_t
         self.meter: Optional[Meter] = None
         self.unreaped: list = []
+        self.uncleared = False  # a silent meter may still hold the last run's listener
 
     def adopt(self, meter: Meter) -> None:
         self.meter = meter
@@ -882,6 +909,9 @@ class Driver:
             raise Refused(
                 f"mark {label}: host not quiet (T's 1 s mean stayed >= {self.quiet_t} for {self.quiet_wait} s)"
             )
+        if self.uncleared:
+            self.drop_listeners()
+            self.uncleared = False
         answer = self.live.control(f"mark {label}")
         if answer != "ok":
             raise Refused(f"mark {label}: the meter says {answer!r}")
@@ -894,6 +924,15 @@ class Driver:
                 return dropped
             self.live.control(f"drop {answer[2]}")
         raise Refused("listeners survive `drop`")
+
+    def unheard(self) -> Optional[Silent]:
+        """`drop_listeners`, its silence returned: the run is refused once its cgroup is dead."""
+        try:
+            self.drop_listeners()
+        except Silent as why:
+            self.uncleared = True
+            return why
+        return None
 
     def close(self) -> None:
         if self.meter:
@@ -1142,10 +1181,16 @@ class Lab:
             self.driver.mark(out["id"])
         except Refused as why:
             return {**out, "verdict": "refused", "refused": ["mark"], "why": str(why), "reap_count": 0}
-        sampler, seen, code, gone = self.capture(s, meter, project, paths, run_dir)
+        try:
+            ran = self.capture(s, meter, project, paths, run_dir)
+        except Silent as why:
+            ran = None
+            out.update(verdict="refused", refused=["meter"], why=str(why), reap_count=0)
         with critical():
             out["cache"] = rmtree(run_dir / "cache")  # the cgroup is dead: no casd writes into it now
-        out.update(self.judge(s, meter, paths, out["id"], (sampler, seen, code, gone)))
+        if ran is None:
+            return out
+        out.update(self.judge(s, meter, paths, out["id"], ran))
         return out
 
     def capture(self, s, meter, project, paths, run_dir):
@@ -1156,8 +1201,7 @@ class Lab:
         cg = self.new_run()
         sampler, short, proc = Sampler(cg), None, None
         if s["route"] == "dtlto":
-            short = tempfile.mkdtemp(prefix="d-", dir=self.ctl)
-            meter.control(f"listen {short} {meter.manifest['nonce']}")
+            short = self.listen(meter, cg)
             argv = self.dtlto_argv(s, os.path.join(short, "vcpu.sock"))
         else:
             argv = self.capture_argv(s, meter, project, paths)
@@ -1183,15 +1227,29 @@ class Lab:
                     self.end_run(cg, proc)
                 raise
         sampler.stop()
-        self.driver.drop_listeners()
+        silent = self.driver.unheard()
         self._step("procs_listed")
         gone = [(p, _comm(p)) for p in runcg.members(cg)]
         self.end_run(cg, proc)
         if short:
             shutil.rmtree(short, ignore_errors=True)
+        if silent:
+            raise silent
         if stalled:
             code = f"stalled: outlived by {[p for p, _ in gone] + self.driver.unreaped}"
         return sampler, seen, code, gone
+
+    def listen(self, meter, cg) -> str:
+        """The meter's listener for a run with no `bga capture` of its own to ask for one: its short directory."""
+        short = tempfile.mkdtemp(prefix="d-", dir=self.ctl)
+        try:
+            meter.control(f"listen {short} {meter.manifest['nonce']}")
+        except Silent:
+            self.driver.uncleared = True
+            self.end_run(cg, None)
+            shutil.rmtree(short, ignore_errors=True)
+            raise
+        return short
 
     def kill_bst(self, cg, proc, s) -> None:
         """SIGKILL the run's bst `kill_s` seconds after a cc1 first runs under it (CI's UX-2220 step); `landed` says it hit."""

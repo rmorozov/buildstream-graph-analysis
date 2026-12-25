@@ -132,6 +132,9 @@ later, and `make MAKEFLAGS=-j1` stopped a make before 4.4. A `$(MAKE) -jN` below
 beside it. The prebuilt wheel's gate no longer crashes programs in a musl sandbox such as Alpine's (`UX-2045`). A build whose token
 ledger is on a full disk says why its makes run one job at a time (`UX-1933`).
 
+When memory took tokens from the pool and kept it narrow for a second or more, the capture ends with one line saying for how long,
+how low, and beside which element's job (`UX-3040`); the report has it as `jobserver_pool.memory.narrowed`.
+
 A sandbox that joined the pool gets recc's `RECC_USE_JOBSERVER` empty (`UX-3181`): with a project's own `1`, recc gave its
 token back while `buildbox-casd` still compiled on the same host, 13 compilers on 4 slots. Outside the pool it is kept.
 `recc-compiled-elsewhere` no longer says those compiles are outside the jobserver, and its next step names

@@ -47,7 +47,7 @@ every `jobserver*` key `analyze/v7` publishes, built from inputs the
 tracer already had to read (the wrapper-policy probe reaches
 `bga.progress`; the raw log's pid/tool maps need the tracer's own
 stream parser) rather than re-read inside the package. The package
-imports stdlib and `tools/native_trace/bwrap_shim.py` only - never the
+imports the stdlib and itself only (`UX-1466`) - never the
 tracer, never `bga` - so a capture with `--jobserver off` publishes
 every key one with the mode on does, minus the ledger the mode itself
 writes, and the code can leave for a separate project of BuildStream

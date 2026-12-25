@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** review 42 (2026-12-01) | **Serves:** an operator writing a wrapper from the contract, and a session reading `CLAUDE.md` | **Topic:** docs | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open, no guard named yet
+**Guard:** `tests/unit/test_the_jobserver_package_stands_alone.py`
 
 ## Motivation
 
@@ -48,6 +48,10 @@ the counts hold, both medians moved.
 which rewrote the `tail/v1` row for `UX-1438`). The entry is the exception
 the log's own preface says every re-grounding round rewrites.
 
+## Decision
+
+Three of the four were put right by later rounds, so the import sentence is what is left.
+
 ## Required Fix
 
 Each sentence re-derived from its source and left dated: the trap section
@@ -66,3 +70,26 @@ A guard reads the trap section's order words against the line order of
 `trap bga_release EXIT` and the first `dd if=/dev/fd/9` in `_common.sh`;
 one reads the area doc's import sentence against the package's import
 lines. A trap moved after the read, or an import added, reddens them.
+
+## Outcome
+
+**What each of the four reads today**
+
+| sentence | state |
+|---|---|
+| the wrapper's trap | gone: `UX-1512` moved the tokens to `bga-token`, and the contract describes that (*The token helper*) |
+| the package's imports | was still wrong; now "the stdlib and itself only" |
+| the run figures in `CLAUDE.md` | hold: 241k and 223k, as `dev_process_bands.py --runs 623` prints |
+| the architecture log | its newest entry is 2026-12-24 |
+
+```text
+$ git grep -n "stdlib and" -- docs/design/areas/tools-native_trace.md
+main   imports stdlib and `tools/native_trace/bwrap_shim.py` only
+now    imports the stdlib and itself only (`UX-1466`)
+```
+
+The sentence is read beside the clause that scans the package's imports.
+
+**Mutation:** the old sentence put back: 1 failed.
+
+**Deviation from the Required Fix:** no guard on the trap section's order words, since neither the trap nor the section exists.

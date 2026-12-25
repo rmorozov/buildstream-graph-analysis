@@ -10,7 +10,7 @@ import pytest
 from tests.unit import test_overlapping_sandboxes_resolve_by_their_commands as overlap
 from tests.unit.test_two_sandboxes_of_one_pid_are_two_everywhere import ELEMENTS, ROOT, _capture, _commands, _nameless
 from tools import bst_native_build_tracer as tracer
-from tools.jobserver.ledger import report_block
+from tools.jobserver.ledger import _credit_held, report_block
 from tools.native_trace.bwrap_shim import commands_digest
 
 OWN = {element: element for element in ELEMENTS}
@@ -31,7 +31,9 @@ def _verdict_of(tmp_path, monkeypatch, trace, named, element_projects=None):
     with open(trace, "w") as out:
         out.write(text)
     monkeypatch.setattr(tracer, "read_declared_build_deps", lambda _dir, names: {name: ["dep.bst"] for name in names})
-    monkeypatch.setattr(tracer, "read_artifact_contents", lambda _dir, deps: {dep: {"/usr/none"} for dep in deps})
+    monkeypatch.setattr(
+        tracer, "read_artifact_contents", lambda _dir, deps: {dep: {f"/usr/none{n}" for n in range(9)} for dep in deps}
+    )
     monkeypatch.setattr(tracer, "read_element_kinds", lambda _dir: {})
     monkeypatch.setattr(tracer, "discover_element_names", lambda _dir: [])
     named |= {"project_dir": str(tmp_path), "element_projects": element_projects}
@@ -53,20 +55,21 @@ def _second(digest):
     return lambda n, row: {**row, "commands_digest": digest} if n == 1 else row
 
 
-def test_only_the_element_whose_sandbox_nothing_names_is_listed(tmp_path, monkeypatch):
-    """The others' logs are whole and hold no such command, so it is not theirs."""
-    judged, uncovered = _verdict(tmp_path, monkeypatch, change=_second("0" * 64))
-    assert judged == {"a.bst", "c.bst"} and set(uncovered) - {ROOT} == {"b.bst"}
-    assert "the same process id" in uncovered["b.bst"]
-
-
-@pytest.mark.parametrize("digest, cut", ((None, ()), ("0" * 64, ("a.bst",))), ids=("no commands", "a log cut short"))
-def test_an_element_that_may_own_it_is_not_judged(tmp_path, monkeypatch, digest, cut):
-    """What a sandbox no one can name read must not come out as "never read" by the element it was."""
+def _cut_the_log_of(monkeypatch, cut):
     whole = overlap._element_log
     monkeypatch.setattr(overlap, "_element_log", lambda el, cmds: whole(el, cmds)[: -40 if el in cut else None])
+
+
+@pytest.mark.parametrize(
+    "digest, cut",
+    ((None, ()), ("0" * 64, ("a.bst", "b.bst", "c.bst")), ("0" * 64, ())),
+    ids=("no commands", "logs cut short", "in no log, and every log whole"),
+)
+def test_an_element_that_may_own_it_is_not_judged(tmp_path, monkeypatch, digest, cut):
+    """What a sandbox no one can name read must not come out as "never read" by the element it was."""
+    _cut_the_log_of(monkeypatch, cut)
     judged, uncovered = _verdict(tmp_path, monkeypatch, change=_second(digest))
-    assert judged == set()  # a log cut short may hold any other one's commands too
+    assert judged == set()
     assert "may have been this element's" in uncovered["a.bst"] and "b.bst" in uncovered
 
 
@@ -136,8 +139,9 @@ def test_a_named_element_whose_opens_are_lost_is_listed(tmp_path, monkeypatch):
         return reader
 
     monkeypatch.setattr(tracer, "read_opens", less_a)
+    _cut_the_log_of(monkeypatch, ("b.bst", "c.bst"))
     judged, uncovered = _verdict(tmp_path, monkeypatch, change=_second("0" * 64))
-    assert judged == {"c.bst"} and {"a.bst", "b.bst"} <= set(uncovered)
+    assert judged == set() and "no opened path is on record" in uncovered["a.bst"]
 
 
 @pytest.mark.parametrize("change", (_clockless, lambda n, row: row), ids=("no clock", "a clock"))
@@ -157,11 +161,11 @@ def _stamp(line) -> float:
     return float(found[1]) if found else 0.0
 
 
-def _tokens(tmp_path, count=3, decisions=None, acquires=(2, 3, 4), traced=3, **kwargs):
+def _tokens(tmp_path, count=3, decisions=None, acquires=(2, 3, 4), traced=3, shared=True, **kwargs):
     """The report's token table over a pool's ledger: `acquires[n]` acquires of `n + 1` tokens by the n-th sandbox's `make`."""
     tags = kwargs.get("tags") or {}
-    trace, named = _capture(tmp_path / "x", count, True, **kwargs)
-    if traced < 3:  # the later sandboxes left no record
+    trace, named = _capture(tmp_path / "x", count, shared, **kwargs)
+    if traced < count:  # the later sandboxes left no record
         rows = [json.loads(line) for line in open(named["invocation_log_path"])]
         kept = [line for line in open(trace) if _stamp(line) < rows[traced]["started_monotonic"]]
         with open(trace, "w") as out:
@@ -171,7 +175,8 @@ def _tokens(tmp_path, count=3, decisions=None, acquires=(2, 3, 4), traced=3, **k
     tool_pids, ends, pid_to_element = reads.finish()
     ledger, chosen = [], []
     for n, element in enumerate(ELEMENTS[:count]):
-        chosen.append({"pid": 7, "element": f"j.bst:{element}", "decision": "joined"})
+        chosen.append({"pid": 7 if shared else 7 + n, "element": f"j.bst:{element}", "decision": "joined"})
+        chosen[-1]["dir_tag"] = tags.get(element, ROOT)
         for at in range(acquires[n]):
             row = {"pid": 3, "inv": f"{n}", "element": tags.get(element, ROOT), "tool": "gcc", "tokens": n + 1}
             ledger += [{**row, "event": event, "t": 100.0 * n + at + late} for event, late in _HELD]
@@ -216,3 +221,27 @@ def test_a_pid_that_lacks_a_decision_row_credits_no_sandbox(tmp_path):
 
 def test_a_sandbox_that_left_no_record_may_hold_any_names_tokens(tmp_path):
     assert _tokens(tmp_path, 2, traced=1) == ({}, 5, 1)
+
+
+@pytest.mark.parametrize("traced", (1, 2))
+def test_a_name_two_sandboxes_had_credits_neither_whichever_left_a_record(tmp_path, traced):
+    """UX-3431: with a pid each, the shims' rows say how many sandboxes a name had."""
+    assert _tokens(tmp_path, 2, traced=traced, shared=False) == ({}, 5, 1)
+
+
+@pytest.mark.parametrize("traced, held", ((2, {"j.bst:a.bst": 1, "j.bst:b.bst": 2}), (1, {"j.bst:a.bst": 1})))
+def test_a_name_of_its_own_is_credited_when_its_sandbox_left_a_record(tmp_path, traced, held):
+    assert _tokens(tmp_path, 2, traced=traced, shared=False, tags=OWN) == (held, 0 if traced == 2 else 3, 2 - traced)
+
+
+@pytest.mark.parametrize("rows", (1, 2))
+def test_a_name_none_of_whose_sandboxes_left_a_record_is_withheld(rows):
+    decisions = [{"pid": 7 + n, "element": element, "dir_tag": ROOT} for n, element in enumerate(ELEMENTS[:rows])]
+    assert _credit_held({ROOT: {}}, {}, decisions) == ({}, 1)
+
+
+@pytest.mark.parametrize("key", ("dir_tag", "element"))
+def test_a_row_no_show_qualified_counts_by_the_shims_own_spelling(key):
+    """Without `bst show` a decision row has no `dir_tag`, and its `element` is the shim's."""
+    decisions = [{"pid": pid, "element": "a.bst", key: "a.bst"} for pid in (7, 8)]
+    assert _credit_held({"a.bst": {}}, {"a.bst": ["7"]}, decisions) == ({}, 1)

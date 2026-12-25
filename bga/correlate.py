@@ -1737,7 +1737,7 @@ def summarize_plane2_capacity(
         summary["host_physical_cores"] = host_physical_cores
     # UX-2630: host CPU the building elements' slots draw through `buildbox-fuse`, outside `cores_busy`.
     fuse_us = (cpu_time.get("sandbox_daemons") or {}).get("fuse_cpu_us")
-    if isinstance(fuse_us, (int, float)) and fuse_us and cores_busy is not None:
+    if isinstance(fuse_us, (int, float)) and fuse_us and wall_span and cores_busy is not None:
         summary["file_view_cores"] = fuse_us / 1e6 / wall_span
     return summary
 

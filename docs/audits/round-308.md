@@ -31,7 +31,8 @@ read on real builds ([off.txt](data/round-297-recc/farm/off.txt)).
 - **Breaker**, five passes: five Highs. A farm's fault was kept in the cache as the element's own; the other four were one question, when to let a
   finished compile end with no token. The rule let everyone go, then waited for ever under memory pressure, then beside another program, then added a job
   every 16 s for as long as long compiles ran. Now the wait doubles by each one let go, and every deadlock met ended.
-- **Verifier**, two passes: the owner's condition held; guards that stayed green under mutation, and a test file red under load, are fixed.
+- **Verifier**, three passes: the owner's condition held; guards that stayed green under mutation, a test file red under load, and a CI check that a build
+  lending nothing could pass are fixed.
 - **Not measured**: a farm on another machine, a speed-up (the farm's compilers shared these cores), and a host whose memory is really exhausted.
 
 ## Breaker Lows
@@ -51,4 +52,5 @@ read on real builds ([off.txt](data/round-297-recc/farm/off.txt)).
 | breaker | opus-5-6 | unknown | UX-3182 passes 3, 4, 5 | two Highs in the wait of a finished compile, then none | 2134k | 81 | 584 m | $14.11 |
 | verifier | opus-5-6 | unknown | UX-3182 | held the owner's condition; 18 of 22 of its mutations were green, all red now | 556k | 35 | 36.3 m | $3.78 |
 | verifier | opus-5-6 | unknown | UX-3182 second pass | HOLD: a new test file red 3 of 3 under load, fixed | 227k | 46 | 242.3 m | $2.41 |
+| verifier | sonnet-5-6 | unknown | UX-2278 | HOLD: its floor could be met with nothing lent, and nothing asked whether the farm failed; both fixed | 70k | 13 | 6.4 m | $0.37 |
 | session | opus-5-6 | unknown | UX-3182, UX-2278 | both closed; the last rule for a waiting compile is the session's | 676k | 104 | 846.4 m | $8.70 |

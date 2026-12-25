@@ -34,8 +34,8 @@ Files:     examples/19-recc-cache-only/farm.py (moved from docs/audits/data/roun
            tests/unit/test_the_new_jobserver_shapes_hold_their_property.py
 Size:      ~120
 Guard:     `farm-loans` holds only when `final` is balanced with loans 0 and extra 0; every `lent` has one `returned`
-           or `forgiven`; loans in use at once (lent.t to the closing row's t - waited_s) are over WIDTH and at most
-           N; lent <= the farm's actions; 1 to 2 x WIDTH compilers here, from farm.py's line. It also reads that ci.yml runs the step with N 24
+           or `forgiven`; loans in use at once (lent.t to the closing row's t - waited_s) are over 2 x WIDTH and at
+           most N; lent <= the farm's actions, some of them failed; 1 to 2 x WIDTH compilers here, from farm.py's line. It also reads that ci.yml runs the step with N 24
 Mutation:  each red: drop a `returned` row; balanced false; N+1 loans in use; one action fewer than lent; the step
            removed; no bound on the compilers here. End to end: every hand-back let go at once is red; RECC_USE_JOBSERVER renamed in token.c and the unit stand-in alike leaves the unit
            guards green and the step red with 0 lent
@@ -94,7 +94,7 @@ check ends a loan 50 ms early.
 
 No wall time is read. What can still move with the machine:
 
-- `most_in_use > nproc`: loans must pile up inside the farm's 1 s actions. The lowest margin read is 20 (24 over 4).
+- `most_in_use > 2 x nproc`: loans must pile up inside the farm's 1 s actions. The lowest margin read is 16 (24 over 2 x 4).
 - `most_in_use <= 24` reads one over if the lender is held more than 50 ms between its two clock reads.
 - `lent <= actions` has a lowest margin of 0 (earlier readings); it holds while every loan's action reaches the farm's runner.
 
@@ -105,20 +105,23 @@ OK farm-loans: lent=380 closed=380 paired=True actions=386 most_in_use=24 width=
 FAIL farm-loans: lent=0 closed=0 paired=True actions=386 most_in_use=0 width=4 n=24 final: balanced=True loans=0 extra=0
 ```
 
-It also exits 1 with the staged `recc` link removed (no farm action file) and with no `buildbox` beside `bst`.
+It also exits 1 with the staged `recc` link removed (no farm action) and with no `buildbox` beside `bst`.
 
 **Mutations.** On run 1's ledger, each exit 1: a `returned` row dropped (`paired=False`), `balanced` false, a 25th loan at the
-fullest instant (`most_in_use=25`), 381 actions under 382 lent. On the check and the step, against the guard's 48 tests:
+fullest instant (`most_in_use=25`), 381 actions under 382 lent. On the check and the step, against the guard's 49 tests:
 
 | mutation | red |
 |---|---|
 | loans not paired; `loans` not read; `extra` not read; no `actions` bound | 1 each |
 | `balanced` not read | 2 |
 | no N bound | 1 |
-| no WIDTH bound | 2 |
+| no 2 x WIDTH bound; no failed action asked for | 1 each |
 | no 50 ms allowance; a loan in use until the row that paid it; `forgiven` not a close | 1 each |
-| the step removed from `ci.yml`; the step at N 8 | 1 each |
+| the step removed from `ci.yml`; at N 8; its `pipefail`, its `rc` line or its time limit gone; `\|\| true` after the check | 1 each |
 | no bound on the compilers here; none seen taken as fine | 2 and 1 |
+
+**The verifier's hold.** The bound was WIDTH alone, which an arm that lends nothing can reach (5 of 4), and a farm that never failed passed. End to
+end in copies of the tree: no token ever lent reads `most_in_use=4`, a farm that never fails `failed=0`; both `FAIL`, two right arms after them `OK`.
 
 **Beside the Decision.** The step also requires the arm's `rc` 0, so a fallback that stops building reds it. `farm.py` is excused
 in the own-directory guard's `UNRUN`; `faults.py` imports it from its new place; a full stop after the Decision's Route line,

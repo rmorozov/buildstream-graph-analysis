@@ -9,4 +9,5 @@
 | 308 | breaker | opus-5-6 | UX-3182 passes 3, 4, 5 | 2134k | 81 | 584 m | $14.11 | two Highs in the wait of a finished compile, then none | a harness that starts CPU loops must stop them on every exit path |
 | 308 | verifier | opus-5-6 | UX-3182 | 556k | 35 | 36.3 m | $3.78 | held the owner's condition; 18 of 22 of its mutations were green, all red now | two hook tests fail only inside a linked worktree |
 | 308 | verifier | opus-5-6 | UX-3182 second pass | 227k | 46 | 242.3 m | $2.41 | HOLD: a new test file red 3 of 3 under load, fixed | 48.6 s for the file |
+| 308 | verifier | sonnet-5-6 | UX-2278 | 70k | 13 | 6.4 m | $0.37 | HOLD: its floor could be met with nothing lent, and nothing asked whether the farm failed; both fixed | two real arms only |
 | 308 | session | opus-5-6 | UX-3182, UX-2278 | 676k | 104 | 846.4 m | $8.70 | both closed; the last rule for a waiting compile is the session's | five designs of one wait |

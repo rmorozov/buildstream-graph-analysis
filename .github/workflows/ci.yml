@@ -2434,6 +2434,7 @@ jobs:
       - name: A stand-in farm fails mid-build and every loan closes (UX-2278)
         # Real recc lends its token, the farm fails from action 60 and the compiles fall back; `farm-loans` reads bga's
         # ledger beside the farm's own action file. No wall time is read; a missing recc or casd reds it.
+        timeout-minutes: 10
         run: |
           set -euo pipefail
           OUT=artifacts/19-recc-farm

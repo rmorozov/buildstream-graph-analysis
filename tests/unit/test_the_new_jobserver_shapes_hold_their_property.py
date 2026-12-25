@@ -115,14 +115,14 @@ class TestTheCheck:
         assert not ok and "ratio=1.0" in line, line
 
 
-def _farm(tmp_path, asks=24, more=(), drop=None, actions=None, here=8, **final):
+def _farm(tmp_path, asks=24, more=(), drop=None, actions=None, failed=1, here=8, **final):
     """A ledger of `asks` loans all out at once, the farm's action file, and the verdict at N 24, WIDTH 4."""
     rows = [{"event": "lent", "loan": n, "t": 100 + n / 1000} for n in range(asks)]
     rows += [{"event": "returned", "loan": n, "t": 102.0, "waited_s": 1.0} for n in range(asks) if n != drop]
     rows += [*more, {"event": "final", "balanced": True, "loans": 0, "extra": 0} | final]
     ledger, ran = tmp_path / "ledger.jsonl", tmp_path / "actions"
     ledger.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
-    ran.write_text("run\n" * (asks if actions is None else actions), encoding="utf-8")
+    ran.write_text("run\n" * ((asks if actions is None else actions) - failed) + "failed\n" * failed, encoding="utf-8")
     arm = tmp_path / "arm.txt"
     arm.write_text(f'stop {{"rc": 0, "compilers here": {here}}} failed x.bst\n', encoding="utf-8")
     return check.farm_loans(str(ledger), str(ran), "24", "4", str(arm))
@@ -159,7 +159,8 @@ class TestTheFarmsLoans:
             {"loans": 1},
             {"extra": 1},
             {"asks": 25},
-            {"asks": 4},
+            {"asks": 8},
+            {"failed": 0},
             {"asks": 0},
             {"actions": 23},
             {"here": 9},
@@ -173,7 +174,8 @@ class TestTheFarmsLoans:
             "loan-out",
             "extra",
             "n+1",
-            "not-wider",
+            "no-wider-than-unlent",
+            "the-farm-never-failed",
             "none",
             "unrun",
             "too-many-here",
@@ -189,7 +191,9 @@ class TestTheFarmsLoans:
         steps = ci["jobs"]["bst-examples"]["steps"]
         [step] = [s for s in steps if "check_shape_property.py farm-loans" in str(s.get("run", ""))]
         run = step["run"].replace("\\\n", " ")
-        assert "if" not in step and "continue-on-error" not in step, step
+        assert "if" not in step and "continue-on-error" not in step and step["timeout-minutes"] <= 15, step
+        assert run.startswith("set -euo pipefail\n") and "||" not in run, "a FAIL is swallowed"
+        assert re.search(r'^grep -q .\^stop \{"rc": 0,. "\$OUT/arm\.txt"', run, re.M), run
         assert re.search(r'19-recc-cache-only/farm\.py "\$WORK" stop \|', run), run
         assert re.search(r'farm-loans "\$LEDGER" "\$WORK/stop/farm/actions" 24 "\$\(nproc\)" "\$OUT/arm\.txt"', run), (
             run

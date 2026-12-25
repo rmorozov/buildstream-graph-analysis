@@ -94,6 +94,7 @@ class Farm:
         os.makedirs(self.dir)
         self.after = f"{self.dir}/after"
         self.fail_after(after)
+        open(f"{self.dir}/actions", "w").close()
         run = f"{self.dir}/run.sh"
         with open(run, "w") as handle:
             handle.write(
@@ -101,8 +102,8 @@ class Farm:
 case "$*" in
     *--capabilities* | *--validate*) ;;
     *)
+        [ "$(wc -l <{self.dir}/actions)" -ge "$(cat {self.after})" ] && echo failed >>{self.dir}/actions && exit 1
         echo run >>{self.dir}/actions
-        [ "$(wc -l <{self.dir}/actions)" -gt "$(cat {self.after})" ] && exit 1
         sleep {sleep} ;;
 esac
 exec {box}/buildbox-run "$@"

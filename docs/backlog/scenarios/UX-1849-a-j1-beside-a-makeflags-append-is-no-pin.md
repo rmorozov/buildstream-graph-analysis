@@ -11,6 +11,24 @@ main too). The wrapper execs a `-j1` untouched. make resets on `-j1`, and its `+
 `--jobserver-auth=-2,-2`, which sets no limit. A serial pin needs a relay of width 1, and `bga-token relay` refuses
 `N < 2`.
 
+**With the gate, 2026-12-25** (main `698d477bb`): it does not help, so this stays High. The cell is `_wrapped`'s of
+`test_a_make_that_mints_its_own_pool_is_fed_from_ours.py`, 24 jobs of 0.4 s under a FIFO pool of 4, one run each. Peak jobs:
+
+```text
+argv                              make    no pool   relay     gated
+-j1 MAKEFLAGS+=-k                 4.2.1   1         1         1
+-j1 MAKEFLAGS+=-k                 4.3     1         24        24
+-j1 MAKEFLAGS+=-k                 4.4.1   1         24        24
+-j1 GNUMAKEFLAGS+=-k              all     1         1         1
+GNUMAKEFLAGS=-j1 GNUMAKEFLAGS+=-k 4.2.1   1         4         4
+GNUMAKEFLAGS=-j1 GNUMAKEFLAGS+=-k 4.3+    1         1         1
+MAKEFLAGS=-j1 MAKEFLAGS+=-k       4.2.1   1         exit 2    4
+MAKEFLAGS=-j1 MAKEFLAGS+=-k       4.3     1         exit 2    1
+MAKEFLAGS=-j1 MAKEFLAGS+=-k       4.4.1   1         1         1
+```
+
+Each exit 2 is a make before 4.4 refusing the pool's `fifo:` auth ("invalid --jobserver-auth string").
+
 ## Decomposition
 
 surfaces: `bga_run_make` (`_common.sh`), `relay_main` (`token.c`: width 1 as a pipe of no slots, never borrowing)

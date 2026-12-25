@@ -1714,7 +1714,7 @@ the 3 timed elements with a new cache key took 4% longer than the unchanged ones
 
 The noise is the unchanged elements' scatter carried to the changed ones' lengths, or what whole-second times round off if that is more,
 3 standard errors, wider where few measured it; a movement under 1% is never named. Where the total's two ends disagree, the changed elements
-settle it: named on the side that the total with R taken out is on, and with a replay of the candidate saying that they made at least half of its movement, they
+settle it: named on the side that the total with R taken out is on, and where the recorded schedule, timed again without their change, shows that they made at least half of its movement, they
 make that side the verdict; an element that grew beside the critical path and held nothing up does not (`UX-3601`). They do not where the runs are from two hosts, for unlike processors slow one kind of element more than another. A change that slowed ten elements of 300 is so named under a verdict of no
 significant change: the build did not get longer. Elements that only one run built are not in it.
 
@@ -1733,12 +1733,12 @@ limit alone it says so on stderr, with the range. The even shift of `always` rea
 Of 300 simulated pairs whose change did nothing, on a host 15% slower, none fails at a threshold of 5%; the total alone failed all 300.
 At the default 1%, on equal hosts, by the total alone and now: +25% on five elements of 35 failed in 75% and 71% of pairs, on five of 65 that
 take about 3 s in 66% and 43%, and builds whose change did nothing in 25% and none. The price is what is left inside the noise: with 2% of it per element
-+10% on the five of 35 failed in 57% and 32%, and with 5% and far outliers +25% in 63% and 34%. One unchanged element that swings widely widens the
++10% on the five of 35 failed in 57% and 31%, and with 5% and far outliers +25% in 63% and 34%. One unchanged element that swings widely widens the
 range and hides more.
 `--format json` carries the decision as `shift_discount`: `mode`, `judges_gate` (the gate takes it out too), `basis`
 (`same-key`, `all-elements` or `other-host`), `ratio`, `ratio_low` and `ratio_high` (its range, `same-key` only),
 `withheld` (why nothing was taken out), `rekeyed` (the changed elements by themselves: `n`, `ratio`, `ratio_low`, `ratio_high`,
-`beyond_us`, `wall_us` (how much longer they made the build, by the replay), `moved` and `settles`), and the control group as
+`beyond_us`, `wall_us` (how much longer they made the build, by the recorded schedule), `moved` and `settles`), and the control group as
 `same_key_ratio`, `same_key_min`, `same_key_max` and `same_key_n` of the `timed_n` elements of 1 s or more. `even_shift_n` counts the slowest elements, those
 that together hold nine tenths of the time.
 
@@ -1746,13 +1746,19 @@ that together hold nine tenths of the time.
 
 An element whose commands an action cache answered ([`bga reuse`](#bga-reuse), or BuildStream's own remote execution) takes seconds,
 whatever it costs to build. Where that is so in one run and not in the other, its missing time would read as a speedup, and hide a slowdown
-elsewhere. Such an element is set aside (`UX-3621`): it has no delta, is not among the unchanged or the changed elements above, and a replay
-of the candidate puts it back at its baseline time, at the machine's ratio. The verdict and every gate on the total read that:
+elsewhere. Such an element is set aside (`UX-3621`): it has no delta and is not among the unchanged or the changed elements above. The total is
+read as if both runs had built it: the run that did is timed again, in the order it ran, with every other element at the other run's time. The
+verdict and every gate on the total read that:
 
 ```text
 Verdict: REGRESSED  (total duration +20.00s, +11.1%, 180.00s -> 200.00s)
-  the candidate took stored output for 2 elements that the baseline built: a.bst, b.bst (80.0s in the baseline, 4.0s in the candidate), so the candidate's 124.0s is read as 200.0s, with their baseline time
+  the candidate took stored output for 2 elements that the baseline built: a.bst, b.bst (80.0s in the baseline, 4.0s in the candidate), so the candidate's 124.0s is read as 200.0s, as if both had built them; a change under about 9% would not show
 ```
+
+**The more was reused, the less the total can show.** What is left runs on an emptier machine and takes another time for that alone. On two
+freedesktop-sdk updates that changed nothing, elements took 0.6 to 2.1 times as long, and the total read here was off by 3% and 7% with 51% and 77% of the
+work set aside. So a change of less than a fifth of the share set aside names no direction, and the gate passes and says what it could not see. To judge
+the whole build, compare two runs without `bga reuse`. Time lost between elements is not in the read total.
 
 Where nothing else moved the verdict is `different work`. `--format json` has it as `reused`; `candidate.total_duration_us` stays what was measured.
 The floors, the attribution and `--min-efficiency` read each run as it was; `--fail-on-efficiency-regression` is not applied, and says so, since an

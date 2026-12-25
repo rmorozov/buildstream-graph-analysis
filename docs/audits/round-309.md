@@ -33,7 +33,7 @@ unchanged + re-keyed    change           total alone   round 306   now
                         +25% on ten      36%           11%         28%, and named in 100%
 ```
 
-- The changed elements decide only where they made at least half of the build's movement, by a replay of the candidate (`UX-3601`).
+- The changed elements decide only where they made at least half of the build's movement, by the recorded schedule (`UX-3601`).
 - The gate still asks that the build took longer: ten slower elements of 300 are named, and fail it only when the total is over the limit.
 - **A pipeline that passes `--allow-cross-host` or `--blend`** had no gate at all: every pair passed with a warning. Its gates now run and can exit 4 or 5.
   Two hosts are read against their unchanged elements, so a slower runner alone does not fail a build that kept five or more.
@@ -45,12 +45,14 @@ unchanged + re-keyed    change           total alone   round 306   now
 
 ## Checks
 
-- **Noise rules compared**: three over 80 cells with nothing changed; the one taken names at most 4% and fails at most 5%.
+- **Noise rules compared**: three over 80 cells with nothing changed; the one taken names at most 6% and fails at most 5%.
 - **Verifier**: held the rows with ten findings. Whole-second rounding named up to 14% of short elements that did not change; a failed build was told that its
   elements got faster; a small change was blamed for others' noise. Nine fixed, one filed as `UX-3601`.
-- **Codex** found that one again on PR 540, so it is fixed here: the changed elements settle a total only by what a replay says they added
-  to the build. It then found the replay scaling an unchanged fetch with the build, fixed too. Its price in the first table's rows is 78 to 71, 51 to 43 and 29 to 28.
-- **Mutations**: 59, all red but two: conditions that nothing needed, removed.
+- **Codex** found that one again on PR 540, so it is fixed here: the changed elements settle a total only by what they did to the build. The first fix
+  replayed the build, and Codex and a table of 432 pairs found it wrong three times: an unchanged fetch scaled with its build, a queue taken in another
+  order, a recorded delay lost. The recorded schedule is now timed again instead, and the table agrees in every verdict and every second.
+  Its price in the first table's rows is 78 to 71, 51 to 43 and 29 to 28.
+- **Mutations**: 59, all red but one: a condition that another already held, removed.
 - **Not measured**: real captures; the pairs are simulated.
 
 ## Agents

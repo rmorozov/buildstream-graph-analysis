@@ -4,7 +4,7 @@
 grows with an element's time, `root` with its root, `taken` is `shift.rekeyed`, the wider of both widened by n/(n-1).
 `gate`: the share that fails at a threshold. `total`: the total alone. `range`: round 306, the total at the ratio and over 1% at
 the range's high end. `now`: that, or the total at the ratio where the re-keyed elements, named slower, made half of its movement
-by a replay. `summed`: the same with no replay. `known`: the host's true
+by the recorded schedule. `summed`: the same by their summed time. `known`: the host's true
 speed taken out, which no gate can know. Noise is `normal`; `heavy`, Student's t on 3 degrees; or `jitter`, half a second more.
 Run from the repository: PYTHONPATH=. python3 docs/audits/data/round-309/rekeyed_power.py TRIALS [part of a mix's name]
 """
@@ -13,8 +13,10 @@ import collections
 import math
 import random
 import sys
+from types import SimpleNamespace
 
 from bga import compare, shift
+from bga.ingest.models import NormalizedTask, TaskKey, TaskKind
 
 K = compare.DEFAULT_BAND_K
 #: Elements unchanged and re-keyed, and the log-normal's middle.
@@ -33,6 +35,16 @@ def wall(times):
     for took in times:
         free[free.index(min(free))] += took
     return max(free)
+
+
+def run(times):
+    """What `compare` reads of a run: one task an element, in dispatch order, on four builders."""
+    tasks, free = [], [0] * 4
+    for uid, us in times:
+        lane = free.index(min(free))
+        tasks.append(NormalizedTask(TaskKey(uid, TaskKind.BUILD, "BUILD"), 0, free[lane], free[lane] + us))
+        free[lane] += us
+    return SimpleNamespace(recorded=(tasks, {"PROCESS": 4}))
 
 
 def read(us, rng):
@@ -79,12 +91,7 @@ def pair(rng, mix, host, planted, noise):
     timed = [r for r in shift._timed(rows) if r["candidate_us"] > 0]
     groups = [r for r in timed if r["same_key"]], [r for r in timed if not r["same_key"]]
     walls = wall([before[i] for i in order]), wall([after[i] for i in order])
-    return (
-        rows,
-        groups,
-        walls,
-        lambda uids, ratio: walls[1] - wall([ratio * before[i] if i in uids else after[i] for i in order]),
-    )
+    return rows, groups, walls, compare._wall_of(*(run([(i, side[i]) for i in order]) for side in (before, after)))
 
 
 def main(trials, only=""):

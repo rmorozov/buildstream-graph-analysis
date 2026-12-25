@@ -178,17 +178,17 @@ def decide(mode: Optional[str], rows: list[dict], hosts_differ: bool, settings: 
     }
 
 
-def on_the_wall(decided: dict, rows: list[dict], replay: Optional[Callable]) -> dict:
+def on_the_wall(decided: dict, rows: list[dict], wall_of: Optional[Callable]) -> dict:
     """`UX-3601`: `decided` with what a named movement of the re-keyed elements added to the build's length.
 
-    `replay` takes their uids and the machine's ratio, and says how much longer the build was than with their baseline times at it."""
+    `wall_of` takes their uids, the machine's ratio and whether they are slower, and says how much longer the build was than with their baseline times at it."""
     group = decided['rekeyed']
-    if not group or not group['moved'] or replay is None:
+    if not group or not group['moved'] or wall_of is None:
         return decided
     changed = [r for r in _timed(rows) if r['candidate_us'] > 0 and r.get('new_key')]
     predicted = sum(r['candidate_us'] for r in changed) - group['beyond_us']
     ratio = predicted / sum(r['baseline_us'] for r in changed)
-    wall_us = replay({r['uid'] for r in changed}, ratio)
+    wall_us = wall_of({r['uid'] for r in changed}, ratio, group['moved'] == 'slower')
     return {**decided, 'rekeyed': {**group, 'wall_us': wall_us}}
 
 

@@ -1,6 +1,6 @@
 """UX-3621: elements whose commands an action cache answered in one run and not in the other.
 
-Their time is a lookup's, so `bga compare` sets them aside and reads the candidate as if they had taken their baseline time.
+Their time is a lookup's, so `bga compare` sets them aside and reads the total as if both runs had built them.
 """
 
 from typing import Optional
@@ -11,6 +11,9 @@ from .units import US_PER_S
 NAMED = 3
 PRESENCE = 'reused'
 PARTLY = 0.9
+#: What is left of the build runs on an emptier machine: its elements took 0.6 to 2.1 times as long on two freedesktop-sdk
+#: updates, where the total read here was 3% and 7% off with 51% and 77% of the work set aside (UX-3621).
+LOAD = 0.2
 UNREAD = "one run took stored output for elements the other built, and no record of the tasks says what that did to the total"
 UNREAD_LOGS = "one run could take stored output, and not every build log that would name those elements was read"
 
@@ -97,12 +100,25 @@ def ran(before: dict, after: dict, aside: dict[str, str]) -> tuple[dict, dict]:
 
 
 def read_total(
-    aside: dict[str, str], before: dict, after: dict, baseline_total: Optional[float], candidate_total: Optional[float]
+    aside: dict[str, str],
+    before: dict,
+    after: dict,
+    baseline_total: Optional[float],
+    candidate_total: Optional[float],
+    longest: float,
+    ratio: float,
 ) -> Optional[dict]:
-    """The published block; `candidate_total` is the one read with those elements at their baseline time, None where unread."""
+    """The published block; `candidate_total` is the one read with those elements as the run that built them had them, None where unread.
+    `longest` is the longer run as measured, whose time the emptier machine moved."""
     if not aside:
         return None
     delta = candidate_total - baseline_total if candidate_total is not None and baseline_total else None
+    built = {uid: max(before[uid] or 0, after[uid] or 0) for uid in aside}
+    others = sum(max(before.get(uid) or 0, after.get(uid) or 0) for uid in set(before) | set(after) if uid not in aside)
+    hidden = (
+        LOAD * sum(built.values()) / ((sum(built.values()) + others) or 1) * longest / (baseline_total or longest or 1)
+    )
+    beyond = abs(candidate_total / ratio / baseline_total - 1) if delta is not None and baseline_total else 0
     return {
         'elements': aside,
         'baseline_us': sum(before[uid] or 0 for uid in aside),
@@ -110,6 +126,8 @@ def read_total(
         'read_total_us': candidate_total,
         'read_delta_us': delta,
         'read_delta_share': delta / baseline_total if delta is not None and baseline_total else None,
+        'hidden_share': hidden,
+        'settles': beyond > hidden,
     }
 
 
@@ -150,5 +168,5 @@ def line(block: Optional[dict], measured_us: Optional[float]) -> Optional[str]:
         return head
     return (
         f"{head}, so the candidate's {measured_us / US_PER_S:.1f}s is read as {block['read_total_us'] / US_PER_S:.1f}s, "
-        "with their baseline time"
+        f"as if both had built them; a change under about {block['hidden_share'] * 100:.0f}% would not show"
     )

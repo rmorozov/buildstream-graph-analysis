@@ -10,7 +10,6 @@ import pytest
 
 from bga import compare, reused
 from bga.cli import main
-from bga.ingest.models import TaskKey, TaskKind
 from tools import _run_context_common as common
 from tools import bst_native_build_tracer as tracer
 from tools.reuse import log as reuse_log
@@ -107,6 +106,8 @@ class TestTheComparison:
             "read_total_us": 200 * S,
             "read_delta_us": 20 * S,
             "read_delta_share": pytest.approx(20 / 180),
+            "hidden_share": pytest.approx(0.2 * 80 / 200),
+            "settles": True,
         }
         assert "the candidate took stored output for 2 elements that the baseline built: a.bst, b.bst" in text
         assert "124.0s is read as 200.0s" in text
@@ -163,10 +164,31 @@ class TestTheComparison:
     def test_the_same_number_answered_is_not_the_same_commands(self, was, now, before, after, side):
         assert reused._side(was, now, before, after) == side
 
-    def test_a_build_slower_for_another_reason_is_not_called_different_work(self, compared):
-        document, text, code, said = compared({**BASE, "a.bst": 2 * S}, {"a.bst": TOOK}, idle=8 * S)
-        assert document["verdict_kind"] == "regressed" and code == 4
-        assert "DIFFERENT WORK" not in text and "Regression gate FAILED" in said.err
+    def test_what_was_lost_between_elements_is_judged_by_neither(self, compared):
+        """The verdict and the gate agree: idle time is in no element, and the total alone cannot be read."""
+        document, _, code, _ = compared({**BASE, "a.bst": 2 * S}, {"a.bst": TOOK}, idle=8 * S)
+        assert document["verdict_kind"] == "different_work" and code == 0
+
+    @pytest.mark.parametrize("answered_in", ["candidate", "baseline"])
+    def test_a_movement_that_an_emptier_machine_makes_is_named_by_nobody(self, compared, answered_in):
+        """Two thirds answered, and what is left ran a fifth faster or slower: a freedesktop-sdk update that changed nothing."""
+        most = dict.fromkeys(("a.bst", "b.bst", "e0.bst", "e1.bst", "e2.bst", "e3.bst"), TOOK)
+        fast = {uid: 2 * S if uid in most else round(us * 0.8) for uid, us in BASE.items()}
+        if answered_in == "candidate":
+            document, text, code, said = compared(fast, most)
+        else:
+            document, text, code, said = compared(dict(BASE), {}, baseline=fast, taken=most, new=list(BASE))
+        assert document["reused"]["read_delta_us"] and not document["reused"]["settles"]
+        assert document["verdict_kind"] == "different_work" and code == 0
+        assert "would not show" in text and "hides a change under about" in said.err
+        assert "hides a change under about" in document["verdict_provenance"]["rule"]["sentence"]
+
+    def test_an_element_only_one_run_built_is_in_the_read_total(self, tmp_path):
+        old, new = {**BASE, "gone.bst": 6 * S}, {**BASE, "a.bst": 2 * S, "more.bst": 90 * S}
+        pair = [_run(tmp_path, "base", old), _run(tmp_path, "cand", new, {"a.bst": TOOK}, {"a.bst": "new"})]
+        assert compare.compare_runs(*pair).reused["read_total_us"] == 270 * S
+        pair = [_run(tmp_path, "b2", new, {"a.bst": TOOK}), _run(tmp_path, "c2", old, None, {"a.bst": "new"})]
+        assert compare.compare_runs(*pair).reused["read_delta_us"] == -84 * S
 
     def test_the_gate_names_the_machine_only_where_it_moved(self, compared):
         times = {**BASE, "a.bst": 2 * S, "b.bst": 2 * S, "e3.bst": 40 * S}
@@ -196,7 +218,6 @@ class TestTheComparison:
         times = {**BASE, "a.bst": 2 * S, "e3.bst": 30 * S}
         cand = _run(tmp_path, "cand", times, {"a.bst": TOOK}, {"a.bst": "new", "e3.bst": "new"}, beside="e3.bst")
         found = compare.compare_runs(base, cand)
-        assert found.shift_discount["rekeyed"]["wall_us"] == 0
         assert found.reused["read_delta_us"] == 0
 
     def test_the_machines_ratio_is_read_without_them(self, compared):
@@ -222,7 +243,7 @@ class TestTheComparison:
 
 
 def test_a_pair_whose_tasks_are_unread_is_read_by_no_gate(monkeypatch, compared):
-    monkeypatch.setattr("bga.compare._replay", lambda *_: None)
+    monkeypatch.setattr("bga.compare._read_total", lambda *_: None)
     document, _, code, said = compared({**BASE, "a.bst": 2 * S, "e3.bst": 30 * S}, {"a.bst": TOOK})
     assert document["verdict_kind"] == "not_comparable" and "reused" in document["low_confidence_reasons"]
     assert code == 0 and "not applied" in said.err
@@ -286,20 +307,6 @@ def test_every_line_on_the_total_reads_the_same_one():
     assert compare._hidden_change_line(pair) == "a change under about 7% would not show in these two runs"
 
 
-def test_a_changed_element_is_replayed_beside_the_answered_one_at_its_baseline_time():
-    asked = []
-    tasks = [
-        SimpleNamespace(task_key=TaskKey(uid, TaskKind.BUILD, "BUILD", 0), dur_us=us)
-        for uid, us in (("a", 40), ("e", 10))
-    ]
-    scheduler = SimpleNamespace(
-        tasks=tasks, replay=lambda priority_rule, duration_overrides: asked.append(duration_overrides) or _SPAN
-    )
-    run = SimpleNamespace(replay_scheduler=scheduler)
-    compare._replay(run, run, {"a": "candidate"})({"e"}, 1)
-    assert [sorted(took.values()) for took in asked] == [[40], [10, 40]]
-
-
 def test_a_build_whose_logs_were_not_read_is_read_by_no_gate(compared):
     document, _, code, said = compared({**BASE, "a.bst": 2 * S}, {}, unread=4)
     assert document["verdict_kind"] == "not_comparable" and document["low_confidence_reasons"] == ["reused_logs"]
@@ -324,7 +331,7 @@ def test_the_page_reads_the_same_total():
         ["node", "--input-type=module", "-e", script], cwd=REPO, capture_output=True, text=True, timeout=60
     )
     lead, value = done.stdout.splitlines()
-    assert lead.startswith("+11.1% (20.0 s slower)") and "1 reused element at baseline time" in lead
+    assert lead.startswith("+11.1% (20.0 s slower)") and "1 reused element read as built" in lead
     assert int(value) == 200 * S
 
 
@@ -354,7 +361,6 @@ BLOCK = """\
 [00:00:01] SUCCESS [aaaaaaaa] {e}: Build
 """
 BGA = "bga-reuse: answered 00f8df9a2a2f in 0.01s"
-_SPAN = SimpleNamespace(makespan_us=0)
 OWN = "[--:--:--] INFO    {e}: Action result found in action cache"
 RAN = "bga-reuse: ran 6146bbf08ee8 in 0.01s (no earlier result)\nmake: done"
 

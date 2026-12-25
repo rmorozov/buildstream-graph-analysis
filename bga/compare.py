@@ -10,11 +10,13 @@ verdict, gated on confidence and on whether the two runs' graphs are
 even the same project.
 """
 
+import heapq
 import json
 import logging
 import os
 import statistics
-from collections.abc import Callable, Iterable, Iterator
+from collections import defaultdict
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Optional
@@ -25,9 +27,9 @@ from . import shift as _shift
 from . import shown as qty
 from .analyzer import BuildEfficiencyAnalyzer
 from .cache_effectiveness import built_elements, compute_cache_churn
-from .ingest.models import AnalysisResult, Element
+from .floors.capacity import compute_default_capacities
+from .ingest.models import AnalysisResult, Element, TaskKind
 from .plural import plural
-from .replay.scheduler import ReplayScheduler
 from .report.text import _CONFIDENCE_HIGH
 from .units import US_PER_S
 
@@ -619,28 +621,74 @@ def _common_rows(
     ]
 
 
-def _replay(baseline: AnalysisResult, candidate: AnalysisResult, aside: Iterable[str] = ()) -> Optional[Callable]:
-    """`UX-3601`: how much longer the candidate was than with some elements at `ratio` times their baseline, in the order it ran.
+def _shortened(recorded: tuple, took: dict[str, int]) -> int:
+    """How much shorter the recorded run is with its tasks at `took`: same order, and each task as late after what it waited for.
 
-    Task by task, for an element's time is its longest one's; a task the baseline did not run keeps the time it took.
-    `aside` are at that time on both sides (`UX-3621`)."""
-    before, scheduler = (getattr(result, 'replay_scheduler', None) for result in (baseline, candidate))
-    if before is None or scheduler is None:
+    What it waited for is its dependencies and a free builder; an order kept is one that a time cannot turn round (`UX-3601`)."""
+    tasks, capacities = recorded
+    done, held, free = ({}, {}), (defaultdict(list), defaultdict(list)), [0, 0]
+    for task in sorted(tasks, key=lambda t: (t.start_us, t.finish_us)):
+        key, uses = str(task.task_key), {r.value for r in task.resources or [task.primary_resource] if r} or {'PROCESS'}
+        for side in (0, 1):
+            free[side] = max((done[side].get(str(dep), 0) for dep in task.dependencies), default=0)
+            for name in uses:
+                if len(held[side][name]) >= capacities.get(name, 1):
+                    free[side] = max(free[side], heapq.heappop(held[side][name]))
+        start = free[1] + task.start_us - free[0]
+        done[0][key], done[1][key] = task.finish_us, start + took.get(key, task.dur_us)
+        for side in (0, 1):
+            for name in uses:
+                heapq.heappush(held[side][name], done[side][key])
+    return max(done[0].values(), default=0) - max(done[1].values(), default=0)
+
+
+def _wall_of(baseline: AnalysisResult, candidate: AnalysisResult) -> Optional[Callable]:
+    """How much longer some elements made the candidate than at `ratio` times their baseline, read on a recorded run.
+
+    Slower ones are shortened in the candidate and faster ones in the baseline, for a run that grows would need a dispatcher.
+    Task by task, as an element's time is its longest one's; a task that one run did not have keeps its time."""
+    before, after = (getattr(result, 'recorded', None) for result in (baseline, candidate))
+    if not (before and after):
         return None
-    ran = {str(t.task_key): t for t in before.tasks}
 
-    held = set(aside)
+    def times(recorded, uids, by):
+        return {str(t.task_key): round(t.dur_us * by) for t in recorded[0] if t.task_key.element_uid in uids}
 
-    def longer(uids: set[str], ratio: float) -> int:
-        def took(wanted: set[str]) -> Optional[dict]:
-            return {k: round(t.dur_us * ratio) for k, t in ran.items() if t.task_key.element_uid in wanted} or None
-
-        with_them, without = (
-            scheduler.replay(priority_rule='fifo', duration_overrides=took(wanted)) for wanted in (held, held | uids)
-        )
-        return with_them.makespan_us - without.makespan_us
+    def longer(uids: set[str], ratio: float, slower: bool) -> int:
+        if slower:
+            return _shortened(after, times(before, uids, ratio))
+        return -round(_shortened(before, times(after, uids, 1 / ratio)) * ratio)
 
     return longer
+
+
+def _read_total(sides: tuple, whole: int, aside: dict[str, str], baseline_total: float, ratio: float) -> Optional[int]:
+    """`UX-3621`: the candidate's total with the elements of `aside` as in the run that built most of them, `sides[whole]`.
+
+    That run is timed again with every other element as the other run had it, so nothing long is put into a short schedule.
+    What was lost between elements is not in it."""
+    recorded = [getattr(result, 'recorded', None) for result in sides]
+    if not all(recorded):
+        return None
+    tasks = [{str(t.task_key): t for t in one[0]} for one in recorded]
+    built = [{t.task_key.element_uid for t in one.values() if t.task_key.task_kind == TaskKind.BUILD} for one in tasks]
+    by = 1 / ratio if whole == 0 else ratio
+
+    def retimed(run: int, wanted: Callable) -> int:
+        other = tasks[1 - run]
+        took = {}
+        for key, task in tasks[run].items():
+            uid = task.task_key.element_uid
+            if uid not in aside and wanted(uid, key):
+                took[key] = round(other[key].dur_us * by) if key in other else 0
+        return _shortened(recorded[run], took)
+
+    alone = [built[0] - built[1], built[1] - built[0]]  # what only one run built: in the other it took nothing
+    here = retimed(whole, lambda uid, key: key in tasks[1 - whole] or uid in alone[whole])
+    there = retimed(1 - whole, lambda uid, key: key not in tasks[whole] and uid in alone[1 - whole])
+    if whole == 0:
+        return round((baseline_total - here) * ratio) + there
+    return round((baseline_total - there) * ratio) + here
 
 
 def _settings(run_dir: Path) -> tuple:
@@ -712,6 +760,12 @@ def _beyond_shift(kind: str, raw: str) -> str:
 def judged_totals(comparison) -> tuple:
     """`UX-3621`: `(baseline, candidate)` as the verdict and the gates read them."""
     return _reused.of(comparison)[:2]
+
+
+def reuse_hides(comparison) -> Optional[float]:
+    """`UX-3621`: the share of the total that stored output hides, where nothing beyond it moved; None where it hides nothing."""
+    block = getattr(comparison, 'reused', None)
+    return block.get('hidden_share') if block and not block.get('settles', True) else None
 
 
 def reused_line(comparison) -> Optional[str]:
@@ -1323,8 +1377,13 @@ def _band_rule(band: Optional[dict], shortfall: Optional[dict]) -> tuple:
     return name, threshold, where
 
 
-def _different_work_sentence(where: str, reused: bool, inside: bool) -> str:
+def _different_work_sentence(where: str, reused: bool, inside: bool, hidden: Optional[float]) -> str:
     """Why no direction is claimed. `inside`: the total moved only as measured, before stored output was put back."""
+    if hidden:
+        return (
+            f"but one run took stored output for elements the other built, and that hides a change under about "
+            f"{hidden * 100:.0f}%: different_work, and no direction is claimed for the build."
+        )
     if reused and inside:
         return (
             f"which is inside {where} - what the measured total moved is the elements that one run took stored output "
@@ -1355,7 +1414,7 @@ def _verdict_rule(kind: str, document: dict) -> dict:
         else None
     )
     against = (
-        f"The candidate{', with the elements that took stored output at their baseline time,' if read else ''} is {pct:+.1f}% against baseline run {document.get('baseline_run_id') or '(no run identity)'}"
+        f"The candidate{', read as if both runs had built the elements that one took stored output for,' if read else ''} is {pct:+.1f}% against baseline run {document.get('baseline_run_id') or '(no run identity)'}"
         if pct is not None
         else f"The candidate is compared against baseline run {document.get('baseline_run_id') or '(no run identity)'}"
     )
@@ -1374,7 +1433,9 @@ def _verdict_rule(kind: str, document: dict) -> dict:
     crossed = kind in ('regressed', 'improved', 'within_observed_range', 'different_work', 'host_speed')
     if kind == 'different_work':
         inside = _total_kind(baseline_total or 0, candidate_total or 0, ratio, band) == 'no_significant_change'
-        sentence = f"{adjusted}, {_different_work_sentence(where, bool(document.get('reused')), inside)}"
+        block = document.get('reused') or {}
+        hidden = None if inside or block.get('settles', True) else block['hidden_share']
+        sentence = f"{adjusted}, {_different_work_sentence(where, bool(block), inside, hidden)}"
     elif held:
         name, threshold, crossed = 'DEFAULT_BAND_K', DEFAULT_BAND_K, False
         sentence = (
@@ -1756,14 +1817,21 @@ def _compare_results(
         settings=settings,
         k=DEFAULT_BAND_K,
     )
-    shift_discount = _shift.on_the_wall(shift_discount, common, _replay(baseline_result, candidate_result, aside))
+    shift_discount = _shift.on_the_wall(shift_discount, common, _wall_of(baseline_result, candidate_result))
     measured_total = candidate_total or 0
-    if aside:
-        longer = _replay(baseline_result, candidate_result)
-        candidate_total = (
-            candidate_total - longer(set(aside), shift_discount['ratio'] or 1) if longer and candidate_total else None
-        )
-    reused = _reused.read_total(aside, before, after, baseline_total, candidate_total)
+    if aside and candidate_total:
+        sides, ratio = (baseline_result, candidate_result), shift_discount['ratio'] or 1
+        times = ((before[uid] or 0) - (after[uid] or 0) for uid in aside)
+        candidate_total = _read_total(sides, 0 if sum(times) >= 0 else 1, aside, baseline_total or 0, ratio)
+    reused = _reused.read_total(
+        aside,
+        before,
+        after,
+        baseline_total,
+        candidate_total,
+        max(measured_total, baseline_total or 0),
+        shift_discount['ratio'] or 1,
+    )
     logs_unread = _reused.logs_unread(baseline_result, candidate_result)
     unread = _reused.UNREAD_LOGS if logs_unread else None
     if reused and reused['read_total_us'] is None:
@@ -1801,6 +1869,8 @@ def _compare_results(
         ):
             verdict_kind = "no_significant_change"
         verdict_kind = _beyond_shift(verdict_kind, _total_kind(baseline_total, candidate_total, None, baseline_band))
+        if reused and not reused['settles'] and verdict_kind in ("improved", "regressed"):
+            verdict_kind = "different_work"
         if verdict_kind == "no_significant_change" and reused:
             # What was measured did move, and the stored output is what moved it.
             measured_kind = _total_kind(baseline_total, measured_total, None, baseline_band)
@@ -1989,10 +2059,10 @@ def _loaded(run_dir: Path) -> BuildEfficiencyAnalyzer:
 
 
 def _attach_tasks(result, analyzer) -> None:
-    """What `compare` reads of the tasks: the elements built, and a replay of them."""
+    """What `compare` reads of the tasks: the elements built, and the schedule as recorded."""
     tasks = getattr(analyzer, 'normalized_tasks', None)
     vars(result)['built_elements'] = built_elements(tasks)
-    vars(result)['replay_scheduler'] = ReplayScheduler(tasks, analyzer.run_context) if tasks else None
+    vars(result)['recorded'] = (tasks, compute_default_capacities(analyzer.run_context)) if tasks else None
 
 
 def _analyze_side(
@@ -2343,7 +2413,7 @@ def regression_gate_failed(
 
     Without the flag this is `regression_exceeds_threshold`. A project that did not change passes either (`UX-3424`).
     """
-    if _project_unchanged(comparison):
+    if _project_unchanged(comparison) or reuse_hides(comparison) is not None:
         return False
     if against_band and comparison.baseline_band:
         baseline_total, candidate_total = judged_totals(comparison)

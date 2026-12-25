@@ -42,9 +42,10 @@ Tracer:    an answered block names no sandbox, so its command digest attributes 
            were answered under `reused_elements` and not as a gap.
 Compare:   an element that ran nothing in one run only is set aside, and so is one that the candidate skipped more commands of and finished in under
            0.9 of its baseline time. One answered in part (its dependencies' integration commands) is else judged as it ran. Set aside: no delta, `not_comparable`, not in the machine's ratio, not
-           among the changed elements. The candidate's length is then read as if those elements had taken their baseline time at the machine's
-           ratio: a replay of the candidate's own tasks with and without, the difference put on the measured total. The verdict, the band and the gate read that
-           total; the measured one stays published beside it. Where nothing else moved, the verdict is `different_work`.
+           among the changed elements. The total is read as if both runs had built them: the run that did is timed again, its recorded order and delays
+           kept (`UX-3601`), with every other element at the other run's time and an element only one run built at none. Nothing long goes into a short schedule.
+           The verdict, the band and the gate read that total; the measured one stays published beside it. Where nothing else moved: `different_work`.
+Hidden:    what is left runs on an emptier machine. A movement under a fifth of the share set aside names no direction and fails no gate, and both say so.
 Band:      a baseline run with an element that ran nothing is left out of the noise band, with the count.
 Unread:    no replay (no tasks) leaves the read total unknown: the pair is `low-confidence` by `reused`, so no gate reads it, and it says so.
            A build log that could not be read in a run that asked a cache does the same, by `reused_logs`.
@@ -55,7 +56,8 @@ Mutation:  the answered element's time counted; the set-aside row left in the ma
 Class:     product
 Invariant: with no element answered, every document and exit code is byte for byte what it was. A slowdown in an element that ran is judged as it would be had
            nothing been answered, and no element is called faster for a command that only the other run ran, beyond a tenth of its time
-Proof:     the put-back time is the baseline's own measurement of the same element, placed by the same replay that `UX-3601` reads the changed elements with
+Proof:     every task's time is a measurement of one of the two runs, and the schedule is the recorded one; what that leaves out is bounded by `Hidden`,
+           read on round 311's eight freedesktop-sdk pairs, in which no output moved
 ```
 
 ## Attacks
@@ -68,7 +70,8 @@ The breaker's pass on the built code (`m`: reproduced), each answered in the Dec
 - High · identity - both runs answered the same number of commands, but not the same ones (m: 39 s to 4 s was `improved`)
 - High · identity - answered count equal, one side also ran a command (m: 2 s to 39 s, exit 4)
 - Medium · identity - a build script prints an answer (m). In a plain build a first output line that is one still counts: accepted, as both runs print it
-- Medium · unrun-mode - the total slows through fewer builders or idle time while one element is answered (m: `different work`, gate exit 4)
+- Medium · unrun-mode - the total slows through fewer builders or idle time while one element is answered (m: `different work`, gate exit 4). Now neither
+  says it: time between elements is not in the read total, and the guide says so
 - Medium · unrun-mode - the efficiency gates on a pair with answers (m: occupancy 98.8% to 32.4%, exit 5)
 - Medium · ordering - a first try runs 100 s and fails, the retry is answered (m: 242 s read as 182 s)
 - Low · failed-write - a malformed `reused_commands` (m: traceback, exit 2)

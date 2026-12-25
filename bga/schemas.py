@@ -7134,7 +7134,7 @@ _COMPARE_HINTS = {
     ),
     "reused": {
         "description": "Elements that an action cache answered in one run and not in the other: set aside, and "
-        "the candidate's total read with their baseline time. Absent where there are none.",
+        "the candidate's total read as if both runs had built them. Absent where there are none.",
         "properties": {
             "elements": {
                 "description": "Each such element, and which run took more stored output: `candidate` or `baseline`."
@@ -7143,11 +7143,19 @@ _COMPARE_HINTS = {
             "candidate_us": {QUANTITY: "duration_us", "description": "Their summed time in the candidate."},
             "read_total_us": {
                 QUANTITY: "duration_us",
-                "description": "The total that the verdict and the gates read: the candidate's, replayed with these elements "
-                "at their baseline time. `null` where no tasks were recorded, and then no gate reads the pair.",
+                "description": "The total that the verdict and the gates read: the run that built these elements, its schedule kept, "
+                "with every other element at the other run's time. `null` where no tasks were recorded, and then no gate reads the pair.",
             },
             "read_delta_us": {QUANTITY: "duration_us", "description": "`read_total_us` less the baseline's total."},
             "read_delta_share": {QUANTITY: "share", "description": "`read_delta_us` over the baseline's total."},
+            "hidden_share": {
+                QUANTITY: "share",
+                "description": "The change that would not show, over the baseline's total: a fifth of the work set aside, as the "
+                "elements left run on an emptier machine.",
+            },
+            "settles": {
+                "description": "Whether the total moved by more than `hidden_share`. If not, no direction is named and no gate fails."
+            },
         },
     },
     "shift_discount": {
@@ -7198,13 +7206,13 @@ _COMPARE_HINTS = {
                     },
                     "wall_us": {
                         QUANTITY: "duration_us",
-                        "description": "How much longer the candidate took than a replay of it with those elements at the predicted time; "
+                        "description": "How much longer those elements made the build: the recorded schedule, its order and its delays kept, with them at the other run's time; "
                         "0 where they held nothing up, `null` where `moved` is.",
                     },
                     "moved": {"description": "`slower` or `faster` where the range is clear of x1.0, else `null`."},
                     "settles": {
                         "description": "True on one host class where `moved` is named. The verdict and the gate then take its direction "
-                        "where the same-key elements' range leaves theirs open and the replay's part is half of what the total moved or more."
+                        "where the same-key elements' range leaves theirs open and what they did to the build is half of what the total moved or more."
                     },
                 },
             },

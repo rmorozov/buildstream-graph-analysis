@@ -114,7 +114,7 @@ function changedBy({ n, ratio, ratio_high: high, moved }) {
 export function compareLead(comparison) {
   const delta = compareDelta(comparison);
   const aside = Object.keys(comparison?.reused?.elements ?? {}).length;
-  const read = aside ? `; ${aside} reused element${aside === 1 ? "" : "s"} at baseline time` : "";
+  const read = aside ? `; ${aside} reused element${aside === 1 ? "" : "s"} read as built` : "";
   return delta && `${delta}, ${BAND[comparison.verdict_kind]}${hiddenBy(comparison)}${read}.`;
 }
 

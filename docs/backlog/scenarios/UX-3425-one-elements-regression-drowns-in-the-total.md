@@ -62,7 +62,7 @@ unchanged + re-keyed, noise   change   named by themselves   gate: total  range 
 290 + 10, 5% and far outliers none                   0              19      0    0     19
                               +25%                  80              38      1   27     38
 30 + 5, ~15 s, 2%             none                   0              25      0    0     25
-                              +10%                  73              57      9   32     57
+                              +10%                  73              57      9   31     57
                               +25%                  99              75     32   71     75
 60 + 5, ~3 s, 2%              none                   0              32      0    0     32
                               +25%                  58              66      2   43     66
@@ -70,10 +70,10 @@ unchanged + re-keyed, noise   change   named by themselves   gate: total  range 
                               +25%                  99              83     57   77     83
 ```
 
-On a host 15% slower `now` reads the same within 6 points; the total alone fails every pair there. Over all 80 cells with nothing changed, at most 4% are
+On a host 15% slower `now` reads the same within 6 points; the total alone fails every pair there. Over all 80 cells with nothing changed, at most 6% are
 named and at most 5% fail. The row's own ten of 300: the gate fails 28%, since the build got 1% longer in 36%; the line under the verdict names it in all.
 
-`python3 -m pytest -q tests/unit/test_the_changed_elements_are_judged_by_themselves.py`: 56 passed.
+`python3 -m pytest -q tests/unit/test_the_changed_elements_are_judged_by_themselves.py`: 65 passed.
 
 | mutation | failed |
 |---|---|

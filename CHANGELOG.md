@@ -214,7 +214,7 @@ before it said what it opened: the pair is skipped, with the count (`UX-3292`).
 `bga reuse --store -- bst build app.bst` runs a build in which a command whose inputs came out identical takes its earlier outputs instead of
 running (`UX-3620`). It stores nothing without `--store`, and no other command uses it ([guide](docs/guides/reuse.md)). A capture names the elements it answered, as it does those that BuildStream's own remote
 execution took from its action cache, and `bga compare` sets an element answered in one run only aside: the verdict and the gates read the total
-with its baseline time, where the missing time read as a speedup (`UX-3621`).
+as if both runs had built it, and say what change that cannot show, where the missing time read as a speedup (`UX-3621`).
 
 **Contract delta:** two contracts added, `cutoff/v1` and `churn/v1`, none bumped, which makes the row
 `extending`, and three commands. `bga cutoff`: which rebuilds came out identical under
@@ -322,7 +322,7 @@ show (`UX-3415`): fewer verdicts on short builds. `--fail-on-regression` now tak
 unchanged elements measured it (`UX-3424`): a build whose change did nothing no longer exits 4 on a slower host, a regression that a
 faster host hid now does; `--discount-shift=never` gates the total alone. The elements with a new cache key are judged by themselves
 beside the total, in a line under the verdict and `shift_discount.rekeyed` (`UX-3425`), and settle the verdict and the gate where the unchanged
-elements leave the total's direction open and a replay says that they made half of its movement (`UX-3601`): in simulation +25% on five elements of 35 fails the default gate in 71% of pairs, where that range
+elements leave the total's direction open and the recorded schedule shows that they made half of its movement (`UX-3601`): in simulation +25% on five elements of 35 fails the default gate in 71% of pairs, where that range
 left 32%, and a build whose change did nothing still does not. **For a pipeline that passes `--allow-cross-host` or
 `--blend`:** its gates now run, where they passed every such pair with a warning (`UX-3560`), so builds can start to exit 4 or 5. The CI comment's
 rows say `refused` or `not applied` where no gate read the pair, and two hosts are read against five or more unchanged elements before the median; its cache line counts the keys that moved, where it

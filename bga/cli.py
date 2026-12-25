@@ -55,6 +55,7 @@ from .compare import (
     gate_stop,
     judged_totals,
     regression_gate_failed,
+    reuse_hides,
 )
 from .exceptions import (
     EXIT_BAND_UNAVAILABLE,
@@ -2093,6 +2094,13 @@ def _regression_exit_code(args: argparse.Namespace, comparison) -> int:
         )
         return EXIT_CODE_REGRESSION
 
+    if (hidden := reuse_hides(comparison)) is not None:
+        print(
+            f"Regression gate passed, but one run took stored output for elements the other built, which hides a change under about "
+            f"{hidden * 100:.0f}% of the total.",
+            file=sys.stderr,
+        )
+        return 0
     if gate_passed_by_shift(comparison, args.regression_threshold, against_band=against_band):
         print(
             f"Regression gate passed, though the total alone is over its limit (verdict: {comparison.verdict}; "

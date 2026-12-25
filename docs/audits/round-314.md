@@ -6,7 +6,7 @@ Run on 2026-12-25 on `claude/project-thread-xbp3yx`, base main `698d477bb`. The 
 closed        UX-2655 (the pool and memory), UX-1753 (three finding ids), UX-1755 (starved time),
               UX-1790 (which -jN the make wrapper finds), UX-1495 (what the jobserver package imports)
 filed         none; UX-3680..UX-3699 unused
-left          UX-1754 (the compare verdict's threshold), after the review-gate change it describes
+left          UX-1754 (the compare verdict across hosts), after PR 540, the review-gate change it describes
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
@@ -18,6 +18,11 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 - `json-contracts.md` defines `starved` as it is measured since `UX-1571`.
 
 Three of the rows had aged: two notices that `UX-1790` wanted explained are gone, and three of `UX-1495`'s four sentences were already right.
+
+## Architecture review 68
+
+The merge steward asked for it here: the open pull requests together pass the bound of 25 closed rows. It read 22 rows, fixed ten statements and filed none.
+Most came from one change: `--fail-on-regression` now takes out what the machine did (`UX-3424`), and three pages still used its false alarms as an argument.
 
 ## Checks
 
@@ -32,3 +37,4 @@ Three of the rows had aged: two notices that `UX-1790` wanted explained are gone
 |---|---|---|---|---|---|---|---|---|
 | verifier | sonnet-5-6 | high | UX-2655, UX-1753, UX-1755, UX-1790, UX-1495 | PASS on two, HOLD on three; four sentences were false in one mode or another | 463k | 62 | 27.1 m | $2.24 |
 | session | opus-5-6 | unknown | UX-2655, UX-1753, UX-1755, UX-1790, UX-1495 | wrote, corrected, measured, closed | 329k | 64 | 27.9 m | $5.41 |
+| session | opus-5-6 | unknown | UX-1754 | architecture review 68: ten statements fixed, no row filed | 154k | 31 | 2.7 m | $2.16 |

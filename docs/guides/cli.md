@@ -1761,18 +1761,18 @@ bga compare runs/baseline runs/candidate --min-efficiency 0.45
 
 Exits `5` - a code distinct from `4`, so a pipeline can warn on "slower" and fail on "less efficient", or vice versa. Gates on **Dispatch Occupancy** (`floors.occupancy_share`, `UX-27`), which is invariant to how much work the build does: adding well-parallelized elements barely moves it, adding serialized ones moves it sharply.
 
-Real, measured illustration on one project (`examples/06-macro-micro-optimization`), same runner:
+Real, measured illustration on one project (`examples/06-macro-micro-optimization`), same runner, read before the duration gate took the machine's part out (`UX-3424`):
 
 | change | wall-clock | duration gate | Dispatch Occupancy | efficiency gate |
 |---|---|---|---|---|
 | two more fan-out libraries added | 25.98s → 26.64s (+2.5%) | **fails** (exit 4) | 60.0% → 73.8% | passes |
 | graph serialized + one element pinned to `-j1` | 27.50s → 39.57s | fails | 63.0% → 27.8% | **fails** (exit 5) |
 | `--builders 8 --max-jobs 8` on a 4-core host | 27.50s → 32.66s | fails | 63.0% → 48.6% | **fails** (exit 5) |
-| nothing changed (repeat capture) | 25.98s → 24.07s | fires on ±1% noise | 60.0% → 59.0% | passes |
+| nothing changed (repeat capture) | 25.98s → 24.07s | fired on ±1% noise; passes since `UX-3424`, every element having kept its cache key | 60.0% → 59.0% | passes |
 
 Two knobs:
 
-- `--max-efficiency-drop PP` - how many **percentage points** of occupancy may be lost before failing. Default `5.0`, derived rather than guessed: three repeat captures of an unchanged project on one real runner spread **1.0pp** of occupancy (and 7.4% of wall-clock, which is why the duration gate's own 1% default fires on noise). Re-derive it the same way on your own runner rather than trusting the default.
+- `--max-efficiency-drop PP` - how many **percentage points** of occupancy may be lost before failing. Default `5.0`, derived rather than guessed: three repeat captures of an unchanged project on one real runner spread **1.0pp** of occupancy (and 7.4% of wall-clock, which is why the duration gate's own 1% default fired on noise until `UX-3424`). Re-derive it the same way on your own runner rather than trusting the default.
 - `--min-efficiency RATIO` - an absolute floor (`0.0`-`1.0`) on the candidate run's own occupancy, consulting no baseline. This is what makes *"we accept 55%, we do not accept 30%"* expressible on a first run, and what stops a slow drift that no single delta ever trips. No default: what counts as acceptable is a statement about your project, not a universal constant.
 
 The efficiency gate inherits the same low-confidence fail-open rule as the duration gate, and the same `--fail-on-low-confidence` opt-out.
@@ -2492,7 +2492,7 @@ by `tests/unit/test_the_exit_table_derives_from_the_codes.py`.
   declined before anything is written.
 - `3`: Analysis failure (e.g., graph cycles detected).
 - `4`: **not "slower" alone.** `bga compare` returns it for any of three things, and a CI job that triages it as a duration regression will mis-read two of them:
-  - `--fail-on-regression` and the build's total duration really did regress beyond the threshold (`UX-3`);
+  - `--fail-on-regression` and the build's total duration really did regress beyond the threshold (`UX-3`) and beyond what unchanged elements show the machine did (`UX-3424`);
   - the **build-failure gate** (`UX-54`) - either run describes a build in which an element FAILED, so no scheduling verdict is meaningful. This fires whenever *any* gate was requested, including when only the efficiency gates were;
   - `--fail-on-low-confidence` and the comparison is low-confidence: a run's confidence is below the "high" band, the hosts differ, or the build classes differ (`UX-1403`).
 
@@ -2526,7 +2526,8 @@ by `tests/unit/test_the_exit_table_derives_from_the_codes.py`.
   time to stop as a `bst` (`UX-2801`). When bga's own `bst`, which records the
   build under a wrapper, was itself killed (`kill -9`, the kernel's OOM
   killer), that build is stopped when the wrapper ends or at a Ctrl-C, and the
-  capture exits `1` if the wrapper exited `0` (`UX-2683`). The capture
+  capture exits `1` if the wrapper exited `0` (`UX-2683`); a build that had
+  finished, with its log whole, keeps the wrapper's `0` (`UX-2962`). The capture
   ends with its wrapper: a build that is still running in the wrapper's
   background goes on, and the report has only what was logged by then, so end
   such a wrapper with `wait` (`UX-2960`). A FUSE mount whose server had to

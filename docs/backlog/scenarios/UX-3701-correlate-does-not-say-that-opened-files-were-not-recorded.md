@@ -1,6 +1,6 @@
 # UX-3701: `bga correlate` names no never-read dependency and does not say that the capture never looked
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the question test of 2026-12-25 (round 318) | **Serves:** R1 on a capture taken with `--no-trace-opens`, or a synthetic one | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the question test of 2026-12-25 (round 318) | **Serves:** R1 on a capture taken with `--no-trace-opens`, or a synthetic one | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
 **Guard:** tests/unit/test_correlate.py
 
@@ -28,3 +28,15 @@ track: bounded
 ## Acceptance Test
 
 A report without `declared_vs_used`, or with it unavailable, gives the line and the reason; one that looked gives neither. Dropping the reason reddens it.
+
+## Outcome (round 318, 2026-12-25)
+
+**Premise:** held. `correlate` on a capture without opened files printed nothing about it.
+
+**After:** "Which dependencies are never read: not measured, the capture recorded no opened files; `bga snapshot --trace-opens -- <your build>` records
+them." JSON has the same reason in `reads_unmeasured`, `null` where the capture looked. The question took 62 commands over three tries before and 33 after.
+
+**Mutations** (`test_correlate.py`): four on the first version, 4, 1, 1 and 4 failed; the report's own note ignored, 1 failed.
+
+**Deviation:** where the opens are recorded and the project was not given, the report's own note stands alone ("pass --project-dir"). The first version
+told that reader to capture again, which a verifier found.

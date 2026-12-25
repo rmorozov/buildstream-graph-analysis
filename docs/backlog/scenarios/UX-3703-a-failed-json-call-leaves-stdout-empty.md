@@ -1,6 +1,6 @@
 # UX-3703: a command asked for `--format json` that cannot answer leaves stdout empty
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the question test of 2026-12-25 (round 318) | **Serves:** a script or an agent that reads `--format json` | **Topic:** contracts | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the question test of 2026-12-25 (round 318) | **Serves:** a script or an agent that reads `--format json` | **Topic:** contracts | **Area:** bga | **Shape:** judgement | **Reading:** container
 
 **Guard:** tests/unit/test_a_refusal_says_what_to_do.py
 
@@ -32,3 +32,23 @@ Commands that print a document and exit non-zero; `-o`; a wrapped build's stdout
 ## Acceptance Test
 
 Eight kinds of failure give a valid document whose reason is on stderr; a document is never followed by a second one; a closed reader or a full disk keeps the exit code. Skipping usage errors, or the tools, reddens it.
+
+## Outcome (round 318, 2026-12-25)
+
+**Premise:** held, for every command and for the tools behind `bga`.
+
+```text
+$ bga analyze /nope --format json 2>/dev/null
+{ "schema": "refusal/v1", "refused": "general_error", "reason": "...", "exit_code": 1 }
+```
+
+`bga/refusal.py` wraps `cli.main`: with JSON asked for on stdout, a non-zero exit that printed nothing prints one document. Exit codes were compared
+with the tree before the change, a closed reader and a full disk included.
+
+**Mutations** (`test_a_refusal_says_what_to_do.py` and the contract guards): eleven on the first version, 1 to 8 failed each; seven after the
+verifier: `doctor`'s verdict on a closed pipe 1, a taken descriptor 1, a full disk 2 and 1, a usage error's code 1, the "Plane 2:" line 1,
+shortened flags 3, `-oFILE` 1.
+
+**Deviation:** `bga view` read any JSON on a capture's stdout as its report, so a refusal reached the page as an empty one; `_capture` raises on it now. A
+usage error is `general_error` whichever code it leaves with, because the tools exit 2 where the commands exit 1. A signal prints no document.
+`refusal/v1` is outside the page's census of units (`CODES_ONLY`): its one number is a code. The selector's max goes 297 to 298 for the new guard.

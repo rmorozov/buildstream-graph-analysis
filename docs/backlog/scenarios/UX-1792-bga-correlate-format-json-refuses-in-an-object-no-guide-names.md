@@ -1,8 +1,8 @@
 # UX-1792: `bga correlate --format json` refuses in a `{"refused": ...}` object, and no guide names it
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203's review pass, 2026-12-05 | **Serves:** a CI job that reads `bga correlate --format json`'s stdout | **Topic:** docs | **Area:** unassigned | **Shape:** bounded | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 203's review pass, 2026-12-05 | **Serves:** a CI job that reads `bga correlate --format json`'s stdout | **Topic:** docs | **Area:** unassigned | **Shape:** bounded | **Reading:** container
 
-**Guard:** none — open; `test_correlate.py` holds the object, no guard reads a guide for it
+**Guard:** tests/unit/test_a_refusal_says_what_to_do.py
 
 ## Motivation
 
@@ -42,3 +42,12 @@ Stamping the object with a schema id; other commands' refusals.
 
 `grep -c "no_plane2_report" docs/guides/cli.md` is 1, and a guard reads the code from `bga/cli.py` and requires it there.
 Mutation: the code renamed in `cli.py` (red).
+
+## Outcome (round 318, 2026-12-25)
+
+**Premise:** aged by `UX-3703`: the object carries a `schema` now, so the sentence says that instead. `cli.md`'s `correlate` section names
+`no_plane2_report`, exit 2 and `refusal/v1`; `json-contracts.md` holds the shape.
+
+**Mutations:** the code renamed in `cli.py`, 1 failed.
+
+**Deviation:** the row wanted a sentence on an unstamped object; stamping it was `UX-1900`'s other way out.

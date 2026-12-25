@@ -1,8 +1,8 @@
 # UX-2906: the commands' JSON outputs publish their next steps
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-2900 | **Found by:** the agent-skills design review, 2026-12-23 (thread "Design agent skills for bga") | **Serves:** R1, R4 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** UX-2900 | **Found by:** the agent-skills design review, 2026-12-23 (thread "Design agent skills for bga") | **Serves:** R1, R4 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_every_printed_next_step_runs.py
 
 ## Motivation
 
@@ -30,3 +30,16 @@ The page.
 
 For each command, the JSON `next_steps` equals the steps the text prints; dropping the key from one producer reddens
 its case.
+
+## Outcome (round 318, 2026-12-25)
+
+**Premise:** held; `floors` was the sixth command.
+
+**After:** `blast`, `whatif`, `correlate`, `sweep`, `floors` and `compare` publish `next_steps` in `analyze`'s shape, the list their text ends in. The page's
+own server answers for `blast` and `whatif` carry it too, so they stay the command's bytes.
+
+**Mutations** (`test_every_printed_next_step_runs.py`), the key dropped from one producer: compare 27 failed, whatif 12, blast 11, correlate 3, sweep 17,
+floors 13. The server's two: 1 and 1.
+
+**Deviation:** `argv` had a bound of 8 words in the schema, which `correlate`'s step over many edges broke (57 on `macro_micro`). It is declared as growing
+with the edges now, and the guard reads the bound: 14 failed with the old one back.

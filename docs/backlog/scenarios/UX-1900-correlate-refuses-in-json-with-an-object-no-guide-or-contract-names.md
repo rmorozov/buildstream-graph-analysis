@@ -1,8 +1,8 @@
 # UX-1900: `bga correlate --format json` refuses a run with no Plane 2 report as `{"refused", "reason"}`, an object with no `schema` stamp that no guide or contract names
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** architecture review 47, 2026-12-06 | **Serves:** a CI script that reads `bga correlate --format json` and meets a snapshot captured without Plane 2 | **Topic:** contracts | **Area:** unassigned | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** architecture review 47, 2026-12-06 | **Serves:** a CI script that reads `bga correlate --format json` and meets a snapshot captured without Plane 2 | **Topic:** contracts | **Area:** unassigned | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; `test_correlate.py::test_omitting_it_under_format_json_refuses_in_json` holds the two keys, and `test_the_documents_keep_up_with_the_contracts.py` reads stamped ids, which this object has none of
+**Guard:** tests/unit/test_a_refusal_says_what_to_do.py
 
 ## Motivation
 
@@ -45,3 +45,12 @@ Other commands' refusals (`bga compare` exit 6, the capacity model's `refusal` b
 
 `grep -c "no_plane2_report" docs/guides/json-contracts.md` reads 1 or more, or the object's `schema` is in
 `bga.contracts.ids()`; a mutation that renames the key reddens the guard.
+
+## Outcome (round 318, 2026-12-25)
+
+**Premise:** held. Closed by `UX-3703`: the refusal is a stamped `refusal/v1`, `no_plane2_report` is in `json-contracts.md`'s table, and
+`test_the_guide_names_each_code` reads the codes from `bga/cli.py`.
+
+**Mutations:** the stamp dropped 1 failed, the code renamed 1, the code gone from the guide 1.
+
+**Deviation:** none.

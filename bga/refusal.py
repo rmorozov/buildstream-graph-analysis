@@ -5,13 +5,19 @@ One place for every command: what stderr said is the reason, so the two cannot d
 
 import contextlib
 import json
+import re
 import sys
 
 from . import schemas
 from .exceptions import EXIT_CODES
+from .tools_dispatch import TOOL_ALIASES
 
 #: Exit code -> the reason code, where the command names none of its own.
 CODES = {code: name.replace(" ", "_") for name, code in EXIT_CODES.items() if code}
+
+
+#: What argparse prints for a usage error, which it exits 1 or 2 with by command.
+_USAGE = re.compile(r"^usage: .*^bga[^\n]*: error: ", re.M | re.S)
 
 
 def document(refused: str, reason: str, exit_code: int) -> dict:
@@ -21,31 +27,41 @@ def document(refused: str, reason: str, exit_code: int) -> dict:
 def asked(argv: list) -> bool:
     """Whether `argv` asks for JSON on stdout; never with a `--`, where stdout is the wrapped build's."""
     words = list(argv)
-    if "--" in words or any(word in ("-o", "--output") or word.startswith("--output=") for word in words):
+    if "--" in words or any(_spells(word, "--output") or re.match(r"-o", word) for word in words):
         return False
-    pairs = zip(words, [*words[1:], ""])
     return any(
-        word in ("--format=json", "-fjson") or (word in ("-f", "--format") and value == "json") for word, value in pairs
+        (_spells(word, "--format") or re.fullmatch(r"-[A-Za-z]*f(=?json)?", word))
+        and (word.endswith("json") or ("=" not in word and value == "json"))
+        for word, value in zip(words, [*words[1:], ""])
     )
+
+
+def _spells(word: str, flag: str) -> bool:
+    """Whether argparse reads `word` as `flag`, which it also does for a shortened one."""
+    name = word.partition("=")[0]
+    return len(name) > 2 and flag.startswith(name)
 
 
 class _Watched:
     """A stream that knows whether it was written to; one whose descriptor was taken counts as written.
 
     It has no `buffer`, so `tools/stdio_sink.py` leaves it in place instead of writing past it, and like that
-    layer it goes quiet once its disk refuses: `refused` holds the error. A reader that left raises, unless `verdict`.
+    layer it goes quiet once its disk refuses (`quiet`): `refused` holds the error. A reader that left raises, unless
+    `verdict`. A command that has no such layer sees the error itself, in `met`, and answers it as it does in text.
     """
 
-    def __init__(self, stream, said=None, verdict=False):
-        self._verdict = verdict
+    def __init__(self, stream, said=None, verdict=False, quiet=True):
+        self._verdict, self._quiet = verdict, quiet
         self._stream, self._said, self.wrote, self.refused = stream, said, False, None
+        self.met = None
 
     def _quietly(self, act, *args):
         if self.refused is None:
             try:
                 return act(*args)
             except OSError as error:
-                if isinstance(error, BrokenPipeError) and not self._verdict:
+                if not (self._verdict if isinstance(error, BrokenPipeError) else self._quiet):
+                    self.met = error
                     raise
                 self.refused = error
         return None
@@ -56,6 +72,9 @@ class _Watched:
         self.wrote = self.wrote or bool(text)
         self._quietly(self._stream.write, text)
         return len(text)
+
+    def keep_quiet(self):
+        self._quiet = True
 
     def writelines(self, lines):
         for line in lines:
@@ -74,7 +93,7 @@ class _Watched:
 
 def _reason(said: str) -> str:
     """From the last line that states the refusal on; warnings and the usage block above it are left out."""
-    lines = said.strip().splitlines()
+    lines = [line for line in said.strip().splitlines() if not line.startswith("Plane 2: ")]
     starts = [at for at, line in enumerate(lines) if line.startswith("Error: ") or ": error: " in line]
     return "\n".join(lines[starts[-1] :] if starts else lines).removeprefix("Error: ")
 
@@ -83,8 +102,10 @@ def _print(code, out, said: list) -> None:
     # `raise SystemExit("why")` says why on stderr after this, and exits 1.
     why, number = ("".join(said), code) if isinstance(code, int) else (str(code), 1)
     # A reader that left ends an answer with exit 0; a refusal keeps its own code.
+    refused = "general_error" if _USAGE.search(why) else CODES.get(number, "error")
+    out.keep_quiet()
     with contextlib.suppress(BrokenPipeError):
-        print(json.dumps(document(CODES.get(number, "error"), _reason(why), number), indent=2))
+        print(json.dumps(document(refused, _reason(why), number), indent=2))
         out.flush()
 
 
@@ -94,7 +115,8 @@ def run(argv: list, command, closed) -> int:
         return command()
     said: list = []
     # `doctor`'s exit code is its answer, so it survives a reader that left; the others exit 0 then (`UX-575`).
-    out, err = _Watched(sys.stdout, verdict=argv[:1] == ["doctor"]), _Watched(sys.stderr, said)
+    out = _Watched(sys.stdout, verdict=argv[:1] == ["doctor"], quiet=argv[0] in TOOL_ALIASES)
+    err = _Watched(sys.stderr, said)
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         try:
             code = command()
@@ -104,6 +126,11 @@ def run(argv: list, command, closed) -> int:
             if stop.code and not out.wrote:
                 _print(stop.code, out, said)
             raise
+        except OSError as error:
+            if error is not out.met or isinstance(error, BrokenPipeError):
+                raise
+            out.refused, code = error, EXIT_CODES["general error"]
+        out.keep_quiet()
         out.flush()
         if out.refused is None:
             return code

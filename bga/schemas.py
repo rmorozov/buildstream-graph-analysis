@@ -5976,8 +5976,7 @@ _ANALYZE_HINTS = {
                 "argv": {
                     "type": "array",
                     COMMAND: "shell",
-                    GROWS: False,
-                    "maxItems": 8,
+                    GROWS: "the edges or project options the command repeats (no cap)",
                     "items": {"type": "string"},
                     "description": "The command, with the run and "
                     "the element already "
@@ -8094,8 +8093,8 @@ _ENVELOPE_POINT = {
 
 _CORRELATE_HINTS = {
     "reads_unmeasured": {
-        "description": "Why no element here names a dependency it never reads: the capture did not record which "
-        "files were opened. `null` when it did, and then an empty list means none was found."
+        "description": "Why no element here names a dependency it never reads: which files were opened was "
+        "not recorded, or not compared. `null` when it was, and then an empty list means none was found."
     },
     "elements": {
         QUESTION: 'What does each element look like from both planes?',
@@ -8278,9 +8277,7 @@ for _hints in (_COMPARE_HINTS, _BLAST_HINTS, _CORRELATE_HINTS, _SWEEP_HINTS, _WH
 
 _REFUSAL_REQUIRED = {"refused": "string", "reason": "string", "exit_code": "integer"}
 _REFUSAL_HINTS = {
-    "refused": {
-        "description": "Why, as a code to branch on: the exit code's name, or a sharper one such as `no_plane2_report`."
-    },
+    "refused": {"description": "Why, as a code to branch on: the exit code's name, or a sharper one a command gives."},
     "reason": {"description": "What stderr says, without the usage lines."},
     "exit_code": {"description": "The exit code the command leaves with; `cli.md`'s table says what each means."},
 }

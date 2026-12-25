@@ -70,7 +70,7 @@ SWITCHES: dict[str, tuple[str, str, str]] = {
     "snapshot --capacity N,RATE": (
         COMPARE,
         "How long do builds wait for N machines at RATE builds a day?",
-        "two or more finished captures of one project",
+        "three or more finished captures from one class of host",
     ),
 }
 

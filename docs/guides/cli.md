@@ -99,7 +99,7 @@ a bundle is unpacked for the command and deleted when it ends, so
 | `bga cache-trend` | two or more finished captures, oldest first |
 | `bga variant-cost` | two or more finished captures, one per variant |
 | `bga baseline` | a git remote that holds captures as refs; --candidate, one capture |
-| `bga snapshot --capacity N,RATE` | two or more finished captures of one project |
+| `bga snapshot --capacity N,RATE` | three or more finished captures from one class of host |
 | **with no capture (no build)** | |
 | `bga doctor` | nothing, or a project to check too; it says what can be done here |
 | `bga churn` | a project in git; no `bst`. --run prices it from one capture |

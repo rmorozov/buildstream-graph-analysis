@@ -5,6 +5,7 @@ import contextlib
 import io
 import pathlib
 import re
+import shutil
 
 import pytest
 
@@ -70,6 +71,13 @@ class TestTheTableIsTheCommands:
         assert [name for name in needs.NEEDS if len(needs.line(name)) > 96] == []
 
 
+def _capacity(project, name, capsys):
+    capsys.readouterr()
+    command, flag, *value = name.replace("N,RATE", "4,300").split()
+    assert main([command, "--project", str(project), flag, *value]) == 0
+    return capsys.readouterr().out
+
+
 class TestASwitchThatAnswersAnotherQuestion:
     """UX-3700: `snapshot` takes a capture; `--capacity` reads the store, and stands with the commands that do."""
 
@@ -84,10 +92,11 @@ class TestASwitchThatAnswersAnotherQuestion:
         monkeypatch.setenv("PATH", str(tmp_path))  # no `bst`
         project = tmp_path / "project"
         assert main(["gen-synthetic", "--store", str(project)]) == 0
-        capsys.readouterr()
-        command, flag, *value = name.replace("N,RATE", "4,300").split()
-        assert main([command, "--project", str(project), flag, *value]) == 0
-        assert capsys.readouterr().out
+        short = _capacity(project, name, capsys)
+        assert "3 are needed" in short, "two captures already answer: the need says three"
+        runs = sorted((project / ".bga" / "runs").iterdir())
+        shutil.copytree(runs[-1], runs[-1].with_name("20991231T000000Z"))
+        assert "are needed" not in _capacity(project, name, capsys)
 
 
 class TestEachHelpOpensWithItsNeed:

@@ -104,7 +104,10 @@ def _published_too(capsys, argv, steps):
     document = json.loads(out)
     assert [(step["reason"].strip(), step["argv"]) for step in document["next_steps"]] == steps, argv
     declared = schemas.schema(document["schema"])
-    assert "next_steps" in declared["properties"], document["schema"]
+    step_shape = declared["properties"]["next_steps"]
+    assert len(steps) <= step_shape["maxItems"]
+    argv_shape = step_shape["items"]["properties"]["argv"]
+    assert all(len(words) <= argv_shape.get("maxItems", len(words)) for _reason, words in steps), argv
 
 
 def _printed_and_run(capsys, argv):

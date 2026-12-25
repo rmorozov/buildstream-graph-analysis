@@ -644,6 +644,7 @@ def whatif_answer(run: str, elements, edges=()) -> dict:
     """
     import pathlib
 
+    from bga import next_steps
     from bga.analyzer import BuildEfficiencyAnalyzer
     from bga.edge_whatif import answer, native_report_beside
 
@@ -652,7 +653,9 @@ def whatif_answer(run: str, elements, edges=()) -> dict:
     analyzer.load(directory)
     known = [element.uid for element in getattr(analyzer.graph, "elements", ())]
     report = native_report_beside(directory, known) if edges else None
-    return answer(analyzer, analyzer.analyze(directory), list(elements), list(edges), report)
+    result = analyzer.analyze(directory)
+    document = answer(analyzer, result, list(elements), list(edges), report)
+    return next_steps.publish(document, next_steps.whatif_steps(document, run, result.run_instance))
 
 
 def blast_answer(run: str, target: str) -> dict:
@@ -664,7 +667,7 @@ def blast_answer(run: str, target: str) -> dict:
     document out, so the served answer and `bga blast --format json`
     cannot diverge.
     """
-    from bga import run_store, schemas
+    from bga import next_steps, run_store, schemas
     from bga.blast import blast
 
     project = run_store.project_root(os.path.abspath(run))
@@ -672,7 +675,8 @@ def blast_answer(run: str, target: str) -> dict:
     # and the measured half is the whole UX-168/169 pipeline. The
     # payload says `measured: false`, which is the honest answer, and
     # `bga blast` on the command line still measures by default.
-    return schemas.stamp(blast(run, target, project_dir=project, measure=False), schemas.BLAST)
+    document = blast(run, target, project_dir=project, measure=False)
+    return schemas.stamp(next_steps.publish(document, next_steps.blast_steps(document, run, project)), schemas.BLAST)
 
 
 def has_timeline(run: str) -> bool:

@@ -362,7 +362,7 @@ can look one up.
 | `note` | What the join is and what it refuses: the key it joined on, why an element may appear in one plane only, and that the two timelines are not merged. |
 | `attribution_unreliable` | The producer's own note, when it says its element names are fiction. Set, the join is refused rather than rendered (`UX-56`). |
 | `attribution_partial` | The same note when the names are real but do not cover every process. The join is rendered with its coverage stated (`UX-66`). |
-| `reads_unmeasured` | Why no element names a dependency it never reads: the capture did not record which files were opened. `null` when it did (`UX-3701`). |
+| `reads_unmeasured` | Why no element names a dependency it never reads: which files were opened was not recorded, or not compared for want of the project. `null` when it was (`UX-3701`). |
 | `granularity` | Elements paying more sandbox tax than they spend building. |
 | `cached_shape` | The cached-build verdict (`UX-684`): the share of `--cache-logs`'s recorded changes whose element's weighted blast is at or under the graph's own median, and which elements dominate the expected cost. Each dominant element carries `height`/`weight_us` and an `advice` naming which one leads its own dominant peers - "split the tall chain" when height leads, "isolate the heavy element" when weight leads or the two tie (`advice` is never absent). The `sentence` states height and weight as two figures every time, and adds that the named element is "also the tallest" when it leads both. Absent, not a hedged verdict, without a change history or below `MIN_CO_REBUILDS` recorded changes. |
 | `process_count_distribution` | How many processes each element ran, across this capture. Heavy-tailed: one element with 40,000 processes is the finding. |
@@ -1006,13 +1006,13 @@ What stdout holds when a command asked for `--format json` exits non-zero and ha
 
 | key | what it is |
 |---|---|
-| `refused` | A code to branch on. The exit code's name: `general_error` (1: a wrong path, a usage error, an unknown command), `ingestion_failure` (2), `analysis_failure` (3), `regression` (4), `efficiency_regression` (5), `mismatched_runs` (6), `signal_unavailable` (7), `band_unavailable` (8), `interrupted` (130). Or a sharper one: `no_plane2_report`, from `bga correlate` on a run captured without Plane 2. |
+| `refused` | A code to branch on. `general_error` for a usage error, whatever its exit code (1, or 2 from a capture tool such as `snapshot`). Otherwise the exit code's name: `general_error` (1: a wrong path, an unknown command), `ingestion_failure` (2), `analysis_failure` (3), `regression` (4), `efficiency_regression` (5), `mismatched_runs` (6), `signal_unavailable` (7), `band_unavailable` (8). Or a sharper one: `no_plane2_report`, from `bga correlate` on a run captured without Plane 2. |
 | `reason` | What stderr says, without the usage lines and the warnings above it. |
 | `exit_code` | The code the command leaves with. |
 
 A refusal that is itself an answer stays in the command's own document (`whatif`'s `refusals`, `store-aggregate/v1`'s
 `refusal`), and a gate that fails prints its `compare/v2`. Nothing is added with `-o`, where stdout is not the document,
-or with a build command after `--`, whose stdout it is.
+with a build command after `--`, whose stdout it is, or when a signal ends the command.
 
 ### The two-plane join, published (`UX-215`)
 

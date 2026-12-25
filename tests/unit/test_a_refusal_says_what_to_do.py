@@ -12,6 +12,7 @@ from bga import cli, exceptions, needs, refusal, schemas, tools_dispatch
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 GOLDEN = str(REPO / "tests/fixtures/golden/mixed_task_kinds")
+MACRO = str(REPO / "tests/fixtures/macro_micro/run")
 GONE = "/nonexistent/run"
 
 #: One way to fail per kind of command and of failure, with the exit code it leaves with.
@@ -68,9 +69,16 @@ class TestJsonThatCannotAnswer:
         assert set(document) == {"schema", *schemas.schema(schemas.REFUSAL)["required"]}
         assert document["schema"] == schemas.REFUSAL
         assert document["exit_code"] == code and code == (expected or code) and code
-        assert document["refused"] == refusal.CODES[code]
+        assert document["refused"] == ("general_error" if "usage" in kind else refusal.CODES[code])
         assert document["reason"] and document["reason"] in said.err
         assert "usage:" not in document["reason"]
+
+    def test_the_reason_leaves_out_what_was_read(self, capsys):
+        assert _leaves(["compare", GOLDEN, MACRO, "--format", "json"]) == 6
+        said = capsys.readouterr()
+        assert said.err.startswith("Plane 2: ")
+        document = json.loads(said.out)
+        assert document["refused"] == "mismatched_runs" and document["reason"].startswith("Refusing to compare")
 
     @pytest.mark.parametrize("kind", REFUSED)
     def test_text_stays_text(self, capsys, tmp_path, monkeypatch, kind):
@@ -90,7 +98,14 @@ class TestJsonThatCannotAnswer:
             (["analyze", "r", "--format", "json"], True),
             (["analyze", "r", "--format=json"], True),
             (["cache-logs", "r", "-f", "json"], True),
+            (["analyze", "r", "-df", "json"], True),
+            (["analyze", "r", "-qfjson"], True),
+            (["analyze", "r", "--form", "json"], True),
+            (["analyze", "r", "--forma=json"], True),
+            (["analyze", "r", "-f", "json", "-o/tmp/f"], False),
+            (["analyze", "r", "-f", "json", "--out", "f"], False),
             (["analyze", "r", "--format", "text"], False),
+            (["analyze", "r", "--format=text", "json"], False),
             (["analyze", "json"], False),
             (["analyze", "r", "-f", "json", "-o", "f"], False),
             (["analyze", "r", "-f", "json", "--output=f"], False),
@@ -115,8 +130,36 @@ class TestTheStreamStaysWhatItWas:
         assert done.returncode == code
         assert b"Traceback" not in done.stderr and b"BrokenPipe" not in done.stderr
 
+    def test_doctor_keeps_its_verdict_when_the_reader_left(self, tmp_path):
+        """Its exit code is the answer; `verdict` is what keeps it."""
+        read, write = os.pipe()
+        os.close(read)
+        try:
+            text, asked = (_shell(["doctor", *more], write).returncode for more in ([], ["--format", "json"]))
+        finally:
+            os.close(write)
+        assert asked == text
+
+    def test_a_taken_descriptor_counts_as_written(self):
+        """A command that hands stdout's descriptor to a child is not followed by a second document."""
+        with open(os.devnull, "w") as sink:
+            stream = refusal._Watched(sink)
+            assert not stream.wrote
+            stream.fileno()
+            assert stream.wrote
+
     @pytest.mark.skipif(not os.path.exists("/dev/full"), reason="no /dev/full here")
-    @pytest.mark.parametrize("argv, code", [(["analyze", GOLDEN], 1), (["snapshot", "--list", "--project", GONE], 2)])
+    @pytest.mark.parametrize("command", ["analyze", "sweep"])
+    def test_a_full_disk_leaves_the_code_text_leaves(self, command):
+        """The answer is larger than the stream's buffer, so the command itself meets the error."""
+        codes = []
+        for form in ("text", "json"):
+            with open("/dev/full", "wb") as full:
+                codes.append(_shell([command, MACRO, "--format", form], full).returncode)
+        assert codes == [2, 2]
+
+    @pytest.mark.skipif(not os.path.exists("/dev/full"), reason="no /dev/full here")
+    @pytest.mark.parametrize("argv, code", [(["whatif", GOLDEN], 1), (["snapshot", "--list", "--project", GONE], 2)])
     def test_a_full_disk_is_named(self, argv, code):
         with open("/dev/full", "wb") as full:
             done = _shell([*argv, "--format", "json"], full)

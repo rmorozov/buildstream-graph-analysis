@@ -92,11 +92,21 @@ export function compareDelta(comparison) {
 /** `UX-3415`: how far the control group's own ratio is uncertain, so the lead does not read as "the change did nothing". */
 function hiddenBy({ verdict_kind: kind, shift_discount: shift }) {
   const ends = [shift?.ratio_low, shift?.ratio_high];
+  if (shift?.rekeyed) return changedBy(shift.rekeyed);
   if (kind !== "host_speed" || ends.some((end) => typeof end !== "number")) return "";
   const [low, high] = ends.map((end) => Math.round((end - 1) * 100));
   const said = (pct) => (pct ? `${Math.abs(pct)}% ${pct > 0 ? "longer" : "shorter"}` : "the same time");
   return low === high ? "" : `: the elements that did not change ran from ${said(low)} to ${said(high)}, `
     + "and a change smaller than that does not show";
+}
+
+/** `UX-3425`: what the elements with a new cache key did by themselves, against what the unchanged ones predict. */
+function changedBy({ n, ratio, ratio_high: high, moved }) {
+  const pct = Math.abs(Math.round((ratio - 1) * 100));
+  const noise = Math.max(1, Math.round((high - ratio) * 100));
+  return `; the ${n === 1 ? "one element" : `${n} elements`} with a new cache key ran `
+    + (moved ? `${pct}% ${moved === "slower" ? "longer" : "shorter"} than the unchanged ones predict`
+      : `within ${noise}% of what the unchanged ones predict, which is noise`);
 }
 
 /** `UX-1257`: the delta and its band verdict, the compare chapter's lead. */

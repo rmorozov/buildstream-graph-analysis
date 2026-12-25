@@ -27,6 +27,7 @@ from ..compare import (
     efficiency_regression_exceeds_threshold,
     gate_passed_by_shift,
     gate_rule_line,
+    gate_stop,
     regression_gate_failed,
 )
 from ..plural import plural
@@ -62,7 +63,39 @@ def _pct_points(delta: Optional[float]) -> str:
     return f"{'+' if delta >= 0 else '-'}{abs(delta) * 100:.1f}pp"
 
 
+#: `UX-3560`: what a gate's row says where `gate_stop` lets no gate read the pair, by its reason.
+_STOPPED = {
+    'failed-build': ('refused', "a run did not complete, so there is nothing to compare — exit 6"),
+    'cross-host': ('refused', "the two runs are from different hosts and `--allow-cross-host` was not passed — exit 6"),
+    'build-class': ('refused', "the two runs declare different build classes and `--blend` was not passed — exit 6"),
+}
+
+
+def _stop(comparison, args) -> Optional[str]:
+    return gate_stop(
+        comparison,
+        allow_cross_host=getattr(args, 'allow_cross_host', False),
+        blend=getattr(args, 'blend', False),
+    )
+
+
 def _gate_rows(comparison, args) -> list[dict]:
+    """Each gate's row; one that was asked for and that the exit code does not reach says so instead of a verdict."""
+    rows = _judged_rows(comparison, args)
+    stop = _stop(comparison, args)
+    if stop == 'low-confidence':
+        failing = getattr(args, 'fail_on_low_confidence', False)
+        why = f"low confidence: {low_confidence_sentence(comparison)}"
+        why += " and `--fail-on-low-confidence` was passed" if failing else " — not a pass, the gate fails open"
+        said = ('FAIL' if failing else 'not applied', why)
+    elif stop:
+        said = _STOPPED[stop]
+    else:
+        return rows
+    return [row if row['status'] == 'not requested' else {**row, 'status': said[0], 'why': said[1]} for row in rows]
+
+
+def _judged_rows(comparison, args) -> list[dict]:
     """One row per gate, in the order `_compare_exit_code` evaluates them.
 
     A gate the invocation did not ask for is reported as **not
@@ -412,18 +445,19 @@ def _cache_line(comparison) -> list[str]:
         return [f"**Cache** — churn not measured: {explanation}."]
     churned = churn.get('churned_count') or 0
     rebuilt = churn.get('rebuilt_in_both_count') or 0
+    changed = churn.get('changed_keys') or 0
+    said = [f"{plural(changed, 'element') if changed else 'no element'} changed cache key between the two runs"]
     if churned:
         wasted = churn.get('wasted_rebuild_us')
-        return [
-            f"**Cache** — {plural(churned, 'element')} changed cache key between the two "
-            f"runs"
-            + (f", {_s(wasted)} of rebuild attributable to the change" if wasted else "")
-            + f"; {rebuilt} rebuilt in both runs regardless.",
-        ]
-    return [
-        f"**Cache** — no element changed its cache key; {rebuilt} rebuilt in both "
-        f"runs, so the rebuild is the cache's retention, not this change.",
-    ]
+        said.append(
+            f"{plural(churned, 'element')} rebuilt with an unchanged key that the baseline had cached"
+            + (f", {_s(wasted)} that bought nothing" if wasted else "")
+        )
+    if rebuilt:
+        said.append(
+            f"{rebuilt} with an unchanged key rebuilt in both runs, which is the cache's retention, not this change"
+        )
+    return [f"**Cache** — {'; '.join(said)}."]
 
 
 def _instance_stamp(comparison) -> str:
@@ -471,10 +505,10 @@ def render_ci_comment(comparison, args, native_report: Optional[dict] = None) ->
         from ..compare import host_speed_line
 
         lines += [f"{host_speed_line(comparison)}.", ""]
-    from ..compare import host_adjusted_line, shift_share_line
+    from ..compare import host_adjusted_line, rekeyed_line, shift_share_line
 
-    if said := host_adjusted_line(comparison) or shift_share_line(comparison):
-        lines += [f"{said}.", ""]
+    for said in (host_adjusted_line(comparison) or shift_share_line(comparison), rekeyed_line(comparison)):
+        lines += [f"{said}.", ""] if said else []
 
     if comparison.failed_runs:
         lines += [
@@ -485,8 +519,11 @@ def render_ci_comment(comparison, args, native_report: Optional[dict] = None) ->
         ]
     if comparison.low_confidence:
         lines += [
-            f"> Low confidence: {low_confidence_sentence(comparison)}, so the gates "
-            "fail open unless `--fail-on-low-confidence` was passed.",
+            f"> Low confidence: {low_confidence_sentence(comparison)}, "
+            + {
+                None: "which the flags passed accept, so the gates apply.",
+                'low-confidence': "so the gates fail open unless `--fail-on-low-confidence` was passed.",
+            }.get(_stop(comparison, args), "so no gate reads this pair."),
             "",
         ]
 

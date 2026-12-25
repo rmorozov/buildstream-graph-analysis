@@ -1941,7 +1941,7 @@ def format_compare_text(comparison) -> str:
         from ..compare import host_speed_line
 
         reason = host_speed_line(comparison)
-    from ..compare import host_adjusted_line, shift_share_line
+    from ..compare import host_adjusted_line, rekeyed_line, shift_share_line
 
     reason = host_adjusted_line(comparison) or reason
     if reason:
@@ -1954,8 +1954,7 @@ def format_compare_text(comparison) -> str:
         if measurement:
             verdict_line += f"  ({measurement})"
         lines.append(verdict_line)
-    if share := shift_share_line(comparison):
-        lines.append(f"  {share}")
+    lines.extend(f"  {said}" for said in (rekeyed_line(comparison), shift_share_line(comparison)) if said)
     # UX-59: a gate that fires must state the band it fired against, or
     # it cannot be argued with.
     band = comparison.baseline_band

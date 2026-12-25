@@ -3,6 +3,7 @@
 import pytest
 
 from tests.unit import test_an_element_left_out_for_a_shared_pid_is_listed as listed
+from tests.unit import test_two_sandboxes_of_one_pid_are_two_everywhere as two
 from tests.unit.test_two_sandboxes_of_one_pid_are_two_everywhere import ELEMENTS, ROOT
 from tools import bst_native_build_tracer as tracer
 
@@ -47,36 +48,41 @@ def test_with_no_plane_1_a_tag_that_looks_like_an_element_is_its_name(own):
 SPANS = [{"element": el, "start": 0.0, "end": 60.0} for el in ELEMENTS] + [
     {"element": "late.bst", "start": 500.0, "end": 560.0}
 ]
-LOGS = tracer.ElementLogs({}, set(), set(), set(), set(), set(ELEMENTS) | {"late.bst"}, set())
+LOGS = tracer.ElementLogs(
+    {"b" * 64: ["b.bst"], "1" * 64: ["late.bst"]}, set(), set(), set(), set(), set(ELEMENTS) | {"late.bst"}, set()
+)
 
 
-def _owners(opened, spans=SPANS, elements=frozenset(), **row):
+def _owners(spans=SPANS, elements=frozenset(), carried=(), **row):
     row = {"started_at": 5.0, "dir_tag": ROOT, "commands_digest": "0" * 64, **row}
-    return tracer._owners_of(row, spans, LOGS, {span["element"] for span in spans} | set(elements), set(opened))
+    listed = {span["element"] for span in spans} | set(elements)
+    return tracer._owners_of(row, spans, LOGS, listed, {"z.bst"}, set(carried))
 
 
 def test_a_sandbox_whose_commands_no_log_holds_was_some_builders():
     """A plugin that runs a sandbox with no label leaves no block, so every whole log rules its own element out."""
-    assert _owners(ELEMENTS) == set(ELEMENTS)
-    assert _owners(("a.bst", "c.bst")) == {"b.bst"}, "the one no opened path stands under"
+    assert _owners(carried=("b" * 64,)) == set(ELEMENTS)
+    assert _owners() == {"b.bst"}, "the one whose logged commands no sandbox carried"
+    assert _owners(spans=[]) == {"z.bst"}, "no Plane 1: any with opened paths"
 
 
 @pytest.mark.parametrize("tag", ("a.bst", "a.bst/build"), ids=("a junction's", "a command-subdir"))
 def test_a_tag_that_spells_an_element_doubts_that_one_alone(tag):
     spans = [{**span, "element": f"j.bst:{span['element']}"} for span in SPANS]
-    assert _owners((), spans, dir_tag=tag) == {"j.bst:a.bst"}
-    assert _owners((), spans, ("a.bst",), dir_tag=tag) == {"j.bst:a.bst", "a.bst"}
+    assert _owners(spans, dir_tag=tag) == {"j.bst:a.bst"}
+    assert _owners(spans, ("a.bst",), dir_tag=tag) == {"j.bst:a.bst", "a.bst"}
+    assert _owners([], dir_tag=tag) == {"a.bst"}, "one the run does not list"
 
 
 def _entry(*paths, **over):
     return {"paths": set(paths), "linked": set(), "ran": set(), "dropped": 0, "cut": 0, "unended": 0, **over}
 
 
-def _judged(loose, reused=()):
+def _judged(loose, reused=(), coverage=None):
     """a.bst, which read `/own`, beside a sandbox with no `--dir`: what is said of dep.bst and other.bst."""
     opens = {"a.bst": _entry("/own"), **({"unknown": loose} if loose else {})}
     row = {"invocation_id": 8, "dir_tag": None}
-    tracer._doubt_the_opens(opens, [row], lambda _row: {"a.bst"}, set(reused))
+    tracer._doubt_the_opens(opens, [row], lambda _row: {"a.bst"}, set(reused), coverage or {})
     contents = {"dep.bst": {"/usr/include/dep.h", "/x"}, "other.bst": {"/usr/include/other.h", "/y"}}
     verdict = tracer.compute_declared_vs_used(opens, {"a.bst": sorted(contents)}, contents)
     return [
@@ -96,5 +102,40 @@ def test_one_whose_opens_are_not_whole_withholds_the_element(lost):
     assert _judged(_entry(**{lost: 1})) == [set(), set(), {"a.bst"}]
 
 
+def test_one_the_hook_saw_in_part_withholds_the_element():
+    """Its compilers were static: the spine counted them, and nobody saw what they opened."""
+    covered = [{"unknown": {"processes": 4, "opens_covered": seen}} for seen in (3, 4)]
+    assert _judged(_entry(), coverage=covered[0]) == [set(), set(), {"a.bst"}]
+    assert _judged(_entry(), coverage=covered[1])[0] == {"dep.bst", "other.bst"}
+
+
 def test_one_of_a_reused_pid_withholds_the_element():
     assert _judged(_entry(), reused=("8",)) == [set(), set(), {"a.bst"}]
+
+
+@pytest.mark.parametrize("plane1", (True, False), ids=("wrapped", "none"))
+def test_a_command_subdir_costs_no_other_element_its_verdict(tmp_path, monkeypatch, plane1):
+    tags = {"a.bst": "a.bst", "b.bst": "b.bst/build", "c.bst": "c.bst"}
+    trace, named = two._capture(tmp_path / "x", 3, False, tags=tags, change=_second(commands_digest=None))
+    if not plane1:
+        named |= {"plane1_log_path": None, "element_logs_dir": None}
+    judged, _uncovered = listed._verdict_of(tmp_path, monkeypatch, trace, named)
+    assert {"a.bst", "c.bst"} <= judged
+
+
+def test_an_element_whose_start_was_never_printed_costs_no_other_its_verdict(tmp_path, monkeypatch):
+    trace, named = two._capture(
+        tmp_path / "x", 3, False, tags=listed.OWN, change=lambda n, row: {**row, "commands_digest": None}
+    )
+    with open(named["plane1_log_path"]) as handle:
+        lines = [line for line in handle if "b.bst" not in line]
+    with open(named["plane1_log_path"], "w") as out:
+        out.writelines(lines)
+    assert listed._verdict_of(tmp_path, monkeypatch, trace, named)[0] == set(ELEMENTS)
+
+
+def test_an_untagged_sandbox_is_asked_what_it_opened(tmp_path, monkeypatch):
+    """Through the whole report: sandbox 8 has no `--dir`, and what it opened stands under `unknown`."""
+    change = _second(commands_digest=None, dir_tag=None)
+    judged, uncovered = _verdict(tmp_path, monkeypatch, change, tags={"b.bst": "unknown"})
+    assert judged & set(ELEMENTS) == {"a.bst", "c.bst"} and "a.bst" not in uncovered

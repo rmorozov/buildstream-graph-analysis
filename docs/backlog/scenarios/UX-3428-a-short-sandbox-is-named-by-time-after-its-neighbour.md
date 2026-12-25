@@ -20,7 +20,7 @@ gap: the timing guards start each sandbox after its START line
 ## Decision
 
 `Route:` the timing branch takes an element too when the sandbox began within `START_LINE_TOLERANCE_S` before its START line, which is what the commands
-branch asks. Testing the sandbox's end against the widened start instead would cost 9 of 13 names of a real capture; this costs 0 or 1.
+branch asks. Testing the sandbox's end against the widened start instead would cost 9 of 13 names of a real capture; this costs 1 there.
 `Files:` `tools/bst_native_build_tracer.py`
 `Guard:` `tests/unit/test_a_killed_builds_sandbox_is_not_its_neighbours.py`
 `Mutation:` no allowance; the allowance asked of the end
@@ -32,6 +32,9 @@ branch asks. Testing the sandbox's end against the widened start instead would c
 
 - Medium: a serial build of elements of one second each, without digests, fits two spans each; 20 names become 1. Accepted: what decides is the shim's
   digest, which each capture has carried since `UX-1399`, and the ten real captures with digests give the same report.
+
+- Low: a real serial capture without digests, `783dba2b-incremental-b1j4`, names 16 of its 25 sandboxes, where timing named all 25. No digest says how
+  many of those were right. Accepted for the same reason.
 
 ## Required Fix
 

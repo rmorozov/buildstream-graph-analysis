@@ -78,13 +78,12 @@ def test_a_try_whose_end_was_no_failure_is_closed_by_the_next_ones(tmp_path):
     assert _spans(tmp_path, _began(1, "a.bst"), again, ended) == {"a.bst": (6, 7)}
 
 
-@pytest.mark.parametrize(
-    "status, message", (("BUG", "Build"), ("ERROR", "Job was terminated"), ("INFO", "Job terminated"))
-)
-def test_a_crashed_or_stopped_job_ends_its_element(tmp_path, status, message):
-    """The build goes on for hours, and the element must not be a candidate for every later sandbox."""
-    lines = _line(1, "a.bst", "START", "proj/a/x.log"), _line(3, "a.bst", status, message)
-    assert _spans(tmp_path, *lines, _began(9, "b.bst")) == {"a.bst": (1, 3), "b.bst": (9, INF)}
+@pytest.mark.parametrize("steps", ("", STAGED), ids=("in no step", "in its commands"))
+def test_a_crashed_job_ends_its_element_when_it_crashed(tmp_path, steps):
+    """A plugin's exception prints BUG and no end of the step it broke. The build goes on, for hours."""
+    lines = _line(1, "a.bst", "START", "proj/a/x.log"), steps and _line(1, "a.bst", "START", "Staging sources") + steps
+    crash = _line(9, "a.bst", "BUG", "Build")
+    assert _spans(tmp_path, *lines, crash, _began(12, "b.bst")) == {"a.bst": (1, 9), "b.bst": (12, INF)}
 
 
 def test_an_element_named_in_a_failed_elements_printed_log_is_not_building(tmp_path):

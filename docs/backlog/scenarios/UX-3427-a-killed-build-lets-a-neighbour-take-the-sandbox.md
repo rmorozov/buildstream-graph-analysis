@@ -33,10 +33,11 @@ is `settled` too, and holds only sandboxes of its own commands; without this, 11
 
 ## Attacks
 
-- High: an exception in a plugin ends an element with `BUG`, a stopped job with `INFO Job terminated`; no reader takes either for an end, and the element
-  would hold every later sandbox. Taken: both end it.
+- High: an exception in a plugin ends an element with `BUG`, which no reader takes for an end, and the element would hold every later sandbox. Taken: it
+  ends there, also inside a step. A stopped job's `INFO Job terminated` is followed by no sandbox of another element, so it needs no reader.
 - Medium: `bst` prints a failed element's log, indented, and its lines may name another element as building. Taken: an indented line opens nothing.
-- Medium: a silenced step prints its FAILURE alone, and two steps can share a name. Taken: both are guarded.
+- Medium: a silenced step prints its FAILURE alone, and two steps can share a name. Taken: both are guarded, and a retry's
+  log line starts the steps again.
 - Low: `bst` is killed before it prints a START line; the sandbox's element is in no span and a neighbour with the same commands takes it. Not taken: it
   needs the kill within one tick of the start and equal commands. It stands under round 310's Breaker Lows.
 

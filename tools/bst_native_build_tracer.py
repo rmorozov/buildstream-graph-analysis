@@ -3120,13 +3120,14 @@ def _could_be(row: dict, spans: list, logs) -> set:
 
 def _nameless_sandboxes(rows: list, resolved: Optional[dict], elements: set, sole: set, reused: set) -> list:
     """UX-3430: the rows of the sandboxes whose records carry no element's name: nothing resolved one, and its `dir_tag`
-    is not one element's alone. Where the run's elements are not known, a pid of its own and a `.bst` tag are its name."""
+    is not one element's alone. A pid of its own with the `.bst` tag of an element the run does not list has that name."""
+    listed = {element.rsplit(":", 1)[-1] for element in elements}
     return [
         row
         for row in rows
         if str(row.get("invocation_id")) not in (resolved or {})
         and row.get("dir_tag") not in sole
-        and (elements or _shim_pid(row) in reused or not str(row.get("dir_tag")).endswith(".bst"))
+        and (_shim_pid(row) in reused or row.get("dir_tag") in listed or not str(row.get("dir_tag")).endswith(".bst"))
     ]
 
 
@@ -3141,22 +3142,27 @@ def _why_nameless(rows: list, reused: set) -> str:
     return "of this capture could not be named"
 
 
-def _owners_of(row: dict, spans: list, logs, elements: set, opened: set) -> set:
-    """The elements `row`, a sandbox that nothing names, may belong to: those its tag spells, else those `_could_be` says.
-    When every log rules its element out, one no opened path stands under (not in `opened`) was the owner, else any."""
-    spelled = re.match(r"(.*?\.bst)(?:/|$)", str(row.get("dir_tag")))
-    tagged = {element for element in elements if spelled and element.rsplit(":", 1)[-1] == spelled[1]}
-    if tagged or not spans:
-        return tagged or opened
+def _owners_of(row: dict, spans: list, logs, elements: set, opened: set, carried: set) -> set:
+    """The elements `row`, a sandbox that nothing names, may belong to: the one its tag spells, else those `_could_be` says.
+    When every log rules its element out, one whose logged commands no sandbox `carried` was the owner, else any."""
+    if spelled := re.match(r"(.*?\.bst)(?:/|$)", str(row.get("dir_tag"))):
+        return {element for element in elements if element.rsplit(":", 1)[-1] == spelled[1]} or {spelled[1]}
+    if not spans:
+        return opened
     building = _could_be({**row, "commands_digest": None}, spans, logs)
-    return _could_be(row, spans, logs) or (building - logs.no_sandbox - opened) or building
+    owed = {element for digest, ran in logs.digests.items() if digest not in carried for element in ran}
+    return _could_be(row, spans, logs) or (building & owed) or building
 
 
-def _doubt_the_opens(opens_by_element: dict, nameless: list, owners: Callable[[dict], set], reused: set) -> None:
+def _doubt_the_opens(
+    opens_by_element: dict, nameless: list, owners: Callable[[dict], set], reused: set, coverage: dict
+) -> None:
     """UX-3088, UX-3430: an element that may own a sandbox no name was found for has reads that stand under none.
     A sandbox with no `--dir` ran an integration or a script: what it opened, when it is whole, stands under `unknown`."""
     loose = opens_by_element.get("unknown")
-    whole = not loose or not (loose["dropped"] or loose["cut"] or loose["unended"])
+    seen = coverage.get("unknown") or {"processes": 0, "opens_covered": 0}
+    whole = seen["opens_covered"] == seen["processes"]
+    whole = whole and not (loose and (loose["dropped"] or loose["cut"] or loose["unended"]))
     mine: dict = {}
     for row in nameless:
         for element in owners(row) & opens_by_element.keys():
@@ -9609,14 +9615,11 @@ def build_spans_from_wrapped_log(path: str) -> list[dict]:
                 continue
             ts = converter.parse_timestamp(prefix.group(1))
             match = BST_LOG_RE.search(prefix.group(2))
-            if ts is not None and not match and (crash := _BUILD_CRASH_RE.search(prefix.group(2))):
-                began = building.pop(crash.group(1).strip(), None)
-                if began and crash.group(1).strip() not in spans:
-                    spans[crash.group(1).strip()] = {
-                        "element": crash.group(1).strip(),
-                        "start": began[0],
-                        "end": ts / 1e6,
-                    }
+            if ts is not None and (crash := _BUILD_CRASH_RE.search(prefix.group(2))):
+                name = crash.group(1).strip()
+                if began := building.pop(name, None):  # it crashed inside a step, which prints no end
+                    since = min(began[0], spans.get(name, {"start": began[0]})["start"])
+                    spans[name] = {"element": name, "start": since, "end": ts / 1e6}
             if ts is None or not match:
                 continue
             _elapsed, _hash, action, element, status, message = match.groups()
@@ -9642,15 +9645,18 @@ def build_spans_from_wrapped_log(path: str) -> list[dict]:
     return sorted(spans.values(), key=lambda s: s["start"])
 
 
-#: UX-3427: an element's last line when its job crashed or was stopped, which `BST_LOG_RE` does not read.
-_BUILD_CRASH_RE = re.compile(r"\[\s*build:([^\]]+)\]\s+(?:BUG|ERROR|INFO\s+Job terminated)\b")
+#: UX-3427: an element's last line when its job crashed, which `BST_LOG_RE` does not read.
+_BUILD_CRASH_RE = re.compile(r"\[\s*build:([^\]]+)\]\s+BUG\b")
 
 
 def _follow_the_build(building: dict, element: str, status: str, message: str, seconds: float) -> None:
     """UX-3427: `building` after one BUILD line. An element ends with the step that began it, which names its log, or with
     a line that names no open step: a failed build's last line is the error's text."""
     if status == "START":
-        building.setdefault(element, (seconds, []))[1].append(message)
+        steps = building.setdefault(element, (seconds, []))[1]
+        if message.endswith(".log"):  # a new try, whatever the last one left open
+            steps.clear()
+        steps.append(message)
         return
     steps = building.get(element, (0.0, []))[1]
     del steps[max((at for at, step in enumerate(steps) if step == message), default=0) :]
@@ -11889,8 +11895,9 @@ def _summarize_records(
             needed = {dep for deps in declared.values() for dep in deps}
             contents = read_artifact_contents(project_dir, sorted(needed))
             opened = set(opens_by_element)
-            owners = functools.partial(_owners_of, spans=spans, logs=logs, elements=elements, opened=opened)
-            _doubt_the_opens(opens_by_element, nameless, owners, reused_pids)
+            told = {"elements": elements, "opened": opened, "carried": {row.get("commands_digest") for row in rows}}
+            owners = functools.partial(_owners_of, spans=spans, logs=logs, **told)
+            _doubt_the_opens(opens_by_element, nameless, owners, reused_pids, element_coverage)
             report["declared_vs_used"] = compute_declared_vs_used(
                 opens_by_element,
                 declared,

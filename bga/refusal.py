@@ -27,20 +27,20 @@ def document(refused: str, reason: str, exit_code: int) -> dict:
 
 
 def asked(argv: list) -> bool:
-    """Whether `argv` asks for JSON on stdout; never with a `--`, where stdout is the wrapped build's."""
-    words = list(argv)
-    if "--" in words or any(_spells(word, "--output") or re.match(r"-o", word) for word in words):
+    """Whether `argv` asks for JSON on stdout, in the options before a `--`; never where stdout is a build's."""
+    words = argv[: argv.index("--")] if "--" in argv else argv
+    if any(_spells(word, "--output") or re.match(r"-o", word) for word in words):
         return False
     wanted = any(
         (_spells(word, "--format") or re.fullmatch(r"-[A-Za-z]*f(=?json)?", word))
         and (word.endswith("json") or ("=" not in word and value == "json"))
         for word, value in zip(words, [*words[1:], ""])
     )
-    return wanted and not _runs_a_command(words)
+    return wanted and not _runs_a_command(argv)
 
 
 def _runs_a_command(argv: list) -> bool:
-    """Whether `argv` runs a build it spelled without a `--`: what follows it is that build's, and so is stdout."""
+    """Whether `argv` runs a build, with a `--` before it or not: what follows it is that build's, and so is stdout."""
     if argv[:1] in (["wrap"], ["reuse"]) or argv[:2] == ["capture", "run"]:
         return True
     if argv[:1] != ["snapshot"]:
@@ -52,7 +52,7 @@ def _runs_a_command(argv: list) -> bool:
     except (ImportError, SystemExit):
         return False  # said by the command itself
     reads = args.list or args.aggregate or args.capacity is not None or args.bundles is not None or args.prune
-    return bool(args.cmd) and not reads and args.cmd[0] != "prune"
+    return args.cmd not in ([], ["--"]) and not reads and args.cmd[0] != "prune"
 
 
 def _spells(word: str, flag: str) -> bool:
@@ -133,9 +133,10 @@ def _print(code, out, said: list) -> None:
     # A reader that left ends an answer with exit 0; a refusal keeps its own code.
     refused = "general_error" if _USAGE.search(why) else CODES.get(number, "error")
     out.keep_quiet()
-    if not _has_room(out):
-        return  # nobody has read what is there: the code says enough, and this waits for no one
     try:
+        out.flush()  # what a caller had printed takes room too
+        if not _has_room(out):
+            return  # nobody has read what is there: the code says enough, and this waits for no one
         out.write(_fitting(refused, _reason(why), number))
         out.flush()
     except (BrokenPipeError, KeyboardInterrupt) as error:

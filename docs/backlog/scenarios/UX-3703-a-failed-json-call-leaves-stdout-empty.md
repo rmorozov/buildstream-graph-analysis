@@ -72,8 +72,11 @@ stderr is a full disk and nobody reads stdout: main ends on stderr's error, JSON
 
 **Its third pass** found no High and five Medium in the hand-over the second one brought: a full socket hung, a slow reader got half a document after 2 s,
 the document overtook what a caller had printed, went past a caller's own stream, and needed `fcntl`. That code is gone: the document is at most 4096
-bytes, its reason cut, so a pipe or socket `poll` calls writable takes it at once, through Python's stream. The 406 cells read as above. Left: a terminal
-in cooked mode with 18,000 to 19,400 bytes unread and a 3 kB reason waits for its reader.
+bytes, its reason cut, so a pipe or socket `poll` calls writable takes it at once, through Python's stream. The 406 cells read as above. A fourth pass
+found six Lows: a Ctrl-C while it polls, and text a caller had not flushed, are fixed; what is left is in `docs/audits/round-318.md`, Breaker Lows.
+
+**Codex on that fix**: `bga analyze --format json -- /nope` got no document, because every `--` was read as a build's. Only a command that runs a build is
+left out now, and only the options before the `--` count.
 
 | # | mutation | reddened |
 |---|---|---|
@@ -87,3 +90,5 @@ in cooked mode with 18,000 to 19,400 bytes unread and a 3 kB reason waits for it
 | M8 | no look for room, or a 5 s one; 8192 bytes, or no ` ...`; written past the stream; no `poll` not caught, 6 | `test_it_waits_for_nobody_…`, `test_a_document_fits_one_write_of_a_pipe`, `test_where_poll_is_missing_it_is_written`, 1 to 19 each, or a hang |
 | M9 | an interrupt during the document, or a stderr full for a moment, taken for a fault, 3 | the same, 1 each |
 | M10 | a read of stored captures with a stray word taken for a build, 6 | M6's test, 1 to 5 each |
+| M11 | every `--` a build's; the options after it counted; a bare `--`, or `-- prune`, misread, 4 | `test_when_stdout_is_a_json_document`, 1 to 4 each |
+| M12 | no flush before the look for room; an interrupt during that look not caught, 2 | `test_what_a_caller_printed_before_it_takes_its_room`, `test_an_interrupt_during_the_document_…`, a hang each |

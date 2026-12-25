@@ -10,3 +10,4 @@
 | 318 | breaker | opus-5-6 | UX-3703 | 83k | 23 | 15.5 m | $1.08 | 3 findings: 1 High, 1 Medium, 1 Low, all fixed | its project had to lie outside the clone, or the wrong-checkout warning came first |
 | 318 | breaker | opus-5-6 | UX-3703 | 115k | 23 | 9.8 m | $1.21 | second pass: 0 High, 3 Medium, 2 Low, all fixed | an in-process harness that fills stderr waits forever on snapshot |
 | 318 | breaker | opus-5-6 | UX-3703 | 89k | 18 | 9.7 m | $1.12 | third pass: 0 High, 5 Medium, 6 Low; the hand-over they were in was removed | PYTHONUNBUFFERED=1 in the container hides the order of writes |
+| 318 | breaker | opus-5-6 | UX-3703 | 64k | 14 | 8.4 m | $0.66 | fourth pass: 0 High, 6 Low, two fixed | reused signal scripts time from the start of the process and miss a fast refusal |

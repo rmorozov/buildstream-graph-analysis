@@ -36,7 +36,7 @@ Due at 29 rows closed since review 68. It filed none and added four missing stat
 - **Verifier**: held four rows, right on each. The first version broke its own schema on 57 words of `argv`, and told a reader who had recorded opened files to
   record them again.
 - **Mutations**: 43, one green at first (a path in an f-string), which the guard now reads.
-- **Breaker**: `dev_breaker_due.py` names `tools/bst_native_build_tracer.py`, where one address in the help text changed. Run on the fix that Codex asked for in `bga/refusal.py`: 3 findings, then 5 on their fixes, then 11 with no High; the code they were in was taken out again (UX-3703).
+- **Breaker**: `dev_breaker_due.py` names `tools/bst_native_build_tracer.py`, where one address in the help text changed. Run on the fix that Codex asked for in `bga/refusal.py`: 3 findings, then 5 on their fixes, then 11 with no High; the code they were in was taken out again, and a fourth pass found six Lows, two of them fixed (UX-3703).
 - **Joined with** `5ea9965a1` (`bga reuse`): its new refusal for a band lost to reuse is a `refusal/v1` too, with exit code 8 as before.
 - **Old against new**: exit codes compared for every command that fails, with a reader that left and with a full disk.
 
@@ -49,3 +49,8 @@ Due at 29 rows closed since review 68. It filed none and added four missing stat
 | scorer | sonnet-5-6 | unknown | UX-3700, UX-3701, UX-3702, UX-3703, UX-3704, UX-2906, UX-1900, UX-1792 | scored the held-out answers of the last build, 33 of 36 | 79k | 9 | 4.7 m | $0.30 |
 | verifier | sonnet-5-6 | high | UX-3700, UX-3701, UX-3702, UX-3703, UX-3704, UX-2906, UX-1900, UX-1792 | PASS on two, HOLD on four; one High (argv over its schema's bound), all fixed | 123k | 42 | 10.8 m | $0.88 |
 | session | opus-5-6 | unknown | UX-3700, UX-3701, UX-3702, UX-3703, UX-3704, UX-2906, UX-1900, UX-1792 | tested, built, corrected, closed | 812k | 162 | 67.6 m | $13.96 |
+
+## Breaker Lows
+
+- low · `bga/refusal.py` · capacity · the 4096 limit is in characters, and a terminal or a small TCP socket can have less room than `poll` says, so a refusal waits for a stopped reader · `PYTHONIOENCODING=utf-16, one page free; a terminal with 15 to 19.4 kB unread and a 3 kB reason; TCP SO_RCVBUF=1`
+- low · `bga/refusal.py` · ordering · two refusals race for one free page and the second waits · `4 at once on a 4096-byte unread pipe, 1 of 24`

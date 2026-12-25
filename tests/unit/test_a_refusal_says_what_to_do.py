@@ -116,11 +116,18 @@ class TestJsonThatCannotAnswer:
             (["analyze", "r", "-f", "json", "-o", "f"], False),
             (["analyze", "r", "-f", "json", "--output=f"], False),
             (["snapshot", "--format", "json", "--", "bst", "build"], False),
+            (["snapshot", "--format", "json", "--", "prune"], False),
+            (["snapshot", "--format", "json", "--"], True),
+            (["snapshot", "--list", "--format", "json", "--", "x"], True),
+            (["analyze", "--format", "json", "--", "r"], True),
+            (["analyze", "--format", "json", "--", "-o"], True),
+            (["analyze", "--", "r", "--format", "json"], False),
+            (["capture", "run", "--format", "json", "--", "bst"], False),
             (["wrap", ".", "log", "--", "mine", "--format", "json"], False),
         ],
     )
     def test_when_stdout_is_a_json_document(self, argv, asked):
-        """With `-o` the document goes to the file; after `--` stdout is the wrapped build's."""
+        """With `-o` the document goes to the file; only the options before a `--` count."""
         assert refusal.asked(argv) is asked
 
 
@@ -393,17 +400,29 @@ class TestEveryPairOfStreams:
             got = there.read()
         assert got == tee.seen and got.startswith("before\n{") and got.endswith("}\nafter\n")
 
+    def test_what_a_caller_printed_before_it_takes_its_room(self):
+        reader, writer = os.pipe()
+        os.write(writer, b"#" * 61_440)
+        with os.fdopen(writer, "w") as stream:
+            stream.write("." * 4000)
+            start = time.monotonic()
+            refusal._print(2, refusal._Watched(stream), ["Error: " + "x" * 9000])
+            assert time.monotonic() - start < 1
+        with os.fdopen(reader) as there:
+            assert there.read() == "#" * 61_440 + "." * 4000
+
     def test_where_poll_is_missing_it_is_written(self, monkeypatch, tmp_path):
         monkeypatch.delattr(select, "poll")
         with open(tmp_path / "out", "w") as stream:
             refusal._print(2, refusal._Watched(stream), ["Error: why"])
         assert json.loads((tmp_path / "out").read_text())["refused"] == "ingestion_failure"
 
-    def test_an_interrupt_during_the_document_leaves_the_commands_own_code(self, monkeypatch, capsys):
+    @pytest.mark.parametrize("during", ["_has_room", "_fitting"])
+    def test_an_interrupt_during_the_document_leaves_the_commands_own_code(self, during, monkeypatch, capsys):
         def interrupted(*_):
             raise KeyboardInterrupt
 
-        monkeypatch.setattr(refusal, "_fitting", interrupted)
+        monkeypatch.setattr(refusal, during, interrupted)
         dropped = []
         assert refusal.run(["analyze", "--format", "json"], lambda: 2, lambda: dropped.append(1)) == 2 and dropped
 

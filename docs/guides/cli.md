@@ -2543,7 +2543,7 @@ report.
 `analyze` also proposes a capture under `--jobserver auto` (`UX-3706`), only where the run measured a use for it: an
 element on the critical path, of a kind that joins the pool with nothing declared (`make`, `autotools`, `cmake`, `meson`,
 `cargo`, `pyproject`) and worth at least 10% of the build, kept 75% or more of its jobs busy without waiting for a
-core; the build used at least one core less than the host has; the run had no jobserver; and the `Builders:` line
+core; the build, with the sandboxes' file view, used at least one core less than the host has; the run had no jobserver; and the `Builders:` line
 proposes `auto` with no memory bound. It is left out where the builders, and not the critical path, set the time. It needs a store, a cold run and a Plane 2 report. On
 `examples/11-serial-giant` (4 cores, one pair) the capture it proposed took 11.0 s against 14.2 s.
 

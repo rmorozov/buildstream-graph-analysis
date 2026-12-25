@@ -241,6 +241,11 @@ class TestEachConditionOfThePoolStep:
         instance = _run_instance(analyzer.run_context, analyzer.loaded_from)
         return next_steps.pool_steps(types.SimpleNamespace(**ran), plane2, str(run), instance)
 
+    def test_the_file_views_cores_are_in_the_ones_the_build_used(self, tmp_path):
+        """Codex on PR 551: `cores_busy` leaves out `buildbox-fuse`, so its cores were offered as idle."""
+        (step,) = self._steps(tmp_path, plane2_capacity={"cores_busy": 3.0, "file_view_cores": 3.9})
+        assert "used 6.9 of 8 cores on average (3.9 of them on the sandboxes' file view)" in step["reason"]
+
     def test_the_run_they_are_moved_from_gets_it(self, tmp_path):
         (step,) = self._steps(tmp_path)
         assert "core.bst kept 1.8 of its 2 jobs busy" in step["reason"] and "3.0 of 8 cores" in step["reason"]
@@ -255,6 +260,7 @@ class TestEachConditionOfThePoolStep:
             {"slot_savings": {"rows": [1]}},
             {"plane2_capacity": {}},
             {"plane2_capacity": {"cores_busy": 7.1}},
+            {"plane2_capacity": {"cores_busy": 3.0, "file_view_cores": 4.1}},
             {"entry": {"element_kind": "manual"}},
             {"entry": {"element_kind": "unknown"}},
             {"entry": {"realizable_saving_us": 99}},

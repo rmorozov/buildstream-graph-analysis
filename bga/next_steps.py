@@ -368,12 +368,14 @@ def pool_steps(result, plane2: dict, run_dir: str, instance: dict) -> list:
     if pool.get('jobserver') != 'auto' or ran not in (None, 'off') or pool.get('memory_bound') or busy is None:
         return []
     wide = _fills_its_width(result, plane2)
-    if wide is None or cores - busy < 1:
+    view = measured.get('file_view_cores') or 0.0  # `buildbox-fuse` holds these, and `cores_busy` leaves them out
+    if wide is None or cores - busy - view < 1:
         return []
     uid, row = wide
+    held = f" ({view:.1f} of them on the sandboxes' file view)" if view >= 0.05 else ""
     why = (
         f"{uid} kept {min(row['cores_busy'], row['resolved_jobs']):.1f} of its {row['resolved_jobs']} jobs busy on the critical path while the build "
-        f"used {busy:.1f} of {cores} cores on average: a job pool lends it the idle ones."
+        f"used {busy + view:.1f} of {cores} cores on average{held}: a job pool lends it the idle ones."
     )
     return _pool_trial(pool, why, 'builder_pool_recommendation', run_dir, instance)[:1]
 

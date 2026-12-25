@@ -61,6 +61,7 @@ took 11.0 s against 14.2 s (`giant.bst` 7.1 s against 11.0 s). One pair, so it s
 | M4 | an exception of a damaged record not caught, 2 | `test_a_damaged_record_costs_the_step_alone`, 1 each |
 | M5 | an alias for a run that has none, or of another store | `test_a_run_with_no_alias_keeps_both_as_paths`, 1 each |
 | M6 | the step left out of the compared, or of the refused, pair | `TestCompareLeadsToCutoff`, 1 and 2 |
+| M7 | the file view's cores left out of the idle ones, or of the reason, 2 | `TestEachConditionOfThePoolStep`, 1 each |
 
 The verifier found seven conditions that no test held, a pool offered to an element whose kind never joins one, and both runs loaded a second time. `compare`
 now hands over the runs it loaded:
@@ -73,3 +74,6 @@ as it is now          3.14 s  3.12 s  3.19 s
 ```
 
 The verifier's own reading, 4.4 s to 6.7 s on 1,200 elements and 72 s to 118 s on 5,000, was not reproduced at 1,202; 5,000 was not timed again.
+
+**Codex on PR 551**: `cores_busy` leaves out the CPU of `buildbox-fuse`, so a build with 1.6 cores of its own and 2.3 of file view on 4 cores was told that it
+had idle ones. Both are counted now, and the reason names the file view's share.

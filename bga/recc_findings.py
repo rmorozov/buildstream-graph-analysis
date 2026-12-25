@@ -1,5 +1,6 @@
 """What a report's `recc` blocks say: the compiles that left the sandbox (UX-1813) and what the cache was worth (UX-3272)."""
 
+from . import needs
 from . import shown as qty
 from .plural import plural
 from .units import human_bytes
@@ -147,7 +148,9 @@ def recc_cache_worth_finding(report: dict) -> list[dict]:
     if stall_ms:
         waited = f"{plural(server['stalled_compiles'], 'compile')} waited {qty.duration(1000 * stall_ms)}"
         title = f"Nothing compiled while {waited} for the cache at {' and '.join(server['addresses'])}"
-        step = "Put a health check between this machine and the shared server: docs/guides/shared-recc-cache.md."
+        step = (
+            f"Put a health check between this machine and the shared server: {needs.DOCS}guides/shared-recc-cache.md."
+        )
     detail = [_worth_line(element, asked[element]) for element in order[:_ELEMENTS_SHOWN]]
     if len(order) > _ELEMENTS_SHOWN:
         detail.append(f"    and {plural(len(order) - _ELEMENTS_SHOWN, 'more element')}")

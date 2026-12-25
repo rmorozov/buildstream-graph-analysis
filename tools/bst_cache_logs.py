@@ -55,7 +55,8 @@ Every `bst` run leaves logs under the cache directory, including runs
 `bga` never wrapped. This reads them into the same run-directory shape
 `analyze` takes, so history you already have becomes measurable.
 
-Full background: docs/guides/cli.md (`bga cache-logs`)
+Full background (`bga cache-logs`):
+https://github.com/rmorozov/buildstream-graph-analysis/blob/main/docs/guides/cli.md
 """
 import argparse
 import json

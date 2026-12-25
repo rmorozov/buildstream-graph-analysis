@@ -47,7 +47,7 @@ def _grouped(text):
     for row in text.splitlines():
         if row in needs.GROUPS.values():
             heading = row
-        elif heading and (named := re.match(r"  ([a-z][a-z-]+) ", row)):
+        elif heading and (named := re.match(r"  ([a-z][a-z-]+)  ", row)):
             found.setdefault(heading, []).append(named[1])
         else:
             heading = None
@@ -68,6 +68,26 @@ class TestTheTableIsTheCommands:
 
     def test_a_need_fits_its_line(self):
         assert [name for name in needs.NEEDS if len(needs.line(name)) > 96] == []
+
+
+class TestASwitchThatAnswersAnotherQuestion:
+    """UX-3700: `snapshot` takes a capture; `--capacity` reads the store, and stands with the commands that do."""
+
+    @pytest.mark.parametrize("name", needs.SWITCHES)
+    def test_it_stands_under_the_group_of_what_it_needs(self, name):
+        group, said, _need = needs.SWITCHES[name]
+        block = _help().split(needs.GROUPS[group] + "\n", 1)[1]
+        assert f"  {name}  {said}" in block.split(":\n", 1)[0].splitlines()
+
+    @pytest.mark.parametrize("name", needs.SWITCHES)
+    def test_it_answers_from_finished_captures_alone(self, tmp_path, monkeypatch, capsys, name):
+        monkeypatch.setenv("PATH", str(tmp_path))  # no `bst`
+        project = tmp_path / "project"
+        assert main(["gen-synthetic", "--store", str(project)]) == 0
+        capsys.readouterr()
+        command, flag, *value = name.replace("N,RATE", "4,300").split()
+        assert main([command, "--project", str(project), flag, *value]) == 0
+        assert capsys.readouterr().out
 
 
 class TestEachHelpOpensWithItsNeed:

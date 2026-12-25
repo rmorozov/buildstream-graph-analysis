@@ -1526,6 +1526,7 @@ cutoff/v1                                                     (rebuilds whose ou
 churn/v1                                                      (how often each element's key changes - 32.5, UX-1800)
 moves/v1                                                      (the graph changes that spare most rebuilds - 32.5, UX-1815)
 interface-churn/v1                                            (how often an upstream's interface changes - 32.5, UX-1804)
+refusal/v1                                                    (why a command printed no document - 32.5, UX-3703)
 tail/v1                                                       (what bga cost after the build - 32.5, UX-1078)
 host/v2                                                       (the measuring machine - UX-186)
 sources/v1                                                    (the source inventory - UX-171)
@@ -1687,6 +1688,7 @@ key:
 | `bga moves --format json`: the changes to a project's graph ranked by the rebuilds they would have spared, each priced after the ones above it (`UX-1815`) | `moves/v1` | `bga moves --schema` |
 | `bga interface-churn --format json`: how often a source repository's interface files change, by commit and by release, and which are version stamps (`UX-1804`) | `interface-churn/v1` | `bga interface-churn --schema` |
 | `bga sweep --format json` | `sweep/v1` | as above |
+| any command with `--format json` that exits non-zero and has printed no document: `refused`, a code; `reason`, what stderr says; `exit_code` (`UX-3703`) | `refusal/v1` | `bga refusal --schema` |
 | `tail.json` beside a snapshot, written by `bga snapshot`: each phase's wall and peak RSS, staged `before`/`after` the build, and the build's own wall (`UX-1078`) | `tail/v1` | as above |
 | the host manifest inside `run-context.json` | `host/v2` | `bga.hostinfo.collect` |
 | the source inventory at `sources.json` in a run directory | `sources/v1` | `bga.sources.build_inventory` |
@@ -1742,7 +1744,7 @@ run directory for nine rounds while appearing in no registry, no guard
 and no document.
 
 **The versioning rule**: a field *rename or removal* bumps the version — and so does a key entering **`required`** under a live id (`UX-629`), because a document a consumer already wrote stops validating, which is a break by the only reading a consumer has. A *permitted* addition does not.
-So `additionalProperties` is true in all fifteen schemas `bga/schemas.py` defines, and a consumer that pins `analyze/v7` keeps working while the tool grows.
+So `additionalProperties` is true in all sixteen schemas `bga/schemas.py` defines, and a consumer that pins `analyze/v7` keeps working while the tool grows.
 A key the emitter writes on every document therefore lands **permitted-and-always-written** rather than required: declared, named in the schema's own `bga:always_written` so `--schema` states the choice, and guaranteed against the real payload by a guard rather than by `required`.
 `compare/v2`'s `verdict_provenance` is the worked example — `UX-610` took its required set from 14 to 15 under an unmoved id, and this is that undone without a `v3`.
 

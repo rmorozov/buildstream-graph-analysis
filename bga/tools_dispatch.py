@@ -101,7 +101,7 @@ TOOL_ALIASES: dict[str, tuple[str, str]] = {
     ),
     "cache-logs": (
         "tools.bst_cache_logs",
-        "Plane 3: mine BuildStream's own element logs",
+        "What past builds rebuilt, how often and at what cost, from BuildStream's logs",
     ),
     "cross-check": (
         "tools.bga_cross_check",

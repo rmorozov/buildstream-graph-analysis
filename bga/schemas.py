@@ -207,6 +207,7 @@ CHURN = "churn/v1"
 INTERFACE_CHURN = "interface-churn/v1"
 # UX-1815: the changes to a project's graph, ranked by gain over cost.
 MOVES = "moves/v1"
+REFUSAL = "refusal/v1"
 
 #: `UX-408`: **what `serialized_pairs` is**, written once.
 #:
@@ -2065,6 +2066,7 @@ _COMPARE_ALWAYS_WRITTEN = (
     "edge_diff",
     "shift_discount",
     "low_confidence_reasons",
+    "next_steps",
 )
 
 # UX-221: `element_diff` has been emitted since UX-79 and declared by
@@ -8061,6 +8063,7 @@ _CORRELATE_OPTIONAL = {
     "memory_envelope": "object",
     "attribution_unreliable": "",
     "attribution_partial": "",
+    "reads_unmeasured": "string",
     # `UX-598`: `UX-260`'s other two distributions. Published by
     # `_scale_of` since `UX-260` and declared by nothing, so every
     # percentile inside them reached the reader as a bare number -
@@ -8090,6 +8093,10 @@ _ENVELOPE_POINT = {
 
 
 _CORRELATE_HINTS = {
+    "reads_unmeasured": {
+        "description": "Why no element here names a dependency it never reads: the capture did not record which "
+        "files were opened. `null` when it did, and then an empty list means none was found."
+    },
     "elements": {
         QUESTION: 'What does each element look like from both planes?',
         RAIL: "investigate",
@@ -8262,6 +8269,22 @@ _TAIL_HINTS = {
     },
 }
 
+# `UX-2906`: the steps each command's text ends in, in `analyze`'s own shape; optional, so no contract bumps.
+_NEXT_STEPS_TOO = {"next_steps": "array"}
+for _optional in (_COMPARE_OPTIONAL, _BLAST_OPTIONAL, _CORRELATE_OPTIONAL):
+    _optional.update(_NEXT_STEPS_TOO)
+for _hints in (_COMPARE_HINTS, _BLAST_HINTS, _CORRELATE_HINTS, _SWEEP_HINTS, _WHATIF_HINTS):
+    _hints["next_steps"] = _ANALYZE_HINTS["next_steps"]
+
+_REFUSAL_REQUIRED = {"refused": "string", "reason": "string", "exit_code": "integer"}
+_REFUSAL_HINTS = {
+    "refused": {
+        "description": "Why, as a code to branch on: the exit code's name, or a sharper one such as `no_plane2_report`."
+    },
+    "reason": {"description": "What stderr says, without the usage lines."},
+    "exit_code": {"description": "The exit code the command leaves with; `cli.md`'s table says what each means."},
+}
+
 _SCHEMAS = {
     ANALYZE: lambda: _document(
         ANALYZE,
@@ -8366,6 +8389,7 @@ _SCHEMAS = {
         "the model contradicted itself. A replay over already-observed "
         "durations, so the caveat travels with the numbers rather than "
         "beside them.",
+        optional=_NEXT_STEPS_TOO,
         hints=_SWEEP_HINTS,
     ),
     CHURN: lambda: _document(
@@ -8417,6 +8441,15 @@ _SCHEMAS = {
         "what they cost, each priced again after every pick. At most what they save, never a forecast.",
         hints=_moves_hints(),
     ),
+    REFUSAL: lambda: _document(
+        REFUSAL,
+        "any bga command --format json that has no answer",
+        _REFUSAL_REQUIRED,
+        "Why a command asked for JSON printed no document of its own: a wrong path, a name that is not there, a usage "
+        "error. It leaves with a non-zero exit code; a refusal that is itself an answer stays inside that command's "
+        "own document.",
+        hints=_REFUSAL_HINTS,
+    ),
     WHATIF: lambda: _document(
         WHATIF,
         "bga whatif RUN --element A --element B",
@@ -8424,7 +8457,7 @@ _SCHEMAS = {
         "What the build would drop to if a chosen set of elements were fixed together — one longest-path "
         "recompute with each of them zeroed, never a sum of their individual savings — or, with `--drop-edge`, "
         "a replay without those edges. Refused, with the reason, for an empty question or one it cannot project.",
-        optional={"edges": "object", "namesakes": "object", "split": "object"},
+        optional={"edges": "object", "namesakes": "object", "split": "object", **_NEXT_STEPS_TOO},
         hints=_WHATIF_HINTS,
     ),
 }

@@ -3729,6 +3729,7 @@ def correlate(
         "restructuring": restructuring,
         "granularity": granularity,
         "memory_envelope": memory_envelope,
+        "reads_unmeasured": reads_unmeasured(native_report),
         "actionable": ([] if attribution_unreliable else [vars(e) for e in joined if e.recommendations]),
         "attribution_unreliable": attribution_unreliable,
         "attribution_partial": attribution_partial,
@@ -3840,6 +3841,14 @@ def _restructuring_lines(result: dict) -> list[str]:
     return lines
 
 
+def reads_unmeasured(native_report: dict) -> Optional[str]:
+    """UX-3701: why this report names no never-read dependency when it measured none; `None` where it did look."""
+    declared = native_report.get("declared_vs_used") or {}
+    if declared.get("available"):
+        return None
+    return declared.get("note") or "the capture recorded no opened files"
+
+
 def format_correlation(result: dict) -> str:
     """Human-readable join, leading with what to do next."""
     lines = ["=" * 60, "Two-Plane Correlation (Plane 1 x Plane 2)", "=" * 60]
@@ -3902,6 +3911,11 @@ def format_correlation(result: dict) -> str:
             f"set aside as aggregating — they stage almost nothing of "
             f"their own, so 'nobody opened it' says nothing about them; "
             f"see --format json for the list"
+        )
+    if result.get("reads_unmeasured"):
+        lines.append(
+            f"  Which dependencies are never read: not measured, {result['reads_unmeasured']}. "
+            "To record them: `bga snapshot --trace-opens -- <your build>`"
         )
     # UX-104: the whole-build memory answer, once, before the per-element
     # rows that used to tell the reader to work it out themselves.

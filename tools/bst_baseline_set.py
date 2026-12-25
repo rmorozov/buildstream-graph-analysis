@@ -34,7 +34,8 @@ HELP = """Fetch published capture refs and build a baseline set from them.
 A single baseline run cannot say whether a delta is noise. This assembles
 several comparable runs into the set `compare --baseline-run` judges against.
 
-Full background: docs/guides/ci-comment.md
+Full background:
+https://github.com/rmorozov/buildstream-graph-analysis/blob/main/docs/guides/ci-comment.md
 """
 import argparse
 import fnmatch

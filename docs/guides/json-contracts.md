@@ -11,7 +11,7 @@ Every JSON document `bga` writes carries its schema id, and
 and the view-hints the browser report renders from (`UX-201`). Where a
 command emits two documents, the flag selects: `bga snapshot --list
 --schema` and `bga snapshot --aggregate --schema` print different
-contracts. Thirty-three ids, and what writes each:
+contracts. Thirty-four ids, and what writes each:
 
 | document | written by |
 |---|---|
@@ -29,6 +29,7 @@ contracts. Thirty-three ids, and what writes each:
 | `store-aggregate/v1` | `bga snapshot --aggregate --format json` — the store as a distribution, per host class (`UX-234`) |
 | `capacity-model/v1` | `bga snapshot --capacity N,RATE --format json` — a builder count and an arrival rate as a queue: utilization, the wait before a build starts and the number waiting, per host class, each figure carrying the assumptions its own arithmetic used (`UX-613`) |
 | `sweep/v1` | `bga sweep --format json` — what more capacity would buy, the knee past which it buys little, and where the model contradicted itself (`UX-339`) |
+| `refusal/v1` | any command with `--format json` that has no answer to print — `refused`, a code to branch on; `reason`, what stderr says; `exit_code` (`UX-3703`) |
 | `tail/v1` | `bga snapshot`, at `tail.json` beside each snapshot — what the tool itself cost after the build: each phase's wall and peak RSS, and the build's own wall (`UX-1078`) |
 | `host/v2` | `bga.hostinfo`, inside every `run-context.json` — which machine measured this run, and what makes two runs comparable |
 | `sources/v1` | `bga extract`, at `sources.json` in a run directory — every element's sources, and how each one is keyed |
@@ -55,7 +56,7 @@ printed by a command, so no `--schema` invocation prints them, and twelve of tho
 are only ever *read* - they are the shapes an older store's artifacts
 are in (`plane2/v1` from `UX-297`, `plane2/v2` from `UX-384`, `plane2/v3` from `UX-1524`, five from
 `UX-341`, `analyze/v3` from `UX-344`, `analyze/v4` from `UX-535`,
-`analyze/v5` from `UX-641` and `analyze/v6` from `UX-1247`). The other fourteen
+`analyze/v5` from `UX-641` and `analyze/v6` from `UX-1247`). The other fifteen
 each have a command that prints their contract, and
 `tests/unit/test_every_emitted_contract_is_answerable.py` holds that
 split by running both sides rather than by reading this table
@@ -185,7 +186,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **822 keys** today, and
+its own nine buckets are not. The surface is **825 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -361,6 +362,7 @@ can look one up.
 | `note` | What the join is and what it refuses: the key it joined on, why an element may appear in one plane only, and that the two timelines are not merged. |
 | `attribution_unreliable` | The producer's own note, when it says its element names are fiction. Set, the join is refused rather than rendered (`UX-56`). |
 | `attribution_partial` | The same note when the names are real but do not cover every process. The join is rendered with its coverage stated (`UX-66`). |
+| `reads_unmeasured` | Why no element names a dependency it never reads: the capture did not record which files were opened. `null` when it did (`UX-3701`). |
 | `granularity` | Elements paying more sandbox tax than they spend building. |
 | `cached_shape` | The cached-build verdict (`UX-684`): the share of `--cache-logs`'s recorded changes whose element's weighted blast is at or under the graph's own median, and which elements dominate the expected cost. Each dominant element carries `height`/`weight_us` and an `advice` naming which one leads its own dominant peers - "split the tall chain" when height leads, "isolate the heavy element" when weight leads or the two tie (`advice` is never absent). The `sentence` states height and weight as two figures every time, and adds that the named element is "also the tallest" when it leads both. Absent, not a hedged verdict, without a change history or below `MIN_CO_REBUILDS` recorded changes. |
 | `process_count_distribution` | How many processes each element ran, across this capture. Heavy-tailed: one element with 40,000 processes is the finding. |
@@ -997,6 +999,20 @@ record, because the action is already a reference to that finding.
 *Why the candidate looks like this* block, so a reviewer asking "why do
 you say that" gets the answer in the comment rather than in another
 command's output.
+
+### `refusal/v1`
+
+What stdout holds when a command asked for `--format json` exits non-zero and has printed no document (`UX-3703`):
+
+| key | what it is |
+|---|---|
+| `refused` | A code to branch on. The exit code's name: `general_error` (1: a wrong path, a usage error, an unknown command), `ingestion_failure` (2), `analysis_failure` (3), `regression` (4), `efficiency_regression` (5), `mismatched_runs` (6), `signal_unavailable` (7), `band_unavailable` (8), `interrupted` (130). Or a sharper one: `no_plane2_report`, from `bga correlate` on a run captured without Plane 2. |
+| `reason` | What stderr says, without the usage lines and the warnings above it. |
+| `exit_code` | The code the command leaves with. |
+
+A refusal that is itself an answer stays in the command's own document (`whatif`'s `refusals`, `store-aggregate/v1`'s
+`refusal`), and a gate that fails prints its `compare/v2`. Nothing is added with `-o`, where stdout is not the document,
+or with a build command after `--`, whose stdout it is.
 
 ### The two-plane join, published (`UX-215`)
 

@@ -15,7 +15,7 @@ import sys
 
 import pytest
 
-from bga import cli, edge_whatif, next_steps
+from bga import cli, edge_whatif, next_steps, schemas
 from bga.analyzer import BuildEfficiencyAnalyzer
 from bga.correlate import format_correlation
 from tools import bga_snapshot
@@ -97,11 +97,22 @@ def _runs_where_it_says(capsys, command, reason, argv):
         os.chdir(here)
 
 
+def _published_too(capsys, argv, steps):
+    """UX-2906: `--format json` publishes the steps the text prints, in the shape its `--schema` declares."""
+    code, out, said = _say(capsys, [*argv, "--format", "json"])
+    assert code == 0, said[-800:]
+    document = json.loads(out)
+    assert [(step["reason"].strip(), step["argv"]) for step in document["next_steps"]] == steps, argv
+    declared = schemas.schema(document["schema"])
+    assert "next_steps" in declared["properties"], document["schema"]
+
+
 def _printed_and_run(capsys, argv):
     """What `bga ARGV` prints as next steps, each of them run."""
     code, out, said = _say(capsys, argv)
     assert code == 0, said[-800:]
     steps = _steps(out)
+    _published_too(capsys, argv, steps)
     for reason, step_argv in steps:
         _runs_where_it_says(capsys, argv[0], reason, step_argv)
     return [step_argv for _reason, step_argv in steps]

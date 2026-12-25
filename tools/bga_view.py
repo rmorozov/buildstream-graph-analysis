@@ -188,6 +188,7 @@ def _capture(argv: list[str]) -> dict:
     instead of the generic "printed nothing", so a caller that *does*
     want them (an explicit `--compare`) still gets them, once.
     """
+    from bga import schemas
     from bga.cli import main
 
     out, err = io.StringIO(), io.StringIO()
@@ -197,11 +198,13 @@ def _capture(argv: list[str]) -> dict:
         except SystemExit as exit_code:  # argparse's own exits
             code = exit_code.code
     text = out.getvalue()
-    if not text.strip():
+    document = json.loads(text) if text.strip() else None
+    # `UX-3703`: a refusal is a document too, and not the one asked for.
+    if document is None or (isinstance(document, dict) and document.get("schema") == schemas.REFUSAL):
         printed = err.getvalue().strip()
         reason = printed.splitlines()[-1].removeprefix("Error: ") if printed else None
         raise RuntimeError(reason or f"`bga {' '.join(argv)}` printed nothing (exit {code})")
-    return json.loads(text)
+    return document
 
 
 def history(run: str) -> list[str]:

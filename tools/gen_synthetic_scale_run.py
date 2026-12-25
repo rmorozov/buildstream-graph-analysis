@@ -57,9 +57,6 @@ example project in this repo reaches.
 Byte-reproducible from `--seed`, so a finding at 1,202 elements can be
 re-derived rather than re-guessed. The second audit round found four
 defects with it that were invisible at eleven elements.
-
-What it models and how the shape was chosen: this module's own
-docstring, and docs/audits/round-2.md.
 """
 
 import argparse

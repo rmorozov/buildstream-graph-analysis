@@ -116,8 +116,14 @@ def test_counted_and_bounded_elements_share_one_finding_and_the_count_leads():
 WHOLE = {'element': 'arm.bst', 'why': 'aarch64 is not a compatible ISA'}
 
 
-def _farm(lent=3, lent_nothing=(), whole=()):
-    return {'jobserver_pool': {'mode': 'auto', 'farm': {'lent': lent, 'lent_nothing': lent_nothing, 'whole': whole}}}
+def _farm(lent=3, lent_nothing=(), whole=(), **more):
+    farm = {'lent': lent, 'lent_nothing': lent_nothing, 'whole': whole, **more}
+    return {'jobserver_pool': {'mode': 'auto', 'farm': farm}}
+
+
+def test_without_a_farm_the_finding_has_the_keys_it_had():
+    (finding,) = _found({'a.bst': _block(1, misses=1, remote=1)})
+    assert sorted(finding['evidence']) == ['bounded', 'counted', 'escaped']
 
 
 def test_a_lent_compile_ran_on_the_farm_and_there_is_no_advice():
@@ -144,8 +150,8 @@ def test_a_lent_element_whose_compiles_were_all_hits_is_no_finding():
 @pytest.mark.parametrize(
     'farm',
     [_farm(lent=0), _farm(lent_nothing=['a.bst']), _farm(whole=[{**WHOLE, 'element': 'a.bst'}]), {'jobserver_pool': None},
-     {'jobserver_pool': {'mode': 'auto'}}],
-    ids=['nothing lent', 'this one lent nothing', 'built whole there', 'no pool', 'no farm'],
+     {'jobserver_pool': {'mode': 'auto'}}, _farm(seats=2, seats_bad=0, seats_alone=['a.bst'])],
+    ids=['nothing lent', 'this one lent nothing', 'built whole there', 'no pool', 'no farm', 'only its link sent'],
 )  # fmt: skip
 def test_an_element_that_lent_nothing_reads_as_today(farm, metrics):
     recc = {'a.bst': _block(2, misses=2, remote=2, metrics=metrics, reason=None if metrics else 'off')}

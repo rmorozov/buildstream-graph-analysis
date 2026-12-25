@@ -16,11 +16,15 @@ _RECC_NO_METRICS = {
 
 def _lent(report: dict) -> set:
     """UX-3392: the `recc` elements whose compiles lent their token to a build farm. The report names the ones built whole
-    there and the ones that lent nothing."""
+    there, and the ones where no compile lent, a link's backends sent or not (UX-3180)."""
     farm = (report.get('jobserver_pool') or {}).get('farm') or {}
     if not farm.get('lent'):
         return set()
-    rest = {*(farm.get('lent_nothing') or ()), *(one.get('element') for one in farm.get('whole') or ())}
+    rest = {
+        *(farm.get('lent_nothing') or ()),
+        *(farm.get('seats_alone') or ()),
+        *(one.get('element') for one in farm.get('whole') or ()),
+    }
     return set(report.get('recc') or {}) - rest
 
 

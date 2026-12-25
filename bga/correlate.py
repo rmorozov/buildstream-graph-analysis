@@ -861,6 +861,14 @@ def _grouped_core_wait(finding_id: str, entries: list[dict], text: str) -> str:
     )
 
 
+def _grouped_file_view(finding_id: str, entries: list[dict], text: str) -> str:
+    each = ", ".join(f"{e['element']} {e['cores_busy']:.2f} + {file_view_cores(e):.2f}" for e in entries)
+    return (
+        "few cores busy, and buildbox-fuse, which serves their sandboxes' files, kept more busy for each, so they are "
+        f"not idle ({each}): {_FEWER_FILE_CALLS}"
+    )
+
+
 def _grouped_line(finding_id: str, entries: list[dict], text: str) -> Optional[str]:
     """`_grouped_shared_line`, or a finding's own grouped line where one is registered."""
     return _GROUPED_LINES.get(finding_id, _grouped_shared_line)(finding_id, entries, text)
@@ -968,6 +976,7 @@ def _grouped_starved(finding_id: str, entries: list[dict], text: str) -> Optiona
 
 
 _GROUPED_LINES = {
+    'file-view-work': _grouped_file_view,
     'serial-stretch': _grouped_serial_stretch,
     'starved-for-a-core': _grouped_core_wait,
     **dict.fromkeys(
@@ -1199,6 +1208,7 @@ _CORES_BUSY_STEPS = (
     'waiting-not-computing',
     'pinned-to-one-job',
     'underachieved-requested-jobs',
+    'file-view-work',
     'starved-for-a-core',
     'already-compute-bound',
     'serial-share-unknown',
@@ -1365,6 +1375,23 @@ def _label_upper_bound(steps: list, joined: ElementJoin, cores, wall_us, floor: 
                 step['note'] += tail
 
 
+_FEWER_FILE_CALLS = "look for many small writes or files before looking at what it computes"
+#: UX-2630: a file view under this many cores is no cause for an element's few busy cores.
+_FILE_VIEW_FLOOR_CORES = 0.25
+
+
+def file_view_cores(row: dict) -> Optional[float]:
+    """The cores `buildbox-fuse` kept busy for this element, where that and not a wait is why its own are few.
+
+    That is at least half of what its processes leave of one core. None where no fuse was read.
+    """
+    fuse, own, busy = row.get("fuse_cpu_us"), row.get("cpu_us"), row.get("cores_busy")
+    if not fuse or not own or not busy:
+        return None
+    view = busy * fuse / own  # both over the element's one wall
+    return view if view >= max((1 - busy) / 2, _FILE_VIEW_FLOOR_CORES) else None
+
+
 def _low_cores_step(joined: ElementJoin, impact: str, starved: Optional[bool]) -> list[tuple]:
     """The step a low cores-busy element gets: starved, pinned, short of its jobs, or waiting."""
     low = f"{impact}, but runs at only {joined.cores_busy:.2f} cores busy —"
@@ -1374,6 +1401,11 @@ def _low_cores_step(joined: ElementJoin, impact: str, starved: Optional[bool]) -
     sampled = _starved_summary(joined.starved, None)
     if sampled:
         return _sampled_steps(sampled, low.removesuffix(" —"))
+    view = file_view_cores(vars(joined))
+    if view is not None:
+        asked = " Its native build also asked for -j1." if "pinned_to_one_job" in joined.native_findings else ""
+        text = f"{low} buildbox-fuse, which serves its sandbox's files, kept {view:.2f} more busy, so it is not idle: "
+        return [(_EVIDENCE_PARALLELISM, 'file-view-work', f"{text}{_FEWER_FILE_CALLS}.{asked}")]
     if "pinned_to_one_job" in joined.native_findings:
         step = (
             'pinned-to-one-job',
@@ -1703,6 +1735,10 @@ def summarize_plane2_capacity(
     }
     if host_physical_cores is not None:
         summary["host_physical_cores"] = host_physical_cores
+    # UX-2630: host CPU the building elements' slots draw through `buildbox-fuse`, outside `cores_busy`.
+    fuse_us = (cpu_time.get("sandbox_daemons") or {}).get("fuse_cpu_us")
+    if isinstance(fuse_us, (int, float)) and fuse_us and wall_span and cores_busy is not None:
+        summary["file_view_cores"] = fuse_us / 1e6 / wall_span
     return summary
 
 
@@ -1773,16 +1809,16 @@ def capacity_verdict_sentence(
         action = f"Try {_count(recommended, 'builder')}, up from {builders}"
     else:
         action = f"Lower builders from {builders} to {recommended}"
-    per = cores_busy / builders
+    view = plane2_capacity.get('file_view_cores') or 0.0
+    per = (cores_busy + view) / builders
+    drew = f"drew {per:.2f} cores" + (", its buildbox-fuse included" if view else "")
     if binding['name'] == 'host_cores':
         why = (
             f"the host's {_count(host_cores, 'core')} cap it; the CPU alone could feed "
             f"{binding['clamped_from']}, at {per:.2f} cores per building element"
         )
     elif binding['name'] == 'CPU':
-        why = (
-            f"each building element drew {per:.2f} cores, so the host's {_count(host_cores, 'core')} feed {recommended}"
-        )
+        why = f"each building element {drew}, so the host's {_count(host_cores, 'core')} feed {recommended}"
     elif binding['name'] == 'graph':
         why = f"the graph binds — {sweep_curve.knee_reason(recommended, knee_range_top).split(':')[0]}"
     else:
@@ -1849,8 +1885,12 @@ def compute_capacity_recommendation(
                 'reason': sweep_curve.knee_reason(knee, knee_range_top),
             }
         )
-    cpu_allows = int(host_cores * builders / cores_busy) if cores_busy > 0 else None
-    if cpu_allows:
+    # UX-2630: a slot also draws the CPU of the `buildbox-fuse` that serves its files.
+    view = plane2_capacity.get('file_view_cores') or 0.0
+    drawn = cores_busy + view
+    cpu_allows = int(host_cores * builders / drawn) if drawn > 0 else None
+    if cpu_allows is not None:
+        cpu_allows = max(cpu_allows, 1)  # drawing more than the host has still builds one at a time
         # UX-861: the ratio is derived from a whole-run average, so it can
         # exceed the host's own cores - a figure above what the machine
         # has is never the recommendation, whatever the arithmetic says.
@@ -1862,9 +1902,9 @@ def compute_capacity_recommendation(
             'name': 'host_cores' if clamped_from else 'CPU',
             'allows': cpu_allows,
             'reason': (
-                f"{cores_busy:.2f} of {hostinfo.core_denominators(host_cores, (plane2_capacity or {}).get('host_physical_cores'))} "
-                f"core{'' if host_cores == 1 else 's'} busy at builders={builders}, i.e. {cores_busy / builders:.2f} cores "
-                f"per concurrent element"
+                f"{drawn:.2f} of {hostinfo.core_denominators(host_cores, (plane2_capacity or {}).get('host_physical_cores'))} "
+                f"core{'' if host_cores == 1 else 's'} busy at builders={builders}, i.e. {drawn / builders:.2f} cores per "
+                "concurrent element" + (f", {view / builders:.2f} of them buildbox-fuse serving files" if view else "")
             ),
         }
         if clamped_from:
@@ -3494,6 +3534,10 @@ def correlate(
     slots_rank = any(finding.get("id") == "slot-saving-ranking" for finding in analysis.get("findings") or [])
     plane2 = _plane2_view(native_report)
     declared = _declared_elements(analysis)
+    # UX-1999: another build's measurements say nothing here; its names stay below, as undeclared.
+    other = plane2_shape.other_build(native_report, declared)
+    if other:
+        native_report = {}
 
     # UX-104: the multiplication the per-element memory row used to hand
     # to the reader ("multiply by however many elements build
@@ -3595,7 +3639,7 @@ def correlate(
     ranked_savings = {e.potential_saving_us for e in joined if e.potential_saving_us > 0}
     ranking_degenerate = len(ranked_savings) == 1 and sum(1 for e in joined if e.potential_saving_us > 0) > 1
 
-    covered = [e for e in joined if e.cores_busy is not None]
+    covered = [e for e in joined if e.cores_busy is not None and e.declared]
     plane1_only = [e.element for e in joined if e.cores_busy is None and e.potential_saving_us > 0]
 
     # UX-56: Plane 2 tags processes with an element name derived from
@@ -3615,7 +3659,7 @@ def correlate(
     nothing_rebuilt = native_report.get("process_count") == 0 and not any(
         t.task_key.task_kind == TaskKind.BUILD for t in (tasks or [])
     )
-    attribution_unreliable = None
+    attribution_unreliable = other or plane2_shape.short_names(native_report, declared)
     if attribution.get("reliable") is False:
         attribution_unreliable = (
             "nothing was rebuilt, so there is nothing to join" if nothing_rebuilt else attribution.get("note")
@@ -3810,6 +3854,10 @@ def format_correlation(result: dict) -> str:
         lines.append("")
     # UX-56: said before the join, because it invalidates it.
     if result.get("attribution_unreliable"):
+        if result["attribution_unreliable"].startswith(plane2_shape.OTHER_BUILD):
+            lines += ["NO USABLE JOIN: the report is not this run's.", f"  {result['attribution_unreliable']}"]
+            lines += ["  Nothing is recommended from this pair of artifacts.", "=" * 60]
+            return "\n".join(lines)
         lines.append("NO USABLE JOIN: Plane 2's element attribution is unreliable.")
         lines.append(f"  {result['attribution_unreliable']}")
         lines.append("")

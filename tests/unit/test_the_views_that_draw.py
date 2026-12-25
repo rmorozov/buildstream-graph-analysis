@@ -298,7 +298,7 @@ class TestTheBlastEndpoint:
         """Digest-compared. A resolver of its own would be a second
         answer to which elements a change touches."""
         url, run = served
-        target = "work-a.bst"
+        target = "base.bst"
         served_answer = json.loads(
             urllib.request.urlopen(f"{url}blast.json?target={urllib.parse.quote(target)}").read()
         )

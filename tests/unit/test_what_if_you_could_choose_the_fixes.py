@@ -85,8 +85,10 @@ class TestTheProjectionIsThePipelines:
         assert document["projected"] is None
         assert [r["check"] for r in document["refusals"]] == [check]
 
-    def test_a_refusal_is_an_answer_rather_than_a_failure(self):
-        assert _bga(["whatif", GOLDEN, "--element", "ghost.bst"]).returncode == 0
+    def test_an_unknown_name_fails_and_still_prints_its_refusal(self):
+        """UX-2193: a script must not read a typo as an answer."""
+        asked = _bga(["whatif", GOLDEN, "--element", "ghost.bst"])
+        assert asked.returncode == 2 and "Refused: Not in this run's graph: ghost.bst" in asked.stdout
 
     def test_the_document_validates_against_its_own_schema(self):
         jsonschema = pytest.importorskip("jsonschema")

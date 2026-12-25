@@ -507,6 +507,52 @@ NOTHING_BUILT = (
 )
 
 
+#: UX-1999: how a report of another build is told, wherever it is refused.
+OTHER_BUILD = "The Plane 2 report shares no element with this run"
+
+
+#: ... and one whose names match only without their junction.
+SHORT_NAMES = "The Plane 2 report names no element as this run does"
+
+
+def other_build(native_report: dict, elements) -> Optional[str]:
+    """UX-1999: why the report is not this run's, or None: it traced elements, and none of them is in `elements`.
+
+    A junctioned element can be known by its short name on one side, so names meet on their last component.
+    """
+    if (native_report.get("element_attribution") or {}).get("reliable") is False:
+        return None  # its names are not elements, which says nothing about the build
+    rows = native_report.get("by_element")
+    traced = sorted(name for name in rows if name.endswith(".bst")) if isinstance(rows, dict) else []
+    known = {uid.rsplit(":", 1)[-1] for uid in elements}
+    if not traced or not known or any(name.rsplit(":", 1)[-1] in known for name in traced):
+        return None
+    named = ", ".join(traced[:3]) + (f" and {len(traced) - 3} more" if len(traced) > 3 else "")
+    return f"{OTHER_BUILD}: it traced {named}. It is from a different build, or its names are not elements."
+
+
+def short_names(native_report: dict, elements) -> Optional[str]:
+    """UX-1999: why a report of this run joins none of it: it names junctioned elements without their junction."""
+    rows = native_report.get("by_element")
+    traced = sorted(name for name in rows if name.endswith(".bst")) if isinstance(rows, dict) else []
+    known = set(elements)
+    if not traced or not known or any(name in known for name in traced):
+        return None
+    return (
+        f"{SHORT_NAMES}: {', '.join(traced[:3])}{f' and {len(traced) - 3} more' if len(traced) > 3 else ''}. "
+        "They match its elements only without the junction that reaches them."
+    )
+
+
+def read_report(path) -> dict:
+    """The report at `path`; `OSError` or `ValueError`, in words, where it is not one (UX-2907)."""
+    with open(path, encoding="utf-8") as handle:
+        report = json.load(handle)
+    if not isinstance(report, dict):
+        raise ValueError(f"it holds a JSON {type(report).__name__}, not a report object")
+    return report
+
+
 def not_attached(run_dir: str, report: str) -> str:
     joins = command_line(['bga', 'correlate', run_dir, report])
     return NATIVE_REPORT_NOT_ATTACHED.format(report=report, command=joins)
@@ -554,8 +600,7 @@ def _recorded_nothing(path):
     if not path:
         return False
     try:
-        with open(path, encoding="utf-8") as handle:
-            return json.load(handle).get("process_count") == 0
+        return read_report(path).get("process_count") == 0
     except (OSError, ValueError):
         return False
 

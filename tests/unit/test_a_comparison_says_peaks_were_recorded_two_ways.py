@@ -23,7 +23,7 @@ def _delta(tmp_path, monkeypatch, pair, peaks_mb):
         context = types.SimpleNamespace(
             producer=stamps[run_dir.name], max_jobs=1, memory_budget_mb=None, host_memory_mb=64000
         )
-        return context, None, None
+        return context, types.SimpleNamespace(elements=[types.SimpleNamespace(uid="a.bst")]), None
 
     monkeypatch.setattr(loader, "load_all", load)
     args = argparse.Namespace(baseline="baseline", candidate="candidate")

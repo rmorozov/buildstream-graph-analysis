@@ -248,7 +248,7 @@ def test_analyze_says_what_the_capture_left_out(tmp_path, capsys):
     assert f"{len(BAD_LINES)} process records" in lines[0] and "argv.jsonl" in lines[1]
     assert plane2.shortfall(_report(tmp_path, "".join(WHOLE))) == []
     assert plane2.coverage_additions(report)["unreadable"]["trace_lines"] == len(BAD_LINES)
-    (tmp_path / "plane2.json").write_text(json.dumps(report))
+    (tmp_path / "plane2.json").write_text(json.dumps(report).replace("a.bst", "base.bst"))
     assert cli.main(["analyze", GOLDEN, "--plane2", str(tmp_path / "plane2.json"), "--format", "json"]) == 0
     out, err = capsys.readouterr()
     assert lines[0] in err and json.loads(out)["plane2_coverage"]["unreadable"]["trace_lines"] == len(BAD_LINES)

@@ -154,6 +154,7 @@ FINDING_READERS = {
     "costliest-binary": "recipe-author",
     "jobs-waiting": "recipe-author",
     "jobs-starved": "capacity-operator",
+    "jobs-on-files": "recipe-author",
     "below-granted-width": "recipe-author",
     "native-finding-on-every-element": "recipe-author",
     "configure-share": "recipe-author",
@@ -2821,7 +2822,7 @@ def _plane2_findings(result: AnalysisResult) -> list[dict]:
             | {'section': 'element_join'}
         )
     # Each element's own CPU over its own wall (the join's `cores_busy`), on correlate's compute-bound line.
-    from .correlate import _COMPUTE_BOUND_CORES, _plane2_view, core_starved, sampled_starved
+    from .correlate import _COMPUTE_BOUND_CORES, _plane2_view, core_starved, file_view_cores, sampled_starved
 
     waiting_by = {
         element: row
@@ -2835,7 +2836,25 @@ def _plane2_findings(result: AnalysisResult) -> list[dict]:
     out.extend(
         _low_cores_finding('jobs-starved', starved_by, "waiting for a free core, not idle", _starved_step(starved_by))
     )
-    blocked_by = {element: row for element, row in waiting_by.items() if element not in starved_by}
+    # UX-2630: and beside a busy `buildbox-fuse` it is an element at work on its files.
+    file_by = {
+        element: row
+        for element, row in waiting_by.items()
+        if element not in starved_by and not sampled_starved(row) and file_view_cores(row) is not None
+    }
+    out.extend(
+        _low_cores_finding(
+            'jobs-on-files',
+            file_by,
+            "buildbox-fuse was at work on their files, not idle",
+            f"Look for many small writes or files, most of all in {max(file_by, key=lambda e: file_by[e]['fuse_cpu_us'])}."
+            if file_by
+            else "",
+        )
+    )
+    blocked_by = {
+        element: row for element, row in waiting_by.items() if element not in starved_by and element not in file_by
+    }
     unread = sum(1 for row in blocked_by.values() if core_starved(row) is None)
     contended = sum(1 for row in blocked_by.values() if sampled_starved(row))
     said = [f"    {unread:,} of them: the wait for a free core was not measured, so a full host reads the same"]

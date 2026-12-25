@@ -1,10 +1,13 @@
 """UX-1813: a compile recc's metrics say ran in casd's execution pool is flagged; a hit's tree reads the same and is not.
 
 holds: from the `recc` block per element (UX-1808's shape), `execute_remote` is the count; `m_only - hits` is printed
-beside it; no metrics reads a bound that names `metrics_reason`, never a count; no recc block, no finding.
+beside it; no metrics reads a bound that names `metrics_reason`, never a count; no recc block, no finding. UX-3392: an element
+whose compiles were lent to a farm is told where they ran, and is given no advice.
 """
 
 from types import SimpleNamespace
+
+import pytest
 
 from bga.findings import FINDING_READERS, _plane2_findings
 
@@ -31,8 +34,8 @@ def _block(m_only, *, hits=0, misses=0, local=0, remote=0, reason=None, metrics=
     }
 
 
-def _found(recc):
-    out = _plane2_findings(SimpleNamespace(plane2_report={'recc': recc}))
+def _found(recc, **report):
+    out = _plane2_findings(SimpleNamespace(plane2_report={'recc': recc, **report}))
     return [f for f in out if f['id'] == 'recc-compiled-elsewhere']
 
 
@@ -106,6 +109,51 @@ def test_counted_and_bounded_elements_share_one_finding_and_the_count_leads():
     )
     assert finding['severity'] == 'medium' and finding['elements'] == ['a.bst', 'b.bst']
     assert finding['evidence']['escaped'] == 1, 'the bound must not be added into the count'
+
+
+# UX-3392: under --jobserver-farm the compiles are away on purpose
+
+WHOLE = {'element': 'arm.bst', 'why': 'aarch64 is not a compatible ISA'}
+
+
+def _farm(lent=3, lent_nothing=(), whole=()):
+    return {'jobserver_pool': {'mode': 'auto', 'farm': {'lent': lent, 'lent_nothing': lent_nothing, 'whole': whole}}}
+
+
+def test_a_lent_compile_ran_on_the_farm_and_there_is_no_advice():
+    (finding,) = _found({'a.bst': _block(3, misses=3, remote=3)}, **_farm())
+    assert 'RECC_CACHE_ONLY' not in str(finding) and list(finding['step']) == ['why_none']
+    assert '3 compiles in 1 element ran on the build farm' in finding['title'] and finding['severity'] == 'info'
+    assert 'a.bst: 3 compiles ran on the build farm' in finding['detail'][0] and 'CPU here lacks them' in finding['detail'][0]
+    assert finding['elements'] == ['a.bst'] and finding['evidence']['farm'] == {'a.bst': {'compiles': 3, 'exact': True}}
+
+
+def test_with_no_metrics_a_lent_element_reads_a_bound():
+    (finding,) = _found({'a.bst': _block(4, metrics=False, reason='off')}, **_farm())
+    assert finding['title'].startswith('Up to 4 compiles') and 'up to 4 compiles, hit or ran on' in finding['detail'][0]
+
+
+def test_a_lent_element_whose_compiles_were_all_hits_is_no_finding():
+    assert _found({'a.bst': _block(3, hits=3)}, **_farm()) == []
+
+
+@pytest.mark.parametrize('metrics', [True, False])
+@pytest.mark.parametrize(
+    'farm',
+    [_farm(lent=0), _farm(lent_nothing=['a.bst']), _farm(whole=[{**WHOLE, 'element': 'a.bst'}]), {'jobserver_pool': None},
+     {'jobserver_pool': {'mode': 'auto'}}],
+    ids=['nothing lent', 'this one lent nothing', 'built whole there', 'no pool', 'no farm'],
+)  # fmt: skip
+def test_an_element_that_lent_nothing_reads_as_today(farm, metrics):
+    recc = {'a.bst': _block(2, misses=2, remote=2, metrics=metrics, reason=None if metrics else 'off')}
+    assert _found(recc, **farm) == _found(recc) != []
+
+
+def test_the_advice_stays_for_the_element_beside_a_lent_one():
+    recc = {'a.bst': _block(3, misses=3, remote=3), 'b.bst': _block(1, misses=1, remote=1)}
+    (finding,), (alone,) = _found(recc, **_farm(lent_nothing=['b.bst'])), _found({'b.bst': recc['b.bst']})
+    assert (finding['title'], finding['step']) == (alone['title'], alone['step']), 'the count and the advice are of b.bst'
+    assert finding['elements'] == ['b.bst', 'a.bst'] and 'build farm' in finding['detail'][1]
 
 
 def test_the_finding_is_the_capacity_operator_s():

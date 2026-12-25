@@ -146,6 +146,8 @@ killed or a finished one is let go. A compile lends its make's token while it is
 where nobody pays it back for a time; when it or its make is killed the loan is closed all the same, but a killed make loses the tokens it
 held, as it does without a farm. An element that fails there is never kept in the cache as failed. `jobserver_pool.farm` counts the loans.
 Without the flag nothing changes.
+`recc-compiled-elsewhere` says that such compiles ran on the farm, with no advice to bring them back (`UX-3392`). A `cache_only` in
+`/etc/recc/recc.conf` is read, so a compile that runs here because of it lends nothing (`UX-3393`).
 
 `bga bundle --export --anonymize` writes a capture taken by this version again, with or without the jobserver (`UX-2592`,
 `UX-2230`, `UX-2710`). Before, it refused every one. A private plugin kind becomes a pseudonym (`UX-2712`), times

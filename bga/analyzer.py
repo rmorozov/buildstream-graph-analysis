@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from . import hostinfo, progress, slot_saving
+from . import hostinfo, progress, reused, slot_saving
 from . import shown as qty
 from .attribution.blame_chain import BlameChainAnalyzer
 from .cache_effectiveness import built_elements, compute_cache_accounting
@@ -189,6 +189,8 @@ def _run_instance(run_context, loaded_from) -> dict:
     jobserver = getattr(run_context, 'jobserver', None) if run_context else None
     if jobserver:
         instance['jobserver'] = jobserver
+    # UX-3621: the elements whose times are a cache lookup's, where there are any.
+    instance.update(reused.recorded(run_context))
     # UX-202: why this run is not a measurement, if it is not - the one
     # `UX-185` accessor, published rather than left for a consumer to
     # re-derive from `build_outcome`. The evidence header states what

@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from . import buildclass, hostinfo, producer, schemas
+from . import reused as _reused
 from . import shift as _shift
 from . import shown as qty
 from .analyzer import BuildEfficiencyAnalyzer
@@ -325,6 +326,8 @@ class ComparisonResult:
     # `UX-1298`: set by the CLI from `--band-from-class`; `None` when the members were not selected by class.
     baseline_band_origin: Optional[dict] = None
     baseline_band_skipped_for_host: Optional[dict] = None
+    # `UX-3621`: baseline runs left out of the band, because an action cache answered elements there.
+    baseline_band_skipped_for_reuse: int = 0
     # UX-79: what this change added, removed or moved, and how much of
     # the added work landed on the critical path. The whole-build gate is
     # an average and dilutes with project size; these two are marginal.
@@ -337,6 +340,8 @@ class ComparisonResult:
     element_deltas: Optional[dict] = None
     # `UX-2850`: what the verdict took out of the total as the machine's part, and why, or why not.
     shift_discount: Optional[dict] = None
+    # `UX-3621`: the elements one run took stored output for, and the total read without that; None where neither did.
+    reused: Optional[dict] = None
     # `UX-3416`: both runs built the same elements and every cache key held; read by the `Next:` steps, not published.
     nothing_rekeyed: bool = False
     # `UX-1400`: declared edges removed, added and retyped between the two graphs; None without both graphs.
@@ -416,6 +421,10 @@ class ComparisonResult:
             'candidate_diagnosis': self.candidate_diagnosis,
             'findings_diff': self.findings_diff,
         }
+        if self.reused:
+            document['reused'] = self.reused
+        if self.baseline_band_skipped_for_reuse:
+            document['baseline_band_skipped_for_reuse'] = self.baseline_band_skipped_for_reuse
         # `UX-610`: the chain behind the *verdict*, at the top level
         # where the verdict is. Resolved against the document above and
         # then inserted into it, so every `evidence[].path` walks the
@@ -594,6 +603,7 @@ def _common_rows(
     candidate_result: AnalysisResult,
     baseline_elements: list[Element],
     candidate_elements: list[Element],
+    aside: set[str],
 ) -> list[dict]:
     before, after = _element_durations(baseline_result), _element_durations(candidate_result)
     keys, wanted = _cache_keys(baseline_elements), _cache_keys(candidate_elements)
@@ -606,7 +616,7 @@ def _common_rows(
             'same_key': bool(keys.get(uid)) and keys.get(uid) == wanted.get(uid),
             'new_key': bool(keys.get(uid) and wanted.get(uid)) and keys[uid] != wanted[uid],
         }
-        for uid in sorted(set(before) & set(after))
+        for uid in sorted((set(before) & set(after)) - aside)
     ]
 
 
@@ -742,9 +752,87 @@ def _beyond_shift(kind: str, raw: str) -> str:
     return "host_speed" if kind == "no_significant_change" and raw != kind else kind
 
 
+def _kind_of(totals: tuple[float, float], work: tuple[dict, dict], shift: dict, band: Optional[dict]) -> str:
+    """What one pair of totals says. A proven or asked-for shift is taken out first, so it is the one the adjusted total earns."""
+    before, after = totals
+    kind = _total_kind(before, after, shift['ratio'], band)
+    if kind in ("improved", "regressed") and _is_different_work(*work, before, band, shift['ratio']):
+        kind = "different_work"
+    elif _straddles(before, after, shift, band) and not _rekeyed_settle(kind, shift, before, after):
+        kind = "no_significant_change"
+    return _beyond_shift(kind, _total_kind(before, after, None, band))
+
+
+def _judged(
+    ends: tuple[tuple[float, float], tuple[float, float]], work: tuple[dict, dict], shift: dict, band: Optional[dict]
+) -> tuple[str, Optional[tuple]]:
+    """`UX-3621`: the verdict, and the totals it cites where they are not the measured ones.
+
+    A slowdown has to be one with every saving against it, a speedup with every saving for it."""
+    least, most = (_kind_of(totals, work, shift, band) for totals in ends)
+    if least == "regressed":
+        return least, ends[0]
+    if most == "improved":
+        return most, ends[1]
+    return (least if least == most else "different_work"), None
+
+
+def judged_totals(comparison) -> tuple:
+    """`UX-3621`: `(baseline, candidate)` as the verdict cites them."""
+    return _reused.of(comparison)[:2]
+
+
+def _gate_ends(comparison) -> tuple[tuple, tuple]:
+    """`UX-3621`: the totals that a gate reads, and the ones that would be furthest over it."""
+    baseline_total, candidate_total = (
+        (getattr(comparison, side, None) or {}).get('total_duration_us')
+        for side in ('baseline_metrics', 'candidate_metrics')
+    )
+    block = getattr(comparison, 'reused', None)
+    if not block or baseline_total is None or candidate_total is None:
+        totals = judged_totals(comparison)
+        return totals, totals
+    return _reused.ends(block, baseline_total, candidate_total)
+
+
+def reuse_hides(comparison, threshold_pct: Optional[float] = None, against_band: bool = False) -> Optional[float]:
+    """`UX-3621`: the slowdown that a passing gate cannot rule out, with what the gate takes out taken out; None where it can."""
+    least, most = _gate_ends(comparison)
+    if least == most or not regression_gate_failed(comparison, threshold_pct, against_band, most):
+        return None
+    ratio, _ = _gate_shift(comparison) or (1, 1)
+    return most[1] / ratio / most[0] - 1
+
+
+def reuse_hides_line(comparison, threshold_pct: Optional[float] = None, against_band: bool = False) -> str:
+    """`UX-3621`: `reuse_hides` as every surface of the gate says it; empty where it rules a slowdown out."""
+    hidden = reuse_hides(comparison, threshold_pct, against_band)
+    if hidden is None:
+        return ""
+    apart = ", once the machine's part is taken out" if _gate_shift(comparison) else ""
+    return (
+        f"one run took stored output for elements the other built, so it cannot rule out a slowdown of up to "
+        f"{hidden * 100:.0f}%{apart}"
+    )
+
+
+def reused_line(comparison) -> Optional[str]:
+    """`UX-3621`: the elements that one run took stored output for, for every surface that prints a total."""
+    measured = (side.get('total_duration_us') for side in (comparison.baseline_metrics, comparison.candidate_metrics))
+    return _reused.line(getattr(comparison, 'reused', None), tuple(measured))
+
+
+def different_work_reason(comparison) -> str:
+    """Why the built sets differ, as one line; `reused_line` says the elements one run took from a cache."""
+    counts = (comparison.element_deltas or {}).get('counts') or {}
+    if getattr(comparison, 'reused', None) and not (counts.get('appeared') or counts.get('disappeared')):
+        return "One run took stored output for elements that the other built, and what that saved is not known closely enough to name a direction"
+    return f"The two runs built different elements: {different_work_line(comparison.element_deltas)}"
+
+
 def _total_ratio(comparison) -> str:
-    baseline_total = comparison.baseline_metrics.get('total_duration_us')
-    return f"total x{comparison.candidate_metrics.get('total_duration_us') / baseline_total:.3f}"
+    baseline_total, candidate_total = judged_totals(comparison)
+    return f"total x{candidate_total / baseline_total:.3f}"
 
 
 def host_speed_line(comparison) -> str:
@@ -754,7 +842,7 @@ def host_speed_line(comparison) -> str:
         'other-host': "the build moved with the host, not beyond it",
         'same-key': "the build moved with the machine, not beyond it",
     }.get(shift['basis'], "the build moved with that shift, not beyond it")
-    before, after = (m.get('total_duration_us') for m in (comparison.baseline_metrics, comparison.candidate_metrics))
+    before, after = judged_totals(comparison)
     if _straddles(before, after, shift, comparison.baseline_band):
         what = "the total does not show" if shift.get('rekeyed') else "nothing here shows"
         ran = f"the build ran {_shift.moved(after / before)}"
@@ -777,7 +865,7 @@ def gate_rule_line(comparison, failed: bool = True) -> str:
     ran = f"the elements that kept their cache key ran x{gate[0]:.3f}"
     if failed:
         said = f"{ran}, and the gate reads what is beyond that"
-        base, total = (m.get('total_duration_us') for m in (comparison.baseline_metrics, comparison.candidate_metrics))
+        base, total = judged_totals(comparison)
         settled = _straddles(base, total, shift, comparison.baseline_band) and _shift.rekeyed_line(shift)
         return f"{said}; {settled}" if settled else said
     ran += f" ({span} with their scatter)" if (span := _shift.uncertain(shift)) else ""
@@ -787,7 +875,7 @@ def gate_rule_line(comparison, failed: bool = True) -> str:
 def _hidden_change_line(comparison) -> Optional[str]:
     """`UX-3415`: where the range withholds a verdict, the size of change that could be behind it."""
     shift = comparison.shift_discount or {}
-    base, total = (m.get('total_duration_us') for m in (comparison.baseline_metrics, comparison.candidate_metrics))
+    base, total = judged_totals(comparison)
     band = comparison.baseline_band
     held = comparison.verdict_kind in ('host_speed', 'no_significant_change')
     # `UX-3425`: the re-keyed elements' own line says it, and closer.
@@ -819,8 +907,8 @@ def shift_share_line(comparison) -> Optional[str]:
         return hidden
     shift = comparison.shift_discount or {}
     ratio = (comparison.element_deltas or {}).get('even_shift_ratio')
-    baseline_total = comparison.baseline_metrics.get('total_duration_us')
-    delta = comparison.deltas.get('total_duration_us')
+    baseline_total, candidate_total = judged_totals(comparison)
+    delta = candidate_total - baseline_total if candidate_total is not None and baseline_total is not None else None
     if comparison.verdict_kind not in ('improved', 'regressed') or shift.get('ratio') or not shift:
         return None
     if shift['withheld'] == 'few-timed' and not shift['judges_gate']:
@@ -842,8 +930,7 @@ def shift_share_line(comparison) -> Optional[str]:
 def host_adjusted_line(comparison) -> Optional[str]:
     """An improved/regressed total beside the shift's prediction it was read against."""
     shift = comparison.shift_discount or {}
-    baseline_total = comparison.baseline_metrics.get('total_duration_us')
-    candidate_total = comparison.candidate_metrics.get('total_duration_us')
+    baseline_total, candidate_total = judged_totals(comparison)
     if comparison.verdict_kind not in ('improved', 'regressed') or not shift.get('ratio'):
         return None
     if not baseline_total or candidate_total is None:
@@ -860,6 +947,8 @@ def _element_deltas(
     baseline_result: AnalysisResult,
     candidate_result: AnalysisResult,
     run_verdict_kind: Optional[str],
+    aside: dict[str, str],
+    untimed: set[str],
 ) -> dict:
     """Which elements changed, and by how much (`UX-221`).
 
@@ -910,6 +999,8 @@ def _element_deltas(
             presence, delta, verdict = 'appeared', None, 'not_comparable'
         elif after is None:
             presence, delta, verdict = 'disappeared', None, 'not_comparable'
+        elif uid in aside:
+            presence, delta, verdict = _reused.PRESENCE, None, 'not_comparable'
         else:
             presence, delta = 'both', after - before
             if inside_noise:
@@ -944,12 +1035,15 @@ def _element_deltas(
         )
     )
     # `UX-1400`: what each element moved beyond the median ratio - an outlier against a uniform host drift.
-    median_ratio, median_ratio_n = _shift.median_ratio(rows)
+    of_the_machine = [row for row in rows if row['element_uid'] not in untimed]
+    median_ratio, median_ratio_n = _shift.median_ratio(of_the_machine)
     for row in rows:
         both = row['presence'] == 'both' and median_ratio is not None
         row['residual_us'] = round(row['candidate_us'] - median_ratio * row['baseline_us']) if both else None
-    even_shift_ratio, even_shift_n = _shift.even_shift(rows)
-    counts = dict.fromkeys(('grew', 'shrank', 'unchanged', 'appeared', 'disappeared'), 0)
+    even_shift_ratio, even_shift_n = _shift.even_shift(of_the_machine)
+    counts: dict[str, int] = dict.fromkeys(('grew', 'shrank', 'unchanged', 'appeared', 'disappeared'), 0)
+    if aside:
+        counts[_reused.PRESENCE] = 0
     for row in rows:
         if row['presence'] != 'both':
             counts[row['presence']] += 1
@@ -1232,15 +1326,13 @@ def _candidate_diagnosis(candidate_result: AnalysisResult) -> Optional[dict]:
 
 
 def _is_different_work(
-    baseline_result: AnalysisResult,
-    candidate_result: AnalysisResult,
+    before: dict[str, int],
+    after: dict[str, int],
     baseline_total_us: float,
     band: Optional[dict],
-    ratio: Optional[float] = None,
+    ratio: Optional[float],
 ) -> bool:
     """`UX-1323`: the built sets differ and the common elements' summed |delta|, past `ratio`, stays inside the band."""
-    before = _element_durations(baseline_result)
-    after = _element_durations(candidate_result)
     if set(before) == set(after):
         return False
     moved_us = sum(abs((after[uid] or 0) / (ratio or 1) - (before[uid] or 0)) for uid in set(before) & set(after))
@@ -1312,7 +1404,7 @@ def _shift_basis(document: dict) -> tuple[str, str]:
     return _SHIFT_BASIS[(document.get('shift_discount') or {}).get('basis') or 'other-host']
 
 
-def _band_rule(band: Optional[dict], shortfall: Optional[dict]) -> tuple:
+def _band_rule(band: Optional[dict], shortfall: Optional[dict], left_out: bool = False) -> tuple:
     """`(constant, value, what the total was held against)` for the run's band, or the fixed percentage."""
     if band and not band.get('widened_to_fixed_pct'):
         name, threshold = 'DEFAULT_BAND_K', band.get('k')
@@ -1328,12 +1420,27 @@ def _band_rule(band: Optional[dict], shortfall: Optional[dict]) -> tuple:
         name, threshold = '_SIGNIFICANCE_PCT', _SIGNIFICANCE_PCT
         why = (
             f"{plural(shortfall['supplied'], 'baseline run')} {'was' if shortfall['supplied'] == 1 else 'were'} "
-            f"supplied and a measured band needs {shortfall['required']}"
+            f"{'usable' if left_out else 'supplied'} and a measured band needs {shortfall['required']}"
             if shortfall
             else "no baseline set was supplied, so no measured band was derived"
         )
         where = f"the fixed {_SIGNIFICANCE_PCT}% band around the baseline ({why})"
     return name, threshold, where
+
+
+def _different_work_sentence(where: str, reused: bool) -> str:
+    """Why no direction is claimed."""
+    if reused:
+        return (
+            "but one run took stored output for elements the other built, and what that saved is not known closely enough: "
+            "different_work, and no direction is claimed for the build."
+        )
+    return (
+        f"which is outside {where} - but no element present "
+        f"in both runs moved by that much between them, so what moved is "
+        f"the elements only one run built: different_work, and no "
+        f"direction is claimed for the build."
+    )
 
 
 def _verdict_rule(kind: str, document: dict) -> dict:
@@ -1345,36 +1452,38 @@ def _verdict_rule(kind: str, document: dict) -> dict:
     against is `_SIGNIFICANCE_PCT` and not the band's `k` at all.
     """
     band = document.get('baseline_band') or None
-    baseline_total = (document.get('baseline') or {}).get('total_duration_us')
-    delta = (document.get('deltas') or {}).get('total_duration_us')
-    pct = (delta / baseline_total * 100) if (baseline_total and delta is not None) else None
+    baseline_total, candidate_total = _reused.totals(document)
+    measured = tuple((document.get(side) or {}).get('total_duration_us') for side in ('baseline', 'candidate'))
+    read = (baseline_total, candidate_total) != measured
+    pct = (
+        ((candidate_total - baseline_total) / baseline_total * 100)
+        if (baseline_total and candidate_total is not None)
+        else None
+    )
     against = (
-        f"The candidate is {pct:+.1f}% against baseline run {document.get('baseline_run_id') or '(no run identity)'}"
+        f"The candidate{', with the time added that stored output can have saved,' if read else ''} is {pct:+.1f}% against baseline run {document.get('baseline_run_id') or '(no run identity)'}"
         if pct is not None
         else f"The candidate is compared against baseline run {document.get('baseline_run_id') or '(no run identity)'}"
     )
-    name, threshold, where = _band_rule(band, document.get('baseline_band_shortfall'))
+    name, threshold, where = _band_rule(
+        band, document.get('baseline_band_shortfall'), bool(document.get('baseline_band_skipped_for_reuse'))
+    )
     shift = document.get('shift_discount') or {}
     ratio = shift.get('ratio')
     span = _shift.uncertain(shift)
     # `UX-3415`: the control group's range, not the 1% or the baseline band, is what held this one back.
-    held = kind == 'host_speed' and _straddles(
-        baseline_total, (document.get('candidate') or {}).get('total_duration_us'), shift, band
-    )
+    held = kind == 'host_speed' and _straddles(baseline_total, candidate_total, shift, band)
     adjusted = (
-        f"{against}, and {document['candidate']['total_duration_us'] / ratio / US_PER_S:.2f}s once the "
+        f"{against}, and {(candidate_total or 0) / ratio / US_PER_S:.2f}s once the "
         f"x{ratio:.3f} of {_shift_basis(document)[1]} is taken out"
         if ratio
         else against
     )
     crossed = kind in ('regressed', 'improved', 'within_observed_range', 'different_work', 'host_speed')
     if kind == 'different_work':
-        sentence = (
-            f"{adjusted}, which is outside {where} - but no element present "
-            f"in both runs moved by that much between them, so what moved is "
-            f"the elements only one run built: different_work, and no "
-            f"direction is claimed for the build."
-        )
+        counts = (document.get('element_deltas') or {}).get('counts') or {}
+        saved = bool(document.get('reused')) and not (counts.get('appeared') or counts.get('disappeared'))
+        sentence = f"{adjusted}, {_different_work_sentence(where, saved)}"
     elif held:
         name, threshold, crossed = 'DEFAULT_BAND_K', DEFAULT_BAND_K, False
         sentence = (
@@ -1401,8 +1510,7 @@ def _verdict_rule(kind: str, document: dict) -> dict:
             f"its own when the run itself was not."
         )
     elif (median := _host_adjusted(kind, document)) is not None:
-        baseline_s = document['baseline']['total_duration_us'] / US_PER_S
-        candidate_s = document['candidate']['total_duration_us'] / US_PER_S
+        baseline_s, candidate_s = ((total or 0) / US_PER_S for total in (baseline_total, candidate_total))
         off_s = candidate_s - median * baseline_s
         culprits = _host_adjusted_culprits(kind, median, document)
         side = 'slower' if kind == 'regressed' else 'faster'
@@ -1421,9 +1529,7 @@ def _verdict_rule(kind: str, document: dict) -> dict:
         else:
             tail = f"No single element ran {side} than that ratio predicts"
         both = f" (uncertain from {span}, and both ends give {kind})" if span else ""
-        if _straddles(
-            document['baseline']['total_duration_us'], document['candidate']['total_duration_us'], shift, band
-        ):
+        if _straddles(baseline_total, candidate_total, shift, band):
             alone = _shift.rekeyed_line(shift)
             both = f" (uncertain from {span}, whose ends differ, so the changed elements decide: {alone})"
         sentence = (
@@ -1503,6 +1609,8 @@ def verdict_provenance(comparison, document: Optional[dict] = None) -> Optional[
     # `residual_us` is what a row moved beyond the median ratio, so only that basis cites it.
     by_median = (document.get('shift_discount') or {}).get('basis') in (None, 'other-host')
     ratio_path = 'element_deltas.median_ratio' if by_median else 'shift_discount.ratio'
+    if document.get('reused'):
+        paths += ['reused.baseline_saved_us', 'reused.candidate_saved_us', 'reused.read_total_us']
     if kind == 'different_work':
         paths += ['element_deltas.counts.appeared', 'element_deltas.counts.disappeared']
     if kind == 'host_speed':
@@ -1746,9 +1854,12 @@ def _compare_results(
 
     baseline_total = baseline_metrics['total_duration_us']
     candidate_total = candidate_metrics['total_duration_us']
-    delta_total_us = deltas['total_duration_us']
 
-    common = _common_rows(baseline_result, candidate_result, baseline_elements, candidate_elements)
+    before, after = _element_durations(baseline_result), _element_durations(candidate_result)
+    aside = _reused.set_aside(baseline_result, candidate_result, before, after)
+    touched = set(aside) | set(_reused.skipped(baseline_result, candidate_result, before, after, 1))
+    untimed = _reused.untimed(baseline_result, candidate_result, before, after) | touched
+    common = _common_rows(baseline_result, candidate_result, baseline_elements, candidate_elements, untimed)
     shift_discount = _shift.decide(
         discount_shift,
         common,
@@ -1757,6 +1868,18 @@ def _compare_results(
         k=DEFAULT_BAND_K,
     )
     shift_discount = _shift.on_the_wall(shift_discount, common, _wall_of(baseline_result, candidate_result))
+    ratio = shift_discount['ratio']
+    saved = _reused.skipped(baseline_result, candidate_result, before, after, ratio or 1)
+    reused = _reused.block(aside, saved, before, after)
+    skipped_for_reuse, sources = 0, list(baseline_band_sources or [])
+    if reused and reused['baseline_saved_us'] and sources:
+        # Its runs are on the measured baseline's scale, not on that of a baseline that built them.
+        baseline_band, skipped_for_reuse, sources = None, len(sources), []
+        baseline_band_shortfall = {'supplied': 0, 'required': MIN_BASELINE_RUNS}
+    unread = _reused.UNREAD_LOGS if _reused.logs_unread(baseline_result, candidate_result) else None
+    if unread:
+        low_confidence = True
+        low_reasons.append('reused_logs')
 
     if failed_run_details:
         # UX-156: before the duration arithmetic, not after it. Round 16
@@ -1767,24 +1890,20 @@ def _compare_results(
         # verdict, because that is the line a user reads.
         verdict = f"not comparable ({_describe_build_failures(failed_run_details)})"
         verdict_kind = "not_comparable"
-    elif not baseline_total or baseline_total <= 0 or candidate_total is None or delta_total_us is None:
+    elif unread:
+        verdict, verdict_kind = f"not comparable ({unread})", "not_comparable"
+    elif not baseline_total or baseline_total <= 0 or candidate_total is None:
         verdict = "not comparable (baseline has no measurable duration)"
         verdict_kind = "not_comparable"
     else:
         if baseline_band is not None:
             baseline_band = widen_band(baseline_band, baseline_total)
-        # A proven or asked-for shift is taken out first, so every verdict below is the one the adjusted total earns.
-        ratio = shift_discount['ratio']
-        verdict_kind = _total_kind(baseline_total, candidate_total, ratio, baseline_band)
-        if verdict_kind in ("improved", "regressed") and _is_different_work(
-            baseline_result, candidate_result, baseline_total, baseline_band, ratio
-        ):
-            verdict_kind = "different_work"
-        elif _straddles(baseline_total, candidate_total, shift_discount, baseline_band) and not _rekeyed_settle(
-            verdict_kind, shift_discount, baseline_total, candidate_total
-        ):
-            verdict_kind = "no_significant_change"
-        verdict_kind = _beyond_shift(verdict_kind, _total_kind(baseline_total, candidate_total, None, baseline_band))
+        work = _reused.without(before, touched), _reused.without(after, touched)
+        verdict_kind, read = _judged(
+            _reused.ends(reused, baseline_total, candidate_total), work, shift_discount, baseline_band
+        )
+        if reused:
+            reused = _reused.read(reused, read or (baseline_total, candidate_total))
         verdict = VERDICT_SENTENCES[verdict_kind]
 
     attribution_deltas = _attribution_deltas(
@@ -1796,7 +1915,7 @@ def _compare_results(
     # UX-221: computed after the run verdict, because a row inside the
     # run's own noise inherits it rather than being coloured as a
     # regression on its own.
-    element_deltas = _element_deltas(baseline_result, candidate_result, verdict_kind)
+    element_deltas = _element_deltas(baseline_result, candidate_result, verdict_kind, aside, untimed)
 
     return ComparisonResult(
         candidate_diagnosis=_candidate_diagnosis(candidate_result),
@@ -1822,10 +1941,12 @@ def _compare_results(
         failed_run_details=failed_run_details,
         baseline_band=baseline_band,
         baseline_band_shortfall=baseline_band_shortfall,
-        baseline_band_sources=list(baseline_band_sources or []),
+        baseline_band_sources=sources,
+        baseline_band_skipped_for_reuse=skipped_for_reuse,
         element_diff=element_diff,
         element_deltas=element_deltas,
         shift_discount=shift_discount,
+        reused=reused,
         nothing_rekeyed=_nothing_rekeyed(baseline_elements, candidate_elements),
         edge_diff=_edge_diff(baseline_dependencies, candidate_dependencies),
         edge_diff_unread=(
@@ -1869,7 +1990,7 @@ def _band_source(run_dir: Path) -> dict:
 
 
 def _band_sample(run_dir: Path, analyzer_kwargs: dict):
-    """One baseline run's `(run_mode, duration_us)`, as cheaply as it
+    """One baseline run's `(run_mode, duration_us, what it records of stored output)`, as cheaply as it
     can be had.
 
     `UX-296`. The band needs those two numbers and nothing else, and a
@@ -1899,12 +2020,16 @@ def _band_sample(run_dir: Path, analyzer_kwargs: dict):
     except (OSError, ValueError):
         context = None
     if context is not None and context.wall_clock_us is not None:
-        return context.run_mode, context.wall_clock_us
+        return (
+            context.run_mode,
+            context.wall_clock_us,
+            _reused.recorded(context),
+        )
 
     analyzer = BuildEfficiencyAnalyzer(**analyzer_kwargs)
     analyzer.load(run_dir)
     result = analyzer.analyze()
-    return (result.confidence or {}).get('run_mode'), result.total_duration_us
+    return (result.confidence or {}).get('run_mode'), result.total_duration_us, result.run_instance or {}
 
 
 def _side_argv(run_dir: Path, plane2: Optional[str], capacity, verbose) -> list[str]:
@@ -2131,6 +2256,7 @@ def compare_runs(
     band = None
     band_shortfall = None
     band_sources: list = []
+    left_out = 0
     if baseline_runs:
         candidate_mode = (candidate_result.confidence or {}).get('run_mode')
         durations = []
@@ -2150,13 +2276,16 @@ def compare_runs(
             # skipped, because a band that silently dropped a sample
             # would narrow itself and report a tighter noise floor than
             # the store supports.
-            mode, duration = _band_sample(run_dir, analyzer_kwargs)
+            mode, duration, reused = _band_sample(run_dir, analyzer_kwargs)
             if candidate_mode not in (None, 'unknown') and mode not in (None, 'unknown') and mode != candidate_mode:
                 raise RunsNotComparableError(
                     f"baseline run {run_dir} is {'an' if mode == 'incremental' else 'a'} {mode} run but the candidate is "
                     f"{candidate_mode} - a noise band may only be built from runs of "
                     "the same kind"
                 )
+            if not _reused.alike(reused, baseline_result.run_instance or {}):
+                left_out += 1
+                continue
             durations.append(duration)
             band_sources.append(_band_source(run_dir))
         band = compute_band(durations, k=band_k)
@@ -2183,6 +2312,7 @@ def compare_runs(
         discount_shift=options.get('discount_shift'),
         settings=_settings_withhold(baseline_dir, candidate_dir),
     )
+    comparison.baseline_band_skipped_for_reuse += left_out
     if comparison.verdict_kind != 'not_comparable':
         comparison.findings_diff = findings_diff(baseline_result, candidate_result, baseline_dir, baseline_runs)
     return comparison
@@ -2235,7 +2365,9 @@ def _project_unchanged(comparison) -> bool:
     )
 
 
-def regression_exceeds_threshold(comparison: ComparisonResult, threshold_pct: Optional[float] = None) -> bool:
+def regression_exceeds_threshold(
+    comparison: ComparisonResult, threshold_pct: Optional[float] = None, totals: Optional[tuple] = None
+) -> bool:
     """UX-03: the single, primary CI-gating question `bga compare
     --fail-on-regression` exists to answer - "did the candidate run's
     real total_duration_us (Part 4.3, UX-10) regress beyond
@@ -2279,10 +2411,10 @@ def regression_exceeds_threshold(comparison: ComparisonResult, threshold_pct: Op
     itself uses in the *no-band* case - an explicit override lets a CI
     pipeline set its own, stricter or looser, bar.
     """
-    baseline_total = comparison.baseline_metrics.get('total_duration_us')
-    delta_total = comparison.deltas.get('total_duration_us')
-    if baseline_total is None or baseline_total <= 0 or delta_total is None:
+    baseline_total, candidate_total = totals or _gate_ends(comparison)[0]
+    if baseline_total is None or baseline_total <= 0 or candidate_total is None:
         return False
+    delta_total = candidate_total - baseline_total
     pct = _SIGNIFICANCE_PCT if threshold_pct is None else threshold_pct
     ratio, high = _gate_shift(comparison) or (1, 1)
 
@@ -2296,7 +2428,10 @@ def regression_exceeds_threshold(comparison: ComparisonResult, threshold_pct: Op
 
 
 def regression_gate_failed(
-    comparison: ComparisonResult, threshold_pct: Optional[float] = None, against_band: bool = False
+    comparison: ComparisonResult,
+    threshold_pct: Optional[float] = None,
+    against_band: bool = False,
+    totals: Optional[tuple] = None,
 ) -> bool:
     """The one predicate the exit code and the CI comment both read.
 
@@ -2311,12 +2446,13 @@ def regression_gate_failed(
     regression.
 
     Without the flag this is `regression_exceeds_threshold`. A project that did not change passes either (`UX-3424`).
+    `totals` are the ones to judge: unasked, those where every saving of stored output counts against a slowdown (`UX-3621`).
     """
     if _project_unchanged(comparison):
         return False
+    totals = totals or _gate_ends(comparison)[0]
     if against_band and comparison.baseline_band:
-        baseline_total = comparison.baseline_metrics.get('total_duration_us')
-        candidate_total = comparison.candidate_metrics.get('total_duration_us')
+        baseline_total, candidate_total = totals
         if comparison.verdict_kind == "not_comparable" or not baseline_total or candidate_total is None:
             return False
         # Not the shown verdict (UX-1323, UX-1579). What regressed at the range's high end did at the ratio too.
@@ -2324,7 +2460,7 @@ def regression_gate_failed(
         shift = getattr(comparison, 'shift_discount', None) or {}
         read_at = ratio if _rekeyed_settle('regressed', shift, baseline_total, candidate_total) else high
         return _total_kind(baseline_total, candidate_total, read_at, comparison.baseline_band) == "regressed"
-    return regression_exceeds_threshold(comparison, threshold_pct)
+    return regression_exceeds_threshold(comparison, threshold_pct, totals)
 
 
 def gate_passed_by_shift(
@@ -2395,7 +2531,9 @@ def efficiency_signal_status(
     not_applied = []
     if floor_gate_on and candidate is None:
         not_applied.append('--min-efficiency')
-    if drop_gate_on and (baseline is None or candidate is None):
+    # `UX-3621`: an element answered from a cache keeps no builder busy, so the drop is not the build's.
+    reused = drop_gate_on and bool(getattr(comparison, 'reused', None))
+    if reused or (drop_gate_on and (baseline is None or candidate is None)):
         not_applied.append('--fail-on-efficiency-regression')
 
     evaluated = None if not (drop_gate_on or floor_gate_on) else not not_applied
@@ -2403,6 +2541,7 @@ def efficiency_signal_status(
         'evaluated': evaluated,
         'missing_occupancy_in': missing,
         'gates_not_applied': not_applied,
+        **({'reused': True} if reused else {}),
     }
 
 
@@ -2430,7 +2569,7 @@ def efficiency_regression_exceeds_threshold(
     """
     baseline = comparison.baseline_metrics.get('occupancy_share')
     candidate = comparison.candidate_metrics.get('occupancy_share')
-    if baseline is None or candidate is None:
+    if baseline is None or candidate is None or getattr(comparison, 'reused', None):  # not of the same work (`UX-3621`)
         return False
     drop_pp = (baseline - candidate) * 100
     threshold = _EFFICIENCY_DROP_PP if max_drop_pp is None else max_drop_pp

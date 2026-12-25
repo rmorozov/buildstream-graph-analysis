@@ -2,15 +2,15 @@
 
 Designed 2026-12-25 (round 311). [Graph narrowing](graph-narrowing.md#how-much-of-the-ceiling-is-real) found that 27 to 32 points of a
 year's rebuilds on freedesktop-sdk repeat work whose inputs came out identical. This page chooses what collects them. Nothing here is a
-bga command yet; the scripts are prototypes, and the choice is Ruslan's.
+bga command yet; the scripts are prototypes. Ruslan chose the route below on 2026-12-25, to be built now (round 315).
 
 A picture: a parcel comes with a postmark. BuildStream reads only the postmark, so a new one reopens every shop downstream. A **non-strict**
 build stops reading postmarks at all. An **early cutoff** is a clerk who opens the parcel and, finding what was in the last one, hands
 out the work already done with it.
 
 **Recommended: the clerk stands in front of the sandbox**, as a `buildbox-run` placed first on `PATH`. BuildStream stays strict and
-unpatched. On two real updates the clerk answered exactly the elements bga had predicted, 75 of 75, and the outputs
-that moved were the ones that moved without it. A byte comparison with a full build of the updated project is not made yet.
+unpatched. On two real updates the clerk answered exactly the elements bga had predicted, 75 of 75, and every output
+equals a full build's of the same update. Whether Ruslan's own project gains is not known: `bga cutoff` on two of its builds says so.
 
 ## 1. BuildStream already has a cutoff, in one mode
 
@@ -86,10 +86,12 @@ artifact deleted; *after* is the update.
 | build work, before and after | 61 and 14 min | 82 and 44 min |
 | outputs that differ from before | 3, round 303's three | 2, round 303's two |
 
-So `bga cutoff` predicts what this mechanism collects, and the 27 to 32 points carry over with its limits: a sample picked for being cheap,
-and python3 not read. *After* is compared with *before*, a full build of the same elements, because no uncut *after* ran on the same machine.
-So the last row says which outputs moved, not that each equals a full build's. In the five that moved, the changed files, ELF sections and text lines are the same
-list as in round 303's uncut updates. The byte comparison is in `UX-3620`'s acceptance test.
+So `bga cutoff` predicts what this mechanism collects, on these targets. **The outputs are right**: round 303 built the same two updates without the
+cutoff, and the captures record a digest of each element's files and public data. All 211 elements are equal in both updates, the 63 and 69 re-keyed
+among them; against round 303's *before* the same check finds the 3 and 2 that moved.
+
+**The 27 to 32 points are not a forecast for another project.** They count element builds, not hours; they come from targets picked for being cheap,
+with python3 not read; and a distribution's tool updates are not a product's review builds.
 
 **An answered element still costs about 3 s** (median; under 7 s at most): BuildStream stages its dependencies and caches the result; the lookup itself is
 0.03 s. An element that builds in less than that gains nothing. The dependencies must also be on the machine, so a fresh agent still pulls them.
@@ -99,7 +101,9 @@ the integrated system and record all of it, 2.6 GB each; those files are mostly 
 
 ## 4. What it trusts, and where it stops
 
-It trusts what the artifact cache trusts already: a command's output depends on its inputs. It adds no trust between elements.
+On one machine it trusts what the artifact cache trusts already: a command's output depends on its inputs. **A shared cache is one more thing to trust**:
+an entry says "this action gave this output" with no signature, so whoever may write can plant a wrong one. The prototype stores every success; the
+tool must read only unless told otherwise, and the server must enforce who writes.
 
 | Case | What happens | Read |
 |---|---|---|
@@ -111,6 +115,8 @@ It trusts what the artifact cache trusts already: a command's output depends on 
 | a failed command | not stored | by design |
 | a bind mount from the host | passed through, never answered: the action does not name it | by design |
 | **a reproducibility check** | **a deleted artifact comes back from the cache, not from a build.** Such a build must turn the wrapper off | yes, *again* above |
+| **a stored output that is bad** | today a deleted artifact or a changed key clears it; here neither does, so one entry must be removable | by design |
+| a command with network, or with the cache's socket inside the sandbox | the prototype answers it; the tool must pass it through | by design |
 | the shared server is slow or gone | as in [the shared cache's table](recc-cache-and-farm.md#3-when-the-server-goes-away); not read here | no |
 
 **The next contradiction is bga's own.** Skipped work looks like fast work. Today a capture of an answered element shows a short build with no
@@ -119,18 +125,22 @@ made, and the review gate could pass a real slowdown behind it. So the capture h
 
 ## 5. The order, and what it costs
 
+Steps 1 and 2 were built in [round 315](../audits/round-315.md): `bga reuse`.
+
 | Step | What | Cost |
 |---|---|---|
-| **1** | [`UX-3620`](../backlog/scenarios/UX-3620-a-rebuild-whose-inputs-came-out-identical-still-runs.md): the wrapper as a separate tool behind bga's boundary: off by default, a read-only mode, an off switch, its failure cases tested | one round with step 2, attacked as systems code |
-| **2** | [`UX-3621`](../backlog/scenarios/UX-3621-a-capture-does-not-say-which-elements-an-action-cache-answered.md): the capture, the report and the gate name answered elements and keep them out of time comparisons | the same round |
-| **3** | the python3 update, before and after, as its test: the largest one not read | two free runner jobs, about 340 min of build work an arm |
-| **4** | one update on Ruslan's own project, on one machine | his host, two builds |
+| **1** | [`UX-3620`](../backlog/scenarios/UX-3620-a-rebuild-whose-inputs-came-out-identical-still-runs.md): the wrapper as a separate tool behind bga's boundary | one round with step 2, attacked as systems code |
+| **2** | [`UX-3621`](../backlog/scenarios/UX-3621-a-capture-does-not-say-which-elements-an-action-cache-answered.md): the capture, the report and the gate name answered elements, and a comparison gives a range where one run reused | the same round |
+| **3** | `bga cutoff` on Ruslan's own project: two builds around one update, no wrapper. It says whether outputs repeat, and what share of the build time a cutoff would save | his host, two builds |
+| **4** | the python3 update, before and after, as its test: the largest one not read | two free runner jobs, about 340 min of build work an arm |
 | **5** | offer the lookup to BuildStream. The configuration for it exists already; accepted, it replaces the wrapper | a public message, so only on Ruslan's yes |
+
+An advisor asked by Ruslan would have taken step 3 first, and built only if at least 10% of review build minutes repeat identical work. Ruslan chose to build now.
 
 Sharing it between agents needs no server of its own. The one [recommended for recc](recc-cache-and-farm.md#2-which-server) stores the same kind of
 record, with the same rule: main-branch builds write, review builds read. It then answers at two depths: whole elements first, and single compiles
 in the elements that do run.
 
-**What would change the recommendation.** If BuildStream takes the lookup soon, skip the wrapper and do steps 2 to 4. If builds move to a farm that takes
+**What would change the recommendation.** If BuildStream takes the lookup soon, drop the wrapper and keep the rest. If builds move to a farm that takes
 whole elements, its action cache already does this. If Ruslan's own project does not repeat its outputs, `bga cutoff` on two of its builds shows
 it first, and nothing here is worth building.

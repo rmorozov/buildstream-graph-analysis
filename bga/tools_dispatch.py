@@ -119,6 +119,10 @@ TOOL_ALIASES: dict[str, tuple[str, str]] = {
         "tools.bga_snapshot",
         "Capture, analyze and compare - the whole local loop",
     ),
+    "reuse": (
+        "tools.reuse.cli",
+        "Run a build that reuses outputs of identical commands",
+    ),
     "doctor": (
         "tools.bga_doctor",
         "Say what can be done here, and check the machine",

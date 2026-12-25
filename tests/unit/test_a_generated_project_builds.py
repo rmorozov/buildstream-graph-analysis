@@ -261,13 +261,13 @@ def test_every_cas_writing_bst_gated_file_reaches_the_isolation():
     sixth landing without it fails only on a negative-margin host - this
     counts the population so it fails here instead."""
     gated = _bst_gated_files()
-    assert len(gated) == 27, (
+    assert len(gated) == 28, (
         sorted(p.name for p in gated)
-    )  # UX-760's 18, UX-1082's and UX-1083's two-variant builds, UX-1205's workload, UX-1356's junction, UX-1930's preflight, UX-2186's raw log, UX-2354's config rows, UX-2592's real snapshot, UX-2440's write storm
+    )  # UX-760's 18, UX-1082's and UX-1083's two-variant builds, UX-1205's workload, UX-1356's junction, UX-1930's preflight, UX-2186's raw log, UX-2354's config rows, UX-2592's real snapshot, UX-3620's reuse, UX-2440's write storm
 
     excluded = set(_NOT_CAS_WRITING) | _ISOLATES_ITS_OWN_WAY
     cas_writing = [p for p in gated if p.name not in excluded]
-    assert len(cas_writing) == 25, sorted(p.name for p in cas_writing)
+    assert len(cas_writing) == 26, sorted(p.name for p in cas_writing)
 
     missing = sorted(p.name for p in cas_writing if "_bst_env" not in p.read_text(encoding="utf-8"))
     assert not missing, (

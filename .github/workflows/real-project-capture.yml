@@ -252,12 +252,14 @@ jobs:
         env:
           PYTHONPATH: ${{ github.workspace }}
           # GitHub allows ten inputs: here `target` is the file whose `ref:` moves, then NAME=REF per build;
-          # a word `cutoff` between them puts early_cutoff_run.py in front of every sandbox.
+          # a word `cutoff` between them puts early_cutoff_run.py in front of every sandbox,
+          # and the word `reuse` puts `bga reuse --store` in front of every build.
           UPDATE: ${{ github.event.inputs.target }}
         run: |
           read -r tool arms <<< "$UPDATE"
           front=()
           if [[ "$arms" == "cutoff "* ]]; then front=(--cutoff); arms="${arms#cutoff }"; fi
+          if [[ "$arms" == "reuse "* ]]; then front=(--reuse); arms="${arms#reuse }"; fi
           # shellcheck disable=SC2046,SC2086
           python3 docs/design/graph-narrowing/cutoff_pair.py fdsdk pair --tool "$tool" --targets $CUTS \
             $(printf -- '--arm %s ' $arms) \

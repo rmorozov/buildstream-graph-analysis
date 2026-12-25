@@ -321,6 +321,7 @@ diagnostics     bga/diagnostics/
 floors          bga/floors/
 graph           bga/graph/
 interface-churn bga/interface_churn.py
+reuse           tools/reuse/cli.py
 jobserver       bga/cli.py         doctor: execs tools/jobserver/client/token.c's check
 junction-cost   bga/junction_cost.py   the old name of variant-cost
 moves           bga/moves.py
@@ -452,6 +453,9 @@ tools/jobserver/model_sensors.py  a modelled capture's sensors read from the met
                          under a live manifest only
 tools/ci_apt.sh              CI's package install, each try bounded (UX-2759)
 tools/ci_lab_cgroup.sh       CI's delegated cgroup2 subtree the lab's runs are born in
+tools/reuse/__init__.py      `bga reuse`: an action cache asked before a sandbox command runs
+tools/reuse/cli.py           puts the wrapper on PATH, runs the build, counts the answers
+tools/reuse/runner.py        that `buildbox-run`: the lookup, or the stock runner
 tools/vcpu/__init__.py       the modelled virtual cores
 tools/vcpu/accountant.py     the meter: N virtual cores by processor sharing, its
                          control socket and manifest

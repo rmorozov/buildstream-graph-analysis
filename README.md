@@ -87,7 +87,7 @@ needs no project beside it.
 | two or more captures | `bga compare BEFORE AFTER`, `cutoff`, `cache-trend`, `variant-cost` |
 | a project in git, no `bst` | `bga churn`: how often each element's key changes; `bga moves`: which change to the graph would spare most rebuilds |
 | a project built here before | `bga cache-logs`: what BuildStream's own logs say of past builds |
-| a project, `bst` and `bubblewrap` | `bga doctor .`, then `bga snapshot -- bst build TARGET` |
+| a project, `bst` and `bubblewrap` | `bga doctor .`, then `bga snapshot -- bst build TARGET`; `bga reuse -- bst build TARGET` skips commands whose inputs came out identical |
 
 `bga --help` lists every command in these groups, each command's `--help`
 opens with what it needs, and

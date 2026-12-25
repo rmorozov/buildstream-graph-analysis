@@ -110,6 +110,7 @@ a bundle is unpacked for the command and deleted when it ends, so
 | **take a capture (runs your build)** | |
 | `bga snapshot` | a project and `bst`; --list, --aggregate and --prune run no build |
 | `bga capture` | a project, `bst` and bubblewrap; it runs a build |
+| `bga reuse` | a project, `bst` and bubblewrap; it runs the build you give it, and takes no capture |
 | **one step at a time (the pieces `snapshot` runs, and format converters)** | |
 | `bga wrap` | a project and `bst`; it runs the command you give it |
 | `bga extract` | a build's log, its project and `bst`; no build |
@@ -1907,6 +1908,18 @@ What would the build drop to if I fixed these? See [its contract and worked exam
 ## `bga variant-cost`
 
 N variant builds, or one junctioned invocation? `bga junction-cost` is its old name, kept as an alias (`UX-1327`); a run's own junctions are `bga analyze`'s By Junction section. See [its contract and worked example](json-contracts.md#n-variant-builds-or-one-junctioned-invocation-ux-904).
+
+## `bga reuse`
+
+Runs a build that takes a sandbox command's earlier output when its inputs are identical (`UX-3620`). It changes the build, so nothing else in
+`bga` uses it; [Reuse what identical commands built](reuse.md) says when to use it and when not.
+
+```bash
+bga reuse --store -- bst build app.bst
+```
+
+`--store` keeps the outputs of what runs, `--rerun ELEMENT` runs an element whatever is stored, `--epoch NAME` starts a separate set, and
+`--wait SECONDS` bounds one lookup. The exit code is the build's.
 
 ## `bga cutoff`
 

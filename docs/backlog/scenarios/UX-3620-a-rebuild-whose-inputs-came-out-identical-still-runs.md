@@ -1,8 +1,8 @@
 # UX-3620: a rebuild whose inputs came out identical still runs
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 311's design, 2026-12-25 ([early-cutoff.md](../../design/early-cutoff.md)); waits for Ruslan's choice of route | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 311's design, 2026-12-25 ([early-cutoff.md](../../design/early-cutoff.md)); Ruslan chose this route on 2026-12-25 | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** tests/unit/test_a_rebuild_with_identical_inputs_is_answered.py
 
 ## Motivation
 
@@ -24,8 +24,68 @@ track: judgement, a systems lane: designed and attacked before it is built
 
 ## Required Fix
 
-Off by default, one switch puts the wrapper in front of a build. A mode that reads and never stores, for review builds. A lookup that fails or
-outlasts a bound runs the command. A build that must not reuse, such as a reproducibility check, can switch it off and is told how.
+Off by default, one switch puts the wrapper in
+front of a build. It reads and never stores unless told to, and a shared server enforces who writes. One stored entry can be removed. A command with network, a
+bind mount or the cache's socket is passed through. A lookup that fails or outlasts a bound runs the command. A build that must not reuse, such as a reproducibility check, can switch it off and is told how.
+
+## Decision
+
+```text
+Route:     `bga reuse [--store] [--rerun ELEMENT|all] [--epoch NAME] [--wait S] -- CMD` puts a `buildbox-run` first on PATH for CMD and what it starts, so
+           CMD is `bst build` or `bga snapshot -- bst build` alike, and no other command gains a flag. An `sh` line starts `runner.py` under the interpreter
+           of the process that called it, which is the running bst's, wherever that is installed; with no BuildStream there, the stock runner runs. The stock
+           runner is what bst would have found: the next `buildbox-run` on PATH that is not one of ours, or the one in bst's wheel.
+           Read only is the default. Then a miss is an `exec` of the stock runner, so nothing of ours stays in the process tree. `--store` stays its parent,
+           forwards TERM and INT, takes it along when killed, and records a result only for exit code 0.
+Key:       the Action as bst wrote it with its `salt` set to `bga-reuse/1 EPOCH`, and `traced` added where a bga capture put its hook in the sandbox. No other
+           client of the cache asks for that name, so nothing stored here can answer BuildStream's remote execution or recc, nor a traced build a plain one.
+Asks:      only for a call whose stdout and stderr are one element's build log. `bst shell`, a checkout's integration commands and casd's nested runs are not.
+Answer:    a stored result with exit code 0, no output files, and exactly the output directories the Command names, each with a root digest. Through a server
+           the outputs are fetched whole and then casd's own store is asked again, since casd remembers a fetch and not what was deleted after it.
+Passes:    straight to the stock runner, unasked and unstored: a bind mount, `network`, `remoteApisSocketPath`, `do_not_cache`, an unreadable Action.
+Bound:     the lookup waits `--wait` seconds (10), a fetch 300. Any fault but "not there" starts a pause: for 60 s this build asks nothing, stores nothing and
+           runs the stock runner without its `--instance`, so it does not wait for that server either. NOT_FOUND and UNKNOWN (a blob gone) are misses.
+Removal:   `--rerun ELEMENT --store` runs the element's commands and stores the new result over the old; a run that fails there stores an exit code 1, which
+           is no answer. That reaches this machine, the server, and machines that never took the old one. `--epoch` changes the name for all.
+Says:      one line per command in the element's build log (`bga-reuse: answered`, `ran`), one JSON line in the run's own record, and at the end how many of
+           the commands were answered, on stderr, or that none reached the lookup. The exit code is CMD's.
+Files:     tools/reuse/__init__.py, tools/reuse/cli.py, tools/reuse/runner.py, bga/tools_dispatch.py, bga/needs.py, pyproject.toml, docs/guides/reuse.md,
+           tests/unit/test_a_rebuild_with_identical_inputs_is_answered.py
+Mutation:  the input tree left out of the key; a non-zero result answered; a result with a directory missing answered; a bind mount asked for; the traced
+           salt dropped; the store on by default; the second look at casd's own store dropped
+Class:     product
+Invariant: what bst receives is a result of this exact action, run under the same tracing, that exited 0 with every output present, or the stock runner's
+           own. A fault the lookup meets costs time and never a build; a server that dies under the stock runner fails the build as it does without bga
+Proof:     casd keeps one result per action digest, written only by a wrapper that waited for its runner; the digest covers the input tree, command,
+           environment, platform and salt
+```
+
+Not covered: an output evicted by a second bst between the answer and its use, as for BuildStream's own artifacts; a result held locally before a server
+was configured, which `--rerun all --store` sends.
+
+## Attacks
+
+The breaker's design pass, on BuildStream 2.8.2 and its own buildbox (`m`: measured there):
+
+- High · failed-write - the shared server is killed or hangs mid-build (m: stock bst fails too, exit 255)
+- High · ordering - machine B took a bad entry, then machine A replaces it; `--epoch` is what reaches B (m)
+- High · unrun-mode - a result stored under `bga snapshot` never answers a plain build (m: `LD_PRELOAD` and eight `BST_TRACE_*` names are in no key)
+- High · identity - a result with exit 0 and no output directory, or fewer than the Command names (m: bst exits 0 and the output is missing)
+- High · ordering - a second casd on the cache evicts an output fetched earlier (m: `FetchTree` still says it is there)
+- High · unrun-mode - casd runs a nested action through the wrapper; it passes (m)
+- Medium · capacity - the server refuses connections; the pause starts after the first command (m: 9.3 s to `UNAVAILABLE`)
+- Medium · failed-write - an output's directory blob is gone: `UNKNOWN`, a miss, and `--store` replaces it (m)
+- Medium · unrun-mode - integration commands of `bst shell` and `bst artifact checkout` print to the terminal (m)
+- Medium · signal - KILL to the storing wrapper: nothing survives (m: 4 processes did); TERM while storing to a hung server: gone at once
+- Medium · identity - bst from a distribution (`python3 -s`), from another venv, or CMD a `make` that calls it (m: pip's resolver refuses the first)
+- Medium · ordering - `bga reuse` inside `bga reuse`: the inner one's options hold, and neither runs the other
+- Medium · failed-write - a run while paused is not stored, since its outputs never reached the server (m)
+- Medium · unrun-mode - scratch on a noexec mount is said before the build (m: PATH skips it silently)
+- Medium · failed-write - the record's disk is full, or grpc does not import: the stock runner still runs
+- Low · identity - `x/y.bst` and `x-y.bst` share a log directory: `--rerun` of either reruns both
+- Low · signal - INT in the lookup leaves no traceback in the log (m); a machine asleep in the lookup pauses it (m)
+- Low · identity - an interpreter path with a space, or past the kernel's `#!` limit
+- Low · capacity - a zero-length object after a crash passes for present (m); BuildStream's own artifacts share this
 
 ## Out of Scope
 
@@ -34,5 +94,6 @@ Patching BuildStream. Running a cache server. Naming answered elements in a capt
 ## Acceptance Test
 
 On the toy project of `docs/audits/data/round-311-cutoff/mechanisms.sh` a tool change with the same output runs one command of three, and a header change reaches the top
-element. With the server stopped mid-build the build succeeds. On freedesktop-sdk's expat update every output equals, byte for byte, that of
+element. With no server answering the build succeeds; a server that dies under the
+stock runner fails it as it does without bga. On freedesktop-sdk's expat update every output equals, byte for byte, that of
 the same update built without the wrapper. A mutation that leaves the input tree out of the lookup's key reddens it.

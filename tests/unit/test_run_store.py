@@ -612,6 +612,7 @@ _RESOLVES_ITS_OWN = {
 _TAKES_NO_SNAPSHOT = {
     "wrap": "runs a build and writes a new log; a snapshot is its output, never its input",
     "capture": "runs a build; a snapshot is its output",
+    "reuse": "runs a build, or the `bga snapshot` that captures one",
     "graph-from-show": "reads a project through `bst show`, not a file",
     "gen-synthetic": "writes a new run directory",
     "doctor": "reads this machine and a project directory",

@@ -401,6 +401,8 @@ _JOBSERVER = {
             "forgiven",
             "owed",
             "faults",
+            "seats",
+            "seats_bad",
             "most_out",
             "waited_s",
             "loans_left",

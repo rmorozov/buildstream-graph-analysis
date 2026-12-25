@@ -3,7 +3,9 @@ r"""UX-3182: the lender. A compile that waits on a build farm lends its make tok
 It exists with `--jobserver-farm N` alone, and until the patch's one byte on `consent` says that bst's configuration has
 both an execution-service and an action-cache-service it opens no socket and starts no thread. A client holds one
 connection for one compile, a message a packet: `L<element>\t<invocation>` asks, `R` hands back and waits for one byte,
-`F...` says the farm failed that compile, once. `a` is "heard", `n` is "no loan", with no descriptor left too.
+`F...` says the farm failed that compile, once. `a` is "heard", `n` is "no loan", with no descriptor left too. `T...` asks for a
+seat instead (UX-3180), for a link's backend: no token goes with one, `g` or `n` comes at once, and it lasts as long as its
+connection; `B` says that what the farm gave back was no good.
 
 A loan is out from its `lent` row to its `returned`, `forgiven` or `owed` row. vault + held = pool + loans out + `extra` +
 `gone`, under `lock` for this thread's moves, the controller's surplus and its final row.
@@ -63,6 +65,7 @@ class Lender:
         self._want: list[tuple[int, dict, float]] = []
         self._by_fd: dict[int, Loan] = {}
         self._conns: dict[int, socket.socket] = {}
+        self._seats: dict[int, tuple[dict, float]] = {}  # by connection: whose, and since when
         self._faulted: set[int] = set()  # the connections that said `F`: a row each, and no more
         self._server: Optional[socket.socket] = None
         self._reserve: Optional[int] = None  # a descriptor to give up, so an ask can be refused with none left
@@ -186,7 +189,7 @@ class Lender:
             with contextlib.suppress(OSError):
                 conn.close()
         self._release()
-        self._conns, self._by_fd, self._want, self._server = {}, {}, [], None
+        self._conns, self._by_fd, self._want, self._server, self._seats = {}, {}, [], None, {}
         for loan in self._out.values():
             loan.fd = None
         with contextlib.suppress(OSError):
@@ -259,11 +262,9 @@ class Lender:
         loan = self._by_fd.get(fd)
         if not said:
             poller.unregister(fd)
-            self._conns.pop(fd).close()
-            self._faulted.discard(fd)
-            self._want = [ask for ask in self._want if ask[0] != fd]
-            if loan is not None:
-                self._left(loan)
+            self._ended(fd, loan)
+        elif said[:1] in (b"T", b"B"):
+            self._seat(fd, said)
         elif said[:1] == b"L" and loan is None and all(ask[0] != fd for ask in self._want):
             self._want.append((fd, _who(said), time.monotonic()))
         elif said[:1] == b"F" and fd not in self._faulted:
@@ -277,6 +278,36 @@ class Lender:
                 loan.handed = time.monotonic()
                 self._back.append(loan)
 
+    def _away(self) -> int:
+        """What is out of the farm's N: the loans whose compile is not back, and the seats."""
+        return len(self._out) - len(self._back) + len(self._seats)
+
+    def _seat(self, fd: int, said: bytes) -> None:
+        """A compile that waits for the farm goes first: it holds a job's slot, and the link has others to start here."""
+        if said[:1] == b"B":
+            if fd in self._seats:
+                self._seats[fd][0]["bad"] = True
+            return
+        who = _who(said)
+        free = not self._want and fd not in self._seats and fd not in self._by_fd and self._away() < self.farm
+        row = {"event": "seat", "out": len(self._out) + len(self._seats) + 1, **who, "t": time.time()}
+        if free and _append_row(self.ledger_path, row):
+            self._seats[fd] = (who, time.monotonic())
+            self._answer(fd, b"g")
+        else:
+            self._answer(fd, b"n")
+
+    def _ended(self, fd: int, loan: Optional[Loan]) -> None:
+        self._conns.pop(fd).close()
+        self._faulted.discard(fd)
+        self._want = [ask for ask in self._want if ask[0] != fd]
+        if loan is not None:
+            self._left(loan)
+        if fd in self._seats:
+            who, since = self._seats.pop(fd)
+            row = {"event": "seat_end", "out": len(self._out) + len(self._seats), **who}
+            _append_row(self.ledger_path, row | {"away_s": round(time.monotonic() - since, 3), "t": time.time()})
+
     def _left(self, loan: Loan) -> None:
         """A client left with its loan out: closed at once, and nobody pays for it."""
         self._by_fd.pop(loan.fd or 0, None)
@@ -284,12 +315,12 @@ class Lender:
         self._finish(loan, {"event": "owed"})
 
     def _grant(self) -> None:
-        while self._want and len(self._out) - len(self._back) < self.farm:
+        while self._want and self._away() < self.farm:
             fd, who, asked = self._want.pop(0)
             if self._hung_up(fd):
                 continue  # `_hear` closes it
             loan = Loan(self._made + 1, fd, who)
-            row = {"event": "lent", "loan": loan.number, "out": len(self._out) + 1, **who}
+            row = {"event": "lent", "loan": loan.number, "out": len(self._out) + len(self._seats) + 1, **who}
             row["queued_s"] = round(time.monotonic() - asked, 3)
             if not _append_row(self.ledger_path, row | {"t": time.time()}):
                 self._answer(fd, b"n")  # no row, no loan

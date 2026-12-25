@@ -149,6 +149,11 @@ Without the flag nothing changes.
 `recc-compiled-elsewhere` says that such compiles ran on the farm, with no advice to bring them back (`UX-3392`). A `cache_only` in
 `/etc/recc/recc.conf` is read, so a compile that runs here because of it lends nothing (`UX-3393`).
 
+With `--jobserver-farm N` and `--jobserver-lto dtlto` together the backends of a ThinLTO link run on the farm too (`UX-3180`), by the `trexe`
+beside the project's recc: a link of 326 files took 31 to 33 s on 2 cores and a farm of 2 where it took 44 s alone, with no network between them.
+**The element's whole environment goes with each backend, secrets too.** What the farm does not do well is compiled here.
+`jobserver_pool.farm` counts them in `seats` and `seats_bad`. With one of the two flags alone nothing changes.
+
 `bga bundle --export --anonymize` writes a capture taken by this version again, with or without the jobserver (`UX-2592`,
 `UX-2230`, `UX-2710`). Before, it refused every one. A private plugin kind becomes a pseudonym (`UX-2712`), times
 shift by whole seconds so the reader's `bga analyze` agrees with yours (`UX-2711`), the raw logs no longer keep the real date (`UX-2714`), and a

@@ -1104,8 +1104,8 @@ def summarize_jobserver_books(path: Optional[str]) -> dict:
 
 def summarize_farm(path: Optional[str]) -> Optional[dict]:
     """UX-3182: the lender's and the farm hooks' rows; `None` where `--jobserver-farm` was off or bst had no farm."""
-    counts = dict.fromkeys(("lent", "returned", "forgiven", "owed", "farm_fault"), 0)
-    most, waited, final, whole = 0, 0.0, None, {}
+    counts = dict.fromkeys(("lent", "returned", "forgiven", "owed", "farm_fault", "seat"), 0)
+    most, waited, bad, final, whole = 0, 0.0, 0, None, {}
     here: dict = {}
     lent: set = set()
     for row in iter_jsonl_rows(path):
@@ -1117,17 +1117,20 @@ def summarize_farm(path: Optional[str]) -> Optional[dict]:
             here.setdefault(element, set()).add(row.get("root"))
         elif event == "farm_whole" and isinstance(element, str):
             whole[element] = str(row.get("why"))
+        elif event == "seat_end":
+            bad += row.get("bad") is True
         elif isinstance(event, str) and event in counts:
             counts[event] += 1
             waited += _number(row.get("waited_s")) or 0.0
             most = max(most, row["out"]) if _count(row.get("out")) else most
-            if event == "lent":
+            if event in ("lent", "seat"):
                 lent.add(element)
     if final is None and not here and not whole and not any(counts.values()):
         return None
     return {
         **{key: counts[key] for key in ("lent", "returned", "forgiven", "owed")},
         "faults": counts["farm_fault"],
+        **({"seats": counts["seat"], "seats_bad": bad} if counts["seat"] else {}),  # UX-3180: no key without one
         "most_out": most,
         "waited_s": round(waited, 3),
         "loans_left": final and final["loans"],
@@ -1144,6 +1147,8 @@ def farm_line(pool: Optional[dict]) -> Optional[str]:
     if not farm:
         return None
     line = f"bga: farm: {farm['lent']} compiles lent their token, {farm['most_out']} at most at once; {farm['forgiven']} loan(s) forgiven"
+    if farm.get("seats"):
+        line += f"; {farm['seats']} link backends were sent there and their elements' CPU here lacks them, {farm['seats_bad']} ran again here"
     if farm["owed"]:
         line += f", {farm['owed']} owed by clients that were ended"
     if farm["faults"]:

@@ -353,7 +353,8 @@ a `BST_TRACE_WRAPPER_CAP`, `--cap=<cap minus the tokens held>`): each ThinLTO ba
 tokens, then on one token read per further backend. It applies only when the real lld's `--help` (`-flavor gnu --help`
 for `lld`) names `--thinlto-distributor=`, no word of the link line or of an `@file` it reaches contains
 `thinlto-distributor` (a user's own wins, quoted or nested too) and a remote compiler is known (the line's own `--thinlto-remote-compiler=`, else the `clang` beside lld whose
-`clang version X.Y.Z` equals lld's `LLD X.Y.Z`); otherwise the pin stays and stderr says why.
+`clang version X.Y.Z` equals lld's `LLD X.Y.Z`); otherwise the pin stays and stderr says why. With a build farm the backends can run there:
+[below](#a-thinlto-links-backends-on-the-farm).
 
 ## With recc, and without it
 
@@ -427,6 +428,50 @@ The report's `jobserver_pool.farm` counts them: `lent`, `returned`, `forgiven`, 
 for a token), and stderr says the same in one line. The rows are in [the protocol](../design/jobserver-protocol.md#event-rows).
 What it was measured on, and what is not known yet about a real farm:
 [recc-cache-and-farm.md](../design/recc-cache-and-farm.md#5-the-farm-single-compiles).
+
+### A ThinLTO link's backends on the farm
+
+With `--jobserver-farm N` **and** `--jobserver-lto dtlto` (`UX-3180`) the backends of a ThinLTO link go there too, each as one action that bga
+submits with `trexe`. The link's own first and last phases stay here. While a backend is away it holds none of this host's tokens, so the link
+starts others here on its own; each is counted in N, after any compile that waits. With one of the two flags alone nothing changes.
+
+> **The element's whole environment goes to the farm with each backend, and with it any password or token that is in it.** A compiler, or a wrapper
+> around one, may read any variable, and one left out can change the object without a word. The farm keeps the action, so whoever can read
+> its storage can read them. Left out are only recc's settings (`RECC_*`) and what names this host's pool (`BGA_*`, `BST_TRACE_*`, make's
+> flags, bga's preloads). If an element's environment holds a secret, do not use the two flags together.
+
+What it needs beside the list above:
+
+- `trexe` in the directory of the project's own recc; both are in one buildbox release, and an element that stages recc alone has to add it;
+- the clang that lld names, at the same path in the tree that `RECC_REMOTE_PLATFORM_chrootRootDigest` names, with what it loads. A clang that the
+  element has built itself is not there;
+- N no more than the farm gives this host. With more, backends wait in its queue; the link takes the last ones back, one a free slot, but late;
+- `RECC_SERVER` and `RECC_FALLBACK_TO_LOCAL` in the element's environment, and no `recc.conf` in any place recc reads.
+
+| What | Reading |
+|---|---|
+| A setting of recc's that trexe has no option for (`RECC_CACHE_ONLY`, `RECC_REMOTE_ENV_*`, `RECC_PREFIX_MAP` and every name not known), a `recc.conf`, a flag that lld does not write itself (`-gsplit-dwarf`), an output with an absolute path or `..` | the whole link is compiled here, and stderr says once why |
+| A variable that is not UTF-8, is over 128 KiB, or is there twice | the same |
+| The farm fails a backend, cancels it, loses it or returns an empty object | it is compiled here, and the link sends no more |
+| A submission with no answer in 30 s | the same. It holds a slot for that long |
+| A farm that takes backends and ends none | once nothing is left to start, each free slot compiles one of them here, the last one sent first; the first good result is used and the other is cancelled |
+| A link that fails or gets a TERM | what it sent is cancelled, in 2 s at most |
+| A link that gets a KILL | cannot cancel: the farm runs what it had. Its directory `bga-dtlto-*` in the build directory goes all the same |
+
+The report counts `seats` (backends sent) and `seats_bad` (those compiled again here) in `jobserver_pool.farm`, only where a link sent one, and stderr
+says that the CPU of these elements lacks what the farm spent.
+
+What it is worth, on one link of 326 bitcode files of LLVM 22, with four cores split between the build and a stand-in farm. **There was no network
+in these readings**: on a real one each backend also carries its bitcode and its imports there and the object back. The output was the same,
+byte for byte, in every arm.
+
+| the build has | alone | with a farm of | |
+|---|---|---|---|
+| 2 cores | 44 s | 2 cores | 31 to 33 s |
+| 2 cores, debug info | 65 s | 2 cores | 44 to 46 s |
+| 1 core | 93 s | 3 cores | 41 to 44 s |
+
+The same link on all four cores of this host took 22 s (32 s with debug info), so a farm is worth it where the host's own cores are the limit.
 
 ## Where the pool's own numbers are
 

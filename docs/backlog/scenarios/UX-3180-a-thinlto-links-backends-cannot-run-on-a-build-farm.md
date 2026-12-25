@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-3182` | **Found by:** Ruslan, 2026-12-23 (recc with a shared cache first, remote execution after it) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_dtlto_backend_runs_on_the_farm.py`
 
 ## Motivation
 
@@ -155,3 +155,53 @@ Second pass, on the prototype with seats; one run an arm, pool 4.
 
 Held: attacks 1, 2, 4, 5, 6; reruns stay in a cap of 2; compiler by bare name; HOME and XDG clang configs; `-Ofast`; a hidden sample
 profile (rerun here); a link refused seats while compiles wait; nothing let go with seats out.
+
+## Outcome
+
+**Gap, measured.** At `a1ca0be3b` the distributor starts local processes only: the 326-file link of `## Worth` on 2 cores beside an
+idle farm of 2 takes 43.2 s and sends nothing.
+
+**Close, measured.** The same link on this build, one run an arm, 4 cores split between the build and a stand-in farm (casd 1.4.7), no
+network, `RECC_ACTION_SALT` new each time so nothing is cached. `SP/meas/arm.py`'s copy:
+
+```text
+plain lld, 4 cores                 20.4 s                            506a0f9ae3f5
+alone, 2 cores                     43.2 s                            506a0f9ae3f5
+2 cores + a farm of 2, N=4         31.7 s   110 seats, 0 bad         506a0f9ae3f5
+the same, bga's own LD_PRELOAD     31.5 s   110 seats, 0 bad         506a0f9ae3f5
+alone, 1 core                      88.0 s                            506a0f9ae3f5
+1 core + a farm of 3, N=12         39.9 s   218 seats, 0 bad         506a0f9ae3f5
+```
+
+Pool books `balanced: true` in all six.
+
+**Mutations** (count: tests reddened; most ran on 133 tests, before the environment cases were merged from 27 to 9; now 118, 32.9 s
+in one process):
+
+```text
+free the place before the submission ends 8   keep it while the farm works 14       grant past N 3
+grant past a waiting compile 1                loans past the seats 1                 a second seat on a connection 1
+take an empty object 2                        trexe writes in place 26               the copy beside writes in place 10
+the losing copy is not ended 1 (*)            drop a variable 13                     drop empty ones 3
+allow an unknown RECC_* 21                    ignore recc.conf 4                     one of a pair is not the other's 5
+any UTF-8 3, length 1, name twice 1           any LD_PRELOAD 1, refuse bga's own 1   any flag 9, any file 5
+no fallback asked for 1                       send on after a bad end 7              no take-back 3
+a submission has no end 1                     a cancel has no end 1                  the seat ends before its cancel 2
+cancel nothing 9, not a broken wait 4         TERM waits for the farm 1 (*)          no janitor 3
+the directory outlives the link 1 (*)         trexe outlives a KILLed link 2         `B` not said 6, not counted 7
+ask a mute lender again 1                     open with no lender 2                  report keys always there 1
+lent_nothing names a link that sent 1
+```
+
+(*) green at first; the test that reddens it was added.
+
+**Left open by the design, settled.** A submission has 30 s (`--submit-ms`), then runs here. The copy beside the farm's writes in the
+link's own directory; the distributor renames one good result. A cancel has 2 s and the seat waits for it. A child in its own session removes the directory
+after a KILL too. A variable that is not UTF-8, is over 128 KiB, has no name or is there twice keeps the link here.
+
+**Deviations.** 1. 452 lines of code in the three files, not about 390 (comments and blanks not counted). 2. The prototype refused
+any LD_PRELOAD list, so no captured build would have sent a backend; bga's own list now passes. 3. A backend also stays here when its
+command does not name its outputs, or a path is absolute, holds `..` or, for an input, `:`.
+
+**Not covered.** No real farm and no network. A KILLed distributor cancels nothing on the farm (attack 11), nor does a submission
+ended before it said its operation. Attack 12's threads of lld are as they were.

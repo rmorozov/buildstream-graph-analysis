@@ -124,7 +124,10 @@ def test_a_lent_compile_ran_on_the_farm_and_there_is_no_advice():
     (finding,) = _found({'a.bst': _block(3, misses=3, remote=3)}, **_farm())
     assert 'RECC_CACHE_ONLY' not in str(finding) and list(finding['step']) == ['why_none']
     assert '3 compiles in 1 element ran on the build farm' in finding['title'] and finding['severity'] == 'info'
-    assert 'a.bst: 3 compiles ran on the build farm' in finding['detail'][0] and 'CPU here lacks them' in finding['detail'][0]
+    assert (
+        'a.bst: 3 compiles ran on the build farm' in finding['detail'][0]
+        and 'CPU here lacks them' in finding['detail'][0]
+    )
     assert finding['elements'] == ['a.bst'] and finding['evidence']['farm'] == {'a.bst': {'compiles': 3, 'exact': True}}
 
 
@@ -152,7 +155,9 @@ def test_an_element_that_lent_nothing_reads_as_today(farm, metrics):
 def test_the_advice_stays_for_the_element_beside_a_lent_one():
     recc = {'a.bst': _block(3, misses=3, remote=3), 'b.bst': _block(1, misses=1, remote=1)}
     (finding,), (alone,) = _found(recc, **_farm(lent_nothing=['b.bst'])), _found({'b.bst': recc['b.bst']})
-    assert (finding['title'], finding['step']) == (alone['title'], alone['step']), 'the count and the advice are of b.bst'
+    assert (finding['title'], finding['step']) == (alone['title'], alone['step']), (
+        'the count and the advice are of b.bst'
+    )
     assert finding['elements'] == ['b.bst', 'a.bst'] and 'build farm' in finding['detail'][1]
 
 

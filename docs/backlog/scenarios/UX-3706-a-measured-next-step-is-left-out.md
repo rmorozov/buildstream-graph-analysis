@@ -57,7 +57,7 @@ took 11.0 s against 14.2 s (`giant.bst` 7.1 s against 11.0 s). One pair, so it s
 |---|---|---|
 | M1 | one condition of the pool step taken away, 14: slots, kind, share, over-width, one job, a waited core, idle cores, no reading, memory, mode, `auto`, worth | `TestAnalyzeTriesThePool`, `TestEachConditionOfThePoolStep`, 1 to 2 each |
 | M2 | the 5% share at 4% and 6%; no gate on a saving of 0 | `test_the_share_it_takes`, 1 each |
-| M3 | a capture with no recorded outputs read from a cache | `test_and_no_cache_is_read_for_one` |
+| M3 | a capture with no recorded outputs read from a cache | `test_nor_does_a_capture_that_recorded_no_output`, 4 cells |
 | M4 | an exception of a damaged record not caught, 2 | `test_a_damaged_record_costs_the_step_alone`, 1 each |
 | M5 | an alias for a run that has none, or of another store | `test_a_run_with_no_alias_keeps_both_as_paths`, 1 each |
 | M6 | the step left out of the compared, or of the refused, pair | `TestCompareLeadsToCutoff`, 1 and 2 |
@@ -77,3 +77,4 @@ The verifier's own reading, 4.4 s to 6.7 s on 1,200 elements and 72 s to 118 s o
 
 **Codex on PR 551**: `cores_busy` leaves out the CPU of `buildbox-fuse`, so a build with 1.6 cores of its own and 2.3 of file view on 4 cores was told that it
 had idle ones. Both are counted now, and the reason names the file view's share.
+A record without its list of outputs, `{"elements": null}`, passed for one, and `cutoff` then read the machine's cache; the step asks `cutoff`'s own reader now.

@@ -65,7 +65,7 @@
     "bga/move_replay.py": {"duplicate_blocks": 0, "file_lines": 223, "longest_function": 27},
     "bga/moves.py": {"duplicate_blocks": 0, "file_lines": 645, "longest_function": 76},
     "bga/needs.py": {"duplicate_blocks": 0, "file_lines": 115, "longest_function": 10},
-    "bga/next_steps.py": {"duplicate_blocks": 0, "file_lines": 517, "longest_function": 28},
+    "bga/next_steps.py": {"duplicate_blocks": 0, "file_lines": 519, "longest_function": 28},
     "bga/normalize/__init__.py": {"duplicate_blocks": 0, "file_lines": 19, "longest_function": 0},
     "bga/normalize/timestamps.py": {"duplicate_blocks": 0, "file_lines": 576, "longest_function": 155},
     "bga/occupancy/__init__.py": {"duplicate_blocks": 0, "file_lines": 27, "longest_function": 0},

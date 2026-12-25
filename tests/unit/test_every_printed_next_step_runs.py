@@ -343,16 +343,14 @@ class TestCompareLeadsToCutoff:
     def test_a_change_that_reached_the_output_does_not(self, capsys, pair):
         assert "bga cutoff" not in self._compare(capsys, *pair, more=["--allow-mismatch"])[2]
 
-    def test_nor_does_a_capture_that_recorded_no_output(self, tmp_path, capsys):
+    @pytest.mark.parametrize("outputs", [None, {}, {"elements": None}, {"elements": []}])
+    def test_nor_does_a_capture_that_recorded_no_output(self, tmp_path, monkeypatch, capsys, outputs):
+        monkeypatch.setattr("bga.cutoff.read_outputs", lambda *_: pytest.fail("read a cache"))
         for name in ("before", "comment"):
             shutil.copytree(CUTOFF_PAIR / name, tmp_path / name)
-            _context(tmp_path / name, artifact_outputs=None)
+            _context(tmp_path / name, artifact_outputs=outputs)
         said = _say(capsys, ["compare", str(tmp_path / "before"), str(tmp_path / "comment")])[2]
         assert "Refusing" in said and "bga cutoff" not in said
-
-    def test_and_no_cache_is_read_for_one(self, tmp_path, monkeypatch, capsys):
-        monkeypatch.setattr("bga.cutoff.read_outputs", lambda *_: pytest.fail("read a cache"))
-        self.test_nor_does_a_capture_that_recorded_no_output(tmp_path, capsys)
 
     @pytest.mark.parametrize("saved, rekeyed, asked", [(50, 1000, 1), (49, 1000, 0), (0, 0, 0), (None, 1000, 0)])
     def test_the_share_it_takes(self, monkeypatch, capsys, saved, rekeyed, asked):

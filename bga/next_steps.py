@@ -476,12 +476,14 @@ CUTOFF_SHARE = 0.05
 
 def cutoff_steps(sides, baseline: str, candidate: str) -> list:
     """`UX-3706`: `cutoff`, where it measures that elements rebuilt over a dependency whose output had not changed."""
-    from .cutoff import project, run_view
+    from .cutoff import _recorded, project, run_view
 
     # `sides`: the runs as `compare` loaded them. With no outputs recorded, `cutoff` would look for them in a cache.
-    if not sides or not all(getattr(side.run_context, 'artifact_outputs', None) for side in sides):
+    if not sides:
         return []
     try:
+        if any(_recorded(getattr(side.run_context, 'artifact_outputs', None)) is None for side in sides):
+            return []
         before, after = ({**run_view(side), 'run': run} for side, run in zip(sides, (baseline, candidate)))
         priced = project(before, after)['cutoff']
     except (ValueError, KeyError, TypeError, AttributeError):

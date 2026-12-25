@@ -5,7 +5,8 @@
 
 Each arm writes REF into FILE's `ref:` line and rebuilds, from source, every element of the targets' closure
 that the arms key differently. An arm with an earlier arm's REF is that build again: it shows what never repeats.
-`--cutoff` builds every arm with early_cutoff_run.py in front of the sandbox and records what it answered.
+`--cutoff` builds every arm with early_cutoff_run.py in front of the sandbox and records what it answered;
+`--reuse` does it with `bga reuse --store`, whose answers the run itself records.
 OUT gets one run directory per arm for `bga cutoff`, and `differences.json`: per element, the files that moved.
 """
 
@@ -147,6 +148,7 @@ def main():
     ask.add_argument("--stragglers", type=int, default=8)
     ask.add_argument("--no-pull", action="store_true")
     ask.add_argument("--cutoff", action="store_true")
+    ask.add_argument("--reuse", action="store_true")
     ask.add_argument("--builders", default="4")
     ask.add_argument("--max-jobs", default="4")
     asked = ask.parse_args()
@@ -188,11 +190,13 @@ def main():
         build += ["--ignore-project-artifact-remotes", "--ignore-project-source-remotes", *targets]
         log = str(arm / "build.log")
         began = time.time()
+        front = [sys.executable, "-m", "tools.reuse.cli", "--store", "--"] if asked.reuse else []
         failed = subprocess.run(
-            [sys.executable, "-m", "tools.bst_run_wrapped", str(project), log, "--", *build]
+            [*front, sys.executable, "-m", "tools.bst_run_wrapped", str(project), log, "--", *build]
         ).returncode
         if asked.cutoff:
             (arm / "answers.json").write_text(json.dumps(answers(began), indent=1))
+        if asked.cutoff or asked.reuse:
             print(f"arm {name}: {time.time() - began:.0f} s", flush=True)
         extract = [
             sys.executable,

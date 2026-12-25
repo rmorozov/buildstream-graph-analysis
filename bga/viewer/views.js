@@ -78,7 +78,7 @@ export function bandGeometry(compare) {
   const high = band.band_high_us ?? band.high_us ?? band.high;
   const observedLow = band.observed_low_us ?? band.min_us ?? low;
   const observedHigh = band.observed_high_us ?? band.max_us ?? high;
-  const candidate = compare.candidate?.total_duration_us;
+  const candidate = compare.reused?.read_total_us ?? compare.candidate?.total_duration_us;
   if ([low, high, candidate].some((v) => typeof v !== "number")) return null;
 
   // The axis spans whichever is wider - the band or what was observed -
@@ -883,6 +883,8 @@ export function renderEvidence(payload) {
   if (instance.started_at) {
     rows.push(["Captured", instance.started_at, "run_instance.started_at"]);
   }
+  const reused = Object.keys(instance.reused_commands ?? {}).length;
+  if (reused) rows.push(["Reused", `${tally(reused)} element${reused === 1 ? "" : "s"} took stored output`, "run_instance.reused_commands"]);
   if (!rows.length && !reason) return null;
 
   const section = document.createElement("section");

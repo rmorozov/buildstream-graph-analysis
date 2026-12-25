@@ -53,7 +53,9 @@ from .compare import (
     gate_passed_by_shift,
     gate_rule_line,
     gate_stop,
+    judged_totals,
     regression_gate_failed,
+    reuse_hides_line,
 )
 from .exceptions import (
     EXIT_BAND_UNAVAILABLE,
@@ -1711,6 +1713,21 @@ EXIT_CODE_SIGNAL_UNAVAILABLE = EXIT_SIGNAL_UNAVAILABLE
 EXIT_CODE_BAND_UNAVAILABLE = EXIT_BAND_UNAVAILABLE
 
 
+def _band_lost_to_reuse(args: argparse.Namespace, comparison) -> bool:
+    """`UX-3621`: the class held enough runs, and too few of them took the stored output that the baseline took."""
+    shortfall = comparison.baseline_band_shortfall
+    if getattr(args, 'band_from_class', None) is None or not shortfall:
+        return False
+    print(
+        f"Band gate REFUSED: {plural(comparison.baseline_band_skipped_for_reuse, 'run')} of the candidate's class left out, "
+        f"because they, the baseline and the candidate did not all take the same stored output, and {shortfall['supplied']} left, below the "
+        f"{shortfall['required']} a measured band needs. This is a refusal to judge, not a verdict about the build. "
+        f"Widen the window, compare against a baseline built without `bga reuse`, or drop the flag to accept the fixed rule.",
+        file=sys.stderr,
+    )
+    return True
+
+
 def _resolve_band_from_class(args: argparse.Namespace) -> Optional[int]:
     """UX-899: fill `--baseline-run` from the candidate's own class.
 
@@ -2018,9 +2035,14 @@ def _compare_exit_code(args: argparse.Namespace, comparison) -> int:
         )
         if signal['gates_not_applied']:
             runs = " and ".join(signal['missing_occupancy_in'])
+            why = (
+                "one run took stored output for elements that the other built, so their occupancy is not of the same work"
+                if signal.get('reused') and not runs
+                else f"the {runs} run has no `occupancy_share` signal"
+            )
             print(
                 f"Efficiency gate NOT APPLIED: {'/'.join(signal['gates_not_applied'])} "
-                f"was requested, but the {runs} run has no `occupancy_share` signal, "
+                f"was requested, but {why}, "
                 f"so there is nothing to gate on. This is not a pass - it is an "
                 f"unevaluated check (`efficiency_gate_evaluated: false` in --format "
                 f"json). Pass --require-efficiency-signal to treat this as a failure "
@@ -2077,7 +2099,8 @@ def _regression_exit_code(args: argparse.Namespace, comparison) -> int:
             if args.regression_threshold is not None
             else "the default significance threshold"
         )
-        faster = (comparison.deltas.get('total_duration_us') or 0) <= 0
+        baseline_total, candidate_total = judged_totals(comparison)
+        faster = (candidate_total or 0) <= (baseline_total or 0)
         beyond_machine = ", once the machine's part is taken out," if faster else ""
         print(
             f"Regression gate FAILED: candidate run's total duration regressed{beyond_machine} "
@@ -2086,6 +2109,9 @@ def _regression_exit_code(args: argparse.Namespace, comparison) -> int:
         )
         return EXIT_CODE_REGRESSION
 
+    if hidden := reuse_hides_line(comparison, args.regression_threshold, against_band):
+        print(f"Regression gate passed, but {hidden}.", file=sys.stderr)
+        return 0
     if gate_passed_by_shift(comparison, args.regression_threshold, against_band=against_band):
         print(
             f"Regression gate passed, though the total alone is over its limit (verdict: {comparison.verdict}; "
@@ -2154,6 +2180,9 @@ def _execute_compare_and_write(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return EXIT_CODE_MISMATCHED_RUNS
+
+        if _band_lost_to_reuse(args, comparison):
+            return EXIT_CODE_BAND_UNAVAILABLE
 
         if args.output:
             output_path = Path(args.output)

@@ -303,6 +303,7 @@ class PoolController:
         self._streak, self._checked = 0, False  # own_demand's ticks in a row; this tick reached its check
         self.tickets: Optional[int] = psi_paths.get("tickets")  # UX-2221: the withdraw-ticket FIFO, patched only
         self._posted: Optional[tuple[str, str]] = None  # (cause, reason) of the one ticket out
+        self._posted_beside: dict = {}  # and `_beside` as it was posted
         self.tickets_booked = 0
         self.scarce: Optional[int] = psi_paths.get("scarce")  # UX-2670: the byte bst reads
         self._scarce = False  # what it said last
@@ -416,7 +417,7 @@ class PoolController:
             os.write(self.tickets, b"w")
         except OSError:
             return
-        self._posted = (cause, reason)
+        self._posted, self._posted_beside = (cause, reason), self._beside(cause)
 
     def _read_back(self) -> Optional[tuple[str, str]]:
         """UX-2221: the ticket posted last: read back, unspent; EAGAIN, the scheduler spent it - one token fewer."""
@@ -438,7 +439,7 @@ class PoolController:
         self._count_move("withdraw", *spent)
         reason = f"{spent[1]}; the scheduler's release"
         row = {"t_us": int(time.time() * 1_000_000), "pool": self.pool, "action": "withdraw", "cause": spent[0]}
-        return row | {"reason": reason, "from": "ticket"}
+        return row | {"reason": reason, "from": "ticket"} | self._posted_beside
 
     def _own(self) -> tuple[Optional[int], Optional[int]]:
         """UX-2140: `(own, target)`, `(None, None)` unknown. The tick's one /proc scan is lent to the memory gates."""
@@ -502,6 +503,16 @@ class PoolController:
         self._since_add = 0
         return "add", "own_demand", f"own {self.own}<target {self.target}"
 
+    def _over_width(self) -> str:
+        """UX-3040: `rss_over_width`'s reason, naming the job the sum was made of."""
+        blamed = self._beside("rss_over_width")
+        return "rss over width" + (": {beside} job {job_bytes}".format(**blamed) if blamed else "")
+
+    def _beside(self, cause: str) -> dict:
+        """UX-3040: the row's `beside` and `job_bytes`, on a row of the gate's own sums."""
+        blamed = self.memory_gate and self.memory_gate.blamed.get(cause)
+        return {"beside": blamed[0][:512], "job_bytes": blamed[1]} if blamed else {}
+
     def _withdraw_over_width(self) -> Optional[bool]:
         """UX-1339: the width already out does not fit the memory - read one unread token back. UX-2660: under the
         patch with none unread, ask the scheduler's next release for its token. True: withdrawn; False: due and held; None: nothing to do."""
@@ -515,7 +526,7 @@ class PoolController:
             return True
         if self.tickets is None or due == "unread":
             return None
-        self._post("rss_over_width", "rss over width")
+        self._post("rss_over_width", self._over_width())
         return self._await_token()
 
     def _handle_underload(self, busy_cores: float) -> tuple[str, str, str]:
@@ -559,7 +570,7 @@ class PoolController:
         self._checked = False
         #: UX-2658: a tick that asks the gate nothing, as one under pressure, counts nothing
         if self.memory_gate is not None:
-            self.memory_gate.lacks_builds = False
+            self.memory_gate.lacks_builds, self.memory_gate.blamed = False, {}
         self._age_quiet(psi_mem_over)
         # before the pool's own move
         self._lending("tick", busy_cores, (self.capacity, self.pool), lambda: psi_mem_over or self._no_memory())
@@ -579,7 +590,8 @@ class PoolController:
             self._below_streak = 0
             action, cause, reason = self._handle_in_band(busy_cores, psi_mem10)
         if action == "hold" and (taken := self._withdraw_over_width()) is not None:
-            action, cause, reason = "withdraw" if taken else "withdraw_held", "rss_over_width", "rss over width"
+            action, cause = "withdraw" if taken else "withdraw_held", "rss_over_width"
+            reason = self._over_width()
         self._count_move(action, cause, reason)
         row = {
             "t_us": int(time.time() * 1_000_000),
@@ -592,7 +604,7 @@ class PoolController:
             "reason": reason,
             "own": self.own,
             "target": self.target,
-        }
+        } | self._beside(cause)
         return self._close_tick(row, psi_mem10)
 
     def _count_move(self, action: str, cause: str, reason: str) -> None:

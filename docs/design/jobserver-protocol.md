@@ -102,7 +102,10 @@ A control row has no `event`: `t_us`, `busy_cores`, `psi_some10`, `psi_mem10`,
 `PoolController.tick`; `cause` is one of the closed set below and `reason` is its free text (it embeds numbers).
 
 `UX-2140`: `own` and `target` are read at the tick's start (after a ticket's booking), `null` when unknown; a
-booked ticket's row also carries `from: ticket` (`UX-2221`), a patched pool's `scarce` (`UX-2670`). Under `--bst-patch jobserver`
+booked ticket's row also carries `from: ticket` (`UX-2221`), a patched pool's `scarce` (`UX-2670`). `UX-3040`: a row whose cause
+is the gate's own sum (`rss_over`, `rss_over_width`, `rss_unsettled`) carries `beside` and `job_bytes`, the element and job that sum was made of:
+the live one with the largest job seen, the one with a job above its finished ones (`rss_unsettled`), or, for a shortage of the last minute,
+the largest running then; and `rss_over_width`'s `reason` names both; a booked ticket's row carries the pair of the tick that posted it. Under `--bst-patch jobserver`
 `own` is `pool + 1` (every job the pool's clients run is a token or bst's floating slot) and `target` is
 `capacity`. Otherwise `own` is `pool` plus the live unpinned sandboxes and `target` is `min(capacity, the sum of
 their max_jobs)`, from the decisions file: a row is live when its `pid`'s starttime, less this process's boottime

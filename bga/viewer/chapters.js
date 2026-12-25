@@ -81,8 +81,9 @@ const BAND = {
 
 /** `UX-1257`: the wall delta against the run before, published fields only; the decision panel's link. */
 export function compareDelta(comparison) {
-  const share = comparison?.total_duration_delta_share;
-  const delta = comparison?.deltas?.total_duration_us;
+  const read = comparison?.reused;  // UX-3621: the totals the verdict cites
+  const share = read?.read_delta_share ?? comparison?.total_duration_delta_share;
+  const delta = read?.read_delta_us ?? comparison?.deltas?.total_duration_us;
   if (typeof share !== "number" || typeof delta !== "number" || !BAND[comparison?.verdict_kind]) return null;
   const pct = (share * 100).toFixed(1).replace(/^-(0\.0)$/, "$1");
   return `${share > 0 && pct !== "0.0" ? "+" : ""}${pct}% (${duration(Math.abs(delta))} `
@@ -109,10 +110,22 @@ function changedBy({ n, ratio, ratio_high: high, moved }) {
       : `within ${noise}% of what the unchanged ones predict, which is noise`);
 }
 
+/** `UX-3621`: why no direction is named where one run reused what the other built. */
+function reuseRange(comparison) {
+  const said = [["baseline", "the run before's"], ["candidate", "this run's"]].flatMap(([side, whose]) => {
+    const total = comparison[side]?.total_duration_us, saved = comparison.reused?.[`${side}_saved_us`];
+    return total && saved ? [`${whose} ${duration(total)} would be up to ${duration(total + saved)}`] : [];
+  });
+  return said.length ? `No direction is named: with the reused elements built, ${said.join(" and ")}.` : null;
+}
+
 /** `UX-1257`: the delta and its band verdict, the compare chapter's lead. */
 export function compareLead(comparison) {
+  if (comparison?.verdict_kind === "different_work") return reuseRange(comparison);
   const delta = compareDelta(comparison);
-  return delta && `${delta}, ${BAND[comparison.verdict_kind]}${hiddenBy(comparison)}.`;
+  const aside = Object.keys(comparison?.reused?.elements ?? {}).length;
+  const read = aside ? `; ${aside} reused element${aside === 1 ? "" : "s"}` : "";
+  return delta && `${delta}, ${BAND[comparison.verdict_kind]}${hiddenBy(comparison)}${read}.`;
 }
 
 /** `UX-1277`: each finding card marked new or still open from `findings_diff`, resolved ones in one line under them. */

@@ -50,6 +50,7 @@ from ._run_context_common import (
     add_memory_capacity_fields,
     add_producer,
     add_queue_seam,
+    add_reused_commands,
     add_start_clock_source,
     build_class_from_args,
     typical_resolved_max_jobs,
@@ -876,6 +877,7 @@ def extract_run(
     if artifact_weights:
         add_artifact_weights(run_context, _read_project_name(project_dir), graph)
     add_artifact_outputs(run_context, _read_project_name(project_dir), graph)
+    add_reused_commands(run_context, converter.trace_events, log_path)
     # UX-898/UX-903: and what build it was. Parity with
     # `tools/bst_run_context.py`, which UX-18 exists to keep.
     add_build_class(run_context, build_type=build_type, variant=variant)

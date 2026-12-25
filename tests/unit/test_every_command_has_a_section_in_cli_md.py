@@ -15,7 +15,7 @@ from bga.tools_dispatch import format_tool_help
 REPO = pathlib.Path(__file__).resolve().parents[2]
 CLI = REPO / "docs/guides/cli.md"
 HEADING = re.compile(r"^## `bga ([a-z][a-z-]*)`", re.M)
-ALIAS = re.compile(r"^ {2}([a-z][a-z-]+) {2,}.+ \(tools\.\w+\)$", re.M)
+ALIAS = re.compile(r"^ {2}([a-z][a-z-]+) {2,}.+ \(tools\.[\w.]+\)$", re.M)
 
 
 def _commands() -> set:

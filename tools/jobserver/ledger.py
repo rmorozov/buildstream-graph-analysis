@@ -24,7 +24,7 @@ from typing import Optional
 from ._io import _PSI_CPU_PATH, _PSI_MEMORY_PATH
 from ._jsonl import decision_row, iter_jsonl_rows, jsonl_rows, line_rows, regular_file
 from .bst_scheduler import TOOL as SCHEDULER_TOOL
-from .controller import REVERSAL_TICKS
+from .controller import JOBSERVER_POOL_MEMORY_PSI_BOUND, MEMORY_CAUSES, REVERSAL_TICKS
 
 #: `UX-892`: how many points one element's width series may publish.
 #: `UX-297`'s rule - the report carries reductions and the raw rows stay
@@ -1061,6 +1061,92 @@ def count_rss_withheld(path: str) -> int:
     )
 
 
+#: UX-3040: a control row stands for the time to the next one, never more than this: a stopped host adds no memory time.
+_ROW_STANDS_US = 1_000_000
+
+
+def _whole(row: dict, key: str) -> int:
+    """The row's count, or -1. A sandbox can write the ledger: a count is one a float holds, so no row ends the report."""
+    value = row.get(key)
+    return value if isinstance(value, int) and _count(value) and 0 <= value < 2**62 else -1
+
+
+def _memorys(row: dict) -> bool:
+    """Memory decided the row. At pool 0 its pressure has no token left to take, and the row says `pool_floor`."""
+    psi = row.get("psi_mem10")
+    pressed = isinstance(psi, (int, float)) and psi > JOBSERVER_POOL_MEMORY_PSI_BOUND
+    return row["cause"] in MEMORY_CAUSES or (row["cause"] == "pool_floor" and pressed)
+
+
+def _narrowing_rows(path: Optional[str]):
+    """(action, pool, t_us, whether memory caused it, the element beside it or "", its job's bytes) per usable row."""
+    for row in iter_jsonl_rows(path):
+        if not (isinstance(row, dict) and isinstance(row.get("action"), str) and isinstance(row.get("cause"), str)):
+            continue
+        pool, t_us, size, element = (
+            _whole(row, "pool"),
+            _whole(row, "t_us"),
+            _whole(row, "job_bytes"),
+            row.get("beside"),
+        )
+        if pool >= 0 and t_us >= 0:
+            named = element if isinstance(element, str) and size >= 0 else ""
+            yield row["action"], pool, t_us, _memorys(row), named, size
+
+
+def summarize_narrowed(path: Optional[str]) -> Optional[dict]:
+    """UX-3040: how long memory kept the pool under the width it had before memory took a token, and beside which element.
+
+    A spell opens at a `withdraw` with a memory cause and ends when the pool is that wide again; in it a row counts
+    only when its own cause is memory's, so a build that wants no more counts nothing. The widths are the longest
+    spell's: before it, and the lowest on a row that counts. `None` with no such withdraw."""
+    spells: list = []  # [us, before, narrowest]
+    beside: dict = {}  # element: [us, bytes]
+    standing: list = []  # the spell and the element the last row's time goes to
+    since, is_open = 0, False
+    for action, pool, t_us, memory, element, size in _narrowing_rows(path):
+        for held in standing:
+            held[0] += max(0, min(t_us - since, _ROW_STANDS_US))
+        standing, since = [], t_us
+        if not is_open and memory and action == "withdraw":
+            spells.append([0, pool + 1, pool])
+            is_open = True
+        is_open = is_open and pool < spells[-1][1]
+        if is_open and memory:
+            spells[-1][2] = min(spells[-1][2], pool)
+            standing = [spells[-1]]
+            if element:
+                job = beside.setdefault(element, [0, 0])
+                job[1] = max(job[1], size)
+                standing.append(job)
+    if not spells:
+        return None
+    _, before, narrowest = max(spells, key=lambda one: one[0])
+    longest = sorted(beside.items(), key=lambda item: (-item[1][0], item[0]))[:5]
+    return {
+        "seconds": round(sum(one[0] for one in spells) / 1e6, 3),
+        "before": before,
+        "narrowest": narrowest,
+        "beside": [{"element": e, "job_bytes": size, "seconds": round(us / 1e6, 3)} for e, (us, size) in longest],
+    }
+
+
+def narrowed_line(pool: Optional[dict]) -> Optional[str]:
+    """The capture's one line on it; `None` where memory took no token, or held none for a second."""
+    narrowed = ((pool or {}).get("memory") or {}).get("narrowed")
+    if not narrowed or narrowed["seconds"] < 1:
+        return None
+    line = (
+        f"bga: memory kept the pool narrow for {narrowed['seconds']:.0f} s: {narrowed['before']} tokens wide before the longest stretch, "
+        f"{narrowed['narrowest']} at the lowest in it"
+    )
+    for most in narrowed["beside"][:1]:
+        line += f"; the longest beside {most['element']} ({most['seconds']:.0f} s), whose largest job held "
+        size = most["job_bytes"]
+        line += f"{size / 2**30:.1f} GiB" if size >= 2**30 else f"{size / 2**20:.0f} MiB"
+    return line
+
+
 #: UX-1462: the `final` row's fields `jobserver_pool.conservation` publishes.
 CONSERVATION_KEYS = (
     "balanced",
@@ -1158,9 +1244,10 @@ def farm_line(pool: Optional[dict]) -> Optional[str]:
     return line + ("; built here and lent nothing: " + ", ".join(farm["lent_nothing"]) if farm["lent_nothing"] else "")
 
 
-def say_farm(pool: Optional[dict]) -> None:
-    if said := farm_line(pool):
-        print(said, file=sys.stderr)
+def say_pool(pool: Optional[dict]) -> None:
+    for said in filter(None, (farm_line(pool), narrowed_line(pool))):
+        # an element's name comes from a file a sandbox can write: nothing a terminal would act on
+        print("".join(c if c.isprintable() else repr(c)[1:-1] for c in said), file=sys.stderr)
 
 
 def _jobserver_pool_block(capture: dict) -> Optional[dict]:
@@ -1179,13 +1266,14 @@ def _jobserver_pool_block(capture: dict) -> Optional[dict]:
     controller_stopped = True
     leaks, tokens_refilled = 0, 0
     psi_memory_withdraws, memory_withheld, rss_withheld = 0, 0, 0
-    decisions = None
+    decisions = narrowed = None
     if capture["jobserver_pool_mode"] == "dynamic" and jobserver_ledger_path:
         moves, pool_min, pool_max = summarize_jobserver_ledger(jobserver_ledger_path, jobserver)
         if os.path.exists(jobserver_ledger_path):
             leaks, tokens_refilled = summarize_jobserver_leaks(jobserver_ledger_path)
             rss_withheld = count_rss_withheld(jobserver_ledger_path)
             decisions = summarize_jobserver_decisions(jobserver_ledger_path)
+            narrowed = summarize_narrowed(jobserver_ledger_path)
         if psi_withdraw_counter:
             psi_memory_withdraws = psi_withdraw_counter(jobserver_ledger_path)
         if jobserver_status_path and os.path.exists(jobserver_status_path):
@@ -1213,7 +1301,7 @@ def _jobserver_pool_block(capture: dict) -> Optional[dict]:
     lost = capture.get("lost") or frozenset()
     if jobserver_ledger_path in lost:
         pool.update(dict.fromkeys(("moves", "pool_min", "pool_max", "leaks", "tokens_refilled")))
-        rss_withheld = psi_memory_withdraws = None
+        rss_withheld = psi_memory_withdraws = narrowed = None
     if jobserver_status_path in lost:
         pool["controller_stopped"] = None
     if broker_status_path in lost:
@@ -1228,6 +1316,7 @@ def _jobserver_pool_block(capture: dict) -> Optional[dict]:
         "psi_memory_present": os.path.exists(_PSI_MEMORY_PATH),
         "psi_memory_withdraws": psi_memory_withdraws,
         "rss_withheld": rss_withheld,
+        "narrowed": narrowed,
     }
     return pool
 

@@ -232,6 +232,8 @@ def pytest_collection_modifyitems(config, items):
 # family passes; a whole file adopting the reason does not. `0` means
 # "never seen more than a handful", which is the original behaviour.
 KNOWN_SKIP_REASONS = {
+    # `UX-3620`: the real arm of the reuse guard; `bst-tests` runs it (`bst_job`).
+    "needs bst, bubblewrap and busybox": ("one real build answered from its cache, against a full one", 1),
     # `UX-2212`: the table read against a real pip BuildStream; the `bst-patch` CI job runs the same check on 2.8.0 and the pin.
     "no pip BuildStream is installed here; the bst-patch CI job reads the table on 2.8.0 and the pin": (
         "the real-source arm of the bst-patch table guard",
@@ -773,6 +775,7 @@ BST_JOB_REASONS = frozenset(
     {
         "buildstream is not installed",
         "no busybox on PATH to exercise a static binary with",
+        "needs bst, bubblewrap and busybox",
         "bst not found on PATH",
         "bst not found on PATH - see docs/spec/ingestion-pipeline.md",
         "bst and/or buildstream-plugins not available - see docs/spec/ingestion-pipeline.md",

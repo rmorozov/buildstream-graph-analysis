@@ -130,6 +130,7 @@ PROGRAMS: dict = {
         )
     },
     "tools/host_preflight.py": {"": _module("tools.host_preflight", "{clone}/examples/11-serial-giant")},
+    "tools/reuse/cli.py": {"": _module("tools.reuse.cli", "--", "bst", "build", "x", builds=True, writes=CACHES)},
     "tools/owner_reading.py": {
         "plan": _tool("tools/owner_reading.py", "--plan", "--out", "{out}/reading.json"),
         "tokencost": Run((PY, "-c", OWNER, "tokencost")),
@@ -255,6 +256,7 @@ UNRUN = {
     "tools/ci_lab_cgroup.sh": _LAB,
     **{f"tools/vcpu/{name}.py": _LAB for name in ("accountant", "costs", "lab", "runcg", "smoke")},
     "tools/jobserver/bst_patch.py": _INNER,
+    "tools/reuse/runner.py": _INNER,
     "tools/jobserver/keeper.py": _INNER,
     "tools/native_trace/bwrap_shim.py": _INNER,
     "tools/hang_witness.py": "never returns: it watches /proc until killed",

@@ -102,6 +102,7 @@ The second pass, on what answered the first (all m):
 - Low · identity - `--rerun '*.bst'` ran every element and said that none ran: a pattern is refused
 - Low · failed-write - with stderr closed the summary went to the build's stdout; with stderr on a full disk a successful build exited 120 (CI's find: this
   container's `PYTHONUNBUFFERED` hid it)
+- Medium · failed-write - a rerun whose runner exits nonzero left the bad entry in the store (Codex): it is replaced there too
 
 ## Out of Scope
 
@@ -131,10 +132,10 @@ same key, not built here).
 
 ```text
 $ python3 -m pytest -q tests/unit/test_a_rebuild_with_identical_inputs_is_answered.py
-71 passed        (two of them build the toy project with BuildStream 2.8.2)
+74 passed        (two of them build the toy project with BuildStream 2.8.2)
 ```
 
-**Mutations**: 36, each red. Among them:
+**Mutations**: 38, each red. Among them:
 
 | mutation | red |
 |---|---|

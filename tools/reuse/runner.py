@@ -312,11 +312,13 @@ def lookup(cache, pause, result_file):
 
 
 def store(cache, pause, result_file, rerun, told):
-    """Store what the stock runner made. Where a rerun made nothing whole, a failure takes the old result's place."""
+    """Store what the stock runner made, no file where it failed. Where a rerun made nothing whole, a failure takes the old result's place."""
     try:
-        with open(result_file, "rb") as handle:
-            result = cache.reapi.ActionResult.FromString(handle.read())
-        if cache.whole(result):
+        result = None
+        if result_file:
+            with open(result_file, "rb") as handle:
+                result = cache.reapi.ActionResult.FromString(handle.read())
+        if result and cache.whole(result):
             cache.put(result)
         elif rerun:
             cache.put(cache.reapi.ActionResult(exit_code=1))
@@ -356,8 +358,8 @@ def answer_or_run(stock, argv, config, log):
         become(stock, argv)
     code = run_stock(stock, argv)
     told.say("ran", why)
-    if code == 0:
-        store(cache, pause, result_file, rerun, told)
+    if code == 0 or rerun:
+        store(cache, pause, result_file if code == 0 else None, rerun, told)
     return code
 
 

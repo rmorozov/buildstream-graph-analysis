@@ -796,11 +796,12 @@ def _gate_ends(comparison) -> tuple[tuple, tuple]:
 
 
 def reuse_hides(comparison, threshold_pct: Optional[float] = None, against_band: bool = False) -> Optional[float]:
-    """`UX-3621`: the slowdown, as a share of the total, that a passing gate cannot rule out; None where it can."""
+    """`UX-3621`: the slowdown that a passing gate cannot rule out, with what the gate takes out taken out; None where it can."""
     least, most = _gate_ends(comparison)
     if least == most or not regression_gate_failed(comparison, threshold_pct, against_band, most):
         return None
-    return most[1] / most[0] - 1
+    ratio, _ = _gate_shift(comparison) or (1, 1)
+    return most[1] / ratio / most[0] - 1
 
 
 def reused_line(comparison) -> Optional[str]:
@@ -2305,6 +2306,11 @@ def _gate_shift(comparison) -> Optional[tuple[float, float]]:
     if not (shift.get('judges_gate') and shift.get('ratio')):
         return None
     return shift['ratio'], shift.get('ratio_high') or shift['ratio']
+
+
+def gate_reads_the_machine(comparison) -> bool:
+    """`UX-3621`: a gate takes a ratio out of the total, so what it says of a slowdown is beyond that ratio."""
+    return _gate_shift(comparison) is not None
 
 
 def _hosts_differ(comparison) -> bool:

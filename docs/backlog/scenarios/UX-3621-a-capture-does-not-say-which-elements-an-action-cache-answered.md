@@ -86,6 +86,7 @@ recorded schedule) each named a wrong direction, and on round 311's eight freede
 - Medium · capacity - the bound printed on the real pairs was smaller than what passed (m: +11.5% under "about 9%")
 - Medium · unrun-mode - "no other element moved" where 18 did (m)
 - Low · identity - a malformed `answered_at` (m: traceback, exit 2)
+- Medium · unrun-mode - on a faster machine the warning said "up to -44%" where the gate's own scale gives 11% (Codex)
 
 After: 200 random graphs, reuse in either run, 98 real slowdowns: no wrong direction, 67 fail the gate, 31 pass with what cannot be ruled out, none silent.
 
@@ -116,7 +117,7 @@ toy     180 s to 212 s, one answered, another 70 s slower
 
 A comparison without such elements is what it was: 34 pairs, four of them real, in every format and with both gates, against the base: 0 of 204 differ.
 
-**Mutations**: 47, each red. Among them:
+**Mutations**: 49, each red. Among them:
 
 | mutation | red |
 |---|---|

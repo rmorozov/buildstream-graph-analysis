@@ -141,6 +141,18 @@ class TestTheComparison:
         assert document["verdict_kind"] == "no_significant_change" and code == 0
         assert "cannot rule out" not in said.err
 
+    def test_what_it_cannot_rule_out_is_read_beyond_the_machine_as_the_gate_reads_it(self, compared):
+        """180 s to 82 s on a machine twice as fast, 18 s of it perhaps saved: 100 s is 200 s at the baseline's speed."""
+        quick = {uid: round(us / 2) for uid, us in BASE.items()}
+        times = {**quick, "a.bst": 2 * S, "e3.bst": quick["e3.bst"] + 10 * S}
+        document, _, code, said = compared(times, {"a.bst": TOOK}, new={"e3.bst": "new"})
+        ratio, block = document["shift_discount"]["ratio"], document["reused"]
+        assert document["shift_discount"]["judges_gate"] and ratio == pytest.approx(0.5)
+        most = (document["candidate"]["total_duration_us"] + block["candidate_saved_us"]) / ratio
+        assert most > 180 * S and code == 0
+        share = most / document["baseline"]["total_duration_us"] - 1
+        assert f"a slowdown of up to {share * 100:.0f}%, once the machine's part is taken out." in said.err
+
     @pytest.mark.parametrize("limit, hides", [("20", True), ("50", False)])
     def test_the_gates_own_limit_says_what_it_cannot_rule_out(self, compared, limit, hides):
         slow = {**BASE, "a.bst": 2 * S, "e3.bst": 50 * S}

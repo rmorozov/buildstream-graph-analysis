@@ -1758,7 +1758,7 @@ Verdict: DIFFERENT WORK  (One run took stored output for elements that the other
 ```
 
 A gate that passes such a pair says on stderr what it cannot rule out: `Regression gate passed, but one run took stored output for elements the other
-built, so it cannot rule out a slowdown of up to 22%.` **The more was reused, the wider the range.** On two freedesktop-sdk updates with half and three
+built, so it cannot rule out a slowdown of up to 22%.` Where the gate takes the machine's part out of the total, so does this figure. **The more was reused, the wider the range.** On two freedesktop-sdk updates with half and three
 quarters of the work reused, it named no direction. The changed elements' own times are still listed. To judge the whole build, compare two runs without
 `bga reuse`, or two that reused the same elements. The most is reached only where nothing ran beside the added work; elements that then share the
 machine with it can take longer than they did, which the range does not count.

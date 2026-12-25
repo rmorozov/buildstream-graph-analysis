@@ -51,6 +51,7 @@ from .compare import (
     efficiency_regression_exceeds_threshold,
     efficiency_signal_status,
     gate_passed_by_shift,
+    gate_reads_the_machine,
     gate_rule_line,
     gate_stop,
     judged_totals,
@@ -2095,9 +2096,10 @@ def _regression_exit_code(args: argparse.Namespace, comparison) -> int:
         return EXIT_CODE_REGRESSION
 
     if (hidden := reuse_hides(comparison, args.regression_threshold, against_band)) is not None:
+        apart = ", once the machine's part is taken out" if gate_reads_the_machine(comparison) else ""
         print(
             f"Regression gate passed, but one run took stored output for elements the other built, so it cannot "
-            f"rule out a slowdown of up to {hidden * 100:.0f}%.",
+            f"rule out a slowdown of up to {hidden * 100:.0f}%{apart}.",
             file=sys.stderr,
         )
         return 0

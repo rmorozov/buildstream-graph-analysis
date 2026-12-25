@@ -369,6 +369,25 @@ class TestRunningAgain:
         assert stored.call(stored.wrapper()) == 0
         assert len(stored.runs()) == 3
 
+    @pytest.mark.parametrize("leaves_a_result", [True, False])
+    def test_a_rerun_whose_runner_fails_takes_it_away_too(self, stored, leaves_a_result):
+        """What a failed runner leaves is not read, whole as it may look, and its own exit code is kept."""
+        stored.places["code"].write_text("3")
+        if not leaves_a_result:
+            stored.places["result"].unlink()
+        assert stored.call(stored.wrapper(store=True, rerun=["*"])) == 3
+        stored.places["code"].write_text("0")
+        stored.leaves()
+        assert stored.call(stored.wrapper()) == 0
+        assert len(stored.runs()) == 3
+
+    def test_a_runner_that_fails_unasked_leaves_the_store_alone(self, stored):
+        held = stored.store()["results"]
+        stored.places["code"].write_text("3")
+        assert stored.call(stored.wrapper(store=True), action={"command_digest": "other"}) == 3
+        assert stored.store()["results"] == held
+        assert "not-stored" not in stored.log.read_text()
+
     def test_another_epoch_starts_empty(self, stored):
         assert stored.call(stored.wrapper(epoch="2")) == 0
         assert len(stored.runs()) == 2

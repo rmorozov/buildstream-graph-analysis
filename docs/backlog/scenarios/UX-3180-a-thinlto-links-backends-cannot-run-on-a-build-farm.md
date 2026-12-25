@@ -1,6 +1,6 @@
 # UX-3180: a ThinLTO link's backends cannot run on a build farm
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-3182` | **Found by:** Ruslan, 2026-12-23 (recc with a shared cache first, remote execution after it) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** `UX-3182` | **Found by:** Ruslan, 2026-12-23 (recc with a shared cache first, remote execution after it) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_a_dtlto_backend_runs_on_the_farm.py`
 

@@ -1,6 +1,6 @@
 # UX-3393: the lending client reads a recc.conf that recc does not
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Found by:** `UX-3180`'s second attack, 2026-12-25 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Found by:** `UX-3180`'s second attack, 2026-12-25 | **Serves:** R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_compile_on_the_farm_lends_its_token.py`
 

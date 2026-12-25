@@ -1,6 +1,6 @@
 # UX-3392: the recc finding tells a farm user to turn the farm off
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Found by:** `UX-3180`'s design, 2026-12-25 | **Serves:** R4, R5 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Found by:** `UX-3180`'s design, 2026-12-25 | **Serves:** R4, R5 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_compile_in_casds_pool_is_flagged.py`
 

@@ -347,7 +347,9 @@ disk that outlives `bst` runs on that machine.
 | Shared | plus an `action-cache-service` with `push: true` | hits across agents and CI | any REAPI server |
 | Remote execution | plus an `execution-service` | compiles elsewhere | the jobserver traps below |
 
-What the last two rows cost and gain, and what is built of them, is in [recc-cache-and-farm.md](recc-cache-and-farm.md).
+What the last two rows cost and gain, and what is built of them, is in [recc-cache-and-farm.md](recc-cache-and-farm.md). A ThinLTO link's
+backends go to the same farm (`UX-3180`). Their job paths carry lld's pid, and so does the action, so a later link
+is answered from the action cache only where its pid is the same.
 
 Run recc **cache-only**: `RECC_CACHE_ONLY=1` and
 `RECC_CACHE_UPLOAD_LOCAL_BUILD=1` (it defaults to 0, and nothing is stored

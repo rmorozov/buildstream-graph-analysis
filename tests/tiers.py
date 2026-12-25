@@ -577,6 +577,7 @@ LARGE = (
     "tests/unit/test_a_dead_bsts_refund_waits_for_its_sandboxes.py",  # 37.7s
     "tests/unit/test_the_make_scan_is_linear_in_a_words_length_and_the_argument_count.py",  # 37.5s
     "tests/unit/test_nothing_the_lab_starts_outlives_it.py",  # 37.4s
+    "tests/unit/test_a_dtlto_backend_runs_on_the_farm.py",  # 32.9s
     "tests/unit/test_the_loop_stays_fast.py",  # 32.0s
     "tests/unit/test_a_refused_samples_file_is_named.py",  # 31.9s
     "tests/unit/test_a_width_past_the_relays_cap_relays_at_the_cap.py",  # 30.6s

@@ -1190,10 +1190,10 @@ def summarize_jobserver_books(path: Optional[str]) -> dict:
 
 def summarize_farm(path: Optional[str]) -> Optional[dict]:
     """UX-3182: the lender's and the farm hooks' rows; `None` where `--jobserver-farm` was off or bst had no farm."""
-    counts = dict.fromkeys(("lent", "returned", "forgiven", "owed", "farm_fault"), 0)
-    most, waited, final, whole = 0, 0.0, None, {}
+    counts = dict.fromkeys(("lent", "returned", "forgiven", "owed", "farm_fault", "seat"), 0)
+    most, waited, bad, final, whole = 0, 0.0, 0, None, {}
     here: dict = {}
-    lent: set = set()
+    away: dict = {"lent": set(), "seat": set()}
     for row in iter_jsonl_rows(path):
         event = row.get("event") if isinstance(row, dict) else None
         element = row.get("element") if isinstance(event, str) else None
@@ -1203,24 +1203,30 @@ def summarize_farm(path: Optional[str]) -> Optional[dict]:
             here.setdefault(element, set()).add(row.get("root"))
         elif event == "farm_whole" and isinstance(element, str):
             whole[element] = str(row.get("why"))
+        elif event == "seat_end":
+            bad += row.get("bad") is True
         elif isinstance(event, str) and event in counts:
             counts[event] += 1
             waited += _number(row.get("waited_s")) or 0.0
             most = max(most, row["out"]) if _count(row.get("out")) else most
-            if event == "lent":
-                lent.add(element)
+            if event in away and isinstance(element, str):
+                away[event].add(element)
     if final is None and not here and not whole and not any(counts.values()):
         return None
+    nothing = {element for element, roots in here.items() if not roots & away["lent"]}
+    sent = {element for element in nothing if here[element] & away["seat"]}
     return {
         **{key: counts[key] for key in ("lent", "returned", "forgiven", "owed")},
         "faults": counts["farm_fault"],
+        # UX-3180: no key without one. `seats_alone`: a link sent a backend, and no compile lent
+        **({"seats": counts["seat"], "seats_bad": bad, "seats_alone": sorted(sent)} if counts["seat"] else {}),
         "most_out": most,
         "waited_s": round(waited, 3),
         "loans_left": final and final["loans"],
         "extra_left": final and final.get("extra"),
         "gone_left": final and final.get("gone"),
         "whole": [{"element": element, "why": why} for element, why in sorted(whole.items())],
-        "lent_nothing": sorted(element for element, roots in here.items() if not roots & lent),
+        "lent_nothing": sorted(nothing - sent),
     }
 
 
@@ -1230,6 +1236,8 @@ def farm_line(pool: Optional[dict]) -> Optional[str]:
     if not farm:
         return None
     line = f"bga: farm: {farm['lent']} compiles lent their token, {farm['most_out']} at most at once; {farm['forgiven']} loan(s) forgiven"
+    if farm.get("seats"):
+        line += f"; {farm['seats']} link backends were sent there and their elements' CPU here lacks them, {farm['seats_bad']} ran again here"
     if farm["owed"]:
         line += f", {farm['owed']} owed by clients that were ended"
     if farm["faults"]:

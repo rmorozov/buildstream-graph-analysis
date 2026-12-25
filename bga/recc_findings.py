@@ -15,20 +15,39 @@ _RECC_NO_METRICS = {
 }
 
 
-def _recc_compiled_elsewhere_finding(report: dict) -> list[dict]:
-    """UX-1813: compiles recc's metrics say ran in casd's execution pool; with no metrics, a bound, never a count."""
-    from .findings import SEVERITY_INFO, SEVERITY_MEDIUM, _finding, _step
+def _lent(report: dict) -> set:
+    """UX-3392: the `recc` elements whose compiles lent their token to a build farm. The report names the ones built whole
+    there, and the ones where no compile lent, a link's backends sent or not (UX-3180)."""
+    farm = (report.get('jobserver_pool') or {}).get('farm') or {}
+    if not farm.get('lent'):
+        return set()
+    rest = {
+        *(farm.get('lent_nothing') or ()),
+        *(farm.get('seats_alone') or ()),
+        *(one.get('element') for one in farm.get('whole') or ()),
+    }
+    return set(report.get('recc') or {}) - rest
 
-    counted, bounded = [], []
+
+def _recc_compiled_elsewhere_finding(report: dict) -> list[dict]:
+    """UX-1813: compiles recc's metrics say ran in casd's execution pool; with no metrics, a bound, never a count.
+    UX-3392: an element whose compiles were lent to a farm is told so, with no advice."""
+    from .findings import SEVERITY_INFO, SEVERITY_MEDIUM, _finding, _none, _step
+
+    counted, bounded, farmed, lent = [], [], [], _lent(report)
     for element, block in sorted((report.get('recc') or {}).items()):
         m_only = block.get('m_only') or 0
         metrics = block.get('metrics')
-        if metrics is not None:
+        if element in lent:
+            sent = m_only if metrics is None else metrics.get('execute_remote') or 0
+            if sent:
+                farmed.append((element, sent, metrics is not None))
+        elif metrics is not None:
             if (metrics.get('execute_remote') or 0) > 0:
                 counted.append((element, metrics['execute_remote'], m_only - (metrics.get('hits') or 0)))
         elif m_only > 0:
             bounded.append((element, m_only, block.get('metrics_reason')))
-    if not counted and not bounded:
+    if not counted and not bounded and not farmed:
         return []
     detail = [
         f"    {element}: {plural(remote, 'compile')} ran in casd's execution pool (recc's execute_remote); "
@@ -40,8 +59,21 @@ def _recc_compiled_elsewhere_finding(report: dict) -> list[dict]:
         f"{_RECC_NO_METRICS.get(reason) or 'recc metrics unavailable'})"
         for element, m_only, reason in bounded
     ]
+    detail += [
+        f"    {element}: {'' if exact else 'up to '}{plural(sent, 'compile')}{'' if exact else ', hit or'} "
+        "ran on the build farm, on purpose; its CPU here lacks them"
+        for element, sent, exact in farmed
+    ]
     total = sum(remote for _e, remote, _g in counted)
-    if counted:
+    if not counted and not bounded:
+        floor = "" if all(exact for _e, _s, exact in farmed) else "Up to "
+        title = (
+            f"{floor}{plural(sum(sent for _e, sent, _x in farmed), 'compile')} in {plural(len(farmed), 'element')} "
+            "ran on the build farm, and the CPU these elements used here lacks them"
+        )
+        step = _none("--jobserver-farm sends compiles away on purpose; Plane 2 cannot see a farm's CPU.")
+        severity = SEVERITY_INFO
+    elif counted:
         title = (
             f"{plural(total, 'compile')} in {plural(len(counted), 'element')} ran in buildbox-casd's execution pool, "
             "outside the sandbox Plane 2 hooks"
@@ -63,11 +95,12 @@ def _recc_compiled_elsewhere_finding(report: dict) -> list[dict]:
             severity,
             title,
             detail=detail,
-            elements=[e for e, _r, _g in counted] + [e for e, _m, _r in bounded],
+            elements=[e for e, _r, _g in counted] + [e for e, _m, _r in bounded] + [e for e, _s, _x in farmed],
             evidence={
                 'escaped': total if counted else None,
                 'counted': {e: {'execute_remote': r, 'm_only_not_hits': g} for e, r, g in counted},
                 'bounded': {e: {'up_to': m, 'metrics_reason': r} for e, m, r in bounded},
+                **({'farm': {e: {'compiles': s, 'exact': x} for e, s, x in farmed}} if farmed else {}),
             },
             step=step,
         )

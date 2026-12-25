@@ -361,7 +361,8 @@ a `BST_TRACE_WRAPPER_CAP`, `--cap=<cap minus the tokens held>`): each ThinLTO ba
 tokens, then on one token read per further backend. It applies only when the real lld's `--help` (`-flavor gnu --help`
 for `lld`) names `--thinlto-distributor=`, no word of the link line or of an `@file` it reaches contains
 `thinlto-distributor` (a user's own wins, quoted or nested too) and a remote compiler is known (the line's own `--thinlto-remote-compiler=`, else the `clang` beside lld whose
-`clang version X.Y.Z` equals lld's `LLD X.Y.Z`); otherwise the pin stays and stderr says why.
+`clang version X.Y.Z` equals lld's `LLD X.Y.Z`); otherwise the pin stays and stderr says why. With a build farm the backends can run there:
+[below](#a-thinlto-links-backends-on-the-farm).
 
 ## With recc, and without it
 
@@ -422,9 +423,9 @@ starts from nothing each time, since BuildStream goes on from the last build it 
 | What | Reading |
 |---|---|
 | An element of another architecture | this host cannot build it, so it goes to the farm whole, as BuildStream does today; `jobserver_pool.farm.whole` names it and why |
-| An element with no recc | builds here and gains nothing itself; `lent_nothing` names it. So is one whose compiles bga's wrapper does not see: `make -j1`, `notparallel`, `kind: manual`, recc by its full path. They still go to the farm, on their own slot |
+| An element with no recc | builds here and gains nothing itself; `lent_nothing` names it, or `seats_alone` where its link sent backends. So is one whose compiles bga's wrapper does not see: `make -j1`, `notparallel`, `kind: manual`, recc by its full path. They still go to the farm, on their own slot |
 | A link, `recc cc --version`, a configure check that runs `sh -c` | runs as without the flag: only a compile with `-c` lends |
-| `RECC_CACHE_ONLY`, `RECC_RUNNER_COMMAND`, `RECC_VERIFY` | that compile runs here, so it lends nothing |
+| `RECC_CACHE_ONLY`, `RECC_RUNNER_COMMAND`, `RECC_VERIFY`, set in the environment or a `recc.conf` | that compile runs here, so it lends nothing. The client reads the files that recc reads, in its order: `/etc/recc/recc.conf` for a recc in `/usr/bin` (`<prefix>/../etc/recc` for any other), `~/.recc`, `$RECC_CONFIG_DIRECTORY`, `./recc` (`UX-3393`). A recc built with a prefix that is not where it is installed, or with `RECC_CONFIG_PREFIX_DIR`, reads one more place that cannot be seen from outside: set these in the environment there |
 | A recipe's own `make -jN` | lends too, through the relay |
 | ninja before 1.13 | fixes its width at the tokens it had, so it gains none; other elements use what it lends |
 | A killed compile | its loan is closed at once. The token it lent stays with the job that has it until the pool is over-full, so other jobs can run past the width for that long (17 here on a pool of 4 after 12 of one make's compiles were killed) |
@@ -435,6 +436,55 @@ The report's `jobserver_pool.farm` counts them: `lent`, `returned`, `forgiven`, 
 for a token), and stderr says the same in one line. The rows are in [the protocol](../design/jobserver-protocol.md#event-rows).
 What it was measured on, and what is not known yet about a real farm:
 [recc-cache-and-farm.md](../design/recc-cache-and-farm.md#5-the-farm-single-compiles).
+
+### A ThinLTO link's backends on the farm
+
+With `--jobserver-farm N` **and** `--jobserver-lto dtlto` (`UX-3180`) the backends of a ThinLTO link go there too, each as one action that bga
+submits with `trexe`. The link's own first and last phases stay here. While a backend is away it holds none of this host's tokens, so the link
+starts others here on its own; each is counted in N, after any compile that waits. With one of the two flags alone nothing changes.
+
+> **The element's whole environment goes to the farm with each backend, and with it any password or token that is in it.** A compiler, or a wrapper
+> around one, may read any variable, and one left out can change the object without a word. The farm keeps the action, so whoever can read
+> its storage can read them. Left out are only recc's settings (`RECC_*`) and what names this host's pool (`BGA_*`, `BST_TRACE_*`, make's
+> flags, bga's preloads). If an element's environment holds a secret, do not use the two flags together.
+
+What it needs beside the list above:
+
+- `trexe` in the directory of the project's own recc; both are in one buildbox release, and an element that stages recc alone has to add it;
+- the clang that lld names, at the same path in the tree that `RECC_REMOTE_PLATFORM_chrootRootDigest` names, with what it loads. A clang that the
+  element has built itself is not there;
+- N no more than the farm gives this host. With more, backends wait in its queue; the link takes the last ones back, one a free slot, but late;
+- `RECC_SERVER` and `RECC_FALLBACK_TO_LOCAL` in the element's environment, and no `recc.conf` in any place recc reads.
+
+| What | Reading |
+|---|---|
+| A setting of recc's that trexe has no option for (`RECC_CACHE_ONLY`, `RECC_REMOTE_ENV_*`, `RECC_PREFIX_MAP` and every name not known), a `recc.conf`, a flag that lld does not write itself (`-gsplit-dwarf`), an `LD_PRELOAD` that is not bga's, an output with an absolute path or `..` or on another filesystem than the link's directory, an input or a build directory with `:` in its path | the whole link is compiled here, and stderr says once why |
+| A variable that is not UTF-8, is over 128 KiB, or is there twice; a sandbox that refuses `waitid` | the same |
+| The farm fails a backend, cancels it, loses it or returns an empty object | it is compiled here, and the link sends no more |
+| A submission with no answer in 30 s | the same. It holds a slot for that long |
+| A farm that takes backends and ends none | once nothing is left to start, each free slot compiles one of them here, the last one sent first; the first good result is used and the other is cancelled |
+| A compile here fails, or a process of the link cannot start, while the link has a process of the farm's (their threads count in the same `pids.max` and `ulimit -u`, and their memory in the same limit) | not yet the link's failure: it cancels what it sent, sends no more, and tries that backend once more when none of its clients is left; stderr says so. An error in the code is so compiled twice |
+| A copy here that ignores a TERM | gets a KILL 2 s after the farm's result is in or the link is ended |
+| A cancellation that cannot start, or an operation whose name is over 131059 bytes | the farm runs that backend to its end, and stderr says that it is not cancelled |
+| A host with few descriptors left (`ulimit -n`) | fewer backends are sent; the rest are compiled here |
+| A link that fails or gets a TERM | what it sent is cancelled, in 2 s at most |
+| A link that gets a KILL | cannot cancel: the farm runs what it had. Its directory `bga-dtlto-*` in the build directory goes all the same, and so do the copies that ran here beside the farm's |
+
+The report counts `seats` (backends sent) and `seats_bad` (those compiled again here) in `jobserver_pool.farm`, only where a link sent one, and stderr
+says that the CPU of these elements lacks what the farm spent. `seats_alone` names the elements whose link sent backends while no compile lent.
+
+What it is worth, on one link of 326 bitcode files of LLVM 22, with four cores split between the build and a stand-in farm. **Links have met only
+this: a stand-in on the same host, with no real scheduler and no network.** On a real one each backend also carries its bitcode and its imports
+there and the object back, and waits for a scheduler. The output was the same,
+byte for byte, in every arm.
+
+| the build has | alone | with a farm of | |
+|---|---|---|---|
+| 2 cores | 44 s | 2 cores | 31 to 33 s |
+| 2 cores, debug info | 65 s | 2 cores | 44 to 46 s |
+| 1 core | 93 s | 3 cores | 41 to 44 s |
+
+The same link on all four cores of this host took 22 s (32 s with debug info), so a farm is worth it where the host's own cores are the limit.
 
 ## Where the pool's own numbers are
 

@@ -20,12 +20,14 @@
  * UX-1853: `relay --attach POOL --ctl FD [--done FD] --life FD` runs the same relay on a pool a make minted.
  * UX-1859: `gate NAME -- PATH` exits 0 when jsgate.so, in a probe of PATH, says it would gate that make.
  * UX-1517: an `acquire` row carries `want`, `got` and `wait_s`, on CLOCK_MONOTONIC. UX-1651: `dtlto JSON` is
- * lld's ThinLTO distributor: a backend per slot lld holds, one more per token, one row pair per token.
+ * lld's ThinLTO distributor: a backend per slot lld holds, one more per token, one row pair per token; UX-3180: or on
+ * the build farm, by the project's own trexe, on a seat of bga's lender.
  * UX-3182: `lend -- recc CC ...` asks bga's lender for a loan while recc's Execute() runs; it moves no token itself.
  */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <ftw.h>
 #include <inttypes.h>
 #include <limits.h>
 #include <poll.h>
@@ -361,6 +363,8 @@ static void trace_end(pid_t pid, pid_t ppid, uint64_t start, long peak_kb, const
     close(fd);
 }
 
+static void copy_over(pid_t pid);
+
 /* UX-1864: an exited child (`who`, or any at 0) seen by waitid(WNOWAIT), its `src=reap` END written while its pid
  * and /proc entry are still its own, then reaped into `status`: its pid, 0 none ready (WNOHANG), -1 errno. */
 static pid_t reap(pid_t who, int options, int *status)
@@ -397,6 +401,7 @@ static pid_t reap(pid_t who, int options, int *status)
             snprintf(how, sizeof how, "%d", si.si_code == CLD_EXITED ? si.si_status : -1);
         trace_end(si.si_pid, getpid(), child_start(si.si_pid), used[maxrss], "reap", how);
     }
+    copy_over(si.si_pid);
     while (waitpid(si.si_pid, status, 0) < 0)
         if (errno != EINTR)
             return -1;
@@ -692,7 +697,7 @@ static int usage(void)
           "       bga-token as NAME [--hold] -- command [args...]\n"
           "       bga-token check\n"
           "       bga-token gate NAME -- PATH\n"
-          "       bga-token dtlto [--slots=N] [--cap=N] [--compiler=PATH] JSON\n"
+          "       bga-token dtlto [--slots=N] [--cap=N] [--compiler=PATH] [--submit-ms=N] JSON\n"
           "       bga-token lend -- recc command [args...]\n",
           stderr);
     return 2;
@@ -1665,17 +1670,22 @@ static int check_main(const sigset_t *catch)
     return unsaid ? 3 : why ? 1 : 0;
 }
 
-/* UX-1651: lld's DTLTO job file, read whole; only `common.args` and `jobs[].args` are kept. */
+/* UX-1651: lld's DTLTO job file, read whole; the args, and for the farm the inputs and outputs, are kept. */
 #define JSON_DEPTH 256
 struct strv {
     char **v;
     long n, room;
 };
+struct job {
+    struct strv args, in, out;
+    int here, done; /* a backend of it was started on this host; its outputs are lld's */
+};
 struct json {
     const char *at, *end, *start, *why;
     long where, njobs, jroom;
-    int depth, have_common, have_jobs;
-    struct strv common, *jobs, *cur;
+    int depth, have_common, have_jobs, farm;
+    struct job common, *jobs;
+    struct strv *cur;
 };
 enum { J_SKIP, J_ROOT, J_COMMON, J_JOBS, J_JOB, J_ARGS, J_ARG };
 
@@ -1860,20 +1870,27 @@ static int json_object(struct json *j, int what)
             return -1;
         json_ws(j);
         int sub = J_SKIP;
+        struct job *of = what == J_COMMON ? &j->common : what == J_JOB ? &j->jobs[j->njobs - 1] : NULL;
+        struct strv *list = !of                            ? NULL
+                            : strcmp(key, "args") == 0    ? &of->args
+                            : !j->farm                    ? NULL
+                            : strcmp(key, "inputs") == 0  ? &of->in
+                            : strcmp(key, "outputs") == 0 ? &of->out
+                                                          : NULL;
         if (what == J_ROOT && strcmp(key, "common") == 0)
             sub = J_COMMON;
         else if (what == J_ROOT && strcmp(key, "jobs") == 0)
             sub = J_JOBS;
-        else if ((what == J_COMMON || what == J_JOB) && strcmp(key, "args") == 0)
+        else if (list)
             sub = J_ARGS;
         free(key);
         if (j->at >= j->end || *j->at != ':')
             return json_fail(j, "expected ':'");
         j->at++;
-        if (sub == J_ARGS) {
-            j->cur = what == J_COMMON ? &j->common : &j->jobs[j->njobs - 1];
+        if (list) {
+            j->cur = list;
             j->cur->n = 0;
-            j->have_common |= what == J_COMMON;
+            j->have_common |= list == &j->common.args;
         }
         j->have_jobs |= sub == J_JOBS;
         if (json_value(j, sub))
@@ -1902,13 +1919,13 @@ static int json_array(struct json *j, int what)
         if (sub == J_JOB) {
             if (j->njobs >= j->jroom) {
                 long room = j->jroom ? j->jroom * 2 : 64;
-                struct strv *v = realloc(j->jobs, (size_t)room * sizeof *v);
+                struct job *v = realloc(j->jobs, (size_t)room * sizeof *v);
                 if (!v)
                     return json_fail(j, "out of memory");
                 j->jobs = v;
                 j->jroom = room;
             }
-            j->jobs[j->njobs++] = (struct strv){NULL, 0, 0};
+            memset(&j->jobs[j->njobs++], 0, sizeof *j->jobs);
         }
         if (json_value(j, sub))
             return -1;
@@ -1961,7 +1978,9 @@ static int json_read(struct json *j, const char *path)
     size_t n = 0, room = 1 << 16;
     char *buf = malloc(room);
     int fd = open(path, O_RDONLY | O_CLOEXEC);
+    const char *lend = getenv("BGA_LEND");
     memset(j, 0, sizeof *j);
+    j->farm = lend && *lend; /* with no farm a malformed list of files is not this reader's to refuse */
     if (fd < 0 || !buf) {
         j->why = strerror(errno);
         if (fd >= 0)
@@ -2003,19 +2022,480 @@ static int json_read(struct json *j, const char *path)
     return j->have_jobs ? 0 : json_fail(j, "no jobs");
 }
 
-/* One backend: common.args then its own, the entry mask and CHLD back, no pool fd (the vault is O_CLOEXEC). */
-static pid_t dtlto_spawn(const struct json *j, long k, const sigset_t *old, const struct sigaction *chld)
+#define SEAT_MS 1000    /* a lender that says nothing for so long is not asked again */
+#define SUBMIT_MS 30000 /* a submission holds a place here: past this it is a bad end */
+#define FARM_MS 2000    /* a cancellation, and all that a dead link still says to the farm */
+#define FDS_KEPT 8      /* the descriptors that seats leave to the ledger and to what else this process opens */
+#define ARG_BYTES 131072 /* the kernel's longest argument (MAX_ARG_STRLEN) */
+#define RECC_FILES 4
+
+/* UX-3393: the `k`th file recc reads its settings from, in its order; 0 where it has no name. */
+static int recc_file(const char *recc, int k, char *path)
 {
-    const struct strv *job = &j->jobs[k];
-    char **args = malloc((size_t)(j->common.n + job->n + 1) * sizeof *args);
+    char real[PATH_MAX];
+    const char *home = getenv("HOME"), *dir = getenv("RECC_CONFIG_DIRECTORY"), *at = realpath(recc, real) ? real : recc;
+    const char *slash = strrchr(at, '/'); /* recc's `<prefix>/../etc/recc`: `/etc/recc` for /usr/bin/recc */
+    int n = -1;
+    if (k == 0 && slash)
+        n = snprintf(path, PATH_MAX, "%.*s/../../etc/recc/recc.conf", (int)(slash - at), at);
+    else if (k == 1 && home && *home)
+        n = snprintf(path, PATH_MAX, "%s/.recc/recc.conf", home);
+    else if (k == 2 && dir && *dir)
+        n = snprintf(path, PATH_MAX, "%s/recc.conf", dir);
+    else if (k == 3)
+        n = snprintf(path, PATH_MAX, "./recc/recc.conf");
+    return n > 0 && n < PATH_MAX;
+}
+
+static int lender_connect(void);
+static int lender_say(int s, char what);
+
+/* A child of `dtlto`: a backend, on this host alone or while the farm has it too; or a trexe: a submission, on a place here,
+ * then on its seat the wait for its operation, or that operation's end. The first three hold a slot or a token. */
+struct backend {
+    pid_t pid;
+    long job;
+    enum { HERE, BOTH, SUBMIT, AWAY, CANCEL } at;
+    int seat, said;
+    int64_t until; /* when it is ended, or 0 */
+    char *op;
+};
+
+/* What every trexe of a link is told. `dir`, in the build directory so that a rename is enough, is the only place where the farm
+ * or a backend run beside it writes: a file is lld's once the distributor moves it. */
+static struct {
+    char trexe[PATH_MAX], cwd[PATH_MAX], dir[32];
+    struct strv link, env;
+    pid_t janitor;
+    int alive; /* the janitor reads its end, and before it each copy's pid, then -pid */
+    int quit;  /* what failed beside the farm's clients is tried again without them */
+} g_farm = {.alive = -1};
+
+static void farm_tell(pid_t pid)
+{
+    (void)send(g_farm.alive, &pid, sizeof pid, MSG_NOSIGNAL | MSG_DONTWAIT);
+}
+
+/* A copy beside the farm's leads a group. That is ended, and the janitor told, before the leader is reaped: then its pid may be another's. */
+static void copy_over(pid_t pid)
+{
+    if (g_farm.alive < 0 || getpgid(pid) != pid)
+        return;
+    kill(-pid, SIGKILL);
+    farm_tell(-pid);
+}
+
+static void farm_quit(void)
+{
+    if (!g_farm.quit)
+        say("bga: dtlto: this link ends its clients of the farm: what failed beside them is tried once more, and the rest runs on this host\n");
+    g_farm.quit = 1;
+}
+
+static char *text(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static char *text(const char *fmt, ...)
+{
+    char *s = NULL;
+    va_list ap;
+    va_start(ap, fmt);
+    if (vasprintf(&s, fmt, ap) < 0)
+        s = NULL;
+    va_end(ap);
+    return s;
+}
+
+static int farm_word(struct strv *to, char *word)
+{
+    return word && strv_push(to, word) == 0;
+}
+
+/* recc's settings (without RECC_) as trexe's options. One of a pair is the other's too where that is not set, as in recc. */
+static const struct {
+    const char *recc, *trexe;
+} FARM_SET[] = {{"CAS_SERVER", "cas-remote"}, {"ACTION_CACHE_SERVER", "ac-remote"}, {"CAS_INSTANCE", "cas-instance"},
+                {"ACTION_CACHE_INSTANCE", "ac-instance"}, {"SERVER", "remote"}, {"INSTANCE", "instance"},
+                {"SERVER_CERT", "server-cert"}, {"CLIENT_KEY", "client-key"}, {"CLIENT_CERT", "client-cert"},
+                {"ACCESS_TOKEN_PATH", "access-token"}, {"RETRY_LIMIT", "retry-limit"}, {"RETRY_DELAY", "retry-delay"},
+                {"REQUEST_TIMEOUT", "request-timeout"}, {"MIN_THROUGHPUT", "min-throughput"}, {"KEEPALIVE_TIME", "keepalive-time"},
+                {"ACTION_SALT", "salt"}, {"CAS_DIGEST_FUNCTION", "digest-function"}};
+#define FARM_PAIRED 4
+/* Those that say nothing of an action. Any setting that is in neither keeps the link on this host. */
+static const char FARM_SKIP[] = " FALLBACK_TO_LOCAL CONFIG_DIRECTORY LINK PROJECT_ROOT DEPS_GLOBAL_PATHS NO_PATH_REWRITE PRESERVE_ENV"
+                                " USE_JOBSERVER CACHE_UPLOAD_LOCAL_BUILD MAX_THREADS VERBOSE LOG_LEVEL LOG_DIRECTORY LOG_PROGRESS"
+                                " LOG_STDERR_DIRECTORY ENABLE_METRICS METRICS_FILE METRICS_UDP_SERVER STATSD_FORMAT ";
+
+/* A setting's name, with no RECC_, and its value. Whether trexe can be told it. */
+static int farm_setting(const char *name, const char *value, char **platform)
+{
+    char key[80];
+    if (strncmp(name, "REMOTE_PLATFORM_", 16) == 0) { /* trexe reads a list, cut at each `,` */
+        *platform = text("%s%s%s", *platform ? *platform : "--platform-properties=", *platform ? "," : "", name + 16);
+        return *platform && !strchr(name, ',');
+    }
+    if (!*value) /* off; but an instance's empty name is one */
+        return !strstr(name, "_INSTANCE=");
+    snprintf(key, sizeof key, " %.*s ", (int)(value - 1 - name), name);
+    if (strncmp(name, "METRICS_TAG_", 12) == 0 || strstr(FARM_SKIP, key))
+        return 1;
+    for (size_t k = 0; k < sizeof FARM_SET / sizeof FARM_SET[0]; k++) {
+        if (strncmp(name, FARM_SET[k].recc, strlen(FARM_SET[k].recc)) != 0 || name[strlen(FARM_SET[k].recc)] != '=')
+            continue;
+        if (k < FARM_PAIRED)
+            snprintf(key, sizeof key, "RECC_%s", FARM_SET[k ^ 1].recc);
+        const char *other = k < FARM_PAIRED ? getenv(key) : "set", *scheme = "";
+        if (strstr(FARM_SET[k].trexe, "remote") && strncmp(value, "http://", 7) != 0 && strncmp(value, "https://", 8) != 0 &&
+            strncmp(value, "unix:", 5) != 0)
+            scheme = "http://"; /* as recc reads `host:port`; trexe refuses it */
+        return farm_word(&g_farm.link, text("--%s=%s%s", FARM_SET[k].trexe, scheme, value)) &&
+               ((other && *other) || farm_word(&g_farm.link, text("--%s=%s%s", FARM_SET[k ^ 1].trexe, scheme, value)));
+    }
+    return 0;
+}
+
+/* bga's own preloads alone, beside its token client: the farm has none of them. */
+static int farm_preload(const char *list)
+{
+    const char *token = getenv("BGA_TOKEN"), *slash = token ? strrchr(token, '/') : NULL;
+    while (*(list += strspn(list, ": "))) {
+        size_t n = strcspn(list, ": ");
+        if (!(slash && strncmp(list, token, (size_t)(slash - token) + 1) == 0) && !(n == 10 && strncmp(list, "libdl.so.2", n) == 0))
+            return 0;
+        list += n;
+    }
+    return 1;
+}
+
+/* The text of an action is UTF-8, or no farm takes it. */
+static int utf8(const unsigned char *p)
+{
+    while (*p) {
+        int more = *p < 0x80 ? 0 : *p < 0xC2 ? -1 : *p < 0xE0 ? 1 : *p < 0xF0 ? 2 : *p < 0xF5 ? 3 : -1;
+        int least = *p == 0xE0 ? 0xA0 : *p == 0xF0 ? 0x90 : 0x80, most = *p == 0xED ? 0x9F : *p == 0xF4 ? 0x8F : 0xBF;
+        if (more < 0 || (more > 0 && (p[1] < least || p[1] > most)))
+            return 0;
+        for (p++; more > 0; more--, p++)
+            if ((*p & 0xC0) != 0x80)
+                return 0;
+    }
+    return 1;
+}
+
+/* One variable of the element: a setting, a part of the action, or bga's and make's, which name this host's pool. Whether
+ * trexe can be told it exactly. */
+static int farm_variable(char **env, long at, char **platform)
+{
+    static const char *const ours[] = {"BGA_", "BST_TRACE_", "MAKEFLAGS=", "MFLAGS=", "MAKELEVEL="};
+    char *word = env[at], *value = strchr(word, '=');
+    for (size_t k = 0; k < sizeof ours / sizeof ours[0]; k++)
+        if (strncmp(word, ours[k], strlen(ours[k])) == 0)
+            return 1;
+    if (!value || value == word)
+        return 0;
+    value++;
+    for (long k = 0; k < at; k++) /* named twice: trexe takes the last one, getenv the first */
+        if (strncmp(env[k], word, (size_t)(value - word)) == 0)
+            return 0;
+    if (strncmp(word, "LD_PRELOAD=", 11) == 0)
+        return farm_preload(value);
+    if (strncmp(word, "RECC_", 5) == 0)
+        return farm_setting(word + 5, value, platform);
+    return utf8((const unsigned char *)word) && strlen(word) + sizeof "--env=" <= ARG_BYTES &&
+           farm_word(&g_farm.env, text("--env=%s", word));
+}
+
+/* A word lld itself writes in `common.args`, or one that was compared: any other may name a file that nobody sends. */
+static int farm_arg(const struct strv *a, long k)
+{
+    static const char *const ok[] = {"-c", "-faddrsig", "-ffunction-sections", "-fdata-sections", "-fpic",
+                                     "-Wno-unused-command-line-argument"};
+    static const char *const starts[] = {"--target=", "-O", "-march=", "-mtune=", "-fprofile-sample-use="};
+    const char *w = a->v[k], *llvm = "-no-pgo-warn-mismatch";
+    for (size_t i = 0; i < sizeof ok / sizeof ok[0]; i++)
+        if (strcmp(w, ok[i]) == 0)
+            return 1;
+    for (size_t i = 0; i < sizeof starts / sizeof starts[0]; i++)
+        if (strncmp(w, starts[i], strlen(starts[i])) == 0)
+            return !strstr(w, "native"); /* the farm's processor is not this one */
+    return strcmp(w, "-mllvm") == 0 ? k + 1 < a->n && strcmp(a->v[k + 1], llvm) == 0
+                                    : strcmp(w, llvm) == 0 && strcmp(a->v[k - 1], "-mllvm") == 0;
+}
+
+/* Where `word` is among a job's outputs, or -1. */
+static long farm_output(const struct job *job, const char *word)
+{
+    long k = job->out.n - 1;
+    while (k >= 0 && strcmp(job->out.v[k], word) != 0)
+        k--;
+    return k;
+}
+
+/* Whether a file of the link's directory can be renamed to `out`. The kernel compares the mounts before it refuses a `.`. */
+static int farm_near(const char *out)
+{
+    const char *slash = strrchr(out, '/');
+    char *to = text("%.*s.", slash ? (int)(slash + 1 - out) : 0, out);
+    int far = !to || (rename(".", to) != 0 && errno == EXDEV);
+    free(to);
+    return !far;
+}
+
+/* A job whose files trexe cannot be told, or NULL: it cuts an input at `:`, and an output stays below its directory. A backend
+ * beside the farm's writes elsewhere, so each output must be a word of its command. */
+static const char *farm_file(const struct job *job)
+{
+    long named = 0;
+    for (long i = 0; i < job->in.n; i++)
+        if (strchr(job->in.v[i], ':'))
+            return job->in.v[i];
+    for (long i = 0; i < job->out.n; i++)
+        if (*job->out.v[i] == '/' || strstr(job->out.v[i], ".."))
+            return job->out.v[i];
+        else if (!farm_near(job->out.v[i]))
+            return text("%s is on another filesystem", job->out.v[i]);
+    for (long i = 0; i < job->args.n; i++)
+        named += farm_output(job, job->args.v[i]) >= 0;
+    return named > 0 && named == job->out.n ? NULL : "a backend whose command does not name its output";
+}
+
+static int farm_unlink(const char *path, const struct stat *st, int type, struct FTW *at)
+{
+    (void)st, (void)type, (void)at;
+    return remove(path) && 0;
+}
+
+/* The link's directory, and a child in a session of its own that, once this process is gone, however it ends, ends the copies
+ * that are left and removes it. */
+static int farm_directory(long jobs)
+{
+    int end[2];
+    pid_t pid, *copies = calloc((size_t)jobs + 1, sizeof *copies);
+    strcpy(g_farm.dir, "bga-dtlto-XXXXXX");
+    if (!copies || !getcwd(g_farm.cwd, sizeof g_farm.cwd) || strchr(g_farm.cwd, ':') ||
+        socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, end) != 0)
+        return 0;
+    if (!mkdtemp(g_farm.dir) || (g_farm.janitor = fork()) < 0) {
+        rmdir(g_farm.dir);
+        return 0;
+    }
+    if (g_farm.janitor > 0) {
+        close(end[0]);
+        free(copies);
+        g_farm.alive = end[1];
+        return 1;
+    }
+    setsid();
+    close(end[1]);
+    while (recv(end[0], &pid, sizeof pid, 0) == (ssize_t)sizeof pid) {
+        long k = 0;
+        while (k < jobs && copies[k] != (pid < 0 ? -pid : 0))
+            k++;
+        copies[k] = pid < 0 ? 0 : pid;
+    }
+    for (long k = 0; k < jobs; k++)
+        if (copies[k])
+            kill(-copies[k], SIGKILL);
+    for (int k = 0; k < 100 && access(g_farm.dir, F_OK) == 0; k++) { /* a compiler may still write there */
+        nftw(g_farm.dir, farm_unlink, 8, FTW_DEPTH | FTW_PHYS);
+        poll(NULL, 0, 10);
+    }
+    _exit(0);
+}
+
+/* The janitor's work is done once it has ended. */
+static void farm_close(void)
+{
+    close(g_farm.alive);
+    g_farm.alive = -1;
+    waitpid(g_farm.janitor, NULL, 0);
+}
+
+/* Whether this link's backends may go to the farm: by the trexe beside the project's own recc, past bga's wrapper. */
+static int farm_open(const struct json *j)
+{
+    extern char **environ;
+    char recc[PATH_MAX] = "", at[PATH_MAX], *platform = NULL;
+    const char *path = getenv("PATH"), *server = getenv("RECC_SERVER"), *why = NULL;
+    const char *back = getenv("RECC_FALLBACK_TO_LOCAL");
+    if (!j->farm)
+        return 0;
+    while (path && *path && !*recc) {
+        size_t n = strcspn(path, ":");
+        if (snprintf(at, sizeof at, "%.*s/recc", (int)n, path) >= (int)sizeof at || access(at, X_OK) != 0 ||
+            !realpath(at, recc) || strcmp(recc + (strlen(recc) > 10 ? strlen(recc) - 10 : 0), "/farm/recc") == 0)
+            *recc = 0;
+        path += n + (path[n] == ':');
+    }
+    if (*recc)
+        snprintf(g_farm.trexe, sizeof g_farm.trexe, "%.*s/trexe", (int)(strrchr(recc, '/') - recc), recc);
+    if (access(g_farm.trexe, X_OK) != 0)
+        why = *recc ? "no trexe beside recc" : "no recc on PATH";
+    else if (!server || !*server)
+        why = "no RECC_SERVER";
+    else if (!back || !*back)
+        why = "no RECC_FALLBACK_TO_LOCAL";
+    for (int k = 0; !why && k < RECC_FILES; k++)
+        why = recc_file(recc, k, at) && access(at, F_OK) == 0 ? at : NULL;
+    for (long k = 0; !why && environ[k]; k++)
+        why = farm_variable(environ, k, &platform) ? NULL : text("%.*s", (int)strcspn(environ[k], "="), environ[k]);
+    for (long k = 1; !why && k < j->common.args.n; k++)
+        why = farm_arg(&j->common.args, k) ? NULL : j->common.args.v[k];
+    for (long k = 0; !why && k < j->njobs; k++)
+        why = farm_file(&j->jobs[k]);
+    for (long k = 0; !why && k < j->common.in.n; k++)
+        why = strchr(j->common.in.v[k], ':') ? j->common.in.v[k] : NULL;
+    siginfo_t si;
+    if (!why && waitid(P_ALL, 0, &si, WEXITED | WNOHANG | WNOWAIT) != 0 && errno != ECHILD)
+        why = "waitid is refused here"; /* the janitor would not hear which groups have ended */
+    if (!why && ((platform && !farm_word(&g_farm.link, platform)) || !farm_directory(j->njobs)))
+        why = "no directory for the farm's files here";
+    if (why)
+        say("bga: dtlto: this link's backends are compiled here, not by the farm: %.300s\n", why);
+    return !why;
+}
+
+/* The lender's seat: its connection, or -1. An answer, never a wait; `*open` is 0 when none came at all. */
+static int farm_seat(int *open)
+{
+    int s = lender_connect();
+    char c = 'a';
+    struct pollfd p = {s, POLLIN, 0};
+    struct rlimit most;
+    if (s >= 0 && getrlimit(RLIMIT_NOFILE, &most) == 0 && (rlim_t)s + FDS_KEPT >= most.rlim_cur) {
+        close(s);
+        return -1;
+    }
+    if (s >= 0 && lender_say(s, 'T') == 0)
+        while (c == 'a' && (*open = poll(&p, 1, SEAT_MS) > 0) && recv(s, &c, 1, 0) == 1)
+            ;
+    if (c == 'g')
+        return s;
+    if (!*open)
+        say("bga: dtlto: bga gives no answer: the rest of this link runs on this host\n");
+    if (s >= 0)
+        close(s);
+    return -1;
+}
+
+/* trexe's command as `b->at` says. */
+static int farm_command(const struct json *j, const struct backend *b, struct strv *a)
+{
+    const struct job *job = &j->jobs[b->job];
+    const struct strv *in[] = {&j->common.in, &job->in}, *args[] = {&j->common.args, &job->args};
+    int ok = farm_word(a, g_farm.trexe);
+    for (long k = 0; k < g_farm.link.n; k++)
+        if (b->at != AWAY || strncmp(g_farm.link.v[k], "--request-timeout=", 18) != 0) /* it would bound the whole wait */
+            ok &= farm_word(a, g_farm.link.v[k]);
+    if (b->at == CANCEL)
+        return ok && farm_word(a, text("--operation=%s", b->op)) && farm_word(a, "--cancel");
+    ok &= farm_word(a, text("--d=%s", g_farm.dir));
+    if (b->at == AWAY)
+        return ok && farm_word(a, text("--operation=%s", b->op)) && farm_word(a, "--wait");
+    ok &= farm_word(a, "--no-wait") && farm_word(a, text("--working-dir=%s", g_farm.cwd + 1));
+    for (int s = 0; s < 2; s++)
+        for (long k = 0; k < in[s]->n; k++) {
+            const char *w = in[s]->v[k];
+            ok &= farm_word(a, *w == '/' ? text("--input-path=%s:%s", w, w) : text("--input-path=%s:%s/%s", w, g_farm.cwd, w));
+        }
+    for (long k = 0; k < job->out.n; k++)
+        ok &= farm_word(a, text("--output-path=%s", job->out.v[k]));
+    for (long k = 0; k < g_farm.env.n; k++)
+        ok &= farm_word(a, g_farm.env.v[k]);
+    for (int s = 0; s < 2; s++)
+        for (long k = 0; k < args[s]->n; k++)
+            ok &= farm_word(a, args[s]->v[k]);
+    return ok;
+}
+
+/* The file a submission prints its operation into. */
+static int farm_said(const struct backend *b)
+{
+    char path[64];
+    snprintf(path, sizeof path, "%s/op-%ld", g_farm.dir, b->job);
+    return open(path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+}
+
+/* A trexe that gets no command, or no exec, is one more bad end. */
+static int farm_start(const struct json *j, struct backend *b, long submit_ms, const sigset_t *old, const struct sigaction *chld)
+{
+    struct strv a = {NULL, 0, 0};
+    sigset_t mask = *old;
+    pid_t me = getpid();
+    b->until = b->at == AWAY ? 0 : mono_ms() + (b->at == SUBMIT ? submit_ms : FARM_MS);
+    if ((b->pid = fork()) != 0)
+        return b->pid > 0;
+    if (b->at != CANCEL) {
+        prctl(PR_SET_PDEATHSIG, SIGKILL);
+    } else { /* a cancellation outlives a distributor that is ended, and ends by itself */
+        signal(SIGALRM, SIG_DFL);
+        sigdelset(&mask, SIGALRM);
+        alarm(FARM_MS / 1000);
+    }
+    if (getppid() == me && farm_command(j, b, &a) && (b->at != SUBMIT || dup2(b->said, 1) == 1)) {
+        restore(&mask, chld);
+        execv(a.v[0], a.v);
+    }
+    _exit(127);
+}
+
+/* The operation a submission printed, unless its result is `there`. One too long for trexe's argument could not be cancelled. */
+static int farm_op(struct backend *b, int there)
+{
+    static char line[ARG_BYTES - sizeof "--operation=" + 2]; /* the longest, a byte that says "longer", and the end */
+    ssize_t n = there ? 0 : pread(b->said, line, sizeof line - 1, 0);
+    close(b->said);
+    line[n > 0 ? n : 0] = 0;
+    line[strcspn(line, "\n")] = 0;
+    if (strlen(line) == sizeof line - 1) {
+        say("bga: dtlto: a backend on the farm is not cancelled: the name of its operation is too long\n");
+        return 0;
+    }
+    return *line && (b->op = strdup(line));
+}
+
+/* Where a backend that runs here while the farm has it too writes output `k`. */
+static char *farm_beside(long job, long k)
+{
+    return text("%s/here-%ld-%ld", g_farm.dir, job, k);
+}
+
+/* Whether each output of `b` is there and none is empty (clang exits 0 on an input it lacks, and leaves an empty object); with
+ * `move`, each is moved to where lld reads it. */
+static int farm_take(const struct json *j, const struct backend *b, int move)
+{
+    const struct strv *out = &j->jobs[b->job].out;
+    struct stat st;
+    int ok = 1;
+    for (long k = 0; ok && k < out->n; k++) {
+        char *from = b->at == BOTH ? farm_beside(b->job, k) : text("%s/%s", g_farm.dir, out->v[k]);
+        ok = from && (move ? rename(from, out->v[k]) == 0 : stat(from, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0);
+        free(from);
+    }
+    return ok;
+}
+
+/* One backend: common.args then its own, the entry mask and CHLD back, no pool fd (the vault is O_CLOEXEC). `beside` the farm's,
+ * it writes in the link's directory and leads a group, which the janitor ends where this process cannot. */
+static pid_t dtlto_spawn(const struct json *j, long k, int beside, const sigset_t *old, const struct sigaction *chld)
+{
+    const struct strv *job = &j->jobs[k].args, *common = &j->common.args;
+    char **args = malloc((size_t)(common->n + job->n + 1) * sizeof *args);
     if (!args)
         return -1;
-    memcpy(args, j->common.v, (size_t)j->common.n * sizeof *args);
+    memcpy(args, common->v, (size_t)common->n * sizeof *args);
     if (job->n)
-        memcpy(args + j->common.n, job->v, (size_t)job->n * sizeof *args);
-    args[j->common.n + job->n] = NULL;
+        memcpy(args + common->n, job->v, (size_t)job->n * sizeof *args);
+    args[common->n + job->n] = NULL;
     pid_t p = fork();
+    if (p > 0 && beside)
+        setpgid(p, p);
     if (p == 0) {
+        if (beside && setpgid(0, 0) == 0)
+            farm_tell(getpid());
+        if (beside)
+            signal(SIGTTOU, SIG_IGN), signal(SIGTTIN, SIG_IGN); /* a group of its own is a terminal's background */
+        for (char **a = args + common->n; beside && *a; a++)
+            if (farm_output(&j->jobs[k], *a) >= 0 && !(*a = farm_beside(k, farm_output(&j->jobs[k], *a))))
+                _exit(127);
         restore(old, chld);
         execvp(args[0], args);
         fprintf(stderr, "bga: %s: cannot run %s: %s\n", g_tool, args[0], strerror(errno));
@@ -2025,9 +2505,30 @@ static pid_t dtlto_spawn(const struct json *j, long k, const sigset_t *old, cons
     return p;
 }
 
+/* Ends each child that nobody waits for: past its time, or its backend is done, or the farm's clients have to `end`. A copy gets TERM
+ * and FARM_MS: it may be deaf, or stopped by a terminal. The ms until the next one's time, or -1. */
+static int farm_due(const struct json *j, struct backend *v, long running, int stop, int64_t end)
+{
+    int64_t now = mono_ms(), next = -1;
+    for (struct backend *b = v; b < v + running; b++) {
+        int done = j->jobs[b->job].done;
+        if (b->at == BOTH && !b->until && (done || stop)) {
+            kill(-b->pid, SIGTERM);
+            b->until = now + FARM_MS;
+        }
+        int64_t left = b->until ? (end && end < b->until && b->at != BOTH ? end : b->until) - now : 1;
+        if (b->at == AWAY ? done || end : left <= 0)
+            kill(b->at == BOTH ? -b->pid : b->pid, SIGKILL);
+        else if (b->until && (next < 0 || left < next))
+            next = left;
+    }
+    return (int)next;
+}
+
 /* `dtlto`: lld's ThinLTO distributor. The `--slots` lld holds run a backend each; every further one runs on a
  * token read from the pool, one `acquire` row per token; a freed slot starts the next pending backend, and a
- * token goes home once none is pending. Held slots are never written to the pool. */
+ * token goes home once none is pending. Held slots are never written to the pool. UX-3180: with a farm a backend goes there
+ * while the lender has a seat; submitting it takes a slot or a token, waiting for it takes the seat alone. */
 static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset_t *old, const struct sigaction *chld)
 {
     /* lld gone, its slots are make's again: SIGTERM (caught) ends the backends and returns the tokens (UX-1651). */
@@ -2035,13 +2536,15 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
     prctl(PR_SET_PDEATHSIG, SIGTERM);
     if (getppid() != parent)
         kill(getpid(), SIGTERM);
-    long slots = 1, cap = cpus();
+    long slots = 1, cap = cpus(), submit_ms = SUBMIT_MS;
     const char *compiler = NULL, *file = NULL;
     for (int i = 2; i < argc; i++) {
         const char *a = argv[i], *end = a + strlen(a);
         if (strncmp(a, "--slots=", 8) == 0 && parse_int(a + 8, end, CAP_MAX, &slots) == 0 && slots > 0)
             continue;
         if (strncmp(a, "--cap=", 6) == 0 && parse_int(a + 6, end, CAP_MAX, &cap) == 0)
+            continue;
+        if (strncmp(a, "--submit-ms=", 12) == 0 && parse_int(a + 12, end, CAP_MAX, &submit_ms) == 0)
             continue;
         if (strncmp(a, "--compiler=", 11) == 0 && a[11])
             compiler = a + 11;
@@ -2061,14 +2564,15 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
             say("bga: dtlto: cannot read %s: %s\n", file, j.why);
         return 2;
     }
-    if (j.common.n == 0 || !*j.common.v[0]) {
+    struct strv *common = &j.common.args;
+    if (common->n == 0 || !*common->v[0]) {
         if (!compiler) {
             say("bga: dtlto: %s: common.args[0] is empty and no --compiler= names one\n", file);
             return 2;
         }
-        if (j.common.n)
-            j.common.v[0] = (char *)compiler;
-        else if (strv_push(&j.common, (char *)compiler))
+        if (common->n)
+            common->v[0] = (char *)compiler;
+        else if (strv_push(common, (char *)compiler))
             return 2;
     }
     g_ledger = getenv("BST_TRACE_JOBSERVER_LEDGER");
@@ -2077,6 +2581,7 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
     g_pidns[ns > 0 ? ns : 0] = 0;
     if (cap > j.njobs - slots)
         cap = j.njobs > slots ? j.njobs - slots : 0; /* a token past the last backend is never read */
+    int sent = farm_open(&j), farm = sent;
 
     struct relay r = {.vault = -1, .own = -1, .audited = audited && strcmp(audited, "1") == 0, .cap = cap};
     char auth_buf[AUTH_MAX];
@@ -2086,8 +2591,9 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
     if (r.vault >= 0)
         book_injected_only(&id);
     r.bytes = malloc((size_t)cap + 1);
-    pid_t *pids = calloc((size_t)(slots + cap), sizeof *pids);
-    if (!r.bytes || !pids)
+    struct backend *v = calloc((size_t)j.njobs * 2 + 1, sizeof *v); /* a job has one child here and one trexe at most */
+    long *queue = calloc((size_t)j.njobs + 1, sizeof *queue), queued = j.njobs;
+    if (!r.bytes || !v || !queue)
         return 2;
     if (r.vault < 0) { /* a serial make's recipe gets no auth: its slots alone; outside make, the cap too */
         say("bga: dtlto: jobserver unavailable (%s): running on %ld slot(s)\n", auth ? auth : "",
@@ -2097,22 +2603,61 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
         r.cap = 0;
     }
 
-    long next = 0, running = 0;
+    for (long k = 0; k < queued; k++)
+        queue[k] = k;
+    long next = 0, running = 0, used = 0; /* `used`: the children that hold a slot or a token */
+    long seats = 0, copies = 0; /* the farm's clients that live, one a seat; the copies beside them */
     int sig = pending(catch), stop = sig != 0, failed = 0, backoff = 0;
-    int64_t want_since = 0;
+    int64_t want_since = 0, end = 0;
     int sigfd = signalfd(-1, catch, SFD_NONBLOCK | SFD_CLOEXEC); /* a token or a signal, whichever first */
     for (;;) {
-        while (!stop && next < j.njobs && running < slots + r.held) {
-            pid_t p = dtlto_spawn(&j, next, old, chld);
-            if (p < 0) {
-                say("bga: dtlto: cannot fork: %s\n", strerror(errno));
-                failed = stop = 1;
-                break;
+        int hold; /* nothing starts: the link is over, or it quits the farm and a process of that is left */
+        while (!(hold = stop || (g_farm.quit && seats + copies > 0)) && used < slots + r.held) {
+            if (g_farm.quit && sent) {
+                farm_close();
+                sent = farm = 0;
             }
-            pids[running++] = p;
-            next++;
+            struct backend b = {.job = -1, .at = sent ? BOTH : HERE, .seat = -1, .said = -1};
+            if (next < queued) {
+                b.job = queue[next++];
+                if (j.jobs[b.job].done)
+                    continue; /* by the farm, after its copy here had failed */
+                if (farm && !j.jobs[b.job].here && (b.seat = farm_seat(&farm)) >= 0) {
+                    if ((b.said = farm_said(&b)) >= 0)
+                        b.at = SUBMIT;
+                    else
+                        close(b.seat); /* no file for its answer: this host's fault, and not the farm's */
+                }
+            } else if (used < slots) { /* a slot is idle: the last one sent is the likeliest to wait for the farm */
+                b.at = BOTH;
+                for (long k = 0; k < running; k++)
+                    if (v[k].at == AWAY && !j.jobs[v[k].job].here && v[k].job > b.job)
+                        b.job = v[k].job;
+            }
+            if (b.job < 0)
+                break;
+            j.jobs[b.job].here = b.at != SUBMIT;
+            b.pid = b.at == SUBMIT ? -1 : dtlto_spawn(&j, b.job, b.at == BOTH, old, chld);
+            if (b.at == SUBMIT ? !farm_start(&j, &b, submit_ms, old, chld) : b.pid < 0) {
+                say("bga: dtlto: cannot fork: %s\n", strerror(errno));
+                if (b.at == SUBMIT) {
+                    close(b.said);
+                    close(b.seat);
+                }
+                if (sent) { /* the farm's processes, the janitor too, may be what is too many */
+                    farm_quit();
+                    queue[--next] = b.job; /* each job that is not done was taken from here, so there is room */
+                } else {
+                    failed = stop = 1;
+                }
+                continue;
+            }
+            copies += b.at == BOTH;
+            seats += b.at == SUBMIT;
+            v[running++] = b;
+            used++;
         }
-        int want = !stop && next < j.njobs && r.held < r.cap;
+        int want = !hold && next < queued && r.held < r.cap;
         char c;
         if (!want)
             want_since = 0;
@@ -2133,38 +2678,102 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
             }
             continue;
         }
-        while (r.held > 0 && (stop || next >= j.njobs) && r.held > running - slots)
+        while (r.held > 0 && (hold || next >= queued) && r.held > used - slots)
             relay_give(&r);
-        if (running == 0 && (stop || next >= j.njobs))
+        if (running == 0 && (stop || next >= queued))
             break;
-        struct timespec tick = {0, TICK_NS}, zero = {0, 0};
+        end = !hold ? 0 : end ? end : mono_ms() + FARM_MS;
+        int left = farm_due(&j, v, running, stop, end);
+        struct timespec tick = {0, TICK_NS}, zero = {0, 0}, due = {left / 1000, left % 1000 * 1000000L};
         int s;
         if (want && !backoff) {
             struct pollfd pv[2] = {{r.vault, POLLIN, 0}, {sigfd, POLLIN, 0}};
-            poll(pv, sigfd >= 0 ? 2 : 1, sigfd >= 0 ? -1 : (int)(TICK_NS / 1000000));
+            poll(pv, sigfd >= 0 ? 2 : 1, sigfd >= 0 ? left : (int)(TICK_NS / 1000000));
             s = sigtimedwait(catch, NULL, &zero);
         } else {
-            s = sigtimedwait(catch, NULL, want ? &tick : NULL);
+            s = sigtimedwait(catch, NULL, want ? &tick : left >= 0 ? &due : NULL);
             backoff = 0;
         }
         if (s > 0 && s != SIGCHLD) {
             sig = sig ? sig : s;
             stop = 1;
             for (long k = 0; k < running; k++)
-                kill(pids[k], s);
+                if (v[k].at == HERE) /* a copy's group gets its TERM below */
+                    kill(v[k].pid, s);
         }
         int status;
-        pid_t done;
-        while ((done = reap(0, WNOHANG, &status)) > 0) {
-            for (long k = 0; k < running; k++)
-                if (pids[k] == done) {
-                    pids[k] = pids[--running];
-                    break;
+        pid_t gone;
+        while ((gone = reap(0, WNOHANG, &status)) > 0) {
+            long k = 0;
+            while (k < running && v[k].pid != gone)
+                k++;
+            if (k == running)
+                continue;
+            struct backend b = v[k];
+            struct job *job = &j.jobs[b.job];
+            v[k] = v[--running];
+            used -= b.at <= SUBMIT;
+            copies -= b.at == BOTH;
+            int ok = WIFEXITED(status) && WEXITSTATUS(status) == 0, over = b.at == CANCEL;
+            if (b.at <= BOTH) {
+                int good = !job->done && ok && (b.at == HERE || (farm_take(&j, &b, 0) && farm_take(&j, &b, 1)));
+                if (good) {
+                    job->done = 1;
+                } else if (!job->done && !stop && b.at == BOTH) { /* the farm's processes may have had what it lacked */
+                    farm_quit();
+                    queue[--next] = b.job;
+                } else if (!job->done) {
+                    failed = stop = 1; /* the running ones finish; nothing new starts */
                 }
-            if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
-                failed = stop = 1; /* the running ones finish; nothing new starts */
+                continue;
+            }
+            int there = ok && !over && farm_take(&j, &b, 0); /* a cached result, whose compiler may have printed too */
+            int named = b.at == SUBMIT && farm_op(&b, there);
+            if (named && ok && !stop && !g_farm.quit) {
+                b.at = AWAY;
+                if (farm_start(&j, &b, submit_ms, old, chld)) {
+                    v[running++] = b;
+                    continue;
+                }
+                say("bga: dtlto: cannot fork: %s\n", strerror(errno));
+                farm_quit();
+            }
+            if (!over) {
+                over = b.at == SUBMIT && !named; /* nothing to cancel */
+                if (!job->done && !stop && there && farm_take(&j, &b, 1)) {
+                    over = job->done = 1;
+                } else if (!job->done && !stop) {
+                    if (farm && !g_farm.quit)
+                        say("bga: dtlto: a backend came back from the farm with no good result: it and the rest of this link run on this host\n");
+                    if (!g_farm.quit) {
+                        farm = 0;
+                        lender_say(b.seat, 'B');
+                    }
+                    if (!job->here) {
+                        queue[--next] = b.job;
+                        if (g_farm.quit && next + 1 < queued) { /* below the one that failed: it may be a real error */
+                            queue[next] = queue[next + 1];
+                            queue[next + 1] = b.job;
+                        }
+                    }
+                    job->here = 1;
+                }
+                b.at = CANCEL;
+            }
+            if (!over && farm_start(&j, &b, submit_ms, old, chld)) {
+                v[running++] = b;
+                continue;
+            }
+            if (!over)
+                say("bga: dtlto: a backend on the farm is not cancelled: cannot fork: %s\n", strerror(errno));
+            close(b.seat);
+            seats--;
         }
     }
+    for (long k = 0; k < j.njobs; k++)
+        failed |= !j.jobs[k].done;
+    if (sent)
+        farm_close();
     while (r.held > 0)
         relay_give(&r);
     sig = sig ? sig : pending(catch);
@@ -2190,21 +2799,15 @@ static int recc_conf(const char *path, const char *name, int on)
 
 static int recc_has(const char *recc, const char *name)
 {
-    char key[64], path[PATH_MAX], real[PATH_MAX];
+    char key[64], path[PATH_MAX];
     snprintf(key, sizeof key, "RECC_%s", name);
-    const char *env = getenv(key), *home = getenv("HOME"), *dir = getenv("RECC_CONFIG_DIRECTORY");
+    const char *env = getenv(key);
     if (env)
         return *env != 0;
     int on = 0;
-    const char *at = realpath(recc, real) ? real : recc; /* an install's `bin/recc` reads `etc/recc` beside it */
-    const char *slash = strrchr(at, '/');
-    if (slash && snprintf(path, sizeof path, "%.*s/../etc/recc/recc.conf", (int)(slash - at), at) < (int)sizeof path)
-        on = recc_conf(path, name, on);
-    if (home && *home && snprintf(path, sizeof path, "%s/.recc/recc.conf", home) < (int)sizeof path)
-        on = recc_conf(path, name, on);
-    if (dir && *dir && snprintf(path, sizeof path, "%s/recc.conf", dir) < (int)sizeof path)
-        on = recc_conf(path, name, on);
-    return recc_conf("./recc/recc.conf", name, on);
+    for (int k = 0; k < RECC_FILES; k++)
+        on = recc_file(recc, k, path) ? recc_conf(path, name, on) : on;
+    return on;
 }
 
 #define LENDER_MS 3000  /* an `a` comes within its 100 ms tick */

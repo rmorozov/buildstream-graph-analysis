@@ -960,6 +960,7 @@ def test_recc_conf_is_read_as_recc_reads_it(rig, line, env, lends, where):
 )
 def test_the_installs_own_recc_conf_is_read_first_and_the_last_file_wins(rig, install, conf, lends):
     r = rig()
+    _installed(r, "usr", "../usr/bin/recc")
     for where, line in ((r.tmp / "etc" / "recc", install), (r.tmp / "conf", conf)):
         where.mkdir(parents=True)
         (where / "recc.conf").write_text(f"{line}\n")
@@ -967,17 +968,37 @@ def test_the_installs_own_recc_conf_is_read_first_and_the_last_file_wins(rig, in
     assert bool(r.rows("lent")) is lends
 
 
-@pytest.mark.parametrize("to", ["../real/bin/recc", "{tmp}/real/bin/recc", "../step/bin/recc"])
-def test_a_link_to_recc_reads_the_conf_of_the_install_it_ends_in(rig, to):
-    r = rig()
-    for where in ("real/bin", "real/etc/recc"):
-        (r.tmp / where).mkdir(parents=True)
-    (r.tmp / "step").symlink_to("real")
-    (r.tmp / "real" / "etc" / "recc" / "recc.conf").write_text("cache_only=1\n")
-    (r.tmp / "bin" / "recc").rename(r.tmp / "real" / "bin" / "recc")
+def _installed(r, prefix, to):
+    """recc in a prefix of its own, `bin/recc` a link `to` it."""
+    (r.tmp / prefix / "bin").mkdir(parents=True)
+    (r.tmp / "bin" / "recc").rename(r.tmp / prefix / "bin" / "recc")
     (r.tmp / "bin" / "recc").symlink_to(to.format(tmp=r.tmp))
+
+
+#: UX-3393: recc reads `<prefix>/../etc/recc`, so `/etc/recc` for one in /usr/bin; a file in the prefix itself is no setting
+@pytest.mark.parametrize(
+    ("where", "lends"),
+    [("etc", False), ("usr/etc", True)],
+)
+@pytest.mark.parametrize("to", ["../usr/bin/recc", "{tmp}/usr/bin/recc", "../step/bin/recc"])
+def test_a_recc_under_usr_reads_etc_recc(rig, to, where, lends):
+    r = rig()
+    _installed(r, "usr", to)
+    (r.tmp / "step").symlink_to("usr")
+    (r.tmp / where / "recc").mkdir(parents=True)
+    (r.tmp / where / "recc" / "recc.conf").write_text("cache_only=1\n")
     assert r.start(FARM_S="0.05").wait(30) == 0
-    assert not r.rows("lent")
+    assert bool(r.rows("lent")) is lends
+
+
+@pytest.mark.parametrize(("where", "lends"), [("opt/etc", False), ("opt/recc/etc", True), ("etc", True)])
+def test_a_recc_in_a_prefix_of_its_own_reads_etc_beside_the_prefix(rig, where, lends):
+    r = rig()
+    _installed(r, "opt/recc", "../opt/recc/bin/recc")
+    (r.tmp / where / "recc").mkdir(parents=True)
+    (r.tmp / where / "recc" / "recc.conf").write_text("cache_only=1\n")
+    assert r.start(FARM_S="0.05").wait(30) == 0
+    assert bool(r.rows("lent")) is lends
 
 
 @pytest.mark.parametrize(

@@ -894,7 +894,8 @@ _CLAIMS = {
         (),
         _unconditional(
             "Published when a recc block's metrics read `execute_remote` above zero (a count), or its metrics are "
-            "absent and `m_only` is above zero (an info-level bound, never a count)."
+            "absent and `m_only` is above zero (an info-level bound, never a count). Elements that `jobserver_pool.farm` "
+            "says lent their compiles are told where those ran, with no advice."
         ),
         (),
     ),

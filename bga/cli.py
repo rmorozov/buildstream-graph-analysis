@@ -214,6 +214,10 @@ def _note_plane2(result, directory, path, native_report) -> None:
         result.plane2_absence, result.plane2_passed = None, path
 
 
+def _graph_uids(analyzer) -> list:
+    return [element.uid for element in getattr(getattr(analyzer, 'graph', None), 'elements', None) or []]
+
+
 def _attach_plane2_capacity(args: argparse.Namespace, analyzer, result) -> None:
     """UX-83: let Plane 1's capacity advice consult Plane 2, when Plane 2
     is in hand for the same run.
@@ -257,12 +261,16 @@ def _attach_plane2_capacity(args: argparse.Namespace, analyzer, result) -> None:
     from bga.correlate import compute_memory_envelope, summarize_plane2_capacity
 
     try:
-        with open(path, encoding='utf-8') as handle:
-            native_report = json.load(handle)
-    except (OSError, json.JSONDecodeError) as exc:
+        native_report = plane2_shape.read_report(path)
+    except (OSError, ValueError) as exc:
         print(
             f"Warning: --plane2 {as_typed(str(path))} could not be read ({exc}); continuing without it", file=sys.stderr
         )
+        return
+    other = plane2_shape.other_build(native_report, _graph_uids(analyzer))
+    if other:
+        result.plane2_absence = f"{other} It is not used here."
+        print(f"Warning: {as_typed(str(path))} is not used. {other}", file=sys.stderr)
         return
     _note_plane2(result, directory, path, native_report)
     context = getattr(analyzer, 'run_context', None)
@@ -887,14 +895,11 @@ def _resolve_admission_wait(args: argparse.Namespace) -> dict:
     if not path:
         return {}
     try:
-        with open(path, encoding='utf-8') as handle:
-            native_report = json.load(handle)
-    except (OSError, json.JSONDecodeError):
+        native_report = plane2_shape.read_report(path)
+    except (OSError, ValueError):
         return {}
     from .plane2 import jobserver_reductions
 
-    if not isinstance(native_report, dict):
-        return {}
     return jobserver_reductions(native_report)["jobserver_admission_wait_by_element"]
 
 
@@ -1434,10 +1439,12 @@ def _memory_envelope_delta(args: argparse.Namespace) -> dict:
             # single parse right here, on the machine that had just
             # finished the build.
             native_report = None
-            with open(plane2_path, encoding='utf-8') as handle:
-                native_report = json.load(handle)
-            run_context, _graph, _trace = load_all(Path(run_dir))
-        except (OSError, json.JSONDecodeError, ValueError) as exc:
+            native_report = plane2_shape.read_report(plane2_path)
+            run_context, graph, _trace = load_all(Path(run_dir))
+            other = plane2_shape.other_build(native_report, [element.uid for element in graph.elements])
+            if other:
+                raise ValueError(other)
+        except (OSError, ValueError) as exc:
             print(
                 f"Warning: --{label}-plane2 {plane2_path} could not be used ({exc}); "
                 "continuing without the memory note",
@@ -2271,11 +2278,12 @@ def _split_lines(args: argparse.Namespace, analyzer, document: dict, native_repo
 
 
 def cmd_whatif(args: argparse.Namespace) -> int:
-    """Execute `bga whatif RUN --element A --drop-edge PRED SUCC` (UX-230, UX-1357): exits 0 on a refusal too.
+    """Execute `bga whatif RUN --element A --drop-edge PRED SUCC` (UX-230, UX-1357).
 
+    Exits 2 where an element or an edge asked about is not in the run (UX-2193); any other refusal is an answer, and exits 0.
     `bga.edge_whatif.answer` is the viewer transport's function too, so the page and terminal cannot disagree.
     """
-    from bga.edge_whatif import answer, native_report_beside, render
+    from bga.edge_whatif import answer, native_report_beside, render, unresolved
 
     try:
         run_dir = resolve_run_alias(args.run)
@@ -2291,7 +2299,8 @@ def cmd_whatif(args: argparse.Namespace) -> int:
     analyzer = BuildEfficiencyAnalyzer(verbose=getattr(args, 'verbose', False))
     if not _loads(analyzer, run_dir):
         return 2
-    native_report = native_report_beside(run_dir) if args.drop_edge or args.split is not None else None
+    asks_plane2 = args.drop_edge or args.split is not None
+    native_report = native_report_beside(run_dir, _graph_uids(analyzer)) if asks_plane2 else None
     result = analyzer.analyze(Path(run_dir))
     document = answer(analyzer, result, args.element or [], args.drop_edge or [], native_report)
     dependencies = analyzer.graph.dependencies if analyzer.graph else []
@@ -2312,7 +2321,7 @@ def cmd_whatif(args: argparse.Namespace) -> int:
             handle.write(output + "\n")
     else:
         print(output)
-    return 0
+    return 2 if unresolved(document) else 0
 
 
 def _churn_run(args: argparse.Namespace, project: str) -> Optional[str]:
@@ -2514,8 +2523,8 @@ def cmd_blast(args: argparse.Namespace) -> int:
     """Execute `bga blast TARGET` (UX-172) - what rebuilds if I touch this.
 
     A question rather than a gate, so it exits 0 on an answer of zero
-    just as it does on an answer of two hundred. The refusal grammar
-    lives in `compare`, where a gate belongs.
+    just as it does on an answer of two hundred, and 2 on a target it
+    cannot find (UX-2193): a script must not read a typo as zero.
     """
     from bga.blast import blast, blast_from_project, format_blast_json, format_blast_text
     from bga.run_store import list_runs, project_root
@@ -2581,6 +2590,8 @@ def _blast_without_bst(args: argparse.Namespace, project: str) -> int:
 
 
 def _emit_blast(args, answer, format_blast_json, format_blast_text, priced=None) -> int:
+    from bga.blast import unresolved
+
     if args.format == 'json':
         output = format_blast_json(answer)
     else:
@@ -2594,7 +2605,7 @@ def _emit_blast(args, answer, format_blast_json, format_blast_text, priced=None)
             handle.write(output + "\n")
     else:
         print(output)
-    return 0
+    return 2 if unresolved(answer) else 0
 
 
 def cmd_cache_trend(args: argparse.Namespace) -> int:
@@ -2650,6 +2661,12 @@ def _refuse_without_plane2(args: argparse.Namespace) -> int:
     return 2
 
 
+def _warn_unjoined(path, document: dict) -> None:
+    why = document["attribution_unreliable"] or ""
+    if why.startswith((plane2_shape.OTHER_BUILD, plane2_shape.SHORT_NAMES)):
+        print(f"Warning: {as_typed(str(path))} joins nothing. {why}", file=sys.stderr)
+
+
 def cmd_correlate(args: argparse.Namespace) -> int:
     """Execute `bga correlate RUN NATIVE_REPORT` (UX-51) - joins a Plane
     1 analysis with a Plane 2 native trace report on element UID, the
@@ -2678,7 +2695,7 @@ def cmd_correlate(args: argparse.Namespace) -> int:
     except FileNotFoundError:
         print(f"Error: native report not found: {args.native_report}", file=sys.stderr)
         return 1
-    except json.JSONDecodeError as e:
+    except (json.JSONDecodeError, UnicodeDecodeError) as e:
         print(f"Error: {as_typed(args.native_report)} is not valid JSON - {e}", file=sys.stderr)
         return 2
 
@@ -2727,6 +2744,7 @@ def cmd_correlate(args: argparse.Namespace) -> int:
             cache_logs=cache_logs,
             dependencies=getattr(getattr(analyzer, 'graph', None), 'dependencies', None),
         )
+        _warn_unjoined(args.native_report, joined)
         if args.format == 'json':
             # UX-215: stamped, so the document says what it is - the
             # same treatment the other four outputs have had since
@@ -3517,7 +3535,7 @@ def _add_blast_subcommand(subparsers) -> None:
         'element name (what a change to it rebuilds). Reports the direct '
         'elements, the closure split into kinds that build and kinds '
         'that assemble, and the measured cost from the named run. '
-        'A question, not a gate: always exits 0.',
+        'A question, not a gate: exits 0 on any answer, and 2 on a name it cannot find.',
     )
     blast_parser.add_argument(
         'target',
@@ -3753,7 +3771,8 @@ def _add_whatif_subcommand(subparsers) -> None:
         help="What would the build drop to if I fixed these?",
         description='Project the build for chosen fixes: one longest-path recompute with each --element zeroed, '
         'never a sum of their savings; or a replay without each --drop-edge, pruning what only it pulled in. '
-        'Over this run\'s measured durations - an upper bound, not a forecast. A question: always exits 0.',
+        'Over this run\'s measured durations - an upper bound, not a forecast. A question: exits 0, or 2 '
+        'when an element or an edge asked about is not in the run.',
     )
     whatif_parser.add_argument(
         'run', nargs='?', default='@last', metavar='RUN', help='The run to project over; `@last` by default.'

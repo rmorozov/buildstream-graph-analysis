@@ -39,7 +39,7 @@ unchanged + re-keyed    change           total alone   round 306   now
 
 ## Budget raised, for the owner's veto
 
-- The selector's p90 84 to 86 and max 292 to 294, two new guards that compare two runs (`tests/unit/test_the_loop_stays_fast.py`).
+- The selector's p90 84 to 86 and max 295 to 297, two new guards that compare two runs (`tests/unit/test_the_loop_stays_fast.py`).
 
 ## Checks
 

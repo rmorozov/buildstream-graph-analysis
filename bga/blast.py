@@ -665,7 +665,7 @@ def _not_a_file(target, project_dir, used, has_inventory) -> Optional[str]:
     ask = f"In the project's checkout, `echo {shlex.quote(target)} | bga churn --diff -` answers it."
     unread = "" if has_inventory else " and no source inventory (`bga extract` writes one)"
     if not project_dir or not os.path.isfile(os.path.join(project_dir, "project.conf")):
-        return f"A run holds no include and no project.conf{unread}, so it cannot say what {target} re-keys. {ask}"
+        return f"A run holds no include and no project.conf{unread}, {_CANNOT_SAY} {target} re-keys. {ask}"
     return None
 
 
@@ -725,6 +725,22 @@ def _with_project_readers(direct: set, path: Optional[str], others: set, graph, 
     return direct | more, None, " ".join(said) or None
 
 
+#: What a miss says where no project's files could be asked; `unresolved` reads both.
+_CANNOT_SAY, _UNREADABLE = "so it cannot say what", "The project's files could not be read ("
+
+#: The end of a miss that names nothing at all; `unresolved` reads it.
+NOT_FOUND = "was not found: no file, element or source here has that name. Check the spelling."
+
+
+def unresolved(answer: dict) -> bool:
+    """UX-2193: the target is an element the graph does not hold, or a name nothing has; a reach of 0 is an answer."""
+    miss = answer["miss"] or ""
+    if not miss or answer["resolved_as"] == "element" or miss.endswith(NOT_FOUND):
+        return bool(miss)
+    # No file could be looked for, so a path in the shape of an element is a name the run does not hold.
+    return answer["target"].endswith(".bst") and any(mark in miss for mark in (_CANNOT_SAY, _UNREADABLE))
+
+
 def _project_file(target, project_dir, graph, used, has_inventory) -> tuple[set[str], Optional[str], Optional[str]]:
     """UX-2845: what the project's own files say of a target no source stages: `(elements, why none, options read)`.
 
@@ -739,7 +755,7 @@ def _project_file(target, project_dir, graph, used, has_inventory) -> tuple[set[
     try:
         project, given, whole = _open_project(project_dir, graph)
     except ProjectError as error:
-        return set(), f"The project's files could not be read ({error}), so what {target} re-keys is unknown.", None
+        return set(), f"{_UNREADABLE}{error}), so what {target} re-keys is unknown.", None
     under, sure = _read_under(project, given, whole)
     fed, why = _readers(project, path)
     if why:
@@ -753,7 +769,7 @@ def _project_file(target, project_dir, graph, used, has_inventory) -> tuple[set[
     if not _exists_inside(project_dir, path):
         return (
             set(),
-            f"{target} was not found: no file, element or source here has that name. Check the spelling.",
+            f"{target} {NOT_FOUND}",
             None,
         )
     if not sure:

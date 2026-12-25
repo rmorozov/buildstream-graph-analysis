@@ -82,14 +82,14 @@ def _write_run(root, build=BUILD, edges=EDGES, targets=("app.bst",), starts=None
     return run
 
 
-def _whatif(run, *args):
+def _whatif(run, *args, code=0):
     out = subprocess.run(
         [sys.executable, "-c", "from bga.cli import main; raise SystemExit(main())", "whatif", str(run), *args],
         capture_output=True,
         text=True,
         cwd=os.getcwd(),
     )
-    assert out.returncode == 0, out.stderr
+    assert out.returncode == code, out.stderr
     return out.stdout
 
 
@@ -116,7 +116,7 @@ def test_a_runtime_only_dep_of_a_build_dep_gates_the_build(run):
 
 
 def test_an_edge_not_in_the_graph_is_refused_with_the_nearest_names(run):
-    document = json.loads(_whatif(run, "--drop-edge", "doc.bst", "ap.bst", "--format", "json"))
+    document = json.loads(_whatif(run, "--drop-edge", "doc.bst", "ap.bst", "--format", "json", code=2))
     (refusal,) = document["edges"]["refusals"]
     assert refusal["check"] == "unknown_edge"
     assert "app.bst" in refusal["sentence"]

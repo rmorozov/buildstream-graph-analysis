@@ -1,8 +1,8 @@
 # UX-3182: an element built here cannot send its compiles to a build farm
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-2218`'s reading, round 282, 2026-12-23 | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `UX-2218`'s reading, round 282, 2026-12-23 | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_compile_on_the_farm_lends_its_token.py`, `tests/unit/test_a_farm_is_used_only_where_one_is_configured.py`
 
 ## Motivation
 
@@ -36,58 +36,78 @@ Ruslan, 2026-12-23: the farm runs single compiles sent by recc, not whole elemen
 
 ## Decision
 
-Route: under `--bst-patch` with `--jobserver-farm N` and an `execution-service`, `Element.__sandbox` is called with `allow_remote=False` for
-every element this host can build (the local sandbox's own check of os, arch and ISA), with recc or without: the owner's choice is that the farm runs
-single compiles. The element builds here and its nested instance still reaches the farm. One this host cannot build goes whole, as today,
-and the capture names it. Before an element with a `remote-apis-socket` runs, each digest in a `RECC_REMOTE_PLATFORM_*` or `RECC_COMPILE_REMOTE_PLATFORM_*` variable is
-walked with `missing_blobs_for_directory(digest, remote=re_remote)`: casd uploads what the farm lacks as it answers. A blob still missing fails
-the element with its name. A digest that only the build's own script exports is not seen; the count of fallbacks shows it.
-Loan: owned by the capture, never by the process that waits. A lender in bga listens on a unix socket beside the pool's FIFO, which a
-sandbox reaches without a network. `bga-token lend -- recc ...` holds one connection for one compile. When it asks, the lender takes a farm
-token, writes its `lent` row, then puts one token in the pool. When it hands back, the lender takes the next token from the pool, writes `returned`,
-and answers; only then does the client exit or compile here. A connection that closes with its loan out is `owed`: the lender takes a token for
-it after those who wait. A signalled client exits at once, and recc dies with its client (`PR_SET_PDEATHSIG`).
-A make that dies: its tokens, lent ones too, come home by the audit's refund when its sandbox ends, as today. As a backstop, when a hand-back
-waits and nothing has moved for a second, the lender counts the living: vault, holders' rows, and one token a child of each living make past its
-first. What is short of pool + loans is refilled as one `refilled` row; with one make or holder unread it refills nothing.
+The fifth design: the third with its attack's answers in it (`## Attacks` 23 to 35), and the forgiving rule redesigned after the breaker's
+passes on the build.
+
+On: `--bst-patch jobserver --jobserver-farm N`, and an `execution-service` and an `action-cache-service` in BuildStream's configuration: without
+the second recc sends nothing. Lacking any of them nothing here acts, and a `--jobserver-farm` with no such service is said once. There is no default N.
+Route: hooks of their own, in a file and a digest table that are read with `--jobserver-farm` alone, so a moved source never refuses a build
+without a farm. `Element.__sandbox` is called with `allow_remote=False` for every element this host can build (the local sandbox's own
+check of os, arch and ISA), with recc or without. One it cannot build goes whole, as today, and the capture names it. Before an element
+with a `remote-apis-socket` runs, each digest in a `RECC_REMOTE_PLATFORM_*`, `RECC_COMPILE_REMOTE_PLATFORM_*` or `RECC_LINK_REMOTE_PLATFORM_*` variable
+is walked with `missing_blobs_for_directory(digest, remote=re_remote)`: casd uploads what the farm lacks as it answers. A blob still missing, and any
+other remote error there, is raised as `SandboxError`, which BuildStream never caches. So is every failure of such an element that
+BuildStream is about to record (`Element.__set_build_result`), its own errors too: no word from a sandbox proves whose fault it was, since a compile
+may miss the wrapper and a row may be lost. The exit code reaches the plugin as under stock, and a cached failure is read as ever. The text and
+detail are the element's own, then the farm's part where a `farm_fault` row has the build root. The price: such an element is built again, with no build tree kept.
+Consent: the patch writes one byte on the lender's own pipe once it has read the specs and found both services. Until then the lender answers
+every ask with "no loan", so a cache-only configuration, whose recc also says `Execute()`, compiles here on its own slot.
+Loan: owned by the capture, never by the process that waits. A lender thread in bga listens on a unix socket beside the pool's FIFO, which a
+sandbox reaches without a network. `bga-token lend -- recc ...` holds one connection for one compile. When it asks, the lender takes a farm token,
+writes its `lent` row, then puts one token in the pool. When it hands back, the lender takes the next token from the pool, writes
+`returned`, and answers; only then does the client exit or compile here. A connection that closes with its loan out waits for nothing:
+the loan is closed at once with an `owed` row, and its token is counted as `gone`. One is taken for it only when the vault alone holds more than the
+pool and every claim on it, which proves it lives on; never from a survivor. So a killed make costs the pool only what it held of the pool itself. A signalled client passes the signal on and ends as recc does, within 2 s, and recc dies with it (`PR_SET_PDEATHSIG`).
+Pairing (A): while a finished compile waits, the next ask pays it: the new loan takes the old one's token over, one `lent` and one `returned`
+row, and nothing passes through the pool. A farm token is free from the hand-back on, not from the payment.
+Forgiving (B): the controller counts the ticks that find the pool empty while a loan waits; any payment of a waiting loan sets the count to 0, and
+nothing else does. At the bound it closes the oldest one with a `forgiven` row and books one token more than its pool (`extra`); the next token it
+finds unread with nobody waiting is taken back, one a tick, before any other move. The bound is 2 ticks, then 16 with an `extra` out, on a calm host
+(fewer cores busy than the pool's jobs fill or the host has but one, room in memory for one more job); else 16, doubled by each `extra` out (twice at
+most while so few are busy), so compiles here that hold every token for minutes add few. The state is
+read at the bound alone, so it lengthens a wait and never forbids or restarts it: a deadlock always ends, and a pool that pays lets nobody go.
+This unlocks clients that hold tokens while they wait for one, and it needs no count of who is alive. Its price: work
+that sleeps can pass the width (5 of 4 where the farm stops under 28 compiles), and so can what killed clients lent to a make that lives.
+Slot: `UX-3181`'s empty `RECC_USE_JOBSERVER` stays. The client sets it for its child alone, on a private FIFO, and recc's byte there says that
+`Execute()` starts. The client answers at once and leaves the byte where it is, since recc takes its own back. It lends nothing
+under `RECC_CACHE_ONLY` or `RECC_RUNNER_COMMAND` (environment or `recc.conf`), nor without a jobserver in `MAKEFLAGS`. Only a command with `-c`
+is wrapped: a link needs the pool it was given. The wrapper stands in a directory of its own, on `PATH` with a farm alone.
+Second pool: the lender's count of farm tokens, N: this is `UX-2278`'s pool, governed. A compile that finds none keeps its slot and waits, so at
+most N plus the pool are in flight.
+Books: vault + held = pool + loans out + extra + gone, under one lock for the lender's moves, the controller's surplus and its final row.
+Fallback: only where the project sets `RECC_FALLBACK_TO_LOCAL`. It is emptied for the child, since recc would compile before the token is
+back; on recc's exit 101 or 102 the client hands back, waits for the answer and compiles here. A cancelled call is 130 and fails, as under recc.
 The lender's end: an error on one connection ends that connection. If the lender itself fails, it lends no more, the final row names the loans
 out and the books read unread, never balanced. A client that reads end of file goes on without waiting. At shutdown it stops after bst's tree and
 before the final row.
-Limits: `fdlimit.py`'s room bounds N, and a start asking for more is refused; a refused connection means no loan. The socket is bound through
-`/proc/self/fd/<dir>`, since a unix path stops at 107 bytes and the project's path is in it.
-Slot: `UX-3181`'s empty `RECC_USE_JOBSERVER` stays. The client sets it for its child alone, on a private FIFO, and recc's byte there says that
-`Execute()` starts. The client answers at once and reads without blocking, since recc may take its own byte back first. It lends nothing under
-`RECC_CACHE_ONLY` or `RECC_RUNNER_COMMAND` (in the environment or a `recc.conf`), nor without a jobserver in `MAKEFLAGS`, nor under a make
-that minted its own pool (`-jN`): there a token in bga's pool is one that make cannot take.
-Second pool: the lender's count of farm tokens, `--jobserver-farm N`, no default: without it nothing is lent and the route is unchanged.
-This is `UX-2278`'s pool, governed. A compile that finds no farm token keeps its slot and waits, so at most N plus the pool are in flight.
-Books: vault + held = pool + loans out. The controller's surplus is counted past the loans, under one lock with the lender's moves.
-A lent token is anybody's: a link or bst's next element may hold it for long, and the finished compile then waits, since every token is
-at work on this host. The `returned` row carries that wait, so the report can show it.
-Fallback: only where the project sets `RECC_FALLBACK_TO_LOCAL`. It is emptied for the child, since recc would compile before the token is
-back; on recc's exit 101 or 102 the client hands back, waits for the answer and compiles here. A cancelled call is 130 and fails, as under recc alone.
-Rejected: a client that moves the tokens itself, the first design here (`## Attacks` 1 to 4). Debts ahead of the living, and a start of builds held back by the loan count, the second design (16, 18). recc on the pool's FIFO (109 in flight, no record). A
-pool of farm width for the whole make: a link or a `-M` would run on a farm slot. A second casd for the farm behind the shim.
+Limits: `poll`, not `select`; connections are counted against `fdlimit.py`'s room, and one past it is answered "no loan". The socket is bound
+through `/proc/self/fd/<dir>`, since a unix path stops at 107 bytes and the project's path is in it.
+Rejected: a client that moves the tokens itself (1 to 4). Debts ahead of the living, and builds held back by the loan count (16, 18). A count of the
+living and its `refilled` row (23 to 25). No loan under a make that minted its own pool (32). recc on the pool's FIFO (109 in flight, no record). A pool of
+farm width for the whole make: a link or a `-M` would run on a farm slot. A second casd for the farm behind the shim.
 Files: tools/jobserver/bst_patch.py
+    tools/jobserver/bst_farm.py (new)
     tools/jobserver/lender.py (new)
     tools/jobserver/lifecycle.py
     tools/jobserver/controller.py
     tools/jobserver/ledger.py
-    tools/jobserver/audit.py
     tools/jobserver/shutdown.py
     tools/jobserver/fdlimit.py
     tools/jobserver/client/token.c
-    tools/jobserver/client/wrappers/recc
+    tools/jobserver/client/farm/recc (new)
     tools/native_trace/bwrap_shim.py
-Guard: `bga-token lend` around a stand-in recc over a real FIFO and socket: exits 0, 1, 101, 102 and 130; KILL and TERM of the client, of its make and of the lender at each step; a stand-in
-that takes its byte back at once; the patch's hooks over a stub `re_remote`; one line of `## Attacks` is one input
-Mutation: the row after the byte; no debt on a closed connection; an answer before the token; a debt before the living; a refill with a make unread;
-a loan left out of the surplus; every element local
+    tools/bst_native_build_tracer.py
+Guard: `bga-token lend` around a stand-in recc over a real pool, controller and socket: exits 0, 1, 101, 102 and 130; KILL and TERM of the client
+at each step, of its make and of the lender while a loan is out; a stand-in that takes its byte back at once; two clients that hold what they wait for; the
+hooks over a stub `re_remote`; one line of `## Attacks` is one input
+Mutation: the row after the byte; no debt on a closed connection; an answer before the token; a loan that starts pays nobody; nothing forgiven;
+`extra` never taken back; a loan or `extra` left out of the surplus; consent assumed; a farm error raised as the element's
 Class: product
-Invariant: with no `--jobserver-farm` or no `execution-service` nothing here acts, so a build on one machine is what it is today;
-vault + held = pool + loans out; a loan is out from its `lent` row to its `returned` row, and only the lender writes either
-Proof: the arms in Measured under `--jobserver auto` with bga's own pool, the controller, the relay and bst's scheduler, one client and one
-make killed and the farm stopped mid-build: conservation balanced, no more compilers here than tokens, more reccs in flight than tokens
+Invariant: with no `--jobserver-farm`, or without both services, nothing here acts, so a build on one machine is what it is today; vault + held =
+pool + loans out + extra + gone; a loan is out from its `lent` row to its `returned`, `forgiven` or `owed` row, and only bga writes any of them
+Proof: the arms in Measured and the third pass's table under `--jobserver auto` with bga's own pool, the controller, the relay and bst's scheduler,
+one client and one make killed and the farm stopped mid-build: conservation balanced, no more compilers here than tokens, more reccs
+in flight than tokens
 
 ### Measured
 
@@ -118,8 +138,7 @@ two makes, one KILLed whole, the other ends after:
   this one                            4.4-4.8                         3 of 3  12-13
 ```
 
-bga's audit, controller, relay and bst's scheduler have not met a loan yet: that is the Proof. This third design has not been attacked
-whole when this was written; the third pass in `## Attacks` changes it, and that wins where the two differ.
+Rules A and B ran over bga's own pool, controller and audit in the third pass (`## Attacks`); bst's scheduler met its loans in the Proof (Outcome).
 
 Not covered: a farm whose storage dies too (the element fails when BuildStream uploads its output); a farm that accepts and never answers keeps its
 loans out, since recc has no deadline by default (`UX-3274`).
@@ -202,3 +221,84 @@ Whole elements on a farm: BuildStream does that today, and the local pool has no
 
 The table above again without the hand-given tree: more reccs in flight than tokens, no more compilers on this host than
 tokens, the books balanced, and a farm that refuses ends in a local build or a named error (container).
+
+## Outcome
+
+The gap, on `0f4af8215`: with an `execution-service` BuildStream sends elements whole (`noflag` below), and no setting lends a slot.
+
+The close. BuildStream 2.8.2, bga's pool of 4, its controller, the relay and the lender, a casd with an empty store as the farm on the same 4 vCPU
+container (1 s added an action), examples/19 as `giant.bst` (257 compiles, make), `relay.bst` (129, `make -j16`) and `neighbour.bst`
+(no recc), one run an arm ([commands 1](../../audits/data/round-297-recc/farm/commands.txt),
+[lines](../../audits/data/round-297-recc/farm/farm.txt)):
+
+```text
+arm                                          s  reccs  compilers here  on the farm  lent / closed   books
+24 farm tokens                            44.1     28               3            9  386 / 386       balanced
+  beside 3 processes that burn CPU        53.7     28               3            9  386 / 386       balanced, none let go
+1 farm token                             114.5      6               3            3  364 / 364       balanced
+a client, then its relayed make, KILLed   34.9     33               4           11  262 / 257 + 5   balanced, the 5 owed
+the farm fails from action 60 on          31.5     27               4            9  385 / 385       balanced, the rest compiled here
+the farm fails every action               29.7      4               4            0  386 / 386       balanced, all compiled here
+the same from 60, no fallback             12.0     28               1           11   60 / 60        balanced, "a compile sent to the farm failed ..."
+  then the same build, the farm up        24.1     28               4           10  197 / 197       balanced, giant.bst built again
+an aarch64 element beside giant.bst       27.9     28               2           12  257 / 257       balanced, other.bst named as whole
+a plain make KILLed                       22.7     28               4           12  130 / 129 + 1   3 of 3 left, 1 lent one gone: balanced false
+that make KILLed, no farm at all           6.4      4               2            0  none            0 of 3 left, balanced false
+no execution-service, the flag given      49.5      4               4            0  none            balanced, said once
+the farm without the flag                 99.2     20               1           19  none            balanced, no element here
+```
+
+The seconds are no speed-up: the farm's compilers used these four cores too. The plain make's loss is Attack 30's, with or without a farm.
+
+What stays in the cache of a failed element, `bst show`'s state after the build ([lines](../../audits/data/round-297-recc/farm/faults.txt)):
+
+```text
+the farm fails: bga's wrapper, make -j1, notparallel, full path, kind manual, command-subdir, own build root   7 of 7 buildable
+  the farm up, the same build                                                                                  7 of 7 cached, built
+the elements' own errors, the flag given: syntax, no recc, no source, a file for a directory                   4 of 4 buildable
+the same, no flag                                                                                              4 of 4 failed, kept
+two on one build root, one at fault itself, the farm fails the other                                           2 of 2 buildable
+the farm's casd sent TERM, or KILLed, in the middle of a compile                                               buildable, named the farm's
+failures already in the cache, read with the flag                                                              4 of 4 failed, as without
+a plugin that goes on after its command's `exit 1`                                                             cached, built, as without
+```
+
+The forgiving rule was redesigned after the breaker's passes: it let everyone go at once, then was forbidden under pressure and paid the dead
+from the living, then was forbidden on a busy host, then let one more go every 16 s beside long compiles. After the last one the session
+redesigned the wait itself (`UX-1905`) and measured it below. A farm that stops under 28 compiles, most compilers here on a pool of 4
+([lines](../../audits/data/round-297-recc/farm/forgive.txt)): 5, 5 with 8 farm tokens, 3 under memory pressure; one let go in each.
+Real ninja and make, a stand-in recc, seconds ([lines](../../audits/data/round-297-recc/farm/stuck.txt)):
+
+```text
+                                                              the rule before     this one            nothing lent
+2, 4, 8 ninjas, a calm host                                   38.7, 165.9, 2.2    10.7, 25.7, 2.2     4.7, 3.9, 3.7
+2, 4, 8 ninjas, memory pressure all along                     106.1, 137.6, 137.2 62.0, 77.5, 77.2    4.7, 3.9, 3.7
+3 ninjas beside 3 processes that burn CPU                     300 s: no end       125.7               4.3
+a make beside a KILLed one; 11.6 with pressure from then on                       13.0, 6.6, 3.5      43.7, 43.7
+  the pool of 3 after it                                                          0, 1, 3             1, 1
+12 clients KILLed, their make lives: most at once here                            17, 17, 17
+an hour of 30 to 120 s compiles here, most at once (hold.txt)  6; 120 at 64 ticks  11
+```
+
+The prices: a ninja before 1.13 waits for the bound, a minute or two on a strained host; and what the dead lent lives on, since no one may take it from a survivor.
+
+Off ([commands 2](../../audits/data/round-297-recc/farm/commands.txt), [read](../../audits/data/round-297-recc/farm/off.txt)): one real build of this
+tree with no flag, and one with the flag and only an action cache, against main at `6f3dd45ff`, without the lane. The same exit, 256 variables of
+bst's environment, 42 lines of the sandbox's environment, `PATH` and shared directory, 373 key paths of the report, kinds and keys of the ledger's
+rows, 29 objects hashed and most threads. The one difference is the line that says the flag does nothing.
+
+Mutations: 81, each on a copy, 81 red ([lines](../../audits/data/round-297-recc/farm/mutations.txt)): the Decision's nine, and
+
+```text
+nothing forgiven 13; a busy or unread host forbids 11; memory forbids 11; unread ticks do not count 7; a strained host waits as a calm one 17
+the wait stops doubling 5, doubles for ever on an idle host 1; a narrow pool's own jobs read as calm 1; a payment does not set the count to 0 11
+one core is never calm 1; a link to recc not followed (Codex) 3; a client that left counts as a payment 1; ticks count beside an unread token 1; a loan for a client that left 1, for a refused row 1
+gone: collected from a survivor 5, beside loans out 2, never 7; left out of the books 41, out of the surplus 11; a client that left waits on 16
+the consent FIFO in the sandbox's directory 1; its name left to bst 1; bst's record not wrapped 3; a cached failure raises as read 9; a refused token stays lent 1
+```
+
+Where the code is not the Decision's letter: the lender has no socket and no thread before the consent byte, where the Decision had it answer "no
+loan"; bga reads bst's configuration first and drops a flag with no farm to use, so the farm's objects are not hashed either; the private FIFO is a
+pipe opened by name; no loan under `RECC_COMPILE_CACHE_ONLY` and `RECC_VERIFY`, which also compile here; the `aarch64` arm only shows the element go
+whole. BuildStream does not retry a `SandboxError` within a run: it only never caches it, so the next build builds the element again. `reap`'s peak is read by the
+kernel's own layout, which no test here holds on 32 bits: this host cannot build `token.c` for one (a freestanding i386 program read 7,808 kB there).

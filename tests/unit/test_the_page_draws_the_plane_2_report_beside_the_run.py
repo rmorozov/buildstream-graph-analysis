@@ -163,6 +163,17 @@ def test_the_status_line_says_a_declined_report_was_not_read_not_that_it_is_not_
     assert "not captured" not in line
 
 
+@needs_node
+def test_the_status_line_says_another_builds_report_was_not_used(tmp_path):
+    shutil.copytree(FIXTURE / "run", tmp_path / "run")
+    renamed = (FIXTURE / "plane2.json").read_text(encoding="utf-8").replace(".bst", "-x.bst")
+    (tmp_path / "plane2.json").write_text(renamed, encoding="utf-8")
+    report = view.payloads(str(tmp_path / "run"))["report.json"]
+    assert report["plane2_absence"].startswith(plane2.OTHER_BUILD) and "plane2_coverage" not in report
+    line = _status(report)
+    assert line.endswith("Plane 2 not used (not this run's report)"), line
+
+
 def test_the_exported_page_says_a_declined_report_was_not_read_in_the_sizing_sentence(tmp_path):
     _declined_run(tmp_path)
     page = _exported_page(tmp_path)

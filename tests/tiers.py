@@ -573,6 +573,7 @@ LARGE = (
     "tests/unit/test_a_pending_withdraw_takes_the_schedulers_next_release.py",  # 29.5s
     "tests/unit/test_a_lab_run_is_refused_when_its_harness_lagged.py",  # 28.3s
     "tests/unit/test_a_fallback_that_cannot_relay_keeps_make_inside_the_pool.py",  # 28.0s
+    "tests/unit/test_a_compile_on_the_farm_lends_its_token.py",  # 27.9s
     "tests/unit/test_a_long_ledger_reports_in_bounded_memory.py",  # 25.7s
     "tests/unit/test_a_shift_is_the_machines_where_same_key_elements_prove_it.py",  # 25.5s
     "tests/unit/test_a_relayed_makes_plain_line_gets_the_relays_fifo.py",  # 23.9s

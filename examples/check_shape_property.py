@@ -6,6 +6,8 @@
     memory-giant PLANE2 E FLOOR_MB   the element's peak RSS per job >= FLOOR_MB
     late-peak    TRACE_LOG E K       what ends after E's last cc1 peaks >= K x its largest cc1
     killed-bst   TRACE_LOG LEDGER    UX-2220: cc1s at once <= the ceiling, none ending after bst's refund
+    farm-loans   LEDGER ACTIONS N WIDTH ARM  UX-2278: every loan closed, > 2 x WIDTH and <= N in use, none the farm never
+                 ran, and at most 2 x WIDTH compilers on this host (ARM: farm.py's own line)
 
 Prints one line (the step's `::notice::`) and exits 1 when the property
 does not hold. A committed module, not a `run:` one-liner (`UX-354`).
@@ -140,12 +142,49 @@ def killed_bst(trace_log, ledger, wall=None):
     return ok, line
 
 
+#: the lender reads its two clocks apart, so a hand-back can read this much late
+_HANDOVER_S = 0.05
+
+
+def farm_loans(ledger, actions, n, width, arm):
+    with open(ledger, encoding="utf-8") as handle:
+        rows = [json.loads(row) for row in handle if row.strip()]
+    with open(actions, encoding="utf-8") as handle:
+        ran = handle.read().split()  # the farm's runner's own file, one word an action: `run` or `failed`
+    with open(arm, encoding="utf-8") as handle:
+        here = json.JSONDecoder().raw_decode(handle.read().partition(" ")[2])[0].get("compilers here", 0)
+    lent = {row["loan"]: row["t"] for row in rows if row.get("event") == "lent"}
+    closed = [row for row in rows if row.get("event") in ("returned", "forgiven")]
+    paired = sorted(row["loan"] for row in closed) == sorted(lent)
+    events = []
+    for row in closed:
+        if row["loan"] in lent:  # in use from the loan to the client's hand-back, not to the row that paid it
+            end = row["t"] - row.get("waited_s", 0.0) - _HANDOVER_S
+            events += [(lent[row["loan"]], 1), (end, -1)]
+    running = top = 0
+    for _, step in sorted(events):
+        running += step
+        top = max(top, running)
+    final = ([row for row in rows if row.get("event") == "final"] or [{}])[-1]
+    home = final.get("balanced") is True and final.get("loans") == 0 and final.get("extra") == 0
+    here_most = 2 * int(width)  # an arm that lends nothing keeps under it: the pool, and each make's own job
+    ok = home and paired and here_most < top <= int(n) and len(lent) <= len(ran) and 0 < here <= here_most
+    ok = ok and "failed" in ran
+    shown = " ".join(f"{key}={final.get(key)}" for key in ("balanced", "loans", "extra"))
+    line = (
+        f"lent={len(lent)} closed={len(closed)} paired={paired} actions={len(ran)} failed={ran.count('failed')} "
+        f"most_in_use={top} compilers_here={here} width={width} n={n} final: {shown}"
+    )
+    return ok, line
+
+
 CHECKS = {
     "two-giants": two_giants,
     "wide-chain": wide_chain,
     "memory-giant": memory_giant,
     "late-peak": late_peak,
     "killed-bst": killed_bst,
+    "farm-loans": farm_loans,
 }
 
 

@@ -226,6 +226,7 @@ PROGRAMS: dict = {
 }
 _FETCHES = "downloads from cache.nixos.org"
 _SANDBOX = "runs inside a sandbox, whose paths are not the host's"
+_FARM = "needs a real bst, its buildbox-casd and the staged toolchain; `bst-examples` runs it"
 _LAB = "the scenario lab: bga's developers' instrument, in its own cgroup"
 _INNER = "started by a capture, never by a person; `capture` and `snapshot` run it here"
 WRAPPERS = ("ctest", "jobserver_pool.py", "ld.gold", "ld.lld", "lld", "lld-link", "make", "mold", "ninja")
@@ -236,6 +237,7 @@ UNRUN = {
     "tools/nix_buildbox.py": _FETCHES,
     "tools/bazel_remote.py": _FETCHES,
     "examples/19-recc-cache-only/shared_cache.py": _FETCHES,
+    "examples/19-recc-cache-only/farm.py": _FARM,
     "tools/nix_closure.py": _FETCHES,
     "tools/nix_store_fetch.py": _FETCHES,
     "tools/nix_toolchain.py": _FETCHES,
@@ -245,6 +247,7 @@ UNRUN = {
     "examples/10-jobserver/files/gen/cmake/generate.sh": _SANDBOX,
     "examples/18-jobserver-leak/files/leak/run.sh": _SANDBOX,
     "examples/18-jobserver-leak/files/leak/stubbin/mold": _SANDBOX,
+    "tools/jobserver/client/farm/recc": _SANDBOX,
     "tools/jobserver/client/wrappers/_common.sh": _SANDBOX,
     **{f"tools/jobserver/client/wrappers/{name}": _SANDBOX for name in WRAPPERS},
     "examples/own_cache.sh": "sourced by both arms scripts, run here",

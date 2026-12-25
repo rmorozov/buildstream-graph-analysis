@@ -454,7 +454,7 @@ socket casd serves under `sandbox: remote-apis-socket` (`UX-1970`), beside a
 `buildbox-1.4.7` closure (`tools/nix_buildbox.py`'s `RECC_PINS`), staged by
 `../stage_cpp_toolchain.sh`; `giant.bst` ends by printing recc's statsd file, so
 the counters land in its artifact log. `-o recc on` builds through recc (off
-leaves no recc in the tree); `-o giant_lines 1800` keeps it short. Not run in CI.
+leaves no recc in the tree); `-o giant_lines 1800` keeps it short. That build is not run in CI; `farm.py` is.
 
 ```
 cd 19-recc-cache-only; export XDG_CONFIG_HOME=$PWD/xdg_config_home
@@ -473,6 +473,10 @@ dropping it, or `action-cache-enable-update`, makes the warm hits 0.
 `python3 shared_cache.py OUT` (about 2 minutes, not run in CI) builds it as several machines, each with a cache of its own under `OUT`:
 one with no server, one that fills a shared bazel-remote (`tools/bazel_remote.py`'s pin), one that only reads it, and one whose
 server is killed while it compiles (`UX-3270`). [`shared-recc-cache.md`](../docs/guides/shared-recc-cache.md) explains the setup.
+
+`python3 farm.py OUT ARM...` (about 40 s an arm) sends the compiles to a stand-in farm on this host under `--jobserver-farm` (`UX-3182`);
+its docstring lists the arms. CI runs `stop`, where the farm fails in the middle of the build, and reads it with
+`check_shape_property.py farm-loans` (`UX-2278`).
 
 ## 20-forced-width
 

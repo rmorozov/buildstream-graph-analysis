@@ -35,6 +35,9 @@ A paragraph under `cli.md`'s verdict sentence: across hosts the total is read ag
 prediction (`UX-1579`), the verdict can reverse the raw sign, the line under it says so (`UX-1689`), and the gates read
 the raw total; one clause each in `ci-comment.md` and `json-contracts.md`'s `verdict` row; the 1% sentence qualified "on one host".
 
+Review 68 adds one: `ci-comment.md` still says durations are "**not** normalised across hosts", beside a verdict that takes the shared
+ratio out (`UX-1579`). And `UX-3424` moved the gate, so read all of this again on the tree as it is then.
+
 ## Out of Scope
 
 Whether the gate should read the host-adjusted verdict: a product call.

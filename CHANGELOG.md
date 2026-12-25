@@ -85,6 +85,16 @@ element and by cause class (`bga-cause-classes`); the first line says how many o
 answer (`UX-3271`). With none configured nothing changes. [`shared-recc-cache.md`](docs/guides/shared-recc-cache.md) sets up a recc
 cache for several machines (`UX-3270`).
 
+`bga blast` and `bga whatif` exit `2` on a name they cannot find (`UX-2193`), where they exited `0`: a script that ran
+them on a typo read it as an answer. What they print is unchanged, and an answer of zero still exits `0`.
+A Plane 2 report that shares no element with the run is named on stderr and not used by `correlate`, `analyze` or
+`compare`, nor by `whatif --split` and `--drop-edge` (`UX-1999`); `correlate` counted its elements as joined. A `plane2.json` that holds no object costs a
+warning, not the whole command (`UX-2907`).
+
+An element whose `buildbox-fuse` was busy serving its files is no longer told it is waiting (`UX-2630`): `correlate`
+(`file-view-work`) and `analyze` (`jobs-on-files`) say to look for many small writes. The builders advice counts that
+CPU too, so on a capture that read it the recommended number can be lower.
+
 `bga doctor` opens with what can be done here (`UX-3450`): whether a finished capture can be read, whether one can be
 taken, and what the newest one cannot answer and why. `bga blast --no-cost` with no snapshot reads the project's `.bst`
 files where `bst` is not installed, as an upper bound (`UX-3451`; `read_from: files`). The store `bga gen-synthetic --store`
@@ -124,6 +134,13 @@ token back while `buildbox-casd` still compiled on the same host, 13 compilers o
 A capture says what recc's cache was worth (`recc-cache-worth`): lookups that failed, the time recc waited for it and the CPU saved,
 with `bga capture report --recc-price-from` for an element that compiled nothing (`UX-3272`). With a cache server configured it
 also counts the hits that server sent (`UX-3273`) and warns, naming it, when a build only waits for it (`UX-3274`).
+
+`bga capture run --bst-patch jobserver --jobserver-farm N` keeps each element on this host and sends its compiles, through recc, to the
+`execution-service` in BuildStream's configuration, up to N plus the pool's width at once (`UX-3182`), except for a while after compiles are
+killed or a finished one is let go. A compile lends its make's token while it is away and has it back before it ends, or ends without it
+where nobody pays it back for a time; when it or its make is killed the loan is closed all the same, but a killed make loses the tokens it
+held, as it does without a farm. An element that fails there is never kept in the cache as failed. `jobserver_pool.farm` counts the loans.
+Without the flag nothing changes.
 
 `bga bundle --export --anonymize` writes a capture taken by this version again, with or without the jobserver (`UX-2592`,
 `UX-2230`, `UX-2710`). Before, it refused every one. A private plugin kind becomes a pseudonym (`UX-2712`), times

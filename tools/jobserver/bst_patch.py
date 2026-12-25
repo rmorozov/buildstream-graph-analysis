@@ -6,6 +6,7 @@ bst side (bst's own interpreter, stdlib only, 3.10+): `main` hashes the source o
 or replaces against the table read from pip 2.8.0, 2.8.1 and 2.8.2, loads `bst_scheduler.py` beside it,
 installs it, and calls `buildstream._frontend:cli`. One moved source exits 2 before any setattr.
 BGA_BST_PATCH=digests prints the table's rows for the installed BuildStream, for the release-watch run.
+UX-3182: with BGA_BST_PATCH_FARM set, `bst_farm.py` and its own table too, in every mode; without it neither is read.
 
 The module body is imports and definitions: the forkserver re-runs this file as `__mp_main__`.
 """
@@ -32,6 +33,8 @@ PR_SET_PDEATHSIG, PR_GET_PDEATHSIG = 1, 2
 DEATH_ENV = "BGA_BST_PATCH_DEATH"  # `preflight` started this check with a death signal, as the keeper starts bst
 HOOKS = "BuildQueue builders past the first"
 SCHEDULER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bst_scheduler.py")
+FARM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bst_farm.py")
+FARM_ENV = "BGA_BST_PATCH_FARM"  # the lender's FIFO, or `check` in the check run: `--jobserver-farm` alone sets it
 #: label -> buildstream submodule:qualname, the 29 objects the Decision hashes.
 OBJECTS = {
     "Resources.reserve": "_scheduler.resources:Resources.reserve",
@@ -226,13 +229,15 @@ def launch(cmd, env=None, cwd=None):
     return [python, os.path.abspath(__file__), *cmd[1:]]
 
 
-def preflight(cmd, env, cwd):
+def preflight(cmd, env, cwd, farm=False):
     """`(launch(cmd, env, cwd), version)` after one check-mode run; `Refused` carries the line the check printed.
+    `farm`: the farm's own objects are checked too.
 
     `version` is the BuildStream the check line names, `"unknown"` when a passing check printed no such line.
     """
     argv = launch(cmd, env, cwd)
     prctl = ctypes.CDLL(None).prctl  # resolved before the fork: the child only calls it
+    env = {name: value for name, value in env.items() if name != FARM_ENV} | ({FARM_ENV: "check"} if farm else {})
     try:
         done = subprocess.run(
             argv[:2],
@@ -282,23 +287,24 @@ def _row(where):
         return f"unreadable ({type(error).__name__})"
 
 
-def moved():
+def moved(objects=None, digests=None):
     """`(label, how)` of the first hooked object whose source is not in the table, else None."""
-    for label, where in OBJECTS.items():
+    digests = DIGESTS if digests is None else digests
+    for label, where in (OBJECTS if objects is None else objects).items():
         try:
             digest = _digest(where)
         except (ImportError, AttributeError, OSError, TypeError) as error:
             return label, f"unreadable ({type(error).__name__})"
-        if digest not in DIGESTS.get(label, ()):
+        if digest not in digests.get(label, ()):
             return label, "moved"
     return None
 
 
-def _load_scheduler():
-    loader = importlib.machinery.SourceFileLoader("bga_bst_scheduler", SCHEDULER)
+def _load_scheduler(name="bga_bst_scheduler", path=None):
+    loader = importlib.machinery.SourceFileLoader(name, path or SCHEDULER)
     spec = importlib.util.spec_from_loader(loader.name, loader)
     if spec is None:
-        raise ImportError(f"cannot load {SCHEDULER}")
+        raise ImportError(f"cannot load {path or SCHEDULER}")
     module = importlib.util.module_from_spec(spec)
     sys.modules[loader.name] = module
     loader.exec_module(module)
@@ -387,34 +393,51 @@ def run_cli(cli, scheduler, clean):
     raise done
 
 
+def _unfit(mode):
+    """Why this process may not go on in `mode`, or None."""
+    if mode not in ("jobserver", "check", "digests"):
+        return "BGA_BST_PATCH is unset; start this through `bga capture run --bst-patch jobserver`"
+    if mode == "check" and DEATH_ENV in os.environ and not _death_signal():  # UX-2233
+        return (
+            f"the keeper's death signal did not reach {sys.executable} (setuid, setgid, file capabilities, or a wrapper "
+            "that forks), so bst would outlive a killed keeper"
+        )
+    return None
+
+
+def _leave_own_path():
+    here = os.path.dirname(os.path.realpath(__file__))
+    if sys.path and os.path.realpath(sys.path[0] or os.getcwd()) == here:
+        del sys.path[0]
+
+
 def main(argv):
     """Check, patch, then run bst's own CLI with `argv`; the exit code on any refusal."""
     clean = clean_fd()
     tickets = tickets_fd()
     builds = (builds_floor(), scarce_fd(), waits_fd())
+    farm = os.environ.pop(FARM_ENV, "")
     mode = os.environ.get("BGA_BST_PATCH")
-    if mode not in ("jobserver", "check", "digests"):
-        return _refuse("BGA_BST_PATCH is unset; start this through `bga capture run --bst-patch jobserver`")
-    if mode == "check" and DEATH_ENV in os.environ and not _death_signal():  # UX-2233
-        return _refuse(
-            f"the keeper's death signal did not reach {sys.executable} (setuid, setgid, file capabilities, or a wrapper "
-            "that forks), so bst would outlive a killed keeper"
-        )
-    here = os.path.dirname(os.path.realpath(__file__))
-    if sys.path and os.path.realpath(sys.path[0] or os.getcwd()) == here:
-        del sys.path[0]
+    if unfit := _unfit(mode):
+        return _refuse(unfit)
+    _leave_own_path()
     try:
         buildstream = importlib.import_module("buildstream")
     except ImportError as error:
         return _refuse(f"this interpreter cannot import buildstream ({error})")
     version = getattr(buildstream, "__version__", "unknown")
+    try:
+        route = _load_scheduler("bga_bst_farm", FARM) if farm else None
+    except Exception as error:
+        return _refuse(f"the farm patch did not load: {type(error).__name__}: {error}")
+    objects = {**OBJECTS, **(route.OBJECTS if route else {})}
     if mode == "digests":
-        print(json.dumps({label: _row(where) for label, where in OBJECTS.items()}, indent=1))
+        print(json.dumps({label: _row(where) for label, where in objects.items()}, indent=1))
         return 0
-    hit = moved()
+    hit = moved() or (route and moved(route.OBJECTS, route.DIGESTS))
     if hit:
         return _refuse(f"{hit[0]} {hit[1]} on BuildStream {version}; nothing patched")
-    matched = f"{len(OBJECTS)} hooked sources matched"
+    matched = f"{len(objects)} hooked sources matched"
     try:
         scheduler = _load_scheduler()
         if mode == "check":
@@ -429,6 +452,8 @@ def main(argv):
             tickets,
             builds,
         )
+        if route is not None:
+            route.install(farm, vault, os.environ.get("BGA_BST_PATCH_LEDGER"))
     except Exception as error:  # any failure to load or install is a refusal, never a stock run
         return _refuse(f"the scheduler patch did not load: {type(error).__name__}: {error}")
     print(
@@ -436,7 +461,6 @@ def main(argv):
         file=sys.stderr,
     )
     cli = importlib.import_module("buildstream._frontend").cli
-
     sys.argv = ["bst", *argv]
     run_cli(cli, scheduler, clean)
 

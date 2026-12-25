@@ -1,6 +1,6 @@
 # UX-1844: an emptied MAKEFLAGS override hides the pool's auth from sub-makes
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203's fourth breaker pass (`P2.mk`, `P3.mk`, scratch) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 203's fourth breaker pass (`P2.mk`, `P3.mk`, scratch) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** none — not started; the Acceptance Test names the guard to write
 
@@ -12,6 +12,9 @@ A wrapped make given `MAKEFLAGS=-j3` (also `:=`, or `MAKEFLAGS=-k` with an optio
 runs serial. The user's own `MAKEFLAGS=-k` does the same in plain make. It also escapes, one level down (the
 steward's breaker on 7e737b80): a recipe's `$(MAKE) -j6` under `MAKEFLAGS=-j3` finds no auth and runs 6 under a
 pool of 4, 10/10 on 4.2.1, 4.3 and 4.4.1 under dash and bash, on main too.
+
+**Priority, 2026-12-25:** High until the gate; Ruslan lowered it to Medium. `jsgate.so` feeds the pool such a make mints (`UX-1854`), so this is left
+where the gate does not load: a static make, or a musl or older glibc sandbox (`UX-2045`).
 
 ## Decomposition
 

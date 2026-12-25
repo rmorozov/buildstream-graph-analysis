@@ -1,6 +1,6 @@
 # UX-3180: a ThinLTO link's backends cannot run on a build farm
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-3182`, `UX-1653` | **Found by:** Ruslan, 2026-12-23 (recc with a shared cache first, remote execution after it) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** `UX-3182` | **Found by:** Ruslan, 2026-12-23 (recc with a shared cache first, remote execution after it) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** none — open; the Acceptance Test names the guard to write
 
@@ -35,10 +35,123 @@ Caching ThinLTO backends on one host (`UX-1814`). Making DTLTO the default.
 ## Acceptance Test
 
 On a 12-module link against a second buildbox-casd as the farm (`UX-2278`): the output is byte-identical to the local
-one, the backends run in the farm, the link holds one token while it waits, and a farm stopped mid-link ends in local
+one, the backends run in the farm, the link holds one token while it waits, and a farm killed or failing mid-link ends in local
 backends or a named error, never a hang (container).
 
 ## Notes
 
 Round 287, 2026-12-24: what bounds the backends in flight has an answer to reuse. `UX-3182`'s Decision lends a waiting compile's token
 against a farm token; the distributor holds one token a backend and can do the same.
+
+Round 318, 2026-12-25: `UX-1653` is no longer a dependency; its open arm measures the value on 16 cores, not the mechanism. A frozen farm is `UX-3391`.
+
+## Decision
+
+The third. The first lent a token per backend and the second drove recc; `## Attacks` holds what broke each. Read on a real link before it was built: `## Worth`.
+
+```text
+Route:     `bga-token dtlto` sends a backend with the `trexe` beside the project's own recc, on a lender's seat, never a loan.
+Submit:    on a slot or token: `trexe --no-wait`. Its end frees the place; it prints the operation, or the cache has answered.
+Wait:      `trexe --operation --wait` on the seat alone. Two launches: 27 ms CPU on a place, 24 ms off it.
+Seat:      `T` on BGA_LEND, `g`/`n` at once; `n` while a compile waits or N is out. No answer in 1 s: said, never asked again.
+           The connection holds it until the cancel ends.
+Settings:  RECC_SERVER, CAS_ and ACTION_CACHE_SERVER, the INSTANCEs, certs, token path, retry and timeout values, ACTION_SALT,
+           CAS_DIGEST_FUNCTION, REMOTE_PLATFORM_*. recc's own logs and metrics are ignored.
+           Any other non-empty RECC_*, any recc.conf, no trexe, or no RECC_FALLBACK_TO_LOCAL: compiled here, said once.
+Env:       the element's whole environment is the action's, less RECC_*, BGA_*, BST_TRACE_*, MAKEFLAGS, MFLAGS, MAKELEVEL and bga's
+           LD_PRELOAD. Another LD_PRELOAD keeps the link here. Same working directory on both sides.
+Allowed:   common.args: lld's own words, -O*, -march=, -mtune=, never `native`.
+Outputs:   trexe writes to a directory of the link's own; the distributor renames a file once rc is 0 and all are there, not empty.
+Bad end:   anything else runs here on a place and that counts; the link sends no more, said once; `seat_end` has `bad`.
+Slow farm: nothing left to start and a slot idle: the last one sent also runs here. First good wins, the other is ended or cancelled.
+Killed:    TERM or a failed link: waits are killed, operations cancelled, 2 s at most.
+Tokens:    the link keeps its slots' tokens to its end; no signal to `run`.
+Report:    `farm.seats`, `farm.seats_bad`; most_out counts seats; lent_nothing skips the element; the farm line says its CPU lacks them.
+Rejected:  recc: slot byte, recc.conf, a list of variables; saves one launch
+           trexe's log for the operation's name: one launch, but a log is no interface
+           oldest first: likeliest to be running already
+Files:     tools/jobserver/client/token.c
+           tools/jobserver/lender.py
+           tools/jobserver/ledger.py
+           bga/disclosure.py
+           tests/unit/test_a_dtlto_backend_runs_on_the_farm.py (new)
+           docs/guides/jobserver.md
+           docs/design/jobserver-protocol.md
+           docs/design/recc-cache-and-farm.md
+           docs/design/graph-narrowing.md
+Size:      about 390 lines
+Guard:     the new file: UX-3182's Rig and a stand-in trexe, one test per rule; a seeded KILL and TERM walk beside a make
+Mutation:  free the place before the submission ends; grant past N or past a waiting compile; skip the empty check; let trexe write
+           in place; drop a variable; allow an unknown RECC_*; keep sending after a bad end; no take-back; no cancel
+Class:     product
+Invariant: UX-1651's; seats + loans at work <= N; backends here + submissions <= slots + held; without both flags all as today
+Proof:     may I start one: a byte I read from the vault, or a slot
+           is it away: its submission is reaped at rc 0
+           have I a seat: my open connection
+           is the output good: its size in my directory, after trexe is reaped
+Split:     one track; breaker first
+Question:  none
+```
+
+## Worth
+
+A real link: 326 bitcode files of LLVM 22 (`Support`, `IR`, `ProfileData` and seven more), up to 56 imports each, 4 cores split between the build and a
+stand-in farm, no network. Every link's bytes are plain lld's.
+
+```text
+                          alone   with a farm   that farm        all 4 cores here
+2 cores                    44 s   31-33 s       2 cores          22 s
+2 cores, debug info        65 s   44-46 s       2 cores          32 s
+1 core                     93 s   41-44 s       3 cores          22 s
+```
+
+## Attacks
+
+Breaker, design pass, on the prototype; one run an arm, pool 4. Each line is an input of the first guard.
+
+1. High, bytes. `CCC_OVERRIDE_OPTIONS="+-fno-function-sections O0"`: rc 0, x.so 57daef73 here, 67ce13a8 by the farm. recc does not
+   send it. `RECC_REMOTE_ENV_CCC_OVERRIDE_OPTIONS="# O0"`: rc 0, 7c2fb818 against 67ce13a8.
+2. High, tokens. TERM of lld with 9 loans out beside a make of 330 jobs: 13 jobs at once on a pool of 4 until the make ended, 15 s.
+   The distributor returns its tokens, the clients leave as `owed`, and `gone` is collected only from a vault above the pool.
+3. Medium, bound. Four links, N=2, 4 s an action: 60.6 s against 32.3 with no farm, no clang here 84% of the time. Two links: 25.0
+   against 16.3, 35%. Each link's queued backends hold the host's tokens: the rejected "a full farm idles the host".
+4. Medium, toolchain. `--thinlto-remote-compiler=./clang`, a compiler the element built: rc 0 here, rc 1 by the farm
+   (`execvp ./clang`), with RECC_FALLBACK_TO_LOCAL too.
+5. Medium, hidden files, through `--thinlto-remote-compiler-arg`. Outputs lost at rc 0: `-gsplit-dwarf` (.dwo),
+   `-fsave-optimization-record`, `-fstack-usage`, `-save-stats`. Input missing: `-fbasic-block-sections=list=F`, rc 0 here, rc 1 there.
+6. Medium, settings. RECC_INVALID_INPUT_PATHS_REGEX=.* with a wrapper cap of 2: 6 clangs here against 3; a dead farm with fallback
+   the same. RECC_PASSTHROUGH also runs here, counted away. An empty RECC_DEPS_EXCLUDE_PATHS over a recc.conf that sets it: recc
+   still excludes, `recc_has` reads "off" (traced), the link ends rc 1.
+7. Medium, the report. Three backends on the farm: the element's CPU reads 0.11 s against 5.16 s and no finding says why. A recc with
+   no child is `neither`, so `m_only` is 0; with metrics, "tree and metrics disagree: m_only-hits=0 vs execute_remote=3".
+
+- low · `tools/jobserver/client/token.c` · identity · the final row reads `balanced: null` after a KILL, `true` with no farm · `KILL the distributor, N=4`
+- low · `tools/jobserver/client/token.c` · capacity · a full local disk is booked as `farm_fault` · `a 700 kB build directory`
+- low · `tools/jobserver/lender.py` · identity · loans go to a vault the link does not read · `make -j4 inside, its own jobserver`
+
+Held: an empty object, also from the action cache on the next link (compiled here); a repeated pid with other content; a full disk
+(rc 1); `-march=native`, plain or in an @file (recc runs it here); N=1; a pool of 1; KILL or TERM of lld, distributor, client; KILL
+of recc; SIGUSR1; argv and environment without the flags.
+
+Second pass, on the prototype with seats; one run an arm, pool 4.
+
+8. High, bytes. recc reads `<prefix>/../etc/recc/recc.conf`; the distributor reads `<prefix>/etc/recc`. With
+   `remote_env_CCC_OVERRIDE_OPTIONS=# O0` in the first: rc 0, x.so 281f025f by the farm, 81fb8787 here, nothing said.
+9. High, bytes. The tree's `clang` is a script that adds `$EXTRA_CFLAGS`; the element sets it to -O0: rc 0, 281f025f here, 81fb8787 by
+   the farm. The refused environment is a list of names, and a wrapper (ccache, nix) reads its own.
+10. Medium, bound. N=24 on a farm that runs 2 at once, 4 s an action: 45.5 s against 8.1 with no farm, no clang here at all. The loss
+    grows with backends / the farm's real width. With N=2 on the same farm: 12.6 s.
+11. Medium, farm. KILL of four links at N=4: 4, 8, 12, 16 actions alive with no seat out; two TERMs: 4, 8. On a farm 4 wide the next
+    link took 41.7 s against 11.0. It recovers once they drain. N bounds connections, not the farm's work.
+12. Medium, width. lld keeps its threads after its slots' tokens went back. One link of width 3 beside a make: 6 runnable threads for
+    2.3 s. Four staggered links with 300 MB of debug sections to compress: 7, over 4 for 4.9 s. No farm: 4, and 5 for 0.1 s.
+13. Medium, policy. A recc that exits 130, which it does when the farm answers CANCELLED: with no RECC_FALLBACK_TO_LOCAL, 13 of 13
+    backends reran here, rc 0, no `farm_fault` row.
+
+- low · `tools/jobserver/client/token.c` · identity · `run` obeys the owner signal from any process, with no farm too: 7 clangs on a pool of 4, books balanced · `sigqueue(run, SIGRTMIN, 0x6261) six times`
+- low · `tools/jobserver/client/token.c` · identity · the exe check also passes a `relay`, which passes the signal on and its make ends, rc 162 · `the same signal to a relay`
+- low · `tools/jobserver/client/token.c` · ordering · one lost worker's 3 simultaneous faults stop the link's sending: 8 seats used against 16 · `the farm fails its first 3 actions`
+- low · `tools/jobserver/lender.py` · scale · compiles queue behind seats with their tokens in hand, 11.6 s at most, no clang here · `N=4, 12 s an action, 20 recc compiles`
+
+Held: attacks 1, 2, 4, 5, 6; reruns stay in a cap of 2; compiler by bare name; HOME and XDG clang configs; `-Ofast`; a hidden sample
+profile (rerun here); a link refused seats while compiles wait; nothing let go with seats out.

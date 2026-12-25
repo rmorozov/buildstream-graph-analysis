@@ -98,6 +98,19 @@ recorded schedule) each named a wrong direction, and on round 311's eight freede
 
 After: 200 random graphs, reuse in either run, 98 real slowdowns: no wrong direction, 67 fail the gate, 31 pass with what cannot be ruled out, none silent.
 
+With PR 540's gate, 1,800 random pairs whose changed elements came from the cache, on a machine that took 0.7 to 1.5 times as long, each read
+beside the same pair built in full:
+
+```text
+                           pairs   gate fails, reused   gate fails, built in full
+no effect (under 0.5%)       555            1                      7
+faster by over 2%            393            0                      2
+slower by over 2%            682          339                    673
+```
+
+What still fails wrongly is the order that several builders took, which a full build has too. Of the 341 slowdowns that only the full build failed, 2 passed
+without the warning, both of 3%.
+
 ## Out of Scope
 
 The lookup itself (`UX-3620`).
@@ -123,9 +136,9 @@ toy     180 s to 212 s, one answered, another 70 s slower
                                   regressed, exit 4             regressed, exit 4
 ```
 
-A comparison without such elements is what it was: 34 pairs, four of them real, in every format and with both gates, against the base: 0 of 204 differ.
+A comparison without such elements is what it was: 34 pairs, four of them real, in every format and with both gates, against main `c6c5adabb`: 0 of 204 differ.
 
-**Mutations**: 62, each red. Among them:
+**Mutations**: 65, each red. Among them:
 
 | mutation | red |
 |---|---|

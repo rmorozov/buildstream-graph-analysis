@@ -292,6 +292,16 @@ class TestTheComparison:
         assert document["verdict_kind"] == "regressed" and code == 4
         assert _row(document, "e0.bst")["delta_us"] == 3 * S and "reused" not in document
 
+    @pytest.mark.parametrize("took, code, says", [(60, 0, False), (90, 0, True), (150, 4, False)])
+    def test_a_changed_element_from_the_cache_on_a_slower_machine_is_no_change(self, compared, took, code, says):
+        """All at x1.5, and the changed `a` was a lookup of 3 s: only what the changed `b` took beyond that is the change's."""
+        times = {uid: round(us * 1.5) for uid, us in BASE.items()} | {"a.bst": 3 * S, "b.bst": took * S}
+        document, _, read, said = compared(times, {"a.bst": TOOK}, new=["a.bst", "b.bst"])
+        shift = document["shift_discount"]
+        assert (shift["ratio"], shift["rekeyed"]["n"]) == (pytest.approx(1.5), 1) and shift["judges_gate"]
+        assert document["verdict_kind"] == ("regressed" if code else "different_work") and read == code
+        assert ("cannot rule out a slowdown of up to 11%" in said.err) == says
+
     def test_the_machines_ratio_is_read_without_one_answered_in_part(self, compared):
         document, *_ = compared({**BASE, "a.bst": 37 * S}, {"a.bst": PARTLY}, new=["b.bst"])
         assert document["shift_discount"]["same_key_n"] == 10

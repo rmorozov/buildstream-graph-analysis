@@ -5,7 +5,7 @@ measured the owner's project first, and the owner chose to build.
 
 ```text
 closed        UX-3620 (`bga reuse`), UX-3621 (a capture and a comparison name what was reused)
-filed         none; UX-3622..UX-3639 unused
+filed         UX-3622; UX-3623..UX-3639 unused
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
@@ -32,10 +32,11 @@ builds `before`, `repeat` and `after`: [meson](https://github.com/rmorozov/build
 - **Breaker**, three passes: the design, the built code, the fixes. The second found that `--store` failed 7 builds of 10 (gRPC's fork handler); the third
   that an estimated total names wrong directions, which ended the second design of it.
 - **Verifier**: held both rows, on guards that could not fail and two false sentences.
-- **Mutations**: 100, all red.
-- **Codex**, four passes: a crashed rerun that kept the old entry, a warning on the wrong scale, runs reused in part inside the noise band,
+- **Mutations**: 103, all red.
+- **Codex**, five passes, the last without a find: a crashed rerun that kept the old entry, a warning on the wrong scale, runs reused in part inside the noise band,
   lookups read as the machine's speed, a class band that
   fell back to the 1% rule, a CI comment without the warning, and an efficiency gate that failed while it said that it was not applied; all fixed.
+- **Joined with PR 540's gate**: 1,800 random pairs whose changed elements came from the cache; the gate failed 1 of 555 without an effect, 7 where all was built.
 - **Filed**: `UX-3622`, a new element that was reused is read as built in no time.
 - **Not measured**: the owner's project, a cache shared by more than two machines, and what a year of review builds would save.
 

@@ -74,7 +74,8 @@ Round 298, BuildStream 2.8.2 and recc 1.4.7, a container of 4 vCPUs shared with 
 stand-in alike, four farm and recc guard files stay green (`193 passed`): nothing asked real recc.
 
 **The close.** `examples/19-recc-cache-only/farm.py` (moved), `check_shape_property.py farm-loans`, and a step in `bst-examples`.
-The CI run that shows it green on the runner is still to come. Five `stop` arms, each read by `farm-loans ... 24 4`, all `OK`
+On the CI runner (pull request 539, job 159884900601, 51 s for the step) it printed `OK farm-loans: lent=386 closed=386 paired=True
+actions=386 failed=326 most_in_use=24 compilers_here=4 width=4 n=24 final: balanced=True loans=0 extra=0`. Five `stop` arms here, all `OK`
 ([lines](../../audits/data/round-297-recc/farm/loans.txt)):
 
 | run | rc | lent = closed | farm actions | most in use | compilers here | final |

@@ -1,6 +1,6 @@
 # Round 308 - compiles go to the farm, and their tokens stay at work here
 
-Run on 2026-12-24 and 25 on `claude/project-thread-65p2b3`, base main `698d477bb`. Stage three of the recc design (rounds 287, 293, 297), as Ruslan
+Run on 2026-12-25 (begun the day before) on `claude/project-thread-65p2b3`, base main `698d477bb`. Stage three of the recc design (rounds 287, 293, 297), as Ruslan
 asked: single compiles, sent by recc to a farm.
 
 ```text

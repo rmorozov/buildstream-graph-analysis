@@ -1,6 +1,6 @@
 # UX-1933: a relay whose ledger write hits ENOSPC drops the build to width 1 and says nothing
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 209's breaker code pass on 12cced0a7 (pre-existing; head and base) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 209's breaker code pass on 12cced0a7 (pre-existing; head and base) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_a_ledger_that_refuses_rows_is_named_once.py`
 

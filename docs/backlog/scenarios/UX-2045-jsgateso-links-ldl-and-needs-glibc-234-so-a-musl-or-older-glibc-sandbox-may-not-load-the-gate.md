@@ -1,6 +1,6 @@
 # UX-2045: jsgate.so links -ldl and needs GLIBC_2.34, so a musl or older-glibc sandbox may not load the gate
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** round 213, lane B close brief | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** round 213, lane B close brief | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_the_gate_loads_and_answers_under_musl.py`, `tests/unit/test_a_prebuilt_preload_links_no_libc.py`
 

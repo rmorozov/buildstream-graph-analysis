@@ -1,6 +1,6 @@
 # UX-1849: a -j1 beside a MAKEFLAGS append is no pin
 
-**Priority:** High | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** the steward's breaker pass 3 on 1c80b198 (brk-c15 P1, /mnt/project-files/steward-breaker-2026-12-04/brk-c15/pass3/REPORT.md) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** High | **Status:** 🟢 Done | **Depends on:** — | **Found by:** the steward's breaker pass 3 on 1c80b198 (brk-c15 P1, /mnt/project-files/steward-breaker-2026-12-04/brk-c15/pass3/REPORT.md) | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_a_make_read_as_j1_runs_one_job.py`
 
@@ -75,6 +75,7 @@ The second pass, on the reworked form (`77dfd53e1`): no High, and the pin held o
 | 6 Medium | below the pin, `MAKEFLAGS='-j 1' make`, or a value holding a newline and `-j8`: serial in make | 1 | 4 | 1 |
 | 7 Medium | 120 KB of plain words before the auth, `make -j1`, dash / bash | 0.01 s / 0.02 s | 6.13 s / 13.35 s | 0.03 s / 0.10 s |
 | 8 Low | below the pin, `MAKEFLAGS=kj8 make`, `--jobs=8` | 8 | 8 | 4 |
+| 9 Medium, the verifier's | below the pin, `MAKEFLAGS=' nj4' make`: the auth stood before the letters | dry run | rc 2, `No rule to make target 'nj4'` | dry run |
 
 The five Lows left are in the round document. A width a Makefile sets below the pin still mints a pool (`UX-3662`), and a relayed make still splits such a value (`UX-3661`): both on the base.
 
@@ -107,7 +108,7 @@ rc 0 and the vault's 3 bytes back in every cell. The rc 2 was not in this row: `
 
 ```text
 $ python3 -m pytest -q -n 4 tests/unit/test_a_make_read_as_j1_runs_one_job.py
-86 passed
+95 passed
 ```
 
 **Mutations**
@@ -123,6 +124,9 @@ $ python3 -m pytest -q -n 4 tests/unit/test_a_make_read_as_j1_runs_one_job.py
 | a pair of backslashes read as one escape | 1 failed |
 | in the width: a newline splits / ` -- ` unread / the first word's bundle unread | 1 failed each |
 | each cut re-reads its head | 1 failed |
+| the auth in front of the letters / a leading blank kept | 1 failed each |
+| a pool that is gone named / a pool named under `off` / any first word dropped as an auth | 1 failed each |
+| in the width: `--old-file`'s value / `-j8 -j0` / `-j-1` | 1 failed each |
 | the serial test reads the first `-j`, not the last / does not read `BGA_PIN_AUTH` | 3 failed each |
 
 **What changes for a user:** make's own `-j1 forced in submake: resetting jobserver mode` is gone, since no pool is handed to it; the doctor's

@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** lane E's real exports, round 253, 2026-12-22 | **Serves:** R1, R5 | **Topic:** analysis | **Area:** bga | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_the_recommended_builders_ignore_element_names.py`
 
 ## Motivation
 
@@ -37,3 +37,25 @@ Choosing the better of two tied schedules.
 ## Acceptance Test
 
 A graph with tied priorities in the sweep recommends the same builders under every renaming; a heap keyed by name reddens it.
+
+## Outcome
+
+Round 312, 2026-12-25. `UX-2841` (`41783326a`) had fixed this one day after it was filed: both heaps break ties on the order the run started its
+tasks. This row adds the guard its Acceptance Test asks for, and no code.
+
+40 generated graphs of 7 elements with tied lengths, 8 renamings each, replayed at 1 to 7 builders: 0 moved. With the heaps keyed by name
+again, a search over such graphs found eight whose knee moves. The guard holds one of them, over all 720 renamings of its 6 elements:
+
+```text
+ties on start order    recommended_builders {2}
+ties on names          recommended_builders {2, 3, 4}
+```
+
+| mutation | reddened |
+|---|---|
+| the position is the name's rank, so both heaps are keyed by name | `test_every_renaming_recommends_the_same_builders`, `len({2, 3, 4})` |
+| the ready heap alone is keyed by name | the same |
+
+The finish heap alone, keyed by name, does not redden it: on this shape the order of two equal finishes changes nothing the ready heap does not put right.
+
+**Deviation from the Required Fix:** ties break on start order, not on the `graph.json` position; an export keeps both.

@@ -213,6 +213,10 @@ def _note_plane2(result, directory, path, native_report) -> None:
         result.plane2_absence, result.plane2_passed = None, path
 
 
+def _graph_uids(analyzer) -> list:
+    return [element.uid for element in getattr(getattr(analyzer, 'graph', None), 'elements', None) or []]
+
+
 def _attach_plane2_capacity(args: argparse.Namespace, analyzer, result) -> None:
     """UX-83: let Plane 1's capacity advice consult Plane 2, when Plane 2
     is in hand for the same run.
@@ -256,12 +260,16 @@ def _attach_plane2_capacity(args: argparse.Namespace, analyzer, result) -> None:
     from bga.correlate import compute_memory_envelope, summarize_plane2_capacity
 
     try:
-        with open(path, encoding='utf-8') as handle:
-            native_report = json.load(handle)
-    except (OSError, json.JSONDecodeError) as exc:
+        native_report = plane2_shape.read_report(path)
+    except (OSError, ValueError) as exc:
         print(
             f"Warning: --plane2 {as_typed(str(path))} could not be read ({exc}); continuing without it", file=sys.stderr
         )
+        return
+    other = plane2_shape.other_build(native_report, _graph_uids(analyzer))
+    if other:
+        result.plane2_absence = f"{other} It is not used here."
+        print(f"Warning: {as_typed(str(path))} is not used. {other}", file=sys.stderr)
         return
     _note_plane2(result, directory, path, native_report)
     context = getattr(analyzer, 'run_context', None)
@@ -886,14 +894,11 @@ def _resolve_admission_wait(args: argparse.Namespace) -> dict:
     if not path:
         return {}
     try:
-        with open(path, encoding='utf-8') as handle:
-            native_report = json.load(handle)
-    except (OSError, json.JSONDecodeError):
+        native_report = plane2_shape.read_report(path)
+    except (OSError, ValueError):
         return {}
     from .plane2 import jobserver_reductions
 
-    if not isinstance(native_report, dict):
-        return {}
     return jobserver_reductions(native_report)["jobserver_admission_wait_by_element"]
 
 
@@ -1433,10 +1438,12 @@ def _memory_envelope_delta(args: argparse.Namespace) -> dict:
             # single parse right here, on the machine that had just
             # finished the build.
             native_report = None
-            with open(plane2_path, encoding='utf-8') as handle:
-                native_report = json.load(handle)
-            run_context, _graph, _trace = load_all(Path(run_dir))
-        except (OSError, json.JSONDecodeError, ValueError) as exc:
+            native_report = plane2_shape.read_report(plane2_path)
+            run_context, graph, _trace = load_all(Path(run_dir))
+            other = plane2_shape.other_build(native_report, [element.uid for element in graph.elements])
+            if other:
+                raise ValueError(other)
+        except (OSError, ValueError) as exc:
             print(
                 f"Warning: --{label}-plane2 {plane2_path} could not be used ({exc}); "
                 "continuing without the memory note",
@@ -2648,6 +2655,12 @@ def _refuse_without_plane2(args: argparse.Namespace) -> int:
     return 2
 
 
+def _warn_other_build(path, native_report: dict, analyzer) -> None:
+    other = plane2_shape.other_build(native_report, _graph_uids(analyzer))
+    if other:
+        print(f"Warning: {as_typed(str(path))} joins nothing. {other}", file=sys.stderr)
+
+
 def cmd_correlate(args: argparse.Namespace) -> int:
     """Execute `bga correlate RUN NATIVE_REPORT` (UX-51) - joins a Plane
     1 analysis with a Plane 2 native trace report on element UID, the
@@ -2725,6 +2738,7 @@ def cmd_correlate(args: argparse.Namespace) -> int:
             cache_logs=cache_logs,
             dependencies=getattr(getattr(analyzer, 'graph', None), 'dependencies', None),
         )
+        _warn_other_build(args.native_report, native_report, analyzer)
         if args.format == 'json':
             # UX-215: stamped, so the document says what it is - the
             # same treatment the other four outputs have had since

@@ -3533,6 +3533,10 @@ def correlate(
     slots_rank = any(finding.get("id") == "slot-saving-ranking" for finding in analysis.get("findings") or [])
     plane2 = _plane2_view(native_report)
     declared = _declared_elements(analysis)
+    # UX-1999: another build's measurements say nothing here; its names stay below, as undeclared.
+    other = plane2_shape.other_build(native_report, declared)
+    if other:
+        native_report = {}
 
     # UX-104: the multiplication the per-element memory row used to hand
     # to the reader ("multiply by however many elements build
@@ -3634,7 +3638,7 @@ def correlate(
     ranked_savings = {e.potential_saving_us for e in joined if e.potential_saving_us > 0}
     ranking_degenerate = len(ranked_savings) == 1 and sum(1 for e in joined if e.potential_saving_us > 0) > 1
 
-    covered = [e for e in joined if e.cores_busy is not None]
+    covered = [e for e in joined if e.cores_busy is not None and e.declared]
     plane1_only = [e.element for e in joined if e.cores_busy is None and e.potential_saving_us > 0]
 
     # UX-56: Plane 2 tags processes with an element name derived from
@@ -3654,7 +3658,7 @@ def correlate(
     nothing_rebuilt = native_report.get("process_count") == 0 and not any(
         t.task_key.task_kind == TaskKind.BUILD for t in (tasks or [])
     )
-    attribution_unreliable = None
+    attribution_unreliable = other
     if attribution.get("reliable") is False:
         attribution_unreliable = (
             "nothing was rebuilt, so there is nothing to join" if nothing_rebuilt else attribution.get("note")
@@ -3849,6 +3853,10 @@ def format_correlation(result: dict) -> str:
         lines.append("")
     # UX-56: said before the join, because it invalidates it.
     if result.get("attribution_unreliable"):
+        if result["attribution_unreliable"].startswith(plane2_shape.OTHER_BUILD):
+            lines += ["NO USABLE JOIN: the report is not this run's.", f"  {result['attribution_unreliable']}"]
+            lines += ["  Nothing is recommended from this pair of artifacts.", "=" * 60]
+            return "\n".join(lines)
         lines.append("NO USABLE JOIN: Plane 2's element attribution is unreliable.")
         lines.append(f"  {result['attribution_unreliable']}")
         lines.append("")

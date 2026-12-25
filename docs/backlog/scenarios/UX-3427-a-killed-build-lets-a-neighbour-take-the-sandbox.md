@@ -1,6 +1,6 @@
 # UX-3427: in a build that was killed, a neighbour with the same commands takes the sandbox
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Found by:** the breaker on UX-3426, 2026-12-24 | **Serves:** R1, R2 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Found by:** the breaker on UX-3426, 2026-12-24 | **Serves:** R1, R2 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_killed_builds_sandbox_is_not_its_neighbours.py`
 
@@ -29,8 +29,8 @@ is `settled` too, and holds only sandboxes of its own commands; without this, 11
 `Mutation:` drop the open element; end it at its last closed step; read a log cut inside a block as settled; drop `with_open`
 `Class:` product
 `Invariant:` a sandbox is named after an element only when every other element that was building beside it is known not to have run its commands
-`Proof:` 36 real captures' finished builds give the same spans; three real captures stopped at 59 instants each name no sandbox wrongly. The names they keep are an upper bound: a kill inside a
-block's own lines, which the cut captures do not have, makes that element's sandbox ambiguous
+`Proof:` 36 real captures' finished builds give the same spans; three real captures stopped at 59 instants each name no sandbox wrongly.
+The names they keep are an upper bound: a kill inside a block's own lines, which the cut captures do not have, makes that element's sandbox ambiguous
 
 ## Attacks
 
@@ -55,3 +55,24 @@ The allowances themselves (UX-3426).
 ## Acceptance Test
 
 The input above is ambiguous; dropping the open element from the holders reddens it.
+
+## Outcome
+
+Closed in round 310, 2026-12-25. Reading: `docs/audits/data/round-310/who_owns_it.py CAPTURE...` over real captures with every sandbox named, cut at 59
+instants each, the shims' digests kept, main then this row:
+
+```text
+783dba2b-cold          named 3578 -> 3692 of 3692, wrongly 0 -> 0
+615ab47f-cold          named 3606 -> 3710 of 3710, wrongly 0 -> 0
+54c4b504-incremental   named  990 -> 1113 of 1113, wrongly 0 -> 0
+```
+
+The finished builds in 36 real logs give the same 1553 spans on both. The input above is ambiguous.
+
+17 mutations of the span and log rules, each red, over a baseline that is green: the open element dropped; any closing line ends the build; a failure's text
+ends nothing; a new try keeps the last one's steps; a step named like a log is a try; a log cut inside its block, lost, or never read is settled; no open log
+is; the caller does not ask; the start of its last step only; ended elements settled; a crash ends nothing, or keeps the last closed step's end, or counts in
+a printed log; an indented line is the build's own; the first of two like steps.
+
+Deviation: "holds every sandbox after its start" alone lost 6 to 23% of right names, so an open element whose log was read is asked for its commands.
+Lows left are in the round document.

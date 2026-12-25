@@ -1,6 +1,6 @@
 # UX-3430: a sandbox nothing names leaves its element's dependencies "never read"
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-3088`'s breaker, round 299, 2026-12-24, pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `UX-3088`'s breaker, round 299, 2026-12-24, pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_an_element_that_may_own_a_nameless_sandbox_is_not_judged.py`
 
@@ -66,3 +66,21 @@ Naming more sandboxes.
 ## Acceptance Test
 
 The capture above lists a.bst as uncovered and proposes no dependency; with the second sandbox named it is judged. Asking only the reused pids reddens it.
+
+## Outcome
+
+Closed in round 310, 2026-12-25. Measured first, as asked: a whole real capture withholds no element; one log or digest lost withholds 0 to 6 at the median
+and 30 at most of 103, and the true owner is always among them (`docs/audits/data/round-310/who_owns_it.py`). The capture above, main then this row:
+
+```text
+never read   a.bst, c.bst       -> none
+uncovered    none               -> a.bst, b.bst, c.bst
+```
+
+21 mutations, each red: the reused pids only; any tag a name, or none; every element doubted, or none, when no log holds the commands; whole logs not asked;
+the tail of a name taken for a name, or any tail; a spelled tag ignored, or an unlisted one any element's, or nameless; coverage not told, or partial taken
+for whole; a sandbox with no `--dir` withholds all, is whole when cut short, or is asked with a reused pid; what it opened not asked; no tag, or every tag,
+trusted without Plane 1; the reused pid always the reason, or when one has it.
+
+Deviation: a pinned cell of `UX-3088` named one owner when no log held the commands. That picked a wrong one when a row was lost, and is now every element
+that was building. Filed: `UX-3580`, `UX-3581`, `UX-3582`.

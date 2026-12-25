@@ -1,6 +1,6 @@
 # UX-3431: a sandbox that left no trace record leaves its tokens to another element
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-3088`'s breaker, round 299, 2026-12-24, pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `UX-3088`'s breaker, round 299, 2026-12-24, pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_an_element_left_out_for_a_shared_pid_is_listed.py`
 
@@ -55,3 +55,16 @@ Splitting one name's tokens between its sandboxes.
 
 The capture above credits no element and counts five unmapped acquires; with both sandboxes traced under their own names each is credited. Counting only traced
 sandboxes reddens it.
+
+## Outcome
+
+Closed in round 310, 2026-12-25. Two sandboxes under one root with a pid each, five acquires, main then this row:
+
+```text
+one traced    2 credited to the traced one, 0 unmapped, 3 lost   -> 0 credited, 5 unmapped
+both traced   0 credited, 5 unmapped                             -> the same
+```
+
+4 mutations, each red: traced sandboxes counted alone; an untraced name credited to itself; no fallback to the shim's spelling; any tagged name withheld.
+
+Deviation: none.

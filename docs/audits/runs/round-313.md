@@ -8,3 +8,4 @@
 | 313 | verifier | opus-5-6 | UX-1849, UX-1933, UX-2045 | 113k | 22 | 10.7 m | $1.07 | PASS on two, HOLD on UX-1849 (a leading blank); fixed | found only against real makes |
 | 313 | guard-auditor | sonnet-5-6 | UX-1849, UX-1933, UX-2045 | 64k | 14 | 1.9 m | $0.26 | one fixture staged with no lock; fixed | - |
 | 313 | session | opus-5-6 | UX-1849, UX-1933, UX-2045 | 825k | 163 | 104.5 m | $14.37 | designed, built, measured, closed | the wide test run under four cores, 16 min |
+| 313 | breaker | opus-5-6 | UX-1933, the fix of Codex's finding | 77k | 20 | 9 m | $0.95 | no High; one Medium and three Lows fixed, UX-3668 filed | fixtures outside the tree need two paths |

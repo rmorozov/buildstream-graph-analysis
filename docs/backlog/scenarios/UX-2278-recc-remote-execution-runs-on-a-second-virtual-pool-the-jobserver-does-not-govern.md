@@ -1,6 +1,6 @@
 # UX-2278: nothing in CI runs a compile on a farm, so a recc, casd or BuildStream bump can stop the lending unseen
 
-**Priority:** Low | **Status:** 🔴 Not Started | **Depends on:** UX-3182 | **Found by:** Ruslan, 2026-12-18 (the scenario lab, UX-2270's route, deferred) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
+**Priority:** Low | **Status:** 🟢 Done | **Depends on:** UX-3182 | **Found by:** Ruslan, 2026-12-18 (the scenario lab, UX-2270's route, deferred) | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** mechanical | **Reading:** container
 
 **Guard:** `tests/unit/test_the_new_jobserver_shapes_hold_their_property.py`
 

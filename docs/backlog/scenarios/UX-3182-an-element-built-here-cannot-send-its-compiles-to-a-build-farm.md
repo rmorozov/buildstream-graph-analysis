@@ -1,6 +1,6 @@
 # UX-3182: an element built here cannot send its compiles to a build farm
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-2218`'s reading, round 282, 2026-12-23 | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `UX-2218`'s reading, round 282, 2026-12-23 | **Serves:** R4, R5 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
 **Guard:** `tests/unit/test_a_compile_on_the_farm_lends_its_token.py`, `tests/unit/test_a_farm_is_used_only_where_one_is_configured.py`
 
@@ -63,8 +63,8 @@ row, and nothing passes through the pool. A farm token is free from the hand-bac
 Forgiving (B): the controller counts the ticks that find the pool empty while a loan waits; any payment of a waiting loan sets the count to 0, and
 nothing else does. At the bound it closes the oldest one with a `forgiven` row and books one token more than its pool (`extra`); the next token it
 finds unread with nobody waiting is taken back, one a tick, before any other move. The bound is 2 ticks, then 16 with an `extra` out, on a calm host
-(fewer cores busy than the pool's jobs fill or the host has but one, room in memory for one more job); else 16, doubled by each `extra` out, so
-compiles here that hold every token for minutes add few. The state is
+(fewer cores busy than the pool's jobs fill or the host has but one, room in memory for one more job); else 16, doubled by each `extra` out (twice at
+most while so few are busy), so compiles here that hold every token for minutes add few. The state is
 read at the bound alone, so it lengthens a wait and never forbids or restarts it: a deadlock always ends, and a pool that pays lets nobody go.
 This unlocks clients that hold tokens while they wait for one, and it needs no count of who is alive. Its price: work
 that sleeps can pass the width (5 of 4 where the farm stops under 28 compiles), and so can what killed clients lent to a make that lives.
@@ -263,7 +263,7 @@ failures already in the cache, read with the flag                               
 a plugin that goes on after its command's `exit 1`                                                             cached, built, as without
 ```
 
-The forgiving rule was redesigned after the breaker's four passes: it let everyone go at once, then was forbidden under pressure and paid the dead
+The forgiving rule was redesigned after the breaker's passes: it let everyone go at once, then was forbidden under pressure and paid the dead
 from the living, then was forbidden on a busy host, then let one more go every 16 s beside long compiles. After the last one the session
 redesigned the wait itself (`UX-1905`) and measured it below. A farm that stops under 28 compiles, most compilers here on a pool of 4
 ([lines](../../audits/data/round-297-recc/farm/forgive.txt)): 5, 5 with 8 farm tokens, 3 under memory pressure; one let go in each.
@@ -272,7 +272,7 @@ Real ninja and make, a stand-in recc, seconds ([lines](../../audits/data/round-2
 ```text
                                                               the rule before     this one            nothing lent
 2, 4, 8 ninjas, a calm host                                   38.7, 165.9, 2.2    10.7, 25.7, 2.2     4.7, 3.9, 3.7
-2, 4, 8 ninjas, memory pressure all along                     106.1, 137.6, 137.2 126.1, 253.7, 173.5 4.7, 3.9, 3.7
+2, 4, 8 ninjas, memory pressure all along                     106.1, 137.6, 137.2 62.0, 77.5, 77.2    4.7, 3.9, 3.7
 3 ninjas beside 3 processes that burn CPU                     300 s: no end       125.7               4.3
 a make beside a KILLed one; 11.6 with pressure from then on                       13.0, 6.6, 3.5      43.7, 43.7
   the pool of 3 after it                                                          0, 1, 3             1, 1
@@ -280,21 +280,21 @@ a make beside a KILLed one; 11.6 with pressure from then on                     
 an hour of 30 to 120 s compiles here, most at once (hold.txt)  6; 120 at 64 ticks  11
 ```
 
-The prices: a ninja before 1.13 waits for the bound, minutes on a strained host; and what the dead lent lives on, since no one may take it from a survivor.
+The prices: a ninja before 1.13 waits for the bound, a minute or two on a strained host; and what the dead lent lives on, since no one may take it from a survivor.
 
 Off ([commands 2](../../audits/data/round-297-recc/farm/commands.txt), [read](../../audits/data/round-297-recc/farm/off.txt)): one real build of this
 tree with no flag, and one with the flag and only an action cache, against main at `6f3dd45ff`, without the lane. The same exit, 256 variables of
 bst's environment, 42 lines of the sandbox's environment, `PATH` and shared directory, 373 key paths of the report, kinds and keys of the ledger's
 rows, 29 objects hashed and most threads. The one difference is the line that says the flag does nothing.
 
-Mutations: 79, each on a copy, 79 red ([lines](../../audits/data/round-297-recc/farm/mutations.txt)): the Decision's nine, and
+Mutations: 80, each on a copy, 80 red ([lines](../../audits/data/round-297-recc/farm/mutations.txt)): the Decision's nine, and
 
 ```text
-nothing forgiven 11; a busy or unread host forbids 10; memory forbids 10; unread ticks do not count 7; a strained host waits as a calm one 16
-the wait stops doubling 5; a narrow pool's own jobs read as calm 1; one core is never calm 1; a payment does not set the count to 0 10; a client that left counts as one 1; ticks count beside an unread token 1
-a loan for a client that left 1; a loan whose row was refused 1; a token the vault refused stays lent 1; the socket seen before it listens 1
+nothing forgiven 13; a busy or unread host forbids 11; memory forbids 11; unread ticks do not count 7; a strained host waits as a calm one 17
+the wait stops doubling 5, doubles for ever on an idle host 1; a narrow pool's own jobs read as calm 1; a payment does not set the count to 0 11
+one core is never calm 1; a client that left counts as a payment 1; ticks count beside an unread token 1; a loan for a client that left 1, for a refused row 1
 gone: collected from a survivor 5, beside loans out 2, never 7; left out of the books 41, out of the surplus 11; a client that left waits on 16
-the consent FIFO in the sandbox's directory 1; its name left to bst 1; bst's record not wrapped 3; a cached failure raises as read 9
+the consent FIFO in the sandbox's directory 1; its name left to bst 1; bst's record not wrapped 3; a cached failure raises as read 9; a refused token stays lent 1
 ```
 
 Where the code is not the Decision's letter: the lender has no socket and no thread before the consent byte, where the Decision had it answer "no

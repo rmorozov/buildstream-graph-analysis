@@ -409,11 +409,12 @@ def test_a_client_that_left_waits_for_nothing(tmp_path, handed):
 
 
 #: what the host reads: busy cores, its cores, no memory; and the ticks until each of four clients is let go
-CALM, STRAINED = [2, 16, 16, 16], [16, 32, 64, 128]
+CALM, SCARCE, STRAINED = [2, 16, 16, 16], [16, 32, 64, 64], [16, 32, 64, 128]
 STATES = {
     "calm": (0.0, 4, False, CALM),
     "calm, one core": (0.5, 1, False, CALM),
-    "scarce": (0.0, 4, True, STRAINED),
+    "scarce": (0.0, 4, True, SCARCE),
+    "scarce and busy": (3.0, 4, True, STRAINED),
     "busy": (3.0, 4, False, STRAINED),
     "busy, a pool of 3 on 64 cores": (3.0, 64, False, STRAINED),
     "calm, a pool of 3 on 64 cores": (2.9, 64, False, CALM),

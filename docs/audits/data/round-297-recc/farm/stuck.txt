@@ -1,11 +1,11 @@
 == this tree
 ninja2 {"s": 10.7, "compiles here": 4, "then": {"vault": 6, "pool": 3, "loans": 0, "extra": 3, "gone": 0}, "let go": 3}
-ninja2-psi {"s": 126.1, "compiles here": 2, "then": {"vault": 5, "pool": 0, "loans": 0, "extra": 5, "gone": 0}, "let go": 5}
+ninja2-psi {"s": 62.0, "compiles here": 2, "then": {"vault": 5, "pool": 0, "loans": 0, "extra": 5, "gone": 0}, "let go": 5}
 ninja4 {"s": 25.7, "compiles here": 4, "then": {"vault": 10, "pool": 3, "loans": 0, "extra": 7, "gone": 0}, "let go": 7}
-ninja4-psi {"s": 253.7, "compiles here": 5, "then": {"vault": 6, "pool": 0, "loans": 0, "extra": 6, "gone": 0}, "let go": 6}
+ninja4-psi {"s": 77.5, "compiles here": 5, "then": {"vault": 6, "pool": 0, "loans": 0, "extra": 6, "gone": 0}, "let go": 6}
 ninja8 {"s": 2.2, "compiles here": 5, "then": {"vault": 3, "pool": 3, "loans": 0, "extra": 0, "gone": 0}, "let go": 1}
 ninja3-burn {"s": 125.7, "compiles here": 4, "then": {"vault": 8, "pool": 3, "loans": 0, "extra": 5, "gone": 0}, "let go": 5}
-ninja8-psi {"s": 173.5, "compiles here": 3, "then": {"vault": 5, "pool": 0, "loans": 0, "extra": 5, "gone": 0}, "let go": 7}
+ninja8-psi {"s": 77.2, "compiles here": 3, "then": {"vault": 5, "pool": 0, "loans": 0, "extra": 5, "gone": 0}, "let go": 6}
 makes {"kept s": 13.0, "compiles here": 5, "then": {"vault": 0, "pool": 3, "loans": 0, "extra": 0, "gone": 14}, "a make of 60 after it, s": 7.1, "let go": 0}
 makes-off {"kept s": 43.7, "compiles here": 2, "then": {"vault": 1, "pool": 3, "loans": 0, "extra": 0, "gone": 0}, "a make of 60 after it, s": 18.3, "let go": 0}
 clients {"ended": 12, "kept s": 2.1, "compiles here": 17, "then": {"vault": 3, "pool": 3, "loans": 0, "extra": 0, "gone": 0}, "a make of 60 after it, s": 2.1, "let go": 0}

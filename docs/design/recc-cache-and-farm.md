@@ -101,7 +101,7 @@ The Decision is in [`UX-3182`](../backlog/scenarios/UX-3182-an-element-built-her
 
 An element for another CPU cannot build here, so it alone still goes to the farm whole, and the capture names it. Ninja before 1.13 gains no
 width, and where it keeps every token until it exits its last compiles wait to be let go one by one: two ninjas took 11 s against 5
-with nothing lent, and 2 min where memory was short ([read](../audits/data/round-297-recc/farm/stuck.txt)). With such a ninja leave the flag off. How to switch it on: [the
+with nothing lent, and a minute where memory was short ([read](../audits/data/round-297-recc/farm/stuck.txt)). With such a ninja leave the flag off. How to switch it on: [the
 jobserver guide](../guides/jobserver.md#compiles-on-a-farm).
 
 Built, under a real BuildStream, bga's own pool of 4 slots and a stand-in farm that adds 1 s to each action

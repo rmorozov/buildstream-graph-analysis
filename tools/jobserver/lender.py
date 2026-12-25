@@ -33,7 +33,7 @@ POLL_MS = 100
 MESSAGE_MAX = 4096
 #: ticks with no loan paid before one is let go: the first, and each with an `extra` out, one more job than the pool's width
 CALM_TICKS = (2, 16)
-STRAINED_TICKS = 16  # doubled by each `extra` out: compiles that hold every token for long then add few
+STRAINED_TICKS = 16  # doubled by each `extra` out, twice at most on an idle host with no memory to spare
 
 
 class Loan:
@@ -100,8 +100,10 @@ class Lender:
             if self._back and unread == 0:
                 self._unpaid += 1
                 works = max(1, min(capacity - 1, pool))  # as many busy cores as when the pool's own jobs run
-                calm = busy_cores is not None and busy_cores < works and self._unpaid >= CALM_TICKS[self.extra > 0]
-                if self._unpaid >= STRAINED_TICKS << self.extra or (calm and not scarce()):
+                idle = busy_cores is not None and busy_cores < works  # so nothing here will pay
+                strained = STRAINED_TICKS << (min(self.extra, 2) if idle else self.extra)
+                calm = idle and self._unpaid >= CALM_TICKS[self.extra > 0]
+                if self._unpaid >= strained or (calm and not scarce()):
                     self.extra += 1
                     self._finish(self._back[0], {"event": "forgiven"})
 

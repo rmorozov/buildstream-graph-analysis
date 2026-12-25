@@ -283,7 +283,7 @@ muts = [
     (
         "nothing forgiven",
         L,
-        sub("                if self._unpaid >= STRAINED", "                if False and self._unpaid >= STRAINED"),
+        sub("                if self._unpaid >= strained", "                if False and self._unpaid >= strained"),
     ),
     (
         "a busy or unread host forbids",
@@ -297,7 +297,7 @@ muts = [
         "memory that binds forbids",
         L,
         sub(
-            "if self._unpaid >= STRAINED_TICKS << self.extra or (calm and not scarce()):",
+            "if self._unpaid >= strained or (calm and not scarce()):",
             "if calm and not scarce():",
         ),
     ),
@@ -310,9 +310,18 @@ muts = [
     ("ticks count beside an unread token", L, sub("if self._back and unread == 0:", "if self._back:")),
     ("let go after one tick", L, sub("CALM_TICKS = (2, 16)", "CALM_TICKS = (1, 16)")),
     ("each let go as soon as the first, calm", L, sub("CALM_TICKS = (2, 16)", "CALM_TICKS = (2, 2)")),
-    ("each let go as soon as the first, strained", L, sub("STRAINED_TICKS << self.extra", "STRAINED_TICKS")),
+    (
+        "each let go as soon as the first, strained",
+        L,
+        sub("STRAINED_TICKS << (min(self.extra, 2) if idle else self.extra)", "STRAINED_TICKS"),
+    ),
     ("a pool narrower than the host is calm while its jobs run", L, sub("min(capacity - 1, pool)", "capacity - 1")),
-    ("the wait stops doubling", L, sub("STRAINED_TICKS << self.extra", "STRAINED_TICKS << min(self.extra, 2)")),
+    ("the wait stops doubling", L, sub("if idle else self.extra)", "if idle else min(self.extra, 2))")),
+    (
+        "an idle host with no memory waits as a busy one",
+        L,
+        sub("(min(self.extra, 2) if idle else self.extra)", "self.extra"),
+    ),
     (
         "a loan for a client that has left",
         L,

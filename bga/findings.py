@@ -4042,6 +4042,13 @@ def _first_fix_reason(uid: str, worth: Optional[int], where: str, edges_first: O
     return f"{said}: worth {figure} on the graph as built — {tail}" if figure else f"{said}: {tail}"
 
 
+def _pool_steps(result: AnalysisResult, run_dir: str, instance: dict) -> list[dict]:
+    from .correlate import _plane2_view
+    from .next_steps import pool_steps
+
+    return pool_steps(result, _plane2_view(getattr(result, 'plane2_report', None) or {}), run_dir, instance)
+
+
 def _leading(lead: Optional[dict], steps: list[dict]) -> list[dict]:
     """`lead` first; a later step of the same command goes, its finding being printed above."""
     return [lead, *(step for step in steps if step['argv'] != lead['argv'])] if lead else steps
@@ -4150,6 +4157,8 @@ def compute_next_steps(result: AnalysisResult, headline: Optional[dict] = None) 
                 'follows_from': 'below-granted-width',
             }
         )
+
+    steps.extend(_pool_steps(result, run_dir, instance))
 
     builders_fix = capacity_bound and any(f['argv'] == ('sweep',) for f in _capacity_fixes(result))
     if headline.get('diagnosis') == DIAGNOSIS_SCHEDULER_BOUND or (builders_fix and not opening):

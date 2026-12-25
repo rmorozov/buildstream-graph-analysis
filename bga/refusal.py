@@ -18,6 +18,9 @@ from .tools_dispatch import TOOL_ALIASES, _import_tool
 CODES = {code: name.replace(" ", "_") for name, code in EXIT_CODES.items() if code}
 
 
+#: The formats that put a document on stdout.
+JSON = ("json", "json-brief")
+
 #: What argparse prints for a usage error, which it exits 1 or 2 with by command.
 _USAGE = re.compile(r"^usage: .*^bga[^\n]*: error: ", re.M | re.S)
 
@@ -32,8 +35,8 @@ def asked(argv: list) -> bool:
     if any(_spells(word, "--output") or re.match(r"-o", word) for word in words):
         return False
     wanted = any(
-        (_spells(word, "--format") or re.fullmatch(r"-[A-Za-z]*f(=?json)?", word))
-        and (word.endswith("json") or ("=" not in word and value == "json"))
+        (_spells(word, "--format") or re.fullmatch(r"-[A-Za-z]*f(=?json(-brief)?)?", word))
+        and (word.endswith(JSON) or ("=" not in word and value in JSON))
         for word, value in zip(words, [*words[1:], ""])
     )
     return wanted and not _runs_a_command(argv)

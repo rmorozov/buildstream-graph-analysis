@@ -7,7 +7,7 @@
 - **What should I fix first, and what is it actually worth?** — ranked by how much the build would really lose if that element were free, which on a dense graph is a very different number from how big it is.
 - **And then what?** — the next few fixes, what the build drops to after each, and whether their savings add — projected from the capture you already have (`bga whatif`), instead of costing you another full build per finding.
 
-It works in three planes — one build's element schedule, the processes inside a single element's sandbox, and the per-element logs BuildStream already wrote for every build on your machine. What each one sees and costs is the table in [`docs/README.md`](docs/README.md#three-planes). **New here?** Install, then run the two commands under [Use it on your real project](#use-it-on-your-real-project); [`docs/guides/real-project.md`](docs/guides/real-project.md) is the same path at length, with real output at every step.
+It works in three planes — one build's element schedule, the processes inside a single element's sandbox, and the per-element logs BuildStream already wrote for every build on your machine. What each one sees and costs is the table in [`docs/README.md`](docs/README.md#three-planes). **New here?** Install, then run the two commands under [Use it on your real project](#use-it-on-your-real-project); [`docs/guides/real-project.md`](docs/guides/real-project.md) is the same path at length, with real output at every step. A coding agent on your project finds its way with the block in [`AGENTS.md`](AGENTS.md#using-bga).
 
 ## Install
 

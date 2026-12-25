@@ -103,6 +103,8 @@ class TestJsonThatCannotAnswer:
         [
             (["analyze", "r", "--format", "json"], True),
             (["analyze", "r", "--format=json"], True),
+            (["analyze", "r", "--format", "json-brief"], True),
+            (["analyze", "r", "-fjson-brief"], True),
             (["cache-logs", "r", "-f", "json"], True),
             (["analyze", "r", "-df", "json"], True),
             (["analyze", "r", "-qfjson"], True),

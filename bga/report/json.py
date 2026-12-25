@@ -210,6 +210,10 @@ def _binary_rows(binary_cost):
 # only the boundary between sections is now a function call.
 
 
+#: UX-3705: `section` of `--format json-brief`: the header, headline, findings, floors, next steps, confidence and violations.
+BRIEF = 'brief'
+
+
 def _add_header(data, result, section, by_kind):
     data['run_id'] = result.run_id
     data['total_duration_us'] = result.total_duration_us
@@ -234,7 +238,7 @@ def _add_findings(data, result, section, by_kind):
     # `bga/report/text.py`. This is the same list the text report
     # renders, so the two cannot disagree. Additive: no existing key
     # changes meaning or moves.
-    if section is not None:
+    if section not in (None, BRIEF):
         return
     findings = compute_findings(result)
     if findings:
@@ -252,7 +256,7 @@ def _add_findings(data, result, section, by_kind):
     # severity ranking of its own. Only readers this run has
     # something for - a report with no capacity numbers offers no
     # capacity reader. After the headline because it defers to it.
-    if findings:
+    if findings and section is None:
         readers = reader_index(findings, data['headline'])
         if readers:
             data['readers'] = readers
@@ -267,12 +271,15 @@ def _add_findings(data, result, section, by_kind):
     # JavaScript, so the only honest way to have *one* renderer
     # across that boundary is to publish the string and have the
     # page copy it rather than word it.
+    if section == BRIEF:
+        data['findings'] = findings or []
+        return
     for finding in findings or []:
         finding['copy_text'] = finding_copy_text(finding, result, data['next_steps'])
 
 
 def _add_floors(data, result, section, by_kind):
-    if section in (None, 'floors', 'replay'):
+    if section in (None, 'floors', 'replay', BRIEF):
         data['floors'] = result.floors
 
 
@@ -441,12 +448,12 @@ def _add_utilisation(data, result, section, by_kind):
 
 
 def _add_confidence(data, result, section, by_kind):
-    if section is None and hasattr(result, 'confidence') and result.confidence:
+    if section in (None, BRIEF) and hasattr(result, 'confidence') and result.confidence:
         data['confidence'] = result.confidence
 
 
 def _add_violations(data, result, section, by_kind):
-    if section is None and hasattr(result, 'violations'):
+    if section in (None, BRIEF) and hasattr(result, 'violations'):
         # Always include, even when empty - an empty list means "checked,
         # none found", which is different from the key being absent.
         # UX-1253: plus the verdicts that contradict each other, a copy so

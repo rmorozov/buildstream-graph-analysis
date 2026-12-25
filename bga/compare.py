@@ -328,6 +328,8 @@ class ComparisonResult:
     baseline_band_skipped_for_host: Optional[dict] = None
     # `UX-3621`: baseline runs left out of the band, because an action cache answered elements there.
     baseline_band_skipped_for_reuse: int = 0
+    #: The two runs as loaded, for the next step after the verdict (UX-3706); not published.
+    sides: Optional[tuple] = field(default=None, repr=False, compare=False)
     # UX-79: what this change added, removed or moved, and how much of
     # the added work landed on the critical path. The whole-build gate is
     # an average and dilutes with project size; these two are marginal.
@@ -2091,6 +2093,7 @@ def _attach_tasks(result, analyzer) -> None:
     """What `compare` reads of the tasks: the elements built, and the schedule as recorded."""
     tasks = getattr(analyzer, 'normalized_tasks', None)
     vars(result)['built_elements'] = built_elements(tasks)
+    vars(result)['analyzer'] = analyzer
     vars(result)['recorded'] = (tasks, compute_default_capacities(analyzer.run_context)) if tasks else None
 
 
@@ -2313,6 +2316,7 @@ def compare_runs(
         settings=_settings_withhold(baseline_dir, candidate_dir),
     )
     comparison.baseline_band_skipped_for_reuse += left_out
+    comparison.sides = (baseline_result.analyzer, candidate_result.analyzer)
     if comparison.verdict_kind != 'not_comparable':
         comparison.findings_diff = findings_diff(baseline_result, candidate_result, baseline_dir, baseline_runs)
     return comparison

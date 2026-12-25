@@ -12,11 +12,12 @@ import shlex
 import shutil
 import subprocess
 import sys
+import types
 
 import pytest
 
-from bga import cli, edge_whatif, next_steps, schemas
-from bga.analyzer import BuildEfficiencyAnalyzer
+from bga import cli, edge_whatif, next_steps, producer, schemas
+from bga.analyzer import BuildEfficiencyAnalyzer, _run_instance
 from bga.correlate import format_correlation
 from tools import bga_snapshot
 
@@ -141,6 +142,255 @@ class TestAnalyzeAlreadyPrintsOne:
         monkeypatch.chdir(run.parents[3])
         commands = _printed_and_run(capsys, ["analyze", str(run)])
         assert any(argv[1] == "snapshot" for argv in commands), commands
+
+
+def _full_width(run, jobs=2, busy=1.9, waited_us=0, used=None, pinned=False):
+    """`core.bst` keeps `busy` of its `jobs` jobs busy; every other element is granted `jobs` too."""
+    graph = json.loads((run / "graph.json").read_text(encoding="utf-8"))
+    for element in graph["elements"]:
+        one = pinned and element["uid"] == "core.bst"
+        element.update(max_jobs=1 if one else jobs, notparallel=one)
+    (run / "graph.json").write_text(json.dumps(graph), encoding="utf-8")
+    _context(run, native_max_jobs=jobs, host_cpu_count=4)
+    path = run.parent / "plane2.json"
+    report = json.loads(path.read_text(encoding="utf-8"))
+    core = report["cpu_time"]["per_element"]["core.bst"]
+    core["cpu_per_wall_second"] = busy
+    if used is not None:
+        core["cpu_us"] = int(used * report["wall_span_s"] * 1e6)
+    asked = next(row for row in report["per_element_parallelism"] if row["element"] == "core.bst")
+    asked.update(requested_jobs=jobs, findings=[])
+    core.update(runq_us=waited_us, runq_cpu_us=1_000_000, runq_measured=9, runq_unmeasured=0)
+    path.write_text(json.dumps(report), encoding="utf-8")
+
+
+BOUND = dict(element="core.bst", peak_bytes=8e9, pool_size=4, host_memory_bytes=16e9, reserve_jobs=1, fit_jobs=1)
+
+
+class TestAnalyzeTriesThePool:
+    """UX-3706: only where a chain element fills its jobs, cores were idle, and the `Builders:` line proposes `auto`."""
+
+    def _asked(self, tmp_path, monkeypatch, capsys, **measured):
+        run = _store(tmp_path)
+        _full_width(run, **measured)
+        monkeypatch.chdir(run.parents[3])
+        return _printed_and_run(capsys, ["analyze", "@last"])
+
+    def test_idle_cores_beside_a_full_element(self, tmp_path, monkeypatch, capsys):
+        commands = self._asked(tmp_path, monkeypatch, capsys)
+        assert ["bga", "snapshot", "--fresh-cache", "--jobserver", "auto"] in [argv[:5] for argv in commands], commands
+        # The block's own `compare` follows the capture; a second one would say the same.
+        assert _verbs(commands).count("compare") == 1, commands
+
+    @pytest.mark.parametrize(
+        "measured",
+        [
+            {"busy": 1.2},
+            {"waited_us": 2_000_000},
+            {"used": 3.5},
+            {"jobs": 1, "busy": 1.0},
+            {"jobs": 4, "busy": 3.9},
+            {"pinned": True, "busy": 1.0},
+        ],
+        ids=["half of its jobs", "it waited for a core", "no core idle", "one job", "as wide as the host", "pinned"],
+    )
+    def test_nothing_to_lend_or_no_use_for_it(self, tmp_path, monkeypatch, capsys, measured):
+        commands = self._asked(tmp_path, monkeypatch, capsys, **measured)
+        assert _verbs(commands).count("snapshot") == 1, commands
+
+    def test_a_pool_that_memory_bounds_is_not_offered(self, tmp_path, monkeypatch, capsys):
+        sized = cli._builder_pool_recommendation
+        monkeypatch.setattr(cli, "_builder_pool_recommendation", lambda *a: {**sized(*a), "memory_bound": BOUND})
+        commands = self._asked(tmp_path, monkeypatch, capsys)
+        assert _verbs(commands).count("snapshot") == 1, commands
+
+    def test_a_run_that_had_the_pool_is_not_asked_to_try_it(self, tmp_path, monkeypatch, capsys):
+        run = _store(tmp_path)
+        _full_width(run)
+        _context(run, jobserver={"mode": "auto", "ceiling": 3})
+        monkeypatch.chdir(run.parents[3])
+        steps = json.loads(_say(capsys, ["analyze", "@last", "--format", "json"])[1])["next_steps"]
+        assert "try-the-builders" not in [step["id"] for step in steps]
+
+
+class TestEachConditionOfThePoolStep:
+    """UX-3706: one reading moved off a run that gets the step."""
+
+    def _steps(self, tmp_path, row=(), entry=(), pool=(), **result):
+        run = _store(tmp_path)
+        _context(run, producer=producer.stamp())
+        core = {"element_uid": "core.bst", "realizable_saving_us": 100, "element_kind": "cmake", **dict(entry)}
+        ran = {
+            "builder_pool_recommendation": {
+                "builders": 2,
+                "max_jobs": 2,
+                "jobserver": "auto",
+                "configured": (2, 2, "off"),
+                "host_cpu_count": 8,
+                **dict(pool),
+            },
+            "plane2_capacity": {"cores_busy": 3.0},
+            "signals": {"critical_path_detail": [core]},
+            "total_duration_us": 1000,
+            "slot_savings": None,
+            **result,
+        }
+        plane2 = {"core.bst": {"resolved_jobs": 2, "cores_busy": 1.8, **dict(row)}}
+        analyzer = BuildEfficiencyAnalyzer()
+        analyzer.load(run)
+        instance = _run_instance(analyzer.run_context, analyzer.loaded_from)
+        return next_steps.pool_steps(types.SimpleNamespace(**ran), plane2, str(run), instance)
+
+    def test_the_file_views_cores_are_in_the_ones_the_build_used(self, tmp_path):
+        """Codex on PR 551: `cores_busy` leaves out `buildbox-fuse`, so its cores were offered as idle."""
+        (step,) = self._steps(tmp_path, plane2_capacity={"cores_busy": 3.0, "file_view_cores": 3.9})
+        assert "used 6.9 of 8 cores on average (3.9 of them on the sandboxes' file view)" in step["reason"]
+
+    def test_the_run_they_are_moved_from_gets_it(self, tmp_path):
+        (step,) = self._steps(tmp_path)
+        assert "core.bst kept 1.8 of its 2 jobs busy" in step["reason"] and "3.0 of 8 cores" in step["reason"]
+
+    def test_a_reading_over_its_jobs_is_not_printed_as_one(self, tmp_path):
+        (step,) = self._steps(tmp_path, row={"cores_busy": 2.3})
+        assert "kept 2.0 of its 2 jobs busy" in step["reason"]
+
+    @pytest.mark.parametrize(
+        "moved",
+        [
+            {"slot_savings": {"rows": [1]}},
+            {"plane2_capacity": {}},
+            {"plane2_capacity": {"cores_busy": 7.1}},
+            {"plane2_capacity": {"cores_busy": 3.0, "file_view_cores": 4.1}},
+            {"entry": {"element_kind": "manual"}},
+            {"entry": {"element_kind": "unknown"}},
+            {"entry": {"realizable_saving_us": 99}},
+            {"row": {"cores_busy": 1.4}},
+            {"row": {"cores_busy": 2.6}},
+            {"row": {"resolved_jobs": 1, "cores_busy": 1.0}},
+            {"pool": {"jobserver": "off"}},
+            {"pool": {"memory_bound": BOUND}},
+            {"pool": {"configured": (2, 2, "auto")}},
+        ],
+        ids=str,
+    )
+    def test_it_takes_the_step_away(self, tmp_path, moved):
+        assert self._steps(tmp_path, **moved) == []
+
+
+#: The block a project pastes into its own `AGENTS.md` (`UX-3707`).
+AGENTS_BLOCK = re.search(r"```markdown\n(.*?)```", (REPO / "AGENTS.md").read_text(encoding="utf-8"), re.S)[1]
+
+
+class TestTheBlockForAgents:
+    COMMANDS = re.findall(r"`(bga [^`]+)`", AGENTS_BLOCK)
+
+    @pytest.mark.parametrize("command", COMMANDS)
+    def test_each_command_in_it_runs(self, tmp_path, monkeypatch, capsys, command):
+        run = _store(tmp_path)
+        monkeypatch.chdir(run.parents[3])
+        argv = shlex.split(command.replace("ELEMENT", "core.bst").replace("TARGET", "all.bst"))
+        if argv[1] != "doctor":
+            return _runs(capsys, argv)
+        # Its exit code is about this host, where there may be no `bst`.
+        assert "Read a finished capture: yes" in _say(capsys, argv[1:])[2]
+
+    def test_what_it_says_the_short_document_holds(self, tmp_path, monkeypatch, capsys):
+        run = _store(tmp_path)
+        monkeypatch.chdir(run.parents[3])
+        assert "bga analyze @last --format json-brief" in self.COMMANDS
+        said = json.loads(_say(capsys, ["analyze", "@last", "--format", "json-brief"])[1])
+        assert all(said[key] for key in ("headline", "findings", "floors", "next_steps"))
+
+    def test_it_starts_with_doctor(self):
+        assert self.COMMANDS[0] == "bga doctor ."
+
+    def test_it_says_what_a_full_build_beside_a_rebuild_gets(self, tmp_path, monkeypatch, capsys):
+        run = _store(tmp_path, source=CUTOFF_PAIR / "comment", plane2=None)
+        shutil.rmtree(run.parents[1] / OLDER / "run")
+        shutil.copytree(CUTOFF_PAIR / "before", run.parents[1] / OLDER / "run")
+        monkeypatch.chdir(run.parents[3])
+        code, _out, said = _say(capsys, ["compare", "@prev", "@last"])
+        assert code == 6 and "Refusing" in said and "refuses a full build beside a rebuild" in AGENTS_BLOCK
+
+
+CUTOFF_PAIR = REPO / "tests/fixtures/cutoff_pair"
+
+
+class TestCompareLeadsToCutoff:
+    """UX-3706: on three real builds, where the pair measured rebuilds from unchanged inputs."""
+
+    COMMAND = ["bga", "cutoff", str(CUTOFF_PAIR / "before"), str(CUTOFF_PAIR / "comment")]
+
+    def _compare(self, capsys, *names, more=()):
+        return _say(capsys, ["compare", *(str(CUTOFF_PAIR / name) for name in names), *more])
+
+    def test_a_refused_pair_is_the_one_cutoff_reads(self, capsys):
+        code, _out, said = self._compare(capsys, "before", "comment")
+        ((reason, argv),) = _steps(said)
+        assert code == 6 and argv == self.COMMAND and reason.startswith("4 of 5 re-keyed elements were built again")
+        _runs(capsys, argv)
+
+    def test_a_compared_pair_ends_in_it_too(self, capsys):
+        argv = ["compare", *self.COMMAND[2:], "--allow-mismatch"]
+        assert _printed_and_run(capsys, argv) == [self.COMMAND]
+
+    def test_the_figure_is_the_one_cutoff_prints(self, capsys):
+        reason = _steps(self._compare(capsys, "before", "comment")[2])[0][0]
+        cutoff = json.loads(_say(capsys, [*self.COMMAND[1:], "--format", "json"])[1])["cutoff"]
+        assert f"{cutoff['saved_us'] / 1e6:.1f} s of {cutoff['rekeyed_build_us'] / 1e6:.1f} s" in reason
+
+    @pytest.mark.parametrize("pair", [("before", "code"), ("code", "comment")])
+    def test_a_change_that_reached_the_output_does_not(self, capsys, pair):
+        assert "bga cutoff" not in self._compare(capsys, *pair, more=["--allow-mismatch"])[2]
+
+    @pytest.mark.parametrize("outputs", [None, {}, {"elements": None}, {"elements": []}])
+    def test_nor_does_a_capture_that_recorded_no_output(self, tmp_path, monkeypatch, capsys, outputs):
+        monkeypatch.setattr("bga.cutoff.read_outputs", lambda *_: pytest.fail("read a cache"))
+        for name in ("before", "comment"):
+            shutil.copytree(CUTOFF_PAIR / name, tmp_path / name)
+            _context(tmp_path / name, artifact_outputs=outputs)
+        said = _say(capsys, ["compare", str(tmp_path / "before"), str(tmp_path / "comment")])[2]
+        assert "Refusing" in said and "bga cutoff" not in said
+
+    @pytest.mark.parametrize("saved, rekeyed, asked", [(50, 1000, 1), (49, 1000, 0), (0, 0, 0), (None, 1000, 0)])
+    def test_the_share_it_takes(self, monkeypatch, capsys, saved, rekeyed, asked):
+        priced = {"saved_us": saved, "rekeyed_build_us": rekeyed, "rekeyed": 5, "skipped": 4, "skipped_not_built": 0}
+        monkeypatch.setattr("bga.cutoff._priced", lambda *_: priced)
+        assert self._compare(capsys, "before", "comment")[2].count("bga cutoff") == asked
+
+    @pytest.mark.parametrize("error", [ValueError, KeyError, TypeError, AttributeError])
+    def test_a_damaged_record_costs_the_step_alone(self, monkeypatch, capsys, error):
+        def damaged(*_):
+            raise error("x")
+
+        monkeypatch.setattr("bga.cutoff._priced", damaged)
+        code, _out, said = self._compare(capsys, "before", "comment")
+        assert code == 6 and "bga cutoff" not in said and "Traceback" not in said
+
+    @pytest.mark.parametrize("older", ["renamed", "elsewhere", "another store"])
+    def test_a_run_with_no_alias_keeps_both_as_paths(self, tmp_path, monkeypatch, capsys, older):
+        run = _store(tmp_path, source=CUTOFF_PAIR / "comment", plane2=None)
+        shutil.rmtree(run.parents[1] / OLDER)
+        places = {
+            "renamed": run.parents[1] / "zz-base",
+            "elsewhere": tmp_path,
+            "another store": tmp_path / "other/.bga/runs" / OLDER,
+        }
+        before = places[older] / "run"
+        shutil.copytree(CUTOFF_PAIR / "before", before)
+        monkeypatch.chdir(tmp_path)
+        ((reason, argv),) = _steps(_say(capsys, ["compare", str(before), str(run)])[2])
+        assert argv == ["bga", "cutoff", str(before), str(run)] and "Run it in" not in reason
+        _runs(capsys, argv)
+
+    def test_in_a_store_it_spells_the_aliases(self, tmp_path, monkeypatch, capsys):
+        run = _store(tmp_path, source=CUTOFF_PAIR / "comment", plane2=None)
+        shutil.rmtree(run.parents[1] / OLDER / "run")
+        shutil.copytree(CUTOFF_PAIR / "before", run.parents[1] / OLDER / "run")
+        monkeypatch.chdir(run.parents[3])
+        ((reason, argv),) = _steps(_say(capsys, ["compare", "@prev", "@last"])[2])
+        assert argv == ["bga", "cutoff", "@" + OLDER, "@" + NEWER]
+        _runs_where_it_says(capsys, "compare", reason, argv)
 
 
 @pytest.fixture(autouse=True)

@@ -11,7 +11,7 @@ import logging
 import os
 from pathlib import Path
 
-from . import producer
+from . import producer, run_store
 from . import shown as qty
 from .findings import _store_paths, measure_again_step, recorded_capture, run_token
 from .ingest.loader import load_graph, load_run_context
@@ -277,7 +277,7 @@ def _try_builders(pool: dict, why: str, follows: str, run_dir: str, instance: di
     # Not the pool the run used, and not an incremental run: the cache it started from is gone.
     if build is None or same or ran.run_mode == 'incremental':
         return []
-    reason = f"{why} Capture a build at {builders} to check it, with an empty cache — run it in {project}."
+    reason = f"{why} Capture a build at {plural(builders, 'builder')} to check it, with an empty cache — run it in {project}."
     argv = ['bga', 'snapshot', '--fresh-cache', *jobserver, '--', *build]
     steps = [step('try-the-builders', reason, argv, follows)]
     moved = producer.comparison_movement({'producer': ran.producer}, {'producer': producer.stamp()})
@@ -317,12 +317,67 @@ def sweep_steps(knees: dict, run_dir: str, instance: dict, bindings=None, limits
 def floors_steps(recommendation: dict, run_dir: str, instance: dict) -> list:
     """`UX-2904`: the pool the `Builders:` line proposes: builders, max-jobs and jobserver."""
     why = "The builders line above proposes this pool."
+    return _pool_trial(recommendation, why, 'builder_pool_recommendation', run_dir, instance)
+
+
+def _pool_trial(recommendation: dict, why: str, follows: str, run_dir: str, instance: dict) -> list:
     pool = dict(recommendation or {})
     pool['builders'] = None if pool.get('refused') else pool.get('builders')
     ran_jobs = (pool.get('configured') or (None, None, None))[1]
     # Where the run's own max-jobs is unknown, the proposal is bst's default: the recorded command already says it.
     pool['max_jobs'] = pool.get('max_jobs') if ran_jobs and pool.get('max_jobs') != ran_jobs else None
-    return _try_builders(pool, why, 'builder_pool_recommendation', run_dir, instance)
+    return _try_builders(pool, why, follows, run_dir, instance)
+
+
+#: A chain element busy on this share of its jobs would use more of them; `below-granted-width` is the other end.
+FULL_WIDTH_SHARE = 0.75
+
+#: Past this share the element runs more jobs than its own width says, so the pool would not add any.
+OVER_WIDTH_SHARE = 1.25
+
+#: The kinds that join a pool with nothing declared (`docs/guides/jobserver.md`, "Which build systems join").
+POOL_KINDS = frozenset({'make', 'autotools', 'cmake', 'meson', 'cargo', 'pyproject'})
+
+#: A trial is a whole build, so the element it may shorten is worth at least this share of one.
+POOL_WORTH_SHARE = 0.1
+
+
+def _fills_its_width(result, plane2: dict):
+    """The chain element worth the most that keeps its jobs busy and never waited for a core: `(uid, its row)`."""
+    from .correlate import short_of_cores
+
+    if (getattr(result, 'slot_savings', None) or {}).get('rows'):
+        return None  # the slots set the wall, so a chain element's saving is not the build's
+    found = []
+    for entry in (getattr(result, 'signals', None) or {}).get('critical_path_detail') or []:
+        row, saving = plane2.get(entry['element_uid']) or {}, entry.get('realizable_saving_us') or 0
+        jobs, busy = row.get('resolved_jobs') or 0, row.get('cores_busy') or 0
+        worth = saving >= POOL_WORTH_SHARE * (result.total_duration_us or 0)
+        full = jobs > 1 and FULL_WIDTH_SHARE <= busy / jobs <= OVER_WIDTH_SHARE
+        if worth and full and entry.get('element_kind') in POOL_KINDS and not short_of_cores(row):
+            found.append((saving, entry['element_uid'], row))
+    return max(found, key=lambda one: one[0])[1:] if found else None
+
+
+def pool_steps(result, plane2: dict, run_dir: str, instance: dict) -> list:
+    """`UX-3706`: a capture under the pool the `Builders:` line proposes, where this run had cores to lend and a use for them."""
+    pool = getattr(result, 'builder_pool_recommendation', None) or {}
+    measured = getattr(result, 'plane2_capacity', None) or {}
+    busy, cores = measured.get('cores_busy'), pool.get('host_cpu_count')
+    ran = (pool.get('configured') or (None, None, None))[2]
+    if pool.get('jobserver') != 'auto' or ran not in (None, 'off') or pool.get('memory_bound') or busy is None:
+        return []
+    wide = _fills_its_width(result, plane2)
+    view = measured.get('file_view_cores') or 0.0  # `buildbox-fuse` holds these, and `cores_busy` leaves them out
+    if wide is None or cores - busy - view < 1:
+        return []
+    uid, row = wide
+    held = f" ({view:.1f} of them on the sandboxes' file view)" if view >= 0.05 else ""
+    why = (
+        f"{uid} kept {min(row['cores_busy'], row['resolved_jobs']):.1f} of its {row['resolved_jobs']} jobs busy on the critical path while the build "
+        f"used {busy + view:.1f} of {cores} cores on average{held}: a job pool lends it the idle ones."
+    )
+    return _pool_trial(pool, why, 'builder_pool_recommendation', run_dir, instance)[:1]
 
 
 #: How many earlier runs are put to `compare` before no pair is named.
@@ -358,8 +413,6 @@ def _same_work(baseline: str, candidate: str) -> bool:
 
 def _same_work_run(project: str, comparison, candidate: str):
     """The newest run before `candidate` that did the same work, by `compare`'s own reading."""
-    from . import run_store
-
     rows = (comparison.element_deltas or {}).get('rows', [])
     built = {row['element_uid'] for row in rows if row['presence'] != 'disappeared'}
     newest = os.path.basename(os.path.dirname(os.path.abspath(candidate)))
@@ -415,6 +468,39 @@ def _why_it_regressed(comparison, candidate: str, report) -> list:
         reason = f"Plane 2 of the candidate; it ranks elements by their impact on this run, not by what changed.{where}"
         steps.append(step('look-inside-the-candidate', reason, argv, 'verdict_kind'))
     return steps
+
+
+#: `cutoff` is suggested where the pair's avoidable rebuilds are at least this share of its re-keyed build work.
+CUTOFF_SHARE = 0.05
+
+
+def cutoff_steps(sides, baseline: str, candidate: str) -> list:
+    """`UX-3706`: `cutoff`, where it measures that elements rebuilt over a dependency whose output had not changed."""
+    from .cutoff import _recorded, project, run_view
+
+    # `sides`: the runs as `compare` loaded them. With no outputs recorded, `cutoff` would look for them in a cache.
+    if not sides:
+        return []
+    try:
+        if any(_recorded(getattr(side.run_context, 'artifact_outputs', None)) is None for side in sides):
+            return []
+        before, after = ({**run_view(side), 'run': run} for side, run in zip(sides, (baseline, candidate)))
+        priced = project(before, after)['cutoff']
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return []  # a damaged record, which `cutoff` names itself
+    if not priced or not priced['saved_us'] or priced['saved_us'] < CUTOFF_SHARE * priced['rekeyed_build_us']:
+        return []
+    home, in_store = _store(candidate)
+    tokens = [run_token(run) for run in (baseline, candidate)]
+    shared = in_store and _store(baseline) == (home, True) and all(token.startswith('@') for token in tokens)
+    runs = tokens if shared else [run_store.as_typed(run) for run in (baseline, candidate)]
+    where = _spelled(candidate)[1] if shared else ""
+    built = priced['skipped'] - priced['skipped_not_built']
+    reason = (
+        f"{built} of {plural(priced['rekeyed'], 're-keyed element')} {'was' if built == 1 else 'were'} built again from "
+        f"unchanged inputs: {qty.duration(priced['saved_us'])} of {qty.duration(priced['rekeyed_build_us'])} build work.{where}"
+    )
+    return [step('rebuilt-for-nothing', reason, ['bga', 'cutoff', *runs], 'cutoff.saved_us')]
 
 
 def compare_steps(comparison, candidate: str, report=None) -> list:

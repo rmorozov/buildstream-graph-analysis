@@ -842,6 +842,13 @@ The Key Findings/Confidence blocks are shown for the full `analyze` report only 
 
 ### Options
 
+#### The short JSON (`--format json-brief`)
+
+`bga analyze RUN --format json-brief` (`UX-3705`) prints the `analyze/v7` document with only its header, `headline`,
+`findings`, `floors`, `next_steps`, `confidence` and `violations`, and with `section: "brief"`. The values are those of `--format json`; left out are
+the per-element tables and, in each finding, what the page alone uses (`copy_text`, `trace_query`). On a run of 11 elements it is 23 KB against 136 KB, and the
+difference grows with the build. `bga analyze --schema` describes both.
+
 #### Evidence under each claim (`--explain`)
 
 `--explain` prints, under each claim, its evidence fields, the rule that fired and the query that deepens it. Opt-in, and the same flag on `bga analyze`, `graph`, `floors`, `replay`, `utilisation`, `diagnostics` and `bga correlate`.
@@ -2521,7 +2528,7 @@ so a command may end in no block at all, and `next_steps` is then `[]`.
 | `whatif` with a selection | `blast` on each of the first three elements changed, a dropped edge's successor or `--split`'s element among them; in a store, the capture to run after the change |
 | `correlate` | `whatif` (where it has a measured duration) and `blast` on the element its ranking names first; `whatif --drop-edge` over every edge of the largest restructuring, first where it saves more than that element, and left out where the command would not print the block's figure or the edges are over 40 (`UX-3221`) |
 | `sweep`, `floors` | in a store, on a cold run, a capture at the knee or of the proposed pool (`floors` carries its max-jobs and jobserver) with `--fresh-cache`, then `compare`. `sweep` proposes no more builders than `analyze`'s `Builders:` line says for the run, a host-core cap included, and prints that line's reason under the knee (`UX-3419`) |
-| `compare` | regressed: `blast` on the largest grower (beyond the median ratio where the hosts' speeds differ) and `correlate` on the candidate; different work: a `compare` with an earlier run that pairs |
+| `compare` | regressed: `blast` on the largest grower (beyond the median ratio where the hosts' speeds differ) and `correlate` on the candidate; different work: a `compare` with an earlier run that pairs. On any verdict, and on a refused pair too: `cutoff` on the same two runs, where both captures recorded their outputs and at least 5% of the re-keyed build work was done again from unchanged inputs (`UX-3706`) |
 
 `analyze` leads its `Next:` with `correlate` where removing the never-read
 build edges along the critical path (the restructuring `correlate` names)
@@ -2532,6 +2539,13 @@ nothing says what the first action saves, it does not lead. Edges in
 several groups are counted together, and the replay is that of the group
 worth most. It needs the whole report and a reliably attributed Plane 2
 report.
+
+`analyze` also proposes a capture under `--jobserver auto` (`UX-3706`), only where the run measured a use for it: an
+element on the critical path, of a kind that joins the pool with nothing declared (`make`, `autotools`, `cmake`, `meson`,
+`cargo`, `pyproject`) and worth at least 10% of the build, kept 75% or more of its jobs busy without waiting for a
+core; the build, with the sandboxes' file view, used at least one core less than the host has; the run had no jobserver; and the `Builders:` line
+proposes `auto` with no memory bound. It is left out where the builders, and not the critical path, set the time. It needs a store, a cold run and a Plane 2 report. On
+`examples/11-serial-giant` (4 cores, one pair) the capture it proposed took 11.0 s against 14.2 s.
 
 ## Reading the report
 

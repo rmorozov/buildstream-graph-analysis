@@ -159,6 +159,16 @@ def test_each_subcommand_help_fits_a_screen(command):
     )
 
 
+def test_every_command_with_a_schema_says_so_beside_its_format():
+    """`UX-3705`: `--schema` worked for a dozen commands and no help page named it."""
+    from bga.cli import _SCHEMA_BY_COMMAND
+    from bga.needs import NEEDS
+
+    assert "--schema" in _help(["--help"])
+    silent = [name for name in _SCHEMA_BY_COMMAND if name in NEEDS and "`--schema`" not in _help([name, "--help"])]
+    assert not silent
+
+
 def test_the_nested_capture_run_help_fits_too():
     """The worst offender after `compare`, and a subparser of a subparser -
     easy to miss when only top-level commands are checked."""

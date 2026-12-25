@@ -9,7 +9,8 @@ build stops reading postmarks at all. An **early cutoff** is a clerk who opens t
 out the work already done with it.
 
 **Recommended: the clerk stands in front of the sandbox**, as a `buildbox-run` placed first on `PATH`. BuildStream stays strict and
-unpatched. On two real updates the clerk answered exactly the elements bga had predicted, 75 of 75, and every output matched a full build's.
+unpatched. On two real updates the clerk answered exactly the elements bga had predicted, 75 of 75, and the outputs
+that moved were the ones that moved without it. A byte comparison with a full build of the updated project is not made yet.
 
 ## 1. BuildStream already has a cutoff, in one mode
 
@@ -87,6 +88,8 @@ artifact deleted; *after* is the update.
 
 So `bga cutoff` predicts what this mechanism collects, and the 27 to 32 points carry over with its limits: a sample picked for being cheap,
 and python3 not read. *After* is compared with *before*, a full build of the same elements, because no uncut *after* ran on the same machine.
+So the last row says which outputs moved, not that each equals a full build's. In the five that moved, the changed files, ELF sections and text lines are the same
+list as in round 303's uncut updates. The byte comparison is in `UX-3620`'s acceptance test.
 
 **An answered element still costs about 3 s** (median; under 7 s at most): BuildStream stages its dependencies and caches the result; the lookup itself is
 0.03 s. An element that builds in less than that gains nothing. The dependencies must also be on the machine, so a fresh agent still pulls them.

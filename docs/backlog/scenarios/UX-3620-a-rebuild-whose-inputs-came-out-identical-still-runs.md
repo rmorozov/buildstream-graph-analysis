@@ -34,4 +34,5 @@ Patching BuildStream. Running a cache server. Naming answered elements in a capt
 ## Acceptance Test
 
 On the toy project of `docs/audits/data/round-311-cutoff/mechanisms.sh` a tool change with the same output runs one command of three, and a header change reaches the top
-element. With the server stopped mid-build the build succeeds. A mutation that leaves the input tree out of the lookup's key reddens it.
+element. With the server stopped mid-build the build succeeds. On freedesktop-sdk's expat update every output equals, byte for byte, that of
+the same update built without the wrapper. A mutation that leaves the input tree out of the lookup's key reddens it.

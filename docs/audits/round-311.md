@@ -11,7 +11,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 ## What it says
 
 A non-strict lane saves the most and gives wrong outputs: on round 303's five updates it would have left 1 to 26 of them different from the merge lane's. A lookup in front
-of the sandbox, in an unpatched BuildStream, saved what `bga cutoff` predicts and nothing wrong:
+of the sandbox, in an unpatched BuildStream, saved what `bga cutoff` predicts, and the outputs that moved were round 303's:
 
 ```text
          full build   the update   answered   predicted   outputs that differ
@@ -34,7 +34,9 @@ Round 303 wrote that BuildStream has no cutoff. It has one under remote executio
 
 - **By hand in this container, on the toy project**: an evicted output, a second machine on one shared action cache, a bga capture with and without `--jobserver 4`,
   another `--max-jobs`, and a non-strict build that took another branch's output. The page's section 4 says which cases were not read.
-- **Not measured**: the update without the cutoff on the same runner (the wall times compare it with the full build before it), python3, images, a slow or dead server.
+- **Codex, on `761cbc7e7`**: one finding, that the design said every output matched a full build's while each was compared with *before*. Right; the claim is
+  narrowed, and `UX-3620`'s acceptance test makes the comparison.
+- **Not measured**: whether the update's outputs equal a full build's byte for byte, the update without the cutoff on the same runner (the wall times compare it with the full build before it), python3, images, a slow or dead server.
 
 ## What stays
 

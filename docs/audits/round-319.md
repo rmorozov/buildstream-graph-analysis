@@ -21,6 +21,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 
 - **Verifier**: held all three rows, right on each. It found a document that pointed at a list it left out, a pool offered to an element whose kind never
   joins one, seven conditions that no test held, and a block for agents whose last step `compare` refuses.
+- **Codex**: two findings on the new steps, both fixed (UX-3706): cores that the sandboxes' file view held were called idle, and a damaged record read a cache.
 - **Mutations**: each condition of the two new steps, each part of the short document and each command of the block, every one red.
 - **Not measured**: whether an agent does better with the block in `AGENTS.md`.
 
@@ -29,3 +30,4 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |
 |---|---|---|---|---|---|---|---|---|
 | verifier | sonnet-5-6 | high | UX-3705, UX-3706, UX-3707 | HOLD on three, right on each: one High on the pasted block, all fixed | 921k | 59 | 55.2 m | $3.32 |
+| session | opus-5-6 | - | UX-3705, UX-3706, UX-3707, UX-3710 | built, corrected, closed; the last fixes of round 318 included | 921k | 368 | 259.2 m | $23.85 |

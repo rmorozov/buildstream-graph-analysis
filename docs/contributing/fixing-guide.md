@@ -264,6 +264,7 @@ bga/element_scaling.py  a host-saturating element's wall projected onto bigger h
 bga/exposure.py        the upstream-exposure ranking: own duration x upstream building elements
 bga/junction_cost.py   N variant builds priced against one junctioned invocation
 bga/cutoff.py          rebuilds that came out identical under a new key, priced
+bga/reused.py          elements one run took from an action cache: set aside, the total read without that
 bga/junction_rollup.py one run rolled up by junction prefix
 bga/cache_trend.py     a series of runs, not a pair
 bga/cache_effectiveness.py  the cache's own numbers
@@ -455,6 +456,7 @@ tools/ci_apt.sh              CI's package install, each try bounded (UX-2759)
 tools/ci_lab_cgroup.sh       CI's delegated cgroup2 subtree the lab's runs are born in
 tools/reuse/__init__.py      `bga reuse`: an action cache asked before a sandbox command runs
 tools/reuse/cli.py           puts the wrapper on PATH, runs the build, counts the answers
+tools/reuse/log.py           what an element's build log says was answered, and what ran
 tools/reuse/runner.py        that `buildbox-run`: the lookup, or the stock runner
 tools/vcpu/__init__.py       the modelled virtual cores
 tools/vcpu/accountant.py     the meter: N virtual cores by processor sharing, its

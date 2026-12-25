@@ -3,7 +3,7 @@
 from typing import Optional
 
 from .. import findings as findings_mod
-from .. import provenance, schemas, sources
+from .. import provenance, reused, schemas, sources
 from .. import shown as qty
 from ..consistency import verdict_violations
 from ..findings import compute_findings, compute_headline, compute_next_steps, render_findings
@@ -670,6 +670,7 @@ def _render_header_section(result: AnalysisResult, section, by_kind, full_sectio
     declared = _format_build_class(instance)
     if declared:
         lines.append(declared)
+    lines.extend(reused.said(instance))
     lines.append(f"Total Duration: {result.total_duration_us / 1e6:.1f}s")
     # UX-156 item 2: before any efficiency number, because every one of
     # them describes a build that stopped early. `_format_key_findings`
@@ -1828,7 +1829,7 @@ def _format_element_deltas(comparison) -> list[str]:
     counts = deltas.get('counts') or {}
     lines = ["", "Which Elements Changed:", *edges]
     shape = ", ".join(
-        f"{counts[name]} {name}" for name in ("grew", "shrank", "appeared", "disappeared") if counts.get(name)
+        f"{counts[name]} {name}" for name in ("grew", "shrank", "appeared", "disappeared", "reused") if counts.get(name)
     )
     if shape:
         lines.append(f"  {shape} (per-element deltas are not noise-banded)")
@@ -1848,7 +1849,12 @@ def _format_element_deltas(comparison) -> list[str]:
             f" under the {MIN_N} a median ratio needs"
         )
     for row in rows[:ELEMENT_DELTAS_SHOWN]:
-        if row['delta_us'] is None:
+        if row['presence'] == 'reused':
+            lines.append(
+                f"  {row['element_uid']}: reused ({_fmt_us(row['baseline_us'])} -> {_fmt_us(row['candidate_us'])}, "
+                f"one side is a cache lookup)"
+            )
+        elif row['delta_us'] is None:
             lines.append(
                 f"  {row['element_uid']}: {row['presence']} "
                 f"({_fmt_us(row['candidate_us'] if row['presence'] == 'appeared' else row['baseline_us'])}, "
@@ -1914,8 +1920,10 @@ def format_compare_text(comparison) -> str:
     lines.append(f"           {_format_jobserver_mode(candidate_instance)}")
     lines.append("")
 
-    baseline_total = b.get('total_duration_us')
-    delta_total = d.get('total_duration_us')
+    from ..compare import different_work_reason, host_adjusted_line, rekeyed_line, reused_line, shift_share_line
+
+    # `UX-3621`: the total the verdict read, or a regression would stand beside a shorter build.
+    baseline_total, candidate_total, delta_total = reused.of(comparison)
     pct = (delta_total / baseline_total * 100) if (baseline_total and delta_total is not None) else None
     # UX-156: a refusal is `not comparable (<why>)`, and the `<why>` is a
     # whole sentence. Shouting it and then appending the very delta it
@@ -1926,23 +1934,16 @@ def format_compare_text(comparison) -> str:
     head, _, reason = comparison.verdict.partition(" (")
     reason = reason[:-1] if reason.endswith(")") else reason
     measurement = (
-        (
-            f"total duration {_fmt_signed_us(delta_total, pct)}, "
-            f"{_fmt_us(baseline_total)} -> {_fmt_us(c.get('total_duration_us'))}"
-        )
+        (f"total duration {_fmt_signed_us(delta_total, pct)}, {_fmt_us(baseline_total)} -> {_fmt_us(candidate_total)}")
         if pct is not None
         else None
     )
     if comparison.verdict_kind == 'different_work':
-        from ..compare import different_work_line
-
-        reason = f"The two runs built different elements: {different_work_line(comparison.element_deltas)}"
+        reason = different_work_reason(comparison)
     if comparison.verdict_kind == 'host_speed':
         from ..compare import host_speed_line
 
         reason = host_speed_line(comparison)
-    from ..compare import host_adjusted_line, rekeyed_line, shift_share_line
-
     reason = host_adjusted_line(comparison) or reason
     if reason:
         lines.append(f"Verdict: {head.upper()}")
@@ -1954,7 +1955,11 @@ def format_compare_text(comparison) -> str:
         if measurement:
             verdict_line += f"  ({measurement})"
         lines.append(verdict_line)
-    lines.extend(f"  {said}" for said in (rekeyed_line(comparison), shift_share_line(comparison)) if said)
+    lines.extend(
+        f"  {said}"
+        for said in (reused_line(comparison), rekeyed_line(comparison), shift_share_line(comparison))
+        if said
+    )
     # UX-59: a gate that fires must state the band it fired against, or
     # it cannot be argued with.
     band = comparison.baseline_band

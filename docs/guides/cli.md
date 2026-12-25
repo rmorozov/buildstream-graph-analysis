@@ -1742,6 +1742,21 @@ range and hides more.
 `same_key_ratio`, `same_key_min`, `same_key_max` and `same_key_n` of the `timed_n` elements of 1 s or more. `even_shift_n` counts the slowest elements, those
 that together hold nine tenths of the time.
 
+### Elements one build reused
+
+An element whose commands an action cache answered ([`bga reuse`](#bga-reuse), or BuildStream's own remote execution) takes seconds,
+whatever it costs to build. Where that is so in one run and not in the other, its missing time would read as a speedup, and hide a slowdown
+elsewhere. Such an element is set aside (`UX-3621`): it has no delta, is not among the unchanged or the changed elements above, and a replay
+of the candidate puts it back at its baseline time, at the machine's ratio. The verdict and every gate on the total read that:
+
+```text
+Verdict: REGRESSED  (total duration +20.00s, +11.1%, 180.00s -> 200.00s)
+  the candidate took stored output for 2 elements that the baseline built: a.bst, b.bst (80.0s in the baseline, 4.0s in the candidate), so the candidate's 124.0s is read as 200.0s, with their baseline time
+```
+
+Where nothing else moved the verdict is `different work`. `--format json` has it as `reused`; `candidate.total_duration_us` stays what was measured.
+The floors, the attribution and the efficiency gates read each run as it was. A capture from before this was recorded says nothing of it.
+
 ### CI Regression Gate (`--fail-on-regression`)
 
 Not spec-mandated (`UX-3`) - opt-in gating mode for a CI pipeline that wants to actually *fail* on a genuine regression, not just report it:

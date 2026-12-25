@@ -212,7 +212,9 @@ no longer counts it as a large job (`UX-3043`). A dependency is no longer listed
 before it said what it opened: the pair is skipped, with the count (`UX-3292`).
 
 `bga reuse -- bst build app.bst` runs a build in which a command whose inputs came out identical takes its earlier outputs instead of
-running (`UX-3620`). It stores nothing without `--store`, and no other command uses it ([guide](docs/guides/reuse.md)).
+running (`UX-3620`). It stores nothing without `--store`, and no other command uses it ([guide](docs/guides/reuse.md)). A capture names the elements it answered, as it does those that BuildStream's own remote
+execution took from its action cache, and `bga compare` sets an element answered in one run only aside: the verdict and the gates read the total
+with its baseline time, where the missing time read as a speedup (`UX-3621`).
 
 **Contract delta:** two contracts added, `cutoff/v1` and `churn/v1`, none bumped, which makes the row
 `extending`, and two commands. `bga cutoff`: which rebuilds came out identical under

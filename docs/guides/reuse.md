@@ -38,7 +38,8 @@ An element whose output differs each time (a date in a file) makes what uses it 
 
 - **A reproducibility check must not use it.** A deleted artifact would come back from the cache and not from a build. Run it without `bga reuse`, or with
   `--rerun all`.
-- **Do not compare its times with another build's.** A reused element takes about three seconds, whatever it costs to build.
+- **Its times are a lookup's.** A reused element takes about three seconds, whatever it costs to build. A capture names such elements, and
+  [`bga compare`](cli.md#elements-one-build-reused) sets them aside; anything else that times builds sees a faster one.
 - **A bad output stays until you replace it.** Deleting the artifact or changing a key no longer does. Use `--rerun ELEMENT --store`; if other machines
   may have taken the bad one, change `--epoch` for all.
 

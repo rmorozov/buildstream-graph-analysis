@@ -2111,6 +2111,8 @@ _COMPARE_OPTIONAL = {
     # `UX-1400`: declared edges removed, added and retyped; `null` without both graphs.
     "edge_diff": "object",
     "shift_discount": "object",
+    # `UX-3621`: the elements one run took stored output for; absent where neither did.
+    "reused": "object",
     # `UX-1403`: which of baseline_confidence, candidate_confidence, cross_host, build_class made `low_confidence` true.
     "low_confidence_reasons": "array",
 }
@@ -4442,6 +4444,16 @@ _RUN_INSTANCE_HINT = {
                     "several of which are true at once."
                 },
             }
+        },
+        # `UX-3621`: absent where no command was answered, or by an older capture.
+        "reused_commands": {
+            "description": "Elements whose commands an action cache answered, so their time is a lookup's.",
+            "additionalProperties": {
+                "properties": {
+                    "answered": {QUANTITY: "count", "description": "Commands that took stored output."},
+                    "ran": {QUANTITY: "count", "description": "Commands that ran."},
+                }
+            },
         },
         # UX-851: additive, no version bump - absent for a capture older
         # than `bga capture --jobserver`.
@@ -7111,6 +7123,24 @@ _COMPARE_HINTS = {
         "not comparable states its own reason and no "
         "band arithmetic ran behind it.",
     ),
+    "reused": {
+        "description": "Elements whose commands an action cache answered in one run and not in the other: set aside, and "
+        "the candidate's total read with their baseline time. Absent where there are none.",
+        "properties": {
+            "elements": {
+                "description": "Each such element, and which run took more stored output: `candidate` or `baseline`."
+            },
+            "baseline_us": {QUANTITY: "duration_us", "description": "Their summed time in the baseline."},
+            "candidate_us": {QUANTITY: "duration_us", "description": "Their summed time in the candidate."},
+            "read_total_us": {
+                QUANTITY: "duration_us",
+                "description": "The total that the verdict and the gates read: the candidate's, replayed with these elements "
+                "at their baseline time. `null` where no tasks were recorded, and then no gate reads the pair.",
+            },
+            "read_delta_us": {QUANTITY: "duration_us", "description": "`read_total_us` less the baseline's total."},
+            "read_delta_share": {QUANTITY: "share", "description": "`read_delta_us` over the baseline's total."},
+        },
+    },
     "shift_discount": {
         "description": "What was taken out of the total as the machine's part before the verdict, or why nothing was.",
         "properties": {
@@ -7272,9 +7302,9 @@ _COMPARE_HINTS = {
                             "where the element is in one run only or no median ratio was taken.",
                         },
                         "presence": {
-                            "enum": ["both", "appeared", "disappeared"],
+                            "enum": ["both", "appeared", "disappeared", "reused"],
                             "description": "Whether both runs had this "
-                            "element. An element in one run "
+                            "element; `reused` where one took stored output for it. An element in one run "
                             "only has no delta at all — "
                             "reading it as a change from "
                             "zero would make a removed "

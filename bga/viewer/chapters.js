@@ -81,8 +81,9 @@ const BAND = {
 
 /** `UX-1257`: the wall delta against the run before, published fields only; the decision panel's link. */
 export function compareDelta(comparison) {
-  const share = comparison?.total_duration_delta_share;
-  const delta = comparison?.deltas?.total_duration_us;
+  const read = comparison?.reused;  // UX-3621: the total the verdict read
+  const share = read?.read_delta_share ?? comparison?.total_duration_delta_share;
+  const delta = read?.read_delta_us ?? comparison?.deltas?.total_duration_us;
   if (typeof share !== "number" || typeof delta !== "number" || !BAND[comparison?.verdict_kind]) return null;
   const pct = (share * 100).toFixed(1).replace(/^-(0\.0)$/, "$1");
   return `${share > 0 && pct !== "0.0" ? "+" : ""}${pct}% (${duration(Math.abs(delta))} `
@@ -112,7 +113,9 @@ function changedBy({ n, ratio, ratio_high: high, moved }) {
 /** `UX-1257`: the delta and its band verdict, the compare chapter's lead. */
 export function compareLead(comparison) {
   const delta = compareDelta(comparison);
-  return delta && `${delta}, ${BAND[comparison.verdict_kind]}${hiddenBy(comparison)}.`;
+  const aside = Object.keys(comparison?.reused?.elements ?? {}).length;
+  const read = aside ? `; ${aside} reused element${aside === 1 ? "" : "s"} at baseline time` : "";
+  return delta && `${delta}, ${BAND[comparison.verdict_kind]}${hiddenBy(comparison)}${read}.`;
 }
 
 /** `UX-1277`: each finding card marked new or still open from `findings_diff`, resolved ones in one line under them. */

@@ -2,6 +2,7 @@
 
 from typing import Optional
 
+from .. import reused
 from ..ingest.models import AttributionCategory
 from ..plural import plural
 
@@ -212,6 +213,7 @@ _LOW_CONFIDENCE_CLAUSES = {
     'candidate_confidence': "the candidate run's confidence is below the 'high' band",
     'cross_host': "the two runs were measured on different hosts",
     'build_class': "the two runs declare different build classes",
+    'reused': reused.UNREAD,
 }
 
 

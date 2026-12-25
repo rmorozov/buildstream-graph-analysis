@@ -129,6 +129,7 @@ def read_config(path: Optional[str] = None, env: Optional[Mapping[str, str]] = N
     return {
         "config_path": path,
         "cachedir": _expand(data.get("cachedir"), env),
+        "logdir": data.get("logdir"),
         "quota_declared": _as_text(cache.get("quota")),
         "reserved_declared": _as_text(cache.get("reserved-disk-space")),
         "low_watermark_declared": _as_text(cache.get("low-watermark")),
@@ -161,6 +162,16 @@ def default_cachedir(env: Optional[Mapping[str, str]] = None) -> str:
     env = os.environ if env is None else env
     cache_home = env.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
     return os.path.join(cache_home, "buildstream")
+
+
+def log_root(env: Optional[Mapping[str, str]] = None) -> Optional[str]:
+    """Where BuildStream writes its element logs: `logdir`, else `logs` in its cache."""
+    config = read_config(env=env)
+    cachedir = config.get("cachedir") or default_cachedir(env)
+    declared = config.get("logdir")
+    if not isinstance(declared, str):
+        return os.path.join(cachedir, "logs")
+    return _expand(declared.replace("${cachedir}", cachedir), env)
 
 
 def cas_size_bytes(cachedir: str, budget_s: float = WALK_BUDGET_S) -> tuple:

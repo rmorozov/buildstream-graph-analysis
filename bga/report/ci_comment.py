@@ -21,6 +21,7 @@ time. If this file and the exit code ever disagree, that is a bug in this file.
 
 from typing import Optional
 
+from .. import reused
 from ..compare import (
     DEFAULT_MAX_ADDITION_STRETCH,
     efficiency_below_floor,
@@ -211,8 +212,7 @@ def _judged_rows(comparison, args) -> list[dict]:
         failed = regression_gate_failed(comparison, threshold, against_band=against_band)
         # `UX-3424`: a total over the limit that passes is not within it.
         excused = gate_passed_by_shift(comparison, threshold, against_band=against_band)
-        baseline_total = (comparison.baseline_metrics or {}).get('total_duration_us')
-        delta = (comparison.deltas or {}).get('total_duration_us')
+        baseline_total, _, delta = reused.of(comparison)
         pct = (delta / baseline_total * 100) if (baseline_total and delta is not None) else None
         # The band itself is stated once, above the table. Repeating it
         # here would cost a row and say nothing new; what belongs in the
@@ -477,11 +477,7 @@ def _instance_stamp(comparison) -> str:
 
 def render_ci_comment(comparison, args, native_report: Optional[dict] = None) -> str:
     """The markdown a CI job posts. Deterministic given its inputs."""
-    baseline = comparison.baseline_metrics or {}
-    candidate = comparison.candidate_metrics or {}
-    deltas = comparison.deltas or {}
-    baseline_total = baseline.get('total_duration_us')
-    delta_total = deltas.get('total_duration_us')
+    baseline_total, candidate_total, delta_total = reused.of(comparison)
     pct = (delta_total / baseline_total * 100) if (baseline_total and delta_total is not None) else None
 
     # The blank line after the marker is load-bearing, not cosmetic:
@@ -489,25 +485,27 @@ def render_ci_comment(comparison, args, native_report: Optional[dict] = None) ->
     # pastes this comment into a document should not import a lint error.
     lines = [MARKER, "", "### Build efficiency", ""]
 
-    headline = (
-        f"**{comparison.verdict.upper()}** — wall-clock {_s(baseline_total)} → {_s(candidate.get('total_duration_us'))}"
-    )
+    headline = f"**{comparison.verdict.upper()}** — wall-clock {_s(baseline_total)} → {_s(candidate_total)}"
     if delta_total is not None:
         headline += f" ({_signed_s(delta_total)}"
         headline += f", {pct:+.1f}%)" if pct is not None else ")"
     lines += [headline, "", _band_reason(comparison) + _band_selection(comparison), ""]
     if comparison.verdict_kind == 'different_work':
-        from ..compare import different_work_line
+        from ..compare import different_work_reason
 
-        lines += [f"The two runs built different elements: {different_work_line(comparison.element_deltas)}.", ""]
+        lines += [f"{different_work_reason(comparison)}.", ""]
 
     if comparison.verdict_kind == 'host_speed':
         from ..compare import host_speed_line
 
         lines += [f"{host_speed_line(comparison)}.", ""]
-    from ..compare import host_adjusted_line, rekeyed_line, shift_share_line
+    from ..compare import host_adjusted_line, rekeyed_line, reused_line, shift_share_line
 
-    for said in (host_adjusted_line(comparison) or shift_share_line(comparison), rekeyed_line(comparison)):
+    for said in (
+        reused_line(comparison),
+        host_adjusted_line(comparison) or shift_share_line(comparison),
+        rekeyed_line(comparison),
+    ):
         lines += [f"{said}.", ""] if said else []
 
     if comparison.failed_runs:

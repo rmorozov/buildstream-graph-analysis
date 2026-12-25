@@ -322,6 +322,7 @@ can look one up.
 | `deltas` | The run-level signed changes — makespan, contention, serialization and the rest, each `candidate - baseline`. |
 | `attribution_deltas` | The same, per wait category: `baseline_us`, `candidate_us`, `delta_us`, and each as a share of its own run's total — `baseline_share`, `candidate_share`, `delta_share` — since a category can grow in absolute time and shrink there, which is why both are published. |
 | `element_deltas` | Every element in either run with its duration on each side and the signed change, ranked by what moved most. Deliberately **not** banded. |
+| `reused` | Elements whose commands an action cache answered in one run and not in the other (`UX-3621`): `elements`, their time in each run, and `read_total_us`, the total that the verdict and the gates read. Absent where there are none. See [`cli.md`](cli.md#elements-one-build-reused). |
 | `shift_discount` | What was taken out of the total as the machine's part before the verdict, or why nothing was; `rekeyed` in it judges the elements whose key moved by themselves (`UX-3425`). See `--discount-shift` in [`cli.md`](cli.md#machine-or-change---discount-shift). |
 | `cache_churn` | How many cache keys moved: `comparable_elements` as the population, then `unchanged_keys` and `changed_keys` out of it. |
 | `baseline_confidence`, `candidate_confidence` | How much of each run the comparison could see — the share of its elements carrying what the verdict is computed from. |
@@ -923,6 +924,8 @@ text output cites; `refusals` is a list of `{check, sentence}`; and `cutoff`,
 
 `run-context.json` carries the digests as `artifact_outputs.elements.<uid>`:
 `weak_key`, `files`, `public_data`, each the first 16 characters, and `source`.
+It names the elements whose commands an action cache answered as `reused_commands.elements.<uid>`: `answered` and `ran`, with `logs_read`
+and `logs_unread` for the build logs that say so (`UX-3621`).
 
 ### Why this one is ranked first (`UX-227`)
 

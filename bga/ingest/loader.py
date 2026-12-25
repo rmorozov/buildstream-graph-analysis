@@ -124,6 +124,7 @@ def load_run_context(path: Path) -> RunContext:
         cache_capacity=data.get('cache_capacity'),
         artifact_weights=data.get('artifact_weights'),
         artifact_outputs=data.get('artifact_outputs'),
+        reused_commands=data.get('reused_commands'),
     )
 
 

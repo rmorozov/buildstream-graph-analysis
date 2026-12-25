@@ -133,7 +133,7 @@ one unless `PILOT_ENFORCE=on`:
 | `bga compare` | means | the kit |
 |---|---|---|
 | 0 | compared; no gate failed | comments |
-| 4 | slower than the band (or the 1% rule), or an element FAILED in either run — stderr names which | comments; fails the job only when enforcing |
+| 4 | slower than the band (or the 1% rule) and than the machine explains (`UX-3424`), or an element FAILED in either run — stderr names which | comments; fails the job only when enforcing |
 | 5 | less efficient | comments; fails the job only when enforcing |
 | 6 | refused: another host or class, or not comparable | comments; the refusal is on stderr |
 | 8 | fewer than 4 kept runs of the class before this build | comments against the 1% rule |

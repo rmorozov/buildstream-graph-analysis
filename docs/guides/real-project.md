@@ -1239,7 +1239,7 @@ wall-clock gate cannot tell that apart from a regression — so the only
 remedy is raising the threshold, which blinds it to everything else.
 Measured on a real project:
 
-The same three configurations, gated: a duration gate fires on all of them including pure noise, and the efficiency gate fires on the two that are real. The measured table is in [`cli.md`](cli.md#ci-efficiency-gate---fail-on-efficiency-regression---min-efficiency).
+The same three configurations, gated: a duration gate fired on all of them, pure noise included (a repeat with every cache key kept passes since `UX-3424`), and the efficiency gate fires on the two that are real. The measured table is in [`cli.md`](cli.md#ci-efficiency-gate---fail-on-efficiency-regression---min-efficiency).
 
 A third gate exists for the case those two cannot express, and it is the
 one a growing project wants. Occupancy is a whole-build average, so the

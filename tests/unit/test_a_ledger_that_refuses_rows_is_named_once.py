@@ -9,6 +9,7 @@ import os
 import pty
 import socket
 import subprocess
+import tempfile
 
 import pytest
 
@@ -148,11 +149,14 @@ int __wrap_snprintf(char *to, size_t n, const char *fmt, ...)
 """
 
 
-def test_a_pipe_another_writer_fills_first_holds_no_relay(tmp_path, pool):
+@pytest.mark.parametrize("kernel", [[], ["-DWRITE_NOWAIT=0x40000000"]], ids=["6.5", "older"])
+def test_a_pipe_another_writer_fills_first_holds_no_relay(tmp_path, pool, kernel):
     path, fd = pool
     (tmp_path / "room.c").write_text(LAST_ROOM)
     flags = ["-U_FORTIFY_SOURCE", "-Wl,--wrap=vsnprintf", "-Wl,--wrap=snprintf", "-o", str(tmp_path / "relay")]
-    subprocess.run([*prebuilt.compiler()[0], str(token_fault.TOKEN_C), str(tmp_path / "room.c"), *flags], check=True)
+    subprocess.run(
+        [*prebuilt.compiler()[0], str(token_fault.TOKEN_C), str(tmp_path / "room.c"), *flags, *kernel], check=True
+    )
     env = jobserver_peak.clean_env([])
     env.update(BST_TRACE_JOBSERVER_LEDGER=str(tmp_path / "gone/l"), MAKEFLAGS=f" --jobserver-auth=fifo:{path}")
     argv = [str(tmp_path / "relay"), "relay", "4", "--", "/bin/sleep", "0.3"]
@@ -189,3 +193,31 @@ def test_the_line_reaches_each_kind_of_stderr(tmp_path, pool, helper, kind):  # 
     finally:
         os.close(r)
         os.close(w)
+
+
+@pytest.mark.parametrize("cell", ["another uid's pipe", "another uid's terminal", "read-only"])
+def test_the_line_goes_where_fd_2_goes_and_nowhere_else(helper, cell):  # noqa: F811
+    """A second open of fd 2 is refused another uid's pipe, and may write where fd 2 may not."""
+    other = cell != "read-only"
+    if other and (os.geteuid() != 0 or tuple(map(int, os.uname().release.split(".")[:2])) < (6, 5)):
+        pytest.skip("needs root, and a pipe that takes RWF_NOWAIT (Linux 6.5)")
+    with tempfile.TemporaryDirectory() as shared:  # pytest's own directories are closed to that uid
+        os.chmod(shared, 0o755)
+        os.mkfifo(path := f"{shared}/pool")
+        os.chmod(path, 0o666)
+        r, w = pty.openpty() if "terminal" in cell else os.pipe()
+        vault = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+        os.write(vault, b"abc")
+        env = jobserver_peak.clean_env([])
+        env.update(BST_TRACE_JOBSERVER_LEDGER="/nowhere/l", MAKEFLAGS=f" -j4 --jobserver-auth=fifo:{path}")
+        who = {"user": 65534, "group": 65534, "extra_groups": []} if other else {}
+        argv = [helper, "relay", "4", "--", "/bin/sleep", "0.3"]
+        try:
+            ran = subprocess.run(argv, env=env, stderr=w if other else r, timeout=20, **who)
+            os.set_blocking(r, False)
+            os.write(w, b".")
+            assert ran.returncode == 0 and os.read(r, 9999).count(b"refuses rows") == other
+            assert sorted(os.read(vault, 99)) == sorted(b"abc")
+        finally:
+            for fd in (r, w, vault):
+                os.close(fd)

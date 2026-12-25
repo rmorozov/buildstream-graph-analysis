@@ -71,7 +71,7 @@ bga: make-relay: the ledger .../l.jsonl refuses rows (errno 28: No space left on
 
 ```text
 $ python3 -m pytest -q tests/unit/test_a_ledger_that_refuses_rows_is_named_once.py
-13 passed
+17 passed
 ```
 
 **Mutations**
@@ -89,3 +89,7 @@ $ python3 -m pytest -q tests/unit/test_a_ledger_that_refuses_rows_is_named_once.
 
 **Codex on `69c7e8800` (P2):** another writer can fill the pipe between the poll and the write, and the relay hangs with its signals blocked. The write
 itself is non-blocking now. A writer that takes the last room as the line is put together: before, still there after 20 s; after, rc 0.
+
+**Breaker on that fix:** no High. A second open of stderr lost the line under another uid, with no `/proc` or no free fd, and wrote where fd 2 was
+read-only. The kernel's own non-blocking write (`RWF_NOWAIT`, pipes from Linux 6.5) goes first now, and a terminal of another uid is asked, then written.
+On an older kernel another uid's pipe gets no line. Mutations: the read-only case opened again (1 failed), no such write (4 failed), the terminal not asked (1 failed).

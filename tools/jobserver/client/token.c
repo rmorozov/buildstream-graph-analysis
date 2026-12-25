@@ -44,6 +44,7 @@
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/types.h>
+#include <sys/uio.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -75,6 +76,12 @@
 #ifndef SYS_close_range
 #define SYS_close_range 436
 #endif
+#ifndef SYS_pwritev2
+#define SYS_pwritev2 -1
+#endif
+#ifndef WRITE_NOWAIT
+#define WRITE_NOWAIT 0x8 /* RWF_NOWAIT: pipes take it from Linux 6.5 */
+#endif
 #define GATE_FRESH_MS 750L /* three of PoolController's 0.25 s ticks: an older gate file reads red */
 
 static const char *g_tool = "";
@@ -88,12 +95,13 @@ static long g_want = -1; /* UX-1517: the next `acquire` row's demand, and its wa
 static int64_t g_wait_ns; /* 64 bits where `long` is 32 (i686, armv7l): 2.15 s of ns wraps it */
 
 /* A write's own SIGPIPE or SIGXFSZ, blocked here, is its errno (EPIPE, EFBIG), never a signal held for the tool. */
-static ssize_t quiet_write(int fd, const void *buf, size_t n)
+static ssize_t quiet_pwrite(int fd, const void *buf, size_t n, int flags)
 {
     sigset_t before, own;
     sigemptyset(&before);
     sigpending(&before);
-    ssize_t w = write(fd, buf, n);
+    struct iovec part = {(void *)buf, n};
+    ssize_t w = flags ? syscall(SYS_pwritev2, fd, &part, 1L, -1L, -1L, flags) : write(fd, buf, n);
     int e = errno, s = w < 0 && e == EPIPE ? SIGPIPE : w < 0 && e == EFBIG ? SIGXFSZ : 0;
     if (s && !sigismember(&before, s)) {
         struct timespec zero = {0, 0};
@@ -103,6 +111,11 @@ static ssize_t quiet_write(int fd, const void *buf, size_t n)
     }
     errno = e;
     return w;
+}
+
+static ssize_t quiet_write(int fd, const void *buf, size_t n)
+{
+    return quiet_pwrite(fd, buf, n, 0);
 }
 
 static void say(const char *fmt, ...)
@@ -804,18 +817,22 @@ static void relay_give(struct relay *r)
     }
 }
 
-/* `write` to stderr that returns EAGAIN where it would wait, whatever filled it: a pipe or a terminal through a description
- * of its own, since O_NONBLOCK on fd 2 is every other writer's too. */
+/* `write` to stderr that returns EAGAIN where it would wait, whatever filled it: O_NONBLOCK on fd 2 is every other writer's
+ * too, so where the kernel has no such write for it (a terminal, an older pipe) it goes through a description of its own. */
 static ssize_t write_now(mode_t kind, const char *line, size_t n)
 {
     if (S_ISSOCK(kind))
         return send(2, line, n, MSG_DONTWAIT | MSG_NOSIGNAL);
     if (S_ISREG(kind))
         return quiet_write(2, line, n);
+    ssize_t w = quiet_pwrite(2, line, n, WRITE_NOWAIT);
+    if (w >= 0 || errno == EAGAIN || errno == EPIPE || errno == EBADF)
+        return w;
     int fd = open("/proc/self/fd/2", O_WRONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
-    if (fd < 0)
-        return -1;
-    ssize_t w = quiet_write(fd, line, n);
+    struct pollfd err = {.fd = 2, .events = POLLOUT};
+    if (fd < 0) /* another user's terminal, as under su: asked first, and a reader drains it */
+        return S_ISCHR(kind) && poll(&err, 1, 0) == 1 && (err.revents & POLLOUT) ? quiet_write(2, line, n) : -1;
+    w = quiet_write(fd, line, n);
     close(fd);
     return w;
 }

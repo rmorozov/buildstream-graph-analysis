@@ -7149,7 +7149,10 @@ _COMPARE_HINTS = {
                 QUANTITY: "duration_us",
                 "description": "The most that stored output can have saved the baseline: the time of those elements in the other run.",
             },
-            "candidate_saved_us": {QUANTITY: "duration_us", "description": "The same for the candidate."},
+            "candidate_saved_us": {
+                QUANTITY: "duration_us",
+                "description": "The most that stored output can have saved the candidate, read the same way.",
+            },
             "read_baseline_us": {
                 QUANTITY: "duration_us",
                 "description": "The baseline's total that the verdict cites: with `baseline_saved_us` for `regressed`, as measured otherwise.",

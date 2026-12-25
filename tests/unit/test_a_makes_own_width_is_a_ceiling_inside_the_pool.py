@@ -24,6 +24,7 @@ import subprocess
 import termios
 import threading
 import time
+from pathlib import Path
 
 import pytest
 import token_fault
@@ -519,6 +520,22 @@ def test_a_command_line_makeflags_width_is_read_and_dropped(shell, args):
     )
     out = subprocess.run([shell, "-euc", script, "make", *args], capture_output=True, text=True, check=True)
     assert out.stdout == "|".join(ASSIGNED[args]), out
+
+
+@pytest.mark.parametrize(
+    "word, width", [("MAKEFLAGS=-j8", "8"), ("MAKEFLAGS+=-j8", "8"), ("GNUMAKEFLAGS=-j8", ""), ("MAKEFLAGS=-j$(N)", "")]
+)
+def test_the_guide_says_which_words_the_wrapper_reads_a_width_from(word, width):
+    """UX-1790: the guide's sentence and the protocol's relay row, against the scan."""
+    script = f'. "{WRAPPERS}/_common.sh"; bga_make_scan "$@"; printf "%s" "$bga_mw"'
+    out = subprocess.run(["sh", "-c", script, "make", word, "all"], capture_output=True, text=True, check=True)
+    assert out.stdout == width, word
+    docs = Path(__file__).resolve().parents[2] / "docs"
+    guide = re.sub(r"\s+", " ", (docs / "guides/jobserver.md").read_text(encoding="utf-8"))
+    read, left = re.search(r"The wrapper finds the `-jN` (.*?)\. It leaves to make (.*?)\. Make then", guide).groups()
+    named = {"MAKEFLAGS=-j8": "`MAKEFLAGS=`", "MAKEFLAGS+=-j8": "`+=`", "GNUMAKEFLAGS=-j8": "`GNUMAKEFLAGS=`"}
+    assert named.get(word, f"`{word}`") in (read if width else left)
+    assert "(not `GNUMAKEFLAGS`, nor a value make expands)" in (docs / "design/jobserver-protocol.md").read_text()
 
 
 @pytest.mark.parametrize("args", [["MAKEFLAGS=-j8 n", "all"], ["MAKEFLAGS=-j8", "MAKEFLAGS+=n", "all"]], ids=repr)

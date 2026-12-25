@@ -132,7 +132,8 @@ above). 91 of the 440 tool users were seen, 63 of them identical every time:
 
 So **about 27 to 32 points of the 33 are real, as far as this sample speaks for the rest**. Its limits: the targets were picked for being cheap to
 build, not at random; the 91 seen carry 4.7 of the 33.2 points, and the 349 unseen are drawn at the rate of their kind; the second row takes every library
-to behave as expat did; no update of python3 or pkg-config was read, and no image. BuildStream has no cutoff to collect it with.
+to behave as expat did; no update of python3 or pkg-config was read, and no image. What collects it is
+[a lookup in front of the sandbox](early-cutoff.md) (round 311): it skipped what `bga cutoff` predicts on the meson and expat updates, 75 of 75.
 
 **fdsdk already splits the kernel's headers**, by policy: `linux-headers` is
 pinned at v6.18.41 while the kernel tracks v7.3.6. But the kernel's
@@ -346,7 +347,7 @@ disk that outlives `bst` runs on that machine.
 | Shared | plus an `action-cache-service` with `push: true` | hits across agents and CI | any REAPI server |
 | Remote execution | plus an `execution-service` | compiles elsewhere | the jobserver traps below |
 
-The last two rows are designed, with readings, in [recc-cache-and-farm.md](recc-cache-and-farm.md).
+What the last two rows cost and gain, and what is built of them, is in [recc-cache-and-farm.md](recc-cache-and-farm.md).
 
 Run recc **cache-only**: `RECC_CACHE_ONLY=1` and
 `RECC_CACHE_UPLOAD_LOCAL_BUILD=1` (it defaults to 0, and nothing is stored

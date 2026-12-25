@@ -647,7 +647,8 @@ def whatif_answer(run: str, elements, edges=()) -> dict:
     directory = pathlib.Path(run)
     analyzer = BuildEfficiencyAnalyzer()
     analyzer.load(directory)
-    report = native_report_beside(directory) if edges else None
+    known = [element.uid for element in getattr(analyzer.graph, "elements", ())]
+    report = native_report_beside(directory, known) if edges else None
     return answer(analyzer, analyzer.analyze(directory), list(elements), list(edges), report)
 
 

@@ -409,7 +409,7 @@ def read(
     replayer = Replayer(churn.replay, churn.judged or [], built, INTERFACE_US, asked.interface_rate)
     evidence = _Evidence(replayer, built)
     evidence.ties(churn.document["couplings"])
-    report = native_report_beside(run_dir) if run_dir else None
+    report = native_report_beside(run_dir, names) if run_dir else None
     why = "no capture given (--run RUN)" if run_dir is None else ""
     if report is not None:
         why = str(report.get("plane2_refusal") or "")

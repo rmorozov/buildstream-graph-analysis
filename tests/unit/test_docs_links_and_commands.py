@@ -23,6 +23,7 @@ that can be enforced rather than asked for.
 holds: rules.md#one-status-line-the-open-table-is-derived-and-a-lane-writes-only-its-own-rounds-files-ux-2413
 """
 
+import ast
 import re
 import subprocess
 import sys
@@ -136,21 +137,59 @@ def test_the_navigational_documents_exist(required):
 # remember to update is a number that goes stale; these make the
 # checking automatic.
 
-FINDINGS_ID_RE = re.compile(r"^\s+'([a-z0-9-]+)', SEVERITY", re.M)
+
+def _names_passed(tree, helper):
+    """Every literal a call of `helper` names its finding by; one that hands on its own first parameter is read at its
+    callers, and any other form is an error, so no call is skipped (`UX-1753`)."""
+    named = sum(isinstance(node, ast.Name) and node.id == helper for node in ast.walk(tree))
+    called = sum(isinstance(node, ast.Call) and getattr(node.func, "id", None) == helper for node in ast.walk(tree))
+    assert named == called, f"{helper} is handed on under another name: its ids are out of sight"
+    ids = set()
+    inside = {
+        id(call): function
+        for function in ast.walk(tree)
+        if isinstance(function, ast.FunctionDef)
+        for call in ast.walk(function)
+        if isinstance(call, ast.Call)
+    }
+    for call in ast.walk(tree):
+        if not (isinstance(call, ast.Call) and getattr(call.func, "id", None) == helper):
+            continue
+        name, function = call.args[0] if call.args else None, inside.get(id(call))
+        first = function.args.args[0].arg if function and function.args.args else None
+        if isinstance(name, ast.Constant):
+            ids.add(name.value)
+        elif isinstance(name, ast.Name) and name.id == first:
+            ids |= _names_passed(tree, function.name)
+        else:
+            raise AssertionError(
+                f"line {call.lineno}: {helper}() names its finding by neither a literal nor its caller's"
+            )
+    return ids
 
 
 def _declared_finding_ids():
-    """Every `id` `bga` can put in `findings[]` or a correlate row."""
-    ids = set()
-    for module in ("bga/findings.py", "bga/correlate.py"):
-        ids |= set(FINDINGS_ID_RE.findall((REPO / module).read_text(encoding="utf-8")))
+    """Every `id` `bga` can put in `findings[]`, and those the other three modules write as a dict literal."""
+    ids = _names_passed(ast.parse((REPO / "bga/findings.py").read_text(encoding="utf-8")), "_finding")
     # `find_restructuring_findings` builds its dict literally rather than
-    # through the `_finding(...)` helper the pattern above matches, and
+    # through the `_finding(...)` helper read above, and
     # `UX-102`'s Plane 3 finding is built in the tool because it reads
     # BuildStream's own logs, which the analyzer never sees.
     for module in ("bga/correlate.py", "tools/bst_cache_logs.py", "bga/cache_trend.py"):
         ids |= set(re.findall(r"'id': '([a-z0-9-]+)'", (REPO / module).read_text(encoding="utf-8")))
     return ids
+
+
+def test_an_id_a_helper_hands_on_is_read_at_its_callers():
+    """`UX-1753`: both call forms the module uses, and a third is refused rather than passed over."""
+    tree = ast.parse(
+        "def low(name, x):\n    return _finding(name, x)\n\nlow('a-b', 1)\n_finding(\n    'c-d',\n    2)\n"
+    )
+    assert _names_passed(tree, "_finding") == {"a-b", "c-d"}
+    with pytest.raises(AssertionError, match="line 1"):
+        _names_passed(ast.parse("_finding('a' + tail, 1)"), "_finding")
+    with pytest.raises(AssertionError, match="another name"):
+        _names_passed(ast.parse("make = _finding\nmake('a', 1)"), "_finding")
 
 
 def test_every_finding_id_appears_in_the_published_table():
@@ -164,7 +203,11 @@ def test_every_finding_id_appears_in_the_published_table():
     same drift, inside one commit range. This is that script, kept.
     """
     published = (REPO / "docs/guides/cli.md").read_text(encoding="utf-8")
-    missing = sorted(i for i in _declared_finding_ids() if f"`{i}`" not in published)
+    missing = sorted(i for i in _declared_finding_ids() if f"| `{i}` |" not in published)
+    # correlate's own table repeats some of these ids, so analyze's are looked for in analyze's.
+    table = published.split("all defined in `bga/findings.py`", 1)[1].split("`bga correlate --format json`", 1)[0]
+    analyze = _names_passed(ast.parse((REPO / "bga/findings.py").read_text(encoding="utf-8")), "_finding")
+    missing += sorted(i for i in analyze if f"\n| `{i}` |" not in table)
     assert missing == [], f"finding id(s) declared in code but absent from the table in docs/guides/cli.md: {missing}"
 
 

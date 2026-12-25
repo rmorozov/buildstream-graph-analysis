@@ -54,6 +54,7 @@ CELLS = [
     ("4.3", "UX-1848", "'MAKEFLAGS=-j$$(N)' N=8", ""),
     ("4.3", "UX-1846", "--eval=MAKEFLAGS+=-j8", ""),
     ("4.3", "eval GNUMAKEFLAGS", "--eval=GNUMAKEFLAGS=-j8", ""),
+    ("4.3", "argv GNUMAKEFLAGS", "GNUMAKEFLAGS=-j8", ""),
     ("4.3", "Makefile +=", "", "MAKEFLAGS += -j8\n"),
     ("4.3", "Makefile += $(N)", "N=8", "MAKEFLAGS += -j$(N)\n"),
     ("4.3", "after a $(shell) pipe", "", "N := $(shell echo 8)\nMAKEFLAGS += -j$(N)\n"),

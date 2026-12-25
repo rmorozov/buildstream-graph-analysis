@@ -13,6 +13,7 @@ every module `Pool` takes a worker from. The shim's jobserver policy is
 import ast
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import textwrap
@@ -54,6 +55,12 @@ def test_the_package_imports_only_the_stdlib_and_itself():
     assert len(modules) >= 5, "the scan found no package"
     offenders = [f"{p.relative_to(REPO)}:{n} {name}" for p in modules for n, name in _foreign_imports(p)]
     assert not offenders, "tools/jobserver/ reaches outside itself:\n  " + "\n  ".join(offenders)
+
+
+def test_the_area_page_says_what_the_package_imports():
+    """UX-1495: the page's sentence is the clause above, in words."""
+    page = (REPO / "docs/design/areas/tools-native_trace.md").read_text(encoding="utf-8")
+    assert re.findall(r"The package\s+imports ([^-]+?)\s+\(", page) == ["the stdlib and itself only"]
 
 
 def test_the_scan_sees_a_foreign_import(tmp_path):

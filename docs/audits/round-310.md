@@ -1,6 +1,6 @@
 # Round 310 - a sandbox is named after its own element or nobody
 
-Run on 2026-12-25 on `claude/project-thread-lsiwyl`, base main `c46c1e50e`. The right-names lane of the backlog overview: four ways a report blamed the wrong element.
+Run on 2026-12-25 on `claude/project-thread-lsiwyl`, base main `575cab9e8`. The right-names lane of the backlog overview: four ways a report blamed the wrong element.
 
 ```text
 closed        UX-3427 (a killed build's open element), UX-3428 (a late START line), UX-3430 (a nameless sandbox doubts its possible owners),
@@ -39,6 +39,8 @@ The reading is `docs/audits/data/round-310/who_owns_it.py`, over freedesktop-sdk
 - **Verifier**: PASS on four, with one guard gap, closed.
 - **Guard auditor**: 2 of 41 flagged, both kept: one goes red with the unlisted-tag mutations, the other's row does carry its `element`.
 - **Mutations**: 45, all red over a green baseline.
+- **Codex**: no findings on the first head.
+- **CI**: one red on the first head. The current-capture fixture wrote one sandbox's decision row three times under one pid; it writes each once now.
 - **Not measured**: a real `bst` that is killed.
 
 ## Breaker Lows

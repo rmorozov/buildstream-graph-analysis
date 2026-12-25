@@ -163,6 +163,7 @@ from .jobserver import (
     report_block,
     sandbox_children,
     sandbox_tree,
+    say_farm,
     subpool_fd,
     summarize_jobserver_ledger,
     summarize_jobserver_tokens_by_element,
@@ -3647,6 +3648,7 @@ def run_traced_build(
     jobserver_pool: str = "dynamic",
     jobserver_capacity: Optional[int] = None,
     jobserver_slot_bytes: Optional[int] = None,
+    jobserver_farm: Optional[int] = None,
     jobserver_ledger_path: Optional[str] = None,
     jobserver_status_path: Optional[str] = None,
     jsgate_state_path: Optional[str] = None,
@@ -4036,6 +4038,7 @@ def run_traced_build(
                     ),
                 },
                 patched=isinstance(cmd, Launched),  # UX-2221: the withdraw-ticket FIFO
+                farm=jobserver_farm,  # UX-3182
                 elements=element_kinds if proxied else None,
                 plan=slack_plan,
                 broker_scratch={
@@ -5790,6 +5793,30 @@ def _mark_modelled(root, model):
             if _MODELLED_MARK not in name:
                 stem, ext = os.path.splitext(name)
                 os.replace(os.path.join(here, name), os.path.join(here, f"{stem}.modelled{ext or '.out'}"))
+
+
+def _farm_width(text: str) -> int:
+    """UX-3182: `--jobserver-farm`: how many compiles the farm takes at once, 1 or more."""
+    if not text.isascii() or not text.isdigit() or not 0 < int(text) <= 65536:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number of compiles from 1 to 65536")
+    return int(text)
+
+
+def _patch_flags(args, cmd: list) -> Optional[str]:
+    """The refusal of a flag only a patched pool reads; a farm bst has none of is said once and dropped."""
+    if args.bst_patch and args.jobserver_farm and (none := cache_servers.no_farm(args.project_dir, cmd)):
+        print(none, file=sys.stderr)
+        args.jobserver_farm = None
+    if args.jobserver_slot_memory is not None and not args.bst_patch:
+        return "--jobserver-slot-memory needs --bst-patch jobserver"  # UX-2667: no other pool reads it
+    if args.jobserver_farm is not None and not args.bst_patch:
+        return "--jobserver-farm needs --bst-patch jobserver"  # UX-3182: its hooks route the compiles
+    return None
+
+
+def _patch_preflight(args, cmd: list) -> tuple:
+    farm = {"farm": True} if args.jobserver_farm else {}  # UX-3182: the farm's own sources are read with the flag alone
+    return bst_patch_preflight(cmd, dict(os.environ), args.project_dir, **farm)
 
 
 def _slot_bytes(text: str) -> int:
@@ -13504,6 +13531,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         default=None,
         help=argparse.SUPPRESS,  # UX-2212: help is at its cap; docs/guides/jobserver.md has it
     )
+    run_parser.add_argument("--jobserver-farm", type=_farm_width, metavar="N", default=None, help=argparse.SUPPRESS)
     # UX-2223: the version `bga capture`'s own preflight read; this run's check must name the same one
     run_parser.add_argument("--bst-patch-version", default=None, help=argparse.SUPPRESS)
     run_parser.add_argument("--json", action="store_true", help="Print the report as JSON to stdout too")
@@ -13621,14 +13649,12 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(f"Error: {model_refusal}", file=sys.stderr)
             return 2
         bst_patch_version = None
-        patch_refusal = None
-        if args.jobserver_slot_memory is not None and not args.bst_patch:
-            patch_refusal = "--jobserver-slot-memory needs --bst-patch jobserver"  # UX-2667: no other pool reads it
+        patch_refusal = _patch_flags(args, cmd)
         if args.bst_patch:
             patch_refusal = bst_patch_refusal(args.jobserver, args.jobserver_pool, args.plan, cmd, args.project_dir)
             if patch_refusal is None:
                 try:
-                    launch_argv, bst_patch_version = bst_patch_preflight(cmd, dict(os.environ), args.project_dir)
+                    launch_argv, bst_patch_version = _patch_preflight(args, cmd)
                     cmd = Launched(cmd, launch_argv)
                     carried = args.bst_patch_version
                     if carried is not None and carried != bst_patch_version:
@@ -13765,6 +13791,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 jobserver_pool=args.jobserver_pool,
                 jobserver_capacity=args.jobserver_capacity,
                 jobserver_slot_bytes=args.jobserver_slot_memory,
+                jobserver_farm=args.jobserver_farm,
                 jobserver_ledger_path=jobserver_ledger_path,
                 jobserver_status_path=jobserver_status_path,
                 jsgate_state_path=jsgate_state_path,
@@ -13965,12 +13992,12 @@ def main(argv: Optional[list[str]] = None) -> int:
                         }
                     )
                 )
+                say_farm(report["jobserver_pool"])  # UX-3182
                 if odd := read_decision_rows(jobserver_decisions_path)[1]:  # UX-3087
                     report["unreadable"] = {**_NOTHING_UNREAD, **report.get("unreadable", {}), "decision_rows": odd}
                 # UX-842: the project's own `max-jobs`, and each sandbox's
                 # pinned/joined/capped_pending decision against it - both
-                # `None`/`[]` when the jobserver itself is off. Not a
-                # `jobserver*` key - stays here rather than in `report_block`.
+                # `None`/`[]` when the jobserver itself is off.
                 report["project_max_jobs"] = project_max_jobs
                 if beside is not None:  # UX-2354: what the pool opened at, and every value bst composed
                     report["jobserver_pool"]["max_jobs"] = {"predicted": beside.predicted, "bst": beside.composed()}

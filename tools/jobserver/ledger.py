@@ -1191,13 +1191,16 @@ def _credit_held(
     by_element: dict, invocations: dict, decisions: list, sandboxes_of: Optional[dict] = None
 ) -> tuple[dict, int]:
     """UX-2187: `by_element` re-keyed to the element its name's one invocation's decision row names. Withheld,
-    and counted: a name two invocations carry, or one whose single invocation has no row or a null one, or that shares its element."""
+    and counted: a name two invocations carry, or one whose single invocation has no row or a null one, or that shares its element.
+    UX-3431: the shims' rows count a name's sandboxes too, by the `dir_tag` the records take: one of them may have left none."""
     keyed = _rows_by_sandbox(decisions, sandboxes_of or {}, set().union(*invocations.values()))
+    # with no `bst show` a row keeps the shim's own spelling in `element`
+    tagged = Counter(row.get("dir_tag") or row.get("element") for row in decisions if isinstance(row, dict))
     targets = {}
     for name in by_element:
         ids = invocations.get(name) or []
-        target = name if not ids else keyed.get(str(ids[0]))
-        targets[name] = target if len(ids) < 2 and isinstance(target, str) else None
+        target = keyed.get(str(ids[0])) if ids else None if tagged[name] else name
+        targets[name] = target if len(ids) < 2 and tagged[name] < 2 and isinstance(target, str) else None
     claims = Counter(target for target in targets.values() if target)
     kept = {targets[name]: held for name, held in by_element.items() if targets[name] and claims[targets[name]] == 1}
     return kept, len(by_element) - len(kept)  # two names on one element: neither, in either order

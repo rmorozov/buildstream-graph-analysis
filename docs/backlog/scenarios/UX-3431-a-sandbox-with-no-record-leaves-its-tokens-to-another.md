@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-3088`'s breaker, round 299, 2026-12-24, pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_an_element_left_out_for_a_shared_pid_is_listed.py`
 
 ## Motivation
 
@@ -24,6 +24,22 @@ inputs: two sandboxes of one name, both traced, one traced, none traced; a build
 journey: read which element held the pool
 gap: the count of a name's sandboxes comes from the records, and one may have left none
 track: judgement
+
+## Decision
+
+`Route:` the shims' decision rows count a name's sandboxes: each carries the `dir_tag` its records would take. A name is credited only when one row at most
+carries it, and to that row's element. A name whose one sandbox left no record is withheld, as the row asks.
+`Files:` `tools/jobserver/ledger.py`
+`Guard:` `tests/unit/test_an_element_left_out_for_a_shared_pid_is_listed.py`
+`Mutation:` count traced sandboxes alone; credit an untraced name to itself
+`Class:` product
+`Invariant:` no acquire is credited to an element unless its name was one sandbox's; every other acquire is in `jobserver_tokens_unmapped`
+`Proof:` two sandboxes under one root, both, one or none traced: 0 credited, all acquires unmapped
+
+## Attacks
+
+- High: with no `bst show` a decision row has no `dir_tag`. Taken: its `element` is then the shim's spelling, and is counted.
+- Low: a decision row lost to a full disk leaves one row for two sandboxes. Not taken: `UX-3580` covers a sandbox with one of its records missing.
 
 ## Required Fix
 

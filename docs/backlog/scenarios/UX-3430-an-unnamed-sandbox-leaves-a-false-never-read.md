@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-3088`'s breaker, round 299, 2026-12-24, pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_an_element_that_may_own_a_nameless_sandbox_is_not_judged.py`
 
 ## Motivation
 
@@ -24,6 +24,29 @@ inputs: a sandbox ambiguous, unmatched, or ruled out by the logs; one with comma
 journey: read "never read" on a project with one build root, and drop the edge
 gap: the correlation counts what it could not name, and the verdict beside it does not ask
 track: judgement
+
+## Decision
+
+`Route:` a sandbox is nameless when nothing resolved it and its `dir_tag` is not one element's alone. Each element that may own one (`_could_be`:
+building when it began, less those whose whole logs hold other commands) is uncovered, whatever the pid. Measured first, as asked: a real capture of
+freedesktop-sdk (107 sandboxes, 103 elements, one `build-root`) withholds none, since all are named; with one element's log lost, 0 to 2 at the median and
+20 at most; with one sandbox's commands unrecorded, 6 at the median and 15 at most; the true owner is always among them.
+`Files:` `tools/bst_native_build_tracer.py`
+`Guard:` `tests/unit/test_an_element_that_may_own_a_nameless_sandbox_is_not_judged.py`
+`Mutation:` ask only the reused pids; take any tag for a name; doubt every element
+`Class:` product
+`Invariant:` no dependency is offered as never read for an element that may own a sandbox whose opened paths stand under no element's name
+`Proof:` over the real captures, for each sandbox left nameless its owner is among the doubted
+
+## Attacks
+
+- High: a plugin runs a sandbox with no label, so no log holds its commands and every whole log rules its own element out; nobody was doubted. Taken: the
+  elements building then that no opened path stands under, else all that were building.
+- High: integration sandboxes have no `--dir`; elements that start together over one base share their commands, and every one would be uncovered. Taken:
+  they withhold only the dependencies whose files such a sandbox opened.
+- Medium: a tag that spells a junction's element, or one with a `command-subdir`, names its owner. Taken: that element alone is doubted.
+- Medium: with no Plane 1 no element is known. Taken: a `.bst` tag is a name there.
+- High: a sandbox that is named and left no trace record, or left records and no row. Not this row's: filed as `UX-3580`.
 
 ## Required Fix
 

@@ -2,7 +2,7 @@
 
 **Priority:** Medium | **Status:** 🔴 Not Started | **Found by:** the breaker on UX-3426, 2026-12-24 | **Serves:** R1, R2 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_a_killed_builds_sandbox_is_not_its_neighbours.py`
 
 ## Motivation
 
@@ -17,6 +17,28 @@ surfaces: `build_spans_from_wrapped_log`, `correlate_invocations`, `_could_be` i
 inputs: `bst` killed; a nested step closed and the element not; every element ended
 journey: a capture stopped by Ctrl-C or the OOM killer is reported all the same
 gap: every guard's elements have an end line
+
+## Decision
+
+`Route:` `build_spans_from_wrapped_log` follows each element's BUILD lines: it ends with the step that began it, which names its log, or with a line that
+names no open step (a failure's text). One that never ends gets `end = inf`. An open element's log is as good as a finished one's for the sandboxes that
+began: `bst` writes and flushes a `Running commands` block before the sandbox starts. So an open element whose logs are read and do not end inside a block
+is `settled` too, and holds only sandboxes of its own commands; without this, 110 to 231 right names per capture would be lost on the reading below.
+`Files:` `tools/bst_native_build_tracer.py`
+`Guard:` `tests/unit/test_a_killed_builds_sandbox_is_not_its_neighbours.py`
+`Mutation:` drop the open element; end it at its last closed step; read a log cut inside a block as settled; drop `with_open`
+`Class:` product
+`Invariant:` a sandbox is named after an element only when every other element that was building beside it is known not to have run its commands
+`Proof:` 36 real captures' finished builds give the same spans; three real captures stopped at 59 instants each name no sandbox wrongly
+
+## Attacks
+
+- High: an exception in a plugin ends an element with `BUG`, a stopped job with `INFO Job terminated`; no reader takes either for an end, and the element
+  would hold every later sandbox. Taken: both end it.
+- Medium: `bst` prints a failed element's log, indented, and its lines may name another element as building. Taken: an indented line opens nothing.
+- Medium: a silenced step prints its FAILURE alone, and two steps can share a name. Taken: both are guarded.
+- Low: `bst` is killed before it prints a START line; the sandbox's element is in no span and a neighbour with the same commands takes it. Not taken: it
+  needs the kill within one tick of the start and equal commands. It stands under round 310's Breaker Lows.
 
 ## Required Fix
 

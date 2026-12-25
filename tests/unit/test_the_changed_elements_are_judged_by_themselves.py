@@ -190,7 +190,7 @@ def test_a_gate_on_the_band_reads_the_changed_elements_too():
             "ratio_high": 1.16,
             "judges_gate": True,
             "basis": "same-key",
-            "rekeyed": {"moved": moved},
+            "rekeyed": {"moved": moved, "settles": True, "beyond_us": 20_000_000},
         }
         pair = SimpleNamespace(
             baseline_metrics={"total_duration_us": 100_000_000},
@@ -203,12 +203,76 @@ def test_a_gate_on_the_band_reads_the_changed_elements_too():
         assert compare.regression_gate_failed(pair, against_band=True) is fails
 
 
-def test_a_faster_group_does_not_fail_a_gate_nor_a_slower_one_a_faster_verdict():
-    for moved in ("slower", "faster", None):
-        settled = {
-            kind for kind in compare.VERDICT_SENTENCES if compare._rekeyed_settle(kind, {"rekeyed": {"moved": moved}})
-        }
-        assert settled == {"slower": {"regressed"}, "faster": {"improved"}, None: set()}[moved]
+def test_a_group_settles_only_its_own_way_on_one_host_and_a_total_it_accounts_for():
+    """Total 100 s to 121 s at x1.1: 10 s beyond the machine, so 5 s of that machine's 5.5 s are half of it."""
+
+    def settled(moved, beyond_us, settles=True, total=121_000_000):
+        block = {"ratio": 1.1, "rekeyed": {"moved": moved, "settles": settles, "beyond_us": beyond_us}}
+        kinds = compare.VERDICT_SENTENCES
+        return {kind for kind in kinds if compare._rekeyed_settle(kind, block, 100_000_000, total)}
+
+    assert settled("slower", 5_600_000) == {"regressed"}
+    assert settled("slower", 5_400_000) == set()
+    assert settled("faster", -5_600_000, total=99_000_000) == {"improved"}
+    assert settled("faster", -5_400_000, total=99_000_000) == set()
+    assert settled("slower", 5_600_000, settles=False) == settled(None, 5_600_000, settles=False) == set()
+
+
+def test_whole_seconds_are_never_read_as_a_change():
+    """Ten of 1.4 s beside long ones, read as 1 s or 2 s: named in under 5 of 100, where the scatter alone named 12."""
+    named = 0
+    for seed in range(TRIALS):
+        rng = random.Random(seed)
+        kept = [(_read(us, rng), _read(us, rng)) for us in [rng.uniform(100, 200) * 1e6 for _ in range(30)]]
+        named += _group(kept, [(_read(1.4e6, rng), _read(1.4e6, rng)) for _ in range(10)])["moved"] is not None
+    assert named <= 5
+    assert _group([(5_000_000, 5_000_000)] * 5, [(1_000_000, 2_000_000)])["moved"] is None
+
+
+def test_two_hosts_say_the_line_and_settle_nothing(tmp_path, capsys):
+    (tmp_path / "one").mkdir()
+    kinds = []
+    for where, host in ((tmp_path / "one", HOST_A), (tmp_path, HOST_B)):
+        pair = _pair(where, _candidate(SETTLED, rest=1.08), host=host, kept=KEPT)
+        doc = _doc(capsys, *pair)
+        assert doc["shift_discount"]["rekeyed"]["moved"] == "slower"
+        assert "took 4% longer than the unchanged ones predict" in _compare(capsys, *pair)[0]
+        kinds.append((doc["verdict_kind"], doc["shift_discount"]["rekeyed"]["settles"]))
+    assert kinds == [("regressed", True), ("host_speed", False)]
+
+
+def test_a_failed_build_is_told_nothing_of_its_elements_speed():
+    block = {"rekeyed": {"n": 1, "ratio": 0.5, "ratio_low": 0.5, "ratio_high": 0.5, "beyond_us": -1, "moved": "faster"}}
+    said = {
+        kind: compare.rekeyed_line(SimpleNamespace(verdict_kind=kind, shift_discount=block))
+        for kind in ("not_comparable", "improved")
+    }
+    assert said["not_comparable"] is None and "50% shorter" in said["improved"]
+
+
+def test_a_gate_with_no_changed_element_to_name_says_none_of_it():
+    band = {"n": 5, "low_us": 94_000_000, "high_us": 106_000_000}
+    pair = SimpleNamespace(
+        baseline_metrics={"total_duration_us": 100_000_000},
+        candidate_metrics={"total_duration_us": 110_000_000},
+        baseline_band=band,
+        verdict_kind="host_speed",
+        shift_discount={
+            "ratio": 1.0,
+            "ratio_low": 0.95,
+            "ratio_high": 1.05,
+            "judges_gate": True,
+            "basis": "same-key",
+            "rekeyed": None,
+        },
+    )
+    assert compare._straddles(100_000_000, 110_000_000, pair.shift_discount, band)
+    assert compare.gate_rule_line(pair).endswith("the gate reads what is beyond that")
+
+
+def test_one_report_says_one_size_of_change_that_would_not_show(tmp_path, capsys):
+    text = _compare(capsys, *_pair(tmp_path, _candidate(ONE_WAY), kept=KEPT))[0]
+    assert text.count("would not show") == 1 and "would not show in them" in text
 
 
 @pytest.mark.parametrize(

@@ -261,7 +261,9 @@ WITHHELD = {
     ("disputed", 0.9, True): "no_significant_change",
     ("disputed", 1.1, True): "host_speed",
     ("faster", 0.9, True): "host_speed",
+    ("faster", 0.9, False): "host_speed",
     ("faster", 1.1, True): "no_significant_change",
+    ("faster", 1.1, False): "host_speed",
     ("much faster", 0.9, True): "host_speed",
     ("much faster", 1.1, True): "host_speed",
 }

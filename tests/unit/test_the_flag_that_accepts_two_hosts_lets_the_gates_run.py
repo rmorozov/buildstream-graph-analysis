@@ -48,6 +48,7 @@ def test_the_flag_lets_the_gate_run_and_without_it_the_pair_is_refused(tmp_path,
     code, err, rows, out = _run(capsys, pair, GATE)
     assert (code, _wall(rows)) == (6, "refused"), err
     assert "`--allow-cross-host` was not passed — exit 6" in out
+    assert "so no gate reads this pair." in out and "fail open" not in out
 
 
 def test_blend_does_the_same_for_two_build_classes(tmp_path, capsys):
@@ -75,8 +76,9 @@ def test_a_second_reason_still_fails_open_or_closed_and_the_row_says_which(tmp_p
 
     monkeypatch.setattr(compare, "_compare_results", doubted)
     pair = _pair(tmp_path, _scaled(1.05), HOST_B)
-    code, err, rows, _ = _run(capsys, pair, GATE, HOSTS)
+    code, err, rows, out = _run(capsys, pair, GATE, HOSTS)
     assert (code, _wall(rows)) == (0, "not applied") and "failing open" in err
+    assert "so the gates fail open unless" in out
     code, err, rows, _ = _run(capsys, pair, GATE, HOSTS, "--fail-on-low-confidence")
     assert (code, _wall(rows)) == (4, "FAIL") and "Confidence gate FAILED" in err
 

@@ -7158,6 +7158,10 @@ _COMPARE_HINTS = {
                         "description": "Their summed time beyond that prediction, negative where they ran faster.",
                     },
                     "moved": {"description": "`slower` or `faster` where the range is clear of x1.0, else `null`."},
+                    "settles": {
+                        "description": "True on one host class where `moved` is named. The verdict and the gate then take its direction "
+                        "where the same-key elements' range leaves theirs open and it is half of what the total moved or more."
+                    },
                 },
             },
             "same_key_ratio": {

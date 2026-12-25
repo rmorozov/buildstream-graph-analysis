@@ -656,9 +656,15 @@ def _straddles(
     return low != high
 
 
-def _rekeyed_settle(kind: str, shift: dict) -> bool:
-    """`UX-3425`: the re-keyed elements by themselves moved the way that the total at the ratio says."""
-    return (shift.get('rekeyed') or {}).get('moved') == {'regressed': 'slower', 'improved': 'faster'}.get(kind, '')
+def _rekeyed_settle(kind: str, shift: dict, baseline_total_us: float, candidate_total_us: float) -> bool:
+    """`UX-3425`: the re-keyed elements by themselves moved the way that the total at the ratio says, and by half as much at least.
+
+    Less than that and the unchanged elements' noise made the total move, whatever the change did."""
+    group = shift.get('rekeyed') or {}
+    if not group.get('settles') or group['moved'] != {'regressed': 'slower', 'improved': 'faster'}.get(kind):
+        return False
+    ratio = shift.get('ratio') or 1
+    return abs(group['beyond_us'] / ratio) * 2 >= abs(candidate_total_us / ratio - baseline_total_us)
 
 
 def _beyond_shift(kind: str, raw: str) -> str:
@@ -702,11 +708,8 @@ def gate_rule_line(comparison, failed: bool = True) -> str:
     if failed:
         said = f"{ran}, and the gate reads what is beyond that"
         base, total = (m.get('total_duration_us') for m in (comparison.baseline_metrics, comparison.candidate_metrics))
-        return (
-            f"{said}; {_shift.rekeyed_line(shift)}"
-            if _straddles(base, total, shift, comparison.baseline_band)
-            else said
-        )
+        settled = _straddles(base, total, shift, comparison.baseline_band) and _shift.rekeyed_line(shift)
+        return f"{said}; {settled}" if settled else said
     ran += f" ({span} with their scatter)" if (span := _shift.uncertain(shift)) else ""
     return f"{ran}, and the gate fails only what is beyond that; {offer}"
 
@@ -732,7 +735,9 @@ def _hidden_change_line(comparison) -> Optional[str]:
 
 
 def rekeyed_line(comparison) -> Optional[str]:
-    """`UX-3425`: what the re-keyed elements did by themselves, for every surface that prints the verdict."""
+    """`UX-3425`: what the re-keyed elements did by themselves, for every surface that prints a verdict of the durations."""
+    if comparison.verdict_kind == 'not_comparable':
+        return None
     return _shift.rekeyed_line(getattr(comparison, 'shift_discount', None) or {})
 
 
@@ -1705,7 +1710,7 @@ def _compare_results(
         ):
             verdict_kind = "different_work"
         elif _straddles(baseline_total, candidate_total, shift_discount, baseline_band) and not _rekeyed_settle(
-            verdict_kind, shift_discount
+            verdict_kind, shift_discount, baseline_total, candidate_total
         ):
             verdict_kind = "no_significant_change"
         verdict_kind = _beyond_shift(verdict_kind, _total_kind(baseline_total, candidate_total, None, baseline_band))
@@ -2207,7 +2212,8 @@ def regression_exceeds_threshold(comparison: ComparisonResult, threshold_pct: Op
         delta = (baseline_total + delta_total) / taken_out - baseline_total
         return delta > 0 and delta * 100 >= baseline_total * bar
 
-    slower = _rekeyed_settle('regressed', getattr(comparison, 'shift_discount', None) or {})
+    shift = getattr(comparison, 'shift_discount', None) or {}
+    slower = _rekeyed_settle('regressed', shift, baseline_total, baseline_total + delta_total)
     return over(ratio, pct) and (slower or over(high, min(pct, _SIGNIFICANCE_PCT)))
 
 
@@ -2237,7 +2243,8 @@ def regression_gate_failed(
             return False
         # Not the shown verdict (UX-1323, UX-1579). What regressed at the range's high end did at the ratio too.
         ratio, high = _gate_shift(comparison) or (None, None)
-        read_at = ratio if _rekeyed_settle('regressed', getattr(comparison, 'shift_discount', None) or {}) else high
+        shift = getattr(comparison, 'shift_discount', None) or {}
+        read_at = ratio if _rekeyed_settle('regressed', shift, baseline_total, candidate_total) else high
         return _total_kind(baseline_total, candidate_total, read_at, comparison.baseline_band) == "regressed"
     return regression_exceeds_threshold(comparison, threshold_pct)
 

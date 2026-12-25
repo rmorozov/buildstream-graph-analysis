@@ -445,18 +445,19 @@ def _cache_line(comparison) -> list[str]:
         return [f"**Cache** — churn not measured: {explanation}."]
     churned = churn.get('churned_count') or 0
     rebuilt = churn.get('rebuilt_in_both_count') or 0
+    changed = churn.get('changed_keys') or 0
+    said = [f"{plural(changed, 'element') if changed else 'no element'} changed cache key between the two runs"]
     if churned:
         wasted = churn.get('wasted_rebuild_us')
-        return [
-            f"**Cache** — {plural(churned, 'element')} changed cache key between the two "
-            f"runs"
-            + (f", {_s(wasted)} of rebuild attributable to the change" if wasted else "")
-            + f"; {rebuilt} rebuilt in both runs regardless.",
-        ]
-    return [
-        f"**Cache** — no element changed its cache key; {rebuilt} rebuilt in both "
-        f"runs, so the rebuild is the cache's retention, not this change.",
-    ]
+        said.append(
+            f"{plural(churned, 'element')} rebuilt with an unchanged key that the baseline had cached"
+            + (f", {_s(wasted)} that bought nothing" if wasted else "")
+        )
+    if rebuilt:
+        said.append(
+            f"{rebuilt} with an unchanged key rebuilt in both runs, which is the cache's retention, not this change"
+        )
+    return [f"**Cache** — {'; '.join(said)}."]
 
 
 def _instance_stamp(comparison) -> str:
@@ -519,11 +520,10 @@ def render_ci_comment(comparison, args, native_report: Optional[dict] = None) ->
     if comparison.low_confidence:
         lines += [
             f"> Low confidence: {low_confidence_sentence(comparison)}, "
-            + (
-                "so the gates fail open unless `--fail-on-low-confidence` was passed."
-                if _stop(comparison, args)
-                else "which the flags passed accept, so the gates apply."
-            ),
+            + {
+                None: "which the flags passed accept, so the gates apply.",
+                'low-confidence': "so the gates fail open unless `--fail-on-low-confidence` was passed.",
+            }.get(_stop(comparison, args), "so no gate reads this pair."),
             "",
         ]
 

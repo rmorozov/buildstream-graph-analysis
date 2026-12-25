@@ -84,11 +84,12 @@ def _spread(kept: list[dict]) -> tuple[float, float]:
     return ratio, math.hypot(scatter, min(US_PER_S * math.sqrt(sides / 12) / before, abs(ratio - 1)))
 
 
-def rekeyed(kept: list[dict], changed: list[dict], k: float) -> Optional[dict]:
+def rekeyed(kept: list[dict], changed: list[dict], k: float, settles: bool = True) -> Optional[dict]:
     """`UX-3425`: the re-keyed elements' summed time over what the unchanged elements' ratio predicts for it.
 
     Their own noise is priced from the unchanged elements' scatter, the wider of two ways to carry it to other lengths: growing
-    with an element's time, or with its root. n/(n-1) widens the range where few elements measured the scatter."""
+    with an element's time, or with its root, and never under what whole-second times round off. n/(n-1) widens the range where
+    few elements measured the scatter. `settles`: whether a named movement may decide a verdict."""
     if len(kept) < MIN_N or not changed:
         return None
     ratio, sigma = _spread(kept)
@@ -96,8 +97,11 @@ def rekeyed(kept: list[dict], changed: list[dict], k: float) -> Optional[dict]:
     squares = sum((r['candidate_us'] - ratio * r['baseline_us']) ** 2 for r in kept) * n / (n - 1)
     by_time = sum(r['baseline_us'] ** 2 for r in changed) / sum(r['baseline_us'] ** 2 for r in kept)
     by_root = before / sum(r['baseline_us'] for r in kept)
+    # Start and end are each read in whole seconds, so p(1 - p) of a second squared by where it falls: 1/6 on average.
+    rounded = US_PER_S**2 / 6 * sum(_whole(r['candidate_us']) + _whole(r['baseline_us']) * ratio**2 for r in changed)
+    own = max(squares * max(by_time, by_root), rounded)
     predicted = ratio * before
-    noise = k * n / (n - 1) * math.hypot(math.sqrt(squares * max(by_time, by_root)), sigma * before) / predicted
+    noise = k * n / (n - 1) * math.hypot(math.sqrt(own), sigma * before) / predicted
     beyond = sum(r['candidate_us'] for r in changed) / predicted
     clear = abs(beyond - 1) > noise and abs(beyond - 1) * 100 >= STILL_PCT
     return {
@@ -107,6 +111,7 @@ def rekeyed(kept: list[dict], changed: list[dict], k: float) -> Optional[dict]:
         'ratio_high': beyond + noise,
         'beyond_us': round((beyond - 1) * predicted),
         'moved': ('slower' if beyond > 1 else 'faster') if clear else None,
+        'settles': clear and settles,
     }
 
 
@@ -150,7 +155,8 @@ def decide(mode: Optional[str], rows: list[dict], hosts_differ: bool, settings: 
     else:
         basis = 'same-key'
         ratio, span, withheld = _control(kept, unfit, k)
-        changed = None if unfit else rekeyed(kept, [r for r in timed if r.get('new_key')], k)
+        # Two unlike machines slow one kind of element more than another, so there the line is said and decides nothing.
+        changed = None if unfit else rekeyed(kept, [r for r in timed if r.get('new_key')], k, not hosts_differ)
     measured = [r['candidate_us'] / r['baseline_us'] for r in kept] if len(kept) >= MIN_N else []
     return {
         'mode': mode or 'proven',

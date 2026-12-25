@@ -29,7 +29,7 @@ element's build log: `bga-reuse: answered 1be2abd5d815 in 0.01s`.
 
 - a command that failed, or an output that is no longer whole;
 - `bst shell`, and any command with network, a directory of the host, or the cache's own socket (an element that uses recc);
-- a build under `bga capture` or `bga snapshot` and a plain one do not reuse each other's outputs, since the capture adds to the sandbox;
+- a build under `bga capture` or `bga snapshot` and a plain one do not reuse each other's outputs, since the capture adds to the sandbox; nor do two captures that trace in another way;
 - anything under `bga capture --jobserver` or `--wrapper-dir`: these put programs of the host into the sandbox, so nothing is looked up or stored;
 - the output of a build with another umask, or with another `buildbox-run` (a machine with another BuildStream version may have one);
 - a build with another `--max-jobs`, where the command names the number (`MAKEFLAGS: -j8`): agents that share outputs need the same one;

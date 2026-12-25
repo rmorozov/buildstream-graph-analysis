@@ -115,6 +115,10 @@ The pass on the finished code, on real BuildStream 2.8.2 (all m):
 - Low · ordering - a machine that may only read replaces only its own copy: the guide says so
 - Low · identity - `--epoch "1 traced"` was a capture's key: the parts are kept apart
 - Low · failed-write - a file in casd's store with wrong content of the right size is handed on (m); BuildStream's own artifacts share this
+- Medium · identity - captures with another `--trace-spine`, `--trace-opens` or `--no-inject` shared a key, which an output that looks at its own tracer
+  shows (the pass on these fixes): the three are in the key
+- Low · ordering - a runner replaced while a lookup waits stores under the old one's key (the same pass): left, it takes a BuildStream upgraded under a build
+- Low · capacity - a rerun with a dead server waits for it, 22.6 s for a command of 4 s (the same pass): left, `--wait` bounds it
 - Held: TERM, INT and KILL at any point, blobs deleted or altered on the server, two builders storing at once, and modes, links and empty folders
 
 ## Out of Scope
@@ -148,7 +152,7 @@ $ python3 -m pytest -q tests/unit/test_a_rebuild_with_identical_inputs_is_answer
 74 passed        (two of them build the toy project with BuildStream 2.8.2)
 ```
 
-**Mutations**: 48, each red. Among them:
+**Mutations**: 52, each red. Among them:
 
 | mutation | red |
 |---|---|

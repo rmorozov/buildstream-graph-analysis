@@ -30,6 +30,8 @@ FETCH_S, PAUSE_S, LOCAL_S = 300, 60, 30
 UNASKED = ("network", "remoteApisSocketPath")
 #: `bga capture --jobserver` and `--wrapper-dir` mount programs of the host that no Action names.
 CHANGED = ("BST_TRACE_JOBSERVER", "BST_TRACE_JOBSERVER_AUTH", "BST_TRACE_WRAPPER_DIR", "BST_TRACE_WRAPPER_DIR_OVERRIDE")
+#: What a traced command can see of its tracing, beside that it is traced; the rest of `BST_TRACE_*` is paths and records.
+TRACED = ("BST_TRACE_NO_INJECT", "BST_TRACE_SPINE", "BST_TRACE_SPINE_POLICY", "BST_TRACE_OPENS")
 LOG = re.compile(r"/([^/]+)/([^/]+)/[0-9a-f]+-build\.[0-9-]+\.log")
 PR_SET_PDEATHSIG = 1
 MESSAGE_BYTES = 3 << 20  # under gRPC's 4 MiB
@@ -288,12 +290,12 @@ def without_server(argv):
 
 
 def salted(stock, epoch):
-    """What gives the output beside the Action: the runner itself, the umask that the sandbox takes over, and whether it is traced."""
+    """What gives the output beside the Action: the runner itself, the umask that the sandbox takes over, and how it is traced."""
     umask = os.umask(0o022)
     os.umask(umask)
     with open(stock, "rb") as handle:
         runner = hashlib.sha256(handle.read()).hexdigest()
-    traced = bool(os.environ.get("BST_TRACE_BIND_SRC"))
+    traced = [os.environ.get(name, "") for name in TRACED] if os.environ.get("BST_TRACE_BIND_SRC") else None
     return json.dumps([SALT, epoch, traced, f"{umask:03o}", runner])
 
 

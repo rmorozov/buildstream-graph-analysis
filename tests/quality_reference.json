@@ -247,7 +247,7 @@
     "tools/reuse/__init__.py": {"duplicate_blocks": 0, "file_lines": 1, "longest_function": 0},
     "tools/reuse/cli.py": {"duplicate_blocks": 0, "file_lines": 192, "longest_function": 33},
     "tools/reuse/log.py": {"duplicate_blocks": 0, "file_lines": 101, "longest_function": 29},
-    "tools/reuse/runner.py": {"duplicate_blocks": 0, "file_lines": 412, "longest_function": 34},
+    "tools/reuse/runner.py": {"duplicate_blocks": 0, "file_lines": 414, "longest_function": 34},
     "tools/sandbox_daemons.py": {"duplicate_blocks": 0, "file_lines": 489, "longest_function": 34},
     "tools/stdio_sink.py": {"duplicate_blocks": 0, "file_lines": 207, "longest_function": 33},
     "tools/sysroot_manifest.py": {"duplicate_blocks": 0, "file_lines": 336, "longest_function": 48},

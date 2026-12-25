@@ -166,6 +166,16 @@ class TestAnAnswer:
         assert stored.call(stored.wrapper(), env=traced) == 0
         assert len(stored.runs()) == 2
 
+    @pytest.mark.parametrize("name", ["NO_INJECT", "SPINE", "SPINE_POLICY", "OPENS"])
+    def test_a_build_traced_in_another_way_runs(self, stored, name):
+        """A command can see its tracer, and what is preloaded into it."""
+        traced = {"BST_TRACE_BIND_SRC": "/x"}
+        assert stored.call(stored.wrapper(store=True), env=traced) == 0
+        assert stored.call(stored.wrapper(store=True), env={**traced, f"BST_TRACE_{name}": "1"}) == 0
+        assert len(stored.runs()) == 3
+        assert stored.call(stored.wrapper(), env={**traced, f"BST_TRACE_{name}": "1", "BST_TRACE_LOG": "/other"}) == 0
+        assert len(stored.runs()) == 3
+
     def test_an_epoch_named_as_a_traced_build_is_not_one(self, stored):
         assert stored.call(stored.wrapper(epoch="1 traced", store=True)) == 0
         assert stored.call(stored.wrapper(), env={"BST_TRACE_BIND_SRC": "/x"}) == 0
@@ -189,7 +199,7 @@ class TestAnAnswer:
         plain = hashlib.sha256(json.dumps(action, sort_keys=True).encode()).hexdigest()
         assert plain not in stored.store()["results"]
         runner = hashlib.sha256(stored.stock.read_bytes()).hexdigest()
-        salt = json.dumps(["bga-reuse/2", "1", False, "022", runner])
+        salt = json.dumps(["bga-reuse/2", "1", None, "022", runner])
         salted = json.dumps({**action, "salt": salt}, sort_keys=True).encode()
         assert list(stored.store()["results"]) == [hashlib.sha256(salted).hexdigest()]
 

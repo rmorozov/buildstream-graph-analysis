@@ -972,6 +972,7 @@ never silently folded into an unestimated blast.
 | `costliest-binary` | info | the binary that spent the most CPU, `by_binary[0]`, when its share of measured CPU clears the 1% opportunity floor (`UX-1255`). Needs `--plane2` with per-element binaries |
 | `jobs-starved` | medium | elements that asked for more than one job, ran under 1.25 cores busy, and whose processes waited for a free core at least as long as they ran: the host was full, not the recipe (`UX-2570`). Needs `--plane2` |
 | `jobs-waiting` | medium | elements that asked for more than one job and ran under 1.25 cores busy, each element's own CPU over its own wall — the line `bga correlate` calls waiting, not computing — counted, with their median (`UX-1255`). Needs `--plane2` |
+| `jobs-on-files` | medium | elements as in `jobs-waiting` whose `buildbox-fuse` kept at least half of what they left of one core busy, and at least 0.25 cores: at work on their files, not idle (`UX-2630`). Needs `--plane2` from a capture that read the sandbox daemons |
 | `below-granted-width` | medium | critical-path elements whose whatif saving is at least 0.5% of the build and that kept under half their granted cores busy, each named with both readings — `bga correlate`'s `below-granted-width` line per element (`UX-1359`). Needs `--plane2` |
 | `native-finding-on-every-element` | info | a Plane 2 finding id that every traced element carries (work processes, scored against a graph width), said once and dropped from each `element_join` row; `evidence.finding_ids` names them (`UX-1366`). Needs `--plane2` |
 | `configure-share` | medium | configure is at least 10% of measured CPU, from `configure_phase` (`UX-1255`). Needs `--plane2` |
@@ -983,13 +984,14 @@ never silently folded into an unestimated blast.
 | `remote-execution-whatif` | info | what remote execution would buy, priced two ways and never summed (`UX-680`): `bga sweep`'s own unbounded-builder row (BuildStream REAPI moves whole sandboxes, so it removes the builder cap) and Plane 2's compiler/linker CPU on the critical path (compiler-level RE like recc/reclient moves compiles out of the sandbox, so it removes compile seconds from the agent). `evidence.additive` is always `false` - both remove the same critical-path seconds. The compiler-offload half needs `--plane2` and a capture with `binary_cost`; without one, only the builder-cap half publishes |
 | `shared-source-blast` | medium | one repository's ref decides most of this build's rebuilds: any commit to it rebuilds N of M elements, because its direct elements key on its ref rather than on the files they stage (`UX-171`). When every dependent takes the direct elements through build dependencies only, the headline says so and nothing else changes: a static library has build-only dependents too, so it is no tool role (`UX-1366`; row key `resource_blast.rows[].build_only_reach`). Needs a run whose `sources.json` the extraction wrote |
 
-`bga correlate --format json` → `.actionable[].recommendations[].id` (17) and `.restructuring[].id` (1):
+`bga correlate --format json` → `.actionable[].recommendations[].id` (18) and `.restructuring[].id` (1):
 
 | id | severity | what it says |
 |---|---|---|
 | `pinned-to-one-job` | high | waiting rather than computing, with no wait for a core measured or sampled, and its native build asked for `-j1` |
 | `underachieved-requested-jobs` | high | waiting rather than computing despite asking for more jobs |
 | `starved-for-a-core` | high | its processes waited for a free core at least as long as they ran: the host needs less CPU work or more cores (`UX-2570`) |
+| `file-view-work` | high | few cores busy, but `buildbox-fuse`, which serves its sandbox's files, kept at least half of the rest of one core busy, and at least 0.25 cores: look for many small writes or files (`UX-2630`) |
 | `waiting-not-computing` | high | waiting rather than computing, cause not named by Plane 2 |
 | `already-compute-bound` | high | a negative result: nothing to gain from its parallelism — only when its CPU was sampled and at most 15% of the uncontended sampled time ran at or under 1.25 cores busy (`UX-1358`) |
 | `serial-stretch` | high | over 15% of that time ran at or under 1.25 cores busy (utime+stime of the sandbox's processes per tick, reaped children included): the seconds, the processes alive in it, and the commands that held it (`UX-1358`) |
@@ -1062,7 +1064,8 @@ Capacity: builders 4 x native max-jobs unrecorded on 4 core(s): CPU binds at 4 (
 
   `native max-jobs unrecorded` reads `native_max_jobs`; `run-context.json`'s `max_jobs` is `--builders`, a different quantity, and is not read for it (`UX-1390`).
 
-  The CPU ceiling is derived, not assumed: `cores_busy / builders` is what one concurrently-building element
+  The CPU ceiling is derived, not assumed: `cores_busy / builders`, with the `buildbox-fuse` CPU of the capture added to
+  `cores_busy` where it was read (`UX-2630`), is what one concurrently-building element
   actually drew, and the ceiling is how many of those the host's cores can feed - never more builders than
   the host has cores (`UX-861`; the raw figure stays beside it as `clamped_from`). A constraint nothing measured
   is omitted rather than treated as unbounded, and the whole block declines to appear at all when Plane 2 has

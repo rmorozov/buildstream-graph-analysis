@@ -61,6 +61,7 @@ UNREACHABLE = {
     "ran at 1.38 cores busy or more, over correlate's 1.25 line; core.bst at 0.90 asked for one (UX-1255)",
     "slot-memory": "the committed captures' largest jobs fit their hosts' memory in every slot (UX-3041)",
     "jobs-starved": "the one committed Plane 2 report predates the hook's run-queue wait (UX-2283, UX-2570)",
+    "jobs-on-files": "the one committed Plane 2 report predates the sandbox daemons' CPU (UX-2440, UX-2630)",
     "native-finding-on-every-element": "the one committed Plane 2 report has elements with and without "
     "overlap_exceeds_granted_width, so no id is on every traced one (UX-1366)",
     "configure-share": "the one committed Plane 2 report spends 6.4% of CPU in configure, "

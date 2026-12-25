@@ -842,6 +842,19 @@ _CLAIMS = {
         ),
         (),
     ),
+    "jobs-on-files": (
+        (),
+        _rule(
+            "_FILE_VIEW_FLOOR_CORES",
+            _correlate._FILE_VIEW_FLOOR_CORES,
+            ">=",
+            None,
+            "An element that asked for more than one job ran at few cores busy, and buildbox-fuse kept at least this "
+            "many busy for it, and at least half of what its own processes left of one core.",
+            module="bga/correlate.py",
+        ),
+        (),
+    ),
     "serial-stretch": (
         (),
         _rule(

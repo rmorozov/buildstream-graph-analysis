@@ -212,7 +212,7 @@
     "tools/jobserver/decisions.py": {"duplicate_blocks": 0, "file_lines": 6, "longest_function": 0},
     "tools/jobserver/fdlimit.py": {"duplicate_blocks": 0, "file_lines": 77, "longest_function": 17},
     "tools/jobserver/keeper.py": {"duplicate_blocks": 0, "file_lines": 236, "longest_function": 35},
-    "tools/jobserver/ledger.py": {"duplicate_blocks": 4, "file_lines": 1404, "longest_function": 69},
+    "tools/jobserver/ledger.py": {"duplicate_blocks": 4, "file_lines": 1412, "longest_function": 69},
     "tools/jobserver/lender.py": {"duplicate_blocks": 0, "file_lines": 343, "longest_function": 28},
     "tools/jobserver/lifecycle.py": {"duplicate_blocks": 0, "file_lines": 242, "longest_function": 18},
     "tools/jobserver/memory.py": {"duplicate_blocks": 0, "file_lines": 555, "longest_function": 39},

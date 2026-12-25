@@ -1065,9 +1065,26 @@ def count_rss_withheld(path: str) -> int:
 _ROW_STANDS_US = 1_000_000
 
 
-def _sane(value) -> bool:
-    """A sandbox can write the ledger: a count a float can hold, so no row of it ends the report."""
-    return _count(value) and 0 <= value < 2**62
+def _whole(row: dict, key: str) -> int:
+    """The row's count, or -1. A sandbox can write the ledger: a count is one a float holds, so no row ends the report."""
+    value = row.get(key)
+    return value if isinstance(value, int) and _count(value) and 0 <= value < 2**62 else -1
+
+
+def _narrowing_rows(path: Optional[str]):
+    """(action, pool, t_us, whether memory caused it, the element beside it or "", its job's bytes) per usable row."""
+    for row in iter_jsonl_rows(path):
+        if not (isinstance(row, dict) and isinstance(row.get("action"), str) and isinstance(row.get("cause"), str)):
+            continue
+        pool, t_us, size, element = (
+            _whole(row, "pool"),
+            _whole(row, "t_us"),
+            _whole(row, "job_bytes"),
+            row.get("beside"),
+        )
+        if pool >= 0 and t_us >= 0:
+            named = element if isinstance(element, str) and size >= 0 else ""
+            yield row["action"], pool, t_us, row["cause"] in MEMORY_CAUSES, named, size
 
 
 def summarize_narrowed(path: Optional[str]) -> Optional[dict]:
@@ -1076,42 +1093,33 @@ def summarize_narrowed(path: Optional[str]) -> Optional[dict]:
     A spell opens at a `withdraw` with a memory cause and ends when the pool is that wide again; in it a row counts
     only when its own cause is memory's, so a build that wants no more counts nothing. The widths are the longest
     spell's: before it, and the lowest on a row that counts. `None` with no such withdraw."""
-    spell, stands, spells = None, None, []
-    beside: dict = {}
-    for row in iter_jsonl_rows(path):
-        if not (isinstance(row, dict) and isinstance(row.get("action"), str) and isinstance(row.get("cause"), str)):
-            continue
-        pool, t_us, element = row.get("pool"), row.get("t_us"), row.get("beside")
-        if not (_sane(pool) and _sane(t_us)):
-            continue
-        if stands is not None:
-            stood = max(0, min(t_us - stands[1], _ROW_STANDS_US))
-            spell["us"] += stood
-            if stands[0] is not None:
-                beside[stands[0]][0] += stood
-            stands = None
-        memory = row["cause"] in MEMORY_CAUSES
-        if spell is None and memory and row["action"] == "withdraw":
-            spell = {"us": 0, "before": pool + 1, "narrowest": pool}
-            spells.append(spell)
-        if spell is None or pool >= spell["before"]:
-            spell = None
-            continue
-        if memory:
-            spell["narrowest"] = min(spell["narrowest"], pool)
-            named = element and isinstance(element, str) and _sane(row.get("job_bytes"))
-            if named:
-                held = beside.setdefault(element, [0, 0])
-                held[1] = max(held[1], row["job_bytes"])
-            stands = element if named else None, t_us
+    spells: list = []  # [us, before, narrowest]
+    beside: dict = {}  # element: [us, bytes]
+    standing: list = []  # the spell and the element the last row's time goes to
+    since, is_open = 0, False
+    for action, pool, t_us, memory, element, size in _narrowing_rows(path):
+        for held in standing:
+            held[0] += max(0, min(t_us - since, _ROW_STANDS_US))
+        standing, since = [], t_us
+        if not is_open and memory and action == "withdraw":
+            spells.append([0, pool + 1, pool])
+            is_open = True
+        is_open = is_open and pool < spells[-1][1]
+        if is_open and memory:
+            spells[-1][2] = min(spells[-1][2], pool)
+            standing = [spells[-1]]
+            if element:
+                job = beside.setdefault(element, [0, 0])
+                job[1] = max(job[1], size)
+                standing.append(job)
     if not spells:
         return None
-    most = max(spells, key=lambda one: one["us"])
+    _, before, narrowest = max(spells, key=lambda one: one[0])
     longest = sorted(beside.items(), key=lambda item: (-item[1][0], item[0]))[:5]
     return {
-        "seconds": round(sum(one["us"] for one in spells) / 1e6, 3),
-        "before": most["before"],
-        "narrowest": most["narrowest"],
+        "seconds": round(sum(one[0] for one in spells) / 1e6, 3),
+        "before": before,
+        "narrowest": narrowest,
         "beside": [{"element": e, "job_bytes": size, "seconds": round(us / 1e6, 3)} for e, (us, size) in longest],
     }
 

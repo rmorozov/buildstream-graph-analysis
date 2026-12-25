@@ -282,7 +282,10 @@ make the probe cannot prove (no `jsgate.so` ld.so loads, a static or launcher ma
 make whose gate cannot start its relay says `bga: jsgate: the gate cannot start; make PID runs on its own slot` and
 runs one job at a time inside the pool, never ungated.
 A pool the trust rule refuses (an auth naming a closed fd, a regular file, `/dev/null`, a socket, a pipe end of the wrong direction or an `O_PATH` FIFO, with or without `/proc`; `UX-2013`) is never read: for a make with its own `-jN`, an earlier `fifo:` auth word that names a live pool takes its place (`UX-2391`); with none make is given `--jobserver-auth=-2,-2` and its own argv, so it runs at its own `-j1`, or at its argv `-jN`, as plain make does with those fds closed (`UX-2012`).
-`-j1` stays a pin and a bare `-j` joins the pool uncapped, under every policy but `off`. With no `$BGA_TOKEN`,
+`-j1`, on argv or in a `MAKEFLAGS` assignment there, is a pin under every policy: that make gets no auth, whatever it
+appends to `MAKEFLAGS`, and a wrapped make below it is as serial, or with its own `-jN` runs inside the pool (`UX-1849`). A bare `-j` joins the pool uncapped, under every policy but
+`off`. A relay whose ledger refuses rows takes no token and says so once, naming the ledger, the errno and the width it
+is left with, unless its stderr has no room (`UX-1933`). With no `$BGA_TOKEN`,
 or a relay that cannot build its pipe (`/proc` unmounted), the `-jN` is dropped as under `widen` and stderr says
 the ceiling was not applied (`UX-1560`); `MAKE` is exported so `$(MAKE)` comes back through the wrapper. With no
 `$BGA_TOKEN` a make before 4.4 under a FIFO pool, which cannot read it, still runs `-j1`. An idle relay holds

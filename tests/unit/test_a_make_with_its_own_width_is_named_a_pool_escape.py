@@ -899,11 +899,11 @@ def test_the_builds_copy_out_takes_the_shims_line_and_only_a_regular_file(tmp_pa
         assert _build_copying(sub, monkeypatch, put) == "unrecorded", put.__name__
 
 
-def test_the_preflight_still_labels_a_j1_append_from_its_text():
-    """UX-1849's label reads an assignment's `-j1`: text for a hazard label, never for a classifier row."""
+def test_the_preflight_reads_a_j1_beside_an_append_from_its_text():
+    """UX-1849: an assignment's `-j1` pins the make, so no hazard: text for a label, never for a classifier row."""
     element = {"name": "x.bst", "kind": "manual", "env": {}, "public": ""}
     for build in ("make MAKEFLAGS+=-j1", "make -j1 MAKEFLAGS+=-k"):
         found, _ = pre.scan_element({**element, "config": {"build-commands": [build]}})
-        assert list(found) == ["jobserver-j1-append"], (build, found)
+        assert list(found) == [], (build, found)
     found, _ = pre.scan_element({**element, "config": {"build-commands": ["make MAKEFLAGS+=-j8"]}})
     assert list(found) == ["jobserver-makeflags-append"]

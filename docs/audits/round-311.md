@@ -11,7 +11,7 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 ## What it says
 
 A non-strict lane saves the most and gives wrong outputs: on round 303's five updates it would have left 1 to 26 of them different from the merge lane's. A lookup in front
-of the sandbox, in an unpatched BuildStream, saved what `bga cutoff` predicts, and the outputs that moved were round 303's:
+of the sandbox, in an unpatched BuildStream, saved what `bga cutoff` predicts, and every output equals round 303's uncut build of the same update:
 
 ```text
          full build   the update   answered   predicted   outputs that differ
@@ -34,9 +34,12 @@ Round 303 wrote that BuildStream has no cutoff. It has one under remote executio
 
 - **By hand in this container, on the toy project**: an evicted output, a second machine on one shared action cache, a bga capture with and without `--jobserver 4`,
   another `--max-jobs`, and a non-strict build that took another branch's output. The page's section 4 says which cases were not read.
-- **Codex, on `761cbc7e7`**: one finding, that the design said every output matched a full build's while each was compared with *before*. Right; the claim is
-  narrowed, and `UX-3620`'s acceptance test makes the comparison.
-- **Not measured**: whether the update's outputs equal a full build's byte for byte, the update without the cutoff on the same runner (the wall times compare it with the full build before it), python3, images, a slow or dead server.
+- **Codex, on `761cbc7e7`**: one finding, that the design said every output matched a full build's while each was compared with *before*. Right as
+  far as the text went; the advisor then found the evidence.
+- **Advisor**: asked for by Ruslan after the merge. It would take a reading on his own project before building; Ruslan chose to build now (round 315). It corrected three claims of the design: the outputs
+  *can* be compared with a full build (`artifact_outputs` of round 303's and this round's `after`: 211 of 211 equal in both updates; against round 303's `before`,
+  3 and 2 differ); the 27 to 32 points do not carry over to another project; and a shared cache is one more thing to trust.
+- **Not measured**: the update without the cutoff on the same runner (the wall times compare it with the full build before it), python3, images, a slow or dead server.
 
 ## What stays
 
@@ -47,3 +50,4 @@ Round 303 wrote that BuildStream has no cutoff. It has one under remote executio
 | role | model | effort | task | outcome | tokens | tool calls | wall | cost |
 |---|---|---|---|---|---|---|---|---|
 | session | opus-5-6 | unknown | early cutoff design | five routes tried; 75 of 75 predicted elements answered on two real updates | 309k | 79 | 75.5 m | $5.99 |
+| advisor | fable-5-2 | unknown | early cutoff design | measure on the owner's project first; found the byte comparison in data already saved; three claims corrected | 107k | 20 | 4.7 m | $2.02 |

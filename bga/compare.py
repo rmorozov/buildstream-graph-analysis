@@ -2146,7 +2146,7 @@ def _project_unchanged(comparison) -> bool:
     deltas = getattr(comparison, 'element_deltas', None) or {}
     return (
         (shift.get('withheld') == 'nothing-rekeyed' or (_hosts_differ(comparison) and _same_key_judged(shift)))
-        and shift['same_key_n'] == shift['timed_n'] >= _shift.MIN_N
+        and shift['same_key_n'] >= _shift.MIN_N
         and bool(getattr(comparison, 'nothing_rekeyed', False))
         and not (deltas.get('counts') or {}).get('appeared')
     )

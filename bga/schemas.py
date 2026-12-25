@@ -7165,7 +7165,7 @@ _COMPARE_HINTS = {
                     "moved": {"description": "`slower` or `faster` where the range is clear of x1.0, else `null`."},
                     "settles": {
                         "description": "True on one host class where `moved` is named. The verdict and the gate then take its direction "
-                        "where the same-key elements' range leaves theirs open and `wall_us` is half of what the total moved or more."
+                        "where the same-key elements' range leaves theirs open and the replay's part is half of what the total moved or more."
                     },
                 },
             },

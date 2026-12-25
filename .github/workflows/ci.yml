@@ -2443,7 +2443,7 @@ jobs:
           python3 examples/19-recc-cache-only/farm.py "$WORK" stop | tee "$OUT/arm.txt"
           LEDGER="$WORK/stop/plane2-0.json.jobserver_ledger.jsonl"
           cp "$LEDGER" "$WORK/stop/farm/actions" "$WORK/stop/out-0.txt" "$WORK/stop/build-0.log" "$OUT/"
-          python3 examples/check_shape_property.py farm-loans "$LEDGER" "$WORK/stop/farm/actions" 24 "$(nproc)" \
+          python3 examples/check_shape_property.py farm-loans "$LEDGER" "$WORK/stop/farm/actions" 24 "$(nproc)" "$OUT/arm.txt" \
             | tee "$OUT/property.txt"
           grep -q '^stop {"rc": 0,' "$OUT/arm.txt"  # the compiles the farm failed were built here
 

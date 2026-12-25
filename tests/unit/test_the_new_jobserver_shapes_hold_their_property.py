@@ -115,7 +115,7 @@ class TestTheCheck:
         assert not ok and "ratio=1.0" in line, line
 
 
-def _farm(tmp_path, asks=24, more=(), drop=None, actions=None, **final):
+def _farm(tmp_path, asks=24, more=(), drop=None, actions=None, here=8, **final):
     """A ledger of `asks` loans all out at once, the farm's action file, and the verdict at N 24, WIDTH 4."""
     rows = [{"event": "lent", "loan": n, "t": 100 + n / 1000} for n in range(asks)]
     rows += [{"event": "returned", "loan": n, "t": 102.0, "waited_s": 1.0} for n in range(asks) if n != drop]
@@ -123,7 +123,9 @@ def _farm(tmp_path, asks=24, more=(), drop=None, actions=None, **final):
     ledger, ran = tmp_path / "ledger.jsonl", tmp_path / "actions"
     ledger.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
     ran.write_text("run\n" * (asks if actions is None else actions), encoding="utf-8")
-    return check.farm_loans(str(ledger), str(ran), "24", "4")
+    arm = tmp_path / "arm.txt"
+    arm.write_text(f'stop {{"rc": 0, "compilers here": {here}}} failed x.bst\n', encoding="utf-8")
+    return check.farm_loans(str(ledger), str(ran), "24", "4", str(arm))
 
 
 class TestTheFarmsLoans:
@@ -160,6 +162,8 @@ class TestTheFarmsLoans:
             {"asks": 4},
             {"asks": 0},
             {"actions": 23},
+            {"here": 9},
+            {"here": 0},
         ],
         ids=[
             "dropped",
@@ -172,6 +176,8 @@ class TestTheFarmsLoans:
             "not-wider",
             "none",
             "unrun",
+            "too-many-here",
+            "none-seen-here",
         ],
     )
     def test_each_broken_book_fails(self, tmp_path, broken):
@@ -185,7 +191,9 @@ class TestTheFarmsLoans:
         run = step["run"].replace("\\\n", " ")
         assert "if" not in step and "continue-on-error" not in step, step
         assert re.search(r'19-recc-cache-only/farm\.py "\$WORK" stop \|', run), run
-        assert re.search(r'farm-loans "\$LEDGER" "\$WORK/stop/farm/actions" 24 "\$\(nproc\)"', run), run
+        assert re.search(r'farm-loans "\$LEDGER" "\$WORK/stop/farm/actions" 24 "\$\(nproc\)" "\$OUT/arm\.txt"', run), (
+            run
+        )
         farm = (EXAMPLES / "19-recc-cache-only" / "farm.py").read_text(encoding="utf-8")
         assert '"--jobserver-farm", "24"]' in farm
         assert steps.index(step) > steps.index(

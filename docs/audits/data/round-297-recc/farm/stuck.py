@@ -1,6 +1,6 @@
-"""UX-3182, the breaker's second pass: what a killed make leaves the others, and tools that keep tokens under memory pressure.
+"""UX-3182, the breaker's second and third passes: what a killed make leaves the others, and tools that keep their tokens.
 
-    [TREE=DIR] python3 docs/audits/data/round-297-recc/farm/stuck.py ARM...
+    [TREE=DIR] [LIMIT=600] python3 docs/audits/data/round-297-recc/farm/stuck.py ARM...
 
 A pool of 3, bga's controller and lender (TREE's, or this tree's), real make and ninja, a stand-in recc that works 0.1 s here
 and then waits for the farm. One line an arm.
@@ -8,8 +8,10 @@ and then waits for the farm. One line an arm.
 arms: makes, makes-off   two makes of 150 compiles, one KILLed at 1.2 s (`-off`: nothing is lent); then a third of 60
       clients            two makes, and 12 lending clients of one of them KILLed: what they lent lives on in the other
       hold, hold-off     2 of 3 tokens are held elsewhere while a make with the third is KILLed, and come back
-      ninja1, ninja2     one, then two ninjas of 14 under `bga-token run`, memory pressure at 30 all along
-      make-psi           two makes, one KILLed, the same pressure
+      make-psi           two makes, one KILLed, memory pressure at 30 from then on
+      ninjaK...          K ninjas under `bga-token run`, 20, 17, 14, 14 ... compiles; -psi: the same pressure all along;
+                         -burn: three burners all along, and the controller's own reading of the host; -one: a pool of
+                         2 on 2 cores, one burner; -off
 """
 
 import contextlib
@@ -26,6 +28,7 @@ import time
 
 sys.path.insert(0, os.environ.get("TREE") or os.path.abspath(__file__).rsplit("/docs/", 1)[0])
 from tests import token_fault
+from tests.unit import test_a_compile_on_the_farm_lends_its_token as rig
 from tests.unit.test_a_compile_on_the_farm_lends_its_token import Rig, until
 
 RECC = """#!{python} -SE
@@ -48,9 +51,12 @@ with open({tmp!r} + "/done", "a") as done:
 
 
 class Yard:
-    def __init__(self, lends):
+    def __init__(self, lends, width=4):
         self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="ux3182-"))
+        self.width, spec = width, rig.PoolSpec
+        rig.PoolSpec = lambda _width, scratch, **more: spec(width, scratch, **(more | {"capacity": width}))
         self.r = Rig(self.tmp, token_fault.build_helper(), busy=0.0)
+        rig.PoolSpec = spec
         (self.tmp / "bin" / "recc").write_text(RECC.format(python=sys.executable, tmp=str(self.tmp)))
         self.fd, self.lends, self.peak = os.open(self.r.pool.fifo, os.O_RDWR), lends, 0
         self.env = {"FARM_S": "0.5"} | ({} if lends else {"BGA_LEND": None})
@@ -67,7 +73,8 @@ class Yard:
         (self.tmp / name).mkdir()
         rules = "".join(f"build o{k}: c\n" for k in range(compiles))
         (self.tmp / name / "build.ninja").write_text(f"rule c\n command = {self.line} $out\n{rules}")
-        argv = [self.r.token, "run", "--tool", "ninja", "--cap", "4", "--budget-ms", "2000", "--", "ninja", "-j4"]
+        argv = [self.r.token, "run", "--tool", "ninja", "--cap", str(self.width), "--budget-ms", "2000"]
+        argv += ["--", "ninja", f"-j{self.width}"]
         argv += ["-C", str(self.tmp / name)]
         return subprocess.Popen(argv, env=self.r.env(**self.env), stdout=subprocess.DEVNULL, start_new_session=True)
 
@@ -75,7 +82,7 @@ class Yard:
         (self.tmp / "psi").write_text("some avg10=30.00 avg60=0.00 avg300=0.00 total=1\n")
         self.r.controller.psi_memory_path, self.r.controller.psi_memory_present = str(self.tmp / "psi"), True
 
-    def wait(self, *tools, limit=600):
+    def wait(self, *tools, limit=float(os.environ.get("LIMIT", 600))):
         """Seconds until all have ended, None past `limit`; `peak` is the most compiles here meanwhile."""
         began, self.peak = time.monotonic(), 0
         while any(tool.poll() is None for tool in tools):
@@ -90,7 +97,8 @@ class Yard:
 
 
 def end(tool):
-    os.killpg(tool.pid, signal.SIGKILL)
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(tool.pid, signal.SIGKILL)
     tool.wait()
 
 
@@ -123,12 +131,17 @@ def run(arm, yard):
         time.sleep(4)
         said["then"] = yard.books()
     elif arm.startswith("ninja"):
-        tools = []
-        for k in range(int(arm[-1])):
-            tools.append(yard.ninja(f"n{k}", 14))
+        tools, how = [], arm.split("-")
+        if "psi" in how:
+            yard.pressure()
+        if "burn" in how or "one" in how:
+            del r.controller._sample_busy_cores  # its own again
+        for k in range(int(how[0][5:])):
+            tools.append(yard.ninja(f"n{k}", max(14, 20 - 3 * k)))
             time.sleep(0.4)
-        yard.pressure()
         said["s"], said["compiles here"], said["then"] = yard.wait(*tools), yard.peak, yard.books()
+        for tool in tools:
+            end(tool)
     else:
         other = yard.make("other", 60)
         until(lambda: len(r.rows("lent")) >= 4)
@@ -143,9 +156,18 @@ def run(arm, yard):
 
 def main():
     for arm in sys.argv[1:]:
-        yard = Yard(not arm.endswith("-off"))
+        cores = os.sched_getaffinity(0)
+        if "-one" in arm:
+            os.sched_setaffinity(0, sorted(cores)[:2])
+        burners = 1 if "-one" in arm else 3 if "-burn" in arm else 0
+        burn = [subprocess.Popen([sys.executable, "-c", "while 1: pass"]) for _ in range(burners)]
+        yard = Yard(not arm.endswith("-off"), 2 if "-one" in arm else 4)
         print(arm, json.dumps(run(arm, yard)), flush=True)
         yard.r.stop()
+        for one in burn:
+            one.kill()
+            one.wait()
+        os.sched_setaffinity(0, cores)
         shutil.rmtree(yard.tmp, ignore_errors=True)
 
 

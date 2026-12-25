@@ -8,6 +8,7 @@ recc). One line an arm; OUT/ARM keeps the logs, the ledger and the report, and l
 and reads it with `check_shape_property.py farm-loans` (UX-2278). OUT must share a filesystem with this directory (`cp -al`).
 
 arms: loan        24 farm tokens
+      busy        the same beside three processes that only burn CPU
       one         1 farm token
       kill        a waiting client of relay.bst, then its make, are KILLed while loans are out
       make        giant.bst's own make, a plain one, is KILLed
@@ -263,7 +264,7 @@ def capture(out, name, where, conf, target, flags, during=None):
     return d
 
 
-LOANS = ("lent", "returned", "forgiven", "farm_fault")
+LOANS = ("lent", "returned", "forgiven", "owed", "farm_fault")
 FARMS: list = []
 
 
@@ -337,6 +338,7 @@ def main():
         port = FARMS[-1].port
         conf = BUILD + FARM.format(port=port, execution="" if arm == "cacheonly" else EXECUTION.format(port=port))
         where = project(out, fall)
+        burn = [subprocess.Popen([sys.executable, "-c", "while 1: pass"]) for _ in range(3 if arm == "busy" else 0)]
         try:
             if arm == "kill":
                 capture(out, arm, where, conf, "all.bst", lend, killer(["client", "make"], "relay.bst"))
@@ -357,6 +359,8 @@ def main():
             else:
                 capture(out, arm, where, conf, "all.bst", lend)
         finally:
+            for one in burn:
+                one.kill()
             FARMS[-1].stop()
             for name in ("farm/store", "cache"):
                 shutil.rmtree(f"{here}/{name}", ignore_errors=True)

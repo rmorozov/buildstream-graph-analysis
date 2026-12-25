@@ -5,16 +5,16 @@ UX-3182's Proof, round 297, 2026-12-24. BuildStream 2.8.2, recc 1.4.7, a contain
 
 1. The arms over a real bst, pool, controller, relay and lender -> farm.txt, a line an arm
 
-  python3 examples/19-recc-cache-only/farm.py OUT loan one kill make makeoff stop fault refuse cacheonly noflag aarch64
+  python3 examples/19-recc-cache-only/farm.py OUT loan busy one kill make makeoff stop fault refuse cacheonly noflag aarch64
 
    compilers here  most cc1 processes outside the farm at 20 Hz; the pool is 4: 3 tokens and bst's own slot
    reccs           most real reccs at once; "farm ran" counts the actions the farm started, failed ones too
    fault           two lines: the build the farm fails, then the same build again with the farm up
    make, makeoff   a plain make that is KILLed loses the tokens it held, with a farm and with none
 
-2. No farm: this tree against the one it started from -> off.txt
+2. No farm: this tree against main without the lane -> off.txt
 
-  mkdir BASE; git archive 0f4af8215 | tar x -C BASE
+  mkdir BASE; git archive 6f3dd45ff | tar x -C BASE
   python3 docs/audits/data/round-297-recc/farm/off.py OUT BASE
 
 3. What bst keeps of a failed element, and a farm's casd ended in the middle of a compile -> faults.txt
@@ -29,14 +29,19 @@ UX-3182's Proof, round 297, 2026-12-24. BuildStream 2.8.2, recc 1.4.7, a contain
 
   for a in "24 0.5 60 1" "24 0.5 60 1 psi" "8 2 60 3"; do python3 docs/audits/data/round-297-recc/farm/forgive.py $a; done
 
-5. What a killed make leaves, and tools that keep their tokens under memory pressure -> stuck.txt, this tree and 0eada47f8 (TREE: a `git archive` of it)
+5. What a killed make leaves, and tools that keep their tokens on a calm, busy or short host -> stuck.txt, this tree and the rule before (TREE: ceffae040)
 
-  python3 docs/audits/data/round-297-recc/farm/stuck.py makes makes-off clients hold hold-off make-psi ninja1 ninja2; then makes makes-off clients, more runs
-  TREE=BASE python3 docs/audits/data/round-297-recc/farm/stuck.py ...
+  python3 docs/audits/data/round-297-recc/farm/stuck.py makes makes-off clients hold hold-off make-psi ninja2 ninja4 ninja8 ninja2-psi ninja4-psi ninja8-psi ninja3-burn; -off
+  TREE=BASE LIMIT=300 python3 docs/audits/data/round-297-recc/farm/stuck.py ninja3-burn ninja2 ...
 
-   s null          not ended in 600 s
+   s null          not ended in LIMIT, 600 s
    vault, pool     what is left of the pool once all have ended; ninja's vault holds what `extra` is about to take back
 
-6. The mutations, in a copy of the tree -> mutations.txt
+6. CI's own arm and check, five times, then once with every hand-back let go at once in a copy of the tree -> loans.txt
+
+  python3 examples/19-recc-cache-only/farm.py OUT stop | tee arm.txt
+  python3 examples/check_shape_property.py farm-loans OUT/stop/plane2-0.json.jobserver_ledger.jsonl OUT/stop/farm/actions 24 4 arm.txt
+
+7. The mutations, in a copy of the tree -> mutations.txt
 
   mkdir COPY; git ls-files | grep -v '^examples/' | tar cf - -T - | tar xf - -C COPY; M=COPY python3 docs/audits/data/round-297-recc/farm/mutate.py

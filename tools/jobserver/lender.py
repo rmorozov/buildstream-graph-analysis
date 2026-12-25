@@ -9,9 +9,9 @@ A loan is out from its `lent` row to its `returned`, `forgiven` or `owed` row. v
 `gone`, under `lock` for this thread's moves, the controller's surplus and its final row.
 
 A: an ask while a finished loan waits pays it; the new loan takes its token over and nothing passes through the pool.
-B: `tick` forgives one waiting loan when the vault is empty and the host has been idle for two ticks, eight times as long
-with one `extra` out, 64 times with more, and never under 16 while memory is scarce; it books `extra`, and the next token it
-finds unread with no loan waiting is taken back. It unlocks clients that hold what they wait for.
+B: `tick` forgives one waiting loan once so many ticks in a row found the vault empty and no loan was paid; how many follows
+from the host's state and the `extra` out, and no state forbids it. It books `extra`, and the next token it finds unread with
+no loan waiting is taken back. It unlocks clients that hold what they wait for.
 C: a client that leaves with its loan out waits for nothing: the loan is `owed` and closed at once, its token `gone`. One
 is taken for it only from a vault that holds more than the pool and every claim on it: never from a survivor.
 """
@@ -31,9 +31,9 @@ from .fdlimit import room_for
 SOCKET = "lend.sock"  # beside the pool's FIFO, in the directory a sandbox has; the shim and bst_farm.py look for it
 POLL_MS = 100
 MESSAGE_MAX = 4096
-IDLE_TICKS = 2
-IDLE_LONGER = (1, 8, 64)  # by how many `extra` are out: each is one more job than the pool's width
-SCARCE_TICKS = 16  # the least with no memory for one more job: longer, never for ever
+#: ticks with no loan paid before one is let go, by how many `extra` are out: each is one more job than the pool's width
+CALM = (2, 16)
+STRAINED = (16, 32, 64)  # the host is busy or unread, or memory has no room for one more job
 
 
 class Loan:
@@ -66,7 +66,7 @@ class Lender:
         self._faulted: set[int] = set()  # the connections that said `F`: a row each, and no more
         self._server: Optional[socket.socket] = None
         self._reserve: Optional[int] = None  # a descriptor to give up, so an ask can be refused with none left
-        self._made = self._idle = self.room = 0
+        self._made = self._unpaid = self.room = 0
 
     @property
     def live(self) -> bool:
@@ -84,7 +84,7 @@ class Lender:
 
     def tick(self, busy_cores: Optional[float], sizes: tuple[int, int], scarce: Callable[[], bool]) -> None:
         """`sizes`: the host's cores, and the pool. `scarce`: whether memory has no room for one more job; asked only where
-        a loan has waited long enough without."""
+        a loan has waited long enough on a calm host."""
         capacity, pool = sizes
         if not self.live:
             if self._consented():
@@ -97,12 +97,13 @@ class Lender:
             if self.extra and unread and not self._back and _read_tokens(self.vault, 1):
                 self.extra -= 1
             self._collect(pool)
-            idle = busy_cores is not None and busy_cores < capacity - 1
-            self._idle = self._idle + 1 if self._back and unread == 0 and idle else 0
-            due = IDLE_TICKS * IDLE_LONGER[min(self.extra, len(IDLE_LONGER) - 1)]
-            if self._back and self._idle >= due and (self._idle >= SCARCE_TICKS or not scarce()):
-                self._idle, self.extra = 0, self.extra + 1
-                self._finish(self._back[0], {"event": "forgiven"})
+            if self._back and unread == 0:
+                self._unpaid += 1
+                calm, strained = (bounds[min(self.extra, len(bounds) - 1)] for bounds in (CALM, STRAINED))
+                spare = busy_cores is not None and busy_cores < max(1, capacity - 1)
+                if self._unpaid >= strained or (self._unpaid >= calm and spare and not scarce()):
+                    self.extra += 1
+                    self._finish(self._back[0], {"event": "forgiven"})
 
     def _collect(self, pool: int) -> None:
         """Tokens of the gone, where the vault alone proves they live on. Under `lock`."""
@@ -145,11 +146,14 @@ class Lender:
             server = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
             self._reserve = os.open(self.directory, os.O_PATH | os.O_CLOEXEC)
             server.setblocking(False)
-            server.bind(f"/proc/self/fd/{self._reserve}/{SOCKET}")  # a unix path stops at 107 bytes
+            server.bind(f"/proc/self/fd/{self._reserve}/{SOCKET}.new")  # a unix path stops at 107 bytes
             server.listen(self.room + 1)
+            os.replace(self._path(".new"), self._path())  # who sees it can connect
         except OSError as error:
             if server is not None:
                 server.close()
+            with contextlib.suppress(OSError):
+                os.unlink(self._path(".new"))
             self._release()
             self._fail(error)
             return
@@ -184,7 +188,10 @@ class Lender:
         for loan in self._out.values():
             loan.fd = None
         with contextlib.suppress(OSError):
-            os.unlink(os.path.join(self.directory, SOCKET))
+            os.unlink(self._path())
+
+    def _path(self, more: str = "") -> str:
+        return os.path.join(self.directory, SOCKET + more)
 
     def _release(self) -> None:
         if self._reserve is not None:
@@ -277,6 +284,8 @@ class Lender:
     def _grant(self) -> None:
         while self._want and len(self._out) - len(self._back) < self.farm:
             fd, who, asked = self._want.pop(0)
+            if self._hung_up(fd):
+                continue  # `_hear` closes it
             loan = Loan(self._made + 1, fd, who)
             row = {"event": "lent", "loan": loan.number, "out": len(self._out) + 1, **who}
             row["queued_s"] = round(time.monotonic() - asked, 3)
@@ -290,6 +299,12 @@ class Lender:
             elif _put_tokens(self.vault, 1).unsent:
                 self._finish(loan, refused=True)
 
+    def _hung_up(self, fd: int) -> bool:
+        poller = select.poll()
+        if fd in self._conns:
+            poller.register(fd, 0)
+        return bool(poller.poll(0))
+
     def _pay(self) -> None:
         while self._back and _read_tokens(self.vault, 1):
             self._finish(self._back[0])
@@ -297,8 +312,11 @@ class Lender:
     def _finish(self, loan: Loan, row=None, **more) -> None:
         """The loan's last row, then its client's answer."""
         del self._out[loan.number]
-        self._back = [waits for waits in self._back if waits is not loan]
         row = (row or {"event": "returned"}) | {"loan": loan.number, "out": len(self._out), **more}
+        paid = loan in self._back and row["event"] != "owed"
+        self._back = [waits for waits in self._back if waits is not loan]
+        if paid or not self._back:
+            self._unpaid = 0
         if loan.handed is not None:
             row["waited_s"] = round(time.monotonic() - loan.handed, 3)
         if not _append_row(self.ledger_path, row | {"t": time.time()}):

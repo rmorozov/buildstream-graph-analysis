@@ -6,7 +6,8 @@
     memory-giant PLANE2 E FLOOR_MB   the element's peak RSS per job >= FLOOR_MB
     late-peak    TRACE_LOG E K       what ends after E's last cc1 peaks >= K x its largest cc1
     killed-bst   TRACE_LOG LEDGER    UX-2220: cc1s at once <= the ceiling, none ending after bst's refund
-    farm-loans   LEDGER ACTIONS N WIDTH  UX-2278: every loan closed, > WIDTH and <= N in use, none the farm never ran
+    farm-loans   LEDGER ACTIONS N WIDTH ARM  UX-2278: every loan closed, > WIDTH and <= N in use, none the farm never
+                 ran, and at most 2 x WIDTH compilers on this host (ARM: farm.py's own line)
 
 Prints one line (the step's `::notice::`) and exits 1 when the property
 does not hold. A committed module, not a `run:` one-liner (`UX-354`).
@@ -145,11 +146,13 @@ def killed_bst(trace_log, ledger, wall=None):
 _HANDOVER_S = 0.05
 
 
-def farm_loans(ledger, actions, n, width):
+def farm_loans(ledger, actions, n, width, arm):
     with open(ledger, encoding="utf-8") as handle:
         rows = [json.loads(row) for row in handle if row.strip()]
     with open(actions, encoding="utf-8") as handle:
         ran = sum(1 for _ in handle)  # the farm's runner's own file, one line an action
+    with open(arm, encoding="utf-8") as handle:
+        here = json.JSONDecoder().raw_decode(handle.read().partition(" ")[2])[0].get("compilers here", 0)
     lent = {row["loan"]: row["t"] for row in rows if row.get("event") == "lent"}
     closed = [row for row in rows if row.get("event") in ("returned", "forgiven")]
     paired = sorted(row["loan"] for row in closed) == sorted(lent)
@@ -164,11 +167,11 @@ def farm_loans(ledger, actions, n, width):
         top = max(top, running)
     final = ([row for row in rows if row.get("event") == "final"] or [{}])[-1]
     home = final.get("balanced") is True and final.get("loans") == 0 and final.get("extra") == 0
-    ok = home and paired and int(width) < top <= int(n) and len(lent) <= ran
+    ok = home and paired and int(width) < top <= int(n) and len(lent) <= ran and 0 < here <= 2 * int(width)
     shown = " ".join(f"{key}={final.get(key)}" for key in ("balanced", "loans", "extra"))
     line = (
         f"lent={len(lent)} closed={len(closed)} paired={paired} actions={ran} "
-        f"most_in_use={top} width={width} n={n} final: {shown}"
+        f"most_in_use={top} compilers_here={here} width={width} n={n} final: {shown}"
     )
     return ok, line
 

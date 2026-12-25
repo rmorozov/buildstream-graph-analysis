@@ -3,7 +3,7 @@
     python3 docs/audits/data/round-297-recc/farm/forgive.py N FARM_S COMPILES STOPS_AT [psi]
 
 A pool of 3 and make's own slot, bga's controller and lender, a stand-in recc; the host's busy cores are the compiles that
-burn. `psi`: memory pressure reads 90 all along. One line; it gives up after 90 s, since pressure lets nobody go.
+burn. `psi`: memory pressure reads 90 all along. One line; it gives up after 400 s.
 """
 
 import contextlib
@@ -83,7 +83,7 @@ def main():
     argv = [sys.executable, "-SE", str(tmp / "make.py"), r.pool.fifo, compiles, r.token, "lend", "--"]
     make = r.start(*argv, str(tmp / "bin" / "recc"), str(tmp / "bin" / "cc"), "-c", "x.c", RECC_FALLBACK_TO_LOCAL="1")
     began, local, burning, extra = time.monotonic(), 0, 0, 0
-    while make.poll() is None and (now := time.monotonic() - began) < 90:
+    while make.poll() is None and (now := time.monotonic() - began) < 400:
         if now > stops_at:
             stopped.touch()
         burn = count("burn")

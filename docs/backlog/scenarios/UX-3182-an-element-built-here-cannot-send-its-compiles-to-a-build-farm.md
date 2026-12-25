@@ -36,7 +36,7 @@ Ruslan, 2026-12-23: the farm runs single compiles sent by recc, not whole elemen
 
 ## Decision
 
-The fifth design: the third with its attack's answers in it (`## Attacks` 23 to 35), and the forgiving rule redesigned after the breaker's two
+The fifth design: the third with its attack's answers in it (`## Attacks` 23 to 35), and the forgiving rule redesigned after the breaker's
 passes on the build.
 
 On: `--bst-patch jobserver --jobserver-farm N`, and an `execution-service` and an `action-cache-service` in BuildStream's configuration: without
@@ -60,13 +60,15 @@ the loan is closed at once with an `owed` row, and its token is counted as `gone
 pool and every claim on it, which proves it lives on; never from a survivor. So a killed make costs the pool only what it held of the pool itself. A signalled client passes the signal on and ends as recc does, within 2 s, and recc dies with it (`PR_SET_PDEATHSIG`).
 Pairing (A): while a finished compile waits, the next ask pays it: the new loan takes the old one's token over, one `lent` and one `returned`
 row, and nothing passes through the pool. A farm token is free from the hand-back on, not from the payment.
-Forgiving (B): when a loan waits, the pool is empty and the host is under `capacity - 1` cores for two ticks, the controller closes that loan with a `forgiven` row and books one token more than its pool (`extra`); the next token
-it finds unread is taken back, one a tick, before any other move. With one client let go and its token not back the next needs 16 ticks, then 128
-each. While memory has no room for one more job, or its PSI is over the bound, 16 are the least. So scarce memory lengthens the wait and never
-forbids it: a deadlock always ends, idle fallback compiles do not multiply. This unlocks clients that hold tokens while they wait for one, and it needs no count of who is alive. Its price: work
+Forgiving (B): the controller counts the ticks that find the pool empty while a loan waits; any payment of a waiting loan sets the count to 0, and
+nothing else does. At the bound it closes the oldest one with a `forgiven` row and books one token more than its pool (`extra`); the next token it
+finds unread with nobody waiting is taken back, one a tick, before any other move. The bound is 2 ticks, then 16 with an `extra` out, on a calm host
+(under `max(1, capacity - 1)` cores, room in memory for one more job); 16, 32, then 64 on a busy or unread one or with memory scarce. The state is
+read at the bound alone, so it lengthens a wait and never forbids or restarts it: a deadlock always ends, and a pool that pays lets nobody go.
+This unlocks clients that hold tokens while they wait for one, and it needs no count of who is alive. Its price: work
 that sleeps can pass the width (5 of 4 where the farm stops under 28 compiles), and so can what killed clients lent to a make that lives.
 Slot: `UX-3181`'s empty `RECC_USE_JOBSERVER` stays. The client sets it for its child alone, on a private FIFO, and recc's byte there says that
-`Execute()` starts. The client answers at once and reads without blocking, since recc may take its own byte back first. It lends nothing
+`Execute()` starts. The client answers at once and leaves the byte where it is, since recc takes its own back. It lends nothing
 under `RECC_CACHE_ONLY` or `RECC_RUNNER_COMMAND` (environment or `recc.conf`), nor without a jobserver in `MAKEFLAGS`. Only a command with `-c`
 is wrapped: a link needs the pool it was given. The wrapper stands in a directory of its own, on `PATH` with a farm alone.
 Second pool: the lender's count of farm tokens, N: this is `UX-2278`'s pool, governed. A compile that finds none keeps its slot and waits, so at
@@ -135,7 +137,7 @@ two makes, one KILLed whole, the other ends after:
   this one                            4.4-4.8                         3 of 3  12-13
 ```
 
-Rules A and B ran over bga's own pool, controller and audit in the third pass (`## Attacks`); bst's scheduler has not met a loan yet: that is the Proof.
+Rules A and B ran over bga's own pool, controller and audit in the third pass (`## Attacks`); bst's scheduler met its loans in the Proof (Outcome).
 
 Not covered: a farm whose storage dies too (the element fails when BuildStream uploads its output); a farm that accepts and never answers keeps its
 loans out, since recc has no deadline by default (`UX-3274`).
@@ -230,22 +232,22 @@ container (1 s added an action), examples/19 as `giant.bst` (257 compiles, make)
 
 ```text
 arm                                          s  reccs  compilers here  on the farm  lent / closed   books
-24 farm tokens                            41.9     28               3           13  386 / 386       balanced
-1 farm token                             114.5      5               3            4  346 / 346       balanced
-a client, then its relayed make, KILLed   32.9     34               4           11  263 / 257 + 6   balanced, the 6 owed
-the farm fails from action 60 on          30.0     27               4           10  383 / 383       balanced, the rest compiled here
-the farm fails every action               27.6      4               4            0  386 / 386       balanced, all compiled here
-the same from 60, no fallback             11.5     28               3           12   60 / 60        balanced, "a compile sent to the farm failed ..."
-  then the same build, the farm up        22.3     28               2           17  197 / 197       balanced, giant.bst built again
-an aarch64 element beside giant.bst       26.9     28               1           11  257 / 257       balanced, other.bst named as whole
-a plain make KILLed                       21.9     28               4           11  131 / 129 + 2   3 of 3 left, 2 lent ones gone: balanced false
-that make KILLed, no farm at all           6.7      3               3            0  none            0 of 3 left, balanced false
-no execution-service, the flag given      47.4      5               3            0  none            balanced, said once
-the farm without the flag                 98.2     20               1           21  none            balanced, no element here
+24 farm tokens                            44.1     28               3            9  386 / 386       balanced
+  beside 3 processes that burn CPU        53.7     28               3            9  386 / 386       balanced, none let go
+1 farm token                             114.5      6               3            3  364 / 364       balanced
+a client, then its relayed make, KILLed   34.9     33               4           11  262 / 257 + 5   balanced, the 5 owed
+the farm fails from action 60 on          31.5     27               4            9  385 / 385       balanced, the rest compiled here
+the farm fails every action               29.7      4               4            0  386 / 386       balanced, all compiled here
+the same from 60, no fallback             12.0     28               1           11   60 / 60        balanced, "a compile sent to the farm failed ..."
+  then the same build, the farm up        24.1     28               4           10  197 / 197       balanced, giant.bst built again
+an aarch64 element beside giant.bst       27.9     28               2           12  257 / 257       balanced, other.bst named as whole
+a plain make KILLed                       22.7     28               4           12  130 / 129 + 1   3 of 3 left, 1 lent one gone: balanced false
+that make KILLed, no farm at all           6.4      4               2            0  none            0 of 3 left, balanced false
+no execution-service, the flag given      49.5      4               4            0  none            balanced, said once
+the farm without the flag                 99.2     20               1           19  none            balanced, no element here
 ```
 
-The most compilers here is the pool's 4, with up to 34 reccs in flight on it. The seconds are no speed-up: the farm's compilers used these four cores
-too. The plain make's loss is Attack 30's, with or without a farm: it writes no row, so nobody can refund it.
+The seconds are no speed-up: the farm's compilers used these four cores too. The plain make's loss is Attack 30's, with or without a farm.
 
 What stays in the cache of a failed element, `bst show`'s state after the build ([lines](../../audits/data/round-297-recc/farm/faults.txt)):
 
@@ -260,35 +262,37 @@ failures already in the cache, read with the flag                               
 a plugin that goes on after its command's `exit 1`                                                             cached, built, as without
 ```
 
-The forgiving rule was redesigned after the breaker's two passes on the build: its first form let everyone go at once, its second forbade it under
-pressure and paid the dead from the living. A farm that stops under 28 compiles on an idle host, most compilers here on a pool of 4
-([lines](../../audits/data/round-297-recc/farm/forgive.txt)): 5, and 5 with 8 farm tokens; 3 under memory pressure (first form 16, 13 and 12).
-Real makes and ninja, a stand-in recc ([lines](../../audits/data/round-297-recc/farm/stuck.txt)):
+The forgiving rule was redesigned after the breaker's three passes: it let everyone go at once, then was forbidden under pressure and paid the dead
+from the living, then was forbidden on a busy host. A farm that stops under 28 compiles, most compilers here on a pool of 4
+([lines](../../audits/data/round-297-recc/farm/forgive.txt)): 5, 5 with 8 farm tokens, 3 under memory pressure; one let go in each.
+Real ninja and make, a stand-in recc, seconds ([lines](../../audits/data/round-297-recc/farm/stuck.txt)):
 
 ```text
-                                                              second form         this one            nothing lent
-one ninja, two ninjas, pressure all along                     600 s: neither ends  41.6 s, 104.9 s
-a make beside a KILLed one, pressure all along                600 s: no end        15.8 s
-a make beside a KILLed one, s (three and four runs)           13.0, 12.8, 12.3     4.6, 12.5, 6.5, 2.9  21.7 to 43.7
-  the pool of 3 after it                                      0, 0, 0              1, 0, 0, 3           3, 1, 1, 1, 1, 1, 2
-2 of 3 tokens held elsewhere as a make is KILLed, then back   0 of 3               2 of 3               2 of 3
-12 clients KILLed, their make lives: most at once here        6, 6, 6              17, 17, 13, 17
+                                                              the rule before     this one            nothing lent
+2, 4, 8 ninjas, a calm host                                   38.7, 165.9, 2.2    10.7, 25.7, 2.2     4.7, 3.9, 3.7
+2, 4, 8 ninjas, memory pressure all along                     106.1, 137.6, 137.2 62.0, 77.5, 93.4    4.7, 3.9, 3.7
+3 ninjas beside 3 processes that burn CPU                     300 s: no end       61.6                4.3
+a make beside a KILLed one; 11.6 with pressure from then on                       13.0, 6.6, 3.5      43.7, 43.7
+  the pool of 3 after it                                                          0, 1, 3             1, 1
+12 clients KILLed, their make lives: most at once here                            17, 17, 17
 ```
 
-The last line is the price: what the dead lent lives on, and no one may take it from a survivor. The make beside it ended in 2.0 to 2.3 s.
+The prices: a ninja before 1.13 with recc waits for the bound where nothing lent ends in seconds; and what the dead lent lives on, since no one may
+take it from a survivor (that make ended in 2.4 s at most).
 
 Off ([commands 2](../../audits/data/round-297-recc/farm/commands.txt), [read](../../audits/data/round-297-recc/farm/off.txt)): one real build of this
-tree with no flag, and one with the flag and only an action cache, against `0f4af8215`. The same exit, 255 variables of bst's environment,
-43 lines of the sandbox's environment, `PATH` and shared directory, 373 key paths of the report, kinds and keys of the ledger's rows, 29 objects
-hashed and most threads. The one difference is the line that says the flag does nothing.
+tree with no flag, and one with the flag and only an action cache, against main at `6f3dd45ff`, without the lane. The same exit, 256 variables of
+bst's environment, 42 lines of the sandbox's environment, `PATH` and shared directory, 373 key paths of the report, kinds and keys of the ledger's
+rows, 29 objects hashed and most threads. The one difference is the line that says the flag does nothing.
 
-Mutations: 65, each on a copy, 65 red ([lines](../../audits/data/round-297-recc/farm/mutations.txt)): the Decision's nine, and
+Mutations: 77, each on a copy, 77 red ([lines](../../audits/data/round-297-recc/farm/mutations.txt)): the Decision's nine, and
 
 ```text
-gone: collected from a survivor 5 red, beside loans out 2, never 7; left out of the books 42, out of the surplus 9; a client that left waits on 13
-the stop takes more than the surplus 1; extra never taken back 4, taken back while a loan waits 1; nothing forgiven 6
-memory that binds forbids 4, lengthens nothing 1; no room for one more lengthens nothing 1; scarce ticks do not count 5; each let go as soon as the first 2
-bst's record not wrapped 3; a success raised 1; a retry blamed for the last try 1; the exit code raised where it is read 6; a cached failure raises as read 9
+nothing forgiven 10; a busy or unread host forbids 9; memory forbids 10; unread ticks do not count 7; a strained host waits as a calm one 12
+one core is never calm 1; a payment does not set the count to 0 8; a client that left counts as one 1; ticks count beside an unread token 1
+a loan for a client that left 1; a loan whose row was refused 1; a token the vault refused stays lent 1; the socket seen before it listens 1
+gone: collected from a survivor 5, beside loans out 2, never 7; left out of the books 41, out of the surplus 11; a client that left waits on 16
+the consent FIFO in the sandbox's directory 1; its name left to bst 1; bst's record not wrapped 3; a cached failure raises as read 9
 ```
 
 Where the code is not the Decision's letter: the lender has no socket and no thread before the consent byte, where the Decision had it answer "no

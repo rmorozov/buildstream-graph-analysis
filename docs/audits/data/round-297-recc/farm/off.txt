@@ -1,4 +1,4 @@
-read of base: {'exit': 1, "bst's environment": 255, 'the sandbox': 43, 'report': 373, 'ledger': 2, 'hashed': 1, 'most threads of bga': 1, 'said of a farm': 0} hashed 29
+read of base: {'exit': 1, "bst's environment": 256, 'the sandbox': 42, 'report': 373, 'ledger': 2, 'hashed': 1, 'most threads of bga': 1, 'said of a farm': 0} hashed 29
 here        exit                 the same
 here        bst's environment    the same
 here        the sandbox          the same

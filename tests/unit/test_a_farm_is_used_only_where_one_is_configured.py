@@ -360,11 +360,12 @@ def test_a_source_the_farm_hooks_moved_refuses_no_build_without_a_farm(tmp_path,
 
 
 FARM = '''
+import os
 OBJECTS, DIGESTS = {}, {}
 
 
 def install(*args):
-    print("farm installed", *args)
+    print("farm installed", *args, "left" if "BGA_BST_PATCH_FARM" in os.environ else "popped")
 '''
 
 
@@ -375,7 +376,7 @@ def test_the_farms_hooks_are_installed_with_the_flag_alone(tmp_path, launcher, f
     done, result = _run(launcher, stub, _digests(launcher, stub), extra={"BGA_BST_PATCH_FARM": farm})
     assert result["rc"] == 0, done.stderr
     assert ("farm installed" in done.stdout) is bool(farm)
-    assert not farm or f"farm installed /x/farm {tmp_path / 'vault'} L" in done.stdout
+    assert not farm or f"farm installed /x/farm {tmp_path / 'vault'} L popped" in done.stdout
 
 
 @pytest.mark.parametrize("farm", [False, True])

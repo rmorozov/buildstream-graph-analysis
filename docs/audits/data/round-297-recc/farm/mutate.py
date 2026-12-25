@@ -37,12 +37,21 @@ def late(s):
     return sub(
         '''refused=True)
 
-    def _pay''',
+    def _hung_up''',
         '''refused=True)
             _append_row(self.ledger_path, row | {"t": time.time()})
 
-    def _pay''',
+    def _hung_up''',
     )(s)
+
+
+def inside(s):
+    old = 'f"{self.tickets_path}.farm"'
+    assert s.count(old) == 3, s.count(old)
+    return s.replace(old, 'f"{self._scratch}/farm"').replace(
+        "        if not spec.farm:\n            return None\n",
+        "        if not spec.farm:\n            return None\n        self._scratch = spec.scratch\n",
+    )
 
 
 muts = [
@@ -63,11 +72,6 @@ muts = [
             "            if self._back:\n                self._finish(self._back[0], paid_by=loan.number)\n            elif",
             "            if",
         ),
-    ),
-    (
-        "nothing forgiven",
-        L,
-        sub("            if self._back and self._idle >=", "            if False and self._idle >="),
     ),
     ("extra never taken back", L, sub("if self.extra and unread and", "if False and unread and")),
     (
@@ -106,12 +110,6 @@ muts = [
         L,
         sub('        self._finish(loan, {"event": "owed"})\n', "        self._back.append(loan)\n"),
     ),
-    ("memory that binds forbids", L, sub("(self._idle >= SCARCE_TICKS or not scarce())", "not scarce()")),
-    (
-        "scarce ticks do not count",
-        L,
-        sub("unread == 0 and idle else 0", "unread == 0 and idle and not scarce() else 0"),
-    ),
     ("consent assumed", L, sub("return bool(os.read(self.consent, 1))", "return True")),
     (
         "consent assumed by the hook",
@@ -143,7 +141,6 @@ muts = [
         ),
     ),
     ("a missing tree raised as nothing", F, sub("        if missing:", "        if False:")),
-    ("forgiven on a busy host", L, sub("unread == 0 and idle else 0", "unread == 0 else 0")),
     (
         "a farm token kept until the payment",
         L,
@@ -169,9 +166,6 @@ muts = [
         L,
         sub("self._finish(self._back[0], paid_by", "self._finish(self._back[-1], paid_by"),
     ),
-    ("forgiven after one tick", L, sub("IDLE_TICKS = 2", "IDLE_TICKS = 1")),
-    ("the idle ticks kept past a forgiveness", L, sub("self._idle, self.extra = 0, self.extra + 1", "self.extra += 1")),
-    ("each let go as soon as the first", L, sub("IDLE_LONGER = (1, 8, 64)", "IDLE_LONGER = (1, 1, 1)")),
     ("pressure lengthens nothing", C, sub("lambda: psi_mem_over or self._no_memory()", "lambda: self._no_memory()")),
     (
         "no memory for one more lengthens nothing",
@@ -286,6 +280,60 @@ muts = [
         ),
     ),
     ("the install's own recc.conf unread", K, sub("if (slash && snprintf", "if (0 && slash && snprintf")),
+    (
+        "nothing forgiven",
+        L,
+        sub(
+            "                if self._unpaid >= strained or", "                if False and self._unpaid >= strained or"
+        ),
+    ),
+    (
+        "a busy or unread host forbids",
+        L,
+        sub(
+            "            if self._back and unread == 0:\n",
+            "            if self._back and unread == 0 and busy_cores is not None and busy_cores < 3:\n",
+        ),
+    ),
+    (
+        "memory that binds forbids",
+        L,
+        sub(
+            "if self._unpaid >= strained or (self._unpaid >= calm and spare and not scarce()):",
+            "if self._unpaid >= calm and spare and not scarce():",
+        ),
+    ),
+    ("ticks with the host unread do not count", L, sub("self._unpaid += 1", "self._unpaid += busy_cores is not None")),
+    ("a strained host waits as a calm one", L, sub("in (CALM, STRAINED))", "in (CALM, CALM))")),
+    ("one core is never calm", L, sub("busy_cores < max(1, capacity - 1)", "busy_cores < capacity - 1")),
+    ("a payment does not set the count to 0", L, sub("if paid or not self._back:", "if not self._back:")),
+    ("the count outlives those who waited", L, sub("if paid or not self._back:", "if paid:")),
+    ("a client that left counts as a payment", L, sub(' and row["event"] != "owed"')),
+    ("ticks count beside an unread token", L, sub("if self._back and unread == 0:", "if self._back:")),
+    ("let go after one tick", L, sub("CALM = (2, 16)", "CALM = (1, 16)")),
+    ("each let go as soon as the first, calm", L, sub("CALM = (2, 16)", "CALM = (2, 2)")),
+    ("each let go as soon as the first, strained", L, sub("STRAINED = (16, 32, 64)", "STRAINED = (16, 16, 16)")),
+    (
+        "a loan for a client that has left",
+        L,
+        sub("            if self._hung_up(fd):\n                continue  # `_hear` closes it\n"),
+    ),
+    ("a loan whose row was refused", L, sub("no row, no loan\n                continue\n", "no row, no loan\n")),
+    (
+        "a token the vault refused stays lent",
+        L,
+        sub("                self._finish(loan, refused=True)\n", "                pass\n"),
+    ),
+    (
+        "the socket is seen before it listens",
+        L,
+        sub(
+            "            server.listen(self.room + 1)\n            os.replace(self._path(\".new\"), self._path())  # who sees it can connect\n",
+            "            os.replace(self._path(\".new\"), self._path())\n            server.listen(self.room + 1)\n",
+        ),
+    ),
+    ("the consent FIFO in the sandbox's directory", "tools/jobserver/lifecycle.py", inside),
+    ("the consent's name left to bst", B, sub('os.environ.pop(FARM_ENV, "")', 'os.environ.get(FARM_ENV, "")')),
 ]
 only = sys.argv[1:]
 for name, path, f in muts:

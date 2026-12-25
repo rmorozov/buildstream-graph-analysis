@@ -328,10 +328,11 @@ elements here and send their compiles there, see [Compiles on a farm](#compiles-
 
 ## Compiles on a farm
 
-`bga capture run --jobserver auto --bst-patch jobserver --jobserver-farm N ... -- bst ...` (`UX-3182`) builds each element on this host
-and lets recc send compiles to BuildStream's own `execution-service`, up to N plus the pool's width at once. While a compile runs there, its make's token goes back to the
-pool, so another job uses the core; the token comes back before the compile ends. There is no default N: it is how many tokens the farm
-lends this host. A compile that finds none left waits for the farm on its own slot, hence the pool's width on top.
+`bga capture run --jobserver auto --bst-patch jobserver --jobserver-farm N ... -- bst ...` (`UX-3182`) builds each element on this host and
+lets recc send compiles to BuildStream's own `execution-service`, up to N plus the pool's width at once, except for a while after compiles
+are killed or one is let go (both below). While a compile runs there, its make's token goes back to the pool, so another job uses the core;
+the token comes back before the compile ends, unless that one is let go. There is no default N: it is how many tokens the farm lends this
+host. A compile that finds none left waits for the farm on its own slot, hence the pool's width on top.
 
 What it needs, all of it:
 
@@ -347,7 +348,9 @@ An element with a `remote-apis-socket` that fails is **never kept in the cache a
 proof that it was not the farm. The message begins with the element's own, "Command failed" most often, and adds "a compile sent to the farm failed under
 build root ..." where bga's wrapper heard of one, else "not kept in the cache, because this build's compiles go to a farm". The price: an
 element with an error of its own is built again by the next `bst build`, and there is no failed build tree to open with
-`bst shell --build --use-buildtree`. Build it once without the flag to get one.
+`bst shell --build --use-buildtree`. Build it once without the flag to get one. An element with an open workspace whose first builds fail
+starts from nothing each time, since BuildStream goes on from the last build it kept. A failure that was cached before the flag stays:
+`--retry-failed` builds the element again, and if that fails too the next build reads the old one.
 
 | What | Reading |
 |---|---|
@@ -357,9 +360,9 @@ element with an error of its own is built again by the next `bst build`, and the
 | `RECC_CACHE_ONLY`, `RECC_RUNNER_COMMAND`, `RECC_VERIFY` | that compile runs here, so it lends nothing |
 | A recipe's own `make -jN` | lends too, through the relay |
 | ninja before 1.13 | fixes its width at the tokens it had, so it gains none; other elements use what it lends |
-| A killed compile | its loan is closed at once. The token it lent stays with the job that has it until the pool is over-full, so other jobs can run past the width for that long (17 here on a pool of 4 after 12 of one make's compiles were killed; 5 before) |
+| A killed compile | its loan is closed at once. The token it lent stays with the job that has it until the pool is over-full, so other jobs can run past the width for that long (17 here on a pool of 4 after 12 of one make's compiles were killed) |
 | A killed make | its loans are closed, but the pool's tokens the make itself held are lost, as without a farm; the books say so |
-| Jobs that only sleep | can pass the pool's width: with the pool empty and the host idle, a waiting compile is let go after 0.5 s, the next after 4 s, then one each 32 s; the first waits 4 s too while memory has no room (5 at once of 4 in a model where the farm stops) |
+| A finished compile that no token comes back for | is let go, or tools that keep their tokens until they exit (ninja before 1.13) would wait for each other for ever: once no loan was paid for 0.5 s, and 4 s for each one more while its token is not back. While the host is busy or cannot be read, or memory has no room, 4 s, then 8 s, then 16 s each. Each is one job past the pool's width until a token lies unread (5 at once of 4 in a model where the farm stops) |
 
 The report's `jobserver_pool.farm` counts them: `lent`, `returned`, `forgiven`, `owed`, `faults`, `most_out`, `waited_s` (what finished compiles waited
 for a token), and stderr says the same in one line. The rows are in [the protocol](../design/jobserver-protocol.md#event-rows).

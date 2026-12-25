@@ -125,11 +125,12 @@ A capture says what recc's cache was worth (`recc-cache-worth`): lookups that fa
 with `bga capture report --recc-price-from` for an element that compiled nothing (`UX-3272`). With a cache server configured it
 also counts the hits that server sent (`UX-3273`) and warns, naming it, when a build only waits for it (`UX-3274`).
 
-`bga capture run --bst-patch jobserver --jobserver-farm N` keeps each element on this host and sends its compiles, through recc,
-to the `execution-service` in BuildStream's configuration, up to N plus the pool's width at once (`UX-3182`). A compile lends its make's
-token while it is away and has it back before it ends; when it or its make is killed the loan is closed all the same, but a killed make
-loses the tokens it held, as it does without a farm. An element that fails there is never kept in the cache as failed.
-`jobserver_pool.farm` counts the loans. Without the flag nothing changes.
+`bga capture run --bst-patch jobserver --jobserver-farm N` keeps each element on this host and sends its compiles, through recc, to the
+`execution-service` in BuildStream's configuration, up to N plus the pool's width at once (`UX-3182`), except for a while after compiles are
+killed or a finished one is let go. A compile lends its make's token while it is away and has it back before it ends, or ends without it
+where nobody pays it back for a time; when it or its make is killed the loan is closed all the same, but a killed make loses the tokens it
+held, as it does without a farm. An element that fails there is never kept in the cache as failed. `jobserver_pool.farm` counts the loans.
+Without the flag nothing changes.
 
 `bga bundle --export --anonymize` writes a capture taken by this version again, with or without the jobserver (`UX-2592`,
 `UX-2230`, `UX-2710`). Before, it refused every one. A private plugin kind becomes a pseudonym (`UX-2712`), times

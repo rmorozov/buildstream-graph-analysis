@@ -36,7 +36,7 @@ Due at 29 rows closed since review 68. It filed none and added four missing stat
 - **Verifier**: held four rows, right on each. The first version broke its own schema on 57 words of `argv`, and told a reader who had recorded opened files to
   record them again.
 - **Mutations**: 43, one green at first (a path in an f-string), which the guard now reads.
-- **Breaker**: `dev_breaker_due.py` names `tools/bst_native_build_tracer.py`, where one address in the help text changed. Run on the fix that Codex asked for in `bga/refusal.py`: 3 findings, then 5 on their fixes, all fixed (UX-3703).
+- **Breaker**: `dev_breaker_due.py` names `tools/bst_native_build_tracer.py`, where one address in the help text changed. Run on the fix that Codex asked for in `bga/refusal.py`: 3 findings, then 5 on their fixes, then 11 with no High; the code they were in was taken out again (UX-3703).
 - **Joined with** `5ea9965a1` (`bga reuse`): its new refusal for a band lost to reuse is a `refusal/v1` too, with exit code 8 as before.
 - **Old against new**: exit codes compared for every command that fails, with a reader that left and with a full disk.
 

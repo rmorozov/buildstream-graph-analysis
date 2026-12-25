@@ -7,9 +7,9 @@ import os
 import pathlib
 import select
 import signal
+import socket
 import subprocess
 import sys
-import threading
 import time
 
 import pytest
@@ -256,7 +256,7 @@ class TestTheStreamStaysWhatItWas:
             (["snapshot", "--aggregate", "--format", "json", "extra"], True),
             (["snapshot", "--capacity", "1", "--format", "json", "extra"], True),
             (["snapshot", "--prune", "--format", "json", "extra"], True),
-            (["snapshot", "--bundles", "d", "--format", "json", "extra"], True),
+            (["snapshot", "--bundles", "", "--format", "json", "extra"], True),
         ],
         ids=lambda value: " ".join(value) if isinstance(value, list) else "",
     )
@@ -336,46 +336,74 @@ class TestEveryPairOfStreams:
             assert self._left(["analyze", MACRO], answer, stderr, unbuffered) == 0
         assert json.loads((tmp_path / "answer").read_bytes())["schema"] == schemas.ANALYZE
 
-    @pytest.mark.parametrize(
-        "held, size, arrives", [(0, 300, 1), (0, 300_000, 1), (9, 300, 1), (9, 70_000, 0), (65_536, 300, 0)]
-    )
-    def test_a_document_that_does_not_fit_beside_unread_bytes_is_given_up_at_once(self, held, size, arrives):
-        reader, writer = os.pipe()
-        os.write(writer, b"#" * held)
-        got = []
-
-        def read():
-            time.sleep(0.5)  # a reader that is only slow
-            while chunk := os.read(reader, 65_536):
-                got.append(chunk)
-
-        slow = threading.Thread(target=read)
-        slow.start()
-        with os.fdopen(writer, "w") as stream:
-            start = time.monotonic()
-            assert refusal._handed_over(refusal._Watched(stream), "d" * size)
-            assert arrives or time.monotonic() - start < 0.4
-        slow.join()
-        os.close(reader)
-        assert b"".join(got) == b"#" * held + b"d" * size * arrives
-
-    def test_so_is_one_for_a_terminal_that_nobody_reads(self):
-        reader, writer = os.openpty()
-        os.set_blocking(writer, False)
+    @pytest.mark.parametrize("unread, arrives", [(0, True), (9, True), (65_536, False)])
+    @pytest.mark.parametrize("kind", ["pipe", "socket", "terminal"])
+    def test_it_waits_for_nobody_and_arrives_whole_or_not_at_all(self, kind, unread, arrives):
+        if kind == "socket":
+            near, far = (end.detach() for end in socket.socketpair())
+        else:
+            near, far = os.pipe() if kind == "pipe" else os.openpty()
+        before = b"#" * unread
+        os.set_blocking(far, False)
         with contextlib.suppress(BlockingIOError):
-            while True:
-                os.write(writer, b"#" * 512)
-        os.set_blocking(writer, True)
-        with os.fdopen(writer, "w") as stream:
-            start = time.monotonic()
-            assert refusal._handed_over(refusal._Watched(stream), "d" * 300) and time.monotonic() - start < 0.4
-        os.close(reader)
+            while unread and not arrives:
+                os.write(far, before[:512])
+            os.write(far, before)
+        os.set_blocking(far, True)
+        with os.fdopen(far, "w") as stream:
+            out, start = refusal._Watched(stream), time.monotonic()
+            refusal._print(2, out, ["Error: " + "why " * 9])
+            assert time.monotonic() - start < 1
+            os.set_blocking(near, False)
+            got = b""
+            with contextlib.suppress(BlockingIOError):
+                while True:
+                    got += os.read(near, 65_536)
+        os.close(near)
+        assert b"refusal/v1" in got if arrives else set(got) == set(b"#"), got[-300:]
+        if arrives:
+            assert json.loads(got[unread:])["exit_code"] == 2
+
+    @pytest.mark.parametrize("said", ["short", "x" * 99_999, "\N{GRINNING FACE}" * 9_999, '"\\\n' * 5_000])
+    def test_a_document_fits_one_write_of_a_pipe(self, said):
+        text = refusal._fitting("general_error", said, 1)
+        reason = json.loads(text)["reason"]
+        assert len(text.encode()) <= select.PIPE_BUF and text.endswith("}\n")
+        if said == "short":
+            assert reason == said
+        else:
+            assert reason.endswith(" ...") and said.startswith(reason[:-4]) and len(text) > 4_000
+
+    def test_it_follows_what_the_caller_printed_and_goes_through_its_stream(self, capsys, monkeypatch):
+        """The breaker's third pass: a write past Python's stream overtook its buffer and skipped a caller's tee."""
+        reader, writer = os.pipe()
+
+        class Tee(io.TextIOWrapper):
+            seen = ""
+
+            def write(self, text):
+                self.seen += text
+                return super().write(text)
+
+        with Tee(os.fdopen(writer, "wb")) as tee:
+            tee.write("before\n")
+            refusal._print(2, refusal._Watched(tee), ["Error: why"])
+            tee.write("after\n")
+        with os.fdopen(reader) as there:
+            got = there.read()
+        assert got == tee.seen and got.startswith("before\n{") and got.endswith("}\nafter\n")
+
+    def test_where_poll_is_missing_it_is_written(self, monkeypatch, tmp_path):
+        monkeypatch.delattr(select, "poll")
+        with open(tmp_path / "out", "w") as stream:
+            refusal._print(2, refusal._Watched(stream), ["Error: why"])
+        assert json.loads((tmp_path / "out").read_text())["refused"] == "ingestion_failure"
 
     def test_an_interrupt_during_the_document_leaves_the_commands_own_code(self, monkeypatch, capsys):
         def interrupted(*_):
             raise KeyboardInterrupt
 
-        monkeypatch.setattr(refusal, "_handed_over", interrupted)
+        monkeypatch.setattr(refusal, "_fitting", interrupted)
         dropped = []
         assert refusal.run(["analyze", "--format", "json"], lambda: 2, lambda: dropped.append(1)) == 2 and dropped
 

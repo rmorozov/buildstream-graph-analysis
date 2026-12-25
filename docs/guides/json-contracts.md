@@ -1011,13 +1011,13 @@ What stdout holds when a command asked for `--format json` exits non-zero and ha
 | key | what it is |
 |---|---|
 | `refused` | A code to branch on. `general_error` for a usage error, whatever its exit code (1, or 2 from a capture tool such as `snapshot`). Otherwise the exit code's name: `general_error` (1: a wrong path, an unknown command), `ingestion_failure` (2), `analysis_failure` (3), `regression` (4), `efficiency_regression` (5), `mismatched_runs` (6), `signal_unavailable` (7), `band_unavailable` (8). Or a sharper one: `no_plane2_report`, from `bga correlate` on a run captured without Plane 2. |
-| `reason` | What stderr says, without the usage lines and the warnings above it. |
+| `reason` | What stderr says, without the usage lines and the warnings above it. Its end is cut, with ` ...`, where the document would pass 4096 bytes. |
 | `exit_code` | The code the command leaves with. |
 
 A refusal that is itself an answer stays in the command's own document (`whatif`'s `refusals`, `store-aggregate/v1`'s
 `refusal`), and a gate that fails prints its `compare/v2`. Nothing is added with `-o`, where stdout is not the document,
 with a build command, whose stdout it is (`wrap`, `reuse` and `capture run` have no `--format`, and print none), when a
-signal ends the command, or when stdout is a pipe or a terminal that has no room for it: then the exit code alone says it.
+signal ends the command, or when stdout has no room for it because nobody reads it: then the exit code alone says it.
 
 ### The two-plane join, published (`UX-215`)
 

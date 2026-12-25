@@ -4,17 +4,11 @@ One place for every command: what stderr said is the reason, so the two cannot d
 """
 
 import contextlib
-import fcntl
 import io
 import json
-import os
 import re
 import select
-import stat
-import struct
 import sys
-import termios
-import types
 
 from . import schemas
 from .exceptions import EXIT_CODES
@@ -57,7 +51,7 @@ def _runs_a_command(argv: list) -> bool:
             args = parser.parse_args(argv[1:])
     except (ImportError, SystemExit):
         return False  # said by the command itself
-    reads = args.list or args.aggregate or args.capacity is not None or args.bundles or args.prune
+    reads = args.list or args.aggregate or args.capacity is not None or args.bundles is not None or args.prune
     return bool(args.cmd) and not reads and args.cmd[0] != "prune"
 
 
@@ -71,8 +65,9 @@ class _Watched:
     """A stream that knows whether it was written to; one whose descriptor was taken counts as written.
 
     `tools/stdio_sink.py` puts its layer under it (`around`), so what a capture prints is seen here and still waits
-    for no reader that a signal gave up on. Where that layer is not in use this goes quiet as it does once its disk refuses (`quiet`): `refused` holds the error. A reader that left raises, unless
-    `verdict`. A command that has no such layer sees the error itself, in `met`, and answers it as it does in text.
+    for no reader that a signal gave up on. Where that layer is not in use this goes quiet as it does once its disk
+    refuses (`quiet`): `refused` holds the error. A reader that left raises, unless `verdict`. A command that has no
+    such layer sees the error itself, in `met`, and answers it as it does in text.
     """
 
     def __init__(self, stream, said=None, verdict=False, quiet=True):
@@ -138,46 +133,38 @@ def _print(code, out, said: list) -> None:
     # A reader that left ends an answer with exit 0; a refusal keeps its own code.
     refused = "general_error" if _USAGE.search(why) else CODES.get(number, "error")
     out.keep_quiet()
-    text = json.dumps(document(refused, _reason(why), number), indent=2) + "\n"
+    if not _has_room(out):
+        return  # nobody has read what is there: the code says enough, and this waits for no one
     try:
-        if not _handed_over(out, text):
-            out.write(text)
-            out.flush()
+        out.write(_fitting(refused, _reason(why), number))
+        out.flush()
     except (BrokenPipeError, KeyboardInterrupt) as error:
         out.refused = error  # a reader that left, or that nobody waits for any longer
 
 
-#: `tools/stdio_sink.py` takes this for a capture that is ending: a reader that stopped gets 2 s and no more.
-_ENDING = {"stopping": False, "building": False, "first": 0, "presses": 0, "stops": 0, "hurried": True, "owed": ()}
+#: What a pipe that `poll` calls writable takes whole and at once (Linux's PIPE_BUF), so no reader gets half a document.
+WHOLE = 4096
 
 
-def _handed_over(out, text: str) -> bool:
-    """Whether stdout is a pipe or a terminal, which got `text` or, with no room for it now, nothing: the code is enough."""
+def _fitting(refused: str, reason: str, number: int) -> str:
+    """The document's text, its reason cut at the end where the whole would pass `WHOLE`."""
+    kept = min(len(reason), WHOLE)
+    while True:
+        said = reason if kept == len(reason) else reason[:kept] + " ..."
+        text = json.dumps(document(refused, said, number), indent=2) + "\n"
+        if len(text) <= WHOLE:
+            return text
+        kept -= max(1, (len(text) - WHOLE) // 12)  # one character is at most 12 bytes of JSON
+
+
+def _has_room(out) -> bool:
+    """Whether stdout takes a write now; a reader in the middle of the lines before it gets a tenth of a second."""
     try:
-        fd = out.beneath.fileno()
-        pipe = stat.S_ISFIFO(os.fstat(fd).st_mode)
-        if not pipe and not os.isatty(fd):
-            return False
+        poll = select.poll()
+        poll.register(out.beneath.fileno(), select.POLLOUT)
     except (AttributeError, OSError, ValueError):
-        return False
-    poll = select.poll()
-    poll.register(fd, select.POLLOUT)
-    if not poll.poll(0) or (pipe and _crowded(fd, len(text))):
-        return True
-    owner = types.SimpleNamespace(**_ENDING, stalled={}, ending=lambda: True)
-    sink = _import_tool("tools.stdio_sink").Quiet(fd, owner)
-    try:
-        sink.write(text.encode())
-    finally:
-        sink.release()
-    return True
-
-
-def _crowded(fd: int, size: int) -> bool:
-    """A pipe that holds something unread beside which `size` bytes do not fit."""
-    held = struct.unpack("i", fcntl.ioctl(fd, termios.FIONREAD, bytes(4)))[0]
-    room = fcntl.fcntl(fd, fcntl.F_GETPIPE_SZ) - held
-    return held > 0 and size + select.PIPE_BUF > room
+        return True  # no descriptor, or no `poll` here
+    return bool(poll.poll(100))
 
 
 def _say_what_was_cut(out, err, closed) -> None:

@@ -70,6 +70,11 @@ that refuse, two stopped by Ctrl-C). In 376 of 406 cells the exit code and the w
 the command's own code where main hangs (6) or leaves with 0, 1 or 120 for the stream's fault (18), and in 4 with 2 for a full disk under stdout. In the last 2
 stderr is a full disk and nobody reads stdout: main ends on stderr's error, JSON waits for the reader of its answer, as with a good stderr.
 
+**Its third pass** found no High and five Medium in the hand-over the second one brought: a full socket hung, a slow reader got half a document after 2 s,
+the document overtook what a caller had printed, went past a caller's own stream, and needed `fcntl`. That code is gone: the document is at most 4096
+bytes, its reason cut, so a pipe or socket `poll` calls writable takes it at once, through Python's stream. The 406 cells read as above. Left: a terminal
+in cooked mode with 18,000 to 19,400 bytes unread and a 3 kB reason waits for its reader.
+
 | # | mutation | reddened |
 |---|---|---|
 | M1 | the layer stays out | `test_an_interrupt_ends_a_wait_for_a_reader_that_stopped`, 3 of 3 |
@@ -79,6 +84,6 @@ stderr is a full disk and nobody reads stdout: main ends on stderr's error, JSON
 | M5 | stderr's refused bytes kept | `test_one_full_disk_under_both_streams_leaves_the_code` |
 | M6 | a build with no `--` not looked for; each clause of that, 4 | `test_a_build_spelled_without_a_dash_dash_keeps_its_stdout`, 5; 1 each |
 | M7 | a closed stderr is not replaced; its error ends the refusal; a reader that left it not dropped, 3 | `TestEveryPairOfStreams`, 1 to 4 each |
-| M8 | the document written past `_handed_over`; no look for room, 2; its size not compared, 3 | the same, 1 to 4 each |
+| M8 | no look for room, or a 5 s one; 8192 bytes, or no ` ...`; written past the stream; no `poll` not caught, 6 | `test_it_waits_for_nobody_…`, `test_a_document_fits_one_write_of_a_pipe`, `test_where_poll_is_missing_it_is_written`, 1 to 19 each, or a hang |
 | M9 | an interrupt during the document, or a stderr full for a moment, taken for a fault, 3 | the same, 1 each |
 | M10 | a read of stored captures with a stray word taken for a build, 6 | M6's test, 1 to 5 each |

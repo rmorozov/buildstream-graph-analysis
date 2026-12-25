@@ -252,6 +252,17 @@ class TestTheComparison:
         assert code == 0 and "Efficiency gate NOT APPLIED: --fail-on-efficiency-regression" in said.err
         assert "one run took stored output" in said.err
 
+    @pytest.mark.parametrize("floor, fails", [("0.5", False), ("0.95", True)])
+    @pytest.mark.parametrize("shown", [(), ("--format", "ci-comment")])
+    def test_a_drop_of_other_work_fails_nothing_and_a_floor_still_does(self, compared, floor, fails, shown):
+        """3 s idle after each element: 100% to 81%, where `--min-efficiency` reads the candidate alone."""
+        flags = ("--fail-on-efficiency-regression", "--min-efficiency", floor, *shown)
+        *_, code, said = compared({**BASE, "a.bst": 2 * S}, {"a.bst": TOOK}, idle=3 * S, flags=flags)
+        assert code == (5 if fails else 0) and "occupancy fell" not in said.err
+        assert ("below the declared floor" in said.err) == fails
+        rows = [line for line in said.out.splitlines() if "Whole-build efficiency" in line]
+        assert not shown or len(rows) == 1 and (("FAIL" in rows[0]) if fails else ("not applied" in rows[0]))
+
     def test_the_comment_says_it_too(self, compared):
         flags = ("--fail-on-efficiency-regression", "--format", "ci-comment")
         *_, said = compared({**BASE, "a.bst": 2 * S}, {"a.bst": TOOK}, flags=flags)

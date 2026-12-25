@@ -161,7 +161,9 @@ def _judged_rows(comparison, args) -> list[dict]:
                 'why': 'neither `--fail-on-efficiency-regression` nor `--min-efficiency` passed',
             }
         )
-    elif signal.get('gates_not_applied'):
+    elif signal.get('gates_not_applied') and not efficiency_below_floor(
+        comparison, getattr(args, 'min_efficiency', None)
+    ):
         runs = ' and '.join(signal.get('missing_occupancy_in') or [])
         rows.append(
             {

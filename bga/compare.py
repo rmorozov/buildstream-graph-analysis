@@ -2560,7 +2560,7 @@ def efficiency_regression_exceeds_threshold(
     """
     baseline = comparison.baseline_metrics.get('occupancy_share')
     candidate = comparison.candidate_metrics.get('occupancy_share')
-    if baseline is None or candidate is None:
+    if baseline is None or candidate is None or getattr(comparison, 'reused', None):  # not of the same work (`UX-3621`)
         return False
     drop_pp = (baseline - candidate) * 100
     threshold = _EFFICIENCY_DROP_PP if max_drop_pp is None else max_drop_pp

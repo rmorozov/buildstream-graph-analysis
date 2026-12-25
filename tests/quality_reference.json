@@ -84,7 +84,7 @@
     "bga/replayed_failure.py": {"duplicate_blocks": 0, "file_lines": 18, "longest_function": 15},
     "bga/report/__init__.py": {"duplicate_blocks": 0, "file_lines": 24, "longest_function": 0},
     "bga/report/_shared.py": {"duplicate_blocks": 0, "file_lines": 228, "longest_function": 16},
-    "bga/report/ci_comment.py": {"duplicate_blocks": 0, "file_lines": 556, "longest_function": 137},
+    "bga/report/ci_comment.py": {"duplicate_blocks": 0, "file_lines": 558, "longest_function": 139},
     "bga/report/json.py": {"duplicate_blocks": 0, "file_lines": 728, "longest_function": 112},
     "bga/report/rate.py": {"duplicate_blocks": 0, "file_lines": 93, "longest_function": 24},
     "bga/report/text.py": {"duplicate_blocks": 0, "file_lines": 2168, "longest_function": 271},

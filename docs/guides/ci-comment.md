@@ -214,8 +214,8 @@ bga compare baseline/run candidate/run --fail-on-regression --allow-cross-host
 
 The flag accepts the hosts and the low confidence that follows from them, so the gates run (`UX-3560`); a second reason for low
 confidence, such as a run's own, still fails open. If the runners turn out not to be uniform, `--fail-on-regression` takes out what
-five or more unchanged elements measured, as on one host. `--blend` does the same for two build classes. A gate that did not
-read the pair says `refused` (exit 6) or `not applied` (exit 0) in its row, never `pass`.
+five or more unchanged elements measured, as on one host; with fewer, a slower runner fails. `--blend` does the same for two build classes. A gate that did not
+read the pair says `refused` (exit 6) or `not applied` (exit 0) in its row, or `FAIL` where `--fail-on-low-confidence` was passed.
 
 Durations are **not** normalised across hosts. That would be a model
 dressed as a measurement, which is the `UX-129` lesson; refusal and

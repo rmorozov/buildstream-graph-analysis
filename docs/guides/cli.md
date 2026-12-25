@@ -1701,9 +1701,11 @@ the 10 timed elements with a new cache key took 25% longer than the unchanged on
 the 3 timed elements with a new cache key took 4% longer than the unchanged ones predict, inside their noise: a change under about 9% would not show in them
 ```
 
-The noise is the unchanged elements' scatter carried to the changed ones' lengths, 3 standard errors, wider where few
-measured it; a movement under 1% is never named. Where the total's two ends disagree and the changed elements are named on the side
-that the total with R taken out is on, the verdict is that side. A change that slowed ten elements of 300 is so named under a verdict of no
+The noise is the unchanged elements' scatter carried to the changed ones' lengths, or what whole-second times round off if that is more,
+3 standard errors, wider where few measured it; a movement under 1% is never named. Where the total's two ends disagree, the changed elements
+settle it: named on the side that the total with R taken out is on, and by at least half as many seconds as it moved, they make that side the
+verdict. They do not where the runs are from two hosts, for unlike processors slow one kind of element more than another. The sum is not the
+wall clock: an element that grew beside the critical path can settle a total that it did not lengthen (`UX-3601`). A change that slowed ten elements of 300 is so named under a verdict of no
 significant change: the build did not get longer. Elements that only one run built are not in it.
 
 Nothing is taken out where fewer than five timed elements kept their key, where all of them did, where the
@@ -1719,14 +1721,14 @@ limit alone it says so on stderr, with the range. The even shift of `always` rea
 `--discount-shift=never` gates the total alone.
 
 Of 300 simulated pairs whose change did nothing, on a host 15% slower, none fails at a threshold of 5%; the total alone failed all 300.
-At the default 1%, on equal hosts, by the total alone and now: +25% on five elements of 35 failed in 75% and 79% of pairs, on five of 65 that
-take about 3 s in 66% and 58%, and builds whose change did nothing in 25% and none. The price is what is left inside the noise: with 2% of it per element
+At the default 1%, on equal hosts, by the total alone and now: +25% on five elements of 35 failed in 75% and 78% of pairs, on five of 65 that
+take about 3 s in 66% and 51%, and builds whose change did nothing in 25% and none. The price is what is left inside the noise: with 2% of it per element
 +10% on the five of 35 failed in 57% and 42%, and with 5% and far outliers +25% in 63% and 41%. One unchanged element that swings widely widens the
 range and hides more.
 `--format json` carries the decision as `shift_discount`: `mode`, `judges_gate` (the gate takes it out too), `basis`
 (`same-key`, `all-elements` or `other-host`), `ratio`, `ratio_low` and `ratio_high` (its range, `same-key` only),
 `withheld` (why nothing was taken out), `rekeyed` (the changed elements by themselves: `n`, `ratio`, `ratio_low`, `ratio_high`,
-`beyond_us` and `moved`), and the control group as
+`beyond_us`, `moved` and `settles`), and the control group as
 `same_key_ratio`, `same_key_min`, `same_key_max` and `same_key_n` of the `timed_n` elements of 1 s or more. `even_shift_n` counts the slowest elements, those
 that together hold nine tenths of the time.
 
@@ -1742,7 +1744,7 @@ Exits `4` (a distinct code from 1/2/3, which all mean "`bga` itself failed" - se
 
 `--format ci-comment` renders the same verdict as markdown for a pull-request comment — the band verdict, every gate with a one-sentence reason, the elements the change added or moved onto the critical path, and (with `--native-report`) which of their declared dependencies nothing read. Render-only: no number in it is computed there, and the gate verdicts come from the same predicates the exit code does. See [`ci-comment.md`](ci-comment.md) for the worked GitHub Actions wiring.
 
-A refused comparison (`--allow-mismatch` not given, exit 6) is checked before any gate, since "these runs are not comparable" is not a verdict about the build. A low-confidence comparison (either run's confidence below the "high" band, different hosts, or different build classes; `UX-1403`) **fails open**: exits `0` with a warning printed to stderr, rather than blocking a pipeline on a possibly-noisy signal. `--allow-cross-host` accepts two hosts and `--blend` two build classes, so neither is a reason once its flag is passed (`UX-3560`). The comparison report itself is always printed to stdout/`--output` regardless of the gate outcome, so a failing pipeline still shows *why*.
+A refused comparison (`--allow-mismatch` not given, exit 6) is checked before any gate, since "these runs are not comparable" is not a verdict about the build. Two hosts or two build classes refuse the gate with exit 6 unless `--allow-cross-host` or `--blend` is passed. A low-confidence comparison (either run's confidence below the "high" band; `UX-1403`) **fails open**: exits `0` with a warning printed to stderr, rather than blocking a pipeline on a possibly-noisy signal. A flag that accepts two hosts or two classes accepts the low confidence that comes with them, so the gates run (`UX-3560`). The comparison report itself is always printed to stdout/`--output` regardless of the gate outcome, so a failing pipeline still shows *why*.
 
 Worked GitHub Actions example - extract two runs and gate on the comparison:
 

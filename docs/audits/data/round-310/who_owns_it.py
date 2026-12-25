@@ -97,8 +97,12 @@ def stopped(log, rows, spans, logs, lasted, truth):
             digest: [el for el in owners if el in began and (el not in open_now or (digest, el) in blocks)]
             for digest, owners in logs.digests.items()
         }
+        ran = {element for _digest, element in blocks}
         then = logs._replace(
-            digests={d: els for d, els in said.items() if els}, settled=(logs.settled & began) - open_now
+            digests={d: els for d, els in said.items() if els},
+            settled=(logs.settled & began) - open_now,
+            unended=open_now & ran,
+            without=open_now - ran,
         )
         then = then.with_open(seen) if hasattr(then, "with_open") else then
         length = {_id(row): min(lasted[_id(row)], stop - row["started_at"]) for row in some}

@@ -40,7 +40,8 @@ carries it, and to that row's element. A name whose one sandbox left no record i
 
 - High: with no `bst show` a decision row has no `dir_tag`. Taken: its `element` is then the shim's spelling, and is counted.
 - Low: a decision row lost to a full disk leaves one row for two sandboxes. Not taken: `UX-3580` covers a sandbox with one of its records missing.
-- Low: a name with no decision row and no trace record is credited to itself, as before: a ledger read alone has nothing else to go by.
+- Low: a name with no decision row and no trace record is credited to itself, as before: a ledger alone has
+  nothing else to go by.
 
 ## Required Fix
 

@@ -39,7 +39,8 @@ block's own lines, which the cut captures do not have, makes that element's sand
 - Medium: `bst` prints a failed element's log, indented, and its lines may name another element as building. Taken: an indented line opens nothing.
 - Medium: a silenced step prints its FAILURE alone, and two steps can share a name. Taken: both are guarded, and a retry's
   log line starts the steps again.
-- Low: a log's name cut in half in the START line left an element settled with no log read, and a printed log's `BUG` line ended a neighbour. Taken: both.
+- Low: a log's name cut in half in the START line left an element settled with no log read, and a printed log's `BUG` line ended a neighbour. Taken:
+  both.
 - Low: `bst` is killed before it prints a START line; the sandbox's element is in no span and a neighbour with the same commands takes it. Not taken: it
   needs the kill within one tick of the start and equal commands. It stands under round 310's Breaker Lows.
 

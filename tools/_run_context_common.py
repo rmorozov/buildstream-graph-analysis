@@ -296,6 +296,29 @@ def add_artifact_outputs(run_context: dict, project_name: Optional[str], graph: 
         }
 
 
+def add_reused_commands(run_context: dict, trace_events: list, log_path: Optional[str] = None) -> None:
+    """UX-3621: which elements an action cache answered, from the build log each BUILD START line names."""
+    from bga import cache_capacity
+
+    try:
+        from .reuse.log import asked, heading, reused
+    except ImportError:  # invoked as a script rather than as a package module
+        from reuse.log import asked, heading, reused
+
+    builds = []
+    for event in trace_events:
+        args = event.get("args") or {}
+        log = event.get("name", "")[len(args.get("element") or "") + 2 : -1]  # `ELEMENT [LOG]`
+        if event.get("ph") == "B" and args.get("action") == "build" and log.endswith(".log"):
+            builds.append((args["element"], log))
+    if builds:
+        with contextlib.suppress(Exception):
+            root, remote = heading(log_path)
+            found = reused(builds, root or cache_capacity.log_root(), remote or asked())
+            if found["asked"]:
+                run_context["reused_commands"] = found
+
+
 #: `UX-898`/`UX-903`: the declaration flags, written once. Both
 #: producers take them and must not drift - which is what this module
 #: is for (`UX-18`) - and pylint counted the second copy as a

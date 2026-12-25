@@ -2113,8 +2113,12 @@ _COMPARE_OPTIONAL = {
     # `UX-1400`: declared edges removed, added and retyped; `null` without both graphs.
     "edge_diff": "object",
     "shift_discount": "object",
+    # `UX-3621`: the elements one run took stored output for; absent where neither did.
+    "reused": "object",
     # `UX-1403`: which of baseline_confidence, candidate_confidence, cross_host, build_class made `low_confidence` true.
     "low_confidence_reasons": "array",
+    # `UX-3621`: baseline runs left out of the band, elements of which took stored output; absent where none was.
+    "baseline_band_skipped_for_reuse": "number",
 }
 
 _BLAST_REQUIRED = {
@@ -4444,6 +4448,23 @@ _RUN_INSTANCE_HINT = {
                     "several of which are true at once."
                 },
             }
+        },
+        # `UX-3621`: absent where no command was answered, or by an older capture.
+        "reused_commands": {
+            "description": "Elements whose commands an action cache answered, so their time is a lookup's.",
+            "additionalProperties": {
+                "properties": {
+                    "answered": {QUANTITY: "count", "description": "Commands that took stored output."},
+                    "ran": {QUANTITY: "count", "description": "Commands that ran."},
+                    "answered_at": {
+                        "description": "Which of its commands were answered, counted from 0 in the order they came."
+                    },
+                }
+            },
+        },
+        "reused_logs_unread": {
+            QUANTITY: "count",
+            "description": "Build logs that could not be read in a run that asked an action cache; absent where all were read.",
         },
         # UX-851: additive, no version bump - absent for a capture older
         # than `bga capture --jobserver`.
@@ -7112,6 +7133,46 @@ _COMPARE_HINTS = {
         "not comparable states its own reason and no "
         "band arithmetic ran behind it.",
     ),
+    "reused": {
+        "description": "Elements that an action cache answered in one run and not in the other: set aside, and "
+        "what that can have saved each run. Absent where there are none.",
+        "properties": {
+            "elements": {
+                "description": "Each such element, and which run took more stored output: `candidate` or `baseline`."
+            },
+            "partly": {
+                "description": "Elements that ran a part of their commands in both runs, and which run took the more stored output. "
+                "They stay among the compared elements. Absent where there are none."
+            },
+            "baseline_us": {QUANTITY: "duration_us", "description": "The summed time of `elements` in the baseline."},
+            "candidate_us": {QUANTITY: "duration_us", "description": "The summed time of `elements` in the candidate."},
+            "baseline_saved_us": {
+                QUANTITY: "duration_us",
+                "description": "The most that stored output can have saved the baseline: the time of those elements in the other run.",
+            },
+            "candidate_saved_us": {
+                QUANTITY: "duration_us",
+                "description": "The most that stored output can have saved the candidate, read the same way.",
+            },
+            "read_baseline_us": {
+                QUANTITY: "duration_us",
+                "description": "The baseline's total that the verdict cites: with all that stored output can have saved it for `regressed`, as measured otherwise.",
+            },
+            "read_total_us": {
+                QUANTITY: "duration_us",
+                "description": "The candidate's total that the verdict cites: with all that stored output can have saved it for `improved`, as measured "
+                "otherwise. A gate fails only what is a slowdown with that saving added to the baseline's.",
+            },
+            "read_delta_us": {
+                QUANTITY: "duration_us",
+                "description": "How much longer the candidate took, between the two totals that the verdict cites.",
+            },
+            "read_delta_share": {
+                QUANTITY: "share",
+                "description": "That difference over the baseline's total that the verdict cites.",
+            },
+        },
+    },
     "shift_discount": {
         "description": "What was taken out of the total as the machine's part before the verdict, or why nothing was.",
         "properties": {
@@ -7273,9 +7334,9 @@ _COMPARE_HINTS = {
                             "where the element is in one run only or no median ratio was taken.",
                         },
                         "presence": {
-                            "enum": ["both", "appeared", "disappeared"],
+                            "enum": ["both", "appeared", "disappeared", "reused"],
                             "description": "Whether both runs had this "
-                            "element. An element in one run "
+                            "element; `reused` where one took stored output for it. An element in one run "
                             "only has no delta at all — "
                             "reading it as a change from "
                             "zero would make a removed "

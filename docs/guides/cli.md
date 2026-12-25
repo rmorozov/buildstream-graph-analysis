@@ -111,6 +111,7 @@ a bundle is unpacked for the command and deleted when it ends, so
 | **take a capture (runs your build)** | |
 | `bga snapshot` | a project and `bst`; --list, --aggregate, --capacity and --prune run no build |
 | `bga capture` | a project, `bst` and bubblewrap; it runs a build |
+| `bga reuse` | a project, `bst` and bubblewrap; it runs the build you give it, and takes no capture |
 | **one step at a time (the pieces `snapshot` runs, and format converters)** | |
 | `bga wrap` | a project and `bst`; it runs the command you give it |
 | `bga extract` | a build's log, its project and `bst`; no build |
@@ -1760,6 +1761,39 @@ range and hides more.
 `same_key_ratio`, `same_key_min`, `same_key_max` and `same_key_n` of the `timed_n` elements of 1 s or more. `even_shift_n` counts the slowest elements, those
 that together hold nine tenths of the time.
 
+### Elements one build reused
+
+An element whose commands an action cache answered ([`bga reuse`](#bga-reuse), or BuildStream's own remote execution) takes seconds,
+whatever it costs to build. Where that is so in one run and not in the other, its missing time would read as a speedup, and hide a slowdown
+elsewhere. Such an element is set aside (`UX-3621`): it has no delta and is not among the unchanged or the changed elements above.
+
+What the build would have taken with those elements built was not measured, so `bga compare` gives a range and not a figure: at the least the
+measured time, and at the most that and what they took in the other run. A slowdown or a speedup is named only where the whole range says so, and
+`--fail-on-regression` fails only on such a slowdown:
+
+```text
+Verdict: DIFFERENT WORK  (One run took stored output for elements that the other built, and what that saved is not known closely enough to name a direction)
+  the candidate took stored output for 2 elements that the baseline built: a.bst, b.bst; with them built, the candidate's 144.0s would be up to 220.0s
+```
+
+A gate that passes such a pair says on stderr, and in the CI comment, what it cannot rule out: `Regression gate passed, but one run took stored output for elements the other
+built, so it cannot rule out a slowdown of up to 22%.` Where the gate takes the machine's part out of the total, so does this figure. **The more was reused, the wider the range.** On two freedesktop-sdk updates with half and three
+quarters of the work reused, it named no direction. The changed elements' own times are still listed. To judge the whole build, compare two runs without
+`bga reuse`, or two that reused the same elements. The most is reached only where nothing ran beside the added work; elements that then share the
+machine with it can take longer than they did, which the range does not count.
+
+`--format json` has this as `reused`; `candidate.total_duration_us` stays what was measured. The floors, the attribution and `--min-efficiency` read each
+run as it was; `--fail-on-efficiency-regression` is not applied, and says so, since an answered element keeps no builder busy. A capture from before this
+was recorded says nothing of it.
+
+- **An element answered in part keeps its row.** BuildStream runs a dependency's integration commands before the element's own, so the first may be
+  answered and the second run. How long the answered ones took is not recorded, so its whole time in the other run widens the range. It is set aside only
+  where the candidate skipped more and was over a tenth faster.
+- **Build logs that cannot be read** in a build that asked an action cache: the pair is `not comparable`, since an answer may be unseen.
+- **The noise band** takes only baseline runs that reused the same commands as the baseline, and says how many it left out
+  (`baseline_band_skipped_for_reuse`). Where that leaves `--band-from-class` fewer than three, it refuses (exit 8). A baseline that reused what the candidate built is judged without a band,
+  and `--band-from-class` refuses that too. Elements that either run reused say nothing of the machine's speed.
+
 ### CI Regression Gate (`--fail-on-regression`)
 
 Not spec-mandated (`UX-3`) - opt-in gating mode for a CI pipeline that wants to actually *fail* on a genuine regression, not just report it:
@@ -1948,6 +1982,18 @@ What would the build drop to if I fixed these? See [its contract and worked exam
 ## `bga variant-cost`
 
 N variant builds, or one junctioned invocation? `bga junction-cost` is its old name, kept as an alias (`UX-1327`); a run's own junctions are `bga analyze`'s By Junction section. See [its contract and worked example](json-contracts.md#n-variant-builds-or-one-junctioned-invocation-ux-904).
+
+## `bga reuse`
+
+Runs a build that takes a sandbox command's earlier output when its inputs are identical (`UX-3620`). It changes the build, so nothing else in
+`bga` uses it; [Reuse what identical commands built](reuse.md) says when to use it and when not.
+
+```bash
+bga reuse --store -- bst build app.bst
+```
+
+`--store` keeps the outputs of what runs, `--rerun ELEMENT` runs an element whatever is stored, `--epoch NAME` starts a separate set, and
+`--wait SECONDS` bounds one question to the cache. The exit code is the build's.
 
 ## `bga cutoff`
 
@@ -2557,7 +2603,7 @@ by `tests/unit/test_the_exit_table_derives_from_the_codes.py`.
 - `5`: `bga compare --fail-on-efficiency-regression`/`--min-efficiency`/`--fail-on-inefficient-additions` only - the build became meaningfully *less efficient*, whether or not it also got slower. Deliberately distinct from `4`: "slower" and "less efficient" are different verdicts and often different teams' problems (`UX-39`).
 - `6`: **refused as not comparable** - not a verdict about the build at all, which is why it does not share a code with one. Two commands return it: `bga compare`, when the two runs share fewer than half their element UIDs or one is a caches-off run and the other incremental (`UX-78`; `--allow-mismatch` overrides); `bga cache-trend`, when the series is not all of one project and target set, in which case the per-run rows still print and only the band verdict is withheld (`UX-111`); and `bga baseline`, when the assembled set's captures are not comparable to each other (`UX-96`).
 - `7`: `bga compare --require-efficiency-signal` only - an efficiency gate was requested but could not be evaluated, because a run has no `occupancy_share`. Like `6`, not a verdict about the build: `4` would say it got slower and `5` would say it got less efficient, and neither was determined (`UX-87`). Without `--require-efficiency-signal` the same situation exits `0`, prints an `Efficiency gate NOT APPLIED` line to stderr, and publishes `efficiency_gate_evaluated: false`.
-- `8`: `bga compare --band-from-class` only - a measured band was asked for and this store (or the `--bundles` tree, `UX-1286`) does not hold one, because fewer than three runs of the candidate's own class besides the two principals (`UX-898`), measured on its host (`UX-1285`: the refusal names how many were skipped for host; `--allow-cross-host` pools them), fall inside the window. A refusal to judge, like `6` and `7`, and for the same reason: the alternative is the fixed 1% rule, which five captures of one unchanged `freedesktop-sdk` commit spanned 33% against, so a gate that fell back to it would be gating on the cries-wolf comparison the band exists to replace (`UX-899`). Capture more runs of that class, widen the window, or drop the flag to accept the fixed rule.
+- `8`: `bga compare --band-from-class` only - a measured band was asked for and this store (or the `--bundles` tree, `UX-1286`) does not hold one, because fewer than three runs of the candidate's own class besides the two principals (`UX-898`), measured on its host (`UX-1285`: the refusal names how many were skipped for host; `--allow-cross-host` pools them), fall inside the window, or fewer than three of them reused the commands that the baseline reused (`UX-3621`). A refusal to judge, like `6` and `7`, and for the same reason: the alternative is the fixed 1% rule, which five captures of one unchanged `freedesktop-sdk` commit spanned 33% against, so a gate that fell back to it would be gating on the cries-wolf comparison the band exists to replace (`UX-899`). Capture more runs of that class, widen the window, or drop the flag to accept the fixed rule.
 - `130`: **interrupted** (`UX-157`, `UX-163`). Ctrl-C during a capture is
   not a failure and not a verdict: whatever the build completed is kept,
   analyzed, and labelled as a build that did not finish. SIGTERM (a CI

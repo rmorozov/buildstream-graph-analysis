@@ -1,18 +1,18 @@
 # Round 318 - an agent finds its way in bga
 
-Run on 2026-12-25 on `claude/project-thread-aixiqn`, base main `c6c5adabb`. Ruslan asked what is next for agents that discover bga by themselves, and
+Run on 2026-12-25 on `claude/project-thread-aixiqn`, base main `c6c5adabb`, joined with `5ea9965a1`. Ruslan asked what is next for agents that discover bga by themselves, and
 chose a test with questions first, then to fix what failed in it.
 
 ```text
 closed        UX-3700 (help by what is answered), UX-3701 (reads not measured), UX-3702 (unknown command), UX-3703 (refusal/v1),
               UX-3704 (addresses in help), UX-2906 (next_steps in six contracts), UX-1900 and UX-1792 (correlate's refusal)
-filed         UX-3700..UX-3704, all closed here; UX-3705..UX-3719 unused
+filed         UX-3700..UX-3704, all closed here; UX-3708 (the hand-over cell, red on main), open; UX-3705..UX-3707 are the next pull request's
 index         derived: `dev_close_task.py --index` and `--counts` (printed, not committed)
 ```
 
 ## The question test
 
-A small model (haiku-5-5) had `bga` installed from a wheel, captures of the repository's examples, no `bst` and no documents. Each question was asked three
+A small model (haiku-5-5) had `bga` installed from a wheel, five stored captures of a generated project, no `bst` and no documents. Each question was asked three
 times. A wrong answer scores 0, a right one 1, a partly right one a half. The questions, keys, answers and scores are in
 [`data/round-318-question-test`](data/round-318-question-test/README.md).
 
@@ -36,6 +36,8 @@ Due at 29 rows closed since review 68. It filed none and added four missing stat
 - **Verifier**: held four rows, right on each. The first version broke its own schema on 57 words of `argv`, and told a reader who had recorded opened files to
   record them again.
 - **Mutations**: 43, one green at first (a path in an f-string), which the guard now reads.
+- **Breaker**: `dev_breaker_due.py` names `tools/bst_native_build_tracer.py`, where one address in the help text changed; not run.
+- **Joined with** `5ea9965a1` (`bga reuse`): its new refusal for a band lost to reuse is a `refusal/v1` too, with exit code 8 as before.
 - **Old against new**: exit codes compared for every command that fails, with a reader that left and with a full disk.
 
 ## Agents

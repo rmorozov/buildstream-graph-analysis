@@ -238,6 +238,10 @@ class RunContext:
     # element. `None` for every capture taken before the field existed.
     artifact_outputs: Optional[dict] = None
 
+    # `UX-3621`: `{elements: {uid: {answered, ran}}, logs_read, logs_unread}`, the elements whose commands an action
+    # cache answered. `None` for every capture taken before the field existed.
+    reused_commands: Optional[dict] = None
+
     @property
     def plane1_resolution_s(self) -> Optional[float]:
         """UX-110: how far a Plane 1 duration in this run may be from the

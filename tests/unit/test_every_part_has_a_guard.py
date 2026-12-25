@@ -128,6 +128,8 @@ RUN_CONTEXT_ADDITIONS = {
     # walked from the CAS the refs point into.
     "artifact_outputs",
     "artifact_weights",
+    # `UX-3621`: the elements an action cache answered.
+    "reused_commands",
 }
 
 

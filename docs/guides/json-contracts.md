@@ -186,7 +186,7 @@ the blocks a reader meets first, and `certified_headroom`, the number
 Key Findings leads with, had never been in the population at all. It was
 302 such keys when that was filed and 305 when it landed. One level and
 no further: `blast_radius_distribution.deciles` is in the population and
-its own nine buckets are not. The surface is **825 keys** today, and
+its own nine buckets are not. The surface is **836 keys** today, and
 that figure is derived from the walk rather than typed here.
 
 So the statement of coverage, which is now a statement and not a
@@ -323,6 +323,7 @@ can look one up.
 | `deltas` | The run-level signed changes — makespan, contention, serialization and the rest, each `candidate - baseline`. |
 | `attribution_deltas` | The same, per wait category: `baseline_us`, `candidate_us`, `delta_us`, and each as a share of its own run's total — `baseline_share`, `candidate_share`, `delta_share` — since a category can grow in absolute time and shrink there, which is why both are published. |
 | `element_deltas` | Every element in either run with its duration on each side and the signed change, ranked by what moved most. Deliberately **not** banded. |
+| `reused` | Elements whose commands an action cache answered in one run and not in the other (`UX-3621`): `elements`, `partly`, their time in each run, the most that it can have saved each run (`baseline_saved_us`, `candidate_saved_us`), and the two totals that the verdict cites (`read_baseline_us`, `read_total_us`), with their difference (`read_delta_us`, `read_delta_share`). Absent where there are none. See [`cli.md`](cli.md#elements-one-build-reused). |
 | `shift_discount` | What was taken out of the total as the machine's part before the verdict, or why nothing was; `rekeyed` in it judges the elements whose key moved by themselves (`UX-3425`). See `--discount-shift` in [`cli.md`](cli.md#machine-or-change---discount-shift). |
 | `cache_churn` | How many cache keys moved: `comparable_elements` as the population, then `unchanged_keys` and `changed_keys` out of it. |
 | `baseline_confidence`, `candidate_confidence` | How much of each run the comparison could see — the share of its elements carrying what the verdict is computed from. |
@@ -925,6 +926,9 @@ text output cites; `refusals` is a list of `{check, sentence}`; and `cutoff`,
 
 `run-context.json` carries the digests as `artifact_outputs.elements.<uid>`:
 `weak_key`, `files`, `public_data`, each the first 16 characters, and `source`.
+It names the elements whose commands an action cache answered as `reused_commands.elements.<uid>`: `answered` and `ran` count them and
+`answered_at` says which, with `logs_read` and `logs_unread` for the build logs that say so (`UX-3621`). It is absent where no action cache
+was asked. An analysis carries the elements as `run_instance.reused_commands`, and the unread logs as `run_instance.reused_logs_unread`.
 
 ### Why this one is ranked first (`UX-227`)
 

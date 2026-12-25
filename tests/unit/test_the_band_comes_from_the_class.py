@@ -192,6 +192,45 @@ class TestTheBandIsTheCandidatesOwnClass:
 
         assert code == EXIT_BAND_UNAVAILABLE, output
 
+    @pytest.mark.parametrize("reused, code", [(3, EXIT_BAND_UNAVAILABLE), (2, EXIT_OK)])
+    def test_too_few_runs_left_after_reuse_refuse_too(self, tmp_path, reused, code):
+        """`UX-3621`: +3 s is a regression under the fixed rule, which must not be what judges it."""
+        project, baseline, candidate = _store(tmp_path, _FIVE_REVIEW_RUNS, candidate_us=103 * SECOND)
+        for run in sorted(project.glob(".bga/runs/*/run/run-context.json"))[:reused]:
+            context = json.loads(run.read_text())
+            took = {"app.bst": {"answered": 1, "ran": 0, "answered_at": [0]}}
+            run.write_text(json.dumps({**context, "reused_commands": {"asked": True, "elements": took}}))
+
+        got, output = _compare(baseline, candidate, "--band-from-class", "--fail-on-regression")
+
+        assert got == code, output
+        assert ("Band gate REFUSED: 3 runs" in output and "and 2 left" in output) == (reused == 3)
+        assert ("Verdict:" in output) == (reused == 2)
+
+    @pytest.mark.parametrize("extra", [(), ("--format", "ci-comment")])
+    def test_a_baseline_that_reused_what_the_candidate_built_refuses_too(self, tmp_path, extra):
+        """`UX-3621`: all five runs reused it as the baseline did, and none says what a build of it takes."""
+        project, baseline, candidate = _store(tmp_path, _FIVE_REVIEW_RUNS, candidate_us=130 * SECOND)
+        for run in sorted(project.glob(".bga/runs/*/run/run-context.json"))[:-1]:
+            took = {"app.bst": {"answered": 1, "ran": 0, "answered_at": [0]}}
+            run.write_text(
+                json.dumps({**json.loads(run.read_text()), "reused_commands": {"asked": True, "elements": took}})
+            )
+
+        code, output = _compare(baseline, candidate, "--band-from-class", "--fail-on-regression", *extra)
+
+        assert code == EXIT_BAND_UNAVAILABLE, output
+        assert "Band gate REFUSED: 5 runs" in output and "and 0 left" in output and "Verdict" not in output
+        # `UX-3703`: under `--format json` the same refusal is a document, with the code unchanged.
+        code, output = _compare(baseline, candidate, "--band-from-class", "--fail-on-regression", "--format", "json")
+        said = json.loads(output[output.index("{\n") :])
+        assert (said["refused"], said["exit_code"], code) == ("band_unavailable", *[EXIT_BAND_UNAVAILABLE] * 2), said
+        assert "Band gate REFUSED: 5 runs" in said["reason"]
+        listed = [f"--baseline-run={run}" for run in sorted(project.glob(".bga/runs/2026090*/run"))]
+        code, output = _compare(baseline, candidate, *listed, *extra)
+        assert code == EXIT_OK and "baseline 0 runs usable, 3 required" in output
+        assert "5 baseline runs left out" in output and "no baseline set" not in output
+
 
 class TestTheFlagSaysWhatItSelected:
     def test_the_window_is_the_flags_argument(self, tmp_path):

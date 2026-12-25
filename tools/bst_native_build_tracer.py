@@ -95,7 +95,7 @@ import threading
 import time
 import zlib
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import Any, NamedTuple, Optional
 
 from bga import progress
@@ -193,6 +193,7 @@ from .native_trace.bwrap_shim import (
     digest_command_lines,
 )
 from .native_trace.bwrap_shim import __file__ as _bwrap_shim_source
+from .reuse import log as reuse_log
 
 STATIC_BINARY_DISCLAIMER = (
     "LD_PRELOAD only affects dynamically-linked executables. Any "
@@ -8911,7 +8912,17 @@ def _named_binaries(commands) -> tuple[list[str], list[str]]:
     return sorted(set(named)), unread
 
 
-def detect_named_but_unobserved(project_dir: Optional[str], elements: list[str], observed: dict[str, set[str]]) -> dict:
+def _all_reused(plane1_log_path: Optional[str], element_logs_dir: Optional[str]) -> list[str]:
+    """UX-3621: the elements that ran no command, since an action cache answered each."""
+    if not plane1_log_path or not os.path.exists(plane1_log_path):
+        return []
+    found = reuse_log.reused(list(_build_logs(plane1_log_path)), element_logs_dir, True)["elements"]
+    return [element for element, counts in found.items() if not counts["ran"]]
+
+
+def detect_named_but_unobserved(
+    project_dir: Optional[str], elements: list[str], observed: dict[str, set[str]], reused: Sequence[str] = ()
+) -> dict:
     """`UX-385`: the binaries an element names and no record for it shows.
 
     `UX-105` established that the LD_PRELOAD hook "cannot detect its own
@@ -8960,11 +8971,13 @@ def detect_named_but_unobserved(project_dir: Optional[str], elements: list[str],
                 "commands_not_read": len(unread),
             }
 
-    gap = sorted(uid for uid, entry in per_element.items() if entry["named_not_observed"])
+    gap = sorted(uid for uid, entry in per_element.items() if entry["named_not_observed"] and uid not in reused)
     return {
         "available": bool(project_dir),
         "per_element": per_element,
         "elements_with_gap": gap,
+        # UX-3621: absent when an action cache answered no element whole.
+        **({"reused_elements": sorted(reused)} if reused else {}),
         "note": (
             "A binary an element's commands name and no record for that "
             "element carries. This is evidence and not a verdict: a "
@@ -9751,6 +9764,7 @@ class _SandboxDurations:
 
 
 _RUNNING_COMMANDS_RE = re.compile(r"^\[[^\]]*\] START\s+.*: Running commands$")
+_STARTED_RE = re.compile(r"^\[[^\]]*\] START ")
 _BUILD_END_RE = re.compile(r"^\[[^\]]*\] (?:SUCCESS|FAILURE) .*: Build$")
 DIGEST_SPAN_TOLERANCE_S = 1.0  # past the logged BUILD end
 START_LINE_TOLERANCE_S = 1.5  # before its START line: `bst`'s 1 s print tick and the wrapper's 0.46 s (UX-3426, UX-64)
@@ -9767,18 +9781,25 @@ def read_build_log(path: str) -> tuple[list[str], bool]:
 
 
 def _read_blocks(path: str) -> tuple[list[str], bool, bool]:
-    """`read_build_log`'s answers, and whether the log ends inside a block, whose digest is then not known."""
+    """`read_build_log`'s answers, and whether the log ends inside a block, whose digest is then not known; a block an
+    action cache answered ran in no sandbox, so it is none (UX-3621)."""
     blocks: list[list[str]] = []
     inside = ended = False
+    answered: list[str] = []
     with open(path, errors="replace") as handle:
         for line in handle:
             line = line.rstrip("\n")
             if _RUNNING_COMMANDS_RE.match(line):
                 blocks.append([])
-                inside = True
+                inside, answered = True, []
             elif inside and (line.startswith("    ") or not line.strip()):
                 blocks[-1].append(line.strip())
             else:
+                if inside and reuse_log.ANSWERED.match(line):
+                    answered = blocks.pop()
+                elif answered and reuse_log.RAN.match(line):
+                    blocks.append(answered)  # the script printed the answer
+                    answered = []
                 inside = False
                 ended = ended or bool(_BUILD_END_RE.match(line))
     if inside:
@@ -9797,16 +9818,11 @@ def _default_element_logs_dir() -> str:
 
 def _read_named_log(element_logs_dir: Optional[str], relative: str) -> Optional[tuple[list[str], bool, bool]]:
     """`_read_blocks` of a regular file inside `element_logs_dir`, else None: Plane 1's text names the path."""
-    if not element_logs_dir:
-        return None
-    root = os.path.realpath(element_logs_dir)
-    candidate = os.path.realpath(os.path.join(root, relative))
-    if os.path.commonpath([root, candidate]) != root:
+    path = reuse_log.named_log(element_logs_dir, relative)
+    if path is None:
         return None
     try:
-        if not stat.S_ISREG(os.stat(candidate).st_mode):
-            return None
-        return _read_blocks(candidate)
+        return _read_blocks(path)
     except OSError:
         return None
 
@@ -9830,35 +9846,39 @@ class ElementLogs(NamedTuple):
         return self._replace(settled=self.settled | ((still & read) - self.missing - self.cut_inside))
 
 
-def element_command_digests(plane1_log_path: str, element_logs_dir: Optional[str]) -> ElementLogs:
-    """UX-1399: `ElementLogs` over the build logs Plane 1's BUILD START lines name."""
+def _build_logs(plane1_log_path: str) -> Iterator[tuple[str, str]]:
+    """`(element, relative log path)` of each of Plane 1's BUILD START lines."""
     try:
         from .bst_log_to_chrome_trace import BST_LOG_RE
     except ImportError:  # invoked as a script rather than as a package module
         from bst_log_to_chrome_trace import BST_LOG_RE
 
-    logs = ElementLogs({}, set(), set(), set(), set(), set(), set())
-    ended: set[str] = set()
     with open(plane1_log_path, errors="replace") as handle:
         for line in handle:
             match = BST_LOG_RE.search(line)
             if not match or match.group(3).strip() != "build" or match.group(5) != "START":
                 continue
             relative = match.group(6).strip()
-            if not relative.endswith(".log"):
-                continue
-            element = match.group(4).strip()
-            read = _read_named_log(element_logs_dir, relative)
-            if read is None:
-                logs.missing.add(element)
-                continue
-            found, complete, inside = read
-            if inside:
-                logs.cut_inside.add(element)
-            (ended if complete else logs.unended if found else logs.without).add(element)
-            for digest in found:
-                if element not in logs.digests.setdefault(digest, []):
-                    logs.digests[digest].append(element)
+            if relative.endswith(".log"):
+                yield match.group(4).strip(), relative
+
+
+def element_command_digests(plane1_log_path: str, element_logs_dir: Optional[str]) -> ElementLogs:
+    """UX-1399: `ElementLogs` over the build logs Plane 1's BUILD START lines name."""
+    logs = ElementLogs({}, set(), set(), set(), set(), set(), set())
+    ended: set[str] = set()
+    for element, relative in _build_logs(plane1_log_path):
+        read = _read_named_log(element_logs_dir, relative)
+        if read is None:
+            logs.missing.add(element)
+            continue
+        found, complete, inside = read
+        if inside:
+            logs.cut_inside.add(element)
+        (ended if complete else logs.unended if found else logs.without).add(element)
+        for digest in found:
+            if element not in logs.digests.setdefault(digest, []):
+                logs.digests[digest].append(element)
     logs.settled.update(ended - logs.missing - logs.without - logs.unended)
     ran_some = {element for elements in logs.digests.values() for element in elements}
     logs.no_sandbox.update(logs.settled - ran_some)
@@ -11957,7 +11977,7 @@ def _summarize_records(
             # the only thing a capture with the spine off can say about
             # a statically linked process.
             report["commands_not_observed"] = detect_named_but_unobserved(
-                project_dir, elements, fold.observed_binaries()
+                project_dir, elements, fold.observed_binaries(), _all_reused(plane1_log_path, element_logs_dir)
             )
     elif opens_by_element:
         report["declared_vs_used"] = {

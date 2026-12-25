@@ -54,6 +54,7 @@ NEEDS: dict[str, tuple[str, str]] = {
     "gen-synthetic": (BEFORE, "nothing; it writes made-up captures to learn on"),
     "snapshot": (TAKE, "a project and `bst`; --list, --aggregate, --capacity and --prune run no build"),
     "capture": (TAKE, "a project, `bst` and bubblewrap; it runs a build"),
+    "reuse": (TAKE, "a project, `bst` and bubblewrap; it runs the build you give it, and takes no capture"),
     "wrap": (PIECES, "a project and `bst`; it runs the command you give it"),
     "extract": (PIECES, "a build's log, its project and `bst`; no build"),
     "run-context": (PIECES, "a build's log, or a finished capture"),

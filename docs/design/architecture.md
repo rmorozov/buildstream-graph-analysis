@@ -105,6 +105,7 @@ report/       -> text/JSON rendering (presentation only, since UX-75)
 - `bga timeline` -> `tools/bga_timeline.py` — both planes on one clock
 - `bga view` -> `tools/bga_view.py` — the report as a page
 - `bga doctor` -> `tools/bga_doctor.py` — can this machine capture at all; `--jobserver` reads the project's commands and the host (`tools/jobserver_preflight.py`, `UX-1930`)
+- `bga reuse` -> `tools/reuse/cli.py` — an intervention, not a reading: a build that takes the outputs of identical commands (`UX-3620`)
 - `bga baseline` -> `tools/bst_baseline_set.py` — the baseline set and its band
 
 ### Where fixtures come from
@@ -444,6 +445,12 @@ what a command asked for JSON prints when it cannot answer. The figures are
 re-grounded in `bga analyze --schema`
 (`analyze/v7`: **66 top-level properties**) and `bga.contracts.ids()`:
 **34 emitted ids**.
+
+Updated 2026-12-25 (after `UX-3620`), covering two changes to this
+document, the second this entry itself. The list of `tools/` programs
+gains `bga reuse`. No contract moved. The figures are re-grounded in
+`bga analyze --schema` (`analyze/v7`: **66 top-level properties**) and
+`bga.contracts.ids()`: **33 emitted ids**.
 
 Updated 2026-12-25 (after `UX-2193`), covering two changes to this
 document, the second this entry itself. The `bga blast` row says it exits 2

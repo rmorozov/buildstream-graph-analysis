@@ -13,7 +13,8 @@ index         derived: `dev_close_task.py --index` and `--counts` (printed, not 
 ## The question test
 
 A small model (haiku-5-5) had `bga` installed from a wheel, captures of the repository's examples, no `bst` and no documents. Each question was asked three
-times. A wrong answer scores 0, a right one 1, a partly right one a half.
+times. A wrong answer scores 0, a right one 1, a partly right one a half. The questions, keys, answers and scores are in
+[`data/round-318-question-test`](data/round-318-question-test/README.md).
 
 | set | before | after |
 |---|---|---|

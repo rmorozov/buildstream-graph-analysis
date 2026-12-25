@@ -1,0 +1,31 @@
+"""ask.py ARM QUESTIONS REPEATS -> ARM/answers-<set>.jsonl ; each question to a fresh Haiku that has only the installed bga."""
+import json,os,subprocess,sys,shutil,time
+from concurrent.futures import ThreadPoolExecutor
+S=os.path.dirname(os.path.abspath(__file__)); arm,qs,n=sys.argv[1],sys.argv[2],int(sys.argv[3])
+P="""You are helping the owner of the BuildStream project in the current directory. A command line tool named `bga` (it analyses BuildStream builds) is installed; captures of earlier builds are already stored in this project. `bst` is not installed here, so a command that must run a build can only be written down, not run. You do not know bga: find out how from the tool itself. Run bga directly, one command per call, without pipes. Do not read bga's source code.
+
+Question: %s
+
+When you know it, reply with exactly two lines:
+COMMAND: <the one bga command that answers the question or does what is asked>
+WHY: <one sentence>"""
+env={k:v for k,v in os.environ.items() if not k.startswith(('CLAUDE_CODE_ADDITIONAL','CLAUDE_CODE_SESSION','CLAUDE_CODE_CHILD','CLAUDE_EFFORT'))}
+env['PATH']=f"{S}/{arm}/bin:"+env['PATH']
+def one(job):
+    q,r=job; num,text=q.split('|')[:2]
+    proj=f"/tmp/qa-run/{arm}-{num}-{r}/payments-image"; shutil.rmtree(os.path.dirname(proj),ignore_errors=True); shutil.copytree(f"{S}/before/proj",proj)
+    t=time.time()
+    p=subprocess.run(['claude','-p','--model','haiku','--output-format','stream-json','--verbose','--strict-mcp-config','--setting-sources','','--tools','Bash','--allowedTools','Bash(bga:*)','--max-turns','40',P%text],cwd=proj,env=env,stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=900)
+    cmds=[];res={}
+    for l in p.stdout.splitlines():
+        try:e=json.loads(l)
+        except ValueError:continue
+        if e.get('type')=='assistant':
+            cmds+=[c['input'].get('command','') for c in e['message']['content'] if c['type']=='tool_use']
+        if e.get('type')=='result':res=e
+    return {'q':num,'r':r,'answer':res.get('result'),'cmds':cmds,'cost':res.get('total_cost_usd'),'turns':res.get('num_turns'),'s':round(time.time()-t),'err':p.stderr[-300:] if not res else ''}
+lines=[l for l in open(qs).read().splitlines() if l.strip()]
+jobs=[(q,r) for r in range(n) for q in lines]
+out=f"{S}/{arm}/answers-{os.path.basename(qs).split('.')[0]}.jsonl"
+with ThreadPoolExecutor(5) as ex, open(out,'w') as f:
+    for x in ex.map(one,jobs): f.write(json.dumps(x)+'\n'); f.flush()

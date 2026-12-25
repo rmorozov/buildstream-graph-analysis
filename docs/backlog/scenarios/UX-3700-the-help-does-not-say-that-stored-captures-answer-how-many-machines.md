@@ -51,3 +51,6 @@ and at what cost, from BuildStream's logs".
 
 **Deviation:** `TOP_LEVEL_CAP` in `test_help_is_short.py` goes from 62 to 63 lines for the listed switch. A verifier found that the first text asked for
 two captures where the model needs three of one host class; the test now runs both.
+
+**Codex on PR 550** found these scores with nothing to check them by. The questions, keys, 156 answers and scores are now in
+[`round-318-question-test`](../../audits/data/round-318-question-test/README.md).

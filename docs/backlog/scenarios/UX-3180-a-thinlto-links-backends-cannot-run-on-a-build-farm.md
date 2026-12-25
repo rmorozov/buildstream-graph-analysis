@@ -43,7 +43,7 @@ backends or a named error, never a hang (container).
 Round 287, 2026-12-24: what bounds the backends in flight has an answer to reuse. `UX-3182`'s Decision lends a waiting compile's token
 against a farm token; the distributor holds one token a backend and can do the same.
 
-Round 318, 2026-12-25: `UX-1653` is no longer a dependency; its open arm measures the value on 16 cores, not the mechanism. A frozen farm is `UX-3391`.
+Round 319, 2026-12-25: `UX-1653` is no longer a dependency; its open arm measures the value on 16 cores, not the mechanism. A frozen farm is `UX-3391`.
 
 ## Decision
 

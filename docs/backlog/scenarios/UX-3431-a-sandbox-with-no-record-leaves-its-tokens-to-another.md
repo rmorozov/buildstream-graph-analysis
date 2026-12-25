@@ -1,8 +1,8 @@
 # UX-3431: a sandbox that left no trace record leaves its tokens to another element
 
-**Priority:** Medium | **Status:** 🔴 Not Started | **Depends on:** — | **Found by:** `UX-3088`'s breaker, round 299, 2026-12-24, pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
+**Priority:** Medium | **Status:** 🟢 Done | **Depends on:** — | **Found by:** `UX-3088`'s breaker, round 299, 2026-12-24, pre-existing | **Serves:** R4 | **Topic:** capture | **Area:** tools | **Shape:** judgement | **Reading:** container
 
-**Guard:** none — open; the Acceptance Test names the guard to write
+**Guard:** `tests/unit/test_an_element_left_out_for_a_shared_pid_is_listed.py`
 
 ## Motivation
 
@@ -25,6 +25,24 @@ journey: read which element held the pool
 gap: the count of a name's sandboxes comes from the records, and one may have left none
 track: judgement
 
+## Decision
+
+`Route:` the shims' decision rows count a name's sandboxes: each carries the `dir_tag` its records would take. A name is credited only when one row at most
+carries it, and to that row's element. A name whose one sandbox left no record is withheld, as the row asks.
+`Files:` `tools/jobserver/ledger.py`
+`Guard:` `tests/unit/test_an_element_left_out_for_a_shared_pid_is_listed.py`
+`Mutation:` count traced sandboxes alone; credit an untraced name to itself
+`Class:` product
+`Invariant:` no acquire is credited to an element unless its name was one sandbox's; every other acquire is in `jobserver_tokens_unmapped`
+`Proof:` two sandboxes under one root, both, one or none traced: 0 credited, all acquires unmapped
+
+## Attacks
+
+- High: with no `bst show` a decision row has no `dir_tag`. Taken: its `element` is then the shim's spelling, and is counted.
+- Low: a decision row lost to a full disk leaves one row for two sandboxes. Not taken: `UX-3580` covers a sandbox with one of its records missing.
+- Low: a name with no decision row and no trace record is credited to itself, as before: a ledger alone has
+  nothing else to go by.
+
 ## Required Fix
 
 A name is credited only when each decision row whose sandbox carries that name left a trace record. Otherwise its acquires are unmapped and the name is withheld.
@@ -37,3 +55,16 @@ Splitting one name's tokens between its sandboxes.
 
 The capture above credits no element and counts five unmapped acquires; with both sandboxes traced under their own names each is credited. Counting only traced
 sandboxes reddens it.
+
+## Outcome
+
+Closed in round 310, 2026-12-25. Two sandboxes under one root with a pid each, five acquires, main then this row:
+
+```text
+one traced    2 credited to the traced one, 0 unmapped, 3 lost   -> 0 credited, 5 unmapped
+both traced   0 credited, 5 unmapped                             -> the same
+```
+
+4 mutations, each red: traced sandboxes counted alone; an untraced name credited to itself; no fallback to the shim's spelling; any tagged name withheld.
+
+Deviation: none.

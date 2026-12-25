@@ -18,6 +18,7 @@ from tools.native_trace import bwrap_shim, pool_escapes
 ELEMENT, OTHER = "falcon/engine.bst", "sub.bst:osprey-core.bst"
 WALL_S = 1_797_967_060.25  # 2026-12-22, a real capture's own second
 CEILING = 4
+SHIM = 5000  # the pid of ELEMENT's shim
 
 _BARE = (1, 0, "make -C /src/falcon MAKEFLAGS=-j", "3,4@1:1", "whole")
 _OWN = [
@@ -75,7 +76,8 @@ def _decisions(scratch) -> str:
     owners = {tracer.build_root_key(rows[0]["build_root"]): [ELEMENT, OTHER]}
     shared, _counts = tracer.qualify_decisions(rows, owners)
     owned, _counts = tracer.qualify_decisions(rows, {k: [ELEMENT] for k in owners}, {ELEMENT: "make"})
-    rows = [*rows, *shared, *owned]
+    copies = [{**row, "dir_tag": "falcon/over.bst"} for row in (*shared, *owned)]
+    rows = [{**row, "pid": SHIM + n} for n, row in enumerate([*rows, *copies])]  # a sandbox each, one of them ELEMENT's
     rows[-1] |= {"sandbox_make": "GNU Make 4.4.1", "auth_style": "fifo", "refused": "show_lost"}
     log.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
     return str(log)
@@ -121,7 +123,7 @@ def jobserver_block(scratch, t: float = WALL_S) -> dict:
             "tool_pids": {ELEMENT: {11, 12}},
             "element_ends": {},
             "psi_withdraw_counter": lambda _path: 0,
-            "held_invocations": {},
+            "held_invocations": {ELEMENT: [str(SHIM)]},
         }
     )
     block["jobserver_pool"]["max_jobs"] = {"predicted": 4, "bst": [4]}

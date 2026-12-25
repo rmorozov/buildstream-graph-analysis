@@ -455,6 +455,8 @@ def test_the_report_resolves_by_the_commands_the_real_shim_recorded(tmp_path):
         for n in range(3):
             handle.write(WRAPPED.format(n=2, element=f"g{n}.bst", message=f"g{n}.log") + "\n")
         handle.write("[wrapper][2026-11-28 10:01:02,000] INFO: [00:01:00][0000abcd][build:e.bst] SUCCESS e\n")
+        for element in ("c.bst", "d.bst", "d2.bst", "g0.bst", "g1.bst", "g2.bst"):  # ended before either sandbox
+            handle.write(f"[wrapper][2026-11-28 10:00:03,000] INFO: [00:00:01][0000abcd][build:{element}] FAILURE no\n")
     rows = tmp_path / "invocations.jsonl"
     recorded = _run_real_shim(tmp_path, rows)
     assert [row.get("commands_digest") for row in recorded] == [row["commands_digest"] for row in invocations]

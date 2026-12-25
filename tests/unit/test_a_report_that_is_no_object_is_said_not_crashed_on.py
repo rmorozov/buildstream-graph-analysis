@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from bga import cli
+from bga import cli, plane2
 
 MACRO = Path("tests/fixtures/macro_micro").resolve()
 BODIES = {"list": b"[]", "string": b'"x"', "null": b"null", "cut": b"{", "not utf-8": b"\xff\xfe{}"}
@@ -46,3 +46,15 @@ def test_compare_reads_both_sides_without_it(capsys, tmp_path, body):
 
 def test_the_sentence_says_what_the_file_holds(capsys, tmp_path):
     assert "it holds a JSON list, not a report object" in _said(capsys, "analyze", _snapshot(tmp_path / "s", b"[]"))[2]
+
+
+@pytest.mark.parametrize("body", BODIES.values(), ids=BODIES)
+def test_a_report_nothing_could_be_read_from_is_not_one_that_recorded_nothing(tmp_path, body):
+    run = _snapshot(tmp_path / "s", body)
+    (tmp_path / "s/plane2.log.gz").write_bytes(b"")
+    assert plane2.absence(str(run)) is None
+
+
+def test_correlate_refuses_one_that_is_not_utf_8(capsys, tmp_path):
+    code, _out, err = _said(capsys, "correlate", _snapshot(tmp_path / "s", BODIES["not utf-8"]))
+    assert code == 2 and "is not valid JSON" in err

@@ -51,7 +51,11 @@ here  all four                 exit 0, and on stderr
 | mutation | reddened |
 |---|---|
 | no object check | 10 cells |
+| the "recorded nothing" question reads the file itself | `test_a_report_nothing_could_be_read_from_is_not_one_that_recorded_nothing` |
+| `correlate` catches a JSON error only | `test_correlate_refuses_one_that_is_not_utf_8` |
 | `analyze` catches a JSON error only | 12 cells |
+
+`correlate` on a file that is not UTF-8 was a traceback on `main` and is its JSON refusal now.
 
 The guard's inputs are a list, a string, `null`, a cut file and one that is not UTF-8.
 

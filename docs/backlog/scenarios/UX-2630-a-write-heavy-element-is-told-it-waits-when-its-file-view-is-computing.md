@@ -63,4 +63,8 @@ A cut at 1.25 cores in `file_view_cores` survived its mutation: both callers ask
 
 **Not measured:** a fresh capture. This container has no BuildStream, so the storm is `UX-2440`'s recorded figures.
 
+The verifier held this row: where the slot drew more than the host has, the ceiling was 0, was dropped, and 1 builder became 8. It is 1 at least now. A fuse
+reading that is no number is no reading. The order against the sampler's own reading of a full host had no test. Five mutations, each red:
+the 0 dropped, the 0 kept, a reading of any type, the file view before the sampled wait in `correlate` and in `analyze`.
+
 **Deviation from the Required Fix:** the sweep's caveat and the `saturated` flag still read the traced CPU alone.

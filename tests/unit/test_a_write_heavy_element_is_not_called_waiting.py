@@ -88,6 +88,14 @@ def test_a_full_host_is_named_before_the_file_view():
     assert [f["id"] for f in found if f["id"].startswith("jobs-")] == ["jobs-starved"]
 
 
+def test_a_sampled_wait_for_a_core_is_named_before_the_file_view():
+    """The sampler's reading of a full host, where no run-queue wait was read."""
+    report = _report(1_700_000, starved_wall_s=3.0, starved_lost_s=1.0, uncontended_cores=0.9, element_span_s=3.77)
+    assert [step["id"] for step in _steps(report)] == ["starved-cause-not-attributed"]
+    found = _plane2_findings(SimpleNamespace(plane2_report=report))
+    assert [f["id"] for f in found if f["id"].startswith("jobs-")] == ["jobs-waiting"]
+
+
 def test_a_group_names_each_elements_two_figures():
     report = _report(1_700_000)
     for whole in (report["cpu_time"], report["cpu_time"]["sandbox_daemons"]):
@@ -100,6 +108,16 @@ def test_a_group_names_each_elements_two_figures():
 def _recommended(fuse_us):
     capacity = correlate.summarize_plane2_capacity(_report(fuse_us, own=_busy(2.0)), 4)
     return correlate.compute_capacity_recommendation(capacity, {}, knee=None, builders=2)
+
+
+def test_a_slot_that_draws_more_than_the_host_still_binds_at_one_builder():
+    capacity = {"cores_busy": 3.5, "host_cpu_count": 4, "file_view_cores": 0.6}
+    found = correlate.compute_capacity_recommendation(capacity, {}, knee=8, builders=1)
+    assert (found["recommended_builders"], found["binding_constraint"]) == (1, "CPU")
+
+
+def test_a_fuse_reading_that_is_no_number_is_no_reading():
+    assert "file_view_cores" not in correlate.summarize_plane2_capacity(_report("12", own=_busy(2.0)), 4)
 
 
 def test_a_builder_slot_is_priced_with_its_file_view():

@@ -1,6 +1,7 @@
 """UX-1999: a Plane 2 report that shares no element with the run is named and not used."""
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,7 @@ import pytest
 from bga import cli, plane2
 
 INCREMENTAL = Path("tests/fixtures/same_build_twice_incremental/run").resolve()
+NESTED = Path("tests/fixtures/nested_junctions/run").resolve()
 MACRO = Path("tests/fixtures/macro_micro").resolve()
 OTHERS = MACRO / "plane2.json"
 
@@ -64,6 +66,26 @@ def test_a_report_that_shares_some_joins_those(capsys, tmp_path):
     coverage = json.loads(out)["coverage"]
     assert (coverage["joined_elements"], coverage["undeclared_plane2_elements"]) == (8, ["other.bst"])
     assert plane2.OTHER_BUILD not in err
+
+
+def test_a_whatif_does_not_price_with_it(capsys, tmp_path):
+    shutil.copytree(MACRO / "run", tmp_path / "run")
+    (tmp_path / "plane2.json").write_text(OTHERS.read_text().replace(".bst", "-x.bst"))
+    split = _said(capsys, "whatif", tmp_path / "run", "--split", "core.bst")[1]
+    assert f"Refused: {plane2.OTHER_BUILD}" in split
+    asked = ["--drop-edge", "core.bst", "lib-a.bst", "--format", "json"]
+    foreign = json.loads(_said(capsys, "whatif", tmp_path / "run", *asked)[1])
+    assert foreign["edges"]["projected"].pop("moved_bound_refusal").startswith(plane2.OTHER_BUILD)
+    (tmp_path / "plane2.json").unlink()
+    assert foreign == json.loads(_said(capsys, "whatif", tmp_path / "run", *asked)[1])
+
+
+def test_short_names_of_junctioned_elements_join_none_and_say_why(capsys, tmp_path):
+    names = [element["uid"] for element in json.loads((NESTED / "graph.json").read_text())["elements"]]
+    (tmp_path / "plane2.json").write_text(json.dumps({"by_element": {n.split(":")[-1]: 1 for n in names if ":" in n}}))
+    _code, out, err = _said(capsys, "correlate", NESTED, tmp_path / "plane2.json", "--format", "json")
+    assert json.loads(out)["coverage"]["joined_elements"] == 0
+    assert "joins nothing. " + plane2.SHORT_NAMES in err
 
 
 @pytest.mark.parametrize(

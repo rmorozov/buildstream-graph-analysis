@@ -28,6 +28,7 @@ def test_a_name_the_run_does_not_hold_exits_2_and_still_says_why(capsys, name, f
 
 
 def test_a_name_it_holds_exits_0(capsys):
+    assert _said(capsys, "blast", "junctions/platform.bst", NESTED)[0] == 0
     assert _said(capsys, "blast", FULL, NESTED)[0] == 0
     assert _said(capsys, "whatif", NESTED, "--element", FULL)[0] == 0
 
@@ -38,11 +39,20 @@ def test_a_name_it_holds_exits_0(capsys):
         (["--element", "core.bst", "--element", "nosuch.bst"], 2),
         (["--element", "core.bst", "--drop-edge", "lib-a.bst", "core.bst"], 2),
         (["--split", "nosuch.bst"], 2),
+        (["--drop-edge", "app.bst", "lib-a.bst"], 2),
         (["--drop-edge", "lib-a.bst", "app.bst"], 0),
         (["--element", "toolchain.bst"], 0),
         ([], 0),
     ],
-    ids=["one of two", "an edge beside an element", "split", "edge", "held but not built", "nothing asked"],
+    ids=[
+        "one of two",
+        "an edge beside an element",
+        "split",
+        "no such edge",
+        "edge",
+        "held but not built",
+        "nothing asked",
+    ],
 )
 def test_a_whatif_exits_2_when_any_name_asked_is_unknown(capsys, asked, code):
     assert _said(capsys, "whatif", MACRO, *asked)[0] == code
@@ -61,14 +71,29 @@ def project(tmp_path):
     (tmp_path / "project.conf").write_text("name: p\nmin-version: 2.0\nelement-path: elements\n")
     (tmp_path / "elements").mkdir()
     (tmp_path / "elements/core.bst").write_text("kind: manual\n")
+    (tmp_path / "elements/orphan.bst").write_text("kind: manual\n")
     (tmp_path / "unread.txt").write_text("")
     return tmp_path
 
 
 @pytest.mark.parametrize(
     ("target", "code"),
-    [("unread.txt", 0), ("project.conf", 0), ("https://example.invalid/x.git", 0), ("no/such/file.c", 2)],
-    ids=["a file nothing reads", "what re-keys everything", "a url no source has", "a file nowhere"],
+    [
+        ("elements/orphan.bst", 0),
+        ("elements/nosuch.bst", 2),
+        ("unread.txt", 0),
+        ("project.conf", 0),
+        ("https://example.invalid/x.git", 0),
+        ("no/such/file.c", 2),
+    ],
+    ids=[
+        "an element file outside the graph",
+        "no element file",
+        "a file nothing reads",
+        "what re-keys everything",
+        "a url no source has",
+        "a file nowhere",
+    ],
 )
 def test_a_reach_of_zero_is_an_answer_and_a_file_nowhere_is_not(capsys, monkeypatch, project, target, code):
     monkeypatch.chdir(project)

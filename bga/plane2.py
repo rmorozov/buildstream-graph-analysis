@@ -511,6 +511,10 @@ NOTHING_BUILT = (
 OTHER_BUILD = "The Plane 2 report shares no element with this run"
 
 
+#: ... and one whose names match only without their junction.
+SHORT_NAMES = "The Plane 2 report names no element as this run does"
+
+
 def other_build(native_report: dict, elements) -> Optional[str]:
     """UX-1999: why the report is not this run's, or None: it traced elements, and none of them is in `elements`.
 
@@ -525,6 +529,19 @@ def other_build(native_report: dict, elements) -> Optional[str]:
         return None
     named = ", ".join(traced[:3]) + (f" and {len(traced) - 3} more" if len(traced) > 3 else "")
     return f"{OTHER_BUILD}: it traced {named}. It is from a different build, or its names are not elements."
+
+
+def short_names(native_report: dict, elements) -> Optional[str]:
+    """UX-1999: why a report of this run joins none of it: it names junctioned elements without their junction."""
+    rows = native_report.get("by_element")
+    traced = sorted(name for name in rows if name.endswith(".bst")) if isinstance(rows, dict) else []
+    known = set(elements)
+    if not traced or not known or any(name in known for name in traced):
+        return None
+    return (
+        f"{SHORT_NAMES}: {', '.join(traced[:3])}{f' and {len(traced) - 3} more' if len(traced) > 3 else ''}. "
+        "They match its elements only without the junction that reaches them."
+    )
 
 
 def read_report(path) -> dict:

@@ -2275,7 +2275,7 @@ def _split_lines(args: argparse.Namespace, analyzer, document: dict, native_repo
 def cmd_whatif(args: argparse.Namespace) -> int:
     """Execute `bga whatif RUN --element A --drop-edge PRED SUCC` (UX-230, UX-1357).
 
-    Exits 2 where a name asked about is not in the run (UX-2193); any other refusal is an answer, and exits 0.
+    Exits 2 where an element or an edge asked about is not in the run (UX-2193); any other refusal is an answer, and exits 0.
     `bga.edge_whatif.answer` is the viewer transport's function too, so the page and terminal cannot disagree.
     """
     from bga.edge_whatif import answer, native_report_beside, render, unresolved
@@ -2294,7 +2294,8 @@ def cmd_whatif(args: argparse.Namespace) -> int:
     analyzer = BuildEfficiencyAnalyzer(verbose=getattr(args, 'verbose', False))
     if not _loads(analyzer, run_dir):
         return 2
-    native_report = native_report_beside(run_dir) if args.drop_edge or args.split is not None else None
+    asks_plane2 = args.drop_edge or args.split is not None
+    native_report = native_report_beside(run_dir, _graph_uids(analyzer)) if asks_plane2 else None
     result = analyzer.analyze(Path(run_dir))
     document = answer(analyzer, result, args.element or [], args.drop_edge or [], native_report)
     dependencies = analyzer.graph.dependencies if analyzer.graph else []
@@ -2655,10 +2656,10 @@ def _refuse_without_plane2(args: argparse.Namespace) -> int:
     return 2
 
 
-def _warn_other_build(path, native_report: dict, analyzer) -> None:
-    other = plane2_shape.other_build(native_report, _graph_uids(analyzer))
-    if other:
-        print(f"Warning: {as_typed(str(path))} joins nothing. {other}", file=sys.stderr)
+def _warn_unjoined(path, document: dict) -> None:
+    why = document["attribution_unreliable"] or ""
+    if why.startswith((plane2_shape.OTHER_BUILD, plane2_shape.SHORT_NAMES)):
+        print(f"Warning: {as_typed(str(path))} joins nothing. {why}", file=sys.stderr)
 
 
 def cmd_correlate(args: argparse.Namespace) -> int:
@@ -2689,7 +2690,7 @@ def cmd_correlate(args: argparse.Namespace) -> int:
     except FileNotFoundError:
         print(f"Error: native report not found: {args.native_report}", file=sys.stderr)
         return 1
-    except json.JSONDecodeError as e:
+    except (json.JSONDecodeError, UnicodeDecodeError) as e:
         print(f"Error: {as_typed(args.native_report)} is not valid JSON - {e}", file=sys.stderr)
         return 2
 
@@ -2738,7 +2739,7 @@ def cmd_correlate(args: argparse.Namespace) -> int:
             cache_logs=cache_logs,
             dependencies=getattr(getattr(analyzer, 'graph', None), 'dependencies', None),
         )
-        _warn_other_build(args.native_report, native_report, analyzer)
+        _warn_unjoined(args.native_report, joined)
         if args.format == 'json':
             # UX-215: stamped, so the document says what it is - the
             # same treatment the other four outputs have had since
@@ -3529,7 +3530,7 @@ def _add_blast_subcommand(subparsers) -> None:
         'element name (what a change to it rebuilds). Reports the direct '
         'elements, the closure split into kinds that build and kinds '
         'that assemble, and the measured cost from the named run. '
-        'A question, not a gate: always exits 0.',
+        'A question, not a gate: exits 0 on any answer, and 2 on a name it cannot find.',
     )
     blast_parser.add_argument(
         'target',
@@ -3765,7 +3766,8 @@ def _add_whatif_subcommand(subparsers) -> None:
         help="What would the build drop to if I fixed these?",
         description='Project the build for chosen fixes: one longest-path recompute with each --element zeroed, '
         'never a sum of their savings; or a replay without each --drop-edge, pruning what only it pulled in. '
-        'Over this run\'s measured durations - an upper bound, not a forecast. A question: always exits 0.',
+        'Over this run\'s measured durations - an upper bound, not a forecast. A question: exits 0, or 2 '
+        'when an element or an edge asked about is not in the run.',
     )
     whatif_parser.add_argument(
         'run', nargs='?', default='@last', metavar='RUN', help='The run to project over; `@last` by default.'

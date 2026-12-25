@@ -1737,7 +1737,7 @@ def summarize_plane2_capacity(
         summary["host_physical_cores"] = host_physical_cores
     # UX-2630: host CPU the building elements' slots draw through `buildbox-fuse`, outside `cores_busy`.
     fuse_us = (cpu_time.get("sandbox_daemons") or {}).get("fuse_cpu_us")
-    if fuse_us and cores_busy is not None:
+    if isinstance(fuse_us, (int, float)) and fuse_us and cores_busy is not None:
         summary["file_view_cores"] = fuse_us / 1e6 / wall_span
     return summary
 
@@ -1889,7 +1889,8 @@ def compute_capacity_recommendation(
     view = plane2_capacity.get('file_view_cores') or 0.0
     drawn = cores_busy + view
     cpu_allows = int(host_cores * builders / drawn) if drawn > 0 else None
-    if cpu_allows:
+    if cpu_allows is not None:
+        cpu_allows = max(cpu_allows, 1)  # drawing more than the host has still builds one at a time
         # UX-861: the ratio is derived from a whole-run average, so it can
         # exceed the host's own cores - a figure above what the machine
         # has is never the recommendation, whatever the arithmetic says.
@@ -3658,7 +3659,7 @@ def correlate(
     nothing_rebuilt = native_report.get("process_count") == 0 and not any(
         t.task_key.task_kind == TaskKind.BUILD for t in (tasks or [])
     )
-    attribution_unreliable = other
+    attribution_unreliable = other or plane2_shape.short_names(native_report, declared)
     if attribution.get("reliable") is False:
         attribution_unreliable = (
             "nothing was rebuilt, so there is nothing to join" if nothing_rebuilt else attribution.get("note")

@@ -66,4 +66,8 @@ the page's status line no longer read such a report either.
 
 The second one passed at first: the pair of the Motivation has no host memory, so no envelope either way. The guard now renames the macro report's elements instead.
 
+The verifier held this row twice. `whatif --split` and `--drop-edge`, on the page too, still priced with the other build's report; they now refuse it as
+they refuse a missing one (`test_a_whatif_does_not_price_with_it`). A report naming junctioned elements without their junction joined 0 and gave no reason; it
+does now (`test_short_names_of_junctioned_elements_join_none_and_say_why`). Undoing either reddens its test.
+
 **Deviation from the Required Fix:** none.

@@ -159,7 +159,7 @@ edge that cost 2.0s of critical path is not carrying anything.
 
 ## Reading it
 
-- **The headline** is the band verdict: `improved`, `regressed`, `no significant change`, `within the baseline set's own observed range`, `no change beyond host speed` (`UX-1579`, `UX-2850`: the hosts differ and the total moved with them, or the total is not clear of what the elements that kept their cache key did on their own (`UX-3415`), so no direction is claimed; a line says which; the gate takes out what those elements did too, `UX-3424`), or `different work` (`UX-1323`: the runs built different element sets, so the total moved only through work one run did, and a line names each side's elements). With `--baseline-run` supplied
+- **The headline** is the band verdict: `improved`, `regressed`, `no significant change`, `within the baseline set's own observed range`, `no change beyond host speed` (`UX-1579`, `UX-2850`: the hosts differ and the total moved with them, or the total is not clear of what the elements that kept their cache key did on their own (`UX-3415`), so no direction is claimed; a line says which; the gate takes out what those elements did too, `UX-3424`; on two hosts the direction can be the [opposite of the total's](cli.md#the-verdict-can-differ-from-the-totals-sign)), or `different work` (`UX-1323`: the runs built different element sets, so the total moved only through work one run did, and a line names each side's elements). With `--baseline-run` supplied
   three or more times (or via `bga baseline`, or selected by
   `--band-from-class`) the second line names the measured noise band
   instead of the fixed 1% rule, and then names the runs it was computed
@@ -214,12 +214,13 @@ bga compare baseline/run candidate/run --fail-on-regression --allow-cross-host
 
 The flag accepts the hosts and the low confidence that follows from them, so the gates run (`UX-3560`); a second reason for low
 confidence, such as a run's own, still fails open. If the runners turn out not to be uniform, `--fail-on-regression` takes out what
-five or more unchanged elements measured, as on one host; with fewer, a slower runner fails. `--blend` does the same for two build classes. A gate that did not
+five or more unchanged elements measured, as on one host; with fewer, a slower runner fails, unless `--discount-shift=proven` is passed too: the gate then takes out the median element's ratio, as the verdict does. `--blend` does the same for two build classes. A gate that did not
 read the pair says `refused` (exit 6) or `not applied` (exit 0) in its row, or `FAIL` where `--fail-on-low-confidence` was passed.
 
-Durations are **not** normalised across hosts. That would be a model
-dressed as a measurement, which is the `UX-129` lesson; refusal and
-honesty come first. `bga baseline` warns when a set spans machines
+The durations and deltas shown are **not** normalised across hosts. That would
+be a model dressed as a measurement, which is the `UX-129` lesson. Only the
+verdict on the total takes the machine's ratio out, and the line under it says
+so with both numbers (`UX-1579`). `bga baseline` warns when a set spans machines
 rather than refusing — a band across a fleet is a real thing to look at,
 it is just not the thing the band's arithmetic claims to be.
 

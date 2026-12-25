@@ -97,7 +97,7 @@ def main(trials, only=""):
                         said = {m: named(kept, changed, m) for m in ("time", "root", "taken")}
                         for m, way in said.items():
                             seen["named", m] += way != 0
-                        got = shift.decide(None, rows, False, None, K, replay)
+                        got = shift.on_the_wall(shift.decide(None, rows, False, None, K), rows, replay)
                         ratio, high = got["ratio"] or 1, got["ratio_high"] or 1
                         for pct in (1, 5):
                             gate, ranged = f"gate at {pct}%", over(*walls, ratio, pct) and over(*walls, high, 1)

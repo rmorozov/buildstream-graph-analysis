@@ -85,15 +85,12 @@ def _spread(kept: list[dict]) -> tuple[float, float]:
     return ratio, math.hypot(scatter, min(US_PER_S * math.sqrt(sides / 12) / before, abs(ratio - 1)))
 
 
-def rekeyed(
-    kept: list[dict], changed: list[dict], k: float, settles: bool = True, replay: Optional[Callable] = None
-) -> Optional[dict]:
+def rekeyed(kept: list[dict], changed: list[dict], k: float, settles: bool = True) -> Optional[dict]:
     """`UX-3425`: the re-keyed elements' summed time over what the unchanged elements' ratio predicts for it.
 
     Their own noise is priced from the unchanged elements' scatter, the wider of two ways to carry it to other lengths: growing
     with an element's time, or with its root, and never under what whole-second times round off. n/(n-1) widens the range where
-    few elements measured the scatter. `settles`: whether a named movement may decide a verdict. `replay` takes `{uid: share of
-    its time}` and says how much longer the build took than with those times (`UX-3601`)."""
+    few elements measured the scatter. `settles`: whether a named movement may decide a verdict."""
     if len(kept) < MIN_N or not changed:
         return None
     ratio, sigma = _spread(kept)
@@ -108,7 +105,6 @@ def rekeyed(
     noise = k * n / (n - 1) * math.hypot(math.sqrt(own), sigma * before) / predicted
     beyond = sum(r['candidate_us'] for r in changed) / predicted
     clear = abs(beyond - 1) > noise and abs(beyond - 1) * 100 >= STILL_PCT
-    judged = clear and replay is not None
     return {
         'n': len(changed),
         'ratio': beyond,
@@ -116,9 +112,7 @@ def rekeyed(
         'ratio_high': beyond + noise,
         'beyond_us': round((beyond - 1) * predicted),
         'moved': ('slower' if beyond > 1 else 'faster') if clear else None,
-        'wall_us': replay({r['uid']: ratio * r['baseline_us'] / r['candidate_us'] for r in changed})
-        if judged
-        else None,
+        'wall_us': None,
         'settles': clear and settles,
     }
 
@@ -145,14 +139,7 @@ def _control(kept: list[dict], unfit: Optional[str], k: float) -> tuple:
     return ratio, span, None
 
 
-def decide(
-    mode: Optional[str],
-    rows: list[dict],
-    hosts_differ: bool,
-    settings: Optional[str],
-    k: float,
-    replay: Optional[Callable] = None,
-) -> dict:
+def decide(mode: Optional[str], rows: list[dict], hosts_differ: bool, settings: Optional[str], k: float) -> dict:
     """What the verdict reads the total against. `mode` is the switch, `None` when it was not passed."""
     # One that took no time in the candidate did not run there, so it says nothing of that machine.
     timed = [r for r in _timed(rows) if r['candidate_us'] > 0]
@@ -171,7 +158,7 @@ def decide(
         basis = 'same-key'
         ratio, span, withheld = _control(kept, unfit, k)
         # Two unlike machines slow one kind of element more than another, so there the line is said and decides nothing.
-        changed = None if unfit else rekeyed(kept, [r for r in timed if r.get('new_key')], k, not hosts_differ, replay)
+        changed = None if unfit else rekeyed(kept, [r for r in timed if r.get('new_key')], k, not hosts_differ)
     measured = [r['candidate_us'] / r['baseline_us'] for r in kept] if len(kept) >= MIN_N else []
     return {
         'mode': mode or 'proven',
@@ -189,6 +176,20 @@ def decide(
         'same_key_n': len(kept),
         'timed_n': len(timed),
     }
+
+
+def on_the_wall(decided: dict, rows: list[dict], replay: Optional[Callable]) -> dict:
+    """`UX-3601`: `decided` with what a named movement of the re-keyed elements added to the build's length.
+
+    `replay` takes `{uid: share of its time}` and says how much longer the build was than with those times."""
+    group = decided['rekeyed']
+    if not group or not group['moved'] or replay is None:
+        return decided
+    changed = [r for r in _timed(rows) if r['candidate_us'] > 0 and r.get('new_key')]
+    predicted = sum(r['candidate_us'] for r in changed) - group['beyond_us']
+    ratio = predicted / sum(r['baseline_us'] for r in changed)
+    wall_us = replay({r['uid']: ratio * r['baseline_us'] / r['candidate_us'] for r in changed})
+    return {**decided, 'rekeyed': {**group, 'wall_us': wall_us}}
 
 
 def uncertain(shift: dict) -> Optional[str]:

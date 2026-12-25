@@ -55,7 +55,8 @@ def _judged(pairs, alone=True):
                 for i, (b, c, k) in enumerate(zip(before, after, same))
             ]
             replay = functools.partial(_longer, after)
-            pair.shift_discount = shift.decide(None, rows, False, None, compare.DEFAULT_BAND_K, replay)
+            decided = shift.decide(None, rows, False, None, compare.DEFAULT_BAND_K)
+            pair.shift_discount = shift.on_the_wall(decided, rows, replay)
         yield pair
 
 

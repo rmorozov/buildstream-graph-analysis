@@ -1702,8 +1702,8 @@ def _compare_results(
         hosts_differ=host_comparison['status'] == 'different',
         settings=settings,
         k=DEFAULT_BAND_K,
-        replay=_replay(candidate_result),
     )
+    shift_discount = _shift.on_the_wall(shift_discount, common, _replay(candidate_result))
 
     if failed_run_details:
         # UX-156: before the duration arithmetic, not after it. Round 16

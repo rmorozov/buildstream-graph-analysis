@@ -91,7 +91,7 @@
     "bga/run_store.py": {"duplicate_blocks": 1, "file_lines": 1058, "longest_function": 78},
     "bga/schema_hints.py": {"duplicate_blocks": 0, "file_lines": 547, "longest_function": 164},
     "bga/schemas.py": {"duplicate_blocks": 0, "file_lines": 8693, "longest_function": 147},
-    "bga/shift.py": {"duplicate_blocks": 0, "file_lines": 274, "longest_function": 44},
+    "bga/shift.py": {"duplicate_blocks": 0, "file_lines": 275, "longest_function": 37},
     "bga/shown.py": {"duplicate_blocks": 0, "file_lines": 69, "longest_function": 16},
     "bga/slot_memory.py": {"duplicate_blocks": 0, "file_lines": 80, "longest_function": 24},
     "bga/slot_saving.py": {"duplicate_blocks": 0, "file_lines": 95, "longest_function": 27},

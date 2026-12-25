@@ -159,7 +159,8 @@ static void count_acquire(void)
 }
 
 /* One row framed `\n{...}\n`, one O_APPEND write: 0 when it landed through its `}` (or there is no ledger),
- * -1 when it was refused. A shorter write is a prefix no reader parses; the next row's `\n` isolates it. */
+ * -1 and errno when it was refused. A shorter write (errno 0: its cause is the next row's to name) is a prefix no
+ * reader parses; the next row's `\n` isolates it. */
 static int ledger_row(const char *kind, long tokens)
 {
     if (!g_ledger || !*g_ledger)
@@ -216,8 +217,10 @@ static int ledger_row(const char *kind, long tokens)
     } else {
         put(row, &n, "\"}\n");
     }
-    if (n >= ROW_MAX - 1)
+    if (n >= ROW_MAX - 1) {
+        errno = E2BIG;
         return -1;
+    }
     /* A link is followed (the ledger may be one), but only to a regular file: a FIFO the sandbox linked here is
      * the vault or no reader at all, and a row written into it mints tokens or blocks (UX-1528 review 3). */
     int fd = open(g_ledger, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NONBLOCK, 0666);
@@ -226,12 +229,16 @@ static int ledger_row(const char *kind, long tokens)
     struct stat st;
     if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
         close(fd);
+        errno = EINVAL;
         return -1;
     }
     ssize_t w = quiet_write(fd, row, n);
+    int why = w < 0 ? errno : 0;
     close(fd);
-    if (w < (ssize_t)n - 1)
+    if (w < (ssize_t)n - 1) {
+        errno = why;
         return -1;
+    }
     if (strcmp(kind, "acquire") == 0)
         count_acquire();
     return 0;
@@ -797,6 +804,21 @@ static void relay_give(struct relay *r)
     }
 }
 
+/* UX-1933: said once a process: with no row no token is taken, so its tool stays as wide as what it already holds. Never
+ * a stall, nor tokens: a stderr with no room is asked again at the next refusal, and one that is the vault never written. */
+static void say_refused(int why, int vault, long now)
+{
+    static int said;
+    struct pollfd err = {.fd = 2, .events = POLLOUT};
+    struct stat a, b;
+    if (said || !why || poll(&err, 1, 0) != 1 || !(err.revents & POLLOUT) || fstat(2, &a) != 0 ||
+        fstat(vault, &b) != 0 || (a.st_dev == b.st_dev && a.st_ino == b.st_ino))
+        return;
+    said = 1;
+    say("bga: %s: the ledger %.200s refuses rows (errno %d: %s), so no token is taken: %ld at once until it accepts one\n",
+        g_tool, g_ledger, why, strerror(why), now);
+}
+
 /* One parent token: read, its `acquire` row, then a copy into the child pipe; a refused row sends it home. */
 static void relay_take(struct relay *r)
 {
@@ -811,8 +833,10 @@ static void relay_take(struct relay *r)
     g_wait_ns = mono_ns() - r->want_since;
     r->refused = ledger_row("acquire", 1) != 0;
     if (r->refused) { /* the token went home: the demand is still unmet, its wait runs on */
+        int why = errno;
         if (give_back(r->vault, &c, 1) != 0)
             say("bga: %s: 1 token could not be written back\n", g_tool);
+        say_refused(why, r->vault, r->held + 1);
         return;
     }
     r->want_since = 0;
@@ -2065,8 +2089,10 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
                 r.bytes[r.held++] = c;
                 want_since = 0;
             } else { /* no row, no holder: the byte goes home and the demand waits a tick */
+                int why = errno;
                 if (give_back(r.vault, &c, 1) != 0)
                     say("bga: dtlto: 1 token could not be written back\n");
+                say_refused(why, r.vault, slots + r.held);
                 backoff = 1;
             }
             continue;

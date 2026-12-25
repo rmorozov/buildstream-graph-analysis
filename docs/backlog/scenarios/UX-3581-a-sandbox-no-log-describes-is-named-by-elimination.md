@@ -14,6 +14,9 @@ by_element         {"c.bst": 9, "a.bst": 3}      a.bst ran 7 of c.bst's 9
 unused_candidates  a.bst: dep.bst                which that sandbox alone opened
 ```
 
+`UX-3430`'s doubt takes the same rule: beside two cut logs such a sandbox stays nameless and withholds those two
+elements alone.
+
 ## Decomposition
 
 surfaces: the timing branch of `correlate_invocations` in `tools/bst_native_build_tracer.py`

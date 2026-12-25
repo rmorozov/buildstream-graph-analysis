@@ -53,20 +53,21 @@ def _second(digest):
     return lambda n, row: {**row, "commands_digest": digest} if n == 1 else row
 
 
-def test_only_the_element_whose_sandbox_nothing_names_is_listed(tmp_path, monkeypatch):
-    """The others' logs are whole and hold no such command, so it is not theirs."""
-    judged, uncovered = _verdict(tmp_path, monkeypatch, change=_second("0" * 64))
-    assert judged == {"a.bst", "c.bst"} and set(uncovered) - {ROOT} == {"b.bst"}
-    assert "the same process id" in uncovered["b.bst"]
-
-
-@pytest.mark.parametrize("digest, cut", ((None, ()), ("0" * 64, ("a.bst",))), ids=("no commands", "a log cut short"))
-def test_an_element_that_may_own_it_is_not_judged(tmp_path, monkeypatch, digest, cut):
-    """What a sandbox no one can name read must not come out as "never read" by the element it was."""
+def _cut_the_log_of(monkeypatch, cut):
     whole = overlap._element_log
     monkeypatch.setattr(overlap, "_element_log", lambda el, cmds: whole(el, cmds)[: -40 if el in cut else None])
+
+
+@pytest.mark.parametrize(
+    "digest, cut",
+    ((None, ()), ("0" * 64, ("a.bst", "b.bst", "c.bst")), ("0" * 64, ())),
+    ids=("no commands", "logs cut short", "in no log, and every log whole"),
+)
+def test_an_element_that_may_own_it_is_not_judged(tmp_path, monkeypatch, digest, cut):
+    """What a sandbox no one can name read must not come out as "never read" by the element it was."""
+    _cut_the_log_of(monkeypatch, cut)
     judged, uncovered = _verdict(tmp_path, monkeypatch, change=_second(digest))
-    assert judged == set()  # a log cut short may hold any other one's commands too
+    assert judged == set()
     assert "may have been this element's" in uncovered["a.bst"] and "b.bst" in uncovered
 
 
@@ -136,8 +137,9 @@ def test_a_named_element_whose_opens_are_lost_is_listed(tmp_path, monkeypatch):
         return reader
 
     monkeypatch.setattr(tracer, "read_opens", less_a)
+    _cut_the_log_of(monkeypatch, ("b.bst", "c.bst"))
     judged, uncovered = _verdict(tmp_path, monkeypatch, change=_second("0" * 64))
-    assert judged == {"c.bst"} and {"a.bst", "b.bst"} <= set(uncovered)
+    assert judged == set() and "no opened path is on record" in uncovered["a.bst"]
 
 
 @pytest.mark.parametrize("change", (_clockless, lambda n, row: row), ids=("no clock", "a clock"))

@@ -27,11 +27,6 @@ def test_no_element_building_beside_a_nameless_sandbox_is_judged(tmp_path, monke
     assert "a sandbox of this capture could not be named and may have been this element's" in uncovered["a.bst"]
 
 
-def test_an_element_whose_whole_log_holds_other_commands_is_judged(tmp_path, monkeypatch):
-    judged, uncovered = _verdict(tmp_path, monkeypatch, _second(commands_digest="0" * 64))
-    assert judged == {"a.bst", "c.bst"} and set(uncovered) == {"b.bst"}
-
-
 @pytest.mark.parametrize("tag, named", (("expat", False), ("b.bst", True)))
 def test_a_tag_names_a_sandbox_only_when_it_is_an_element(tmp_path, monkeypatch, tag, named):
     """Under one build root `dir_tag` is a source's directory now and then: freedesktop-sdk's `expat`."""
@@ -53,17 +48,21 @@ LOGS = tracer.ElementLogs(
 )
 
 
-def _owners(spans=SPANS, elements=frozenset(), carried=(), **row):
+def _owners(spans=SPANS, elements=frozenset(), logs=LOGS, **row):
     row = {"started_at": 5.0, "dir_tag": ROOT, "commands_digest": "0" * 64, **row}
     listed = {span["element"] for span in spans} | set(elements)
-    return tracer._owners_of(row, spans, LOGS, listed, {"z.bst"}, set(carried))
+    return tracer._owners_of(row, spans, logs, listed if spans else {"z.bst"})
 
 
 def test_a_sandbox_whose_commands_no_log_holds_was_some_builders():
     """A plugin that runs a sandbox with no label leaves no block, so every whole log rules its own element out."""
-    assert _owners(carried=("b" * 64,)) == set(ELEMENTS)
-    assert _owners() == {"b.bst"}, "the one whose logged commands no sandbox carried"
+    assert _owners() == set(ELEMENTS)
     assert _owners(spans=[]) == {"z.bst"}, "no Plane 1: any with opened paths"
+
+
+def test_an_element_whose_whole_log_holds_other_commands_is_not_doubted():
+    """a.bst's and c.bst's logs are whole, b.bst's was cut."""
+    assert _owners(logs=LOGS._replace(settled=LOGS.settled - {"b.bst"})) == {"b.bst"}
 
 
 @pytest.mark.parametrize("tag", ("a.bst", "a.bst/build"), ids=("a junction's", "a command-subdir"))
@@ -72,6 +71,16 @@ def test_a_tag_that_spells_an_element_doubts_that_one_alone(tag):
     assert _owners(spans, dir_tag=tag) == {"j.bst:a.bst"}
     assert _owners(spans, ("a.bst",), dir_tag=tag) == {"j.bst:a.bst", "a.bst"}
     assert _owners([], dir_tag=tag) == {"a.bst"}, "one the run does not list"
+
+
+@pytest.mark.parametrize("tag", ("a.bst", "sub/a.bst"))
+def test_the_tail_of_an_element_s_name_is_no_name_of_its_own(tag):
+    """`build-root: /build/%{element-name}` leaves the shim the last segment alone."""
+    spans, rows = [{**span, "element": f"top/sub/{span['element']}"} for span in SPANS], [{"dir_tag": tag}]
+    listed = {span["element"] for span in spans}
+    assert tracer._nameless_sandboxes(rows, None, listed, listed, set()) == rows
+    assert _owners(spans, dir_tag=tag) == {"top/sub/a.bst"}
+    assert not tracer._nameless_sandboxes([{"dir_tag": "ub/a.bst"}], None, listed, listed, set()), "not a segment"
 
 
 def _entry(*paths, **over):

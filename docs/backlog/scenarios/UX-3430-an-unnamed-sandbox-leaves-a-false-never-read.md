@@ -40,14 +40,16 @@ freedesktop-sdk (107 sandboxes, 103 elements, one `build-root`) withholds none, 
 
 ## Attacks
 
-- High: a plugin runs a sandbox with no label, so no log holds its commands and every whole log rules its own element out; nobody was doubted. Taken: the
-  elements building then whose logged commands no sandbox carried, else all that were building.
+- High: a plugin runs a sandbox with no label, so no log holds its commands and every whole log rules its own element out; nobody was doubted. Taken: all
+  that were building then. Asking whose logged commands no sandbox carried picks a wrong one when a row is lost.
 - High: integration sandboxes have no `--dir`; elements that start together over one base share their commands, and every one would be uncovered. Taken:
   they withhold only the dependencies whose files such a sandbox opened.
 - Medium: a tag that spells a junction's element, or one with a `command-subdir`, names its owner. Taken: that element alone is doubted,
-  whether the run lists it or not.
+  whether the run lists it or not; one that spells the tail of a listed name is that element's.
 - Medium: with no Plane 1 no element is known. Taken: a `.bst` tag is a name there.
 - High: a sandbox whose program the hook never entered opened paths nobody saw. Taken: such a sandbox withholds the element, not only the paths.
+  Its cost: an integration sandbox that nothing names and that ran the static `ldconfig` withholds each element building then. `ldconfig` reads the
+  libraries it indexes, so that is right.
 - Medium: a sandbox no log describes is named after the one element beside it whose log was cut. `UX-1399`'s rule, so not this row's: filed as `UX-3581`.
 - High: a sandbox that is named and left no trace record, or left records and no row. Not this row's: filed as `UX-3580`.
 

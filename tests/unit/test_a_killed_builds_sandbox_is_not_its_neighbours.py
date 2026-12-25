@@ -106,6 +106,11 @@ def test_two_steps_of_one_name_do_not_end_the_build(tmp_path):
     assert _spans(tmp_path, *steps, *[_line(2, "a.bst", "SUCCESS", "Staging")] * 2) == {"a.bst": (1, INF)}
 
 
+def test_a_step_named_like_a_log_is_no_new_try(tmp_path):
+    steps = [_line(1, "a.bst", "START", text) for text in ("proj/a/x.log", "Rotating config.log")]
+    assert _spans(tmp_path, *steps, _line(2, "a.bst", "SUCCESS", "Rotating config.log")) == {"a.bst": (1, INF)}
+
+
 def test_a_step_that_begins_and_ends_a_build_alone_is_the_build(tmp_path):
     lines = _line(1, "a.bst", "START", "Building"), _line(4, "a.bst", "SUCCESS", "Building")
     assert _spans(tmp_path, *lines) == {"a.bst": (1, 4)}

@@ -261,4 +261,5 @@ with 0 and plain lld's x.so. The 326-file link in turn with `f082156f9`'s: 37.8 
 
 **The fourth pass.** 19: what comes back goes below the one that failed. 20: a backend outside a group that a signal ended is not tried again, as with no farm. 21: a copy ignores
 SIGTTOU. 22: the janitor counts as a process of the farm's. A TERM in the quit leaves a copy its 2 s. Each undone reddens its test, 1. 318 random links and ends, 189 of
-them leaving the farm: no hang, wrong byte, process or token left. 177 tests, 26 s on three processes. Not seen red: a backend that the farm still ended well just after its copy had failed is not compiled again.
+them leaving the farm: no hang, wrong byte, process or token left. 177 tests, 26 s on three processes. The PR's review: `RECC_CAS_DIGEST_FUNCTION` read one entry past `FARM_SET`; a bounds trap
+in the tests' build reddens 1. Not seen red: a backend that the farm still ended well just after its copy had failed is not compiled again.

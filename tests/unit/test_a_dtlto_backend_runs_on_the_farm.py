@@ -158,11 +158,13 @@ pid_t __wrap_waitpid(pid_t pid, int *status, int options) {
 
 @pytest.fixture(scope="module")
 def faulty(tmp_path_factory):
-    """This tree's client with three of libc's calls behind `FAULTS`: no limit on processes binds root."""
+    """This tree's client with three of libc's calls behind `FAULTS`, as no limit on processes binds root, and a trap on a read
+    past a table."""
     at = tmp_path_factory.mktemp("faulty")
     (at / "faults.c").write_text(FAULTS)
     wrap = [f"-Wl,--wrap={name}" for name in ("fork", "kill", "waitpid")]
     argv = [*prebuilt.token_argv(prebuilt.compiler()[0], str(at / "bga-token")), str(at / "faults.c"), *wrap]
+    argv += ["-fsanitize=bounds", "-fsanitize-undefined-trap-on-error"]
     assert subprocess.run(argv).returncode == 0
     return str(at / "bga-token")
 
@@ -422,7 +424,7 @@ def _options(sent):
 
 
 @pytest.mark.parametrize("name", [*TOLD, "quiet", "pairs", "properties", "empty", "schemes"])
-def test_a_setting_of_reccs_is_trexes_option(rig, name):
+def test_a_setting_of_reccs_is_trexes_option(rig, faulty, name):
     more, told = {name: "v"}, ["--remote=http://farm:1", *TOLD.get(name, [])]
     if name == "SERVER":
         told = TOLD[name]
@@ -441,6 +443,7 @@ def test_a_setting_of_reccs_is_trexes_option(rig, name):
         more = {"SERVER": "h:1", "CAS_SERVER": "https://a", "ACTION_CACHE_SERVER": "unix:/b"}
         told = ["--remote=http://h:1", "--cas-remote=https://a", "--ac-remote=unix:/b"]
     r = rig()
+    r.token = faulty
     assert r.link(1, CACHED="1", **{f"RECC_{one}": value for one, value in more.items()}).wait(30) == 0
     [sent] = r.calls("submit")
     assert _options(sent) == sorted(told) and not r.err()
@@ -925,7 +928,8 @@ def test_a_seat_is_held_until_its_cancellation_ends(rig, cancel_s, least, most):
     assert r.link(1, FARM_S="60", CANCEL_S=cancel_s).wait(30) == 0
     assert time.monotonic() - began < most + 2
     [cancel], [end] = r.calls("cancel"), r.rows("seat_end")
-    assert least <= time.monotonic() - cancel["t"] < most + 2
+    clock = began if cancel_s == "60" else cancel["t"]  # the 2 s run from its fork, before its own first line
+    assert least <= time.monotonic() - clock and time.monotonic() - cancel["t"] < most + 2
     assert end["away_s"] >= least and _gone(cancel["pid"]) and seats_closed(r)
 
 

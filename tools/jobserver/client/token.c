@@ -2141,7 +2141,8 @@ static int farm_setting(const char *name, const char *value, char **platform)
     for (size_t k = 0; k < sizeof FARM_SET / sizeof FARM_SET[0]; k++) {
         if (strncmp(name, FARM_SET[k].recc, strlen(FARM_SET[k].recc)) != 0 || name[strlen(FARM_SET[k].recc)] != '=')
             continue;
-        snprintf(key, sizeof key, "RECC_%s", FARM_SET[k ^ 1].recc);
+        if (k < FARM_PAIRED)
+            snprintf(key, sizeof key, "RECC_%s", FARM_SET[k ^ 1].recc);
         const char *other = k < FARM_PAIRED ? getenv(key) : "set", *scheme = "";
         if (strstr(FARM_SET[k].trexe, "remote") && strncmp(value, "http://", 7) != 0 && strncmp(value, "https://", 8) != 0 &&
             strncmp(value, "unix:", 5) != 0)

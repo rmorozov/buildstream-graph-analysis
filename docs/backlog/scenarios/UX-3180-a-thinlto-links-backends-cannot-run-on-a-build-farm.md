@@ -156,6 +156,22 @@ Second pass, on the prototype with seats; one run an arm, pool 4.
 Held: attacks 1, 2, 4, 5, 6; reruns stay in a cap of 2; compiler by bare name; HOME and XDG clang configs; `-Ofast`; a hidden sample
 profile (rerun here); a link refused seats while compiles wait; nothing let go with seats out.
 
+Third pass, on the built code after the first attack on it (`f082156f9`); numbers go on. All closed, each in `## Outcome`.
+
+14. Medium, capacity. Each waiting trexe has 15 threads. At `pids.max` 4 to 8, where the link alone ends with 0, it ended with 1: a fork of the
+    distributor or of a compiler failed. A real link of 12 modules at N=12: rc 1 at 82.
+15. Medium, signal. A copy that a terminal stopped (`stty tostop`), or that is deaf to TERM: the link hung with the farm's result in, after Ctrl-C too.
+16. Low, identity. The KILL of a copy's group came after its leader was reaped, when the pid may be another's; the janitor's the same.
+17. Low, farm. A cancel's own 2 s never came in an element that blocks SIGALRM.
+18. Low, farm. An operation's name was cut at 255 bytes: neither waited for nor cancelled, nothing said.
+
+- low · `tools/jobserver/client/token.c` · capacity · a trexe that cannot start a thread can hang its 30 s, so such a link is late, not wrong (32.9 s) · `pids.max 82, N=12`
+- low · `tools/jobserver/client/token.c` · signal · a copy stopped by a terminal beside a farm that ends nothing holds the link until Ctrl-C (reasoned) · `stty tostop, FARM_S=60`
+- low · `tools/jobserver/client/token.c` · identity · the janitor of a KILLed link may end a group whose leader died in the same ms (reasoned) · `KILL of the link as its copy ends`
+- low · `tools/jobserver/client/token.c` · ordering · a stop of the link's group does not stop the copies, which are in groups of their own (reasoned, not run) · `Ctrl-Z in bst shell`
+- low · `tools/jobserver/client/token.c` · capacity · an output in another btrfs subvolume passes the rename asked and is a bad end later (reasoned, not run) · `-o sub/x.so, sub a subvolume`
+- low · `tools/jobserver/client/token.c` · identity · a backend that never went to the farm is still ended by its pid, as with no farm (read in the code) · `TERM of the link, a script as compiler`
+
 ## Outcome
 
 **Gap, measured.** At `a1ca0be3b` the distributor starts local processes only: the 326-file link of `## Worth` on 2 cores beside an
@@ -175,8 +191,7 @@ alone, 1 core                      88.0 s                            506a0f9ae3f
 
 Pool books `balanced: true` in all six.
 
-**Mutations** (count: tests reddened; most ran on 133 tests, before the environment cases were merged from 27 to 9; 118 before the attack below, 32.9 s
-in one process):
+**Mutations** (count: tests reddened, most of 133 tests):
 
 ```text
 free the place before the submission ends 8   keep it while the farm works 14       grant past N 3
@@ -195,10 +210,6 @@ lent_nothing names a link that sent 1
 
 (*) green at first; the test that reddens it was added.
 
-**Left open by the design, settled.** A submission has 30 s (`--submit-ms`), then runs here. The copy beside the farm's writes in the
-link's own directory; the distributor renames one good result. A cancel has 2 s and the seat waits for it. A child in its own session removes the directory
-after a KILL too. A variable that is not UTF-8, is over 128 KiB, has no name or is there twice keeps the link here.
-
 **Deviations.** 1. 452 lines of code in the three files before the attack below, not about 390 (comments and blanks not counted). 2. The prototype refused
 any LD_PRELOAD list, so no captured build would have sent a backend; bga's own list now passes. 3. The link also stays here when a
 backend's command does not name its outputs, an output is absolute or holds `..`, or an input holds `:`.
@@ -212,7 +223,7 @@ link's directory was gone, now nothing is left; `-o` on another filesystem stays
 
 ```text
 the copy here was ended by its pid, not with its children   a group of its own, TERM, then KILL of the rest; the janitor after a KILL
-a copy that fails failed the link                           the farm's wait is ended, one more try here, no bad end of the farm
+a copy that fails failed the link                           one more try here, no bad end of the farm (one rule with attack 14 now)
 an output on another filesystem                             asked by a rename that cannot succeed; the link stays here
 `inputs`, `outputs` were read with no farm                  only where BGA_LEND is set
 a cached action's stdout was taken for an operation         the outputs first
@@ -222,10 +233,20 @@ seats took the last descriptors                             8 are kept; no file 
 ```
 
 **Its mutations**, as above; the first two and the headroom were green until their test was made to see them, and all are red now: TERM to the leader alone 1,
-no group 3, no KILL of the rest 1, no janitor's KILL 1, a failed copy fails the link 4, its wait goes on 3, it is a bad end 3, no rename asked 1, lists read with no farm 16,
+no group 3, no janitor's KILL 1, it is a bad end 3, no rename asked 1, lists read with no farm 16,
 stdout first 1, no alarm 1, no `http://` 6, the timeout told 1, no headroom 2, no file is a bad end 1, a seat never closed 1, `farm/recc` not skipped 6, `common.inputs` not
-sent 1, the oldest taken back 1, an absolute input under the cwd 1, `:` in a common input 1 or the cwd 1, `B` with no seat 1, each `seats` key undisclosed 1, no second try when the farm failed first 1.
+sent 1, the oldest taken back 1, an absolute input under the cwd 1, `:` in a common input 1 or the cwd 1, `B` with no seat 1, each `seats` key undisclosed 1.
 
-- low · `tools/jobserver/client/token.c` · ordering · a stop of the link's group does not stop the copies, which are in groups of their own (reasoned, not run) · `Ctrl-Z in bst shell`
-- low · `tools/jobserver/client/token.c` · capacity · an output in another btrfs subvolume passes the rename asked and is a bad end later (reasoned, not run) · `-o sub/x.so, sub a subvolume`
-- low · `tools/jobserver/client/token.c` · identity · a backend that never went to the farm is still ended by its pid, as with no farm (read in the code) · `TERM of the link, a script as compiler`
+**The third pass.** One rule for 14, `farm_quit`: a backend here that fails beside a client of the farm, or a fork that fails while the link has any process of
+the farm's, is not yet the link's failure. The link sends no more, ends its clients in 2 s, starts nothing until they, the copies and the janitor are gone, then
+runs that backend once more. It ends as the link alone does at `pids.max` 2 to 8 on one slot and 8 to 13 on four; real links of 12 modules, N=12, at `pids.max` 60 to 88
+with 0 and plain lld's x.so. The 326-file link in turn with `f082156f9`'s: 37.8 s and 36.8, 120 seats and 106, 506a0f9ae3f5 both. 246 random links and ends: 0 bad. Mutations:
+
+```text
+14  beside a client 8, a client at its start unseen 8, a later one 1, no client and tried again 2, a fork 4, tried for ever 1, starts beside
+    clients 7, waits go on 8, the janitor stays 2, the other copies end too 1, a wait's fork 1, a cancel's 1, unsaid 1, a bad end of the farm's 2
+15  no KILL 1, no TERM on a stop 2       16  after the reap 5, no KILL 1, the janitor not told 5       17  left blocked 1
+18  255 bytes 1, a cut name used 1, one past 131059 bytes (trexe's longest argument) unsaid 1
+```
+
+Not seen red: a backend that the farm still ended well just after its copy had failed is not compiled again.

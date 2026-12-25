@@ -33,7 +33,7 @@ from tests.unit.test_a_compile_on_the_farm_lends_its_token import (
 )
 from tools.jobserver import controller, lender
 from tools.jobserver.ledger import farm_line, summarize_farm
-from tools.native_trace import bwrap_shim
+from tools.native_trace import bwrap_shim, prebuilt
 
 pytestmark = pytest.mark.timeout(120)
 #: `--no-wait` keeps the action beside its log; `--wait` runs it; `--cancel` marks it
@@ -47,6 +47,9 @@ argv, told = sys.argv[1:], {{}}
 while argv and argv[0].startswith("--"):
     name, _, value = argv.pop(0)[2:].partition("=")
     told.setdefault(name, []).append(value)
+os.makedirs(log + ".now", exist_ok=True)
+open(log + ".now/" + str(os.getpid()), "w").close()
+named = int(env.get("OP_LEN", "0"))
 def run(op):
     act = json.load(open(op))
     cut = act["told"]
@@ -76,9 +79,11 @@ if "no-wait" in told:
     json.dump({{"told": told, "argv": argv}}, open(op, "w"))
     if env.get("CACHED"):
         sys.exit(run(op))
-    print(op, flush=True)
+    print((op + "#").ljust(named, "x") if named else op, flush=True)
     sys.exit(int(env.get("SUBMIT_CODE", "0")))
 [op] = told["operation"]
+assert not named or len(op) == named
+op = op.partition("#")[0]
 if "cancel" in told:
     say("cancel", op=op)
     time.sleep(float(env.get("CANCEL_S", "0")))
@@ -100,8 +105,9 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
-[ -n "$ON" ] || case $DEAF in child) (trap '' TERM; exec sleep "$HERE_S") & ;; itself) trap : TERM ;; esac
+[ -n "$ON" ] || case $DEAF in child) (trap '' TERM; exec sleep "$HERE_S") & ;; itself) trap : TERM ;; stopped) kill -STOP $$ ;; esac
 [ -n "$ON" ] || [ "${{HERE_S:-0}}" = 0 ] || sleep "$HERE_S"
+if [ -n "$ALONE" ] && [ -z "$ON" ]; then for p in {log}.now/*; do kill -0 "${{p##*/}}" 2>/dev/null && exit 1; done; fi
 if [ -n "$LATE" ] && [ -z "$ON" ]; then setsid sh -c 'sleep 0.6; echo late >"$0"' "$out" & fi
 if [ -n "$ONCE" ] && [ -z "$ON" ] && mkdir {log}.once 2>/dev/null; then kill -"$ONCE" $$; exit 1; fi
 [ -z "$TALKS" ] || echo compiling
@@ -116,6 +122,48 @@ def token():
     helper = token_fault.build_helper()
     assert helper, "this tree's token.c did not build"
     return helper
+
+
+#: `NO_FORK=3,4,`: the distributor's third and fourth fork fail, as at pids.max; `DIES`: it is KILLed just after it reaped a copy
+FAULTS = """#include <errno.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/types.h>
+#include <unistd.h>
+pid_t __real_fork(void), __real_waitpid(pid_t, int *, int);
+int __real_kill(pid_t, int);
+pid_t __wrap_fork(void) {
+    static int nth;
+    char one[16];
+    snprintf(one, sizeof one, "%d,", ++nth);
+    if (!getenv("NO_FORK") || !strstr(getenv("NO_FORK"), one)) return __real_fork();
+    errno = EAGAIN;
+    return -1;
+}
+int __wrap_kill(pid_t pid, int sig) {
+    if (pid < 0 && __real_kill(-pid, 0) != 0) fprintf(stderr, "a signal to a group whose pid is free\\n");
+    return __real_kill(pid, sig);
+}
+pid_t __wrap_waitpid(pid_t pid, int *status, int options) {
+    int copy = pid > 0 && getpgid(pid) == pid;
+    pid = __real_waitpid(pid, status, options);
+    if (copy && getenv("DIES")) raise(SIGKILL);
+    return pid;
+}
+"""
+
+
+@pytest.fixture(scope="module")
+def faulty(tmp_path_factory):
+    """This tree's client with three of libc's calls behind `FAULTS`: no limit on processes binds root."""
+    at = tmp_path_factory.mktemp("faulty")
+    (at / "faults.c").write_text(FAULTS)
+    wrap = [f"-Wl,--wrap={name}" for name in ("fork", "kill", "waitpid")]
+    argv = [*prebuilt.token_argv(prebuilt.compiler()[0], str(at / "bga-token")), str(at / "faults.c"), *wrap]
+    assert subprocess.run(argv).returncode == 0
+    return str(at / "bga-token")
 
 
 class Link(Rig):
@@ -584,7 +632,7 @@ def test_a_copy_that_fails_ends_the_farms_wait_and_is_compiled_here_once_more(ri
 
 def test_a_copy_that_fails_after_the_farm_did_is_compiled_here_once_more(rig):
     r = rig()
-    assert r.link(1, FARM_S="0.3", FARM_CC="1", HERE_S="1.5", ONCE="KILL").wait(30) == 0, r.err()
+    assert r.link(1, FARM_S="0.1", FARM_CC="1", HERE_S="0.8", ONCE="KILL").wait(30) == 0, r.err()
     assert r.objects() == expected(1) and len(r.compiled("here")) == 2
     assert r.err().count("with no good result") == 1 and not r.leftover() and seats_closed(r)
 
@@ -595,6 +643,91 @@ def test_a_backend_whose_copy_fails_too_fails_the_link(rig):
     clang.write_text(clang.read_text().replace("flags=\n", '[ -n "$ON" ] || exit 1\nflags=\n', 1))
     assert r.link(1, FARM_S="60").wait(30) == 1
     assert len(r.compiled("here")) == 2 and not r.leftover() and seats_closed(r)
+
+
+@pytest.mark.parametrize("jobs", [1, 3], ids=["the copy", "another backend"])
+def test_what_fails_here_beside_the_farms_clients_runs_again_without_them(rig, jobs):
+    """Their threads count in the same pids.max: such a failure is the link's only once none of them lives."""
+    r = rig(farm=1)
+    r.take(3)
+    assert r.link(jobs, ALONE="1", FARM_S="60", HERE_S="0.3").wait(30) == 0, r.err()
+    assert r.objects() == expected(jobs) and len(r.compiled("here")) == jobs + 1
+    assert len(r.calls("submit")) == len(r.calls("cancelled")) == 1
+    assert r.err().count("ends its clients of the farm") == 1
+    r.give(3)
+    assert not r.leftover() and seats_closed(r)
+
+
+def test_the_other_copies_go_on_when_one_fails(rig):
+    r = rig()
+    link = r.link(2, slots=2, FARM_S="60", HERE_S="0.8")
+    assert until(lambda: len(r.compiled("here")) == 2)
+    os.kill(int(r.compiled("here")[0]), signal.SIGKILL)
+    assert link.wait(30) == 0, r.err()
+    assert r.objects() == expected(2) and len(r.compiled("here")) == 3
+    assert not r.leftover() and seats_closed(r)
+
+
+def test_a_client_that_starts_beside_a_backend_counts_too(rig):
+    r = rig(farm=1)
+    r.take(3)
+    env = {"ALONE": "1", "FARM_S": "60", "HERE_S": "0.6"}
+    with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as other:
+        other.connect(r.env()["BGA_LEND"])
+        other.send(b"Tother.bst\t")
+        while (said := other.recv(1)) == b"a":
+            pass
+        assert said == b"g"
+        link = r.link(2, **env)
+        assert until(lambda: r.compiled("here"))
+    assert until(lambda: r.rows("seat_end"))
+    r.give(1)
+    assert link.wait(30) == 0, r.err()
+    assert r.objects() == expected(2) and len(r.calls("submit")) == 1 and len(r.compiled("here")) == 3
+    r.give(2)
+    assert seats_closed(r)
+
+
+def test_what_fails_with_none_of_the_farms_clients_fails_the_link_at_once(rig):
+    r = rig()
+    (r.tmp / "bin" / "clang").write_text(f'#!/bin/sh\necho "1 here start 0" >>{r.trexes}.cc\nexit 1\n')
+    assert r.link(1, BGA_LEND=str(r.tmp / "nobody")).wait(30) == 1
+    assert len(r.compiled("here")) == 1 and not r.err()
+
+
+@pytest.mark.parametrize(
+    ("nth", "jobs", "here"),
+    [("3,", 1, 1), ("4,", 1, 1), ("4,", 2, 2), ("2,", 1, 1), ("5,", 1, 1)],
+    ids=["the wait", "the copy", "a submission", "the first submission", "a cancellation"],
+)
+def test_a_fork_that_fails_beside_the_farms_processes_does_not_end_the_link(rig, faulty, nth, jobs, here):
+    """The first is the janitor's; each backend is then a submission and a wait."""
+    r = rig()
+    r.take(3)
+    r.token = faulty
+    assert r.link(jobs, NO_FORK=nth, FARM_S="60").wait(30) == 0, r.err()
+    assert r.err().count("cannot fork") == 1 and r.objects() == expected(jobs) and len(r.compiled("here")) == here
+    lost = r.err().count("is not cancelled")
+    assert lost == (nth == "5,") and len(r.calls("cancelled")) == len(r.calls("submit")) - lost
+    r.give(3)
+    assert not r.leftover() and seats_closed(r)
+
+
+def test_a_fork_that_fails_with_nothing_of_the_farms_left_ends_the_link(rig, faulty):
+    r = rig()
+    r.token = faulty
+    assert r.link(1, NO_FORK="2,3,").wait(30) == 1
+    assert r.err().count("cannot fork") == 2 and not r.leftover() and seats_closed(r)
+
+
+@pytest.mark.parametrize("length", [256, 131_059, 131_060])
+def test_an_operations_name_of_any_length_is_used_whole_or_said(rig, length):
+    """The longest is what one argument of trexe's holds."""
+    r = rig()
+    assert r.link(1, FARM_S="60", OP_LEN=str(length)).wait(30) == 0
+    fits = length < 131_060
+    assert len(r.calls("cancelled")) == fits and r.objects() == expected(1)
+    assert ("the name of its operation is too long" in r.err()) is not fits and seats_closed(r)
 
 
 def test_a_submission_with_no_file_for_its_answer_is_no_bad_end(rig):
@@ -674,21 +807,33 @@ def test_one_good_result_is_put_in_place_once(rig, late):
     assert until(lambda: not r.leftover()) and seats_closed(r)
 
 
-@pytest.mark.parametrize("deaf", ["", "child", "itself"])
-def test_a_copy_that_lost_is_ended(rig, deaf):
-    """With what it started, whichever of them ignores TERM: its slot is used again."""
+@pytest.mark.parametrize("deaf", ["", "child", "itself", "stopped"])
+def test_a_copy_that_lost_is_ended(rig, faulty, deaf):
+    """With what it started, whichever of them ignores TERM or is stopped by a terminal: its slot is used again. And while its pid
+    is its own: `faulty` says so where it is not."""
     r = rig()
+    r.token = faulty
     began = time.monotonic()
-    assert r.link(1, FARM_S="1", HERE_S="40", DEAF=deaf).wait(30) == 0 and time.monotonic() - began < 15
+    assert r.link(1, FARM_S="0.5", HERE_S="40", DEAF=deaf).wait(30) == 0 and time.monotonic() - began < 15
     assert len(r.compiled("here")) == 1 and until(lambda: not r.left(), 5), r.left()
-    assert r.objects() == expected(1) and seats_closed(r)
+    assert r.objects() == expected(1) and "whose pid is free" not in r.err() and seats_closed(r)
 
 
-@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGKILL])
-def test_an_ended_link_ends_its_copies_with_all_they_started(rig, sig):
+def test_the_janitor_ends_no_group_whose_leader_was_reaped(rig, faulty):
+    """Its pid may be another's by then."""
+    r = rig()
+    r.token = faulty
+    assert r.link(1, FARM_S="0.3", HERE_S="40", DIES="1").wait(30) == -signal.SIGKILL
+    assert until(lambda: not r.left(), 5) and not r.leftover() and not r.err() and seats_closed(r)
+
+
+@pytest.mark.parametrize(
+    ("sig", "deaf"), [(signal.SIGTERM, ""), (signal.SIGTERM, "stopped"), (signal.SIGKILL, "")], ids=str
+)
+def test_an_ended_link_ends_its_copies_with_all_they_started(rig, sig, deaf):
     """A group of its own is out of reach of whoever ends the link's: the distributor passes a TERM on, the janitor sees a KILL."""
     r = rig()
-    link = r.link(1, FARM_S="60", HERE_S="60")
+    link = r.link(1, FARM_S="60", HERE_S="60", DEAF=deaf)
     assert until(lambda: r.compiled("here"))
     time.sleep(0.2)
     os.killpg(link.pid, sig)
@@ -739,8 +884,11 @@ def test_an_ended_link_cancels_what_it_sent_and_leaves_nothing(rig, at, sig):
 
 
 def test_a_cancellation_ends_by_itself(rig):
+    """In an element that blocks SIGALRM too."""
     r = rig()
+    was = signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGALRM])
     link = r.link(4, FARM_S="60", HERE_S="60", CANCEL_S="60")
+    signal.pthread_sigmask(signal.SIG_SETMASK, was)
     assert until(lambda: len(r.calls("wait")) >= 2)
     link.terminate()
     assert until(lambda: r.calls("cancel"))

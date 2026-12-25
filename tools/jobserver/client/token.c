@@ -363,6 +363,8 @@ static void trace_end(pid_t pid, pid_t ppid, uint64_t start, long peak_kb, const
     close(fd);
 }
 
+static void copy_over(pid_t pid);
+
 /* UX-1864: an exited child (`who`, or any at 0) seen by waitid(WNOWAIT), its `src=reap` END written while its pid
  * and /proc entry are still its own, then reaped into `status`: its pid, 0 none ready (WNOHANG), -1 errno. */
 static pid_t reap(pid_t who, int options, int *status)
@@ -399,6 +401,7 @@ static pid_t reap(pid_t who, int options, int *status)
             snprintf(how, sizeof how, "%d", si.si_code == CLD_EXITED ? si.si_status : -1);
         trace_end(si.si_pid, getpid(), child_start(si.si_pid), used[maxrss], "reap", how);
     }
+    copy_over(si.si_pid);
     while (waitpid(si.si_pid, status, 0) < 0)
         if (errno != EINTR)
             return -1;
@@ -1675,7 +1678,7 @@ struct strv {
 };
 struct job {
     struct strv args, in, out;
-    int here, lost, done; /* a backend of it was started on this host; its copy here failed; its outputs are lld's */
+    int here, done; /* a backend of it was started on this host; its outputs are lld's */
 };
 struct json {
     const char *at, *end, *start, *why;
@@ -2055,14 +2058,9 @@ struct backend {
     enum { HERE, BOTH, SUBMIT, AWAY, CANCEL } at;
     int seat, said;
     int64_t until; /* when it is ended, or 0 */
-    char op[256];
+    long sends;    /* the submissions before it, or -1 beside a client of the farm: any other count at its end says one ran beside it */
+    char *op;
 };
-
-/* A copy beside the farm's is ended while the link goes on, so with all that it started: it leads a group. */
-static int backend_kill(const struct backend *b, int sig)
-{
-    return kill(b->at == BOTH ? -b->pid : b->pid, sig);
-}
 
 /* What every trexe of a link is told. `dir`, in the build directory so that a rename is enough, is the only place where the farm
  * or a backend run beside it writes: a file is lld's once the distributor moves it. */
@@ -2070,19 +2068,29 @@ static struct {
     char trexe[PATH_MAX], cwd[PATH_MAX], dir[32];
     struct strv link, env;
     pid_t janitor;
-    int alive; /* the janitor reads its end, and before it each copy's group */
+    int alive; /* the janitor reads its end, and before it each copy's pid, then -pid */
+    int quit;  /* what failed beside the farm's clients is tried again without them */
 } g_farm = {.alive = -1};
 
-/* The copy of `job` that runs beside the farm's, or 0 once it has ended. */
-struct copy {
-    long job;
-    pid_t pid;
-};
-
-static void farm_tell(long job, pid_t pid)
+static void farm_tell(pid_t pid)
 {
-    struct copy one = {job, pid};
-    (void)send(g_farm.alive, &one, sizeof one, MSG_NOSIGNAL | MSG_DONTWAIT);
+    (void)send(g_farm.alive, &pid, sizeof pid, MSG_NOSIGNAL | MSG_DONTWAIT);
+}
+
+/* A copy beside the farm's leads a group. That is ended, and the janitor told, before the leader is reaped: then its pid may be another's. */
+static void copy_over(pid_t pid)
+{
+    if (g_farm.alive < 0 || getpgid(pid) != pid)
+        return;
+    kill(-pid, SIGKILL);
+    farm_tell(-pid);
+}
+
+static void farm_quit(void)
+{
+    if (!g_farm.quit)
+        say("bga: dtlto: this link ends its clients of the farm: what failed beside them is tried once more, and the rest runs on this host\n");
+    g_farm.quit = 1;
 }
 
 static char *text(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -2260,8 +2268,7 @@ static int farm_unlink(const char *path, const struct stat *st, int type, struct
 static int farm_directory(long jobs)
 {
     int end[2];
-    struct copy one;
-    pid_t *copies = calloc((size_t)jobs + 1, sizeof *copies);
+    pid_t pid, *copies = calloc((size_t)jobs + 1, sizeof *copies);
     strcpy(g_farm.dir, "bga-dtlto-XXXXXX");
     if (!copies || !getcwd(g_farm.cwd, sizeof g_farm.cwd) || strchr(g_farm.cwd, ':') ||
         socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, end) != 0)
@@ -2278,8 +2285,12 @@ static int farm_directory(long jobs)
     }
     setsid();
     close(end[1]);
-    while (recv(end[0], &one, sizeof one, 0) == (ssize_t)sizeof one)
-        copies[one.job] = one.pid;
+    while (recv(end[0], &pid, sizeof pid, 0) == (ssize_t)sizeof pid) {
+        long k = 0;
+        while (k < jobs && copies[k] != (pid < 0 ? -pid : 0))
+            k++;
+        copies[k] = pid < 0 ? 0 : pid;
+    }
     for (long k = 0; k < jobs; k++)
         if (copies[k])
             kill(-copies[k], SIGKILL);
@@ -2294,6 +2305,7 @@ static int farm_directory(long jobs)
 static void farm_close(void)
 {
     close(g_farm.alive);
+    g_farm.alive = -1;
     waitpid(g_farm.janitor, NULL, 0);
 }
 
@@ -2403,6 +2415,7 @@ static int farm_said(const struct backend *b)
 static int farm_start(const struct json *j, struct backend *b, long submit_ms, const sigset_t *old, const struct sigaction *chld)
 {
     struct strv a = {NULL, 0, 0};
+    sigset_t mask = *old;
     pid_t me = getpid();
     b->until = b->at == AWAY ? 0 : mono_ms() + (b->at == SUBMIT ? submit_ms : FARM_MS);
     if ((b->pid = fork()) != 0)
@@ -2411,23 +2424,29 @@ static int farm_start(const struct json *j, struct backend *b, long submit_ms, c
         prctl(PR_SET_PDEATHSIG, SIGKILL);
     } else { /* a cancellation outlives a distributor that is ended, and ends by itself */
         signal(SIGALRM, SIG_DFL);
+        sigdelset(&mask, SIGALRM);
         alarm(FARM_MS / 1000);
     }
     if (getppid() == me && farm_command(j, b, &a) && (b->at != SUBMIT || dup2(b->said, 1) == 1)) {
-        restore(old, chld);
+        restore(&mask, chld);
         execv(a.v[0], a.v);
     }
     _exit(127);
 }
 
-/* The operation a submission printed. */
-static int farm_op(struct backend *b)
+/* The operation a submission printed, unless its result is `there`. One too long for trexe's argument could not be cancelled. */
+static int farm_op(struct backend *b, int there)
 {
-    ssize_t n = pread(b->said, b->op, sizeof b->op - 1, 0);
+    static char line[ARG_BYTES - sizeof "--operation=" + 2]; /* the longest, a byte that says "longer", and the end */
+    ssize_t n = there ? 0 : pread(b->said, line, sizeof line - 1, 0);
     close(b->said);
-    b->op[n > 0 ? n : 0] = 0;
-    b->op[strcspn(b->op, "\n")] = 0;
-    return *b->op != 0;
+    line[n > 0 ? n : 0] = 0;
+    line[strcspn(line, "\n")] = 0;
+    if (strlen(line) == sizeof line - 1) {
+        say("bga: dtlto: a backend on the farm is not cancelled: the name of its operation is too long\n");
+        return 0;
+    }
+    return *line && (b->op = strdup(line));
 }
 
 /* Where a backend that runs here while the farm has it too writes output `k`. */
@@ -2468,7 +2487,7 @@ static pid_t dtlto_spawn(const struct json *j, long k, int beside, const sigset_
         setpgid(p, p);
     if (p == 0) {
         if (beside && setpgid(0, 0) == 0)
-            farm_tell(k, getpid());
+            farm_tell(getpid());
         for (char **a = args + common->n; beside && *a; a++)
             if (farm_output(&j->jobs[k], *a) >= 0 && !(*a = farm_beside(k, farm_output(&j->jobs[k], *a))))
                 _exit(127);
@@ -2481,16 +2500,20 @@ static pid_t dtlto_spawn(const struct json *j, long k, int beside, const sigset_
     return p;
 }
 
-/* Ends each child that nobody waits for: past its time, or its backend is done, or the link is over. The ms until the next
- * one's time, or -1. */
-static int farm_due(const struct json *j, const struct backend *v, long running, int stop, int64_t end)
+/* Ends each child that nobody waits for: past its time, or its backend is done, or the farm's clients have to `end`. A copy gets TERM
+ * and FARM_MS: it may be deaf, or stopped by a terminal. The ms until the next one's time, or -1. */
+static int farm_due(const struct json *j, struct backend *v, long running, int stop, int64_t end)
 {
     int64_t now = mono_ms(), next = -1;
-    for (const struct backend *b = v; b < v + running; b++) {
-        const struct job *job = &j->jobs[b->job];
+    for (struct backend *b = v; b < v + running; b++) {
+        int done = j->jobs[b->job].done;
+        if (b->at == BOTH && !b->until && (done || stop)) {
+            kill(-b->pid, SIGTERM);
+            b->until = now + FARM_MS;
+        }
         int64_t left = b->until ? (end && end < b->until ? end : b->until) - now : 1;
-        if (b->at == BOTH ? job->done : b->at == AWAY ? job->done || job->lost || stop : left <= 0)
-            backend_kill(b, b->at == BOTH ? SIGTERM : SIGKILL);
+        if (b->at == AWAY ? done || end : left <= 0)
+            kill(b->at == BOTH ? -b->pid : b->pid, SIGKILL);
         else if (b->until && (next < 0 || left < next))
             next = left;
     }
@@ -2564,7 +2587,7 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
         book_injected_only(&id);
     r.bytes = malloc((size_t)cap + 1);
     struct backend *v = calloc((size_t)j.njobs * 2 + 1, sizeof *v); /* a job has one child here and one trexe at most */
-    long *queue = calloc((size_t)j.njobs * 2 + 1, sizeof *queue), queued = j.njobs;
+    long *queue = calloc((size_t)j.njobs + 1, sizeof *queue), queued = j.njobs;
     if (!r.bytes || !v || !queue)
         return 2;
     if (r.vault < 0) { /* a serial make's recipe gets no auth: its slots alone; outside make, the cap too */
@@ -2578,14 +2601,22 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
     for (long k = 0; k < queued; k++)
         queue[k] = k;
     long next = 0, running = 0, used = 0; /* `used`: the children that hold a slot or a token */
+    long seats = 0, sends = 0, copies = 0; /* the farm's clients that live, one a seat; the submissions so far; the copies beside them */
     int sig = pending(catch), stop = sig != 0, failed = 0, backoff = 0;
     int64_t want_since = 0, end = 0;
     int sigfd = signalfd(-1, catch, SFD_NONBLOCK | SFD_CLOEXEC); /* a token or a signal, whichever first */
     for (;;) {
-        while (!stop && used < slots + r.held) {
-            struct backend b = {.job = -1, .at = HERE, .seat = -1, .said = -1};
+        int hold; /* nothing starts: the link is over, or it quits the farm and a process of that is left */
+        while (!(hold = stop || (g_farm.quit && seats + copies > 0)) && used < slots + r.held) {
+            if (g_farm.quit && sent) {
+                farm_close();
+                sent = farm = 0;
+            }
+            struct backend b = {.job = -1, .at = HERE, .seat = -1, .said = -1, .sends = seats ? -1 : sends};
             if (next < queued) {
                 b.job = queue[next++];
+                if (j.jobs[b.job].done)
+                    continue; /* by the farm, after its copy here had failed */
                 if (farm && !j.jobs[b.job].here && (b.seat = farm_seat(&farm)) >= 0) {
                     if ((b.said = farm_said(&b)) >= 0)
                         b.at = SUBMIT;
@@ -2604,13 +2635,25 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
             b.pid = b.at == SUBMIT ? -1 : dtlto_spawn(&j, b.job, b.at == BOTH, old, chld);
             if (b.at == SUBMIT ? !farm_start(&j, &b, submit_ms, old, chld) : b.pid < 0) {
                 say("bga: dtlto: cannot fork: %s\n", strerror(errno));
-                failed = stop = 1;
-                break;
+                if (b.at == SUBMIT) {
+                    close(b.said);
+                    close(b.seat);
+                }
+                if (sent) { /* the farm's processes, the janitor too, may be what is too many */
+                    farm_quit();
+                    queue[--next] = b.job; /* each job that is not done was taken from here, so there is room */
+                } else {
+                    failed = stop = 1;
+                }
+                continue;
             }
+            copies += b.at == BOTH;
+            seats += b.at == SUBMIT;
+            sends += b.at == SUBMIT;
             v[running++] = b;
             used++;
         }
-        int want = !stop && next < queued && r.held < r.cap;
+        int want = !hold && next < queued && r.held < r.cap;
         char c;
         if (!want)
             want_since = 0;
@@ -2631,11 +2674,11 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
             }
             continue;
         }
-        while (r.held > 0 && (stop || next >= queued) && r.held > used - slots)
+        while (r.held > 0 && (hold || next >= queued) && r.held > used - slots)
             relay_give(&r);
         if (running == 0 && (stop || next >= queued))
             break;
-        end = stop && !end ? mono_ms() + FARM_MS : end;
+        end = !hold ? 0 : end ? end : mono_ms() + FARM_MS;
         int left = farm_due(&j, v, running, stop, end);
         struct timespec tick = {0, TICK_NS}, zero = {0, 0}, due = {left / 1000, left % 1000 * 1000000L};
         int s;
@@ -2651,8 +2694,8 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
             sig = sig ? sig : s;
             stop = 1;
             for (long k = 0; k < running; k++)
-                if (v[k].at <= BOTH)
-                    backend_kill(&v[k], s);
+                if (v[k].at == HERE) /* a copy's group gets its TERM below */
+                    kill(v[k].pid, s);
         }
         int status;
         pid_t gone;
@@ -2666,56 +2709,56 @@ static int dtlto_main(int argc, char **argv, const sigset_t *catch, const sigset
             struct job *job = &j.jobs[b.job];
             v[k] = v[--running];
             used -= b.at <= SUBMIT;
+            copies -= b.at == BOTH;
             int ok = WIFEXITED(status) && WEXITSTATUS(status) == 0, over = b.at == CANCEL;
             if (b.at <= BOTH) {
-                int good = !job->done && ok && (b.at == HERE || (farm_take(&j, &b, 0) && farm_take(&j, &b, 1))), away = 0;
-                if (b.at == BOTH && !good)
-                    backend_kill(&b, SIGKILL); /* what outlives the TERM of its group's leader */
-                if (b.at == BOTH)
-                    farm_tell(b.job, 0);
+                int good = !job->done && ok && (b.at == HERE || (farm_take(&j, &b, 0) && farm_take(&j, &b, 1)));
                 if (good) {
                     job->done = 1;
-                } else if (!job->done && b.at == BOTH && !stop) { /* its own fault perhaps: once more, as any backend here */
-                    for (k = 0; k < running; k++)
-                        away |= v[k].at == AWAY && v[k].job == b.job;
-                    job->lost = 1;
-                    if (!away)
-                        queue[queued++] = b.job; /* else once the wait for the farm's is ended */
+                } else if (!job->done && !stop && b.sends != sends) { /* the farm's clients may have had what it lacked */
+                    farm_quit();
+                    queue[--next] = b.job;
                 } else if (!job->done) {
                     failed = stop = 1; /* the running ones finish; nothing new starts */
                 }
                 continue;
             }
             int there = ok && !over && farm_take(&j, &b, 0); /* a cached result, whose compiler may have printed too */
-            int named = b.at == SUBMIT && farm_op(&b) && !there;
-            if (named && ok && !stop) {
+            int named = b.at == SUBMIT && farm_op(&b, there);
+            if (named && ok && !stop && !g_farm.quit) {
                 b.at = AWAY;
-            } else if (!over) {
+                if (farm_start(&j, &b, submit_ms, old, chld)) {
+                    v[running++] = b;
+                    continue;
+                }
+                say("bga: dtlto: cannot fork: %s\n", strerror(errno));
+                farm_quit();
+            }
+            if (!over) {
                 over = b.at == SUBMIT && !named; /* nothing to cancel */
                 if (!job->done && !stop && there && farm_take(&j, &b, 1)) {
                     over = job->done = 1;
                 } else if (!job->done && !stop) {
-                    if (farm && !job->lost)
+                    if (farm && !g_farm.quit)
                         say("bga: dtlto: a backend came back from the farm with no good result: it and the rest of this link run on this host\n");
-                    if (!job->lost) {
+                    if (!g_farm.quit) {
                         farm = 0;
                         lender_say(b.seat, 'B');
                     }
-                    if (job->lost || !job->here)
-                        queue[queued++] = b.job;
+                    if (!job->here)
+                        queue[--next] = b.job;
                     job->here = 1;
                 }
                 b.at = CANCEL;
             }
-            if (over)
-                close(b.seat);
-            else if (farm_start(&j, &b, submit_ms, old, chld))
+            if (!over && farm_start(&j, &b, submit_ms, old, chld)) {
                 v[running++] = b;
-            else {
-                say("bga: dtlto: cannot fork: %s\n", strerror(errno));
-                close(b.seat);
-                failed = stop = 1;
+                continue;
             }
+            if (!over)
+                say("bga: dtlto: a backend on the farm is not cancelled: cannot fork: %s\n", strerror(errno));
+            close(b.seat);
+            seats--;
         }
     }
     for (long k = 0; k < j.njobs; k++)
